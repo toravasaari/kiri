@@ -1,7 +1,10 @@
-//! A browser's reading of the HTML in a document, as the answer that kiri's reading is compared with.
+//! An HTML parser's reading of the HTML in a document, as the answer that kiri's reading is compared with.
 //!
-//! comrak writes the HTML of a document, a browser-grade parser (`scraper`,
-//! over html5ever) builds its tree, and that tree is mapped onto the shapes
+//! This is a parser's tree, not a browser's drawing: no style sheet and no
+//! layout come into it, so a rule that is written on both sides, such as which
+//! row of a table is its header, is not checked by the comparison, only the
+//! structure is. comrak writes the HTML of a document, an HTML parser
+//! (`scraper`, over html5ever) builds its tree, and that tree is mapped onto the shapes
 //! kiri reads: centred blocks, `<details>`, lists, tables, headings and paragraphs.
 //! What kiri reads, from `parse`, is mapped onto the same shapes. Only structure and
 //! plain text are compared, not inline markup: comrak writes `<strong>` where
@@ -9,7 +12,7 @@
 //!
 //! The documents are made by a generator with a seed of its own, of the
 //! elements of the table, whole, with blank lines anywhere. Where kiri
-//! differs from a browser on purpose, they stay clear of it: a tag of a block
+//! differs from the parser on purpose, they stay clear of it: a tag of a block
 //! element is always at the start of a line, so that comrak reads it as an HTML
 //! block and not as inline HTML in a paragraph; there is no broken HTML but
 //! the `</p>` and `</li>` that may be left out; and the text has no Markdown
@@ -18,10 +21,10 @@
 //! text, a `<p>` and lists, and a list has at least one item. A table holds
 //! rows of cells, a cell text, `<p>`, headings and lists, and has at least one
 //! row; its `<caption>`, sections and rows are whole or have the end tags that
-//! a browser lets them leave out. Text or another element directly in a list
+//! the parser lets them leave out. Text or another element directly in a list
 //! or a table, a stray end tag in one, an `<li>` after an open `<div>` in an
 //! item, more than 128 nested lists, a `colspan` or `rowspan`, and a table or
-//! a `<pre>` in a cell are where kiri differs from a browser on purpose, so
+//! a `<pre>` in a cell are where kiri differs from the parser on purpose, so
 //! the documents have none.
 
 use std::collections::BTreeMap;
@@ -235,8 +238,9 @@ fn browser_row(row: ElementRef<'_>) -> (Vec<Vec<Shape>>, bool) {
 }
 
 /// The caption of `table` as a paragraph above it, then the table: what a
-/// browser draws. The header row is the first row when it is in a `<thead>`
-/// or holds only `<th>`, a `<tfoot>` comes last, and a row of no cell is none.
+/// browser draws; the rules are written here as in `tables.rs`. The header
+/// row is the first row when it is in a `<thead>` or holds only `<th>`, a
+/// `<tfoot>` comes last, and a row of no cell is none.
 fn table(table: ElementRef<'_>, out: &mut Vec<Shape>) {
     let children: Vec<ElementRef<'_>> = table.children().filter_map(ElementRef::wrap).collect();
     let caption = children

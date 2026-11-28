@@ -650,8 +650,8 @@ impl Table {
 
     /// The cells of the header row as inlines: made, for a table of a source;
     /// none for a table with no header row. A parsed cell gives the inlines
-    /// of all its blocks in one run, a copy for the tests and the users of a
-    /// table's plain text; the grid is how a table's cells are read.
+    /// of all its blocks in one run, with no space between the blocks, a copy
+    /// that the tests use; the grid reads a parsed table's cells as blocks.
     pub fn header(&self) -> Cow<'_, [Vec<Inline>]> {
         match &self.cells {
             Cells::Parsed { header, .. } => {
