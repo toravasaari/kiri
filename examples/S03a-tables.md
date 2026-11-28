@@ -149,6 +149,57 @@ picture. The centring of the cells is not applied yet.
   </tr>
 </table>
 
+## Lists and headings in a cell
+
+A cell of an HTML table may hold more than a line of text. The first cell
+below has a list with a nested one, the second a heading and a paragraph,
+and the third text that Markdown sets between blank lines; the table has a
+caption above it. Look for the bullets and numbers as text at the start of a
+line of the cell, the nested list further in, and the heading as a bold
+line. A wrapped line of an item starts at the cell's left edge, not under
+the item's text.
+
+<table>
+  <caption>What the cells hold</caption>
+  <tr><th>List</th><th>Heading</th><th>Markdown</th></tr>
+  <tr>
+    <td><ul><li>Salt</li><li>Flour<ul><li>Rye</li><li>Oat</li></ul></li></ul><ol start="3"><li>Third</li><li>Fourth</li></ol></td>
+    <td><h3>A heading</h3>and a paragraph under it</td>
+    <td>
+
+**Bold** and `code`, from Markdown
+
+</td>
+  </tr>
+</table>
+
+## A table that stays source
+
+Some HTML tables are not read yet and are shown as written, muted, as
+before: the first has a `colspan` and the second a `<pre>` in a cell. Look
+for each as the whole source of the table, not half of it. The third has a
+fenced code block in a cell, so its tags are dim and the content of its
+cell is shown on its own, as any HTML with Markdown inside is.
+
+<table>
+  <tr><td colspan="2">A cell over two columns</td></tr>
+  <tr><td>a</td><td>b</td></tr>
+</table>
+
+<table>
+  <tr><td><pre>fn main() {}</pre></td></tr>
+</table>
+
+<table>
+  <tr><td>
+
+```
+let x = 1;
+```
+
+</td></tr>
+</table>
+
 ## A CSV file
 
 A CSV file is a table too, with its first row as the header. The file
