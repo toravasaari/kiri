@@ -7,7 +7,7 @@ use crate::typeset::caps::Capabilities;
 use crate::typeset::driver::{self, Content};
 use crate::typeset::inputs::{Inputs, TableRows};
 use crate::typeset::laid::Laid;
-use crate::typeset::model::{Alignment, Block, Document, Inline, Table};
+use crate::typeset::model::{Alignment, Block, Document, Inline, Table, TableCell};
 use crate::typeset::parse::csv::{self, Separator};
 use crate::typeset::parse::parse;
 use crate::typeset::position::Pos;
@@ -641,4 +641,60 @@ fn a_long_headerless_table_has_no_header_row_in_a_box_or_stacked() {
         assert!(lines[0].starts_with('0'), "{rows}: {:?}", lines[0]);
         assert!(!lines.join("\n").contains(':'), "{rows}");
     }
+}
+
+/// A table of `rows` rows and a header, 4 columns, as parsed tables hold
+/// them: every fifth row has a cell of two paragraphs, every seventh a short
+/// row, and, when `ragged`, every eleventh a row of 6 cells, more than the
+/// alignments say.
+fn of_paragraphs(rows: usize, ragged: bool) -> Document {
+    let paragraph = |text: String| Block::Paragraph(vec![Inline::Text(text)]);
+    let one = |text: String| TableCell::new(vec![paragraph(text)]);
+    let header = (0..4).map(|n| one(format!("Head {n}"))).collect();
+    let body = (0..rows)
+        .map(|row| {
+            let columns = match row {
+                _ if ragged && row % 11 == 3 => 6,
+                _ if row % 7 == 2 => 2,
+                _ => 4,
+            };
+            (0..columns)
+                .map(|column| match (row % 5 == 1, column) {
+                    (true, 1) => TableCell::new(vec![
+                        paragraph(format!("first {row}")),
+                        paragraph(format!("second paragraph of row {row} that wraps")),
+                    ]),
+                    _ => one(format!("cell {row}.{column}")),
+                })
+                .collect()
+        })
+        .collect();
+    let table = Table::of_cells(vec![Alignment::Left; 4], Some(header), body);
+    Document::new(vec![Block::Table(table)])
+}
+
+#[test]
+fn a_long_table_of_cells_of_paragraphs_laid_out_in_steps_is_the_table_laid_out_in_one() {
+    use crate::steps::{Step, alike, assert_in_steps_of};
+    // 6000 rows of cells are more than are fitted at the first layout.
+    for (rows, ragged) in [(300, false), (300, true), (6000, true)] {
+        let document = of_paragraphs(rows, ragged);
+        let inputs = pager(80, TableRows::Zebra);
+        let what = format!("{rows} rows, ragged {ragged}");
+        let steps = [Step::Piece, Step::Window(24), Step::Seam(131)];
+        assert_in_steps_of(&what, Content::Document(&document), alike(&inputs), &steps);
+    }
+}
+
+#[test]
+fn a_long_ragged_table_of_few_cells_is_fitted_to_all_its_rows_with_the_longest_row() {
+    let document = of_paragraphs(300, true);
+    let laid = whole(&document, &pager(100, TableRows::Zebra));
+    let printed = whole(&document, &Inputs::new(Capabilities::kitty(100)));
+    assert_eq!(laid.lines(), printed.lines());
+    // The two paragraphs of a cell are on lines of their own, and the longest
+    // row's sixth cell is shown.
+    let all = texts(laid.lines()).join("\n");
+    assert!(all.contains("second paragraph"), "{all}");
+    assert!(all.contains("cell 3.5"), "{all}");
 }

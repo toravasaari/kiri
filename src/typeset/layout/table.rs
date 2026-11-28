@@ -686,10 +686,12 @@ pub struct Heights<'a> {
 }
 
 /// A cell of a table to measure: its text, when it is that alone in the
-/// style of the body, or the spans the layout makes of it.
+/// style of the body, the spans the layout makes of it, or the cell it is
+/// when it holds more than one text.
 pub enum CellText<'t> {
     Text(&'t str),
     Spans(Vec<Span>),
+    Cell(Box<Cell<Content>>),
 }
 
 impl<'a> Heights<'a> {
@@ -780,7 +782,7 @@ impl<'a> Heights<'a> {
                     _ => lines,
                 }
             }
-            cell => Cell::from(cell.spans()).drawn(max, self.styles).0.len(),
+            cell => cell.into_cell().drawn(max, self.styles).0.len(),
         }
     }
 
@@ -821,7 +823,7 @@ impl<'a> Heights<'a> {
                 return known;
             }
         }
-        let value = Cell::from(cell.spans());
+        let value = cell.into_cell();
         entry(label.to_vec(), &value, self.tight, self.max, self.styles)
             .0
             .len()
@@ -829,12 +831,13 @@ impl<'a> Heights<'a> {
 }
 
 impl CellText<'_> {
-    /// The spans the layout makes of the cell.
-    fn spans(self) -> Vec<Span> {
+    /// The cell the layout makes of it.
+    fn into_cell(self) -> Cell<Content> {
         match self {
-            CellText::Text("") => Vec::new(),
-            CellText::Text(text) => vec![Span::new(text, Style::default())],
-            CellText::Spans(spans) => spans,
+            CellText::Text("") => Cell::from(Vec::new()),
+            CellText::Text(text) => Cell::from(vec![Span::new(text, Style::default())]),
+            CellText::Spans(spans) => Cell::from(spans),
+            CellText::Cell(cell) => *cell,
         }
     }
 }

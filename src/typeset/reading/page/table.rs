@@ -17,9 +17,9 @@ impl Flow<'_> {
         let capped = table.capped();
         let table = capped.as_ref().unwrap_or(table);
         // The cells are the texts of the table, numbered by its grid.
-        let grid = grid::table_grid(table, |number, inlines, _| Leaf {
+        let grid = grid::table_grid(table, |number, inlines, _, _| Leaf {
             text: Some(number),
-            content: inlines.to_vec(),
+            content: inlines.into_owned(),
         });
         self.grid_at(&grid, x, self.area - x, self.wide == Wide::Scroll);
     }

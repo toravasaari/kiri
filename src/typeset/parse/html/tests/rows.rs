@@ -3035,7 +3035,7 @@ pub const ROWS: &[Row] = &[
         name: "an anchor after a table at the end is kept",
         source: "| t |\n|---|\n| c |\n\n<a name=\"x\"></a>\n",
         blocks: r#"
-            Table(Table { alignments: [Left], cells: Parsed { header: Some([[Text("t")]]), rows: [[[Text("c")]]] } }) @1=0..17
+            Table(Table { alignments: [Left], cells: Parsed { header: Some([TableCell { blocks: [Paragraph([Text("t")])] }]), rows: [[TableCell { blocks: [Paragraph([Text("c")])] }]] } }) @1=0..17
             p "Anchor(\"x\")" @5=19..35
         "#,
     },
@@ -3495,7 +3495,7 @@ pub const HIDE_ROWS: &[Row] = &[
         name: "a table cell of nothing but hidden tags stays an empty cell",
         source: "| a | b |\n|---|---|\n| <abbr> | c |\n",
         blocks: r#"
-            Table(Table { alignments: [Left, Left], cells: Parsed { header: Some([[Text("a")], [Text("b")]]), rows: [[[], [Text("c")]]] } }) @1=0..34
+            Table(Table { alignments: [Left, Left], cells: Parsed { header: Some([TableCell { blocks: [Paragraph([Text("a")])] }, TableCell { blocks: [Paragraph([Text("b")])] }]), rows: [[TableCell { blocks: [Paragraph([])] }, TableCell { blocks: [Paragraph([Text("c")])] }]] } }) @1=0..34
         "#,
     },
     Row {

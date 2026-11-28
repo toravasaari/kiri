@@ -34,7 +34,7 @@ fn the_inlines_of_a_centred_wrapper_are_those_of_the_blocks_inside_it() {
             id: None,
         },
     ]);
-    let runs: Vec<&[Inline]> = inlines(&block);
+    let runs: Vec<&[Inline]> = block.inline_runs();
     let expected = [text("first"), text("second")];
     assert_eq!(runs, expected.iter().map(Vec::as_slice).collect::<Vec<_>>());
 }
@@ -65,7 +65,7 @@ fn the_inlines_of_a_details_are_its_summary_and_then_those_of_the_blocks_inside_
             },
         ],
     };
-    let runs: Vec<&[Inline]> = inlines(&block);
+    let runs: Vec<&[Inline]> = block.inline_runs();
     let expected = [
         text("summary"),
         text("first"),

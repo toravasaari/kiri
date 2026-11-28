@@ -366,6 +366,21 @@ impl Block {
         direct.chain(in_items)
     }
 
+    /// The runs of inlines directly in this block and in the blocks inside
+    /// it, in the order they are shown: a paragraph's, a heading's, a
+    /// summary's and a table's cells'.
+    pub fn inline_runs(&self) -> Vec<&[Inline]> {
+        let own: Vec<&[Inline]> = match self {
+            Self::Heading { content, .. } | Self::Paragraph(content) => vec![content],
+            Self::Table(table) => table.parsed_inlines().into_iter().flatten().collect(),
+            Self::Details { summary, .. } => vec![summary],
+            _ => Vec::new(),
+        };
+        (own.into_iter())
+            .chain(self.children().flat_map(|(_, child)| child.inline_runs()))
+            .collect()
+    }
+
     /// Whether a centred wrapper centres this block: a paragraph (its lines
     /// and its picture), a heading, or a code block, which is centred when
     /// it is drawn as a diagram. A table, a list, a quote and the rest are
@@ -500,9 +515,9 @@ pub struct ListItem {
     pub blocks: Vec<Block>,
 }
 
-/// A table: its header row and the rows below it. Its cells are reached
-/// through [`Table::header`] and [`Table::rows`], by a range of rows, so
-/// that a table need not hold them all.
+/// A table: its header row, if it has one, and the rows below it. Its cells
+/// are reached through [`Table::header`] and [`Table::rows`], by a range of
+/// rows, so that a table need not hold them all.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Table {
     pub alignments: Vec<Alignment>,
@@ -512,11 +527,11 @@ pub struct Table {
 /// Where the cells of a table are.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 enum Cells {
-    /// Parsed up front, as those of a Markdown table: each holds inlines.
-    /// A table with no header row has `None` for it.
+    /// Parsed up front, as those of a Markdown or an HTML table: each holds
+    /// blocks. A table with no header row has `None` for it.
     Parsed {
-        header: Option<Vec<Vec<Inline>>>,
-        rows: Vec<Vec<Vec<Inline>>>,
+        header: Option<Vec<TableCell>>,
+        rows: Vec<Vec<TableCell>>,
     },
     /// Made from the source of a CSV or TSV file when they are asked for,
     /// the header from its first row: each is plain text. Equality and the
@@ -524,30 +539,102 @@ enum Cells {
     Source(SourceRows),
 }
 
+/// A cell of a parsed table: the blocks it holds, in the order the document
+/// has them. A Markdown cell is one paragraph. How the blocks show in a cell
+/// is for the grid to say (`grid.rs`), not for the model.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
+pub struct TableCell {
+    blocks: Vec<Block>,
+}
+
+impl TableCell {
+    /// The cell that holds `blocks`.
+    pub fn new(blocks: Vec<Block>) -> Self {
+        Self { blocks }
+    }
+
+    /// A Markdown cell: one paragraph of `inlines`, also when there are none.
+    pub fn paragraph(inlines: Vec<Inline>) -> Self {
+        Self::new(vec![Block::Paragraph(inlines)])
+    }
+
+    /// The blocks the cell holds.
+    pub fn blocks(&self) -> &[Block] {
+        &self.blocks
+    }
+
+    /// The runs of inlines in the cell, in the order they are shown: what
+    /// the images of a cell and the facts about its text are found in.
+    pub fn inlines(&self) -> Vec<&[Inline]> {
+        self.blocks.iter().flat_map(Block::inline_runs).collect()
+    }
+
+    /// How many texts the cell has among those of its table: one for each
+    /// paragraph, and one for a cell with none, which shows an empty text as
+    /// the cell of a Markdown table with nothing in it does. The grid makes a
+    /// leaf of each, in the same order.
+    pub fn texts(&self) -> usize {
+        match self.blocks.as_slice() {
+            // The common cell: one text, whatever the block.
+            [] | [_] => 1,
+            blocks => {
+                let paragraphs = blocks
+                    .iter()
+                    .filter(|block| matches!(block, Block::Paragraph(_)))
+                    .count();
+                paragraphs.max(1)
+            }
+        }
+    }
+
+    /// The one run of inlines of a cell that is one paragraph, as a Markdown
+    /// cell is, found without making a list of runs.
+    fn lone_paragraph(&self) -> Option<&[Inline]> {
+        match self.blocks.as_slice() {
+            [Block::Paragraph(inlines)] => Some(inlines),
+            _ => None,
+        }
+    }
+
+    /// The inlines of the cell as one run, its paragraphs one after another.
+    fn joined(&self) -> Vec<Inline> {
+        self.inlines().concat()
+    }
+}
+
 impl Table {
-    /// The table of `header` and `rows`, each cell its inlines.
+    /// The table of `header` and `rows`, each cell its inlines, as a
+    /// Markdown cell is: one paragraph.
     pub fn new(
         alignments: Vec<Alignment>,
         header: Vec<Vec<Inline>>,
         rows: Vec<Vec<Vec<Inline>>>,
     ) -> Self {
-        Self {
+        Self::of_cells(
             alignments,
-            cells: Cells::Parsed {
-                header: Some(header),
-                rows,
-            },
-        }
+            Some(paragraphs(header)),
+            rows.into_iter().map(paragraphs).collect(),
+        )
     }
 
     /// The table of `rows`, none of them a header row: as an HTML table
     /// with no `<th>` and no `<thead>` is. All its rows are body rows, so
     /// [`Table::header`] has no cells, and the first text is that of the
-    /// first cell of the first row.
+    /// first cell of the first row. Each cell is its inlines.
     pub fn headerless(alignments: Vec<Alignment>, rows: Vec<Vec<Vec<Inline>>>) -> Self {
+        Self::of_cells(alignments, None, rows.into_iter().map(paragraphs).collect())
+    }
+
+    /// The table of `header`, if it has one, and `rows`, each cell the
+    /// blocks it holds.
+    pub fn of_cells(
+        alignments: Vec<Alignment>,
+        header: Option<Vec<TableCell>>,
+        rows: Vec<Vec<TableCell>>,
+    ) -> Self {
         Self {
             alignments,
-            cells: Cells::Parsed { header: None, rows },
+            cells: Cells::Parsed { header, rows },
         }
     }
 
@@ -565,11 +652,16 @@ impl Table {
         }
     }
 
-    /// The cells of the header row: made, for a table of a source; none for
-    /// a table with no header row.
+    /// The cells of the header row as inlines: made, for a table of a source;
+    /// none for a table with no header row. A parsed cell gives the inlines
+    /// of all its blocks in one run, a copy for the tests and the users of a
+    /// table's plain text; the grid is how a table's cells are read.
     pub fn header(&self) -> Cow<'_, [Vec<Inline>]> {
         match &self.cells {
-            Cells::Parsed { header, .. } => Cow::Borrowed(header.as_deref().unwrap_or_default()),
+            Cells::Parsed { header, .. } => {
+                let header = header.iter().flatten();
+                Cow::Owned(header.map(TableCell::joined).collect())
+            }
             Cells::Source(rows) => Cow::Owned(rows.cells(0..1).pop().unwrap_or_default()),
         }
     }
@@ -582,27 +674,70 @@ impl Table {
         }
     }
 
-    /// The cells of the rows `range` below the header, counted from 0; a
-    /// range past the last row is cut at it. A table of a source makes them,
-    /// reading the source of those rows only.
+    /// How many cells the table has, the header's with them: those of a table
+    /// of a source are as many as its columns in each row.
+    pub fn cell_count(&self) -> usize {
+        match &self.cells {
+            Cells::Parsed { header, rows } => {
+                header.as_ref().map_or(0, Vec::len) + rows.iter().map(Vec::len).sum::<usize>()
+            }
+            Cells::Source(rows) => rows.len() * rows.columns(),
+        }
+    }
+
+    /// The cells of the rows `range` below the header as inlines, counted
+    /// from 0; a range past the last row is cut at it. A table of a source
+    /// makes them, reading the source of those rows only. A parsed cell
+    /// gives its inlines as [`Table::header`] does.
     pub fn rows(&self, range: Range<usize>) -> Cow<'_, [Vec<Vec<Inline>>]> {
         let end = range.end.min(self.row_count());
         let range = range.start.min(end)..end;
         match &self.cells {
-            Cells::Parsed { rows, .. } => Cow::Borrowed(&rows[range]),
+            Cells::Parsed { rows, .. } => Cow::Owned(
+                (rows[range].iter())
+                    .map(|row| row.iter().map(TableCell::joined).collect())
+                    .collect(),
+            ),
             Cells::Source(rows) => Cow::Owned(rows.cells(range.start + 1..range.end + 1)),
         }
     }
 
-    /// Every cell, the header's first and then a row at a time, when the
-    /// table holds them parsed, as a Markdown table does, so that they may
-    /// hold more than text, such as a link or an image. `None` for a table
-    /// of a source, whose cells are only text.
-    pub fn parsed_cells(&self) -> Option<impl Iterator<Item = &[Inline]>> {
+    /// The cells of the header row, when the table is parsed and has one.
+    pub fn header_cells(&self) -> Option<&[TableCell]> {
+        match &self.cells {
+            Cells::Parsed { header, .. } => header.as_deref(),
+            Cells::Source(_) => None,
+        }
+    }
+
+    /// The cells of the body rows `range` of a parsed table, a range past
+    /// the last row cut at it; `None` for a table of a source.
+    pub fn body_cells(&self, range: Range<usize>) -> Option<&[Vec<TableCell>]> {
+        let Cells::Parsed { rows, .. } = &self.cells else {
+            return None;
+        };
+        let end = range.end.min(rows.len());
+        Some(&rows[range.start.min(end)..end])
+    }
+
+    /// The runs of inlines in every cell, the header's first and then a row
+    /// at a time, when the table holds them parsed, so that they may hold
+    /// more than text, such as a link or an image. `None` for a table of a
+    /// source, whose cells are only text.
+    pub fn parsed_inlines(&self) -> Option<impl Iterator<Item = &[Inline]>> {
         match &self.cells {
             Cells::Parsed { header, rows } => {
                 let header = header.iter().flatten();
-                Some((header.chain(rows.iter().flatten())).map(Vec::as_slice))
+                let cells = header.chain(rows.iter().flatten());
+                // A cell of one paragraph, nearly every cell, makes no list.
+                Some(cells.flat_map(|cell| {
+                    let lone = cell.lone_paragraph();
+                    let others = match lone {
+                        Some(_) => Vec::new(),
+                        None => cell.inlines(),
+                    };
+                    lone.into_iter().chain(others)
+                }))
             }
             Cells::Source(_) => None,
         }
@@ -622,10 +757,11 @@ impl Table {
     pub fn first_text(&self, row: usize) -> usize {
         match &self.cells {
             Cells::Parsed { header, rows } => {
-                header.as_ref().map_or(0, Vec::len)
+                let texts = |cells: &[TableCell]| cells.iter().map(TableCell::texts).sum::<usize>();
+                texts(header.as_deref().unwrap_or_default())
                     + rows[..row.min(rows.len())]
                         .iter()
-                        .map(Vec::len)
+                        .map(|cells| texts(cells))
                         .sum::<usize>()
             }
             Cells::Source(rows) => rows.first_text(row + 1),
@@ -639,6 +775,11 @@ impl Table {
             Cells::Source(rows) => Some(rows),
         }
     }
+}
+
+/// `cells`, each its inlines, as the cells of a table: one paragraph each.
+fn paragraphs(cells: Vec<Vec<Inline>>) -> Vec<TableCell> {
+    cells.into_iter().map(TableCell::paragraph).collect()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
@@ -924,7 +1065,7 @@ mod tests {
         // takes the first numbers.
         let firsts: Vec<usize> = (0..=3).map(|row| table.first_text(row)).collect();
         assert_eq!(firsts, [0, 2, 3, 5]);
-        assert_eq!(table.parsed_cells().map(Iterator::count), Some(5));
+        assert_eq!(table.parsed_inlines().map(Iterator::count), Some(5));
     }
 
     #[test]

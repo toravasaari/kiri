@@ -14,12 +14,13 @@
 //! carried stays through a reload of follow mode, so that a wider cell that
 //! comes wraps.
 
+use std::borrow::Cow;
 use std::ops::Range;
 use std::rc::Rc;
 
 use crate::typeset::block::BlockId;
 use crate::typeset::driver::Stack;
-use crate::typeset::grid::Cell;
+use crate::typeset::grid::{Cell, table_grid, table_part};
 use crate::typeset::layout::Layout;
 use crate::typeset::layout::table::{CellText, Content, Heights, Part, Wants, drawn_part, fit};
 use crate::typeset::layout::{Cells, stamp, with_margin};
@@ -45,14 +46,7 @@ const FIT_CELLS: usize = 20_000;
 /// rows: a Markdown table of at most `FIT_CELLS` cells. Then `:w` and `r`
 /// have nothing to measure of it.
 fn fitted_at_first(table: &Table) -> bool {
-    table.source().is_none() && cells(table) <= FIT_CELLS
-}
-
-/// How many cells `table` has, its header's with them: for a table whose
-/// rows are as many as its alignments, as a Markdown table's are.
-fn cells(table: &Table) -> usize {
-    let rows = table.row_count() + usize::from(table.has_header());
-    table.alignments.len().saturating_mul(rows)
+    table.source().is_none() && table.cell_count() <= FIT_CELLS
 }
 
 #[cfg(test)]
@@ -142,7 +136,9 @@ impl Cells<'_> {
         let Some(open) = &mut self.rowing else {
             unreachable!("a stretch after the first goes on from an open table");
         };
-        open.text += grid.body().iter().map(Vec::len).sum::<usize>();
+        open.text += (grid.body().iter().flatten())
+            .map(Cell::leaves)
+            .sum::<usize>();
         let styles = layout.table_styles(layout.table_header());
         let part = Part {
             first: stretch.first,
@@ -189,7 +185,8 @@ impl Cells<'_> {
         let mut counts: Vec<usize> = Vec::with_capacity(columns);
         let mut index = stretch.from;
         let mut total = 0;
-        let mut text = open.text;
+        let first = open.text;
+        let mut text = first;
         let mut end_row = |counts: &mut Vec<usize>, cells: usize| {
             total += heights.before(index) + heights.row(counts.drain(..));
             text += cells;
@@ -209,19 +206,31 @@ impl Cells<'_> {
                 });
             }
             None => {
-                for row in table.rows(stretch.rows()).iter() {
-                    for (column, cell) in row.iter().enumerate() {
-                        let cell = match plain(cell) {
-                            Some(text) => CellText::Text(text),
-                            None => {
-                                let mut spans: Vec<Span> = Vec::new();
-                                layout.inlines(cell, &Style::default(), &mut spans);
-                                CellText::Spans(spans)
+                // The cells of the stretch are the grid's, which says how a
+                // cell shows, as it does for the rows laid out.
+                let grid =
+                    table_part(
+                        table,
+                        stretch.rows(),
+                        first,
+                        |_, inlines, _, _| match &inlines {
+                            Cow::Borrowed(inlines) if let Some(text) = plain(inlines) => {
+                                CellText::Text(text)
                             }
+                            inlines => CellText::Spans(layout.spans(inlines, &Style::default())),
+                        },
+                    );
+                let body = grid.rows.into_iter().skip(usize::from(grid.header_row));
+                for row in body {
+                    let texts = row.iter().map(Cell::leaves).sum();
+                    for (column, cell) in row.into_iter().enumerate() {
+                        let cell = match cell {
+                            Cell::Leaf(text) => text,
+                            cell => CellText::Cell(Box::new(cell.map(&content_of))),
                         };
                         counts.push(heights.cell(column, cell));
                     }
-                    end_row(&mut counts, row.len());
+                    end_row(&mut counts, texts);
                 }
             }
         }
@@ -230,6 +239,26 @@ impl Cells<'_> {
         let measured = Rc::new(Measured::Rows { texts, lines });
         stack.join(vec![Line::measured(open.id, measured); total]);
     }
+}
+
+/// A leaf of a cell as the layout draws it, from what the measuring has of
+/// it: a text in the style of the body, or spans.
+fn content_of(text: CellText) -> Content {
+    match text {
+        CellText::Text("") => Content::Text(Vec::new()),
+        CellText::Text(text) => Content::Text(vec![Span::new(text, Style::default())]),
+        CellText::Spans(spans) => Content::Text(spans),
+        CellText::Cell(_) => unreachable!("a leaf is not a cell"),
+    }
+}
+
+/// What a leaf of a cell asks for of its column, found as cheaply as it can
+/// be: a cell that is one plain text is measured from the text, any other is
+/// laid out.
+enum Ask<'t> {
+    /// The text, and whether the cell is in the header.
+    Plain(&'t str, bool),
+    Laid(Content),
 }
 
 /// The text of a cell that is only that, plain: no inline but a text, or
@@ -298,22 +327,49 @@ impl Layout<'_> {
     /// What the columns of `table` ask for over all its rows, each cell
     /// measured.
     fn all_wants(&self, table: &Table) -> Wants {
-        let mut wants = Wants::new(table.alignments.len());
         if let Some(source) = table.source() {
+            let mut wants = Wants::new(table.alignments.len());
             self.read_wants(source, 0..source.len(), &mut |_, _| true, &mut wants);
             return wants;
         }
         let (header_style, body_style) = (self.table_header(), Style::default());
         let cursor = self.cursor.replace(Cursor::off());
-        let header = table.header();
-        let rows = table.rows(0..table.row_count());
-        let all = std::iter::once((&*header, &header_style))
-            .chain(rows.iter().map(|row| (row.as_slice(), &body_style)));
-        for (row, style) in all {
-            for (column, inlines) in row.iter().enumerate() {
-                match plain(inlines) {
-                    Some(text) => wants.add_text(column, text, || self.spans(inlines, style)),
-                    None => wants.add(column, &Cell::from(self.spans(inlines, style))),
+        // The cells are the grid's, which says how a cell shows; the
+        // columns are as many as its longest row has.
+        let grid = table_grid(table, |_, inlines, header, _| {
+            let style = if header { &header_style } else { &body_style };
+            match &inlines {
+                Cow::Borrowed(inlines) if let Some(text) = plain(inlines) => {
+                    Ask::Plain(text, header)
+                }
+                inlines => Ask::Laid(Content::Text(self.spans(inlines, style))),
+            }
+        });
+        let mut wants = Wants::new(grid.columns().max(table.alignments.len()));
+        let styled = |header: bool| if header { &header_style } else { &body_style };
+        // A plain text that is in a cell of more than one leaf is laid out
+        // with the others.
+        let laid = |ask: Ask| match ask {
+            Ask::Plain(text, header) => {
+                let inlines = match text {
+                    "" => Vec::new(),
+                    text => vec![Inline::Text(text.to_owned())],
+                };
+                Content::Text(self.spans(&inlines, styled(header)))
+            }
+            Ask::Laid(content) => content,
+        };
+        for row in grid.rows {
+            for (column, cell) in row.into_iter().enumerate() {
+                match cell {
+                    Cell::Leaf(Ask::Plain(text, header)) => {
+                        let spans = || laid(Ask::Plain(text, header));
+                        wants.add_text(column, text, || match spans() {
+                            Content::Text(spans) => spans,
+                            Content::Code { .. } => unreachable!("plain text is not code"),
+                        });
+                    }
+                    cell => wants.add(column, &cell.map(&laid)),
                 }
             }
         }

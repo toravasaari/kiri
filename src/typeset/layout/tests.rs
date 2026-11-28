@@ -902,3 +902,31 @@ fn the_blocks_of_a_wrapper_are_laid_out_as_without_it_but_for_the_centring() {
         rows(&item(words)).iter().map(in_item).collect::<Vec<_>>()
     );
 }
+
+#[test]
+fn a_cell_of_two_paragraphs_shows_them_one_below_the_other() {
+    use crate::typeset::model::{Alignment, Block, Table, TableCell};
+    let paragraph = |text: &str| Block::Paragraph(texts_of(&[text]).remove(0));
+    let table = Table::of_cells(
+        vec![Alignment::Left; 2],
+        Some(vec![
+            TableCell::paragraph(texts_of(&["a"]).remove(0)),
+            TableCell::paragraph(texts_of(&["b"]).remove(0)),
+        ]),
+        vec![vec![
+            TableCell::new(vec![paragraph("one"), paragraph("two")]),
+            TableCell::paragraph(texts_of(&["x"]).remove(0)),
+        ]],
+    );
+    assert_eq!(
+        table_lines(table),
+        [
+            "╭─────┬───╮",
+            "│ a   │ b │",
+            "├─────┼───┤",
+            "│ one │ x │",
+            "│ two │   │",
+            "╰─────┴───╯"
+        ]
+    );
+}

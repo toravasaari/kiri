@@ -65,6 +65,36 @@ fn a_headerless_table_has_a_text_for_each_cell_from_its_first_row() {
 }
 
 #[test]
+fn the_paragraphs_of_a_cell_are_texts_on_lines_of_their_own() {
+    use crate::typeset::model::{Block as B, TableCell};
+    let paragraph = |text: &str| B::Paragraph(vec![Inline::Text(text.to_owned())]);
+    let cell =
+        |paragraphs: &[&str]| TableCell::new(paragraphs.iter().map(|p| paragraph(p)).collect());
+    let table = Table::of_cells(
+        vec![Alignment::Left; 2],
+        Some(vec![cell(&["h"]), cell(&["i"])]),
+        vec![
+            vec![cell(&["a", "b"]), cell(&["c", "d", "e"])],
+            vec![cell(&["f"])],
+        ],
+    );
+    let texts: Vec<String> = (pieces(&Block::Table(table)).into_iter())
+        .map(|piece| {
+            let before = if piece.before == Before::Line {
+                "\n"
+            } else {
+                "\t"
+            };
+            format!("{before}{}", piece.text)
+        })
+        .collect();
+    assert_eq!(
+        texts,
+        ["\nh", "\ti", "\na", "\nb", "\tc", "\nd", "\ne", "\nf"]
+    );
+}
+
+#[test]
 fn details_have_the_summary_and_an_alert_its_title_and_html_its_source() {
     let source = "<details>\n<summary>The <b>sum</b></summary>\n\nBody\n\n</details>\n";
     assert_eq!(texts_of(source), ["\nThe sum"]);

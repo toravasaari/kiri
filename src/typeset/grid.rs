@@ -12,15 +12,21 @@
 //! at a time and a key before its value, and hands each leaf its number. The
 //! model's `pieces` have the same numbers, so a layout never counts them.
 //!
+//! A table's cell holds blocks, and the grid says how they show: a paragraph
+//! is a leaf, and a cell of several is cells one below another. Every layout
+//! and the text of the document read a table's cells through the grid, so
+//! that what a cell holds is shown the same in each.
+//!
 //! Reading mode's cells are its `Grid<Leaf>`, where a `Leaf` is the inlines of
 //! a cell and its number among the texts of its block. The text of front matter
 //! in `text.rs` is made from the same grid, so that it holds what the table
 //! shows.
 
+use std::borrow::Cow;
 use std::cell::Cell as Counter;
 use std::ops::Range;
 
-use crate::typeset::model::{Alignment, Inline, Table, Value};
+use crate::typeset::model::{Alignment, Block, Inline, Table, TableCell, Value};
 
 /// What a cell holds: a leaf of the layout's own type, a grid of its own, or
 /// cells one below another.
@@ -31,6 +37,34 @@ pub enum Cell<T> {
     Table(Grid<T>),
     /// Cells one below another.
     Stack(Vec<Cell<T>>),
+}
+
+impl<T> Cell<T> {
+    /// The cell with each leaf made into another by `f`.
+    pub fn map<U>(self, f: &impl Fn(T) -> U) -> Cell<U> {
+        match self {
+            Self::Leaf(leaf) => Cell::Leaf(f(leaf)),
+            Self::Table(grid) => Cell::Table(Grid {
+                rows: (grid.rows.into_iter())
+                    .map(|row| row.into_iter().map(|cell| cell.map(f)).collect())
+                    .collect(),
+                alignments: grid.alignments,
+                header_row: grid.header_row,
+                header_column: grid.header_column,
+            }),
+            Self::Stack(cells) => Cell::Stack(cells.into_iter().map(|cell| cell.map(f)).collect()),
+        }
+    }
+
+    /// How many leaves the cell has, those of the grids and the cells below
+    /// each other in it too.
+    pub fn leaves(&self) -> usize {
+        match self {
+            Self::Leaf(_) => 1,
+            Self::Table(grid) => grid.rows.iter().flatten().map(Cell::leaves).sum(),
+            Self::Stack(cells) => cells.iter().map(Cell::leaves).sum(),
+        }
+    }
 }
 
 /// Rows of cells, as a table or a front matter's map has them.
@@ -60,55 +94,124 @@ impl<T> Grid<T> {
     }
 }
 
-/// The grid of `table`, its header, if it has one, as the first row. `cell` makes a leaf from
-/// the number of the cell among the texts of the table, which the grid counts
-/// a row at a time, from a cell's inlines, and whether the cell is in the
-/// header.
+/// How a cell looks, apart from what is in it: the cell's own settings,
+/// which a layout draws. None is set yet; a cell of alignment of its own or of
+/// a colour of its own adds a field here, and reaches the layouts through the
+/// leaf function with no new parameter.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct CellLook {}
+
+/// The grid of `table`, its header, if it has one, as the first row. `cell`
+/// makes a leaf from the number of the cell among the texts of the table,
+/// which the grid counts a row at a time, from the leaf's inlines, whether
+/// the cell is in the header, and the cell's look.
 ///
 /// A table that makes its cells when asked, as one of a CSV's source does,
 /// is asked for all its rows at once, and the cells live until the grid is
 /// made. Made and dropped together they leave less of the heap behind than
 /// made a stretch of rows at a time between the leaves that stay.
-pub fn table_grid<T>(table: &Table, cell: impl Fn(usize, &[Inline], bool) -> T) -> Grid<T> {
+pub fn table_grid<'t, T>(
+    table: &'t Table,
+    cell: impl Fn(usize, Cow<'t, [Inline]>, bool, &CellLook) -> T,
+) -> Grid<T> {
     table_part(table, 0..table.row_count(), table.first_text(0), cell)
 }
 
-/// The grid of `table`'s header row, if it has one, and its body rows `rows`, as [`table_grid`]
-/// makes it of all of them: a stretch of a long table. `first` is the number
-/// of the first cell of the first of `rows` among the texts of the table.
-pub fn table_part<T>(
-    table: &Table,
+/// The grid of `table`'s header row, if it has one, and its body rows `rows`,
+/// as [`table_grid`] makes it of all of them: a stretch of a long table.
+/// `first` is the number of the first cell of the first of `rows` among the
+/// texts of the table.
+///
+/// A leaf's inlines are borrowed from the table when it holds its cells
+/// parsed, so a leaf may keep them for as long as the table lives.
+pub fn table_part<'t, T>(
+    table: &'t Table,
     rows: Range<usize>,
     first: usize,
-    cell: impl Fn(usize, &[Inline], bool) -> T,
+    cell: impl Fn(usize, Cow<'t, [Inline]>, bool, &CellLook) -> T,
 ) -> Grid<T> {
     let next = Counter::new(0);
-    let row = |cells: &[Vec<Inline>], header| {
-        (cells.iter())
-            .map(|inlines| Cell::Leaf(cell(next.replace(next.get() + 1), inlines, header)))
-            .collect()
-    };
-    // The rows of a table of a source are numbered by its own count, which
-    // a capped view keeps from the whole table.
-    let source = table.source();
     // A table with no header row has none in its grid: its rows are all body
     // rows, and `header_row` is off.
     let has_header = table.has_header();
-    let header = has_header.then(|| row(&table.header(), true));
-    next.set(first);
-    let from = rows.start;
-    let body = table.rows(rows);
-    let body = body.iter().enumerate().map(|(at, cells)| {
-        if let Some(source) = source {
-            next.set(source.first_text(from + at + 1));
+    let (header, body) = match table.source() {
+        // The rows of a table of a source are numbered by its own count,
+        // which a capped view keeps from the whole table.
+        Some(source) => {
+            let leaf = |inlines: Vec<Inline>, header: bool| {
+                let number = next.replace(next.get() + 1);
+                Cell::Leaf(cell(
+                    number,
+                    Cow::Owned(inlines),
+                    header,
+                    &CellLook::default(),
+                ))
+            };
+            let header = (table.header().into_owned().into_iter())
+                .map(|inlines| leaf(inlines, true))
+                .collect();
+            let from = rows.start;
+            let body = (table.rows(rows).into_owned().into_iter().enumerate())
+                .map(|(at, cells)| {
+                    next.set(source.first_text(from + at + 1));
+                    cells
+                        .into_iter()
+                        .map(|inlines| leaf(inlines, false))
+                        .collect()
+                })
+                .collect::<Vec<_>>();
+            (Some(header), body)
         }
-        row(cells, false)
-    });
+        None => {
+            let row = |cells: &'t [TableCell], header: bool| -> Vec<Cell<T>> {
+                (cells.iter())
+                    .map(|cell_of| cell_blocks(cell_of, header, &next, &cell))
+                    .collect()
+            };
+            let header = table.header_cells().map(|cells| row(cells, true));
+            next.set(first);
+            let body = table.body_cells(rows).unwrap_or_default();
+            (header, body.iter().map(|cells| row(cells, false)).collect())
+        }
+    };
     Grid {
         rows: header.into_iter().chain(body).collect(),
         alignments: table.alignments.clone(),
         header_row: has_header,
         header_column: false,
+    }
+}
+
+/// What the blocks of a table's `cell` show as: a leaf for its paragraph,
+/// and cells one below another for several; a cell with no paragraph is a
+/// leaf with no inlines. How many leaves there are is [`TableCell::texts`].
+fn cell_blocks<'t, T>(
+    cell: &'t TableCell,
+    header: bool,
+    next: &Counter<usize>,
+    leaf: &impl Fn(usize, Cow<'t, [Inline]>, bool, &CellLook) -> T,
+) -> Cell<T> {
+    let look = CellLook::default();
+    let leaf_of = |inlines: &'t [Inline]| {
+        let number = next.replace(next.get() + 1);
+        Cell::Leaf(leaf(number, Cow::Borrowed(inlines), header, &look))
+    };
+    // The common cell, one paragraph or none, makes no list to count.
+    match cell.blocks() {
+        [] => return leaf_of(&[]),
+        [Block::Paragraph(inlines)] => return leaf_of(inlines),
+        _ => {}
+    }
+    let paragraphs: Vec<&'t [Inline]> = (cell.blocks().iter())
+        .filter_map(|block| match block {
+            Block::Paragraph(inlines) => Some(inlines.as_slice()),
+            _ => None,
+        })
+        .collect();
+    match paragraphs.as_slice() {
+        [] => leaf_of(&[]),
+        [one] => leaf_of(one),
+        several => Cell::Stack(several.iter().map(|inlines| leaf_of(inlines)).collect()),
     }
 }
 
@@ -206,7 +309,7 @@ mod tests {
 
     #[test]
     fn a_table_has_its_header_as_the_first_row() {
-        let grid = table_grid(&table(), |_, _, header| header);
+        let grid = table_grid(&table(), |_, _, header, _| header);
         assert!(grid.header_row && !grid.header_column);
         assert_eq!(grid.rows.len(), 3);
         let flags: Vec<Vec<bool>> = (grid.rows.iter())
@@ -227,7 +330,7 @@ mod tests {
     fn a_headerless_table_has_no_header_row_in_its_grid() {
         let rows = vec![vec![text("a"), text("b")], vec![text("c")]];
         let table = Table::headerless(vec![Alignment::Left; 2], rows);
-        let grid = table_grid(&table, |number, _, header| (number, header));
+        let grid = table_grid(&table, |number, _, header, _| (number, header));
         assert!(!grid.header_row && !grid.header_column);
         assert_eq!((grid.rows.len(), grid.body().len()), (2, 2));
         assert_eq!(grid.columns(), 2);
@@ -247,7 +350,7 @@ mod tests {
         let rows = (0..5).map(|n| vec![text(&n.to_string())]).collect();
         let table = Table::headerless(vec![Alignment::Left], rows);
         let first = table.first_text(2);
-        let grid = table_part(&table, 2..4, first, |number, _, _| number);
+        let grid = table_part(&table, 2..4, first, |number, _, _, _| number);
         assert!(!grid.header_row);
         let all: Vec<usize> = grid
             .rows
@@ -261,9 +364,85 @@ mod tests {
         assert_eq!(all, [2, 3]);
     }
 
+    /// A cell of `paragraphs`, each its text.
+    fn cell_of(paragraphs: &[&str]) -> TableCell {
+        TableCell::new(
+            (paragraphs.iter())
+                .map(|paragraph| Block::Paragraph(text(paragraph)))
+                .collect(),
+        )
+    }
+
+    #[test]
+    fn a_cell_of_two_paragraphs_is_two_leaves_one_below_the_other_numbered_in_order() {
+        let table = Table::of_cells(
+            vec![Alignment::Left; 2],
+            Some(vec![cell_of(&["h"]), cell_of(&["i"])]),
+            vec![vec![cell_of(&["a", "b", "c"]), cell_of(&["d"])]],
+        );
+        let grid = table_grid(&table, |number, inlines, _, _| (number, inlines.len()));
+        assert!(matches!(&grid.rows[1][0], Cell::Stack(parts) if parts.len() == 3));
+        assert!(matches!(&grid.rows[1][1], Cell::Leaf(_)));
+        let mut all = Vec::new();
+        for cell in grid.rows.iter().flatten() {
+            let mut numbers = Vec::new();
+            leaf_numbers(cell, &mut numbers);
+            all.extend(numbers);
+        }
+        assert_eq!(all, [0, 1, 2, 3, 4, 5]);
+        // The table's own count of the texts before a row is the grid's.
+        assert_eq!((table.first_text(0), table.first_text(1)), (2, 6));
+    }
+
+    /// The numbers of the leaves of `cell` of a grid of `(number, _)`.
+    fn leaf_numbers(cell: &Cell<(usize, usize)>, out: &mut Vec<usize>) {
+        match cell {
+            Cell::Leaf((number, _)) => out.push(*number),
+            Cell::Table(grid) => (grid.rows.iter().flatten()).for_each(|c| leaf_numbers(c, out)),
+            Cell::Stack(cells) => cells.iter().for_each(|c| leaf_numbers(c, out)),
+        }
+    }
+
+    #[test]
+    fn the_texts_of_a_cell_are_the_leaves_the_grid_makes_of_it() {
+        let cells = [
+            TableCell::new(Vec::new()),
+            cell_of(&[""]),
+            cell_of(&["a"]),
+            cell_of(&["a", "b"]),
+            cell_of(&["a", "b", "c", "d"]),
+        ];
+        for cell in cells {
+            let expected = cell.texts();
+            let table = Table::of_cells(vec![Alignment::Left], None, vec![vec![cell]]);
+            let grid = table_grid(&table, |number, _, _, _| number);
+            assert_eq!(grid.rows[0][0].leaves(), expected);
+        }
+    }
+
+    #[test]
+    fn a_leaf_is_given_the_inlines_of_a_parsed_cell_where_they_are_and_the_default_look() {
+        let table = Table::new(
+            vec![Alignment::Left],
+            text_row(&["h"]),
+            vec![text_row(&["a"])],
+        );
+        let grid = table_grid(&table, |_, inlines, _, look| {
+            (
+                matches!(inlines, Cow::Borrowed(_)),
+                *look == CellLook::default(),
+            )
+        });
+        assert!((grid.rows.iter().flatten()).all(|cell| matches!(cell, Cell::Leaf((true, true)))));
+    }
+
+    fn text_row(cells: &[&str]) -> Vec<Vec<Inline>> {
+        cells.iter().map(|cell| text(cell)).collect()
+    }
+
     #[test]
     fn columns_come_from_the_longest_row_and_the_body_leaves_out_the_header() {
-        let grid = table_grid(&table(), |_, inlines, _| inlines.len());
+        let grid = table_grid(&table(), |_, inlines, _, _| inlines.len());
         assert_eq!(grid.columns(), 2);
         assert_eq!(grid.body().len(), 2);
         let empty = Grid::<()> {
@@ -304,7 +483,7 @@ mod tests {
 
     #[test]
     fn the_cells_of_a_table_are_numbered_a_row_at_a_time_from_the_header() {
-        let grid = table_grid(&table(), |number, _, _| number);
+        let grid = table_grid(&table(), |number, _, _, _| number);
         let mut all = Vec::new();
         grid.rows
             .iter()
