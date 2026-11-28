@@ -410,6 +410,25 @@ fn a_stacked_long_table_with_styled_headers_has_the_lines_of_the_whole_one() {
 }
 
 #[test]
+fn a_stacked_long_html_table_with_a_header_of_several_lines_has_the_lines_of_the_whole_one() {
+    // A header of two paragraphs or of a list is the label of its column, as
+    // a Markdown header is, and the stepped layout measures it too.
+    for header in ["<p>x</p><p>z</p>", "<ul><li>a</li><li>b</li></ul>"] {
+        let mut source = format!("<table>\n<tr><th>{header}</th><th>Second</th></tr>\n");
+        for row in 0..400 {
+            source += &format!("<tr><td>{row}<td>abcdefghijkl {row}\n");
+        }
+        source += "</table>\n";
+        let document = parse(&source);
+        for width in [8, 12, 30, 60] {
+            let inputs = pager(width, TableRows::Off);
+            let (part, all) = (measured(&document, &inputs), whole(&document, &inputs));
+            assert_eq!(part.len(), all.len(), "{header} at {width}");
+        }
+    }
+}
+
+#[test]
 fn a_wide_letter_in_a_column_of_one_letter_keeps_its_row_in_line() {
     // The first stretch asks for a column one cell wide; a letter two cells
     // wide comes in row 200, and a later stretch in a measured layout.
