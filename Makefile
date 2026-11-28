@@ -87,6 +87,8 @@ NEXTEST = python3 scripts/slow-tests.py
 # container) in two runs in a row goes on this list by itself, first in it,
 # through $(NEXTEST); commit the change.
 SLOW_TESTS = \
+	typeset::measured::tables::a_long_headerless_table_laid_out_in_steps_is_the_table_laid_out_in_one \
+	typeset::measured::tables::a_long_table_of_cells_of_paragraphs_laid_out_in_steps_is_the_table_laid_out_in_one \
 	typeset::reading::places::tests::the_table_has_the_blocks_of_a_page_in_the_documents_order_and_each_row_is_in_its_block \
 	typeset::wrap::tests::wrapping_text_at_a_fraction_never_overflows \
 	cli_pager::ctrl_c_ends_kiri_at_once_while_the_image_files_are_read_before_the_pager \
