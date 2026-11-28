@@ -709,6 +709,14 @@ Opening and closing `<details>` needs G1.11.2 and G7.3.4.
 - An HTML `<table>`, with `<thead>` and `<th>`, drawn as a Markdown table,
   with images and other inline HTML in its cells.
 
+##### 4.10.2.8 HTML table spans
+
+- `colspan` and `rowspan` in an HTML table.
+
+##### 4.10.2.9 Tables and code in cells
+
+- A nested table and a `<pre>` in a cell, possibly a quote.
+
 #### 4.10.3 Fractional sizes
 
 Text drawn smaller or larger with the text sizing protocol's fractional
