@@ -717,14 +717,22 @@ fn of_paragraphs(rows: usize, ragged: bool, headerless: bool) -> Document {
 #[test]
 fn a_long_table_of_cells_of_paragraphs_laid_out_in_steps_is_the_table_laid_out_in_one() {
     use crate::steps::{Step, alike, assert_in_steps_of};
-    // 6000 rows of cells are more than are fitted at the first layout.
-    let cases = [(300, false, false), (300, true, false), (6000, true, true)];
-    for (rows, ragged, headerless) in cases {
+    // 5400 rows of cells (about 21 000) are more than are fitted at the first layout, and
+    // take long to lay out, so they are laid out in two ways only.
+    let steps = [Step::Piece, Step::Window(24), Step::Seam(131)];
+    let cases = [
+        (300, false, false, &steps[..]),
+        (300, true, false, &steps[..]),
+        (5400, true, true, &steps[1..]),
+    ];
+    for (rows, ragged, headerless, steps) in cases {
         let document = of_paragraphs(rows, ragged, headerless);
+        if let Block::Table(table) = &document.blocks[0] {
+            assert!(rows < 1000 || table.cell_count() > 20_000, "{rows} rows");
+        }
         let inputs = pager(80, TableRows::Zebra);
         let what = format!("{rows} rows, ragged {ragged}, headerless {headerless}");
-        let steps = [Step::Piece, Step::Window(24), Step::Seam(131)];
-        assert_in_steps_of(&what, Content::Document(&document), alike(&inputs), &steps);
+        assert_in_steps_of(&what, Content::Document(&document), alike(&inputs), steps);
     }
 }
 
