@@ -218,6 +218,9 @@ fn cell_blocks<'t, T>(
     for block in cell.blocks() {
         block_leaves(block, 0, &leaf_of, &mut leaves);
     }
+    // The count of texts is written twice, here and in `TableCell::texts`:
+    // the numbers of the leaves of a later cell rely on their agreeing.
+    debug_assert_eq!(leaves.len().max(1), cell.texts());
     match leaves.len() {
         0 => leaf_of(Cow::Borrowed(&[])),
         1 => leaves.remove(0),
@@ -235,6 +238,12 @@ fn block_leaves<'t, T>(
     match block {
         Block::Paragraph(inlines) => out.push(leaf(lead(&indent(depth), inlines))),
         Block::Heading { content, .. } => out.push(leaf(bold(&indent(depth), content))),
+        // Uncentred: the `align` of a cell's blocks is ignored.
+        Block::Centered(blocks) => {
+            for block in blocks {
+                block_leaves(block, depth, leaf, out);
+            }
+        }
         Block::List(list) => {
             for (index, item) in list.items.iter().enumerate() {
                 let marker = match (list.number(index), item.checked) {
@@ -545,6 +554,15 @@ mod tests {
         };
         let (leaves, stack) = leaf_texts(vec![heading, paragraph("and text")]);
         assert_eq!(leaves, ["*Head*", "and text"]);
+        assert!(stack);
+    }
+
+    #[test]
+    fn a_centred_block_in_a_cell_is_the_leaves_of_its_blocks_uncentred() {
+        let inner = list(None, vec![item(None, vec![paragraph("b")])]);
+        let centred = Block::Centered(vec![paragraph("a"), inner]);
+        let (leaves, stack) = leaf_texts(vec![centred, paragraph("c")]);
+        assert_eq!(leaves, ["a", "• b", "c"]);
         assert!(stack);
     }
 

@@ -20,7 +20,8 @@
 //! - A `<caption>` is a paragraph above the table, wherever in the table it
 //!   is written. A second one, or one that holds more than text, keeps the
 //!   table source.
-//! - A cell shows paragraphs, headings and lists (`grid.rs` says how). A table
+//! - A cell shows paragraphs, headings and lists (`grid.rs` says how), and a
+//!   centred block (`<p align>`, `<div align>`) as the blocks it holds. A table
 //!   is left as source when something in it is not read yet: a `colspan` or
 //!   `rowspan` above 1, a table inside a cell, a code block, a quote or a tag
 //!   shown as written in a cell, anything between the rows that is not a row,
@@ -77,10 +78,12 @@ impl Parts {
 }
 
 /// Whether the blocks of a cell are all what the grid shows: paragraphs,
-/// headings and lists of them.
+/// headings and lists of them, and the same in a centred block, which the
+/// grid reads as the blocks it holds, as the `align` of cells is ignored.
 fn shown(blocks: &[Block]) -> bool {
     blocks.iter().all(|block| match block {
         Block::Paragraph(_) | Block::Heading { .. } => true,
+        Block::Centered(blocks) => shown(blocks),
         Block::List(list) => list.items.iter().all(|item| shown(&item.blocks)),
         _ => false,
     })

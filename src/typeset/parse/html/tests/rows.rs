@@ -3253,6 +3253,29 @@ pub const ROWS: &[Row] = &[
         "#,
     },
     Row {
+        name: "a centred p in a cell is read as its paragraph, uncentred",
+        source: "<table>\n<tr><td><p align=\"center\">a</p></td><td><div align=\"center\"><p>b</p><p>c</p></div></td><td><h3 align=\"center\">d</h3></td></tr>\n</table>\n",
+        blocks: r#"
+            table [Left, Left, Left] headerless @1=0..143
+              row [centred {p "a"}] [centred {p "b", p "c"}] [centred {h3 "d"}]
+        "#,
+    },
+    Row {
+        name: "a centred p in a cell with a list is read with the list",
+        source: "<table>\n<tr><td><div align=\"center\"><p>a</p><ul><li>b</li></ul></div></td></tr>\n</table>\n",
+        blocks: r#"
+            table [Left] headerless @1=0..88
+              row [centred {p "a", list {[p "b"]}}]
+        "#,
+    },
+    Row {
+        name: "a centred block with a rule or code in a cell keeps the table source",
+        source: "<table>\n<tr><td><div align=\"center\"><p>a</p><hr></div></td></tr>\n</table>\n",
+        blocks: r#"
+            html "<table>\n<tr><td><div align=\"center\"><p>a</p><hr></div></td></tr>\n</table>\n" @1=0..73
+        "#,
+    },
+    Row {
         name: "a table in a cell keeps the outer table source",
         source: "<table>\n<tr><td><table><tr><td>x</td></tr></table></td></tr>\n</table>\n",
         blocks: r#"

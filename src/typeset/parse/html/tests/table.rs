@@ -272,7 +272,8 @@ fn write_blocks(
     }
 }
 
-/// The blocks of a cell in a few words, a list with its items in braces.
+/// The blocks of a cell in a few words, a list with its items in braces and a
+/// centred block with its blocks in them.
 fn in_cell(blocks: &[Block]) -> String {
     let blocks: Vec<String> = (blocks.iter())
         .map(|block| match block {
@@ -282,6 +283,7 @@ fn in_cell(blocks: &[Block]) -> String {
                     .collect();
                 format!("{} {{{}}}", what(block), items.join(" "))
             }
+            Block::Centered(blocks) => format!("centred {{{}}}", in_cell(blocks)),
             block => what(block),
         })
         .collect();

@@ -173,6 +173,19 @@ the item's text.
   </tr>
 </table>
 
+A cell may also hold a centred block, a `<p align="center">` or a
+`<div align="center">`. It is read as the paragraphs and headings it holds,
+not centred, as the `align` of cells is not applied yet. Look for the two
+lines of the first cell and the heading of the second at the left edge of
+their cells.
+
+<table>
+  <tr>
+    <td><div align="center"><p>First line</p><p>Second line</p></div></td>
+    <td><h3 align="center">Heading</h3></td>
+  </tr>
+</table>
+
 ## A table that stays source
 
 Some HTML tables are not read yet and are shown as written, muted, as

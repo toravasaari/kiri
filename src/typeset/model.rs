@@ -774,10 +774,12 @@ impl Table {
 }
 
 /// How many texts the block `block` has in a cell, as [`TableCell::texts`]
-/// counts: the blocks that a cell does not show have none.
+/// counts: the blocks that a cell does not show have none, and a centred
+/// block has those of the blocks it holds.
 fn block_texts(block: &Block) -> usize {
     match block {
         Block::Paragraph(_) | Block::Heading { .. } => 1,
+        Block::Centered(blocks) => blocks.iter().map(block_texts).sum(),
         Block::List(list) => (list.items.iter())
             .map(|item| {
                 let marked = matches!(
