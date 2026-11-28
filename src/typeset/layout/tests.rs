@@ -990,3 +990,24 @@ fn a_header_cell_of_two_paragraphs_labels_its_column_when_the_table_is_stacked()
     assert!(lines.iter().any(|line| line.contains("x z:")), "{lines:?}");
     assert_eq!(lines, narrow(markdown));
 }
+
+#[test]
+fn a_header_cell_of_a_heading_or_of_empty_and_blank_paragraphs_labels_its_column_by_its_text() {
+    // A heading is its text; an empty or blank paragraph is no word, so
+    // the label is the texts that are not blank, with no space for them.
+    let cases: [(&str, &[&str]); 3] = [
+        ("<h3>T</h3>u", &["T u:", "a", "h:", "b"]),
+        ("<p></p><p>x</p><p> </p><p>z</p>", &["x z:", "a", "h:", "b"]),
+        ("<p></p>", &["a", "h:", "b"]),
+    ];
+    for (header, expected) in cases {
+        let source =
+            format!("<table>\n<tr><th>{header}</th><th>h</th></tr>\n<tr><td>a<td>b\n</table>\n");
+        let mut inputs = inputs();
+        inputs.caps = Capabilities::kitty(8);
+        let lines: Vec<String> = (layout(&parse(&source), &inputs).iter())
+            .map(|l| text(&l.spans).trim_end().to_owned())
+            .collect();
+        assert_eq!(lines, expected, "{header}");
+    }
+}
