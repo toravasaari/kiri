@@ -286,9 +286,9 @@ impl Reader<'_> {
 
 /// The number that the attribute `name` of `open` says, from 1, as the HTML
 /// rules for a non-negative integer read it: the digits at its start, after
-/// white space and one `+`, so `2px` and `+2` are 2; a missing one or one with no digits is 1. A 0
-/// is `zero`: a `colspan` of 0 is 1, and a `rowspan` of 0 spans to the end of
-/// its row group, which is more than 1 here.
+/// white space and one `+`, so `2px` and `+2` are 2. A missing one, or one
+/// with no digits, is 1. A 0 is `zero`: a `colspan` of 0 is 1, and a `rowspan`
+/// of 0 spans to the end of its row group, which is more than 1 here.
 fn span(open: &Opened, name: &str, zero: u32) -> u32 {
     let Some(value) = open.tag.get(name) else {
         return 1;
