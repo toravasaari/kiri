@@ -256,10 +256,7 @@ fn write_blocks(
                 }
             }
             Block::Table(table) => {
-                let cell = |cell: &TableCell| {
-                    let blocks: Vec<String> = cell.blocks().iter().map(what).collect();
-                    format!("[{}]", blocks.join(", "))
-                };
+                let cell = |cell: &TableCell| format!("[{}]", in_cell(cell.blocks()));
                 let row =
                     |cells: &[TableCell]| cells.iter().map(cell).collect::<Vec<_>>().join(" ");
                 if let Some(header) = table.header_cells() {
@@ -273,6 +270,22 @@ fn write_blocks(
         }
         path.pop();
     }
+}
+
+/// The blocks of a cell in a few words, a list with its items in braces.
+fn in_cell(blocks: &[Block]) -> String {
+    let blocks: Vec<String> = (blocks.iter())
+        .map(|block| match block {
+            Block::List(list) => {
+                let items: Vec<String> = (list.items.iter())
+                    .map(|item| format!("[{}]", in_cell(&item.blocks)))
+                    .collect();
+                format!("{} {{{}}}", what(block), items.join(" "))
+            }
+            block => what(block),
+        })
+        .collect();
+    blocks.join(", ")
 }
 
 /// A block in a few words.

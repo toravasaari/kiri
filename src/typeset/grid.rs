@@ -182,9 +182,21 @@ pub fn table_part<'t, T>(
     }
 }
 
-/// What the blocks of a table's `cell` show as: a leaf for its paragraph,
-/// and cells one below another for several; a cell with no paragraph is a
-/// leaf with no inlines. How many leaves there are is [`TableCell::texts`].
+/// The bullets of a list in a cell, by its depth, outermost first, the last
+/// kept deeper: a disc, a circle, a square, as the layouts' own.
+const BULLETS: [&str; 3] = ["•", "◦", "▪"];
+
+/// The indent of what is in a list `depth` lists deep in a cell: two spaces
+/// for each, no-break ones, which a line keeps at its start.
+fn indent(depth: usize) -> String {
+    "\u{a0}".repeat(2 * depth)
+}
+
+/// What the blocks of a table's `cell` show as: a leaf for its paragraph, a
+/// bold one for a heading, a leaf for each item of a list with its bullet or
+/// number first, and cells one below another for more than one leaf; a cell
+/// with none is a leaf with no inlines. How many leaves there are is
+/// [`TableCell::texts`].
 fn cell_blocks<'t, T>(
     cell: &'t TableCell,
     header: bool,
@@ -192,27 +204,92 @@ fn cell_blocks<'t, T>(
     leaf: &impl Fn(usize, Cow<'t, [Inline]>, bool, &CellLook) -> T,
 ) -> Cell<T> {
     let look = CellLook::default();
-    let leaf_of = |inlines: &'t [Inline]| {
+    let leaf_of = |inlines: Cow<'t, [Inline]>| {
         let number = next.replace(next.get() + 1);
-        Cell::Leaf(leaf(number, Cow::Borrowed(inlines), header, &look))
+        Cell::Leaf(leaf(number, inlines, header, &look))
     };
     // The common cell, one paragraph or none, makes no list to count.
     match cell.blocks() {
-        [] => return leaf_of(&[]),
-        [Block::Paragraph(inlines)] => return leaf_of(inlines),
+        [] => return leaf_of(Cow::Borrowed(&[])),
+        [Block::Paragraph(inlines)] => return leaf_of(Cow::Borrowed(inlines)),
         _ => {}
     }
-    let paragraphs: Vec<&'t [Inline]> = (cell.blocks().iter())
-        .filter_map(|block| match block {
-            Block::Paragraph(inlines) => Some(inlines.as_slice()),
-            _ => None,
-        })
-        .collect();
-    match paragraphs.as_slice() {
-        [] => leaf_of(&[]),
-        [one] => leaf_of(one),
-        several => Cell::Stack(several.iter().map(|inlines| leaf_of(inlines)).collect()),
+    let mut leaves = Vec::new();
+    for block in cell.blocks() {
+        block_leaves(block, 0, &leaf_of, &mut leaves);
     }
+    match leaves.len() {
+        0 => leaf_of(Cow::Borrowed(&[])),
+        1 => leaves.remove(0),
+        _ => Cell::Stack(leaves),
+    }
+}
+
+/// The leaves of `block`, in a list `depth` lists deep, onto `out`.
+fn block_leaves<'t, T>(
+    block: &'t Block,
+    depth: usize,
+    leaf: &impl Fn(Cow<'t, [Inline]>) -> Cell<T>,
+    out: &mut Vec<Cell<T>>,
+) {
+    match block {
+        Block::Paragraph(inlines) => out.push(leaf(lead(&indent(depth), inlines))),
+        Block::Heading { content, .. } => out.push(leaf(bold(&indent(depth), content))),
+        Block::List(list) => {
+            for (index, item) in list.items.iter().enumerate() {
+                let marker = match (list.number(index), item.checked) {
+                    (Some(number), None) => number,
+                    (Some(number), Some(checked)) => format!("{number} {}", checkbox(checked)),
+                    (None, Some(checked)) => checkbox(checked).to_owned(),
+                    (None, None) => BULLETS[depth.min(BULLETS.len() - 1)].to_owned(),
+                };
+                let marker = format!("{}{marker}", indent(depth));
+                let mut blocks = item.blocks.iter().peekable();
+                // The marker is in front of the first line of the item: its
+                // paragraph or heading, else it is a line of its own.
+                match blocks.peek() {
+                    Some(Block::Paragraph(inlines)) => {
+                        out.push(leaf(lead(&format!("{marker} "), inlines)));
+                        blocks.next();
+                    }
+                    Some(Block::Heading { content, .. }) => {
+                        out.push(leaf(bold(&format!("{marker} "), content)));
+                        blocks.next();
+                    }
+                    _ => out.push(leaf(Cow::Owned(vec![Inline::Text(marker)]))),
+                }
+                for block in blocks {
+                    block_leaves(block, depth + 1, leaf, out);
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+/// `inlines` with `text` in front: the inlines as they are when it is empty.
+fn lead<'t>(text: &str, inlines: &'t [Inline]) -> Cow<'t, [Inline]> {
+    if text.is_empty() {
+        return Cow::Borrowed(inlines);
+    }
+    let marker = Inline::Text(text.to_owned());
+    Cow::Owned(
+        std::iter::once(marker)
+            .chain(inlines.iter().cloned())
+            .collect(),
+    )
+}
+
+/// `inlines` in a strong run, with `text` in front when it is not empty.
+fn bold<'t>(text: &str, inlines: &[Inline]) -> Cow<'t, [Inline]> {
+    let strong = Inline::Strong(inlines.to_vec());
+    let marker = (!text.is_empty()).then(|| Inline::Text(text.to_owned()));
+    Cow::Owned(marker.into_iter().chain(std::iter::once(strong)).collect())
+}
+
+/// The box of a task item, ticked or not.
+fn checkbox(checked: bool) -> &'static str {
+    if checked { "☑" } else { "☐" }
 }
 
 /// What a layout's leaves are made of in front matter's grid. Each takes its
@@ -292,7 +369,7 @@ fn value_cell<T>(
 mod tests {
     use super::*;
     use crate::typeset::layout::table::shrink;
-    use crate::typeset::model::Block;
+    use crate::typeset::model::{Block, List, ListItem};
     use crate::typeset::reading::page::table::share;
 
     fn text(text: &str) -> Vec<Inline> {
@@ -401,6 +478,133 @@ mod tests {
             Cell::Table(grid) => (grid.rows.iter().flatten()).for_each(|c| leaf_numbers(c, out)),
             Cell::Stack(cells) => cells.iter().for_each(|c| leaf_numbers(c, out)),
         }
+    }
+
+    /// `inlines` as text, a strong run between `*`.
+    fn shown(inlines: &[Inline]) -> String {
+        inlines
+            .iter()
+            .map(|inline| match inline {
+                Inline::Text(text) => text.clone(),
+                Inline::Strong(inner) => format!("*{}*", shown(inner)),
+                other => format!("{other:?}"),
+            })
+            .collect()
+    }
+
+    fn list(start: Option<u64>, items: Vec<ListItem>) -> Block {
+        Block::List(List {
+            start,
+            tight: true,
+            footnotes: false,
+            items,
+        })
+    }
+
+    fn item(checked: Option<bool>, blocks: Vec<Block>) -> ListItem {
+        ListItem { checked, blocks }
+    }
+
+    fn paragraph(words: &str) -> Block {
+        Block::Paragraph(text(words))
+    }
+
+    /// The texts of the leaves of the one cell of a table of `blocks`, and
+    /// whether it is a stack.
+    fn leaf_texts(blocks: Vec<Block>) -> (Vec<String>, bool) {
+        let cell = TableCell::new(blocks);
+        let expected = cell.texts();
+        let table = Table::of_cells(vec![Alignment::Left], None, vec![vec![cell]]);
+        let grid = table_grid(&table, |number, inlines, _, _| (number, shown(&inlines)));
+        let mut leaves = Vec::new();
+        collect(&grid.rows[0][0], &mut leaves);
+        let numbers: Vec<usize> = leaves.iter().map(|(number, _)| *number).collect();
+        assert_eq!(
+            numbers,
+            (0..expected).collect::<Vec<_>>(),
+            "numbers and texts()"
+        );
+        let stack = matches!(grid.rows[0][0], Cell::Stack(_));
+        (leaves.into_iter().map(|(_, text)| text).collect(), stack)
+    }
+
+    fn collect(cell: &Cell<(usize, String)>, out: &mut Vec<(usize, String)>) {
+        match cell {
+            Cell::Leaf(leaf) => out.push(leaf.clone()),
+            Cell::Table(grid) => grid.rows.iter().flatten().for_each(|c| collect(c, out)),
+            Cell::Stack(cells) => cells.iter().for_each(|c| collect(c, out)),
+        }
+    }
+
+    #[test]
+    fn a_heading_in_a_cell_is_a_bold_leaf() {
+        let heading = Block::Heading {
+            level: 3,
+            content: text("Head"),
+            id: None,
+        };
+        let (leaves, stack) = leaf_texts(vec![heading, paragraph("and text")]);
+        assert_eq!(leaves, ["*Head*", "and text"]);
+        assert!(stack);
+    }
+
+    #[test]
+    fn a_list_in_a_cell_is_a_leaf_for_each_item_with_its_marker_and_nested_lists_indented() {
+        let nested = list(None, vec![item(None, vec![paragraph("b")])]);
+        let bullets = list(
+            None,
+            vec![
+                item(None, vec![paragraph("a"), nested]),
+                item(None, vec![paragraph("c")]),
+            ],
+        );
+        let numbers = list(
+            Some(8),
+            vec![
+                item(None, vec![paragraph("d")]),
+                item(None, vec![paragraph("e")]),
+            ],
+        );
+        let (leaves, stack) = leaf_texts(vec![bullets, numbers]);
+        assert_eq!(leaves, ["• a", "\u{a0}\u{a0}◦ b", "• c", "8. d", "9. e"]);
+        assert!(stack);
+        // One item is one leaf, and no stack.
+        let (leaves, stack) = leaf_texts(vec![list(None, vec![item(None, vec![paragraph("x")])])]);
+        assert_eq!((leaves, stack), (vec!["• x".to_owned()], false));
+    }
+
+    #[test]
+    fn an_item_of_several_blocks_or_none_or_a_box_has_its_marker_and_a_leaf_for_each_block() {
+        let heading = Block::Heading {
+            level: 2,
+            content: text("h"),
+            id: None,
+        };
+        let items = vec![
+            item(None, vec![paragraph("one"), paragraph("two")]),
+            item(None, Vec::new()),
+            item(Some(true), vec![paragraph("done")]),
+            item(Some(false), vec![paragraph("todo")]),
+            item(None, vec![heading]),
+            item(
+                None,
+                vec![list(None, vec![item(None, vec![paragraph("deep")])])],
+            ),
+        ];
+        let (leaves, _) = leaf_texts(vec![list(None, items)]);
+        assert_eq!(
+            leaves,
+            [
+                "• one",
+                "\u{a0}\u{a0}two",
+                "•",
+                "☑ done",
+                "☐ todo",
+                "• *h*",
+                "•",
+                "\u{a0}\u{a0}◦ deep",
+            ]
+        );
     }
 
     #[test]

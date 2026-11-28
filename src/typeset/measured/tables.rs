@@ -643,12 +643,43 @@ fn a_long_headerless_table_has_no_header_row_in_a_box_or_stacked() {
     }
 }
 
+/// A cell of a list of three items, one with a nested list.
+fn list_cell(row: usize) -> TableCell {
+    use crate::typeset::model::{List, ListItem};
+    let item = |blocks| ListItem {
+        checked: None,
+        blocks,
+    };
+    let nested = Block::List(List {
+        start: None,
+        tight: true,
+        footnotes: false,
+        items: vec![item(vec![paragraph(format!("nested {row}"))])],
+    });
+    TableCell::new(vec![Block::List(List {
+        start: Some(1),
+        tight: true,
+        footnotes: false,
+        items: vec![
+            item(vec![paragraph(format!("item one of row {row}")), nested]),
+            item(vec![paragraph("two".to_owned())]),
+            item(vec![paragraph(
+                "three has words enough to wrap in a cell".to_owned(),
+            )]),
+        ],
+    })])
+}
+
+fn paragraph(text: String) -> Block {
+    Block::Paragraph(vec![Inline::Text(text)])
+}
+
 /// A table of `rows` rows, 4 columns, with a header unless `headerless`, as
 /// parsed tables hold them: every fifth row has a cell of two paragraphs,
+/// every thirteenth a list in one and every seventeenth a heading in one,
 /// every seventh a short row, and, when `ragged`, every eleventh a row of 6
 /// cells, more than the alignments say.
 fn of_paragraphs(rows: usize, ragged: bool, headerless: bool) -> Document {
-    let paragraph = |text: String| Block::Paragraph(vec![Inline::Text(text)]);
     let one = |text: String| TableCell::new(vec![paragraph(text)]);
     let header = (0..4).map(|n| one(format!("Head {n}"))).collect();
     let body = (0..rows)
@@ -660,6 +691,15 @@ fn of_paragraphs(rows: usize, ragged: bool, headerless: bool) -> Document {
             };
             (0..columns)
                 .map(|column| match (row % 5 == 1, column) {
+                    _ if row % 13 == 5 && column == 2 => list_cell(row),
+                    _ if row % 17 == 3 && column == 0 => TableCell::new(vec![
+                        Block::Heading {
+                            level: 3,
+                            content: vec![Inline::Text(format!("Heading {row}"))],
+                            id: None,
+                        },
+                        paragraph(format!("and a paragraph under it, row {row}")),
+                    ]),
                     (true, 1) => TableCell::new(vec![
                         paragraph(format!("first {row}")),
                         paragraph(format!("second paragraph of row {row} that wraps")),
@@ -698,5 +738,5 @@ fn a_long_ragged_table_of_few_cells_is_fitted_to_all_its_rows_with_the_longest_r
     // row's sixth cell is shown.
     let all = texts(laid.lines()).join("\n");
     assert!(all.contains("second paragraph"), "{all}");
-    assert!(all.contains("cell 3.5"), "{all}");
+    assert!(all.contains("113.5"), "{all}");
 }

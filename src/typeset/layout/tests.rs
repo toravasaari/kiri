@@ -953,3 +953,24 @@ fn an_html_table_is_drawn_as_the_markdown_table_of_the_same_cells_is() {
     };
     assert_eq!(narrow(html), narrow(markdown));
 }
+
+#[test]
+fn a_list_and_a_heading_in_a_cell_are_lines_of_the_cell_with_their_markers_and_indent() {
+    let source = "<table>\n<tr><td><h3>Head</h3><ul><li>one<ul><li>deeper</li></ul></li><li>two</li></ul></td><td>x</td></tr>\n</table>\n";
+    let lines: Vec<String> = (layout(&parse(source), &inputs()).iter())
+        .map(|l| text(&l.spans).trim_end().to_owned())
+        .collect();
+    // The nested item is two no-break spaces in: a space at the start of a
+    // line would be left out.
+    assert_eq!(
+        lines,
+        [
+            "╭────────────┬───╮",
+            "│ Head       │ x │",
+            "│ • one      │   │",
+            "│ \u{a0}\u{a0}◦ deeper │   │",
+            "│ • two      │   │",
+            "╰────────────┴───╯",
+        ]
+    );
+}

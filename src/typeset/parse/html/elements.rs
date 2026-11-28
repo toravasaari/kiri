@@ -190,6 +190,9 @@ pub enum Treatment {
     /// A part of a table, `<thead>` to `<td>`: the table that holds it reads
     /// it, and elsewhere its tags are dim.
     TablePart,
+    /// The `<caption>` of a table: a paragraph above the table that reads
+    /// it, and elsewhere its tags are dim.
+    Caption,
     /// Not read, and left as source.
     Source,
 }
@@ -295,7 +298,7 @@ const fn raw(name: &'static str) -> Element {
 /// these, the rows are those that kiri reads, and the rest of the list is
 /// not here yet. The raw-text elements that CommonMark's HTML blocks end
 /// at, `<script>`, `<style>` and `<textarea>`, are rows too, at no level.
-pub static TABLE: [Element; 53] = [
+pub static TABLE: [Element; 54] = [
     Element {
         end_optional: true,
         ended_by: EndedBy::AnyBlock,
@@ -443,6 +446,11 @@ pub static TABLE: [Element; 53] = [
     Element {
         treatment: Treatment::Table,
         ..source_block("table")
+    },
+    Element {
+        holds: Holds::Text,
+        treatment: Treatment::Caption,
+        ..source_block("caption")
     },
     // The parts of a table. Their end tags may be left out, as a browser
     // allows: a row ends at the next one, a cell at the next cell or row.

@@ -17,17 +17,21 @@
 //!   a browser draws it. An empty `<tr></tr>` is no row.
 //! - `align`, `valign`, `width` and the other attributes of a cell are ignored,
 //!   and the alignment of every column is the left.
-//! - A table is left as source when something in it is not read yet: a
-//!   `colspan` or `rowspan` above 1, a table inside a cell, anything in a cell
-//!   but paragraphs, a `<caption>`, anything between the rows that is not a
-//!   row, or no row at all. What a table with no Markdown block in it is, as
+//! - A `<caption>` is a paragraph above the table, wherever in the table it
+//!   is written. A second one, or one that holds more than text, keeps the
+//!   table source.
+//! - A cell shows paragraphs, headings and lists (`grid.rs` says how). A table
+//!   is left as source when something in it is not read yet: a `colspan` or
+//!   `rowspan` above 1, a table inside a cell, a code block, a quote or a tag
+//!   shown as written in a cell, anything between the rows that is not a row,
+//!   or no row at all. What a table with no Markdown block in it is, as
 //!   source, and what it is with one, is in `as_written` of `blocks.rs`.
 //! - The places of the blocks in a cell are not kept: the model's table has no
 //!   blocks inside it for a place to name.
 
-use super::blocks::Reader;
+use super::blocks::{Reader, Round};
 use super::tree::{Closing, NodeKind, Opened};
-use crate::typeset::model::{Alignment, Block, Table, TableCell};
+use crate::typeset::model::{Alignment, Block, Inline, Table, TableCell};
 use crate::typeset::parse::Position;
 
 /// Where a row is written in the table.
@@ -59,6 +63,8 @@ struct Row {
 /// What the HTML of a table says, in the order written.
 struct Parts {
     rows: Vec<Row>,
+    /// The node of its `<caption>`.
+    caption: Option<usize>,
     /// Whether something is in the table that is not read yet and is not a
     /// row, or a table is inside one of its cells.
     unread: bool,
@@ -70,6 +76,16 @@ impl Parts {
     }
 }
 
+/// Whether the blocks of a cell are all what the grid shows: paragraphs,
+/// headings and lists of them.
+fn shown(blocks: &[Block]) -> bool {
+    blocks.iter().all(|block| match block {
+        Block::Paragraph(_) | Block::Heading { .. } => true,
+        Block::List(list) => list.items.iter().all(|item| shown(&item.blocks)),
+        _ => false,
+    })
+}
+
 /// Whether the table stays as source: something in it is not read yet. Once
 /// the cells' blocks are read, the blocks count too. This is the one place
 /// that says so; a part that reads more removes a condition here.
@@ -77,14 +93,7 @@ fn stays_source(parts: &Parts) -> bool {
     parts.unread
         || parts.rows.is_empty()
         || parts.cells().any(|cell| {
-            let blocks_show = |blocks: &[Block]| {
-                // The grid shows paragraphs, for now: no list, heading, code
-                // block, quote, table or tag shown as it is written.
-                blocks
-                    .iter()
-                    .all(|block| matches!(block, Block::Paragraph(_)))
-            };
-            cell.colspan > 1 || cell.rowspan > 1 || !cell.blocks.as_deref().is_none_or(blocks_show)
+            cell.colspan > 1 || cell.rowspan > 1 || !cell.blocks.as_deref().is_none_or(shown)
         })
 }
 
@@ -130,6 +139,7 @@ impl Reader<'_> {
         &mut self,
         node: usize,
         position: Position,
+        round: Round,
         out: &mut Vec<(Block, Position)>,
     ) -> bool {
         let Some(mut parts) = self.table_parts(node) else {
@@ -160,6 +170,9 @@ impl Reader<'_> {
             }
             return false;
         }
+        if let Some(caption) = parts.caption {
+            self.caption(caption, round, out);
+        }
         out.push((Block::Table(model_table(parts)), position));
         true
     }
@@ -170,6 +183,7 @@ impl Reader<'_> {
     fn table_parts(&self, node: usize) -> Option<Parts> {
         let mut parts = Parts {
             rows: Vec::new(),
+            caption: None,
             unread: (node + 1..=self.last[node]).any(|inner| {
                 matches!(&self.tree.nodes[inner].kind,
                     NodeKind::Element(open) if open.row.name == "table")
@@ -178,6 +192,11 @@ impl Reader<'_> {
         for child in self.parts_of(node)? {
             let open = self.element_of(child)?;
             match open.row.name {
+                "caption" => {
+                    // One, that holds only text.
+                    parts.unread |= parts.caption.replace(child).is_some();
+                    parts.unread |= !self.holds_allowed(child, open);
+                }
                 "tr" => parts.rows.extend(self.row(child, Section::Body)?),
                 "thead" | "tbody" | "tfoot" => {
                     let section = match open.row.name {
@@ -196,6 +215,26 @@ impl Reader<'_> {
             }
         }
         Some(parts)
+    }
+
+    /// The paragraph that the `<caption>` at `node` is, onto `out`, placed as
+    /// a heading is: nothing when it holds nothing.
+    fn caption(&self, node: usize, round: Round, out: &mut Vec<(Block, Position)>) {
+        let content = self.inlines(node);
+        let blank =
+            |inline: &Inline| matches!(inline, Inline::Text(text) if text.trim().is_empty());
+        let Some(open) = self.element_of(node) else {
+            return;
+        };
+        if content.iter().all(blank) {
+            return;
+        }
+        let ((first, from), (last, to)) = self.ends(node, open);
+        let to = if first == last { to } else { from };
+        out.push((
+            Block::Paragraph(content),
+            self.place(first, &(from..to), round),
+        ));
     }
 
     /// The row that the `<tr>` at `node` is, in `section`: `None` when it

@@ -583,6 +583,24 @@ fn border_at(image: &RgbaImage, vertical: bool, at: u32) -> Vec<u32> {
 const TABLE: &str = "| a | b |\n|---|---|\n| 1 | 2 |\n| 3 | 4 |\n";
 
 #[test]
+fn a_list_and_a_heading_in_a_cell_are_lines_of_the_cell_one_below_the_other() {
+    let page = page(
+        "<table>\n<tr><td><h3>Head</h3><ul><li>one<ul><li>deeper</li></ul></li><li>two</li></ul></td><td>x</td></tr>\n</table>\n",
+    );
+    let shown = texts(&page);
+    let words: Vec<&str> = shown.iter().map(|(text, ..)| text.as_str()).collect();
+    assert_eq!(
+        words,
+        ["Head", "• one", "\u{a0}\u{a0}◦ deeper", "• two", "x"],
+        "{shown:?}"
+    );
+    // One below the other, in the cell's column, the nested one further in.
+    let at = |text: &str| shown.iter().find(|shown| shown.0 == text).unwrap().clone();
+    assert!(at("Head").2 < at("• one").2 && at("• one").2 < at("• two").2);
+    assert_eq!(at("Head").1, at("• one").1);
+}
+
+#[test]
 fn a_table_without_a_header_row_has_no_line_under_its_first_row() {
     let text = |text: &str| vec![Inline::Text(text.to_owned())];
     let row = |a: &str, b: &str| vec![text(a), text(b)];

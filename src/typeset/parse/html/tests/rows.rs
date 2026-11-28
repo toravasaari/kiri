@@ -2582,23 +2582,14 @@ pub const ROWS: &[Row] = &[
             html "</ul>\n" @5~0..38
         "#,
     },
-    // A table that a Markdown block cuts and that holds more than paragraphs
-    // is dissolved, and a list in it is read as a list: until a table's cell
-    // shows a list (ledger).
+    // A table that a Markdown block cuts and that holds a list is a table
+    // like any other (ledger).
     Row {
-        name: "a list in a table that a markdown block cuts is a list",
+        name: "a list in a table that a markdown block cuts is a list in the cell",
         source: "<table>\n<tr><td>\n\n**b**\n\n<ul><li>x</li></ul>\n</td></tr>\n</table>\n",
         blocks: r#"
-            html "<table>" @1~0..16
-            html "<tr>" @2~0..16
-            html "<td>\n" @2~0..16
-            p "**b**" @4=18..23
-            list @6=25..44
-              item
-                p "x" @6~25..64
-            html "</td>" @7~25..64
-            html "</tr>" @7~25..64
-            html "</table>\n" @8~25..64
+            table [Left] headerless @1=0..64
+              row [p "**b**", list {[p "x"]}]
         "#,
     },
     Row {
@@ -3247,10 +3238,12 @@ pub const ROWS: &[Row] = &[
         "#,
     },
     Row {
-        name: "a table with a caption stays source",
+        name: "a table with a caption has its caption above it",
         source: "<table>\n<caption>c</caption>\n<tr><td>x</td></tr>\n</table>\n",
         blocks: r#"
-            html "<table>\n<caption>c</caption>\n<tr><td>x</td></tr>\n</table>\n" @1=0..57
+            p "c" @2~0..57
+            table [Left] headerless @1=0..57
+              row [p "x"]
         "#,
     },
     Row {
@@ -3268,17 +3261,19 @@ pub const ROWS: &[Row] = &[
         "#,
     },
     Row {
-        name: "a list in a cell keeps the table source for now",
+        name: "a list in a cell is a list in the cell",
         source: "<table>\n<tr><td><ul><li>a</li></ul></td></tr>\n</table>\n",
         blocks: r#"
-            html "<table>\n<tr><td><ul><li>a</li></ul></td></tr>\n</table>\n" @1=0..54
+            table [Left] headerless @1=0..54
+              row [list {[p "a"]}]
         "#,
     },
     Row {
-        name: "a heading in a cell keeps the table source for now",
+        name: "a heading in a cell is a heading in the cell",
         source: "<table>\n<tr><td><h3>a</h3>b</td></tr>\n</table>\n",
         blocks: r#"
-            html "<table>\n<tr><td><h3>a</h3>b</td></tr>\n</table>\n" @1=0..46
+            table [Left] headerless @1=0..46
+              row [h3 "a", p "b"]
         "#,
     },
     Row {
@@ -3365,6 +3360,77 @@ pub const ROWS: &[Row] = &[
             table [Left] headerless @3=8..42
               row [p "x"]
             p "after" @5=44..49
+        "#,
+    },
+    Row {
+        name: "an ordered list in a cell, with a nested list, an item of two paragraphs and an empty item",
+        source: "<table>\n<tr><td><ol start=\"3\"><li>x<ul><li>y</li></ul></li><li><p>a</p><p>b</p></li><li></li></ol></td></tr>\n</table>\n",
+        blocks: r#"
+            table [Left] headerless @1=0..117
+              row [list start=3 loose {[p "x", list {[p "y"]}] [p "a", p "b"] []}]
+        "#,
+    },
+    Row {
+        name: "a caption is a paragraph above the table",
+        source: "<table>\n<caption>Fruit <b>list</b></caption>\n<tr><td>x</td></tr>\n</table>\n",
+        blocks: r#"
+            p "Fruit **list**" @2~0..73
+            table [Left] headerless @1=0..73
+              row [p "x"]
+        "#,
+    },
+    Row {
+        name: "a caption after the rows is above the table too",
+        source: "<table>\n<tr><td>x</td></tr>\n<caption>Late</caption>\n</table>\n",
+        blocks: r#"
+            p "Late" @3~0..60
+            table [Left] headerless @1=0..60
+              row [p "x"]
+        "#,
+    },
+    Row {
+        name: "an empty caption is no paragraph",
+        source: "<table>\n<caption> </caption>\n<tr><td>x</td></tr>\n</table>\n",
+        blocks: r#"
+            table [Left] headerless @1=0..57
+              row [p "x"]
+        "#,
+    },
+    Row {
+        name: "a table with two captions stays source",
+        source: "<table>\n<caption>a</caption>\n<caption>b</caption>\n<tr><td>x</td></tr>\n</table>\n",
+        blocks: r#"
+            html "<table>\n<caption>a</caption>\n<caption>b</caption>\n<tr><td>x</td></tr>\n</table>\n" @1=0..78
+        "#,
+    },
+    Row {
+        name: "a caption that holds a block keeps the table source",
+        source: "<table>\n<caption><div>c</div></caption>\n<tr><td>x</td></tr>\n</table>\n",
+        blocks: r#"
+            html "<table>\n<caption><div>c</div></caption>\n<tr><td>x</td></tr>\n</table>\n" @1=0..68
+        "#,
+    },
+    Row {
+        name: "a caption outside a table has no effect",
+        source: "<div><caption>c</caption></div>\n",
+        blocks: r#"
+            html "<caption>" @1~0..31
+            p "c" @1~0..31
+            html "</caption>" @1~0..31
+        "#,
+    },
+    Row {
+        name: "a quote in a cell keeps the table source",
+        source: "<table>\n<tr><td><blockquote>q</blockquote></td></tr>\n</table>\n",
+        blocks: r#"
+            html "<table>\n<tr><td><blockquote>q</blockquote></td></tr>\n</table>\n" @1=0..61
+        "#,
+    },
+    Row {
+        name: "a list with a pre in an item keeps the table source",
+        source: "<table>\n<tr><td><ul><li><pre>c</pre></li></ul></td></tr>\n</table>\n",
+        blocks: r#"
+            html "<table>\n<tr><td><ul><li><pre>c</pre></li></ul></td></tr>\n</table>\n" @1=0..65
         "#,
     },
 ];

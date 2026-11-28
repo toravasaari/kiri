@@ -171,7 +171,7 @@ pub(in crate::typeset::parse) fn read(
 
 /// The element read round a block, when it is in one HTML block: blocks of
 /// that HTML block inside it are placed inside it.
-type Round = Option<(usize, Sourcepos)>;
+pub(super) type Round = Option<(usize, Sourcepos)>;
 
 pub(super) struct Reader<'t> {
     /// The level of HTML that is read.
@@ -201,7 +201,12 @@ impl<'t> Reader<'t> {
     /// Where a block read from `bytes` of the HTML block `piece` is: the
     /// whole HTML block when it is all of it, else inside the element `round`
     /// or the HTML block, on the line of its first byte.
-    fn place(&self, piece: usize, bytes: &std::ops::Range<usize>, round: Round) -> Position {
+    pub(super) fn place(
+        &self,
+        piece: usize,
+        bytes: &std::ops::Range<usize>,
+        round: Round,
+    ) -> Position {
         let block = self.block(piece);
         if block.alone(bytes) {
             return Position::exact(block.at);
@@ -357,7 +362,7 @@ impl<'t> Reader<'t> {
     /// The span of `node`, the element `open`, from its start tag to its end
     /// tag, or else to the end of the last node in it: the HTML block it
     /// starts in and its byte there, and the same for where it ends.
-    fn ends(&self, node: usize, open: &Opened) -> ((usize, usize), (usize, usize)) {
+    pub(super) fn ends(&self, node: usize, open: &Opened) -> ((usize, usize), (usize, usize)) {
         let start = &self.tree.nodes[node].at;
         let end = match &open.closing {
             Closing::End(end) => end.clone(),
@@ -432,7 +437,7 @@ impl<'t> Reader<'t> {
     /// Whether `node` holds no more than its row allows: an element that holds
     /// text holds no block, and a list holds only its items, with white space
     /// and comments between them.
-    fn holds_allowed(&self, node: usize, open: &Opened) -> bool {
+    pub(super) fn holds_allowed(&self, node: usize, open: &Opened) -> bool {
         match open.row.holds {
             Holds::Nothing | Holds::Blocks => true,
             Holds::Only(names) => self.children[node].iter().all(|&child| {
@@ -564,13 +569,15 @@ impl<'t> Reader<'t> {
                 }
             }
             Treatment::Table => {
-                if !self.table(node, position, out) {
+                if !self.table(node, position, round, out) {
                     self.as_written(node, open, round, out);
                 }
             }
             // A part of a table that no table reads, such as a `<td>` in a
             // `<div>`, has no effect either.
             Treatment::TablePart => self.dissolve(node, open, round, out),
+            // A `<caption>` that no table reads has no effect either.
+            Treatment::Caption => self.dissolve(node, open, round, out),
             // The elements that are source for now.
             _ => self.as_written(node, open, round, out),
         }
@@ -631,7 +638,7 @@ impl<'t> Reader<'t> {
     /// The inlines of the text that `node` holds. A heading in a summary
     /// gives what it holds, in order with the text beside it, and a space
     /// apart from it, as a browser draws it in a box of its own.
-    fn inlines(&self, node: usize) -> Vec<Inline> {
+    pub(super) fn inlines(&self, node: usize) -> Vec<Inline> {
         let in_summary = matches!(&self.tree.nodes[node].kind,
             NodeKind::Element(open) if open.row.treatment == Treatment::Summary);
         let leaves = self.children[node].iter().flat_map(|&child| {

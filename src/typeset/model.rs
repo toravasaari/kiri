@@ -570,20 +570,16 @@ impl TableCell {
     }
 
     /// How many texts the cell has among those of its table: one for each
-    /// paragraph, and one for a cell with none, which shows an empty text as
-    /// the cell of a Markdown table with nothing in it does. The grid makes a
-    /// leaf of each, in the same order.
+    /// paragraph and heading and each item of a list (and one for an item's
+    /// marker when its first block is not a paragraph or a heading), and one
+    /// for a cell with none, which shows an empty text as the cell of a
+    /// Markdown table with nothing in it does. The grid makes a leaf of each,
+    /// in the same order.
     pub fn texts(&self) -> usize {
         match self.blocks.as_slice() {
-            // The common cell: one text, whatever the block.
-            [] | [_] => 1,
-            blocks => {
-                let paragraphs = blocks
-                    .iter()
-                    .filter(|block| matches!(block, Block::Paragraph(_)))
-                    .count();
-                paragraphs.max(1)
-            }
+            // The common cell: one text.
+            [] | [Block::Paragraph(_)] => 1,
+            blocks => blocks.iter().map(block_texts).sum::<usize>().max(1),
         }
     }
 
@@ -774,6 +770,26 @@ impl Table {
             Cells::Parsed { .. } => None,
             Cells::Source(rows) => Some(rows),
         }
+    }
+}
+
+/// How many texts the block `block` has in a cell, as [`TableCell::texts`]
+/// counts: the blocks that a cell does not show have none.
+fn block_texts(block: &Block) -> usize {
+    match block {
+        Block::Paragraph(_) | Block::Heading { .. } => 1,
+        Block::List(list) => (list.items.iter())
+            .map(|item| {
+                let marked = matches!(
+                    item.blocks.first(),
+                    Some(Block::Paragraph(_) | Block::Heading { .. })
+                );
+                let blocks: usize = item.blocks.iter().map(block_texts).sum();
+                // An item with no first line of its own has its marker as one.
+                blocks + usize::from(!marked)
+            })
+            .sum(),
+        _ => 0,
     }
 }
 

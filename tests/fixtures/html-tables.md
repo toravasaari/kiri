@@ -61,8 +61,15 @@ A table with a Markdown block in a cell between blank lines:
 </td><td>plain</td></tr>
 </table>
 
+A caption is a paragraph above its table:
+
+<table>
+  <caption>A caption</caption>
+  <tr><td>a</td></tr>
+</table>
+
 Not read yet, so shown as written: a `colspan`, a `rowspan`, a table in a
-cell, a caption, a `<pre>` in a cell and a text between the rows.
+cell, a `<pre>` in a cell and a text between the rows.
 
 <table>
   <tr><td colspan="2">Wide cell</td></tr>
@@ -76,11 +83,6 @@ cell, a caption, a `<pre>` in a cell and a text between the rows.
 
 <table>
   <tr><td><table><tr><td>inner</td></tr></table></td></tr>
-</table>
-
-<table>
-  <caption>A caption</caption>
-  <tr><td>a</td></tr>
 </table>
 
 <table>
