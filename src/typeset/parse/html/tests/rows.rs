@@ -3245,6 +3245,13 @@ pub const ROWS: &[Row] = &[
         "#,
     },
     Row {
+        name: "a span with a plus sign before its digits is read as its digits",
+        source: "<table>\n<tr><td colspan=\"+2\">a</td></tr>\n<tr><td>b</td><td>c</td></tr>\n</table>\n",
+        blocks: r#"
+            html "<table>\n<tr><td colspan=\"+2\">a</td></tr>\n<tr><td>b</td><td>c</td></tr>\n</table>\n" @1=0..79
+        "#,
+    },
+    Row {
         name: "a span of 1 with text after it is no span",
         source: "<table>\n<tr><td colspan=\"1px\" rowspan=\"01 x\">a</td></tr>\n</table>\n",
         blocks: r#"
