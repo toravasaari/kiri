@@ -3252,6 +3252,28 @@ pub const ROWS: &[Row] = &[
         "#,
     },
     Row {
+        name: "a span with blanks before its plus sign stays source",
+        source: "<table>\n<tr><td colspan=\" +2\">a</td></tr>\n<tr><td>b</td><td>c</td></tr>\n</table>\n",
+        blocks: r#"
+            html "<table>\n<tr><td colspan=\" +2\">a</td></tr>\n<tr><td>b</td><td>c</td></tr>\n</table>\n" @1=0..80
+        "#,
+    },
+    Row {
+        name: "a rowspan with a plus sign and no digits stays source",
+        source: "<table>\n<tr><td rowspan=\"+0\">a</td><td>b</td></tr>\n<tr><td>c</td></tr>\n</table>\n",
+        blocks: r#"
+            html "<table>\n<tr><td rowspan=\"+0\">a</td><td>b</td></tr>\n<tr><td>c</td></tr>\n</table>\n" @1=0..79
+        "#,
+    },
+    Row {
+        name: "a plus sign with a blank or a sign after it, or a plus zero, is no span",
+        source: "<table>\n<tr><td colspan=\"+ 2\">a</td><td colspan=\"++2\">b</td><td colspan=\"-2\">c</td><td colspan=\"+0\">d</td></tr>\n</table>\n",
+        blocks: r#"
+            table [Left, Left, Left, Left] headerless @1=0..120
+              row [p "a"] [p "b"] [p "c"] [p "d"]
+        "#,
+    },
+    Row {
         name: "a span of 1 with text after it is no span",
         source: "<table>\n<tr><td colspan=\"1px\" rowspan=\"01 x\">a</td></tr>\n</table>\n",
         blocks: r#"
