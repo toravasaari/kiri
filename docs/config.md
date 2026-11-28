@@ -927,10 +927,12 @@ once.
 
 Markdown may hold HTML, and kiri reads the tags it knows: `<div>` and `<p>`
 that centre, `<center>`, `<details>` and `<summary>`, `<h1>` to `<h6>`,
-`<ul>` and `<ol>` with their `<li>`, drawn as lists, `<pre>`, `<img>`,
-`<picture>`, `<a>`, `<br>` and the tags of text such as `<b>`, `<kbd>`,
-`<ins>` and `<strike>`. A `<span>` draws nothing of its own,
-so what is in it is read as if its tags were not there. Which of the tags
+`<ul>` and `<ol>` with their `<li>`, drawn as lists, `<table>` with its rows
+and cells, drawn as a table, `<pre>`, `<img>`, `<picture>`, `<a>`, `<br>`
+and the tags of text such as `<b>`, `<kbd>`, `<ins>` and `<strike>`. A
+`<span>` draws nothing of its own, so what is in it is read as if its tags
+were not there. A table with a `colspan` or `rowspan`, a table or a `<pre>`
+in a cell, or a quote in one stays as source for now. Which of the tags
 kiri reads is the key `html` in the `[markdown]` table of the configuration
 file, with no flag and no environment variable:
 
@@ -955,7 +957,7 @@ on a line of its own. The key `html_tags` chooses what becomes of them:
   empty as written stays: a bare `-` is still a bullet.
 
 `hide` never hides source that kiri shows as written: a block that is not
-read yet, such as a `<table>`, a `<hr>`, a comment alone in its block and
+read yet, such as a `<dl>`, a `<hr>`, a comment alone in its block and
 a `<script>` block. A value that a key does not take is an error, as for any
 other key: `unknown variant`, with the values it takes.
 
