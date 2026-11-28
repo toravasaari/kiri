@@ -974,3 +974,19 @@ fn a_list_and_a_heading_in_a_cell_are_lines_of_the_cell_with_their_markers_and_i
         ]
     );
 }
+
+#[test]
+fn a_header_cell_of_two_paragraphs_labels_its_column_when_the_table_is_stacked() {
+    let html = "<table>\n<tr><th><p>x</p><p>z</p></th><th>h</th></tr>\n<tr><td>a<td>b\n</table>\n";
+    let markdown = "| x z | h |\n|---|---|\n| a | b |\n";
+    let narrow = |source: &str| -> Vec<String> {
+        let mut inputs = inputs();
+        inputs.caps = Capabilities::kitty(8);
+        (layout(&parse(source), &inputs).iter())
+            .map(|l| text(&l.spans).trim_end().to_owned())
+            .collect()
+    };
+    let lines = narrow(html);
+    assert!(lines.iter().any(|line| line.contains("x z:")), "{lines:?}");
+    assert_eq!(lines, narrow(markdown));
+}

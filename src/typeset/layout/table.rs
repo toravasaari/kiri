@@ -606,19 +606,40 @@ fn stacked(
 }
 
 /// The label of a stacked table's entry for the header `cell`: its text and
-/// a colon, nothing for an empty header. A header cell that is not text,
-/// which no table has, gets no label.
+/// a colon, nothing for an empty header. A header cell of several lines (a
+/// `Stack`) is its texts joined with a space, as one line of text. A header
+/// cell that holds a table, which no table has, gets no label.
 fn label(cell: Option<&Cell<Content>>, styles: &Styles) -> Vec<Span> {
-    match cell {
-        Some(Cell::Leaf(Content::Text(header))) => {
-            let mut label = header.clone();
-            if !is_empty(header) {
-                push(&mut label, ":", &styles.header);
-            }
-            label
+    fn texts<'a>(cell: &'a Cell<Content>, out: &mut Vec<&'a [Span]>) {
+        match cell {
+            Cell::Leaf(Content::Text(text)) => out.push(text),
+            Cell::Stack(cells) => cells.iter().for_each(|cell| texts(cell, out)),
+            _ => {}
         }
-        _ => Vec::new(),
     }
+    let mut found = Vec::new();
+    if let Some(cell) = cell {
+        texts(cell, &mut found);
+    }
+    // One text is the label as it is, an empty one with no colon.
+    if let [text] = found[..] {
+        let mut label = text.to_vec();
+        if !is_empty(text) {
+            push(&mut label, ":", &styles.header);
+        }
+        return label;
+    }
+    let mut label: Vec<Span> = Vec::new();
+    for text in found.into_iter().filter(|text| !is_empty(text)) {
+        if !label.is_empty() {
+            push(&mut label, " ", &styles.header);
+        }
+        label.extend_from_slice(text);
+    }
+    if !label.is_empty() {
+        push(&mut label, ":", &styles.header);
+    }
+    label
 }
 
 /// The labels of the `columns` columns of a stacked table whose header row
