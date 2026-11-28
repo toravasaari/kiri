@@ -931,8 +931,9 @@ that centre, `<center>`, `<details>` and `<summary>`, `<h1>` to `<h6>`,
 and cells, drawn as a table, `<pre>`, `<img>`, `<picture>`, `<a>`, `<br>`
 and the tags of text such as `<b>`, `<kbd>`, `<ins>` and `<strike>`. A
 `<span>` draws nothing of its own, so what is in it is read as if its tags
-were not there. A table with a `colspan` or `rowspan`, a table or a `<pre>`
-in a cell, or a quote in one stays as source for now. Which of the tags
+were not there. A table with a `colspan` or `rowspan`, or with a table,
+code, a quote, a rule, a `<details>` or a tag kiri does not read in a cell,
+stays as source for now. Which of the tags
 kiri reads is the key `html` in the `[markdown]` table of the configuration
 file, with no flag and no environment variable:
 
