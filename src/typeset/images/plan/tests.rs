@@ -345,3 +345,23 @@ fn the_images_and_headings_inside_a_centred_wrapper_are_wanted_as_at_the_top_lev
     let quoted = [Block::BlockQuote(blocks.to_vec())];
     assert_eq!(wanted_in(Some((10, 20)), &quoted), ["logo.png"]);
 }
+
+#[test]
+fn the_images_in_the_cells_of_a_table_with_no_header_row_are_all_wanted() {
+    use crate::typeset::model::{Alignment, Image, Table};
+    let picture = |url: &str| {
+        vec![Inline::Image(Image {
+            url: url.to_owned(),
+            alt: Vec::new(),
+            width: None,
+            height: None,
+        })]
+    };
+    let rows = vec![
+        vec![picture("a.png"), picture("b.png")],
+        vec![picture("c.png")],
+    ];
+    let table = Table::headerless(vec![Alignment::Left; 2], rows);
+    let document = Document::new(vec![Block::Table(table)]);
+    assert_eq!(shown_urls(&document), ["a.png", "b.png", "c.png"]);
+}

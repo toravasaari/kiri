@@ -7,7 +7,7 @@ use crate::typeset::caps::Capabilities;
 use crate::typeset::driver::{self, Content};
 use crate::typeset::inputs::{Inputs, TableRows};
 use crate::typeset::laid::Laid;
-use crate::typeset::model::{Block, Document};
+use crate::typeset::model::{Alignment, Block, Document, Inline, Table};
 use crate::typeset::parse::csv::{self, Separator};
 use crate::typeset::parse::parse;
 use crate::typeset::position::Pos;
@@ -588,3 +588,57 @@ fn what_r_measures_leaves_a_markdown_table_fitted_at_once_as_it_is() {
 
 #[cfg(test)]
 mod props;
+
+/// A table of `rows` rows of `cells`, with no header row.
+fn headerless(rows: usize) -> Document {
+    let rows = (0..rows)
+        .map(|row| {
+            (cells(row, rows).iter())
+                .map(|cell| vec![Inline::Text(cell.replace('\t', " "))])
+                .collect()
+        })
+        .collect();
+    let table = Table::headerless(vec![Alignment::Left; 4], rows);
+    Document::new(vec![Block::Table(table)])
+}
+
+#[test]
+fn a_long_headerless_table_laid_out_in_steps_is_the_table_laid_out_in_one() {
+    use crate::steps::{Step, alike, assert_in_steps_of};
+    // 6000 rows are more cells than are fitted at the first layout; one
+    // way of laying them out is enough, as they take long.
+    let cases = [
+        (300, TableRows::Zebra, 80),
+        (300, TableRows::Lines, 30),
+        (6000, TableRows::Zebra, 80),
+    ];
+    for (rows, table_rows, width) in cases {
+        let document = headerless(rows);
+        let inputs = pager(width, table_rows);
+        let what = format!("{rows} rows {table_rows:?} {width}");
+        let steps = [Step::Piece, Step::Window(24), Step::Seam(131)];
+        assert_in_steps_of(&what, Content::Document(&document), alike(&inputs), &steps);
+    }
+}
+
+#[test]
+fn a_long_headerless_table_has_no_header_row_in_a_box_or_stacked() {
+    for rows in [300, 6000] {
+        let document = headerless(rows);
+        // In a box: the first row comes straight under the top border, and
+        // no rule is drawn under it.
+        let laid = whole(&document, &pager(80, TableRows::Zebra));
+        let lines = texts(laid.lines());
+        assert!(lines[0].starts_with('╭'), "{rows}: {:?}", lines[0]);
+        assert!(lines[1].contains("name 0"), "{rows}: {:?}", lines[1]);
+        let all = lines.join("\n");
+        assert_eq!(all.matches('├').count(), 0, "{rows}");
+        assert_eq!((all.matches('╭').count(), all.matches('╰').count()), (1, 1));
+        // Stacked: each row gives its values with no label, the first
+        // row first.
+        let laid = whole(&document, &pager(12, TableRows::Zebra));
+        let lines = texts(laid.lines());
+        assert!(lines[0].starts_with('0'), "{rows}: {:?}", lines[0]);
+        assert!(!lines.join("\n").contains(':'), "{rows}");
+    }
+}

@@ -49,6 +49,56 @@ fn inputs() -> Inputs {
     Inputs::new(Capabilities::kitty(60))
 }
 
+/// The lines of a table laid out as text, 60 cells wide, without the space
+/// that ends each.
+fn table_lines(table: crate::typeset::model::Table) -> Vec<String> {
+    let document = Document::new(vec![crate::typeset::model::Block::Table(table)]);
+    let lines = layout(&document, &inputs());
+    lines
+        .iter()
+        .map(|l| text(&l.spans).trim_end().to_owned())
+        .collect()
+}
+
+fn texts_of(cells: &[&str]) -> Vec<Vec<crate::typeset::model::Inline>> {
+    (cells.iter())
+        .map(|cell| vec![crate::typeset::model::Inline::Text((*cell).to_owned())])
+        .collect()
+}
+
+#[test]
+fn a_table_with_a_header_row_has_a_rule_under_it() {
+    use crate::typeset::model::{Alignment, Table};
+    let table = Table::new(
+        vec![Alignment::Left; 2],
+        texts_of(&["a", "b"]),
+        vec![texts_of(&["1", "2"])],
+    );
+    assert_eq!(
+        table_lines(table),
+        [
+            "╭───┬───╮",
+            "│ a │ b │",
+            "├───┼───┤",
+            "│ 1 │ 2 │",
+            "╰───┴───╯"
+        ]
+    );
+}
+
+#[test]
+fn a_table_without_a_header_row_has_none_and_no_rule_under_its_first_row() {
+    use crate::typeset::model::{Alignment, Table};
+    let table = Table::headerless(
+        vec![Alignment::Left; 2],
+        vec![texts_of(&["a", "b"]), texts_of(&["1", "2"])],
+    );
+    assert_eq!(
+        table_lines(table),
+        ["╭───┬───╮", "│ a │ b │", "│ 1 │ 2 │", "╰───┴───╯"]
+    );
+}
+
 /// What each line of `source` laid out with `inputs` shows of an
 /// image: its text when it shows none, and then the band drawn over
 /// it, if any: how wide, how far in, and whether low or high in the

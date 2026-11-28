@@ -192,7 +192,7 @@ pub fn layout(cells: &Grid<Content>, max: usize, styles: &Styles) -> Vec<Line> {
 /// `layout`'s lines, and whether the last of them is the bottom border of
 /// a box: the table's own, or one in its last value when it is stacked.
 fn drawn_table(cells: &Grid<Content>, max: usize, styles: &Styles) -> (Vec<Line>, bool) {
-    debug_assert_ne!(cells.header_row, cells.header_column, "{FLAGS}");
+    debug_assert!(!(cells.header_row && cells.header_column), "{FLAGS}");
     if cells.columns() == 0 {
         return (Vec::new(), false);
     }
@@ -316,9 +316,9 @@ pub fn drawn_part(
     (lines, part.last)
 }
 
-/// The text layout has a header row or a header column, never both or
-/// neither: a table has the one, front matter the other.
-const FLAGS: &str = "a header row or a header column";
+/// The text layout has a header row, or a header column, or neither, never
+/// both: a table has the first or none, front matter the second.
+const FLAGS: &str = "a header row or a header column, not both";
 
 /// What each column of a table asks for, found over its cells: its widest
 /// cell, its fewest cells and what it keeps together. The widths of a table
@@ -547,7 +547,7 @@ fn stacked(
     styles: &Styles,
     part: Part,
 ) -> (Vec<Line>, bool) {
-    debug_assert_ne!(cells.header_row, cells.header_column, "{FLAGS}");
+    debug_assert!(!(cells.header_row && cells.header_column), "{FLAGS}");
     let empty = Cell::from(Vec::new());
     // A table with a header only still shows its headers.
     let no_row = [Vec::new()];

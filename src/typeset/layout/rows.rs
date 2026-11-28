@@ -51,7 +51,8 @@ fn fitted_at_first(table: &Table) -> bool {
 /// How many cells `table` has, its header's with them: for a table whose
 /// rows are as many as its alignments, as a Markdown table's are.
 fn cells(table: &Table) -> usize {
-    table.alignments.len().saturating_mul(table.row_count() + 1)
+    let rows = table.row_count() + usize::from(table.has_header());
+    table.alignments.len().saturating_mul(rows)
 }
 
 #[cfg(test)]
@@ -121,9 +122,9 @@ impl Cells<'_> {
                     }
                 }
                 let widths = fit(&wants, self.inner);
-                let header = match widths {
-                    Some(_) => Vec::new(),
-                    None => grid.rows[0].clone(),
+                let header = match (&widths, grid.rows.first()) {
+                    (None, Some(header)) if grid.header_row => header.clone(),
+                    _ => Vec::new(),
                 };
                 self.rowing = Some(Open {
                     id,

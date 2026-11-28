@@ -1,4 +1,5 @@
 use super::*;
+use crate::typeset::model::{Alignment, Table};
 use crate::typeset::parse::{code, parse};
 
 /// The texts of the first block of `source`, as `before text` strings,
@@ -48,6 +49,19 @@ fn a_code_block_has_its_code_without_the_last_line_break_and_not_its_language() 
 fn a_table_has_a_text_for_each_cell_and_a_tab_between_those_of_a_row() {
     let source = "| a | *b* |\n|---|---|\n| 1 | 2 |\n| 3 |\n";
     assert_eq!(texts_of(source), ["\na", "\tb", "\n1", "\t2", "\n3", "\t"]);
+}
+
+#[test]
+fn a_headerless_table_has_a_text_for_each_cell_from_its_first_row() {
+    let text = |text: &str| vec![Inline::Text(text.to_owned())];
+    let table = Table::headerless(
+        vec![Alignment::Left; 2],
+        vec![vec![text("a"), text("b")], vec![text("c")]],
+    );
+    let texts: Vec<String> = (pieces(&Block::Table(table)).into_iter())
+        .map(|piece| piece.text.to_string())
+        .collect();
+    assert_eq!(texts, ["a", "b", "c"]);
 }
 
 #[test]

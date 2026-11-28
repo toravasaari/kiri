@@ -1,5 +1,5 @@
 use super::*;
-use crate::typeset::model::{AlertKind, List, ListItem};
+use crate::typeset::model::{AlertKind, Alignment, Document, List, ListItem, Table};
 use crate::typeset::parse::parse;
 use crate::typeset::reading::text::Script;
 
@@ -547,7 +547,11 @@ fn the_front_matter_table_is_as_wide_as_the_text_column() {
 /// `markdown` laid out as `LOOK` but with tables in `style`, drawn as
 /// far as its table reaches.
 fn drawn_table(markdown: &str, style: TableStyle) -> RgbaImage {
-    let document = parse(markdown);
+    drawn_document(&parse(markdown), style)
+}
+
+/// `document` laid out as `drawn_table` has it.
+fn drawn_document(document: &Document, style: TableStyle) -> RgbaImage {
     let blocks: Vec<&Block> = document.blocks.iter().collect();
     let look = Look {
         table_style: style,
@@ -577,6 +581,18 @@ fn border_at(image: &RgbaImage, vertical: bool, at: u32) -> Vec<u32> {
 }
 
 const TABLE: &str = "| a | b |\n|---|---|\n| 1 | 2 |\n| 3 | 4 |\n";
+
+#[test]
+fn a_table_without_a_header_row_has_no_line_under_its_first_row() {
+    let text = |text: &str| vec![Inline::Text(text.to_owned())];
+    let row = |a: &str, b: &str| vec![text(a), text(b)];
+    let rows = vec![row("a", "b"), row("1", "2"), row("3", "4")];
+    let table = Table::headerless(vec![Alignment::Left; 2], rows);
+    let image = drawn_document(&Document::new(vec![Block::Table(table)]), TableStyle::Frame);
+    // Down a column's middle: the top and the bottom edge only.
+    let down = border_at(&image, true, 5);
+    assert_eq!(down, [0, 3 * 36], "{down:?}");
+}
 
 #[test]
 fn a_table_in_a_frame_has_rounded_corners_and_lines_under_its_header_and_between_columns() {

@@ -513,8 +513,9 @@ pub struct Table {
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 enum Cells {
     /// Parsed up front, as those of a Markdown table: each holds inlines.
+    /// A table with no header row has `None` for it.
     Parsed {
-        header: Vec<Vec<Inline>>,
+        header: Option<Vec<Vec<Inline>>>,
         rows: Vec<Vec<Vec<Inline>>>,
     },
     /// Made from the source of a CSV or TSV file when they are asked for,
@@ -532,8 +533,27 @@ impl Table {
     ) -> Self {
         Self {
             alignments,
-            cells: Cells::Parsed { header, rows },
+            cells: Cells::Parsed {
+                header: Some(header),
+                rows,
+            },
         }
+    }
+
+    /// The table of `rows`, none of them a header row: as an HTML table
+    /// with no `<th>` and no `<thead>` is. All its rows are body rows, so
+    /// [`Table::header`] has no cells, and the first text is that of the
+    /// first cell of the first row.
+    pub fn headerless(alignments: Vec<Alignment>, rows: Vec<Vec<Vec<Inline>>>) -> Self {
+        Self {
+            alignments,
+            cells: Cells::Parsed { header: None, rows },
+        }
+    }
+
+    /// Whether the table has a header row. A table of a source always has.
+    pub fn has_header(&self) -> bool {
+        !matches!(&self.cells, Cells::Parsed { header: None, .. })
     }
 
     /// The table of the rows of a CSV or TSV file, the first its header,
@@ -545,10 +565,11 @@ impl Table {
         }
     }
 
-    /// The cells of the header row: made, for a table of a source.
+    /// The cells of the header row: made, for a table of a source; none for
+    /// a table with no header row.
     pub fn header(&self) -> Cow<'_, [Vec<Inline>]> {
         match &self.cells {
-            Cells::Parsed { header, .. } => Cow::Borrowed(header),
+            Cells::Parsed { header, .. } => Cow::Borrowed(header.as_deref().unwrap_or_default()),
             Cells::Source(rows) => Cow::Owned(rows.cells(0..1).pop().unwrap_or_default()),
         }
     }
@@ -580,7 +601,8 @@ impl Table {
     pub fn parsed_cells(&self) -> Option<impl Iterator<Item = &[Inline]>> {
         match &self.cells {
             Cells::Parsed { header, rows } => {
-                Some((header.iter().chain(rows.iter().flatten())).map(Vec::as_slice))
+                let header = header.iter().flatten();
+                Some((header.chain(rows.iter().flatten())).map(Vec::as_slice))
             }
             Cells::Source(_) => None,
         }
@@ -600,7 +622,7 @@ impl Table {
     pub fn first_text(&self, row: usize) -> usize {
         match &self.cells {
             Cells::Parsed { header, rows } => {
-                header.len()
+                header.as_ref().map_or(0, Vec::len)
                     + rows[..row.min(rows.len())]
                         .iter()
                         .map(Vec::len)
@@ -881,6 +903,41 @@ mod tests {
         let mut hasher = DefaultHasher::new();
         document.hash(&mut hasher);
         hasher.finish()
+    }
+
+    fn texts(cells: &[&str]) -> Vec<Vec<Inline>> {
+        (cells.iter())
+            .map(|cell| vec![Inline::Text((*cell).to_owned())])
+            .collect()
+    }
+
+    #[test]
+    fn a_headerless_table_has_no_header_and_all_its_rows_are_body_rows() {
+        let rows = vec![texts(&["a", "b"]), texts(&["c"]), texts(&["d", "e"])];
+        let table = Table::headerless(vec![Alignment::Left; 2], rows.clone());
+        assert!(!table.has_header());
+        assert!(table.header().is_empty());
+        assert_eq!(table.row_count(), 3);
+        assert_eq!(table.rows(0..3).into_owned(), rows);
+        assert_eq!(table.rows(1..2).into_owned(), rows[1..2]);
+        // The first cell of each row among the texts, from 0: no header
+        // takes the first numbers.
+        let firsts: Vec<usize> = (0..=3).map(|row| table.first_text(row)).collect();
+        assert_eq!(firsts, [0, 2, 3, 5]);
+        assert_eq!(table.parsed_cells().map(Iterator::count), Some(5));
+    }
+
+    #[test]
+    fn a_table_with_a_header_row_has_it_apart_from_its_rows() {
+        let table = Table::new(
+            vec![Alignment::Left; 2],
+            texts(&["a", "b"]),
+            vec![texts(&["c", "d"])],
+        );
+        assert!(table.has_header());
+        assert_eq!(table.header().len(), 2);
+        assert_eq!(table.row_count(), 1);
+        assert_eq!((table.first_text(0), table.first_text(1)), (2, 4));
     }
 
     #[test]

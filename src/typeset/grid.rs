@@ -60,7 +60,7 @@ impl<T> Grid<T> {
     }
 }
 
-/// The grid of `table`, its header as the first row. `cell` makes a leaf from
+/// The grid of `table`, its header, if it has one, as the first row. `cell` makes a leaf from
 /// the number of the cell among the texts of the table, which the grid counts
 /// a row at a time, from a cell's inlines, and whether the cell is in the
 /// header.
@@ -73,7 +73,7 @@ pub fn table_grid<T>(table: &Table, cell: impl Fn(usize, &[Inline], bool) -> T) 
     table_part(table, 0..table.row_count(), table.first_text(0), cell)
 }
 
-/// The grid of `table`'s header row and its body rows `rows`, as [`table_grid`]
+/// The grid of `table`'s header row, if it has one, and its body rows `rows`, as [`table_grid`]
 /// makes it of all of them: a stretch of a long table. `first` is the number
 /// of the first cell of the first of `rows` among the texts of the table.
 pub fn table_part<T>(
@@ -91,7 +91,10 @@ pub fn table_part<T>(
     // The rows of a table of a source are numbered by its own count, which
     // a capped view keeps from the whole table.
     let source = table.source();
-    let header = row(&table.header(), true);
+    // A table with no header row has none in its grid: its rows are all body
+    // rows, and `header_row` is off.
+    let has_header = table.has_header();
+    let header = has_header.then(|| row(&table.header(), true));
     next.set(first);
     let from = rows.start;
     let body = table.rows(rows);
@@ -102,9 +105,9 @@ pub fn table_part<T>(
         row(cells, false)
     });
     Grid {
-        rows: std::iter::once(header).chain(body).collect(),
+        rows: header.into_iter().chain(body).collect(),
         alignments: table.alignments.clone(),
-        header_row: true,
+        header_row: has_header,
         header_column: false,
     }
 }
@@ -218,6 +221,44 @@ mod tests {
             vec![vec![true, true], vec![false, false], vec![false]]
         );
         assert_eq!(grid.alignments, [Alignment::Left, Alignment::Right]);
+    }
+
+    #[test]
+    fn a_headerless_table_has_no_header_row_in_its_grid() {
+        let rows = vec![vec![text("a"), text("b")], vec![text("c")]];
+        let table = Table::headerless(vec![Alignment::Left; 2], rows);
+        let grid = table_grid(&table, |number, _, header| (number, header));
+        assert!(!grid.header_row && !grid.header_column);
+        assert_eq!((grid.rows.len(), grid.body().len()), (2, 2));
+        assert_eq!(grid.columns(), 2);
+        let all: Vec<_> = grid.rows.iter().flatten().collect();
+        let all: Vec<_> = (all.iter())
+            .map(|cell| match cell {
+                Cell::Leaf(leaf) => *leaf,
+                _ => panic!("a leaf"),
+            })
+            .collect();
+        // Numbered a row at a time from 0, and none is in a header.
+        assert_eq!(all, [(0, false), (1, false), (2, false)]);
+    }
+
+    #[test]
+    fn a_stretch_of_a_headerless_table_has_none_of_the_rows_before_it() {
+        let rows = (0..5).map(|n| vec![text(&n.to_string())]).collect();
+        let table = Table::headerless(vec![Alignment::Left], rows);
+        let first = table.first_text(2);
+        let grid = table_part(&table, 2..4, first, |number, _, _| number);
+        assert!(!grid.header_row);
+        let all: Vec<usize> = grid
+            .rows
+            .iter()
+            .flatten()
+            .map(|cell| match cell {
+                Cell::Leaf(number) => *number,
+                _ => panic!("a leaf"),
+            })
+            .collect();
+        assert_eq!(all, [2, 3]);
     }
 
     #[test]
