@@ -930,3 +930,26 @@ fn a_cell_of_two_paragraphs_shows_them_one_below_the_other() {
         ]
     );
 }
+
+#[test]
+fn an_html_table_is_drawn_as_the_markdown_table_of_the_same_cells_is() {
+    let markdown = "| Name | Kind |\n|---|---|\n| Fern | plant |\n| Crab | animal |\n";
+    let html = "<table>\n<thead><tr><th>Name</th><th>Kind</th></tr></thead>\n<tr><td>Fern<td>plant\n<tr><td>Crab<td>animal\n</table>\n";
+    let lines = |source: &str| -> Vec<Vec<crate::typeset::style::Span>> {
+        layout(&parse(source), &inputs())
+            .into_iter()
+            .map(|line| line.spans)
+            .collect()
+    };
+    assert_eq!(lines(html), lines(markdown));
+    // The same at the width where it is stacked.
+    let narrow = |source: &str| -> Vec<String> {
+        let mut inputs = inputs();
+        inputs.caps = Capabilities::kitty(12);
+        layout(&parse(source), &inputs)
+            .iter()
+            .map(|l| text(&l.spans))
+            .collect()
+    };
+    assert_eq!(narrow(html), narrow(markdown));
+}

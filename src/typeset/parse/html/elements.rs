@@ -185,6 +185,11 @@ pub enum Treatment {
     /// An `<input>`: a task box where a list's item starts with it, at the
     /// level that reads boxes; elsewhere a tag with no effect.
     Input,
+    /// A `<table>` whose rows are read as a table.
+    Table,
+    /// A part of a table, `<thead>` to `<td>`: the table that holds it reads
+    /// it, and elsewhere its tags are dim.
+    TablePart,
     /// Not read, and left as source.
     Source,
 }
@@ -290,7 +295,7 @@ const fn raw(name: &'static str) -> Element {
 /// these, the rows are those that kiri reads, and the rest of the list is
 /// not here yet. The raw-text elements that CommonMark's HTML blocks end
 /// at, `<script>`, `<style>` and `<textarea>`, are rows too, at no level.
-pub static TABLE: [Element; 47] = [
+pub static TABLE: [Element; 53] = [
     Element {
         end_optional: true,
         ended_by: EndedBy::AnyBlock,
@@ -435,7 +440,48 @@ pub static TABLE: [Element; 47] = [
         treatment: Treatment::Item,
         ..source_block("li")
     },
-    source_block("table"),
+    Element {
+        treatment: Treatment::Table,
+        ..source_block("table")
+    },
+    // The parts of a table. Their end tags may be left out, as a browser
+    // allows: a row ends at the next one, a cell at the next cell or row.
+    Element {
+        end_optional: true,
+        ended_by: EndedBy::Names(&["tbody", "tfoot"]),
+        treatment: Treatment::TablePart,
+        ..source_block("thead")
+    },
+    Element {
+        end_optional: true,
+        ended_by: EndedBy::Names(&["thead", "tbody", "tfoot"]),
+        treatment: Treatment::TablePart,
+        ..source_block("tbody")
+    },
+    Element {
+        end_optional: true,
+        ended_by: EndedBy::Names(&["thead", "tbody"]),
+        treatment: Treatment::TablePart,
+        ..source_block("tfoot")
+    },
+    Element {
+        end_optional: true,
+        ended_by: EndedBy::Names(&["tr", "thead", "tbody", "tfoot"]),
+        treatment: Treatment::TablePart,
+        ..source_block("tr")
+    },
+    Element {
+        end_optional: true,
+        ended_by: EndedBy::Names(&["td", "th", "tr", "thead", "tbody", "tfoot"]),
+        treatment: Treatment::TablePart,
+        ..source_block("td")
+    },
+    Element {
+        end_optional: true,
+        ended_by: EndedBy::Names(&["td", "th", "tr", "thead", "tbody", "tfoot"]),
+        treatment: Treatment::TablePart,
+        ..source_block("th")
+    },
 ];
 
 /// The row of the element named `name`, in lower case.

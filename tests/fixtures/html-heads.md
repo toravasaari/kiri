@@ -32,7 +32,7 @@ A centred paragraph in a `center` tag.
 </div>
 
 <div align="center">
-  <table><tr><td>A table keeps this wrapper as written.</td></tr></table>
+  <table><tr><td>A table in a wrapper is drawn where it is.</td></tr></table>
 </div>
 
 <div align="center">

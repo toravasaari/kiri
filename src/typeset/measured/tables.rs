@@ -643,11 +643,11 @@ fn a_long_headerless_table_has_no_header_row_in_a_box_or_stacked() {
     }
 }
 
-/// A table of `rows` rows and a header, 4 columns, as parsed tables hold
-/// them: every fifth row has a cell of two paragraphs, every seventh a short
-/// row, and, when `ragged`, every eleventh a row of 6 cells, more than the
-/// alignments say.
-fn of_paragraphs(rows: usize, ragged: bool) -> Document {
+/// A table of `rows` rows, 4 columns, with a header unless `headerless`, as
+/// parsed tables hold them: every fifth row has a cell of two paragraphs,
+/// every seventh a short row, and, when `ragged`, every eleventh a row of 6
+/// cells, more than the alignments say.
+fn of_paragraphs(rows: usize, ragged: bool, headerless: bool) -> Document {
     let paragraph = |text: String| Block::Paragraph(vec![Inline::Text(text)]);
     let one = |text: String| TableCell::new(vec![paragraph(text)]);
     let header = (0..4).map(|n| one(format!("Head {n}"))).collect();
@@ -669,7 +669,8 @@ fn of_paragraphs(rows: usize, ragged: bool) -> Document {
                 .collect()
         })
         .collect();
-    let table = Table::of_cells(vec![Alignment::Left; 4], Some(header), body);
+    let header = (!headerless).then_some(header);
+    let table = Table::of_cells(vec![Alignment::Left; 4], header, body);
     Document::new(vec![Block::Table(table)])
 }
 
@@ -677,10 +678,11 @@ fn of_paragraphs(rows: usize, ragged: bool) -> Document {
 fn a_long_table_of_cells_of_paragraphs_laid_out_in_steps_is_the_table_laid_out_in_one() {
     use crate::steps::{Step, alike, assert_in_steps_of};
     // 6000 rows of cells are more than are fitted at the first layout.
-    for (rows, ragged) in [(300, false), (300, true), (6000, true)] {
-        let document = of_paragraphs(rows, ragged);
+    let cases = [(300, false, false), (300, true, false), (6000, true, true)];
+    for (rows, ragged, headerless) in cases {
+        let document = of_paragraphs(rows, ragged, headerless);
         let inputs = pager(80, TableRows::Zebra);
-        let what = format!("{rows} rows, ragged {ragged}");
+        let what = format!("{rows} rows, ragged {ragged}, headerless {headerless}");
         let steps = [Step::Piece, Step::Window(24), Step::Seam(131)];
         assert_in_steps_of(&what, Content::Document(&document), alike(&inputs), &steps);
     }
@@ -688,7 +690,7 @@ fn a_long_table_of_cells_of_paragraphs_laid_out_in_steps_is_the_table_laid_out_i
 
 #[test]
 fn a_long_ragged_table_of_few_cells_is_fitted_to_all_its_rows_with_the_longest_row() {
-    let document = of_paragraphs(300, true);
+    let document = of_paragraphs(300, true, false);
     let laid = whole(&document, &pager(100, TableRows::Zebra));
     let printed = whole(&document, &Inputs::new(Capabilities::kitty(100)));
     assert_eq!(laid.lines(), printed.lines());

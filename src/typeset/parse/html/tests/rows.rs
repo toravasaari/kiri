@@ -169,13 +169,14 @@ pub const ROWS: &[Row] = &[
         "#,
     },
     // P2, read by the tree: a centred div holds a table, which it may: centred,
-    // the table source for now.
+    // the table drawn where it is.
     Row {
-        name: "a table in a one-block wrapper is source in the centred block",
+        name: "a table in a one-block wrapper is a table in the centred block",
         source: "<div align=\"center\">\n<table><tr><td>x</td></tr></table>\n</div>\n",
         blocks: r#"
             centred @1=0..62
-              html "<table><tr><td>x</td></tr></table>" @2~0..62
+              table [Left] headerless @2=21..55
+                row [p "x"]
         "#,
     },
     // P2, read by the tree: a centred div holds a list, which it may: centred.
@@ -642,12 +643,13 @@ pub const ROWS: &[Row] = &[
         "#,
     },
     Row {
-        name: "html after the end tag stays a block of html",
+        name: "a table after the end tag is a table after the centred block",
         source: "<div align=\"center\">\n\nA\n\n</div>\n<table><tr><td>x</td></tr></table>\n",
         blocks: r#"
             centred @1=0..31
               p "A" @3=22..23
-            html "<table><tr><td>x</td></tr></table>\n" @6~25..66
+            table [Left] headerless @6=32..66
+              row [p "x"]
         "#,
     },
     // P1, read by the tree: the plain div is transparent: its tags are gone.
@@ -741,11 +743,12 @@ pub const ROWS: &[Row] = &[
     // P2, read by the tree: a centred div may hold a table (source for now):
     // the wrapper is read.
     Row {
-        name: "a centring start tag with a table in its block is read, the table source",
+        name: "a centring start tag with a table in its block is read, the table a table",
         source: "<div align=\"center\">\n<table><tr><td>x</td></tr></table>\n\nText\n\n</div>\n",
         blocks: r#"
             centred @1=0..69
-              html "<table><tr><td>x</td></tr></table>\n" @2~0..55
+              table [Left] headerless @2=21..55
+                row [p "x"]
               p "Text" @4=57..61
         "#,
     },
@@ -2100,22 +2103,20 @@ pub const ROWS: &[Row] = &[
     // no Markdown block is in them, each HTML block's part a block of its
     // own; dim tags and the blocks when a Markdown block cuts them.
     Row {
-        name: "a table that a blank line splits stays source, a block for each part",
+        name: "a table that a blank line splits is one table",
         source: "<table>\n<tr><td>a</td></tr>\n\n<tr><td>b</td></tr>\n</table>\n",
         blocks: r#"
-            html "<table>\n<tr><td>a</td></tr>\n" @1=0..27
-            html "<tr><td>b</td></tr>\n</table>\n" @4=29..57
+            table [Left] headerless @1=0..57
+              row [p "a"]
+              row [p "b"]
         "#,
     },
     Row {
-        name: "a table that a markdown block cuts is its tags dim and the blocks",
+        name: "a table with a markdown block in a cell is a table",
         source: "<table>\n<tr><td>\n\n**b**\n\n</td><td>plain</td></tr>\n</table>\n",
         blocks: r#"
-            html "<table>" @1~0..16
-            html "<tr><td>\n" @2~0..16
-            p "**b**" @4=18..23
-            p "</td><td>plain</td></tr>" @6~25..58
-            html "</table>\n" @7~25..58
+            table [Left, Left] headerless @1=0..58
+              row [p "**b**"] [p "plain"]
         "#,
     },
     // P1, read by the tree: a plain p is a paragraph.
@@ -2581,19 +2582,22 @@ pub const ROWS: &[Row] = &[
             html "</ul>\n" @5~0..38
         "#,
     },
-    // A table that a Markdown block cuts is dissolved, and a list in it is
-    // read as a list: lists in cells are 4.10.2.7's (ledger).
+    // A table that a Markdown block cuts and that holds more than paragraphs
+    // is dissolved, and a list in it is read as a list: until a table's cell
+    // shows a list (ledger).
     Row {
         name: "a list in a table that a markdown block cuts is a list",
         source: "<table>\n<tr><td>\n\n**b**\n\n<ul><li>x</li></ul>\n</td></tr>\n</table>\n",
         blocks: r#"
             html "<table>" @1~0..16
-            html "<tr><td>\n" @2~0..16
+            html "<tr>" @2~0..16
+            html "<td>\n" @2~0..16
             p "**b**" @4=18..23
             list @6=25..44
               item
                 p "x" @6~25..64
-            html "</td></tr>" @7~25..64
+            html "</td>" @7~25..64
+            html "</tr>" @7~25..64
             html "</table>\n" @8~25..64
         "#,
     },
@@ -3035,7 +3039,9 @@ pub const ROWS: &[Row] = &[
         name: "an anchor after a table at the end is kept",
         source: "| t |\n|---|\n| c |\n\n<a name=\"x\"></a>\n",
         blocks: r#"
-            Table(Table { alignments: [Left], cells: Parsed { header: Some([TableCell { blocks: [Paragraph([Text("t")])] }]), rows: [[TableCell { blocks: [Paragraph([Text("c")])] }]] } }) @1=0..17
+            table [Left] @1=0..17
+              head [p "t"]
+              row [p "c"]
             p "Anchor(\"x\")" @5=19..35
         "#,
     },
@@ -3064,6 +3070,301 @@ pub const ROWS: &[Row] = &[
               p "A centred line before a details." @1~0..51
             details "Not centred" @2=51..151
               p "The details and what it holds are not centred." @5=93..139
+        "#,
+    },
+    // HTML tables, 4.10.2.7: the rows of a table read as a table.
+    Row {
+        name: "a table with a thead and a tbody has a header row and rows",
+        source: "<table>\n<thead>\n<tr><th>a</th><th>b</th></tr>\n</thead>\n<tbody>\n<tr><td>1</td><td>2</td></tr>\n</tbody>\n</table>\n",
+        blocks: r#"
+            table [Left, Left] @1=0..110
+              head [p "a"] [p "b"]
+              row [p "1"] [p "2"]
+        "#,
+    },
+    Row {
+        name: "a table whose first row holds only th has a header row",
+        source: "<table>\n<tr><th>a</th><th>b</th></tr>\n<tr><td>1</td><td>2</td></tr>\n</table>\n",
+        blocks: r#"
+            table [Left, Left] @1=0..76
+              head [p "a"] [p "b"]
+              row [p "1"] [p "2"]
+        "#,
+    },
+    Row {
+        name: "a table with no th and no thead has no header row",
+        source: "<table>\n<tr><td>a</td><td>b</td></tr>\n<tr><td>1</td><td>2</td></tr>\n</table>\n",
+        blocks: r#"
+            table [Left, Left] headerless @1=0..76
+              row [p "a"] [p "b"]
+              row [p "1"] [p "2"]
+        "#,
+    },
+    Row {
+        name: "a th that is not alone in the first row is a cell, and there is no header row",
+        source: "<table>\n<tr><th>a</th><td>b</td></tr>\n<tr><td>1</td><td>2</td></tr>\n</table>\n",
+        blocks: r#"
+            table [Left, Left] headerless @1=0..76
+              row [p "a"] [p "b"]
+              row [p "1"] [p "2"]
+        "#,
+    },
+    Row {
+        name: "a th in a later row is a cell",
+        source: "<table>\n<thead><tr><th>a</th><th>b</th></tr></thead>\n<tr><th>1</th><td>2</td></tr>\n</table>\n",
+        blocks: r#"
+            table [Left, Left] @1=0..91
+              head [p "a"] [p "b"]
+              row [p "1"] [p "2"]
+        "#,
+    },
+    Row {
+        name: "a table whose cells and rows have no end tags is the table with them",
+        source: "<table>\n<tr><th>a<th>b\n<tr><td>1<td>2\n<tr><td>3<td>4\n</table>\n",
+        blocks: r#"
+            table [Left, Left] @1=0..61
+              head [p "a"] [p "b"]
+              row [p "1"] [p "2"]
+              row [p "3"] [p "4"]
+        "#,
+    },
+    Row {
+        name: "a table whose sections have no end tags is the table with them",
+        source: "<table>\n<thead>\n<tr><th>a\n<tbody>\n<tr><td>1\n<tr><td>2\n<tfoot>\n<tr><td>3\n</table>\n",
+        blocks: r#"
+            table [Left] @1=0..80
+              head [p "a"]
+              row [p "1"]
+              row [p "2"]
+              row [p "3"]
+        "#,
+    },
+    Row {
+        name: "a tr straight in the table is a row of its implied body",
+        source: "<table><tr><td>a</td></tr><tbody><tr><td>b</td></tr></tbody></table>\n",
+        blocks: r#"
+            table [Left] headerless @1=0..68
+              row [p "a"]
+              row [p "b"]
+        "#,
+    },
+    Row {
+        name: "empty rows are no rows",
+        source: "<table>\n<tr></tr>\n<tr><td>a</td></tr>\n<tr>\n</tr>\n</table>\n",
+        blocks: r#"
+            table [Left] headerless @1=0..57
+              row [p "a"]
+        "#,
+    },
+    Row {
+        name: "rows of different lengths keep their cells and the columns are the longest row",
+        source: "<table>\n<tr><td>a</td></tr>\n<tr><td>b</td><td>c</td><td>d</td></tr>\n<tr><td>e</td><td>f</td></tr>\n</table>\n",
+        blocks: r#"
+            table [Left, Left, Left] headerless @1=0..106
+              row [p "a"]
+              row [p "b"] [p "c"] [p "d"]
+              row [p "e"] [p "f"]
+        "#,
+    },
+    Row {
+        name: "a tfoot is drawn after the rows whatever its place",
+        source: "<table>\n<tfoot><tr><td>f</td></tr></tfoot>\n<tbody><tr><td>a</td></tr></tbody>\n</table>\n",
+        blocks: r#"
+            table [Left] headerless @1=0..86
+              row [p "a"]
+              row [p "f"]
+        "#,
+    },
+    Row {
+        name: "a thead of two rows has its first row as the header and the other as a row",
+        source: "<table>\n<thead><tr><th>a</th></tr><tr><th>b</th></tr></thead>\n<tbody><tr><td>c</td></tr></tbody>\n</table>\n",
+        blocks: r#"
+            table [Left] @1=0..105
+              head [p "a"]
+              row [p "b"]
+              row [p "c"]
+        "#,
+    },
+    Row {
+        name: "a table with only a thead is a header row and no rows",
+        source: "<table><thead><tr><th>a</th><th>b</th></tr></thead></table>\n",
+        blocks: r#"
+            table [Left, Left] @1=0..59
+              head [p "a"] [p "b"]
+        "#,
+    },
+    Row {
+        name: "a picture a break and a name in a cell are one paragraph",
+        source: "<table>\n<tr>\n<td align=\"center\"><img src=\"a.png\" width=\"50\"><br><sub>Ann</sub></td>\n<td align=\"center\"><img src=\"b.png\" width=\"50\"><br><sub>Bob</sub></td>\n</tr>\n</table>\n",
+        blocks: r#"
+            table [Left, Left] headerless @1=0..169
+              row [p "![](a.png)<br>Subscript([Text(\"Ann\")])"] [p "![](b.png)<br>Subscript([Text(\"Bob\")])"]
+        "#,
+    },
+    Row {
+        name: "align width and the other attributes of a cell are not read",
+        source: "<table width=\"100%\" align=\"center\">\n<tr><td align=\"right\" width=\"50%\" valign=\"top\" nowrap>x</td></tr>\n</table>\n",
+        blocks: r#"
+            table [Left] headerless @1=0..110
+              row [p "x"]
+        "#,
+    },
+    Row {
+        name: "p in a cell are paragraphs one below another",
+        source: "<table>\n<tr><td><p>one</p><p>two</p></td><td>x<p>y</p></td></tr>\n</table>\n",
+        blocks: r#"
+            table [Left, Left] headerless @1=0..73
+              row [p "one", p "two"] [p "x", p "y"]
+        "#,
+    },
+    Row {
+        name: "a colspan of 1 or a broken one is no span",
+        source: "<table>\n<tr><td colspan=\"1\" rowspan=\" 1 \">a</td><td colspan=\"x\" rowspan=\"\">b</td><td colspan=\"0\">c</td></tr>\n</table>\n",
+        blocks: r#"
+            table [Left, Left, Left] headerless @1=0..117
+              row [p "a"] [p "b"] [p "c"]
+        "#,
+    },
+    Row {
+        name: "a table with a colspan stays source",
+        source: "<table>\n<tr><td colspan=\"2\">a</td></tr>\n</table>\n",
+        blocks: r#"
+            html "<table>\n<tr><td colspan=\"2\">a</td></tr>\n</table>\n" @1=0..48
+        "#,
+    },
+    Row {
+        name: "a table with a rowspan stays source",
+        source: "<table>\n<tr><td rowspan=\"2\">a</td><td>b</td></tr>\n<tr><td>c</td></tr>\n</table>\n",
+        blocks: r#"
+            html "<table>\n<tr><td rowspan=\"2\">a</td><td>b</td></tr>\n<tr><td>c</td></tr>\n</table>\n" @1=0..78
+        "#,
+    },
+    Row {
+        name: "a table in a cell keeps the outer table source",
+        source: "<table>\n<tr><td><table><tr><td>x</td></tr></table></td></tr>\n</table>\n",
+        blocks: r#"
+            html "<table>\n<tr><td><table><tr><td>x</td></tr></table></td></tr>\n</table>\n" @1=0..69
+        "#,
+    },
+    Row {
+        name: "a table with a caption stays source",
+        source: "<table>\n<caption>c</caption>\n<tr><td>x</td></tr>\n</table>\n",
+        blocks: r#"
+            html "<table>\n<caption>c</caption>\n<tr><td>x</td></tr>\n</table>\n" @1=0..57
+        "#,
+    },
+    Row {
+        name: "text between the rows keeps the table source",
+        source: "<table>\n<tr><td>x</td></tr>\ntext\n</table>\n",
+        blocks: r#"
+            html "<table>\n<tr><td>x</td></tr>\ntext\n</table>\n" @1=0..41
+        "#,
+    },
+    Row {
+        name: "a pre in a cell keeps the table source",
+        source: "<table>\n<tr><td><pre>code</pre></td></tr>\n</table>\n",
+        blocks: r#"
+            html "<table>\n<tr><td><pre>code</pre></td></tr>\n</table>\n" @1=0..50
+        "#,
+    },
+    Row {
+        name: "a list in a cell keeps the table source for now",
+        source: "<table>\n<tr><td><ul><li>a</li></ul></td></tr>\n</table>\n",
+        blocks: r#"
+            html "<table>\n<tr><td><ul><li>a</li></ul></td></tr>\n</table>\n" @1=0..54
+        "#,
+    },
+    Row {
+        name: "a heading in a cell keeps the table source for now",
+        source: "<table>\n<tr><td><h3>a</h3>b</td></tr>\n</table>\n",
+        blocks: r#"
+            html "<table>\n<tr><td><h3>a</h3>b</td></tr>\n</table>\n" @1=0..46
+        "#,
+    },
+    Row {
+        name: "a table with no row stays source",
+        source: "<table>\n</table>\n",
+        blocks: r#"
+            html "<table>\n</table>\n" @1=0..16
+        "#,
+    },
+    Row {
+        name: "a table of empty rows stays source",
+        source: "<table><tr></tr></table>\n",
+        blocks: r#"
+            html "<table><tr></tr></table>\n" @1=0..24
+        "#,
+    },
+    Row {
+        name: "a fenced code block in a cell keeps the table dissolved, its blocks apart",
+        source: "<table>\n<tr><td>\n\n```\ncode\n```\n\n</td></tr>\n</table>\n",
+        blocks: r#"
+            html "<table>" @1~0..16
+            html "<tr>" @2~0..16
+            html "<td>\n" @2~0..16
+            code "code\n" @4=18..30
+            html "</td>" @8~32..51
+            html "</tr>" @8~32..51
+            html "</table>\n" @9~32..51
+        "#,
+    },
+    Row {
+        name: "a td in a div has no effect",
+        source: "<div><td>x</td></div>\n",
+        blocks: r#"
+            html "<td>" @1~0..21
+            p "x" @1~0..21
+            html "</td>" @1~0..21
+        "#,
+    },
+    Row {
+        name: "a table never ended is a dim tag and what it holds",
+        source: "<table>\n<tr><td>x</td></tr>\n",
+        blocks: r#"
+            html "<table>" @1~0..27
+            html "<tr>" @2~0..27
+            html "<td>" @2~0..27
+            p "x" @2~0..27
+            html "</td>" @2~0..27
+            html "</tr>\n" @2~0..27
+        "#,
+    },
+    Row {
+        name: "a table in a list item is a table",
+        source: "<ul>\n<li><table><tr><td>x</td></tr></table></li>\n</ul>\n",
+        blocks: r#"
+            list @1=0..54
+              item
+                table [Left] headerless @2=9..43
+                  row [p "x"]
+        "#,
+    },
+    Row {
+        name: "a table in a details is a table",
+        source: "<details>\n<summary>S</summary>\n\n<table><tr><td>x</td></tr></table>\n\n</details>\n",
+        blocks: r#"
+            details "S" @1=0..78
+              table [Left] headerless @4=32..66
+                row [p "x"]
+        "#,
+    },
+    Row {
+        name: "tags in capitals are read as tags in lower case",
+        source: "<TABLE><TR><TH>a</TH></TR><TR><TD>b</TD></TR></TABLE>\n",
+        blocks: r#"
+            table [Left] @1=0..53
+              head [p "a"]
+              row [p "b"]
+        "#,
+    },
+    Row {
+        name: "a table between two paragraphs is a block of its own",
+        source: "before\n\n<table><tr><td>x</td></tr></table>\n\nafter\n",
+        blocks: r#"
+            p "before" @1=0..6
+            table [Left] headerless @3=8..42
+              row [p "x"]
+            p "after" @5=44..49
         "#,
     },
 ];
@@ -3495,7 +3796,9 @@ pub const HIDE_ROWS: &[Row] = &[
         name: "a table cell of nothing but hidden tags stays an empty cell",
         source: "| a | b |\n|---|---|\n| <abbr> | c |\n",
         blocks: r#"
-            Table(Table { alignments: [Left, Left], cells: Parsed { header: Some([TableCell { blocks: [Paragraph([Text("a")])] }, TableCell { blocks: [Paragraph([Text("b")])] }]), rows: [[TableCell { blocks: [Paragraph([])] }, TableCell { blocks: [Paragraph([Text("c")])] }]] } }) @1=0..34
+            table [Left, Left] @1=0..34
+              head [p "a"] [p "b"]
+              row [p ""] [p "c"]
         "#,
     },
     Row {
@@ -3523,7 +3826,8 @@ pub const HIDE_ROWS: &[Row] = &[
         name: "a block that is source for now is not hidden",
         source: "<table><tr><td>x</td></tr></table>\n",
         blocks: r#"
-            html "<table><tr><td>x</td></tr></table>\n" @1=0..34
+            table [Left] headerless @1=0..34
+              row [p "x"]
         "#,
     },
     Row {

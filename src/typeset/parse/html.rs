@@ -13,6 +13,7 @@ mod blocks;
 mod elements;
 mod inline;
 mod lists;
+mod tables;
 mod tree;
 pub(super) use blocks::{Part, read};
 #[cfg(test)]

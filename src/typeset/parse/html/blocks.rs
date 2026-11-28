@@ -181,9 +181,9 @@ pub(super) struct Reader<'t> {
     pub(super) tree: &'t Tree,
     html: &'t [Option<HtmlBlock<'t>>],
     /// The blocks of each block of Markdown, taken when it is read.
-    markdown: Vec<Option<Vec<(Block, Position)>>>,
+    pub(super) markdown: Vec<Option<Vec<(Block, Position)>>>,
     pub(super) children: Vec<Vec<usize>>,
-    last: Vec<usize>,
+    pub(super) last: Vec<usize>,
     /// The last byte in each node, as `read` makes it.
     extent: Vec<(usize, usize)>,
     markdown_in: Vec<bool>,
@@ -563,6 +563,14 @@ impl<'t> Reader<'t> {
                     self.as_written(node, open, round, out);
                 }
             }
+            Treatment::Table => {
+                if !self.table(node, position, out) {
+                    self.as_written(node, open, round, out);
+                }
+            }
+            // A part of a table that no table reads, such as a `<td>` in a
+            // `<div>`, has no effect either.
+            Treatment::TablePart => self.dissolve(node, open, round, out),
             // The elements that are source for now.
             _ => self.as_written(node, open, round, out),
         }

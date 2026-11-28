@@ -14,7 +14,7 @@ use crate::typeset::parse::{HtmlLevel, HtmlTags, ParseOptions, parse_all, parse_
 /// The pieces a document is made of: tags, text, blank lines, comments and
 /// line ends. Text and an image's alt hold a marker word, `MARK`, which a
 /// document numbers one by one.
-const PIECES: [&str; 61] = [
+const PIECES: [&str; 72] = [
     "<p align=\"center\">",
     "</p>",
     "<div align=\"center\">",
@@ -61,6 +61,18 @@ const PIECES: [&str; 61] = [
     "<hr>",
     "<table>",
     "</table>",
+    // The parts of a table, with end tags that may be left out, and a span.
+    "<thead>",
+    "</thead>",
+    "<tbody>",
+    "</tbody>",
+    "<tfoot>",
+    "<tr>",
+    "</tr>",
+    "<th>",
+    "<td>",
+    "</td>",
+    "<td colspan=\"2\">",
     "<dl>",
     "</dl>",
     "<br>",
@@ -304,7 +316,9 @@ proptest! {
             prop_assume!(!holds_its_tags_as_text(&source, raw));
         }
         // The elements that are source for now are shown as written, with
-        // whatever tags are in them: `hide` never hides source.
+        // whatever tags are in them: `hide` never hides source. A table is
+        // source when it has a span or something between its rows that is not
+        // a row.
         // So is an HTML block that cannot be read: the one with `x < y`.
         prop_assume!(!source.contains("x < y"));
         for name in ["pre", "script", "textarea", "table", "dl", "hr", "ul", "ol", "li", "dd"] {

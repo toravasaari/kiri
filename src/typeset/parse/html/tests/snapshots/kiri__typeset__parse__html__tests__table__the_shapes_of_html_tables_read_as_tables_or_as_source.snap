@@ -1,0 +1,49 @@
+---
+source: src/typeset/parse/html/tests/table.rs
+expression: outline(source)
+---
+h1 "HTML tables in the shapes of real documents" @1=0..45
+p "Each part below is one shape of an HTML table, in words of our own. A table that is well formed is drawn as a Markdown table is; one that has something kiri does not read yet is shown as written." @3=47..242
+table [Left, Left] @7=244..425
+  head [p "Name"] [p "Kind"]
+  row [p "Fern"] [p "plant"]
+  row [p "Crab"] [p "animal"]
+p "A table whose cells and rows have no end tags:" @17=427..473
+table [Left, Left] @19=475..557
+  head [p "Name"] [p "Count"]
+  row [p "Fern"] [p "12"]
+  row [p "Moss"] [p "30"]
+p "A layout grid with no header row, a picture and a name in each cell:" @25=559..627
+table [Left, Left] headerless @27=629..864
+  row [p "![](images/jiggy.gif)<br>Subscript([Text(\"Jiggy\")])"] [p "![](images/pattern.png)<br>Subscript([Text(\"Pattern\")])"]
+p "Rows of different lengths, an empty row, a header in the first row only, and a footer written before the body:" @34=866..976
+table [Left, Left, Left] @37=978..1148
+  head [p "One"] [p "Two"]
+  row [p "a"]
+  row [p "b"] [p "c"] [p "d"]
+  row [p "footer"]
+p "Cells with paragraphs in them, and a break:" @45=1150..1193
+table [Left, Left] headerless @47=1195..1322
+  row [p "First paragraph.", p "Second paragraph."] [p "Text<br>after a break"]
+p "A table with a Markdown block in a cell between blank lines:" @54=1324..1384
+table [Left, Left] headerless @56=1386..1461
+  row [p "**Bold** from Markdown"] [p "plain"]
+p "Not read yet, so shown as written: a Code(\"colspan\"), a Code(\"rowspan\"), a table in a cell, a caption, a Code(\"<pre>\") in a cell and a text between the rows." @64=1463..1602
+html "<table>\n  <tr><td colspan=\"2\">Wide cell</td></tr>\n  <tr><td>a</td><td>b</td></tr>\n</table>\n" @67=1604..1694
+html "<table>\n  <tr><td rowspan=\"2\">Tall cell</td><td>a</td></tr>\n  <tr><td>b</td></tr>\n</table>\n" @72=1696..1786
+html "<table>\n  <tr><td><table><tr><td>inner</td></tr></table></td></tr>\n</table>\n" @77=1788..1863
+html "<table>\n  <caption>A caption</caption>\n  <tr><td>a</td></tr>\n</table>\n" @81=1865..1934
+html "<table>\n  <tr><td><pre>code</pre></td></tr>\n</table>\n" @86=1936..1988
+html "<table>\n  <tr><td>a</td></tr>\n  between the rows\n</table>\n" @90=1990..2047
+p "A table with a list and a heading in its cells:" @95=2049..2096
+html "<table>\n  <tr>\n    <td><ul><li>one</li><li>two</li></ul></td>\n    <td><h3>Heading</h3>and a paragraph</td>\n  </tr>\n</table>\n" @97=2098..2221
+p "Broken ones: a table never ended, and a cell outside a table." @104=2223..2284
+html "<table>" @106~2286..2325
+html "<tr>" @107~2286..2325
+html "<td>" @107~2286..2325
+p "never ended" @107~2286..2325
+html "</td>" @107~2286..2325
+html "</tr>\n" @107~2286..2325
+html "<td>" @109~2327..2357
+p "stray cell" @109~2327..2357
+html "</td>" @109~2327..2357

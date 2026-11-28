@@ -1,0 +1,254 @@
+//! The `<table>` of a container read as a table of the model, each cell the blocks that its `<td>` or `<th>` holds.
+//!
+//! The reader keeps what the HTML says in a plain form first, `Parts`: the rows
+//! in the order written, each cell with the blocks it holds, as `inside` gives
+//! them for an `<li>`, and its `colspan` and `rowspan` as numbers. Only
+//! `model_table` turns that into the model's table, and the one test of whether
+//! the table is read at all, `stays_source`, is in it alone.
+//!
+//! - The end tags of `<tr>`, `<td>`, `<th>`, `<thead>`, `<tbody>` and `<tfoot>`
+//!   may be left out, and a `<tr>` may stand straight in the `<table>`, as in an
+//!   implied `<tbody>`: the tree says where they end (`ended_by`).
+//! - A table has a header row when its first row is in a `<thead>` or holds
+//!   only `<th>`. A table without one is headerless, as GitHub draws it: a
+//!   layout grid of pictures is no table of data. Another `<th>` is a cell.
+//! - A `<thead>` of several rows has its first row as the header and the others
+//!   as rows. A `<tfoot>` comes after the other rows, wherever it is written, as
+//!   a browser draws it. An empty `<tr></tr>` is no row.
+//! - `align`, `valign`, `width` and the other attributes of a cell are ignored,
+//!   and the alignment of every column is the left.
+//! - A table is left as source when something in it is not read yet: a
+//!   `colspan` or `rowspan` above 1, a table inside a cell, anything in a cell
+//!   but paragraphs, a `<caption>`, anything between the rows that is not a
+//!   row, or no row at all. What a table with no Markdown block in it is, as
+//!   source, and what it is with one, is in `as_written` of `blocks.rs`.
+//! - The places of the blocks in a cell are not kept: the model's table has no
+//!   blocks inside it for a place to name.
+
+use super::blocks::Reader;
+use super::tree::{Closing, NodeKind, Opened};
+use crate::typeset::model::{Alignment, Block, Table, TableCell};
+use crate::typeset::parse::Position;
+
+/// Where a row is written in the table.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Section {
+    Head,
+    Body,
+    Foot,
+}
+
+/// A cell as the HTML says it.
+struct Cell {
+    /// A `<th>`.
+    header: bool,
+    colspan: u32,
+    rowspan: u32,
+    /// The blocks it holds: none until they are read.
+    blocks: Option<Vec<Block>>,
+    /// Its node in the tree.
+    node: usize,
+}
+
+/// A row as the HTML says it, with at least one cell.
+struct Row {
+    section: Section,
+    cells: Vec<Cell>,
+}
+
+/// What the HTML of a table says, in the order written.
+struct Parts {
+    rows: Vec<Row>,
+    /// Whether something is in the table that is not read yet and is not a
+    /// row, or a table is inside one of its cells.
+    unread: bool,
+}
+
+impl Parts {
+    fn cells(&self) -> impl Iterator<Item = &Cell> {
+        self.rows.iter().flat_map(|row| &row.cells)
+    }
+}
+
+/// Whether the table stays as source: something in it is not read yet. Once
+/// the cells' blocks are read, the blocks count too. This is the one place
+/// that says so; a part that reads more removes a condition here.
+fn stays_source(parts: &Parts) -> bool {
+    parts.unread
+        || parts.rows.is_empty()
+        || parts.cells().any(|cell| {
+            let blocks_show = |blocks: &[Block]| {
+                // The grid shows paragraphs, for now: no list, heading, code
+                // block, quote, table or tag shown as it is written.
+                blocks
+                    .iter()
+                    .all(|block| matches!(block, Block::Paragraph(_)))
+            };
+            cell.colspan > 1 || cell.rowspan > 1 || !cell.blocks.as_deref().is_none_or(blocks_show)
+        })
+}
+
+/// The table of the model that `parts` make.
+fn model_table(parts: Parts) -> Table {
+    let columns = parts
+        .rows
+        .iter()
+        .map(|row| row.cells.len())
+        .max()
+        .unwrap_or(0);
+    let mut rows: Vec<Row> = Vec::with_capacity(parts.rows.len());
+    let (mut foot, mut head) = (Vec::new(), false);
+    for row in parts.rows {
+        match row.section {
+            Section::Foot => foot.push(row),
+            section => {
+                head |= rows.is_empty() && section == Section::Head;
+                rows.push(row);
+            }
+        }
+    }
+    rows.extend(foot);
+    // The first row is the header row when it is in a `<thead>` or holds only
+    // `<th>`.
+    let header = rows
+        .first()
+        .is_some_and(|row| head || row.cells.iter().all(|cell| cell.header));
+    let mut cells = rows.into_iter().map(|row| {
+        let cells: Vec<TableCell> = (row.cells.into_iter())
+            .map(|cell| TableCell::new(cell.blocks.unwrap_or_default()))
+            .collect();
+        cells
+    });
+    let header = if header { cells.next() } else { None };
+    Table::of_cells(vec![Alignment::Left; columns], header, cells.collect())
+}
+
+impl Reader<'_> {
+    /// The table that the `<table>` at `node` is, with its place `position`,
+    /// onto `out`; `false` when it is not read and is left as source.
+    pub(super) fn table(
+        &mut self,
+        node: usize,
+        position: Position,
+        out: &mut Vec<(Block, Position)>,
+    ) -> bool {
+        let Some(mut parts) = self.table_parts(node) else {
+            return false;
+        };
+        if stays_source(&parts) {
+            return false;
+        }
+        // The cells are read now. The Markdown blocks in them are taken by
+        // that, and put back when the table turns out to stay source.
+        let pieces: Vec<usize> = (node + 1..=self.last[node])
+            .filter(|&inner| matches!(self.tree.nodes[inner].kind, NodeKind::Markdown))
+            .map(|inner| self.tree.nodes[inner].at.piece)
+            .collect();
+        let saved: Vec<_> = pieces
+            .iter()
+            .map(|&piece| self.markdown[piece].clone())
+            .collect();
+        for row in &mut parts.rows {
+            for cell in &mut row.cells {
+                let blocks = self.inside(cell.node, None, None);
+                cell.blocks = Some(blocks.into_iter().map(|(block, _)| block).collect());
+            }
+        }
+        if stays_source(&parts) {
+            for (piece, blocks) in pieces.into_iter().zip(saved) {
+                self.markdown[piece] = blocks;
+            }
+            return false;
+        }
+        out.push((Block::Table(model_table(parts)), position));
+        true
+    }
+
+    /// The rows and cells of the `<table>` at `node` as the HTML says them,
+    /// before the cells are read; `None` when something between them is not
+    /// a row or a cell, so the table is not one to read.
+    fn table_parts(&self, node: usize) -> Option<Parts> {
+        let mut parts = Parts {
+            rows: Vec::new(),
+            unread: (node + 1..=self.last[node]).any(|inner| {
+                matches!(&self.tree.nodes[inner].kind,
+                    NodeKind::Element(open) if open.row.name == "table")
+            }),
+        };
+        for child in self.parts_of(node)? {
+            let open = self.element_of(child)?;
+            match open.row.name {
+                "tr" => parts.rows.extend(self.row(child, Section::Body)?),
+                "thead" | "tbody" | "tfoot" => {
+                    let section = match open.row.name {
+                        "thead" => Section::Head,
+                        "tfoot" => Section::Foot,
+                        _ => Section::Body,
+                    };
+                    for row in self.parts_of(child)? {
+                        match self.element_of(row)?.row.name {
+                            "tr" => parts.rows.extend(self.row(row, section)?),
+                            _ => return None,
+                        }
+                    }
+                }
+                _ => return None,
+            }
+        }
+        Some(parts)
+    }
+
+    /// The row that the `<tr>` at `node` is, in `section`: `None` when it
+    /// holds something but cells, `Some(None)` when it holds none.
+    fn row(&self, node: usize, section: Section) -> Option<Option<Row>> {
+        let mut cells = Vec::new();
+        for child in self.parts_of(node)? {
+            let open = self.element_of(child)?;
+            if !matches!(open.row.name, "td" | "th") {
+                return None;
+            }
+            cells.push(Cell {
+                header: open.row.name == "th",
+                colspan: span(open, "colspan"),
+                rowspan: span(open, "rowspan"),
+                blocks: None,
+                node: child,
+            });
+        }
+        Some((!cells.is_empty()).then_some(Row { section, cells }))
+    }
+
+    /// The elements in `node`, left out the white space and the comments
+    /// between them: `None` when it holds anything else.
+    fn parts_of(&self, node: usize) -> Option<Vec<usize>> {
+        let mut parts = Vec::new();
+        for &child in &self.children[node] {
+            match &self.tree.nodes[child].kind {
+                NodeKind::Comment => {}
+                _ if self.blank(child) => {}
+                NodeKind::Element(_) => parts.push(child),
+                _ => return None,
+            }
+        }
+        Some(parts)
+    }
+
+    /// The element `node` is, when it is one that ended as its row allows.
+    fn element_of(&self, node: usize) -> Option<&Opened> {
+        match &self.tree.nodes[node].kind {
+            NodeKind::Element(open) if open.closing != Closing::Unpaired => Some(open),
+            _ => None,
+        }
+    }
+}
+
+/// The number that the attribute `name` of `open` says, from 1: what a
+/// browser reads of it, a missing or broken one as 1.
+fn span(open: &Opened, name: &str) -> u32 {
+    (open.tag.get(name))
+        .map(str::trim_ascii)
+        .filter(|digits| !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()))
+        .map(|digits| digits.parse().unwrap_or(u32::MAX))
+        .unwrap_or(1)
+        .max(1)
+}
