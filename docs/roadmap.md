@@ -660,15 +660,15 @@ muted source. The parts are cut by what they share: inline tags and
 entities are text, the next part reads a block that is one element, and
 the rest need more of the layout.
 
-##### 4.10.2.1 Inline tags
+##### 4.10.2.1 Inline tags (done)
 
 - Small HTML tags: `<kbd>` drawn as inline code, `<br>` as a line break
-  and `<mark>` in the theme's `mark` colours. (done)
+  and `<mark>` in the theme's `mark` colours.
 - `<b>`, `<strong>`, `<i>`, `<em>`, `<s>`, `<del>` and `<code>` in running
-  text. (done)
-- `<u>` and `<a href>` around text. (done)
+  text.
+- `<u>` and `<a href>` around text.
 - Tags inside a `<summary>`, such as `<b>`, `<i>` and `<code>`, which
-  GitHub READMEs often write. (done)
+  GitHub READMEs often write.
 
 ##### 4.10.2.2 Entities in HTML (done)
 
@@ -691,13 +691,13 @@ Opening and closing `<details>` needs G1.11.2 and G7.3.4.
   triangle, also nested and inside lists and quotes. (done)
 - The pager can close and open a `<details>`.
 
-##### 4.10.2.5 Centring and links
+##### 4.10.2.5 Centring and links (done)
 
 - Links written as HTML: a centred row of `<a>` tags, often around
   `<strong>`, in a `<p align="center">` below a README's title, as many
-  GitHub READMEs and Hugging Face model cards have it. (done)
+  GitHub READMEs and Hugging Face model cards have it.
 - Centred headings and paragraphs, such as `<h1 align="center">` and
-  `<p align="center">` around text, as README titles often are. (done)
+  `<p align="center">` around text, as README titles often are.
 
 ##### 4.10.2.6 HTML lists
 
@@ -717,7 +717,7 @@ Opening and closing `<details>` needs G1.11.2 and G7.3.4.
 
 - A nested table and a `<pre>` in a cell, possibly a quote.
 
-#### 4.10.3 Fractional sizes
+#### 4.10.3 Fractional sizes (done)
 
 Text drawn smaller or larger with the text sizing protocol's fractional
 scale, built once for all of these:
@@ -725,11 +725,11 @@ scale, built once for all of these:
 - `<sub>` and `<sup>` at two thirds of the size around them, a sup at the
   top of the rows and a sub at the bottom; Unicode's script characters
   (x², H₂O) without text sizing when every character has one, else plain
-  text. (done)
+  text.
 - Heading sizes with fractions. A theme writes `scale = 1.5`; kiri draws
-  the nearest size it can and `--doctor` shows it. (done)
-- Smaller default headings, lined up with the text. (done)
-- Footnote references, drawn smaller and raised. (done)
+  the nearest size it can and `--doctor` shows it.
+- Smaller default headings, lined up with the text.
+- Footnote references, drawn smaller and raised.
 
 #### 4.10.4 Front matter (done)
 
