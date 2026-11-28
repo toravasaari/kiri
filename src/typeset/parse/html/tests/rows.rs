@@ -3259,7 +3259,7 @@ pub const ROWS: &[Row] = &[
         "#,
     },
     Row {
-        name: "a rowspan with a plus sign and no digits stays source",
+        name: "a rowspan of plus zero stays source, as a rowspan of 0 does",
         source: "<table>\n<tr><td rowspan=\"+0\">a</td><td>b</td></tr>\n<tr><td>c</td></tr>\n</table>\n",
         blocks: r#"
             html "<table>\n<tr><td rowspan=\"+0\">a</td><td>b</td></tr>\n<tr><td>c</td></tr>\n</table>\n" @1=0..79
