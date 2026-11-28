@@ -715,7 +715,7 @@ Opening and closing `<details>` needs G1.11.2 and G7.3.4.
 
 ##### 4.10.2.9 Tables and code in cells
 
-- A nested table and a `<pre>` in a cell, possibly a quote.
+- A nested table and a `<pre>` in a cell, possibly a quote; `align` of cells.
 
 #### 4.10.3 Fractional sizes (done)
 
