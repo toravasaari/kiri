@@ -248,8 +248,8 @@ impl Reader<'_> {
             }
             cells.push(Cell {
                 header: open.row.name == "th",
-                colspan: span(open, "colspan"),
-                rowspan: span(open, "rowspan"),
+                colspan: span(open, "colspan", 1),
+                rowspan: span(open, "rowspan", u32::MAX),
                 blocks: None,
                 node: child,
             });
@@ -281,13 +281,21 @@ impl Reader<'_> {
     }
 }
 
-/// The number that the attribute `name` of `open` says, from 1: what a
-/// browser reads of it, a missing or broken one as 1.
-fn span(open: &Opened, name: &str) -> u32 {
-    (open.tag.get(name))
-        .map(str::trim_ascii)
-        .filter(|digits| !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()))
-        .map(|digits| digits.parse().unwrap_or(u32::MAX))
-        .unwrap_or(1)
-        .max(1)
+/// The number that the attribute `name` of `open` says, from 1, as the HTML
+/// rules for a non-negative integer read it: the digits at its start, after
+/// white space, so `2px` is 2; a missing one or one with no digits is 1. A 0
+/// is `zero`: a `colspan` of 0 is 1, and a `rowspan` of 0 spans to the end of
+/// its row group, which is more than 1 here.
+fn span(open: &Opened, name: &str, zero: u32) -> u32 {
+    let Some(value) = open.tag.get(name) else {
+        return 1;
+    };
+    let value = value.trim_ascii_start();
+    let end = value.bytes().take_while(u8::is_ascii_digit).count();
+    match value[..end].parse::<u32>() {
+        Ok(0) => zero,
+        Ok(number) => number,
+        Err(_) if end > 0 => u32::MAX,
+        Err(_) => 1,
+    }
 }

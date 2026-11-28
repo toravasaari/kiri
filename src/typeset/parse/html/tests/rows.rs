@@ -3231,6 +3231,28 @@ pub const ROWS: &[Row] = &[
         "#,
     },
     Row {
+        name: "a rowspan of 0 stays source, as a span to the end of its group",
+        source: "<table>\n<tr><td rowspan=\"0\">a</td><td>b</td></tr>\n<tr><td>c</td></tr>\n</table>\n",
+        blocks: r#"
+            html "<table>\n<tr><td rowspan=\"0\">a</td><td>b</td></tr>\n<tr><td>c</td></tr>\n</table>\n" @1=0..78
+        "#,
+    },
+    Row {
+        name: "a span with text after its digits is read as its digits",
+        source: "<table>\n<tr><td colspan=\"2px\">a</td></tr>\n<tr><td>b</td><td>c</td></tr>\n</table>\n",
+        blocks: r#"
+            html "<table>\n<tr><td colspan=\"2px\">a</td></tr>\n<tr><td>b</td><td>c</td></tr>\n</table>\n" @1=0..80
+        "#,
+    },
+    Row {
+        name: "a span of 1 with text after it is no span",
+        source: "<table>\n<tr><td colspan=\"1px\" rowspan=\"01 x\">a</td></tr>\n</table>\n",
+        blocks: r#"
+            table [Left] headerless @1=0..65
+              row [p "a"]
+        "#,
+    },
+    Row {
         name: "a table in a cell keeps the outer table source",
         source: "<table>\n<tr><td><table><tr><td>x</td></tr></table></td></tr>\n</table>\n",
         blocks: r#"
