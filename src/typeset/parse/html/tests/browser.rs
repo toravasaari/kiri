@@ -2,7 +2,7 @@
 //!
 //! comrak writes the HTML of a document, a browser-grade parser (`scraper`,
 //! over html5ever) builds its tree, and that tree is mapped onto the shapes
-//! kiri reads: centred blocks, `<details>`, lists, headings and paragraphs.
+//! kiri reads: centred blocks, `<details>`, lists, tables, headings and paragraphs.
 //! What kiri reads, from `parse`, is mapped onto the same shapes. Only structure and
 //! plain text are compared, not inline markup: comrak writes `<strong>` where
 //! the outline has `**`, and a Markdown paragraph is a `<p>` of comrak's.
@@ -15,10 +15,14 @@
 //! the `</p>` and `</li>` that may be left out; and the text has no Markdown
 //! but the lists, which are written as Markdown or as `<ul>` and `<ol>`, with
 //! a blank line round the Markdown ones. A list holds only items, an item only
-//! text, a `<p>` and lists, and a list has at least one item. Text or another
-//! element directly in a list, a stray end tag in one, an `<li>` after an open
-//! `<div>` in an item, more than 128 nested lists and lists in a table are
-//! where kiri differs from a browser on purpose, so the documents have none.
+//! text, a `<p>` and lists, and a list has at least one item. A table holds
+//! rows of cells, a cell text, `<p>`, headings and lists, and has at least one
+//! row; its `<caption>`, sections and rows are whole or have the end tags that
+//! a browser lets them leave out. Text or another element directly in a list
+//! or a table, a stray end tag in one, an `<li>` after an open `<div>` in an
+//! item, more than 128 nested lists, a `colspan` or `rowspan`, and a table or
+//! a `<pre>` in a cell are where kiri differs from a browser on purpose, so
+//! the documents have none.
 
 use std::collections::BTreeMap;
 use std::fmt::Write;
@@ -39,6 +43,9 @@ pub enum Shape {
     /// The number of the first item of an `<ol>`, `None` for a `<ul>`, and
     /// the shapes in each item. Whether the list is tight is not compared.
     List(Option<u64>, Vec<Vec<Shape>>),
+    /// Whether there is a header row, and the shapes in each cell of each
+    /// row, the header row's first. A caption is the paragraph before it.
+    Table(bool, Vec<Vec<Vec<Shape>>>),
     Paragraph(String),
     /// Kiri only: a block left as source, the name of the tag it starts with
     /// and the text outside its tags.
@@ -176,6 +183,10 @@ fn walk(
                 let summary = summary.unwrap_or_else(|| "Details".to_owned());
                 out.push(Shape::Details(summary, shapes));
             }
+            "table" => {
+                flush(run, out);
+                table(inner, out);
+            }
             "ul" | "ol" => {
                 flush(run, out);
                 // Plain digits only. A browser reads any integer (`5x` is 5,
@@ -203,6 +214,70 @@ fn walk(
             _ => walk(inner, None, out, run),
         }
     }
+}
+
+/// The shapes of the cells of a row, and whether they are all `<th>`.
+fn browser_row(row: ElementRef<'_>) -> (Vec<Vec<Shape>>, bool) {
+    let cells: Vec<ElementRef<'_>> = (row.children().filter_map(ElementRef::wrap))
+        .filter(|cell| matches!(cell.value().name(), "td" | "th"))
+        .collect();
+    let all_th = cells.iter().all(|cell| cell.value().name() == "th");
+    let shapes = (cells.into_iter())
+        .map(|cell| {
+            let mut shapes = Vec::new();
+            let mut own = String::new();
+            walk(cell, None, &mut shapes, &mut own);
+            flush(&mut own, &mut shapes);
+            shapes
+        })
+        .collect();
+    (shapes, all_th)
+}
+
+/// The caption of `table` as a paragraph above it, then the table: what a
+/// browser draws. The header row is the first row when it is in a `<thead>`
+/// or holds only `<th>`, a `<tfoot>` comes last, and a row of no cell is none.
+fn table(table: ElementRef<'_>, out: &mut Vec<Shape>) {
+    let children: Vec<ElementRef<'_>> = table.children().filter_map(ElementRef::wrap).collect();
+    let caption = children
+        .iter()
+        .find(|child| child.value().name() == "caption");
+    if let Some(caption) = caption {
+        let text = plain(&text_of(*caption));
+        if !text.is_empty() {
+            out.push(Shape::Paragraph(text));
+        }
+    }
+    // The rows, each with whether it is in a `<thead>`, and the footer's.
+    let (mut rows, mut foot) = (Vec::new(), Vec::new());
+    for child in &children {
+        let name = child.value().name();
+        let trs: Vec<ElementRef<'_>> = match name {
+            "tr" => vec![*child],
+            "thead" | "tbody" | "tfoot" => (child.children().filter_map(ElementRef::wrap))
+                .filter(|row| row.value().name() == "tr")
+                .collect(),
+            _ => continue,
+        };
+        for row in trs {
+            let (cells, all_th) = browser_row(row);
+            if cells.is_empty() {
+                continue;
+            }
+            match name {
+                "tfoot" => foot.push((cells, all_th, false)),
+                name => rows.push((cells, all_th, name == "thead")),
+            }
+        }
+    }
+    rows.extend(foot);
+    let header = rows
+        .first()
+        .is_some_and(|(_, all_th, in_head)| *in_head || *all_th);
+    out.push(Shape::Table(
+        header,
+        rows.into_iter().map(|(cells, ..)| cells).collect(),
+    ));
 }
 
 /// Pushes `shape`, centred when the element has `align="center"`.
@@ -280,6 +355,21 @@ fn kiri_blocks(blocks: &[Block]) -> Vec<Shape> {
                 plain(&inline_text(summary)),
                 kiri_blocks(blocks),
             )),
+            Block::Table(table) => {
+                let cells = |cells: &[crate::typeset::model::TableCell]| -> Vec<Vec<Shape>> {
+                    cells
+                        .iter()
+                        .map(|cell| kiri_blocks(cell.blocks()))
+                        .collect()
+                };
+                let header = table.header_cells().map(cells);
+                let body = table.body_cells(0..table.row_count()).unwrap_or_default();
+                let rows = header
+                    .iter()
+                    .cloned()
+                    .chain(body.iter().map(|row| cells(row)));
+                out.push(Shape::Table(table.has_header(), rows.collect()));
+            }
             Block::Html(source) => {
                 let text = plain(&without_tags(source));
                 if !text.is_empty() {
@@ -325,6 +415,10 @@ struct Generator {
     /// one holds text, and what a blank line makes in it, a block of
     /// Markdown, is a fault of its own that the comparison stays clear of.
     tight: bool,
+    /// Whether a cell of a table is being made: a `<p>` in it is whole, as a
+    /// blank line in one makes a block of Markdown and a tag shown dim, which
+    /// a cell does not show.
+    cell: bool,
     /// The words made so far, which are numbered.
     words: usize,
     out: String,
@@ -409,7 +503,10 @@ impl Generator {
                 }
                 4 => {
                     self.tag("<p>");
+                    let tight = self.tight;
+                    self.tight = tight || self.cell;
                     self.text();
+                    self.tight = tight;
                     if self.rng.below(4) > 0 {
                         self.tag("</p>");
                     }
@@ -423,6 +520,103 @@ impl Generator {
             }
         }
         self.tag(&format!("</{name}>"));
+    }
+
+    /// A `<table>` of rows of cells. It has a caption, a header row of `<th>`
+    /// in a `<thead>` or alone, and a footer, sometimes; the end tags that a
+    /// browser lets be left out are left out sometimes.
+    fn html_table(&mut self, depth: usize) {
+        self.tag("<table>");
+        let caption = self.rng.below(4) == 0;
+        if caption {
+            self.tag("<caption>");
+            self.tight = true;
+            self.text();
+            self.tag("</caption>");
+            self.tight = false;
+        }
+        match self.rng.below(4) {
+            0 => {
+                self.tag("<thead>");
+                self.row(depth, true);
+                self.end("</thead>");
+            }
+            1 => self.row(depth, true),
+            _ => {}
+        }
+        if self.rng.below(3) == 0 {
+            self.tag("<tbody>");
+            for _ in 0..1 + self.rng.below(2) {
+                self.row(depth, false);
+            }
+            self.end("</tbody>");
+        } else {
+            for _ in 0..1 + self.rng.below(3) {
+                self.row(depth, false);
+            }
+        }
+        if self.rng.below(4) == 0 {
+            self.tag("<tfoot>");
+            self.row(depth, false);
+            self.end("</tfoot>");
+        }
+        // A caption may come after the rows too.
+        if !caption && self.rng.below(6) == 0 {
+            self.tag("<caption>");
+            self.tight = true;
+            self.text();
+            self.tag("</caption>");
+            self.tight = false;
+        }
+        self.tag("</table>");
+    }
+
+    /// An end tag that a browser lets be left out, left out sometimes.
+    fn end(&mut self, tag: &str) {
+        if self.rng.below(3) > 0 {
+            self.tag(tag);
+        }
+    }
+
+    /// A `<tr>` of one to three cells, of `<th>` when `head`.
+    fn row(&mut self, depth: usize, head: bool) {
+        self.tag("<tr>");
+        for _ in 0..1 + self.rng.below(3) {
+            let name = if head || self.rng.below(8) == 0 {
+                "th"
+            } else {
+                "td"
+            };
+            self.tag(&format!("<{name}>"));
+            self.cell = true;
+            match self.rng.below(6) {
+                0..=2 => self.text(),
+                3 => {
+                    self.tag("<p>");
+                    self.tight = true;
+                    self.text();
+                    self.tight = false;
+                    if self.rng.below(4) > 0 {
+                        self.tag("</p>");
+                    }
+                }
+                4 if depth < 3 => self.html_list(depth + 1),
+                4 => self.text(),
+                _ => {
+                    self.tag("<h3>");
+                    self.tight = true;
+                    self.text();
+                    self.tag("</h3>");
+                    self.tight = false;
+                    if self.rng.below(2) == 0 {
+                        self.text();
+                    }
+                }
+            }
+            self.cell = false;
+            self.end(&format!("</{name}>"));
+        }
+        self.end("</tr>");
     }
 
     /// A list of Markdown, with a blank line before and after, and bullets
@@ -447,7 +641,7 @@ impl Generator {
     }
 
     fn block(&mut self, depth: usize) {
-        match self.rng.below(if depth < 3 { 14 } else { 6 }) {
+        match self.rng.below(if depth < 3 { 18 } else { 6 }) {
             0..=2 => self.text(),
             3 => {
                 self.separate(true);
@@ -483,8 +677,9 @@ impl Generator {
                 self.blocks(depth + 1);
                 self.tag(&format!("</{name}>"));
             }
-            10 | 11 => self.html_list(depth),
-            12 | 13 => self.markdown_list(),
+            10 | 11 | 16 => self.html_list(depth),
+            12 | 13 | 17 => self.markdown_list(),
+            14 | 15 => self.html_table(depth),
             _ => {
                 self.tag("<details>");
                 if self.rng.below(3) > 0 {
@@ -512,6 +707,7 @@ pub fn document(seed: u64) -> String {
     let mut generator = Generator {
         rng: Rng(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1),
         tight: false,
+        cell: false,
         words: 0,
         out: String::new(),
     };
@@ -536,6 +732,8 @@ struct Facts {
     headings: Vec<(u8, String)>,
     /// The first number and the count of items of each list.
     lists: Vec<(Option<u64>, usize)>,
+    /// Whether each table has a header row, and how many rows it has.
+    tables: Vec<(bool, usize)>,
     /// The tag that the first block left as source starts with.
     source: Option<String>,
 }
@@ -552,6 +750,12 @@ fn facts(shapes: &[Shape], centred: bool, into: &mut Facts) {
                 into.lists.push((*start, items.len()));
                 for item in items {
                     facts(item, centred, into);
+                }
+            }
+            Shape::Table(header, rows) => {
+                into.tables.push((*header, rows.len()));
+                for cell in rows.iter().flatten() {
+                    facts(cell, centred, into);
                 }
             }
             Shape::Heading(level, text) => {
@@ -595,6 +799,8 @@ fn why(browser: &[Shape], kiri: &[Shape]) -> String {
         "details lost, made or cut".to_owned()
     } else if b.lists != k.lists {
         "lists lost, made, or with other items or numbers".to_owned()
+    } else if b.tables != k.tables {
+        "tables lost, made, or with other rows or a header row".to_owned()
     } else if b.headings != k.headings {
         "headings lost or made".to_owned()
     } else {
@@ -640,6 +846,24 @@ fn has_list(shapes: &[Shape]) -> bool {
 pub fn with_lists() -> usize {
     (0..DOCUMENTS)
         .filter(|seed| has_list(&browser(&comrak_html(&document(*seed)))))
+        .count()
+}
+
+/// Whether `shapes` hold a table, at any depth.
+fn has_table(shapes: &[Shape]) -> bool {
+    shapes.iter().any(|shape| match shape {
+        Shape::Table(..) => true,
+        Shape::Centred(inner) | Shape::Details(_, inner) => has_table(inner),
+        Shape::List(_, items) => items.iter().any(|item| has_table(item)),
+        _ => false,
+    })
+}
+
+/// How many documents of the corpus have a table in them, as a browser reads
+/// them: the count that tells that no difference is not for want of tables.
+pub fn with_tables() -> usize {
+    (0..DOCUMENTS)
+        .filter(|seed| has_table(&browser(&comrak_html(&document(*seed)))))
         .count()
 }
 

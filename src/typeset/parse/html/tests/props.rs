@@ -724,8 +724,9 @@ proptest! {
     /// - An unknown element is its dim tags and its content as text, where
     ///   GitHub hides it. The documents have only the elements of the table
     ///   (`<b>` and `<br>` apart, which only mark text).
-    /// - Elements that are source for now (`<table>`, `<pre>` and others)
-    ///   are not in the documents.
+    /// - Elements that are source for now (`<pre>` and others) are not in
+    ///   the documents. Lists and tables are not either: they are in the
+    ///   corpus of `browser::document`.
     /// - A heading closed by the end tag of another level (`<h2>T</h3>`) is
     ///   a heading for a browser, and an error with a dim end tag for kiri
     ///   (the maintainer, 2026-11-26; the row of `rows.rs` pins it). The

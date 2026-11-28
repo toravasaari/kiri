@@ -456,37 +456,37 @@ pub static TABLE: [Element; 54] = [
     // allows: a row ends at the next one, a cell at the next cell or row.
     Element {
         end_optional: true,
-        ended_by: EndedBy::Names(&["tbody", "tfoot"]),
+        ended_by: EndedBy::Names(&["caption", "tbody", "tfoot"]),
         treatment: Treatment::TablePart,
         ..source_block("thead")
     },
     Element {
         end_optional: true,
-        ended_by: EndedBy::Names(&["thead", "tbody", "tfoot"]),
+        ended_by: EndedBy::Names(&["caption", "thead", "tbody", "tfoot"]),
         treatment: Treatment::TablePart,
         ..source_block("tbody")
     },
     Element {
         end_optional: true,
-        ended_by: EndedBy::Names(&["thead", "tbody"]),
+        ended_by: EndedBy::Names(&["caption", "thead", "tbody"]),
         treatment: Treatment::TablePart,
         ..source_block("tfoot")
     },
     Element {
         end_optional: true,
-        ended_by: EndedBy::Names(&["tr", "thead", "tbody", "tfoot"]),
+        ended_by: EndedBy::Names(&["tr", "caption", "thead", "tbody", "tfoot"]),
         treatment: Treatment::TablePart,
         ..source_block("tr")
     },
     Element {
         end_optional: true,
-        ended_by: EndedBy::Names(&["td", "th", "tr", "thead", "tbody", "tfoot"]),
+        ended_by: EndedBy::Names(&["td", "th", "tr", "caption", "thead", "tbody", "tfoot"]),
         treatment: Treatment::TablePart,
         ..source_block("td")
     },
     Element {
         end_optional: true,
-        ended_by: EndedBy::Names(&["td", "th", "tr", "thead", "tbody", "tfoot"]),
+        ended_by: EndedBy::Names(&["td", "th", "tr", "caption", "thead", "tbody", "tfoot"]),
         treatment: Treatment::TablePart,
         ..source_block("th")
     },
