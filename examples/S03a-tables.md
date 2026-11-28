@@ -113,6 +113,42 @@ kiri --table-rows underline examples/S03a-tables.md
 
 Every row has its borders in line.
 
+## HTML tables
+
+A table written in HTML is drawn as the Markdown tables above are. This
+one has a `<thead>` with `<th>` cells and a picture and a line break in a
+cell, and its last two rows have no `</td>` and no `</tr>`. Look for the
+header in bold, the borders in line and the picture inside its cell, and for
+the rows with no end tags looking the same as the one with them. In a narrow
+window it wraps and stacks as they do.
+
+<table>
+  <thead>
+    <tr><th>Item</th><th>Look</th><th>Notes</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>Icon</td><td><img src="../tests/fixtures/images/icon.png" width="32"><br>a small picture</td><td>The picture and its line stay in the cell.</td></tr>
+    <tr><td>Fern<td>plant<td>A row with no end tags.
+    <tr><td>Crab<td>animal<td>Another one, drawn the same.
+  </tbody>
+</table>
+
+## A table without a header
+
+Most of the HTML tables in READMEs are no tables of data but grids that
+set pictures side by side. Without a `<th>` or a `<thead>` this one has no
+header row: look for no bold row and no line under the first row. A picture
+and its name in `<sub>` are in each cell, the name on the line under the
+picture. The centring of the cells is not applied yet.
+
+<table>
+  <tr>
+    <td align="center"><img src="../tests/fixtures/images/icon.png" width="32"><br><sub>Icon</sub></td>
+    <td align="center"><img src="../tests/fixtures/images/pattern.png" width="64"><br><sub>Pattern</sub></td>
+    <td align="center"><img src="../tests/fixtures/images/jiggy.gif" width="64"><br><sub>Jiggy</sub></td>
+  </tr>
+</table>
+
 ## A CSV file
 
 A CSV file is a table too, with its first row as the header. The file
