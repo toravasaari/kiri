@@ -1638,9 +1638,9 @@ apart from it, so that scrolling does not wait for them.
 - `src/load/loads.rs` (test doubles, thread runner),
   `src/typeset/reading/page.rs` (the page as data apart from the flow that
   builds it), `src/present/encoder.rs` (what the terminal holds) and
-  `src/typeset/layout/mod.rs` (headings, about 250 lines, and the table's
-  styles, each to a file of its own like `header.rs`), each when a feature
-  next touches the file.
+  `src/typeset/layout/mod.rs` (the table's styles, to a file of its own
+  like `header.rs`; headings are done), each when a feature next touches
+  the file.
 
 #### G6.8 Cells and pixels named
 
