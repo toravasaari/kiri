@@ -1881,7 +1881,8 @@ like `### 日本語の見出し 🇫🇮` at 1 3/4 shows gaps between its groups
 In `<sub>$$z$$</sub>` the formula block splits the paragraph, and each
 tag becomes an HTML block of its own, shown as dim source with the
 formula drawn between them. That is how kiri shows HTML that is not
-well formed in a Markdown document.
+well formed in a Markdown document. With `markdown.html_tags = hide`
+they are left out.
 
 #### B6 A gap inside a word of a heading at a fractional size (fixed)
 
