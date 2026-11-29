@@ -2,9 +2,8 @@
 //! the window changes size: the state, and its answers to keys and to the
 //! passing of time.
 //!
-//! The state is `State` with its parts. It holds
-//! the first document's state as `base`; the deck holds those of the views
-//! opened over it, and the state holds what the views share: the status
+//! The state is `State`. It holds the first document's state as `base`; the
+//! deck holds those of the views opened over it, and the state holds what the views share: the status
 //! line's message, the follow mode, the history, the settings and the
 //! terminal's state.
 
