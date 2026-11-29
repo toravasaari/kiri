@@ -119,10 +119,7 @@ build for formulas alone.
 - Images in alerts show the alert's tint behind them, not the page's; a
   formula, always transparent, made that plain.
 - Still open: a cache for rendered images, which would pay for slow
-  renderers such as `mmdc` across runs rather than for formulas. A
-  formula inside `<sub>` or `<sup>` on a line of its own, such as
-  `<sub>$$z$$</sub>`, shows the tags as text, because the paragraph is
-  split at the formula.
+  renderers such as `mmdc` across runs rather than for formulas.
 
 #### 4.2.2 Inline formulas
 
@@ -1879,11 +1876,12 @@ and a wide character never crosses the end of a group. Wide characters
 such as CJK then end a group early and the group rounds up, so a heading
 like `### 日本語の見出し 🇫🇮` at 1 3/4 shows gaps between its groups. Minor.
 
-#### B5 Tags around a formula block show as source
+#### B5 Tags around a formula block show as source (not a fault)
 
-A formula block inside an inline HTML tag, such as `<sub>$$z$$</sub>`,
-is drawn as a formula, but the tags around it show as source: each
-becomes an HTML block of its own, as the wrapper tags in B2 do.
+In `<sub>$$z$$</sub>` the formula block splits the paragraph, and each
+tag becomes an HTML block of its own, shown as dim source with the
+formula drawn between them. That is how kiri shows HTML that is not
+well formed in a Markdown document.
 
 #### B6 A gap inside a word of a heading at a fractional size (fixed)
 
