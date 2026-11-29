@@ -1336,6 +1336,10 @@ A part that needs one names it, such as "needs G1.3".
   text. A place below a block is a place in its text.
 - G1.10.3 (done) Comparing two versions (G1.6) by the nodes' hashes, with the
   hash of a subtree.
+- G1.10.4 Block hashes that stay the same across builds of kiri, for what
+  is kept across runs and must survive an upgrade, such as places
+  remembered in a document. Until then, what is kept across runs carries
+  kiri's version in its key, and an upgrade only empties it.
 
 #### G1.11 The layout's queries
 
@@ -1812,10 +1816,6 @@ go.
 - How search treats images and their alt text. In text mode a drawn
   inline image's alt text is hidden, in reading mode it was already, and a
   heading drawn as an image is still found.
-- Block hashes that stay the same across builds of kiri, for what is kept
-  across runs and must survive an upgrade, such as places remembered in a
-  document. Until then, what is kept across runs carries kiri's version
-  in its key, and an upgrade only empties it.
 - A link and a name in the path of views marked when the mouse pointer
   is over them, with the pointer's shape as over a link. Ghostty marks
   a link under the pointer only with Ctrl held.
