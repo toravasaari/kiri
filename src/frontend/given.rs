@@ -14,8 +14,8 @@ use std::path::PathBuf;
 
 use crate::config::Settings;
 use crate::images::{Format, ImageError, ImageKey, Images, Part, Source};
+use crate::session::look::Look;
 use crate::session::plan;
-use crate::session::state::Look;
 use crate::typeset::caps::Capabilities;
 use crate::typeset::diagnostic::{Code, Diagnostic};
 use crate::typeset::images::size::Unit;

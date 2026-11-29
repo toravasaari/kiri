@@ -23,8 +23,8 @@ use std::path::Path;
 use std::time::Instant;
 
 use crate::images::{Images, Loads};
+use crate::session::look::{Change, Look};
 use crate::session::sources::{Looked, Reread, Watch, Watched};
-use crate::session::state::{Change, Look};
 use crate::typeset::caps::Capabilities;
 use crate::typeset::input::Input;
 use crate::typeset::model::Document;

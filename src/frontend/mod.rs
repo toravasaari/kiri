@@ -31,7 +31,7 @@ use std::path::Path;
 use crate::config::{Environment, Passthrough};
 use crate::images::Loads;
 use crate::present::kitty::graphics::{Cells, ImageId};
-use crate::session::state::Look;
+use crate::session::look::Look;
 use crate::term::{Interrupt, Mode, WindowSize};
 use crate::typeset::caps::Capabilities;
 

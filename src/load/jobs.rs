@@ -17,7 +17,7 @@ use crate::images::{
     HeadingWord, ImageError, ImageKey, LevelLook, LoadOptions, Source, draw_heading,
 };
 use crate::load::url::{Fetched, fetch_url};
-use crate::session::state::Look;
+use crate::session::look::Look;
 use crate::typeset::fonts::Fonts;
 use crate::typeset::images::decode::decode_named_as;
 use crate::typeset::images::drawn::finish_diagram;

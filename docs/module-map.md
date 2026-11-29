@@ -259,6 +259,7 @@ The state engine: the pager's state, its decisions, and the components and panel
 | [`layers.rs`](../src/session/layers.rs) | The highlights over the document as one list of ranges. |
 | [`links.rs`](../src/session/links.rs) | What Tab stops at: the links of the document, and the pictures that play, as ranges of its text in the order of the document. Tests: `tests.rs`. |
 | [`loading.rs`](../src/session/loading.rs) | What stands in for the images of a reloaded document while they load in the background. |
+| [`look.rs`](../src/session/look.rs) | What tells one version of a document from another without reading it: its `Look`, and `Change`, how a new look differs from the one read. |
 | [`plan.rs`](../src/session/plan.rs) | The startup plan: the decisions a run makes before it shows anything, such as whether a document is paged, and when its images load. Tests: `tests.rs`. |
 | [`prompt.rs`](../src/session/prompt.rs) | The search prompt: the term as the reader types it on the status line. |
 | [`reveal.rs`](../src/session/reveal.rs) | Bringing a range of the document into view: the lines that show it, the band it is in, and why it is not shown when it is not. |

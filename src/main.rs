@@ -29,8 +29,8 @@ use clap::{CommandFactory, FromArgMatches};
 use kiri::config::{Environment, Passthrough};
 use kiri::frontend::{Asked, Configured, Failure, Platform, Screen};
 use kiri::present::kitty::graphics::{Cells, ImageId};
+use kiri::session::look::Look;
 use kiri::session::plan::{self, Route};
-use kiri::session::state::Look;
 use kiri::term::{Mode, WindowSize};
 use kiri::typeset::caps::Capabilities;
 

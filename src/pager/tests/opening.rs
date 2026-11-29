@@ -6,8 +6,8 @@
 use super::*;
 use crate::session::deck::Sheet;
 use crate::session::history::History;
+use crate::session::look::Change;
 use crate::session::settings;
-use crate::session::state::Change;
 
 pub(super) const BACKSPACE: &[u8] = b"\x7f";
 
@@ -390,7 +390,7 @@ fn linked_with(word: &str) -> Document {
 }
 
 fn look(length: u64) -> Change {
-    Change::Changed(crate::session::state::Look {
+    Change::Changed(crate::session::look::Look {
         modified: None,
         length,
     })
