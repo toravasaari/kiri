@@ -1421,7 +1421,9 @@ These are checks, not new features. The 32-bit image id, with its high byte
 in a third placeholder diacritic, was tried in kitty, Ghostty and kitty
 under tmux. Still to try, with an id whose high byte is not 0:
 
-- Zellij 0.45 and iTerm2, which may draw the placeholders or not.
+- Zellij 0.45.1 does not draw the placeholders: it answers `U=1` with an
+  error that a probe can read, and draws images placed directly. iTerm2 is
+  still to try.
 - WezTerm and Rio, once their Unicode placeholder support is released.
 - A terminal that draws the placeholders and ignores the third diacritic
   would show a wrong image or none; none is known, and kiri keeps no
