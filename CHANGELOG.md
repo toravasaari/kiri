@@ -7,6 +7,8 @@ kiri stays at 0.x until its command line settles.
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-11-29
+
 kiri now supports HTML tables and lists with some special cases left out:
 * joining cells with colspan and rowspan
 * elements inside the cell:
@@ -257,7 +259,8 @@ The first public release.
   fish, elvish, PowerShell and nushell.
 - Plain text instead of escape sequences when the output is a pipe.
 
-[Unreleased]: https://github.com/toravasaari/kiri/compare/v0.3.1...HEAD
+[Unreleased]: https://github.com/toravasaari/kiri/compare/v0.3.2...HEAD
+[0.3.2]: https://github.com/toravasaari/kiri/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/toravasaari/kiri/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/toravasaari/kiri/compare/v0.2.2...v0.3.0
 [0.2.2]: https://github.com/toravasaari/kiri/compare/v0.2.1...v0.2.2
