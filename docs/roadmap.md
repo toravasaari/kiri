@@ -1573,7 +1573,7 @@ apart from it, so that scrolling does not wait for them.
 #### G6.1 Smaller cleanups
 
 - (done) The parser warns about Markdown elements it does not know.
-- One light or dark page type for diagrams and themes.
+- (done) One light or dark page type for diagrams and themes.
 - A look at how kiri handles `\r` as a line ending (lone, or before `\n`)
   across parsing, layout and the position map.
 
