@@ -1574,7 +1574,7 @@ apart from it, so that scrolling does not wait for them.
 
 - (done) The parser warns about Markdown elements it does not know.
 - (done) One light or dark page type for diagrams and themes.
-- A look at how kiri handles `\r` as a line ending (lone, or before `\n`)
+- (done) A look at how kiri handles `\r` as a line ending (lone, or before `\n`)
   across parsing, layout and the position map.
 
 #### G6.2 Shorter help texts (done)
