@@ -9,12 +9,13 @@ use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use crate::diagrams::{FormulaColors, Renderer, Request, Theme};
+use crate::diagrams::{FormulaColors, Renderer, Request};
 use crate::images::{ImageError, ImageKey, Source};
 use crate::load::jobs::{Context, Fetch, Job, What};
 use crate::load::loads::{Loads, STOPPING, Wanted};
 use crate::load::runner::{Done, Held, Queued, Runner, Threads};
 use crate::typeset::fonts::Fonts;
+use crate::typeset::theme::Paper;
 
 impl Job {
     /// The job of the image file `url`, relative to a directory that does
@@ -143,7 +144,7 @@ pub(super) fn diagrams(gated: &Gated, names: &[&str]) -> Vec<Job> {
 pub(super) fn context(renderer: impl Renderer + Send + Sync + 'static) -> Context {
     Context {
         renderer: Box::new(renderer),
-        theme: Theme::Light,
+        theme: Paper::Light,
         formula: FormulaColors::default(),
         panel: true,
         largest: None,

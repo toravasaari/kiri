@@ -7,7 +7,8 @@ use ratex_types::{Color, MathStyle};
 
 use crate::typeset::diagrams::error::DiagramError;
 use crate::typeset::diagrams::language::{self, BuiltInRenderer, Language, ThemeNames};
-use crate::typeset::diagrams::request::{Drawn, Request, Theme};
+use crate::typeset::diagrams::request::{Drawn, Request};
+use crate::typeset::theme::Paper;
 
 /// Formulas.
 pub(super) const MATH: Language = Language {
@@ -83,8 +84,8 @@ fn render(request: &Request) -> Result<Drawn, DiagramError> {
     let nodes = ratex_parser::parse(request.source)
         .map_err(|error| DiagramError::from(error.to_string()))?;
     let [red, green, blue] = request.formula.text.unwrap_or(match request.theme {
-        Theme::Dark => [0xff, 0xff, 0xff],
-        Theme::Light => [0x00, 0x00, 0x00],
+        Paper::Dark => [0xff, 0xff, 0xff],
+        Paper::Light => [0x00, 0x00, 0x00],
     });
     let channel = |value: u8| f32::from(value) / 255.0;
     // A formula in the middle of text is in text style at the size of the
@@ -132,7 +133,7 @@ mod tests {
     use crate::typeset::fonts::Fonts;
     use crate::typeset::images::{DEFAULT_MAX_FILE_SIZE, decode};
 
-    fn drawn(source: &str, theme: Theme, color: Option<[u8; 3]>) -> Result<String, DiagramError> {
+    fn drawn(source: &str, theme: Paper, color: Option<[u8; 3]>) -> Result<String, DiagramError> {
         let colors = FormulaColors {
             text: color,
             background: None,
@@ -153,7 +154,7 @@ mod tests {
 
     #[test]
     fn draws_a_formula_as_svg_without_text() {
-        let svg = drawn("\\frac{a}{b} + \\sum_{i=1}^n i", Theme::Light, None).unwrap();
+        let svg = drawn("\\frac{a}{b} + \\sum_{i=1}^n i", Paper::Light, None).unwrap();
         assert!(svg.starts_with("<svg"), "{svg}");
         assert!(svg.contains("<path"), "{svg}");
         // Glyphs as paths: no fonts are needed to show it.
@@ -162,16 +163,16 @@ mod tests {
 
     #[test]
     fn draws_in_the_colour_asked_for_on_no_background() {
-        let svg = drawn("x^2", Theme::Light, Some([0x12, 0x34, 0x56])).unwrap();
+        let svg = drawn("x^2", Paper::Light, Some([0x12, 0x34, 0x56])).unwrap();
         assert!(svg.contains("rgba(18,52,86,1)"), "{svg}");
         assert!(!svg.contains("<rect"), "{svg}");
     }
 
     #[test]
     fn without_a_colour_draws_white_on_a_dark_page_and_black_on_a_light_one() {
-        let dark = drawn("x", Theme::Dark, None).unwrap();
+        let dark = drawn("x", Paper::Dark, None).unwrap();
         assert!(dark.contains("rgba(255,255,255,1)"), "{dark}");
-        let light = drawn("x", Theme::Light, None).unwrap();
+        let light = drawn("x", Paper::Light, None).unwrap();
         assert!(light.contains("rgba(0,0,0,1)"), "{light}");
     }
 
@@ -181,7 +182,7 @@ mod tests {
             text: Some([0, 0, 0]),
             background: Some([0x10, 0x20, 0x30]),
         };
-        let request = Request::new("math", "x", Theme::Light).in_colors(colors);
+        let request = Request::new("math", "x", Paper::Light).in_colors(colors);
         let svg = render(&request).unwrap().text();
         let image = decode(svg.as_bytes(), DEFAULT_MAX_FILE_SIZE, &Fonts::none()).unwrap();
         let (width, height) = image.size();
@@ -195,7 +196,7 @@ mod tests {
     fn a_formula_block_is_as_large_as_katex_draws_one() {
         // KaTeX's 1.21 em of 16 CSS pixels, the browser's body text: a
         // rule 100 em wide is 1936 pixels, with 2 of padding on each side.
-        let svg = drawn("\\rule{100em}{1em}", Theme::Light, None).unwrap();
+        let svg = drawn("\\rule{100em}{1em}", Paper::Light, None).unwrap();
         let image = decode(svg.as_bytes(), DEFAULT_MAX_FILE_SIZE, &Fonts::none()).unwrap();
         let (width, _) = image.size();
         assert_eq!(width, 1936 + 2 * 2);
@@ -203,7 +204,7 @@ mod tests {
 
     /// The size of the image of `source` as `language` draws it.
     fn size_of(language: &str, source: &str) -> (u32, u32) {
-        let request = Request::new(language, source, Theme::Light);
+        let request = Request::new(language, source, Paper::Light);
         let svg = render(&request).unwrap().text();
         decode(svg.as_bytes(), DEFAULT_MAX_FILE_SIZE, &Fonts::none())
             .unwrap()
@@ -242,11 +243,11 @@ mod tests {
 
     #[test]
     fn a_formula_with_a_mistake_is_ratex_s_message() {
-        let error = drawn("\\frac{", Theme::Light, None)
+        let error = drawn("\\frac{", Paper::Light, None)
             .unwrap_err()
             .to_string();
         assert!(error.contains("ParseError"), "{error}");
-        let error = drawn("\\nosuchcommand", Theme::Light, None)
+        let error = drawn("\\nosuchcommand", Paper::Light, None)
             .unwrap_err()
             .to_string();
         assert!(error.contains("nosuchcommand"), "{error}");

@@ -694,7 +694,7 @@ Renderers live in `src/typeset/diagrams/` (the trait and those built in) and
 choice between them, `Renderers`, is in `src/load/renderers.rs`. None of them
 is under `src/present/kitty/` or in the parser.
 A renderer implements the `Renderer` trait: whether it draws a language,
-and a diagram's source and a `Theme`, for a light or a dark page, with
+and a diagram's source and a `Paper`, a light or a dark page, with
 the colour of the page's text for a formula, turned into an image file, SVG or raster, and the page its colours are for. It
 knows nothing about terminals, so an HTML backend could use the same
 image.

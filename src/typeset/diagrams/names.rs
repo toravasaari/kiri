@@ -5,12 +5,12 @@
 //! `dark_background`, `noun`, `name` and `centred`.
 
 use crate::typeset::diagrams::language::{self, ThemeNames, language};
-use crate::typeset::diagrams::request::Theme;
+use crate::typeset::theme::Paper;
 
 /// The name of `theme` that the external command for `language` gets as
 /// `{theme}`: the language's own theme names, and otherwise `light` or
 /// `dark`.
-pub fn theme_name(language: &str, theme: Theme) -> &'static str {
+pub fn theme_name(language: &str, theme: Paper) -> &'static str {
     let names = self::language(language).map_or(ThemeNames::PLAIN, |language| language.theme_names);
     names.of(theme)
 }
@@ -45,7 +45,7 @@ pub fn extension(language: &str) -> String {
 /// The page a diagram in `language` chooses its colours for, read from
 /// its `source` for a renderer that does not tell; `None` when it chooses
 /// nothing, or the language has no way to.
-pub fn chosen_theme(language: &str, source: &str) -> Option<Theme> {
+pub fn chosen_theme(language: &str, source: &str) -> Option<Paper> {
     (self::language(language)?.chosen_page?)(source)
 }
 
@@ -97,10 +97,10 @@ mod tests {
 
     #[test]
     fn the_theme_has_mermaid_names_for_mermaid() {
-        assert_eq!(theme_name("mermaid", Theme::Light), "default");
-        assert_eq!(theme_name("Mermaid", Theme::Dark), "dark");
-        assert_eq!(theme_name("dot", Theme::Light), "light");
-        assert_eq!(theme_name("dot", Theme::Dark), "dark");
+        assert_eq!(theme_name("mermaid", Paper::Light), "default");
+        assert_eq!(theme_name("Mermaid", Paper::Dark), "dark");
+        assert_eq!(theme_name("dot", Paper::Light), "light");
+        assert_eq!(theme_name("dot", Paper::Dark), "dark");
         assert_eq!(extension("Mermaid"), "mmd");
         assert_eq!(display_name("mermaid"), "Mermaid");
         assert_eq!(display_name("dot"), "dot");
@@ -119,7 +119,7 @@ mod tests {
     #[test]
     fn a_mermaid_diagram_chooses_its_theme_in_its_source() {
         let forest = "%%{init: {\"theme\": \"forest\"}}%%\nflowchart TD\n";
-        assert_eq!(chosen_theme("Mermaid", forest), Some(Theme::Light));
+        assert_eq!(chosen_theme("Mermaid", forest), Some(Paper::Light));
         assert_eq!(chosen_theme("dot", forest), None);
     }
 

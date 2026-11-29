@@ -430,7 +430,7 @@ pub(crate) fn loading<'a>(
         env: context.platform.environment(),
         settings,
         max_file_size: context.max_file_size,
-        theme: crate::diagrams::Theme::for_page(caps.dark_background),
+        theme: crate::typeset::theme::Paper::for_page(caps.dark_background),
         formula: crate::typeset::images::formula_colors(&settings.theme, caps),
         largest: Some(crate::typeset::images::size::largest(caps)),
         playback: caps.playback(),

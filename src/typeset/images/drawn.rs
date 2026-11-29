@@ -5,12 +5,13 @@
 use image::RgbaImage;
 
 use crate::typeset::diagrams::error::DiagramError;
-use crate::typeset::diagrams::request::{Drawn, Theme};
+use crate::typeset::diagrams::request::Drawn;
 use crate::typeset::fonts::Fonts;
 use crate::typeset::images::LoadOptions;
 use crate::typeset::images::decode::{decode_raster, scale};
 use crate::typeset::images::svg::{decode_svg, looks_like_svg};
 use crate::typeset::images::{ImageError, Source};
+use crate::typeset::theme::Paper;
 
 /// The diagram `source` in `language`, which starts on `line`, as
 /// `diagrams` drew it, decoded by its content as an image file is.
@@ -38,12 +39,12 @@ pub(crate) fn finish_diagram(
     // be dark lines and text on a dark page, or light ones on a light page.
     let panel = match (options.theme, drawn.theme) {
         _ if !options.panel => None,
-        (Theme::Dark, Theme::Light) => Some(LIGHT_PANEL),
-        (Theme::Light, Theme::Dark) => {
+        (Paper::Dark, Paper::Light) => Some(LIGHT_PANEL),
+        (Paper::Light, Paper::Dark) => {
             let language = crate::typeset::diagrams::names::dark_background(language);
             Some(drawn.background.or(language).unwrap_or(DARK_PANEL))
         }
-        (Theme::Light, Theme::Light) | (Theme::Dark, Theme::Dark) => None,
+        (Paper::Light, Paper::Light) | (Paper::Dark, Paper::Dark) => None,
     };
     Ok(match (image, panel) {
         (Source::Svg(svg), Some(colour)) => Source::Svg(svg.on_panel(colour, PANEL_PADDING)),

@@ -12,11 +12,11 @@ use std::sync::Arc;
 use crate::typeset::caps::Capabilities;
 use crate::typeset::color::Color;
 use crate::typeset::diagrams::renderer::{NoRenderer, Renderer};
-use crate::typeset::diagrams::request::{FormulaColors, Theme};
+use crate::typeset::diagrams::request::FormulaColors;
 use crate::typeset::fonts::Fonts;
 use crate::typeset::images::heading::{HeadingLook, LevelLook};
 use crate::typeset::model::Document;
-use crate::typeset::theme::Theme as PageTheme;
+use crate::typeset::theme::{Paper, Theme as PageTheme};
 
 /// How the images of a document are loaded, and its diagrams drawn.
 #[derive(Clone, Copy)]
@@ -26,7 +26,7 @@ pub struct LoadOptions<'a> {
     pub renderer: &'a dyn Renderer,
     /// The page the diagrams are drawn for, unless they choose their own
     /// colours; by default a light one.
-    pub theme: Theme,
+    pub theme: Paper,
     /// The colours formulas are drawn in; by default none, which leaves
     /// them to the page.
     pub formula: FormulaColors,
@@ -52,7 +52,7 @@ impl Default for LoadOptions<'_> {
     fn default() -> Self {
         LoadOptions {
             renderer: &NoRenderer,
-            theme: Theme::Light,
+            theme: Paper::Light,
             formula: FormulaColors::default(),
             by_line: true,
             progress: None,
@@ -178,8 +178,8 @@ impl LoadOptions<'_> {
 /// a new key would draw every diagram again, running its program, with the
 /// diagram showing as code until then. A dimmed old drawing standing in
 /// meanwhile would make it worth doing.
-pub fn diagram_look(theme: Theme, formula: FormulaColors, panel: bool) -> u64 {
-    if (theme, formula, panel) == (Theme::Light, FormulaColors::default(), true) {
+pub fn diagram_look(theme: Paper, formula: FormulaColors, panel: bool) -> u64 {
+    if (theme, formula, panel) == (Paper::Light, FormulaColors::default(), true) {
         return 0;
     }
     let mut hasher = DefaultHasher::new();
@@ -191,7 +191,7 @@ pub fn diagram_look(theme: Theme, formula: FormulaColors, panel: bool) -> u64 {
 /// the loader and the layout both have it: the diagrams are drawn for the
 /// terminal's page, with formulas in the colours of [`formula_colors`].
 pub fn diagram_look_for(theme: &PageTheme, caps: &Capabilities, panel: bool) -> u64 {
-    let page = Theme::for_page(caps.dark_background);
+    let page = Paper::for_page(caps.dark_background);
     diagram_look(page, formula_colors(theme, caps), panel)
 }
 
@@ -236,7 +236,7 @@ mod tests {
 
     const NAVY: Option<[u8; 3]> = Some([0x12, 0x34, 0x56]);
 
-    fn look(theme: Theme, text: Option<[u8; 3]>, panel: bool) -> u64 {
+    fn look(theme: Paper, text: Option<[u8; 3]>, panel: bool) -> u64 {
         let formula = FormulaColors {
             text,
             background: None,
@@ -246,35 +246,35 @@ mod tests {
 
     #[test]
     fn the_look_of_the_default_options_is_0() {
-        assert_eq!(look(Theme::Light, None, true), 0);
+        assert_eq!(look(Paper::Light, None, true), 0);
         assert_eq!(LoadOptions::default().looks().diagram_look(), 0);
     }
 
     #[test]
     fn the_page_a_diagram_is_drawn_for_is_in_its_look() {
-        let light = look(Theme::Light, NAVY, true);
-        assert_eq!(light, look(Theme::Light, NAVY, true));
-        assert_ne!(light, look(Theme::Dark, NAVY, true));
+        let light = look(Paper::Light, NAVY, true);
+        assert_eq!(light, look(Paper::Light, NAVY, true));
+        assert_ne!(light, look(Paper::Dark, NAVY, true));
     }
 
     #[test]
     fn the_colours_of_a_formula_are_in_the_look() {
-        let navy = look(Theme::Dark, NAVY, true);
-        assert_eq!(navy, look(Theme::Dark, NAVY, true));
-        assert_ne!(navy, look(Theme::Dark, Some([0, 0, 0]), true));
-        assert_ne!(navy, look(Theme::Dark, None, true));
+        let navy = look(Paper::Dark, NAVY, true);
+        assert_eq!(navy, look(Paper::Dark, NAVY, true));
+        assert_ne!(navy, look(Paper::Dark, Some([0, 0, 0]), true));
+        assert_ne!(navy, look(Paper::Dark, None, true));
         let on_white = FormulaColors {
             text: NAVY,
             background: Some([255; 3]),
         };
-        assert_ne!(navy, diagram_look(Theme::Dark, on_white, true));
+        assert_ne!(navy, diagram_look(Paper::Dark, on_white, true));
     }
 
     #[test]
     fn the_panel_is_in_the_look() {
-        let panel = look(Theme::Dark, None, true);
-        assert_eq!(panel, look(Theme::Dark, None, true));
-        assert_ne!(panel, look(Theme::Dark, None, false));
+        let panel = look(Paper::Dark, None, true);
+        assert_eq!(panel, look(Paper::Dark, None, true));
+        assert_ne!(panel, look(Paper::Dark, None, false));
     }
 
     #[test]
@@ -303,7 +303,7 @@ mod tests {
             wanted.key(&looks)
         };
         let dark = LoadOptions {
-            theme: Theme::Dark,
+            theme: Paper::Dark,
             ..LoadOptions::default()
         };
         assert_eq!(key(LoadOptions::default()), key(LoadOptions::default()));
@@ -319,7 +319,7 @@ mod tests {
         };
         let theme = PageTheme::default();
         let options = LoadOptions {
-            theme: Theme::for_page(caps.dark_background),
+            theme: Paper::for_page(caps.dark_background),
             formula: formula_colors(&theme, &caps),
             panel: false,
             largest: Some(crate::typeset::images::size::largest(&caps)),

@@ -358,7 +358,7 @@ fn an_error_of_several_lines_keeps_them_apart() {
 fn loaded_for_shown_in(caps: &Capabilities, shown: &Capabilities) -> String {
     let theme = fixed_theme();
     let options = kiri::images::LoadOptions {
-        theme: kiri::diagrams::Theme::for_page(caps.dark_background),
+        theme: kiri::typeset::theme::Paper::for_page(caps.dark_background),
         formula: kiri::typeset::images::formula_colors(&theme, caps),
         largest: Some(kiri::typeset::images::size::largest(caps)),
         ..stub_diagrams()

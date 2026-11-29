@@ -12,7 +12,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
-use crate::diagrams::{FormulaColors, Renderer, Request, Theme};
+use crate::diagrams::{FormulaColors, Renderer, Request};
 use crate::images::{
     HeadingWord, ImageError, ImageKey, LevelLook, LoadOptions, Source, draw_heading,
 };
@@ -21,6 +21,7 @@ use crate::session::look::Look;
 use crate::typeset::fonts::Fonts;
 use crate::typeset::images::decode::decode_named_as;
 use crate::typeset::images::drawn::finish_diagram;
+use crate::typeset::theme::Paper;
 
 /// What is read before an image is computed, as owned data, so that a
 /// thread of its own can read it.
@@ -99,7 +100,7 @@ impl std::fmt::Debug for Job {
 /// job.
 pub(crate) struct Context {
     pub(crate) renderer: Box<dyn Renderer + Send + Sync>,
-    pub(crate) theme: Theme,
+    pub(crate) theme: Paper,
     pub(crate) formula: FormulaColors,
     pub(crate) panel: bool,
     pub(crate) largest: Option<(u32, u32)>,

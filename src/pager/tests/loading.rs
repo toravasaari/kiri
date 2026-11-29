@@ -1270,7 +1270,7 @@ fn planned_and_drawn(
         env: &env,
         settings: &settings,
         max_file_size: crate::images::DEFAULT_MAX_FILE_SIZE,
-        theme: crate::diagrams::Theme::for_page(caps.dark_background),
+        theme: crate::typeset::theme::Paper::for_page(caps.dark_background),
         formula: crate::typeset::images::formula_colors(&settings.theme, &caps),
         largest: Some(crate::typeset::images::size::largest(&caps)),
         playback: crate::typeset::caps::Playback::Terminal,

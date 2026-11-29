@@ -1,31 +1,11 @@
 //! What a diagram renderer is spoken to in: the page's theme, a request to
 //! draw, and the drawing that comes back.
 //!
-//! The types are `Theme`, `FormulaColors`, `INLINE_FORMULA`, `Drawn` and
-//! `Request`.
+//! The types are `FormulaColors`, `INLINE_FORMULA`, `Drawn` and `Request`.
 
 use std::sync::atomic::AtomicBool;
 
-/// The colours a diagram is drawn in when it does not choose its own.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
-pub enum Theme {
-    /// For a light page.
-    #[default]
-    Light,
-    /// For a dark page.
-    Dark,
-}
-
-impl Theme {
-    /// The theme for a page whose background is dark or not; a page whose
-    /// background is unknown counts as dark, as it does for code blocks.
-    pub fn for_page(dark_background: Option<bool>) -> Self {
-        match dark_background {
-            Some(true) | None => Theme::Dark,
-            Some(false) => Theme::Light,
-        }
-    }
-}
+use crate::typeset::theme::Paper;
 
 /// The colours a formula is drawn in, as RGB.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
@@ -48,7 +28,7 @@ pub struct Drawn {
     pub scale: u32,
     /// The page its colours are for: the theme it was asked for, unless
     /// the diagram chose colours of its own.
-    pub theme: Theme,
+    pub theme: Paper,
     /// The background colour of its theme, when the renderer tells it.
     pub background: Option<[u8; 3]>,
 }
@@ -57,7 +37,7 @@ impl Drawn {
     /// A diagram drawn as the SVG document `svg`, for a page of `theme`,
     /// with the background colour `background` when the renderer tells
     /// it.
-    pub fn svg(svg: impl Into<String>, theme: Theme, background: Option<[u8; 3]>) -> Self {
+    pub fn svg(svg: impl Into<String>, theme: Paper, background: Option<[u8; 3]>) -> Self {
         Drawn {
             image: svg.into().into_bytes(),
             scale: 1,
@@ -80,7 +60,7 @@ pub struct Request<'a> {
     pub language: &'a str,
     pub source: &'a str,
     /// The page it is drawn for, unless it chooses its own colours.
-    pub theme: Theme,
+    pub theme: Paper,
     /// The colours a formula is drawn in.
     pub formula: FormulaColors,
     /// Set when this drawing alone is to stop, as when the diagram is no
@@ -90,7 +70,7 @@ pub struct Request<'a> {
 }
 
 impl<'a> Request<'a> {
-    pub fn new(language: &'a str, source: &'a str, theme: Theme) -> Self {
+    pub fn new(language: &'a str, source: &'a str, theme: Paper) -> Self {
         Request {
             language,
             source,
@@ -117,16 +97,3 @@ impl<'a> Request<'a> {
 /// The language of a formula in the middle of text, drawn in text style
 /// at the size of the text around it.
 pub const INLINE_FORMULA: &str = "math-inline";
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn an_unknown_page_counts_as_dark() {
-        // As for code blocks and quotes.
-        assert_eq!(Theme::for_page(None), Theme::Dark);
-        assert_eq!(Theme::for_page(Some(false)), Theme::Light);
-        assert_eq!(Theme::for_page(Some(true)), Theme::Dark);
-    }
-}
