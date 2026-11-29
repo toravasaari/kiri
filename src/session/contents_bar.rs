@@ -1,5 +1,5 @@
-//! The contents bar's side of the state: its keys, the place that its
-//! selection previews and goes back to, and its scrolling and dragging.
+//! The contents bar's side of the state: what its entries do, the place that
+//! its selection previews and goes back to, and its scrolling and dragging.
 
 use crate::session::state::{State, Told};
 

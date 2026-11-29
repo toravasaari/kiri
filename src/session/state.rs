@@ -216,7 +216,7 @@ impl Follow {
 
 /// The state of the document on top of `deck`, or `base` when the deck
 /// has none; the other fields of the `State` stay free to borrow.
-pub(crate) fn top<'a>(deck: &'a mut Deck, base: &'a mut DocumentState) -> &'a mut DocumentState {
+pub(super) fn top<'a>(deck: &'a mut Deck, base: &'a mut DocumentState) -> &'a mut DocumentState {
     deck.document_mut().unwrap_or(base)
 }
 
