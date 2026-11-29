@@ -31,7 +31,8 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use crate::session::state::{Change, Look, POLL};
+use crate::session::look::{Change, Look};
+use crate::session::state::POLL;
 use crate::typeset::driver::Content;
 use crate::typeset::input::Input;
 

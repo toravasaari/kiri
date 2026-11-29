@@ -398,7 +398,7 @@ fn open_tells_why_a_missing_file_cannot_be_read() {
 fn a_platform_that_cannot_open_files_says_so() {
     use crate::images::{Images, Loads};
     use crate::load::watch::{Reloaded, SourceFiles};
-    use crate::session::state::Look;
+    use crate::session::look::Look;
     use crate::typeset::input::Input;
     use std::path::Path;
 

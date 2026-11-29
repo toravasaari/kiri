@@ -14,8 +14,8 @@ use std::path::{Path, PathBuf};
 
 use crate::config::Settings;
 use crate::images::Format;
+use crate::session::look::Look;
 use crate::session::plan;
-use crate::session::state::Look;
 use crate::typeset::caps::Capabilities;
 use crate::typeset::diagnostic::Diagnostic;
 use crate::typeset::input::Input;

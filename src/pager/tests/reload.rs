@@ -1,6 +1,6 @@
 use super::*;
+use crate::session::look::Look;
 use crate::session::sources::Version;
-use crate::session::state::Look;
 use crate::typeset::diagnostic::{Code, Diagnostic};
 
 /// `document` shown with `then` to reload it, in a window of 60 × 6.

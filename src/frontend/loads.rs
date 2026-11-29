@@ -38,9 +38,9 @@ use crate::images::{
 };
 use crate::load::watch::{Reloaded, SourceFiles};
 use crate::session::loading::Need;
+use crate::session::look::Look;
 use crate::session::plan;
 use crate::session::sources::Reread;
-use crate::session::state::Look;
 use crate::term::progress::{DELAY, Step, until_over};
 use crate::term::{Interrupt, WaitKeys};
 use crate::typeset::caps::Capabilities;

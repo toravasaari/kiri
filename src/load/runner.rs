@@ -22,7 +22,7 @@ use crate::load::jobs::{Job, crashed, load};
 use crate::load::lane::{Lane, THREADS, Task};
 use crate::load::order::{Order, rank, take_first};
 use crate::load::threads::{spawn_thread, start_threads};
-use crate::session::state::Look;
+use crate::session::look::Look;
 
 /// A load that has come.
 #[derive(Debug)]

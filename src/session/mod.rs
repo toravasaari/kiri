@@ -19,6 +19,7 @@ pub(crate) mod history;
 pub(crate) mod layers;
 pub(crate) mod links;
 pub mod loading;
+pub mod look;
 pub(crate) mod panels;
 pub mod plan;
 pub mod prompt;

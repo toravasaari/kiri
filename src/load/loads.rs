@@ -37,7 +37,7 @@ use crate::load::runner::{Done, Queued, Runner, Threads};
 #[cfg(test)]
 use crate::load::testing::Arrival;
 use crate::session::loading::Need;
-use crate::session::state::Look;
+use crate::session::look::Look;
 use crate::typeset::images::build::FramesJob;
 use crate::typeset::images::size::Placement;
 
