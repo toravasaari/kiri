@@ -1729,13 +1729,6 @@ Each time a part of the roadmap is finished, the list is
 sorted: an item moves to a part or to Bugs, or is dropped, and done items
 go.
 
-- Finer spacing between the words of a heading at a fraction. A space
-  can only grow by whole cells of the heading's scale, so a short heading
-  such as "Level three" at 1 3/4 has one space about twice as wide as
-  normal. A space at the normal size would halve the step, but leaves an
-  empty cell in the rows below it, under backgrounds and marks too. A
-  heading allowed to start a few pixels from the margin would get even
-  spaces for less.
 - A menu on the right mouse button, as tmux has one: choices for the
   place clicked, such as copying a code block or following a link. Inside
   tmux, how it goes with tmux's own right-click menu.
@@ -1917,6 +1910,13 @@ one cell, and at the smaller levels the difference shows, as in
 "Level  three with code  and". The image is drawn before layout knows
 where the lines break, so the fix has to work for every place a line
 may end.
+
+The same holds for headings made of text at a fraction. A space can only
+grow by whole cells of the heading's scale, so a short heading such as
+"Level three" at 1 3/4 has one space about twice as wide as normal. A
+space at the normal size would halve the step, but leaves an empty cell in
+the rows below it, under backgrounds and marks too. A heading allowed to
+start a few pixels from the margin would get even spaces for less.
 
 #### B9 Late answers from kitty typed into the shell
 
