@@ -127,8 +127,8 @@ render_errors = "both"
 # Which HTML to read: "github" (what GitHub shows) or "all" (`<u>`,
 # `<center>` and task boxes as well).
 html = "github"
-# What becomes of a tag that has no effect: "dim" shows it dim, "hide"
-# leaves it out.
+# What becomes of a tag that has no effect, such as an unknown or a broken
+# one: "dim" shows it dim, "hide" leaves it out.
 html_tags = "dim"
 
 # Diagrams in code blocks, such as Mermaid, and formulas; see Diagrams

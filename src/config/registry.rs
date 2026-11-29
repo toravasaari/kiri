@@ -604,8 +604,8 @@ settings! {
         key "markdown.html", owner "typeset::parse", effect Layout, medium Both, scope File,
         flag None, help None, env Env::NONE;
 
-        /// What becomes of the tags of HTML that have no effect: shown dim,
-        /// or left out.
+        /// What becomes of the tags of HTML that have no effect, such as
+        /// unknown or broken ones: shown dim, or left out.
         markdown_html_tags in html_tags: HtmlTags = HtmlTags::Dim;
         key "markdown.html_tags", owner "typeset::parse", effect Layout, medium Both, scope File,
         flag None, help None, env Env::NONE;
