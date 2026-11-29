@@ -213,7 +213,7 @@ struct Text<'a> {
 impl<'a> Text<'a> {
     fn new(source: &'a str, skipped_bytes: usize) -> Self {
         let mut starts = vec![skipped_bytes];
-        let rest = source[skipped_bytes..].as_bytes();
+        let rest = &source.as_bytes()[skipped_bytes..];
         // A line ends at `\n`, at `\r\n` and at a `\r` of its own, as comrak
         // counts them.
         starts.extend(
