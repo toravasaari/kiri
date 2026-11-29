@@ -1,4 +1,5 @@
 use super::*;
+use crate::typeset::model::{Alignment, Table};
 use crate::typeset::parse::{code, parse};
 
 /// The texts of the first block of `source`, as `before text` strings,
@@ -48,6 +49,69 @@ fn a_code_block_has_its_code_without_the_last_line_break_and_not_its_language() 
 fn a_table_has_a_text_for_each_cell_and_a_tab_between_those_of_a_row() {
     let source = "| a | *b* |\n|---|---|\n| 1 | 2 |\n| 3 |\n";
     assert_eq!(texts_of(source), ["\na", "\tb", "\n1", "\t2", "\n3", "\t"]);
+}
+
+#[test]
+fn a_headerless_table_has_a_text_for_each_cell_from_its_first_row() {
+    let text = |text: &str| vec![Inline::Text(text.to_owned())];
+    let table = Table::headerless(
+        vec![Alignment::Left; 2],
+        vec![vec![text("a"), text("b")], vec![text("c")]],
+    );
+    let texts: Vec<String> = (pieces(&Block::Table(table)).into_iter())
+        .map(|piece| piece.text.to_string())
+        .collect();
+    assert_eq!(texts, ["a", "b", "c"]);
+}
+
+#[test]
+fn the_paragraphs_of_a_cell_are_texts_on_lines_of_their_own() {
+    use crate::typeset::model::{Block as B, TableCell};
+    let paragraph = |text: &str| B::Paragraph(vec![Inline::Text(text.to_owned())]);
+    let cell =
+        |paragraphs: &[&str]| TableCell::new(paragraphs.iter().map(|p| paragraph(p)).collect());
+    let table = Table::of_cells(
+        vec![Alignment::Left; 2],
+        Some(vec![cell(&["h"]), cell(&["i"])]),
+        vec![
+            vec![cell(&["a", "b"]), cell(&["c", "d", "e"])],
+            vec![cell(&["f"])],
+        ],
+    );
+    let texts: Vec<String> = (pieces(&Block::Table(table)).into_iter())
+        .map(|piece| {
+            let before = if piece.before == Before::Line {
+                "\n"
+            } else {
+                "\t"
+            };
+            format!("{before}{}", piece.text)
+        })
+        .collect();
+    assert_eq!(
+        texts,
+        ["\nh", "\ti", "\na", "\nb", "\tc", "\nd", "\ne", "\nf"]
+    );
+}
+
+#[test]
+fn the_items_and_headings_of_a_cell_are_texts_with_their_markers() {
+    let table =
+        parse("<table>\n<tr><td><h3>Head</h3><ul><li>a<li>b</ul></td><td>x</td></tr>\n</table>\n");
+    let Block::Table(table) = &table.blocks[0] else {
+        panic!("a table, not {:?}", table.blocks[0])
+    };
+    let texts: Vec<String> = (pieces(&Block::Table(table.clone())).into_iter())
+        .map(|piece| {
+            let before = if piece.before == Before::Line {
+                "\n"
+            } else {
+                "\t"
+            };
+            format!("{before}{}", piece.text)
+        })
+        .collect();
+    assert_eq!(texts, ["\nHead", "\n• a", "\n• b", "\tx"]);
 }
 
 #[test]

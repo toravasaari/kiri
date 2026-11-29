@@ -266,7 +266,7 @@ fn a_capped_view_numbers_its_cells_as_the_whole_table_does() {
     };
     let capped = table.capped().unwrap();
     assert_eq!((capped.alignments.len(), capped.row_count()), (1, 2));
-    let numbers = crate::typeset::grid::table_grid(&capped, |number, _, _| number);
+    let numbers = crate::typeset::grid::table_grid(&capped, |number, _, _, _| number);
     let numbers: Vec<Vec<usize>> = (numbers.rows.iter())
         .map(|row| {
             (row.iter())

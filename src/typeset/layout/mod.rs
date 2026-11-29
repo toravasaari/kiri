@@ -1190,11 +1190,11 @@ impl Layout<'_> {
     fn table_cells(&self, table: &Table, rows: Range<usize>, first: usize) -> Grid<table::Content> {
         let header_style = self.table_header();
         let body_style = Style::default();
-        table_part(table, rows, first, |number, content, header| {
+        table_part(table, rows, first, |number, content, header, _| {
             self.text_is(Some(number));
             let mut spans = Vec::new();
             let style = if header { &header_style } else { &body_style };
-            self.inlines(content, style, &mut spans);
+            self.inlines(&content, style, &mut spans);
             table::Content::Text(spans)
         })
     }

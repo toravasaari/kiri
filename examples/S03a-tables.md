@@ -113,6 +113,106 @@ kiri --table-rows underline examples/S03a-tables.md
 
 Every row has its borders in line.
 
+## HTML tables
+
+A table written in HTML is drawn as the Markdown tables above are. This
+one has a `<thead>` with `<th>` cells and a picture and a line break in a
+cell, and its last two rows have no `</td>` and no `</tr>`. Look for the
+header in bold, the borders in line and the picture inside its cell, and for
+the rows with no end tags looking the same as the one with them. In a narrow
+window it wraps and stacks as they do.
+
+<table>
+  <thead>
+    <tr><th>Item</th><th>Look</th><th>Notes</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>Icon</td><td><img src="../tests/fixtures/images/icon.png" width="32"><br>a small picture</td><td>The picture and its line stay in the cell.</td></tr>
+    <tr><td>Fern<td>plant<td>A row with no end tags.
+    <tr><td>Crab<td>animal<td>Another one, drawn the same.
+  </tbody>
+</table>
+
+## A table without a header
+
+Most of the HTML tables in READMEs are no tables of data but grids that
+set pictures side by side. Without a `<th>` or a `<thead>` this one has no
+header row: look for no bold row and no line under the first row. A picture
+and its name in `<sub>` are in each cell, the name on the line under the
+picture. The centring of the cells is not applied yet.
+
+<table>
+  <tr>
+    <td align="center"><img src="../tests/fixtures/images/icon.png" width="32"><br><sub>Icon</sub></td>
+    <td align="center"><img src="../tests/fixtures/images/pattern.png" width="64"><br><sub>Pattern</sub></td>
+    <td align="center"><img src="../tests/fixtures/images/jiggy.gif" width="64"><br><sub>Jiggy</sub></td>
+  </tr>
+</table>
+
+## Lists and headings in a cell
+
+A cell of an HTML table may hold more than a line of text. The first cell
+below has a list with a nested one, the second a heading and a paragraph,
+and the third text that Markdown sets between blank lines; the table has a
+caption above it. Look for the bullets and numbers as text at the start of a
+line of the cell, the nested list further in, and the heading as a bold
+line. A wrapped line of an item starts at the cell's left edge, not under
+the item's text.
+
+<table>
+  <caption>What the cells hold</caption>
+  <tr><th>List</th><th>Heading</th><th>Markdown</th></tr>
+  <tr>
+    <td><ul><li>Salt</li><li>Flour<ul><li>Rye</li><li>Oat</li></ul></li></ul><ol start="3"><li>Third</li><li>Fourth</li></ol></td>
+    <td><h3>A heading</h3>and a paragraph under it</td>
+    <td>
+
+**Bold** and `code`, from Markdown
+
+</td>
+  </tr>
+</table>
+
+A cell may also hold a centred block, a `<p align="center">` or a
+`<div align="center">`. It is read as the paragraphs and headings it holds,
+not centred, as the `align` of cells is not applied yet. Look for the two
+lines of the first cell and the heading of the second at the left edge of
+their cells.
+
+<table>
+  <tr>
+    <td><div align="center"><p>First line</p><p>Second line</p></div></td>
+    <td><h3 align="center">Heading</h3></td>
+  </tr>
+</table>
+
+## A table that stays source
+
+Some HTML tables are not read yet and are shown as written, muted, as
+before: the first has a `colspan` and the second a `<pre>` in a cell. Look
+for each as the whole source of the table, not half of it. The third has a
+fenced code block in a cell, so its tags are dim and the content of its
+cell is shown on its own, as any HTML with Markdown inside is.
+
+<table>
+  <tr><td colspan="2">A cell over two columns</td></tr>
+  <tr><td>a</td><td>b</td></tr>
+</table>
+
+<table>
+  <tr><td><pre>fn main() {}</pre></td></tr>
+</table>
+
+<table>
+  <tr><td>
+
+```
+let x = 1;
+```
+
+</td></tr>
+</table>
+
 ## A CSV file
 
 A CSV file is a table too, with its first row as the header. The file

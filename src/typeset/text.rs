@@ -313,19 +313,13 @@ pub fn pieces_with(
             inlines(&mut pieces, Before::Line, summary);
         }
         Block::Table(table) => {
-            // The cells are numbered by the grid, a row at a time.
-            let numbers = grid::table_grid(table, |number, _, _| number);
-            let (header, rows) = (table.header(), table.rows(0..table.row_count()));
-            let rows = std::iter::once(&*header).chain(rows.iter().map(Vec::as_slice));
-            for (row, numbers) in rows.zip(&numbers.rows) {
-                for (column, (cell, number)) in row.iter().zip(numbers).enumerate() {
-                    let Cell::Leaf(number) = number else {
-                        unreachable!("a table's cells are leaves")
-                    };
-                    debug_assert_eq!(*number, pieces.len());
-                    inlines(&mut pieces, before_cell(column), cell);
-                }
-            }
+            // The cells are the grid's, a row at a time; a cell's own texts,
+            // one for each of its paragraphs, come one below another.
+            let cells = grid::table_grid(table, |number, inlines, _, _| (number, inlines));
+            each_leaf(&cells, &mut |(number, content), before| {
+                debug_assert_eq!(*number, pieces.len());
+                inlines(&mut pieces, before, content);
+            });
         }
         // The line break that ends the code or the HTML is not part of it:
         // the break between blocks is.
@@ -454,33 +448,34 @@ impl Leaves<Numbered> for LeafTexts {
 /// rows on lines of their own, and so does each of the cells one below
 /// another.
 fn leaves_of(grid: &Grid<Numbered>, pieces: &mut Vec<Piece>) {
+    each_leaf(grid, &mut |(number, text), before| {
+        // The grid numbers its leaves in the order they are listed here.
+        debug_assert_eq!(*number, pieces.len());
+        pieces.push(Piece {
+            before,
+            text: text.clone().into(),
+        });
+    });
+}
+
+/// Calls `leaf` with each leaf of `grid` and what comes before it, in the
+/// order of [`leaves_of`].
+fn each_leaf<T>(grid: &Grid<T>, leaf: &mut impl FnMut(&T, Before)) {
     for row in &grid.rows {
         for (column, cell) in row.iter().enumerate() {
-            let before = if column == 0 {
-                Before::Line
-            } else {
-                Before::Cell
-            };
-            cell_leaves(cell, before, pieces);
+            each_cell_leaf(cell, before_cell(column), leaf);
         }
     }
 }
 
-fn cell_leaves(cell: &Cell<Numbered>, before: Before, pieces: &mut Vec<Piece>) {
+fn each_cell_leaf<T>(cell: &Cell<T>, before: Before, leaf: &mut impl FnMut(&T, Before)) {
     match cell {
-        Cell::Leaf((number, text)) => {
-            // The grid numbers its leaves in the order they are listed here.
-            debug_assert_eq!(*number, pieces.len());
-            pieces.push(Piece {
-                before,
-                text: text.clone().into(),
-            });
-        }
-        Cell::Table(grid) => leaves_of(grid, pieces),
+        Cell::Leaf(inner) => leaf(inner, before),
+        Cell::Table(grid) => each_leaf(grid, leaf),
         Cell::Stack(cells) => {
             for (index, cell) in cells.iter().enumerate() {
                 let before = if index == 0 { before } else { Before::Line };
-                cell_leaves(cell, before, pieces);
+                each_cell_leaf(cell, before, leaf);
             }
         }
     }

@@ -35,7 +35,7 @@ fn plain_headings_have_no_text_sizing() {
 
 #[test]
 fn a_raw_html_block_wraps_to_the_width_and_keeps_its_text() {
-    let source = format!("<table>\n  {}</table>\n", "word ".repeat(30));
+    let source = format!("<dl>\n  {}</dl>\n", "word ".repeat(30));
     let lines = layout(&parse(&source), &inputs());
     let texts: Vec<String> = lines.iter().map(|line| text(&line.spans)).collect();
     assert!(
@@ -47,6 +47,56 @@ fn a_raw_html_block_wraps_to_the_width_and_keeps_its_text() {
 
 fn inputs() -> Inputs {
     Inputs::new(Capabilities::kitty(60))
+}
+
+/// The lines of a table laid out as text, 60 cells wide, without the space
+/// that ends each.
+fn table_lines(table: crate::typeset::model::Table) -> Vec<String> {
+    let document = Document::new(vec![crate::typeset::model::Block::Table(table)]);
+    let lines = layout(&document, &inputs());
+    lines
+        .iter()
+        .map(|l| text(&l.spans).trim_end().to_owned())
+        .collect()
+}
+
+fn texts_of(cells: &[&str]) -> Vec<Vec<crate::typeset::model::Inline>> {
+    (cells.iter())
+        .map(|cell| vec![crate::typeset::model::Inline::Text((*cell).to_owned())])
+        .collect()
+}
+
+#[test]
+fn a_table_with_a_header_row_has_a_rule_under_it() {
+    use crate::typeset::model::{Alignment, Table};
+    let table = Table::new(
+        vec![Alignment::Left; 2],
+        texts_of(&["a", "b"]),
+        vec![texts_of(&["1", "2"])],
+    );
+    assert_eq!(
+        table_lines(table),
+        [
+            "╭───┬───╮",
+            "│ a │ b │",
+            "├───┼───┤",
+            "│ 1 │ 2 │",
+            "╰───┴───╯"
+        ]
+    );
+}
+
+#[test]
+fn a_table_without_a_header_row_has_none_and_no_rule_under_its_first_row() {
+    use crate::typeset::model::{Alignment, Table};
+    let table = Table::headerless(
+        vec![Alignment::Left; 2],
+        vec![texts_of(&["a", "b"]), texts_of(&["1", "2"])],
+    );
+    assert_eq!(
+        table_lines(table),
+        ["╭───┬───╮", "│ a │ b │", "│ 1 │ 2 │", "╰───┴───╯"]
+    );
 }
 
 /// What each line of `source` laid out with `inputs` shows of an
@@ -851,4 +901,113 @@ fn the_blocks_of_a_wrapper_are_laid_out_as_without_it_but_for_the_centring() {
         wrapped.iter().map(in_item).collect::<Vec<_>>(),
         rows(&item(words)).iter().map(in_item).collect::<Vec<_>>()
     );
+}
+
+#[test]
+fn a_cell_of_two_paragraphs_shows_them_one_below_the_other() {
+    use crate::typeset::model::{Alignment, Block, Table, TableCell};
+    let paragraph = |text: &str| Block::Paragraph(texts_of(&[text]).remove(0));
+    let table = Table::of_cells(
+        vec![Alignment::Left; 2],
+        Some(vec![
+            TableCell::paragraph(texts_of(&["a"]).remove(0)),
+            TableCell::paragraph(texts_of(&["b"]).remove(0)),
+        ]),
+        vec![vec![
+            TableCell::new(vec![paragraph("one"), paragraph("two")]),
+            TableCell::paragraph(texts_of(&["x"]).remove(0)),
+        ]],
+    );
+    assert_eq!(
+        table_lines(table),
+        [
+            "╭─────┬───╮",
+            "│ a   │ b │",
+            "├─────┼───┤",
+            "│ one │ x │",
+            "│ two │   │",
+            "╰─────┴───╯"
+        ]
+    );
+}
+
+#[test]
+fn an_html_table_is_drawn_as_the_markdown_table_of_the_same_cells_is() {
+    let markdown = "| Name | Kind |\n|---|---|\n| Fern | plant |\n| Crab | animal |\n";
+    let html = "<table>\n<thead><tr><th>Name</th><th>Kind</th></tr></thead>\n<tr><td>Fern<td>plant\n<tr><td>Crab<td>animal\n</table>\n";
+    let lines = |source: &str| -> Vec<Vec<crate::typeset::style::Span>> {
+        layout(&parse(source), &inputs())
+            .into_iter()
+            .map(|line| line.spans)
+            .collect()
+    };
+    assert_eq!(lines(html), lines(markdown));
+    // The same at the width where it is stacked.
+    let narrow = |source: &str| -> Vec<String> {
+        let mut inputs = inputs();
+        inputs.caps = Capabilities::kitty(12);
+        layout(&parse(source), &inputs)
+            .iter()
+            .map(|l| text(&l.spans))
+            .collect()
+    };
+    assert_eq!(narrow(html), narrow(markdown));
+}
+
+#[test]
+fn a_list_and_a_heading_in_a_cell_are_lines_of_the_cell_with_their_markers_and_indent() {
+    let source = "<table>\n<tr><td><h3>Head</h3><ul><li>one<ul><li>deeper</li></ul></li><li>two</li></ul></td><td>x</td></tr>\n</table>\n";
+    let lines: Vec<String> = (layout(&parse(source), &inputs()).iter())
+        .map(|l| text(&l.spans).trim_end().to_owned())
+        .collect();
+    // The nested item is two no-break spaces in: a space at the start of a
+    // line would be left out.
+    assert_eq!(
+        lines,
+        [
+            "╭────────────┬───╮",
+            "│ Head       │ x │",
+            "│ • one      │   │",
+            "│ \u{a0}\u{a0}◦ deeper │   │",
+            "│ • two      │   │",
+            "╰────────────┴───╯",
+        ]
+    );
+}
+
+#[test]
+fn a_header_cell_of_two_paragraphs_labels_its_column_when_the_table_is_stacked() {
+    let html = "<table>\n<tr><th><p>x</p><p>z</p></th><th>h</th></tr>\n<tr><td>a<td>b\n</table>\n";
+    let markdown = "| x z | h |\n|---|---|\n| a | b |\n";
+    let narrow = |source: &str| -> Vec<String> {
+        let mut inputs = inputs();
+        inputs.caps = Capabilities::kitty(8);
+        (layout(&parse(source), &inputs).iter())
+            .map(|l| text(&l.spans).trim_end().to_owned())
+            .collect()
+    };
+    let lines = narrow(html);
+    assert!(lines.iter().any(|line| line.contains("x z:")), "{lines:?}");
+    assert_eq!(lines, narrow(markdown));
+}
+
+#[test]
+fn a_header_cell_of_a_heading_or_of_empty_and_blank_paragraphs_labels_its_column_by_its_text() {
+    // A heading is its text; an empty or blank paragraph is no word, so
+    // the label is the texts that are not blank, with no space for them.
+    let cases: [(&str, &[&str]); 3] = [
+        ("<h3>T</h3>u", &["T u:", "a", "h:", "b"]),
+        ("<p></p><p>x</p><p> </p><p>z</p>", &["x z:", "a", "h:", "b"]),
+        ("<p></p>", &["a", "h:", "b"]),
+    ];
+    for (header, expected) in cases {
+        let source =
+            format!("<table>\n<tr><th>{header}</th><th>h</th></tr>\n<tr><td>a<td>b\n</table>\n");
+        let mut inputs = inputs();
+        inputs.caps = Capabilities::kitty(8);
+        let lines: Vec<String> = (layout(&parse(&source), &inputs).iter())
+            .map(|l| text(&l.spans).trim_end().to_owned())
+            .collect();
+        assert_eq!(lines, expected, "{header}");
+    }
 }

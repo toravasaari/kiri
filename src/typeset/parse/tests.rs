@@ -1373,6 +1373,10 @@ const CUT_DIFFERENTLY: &[(&str, &str)] = &[
         "a footnote reference in it reads as plain text without its note",
     ),
     (
+        "S03a-tables.md#33 (table)",
+        "its caption is a paragraph before it, read from the same bytes, so they read as two blocks",
+    ),
+    (
         "footnotes.md#1 (paragraph)",
         "a footnote reference in it reads as plain text without its note",
     ),
@@ -1383,6 +1387,10 @@ const CUT_DIFFERENTLY: &[(&str, &str)] = &[
     (
         "footnotes.md#3 (quote)",
         "a footnote reference in it reads as plain text without its note",
+    ),
+    (
+        "html-tables.md#15 (table)",
+        "its caption is a paragraph before it, read from the same bytes, so they read as two blocks",
     ),
 ];
 

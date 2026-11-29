@@ -55,16 +55,12 @@ fn only_the_rows_that_say_so_are_headings_phrases_wrappers_lists_and_source() {
     assert_eq!(
         names(|row| row.treatment == Treatment::Source
             && matches!(row.kind, Kind::Block | Kind::VoidBlock)),
-        [
-            "blockquote",
-            "dl",
-            "dt",
-            "dd",
-            "figure",
-            "figcaption",
-            "hr",
-            "table"
-        ]
+        ["blockquote", "dl", "dt", "dd", "figure", "figcaption", "hr"]
+    );
+    assert_eq!(names(|row| row.treatment == Treatment::Table), ["table"]);
+    assert_eq!(
+        names(|row| row.treatment == Treatment::TablePart),
+        ["thead", "tbody", "tfoot", "tr", "td", "th"]
     );
     assert_eq!(
         names(|row| matches!(row.treatment, Treatment::List | Treatment::Item)),

@@ -5,7 +5,7 @@
 use std::fmt::Write;
 
 use super::rows;
-use crate::typeset::model::{Document, Extent};
+use crate::typeset::model::{Document, Extent, TableCell};
 use crate::typeset::parse::*;
 
 /// A document of the table, and its blocks as `outline` writes them.
@@ -113,6 +113,14 @@ fn the_shapes_of_real_readmes_read_as_they_do_today() {
 #[test]
 fn the_shapes_of_html_lists_read_as_lists_or_as_dim_tags() {
     let source = include_str!("../../../../../tests/fixtures/html-lists.md");
+    insta::assert_snapshot!(outline(source));
+}
+
+/// The shapes of HTML tables (`tests/fixtures/html-tables.md`) as `parse`
+/// reads them: the whole outline is the snapshot, to be read by a person.
+#[test]
+fn the_shapes_of_html_tables_read_as_tables_or_as_source() {
+    let source = include_str!("../../../../../tests/fixtures/html-tables.md");
     insta::assert_snapshot!(outline(source));
 }
 
@@ -247,10 +255,39 @@ fn write_blocks(
                     path.pop();
                 }
             }
+            Block::Table(table) => {
+                let cell = |cell: &TableCell| format!("[{}]", in_cell(cell.blocks()));
+                let row =
+                    |cells: &[TableCell]| cells.iter().map(cell).collect::<Vec<_>>().join(" ");
+                if let Some(header) = table.header_cells() {
+                    writeln!(out, "{indent}  head {}", row(header)).unwrap();
+                }
+                for cells in table.body_cells(0..table.row_count()).unwrap_or_default() {
+                    writeln!(out, "{indent}  row {}", row(cells)).unwrap();
+                }
+            }
             _ => {}
         }
         path.pop();
     }
+}
+
+/// The blocks of a cell in a few words, a list with its items in braces and a
+/// centred block with its blocks in them.
+fn in_cell(blocks: &[Block]) -> String {
+    let blocks: Vec<String> = (blocks.iter())
+        .map(|block| match block {
+            Block::List(list) => {
+                let items: Vec<String> = (list.items.iter())
+                    .map(|item| format!("[{}]", in_cell(&item.blocks)))
+                    .collect();
+                format!("{} {{{}}}", what(block), items.join(" "))
+            }
+            Block::Centered(blocks) => format!("centred {{{}}}", in_cell(blocks)),
+            block => what(block),
+        })
+        .collect();
+    blocks.join(", ")
 }
 
 /// A block in a few words.
@@ -275,6 +312,14 @@ fn what(block: &Block) -> String {
             )
         }
         Block::CodeBlock { code, .. } => format!("code {code:?}"),
+        Block::Table(table) => {
+            let headerless = (!table.has_header()).then_some(" headerless");
+            format!(
+                "table {:?}{}",
+                table.alignments,
+                headerless.unwrap_or_default()
+            )
+        }
         other => format!("{other:?}"),
     }
 }

@@ -283,9 +283,10 @@ What is inside: a paragraph, in the text's colour,
 
 Raw HTML that kiri does not draw is its source in the code's font, muted:
 
-<table>
-  <tr><td><b>HTML</b></td></tr>
-</table>
+<dl>
+  <dt><b>HTML</b></dt>
+  <dd>a definition list</dd>
+</dl>
 
 The text goes on below it in the proportional font.
 

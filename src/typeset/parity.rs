@@ -219,7 +219,7 @@ impl Apart {
 /// Every `<mark>`, `<sub>` and `<sup>` in `block`, with what is inside it.
 pub fn apart(block: &Block) -> Vec<(Apart, Vec<Inline>)> {
     let mut out = Vec::new();
-    for content in inlines(block) {
+    for content in block.inline_runs() {
         collect_apart(content, &mut out);
     }
     out
@@ -244,19 +244,6 @@ fn collect_apart(content: &[Inline], out: &mut Vec<(Apart, Vec<Inline>)>) {
         }
         collect_apart(inner, out);
     }
-}
-
-/// The runs of inlines directly in `block` and the blocks inside it.
-fn inlines(block: &Block) -> Vec<&[Inline]> {
-    let own: Vec<&[Inline]> = match block {
-        Block::Heading { content, .. } | Block::Paragraph(content) => vec![content],
-        Block::Table(table) => table.parsed_cells().into_iter().flatten().collect(),
-        Block::Details { summary, .. } => vec![summary],
-        _ => Vec::new(),
-    };
-    (own.into_iter())
-        .chain(block.children().flat_map(|(_, child)| inlines(child)))
-        .collect()
 }
 
 /// Whether `text` is what a list marker reads as: a bullet, or a number

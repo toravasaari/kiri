@@ -603,3 +603,51 @@ fn an_anchor_line_between_two_paragraphs_is_a_place_in_the_paragraph_after_it() 
     let here = found.named(0, "here").expect("the anchor is a place");
     assert_eq!(here.range.start.path, [1]);
 }
+
+#[test]
+fn a_link_and_a_footnote_reference_in_a_table_have_the_text_of_their_cell() {
+    // The header's two cells are the texts 0 and 1, the cells below them 2
+    // and 3. The back link of the footnote is in the paragraph that holds it.
+    let source = "| [h](uh) | b |\n|---|---|\n| c[^1] | [d](ud) |\n\n[^1]: note\n";
+    assert_eq!(
+        links(source),
+        [
+            pair("[0]:0@0..1", "uh"),
+            pair("[0]:2@1..2", "#fn-1"),
+            pair("[0]:3@0..1", "ud"),
+            pair("[2, 0, 0]:0@5..8", "#fnref-1"),
+        ]
+    );
+}
+
+#[test]
+fn a_link_in_the_second_paragraph_of_a_cell_has_the_text_of_that_paragraph() {
+    use crate::typeset::model::{Alignment, Document, Table, TableCell};
+    let text = |text: &str| vec![Inline::Text(text.to_owned())];
+    let link = |text: &str, url: &str| Inline::Link {
+        content: vec![Inline::Text(text.to_owned())],
+        url: url.to_owned(),
+        title: None,
+    };
+    let paragraphs = |inlines: Vec<Vec<Inline>>| {
+        TableCell::new(inlines.into_iter().map(Block::Paragraph).collect())
+    };
+    let table = Table::of_cells(
+        vec![Alignment::Left; 2],
+        Some(vec![
+            TableCell::paragraph(text("h")),
+            TableCell::paragraph(text("i")),
+        ]),
+        vec![vec![
+            paragraphs(vec![text("a"), vec![link("b", "ub")]]),
+            paragraphs(vec![vec![link("c", "uc")]]),
+        ]],
+    );
+    let targets = targets([&Document::new(vec![Block::Table(table)])]);
+    let links: Vec<_> = (targets.links.iter())
+        .map(|link| (shown(&link.range), link.url.clone()))
+        .collect();
+    // The header is the texts 0 and 1; the first cell below it is the texts
+    // 2 and 3, one for each paragraph, and the next cell the text 4.
+    assert_eq!(links, [pair("[0]:3@0..1", "ub"), pair("[0]:4@0..1", "uc")]);
+}

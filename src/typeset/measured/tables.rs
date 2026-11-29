@@ -7,7 +7,7 @@ use crate::typeset::caps::Capabilities;
 use crate::typeset::driver::{self, Content};
 use crate::typeset::inputs::{Inputs, TableRows};
 use crate::typeset::laid::Laid;
-use crate::typeset::model::{Block, Document};
+use crate::typeset::model::{Alignment, Block, Document, Inline, Table, TableCell};
 use crate::typeset::parse::csv::{self, Separator};
 use crate::typeset::parse::parse;
 use crate::typeset::position::Pos;
@@ -410,6 +410,25 @@ fn a_stacked_long_table_with_styled_headers_has_the_lines_of_the_whole_one() {
 }
 
 #[test]
+fn a_stacked_long_html_table_with_a_header_of_several_lines_has_the_lines_of_the_whole_one() {
+    // A header of two paragraphs or of a list is the label of its column, as
+    // a Markdown header is, and the stepped layout measures it too.
+    for header in ["<p>x</p><p>z</p>", "<ul><li>a</li><li>b</li></ul>"] {
+        let mut source = format!("<table>\n<tr><th>{header}</th><th>Second</th></tr>\n");
+        for row in 0..400 {
+            source += &format!("<tr><td>{row}<td>abcdefghijkl {row}\n");
+        }
+        source += "</table>\n";
+        let document = parse(&source);
+        for width in [8, 12, 30, 60] {
+            let inputs = pager(width, TableRows::Off);
+            let (part, all) = (measured(&document, &inputs), whole(&document, &inputs));
+            assert_eq!(part.len(), all.len(), "{header} at {width}");
+        }
+    }
+}
+
+#[test]
 fn a_wide_letter_in_a_column_of_one_letter_keeps_its_row_in_line() {
     // The first stretch asks for a column one cell wide; a letter two cells
     // wide comes in row 200, and a later stretch in a measured layout.
@@ -588,3 +607,155 @@ fn what_r_measures_leaves_a_markdown_table_fitted_at_once_as_it_is() {
 
 #[cfg(test)]
 mod props;
+
+/// A table of `rows` rows of `cells`, with no header row.
+fn headerless(rows: usize) -> Document {
+    let rows = (0..rows)
+        .map(|row| {
+            (cells(row, rows).iter())
+                .map(|cell| vec![Inline::Text(cell.replace('\t', " "))])
+                .collect()
+        })
+        .collect();
+    let table = Table::headerless(vec![Alignment::Left; 4], rows);
+    Document::new(vec![Block::Table(table)])
+}
+
+#[test]
+fn a_long_headerless_table_laid_out_in_steps_is_the_table_laid_out_in_one() {
+    use crate::steps::{Step, alike, assert_in_steps_of};
+    // 6000 rows are more cells than are fitted at the first layout; one
+    // way of laying them out is enough, as they take long.
+    let cases = [
+        (300, TableRows::Zebra, 80),
+        (300, TableRows::Lines, 30),
+        (6000, TableRows::Zebra, 80),
+    ];
+    for (rows, table_rows, width) in cases {
+        let document = headerless(rows);
+        let inputs = pager(width, table_rows);
+        let what = format!("{rows} rows {table_rows:?} {width}");
+        let steps = [Step::Piece, Step::Window(24), Step::Seam(131)];
+        assert_in_steps_of(&what, Content::Document(&document), alike(&inputs), &steps);
+    }
+}
+
+#[test]
+fn a_long_headerless_table_has_no_header_row_in_a_box_or_stacked() {
+    for rows in [300, 6000] {
+        let document = headerless(rows);
+        // In a box: the first row comes straight under the top border, and
+        // no rule is drawn under it.
+        let laid = whole(&document, &pager(80, TableRows::Zebra));
+        let lines = texts(laid.lines());
+        assert!(lines[0].starts_with('╭'), "{rows}: {:?}", lines[0]);
+        assert!(lines[1].contains("name 0"), "{rows}: {:?}", lines[1]);
+        let all = lines.join("\n");
+        assert_eq!(all.matches('├').count(), 0, "{rows}");
+        assert_eq!((all.matches('╭').count(), all.matches('╰').count()), (1, 1));
+        // Stacked: each row gives its values with no label, the first
+        // row first.
+        let laid = whole(&document, &pager(12, TableRows::Zebra));
+        let lines = texts(laid.lines());
+        assert!(lines[0].starts_with('0'), "{rows}: {:?}", lines[0]);
+        assert!(!lines.join("\n").contains(':'), "{rows}");
+    }
+}
+
+/// A cell of a list of three items, one with a nested list.
+fn list_cell(row: usize) -> TableCell {
+    use crate::typeset::model::{List, ListItem};
+    let item = |blocks| ListItem {
+        checked: None,
+        blocks,
+    };
+    let nested = Block::List(List {
+        start: None,
+        tight: true,
+        footnotes: false,
+        items: vec![item(vec![paragraph(format!("nested {row}"))])],
+    });
+    TableCell::new(vec![Block::List(List {
+        start: Some(1),
+        tight: true,
+        footnotes: false,
+        items: vec![
+            item(vec![paragraph(format!("item one of row {row}")), nested]),
+            item(vec![paragraph("two".to_owned())]),
+            item(vec![paragraph(
+                "three has words enough to wrap in a cell".to_owned(),
+            )]),
+        ],
+    })])
+}
+
+fn paragraph(text: String) -> Block {
+    Block::Paragraph(vec![Inline::Text(text)])
+}
+
+/// A table of `rows` rows, 4 columns, with a header unless `headerless`, as
+/// parsed tables hold them: every fifth row has a cell of two paragraphs,
+/// every thirteenth a list in one and every seventeenth a heading in one,
+/// every seventh a short row, and, when `ragged`, every eleventh a row of 6
+/// cells, more than the alignments say.
+fn of_paragraphs(rows: usize, ragged: bool, headerless: bool) -> Document {
+    let one = |text: String| TableCell::new(vec![paragraph(text)]);
+    let header = (0..4).map(|n| one(format!("Head {n}"))).collect();
+    let body = (0..rows)
+        .map(|row| {
+            let columns = match row {
+                _ if ragged && row % 11 == 3 => 6,
+                _ if row % 7 == 2 => 2,
+                _ => 4,
+            };
+            (0..columns)
+                .map(|column| match (row % 5 == 1, column) {
+                    _ if row % 13 == 5 && column == 2 => list_cell(row),
+                    _ if row % 17 == 3 && column == 0 => TableCell::new(vec![
+                        Block::Heading {
+                            level: 3,
+                            content: vec![Inline::Text(format!("Heading {row}"))],
+                            id: None,
+                        },
+                        paragraph(format!("and a paragraph under it, row {row}")),
+                    ]),
+                    (true, 1) => TableCell::new(vec![
+                        paragraph(format!("first {row}")),
+                        paragraph(format!("second paragraph of row {row} that wraps")),
+                    ]),
+                    _ => one(format!("cell {row}.{column}")),
+                })
+                .collect()
+        })
+        .collect();
+    let header = (!headerless).then_some(header);
+    let table = Table::of_cells(vec![Alignment::Left; 4], header, body);
+    Document::new(vec![Block::Table(table)])
+}
+
+#[test]
+fn a_long_table_of_cells_of_paragraphs_laid_out_in_steps_is_the_table_laid_out_in_one() {
+    use crate::steps::{Step, alike, assert_in_steps_of};
+    // 6000 rows of cells are more than are fitted at the first layout.
+    let cases = [(300, false, false), (300, true, false), (6000, true, true)];
+    for (rows, ragged, headerless) in cases {
+        let document = of_paragraphs(rows, ragged, headerless);
+        let inputs = pager(80, TableRows::Zebra);
+        let what = format!("{rows} rows, ragged {ragged}, headerless {headerless}");
+        let steps = [Step::Piece, Step::Window(24), Step::Seam(131)];
+        assert_in_steps_of(&what, Content::Document(&document), alike(&inputs), &steps);
+    }
+}
+
+#[test]
+fn a_long_ragged_table_of_few_cells_is_fitted_to_all_its_rows_with_the_longest_row() {
+    let document = of_paragraphs(300, true, false);
+    let laid = whole(&document, &pager(100, TableRows::Zebra));
+    let printed = whole(&document, &Inputs::new(Capabilities::kitty(100)));
+    assert_eq!(laid.lines(), printed.lines());
+    // The two paragraphs of a cell are on lines of their own, and the longest
+    // row's sixth cell is shown.
+    let all = texts(laid.lines()).join("\n");
+    assert!(all.contains("second paragraph"), "{all}");
+    assert!(all.contains("113.5"), "{all}");
+}

@@ -133,6 +133,7 @@ fn parse_with_options(
 /// quote, alert or `<details>`, or the items of a list, each with the
 /// blocks of the item as its children. An item is not a block, so it has
 /// no place.
+#[derive(Clone)]
 struct Position {
     /// What comrak says of the block, and how well that says it.
     at: Option<Found>,

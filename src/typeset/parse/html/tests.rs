@@ -654,6 +654,17 @@ fn parse_differs_from_a_browser_as_pinned() {
     insta::assert_snapshot!(browser::compare(browser::kiri));
 }
 
+/// The corpus has tables in it, so that no difference is not for want of them.
+#[test]
+fn the_corpus_of_the_comparison_has_tables() {
+    let count = browser::with_tables();
+    assert!(
+        count >= 150,
+        "{count} of {} documents have a table",
+        browser::DOCUMENTS
+    );
+}
+
 /// The corpus has lists in it, so that no difference is not for want of them.
 #[test]
 fn the_corpus_of_the_comparison_has_lists() {
@@ -707,6 +718,73 @@ fn the_comparison_maps_a_browsers_tree_onto_shapes() {
 }
 
 #[test]
+fn the_comparison_maps_a_browsers_table_onto_a_header_flag_and_the_shapes_of_its_cells() {
+    use browser::Shape::{Heading, List, Paragraph, Table};
+    let p = |text: &str| Paragraph(text.to_owned());
+    // A `<thead>` is a header row, and so is a first row of `<th>` alone; a
+    // browser makes the `<tbody>` and ends the cells and rows that have no end
+    // tags.
+    assert_eq!(
+        browser::browser("<table><thead><tr><th>a<th>b<tbody><tr><td>c<td>d<tr><td>e</table>"),
+        [Table(
+            true,
+            vec![
+                vec![vec![p("a")], vec![p("b")]],
+                vec![vec![p("c")], vec![p("d")]],
+                vec![vec![p("e")]],
+            ]
+        )]
+    );
+    assert_eq!(
+        browser::browser("<table><tr><th>a<th>b<tr><td>c<td>d</table>"),
+        [Table(
+            true,
+            vec![
+                vec![vec![p("a")], vec![p("b")]],
+                vec![vec![p("c")], vec![p("d")]]
+            ]
+        )]
+    );
+    // No `<th>` and no `<thead>` is no header row, nor is a `<th>` beside a
+    // `<td>`.
+    assert_eq!(
+        browser::browser("<table><tr><td>a<td>b<tr><td>c</table>"),
+        [Table(
+            false,
+            vec![vec![vec![p("a")], vec![p("b")]], vec![vec![p("c")]]]
+        )]
+    );
+    assert_eq!(
+        browser::browser("<table><tr><th>a<td>b</table>"),
+        [Table(false, vec![vec![vec![p("a")], vec![p("b")]]])]
+    );
+    // The caption is a paragraph above, the footer comes last, and a row of
+    // no cell is none.
+    assert_eq!(
+        browser::browser(
+            "<table><tfoot><tr><td>f</tfoot><tr></tr><tr><td>a<caption>c</caption></table>"
+        ),
+        [
+            p("c"),
+            Table(false, vec![vec![vec![p("a")]], vec![vec![p("f")]]])
+        ]
+    );
+    // A cell holds paragraphs, headings and lists as any block does.
+    assert_eq!(
+        browser::browser("<table><tr><td>x<p>y</p><h3>h</h3><ul><li>i</ul></table>"),
+        [Table(
+            false,
+            vec![vec![vec![
+                p("x"),
+                p("y"),
+                Heading(3, "h".into()),
+                List(None, vec![vec![p("i")]])
+            ]]]
+        )]
+    );
+}
+
+#[test]
 fn parse_agrees_with_a_browser_on_documents_that_need_no_repair() {
     for source in [
         "A paragraph.\n",
@@ -716,6 +794,8 @@ fn parse_agrees_with_a_browser_on_documents_that_need_no_repair() {
         "<h1 align=\"center\">Name</h1>\n\ntext\n",
         "<details>\n<summary>S</summary>\n\ntext\n\n</details>\n",
         "<center>\n<h2>H</h2>\n<p>text</p>\n</center>\n",
+        "<table>\n<thead><tr><th>a<th>b</thead>\n<tr><td>c<td>d\n</table>\n",
+        "<table>\n<tr><td>a</td></tr>\n<caption>Late</caption>\n</table>\n",
     ] {
         assert!(browser::agrees(source, browser::kiri), "{source:?}");
     }

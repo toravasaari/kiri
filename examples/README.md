@@ -185,10 +185,10 @@ the text and keeps the line one row high. Elsewhere it stays as written.
 A README often opens with HTML: a logo and a row of links in the
 middle, and a `<details>` that folds away a long part. kiri reads such
 tags as GitHub shows them, drawing the head centred and the details
-open, the summary in bold after a triangle. Tags it does not read stay
-as source in a <u>muted colour</u>. What is read, and the settings for
-reading more or less of it, are in [Text](S01-text.md) and the
-[configuration file](../docs/config.md).
+open, the summary in bold after a triangle, and lists and tables as
+Markdown draws them. Tags it does not read stay as source in a <u>muted
+colour</u>. What is read, and the settings for reading more or less of it,
+are in [Text](S01-text.md) and the [configuration file](../docs/config.md).
 
 <div align="center">
   <img src="S06b-pattern.png" width="64" alt="a pattern">
@@ -203,6 +203,24 @@ reading more or less of it, are in [Text](S01-text.md) and the
 The content is *Markdown*.
 
 </details>
+
+A list of three items with a nested one, and a table of a header row and
+two rows with a picture in one cell, both written in HTML and drawn as
+their Markdown forms are:
+
+<ul>
+  <li>Salt</li>
+  <li>Flour
+    <ul><li>Rye</li></ul>
+  </li>
+  <li>Water</li>
+</ul>
+
+<table>
+  <tr><th>Name</th><th>Picture</th></tr>
+  <tr><td>Pattern</td><td><img src="S06b-pattern.png" width="64" alt="a pattern"></td></tr>
+  <tr><td>Fern</td><td>no picture</td></tr>
+</table>
 
 ## Topics
 

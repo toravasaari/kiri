@@ -192,7 +192,7 @@ pub fn layout(cells: &Grid<Content>, max: usize, styles: &Styles) -> Vec<Line> {
 /// `layout`'s lines, and whether the last of them is the bottom border of
 /// a box: the table's own, or one in its last value when it is stacked.
 fn drawn_table(cells: &Grid<Content>, max: usize, styles: &Styles) -> (Vec<Line>, bool) {
-    debug_assert_ne!(cells.header_row, cells.header_column, "{FLAGS}");
+    debug_assert!(!(cells.header_row && cells.header_column), "{FLAGS}");
     if cells.columns() == 0 {
         return (Vec::new(), false);
     }
@@ -316,9 +316,9 @@ pub fn drawn_part(
     (lines, part.last)
 }
 
-/// The text layout has a header row or a header column, never both or
-/// neither: a table has the one, front matter the other.
-const FLAGS: &str = "a header row or a header column";
+/// The text layout has a header row, or a header column, or neither, never
+/// both: a table has the first or none, front matter the second.
+const FLAGS: &str = "a header row or a header column, not both";
 
 /// What each column of a table asks for, found over its cells: its widest
 /// cell, its fewest cells and what it keeps together. The widths of a table
@@ -547,7 +547,7 @@ fn stacked(
     styles: &Styles,
     part: Part,
 ) -> (Vec<Line>, bool) {
-    debug_assert_ne!(cells.header_row, cells.header_column, "{FLAGS}");
+    debug_assert!(!(cells.header_row && cells.header_column), "{FLAGS}");
     let empty = Cell::from(Vec::new());
     // A table with a header only still shows its headers.
     let no_row = [Vec::new()];
@@ -606,19 +606,40 @@ fn stacked(
 }
 
 /// The label of a stacked table's entry for the header `cell`: its text and
-/// a colon, nothing for an empty header. A header cell that is not text,
-/// which no table has, gets no label.
+/// a colon, nothing for an empty header. A header cell of several lines (a
+/// `Stack`) is its texts joined with a space, as one line of text. A header
+/// cell that holds a table, which no table has, gets no label.
 fn label(cell: Option<&Cell<Content>>, styles: &Styles) -> Vec<Span> {
-    match cell {
-        Some(Cell::Leaf(Content::Text(header))) => {
-            let mut label = header.clone();
-            if !is_empty(header) {
-                push(&mut label, ":", &styles.header);
-            }
-            label
+    fn texts<'a>(cell: &'a Cell<Content>, out: &mut Vec<&'a [Span]>) {
+        match cell {
+            Cell::Leaf(Content::Text(text)) => out.push(text),
+            Cell::Stack(cells) => cells.iter().for_each(|cell| texts(cell, out)),
+            _ => {}
         }
-        _ => Vec::new(),
     }
+    let mut found = Vec::new();
+    if let Some(cell) = cell {
+        texts(cell, &mut found);
+    }
+    // One text is the label as it is, an empty one with no colon.
+    if let [text] = found[..] {
+        let mut label = text.to_vec();
+        if !is_empty(text) {
+            push(&mut label, ":", &styles.header);
+        }
+        return label;
+    }
+    let mut label: Vec<Span> = Vec::new();
+    for text in found.into_iter().filter(|text| !is_empty(text)) {
+        if !label.is_empty() {
+            push(&mut label, " ", &styles.header);
+        }
+        label.extend_from_slice(text);
+    }
+    if !label.is_empty() {
+        push(&mut label, ":", &styles.header);
+    }
+    label
 }
 
 /// The labels of the `columns` columns of a stacked table whose header row
@@ -686,10 +707,12 @@ pub struct Heights<'a> {
 }
 
 /// A cell of a table to measure: its text, when it is that alone in the
-/// style of the body, or the spans the layout makes of it.
+/// style of the body, the spans the layout makes of it, or the cell it is
+/// when it holds more than one text.
 pub enum CellText<'t> {
     Text(&'t str),
     Spans(Vec<Span>),
+    Cell(Box<Cell<Content>>),
 }
 
 impl<'a> Heights<'a> {
@@ -780,7 +803,7 @@ impl<'a> Heights<'a> {
                     _ => lines,
                 }
             }
-            cell => Cell::from(cell.spans()).drawn(max, self.styles).0.len(),
+            cell => cell.into_cell().drawn(max, self.styles).0.len(),
         }
     }
 
@@ -821,7 +844,7 @@ impl<'a> Heights<'a> {
                 return known;
             }
         }
-        let value = Cell::from(cell.spans());
+        let value = cell.into_cell();
         entry(label.to_vec(), &value, self.tight, self.max, self.styles)
             .0
             .len()
@@ -829,12 +852,13 @@ impl<'a> Heights<'a> {
 }
 
 impl CellText<'_> {
-    /// The spans the layout makes of the cell.
-    fn spans(self) -> Vec<Span> {
+    /// The cell the layout makes of it.
+    fn into_cell(self) -> Cell<Content> {
         match self {
-            CellText::Text("") => Vec::new(),
-            CellText::Text(text) => vec![Span::new(text, Style::default())],
-            CellText::Spans(spans) => spans,
+            CellText::Text("") => Cell::from(Vec::new()),
+            CellText::Text(text) => Cell::from(vec![Span::new(text, Style::default())]),
+            CellText::Spans(spans) => Cell::from(spans),
+            CellText::Cell(cell) => *cell,
         }
     }
 }

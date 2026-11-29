@@ -15,6 +15,8 @@ kiri stays at 0.x until its command line settles.
 - HTML lists, `<ul>`, `<ol>` and `<li>`, drawn as Markdown lists, also inside
   `<details>`, quotes and list items; a checkbox that starts an item can be a
   task box.
+- HTML tables, `<table>` with its rows and cells, drawn as Markdown tables,
+  with pictures, lists and headings in the cells and the caption above.
 - Footnotes, shown at the end of the document with links in both directions.
 - Ctrl with the mouse wheel zooms in reading mode.
 - With several files, a setting keeps the current file's name at the top of
