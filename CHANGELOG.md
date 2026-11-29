@@ -7,6 +7,22 @@ kiri stays at 0.x until its command line settles.
 
 ## [Unreleased]
 
+kiri now supports HTML tables and lists with some special cases left out:
+* joining cells with colspan and rowspan
+* elements inside the cell:
+  * code blocks (`<pre>`)
+  * quotes
+  * horizontal lines
+  * `<details>`
+  * another table
+  * and tags without effect
+
+kiri shows them as muted source if setting `markdown.html_tags` is `dim`, and
+hidden if it is `hide`.
+
+With setting `markdown.html = all` some extra tags are supported, like `<u>`,
+`<center>` and `<input type="checkbox">` on html-lists. Default setting is `github` where these tags are shown as muted source or hidden.
+
 ### Added
 
 - The HTML heads of README files: centred titles, logos and link rows, `<a>`

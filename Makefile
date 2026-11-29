@@ -87,6 +87,9 @@ NEXTEST = python3 scripts/slow-tests.py
 # container) in two runs in a row goes on this list by itself, first in it,
 # through $(NEXTEST); commit the change.
 SLOW_TESTS = \
+	typeset::driver::tests::a_layout_in_reading_mode_goes_on_from_a_checkpoint_between_pages \
+	typeset::driver::tests::the_table_of_blocks_is_known_before_anything_is_laid_out \
+	typeset::parity::tests::the_layouts_differ_only_where_the_list_says \
 	typeset::measured::tables::a_long_headerless_table_laid_out_in_steps_is_the_table_laid_out_in_one \
 	typeset::measured::tables::a_long_table_of_cells_of_paragraphs_laid_out_in_steps_is_the_table_laid_out_in_one \
 	typeset::reading::places::tests::the_table_has_the_blocks_of_a_page_in_the_documents_order_and_each_row_is_in_its_block \
