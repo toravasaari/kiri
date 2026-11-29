@@ -445,7 +445,15 @@ Its open items, and watching the config files, need G7.3.3.
 #### 4.6.12 Source beside the document
 
 - The Markdown source beside the rendered document, each part across from
-  the other. Needs the source line map of the line numbers in the extras.
+  the other. Needs the source line map of 4.6.14.
+
+#### 4.6.14 Line numbers of the source
+
+- Line numbers of the Markdown source beside the document. Each block's
+  first line can be numbered already, as lines know their block and its
+  first source line; a number on each line where a source line starts
+  needs a map from a block's text to its bytes in the source. A test
+  shows that comrak's positions give it; nothing builds it yet.
 
 ### 4.7 Other input formats
 
@@ -1792,11 +1800,6 @@ go.
   requests; `kiri --doctor --json` for the cell size; and a small source
   of facts for the pane (kiri's version, the latest release, the last
   `make check`).
-- Line numbers of the Markdown source beside the document. Each block's
-  first line can be numbered already, as lines know their block and its
-  first source line; a number on each line where a source line starts
-  needs a map from a block's text to its bytes in the source. A test
-  shows that comrak's positions give it; nothing builds it yet.
 - Search in kiri's own notes and errors, such as "3 rows are left out":
   how a match there would show. Perhaps the notes belong in a panel of
   kiri's messages, a document of its own where search finds them.
