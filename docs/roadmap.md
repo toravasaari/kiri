@@ -1661,11 +1661,11 @@ apart from it, so that scrolling does not wait for them.
 
 #### G6.11 `session/state.rs` in parts
 
-- `src/session/state.rs` (2370 lines, one `impl State`) holds three things
-  that each fit a file beside it: the contents bar's keys, preview and
-  drag; the stack of views and going back (`history.rs`, `files.rs` are
-  near); and the pointer and the wheel. Each is a step of its own, pure
-  moves with the tests unchanged.
+- `src/session/state.rs` (1995 lines, one `impl State`) holds two things
+  that each fit a file beside it: the stack of views and going back
+  (`history.rs`, `files.rs` are near); and the pointer and the wheel. Each
+  is a step of its own, pure moves with the tests unchanged. The contents
+  bar's keys, preview and drag are done (`contents_bar.rs`).
 
 ### G7 Pager
 
