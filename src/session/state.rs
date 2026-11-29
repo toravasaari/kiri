@@ -18,9 +18,7 @@ use crate::session::areas::{self, Areas, Role, Route};
 use crate::session::commands::Topic;
 use crate::session::commands::{self, Action};
 use crate::session::deck::{Card, Deck, Routed, Sheet};
-use crate::session::document::{
-    Changed, DocumentState, Jump, Next, Polls, Preview, Reached, Scrolled, Went,
-};
+use crate::session::document::{Changed, DocumentState, Jump, Next, Polls, Preview, Went};
 use crate::session::edition::{self, Edition, Held, Moves};
 use crate::session::fade::{
     FADE, FADE_OUT, Fade, HIGHLIGHT_FADE, HIGHLIGHT_STAY, STAY, WARNING_STAY,
@@ -35,14 +33,13 @@ use crate::session::reveal::{Seen, Show, reveal};
 use crate::session::search::Search;
 use crate::session::settings;
 use crate::session::settings::{FollowJump, SearchCase};
-use crate::session::sidebar::{self, BarKey, Chosen, Clicked, Folds, Grabbed, Sidebar, Visibility};
+use crate::session::sidebar::{self, BarKey, Chosen, Folds, Sidebar};
 use crate::session::sources::{Session, ViewId};
 use crate::session::step::{Effect, Run};
 use crate::session::view::{Anchor, Motion, View};
 use crate::session::{changes, status};
 use crate::typeset::align::Align;
 use crate::typeset::color::{Color, Rgb};
-use crate::typeset::contents::Contents;
 use crate::typeset::diagnostic::Diagnostic;
 use crate::typeset::driver::Content;
 use crate::typeset::locate::{Hidden, Map};
@@ -72,13 +69,6 @@ pub const NEEDS_IMAGES: &str = "reading mode needs a terminal that draws images"
 
 /// Why `B` does nothing: neither the theme nor the terminal gave a colour.
 pub const NO_BACKGROUND: &str = "background colour not known";
-
-/// Told when the contents bar is asked for and the document has no headings.
-const NO_HEADINGS: &str = "no headings to list";
-
-/// Told when the contents bar was asked for by hand and the window leaves the
-/// document under 40 columns.
-const TOO_NARROW: &str = "window too narrow for the contents";
 
 /// What the reader does in the pager besides scrolling, which stays when
 /// the window changes size.
@@ -224,17 +214,9 @@ impl Follow {
     }
 }
 
-/// The state of the document on top, borrowing the deck and the base
-/// alone, so that the other fields of the state stay free to borrow.
-macro_rules! doc {
-    ($state:ident) => {
-        top(&mut $state.deck, &mut $state.base)
-    };
-}
-
 /// The state of the document on top of `deck`, or `base` when the deck
 /// has none; the other fields of the `State` stay free to borrow.
-fn top<'a>(deck: &'a mut Deck, base: &'a mut DocumentState) -> &'a mut DocumentState {
+pub(super) fn top<'a>(deck: &'a mut Deck, base: &'a mut DocumentState) -> &'a mut DocumentState {
     deck.document_mut().unwrap_or(base)
 }
 
@@ -266,7 +248,7 @@ impl Told {
 }
 
 /// Why a place that a link names is not reached.
-enum Missing {
+pub(super) enum Missing {
     /// The file has no such place.
     Named,
     /// The place is not shown, so the view cannot go to it.
@@ -706,7 +688,7 @@ impl State {
     /// it goes to the start of the file. The place the reader left is
     /// added to the history once the view got there; where it cannot go,
     /// the status line tells why and the view stays.
-    fn go_to_target(
+    pub(super) fn go_to_target(
         &mut self,
         (file, id): (usize, Option<&str>),
         from: usize,
@@ -748,7 +730,7 @@ impl State {
     /// of the file without an `id`, without a place in the history: the
     /// contents bar's preview moves the view so, and Enter then adds the
     /// place the reader left.
-    fn move_to(
+    pub(super) fn move_to(
         &mut self,
         (file, id): (usize, Option<&str>),
         layout: &mut Layout,
@@ -1320,124 +1302,6 @@ impl State {
         Some(Vec::new())
     }
 
-    /// Answers Enter in the contents bar: goes to the heading of entry `at`
-    /// as a link to it does, so that the place goes into the history, and
-    /// gives the focus back to the document. The heading is the current one
-    /// until the view moves.
-    fn reach_entry(&mut self, at: usize, layout: &mut Layout) {
-        self.key_area = Role::Document;
-        // A preview moved the view: the jump starts from the place the focus
-        // came with, so that Backspace goes back to before the visit.
-        self.restore_place(layout);
-        let doc = self.deck.document().unwrap_or(&self.base);
-        let Some(entry) = doc
-            .edition
-            .as_ref()
-            .and_then(|e| e.contents.entries().get(at))
-        else {
-            return;
-        };
-        let (file, id) = (entry.file, entry.id.clone());
-        let from = doc
-            .file(&layout.status.files, layout.view.top())
-            .unwrap_or(0);
-        self.go_to_target((file, id.as_deref()), from, layout);
-        if self.told.is_none() {
-            let top = layout.view.top();
-            doc!(self).reached = Some(Reached { entry: at, top });
-        }
-    }
-
-    /// Moves the view to the heading of entry `at`, as the bar's selection
-    /// moves to it, when `toc_preview` is on. The history is not added to,
-    /// and the heading is the current one until the view moves on.
-    fn preview_entry(&mut self, at: usize, layout: &mut Layout) {
-        let doc = self.deck.document().unwrap_or(&self.base);
-        let Some(entry) = doc
-            .edition
-            .as_ref()
-            .and_then(|e| e.contents.entries().get(at))
-        else {
-            return;
-        };
-        let (file, id) = (entry.file, entry.id.clone());
-        if self.move_to((file, id.as_deref()), layout).is_ok() {
-            doc!(self).reached = Some(Reached {
-                entry: at,
-                top: layout.view.top(),
-            });
-        }
-    }
-
-    /// Keeps the place of the view as the focus comes to the contents bar,
-    /// for Esc to go back to, when `toc_preview` is on.
-    fn keep_place(&mut self, layout: &Layout) {
-        if !self.sidebar.preview {
-            return;
-        }
-        let doc = doc!(self);
-        let Some(edition) = &doc.edition else {
-            return;
-        };
-        let place = Held::new(edition, layout.view.anchor(layout.map, false));
-        doc.preview = Some(Preview {
-            place,
-            reached: doc.reached,
-            went: doc.went,
-            link: doc.links.selected.clone(),
-        });
-    }
-
-    /// Puts the view back where the focus came to the contents bar, when the
-    /// bar's selection has moved it since. Esc and the keys that leave the
-    /// bar without a jump do this; Enter starts from it.
-    fn restore_place(&mut self, layout: &mut Layout) {
-        let doc = doc!(self);
-        let Some(preview) = doc.preview.take() else {
-            return;
-        };
-        let Some(anchor) = (doc.edition.as_ref()).and_then(|edition| preview.place.get(edition))
-        else {
-            return;
-        };
-        layout.view.restore(anchor, layout.map, false);
-        doc.went = preview.went;
-        doc.reached = preview.reached;
-        doc.links.selected = preview.link;
-    }
-
-    /// The entry of the contents the reader is in, with `map` and the
-    /// `view` of the document on top: the one that was jumped to from the
-    /// bar while the view has not moved; else the last heading on the
-    /// screen when the view is scrolled to the end of the document; else
-    /// the last one at or above the top of the view.
-    pub(crate) fn current_entry(
-        &self,
-        contents: &Contents,
-        map: &Map,
-        view: &View,
-    ) -> Option<usize> {
-        let top = view.top();
-        let reached = self.document().reached.filter(|reached| reached.top == top);
-        if let Some(reached) = reached.filter(|reached| reached.entry < contents.entries().len()) {
-            return Some(reached.entry);
-        }
-        // The heading of the first line that is not under a sticky row.
-        let first = view.uncovered().start;
-        match view.at_end() {
-            true => contents.current(map, view.visible().end.saturating_sub(1).max(first)),
-            false => contents.current(map, first),
-        }
-    }
-
-    /// The entry the reader selected in the contents bar, while the bar
-    /// has the focus.
-    pub(crate) fn selected_entry(&self) -> Option<usize> {
-        (self.key_area == Role::Contents)
-            .then_some(self.sidebar.selected)
-            .flatten()
-    }
-
     /// Answers `B`: the page's background colour on or off, when the
     /// terminal has told it.
     fn flip_background(&mut self) -> Vec<Effect> {
@@ -1450,77 +1314,6 @@ impl State {
             Effect::SetBackground(background),
             Effect::Relayout { reuse: false },
         ]
-    }
-
-    /// Answers `T`, `t` and `0`, the keys of the contents bar that the
-    /// document's keys also have.
-    fn contents_action(&mut self, action: Action, layout: &mut Layout) -> Vec<Effect> {
-        match action {
-            Action::ToggleContents => self.toggle_contents(layout),
-            Action::FocusContents => self.focus_contents(layout),
-            _ => {
-                if self.key_area == Role::Contents {
-                    self.restore_place(layout);
-                }
-                self.key_area = Role::Document;
-                Vec::new()
-            }
-        }
-    }
-
-    /// Answers `T`: hides the contents bar when it shows, and otherwise
-    /// opens it, as long as the window leaves the document 40 columns.
-    fn toggle_contents(&mut self, layout: &mut Layout) -> Vec<Effect> {
-        if layout.status.contents > 0 {
-            if self.key_area == Role::Contents {
-                self.restore_place(layout);
-            }
-            self.sidebar.visibility = Visibility::Closed;
-            self.key_area = Role::Document;
-            return vec![Effect::Relayout { reuse: false }];
-        }
-        self.open_contents(layout)
-    }
-
-    /// Answers `t`: gives the focus to the contents bar, opening it first
-    /// when it is hidden.
-    fn focus_contents(&mut self, layout: &Layout) -> Vec<Effect> {
-        let shown = layout.status.contents > 0;
-        let effects = match shown {
-            true => Vec::new(),
-            false => self.open_contents(layout),
-        };
-        if shown || self.bar_columns(layout.status.width) > 0 {
-            if self.key_area != Role::Contents {
-                self.keep_place(layout);
-            }
-            self.key_area = Role::Contents;
-            doc!(self).scrolled = None;
-            // The selection starts at the entry the bar marks.
-            let current = (self.document().edition.as_ref()).and_then(|edition| {
-                self.current_entry(&edition.contents, layout.map, &*layout.view)
-            });
-            self.sidebar.selected = Some(current.unwrap_or_default());
-        }
-        effects
-    }
-
-    /// Opens the hidden bar by hand: the reader's choice stays, also when
-    /// the window leaves no room for it now, and then the status line says
-    /// why.
-    fn open_contents(&mut self, layout: &Layout) -> Vec<Effect> {
-        let listed = (self.document().edition.as_ref())
-            .is_some_and(|edition| !edition.contents.entries().is_empty());
-        if !listed {
-            self.told = Some(Told::new(NO_HEADINGS));
-            return Vec::new();
-        }
-        self.sidebar.visibility = Visibility::Open;
-        if self.sidebar.width(layout.status.width, true) == 0 {
-            self.told = Some(Told::new(TOO_NARROW));
-            return Vec::new();
-        }
-        vec![Effect::Relayout { reuse: false }]
     }
 
     /// The topic the help opens at: the one for what is on the screen.
@@ -1569,16 +1362,6 @@ impl State {
             doc!(self).animation.hide_pill();
         }
         false
-    }
-
-    /// A press or a release ends a drag of the border or of the thumb. It
-    /// comes before the help can take the key: the help may hold the
-    /// release the drag was waiting for.
-    fn end_drag(&mut self, key: Key) {
-        if matches!(key, Key::Click { .. } | Key::Release { .. }) {
-            self.sidebar.dragging = false;
-            self.sidebar.grip = None;
-        }
     }
 
     /// The left button's press, motion and release while a panel is open:
@@ -1799,162 +1582,6 @@ impl State {
         }
         self.scroll_bar(down, layout);
         Ok(Vec::new())
-    }
-
-    /// The listed row at the top of the contents bar, as the last frame had
-    /// it, and the number of rows listed; `None` without a bar's contents.
-    fn bar_top(&self) -> Option<(usize, usize)> {
-        let doc = self.document();
-        let edition = doc.edition.as_ref()?;
-        let listed = sidebar::listed(&edition.contents, (&self.folds, &edition.names));
-        Some((doc.bar_first, listed.len()))
-    }
-
-    /// Settles where the contents bar's list starts for the layout `layout`,
-    /// after a key, a layout or anything else that may have moved the view
-    /// or the entry the reader is in: the list stays unless the entry has
-    /// to be brought into view, and then moves the least that does it.
-    pub(crate) fn settle_bar(&mut self, layout: &Layout) {
-        let doc = self.document();
-        let Some(edition) = doc.edition.as_ref() else {
-            return;
-        };
-        let top = layout.view.top();
-        let free = doc
-            .scrolled
-            .filter(|scrolled| scrolled.top == top)
-            .map(|scrolled| scrolled.first);
-        let current = self.current_entry(&edition.contents, layout.map, &*layout.view);
-        let listed = sidebar::listed(&edition.contents, (&self.folds, &edition.names));
-        let first = sidebar::settle(
-            &listed,
-            (current, self.selected_entry()),
-            layout.view.rows(),
-            (free, doc.bar_first),
-        );
-        doc!(self).bar_first = first;
-    }
-
-    /// The pointer moved with the button held, or the button let go, for
-    /// the drag of the contents bar's border that a press started: motion
-    /// sets the width to where the pointer is, and the document is laid out
-    /// again when that changes the bar's width.
-    fn dragged(&mut self, key: Key, layout: &Layout) -> Vec<Effect> {
-        match key {
-            Key::Drag { column, .. } if self.sidebar.dragging => {
-                self.sidebar.drag(column, layout.status.width);
-                if self.bar_columns(layout.status.width) != layout.status.contents {
-                    return vec![Effect::Relayout { reuse: false }];
-                }
-            }
-            // The scroll bar's thumb follows the pointer's row, wherever
-            // its column is.
-            Key::Drag { row, .. } => {
-                let row = usize::from(row);
-                if let (Some(grip), Some((_, listed))) = (self.sidebar.grip, self.bar_top()) {
-                    // Motion along the same row leaves the list alone: many
-                    // first rows share a place of the thumb.
-                    if std::mem::replace(&mut self.sidebar.grip_row, row) == row {
-                        return Vec::new();
-                    }
-                    let shown = (listed, layout.view.rows());
-                    let first = sidebar::dragged_to(shown, grip, row);
-                    self.free_scroll(first, layout);
-                }
-            }
-            _ => {}
-        }
-        Vec::new()
-    }
-
-    /// Scrolls the contents bar's list a notch of the wheel, down or up,
-    /// from where it is: the selection, the entry the reader is in and the
-    /// document stay as they are. The bar goes back to showing the entry
-    /// the reader is in when the document moves.
-    fn scroll_bar(&mut self, down: bool, layout: &Layout) {
-        let Some((first, listed)) = self.bar_top() else {
-            return;
-        };
-        let last = listed.saturating_sub(layout.view.rows());
-        let first = match down {
-            true => (first + commands::WHEEL).min(last),
-            false => first.min(last).saturating_sub(commands::WHEEL),
-        };
-        self.free_scroll(first, layout);
-    }
-
-    /// Puts the contents bar's list at the row `first`, within the list, as
-    /// the reader's own scroll: it lasts until the document moves, or a jump,
-    /// a click or Enter brings the heading the reader is in back into view.
-    fn free_scroll(&mut self, first: usize, layout: &Layout) {
-        let Some((_, listed)) = self.bar_top() else {
-            return;
-        };
-        let first = first.min(listed.saturating_sub(layout.view.rows()));
-        let top = layout.view.top();
-        doc!(self).scrolled = Some(Scrolled { first, top });
-    }
-
-    /// A click on the contents bar at the cell `under` in its own count:
-    /// on an entry it goes to the heading as Enter does; on an entry's fold
-    /// glyph it folds the entry or opens it and the focus stays; on an empty
-    /// row or the border it does nothing.
-    fn click_bar(&mut self, under: areas::Under, layout: &mut Layout) {
-        // A press on the border starts a drag of it.
-        if under.column == usize::from(layout.status.contents) {
-            self.sidebar.dragging = true;
-            return;
-        }
-        let Some((first, listed)) = self.bar_top() else {
-            return;
-        };
-        let columns = usize::from(layout.status.contents);
-        // The scroll bar's column is the one before the border's.
-        let rows = layout.view.rows();
-        let has_bar = sidebar::thumb(listed, rows, first).is_some();
-        if has_bar && columns > 2 && under.column == columns - 1 {
-            match sidebar::press_thumb((listed, rows, first), under.row) {
-                Some(Grabbed::Page { down }) => {
-                    let to = match down {
-                        true => first + rows,
-                        false => first.saturating_sub(rows),
-                    };
-                    self.free_scroll(to, layout);
-                }
-                Some(Grabbed::Grip(grip)) => {
-                    self.sidebar.grip = Some(grip);
-                    self.sidebar.grip_row = under.row;
-                }
-                None => {}
-            }
-            return;
-        }
-        let at = (under.column, under.row);
-        let clicked = (self.document().edition.as_ref()).and_then(|edition| {
-            let folds = (&self.folds, &edition.names[..]);
-            sidebar::hit(&edition.contents, folds, first, (columns, at.0, at.1))
-        });
-        match clicked {
-            Some(Clicked::Entry(at)) => {
-                doc!(self).scrolled = None;
-                self.reach_entry(at, layout);
-            }
-            Some(Clicked::Fold(at)) => {
-                let edition = self.document().edition.as_ref();
-                let entry = edition.map(|edition| {
-                    let entry = edition.contents.entries()[at].clone();
-                    (
-                        edition.names.get(entry.file).cloned().unwrap_or_default(),
-                        entry,
-                    )
-                });
-                if let Some((name, entry)) = entry {
-                    let folded = self.folds.is_folded(&name, &entry);
-                    self.folds.fold(&name, &entry, !folded);
-                }
-            }
-            None => {}
-        }
     }
 
     /// Moves the view to the start of `file`, when there is one to go to,
