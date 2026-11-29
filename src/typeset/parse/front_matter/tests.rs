@@ -101,6 +101,14 @@ fn crlf_line_ends_work() {
 }
 
 #[test]
+fn a_lone_cr_ends_a_line_too() {
+    assert_eq!(
+        split("---\ra: 1\rb: 2\r---\rBody\r"),
+        Some((front_matter("yaml", "a: 1\nb: 2\n"), "Body\r"))
+    );
+}
+
+#[test]
 fn an_empty_block_is_front_matter() {
     assert_eq!(
         split("---\n---\nBody\n"),

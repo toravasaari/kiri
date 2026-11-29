@@ -1326,6 +1326,17 @@ fn a_lone_cr_gives_the_same_lines_and_the_bytes_without_the_line_break() {
 }
 
 #[test]
+fn front_matter_with_lone_crs_leaves_the_places_of_the_blocks_after_it() {
+    let source = "---\rtitle: x\r---\r\r# A\r\rb\rc\r";
+    let document = parse(source);
+    assert_eq!(written(source, &[0]), exact("---\rtitle: x\r---"));
+    assert_eq!(written(source, &[1]), exact("# A"));
+    assert_eq!(written(source, &[2]), exact("b\rc"));
+    assert_eq!(document.places.line(&[1]), Some(5));
+    assert_eq!(document.places.line(&[2]), Some(7));
+}
+
+#[test]
 fn code_indented_with_a_tab_starts_after_the_tab() {
     let source = "text\n\n\tcode\n";
     assert_eq!(written(source, &[1]), exact("code"));
