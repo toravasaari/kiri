@@ -7,6 +7,11 @@ kiri stays at 0.x until its command line settles.
 
 ## [Unreleased]
 
+### Fixed
+
+- Files that end their lines with a lone `\r` show their front matter and
+  find their text in the right place.
+
 ## [0.3.2] - 2026-11-29
 
 kiri now supports HTML tables and lists with some special cases left out:
