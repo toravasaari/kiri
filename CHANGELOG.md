@@ -9,8 +9,7 @@ kiri stays at 0.x until its command line settles.
 
 ### Fixed
 
-- Files that end their lines with a lone `\r` show their front matter and
-  find their text in the right place.
+- Files that end their lines with a lone `\r` show their front matter.
 
 ## [0.3.2] - 2026-11-29
 

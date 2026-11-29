@@ -1497,6 +1497,21 @@ fn an_html_link_round_an_image_has_no_title() {
 }
 
 #[test]
+fn comrak_gives_a_line_feed_for_a_lone_cr_in_an_html_block() {
+    // So the lines of an HTML block's literal are found by its `\n`.
+    let source = "<div>\ra\rb\r</div>\r\rafter\r";
+    let arena = Arena::new();
+    let root = parse_document(&arena, source, &options());
+    let html = (root.children())
+        .find_map(|node| match &node.data().value {
+            NodeValue::HtmlBlock(block) => Some(block.literal.clone()),
+            _ => None,
+        })
+        .expect("an html block");
+    assert_eq!(html, "<div>\na\nb\n</div>\n");
+}
+
+#[test]
 fn comrak_gives_a_line_feed_for_a_crlf_in_a_code_block_and_an_html_block() {
     // comrak 1.x normalises the line ending in the text of these blocks;
     // 0.59 kept the carriage return. The layout is the same either way.
