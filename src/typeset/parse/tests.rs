@@ -1315,6 +1315,17 @@ fn crlf_gives_the_same_lines_and_the_bytes_without_the_line_break() {
 }
 
 #[test]
+fn a_lone_cr_gives_the_same_lines_and_the_bytes_without_the_line_break() {
+    let source = "# A\r\rb\rc\r\r- d\r\r  e\r";
+    let document = parse(source);
+    assert_eq!(document.places.line(&[1]), Some(3));
+    assert_eq!(written(source, &[0]), exact("# A"));
+    assert_eq!(written(source, &[1]), exact("b\rc"));
+    let (list, _) = written(source, &[2]);
+    assert!(list.starts_with("- d") && list.ends_with('e'), "{list:?}");
+}
+
+#[test]
 fn code_indented_with_a_tab_starts_after_the_tab() {
     let source = "text\n\n\tcode\n";
     assert_eq!(written(source, &[1]), exact("code"));

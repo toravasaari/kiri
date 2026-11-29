@@ -213,9 +213,14 @@ struct Text<'a> {
 impl<'a> Text<'a> {
     fn new(source: &'a str, skipped_bytes: usize) -> Self {
         let mut starts = vec![skipped_bytes];
-        let rest = &source[skipped_bytes..];
+        let rest = source[skipped_bytes..].as_bytes();
+        // A line ends at `\n`, at `\r\n` and at a `\r` of its own, as comrak
+        // counts them.
         starts.extend(
-            rest.match_indices('\n')
+            (rest.iter().enumerate())
+                .filter(|&(at, &byte)| {
+                    byte == b'\n' || (byte == b'\r' && rest.get(at + 1) != Some(&b'\n'))
+                })
                 .map(|(at, _)| skipped_bytes + at + 1),
         );
         Self {
