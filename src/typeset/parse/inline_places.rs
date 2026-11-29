@@ -199,6 +199,8 @@ fn the_hard_cases_find_their_bytes() {
         "ä好 and 好ä\n\n> 好 *ä*\n",
         // CRLF.
         "# A\r\n\r\nb\r\nc\r\n\r\n> d\r\n> e\r\n",
+        // A lone CR.
+        "# A\r\rb\rc\r\r> d\r> e\r",
         // An entity and an escape.
         "fish &amp; chips \\* not \\\\ &#x1F600; &copy; &ngE; x\n",
         // A short code.

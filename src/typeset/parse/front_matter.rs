@@ -249,8 +249,8 @@ fn is_specifier(text: &str) -> bool {
         && (text.chars()).all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '+' | '-'))
 }
 
-/// The lines of the text left, without their line ends and the spaces and
-/// tabs before them.
+/// The lines of the text left, without their line ends (`\n`, `\r\n` or a
+/// lone `\r`) and the spaces and tabs before them.
 struct Lines<'a>(&'a str);
 
 impl<'a> Iterator for Lines<'a> {
@@ -260,9 +260,20 @@ impl<'a> Iterator for Lines<'a> {
         if self.0.is_empty() {
             return None;
         }
-        let (line, rest) = self.0.split_once('\n').unwrap_or((self.0, ""));
+        // A line ends at `\n`, at `\r\n` and at a `\r` of its own.
+        let (line, rest) = match self.0.find(['\n', '\r']) {
+            Some(at) => {
+                let break_len = if self.0[at..].starts_with("\r\n") {
+                    2
+                } else {
+                    1
+                };
+                (&self.0[..at], &self.0[at + break_len..])
+            }
+            None => (self.0, ""),
+        };
         self.0 = rest;
-        Some(line.trim_end_matches([' ', '\t', '\r']))
+        Some(line.trim_end_matches([' ', '\t']))
     }
 }
 

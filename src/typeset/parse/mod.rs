@@ -100,7 +100,7 @@ fn parse_with_options(
     let (blocks, positions): (Vec<_>, Vec<_>) = blocks(root, &mut unknown).into_iter().unzip();
     // comrak counts lines from the end of the front matter.
     let front_matter_bytes = source.len() - markdown.len();
-    let front_matter_lines = source[..front_matter_bytes].matches('\n').count();
+    let front_matter_lines = line_ends(&source[..front_matter_bytes]).count();
     let text = Text::new(source, front_matter_bytes);
     // The front matter, when there is any, is the first block.
     let first = usize::from(front_matter.is_some());
@@ -210,18 +210,25 @@ struct Text<'a> {
     skipped: usize,
 }
 
+/// The byte after each line end of `text`: a line ends at `\n`, at `\r\n`
+/// and at a `\r` of its own, as comrak counts them.
+fn line_ends(text: &str) -> impl Iterator<Item = usize> + '_ {
+    let bytes = text.as_bytes();
+    (bytes.iter().enumerate())
+        .filter(|&(at, &byte)| {
+            byte == b'\n' || (byte == b'\r' && bytes.get(at + 1) != Some(&b'\n'))
+        })
+        .map(|(at, _)| at + 1)
+}
+
 impl<'a> Text<'a> {
     fn new(source: &'a str, skipped_bytes: usize) -> Self {
         let mut starts = vec![skipped_bytes];
-        let rest = &source[skipped_bytes..];
-        starts.extend(
-            rest.match_indices('\n')
-                .map(|(at, _)| skipped_bytes + at + 1),
-        );
+        starts.extend(line_ends(&source[skipped_bytes..]).map(|end| skipped_bytes + end));
         Self {
             source,
             starts,
-            skipped: source[..skipped_bytes].matches('\n').count(),
+            skipped: line_ends(&source[..skipped_bytes]).count(),
         }
     }
 

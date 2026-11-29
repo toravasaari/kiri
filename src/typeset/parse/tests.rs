@@ -1315,6 +1315,28 @@ fn crlf_gives_the_same_lines_and_the_bytes_without_the_line_break() {
 }
 
 #[test]
+fn a_lone_cr_gives_the_same_lines_and_the_bytes_without_the_line_break() {
+    let source = "# A\r\rb\rc\r\r- d\r\r  e\r";
+    let document = parse(source);
+    assert_eq!(document.places.line(&[1]), Some(3));
+    assert_eq!(written(source, &[0]), exact("# A"));
+    assert_eq!(written(source, &[1]), exact("b\rc"));
+    let (list, _) = written(source, &[2]);
+    assert!(list.starts_with("- d") && list.ends_with('e'), "{list:?}");
+}
+
+#[test]
+fn front_matter_with_lone_crs_leaves_the_places_of_the_blocks_after_it() {
+    let source = "---\rtitle: x\r---\r\r# A\r\rb\rc\r";
+    let document = parse(source);
+    assert_eq!(written(source, &[0]), exact("---\rtitle: x\r---"));
+    assert_eq!(written(source, &[1]), exact("# A"));
+    assert_eq!(written(source, &[2]), exact("b\rc"));
+    assert_eq!(document.places.line(&[1]), Some(5));
+    assert_eq!(document.places.line(&[2]), Some(7));
+}
+
+#[test]
 fn code_indented_with_a_tab_starts_after_the_tab() {
     let source = "text\n\n\tcode\n";
     assert_eq!(written(source, &[1]), exact("code"));
@@ -1472,6 +1494,21 @@ fn an_html_link_round_an_image_has_no_title() {
         },
         other => panic!("not one paragraph: {other:?}"),
     }
+}
+
+#[test]
+fn comrak_gives_a_line_feed_for_a_lone_cr_in_an_html_block() {
+    // So the lines of an HTML block's literal are found by its `\n`.
+    let source = "<div>\ra\rb\r</div>\r\rafter\r";
+    let arena = Arena::new();
+    let root = parse_document(&arena, source, &options());
+    let html = (root.children())
+        .find_map(|node| match &node.data().value {
+            NodeValue::HtmlBlock(block) => Some(block.literal.clone()),
+            _ => None,
+        })
+        .expect("an html block");
+    assert_eq!(html, "<div>\na\nb\n</div>\n");
 }
 
 #[test]
