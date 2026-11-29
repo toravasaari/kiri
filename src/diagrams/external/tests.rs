@@ -1,7 +1,8 @@
 use super::*;
-use crate::diagrams::{DiagramError, Theme};
+use crate::diagrams::DiagramError;
 use crate::testing::Scratch;
 use crate::typeset::diagrams::mermaid;
+use crate::typeset::theme::Paper;
 
 /// A directory of its own for the test that calls it `name`, with
 /// `temp` in it for the files. Some tests make the directory for the
@@ -73,7 +74,7 @@ fn render_stopped_after(
 ) -> Result<Drawn, DiagramError> {
     std::thread::scope(|scope| {
         let drawing =
-            scope.spawn(|| renderer.render(&Request::new("mermaid", SOURCE, Theme::Light)));
+            scope.spawn(|| renderer.render(&Request::new("mermaid", SOURCE, Paper::Light)));
         while !marker.exists() && start.elapsed() < Duration::from_secs(5) {
             std::thread::sleep(Duration::from_millis(10));
         }
@@ -101,7 +102,7 @@ fn draws_with_the_command_and_reads_its_svg() {
     );
     assert!(renderer.draws("mermaid") && renderer.draws("Mermaid"));
     assert!(!renderer.draws("dot"));
-    for (theme, name) in [(Theme::Light, "default"), (Theme::Dark, "dark")] {
+    for (theme, name) in [(Paper::Light, "default"), (Paper::Dark, "dark")] {
         let drawn = renderer
             .render(&Request::new("Mermaid", SOURCE, theme))
             .unwrap();
@@ -117,13 +118,13 @@ fn a_diagram_that_chooses_its_theme_is_drawn_for_that_page() {
     let renderer = script_renderer(&scratch, "echo '<svg/>' > \"$2\"\n");
     let forest = format!("%%{{init: {{\"theme\": \"forest\"}}}}%%\n{SOURCE}");
     let drawn = renderer
-        .render(&Request::new("mermaid", &forest, Theme::Dark))
+        .render(&Request::new("mermaid", &forest, Paper::Dark))
         .unwrap();
-    assert_eq!(drawn.theme, Theme::Light);
+    assert_eq!(drawn.theme, Paper::Light);
     let drawn = renderer
-        .render(&Request::new("mermaid", SOURCE, Theme::Dark))
+        .render(&Request::new("mermaid", SOURCE, Paper::Dark))
         .unwrap();
-    assert_eq!(drawn.theme, Theme::Dark);
+    assert_eq!(drawn.theme, Paper::Dark);
 }
 
 #[test]
@@ -132,7 +133,7 @@ fn mermaid_gets_its_source_unchanged_and_a_configuration_for_svg_text() {
     let written = |script: &str, source: &str| {
         let renderer = script_renderer(&scratch, script);
         renderer
-            .render(&Request::new("mermaid", source, Theme::Light))
+            .render(&Request::new("mermaid", source, Paper::Light))
             .map(|drawn| drawn.text())
     };
     // The source as it is, so that the program's line numbers are the
@@ -183,7 +184,7 @@ fn a_command_that_takes_the_scale_draws_a_png_at_it() {
         )
     };
     let drawn = command("-s{scale}")
-        .render(&Request::new("mermaid", SOURCE, Theme::Light))
+        .render(&Request::new("mermaid", SOURCE, Paper::Light))
         .unwrap();
     let text = drawn.text();
     let (start, config) = text.split_at(text.find('{').unwrap());
@@ -197,7 +198,7 @@ fn a_command_that_takes_the_scale_draws_a_png_at_it() {
     // A command without it writes SVG, or a raster image at one pixel
     // to the CSS pixel, and gets labels as SVG text.
     let drawn = command("1")
-        .render(&Request::new("mermaid", SOURCE, Theme::Light))
+        .render(&Request::new("mermaid", SOURCE, Paper::Light))
         .unwrap();
     let text = drawn.text();
     let (start, config) = text.split_at(text.find('{').unwrap());
@@ -218,7 +219,7 @@ fn a_command_may_leave_the_configuration_out() {
         BTreeMap::from([("dot".to_owned(), command)]),
         settings(&scratch),
     );
-    let svg = renderer.render(&Request::new("dot", "digraph {}", Theme::Light));
+    let svg = renderer.render(&Request::new("dot", "digraph {}", Paper::Light));
     assert_eq!(svg.map(|drawn| drawn.text()), Ok("digraph {}".to_owned()));
 }
 
@@ -238,7 +239,7 @@ fn a_command_that_fails_tells_why_in_its_first_lines() {
              exit 1\n",
     );
     assert_eq!(
-        shown(renderer.render(&Request::new("mermaid", SOURCE, Theme::Light))),
+        shown(renderer.render(&Request::new("mermaid", SOURCE, Paper::Light))),
         Err("sh exited with status 1: Error: Parse error on line 2:\n\
                  ...A[Unclosed\n\
                  -----^\n\
@@ -247,7 +248,7 @@ fn a_command_that_fails_tells_why_in_its_first_lines() {
     );
     let renderer = script_renderer(&scratch, "exit 2\n");
     assert_eq!(
-        shown(renderer.render(&Request::new("mermaid", SOURCE, Theme::Light))),
+        shown(renderer.render(&Request::new("mermaid", SOURCE, Paper::Light))),
         Err("sh exited with status 2".to_owned())
     );
     assert_eq!(left(&scratch), Vec::<PathBuf>::new());
@@ -264,11 +265,11 @@ fn an_image_larger_than_the_limit_is_not_read() {
         script_renderer_with(&scratch, script, settings)
     };
     let renderer = limited("printf '%0100d' 0 > \"$2\"\n");
-    let drawn = renderer.render(&Request::new("mermaid", SOURCE, Theme::Light));
+    let drawn = renderer.render(&Request::new("mermaid", SOURCE, Paper::Light));
     assert_eq!(drawn.map(|drawn| drawn.image.len()), Ok(100));
     let renderer = limited("printf '%0101d' 0 > \"$2\"\n");
     assert_eq!(
-        shown(renderer.render(&Request::new("mermaid", SOURCE, Theme::Light))),
+        shown(renderer.render(&Request::new("mermaid", SOURCE, Paper::Light))),
         Err("sh wrote an image larger than the 100-byte limit".to_owned())
     );
     assert_eq!(left(&scratch), Vec::<PathBuf>::new());
@@ -283,7 +284,7 @@ fn what_a_command_says_is_read_only_as_far_as_its_first_lines() {
         "echo 'Error: it failed' >&2\nyes 'more' | head -c 2000000 >&2\nexit 1\n",
     );
     assert_eq!(
-        shown(renderer.render(&Request::new("mermaid", SOURCE, Theme::Light))),
+        shown(renderer.render(&Request::new("mermaid", SOURCE, Paper::Light))),
         Err("sh exited with status 1: Error: it failed\nmore\nmore\nmore\nmore".to_owned())
     );
 }
@@ -293,7 +294,7 @@ fn a_command_that_writes_nothing_fails() {
     let scratch = scratch("writes-nothing");
     let renderer = script_renderer(&scratch, "exit 0\n");
     assert_eq!(
-        shown(renderer.render(&Request::new("mermaid", SOURCE, Theme::Light))),
+        shown(renderer.render(&Request::new("mermaid", SOURCE, Paper::Light))),
         Err("sh wrote no output file".to_owned())
     );
     assert_eq!(left(&scratch), Vec::<PathBuf>::new());
@@ -305,7 +306,7 @@ fn a_command_may_write_a_raster_image() {
     let scratch = scratch("raster");
     let renderer = script_renderer(&scratch, "printf '\\211PNG\\r\\n\\032\\n\\377' > \"$2\"\n");
     let drawn = renderer
-        .render(&Request::new("mermaid", SOURCE, Theme::Light))
+        .render(&Request::new("mermaid", SOURCE, Paper::Light))
         .unwrap();
     assert_eq!(drawn.image, b"\x89PNG\r\n\x1a\n\xff");
     assert_eq!(drawn.scale, 1);
@@ -325,7 +326,7 @@ fn a_program_that_is_not_there_fails() {
         settings(&scratch),
     );
     let error = renderer
-        .render(&Request::new("mermaid", SOURCE, Theme::Light))
+        .render(&Request::new("mermaid", SOURCE, Paper::Light))
         .unwrap_err()
         .to_string();
     assert!(error.starts_with("/no/such/mmdc: "), "{error}");
@@ -351,7 +352,7 @@ fn a_command_that_takes_too_long_is_stopped_with_what_it_started() {
         let renderer = script_renderer_with(&scratch, &script, settings);
         let start = Instant::now();
         assert_eq!(
-            shown(renderer.render(&Request::new("mermaid", SOURCE, Theme::Light))),
+            shown(renderer.render(&Request::new("mermaid", SOURCE, Paper::Light))),
             Err(format!("sh did not finish in {} s", limit.as_secs_f32()))
         );
         assert!(
@@ -382,9 +383,9 @@ fn a_time_limit_too_long_for_the_clock_means_no_limit() {
     };
     let renderer = script_renderer_with(&scratch, "echo '<svg/>' > \"$2\"\n", settings);
     let drawn = renderer
-        .render(&Request::new("mermaid", SOURCE, Theme::Light))
+        .render(&Request::new("mermaid", SOURCE, Paper::Light))
         .unwrap();
-    assert_eq!(drawn.theme, Theme::Light);
+    assert_eq!(drawn.theme, Paper::Light);
     assert_eq!(left(&scratch), Vec::<PathBuf>::new());
 }
 
@@ -447,7 +448,7 @@ fn a_stop_kills_the_program_with_what_it_started_and_starts_no_more() {
     // Once stopped, nothing more starts.
     fs::remove_file(&started).unwrap();
     assert_eq!(
-        shown(renderer.render(&Request::new("mermaid", SOURCE, Theme::Light))),
+        shown(renderer.render(&Request::new("mermaid", SOURCE, Paper::Light))),
         Err("sh was not started: interrupted".to_owned())
     );
     assert!(!started.exists());
@@ -467,14 +468,14 @@ fn a_request_s_own_stop_ends_its_program_and_leaves_the_others() {
     let renderer = script_renderer(&scratch, &script);
     let stop = AtomicBool::new(false);
     let start = Instant::now();
-    let request = Request::new("mermaid", "slow\n", Theme::Light).stopped_by(&stop);
+    let request = Request::new("mermaid", "slow\n", Paper::Light).stopped_by(&stop);
     let (slow, other) = std::thread::scope(|scope| {
         let drawing = scope.spawn(|| renderer.render(&request));
         while !started.exists() && start.elapsed() < Duration::from_secs(5) {
             std::thread::sleep(Duration::from_millis(10));
         }
         stop.store(true, Ordering::SeqCst);
-        let other = renderer.render(&Request::new("mermaid", SOURCE, Theme::Light));
+        let other = renderer.render(&Request::new("mermaid", SOURCE, Paper::Light));
         (drawing.join().unwrap(), other)
     });
     assert_eq!(shown(slow), Err("sh was stopped: interrupted".to_owned()));
@@ -517,7 +518,7 @@ fn the_placeholders_may_be_inside_arguments() {
         settings(&scratch),
     );
     let svg = renderer
-        .render(&Request::new("mermaid", SOURCE, Theme::Dark))
+        .render(&Request::new("mermaid", SOURCE, Paper::Dark))
         .unwrap()
         .text();
     let dir = scratch.join("temp").join(format!("{}-0", process::id()));
@@ -538,7 +539,7 @@ fn the_program_s_temporary_files_are_in_its_directory_and_go_with_it() {
     let scratch = scratch("tmpdir");
     let renderer = script_renderer(&scratch, MAKES_A_PROFILE);
     let tmpdir = renderer
-        .render(&Request::new("mermaid", SOURCE, Theme::Light))
+        .render(&Request::new("mermaid", SOURCE, Paper::Light))
         .unwrap()
         .text();
     let expected = scratch.join("temp").join(format!("{}-0", process::id()));
@@ -558,7 +559,7 @@ fn the_directory_for_the_files_is_made_for_the_user_alone() {
     };
     let renderer = script_renderer_with(&scratch, MAKES_A_PROFILE, settings);
     let tmpdir = renderer
-        .render(&Request::new("mermaid", SOURCE, Theme::Light))
+        .render(&Request::new("mermaid", SOURCE, Paper::Light))
         .unwrap()
         .text();
     assert_eq!(Path::new(&tmpdir).parent(), Some(work.as_path()));
@@ -607,7 +608,7 @@ fn directories_left_by_a_kiri_that_has_ended_are_removed() {
     fs::write(work.join(&file), "").unwrap();
     let renderer = script_renderer(&scratch, "echo '<svg/>' > \"$2\"\n");
     renderer
-        .render(&Request::new("mermaid", SOURCE, Theme::Light))
+        .render(&Request::new("mermaid", SOURCE, Paper::Light))
         .unwrap();
     let mut left: Vec<String> = (left(&scratch).iter())
         .map(|path| path.file_name().unwrap().to_string_lossy().into_owned())
@@ -658,7 +659,7 @@ fn each_directory_names_the_machine_it_was_made_on() {
     let scratch = scratch("host-file");
     let renderer = script_renderer(&scratch, "cat \"$TMPDIR/host\" > \"$2\"\n");
     let drawn = renderer
-        .render(&Request::new("mermaid", SOURCE, Theme::Light))
+        .render(&Request::new("mermaid", SOURCE, Paper::Light))
         .unwrap();
     assert_eq!(drawn.text(), format!("{}\n", host_name()));
     assert!(!host_name().is_empty());
@@ -678,7 +679,7 @@ fn without_a_directory_of_its_own_the_files_go_in_the_temporary_one() {
         };
         let renderer = script_renderer_with(&scratch, MAKES_A_PROFILE, settings);
         let tmpdir = renderer
-            .render(&Request::new("mermaid", SOURCE, Theme::Light))
+            .render(&Request::new("mermaid", SOURCE, Paper::Light))
             .unwrap()
             .text();
         let tmpdir = Path::new(&tmpdir);
@@ -733,7 +734,7 @@ fn the_command_runs_with_its_own_path() {
         settings(&scratch),
     );
     let svg = renderer
-        .render(&Request::new("mermaid", SOURCE, Theme::Dark))
+        .render(&Request::new("mermaid", SOURCE, Paper::Dark))
         .unwrap()
         .text();
     assert_eq!(svg, "/opt/node/bin:/usr/bin");
@@ -774,7 +775,7 @@ fn drawn_at_scales(name: &str, sizes: &[(u32, Vec<u8>)]) -> (Result<Drawn, Diagr
         BTreeMap::from([("mermaid".to_owned(), command)]),
         settings(&scratch),
     );
-    let drawn = renderer.render(&Request::new("mermaid", SOURCE, Theme::Light));
+    let drawn = renderer.render(&Request::new("mermaid", SOURCE, Paper::Light));
     let calls = fs::read_to_string(&calls).unwrap_or_default();
     assert_eq!(left(&scratch), Vec::<PathBuf>::new());
     (
@@ -867,7 +868,7 @@ fn shown(drawn: Result<Drawn, DiagramError>) -> Result<Drawn, String> {
 
 /// What `renderer` says when it cannot draw the diagram, as text.
 fn failure(renderer: &External) -> String {
-    let drawn = renderer.render(&Request::new("mermaid", SOURCE, Theme::Light));
+    let drawn = renderer.render(&Request::new("mermaid", SOURCE, Paper::Light));
     drawn
         .map(|_| ())
         .map_err(|error| error.to_string())
@@ -878,7 +879,7 @@ fn failure(renderer: &External) -> String {
 fn a_language_without_a_command_says_so() {
     let scratch = scratch("no-command");
     let renderer = script_renderer(&scratch, "exit 0\n");
-    let drawn = renderer.render(&Request::new("dot", "digraph {}\n", Theme::Light));
+    let drawn = renderer.render(&Request::new("dot", "digraph {}\n", Paper::Light));
     let text = drawn.map(|_| ()).map_err(|error| error.to_string());
     assert_eq!(text, Err("dot diagrams have no command".to_owned()));
 }

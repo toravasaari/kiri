@@ -129,7 +129,7 @@ mod tests {
     use std::time::Duration;
 
     use super::*;
-    use crate::diagrams::Theme;
+    use crate::typeset::theme::Paper;
 
     #[test]
     fn a_configured_command_draws_in_place_of_the_built_in_renderer() {
@@ -151,11 +151,11 @@ mod tests {
         let drawn = renderers.render(&Request::new(
             "mermaid",
             "flowchart TD\n  A --> B\n",
-            Theme::Light,
+            Paper::Light,
         ));
         let text = |drawn: Result<Drawn, DiagramError>| drawn.map_err(|error| error.to_string());
         assert_eq!(text(drawn), Err("sh exited with status 4".to_owned()));
-        let request = Request::new("mermaid", "flowchart TD\n", Theme::Dark);
+        let request = Request::new("mermaid", "flowchart TD\n", Paper::Dark);
         let drawn = renderers.render_all(&[request], &|| {});
         let texts: Vec<_> = drawn.into_iter().map(text).collect();
         assert_eq!(texts, ["sh exited with status 4".to_owned()].map(Err));
@@ -193,7 +193,7 @@ mod tests {
         let sources: Vec<String> = (0..10).map(|n| n.to_string()).collect();
         let mut diagrams: Vec<Request> = sources
             .iter()
-            .map(|source| Request::new("mermaid", source, Theme::Dark))
+            .map(|source| Request::new("mermaid", source, Paper::Dark))
             .collect();
         diagrams[3].source = "bad";
         let slow = Slow::default();

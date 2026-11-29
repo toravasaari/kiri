@@ -25,12 +25,13 @@ use super::{
 };
 use crate::config::{self, Environment, Settings};
 use crate::diagrams::find::{self, Search};
-use crate::diagrams::{Command, ExternalSettings, FormulaColors, NoRenderer, Renderer, Theme};
+use crate::diagrams::{Command, ExternalSettings, FormulaColors, NoRenderer, Renderer};
 use crate::load::Renderers;
 use crate::load::jobs::{Context, Fetch, What};
 use crate::load::loads::Wanted as Entry;
 use crate::typeset::fonts::Fonts;
 use crate::typeset::laid::Laid;
+use crate::typeset::theme::Paper;
 
 /// What loading the documents' images needs to know, resolved for the
 /// run.
@@ -45,7 +46,7 @@ pub struct Loading<'a> {
     pub max_file_size: u64,
     /// The page diagrams are drawn for, unless they choose their own
     /// colours.
-    pub theme: Theme,
+    pub theme: Paper,
     /// The colours formulas are drawn in.
     pub formula: FormulaColors,
     /// The most pixels, wide and high, an image can be shown at.

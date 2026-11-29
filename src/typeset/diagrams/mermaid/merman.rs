@@ -10,7 +10,8 @@ use merman::{
 
 use crate::typeset::diagrams::error::DiagramError;
 use crate::typeset::diagrams::mermaid::{Colours, MERMAID, MERMAID_SITE, page};
-use crate::typeset::diagrams::request::{Drawn, Theme};
+use crate::typeset::diagrams::request::Drawn;
+use crate::typeset::theme::Paper;
 
 /// merman's version and the Mermaid version it follows. merman's version
 /// comes from `Cargo.lock` through `build.rs`.
@@ -24,7 +25,7 @@ pub fn version() -> String {
 
 /// The diagram `source` as an SVG document, in `theme` unless the diagram
 /// chooses its own, or merman's message saying why it could not be drawn.
-pub fn render(source: &str, theme: Theme) -> Result<Drawn, DiagramError> {
+pub fn render(source: &str, theme: Paper) -> Result<Drawn, DiagramError> {
     // GitHub's themes, look and layout. The site configuration is what a
     // diagram's own directive or front matter overrides.
     let mut site = serde_json::json!({ "theme": MERMAID.theme_names.of(theme) });
@@ -59,7 +60,7 @@ pub fn render(source: &str, theme: Theme) -> Result<Drawn, DiagramError> {
 /// The page that a diagram of the Mermaid configuration `config` is drawn
 /// for, as `mermaid::page` decides it. `None` when the configuration does
 /// not say.
-fn page_of(config: &serde_json::Value) -> Option<Theme> {
+fn page_of(config: &serde_json::Value) -> Option<Paper> {
     let variables = config.get("themeVariables");
     let variable = |name: &str| variables.and_then(|variables| variables.get(name));
     let colours = Colours {
@@ -196,7 +197,7 @@ mod tests {
 
     #[test]
     fn draws_a_flowchart_as_svg() {
-        let svg = render(FLOWCHART, Theme::Light).unwrap().text();
+        let svg = render(FLOWCHART, Paper::Light).unwrap().text();
         assert!(svg.starts_with("<svg"), "{svg}");
         assert!(svg.contains("Start") && svg.contains("Done"), "{svg}");
     }
@@ -205,11 +206,11 @@ mod tests {
     fn draws_in_the_default_theme_on_a_light_page_and_dark_on_a_dark_one() {
         // The node colours of Mermaid's default and dark themes.
         assert_eq!(
-            node_fill(&render(FLOWCHART, Theme::Light).unwrap().text()),
+            node_fill(&render(FLOWCHART, Paper::Light).unwrap().text()),
             "#ECECFF"
         );
         assert_eq!(
-            node_fill(&render(FLOWCHART, Theme::Dark).unwrap().text()),
+            node_fill(&render(FLOWCHART, Paper::Dark).unwrap().text()),
             "#1f2020"
         );
     }
@@ -220,7 +221,7 @@ mod tests {
         let directive = format!("%%{{init: {{\"theme\": \"forest\"}}}}%%\n{FLOWCHART}");
         let front_matter = format!("---\nconfig:\n  theme: forest\n---\n{FLOWCHART}");
         for source in [directive, front_matter] {
-            for theme in [Theme::Light, Theme::Dark] {
+            for theme in [Paper::Light, Paper::Dark] {
                 assert_eq!(
                     node_fill(&render(&source, theme).unwrap().text()),
                     "#cde498"
@@ -234,21 +235,21 @@ mod tests {
         let drawn = |source: &str, page| render(source, page).unwrap().theme;
         let with = |theme: &str| format!("---\nconfig:\n  theme: {theme}\n---\n{FLOWCHART}");
         // kiri's own choice.
-        assert_eq!(drawn(FLOWCHART, Theme::Dark), Theme::Dark);
-        assert_eq!(drawn(FLOWCHART, Theme::Light), Theme::Light);
+        assert_eq!(drawn(FLOWCHART, Paper::Dark), Paper::Dark);
+        assert_eq!(drawn(FLOWCHART, Paper::Light), Paper::Light);
         for theme in ["default", "forest", "neutral", "base", "neo", "redux"] {
-            assert_eq!(drawn(&with(theme), Theme::Dark), Theme::Light, "{theme}");
+            assert_eq!(drawn(&with(theme), Paper::Dark), Paper::Light, "{theme}");
         }
         for theme in ["dark", "neo-dark", "redux-dark"] {
-            assert_eq!(drawn(&with(theme), Theme::Light), Theme::Dark, "{theme}");
+            assert_eq!(drawn(&with(theme), Paper::Light), Paper::Dark, "{theme}");
         }
         let directive = format!("%%{{init: {{\"theme\": \"default\"}}}}%%\n{FLOWCHART}");
-        assert_eq!(drawn(&directive, Theme::Dark), Theme::Light);
+        assert_eq!(drawn(&directive, Paper::Dark), Paper::Light);
         // Mermaid's switch for the base theme on a dark page.
         let dark_base = format!(
             "---\nconfig:\n  theme: base\n  themeVariables:\n    darkMode: true\n---\n{FLOWCHART}"
         );
-        assert_eq!(drawn(&dark_base, Theme::Light), Theme::Dark);
+        assert_eq!(drawn(&dark_base, Paper::Light), Paper::Dark);
     }
 
     #[test]
@@ -257,7 +258,7 @@ mod tests {
         // from the source.
         for source in super::super::tests::CHOOSING {
             let source = format!("{source}{FLOWCHART}");
-            for page in [Theme::Light, Theme::Dark] {
+            for page in [Paper::Light, Paper::Dark] {
                 let chosen = super::super::chosen_page(&source).unwrap_or(page);
                 let drawn = render(&source, page).unwrap().theme;
                 assert_eq!(drawn, chosen, "{source} on {page:?}");
@@ -269,7 +270,7 @@ mod tests {
     fn tells_the_background_of_a_dark_theme() {
         let background = |source: &str, page| render(source, page).unwrap().background;
         // Mermaid's dark theme.
-        assert_eq!(background(FLOWCHART, Theme::Dark), Some([0x33, 0x33, 0x33]));
+        assert_eq!(background(FLOWCHART, Paper::Dark), Some([0x33, 0x33, 0x33]));
         let own = |colour: &str| {
             format!(
                 "---\nconfig:\n  theme: base\n  themeVariables:\n    darkMode: true\n    \
@@ -277,11 +278,11 @@ mod tests {
             )
         };
         assert_eq!(
-            background(&own("#102030"), Theme::Light),
+            background(&own("#102030"), Paper::Light),
             Some([0x10, 0x20, 0x30])
         );
         assert_eq!(
-            background(&own("hsl(0, 0%, 10%)"), Theme::Light),
+            background(&own("hsl(0, 0%, 10%)"), Paper::Light),
             Some([26, 26, 26])
         );
     }
@@ -316,7 +317,7 @@ mod tests {
         let source = "flowchart TD\n    A[Start] --> B{Ok?}\n    B -->|yes| C[Done]\n\
             B -->|no| A\n";
         let curved = |source: &str| {
-            let svg = render(source, Theme::Light).unwrap().text();
+            let svg = render(source, Paper::Light).unwrap().text();
             let edges = edges(&svg);
             (edges.iter().all(|d| d.contains('C')), edges.join("\n"))
         };
@@ -335,7 +336,7 @@ mod tests {
         // filter is missing.
         let source = "---\nconfig:\n  look: neo\n  theme: redux-color\n---\n\
             sequenceDiagram\n    A->>B: hello\n    Note right of B: a note\n";
-        let svg = render(source, Theme::Light).unwrap().text();
+        let svg = render(source, Paper::Light).unwrap().text();
         // The note's fill in this theme.
         let note = pixels_of(&svg, [0xff, 0xf5, 0xad]);
         assert!(note > 1000, "{note} pixels of the note's colour");
@@ -359,7 +360,7 @@ mod tests {
         // a box of that size; the font resvg draws with is often wider.
         let source = "classDiagram\n    class KittyBackend {\n        -Capabilities caps\n\
             +render(doc, out) Result\n    }\n";
-        let svg = render(source, Theme::Light).unwrap().text();
+        let svg = render(source, Paper::Light).unwrap().text();
         let tree = usvg::Tree::from_str(&svg, &usvg::Options::default()).unwrap();
         assert_eq!(clipped(tree.root()), 0);
     }
@@ -375,7 +376,7 @@ mod tests {
         // needs it.
         let source = "stateDiagram-v2\n    [*] --> Parsed\n\
             Parsed --> Loaded: images and diagrams\n    Loaded --> Shown\n";
-        let svg = render(source, Theme::Light).unwrap().text();
+        let svg = render(source, Paper::Light).unwrap().text();
         let fonts = Fonts::fixture();
         let width = |image: Source| image.size().0;
         let file = width(decode(svg.as_bytes(), DEFAULT_MAX_FILE_SIZE, &fonts).unwrap());
@@ -413,11 +414,11 @@ mod tests {
 
     #[test]
     fn a_syntax_error_is_merman_s_message() {
-        let error = render("flowchart TD\n    A[Unclosed --> B\n", Theme::Light)
+        let error = render("flowchart TD\n    A[Unclosed --> B\n", Paper::Light)
             .unwrap_err()
             .to_string();
         assert!(error.contains("missing `]`"), "{error}");
-        let error = render("not a diagram\n", Theme::Light)
+        let error = render("not a diagram\n", Paper::Light)
             .unwrap_err()
             .to_string();
         assert!(

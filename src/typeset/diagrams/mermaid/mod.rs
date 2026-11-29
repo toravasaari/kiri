@@ -8,7 +8,7 @@ mod merman;
 
 use crate::typeset::diagrams::language::{BuiltInRenderer, ConfigFile, Language, ThemeNames};
 use crate::typeset::diagrams::output::Output;
-use crate::typeset::diagrams::request::Theme;
+use crate::typeset::theme::Paper;
 
 /// Mermaid.
 pub(super) const MERMAID: Language = Language {
@@ -142,7 +142,7 @@ pub(crate) fn config(output: Output) -> String {
 /// such as `%%{init: {"theme": "forest"}}%%` or under `config:` in its
 /// front matter, read from the source for a renderer that does not tell.
 /// `None` when it chooses nothing.
-fn chosen_page(source: &str) -> Option<Theme> {
+fn chosen_page(source: &str) -> Option<Paper> {
     // The text of the front matter and of the directives.
     let mut settings = String::new();
     let mut lines = source.lines().skip_while(|line| line.trim().is_empty());
@@ -204,15 +204,15 @@ const THEME_BACKGROUNDS: &[(&str, &str)] = &[
 /// background that `is_dark` tells nor a theme that Mermaid has, which it
 /// leaves out. Every renderer decides by this, whether it reads the
 /// settings from the diagram's source or from the renderer.
-pub(super) fn page(colours: &Colours, is_dark: impl Fn(&str) -> Option<bool>) -> Option<Theme> {
+pub(super) fn page(colours: &Colours, is_dark: impl Fn(&str) -> Option<bool>) -> Option<Paper> {
     if colours.dark_mode {
-        return Some(Theme::Dark);
+        return Some(Paper::Dark);
     }
     let theme = (colours.theme)
         .and_then(|name| THEME_BACKGROUNDS.iter().find(|(theme, _)| *theme == name))
         .map(|&(_, background)| background);
     let dark = (colours.background.and_then(&is_dark)).or_else(|| theme.and_then(&is_dark))?;
-    Some(if dark { Theme::Dark } else { Theme::Light })
+    Some(if dark { Paper::Dark } else { Paper::Light })
 }
 
 /// Whether the CSS colour `colour` is dark, as Mermaid tells: its relative
@@ -331,16 +331,16 @@ pub(super) mod tests {
         // theme's, as Mermaid derives the other colours from them.
         let expected = [
             None,
-            Some(Theme::Light),
-            Some(Theme::Dark),
-            Some(Theme::Dark),
-            Some(Theme::Dark),
+            Some(Paper::Light),
+            Some(Paper::Dark),
+            Some(Paper::Dark),
+            Some(Paper::Dark),
             // A theme Mermaid does not have, which it leaves out.
             None,
             None,
-            Some(Theme::Dark),
-            Some(Theme::Light),
-            Some(Theme::Dark),
+            Some(Paper::Dark),
+            Some(Paper::Light),
+            Some(Paper::Dark),
         ];
         for (source, page) in CHOOSING.iter().zip(expected) {
             let source = format!("{source}flowchart TD\n  A --> B\n");
@@ -357,17 +357,17 @@ pub(super) mod tests {
             (flowchart.to_owned(), None),
             (
                 format!("%%{{init: {{\"theme\": \"forest\"}}}}%%\n{flowchart}"),
-                Some(Theme::Light),
+                Some(Paper::Light),
             ),
             (
                 format!("%%{{init: {{'theme':'dark'}}}}%%\n{flowchart}"),
-                Some(Theme::Dark),
+                Some(Paper::Dark),
             ),
             (
                 format!(
                     "%%{{ initialize: {{ \"themeVariables\": {{}}, \"theme\" : \"neutral\" }} }}%%\n{flowchart}"
                 ),
-                Some(Theme::Light),
+                Some(Paper::Light),
             ),
             (
                 format!(
@@ -375,11 +375,11 @@ pub(super) mod tests {
                 ),
                 None,
             ),
-            (front_matter("  theme: base\n"), Some(Theme::Light)),
-            (front_matter("  theme: \"redux-dark\"\n"), Some(Theme::Dark)),
+            (front_matter("  theme: base\n"), Some(Paper::Light)),
+            (front_matter("  theme: \"redux-dark\"\n"), Some(Paper::Dark)),
             (
                 front_matter("  theme: base\n  themeVariables:\n    darkMode: true\n"),
-                Some(Theme::Dark),
+                Some(Paper::Dark),
             ),
             // Only the directives and the front matter count.
             (format!("{flowchart}  C[theme: dark]\n"), None),

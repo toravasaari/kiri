@@ -21,9 +21,9 @@
 //! belong to the platform. "Where a new thing goes" in
 //! docs/architecture.md has the paths.
 //!
-//! Of the typesetting engine's items, `Theme`, `FormulaColors`,
-//! `INLINE_FORMULA`, `Drawn` and `Request` are in `request.rs`; the
-//! `Renderer` trait, `BuiltIn`, `NoRenderer` and `baseline_depth` in
+//! Of the typesetting engine's items, `FormulaColors`, `INLINE_FORMULA`,
+//! `Drawn` and `Request` are in `request.rs`, and the page a diagram is
+//! drawn for, `Paper`, in `src/typeset/theme/paper.rs`; the `Renderer` trait, `BuiltIn`, `NoRenderer` and `baseline_depth` in
 //! `renderer.rs`; `theme_name`, `display_name`, `extension`,
 //! `chosen_theme`, `dark_background`, `noun`, `name` and `centred` in
 //! `names.rs`; and `DiagramError` in `error.rs`, all under
@@ -40,5 +40,5 @@ pub use crate::typeset::diagrams::names::{
     centred, chosen_theme, dark_background, display_name, extension, name, noun, theme_name,
 };
 pub use crate::typeset::diagrams::renderer::{BuiltIn, NoRenderer, Renderer, baseline_depth};
-pub use crate::typeset::diagrams::request::{Drawn, FormulaColors, INLINE_FORMULA, Request, Theme};
+pub use crate::typeset::diagrams::request::{Drawn, FormulaColors, INLINE_FORMULA, Request};
 pub use external::{Command, External, ExternalSettings};

@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use image::RgbaImage;
 
-use crate::diagrams::{DiagramError, Drawn, Renderer, Request, Theme};
+use crate::diagrams::{DiagramError, Drawn, Renderer, Request};
 use crate::images::{
     CodeLook, DEFAULT_MAX_FILE_SIZE, HeadingLook, ImageError, ImageKey, Images, LevelLook,
     LoadOptions, Looks, Part, Source, plain_words, plan,
@@ -14,6 +14,7 @@ use crate::load::url::load_url;
 use crate::load::{load_parts, load_with};
 use crate::typeset::diagnostic::Diagnostic;
 use crate::typeset::fonts::Fonts;
+use crate::typeset::theme::Paper;
 
 /// The text of each of `diagnostics`, as standard error tells them.
 fn texts(diagnostics: Vec<Diagnostic>) -> Vec<String> {
@@ -270,7 +271,7 @@ Text ![inline](images/pattern.png) and words.
 /// it was asked to draw.
 #[derive(Default)]
 pub(crate) struct Stub {
-    pub(super) calls: std::cell::RefCell<Vec<(String, Theme)>>,
+    pub(super) calls: std::cell::RefCell<Vec<(String, Paper)>>,
 }
 
 impl Renderer for Stub {
@@ -300,7 +301,7 @@ impl Renderer for Stub {
     }
 }
 
-pub(crate) fn with_stub(stub: &Stub, theme: Theme, by_line: bool) -> LoadOptions<'_> {
+pub(crate) fn with_stub(stub: &Stub, theme: Paper, by_line: bool) -> LoadOptions<'_> {
     LoadOptions {
         renderer: stub,
         theme,
@@ -312,7 +313,7 @@ pub(crate) fn with_stub(stub: &Stub, theme: Theme, by_line: bool) -> LoadOptions
 #[test]
 fn a_reload_draws_only_the_diagrams_it_does_not_have() {
     let stub = Stub::default();
-    let options = with_stub(&stub, Theme::Light, true);
+    let options = with_stub(&stub, Paper::Light, true);
     let part = |document| Part {
         document,
         number: 0,
@@ -357,7 +358,7 @@ fn a_reload_draws_only_the_diagrams_it_does_not_have() {
 #[test]
 fn a_reload_draws_again_a_diagram_that_failed() {
     let stub = Stub::default();
-    let options = with_stub(&stub, Theme::Light, true);
+    let options = with_stub(&stub, Paper::Light, true);
     let document = crate::typeset::parse::parse("```mermaid\nflaky\n```\n");
     let parts = [Part {
         document: &document,
@@ -419,13 +420,13 @@ fn main() {}
 |---|
 ";
     let stub = Stub::default();
-    let options = with_stub(&stub, Theme::Dark, true);
+    let options = with_stub(&stub, Paper::Dark, true);
     let images = load_source(source, &options);
     let look = options.looks().diagram_look_loading();
     let calls = stub.calls.into_inner();
     let sources: Vec<&str> = calls.iter().map(|(source, _)| source.as_str()).collect();
     assert_eq!(sources, ["a\n", "b\n", "c\n", "d\n", "e\n"]);
-    assert!(calls.iter().all(|(_, theme)| *theme == Theme::Dark));
+    assert!(calls.iter().all(|(_, theme)| *theme == Paper::Dark));
     assert_eq!(images.len(), 5);
     for key in [
         ImageKey::rendered("mermaid", "a\n").with_look(look),
@@ -442,7 +443,7 @@ fn main() {}
 fn a_diagram_is_drawn_once_whatever_the_case_of_its_language() {
     let source = "```Mermaid\na\n```\n\n```mermaid\na\n```\n\n```MERMAID\na\n```\n";
     let stub = Stub::default();
-    let images = load_source(source, &with_stub(&stub, Theme::Light, true));
+    let images = load_source(source, &with_stub(&stub, Paper::Light, true));
     assert_eq!(stub.calls.into_inner().len(), 1);
     assert_eq!(images.len(), 1);
     for language in ["Mermaid", "mermaid", "MERMAID"] {
@@ -459,7 +460,7 @@ fn tells_how_many_diagrams_are_drawn_of_how_many() {
     let stub = Stub::default();
     let options = LoadOptions {
         progress: Some(&tell),
-        ..with_stub(&stub, Theme::Light, true)
+        ..with_stub(&stub, Paper::Light, true)
     };
     let load = |source: &str| load_source(source, &options);
     load(source);
@@ -531,7 +532,7 @@ fn documents_loaded_together_keep_their_own_images() {
         &parts,
         DEFAULT_MAX_FILE_SIZE,
         &Arc::new(Fonts::none()),
-        &with_stub(&stub, Theme::Light, true),
+        &with_stub(&stub, Paper::Light, true),
     );
     let width = |document| match images.get(&ImageKey::from("fig.png").in_document(document)) {
         Some(Ok(source)) => source.size().0,

@@ -1079,7 +1079,7 @@ fn heading_planner<'a>(
             env,
             settings,
             max_file_size: crate::images::DEFAULT_MAX_FILE_SIZE,
-            theme: crate::diagrams::Theme::Light,
+            theme: crate::typeset::theme::Paper::Light,
             formula: crate::diagrams::FormulaColors::default(),
             largest: None,
             playback: crate::typeset::caps::Playback::Terminal,

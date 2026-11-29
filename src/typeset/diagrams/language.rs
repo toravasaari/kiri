@@ -4,8 +4,9 @@
 
 use crate::typeset::diagrams::error::DiagramError;
 use crate::typeset::diagrams::output::Output;
-use crate::typeset::diagrams::request::{Drawn, Request, Theme};
+use crate::typeset::diagrams::request::{Drawn, Request};
 use crate::typeset::diagrams::{math, mermaid};
+use crate::typeset::theme::Paper;
 
 /// A language kiri draws diagrams in.
 #[derive(Debug)]
@@ -40,7 +41,7 @@ pub struct Language {
     /// The page that a diagram's source chooses its colours for, read
     /// from the source for a renderer that does not tell; `None` when it
     /// chooses nothing.
-    pub chosen_page: Option<fn(&str) -> Option<Theme>>,
+    pub chosen_page: Option<fn(&str) -> Option<Paper>>,
     /// The first line of a diagram's source that a warning names it by,
     /// past anything that is not the diagram itself; `None` when it has
     /// none.
@@ -68,10 +69,10 @@ impl ThemeNames {
     };
 
     /// The name of the theme for a page of `theme`.
-    pub fn of(self, theme: Theme) -> &'static str {
+    pub fn of(self, theme: Paper) -> &'static str {
         match theme {
-            Theme::Light => self.light,
-            Theme::Dark => self.dark,
+            Paper::Light => self.light,
+            Paper::Dark => self.dark,
         }
     }
 }

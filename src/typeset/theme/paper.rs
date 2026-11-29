@@ -6,12 +6,27 @@ use crate::typeset::theme::{
     StatusLineTheme, TableStyle, Theme,
 };
 
-/// The built-in themes that draw the document as a page of fixed colours,
-/// whatever the terminal's palette.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// A light or dark page: the built-in themes that draw the document as a
+/// page of fixed colours, whatever the terminal's palette, and the page
+/// that a diagram is drawn for.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub enum Paper {
+    /// A light page.
+    #[default]
     Light,
+    /// A dark page.
     Dark,
+}
+
+impl Paper {
+    /// The paper for a page whose background is dark or not; a page whose
+    /// background is unknown counts as dark, as it does for code blocks.
+    pub fn for_page(dark_background: Option<bool>) -> Self {
+        match dark_background {
+            Some(true) | None => Paper::Dark,
+            Some(false) => Paper::Light,
+        }
+    }
 }
 
 /// The greys of a paper theme, from the page to the text.
@@ -325,5 +340,13 @@ mod tests {
         let dark = Theme::paper(Paper::Dark);
         assert_eq!(dark.code_theme_dark, "base16-eighties.dark");
         assert_eq!(dark.code_theme_light, dark.code_theme_dark);
+    }
+
+    #[test]
+    fn an_unknown_page_counts_as_dark() {
+        // As for code blocks and quotes.
+        assert_eq!(Paper::for_page(None), Paper::Dark);
+        assert_eq!(Paper::for_page(Some(false)), Paper::Light);
+        assert_eq!(Paper::for_page(Some(true)), Paper::Dark);
     }
 }

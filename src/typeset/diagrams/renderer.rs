@@ -103,11 +103,11 @@ impl Renderer for NoRenderer {
 mod tests {
     use super::*;
     use crate::typeset::diagrams::language::LANGUAGES;
-    use crate::typeset::diagrams::request::Theme;
+    use crate::typeset::theme::Paper;
 
     #[test]
     fn a_language_that_is_not_drawn_says_so() {
-        let request = Request::new("dot", "digraph {}\n", Theme::Light);
+        let request = Request::new("dot", "digraph {}\n", Paper::Light);
         fn text<E: ToString>(drawn: Result<Drawn, E>) -> Result<(), String> {
             drawn.map(|_| ()).map_err(|error| error.to_string())
         }
@@ -148,7 +148,7 @@ mod tests {
             assert!(BuiltIn.draws(language), "{language}");
         }
         assert!(BuiltIn::version("math").unwrap().starts_with("RaTeX "));
-        let drawn = BuiltIn.render(&Request::new("math", "x^2", Theme::Dark));
+        let drawn = BuiltIn.render(&Request::new("math", "x^2", Paper::Dark));
         assert!(drawn.unwrap().text().starts_with("<svg"));
     }
 }
