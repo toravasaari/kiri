@@ -3,11 +3,20 @@
 //! draws frames is the platform's, in `src/pager/`, and it reaches this
 //! part through messages in and effects out.
 
+/// The state of the document on top, borrowing the deck and the base
+/// alone, so that the other fields of the state stay free to borrow.
+macro_rules! doc {
+    ($state:ident) => {
+        $crate::session::state::top(&mut $state.deck, &mut $state.base)
+    };
+}
+
 pub mod animation;
 pub(crate) mod areas;
 pub(crate) mod bands;
 pub mod changes;
 pub(crate) mod commands;
+pub(crate) mod contents_bar;
 pub(crate) mod deck;
 pub(crate) mod document;
 pub(crate) mod edition;
