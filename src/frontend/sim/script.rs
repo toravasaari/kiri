@@ -1,0 +1,525 @@
+//! The script, [`Sim`], that a test writes and runs with the pager or with kiri.
+
+use super::files::SimFiles;
+use super::fixed_theme;
+use super::platform::{Raise, SimPlatform};
+use super::ran::{Ran, parse};
+use super::terminal::SimTerminal;
+use super::world::{Act, Disk, SimRunner, Stored, World};
+use crate::config::{Config, Options as Choices, Settings};
+use crate::frontend::Platform;
+use crate::frontend::loads::PlatformFiles;
+use crate::frontend::pager::close;
+use crate::frontend::route::Context;
+use crate::frontend::{Asked, Configured, Screen, show_document, show_files};
+use crate::images::{ImageError, ImageKey, Loads, Source, Stamps};
+use crate::load::jobs::Job;
+use crate::load::watch::SourceFiles;
+use crate::pager::{Options, run};
+use crate::session::plan::{self, Route};
+use crate::session::settings::{Follow, FollowJump, SearchCase};
+use crate::session::sources::{Session, SourceFile};
+use crate::typeset::caps::Capabilities;
+use crate::typeset::driver::Content;
+use crate::typeset::input::Input;
+use crate::typeset::inputs::Inputs;
+use crate::typeset::reading::Fonts;
+use crate::typeset::reading::engine::Reading;
+use crate::typeset::reading::page::Wide;
+use std::cell::{Cell, RefCell};
+use std::path::PathBuf;
+use std::rc::Rc;
+use std::time::Duration;
+
+/// A change to the settings that [`Sim::kiri`] runs with.
+pub(super) type ChangeSettings = Box<dyn FnOnce(&mut Settings)>;
+
+/// A script for the pager: the document, the terminal it runs on and what
+/// happens while it does.
+pub(crate) struct Sim {
+    pub(super) columns: u16,
+    pub(super) rows: u16,
+    pub(super) caps: Capabilities,
+    pub(super) follow: Follow,
+    pub(super) jump: FollowJump,
+    /// The file the pager shows, if it is a file.
+    pub(super) shown: Option<String>,
+    pub(super) disk: Disk,
+    pub(super) script: Vec<(Duration, Act)>,
+    pub(super) brings: Vec<(String, Duration, Result<Source, ImageError>)>,
+    /// Whether `M` has a reading mode to turn on.
+    pub(super) reading: bool,
+    /// The images the start of loading what reading mode shows brings.
+    pub(super) inline: Vec<(String, Duration, Source)>,
+    /// The loads that kiri's route starts: for each url, what each load
+    /// comes to, and after how long.
+    pub(super) loads: Vec<(String, Duration, Result<Source, ImageError>)>,
+    /// Whether standard error is a terminal, which shows the progress line.
+    pub(super) stderr_terminal: bool,
+    /// What standard input holds, when it is not a terminal.
+    pub(super) stdin: Option<String>,
+    /// Whether standard output is a pipe and not a terminal.
+    pub(super) piped: bool,
+    /// Whether there is no terminal to read keys from.
+    pub(super) keyless: bool,
+    /// The signal that arrives, and when.
+    pub(super) raising: Option<(i32, Raise)>,
+    /// What changes the settings that `kiri` runs with.
+    pub(super) changes: Vec<ChangeSettings>,
+    /// Whether reading mode is named, on or off, as `--reading` and
+    /// `--no-reading` do.
+    pub(super) reading_named: bool,
+    /// Whether reading mode is left at its default, which is on.
+    pub(super) reading_default: bool,
+    /// The input format the files are read as, as `--format` asks; by
+    /// their names when `None`.
+    pub(super) format: Option<Input>,
+}
+
+impl Sim {
+    /// A script in a window of `columns` × `rows` cells, on a terminal
+    /// that takes ANSI styling.
+    pub(crate) fn new(columns: u16, rows: u16) -> Self {
+        Self {
+            columns,
+            rows,
+            caps: Capabilities::ansi(columns),
+            follow: Follow::Off,
+            jump: FollowJump::First,
+            shown: None,
+            disk: Disk::default(),
+            script: Vec::new(),
+            brings: Vec::new(),
+            reading: false,
+            inline: Vec::new(),
+            loads: Vec::new(),
+            stderr_terminal: false,
+            stdin: None,
+            piped: false,
+            keyless: false,
+            raising: None,
+            changes: Vec::new(),
+            reading_named: false,
+            reading_default: false,
+            format: None,
+        }
+    }
+
+    /// On a terminal with `caps`.
+    pub(crate) fn caps(mut self, caps: Capabilities) -> Self {
+        self.caps = caps;
+        self
+    }
+
+    /// With the file `path` holding `text` from the start.
+    pub(crate) fn file(self, path: &str, text: &str) -> Self {
+        self.file_of(path, text.as_bytes())
+    }
+
+    /// With the file `path` holding `bytes` from the start, as an image
+    /// file does.
+    pub(crate) fn file_of(mut self, path: &str, bytes: &[u8]) -> Self {
+        let stored = Stored {
+            bytes: bytes.to_vec(),
+            written: Duration::ZERO,
+        };
+        self.disk.files.insert(path.to_owned(), stored);
+        self
+    }
+
+    /// Shows the file `path`, which can be read again.
+    pub(crate) fn show(mut self, path: &str) -> Self {
+        self.shown = Some(path.to_owned());
+        self
+    }
+
+    /// Follows the file as `follow` says, jumping to the change `jump`
+    /// chooses.
+    pub(crate) fn follow(mut self, follow: Follow, jump: FollowJump) -> Self {
+        self.follow = follow;
+        self.jump = jump;
+        self
+    }
+
+    /// Has a reload start loading the image `key`, which comes `after`
+    /// the reload as `image`.
+    pub(crate) fn reload_brings(
+        mut self,
+        key: &str,
+        after: Duration,
+        image: Result<Source, ImageError>,
+    ) -> Self {
+        self.brings.push((key.to_owned(), after, image));
+        self
+    }
+
+    /// Gives `M` a reading mode to turn on, laid out with the test
+    /// fonts.
+    pub(crate) fn reading(mut self) -> Self {
+        self.reading = true;
+        self
+    }
+
+    /// Has turning reading mode on start loading the image `key`, which
+    /// comes `after` as `image`, as the pictures in the middle of text
+    /// do.
+    pub(crate) fn inline_brings(mut self, key: &str, after: Duration, image: Source) -> Self {
+        self.inline.push((key.to_owned(), after, image));
+        self
+    }
+
+    pub(super) fn at(mut self, ms: u64, act: Act) -> Self {
+        self.script.push((Duration::from_millis(ms), act));
+        self
+    }
+
+    /// Types `keys` `ms` milliseconds after the start.
+    pub(crate) fn keys(self, ms: u64, keys: &str) -> Self {
+        self.at(ms, Act::Keys(keys.as_bytes().to_vec()))
+    }
+
+    /// Writes `text` to the file `path`.
+    pub(crate) fn write(self, ms: u64, path: &str, text: &str) -> Self {
+        self.at(ms, Act::Write(path.to_owned(), text.to_owned()))
+    }
+
+    /// Removes the file `path`.
+    pub(crate) fn remove(self, ms: u64, path: &str) -> Self {
+        self.at(ms, Act::Remove(path.to_owned()))
+    }
+
+    /// Moves the file `from` over `to`.
+    pub(crate) fn rename(self, ms: u64, from: &str, to: &str) -> Self {
+        self.at(ms, Act::Rename(from.to_owned(), to.to_owned()))
+    }
+
+    /// Resizes the window.
+    pub(crate) fn resize(self, ms: u64, columns: u16, rows: u16) -> Self {
+        self.at(ms, Act::Resize(columns, rows))
+    }
+
+    /// Has the next load of the image at `url` that kiri's route starts
+    /// come `after` it started, as `image`; one load for each call, in the
+    /// order they start. A load the script says nothing of never comes,
+    /// and a wait for it ends the test.
+    pub(crate) fn loads(
+        mut self,
+        url: &str,
+        after: Duration,
+        image: Result<Source, ImageError>,
+    ) -> Self {
+        self.loads.push((url.to_owned(), after, image));
+        self
+    }
+
+    /// Standard error is a terminal, so that the progress line of a wait
+    /// shows there, and Space can skip it.
+    pub(crate) fn stderr_terminal(mut self) -> Self {
+        self.stderr_terminal = true;
+        self
+    }
+
+    /// Standard input holding `text`; it is not a terminal.
+    pub(crate) fn stdin(mut self, text: &str) -> Self {
+        self.stdin = Some(text.to_owned());
+        self
+    }
+
+    /// Standard output is a pipe, not a terminal. The caps stay as given:
+    /// pass [`Sim::caps`] with plain ones for what `--mode auto` gets on a
+    /// pipe.
+    pub(crate) fn piped(mut self) -> Self {
+        self.piped = true;
+        self
+    }
+
+    /// Has the signal arrive, caught for real, at the moment `when` says.
+    /// For a process of its own.
+    pub(crate) fn raising(mut self, signal: i32, when: Raise) -> Self {
+        self.raising = Some((signal, when));
+        self
+    }
+
+    /// No terminal to read keys from, as in the background.
+    pub(crate) fn no_keys(mut self) -> Self {
+        self.keyless = true;
+        self
+    }
+
+    /// The settings, from the defaults with [`fixed_theme`], changed by
+    /// `change`.
+    pub(crate) fn settings(mut self, change: impl FnOnce(&mut Settings) + 'static) -> Self {
+        self.changes.push(Box::new(change));
+        self
+    }
+
+    /// Leaves reading mode at the default that kiri has, as `kiri` does with
+    /// no flag, variable or configuration file. The simulated frontend
+    /// otherwise starts with it off.
+    pub(crate) fn reading_by_default(mut self) -> Self {
+        self.reading_default = true;
+        self
+    }
+
+    /// Asks for reading mode by name, as `--reading` does: the setting is
+    /// on and a terminal that cannot show it is told so.
+    pub(crate) fn asks_reading(mut self) -> Self {
+        self.reading_named = true;
+        self.settings(|settings| settings.reading = true)
+    }
+
+    /// Asks for reading mode to be off by name, as `--no-reading` does.
+    pub(crate) fn asks_no_reading(mut self) -> Self {
+        self.reading_named = true;
+        self.settings(|settings| settings.reading = false)
+    }
+
+    /// Reads the files as `format` says, as `--format` does.
+    pub(crate) fn format(mut self, format: Input) -> Self {
+        self.format = Some(format);
+        self
+    }
+
+    /// Runs `with` on the files the real route gives its pager to read
+    /// and open ([`PlatformFiles`]), on the simulated disk, with the
+    /// capabilities of the terminal.
+    pub(in crate::frontend) fn with_files<R>(
+        self,
+        with: impl FnOnce(&mut PlatformFiles, &Capabilities) -> R,
+    ) -> R {
+        let world = Rc::new(World::new(self.disk, self.columns, self.rows));
+        let platform = SimPlatform::new(&world, self.caps.clone(), None);
+        let settings = crate::config::choose(
+            &Choices::default(),
+            platform.environment(),
+            &Config::default(),
+        )
+        .with_theme(fixed_theme());
+        let context = Context::new(&platform, self.follow, false, &settings);
+        let mut files = PlatformFiles {
+            context: &context,
+            settings: &settings,
+            stamps: Stamps::default(),
+        };
+        with(&mut files, &self.caps)
+    }
+
+    /// Runs kiri on `files` (`-` for standard input) through the route, as
+    /// `kiri <files>` does: [`plan::route`], then [`show_files`]. Its loads
+    /// of images are the script's ([`Sim::loads`]): nothing reads the real
+    /// disk or runs a program.
+    pub(crate) fn kiri(self, files: &[&str]) -> Ran {
+        self.go(files, None)
+    }
+
+    /// Shows `markdown` as a report that kiri writes itself, as
+    /// `--doctor` does, through [`show_document`], with the settings and
+    /// the script of [`Sim::kiri`].
+    pub(crate) fn report(self, markdown: &str) -> Ran {
+        self.go(&[], Some(markdown))
+    }
+
+    pub(super) fn go(self, files: &[&str], report: Option<&str>) -> Ran {
+        assert!(
+            self.brings.is_empty() && self.inline.is_empty(),
+            ".reload_brings and .inline_brings are for Sim::run: \
+             kiri's route takes its loads from .loads"
+        );
+        assert!(
+            self.shown.is_none(),
+            ".show is for Sim::run: kiri takes its files as arguments"
+        );
+        assert!(
+            !self.reading,
+            ".reading is for Sim::run: the route always has a reading mode"
+        );
+        let Sim {
+            columns,
+            rows,
+            caps,
+            follow,
+            jump,
+            disk,
+            mut script,
+            loads,
+            stderr_terminal,
+            stdin,
+            piped,
+            keyless,
+            raising,
+            changes,
+            reading_named,
+            reading_default,
+            format,
+            ..
+        } = self;
+        script.sort_by_key(|(at, _)| *at);
+        let world = Rc::new(World::new(disk, columns, rows));
+        for (url, after, image) in loads {
+            let key = ImageKey::from(url.as_str());
+            (world.loading.borrow_mut().entry(key).or_default()).push_back((after, image));
+        }
+        let terminal = SimTerminal::new(Rc::clone(&world), script);
+        let platform = SimPlatform {
+            stdin: RefCell::new(stdin.as_deref().map(|text| text.as_bytes().to_vec())),
+            piped,
+            stderr_terminal,
+            raising,
+            ..SimPlatform::new(&world, caps, (!keyless).then_some(terminal))
+        };
+        let env = platform.environment();
+        let mut settings = crate::config::choose(&Choices::default(), env, &Config::default())
+            .with_theme(fixed_theme());
+        if !reading_default {
+            settings.reading = false;
+        }
+        settings.follow = follow;
+        settings.follow_jump = jump;
+        changes.into_iter().for_each(|change| change(&mut settings));
+        if let Some(markdown) = report {
+            let caps = platform.capabilities(settings.mode, settings.width, settings.passthrough);
+            let document = parse(markdown);
+            let name = "kiri --report";
+            let result = show_document(
+                &platform,
+                follow,
+                reading_named,
+                name,
+                document,
+                settings,
+                caps,
+            );
+            return world.ran(0, Some(result));
+        }
+        let paths: Vec<PathBuf> = files.iter().map(PathBuf::from).collect();
+        let route = plan::route(&paths, stdin.is_none());
+        assert!(
+            !matches!(route, Route::Missing | Route::RepeatedStdin),
+            "the command line is wrong: {route:?}"
+        );
+        let asked = Asked {
+            files: &paths,
+            format,
+            follow,
+        };
+        let configured = Configured {
+            warnings: Vec::new(),
+            settings: Ok(settings),
+            reading_named,
+        };
+        let result = show_files(&platform, &asked, route, configured);
+        world.ran(0, Some(result))
+    }
+
+    /// Runs the pager through the script, and gives what it did.
+    pub(crate) fn run(self) -> Ran {
+        assert!(
+            self.stdin.is_none()
+                && !self.piped
+                && !self.keyless
+                && self.changes.is_empty()
+                && self.loads.is_empty()
+                && !self.stderr_terminal,
+            ".stdin, .piped, .no_keys and .settings are for Sim::kiri, as are \
+             .loads and .stderr_terminal: run has its own terminal and settings"
+        );
+        let Sim {
+            columns,
+            rows,
+            caps,
+            follow,
+            jump,
+            shown,
+            disk,
+            mut script,
+            brings,
+            reading,
+            inline,
+            ..
+        } = self;
+        script.sort_by_key(|(at, _)| *at);
+        let world = Rc::new(World::new(disk, columns, rows));
+        // What each image comes to, in the order it starts loading.
+        let script_of = |key: &str, after, image| {
+            let key = ImageKey::from(key);
+            (world.loading.borrow_mut().entry(key).or_default()).push_back((after, image));
+        };
+        let brought: Vec<String> = brings.iter().map(|(key, ..)| key.clone()).collect();
+        for (key, after, image) in brings {
+            script_of(&key, after, image);
+        }
+        let inline_keys: Vec<String> = inline.iter().map(|(key, ..)| key.clone()).collect();
+        for (key, after, image) in inline {
+            script_of(&key, after, Ok(image));
+        }
+        let mut inputs = Inputs {
+            theme: fixed_theme(),
+            ..Inputs::new(caps.clone())
+        };
+        let document = match &shown {
+            Some(path) => parse(&world.disk.borrow().read(path).expect("the file shown")),
+            None => parse(""),
+        };
+        // How many times the document was read again, which the planner
+        // asks for: the first reload makes what it brings wanted.
+        let asked = Rc::new(Cell::new(0));
+        let reloads = Rc::clone(&asked);
+        let mut files = shown.as_ref().map(|_| SimFiles {
+            world: Rc::clone(&world),
+            asked: Rc::clone(&asked),
+        });
+        let terminal = SimTerminal::new(Rc::clone(&world), script);
+        let options = Options {
+            files: files.as_mut().map(|files| files as &mut dyn SourceFiles),
+            follow,
+            jump,
+            reading: reading.then(|| Reading {
+                pictures: Default::default(),
+                glyphs: Default::default(),
+                fonts: Rc::new(Fonts::fixture()),
+                wide: Wide::Wrap,
+                snap: false,
+                zoom: 100,
+            }),
+            // What a reload brings, and the pictures in text that reading
+            // mode shows, are what the document wants.
+            planner: Some(Box::new(move |_, _, reading| {
+                let brought = (reloads.get() > 0).then_some(&brought);
+                let inline = reading.then_some(&inline_keys);
+                (brought.into_iter().chain(inline).flatten())
+                    .map(|key| Job::file(key))
+                    .collect()
+            })),
+            ..Options::new(SearchCase::Smart)
+        };
+        // A lone file gets its path from `read_from`. `came_from`, which
+        // `page_files` calls for the files among several, is left out: this
+        // run shows one document (the real route, `page_files`, handles
+        // several), and the paths of several files are pinned by the
+        // route's tests (`a_link_to_another_of_several_files_…`).
+        let mut session = Session::new([shown.as_deref().unwrap_or("notes.md")]);
+        if let Some(path) = &shown {
+            let look = world.disk.borrow().look(path).ok();
+            let (path, input) = (PathBuf::from(path), Input::Markdown);
+            session.read_from(session.sources()[0].id(), SourceFile { path, input, look });
+        }
+        let runner = SimRunner {
+            world: Rc::clone(&world),
+        };
+        let mut loads = Loads::with(Box::new(runner));
+        let mut screen: Box<dyn Screen> = Box::new(terminal);
+        run(
+            Content::Document(&document),
+            None,
+            session,
+            &mut inputs,
+            options,
+            &mut loads,
+            &mut screen,
+        )
+        .expect("the simulated terminal does not fail");
+        let platform = SimPlatform::new(&world, caps, None);
+        close(&platform, screen, &mut loads);
+        world.ran(asked.get(), None)
+    }
+}

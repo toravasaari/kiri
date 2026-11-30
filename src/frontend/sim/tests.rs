@@ -1,0 +1,147 @@
+//! The tests of the simulated frontend itself, for its parts that test code relies on.
+
+use super::*;
+use crate::images::{ImageError, Source};
+use crate::typeset::caps::Capabilities;
+use std::time::Duration;
+
+#[test]
+fn a_link_is_its_text_and_not_its_target() {
+    let text = plain("\x1b]8;;https://example.com\x1b\\link\x1b]8;;\x1b\\");
+    assert_eq!(text, "link");
+}
+
+#[test]
+fn a_graphics_sequence_and_a_bell_ended_string_leave_no_text() {
+    assert_eq!(plain("a\x1b_Gi=31;OK\x1b\\b"), "ab");
+    assert_eq!(plain("a\x1b]0;title\x07b"), "ab");
+    assert_eq!(plain("a\x1bP>|kitty(0.47.1)\x1b\\b"), "ab");
+}
+
+#[test]
+fn a_csi_sequence_ends_at_its_final_byte() {
+    assert_eq!(plain("a\x1b[0;1mb\x1b[5;1Hc\x1b[?2026hd"), "abcd");
+}
+
+/// A window of 40 × 12 on kitty, with `doc.md` holding `Above`, the
+/// image `a.png` and `Below`, paged, with its image loading in the
+/// background.
+fn pictured() -> Sim {
+    Sim::new(40, 12)
+        .caps(Capabilities::kitty(40))
+        .file("doc.md", "Above\n\n![a](a.png)\n\nBelow\n")
+        .settings(|settings| {
+            settings.paging = crate::session::settings::Paging::Always;
+            settings.initial_load = crate::session::settings::InitialLoad::Background;
+        })
+}
+
+fn red() -> Result<Source, ImageError> {
+    let pixel = image::Rgba([255, 0, 0, 255]);
+    Ok(Source::Raster(image::RgbaImage::from_pixel(20, 20, pixel)))
+}
+
+#[test]
+fn a_load_the_script_brings_to_the_route_comes_on_the_virtual_clock() {
+    let ran = pictured()
+        .loads("a.png", Duration::from_millis(300), red())
+        .keys(2000, "q")
+        .kiri(&["doc.md"]);
+    assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
+    // The band that stands for the picture, and then the picture, sent
+    // once it has come.
+    let (before, after) = ran.out.split_at(ran.out.find("\x1b_Ga=T").expect("sent"));
+    assert!(before.contains("\x1b_Ga=t"), "{before:?}");
+    assert_eq!(after.matches("\x1b_Ga=T").count(), 1, "{after:?}");
+    assert!(
+        ran.elapsed >= Duration::from_millis(300),
+        "{:?}",
+        ran.elapsed
+    );
+    assert_eq!(ran.err, "");
+}
+
+#[test]
+fn what_is_told_is_split_at_the_time_the_pager_left_its_screen() {
+    let missing = Err(ImageError::Missing("a.png".into()));
+    let ran = pictured()
+        .loads("a.png", Duration::from_millis(300), missing)
+        .keys(2000, "q")
+        .kiri(&["doc.md"]);
+    assert_eq!(ran.told_before_the_pager_left(), "");
+    assert_eq!(
+        ran.told_after_the_pager_left(),
+        "kiri: a.png: file not found\n"
+    );
+    // Printed, it is all told, and nothing after.
+    let ran = Sim::new(40, 12).file("doc.md", "A\n").kiri(&["doc.md"]);
+    assert_eq!(ran.told_after_the_pager_left(), "");
+}
+
+#[test]
+#[should_panic(expected = "would never end")]
+fn a_wait_for_a_load_the_script_says_nothing_of_ends_the_test() {
+    let _ = pictured()
+        .settings(|settings| {
+            settings.initial_load = crate::session::settings::InitialLoad::Wait;
+        })
+        .stderr_terminal()
+        .kiri(&["doc.md"]);
+}
+
+#[test]
+fn the_progress_line_shows_on_a_standard_error_that_is_a_terminal() {
+    let ran = pictured()
+        .settings(|settings| {
+            settings.initial_load = crate::session::settings::InitialLoad::Wait;
+        })
+        .loads("a.png", Duration::from_millis(300), red())
+        .stderr_terminal()
+        .keys(2000, "q")
+        .kiri(&["doc.md"]);
+    assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
+    let line = crate::term::progress::line(0, 1);
+    let hint = crate::term::progress::HINT;
+    assert_eq!(
+        ran.err,
+        format!("\r\x1b[2K{line}{hint}\r\x1b[2K"),
+        "shown, and wiped"
+    );
+}
+
+#[test]
+#[should_panic(expected = ".stdin, .piped, .no_keys and .settings are for Sim::kiri")]
+fn run_refuses_stdin() {
+    Sim::new(40, 5).stdin("x").keys(10, "q").run();
+}
+
+#[test]
+#[should_panic(expected = ".stdin, .piped, .no_keys and .settings are for Sim::kiri")]
+fn run_refuses_piped() {
+    Sim::new(40, 5).piped().run();
+}
+
+#[test]
+#[should_panic(expected = ".stdin, .piped, .no_keys and .settings are for Sim::kiri")]
+fn run_refuses_no_keys() {
+    Sim::new(40, 5).no_keys().run();
+}
+
+#[test]
+#[should_panic(expected = ".stdin, .piped, .no_keys and .settings are for Sim::kiri")]
+fn run_refuses_settings() {
+    Sim::new(40, 5).settings(|_| {}).run();
+}
+
+#[test]
+#[should_panic(expected = "as are .loads and .stderr_terminal")]
+fn run_refuses_loads() {
+    let image = Err(ImageError::Remote);
+    Sim::new(40, 5).loads("a.png", Duration::ZERO, image).run();
+}
+
+#[test]
+#[should_panic(expected = "as are .loads and .stderr_terminal")]
+fn run_refuses_stderr_terminal() {
+    Sim::new(40, 5).stderr_terminal().run();
+}

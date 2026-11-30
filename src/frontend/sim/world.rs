@@ -1,0 +1,244 @@
+//! The simulated disk and the virtual world: the files, the loads and the clock the script moves.
+
+use super::ran::Ran;
+use crate::frontend::Failure;
+use crate::images::{ImageError, ImageKey, Source};
+use crate::load::runner::{Done, Queued, Runner};
+use crate::present::seen::Seen;
+use crate::session::look::Look;
+use crate::term::WindowSize;
+use std::cell::{Cell, RefCell};
+use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::path::PathBuf;
+use std::rc::Rc;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant, SystemTime};
+
+/// What a file looks like to `stat`, as the virtual clock saw it.
+#[derive(Clone)]
+pub(super) struct Stored {
+    pub(super) bytes: Vec<u8>,
+    /// When it was last written, since the start.
+    pub(super) written: Duration,
+}
+
+/// The files of a simulated disk, by path.
+#[derive(Default)]
+pub(super) struct Disk {
+    pub(super) files: BTreeMap<String, Stored>,
+}
+
+/// The error text of a file that is not there, as the operating system
+/// words it.
+pub(super) const NO_SUCH_FILE: &str = "No such file or directory (os error 2)";
+
+impl Disk {
+    pub(super) fn look(&self, path: &str) -> Result<Look, String> {
+        let file = self
+            .files
+            .get(path)
+            .ok_or_else(|| NO_SUCH_FILE.to_owned())?;
+        Ok(Look {
+            modified: Some(SystemTime::UNIX_EPOCH + file.written),
+            length: file.bytes.len() as u64,
+        })
+    }
+
+    pub(super) fn has(&self, path: &str) -> bool {
+        self.files.contains_key(path)
+    }
+
+    pub(super) fn read(&self, path: &str) -> Result<String, String> {
+        let file = self
+            .files
+            .get(path)
+            .ok_or_else(|| NO_SUCH_FILE.to_owned())?;
+        Ok(String::from_utf8_lossy(&file.bytes).into_owned())
+    }
+
+    pub(super) fn bytes(&self, path: &str) -> Result<Vec<u8>, String> {
+        let file = self
+            .files
+            .get(path)
+            .ok_or_else(|| NO_SUCH_FILE.to_owned())?;
+        Ok(file.bytes.clone())
+    }
+}
+
+/// What happens at a time of the script.
+pub(super) enum Act {
+    /// These bytes are typed.
+    Keys(Vec<u8>),
+    /// A file is written, which makes it newer.
+    Write(String, String),
+    /// A file is removed.
+    Remove(String),
+    /// A file is moved over another, as an editor saves.
+    Rename(String, String),
+    /// The window is resized.
+    Resize(u16, u16),
+}
+
+/// What the script and the virtual world share with the reload and the
+/// terminal: the disk, the clock and the images on their way.
+pub(super) struct World {
+    pub(super) start: Instant,
+    pub(super) elapsed: Cell<Duration>,
+    pub(super) disk: RefCell<Disk>,
+    /// The images on their way: when each comes, and as what.
+    pub(super) coming: RefCell<Vec<Coming>>,
+    /// What each load that starts comes to, as the script says.
+    pub(super) loading: RefCell<Script>,
+    /// What was written to the terminal: the screen and standard output
+    /// are one stream, as they are on a terminal. Each write borrows it
+    /// for that call only, as the route holds two handles to it at once.
+    pub(super) out: RefCell<Vec<u8>>,
+    /// Each file opened for reading, by its path, with how much had been
+    /// written to the terminal when it was opened.
+    pub(super) opened: RefCell<Vec<(String, usize)>>,
+    /// Each image file that a load started to read, with the directory its
+    /// relative path is read from.
+    pub(super) fetched: RefCell<Vec<(String, PathBuf)>>,
+    /// What each frame showed, as the scene meant it.
+    pub(super) seen: RefCell<Vec<Seen>>,
+    /// What was written to standard error. Behind a lock and not a
+    /// `RefCell`: the platform's standard error is `Send`.
+    pub(super) err: Arc<Mutex<Vec<u8>>>,
+    /// The window's size now.
+    pub(super) size: Cell<WindowSize>,
+    /// How long each read of keys was asked to wait.
+    pub(super) waits: RefCell<Vec<Duration>>,
+    /// When the screen was left, on the real clock.
+    pub(super) left: Cell<Option<Instant>>,
+    /// How much had been written to standard error when the screen was
+    /// left.
+    pub(super) told_before_leaving: Cell<Option<usize>>,
+}
+
+impl World {
+    /// A world with `disk`, in a window of `columns` × `rows` cells.
+    pub(super) fn new(disk: Disk, columns: u16, rows: u16) -> Self {
+        World {
+            start: Instant::now(),
+            elapsed: Cell::new(Duration::ZERO),
+            disk: RefCell::new(disk),
+            coming: RefCell::new(Vec::new()),
+            loading: RefCell::new(Script::new()),
+            out: RefCell::new(Vec::new()),
+            seen: RefCell::new(Vec::new()),
+            opened: RefCell::new(Vec::new()),
+            fetched: RefCell::new(Vec::new()),
+            err: Arc::default(),
+            size: Cell::new(WindowSize {
+                columns,
+                rows,
+                width: 0,
+                height: 0,
+            }),
+            waits: RefCell::new(Vec::new()),
+            left: Cell::new(None),
+            told_before_leaving: Cell::new(None),
+        }
+    }
+
+    /// The clock moves on to `at`, if that is later, and the images due by
+    /// then come.
+    pub(super) fn arrive(&self, at: Duration) {
+        self.elapsed.set(self.elapsed.get().max(at));
+        let due: Vec<Coming> = {
+            let mut coming = self.coming.borrow_mut();
+            let (due, later) = std::mem::take(&mut *coming)
+                .into_iter()
+                .partition(|coming| coming.at <= at);
+            *coming = later;
+            due
+        };
+        for coming in due {
+            coming.arrival.come(coming.image);
+        }
+    }
+
+    /// Lets the clock run for `most` or until an image comes, which it
+    /// does as it passes its time.
+    pub(super) fn pass(&self, most: Duration) {
+        let end = self.elapsed.get() + most;
+        let next = (self.coming.borrow().iter()).map(|coming| coming.at).min();
+        match next.filter(|at| *at <= end) {
+            Some(at) => self.arrive(at),
+            None => self.elapsed.set(end),
+        }
+    }
+
+    /// What a run came to.
+    pub(super) fn ran(&self, reloads: usize, result: Option<Result<(), Failure>>) -> Ran {
+        let text = |bytes: Vec<u8>| String::from_utf8(bytes).expect("kiri writes UTF-8");
+        let before_leaving = self.told_before_leaving.get();
+        Ran {
+            out: text(self.out.take()),
+            seen: self.seen.take(),
+            err: text(std::mem::take(
+                &mut *self.err.lock().expect("no panic holds it"),
+            )),
+            opened: self.opened.take(),
+            fetched: self.fetched.take(),
+            waits: self.waits.take(),
+            elapsed: self.elapsed.get(),
+            reloads,
+            result,
+            before_leaving,
+        }
+    }
+}
+
+pub(super) struct Coming {
+    pub(super) at: Duration,
+    pub(super) arrival: crate::load::testing::Arrival,
+    pub(super) image: Result<Source, ImageError>,
+}
+
+/// What the script says a load of an image comes to, one for each time the
+/// image starts loading: after how long, and as what.
+pub(super) type Script = HashMap<ImageKey, VecDeque<(Duration, Result<Source, ImageError>)>>;
+
+/// Runs the loads as the script says: each comes on the virtual clock, in
+/// [`World::coming`], and one the script says nothing of never comes. The
+/// script is by the url of an image, whatever the document it is in.
+pub(super) struct SimRunner {
+    pub(super) world: Rc<World>,
+}
+
+impl std::fmt::Debug for SimRunner {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SimRunner").finish_non_exhaustive()
+    }
+}
+
+impl Runner for SimRunner {
+    fn run(&mut self, jobs: Vec<Queued>, done: &std::sync::mpsc::Sender<Done>) {
+        for queued in jobs {
+            if let Some((url, base)) = queued.fetches() {
+                let fetched = (url.to_owned(), base.to_path_buf());
+                self.world.fetched.borrow_mut().push(fetched);
+            }
+            let key = queued.key().clone().in_document(0);
+            let next =
+                (self.world.loading.borrow_mut().get_mut(&key)).and_then(VecDeque::pop_front);
+            let Some((after, image)) = next else {
+                continue;
+            };
+            let at = self.world.elapsed.get() + after;
+            let arrival = queued.arrival(done);
+            self.world
+                .coming
+                .borrow_mut()
+                .push(Coming { at, arrival, image });
+        }
+    }
+
+    fn prefer(&mut self, _: HashMap<ImageKey, usize>) {}
+
+    /// No program draws.
+    fn wait(&self, _: Duration) -> bool {
+        true
+    }
+}

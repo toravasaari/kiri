@@ -1,0 +1,115 @@
+//! What a run of the simulated frontend left behind, [`Ran`], and the plain text of its output.
+
+use crate::frontend::Failure;
+use crate::present::seen::Seen;
+use crate::typeset::model::Document;
+use std::path::PathBuf;
+use std::time::Duration;
+
+pub(super) fn parse(text: &str) -> Document {
+    crate::typeset::parse::parse(text)
+}
+
+/// What a run of the pager, or of kiri, did.
+pub(crate) struct Ran {
+    /// Everything it wrote to the terminal, the screen and standard output.
+    pub(crate) out: String,
+    /// The screen each frame showed, as the scene meant it: one for each of
+    /// [`Ran::frames`].
+    pub(super) seen: Vec<Seen>,
+    /// Everything it wrote to standard error.
+    pub(crate) err: String,
+    /// Each file opened for reading, with how many bytes had been written
+    /// to the terminal when it was opened.
+    pub(crate) opened: Vec<(String, usize)>,
+    /// Each image file that a load started to read, with the directory its
+    /// relative path is read from.
+    pub(crate) fetched: Vec<(String, PathBuf)>,
+    /// How long each read of keys was asked to wait.
+    pub(crate) waits: Vec<Duration>,
+    /// The time on the virtual clock when the pager quit.
+    pub(crate) elapsed: Duration,
+    /// How many times the pager read the document again. Always 0 after
+    /// [`Sim::kiri`], whose reloads read the disk through `PlatformFiles`.
+    pub(crate) reloads: usize,
+    /// How kiri ended, after [`Sim::kiri`]; `None` for [`Sim::run`].
+    pub(crate) result: Option<Result<(), Failure>>,
+    /// How much of `err` was written before the pager left its screen;
+    /// `None` when it never opened.
+    pub(super) before_leaving: Option<usize>,
+}
+
+impl Ran {
+    /// Asserts that nothing was written to standard error, and gives the
+    /// run back. A test that expects a warning reads `err` instead.
+    #[track_caller]
+    pub(crate) fn quiet(self) -> Self {
+        assert_eq!(self.err, "", "standard error is not empty");
+        self
+    }
+
+    /// What was told on standard error while the pager showed or before
+    /// it opened: all of `err` when it never opened.
+    pub(crate) fn told_before_the_pager_left(&self) -> &str {
+        &self.err[..self.before_leaving.unwrap_or(self.err.len())]
+    }
+
+    /// What was told on standard error once the pager had left its screen,
+    /// where it stays on the terminal; nothing when it never opened.
+    pub(crate) fn told_after_the_pager_left(&self) -> &str {
+        &self.err[self.before_leaving.unwrap_or(self.err.len())..]
+    }
+
+    /// The frames drawn, each from the start of its synchronized update to
+    /// the next one, as text with its escape sequences.
+    pub(crate) fn frames(&self) -> Vec<&str> {
+        self.out.split("\x1b[?2026h").skip(1).collect()
+    }
+
+    /// The screen each frame showed, as the scene meant it: text with an
+    /// image as a marker and the styles of the cells, one for each of
+    /// [`Ran::frames`].
+    pub(crate) fn shown(&self) -> &[Seen] {
+        assert_eq!(self.seen.len(), self.frames().len(), "a screen a frame");
+        &self.seen
+    }
+
+    /// The frames drawn, without their escape sequences. Cursor moves
+    /// are gone with them, so the rows run together: use it to tell
+    /// whether something is shown, not where.
+    pub(crate) fn texts(&self) -> Vec<String> {
+        self.frames().into_iter().map(plain).collect()
+    }
+}
+
+/// `text` without its escape sequences: a CSI sequence ends at its final
+/// byte, and an OSC, DCS, APC, SOS or PM string at BEL or the string
+/// terminator, with everything in it.
+pub(crate) fn plain(text: &str) -> String {
+    let mut plain = String::new();
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c != '\x1b' {
+            plain.push(c);
+            continue;
+        }
+        match chars.next() {
+            Some('[') => {
+                for c in chars.by_ref() {
+                    if ('\u{40}'..='\u{7e}').contains(&c) {
+                        break;
+                    }
+                }
+            }
+            Some(']' | 'P' | '_' | 'X' | '^') => {
+                while let Some(c) = chars.next() {
+                    if c == '\x07' || c == '\x1b' && chars.next_if_eq(&'\\').is_some() {
+                        break;
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    plain
+}

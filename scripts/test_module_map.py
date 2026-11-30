@@ -150,7 +150,7 @@ class Check(unittest.TestCase):
         "term/pty.rs",
         "present/keys/props.rs",
         "typeset/parity.rs",
-        "frontend/sim.rs",
+        "frontend/sim/script.rs",
         "session/sidebar/tests_coloured.rs",
     ]
     ROW = [
