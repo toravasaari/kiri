@@ -18,7 +18,7 @@ use crate::session::areas::{self, Areas, Role, Route};
 use crate::session::commands::Topic;
 use crate::session::commands::{self, Action};
 use crate::session::deck::{Card, Deck, Routed, Sheet};
-use crate::session::document::{Changed, DocumentState, Jump, Next, Polls, Preview, Went};
+use crate::session::document::{Changed, DocumentState, Jump, Next, Preview, Went};
 use crate::session::edition::{self, Edition, Held, Moves};
 use crate::session::fade::{
     FADE, FADE_OUT, Fade, HIGHLIGHT_FADE, HIGHLIGHT_STAY, STAY, WARNING_STAY,
@@ -28,6 +28,7 @@ use crate::session::frame::Layout;
 use crate::session::history::{Ahead, Back, History};
 use crate::session::links::{Kind, Links};
 use crate::session::panels::{Help, Pressed};
+use crate::session::polls::Polls;
 use crate::session::prompt::Prompt;
 use crate::session::reveal::{Seen, Show, reveal};
 use crate::session::search::Search;
@@ -95,6 +96,8 @@ pub(crate) struct State {
     pub(crate) told: Option<Told>,
     /// Following the documents as they change.
     pub(crate) follow: Follow,
+    /// What the looks at the session's watches have seen.
+    pub(crate) polls: Polls,
     /// Where the focus is, as the terminal last told.
     pub(crate) focus: Focus,
     /// The docked area that takes keys when no card of the deck does.
@@ -268,6 +271,7 @@ impl State {
             ahead: Vec::new(),
             told: None,
             follow: Follow::default(),
+            polls: Polls::default(),
             focus: Focus::Unknown,
             key_area: Role::Document,
             sidebar: Sidebar::default(),
@@ -1250,7 +1254,7 @@ impl State {
             settings::Follow::On => settings::Follow::Auto,
             settings::Follow::Auto => settings::Follow::Off,
         };
-        doc!(self).polls = Polls::default();
+        self.polls.clear();
     }
 
     /// Offers `key` to the deck, then to the focused area: what is left of

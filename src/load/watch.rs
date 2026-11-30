@@ -123,10 +123,10 @@ impl Watcher {
             let due = (self.looked.get(&watch.what))
                 .is_none_or(|at| now.saturating_duration_since(*at) >= watch.every);
             if due {
-                self.looked.insert(watch.what, now);
+                self.looked.insert(watch.what.clone(), now);
                 let change = Change::between(watch.since, look(&watch.path));
                 found.push(Looked {
-                    what: watch.what,
+                    what: watch.what.clone(),
                     change,
                 });
             }
@@ -245,9 +245,15 @@ mod tests {
         watcher.due(&watches[..1], start, finds_one(&mut calls));
         // `b.md` joins 60 ms later, and is due at once while `a.md` is not.
         let looked = watcher.due(&watches, start + ms(60), finds_one(&mut calls));
-        assert_eq!(looked.iter().map(|l| l.what).collect::<Vec<_>>(), [b]);
+        assert_eq!(
+            looked.iter().map(|l| l.what.clone()).collect::<Vec<_>>(),
+            [b]
+        );
         let looked = watcher.due(&watches, start + ms(100), finds_one(&mut calls));
-        assert_eq!(looked.iter().map(|l| l.what).collect::<Vec<_>>(), [a]);
+        assert_eq!(
+            looked.iter().map(|l| l.what.clone()).collect::<Vec<_>>(),
+            [a]
+        );
     }
 
     #[test]
