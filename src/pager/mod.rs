@@ -28,8 +28,9 @@
 //! reading mode turns on or off, or the cells change. `Origin::want` gives
 //! them to `Loads::want` after each layout, in the order `loading::wanted`
 //! and `loading::nearest` say, and at each poll to tell the order again.
-//! `carry` answers `Effect::PollWatches` by asking the session for its
-//! watches and the `Watcher` in `Origin` for the looks that are due.
+//! `carry` answers `Effect::PollWatches` with `watching::poll`, which asks
+//! the session for its watches and the `Watcher` in `Origin` for the looks
+//! that are due.
 //!
 //! `Effect::Reload` ends a layout: `Driver::round` builds the `Reread` job
 //! from the session and `Tools::reread` runs it at once through
@@ -850,13 +851,7 @@ fn carry(
             let bytes = terminal.read(pager.wait(writer.has_bands()))?;
             return Ok(Some(Msg::Input(bytes, terminal.now())));
         }
-        Effect::PollWatches => {
-            let view = pager.state.document().view;
-            let watches = session.watches(view, pager.state.follow.on());
-            let files = source.files.as_deref_mut().expect("files to poll");
-            let looks = (source.watcher).due(&watches, pager.now(), |path| files.look(path));
-            return Ok(Some(Msg::Changed(looks)));
-        }
+        Effect::PollWatches => return Ok(Some(watching::poll(pager, source, session))),
         Effect::PollLoads => {
             // Held or loading, whatever is planned: only the order moves.
             if !source.loads.is_empty() {
@@ -927,3 +922,4 @@ mod idle;
 mod layouts;
 #[cfg(test)]
 mod tests;
+mod watching;
