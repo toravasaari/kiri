@@ -8,6 +8,7 @@ use super::{fresh, long};
 use crate::frontend::Failure;
 use crate::frontend::sim::{Ran, Sim, plain};
 use crate::session::settings::Paging;
+use crate::typeset::caps::Capabilities;
 
 /// A window of 40 × 5 with `long.md` on its disk.
 fn on_long() -> Sim {
@@ -222,4 +223,28 @@ fn a_front_matter_warning_is_told_at_its_place_when_the_files_fit() {
             .unwrap_or_else(|| panic!("{part}: {seen:?}"));
         rest = &rest[at + part.len()..];
     }
+}
+
+#[test]
+fn one_image_left_by_a_broken_configuration_is_paged_as_a_file_alone() {
+    let icon = include_bytes!("../../../tests/fixtures/images/icon.png");
+    let ran = Sim::new(40, 5)
+        .caps(Capabilities::kitty(40))
+        .file("a.md", "Alpha\n")
+        .file_of("pic.png", icon)
+        .settings_fail("config.toml: expected a value")
+        .settings(|settings| settings.paging = Paging::Always)
+        .keys(10, "q")
+        .kiri(&["a.md", "pic.png"]);
+    assert!(
+        matches!(ran.result, Some(Err(Failure::Told))),
+        "{:?}",
+        ran.result
+    );
+    assert!(ran.err.contains("config.toml"), "{:?}", ran.err);
+    // As a document on its own: named by the status line, without its place
+    // among files.
+    let first = &ran.texts()[0];
+    assert!(first.contains(" pic.png "), "{first:?}");
+    assert!(!first.contains("1/1"), "{first:?}");
 }
