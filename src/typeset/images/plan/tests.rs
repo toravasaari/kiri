@@ -143,6 +143,53 @@ fn an_image_in_a_details_summary_is_wanted_only_when_asked_for() {
     assert_eq!(urls(true), ["s.png", "i.png"]);
 }
 
+#[test]
+fn an_image_in_a_term_is_wanted_when_images_in_text_are_asked_for_and_never_as_a_lone_one() {
+    use crate::typeset::model::{DefinitionList, Image, ListItem};
+    let image = |url: &str| {
+        Inline::Image(Image {
+            url: url.into(),
+            alt: vec![Inline::Text("t".into())],
+            width: None,
+            height: None,
+        })
+    };
+    let item = |term: Vec<Inline>, definition: Vec<Inline>| ListItem {
+        checked: None,
+        blocks: vec![Block::Term(term), Block::Paragraph(definition)],
+    };
+    // A term that is only an image is not a lone picture; one in the middle
+    // of a term is an image in text.
+    let document = Document::new(vec![Block::DefinitionList(DefinitionList {
+        tight: true,
+        items: vec![
+            item(vec![image("only.png")], vec![Inline::Text("d".into())]),
+            item(
+                vec![Inline::Text("a ".into()), image("mid.png")],
+                vec![image("lone.png")],
+            ),
+        ],
+    })]);
+    let urls = |inline_images| {
+        let parts = [Part {
+            document: &document,
+            number: 0,
+            base: Path::new(""),
+            by_line: true,
+            inline_images,
+        }];
+        let (wanted, _) = plan(&parts, &NoRenderer, &Looks::default(), None);
+        let urls: Vec<String> = (wanted.iter())
+            .map(|(_, image)| image.key(&Looks::default()).to_string())
+            .collect();
+        urls
+    };
+    // The definition's lone image is wanted in both; the terms' only when
+    // images in text are.
+    assert_eq!(urls(false), ["lone.png"]);
+    assert_eq!(urls(true), ["only.png", "mid.png", "lone.png"]);
+}
+
 /// Draws math, and nothing is drawn by it here.
 struct Math;
 

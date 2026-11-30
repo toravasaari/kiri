@@ -103,6 +103,24 @@ fn the_slots_of_a_quote_with_lists_in_it_tell_depth_numbering_and_boxes() {
     );
 }
 
+#[test]
+fn a_definition_list_has_no_slot_and_a_list_in_a_definition_keeps_the_depth_around_it() {
+    let inner = list(None, vec![item(None, vec![Block::Paragraph(text("in"))])]);
+    let definitions = Block::DefinitionList(crate::typeset::model::DefinitionList {
+        tight: true,
+        items: vec![item(None, vec![Block::Term(text("t")), inner.clone()])],
+    });
+    let slot = |depth| Slot {
+        depth,
+        numbered: false,
+        checked: None,
+    };
+    assert_eq!(slots(&definitions), [slot(0)]);
+    // In a list item the depth is that of the item's blocks, one down.
+    let outer = list(None, vec![item(None, vec![definitions])]);
+    assert_eq!(slots(&outer), [slot(0), slot(1)]);
+}
+
 /// What each layout says of each block of each document, in each
 /// setup that matters to it, as a difference where they do not agree.
 struct Found {

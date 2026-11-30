@@ -220,7 +220,7 @@ impl Cursor {
 /// numbered by their grid, not here.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Part {
-    /// The inlines of a heading or a paragraph.
+    /// The inlines of a heading, a paragraph or a term.
     Content,
     /// The summary of a `<details>`.
     Summary,
@@ -235,7 +235,7 @@ pub enum Part {
 /// has no such text.
 pub fn number(block: &Block, part: Part) -> Option<usize> {
     let has = match block {
-        Block::Heading { .. } | Block::Paragraph(_) => part == Part::Content,
+        Block::Heading { .. } | Block::Paragraph(_) | Block::Term(_) => part == Part::Content,
         Block::Details { .. } => part == Part::Summary,
         Block::CodeBlock { .. } | Block::Html(_) => part == Part::Source,
         Block::Alert { title, .. } => part == Part::Title && title.is_some(),
@@ -248,6 +248,7 @@ pub fn number(block: &Block, part: Part) -> Option<usize> {
         | Block::BlockQuote(_)
         | Block::Centered(_)
         | Block::List(_)
+        | Block::DefinitionList(_)
         | Block::ThematicBreak
         | Block::Note(_)
         | Block::Error(_)
@@ -304,7 +305,7 @@ pub fn pieces_with(
         });
     };
     match block {
-        Block::Heading { content, .. } | Block::Paragraph(content) => {
+        Block::Heading { content, .. } | Block::Paragraph(content) | Block::Term(content) => {
             own(&pieces, Part::Content);
             inlines(&mut pieces, Before::Line, content);
         }
@@ -351,6 +352,7 @@ pub fn pieces_with(
         | Block::BlockQuote(_)
         | Block::Centered(_)
         | Block::List(_)
+        | Block::DefinitionList(_)
         | Block::ThematicBreak
         | Block::Note(_)
         | Block::Error(_)

@@ -1,5 +1,5 @@
 use super::*;
-use crate::typeset::model::{Alignment, Table};
+use crate::typeset::model::{Alignment, DefinitionList, Inline, ListItem, Table};
 use crate::typeset::parse::{code, parse};
 
 /// The texts of the first block of `source`, as `before text` strings,
@@ -637,4 +637,71 @@ fn a_cursor_takes_and_skips_in_order_and_may_be_off() {
     assert_eq!(cursor.take(0), 7..7);
     assert_eq!(cursor.take(2), 7..9);
     assert_eq!(Cursor::off().text(), None);
+}
+
+fn plain(text: &str) -> Vec<Inline> {
+    vec![Inline::Text(text.into())]
+}
+
+/// A definition list of the given entries, each a term and its definitions,
+/// as the reader makes it: the term is the first block of its item.
+fn definitions(entries: &[(&str, &[&str])]) -> Block {
+    let items = (entries.iter())
+        .map(|(term, definitions)| {
+            let mut blocks = vec![Block::Term(plain(term))];
+            blocks.extend(definitions.iter().map(|text| Block::Paragraph(plain(text))));
+            ListItem {
+                checked: None,
+                blocks,
+            }
+        })
+        .collect();
+    Block::DefinitionList(DefinitionList { tight: true, items })
+}
+
+#[test]
+fn the_texts_of_a_definition_list_are_its_terms_and_definitions_and_an_empty_term_keeps_its_text() {
+    let list = definitions(&[
+        ("one", &["def one", "more"]),
+        ("", &["def"]),
+        ("three", &[]),
+    ]);
+    let document = Document::new(vec![list]);
+    let texts: Vec<(Vec<usize>, Vec<String>)> = (document.blocks().into_iter())
+        .map(|(at, block)| {
+            let own = pieces(block).iter().map(|p| p.text.to_string()).collect();
+            (at, own)
+        })
+        .filter(|(_, own): &(_, Vec<String>)| !own.is_empty())
+        .collect();
+    let at = |path: &[usize], text: &str| (path.to_vec(), vec![text.to_string()]);
+    assert_eq!(
+        texts,
+        [
+            at(&[0, 0, 0], "one"),
+            at(&[0, 0, 1], "def one"),
+            at(&[0, 0, 2], "more"),
+            at(&[0, 1, 0], ""),
+            at(&[0, 1, 1], "def"),
+            at(&[0, 2, 0], "three"),
+        ]
+    );
+    // The list itself has none, and a term's one text is its content.
+    assert!(pieces(&document.blocks[0]).is_empty());
+    assert_eq!(number(&Block::Term(Vec::new()), Part::Content), Some(0));
+    assert_eq!(number(&document.blocks[0], Part::Content), None);
+}
+
+#[test]
+fn the_text_from_a_term_to_its_definition_holds_neither_the_next_term_nor_its_definition() {
+    let list = definitions(&[("one", &["def one"]), ("two", &["def two"])]);
+    let text = DocumentText::new(&[Document::new(vec![list])]);
+    // Paths: the list [0]; its first item's term [0, 0, 0] and definition
+    // [0, 0, 1]; then the second item's [0, 1, 0] and [0, 1, 1].
+    let first = Pos::block(0, &[0, 0, 0])..Pos::end(0, &[0, 0, 1]);
+    let copied = text.text(&first);
+    assert_eq!(copied, "one\ndef one");
+    assert!(!copied.contains("two"), "{copied:?}");
+    let all = Pos::block(0, &[0])..Pos::end(0, &[0]);
+    assert_eq!(text.text(&all), "one\ndef one\ntwo\ndef two");
 }

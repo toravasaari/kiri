@@ -16,7 +16,7 @@ use crate::typeset::images::heading::{HeadingWord, heading_words};
 use crate::typeset::images::key::ImageKey;
 use crate::typeset::images::options::{Looks, Part};
 use crate::typeset::images::store::Images;
-use crate::typeset::model::{Block, Document, Inline, SourceMap};
+use crate::typeset::model::{Block, DefinitionList, Document, Inline, List, SourceMap};
 
 /// The outcome of loading an image.
 pub(crate) type Outcome = Result<Source, ImageError>;
@@ -183,14 +183,17 @@ fn collect_blocks<'a>(
             Block::BlockQuote(blocks) | Block::Alert { blocks, .. } => {
                 collect_blocks(blocks, (places, path), renderer, (None, inline), wanted)
             }
-            Block::List(list) => {
-                for (number, item) in list.items.iter().enumerate() {
+            // A definition does not raise the depth of the lists in it; its
+            // term is never a lone image.
+            Block::List(List { items, .. }) | Block::DefinitionList(DefinitionList { items, .. }) => {
+                for (number, item) in items.iter().enumerate() {
                     path.push(number);
                     let inside = (places, &mut *path);
                     collect_blocks(&item.blocks, inside, renderer, (None, inline), wanted);
                     path.pop();
                 }
             }
+            Block::Term(content) if inline => inline_images(content, renderer, wanted),
             Block::CodeBlock {
                 language: Some(language),
                 code,
@@ -219,6 +222,7 @@ fn collect_blocks<'a>(
             }
             Block::FrontMatter(_)
             | Block::Heading { .. }
+            | Block::Term(_)
             | Block::Table(_)
             | Block::CodeBlock { .. }
             | Block::ThematicBreak

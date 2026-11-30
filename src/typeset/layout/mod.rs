@@ -21,6 +21,7 @@ pub mod table;
 
 mod centred;
 mod code;
+mod definition;
 mod embed;
 mod front_matter;
 mod header;
@@ -661,6 +662,8 @@ impl Layout<'_> {
             Block::BlockQuote(blocks) => self.quote(blocks, width, context),
             Block::Alert { .. } => self.alert(block, width, context),
             Block::List(list) => self.list(list, width, context),
+            Block::DefinitionList(list) => self.definition_list(list, width, context),
+            Block::Term(content) => self.term(block, content, width),
             Block::Details { summary, blocks } => {
                 let mut lines = self.summary(summary, text::number(block, Part::Summary), width);
                 append_block(
@@ -762,18 +765,29 @@ impl Layout<'_> {
         if let Some(lines) = self.image_block(content, width) {
             return lines;
         }
+        let mut lines = self.inline_paragraph(content, style, width);
+        if let Some(lone) = Inline::lone_image(content) {
+            let key = ImageKey::from(lone.url.as_str()).in_document(self.keys);
+            self.loading_band(&key, width, &mut lines);
+        }
+        lines
+    }
+
+    /// `content` as text wrapped to `width`, with no step for a lone image
+    /// to be drawn as a picture.
+    pub(super) fn inline_paragraph(
+        &self,
+        content: &[Inline],
+        style: &Style,
+        width: usize,
+    ) -> Vec<Line> {
         let mut spans = Vec::new();
         let drawing = Layout {
             embed_width: Some(width),
             ..*self
         };
         drawing.inlines(content, style, &mut spans);
-        let mut lines = embed::lines(self, &spans, width);
-        if let Some(lone) = Inline::lone_image(content) {
-            let key = ImageKey::from(lone.url.as_str()).in_document(self.keys);
-            self.loading_band(&key, width, &mut lines);
-        }
-        lines
+        embed::lines(self, &spans, width)
     }
 
     /// A code block drawn as a diagram, when it was.

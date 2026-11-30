@@ -92,6 +92,7 @@ Document model to styled lines of a fixed width. Tests: `summary.rs`, `tests.rs`
 |---|---|
 | [`centred.rs`](../src/typeset/layout/centred.rs) | A centred wrapper such as `<p align="center">` in the cell layout: its paragraphs, headings and pictures centred in its room. |
 | [`code.rs`](../src/typeset/layout/code.rs) | Code blocks and the colours code takes from its highlighting theme. |
+| [`definition.rs`](../src/typeset/layout/definition.rs) | Definition lists. |
 | [`embed.rs`](../src/typeset/layout/embed.rs) | Images and formulas inside running text: made into spans that are the cells of an image, and placed in the lines the wrapper made of them. |
 | [`front_matter.rs`](../src/typeset/layout/front_matter.rs) | Front matter, as a table of its keys and values or as a code block. |
 | [`header.rs`](../src/typeset/layout/header.rs) | The header of a file among several: its rows, and the one row of it that stays at the top of the pager when the rows are scrolled past. |
@@ -120,6 +121,7 @@ Markdown source to document model, through comrak's syntax tree. Tests: `inline_
 | File | What it does |
 |---|---|
 | [`csv.rs`](../src/typeset/parse/csv.rs) | CSV and TSV source to document model: one table, the first row as its header, as GitHub shows such a file. Tests: `grown.rs`, `props.rs`, `tests.rs`. |
+| [`definitions.rs`](../src/typeset/parse/definitions.rs) | Definition lists in Markdown, as comrak's `description_lists` reads them: `Term` over one or more `: definition` lines. |
 | [`footnotes.rs`](../src/typeset/parse/footnotes.rs) | Footnotes: a reference in the text and the notes after the document, built from the anchors, links and lists that the document model already has. Tests: `tests.rs`. |
 | [`front_matter.rs`](../src/typeset/parse/front_matter.rs) | Front matter: a block of metadata at the very start of a file, between two delimiter lines, as Jekyll, Hugo and GitLab read it. Tests: `tests.rs`. |
 | [`html.rs`](../src/typeset/parse/html.rs) | The HTML in Markdown: its tokens, attributes and entities, and the tree and the table by which kiri reads it. Tests: `tests.rs`. |
@@ -166,6 +168,7 @@ Reading mode: the document's text laid out in a proportional font and drawn as p
 |---|---|
 | [`centred.rs`](../src/typeset/reading/page/centred.rs) | A centred wrapper such as `<p align="center">` in reading mode's page: its paragraphs, headings and pictures centred in its room. |
 | [`code.rs`](../src/typeset/reading/page/code.rs) | Code blocks and diagrams in reading mode's page, and the bands that a long one is cut into. |
+| [`definition.rs`](../src/typeset/reading/page/definition.rs) | Definition lists in reading mode's page: a term in bold, and its definitions indented as a list's items are. |
 | [`details.rs`](../src/typeset/reading/page/details.rs) | `<details>` blocks and their summary in reading mode's page: the summary, and the blocks under it. |
 | [`front_matter.rs`](../src/typeset/reading/page/front_matter.rs) | Front matter in reading mode's page: its keys and values as a grid, with the source in a code block when it is shown as source. |
 | [`heading.rs`](../src/typeset/reading/page/heading.rs) | Headings in reading mode's page: their text in the heading's size and colour, with a rule below the first two levels. |
