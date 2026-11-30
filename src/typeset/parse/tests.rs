@@ -1784,11 +1784,17 @@ fn the_fixture_of_definition_lists_is_read_as_definition_lists_and_the_colons_in
         .filter(|block| matches!(block, Block::DefinitionList(_)))
         .collect();
     // Apple; Bean and Sweet pea; Fruit; the marked-up term; the quoted one;
-    // the one in a list item.
-    assert_eq!(lists.len(), 6, "{lists:#?}");
+    // the one in a list item; Cherry and Plum, whose list is loose.
+    assert_eq!(lists.len(), 7, "{lists:#?}");
     let Block::DefinitionList(beans) = lists[1] else {
         unreachable!()
     };
+    assert!(beans.tight);
+    let Block::DefinitionList(cherries) = lists[6] else {
+        unreachable!()
+    };
+    assert_eq!(cherries.items.len(), 2, "{cherries:#?}");
+    assert!(!cherries.tight);
     // The second definition of Bean is in its item, and the term of two
     // lines is one term.
     assert_eq!(beans.items.len(), 2, "{beans:#?}");

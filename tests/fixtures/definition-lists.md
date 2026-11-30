@@ -46,6 +46,16 @@ A definition list in a list item:
   Inner term
   : Inner definition.
 
+A loose list, with a blank line between each term and its definition:
+
+Cherry
+
+: A small stone fruit.
+
+Plum
+
+: A stone fruit that is purple.
+
 Colons in text that make no definition list: a: b, and the time 10:30.
 
 ## A heading
