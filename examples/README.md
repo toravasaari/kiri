@@ -108,6 +108,9 @@ Above, a thematic break across the window.
 1. A numbered item
 2. Another one
 
+Apple
+: A fruit with a red or green skin.
+
 ## Block quotes
 
 > A quote has a bar down its left edge.
@@ -204,9 +207,9 @@ The content is *Markdown*.
 
 </details>
 
-A list of three items with a nested one, and a table of a header row and
-two rows with a picture in one cell, both written in HTML and drawn as
-their Markdown forms are:
+A list of three items with a nested one, a definition list, and a table of
+a header row and two rows with a picture in one cell, all written in HTML and
+drawn as their Markdown forms are:
 
 <ul>
   <li>Salt</li>
@@ -215,6 +218,11 @@ their Markdown forms are:
   </li>
   <li>Water</li>
 </ul>
+
+<dl>
+  <dt>Salt</dt>
+  <dd>Sodium chloride.</dd>
+</dl>
 
 <table>
   <tr><th>Name</th><th>Picture</th></tr>
