@@ -10,7 +10,8 @@
 use std::path::Path;
 
 use super::environment::{Environment, directory};
-use super::registry::{Choices, Config, Options, Settings, choose};
+use super::file::Reader;
+use super::registry::{Choices, Config, Options, Settings, choose, choose_with};
 use super::types::{Env, Origin, Setting, ThemeSource, Value, is_name};
 use crate::typeset::diagnostic::{Code, Diagnostic};
 use crate::typeset::theme::{Paper, Theme};
@@ -19,14 +20,14 @@ use crate::typeset::theme::{Paper, Theme};
 /// `.toml` ending, which is `NAME.toml` in the themes directory, or else
 /// the built-in paper theme `light` or `dark`, and else `Unknown`. A value
 /// with a path separator or a `.toml` ending is a path.
-fn theme_value(value: &Path, env: &Environment) -> ThemeSource {
+fn theme_value(value: &Path, env: &Environment, reader: &Reader) -> ThemeSource {
     let name = value.to_str().filter(|_| is_name(value));
     let Some(name) = name else {
         return ThemeSource::File(value.to_owned());
     };
     let themes = directory(env).map(|dir| dir.value.join("themes"));
     let path = themes.as_ref().map(|dir| dir.join(format!("{name}.toml")));
-    if let Some(path) = path.filter(|path| path.is_file()) {
+    if let Some(path) = path.filter(|path| (reader.is_file)(path)) {
         return ThemeSource::Named {
             name: name.to_owned(),
             path,
@@ -37,9 +38,8 @@ fn theme_value(value: &Path, env: &Environment) -> ThemeSource {
         "dark" => ThemeSource::Paper(Paper::Dark),
         _ => {
             let mut names = vec!["dark".to_owned(), "light".to_owned()];
-            let files = themes.and_then(|dir| std::fs::read_dir(dir).ok());
-            for file in files.into_iter().flatten().flatten() {
-                let path = file.path();
+            let files = themes.and_then(|dir| (reader.list)(&dir).ok());
+            for path in files.into_iter().flatten() {
                 let stem = path.file_stem().and_then(|stem| stem.to_str());
                 if path.extension().is_some_and(|ext| ext == "toml")
                     && let Some(stem) = stem
@@ -71,20 +71,25 @@ pub(super) fn theme_source(
     options: &Options,
     env: &Environment,
     config: &Config,
+    reader: &Reader,
 ) -> Setting<ThemeSource> {
-    let theme = (options.theme.clone()).map(|theme| theme.map(|theme| theme_value(&theme, env)));
+    let theme =
+        (options.theme.clone()).map(|theme| theme.map(|theme| theme_value(&theme, env, reader)));
     let name = "KIRI_THEME";
     let variable = |_: &mut Vec<Diagnostic>| {
         let path = env.get(name).filter(|path| !path.is_empty())?;
-        let theme = theme_value(Path::new(path), env);
+        let theme = theme_value(Path::new(path), env, reader);
         Some(Setting::new(theme, Origin::Environment(name)))
     };
     let file = directory(env).map(|dir| dir.value.join("theme.toml"));
-    let default = match file.filter(|path| path.exists()) {
+    let default = match file.filter(|path| (reader.exists)(path)) {
         Some(path) => ThemeSource::DefaultFile(path),
         None => ThemeSource::BuiltIn,
     };
-    let file = config.theme.as_deref().map(|theme| theme_value(theme, env));
+    let file = config
+        .theme
+        .as_deref()
+        .map(|theme| theme_value(theme, env, reader));
     resolve(theme, variable, file, default, &mut Vec::new())
 }
 
@@ -143,10 +148,11 @@ pub fn settings(
     options: &Options,
     env: &Environment,
     config: &Config,
+    reader: &Reader,
 ) -> (Vec<Diagnostic>, Result<Settings, String>) {
-    let mut choices = choose(options, env, config);
+    let mut choices = choose_with(options, env, config, reader);
     let warnings = std::mem::take(&mut choices.warnings);
-    let settings = load_theme(&choices.theme.value).map(|theme| choices.with_theme(theme));
+    let settings = load_theme(&choices.theme.value, reader).map(|theme| choices.with_theme(theme));
     (warnings, settings)
 }
 
@@ -165,11 +171,11 @@ pub struct Resolved {
 }
 
 /// Resolves the settings for a run from `options`, `env` and the
-/// configuration file.
-pub fn resolve_for_run(options: &Options, env: &Environment) -> Resolved {
-    let config = super::file::load(env);
+/// configuration file, reading the disk through `reader`.
+pub fn resolve_for_run(options: &Options, env: &Environment, reader: &Reader) -> Resolved {
+    let config = super::file::load(env, reader);
     let (warnings, settings) = match &config {
-        Ok(config) => settings(options, env, config),
+        Ok(config) => settings(options, env, config, reader),
         Err(error) => (Vec::new(), Err(error.clone())),
     };
     let config = config.unwrap_or_default();
@@ -200,12 +206,12 @@ impl Choices {
     }
 }
 
-/// The theme that `source` names.
-pub fn load_theme(source: &ThemeSource) -> Result<Theme, String> {
+/// The theme that `source` names, its file read through `reader`.
+pub fn load_theme(source: &ThemeSource, reader: &Reader) -> Result<Theme, String> {
     match source {
         ThemeSource::File(path)
         | ThemeSource::DefaultFile(path)
-        | ThemeSource::Named { path, .. } => crate::load::theme::load(path),
+        | ThemeSource::Named { path, .. } => crate::load::theme::load(path, &*reader.read),
         ThemeSource::Unknown { message, .. } => Err(message.clone()),
         ThemeSource::BuiltIn => Ok(Theme::default()),
         ThemeSource::Paper(paper) => Ok(Theme::paper(*paper)),

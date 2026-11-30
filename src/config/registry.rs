@@ -24,6 +24,7 @@ use serde::Deserialize;
 use serde::de::MapAccess;
 
 use super::environment::Environment;
+use super::file::Reader;
 use super::resolve::{resolve, theme_source, variable};
 use super::types::{
     Env, File, FrontMatter, ImageMemory, Megabytes, Setting, ThemeSource, Zoom, file_value,
@@ -344,12 +345,24 @@ macro_rules! settings {
             }
         }
 
-        /// What `options`, `env` and `config` choose.
+        /// What `options`, `env` and `config` choose, without looking at
+        /// the disk: no theme file or themes directory is there.
         pub fn choose(options: &Options, env: &Environment, config: &Config) -> Choices {
+            choose_with(options, env, config, &Reader::none())
+        }
+
+        /// What `options`, `env` and `config` choose, with `reader` for
+        /// what the theme's choice looks for on the disk.
+        pub fn choose_with(
+            options: &Options,
+            env: &Environment,
+            config: &Config,
+            reader: &Reader,
+        ) -> Choices {
             let mut warnings = Vec::new();
             let w = &mut warnings;
             Choices {
-                theme: theme_source(options, env, config),
+                theme: theme_source(options, env, config, reader),
                 $($tfield: resolve(
                     options.$tfield.clone(),
                     variable(env, $tenv),

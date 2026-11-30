@@ -11,6 +11,39 @@ use crate::typeset::inputs::{FrontMatterStyle, Headings, RenderErrors, TableRows
 use crate::typeset::parse::{HtmlLevel, HtmlTags};
 use crate::typeset::theme::{Paper, Theme};
 
+/// The real disk, for the tests that put files on it.
+fn disk() -> Reader<'static> {
+    Reader {
+        read: Box::new(|path| std::fs::read_to_string(path)),
+        is_file: Box::new(|path| path.is_file()),
+        exists: Box::new(|path| path.exists()),
+        list: Box::new(|path| {
+            std::fs::read_dir(path)?
+                .map(|entry| entry.map(|entry| entry.path()))
+                .collect()
+        }),
+    }
+}
+
+/// `super::settings` on the real disk.
+fn settings(
+    options: &Options,
+    env: &Environment,
+    config: &Config,
+) -> (Vec<Diagnostic>, Result<Settings, String>) {
+    super::settings(options, env, config, &disk())
+}
+
+/// `super::load_theme` on the real disk.
+fn load_theme(source: &ThemeSource) -> Result<Theme, String> {
+    super::load_theme(source, &disk())
+}
+
+/// `super::resolve_for_run` on the real disk.
+fn resolve_for_run(options: &Options, env: &Environment) -> Resolved {
+    super::resolve_for_run(options, env, &disk())
+}
+
 fn env(home: Option<&str>, xdg: Option<&str>) -> Environment {
     Environment {
         home: home.map(OsString::from),
@@ -362,7 +395,7 @@ fn theme_source(
         theme,
         ..Options::default()
     };
-    super::theme_source(&options, env, config)
+    super::theme_source(&options, env, config, &disk())
 }
 
 fn with_theme(theme: &str) -> Config {
@@ -2225,7 +2258,7 @@ fn a_theme_name_is_a_file_in_the_themes_directory() {
             theme: flag(PathBuf::from(name), "--theme"),
             ..Options::default()
         };
-        super::theme_source(&options, &env, &Config::default())
+        super::theme_source(&options, &env, &Config::default(), &disk())
     };
     assert_eq!(
         flag("mine"),
@@ -2437,4 +2470,79 @@ fn the_markdown_keys_are_file_only_and_change_the_document_in_both_media() {
             "{field}"
         );
     }
+}
+
+#[test]
+fn a_directory_named_theme_toml_is_not_the_built_in_theme() {
+    let scratch = crate::testing::Scratch::new("theme-toml-directory");
+    let directory = scratch.join(".config/kiri/theme.toml");
+    std::fs::create_dir_all(&directory).unwrap();
+    let env = env(Some(scratch.to_str().unwrap()), None);
+    let resolved = resolve_for_run(&Options::default(), &env);
+    let (error, fallback) = resolved.settings.expect_err("the directory is no theme");
+    assert!(error.contains("theme.toml"), "{error}");
+    assert_eq!(fallback.theme, Theme::default());
+}
+
+/// A reader over a few files in memory: `files` as (path, text) and the
+/// directories `directories`, with nothing from the real disk.
+fn memory<'a>(files: &'a [(&str, &str)], directories: &'a [&str]) -> Reader<'a> {
+    let file = |path: &Path| files.iter().find(|(name, _)| Path::new(name) == path);
+    let directory = |path: &Path| directories.iter().any(|name| Path::new(name) == path);
+    Reader {
+        read: Box::new(move |path| match file(path) {
+            Some((_, text)) => Ok((*text).to_owned()),
+            None if directory(path) => Err(std::io::Error::other("Is a directory")),
+            None => Err(std::io::ErrorKind::NotFound.into()),
+        }),
+        is_file: Box::new(move |path| file(path).is_some()),
+        exists: Box::new(move |path| file(path).is_some() || directory(path)),
+        list: Box::new(move |path| {
+            let inside = |name: &&(&str, &str)| Path::new(name.0).parent() == Some(path);
+            Ok(files
+                .iter()
+                .filter(inside)
+                .map(|(name, _)| PathBuf::from(name))
+                .collect())
+        }),
+    }
+}
+
+#[test]
+fn resolving_reads_the_file_and_the_theme_through_the_reader() {
+    let env = env(Some("/h"), None);
+    let files = [
+        ("/h/.config/kiri/config.toml", "theme = \"mine\"\n"),
+        ("/h/.config/kiri/themes/mine.toml", "max_width = 77\n"),
+    ];
+    let reader = memory(&files, &[]);
+    let resolved = super::resolve_for_run(&Options::default(), &env, &reader);
+    let settings = resolved.settings.map_err(|(error, _)| error).unwrap();
+    assert!(!settings.theme.built_in);
+    assert_eq!(settings.theme.max_width, 77);
+}
+
+#[test]
+fn a_directory_named_theme_toml_in_the_reader_is_not_the_built_in_theme() {
+    let env = env(Some("/h"), None);
+    let reader = memory(&[], &["/h/.config/kiri/theme.toml"]);
+    let resolved = super::resolve_for_run(&Options::default(), &env, &reader);
+    let (error, _) = resolved.settings.expect_err("the directory is no theme");
+    assert!(error.contains("/h/.config/kiri/theme.toml"), "{error}");
+}
+
+#[test]
+fn an_unknown_theme_name_lists_the_themes_the_reader_lists() {
+    let env = env(Some("/h"), None);
+    let files = [("/h/.config/kiri/themes/mine.toml", "")];
+    let reader = memory(&files, &[]);
+    let options = Options {
+        theme: flag(PathBuf::from("minee"), "--theme"),
+        ..Options::default()
+    };
+    let source = super::theme_source(&options, &env, &Config::default(), &reader).value;
+    let ThemeSource::Unknown { message, .. } = source else {
+        panic!("{source:?}");
+    };
+    assert!(message.contains("dark, light, mine"), "{message}");
 }
