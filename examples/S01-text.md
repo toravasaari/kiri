@@ -249,7 +249,7 @@ blocks is a muted line of its own:
 
 With `html_tags = "hide"` in the `[markdown]` table of the configuration
 file the tags are left out, and so is the muted line above. Source that
-kiri shows as written, such as a `<dl>`, is never left out.
+kiri shows as written, such as a `<figure>`, is never left out.
 
 An anchor line between two paragraphs adds no blank row, and [a link to
 it](#here) still goes to the paragraph after it:

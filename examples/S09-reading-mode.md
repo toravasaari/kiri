@@ -292,12 +292,21 @@ What is inside: a paragraph, in the text's colour,
 
 Raw HTML that kiri does not draw is its source in the code's font, muted:
 
+<figure>
+  <b>HTML</b>
+  a figure
+</figure>
+
+The text goes on below it in the proportional font.
+
+A `<dl>` is drawn as a definition list, as a Markdown one is: its term in
+bold, its definition indented below it, and no tags showing. The one below
+has a single term and its definition:
+
 <dl>
   <dt><b>HTML</b></dt>
   <dd>a definition list</dd>
 </dl>
-
-The text goes on below it in the proportional font.
 
 ## Zoom
 
