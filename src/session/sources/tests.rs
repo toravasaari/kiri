@@ -244,7 +244,7 @@ fn a_view_rereads_and_watches_only_its_own_sources() {
     assert_eq!((job.source, job.document), (a, 0));
     let watched = |view| -> Vec<Watched> {
         let watches = session.watches(view, true);
-        watches.iter().map(|watch| watch.what).collect()
+        watches.iter().map(|watch| watch.what.clone()).collect()
     };
     assert_eq!(watched(view), [Watched::Source(opened_source)]);
     assert_eq!(watched(base(&session)), [Watched::Source(a)]);

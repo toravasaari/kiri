@@ -3,9 +3,9 @@
 //! animations. What the views share, such as the message on the status
 //! line, stays in the state engine's `State`.
 //!
-//! The state is `DocumentState`, which also holds what the next layout keeps
-//! and the polls of its file. `State` holds the first document's as `base`,
-//! and the deck holds those of the views opened over it.
+//! The state is `DocumentState`, which also holds what the next layout keeps.
+//! `State` holds the first document's as `base`, and the deck holds those of
+//! the views opened over it.
 
 use std::borrow::Cow;
 use std::ops::Range;
@@ -19,11 +19,9 @@ use crate::session::files::Files;
 use crate::session::frame::{Layout, Shown};
 use crate::session::layers::{self, Highlights};
 use crate::session::links::{self, Links, Placed};
-use crate::session::look::{Change, Look};
 use crate::session::reveal::Seen;
 use crate::session::search::Search;
 use crate::session::sources::ViewId;
-use crate::session::state::POLL;
 use crate::session::view::Anchor;
 use crate::typeset::color::Rgb;
 use crate::typeset::compare::{self, Comparison};
@@ -74,8 +72,6 @@ pub(crate) struct DocumentState {
     /// frame had it: the bar moves from here by the least that an event
     /// needs, and the wheel moves it freely.
     pub(crate) bar_first: usize,
-    /// What the polls of the document's file have seen.
-    pub(crate) polls: Polls,
     /// The lines of the change auto-follow went to, while they are
     /// tinted.
     pub(crate) changed: Option<Changed>,
@@ -105,51 +101,6 @@ pub(crate) struct DocumentState {
     /// The place that a view opened by going forward goes to in its first
     /// layout, taken then.
     pub(crate) arrive_at: Option<Anchor>,
-}
-
-/// What the polls of a document's file have seen while it is followed.
-#[derive(Debug, Default)]
-pub(crate) struct Polls {
-    /// How a change looked on the last poll, and when it was first seen
-    /// looking so. It is read once a poll at least [`POLL`] later finds it
-    /// looking the same, so that a file caught half written is not shown.
-    pub(crate) seen: Option<(Look, Instant)>,
-    /// Whether the document could not be looked at on the last poll, which
-    /// the status line told.
-    pub(crate) gone: bool,
-}
-
-impl Polls {
-    /// What `change`, found on a poll at `now`, calls for.
-    pub(crate) fn poll(&mut self, change: Change, now: Instant) -> Polled {
-        let gone = std::mem::replace(&mut self.gone, false);
-        match change {
-            Change::Unchanged => {
-                self.seen = None;
-                Polled::Nothing
-            }
-            Change::Changed(look) => match self.seen {
-                Some((seen, at)) if seen == look => {
-                    match now.saturating_duration_since(at) >= POLL {
-                        true => Polled::Reload,
-                        false => Polled::Nothing,
-                    }
-                }
-                _ => {
-                    self.seen = Some((look, now));
-                    Polled::Nothing
-                }
-            },
-            Change::Gone(why) => {
-                self.seen = None;
-                self.gone = true;
-                match gone {
-                    true => Polled::Nothing,
-                    false => Polled::Gone(why),
-                }
-            }
-        }
-    }
 }
 
 /// What the next layout keeps from the one before it.
@@ -236,15 +187,6 @@ pub(crate) struct Jump {
     pub(crate) around: bool,
 }
 
-/// What a poll of the document while it is followed calls for.
-#[derive(Debug, PartialEq, Eq)]
-pub(crate) enum Polled {
-    Nothing,
-    Reload,
-    /// The status line is to tell why the document cannot be looked at.
-    Gone(String),
-}
-
 impl DocumentState {
     /// The state of the document of `view`, with nothing done yet, as a
     /// document starts, whose images animate as `animation` does.
@@ -262,7 +204,6 @@ impl DocumentState {
             scrolled: None,
             bar_first: 0,
             preview: None,
-            polls: Polls::default(),
             changed: None,
             warnings: Vec::new(),
             notes: Vec::new(),
@@ -529,7 +470,6 @@ mod tests {
         assert!(document.links.selected.is_none());
         assert!(!document.bands_moved && !document.shown);
         assert!(document.jumped.is_none() && document.went.is_none());
-        assert!(document.polls.seen.is_none() && !document.polls.gone);
         assert!(document.changed.is_none());
         assert!(document.warnings.is_empty() && document.notes.is_empty());
         assert!(document.noticed.is_none() && document.counted.is_none());

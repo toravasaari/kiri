@@ -22,10 +22,10 @@ use crate::present::encoder::Command;
 use crate::present::keys::Key;
 use crate::present::kitty::graphics::ImageId;
 use crate::session::animation;
-use crate::session::document::Polled;
 use crate::session::follow::Turn;
 use crate::session::frame::{Frame, Layout};
-use crate::session::sources::Looked;
+use crate::session::polls::Polled;
+use crate::session::sources::{Looked, Watched};
 use crate::session::state::{FRAME, Focus, POLL, State, Told};
 use crate::typeset::color::Color;
 use crate::typeset::compare::Comparison;
@@ -407,7 +407,7 @@ fn finish(pager: &mut Pager, mut effects: Vec<Effect>) -> Vec<Effect> {
         .any(|effect| matches!(effect, Effect::Reload));
     if reload {
         pager.state.document_mut().changed = None;
-        pager.state.document_mut().polls.seen = None;
+        pager.state.polls.reread();
     }
     // The place in the document is kept as a place, not as lines, for any
     // layout that follows this one.
@@ -461,30 +461,35 @@ fn input(pager: &mut Pager, bytes: &[u8], now: Instant) -> Vec<Effect> {
         effects.push(Effect::SetCells(new));
         effects.push(Effect::Relayout { reuse: false });
         return finish(pager, effects);
-    } else if pager.state.follow.on() && pager.run.can_reload {
-        effects.push(Effect::PollWatches);
     } else {
-        settle(pager, &mut effects);
+        effects.push(Effect::PollWatches);
     }
     effects
 }
 
-/// The looks at the watches that were due found `looks`. With none, as
-/// the watch was looked at a moment ago, the debounce is left as it is.
+/// The looks at the watches that were due found `looks`, each of which goes
+/// by the kind of its watch. With none, as the watches were looked at a
+/// moment ago, the debounce is left as it is.
 fn changed(pager: &mut Pager, looks: Vec<Looked>) -> Vec<Effect> {
-    let mut effects = Vec::new();
-    let Some(Looked { change, .. }) = looks.into_iter().next() else {
-        settle(pager, &mut effects);
-        return effects;
-    };
-    match pager.state.document_mut().polls.poll(change, pager.now) {
-        Polled::Nothing => settle(pager, &mut effects),
-        Polled::Reload => return finish(pager, vec![Effect::Reload]),
-        Polled::Gone(why) => {
-            pager.state.told = Some(Told::new(why));
-            settle(pager, &mut effects);
+    let (mut reload, mut gone) = (false, None);
+    for Looked { what, change } in looks {
+        let polled = match what {
+            Watched::Source(_) => pager.state.polls.poll(&what, change, pager.now),
+        };
+        match polled {
+            Polled::Nothing => {}
+            Polled::Reload => reload = true,
+            Polled::Gone(why) => gone = gone.or(Some(why)),
         }
     }
+    if reload {
+        return finish(pager, vec![Effect::Reload]);
+    }
+    if let Some(why) = gone {
+        pager.state.told = Some(Told::new(why));
+    }
+    let mut effects = Vec::new();
+    settle(pager, &mut effects);
     effects
 }
 

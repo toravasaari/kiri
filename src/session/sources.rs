@@ -78,7 +78,7 @@ pub struct SourceFile {
 
 /// What a subscription watches. One kind for now; the configuration file
 /// and the theme add theirs when the pager takes them in.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Watched {
     Source(SourceId),
 }

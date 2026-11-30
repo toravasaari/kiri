@@ -106,9 +106,10 @@ impl Watcher {
     /// not looked at before, or looked at `every` ago or longer, and gives
     /// what each look found. Forgets the watches that are not in `watches`,
     /// so that one that comes back is looked at as one never looked at. The
-    /// loop asks only while the file is followed, so a watch it has not been
-    /// asked about for a while is not forgotten there: it comes back at the
-    /// end of the period of its last look.
+    /// loop asks on every quiet turn, also when nothing is watched, so a
+    /// watch that leaves the list, as a source's does when follow is turned
+    /// off, is forgotten on the next turn and looked at at once when it
+    /// returns.
     pub fn due(
         &mut self,
         watches: &[Watch],
@@ -122,10 +123,10 @@ impl Watcher {
             let due = (self.looked.get(&watch.what))
                 .is_none_or(|at| now.saturating_duration_since(*at) >= watch.every);
             if due {
-                self.looked.insert(watch.what, now);
+                self.looked.insert(watch.what.clone(), now);
                 let change = Change::between(watch.since, look(&watch.path));
                 found.push(Looked {
-                    what: watch.what,
+                    what: watch.what.clone(),
                     change,
                 });
             }
@@ -244,9 +245,15 @@ mod tests {
         watcher.due(&watches[..1], start, finds_one(&mut calls));
         // `b.md` joins 60 ms later, and is due at once while `a.md` is not.
         let looked = watcher.due(&watches, start + ms(60), finds_one(&mut calls));
-        assert_eq!(looked.iter().map(|l| l.what).collect::<Vec<_>>(), [b]);
+        assert_eq!(
+            looked.iter().map(|l| l.what.clone()).collect::<Vec<_>>(),
+            [b]
+        );
         let looked = watcher.due(&watches, start + ms(100), finds_one(&mut calls));
-        assert_eq!(looked.iter().map(|l| l.what).collect::<Vec<_>>(), [a]);
+        assert_eq!(
+            looked.iter().map(|l| l.what.clone()).collect::<Vec<_>>(),
+            [a]
+        );
     }
 
     #[test]

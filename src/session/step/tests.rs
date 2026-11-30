@@ -241,7 +241,9 @@ fn a_key_that_scrolls_draws_a_new_frame_and_waits() {
         step(pager, Msg::Shown(now));
         // Each stage of the turn asks for what it needs next.
         let later = now + Duration::from_millis(100);
-        assert_eq!(kinds(&typed(pager, "j", later)), ["poll loads"]);
+        assert_eq!(kinds(&typed(pager, "j", later)), ["poll watches"]);
+        let effects = step(pager, Msg::Changed(Vec::new()));
+        assert_eq!(kinds(&effects), ["poll loads"]);
         let effects = step(
             pager,
             Msg::Loads {
@@ -267,7 +269,8 @@ fn nothing_new_to_show_draws_nothing() {
     let mut state = State::new(SearchCase::Smart);
     with_pager(3, 5, &mut state, run(now), now, |pager| {
         step(pager, Msg::Shown(now));
-        assert_eq!(kinds(&typed(pager, "", now)), ["poll loads"]);
+        assert_eq!(kinds(&typed(pager, "", now)), ["poll watches"]);
+        step(pager, Msg::Changed(Vec::new()));
         step(
             pager,
             Msg::Loads {
@@ -316,7 +319,7 @@ fn r_without_a_source_says_there_is_nothing_to_reload() {
     };
     with_pager(30, 5, &mut state, run, now, |pager| {
         step(pager, Msg::Shown(now));
-        assert_eq!(kinds(&typed(pager, "r", now)), ["poll loads"]);
+        assert_eq!(kinds(&typed(pager, "r", now)), ["poll watches"]);
     });
     assert_eq!(state.told.as_ref().unwrap().message, "nothing to reload");
 }
@@ -369,7 +372,10 @@ fn a_following_pager_looks_at_the_watches_and_reads_again_when_it_settled() {
             modified: None,
             length: 7,
         });
-        vec![Looked { what, change }]
+        vec![Looked {
+            what: what.clone(),
+            change,
+        }]
     };
     with_pager(30, 5, &mut state, run(now), now, |pager| {
         step(pager, Msg::Shown(now));
@@ -396,7 +402,69 @@ fn a_following_pager_looks_at_the_watches_and_reads_again_when_it_settled() {
         let effects = step(pager, Msg::Changed(look()));
         assert_eq!(kinds(&effects), ["reload"]);
     });
-    assert!(state.document_mut().polls.seen.is_none());
+    assert!(state.polls.changed(&what).is_none());
+}
+
+#[test]
+fn a_pager_not_following_still_asks_for_the_watches_on_a_quiet_turn() {
+    let now = Instant::now();
+    let mut state = State::new(SearchCase::Smart);
+    with_pager(30, 5, &mut state, run(now), now, |pager| {
+        step(pager, Msg::Shown(now));
+        // Follow is off, and the turn still asks what the watches found.
+        assert_eq!(kinds(&typed(pager, "", now)), ["poll watches"]);
+        // With nothing found, it goes on to the loads.
+        let effects = step(pager, Msg::Changed(Vec::new()));
+        assert_eq!(kinds(&effects), ["poll loads"]);
+    });
+}
+
+#[test]
+fn every_look_of_a_turn_is_handled_not_only_the_first() {
+    let now = Instant::now();
+    let mut state = State::new(SearchCase::Smart);
+    state.follow.mode = settings::Follow::On;
+    let session = Session::new(["a.md", "b.md"]);
+    let [a, b] = [0, 1].map(|n| Watched::Source(session.sources()[n].id()));
+    let changed = Change::Changed(Look {
+        modified: None,
+        length: 7,
+    });
+    let looks = || {
+        vec![
+            Looked {
+                what: a.clone(),
+                change: Change::Unchanged,
+            },
+            Looked {
+                what: b.clone(),
+                change: changed.clone(),
+            },
+        ]
+    };
+    with_pager(30, 5, &mut state, run(now), now, |pager| {
+        step(pager, Msg::Shown(now));
+        assert_eq!(kinds(&typed(pager, "", now)), ["poll watches"]);
+        // The second watch's change is seen once, and then again.
+        assert_eq!(kinds(&step(pager, Msg::Changed(looks()))), ["poll loads"]);
+        let later = now + Duration::from_millis(150);
+        step(
+            pager,
+            Msg::Loads {
+                came: false,
+                built: Vec::new(),
+            },
+        );
+        step(
+            pager,
+            Msg::Window {
+                resized: None,
+                bands: false,
+            },
+        );
+        assert_eq!(kinds(&typed(pager, "", later)), ["poll watches"]);
+        assert_eq!(kinds(&step(pager, Msg::Changed(looks()))), ["reload"]);
+    });
 }
 
 #[test]
@@ -413,7 +481,11 @@ fn a_turn_without_a_look_leaves_what_the_debounce_has_seen() {
         step(pager, Msg::Shown(now));
         assert_eq!(kinds(&typed(pager, "", now)), ["poll watches"]);
         let change = Change::Changed(look);
-        step(pager, Msg::Changed(vec![Looked { what, change }]));
+        let looks = vec![Looked {
+            what: what.clone(),
+            change,
+        }];
+        step(pager, Msg::Changed(looks));
         // Nothing was due on the next turn: it goes on to the loads, and
         // the change is still the one seen, not forgotten.
         let later = now + Duration::from_millis(5);
@@ -423,7 +495,7 @@ fn a_turn_without_a_look_leaves_what_the_debounce_has_seen() {
             ["poll loads"]
         );
     });
-    assert_eq!(state.document_mut().polls.seen, Some((look, now)));
+    assert_eq!(state.polls.changed(&what), Some((look, now)));
 }
 
 #[test]
@@ -698,7 +770,9 @@ fn ctrl_l_loses_the_images_and_draws_the_frame_again() {
     let mut state = State::new(SearchCase::Smart);
     with_pager(30, 5, &mut state, run(now), now, |pager| {
         step(pager, Msg::Shown(now));
-        assert_eq!(kinds(&typed(pager, "\x0c", now)), ["lose", "poll loads"]);
+        let effects = typed(pager, "\x0c", now);
+        assert_eq!(kinds(&effects), ["lose", "poll watches"]);
+        step(pager, Msg::Changed(Vec::new()));
         step(
             pager,
             Msg::Loads {
@@ -814,6 +888,8 @@ fn a_selected_band_that_scrolls_off_the_screen_gives_its_selection_to_the_next()
             assert!(pager.state.document_mut().refresh_bands(&map, visible));
             step(pager, Msg::Shown(now));
             let effects = typed(pager, &"j".repeat(lines.len()), now);
+            assert_eq!(kinds(&effects).last(), Some(&"poll watches"));
+            let effects = step(pager, Msg::Changed(Vec::new()));
             assert_eq!(kinds(&effects).last(), Some(&"relayout, same lines"));
         },
     );

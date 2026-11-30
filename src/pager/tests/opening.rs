@@ -470,6 +470,27 @@ fn returning_in_follow_mode_does_not_read_an_unchanged_base_again() {
 }
 
 #[test]
+fn a_change_seen_before_leaving_the_base_is_seen_again_from_the_start_on_returning() {
+    // The change is seen once, on the turn of the Tab, and the view is left:
+    // the debounce of a watch that leaves the list goes, so the same look
+    // after the return is a first sight and reads nothing yet.
+    let mut then = Then::new([Reloaded::Document(fresh_base())])
+        .opening([Reloaded::Document(rows(3))])
+        .changing_at("notes.md", 0, [look(7), look(7)]);
+    let base = linked_with("Before");
+    let keys: Vec<&[u8]> = vec![b"\t", b"\r", b"", BACKSPACE, b"", b"", b""];
+    let options = Options {
+        files: Some(&mut then),
+        follow: settings::Follow::On,
+        ..Options::new(SearchCase::Smart)
+    };
+    keyed_with(&base, (&mut ansi(), 8), options, &keys, |_| {});
+    assert_eq!(then.asked, 0, "nothing was read again");
+    let looked = then.looked_at.iter().filter(|path| *path == "notes.md");
+    assert!(looked.count() >= 2, "the base's file was looked at again");
+}
+
+#[test]
 fn returning_without_follow_mode_leaves_a_changed_base_as_it_was() {
     let mut then = Then::new([Reloaded::Document(fresh_base())])
         .opening([Reloaded::Document(rows(3))])
