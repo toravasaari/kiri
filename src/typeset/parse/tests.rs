@@ -1399,6 +1399,14 @@ const CUT_DIFFERENTLY: &[(&str, &str)] = &[
         "its caption is a paragraph before it, read from the same bytes, so they read as two blocks",
     ),
     (
+        "definition-lists.md#7 (paragraph)",
+        "a footnote reference in it reads as plain text without its note",
+    ),
+    (
+        "definition-lists.md#8 (definition list)",
+        "a footnote reference in it reads as plain text without its note",
+    ),
+    (
         "footnotes.md#1 (paragraph)",
         "a footnote reference in it reads as plain text without its note",
     ),
@@ -1736,4 +1744,240 @@ fn an_image_stays_a_lone_image_with_anchors_before_it_or_after_it() {
     ));
     // On the same line: intended, as the anchor before the image is.
     assert!(lone_image_of("![logo](a.png)<a name=\"x\"></a>\n"));
+}
+
+fn term(content: &str) -> Block {
+    Block::Term(vec![text(content)])
+}
+
+fn definition_list(tight: bool, items: Vec<Vec<Block>>) -> Block {
+    Block::DefinitionList(crate::typeset::model::DefinitionList {
+        tight,
+        items: (items.into_iter())
+            .map(|blocks| ListItem {
+                checked: None,
+                blocks,
+            })
+            .collect(),
+    })
+}
+
+#[test]
+fn a_term_and_its_definition_are_a_definition_list_with_the_term_as_the_first_block_of_its_item() {
+    let document = parse("Apple\n: A fruit.\n");
+    assert_eq!(
+        document.blocks,
+        [definition_list(
+            true,
+            vec![vec![term("Apple"), paragraph("A fruit.")]]
+        )]
+    );
+}
+
+#[test]
+fn the_fixture_of_definition_lists_is_read_as_definition_lists_and_the_colons_in_text_stay_text() {
+    let source = std::fs::read_to_string("tests/fixtures/definition-lists.md").unwrap();
+    let document = parse(&source);
+    let lists: Vec<&Block> = (document.blocks())
+        .into_iter()
+        .map(|(_, block)| block)
+        .filter(|block| matches!(block, Block::DefinitionList(_)))
+        .collect();
+    // Apple; Bean and Sweet pea; Fruit; the marked-up term; the quoted one;
+    // the one in a list item.
+    assert_eq!(lists.len(), 6, "{lists:#?}");
+    let Block::DefinitionList(beans) = lists[1] else {
+        unreachable!()
+    };
+    // The second definition of Bean is in its item, and the term of two
+    // lines is one term.
+    assert_eq!(beans.items.len(), 2, "{beans:#?}");
+    assert_eq!(beans.items[0].blocks.len(), 3, "{beans:#?}");
+    assert_eq!(
+        beans.items[1].blocks[0],
+        Block::Term(vec![
+            text("Sweet pea"),
+            Inline::SoftBreak,
+            text("Lathyrus odoratus")
+        ])
+    );
+    // The colons in text stay text.
+    let texts: Vec<String> = (document.blocks.iter())
+        .filter_map(|block| match block {
+            Block::Paragraph(content) => Some(Inline::plain_text(content)),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        texts.iter().any(|t| t.starts_with("Colons in text")),
+        "{texts:?}"
+    );
+    assert!(texts.iter().any(|t| t.starts_with(": a line")), "{texts:?}");
+}
+
+fn parse_hiding(source: &str) -> Document {
+    let options = ParseOptions {
+        html_tags: HtmlTags::Hide,
+        ..ParseOptions::default()
+    };
+    parse_with_warnings(source, &options).0
+}
+
+#[test]
+fn two_definitions_of_a_term_are_one_item_with_one_term_and_each_block_has_its_place() {
+    let document = parse("T\n: one\n: two\n");
+    assert_eq!(
+        document.blocks,
+        [definition_list(
+            true,
+            vec![vec![term("T"), paragraph("one"), paragraph("two")]]
+        )]
+    );
+    // The blocks keep the lines they were written on, so the one after the
+    // merge is not shifted to the line of the one before.
+    let line = |path: &[usize]| document.places.line(path);
+    assert_eq!(line(&[0]), Some(1));
+    assert_eq!(line(&[0, 0, 0]), Some(1));
+    assert_eq!(line(&[0, 0, 1]), Some(2));
+    assert_eq!(line(&[0, 0, 2]), Some(3));
+}
+
+#[test]
+fn a_term_over_two_lines_is_one_term() {
+    let document = parse("A\nB\n: def\n");
+    assert_eq!(
+        document.blocks,
+        [definition_list(
+            true,
+            vec![vec![
+                Block::Term(vec![text("A"), Inline::SoftBreak, text("B")]),
+                paragraph("def")
+            ]]
+        )]
+    );
+}
+
+#[test]
+fn a_definition_holds_a_paragraph_a_list_and_a_code_block() {
+    let document = parse("T\n: - a\n  - b\n\n  After the list.\n\n  ```\n  code\n  ```\n");
+    let Block::DefinitionList(list) = &document.blocks[0] else {
+        panic!("{:?}", document.blocks);
+    };
+    let kinds: Vec<&str> = list.items[0].blocks.iter().map(Block::kind).collect();
+    assert_eq!(kinds, ["term", "list", "paragraph", "code block"]);
+    // Two blocks in a definition make the list loose.
+    assert!(!list.tight);
+}
+
+#[test]
+fn a_list_is_tight_when_every_item_is_and_loose_when_one_is_not() {
+    let tight_of = |source: &str| match &parse(source).blocks[0] {
+        Block::DefinitionList(list) => list.tight,
+        other => panic!("{other:?}"),
+    };
+    assert!(tight_of("A\n: one\n\nB\n: two\n"));
+    assert!(!tight_of("A\n: one\n\n  more\n\nB\n: two\n"));
+    // A loose item among tight ones.
+    assert!(!tight_of("A\n: one\n\nB\n: two\n\n  more\n\nC\n: three\n"));
+}
+
+#[test]
+fn a_term_has_inline_markup_and_a_footnote_reference() {
+    let document = parse("*a* `b`[^1]\n: x\n\n[^1]: n\n");
+    let Block::DefinitionList(list) = &document.blocks[0] else {
+        panic!("{:?}", document.blocks);
+    };
+    let Block::Term(content) = &list.items[0].blocks[0] else {
+        panic!("{list:?}");
+    };
+    assert!(matches!(content[0], Inline::Emphasis(_)), "{content:?}");
+    assert!(content.contains(&Inline::Code("b".into())), "{content:?}");
+    assert!(
+        matches!(content.last(), Some(Inline::Superscript(_))),
+        "{content:?}"
+    );
+    // The note is after the list.
+    assert!(matches!(&document.blocks[2], Block::List(list) if list.footnotes));
+}
+
+#[test]
+fn a_definition_list_is_read_inside_a_quote_and_a_list_item() {
+    let quote = parse("> T\n> : d\n");
+    let [Block::BlockQuote(inner)] = &quote.blocks[..] else {
+        panic!("{:?}", quote.blocks);
+    };
+    assert_eq!(
+        inner,
+        &[definition_list(true, vec![vec![term("T"), paragraph("d")]])]
+    );
+    let item = parse("- a\n\n  T\n  : d\n");
+    let [Block::List(list)] = &item.blocks[..] else {
+        panic!("{:?}", item.blocks);
+    };
+    assert_eq!(
+        list.items[0].blocks[1],
+        definition_list(true, vec![vec![term("T"), paragraph("d")]])
+    );
+    // The places of the blocks in them follow the paths.
+    assert_eq!(quote.places.line(&[0, 0, 0, 1]), Some(2));
+    assert_eq!(item.places.line(&[0, 0, 1, 0, 1]), Some(4));
+}
+
+#[test]
+fn a_definition_list_in_an_html_table_cell_keeps_the_table_as_source() {
+    let source = "<table><tr><td><dl><dt>a</dt><dd>b</dd></dl></td></tr></table>\n";
+    let document = parse(source);
+    assert!(
+        matches!(&document.blocks[..], [Block::Html(_)]),
+        "{:?}",
+        document.blocks
+    );
+}
+
+#[test]
+fn a_colon_in_text_is_no_definition_list() {
+    for source in [
+        "a: b\n",
+        "Meet at 10:30\n",
+        ": no term above\n",
+        "# Heading\n: not a definition\n",
+        "- item\n: after an item\n",
+        "Term\n:no space\n",
+    ] {
+        let document = parse(source);
+        let lists = (document.blocks().into_iter())
+            .filter(|(_, block)| matches!(block, Block::DefinitionList(_)))
+            .count();
+        assert_eq!(lists, 0, "{source:?}: {:?}", document.blocks);
+    }
+}
+
+#[test]
+fn hiding_the_tags_leaves_out_an_item_whose_term_and_definitions_are_gone_and_keeps_the_rest() {
+    // A term that hiding empties keeps its item while a definition is left.
+    let document = parse_hiding("<u></u>\n: def\n");
+    assert_eq!(
+        document.blocks,
+        [definition_list(
+            true,
+            vec![vec![Block::Term(Vec::new()), paragraph("def")]]
+        )]
+    );
+    // Nothing left of an item: it goes, and the list when all its items do.
+    assert_eq!(parse_hiding("<u></u>\n: <u></u>\n").blocks, []);
+    let document = parse_hiding("<u></u>\n: <u></u>\n\nB\n: two\n");
+    assert_eq!(
+        document.blocks,
+        [definition_list(
+            true,
+            vec![vec![term("B"), paragraph("two")]]
+        )]
+    );
+    // As written, an empty one stays: hiding takes out only what a tag held.
+    let shown = parse("<u></u>\n: <u></u>\n");
+    assert!(
+        matches!(&shown.blocks[..], [Block::DefinitionList(_)]),
+        "{:?}",
+        shown.blocks
+    );
 }

@@ -557,9 +557,21 @@ fn known(
         && page.as_ref().is_ok_and(|pieces| !pieces.is_empty())
 }
 
+/// Texts whose range is in other pieces in reading mode than in the cell
+/// layout, each as the file and the path of its block, with why. A text
+/// here that differs no more is no known difference, and fails the test.
+const PIECES_DIFFER: &[(&str, &[usize], &str)] = &[(
+    "definition-lists.md",
+    &[7],
+    "the paragraph starts 8 px below a definition list, which is less than half of a row \
+     of 20 px, so the first row it touches is one that the list's last block has taken; \
+     the gap after a definition list is the maintainer's to fine-tune",
+)];
+
 #[test]
 fn the_same_range_is_in_the_same_pieces_in_both_engines() {
     let (mut compared, mut breaks, mut differing): (usize, usize, Vec<String>) = (0, 0, Vec::new());
+    let mut known_pieces = vec![false; PIECES_DIFFER.len()];
     for path in crate::testing::documents() {
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
         let document = parse(&std::fs::read_to_string(&path).unwrap());
@@ -577,8 +589,13 @@ fn the_same_range_is_in_the_same_pieces_in_both_engines() {
                 let other = pieces(page_map.locate(&page.lines, &range));
                 compared += 1;
                 let said = texts.text(&range);
+                let listed = PIECES_DIFFER
+                    .iter()
+                    .position(|(file, at, _)| *file == name && *at == range.start.path);
                 if one != other && known(&said, &one, &other) {
                     breaks += 1;
+                } else if let Some(listed) = listed.filter(|_| one != other) {
+                    known_pieces[listed] = true;
                 } else if one != other {
                     differing.push(format!(
                         "{name} {style:?} {:?} {said:?}: {one:?} and {other:?}",
@@ -597,6 +614,7 @@ fn the_same_range_is_in_the_same_pieces_in_both_engines() {
     );
     // A known difference that no text shows any more is not known.
     assert!(breaks > 0, "the spaces at line breaks differ no more");
+    assert!(known_pieces.iter().all(|&seen| seen), "{known_pieces:?}");
 }
 
 #[test]
