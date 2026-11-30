@@ -1077,10 +1077,12 @@ the terminals it is tested in.
 - Images through iTerm2's protocol, in iTerm2 and the terminals that
   follow it.
 
-#### 5.1.4 Block characters
+#### 5.1.4 Block characters like chafa
 
 - Images as coloured Unicode block characters where no image protocol
   works.
+
+#### 5.1.5 Zellij
 
 ### 5.2 tmux
 
@@ -1422,8 +1424,8 @@ in a third placeholder diacritic, was tried in kitty, Ghostty and kitty
 under tmux. Still to try, with an id whose high byte is not 0:
 
 - Zellij 0.45.1 does not draw the placeholders: it answers `U=1` with an
-  error that a probe can read, and draws images placed directly. iTerm2 is
-  still to try.
+  error that a probe can read, and draws images placed directly (5.1.5).
+  iTerm2 is still to try.
 - WezTerm and Rio, once their Unicode placeholder support is released.
 - A terminal that draws the placeholders and ignores the third diacritic
   would show a wrong image or none; none is known, and kiri keeps no
