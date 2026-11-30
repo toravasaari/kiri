@@ -1,7 +1,7 @@
 //! The simulated platform, the streams of the process and the [`Platform`] the frontends reach.
 
 use super::terminal::{SimPause, SimTerminal};
-use super::world::{SimRunner, World};
+use super::world::{Log, SimRunner, Stream, World};
 use crate::config::{Environment, Passthrough};
 use crate::frontend::{Pause, Platform, Screen};
 use crate::images::Loads;
@@ -13,14 +13,14 @@ use std::cell::RefCell;
 use std::io::{self, Cursor, Read, Write};
 use std::path::Path;
 use std::rc::Rc;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 /// Standard output: the terminal's stream, one handle among several.
 pub(super) struct SimOut(Rc<World>);
 
 impl Write for SimOut {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        self.0.out.borrow_mut().extend_from_slice(buf);
+        self.0.log.write(Stream::Out, buf);
         Ok(buf.len())
     }
 
@@ -29,12 +29,12 @@ impl Write for SimOut {
     }
 }
 
-/// Standard error.
-pub(super) struct SimErr(Arc<Mutex<Vec<u8>>>);
+/// Standard error: the same log, as the order of the two is what a terminal shows.
+pub(super) struct SimErr(Arc<Log>);
 
 impl Write for SimErr {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        (self.0.lock().expect("no panic holds it")).extend_from_slice(buf);
+        self.0.write(Stream::Err, buf);
         Ok(buf.len())
     }
 
@@ -119,7 +119,7 @@ impl Platform for SimPlatform {
     }
 
     fn open(&self, path: &Path) -> io::Result<Box<dyn Read>> {
-        let written = self.world.out.borrow().len();
+        let written = self.world.log.written(Stream::Out);
         (self.world.opened.borrow_mut()).push((path.to_string_lossy().into_owned(), written));
         match self.world.disk.borrow().bytes(&path.to_string_lossy()) {
             Ok(bytes) => Ok(Box::new(Cursor::new(bytes))),
@@ -137,7 +137,7 @@ impl Platform for SimPlatform {
     }
 
     fn stderr(&self) -> Box<dyn Write + Send + '_> {
-        Box::new(SimErr(Arc::clone(&self.world.err)))
+        Box::new(SimErr(Arc::clone(&self.world.log)))
     }
 
     fn environment(&self) -> &Environment {
