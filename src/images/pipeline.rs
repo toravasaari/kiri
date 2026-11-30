@@ -17,6 +17,7 @@
 //! they do.
 
 use std::collections::BTreeMap;
+use std::path::Path;
 use std::sync::Arc;
 
 use super::{
@@ -29,6 +30,7 @@ use crate::diagrams::{Command, ExternalSettings, FormulaColors, NoRenderer, Rend
 use crate::load::Renderers;
 use crate::load::jobs::{Context, Fetch, What};
 use crate::load::loads::Wanted as Entry;
+use crate::session::look::Look;
 use crate::typeset::fonts::Fonts;
 use crate::typeset::laid::Laid;
 use crate::typeset::theme::Paper;
@@ -81,7 +83,8 @@ impl Loading<'_> {
 /// and sets the rest aside, but starts no load. What it cannot take is an
 /// image it does not hold, a diagram that failed, and an image
 /// from a local file whose modification time is not the one `stamps` hold;
-/// the caller loads those, as [`jobs`] and [`Loads::want`] have it. A load
+/// the caller loads those, as [`jobs`] and [`Loads::want`] have it; `look`
+/// tells how a file looks now. A load
 /// of an image whose file changed again stops here, so that it starts anew
 /// there; the other loads under way are left to the caller to keep or
 /// stop. What `images` held that the documents no longer show, or that
@@ -96,9 +99,10 @@ pub fn reload_in_background(
     loading: &Loading,
     images: &mut Images,
     stamps: &mut Stamps,
+    look: &dyn Fn(&Path) -> Result<Look, String>,
     loads: &mut Loads,
 ) {
-    let changed = stamps.refresh(parts, images);
+    let changed = stamps.refresh(parts, images, look);
     // The images of the documents that are not these stay as they are:
     // they are of other views.
     let numbers: Vec<usize> = parts.iter().map(|part| part.number).collect();
