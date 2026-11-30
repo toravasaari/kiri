@@ -1,6 +1,5 @@
 //! The pager's side of what the session watches: the loop looks at the
-//! files the session says are watched, as often as the watcher allows, and
-//! tells the step what it found.
+//! watched files and tells the step what it found.
 //!
 //! The session says what is watched (`Session::watches`, in
 //! `src/session/sources.rs`), the `Watcher` in `Origin` decides which

@@ -106,9 +106,10 @@ impl Watcher {
     /// not looked at before, or looked at `every` ago or longer, and gives
     /// what each look found. Forgets the watches that are not in `watches`,
     /// so that one that comes back is looked at as one never looked at. The
-    /// loop asks only while the file is followed, so a watch it has not been
-    /// asked about for a while is not forgotten there: it comes back at the
-    /// end of the period of its last look.
+    /// loop asks on every quiet turn, also when nothing is watched, so a
+    /// watch that leaves the list, as a source's does when follow is turned
+    /// off, is forgotten on the next turn and looked at at once when it
+    /// returns.
     pub fn due(
         &mut self,
         watches: &[Watch],

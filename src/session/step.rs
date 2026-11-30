@@ -461,10 +461,8 @@ fn input(pager: &mut Pager, bytes: &[u8], now: Instant) -> Vec<Effect> {
         effects.push(Effect::SetCells(new));
         effects.push(Effect::Relayout { reuse: false });
         return finish(pager, effects);
-    } else if pager.state.follow.on() && pager.run.can_reload {
-        effects.push(Effect::PollWatches);
     } else {
-        settle(pager, &mut effects);
+        effects.push(Effect::PollWatches);
     }
     effects
 }

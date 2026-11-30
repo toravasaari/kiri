@@ -32,6 +32,17 @@ fn following_reloads_a_change_without_a_key_and_keeps_the_block_at_the_top() {
     );
 }
 
+#[test]
+fn a_pager_not_following_does_not_look_at_the_file_or_reload_it() {
+    // The file changes on every look there would be, and none is asked for.
+    let changes = [look(1), look(1), look(1), look(1)];
+    let mut then = Then::changing([Reloaded::Document(rows(10))], changes);
+    let how = (settings::Follow::Off, FollowJump::First);
+    let frames = following_in(6, how, &numbers(10), &mut then, &[b""], 5);
+    assert_eq!(then.asked, 0, "{frames:#?}");
+    assert!(then.looked_at.is_empty(), "{:?}", then.looked_at);
+}
+
 /// `document` followed as `follow` says, jumping to the change `jump`
 /// chooses, with `then` to reload it, in a window of 60 × `rows`, with
 /// `reads` and then `empty` polls without keys.
