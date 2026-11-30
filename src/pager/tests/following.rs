@@ -43,6 +43,17 @@ fn a_pager_not_following_does_not_look_at_the_file_or_reload_it() {
     assert!(then.looked_at.is_empty(), "{:?}", then.looked_at);
 }
 
+#[test]
+fn turning_follow_to_the_next_way_forgets_a_change_seen() {
+    // The change is seen once, `F` goes on to auto, and the same look is a
+    // first sight again: it reads nothing, as it would if it were not.
+    let changes = [look(1), look(1)];
+    let mut then = Then::changing([Reloaded::Document(rows(10))], changes);
+    let frames = following(&numbers(10), &mut then, &[b"", b"F"], 3);
+    assert_eq!(then.asked, 0, "{frames:#?}");
+    assert!(then.looked_at.len() >= 2, "{:?}", then.looked_at);
+}
+
 /// `document` followed as `follow` says, jumping to the change `jump`
 /// chooses, with `then` to reload it, in a window of 60 × `rows`, with
 /// `reads` and then `empty` polls without keys.

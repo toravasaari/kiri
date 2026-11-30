@@ -5,7 +5,8 @@
 //! looking the same. The state engine keeps one entry for each watch
 //! ([`Polls`], keyed by [`Watched`]) and asks it what each look calls for
 //! ([`Polled`]); an entry goes when its watch leaves the list, as the loop's
-//! `Watcher` forgets a watch, and when the source it watches is read again.
+//! `Watcher` forgets a watch; a reread forgets the change seen, not what the
+//! status line told.
 
 use std::collections::HashMap;
 use std::time::Instant;
