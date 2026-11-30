@@ -1,4 +1,5 @@
-//! Definition lists.
+//! Definition lists in text mode: a term in bold, and its definitions
+//! indented as a list's items are.
 
 use crate::typeset::layout::{Context, Layout};
 use crate::typeset::model::{Block, DefinitionList, Inline};

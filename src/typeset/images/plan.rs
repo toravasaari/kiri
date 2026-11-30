@@ -183,8 +183,7 @@ fn collect_blocks<'a>(
             Block::BlockQuote(blocks) | Block::Alert { blocks, .. } => {
                 collect_blocks(blocks, (places, path), renderer, (None, inline), wanted)
             }
-            // A definition does not raise the depth of the lists in it; its
-            // term is never a lone image.
+            // A term is never a lone image.
             Block::List(List { items, .. }) | Block::DefinitionList(DefinitionList { items, .. }) => {
                 for (number, item) in items.iter().enumerate() {
                     path.push(number);
