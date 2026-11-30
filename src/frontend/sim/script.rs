@@ -183,6 +183,13 @@ impl Sim {
         self.at(ms, Act::Write(path.to_owned(), text.to_owned()))
     }
 
+    /// Writes `text` to the file `path`, which keeps its modification
+    /// time, as a tool that sets the time back does; the file has to be
+    /// there already.
+    pub(crate) fn write_keeping_time(self, ms: u64, path: &str, text: &str) -> Self {
+        self.at(ms, Act::WriteKeepingTime(path.to_owned(), text.to_owned()))
+    }
+
     /// Removes the file `path`.
     pub(crate) fn remove(self, ms: u64, path: &str) -> Self {
         self.at(ms, Act::Remove(path.to_owned()))
