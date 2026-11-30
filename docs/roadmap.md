@@ -762,9 +762,15 @@ scale, built once for all of these:
 
 #### 4.10.7 Definition lists
 
+##### 4.10.7.1 Markdown definition lists
+
 - A term on a line of its own with its definitions on the lines below,
   each after a `:`, as Markdown Extra and Pandoc write them: the term in
   bold and its definitions indented under it, as a browser draws a `<dl>`.
+
+##### 4.10.7.2 HTML `<dl>`
+
+- `<dl>`, `<dt>` and `<dd>` drawn as the same lists. Needs 4.10.7.1.
 
 #### 4.10.8 Front matter steers the view
 
