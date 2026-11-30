@@ -3602,6 +3602,31 @@ pub const ROWS: &[Row] = &[
                 p "y" @1~0..34
         "#,
     },
+    Row {
+        name: "a dl in a dd of a dl is a definition list in the item, and its dt does not end the outer dd",
+        source: "<dl><dt>a<dd><dl><dt>b<dd>c</dl></dl>\n",
+        blocks: r#"
+            definitions @1=0..37
+              item
+                term "a" @1~0..37
+                definitions @1=13..32
+                  item
+                    term "b" @1~0..37
+                    p "c" @1~0..37
+        "#,
+    },
+    Row {
+        name: "a dl in an li of a ul is a definition list in the item",
+        source: "<ul><li><dl><dt>a<dd>b</dl></ul>\n",
+        blocks: r#"
+            list @1=0..32
+              item
+                definitions @1=8..27
+                  item
+                    term "a" @1~0..32
+                    p "b" @1~0..32
+        "#,
+    },
 ];
 
 /// What GitHub's level reads differently from the level "all": the tags
@@ -3699,6 +3724,15 @@ pub const GITHUB_ROWS: &[Row] = &[
 /// is shown as written stays: a block that is source for now, a comment
 /// alone, and what the tokenizer cannot read.
 pub const HIDE_ROWS: &[Row] = &[
+    Row {
+        name: "a dd emptied at hide leaves its item with the term that draws",
+        source: "<dl><dt>a</dt><dd><foo></foo></dd></dl>\n",
+        blocks: r#"
+            definitions @1=0..39
+              item
+                term "a" @1~0..39
+        "#,
+    },
     Row {
         name: "a dt with nothing in it stays at hide, as an empty li does",
         source: "<dl><dt></dt></dl>\n",
