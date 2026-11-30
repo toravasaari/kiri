@@ -5,7 +5,7 @@
 
 use std::collections::BTreeMap;
 use std::fmt;
-use std::io::ErrorKind;
+use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
@@ -44,14 +44,46 @@ pub fn file(env: &Environment) -> Option<ConfigFile> {
     })
 }
 
+/// A closure that gives the text of the file at a path.
+type ReadFile<'a> = Box<dyn Fn(&Path) -> io::Result<String> + 'a>;
+/// A closure that gives the entries of the directory at a path.
+type ListDir<'a> = Box<dyn Fn(&Path) -> io::Result<Vec<PathBuf>> + 'a>;
+
+/// What resolving reads from the disk, as closures, so that the platform
+/// supplies it and this module does no I/O of its own.
+pub struct Reader<'a> {
+    /// The text of the file at a path.
+    pub read: ReadFile<'a>,
+    /// Whether a path is a regular file, following links.
+    pub is_file: Box<dyn Fn(&Path) -> bool + 'a>,
+    /// Whether a path can be looked at: a file, a directory or anything
+    /// else that is there.
+    pub exists: Box<dyn Fn(&Path) -> bool + 'a>,
+    /// The entries of a directory, for an error message that names them.
+    pub list: ListDir<'a>,
+}
+
+impl Reader<'_> {
+    /// A disk with nothing on it.
+    pub fn none() -> Reader<'static> {
+        let nothing = |_: &Path| io::Error::from(ErrorKind::NotFound);
+        Reader {
+            read: Box::new(move |path| Err(nothing(path))),
+            is_file: Box::new(|_| false),
+            exists: Box::new(|_| false),
+            list: Box::new(move |path| Err(nothing(path))),
+        }
+    }
+}
+
 /// Reads the configuration file, if there is one. A file that `KIRI_CONFIG`
 /// names must exist; a mistake in any file is an error.
-pub fn load(env: &Environment) -> Result<Config, String> {
+pub fn load(env: &Environment, reader: &Reader) -> Result<Config, String> {
     let Some(file) = file(env) else {
         return Ok(Config::default());
     };
     let path = &file.path;
-    let text = match std::fs::read_to_string(path) {
+    let text = match (reader.read)(path) {
         Ok(text) => text,
         Err(error) if error.kind() == ErrorKind::NotFound && !file.required => {
             return Ok(Config::default());

@@ -12,8 +12,9 @@
 //! types the pager reads are in `src/session/settings.rs`.
 //!
 //! What a setting does does not belong here: no code that uses the value,
-//! no I/O beyond reading the file and the environment, and no type that
-//! only one feature reads. `Passthrough` stays a setting type here,
+//! no I/O of its own (the file and the theme are read through a `Reader`
+//! that the platform gives, and the environment is a value), and no type
+//! that only one feature reads. `Passthrough` stays a setting type here,
 //! though capability detection, the command line and `--doctor` read it;
 //! capability detection takes its value, and the variables it reads
 //! (`TMUX`, `TMUX_PANE`, `NO_COLOR`, `COLORTERM`, `TERM_PROGRAM` and

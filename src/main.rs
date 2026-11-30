@@ -21,7 +21,7 @@
 
 use std::fs::File;
 use std::io::{self, Read, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use clap::error::ErrorKind;
@@ -100,7 +100,11 @@ fn main() -> ExitCode {
 /// Shows the files `route` names, as the command line asks, with the
 /// settings it resolves.
 fn run(real: &Real, cli: &Cli, route: Route) -> Result<(), Failure> {
-    let resolved = kiri::config::resolve_for_run(&options(cli), real.environment());
+    let resolved = kiri::config::resolve_for_run(
+        &options(cli),
+        real.environment(),
+        &kiri::frontend::reader(real),
+    );
     let configured = Configured {
         warnings: resolved.warnings,
         settings: resolved.settings,
@@ -139,6 +143,11 @@ impl Platform for Real {
 
     fn open(&self, path: &Path) -> io::Result<Box<dyn Read>> {
         Ok(Box::new(File::open(path)?))
+    }
+
+    fn list_dir(&self, path: &Path) -> io::Result<Vec<PathBuf>> {
+        let entries = std::fs::read_dir(path)?.flatten();
+        Ok(entries.map(|entry| entry.path()).collect())
     }
 
     fn stdin(&self) -> Box<dyn Read> {

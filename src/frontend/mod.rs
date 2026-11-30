@@ -26,7 +26,7 @@
 
 use std::fmt::Display;
 use std::io::{self, Read, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use crate::config::{Environment, Passthrough};
 use crate::images::Loads;
@@ -62,6 +62,12 @@ pub trait Platform {
     fn look(&self, path: &Path) -> Result<Look, String>;
     /// The file at `path`, opened for reading from its start.
     fn open(&self, path: &Path) -> io::Result<Box<dyn Read>>;
+    /// The entries of the directory at `path`, as paths. Only an error
+    /// message that names what is there uses it; without a listing there
+    /// is nothing to name.
+    fn list_dir(&self, _path: &Path) -> io::Result<Vec<PathBuf>> {
+        Ok(Vec::new())
+    }
 
     // Standard streams
     /// Standard input.
@@ -121,6 +127,22 @@ pub trait Platform {
         wrap: bool,
         mouse: bool,
     ) -> Option<Box<dyn Screen + '_>>;
+}
+
+/// What resolving the settings reads from the disk, through `platform`: the
+/// text of a file, whether a path is a file or is there at all (`look`), and
+/// a directory's entries.
+pub fn reader(platform: &dyn Platform) -> crate::config::Reader<'_> {
+    crate::config::Reader {
+        read: Box::new(|path| {
+            let mut text = String::new();
+            platform.open(path)?.read_to_string(&mut text)?;
+            Ok(text)
+        }),
+        is_file: Box::new(|path| platform.is_file(path)),
+        exists: Box::new(|path| platform.look(path).is_ok()),
+        list: Box::new(|path| platform.list_dir(path)),
+    }
 }
 
 /// Tells `line` on standard error as kiri's own, after `kiri: `, and panics
