@@ -251,6 +251,8 @@ fn image_files_that_fit_the_window_together_are_printed() {
     assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
     assert!(ran.frames().is_empty(), "not paged: {:?}", plain(&ran.out));
     assert!(plain(&ran.out).contains("c.svg"), "{:?}", ran.out);
+    // Each file's image is sent and placed.
+    assert_eq!(ran.out.matches("\x1b_Ga=T,").count(), 3, "{:?}", ran.out);
 }
 
 #[test]
@@ -481,6 +483,9 @@ fn an_image_file_that_cannot_be_read_is_an_error_in_the_pager_as_with_paging_alw
         auto.texts()
     );
     assert_eq!(auto.texts(), always.texts());
+    // It is the error that is shown, not the placeholder of an image.
+    let texts = auto.texts().join("\n");
+    assert!(!texts.contains("[image: b.png]"), "{texts:?}");
 }
 
 /// The animated GIF of the fixtures.
