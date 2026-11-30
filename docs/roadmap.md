@@ -1862,6 +1862,9 @@ go.
 - Locate a text by the block it is of, not the row it touches, so that a
   paragraph a little under a block is found in its own piece in reading
   mode.
+- Definition lists: a term straight after a definition, with no blank
+  line, read as a new term as Pandoc does, so that a tight list can be
+  written (4.10.7.1 reads it as more of the definition).
 
 ## Bugs
 
