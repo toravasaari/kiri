@@ -21,6 +21,7 @@
 
 pub mod centred;
 mod code;
+mod definition;
 mod details;
 #[cfg(test)]
 mod finds;
@@ -680,12 +681,14 @@ pub fn lays_out(block: &Block) -> bool {
         | Block::Paragraph(_)
         | Block::CodeBlock { .. }
         | Block::Html(_)
+        | Block::Term(_)
         | Block::Note(_) => true,
         Block::Details { .. }
         | Block::BlockQuote(_)
         | Block::Alert { .. }
         | Block::Centered(_)
-        | Block::List(_) => block.children().all(|(_, child)| lays_out(child)),
+        | Block::List(_)
+        | Block::DefinitionList(_) => block.children().all(|(_, child)| lays_out(child)),
         Block::Error(_) | Block::ImageFile(_) => false,
     }
 }
@@ -1166,6 +1169,8 @@ impl<'a> Flow<'a> {
             }
             Block::BlockQuote(blocks) => self.quote(blocks, x, width, depth),
             Block::List(list) => self.list(list, x, width, depth),
+            Block::DefinitionList(list) => self.definition_list(list, x, width, depth),
+            Block::Term(content) => self.term(content, x, width),
             Block::CodeBlock { language, code, .. } => {
                 self.text_is(number_of(block, Part::Source));
                 self.code_or_diagram(language.as_deref(), code, x, width);

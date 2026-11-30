@@ -161,7 +161,7 @@ impl Slot {
     }
 }
 
-/// The items of every list in `block`, a list's item before the items of
+/// The items of every list in `block` (a definition list is no list here), a list's item before the items of
 /// the lists inside it.
 pub fn slots(block: &Block) -> Vec<Slot> {
     let mut out = Vec::new();
@@ -174,6 +174,13 @@ fn collect_slots(blocks: &[Block], depth: usize, out: &mut Vec<Slot>) {
         match block.contents() {
             Contents::None => {}
             Contents::Blocks(blocks) => collect_slots(blocks, depth, out),
+            // A definition list has no marker, and does not raise the depth
+            // of what is in it.
+            Contents::Items(items) if matches!(block, Block::DefinitionList(_)) => {
+                for ListItem { blocks, .. } in items {
+                    collect_slots(blocks, depth, out);
+                }
+            }
             Contents::Items(items) => {
                 let numbered = matches!(block, Block::List(list) if list.start.is_some());
                 for ListItem { checked, blocks } in items {

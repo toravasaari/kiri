@@ -21,6 +21,7 @@ pub mod table;
 
 mod centred;
 mod code;
+mod definition;
 mod embed;
 mod front_matter;
 mod header;
@@ -661,6 +662,8 @@ impl Layout<'_> {
             Block::BlockQuote(blocks) => self.quote(blocks, width, context),
             Block::Alert { .. } => self.alert(block, width, context),
             Block::List(list) => self.list(list, width, context),
+            Block::DefinitionList(list) => self.definition_list(list, width, context),
+            Block::Term(content) => self.term(content, width),
             Block::Details { summary, blocks } => {
                 let mut lines = self.summary(summary, text::number(block, Part::Summary), width);
                 append_block(

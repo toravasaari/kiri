@@ -211,8 +211,8 @@ impl Document {
         }
         let mut hashes = Hashes::default();
         for (path, block) in self.blocks() {
-            if let Block::List(list) = block {
-                for (index, item) in list.items.iter().enumerate() {
+            if let Contents::Items(items) = block.contents() {
+                for (index, item) in items.iter().enumerate() {
                     hashes.items.insert((path.clone(), index), hash_of(item));
                 }
             }
@@ -264,6 +264,12 @@ pub enum Block {
         blocks: Vec<Block>,
     },
     List(List),
+    /// A term and its definitions, as Markdown Extra and Pandoc write them.
+    DefinitionList(DefinitionList),
+    /// The term of an item of a [`DefinitionList`]: always the first block
+    /// of its item, so that the order of paths is the order of reading.
+    /// It has no text when the item has no term.
+    Term(Vec<Inline>),
     /// HTML's `<details>`: blocks a reader can show or hide, under a
     /// summary that is always shown.
     Details {
@@ -334,9 +340,11 @@ impl Block {
             | Self::Details { blocks, .. }
             | Self::Centered(blocks) => Contents::Blocks(blocks),
             Self::List(list) => Contents::Items(&list.items),
+            Self::DefinitionList(list) => Contents::Items(&list.items),
             Self::FrontMatter(_)
             | Self::Heading { .. }
             | Self::Paragraph(_)
+            | Self::Term(_)
             | Self::CodeBlock { .. }
             | Self::Table(_)
             | Self::ThematicBreak
@@ -371,7 +379,9 @@ impl Block {
     /// summary's and a table's cells'.
     pub fn inline_runs(&self) -> Vec<&[Inline]> {
         let own: Vec<&[Inline]> = match self {
-            Self::Heading { content, .. } | Self::Paragraph(content) => vec![content],
+            Self::Heading { content, .. } | Self::Paragraph(content) | Self::Term(content) => {
+                vec![content]
+            }
             Self::Table(table) => table.parsed_inlines().into_iter().flatten().collect(),
             Self::Details { summary, .. } => vec![summary],
             _ => Vec::new(),
@@ -405,6 +415,8 @@ impl Block {
             Block::BlockQuote(_) => "quote",
             Block::Alert { .. } => "alert",
             Block::List(_) => "list",
+            Block::DefinitionList(_) => "definition list",
+            Block::Term(_) => "term",
             Block::Details { .. } => "details",
             Block::Centered(_) => "centred",
             Block::Table(_) => "table",
@@ -506,6 +518,20 @@ impl List {
             false => format!("{number}."),
         })
     }
+}
+
+/// A list of terms, each with its definitions.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct DefinitionList {
+    /// Whether the entries follow one another with no blank row: every
+    /// item comrak read is tight.
+    pub tight: bool,
+    /// One item for each term. The first block of an item is always a
+    /// `Block::Term` (empty when there is no term), then the blocks of all
+    /// the definitions of the term, one after the other: a browser draws
+    /// two `dd` under a `dt` as it draws one with both bodies. `checked`
+    /// is `None`.
+    pub items: Vec<ListItem>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -1138,8 +1164,8 @@ mod tests {
             for (at, block) in document.blocks() {
                 let name = format!("{} at {at:?}", path.display());
                 assert_eq!(hashes.block(&at), Some(hash_value(block)), "{name}");
-                if let Block::List(list) = block {
-                    for (index, item) in list.items.iter().enumerate() {
+                if let Contents::Items(in_block) = block.contents() {
+                    for (index, item) in in_block.iter().enumerate() {
                         assert_eq!(hashes.item(&at, index), Some(hash_value(item)), "{name}");
                         items += 1;
                     }
@@ -1296,6 +1322,78 @@ mod tests {
             steps,
             [Steps::Two(0, 0), Steps::Two(0, 1), Steps::Two(2, 0)]
         );
+    }
+
+    fn term(text: &str) -> Block {
+        Block::Term(vec![Inline::Text(text.into())])
+    }
+
+    fn definitions(entries: &[(&str, &str)]) -> Block {
+        Block::DefinitionList(DefinitionList {
+            tight: true,
+            items: (entries.iter())
+                .map(|(t, d)| item(vec![term(t), paragraph(d)]))
+                .collect(),
+        })
+    }
+
+    #[test]
+    fn a_definition_list_gives_two_steps_and_its_term_is_block_zero_of_its_item() {
+        let list = definitions(&[("a", "x"), ("b", "y")]);
+        assert!(matches!(list.contents(), Contents::Items(items) if items.len() == 2));
+        assert_eq!(list.kind(), "definition list");
+        assert_eq!(list.children().next().unwrap().1.kind(), "term");
+        let steps: Vec<Steps> = list.children().map(|(steps, _)| steps).collect();
+        assert_eq!(
+            steps,
+            [
+                Steps::Two(0, 0),
+                Steps::Two(0, 1),
+                Steps::Two(1, 0),
+                Steps::Two(1, 1)
+            ]
+        );
+        // A term holds no blocks; the list in a document has the paths of
+        // its items' blocks.
+        assert!(matches!(term("a").contents(), Contents::None));
+        let document = Document::new(vec![paragraph("p"), list]);
+        let paths: Vec<Vec<usize>> = document.blocks().into_iter().map(|(at, _)| at).collect();
+        assert_eq!(
+            paths,
+            [
+                vec![0],
+                vec![1],
+                vec![1, 0, 0],
+                vec![1, 0, 1],
+                vec![1, 1, 0],
+                vec![1, 1, 1]
+            ]
+        );
+    }
+
+    #[test]
+    fn the_inline_runs_of_a_definition_list_have_each_term_before_its_definition() {
+        let list = definitions(&[("a", "x"), ("b", "y")]);
+        let runs: Vec<String> = (list.inline_runs().into_iter())
+            .map(|run| format!("{run:?}"))
+            .collect();
+        let expected: Vec<String> = ["a", "x", "b", "y"]
+            .iter()
+            .map(|t| format!("{:?}", [Inline::Text((*t).into())]))
+            .collect();
+        assert_eq!(runs, expected);
+    }
+
+    #[test]
+    fn a_changed_term_changes_the_hash_of_its_item_and_its_list_and_not_the_other_item() {
+        let old = Document::new(vec![definitions(&[("a", "x"), ("b", "y")])]).hashes();
+        let new = Document::new(vec![definitions(&[("A", "x"), ("b", "y")])]).hashes();
+        assert_ne!(old.item(&[0], 0), new.item(&[0], 0));
+        assert!(old.item(&[0], 0).is_some());
+        assert_eq!(old.item(&[0], 1), new.item(&[0], 1));
+        assert_ne!(old.block(&[0]), new.block(&[0]));
+        assert_ne!(old.block(&[0, 0, 0]), new.block(&[0, 0, 0]));
+        assert_eq!(old.block(&[0, 0, 1]), new.block(&[0, 0, 1]));
     }
 
     #[test]
