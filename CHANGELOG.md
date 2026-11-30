@@ -7,6 +7,11 @@ kiri stays at 0.x until its command line settles.
 
 ## [Unreleased]
 
+### Added
+
+- Definition lists: a term with its definitions below it, as in Markdown
+  Extra and Pandoc, and from HTML `<dl>`.
+
 ### Fixed
 
 - Files that end their lines with a lone `\r` show their front matter.
