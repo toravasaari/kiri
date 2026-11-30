@@ -78,10 +78,10 @@ mod tests {
     use crate::typeset::diagnostic::{Code, Diagnostic};
 
     /// The options kiri parses with, and in addition the Markdown that
-    /// kiri has no place for yet: description lists.
+    /// kiri has no place for yet: subtext, a small line written `-# text`.
     fn wider() -> Options<'static> {
         let mut options = options();
-        options.extension.description_lists = true;
+        options.extension.subtext = true;
         options
     }
 
@@ -93,53 +93,54 @@ mod tests {
     }
 
     #[test]
-    fn a_description_list_is_warned_about_once_with_the_line_of_its_first_part() {
-        let source = "A\n: One.\n\nB\n: Two.\n";
+    fn a_subtext_is_warned_about_once_with_the_line_of_its_first_part() {
+        let source = "-# One.\n\n-# Two.\n";
         assert_eq!(
             told(source),
-            ["Markdown element not shown: description list (line 1)"]
+            ["Markdown element not shown: subtext (line 1)"]
         );
     }
 
     #[test]
     fn a_dropped_element_inside_a_list_a_quote_or_a_table_is_found_too() {
-        let in_list = "- item\n\n  Term\n  : Detail\n";
+        let in_list = "- item\n\n  -# Detail\n";
         assert_eq!(
             told(in_list),
-            ["Markdown element not shown: description list (line 3)"]
+            ["Markdown element not shown: subtext (line 3)"]
         );
-        let in_quote = "> Term\n> : Detail\n";
+        let in_quote = "> -# Detail\n";
         assert_eq!(
             told(in_quote),
-            ["Markdown element not shown: description list (line 1)"]
+            ["Markdown element not shown: subtext (line 1)"]
         );
     }
 
     #[test]
     fn the_line_counts_from_the_start_of_the_file_below_front_matter() {
-        let source = "---\ntitle: x\n---\n\nTerm\n: Detail\n";
+        let source = "---\ntitle: x\n---\n\n-# Detail\n";
         assert_eq!(
             told(source),
-            ["Markdown element not shown: description list (line 5)"]
+            ["Markdown element not shown: subtext (line 5)"]
         );
     }
 
     #[test]
     fn the_pager_line_gives_the_line_in_front_and_not_in_the_text() {
-        let (_, warnings) =
-            parse_with_options("Term\n: Detail\n", &ParseOptions::default(), &wider());
+        let (_, warnings) = parse_with_options("-# Detail\n", &ParseOptions::default(), &wider());
         let warning: &Diagnostic = &warnings[0];
         assert_eq!(warning.code, Code::Markdown);
         assert_eq!(warning.line, Some(1));
         assert_eq!(
             warning.pager_message(),
-            "Markdown element not shown: description list"
+            "Markdown element not shown: subtext"
         );
     }
 
     #[test]
     fn the_syntax_kiri_reads_today_leaves_nothing_out() {
-        let source = "# H\n\nTerm\n: not a list\n\n- [x] done\n\n$x$ and :tada:\n";
+        // Description lists are read, so they are not left out any more.
+        let source =
+            "# H\n\nTerm\n: a definition\n\n-# plain text\n\n- [x] done\n\n$x$ and :tada:\n";
         assert!(
             parse_with_warnings(source, &ParseOptions::default())
                 .1

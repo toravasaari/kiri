@@ -1,6 +1,6 @@
 ---
 title: Lists and quotes
-description: Bullet, numbered and task lists, and block quotes inside them.
+description: Bullet, numbered, task and definition lists, and block quotes inside them.
 tags: [lists, quotes, tasks]
 ---
 
@@ -71,6 +71,37 @@ its box. In a numbered list the number stays and the box follows it.
 
 1. [x] A numbered task, done
 2. [ ] A numbered task, open
+
+## Definition lists
+
+A term is in bold, and its definitions are indented under it. Two
+definitions of one term are two paragraphs under it. A list can sit in a
+definition.
+
+Apple
+: A fruit with a red or green skin.
+: Also a company, which is not meant here.
+
+Pear
+: A fruit that is round at the bottom.
+
+The list above is tight: each definition follows its term at once, and in
+text mode the entries have no blank row between them. A blank line between a
+term and its definition opens the list up, with a blank row between the
+entries:
+
+Bean
+
+: A seed in a pod, cooked or dried.
+
+Sweet pea
+
+: A climbing plant with scented flowers.
+  - It is grown in gardens.
+  - Its seeds are not for eating.
+
+A term needs a blank line before it, or it reads as more of the definition
+above. Reading mode gives both lists the same gap between entries.
 
 ## HTML lists
 

@@ -153,6 +153,11 @@ pub struct PixelTable {
     pub list_indent: f32,
     pub item_gap: f32,
     pub marker_gap: f32,
+    /// A definition list's gaps: above a term, from a term to its
+    /// definition, and below the last definition of the list.
+    pub term_above: f32,
+    pub term_gap: f32,
+    pub definition_below: f32,
     pub bullets: Bullets,
     /// How far a quote's text is indented, and how wide its bar is.
     pub quote_indent: f32,
@@ -194,6 +199,9 @@ pub const GITHUB: PixelTable = PixelTable {
     list_indent: 2.0,
     item_gap: 0.5,
     marker_gap: 0.5,
+    term_above: 1.0,
+    term_gap: 0.0,
+    definition_below: 0.5,
     bullets: Bullets { glyphs: GLYPHS },
     quote_indent: 1.0,
     quote_bar: 0.25,

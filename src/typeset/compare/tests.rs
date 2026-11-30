@@ -233,6 +233,45 @@ fn the_blocks_of_a_list_item_are_compared() {
 }
 
 #[test]
+fn a_changed_definition_is_a_change_of_its_item_and_its_list_and_of_nothing_else() {
+    let entry = |term: &str, definition: &str| ListItem {
+        checked: None,
+        blocks: vec![
+            Block::Term(vec![crate::typeset::model::Inline::Text(term.into())]),
+            paragraph(definition),
+        ],
+    };
+    let build = |second: &str| {
+        Document::new(vec![
+            paragraph("before"),
+            Block::DefinitionList(crate::typeset::model::DefinitionList {
+                tight: true,
+                items: vec![entry("a", "one"), entry("b", second)],
+            }),
+        ])
+    };
+    let comparison = compare(&build("two"), &build("changed"));
+    assert_eq!(fate(&comparison, &[0]), stayed(&[0]));
+    assert_eq!(fate(&comparison, &[1]), changed(&[1]));
+    assert_eq!(fate(&comparison, &[1, 0, 0]), stayed(&[1, 0, 0]));
+    assert_eq!(fate(&comparison, &[1, 0, 1]), stayed(&[1, 0, 1]));
+    assert_eq!(fate(&comparison, &[1, 1, 0]), stayed(&[1, 1, 0]));
+    assert_eq!(fate(&comparison, &[1, 1, 1]), changed(&[1, 1, 1]));
+    // A changed term is found by the hash of its item, not as unchanged.
+    let renamed = Document::new(vec![
+        paragraph("before"),
+        Block::DefinitionList(crate::typeset::model::DefinitionList {
+            tight: true,
+            items: vec![entry("A", "one"), entry("b", "two")],
+        }),
+    ]);
+    let comparison = compare(&build("two"), &renamed);
+    assert_eq!(fate(&comparison, &[1]), changed(&[1]));
+    assert_eq!(fate(&comparison, &[1, 0, 0]), changed(&[1, 0, 0]));
+    assert_eq!(fate(&comparison, &[1, 1, 0]), stayed(&[1, 1, 0]));
+}
+
+#[test]
 fn a_list_item_that_is_gone_has_its_blocks_removed() {
     let comparison = compared("- x\n- y\n", "- x\n");
     assert_eq!(removed(&comparison), [vec![0, 1, 0]]);

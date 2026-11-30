@@ -93,6 +93,15 @@ Markers are right-aligned before the text: discs, circles, then squares.
 - [x] A finished task, with a blue box and a white tick
 - [ ] An open task, with a grey outline
 
+Definition lists: the terms are bold, and the entries are a gap apart, tight
+list or loose (a blank line before the definition changes only text mode).
+
+Apple
+: A fruit with a red or green skin.
+
+Pear
+: A fruit that is round at the bottom.
+
 ## Quotes
 
 > A quote has a grey bar and grey text.
@@ -283,12 +292,21 @@ What is inside: a paragraph, in the text's colour,
 
 Raw HTML that kiri does not draw is its source in the code's font, muted:
 
+<figure>
+  <b>HTML</b>
+  a figure
+</figure>
+
+The text goes on below it in the proportional font.
+
+A `<dl>` is drawn as a definition list, as a Markdown one is: its term in
+bold, its definition indented below it, and no tags showing. The one below
+has a single term and its definition:
+
 <dl>
   <dt><b>HTML</b></dt>
   <dd>a definition list</dd>
 </dl>
-
-The text goes on below it in the proportional font.
 
 ## Zoom
 

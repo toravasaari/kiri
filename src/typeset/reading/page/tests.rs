@@ -2354,3 +2354,129 @@ fn a_centred_wrapper_inside_a_quote_centres_in_what_the_quote_leaves() {
     );
     assert!(lines[0].0 > indent + 100.0, "{lines:?}");
 }
+
+fn term(text: &str) -> Block {
+    Block::Term(vec![Inline::Text(text.into())])
+}
+
+fn paragraph(text: &str) -> Block {
+    Block::Paragraph(vec![Inline::Text(text.into())])
+}
+
+fn definitions(tight: bool, entries: Vec<Vec<Block>>) -> Block {
+    Block::DefinitionList(crate::typeset::model::DefinitionList {
+        tight,
+        items: (entries.into_iter())
+            .map(|blocks| crate::typeset::model::ListItem {
+                checked: None,
+                blocks,
+            })
+            .collect(),
+    })
+}
+
+/// A paragraph, a definition list of two entries, a paragraph.
+fn between_paragraphs(tight: bool) -> Page {
+    laid_out(&[
+        paragraph("Before"),
+        definitions(
+            tight,
+            vec![
+                vec![term("Apple"), paragraph("A fruit.")],
+                vec![term("Bean"), paragraph("A seed.")],
+            ],
+        ),
+        paragraph("After"),
+    ])
+}
+
+#[test]
+fn a_term_is_bold_and_its_definition_is_indented_by_a_lists_indent() {
+    let page = between_paragraphs(true);
+    let texts = texts(&page);
+    assert_eq!(text(&texts, "Apple").1, 0.0);
+    assert_eq!(text(&texts, "A fruit.").1, 32.0);
+    let weight = |start: &str| {
+        (page.items.iter())
+            .find_map(|item| match &item.shape {
+                Shape::Text { paragraph, .. } if paragraph.text().starts_with(start) => {
+                    Some(paragraph.look.weight)
+                }
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("no {start}"))
+    };
+    assert!(weight("Apple") >= 600.0 && weight("Bean") >= 600.0);
+    assert!(weight("A fruit.") < 600.0 && weight("Before") < 600.0);
+}
+
+#[test]
+fn a_definition_list_has_a_gap_of_a_term_above_and_of_none_from_a_term_to_its_definition() {
+    let texts = texts(&between_paragraphs(true));
+    let baseline = |start: &str| text(&texts, start).2;
+    // A term is 24 px of line, and its definition follows with no gap.
+    assert_eq!(baseline("A fruit.") - baseline("Apple"), 24.0);
+    // The first term has no margin above of its own: the paragraph's 16 px
+    // below it is the gap, as between two paragraphs.
+    assert_eq!(baseline("Apple") - baseline("Before"), 24.0 + 16.0);
+}
+
+#[test]
+fn between_two_entries_the_gap_is_a_font_size_and_after_the_list_half_of_one() {
+    let texts = texts(&between_paragraphs(true));
+    let baseline = |start: &str| text(&texts, start).2;
+    // The definition's 16 px below and the term's 16 px above collapse.
+    assert_eq!(baseline("Bean") - baseline("A fruit."), 24.0 + 16.0);
+    // After the last definition the list's own 8 px stands, not 16.
+    assert_eq!(baseline("After") - baseline("A seed."), 24.0 + 8.0);
+}
+
+#[test]
+fn a_loose_list_is_laid_out_as_a_tight_one_in_reading_mode() {
+    let (tight, loose) = (between_paragraphs(true), between_paragraphs(false));
+    assert_eq!(texts(&tight), texts(&loose));
+    assert_eq!(tight.height, loose.height);
+}
+
+#[test]
+fn a_definition_of_several_blocks_keeps_the_gap_blocks_have_elsewhere() {
+    let page = laid_out(&[definitions(
+        true,
+        vec![vec![term("T"), paragraph("One."), paragraph("Two.")]],
+    )]);
+    let texts = texts(&page);
+    assert_eq!(text(&texts, "Two.").2 - text(&texts, "One.").2, 24.0 + 16.0);
+}
+
+#[test]
+fn a_list_in_a_definition_has_the_bullet_of_the_depth_around_the_definition() {
+    let list = Block::List(crate::typeset::model::List {
+        start: None,
+        tight: true,
+        footnotes: false,
+        items: vec![crate::typeset::model::ListItem {
+            checked: None,
+            blocks: vec![paragraph("inner")],
+        }],
+    });
+    let page = laid_out(&[definitions(true, vec![vec![term("T"), list]])]);
+    let texts = texts(&page);
+    // The bullet of a top-level list, and the text two indents in.
+    assert!(texts.iter().any(|(text, ..)| text == "•"), "{texts:?}");
+    assert_eq!(text(&texts, "inner").1, 64.0);
+}
+
+#[test]
+fn the_blocks_of_a_definition_list_are_laid_out_with_the_paths_of_its_items() {
+    let page = laid_out(&[definitions(
+        true,
+        vec![
+            vec![term("A"), paragraph("a")],
+            vec![term("B"), paragraph("b")],
+        ],
+    )]);
+    let paths: Vec<&Vec<usize>> = page.blocks[0].inner.iter().map(|(path, _)| path).collect();
+    for path in [[0, 0], [0, 1], [1, 0], [1, 1]] {
+        assert!(paths.contains(&&path.to_vec()), "{path:?} in {paths:?}");
+    }
+}

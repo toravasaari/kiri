@@ -21,6 +21,7 @@
 
 pub mod centred;
 mod code;
+mod definition;
 mod details;
 #[cfg(test)]
 mod finds;
@@ -680,12 +681,14 @@ pub fn lays_out(block: &Block) -> bool {
         | Block::Paragraph(_)
         | Block::CodeBlock { .. }
         | Block::Html(_)
+        | Block::Term(_)
         | Block::Note(_) => true,
         Block::Details { .. }
         | Block::BlockQuote(_)
         | Block::Alert { .. }
         | Block::Centered(_)
-        | Block::List(_) => block.children().all(|(_, child)| lays_out(child)),
+        | Block::List(_)
+        | Block::DefinitionList(_) => block.children().all(|(_, child)| lays_out(child)),
         Block::Error(_) | Block::ImageFile(_) => false,
     }
 }
@@ -1030,6 +1033,8 @@ fn block_margins(block: &Block, look: &Look) -> (f32, f32) {
         Block::Heading { .. } => (1.5 * size, size),
         Block::ThematicBreak => (1.5 * size, 1.5 * size),
         Block::Centered(blocks) => centred::margins(blocks, look),
+        Block::Term(_) => definition::term_margins(look),
+        Block::DefinitionList(_) => definition::list_margins(look),
         _ => (0.0, size),
     }
 }
@@ -1166,6 +1171,11 @@ impl<'a> Flow<'a> {
             }
             Block::BlockQuote(blocks) => self.quote(blocks, x, width, depth),
             Block::List(list) => self.list(list, x, width, depth),
+            Block::DefinitionList(list) => self.definition_list(list, x, width, depth),
+            Block::Term(content) => {
+                self.text_is(number_of(block, Part::Content));
+                self.term(content, x, width);
+            }
             Block::CodeBlock { language, code, .. } => {
                 self.text_is(number_of(block, Part::Source));
                 self.code_or_diagram(language.as_deref(), code, x, width);

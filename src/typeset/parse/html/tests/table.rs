@@ -242,6 +242,14 @@ fn write_blocks(
             | Block::Details { blocks: inner, .. } => {
                 write_blocks(document, inner, path, depth + 1, out);
             }
+            Block::DefinitionList(list) => {
+                for (item, ListItem { blocks, .. }) in list.items.iter().enumerate() {
+                    writeln!(out, "{indent}  item").unwrap();
+                    path.push(item);
+                    write_blocks(document, blocks, path, depth + 2, out);
+                    path.pop();
+                }
+            }
             Block::List(list) => {
                 for (item, ListItem { blocks, checked }) in list.items.iter().enumerate() {
                     let task = match checked {
@@ -312,6 +320,11 @@ fn what(block: &Block) -> String {
             )
         }
         Block::CodeBlock { code, .. } => format!("code {code:?}"),
+        Block::DefinitionList(list) => {
+            let loose = (!list.tight).then_some(" loose");
+            format!("definitions{}", loose.unwrap_or_default())
+        }
+        Block::Term(content) => format!("term {:?}", words(content)),
         Block::Table(table) => {
             let headerless = (!table.has_header()).then_some(" headerless");
             format!(

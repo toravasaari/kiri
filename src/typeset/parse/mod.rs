@@ -1,6 +1,7 @@
 //! Markdown source to document model, through comrak's syntax tree.
 
 pub mod csv;
+mod definitions;
 mod footnotes;
 mod front_matter;
 mod html;
@@ -302,6 +303,7 @@ fn options_without_math() -> Options<'static> {
     options.extension.alerts = true;
     options.extension.shortcodes = true;
     options.extension.footnotes = true;
+    options.extension.description_lists = true;
     options
 }
 
@@ -483,6 +485,11 @@ fn block(node: Node<'_>, unknown: &mut Unknown) -> Option<(Block, Position)> {
                 footnotes: false,
                 items,
             })
+        }
+        NodeValue::DescriptionList => {
+            let (list, positions) = definitions::read(node, unknown)?;
+            children = positions;
+            Block::DefinitionList(list)
         }
         NodeValue::Table(table) => Block::Table(self::table(node, &table.alignments, unknown)),
         NodeValue::ThematicBreak(_) => Block::ThematicBreak,

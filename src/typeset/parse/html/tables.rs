@@ -303,3 +303,40 @@ fn span(open: &Opened, name: &str, zero: u32) -> u32 {
         Err(_) => 1,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::typeset::model::{DefinitionList, Inline, List, ListItem};
+
+    fn definitions() -> Block {
+        Block::DefinitionList(DefinitionList {
+            tight: true,
+            items: vec![ListItem {
+                checked: None,
+                blocks: vec![
+                    Block::Term(vec![Inline::Text("t".into())]),
+                    Block::Paragraph(vec![Inline::Text("d".into())]),
+                ],
+            }],
+        })
+    }
+
+    #[test]
+    fn a_cell_with_a_definition_list_is_not_shown_so_its_table_stays_source() {
+        assert!(!shown(&[definitions()]));
+        // Nor is one in a list of the cell, or in a centred block.
+        let list = Block::List(List {
+            start: None,
+            tight: true,
+            footnotes: false,
+            items: vec![ListItem {
+                checked: None,
+                blocks: vec![definitions()],
+            }],
+        });
+        assert!(!shown(&[list]));
+        assert!(!shown(&[Block::Centered(vec![definitions()])]));
+        assert!(shown(&[Block::Paragraph(vec![Inline::Text("p".into())])]));
+    }
+}

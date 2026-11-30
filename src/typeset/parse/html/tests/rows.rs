@@ -2927,9 +2927,9 @@ pub const ROWS: &[Row] = &[
     },
     Row {
         name: "a div of dd and a table keeps the end tag of the table",
-        source: "<div>\n<dd>a<table><tr><td>b</td></tr></table></div>\n",
+        source: "<div>\n<figure>a<table><tr><td>b</td></tr></table></figure></div>\n",
         blocks: r#"
-            html "<dd>a<table><tr><td>b</td></tr></table>" @2~0..51
+            html "<figure>a<table><tr><td>b</td></tr></table></figure>" @2~0..64
         "#,
     },
     // A block of nothing but anchors is not a block: its places go to the
@@ -3507,6 +3507,126 @@ pub const ROWS: &[Row] = &[
             html "<table>\n<tr><td><ul><li><pre>c</pre></li></ul></td></tr>\n</table>\n" @1=0..65
         "#,
     },
+    Row {
+        name: "a term and its definition read as a definition list",
+        source: "<dl><dt>a</dt><dd>b</dd></dl>\n",
+        blocks: r#"
+            definitions @1=0..29
+              item
+                term "a" @1~0..29
+                p "b" @1~0..29
+        "#,
+    },
+    Row {
+        name: "a definition with no term is an item with an empty term",
+        source: "<dl><dd>b</dd></dl>\n",
+        blocks: r#"
+            definitions @1=0..19
+              item
+                term "" @-
+                p "b" @1~0..19
+        "#,
+    },
+    Row {
+        name: "a dt after a dt starts another item, the first with its term only",
+        source: "<dl><dt>a<dt>b<dd>c</dd></dl>\n",
+        blocks: r#"
+            definitions @1=0..29
+              item
+                term "a" @1~0..29
+              item
+                term "b" @1~0..29
+                p "c" @1~0..29
+        "#,
+    },
+    Row {
+        name: "two dd under one dt are one item, with both bodies",
+        source: "<dl><dt>a<dd>b<dd>c</dl>\n",
+        blocks: r#"
+            definitions @1=0..24
+              item
+                term "a" @1~0..24
+                p "b" @1~0..24
+                p "c" @1~0..24
+        "#,
+    },
+    Row {
+        name: "a div round a dt and a dd is looked through",
+        source: "<dl><div><dt>a</dt><dd>b</dd></div></dl>\n",
+        blocks: r#"
+            definitions @1=0..40
+              item
+                term "a" @1~0..40
+                p "b" @1~0..40
+        "#,
+    },
+    Row {
+        name: "a div in a dl that holds a paragraph leaves the dl as source",
+        source: "<dl><div><p>a</p></div></dl>\n",
+        blocks: r#"
+            html "<dl><div><p>a</p></div></dl>\n" @1=0..28
+        "#,
+    },
+    Row {
+        name: "a dt that holds a paragraph leaves the dl as source",
+        source: "<dl><dt><p>a</p></dt><dd>b</dd></dl>\n",
+        blocks: r#"
+            html "<dl><dt><p>a</p></dt><dd>b</dd></dl>\n" @1=0..36
+        "#,
+    },
+    Row {
+        name: "a dl with nothing in it is source, as an ul with nothing is",
+        source: "<dl></dl>\n",
+        blocks: r#"
+            html "<dl></dl>\n" @1=0..9
+        "#,
+    },
+    Row {
+        name: "a dd outside a dl has its tags dim, as an li outside a list does",
+        source: "<dd>a</dd>\n",
+        blocks: r#"
+            html "<dd>" @1~0..10
+            p "a" @1~0..10
+            html "</dd>\n" @1~0..10
+        "#,
+    },
+    Row {
+        name: "two paragraphs in a dd, with a rule between, make the list loose",
+        source: "<dl><dt>a</dt><dd>x<hr>y</dd></dl>\n",
+        blocks: r#"
+            definitions loose @1=0..34
+              item
+                term "a" @1~0..34
+                p "x" @1~0..34
+                html "<hr>" @1~0..34
+                p "y" @1~0..34
+        "#,
+    },
+    Row {
+        name: "a dl in a dd of a dl is a definition list in the item, and its dt does not end the outer dd",
+        source: "<dl><dt>a<dd><dl><dt>b<dd>c</dl></dl>\n",
+        blocks: r#"
+            definitions @1=0..37
+              item
+                term "a" @1~0..37
+                definitions @1=13..32
+                  item
+                    term "b" @1~0..37
+                    p "c" @1~0..37
+        "#,
+    },
+    Row {
+        name: "a dl in an li of a ul is a definition list in the item",
+        source: "<ul><li><dl><dt>a<dd>b</dl></ul>\n",
+        blocks: r#"
+            list @1=0..32
+              item
+                definitions @1=8..27
+                  item
+                    term "a" @1~0..32
+                    p "b" @1~0..32
+        "#,
+    },
 ];
 
 /// What GitHub's level reads differently from the level "all": the tags
@@ -3604,6 +3724,49 @@ pub const GITHUB_ROWS: &[Row] = &[
 /// is shown as written stays: a block that is source for now, a comment
 /// alone, and what the tokenizer cannot read.
 pub const HIDE_ROWS: &[Row] = &[
+    Row {
+        name: "a dd emptied at hide leaves its item with the term that draws",
+        source: "<dl><dt>a</dt><dd><foo></foo></dd></dl>\n",
+        blocks: r#"
+            definitions @1=0..39
+              item
+                term "a" @1~0..39
+        "#,
+    },
+    Row {
+        name: "a dt with nothing in it stays at hide, as an empty li does",
+        source: "<dl><dt></dt></dl>\n",
+        blocks: r#"
+            definitions @1=0..18
+              item
+                term "" @1~0..18
+        "#,
+    },
+    Row {
+        name: "a dl whose only term holds a tag with no effect is left out at hide",
+        source: "<dl><dt><foo></foo></dt></dl>\n",
+        blocks: "",
+    },
+    Row {
+        name: "a tag with no effect in a term is left out of it at hide",
+        source: "<dl><dt><foo>a</foo></dt><dd>b</dd></dl>\n",
+        blocks: r#"
+            definitions @1=0..40
+              item
+                term "a" @1~0..40
+                p "b" @1~0..40
+        "#,
+    },
+    Row {
+        name: "a hidden term with a definition keeps its term, empty",
+        source: "<dl><dt><foo></foo></dt><dd>b</dd></dl>\n",
+        blocks: r#"
+            definitions @1=0..39
+              item
+                term "" @1~0..39
+                p "b" @1~0..39
+        "#,
+    },
     Row {
         name: "a stray end tag directly in a ul dissolves it, and is left out at hide",
         source: "<ul>\n<li>a</li>\n</li>\n<li>b</li>\n</ul>\n",

@@ -87,6 +87,7 @@ NEXTEST = python3 scripts/slow-tests.py
 # container) in two runs in a row goes on this list by itself, first in it,
 # through $(NEXTEST); commit the change.
 SLOW_TESTS = \
+	guard_sequences::each_protocols_sequences_are_only_in_its_own_place \
 	typeset::driver::tests::a_layout_in_reading_mode_goes_on_from_a_checkpoint_between_pages \
 	typeset::driver::tests::the_table_of_blocks_is_known_before_anything_is_laid_out \
 	typeset::parity::tests::the_layouts_differ_only_where_the_list_says \

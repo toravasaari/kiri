@@ -35,7 +35,7 @@ fn plain_headings_have_no_text_sizing() {
 
 #[test]
 fn a_raw_html_block_wraps_to_the_width_and_keeps_its_text() {
-    let source = format!("<dl>\n  {}</dl>\n", "word ".repeat(30));
+    let source = format!("<figure>\n  {}</figure>\n", "word ".repeat(30));
     let lines = layout(&parse(&source), &inputs());
     let texts: Vec<String> = lines.iter().map(|line| text(&line.spans)).collect();
     assert!(
@@ -1010,4 +1010,142 @@ fn a_header_cell_of_a_heading_or_of_empty_and_blank_paragraphs_labels_its_column
             .collect();
         assert_eq!(lines, expected, "{header}");
     }
+}
+
+fn term(text: &str) -> Block {
+    Block::Term(vec![Inline::Text(text.into())])
+}
+
+fn entry(blocks: Vec<Block>) -> crate::typeset::model::ListItem {
+    crate::typeset::model::ListItem {
+        checked: None,
+        blocks,
+    }
+}
+
+fn definition_list(tight: bool, items: Vec<crate::typeset::model::ListItem>) -> Block {
+    Block::DefinitionList(crate::typeset::model::DefinitionList { tight, items })
+}
+
+fn two_entries(tight: bool) -> Document {
+    Document::new(vec![
+        paragraph("Before"),
+        definition_list(
+            tight,
+            vec![
+                entry(vec![term("Apple"), paragraph("A fruit.")]),
+                entry(vec![
+                    term("Bean"),
+                    paragraph("A seed."),
+                    paragraph("Also a pod."),
+                ]),
+            ],
+        ),
+        paragraph("After"),
+    ])
+}
+
+#[test]
+fn a_tight_definition_list_has_bold_terms_and_indented_definitions_and_no_blank_row_between_entries()
+ {
+    let rows = rows_of(&two_entries(true), &inputs());
+    insta::assert_snapshot!(rows.join("\n"), @"
+      Before
+
+      Apple
+        A fruit.
+      Bean
+        A seed.
+
+        Also a pod.
+
+      After
+    ");
+}
+
+#[test]
+fn a_loose_definition_list_has_a_blank_row_between_entries() {
+    let rows = rows_of(&two_entries(false), &inputs());
+    insta::assert_snapshot!(rows.join("\n"), @"
+      Before
+
+      Apple
+        A fruit.
+
+      Bean
+        A seed.
+
+        Also a pod.
+
+      After
+    ");
+}
+
+#[test]
+fn a_term_is_bold_and_a_definition_is_not() {
+    let lines = layout(&two_entries(true), &inputs());
+    let bold_of = |word: &str| {
+        let span = (lines.iter())
+            .flat_map(|line| &line.spans)
+            .find(|span| span.text.contains(word))
+            .unwrap_or_else(|| panic!("no {word}"));
+        span.style.bold
+    };
+    assert!(bold_of("Apple") && bold_of("Bean"));
+    assert!(!bold_of("A fruit.") && !bold_of("Before"));
+}
+
+#[test]
+fn an_empty_term_draws_no_line_and_its_definition_is_still_indented() {
+    let document = Document::new(vec![definition_list(
+        true,
+        vec![entry(vec![
+            Block::Term(Vec::new()),
+            paragraph("Second definition."),
+        ])],
+    )]);
+    let rows = rows_of(&document, &inputs());
+    assert_eq!(rows, ["    Second definition."]);
+}
+
+#[test]
+fn a_list_in_a_definition_has_the_bullet_of_the_depth_around_the_definition() {
+    let bullets = |depth_list: Block| {
+        let rows = rows_of(&Document::new(vec![depth_list]), &inputs());
+        rows.iter()
+            .find(|row| row.contains("item"))
+            .cloned()
+            .unwrap()
+    };
+    let inner = || {
+        Block::List(crate::typeset::model::List {
+            start: None,
+            tight: true,
+            footnotes: false,
+            items: vec![entry(vec![paragraph("item")])],
+        })
+    };
+    let in_definition = bullets(definition_list(true, vec![entry(vec![term("T"), inner()])]));
+    let at_top = bullets(inner());
+    // The same bullet, further in by the indent of the definition.
+    assert_eq!(in_definition.trim_start(), at_top.trim_start());
+    assert_eq!(
+        in_definition.len() - in_definition.trim_start().len(),
+        2 + at_top.len() - at_top.trim_start().len()
+    );
+}
+
+#[test]
+fn a_term_that_is_only_an_image_is_drawn_as_its_alt_text_even_when_loaded() {
+    let parsed = parse("![alt text](a.png)");
+    let Block::Paragraph(content) = parsed.blocks()[0].1 else {
+        panic!("not a paragraph");
+    };
+    let document = Document::new(vec![definition_list(
+        true,
+        vec![entry(vec![Block::Term(content.clone()), paragraph("def")])],
+    )]);
+    let rows = rows_of(&document, &loaded("a.png", pixels(40, 20)));
+    assert!(rows.iter().all(|row| !row.contains('⟦')), "{rows:?}");
+    assert!(rows[0].contains("alt text"), "{rows:?}");
 }
