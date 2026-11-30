@@ -66,6 +66,9 @@ pub(crate) struct Sim {
     pub(super) raising: Option<(i32, Raise)>,
     /// What changes the settings that `kiri` runs with.
     pub(super) changes: Vec<ChangeSettings>,
+    /// Why the settings file failed to load, when it did: kiri then runs
+    /// with the settings without it, as the route is told.
+    pub(super) settings_failure: Option<String>,
     /// Whether reading mode is named, on or off, as `--reading` and
     /// `--no-reading` do.
     pub(super) reading_named: bool,
@@ -99,6 +102,7 @@ impl Sim {
             keyless: false,
             raising: None,
             changes: Vec::new(),
+            settings_failure: None,
             reading_named: false,
             reading_default: false,
             format: None,
@@ -253,6 +257,14 @@ impl Sim {
         self
     }
 
+    /// The settings file failed to load with `message`, as the route is told
+    /// when it cannot read the configuration: the other changes of
+    /// [`Sim::settings`] are the settings without it.
+    pub(crate) fn settings_fail(mut self, message: &str) -> Self {
+        self.settings_failure = Some(message.to_owned());
+        self
+    }
+
     /// Leaves reading mode at the default that kiri has, as `kiri` does with
     /// no flag, variable or configuration file. The simulated frontend
     /// otherwise starts with it off.
@@ -348,6 +360,7 @@ impl Sim {
             keyless,
             raising,
             changes,
+            settings_failure,
             reading_named,
             reading_default,
             format,
@@ -404,7 +417,10 @@ impl Sim {
         };
         let configured = Configured {
             warnings: Vec::new(),
-            settings: Ok(settings),
+            settings: match settings_failure {
+                Some(message) => Err((message, settings)),
+                None => Ok(settings),
+            },
             reading_named,
         };
         let result = show_files(&platform, &asked, route, configured);
@@ -418,6 +434,7 @@ impl Sim {
                 && !self.piped
                 && !self.keyless
                 && self.changes.is_empty()
+                && self.settings_failure.is_none()
                 && self.loads.is_empty()
                 && !self.stderr_terminal,
             ".stdin, .piped, .no_keys and .settings are for Sim::kiri, as are \

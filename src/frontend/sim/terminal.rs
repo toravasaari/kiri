@@ -1,7 +1,7 @@
 //! The simulated terminal, its pause for loads and the close over a screen.
 
 use super::platform::{Raise, SimPlatform};
-use super::world::{Act, Disk, Stored, World};
+use super::world::{Act, Disk, Stored, Stream, World};
 use crate::frontend::pager::close;
 use crate::frontend::{Pause, Screen};
 use crate::images::Loads;
@@ -106,7 +106,7 @@ impl SimTerminal {
 
 impl Write for SimTerminal {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        self.world.out.borrow_mut().extend_from_slice(buf);
+        self.world.log.write(Stream::Out, buf);
         Ok(buf.len())
     }
 
@@ -172,7 +172,7 @@ pub(crate) fn close_over_screen(loads: &mut Loads) -> Closed {
 impl Screen for SimTerminal {
     fn close_then(self: Box<Self>, after: Box<dyn FnOnce() + '_>) {
         self.world.left.set(Some(Instant::now()));
-        let told = self.world.err.lock().expect("no panic holds it").len();
+        let told = self.world.log.written(Stream::Err);
         self.world.told_before_leaving.set(Some(told));
         after();
     }
