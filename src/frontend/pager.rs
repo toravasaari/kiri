@@ -17,7 +17,6 @@ use std::cell::{Cell, RefCell};
 use std::io::{self, Write};
 use std::time::{Duration, Instant};
 
-use crate::config::Settings;
 use crate::images::{Format, ImageKey, Images, Loads, Part, Placeholder, Stamps};
 use crate::load::watch::SourceFiles;
 use crate::pager::Terminal;
@@ -187,6 +186,7 @@ pub(super) fn page_files(
     let Show {
         context,
         settings,
+        adjusted,
         lone,
         failed,
     } = *show;
@@ -296,6 +296,7 @@ pub(super) fn page_files(
     let mut source_files = Some(PlatformFiles {
         context,
         settings,
+        adjusted,
         stamps,
     });
     let content = match one {
@@ -316,12 +317,12 @@ pub(super) fn page_files(
     let mut still = None;
     let load = (!parts.is_empty()).then(|| {
         plan::load(
-            surely_paged(context, content, &parts, settings, inputs),
+            surely_paged(context, content, &parts, settings, adjusted, inputs),
             settings.initial_load,
         )
     });
     let waited = match (load == Some(Load::Wait))
-        .then(|| wait_or_skip(context, &parts, settings, inputs, &mut guard))
+        .then(|| wait_or_skip(context, &parts, settings, adjusted, inputs, &mut guard))
     {
         Some(Some(waited)) => Some(waited?),
         _ => None,
@@ -341,7 +342,14 @@ pub(super) fn page_files(
         still = loads;
         parts.clear();
     } else if matches!(load, Some(Load::Now | Load::Wait)) {
-        let images = load_parts(context, &parts, settings, &inputs.caps, &mut guard)?;
+        let images = load_parts(
+            context,
+            &parts,
+            settings,
+            adjusted,
+            &inputs.caps,
+            &mut guard,
+        )?;
         let told = told_files(&images, &parts, &files, show);
         for (warned, told) in warnings.iter_mut().zip(told) {
             warned.extend(told);
@@ -403,7 +411,7 @@ pub(super) fn page_files(
                     .collect(),
                 Content::Files(_) => parts_of(),
             });
-            crate::images::jobs(&parts, &loading(context, settings, caps))
+            crate::images::jobs(&parts, &loading(context, settings, adjusted, caps))
         })),
         background_offset: settings.background_offset,
         sidebar: settings.toc.visibility(),
@@ -442,9 +450,7 @@ pub(super) fn page_files(
         settled
     };
     let opening = (opening, start, settle);
-    if let Some(result) = page(
-        context, content, session, inputs, settings, options, opening,
-    ) {
+    if let Some(result) = page(show, content, session, inputs, options, opening) {
         // What the pager would have hidden.
         (drawn.iter().flatten()).for_each(|drawn| tell_drawn(platform, drawn, failed));
         return shown(result);
@@ -454,7 +460,14 @@ pub(super) fn page_files(
     // does when they loaded before.
     let images_told = match (parts.is_empty(), still.take()) {
         (false, _) => {
-            let images = load_parts(context, &parts, settings, &inputs.caps, &mut guard)?;
+            let images = load_parts(
+                context,
+                &parts,
+                settings,
+                adjusted,
+                &inputs.caps,
+                &mut guard,
+            )?;
             let told = told_files(&images, &parts, &files, show);
             inputs.images.extend(images);
             told
@@ -568,7 +581,7 @@ fn repaired(
 }
 
 /// Shows `content`, whose files are the sources of `session`, in the pager
-/// when the paging of `settings` asks for it and the output is a terminal
+/// when the paging of `show` asks for it and the output is a terminal
 /// that takes escape sequences, with the mouse taken if they say so; `None`
 /// when it is to be printed instead. When it opens, `settle` reads the
 /// image files that were only measured, once the screen is known to open
@@ -580,11 +593,10 @@ fn repaired(
 /// then `start`, which hands the pager the loads the reader skipped, if
 /// any; the pager's loop starts the rest after its first layout.
 fn page(
-    context: &Context,
+    show: &Show,
     content: crate::typeset::driver::Content,
     session: Session,
     inputs: &mut Inputs,
-    settings: &Settings,
     options: crate::pager::Options,
     (caught, start, settle): (
         impl FnOnce(),
@@ -592,7 +604,13 @@ fn page(
         impl FnOnce(&mut Inputs) -> Settled,
     ),
 ) -> Option<io::Result<()>> {
-    let paging = settings.paging;
+    let Show {
+        context,
+        settings,
+        adjusted,
+        ..
+    } = *show;
+    let paging = adjusted.paging;
     let platform = context.platform;
     let terminal = platform.stdout_is_terminal() && inputs.caps.styling;
     if !terminal || paging == Paging::Never {

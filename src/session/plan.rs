@@ -234,6 +234,13 @@ pub fn reading_for(reading: bool, named: bool, files: &Files) -> bool {
     reading && (named || !files.plain)
 }
 
+/// Whether reading mode is on for a report that kiri writes itself, given
+/// the setting `reading` and whether it was `named`: a report is text to
+/// copy from, so only when it was asked for by name.
+pub fn reading_for_report(reading: bool, named: bool) -> bool {
+    reading && named
+}
+
 /// Whether diagrams are drawn for `files`, given the setting `diagrams`: not
 /// in a file alone that is shown as text, whose diagram stays source, though
 /// it is reloaded or its pictures loaded later.

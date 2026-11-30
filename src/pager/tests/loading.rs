@@ -1269,6 +1269,7 @@ fn planned_and_drawn(
     let loading = crate::images::Loading {
         env: &env,
         settings: &settings,
+        diagrams: settings.diagrams,
         max_file_size: crate::images::DEFAULT_MAX_FILE_SIZE,
         theme: crate::typeset::theme::Paper::for_page(caps.dark_background),
         formula: crate::typeset::images::formula_colors(&settings.theme, &caps),
