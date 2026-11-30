@@ -1870,15 +1870,22 @@ fn a_definition_holds_a_paragraph_a_list_and_a_code_block() {
 }
 
 #[test]
-fn a_list_is_tight_when_every_item_is_and_loose_when_one_is_not() {
+fn a_list_is_loose_when_a_blank_line_separates_entries_or_a_definition_has_two_blocks() {
     let tight_of = |source: &str| match &parse(source).blocks[0] {
         Block::DefinitionList(list) => list.tight,
         other => panic!("{other:?}"),
     };
-    assert!(tight_of("A\n: one\n\nB\n: two\n"));
-    assert!(!tight_of("A\n: one\n\n  more\n\nB\n: two\n"));
-    // A loose item among tight ones.
-    assert!(!tight_of("A\n: one\n\nB\n: two\n\n  more\n\nC\n: three\n"));
+    // No blank line anywhere: tight.
+    assert!(tight_of("A\n: one\nB\n: two\n"));
+    assert!(tight_of("A\n: one\n: two\nB\n: three\n"));
+    // A blank line between entries: loose, though comrak says tight.
+    assert!(!tight_of("A\n: one\n\nB\n: two\n"));
+    assert!(!tight_of("A\n: one\nB\n: two\n\nC\n: three\n"));
+    // Two blocks in one definition: loose.
+    assert!(!tight_of("A\n: one\n\n  more\nB\n: two\n"));
+    // A blank line between two definitions of one term is not between
+    // entries.
+    assert!(tight_of("A\n: one\n\n: two\nB\n: three\n"));
 }
 
 #[test]
@@ -1965,11 +1972,12 @@ fn hiding_the_tags_leaves_out_an_item_whose_term_and_definitions_are_gone_and_ke
     );
     // Nothing left of an item: it goes, and the list when all its items do.
     assert_eq!(parse_hiding("<u></u>\n: <u></u>\n").blocks, []);
+    // (Loose, for the blank line the gone entry had; one entry has no gap.)
     let document = parse_hiding("<u></u>\n: <u></u>\n\nB\n: two\n");
     assert_eq!(
         document.blocks,
         [definition_list(
-            true,
+            false,
             vec![vec![term("B"), paragraph("two")]]
         )]
     );
@@ -1988,7 +1996,7 @@ fn a_term_less_definition_after_a_hidden_term_goes_under_that_term() {
     assert_eq!(
         document.blocks,
         [definition_list(
-            true,
+            false,
             vec![
                 vec![term("T"), paragraph("one")],
                 vec![Block::Term(Vec::new()), paragraph("b")],
