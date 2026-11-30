@@ -67,7 +67,7 @@ impl Disk {
 
 /// Which of the two streams of the process a write went to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Stream {
+pub(super) enum Stream {
     Out,
     Err,
 }
@@ -208,7 +208,7 @@ impl World {
         let before_leaving = self.told_before_leaving.get();
         let log = self.log.take();
         let of = |stream| {
-            let bytes = (log.iter().filter(|(of, _)| *of == stream))
+            let bytes = (log.iter().filter(|(at, _)| *at == stream))
                 .flat_map(|(_, bytes)| bytes.iter().copied());
             String::from_utf8(bytes.collect()).expect("kiri writes UTF-8")
         };

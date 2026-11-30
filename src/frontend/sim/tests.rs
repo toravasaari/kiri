@@ -134,6 +134,12 @@ fn run_refuses_settings() {
 }
 
 #[test]
+#[should_panic(expected = ".stdin, .piped, .no_keys and .settings are for Sim::kiri")]
+fn run_refuses_settings_fail() {
+    Sim::new(40, 5).settings_fail("x").run();
+}
+
+#[test]
 #[should_panic(expected = "as are .loads and .stderr_terminal")]
 fn run_refuses_loads() {
     let image = Err(ImageError::Remote);

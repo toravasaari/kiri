@@ -180,7 +180,8 @@ fn kiri_refuses_reading() {
 /// printed: the stream a terminal shows, standard output and standard
 /// error as they came.
 fn among_two(sim: Sim, middle: &str) -> Ran {
-    sim.file("a.md", "Alpha text.\n")
+    sim.stderr_terminal()
+        .file("a.md", "Alpha text.\n")
         .file("b.md", "Beta text.\n")
         .kiri(&["a.md", middle, "b.md"])
 }
