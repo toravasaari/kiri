@@ -107,6 +107,71 @@ pub(crate) const TMUX_3_8_SECOND_ROUND: &str = "\x1b[?2;3;0S\x1b[?1;0;1024S\x1b[
 /// answers.
 pub(crate) const KITTY_BEHIND_TMUX: &str = "\x1b_Gi=31;OK\x1b\\\x1b[?62;52;c";
 
+/// A terminal whose answers are recorded here, for a test that wants the
+/// capabilities that [`detect`](super::detect::detect) makes of them
+/// and not hand-made ones.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Recorded {
+    /// kitty 0.47.1, [`kitty_0_47_1`].
+    Kitty,
+    /// Ghostty 1.1.3, [`ghostty_1_1_3`].
+    Ghostty,
+    /// xterm 407 with sixel, [`XTERM_407`].
+    Xterm,
+    /// tmux 3.8 in front of kitty 0.47.1, [`TMUX_3_8`] and
+    /// [`KITTY_BEHIND_TMUX`].
+    TmuxKitty,
+    /// tmux 3.8 in front of foot, which has sixel: [`TMUX_3_8`],
+    /// [`SIXEL_FOOT_BEHIND_TMUX`] and [`TMUX_3_8_SECOND_ROUND`].
+    TmuxFootSixel,
+}
+
+impl Recorded {
+    /// All the answers of the probe, the rounds one after the other, as
+    /// `detect` asks for them once. `cell_size` is whether the probe asked
+    /// for the cells' size, which kitty and Ghostty tell then.
+    pub(crate) fn answers(self, cell_size: bool) -> String {
+        match self {
+            Recorded::Kitty => kitty_0_47_1(cell_size),
+            Recorded::Ghostty => ghostty_1_1_3(cell_size),
+            Recorded::Xterm => XTERM_407.to_owned(),
+            Recorded::TmuxKitty => format!("{TMUX_3_8}{KITTY_BEHIND_TMUX}"),
+            Recorded::TmuxFootSixel => {
+                format!("{TMUX_3_8}{SIXEL_FOOT_BEHIND_TMUX}{TMUX_3_8_SECOND_ROUND}")
+            }
+        }
+    }
+
+    /// What tmux says of its client, `client_termtype|allow-passthrough`,
+    /// when the terminal is behind tmux.
+    fn tmux_pane(self) -> Option<&'static str> {
+        match self {
+            Recorded::TmuxKitty => Some("kitty(0.47.1)|on"),
+            Recorded::TmuxFootSixel => Some("foot|on"),
+            _ => None,
+        }
+    }
+
+    /// The environment of a process in this terminal: tmux's variables
+    /// when it is behind tmux.
+    pub(crate) fn environment(self) -> crate::config::Environment {
+        let behind = self.tmux_pane().is_some();
+        crate::config::Environment {
+            tmux: behind.then(|| "/tmp/tmux-1000/default,1,0".into()),
+            tmux_pane: behind.then(|| "%3".into()),
+            ..Default::default()
+        }
+    }
+
+    /// Runs a tmux command as the recording has it: the question about the
+    /// client gets its answer, every other command succeeds.
+    pub(crate) fn tmux(self, args: &[&str]) -> Option<String> {
+        let pane = self.tmux_pane().expect("tmux is run only behind tmux");
+        let display = args[0] == "display-message";
+        Some(if display { pane } else { "" }.to_owned())
+    }
+}
+
 /// Runs `probe` on a pseudo-terminal with a window of `window`, whose
 /// other side answers like a kitty 0.47.1 with cells of 9 × 19 pixels,
 /// and tells the cell size only when asked, as [`kitty_0_47_1`] does.
@@ -312,6 +377,8 @@ pub(crate) fn with_terminal<T>(
 mod tests {
     use super::*;
     use crate::present::answers::interpret;
+    use crate::term::WindowSize;
+    use crate::typeset::caps::Capabilities;
     use crate::typeset::color::Color;
 
     #[test]
@@ -360,5 +427,112 @@ mod tests {
         assert!(seen.contains("\x1b[16t"), "{seen:?}");
         let answered = String::from_utf8(answered.unwrap()).unwrap();
         assert_eq!(answered, ghostty_1_1_3(true));
+    }
+
+    /// What `detect` makes of the recording in the window `window`, in
+    /// auto mode with the passthrough detected, and whether it asked for
+    /// the cell size.
+    fn detected(recorded: Recorded, window: WindowSize) -> (Capabilities, bool) {
+        use crate::config::Passthrough;
+        use crate::term::Mode;
+        let asked = std::cell::Cell::new(false);
+        let ask = |cell_size, _| {
+            asked.set(cell_size);
+            Some(recorded.answers(cell_size).into_bytes())
+        };
+        let run = |args: &[&str]| recorded.tmux(args);
+        let found = crate::term::detect::detect(
+            Mode::Auto,
+            None,
+            &recorded.environment(),
+            Passthrough::Detect,
+            Some(window),
+            true,
+            ask,
+            &run,
+        );
+        (found.caps, asked.get())
+    }
+
+    /// A window of 80 × 24 cells that tells no pixels.
+    const BARE: WindowSize = WindowSize {
+        columns: 80,
+        rows: 24,
+        width: 0,
+        height: 0,
+    };
+
+    /// A window of xterm's, 100 × 30 cells of 12 × 23 pixels.
+    const XTERM_WINDOW: WindowSize = WindowSize {
+        columns: 100,
+        rows: 30,
+        width: 1204,
+        height: 694,
+    };
+
+    #[test]
+    fn detect_gives_a_recorded_kitty_images_and_text_sizing() {
+        let (caps, asked) = detected(Recorded::Kitty, BARE);
+        assert!(asked);
+        assert_eq!(caps.graphics.name(), "kitty");
+        assert_eq!(caps.max_image_cells(), crate::typeset::caps::MAX_CELLS);
+        assert!(caps.draws_images());
+        assert!(caps.text_sizing);
+        assert!(!caps.tmux_passthrough);
+        assert_eq!(caps.cell_pixels, Some((9, 19)));
+        // The same as for the present tests: kitty does not scroll.
+        assert!(!caps.scroll);
+    }
+
+    #[test]
+    fn detect_gives_a_recorded_ghostty_images_without_text_sizing() {
+        let (caps, asked) = detected(Recorded::Ghostty, BARE);
+        assert!(asked);
+        assert_eq!(caps.graphics.name(), "kitty");
+        assert!(caps.draws_images());
+        assert!(!caps.text_sizing);
+        assert_eq!(caps.cell_pixels, Some((9, 20)));
+        assert!(caps.scroll);
+    }
+
+    #[test]
+    fn detect_gives_a_recorded_xterm_sixel_with_its_limits() {
+        let (caps, asked) = detected(Recorded::Xterm, XTERM_WINDOW);
+        // The window tells the cells, so the probe does not ask.
+        assert!(!asked);
+        let crate::typeset::caps::Graphics::Sixel(sixel) = &caps.graphics else {
+            panic!("{:?}", caps.graphics);
+        };
+        assert_eq!(sixel.terminal.as_deref(), Some("XTerm(407)"));
+        assert_eq!((sixel.max_width, sixel.registers), (1000, 256));
+        assert!(caps.draws_images());
+        assert!(caps.is_sixel());
+        assert!(!caps.text_sizing);
+        assert!(caps.truecolor);
+        assert_eq!(caps.cell_pixels, Some((12, 23)));
+        assert!(!caps.scroll);
+    }
+
+    #[test]
+    fn detect_gives_a_recorded_kitty_behind_tmux_images_through_passthrough() {
+        let (caps, asked) = detected(Recorded::TmuxKitty, BARE);
+        assert!(asked);
+        assert_eq!(caps.graphics.name(), "kitty");
+        assert!(caps.draws_images());
+        assert!(caps.tmux_passthrough);
+        assert!(caps.image_run.is_some());
+        // tmux cannot pass text sizing, and links need its own features.
+        assert!(!caps.text_sizing);
+        assert!(!caps.hyperlinks);
+        assert!(!caps.scroll);
+    }
+
+    #[test]
+    fn detect_names_a_recorded_foot_sixel_behind_tmux_and_draws_nothing() {
+        let (caps, _) = detected(Recorded::TmuxFootSixel, BARE);
+        assert_eq!(caps.graphics.name(), "sixel");
+        assert!(caps.tmux_passthrough);
+        assert!(!caps.draws_images());
+        assert!(!caps.is_sixel());
     }
 }
