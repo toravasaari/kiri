@@ -1719,11 +1719,11 @@ Needs G7.2.1.
   clock and files in memory, instead of most pseudo-terminal tests;
   with it, a fixed test theme and real terminals' probe answers as
   fixtures. Done but for moving the tests: 63 pseudo-terminal
-  tests of the pager remain. To move them, the simulated terminal writes
-  the alternate screen and mouse modes, takes its capabilities from the
-  recorded probe answers, shows standard output and error as one stream,
-  and takes the command line, the environment and the configuration file.
-  What stays on the pseudo-terminal is what only a real process shows.
+  tests of the pager remain, and about 8 stay, for what only a real
+  process shows. To move the rest, the simulated terminal shows standard
+  output and error in one order, reads the stamps of image files from its
+  disk and takes a configuration that failed to load; with it, the
+  pager's bytes from the recorded probe answers.
 - G7.3.3 A session that holds the sources, their versions and the views;
   the images it wants and what it watches replace the background loads'
   six entries and follow mode's polling, with one watcher for the
@@ -1740,7 +1740,8 @@ Needs G7.2.1.
 - G7.3.5 A screen model for the simulated terminal: the byte stream
   turned into a grid with image placements and scaled text, by protocol
   (kitty's graphics and placeholders, text sizing, sixel, tmux's
-  passthrough) rather than by terminal.
+  passthrough) rather than by terminal. With it, the real screen runs
+  on the simulated terminal.
 - G7.3.6 (done) A stack of shown documents, each a view of its own.
 
 #### G7.4 Scrolling by the terminal (done for Ghostty, foot and xterm)

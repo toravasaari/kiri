@@ -193,6 +193,14 @@ pub enum Treatment {
     /// The `<caption>` of a table: a paragraph above the table that reads
     /// it, and elsewhere its tags are dim.
     Caption,
+    /// A `<dl>` whose `<dt>` and `<dd>` are read as a definition list.
+    DefinitionList,
+    /// A `<dt>`: the term of an item of the definition list that reads it,
+    /// and elsewhere its tags are dim.
+    Term,
+    /// A `<dd>`: the definition of an item of the definition list that reads
+    /// it, and elsewhere its tags are dim.
+    Definition,
     /// Not read, and left as source.
     Source,
 }
@@ -409,13 +417,24 @@ pub static TABLE: [Element; 54] = [
     // The other block elements of GitHub's list, which end an open `<p>` and
     // are left as source for now.
     source_block("blockquote"),
-    source_block("dl"),
+    Element {
+        holds: Holds::Only(&["dt", "dd", "div"]),
+        treatment: Treatment::DefinitionList,
+        ..source_block("dl")
+    },
+    // A `<dt>` and a `<dd>` are ended by the start of the next one, as a
+    // browser ends them, and by the end of the `<dl>` round them.
     Element {
         end_optional: true,
+        ended_by: EndedBy::Names(&["dt", "dd"]),
+        holds: Holds::Text,
+        treatment: Treatment::Term,
         ..source_block("dt")
     },
     Element {
         end_optional: true,
+        ended_by: EndedBy::Names(&["dt", "dd"]),
+        treatment: Treatment::Definition,
         ..source_block("dd")
     },
     source_block("figure"),

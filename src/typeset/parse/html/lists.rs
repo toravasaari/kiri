@@ -1,4 +1,4 @@
-//! The `<ul>` and `<ol>` of a container read as lists of the model, each `<li>` an item whose blocks are read as a `<details>` reads its own.
+//! The `<ul>`, `<ol>` and `<dl>` of a container read as lists of the model, each `<li>` an item whose blocks are read as a `<details>` reads its own.
 //!
 //! The list reads its `<li>` children itself, and drops the white space and
 //! comments between them. Every `<li>` it reads is an item, also an empty
@@ -21,12 +21,19 @@
 //! - An item that starts with an `<input type="checkbox">` is a task item,
 //!   ticked when the box is `checked`, at the level that reads boxes; the
 //!   tag is no text of the item. Elsewhere a box is a tag with no effect.
+//! - A `<dl>` is a definition list: a `<dt>` starts an item with its inlines
+//!   as the term, and a `<dd>` adds its blocks to the last item, or starts one
+//!   with an empty term when no `<dt>` came before it. A `<div>` round some of
+//!   them is looked through; anything else in the `<dl>`, or a block in a
+//!   `<dt>`, leaves the list as source. It is tight unless a `<dd>` holds two
+//!   blocks that are neither lists nor HTML, and hidden as the list of an
+//!   `<ul>` is.
 
 use super::blocks::Reader;
 use super::elements::{self, Treatment};
 use super::tree::{NodeKind, Opened};
-use crate::typeset::model::{Block, List, ListItem};
-use crate::typeset::parse::{Position, emptied};
+use crate::typeset::model::{Block, DefinitionList, Inline, List, ListItem};
+use crate::typeset::parse::{Position, draws_nothing, emptied};
 
 /// The most digits of a number that `start` may have: comrak's limit.
 const START_DIGITS: usize = 9;
@@ -93,6 +100,125 @@ impl Reader<'_> {
         true
     }
 
+    /// The definition list that the `<dl>` at `node` is, with its place
+    /// `position`, onto `out`; `false` when it holds no `<dt>` or `<dd>`, or
+    /// holds something that is not read as one, and is then source.
+    pub(super) fn definitions(
+        &mut self,
+        node: usize,
+        position: Position,
+        out: &mut Vec<(Block, Position)>,
+    ) -> bool {
+        let tree = self.tree;
+        let Some(parts) = self.terms_and_definitions(node) else {
+            return false;
+        };
+        if parts.is_empty() {
+            return false;
+        }
+        let mut built: Vec<Built> = Vec::new();
+        let mut tight = true;
+        for part in parts {
+            let NodeKind::Element(open) = &tree.nodes[part].kind else {
+                continue;
+            };
+            if open.row.treatment == Treatment::Term {
+                if !self.holds_allowed(part, open) {
+                    return false;
+                }
+                let ((first, from), (last, to)) = self.ends(part, open);
+                let to = if first == last { to } else { from };
+                built.push(Built {
+                    term: self.inlines(part),
+                    term_at: self.place(first, &(from..to), None),
+                    held: !self.holds_nothing(part),
+                    blocks: Vec::new(),
+                });
+                continue;
+            }
+            // A `<dd>` adds to the last item, or starts one with no term.
+            if built.is_empty() {
+                built.push(Built::untermed());
+            }
+            let blocks = self.inside(part, None, None);
+            let flat = (blocks.iter())
+                .filter(|(block, _)| !matches!(block, Block::List(_) | Block::Html(_)))
+                .count();
+            tight &= flat < 2;
+            let item = built.last_mut().expect("an item was pushed");
+            item.held |= !self.holds_nothing(part);
+            item.blocks.extend(blocks);
+        }
+        let mut read = Vec::with_capacity(built.len());
+        let mut places = Vec::with_capacity(built.len());
+        for item in built {
+            // Hiding the tags may leave an item with nothing: its term and
+            // its definitions, as in Markdown; what is empty as written stays.
+            let empty = draws_nothing(&item.term) && item.blocks.is_empty();
+            if emptied(item.held, empty, self.tags) {
+                continue;
+            }
+            let mut blocks = vec![Block::Term(item.term)];
+            let mut children = vec![item.term_at];
+            for (block, at) in item.blocks {
+                blocks.push(block);
+                children.push(at);
+            }
+            read.push(ListItem {
+                checked: None,
+                blocks,
+            });
+            places.push(Position { at: None, children });
+        }
+        if read.is_empty() {
+            return true;
+        }
+        let list = Block::DefinitionList(DefinitionList { tight, items: read });
+        out.push((
+            list,
+            Position {
+                children: places,
+                ..position
+            },
+        ));
+        true
+    }
+
+    /// The `<dt>` and `<dd>` that the `<dl>` at `node` holds, in order, with
+    /// those of a `<div>` round some of them in its place. `None` when the
+    /// `<dl>` holds anything else, or the `<div>` does.
+    fn terms_and_definitions(&self, node: usize) -> Option<Vec<usize>> {
+        let tree = self.tree;
+        let mut parts = Vec::new();
+        for &child in &self.children[node] {
+            let NodeKind::Element(open) = &tree.nodes[child].kind else {
+                continue;
+            };
+            match open.row.treatment {
+                Treatment::Term | Treatment::Definition => parts.push(child),
+                _ if open.row.name == "div" => {
+                    for &inner in &self.children[child] {
+                        match &tree.nodes[inner].kind {
+                            NodeKind::Element(inner_open)
+                                if matches!(
+                                    inner_open.row.treatment,
+                                    Treatment::Term | Treatment::Definition
+                                ) =>
+                            {
+                                parts.push(inner);
+                            }
+                            NodeKind::Comment => {}
+                            _ if self.blank(inner) => {}
+                            _ => return None,
+                        }
+                    }
+                }
+                _ => return None,
+            }
+        }
+        Some(parts)
+    }
+
     /// The task box that starts the item `item`: its first content that is
     /// neither white space nor a comment is an `<input>` of `type` checkbox,
     /// in any case, at a level that reads boxes. Its node, and whether its
@@ -115,6 +241,32 @@ impl Reader<'_> {
                 Some((first, tag.get("checked").is_some()))
             }
             _ => None,
+        }
+    }
+}
+
+/// An item of a definition list while it is read: its term, and the blocks
+/// of its definitions.
+struct Built {
+    term: Vec<Inline>,
+    /// The place of the term, `None` when there is no term.
+    term_at: Position,
+    /// Whether the `<dt>` or a `<dd>` of the item holds anything as written.
+    held: bool,
+    blocks: Vec<(Block, Position)>,
+}
+
+impl Built {
+    /// An item with no term, for a `<dd>` that no `<dt>` comes before.
+    fn untermed() -> Self {
+        Self {
+            term: Vec::new(),
+            term_at: Position {
+                at: None,
+                children: Vec::new(),
+            },
+            held: false,
+            blocks: Vec::new(),
         }
     }
 }

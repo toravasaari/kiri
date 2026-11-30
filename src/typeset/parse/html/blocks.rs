@@ -13,7 +13,8 @@
 //! - A block element is what its row says: a `<p>`, `<div>` or `<center>`
 //!   that centres is a centred block, one that does not is transparent, a
 //!   `<details>` with its `<summary>` is a details, `<h1>` to `<h6>` a heading,
-//!   `<pre>` a code block, and a `<ul>` or `<ol>` of items a list (`lists.rs`).
+//!   `<pre>` a code block, and a `<ul>`, `<ol>` or `<dl>` of items a list or
+//!   a definition list (`lists.rs`).
 //!   An `<li>` that no list reads has its tags dim and what it holds is read
 //!   on its own; so does an element that holds what its row does not allow.
 //!   An element that is source for now is its source as written when no
@@ -563,8 +564,16 @@ impl<'t> Reader<'t> {
             // An `<li>` that no list reads, such as one in a `<div>`, has no
             // effect either.
             Treatment::Item => self.dissolve(node, open, round, out),
+            // A `<dt>` or `<dd>` that no definition list reads has no effect
+            // either, as an `<li>` has none.
+            Treatment::Term | Treatment::Definition => self.dissolve(node, open, round, out),
             Treatment::List => {
                 if !self.list(node, open, position, out) {
+                    self.as_written(node, open, round, out);
+                }
+            }
+            Treatment::DefinitionList => {
+                if !self.definitions(node, position, out) {
                     self.as_written(node, open, round, out);
                 }
             }
