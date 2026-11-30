@@ -663,7 +663,7 @@ impl Layout<'_> {
             Block::Alert { .. } => self.alert(block, width, context),
             Block::List(list) => self.list(list, width, context),
             Block::DefinitionList(list) => self.definition_list(list, width, context),
-            Block::Term(content) => self.term(content, width),
+            Block::Term(content) => self.term(block, content, width),
             Block::Details { summary, blocks } => {
                 let mut lines = self.summary(summary, text::number(block, Part::Summary), width);
                 append_block(

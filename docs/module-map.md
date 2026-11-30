@@ -167,7 +167,7 @@ Reading mode: the document's text laid out in a proportional font and drawn as p
 |---|---|
 | [`centred.rs`](../src/typeset/reading/page/centred.rs) | A centred wrapper such as `<p align="center">` in reading mode's page: its paragraphs, headings and pictures centred in its room. |
 | [`code.rs`](../src/typeset/reading/page/code.rs) | Code blocks and diagrams in reading mode's page, and the bands that a long one is cut into. |
-| [`definition.rs`](../src/typeset/reading/page/definition.rs) | Definition lists in reading mode's page. |
+| [`definition.rs`](../src/typeset/reading/page/definition.rs) | Definition lists in reading mode's page: a term in bold, and its definitions indented as a list's items are. |
 | [`details.rs`](../src/typeset/reading/page/details.rs) | `<details>` blocks and their summary in reading mode's page: the summary, and the blocks under it. |
 | [`front_matter.rs`](../src/typeset/reading/page/front_matter.rs) | Front matter in reading mode's page: its keys and values as a grid, with the source in a code block when it is shown as source. |
 | [`heading.rs`](../src/typeset/reading/page/heading.rs) | Headings in reading mode's page: their text in the heading's size and colour, with a rule below the first two levels. |
