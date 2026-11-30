@@ -1,9 +1,10 @@
 //! The route's loads of images in the simulated frontend, as they run in
 //! the background while the pager shows, and what the files of a run get of
-//! them: each test here has a twin among the pty tests of
-//! `tests/it/cli_pager.rs` that runs a real program for a diagram, and
-//! scripts a picture's load where that one draws. The wait that the
-//! reader can skip is in `wait.rs`.
+//! them. A load is scripted here where a real program would draw a
+//! diagram. The pty copy of
+//! `an_initial_load_in_the_background_tells_a_failed_image_after_the_pager`
+//! stays in `tests/it/cli_pager.rs` until the program's own error text is
+//! tested elsewhere. The wait that the reader can skip is in `wait.rs`.
 
 use super::{missing, on_kitty, paged, pictured, red};
 use crate::frontend::sim::{Ran, Sim};
@@ -33,7 +34,6 @@ fn text_first(ran: &Ran, loading: &str) {
     assert!(drawn.contains(" doc.md "), "{texts:?}");
 }
 
-// Twin of an_initial_load_in_the_background_shows_the_text_before_the_diagram
 #[test]
 fn an_initial_load_in_the_background_shows_the_text_before_the_image() {
     // `-p` and `-f` with `--initial-load background`; `KIRI_INITIAL_LOAD`
@@ -55,20 +55,19 @@ fn an_initial_load_in_the_background_shows_the_text_before_the_image() {
     }
 }
 
-// Twin of an_initial_load_from_standard_input_goes_in_the_background_with_p
 #[test]
 fn an_initial_load_from_standard_input_goes_in_the_background_with_p() {
     let sim = paged(on_kitty(12), InitialLoad::Background).stdin(&pictured("a.png"));
     let ran = red(sim, "a.png", 300).keys(2000, "q").kiri(&["-"]).quiet();
     let frames = ran.frames();
     assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
+    assert!(ran.texts()[0].contains("Above"), "{frames:?}");
     assert!(ran.texts()[0].contains("[rendering: 0/1]"), "{frames:?}");
     assert!(!sent(frames[0]), "{frames:?}");
     let drawn = frames.iter().find(|frame| sent(frame));
     assert!(!crate::frontend::sim::plain(drawn.unwrap()).contains("[rendering"));
 }
 
-// Twin of an_initial_load_in_the_background_with_nothing_to_load_shows_as_waiting
 #[test]
 fn an_initial_load_in_the_background_with_nothing_to_load_shows_as_waiting() {
     // Images off, a terminal that shows none, and a document without any.
@@ -90,7 +89,8 @@ fn an_initial_load_in_the_background_with_nothing_to_load_shows_as_waiting() {
         };
         let background = shown(InitialLoad::Background);
         assert!(!background.texts()[0].contains("[rendering"), "{at}");
-        assert_eq!(background.frames()[0], shown(InitialLoad::Wait).frames()[0]);
+        let waiting = shown(InitialLoad::Wait);
+        assert_eq!(background.frames()[0], waiting.frames()[0], "{at}");
     }
 }
 
@@ -133,7 +133,6 @@ fn two_files(sim: Sim) -> Sim {
     sim.file("missing.md", "![gone](missing.png)\n")
 }
 
-// Twin of several_files_load_their_images_in_the_background_too
 #[test]
 fn several_files_load_their_images_in_the_background_too() {
     let told = "kiri: missing.md: missing.png: file not found\n";
@@ -169,7 +168,6 @@ fn several_files_load_their_images_in_the_background_too() {
     assert_eq!(waiting.err, ran.err);
 }
 
-// Twin of several_files_without_a_terminal_for_keys_print_as_when_waiting
 #[test]
 fn several_files_without_a_terminal_for_keys_print_as_when_waiting() {
     let shown = |initial_load| {
@@ -210,7 +208,6 @@ fn counted(top: usize, url: &str) -> String {
     format!("{}\n\n![a]({url})\n\n{rest}", top.join("  \n"))
 }
 
-// Twin of paging_on_auto_loads_in_the_background_what_is_longer_than_the_window_with_three_rows_an_image
 #[test]
 fn paging_on_auto_loads_in_the_background_what_is_longer_than_the_window_with_three_rows_an_image()
 {
@@ -224,6 +221,7 @@ fn paging_on_auto_loads_in_the_background_what_is_longer_than_the_window_with_th
         300,
     );
     let ran = background(sim).kiri(&["counted.md"]).quiet();
+    assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
     assert!(
         !ran.frames().is_empty(),
         "printed, not paged: {:?}",
@@ -242,6 +240,7 @@ fn paging_on_auto_loads_in_the_background_what_is_longer_than_the_window_with_th
         300,
     );
     let ran = background(sim).kiri(&["counted.md"]).quiet();
+    assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
     assert!(ran.frames().is_empty(), "paged: {:?}", ran.out);
     assert_eq!(ran.out.matches("\x1b_Ga=T,").count(), 1, "{:?}", ran.out);
     // Several files, longer than the window as their images come.
@@ -249,6 +248,7 @@ fn paging_on_auto_loads_in_the_background_what_is_longer_than_the_window_with_th
     let sim = sim.file("counted.md", &counted(3, "b.png"));
     let sim = red(red(sim, "a.png", 300), "b.png", 300);
     let ran = background(sim).kiri(&["a.md", "counted.md"]).quiet();
+    assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
     assert!(
         !ran.frames().is_empty(),
         "printed, not paged: {:?}",

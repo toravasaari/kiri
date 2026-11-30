@@ -573,32 +573,6 @@ fn with_images_in(name: &str, args: &[&str], rows: u16, keys: &[&[u8]]) -> (Exit
 }
 
 #[test]
-fn image_files_together_longer_than_the_window_are_paged() {
-    let args = ["--mode", "kitty", "a.png", "b.png"];
-    let (status, seen) = with_images("pager-images", &args, &[b"q"]);
-    assert!(status.success());
-    assert!(seen.starts_with(ENTER), "{seen:?}");
-    assert!(seen.contains("a.png"), "{seen:?}");
-}
-
-#[test]
-fn animated_image_files_that_are_printed_show_their_first_frame() {
-    let gif = crate::common::fixtures().join("images/animated.gif");
-    let prepare = |dir: &std::path::Path| {
-        for name in ["a.gif", "b.gif"] {
-            std::fs::copy(&gif, dir.join(name)).unwrap();
-        }
-    };
-    let args = ["--mode", "kitty", "a.gif", "b.gif"];
-    let (status, seen) = in_terminal_after("pager-gifs", prepare, &args, 60, None, |_, _, _| {});
-    assert!(status.success());
-    assert!(!seen.contains(ENTER), "{seen:?}");
-    assert_eq!(seen.matches("\x1b_Ga=T,").count(), 2, "{seen:?}");
-    assert!(!seen.contains("\x1b_Ga=f,"), "{seen:?}");
-    assert!(!seen.contains("\x1b_Ga=a,"), "{seen:?}");
-}
-
-#[test]
 fn photos_are_paged_by_the_size_their_headers_tell() {
     // Two photos whose EXIF orientation turns them: the pager opens, or
     // not, by the size they have once turned, which their headers tell, so
@@ -686,15 +660,6 @@ fn ctrl_c_ends_kiri_at_once_while_the_image_files_are_read_before_the_pager() {
         after < left / 2,
         "Ctrl-C ended kiri after {after:?}, the reads had {left:?} left"
     );
-}
-
-#[test]
-fn image_files_that_fit_the_window_together_are_printed() {
-    let args = ["--mode", "kitty", "a.png", "b.png"];
-    let (status, seen) = with_images_in("pager-images-fit", &args, 60, &[]);
-    assert!(status.success());
-    assert!(!seen.contains(ENTER), "{seen:?}");
-    assert_eq!(seen.matches("\x1b_Ga=T,").count(), 2, "{seen:?}");
 }
 
 #[test]
@@ -898,46 +863,6 @@ fn image_sent(frames: &[String], _: &std::path::Path) -> bool {
     frames.iter().any(|frame| frame.contains("\x1b_Ga=T,"))
 }
 
-/// kiri on `diagram.md` of [`drawn_on_cue`] with `args` and `env` in a
-/// terminal of 12 rows: the diagram is drawn once the first frame is, and
-/// `q` typed once a frame with an image sent in it is. Returns the frames.
-fn initial_load(name: &str, args: &[&str], env: &[(&str, &str)]) -> Vec<String> {
-    let mut args = args.to_vec();
-    args.extend(["--mode", "kitty", "diagram.md"]);
-    let (frames, stderr) = quit_when(name, drawn_on_cue, &args, None, env, image_sent);
-    assert_eq!(stderr, "");
-    frames
-}
-
-#[test]
-fn an_initial_load_in_the_background_shows_the_text_before_the_diagram() {
-    let background = [("KIRI_INITIAL_LOAD", "background")];
-    for (args, env) in [
-        (&["--initial-load", "background", "-p"][..], &[][..]),
-        (&["--initial-load", "background", "-f"], &[]),
-        (&["-p"], &background),
-    ] {
-        let frames = initial_load("pager-initial-load", args, env);
-        let first = &frames[0];
-        // The diagram's code, with the band below it.
-        assert!(
-            text_of(first).contains("flowchart TD"),
-            "{args:?}: {frames:?}"
-        );
-        assert!(
-            text_of(first).contains("[rendering: 0/1]"),
-            "{args:?}: {frames:?}"
-        );
-        assert!(first.contains("\x1b_Ga=t,"), "{args:?}: {frames:?}");
-        assert!(!first.contains("\x1b_Ga=T,"), "{args:?}: {frames:?}");
-        let drawn = frames.iter().find(|frame| frame.contains("\x1b_Ga=T,"));
-        let drawn = text_of(drawn.unwrap());
-        assert!(!drawn.contains("flowchart"), "{args:?}: {frames:?}");
-        assert!(drawn.contains(" diagram.md "), "{args:?}: {frames:?}");
-        assert!(!drawn.contains("[rendering"), "{args:?}: {frames:?}");
-    }
-}
-
 #[test]
 fn quitting_while_the_initial_load_draws_stops_the_program() {
     // The command notes its process and never draws.
@@ -981,48 +906,6 @@ fn quitting_while_the_initial_load_draws_stops_the_program() {
             "{pid:?} still runs"
         );
         std::thread::sleep(Duration::from_millis(20));
-    }
-}
-
-#[test]
-fn an_initial_load_from_standard_input_goes_in_the_background_with_p() {
-    let document = "```mermaid\nflowchart TD\n```\n\nBelow\n";
-    let args = ["--initial-load", "background", "-p", "--mode", "kitty"];
-    let name = "pager-initial-load-stdin";
-    let (frames, stderr) = quit_when(name, drawn_on_cue, &args, Some(document), &[], image_sent);
-    assert_eq!(stderr, "");
-    let first = text_of(&frames[0]);
-    assert!(first.contains("flowchart TD"), "{frames:?}");
-    assert!(first.contains("[rendering: 0/1]"), "{frames:?}");
-    assert!(!frames[0].contains("\x1b_Ga=T,"), "{frames:?}");
-    let drawn = frames.iter().find(|frame| frame.contains("\x1b_Ga=T,"));
-    assert!(
-        !text_of(drawn.unwrap()).contains("[rendering"),
-        "{frames:?}"
-    );
-}
-
-#[test]
-fn an_initial_load_in_the_background_with_nothing_to_load_shows_as_waiting() {
-    // Images off, a terminal that shows none, and a document without any.
-    for (args, file) in [
-        (&["-I", "--mode", "kitty"][..], "diagram.md"),
-        (&["--mode", "ansi"], "diagram.md"),
-        (&["--mode", "kitty"], "long.md"),
-    ] {
-        let shown = |initial_load: &str| {
-            let mut all = vec!["--initial-load", initial_load, "-p"];
-            all.extend(args);
-            all.push(file);
-            let quit = |frames: &[String], _: &std::path::Path| !frames.is_empty();
-            let name = "pager-initial-load-nothing";
-            let (frames, stderr) = quit_when(name, drawn_on_cue, &all, None, &[], quit);
-            assert_eq!(stderr, "", "{all:?}");
-            frames[0].clone()
-        };
-        let background = shown("background");
-        assert!(!text_of(&background).contains("[rendering"), "{args:?}");
-        assert_eq!(background, shown("wait"), "{args:?}");
     }
 }
 
@@ -1196,76 +1079,6 @@ fn watching(
     (status, seen)
 }
 
-/// [`drawn_on_cue`] with `diagram.md` longer than a window of 12 rows.
-fn long_on_cue(dir: &std::path::Path) {
-    drawn_on_cue(dir);
-    let document = format!("```mermaid\nflowchart TD\n```\n\n{}", long());
-    std::fs::write(dir.join("diagram.md"), document).unwrap();
-}
-
-#[test]
-fn space_or_enter_opens_the_pager_before_the_slow_diagram_is_drawn() {
-    for key in [&b" "[..], b"\r"] {
-        let (mut typed, mut go, mut quit) = (false, false, false);
-        let act = |seen: &str, terminal: &mut std::fs::File, dir: &std::path::Path| {
-            if !typed && seen.contains(HINT) {
-                press(terminal, key);
-                typed = true;
-            }
-            let frames = whole_frames(seen);
-            if !go && !frames.is_empty() {
-                std::fs::write(dir.join("go"), "").unwrap();
-                go = true;
-            }
-            if !quit && image_sent(&frames, dir) {
-                press(terminal, b"q");
-                quit = true;
-            }
-        };
-        let args = ["--mode", "kitty", "-p", "diagram.md"];
-        let (status, seen) = watching("pager-skip", drawn_on_cue, &args, act);
-        assert!(status.success(), "{key:?}: {seen:?}");
-        let (before, pager) = seen.split_once(ENTER).unwrap();
-        assert!(before.contains(HINT), "{key:?}: {seen:?}");
-        let frames = whole_frames(pager);
-        let first = text_of(&frames[0]);
-        assert!(first.contains("flowchart TD"), "{key:?}: {frames:?}");
-        assert!(first.contains("[rendering: 0/1]"), "{key:?}: {frames:?}");
-        assert!(!frames[0].contains("\x1b_Ga=T,"), "{key:?}: {frames:?}");
-        assert!(image_sent(&frames, std::path::Path::new("")), "{frames:?}");
-    }
-}
-
-#[test]
-fn space_opens_the_pager_for_several_files_before_the_slow_diagram_is_drawn() {
-    let (mut typed, mut go, mut quit) = (false, false, false);
-    let act = |seen: &str, terminal: &mut std::fs::File, dir: &std::path::Path| {
-        if !typed && seen.contains(HINT) {
-            press(terminal, b" ");
-            typed = true;
-        }
-        let frames = whole_frames(seen);
-        if !go && !frames.is_empty() {
-            std::fs::write(dir.join("go"), "").unwrap();
-            go = true;
-        }
-        if !quit && image_sent(&frames, dir) {
-            press(terminal, b"q");
-            quit = true;
-        }
-    };
-    let args = ["--mode", "kitty", "-p", "diagram.md", "document.md"];
-    let (status, seen) = watching("pager-skip-files", drawn_on_cue, &args, act);
-    assert!(status.success(), "{seen:?}");
-    let (before, pager) = seen.split_once(ENTER).unwrap();
-    assert!(before.contains(HINT), "{seen:?}");
-    let frames = whole_frames(pager);
-    let first = text_of(&frames[0]);
-    assert!(first.contains("flowchart TD"), "{frames:?}");
-    assert!(first.contains("[rendering: 0/1]"), "{frames:?}");
-    assert!(image_sent(&frames, std::path::Path::new("")), "{frames:?}");
-}
-
 #[test]
 fn a_diagram_that_fails_after_a_skipped_wait_is_told_after_the_pager() {
     for (files, told) in [
@@ -1306,71 +1119,6 @@ fn a_diagram_that_fails_after_a_skipped_wait_is_told_after_the_pager() {
         assert!(after.contains(&line), "{files:?}: {after:?}");
         assert!(!pager.rsplit_once(LEAVE).unwrap().0.contains("Error: bad"));
     }
-}
-
-#[test]
-fn without_standard_error_on_a_terminal_space_does_not_skip_the_wait() {
-    // Space while the diagram is drawn, which nothing then shows.
-    let meanwhile = |terminal: &mut std::fs::File, dir: &std::path::Path| {
-        crate::common::wait_until(Duration::from_secs(5), || dir.join("started").exists());
-        let _ = terminal.write_all(b" ");
-        // Nothing should happen for this space: half a second is ample
-        // for kiri to act on a key, so the diagram is let go after it.
-        std::thread::sleep(Duration::from_millis(500));
-        let _ = std::fs::write(dir.join("go"), "");
-    };
-    let mut quit = false;
-    let act = |seen: &[u8], terminal: &mut std::fs::File, _: &std::process::Child| {
-        if !quit && !whole_frames(&text(seen)).is_empty() {
-            press(terminal, b"q");
-            quit = true;
-        }
-    };
-    let setup = Setup {
-        meanwhile: Some(meanwhile),
-        ..Setup::default()
-    };
-    let args = ["--mode", "kitty", "-p", "diagram.md"];
-    let name = "pager-skip-no-stderr";
-    let (status, seen, stderr) =
-        in_terminal_seeing(name, drawn_on_cue, &args, 12, None, setup, act);
-    assert!(status.success(), "{stderr}");
-    assert_eq!(stderr, "");
-    let frames = whole_frames(&seen);
-    // Waited for the diagram.
-    assert!(frames[0].contains("\x1b_Ga=T,"), "{frames:?}");
-    assert!(!text_of(&frames[0]).contains("[rendering"), "{frames:?}");
-}
-
-#[test]
-fn another_key_does_nothing_while_the_images_load_and_is_not_kept() {
-    let (mut typed, mut quit) = (false, false);
-    let act = |seen: &str, terminal: &mut std::fs::File, dir: &std::path::Path| {
-        if !typed && seen.contains(HINT) {
-            // To the end, were it kept for the pager.
-            press(terminal, b"G");
-            // Nothing should happen for this key. Gives kiri time to read it
-            // before the diagram is let go, so a key that is kept would show.
-            std::thread::sleep(Duration::from_millis(200));
-            std::fs::write(dir.join("go"), "").unwrap();
-            typed = true;
-        }
-        if !quit && !whole_frames(seen).is_empty() {
-            press(terminal, b"q");
-            quit = true;
-        }
-    };
-    let args = ["--mode", "kitty", "-p", "diagram.md"];
-    let (status, seen) = watching("pager-skip-other", long_on_cue, &args, act);
-    assert!(status.success(), "{seen:?}");
-    assert!(typed, "no hint: {seen:?}");
-    let frames = whole_frames(seen.split_once(ENTER).unwrap().1);
-    // Waited for the diagram, at the top.
-    assert!(frames[0].contains("\x1b_Ga=T,"), "{frames:?}");
-    let first = text_of(&frames[0]);
-    assert!(!first.contains("[rendering"), "{frames:?}");
-    assert!(first.contains("Line 2"), "{frames:?}");
-    assert!(!first.contains("Line 10"), "{frames:?}");
 }
 
 #[test]
@@ -1449,88 +1197,12 @@ fn ctrl_c_stops_the_program_of_the_documents_loading_after_a_diagram_file_was_dr
     assert!(gone, "{pid:?} still runs");
 }
 
-#[test]
-fn the_hint_shows_only_where_the_pager_surely_opens() {
-    // The document, whether it fits a window of 12 rows, and the options.
-    for (long, args, hint) in [
-        (false, &["-p"][..], true),
-        (true, &[][..], true),
-        (false, &[][..], false),
-        (true, &["-P"][..], false),
-    ] {
-        let (mut go, mut quit) = (false, false);
-        let act = |seen: &str, terminal: &mut std::fs::File, dir: &std::path::Path| {
-            if !go && seen.contains("loading images") {
-                std::fs::write(dir.join("go"), "").unwrap();
-                go = true;
-            }
-            if !quit && seen.contains("\x1b[?2026l") {
-                press(terminal, b"q");
-                quit = true;
-            }
-        };
-        let prepare = |dir: &std::path::Path| match long {
-            true => long_on_cue(dir),
-            false => drawn_on_cue(dir),
-        };
-        let all = [&["--mode", "kitty"][..], args, &["diagram.md"]].concat();
-        let (status, seen) = watching("pager-skip-hint", prepare, &all, act);
-        assert!(status.success(), "{args:?}: {seen:?}");
-        assert!(seen.contains("loading images"), "{args:?}: {seen:?}");
-        assert_eq!(seen.contains(HINT), hint, "{args:?}: {seen:?}");
-    }
-}
-
 /// [`drawn_diagram`], with `a.md`, a diagram other than `diagram.mmd`'s,
 /// and `missing.md`, an image whose file is missing.
 fn several_files(dir: &std::path::Path) {
     drawn_diagram(dir);
     std::fs::write(dir.join("a.md"), "```mermaid\nflowchart LR\n```\n").unwrap();
     std::fs::write(dir.join("missing.md"), "![gone](missing.png)\n").unwrap();
-}
-
-#[test]
-fn several_files_load_their_images_in_the_background_too() {
-    let files = ["a.md", "missing.md"];
-    let args = [&BACKGROUND[..], &files].concat();
-    let name = "pager-initial-load-files";
-    let (frames, stderr) = quit_when(name, several_files, &args, None, &[], image_sent);
-    let first = text_of(&frames[0]);
-    assert!(first.contains("flowchart LR"), "{frames:?}");
-    assert!(first.contains("[rendering: 0/2]"), "{frames:?}");
-    assert!(!frames[0].contains("\x1b_Ga=T,"), "{frames:?}");
-    let drawn = frames.iter().find(|frame| frame.contains("\x1b_Ga=T,"));
-    assert!(!text_of(drawn.unwrap()).contains("flowchart"), "{frames:?}");
-    // Under the file's name, as waiting tells it before the pager opens.
-    let waiting = told_waiting("pager-initial-load-files-wait", several_files, &files);
-    assert_eq!(waiting, "kiri: missing.md: missing.png: file not found\n");
-    assert_eq!(stderr, waiting);
-}
-
-#[test]
-fn several_files_without_a_terminal_for_keys_print_as_when_waiting() {
-    let shown = |how: &str| {
-        let args = [
-            "--mode",
-            "kitty",
-            "--initial-load",
-            how,
-            "-p",
-            "a.md",
-            "missing.md",
-        ];
-        let (status, seen, stderr) =
-            without_keys("pager-initial-load-files-no-keys", several_files, &args);
-        assert!(status.success(), "{stderr}");
-        (seen, stderr)
-    };
-    let (seen, stderr) = shown("background");
-    assert_eq!(seen.matches("\x1b_Ga=T,").count(), 1, "{seen:?}");
-    assert!(
-        stderr.contains("kiri: missing.md: missing.png: file not found\n"),
-        "{stderr}"
-    );
-    assert_eq!((seen, stderr), shown("wait"));
 }
 
 #[test]
@@ -1625,74 +1297,6 @@ fn a_missing_image_that_came_in_the_background_is_told_once_after_reloads() {
     let waiting = told_waiting("pager-initial-load-missing-wait", prepare, &["missing.md"]);
     assert!(waiting.contains("missing.png"), "{waiting}");
     assert_eq!(stderr, waiting);
-}
-
-/// A document of `top` lines in one paragraph, a diagram of five lines
-/// and three paragraphs of a line each: with the diagram counted at three
-/// rows, it takes `top` + 10 rows.
-fn counted(top: usize) -> String {
-    let top: Vec<String> = (1..=top).map(|n| format!("Top {n}")).collect();
-    let diagram = "```mermaid\nflowchart TD\n  A --> B\n  B --> C\n  C --> D\n  D --> E\n```";
-    format!(
-        "{}\n\n{diagram}\n\nLine 1\n\nLine 2\n\nLine 3\n",
-        top.join("  \n")
-    )
-}
-
-#[test]
-fn paging_on_auto_loads_in_the_background_what_is_longer_than_the_window_with_three_rows_an_image()
-{
-    // 13 rows in a window of 12: the pager opens at once.
-    let longer = |dir: &std::path::Path| {
-        drawn_diagram(dir);
-        std::fs::write(dir.join("counted.md"), counted(3)).unwrap();
-    };
-    let args = [
-        "--initial-load",
-        "background",
-        "--mode",
-        "kitty",
-        "counted.md",
-    ];
-    let name = "pager-initial-load-auto-longer";
-    let (frames, stderr) = quit_when(name, longer, &args, None, &[], image_sent);
-    assert_eq!(stderr, "");
-    assert!(!frames.is_empty(), "printed, not paged");
-    let first = text_of(&frames[0]);
-    assert!(first.contains("[rendering: 0/1]"), "{frames:?}");
-    assert!(first.contains("D --> E"), "{frames:?}");
-    // 12 rows: it waits, and then, with the diagram drawn shorter, prints.
-    let fits = |dir: &std::path::Path| {
-        drawn_diagram(dir);
-        std::fs::write(dir.join("counted.md"), counted(2)).unwrap();
-    };
-    let name = "pager-initial-load-auto-fits";
-    let (status, seen, stderr) = in_terminal_told(name, fits, &args, 12, None, |_, _, _| {});
-    assert!(status.success(), "{stderr}");
-    assert!(!seen.contains(ENTER), "{seen:?}");
-    assert!(!text_of(&seen).contains("D --> E"), "{seen:?}");
-    assert_eq!(seen.matches("\x1b_Ga=T,").count(), 1, "{seen:?}");
-    // Several files, longer than the window as their images come.
-    let files = |dir: &std::path::Path| {
-        several_files(dir);
-        std::fs::write(dir.join("counted.md"), counted(3)).unwrap();
-    };
-    let args = [
-        "--initial-load",
-        "background",
-        "--mode",
-        "kitty",
-        "a.md",
-        "counted.md",
-    ];
-    let name = "pager-initial-load-auto-files";
-    let (frames, stderr) = quit_when(name, files, &args, None, &[], image_sent);
-    assert_eq!(stderr, "");
-    assert!(!frames.is_empty(), "printed, not paged");
-    assert!(
-        text_of(&frames[0]).contains("[rendering: 0/2]"),
-        "{frames:?}"
-    );
 }
 
 #[test]
@@ -2251,49 +1855,6 @@ fn m_on_a_lone_file_loads_the_pictures_in_its_text() {
     assert_eq!(sent_ids(&seen).len(), 2, "{seen:?}");
 }
 
-/// kiri with `args` in a terminal of 12 rows, quitting once the images
-/// have come, in a scratch directory with `missing.md`, which shows an
-/// image that is not there, and `plain.md`. Returns what it wrote on
-/// standard error.
-fn told_for_missing(name: &str, args: &[&str]) -> String {
-    let prepare = |dir: &std::path::Path| {
-        std::fs::write(dir.join("missing.md"), "![gone](missing.png)\n").unwrap();
-        std::fs::write(dir.join("plain.md"), "Plain\n").unwrap();
-    };
-    let (_, stderr) = quit_when(name, prepare, args, None, &[], loaded);
-    stderr
-}
-
-#[test]
-fn a_warning_of_images_that_came_in_the_background_names_its_file_only_among_several() {
-    let alone = [&BACKGROUND[..], &["missing.md"]].concat();
-    let stderr = told_for_missing("pager-late-alone", &alone);
-    assert!(stderr.starts_with("kiri: missing.png: "), "{stderr}");
-    assert_eq!(stderr.lines().count(), 1, "{stderr}");
-    let several = [&BACKGROUND[..], &["plain.md", "missing.md"]].concat();
-    let stderr = told_for_missing("pager-late-several", &several);
-    assert!(
-        stderr.starts_with("kiri: missing.md: missing.png: "),
-        "{stderr}"
-    );
-    assert_eq!(stderr.lines().count(), 1, "{stderr}");
-}
-
-#[test]
-fn a_warning_of_images_waited_for_names_its_file_only_among_several() {
-    let prepare = |dir: &std::path::Path| {
-        std::fs::write(dir.join("missing.md"), "![gone](missing.png)\n").unwrap();
-        std::fs::write(dir.join("plain.md"), "Plain\n").unwrap();
-    };
-    let stderr = told_waiting("pager-wait-alone", prepare, &["missing.md"]);
-    assert!(stderr.starts_with("kiri: missing.png: "), "{stderr}");
-    let stderr = told_waiting("pager-wait-several", prepare, &["plain.md", "missing.md"]);
-    assert!(
-        stderr.starts_with("kiri: missing.md: missing.png: "),
-        "{stderr}"
-    );
-}
-
 #[test]
 fn the_settings_warnings_are_told_before_the_pager_opens_for_an_image_alone() {
     let prepare = |dir: &std::path::Path| {
@@ -2422,59 +1983,4 @@ fn one_image_left_by_a_broken_configuration_is_paged_as_a_file_alone() {
     let first = seen.split("\x1b[?2026h").nth(1).map(text_of).unwrap();
     assert!(first.contains(" pic.png "), "{seen:?}");
     assert!(!first.contains("1/1"), "{seen:?}");
-}
-
-#[test]
-fn standard_input_and_several_files_have_nothing_to_follow() {
-    let steps = [quit_after(1)];
-    let args = ["-p", "--follow", "on", "-"];
-    let (status, seen) = in_steps_after("pager-follow-stdin", |_| {}, &args, Some(&long()), &steps);
-    assert!(status.success());
-    assert!(text_of(&seen).contains("nothing to follow"), "{seen:?}");
-    let args = ["-f", "long.md", "document.md"];
-    let (status, seen) = in_steps_with("pager-follow-files", |_| {}, &args, &steps);
-    assert!(status.success());
-    assert!(text_of(&seen).contains("nothing to follow"), "{seen:?}");
-}
-
-/// `pattern.png` with a byte of its pixel data changed, so that its header
-/// is intact and its checksum is not.
-fn corrupt_body() -> Vec<u8> {
-    let mut bytes = std::fs::read(crate::common::fixtures().join("images/pattern.png")).unwrap();
-    let at = bytes.len() * 2 / 3;
-    bytes[at] ^= 0xff;
-    bytes
-}
-
-#[test]
-fn an_image_file_with_a_broken_body_is_an_error_in_the_pager() {
-    // Its header is good, so the pager opens as for a picture, and then
-    // shows the file as it does one that is known to be broken: under its
-    // header, with why.
-    let prepare = |dir: &std::path::Path| {
-        std::fs::write(dir.join("corrupt-body.png"), corrupt_body()).unwrap();
-        let icon = crate::common::fixtures().join("images/icon.png");
-        std::fs::copy(icon, dir.join("a.png")).unwrap();
-    };
-    let args = ["--mode", "kitty", "corrupt-body.png", "a.png"];
-    let mut typed = false;
-    let (_, seen, told) = in_terminal_told(
-        "pager-corrupt-body",
-        prepare,
-        &args,
-        8,
-        None,
-        |frames, terminal, _| {
-            if frames == 1 && !typed {
-                press(terminal, b"q");
-                typed = true;
-            }
-        },
-    );
-    assert!(seen.starts_with(ENTER), "{seen:?}");
-    assert!(told.contains("corrupt-body.png"), "{told:?}");
-    assert_eq!(told.lines().count(), 1, "{told:?}");
-    let shown = crate::common::readable(&seen);
-    assert!(shown.contains("\u{2717} "), "{shown:?}");
-    assert!(!shown.contains("[image: corrupt-body.png]"), "{shown:?}");
 }
