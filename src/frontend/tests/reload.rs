@@ -85,7 +85,6 @@ fn sent_widths(out: &str) -> Vec<String> {
         .collect()
 }
 
-// Twin of a_reload_shows_an_image_whose_file_changed_and_keeps_the_others
 #[test]
 fn a_reload_shows_an_image_whose_file_changed_and_keeps_the_others() {
     let document = format!("![a](a.png)\n\n![b](b.png)\n\n{}", long());
@@ -124,7 +123,6 @@ fn a_reload_shows_an_image_whose_file_changed_and_keeps_the_others() {
     assert!(ran.out.contains("\x1b_Ga=p,"), "{:?}", ran.out);
 }
 
-// Twin of a_reload_loads_an_image_it_adds_to_the_document
 #[test]
 fn a_reload_loads_an_image_it_adds_to_the_document() {
     let before = format!("![a](a.png)\n\n{}", long());
