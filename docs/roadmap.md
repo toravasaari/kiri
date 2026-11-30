@@ -1859,6 +1859,9 @@ go.
   it should, or move the measuring to the layout.
 - Confirm that `src/typeset/reading/look.rs`, reading mode's brushes,
   belongs where it is.
+- Locate a text by the block it is of, not the row it touches, so that a
+  paragraph a little under a block is found in its own piece in reading
+  mode.
 
 ## Bugs
 
