@@ -33,8 +33,11 @@
 //!
 //! This is the frontend of the tests and, like the real ones, belongs to the
 //! platform. What it does not do is what the terminal does: raw mode, the
-//! alternate screen, signals, programs that draw, and the probe. Those stay on a
-//! pseudo-terminal, in `tests/it/cli_tmux.rs` and the others.
+//! alternate screen, signals, programs that draw, and sending the probe.
+//! Those stay on a pseudo-terminal, in `tests/it/cli_tmux.rs` and the others.
+//! [`Sim::terminal`] names a recorded terminal: its recorded answers go
+//! through `detect` as the probe's, and the capabilities are what it makes
+//! of them.
 
 #[cfg(test)]
 mod files;

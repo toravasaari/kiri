@@ -7,7 +7,8 @@ use crate::frontend::{Pause, Platform, Screen};
 use crate::images::Loads;
 use crate::present::kitty::graphics::{Cells, ImageId};
 use crate::session::look::Look;
-use crate::term::{Mode, WindowSize};
+use crate::term::testing::Recorded;
+use crate::term::{Mode, WindowSize, detect};
 use crate::typeset::caps::Capabilities;
 use std::cell::RefCell;
 use std::io::{self, Cursor, Read, Write};
@@ -49,6 +50,9 @@ pub(super) struct SimPlatform {
     pub(super) world: Rc<World>,
     pub(super) env: Environment,
     pub(super) caps: Capabilities,
+    /// The recorded terminal that `capabilities` probes instead of
+    /// giving `caps`.
+    pub(super) recorded: Option<Recorded>,
     /// What standard input holds, until it is read.
     pub(super) stdin: RefCell<Option<Vec<u8>>>,
     /// Whether standard output is a pipe.
@@ -75,6 +79,7 @@ impl SimPlatform {
             world: Rc::clone(world),
             env: Environment::default(),
             caps,
+            recorded: None,
             stdin: RefCell::new(None),
             piped: false,
             stderr_terminal: false,
@@ -156,8 +161,24 @@ impl Platform for SimPlatform {
         self.stderr_terminal
     }
 
-    fn capabilities(&self, _: Mode, width: Option<u16>, _: Passthrough) -> Capabilities {
-        let mut caps = self.caps.clone();
+    fn capabilities(
+        &self,
+        mode: Mode,
+        width: Option<u16>,
+        passthrough: Passthrough,
+    ) -> Capabilities {
+        let mut caps = match self.recorded {
+            // The probe's rounds come as one answer, which `detect` asks for once.
+            Some(recorded) => {
+                let ask = |cell_size, _| Some(recorded.answers(cell_size).into_bytes());
+                let run = |args: &[&str]| recorded.tmux(args);
+                let env = recorded.environment();
+                let size = self.world.size.get();
+                let window = Some(recorded.window(size.columns, size.rows));
+                detect(mode, width, &env, passthrough, window, true, ask, &run).caps
+            }
+            None => self.caps.clone(),
+        };
         caps.window_width = self.window().map_or(caps.width, |window| window.columns);
         caps.width = width.unwrap_or(caps.width);
         caps.height = self.window().and_then(|window| window.height_in_rows());

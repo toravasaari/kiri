@@ -3,6 +3,8 @@
 use std::fs::File;
 use std::time::Duration;
 
+use super::WindowSize;
+
 pub(crate) use super::pty::pty;
 
 /// The local modes of `termios` that are settings. PENDIN is not: macOS
@@ -139,6 +141,23 @@ impl Recorded {
             Recorded::TmuxFootSixel => {
                 format!("{TMUX_3_8}{SIXEL_FOOT_BEHIND_TMUX}{TMUX_3_8_SECOND_ROUND}")
             }
+        }
+    }
+
+    /// The window of `columns` × `rows` cells that the terminal reports to
+    /// the kernel. xterm 407 as recorded tells no cell size, so its window
+    /// has pixels, 12 × 23 for a cell as in the recording's window; the
+    /// others tell the cells in their answers and report none.
+    pub(crate) fn window(self, columns: u16, rows: u16) -> WindowSize {
+        let (cell_width, cell_height) = match self {
+            Recorded::Xterm => (12, 23),
+            _ => (0, 0),
+        };
+        WindowSize {
+            columns,
+            rows,
+            width: columns * cell_width,
+            height: rows * cell_height,
         }
     }
 
@@ -377,7 +396,6 @@ pub(crate) fn with_terminal<T>(
 mod tests {
     use super::*;
     use crate::present::answers::interpret;
-    use crate::term::WindowSize;
     use crate::typeset::caps::Capabilities;
     use crate::typeset::color::Color;
 

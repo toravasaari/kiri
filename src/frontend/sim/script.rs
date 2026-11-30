@@ -19,6 +19,7 @@ use crate::pager::{Options, run};
 use crate::session::plan::{self, Route};
 use crate::session::settings::{Follow, FollowJump, SearchCase};
 use crate::session::sources::{Session, SourceFile};
+use crate::term::testing::Recorded;
 use crate::typeset::caps::Capabilities;
 use crate::typeset::driver::Content;
 use crate::typeset::input::Input;
@@ -40,6 +41,8 @@ pub(crate) struct Sim {
     pub(super) columns: u16,
     pub(super) rows: u16,
     pub(super) caps: Capabilities,
+    /// The recorded terminal that kiri probes, if one is named.
+    pub(super) recorded: Option<Recorded>,
     pub(super) follow: Follow,
     pub(super) jump: FollowJump,
     /// The file the pager shows, if it is a file.
@@ -87,6 +90,7 @@ impl Sim {
             columns,
             rows,
             caps: Capabilities::ansi(columns),
+            recorded: None,
             follow: Follow::Off,
             jump: FollowJump::First,
             shown: None,
@@ -112,6 +116,14 @@ impl Sim {
     /// On a terminal with `caps`.
     pub(crate) fn caps(mut self, caps: Capabilities) -> Self {
         self.caps = caps;
+        self
+    }
+
+    /// On a recorded terminal: kiri's probe gets that terminal's recorded
+    /// answers and the capabilities are what `detect` makes of them, in
+    /// [`Sim::kiri`] and [`Sim::report`]. [`Sim::caps`] does not apply then.
+    pub(crate) fn terminal(mut self, recorded: Recorded) -> Self {
+        self.recorded = Some(recorded);
         self
     }
 
@@ -349,6 +361,7 @@ impl Sim {
             columns,
             rows,
             caps,
+            recorded,
             follow,
             jump,
             disk,
@@ -378,6 +391,7 @@ impl Sim {
             piped,
             stderr_terminal,
             raising,
+            recorded,
             ..SimPlatform::new(&world, caps, (!keyless).then_some(terminal))
         };
         let env = platform.environment();

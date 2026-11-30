@@ -28,6 +28,8 @@ pub mod tmux;
 mod window;
 
 pub use check::lost_images;
+#[cfg(test)]
+pub(crate) use detect::detect;
 pub use detect::{CellSize, Detection, Mode, capabilities, examine, no_color};
 pub use interrupt::{Interrupt, end_by};
 pub use keys::WaitKeys;
