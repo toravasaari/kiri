@@ -25,6 +25,9 @@ pub(super) fn read(
     let mut tight = true;
     let mut items: Vec<ListItem> = Vec::new();
     let mut positions: Vec<Position> = Vec::new();
+    // The last item is a term that hiding the tags emptied, with no
+    // definition yet; a term-less definition after it still joins it.
+    let mut hollow = false;
     for item in list.children() {
         if let NodeValue::DescriptionItem(item) = &item.data().value {
             tight &= item.tight;
@@ -45,6 +48,7 @@ pub(super) fn read(
             None if !items.is_empty() => {
                 let (item, position) = (items.last_mut(), positions.last_mut());
                 if let (Some(item), Some(position)) = (item, position) {
+                    hollow &= defined.is_empty();
                     item.blocks.extend(defined);
                     position.children.append(&mut places);
                 }
@@ -60,6 +64,10 @@ pub(super) fn read(
                 });
             }
             Some(term) => {
+                if std::mem::take(&mut hollow) {
+                    items.pop();
+                    positions.pop();
+                }
                 unknown.hid = false;
                 let content = (term.first_child())
                     .map(|paragraph| inlines(paragraph, unknown))
@@ -67,9 +75,7 @@ pub(super) fn read(
                 // A term that hiding the tags emptied has no text, and goes
                 // when no definition is left to it.
                 let hidden = draws_nothing(&content) && unknown.hid;
-                if hidden && defined.is_empty() {
-                    continue;
-                }
+                hollow = hidden && defined.is_empty();
                 own.push(Block::Term(if hidden { Vec::new() } else { content }));
                 own_places.push(Position::exact(term.data().sourcepos));
             }
@@ -84,6 +90,10 @@ pub(super) fn read(
             at: None,
             children: own_places,
         });
+    }
+    if hollow {
+        items.pop();
+        positions.pop();
     }
     if emptied(
         list.first_child().is_some(),

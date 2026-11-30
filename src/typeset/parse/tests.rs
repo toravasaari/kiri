@@ -1981,3 +1981,18 @@ fn hiding_the_tags_leaves_out_an_item_whose_term_and_definitions_are_gone_and_ke
         shown.blocks
     );
 }
+
+#[test]
+fn a_term_less_definition_after_a_hidden_term_goes_under_that_term() {
+    let document = parse_hiding("T\n: one\n\n<foo></foo>\n:\n: b\n");
+    assert_eq!(
+        document.blocks,
+        [definition_list(
+            true,
+            vec![
+                vec![term("T"), paragraph("one")],
+                vec![Block::Term(Vec::new()), paragraph("b")],
+            ]
+        )]
+    );
+}
