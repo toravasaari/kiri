@@ -131,7 +131,7 @@ Not every feature is supported by every terminal. See above table for limitation
 | `<table>`, `<ul>`, `<ol>` | :yellow_circle: | tables with colspan, rowspan, code blocks and a few other special elements are shown as muted source |
 | Other HTML | :yellow_circle: | |
 | ***Other extensions*** | | |
-| Definition lists | :clipboard: | |
+| Definition lists | :white_check_mark: | |
 
 
 #### Other
