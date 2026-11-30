@@ -1134,3 +1134,18 @@ fn a_list_in_a_definition_has_the_bullet_of_the_depth_around_the_definition() {
         2 + at_top.len() - at_top.trim_start().len()
     );
 }
+
+#[test]
+fn a_term_that_is_only_an_image_is_drawn_as_its_alt_text_even_when_loaded() {
+    let parsed = parse("![alt text](a.png)");
+    let Block::Paragraph(content) = parsed.blocks()[0].1 else {
+        panic!("not a paragraph");
+    };
+    let document = Document::new(vec![definition_list(
+        true,
+        vec![entry(vec![Block::Term(content.clone()), paragraph("def")])],
+    )]);
+    let rows = rows_of(&document, &loaded("a.png", pixels(40, 20)));
+    assert!(rows.iter().all(|row| !row.contains('⟦')), "{rows:?}");
+    assert!(rows[0].contains("alt text"), "{rows:?}");
+}

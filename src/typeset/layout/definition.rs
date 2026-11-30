@@ -62,6 +62,6 @@ impl Layout<'_> {
             bold: true,
             ..Style::default()
         });
-        self.paragraph(content, &bold, width)
+        self.inline_paragraph(content, &bold, width)
     }
 }
