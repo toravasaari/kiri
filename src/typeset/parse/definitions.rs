@@ -1,4 +1,5 @@
-//! Definition lists in Markdown, as comrak's `description_lists` reads them: `Term` over one or more `: definition` lines.
+//! Definition lists in Markdown, as comrak's `description_lists` reads them:
+//! `Term` over one or more `: definition` lines.
 //!
 //! comrak gives each definition its own item, the second and later ones of a
 //! term with no term of their own. The model has one item for each term:

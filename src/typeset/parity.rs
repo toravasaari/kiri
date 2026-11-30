@@ -161,8 +161,8 @@ impl Slot {
     }
 }
 
-/// The items of every list in `block` (a definition list is no list here), a list's item before the items of
-/// the lists inside it.
+/// The items of every list in `block` (a definition list is no list here), a
+/// list's item before the items of the lists inside it.
 pub fn slots(block: &Block) -> Vec<Slot> {
     let mut out = Vec::new();
     collect_slots(std::slice::from_ref(block), 0, &mut out);

@@ -43,7 +43,7 @@ impl Layout<'_> {
                         }
                     }
                     // No blank row from a term to its first definition.
-                    let blank = at > 1 || (at == 1 && !matches!(item.blocks[0], Block::Term(_)));
+                    let blank = at > 1;
                     crate::typeset::layout::append_block(&mut item_lines, block_lines, blank);
                 }
                 item_lines
