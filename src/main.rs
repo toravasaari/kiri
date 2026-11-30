@@ -146,9 +146,8 @@ impl Platform for Real {
     }
 
     fn list_dir(&self, path: &Path) -> io::Result<Vec<PathBuf>> {
-        std::fs::read_dir(path)?
-            .map(|entry| entry.map(|entry| entry.path()))
-            .collect()
+        let entries = std::fs::read_dir(path)?.flatten();
+        Ok(entries.map(|entry| entry.path()).collect())
     }
 
     fn stdin(&self) -> Box<dyn Read> {
