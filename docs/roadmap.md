@@ -1084,6 +1084,9 @@ the terminals it is tested in.
 
 #### 5.1.5 Zellij
 
+- `--doctor`'s "Plays animations" row in zellij, which says the terminal
+  plays them while zellij answers that animation is not supported.
+
 ### 5.2 tmux
 
 kitty inside tmux, as in a jailbee container where Claude runs in tmux and
