@@ -502,6 +502,7 @@ fn animated_image_files_that_are_printed_after_the_pager_did_not_open_show_one_f
         .file_of("b.gif", GIF)
         .kiri(&["a.gif", "b.gif"])
         .quiet();
+    assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
     assert!(ran.frames().is_empty(), "printed");
     assert_eq!(ran.out.matches("\x1b_Ga=T,").count(), 2, "{:?}", ran.out);
     assert!(!ran.out.contains("\x1b_Ga=f,"), "{:?}", ran.out);

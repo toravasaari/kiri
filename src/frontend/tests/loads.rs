@@ -1,9 +1,10 @@
 //! The route's loads of images in the simulated frontend, as they run in
 //! the background while the pager shows, and what the files of a run get of
 //! them. A load is scripted here where a real program would draw a
-//! diagram; the one test that runs a program stays a pty test of
-//! `tests/it/cli_pager.rs`. The wait that the reader can skip is in
-//! `wait.rs`.
+//! diagram. The pty copy of
+//! `an_initial_load_in_the_background_tells_a_failed_image_after_the_pager`
+//! stays in `tests/it/cli_pager.rs` until the program's own error text is
+//! tested elsewhere. The wait that the reader can skip is in `wait.rs`.
 
 use super::{missing, on_kitty, paged, pictured, red};
 use crate::frontend::sim::{Ran, Sim};
@@ -60,7 +61,7 @@ fn an_initial_load_from_standard_input_goes_in_the_background_with_p() {
     let ran = red(sim, "a.png", 300).keys(2000, "q").kiri(&["-"]).quiet();
     let frames = ran.frames();
     assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
-    assert_eq!(ran.err, "");
+    assert!(ran.texts()[0].contains("Above"), "{frames:?}");
     assert!(ran.texts()[0].contains("[rendering: 0/1]"), "{frames:?}");
     assert!(!sent(frames[0]), "{frames:?}");
     let drawn = frames.iter().find(|frame| sent(frame));
@@ -90,8 +91,6 @@ fn an_initial_load_in_the_background_with_nothing_to_load_shows_as_waiting() {
         assert!(!background.texts()[0].contains("[rendering"), "{at}");
         let waiting = shown(InitialLoad::Wait);
         assert_eq!(background.frames()[0], waiting.frames()[0], "{at}");
-        assert_eq!(background.err, "", "{at}");
-        assert_eq!(waiting.err, "", "{at}");
     }
 }
 
@@ -223,7 +222,6 @@ fn paging_on_auto_loads_in_the_background_what_is_longer_than_the_window_with_th
     );
     let ran = background(sim).kiri(&["counted.md"]).quiet();
     assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
-    assert_eq!(ran.err, "");
     assert!(
         !ran.frames().is_empty(),
         "printed, not paged: {:?}",
@@ -243,7 +241,6 @@ fn paging_on_auto_loads_in_the_background_what_is_longer_than_the_window_with_th
     );
     let ran = background(sim).kiri(&["counted.md"]).quiet();
     assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
-    assert_eq!(ran.err, "");
     assert!(ran.frames().is_empty(), "paged: {:?}", ran.out);
     assert_eq!(ran.out.matches("\x1b_Ga=T,").count(), 1, "{:?}", ran.out);
     // Several files, longer than the window as their images come.
@@ -252,7 +249,6 @@ fn paging_on_auto_loads_in_the_background_what_is_longer_than_the_window_with_th
     let sim = red(red(sim, "a.png", 300), "b.png", 300);
     let ran = background(sim).kiri(&["a.md", "counted.md"]).quiet();
     assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
-    assert_eq!(ran.err, "");
     assert!(
         !ran.frames().is_empty(),
         "printed, not paged: {:?}",

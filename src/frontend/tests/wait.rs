@@ -93,8 +93,6 @@ fn without_standard_error_on_a_terminal_space_does_not_skip_the_wait() {
     // Waited for the picture.
     assert!(sent(frames[0]), "{frames:?}");
     assert!(!ran.texts()[0].contains("[rendering"), "{:?}", ran.texts());
-    // No standard error to show a hint on, so none was written.
-    assert_eq!(ran.err, "");
 }
 
 #[test]

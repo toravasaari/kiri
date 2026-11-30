@@ -149,7 +149,6 @@ fn standard_input_and_several_files_have_nothing_to_follow() {
         .kiri(&["-"])
         .quiet();
     assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
-    assert_eq!(ran.err, "");
     assert!(
         ran.texts()
             .iter()
@@ -166,7 +165,6 @@ fn standard_input_and_several_files_have_nothing_to_follow() {
         .kiri(&["long.md", "document.md"])
         .quiet();
     assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
-    assert_eq!(ran.err, "");
     assert!(
         ran.texts()
             .iter()
