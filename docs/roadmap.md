@@ -428,6 +428,10 @@ Its open items, and watching the config files, need G7.3.3.
   so a diagram exported again beside a followed document shows only
   after the document itself changes. Watching the local image files too
   would show it at once.
+- A changed config or theme file takes effect while kiri runs, by what
+  each key's change needs: paint and layout first, so that a theme
+  changes at once. G7.3.3 tells the change; settings that are read only
+  at the start keep needing one.
 
 #### 4.6.10 Changes as a diff
 
@@ -1715,22 +1719,28 @@ Needs G7.2.1.
   clock and files in memory, instead of most pseudo-terminal tests;
   with it, a fixed test theme and real terminals' probe answers as
   fixtures. Done but for moving the tests: 63 pseudo-terminal
-  tests of the pager remain, they need `main.rs`'s wiring, and they move
-  with G7.3.3.
+  tests of the pager remain. To move them, the simulated terminal writes
+  the alternate screen and mouse modes, takes its capabilities from the
+  recorded probe answers, shows standard output and error as one stream,
+  and takes the command line, the environment and the configuration file.
+  What stays on the pseudo-terminal is what only a real process shows.
 - G7.3.3 A session that holds the sources, their versions and the views;
   the images it wants and what it watches replace the background loads'
   six entries and follow mode's polling, with one watcher for the
   document, its images, the config and the theme. Done but for what
   needs the later items: the session, the views (G7.3.6), the work runner
   (`src/load/loads.rs`), the wanted keys, the frontends in `src/frontend/` and one watcher for the
-  followed file are in. The config, the theme and the image files are not
-  watched yet (4.6.9).
+  followed file are in. Still to watch: a followed document's image
+  files, and the config and the theme while the pager is open, where a
+  change is told, with the keys it changes, but takes effect at the next
+  start (4.6.9).
 - G7.3.4 The pager's core rules as named functions with tests: the
   status line's place, the stack of panels and opening a `<details>`.
   Done but for opening a `<details>`.
-- G7.3.5 A screen model for the simulated terminal that knows kitty:
-  the byte stream turned into a grid with image placements and scaled
-  text.
+- G7.3.5 A screen model for the simulated terminal: the byte stream
+  turned into a grid with image placements and scaled text, by protocol
+  (kitty's graphics and placeholders, text sizing, sixel, tmux's
+  passthrough) rather than by terminal.
 - G7.3.6 (done) A stack of shown documents, each a view of its own.
 
 #### G7.4 Scrolling by the terminal (done for Ghostty, foot and xterm)
