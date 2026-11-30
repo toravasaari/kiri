@@ -28,13 +28,10 @@ pub(super) fn read(
     // The last item is a term that hiding the tags emptied, with no
     // definition yet; a term-less definition after it still joins it.
     let mut hollow = false;
-    // The line the last item of comrak ends on.
-    let mut ended: Option<usize> = None;
     for item in list.children() {
-        if let NodeValue::DescriptionItem(read) = &item.data().value {
-            tight &= read.tight;
+        if let NodeValue::DescriptionItem(item) = &item.data().value {
+            tight &= item.tight;
         }
-        let before = ended.replace(item.data().sourcepos.end.line);
         let term = item
             .children()
             .find(|node| matches!(node.data().value, NodeValue::DescriptionTerm));
@@ -67,10 +64,6 @@ pub(super) fn read(
                 });
             }
             Some(term) => {
-                // comrak calls an item tight whatever lies between entries;
-                // a blank line before a term makes the list loose.
-                let line = term.data().sourcepos.start.line;
-                tight &= before.is_none_or(|ended| line <= ended + 1);
                 if std::mem::take(&mut hollow) {
                     items.pop();
                     positions.pop();

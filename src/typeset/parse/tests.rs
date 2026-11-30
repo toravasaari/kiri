@@ -1870,22 +1870,25 @@ fn a_definition_holds_a_paragraph_a_list_and_a_code_block() {
 }
 
 #[test]
-fn a_list_is_loose_when_a_blank_line_separates_entries_or_a_definition_has_two_blocks() {
-    let tight_of = |source: &str| match &parse(source).blocks[0] {
-        Block::DefinitionList(list) => list.tight,
-        other => panic!("{other:?}"),
+fn a_list_is_tight_when_every_definition_follows_its_term_at_once() {
+    // The items and whether the list is tight, of the list that `source` is.
+    let read = |source: &str| match &parse(source).blocks[0] {
+        Block::DefinitionList(list) => (list.items.len(), list.tight),
+        other => panic!("{source:?}: {other:?}"),
     };
-    // No blank line anywhere: tight.
-    assert!(tight_of("A\n: one\nB\n: two\n"));
-    assert!(tight_of("A\n: one\n: two\nB\n: three\n"));
-    // A blank line between entries: loose, though comrak says tight.
-    assert!(!tight_of("A\n: one\n\nB\n: two\n"));
-    assert!(!tight_of("A\n: one\nB\n: two\n\nC\n: three\n"));
+    // A blank line before each term is needed; the definition at once after
+    // its term: tight.
+    assert_eq!(read("A\n: one\n\nB\n: two\n"), (2, true));
+    // A blank line between a term and its definition: loose.
+    assert_eq!(read("A\n\n: one\n\nB\n\n: two\n"), (2, false));
+    // One loose item among tight ones.
+    assert_eq!(read("A\n: one\n\nB\n\n: two\n\nC\n: three\n"), (3, false));
+    // A term straight after a definition is more of that definition: one item.
+    assert_eq!(read("A\n: one\nB\n: two\n"), (1, true));
     // Two blocks in one definition: loose.
-    assert!(!tight_of("A\n: one\n\n  more\nB\n: two\n"));
-    // A blank line between two definitions of one term is not between
-    // entries.
-    assert!(tight_of("A\n: one\n\n: two\nB\n: three\n"));
+    assert_eq!(read("A\n: one\n\n  more\n\nB\n: two\n"), (2, false));
+    // A blank line between two definitions of one term.
+    assert_eq!(read("A\n: one\n\n: two\n\nB\n: three\n").0, 2);
 }
 
 #[test]
@@ -1972,12 +1975,11 @@ fn hiding_the_tags_leaves_out_an_item_whose_term_and_definitions_are_gone_and_ke
     );
     // Nothing left of an item: it goes, and the list when all its items do.
     assert_eq!(parse_hiding("<u></u>\n: <u></u>\n").blocks, []);
-    // (Loose, for the blank line the gone entry had; one entry has no gap.)
     let document = parse_hiding("<u></u>\n: <u></u>\n\nB\n: two\n");
     assert_eq!(
         document.blocks,
         [definition_list(
-            false,
+            true,
             vec![vec![term("B"), paragraph("two")]]
         )]
     );
@@ -1996,7 +1998,7 @@ fn a_term_less_definition_after_a_hidden_term_goes_under_that_term() {
     assert_eq!(
         document.blocks,
         [definition_list(
-            false,
+            true,
             vec![
                 vec![term("T"), paragraph("one")],
                 vec![Block::Term(Vec::new()), paragraph("b")],

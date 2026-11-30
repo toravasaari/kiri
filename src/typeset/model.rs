@@ -524,7 +524,10 @@ impl List {
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct DefinitionList {
     /// Whether the entries follow one another with no blank row: every
-    /// item comrak read is tight.
+    /// item is tight, as comrak's flag has it. An item is loose when a blank
+    /// line stands between its term and its definition, or when it has two
+    /// blocks in its definitions. A blank line before each term is needed
+    /// in Markdown either way, and does not matter here.
     pub tight: bool,
     /// One item for each term. The first block of an item is always a
     /// `Block::Term` (empty when there is no term), then the blocks of all
