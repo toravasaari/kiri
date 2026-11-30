@@ -332,7 +332,7 @@ Diagrams written as code, such as Mermaid, drawn as images.
 
 ### [`src/frontend/`](../src/frontend/mod.rs)
 
-The frontends: what shows the files that kiri is given, in the pager or printed. Tests: `sim.rs`, `tests/`.
+The frontends: what shows the files that kiri is given, in the pager or printed. Tests: `sim/`, `tests/`.
 
 | File | What it does |
 |---|---|

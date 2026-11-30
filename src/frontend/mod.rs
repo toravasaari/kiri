@@ -48,7 +48,7 @@ pub use route::{Asked, Configured, show_document, show_files, shown};
 
 /// What the frontends reach of the world outside kiri: files, standard
 /// input and output, the environment and the terminal. The binary
-/// implements it for the process; `sim.rs` in memory, for the tests.
+/// implements it for the process; `sim/` in memory, for the tests.
 pub trait Platform {
     // Files
     /// Whether `path` is a directory, following links.
