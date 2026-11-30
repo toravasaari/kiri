@@ -1727,6 +1727,7 @@ Needs G7.2.1.
   watched yet (4.6.9).
 - G7.3.4 The pager's core rules as named functions with tests: the
   status line's place, the stack of panels and opening a `<details>`.
+  Done but for opening a `<details>`.
 - G7.3.5 A screen model for the simulated terminal that knows kitty:
   the byte stream turned into a grid with image placements and scaled
   text.
