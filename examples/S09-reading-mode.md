@@ -93,7 +93,8 @@ Markers are right-aligned before the text: discs, circles, then squares.
 - [x] A finished task, with a blue box and a white tick
 - [ ] An open task, with a grey outline
 
-Definition lists: the terms are bold, and the entries are a gap apart.
+Definition lists: the terms are bold, and the entries are a gap apart, tight
+list or loose (a blank line before the definition changes only text mode).
 
 Apple
 : A fruit with a red or green skin.

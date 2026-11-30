@@ -1,6 +1,6 @@
 ---
 title: Lists and quotes
-description: Bullet, numbered and task lists, and block quotes inside them.
+description: Bullet, numbered, task and definition lists, and block quotes inside them.
 tags: [lists, quotes, tasks]
 ---
 
@@ -84,11 +84,24 @@ Apple
 
 Pear
 : A fruit that is round at the bottom.
-  - It ripens after it is picked.
 
-In text mode a blank row goes between the entries of a list, because a term
-written straight after a definition reads as more of that definition. Reading
-mode gives the entries the same gap.
+The list above is tight: each definition follows its term at once, and in
+text mode the entries have no blank row between them. A blank line between a
+term and its definition opens the list up, with a blank row between the
+entries:
+
+Bean
+
+: A seed in a pod, cooked or dried.
+
+Sweet pea
+
+: A climbing plant with scented flowers.
+  - It is grown in gardens.
+  - Its seeds are not for eating.
+
+A term needs a blank line before it, or it reads as more of the definition
+above. Reading mode gives both lists the same gap between entries.
 
 ## HTML lists
 
