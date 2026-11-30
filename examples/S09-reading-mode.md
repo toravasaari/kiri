@@ -93,6 +93,14 @@ Markers are right-aligned before the text: discs, circles, then squares.
 - [x] A finished task, with a blue box and a white tick
 - [ ] An open task, with a grey outline
 
+Definition lists: the terms are bold, and the entries are a gap apart.
+
+Apple
+: A fruit with a red or green skin.
+
+Pear
+: A fruit that is round at the bottom.
+
 ## Quotes
 
 > A quote has a grey bar and grey text.

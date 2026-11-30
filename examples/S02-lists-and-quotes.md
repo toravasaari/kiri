@@ -72,6 +72,24 @@ its box. In a numbered list the number stays and the box follows it.
 1. [x] A numbered task, done
 2. [ ] A numbered task, open
 
+## Definition lists
+
+A term is in bold, and its definitions are indented under it. Two
+definitions of one term are two paragraphs under it. A list can sit in a
+definition.
+
+Apple
+: A fruit with a red or green skin.
+: Also a company, which is not meant here.
+
+Pear
+: A fruit that is round at the bottom.
+  - It ripens after it is picked.
+
+In text mode a blank row goes between the entries of a list, because a term
+written straight after a definition reads as more of that definition. Reading
+mode gives the entries the same gap.
+
 ## HTML lists
 
 A list written in HTML is drawn as a Markdown list, with the same bullets,
