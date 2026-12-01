@@ -48,6 +48,7 @@ fn a_reload_of_a_file_shown_as_text_draws_no_diagram() {
     assert!(texts.iter().all(|text| !text.contains("[rendering")));
 }
 
+#[cfg(feature = "mermaid")]
 #[test]
 fn a_reload_of_a_document_draws_its_diagrams() {
     let ran = paged(on_kitty(10), InitialLoad::Background)
@@ -81,6 +82,7 @@ fn reading_mode_turned_on_for_a_file_shown_as_text_plans_no_diagram() {
     assert!(texts.iter().all(|text| !text.contains("[rendering")));
 }
 
+#[cfg(feature = "mermaid")]
 #[test]
 fn the_loads_plan_diagrams_by_the_adjusted_value_not_the_setting() {
     use crate::frontend::adjusted::Adjusted;
