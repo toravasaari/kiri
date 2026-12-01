@@ -4,7 +4,10 @@
 //! diagram. The pty copy of
 //! `an_initial_load_in_the_background_tells_a_failed_image_after_the_pager`
 //! stays in `tests/it/cli_pager.rs` until the program's own error text is
-//! tested elsewhere. The wait that the reader can skip is in `wait.rs`.
+//! tested elsewhere. So do the pty copies of tests that need a diagram
+//! program: a failed diagram that draws on a reload (the sim keys loads by
+//! URL, and a failed picture is not retried on reload), and the diagram
+//! cases of the two twins that stand for a picture below. The wait that the reader can skip is in `wait.rs`.
 
 use super::{long, missing, on_kitty, paged, pictured, red};
 use crate::frontend::sim::{Ran, Sim};
@@ -426,6 +429,8 @@ fn a_platform_that_cannot_open_files_says_so() {
     assert!(matches!(opened, (None, Reloaded::Failed(why)) if why == "cannot be opened here"));
 }
 
+/// Stands for the picture case: the sim cannot script a diagram, so the pty
+/// test of the same name keeps the diagram case.
 #[test]
 fn a_failed_diagram_whose_block_is_gone_is_not_told() {
     let sim = paged(
@@ -475,6 +480,8 @@ fn a_missing_image_that_came_in_the_background_is_told_once_after_reloads() {
     assert_eq!(ran.err, waiting.err);
 }
 
+/// Stands for the picture case: the sim cannot script a diagram, so the pty
+/// test of the same name keeps the diagram case.
 #[test]
 fn an_initial_load_in_the_background_waits_where_the_pager_does_not_open() {
     let document = format!("![a](a.png)\n\n{}", long());

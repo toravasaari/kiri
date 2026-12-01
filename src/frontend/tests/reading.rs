@@ -250,7 +250,7 @@ fn wide_scroll_scrolls_a_wide_code_block_in_the_pager_and_wrap_wraps_it() {
     };
     // The images sent: one for a part of the page, two when the band of
     // the code block scrolls beside it.
-    let sent = |ran: &Ran| ran.out.matches("\x1b_Ga=T").count();
+    let sent = |ran: &Ran| ran.out.matches("\x1b_Ga=T,U=1,").count();
     let wrapped = wide(Wide::Wrap);
     ok(&wrapped);
     assert_eq!(sent(&wrapped), 1, "{:?}", wrapped.out);
