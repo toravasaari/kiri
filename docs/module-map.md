@@ -180,6 +180,12 @@ Reading mode: the document's text laid out in a proportional font and drawn as p
 | [`reach.rs`](../src/typeset/reading/page/reach.rs) | How far right a reading-mode page draws, part by part (30 rows each). |
 | [`table.rs`](../src/typeset/reading/page/table.rs) | Tables in reading mode's flow: how their columns share the room, and how their cells, nested grids and the rows of a table are laid out. |
 
+### `src/typeset/size/`
+
+| File | What it does |
+|---|---|
+| [`pack.rs`](../src/typeset/size/pack.rs) | The packing of text at a fraction into groups of at most seven cells, chosen for the smallest and most even gaps between words. |
+
 ### [`src/typeset/theme/`](../src/typeset/theme/mod.rs)
 
 Colours and sizes the renderer uses, and the theme file that changes them.

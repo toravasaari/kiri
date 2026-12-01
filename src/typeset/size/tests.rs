@@ -380,3 +380,82 @@ fn spaces_take_more_cells_the_more_there_are_at_every_size() {
         }
     }
 }
+
+fn align_letter(align: HorizontalAlign) -> char {
+    match align {
+        HorizontalAlign::Left => 'L',
+        HorizontalAlign::Right => 'R',
+        HorizontalAlign::Centre => 'C',
+    }
+}
+
+/// The groups of `text` as `[text|cells|alignment]`, for a snapshot.
+fn described(fraction: Fraction, text: &str) -> String {
+    (fraction.groups(text).iter())
+        .map(|group| {
+            format!(
+                "[{}|{}|{}]",
+                group.text,
+                group.cells,
+                align_letter(group.align)
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn groups_of_chosen_texts_are_pinned() {
+    let texts = [
+        "",
+        " ",
+        "a",
+        "Level three",
+        "Two words",
+        "  indented heading",
+        "trailing spaces   ",
+        "word\u{200b}with\u{200b}zero",
+        "日本語の見出し 🇫🇮",
+        "https://example.com/abcdefghijabcdefghijabcdefghij",
+        "a  b   c    d",
+    ];
+    let mut out = String::new();
+    for (numerator, denominator) in [(1, 2), (2, 3), (5, 8), (7, 8)] {
+        let fraction = Fraction::new(numerator, denominator).unwrap();
+        out.push_str(&format!("# {numerator}/{denominator}\n"));
+        for text in texts {
+            out.push_str(&format!("{text:?}: {}\n", described(fraction, text)));
+        }
+    }
+    insta::assert_snapshot!(out);
+}
+
+#[test]
+fn groups_of_every_short_text_are_pinned() {
+    // A checksum over the groups of many texts, from the code before the
+    // packer was moved, so that no packing changes by accident.
+    let texts = [texts(&["a", " "], 9), texts(&["a", "bc", " ", "日"], 5)].concat();
+    let mut sum: u64 = 0xcbf2_9ce4_8422_2325;
+    for (numerator, denominator) in [(1, 2), (2, 3), (3, 4), (5, 6), (5, 8), (7, 8), (7, 12)] {
+        let fraction = Fraction::new(numerator, denominator).unwrap();
+        for text in &texts {
+            for byte in described(fraction, text).bytes() {
+                sum = (sum ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3);
+            }
+        }
+    }
+    assert_eq!(sum, 15_830_582_741_126_306_158);
+}
+
+#[test]
+fn width_is_the_sum_of_the_cells_of_the_groups() {
+    for (numerator, denominator) in [(1, 2), (2, 3), (5, 8), (7, 8)] {
+        let size = at(2, numerator, denominator);
+        let fraction = Fraction::new(numerator, denominator).unwrap();
+        for text in texts(&["a", " ", "日", "\u{200b}"], 5) {
+            let cells: usize = (fraction.groups(&text).iter())
+                .map(|group| usize::from(group.cells))
+                .sum();
+            assert_eq!(size.width(&text), 2 * cells, "{text:?}");
+        }
+    }
+}
