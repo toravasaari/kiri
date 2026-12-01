@@ -161,12 +161,15 @@ impl Recorded {
         }
     }
 
-    /// What tmux says of its client, `client_termtype|allow-passthrough`,
-    /// when the terminal is behind tmux.
+    /// What tmux says of its client, as `prepare` asks: `client_termtype|
+    /// allow-passthrough|focus-events|client_termfeatures|client_termname`,
+    /// when the terminal is behind tmux. The features list no hyperlinks.
     fn tmux_pane(self) -> Option<&'static str> {
         match self {
-            Recorded::TmuxKitty => Some("kitty(0.47.1)|on"),
-            Recorded::TmuxFootSixel => Some("foot|on"),
+            Recorded::TmuxKitty => {
+                Some("kitty(0.47.1)|on|1|bpaste,clipboard,focus,title|xterm-kitty")
+            }
+            Recorded::TmuxFootSixel => Some("foot|on|1|bpaste,clipboard,focus,title|foot"),
             _ => None,
         }
     }
@@ -427,7 +430,7 @@ pub(crate) fn with_terminal<T>(
 mod tests {
     use super::*;
     use crate::present::answers::interpret;
-    use crate::typeset::caps::Capabilities;
+    use crate::typeset::caps::{Capabilities, Playback};
     use crate::typeset::color::Color;
 
     #[test]
@@ -516,6 +519,7 @@ mod tests {
         assert_eq!(caps.cell_pixels, Some((9, 19)));
         // The same as for the present tests: kitty does not scroll.
         assert!(!caps.scroll);
+        assert_eq!(caps.playback(), Playback::Terminal);
     }
 
     #[test]
@@ -527,6 +531,8 @@ mod tests {
         assert!(!caps.text_sizing);
         assert_eq!(caps.cell_pixels, Some((9, 20)));
         assert!(caps.scroll);
+        assert_eq!(caps.playback(), Playback::Redraw);
+        assert_eq!(caps.dark_background, Some(true));
     }
 
     #[test]
@@ -551,6 +557,18 @@ mod tests {
     fn detect_gives_a_recorded_kitty_behind_tmux_images_through_passthrough() {
         let (caps, asked) = detected(Recorded::TmuxKitty, BARE);
         assert!(asked);
+        // tmux's five answers are all read.
+        let (found, _) = Recorded::TmuxKitty.detect(
+            crate::term::Mode::Auto,
+            None,
+            crate::config::Passthrough::Detect,
+            BARE,
+            true,
+        );
+        let pane = found.tmux.expect("asked tmux");
+        assert_eq!(pane.focus_events, Some(true));
+        assert_eq!(pane.hyperlinks, Some(false));
+        assert_eq!(pane.term_name.as_deref(), Some("xterm-kitty"));
         assert_eq!(caps.graphics.name(), "kitty");
         assert!(caps.draws_images());
         assert!(caps.tmux_passthrough);
@@ -559,6 +577,7 @@ mod tests {
         assert!(!caps.text_sizing);
         assert!(!caps.hyperlinks);
         assert!(!caps.scroll);
+        assert_eq!(caps.playback(), Playback::Terminal);
     }
 
     #[test]
