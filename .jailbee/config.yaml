@@ -8,10 +8,12 @@
 # visible in `jailbee shell`, `jailbee tmux`, autostart steps, and any nested shell
 # or tmux window. Values are passed through verbatim — no shell expansion.
 # Per-step `autostart.env` and step `env` override on collision.
-# container:
-#   env:
-#     NODE_OPTIONS: "--max-old-space-size=4096"
-#     EXAMPLE_VAR: "bar"
+# KIRI_NO_TIMING leaves out the tests that compare times and stops
+# scripts/slow-tests.py from flagging slow tests: many builds share the
+# machine here. `make check` on the host runs them.
+container:
+  env:
+    KIRI_NO_TIMING: "1"
 
 # Per-repo overrides for credential / IDE / browser blocks. Each block
 # defaults to `enabled: false` — opt-in lives in ~/.config/jailbee/global.yaml.

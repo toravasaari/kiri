@@ -90,6 +90,12 @@ class Update(unittest.TestCase):
         self.assertEqual(moved, ["a::slow"])
 
 
+class Flagging(unittest.TestCase):
+    def test_kiri_no_timing_stops_the_flagging(self):
+        self.assertTrue(st.flagging({}))
+        self.assertFalse(st.flagging({"KIRI_NO_TIMING": "1"}))
+
+
 class Makefile(unittest.TestCase):
     def test_lists_the_slow_tests(self):
         self.assertEqual(st.listed(MAKEFILE), {"b::one", "b::two"})

@@ -12,7 +12,8 @@ target/slow-tests.json which tests took longer than the limit: 5 s, or 10 s
 in a container, which has fewer CPUs for the same tests; SLOW_TEST_LIMIT
 sets another number of seconds. A test over the limit in this run and in the
 last run that measured it goes on the list, and the script says so: commit
-the Makefile. Its own tests: `python3 scripts/test_slow_tests.py`.
+the Makefile. With KIRI_NO_TIMING set, as in agents' containers, it records
+and flags nothing. Its own tests: `python3 scripts/test_slow_tests.py`.
 """
 
 import json
@@ -78,6 +79,13 @@ def add_to_list(makefile, names):
     return makefile[:at] + lines + makefile[at:]
 
 
+def flagging(environ):
+    """Whether a slow test may be put on the list: not when KIRI_NO_TIMING is
+    set, as it is in the containers of agents, where many builds share the
+    machine and a test is slow for that reason."""
+    return "KIRI_NO_TIMING" not in environ
+
+
 def limit():
     if "SLOW_TEST_LIMIT" in os.environ:
         return float(os.environ["SLOW_TEST_LIMIT"])
@@ -109,6 +117,8 @@ def record(junit, history_file):
         return
     times = durations(junit.read_text(encoding="utf-8"))
     junit.unlink()
+    if not flagging(os.environ):
+        return
     seconds = limit()
     history, slow = update(load_history(history_file), times, seconds)
     temporary = history_file.with_suffix(".tmp")

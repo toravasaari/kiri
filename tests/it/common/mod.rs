@@ -634,3 +634,10 @@ pub fn read_terminal_quiet(
     }
     seen
 }
+
+/// Whether the tests that compare times are left out here: `KIRI_NO_TIMING`
+/// is set, as it is in the containers of agents. `make check` on the host
+/// runs them.
+pub fn timing_off() -> bool {
+    std::env::var_os("KIRI_NO_TIMING").is_some()
+}

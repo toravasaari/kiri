@@ -804,7 +804,7 @@ fn the_configuration_file_sets_the_time_limit() {
         "kiri: mermaid diagram on line 3: sh did not finish in 0.5 s\n"
     );
     assert!(sent(&text(&out.stdout)).is_empty());
-    assert!(start.elapsed() < std::time::Duration::from_secs(4));
+    assert!(crate::common::timing_off() || start.elapsed() < std::time::Duration::from_secs(4));
 }
 
 #[test]

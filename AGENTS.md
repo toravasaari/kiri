@@ -77,8 +77,8 @@ Run everything through `make` so local runs match CI:
   warnings as errors, the test suite, and the licence check of `make
   licences` when `cargo-deny` is installed. This is the definition of done.
 - `make check-fast` runs the formatting check, the module map check, clippy
-  and the tests of the default build, without the slow tests that the
-  Makefile lists in `SLOW_TESTS`.
+  of both builds and the tests of the default build, without the slow tests
+  that the Makefile lists in `SLOW_TESTS`.
 - `make module-map` writes `docs/module-map.md` from the first sentences of
   the `//!` documents of `src/`, as `make fmt` writes the formatting;
   `make module-map-check` fails when the page is out of date. Run `make
@@ -163,6 +163,12 @@ work.
   check`, `check-fast` and the targets of one part run nextest through
   `scripts/slow-tests.py`, which says when it changed the Makefile. Commit
   that change on its own.
+- Tests that compare times (the growth of a parser's time, a Ctrl-C that must
+  end a read early) are left out when `KIRI_NO_TIMING` is set, as it is in
+  the containers, where many builds share the machine; `scripts/slow-tests.py`
+  then flags no slow test either. `make check` on the host runs them: a
+  timing test is checked there, with the machine quiet. Such a test calls
+  `testing::timing_off()` (`common::timing_off()` in `tests/it`).
 - Before rewriting code, pin its current behaviour with tests that pass on
   the old code, then keep them passing.
 - Fixture documents live in `tests/fixtures/`. Add one when you add support

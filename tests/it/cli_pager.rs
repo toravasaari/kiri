@@ -488,6 +488,9 @@ fn photos_read_before_the_pager(ctrl_c: bool) -> (ExitStatus, Duration) {
 fn ctrl_c_ends_kiri_at_once_while_the_image_files_are_read_before_the_pager() {
     use std::os::unix::process::ExitStatusExt;
 
+    if crate::common::timing_off() {
+        return;
+    }
     let (status, whole) = photos_read_before_the_pager(false);
     assert!(status.success(), "{status:?}");
     let (status, interrupted) = photos_read_before_the_pager(true);
