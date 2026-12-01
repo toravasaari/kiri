@@ -349,3 +349,109 @@ pub fn followed(cli: &Cli) -> Follow {
 fn flag<T>(value: Option<T>, name: &'static str) -> Option<Setting<T>> {
     value.map(|value| Setting::new(value, Origin::Flag(name)))
 }
+
+#[cfg(test)]
+mod tests {
+    use clap::error::ErrorKind;
+    use kiri::config::{Choices, Config, Environment, Origin, Setting, choose};
+    use kiri::session::settings::{Follow, InitialLoad, Paging};
+    use kiri::typeset::input::Input;
+    use kiri::typeset::reading::page::Wide;
+
+    use super::*;
+
+    /// `args` as the command line of kiri, parsed by clap.
+    fn parse(args: &[&str]) -> Result<Cli, clap::Error> {
+        Cli::try_parse_from(std::iter::once("kiri").chain(args.iter().copied()))
+    }
+
+    /// What `args` choose, with no environment variable and no
+    /// configuration file.
+    fn chosen(args: &[&str]) -> Choices {
+        let cli = parse(args).expect("valid arguments");
+        choose(&options(&cli), &Environment::default(), &Config::default())
+    }
+
+    #[test]
+    fn each_flag_chooses_its_setting() {
+        let choices = chosen(&["-p"]);
+        assert_eq!(
+            choices.paging,
+            Setting::new(Paging::Always, Origin::Flag("-p"))
+        );
+        let choices = chosen(&["-P"]);
+        assert_eq!(
+            choices.paging,
+            Setting::new(Paging::Never, Origin::Flag("-P"))
+        );
+        let choices = chosen(&["-f"]);
+        assert_eq!(choices.follow, Setting::new(Follow::On, Origin::Flag("-f")));
+        let choices = chosen(&["--fa"]);
+        assert_eq!(
+            choices.follow,
+            Setting::new(Follow::Auto, Origin::Flag("--fa"))
+        );
+        let choices = chosen(&["-F"]);
+        assert_eq!(
+            choices.follow,
+            Setting::new(Follow::Off, Origin::Flag("-F"))
+        );
+        let choices = chosen(&["--no-mouse"]);
+        assert_eq!(
+            choices.mouse,
+            Setting::new(false, Origin::Flag("--no-mouse"))
+        );
+        let choices = chosen(&["--initial-load", "background"]);
+        assert_eq!(
+            choices.initial_load,
+            Setting::new(InitialLoad::Background, Origin::Flag("--initial-load"))
+        );
+        let choices = chosen(&["--no-images"]);
+        assert_eq!(
+            choices.images,
+            Setting::new(false, Origin::Flag("--no-images"))
+        );
+        let choices = chosen(&["--wide", "scroll"]);
+        assert_eq!(
+            choices.wide,
+            Setting::new(Wide::Scroll, Origin::Flag("--wide"))
+        );
+    }
+
+    #[test]
+    fn without_a_flag_the_defaults_stand() {
+        let choices = chosen(&[]);
+        assert_eq!(choices.paging, Setting::new(Paging::Auto, Origin::Default));
+        assert_eq!(choices.follow, Setting::new(Follow::Off, Origin::Default));
+        assert_eq!(choices.wide, Setting::new(Wide::Wrap, Origin::Default));
+    }
+
+    #[test]
+    fn format_names_the_input_the_file_is() {
+        let cli = parse(&["--format", "mermaid", "-"]).expect("valid arguments");
+        assert_eq!(cli.format, Some(Input::Diagram("mermaid")));
+    }
+
+    #[test]
+    fn follow_takes_on_off_or_auto_and_one_flag_of_them() {
+        for value in ["yes", "Auto"] {
+            let error = parse(&["--follow", value, "-"]).err().expect(value);
+            assert_eq!(error.kind(), ErrorKind::InvalidValue, "{value}");
+            let message = error.to_string();
+            assert!(
+                message.contains(&format!("invalid value '{value}'")),
+                "{message}"
+            );
+        }
+        for flags in [
+            ["-f", "-F"],
+            ["--fa", "-F"],
+            ["-f", "--fa"],
+            ["--fa", "--follow=on"],
+        ] {
+            let args = [flags[0], flags[1], "-"];
+            let error = parse(&args).err().unwrap_or_else(|| panic!("{flags:?}"));
+            assert_eq!(error.kind(), ErrorKind::ArgumentConflict, "{flags:?}");
+        }
+    }
+}
