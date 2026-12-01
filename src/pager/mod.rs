@@ -147,6 +147,9 @@ pub struct Options<'a> {
     /// The most bytes of images the terminal may hold, as the encoder's
     /// budget counts them, from the reader's `image_memory` setting.
     pub image_memory: usize,
+    /// Resolves the settings again; `None` when the settings are not
+    /// watched.
+    pub settings: Option<SettingsCheck<'a>>,
 }
 
 /// What a planner plans for: the content of a view, the number the keys
@@ -184,6 +187,7 @@ impl Options<'_> {
             toc_preview: false,
             sticky_header: false,
             image_memory: DEFAULT_IMAGE_MEMORY_MB as usize * MEGABYTE,
+            settings: None,
         }
     }
 }
@@ -687,6 +691,8 @@ struct Origin<'r, 'l> {
     watcher: Watcher,
     /// What gives the jobs of the images the shown content wants.
     planner: Option<Planner<'r>>,
+    /// What resolves the settings again, when they are watched.
+    settings: Option<SettingsCheck<'r>>,
     /// Those jobs, in the order of the documents: the images that are
     /// loading or held, and no others.
     planned: Vec<Job>,
@@ -853,6 +859,7 @@ fn carry(
             return Ok(Some(Msg::Input(bytes, terminal.now())));
         }
         Effect::PollWatches => return Ok(Some(watching::poll(pager, source, session))),
+        Effect::CheckSettings => return Ok(Some(watching::check_settings(source))),
         Effect::PollLoads => {
             // Held or loading, whatever is planned: only the order moves.
             if !source.loads.is_empty() {
@@ -924,3 +931,4 @@ mod layouts;
 #[cfg(test)]
 mod tests;
 mod watching;
+pub use watching::SettingsCheck;

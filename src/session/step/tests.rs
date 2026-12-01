@@ -167,6 +167,7 @@ fn kinds(effects: &[Effect]) -> Vec<&'static str> {
         .map(|effect| match effect {
             Effect::Read => "read",
             Effect::PollWatches => "poll watches",
+            Effect::CheckSettings => "check settings",
             Effect::PollLoads => "poll loads",
             Effect::PollWindow => "poll window",
             Effect::Draw(..) => "draw",
@@ -2194,5 +2195,80 @@ fn images_sent_again_are_followed_by_a_cursor_move_in_the_next_turn() {
         // Once.
         let after = quiet(pager, now + POLL * 2);
         assert!(!kinds(&after).contains(&"nudge"), "{:?}", kinds(&after));
+    });
+}
+
+#[test]
+fn a_settings_file_that_changed_is_resolved_when_a_later_look_finds_it_the_same() {
+    let now = Instant::now();
+    let mut state = State::new(SearchCase::Smart);
+    // Not followed: the settings are watched whatever is followed.
+    with_pager(30, 5, &mut state, run(now), now, |pager| {
+        step(pager, Msg::Shown(now));
+        assert_eq!(kinds(&typed(pager, "", now)), ["poll watches"]);
+        let effects = step(pager, look_at(&Watched::Settings, changed_to(7)));
+        assert_eq!(kinds(&effects), ["poll loads"]);
+        let later = now + Duration::from_millis(150);
+        assert_eq!(kinds(&typed(pager, "", later)), ["poll watches"]);
+        let effects = step(pager, look_at(&Watched::Settings, changed_to(7)));
+        assert_eq!(kinds(&effects), ["check settings"]);
+        // What it found is taken in, and the turn goes on.
+        let found = Msg::Settings(settings::Checked::Changes(Vec::new()));
+        assert_eq!(kinds(&step(pager, found)), ["poll loads"]);
+        // The same look is not resolved again, however long it stays.
+        for ms in [300, 450, 600] {
+            let at = now + Duration::from_millis(ms);
+            typed(pager, "", at);
+            let effects = step(pager, look_at(&Watched::Settings, changed_to(7)));
+            assert_eq!(kinds(&effects), ["poll loads"], "at {ms} ms");
+        }
+    });
+}
+
+#[test]
+fn a_settings_file_that_is_gone_is_no_news_to_the_status_line() {
+    let now = Instant::now();
+    let mut state = State::new(SearchCase::Smart);
+    with_pager(30, 5, &mut state, run(now), now, |pager| {
+        step(pager, Msg::Shown(now));
+        typed(pager, "", now);
+        let gone = Change::Gone("No such file".to_owned());
+        let effects = step(pager, look_at(&Watched::Settings, gone));
+        assert_eq!(kinds(&effects), ["poll loads"]);
+    });
+    assert!(state.told.is_none());
+}
+
+#[test]
+fn a_settings_change_seen_with_a_reload_is_resolved_after_it() {
+    let now = Instant::now();
+    let mut state = State::new(SearchCase::Smart);
+    state.follow.mode = settings::Follow::On;
+    let [source, _] = source_and_image();
+    let looks = || {
+        Msg::Changed(vec![
+            Looked {
+                what: source.clone(),
+                change: changed_to(7),
+            },
+            Looked {
+                what: Watched::Settings,
+                change: changed_to(7),
+            },
+        ])
+    };
+    with_pager(30, 5, &mut state, run(now), now, |pager| {
+        step(pager, Msg::Shown(now));
+        typed(pager, "", now);
+        step(pager, looks());
+        let later = now + Duration::from_millis(150);
+        typed(pager, "", later);
+        // The document is read first; the settings are asked for again by
+        // the next look that finds the file the same.
+        assert_eq!(kinds(&step(pager, looks())), ["reload"]);
+        let after = now + Duration::from_millis(300);
+        typed(pager, "", after);
+        let effects = step(pager, look_at(&Watched::Settings, changed_to(7)));
+        assert_eq!(kinds(&effects), ["check settings"]);
     });
 }

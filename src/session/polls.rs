@@ -21,6 +21,8 @@ use crate::session::state::POLL;
 pub(crate) enum Polled {
     Nothing,
     Reload,
+    /// The configuration file changed and is to be resolved again.
+    Settings,
     /// The status line is to tell why the file cannot be looked at.
     Gone(String),
 }
@@ -97,6 +99,21 @@ impl Polls {
         match self.poll(what, change, now) {
             Polled::Gone(_) => Polled::Reload,
             polled => polled,
+        }
+    }
+
+    /// What a look at the configuration file, `what`, calls for: as
+    /// [`Polls::poll`] has it, a change is called for once a look finds the
+    /// file as the look before did, but a file that cannot be looked at is
+    /// no news to the status line: whether it is a change is for the
+    /// settings to say.
+    pub(crate) fn poll_settings(&mut self, what: &Watched, change: Change, now: Instant) -> Polled {
+        match change {
+            Change::Gone(_) => Polled::Nothing,
+            change => match self.poll(what, change, now) {
+                Polled::Reload => Polled::Settings,
+                polled => polled,
+            },
         }
     }
 
@@ -179,6 +196,19 @@ mod tests {
         // forgotten, and a change is seen as for the first time.
         polls.keep(&session.watches(session.base().id(), true));
         assert_eq!(polls.poll(&a, look(1), later), Polled::Nothing);
+    }
+
+    #[test]
+    fn a_change_of_the_settings_file_is_called_for_when_a_later_look_finds_it_the_same() {
+        let now = Instant::now();
+        let later = now + Duration::from_millis(150);
+        let mut polls = Polls::default();
+        let what = Watched::Settings;
+        assert_eq!(polls.poll_settings(&what, look(1), now), Polled::Nothing);
+        assert_eq!(polls.poll_settings(&what, look(1), later), Polled::Settings);
+        // A file that cannot be looked at is no change called for yet.
+        let gone = Change::Gone("No such file".to_owned());
+        assert_eq!(polls.poll_settings(&what, gone, later), Polled::Nothing);
     }
 
     #[test]

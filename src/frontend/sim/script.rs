@@ -12,7 +12,7 @@ use crate::frontend::adjusted::Adjusted;
 use crate::frontend::loads::PlatformFiles;
 use crate::frontend::pager::close;
 use crate::frontend::route::Context;
-use crate::frontend::route::show_resolved;
+use crate::frontend::route::{Resolver, show_resolved};
 use crate::frontend::{Asked, Screen, show_document, show_files};
 use crate::images::{ImageError, ImageKey, Loads, Source, Stamps};
 use crate::load::jobs::Job;
@@ -152,6 +152,14 @@ impl Sim {
         };
         self.disk.files.insert(path.to_owned(), stored);
         self
+    }
+
+    /// With `path` holding `text` from the start, but not a regular file:
+    /// a device or a pipe, such as `/dev/stdin`, which can be looked at and
+    /// read.
+    pub(crate) fn device(mut self, path: &str, text: &str) -> Self {
+        self.disk.devices.insert(path.to_owned());
+        self.file(path, text)
     }
 
     /// Shows the file `path`, which can be read again.
@@ -497,7 +505,11 @@ impl Sim {
                     },
                     reading_named,
                 };
-                show_resolved(&platform, &asked, route, resolve(), Some(&resolve))
+                let resolver = Resolver {
+                    resolve: &resolve,
+                    file: None,
+                };
+                show_resolved(&platform, &asked, route, resolve(), Some(resolver))
             }
         };
         world.ran(0, Some(result))

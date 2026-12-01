@@ -121,3 +121,14 @@ pub struct SettingChange {
     pub key: &'static str,
     pub effect: SettingEffect,
 }
+
+/// What resolving the settings again, after the configuration file changed,
+/// found.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Checked {
+    /// They resolved: the settings that differ from those in effect, none
+    /// when the file changed in no setting.
+    Changes(Vec<SettingChange>),
+    /// They could not be resolved: why, as it is told at the start.
+    Broken(String),
+}

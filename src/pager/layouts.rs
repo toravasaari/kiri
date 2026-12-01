@@ -492,6 +492,7 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
             toc_preview,
             sticky_header,
             image_memory,
+            settings,
         } = options;
         assert!(
             session.reread(base).is_none() || files.is_some(),
@@ -541,6 +542,7 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
                     arrived: Vec::new(),
                     window: None,
                     planner,
+                    settings,
                     planned: Vec::new(),
                     planned_for: None,
                 },
