@@ -22,8 +22,8 @@
 
 #[cfg(feature = "mermaid")]
 use super::paged;
-use super::{on_kitty, pictured, red};
-use crate::frontend::sim::Sim;
+use super::{on_kitty, paragraphs, pictured, red};
+use crate::frontend::sim::{Sim, plain};
 use crate::session::settings::{Follow, FollowJump, InitialLoad, Paging};
 use crate::typeset::input::Input;
 
@@ -147,4 +147,23 @@ fn a_followed_short_file_loads_its_images_after_the_pager_opens() {
     assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
     assert!(ran.frames().is_empty(), "printed: {:?}", ran.out);
     assert_eq!(ran.out.matches("\x1b_Ga=T,").count(), 1, "{:?}", ran.out);
+}
+
+#[test]
+fn a_report_is_paged_as_its_paging_says() {
+    // A report that kiri writes itself, such as `--list-emojis`, has the
+    // paging of the settings as they are; `--doctor` gives its own, which
+    // `the_doctor_report_is_paged_only_when_paging_is_always` pins.
+    let ran = on_kitty(8)
+        .settings(|settings| settings.paging = Paging::Auto)
+        .keys(10, "q")
+        .report(&paragraphs(30));
+    assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
+    assert!(!ran.frames().is_empty(), "paged: {:?}", ran.out);
+    let ran = on_kitty(8)
+        .settings(|settings| settings.paging = Paging::Auto)
+        .report(&paragraphs(3));
+    assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
+    assert!(ran.frames().is_empty(), "printed: {:?}", ran.out);
+    assert!(plain(&ran.out).contains("Line 3"), "{:?}", ran.out);
 }
