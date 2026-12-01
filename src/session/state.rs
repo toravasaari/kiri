@@ -1274,7 +1274,7 @@ impl State {
             settings::Follow::On => settings::Follow::Auto,
             settings::Follow::Auto => settings::Follow::Off,
         };
-        self.polls.clear();
+        self.polls.forget_followed();
     }
 
     /// Offers `key` to the deck, then to the focused area: what is left of

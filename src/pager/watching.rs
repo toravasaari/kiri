@@ -52,14 +52,19 @@ pub(super) fn poll(pager: &mut Pager, source: &mut Origin, session: &Session) ->
     Msg::Changed(looks)
 }
 
+/// Resolves the settings again, given the theme's files watched now: what it
+/// found, and the files of the theme to watch.
+type Check<'a> = Box<dyn FnMut(&[SettingsFile]) -> (Checked, Vec<SettingsFile>) + 'a>;
+
 /// What the pager resolves the settings again with, and the theme's files
 /// it watches.
 pub struct SettingsCheck<'a> {
     /// Resolves the settings again, as what is given to the pager does, and
     /// compares them with those in effect: it gives `Checked`, which is what
     /// [`Effect::CheckSettings`](crate::session::step::Effect) asks for, and
-    /// the files of the theme that the new resolving gives.
-    pub check: Box<dyn FnMut() -> (Checked, Vec<SettingsFile>) + 'a>,
+    /// the files of the theme that the new resolving gives. It is given the
+    /// files watched now, `themes`, which keep their look.
+    pub check: Check<'a>,
     /// The files of the theme that are watched: those of the resolving the
     /// run started with, and then those of the latest.
     pub themes: Vec<SettingsFile>,
@@ -72,7 +77,7 @@ pub(super) fn check_settings(source: &mut Origin) -> Msg {
     let Some(settings) = source.settings.as_mut() else {
         return Msg::Settings(Checked::Changes(Vec::new()));
     };
-    let (checked, themes) = (settings.check)();
+    let (checked, themes) = (settings.check)(&settings.themes);
     settings.themes = themes;
     Msg::Settings(checked)
 }

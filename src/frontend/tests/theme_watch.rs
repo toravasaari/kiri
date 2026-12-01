@@ -149,21 +149,35 @@ fn a_theme_by_name_is_watched_by_the_file_it_resolves_to() {
     assert_eq!(opened, 2);
 }
 
-#[test]
-fn the_watch_goes_to_the_theme_the_file_names_when_it_changes() {
+/// The run of `chosen_by_file` whose configuration file names `/b.toml`
+/// instead of `/a.toml` at 500 ms, with `write` made at 3.5 s; how many times
+/// `path` was opened.
+fn switched(path: &'static str, write: &str) -> usize {
     let sim = chosen_by_file("theme = \"/a.toml\"\n")
         .file("/a.toml", "max_width = 60\n")
         .file("/b.toml", "max_width = 70\n")
         .write(500, "/c.toml", "theme = \"/b.toml\"\n")
-        // The theme of the latest resolving is watched, and no other.
-        .write(3500, "/b.toml", "max_width = 80\n")
-        .write(6000, "/a.toml", "max_width = 90\n");
+        .write(3500, write, "max_width = 80\n");
     let ran = sim.kiri(&["long.md"]).quiet();
     assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
-    let opened = |path: &'static str| ran.opened.iter().filter(move |(opened, _)| opened == path);
-    // At the start only; and for the change of the key, and for the file.
-    assert_eq!(opened("/a.toml").count(), 1, "{:?}", ran.opened);
-    assert_eq!(opened("/b.toml").count(), 2, "{:?}", ran.opened);
+    ran.opened
+        .iter()
+        .filter(|(opened, _)| opened == path)
+        .count()
+}
+
+#[test]
+fn the_new_theme_is_watched_when_the_file_names_it() {
+    // Not at the start (it is `/a.toml` then); for the change of the key,
+    // and for the file.
+    assert_eq!(switched("/b.toml", "/b.toml"), 2);
+}
+
+#[test]
+fn the_old_theme_is_not_watched_when_the_file_names_another() {
+    // The configuration file is read at the start and for the change of the
+    // key; the write to `/a.toml` calls for nothing.
+    assert_eq!(switched("/c.toml", "/a.toml"), 2);
 }
 
 #[test]

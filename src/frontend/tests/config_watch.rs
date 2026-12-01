@@ -301,3 +301,14 @@ fn a_file_put_back_exactly_as_at_the_start_takes_the_warning_back() {
     assert!(ever, "the change was never told");
     assert!(!last.contains('\u{26a0}'), "the warning stayed: {last}");
 }
+
+#[test]
+fn pressing_f_does_not_resolve_the_settings_again() {
+    // The change at 500 ms is resolved; `F` at 3 s changes the way of
+    // following and nothing about the file.
+    let write = |sim: Sim| sim.file("/c.toml", "toc = \"off\"\n");
+    let sim = write(paged(named())).write(500, "/c.toml", "toc = \"on\"\n");
+    assert_eq!(opened(sim.keys(3000, "F"), "/c.toml"), 2);
+    let sim = write(paged(named())).write(500, "/c.toml", "toc = \"on\"\n");
+    assert_eq!(opened(sim.keys(3000, "F").keys(4000, "F"), "/c.toml"), 2);
+}
