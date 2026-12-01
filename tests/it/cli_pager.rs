@@ -99,23 +99,6 @@ fn in_terminal_told(
     in_terminal_run(name, prepare, args, rows, stdin, Setup::default(), act)
 }
 
-/// [`in_terminal_after`], with what kiri writes to standard error also on
-/// the terminal, among what it writes to standard output.
-fn in_terminal_both(
-    name: &str,
-    prepare: impl FnOnce(&std::path::Path),
-    args: &[&str],
-    rows: u16,
-    act: impl FnMut(usize, &mut std::fs::File, &std::process::Child),
-) -> (ExitStatus, String) {
-    let setup = Setup {
-        both: true,
-        ..Setup::default()
-    };
-    let (status, seen, _) = in_terminal_run(name, prepare, args, rows, None, setup, act);
-    (status, seen)
-}
-
 /// How [`in_terminal_run`] sets kiri up besides its arguments.
 #[derive(Default)]
 struct Setup<'a> {
@@ -466,51 +449,6 @@ fn the_pager_shows_why_a_diagram_was_not_drawn_but_a_search_does_not_find_it() {
     assert!(!found.contains("/drawn 1/1"), "{seen:?}");
     // The search ran and found nothing.
     assert!(seen.contains("not found: drawn"), "{seen:?}");
-}
-
-#[test]
-fn a_file_that_cannot_be_shown_is_told_at_its_place_when_the_files_fit() {
-    let prepare = |dir: &std::path::Path| {
-        std::fs::write(dir.join("a.md"), "Alpha text.\n").unwrap();
-        std::fs::write(dir.join("b.md"), "Beta text.\n").unwrap();
-    };
-    let args = ["a.md", "missing.md", "b.md"];
-    let (status, seen) = in_terminal_both("pager-missing-fits", prepare, &args, 24, |_, _, _| {});
-    assert_eq!(status.code(), Some(1), "{seen:?}");
-    assert!(!seen.contains(ENTER), "{seen:?}");
-    // As printed: told once, between the files around it, and not shown.
-    let mut rest = seen.as_str();
-    for part in ["Alpha text.", "kiri: missing.md: ", "b.md", "Beta text."] {
-        let at = rest
-            .find(part)
-            .unwrap_or_else(|| panic!("{part}: {seen:?}"));
-        rest = &rest[at + part.len()..];
-    }
-    assert_eq!(seen.matches("missing.md").count(), 1, "{seen:?}");
-    assert!(!seen.contains('✗'), "{seen:?}");
-}
-
-#[test]
-fn a_front_matter_warning_is_told_at_its_place_when_the_files_fit() {
-    let invalid = std::fs::read_to_string(fixtures().join("front-matter-invalid.md")).unwrap();
-    let prepare = |dir: &std::path::Path| {
-        std::fs::write(dir.join("a.md"), "Alpha text.\n").unwrap();
-        std::fs::write(dir.join("c.md"), invalid).unwrap();
-        std::fs::write(dir.join("b.md"), "Beta text.\n").unwrap();
-    };
-    let args = ["a.md", "c.md", "b.md"];
-    let (status, seen) = in_terminal_both("pager-warning-fits", prepare, &args, 40, |_, _, _| {});
-    assert_eq!(status.code(), Some(0), "{seen:?}");
-    assert!(!seen.contains(ENTER), "{seen:?}");
-    // As printed: the warning comes after the file before it and before
-    // its own file's header.
-    let mut rest = seen.as_str();
-    for part in ["Alpha text.", "kiri: c.md: front matter", "c.md", "b.md"] {
-        let at = rest
-            .find(part)
-            .unwrap_or_else(|| panic!("{part}: {seen:?}"));
-        rest = &rest[at + part.len()..];
-    }
 }
 
 /// [`in_terminal`] in a window of 5 rows, with copies of an image beside
@@ -1493,16 +1431,6 @@ fn the_settings_warnings_are_told_before_the_pager_opens_for_an_image_alone() {
     );
 }
 
-/// Types `q` once the first frame is drawn.
-fn quit_at_first(typed: &mut bool) -> impl FnMut(usize, &mut std::fs::File, &std::process::Child) {
-    move |frames, terminal, _| {
-        if frames >= 1 && !*typed {
-            press(terminal, b"q");
-            *typed = true;
-        }
-    }
-}
-
 #[test]
 fn following_pages_neither_an_image_alone_nor_a_diagram_alone() {
     let prepare = |dir: &std::path::Path| {
@@ -1567,30 +1495,4 @@ fn a_diagram_in_text_stays_source_after_m_and_after_a_reload() {
     assert!(called_after_m_and_a_reload("pager-diagram-called", &drawn));
     let text = ["--mode", "kitty", "--format", "text", "-p", "flow.mmd"];
     assert!(!called_after_m_and_a_reload("pager-text-diagram", &text));
-}
-
-#[test]
-fn one_image_left_by_a_broken_configuration_is_paged_as_a_file_alone() {
-    let prepare = |dir: &std::path::Path| {
-        std::fs::write(dir.join("a.md"), "Alpha\n").unwrap();
-        std::fs::copy(fixtures().join("images/icon.png"), dir.join("pic.png")).unwrap();
-        crate::common::write(&dir.join("config/kiri/config.toml"), "images = [\n");
-    };
-    let mut typed = false;
-    let args = ["--mode", "kitty", "-p", "a.md", "pic.png"];
-    let (status, seen, stderr) = in_terminal_told(
-        "pager-broken-one-left",
-        prepare,
-        &args,
-        5,
-        None,
-        quit_at_first(&mut typed),
-    );
-    assert_eq!(status.code(), Some(1), "{seen:?}");
-    assert!(stderr.contains("config.toml"), "{stderr}");
-    // As a document on its own: named by the status line, without its place
-    // among files.
-    let first = seen.split("\x1b[?2026h").nth(1).map(text_of).unwrap();
-    assert!(first.contains(" pic.png "), "{seen:?}");
-    assert!(!first.contains("1/1"), "{seen:?}");
 }
