@@ -270,6 +270,7 @@ The state engine: the pager's state, its decisions, and the components and panel
 | [`reveal.rs`](../src/session/reveal.rs) | Bringing a range of the document into view: the lines that show it, the band it is in, and why it is not shown when it is not. |
 | [`search.rs`](../src/session/search.rs) | Where a search term is in the document, and where that is shown. Tests: `tests.rs`. |
 | [`settings.rs`](../src/session/settings.rs) | The types of the settings that decide how the pager works. |
+| [`settings_change.rs`](../src/session/settings_change.rs) | What the pager does with the settings that a changed configuration file chooses otherwise than those in effect, by what a change of each needs. |
 | [`sidebar.rs`](../src/session/sidebar.rs) | The contents bar at the left of the window: whether it is shown, how wide it is, which of its entries are folded, and what it draws. Tests: `tests.rs`, `tests_coloured.rs`, `tests_files.rs`, `tests_scrollbar.rs`. |
 | [`sources.rs`](../src/session/sources.rs) | The session: what the state engine knows of what the reader is looking at. Tests: `tests.rs`. |
 | [`state.rs`](../src/session/state.rs) | What the reader does in the pager besides scrolling, which stays when the window changes size: the state, and its answers to keys and to the passing of time. |
@@ -312,7 +313,7 @@ A panel as a document: its look, its frame and its scroll.
 
 ### [`src/config/`](../src/config/mod.rs)
 
-Settings from the command line, the environment and the configuration file, read once at start-up. Tests: `tests.rs`.
+Settings from the command line, the environment and the configuration file, read at start-up and again when the file changes while the pager is open. Tests: `tests.rs`.
 
 | File | What it does |
 |---|---|
@@ -343,7 +344,7 @@ The frontends: what shows the files that kiri is given, in the pager or printed.
 | [`open.rs`](../src/frontend/open.rs) | Opening a file at a path, the README of a directory or standard input, and choosing the parser for a text file's input format. |
 | [`pager.rs`](../src/frontend/pager.rs) | Showing the files in the pager as one stream. |
 | [`print.rs`](../src/frontend/print.rs) | Printing the files, for output that is not a terminal's pager. |
-| [`resolve.rs`](../src/frontend/resolve.rs) | How the frontends resolve the settings: through the platform, which reads the configuration file and the theme. |
+| [`resolve.rs`](../src/frontend/resolve.rs) | How the frontends resolve the settings: through the platform, which reads the configuration file and the theme, at the start and again when the file changes. |
 | [`route.rs`](../src/frontend/route.rs) | The route: how the files that kiri is given are shown. |
 
 ### [`src/images/`](../src/images/mod.rs)

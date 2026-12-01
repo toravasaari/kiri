@@ -1,6 +1,7 @@
 //! Settings from the command line, the environment and the configuration
-//! file, read once at start-up. The environment also holds the variables
-//! that capability detection reads.
+//! file, read at start-up and again when the file changes while the pager
+//! is open. The environment also holds the variables that capability
+//! detection reads.
 //!
 //! Everything here takes the environment as a value, so the rules can be
 //! tested without touching the process environment.

@@ -19,7 +19,7 @@ use std::time::{Duration, Instant};
 
 use crate::images::{Format, ImageKey, Images, Loads, Part, Placeholder, Stamps};
 use crate::load::watch::SourceFiles;
-use crate::pager::Terminal;
+use crate::pager::{SettingsCheck, Terminal};
 use crate::present::output::Page;
 use crate::present::scene::Scene;
 use crate::session::animation::Pacing;
@@ -42,7 +42,8 @@ use super::loads::{
 };
 use super::open::image_reader;
 use super::print::{Held, print_alone};
-use super::route::{Context, Show, tell_drawn, told, told_line};
+use super::resolve::checked;
+use super::route::{Context, Resolver, Show, tell_drawn, told, told_line};
 use super::{Failure, Platform, shown, tell};
 
 /// What the platform runs once as its screen opens.
@@ -93,7 +94,7 @@ pub(super) fn close(platform: &dyn Platform, screen: Box<dyn Screen + '_>, loads
 }
 
 /// What is left to decide when the pager opens.
-pub(super) struct Opening {
+pub(super) struct Opening<'a> {
     /// Whether the documents' images load once the pager has opened.
     pub(super) later: bool,
     pub(super) reading_warning: Option<Diagnostic>,
@@ -102,6 +103,8 @@ pub(super) struct Opening {
     pub(super) file: Option<(SourceFile, Stamps)>,
     /// Who catches the signals until the pager's screen does.
     pub(super) guard: Guard,
+    /// What resolves the settings again, when the pager watches them.
+    pub(super) resolver: Option<Resolver<'a>>,
 }
 
 /// An image file in the stream that is not read yet: only its size is known
@@ -196,6 +199,7 @@ pub(super) fn page_files(
         reading_warning,
         file,
         mut guard,
+        resolver,
     } = opening;
     let mut files = Vec::new();
     // What is told about each file before it is shown.
@@ -286,6 +290,11 @@ pub(super) fn page_files(
     // Only a lone file is read again, and it is the first. Any document,
     // standard input and several files too, opens the file a link names.
     let reread = file.is_some();
+    // The settings are watched whatever the pager shows, and not followed.
+    let resolve = resolver.as_ref().map(|resolver| resolver.resolve);
+    if let Some(file) = resolver.and_then(|resolver| resolver.file) {
+        session.watch_settings(file);
+    }
     let stamps = match file {
         Some((file, stamps)) => {
             session.read_from(session.sources()[0].id(), file);
@@ -417,6 +426,8 @@ pub(super) fn page_files(
         sidebar: settings.toc.visibility(),
         toc_preview: settings.toc_preview,
         sticky_header: settings.sticky_header,
+        settings: resolve
+            .map(|resolve| -> SettingsCheck { Box::new(move || checked(resolve, settings)) }),
         ..crate::pager::Options::new(settings.search_case)
     };
     // The loads the reader skipped carry on in the pager; its loop loads

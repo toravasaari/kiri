@@ -291,7 +291,19 @@ seen, so that a file caught half written is not shown. The local image files
 of a followed document are watched the same way: the pager's loop lists them
 beside the session's watches (`src/pager/watching.rs`, from the stamps the
 reload keeps), and a changed or removed one starts the same reload, which loads
-that image again. The terminal itself,
+that image again. The configuration file is watched whether or not anything is
+followed, once a second (`Watched::Settings`, from the path and look that the
+frontend gives the session when the file was a regular file or not there at
+the start). A change that a second look finds the same, a file that was not there
+and now is, or one that was there and is gone (an editor that saves by
+removing it and writing it anew is waited for, as a half-written file is),
+asks the loop to resolve the settings again with the
+resolver that the frontend keeps (`Effect::CheckSettings`); the frontend
+compares them key by key with the settings in effect, which are those the run
+started with, and `src/session/settings_change.rs` handles what differs by the
+class of each change: for now every class is told in the warning line, naming
+the keys and saying that they take effect when kiri is started again. The
+terminal itself,
 the alternate screen, raw mode and reading keys from the controlling
 terminal, is opened in `src/term/screen.rs`.
 
@@ -1049,6 +1061,7 @@ the same holds.
 | key or action | an entry in `COMMANDS` in `src/session/commands.rs`, and the pager's answer to its action |
 | modal, or anything else over the document that takes keys before it | a `Card` in the deck in `src/session/deck.rs`, with its answers to keys, the pointer and Escape; never a field of `State` |
 | setting | its entry in `src/config/registry.rs`, which names its key, its owner, its effect and its medium, and the code of its owner |
+| what the pager does when a setting changes while it runs | `src/session/settings_change.rs`, by the effect class of the setting |
 | use of a file, the network or a program | no path yet, loading and sessions makes the platform's work runner, and the trust policy a `Policy`; until then `src/load/`, `src/frontend/loads.rs`, `src/images/pipeline.rs` or `src/diagrams/external.rs` |
 | block type or input format | the typesetting engine's registry of block types and formats, no path yet (today `src/typeset/model.rs`, `src/typeset/parse/` and `src/typeset/layout/`); in reading mode a module per block type in `src/typeset/reading/page/`, made by reading mode's block modules; the blocks without one yet, such as paragraphs, stay in `page.rs` |
 | diagram language | `src/typeset/diagrams/`: a file and one entry in `language.rs`; a program that draws it is run by the platform |
@@ -1077,7 +1090,8 @@ the same holds.
 command line in `src/cli.rs`. It implements `Platform` for the process
 (`Real`), reads the command line and hands its options to the frontends in
 `src/frontend/`, which resolve the settings through the platform
-(`resolve.rs`), open files and standard input, have one route in which a
+(`resolve.rs`), at the start and again when the configuration file changes
+while the pager is open, open files and standard input, have one route in which a
 single file is the special case of several, print documents, start the
 pager, and load the images and diagrams and reload files for the pager; and
 it calls `src/reports.rs` for `--doctor` and `--list-emojis`. It also makes

@@ -3,7 +3,7 @@
 //! implements for the process. One file for each topic: `route.rs` (one
 //! file, several, standard input, a missing file), `paging.rs` (paging
 //! and printing), `adjusted.rs` (what the route adjusts for its files),
-//! `settings.rs`, `stdin.rs`, `follow.rs`, `images_followed.rs`, `reload.rs`, and
+//! `settings.rs`, `config_watch.rs` (the configuration file, watched), `stdin.rs`, `follow.rs`, `images_followed.rs`, `reload.rs`, and
 //! `close.rs` (how the pager ends), `open.rs` (what a file is shown as),
 //! `loads.rs` (the images that load in the
 //! background or before the pager opens) and `wait.rs` (the wait for them,
@@ -12,6 +12,7 @@
 mod adjusted;
 mod animations;
 mod close;
+mod config_watch;
 mod follow;
 mod images_followed;
 mod loads;

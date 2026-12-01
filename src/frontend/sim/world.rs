@@ -26,6 +26,9 @@ pub(super) struct Stored {
 #[derive(Default)]
 pub(super) struct Disk {
     pub(super) files: BTreeMap<String, Stored>,
+    /// The paths in `files` that are not regular files, such as standard
+    /// input: they can be looked at and read, and `is_file` says no.
+    pub(super) devices: std::collections::BTreeSet<String>,
 }
 
 /// The error text of a file that is not there, as the operating system
@@ -45,7 +48,7 @@ impl Disk {
     }
 
     pub(super) fn has(&self, path: &str) -> bool {
-        self.files.contains_key(path)
+        self.files.contains_key(path) && !self.devices.contains(path)
     }
 
     pub(super) fn read(&self, path: &str) -> Result<String, String> {

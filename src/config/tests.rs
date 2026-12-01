@@ -1,5 +1,7 @@
 use super::*;
-use crate::session::settings::{Follow, FollowJump, InitialLoad, Paging, SearchCase, Toc};
+use crate::session::settings::{
+    Follow, FollowJump, InitialLoad, Paging, SearchCase, SettingChange, SettingEffect, Toc,
+};
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -2580,4 +2582,153 @@ fn an_unknown_theme_name_lists_the_themes_the_reader_lists() {
         panic!("{source:?}");
     };
     assert!(message.contains("dark, light, mine"), "{message}");
+}
+
+/// The default settings with `config` read, the theme the built-in one.
+fn made_by(config: &Config) -> Settings {
+    choose(&Options::default(), &Environment::default(), config).with_theme(Theme::default())
+}
+
+#[test]
+fn settings_that_are_the_same_differ_in_no_key() {
+    let config = Config::default();
+    assert_eq!(made_by(&config).differences(&made_by(&config)), []);
+}
+
+#[test]
+fn a_changed_setting_is_told_by_its_key_with_what_its_change_needs() {
+    let before = made_by(&Config::default());
+    let config = Config {
+        paging: Some(Paging::Never),
+        width: Some(Some(70)),
+        toc: Some(Toc::Off),
+        ..Config::default()
+    };
+    // In the order of the registry, whatever the order of the keys.
+    assert_eq!(
+        before.differences(&made_by(&config)),
+        [
+            SettingChange {
+                key: "width",
+                effect: SettingEffect::Layout
+            },
+            SettingChange {
+                key: "paging",
+                effect: SettingEffect::Restart
+            },
+            SettingChange {
+                key: "toc",
+                effect: SettingEffect::Restart
+            },
+        ]
+    );
+}
+
+#[test]
+fn a_key_in_a_table_is_told_with_its_table() {
+    let before = made_by(&Config::default());
+    let mut config = Config::default();
+    config.diagrams.timeout = Some(Duration::from_secs(3));
+    config.markdown.html = Some(HtmlLevel::All);
+    let keys: Vec<_> = (before.differences(&made_by(&config)).into_iter())
+        .map(|change| (change.key, change.effect))
+        .collect();
+    assert_eq!(
+        keys,
+        [
+            ("diagrams.timeout", SettingEffect::Images),
+            ("markdown.html", SettingEffect::Layout),
+        ]
+    );
+}
+
+#[test]
+fn the_theme_the_commands_and_the_programs_not_looked_for_are_settings_too() {
+    let before = made_by(&Config::default());
+    let mut other = made_by(&Config::default());
+    other.theme = Theme::paper(Paper::Dark);
+    other.paper = Some(Paper::Dark);
+    other
+        .diagram_commands
+        .insert("mermaid".to_owned(), vec!["mmdc".to_owned()]);
+    other.diagram_no_search.insert("d2".to_owned());
+    let keys: Vec<_> = (before.differences(&other).into_iter())
+        .map(|change| change.key)
+        .collect();
+    assert_eq!(
+        keys,
+        [
+            "theme",
+            "diagrams.<language>.command",
+            "diagrams.<language>.auto_detect",
+        ]
+    );
+}
+
+#[test]
+fn a_paper_that_differs_is_a_change_of_the_theme_alone() {
+    let before = made_by(&Config::default());
+    let mut other = made_by(&Config::default());
+    other.paper = Some(Paper::Light);
+    let keys: Vec<_> = (before.differences(&other).into_iter())
+        .map(|change| change.key)
+        .collect();
+    assert_eq!(keys, ["theme"]);
+}
+
+#[test]
+fn margins_turned_off_is_a_change_of_margins_alone() {
+    // The theme of the settings has its margins dropped when `margins` is
+    // off: that is the change of `margins`, not of the theme chosen.
+    let before = made_by(&Config::default());
+    let config = Config {
+        margins: Some(false),
+        ..Config::default()
+    };
+    let keys: Vec<_> = (before.differences(&made_by(&config)).into_iter())
+        .map(|change| change.key)
+        .collect();
+    assert_eq!(keys, ["margins"]);
+}
+
+#[test]
+fn a_theme_that_changes_with_the_margins_off_on_both_sides_is_told() {
+    let config = Config {
+        margins: Some(false),
+        ..Config::default()
+    };
+    let before = made_by(&config);
+    let mut other = made_by(&config);
+    other.theme = Theme::paper(Paper::Dark).without_margins();
+    let keys: Vec<_> = (before.differences(&other).into_iter())
+        .map(|change| change.key)
+        .collect();
+    assert_eq!(keys, ["theme"]);
+}
+
+#[test]
+fn every_setting_that_is_resolved_by_hand_is_compared_by_hand() {
+    // A setting added to `special` in the registry has to be compared in
+    // `Settings::differences` too, or a change of it is never told.
+    for field in super::registry::SPECIAL {
+        let before = made_by(&Config::default());
+        let mut other = made_by(&Config::default());
+        match *field {
+            "theme" => other.paper = Some(Paper::Dark),
+            "diagram_commands" => {
+                other
+                    .diagram_commands
+                    .insert("mermaid".to_owned(), vec!["mmdc".to_owned()]);
+            }
+            "diagram_no_search" => {
+                other.diagram_no_search.insert("d2".to_owned());
+            }
+            _ => panic!("{field} is resolved by hand: compare it in `differences`, and here"),
+        }
+        let entry = SETTINGS.iter().find(|entry| entry.field == *field).unwrap();
+        let keys: Vec<_> = (before.differences(&other).into_iter())
+            .map(|change| change.key)
+            .collect();
+        assert_eq!(keys, [entry.key.unwrap()], "{field}");
+    }
 }

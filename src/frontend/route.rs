@@ -32,7 +32,7 @@ use crate::config::{Resolved, Settings};
 use crate::images::Stamps;
 use crate::session::plan::{self, Route};
 use crate::session::settings::{Follow, Paging};
-use crate::session::sources::SourceFile;
+use crate::session::sources::{SettingsFile, SourceFile};
 use crate::typeset::caps::Capabilities;
 use crate::typeset::diagnostic::Diagnostic;
 use crate::typeset::input::Input;
@@ -59,8 +59,14 @@ pub struct Asked<'a> {
     pub follow: Follow,
 }
 
-/// Resolves the settings again, as the run resolved them at its start.
-pub(super) type Resolver<'a> = &'a dyn Fn() -> Resolved;
+/// What resolves the settings again, as the run resolved them at its start,
+/// and the configuration file that is watched for a change.
+pub(super) struct Resolver<'a> {
+    pub(super) resolve: &'a dyn Fn() -> Resolved,
+    /// The configuration file, when it may be read again: how it looked
+    /// before it was read.
+    pub(super) file: Option<SettingsFile>,
+}
 
 /// Shows the files that `route` names with the settings `resolved`: one
 /// file, the README of a directory, standard input, or several files, one
@@ -178,7 +184,6 @@ pub(super) struct Run<'a> {
     pub(super) failed: &'a Cell<bool>,
     /// Resolves the settings again; `None` for a report, which does not
     /// watch them.
-    #[expect(dead_code, reason = "the session's watcher of the settings reads it")]
     pub(super) resolver: Option<Resolver<'a>>,
 }
 
@@ -304,6 +309,7 @@ pub(super) fn show_given(run: Run, mut given: Vec<Given>) -> Result<(), Failure>
             reading_warning,
             file,
             guard,
+            resolver: run.resolver,
         };
         page_files(&show, given, &mut inputs, opening)?;
     } else {

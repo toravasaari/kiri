@@ -13,7 +13,9 @@
 //! quit, lay out again, open a view or go back to one.
 //! [`Effect::PollWatches`] is the point in a turn, after the keys, where the
 //! loop delivers what the session's watches found; the model says when, and
-//! the loop's `Watcher` says which and how often.
+//! the loop's `Watcher` says which and how often. A configuration file that
+//! changed asks for [`Effect::CheckSettings`]: the loop resolves the settings
+//! again, which comes back as [`Msg::Settings`].
 
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -26,11 +28,13 @@ use crate::session::follow::Turn;
 use crate::session::frame::{Frame, Layout};
 use crate::session::look::Change;
 use crate::session::polls::Polled;
+use crate::session::settings::Checked;
+use crate::session::settings_change;
 use crate::session::sources::{Looked, Watched};
 use crate::session::state::{FRAME, Focus, POLL, State, Told};
 use crate::typeset::color::Color;
 use crate::typeset::compare::Comparison;
-use crate::typeset::diagnostic::Diagnostic;
+use crate::typeset::diagnostic::{Code, Diagnostic};
 use crate::typeset::images::ImageKey;
 use crate::typeset::model::Hashes;
 
@@ -131,6 +135,9 @@ pub(crate) enum Msg {
     /// What reading the document again came to, which [`Effect::Reload`]
     /// asked for, at `now`.
     Reloaded(Reply, Instant),
+    /// What resolving the settings again found, which
+    /// [`Effect::CheckSettings`] asked for.
+    Settings(Checked),
 }
 
 /// The window is of another size.
@@ -183,6 +190,10 @@ pub(crate) enum Effect {
     /// Look at what the session watches, those watches that are due, which
     /// comes back as [`Msg::Changed`].
     PollWatches,
+    /// Resolve the settings again, as the configuration file changed, and
+    /// compare them with those in effect, which comes back as
+    /// [`Msg::Settings`].
+    CheckSettings,
     /// Take what loads have come, which comes back as [`Msg::Loads`].
     PollLoads,
     /// Look at the window's size, which comes back as [`Msg::Window`].
@@ -295,6 +306,7 @@ pub(crate) fn step(pager: &mut Pager, msg: Msg) -> Vec<Effect> {
         }
         Msg::Window { resized, bands } => window(pager, resized, bands),
         Msg::Reloaded(reply, now) => reloaded(pager, reply, now),
+        Msg::Settings(checked) => settings_checked(pager, checked),
     }
 }
 
@@ -472,7 +484,7 @@ fn input(pager: &mut Pager, bytes: &[u8], now: Instant) -> Vec<Effect> {
 /// by the kind of its watch. With none, as the watches were looked at a
 /// moment ago, the debounce is left as it is.
 fn changed(pager: &mut Pager, looks: Vec<Looked>) -> Vec<Effect> {
-    let (mut reload, mut gone) = (false, None);
+    let (mut reload, mut gone, mut settings) = (false, None, None);
     let mut taken_in = Vec::new();
     for Looked { what, change } in looks {
         let polls = &mut pager.state.polls;
@@ -480,9 +492,11 @@ fn changed(pager: &mut Pager, looks: Vec<Looked>) -> Vec<Effect> {
             Change::Changed(look) => Some(*look),
             _ => None,
         };
+        let unchanged = matches!(change, Change::Unchanged);
         let polled = match what {
             Watched::Source(_) => polls.poll(&what, change, pager.now),
             Watched::Image(_) => polls.poll_image(&what, change, pager.now),
+            Watched::Settings => polls.poll_settings(&what, change, pager.now),
         };
         match polled {
             Polled::Nothing => {}
@@ -490,6 +504,7 @@ fn changed(pager: &mut Pager, looks: Vec<Looked>) -> Vec<Effect> {
                 reload = true;
                 taken_in.push((what, seen));
             }
+            Polled::Settings => settings = Some((seen, unchanged)),
             Polled::Gone(why) => gone = gone.or(Some(why)),
         }
     }
@@ -497,10 +512,37 @@ fn changed(pager: &mut Pager, looks: Vec<Looked>) -> Vec<Effect> {
         for (what, look) in taken_in {
             pager.state.polls.taken_in(&what, look);
         }
+        // The file of the settings, if it is still as it is, calls again.
         return finish(pager, vec![Effect::Reload]);
     }
     if let Some(why) = gone {
         pager.state.told = Some(Told::new(why));
+    }
+    if let Some((look, unchanged)) = settings {
+        // The settings are resolved once for what the file looks like now.
+        // A file that is as it was at the start has nothing to take in: what
+        // was taken in before is forgotten, now that it is resolved.
+        match unchanged {
+            true => pager.state.polls.forget_taken(&Watched::Settings),
+            false => pager.state.polls.taken_in(&Watched::Settings, look),
+        }
+        return vec![Effect::CheckSettings];
+    }
+    let mut effects = Vec::new();
+    settle(pager, &mut effects);
+    effects
+}
+
+/// The settings were resolved again: what differs from those in effect is
+/// told, and the turn goes on.
+fn settings_checked(pager: &mut Pager, checked: Checked) -> Vec<Effect> {
+    let now = pager.now;
+    match settings_change::told(&checked) {
+        Some(warning) => pager.state.warn_everywhere(&warning, now),
+        // Nothing differs now: what was told of the file before is not true.
+        None => pager
+            .state
+            .take_back_everywhere(Code::Config, settings_change::SUBJECT, now),
     }
     let mut effects = Vec::new();
     settle(pager, &mut effects);
