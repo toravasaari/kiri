@@ -118,6 +118,12 @@ macro_rules! settings {
             medium $smedium:ident, scope $sscope:ident, flag $sflag:expr, help $shelp:expr, env $senv:expr;
         )*}
     ) => {
+        /// The settings that are resolved by hand, which
+        /// `Settings::differences` compares by hand too: a test changes
+        /// each of them.
+        #[cfg(test)]
+        pub(crate) const SPECIAL: &[&str] = &[$(stringify!($sfield)),*];
+
         /// Every setting, in the order they are declared below.
         pub const SETTINGS: &[Entry] = &[
             $(Entry {

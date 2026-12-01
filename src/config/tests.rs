@@ -2705,3 +2705,30 @@ fn a_theme_that_changes_with_the_margins_off_on_both_sides_is_told() {
         .collect();
     assert_eq!(keys, ["theme"]);
 }
+
+#[test]
+fn every_setting_that_is_resolved_by_hand_is_compared_by_hand() {
+    // A setting added to `special` in the registry has to be compared in
+    // `Settings::differences` too, or a change of it is never told.
+    for field in super::registry::SPECIAL {
+        let before = made_by(&Config::default());
+        let mut other = made_by(&Config::default());
+        match *field {
+            "theme" => other.paper = Some(Paper::Dark),
+            "diagram_commands" => {
+                other
+                    .diagram_commands
+                    .insert("mermaid".to_owned(), vec!["mmdc".to_owned()]);
+            }
+            "diagram_no_search" => {
+                other.diagram_no_search.insert("d2".to_owned());
+            }
+            _ => panic!("{field} is resolved by hand: compare it in `differences`, and here"),
+        }
+        let entry = SETTINGS.iter().find(|entry| entry.field == *field).unwrap();
+        let keys: Vec<_> = (before.differences(&other).into_iter())
+            .map(|change| change.key)
+            .collect();
+        assert_eq!(keys, [entry.key.unwrap()], "{field}");
+    }
+}
