@@ -33,11 +33,11 @@ impl Adjusted {
         }
     }
 
-    /// The settings `settings` come to for a report that kiri writes
-    /// itself: reading mode only when it was named.
-    pub(super) fn for_report(settings: &Settings, reading_named: bool) -> Self {
+    /// What a report that kiri writes itself is shown with: `paging` as the
+    /// caller gives it, and reading mode only when it was named.
+    pub(super) fn for_report(settings: &Settings, paging: Paging, reading_named: bool) -> Self {
         Adjusted {
-            paging: settings.paging,
+            paging,
             diagrams: settings.diagrams,
             reading: plan::reading_for_report(settings.reading, reading_named),
         }

@@ -60,8 +60,9 @@ pub(crate) fn doctor(real: &Real, cli: &Cli) -> Result<(), Failure> {
         );
     }
     let document = kiri::typeset::parse::parse(&markdown);
-    let mut settings = choices.with_theme(theme);
-    settings.paging = plan::only_always(settings.paging);
+    let settings = choices.with_theme(theme);
+    // The report is paged only when paging is always.
+    let paging = plan::only_always(settings.paging);
     let follow = followed(cli);
     show_document(
         real,
@@ -70,6 +71,7 @@ pub(crate) fn doctor(real: &Real, cli: &Cli) -> Result<(), Failure> {
         "kiri --doctor",
         document,
         settings,
+        paging,
         detection.caps,
     )
 }
@@ -90,6 +92,7 @@ pub(crate) fn list_emojis(real: &Real, cli: &Cli) -> Result<(), Failure> {
     let caps = real.capabilities(settings.mode, settings.width, settings.passthrough);
     let document = kiri::typeset::parse::parse(&kiri::list::emoji_document());
     let follow = followed(cli);
+    let paging = settings.paging;
     show_document(
         real,
         follow,
@@ -97,6 +100,7 @@ pub(crate) fn list_emojis(real: &Real, cli: &Cli) -> Result<(), Failure> {
         "kiri --list-emojis",
         document,
         settings,
+        paging,
         caps,
     )
 }

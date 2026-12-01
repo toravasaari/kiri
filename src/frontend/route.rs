@@ -128,16 +128,11 @@ pub fn show_files(
     } = configured;
     // A broken configuration file does not stop images; the documents are
     // not shown without it.
-    let (documents, mut settings, broken) = match settings {
+    let (documents, settings, broken) = match settings {
         Ok(settings) => (true, settings, None),
         Err((error, without)) => (false, without, Some(error)),
     };
     let adjusted = Adjusted::for_files(&settings, &files, reading_named);
-    // Nothing reads these three from the settings any more; the writes go
-    // in step 4.
-    settings.paging = adjusted.paging;
-    settings.diagrams = adjusted.diagrams;
-    settings.reading = adjusted.reading;
     let context = Context::new(platform, asked.follow, reading_named, &settings, adjusted);
     let caps = platform.capabilities(context.mode, context.width, settings.passthrough);
     let caps = plan::on_page(caps, settings.paper);
@@ -173,8 +168,8 @@ pub fn show_files(
 /// What shows the files, as `show_files` decides it.
 pub(super) struct Run<'a> {
     pub(super) context: &'a Context<'a>,
-    /// The settings, with `paging`, `diagrams` and `reading` still set as
-    /// `adjusted` has them: what reads them reads it.
+    /// The settings as they were resolved. Whatever reads `paging`,
+    /// `diagrams` or `reading` reads `adjusted`, not these.
     pub(super) settings: Settings,
     /// What the settings come to for these files.
     pub(super) adjusted: Adjusted,
@@ -449,19 +444,20 @@ impl<'a> Context<'a> {
 /// Shows `document`, called `name`, as a report that kiri writes itself
 /// is shown, not a file: on its own, with nothing to read again. It starts
 /// in reading mode only when `reading_named` and the setting is on.
+#[expect(clippy::too_many_arguments)]
 pub fn show_document(
     platform: &dyn Platform,
     follow: Follow,
     reading_named: bool,
     name: &str,
     document: Document,
-    mut settings: Settings,
+    settings: Settings,
+    paging: Paging,
     caps: Capabilities,
 ) -> Result<(), Failure> {
     // A report is text to copy from: reading mode only when it was asked
     // for by name; `M` in the pager still turns it on.
-    let adjusted = Adjusted::for_report(&settings, reading_named);
-    settings.reading = adjusted.reading;
+    let adjusted = Adjusted::for_report(&settings, paging, reading_named);
     let shown = Shown::Document {
         document,
         images: true,
