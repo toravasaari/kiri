@@ -3,10 +3,11 @@
 //! and of one that cannot be shown, and what standard error gets. The
 //! keys come at their times on the virtual clock.
 
-use super::{long, paragraphs};
+use super::{long, on_kitty, paragraphs};
 use crate::frontend::Failure;
 use crate::frontend::sim::{Sim, plain};
 use crate::session::settings::Paging;
+use crate::typeset::caps::Capabilities;
 use crate::typeset::input::Input;
 
 /// `front-matter-invalid.md`, whose front matter kiri warns about.
@@ -561,4 +562,205 @@ fn a_link_to_another_of_several_files_jumps_to_it_and_does_not_copy() {
         "{texts:?}"
     );
     assert!(!ran.out.contains("\x1b]52;"), "{:?}", ran.out);
+}
+
+/// `icon.png`, a small picture that fits any window.
+const ICON: &[u8] = include_bytes!("../../../tests/fixtures/images/icon.png");
+
+/// The mouse wheel turned up one notch, as the terminal reports it with
+/// SGR encoding: the pager scrolls three lines.
+const WHEEL_UP: &str = "\x1b[<65;1;1M";
+
+#[test]
+fn the_wheel_scrolls_three_lines_in_the_pager() {
+    let ran = (Sim::new(40, 5).file("long.md", &long()))
+        .keys(10, WHEEL_UP)
+        .keys(20, "q")
+        .kiri(&["long.md"]);
+    assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
+    let texts = ran.texts();
+    assert_eq!(texts.len(), 2, "{texts:?}");
+    // Three lines down: Line 1, the blank line after it and Line 2.
+    assert!(!texts[0].contains("Line 4"), "{texts:?}");
+    assert!(texts[1].contains("Line 4"), "{texts:?}");
+    assert!(!texts[1].contains("Line 2"), "{texts:?}");
+}
+
+#[test]
+fn a_pipe_gets_an_image_file_printed_even_with_p() {
+    let caps = Capabilities::kitty(40);
+    let piped = |paging| {
+        (Sim::new(40, 5).caps(caps.clone()))
+            .file_of("icon.png", ICON)
+            .piped()
+            .settings(move |settings| settings.paging = paging)
+            .kiri(&["icon.png"])
+    };
+    let with_p = piped(Paging::Always);
+    assert!(matches!(with_p.result, Some(Ok(()))), "{:?}", with_p.result);
+    assert!(with_p.frames().is_empty(), "paged: {:?}", with_p.out);
+    assert_eq!(
+        with_p.out.matches("\x1b_Ga=T,").count(),
+        1,
+        "{:?}",
+        with_p.out
+    );
+    let without = piped(Paging::Auto);
+    assert_eq!(with_p.out, without.out);
+}
+
+#[test]
+fn without_a_terminal_for_keys_p_prints_an_image_file_as_without_it() {
+    // Larger than the window, so that the window decides its size: the
+    // cells are 10 by 20 pixels, as the window of 40 by 5 cells is 400 by
+    // 100 pixels.
+    let caps = Capabilities {
+        cell_pixels: Some((10, 20)),
+        ..Capabilities::kitty(40)
+    };
+    let big = png(800, 400);
+    let on_its_own = |paging| {
+        (Sim::new(40, 5).caps(caps.clone()))
+            .file_of("a.png", &big)
+            .no_keys()
+            .settings(move |settings| settings.paging = paging)
+            .kiri(&["a.png"])
+    };
+    let with_p = on_its_own(Paging::Always);
+    assert!(matches!(with_p.result, Some(Ok(()))), "{:?}", with_p.result);
+    assert!(with_p.frames().is_empty(), "paged: {:?}", with_p.out);
+    assert_eq!(
+        with_p.out.matches("\x1b_Ga=T,").count(),
+        1,
+        "{:?}",
+        with_p.out
+    );
+    assert_eq!(
+        with_p.err,
+        "kiri: no terminal to read keys from, so the document is printed\n"
+    );
+    let auto = on_its_own(Paging::Auto);
+    assert_eq!(with_p.out, auto.out);
+}
+
+#[test]
+fn photos_are_paged_by_the_size_their_headers_tell() {
+    // Two photos whose EXIF orientation turns them: the pager opens, or
+    // not, by the size they have once turned, which their headers tell, so
+    // they need not be decoded to decide.
+    let six = include_bytes!("../../../tests/fixtures/images/exif-6.jpg");
+    let eight = include_bytes!("../../../tests/fixtures/images/exif-8.jpg");
+    let photos = |rows| (on_kitty(rows).file_of("exif-6.jpg", six)).file_of("exif-8.jpg", eight);
+    let names = ["exif-6.jpg", "exif-8.jpg"];
+    let printed = photos(60).kiri(&names);
+    assert!(
+        matches!(printed.result, Some(Ok(()))),
+        "{:?}",
+        printed.result
+    );
+    assert!(printed.frames().is_empty(), "paged: {:?}", printed.out);
+    assert_eq!(
+        printed.out.matches("\x1b_Ga=T,").count(),
+        2,
+        "{:?}",
+        printed.out
+    );
+    let paged = photos(5).keys(10, "q").kiri(&names);
+    assert!(matches!(paged.result, Some(Ok(()))), "{:?}", paged.result);
+    assert!(!paged.frames().is_empty(), "printed: {:?}", paged.out);
+}
+
+#[test]
+fn p_pages_image_files_that_fit_the_window_and_big_p_prints_long_ones() {
+    let files = |rows| (on_kitty(rows).file_of("a.png", ICON)).file_of("b.png", ICON);
+    let names = ["a.png", "b.png"];
+    let paged = files(60)
+        .settings(|s| s.paging = Paging::Always)
+        .keys(10, "q")
+        .kiri(&names);
+    assert!(matches!(paged.result, Some(Ok(()))), "{:?}", paged.result);
+    assert!(!paged.frames().is_empty(), "printed: {:?}", paged.out);
+    let printed = files(5).settings(|s| s.paging = Paging::Never).kiri(&names);
+    assert!(
+        matches!(printed.result, Some(Ok(()))),
+        "{:?}",
+        printed.result
+    );
+    assert!(printed.frames().is_empty(), "paged: {:?}", printed.out);
+    assert_eq!(
+        printed.out.matches("\x1b_Ga=T,").count(),
+        2,
+        "{:?}",
+        printed.out
+    );
+}
+
+#[test]
+fn image_files_with_a_document_are_paged_when_they_are_long() {
+    let ran = (on_kitty(5).file_of("a.png", ICON))
+        .file("document.md", &paragraphs(3))
+        .file_of("b.png", ICON)
+        .keys(10, "q")
+        .kiri(&["a.png", "document.md", "b.png"]);
+    assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
+    assert!(!ran.frames().is_empty(), "printed: {:?}", ran.out);
+}
+
+#[test]
+fn p_pages_an_image_from_standard_input() {
+    let svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"20\" height=\"20\"/>\n";
+    let format = || Input::Image(crate::typeset::images::Format::Svg);
+    let printed = (on_kitty(5).stdin(svg)).format(format()).kiri(&["-"]);
+    assert!(
+        matches!(printed.result, Some(Ok(()))),
+        "{:?}",
+        printed.result
+    );
+    assert!(printed.frames().is_empty(), "paged: {:?}", printed.out);
+    let paged = (on_kitty(5).stdin(svg))
+        .format(format())
+        .settings(|s| s.paging = Paging::Always)
+        .keys(10, "q")
+        .kiri(&["-"]);
+    assert!(matches!(paged.result, Some(Ok(()))), "{:?}", paged.result);
+    assert!(!paged.frames().is_empty(), "printed: {:?}", paged.out);
+    assert!(
+        paged.texts()[0].contains(" <stdin> "),
+        "{:?}",
+        paged.texts()
+    );
+}
+
+#[test]
+fn an_image_file_on_its_own_is_scaled_to_the_window_and_paged_only_with_p() {
+    let alone = (on_kitty(5).file_of("a.png", ICON)).kiri(&["a.png"]);
+    assert!(matches!(alone.result, Some(Ok(()))), "{:?}", alone.result);
+    assert!(alone.frames().is_empty(), "paged: {:?}", alone.out);
+    assert_eq!(
+        alone.out.matches("\x1b_Ga=T,").count(),
+        1,
+        "{:?}",
+        alone.out
+    );
+    let paged = (on_kitty(5).file_of("a.png", ICON))
+        .settings(|settings| settings.paging = Paging::Always)
+        .keys(10, "r")
+        .keys(20, "q")
+        .kiri(&["a.png"]);
+    assert!(matches!(paged.result, Some(Ok(()))), "{:?}", paged.result);
+    assert!(!paged.frames().is_empty(), "printed: {:?}", paged.out);
+    assert_eq!(
+        paged.out.matches("\x1b_Ga=T,").count(),
+        1,
+        "{:?}",
+        paged.out
+    );
+    // The status line of a file on its own, without its place among files.
+    let texts = paged.texts();
+    assert!(texts[0].contains(" a.png "), "{texts:?}");
+    assert!(!texts[0].contains("1/1"), "{texts:?}");
+    assert!(
+        texts.iter().any(|text| text.contains("nothing to reload")),
+        "{texts:?}"
+    );
 }

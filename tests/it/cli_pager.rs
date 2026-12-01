@@ -290,19 +290,6 @@ fn ctrl_c_quits_and_leaves_the_screen() {
 }
 
 #[test]
-fn a_pipe_gets_an_image_file_printed_even_with_p() {
-    let dir = Scratch::new("pager-pipe-image");
-    let icon = fixtures().join("images/icon.png");
-    let out = crate::common::kiri_on(&dir, &icon, &["-p", "--mode", "kitty"]);
-    assert!(out.status.success(), "{}", text(&out.stderr));
-    let stdout = text(&out.stdout);
-    assert!(!stdout.contains(ENTER), "{stdout:?}");
-    assert_eq!(stdout.matches("\x1b_Ga=T,").count(), 1, "{stdout:?}");
-    let without = crate::common::kiri_on(&dir, &icon, &["--mode", "kitty"]);
-    assert_eq!(stdout, text(&without.stdout));
-}
-
-#[test]
 fn the_doctor_report_is_paged_only_when_paging_is_always() {
     let (status, seen) = in_terminal("pager-doctor-auto", &["--doctor"], 5, None, &[]);
     assert!(status.success());
@@ -369,29 +356,6 @@ fn without_keys(
         .read_to_string(&mut stderr)
         .unwrap();
     (status, text(&output), stderr)
-}
-
-#[test]
-fn without_a_terminal_for_keys_p_prints_an_image_file_as_without_it() {
-    // Larger than the window, so that the window decides its size.
-    let prepare = |dir: &std::path::Path| {
-        image::RgbaImage::from_pixel(800, 400, image::Rgba([255, 0, 0, 255]))
-            .save(dir.join("a.png"))
-            .unwrap();
-    };
-    let args = ["--mode", "kitty", "-p", "a.png"];
-    let (status, seen, stderr) = without_keys("pager-no-keys-image", prepare, &args);
-    assert!(status.success(), "{stderr}");
-    assert!(!seen.contains(ENTER), "{seen:?}");
-    assert_eq!(seen.matches("\x1b_Ga=T,").count(), 1, "{seen:?}");
-    assert_eq!(
-        stderr,
-        "kiri: no terminal to read keys from, so the document is printed\n"
-    );
-    let args = ["--mode", "kitty", "a.png"];
-    let (status, printed, stderr) = without_keys("pager-no-keys-image-auto", prepare, &args);
-    assert!(status.success(), "{stderr}");
-    assert_eq!(seen, printed);
 }
 
 #[test]
@@ -572,36 +536,6 @@ fn with_images_in(name: &str, args: &[&str], rows: u16, keys: &[&[u8]]) -> (Exit
     })
 }
 
-#[test]
-fn photos_are_paged_by_the_size_their_headers_tell() {
-    // Two photos whose EXIF orientation turns them: the pager opens, or
-    // not, by the size they have once turned, which their headers tell, so
-    // they need not be decoded to decide.
-    let images = crate::common::fixtures().join("images");
-    let prepare = |dir: &std::path::Path| {
-        for name in ["exif-6.jpg", "exif-8.jpg"] {
-            std::fs::copy(images.join(name), dir.join(name)).unwrap();
-        }
-    };
-    let args = ["--mode", "kitty", "exif-6.jpg", "exif-8.jpg"];
-    let (_, printed) = in_terminal_after("pager-exif-60", prepare, &args, 60, None, |_, _, _| {});
-    assert!(!printed.contains(ENTER), "{printed:?}");
-    assert_eq!(printed.matches("\x1b_Ga=T,").count(), 2, "{printed:?}");
-    let (_, paged) = in_terminal_after(
-        "pager-exif-5",
-        prepare,
-        &args,
-        5,
-        None,
-        |frames, terminal, _| {
-            if frames == 1 {
-                press(terminal, b"q");
-            }
-        },
-    );
-    assert!(paged.starts_with(ENTER), "{paged:?}");
-}
-
 /// How long after kiri starts the reader presses Ctrl-C in
 /// [`photos_read_before_the_pager`].
 const CTRL_C_AFTER: Duration = Duration::from_millis(500);
@@ -663,27 +597,6 @@ fn ctrl_c_ends_kiri_at_once_while_the_image_files_are_read_before_the_pager() {
 }
 
 #[test]
-fn p_pages_image_files_that_fit_the_window_and_big_p_prints_long_ones() {
-    let args = ["--mode", "kitty", "-p", "a.png", "b.png"];
-    let (status, seen) = with_images_in("pager-images-p", &args, 60, &[b"q"]);
-    assert!(status.success());
-    assert!(seen.starts_with(ENTER), "{seen:?}");
-    let args = ["--mode", "kitty", "-P", "a.png", "b.png"];
-    let (status, seen) = with_images("pager-images-never", &args, &[]);
-    assert!(status.success());
-    assert!(!seen.contains(ENTER), "{seen:?}");
-    assert_eq!(seen.matches("\x1b_Ga=T,").count(), 2, "{seen:?}");
-}
-
-#[test]
-fn image_files_with_a_document_are_paged_when_they_are_long() {
-    let args = ["--mode", "kitty", "a.png", "document.md", "b.png"];
-    let (status, seen) = with_images("pager-images-document", &args, &[b"q"]);
-    assert!(status.success());
-    assert!(seen.starts_with(ENTER), "{seen:?}");
-}
-
-#[test]
 fn an_image_file_on_its_own_is_scaled_to_the_window_and_paged_only_with_p() {
     let args = ["--mode", "kitty", "a.png"];
     let (status, seen) = with_images("pager-image", &args, &[]);
@@ -726,20 +639,6 @@ fn paging_always_in_the_configuration_pages_an_image_file_on_its_own() {
     );
     assert!(status.success());
     assert!(seen.starts_with(ENTER), "{seen:?}");
-}
-
-#[test]
-fn p_pages_an_image_from_standard_input() {
-    let svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"20\" height=\"20\"/>\n";
-    let args = ["--mode", "kitty", "--format", "svg"];
-    let (status, seen) = in_terminal("pager-image-stdin", &args, 5, Some(svg), &[]);
-    assert!(status.success());
-    assert!(!seen.contains(ENTER), "{seen:?}");
-    let args = ["--mode", "kitty", "--format", "svg", "-p"];
-    let (status, seen) = in_terminal("pager-image-stdin-p", &args, 5, Some(svg), &[b"q"]);
-    assert!(status.success());
-    assert!(seen.starts_with(ENTER), "{seen:?}");
-    assert!(text_of(&seen).contains(" <stdin> "), "{seen:?}");
 }
 
 /// Writes a configuration in `dir` whose program draws every Mermaid
@@ -1005,6 +904,26 @@ fn told_waiting(name: &str, prepare: impl FnOnce(&std::path::Path), files: &[&st
 const BACKGROUND: [&str; 5] = ["--initial-load", "background", "-p", "--mode", "kitty"];
 
 #[test]
+fn a_failed_diagram_whose_block_is_gone_is_not_told() {
+    let gone = Stage {
+        when: &loaded,
+        then: &|dir| {
+            std::fs::write(dir.join("diagram.md"), "Gone\n").unwrap();
+            b"r"
+        },
+    };
+    let quit = Stage {
+        when: &reloaded,
+        then: &|_| b"q",
+    };
+    let args = [&BACKGROUND[..], &["diagram.md"]].concat();
+    let name = "pager-initial-load-failed-gone";
+    let (seen, stderr) = in_stages(name, failing_until_ok, &args, false, &[gone, quit]);
+    assert!(text_of(&seen).contains("Gone"), "{seen:?}");
+    assert_eq!(stderr, "");
+}
+
+#[test]
 fn an_initial_load_in_the_background_tells_a_failed_diagram_after_the_pager() {
     let quit = Stage {
         when: &loaded,
@@ -1251,52 +1170,6 @@ fn a_diagram_that_failed_and_then_drew_in_the_background_is_not_told() {
     let (seen, stderr) = in_stages(name, failing_until_ok, &args, false, &[again, quit]);
     assert!(seen.contains("\x1b_Ga=T,"), "{seen:?}");
     assert_eq!(stderr, "");
-}
-
-#[test]
-fn a_failed_diagram_whose_block_is_gone_is_not_told() {
-    let gone = Stage {
-        when: &loaded,
-        then: &|dir| {
-            std::fs::write(dir.join("diagram.md"), "Gone\n").unwrap();
-            b"r"
-        },
-    };
-    let quit = Stage {
-        when: &reloaded,
-        then: &|_| b"q",
-    };
-    let args = [&BACKGROUND[..], &["diagram.md"]].concat();
-    let name = "pager-initial-load-failed-gone";
-    let (seen, stderr) = in_stages(name, failing_until_ok, &args, false, &[gone, quit]);
-    assert!(text_of(&seen).contains("Gone"), "{seen:?}");
-    assert_eq!(stderr, "");
-}
-
-#[test]
-fn a_missing_image_that_came_in_the_background_is_told_once_after_reloads() {
-    let prepare = |dir: &std::path::Path| {
-        std::fs::write(dir.join("missing.md"), "![gone](missing.png)\n").unwrap();
-    };
-    let again = || Stage {
-        when: &loaded,
-        then: &|_| b"r",
-    };
-    let quit = Stage {
-        when: &reloaded,
-        then: &|_| b"q",
-    };
-    let reload = Stage {
-        when: &reloaded,
-        then: &|_| b"r",
-    };
-    let args = [&BACKGROUND[..], &["missing.md"]].concat();
-    let name = "pager-initial-load-missing";
-    let (seen, stderr) = in_stages(name, prepare, &args, false, &[again(), reload, quit]);
-    assert!(text_of(&seen).contains("[image: gone]"), "{seen:?}");
-    let waiting = told_waiting("pager-initial-load-missing-wait", prepare, &["missing.md"]);
-    assert!(waiting.contains("missing.png"), "{waiting}");
-    assert_eq!(stderr, waiting);
 }
 
 #[test]
@@ -1617,43 +1490,11 @@ fn a_named_pipe_reloads_nothing() {
     assert!(!seen.contains("Again"), "{seen:?}");
 }
 
-/// What kiri draws in the pager for a document with a code line wider
-/// than reading mode's area, with `args` besides `--reading -p`.
-fn wide_code(name: &str, args: &[&str]) -> String {
-    let wide = |dir: &std::path::Path| {
-        let code = format!("Text.\n\n```\n{}\n```\n", "a".repeat(200));
-        std::fs::write(dir.join("wide.md"), code).unwrap();
-    };
-    let mut quit = false;
-    let mut all = vec!["--mode", "kitty", "--reading", "-p"];
-    all.extend(args);
-    all.push("wide.md");
-    let (status, seen) = in_terminal_after(name, wide, &all, 10, None, |frames, terminal, _| {
-        if frames > 0 && !quit {
-            press(terminal, b"q");
-            quit = true;
-        }
-    });
-    assert!(status.success());
-    seen
-}
-
 /// The images sent in `seen`, by the keys of their transmission.
 fn images(seen: &str) -> Vec<&str> {
     (seen.split("\x1b_Ga=T").skip(1))
         .filter_map(|keys| keys.split(';').next())
         .collect()
-}
-
-#[test]
-fn wide_scroll_scrolls_a_wide_code_block_in_the_pager_and_wrap_wraps_it() {
-    let wrapped = wide_code("pager-wide-wrap", &[]);
-    let scrolling = wide_code("pager-wide-scroll", &["--wide", "scroll"]);
-    let again = wide_code("pager-wide-wrap-again", &["--wide", "wrap"]);
-    // Wrapped, one part of the page; scrolling, the band besides.
-    assert_eq!(images(&wrapped).len(), 1, "{:?}", images(&wrapped));
-    assert_eq!(images(&scrolling).len(), 2, "{:?}", images(&scrolling));
-    assert_eq!(images(&again).len(), 1, "{:?}", images(&again));
 }
 
 /// [`wide_code`], with the environment `env`, the configuration file
@@ -1741,118 +1582,6 @@ fn printing_always_wraps() {
         out.stdout
     };
     assert_eq!(print("scroll"), print("wrap"));
-}
-
-/// The ids of the images sent in `seen`, in order.
-fn sent_ids(seen: &str) -> Vec<String> {
-    seen.split("\x1b_Ga=T,U=1,")
-        .skip(1)
-        .filter_map(|rest| {
-            let id = rest.split(',').find_map(|part| part.strip_prefix("i="))?;
-            Some(id.to_owned())
-        })
-        .collect()
-}
-
-#[test]
-fn m_loads_no_images_when_images_are_off() {
-    let prepare = |dir: &std::path::Path| {
-        crate::common::quadrants(8, 8)
-            .save(dir.join("p.png"))
-            .unwrap();
-        let document = "![block](p.png)\n\nA line with a badge <img src=\"p.png\" width=\"24\" alt=\"badge\"> in it.\n";
-        std::fs::write(dir.join("document.md"), document).unwrap();
-    };
-    // `M` once the first frame is drawn; `q` once its frame is drawn and
-    // the terminal has been silent for a moment, which is when a picture
-    // that was loading would have come: nothing loads, so nothing comes.
-    let (mut step, mut length) = (0, 0);
-    let act = |seen: &[u8], terminal: &mut std::fs::File, _: &std::process::Child| {
-        let shown = text(seen);
-        let frames = shown.matches("\x1b[?2026l").count();
-        let silent = seen.len() == length;
-        length = seen.len();
-        match step {
-            0 if frames > 0 => {
-                press(terminal, b"M");
-                step = 1;
-            }
-            1 if frames > 1 && silent => {
-                press(terminal, b"q");
-                step = 2;
-            }
-            _ => {}
-        }
-    };
-    let args = [
-        "-p",
-        "--no-images",
-        "--mode",
-        "kitty",
-        "--width",
-        "80",
-        "document.md",
-    ];
-    let setup = Setup {
-        quiet: Some(Duration::from_millis(300)),
-        ..Setup::default()
-    };
-    let (status, seen, stderr) =
-        in_terminal_seeing("pager-m-no-images", prepare, &args, 10, None, setup, act);
-    assert_eq!(stderr, "");
-    assert!(status.success());
-    // Only the page of text, as it is with `--reading` and no images: the
-    // pictures never load.
-    assert_eq!(sent_ids(&seen).len(), 1, "{seen:?}");
-}
-
-#[test]
-fn m_on_a_lone_file_loads_the_pictures_in_its_text() {
-    let prepare = |dir: &std::path::Path| {
-        crate::common::quadrants(8, 8)
-            .save(dir.join("p.png"))
-            .unwrap();
-        let document =
-            "A line with a badge <img src=\"p.png\" width=\"24\" alt=\"badge\"> in it.\n";
-        std::fs::write(dir.join("document.md"), document).unwrap();
-    };
-    // `M` once the first frame is drawn; `q` once the picture has come:
-    // its page is sent, and the terminal is silent for a moment.
-    let (mut step, mut length) = (0, 0);
-    let act = |seen: &[u8], terminal: &mut std::fs::File, _: &std::process::Child| {
-        let frames = text(seen).matches("\x1b[?2026l").count();
-        let silent = seen.len() == length;
-        length = seen.len();
-        match step {
-            0 if frames > 0 => {
-                press(terminal, b"M");
-                step = 1;
-            }
-            1 if frames > 1 && silent && sent_ids(&text(seen)).len() >= 2 => {
-                press(terminal, b"q");
-                step = 2;
-            }
-            _ => {}
-        }
-    };
-    let args = ["-p", "--mode", "kitty", "--width", "80", "document.md"];
-    let setup = Setup {
-        quiet: Some(Duration::from_millis(300)),
-        ..Setup::default()
-    };
-    let (status, seen, stderr) = in_terminal_seeing(
-        "pager-m-loads-pictures",
-        prepare,
-        &args,
-        10,
-        None,
-        setup,
-        act,
-    );
-    assert_eq!(stderr, "");
-    assert!(status.success());
-    // The page while the badge still loads, and then the page with the picture in it.
-    assert_eq!(sent_ids(&seen).len(), 2, "{seen:?}");
 }
 
 #[test]

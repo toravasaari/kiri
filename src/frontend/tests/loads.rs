@@ -4,11 +4,14 @@
 //! diagram. The pty copy of
 //! `an_initial_load_in_the_background_tells_a_failed_image_after_the_pager`
 //! stays in `tests/it/cli_pager.rs` until the program's own error text is
-//! tested elsewhere. The wait that the reader can skip is in `wait.rs`.
+//! tested elsewhere. So do the pty copies of tests that need a diagram
+//! program: a failed diagram that draws on a reload (the sim keys loads by
+//! URL, and a failed picture is not retried on reload), and the diagram
+//! cases of the two twins that stand for a picture below. The wait that the reader can skip is in `wait.rs`.
 
-use super::{missing, on_kitty, paged, pictured, red};
+use super::{long, missing, on_kitty, paged, pictured, red};
 use crate::frontend::sim::{Ran, Sim};
-use crate::session::settings::{Follow, FollowJump, InitialLoad};
+use crate::session::settings::{Follow, FollowJump, InitialLoad, Paging};
 use crate::typeset::caps::Capabilities;
 
 /// Whether the frame `frame` has the picture sent, and not only the band
@@ -424,4 +427,100 @@ fn a_platform_that_cannot_open_files_says_so() {
     let path = Path::new("a.md");
     let opened = Reading.open(path, Input::Markdown, 1, &mut images, &mut loads, &caps);
     assert!(matches!(opened, (None, Reloaded::Failed(why)) if why == "cannot be opened here"));
+}
+
+/// Stands for the picture case: the sim cannot script a diagram, so the pty
+/// test of the same name keeps the diagram case.
+#[test]
+fn a_failed_diagram_whose_block_is_gone_is_not_told() {
+    let sim = paged(
+        on_kitty(12).file("doc.md", &pictured("a.png")),
+        InitialLoad::Background,
+    );
+    let ran = missing(sim, "a.png", 300)
+        .write(1000, "doc.md", "Gone\n")
+        .keys(2000, "r")
+        .keys(4000, "q")
+        .kiri(&["doc.md"]);
+    assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
+    assert!(
+        ran.texts().iter().any(|text| text.contains("Gone")),
+        "{:?}",
+        ran.texts()
+    );
+    assert_eq!(ran.err, "");
+}
+
+#[test]
+fn a_missing_image_that_came_in_the_background_is_told_once_after_reloads() {
+    let document = "![gone](missing.png)\n";
+    let sim = paged(
+        on_kitty(12).file("missing.md", document),
+        InitialLoad::Background,
+    );
+    let ran = missing(sim, "missing.png", 300)
+        .keys(1000, "r")
+        .keys(2000, "r")
+        .keys(3000, "q")
+        .kiri(&["missing.md"]);
+    assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
+    assert!(
+        ran.texts()
+            .iter()
+            .any(|text| text.contains("[image: gone]")),
+        "{:?}",
+        ran.texts()
+    );
+    // Waiting for the same image, the pager does not open before it is told.
+    let sim = paged(on_kitty(12).file("missing.md", document), InitialLoad::Wait);
+    let waiting = missing(sim, "missing.png", 300)
+        .keys(1000, "q")
+        .kiri(&["missing.md"]);
+    assert!(waiting.err.contains("missing.png"), "{:?}", waiting.err);
+    assert_eq!(ran.err, waiting.err);
+}
+
+/// Stands for the picture case: the sim cannot script a diagram, so the pty
+/// test of the same name keeps the diagram case.
+#[test]
+fn an_initial_load_in_the_background_waits_where_the_pager_does_not_open() {
+    let document = format!("![a](a.png)\n\n{}", long());
+    // Printed.
+    let printed = (on_kitty(5).file("diagram.md", &document)).settings(|settings| {
+        settings.paging = Paging::Never;
+        settings.initial_load = InitialLoad::Background;
+    });
+    let printed = red(printed, "a.png", 300).kiri(&["diagram.md"]);
+    assert!(
+        matches!(printed.result, Some(Ok(()))),
+        "{:?}",
+        printed.result
+    );
+    assert!(printed.frames().is_empty(), "paged: {:?}", printed.out);
+    assert_eq!(
+        printed.out.matches("\x1b_Ga=T,").count(),
+        1,
+        "{:?}",
+        printed.out
+    );
+    // Printed, as there is no terminal to read keys from.
+    let no_keys = (on_kitty(5).file("diagram.md", &document)).no_keys();
+    let no_keys = red(paged(no_keys, InitialLoad::Background), "a.png", 300);
+    let no_keys = no_keys.kiri(&["diagram.md"]);
+    assert!(
+        matches!(no_keys.result, Some(Ok(()))),
+        "{:?}",
+        no_keys.result
+    );
+    assert!(no_keys.frames().is_empty(), "paged: {:?}", no_keys.out);
+    assert_eq!(
+        no_keys.out.matches("\x1b_Ga=T,").count(),
+        1,
+        "{:?}",
+        no_keys.out
+    );
+    assert_eq!(
+        no_keys.err,
+        "kiri: no terminal to read keys from, so the document is printed\n"
+    );
 }
