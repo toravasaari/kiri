@@ -1924,6 +1924,12 @@ fn the_width_comes_from_the_flag_the_variable_or_the_file() {
 }
 
 #[test]
+fn the_paging_key_of_the_file_chooses_the_paging() {
+    let choices = chosen("paging = \"always\"\n", &[], Options::default());
+    assert_eq!(choices.paging, Setting::new(Paging::Always, Origin::File));
+}
+
+#[test]
 fn the_wide_setting_comes_from_the_flag_the_variable_or_the_file() {
     use crate::typeset::reading::page::Wide;
 

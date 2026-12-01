@@ -379,6 +379,16 @@ mod tests {
             choices.paging,
             Setting::new(Paging::Always, Origin::Flag("-p"))
         );
+        let choices = chosen(&["--paging", "always"]);
+        assert_eq!(
+            choices.paging,
+            Setting::new(Paging::Always, Origin::Flag("--paging"))
+        );
+        let choices = chosen(&["--follow", "on"]);
+        assert_eq!(
+            choices.follow,
+            Setting::new(Follow::On, Origin::Flag("--follow"))
+        );
         let choices = chosen(&["-P"]);
         assert_eq!(
             choices.paging,
