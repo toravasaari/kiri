@@ -284,3 +284,38 @@ fn a_directory_named_theme_toml_is_never_watched() {
     let (warnings, opened) = ran(sim, "/t.toml");
     assert_eq!((warnings, opened), (Vec::new(), 1));
 }
+
+#[test]
+fn a_configuration_file_that_is_a_pipe_is_not_read_again_for_a_theme_file() {
+    // The configuration file is not watched, so nothing resolves the settings
+    // again, whatever the theme's file does.
+    let theme = "/h/.config/kiri/theme.toml";
+    let sim = Sim::new(220, 5)
+        .file("long.md", &long())
+        .device("/dev/stdin", "toc = \"off\"\n")
+        .resolves(
+            Options::default(),
+            Environment {
+                kiri_config: Some("/dev/stdin".into()),
+                ..user()
+            },
+        )
+        .keys(8000, "q")
+        .write(500, theme, "max_width = 70\n");
+    let (warnings, opened) = ran(sim, "/dev/stdin");
+    assert_eq!((warnings, opened), (Vec::new(), 1));
+}
+
+#[test]
+fn a_theme_that_is_a_pipe_is_not_read_again_when_the_configuration_file_changes() {
+    let options = themed("/dev/stdin");
+    let sim = Sim::new(220, 5)
+        .file("long.md", &long())
+        .file("/c.toml", "toc = \"off\"\n")
+        .device("/dev/stdin", "max_width = 60\n")
+        .resolves(options, user())
+        .keys(8000, "q")
+        .write(500, "/c.toml", "toc = \"on\"\n");
+    let (warnings, opened) = ran(sim, "/dev/stdin");
+    assert_eq!((warnings, opened), (Vec::new(), 1));
+}

@@ -52,6 +52,17 @@ pub fn show_files(
     let file = settings_file(platform);
     let resolved = resolve();
     let themes = theme_files(platform, resolved.theme_path.as_deref(), &[]);
+    // Resolving again reads the configuration file and the theme's file
+    // again. When either is not a regular file or absent, such as standard
+    // input or a pipe, nothing is watched, so that it is not read twice.
+    let config = crate::config::file(platform.environment());
+    let theme = resolved.theme_path.as_deref();
+    let readable = (config.is_none() || file.is_some())
+        && theme.is_none_or(|theme| themes.iter().any(|file| file.path == theme));
+    let (file, themes) = match readable {
+        true => (file, themes),
+        false => (None, Vec::new()),
+    };
     let resolver = Resolver {
         resolve: &resolve,
         file,

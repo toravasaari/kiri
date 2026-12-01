@@ -21,7 +21,8 @@ use crate::session::state::POLL;
 pub(crate) enum Polled {
     Nothing,
     Reload,
-    /// The configuration file changed and is to be resolved again.
+    /// A file of the settings changed and the settings are to be resolved
+    /// again.
     Settings,
     /// The status line is to tell why the file cannot be looked at.
     Gone(String),
@@ -41,7 +42,7 @@ struct Seen {
     /// that could not read the document, leaves it a change to what was
     /// stamped; this look is not called for again.
     taken: Option<Look>,
-    /// When the configuration file was first not there on the looks of a
+    /// When a file of the settings was first not there on the looks of a
     /// run of them, and whether a resolving took that in.
     vanished: Option<Instant>,
     vanished_taken: bool,
@@ -107,14 +108,13 @@ impl Polls {
     }
 
     /// What a look at the configuration file or a theme file, `what`, calls
-    /// for: as
-    /// [`Polls::poll`] has it, a change is called for once a look finds the
-    /// file as the look before did. A file that is not there is a change too,
-    /// to the settings without it, and goes through the same debounce, so
-    /// that an editor that removes the file and writes it anew is not
-    /// resolved between the two; the status line is not told that a file
-    /// is gone. A file that is back to the look it had at the start, after a
-    /// change that was resolved, is called for once more, at once.
+    /// for: as [`Polls::poll`] has it, a change is called for once a look
+    /// finds the file as the look before did. A file that is not there is a
+    /// change too, to the settings without it, and goes through the same
+    /// debounce, so that an editor that removes the file and writes it anew
+    /// is not resolved between the two; the status line is not told that a
+    /// file is gone. A file that is back to the look it had at the start,
+    /// after a change that was resolved, is called for once more, at once.
     pub(crate) fn poll_settings(&mut self, what: &Watched, change: Change, now: Instant) -> Polled {
         if !matches!(change, Change::Gone(_)) {
             let entry = self.seen.entry(what.clone()).or_default();

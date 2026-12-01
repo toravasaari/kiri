@@ -14,8 +14,8 @@
 //! [`Effect::PollWatches`] is the point in a turn, after the keys, where the
 //! loop delivers what the session's watches found; the model says when, and
 //! the loop's `Watcher` says which and how often. A configuration file or a
-//! theme file that changed asks for [`Effect::CheckSettings`]: the loop resolves the settings
-//! again, which comes back as [`Msg::Settings`].
+//! theme file that changed asks for [`Effect::CheckSettings`]: the loop
+//! resolves the settings again, which comes back as [`Msg::Settings`].
 
 use std::rc::Rc;
 use std::time::{Duration, Instant};

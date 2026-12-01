@@ -180,7 +180,10 @@ is watched too, also when it is not there yet, since making it can change the
 theme. What is not watched is a `themes/NAME.toml` made later: with `theme =
 "mine"` and no `mine.toml`, the file is an error told once, and making
 `mine.toml` afterwards tells nothing until the configuration file or
-another theme file changes, or you start kiri again.
+another theme file changes, or you start kiri again. Nothing is watched, the
+configuration file or the theme, when either was read from standard input or
+a pipe, such as `kiri --theme /dev/stdin` or `--theme <(...)`: reading it a
+second time would find it empty, so the settings are not resolved again.
 
 ## Mode
 
