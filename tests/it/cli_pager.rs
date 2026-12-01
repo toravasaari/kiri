@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use rustix::process::Resource;
 
-use crate::common::{Scratch, command, fixtures, read_terminal_quiet, text};
+use crate::common::{Scratch, command, fixtures, read_terminal, read_terminal_quiet, text};
 
 /// The alternate screen, which the pager draws on.
 const ENTER: &str = "\x1b[?1049h";
@@ -302,6 +302,60 @@ fn the_doctor_report_is_paged_only_when_paging_is_always() {
     let (status, seen) = in_terminal("pager-doctor-raw", &raw, 5, None, &[]);
     assert!(status.success());
     assert!(!seen.contains(ENTER), "{seen:?}");
+}
+
+/// Runs kiri with `args` in a scratch directory called `name`, after
+/// `prepare` is called with it, with standard output a terminal of 40 × 5
+/// cells of 10 × 20 pixels but no terminal to read keys from. Returns how
+/// kiri exited, everything it wrote to the terminal and what it wrote to
+/// standard error.
+fn without_keys(
+    name: &str,
+    prepare: impl FnOnce(&std::path::Path),
+    args: &[&str],
+) -> (ExitStatus, String, String) {
+    let dir = Scratch::new(name);
+    prepare(&dir);
+    let (mut terminal, tty) = crate::common::pty();
+    let window = rustix::termios::Winsize {
+        ws_col: 40,
+        ws_row: 5,
+        ws_xpixel: 400,
+        ws_ypixel: 100,
+    };
+    rustix::termios::tcsetwinsize(&tty, window).unwrap();
+    let mut kiri = command(&dir);
+    kiri.current_dir(&*dir)
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::from(tty))
+        .stderr(Stdio::piped());
+    // SAFETY: setsid is async-signal-safe and touches no memory.
+    unsafe {
+        // A session of its own and no controlling terminal: standard
+        // output is a terminal, but there is none to read keys from.
+        kiri.pre_exec(|| {
+            rustix::process::setsid()?;
+            Ok(())
+        });
+    }
+    let mut child = kiri.spawn().unwrap();
+    drop(kiri);
+    let output = read_terminal(
+        &mut terminal,
+        &mut child,
+        Duration::from_secs(10),
+        |_, _, _| {},
+    );
+    let status = child.wait().unwrap();
+    let mut stderr = String::new();
+    child
+        .stderr
+        .take()
+        .unwrap()
+        .read_to_string(&mut stderr)
+        .unwrap();
+    (status, text(&output), stderr)
 }
 
 #[test]
@@ -824,6 +878,13 @@ fn loaded(frames: &[String], _: &std::path::Path) -> bool {
         .any(|frame| !text_of(frame).contains("[rendering"))
 }
 
+/// Whether one of `frames` says the document was reloaded.
+fn reloaded(frames: &[String], _: &std::path::Path) -> bool {
+    frames
+        .iter()
+        .any(|frame| text_of(frame).contains("reloaded"))
+}
+
 /// What kiri on `args` with `--initial-load wait -p --mode kitty` writes
 /// on standard error, quitting at once, in a scratch directory that
 /// `prepare` fills.
@@ -841,6 +902,26 @@ fn told_waiting(name: &str, prepare: impl FnOnce(&std::path::Path), files: &[&st
 }
 
 const BACKGROUND: [&str; 5] = ["--initial-load", "background", "-p", "--mode", "kitty"];
+
+#[test]
+fn a_failed_diagram_whose_block_is_gone_is_not_told() {
+    let gone = Stage {
+        when: &loaded,
+        then: &|dir| {
+            std::fs::write(dir.join("diagram.md"), "Gone\n").unwrap();
+            b"r"
+        },
+    };
+    let quit = Stage {
+        when: &reloaded,
+        then: &|_| b"q",
+    };
+    let args = [&BACKGROUND[..], &["diagram.md"]].concat();
+    let name = "pager-initial-load-failed-gone";
+    let (seen, stderr) = in_stages(name, failing_until_ok, &args, false, &[gone, quit]);
+    assert!(text_of(&seen).contains("Gone"), "{seen:?}");
+    assert_eq!(stderr, "");
+}
 
 #[test]
 fn an_initial_load_in_the_background_tells_a_failed_diagram_after_the_pager() {
@@ -1089,6 +1170,45 @@ fn a_diagram_that_failed_and_then_drew_in_the_background_is_not_told() {
     let (seen, stderr) = in_stages(name, failing_until_ok, &args, false, &[again, quit]);
     assert!(seen.contains("\x1b_Ga=T,"), "{seen:?}");
     assert_eq!(stderr, "");
+}
+
+#[test]
+fn an_initial_load_in_the_background_waits_where_the_pager_does_not_open() {
+    let prepare = |dir: &std::path::Path| {
+        drawn_diagram(dir);
+        let document = format!("```mermaid\nflowchart TD\n```\n\n{}", long());
+        std::fs::write(dir.join("diagram.md"), document).unwrap();
+    };
+    // Printed.
+    let args = [
+        "--mode",
+        "kitty",
+        "--initial-load",
+        "background",
+        "-P",
+        "diagram.md",
+    ];
+    let (status, seen) = in_steps_with("pager-initial-load-print", prepare, &args, &[]);
+    assert!(status.success());
+    assert!(!seen.contains(ENTER), "{seen:?}");
+    assert_eq!(seen.matches("\x1b_Ga=T,").count(), 1, "{seen:?}");
+    // Printed, as there is no terminal to read keys from.
+    let args = [
+        "--mode",
+        "kitty",
+        "--initial-load",
+        "background",
+        "-p",
+        "diagram.md",
+    ];
+    let (status, seen, stderr) = without_keys("pager-initial-load-no-keys", prepare, &args);
+    assert!(status.success(), "{stderr}");
+    assert!(!seen.contains(ENTER), "{seen:?}");
+    assert_eq!(seen.matches("\x1b_Ga=T,").count(), 1, "{seen:?}");
+    assert_eq!(
+        stderr,
+        "kiri: no terminal to read keys from, so the document is printed\n"
+    );
 }
 
 /// What a test types into the pager and when: the keys that `keys` returns
