@@ -390,6 +390,7 @@ impl Sim {
             let caps = platform.capabilities(settings.mode, settings.width, settings.passthrough);
             let document = parse(markdown);
             let name = "kiri --report";
+            let paging = settings.paging;
             let result = show_document(
                 &platform,
                 follow,
@@ -397,6 +398,7 @@ impl Sim {
                 name,
                 document,
                 settings,
+                paging,
                 caps,
             );
             return world.ran(0, Some(result));
