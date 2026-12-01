@@ -1715,15 +1715,10 @@ Needs G7.2.1.
 - G7.3.1 (done) The pager's loop as messages and effects: one step from a
   message to the effects it asks for, and the loop waits, steps and
   draws.
-- G7.3.2 A simulated terminal for the pager's tests, with a virtual
+- G7.3.2 (done) A simulated terminal for the pager's tests, with a virtual
   clock and files in memory, instead of most pseudo-terminal tests;
   with it, a fixed test theme and real terminals' probe answers as
-  fixtures. Done but for moving the tests: 63 pseudo-terminal
-  tests of the pager remain, and about 8 stay, for what only a real
-  process shows. To move the rest, the simulated terminal shows standard
-  output and error in one order, reads the stamps of image files from its
-  disk and takes a configuration that failed to load; with it, the
-  pager's bytes from the recorded probe answers.
+  fixtures.
 - G7.3.3 A session that holds the sources, their versions and the views;
   the images it wants and what it watches replace the background loads'
   six entries and follow mode's polling, with one watcher for the
