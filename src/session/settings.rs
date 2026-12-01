@@ -7,7 +7,8 @@
 //! The types are `Paging`, `SearchCase`, `Follow`, `FollowJump`, `InitialLoad`
 //! and `Toc` (with `Toc::visibility`, the contents bar's visibility at the
 //! start), without the code that reads them, and `SettingEffect`, what a
-//! change of a setting needs while kiri runs.
+//! change of a setting needs while kiri runs, with `SettingChange`, a setting
+//! that differs between two resolutions.
 
 use super::sidebar::Visibility;
 
@@ -109,4 +110,14 @@ pub enum SettingEffect {
     Display,
     /// The next start: the setting is read once.
     Restart,
+}
+
+/// A setting whose value is not the same in two resolutions, by its key in
+/// the configuration file, with what the change of it needs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SettingChange {
+    /// The key, such as `paging` or `diagrams.timeout`; for a setting the
+    /// file cannot set, its name in the code.
+    pub key: &'static str,
+    pub effect: SettingEffect,
 }

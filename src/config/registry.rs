@@ -31,7 +31,7 @@ use super::types::{
 };
 use crate::present::ledger::DEFAULT_IMAGE_MEMORY_MB;
 use crate::session::settings::{
-    Follow, FollowJump, InitialLoad, Paging, SearchCase, SettingEffect, Toc,
+    Follow, FollowJump, InitialLoad, Paging, SearchCase, SettingChange, SettingEffect, Toc,
 };
 use crate::term::Mode;
 use crate::typeset::inputs::{Headings, RenderErrors, TableRows};
@@ -328,6 +328,42 @@ macro_rules! settings {
                     diagram_commands: self.diagram_commands.clone(),
                     diagram_no_search: self.diagram_no_search.clone(),
                 }
+            }
+        }
+
+        impl Settings {
+            /// The settings of `self` whose values differ from those of
+            /// `other`, by key and with what a change of each needs, in the
+            /// order of the registry. The theme counts as one setting, with
+            /// its paper.
+            pub fn differences(&self, other: &Settings) -> Vec<SettingChange> {
+                let mut changed: Vec<&'static str> = Vec::new();
+                $(if self.$tfield != other.$tfield {
+                    changed.push(stringify!($tfield));
+                })*
+                $(if self.$dfield != other.$dfield {
+                    changed.push(stringify!($dfield));
+                })*
+                $(if self.$mfield != other.$mfield {
+                    changed.push(stringify!($mfield));
+                })*
+                if self.theme != other.theme || self.paper != other.paper {
+                    changed.push("theme");
+                }
+                if self.diagram_commands != other.diagram_commands {
+                    changed.push("diagram_commands");
+                }
+                if self.diagram_no_search != other.diagram_no_search {
+                    changed.push("diagram_no_search");
+                }
+                SETTINGS
+                    .iter()
+                    .filter(|entry| changed.contains(&entry.field))
+                    .map(|entry| SettingChange {
+                        key: entry.key.unwrap_or(entry.field),
+                        effect: entry.effect,
+                    })
+                    .collect()
             }
         }
 
