@@ -160,7 +160,8 @@ The pager looks at the file once a second. When you save it, kiri does not
 apply the change yet: the line above the status line names the keys that now
 differ from the ones kiri started with, such as `settings: toc changed; it
 takes effect when kiri is started again`. A save that changes no key shows
-nothing. A file that no longer reads, say a typo in a key, is told the way it
+nothing, and takes back what was told before: mend a typo, or put the file
+back as it was, and the line goes. A file that no longer reads, say a typo in a key, is told the way it
 is at the start, and the settings kiri started with stay. A file that you
 remove counts as a change to the defaults, and when `KIRI_CONFIG` names it,
 as an error. An editor that saves by removing the file and writing it anew is
