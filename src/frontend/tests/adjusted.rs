@@ -140,6 +140,7 @@ fn a_followed_short_file_loads_its_images_after_the_pager_opens() {
         .quiet();
     assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
     let texts = ran.texts();
+    assert!(!texts.is_empty(), "not paged: {:?}", ran.out);
     assert!(texts[0].contains("[rendering: 0/1]"), "{texts:?}");
     assert!(texts[0].contains(" follow "), "{texts:?}");
 
@@ -151,9 +152,10 @@ fn a_followed_short_file_loads_its_images_after_the_pager_opens() {
 
 #[test]
 fn a_report_is_paged_as_its_paging_says() {
-    // A report that kiri writes itself, such as `--list-emojis`, has the
-    // paging of the settings as they are; `--doctor` gives its own, which
-    // `the_doctor_report_is_paged_only_when_paging_is_always` pins.
+    // `show_document` pages a report with the paging it is given. What
+    // `--doctor` and `--list-emojis` give is pinned end to end:
+    // `the_doctor_report_is_paged_only_when_paging_is_always` and
+    // `the_list_is_paged_when_paging_is_auto`.
     let ran = on_kitty(8)
         .settings(|settings| settings.paging = Paging::Auto)
         .keys(10, "q")
