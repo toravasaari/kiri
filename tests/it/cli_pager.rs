@@ -1908,11 +1908,12 @@ fn a_reload_shows_images_whose_files_changed_in_time_or_in_length() {
         let document = format!("![a](a.png)\n\n![b](b.png)\n\n{}", long());
         std::fs::write(dir.join("images.md"), document).unwrap();
     };
-    // `a.png` is wider, and later than it was; `b.png` is later only, with
-    // the length it had, so that only its time tells.
+    // `a.png` is wider, with the time it had, so that only its length
+    // tells; `b.png` is later only, with the length it had, so that only
+    // its time tells.
     let change = |dir: &std::path::Path| {
         let now = std::time::SystemTime::now();
-        png(&dir.join("a.png"), 32, RED, now);
+        png(&dir.join("a.png"), 32, RED, long_ago);
         // The pixels differ, so that the terminal does not take what it
         // is sent for what it holds; the length is the same.
         let before = std::fs::metadata(dir.join("b.png")).unwrap().len();
