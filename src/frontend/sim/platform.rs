@@ -11,7 +11,7 @@ use crate::term::{Mode, WindowSize};
 use crate::typeset::caps::Capabilities;
 use std::cell::RefCell;
 use std::io::{self, Cursor, Read, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 
@@ -124,6 +124,20 @@ impl Platform for SimPlatform {
         match self.world.disk.borrow().bytes(&path.to_string_lossy()) {
             Ok(bytes) => Ok(Box::new(Cursor::new(bytes))),
             Err(_) => Err(io::Error::from_raw_os_error(2)),
+        }
+    }
+
+    fn list_dir(&self, path: &Path) -> io::Result<Vec<PathBuf>> {
+        let inside = format!("{}/", path.to_string_lossy().trim_end_matches('/'));
+        let files = self.world.disk.borrow();
+        let mut entries: Vec<PathBuf> = (files.files.keys())
+            .filter_map(|name| name.strip_prefix(&inside))
+            .map(|rest| PathBuf::from(format!("{inside}{}", rest.split('/').next().unwrap())))
+            .collect();
+        entries.dedup();
+        match entries.is_empty() {
+            true => Err(io::Error::from_raw_os_error(2)),
+            false => Ok(entries),
         }
     }
 

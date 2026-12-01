@@ -1,12 +1,13 @@
 //! The kiri binary: the platform's entry point. It reads the command line
-//! (`cli.rs`) and resolves the settings from it, the environment and the
-//! configuration file, and hands them to the frontends in the library
-//! (`src/frontend/`), which show the files. It wires the parts of the
-//! library together and does the I/O that they must not do.
+//! (`cli.rs`) and hands it to the frontends in the library
+//! (`src/frontend/`), which resolve the settings from it, the environment
+//! and the configuration file, through the platform, and show the files. It
+//! wires the parts of the library together and does the I/O that they must
+//! not do.
 //!
-//! The command line is handed to the frontends as `Asked`, and the settings
-//! as `Configured`; what a frontend gives back is a `Failure`, which this
-//! file turns into an exit code. `Real` is the `Platform` of the process:
+//! The command line is handed to the frontends as `Asked` and the options;
+//! what a frontend gives back is a `Failure`, which this file turns into an
+//! exit code. `Real` is the `Platform` of the process:
 //! its files, standard streams, environment and terminal. The startup
 //! decisions, such as whether a run pages, are in `src/session/plan.rs`;
 //! the frontends read the terminal and the files and pass the answers in.
@@ -27,7 +28,7 @@ use std::process::ExitCode;
 use clap::error::ErrorKind;
 use clap::{CommandFactory, FromArgMatches};
 use kiri::config::{Environment, Passthrough};
-use kiri::frontend::{Asked, Configured, Failure, Platform, Screen};
+use kiri::frontend::{Asked, Failure, Platform, Screen};
 use kiri::present::kitty::graphics::{Cells, ImageId};
 use kiri::session::look::Look;
 use kiri::session::plan::{self, Route};
@@ -97,25 +98,14 @@ fn main() -> ExitCode {
     }
 }
 
-/// Shows the files `route` names, as the command line asks, with the
-/// settings it resolves.
+/// Shows the files `route` names, as the command line asks.
 fn run(real: &Real, cli: &Cli, route: Route) -> Result<(), Failure> {
-    let resolved = kiri::config::resolve_for_run(
-        &options(cli),
-        real.environment(),
-        &kiri::frontend::reader(real),
-    );
-    let configured = Configured {
-        warnings: resolved.warnings,
-        settings: resolved.settings,
-        reading_named: resolved.reading_named,
-    };
     let asked = Asked {
         files: &cli.files,
         format: cli.format,
         follow: followed(cli),
     };
-    kiri::frontend::show_files(real, &asked, route, configured)
+    kiri::frontend::show_files(real, &asked, route, &options(cli))
 }
 
 /// The process: its files, standard streams, environment and terminal.
