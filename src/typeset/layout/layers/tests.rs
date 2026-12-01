@@ -266,8 +266,8 @@ fn a_mark_in_text_at_a_fraction_keeps_its_groups() {
 
 #[test]
 fn a_mark_in_text_at_a_fraction_covers_whole_groups() {
-    // Half-size, this word takes three groups: fourteen letters, six
-    // and fourteen. Cutting a group would pack its pieces apart, each
+    // Half-size, this word takes three groups: ten letters, ten and
+    // fourteen. Cutting a group would pack its pieces apart, each
     // rounded up, and move the cells after them.
     let half = TextSize::NORMAL.with_fraction(Fraction::new(1, 2).unwrap(), VerticalAlign::Top);
     let style = Style {
@@ -283,8 +283,8 @@ fn a_mark_in_text_at_a_fraction_covers_whole_groups() {
     assert_eq!(
         found,
         [
-            ("abcdefghijklmn", false),
-            ("opqrst", true),
+            ("abcdefghij", false),
+            ("klmnopqrst", true),
             ("uvwxyzabcdefgh", false)
         ]
     );
@@ -302,7 +302,7 @@ fn a_mark_in_text_at_a_fraction_covers_whole_groups() {
         None,
     );
     let texts: Vec<&str> = marked.spans.iter().map(|span| span.text.as_str()).collect();
-    assert_eq!(texts, ["abcdefghijklmn", "opqrst", "uvwxyzabcdefgh"]);
+    assert_eq!(texts, ["abcdefghij", "klmnopqrst", "uvwxyzabcdefgh"]);
     assert!(marked.spans[0].style.bold && marked.spans[1].style.reverse);
 }
 

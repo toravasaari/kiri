@@ -98,7 +98,13 @@ mod tests {
     fn writes_text_at_a_fraction_in_packed_groups() {
         let half = Fraction::new(1, 2).unwrap();
         let size = TextSize::NORMAL.with_fraction(half, VerticalAlign::Top);
-        assert_eq!(written(size, "abc"), ["\x1b]66;s=1:n=1:d=2:w=2;abc"]);
+        assert_eq!(
+            written(size, "abc"),
+            [
+                "\x1b]66;s=1:n=1:d=2:h=1:w=1;ab",
+                "\x1b]66;s=1:n=1:d=2:w=1;c"
+            ]
+        );
         assert_eq!(written(size, "a日"), ["\x1b]66;s=1:n=1:d=2:w=2;a日"]);
         let seven_eighths = Fraction::new(7, 8).unwrap();
         let size = TextSize::new(2)
@@ -121,11 +127,11 @@ mod tests {
         assert_eq!(
             written(size, "x a b c d e f g h y"),
             [
-                "\x1b]66;s=1:n=3:d=4:w=3;x a ",
-                "\x1b]66;s=1:n=3:d=4:h=2:w=3;b c ",
-                "\x1b]66;s=1:n=3:d=4:h=1:w=3;d e ",
-                "\x1b]66;s=1:n=3:d=4:h=1:w=3;f g ",
-                "\x1b]66;s=1:n=3:d=4:h=2:w=1;h",
+                "\x1b]66;s=1:n=3:d=4:h=1:w=3;x a ",
+                "\x1b]66;s=1:n=3:d=4:h=2:w=1;b",
+                "\x1b]66;s=1:n=3:d=4:w=3; c d",
+                "\x1b]66;s=1:n=3:d=4:w=3; e f",
+                "\x1b]66;s=1:n=3:d=4:w=3; g h",
                 "\x1b]66;s=1:n=3:d=4:w=2; y"
             ]
         );

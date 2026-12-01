@@ -297,7 +297,7 @@ fn a_match_in_a_fractional_heading_marks_whole_groups() {
     let mut reads = vec![b"/iri\r".as_slice()];
     reads.extend([b"".as_slice(); 30]);
     let mut terminal = Fake::new(60, 12, &reads);
-    // An h1 of 2 1/2 is packed in two groups: `Kiri` and ` title`.
+    // An h1 of 2 1/2 is packed in two groups: `Kiri t` and `itle`.
     let mut inputs = Inputs::new(Capabilities::kitty(80));
     inputs.theme = crate::typeset::theme::Theme::large_headings();
     run_document(
@@ -308,13 +308,13 @@ fn a_match_in_a_fractional_heading_marks_whole_groups() {
     );
     let screens = terminal.screens();
     let found = screen_above(screens.last().unwrap(), 12);
-    let group = "\x1b]66;s=3:n=5:d=6:v=1:w=4;Kiri\x1b\\";
+    let group = "\x1b]66;s=3:n=5:d=6:v=1:h=1:w=5;Kiri t\x1b\\";
     assert!(
         style_before(&found, group).contains(&"7".into()),
         "{found:?}"
     );
     assert!(
-        found.contains("\x1b[0;1;34m\x1b]66;s=3:n=5:d=6:v=1:w=5; title"),
+        found.contains("\x1b[0;1;34m\x1b]66;s=3:n=5:d=6:v=1:w=4;itle"),
         "{found:?}"
     );
 }

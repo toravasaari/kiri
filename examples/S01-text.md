@@ -51,7 +51,9 @@ they are shown whole or not at all.
 
 No gap shows inside a word of these headings, long ones such as
 "documentation" included. The spare pixels go between the words, so some
-spaces are a little wider than others.
+spaces are a little wider than others. The first letter of a heading may
+sit a little in from the left, where that makes the gaps between its
+words more even; the indent of the text above is what hides it.
 
 # Several words in a heading at level one
 

@@ -229,6 +229,26 @@ fn top(screen: &[String]) -> String {
     unstyled(screen_row(screen, 1))
 }
 
+/// `row` with the escape sequences of text sizing taken out, so that the
+/// text of one heading in several groups reads as one.
+fn joined_groups(row: &str) -> String {
+    let mut kept = String::new();
+    let mut rest = row;
+    while let Some(at) = rest.find("\x1b]66;") {
+        kept.push_str(&rest[..at]);
+        let after = &rest[at + 5..];
+        let text = after
+            .find(';')
+            .map_or(after.len(), |semicolon| semicolon + 1);
+        rest = &after[text..];
+        let end = rest.find("\x1b\\").unwrap_or(rest.len());
+        kept.push_str(&rest[..end]);
+        rest = rest.get(end + 2..).unwrap_or("");
+    }
+    kept.push_str(rest);
+    kept
+}
+
 #[test]
 fn enter_on_an_anchor_link_jumps_to_the_heading_and_backspace_comes_back() {
     let document = jumping("[go](#target)");
@@ -314,10 +334,10 @@ fn a_jump_to_a_heading_inside_a_block_of_html_puts_it_on_the_top_line() {
     ));
     let (frames, _) = shown_with(&document, 6, &[b"\t", b"\r", b""]);
     let screens = replay(&frames);
-    assert!(
-        top(screens.last().unwrap()).contains("In div"),
-        "{screens:#?}"
-    );
+    // The heading is drawn in groups, whose borders fall where the
+    // packing puts them.
+    let top = top(screens.last().unwrap());
+    assert!(joined_groups(&top).contains("In div"), "{screens:#?}");
 }
 
 #[test]

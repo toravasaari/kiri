@@ -57,9 +57,12 @@ fn groups(fraction: Fraction, text: &str) -> Vec<(&str, u8)> {
 
 #[test]
 fn a_group_takes_the_cells_of_its_text_at_the_fraction_rounded_up() {
-    assert_eq!(groups(half(), "abcde"), [("abcde", 3)]);
+    assert_eq!(groups(half(), "abcde"), [("abcd", 2), ("e", 1)]);
     let three_quarters = Fraction::new(3, 4).unwrap();
-    assert_eq!(groups(three_quarters, "abcdefghi"), [("abcdefghi", 7)]);
+    assert_eq!(
+        groups(three_quarters, "abcdefghi"),
+        [("abcd", 3), ("efghi", 4)]
+    );
     assert_eq!(groups(half(), ""), []);
     // Text of no width is a group of no cells.
     assert_eq!(groups(half(), "\u{200b}"), [("\u{200b}", 0)]);
@@ -91,25 +94,14 @@ fn aligned(fraction: Fraction, text: &str) -> Vec<(&str, u8, HorizontalAlign)> {
 
 #[test]
 fn a_group_takes_up_to_seven_cells() {
-    // `a heading` takes 6 3/4 cells at 3/4, so one group of seven, and
-    // its gap is at the end of the text.
+    // `a heading` takes 6 3/4 cells at 3/4, so seven cells in all, and
+    // no group of it takes more than seven.
     let three_quarters = Fraction::new(3, 4).unwrap();
     assert_eq!(
         aligned(three_quarters, "a heading"),
-        [("a heading", 7, HorizontalAlign::Left)]
-    );
-}
-
-#[test]
-fn text_starts_at_the_left_of_its_first_group() {
-    // A heading starts at the margin, as the text below it does, so the
-    // first group ends at a space rather than inside `three`.
-    let seven_eighths = Fraction::new(7, 8).unwrap();
-    assert_eq!(
-        aligned(seven_eighths, "Level three"),
         [
-            ("Level", 5, HorizontalAlign::Left),
-            (" three", 6, HorizontalAlign::Left)
+            ("a", 1, HorizontalAlign::Centre),
+            (" heading", 6, HorizontalAlign::Left)
         ]
     );
 }
@@ -163,13 +155,12 @@ fn no_gap_shows_inside_a_word_that_two_groups_hold() {
 #[test]
 fn only_a_word_too_long_for_two_groups_has_a_gap_inside() {
     use HorizontalAlign::{Left, Right};
-    // At a half a group holds fourteen letters, and the first starts at
-    // the margin.
+    // At a half a group holds fourteen letters.
     assert_eq!(
         aligned(half(), "abcdefghijklmnopqrstuvwxyzabcdefgh"),
         [
-            ("abcdefghijklmn", 7, Left),
-            ("opqrst", 3, Right),
+            ("abcdefghij", 5, Right),
+            ("klmnopqrst", 5, Left),
             ("uvwxyzabcdefgh", 7, Left)
         ]
     );
@@ -182,9 +173,8 @@ fn the_spare_cells_spread_over_the_spaces() {
     assert_eq!(
         aligned(three_quarters, "Several words in a heading at level four"),
         [
-            ("Several ", 6, Left),
-            ("word", 3, Right),
-            ("s", 1, Left),
+            ("Several ", 6, Right),
+            ("words", 4, Centre),
             (" in ", 3, Left),
             ("a", 1, Centre),
             (" heading", 6, Centre),
@@ -431,8 +421,9 @@ fn groups_of_chosen_texts_are_pinned() {
 
 #[test]
 fn groups_of_every_short_text_are_pinned() {
-    // A checksum over the groups of many texts, from the code before the
-    // packer was moved, so that no packing changes by accident.
+    // A checksum over the groups of many texts, so that no packing changes
+    // by accident. It changed once, when the first letter became free to
+    // flex.
     let texts = [texts(&["a", " "], 9), texts(&["a", "bc", " ", "日"], 5)].concat();
     let mut sum: u64 = 0xcbf2_9ce4_8422_2325;
     for (numerator, denominator) in [(1, 2), (2, 3), (3, 4), (5, 6), (5, 8), (7, 8), (7, 12)] {
@@ -443,7 +434,7 @@ fn groups_of_every_short_text_are_pinned() {
             }
         }
     }
-    assert_eq!(sum, 15_830_582_741_126_306_158);
+    assert_eq!(sum, 6_642_461_581_967_308_921);
 }
 
 #[test]
@@ -458,4 +449,32 @@ fn width_is_the_sum_of_the_cells_of_the_groups() {
             assert_eq!(size.width(&text), 2 * cells, "{text:?}");
         }
     }
+}
+
+#[test]
+fn the_first_letter_may_flex_for_even_gaps() {
+    use HorizontalAlign::{Left, Right};
+    // Headings and paragraphs are indented, so a gap before the first
+    // letter is not seen: it costs as much as one between words, and the
+    // first group of `Level three` sits at the right of its cells.
+    assert_eq!(
+        aligned(half(), "Level three"),
+        [("Level ", 3, Right), ("thre", 2, Right), ("e", 1, Left)]
+    );
+}
+
+#[test]
+fn the_width_of_every_short_text_is_pinned() {
+    // The cells of many texts, as the wrapper measures them. Once the first
+    // letter could flex, 84 of 16 716 of them took a cell less, and none
+    // more.
+    let texts = [texts(&["a", " "], 9), texts(&["a", "bc", " ", "日"], 5)].concat();
+    let mut sum: u64 = 0xcbf2_9ce4_8422_2325;
+    for (numerator, denominator) in [(1, 2), (2, 3), (3, 4), (5, 6), (5, 8), (7, 8), (7, 12)] {
+        let size = at(1, numerator, denominator);
+        for text in &texts {
+            sum = (sum ^ size.width(text) as u64).wrapping_mul(0x0100_0000_01b3);
+        }
+    }
+    assert_eq!(sum, 17_999_687_335_857_927_295);
 }

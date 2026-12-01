@@ -13,8 +13,7 @@ use unicode_width::UnicodeWidthStr;
 /// and a group that rounds up has cells to spare, so each group leaves
 /// a gap on the side it is not aligned to. The groups and their
 /// alignment are chosen for the smallest and most even gaps between
-/// words, with none before the text, which starts at the margin, and
-/// none inside a word: where two groups meet in a word, the first sits
+/// words, with none inside a word: where two groups meet in a word, the first sits
 /// at the right of its cells and the second at the left. Only a word
 /// too long for two groups has a gap in it.
 #[expect(clippy::too_many_lines)]
@@ -56,7 +55,6 @@ pub(super) fn groups(fraction: Fraction, text: &str) -> Vec<Group<'_>> {
         }
     };
     let cost = |index: usize, gap: f64| match index {
-        0 if !graphemes[0].space => START * gap * gap,
         _ if index == graphemes.len() && !graphemes[index - 1].space => END * gap * gap,
         _ if inside_word(index) && gap > 0.0 => INSIDE_WORD + gap * gap,
         _ => gap * gap,
@@ -140,11 +138,6 @@ pub(super) fn groups(fraction: Fraction, text: &str) -> Vec<Group<'_>> {
 /// share of the text's width: about 4 % with an 11 pt font. It only weighs
 /// one packing against another.
 const NARROWER: f64 = 0.04;
-
-/// What a gap before text that starts with a word costs, against the
-/// square of the gap for one between words: a heading starts at the
-/// margin, and text after other text is most often after a space.
-const START: f64 = 100.0;
 
 /// What a gap after text that ends in a word costs: it is most often at
 /// the end of the line, where it does not show. After a space, it is a gap
