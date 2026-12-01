@@ -347,7 +347,15 @@ macro_rules! settings {
                 $(if self.$mfield != other.$mfield {
                     changed.push(stringify!($mfield));
                 })*
-                if self.theme != other.theme || self.paper != other.paper {
+                // The margins are dropped from the theme when `margins` is
+                // off, so a change of `margins` is not a change of the theme
+                // chosen: the themes are compared as they are without them.
+                let theme_differs = if self.margins != other.margins {
+                    self.theme.clone().without_margins() != other.theme.clone().without_margins()
+                } else {
+                    self.theme != other.theme
+                };
+                if theme_differs || self.paper != other.paper {
                     changed.push("theme");
                 }
                 if self.diagram_commands != other.diagram_commands {

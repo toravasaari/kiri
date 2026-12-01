@@ -2675,3 +2675,29 @@ fn a_paper_that_differs_is_a_change_of_the_theme_alone() {
         .collect();
     assert_eq!(keys, ["theme"]);
 }
+
+#[test]
+fn margins_turned_off_is_a_change_of_margins_alone() {
+    // The theme of the settings has its margins dropped when `margins` is
+    // off: that is the change of `margins`, not of the theme chosen.
+    let before = made_by(&Config::default());
+    let mut config = Config::default();
+    config.margins = Some(false);
+    let keys: Vec<_> = (before.differences(&made_by(&config)).into_iter())
+        .map(|change| change.key)
+        .collect();
+    assert_eq!(keys, ["margins"]);
+}
+
+#[test]
+fn a_theme_that_changes_with_the_margins_off_on_both_sides_is_told() {
+    let mut config = Config::default();
+    config.margins = Some(false);
+    let before = made_by(&config);
+    let mut other = made_by(&config);
+    other.theme = Theme::paper(Paper::Dark).without_margins();
+    let keys: Vec<_> = (before.differences(&other).into_iter())
+        .map(|change| change.key)
+        .collect();
+    assert_eq!(keys, ["theme"]);
+}
