@@ -132,7 +132,7 @@ impl Recorded {
     /// All the answers of the probe, the rounds one after the other, as
     /// `detect` asks for them once. `cell_size` is whether the probe asked
     /// for the cells' size, which kitty and Ghostty tell then.
-    pub(crate) fn answers(self, cell_size: bool) -> String {
+    fn answers(self, cell_size: bool) -> String {
         match self {
             Recorded::Kitty => kitty_0_47_1(cell_size),
             Recorded::Ghostty => ghostty_1_1_3(cell_size),
@@ -176,7 +176,7 @@ impl Recorded {
 
     /// The environment of a process in this terminal: tmux's variables
     /// when it is behind tmux.
-    pub(crate) fn environment(self) -> crate::config::Environment {
+    fn environment(self) -> crate::config::Environment {
         let behind = self.tmux_pane().is_some();
         crate::config::Environment {
             tmux: behind.then(|| "/tmp/tmux-1000/default,1,0".into()),
@@ -218,7 +218,7 @@ impl Recorded {
 
     /// Runs a tmux command as the recording has it: the question about the
     /// client gets its answer, every other command succeeds.
-    pub(crate) fn tmux(self, args: &[&str]) -> Option<String> {
+    fn tmux(self, args: &[&str]) -> Option<String> {
         let pane = self.tmux_pane().expect("tmux is run only behind tmux");
         let display = args[0] == "display-message";
         Some(if display { pane } else { "" }.to_owned())

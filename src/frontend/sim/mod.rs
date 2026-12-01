@@ -35,6 +35,10 @@
 //! platform. What it does not do is what the terminal does: raw mode, the
 //! alternate screen, signals, programs that draw, and sending the probe.
 //! Those stay on a pseudo-terminal, in `tests/it/cli_tmux.rs` and the others.
+//! `tests/it/cli_pager.rs` keeps the pager tests that need a real process:
+//! the programs of diagrams, signals and Ctrl+C, `--doctor`, a named pipe,
+//! follow on the real clock, the timing of reads, and the mouse and
+//! leave-screen bytes; and, until G7.3.3, the reload's file stamps.
 //! [`Sim::terminal`] names a recorded terminal: its recorded answers go
 //! through `detect` as the probe's, and the capabilities are what it makes
 //! of them.
