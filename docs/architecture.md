@@ -1076,16 +1076,18 @@ the same holds.
 `src/main.rs` is the binary's entry point: some 200 lines, with the
 command line in `src/cli.rs`. It implements `Platform` for the process
 (`Real`), reads the command line and hands its options to the frontends in
-`src/frontend/`, which resolve the settings through the platform (`resolve.rs`), open
-files and standard input, have one route in which a single file is the
-special case of several, print documents, start the pager, and load the
-images and diagrams and reload files for the pager; and it calls
-`src/reports.rs` for `--doctor` and `--list-emojis`. It also makes the run's one `Fonts` with `load::fonts::system`, and the frontends reach it through `Platform::fonts`. The decisions made at
-start need no I/O, and they are in `src/session/plan.rs`. It is meant to
-stay as little as this. The settings, and so the configuration file, are
-read before the files are opened. Before the frontends moved, the files, and
-all of standard input, were read first; the order shows only when
-`KIRI_CONFIG` names standard input.
+`src/frontend/`, which resolve the settings through the platform
+(`resolve.rs`), open files and standard input, have one route in which a
+single file is the special case of several, print documents, start the
+pager, and load the images and diagrams and reload files for the pager; and
+it calls `src/reports.rs` for `--doctor` and `--list-emojis`. It also makes
+the run's one `Fonts` with `load::fonts::system`, and the frontends reach it
+through `Platform::fonts`. The decisions made at start need no I/O, and
+they are in `src/session/plan.rs`. It is meant to stay as little as this.
+The settings, and so the configuration file, are read before the files are
+opened. Before the frontends moved, the files, and all of standard input,
+were read first; the order shows only when `KIRI_CONFIG` names standard
+input.
 
 ## Builds
 
