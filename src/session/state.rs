@@ -1262,7 +1262,7 @@ impl State {
         ]
     }
 
-    /// Answers `f`: the next way of following the document, or nothing to
+    /// Answers `F`: the next way of following the document, or nothing to
     /// follow when there is no file to read again.
     fn cycle_follow(&mut self, run: &Run) {
         if !run.can_reload {

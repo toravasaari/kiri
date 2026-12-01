@@ -333,3 +333,13 @@ fn a_theme_that_is_a_pipe_is_not_read_again_when_the_configuration_file_changes(
     let (warnings, opened) = ran(sim, "/dev/stdin");
     assert_eq!((warnings, opened), (Vec::new(), 1));
 }
+
+#[test]
+fn pressing_f_does_not_resolve_the_theme_again() {
+    let sim = paged()
+        .file("/t.toml", "max_width = 60\n")
+        .write(500, "/t.toml", "max_width = 70\n")
+        .keys(3000, "F");
+    let (_, opened) = ran(sim, "/t.toml");
+    assert_eq!(opened, 2);
+}
