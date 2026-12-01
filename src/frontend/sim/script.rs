@@ -363,6 +363,15 @@ impl Sim {
             self.resolving.is_none() || self.changes.is_empty(),
             ".resolves and .settings are two ways to the settings of Sim::kiri"
         );
+        assert!(
+            self.resolving.is_none() || matches!(self.follow, Follow::Off),
+            ".resolves and .follow are two ways to the follow setting of Sim::kiri"
+        );
+        assert!(
+            self.resolving.is_none() || !self.reading_default,
+            ".resolves and .reading_by_default are two ways to the reading \
+             setting of Sim::kiri"
+        );
     }
 
     pub(super) fn go(self, files: &[&str], report: Option<&str>) -> Ran {

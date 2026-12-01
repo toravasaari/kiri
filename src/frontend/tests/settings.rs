@@ -9,7 +9,7 @@ use super::{long, paragraphs};
 use crate::config::{Environment, ImageMemory, Options, Origin, Setting};
 use crate::frontend::sim::{Ran, Sim, plain};
 use crate::images::{ImageError, Source};
-use crate::session::settings::{InitialLoad, Paging, Toc};
+use crate::session::settings::{Follow, FollowJump, InitialLoad, Paging, Toc};
 use crate::typeset::caps::Capabilities;
 
 /// What kiri tells when reading mode is asked for on a terminal that does
@@ -393,7 +393,30 @@ fn settings_that_the_script_makes_read_no_file() {
     let ran = Sim::new(40, 5)
         .file("long.md", &long())
         .settings(|settings| settings.paging = Paging::Never)
-        .kiri(&["long.md"]);
+        .kiri(&["long.md"])
+        .quiet();
+    // The change took effect: printed, not paged.
+    assert!(ran.frames().is_empty(), "not paged: {:?}", ran.out);
     let opened: Vec<&str> = ran.opened.iter().map(|(path, _)| path.as_str()).collect();
     assert_eq!(opened, ["long.md"], "{opened:?}");
+}
+
+#[test]
+#[should_panic(expected = ".resolves and .follow")]
+fn resolves_and_follow_are_two_ways_to_the_follow_setting() {
+    let _ = Sim::new(40, 5)
+        .file("long.md", &long())
+        .resolves(Options::default(), user())
+        .follow(Follow::On, FollowJump::First)
+        .kiri(&["long.md"]);
+}
+
+#[test]
+#[should_panic(expected = ".resolves and .reading_by_default")]
+fn resolves_and_reading_by_default_are_two_ways_to_the_reading_setting() {
+    let _ = Sim::new(40, 5)
+        .file("long.md", &long())
+        .resolves(Options::default(), user())
+        .reading_by_default()
+        .kiri(&["long.md"]);
 }
