@@ -368,12 +368,9 @@ impl Sim {
             ".terminal and .caps both name the terminal: use one"
         );
         assert!(
-            self.shown.is_none(),
-            ".show is for Sim::run: kiri takes its files as arguments"
-        );
-        assert!(
-            !self.reading,
-            ".reading is for Sim::run: the route always has a reading mode"
+            self.shown.is_none() && !self.reading,
+            ".show and .reading are for Sim::run: kiri takes its files as \
+             arguments and its route always has a reading mode"
         );
         let Sim {
             columns,
