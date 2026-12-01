@@ -238,6 +238,30 @@ fn a_reload_loads_an_image_file_again_only_when_its_look_changed() {
 }
 
 #[test]
+fn the_stamps_list_the_local_files_of_a_document_once_each_with_their_looks() {
+    let scratch = Scratch::new("pipeline-stamps-files");
+    write_png(&scratch.join("a.png"), 4, 2, 1000);
+    let text = "![a](a.png) ![again](./a.png) ![same](a.png) ![gone](gone.png)\n\n\
+        ![remote](https://example.com/r.png) ![data](data:image/png;base64,AAAA)\n";
+    let document = crate::typeset::parse::parse(text);
+    let parts = alone(&document, &scratch);
+    let stamps = Stamps::of(&parts, &disk);
+    let files = stamps.files(0);
+    // Two spellings of one file are two images and one file; a file that
+    // is not there is listed without a look, to be watched for; a remote
+    // image and a `data:` URL are not files at all.
+    let names: Vec<_> = files
+        .iter()
+        .filter_map(|(path, _)| path.file_name())
+        .collect();
+    assert_eq!(names, ["a.png", "gone.png"], "{files:?}");
+    assert_eq!(files[0].1, disk(&scratch.join("a.png")).ok());
+    assert_eq!(files[1].1, None);
+    // Another document's files are another list.
+    assert!(stamps.files(1).is_empty());
+}
+
+#[test]
 fn a_reload_of_another_document_keeps_the_stamps_of_the_base() {
     let scratch = Scratch::new("pipeline-stamps-views");
     write_png(&scratch.join("a.png"), 4, 2, 1000);

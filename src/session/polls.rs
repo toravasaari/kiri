@@ -5,8 +5,9 @@
 //! looking the same. The state engine keeps one entry for each watch
 //! ([`Polls`], keyed by [`Watched`]) and asks it what each look calls for
 //! ([`Polled`]); an entry goes when its watch leaves the list, as the loop's
-//! `Watcher` forgets a watch; a reread forgets the change seen, not what the
-//! status line told.
+//! `Watcher` forgets a watch. A reread of a document forgets the change seen
+//! of its source, not of an image's file, whose change is still to be
+//! read, and not what the status line told.
 
 use std::collections::HashMap;
 use std::time::Instant;
@@ -81,10 +82,37 @@ impl Polls {
         (self.seen).retain(|what, _| watches.iter().any(|watch| watch.what == *what));
     }
 
-    /// The source was read again: a change seen before is not one of the
-    /// new version. What the status line told of a file gone stays told.
+    /// What a look at the file of an image, `what`, calls for: as
+    /// [`Polls::poll`] has it, but a file that was there and is gone calls
+    /// for a reload, so that the image shows what a missing one shows, and
+    /// the status line is not told. A file never seen is not told either:
+    /// the image was missing when the document was read.
+    pub(crate) fn poll_image(&mut self, what: &Watched, change: Change, now: Instant) -> Polled {
+        let known = self.seen.contains_key(what);
+        match self.poll(what, change, now) {
+            Polled::Gone(_) if known => Polled::Reload,
+            Polled::Gone(_) => Polled::Nothing,
+            polled => polled,
+        }
+    }
+
+    /// The sources were read again: a change seen before is not one of the
+    /// new version. What the status line told of a file gone stays told, and
+    /// the changes seen of images' files stay: the reload takes in what it
+    /// sees of them and a look says whether more came.
     pub(crate) fn reread(&mut self) {
-        (self.seen.values_mut()).for_each(|entry| entry.changed = None);
+        (self.seen.iter_mut())
+            .filter(|(what, _)| matches!(what, Watched::Source(_)))
+            .for_each(|(_, entry)| entry.changed = None);
+    }
+
+    /// The change seen of `what` was taken in by a reload: it is not seen
+    /// again, so that a reload that could not read the document does not
+    /// start again at the next look.
+    pub(crate) fn taken_in(&mut self, what: &Watched) {
+        if let Some(entry) = self.seen.get_mut(what) {
+            entry.changed = None;
+        }
     }
 
     /// Forgets everything seen, as when the way of following changes.
@@ -146,6 +174,21 @@ mod tests {
         // forgotten, and a change is seen as for the first time.
         polls.keep(&session.watches(session.base().id(), true));
         assert_eq!(polls.poll(&a, look(1), later), Polled::Nothing);
+    }
+
+    #[test]
+    fn a_reread_keeps_what_was_seen_of_the_images_files_and_taken_in_forgets_it() {
+        let now = Instant::now();
+        let (_, [a, _]) = two();
+        let image = Watched::Image("a.png".into());
+        let mut polls = Polls::default();
+        polls.poll(&a, look(1), now);
+        polls.poll_image(&image, look(2), now);
+        polls.reread();
+        assert_eq!(polls.changed(&a), None);
+        assert!(polls.changed(&image).is_some());
+        polls.taken_in(&image);
+        assert_eq!(polls.changed(&image), None);
     }
 
     #[test]

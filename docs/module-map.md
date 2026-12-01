@@ -352,7 +352,7 @@ The images a document refers to, and what is loaded of them.
 | File | What it does |
 |---|---|
 | [`pipeline.rs`](../src/images/pipeline.rs) | The jobs that load the images of a run's documents, and the bringing of the images up to date for a reload. Tests: `tests.rs`. |
-| [`stamps.rs`](../src/images/stamps.rs) | When the files behind a document's images were last changed, so that a reload loads again an image whose file has. |
+| [`stamps.rs`](../src/images/stamps.rs) | How the files behind a document's images looked when they were loaded, so that a reload loads again an image whose file has changed. |
 
 ### [`src/load/`](../src/load/mod.rs)
 

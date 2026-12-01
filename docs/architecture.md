@@ -287,7 +287,11 @@ looks at it through `SourceFiles` once a poll's time is over since the last
 look, not on every turn: a key that comes before the poll's time is over, or
 a step of a fade, does not look at the file again. It reads the document
 again once a change still looks the same a poll's time after it was first
-seen, so that a file caught half written is not shown. The terminal itself,
+seen, so that a file caught half written is not shown. The local image files
+of a followed document are watched the same way: the pager's loop lists them
+beside the session's watches (`src/pager/watching.rs`, from the stamps the
+reload keeps), and a changed or removed one starts the same reload, which loads
+that image again. The terminal itself,
 the alternate screen, raw mode and reading keys from the controlling
 terminal, is opened in `src/term/screen.rs`.
 

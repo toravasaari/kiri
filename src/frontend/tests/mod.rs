@@ -13,6 +13,7 @@ mod adjusted;
 mod animations;
 mod close;
 mod follow;
+mod images_followed;
 mod loads;
 mod open;
 mod paging;

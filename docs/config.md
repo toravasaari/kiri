@@ -360,7 +360,10 @@ the status line says `F follow` after the position while following is on
 and `F auto` while it is auto. Following notices a change by the file's
 modification time and length, so on a filesystem that keeps the time only
 to the second, an edit within the same second that keeps the length waits
-for the next change. A document from standard input, or several files,
+for the next change. The pictures the document shows from files on your
+disk are watched the same way: when one changes or is removed, the document is
+read again and the picture shown anew. Pictures from the web and diagrams are
+not watched. A document from standard input, or several files,
 cannot be followed yet: with `-f`, `--fa`, `--follow on` or `--follow
 auto` the pager says `nothing to follow`, and with `KIRI_FOLLOW` or
 `follow` in the configuration file it says nothing.

@@ -19,7 +19,7 @@
 //! implement `SourceFiles`.
 
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use crate::images::{Images, Loads};
@@ -74,6 +74,17 @@ pub trait SourceFiles {
     ) -> (Option<Look>, Reloaded) {
         let _ = (path, input, document, images, loads, caps);
         (None, Reloaded::Failed("cannot be opened here".to_owned()))
+    }
+
+    /// The files behind the images of the document numbered `document`,
+    /// each once, with how it looked when its image was last loaded, `None`
+    /// when it could not be looked at: what a followed document's image
+    /// watches are made of. Only local files are listed, not remote
+    /// images, `data:` URLs or diagrams. A platform that keeps no stamps
+    /// lists none.
+    fn images(&self, document: usize) -> Vec<(PathBuf, Option<Look>)> {
+        let _ = document;
+        Vec::new()
     }
 
     /// The document numbered `document` is closed: whatever is kept of it

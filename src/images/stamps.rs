@@ -10,8 +10,8 @@ use crate::typeset::images::plan::shown_urls;
 use crate::typeset::images::url::local_file;
 
 /// The look of the file behind each image of the documents shown, when the
-/// image was last loaded, with the file's path: `None` for a file that could
-/// not be looked at. The caller passes how a file looks, as the closure
+/// image was last loaded, with the file's path: no look for a file that
+/// could not be looked at. The caller passes how a file looks, as the closure
 /// `look`. A file is taken for changed when its look, its modification
 /// time and its length, is not the one stamped. Images in the middle of
 /// text are stamped whatever the mode is, so that turning reading mode on
@@ -25,12 +25,7 @@ pub struct Stamps {
 
 /// What was seen of an image's file: where it is and how it looked, or
 /// nothing for a file that could not be looked at.
-type Stamp = Option<(PathBuf, Look)>;
-
-/// What the stamps compare: how the file looked.
-fn looked(stamp: &Stamp) -> Option<Look> {
-    stamp.as_ref().map(|(_, look)| *look)
-}
+type Stamp = (PathBuf, Option<Look>);
 
 impl Stamps {
     /// The stamps of the images that `parts` show, as `look` tells the
@@ -55,8 +50,8 @@ impl Stamps {
         let now = stamped(parts, look);
         let mut changed = Vec::new();
         for (key, stamp) in &now {
-            let before = self.by_key.get(key).map(looked);
-            if before != Some(looked(stamp)) {
+            let before = self.by_key.get(key).map(|(_, look)| look);
+            if before != Some(&stamp.1) {
                 changed.push((key.clone(), images.remove(key)));
             }
         }
@@ -65,6 +60,20 @@ impl Stamps {
             .retain(|key, _| !parts.iter().any(|part| part.number == key.document()));
         self.by_key.extend(now);
         changed
+    }
+
+    /// The files behind the images of the document numbered `document`,
+    /// each once, with how it looked when it was stamped: `None` for one
+    /// that could not be looked at.
+    pub fn files(&self, document: usize) -> Vec<(PathBuf, Option<Look>)> {
+        let mut files: Vec<(PathBuf, Option<Look>)> = Vec::new();
+        for (key, (path, look)) in &self.by_key {
+            if key.document() == document && !files.iter().any(|(seen, _)| seen == path) {
+                files.push((path.clone(), *look));
+            }
+        }
+        files.sort_by(|a, b| a.0.cmp(&b.0));
+        files
     }
 
     /// Forgets the stamps of the document numbered `document`, as its view
@@ -86,8 +95,9 @@ fn stamped(
             let Some(path) = local_file(url, part.base) else {
                 continue;
             };
-            let stamp = look(&path).ok().map(|look| (path, look));
-            stamps.insert(ImageKey::from(url).in_document(part.number), stamp);
+            let looked = look(&path).ok();
+            let key = ImageKey::from(url).in_document(part.number);
+            stamps.insert(key, (path, looked));
         }
     }
     stamps

@@ -472,17 +472,26 @@ fn input(pager: &mut Pager, bytes: &[u8], now: Instant) -> Vec<Effect> {
 /// moment ago, the debounce is left as it is.
 fn changed(pager: &mut Pager, looks: Vec<Looked>) -> Vec<Effect> {
     let (mut reload, mut gone) = (false, None);
+    let mut taken_in = Vec::new();
     for Looked { what, change } in looks {
+        let polls = &mut pager.state.polls;
         let polled = match what {
-            Watched::Source(_) => pager.state.polls.poll(&what, change, pager.now),
+            Watched::Source(_) => polls.poll(&what, change, pager.now),
+            Watched::Image(_) => polls.poll_image(&what, change, pager.now),
         };
         match polled {
             Polled::Nothing => {}
-            Polled::Reload => reload = true,
+            Polled::Reload => {
+                reload = true;
+                taken_in.push(what);
+            }
             Polled::Gone(why) => gone = gone.or(Some(why)),
         }
     }
     if reload {
+        for what in &taken_in {
+            pager.state.polls.taken_in(what);
+        }
         return finish(pager, vec![Effect::Reload]);
     }
     if let Some(why) = gone {
