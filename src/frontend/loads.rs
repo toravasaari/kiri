@@ -597,7 +597,9 @@ impl PlatformFiles<'_> {
         if crate::session::loading::images_wanted(self.settings.images, caps) {
             let parts = [part(&document, Some(path), number)];
             let loading = loading(self.context, self.settings, self.adjusted, caps);
-            reload_in_background(&parts, &loading, images, &mut self.stamps, loads);
+            let platform = self.context.platform;
+            let look = |path: &Path| platform.look(path);
+            reload_in_background(&parts, &loading, images, &mut self.stamps, &look, loads);
         }
         let reloaded = match warnings.is_empty() {
             true => Reloaded::Document(document),

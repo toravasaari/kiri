@@ -48,6 +48,13 @@ impl SimTerminal {
                 };
                 disk.files.insert(path, stored);
             }
+            Act::WriteKeepingTime(path, text) => {
+                let stored = disk
+                    .files
+                    .get_mut(&path)
+                    .unwrap_or_else(|| panic!("the script rewrites {path}, which is not there"));
+                stored.bytes = text.into_bytes();
+            }
             Act::Remove(path) => {
                 let removed = disk.files.remove(&path);
                 assert!(

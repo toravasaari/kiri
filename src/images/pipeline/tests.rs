@@ -3,6 +3,7 @@ use std::path::Path;
 use super::*;
 use crate::images::{Arrived, ImageError, Source};
 use crate::session::loading::Need;
+use crate::session::look::Look;
 use crate::testing::Scratch;
 use crate::typeset::fonts::Fonts;
 use crate::typeset::model::Document;
@@ -67,6 +68,15 @@ fn loaded(parts: &[Part<'_>], loading: &Loading) -> Images {
     images
 }
 
+/// How the file at `path` looks on the real disk, as the platform tells it.
+fn disk(path: &Path) -> Result<Look, String> {
+    let metadata = std::fs::metadata(path).map_err(|error| error.to_string())?;
+    Ok(Look {
+        modified: metadata.modified().ok(),
+        length: metadata.len(),
+    })
+}
+
 /// What the pager does for a reload: [`reload_in_background`] brings
 /// `images` up to date, and the loads then load what is missing.
 fn reconciled(
@@ -76,7 +86,7 @@ fn reconciled(
     stamps: &mut Stamps,
     loads: &mut Loads,
 ) {
-    reload_in_background(parts, loading, images, stamps, loads);
+    reload_in_background(parts, loading, images, stamps, &disk, loads);
     want(parts, loading, images, loads);
 }
 
@@ -194,7 +204,7 @@ fn a_reload_loads_an_image_file_again_only_when_its_modification_time_changed() 
     };
     let document = crate::typeset::parse::parse("![x](a.png)\n");
     let parts = alone(&document, &scratch);
-    let mut stamps = Stamps::of(&parts);
+    let mut stamps = Stamps::of(&parts, &disk);
     let mut images = loaded(&parts, &loading);
     assert_eq!(size_of(&images, "a.png"), (4, 2));
 
@@ -239,7 +249,7 @@ fn a_reload_of_another_document_keeps_the_stamps_of_the_base() {
         number: 3,
         ..alone(&other, &scratch)[0]
     }];
-    let mut stamps = Stamps::of(&base_parts);
+    let mut stamps = Stamps::of(&base_parts, &disk);
     let mut images = loaded(&base_parts, &loading);
     let mut loads = Loads::new();
     // A view is opened and the base comes back, its file as it was.
@@ -262,18 +272,21 @@ fn forgetting_a_document_takes_its_stamps_and_leaves_those_of_others() {
         ..alone(&document, &scratch)[0]
     };
     let (base, view) = ([numbered(0)], [numbered(3)]);
-    let mut stamps = Stamps::of(&base);
+    let mut stamps = Stamps::of(&base, &disk);
     let mut images = Images::new();
     let both = [numbered(0), numbered(3)];
-    stamps.refresh(&both, &mut images);
+    stamps.refresh(&both, &mut images, &disk);
     // Both are stamped, and nothing is new for either.
-    assert!(stamps.refresh(&both, &mut images).is_empty());
+    assert!(stamps.refresh(&both, &mut images, &disk).is_empty());
     stamps.forget(3);
     let keys = |changed: Vec<(ImageKey, _)>| -> Vec<usize> {
         changed.iter().map(|(key, _)| key.document()).collect()
     };
-    assert_eq!(keys(stamps.refresh(&base, &mut images)), [] as [usize; 0]);
-    assert_eq!(keys(stamps.refresh(&view, &mut images)), [3]);
+    assert_eq!(
+        keys(stamps.refresh(&base, &mut images, &disk)),
+        [] as [usize; 0]
+    );
+    assert_eq!(keys(stamps.refresh(&view, &mut images, &disk)), [3]);
 }
 
 #[test]
@@ -298,7 +311,7 @@ fn a_reload_in_reading_mode_loads_an_image_in_the_text_again_when_its_file_chang
         inline_images: true,
         ..alone(&document, &scratch)[0]
     }];
-    let mut stamps = Stamps::of(&parts);
+    let mut stamps = Stamps::of(&parts, &disk);
     let mut images = loaded(&parts, &loading);
     assert_eq!(size_of(&images, "a.png"), (4, 2));
 
@@ -339,7 +352,7 @@ fn a_reload_after_reading_mode_came_on_keeps_an_image_in_the_text_whose_file_did
     let document = crate::typeset::parse::parse("Words ![x](a.png) in a line.\n");
     // Opened as text, then `M` loads what reading mode shows in the text.
     let text = alone(&document, &scratch);
-    let mut stamps = Stamps::of(&text);
+    let mut stamps = Stamps::of(&text, &disk);
     let mut images = loaded(&text, &loading);
     let mut loads = Loads::new();
     want(&reading(&text), &loading, &images, &mut loads);
@@ -374,7 +387,7 @@ fn a_reload_loads_an_image_whose_file_was_missing_when_it_appears() {
     };
     let document = crate::typeset::parse::parse("![x](a.png)\n");
     let parts = alone(&document, &scratch);
-    let mut stamps = Stamps::of(&parts);
+    let mut stamps = Stamps::of(&parts, &disk);
     let mut images = loaded(&parts, &loading);
     assert!(matches!(images.get(&"a.png".into()), Some(Err(_))));
     write_png(&scratch.join("a.png"), 4, 2, 1000);
@@ -404,7 +417,7 @@ fn a_reload_keeps_an_image_that_has_no_file() {
     };
     let document = crate::typeset::parse::parse("![x](https://example.com/a.png)\n");
     let parts = alone(&document, Path::new(""));
-    let mut stamps = Stamps::of(&parts);
+    let mut stamps = Stamps::of(&parts, &disk);
     let mut images = Images::new();
     images.insert(
         "https://example.com/a.png",
@@ -442,7 +455,7 @@ fn a_reload_keeps_the_images_of_other_documents() {
         number: 3,
         ..alone(&document, Path::new(""))[0]
     }];
-    let mut stamps = Stamps::of(&parts);
+    let mut stamps = Stamps::of(&parts, &disk);
     let mut images = Images::new();
     let remote =
         |document: usize| ImageKey::from("https://example.com/a.png").in_document(document);
@@ -515,7 +528,7 @@ fn a_reload_loads_a_diagram_that_failed_again_and_an_image_file_that_failed_it_d
     let document =
         crate::typeset::parse::parse("![x](missing.png)\n\n```mermaid\nflowchart TD\n```\n");
     let parts = alone(&document, &scratch);
-    let mut stamps = Stamps::of(&parts);
+    let mut stamps = Stamps::of(&parts, &disk);
     let mut images = loaded(&parts, &loading);
     let diagram = ImageKey::rendered("mermaid", "flowchart TD\n")
         .with_look(loading.looks().diagram_look_loading());
@@ -603,7 +616,7 @@ fn a_reload_in_the_background_keeps_what_it_has_and_loads_the_rest() {
     };
     let before = crate::typeset::parse::parse("![x](a.png)\n");
     let parts = alone(&before, &scratch);
-    let mut stamps = Stamps::of(&parts);
+    let mut stamps = Stamps::of(&parts, &disk);
     let mut images = loaded(&parts, &loading);
     let document = crate::typeset::parse::parse("![x](a.png)\n\n```mermaid\none\n```\n");
     let parts = alone(&document, &scratch);
@@ -648,7 +661,8 @@ fn a_newer_reload_stops_the_loads_it_no_longer_wants_and_keeps_the_others() {
     };
     let both = crate::typeset::parse::parse("```mermaid\none\n```\n\n```mermaid\ntwo\n```\n");
     let parts = alone(&both, &scratch);
-    let (mut images, mut stamps, mut loads) = (Images::new(), Stamps::of(&parts), Loads::new());
+    let (mut images, mut stamps, mut loads) =
+        (Images::new(), Stamps::of(&parts, &disk), Loads::new());
     reconciled(&parts, &loading, &mut images, &mut stamps, &mut loads);
     assert_eq!(loads.progress(), Some((0, 2)));
     // Both programs run before the newer reload.
@@ -696,7 +710,8 @@ fn stopping_the_loads_ends_their_programs_before_it_returns() {
     };
     let document = crate::typeset::parse::parse("```mermaid\none\n```\n");
     let parts = alone(&document, &scratch);
-    let (mut images, mut stamps, mut loads) = (Images::new(), Stamps::of(&parts), Loads::new());
+    let (mut images, mut stamps, mut loads) =
+        (Images::new(), Stamps::of(&parts, &disk), Loads::new());
     reconciled(&parts, &loading, &mut images, &mut stamps, &mut loads);
     wait_for(&scratch.join("started"));
     let start = std::time::Instant::now();
@@ -727,7 +742,7 @@ fn a_reload_in_the_background_loads_a_changed_file_again_and_sets_the_old_image_
     };
     let before = crate::typeset::parse::parse("![x](a.png)\n\n![y](b.png)\n");
     let parts = alone(&before, &scratch);
-    let mut stamps = Stamps::of(&parts);
+    let mut stamps = Stamps::of(&parts, &disk);
     let mut images = loaded(&parts, &loading);
     write_png(&scratch.join("a.png"), 6, 3, 2000);
     let document = crate::typeset::parse::parse("![x](a.png)\n");
@@ -784,7 +799,8 @@ fn overlapping_reloads_run_no_more_programs_at_once_than_one_reload() {
     };
     let first = diagrams(&["a1", "a2", "a3", "a4"]);
     let parts = alone(&first, &scratch);
-    let (mut images, mut stamps, mut loads) = (Images::new(), Stamps::of(&parts), Loads::new());
+    let (mut images, mut stamps, mut loads) =
+        (Images::new(), Stamps::of(&parts, &disk), Loads::new());
     reconciled(&parts, &loading, &mut images, &mut stamps, &mut loads);
     wait_until(4);
     // Four more, while the first four, still wanted, are drawing.
@@ -1028,7 +1044,8 @@ fn a_reload_carries_on_a_load_under_way_of_an_image_still_shown_and_stops_the_re
     let loading = plain_loading(&env, &settings);
     let document = crate::typeset::parse::parse("![x](a.png)\n");
     let parts = alone(&document, &scratch);
-    let (mut images, mut stamps, mut loads) = (Images::new(), Stamps::of(&parts), Loads::new());
+    let (mut images, mut stamps, mut loads) =
+        (Images::new(), Stamps::of(&parts, &disk), Loads::new());
     let shown = loads.expect("a.png");
     let gone = loads.expect("gone.png");
     reconciled(&parts, &loading, &mut images, &mut stamps, &mut loads);
@@ -1055,7 +1072,7 @@ fn a_reload_starts_a_load_under_way_anew_when_its_file_changed_again() {
     let loading = plain_loading(&env, &settings);
     let document = crate::typeset::parse::parse("![x](a.png)\n");
     let parts = alone(&document, &scratch);
-    let mut stamps = Stamps::of(&parts);
+    let mut stamps = Stamps::of(&parts, &disk);
     let mut images = loaded(&parts, &loading);
     write_png(&scratch.join("a.png"), 6, 3, 2000);
     let mut loads = Loads::new();
@@ -1105,7 +1122,7 @@ fn a_reload_carries_on_a_load_under_way_of_an_image_it_holds() {
     let loading = plain_loading(&env, &settings);
     let document = crate::typeset::parse::parse("![x](a.png)\n");
     let parts = alone(&document, &scratch);
-    let mut stamps = Stamps::of(&parts);
+    let mut stamps = Stamps::of(&parts, &disk);
     let mut images = loaded(&parts, &loading);
     let mut loads = Loads::new();
     let under_way = loads.expect("a.png");

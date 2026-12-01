@@ -1892,6 +1892,9 @@ fn png(path: &std::path::Path, width: u32, time: std::time::SystemTime) {
     file.set_modified(time).unwrap();
 }
 
+// Stays on a pseudo-terminal although `src/frontend/tests/reload.rs` has a
+// twin: it is the only test that reaches the real platform's `look`, so it
+// is the one that fails if image files lose their modification time.
 #[test]
 fn a_reload_shows_an_image_whose_file_changed_and_keeps_the_others() {
     let long_ago = std::time::UNIX_EPOCH + Duration::from_secs(1000);
@@ -1928,38 +1931,6 @@ fn a_reload_shows_an_image_whose_file_changed_and_keeps_the_others() {
     assert!(seen.contains("[image: a]"), "{seen:?}");
     assert_eq!(seen.matches("\x1b_Ga=t,").count(), 1, "{seen:?}");
     assert!(seen.contains("\x1b_Ga=p,"), "{seen:?}");
-}
-
-#[test]
-fn a_reload_loads_an_image_it_adds_to_the_document() {
-    let long_ago = std::time::UNIX_EPOCH + Duration::from_secs(1000);
-    let prepare = |dir: &std::path::Path| {
-        png(&dir.join("a.png"), 16, long_ago);
-        std::fs::write(dir.join("images.md"), format!("![a](a.png)\n\n{}", long())).unwrap();
-    };
-    // The document gains an image that was not in it.
-    let change = |dir: &std::path::Path| {
-        png(&dir.join("c.png"), 32, long_ago);
-        let document = format!("![a](a.png)\n\n![c](c.png)\n\n{}", long());
-        std::fs::write(dir.join("images.md"), document).unwrap();
-        b"r" as &'static [u8]
-    };
-    let steps = [
-        Step {
-            frames: 1,
-            keys: &change,
-        },
-        // The frame that says it is reloading, the reload's, and the one
-        // where `c.png` came.
-        quit_after(4),
-    ];
-    let args = ["--mode", "kitty", "images.md"];
-    let (status, seen) = in_steps_with("pager-reload-adds-image", prepare, &args, &steps);
-    assert!(status.success());
-    // `a.png` stays as it was; `c.png` shows its alt text while it loads
-    // and is sent once it has come.
-    assert_eq!(sent_widths(&seen), ["s=20", "s=40"], "{seen:?}");
-    assert!(seen.contains("[image: c]"), "{seen:?}");
 }
 
 /// Writes `document` into the named pipe at `path` once a reader opens it,

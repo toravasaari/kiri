@@ -71,6 +71,9 @@ pub(super) enum Act {
     Keys(Vec<u8>),
     /// A file is written, which makes it newer.
     Write(String, String),
+    /// A file is written and keeps its modification time, as a tool that
+    /// sets the time back does.
+    WriteKeepingTime(String, String),
     /// A file is removed.
     Remove(String),
     /// A file is moved over another, as an editor saves.

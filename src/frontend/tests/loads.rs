@@ -340,9 +340,14 @@ fn forgetting_an_opened_document_takes_the_stamps_of_its_images() {
                 let content = Content::Document(&document);
                 crate::frontend::loads::parts_of_view(content, 3, vec![Some(path)])
             };
-            let stamped = files.stamps.refresh(&parts(), &mut images).len();
+            let platform = files.context.platform;
+            let look = |path: &Path| platform.look(path);
+            let stamped = files.stamps.refresh(&parts(), &mut images, &look).len();
             files.forget(3);
-            (stamped, files.stamps.refresh(&parts(), &mut images).len())
+            (
+                stamped,
+                files.stamps.refresh(&parts(), &mut images, &look).len(),
+            )
         });
     assert_eq!(
         changed,
