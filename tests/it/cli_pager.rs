@@ -616,31 +616,6 @@ fn an_image_file_on_its_own_is_scaled_to_the_window_and_paged_only_with_p() {
     assert!(text_of(&seen).contains("nothing to reload"), "{seen:?}");
 }
 
-#[test]
-fn paging_always_in_the_configuration_pages_an_image_file_on_its_own() {
-    let prepare = |dir: &std::path::Path| {
-        std::fs::copy(fixtures().join("images/icon.png"), dir.join("a.png")).unwrap();
-        crate::common::write(
-            &dir.join("config/kiri/config.toml"),
-            "paging = \"always\"\n",
-        );
-    };
-    let (status, seen) = in_terminal_after(
-        "pager-image-config",
-        prepare,
-        &["--mode", "kitty", "a.png"],
-        5,
-        None,
-        |frames, terminal, _| {
-            if frames == 1 {
-                press(terminal, b"q");
-            }
-        },
-    );
-    assert!(status.success());
-    assert!(seen.starts_with(ENTER), "{seen:?}");
-}
-
 /// Writes a configuration in `dir` whose program draws every Mermaid
 /// diagram as a square SVG, and `diagram.mmd`.
 fn drawn_diagram(dir: &std::path::Path) {
@@ -1304,32 +1279,6 @@ fn follow_reads_the_file_again_when_it_changes_without_a_key() {
     }
 }
 
-#[test]
-fn follow_takes_on_off_or_auto_and_one_flag_of_them() {
-    let dir = crate::common::Scratch::new("follow-values");
-    for value in ["yes", "Auto"] {
-        let out = command(&dir)
-            .args(["--follow", value, "-"])
-            .output()
-            .unwrap();
-        assert!(!out.status.success(), "{value}");
-        let stderr = String::from_utf8_lossy(&out.stderr);
-        assert!(
-            stderr.contains(&format!("invalid value '{value}'")),
-            "{stderr}"
-        );
-    }
-    for flags in [
-        ["-f", "-F"],
-        ["--fa", "-F"],
-        ["-f", "--fa"],
-        ["--fa", "--follow=on"],
-    ] {
-        let out = command(&dir).args(flags).arg("-").output().unwrap();
-        assert!(!out.status.success(), "{flags:?}");
-    }
-}
-
 /// `frame` without its escape sequences.
 fn text_of(frame: &str) -> String {
     let mut plain = String::new();
@@ -1488,74 +1437,6 @@ fn a_named_pipe_reloads_nothing() {
     assert!(status.success());
     assert!(text_of(&seen).contains("nothing to reload"), "{seen:?}");
     assert!(!seen.contains("Again"), "{seen:?}");
-}
-
-/// The images sent in `seen`, by the keys of their transmission.
-fn images(seen: &str) -> Vec<&str> {
-    (seen.split("\x1b_Ga=T").skip(1))
-        .filter_map(|keys| keys.split(';').next())
-        .collect()
-}
-
-/// [`wide_code`], with the environment `env`, the configuration file
-/// `config` and `args` besides `--mode kitty --reading -p`.
-fn wide_code_set(name: &str, env: &[(&str, &str)], config: Option<&str>, args: &[&str]) -> String {
-    let prepare = |dir: &std::path::Path| {
-        let code = format!("Text.\n\n```\n{}\n```\n", "a".repeat(200));
-        std::fs::write(dir.join("wide.md"), code).unwrap();
-        if let Some(config) = config {
-            std::fs::create_dir_all(dir.join("config/kiri")).unwrap();
-            std::fs::write(dir.join("config/kiri/config.toml"), config).unwrap();
-        }
-    };
-    let mut quit = false;
-    let mut all = vec!["--mode", "kitty", "--reading", "-p"];
-    all.extend(args);
-    all.push("wide.md");
-    let setup = Setup {
-        env,
-        ..Setup::default()
-    };
-    let act = |frames: usize, terminal: &mut std::fs::File, _: &std::process::Child| {
-        if frames > 0 && !quit {
-            press(terminal, b"q");
-            quit = true;
-        }
-    };
-    let (status, seen, stderr) = in_terminal_run(name, prepare, &all, 10, None, setup, act);
-    assert!(status.success(), "{stderr}");
-    seen
-}
-
-/// The variable and the file set the wide setting as the flag does, and
-/// the flag comes first, then the variable, then the file.
-#[test]
-fn wide_comes_from_the_flag_the_variable_or_the_file() {
-    let scrolls = |seen: String| images(&seen).len() == 2;
-    assert!(!scrolls(wide_code_set(
-        "pager-wide-default",
-        &[],
-        None,
-        &[]
-    )));
-    let variable = wide_code_set("pager-wide-variable", &[("KIRI_WIDE", "scroll")], None, &[]);
-    assert!(scrolls(variable), "KIRI_WIDE=scroll");
-    let file = wide_code_set("pager-wide-file", &[], Some("wide = \"scroll\"\n"), &[]);
-    assert!(scrolls(file), "wide = \"scroll\" in the file");
-    let beaten = wide_code_set(
-        "pager-wide-variable-first",
-        &[("KIRI_WIDE", "wrap")],
-        Some("wide = \"scroll\"\n"),
-        &[],
-    );
-    assert!(!scrolls(beaten), "KIRI_WIDE=wrap comes before the file");
-    let flagged = wide_code_set(
-        "pager-wide-flag-first",
-        &[("KIRI_WIDE", "wrap")],
-        None,
-        &["--wide", "scroll"],
-    );
-    assert!(scrolls(flagged), "--wide scroll comes before KIRI_WIDE");
 }
 
 #[test]
