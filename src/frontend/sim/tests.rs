@@ -213,3 +213,13 @@ fn a_recorded_terminal_on_a_pipe_gets_plain_text() {
     assert!(!ran.out.contains('\x1b'), "{:?}", ran.out);
     assert!(ran.out.contains("Title"), "{:?}", ran.out);
 }
+
+#[test]
+#[should_panic(expected = ".terminal and .caps both name the terminal")]
+fn a_recorded_terminal_and_caps_together_are_refused() {
+    let _ = Sim::new(40, 12)
+        .caps(Capabilities::kitty(40))
+        .terminal(crate::term::testing::Recorded::Kitty)
+        .file("doc.md", "A\n")
+        .kiri(&["doc.md"]);
+}

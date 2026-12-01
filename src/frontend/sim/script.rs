@@ -43,6 +43,8 @@ pub(crate) struct Sim {
     pub(super) caps: Capabilities,
     /// The recorded terminal that kiri probes, if one is named.
     pub(super) recorded: Option<Recorded>,
+    /// Whether [`Sim::caps`] was called.
+    pub(super) caps_given: bool,
     pub(super) follow: Follow,
     pub(super) jump: FollowJump,
     /// The file the pager shows, if it is a file.
@@ -91,6 +93,7 @@ impl Sim {
             rows,
             caps: Capabilities::ansi(columns),
             recorded: None,
+            caps_given: false,
             follow: Follow::Off,
             jump: FollowJump::First,
             shown: None,
@@ -116,6 +119,7 @@ impl Sim {
     /// On a terminal with `caps`.
     pub(crate) fn caps(mut self, caps: Capabilities) -> Self {
         self.caps = caps;
+        self.caps_given = true;
         self
     }
 
@@ -348,6 +352,10 @@ impl Sim {
             self.brings.is_empty() && self.inline.is_empty(),
             ".reload_brings and .inline_brings are for Sim::run: \
              kiri's route takes its loads from .loads"
+        );
+        assert!(
+            !(self.recorded.is_some() && self.caps_given),
+            ".terminal and .caps both name the terminal: use one"
         );
         assert!(
             self.shown.is_none(),
