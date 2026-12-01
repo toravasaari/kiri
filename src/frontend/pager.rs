@@ -26,7 +26,7 @@ use crate::session::animation::Pacing;
 use crate::session::loading::images_wanted;
 use crate::session::plan::{self, Load};
 use crate::session::settings::Paging;
-use crate::session::sources::{Session, SourceFile};
+use crate::session::sources::{Session, SettingsFile, SourceFile};
 use crate::term::WindowSize;
 use crate::typeset::caps::Capabilities;
 use crate::typeset::diagnostic::Diagnostic;
@@ -428,11 +428,10 @@ pub(super) fn page_files(
         toc_preview: settings.toc_preview,
         sticky_header: settings.sticky_header,
         settings: resolve.map(|resolve| {
-            let (platform, mut kept) = (context.platform, themes.clone());
-            let check = Box::new(move || {
+            let platform = context.platform;
+            let check = Box::new(move |kept: &[SettingsFile]| {
                 let (checked, theme) = checked(resolve, settings);
-                kept = theme_files(platform, theme.as_deref(), &kept);
-                (checked, kept.clone())
+                (checked, theme_files(platform, theme.as_deref(), kept))
             });
             SettingsCheck { check, themes }
         }),
