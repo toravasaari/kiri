@@ -287,7 +287,29 @@ looks at it through `SourceFiles` once a poll's time is over since the last
 look, not on every turn: a key that comes before the poll's time is over, or
 a step of a fade, does not look at the file again. It reads the document
 again once a change still looks the same a poll's time after it was first
-seen, so that a file caught half written is not shown. The terminal itself,
+seen, so that a file caught half written is not shown. The local image files
+of a followed document are watched the same way: the pager's loop lists them
+beside the session's watches (`src/pager/watching.rs`, from the stamps the
+reload keeps), and a changed or removed one starts the same reload, which loads
+that image again. The configuration file is watched whether or not anything is
+followed, once a second (`Watched::Settings`, from the path and look that the
+frontend gives the session when the file was a regular file or not there at
+the start). A change that a second look finds the same, a file that was not there
+and now is, or one that was there and is gone (an editor that saves by
+removing it and writing it anew is waited for, as a half-written file is),
+asks the loop to resolve the settings again with the
+resolver that the frontend keeps (`Effect::CheckSettings`); the frontend
+compares them key by key with the settings in effect, which are those the run
+started with, and `src/session/settings_change.rs` handles what differs by the
+class of each change: for now every class is told in the warning line, naming
+the keys and saying that they take effect when kiri is started again. The
+theme's files are watched the same way (`Watched::Theme`), listed by the
+pager's loop as the images are: the path the latest resolving gave the theme
+(`Resolved::theme_path`) and `theme.toml` of the configuration directory,
+each only when it is a regular file or not there. The resolver's answer
+carries the new list, so the watch follows the `theme` key; the theme loaded
+is compared with the one in effect, which is how a change in the file shows
+as the key `theme`. The terminal itself,
 the alternate screen, raw mode and reading keys from the controlling
 terminal, is opened in `src/term/screen.rs`.
 
@@ -750,12 +772,12 @@ A reload, `r` in the pager, loads only the images the document does not
 have yet: a diagram is kept by its key, which holds its source, so one
 that did not change is not drawn again, unless it failed to draw, such as
 for a time limit; and an image from a local file is loaded again when its
-modification time, which `src/images/stamps.rs` keeps, is not the one it
-was loaded at. Other images are kept as they are. What is loaded loads
-in the background, `src/load/loads.rs`, on threads of their own (`src/load/runner.rs`),
-with at most four programs drawing at once, also when reloads overlap;
-while four draw, an image file loads before the diagrams waiting for a
-program. Each load has a stop flag of its own, which `External` looks at;
+modification time or length, which `src/images/stamps.rs` keeps, is not
+the one it was loaded at. Other images are kept as they are. What is loaded
+loads in the background, `src/load/loads.rs`, on threads of their own
+(`src/load/runner.rs`), with at most four programs drawing at once, also
+when reloads overlap; while four draw, an image file loads before the
+diagrams waiting for a program. Each load has a stop flag of its own, which `External` looks at;
 a signal or `q` sets them all.
 
 `src/images/pipeline.rs` builds the renderers from the settings and the
@@ -1045,6 +1067,7 @@ the same holds.
 | key or action | an entry in `COMMANDS` in `src/session/commands.rs`, and the pager's answer to its action |
 | modal, or anything else over the document that takes keys before it | a `Card` in the deck in `src/session/deck.rs`, with its answers to keys, the pointer and Escape; never a field of `State` |
 | setting | its entry in `src/config/registry.rs`, which names its key, its owner, its effect and its medium, and the code of its owner |
+| what the pager does when a setting changes while it runs | `src/session/settings_change.rs`, by the effect class of the setting |
 | use of a file, the network or a program | no path yet, loading and sessions makes the platform's work runner, and the trust policy a `Policy`; until then `src/load/`, `src/frontend/loads.rs`, `src/images/pipeline.rs` or `src/diagrams/external.rs` |
 | block type or input format | the typesetting engine's registry of block types and formats, no path yet (today `src/typeset/model.rs`, `src/typeset/parse/` and `src/typeset/layout/`); in reading mode a module per block type in `src/typeset/reading/page/`, made by reading mode's block modules; the blocks without one yet, such as paragraphs, stay in `page.rs` |
 | diagram language | `src/typeset/diagrams/`: a file and one entry in `language.rs`; a program that draws it is run by the platform |
@@ -1057,6 +1080,7 @@ the same holds.
 | state that has to survive a reload | a place that `Align` (`src/typeset/align.rs`) aligns, kept with its version in a `Held` (`src/session/edition.rs`), and moved in `State::realign` |
 | panel, such as help or a file list | a document in the panel's look in `src/session/panels/`, a `Card` with its `Sheet` in `src/session/deck.rs`, laid out by the loop in `src/pager/layouts.rs` |
 | feature of the pager | a file of its own in `src/session/`, never a new branch in `src/pager/mod.rs` |
+| reading the settings or the theme at run time, or another file of the settings to watch | `src/frontend/resolve.rs`, through `Platform`; what they resolve to is in `src/config/` |
 | way to show the files given, such as a server | a file of its own in `src/frontend/`, as `pager.rs` and `print.rs` are, reaching the files, streams and terminal through `Platform`; never in `frontend/mod.rs` |
 | way to show an image block that the layout lays out in its own way | a kind of rendition in `src/typeset/rendition.rs`, with the terminals that show it and its place in an image's offers, and its branch in `src/typeset/layout/image_block.rs`; an image protocol is not one: its bytes go where a terminal feature's do |
 | grid of cells, as a table or front matter has it | `src/typeset/grid.rs`, built there from the document model for both layouts, never in one layout alone |
@@ -1071,17 +1095,20 @@ the same holds.
 
 `src/main.rs` is the binary's entry point: some 200 lines, with the
 command line in `src/cli.rs`. It implements `Platform` for the process
-(`Real`), reads the command line, resolves the
-settings and hands them to the frontends in `src/frontend/`, which open
-files and standard input, have one route in which a single file is the
-special case of several, print documents, start the pager, and load the
-images and diagrams and reload files for the pager; and it calls
-`src/reports.rs` for `--doctor` and `--list-emojis`. It also makes the run's one `Fonts` with `load::fonts::system`, and the frontends reach it through `Platform::fonts`. The decisions made at
-start need no I/O, and they are in `src/session/plan.rs`. It is meant to
-stay as little as this. The settings, and so the configuration file, are
-read before the files are opened. Before the frontends moved, the files, and
-all of standard input, were read first; the order shows only when
-`KIRI_CONFIG` names standard input.
+(`Real`), reads the command line and hands its options to the frontends in
+`src/frontend/`, which resolve the settings through the platform
+(`resolve.rs`), at the start and again when the configuration file changes
+while the pager is open, open files and standard input, have one route in which a
+single file is the special case of several, print documents, start the
+pager, and load the images and diagrams and reload files for the pager; and
+it calls `src/reports.rs` for `--doctor` and `--list-emojis`. It also makes
+the run's one `Fonts` with `load::fonts::system`, and the frontends reach it
+through `Platform::fonts`. The decisions made at start need no I/O, and
+they are in `src/session/plan.rs`. It is meant to stay as little as this.
+The settings, and so the configuration file, are read before the files are
+opened. Before the frontends moved, the files, and all of standard input,
+were read first; the order shows only when `KIRI_CONFIG` names standard
+input.
 
 ## Builds
 

@@ -19,11 +19,11 @@
 //! implement `SourceFiles`.
 
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use crate::images::{Images, Loads};
-use crate::session::look::{Change, Look};
+use crate::session::look::Look;
 use crate::session::sources::{Looked, Reread, Watch, Watched};
 use crate::typeset::caps::Capabilities;
 use crate::typeset::input::Input;
@@ -76,8 +76,19 @@ pub trait SourceFiles {
         (None, Reloaded::Failed("cannot be opened here".to_owned()))
     }
 
+    /// The files behind the images of the document numbered `document`,
+    /// each once, with how it looked when its image was last loaded, `None`
+    /// when it could not be looked at: what a followed document's image
+    /// watches are made of. Only local files are listed, not remote
+    /// images, `data:` URLs or diagrams. A platform that keeps no stamps
+    /// lists none.
+    fn images(&self, document: usize) -> Vec<(PathBuf, Option<Look>)> {
+        let _ = document;
+        Vec::new()
+    }
+
     /// The document numbered `document` is closed: whatever is kept of it
-    /// to tell a changed image file, such as the modification times of
+    /// to tell a changed image file, such as the looks of
     /// the files, goes.
     fn forget(&mut self, document: usize) {
         let _ = document;
@@ -106,9 +117,10 @@ impl Watcher {
     /// not looked at before, or looked at `every` ago or longer, and gives
     /// what each look found. Forgets the watches that are not in `watches`,
     /// so that one that comes back is looked at as one never looked at. The
-    /// loop asks only while the file is followed, so a watch it has not been
-    /// asked about for a while is not forgotten there: it comes back at the
-    /// end of the period of its last look.
+    /// loop asks on every quiet turn, also when nothing is watched, so a
+    /// watch that leaves the list, as a source's does when follow is turned
+    /// off, is forgotten on the next turn and looked at at once when it
+    /// returns.
     pub fn due(
         &mut self,
         watches: &[Watch],
@@ -122,10 +134,10 @@ impl Watcher {
             let due = (self.looked.get(&watch.what))
                 .is_none_or(|at| now.saturating_duration_since(*at) >= watch.every);
             if due {
-                self.looked.insert(watch.what, now);
-                let change = Change::between(watch.since, look(&watch.path));
+                self.looked.insert(watch.what.clone(), now);
+                let change = watch.change(look(&watch.path));
                 found.push(Looked {
-                    what: watch.what,
+                    what: watch.what.clone(),
                     change,
                 });
             }
@@ -140,6 +152,7 @@ mod tests {
     use std::time::Duration;
 
     use super::*;
+    use crate::session::look::Change;
     use crate::session::sources::{Session, SourceFile};
     use crate::typeset::input::Input;
 
@@ -244,9 +257,15 @@ mod tests {
         watcher.due(&watches[..1], start, finds_one(&mut calls));
         // `b.md` joins 60 ms later, and is due at once while `a.md` is not.
         let looked = watcher.due(&watches, start + ms(60), finds_one(&mut calls));
-        assert_eq!(looked.iter().map(|l| l.what).collect::<Vec<_>>(), [b]);
+        assert_eq!(
+            looked.iter().map(|l| l.what.clone()).collect::<Vec<_>>(),
+            [b]
+        );
         let looked = watcher.due(&watches, start + ms(100), finds_one(&mut calls));
-        assert_eq!(looked.iter().map(|l| l.what).collect::<Vec<_>>(), [a]);
+        assert_eq!(
+            looked.iter().map(|l| l.what.clone()).collect::<Vec<_>>(),
+            [a]
+        );
     }
 
     #[test]

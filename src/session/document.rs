@@ -3,9 +3,9 @@
 //! animations. What the views share, such as the message on the status
 //! line, stays in the state engine's `State`.
 //!
-//! The state is `DocumentState`, which also holds what the next layout keeps
-//! and the polls of its file. `State` holds the first document's as `base`,
-//! and the deck holds those of the views opened over it.
+//! The state is `DocumentState`, which also holds what the next layout keeps.
+//! `State` holds the first document's as `base`, and the deck holds those of
+//! the views opened over it.
 
 use std::borrow::Cow;
 use std::ops::Range;
@@ -19,15 +19,13 @@ use crate::session::files::Files;
 use crate::session::frame::{Layout, Shown};
 use crate::session::layers::{self, Highlights};
 use crate::session::links::{self, Links, Placed};
-use crate::session::look::{Change, Look};
 use crate::session::reveal::Seen;
 use crate::session::search::Search;
 use crate::session::sources::ViewId;
-use crate::session::state::POLL;
 use crate::session::view::Anchor;
 use crate::typeset::color::Rgb;
 use crate::typeset::compare::{self, Comparison};
-use crate::typeset::diagnostic::Diagnostic;
+use crate::typeset::diagnostic::{Code, Diagnostic};
 use crate::typeset::images::ImageKey;
 use crate::typeset::locate::{Map, Part};
 use crate::typeset::model::{Document, Hashes};
@@ -74,8 +72,6 @@ pub(crate) struct DocumentState {
     /// frame had it: the bar moves from here by the least that an event
     /// needs, and the wheel moves it freely.
     pub(crate) bar_first: usize,
-    /// What the polls of the document's file have seen.
-    pub(crate) polls: Polls,
     /// The lines of the change auto-follow went to, while they are
     /// tinted.
     pub(crate) changed: Option<Changed>,
@@ -105,51 +101,6 @@ pub(crate) struct DocumentState {
     /// The place that a view opened by going forward goes to in its first
     /// layout, taken then.
     pub(crate) arrive_at: Option<Anchor>,
-}
-
-/// What the polls of a document's file have seen while it is followed.
-#[derive(Debug, Default)]
-pub(crate) struct Polls {
-    /// How a change looked on the last poll, and when it was first seen
-    /// looking so. It is read once a poll at least [`POLL`] later finds it
-    /// looking the same, so that a file caught half written is not shown.
-    pub(crate) seen: Option<(Look, Instant)>,
-    /// Whether the document could not be looked at on the last poll, which
-    /// the status line told.
-    pub(crate) gone: bool,
-}
-
-impl Polls {
-    /// What `change`, found on a poll at `now`, calls for.
-    pub(crate) fn poll(&mut self, change: Change, now: Instant) -> Polled {
-        let gone = std::mem::replace(&mut self.gone, false);
-        match change {
-            Change::Unchanged => {
-                self.seen = None;
-                Polled::Nothing
-            }
-            Change::Changed(look) => match self.seen {
-                Some((seen, at)) if seen == look => {
-                    match now.saturating_duration_since(at) >= POLL {
-                        true => Polled::Reload,
-                        false => Polled::Nothing,
-                    }
-                }
-                _ => {
-                    self.seen = Some((look, now));
-                    Polled::Nothing
-                }
-            },
-            Change::Gone(why) => {
-                self.seen = None;
-                self.gone = true;
-                match gone {
-                    true => Polled::Nothing,
-                    false => Polled::Gone(why),
-                }
-            }
-        }
-    }
 }
 
 /// What the next layout keeps from the one before it.
@@ -236,15 +187,6 @@ pub(crate) struct Jump {
     pub(crate) around: bool,
 }
 
-/// What a poll of the document while it is followed calls for.
-#[derive(Debug, PartialEq, Eq)]
-pub(crate) enum Polled {
-    Nothing,
-    Reload,
-    /// The status line is to tell why the document cannot be looked at.
-    Gone(String),
-}
-
 impl DocumentState {
     /// The state of the document of `view`, with nothing done yet, as a
     /// document starts, whose images animate as `animation` does.
@@ -262,7 +204,6 @@ impl DocumentState {
             scrolled: None,
             bar_first: 0,
             preview: None,
-            polls: Polls::default(),
             changed: None,
             warnings: Vec::new(),
             notes: Vec::new(),
@@ -302,6 +243,31 @@ impl DocumentState {
         let before = self.warnings.len() + self.notes.len();
         self.warnings = warnings;
         self.warned(before, now);
+    }
+
+    /// Tells `warning` first at `now`, in place of the one before it that is
+    /// about the same subject, if there is one: a change of the settings
+    /// told again is not told twice.
+    pub(crate) fn warn_again(&mut self, warning: Diagnostic, now: Instant) {
+        let before = self.warnings.len() + self.notes.len();
+        let same =
+            |other: &Diagnostic| other.code == warning.code && other.subject == warning.subject;
+        self.warnings.retain(|other| !same(other));
+        self.warnings.insert(0, warning);
+        self.warned(before, now);
+    }
+
+    /// Takes the warning about `subject` with `code` back, as one that is no
+    /// longer true: a configuration file that was mended, or that was put back
+    /// as it was, is not told as changed or broken any more. Nothing happens
+    /// when there is none.
+    pub(crate) fn take_back(&mut self, code: Code, subject: &str, now: Instant) {
+        let before = self.warnings.len() + self.notes.len();
+        (self.warnings)
+            .retain(|other| !(other.code == code && other.subject.as_deref() == Some(subject)));
+        if self.warnings.len() + self.notes.len() != before {
+            self.warned(before, now);
+        }
     }
 
     /// Takes `notes`, which the last layout makes, in place of those of the
@@ -521,6 +487,54 @@ mod tests {
     }
 
     #[test]
+    fn a_warning_told_again_takes_the_place_of_the_one_about_the_same_subject() {
+        let (t0, t1) = (Instant::now(), Instant::now() + Duration::from_secs(5));
+        let mut state = State::new(SearchCase::Smart);
+        let document = state.document_mut();
+        let about = |text: &str| Diagnostic {
+            subject: Some("settings".to_owned()),
+            ..Diagnostic::new(Code::Config, text)
+        };
+        document.warn(vec![diagnostic("document")], t0);
+        document.warn_again(about("one"), t0);
+        // The first of the warnings, with the document's after it.
+        assert_eq!(
+            document.all_warnings(),
+            [about("one"), diagnostic("document")]
+        );
+        document.counted = None;
+        // Told again, it is the same count: no flash, but noticed anew.
+        document.warn_again(about("two"), t1);
+        assert_eq!(
+            document.all_warnings(),
+            [about("two"), diagnostic("document")]
+        );
+        assert_eq!(document.counted, None);
+        assert_eq!(document.noticed, Some(t1));
+    }
+
+    #[test]
+    fn a_warning_taken_back_leaves_the_others_and_flashes_the_count() {
+        let (t0, t1) = (Instant::now(), Instant::now() + Duration::from_secs(5));
+        let mut state = State::new(SearchCase::Smart);
+        let document = state.document_mut();
+        let about = Diagnostic {
+            subject: Some("settings".to_owned()),
+            ..Diagnostic::new(Code::Config, "one")
+        };
+        document.warn(vec![diagnostic("document")], t0);
+        document.warn_again(about, t0);
+        document.counted = None;
+        // None about another subject: nothing happens.
+        document.take_back(Code::Config, "theme", t1);
+        assert_eq!(document.all_warnings().len(), 2);
+        assert_eq!(document.counted, None);
+        document.take_back(Code::Config, "settings", t1);
+        assert_eq!(document.all_warnings(), [diagnostic("document")]);
+        assert_eq!(document.counted, Some(t1));
+    }
+
+    #[test]
     fn every_field_of_the_document_state_starts_as_the_state_did() {
         let document = DocumentState::new(ViewId::BASE, State::new(SearchCase::Smart).animator());
         assert_eq!(document.view, ViewId::BASE);
@@ -529,7 +543,6 @@ mod tests {
         assert!(document.links.selected.is_none());
         assert!(!document.bands_moved && !document.shown);
         assert!(document.jumped.is_none() && document.went.is_none());
-        assert!(document.polls.seen.is_none() && !document.polls.gone);
         assert!(document.changed.is_none());
         assert!(document.warnings.is_empty() && document.notes.is_empty());
         assert!(document.noticed.is_none() && document.counted.is_none());

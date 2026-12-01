@@ -2,7 +2,7 @@
 //! printed. They open the files and standard input, load the images and
 //! diagrams the documents want, and run the pager's loop on the terminal.
 //! The binary hands them what the command line asked for, `Asked`, and the
-//! settings it resolved, `Configured`.
+//! options, from which they resolve the settings through the platform.
 //!
 //! The frontends reach files, standard input and output, the environment,
 //! the terminal and the fonts (`fonts`) through the `Platform` trait, and
@@ -10,7 +10,7 @@
 //! (`interrupt`) and what a wait for loads waits with (`pause`, a `Pause`),
 //! each of the last three with a default for the process. `Failure` says
 //! why a run ends without doing what it was asked. `Screen` (in
-//! `pager.rs`), `Asked` and `Configured` (in `route.rs`) and what
+//! `pager.rs`), `Asked` (in `route.rs`) and what
 //! `main.rs` and `src/reports.rs` call, `show_files`, `show_document` and
 //! `shown`, are re-exported from the files that hold them. `main.rs`
 //! implements `Platform` for the process (`Real`); the simulated frontend,
@@ -26,7 +26,7 @@
 
 use std::fmt::Display;
 use std::io::{self, Read, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use crate::config::{Environment, Passthrough};
 use crate::images::Loads;
@@ -35,16 +35,19 @@ use crate::session::look::Look;
 use crate::term::{Interrupt, Mode, WindowSize};
 use crate::typeset::caps::Capabilities;
 
+mod adjusted;
 mod given;
 mod loads;
 mod open;
 mod pager;
 mod print;
+mod resolve;
 mod route;
 
 pub use loads::Pause;
 pub use pager::{Callback, Screen};
-pub use route::{Asked, Configured, show_document, show_files, shown};
+pub use resolve::{reader, show_files};
+pub use route::{Asked, show_document, shown};
 
 /// What the frontends reach of the world outside kiri: files, standard
 /// input and output, the environment and the terminal. The binary
@@ -62,6 +65,9 @@ pub trait Platform {
     fn look(&self, path: &Path) -> Result<Look, String>;
     /// The file at `path`, opened for reading from its start.
     fn open(&self, path: &Path) -> io::Result<Box<dyn Read>>;
+    /// The entries of the directory at `path`, as paths. Only an error
+    /// message that names what is there uses it.
+    fn list_dir(&self, path: &Path) -> io::Result<Vec<PathBuf>>;
 
     // Standard streams
     /// Standard input.

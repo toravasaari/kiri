@@ -28,8 +28,10 @@
 //! reading mode turns on or off, or the cells change. `Origin::want` gives
 //! them to `Loads::want` after each layout, in the order `loading::wanted`
 //! and `loading::nearest` say, and at each poll to tell the order again.
-//! `carry` answers `Effect::PollWatches` by asking the session for its
-//! watches and the `Watcher` in `Origin` for the looks that are due.
+//! `carry` answers `Effect::PollWatches` with `watching::poll`, which asks
+//! the session, the `SourceFiles` and the theme's files for their watches
+//! and the `Watcher` in `Origin` for the looks due, and `Effect::CheckSettings`
+//! with `watching::check_settings`, which resolves the settings again.
 //!
 //! `Effect::Reload` ends a layout: `Driver::round` builds the `Reread` job
 //! from the session and `Tools::reread` runs it at once through
@@ -145,6 +147,9 @@ pub struct Options<'a> {
     /// The most bytes of images the terminal may hold, as the encoder's
     /// budget counts them, from the reader's `image_memory` setting.
     pub image_memory: usize,
+    /// Resolves the settings again; `None` when the settings are not
+    /// watched.
+    pub settings: Option<SettingsCheck<'a>>,
 }
 
 /// What a planner plans for: the content of a view, the number the keys
@@ -182,6 +187,7 @@ impl Options<'_> {
             toc_preview: false,
             sticky_header: false,
             image_memory: DEFAULT_IMAGE_MEMORY_MB as usize * MEGABYTE,
+            settings: None,
         }
     }
 }
@@ -685,6 +691,8 @@ struct Origin<'r, 'l> {
     watcher: Watcher,
     /// What gives the jobs of the images the shown content wants.
     planner: Option<Planner<'r>>,
+    /// What resolves the settings again, when they are watched.
+    settings: Option<SettingsCheck<'r>>,
     /// Those jobs, in the order of the documents: the images that are
     /// loading or held, and no others.
     planned: Vec<Job>,
@@ -850,13 +858,8 @@ fn carry(
             let bytes = terminal.read(pager.wait(writer.has_bands()))?;
             return Ok(Some(Msg::Input(bytes, terminal.now())));
         }
-        Effect::PollWatches => {
-            let view = pager.state.document().view;
-            let watches = session.watches(view, pager.state.follow.on());
-            let files = source.files.as_deref_mut().expect("files to poll");
-            let looks = (source.watcher).due(&watches, pager.now(), |path| files.look(path));
-            return Ok(Some(Msg::Changed(looks)));
-        }
+        Effect::PollWatches => return Ok(Some(watching::poll(pager, source, session))),
+        Effect::CheckSettings => return Ok(Some(watching::check_settings(source))),
         Effect::PollLoads => {
             // Held or loading, whatever is planned: only the order moves.
             if !source.loads.is_empty() {
@@ -927,3 +930,5 @@ mod idle;
 mod layouts;
 #[cfg(test)]
 mod tests;
+mod watching;
+pub use watching::SettingsCheck;

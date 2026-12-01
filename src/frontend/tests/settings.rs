@@ -6,10 +6,10 @@
 use std::time::Duration;
 
 use super::{long, paragraphs};
-use crate::config::ImageMemory;
+use crate::config::{Environment, ImageMemory, Options, Origin, Setting};
 use crate::frontend::sim::{Ran, Sim, plain};
 use crate::images::{ImageError, Source};
-use crate::session::settings::{InitialLoad, Paging, Toc};
+use crate::session::settings::{Follow, FollowJump, InitialLoad, Paging, Toc};
 use crate::typeset::caps::Capabilities;
 
 /// What kiri tells when reading mode is asked for on a terminal that does
@@ -310,4 +310,113 @@ fn the_image_memory_setting_is_the_budget_the_pager_keeps_images_within() {
         !let_go_while_reading(&default),
         "let go while reading, with the default"
     );
+}
+
+/// The environment of a user whose configuration file is `/c.toml` and whose
+/// configuration directory, with its themes, is `/h/.config/kiri`.
+fn user() -> Environment {
+    Environment {
+        home: Some("/h".into()),
+        kiri_config: Some("/c.toml".into()),
+        ..Environment::default()
+    }
+}
+
+#[test]
+fn the_configuration_file_is_read_through_the_platform_before_the_files() {
+    let ran = Sim::new(40, 5)
+        .file("/c.toml", "paging = \"never\"\n")
+        .file("long.md", &long())
+        .resolves(Options::default(), user())
+        .kiri(&["long.md"])
+        .quiet();
+    assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
+    // The file says never: printed, not paged.
+    assert!(ran.frames().is_empty(), "not paged: {:?}", ran.out);
+    assert!(plain(&ran.out).contains("Line 10"), "{:?}", ran.out);
+    let opened: Vec<&str> = ran.opened.iter().map(|(path, _)| path.as_str()).collect();
+    assert_eq!(opened.first(), Some(&"/c.toml"), "{opened:?}");
+    assert!(opened.contains(&"long.md"), "{opened:?}");
+}
+
+#[test]
+fn the_options_win_over_the_configuration_file() {
+    let options = Options {
+        paging: Some(Setting::new(Paging::Always, Origin::Flag("--paging"))),
+        ..Options::default()
+    };
+    let ran = Sim::new(40, 5)
+        .file("/c.toml", "paging = \"never\"\n")
+        .file("long.md", &long())
+        .resolves(options, user())
+        .keys(10, "q")
+        .kiri(&["long.md"])
+        .quiet();
+    assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
+    assert!(!ran.frames().is_empty(), "paged: {:?}", ran.out);
+}
+
+#[test]
+fn a_theme_the_file_names_that_is_not_there_lists_the_themes_on_the_disk() {
+    let ran = Sim::new(40, 5)
+        .file("/c.toml", "theme = \"minee\"\n")
+        .file("/h/.config/kiri/themes/mine.toml", "")
+        .file("long.md", &long())
+        .resolves(Options::default(), user())
+        .kiri(&["long.md"]);
+    assert!(matches!(ran.result, Some(Err(_))), "{:?}", ran.result);
+    assert!(
+        ran.err
+            .contains("theme `minee` is not one of the themes: dark, light, mine"),
+        "{:?}",
+        ran.err
+    );
+    assert!(ran.out.is_empty(), "no document shown: {:?}", ran.out);
+}
+
+#[test]
+fn a_configuration_file_that_is_named_and_not_there_is_told() {
+    let ran = Sim::new(40, 5)
+        .file("long.md", &long())
+        .resolves(Options::default(), user())
+        .kiri(&["long.md"]);
+    assert!(matches!(ran.result, Some(Err(_))), "{:?}", ran.result);
+    assert!(
+        ran.err.contains("/c.toml: No such file or directory"),
+        "{:?}",
+        ran.err
+    );
+}
+
+#[test]
+fn settings_that_the_script_makes_read_no_file() {
+    let ran = Sim::new(40, 5)
+        .file("long.md", &long())
+        .settings(|settings| settings.paging = Paging::Never)
+        .kiri(&["long.md"])
+        .quiet();
+    // The change took effect: printed, not paged.
+    assert!(ran.frames().is_empty(), "not paged: {:?}", ran.out);
+    let opened: Vec<&str> = ran.opened.iter().map(|(path, _)| path.as_str()).collect();
+    assert_eq!(opened, ["long.md"], "{opened:?}");
+}
+
+#[test]
+#[should_panic(expected = ".resolves and .follow")]
+fn resolves_and_follow_are_two_ways_to_the_follow_setting() {
+    let _ = Sim::new(40, 5)
+        .file("long.md", &long())
+        .resolves(Options::default(), user())
+        .follow(Follow::On, FollowJump::First)
+        .kiri(&["long.md"]);
+}
+
+#[test]
+#[should_panic(expected = ".resolves and .reading_by_default")]
+fn resolves_and_reading_by_default_are_two_ways_to_the_reading_setting() {
+    let _ = Sim::new(40, 5)
+        .file("long.md", &long())
+        .resolves(Options::default(), user())
+        .reading_by_default()
+        .kiri(&["long.md"]);
 }

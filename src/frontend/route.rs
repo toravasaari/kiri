@@ -5,11 +5,14 @@
 //! special case of several, with no header, with reloading, following and
 //! the warnings that name no file.
 //!
-//! `show_files` is the route; `show_given` chooses between the pager and
-//! print, and `Context`, `Run` and `Show` carry what they need. `Asked` is
-//! what the command line asks for, and `Configured` the settings as
-//! `main.rs` resolved them, with whether reading mode was named, on or off,
-//! which decides whether it is told when it cannot be shown.
+//! `show_resolved` is the route, given the settings as `resolve.rs`
+//! resolved them, `Resolved`, with whether reading mode was named, on or
+//! off, which decides whether it is told when it cannot be shown, and the
+//! resolver that resolves them again; `show_given` chooses between the
+//! pager and print, and `Context`, `Run` and `Show` carry what they need.
+//! `Asked` is what the command line asks for. What the files make of
+//! `paging`, `diagrams` and `reading` is `Adjusted`, which `Run` and `Show`
+//! carry beside the settings.
 //! `show_document` shows a report that kiri writes itself, through the same
 //! route as a file. The file a lone document was read from goes to the
 //! session with how it looked, and with the stamps of its images, taken
@@ -25,11 +28,11 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
-use crate::config::Settings;
+use crate::config::{Resolved, Settings};
 use crate::images::Stamps;
 use crate::session::plan::{self, Route};
 use crate::session::settings::{Follow, Paging};
-use crate::session::sources::SourceFile;
+use crate::session::sources::{SettingsFile, SourceFile};
 use crate::typeset::caps::Capabilities;
 use crate::typeset::diagnostic::Diagnostic;
 use crate::typeset::input::Input;
@@ -38,6 +41,7 @@ use crate::typeset::model::Document;
 use crate::typeset::reading::engine::Reading;
 use crate::typeset::reading::page::Wide;
 
+use super::adjusted::Adjusted;
 use super::given::{Drawn, Given, Shown, drawn, given_from, load_given, measured, read_whole};
 use super::loads::{Guard, part};
 use super::open::{Content, STDIN, open};
@@ -55,31 +59,44 @@ pub struct Asked<'a> {
     pub follow: Follow,
 }
 
-/// The settings, as the binary resolved them from the command line, the
-/// environment and the configuration file.
-pub struct Configured {
-    /// Warnings about them.
-    pub warnings: Vec<Diagnostic>,
-    /// The settings; or why the configuration file could not be read,
-    /// with the settings without it.
-    pub settings: Result<Settings, (String, Settings)>,
-    /// Whether reading mode was named, with `--reading` or `--no-reading`,
-    /// `KIRI_READING` or the configuration file, on or off, and not left
-    /// to the default. It is told that it cannot be shown only when it is
-    /// named and on.
-    pub reading_named: bool,
+/// What resolves the settings again, as the run resolved them at its start,
+/// and the configuration file that is watched for a change.
+pub(super) struct Resolver<'a> {
+    pub(super) resolve: &'a dyn Fn() -> Resolved,
+    /// The configuration file, when it may be read again: how it looked
+    /// before it was read.
+    pub(super) file: Option<SettingsFile>,
+    /// The files of the theme that the first resolving gave, which are
+    /// watched too.
+    pub(super) themes: Vec<SettingsFile>,
 }
 
-/// Shows the files that `route` names: one file, the README of a directory,
-/// standard input, or several files, one after another, each under a header
-/// that names it. A file that cannot be shown is told about at its place
-/// among the others, which are still shown; kiri then fails. One file has
-/// no header, and the pager reads it again when it changes.
-pub fn show_files(
+impl<'a> Resolver<'a> {
+    /// A resolver with no file of the settings to watch, for the simulated
+    /// frontend.
+    #[cfg(test)]
+    pub(super) fn unwatched(resolve: &'a dyn Fn() -> Resolved) -> Self {
+        Resolver {
+            resolve,
+            file: None,
+            themes: Vec::new(),
+        }
+    }
+}
+
+/// Shows the files that `route` names with the settings `resolved`: one
+/// file, the README of a directory, standard input, or several files, one
+/// after another, each under a header that names it. A file that cannot be
+/// shown is told about at its place among the others, which are still
+/// shown; kiri then fails. One file has no header, and the pager reads it
+/// again when it changes. `resolver` resolves the settings again, `None`
+/// when they are not to be watched.
+pub(super) fn show_resolved(
     platform: &dyn Platform,
     asked: &Asked,
     route: Route,
-    configured: Configured,
+    resolved: Resolved,
+    resolver: Option<Resolver>,
 ) -> Result<(), Failure> {
     let lone = route.is_alone();
     let paths: Vec<Option<&Path>> = match route {
@@ -118,24 +135,23 @@ pub fn show_files(
         text: shown().any(|file| file.input == Input::Text),
         plain: shown().all(|file| matches!(file.input, Input::Text | Input::Table(_))),
     };
-    let Configured {
+    let Resolved {
         warnings,
         settings,
         reading_named,
-    } = configured;
+        theme_path: _,
+    } = resolved;
     // A broken configuration file does not stop images; the documents are
     // not shown without it.
-    let (documents, mut settings, broken) = match settings {
+    let (documents, settings, broken) = match settings {
         Ok(settings) => (true, settings, None),
         Err((error, without)) => (false, without, Some(error)),
     };
-    settings.paging = plan::paging(settings.paging, &files, settings.follow);
-    settings.diagrams = plan::diagrams(settings.diagrams, &files);
-    settings.reading = plan::reading_for(settings.reading, reading_named, &files);
-    let context = Context::new(platform, asked.follow, reading_named, &settings);
+    let adjusted = Adjusted::for_files(&settings, &files, reading_named);
+    let context = Context::new(platform, asked.follow, reading_named, &settings, adjusted);
     let caps = platform.capabilities(context.mode, context.width, settings.passthrough);
     let caps = plan::on_page(caps, settings.paper);
-    let opens = plan::opens_surely(settings.paging, platform.stdout_is_terminal(), &caps);
+    let opens = plan::opens_surely(adjusted.paging, platform.stdout_is_terminal(), &caps);
     if plan::tells_warnings(&files, opens) {
         for warning in &warnings {
             tell(platform, warning);
@@ -148,11 +164,13 @@ pub fn show_files(
     let run = Run {
         context: &context,
         settings,
+        adjusted,
         caps,
         documents,
         lone,
         reading: true,
         failed: &failed,
+        resolver,
     };
     let given = (opened.into_iter())
         .filter_map(|opened| match opened {
@@ -166,8 +184,11 @@ pub fn show_files(
 /// What shows the files, as `show_files` decides it.
 pub(super) struct Run<'a> {
     pub(super) context: &'a Context<'a>,
-    /// With the paging for these files.
+    /// The settings as they were resolved. Whatever reads `paging`,
+    /// `diagrams` or `reading` reads `adjusted`, not these.
     pub(super) settings: Settings,
+    /// What the settings come to for these files.
+    pub(super) adjusted: Adjusted,
     /// For the terminal, with the paper that was asked for.
     pub(super) caps: Capabilities,
     /// Whether documents are shown: the configuration file could be read.
@@ -178,6 +199,9 @@ pub(super) struct Run<'a> {
     pub(super) reading: bool,
     /// A file that cannot be shown is noted here, and kiri then fails.
     pub(super) failed: &'a Cell<bool>,
+    /// Resolves the settings again; `None` for a report, which does not
+    /// watch them.
+    pub(super) resolver: Option<Resolver<'a>>,
 }
 
 /// How the files are shown, once their paging is set.
@@ -185,6 +209,7 @@ pub(super) struct Run<'a> {
 pub(super) struct Show<'a> {
     pub(super) context: &'a Context<'a>,
     pub(super) settings: &'a Settings,
+    pub(super) adjusted: Adjusted,
     pub(super) lone: bool,
     pub(super) failed: &'a Cell<bool>,
 }
@@ -195,6 +220,7 @@ pub(super) fn show_given(run: Run, mut given: Vec<Given>) -> Result<(), Failure>
     let Run {
         context,
         settings,
+        adjusted,
         caps,
         lone,
         reading,
@@ -202,8 +228,8 @@ pub(super) fn show_given(run: Run, mut given: Vec<Given>) -> Result<(), Failure>
         ..
     } = run;
     let terminal = context.platform.stdout_is_terminal() && caps.styling;
-    let paged = terminal && settings.paging != Paging::Never;
-    let opens = plan::opens_surely(settings.paging, terminal, &caps);
+    let paged = terminal && adjusted.paging != Paging::Never;
+    let opens = plan::opens_surely(adjusted.paging, terminal, &caps);
     // In the pager the files are one stream, which needs their images. They
     // are read now where the pager surely opens, and for a file on its own,
     // which has no length to decide by and is printed as it is read, an
@@ -233,9 +259,11 @@ pub(super) fn show_given(run: Run, mut given: Vec<Given>) -> Result<(), Failure>
     }
     // Before the images are read, so that a file changed meanwhile counts
     // as changed.
-    let file = (given.first().filter(|_| lone)).and_then(source_file);
+    let stamped = crate::session::loading::images_wanted(settings.images, &caps);
+    let file = (given.first().filter(|_| lone))
+        .and_then(|given| source_file(given, context.platform, stamped));
     // The documents' images load once the pager has opened.
-    let later = paged && plan::may_load_later(settings.paging, settings.images, terminal, &caps);
+    let later = paged && plan::may_load_later(adjusted.paging, settings.images, terminal, &caps);
     // Who catches the signals until the pager's screen does: the one guard
     // of the run, which lives on to the end when the files are printed.
     let mut guard = Guard::default();
@@ -244,9 +272,12 @@ pub(super) fn show_given(run: Run, mut given: Vec<Given>) -> Result<(), Failure>
         true => caps.clone(),
         false => plan::printing_still(caps.clone()),
     };
-    let mut images = load_given(context, &given, &settings, &load_caps, !later, &mut guard)?;
+    let mut images = load_given(
+        context, &given, &settings, adjusted, &load_caps, !later, &mut guard,
+    )?;
     for (number, file) in given.iter_mut().enumerate() {
-        file.drawn = self::drawn(number, file, &mut images, &settings, &caps, &context.fonts);
+        let fonts = &context.fonts;
+        file.drawn = self::drawn(number, file, &mut images, &settings, adjusted, &caps, fonts);
     }
     // Only the shape of what is shown decides this, so it stays a mapping.
     // An image file is bare unread, as when it is printed, and read whole,
@@ -285,6 +316,7 @@ pub(super) fn show_given(run: Run, mut given: Vec<Given>) -> Result<(), Failure>
     let show = Show {
         context,
         settings: &settings,
+        adjusted,
         lone,
         failed,
     };
@@ -294,6 +326,7 @@ pub(super) fn show_given(run: Run, mut given: Vec<Given>) -> Result<(), Failure>
             reading_warning,
             file,
             guard,
+            resolver: run.resolver,
         };
         page_files(&show, given, &mut inputs, opening)?;
     } else {
@@ -307,13 +340,24 @@ pub(super) fn show_given(run: Run, mut given: Vec<Given>) -> Result<(), Failure>
 
 /// The file `given` is read from, when it is a document alone read from a
 /// regular file, with how the file looked when it was read, which the
-/// session has to read it again; with its images' stamps, taken now.
-pub(super) fn source_file(given: &Given) -> Option<(SourceFile, Stamps)> {
+/// session has to read it again; with its images' stamps, taken now when
+/// `stamped`, which is when the run shows images: with none shown there is
+/// nothing to load again, and no stamp to move.
+pub(super) fn source_file(
+    given: &Given,
+    platform: &dyn Platform,
+    stamped: bool,
+) -> Option<(SourceFile, Stamps)> {
     let (input, look) = given.reload?;
     let (Shown::Document { document, .. }, Some(path)) = (&given.shown, given.file.clone()) else {
         return None;
     };
-    let stamps = Stamps::of(&[part(document, Some(&path), 0)]);
+    let stamps = match stamped {
+        true => Stamps::of(&[part(document, Some(&path), 0)], &|path| {
+            platform.look(path)
+        }),
+        false => Stamps::default(),
+    };
     Some((SourceFile { path, input, look }, stamps))
 }
 
@@ -393,6 +437,7 @@ impl<'a> Context<'a> {
         follow: Follow,
         reading_named: bool,
         settings: &Settings,
+        adjusted: Adjusted,
     ) -> Self {
         Context {
             platform,
@@ -400,7 +445,7 @@ impl<'a> Context<'a> {
             width: settings.width,
             max_file_size: settings.max_image_size.0 * crate::images::MB,
             follow,
-            reading: settings.reading,
+            reading: adjusted.reading,
             reading_named,
             wide: settings.wide,
             snap: settings.snap_to_rows,
@@ -429,33 +474,37 @@ impl<'a> Context<'a> {
 /// Shows `document`, called `name`, as a report that kiri writes itself
 /// is shown, not a file: on its own, with nothing to read again. It starts
 /// in reading mode only when `reading_named` and the setting is on.
+#[expect(clippy::too_many_arguments)]
 pub fn show_document(
     platform: &dyn Platform,
     follow: Follow,
     reading_named: bool,
     name: &str,
     document: Document,
-    mut settings: Settings,
+    settings: Settings,
+    paging: Paging,
     caps: Capabilities,
 ) -> Result<(), Failure> {
     // A report is text to copy from: reading mode only when it was asked
     // for by name; `M` in the pager still turns it on.
-    settings.reading &= reading_named;
+    let adjusted = Adjusted::for_report(&settings, paging, reading_named);
     let shown = Shown::Document {
         document,
         images: true,
     };
     let given = Given::new(name.to_owned(), PathBuf::from(name), shown);
-    let context = Context::new(platform, follow, reading_named, &settings);
+    let context = Context::new(platform, follow, reading_named, &settings, adjusted);
     let failed = Cell::new(false);
     let run = Run {
         context: &context,
         caps: plan::on_page(caps, settings.paper),
         settings,
+        adjusted,
         documents: true,
         lone: true,
         reading: false,
         failed: &failed,
+        resolver: None,
     };
     show_given(run, vec![given])
 }

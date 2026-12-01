@@ -121,3 +121,76 @@ fn a_terminal_gets_the_list_in_reading_mode_when_it_is_named() {
     let output = in_terminal(&["--reading"], |seen| seen.contains(GRAPHICS));
     assert!(output.contains(GRAPHICS), "no image: {output:.300?}");
 }
+
+/// The alternate screen, which the pager draws on.
+const ENTER: &str = "\x1b[?1049h";
+
+/// `kiri --list-emojis` with `args` in a terminal of 40 × 5 cells that
+/// keys can be typed on, as `--doctor` is run in `cli_pager.rs`. Types `q`
+/// once the pager has opened, or kills kiri after a minute. Returns how it
+/// exited and what it wrote to the terminal.
+fn in_terminal_with_keys(args: &[&str]) -> (std::process::ExitStatus, String) {
+    use std::os::fd::BorrowedFd;
+    use std::os::unix::process::CommandExt;
+    use std::process::Stdio;
+    use std::time::Duration;
+
+    let dir = Scratch::new("list-emojis-keys");
+    let (mut terminal, tty) = crate::common::pty();
+    let window = rustix::termios::Winsize {
+        ws_col: 40,
+        ws_row: 5,
+        ws_xpixel: 0,
+        ws_ypixel: 0,
+    };
+    rustix::termios::tcsetwinsize(&tty, window).unwrap();
+    let mut kiri = command(&dir);
+    kiri.env_remove("KIRI_PAGING")
+        .env_remove("KIRI_READING")
+        .args(["--list-emojis", "--mode", "ansi"])
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::from(tty));
+    // SAFETY: setsid and ioctl are async-signal-safe and touch no memory.
+    unsafe {
+        kiri.pre_exec(|| {
+            rustix::process::setsid()?;
+            // Standard output is the terminal by now.
+            rustix::process::ioctl_tiocsctty(BorrowedFd::borrow_raw(1))?;
+            Ok(())
+        });
+    }
+    let mut child = kiri.spawn().unwrap();
+    drop(kiri);
+    let pid = rustix::process::Pid::from_child(&child);
+    let mut typed = false;
+    let output = crate::common::read_terminal(
+        &mut terminal,
+        &mut child,
+        Duration::from_secs(60),
+        |seen, terminal, _| {
+            use std::io::Write;
+            if !typed && text(seen).contains("\x1b[?2026l") {
+                typed = true;
+                let _ = terminal.write_all(b"q");
+            }
+        },
+    );
+    let status = match child.try_wait().unwrap() {
+        Some(status) => status,
+        None => {
+            let _ = rustix::process::kill_process(pid, rustix::process::Signal::KILL);
+            child.wait().unwrap()
+        }
+    };
+    (status, text(&output))
+}
+
+/// With paging on `auto` the list is long enough to open the pager, unlike
+/// the doctor report, which is paged only with `always`.
+#[test]
+fn the_list_is_paged_when_paging_is_auto() {
+    let (status, seen) = in_terminal_with_keys(&[]);
+    assert!(status.success(), "{status:?}: {seen:.300?}");
+    assert!(seen.contains(ENTER), "not paged: {seen:.300?}");
+}

@@ -111,6 +111,14 @@ fn reading_mode_is_left_off_for_tables_and_text_unless_it_is_named() {
 }
 
 #[test]
+fn a_report_is_in_reading_mode_only_when_it_is_named() {
+    assert!(reading_for_report(true, true));
+    assert!(!reading_for_report(true, false));
+    assert!(!reading_for_report(false, true));
+    assert!(!reading_for_report(false, false));
+}
+
+#[test]
 fn reading_mode_that_is_asked_for_but_not_drawn_is_warned_of() {
     let warning = reading_warning(true, &Capabilities::ansi(80)).unwrap();
     assert_eq!(warning.code, Code::ReadingMode);

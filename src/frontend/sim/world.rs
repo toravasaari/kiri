@@ -26,6 +26,9 @@ pub(super) struct Stored {
 #[derive(Default)]
 pub(super) struct Disk {
     pub(super) files: BTreeMap<String, Stored>,
+    /// The paths in `files` that are not regular files, such as standard
+    /// input: they can be looked at and read, and `is_file` says no.
+    pub(super) devices: std::collections::BTreeSet<String>,
 }
 
 /// The error text of a file that is not there, as the operating system
@@ -33,7 +36,21 @@ pub(super) struct Disk {
 pub(super) const NO_SUCH_FILE: &str = "No such file or directory (os error 2)";
 
 impl Disk {
+    /// Whether `path` is a directory: a file is inside it.
+    pub(super) fn is_dir(&self, path: &str) -> bool {
+        let inside = format!("{}/", path.trim_end_matches('/'));
+        self.files.keys().any(|name| name.starts_with(&inside))
+    }
+
+    /// How `path` looks: a file by its time and length, a directory, which
+    /// is not a regular file, as one that has no time and is empty.
     pub(super) fn look(&self, path: &str) -> Result<Look, String> {
+        if !self.files.contains_key(path) && self.is_dir(path) {
+            return Ok(Look {
+                modified: None,
+                length: 0,
+            });
+        }
         let file = self
             .files
             .get(path)
@@ -45,7 +62,7 @@ impl Disk {
     }
 
     pub(super) fn has(&self, path: &str) -> bool {
-        self.files.contains_key(path)
+        self.files.contains_key(path) && !self.devices.contains(path)
     }
 
     pub(super) fn read(&self, path: &str) -> Result<String, String> {
@@ -109,6 +126,9 @@ pub(super) enum Act {
     Keys(Vec<u8>),
     /// A file is written, which makes it newer.
     Write(String, String),
+    /// A file is written and keeps its modification time, as a tool that
+    /// sets the time back does.
+    WriteKeepingTime(String, String),
     /// A file is removed.
     Remove(String),
     /// A file is moved over another, as an editor saves.

@@ -164,13 +164,13 @@ fn paging_on_auto_without_keys_prints_and_tells_nothing() {
 }
 
 #[test]
-#[should_panic(expected = ".show is for Sim::run")]
+#[should_panic(expected = ".show and .reading are for Sim::run")]
 fn kiri_refuses_show() {
     Sim::new(40, 5).show("long.md").kiri(&["long.md"]);
 }
 
 #[test]
-#[should_panic(expected = ".reading is for Sim::run")]
+#[should_panic(expected = ".show and .reading are for Sim::run")]
 fn kiri_refuses_reading() {
     Sim::new(40, 5).reading().kiri(&["long.md"]);
 }

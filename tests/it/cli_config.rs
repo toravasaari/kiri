@@ -81,6 +81,14 @@ fn the_configuration_file_theme_comes_before_theme_toml() {
 }
 
 #[test]
+fn a_directory_named_theme_toml_is_not_the_built_in_theme() {
+    let dir = Scratch::new("theme-toml-directory");
+    let theme = dir.join("config/kiri/theme.toml");
+    std::fs::create_dir_all(&theme).unwrap();
+    assert_fails_naming(&kiri(&dir, "Text\n", &[]), &theme);
+}
+
+#[test]
 fn the_theme_option_comes_before_the_configuration_file() {
     let dir = Scratch::new("option-before-config");
     broken_theme(&dir.join("config/kiri/mine.toml"));

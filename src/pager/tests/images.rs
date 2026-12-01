@@ -1078,6 +1078,7 @@ fn heading_planner<'a>(
         let loading = crate::images::Loading {
             env,
             settings,
+            diagrams: settings.diagrams,
             max_file_size: crate::images::DEFAULT_MAX_FILE_SIZE,
             theme: crate::typeset::theme::Paper::Light,
             formula: crate::diagrams::FormulaColors::default(),

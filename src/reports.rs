@@ -26,12 +26,13 @@ use crate::cli::{Cli, followed, options};
 /// report instead of errors, and kiri goes on without them.
 pub(crate) fn doctor(real: &Real, cli: &Cli) -> Result<(), Failure> {
     let env = real.environment();
-    let (config, config_error) = match kiri::config::load(env) {
+    let reader = kiri::frontend::reader(real);
+    let (config, config_error) = match kiri::config::load(env, &reader) {
         Ok(config) => (config, None),
         Err(error) => (Default::default(), Some(error)),
     };
-    let choices = kiri::config::choose(&options(cli), env, &config);
-    let (theme, theme_error) = match kiri::config::load_theme(&choices.theme.value) {
+    let choices = kiri::config::choose_with(&options(cli), env, &config, &reader);
+    let (theme, theme_error) = match kiri::config::load_theme(&choices.theme.value, &reader) {
         Ok(theme) => (theme, None),
         Err(error) => (Theme::default(), Some(error)),
     };
@@ -59,8 +60,9 @@ pub(crate) fn doctor(real: &Real, cli: &Cli) -> Result<(), Failure> {
         );
     }
     let document = kiri::typeset::parse::parse(&markdown);
-    let mut settings = choices.with_theme(theme);
-    settings.paging = plan::only_always(settings.paging);
+    let settings = choices.with_theme(theme);
+    // The report is paged only when paging is always.
+    let paging = plan::only_always(settings.paging);
     let follow = followed(cli);
     show_document(
         real,
@@ -69,6 +71,7 @@ pub(crate) fn doctor(real: &Real, cli: &Cli) -> Result<(), Failure> {
         "kiri --doctor",
         document,
         settings,
+        paging,
         detection.caps,
     )
 }
@@ -82,13 +85,14 @@ pub(crate) fn list_emojis(real: &Real, cli: &Cli) -> Result<(), Failure> {
         return shown(out.write_all(lines.as_bytes()).and_then(|()| out.flush()));
     }
     let env = real.environment();
-    let resolved = kiri::config::resolve_for_run(&options(cli), env);
+    let resolved = kiri::config::resolve_for_run(&options(cli), env, &kiri::frontend::reader(real));
     (resolved.warnings.iter())
         .for_each(|warning| eprintln!("kiri: {}", kiri::term::printable(&warning.to_string())));
     let settings = resolved.settings.map_err(|(error, _)| error)?;
     let caps = real.capabilities(settings.mode, settings.width, settings.passthrough);
     let document = kiri::typeset::parse::parse(&kiri::list::emoji_document());
     let follow = followed(cli);
+    let paging = settings.paging;
     show_document(
         real,
         follow,
@@ -96,6 +100,7 @@ pub(crate) fn list_emojis(real: &Real, cli: &Cli) -> Result<(), Failure> {
         "kiri --list-emojis",
         document,
         settings,
+        paging,
         caps,
     )
 }

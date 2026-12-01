@@ -24,34 +24,21 @@ use serde::Deserialize;
 use serde::de::MapAccess;
 
 use super::environment::Environment;
+use super::file::Reader;
 use super::resolve::{resolve, theme_source, variable};
 use super::types::{
     Env, File, FrontMatter, ImageMemory, Megabytes, Setting, ThemeSource, Zoom, file_value,
 };
 use crate::present::ledger::DEFAULT_IMAGE_MEMORY_MB;
-use crate::session::settings::{Follow, FollowJump, InitialLoad, Paging, SearchCase, Toc};
+use crate::session::settings::{
+    Follow, FollowJump, InitialLoad, Paging, SearchCase, SettingChange, SettingEffect, Toc,
+};
 use crate::term::Mode;
 use crate::typeset::inputs::{Headings, RenderErrors, TableRows};
 use crate::typeset::parse::{HtmlLevel, HtmlTags};
 use crate::typeset::reading::DEFAULT_ZOOM;
 use crate::typeset::reading::page::Wide;
 use crate::typeset::theme::{Paper, Theme};
-
-/// What a change of a setting needs, while kiri runs. The pager does not
-/// change settings yet, so this is what the menu will need to do.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Effect {
-    /// The next frame: nothing is laid out or loaded again.
-    Paint,
-    /// The document is laid out again.
-    Layout,
-    /// The images and diagrams are loaded or drawn again.
-    Images,
-    /// The terminal is set up again: its mode, its mouse, its passthrough.
-    Display,
-    /// The next start: the setting is read once.
-    Restart,
-}
 
 /// What a setting changes on the screen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -88,7 +75,7 @@ pub struct Entry {
     pub key: Option<&'static str>,
     /// The module that reads the setting.
     pub owner: &'static str,
-    pub effect: Effect,
+    pub effect: SettingEffect,
     pub medium: Medium,
     pub scope: Scope,
     /// The command-line flag, in its long form.
@@ -131,13 +118,19 @@ macro_rules! settings {
             medium $smedium:ident, scope $sscope:ident, flag $sflag:expr, help $shelp:expr, env $senv:expr;
         )*}
     ) => {
+        /// The settings that are resolved by hand, which
+        /// `Settings::differences` compares by hand too: a test changes
+        /// each of them.
+        #[cfg(test)]
+        pub(crate) const SPECIAL: &[&str] = &[$(stringify!($sfield)),*];
+
         /// Every setting, in the order they are declared below.
         pub const SETTINGS: &[Entry] = &[
             $(Entry {
                 field: stringify!($tfield),
                 key: Some($tkey),
                 owner: $towner,
-                effect: Effect::$teffect,
+                effect: SettingEffect::$teffect,
                 medium: Medium::$tmedium,
                 scope: Scope::$tscope,
                 flag: $tflag,
@@ -148,7 +141,7 @@ macro_rules! settings {
                 field: stringify!($dfield),
                 key: Some($dfull),
                 owner: $downer,
-                effect: Effect::$deffect,
+                effect: SettingEffect::$deffect,
                 medium: Medium::$dmedium,
                 scope: Scope::$dscope,
                 flag: $dflag,
@@ -159,7 +152,7 @@ macro_rules! settings {
                 field: stringify!($mfield),
                 key: Some($mfull),
                 owner: $mowner,
-                effect: Effect::$meffect,
+                effect: SettingEffect::$meffect,
                 medium: Medium::$mmedium,
                 scope: Scope::$mscope,
                 flag: $mflag,
@@ -170,7 +163,7 @@ macro_rules! settings {
                 field: stringify!($sfield),
                 key: $skey,
                 owner: $sowner,
-                effect: Effect::$seffect,
+                effect: SettingEffect::$seffect,
                 medium: Medium::$smedium,
                 scope: Scope::$sscope,
                 flag: $sflag,
@@ -344,12 +337,68 @@ macro_rules! settings {
             }
         }
 
-        /// What `options`, `env` and `config` choose.
+        impl Settings {
+            /// The settings of `self` whose values differ from those of
+            /// `other`, by key and with what a change of each needs, in the
+            /// order of the registry. The theme counts as one setting, with
+            /// its paper.
+            pub fn differences(&self, other: &Settings) -> Vec<SettingChange> {
+                let mut changed: Vec<&'static str> = Vec::new();
+                $(if self.$tfield != other.$tfield {
+                    changed.push(stringify!($tfield));
+                })*
+                $(if self.$dfield != other.$dfield {
+                    changed.push(stringify!($dfield));
+                })*
+                $(if self.$mfield != other.$mfield {
+                    changed.push(stringify!($mfield));
+                })*
+                // The margins are dropped from the theme when `margins` is
+                // off, so a change of `margins` is not a change of the theme
+                // chosen: the themes are compared as they are without them.
+                let theme_differs = if self.margins != other.margins {
+                    self.theme.clone().without_margins() != other.theme.clone().without_margins()
+                } else {
+                    self.theme != other.theme
+                };
+                if theme_differs || self.paper != other.paper {
+                    changed.push("theme");
+                }
+                if self.diagram_commands != other.diagram_commands {
+                    changed.push("diagram_commands");
+                }
+                if self.diagram_no_search != other.diagram_no_search {
+                    changed.push("diagram_no_search");
+                }
+                SETTINGS
+                    .iter()
+                    .filter(|entry| changed.contains(&entry.field))
+                    .map(|entry| SettingChange {
+                        key: entry.key.unwrap_or(entry.field),
+                        effect: entry.effect,
+                    })
+                    .collect()
+            }
+        }
+
+        /// What `options`, `env` and `config` choose, without looking at
+        /// the disk: no theme file or themes directory is there.
         pub fn choose(options: &Options, env: &Environment, config: &Config) -> Choices {
+            choose_with(options, env, config, &Reader::none())
+        }
+
+        /// What `options`, `env` and `config` choose, with `reader` for
+        /// what the theme's choice looks for on the disk.
+        pub fn choose_with(
+            options: &Options,
+            env: &Environment,
+            config: &Config,
+            reader: &Reader,
+        ) -> Choices {
             let mut warnings = Vec::new();
             let w = &mut warnings;
             Choices {
-                theme: theme_source(options, env, config),
+                theme: theme_source(options, env, config, reader),
                 $($tfield: resolve(
                     options.$tfield.clone(),
                     variable(env, $tenv),

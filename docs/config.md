@@ -154,6 +154,38 @@ for `enabled = false` in the `[diagrams]` table. A file that has it
 cannot have the `[diagrams]` table or a table under it, such as
 `[diagrams.mermaid]`.
 
+### Changing the file or the theme while the pager is open
+
+The pager looks at the file once a second. When you save it, kiri does not
+apply the change yet: the line above the status line names the keys that now
+differ from the ones kiri started with, such as `settings: toc changed; it
+takes effect when kiri is started again`. A save that changes no key shows
+nothing, and takes back what was told before: mend a typo, or put the file
+back as it was, and the line goes. A file that no longer reads, say a typo in
+a key, is told the way it is at the start, and the settings kiri started with
+stay. A file that you remove counts as a change to the defaults, and when
+`KIRI_CONFIG` names it, as an error. An editor that saves by removing the
+file and writing it anew is waited for: kiri reads what a second look finds
+the same. Only a file that kiri read from the disk is watched, not one that
+`KIRI_CONFIG` names as standard input or a pipe, and the pager of `--doctor`
+and `--list-emojis` does not watch it.
+
+The theme's file is watched the same way, and a change in it is told as the
+key `theme`, though the configuration file stays as it is: edit `mine.toml`
+while `theme = "mine"` is in use, and `settings: theme changed; it takes
+effect when kiri is started again` shows. The file watched is the one the
+theme resolved to when the settings were last resolved, so it follows the
+`theme` key when you change it. `theme.toml` in the configuration directory
+is watched too, also when it is not there yet, since making it can change the
+theme. What is not watched is a `themes/NAME.toml` made later: with `theme =
+"mine"` and no `mine.toml`, the file is an error told once, and making
+`mine.toml` afterwards tells nothing until the configuration file or
+another theme file changes, or you start kiri again. Neither the
+configuration file nor the theme's files are watched when either was read
+from standard input or a pipe, such as `kiri --theme /dev/stdin` or
+`--theme <(...)`: a second read would find it empty or wait, so the settings
+are not resolved again.
+
 ## Mode
 
 The first of these that is given decides which terminal features kiri
@@ -360,7 +392,10 @@ the status line says `F follow` after the position while following is on
 and `F auto` while it is auto. Following notices a change by the file's
 modification time and length, so on a filesystem that keeps the time only
 to the second, an edit within the same second that keeps the length waits
-for the next change. A document from standard input, or several files,
+for the next change. The pictures the document shows from files on your
+disk are watched the same way: when one changes or is removed, the document is
+read again and the picture shown anew. Pictures from the web and diagrams are
+not watched. A document from standard input, or several files,
 cannot be followed yet: with `-f`, `--fa`, `--follow on` or `--follow
 auto` the pager says `nothing to follow`, and with `KIRI_FOLLOW` or
 `follow` in the configuration file it says nothing.

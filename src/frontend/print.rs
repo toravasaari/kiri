@@ -37,6 +37,7 @@ pub(super) fn print_files(show: &Show, given: Vec<Given>, inputs: &mut Inputs) -
         settings,
         lone,
         failed,
+        ..
     } = *show;
     let platform = context.platform;
     plan::printing(inputs.reading.as_mut());

@@ -87,6 +87,15 @@ NEXTEST = python3 scripts/slow-tests.py
 # container) in two runs in a row goes on this list by itself, first in it,
 # through $(NEXTEST); commit the change.
 SLOW_TESTS = \
+	typeset::layout::inlines::tests::what_a_span_shows_of_the_document_is_what_the_text_it_names_says \
+	pager::tests::stretches::the_work_of_a_large_file_draws_no_frame_of_its_own \
+	session::unlaid::a_removal_in_a_part_not_laid_out_leaves_the_view_where_it_is_and_tints_nothing \
+	typeset::driver::tests::a_run_of_many_pages_is_handed_to_the_layout_a_few_times_over \
+	typeset::driver::tests::a_stretch_laid_out_again_from_its_checkpoint_equals_itself \
+	typeset::layout::inlines::tests::every_grapheme_of_the_text_is_shown_but_what_the_layout_names_it_leaves_out \
+	pager::tests::growing::a_followed_log_text_and_csv_that_grow_show_what_they_show_opened_afresh \
+	typeset::locate::tests::the_map_is_the_same_after_every_band_is_scrolled_and_selected \
+	typeset::locate::tests::the_same_range_is_in_the_same_pieces_in_both_engines \
 	guard_sequences::each_protocols_sequences_are_only_in_its_own_place \
 	typeset::driver::tests::a_layout_in_reading_mode_goes_on_from_a_checkpoint_between_pages \
 	typeset::driver::tests::the_table_of_blocks_is_known_before_anything_is_laid_out \

@@ -17,17 +17,16 @@ use std::cell::{Cell, RefCell};
 use std::io::{self, Write};
 use std::time::{Duration, Instant};
 
-use crate::config::Settings;
 use crate::images::{Format, ImageKey, Images, Loads, Part, Placeholder, Stamps};
 use crate::load::watch::SourceFiles;
-use crate::pager::Terminal;
+use crate::pager::{SettingsCheck, Terminal};
 use crate::present::output::Page;
 use crate::present::scene::Scene;
 use crate::session::animation::Pacing;
 use crate::session::loading::images_wanted;
 use crate::session::plan::{self, Load};
 use crate::session::settings::Paging;
-use crate::session::sources::{Session, SourceFile};
+use crate::session::sources::{Session, SettingsFile, SourceFile};
 use crate::term::WindowSize;
 use crate::typeset::caps::Capabilities;
 use crate::typeset::diagnostic::Diagnostic;
@@ -43,7 +42,8 @@ use super::loads::{
 };
 use super::open::image_reader;
 use super::print::{Held, print_alone};
-use super::route::{Context, Show, tell_drawn, told, told_line};
+use super::resolve::{checked, theme_files};
+use super::route::{Context, Resolver, Show, tell_drawn, told, told_line};
 use super::{Failure, Platform, shown, tell};
 
 /// What the platform runs once as its screen opens.
@@ -94,7 +94,7 @@ pub(super) fn close(platform: &dyn Platform, screen: Box<dyn Screen + '_>, loads
 }
 
 /// What is left to decide when the pager opens.
-pub(super) struct Opening {
+pub(super) struct Opening<'a> {
     /// Whether the documents' images load once the pager has opened.
     pub(super) later: bool,
     pub(super) reading_warning: Option<Diagnostic>,
@@ -103,6 +103,8 @@ pub(super) struct Opening {
     pub(super) file: Option<(SourceFile, Stamps)>,
     /// Who catches the signals until the pager's screen does.
     pub(super) guard: Guard,
+    /// What resolves the settings again, when the pager watches them.
+    pub(super) resolver: Option<Resolver<'a>>,
 }
 
 /// An image file in the stream that is not read yet: only its size is known
@@ -187,6 +189,7 @@ pub(super) fn page_files(
     let Show {
         context,
         settings,
+        adjusted,
         lone,
         failed,
     } = *show;
@@ -196,6 +199,7 @@ pub(super) fn page_files(
         reading_warning,
         file,
         mut guard,
+        resolver,
     } = opening;
     let mut files = Vec::new();
     // What is told about each file before it is shown.
@@ -286,6 +290,12 @@ pub(super) fn page_files(
     // Only a lone file is read again, and it is the first. Any document,
     // standard input and several files too, opens the file a link names.
     let reread = file.is_some();
+    // The settings are watched whatever the pager shows, and not followed.
+    let resolve = resolver.as_ref().map(|resolver| resolver.resolve);
+    let themes = (resolver.as_ref()).map_or_else(Vec::new, |resolver| resolver.themes.clone());
+    if let Some(file) = resolver.and_then(|resolver| resolver.file) {
+        session.watch_settings(file);
+    }
     let stamps = match file {
         Some((file, stamps)) => {
             session.read_from(session.sources()[0].id(), file);
@@ -296,6 +306,7 @@ pub(super) fn page_files(
     let mut source_files = Some(PlatformFiles {
         context,
         settings,
+        adjusted,
         stamps,
     });
     let content = match one {
@@ -316,12 +327,12 @@ pub(super) fn page_files(
     let mut still = None;
     let load = (!parts.is_empty()).then(|| {
         plan::load(
-            surely_paged(context, content, &parts, settings, inputs),
+            surely_paged(context, content, &parts, settings, adjusted, inputs),
             settings.initial_load,
         )
     });
     let waited = match (load == Some(Load::Wait))
-        .then(|| wait_or_skip(context, &parts, settings, inputs, &mut guard))
+        .then(|| wait_or_skip(context, &parts, settings, adjusted, inputs, &mut guard))
     {
         Some(Some(waited)) => Some(waited?),
         _ => None,
@@ -341,7 +352,14 @@ pub(super) fn page_files(
         still = loads;
         parts.clear();
     } else if matches!(load, Some(Load::Now | Load::Wait)) {
-        let images = load_parts(context, &parts, settings, &inputs.caps, &mut guard)?;
+        let images = load_parts(
+            context,
+            &parts,
+            settings,
+            adjusted,
+            &inputs.caps,
+            &mut guard,
+        )?;
         let told = told_files(&images, &parts, &files, show);
         for (warned, told) in warnings.iter_mut().zip(told) {
             warned.extend(told);
@@ -403,12 +421,20 @@ pub(super) fn page_files(
                     .collect(),
                 Content::Files(_) => parts_of(),
             });
-            crate::images::jobs(&parts, &loading(context, settings, caps))
+            crate::images::jobs(&parts, &loading(context, settings, adjusted, caps))
         })),
         background_offset: settings.background_offset,
         sidebar: settings.toc.visibility(),
         toc_preview: settings.toc_preview,
         sticky_header: settings.sticky_header,
+        settings: resolve.map(|resolve| {
+            let platform = context.platform;
+            let check = Box::new(move |kept: &[SettingsFile]| {
+                let (checked, theme) = checked(resolve, settings);
+                (checked, theme_files(platform, theme.as_deref(), kept))
+            });
+            SettingsCheck { check, themes }
+        }),
         ..crate::pager::Options::new(settings.search_case)
     };
     // The loads the reader skipped carry on in the pager; its loop loads
@@ -442,9 +468,7 @@ pub(super) fn page_files(
         settled
     };
     let opening = (opening, start, settle);
-    if let Some(result) = page(
-        context, content, session, inputs, settings, options, opening,
-    ) {
+    if let Some(result) = page(show, content, session, inputs, options, opening) {
         // What the pager would have hidden.
         (drawn.iter().flatten()).for_each(|drawn| tell_drawn(platform, drawn, failed));
         return shown(result);
@@ -454,7 +478,14 @@ pub(super) fn page_files(
     // does when they loaded before.
     let images_told = match (parts.is_empty(), still.take()) {
         (false, _) => {
-            let images = load_parts(context, &parts, settings, &inputs.caps, &mut guard)?;
+            let images = load_parts(
+                context,
+                &parts,
+                settings,
+                adjusted,
+                &inputs.caps,
+                &mut guard,
+            )?;
             let told = told_files(&images, &parts, &files, show);
             inputs.images.extend(images);
             told
@@ -568,7 +599,7 @@ fn repaired(
 }
 
 /// Shows `content`, whose files are the sources of `session`, in the pager
-/// when the paging of `settings` asks for it and the output is a terminal
+/// when the paging of `show` asks for it and the output is a terminal
 /// that takes escape sequences, with the mouse taken if they say so; `None`
 /// when it is to be printed instead. When it opens, `settle` reads the
 /// image files that were only measured, once the screen is known to open
@@ -580,11 +611,10 @@ fn repaired(
 /// then `start`, which hands the pager the loads the reader skipped, if
 /// any; the pager's loop starts the rest after its first layout.
 fn page(
-    context: &Context,
+    show: &Show,
     content: crate::typeset::driver::Content,
     session: Session,
     inputs: &mut Inputs,
-    settings: &Settings,
     options: crate::pager::Options,
     (caught, start, settle): (
         impl FnOnce(),
@@ -592,7 +622,13 @@ fn page(
         impl FnOnce(&mut Inputs) -> Settled,
     ),
 ) -> Option<io::Result<()>> {
-    let paging = settings.paging;
+    let Show {
+        context,
+        settings,
+        adjusted,
+        ..
+    } = *show;
+    let paging = adjusted.paging;
     let platform = context.platform;
     let terminal = platform.stdout_is_terminal() && inputs.caps.styling;
     if !terminal || paging == Paging::Never {

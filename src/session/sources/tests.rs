@@ -205,6 +205,34 @@ fn nothing_is_watched_unless_followed_or_without_a_file() {
     assert_eq!(session.watches(base(&session), false), []);
 }
 
+#[test]
+fn the_settings_file_is_watched_every_second_since_its_start_look_followed_or_not() {
+    let mut session = Session::new(["a.md"]);
+    let path = PathBuf::from("/c.toml");
+    session.watch_settings(SettingsFile {
+        path: path.clone(),
+        look: Some(look(5)),
+    });
+    let watch = Watch {
+        what: Watched::Settings,
+        path,
+        every: SETTINGS_EVERY,
+        since: Some(look(5)),
+    };
+    for following in [false, true] {
+        assert_eq!(
+            session.watches(base(&session), following),
+            std::slice::from_ref(&watch)
+        );
+    }
+    // After the sources' watches.
+    let id = ids(&session)[0];
+    session.read_from(id, file("a.md", 4));
+    let watches = session.watches(base(&session), true);
+    assert_eq!(watches.len(), 2);
+    assert_eq!(watches[1], watch);
+}
+
 fn opened(session: &mut Session, name: &str) -> ViewId {
     session.open(name.to_owned(), file(name, 1))
 }
@@ -244,7 +272,7 @@ fn a_view_rereads_and_watches_only_its_own_sources() {
     assert_eq!((job.source, job.document), (a, 0));
     let watched = |view| -> Vec<Watched> {
         let watches = session.watches(view, true);
-        watches.iter().map(|watch| watch.what).collect()
+        watches.iter().map(|watch| watch.what.clone()).collect()
     };
     assert_eq!(watched(view), [Watched::Source(opened_source)]);
     assert_eq!(watched(base(&session)), [Watched::Source(a)]);
@@ -314,4 +342,43 @@ fn the_sources_of_a_view_are_in_its_order() {
         .collect();
     assert_eq!(names, ["c.md", "a.md", "b.md"]);
     assert!(session.sources_of(ViewId(7)).is_empty());
+}
+
+#[test]
+fn an_image_file_that_could_not_be_looked_at_when_loaded_is_no_change_while_it_still_cannot() {
+    let look = Look {
+        modified: None,
+        length: 3,
+    };
+    let gone = || Err("No such file".to_owned());
+    let watch = |what: Watched, since| Watch {
+        what,
+        path: "a.png".into(),
+        every: POLL,
+        since,
+    };
+    let image = || Watched::Image("a.png".into());
+    // Missing then and now: as it was. Missing now, there then: gone. There
+    // now, missing then: a change.
+    assert_eq!(watch(image(), None).change(gone()), Change::Unchanged);
+    let why = "No such file".to_owned();
+    assert_eq!(watch(image(), Some(look)).change(gone()), Change::Gone(why));
+    assert_eq!(watch(image(), None).change(Ok(look)), Change::Changed(look));
+    // The settings file that is not there at the start, and is not now, is
+    // as it was; one that was there and is gone is gone.
+    let settings = || Watched::Settings;
+    assert_eq!(watch(settings(), None).change(gone()), Change::Unchanged);
+    let why = "No such file".to_owned();
+    assert_eq!(
+        watch(settings(), Some(look)).change(gone()),
+        Change::Gone(why)
+    );
+    assert_eq!(
+        watch(settings(), None).change(Ok(look)),
+        Change::Changed(look)
+    );
+    // A source that could not be looked at is gone, as it always was.
+    let source = Watched::Source(Session::new(["a.md"]).sources()[0].id());
+    let why = "No such file".to_owned();
+    assert_eq!(watch(source, None).change(gone()), Change::Gone(why));
 }

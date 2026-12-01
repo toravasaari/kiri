@@ -17,6 +17,7 @@
 //! they do.
 
 use std::collections::BTreeMap;
+use std::path::Path;
 use std::sync::Arc;
 
 use super::{
@@ -29,6 +30,7 @@ use crate::diagrams::{Command, ExternalSettings, FormulaColors, NoRenderer, Rend
 use crate::load::Renderers;
 use crate::load::jobs::{Context, Fetch, What};
 use crate::load::loads::Wanted as Entry;
+use crate::session::look::Look;
 use crate::typeset::fonts::Fonts;
 use crate::typeset::laid::Laid;
 use crate::typeset::theme::Paper;
@@ -40,8 +42,10 @@ pub struct Loading<'a> {
     /// The environment, which tells where kiri looks for the programs
     /// that draw diagrams and where they keep their files.
     pub env: &'a Environment,
-    /// The settings, which tell whether diagrams are drawn, and how.
+    /// The settings, which tell how diagrams are drawn.
     pub settings: &'a Settings,
+    /// Whether diagrams are drawn: the setting, as the files shown allow.
+    pub diagrams: bool,
     /// The largest image file read, in bytes.
     pub max_file_size: u64,
     /// The page diagrams are drawn for, unless they choose their own
@@ -79,13 +83,14 @@ impl Loading<'_> {
 /// Brings `images`, which holds what was loaded before, up to date for
 /// documents that may have changed: it keeps what it can take from there
 /// and sets the rest aside, but starts no load. What it cannot take is an
-/// image it does not hold, a diagram that failed, and an image
-/// from a local file whose modification time is not the one `stamps` hold;
-/// the caller loads those, as [`jobs`] and [`Loads::want`] have it. A load
-/// of an image whose file changed again stops here, so that it starts anew
-/// there; the other loads under way are left to the caller to keep or
-/// stop. What `images` held that the documents no longer show, or that
-/// loads anew, is set aside in it for [`Images::take_replaced`]. Of the
+/// image it does not hold, a diagram that failed, and an image from a
+/// local file whose look, its modification time and length, is not the one
+/// `stamps` hold; the caller loads those, as [`jobs`] and [`Loads::want`]
+/// have it; `look` tells how a file looks now. A load of an image whose
+/// file changed again stops here, so that it starts anew there; the other
+/// loads under way are left to the caller to keep or stop. What `images`
+/// held that the documents no longer show, or that loads anew, is set aside
+/// in it for [`Images::take_replaced`]. Of the
 /// documents with numbers other than those of `parts`, the outcomes and
 /// their order, the late marks, the extents, the alt texts and the shown
 /// keys are kept, as [`Images::take_besides`] has it; what stands in for
@@ -96,9 +101,10 @@ pub fn reload_in_background(
     loading: &Loading,
     images: &mut Images,
     stamps: &mut Stamps,
+    look: &dyn Fn(&Path) -> Result<Look, String>,
     loads: &mut Loads,
 ) {
-    let changed = stamps.refresh(parts, images);
+    let changed = stamps.refresh(parts, images, look);
     // The images of the documents that are not these stay as they are:
     // they are of other views.
     let numbers: Vec<usize> = parts.iter().map(|part| part.number).collect();
@@ -199,7 +205,7 @@ pub fn planned_keys(parts: &[Part<'_>], loading: &Loading) -> Vec<ImageKey> {
 /// The renderers the settings choose for drawing diagrams in the
 /// background, without a flag to stop them; `None` with diagrams off.
 fn background_renderers(loading: &Loading) -> Option<Renderers> {
-    (loading.settings.diagrams).then(|| {
+    (loading.diagrams).then(|| {
         let (commands, external) = chosen(loading);
         Renderers::new(commands, external)
     })

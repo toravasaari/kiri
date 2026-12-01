@@ -27,7 +27,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::io::{Read, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -50,6 +50,7 @@ use crate::typeset::input::Input;
 use crate::typeset::inputs::Inputs;
 use crate::typeset::model::Document;
 
+use super::adjusted::Adjusted;
 use super::open::document;
 use super::route::Context;
 use super::{Failure, Platform};
@@ -69,10 +70,11 @@ pub(crate) fn surely_paged(
     content: crate::typeset::driver::Content,
     parts: &[Part],
     settings: &Settings,
+    adjusted: Adjusted,
     inputs: &mut Inputs,
 ) -> bool {
-    let longer = plan::surely_paged(settings.paging, || {
-        let loading = loading(context, settings, &inputs.caps);
+    let longer = plan::surely_paged(adjusted.paging, || {
+        let loading = loading(context, settings, adjusted, &inputs.caps);
         for key in crate::images::planned_keys(parts, &loading) {
             inputs.images.wait(key, Placeholder::Rows(ROWS_UNLOADED));
         }
@@ -286,6 +288,7 @@ pub(crate) fn wait_or_skip(
     context: &Context,
     parts: &[Part],
     settings: &Settings,
+    adjusted: Adjusted,
     inputs: &mut Inputs,
     guard: &mut Guard,
 ) -> Option<Result<Option<Loads>, Failure>> {
@@ -301,7 +304,7 @@ pub(crate) fn wait_or_skip(
         return guard.release().map(|signal| Err(Failure::Signal(signal)));
     };
     let mut loads = platform.loads();
-    let loading = loading(context, settings, &inputs.caps);
+    let loading = loading(context, settings, adjusted, &inputs.caps);
     crate::images::load_in_background(parts, &loading, &mut inputs.images, &mut loads);
     let images = &mut inputs.images;
     let came = |key, image| images.insert(key, image);
@@ -365,10 +368,11 @@ pub(crate) fn load_parts(
     context: &Context,
     parts: &[Part],
     settings: &Settings,
+    adjusted: Adjusted,
     caps: &Capabilities,
     guard: &mut Guard,
 ) -> Result<Images, Failure> {
-    let loading = loading(context, settings, caps);
+    let loading = loading(context, settings, adjusted, caps);
     let jobs = crate::images::jobs(parts, &loading);
     if jobs.is_empty() {
         return Ok(Images::new());
@@ -424,11 +428,13 @@ pub(crate) fn load_parts(
 pub(crate) fn loading<'a>(
     context: &'a Context,
     settings: &'a Settings,
+    adjusted: Adjusted,
     caps: &Capabilities,
 ) -> Loading<'a> {
     Loading {
         env: context.platform.environment(),
         settings,
+        diagrams: adjusted.diagrams,
         max_file_size: context.max_file_size,
         theme: crate::typeset::theme::Paper::for_page(caps.dark_background),
         formula: crate::typeset::images::formula_colors(&settings.theme, caps),
@@ -510,6 +516,8 @@ pub(crate) fn close_programs(platform: &dyn Platform, loads: &Loads) {
 pub(crate) struct PlatformFiles<'a> {
     pub(crate) context: &'a Context<'a>,
     pub(crate) settings: &'a Settings,
+    /// What the run adjusted of them for its files.
+    pub(crate) adjusted: Adjusted,
     /// When the files behind the images were last changed.
     pub(crate) stamps: Stamps,
 }
@@ -541,6 +549,10 @@ impl SourceFiles for PlatformFiles<'_> {
         caps: &Capabilities,
     ) -> (Option<Look>, Reloaded) {
         self.read((path, input, document), None, images, loads, caps)
+    }
+
+    fn images(&self, document: usize) -> Vec<(PathBuf, Option<Look>)> {
+        self.stamps.files(document)
     }
 
     fn forget(&mut self, document: usize) {
@@ -588,8 +600,10 @@ impl PlatformFiles<'_> {
         };
         if crate::session::loading::images_wanted(self.settings.images, caps) {
             let parts = [part(&document, Some(path), number)];
-            let loading = loading(self.context, self.settings, caps);
-            reload_in_background(&parts, &loading, images, &mut self.stamps, loads);
+            let loading = loading(self.context, self.settings, self.adjusted, caps);
+            let platform = self.context.platform;
+            let look = |path: &Path| platform.look(path);
+            reload_in_background(&parts, &loading, images, &mut self.stamps, &look, loads);
         }
         let reloaded = match warnings.is_empty() {
             true => Reloaded::Document(document),

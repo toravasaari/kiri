@@ -10,7 +10,10 @@
 //! ([`SourceFile`]), so the session can say what a reload reads again
 //! ([`Session::reread`], a `Reread`) and what is watched ([`Session::watches`],
 //! a `Watch` for each source with a file while it is followed, every `POLL`,
-//! since that look). Nothing is read or looked at here: the platform makes the
+//! since that look; and the configuration file, `Watched::Settings`, always,
+//! every `SETTINGS_EVERY`). The image files of a followed document are
+//! watched too (`Watched::Image`), but the pager's loop lists those: the
+//! session does not know the images. Nothing is read or looked at here: the platform makes the
 //! session from the files it was given, and looks at the watches.
 //!
 //! The session also holds its `View`s, each with its `ViewId`, the `SourceId`s
@@ -76,11 +79,39 @@ pub struct SourceFile {
     pub look: Option<Look>,
 }
 
-/// What a subscription watches. One kind for now; the configuration file
-/// and the theme add theirs when the pager takes them in.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+/// How often the configuration file is looked at: a settings file is
+/// saved by hand, so a second is soon enough, and it is looked at while the
+/// pager is open, not only while a file is followed.
+pub const SETTINGS_EVERY: Duration = Duration::from_secs(1);
+
+/// A file of the settings as it is watched, the configuration file or a
+/// theme's: its path, and how it looked when the settings were resolved,
+/// before they were read for the configuration file, `None` when it was not
+/// there. Only a path that was a regular file or was absent is given: the
+/// frontend does not give standard input, a pipe or a directory, which a
+/// look would not tell from another and a second read would use up.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SettingsFile {
+    pub path: PathBuf,
+    pub look: Option<Look>,
+}
+
+/// What a subscription watches.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Watched {
     Source(SourceId),
+    /// The configuration file, which the session watches whatever is
+    /// followed.
+    Settings,
+    /// A file of the theme, by its path: the one the settings resolve the
+    /// theme to, and `theme.toml` of the configuration directory. The
+    /// pager's loop lists these, as the latest resolving of the settings
+    /// gives them and the session does not resolve.
+    Theme(PathBuf),
+    /// The file of an image that a followed document shows, by its path.
+    /// The pager's loop lists these beside the session's own watches, as
+    /// the session does not know the images.
+    Image(PathBuf),
 }
 
 /// A subscription: look at `path` at most every `every`, and tell how it
@@ -91,6 +122,21 @@ pub struct Watch {
     pub path: PathBuf,
     pub every: Duration,
     pub since: Option<Look>,
+}
+
+impl Watch {
+    /// How a look at the watch, `now`, differs from what it was since. An
+    /// image's file that could not be looked at when its image was loaded,
+    /// and cannot be now, is no change: the image was missing, and still is.
+    pub fn change(&self, now: Result<Look, String>) -> Change {
+        match (&self.what, self.since, now) {
+            // A file that was not there, and is not now, is no change.
+            (Watched::Image(_) | Watched::Settings | Watched::Theme(_), None, Err(_)) => {
+                Change::Unchanged
+            }
+            (_, since, now) => Change::between(since, now),
+        }
+    }
 }
 
 /// What a look at a watch found.
@@ -184,6 +230,7 @@ pub struct Session {
     next_source: u32,
     next_view: u32,
     next_document: usize,
+    settings_file: Option<SettingsFile>,
 }
 
 impl Session {
@@ -200,6 +247,7 @@ impl Session {
             next_source: 0,
             next_view: 0,
             next_document: 0,
+            settings_file: None,
         };
         let shows: Vec<SourceId> = names
             .into_iter()
@@ -367,8 +415,15 @@ impl Session {
         }
     }
 
+    /// The configuration file `file` is watched until the session ends.
+    pub fn watch_settings(&mut self, file: SettingsFile) {
+        self.settings_file = Some(file);
+    }
+
     /// The subscriptions: each source of `view` with a file, while
-    /// `following`, every [`POLL`], since the look of its version.
+    /// `following`, every [`POLL`], since the look of its version; and the
+    /// configuration file, when there is one to watch, every
+    /// [`SETTINGS_EVERY`], since the look it had at the start.
     pub fn watches(&self, view: ViewId, following: bool) -> Vec<Watch> {
         let files = self.sources_of(view).into_iter().filter_map(|source| {
             let file = source.file.as_ref()?;
@@ -379,7 +434,13 @@ impl Session {
                 since: file.look,
             })
         });
-        files.filter(|_| following).collect()
+        let settings = self.settings_file.iter().map(|file| Watch {
+            what: Watched::Settings,
+            path: file.path.clone(),
+            every: SETTINGS_EVERY,
+            since: file.look,
+        });
+        files.filter(|_| following).chain(settings).collect()
     }
 }
 

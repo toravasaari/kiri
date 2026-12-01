@@ -2,15 +2,19 @@
 //! (`src/frontend/sim/`), through the same `Platform` the binary
 //! implements for the process. One file for each topic: `route.rs` (one
 //! file, several, standard input, a missing file), `paging.rs` (paging
-//! and printing), `settings.rs`, `stdin.rs`, `follow.rs`, `reload.rs`, and
+//! and printing), `adjusted.rs` (what the route adjusts for its files),
+//! `settings.rs`, `config_watch.rs` (the configuration file, watched), `theme_watch.rs` (the theme file, watched), `stdin.rs`, `follow.rs`, `images_followed.rs`, `reload.rs`, and
 //! `close.rs` (how the pager ends), `open.rs` (what a file is shown as),
 //! `loads.rs` (the images that load in the
 //! background or before the pager opens) and `wait.rs` (the wait for them,
 //! which the reader can skip).
 
+mod adjusted;
 mod animations;
 mod close;
+mod config_watch;
 mod follow;
+mod images_followed;
 mod loads;
 mod open;
 mod paging;
@@ -19,6 +23,7 @@ mod reload;
 mod route;
 mod settings;
 mod stdin;
+mod theme_watch;
 mod wait;
 
 use std::time::Duration;

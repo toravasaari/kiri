@@ -232,6 +232,14 @@ impl Deck {
         })
     }
 
+    /// The states of every document on the deck, to change.
+    pub(crate) fn documents_mut(&mut self) -> impl Iterator<Item = &mut DocumentState> {
+        self.cards.iter_mut().filter_map(|card| match card {
+            Card::Document(document) => Some(&mut **document),
+            Card::Prompt(_) | Card::Colon | Card::Help(_) => None,
+        })
+    }
+
     /// The state of the document on top of the deck, to change.
     pub(crate) fn document_mut(&mut self) -> Option<&mut DocumentState> {
         self.cards.iter_mut().rev().find_map(|card| match card {

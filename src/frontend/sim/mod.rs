@@ -28,8 +28,8 @@
 //! come as the script says ([`Sim::loads`]), on the virtual clock: the
 //! platform's loads run a `Runner` that runs nothing, and its waits move the
 //! clock, so no load reads the real disk or runs a program, and no signal
-//! handler is installed. Only a reload's stamps still look at the image
-//! files' times on the real disk.
+//! handler is installed. A reload's stamps look at the image files through
+//! the platform, so they see the simulated disk too.
 //!
 //! This is the frontend of the tests and, like the real ones, belongs to the
 //! platform. What it does not do is what the terminal does: raw mode, the

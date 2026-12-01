@@ -265,10 +265,12 @@ The state engine: the pager's state, its decisions, and the components and panel
 | [`loading.rs`](../src/session/loading.rs) | What stands in for the images of a reloaded document while they load in the background. |
 | [`look.rs`](../src/session/look.rs) | What tells one version of a document from another without reading it: its `Look`, and `Change`, how a new look differs from the one read. |
 | [`plan.rs`](../src/session/plan.rs) | The startup plan: the decisions a run makes before it shows anything, such as whether a document is paged, and when its images load. Tests: `tests.rs`. |
+| [`polls.rs`](../src/session/polls.rs) | What the looks at the session's watches have seen, so that a file caught half written is not read. |
 | [`prompt.rs`](../src/session/prompt.rs) | The search prompt: the term as the reader types it on the status line. |
 | [`reveal.rs`](../src/session/reveal.rs) | Bringing a range of the document into view: the lines that show it, the band it is in, and why it is not shown when it is not. |
 | [`search.rs`](../src/session/search.rs) | Where a search term is in the document, and where that is shown. Tests: `tests.rs`. |
 | [`settings.rs`](../src/session/settings.rs) | The types of the settings that decide how the pager works. |
+| [`settings_change.rs`](../src/session/settings_change.rs) | What the pager does with the settings that a changed configuration file chooses otherwise than those in effect, by what a change of each needs. |
 | [`sidebar.rs`](../src/session/sidebar.rs) | The contents bar at the left of the window: whether it is shown, how wide it is, which of its entries are folded, and what it draws. Tests: `tests.rs`, `tests_coloured.rs`, `tests_files.rs`, `tests_scrollbar.rs`. |
 | [`sources.rs`](../src/session/sources.rs) | The session: what the state engine knows of what the reader is looking at. Tests: `tests.rs`. |
 | [`state.rs`](../src/session/state.rs) | What the reader does in the pager besides scrolling, which stays when the window changes size: the state, and its answers to keys and to the passing of time. |
@@ -311,7 +313,7 @@ A panel as a document: its look, its frame and its scroll.
 
 ### [`src/config/`](../src/config/mod.rs)
 
-Settings from the command line, the environment and the configuration file, read once at start-up. Tests: `tests.rs`.
+Settings from the command line, the environment and the configuration file, read at start-up and again when the file changes while the pager is open. Tests: `tests.rs`.
 
 | File | What it does |
 |---|---|
@@ -336,11 +338,13 @@ The frontends: what shows the files that kiri is given, in the pager or printed.
 
 | File | What it does |
 |---|---|
+| [`adjusted.rs`](../src/frontend/adjusted.rs) | The settings that the route adjusts for its files, which are not what the files are shown with: `paging`, `diagrams` and `reading`. |
 | [`given.rs`](../src/frontend/given.rs) | A file among several, ready to show: what it is shown as (`Shown`), what is told after it (`Drawn`), and the loading of the images of the documents among them. |
 | [`loads.rs`](../src/frontend/loads.rs) | The frontends' loading of a document's images and diagrams, and the reloading of its file for the pager. Tests: `tests.rs`. |
 | [`open.rs`](../src/frontend/open.rs) | Opening a file at a path, the README of a directory or standard input, and choosing the parser for a text file's input format. |
 | [`pager.rs`](../src/frontend/pager.rs) | Showing the files in the pager as one stream. |
 | [`print.rs`](../src/frontend/print.rs) | Printing the files, for output that is not a terminal's pager. |
+| [`resolve.rs`](../src/frontend/resolve.rs) | How the frontends resolve the settings: through the platform, which reads the configuration file and the theme, at the start and again when the file changes. |
 | [`route.rs`](../src/frontend/route.rs) | The route: how the files that kiri is given are shown. |
 
 ### [`src/images/`](../src/images/mod.rs)
@@ -350,7 +354,7 @@ The images a document refers to, and what is loaded of them.
 | File | What it does |
 |---|---|
 | [`pipeline.rs`](../src/images/pipeline.rs) | The jobs that load the images of a run's documents, and the bringing of the images up to date for a reload. Tests: `tests.rs`. |
-| [`stamps.rs`](../src/images/stamps.rs) | When the files behind a document's images were last changed, so that a reload loads again an image whose file has. |
+| [`stamps.rs`](../src/images/stamps.rs) | How the files behind a document's images looked when they were loaded, so that a reload loads again an image whose file has changed. |
 
 ### [`src/load/`](../src/load/mod.rs)
 
@@ -380,6 +384,7 @@ The interactive pager: the document on a screen of its own, scrolled with keys. 
 | [`animate.rs`](../src/pager/animate.rs) | The pager's side of animated images: what the loop does with the animations the state engine decided on (`src/session/animation.rs`). |
 | [`idle.rs`](../src/pager/idle.rs) | The idle work of a layout: what the loop does while no key waits. |
 | [`layouts.rs`](../src/pager/layouts.rs) | What the loop keeps by the sheet of the deck: the layouts, and for each view what it shows and where its view was. |
+| [`watching.rs`](../src/pager/watching.rs) | The pager's side of what the session watches: the loop looks at the watched files and tells the step what it found. |
 
 ### [`src/term/`](../src/term/mod.rs)
 

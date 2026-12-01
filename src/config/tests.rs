@@ -1,5 +1,7 @@
 use super::*;
-use crate::session::settings::{Follow, FollowJump, InitialLoad, Paging, SearchCase, Toc};
+use crate::session::settings::{
+    Follow, FollowJump, InitialLoad, Paging, SearchCase, SettingChange, SettingEffect, Toc,
+};
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -10,6 +12,39 @@ use crate::typeset::diagnostic::{Code, Diagnostic};
 use crate::typeset::inputs::{FrontMatterStyle, Headings, RenderErrors, TableRows};
 use crate::typeset::parse::{HtmlLevel, HtmlTags};
 use crate::typeset::theme::{Paper, Theme};
+
+/// The real disk, for the tests that put files on it.
+fn disk() -> Reader<'static> {
+    Reader {
+        read: Box::new(|path| std::fs::read_to_string(path)),
+        is_file: Box::new(|path| path.is_file()),
+        exists: Box::new(|path| path.exists()),
+        list: Box::new(|path| {
+            std::fs::read_dir(path)?
+                .map(|entry| entry.map(|entry| entry.path()))
+                .collect()
+        }),
+    }
+}
+
+/// `super::settings` on the real disk.
+fn settings(
+    options: &Options,
+    env: &Environment,
+    config: &Config,
+) -> (Vec<Diagnostic>, Result<Settings, String>) {
+    super::settings(options, env, config, &disk())
+}
+
+/// `super::load_theme` on the real disk.
+fn load_theme(source: &ThemeSource) -> Result<Theme, String> {
+    super::load_theme(source, &disk())
+}
+
+/// `super::resolve_for_run` on the real disk.
+fn resolve_for_run(options: &Options, env: &Environment) -> Resolved {
+    super::resolve_for_run(options, env, &disk())
+}
 
 fn env(home: Option<&str>, xdg: Option<&str>) -> Environment {
     Environment {
@@ -362,7 +397,7 @@ fn theme_source(
         theme,
         ..Options::default()
     };
-    super::theme_source(&options, env, config)
+    super::theme_source(&options, env, config, &disk())
 }
 
 fn with_theme(theme: &str) -> Config {
@@ -2260,7 +2295,7 @@ fn a_theme_name_is_a_file_in_the_themes_directory() {
             theme: flag(PathBuf::from(name), "--theme"),
             ..Options::default()
         };
-        super::theme_source(&options, &env, &Config::default())
+        super::theme_source(&options, &env, &Config::default(), &disk())
     };
     assert_eq!(
         flag("mine"),
@@ -2471,5 +2506,307 @@ fn the_markdown_keys_are_file_only_and_change_the_document_in_both_media() {
             entry.flag.is_none() && entry.env.name().is_none(),
             "{field}"
         );
+    }
+}
+
+#[test]
+fn a_directory_named_theme_toml_is_not_the_built_in_theme() {
+    let scratch = crate::testing::Scratch::new("theme-toml-directory");
+    let directory = scratch.join(".config/kiri/theme.toml");
+    std::fs::create_dir_all(&directory).unwrap();
+    let env = env(Some(scratch.to_str().unwrap()), None);
+    let resolved = resolve_for_run(&Options::default(), &env);
+    let (error, fallback) = resolved.settings.expect_err("the directory is no theme");
+    assert!(error.contains("theme.toml"), "{error}");
+    assert_eq!(fallback.theme, Theme::default());
+}
+
+/// A reader over a few files in memory: `files` as (path, text) and the
+/// directories `directories`, with nothing from the real disk.
+fn memory<'a>(files: &'a [(&str, &str)], directories: &'a [&str]) -> Reader<'a> {
+    let file = |path: &Path| files.iter().find(|(name, _)| Path::new(name) == path);
+    let directory = |path: &Path| directories.iter().any(|name| Path::new(name) == path);
+    Reader {
+        read: Box::new(move |path| match file(path) {
+            Some((_, text)) => Ok((*text).to_owned()),
+            None if directory(path) => Err(std::io::Error::other("Is a directory")),
+            None => Err(std::io::ErrorKind::NotFound.into()),
+        }),
+        is_file: Box::new(move |path| file(path).is_some()),
+        exists: Box::new(move |path| file(path).is_some() || directory(path)),
+        list: Box::new(move |path| {
+            let inside = |name: &&(&str, &str)| Path::new(name.0).parent() == Some(path);
+            Ok(files
+                .iter()
+                .filter(inside)
+                .map(|(name, _)| PathBuf::from(name))
+                .collect())
+        }),
+    }
+}
+
+#[test]
+fn resolving_reads_the_file_and_the_theme_through_the_reader() {
+    let env = env(Some("/h"), None);
+    let files = [
+        ("/h/.config/kiri/config.toml", "theme = \"mine\"\n"),
+        ("/h/.config/kiri/themes/mine.toml", "max_width = 77\n"),
+    ];
+    let reader = memory(&files, &[]);
+    let resolved = super::resolve_for_run(&Options::default(), &env, &reader);
+    let settings = resolved.settings.map_err(|(error, _)| error).unwrap();
+    assert!(!settings.theme.built_in);
+    assert_eq!(settings.theme.max_width, 77);
+}
+
+#[test]
+fn a_directory_named_theme_toml_in_the_reader_is_not_the_built_in_theme() {
+    let env = env(Some("/h"), None);
+    let reader = memory(&[], &["/h/.config/kiri/theme.toml"]);
+    let resolved = super::resolve_for_run(&Options::default(), &env, &reader);
+    let (error, _) = resolved.settings.expect_err("the directory is no theme");
+    assert!(error.contains("/h/.config/kiri/theme.toml"), "{error}");
+}
+
+/// The theme file that `resolve_for_run` on `files` with `options` and `env`
+/// names.
+fn theme_path(options: &Options, env: &Environment, files: &[(&str, &str)]) -> Option<PathBuf> {
+    let reader = memory(files, &[]);
+    super::resolve_for_run(options, env, &reader).theme_path
+}
+
+#[test]
+fn the_theme_file_is_the_path_the_theme_resolves_to() {
+    let env = env(Some("/h"), None);
+    let theme = |theme: &str| Options {
+        theme: flag(PathBuf::from(theme), "--theme"),
+        ..Options::default()
+    };
+    let path = |text: &str| Some(PathBuf::from(text));
+    // A path, which need not be there for the resolving to name it.
+    let given = theme("/t.toml");
+    assert_eq!(theme_path(&given, &env, &[]), path("/t.toml"));
+    assert_eq!(
+        theme_path(&given, &env, &[("/t.toml", "")]),
+        path("/t.toml")
+    );
+    // A name that is in the themes directory.
+    let files = [("/h/.config/kiri/themes/mine.toml", "")];
+    assert_eq!(
+        theme_path(&theme("mine"), &env, &files),
+        path("/h/.config/kiri/themes/mine.toml")
+    );
+    // `theme.toml` in the configuration directory, when it is there.
+    let files = [("/h/.config/kiri/theme.toml", "")];
+    assert_eq!(
+        theme_path(&Options::default(), &env, &files),
+        path("/h/.config/kiri/theme.toml")
+    );
+}
+
+#[test]
+fn a_theme_without_a_file_has_no_theme_file() {
+    let env = env(Some("/h"), None);
+    let theme = |theme: &str| Options {
+        theme: flag(PathBuf::from(theme), "--theme"),
+        ..Options::default()
+    };
+    assert_eq!(theme_path(&Options::default(), &env, &[]), None);
+    assert_eq!(theme_path(&theme("dark"), &env, &[]), None);
+    // A name that is no theme in the themes directory (yet).
+    assert_eq!(theme_path(&theme("mine"), &env, &[]), None);
+}
+
+#[test]
+fn the_theme_file_is_named_when_the_theme_does_not_load_and_when_the_file_does_not_read() {
+    let env = env(Some("/h"), None);
+    let options = Options {
+        theme: flag(PathBuf::from("/t.toml"), "--theme"),
+        ..Options::default()
+    };
+    // The theme does not parse.
+    let files = [("/t.toml", "max_width = \"wide\"\n")];
+    let resolved = super::resolve_for_run(&options, &env, &memory(&files, &[]));
+    assert!(resolved.settings.is_err());
+    assert_eq!(resolved.theme_path, Some(PathBuf::from("/t.toml")));
+    // The configuration file does not read: the theme is the one the
+    // options and the environment choose.
+    let files = [("/h/.config/kiri/config.toml", "toc = \"sometimes\"\n")];
+    let resolved = super::resolve_for_run(&options, &env, &memory(&files, &[]));
+    assert!(resolved.settings.is_err());
+    assert_eq!(resolved.theme_path, Some(PathBuf::from("/t.toml")));
+    let files = [
+        ("/h/.config/kiri/config.toml", "toc = \"sometimes\"\n"),
+        ("/h/.config/kiri/theme.toml", ""),
+    ];
+    let resolved = super::resolve_for_run(&Options::default(), &env, &memory(&files, &[]));
+    assert_eq!(
+        resolved.theme_path,
+        Some(PathBuf::from("/h/.config/kiri/theme.toml"))
+    );
+}
+
+#[test]
+fn an_unknown_theme_name_lists_the_themes_the_reader_lists() {
+    let env = env(Some("/h"), None);
+    let files = [("/h/.config/kiri/themes/mine.toml", "")];
+    let reader = memory(&files, &[]);
+    let options = Options {
+        theme: flag(PathBuf::from("minee"), "--theme"),
+        ..Options::default()
+    };
+    let source = super::theme_source(&options, &env, &Config::default(), &reader).value;
+    let ThemeSource::Unknown { message, .. } = source else {
+        panic!("{source:?}");
+    };
+    assert!(message.contains("dark, light, mine"), "{message}");
+}
+
+/// The default settings with `config` read, the theme the built-in one.
+fn made_by(config: &Config) -> Settings {
+    choose(&Options::default(), &Environment::default(), config).with_theme(Theme::default())
+}
+
+#[test]
+fn settings_that_are_the_same_differ_in_no_key() {
+    let config = Config::default();
+    assert_eq!(made_by(&config).differences(&made_by(&config)), []);
+}
+
+#[test]
+fn a_changed_setting_is_told_by_its_key_with_what_its_change_needs() {
+    let before = made_by(&Config::default());
+    let config = Config {
+        paging: Some(Paging::Never),
+        width: Some(Some(70)),
+        toc: Some(Toc::Off),
+        ..Config::default()
+    };
+    // In the order of the registry, whatever the order of the keys.
+    assert_eq!(
+        before.differences(&made_by(&config)),
+        [
+            SettingChange {
+                key: "width",
+                effect: SettingEffect::Layout
+            },
+            SettingChange {
+                key: "paging",
+                effect: SettingEffect::Restart
+            },
+            SettingChange {
+                key: "toc",
+                effect: SettingEffect::Restart
+            },
+        ]
+    );
+}
+
+#[test]
+fn a_key_in_a_table_is_told_with_its_table() {
+    let before = made_by(&Config::default());
+    let mut config = Config::default();
+    config.diagrams.timeout = Some(Duration::from_secs(3));
+    config.markdown.html = Some(HtmlLevel::All);
+    let keys: Vec<_> = (before.differences(&made_by(&config)).into_iter())
+        .map(|change| (change.key, change.effect))
+        .collect();
+    assert_eq!(
+        keys,
+        [
+            ("diagrams.timeout", SettingEffect::Images),
+            ("markdown.html", SettingEffect::Layout),
+        ]
+    );
+}
+
+#[test]
+fn the_theme_the_commands_and_the_programs_not_looked_for_are_settings_too() {
+    let before = made_by(&Config::default());
+    let mut other = made_by(&Config::default());
+    other.theme = Theme::paper(Paper::Dark);
+    other.paper = Some(Paper::Dark);
+    other
+        .diagram_commands
+        .insert("mermaid".to_owned(), vec!["mmdc".to_owned()]);
+    other.diagram_no_search.insert("d2".to_owned());
+    let keys: Vec<_> = (before.differences(&other).into_iter())
+        .map(|change| change.key)
+        .collect();
+    assert_eq!(
+        keys,
+        [
+            "theme",
+            "diagrams.<language>.command",
+            "diagrams.<language>.auto_detect",
+        ]
+    );
+}
+
+#[test]
+fn a_paper_that_differs_is_a_change_of_the_theme_alone() {
+    let before = made_by(&Config::default());
+    let mut other = made_by(&Config::default());
+    other.paper = Some(Paper::Light);
+    let keys: Vec<_> = (before.differences(&other).into_iter())
+        .map(|change| change.key)
+        .collect();
+    assert_eq!(keys, ["theme"]);
+}
+
+#[test]
+fn margins_turned_off_is_a_change_of_margins_alone() {
+    // The theme of the settings has its margins dropped when `margins` is
+    // off: that is the change of `margins`, not of the theme chosen.
+    let before = made_by(&Config::default());
+    let config = Config {
+        margins: Some(false),
+        ..Config::default()
+    };
+    let keys: Vec<_> = (before.differences(&made_by(&config)).into_iter())
+        .map(|change| change.key)
+        .collect();
+    assert_eq!(keys, ["margins"]);
+}
+
+#[test]
+fn a_theme_that_changes_with_the_margins_off_on_both_sides_is_told() {
+    let config = Config {
+        margins: Some(false),
+        ..Config::default()
+    };
+    let before = made_by(&config);
+    let mut other = made_by(&config);
+    other.theme = Theme::paper(Paper::Dark).without_margins();
+    let keys: Vec<_> = (before.differences(&other).into_iter())
+        .map(|change| change.key)
+        .collect();
+    assert_eq!(keys, ["theme"]);
+}
+
+#[test]
+fn every_setting_that_is_resolved_by_hand_is_compared_by_hand() {
+    // A setting added to `special` in the registry has to be compared in
+    // `Settings::differences` too, or a change of it is never told.
+    for field in super::registry::SPECIAL {
+        let before = made_by(&Config::default());
+        let mut other = made_by(&Config::default());
+        match *field {
+            "theme" => other.paper = Some(Paper::Dark),
+            "diagram_commands" => {
+                other
+                    .diagram_commands
+                    .insert("mermaid".to_owned(), vec!["mmdc".to_owned()]);
+            }
+            "diagram_no_search" => {
+                other.diagram_no_search.insert("d2".to_owned());
+            }
+            _ => panic!("{field} is resolved by hand: compare it in `differences`, and here"),
+        }
+        let entry = SETTINGS.iter().find(|entry| entry.field == *field).unwrap();
+        let keys: Vec<_> = (before.differences(&other).into_iter())
+            .map(|change| change.key)
+            .collect();
+        assert_eq!(keys, [entry.key.unwrap()], "{field}");
     }
 }
