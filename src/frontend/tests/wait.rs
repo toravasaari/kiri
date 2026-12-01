@@ -54,7 +54,8 @@ fn space_opens_the_pager_for_several_files_before_the_slow_image_comes() {
     assert!(ran.err.contains(HINT), "{:?}", ran.err);
 }
 
-// Twin of a_diagram_that_fails_after_a_skipped_wait_is_told_after_the_pager
+// Twin of the part a_failed_diagram_is_told_with_its_name_after_a_skipped_wait
+// of the_diagram_program_is_wired_in_for_real in tests/it/cli_pager.rs
 #[test]
 fn an_image_that_fails_after_a_skipped_wait_is_told_after_the_pager() {
     for (files, told) in [
