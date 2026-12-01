@@ -11,10 +11,15 @@ kiri stays at 0.x until its command line settles.
 
 - Definition lists: a term with its definitions below it, as in Markdown
   Extra and Pandoc, and from HTML `<dl>`.
+- A followed document shows a picture again at once when its file changes
+  or goes.
+- A changed configuration file or theme is told while the pager is open,
+  with the settings it changes; they take effect when kiri starts again.
 
 ### Fixed
 
 - Files that end their lines with a lone `\r` show their front matter.
+- Reloading shows a picture whose size changed but whose time did not.
 
 ## [0.3.2] - 2026-11-29
 
