@@ -6,8 +6,9 @@
 
 use super::{fresh, long};
 use crate::frontend::Failure;
-use crate::frontend::sim::{Sim, plain};
+use crate::frontend::sim::{Ran, Sim, plain};
 use crate::session::settings::Paging;
+use crate::typeset::caps::Capabilities;
 
 /// A window of 40 × 5 with `long.md` on its disk.
 fn on_long() -> Sim {
@@ -172,4 +173,79 @@ fn kiri_refuses_show() {
 #[should_panic(expected = ".reading is for Sim::run")]
 fn kiri_refuses_reading() {
     Sim::new(40, 5).reading().kiri(&["long.md"]);
+}
+
+/// `a.md` and `b.md` on a disk that holds `middle` between them in the
+/// arguments, on a terminal that shows all three at once, so that they are
+/// printed: the stream a terminal shows, standard output and standard
+/// error as they came.
+fn among_two(sim: Sim, middle: &str) -> Ran {
+    sim.stderr_terminal()
+        .file("a.md", "Alpha text.\n")
+        .file("b.md", "Beta text.\n")
+        .kiri(&["a.md", middle, "b.md"])
+}
+
+#[test]
+fn a_file_that_cannot_be_shown_is_told_at_its_place_when_the_files_fit() {
+    let ran = among_two(Sim::new(40, 24), "missing.md");
+    assert!(
+        matches!(ran.result, Some(Err(Failure::Told))),
+        "{:?}",
+        ran.result
+    );
+    assert!(ran.frames().is_empty(), "no pager: {:?}", ran.out);
+    // As printed: told once, between the files around it, and not shown.
+    let seen = ran.stream();
+    let mut rest = seen.as_str();
+    for part in ["Alpha text.", "kiri: missing.md: ", "b.md", "Beta text."] {
+        let at = rest
+            .find(part)
+            .unwrap_or_else(|| panic!("{part}: {seen:?}"));
+        rest = &rest[at + part.len()..];
+    }
+    assert_eq!(seen.matches("missing.md").count(), 1, "{seen:?}");
+    assert!(!seen.contains('✗'), "{seen:?}");
+}
+
+#[test]
+fn a_front_matter_warning_is_told_at_its_place_when_the_files_fit() {
+    let invalid = include_str!("../../../tests/fixtures/front-matter-invalid.md");
+    let ran = among_two(Sim::new(40, 40).file("c.md", invalid), "c.md");
+    assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
+    assert!(ran.frames().is_empty(), "no pager: {:?}", ran.out);
+    // As printed: the warning comes after the file before it and before
+    // its own file's header.
+    let seen = ran.stream();
+    let mut rest = seen.as_str();
+    for part in ["Alpha text.", "kiri: c.md: front matter", "c.md", "b.md"] {
+        let at = rest
+            .find(part)
+            .unwrap_or_else(|| panic!("{part}: {seen:?}"));
+        rest = &rest[at + part.len()..];
+    }
+}
+
+#[test]
+fn one_image_left_by_a_broken_configuration_is_paged_as_a_file_alone() {
+    let icon = include_bytes!("../../../tests/fixtures/images/icon.png");
+    let ran = Sim::new(40, 5)
+        .caps(Capabilities::kitty(40))
+        .file("a.md", "Alpha\n")
+        .file_of("pic.png", icon)
+        .settings_fail("config.toml: expected a value")
+        .settings(|settings| settings.paging = Paging::Always)
+        .keys(10, "q")
+        .kiri(&["a.md", "pic.png"]);
+    assert!(
+        matches!(ran.result, Some(Err(Failure::Told))),
+        "{:?}",
+        ran.result
+    );
+    assert!(ran.err.contains("config.toml"), "{:?}", ran.err);
+    // As a document on its own: named by the status line, without its place
+    // among files.
+    let first = &ran.texts()[0];
+    assert!(first.contains(" pic.png "), "{first:?}");
+    assert!(!first.contains("1/1"), "{first:?}");
 }

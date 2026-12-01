@@ -65,6 +65,44 @@ impl Disk {
     }
 }
 
+/// Which of the two streams of the process a write went to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Stream {
+    Out,
+    Err,
+}
+
+/// Everything written to standard output and standard error, in the order
+/// it was written: the only record of both. Behind a lock and not a
+/// `RefCell`: the platform's standard error is `Send`.
+#[derive(Default)]
+pub(super) struct Log(Mutex<Vec<(Stream, Vec<u8>)>>);
+
+impl Log {
+    /// Records `bytes` written to `stream`, joined to the write before it
+    /// when that went to the same stream.
+    pub(super) fn write(&self, stream: Stream, bytes: &[u8]) {
+        let mut log = self.0.lock().expect("no panic holds it");
+        match log.last_mut() {
+            Some((last, joined)) if *last == stream => joined.extend_from_slice(bytes),
+            _ => log.push((stream, bytes.to_vec())),
+        }
+    }
+
+    /// How many bytes `stream` has had so far.
+    pub(super) fn written(&self, stream: Stream) -> usize {
+        let log = self.0.lock().expect("no panic holds it");
+        (log.iter())
+            .filter(|(of, _)| *of == stream)
+            .map(|(_, bytes)| bytes.len())
+            .sum()
+    }
+
+    fn take(&self) -> Vec<(Stream, Vec<u8>)> {
+        std::mem::take(&mut *self.0.lock().expect("no panic holds it"))
+    }
+}
+
 /// What happens at a time of the script.
 pub(super) enum Act {
     /// These bytes are typed.
@@ -92,10 +130,10 @@ pub(super) struct World {
     pub(super) coming: RefCell<Vec<Coming>>,
     /// What each load that starts comes to, as the script says.
     pub(super) loading: RefCell<Script>,
-    /// What was written to the terminal: the screen and standard output
-    /// are one stream, as they are on a terminal. Each write borrows it
-    /// for that call only, as the route holds two handles to it at once.
-    pub(super) out: RefCell<Vec<u8>>,
+    /// What was written to the terminal and to standard error, in order:
+    /// the screen and standard output are one stream, as they are on a
+    /// terminal.
+    pub(super) log: Arc<Log>,
     /// Each file opened for reading, by its path, with how much had been
     /// written to the terminal when it was opened.
     pub(super) opened: RefCell<Vec<(String, usize)>>,
@@ -104,9 +142,6 @@ pub(super) struct World {
     pub(super) fetched: RefCell<Vec<(String, PathBuf)>>,
     /// What each frame showed, as the scene meant it.
     pub(super) seen: RefCell<Vec<Seen>>,
-    /// What was written to standard error. Behind a lock and not a
-    /// `RefCell`: the platform's standard error is `Send`.
-    pub(super) err: Arc<Mutex<Vec<u8>>>,
     /// The window's size now.
     pub(super) size: Cell<WindowSize>,
     /// How long each read of keys was asked to wait.
@@ -127,11 +162,10 @@ impl World {
             disk: RefCell::new(disk),
             coming: RefCell::new(Vec::new()),
             loading: RefCell::new(Script::new()),
-            out: RefCell::new(Vec::new()),
+            log: Arc::default(),
             seen: RefCell::new(Vec::new()),
             opened: RefCell::new(Vec::new()),
             fetched: RefCell::new(Vec::new()),
-            err: Arc::default(),
             size: Cell::new(WindowSize {
                 columns,
                 rows,
@@ -174,14 +208,18 @@ impl World {
 
     /// What a run came to.
     pub(super) fn ran(&self, reloads: usize, result: Option<Result<(), Failure>>) -> Ran {
-        let text = |bytes: Vec<u8>| String::from_utf8(bytes).expect("kiri writes UTF-8");
         let before_leaving = self.told_before_leaving.get();
+        let log = self.log.take();
+        let of = |stream| {
+            let bytes = (log.iter().filter(|(at, _)| *at == stream))
+                .flat_map(|(_, bytes)| bytes.iter().copied());
+            String::from_utf8(bytes.collect()).expect("kiri writes UTF-8")
+        };
         Ran {
-            out: text(self.out.take()),
+            out: of(Stream::Out),
+            err: of(Stream::Err),
+            log,
             seen: self.seen.take(),
-            err: text(std::mem::take(
-                &mut *self.err.lock().expect("no panic holds it"),
-            )),
             opened: self.opened.take(),
             fetched: self.fetched.take(),
             waits: self.waits.take(),

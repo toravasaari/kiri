@@ -134,6 +134,12 @@ fn run_refuses_settings() {
 }
 
 #[test]
+#[should_panic(expected = ".stdin, .piped, .no_keys and .settings are for Sim::kiri")]
+fn run_refuses_settings_fail() {
+    Sim::new(40, 5).settings_fail("x").run();
+}
+
+#[test]
 #[should_panic(expected = "as are .loads and .stderr_terminal")]
 fn run_refuses_loads() {
     let image = Err(ImageError::Remote);
@@ -144,4 +150,76 @@ fn run_refuses_loads() {
 #[should_panic(expected = "as are .loads and .stderr_terminal")]
 fn run_refuses_stderr_terminal() {
     Sim::new(40, 5).stderr_terminal().run();
+}
+
+/// `doc.md` with a heading and the picture `a.png`, shown on `recorded`: the
+/// probe's recorded answers go through `detect` to the capabilities, and the
+/// pager draws with them. The picture comes at once.
+fn on(recorded: crate::term::testing::Recorded) -> Ran {
+    Sim::new(40, 12)
+        .terminal(recorded)
+        .file("doc.md", "# Title\n\n![a](a.png)\n")
+        .settings(|settings| {
+            settings.paging = crate::session::settings::Paging::Always;
+            settings.initial_load = crate::session::settings::InitialLoad::Background;
+        })
+        .loads("a.png", Duration::from_millis(100), red())
+        .keys(1000, "q")
+        .kiri(&["doc.md"])
+}
+
+#[test]
+fn recorded_answers_become_the_capabilities_the_pager_draws_with() {
+    use crate::term::testing::Recorded;
+    // kitty: the heading in text sizing, the picture in kitty's protocol.
+    let kitty = on(Recorded::Kitty).out;
+    assert!(kitty.contains("\x1b]66;"), "kitty, text sizing: {kitty:?}");
+    assert!(kitty.contains("\x1b_Ga=T"), "kitty, picture: {kitty:?}");
+    // Ghostty: the same pictures, a heading that is not sized.
+    let ghostty = on(Recorded::Ghostty).out;
+    assert!(!ghostty.contains("\x1b]66;"), "ghostty: {ghostty:?}");
+    assert!(
+        ghostty.contains("\x1b_Ga=T"),
+        "ghostty, picture: {ghostty:?}"
+    );
+    // xterm: the picture in sixel, none in kitty's protocol.
+    let xterm = on(Recorded::Xterm).out;
+    assert!(xterm.contains("\x1bP0;1;0q"), "xterm, sixel: {xterm:?}");
+    assert!(!xterm.contains("\x1b_G"), "xterm: {xterm:?}");
+    // kitty behind tmux: the picture as unicode placeholders under an
+    // image id of the run's own, and no text sizing. The wrapping in
+    // passthrough is done on the real output, where the sim has none.
+    let tmux = on(Recorded::TmuxKitty).out;
+    assert!(tmux.contains("\x1b_Ga=T,U=1"), "tmux, picture: {tmux:?}");
+    assert!(tmux.contains('\u{10eeee}'), "tmux, placeholders: {tmux:?}");
+    assert!(!tmux.contains("\x1b]66;"), "tmux, text sizing: {tmux:?}");
+    // foot behind tmux: named sixel, which tmux does not pass: no picture.
+    let foot = on(Recorded::TmuxFootSixel).out;
+    assert!(
+        foot.contains("[image: a]"),
+        "foot behind tmux, text: {foot:?}"
+    );
+    assert!(!foot.contains("\x1bP"), "foot behind tmux: {foot:?}");
+}
+
+#[test]
+fn a_recorded_terminal_on_a_pipe_gets_plain_text() {
+    use crate::term::testing::Recorded;
+    let ran = Sim::new(40, 12)
+        .terminal(Recorded::Kitty)
+        .piped()
+        .file("doc.md", "# Title\n\n[link](https://example.com)\n")
+        .kiri(&["doc.md"]);
+    assert!(!ran.out.contains('\x1b'), "{:?}", ran.out);
+    assert!(ran.out.contains("Title"), "{:?}", ran.out);
+}
+
+#[test]
+#[should_panic(expected = ".terminal and .caps both name the terminal")]
+fn a_recorded_terminal_and_caps_together_are_refused() {
+    let _ = Sim::new(40, 12)
+        .caps(Capabilities::kitty(40))
+        .terminal(crate::term::testing::Recorded::Kitty)
+        .file("doc.md", "A\n")
+        .kiri(&["doc.md"]);
 }

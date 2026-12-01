@@ -1,9 +1,8 @@
 //! The wait for the images before the pager opens, in the simulated
 //! frontend: the progress line and its hint, Space and Enter that open
 //! the pager before the images have come, and what the wait does without a
-//! standard error or a terminal for keys. Each test has a twin among the
-//! pty tests of `tests/it/cli_pager.rs`, which stay for Ctrl-C and for a
-//! program that runs.
+//! standard error or a terminal for keys. The pty tests of
+//! `tests/it/cli_pager.rs` stay for Ctrl-C and for a program that runs.
 
 use super::{long, missing, on_kitty, paged, pictured, red};
 use crate::frontend::Failure;
@@ -30,7 +29,6 @@ fn opened_before_the_picture(ran: &Ran) {
     assert!(frames.iter().any(|frame| sent(frame)), "{frames:?}");
 }
 
-// Twin of space_or_enter_opens_the_pager_before_the_slow_diagram_is_drawn
 #[test]
 fn space_or_enter_opens_the_pager_before_the_slow_image_comes() {
     for key in [" ", "\r"] {
@@ -44,7 +42,6 @@ fn space_or_enter_opens_the_pager_before_the_slow_image_comes() {
     }
 }
 
-// Twin of space_opens_the_pager_for_several_files_before_the_slow_diagram_is_drawn
 #[test]
 fn space_opens_the_pager_for_several_files_before_the_slow_image_comes() {
     let sim = paged(on_kitty(12), InitialLoad::Wait).stderr_terminal();
@@ -57,7 +54,8 @@ fn space_opens_the_pager_for_several_files_before_the_slow_image_comes() {
     assert!(ran.err.contains(HINT), "{:?}", ran.err);
 }
 
-// Twin of a_diagram_that_fails_after_a_skipped_wait_is_told_after_the_pager
+// Twin of the part a_failed_diagram_is_told_with_its_name_after_a_skipped_wait
+// of the_diagram_program_is_wired_in_for_real in tests/it/cli_pager.rs
 #[test]
 fn an_image_that_fails_after_a_skipped_wait_is_told_after_the_pager() {
     for (files, told) in [
@@ -83,7 +81,6 @@ fn an_image_that_fails_after_a_skipped_wait_is_told_after_the_pager() {
     }
 }
 
-// Twin of without_standard_error_on_a_terminal_space_does_not_skip_the_wait
 #[test]
 fn without_standard_error_on_a_terminal_space_does_not_skip_the_wait() {
     // Space while the picture loads, which nothing then shows.
@@ -99,7 +96,6 @@ fn without_standard_error_on_a_terminal_space_does_not_skip_the_wait() {
     assert!(!ran.texts()[0].contains("[rendering"), "{:?}", ran.texts());
 }
 
-// Twin of another_key_does_nothing_while_the_images_load_and_is_not_kept
 #[test]
 fn another_key_does_nothing_while_the_images_load_and_is_not_kept() {
     // To the end, were it kept for the pager.
@@ -120,7 +116,6 @@ fn another_key_does_nothing_while_the_images_load_and_is_not_kept() {
     assert!(!first.contains("Line 10"), "{first}");
 }
 
-// Twin of the_hint_shows_only_where_the_pager_surely_opens
 #[test]
 fn the_hint_shows_only_where_the_pager_surely_opens() {
     // The document, whether it fits a window of 12 rows, and the paging.

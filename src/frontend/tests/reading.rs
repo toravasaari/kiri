@@ -5,9 +5,12 @@
 
 use super::{long, on_kitty, paragraphs};
 use crate::frontend::sim::{Ran, Sim, plain};
+use crate::images::Source;
 use crate::session::settings::Paging;
 use crate::typeset::caps::Capabilities;
 use crate::typeset::input::Input;
+use crate::typeset::reading::page::Wide;
+use std::time::Duration;
 
 /// The start of kitty's graphics sequences. The text layout draws none for
 /// a document without pictures, and reading mode draws its text as images.
@@ -230,4 +233,94 @@ fn an_image_file_alone_on_a_terminal_without_images_is_not_told_of_reading_mode(
         .kiri(&["a.svg"]);
     assert!(matches!(ran.result, Some(Err(_))), "{:?}", ran.result);
     assert_eq!(ran.err, "kiri: a.svg: the terminal cannot show images\n");
+}
+
+#[test]
+fn wide_scroll_scrolls_a_wide_code_block_in_the_pager_and_wrap_wraps_it() {
+    let code = format!("Text.\n\n```\n{}\n```\n", "a".repeat(200));
+    let wide = |setting: Wide| {
+        (on_kitty(10).file("wide.md", &code))
+            .asks_reading()
+            .settings(move |settings| {
+                settings.wide = setting;
+                settings.paging = Paging::Always;
+            })
+            .keys(10, "q")
+            .kiri(&["wide.md"])
+    };
+    // The images sent: one for a part of the page, two when the band of
+    // the code block scrolls beside it.
+    let sent = |ran: &Ran| ran.out.matches("\x1b_Ga=T,U=1,").count();
+    let wrapped = wide(Wide::Wrap);
+    ok(&wrapped);
+    assert_eq!(sent(&wrapped), 1, "{:?}", wrapped.out);
+    let scrolling = wide(Wide::Scroll);
+    ok(&scrolling);
+    assert_eq!(sent(&scrolling), 2, "{:?}", scrolling.out);
+    let again = wide(Wide::Wrap);
+    ok(&again);
+    assert_eq!(sent(&again), 1, "{:?}", again.out);
+}
+
+/// A PNG of 8 by 8 pixels, the picture a document shows in its text.
+fn picture_file() -> Vec<u8> {
+    let image = image::RgbaImage::from_pixel(8, 8, image::Rgba([255, 0, 0, 255]));
+    let mut bytes = std::io::Cursor::new(Vec::new());
+    image
+        .write_to(&mut bytes, image::ImageFormat::Png)
+        .expect("a PNG encodes");
+    bytes.into_inner()
+}
+
+#[test]
+fn m_loads_no_images_when_images_are_off() {
+    let document = "![block](p.png)\n\nA line with a badge <img src=\"p.png\" width=\"24\" alt=\"badge\"> in it.\n";
+    let ran = (Sim::new(80, 10).caps(Capabilities::kitty(80)))
+        .file_of("p.png", &picture_file())
+        .file("document.md", document)
+        .settings(|settings| {
+            settings.images = false;
+            settings.paging = Paging::Always;
+        })
+        // `M` once the first frame is drawn; `q` 300 ms later, when a picture
+        // that was loading would have come. Nothing loads, so nothing comes.
+        .keys(10, "M")
+        .keys(310, "q")
+        .kiri(&["document.md"]);
+    ok(&ran);
+    assert_eq!(ran.err, "");
+    // Only the page of text: the pictures never load.
+    assert_eq!(
+        ran.out.matches("\x1b_Ga=T,U=1,").count(),
+        1,
+        "{:?}",
+        ran.out
+    );
+}
+
+#[test]
+fn m_on_a_lone_file_loads_the_pictures_in_its_text() {
+    let picture = Source::Raster(image::RgbaImage::from_pixel(
+        8,
+        8,
+        image::Rgba([255, 0, 0, 255]),
+    ));
+    let document = "A line with a badge <img src=\"p.png\" width=\"24\" alt=\"badge\"> in it.\n";
+    let ran = (Sim::new(80, 10).caps(Capabilities::kitty(80)))
+        .file("document.md", document)
+        .show("document.md")
+        .reading()
+        .inline_brings("p.png", Duration::from_millis(300), picture)
+        // `M` once the first frame is drawn; `q` once the picture has come.
+        .keys(10, "M")
+        .keys(1000, "q")
+        .run();
+    assert_eq!(ran.err, "");
+    // The page while the badge still loads, and then the page with the picture in it.
+    assert_eq!(
+        ran.out.matches("\x1b_Ga=T,U=1,").count(),
+        2,
+        "{:?}",
+        ran.out
+    );
 }

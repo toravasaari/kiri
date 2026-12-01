@@ -1957,6 +1957,41 @@ fn the_width_comes_from_the_flag_the_variable_or_the_file() {
 }
 
 #[test]
+fn the_paging_key_of_the_file_chooses_the_paging() {
+    let choices = chosen("paging = \"always\"\n", &[], Options::default());
+    assert_eq!(choices.paging, Setting::new(Paging::Always, Origin::File));
+}
+
+#[test]
+fn the_wide_setting_comes_from_the_flag_the_variable_or_the_file() {
+    use crate::typeset::reading::page::Wide;
+
+    let file = "wide = \"scroll\"\n";
+    let wrap = Setting::new(Wide::Wrap, Origin::Default);
+    assert_eq!(chosen("", &[], Options::default()).wide, wrap);
+    let variable = Setting::new(Wide::Scroll, Origin::Environment("KIRI_WIDE"));
+    let scroll_variable = chosen("", &[("KIRI_WIDE", "scroll")], Options::default());
+    assert_eq!(scroll_variable.wide, variable);
+    let scroll_file = chosen(file, &[], Options::default());
+    assert_eq!(scroll_file.wide, Setting::new(Wide::Scroll, Origin::File));
+    // The variable comes before the file, and the flag before the variable.
+    let beaten = chosen(file, &[("KIRI_WIDE", "wrap")], Options::default());
+    assert_eq!(
+        beaten.wide,
+        Setting::new(Wide::Wrap, Origin::Environment("KIRI_WIDE"))
+    );
+    let options = Options {
+        wide: flag(Wide::Scroll, "--wide"),
+        ..Options::default()
+    };
+    let flagged = chosen(file, &[("KIRI_WIDE", "wrap")], options);
+    assert_eq!(
+        flagged.wide,
+        Setting::new(Wide::Scroll, Origin::Flag("--wide"))
+    );
+}
+
+#[test]
 fn the_mode_comes_from_the_flag_the_variable_or_the_file() {
     let file = "mode = \"ansi\"\n";
     let env = [("KIRI_MODE", "plain")];
