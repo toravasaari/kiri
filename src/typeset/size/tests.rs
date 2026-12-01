@@ -478,3 +478,67 @@ fn the_width_of_every_short_text_is_pinned() {
     }
     assert_eq!(sum, 17_999_687_335_857_927_295);
 }
+
+/// `count` texts of `length` graphemes of `alphabet`, from a fixed seed, so
+/// that the same texts come every run.
+fn scattered(alphabet: &[&str], length: std::ops::Range<usize>, count: usize) -> Vec<String> {
+    let mut state: u64 = 0x2545_f491_4f6c_dd1d;
+    let mut next = move |below: usize| {
+        state = state
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        ((state >> 33) as usize) % below
+    };
+    (0..count)
+        .map(|_| {
+            let graphemes = length.start + next(length.len());
+            (0..graphemes)
+                .map(|_| alphabet[next(alphabet.len())])
+                .collect()
+        })
+        .collect()
+}
+
+#[test]
+fn groups_of_long_and_joined_texts_are_pinned() {
+    // Flags, joined emoji, combining marks, wide and zero-width graphemes in
+    // texts of up to 150 graphemes, and every short one of a smaller set.
+    let alphabet = [
+        "a",
+        "b",
+        "c",
+        "d",
+        " ",
+        " ",
+        "日",
+        "🇫🇮",
+        "e\u{301}",
+        "👨\u{200d}👩",
+        "\u{200b}",
+        "-",
+    ];
+    let texts = [
+        scattered(&alphabet, 20..150, 300),
+        texts(&["a", " ", "🇫🇮", "e\u{301}", "\u{200b}", "日"], 5),
+    ]
+    .concat();
+    let mut sum: u64 = 0xcbf2_9ce4_8422_2325;
+    for (numerator, denominator) in [
+        (1, 2),
+        (2, 3),
+        (3, 4),
+        (5, 6),
+        (5, 8),
+        (7, 8),
+        (7, 12),
+        (1, 15),
+    ] {
+        let fraction = Fraction::new(numerator, denominator).unwrap();
+        for text in &texts {
+            for byte in described(fraction, text).bytes() {
+                sum = (sum ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3);
+            }
+        }
+    }
+    assert_eq!(sum, 13_524_769_503_668_890_315);
+}

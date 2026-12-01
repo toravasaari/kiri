@@ -738,3 +738,85 @@ fn a_whole_is_whole_on_both_lines_when_a_word_of_it_is_split() {
         }
     }
 }
+
+/// Texts of words, long words, wide, joined and combining graphemes, from a
+/// fixed seed.
+fn scattered_texts(count: usize) -> Vec<String> {
+    let alphabet = [
+        "a", "b", "c", "d", "e", " ", " ", " ", "日", "🇫🇮", "e\u{301}", "\u{200b}", "-", "/",
+    ];
+    let mut state: u64 = 0x9e37_79b9_7f4a_7c15;
+    let mut next = move |below: usize| {
+        state = state
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        ((state >> 33) as usize) % below
+    };
+    (0..count)
+        .map(|_| {
+            let graphemes = 10 + next(70);
+            (0..graphemes)
+                .map(|_| alphabet[next(alphabet.len())])
+                .collect()
+        })
+        .collect()
+}
+
+#[test]
+fn wrapping_text_at_a_fraction_is_pinned() {
+    // The lines `wrap` and `split` make of many texts at several sizes, and
+    // of a text that mixes sizes, so that no line moves by accident.
+    let mut sum: u64 = 0xcbf2_9ce4_8422_2325;
+    let mut feed = |text: &str| {
+        for byte in text.bytes() {
+            sum = (sum ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3);
+        }
+    };
+    let sizes = [
+        fraction(1, 1, 2),
+        fraction(1, 2, 3),
+        fraction(2, 7, 8),
+        fraction(1, 5, 7),
+        fraction(1, 1, 15),
+    ];
+    for (index, text) in scattered_texts(40).iter().enumerate() {
+        let size = sizes[index % sizes.len()];
+        let max = 3 + index % 40;
+        let spans = [
+            sized(text, size),
+            Span::new(" normal ", Style::default()),
+            sized(text, size),
+        ];
+        for lines in [
+            wrap(&spans, max),
+            split(&spans, max),
+            wrap(&spans[..1], max),
+        ] {
+            for line in &lines {
+                feed(&format!("{:?}|{}\n", style::text(line), width(line)));
+            }
+            feed("--\n");
+        }
+    }
+    assert_eq!(sum, 17_963_234_802_813_566_383);
+}
+
+#[test]
+#[ignore = "baseline"]
+fn baseline_g1_13() {
+    let half = fraction(1, 1, 2);
+    let url = format!("https://example.com/{}", "abcdefghij".repeat(25));
+    let words = (0..40)
+        .map(|i| format!("word{i}"))
+        .collect::<Vec<_>>()
+        .join(" ");
+    for (name, text) in [("url 276 bytes", url), ("40 words", words)] {
+        let span = sized(&text, half);
+        let t = std::time::Instant::now();
+        let n = 20;
+        for _ in 0..n {
+            std::hint::black_box(wrap(std::slice::from_ref(&span), 80));
+        }
+        eprintln!("BASELINE {name}: {:?} per wrap", t.elapsed() / n);
+    }
+}
