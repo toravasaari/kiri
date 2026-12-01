@@ -2317,6 +2317,60 @@ fn a_settings_file_back_to_the_start_with_a_reload_is_resolved_after_it() {
     });
 }
 
+/// A view for a state to open over its base, made as following a link does.
+fn a_view() -> ViewId {
+    let mut session = Session::new(["a.md"]);
+    let file = SourceFile {
+        path: "1.md".into(),
+        input: crate::typeset::input::Input::Markdown,
+        look: None,
+    };
+    session.open("1.md".to_owned(), file)
+}
+
+#[test]
+fn a_settings_warning_is_taken_back_from_the_base_under_a_view_too() {
+    use crate::session::settings::{SettingChange, SettingEffect};
+    let now = Instant::now();
+    let mut state = State::new(SearchCase::Smart);
+    with_pager(30, 5, &mut state, run(now), now, |pager| {
+        step(pager, Msg::Shown(now));
+        let toc = SettingChange {
+            key: "toc",
+            effect: SettingEffect::Restart,
+        };
+        let found = Msg::Settings(settings::Checked::Changes(vec![toc]));
+        step(pager, found);
+        assert_eq!(pager.state.document().all_warnings().len(), 1);
+        // A view is opened over the base, and the file is mended.
+        pager.state.push_view(a_view(), Vec::new(), now);
+        let none = Msg::Settings(settings::Checked::Changes(Vec::new()));
+        step(pager, none);
+        // The view is closed: the base does not show what is not true.
+        pager.state.back_to(ViewId::BASE);
+        assert_eq!(pager.state.document().all_warnings(), []);
+    });
+}
+
+#[test]
+fn a_settings_warning_told_under_a_view_is_told_on_the_base_too() {
+    use crate::session::settings::{SettingChange, SettingEffect};
+    let now = Instant::now();
+    let mut state = State::new(SearchCase::Smart);
+    with_pager(30, 5, &mut state, run(now), now, |pager| {
+        step(pager, Msg::Shown(now));
+        pager.state.push_view(a_view(), Vec::new(), now);
+        let toc = SettingChange {
+            key: "toc",
+            effect: SettingEffect::Restart,
+        };
+        step(pager, Msg::Settings(settings::Checked::Changes(vec![toc])));
+        assert_eq!(pager.state.document().all_warnings().len(), 1);
+        pager.state.back_to(ViewId::BASE);
+        assert_eq!(pager.state.document().all_warnings().len(), 1);
+    });
+}
+
 #[test]
 fn settings_that_were_resolved_again_tell_the_keys_that_differ_and_nothing_else() {
     use crate::session::settings::{SettingChange, SettingEffect};

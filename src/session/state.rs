@@ -41,7 +41,7 @@ use crate::session::view::{Anchor, Motion, View};
 use crate::session::{changes, status};
 use crate::typeset::align::Align;
 use crate::typeset::color::{Color, Rgb};
-use crate::typeset::diagnostic::Diagnostic;
+use crate::typeset::diagnostic::{Code, Diagnostic};
 use crate::typeset::driver::Content;
 use crate::typeset::locate::{Hidden, Map};
 use crate::typeset::position::Pos;
@@ -308,6 +308,26 @@ impl State {
     /// The state of the document on top, to change.
     pub(crate) fn document_mut(&mut self) -> &mut DocumentState {
         top(&mut self.deck, &mut self.base)
+    }
+
+    /// Tells `warning` on the base and on every document of the deck, in
+    /// place of the one before it about the same subject: what is told of
+    /// the settings is true of all of them, and the one on top may not be the
+    /// one that is on top when the reader looks at the line next.
+    pub(crate) fn warn_everywhere(&mut self, warning: &Diagnostic, now: Instant) {
+        let documents = std::iter::once(&mut self.base).chain(self.deck.documents_mut());
+        for document in documents {
+            document.warn_again(warning.clone(), now);
+        }
+    }
+
+    /// Takes the warning about `subject` with `code` back from the base and
+    /// from every document of the deck.
+    pub(crate) fn take_back_everywhere(&mut self, code: Code, subject: &str, now: Instant) {
+        let documents = std::iter::once(&mut self.base).chain(self.deck.documents_mut());
+        for document in documents {
+            document.take_back(code, subject, now);
+        }
     }
 
     /// A view is opened over the document on top: the animations under it

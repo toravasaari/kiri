@@ -538,12 +538,11 @@ fn changed(pager: &mut Pager, looks: Vec<Looked>) -> Vec<Effect> {
 fn settings_checked(pager: &mut Pager, checked: Checked) -> Vec<Effect> {
     let now = pager.now;
     match settings_change::told(&checked) {
-        Some(warning) => pager.state.document_mut().warn_again(warning, now),
+        Some(warning) => pager.state.warn_everywhere(&warning, now),
         // Nothing differs now: what was told of the file before is not true.
-        None => {
-            let document = pager.state.document_mut();
-            document.take_back(Code::Config, settings_change::SUBJECT, now);
-        }
+        None => pager
+            .state
+            .take_back_everywhere(Code::Config, settings_change::SUBJECT, now),
     }
     let mut effects = Vec::new();
     settle(pager, &mut effects);
