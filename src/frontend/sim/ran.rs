@@ -1,5 +1,6 @@
 //! What a run of the simulated frontend left behind, [`Ran`], and the plain text of its output.
 
+use super::world::Stream;
 use crate::frontend::Failure;
 use crate::present::seen::Seen;
 use crate::typeset::model::Document;
@@ -12,12 +13,17 @@ pub(super) fn parse(text: &str) -> Document {
 
 /// What a run of the pager, or of kiri, did.
 pub(crate) struct Ran {
-    /// Everything it wrote to the terminal, the screen and standard output.
-    pub(crate) out: String,
+    /// Everything it wrote, in order, to standard output, which is the
+    /// terminal's stream with the screen, and to standard error: the only
+    /// record of both. Adjacent writes to one stream are joined.
+    pub(super) log: Vec<(Stream, Vec<u8>)>,
     /// The screen each frame showed, as the scene meant it: one for each of
     /// [`Ran::frames`].
     pub(super) seen: Vec<Seen>,
-    /// Everything it wrote to standard error.
+    /// Everything it wrote to the terminal, the screen and standard output,
+    /// from `log`.
+    pub(crate) out: String,
+    /// Everything it wrote to standard error, from `log`.
     pub(crate) err: String,
     /// Each file opened for reading, with how many bytes had been written
     /// to the terminal when it was opened.
@@ -58,6 +64,13 @@ impl Ran {
     /// where it stays on the terminal; nothing when it never opened.
     pub(crate) fn told_after_the_pager_left(&self) -> &str {
         &self.err[self.before_leaving.unwrap_or(self.err.len())..]
+    }
+
+    /// What a terminal shows when standard output and standard error are
+    /// both on it: the two streams as they came, in order.
+    pub(crate) fn stream(&self) -> String {
+        let bytes = (self.log.iter()).flat_map(|(_, bytes)| bytes.iter().copied());
+        String::from_utf8(bytes.collect()).expect("kiri writes UTF-8")
     }
 
     /// The frames drawn, each from the start of its synchronized update to

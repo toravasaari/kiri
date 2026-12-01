@@ -19,6 +19,7 @@ use crate::pager::{Options, run};
 use crate::session::plan::{self, Route};
 use crate::session::settings::{Follow, FollowJump, SearchCase};
 use crate::session::sources::{Session, SourceFile};
+use crate::term::testing::Recorded;
 use crate::typeset::caps::Capabilities;
 use crate::typeset::driver::Content;
 use crate::typeset::input::Input;
@@ -40,6 +41,10 @@ pub(crate) struct Sim {
     pub(super) columns: u16,
     pub(super) rows: u16,
     pub(super) caps: Capabilities,
+    /// The recorded terminal that kiri probes, if one is named.
+    pub(super) recorded: Option<Recorded>,
+    /// Whether [`Sim::caps`] was called.
+    pub(super) caps_given: bool,
     pub(super) follow: Follow,
     pub(super) jump: FollowJump,
     /// The file the pager shows, if it is a file.
@@ -66,6 +71,9 @@ pub(crate) struct Sim {
     pub(super) raising: Option<(i32, Raise)>,
     /// What changes the settings that `kiri` runs with.
     pub(super) changes: Vec<ChangeSettings>,
+    /// Why the settings file failed to load, when it did: kiri then runs
+    /// with the settings without it, as the route is told.
+    pub(super) settings_failure: Option<String>,
     /// Whether reading mode is named, on or off, as `--reading` and
     /// `--no-reading` do.
     pub(super) reading_named: bool,
@@ -84,6 +92,8 @@ impl Sim {
             columns,
             rows,
             caps: Capabilities::ansi(columns),
+            recorded: None,
+            caps_given: false,
             follow: Follow::Off,
             jump: FollowJump::First,
             shown: None,
@@ -99,6 +109,7 @@ impl Sim {
             keyless: false,
             raising: None,
             changes: Vec::new(),
+            settings_failure: None,
             reading_named: false,
             reading_default: false,
             format: None,
@@ -108,6 +119,15 @@ impl Sim {
     /// On a terminal with `caps`.
     pub(crate) fn caps(mut self, caps: Capabilities) -> Self {
         self.caps = caps;
+        self.caps_given = true;
+        self
+    }
+
+    /// On a recorded terminal: kiri's probe gets that terminal's recorded
+    /// answers and the capabilities are what `detect` makes of them, in
+    /// [`Sim::kiri`] and [`Sim::report`]. [`Sim::caps`] does not apply then.
+    pub(crate) fn terminal(mut self, recorded: Recorded) -> Self {
+        self.recorded = Some(recorded);
         self
     }
 
@@ -253,6 +273,14 @@ impl Sim {
         self
     }
 
+    /// The settings file failed to load with `message`, as the route is told
+    /// when it cannot read the configuration: the other changes of
+    /// [`Sim::settings`] are the settings without it.
+    pub(crate) fn settings_fail(mut self, message: &str) -> Self {
+        self.settings_failure = Some(message.to_owned());
+        self
+    }
+
     /// Leaves reading mode at the default that kiri has, as `kiri` does with
     /// no flag, variable or configuration file. The simulated frontend
     /// otherwise starts with it off.
@@ -326,6 +354,10 @@ impl Sim {
              kiri's route takes its loads from .loads"
         );
         assert!(
+            !(self.recorded.is_some() && self.caps_given),
+            ".terminal and .caps both name the terminal: use one"
+        );
+        assert!(
             self.shown.is_none(),
             ".show is for Sim::run: kiri takes its files as arguments"
         );
@@ -337,6 +369,7 @@ impl Sim {
             columns,
             rows,
             caps,
+            recorded,
             follow,
             jump,
             disk,
@@ -348,6 +381,7 @@ impl Sim {
             keyless,
             raising,
             changes,
+            settings_failure,
             reading_named,
             reading_default,
             format,
@@ -365,6 +399,7 @@ impl Sim {
             piped,
             stderr_terminal,
             raising,
+            recorded,
             ..SimPlatform::new(&world, caps, (!keyless).then_some(terminal))
         };
         let env = platform.environment();
@@ -404,7 +439,10 @@ impl Sim {
         };
         let configured = Configured {
             warnings: Vec::new(),
-            settings: Ok(settings),
+            settings: match settings_failure {
+                Some(message) => Err((message, settings)),
+                None => Ok(settings),
+            },
             reading_named,
         };
         let result = show_files(&platform, &asked, route, configured);
@@ -418,6 +456,7 @@ impl Sim {
                 && !self.piped
                 && !self.keyless
                 && self.changes.is_empty()
+                && self.settings_failure.is_none()
                 && self.loads.is_empty()
                 && !self.stderr_terminal,
             ".stdin, .piped, .no_keys and .settings are for Sim::kiri, as are \

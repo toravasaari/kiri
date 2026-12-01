@@ -189,7 +189,7 @@ fn examine_on(
 /// commands. Falls back to plain text when the output is not a terminal,
 /// and to ANSI styling when the terminal does not answer.
 #[allow(clippy::too_many_arguments)]
-fn detect(
+pub(crate) fn detect(
     mode: Mode,
     width: Option<u16>,
     env: &Environment,

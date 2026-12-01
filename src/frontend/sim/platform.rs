@@ -1,26 +1,27 @@
 //! The simulated platform, the streams of the process and the [`Platform`] the frontends reach.
 
 use super::terminal::{SimPause, SimTerminal};
-use super::world::{SimRunner, World};
+use super::world::{Log, SimRunner, Stream, World};
 use crate::config::{Environment, Passthrough};
 use crate::frontend::{Pause, Platform, Screen};
 use crate::images::Loads;
 use crate::present::kitty::graphics::{Cells, ImageId};
 use crate::session::look::Look;
+use crate::term::testing::Recorded;
 use crate::term::{Mode, WindowSize};
 use crate::typeset::caps::Capabilities;
 use std::cell::RefCell;
 use std::io::{self, Cursor, Read, Write};
 use std::path::Path;
 use std::rc::Rc;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 /// Standard output: the terminal's stream, one handle among several.
 pub(super) struct SimOut(Rc<World>);
 
 impl Write for SimOut {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        self.0.out.borrow_mut().extend_from_slice(buf);
+        self.0.log.write(Stream::Out, buf);
         Ok(buf.len())
     }
 
@@ -29,12 +30,12 @@ impl Write for SimOut {
     }
 }
 
-/// Standard error.
-pub(super) struct SimErr(Arc<Mutex<Vec<u8>>>);
+/// Standard error: the same log, as the order of the two is what a terminal shows.
+pub(super) struct SimErr(Arc<Log>);
 
 impl Write for SimErr {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        (self.0.lock().expect("no panic holds it")).extend_from_slice(buf);
+        self.0.write(Stream::Err, buf);
         Ok(buf.len())
     }
 
@@ -49,6 +50,9 @@ pub(super) struct SimPlatform {
     pub(super) world: Rc<World>,
     pub(super) env: Environment,
     pub(super) caps: Capabilities,
+    /// The recorded terminal that `capabilities` probes instead of
+    /// giving `caps`.
+    pub(super) recorded: Option<Recorded>,
     /// What standard input holds, until it is read.
     pub(super) stdin: RefCell<Option<Vec<u8>>>,
     /// Whether standard output is a pipe.
@@ -75,6 +79,7 @@ impl SimPlatform {
             world: Rc::clone(world),
             env: Environment::default(),
             caps,
+            recorded: None,
             stdin: RefCell::new(None),
             piped: false,
             stderr_terminal: false,
@@ -119,7 +124,7 @@ impl Platform for SimPlatform {
     }
 
     fn open(&self, path: &Path) -> io::Result<Box<dyn Read>> {
-        let written = self.world.out.borrow().len();
+        let written = self.world.log.written(Stream::Out);
         (self.world.opened.borrow_mut()).push((path.to_string_lossy().into_owned(), written));
         match self.world.disk.borrow().bytes(&path.to_string_lossy()) {
             Ok(bytes) => Ok(Box::new(Cursor::new(bytes))),
@@ -137,7 +142,7 @@ impl Platform for SimPlatform {
     }
 
     fn stderr(&self) -> Box<dyn Write + Send + '_> {
-        Box::new(SimErr(Arc::clone(&self.world.err)))
+        Box::new(SimErr(Arc::clone(&self.world.log)))
     }
 
     fn environment(&self) -> &Environment {
@@ -156,8 +161,24 @@ impl Platform for SimPlatform {
         self.stderr_terminal
     }
 
-    fn capabilities(&self, _: Mode, width: Option<u16>, _: Passthrough) -> Capabilities {
-        let mut caps = self.caps.clone();
+    fn capabilities(
+        &self,
+        mode: Mode,
+        width: Option<u16>,
+        passthrough: Passthrough,
+    ) -> Capabilities {
+        let mut caps = match self.recorded {
+            Some(recorded) => {
+                let size = self.world.size.get();
+                let window = recorded.window(size.columns, size.rows);
+                let terminal = self.stdout_is_terminal();
+                recorded
+                    .detect(mode, width, passthrough, window, terminal)
+                    .0
+                    .caps
+            }
+            None => self.caps.clone(),
+        };
         caps.window_width = self.window().map_or(caps.width, |window| window.columns);
         caps.width = width.unwrap_or(caps.width);
         caps.height = self.window().and_then(|window| window.height_in_rows());
