@@ -11,8 +11,12 @@
 //!   `standard_input_is_printed_with_paging_on_auto`; whether the images
 //!   load before or after the pager opens, here; the decision to page in
 //!   the pager's own loop, with the first two.
-//! - `diagrams`: what a reload draws and what turning on reading mode
-//!   plans, both here.
+//! - `diagrams`: the planner of the loads, `loading`, here, with a value
+//!   that differs from the setting. A reload and turning on reading mode
+//!   for a file shown as text draw none, here too; but the pager's own
+//!   plan already leaves a text file's diagram out (`images: false` in
+//!   `given.rs`), so those two do not tell the adjustment from the
+//!   setting.
 //! - `reading`: whether reading mode is shown and told, the csv, text and
 //!   report tests of `reading.rs`.
 
@@ -64,8 +68,8 @@ fn a_reload_of_a_document_draws_its_diagrams() {
 
 #[test]
 fn reading_mode_turned_on_for_a_file_shown_as_text_plans_no_diagram() {
-    // A diagram planned here would be waited for, and the script brings
-    // none: the simulated terminal stops the test.
+    // The pager's plan leaves a text file's diagram out by itself, so this
+    // pins what the user sees, not the adjusted value.
     let ran = flow(on_kitty(10))
         .keys(100, "M")
         .keys(400, "q")
@@ -75,6 +79,46 @@ fn reading_mode_turned_on_for_a_file_shown_as_text_plans_no_diagram() {
     let last = texts.last().expect("a frame");
     assert!(last.contains("M reading"), "{texts:?}");
     assert!(texts.iter().all(|text| !text.contains("[rendering")));
+}
+
+#[test]
+fn the_loads_plan_diagrams_by_the_adjusted_value_not_the_setting() {
+    use crate::frontend::adjusted::Adjusted;
+    use crate::frontend::loads::{loading, parts_of_view};
+    use crate::typeset::driver::Content;
+
+    let text = "```mermaid\nflowchart TD\n  A --> B\n```\n";
+    let planned = |setting: bool, adjusted: bool| {
+        let mut planned = 0;
+        on_kitty(10)
+            .file("flow.md", text)
+            .settings(move |settings| settings.diagrams = setting)
+            .with_files(|files, caps| {
+                let adjusted = Adjusted {
+                    diagrams: adjusted,
+                    ..files.adjusted
+                };
+                let (_, reloaded) = crate::load::watch::SourceFiles::open(
+                    files,
+                    std::path::Path::new("flow.md"),
+                    Input::Markdown,
+                    1,
+                    &mut crate::images::Images::new(),
+                    &mut crate::images::Loads::new(),
+                    caps,
+                );
+                let crate::load::watch::Reloaded::Document(document) = reloaded else {
+                    panic!("the file was not read");
+                };
+                let parts = parts_of_view(Content::Document(&document), 1, vec![None]);
+                let loading = loading(files.context, files.settings, adjusted, caps);
+                planned = crate::images::jobs(&parts, &loading).len();
+            });
+        planned
+    };
+    assert_eq!(planned(true, true), 1, "diagrams on: one job");
+    assert_eq!(planned(true, false), 0, "the setting says on, adjusted off");
+    assert_eq!(planned(false, true), 1, "the setting says off, adjusted on");
 }
 
 #[test]

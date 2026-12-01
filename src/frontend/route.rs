@@ -133,8 +133,8 @@ pub fn show_files(
         Err((error, without)) => (false, without, Some(error)),
     };
     let adjusted = Adjusted::for_files(&settings, &files, reading_named);
-    // Still written over the settings, until the readers all take it from
-    // `adjusted`.
+    // Nothing reads these three from the settings any more; the writes go
+    // in step 4.
     settings.paging = adjusted.paging;
     settings.diagrams = adjusted.diagrams;
     settings.reading = adjusted.reading;
