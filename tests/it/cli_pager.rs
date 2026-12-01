@@ -275,16 +275,28 @@ fn ctrl_c_quits_and_leaves_the_screen() {
 #[test]
 fn the_doctor_report_is_paged_only_when_paging_is_always() {
     let (status, seen) = in_terminal("pager-doctor-auto", &["--doctor"], 5, None, &[]);
-    assert!(status.success());
-    assert!(!seen.contains(ENTER), "{seen:?}");
-    assert!(seen.contains("Settings"), "{seen:?}");
+    assert!(status.success(), "--doctor: kiri succeeds: {seen:?}");
+    assert!(
+        !seen.contains(ENTER),
+        "--doctor: not paged on auto: {seen:?}"
+    );
+    assert!(
+        seen.contains("Settings"),
+        "--doctor: the report is told: {seen:?}"
+    );
     let (status, seen) = in_terminal("pager-doctor-p", &["--doctor", "-p"], 5, None, &[b"q"]);
-    assert!(status.success());
-    assert!(seen.starts_with(ENTER), "{seen:?}");
+    assert!(status.success(), "--doctor -p: kiri succeeds: {seen:?}");
+    assert!(seen.starts_with(ENTER), "--doctor -p: paged: {seen:?}");
     let raw = ["--doctor", "--raw", "-p"];
     let (status, seen) = in_terminal("pager-doctor-raw", &raw, 5, None, &[]);
-    assert!(status.success());
-    assert!(!seen.contains(ENTER), "{seen:?}");
+    assert!(
+        status.success(),
+        "--doctor --raw -p: kiri succeeds: {seen:?}"
+    );
+    assert!(
+        !seen.contains(ENTER),
+        "--doctor --raw -p: raw is never paged: {seen:?}"
+    );
 }
 
 /// Runs kiri with `args` in a scratch directory called `name`, after
@@ -407,48 +419,6 @@ fn a_signal_after_a_program_drew_the_diagrams_leaves_the_screen_first() {
     assert!(seen.contains("\x1b_G"), "the diagram is drawn: {seen:?}");
     assert!(seen.ends_with(LEAVE), "{seen:?}");
     assert_eq!(status.signal(), Some(Signal::INT.as_raw()));
-}
-
-#[test]
-fn the_pager_shows_why_a_diagram_was_not_drawn_but_a_search_does_not_find_it() {
-    let prepare = |dir: &std::path::Path| {
-        let script = dir.join("render.sh");
-        std::fs::write(&script, "echo 'Error: bad' >&2\nexit 1\n").unwrap();
-        let config = format!(
-            "render_errors = \"inline\"\n\
-             [diagrams.mermaid]\ncommand = [\"/bin/sh\", \"{}\", \"{{input}}\", \"{{output}}\"]\n",
-            script.display()
-        );
-        crate::common::write(&dir.join("config/kiri/config.toml"), &config);
-        let document = format!("{}```mermaid\nflowchart TD\n```\n", long());
-        std::fs::write(dir.join("diagram.md"), document).unwrap();
-    };
-    // The message is kiri's own, not the document's text: a search for a
-    // word of it finds nothing, and G goes to the end where it is.
-    let keys: [&[u8]; 9] = [b"/", b"d", b"r", b"a", b"w", b"n", b"\r", b"G", b"q"];
-    let mut typed = 0;
-    let (status, seen) = in_terminal_after(
-        "pager-render-error",
-        prepare,
-        &["--mode", "kitty", "diagram.md"],
-        7,
-        None,
-        |frames, terminal, _| {
-            if typed < frames.min(keys.len()) {
-                press(terminal, keys[typed]);
-                typed += 1;
-            }
-        },
-    );
-    assert!(status.success());
-    let frames: Vec<_> = seen.split("\x1b[?2026h").skip(1).collect();
-    // Below the end of the first page, and shown once the end is reached.
-    assert!(!frames[0].contains("could not be"), "{seen:?}");
-    let found = frames.last().unwrap();
-    assert!(found.contains("✗ mermaid diagram could not be"), "{seen:?}");
-    assert!(!found.contains("/drawn 1/1"), "{seen:?}");
-    // The search ran and found nothing.
-    assert!(seen.contains("not found: drawn"), "{seen:?}");
 }
 
 /// [`in_terminal`] in a window of 5 rows, with copies of an image beside
@@ -790,52 +760,6 @@ fn a_failed_diagram_whose_block_is_gone_is_not_told() {
     assert_eq!(stderr, "");
 }
 
-#[test]
-fn an_initial_load_in_the_background_tells_a_failed_diagram_after_the_pager() {
-    let quit = Stage {
-        when: &loaded,
-        then: &|_| b"q",
-    };
-    let go = Stage {
-        when: &|frames, _| !frames.is_empty(),
-        then: &|dir| {
-            std::fs::write(dir.join("go"), "").unwrap();
-            b""
-        },
-    };
-    let args = [&BACKGROUND[..], &["diagram.md"]].concat();
-    let name = "pager-initial-load-failed";
-    let (seen, stderr) = in_stages(name, failing_on_cue, &args, false, &[go, quit]);
-    let frames = whole_frames(&seen);
-    let first = text_of(&frames[0]);
-    assert!(first.contains("[rendering: 0/1]"), "{frames:?}");
-    assert!(text_of(frames.last().unwrap()).contains("flowchart TD"));
-    // The lines waiting writes before the pager opens.
-    let at_once = |dir: &std::path::Path| {
-        failing_on_cue(dir);
-        std::fs::write(dir.join("go"), "").unwrap();
-    };
-    let waiting = told_waiting("pager-initial-load-failed-wait", at_once, &["diagram.md"]);
-    assert!(waiting.contains("Error: bad"), "{waiting}");
-    assert_eq!(stderr, waiting);
-    // Once the pager has left its screen.
-    let go = Stage {
-        when: &|frames, _| !frames.is_empty(),
-        then: &|dir| {
-            std::fs::write(dir.join("go"), "").unwrap();
-            b""
-        },
-    };
-    let quit = Stage {
-        when: &loaded,
-        then: &|_| b"q",
-    };
-    let name = "pager-initial-load-failed-after";
-    let (seen, _) = in_stages(name, failing_on_cue, &args, true, &[go, quit]);
-    let (_, after) = seen.rsplit_once(LEAVE).unwrap();
-    assert!(after.contains("Error: bad"), "{seen:?}");
-}
-
 /// What the progress line says where Space or Enter opens the pager.
 const HINT: &str = "(space: open now)";
 
@@ -863,48 +787,6 @@ fn watching(
     };
     let (status, seen, _) = in_terminal_seeing(name, prepare, args, 12, None, setup, act);
     (status, seen)
-}
-
-#[test]
-fn a_diagram_that_fails_after_a_skipped_wait_is_told_after_the_pager() {
-    for (files, told) in [
-        (&["diagram.md"][..], "kiri: mermaid diagram on line 1: "),
-        (
-            &["diagram.md", "document.md"],
-            "kiri: diagram.md: mermaid diagram on line 1: ",
-        ),
-    ] {
-        let (mut typed, mut go, mut quit) = (false, false, false);
-        let act = |seen: &str, terminal: &mut std::fs::File, dir: &std::path::Path| {
-            if !typed && seen.contains(HINT) {
-                press(terminal, b" ");
-                typed = true;
-            }
-            let frames = whole_frames(seen);
-            if !go && !frames.is_empty() {
-                std::fs::write(dir.join("go"), "").unwrap();
-                go = true;
-            }
-            if !quit && loaded(&frames[frames.len().min(1)..], dir) {
-                press(terminal, b"q");
-                quit = true;
-            }
-        };
-        let args = [&["--mode", "kitty", "-p"][..], files].concat();
-        let (status, seen) = watching("pager-skip-failed", failing_on_cue, &args, act);
-        assert!(status.success(), "{files:?}: {seen:?}");
-        let (before, pager) = seen.split_once(ENTER).unwrap();
-        assert!(before.contains(HINT), "{files:?}: {seen:?}");
-        let frames = whole_frames(pager);
-        assert!(
-            text_of(&frames[0]).contains("[rendering: 0/1]"),
-            "{frames:?}"
-        );
-        let (_, after) = seen.rsplit_once(LEAVE).unwrap();
-        let line = format!("{told}sh exited with status 1: Error: bad");
-        assert!(after.contains(&line), "{files:?}: {after:?}");
-        assert!(!pager.rsplit_once(LEAVE).unwrap().0.contains("Error: bad"));
-    }
 }
 
 /// A configuration whose Mermaid command draws a square SVG at once, but
@@ -1023,22 +905,6 @@ fn several_files(dir: &std::path::Path) {
     drawn_diagram(dir);
     std::fs::write(dir.join("a.md"), "```mermaid\nflowchart LR\n```\n").unwrap();
     std::fs::write(dir.join("missing.md"), "![gone](missing.png)\n").unwrap();
-}
-
-#[test]
-fn a_diagram_file_waits_for_its_drawing_also_among_several_files() {
-    let quit = |frames: &[String], _: &std::path::Path| !frames.is_empty();
-    for files in [&["diagram.mmd"][..], &["diagram.mmd", "a.md"]] {
-        let args = [&BACKGROUND[..], files].concat();
-        let name = "pager-initial-load-diagram-file";
-        let (frames, stderr) = quit_when(name, several_files, &args, None, &[], quit);
-        assert_eq!(stderr, "");
-        // Drawn at the top of the first frame.
-        assert!(frames[0].contains("\x1b_Ga=T,"), "{files:?}: {frames:?}");
-        let first = text_of(&frames[0]);
-        let loading = first.contains("[rendering: 0/1]");
-        assert_eq!(loading, files.len() > 1, "{files:?}: {frames:?}");
-    }
 }
 
 /// [`drawn_on_cue`], with a command that fails until `ok` is in the
@@ -1476,11 +1342,224 @@ fn called_after_m_and_a_reload(name: &str, args: &[&str]) -> bool {
     called.get()
 }
 
-#[test]
-fn a_diagram_in_text_stays_source_after_m_and_after_a_reload() {
+/// The program of a diagram that fails: a search does not find its reason
+/// in the pager, which shows it at the end of the page.
+fn a_failed_diagram_is_explained_at_the_end_and_not_searched() {
+    let prepare = |dir: &std::path::Path| {
+        let script = dir.join("render.sh");
+        std::fs::write(&script, "echo 'Error: bad' >&2\nexit 1\n").unwrap();
+        let config = format!(
+            "render_errors = \"inline\"\n\
+             [diagrams.mermaid]\ncommand = [\"/bin/sh\", \"{}\", \"{{input}}\", \"{{output}}\"]\n",
+            script.display()
+        );
+        crate::common::write(&dir.join("config/kiri/config.toml"), &config);
+        let document = format!("{}```mermaid\nflowchart TD\n```\n", long());
+        std::fs::write(dir.join("diagram.md"), document).unwrap();
+    };
+    // The message is kiri's own, not the document's text: a search for a
+    // word of it finds nothing, and G goes to the end where it is.
+    let keys: [&[u8]; 9] = [b"/", b"d", b"r", b"a", b"w", b"n", b"\r", b"G", b"q"];
+    let mut typed = 0;
+    let (status, seen) = in_terminal_after(
+        "pager-render-error",
+        prepare,
+        &["--mode", "kitty", "diagram.md"],
+        7,
+        None,
+        |frames, terminal, _| {
+            if typed < frames.min(keys.len()) {
+                press(terminal, keys[typed]);
+                typed += 1;
+            }
+        },
+    );
+    assert!(
+        status.success(),
+        "failed diagram, explained inline: kiri succeeds"
+    );
+    let frames: Vec<_> = seen.split("\x1b[?2026h").skip(1).collect();
+    // Below the end of the first page, and shown once the end is reached.
+    assert!(
+        !frames[0].contains("could not be"),
+        "failed diagram, explained inline: not on the first page: {seen:?}"
+    );
+    let found = frames.last().unwrap();
+    assert!(
+        found.contains("✗ mermaid diagram could not be"),
+        "failed diagram, explained inline: shown at the end: {seen:?}"
+    );
+    assert!(
+        !found.contains("/drawn 1/1"),
+        "failed diagram, explained inline: the search found nothing: {seen:?}"
+    );
+    assert!(
+        seen.contains("not found: drawn"),
+        "failed diagram, explained inline: the search ran: {seen:?}"
+    );
+}
+
+/// A diagram file waits for its drawing, alone and among several files.
+fn a_diagram_file_waits_for_its_drawing_also_among_several_files() {
+    let quit = |frames: &[String], _: &std::path::Path| !frames.is_empty();
+    for files in [&["diagram.mmd"][..], &["diagram.mmd", "a.md"]] {
+        let args = [&BACKGROUND[..], files].concat();
+        let name = "pager-initial-load-diagram-file";
+        let (frames, stderr) = quit_when(name, several_files, &args, None, &[], quit);
+        assert_eq!(stderr, "", "diagram file {files:?}: nothing told");
+        // Drawn at the top of the first frame.
+        assert!(
+            frames[0].contains("\x1b_Ga=T,"),
+            "diagram file {files:?}: drawn in the first frame: {frames:?}"
+        );
+        let first = text_of(&frames[0]);
+        let loading = first.contains("[rendering: 0/1]");
+        assert_eq!(
+            loading,
+            files.len() > 1,
+            "diagram file {files:?}: the band shows only among several files: {frames:?}"
+        );
+    }
+}
+
+/// The program is called for a diagram where it is drawn, after `M` and a
+/// reload, and never where the file is shown as text.
+fn the_program_is_called_only_where_diagrams_are_drawn() {
     // Where the program is called, the wait is long enough to see it.
     let drawn = ["--mode", "kitty", "-p", "flow.mmd"];
-    assert!(called_after_m_and_a_reload("pager-diagram-called", &drawn));
+    assert!(
+        called_after_m_and_a_reload("pager-diagram-called", &drawn),
+        "program wiring: called for a drawn diagram after M and a reload"
+    );
     let text = ["--mode", "kitty", "--format", "text", "-p", "flow.mmd"];
-    assert!(!called_after_m_and_a_reload("pager-text-diagram", &text));
+    assert!(
+        !called_after_m_and_a_reload("pager-text-diagram", &text),
+        "program wiring: not called for a file shown as text"
+    );
+}
+
+/// What a failed program says: told once the pager has left its screen,
+/// or before it opens when kiri waits.
+fn a_failed_diagram_is_told_after_the_pager() {
+    let quit = Stage {
+        when: &loaded,
+        then: &|_| b"q",
+    };
+    let go = Stage {
+        when: &|frames, _| !frames.is_empty(),
+        then: &|dir| {
+            std::fs::write(dir.join("go"), "").unwrap();
+            b""
+        },
+    };
+    let args = [&BACKGROUND[..], &["diagram.md"]].concat();
+    let name = "pager-initial-load-failed";
+    let (seen, stderr) = in_stages(name, failing_on_cue, &args, false, &[go, quit]);
+    let frames = whole_frames(&seen);
+    let first = text_of(&frames[0]);
+    assert!(
+        first.contains("[rendering: 0/1]"),
+        "failure, background load: the band is up first: {frames:?}"
+    );
+    assert!(
+        text_of(frames.last().unwrap()).contains("flowchart TD"),
+        "failure, background load: the source shows at the end: {frames:?}"
+    );
+    // The lines waiting writes before the pager opens.
+    let at_once = |dir: &std::path::Path| {
+        failing_on_cue(dir);
+        std::fs::write(dir.join("go"), "").unwrap();
+    };
+    let waiting = told_waiting("pager-initial-load-failed-wait", at_once, &["diagram.md"]);
+    assert!(
+        waiting.contains("Error: bad"),
+        "failure, waiting: told before the pager opens: {waiting}"
+    );
+    assert_eq!(
+        stderr, waiting,
+        "failure, background load: told as waiting tells it"
+    );
+    // Once the pager has left its screen.
+    let go = Stage {
+        when: &|frames, _| !frames.is_empty(),
+        then: &|dir| {
+            std::fs::write(dir.join("go"), "").unwrap();
+            b""
+        },
+    };
+    let quit = Stage {
+        when: &loaded,
+        then: &|_| b"q",
+    };
+    let name = "pager-initial-load-failed-after";
+    let (seen, _) = in_stages(name, failing_on_cue, &args, true, &[go, quit]);
+    let (_, after) = seen.rsplit_once(LEAVE).unwrap();
+    assert!(
+        after.contains("Error: bad"),
+        "failure, background load: told after the pager left: {seen:?}"
+    );
+}
+
+/// The text of the program, with the diagram and the file named only
+/// among several, after a wait that was skipped with Space.
+fn a_failed_diagram_is_told_with_its_name_after_a_skipped_wait() {
+    for (files, told) in [
+        (&["diagram.md"][..], "kiri: mermaid diagram on line 1: "),
+        (
+            &["diagram.md", "document.md"],
+            "kiri: diagram.md: mermaid diagram on line 1: ",
+        ),
+    ] {
+        let (mut typed, mut go, mut quit) = (false, false, false);
+        let act = |seen: &str, terminal: &mut std::fs::File, dir: &std::path::Path| {
+            if !typed && seen.contains(HINT) {
+                press(terminal, b" ");
+                typed = true;
+            }
+            let frames = whole_frames(seen);
+            if !go && !frames.is_empty() {
+                std::fs::write(dir.join("go"), "").unwrap();
+                go = true;
+            }
+            if !quit && loaded(&frames[frames.len().min(1)..], dir) {
+                press(terminal, b"q");
+                quit = true;
+            }
+        };
+        let args = [&["--mode", "kitty", "-p"][..], files].concat();
+        let (status, seen) = watching("pager-skip-failed", failing_on_cue, &args, act);
+        let part = format!("failure, skipped wait, {files:?}");
+        assert!(status.success(), "{part}: kiri succeeds: {seen:?}");
+        let (before, pager) = seen.split_once(ENTER).unwrap();
+        assert!(
+            before.contains(HINT),
+            "{part}: the hint is told before the pager: {seen:?}"
+        );
+        let frames = whole_frames(pager);
+        assert!(
+            text_of(&frames[0]).contains("[rendering: 0/1]"),
+            "{part}: the band is up first: {frames:?}"
+        );
+        let (_, after) = seen.rsplit_once(LEAVE).unwrap();
+        let line = format!("{told}sh exited with status 1: Error: bad");
+        assert!(
+            after.contains(&line),
+            "{part}: the program's own text is told after the pager: {after:?}"
+        );
+        assert!(
+            !pager.rsplit_once(LEAVE).unwrap().0.contains("Error: bad"),
+            "{part}: not told inside the pager: {seen:?}"
+        );
+    }
+}
+
+/// The diagram program wired in for real: what a failing one tells, how a
+/// diagram file waits for it, and when it is called at all.
+#[test]
+fn the_diagram_program_is_wired_in_for_real() {
+    a_failed_diagram_is_explained_at_the_end_and_not_searched();
+    a_diagram_file_waits_for_its_drawing_also_among_several_files();
+    the_program_is_called_only_where_diagrams_are_drawn();
+    a_failed_diagram_is_told_after_the_pager();
+    a_failed_diagram_is_told_with_its_name_after_a_skipped_wait();
 }
