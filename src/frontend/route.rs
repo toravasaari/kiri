@@ -123,6 +123,7 @@ pub(super) fn show_resolved(
         warnings,
         settings,
         reading_named,
+        theme_path: _,
     } = resolved;
     // A broken configuration file does not stop images; the documents are
     // not shown without it.
