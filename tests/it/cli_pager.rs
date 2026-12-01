@@ -1873,6 +1873,66 @@ fn text_of(frame: &str) -> String {
     plain
 }
 
+/// The width in pixels of each image sent to the terminal in `seen`, in
+/// the order they were sent.
+fn sent_widths(seen: &str) -> Vec<String> {
+    seen.split("\x1b_Ga=T,")
+        .skip(1)
+        .filter_map(|image| image.split(',').find(|key| key.starts_with("s=")))
+        .map(str::to_owned)
+        .collect()
+}
+
+/// A red PNG of `width` × 16 pixels at `path`, last modified at `time`.
+fn png(path: &std::path::Path, width: u32, time: std::time::SystemTime) {
+    image::RgbaImage::from_pixel(width, 16, image::Rgba([255, 0, 0, 255]))
+        .save(path)
+        .unwrap();
+    let file = std::fs::File::options().write(true).open(path).unwrap();
+    file.set_modified(time).unwrap();
+}
+
+// Stays on a pseudo-terminal although `src/frontend/tests/reload.rs` has a
+// twin: it is the only test that reaches the real platform's `look`, so it
+// is the one that fails if image files lose their modification time.
+#[test]
+fn a_reload_shows_an_image_whose_file_changed_and_keeps_the_others() {
+    let long_ago = std::time::UNIX_EPOCH + Duration::from_secs(1000);
+    let prepare = |dir: &std::path::Path| {
+        png(&dir.join("a.png"), 16, long_ago);
+        png(&dir.join("b.png"), 16, long_ago);
+        let document = format!("![a](a.png)\n\n![b](b.png)\n\n{}", long());
+        std::fs::write(dir.join("images.md"), document).unwrap();
+    };
+    // `a.png` is wider, and later than it was; `b.png` is wider too, but
+    // as late as it was.
+    let change = |dir: &std::path::Path| {
+        png(&dir.join("a.png"), 32, std::time::SystemTime::now());
+        png(&dir.join("b.png"), 32, long_ago);
+        b"r" as &'static [u8]
+    };
+    let steps = [
+        Step {
+            frames: 1,
+            keys: &change,
+        },
+        // The frame that says it is reloading, the reload's, and the one
+        // where `a.png` came.
+        quit_after(4),
+    ];
+    let args = ["--mode", "kitty", "images.md"];
+    let (status, seen) = in_steps_with("pager-reload-images", prepare, &args, &steps);
+    assert!(status.success());
+    // Only `a.png` is sent again, once it has loaded; the terminal still
+    // holds `b.png` as it was. Meanwhile `a.png` shows its alt text, with
+    // the band, sent apart and placed over the screen, below it.
+    let widths = sent_widths(&seen);
+    assert_eq!(widths, ["s=20", "s=20", "s=40"], "{seen:?}");
+    assert!(seen.contains("[image: a]"), "{seen:?}");
+    assert_eq!(seen.matches("\x1b_Ga=t,").count(), 1, "{seen:?}");
+    assert!(seen.contains("\x1b_Ga=p,"), "{seen:?}");
+}
+
 /// Writes `document` into the named pipe at `path` once a reader opens it,
 /// on a thread of its own.
 fn write_pipe(path: &std::path::Path, document: String) {
