@@ -256,3 +256,35 @@ fn a_file_that_comes_back_as_it_was_before_it_is_read_is_no_change() {
     // is read, and compares equal: nothing is told.
     assert_eq!(warned(sim), Vec::<String>::new());
 }
+
+/// The screen the last frame drawn showed, and whether any screen had a
+/// warning.
+fn last_frame(sim: Sim) -> (String, bool) {
+    let ran = sim.kiri(&["long.md"]).quiet();
+    assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
+    let texts: Vec<String> = ran.shown().iter().map(|seen| seen.text()).collect();
+    let ever = texts.iter().any(|text| text.contains('\u{26a0}'));
+    (texts.last().cloned().unwrap_or_default(), ever)
+}
+
+#[test]
+fn a_change_told_is_taken_back_when_a_new_file_changes_no_key() {
+    let sim = paged(named())
+        .file("/c.toml", "toc = \"off\"\n")
+        .write(500, "/c.toml", "toc = \"on\"\n")
+        .write(3500, "/c.toml", "# back\ntoc = \"off\"\n");
+    let (last, ever) = last_frame(sim);
+    assert!(ever, "the change was never told");
+    assert!(!last.contains('\u{26a0}'), "the warning stayed: {last}");
+}
+
+#[test]
+fn a_file_that_did_not_read_is_taken_back_when_it_is_mended() {
+    let sim = paged(named())
+        .file("/c.toml", "toc = \"off\"\n")
+        .write(500, "/c.toml", "toc = \"sometimes\"\n")
+        .write(3500, "/c.toml", "# mended\ntoc = \"off\"\n");
+    let (last, ever) = last_frame(sim);
+    assert!(ever, "the error was never told");
+    assert!(!last.contains('\u{26a0}'), "the warning stayed: {last}");
+}

@@ -34,7 +34,7 @@ use crate::session::sources::{Looked, Watched};
 use crate::session::state::{FRAME, Focus, POLL, State, Told};
 use crate::typeset::color::Color;
 use crate::typeset::compare::Comparison;
-use crate::typeset::diagnostic::Diagnostic;
+use crate::typeset::diagnostic::{Code, Diagnostic};
 use crate::typeset::images::ImageKey;
 use crate::typeset::model::Hashes;
 
@@ -531,8 +531,13 @@ fn changed(pager: &mut Pager, looks: Vec<Looked>) -> Vec<Effect> {
 /// told, and the turn goes on.
 fn settings_checked(pager: &mut Pager, checked: Checked) -> Vec<Effect> {
     let now = pager.now;
-    if let Some(warning) = settings_change::told(&checked) {
-        pager.state.document_mut().warn_again(warning, now);
+    match settings_change::told(&checked) {
+        Some(warning) => pager.state.document_mut().warn_again(warning, now),
+        // Nothing differs now: what was told of the file before is not true.
+        None => {
+            let document = pager.state.document_mut();
+            document.take_back(Code::Config, settings_change::SUBJECT, now);
+        }
     }
     let mut effects = Vec::new();
     settle(pager, &mut effects);

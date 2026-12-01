@@ -25,7 +25,7 @@ use crate::session::sources::ViewId;
 use crate::session::view::Anchor;
 use crate::typeset::color::Rgb;
 use crate::typeset::compare::{self, Comparison};
-use crate::typeset::diagnostic::Diagnostic;
+use crate::typeset::diagnostic::{Code, Diagnostic};
 use crate::typeset::images::ImageKey;
 use crate::typeset::locate::{Map, Part};
 use crate::typeset::model::{Document, Hashes};
@@ -255,6 +255,19 @@ impl DocumentState {
         self.warnings.retain(|other| !same(other));
         self.warnings.insert(0, warning);
         self.warned(before, now);
+    }
+
+    /// Takes the warning about `subject` with `code` back, as one that is no
+    /// longer true: a configuration file that was mended, or that was put back
+    /// as it was, is not told as changed or broken any more. Nothing happens
+    /// when there is none.
+    pub(crate) fn take_back(&mut self, code: Code, subject: &str, now: Instant) {
+        let before = self.warnings.len() + self.notes.len();
+        (self.warnings)
+            .retain(|other| !(other.code == code && other.subject.as_deref() == Some(subject)));
+        if self.warnings.len() + self.notes.len() != before {
+            self.warned(before, now);
+        }
     }
 
     /// Takes `notes`, which the last layout makes, in place of those of the
@@ -498,6 +511,27 @@ mod tests {
         );
         assert_eq!(document.counted, None);
         assert_eq!(document.noticed, Some(t1));
+    }
+
+    #[test]
+    fn a_warning_taken_back_leaves_the_others_and_flashes_the_count() {
+        let (t0, t1) = (Instant::now(), Instant::now() + Duration::from_secs(5));
+        let mut state = State::new(SearchCase::Smart);
+        let document = state.document_mut();
+        let about = Diagnostic {
+            subject: Some("settings".to_owned()),
+            ..Diagnostic::new(Code::Config, "one")
+        };
+        document.warn(vec![diagnostic("document")], t0);
+        document.warn_again(about, t0);
+        document.counted = None;
+        // None about another subject: nothing happens.
+        document.take_back(Code::Config, "theme", t1);
+        assert_eq!(document.all_warnings().len(), 2);
+        assert_eq!(document.counted, None);
+        document.take_back(Code::Config, "settings", t1);
+        assert_eq!(document.all_warnings(), [diagnostic("document")]);
+        assert_eq!(document.counted, Some(t1));
     }
 
     #[test]
