@@ -287,7 +287,11 @@ looks at it through `SourceFiles` once a poll's time is over since the last
 look, not on every turn: a key that comes before the poll's time is over, or
 a step of a fade, does not look at the file again. It reads the document
 again once a change still looks the same a poll's time after it was first
-seen, so that a file caught half written is not shown. The terminal itself,
+seen, so that a file caught half written is not shown. The local image files
+of a followed document are watched the same way: the pager's loop lists them
+beside the session's watches (`src/pager/watching.rs`, from the stamps the
+reload keeps), and a changed or removed one starts the same reload, which loads
+that image again. The terminal itself,
 the alternate screen, raw mode and reading keys from the controlling
 terminal, is opened in `src/term/screen.rs`.
 
@@ -750,12 +754,12 @@ A reload, `r` in the pager, loads only the images the document does not
 have yet: a diagram is kept by its key, which holds its source, so one
 that did not change is not drawn again, unless it failed to draw, such as
 for a time limit; and an image from a local file is loaded again when its
-modification time, which `src/images/stamps.rs` keeps, is not the one it
-was loaded at. Other images are kept as they are. What is loaded loads
-in the background, `src/load/loads.rs`, on threads of their own (`src/load/runner.rs`),
-with at most four programs drawing at once, also when reloads overlap;
-while four draw, an image file loads before the diagrams waiting for a
-program. Each load has a stop flag of its own, which `External` looks at;
+modification time or length, which `src/images/stamps.rs` keeps, is not
+the one it was loaded at. Other images are kept as they are. What is loaded
+loads in the background, `src/load/loads.rs`, on threads of their own
+(`src/load/runner.rs`), with at most four programs drawing at once, also
+when reloads overlap; while four draw, an image file loads before the
+diagrams waiting for a program. Each load has a stop flag of its own, which `External` looks at;
 a signal or `q` sets them all.
 
 `src/images/pipeline.rs` builds the renderers from the settings and the

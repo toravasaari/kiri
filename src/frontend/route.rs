@@ -240,8 +240,9 @@ pub(super) fn show_given(run: Run, mut given: Vec<Given>) -> Result<(), Failure>
     }
     // Before the images are read, so that a file changed meanwhile counts
     // as changed.
-    let file =
-        (given.first().filter(|_| lone)).and_then(|given| source_file(given, context.platform));
+    let stamped = crate::session::loading::images_wanted(settings.images, &caps);
+    let file = (given.first().filter(|_| lone))
+        .and_then(|given| source_file(given, context.platform, stamped));
     // The documents' images load once the pager has opened.
     let later = paged && plan::may_load_later(adjusted.paging, settings.images, terminal, &caps);
     // Who catches the signals until the pager's screen does: the one guard
@@ -319,15 +320,24 @@ pub(super) fn show_given(run: Run, mut given: Vec<Given>) -> Result<(), Failure>
 
 /// The file `given` is read from, when it is a document alone read from a
 /// regular file, with how the file looked when it was read, which the
-/// session has to read it again; with its images' stamps, taken now.
-pub(super) fn source_file(given: &Given, platform: &dyn Platform) -> Option<(SourceFile, Stamps)> {
+/// session has to read it again; with its images' stamps, taken now when
+/// `stamped`, which is when the run shows images: with none shown there is
+/// nothing to load again, and no stamp to move.
+pub(super) fn source_file(
+    given: &Given,
+    platform: &dyn Platform,
+    stamped: bool,
+) -> Option<(SourceFile, Stamps)> {
     let (input, look) = given.reload?;
     let (Shown::Document { document, .. }, Some(path)) = (&given.shown, given.file.clone()) else {
         return None;
     };
-    let stamps = Stamps::of(&[part(document, Some(&path), 0)], &|path| {
-        platform.look(path)
-    });
+    let stamps = match stamped {
+        true => Stamps::of(&[part(document, Some(&path), 0)], &|path| {
+            platform.look(path)
+        }),
+        false => Stamps::default(),
+    };
     Some((SourceFile { path, input, look }, stamps))
 }
 

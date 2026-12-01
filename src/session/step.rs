@@ -24,6 +24,7 @@ use crate::present::kitty::graphics::ImageId;
 use crate::session::animation;
 use crate::session::follow::Turn;
 use crate::session::frame::{Frame, Layout};
+use crate::session::look::Change;
 use crate::session::polls::Polled;
 use crate::session::sources::{Looked, Watched};
 use crate::session::state::{FRAME, Focus, POLL, State, Told};
@@ -472,17 +473,30 @@ fn input(pager: &mut Pager, bytes: &[u8], now: Instant) -> Vec<Effect> {
 /// moment ago, the debounce is left as it is.
 fn changed(pager: &mut Pager, looks: Vec<Looked>) -> Vec<Effect> {
     let (mut reload, mut gone) = (false, None);
+    let mut taken_in = Vec::new();
     for Looked { what, change } in looks {
+        let polls = &mut pager.state.polls;
+        let seen = match &change {
+            Change::Changed(look) => Some(*look),
+            _ => None,
+        };
         let polled = match what {
-            Watched::Source(_) => pager.state.polls.poll(&what, change, pager.now),
+            Watched::Source(_) => polls.poll(&what, change, pager.now),
+            Watched::Image(_) => polls.poll_image(&what, change, pager.now),
         };
         match polled {
             Polled::Nothing => {}
-            Polled::Reload => reload = true,
+            Polled::Reload => {
+                reload = true;
+                taken_in.push((what, seen));
+            }
             Polled::Gone(why) => gone = gone.or(Some(why)),
         }
     }
     if reload {
+        for (what, look) in taken_in {
+            pager.state.polls.taken_in(&what, look);
+        }
         return finish(pager, vec![Effect::Reload]);
     }
     if let Some(why) = gone {

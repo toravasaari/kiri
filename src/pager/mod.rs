@@ -29,7 +29,8 @@
 //! them to `Loads::want` after each layout, in the order `loading::wanted`
 //! and `loading::nearest` say, and at each poll to tell the order again.
 //! `carry` answers `Effect::PollWatches` with `watching::poll`, which asks
-//! the session for its watches and the `Watcher` in `Origin` for the looks
+//! the session for its watches, adds those of the image files that the
+//! `SourceFiles` know of, and asks the `Watcher` in `Origin` for the looks
 //! that are due.
 //!
 //! `Effect::Reload` ends a layout: `Driver::round` builds the `Reread` job

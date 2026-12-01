@@ -315,3 +315,29 @@ fn the_sources_of_a_view_are_in_its_order() {
     assert_eq!(names, ["c.md", "a.md", "b.md"]);
     assert!(session.sources_of(ViewId(7)).is_empty());
 }
+
+#[test]
+fn an_image_file_that_could_not_be_looked_at_when_loaded_is_no_change_while_it_still_cannot() {
+    let look = Look {
+        modified: None,
+        length: 3,
+    };
+    let gone = || Err("No such file".to_owned());
+    let watch = |what: Watched, since| Watch {
+        what,
+        path: "a.png".into(),
+        every: POLL,
+        since,
+    };
+    let image = || Watched::Image("a.png".into());
+    // Missing then and now: as it was. Missing now, there then: gone. There
+    // now, missing then: a change.
+    assert_eq!(watch(image(), None).change(gone()), Change::Unchanged);
+    let why = "No such file".to_owned();
+    assert_eq!(watch(image(), Some(look)).change(gone()), Change::Gone(why));
+    assert_eq!(watch(image(), None).change(Ok(look)), Change::Changed(look));
+    // A source that could not be looked at is gone, as it always was.
+    let source = Watched::Source(Session::new(["a.md"]).sources()[0].id());
+    let why = "No such file".to_owned();
+    assert_eq!(watch(source, None).change(gone()), Change::Gone(why));
+}

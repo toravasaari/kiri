@@ -186,7 +186,7 @@ fn size_of(images: &Images, url: &str) -> (u32, u32) {
 }
 
 #[test]
-fn a_reload_loads_an_image_file_again_only_when_its_modification_time_changed() {
+fn a_reload_loads_an_image_file_again_only_when_its_look_changed() {
     let scratch = Scratch::new("pipeline-stamps");
     write_png(&scratch.join("a.png"), 4, 2, 1000);
     let settings = settings(&["/bin/false"]);
@@ -208,13 +208,25 @@ fn a_reload_loads_an_image_file_again_only_when_its_modification_time_changed() 
     let mut images = loaded(&parts, &loading);
     assert_eq!(size_of(&images, "a.png"), (4, 2));
 
-    // Other content, the same time: the file is taken as it was.
-    write_png(&scratch.join("a.png"), 6, 3, 1000);
+    // The same content, the same time: the file is taken as it was.
+    write_png(&scratch.join("a.png"), 4, 2, 1000);
     let mut loads = Loads::new();
     reconciled(&parts, &loading, &mut images, &mut stamps, &mut loads);
     assert_eq!(size_of(&images, "a.png"), (4, 2));
     assert!(loads.is_empty());
 
+    // Another length, the same time: the file is another one.
+    write_png(&scratch.join("a.png"), 6, 3, 1000);
+    reconciled(&parts, &loading, &mut images, &mut stamps, &mut loads);
+    assert!(images.is_empty());
+    let came = until(&mut loads, &"a.png".into());
+    assert!(
+        matches!(&came[..], [Arrived { image: Ok(image), .. }] if image.size() == (6, 3)),
+        "{came:?}"
+    );
+
+    // The same length, a later time: the file is another one too.
+    let mut images = loaded(&parts, &loading);
     write_png(&scratch.join("a.png"), 6, 3, 2000);
     reconciled(&parts, &loading, &mut images, &mut stamps, &mut loads);
     assert!(images.is_empty());
@@ -223,6 +235,30 @@ fn a_reload_loads_an_image_file_again_only_when_its_modification_time_changed() 
         matches!(&came[..], [Arrived { image: Ok(image), .. }] if image.size() == (6, 3)),
         "{came:?}"
     );
+}
+
+#[test]
+fn the_stamps_list_the_local_files_of_a_document_once_each_with_their_looks() {
+    let scratch = Scratch::new("pipeline-stamps-files");
+    write_png(&scratch.join("a.png"), 4, 2, 1000);
+    let text = "![a](a.png) ![again](./a.png) ![same](a.png) ![gone](gone.png)\n\n\
+        ![remote](https://example.com/r.png) ![data](data:image/png;base64,AAAA)\n";
+    let document = crate::typeset::parse::parse(text);
+    let parts = alone(&document, &scratch);
+    let stamps = Stamps::of(&parts, &disk);
+    let files = stamps.files(0);
+    // Two spellings of one file are two images and one file; a file that
+    // is not there is listed without a look, to be watched for; a remote
+    // image and a `data:` URL are not files at all.
+    let names: Vec<_> = files
+        .iter()
+        .filter_map(|(path, _)| path.file_name())
+        .collect();
+    assert_eq!(names, ["a.png", "gone.png"], "{files:?}");
+    assert_eq!(files[0].1, disk(&scratch.join("a.png")).ok());
+    assert_eq!(files[1].1, None);
+    // Another document's files are another list.
+    assert!(stamps.files(1).is_empty());
 }
 
 #[test]
@@ -315,14 +351,15 @@ fn a_reload_in_reading_mode_loads_an_image_in_the_text_again_when_its_file_chang
     let mut images = loaded(&parts, &loading);
     assert_eq!(size_of(&images, "a.png"), (4, 2));
 
-    // The same time: the file is taken as it was.
-    write_png(&scratch.join("a.png"), 6, 3, 1000);
+    // The same content, the same time: the file is taken as it was.
+    write_png(&scratch.join("a.png"), 4, 2, 1000);
     let mut loads = Loads::new();
     reconciled(&parts, &loading, &mut images, &mut stamps, &mut loads);
     assert_eq!(size_of(&images, "a.png"), (4, 2));
     assert!(loads.is_empty());
 
-    write_png(&scratch.join("a.png"), 6, 3, 2000);
+    // Another length, the same time: the file is another one.
+    write_png(&scratch.join("a.png"), 6, 3, 1000);
     reconciled(&parts, &loading, &mut images, &mut stamps, &mut loads);
     assert!(images.is_empty());
     let came = until(&mut loads, &"a.png".into());

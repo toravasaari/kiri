@@ -27,7 +27,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::io::{Read, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -549,6 +549,10 @@ impl SourceFiles for PlatformFiles<'_> {
         caps: &Capabilities,
     ) -> (Option<Look>, Reloaded) {
         self.read((path, input, document), None, images, loads, caps)
+    }
+
+    fn images(&self, document: usize) -> Vec<(PathBuf, Option<Look>)> {
+        self.stamps.files(document)
     }
 
     fn forget(&mut self, document: usize) {

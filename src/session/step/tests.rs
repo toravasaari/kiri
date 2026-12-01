@@ -467,6 +467,173 @@ fn every_look_of_a_turn_is_handled_not_only_the_first() {
     });
 }
 
+/// The watches of the source `a.md` and of the file `a.png`, which an
+/// image of its document shows.
+fn source_and_image() -> [Watched; 2] {
+    let session = Session::new(["a.md"]);
+    [
+        Watched::Source(session.sources()[0].id()),
+        Watched::Image("a.png".into()),
+    ]
+}
+
+fn changed_to(length: u64) -> Change {
+    Change::Changed(Look {
+        modified: None,
+        length,
+    })
+}
+
+fn look_at(what: &Watched, change: Change) -> Msg {
+    Msg::Changed(vec![Looked {
+        what: what.clone(),
+        change,
+    }])
+}
+
+#[test]
+fn an_image_file_that_changed_is_read_when_a_later_look_finds_it_the_same() {
+    let now = Instant::now();
+    let mut state = State::new(SearchCase::Smart);
+    state.follow.mode = settings::Follow::On;
+    let [_, image] = source_and_image();
+    with_pager(30, 5, &mut state, run(now), now, |pager| {
+        step(pager, Msg::Shown(now));
+        assert_eq!(kinds(&typed(pager, "", now)), ["poll watches"]);
+        // Seen once, it waits: a file that is written is not read half way.
+        let effects = step(pager, look_at(&image, changed_to(7)));
+        assert_eq!(kinds(&effects), ["poll loads"]);
+        let later = now + Duration::from_millis(150);
+        assert_eq!(kinds(&typed(pager, "", later)), ["poll watches"]);
+        let effects = step(pager, look_at(&image, changed_to(7)));
+        assert_eq!(kinds(&effects), ["reload"]);
+    });
+}
+
+#[test]
+fn a_reload_of_the_document_keeps_what_was_seen_of_an_images_file() {
+    let now = Instant::now();
+    let mut state = State::new(SearchCase::Smart);
+    state.follow.mode = settings::Follow::On;
+    let [source, image] = source_and_image();
+    let looks = |change: Change| {
+        let two = [(&source, change.clone()), (&image, change)];
+        Msg::Changed(
+            two.map(|(what, change)| Looked {
+                what: what.clone(),
+                change,
+            })
+            .into(),
+        )
+    };
+    with_pager(30, 5, &mut state, run(now), now, |pager| {
+        step(pager, Msg::Shown(now));
+        typed(pager, "", now);
+        // Both are seen to change, and the document goes first: after the
+        // look one `POLL` later it is read again.
+        step(pager, looks(changed_to(7)));
+        step(
+            pager,
+            Msg::Loads {
+                came: false,
+                built: Vec::new(),
+            },
+        );
+        step(
+            pager,
+            Msg::Window {
+                resized: None,
+                bands: false,
+            },
+        );
+        let later = now + Duration::from_millis(150);
+        typed(pager, "", later);
+        let effects = step(pager, look_at(&source, changed_to(7)));
+        assert_eq!(kinds(&effects), ["reload"]);
+    });
+    // The document's change is forgotten with the reload, the image's is
+    // not: its debounce goes on from when it was first seen.
+    assert_eq!(state.polls.changed(&source), None);
+    let seen = Look {
+        modified: None,
+        length: 7,
+    };
+    assert_eq!(state.polls.changed(&image), Some((seen, now)));
+}
+
+#[test]
+fn a_reload_that_an_images_file_called_for_forgets_the_change_it_took_in() {
+    let now = Instant::now();
+    let mut state = State::new(SearchCase::Smart);
+    state.follow.mode = settings::Follow::On;
+    let [_, image] = source_and_image();
+    with_pager(30, 5, &mut state, run(now), now, |pager| {
+        step(pager, Msg::Shown(now));
+        typed(pager, "", now);
+        step(pager, look_at(&image, changed_to(7)));
+        step(
+            pager,
+            Msg::Loads {
+                came: false,
+                built: Vec::new(),
+            },
+        );
+        step(
+            pager,
+            Msg::Window {
+                resized: None,
+                bands: false,
+            },
+        );
+        let later = now + Duration::from_millis(150);
+        typed(pager, "", later);
+        let effects = step(pager, look_at(&image, changed_to(7)));
+        assert_eq!(kinds(&effects), ["reload"]);
+    });
+    // A reload that fails to read the document does not leave the change
+    // to be called for again at the next look.
+    assert_eq!(state.polls.changed(&image), None);
+}
+
+#[test]
+fn an_image_file_that_is_gone_calls_for_a_reload_once_and_tells_nothing() {
+    let now = Instant::now();
+    let mut state = State::new(SearchCase::Smart);
+    state.follow.mode = settings::Follow::On;
+    let [_, image] = source_and_image();
+    let gone = || Change::Gone("No such file".to_owned());
+    with_pager(30, 5, &mut state, run(now), now, |pager| {
+        step(pager, Msg::Shown(now));
+        typed(pager, "", now);
+        // A file seen to be there and then gone: the image is loaded again.
+        let effects = step(pager, look_at(&image, Change::Unchanged));
+        assert_eq!(kinds(&effects), ["poll loads"]);
+        let effects = step(pager, look_at(&image, gone()));
+        assert_eq!(kinds(&effects), ["reload"]);
+        // Still gone on the next look: nothing more, and no message.
+        let effects = step(pager, look_at(&image, gone()));
+        assert_eq!(kinds(&effects), ["poll loads"]);
+        assert!(pager.state.told.is_none());
+    });
+}
+
+#[test]
+fn an_image_file_that_is_gone_with_nothing_seen_before_calls_for_a_reload_too() {
+    // As when the debounce was cleared, with `F`, while the file went.
+    let now = Instant::now();
+    let mut state = State::new(SearchCase::Smart);
+    state.follow.mode = settings::Follow::On;
+    let [_, image] = source_and_image();
+    with_pager(30, 5, &mut state, run(now), now, |pager| {
+        step(pager, Msg::Shown(now));
+        typed(pager, "", now);
+        let gone = Change::Gone("No such file".to_owned());
+        let effects = step(pager, look_at(&image, gone));
+        assert_eq!(kinds(&effects), ["reload"]);
+        assert!(pager.state.told.is_none());
+    });
+}
+
 #[test]
 fn a_turn_without_a_look_leaves_what_the_debounce_has_seen() {
     let now = Instant::now();

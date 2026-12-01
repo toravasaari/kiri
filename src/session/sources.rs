@@ -10,7 +10,9 @@
 //! ([`SourceFile`]), so the session can say what a reload reads again
 //! ([`Session::reread`], a `Reread`) and what is watched ([`Session::watches`],
 //! a `Watch` for each source with a file while it is followed, every `POLL`,
-//! since that look). Nothing is read or looked at here: the platform makes the
+//! since that look). The image files of a followed document are watched too
+//! (`Watched::Image`), but the pager's loop lists those: the session does not
+//! know the images. Nothing is read or looked at here: the platform makes the
 //! session from the files it was given, and looks at the watches.
 //!
 //! The session also holds its `View`s, each with its `ViewId`, the `SourceId`s
@@ -76,11 +78,15 @@ pub struct SourceFile {
     pub look: Option<Look>,
 }
 
-/// What a subscription watches. One kind for now; the configuration file
-/// and the theme add theirs when the pager takes them in.
+/// What a subscription watches. The configuration file and the theme add
+/// theirs when the pager takes them in.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Watched {
     Source(SourceId),
+    /// The file of an image that a followed document shows, by its path.
+    /// The pager's loop lists these beside the session's own watches, as
+    /// the session does not know the images.
+    Image(PathBuf),
 }
 
 /// A subscription: look at `path` at most every `every`, and tell how it
@@ -91,6 +97,18 @@ pub struct Watch {
     pub path: PathBuf,
     pub every: Duration,
     pub since: Option<Look>,
+}
+
+impl Watch {
+    /// How a look at the watch, `now`, differs from what it was since. An
+    /// image's file that could not be looked at when its image was loaded,
+    /// and cannot be now, is no change: the image was missing, and still is.
+    pub fn change(&self, now: Result<Look, String>) -> Change {
+        match (&self.what, self.since, now) {
+            (Watched::Image(_), None, Err(_)) => Change::Unchanged,
+            (_, since, now) => Change::between(since, now),
+        }
+    }
 }
 
 /// What a look at a watch found.

@@ -5,8 +5,9 @@
 //! looking the same. The state engine keeps one entry for each watch
 //! ([`Polls`], keyed by [`Watched`]) and asks it what each look calls for
 //! ([`Polled`]); an entry goes when its watch leaves the list, as the loop's
-//! `Watcher` forgets a watch; a reread forgets the change seen, not what the
-//! status line told.
+//! `Watcher` forgets a watch. A reread of a document forgets the change seen
+//! of its source, not of an image's file, whose change is still to be
+//! read, and not what the status line told.
 
 use std::collections::HashMap;
 use std::time::Instant;
@@ -33,6 +34,11 @@ struct Seen {
     /// Whether the file could not be looked at on the last look, which the
     /// status line told.
     gone: bool,
+    /// The look of a change that a reload took in, until a look finds
+    /// something else. A reload that could not stamp the file again, as one
+    /// that could not read the document, leaves it a change to what was
+    /// stamped; this look is not called for again.
+    taken: Option<Look>,
 }
 
 /// What the looks at each watch have seen.
@@ -48,9 +54,10 @@ impl Polls {
         let gone = std::mem::replace(&mut entry.gone, false);
         match change {
             Change::Unchanged => {
-                entry.changed = None;
+                (entry.changed, entry.taken) = (None, None);
                 Polled::Nothing
             }
+            Change::Changed(look) if entry.taken == Some(look) => Polled::Nothing,
             Change::Changed(look) => match entry.changed {
                 Some((seen, at)) if seen == look => {
                     match now.saturating_duration_since(at) >= POLL {
@@ -64,7 +71,7 @@ impl Polls {
                 }
             },
             Change::Gone(why) => {
-                entry.changed = None;
+                (entry.changed, entry.taken) = (None, None);
                 entry.gone = true;
                 match gone {
                     true => Polled::Nothing,
@@ -81,10 +88,36 @@ impl Polls {
         (self.seen).retain(|what, _| watches.iter().any(|watch| watch.what == *what));
     }
 
-    /// The source was read again: a change seen before is not one of the
-    /// new version. What the status line told of a file gone stays told.
+    /// What a look at the file of an image, `what`, calls for: as
+    /// [`Polls::poll`] has it, but a file that is gone calls for a reload,
+    /// once, so that the image shows what a missing one shows, and the
+    /// status line is not told. A file that was missing when its image was
+    /// loaded is no change at all: [`Watch::change`] says so.
+    pub(crate) fn poll_image(&mut self, what: &Watched, change: Change, now: Instant) -> Polled {
+        match self.poll(what, change, now) {
+            Polled::Gone(_) => Polled::Reload,
+            polled => polled,
+        }
+    }
+
+    /// The sources were read again: a change seen before is not one of the
+    /// new version. What the status line told of a file gone stays told, and
+    /// the changes seen of images' files stay: the reload takes in what it
+    /// sees of them and a look says whether more came.
     pub(crate) fn reread(&mut self) {
-        (self.seen.values_mut()).for_each(|entry| entry.changed = None);
+        (self.seen.iter_mut())
+            .filter(|(what, _)| matches!(what, Watched::Source(_)))
+            .for_each(|(_, entry)| entry.changed = None);
+    }
+
+    /// A reload took in the change of `what`, which looked as `look` (none
+    /// for a file that is gone): it is not called for again at the next
+    /// look, as it would be if the reload could not read the document and
+    /// the stamp stayed.
+    pub(crate) fn taken_in(&mut self, what: &Watched, look: Option<Look>) {
+        if let Some(entry) = self.seen.get_mut(what) {
+            (entry.changed, entry.taken) = (None, look);
+        }
     }
 
     /// Forgets everything seen, as when the way of following changes.
@@ -146,6 +179,68 @@ mod tests {
         // forgotten, and a change is seen as for the first time.
         polls.keep(&session.watches(session.base().id(), true));
         assert_eq!(polls.poll(&a, look(1), later), Polled::Nothing);
+    }
+
+    #[test]
+    fn a_reread_keeps_what_was_seen_of_the_images_files_and_taken_in_forgets_it() {
+        let now = Instant::now();
+        let (_, [a, _]) = two();
+        let image = Watched::Image("a.png".into());
+        let mut polls = Polls::default();
+        polls.poll(&a, look(1), now);
+        polls.poll_image(&image, look(2), now);
+        polls.reread();
+        assert_eq!(polls.changed(&a), None);
+        assert!(polls.changed(&image).is_some());
+        polls.taken_in(
+            &image,
+            Some(Look {
+                modified: None,
+                length: 2,
+            }),
+        );
+        assert_eq!(polls.changed(&image), None);
+    }
+
+    #[test]
+    fn a_change_a_reload_took_in_is_not_called_for_again_until_the_file_looks_otherwise() {
+        let now = Instant::now();
+        let image = Watched::Image("a.png".into());
+        let mut polls = Polls::default();
+        polls.poll_image(&image, look(2), now);
+        polls.taken_in(
+            &image,
+            Some(Look {
+                modified: None,
+                length: 2,
+            }),
+        );
+        // The stamp did not move, so the looks go on finding the change,
+        // also more than a `POLL` after the first of them, when the
+        // debounce would call for the reload.
+        let at = |ms| now + Duration::from_millis(ms);
+        for ms in [150, 300, 450] {
+            assert_eq!(polls.poll_image(&image, look(2), at(ms)), Polled::Nothing);
+        }
+        // Another look is a change of its own, and goes through the debounce.
+        assert_eq!(polls.poll_image(&image, look(3), at(500)), Polled::Nothing);
+        let after = at(650);
+        assert_eq!(polls.poll_image(&image, look(3), after), Polled::Reload);
+        // A file that looks as stamped again starts afresh.
+        polls.taken_in(
+            &image,
+            Some(Look {
+                modified: None,
+                length: 3,
+            }),
+        );
+        polls.poll_image(&image, Change::Unchanged, after);
+        assert_eq!(polls.poll_image(&image, look(3), after), Polled::Nothing);
+        let much_later = after + Duration::from_millis(150);
+        assert_eq!(
+            polls.poll_image(&image, look(3), much_later),
+            Polled::Reload
+        );
     }
 
     #[test]
