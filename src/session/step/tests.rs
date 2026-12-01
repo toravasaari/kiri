@@ -2226,6 +2226,54 @@ fn a_settings_file_that_changed_is_resolved_when_a_later_look_finds_it_the_same(
 }
 
 #[test]
+fn a_theme_file_that_changed_is_resolved_once_as_the_settings_file_is() {
+    let now = Instant::now();
+    let mut state = State::new(SearchCase::Smart);
+    let (theme, other) = (
+        Watched::Theme("/t.toml".into()),
+        Watched::Theme("/u.toml".into()),
+    );
+    with_pager(30, 5, &mut state, run(now), now, |pager| {
+        step(pager, Msg::Shown(now));
+        typed(pager, "", now);
+        step(pager, look_at(&theme, changed_to(7)));
+        let later = now + Duration::from_millis(150);
+        typed(pager, "", later);
+        // The theme's file is resolved for once a later look finds it the
+        // same, as the configuration file is, and the others, first seen,
+        // are not.
+        let looks = vec![
+            Looked {
+                what: theme.clone(),
+                change: changed_to(7),
+            },
+            Looked {
+                what: Watched::Settings,
+                change: changed_to(8),
+            },
+            Looked {
+                what: other.clone(),
+                change: changed_to(9),
+            },
+        ];
+        let effects = step(pager, Msg::Changed(looks.clone()));
+        assert_eq!(kinds(&effects), ["check settings"]);
+        let found = || Msg::Settings(settings::Checked::Changes(Vec::new()));
+        step(pager, found());
+        // The two that waited are resolved together, once for both.
+        let later = later + Duration::from_millis(150);
+        typed(pager, "", later);
+        let effects = step(pager, Msg::Changed(looks.clone()));
+        assert_eq!(kinds(&effects), ["check settings"]);
+        step(pager, found());
+        // The same looks are not resolved again, however long they stay.
+        typed(pager, "", later + Duration::from_millis(300));
+        let effects = step(pager, Msg::Changed(looks));
+        assert_eq!(kinds(&effects), ["poll loads"]);
+    });
+}
+
+#[test]
 fn a_settings_file_that_is_gone_is_no_news_to_the_status_line() {
     let now = Instant::now();
     let mut state = State::new(SearchCase::Smart);

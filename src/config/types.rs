@@ -121,6 +121,18 @@ pub enum ThemeSource {
     Unknown { name: String, message: String },
 }
 
+impl ThemeSource {
+    /// The theme's file, when it has one: a file the user chose, which may
+    /// not be there, `theme.toml` of the configuration directory, or a
+    /// theme by name that is in the themes directory.
+    pub fn path(&self) -> Option<&Path> {
+        match self {
+            Self::File(path) | Self::DefaultFile(path) | Self::Named { path, .. } => Some(path),
+            Self::BuiltIn | Self::Paper(_) | Self::Unknown { .. } => None,
+        }
+    }
+}
+
 /// A setting whose values have names, such as `table`: the names that the
 /// command line, the environment and the configuration file take, and
 /// that the `--doctor` report shows.

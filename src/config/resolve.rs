@@ -7,7 +7,7 @@
 //! environment and the file, with whether reading mode was named, on or off;
 //! and `load_theme` loads the theme.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use super::environment::{Environment, directory};
 use super::file::Reader;
@@ -150,10 +150,21 @@ pub fn settings(
     config: &Config,
     reader: &Reader,
 ) -> (Vec<Diagnostic>, Result<Settings, String>) {
+    let (warnings, settings, _) = chosen(options, env, config, reader);
+    (warnings, settings)
+}
+
+/// What `settings` gives, and the source of the theme that was chosen.
+fn chosen(
+    options: &Options,
+    env: &Environment,
+    config: &Config,
+    reader: &Reader,
+) -> (Vec<Diagnostic>, Result<Settings, String>, ThemeSource) {
     let mut choices = choose_with(options, env, config, reader);
     let warnings = std::mem::take(&mut choices.warnings);
     let settings = load_theme(&choices.theme.value, reader).map(|theme| choices.with_theme(theme));
-    (warnings, settings)
+    (warnings, settings, choices.theme.value)
 }
 
 /// What a run of kiri takes from the command line, the environment and the
@@ -168,15 +179,25 @@ pub struct Resolved {
     /// `KIRI_READING` or the configuration file, in either direction, and
     /// not left to the default.
     pub reading_named: bool,
+    /// The theme's file, when the theme has one: the path the theme is
+    /// resolved to, whether or not it could be loaded. A theme by name that
+    /// is not in the themes directory has none, and nor does the built-in
+    /// theme.
+    pub theme_path: Option<PathBuf>,
 }
 
 /// Resolves the settings for a run from `options`, `env` and the
 /// configuration file, reading the disk through `reader`.
 pub fn resolve_for_run(options: &Options, env: &Environment, reader: &Reader) -> Resolved {
     let config = super::file::load(env, reader);
-    let (warnings, settings) = match &config {
-        Ok(config) => settings(options, env, config, reader),
-        Err(error) => (Vec::new(), Err(error.clone())),
+    let (warnings, settings, theme) = match &config {
+        Ok(config) => chosen(options, env, config, reader),
+        // The theme the options and the environment choose, as the settings
+        // without the file have it.
+        Err(error) => {
+            let theme = choose_with(options, env, &Config::default(), reader).theme;
+            (Vec::new(), Err(error.clone()), theme.value)
+        }
     };
     let config = config.unwrap_or_default();
     Resolved {
@@ -186,6 +207,7 @@ pub fn resolve_for_run(options: &Options, env: &Environment, reader: &Reader) ->
             (error, without.with_theme(Theme::default()))
         }),
         reading_named: reading_named(options, env, &config),
+        theme_path: theme.path().map(Path::to_owned),
     }
 }
 

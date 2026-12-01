@@ -303,7 +303,13 @@ compares them key by key with the settings in effect, which are those the run
 started with, and `src/session/settings_change.rs` handles what differs by the
 class of each change: for now every class is told in the warning line, naming
 the keys and saying that they take effect when kiri is started again. The
-terminal itself,
+theme's files are watched the same way (`Watched::Theme`), listed by the
+pager's loop as the images are: the path the latest resolving gave the theme
+(`Resolved::theme_path`) and `theme.toml` of the configuration directory,
+each only when it is a regular file or not there. The resolver's answer
+carries the new list, so the watch follows the `theme` key; the theme loaded
+is compared with the one in effect, which is how a change in the file shows
+as the key `theme`. The terminal itself,
 the alternate screen, raw mode and reading keys from the controlling
 terminal, is opened in `src/term/screen.rs`.
 

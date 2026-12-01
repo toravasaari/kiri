@@ -504,11 +504,9 @@ impl Sim {
                         None => Ok(settings()),
                     },
                     reading_named,
+                    theme_path: None,
                 };
-                let resolver = Resolver {
-                    resolve: &resolve,
-                    file: None,
-                };
+                let resolver = Resolver::unwatched(&resolve);
                 show_resolved(&platform, &asked, route, resolve(), Some(resolver))
             }
         };

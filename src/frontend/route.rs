@@ -66,6 +66,22 @@ pub(super) struct Resolver<'a> {
     /// The configuration file, when it may be read again: how it looked
     /// before it was read.
     pub(super) file: Option<SettingsFile>,
+    /// The files of the theme that the first resolving gave, which are
+    /// watched too.
+    pub(super) themes: Vec<SettingsFile>,
+}
+
+impl<'a> Resolver<'a> {
+    /// A resolver with no file of the settings to watch, for the simulated
+    /// frontend.
+    #[cfg(test)]
+    pub(super) fn unwatched(resolve: &'a dyn Fn() -> Resolved) -> Self {
+        Resolver {
+            resolve,
+            file: None,
+            themes: Vec::new(),
+        }
+    }
 }
 
 /// Shows the files that `route` names with the settings `resolved`: one
@@ -123,6 +139,7 @@ pub(super) fn show_resolved(
         warnings,
         settings,
         reading_named,
+        theme_path: _,
     } = resolved;
     // A broken configuration file does not stop images; the documents are
     // not shown without it.

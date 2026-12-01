@@ -2568,6 +2568,84 @@ fn a_directory_named_theme_toml_in_the_reader_is_not_the_built_in_theme() {
     assert!(error.contains("/h/.config/kiri/theme.toml"), "{error}");
 }
 
+/// The theme file that `resolve_for_run` on `files` with `options` and `env`
+/// names.
+fn theme_path(options: &Options, env: &Environment, files: &[(&str, &str)]) -> Option<PathBuf> {
+    let reader = memory(files, &[]);
+    super::resolve_for_run(options, env, &reader).theme_path
+}
+
+#[test]
+fn the_theme_file_is_the_path_the_theme_resolves_to() {
+    let env = env(Some("/h"), None);
+    let theme = |theme: &str| Options {
+        theme: flag(PathBuf::from(theme), "--theme"),
+        ..Options::default()
+    };
+    let path = |text: &str| Some(PathBuf::from(text));
+    // A path, which need not be there for the resolving to name it.
+    let given = theme("/t.toml");
+    assert_eq!(theme_path(&given, &env, &[]), path("/t.toml"));
+    assert_eq!(
+        theme_path(&given, &env, &[("/t.toml", "")]),
+        path("/t.toml")
+    );
+    // A name that is in the themes directory.
+    let files = [("/h/.config/kiri/themes/mine.toml", "")];
+    assert_eq!(
+        theme_path(&theme("mine"), &env, &files),
+        path("/h/.config/kiri/themes/mine.toml")
+    );
+    // `theme.toml` in the configuration directory, when it is there.
+    let files = [("/h/.config/kiri/theme.toml", "")];
+    assert_eq!(
+        theme_path(&Options::default(), &env, &files),
+        path("/h/.config/kiri/theme.toml")
+    );
+}
+
+#[test]
+fn a_theme_without_a_file_has_no_theme_file() {
+    let env = env(Some("/h"), None);
+    let theme = |theme: &str| Options {
+        theme: flag(PathBuf::from(theme), "--theme"),
+        ..Options::default()
+    };
+    assert_eq!(theme_path(&Options::default(), &env, &[]), None);
+    assert_eq!(theme_path(&theme("dark"), &env, &[]), None);
+    // A name that is no theme in the themes directory (yet).
+    assert_eq!(theme_path(&theme("mine"), &env, &[]), None);
+}
+
+#[test]
+fn the_theme_file_is_named_when_the_theme_does_not_load_and_when_the_file_does_not_read() {
+    let env = env(Some("/h"), None);
+    let options = Options {
+        theme: flag(PathBuf::from("/t.toml"), "--theme"),
+        ..Options::default()
+    };
+    // The theme does not parse.
+    let files = [("/t.toml", "max_width = \"wide\"\n")];
+    let resolved = super::resolve_for_run(&options, &env, &memory(&files, &[]));
+    assert!(resolved.settings.is_err());
+    assert_eq!(resolved.theme_path, Some(PathBuf::from("/t.toml")));
+    // The configuration file does not read: the theme is the one the
+    // options and the environment choose.
+    let files = [("/h/.config/kiri/config.toml", "toc = \"sometimes\"\n")];
+    let resolved = super::resolve_for_run(&options, &env, &memory(&files, &[]));
+    assert!(resolved.settings.is_err());
+    assert_eq!(resolved.theme_path, Some(PathBuf::from("/t.toml")));
+    let files = [
+        ("/h/.config/kiri/config.toml", "toc = \"sometimes\"\n"),
+        ("/h/.config/kiri/theme.toml", ""),
+    ];
+    let resolved = super::resolve_for_run(&Options::default(), &env, &memory(&files, &[]));
+    assert_eq!(
+        resolved.theme_path,
+        Some(PathBuf::from("/h/.config/kiri/theme.toml"))
+    );
+}
+
 #[test]
 fn an_unknown_theme_name_lists_the_themes_the_reader_lists() {
     let env = env(Some("/h"), None);
