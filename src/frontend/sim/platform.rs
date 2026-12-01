@@ -8,7 +8,7 @@ use crate::images::Loads;
 use crate::present::kitty::graphics::{Cells, ImageId};
 use crate::session::look::Look;
 use crate::term::testing::Recorded;
-use crate::term::{Mode, WindowSize, detect};
+use crate::term::{Mode, WindowSize};
 use crate::typeset::caps::Capabilities;
 use std::cell::RefCell;
 use std::io::{self, Cursor, Read, Write};
@@ -168,14 +168,14 @@ impl Platform for SimPlatform {
         passthrough: Passthrough,
     ) -> Capabilities {
         let mut caps = match self.recorded {
-            // The probe's rounds come as one answer, which `detect` asks for once.
             Some(recorded) => {
-                let ask = |cell_size, _| Some(recorded.answers(cell_size).into_bytes());
-                let run = |args: &[&str]| recorded.tmux(args);
-                let env = recorded.environment();
                 let size = self.world.size.get();
-                let window = Some(recorded.window(size.columns, size.rows));
-                detect(mode, width, &env, passthrough, window, true, ask, &run).caps
+                let window = recorded.window(size.columns, size.rows);
+                let terminal = self.stdout_is_terminal();
+                recorded
+                    .detect(mode, width, passthrough, window, terminal)
+                    .0
+                    .caps
             }
             None => self.caps.clone(),
         };

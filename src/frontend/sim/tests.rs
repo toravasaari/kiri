@@ -201,3 +201,15 @@ fn recorded_answers_become_the_capabilities_the_pager_draws_with() {
     );
     assert!(!foot.contains("\x1bP"), "foot behind tmux: {foot:?}");
 }
+
+#[test]
+fn a_recorded_terminal_on_a_pipe_gets_plain_text() {
+    use crate::term::testing::Recorded;
+    let ran = Sim::new(40, 12)
+        .terminal(Recorded::Kitty)
+        .piped()
+        .file("doc.md", "# Title\n\n[link](https://example.com)\n")
+        .kiri(&["doc.md"]);
+    assert!(!ran.out.contains('\x1b'), "{:?}", ran.out);
+    assert!(ran.out.contains("Title"), "{:?}", ran.out);
+}

@@ -3,7 +3,7 @@
 use std::fs::File;
 use std::time::Duration;
 
-use super::WindowSize;
+use super::{Detection, WindowSize};
 
 pub(crate) use super::pty::pty;
 
@@ -180,6 +180,37 @@ impl Recorded {
             tmux_pane: behind.then(|| "%3".into()),
             ..Default::default()
         }
+    }
+
+    /// What `detect` makes of the recording in `window`, which is a terminal
+    /// if `terminal`, and whether the probe asked for the cell size. The
+    /// simulated platform and the pins run this one.
+    pub(crate) fn detect(
+        self,
+        mode: crate::term::Mode,
+        width: Option<u16>,
+        passthrough: crate::config::Passthrough,
+        window: WindowSize,
+        terminal: bool,
+    ) -> (Detection, bool) {
+        let asked = std::cell::Cell::new(false);
+        // The rounds come as one answer, which `detect` asks for once.
+        let ask = |cell_size, _| {
+            asked.set(cell_size);
+            Some(self.answers(cell_size).into_bytes())
+        };
+        let run = |args: &[&str]| self.tmux(args);
+        let found = crate::term::detect(
+            mode,
+            width,
+            &self.environment(),
+            passthrough,
+            Some(window),
+            terminal,
+            ask,
+            &run,
+        );
+        (found, asked.get())
     }
 
     /// Runs a tmux command as the recording has it: the question about the
@@ -453,23 +484,8 @@ mod tests {
     fn detected(recorded: Recorded, window: WindowSize) -> (Capabilities, bool) {
         use crate::config::Passthrough;
         use crate::term::Mode;
-        let asked = std::cell::Cell::new(false);
-        let ask = |cell_size, _| {
-            asked.set(cell_size);
-            Some(recorded.answers(cell_size).into_bytes())
-        };
-        let run = |args: &[&str]| recorded.tmux(args);
-        let found = crate::term::detect::detect(
-            Mode::Auto,
-            None,
-            &recorded.environment(),
-            Passthrough::Detect,
-            Some(window),
-            true,
-            ask,
-            &run,
-        );
-        (found.caps, asked.get())
+        let (found, asked) = recorded.detect(Mode::Auto, None, Passthrough::Detect, window, true);
+        (found.caps, asked)
     }
 
     /// A window of 80 × 24 cells that tells no pixels.
