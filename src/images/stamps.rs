@@ -12,12 +12,12 @@ use crate::typeset::images::url::local_file;
 
 /// The look of the file behind each image of the documents shown, when the
 /// image was last loaded, with the file's path: `None` for a file that could
-/// not be looked at. The files are looked at through a closure, as the
-/// platform does it. A file is taken for changed when its modification time
-/// is not the one stamped. Images in the middle of text are stamped whatever
-/// the mode is, so that turning reading mode on does not make a reload
-/// take them for new. An image that does not come from a local file, such
-/// as a diagram or a `data:` URL, has no stamp and stays as it is.
+/// not be looked at. The caller passes how a file looks, as the closure
+/// `look`. A file is taken for changed when its modification time is not
+/// the one stamped. Images in the middle of text are stamped whatever the
+/// mode is, so that turning reading mode on does not make a reload take
+/// them for new. An image that does not come from a local file, such as a
+/// diagram or a `data:` URL, has no stamp and stays as it is.
 #[derive(Debug, Default)]
 pub struct Stamps {
     by_key: HashMap<ImageKey, Stamp>,
@@ -33,8 +33,8 @@ fn modified(stamp: &Stamp) -> Option<SystemTime> {
 }
 
 impl Stamps {
-    /// The stamps of the images that `parts` show, as the files are now,
-    /// which `look` tells.
+    /// The stamps of the images that `parts` show, as `look` tells the
+    /// files are now.
     pub fn of(parts: &[Part<'_>], look: &dyn Fn(&Path) -> Result<Look, String>) -> Self {
         Self {
             by_key: stamped(parts, look),
@@ -43,10 +43,9 @@ impl Stamps {
 
     /// Takes out of `images` the ones whose files have changed since their
     /// stamps, so that loading them again is a matter of loading what is
-    /// missing, and stamps what `parts` show as the files are now; the stamps of
-    /// other documents stay. Gives
-    /// the keys of the files that changed, with what `images` held of
-    /// them.
+    /// missing, and stamps what `parts` show as the files are now; the
+    /// stamps of other documents stay. Gives the keys of the files that
+    /// changed, with what `images` held of them.
     pub fn refresh(
         &mut self,
         parts: &[Part<'_>],
