@@ -867,9 +867,10 @@ fn the_program_of_a_diagram_ends_with_kiri_on_ctrl_c_and_on_quit() {
             !seen.contains(ENTER),
             "{ended}: the pager never opens: {seen:?}"
         );
-        let pid = rustix::process::Pid::from_raw(pid.get().expect("the program to have run"));
+        let pid = pid.get().expect("the program to have run");
+        let pid = rustix::process::Pid::from_raw(pid).expect("a process id");
         assert!(
-            gone_within_five_seconds(pid.unwrap()),
+            gone_within_five_seconds(pid),
             "{ended}: the program's process {pid:?} still runs"
         );
     }
