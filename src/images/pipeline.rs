@@ -84,12 +84,13 @@ impl Loading<'_> {
 /// documents that may have changed: it keeps what it can take from there
 /// and sets the rest aside, but starts no load. What it cannot take is an
 /// image it does not hold, a diagram that failed, and an image from a
-/// local file whose modification time is not the one `stamps` hold; the
-/// caller loads those, as [`jobs`] and [`Loads::want`] have it; `look`
-/// tells how a file looks now. A load of an image whose file changed again
-/// stops here, so that it starts anew there; the other loads under way are
-/// left to the caller to keep or stop. What `images` held that the documents no longer show, or that
-/// loads anew, is set aside in it for [`Images::take_replaced`]. Of the
+/// local file whose look, its modification time and length, is not the one
+/// `stamps` hold; the caller loads those, as [`jobs`] and [`Loads::want`]
+/// have it; `look` tells how a file looks now. A load of an image whose
+/// file changed again stops here, so that it starts anew there; the other
+/// loads under way are left to the caller to keep or stop. What `images`
+/// held that the documents no longer show, or that loads anew, is set aside
+/// in it for [`Images::take_replaced`]. Of the
 /// documents with numbers other than those of `parts`, the outcomes and
 /// their order, the late marks, the extents, the alt texts and the shown
 /// keys are kept, as [`Images::take_besides`] has it; what stands in for

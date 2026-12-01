@@ -87,34 +87,43 @@ fn sent_widths(out: &str) -> Vec<String> {
 
 #[test]
 fn a_reload_shows_an_image_whose_file_changed_and_keeps_the_others() {
-    let document = format!("![a](a.png)\n\n![b](b.png)\n\n{}", long());
+    let document = format!("![a](a.png)\n\n![b](b.png)\n\n![c](c.png)\n\n{}", long());
     let sim = paged(on_kitty(12), InitialLoad::Wait)
         .file("images.md", &document)
         .file_of("a.png", b"a")
         .file_of("b.png", b"b")
+        .file_of("c.png", b"c")
         // `a.png` is wider, and later than it was; `b.png` is wider too,
-        // but as late as it was.
+        // but as late as it was, and `c.png` is as it was.
         .write(50, "a.png", "wider")
         .write_keeping_time(50, "b.png", "wider")
         .keys(100, "r")
         .keys(2000, "q")
         .loads("a.png", Duration::ZERO, red_of(16))
         .loads("b.png", Duration::ZERO, red_of(16))
-        .loads("a.png", Duration::from_millis(300), red_of(32));
+        .loads("c.png", Duration::ZERO, red_of(16))
+        .loads("a.png", Duration::from_millis(300), red_of(32))
+        .loads("b.png", Duration::from_millis(300), red_of(32));
     let ran = sim.kiri(&["images.md"]).quiet();
     assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
-    // Only `a.png` is sent again, once it has loaded; the terminal still
-    // holds `b.png` as it was. Meanwhile `a.png` shows its alt text, with
-    // the band, sent apart and placed over the screen, below it.
+    // `a.png` and `b.png` are sent again, once they have loaded, for a file
+    // that is longer is another file whatever its time says; the terminal
+    // still holds `c.png` as it was. Meanwhile they show their alt text,
+    // with the band, sent apart and placed over the screen, below it.
     let (widths, texts) = (sent_widths(&ran.out), ran.texts());
-    assert_eq!(widths, ["s=20", "s=20", "s=40"], "{:?}", ran.out);
-    assert!(
-        texts.iter().any(|text| text.contains("[image: a]")),
-        "{texts:?}"
+    assert_eq!(
+        widths,
+        ["s=20", "s=20", "s=20", "s=40", "s=40"],
+        "{:?}",
+        ran.out
     );
-    // `b.png` is not loaded again, so that it is never without its picture.
+    for name in ["a", "b"] {
+        let alt = format!("[image: {name}]");
+        assert!(texts.iter().any(|text| text.contains(&alt)), "{texts:?}");
+    }
+    // `c.png` is not loaded again, so that it is never without its picture.
     assert!(
-        !texts.iter().any(|text| text.contains("[image: b]")),
+        !texts.iter().any(|text| text.contains("[image: c]")),
         "{texts:?}"
     );
     // The band is sent apart in each frame of the wait, where the pty's

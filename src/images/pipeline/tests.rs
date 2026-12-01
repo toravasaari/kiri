@@ -186,7 +186,7 @@ fn size_of(images: &Images, url: &str) -> (u32, u32) {
 }
 
 #[test]
-fn a_reload_loads_an_image_file_again_only_when_its_modification_time_changed() {
+fn a_reload_loads_an_image_file_again_only_when_its_look_changed() {
     let scratch = Scratch::new("pipeline-stamps");
     write_png(&scratch.join("a.png"), 4, 2, 1000);
     let settings = settings(&["/bin/false"]);
@@ -208,13 +208,25 @@ fn a_reload_loads_an_image_file_again_only_when_its_modification_time_changed() 
     let mut images = loaded(&parts, &loading);
     assert_eq!(size_of(&images, "a.png"), (4, 2));
 
-    // Other content, the same time: the file is taken as it was.
-    write_png(&scratch.join("a.png"), 6, 3, 1000);
+    // The same content, the same time: the file is taken as it was.
+    write_png(&scratch.join("a.png"), 4, 2, 1000);
     let mut loads = Loads::new();
     reconciled(&parts, &loading, &mut images, &mut stamps, &mut loads);
     assert_eq!(size_of(&images, "a.png"), (4, 2));
     assert!(loads.is_empty());
 
+    // Another length, the same time: the file is another one.
+    write_png(&scratch.join("a.png"), 6, 3, 1000);
+    reconciled(&parts, &loading, &mut images, &mut stamps, &mut loads);
+    assert!(images.is_empty());
+    let came = until(&mut loads, &"a.png".into());
+    assert!(
+        matches!(&came[..], [Arrived { image: Ok(image), .. }] if image.size() == (6, 3)),
+        "{came:?}"
+    );
+
+    // The same length, a later time: the file is another one too.
+    let mut images = loaded(&parts, &loading);
     write_png(&scratch.join("a.png"), 6, 3, 2000);
     reconciled(&parts, &loading, &mut images, &mut stamps, &mut loads);
     assert!(images.is_empty());
@@ -315,14 +327,15 @@ fn a_reload_in_reading_mode_loads_an_image_in_the_text_again_when_its_file_chang
     let mut images = loaded(&parts, &loading);
     assert_eq!(size_of(&images, "a.png"), (4, 2));
 
-    // The same time: the file is taken as it was.
-    write_png(&scratch.join("a.png"), 6, 3, 1000);
+    // The same content, the same time: the file is taken as it was.
+    write_png(&scratch.join("a.png"), 4, 2, 1000);
     let mut loads = Loads::new();
     reconciled(&parts, &loading, &mut images, &mut stamps, &mut loads);
     assert_eq!(size_of(&images, "a.png"), (4, 2));
     assert!(loads.is_empty());
 
-    write_png(&scratch.join("a.png"), 6, 3, 2000);
+    // Another length, the same time: the file is another one.
+    write_png(&scratch.join("a.png"), 6, 3, 1000);
     reconciled(&parts, &loading, &mut images, &mut stamps, &mut loads);
     assert!(images.is_empty());
     let came = until(&mut loads, &"a.png".into());

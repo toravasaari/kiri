@@ -1883,32 +1883,42 @@ fn sent_widths(seen: &str) -> Vec<String> {
         .collect()
 }
 
-/// A red PNG of `width` × 16 pixels at `path`, last modified at `time`.
-fn png(path: &std::path::Path, width: u32, time: std::time::SystemTime) {
-    image::RgbaImage::from_pixel(width, 16, image::Rgba([255, 0, 0, 255]))
+/// A PNG of `width` × 16 pixels of one `color` at `path`, last modified at
+/// `time`.
+fn png(path: &std::path::Path, width: u32, color: [u8; 4], time: std::time::SystemTime) {
+    image::RgbaImage::from_pixel(width, 16, image::Rgba(color))
         .save(path)
         .unwrap();
     let file = std::fs::File::options().write(true).open(path).unwrap();
     file.set_modified(time).unwrap();
 }
 
+const RED: [u8; 4] = [255, 0, 0, 255];
+
 // Stays on a pseudo-terminal although `src/frontend/tests/reload.rs` has a
 // twin: it is the only test that reaches the real platform's `look`, so it
 // is the one that fails if image files lose their modification time.
 #[test]
-fn a_reload_shows_an_image_whose_file_changed_and_keeps_the_others() {
+fn a_reload_shows_images_whose_files_changed_in_time_or_in_length() {
     let long_ago = std::time::UNIX_EPOCH + Duration::from_secs(1000);
     let prepare = |dir: &std::path::Path| {
-        png(&dir.join("a.png"), 16, long_ago);
-        png(&dir.join("b.png"), 16, long_ago);
+        for name in ["a.png", "b.png"] {
+            png(&dir.join(name), 16, RED, long_ago);
+        }
         let document = format!("![a](a.png)\n\n![b](b.png)\n\n{}", long());
         std::fs::write(dir.join("images.md"), document).unwrap();
     };
-    // `a.png` is wider, and later than it was; `b.png` is wider too, but
-    // as late as it was.
+    // `a.png` is wider, and later than it was; `b.png` is later only, with
+    // the length it had, so that only its time tells.
     let change = |dir: &std::path::Path| {
-        png(&dir.join("a.png"), 32, std::time::SystemTime::now());
-        png(&dir.join("b.png"), 32, long_ago);
+        let now = std::time::SystemTime::now();
+        png(&dir.join("a.png"), 32, RED, now);
+        // The pixels differ, so that the terminal does not take what it
+        // is sent for what it holds; the length is the same.
+        let before = std::fs::metadata(dir.join("b.png")).unwrap().len();
+        png(&dir.join("b.png"), 16, [0, 0, 255, 255], now);
+        let after = std::fs::metadata(dir.join("b.png")).unwrap().len();
+        assert_eq!(before, after, "b.png must keep its length");
         b"r" as &'static [u8]
     };
     let steps = [
@@ -1917,19 +1927,20 @@ fn a_reload_shows_an_image_whose_file_changed_and_keeps_the_others() {
             keys: &change,
         },
         // The frame that says it is reloading, the reload's, and the one
-        // where `a.png` came.
+        // where the images came.
         quit_after(4),
     ];
     let args = ["--mode", "kitty", "images.md"];
     let (status, seen) = in_steps_with("pager-reload-images", prepare, &args, &steps);
     assert!(status.success());
-    // Only `a.png` is sent again, once it has loaded; the terminal still
-    // holds `b.png` as it was. Meanwhile `a.png` shows its alt text, with
-    // the band, sent apart and placed over the screen, below it.
-    let widths = sent_widths(&seen);
-    assert_eq!(widths, ["s=20", "s=20", "s=40"], "{seen:?}");
+    // `a.png` and `b.png` are sent again, once they have loaded. Meanwhile
+    // they show their alt text, with the band, sent apart and placed over
+    // the screen, below it.
+    let mut widths = sent_widths(&seen);
+    widths.sort();
+    assert_eq!(widths, ["s=20", "s=20", "s=20", "s=40"], "{seen:?}");
     assert!(seen.contains("[image: a]"), "{seen:?}");
-    assert_eq!(seen.matches("\x1b_Ga=t,").count(), 1, "{seen:?}");
+    assert!(seen.contains("[image: b]"), "{seen:?}");
     assert!(seen.contains("\x1b_Ga=p,"), "{seen:?}");
 }
 

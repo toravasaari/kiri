@@ -1,9 +1,8 @@
-//! When the files behind a document's images were last changed, so that a
-//! reload loads again an image whose file has.
+//! How the files behind a document's images looked when they were loaded,
+//! so that a reload loads again an image whose file has changed.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::time::SystemTime;
 
 use super::{ImageError, ImageKey, Images, Part, Source};
 use crate::session::look::Look;
@@ -13,11 +12,12 @@ use crate::typeset::images::url::local_file;
 /// The look of the file behind each image of the documents shown, when the
 /// image was last loaded, with the file's path: `None` for a file that could
 /// not be looked at. The caller passes how a file looks, as the closure
-/// `look`. A file is taken for changed when its modification time is not
-/// the one stamped. Images in the middle of text are stamped whatever the
-/// mode is, so that turning reading mode on does not make a reload take
-/// them for new. An image that does not come from a local file, such as a
-/// diagram or a `data:` URL, has no stamp and stays as it is.
+/// `look`. A file is taken for changed when its look, its modification
+/// time and its length, is not the one stamped. Images in the middle of
+/// text are stamped whatever the mode is, so that turning reading mode on
+/// does not make a reload take them for new. An image that does not come
+/// from a local file, such as a diagram or a `data:` URL, has no stamp and
+/// stays as it is.
 #[derive(Debug, Default)]
 pub struct Stamps {
     by_key: HashMap<ImageKey, Stamp>,
@@ -27,9 +27,9 @@ pub struct Stamps {
 /// nothing for a file that could not be looked at.
 type Stamp = Option<(PathBuf, Look)>;
 
-/// What the stamps compare: when the file was last modified.
-fn modified(stamp: &Stamp) -> Option<SystemTime> {
-    stamp.as_ref().and_then(|(_, look)| look.modified)
+/// What the stamps compare: how the file looked.
+fn looked(stamp: &Stamp) -> Option<Look> {
+    stamp.as_ref().map(|(_, look)| *look)
 }
 
 impl Stamps {
@@ -55,8 +55,8 @@ impl Stamps {
         let now = stamped(parts, look);
         let mut changed = Vec::new();
         for (key, stamp) in &now {
-            let before = self.by_key.get(key).map(modified);
-            if before != Some(modified(stamp)) {
+            let before = self.by_key.get(key).map(looked);
+            if before != Some(looked(stamp)) {
                 changed.push((key.clone(), images.remove(key)));
             }
         }

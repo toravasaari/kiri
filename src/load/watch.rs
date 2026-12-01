@@ -77,7 +77,7 @@ pub trait SourceFiles {
     }
 
     /// The document numbered `document` is closed: whatever is kept of it
-    /// to tell a changed image file, such as the modification times of
+    /// to tell a changed image file, such as the looks of
     /// the files, goes.
     fn forget(&mut self, document: usize) {
         let _ = document;

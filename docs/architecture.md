@@ -750,8 +750,8 @@ A reload, `r` in the pager, loads only the images the document does not
 have yet: a diagram is kept by its key, which holds its source, so one
 that did not change is not drawn again, unless it failed to draw, such as
 for a time limit; and an image from a local file is loaded again when its
-modification time, which `src/images/stamps.rs` keeps, is not the one it
-was loaded at. Other images are kept as they are. What is loaded loads
+modification time or length, which `src/images/stamps.rs` keeps, is not
+the one it was loaded at. Other images are kept as they are. What is loaded loads
 in the background, `src/load/loads.rs`, on threads of their own (`src/load/runner.rs`),
 with at most four programs drawing at once, also when reloads overlap;
 while four draw, an image file loads before the diagrams waiting for a
