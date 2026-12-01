@@ -1,11 +1,10 @@
 //! The route's loads of images in the simulated frontend, as they run in
 //! the background while the pager shows, and what the files of a run get of
 //! them. A load is scripted here where a real program would draw a
-//! diagram. The pty copy of
-//! `an_initial_load_in_the_background_tells_a_failed_image_after_the_pager`
-//! stays in `tests/it/cli_pager.rs` until the program's own error text is
-//! tested elsewhere. So do the pty copies of tests that need a diagram
-//! program: a failed diagram that draws on a reload (the sim keys loads by
+//! diagram. The program's own error text, told after the pager, is tested
+//! on the pty, in `the_diagram_program_is_wired_in_for_real`
+//! (`tests/it/cli_pager.rs`). The pty copies of tests that need a diagram
+//! program stay too: a failed diagram that draws on a reload (the sim keys loads by
 //! URL, and a failed picture is not retried on reload), and the diagram
 //! cases of the two twins that stand for a picture below. The wait that the reader can skip is in `wait.rs`.
 
@@ -97,7 +96,8 @@ fn an_initial_load_in_the_background_with_nothing_to_load_shows_as_waiting() {
     }
 }
 
-// Twin of an_initial_load_in_the_background_tells_a_failed_diagram_after_the_pager
+// Twin of the part a_failed_diagram_is_told_after_the_pager of
+// the_diagram_program_is_wired_in_for_real in tests/it/cli_pager.rs
 #[test]
 fn an_initial_load_in_the_background_tells_a_failed_image_after_the_pager() {
     let sim = paged(on_kitty(12), InitialLoad::Background);
