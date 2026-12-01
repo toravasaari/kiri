@@ -170,6 +170,15 @@ impl TextSize {
         self.fraction
     }
 
+    /// The fraction the text is packed at, as one packing of the whole
+    /// text: none at a whole size, nor for text that is a group of its own.
+    pub const fn packed(self) -> Option<Fraction> {
+        match self.group {
+            None => self.fraction,
+            Some(_) => None,
+        }
+    }
+
     pub const fn align(self) -> VerticalAlign {
         self.align
     }

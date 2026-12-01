@@ -5,7 +5,8 @@ use unicode_width::UnicodeWidthStr;
 
 use std::ops::Range;
 
-use crate::typeset::style::{Spaces, Span, Style, push, push_span};
+use crate::typeset::size::pack::{Mark, Packer};
+use crate::typeset::style::{Spaces, Span, Style, merges, push, push_span};
 
 enum Token {
     Word(Vec<Span>),
@@ -33,15 +34,173 @@ fn span_width(span: &Span) -> usize {
 /// before it in the same style, so it may add fewer or more cells than it
 /// takes on its own, and even take some away.
 fn width_after(line: &[Span], used: usize, gap: &[Span], word: &[Span]) -> usize {
-    if (gap.iter().chain(word)).all(|span| span.style.size.fraction().is_none()) {
+    let mut packer = line.last().and_then(packer_of);
+    measure(line.last(), &mut packer, used, gap, word)
+}
+
+/// The packing of the text of `span`, when it is text at a fraction that is
+/// packed as a whole.
+fn packer_of(span: &Span) -> Option<Packer> {
+    let fraction = span.style.size.packed().filter(|_| span.embed.is_none())?;
+    let mut packer = Packer::new(fraction);
+    packer.push(&span.text);
+    Some(packer)
+}
+
+/// The cells of the last span of a line, `last`, which has `packer` when
+/// its text is packed.
+fn tail_width(last: &Span, packer: Option<&Packer>) -> usize {
+    match packer {
+        Some(packer) => usize::from(last.style.size.scale()) * packer.cells(),
+        None => span_width(last),
+    }
+}
+
+/// A run of spans that merge into one, measured as they are added.
+struct Run {
+    style: Style,
+    /// The cells of an image, which no text joins.
+    image: Option<usize>,
+    /// The text, unless it is packed.
+    text: String,
+    packer: Option<Packer>,
+}
+
+impl Run {
+    /// The run of the last span of a line, `last`, with its `packer`.
+    fn of_last(last: &Span, packer: Option<Packer>) -> Self {
+        let text = match packer {
+            Some(_) => String::new(),
+            None => last.text.clone(),
+        };
+        Self {
+            style: last.style.clone(),
+            image: last.embed.as_ref().map(|_| span_width(last)),
+            text,
+            packer,
+        }
+    }
+
+    fn new(span: &Span) -> Self {
+        let packer = packer_of(span);
+        let text = match packer {
+            Some(_) => String::new(),
+            None => span.text.clone(),
+        };
+        Self {
+            style: span.style.clone(),
+            image: span.embed.as_ref().map(|_| span_width(span)),
+            text,
+            packer,
+        }
+    }
+
+    fn takes(&self, span: &Span) -> bool {
+        self.image.is_none() && span.embed.is_none() && self.style == span.style
+    }
+
+    fn push(&mut self, span: &Span) {
+        match &mut self.packer {
+            Some(packer) => packer.push(&span.text),
+            None => self.text.push_str(&span.text),
+        }
+    }
+
+    fn width(&self) -> usize {
+        match (&self.packer, self.image) {
+            (_, Some(columns)) => columns,
+            (Some(packer), None) => usize::from(self.style.size.scale()) * packer.cells(),
+            (None, None) => self.style.size.width(&self.text),
+        }
+    }
+}
+
+/// The cells a line takes with `gap` and then `word` appended, when it takes
+/// `used` cells and ends in the span `last`, whose text is packed by
+/// `packer`, if it is. The packer is left as it was.
+fn measure(
+    last: Option<&Span>,
+    packer: &mut Option<Packer>,
+    used: usize,
+    gap: &[Span],
+    word: &[Span],
+) -> usize {
+    let spans = || gap.iter().chain(word);
+    if spans().all(|span| span.style.size.fraction().is_none()) {
         return used + width(gap) + width(word);
     }
-    // Text is only ever merged into the last span.
-    let mut tail: Vec<Span> = line.last().cloned().into_iter().collect();
-    let before = width(&tail);
-    append(&mut tail, gap);
-    append(&mut tail, word);
-    used + width(&tail) - before
+    let before = last.map_or(0, |span| tail_width(span, packer.as_ref()));
+    let mark: Option<Mark> = packer.as_ref().map(Packer::mark);
+    // Text is only ever merged into the last span, whose packing the first
+    // run goes on from.
+    let mut run = last.map(|span| Run::of_last(span, packer.take()));
+    let (mut after, mut first) = (0, last.is_some());
+    for span in spans() {
+        match &mut run {
+            Some(run) if run.takes(span) => run.push(span),
+            _ => {
+                if let Some(done) = run.replace(Run::new(span)) {
+                    after += done.width();
+                    if std::mem::take(&mut first) {
+                        *packer = done.packer;
+                    }
+                }
+            }
+        }
+    }
+    if let Some(done) = run {
+        after += done.width();
+        if first {
+            *packer = done.packer;
+        }
+    }
+    if let (Some(packer), Some(mark)) = (packer, mark) {
+        packer.rewind(mark);
+    }
+    used + after - before
+}
+
+/// The spans of a line being filled, and the packing of its last span when
+/// that is text at a fraction, so that a word added to the line is measured
+/// by the text it adds, not by the whole of the last span again.
+#[derive(Default)]
+struct Open {
+    spans: Vec<Span>,
+    packer: Option<Packer>,
+}
+
+impl Open {
+    fn is_empty(&self) -> bool {
+        self.spans.is_empty()
+    }
+
+    /// The spans, leaving the line empty.
+    fn take(&mut self) -> Vec<Span> {
+        self.packer = None;
+        std::mem::take(&mut self.spans)
+    }
+
+    /// Appends `span`, merging it into the last span as [`push_span`] does.
+    fn push(&mut self, span: Span) {
+        match self.spans.last() {
+            Some(last) if merges(last, &span) => {
+                if let Some(packer) = &mut self.packer {
+                    packer.push(&span.text);
+                }
+            }
+            _ => self.packer = packer_of(&span),
+        }
+        push_span(&mut self.spans, span);
+    }
+
+    fn append(&mut self, spans: &[Span]) {
+        spans.iter().for_each(|span| self.push(span.clone()));
+    }
+
+    /// See [`width_after`].
+    fn width_after(&mut self, used: usize, gap: &[Span], word: &[Span]) -> usize {
+        measure(self.spans.last(), &mut self.packer, used, gap, word)
+    }
 }
 
 /// Appends as many spaces in `style` as fit before `spans` take `max`
@@ -74,9 +233,9 @@ pub fn fill(spans: &mut Vec<Span>, max: usize, style: &Style) {
 /// grapheme wider than `max` gets a line of its own and overflows it.
 pub fn split(spans: &[Span], max: usize) -> Vec<Vec<Span>> {
     let mut lines = Vec::new();
-    let mut line = Vec::new();
+    let mut line = Open::default();
     split_onto(spans, max, &mut lines, &mut line, 0);
-    lines.push(line);
+    lines.push(line.spans);
     lines
 }
 
@@ -121,7 +280,7 @@ fn split_onto(
     spans: &[Span],
     max: usize,
     lines: &mut Vec<Vec<Span>>,
-    line: &mut Vec<Span>,
+    line: &mut Open,
     mut used: usize,
 ) -> usize {
     for span in spans {
@@ -129,7 +288,7 @@ fn split_onto(
             // Never split; one wider than the line stands alone.
             let after = used + span_width(span);
             if after > max && used > 0 {
-                lines.push(std::mem::take(line));
+                lines.push(line.take());
                 used = 0;
             }
             line.push(span.clone());
@@ -140,13 +299,13 @@ fn split_onto(
             let size = span.style.size;
             let mut after = match size.fraction() {
                 None => used + size.width(grapheme),
-                Some(_) => width_after(line, used, &[], &[Span::new(grapheme, span.style.clone())]),
+                Some(_) => line.width_after(used, &[], &[Span::new(grapheme, span.style.clone())]),
             };
             if after > max && used > 0 {
-                lines.push(std::mem::take(line));
+                lines.push(line.take());
                 after = size.width(grapheme);
             }
-            push_span(line, span.part(at..at + grapheme.len()));
+            line.push(span.part(at..at + grapheme.len()));
             used = after;
         }
     }
@@ -221,7 +380,7 @@ pub fn wrap(spans: &[Span], max: usize) -> Vec<Vec<Span>> {
     let mut wrapper = Wrapper {
         max: max.max(1),
         lines: Vec::new(),
-        line: Vec::new(),
+        line: Open::default(),
         used: 0,
         gap: Vec::new(),
     };
@@ -232,7 +391,7 @@ pub fn wrap(spans: &[Span], max: usize) -> Vec<Vec<Span>> {
         mut lines, line, ..
     } = wrapper;
     if !line.is_empty() || lines.is_empty() {
-        lines.push(line);
+        lines.push(line.spans);
     }
     lines
 }
@@ -295,7 +454,7 @@ pub fn plain_rows(text: &str, max: usize) -> usize {
 struct Wrapper {
     max: usize,
     lines: Vec<Vec<Span>>,
-    line: Vec<Span>,
+    line: Open,
     used: usize,
     /// Spaces waiting for the next word on the line.
     gap: Vec<Span>,
@@ -305,7 +464,7 @@ impl Wrapper {
     fn token(&mut self, token: Token) {
         match token {
             Token::Break => {
-                self.lines.push(std::mem::take(&mut self.line));
+                self.lines.push(self.line.take());
                 self.used = 0;
                 self.gap.clear();
             }
@@ -333,15 +492,15 @@ impl Wrapper {
     }
 
     fn word(&mut self, word: &[Span]) {
-        let after = width_after(&self.line, self.used, &self.gap, word);
+        let after = self.line.width_after(self.used, &self.gap, word);
         let word_width = || width(word);
         if after <= self.max {
-            append(&mut self.line, &std::mem::take(&mut self.gap));
-            append(&mut self.line, word);
+            self.line.append(&std::mem::take(&mut self.gap));
+            self.line.append(word);
             self.used = after;
         } else if word_width() <= self.max {
             self.break_line();
-            append(&mut self.line, word);
+            self.line.append(word);
             self.used = word_width();
         } else if keeps_together(word) {
             // Too long for one line: it breaks at its spaces after all.
@@ -351,7 +510,7 @@ impl Wrapper {
         } else {
             // The gap needs room for the word's first character after it,
             // or the word starts on a new line.
-            if width_after(&self.line, self.used, &self.gap, &first(word)) <= self.max {
+            if self.line.width_after(self.used, &self.gap, &first(word)) <= self.max {
                 self.place_gap();
             } else {
                 self.break_line();
@@ -362,15 +521,15 @@ impl Wrapper {
 
     fn place_gap(&mut self) {
         let gap = std::mem::take(&mut self.gap);
-        self.used = width_after(&self.line, self.used, &gap, &[]);
-        append(&mut self.line, &gap);
+        self.used = self.line.width_after(self.used, &gap, &[]);
+        self.line.append(&gap);
     }
 
     /// Starts a new line unless the current one is empty. The gap goes: a
     /// line never starts with the spaces it broke at.
     fn break_line(&mut self) {
         if !self.line.is_empty() {
-            self.lines.push(std::mem::take(&mut self.line));
+            self.lines.push(self.line.take());
         }
         self.used = 0;
         self.gap.clear();
@@ -379,12 +538,6 @@ impl Wrapper {
     /// Breaks a word between graphemes wherever the line is full.
     fn split_long_word(&mut self, word: &[Span]) {
         self.used = split_onto(word, self.max, &mut self.lines, &mut self.line, self.used);
-    }
-}
-
-fn append(line: &mut Vec<Span>, word: &[Span]) {
-    for span in word {
-        push_span(line, span.clone());
     }
 }
 

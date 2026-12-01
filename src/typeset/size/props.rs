@@ -76,4 +76,44 @@ proptest! {
         }
         prop_assert_eq!(packer.groups(&text), fraction.groups(&text));
     }
+
+    #[test]
+    fn the_cells_of_a_packer_are_those_of_its_groups(
+        fraction in fraction(),
+        text in text(),
+        cuts in proptest::collection::vec(any::<usize>(), 0..8),
+    ) {
+        let mut packer = Packer::new(fraction);
+        let mut so_far = String::new();
+        for piece in pieces(&text, &cuts) {
+            packer.push(piece);
+            so_far.push_str(piece);
+            let cells: usize = (fraction.groups(&so_far).iter())
+                .map(|group| usize::from(group.cells))
+                .sum();
+            prop_assert_eq!(packer.cells(), cells);
+        }
+    }
+
+    #[test]
+    fn a_packer_taken_back_to_a_mark_packs_as_it_did_and_goes_on(
+        fraction in fraction(),
+        text in text(),
+        cuts in proptest::collection::vec(any::<usize>(), 2..6),
+    ) {
+        // Push the pieces up to a mark, the rest after it, take the rest
+        // back, and push it once more: at every step the packer packs what
+        // it holds as the text it holds.
+        let all = pieces(&text, &cuts);
+        let (head, rest) = all.split_at(all.len() / 2);
+        let mut packer = Packer::new(fraction);
+        head.iter().for_each(|piece| packer.push(piece));
+        let kept: String = head.concat();
+        let mark = packer.mark();
+        rest.iter().for_each(|piece| packer.push(piece));
+        packer.rewind(mark);
+        prop_assert_eq!(packer.groups(&kept), fraction.groups(&kept));
+        rest.iter().for_each(|piece| packer.push(piece));
+        prop_assert_eq!(packer.groups(&text), fraction.groups(&text));
+    }
 }

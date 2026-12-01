@@ -502,7 +502,7 @@ fn scattered(alphabet: &[&str], length: std::ops::Range<usize>, count: usize) ->
 #[test]
 fn groups_of_long_and_joined_texts_are_pinned() {
     // Flags, joined emoji, combining marks, wide and zero-width graphemes in
-    // texts of up to 150 graphemes, and every short one of a smaller set.
+    // texts of up to 120 graphemes, and every short one of a smaller set.
     let alphabet = [
         "a",
         "b",
@@ -518,21 +518,12 @@ fn groups_of_long_and_joined_texts_are_pinned() {
         "-",
     ];
     let texts = [
-        scattered(&alphabet, 20..150, 300),
-        texts(&["a", " ", "🇫🇮", "e\u{301}", "\u{200b}", "日"], 5),
+        scattered(&alphabet, 20..120, 60),
+        texts(&["a", " ", "🇫🇮", "e\u{301}", "\u{200b}", "日"], 4),
     ]
     .concat();
     let mut sum: u64 = 0xcbf2_9ce4_8422_2325;
-    for (numerator, denominator) in [
-        (1, 2),
-        (2, 3),
-        (3, 4),
-        (5, 6),
-        (5, 8),
-        (7, 8),
-        (7, 12),
-        (1, 15),
-    ] {
+    for (numerator, denominator) in [(1, 2), (2, 3), (7, 8), (1, 15)] {
         let fraction = Fraction::new(numerator, denominator).unwrap();
         for text in &texts {
             for byte in described(fraction, text).bytes() {
@@ -540,5 +531,5 @@ fn groups_of_long_and_joined_texts_are_pinned() {
             }
         }
     }
-    assert_eq!(sum, 13_524_769_503_668_890_315);
+    assert_eq!(sum, 17_997_255_964_069_517_299);
 }

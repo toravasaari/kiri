@@ -132,3 +132,61 @@ proptest! {
         prop_assert_eq!(plain_rows(&text, max), made, "{:?} in {}", text, max);
     }
 }
+
+/// Text in one of a few sizes: the normal one, two fractions that pack, and
+/// one fraction that is a group of its own.
+fn sized_span() -> impl Strategy<Value = Span> {
+    use crate::typeset::size::{Fraction, HorizontalAlign, TextSize, VerticalAlign};
+    let sizes = {
+        let at = |numerator, denominator| {
+            TextSize::new(1).unwrap().with_fraction(
+                Fraction::new(numerator, denominator).unwrap(),
+                VerticalAlign::Top,
+            )
+        };
+        vec![
+            TextSize::NORMAL,
+            at(1, 2),
+            at(1, 2),
+            at(2, 3),
+            at(2, 3).as_one_group(HorizontalAlign::Left),
+        ]
+    };
+    (piece(), proptest::sample::select(sizes)).prop_map(|(text, size)| {
+        let style = Style {
+            size,
+            ..Style::default()
+        };
+        Span::new(&text, style)
+    })
+}
+
+proptest! {
+    #![proptest_config(props_config())]
+
+    /// A line that keeps the packing of its last span measures what is
+    /// appended to it as a line measured afresh does, whatever was
+    /// appended before, and leaves its packing as it was.
+    #[test]
+    fn an_open_line_measures_as_the_spans_of_the_line_do(
+        spans in proptest::collection::vec(sized_span(), 0..10),
+        gap in proptest::collection::vec(sized_span(), 0..3),
+        word in proptest::collection::vec(sized_span(), 0..3),
+    ) {
+        let mut open = Open::default();
+        for span in spans {
+            let (used, fresh) = (width(&open.spans), open.spans.clone());
+            prop_assert_eq!(
+                open.width_after(used, &gap, &word),
+                width_after(&fresh, used, &gap, &word),
+            );
+            // Asking again gives the same: the packing was left alone.
+            prop_assert_eq!(
+                open.width_after(used, &gap, &word),
+                width_after(&fresh, used, &gap, &word),
+            );
+            open.push(span);
+            prop_assert_eq!(open.width_after(width(&open.spans), &[], &[]), width(&open.spans));
+        }
+    }
+}

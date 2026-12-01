@@ -808,11 +808,15 @@ pub fn push_at(spans: &mut Vec<Span>, text: &str, style: &Style, origin: Origin)
 /// style, and moving what it shows of the document along.
 pub fn push_span(spans: &mut Vec<Span>, span: Span) {
     match spans.last_mut() {
-        Some(last) if last.embed.is_none() && span.embed.is_none() && last.style == span.style => {
-            last.join(span);
-        }
+        Some(last) if merges(last, &span) => last.join(span),
         _ => spans.push(span),
     }
+}
+
+/// Whether `span` merges into `last`, which it follows: both are text in the
+/// same style.
+pub fn merges(last: &Span, span: &Span) -> bool {
+    last.embed.is_none() && span.embed.is_none() && last.style == span.style
 }
 
 #[cfg(test)]

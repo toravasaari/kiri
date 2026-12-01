@@ -820,3 +820,40 @@ fn baseline_g1_13() {
         eprintln!("BASELINE {name}: {:?} per wrap", t.elapsed() / n);
     }
 }
+
+/// How the time to wrap `make(n)` at half size grows from `n` to eight
+/// times `n`, in a line as long as the text (`crate::testing::growth`).
+fn wrap_growth(make: impl Fn(usize) -> String, max: impl Fn(&str) -> usize, n: usize) -> f64 {
+    let half = fraction(1, 1, 2);
+    crate::testing::growth(
+        |text| {
+            std::hint::black_box(wrap(&[sized(text, half)], max(text)));
+        },
+        make,
+        n,
+    )
+}
+
+#[test]
+fn wrapping_text_at_a_fraction_takes_time_in_line_with_its_length() {
+    // A word too long for its line is split, and the line grows with it:
+    // each half of the url is a line.
+    let url = wrap_growth(
+        |n| format!("https://example.com/{}", "abcdefghij".repeat(n)),
+        |text| text.len() / 4,
+        2,
+    );
+    assert!(url < 24.0, "a long url: {url}");
+    // Words that all fit in a line, and the line grows with them.
+    let words = wrap_growth(
+        |n| {
+            (0..n)
+                .map(|i| format!("word{i}"))
+                .collect::<Vec<_>>()
+                .join(" ")
+        },
+        |text| text.len(),
+        6,
+    );
+    assert!(words < 24.0, "many words: {words}");
+}

@@ -43,6 +43,17 @@ pub(in crate::typeset) struct Packer {
     wide: usize,
 }
 
+/// What [`Packer::rewind`] needs to take back the pieces pushed after
+/// [`Packer::mark`].
+pub(in crate::typeset) struct Mark {
+    graphemes: usize,
+    wide: usize,
+    len: usize,
+    last: String,
+    /// The last grapheme and its packings, which a piece may replace.
+    kept: Option<(Grapheme, Vec<Packing>)>,
+}
+
 impl Packer {
     pub(in crate::typeset) fn new(fraction: Fraction) -> Self {
         Self {
@@ -82,6 +93,44 @@ impl Packer {
             self.last.push_str(grapheme);
         }
         self.len += piece.len();
+    }
+
+    /// Where the text is now, to come back to with [`Packer::rewind`].
+    pub(in crate::typeset) fn mark(&self) -> Mark {
+        Mark {
+            graphemes: self.graphemes.len(),
+            wide: self.wide,
+            len: self.len,
+            last: self.last.clone(),
+            kept: (self.graphemes.last().copied()).zip(self.ends.last().cloned()),
+        }
+    }
+
+    /// Takes back what was pushed since `mark`, which came from this
+    /// packer, with none of the pieces taken back before it.
+    pub(in crate::typeset) fn rewind(&mut self, mark: Mark) {
+        let Mark {
+            graphemes,
+            wide,
+            len,
+            last,
+            kept,
+        } = mark;
+        self.graphemes.truncate(graphemes);
+        self.ends.truncate(graphemes + 1);
+        if let Some((grapheme, packings)) = kept {
+            self.graphemes[graphemes - 1] = grapheme;
+            self.ends[graphemes] = packings;
+        }
+        (self.wide, self.len, self.last) = (wide, len, last);
+    }
+
+    /// The normal cells the text takes, as many as its groups.
+    pub(in crate::typeset) fn cells(&self) -> usize {
+        if self.wide == 0 {
+            return 0;
+        }
+        self.best().map_or(0, |packing| packing.cells)
     }
 
     /// `text`, which is what was pushed, cut into the groups it is packed
@@ -137,6 +186,10 @@ impl Packer {
         (ends.iter().enumerate())
             .min_by(|(_, a), (_, b)| end(a).total_cmp(&end(b)))
             .map(|(index, _)| index)
+    }
+
+    fn best(&self) -> Option<&Packing> {
+        Some(&self.ends.last()?[self.best_index()?])
     }
 
     /// What a gap `gap` wide at the end of the text costs.
@@ -213,10 +266,11 @@ impl Packer {
         align: HorizontalAlign,
     ) -> Option<Packing> {
         let (before, after) = self.gaps(width, align);
+        let cells = usize::from(self.fraction.cells(width));
         // The gaps on both sides of a group of spaces show as one, so they
         // are weighed together. Of packings with even gaps, the one of
         // fewer groups.
-        let packing = |cost_so_far: f64, gap: f64, last: Option<usize>| {
+        let packing = |cost_so_far: f64, gap: f64, last: Option<usize>, cells_so_far: usize| {
             let (cost, after) = match spaces {
                 true => (cost_so_far + GROUP, gap + after),
                 false => (cost_so_far + GROUP + self.cost(start, gap), after),
@@ -228,12 +282,15 @@ impl Packer {
                 after,
                 cost,
                 last,
+                cells: cells_so_far + cells,
             }
         };
         match start {
-            0 => Some(packing(0.0, before, None)),
+            0 => Some(packing(0.0, before, None, 0)),
             _ => (self.ends[start].iter().enumerate())
-                .map(|(index, last)| packing(last.cost, last.after + before, Some(index)))
+                .map(|(index, last)| {
+                    packing(last.cost, last.after + before, Some(index), last.cells)
+                })
                 .min_by(|a, b| a.cost.total_cmp(&b.cost)),
         }
     }
@@ -279,4 +336,6 @@ struct Packing {
     /// The packing of the text before the last group, in the packings that
     /// end at `start`.
     last: Option<usize>,
+    /// The normal cells of the groups up to this one.
+    cells: usize,
 }
