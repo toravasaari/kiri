@@ -41,6 +41,10 @@ struct Seen {
     /// that could not read the document, leaves it a change to what was
     /// stamped; this look is not called for again.
     taken: Option<Look>,
+    /// When the configuration file was first not there on the looks of a
+    /// run of them, and whether a resolving took that in.
+    vanished: Option<Instant>,
+    vanished_taken: bool,
 }
 
 /// What the looks at each watch have seen.
@@ -104,16 +108,30 @@ impl Polls {
 
     /// What a look at the configuration file, `what`, calls for: as
     /// [`Polls::poll`] has it, a change is called for once a look finds the
-    /// file as the look before did, but a file that cannot be looked at is
-    /// no news to the status line: whether it is a change is for the
-    /// settings to say.
+    /// file as the look before did. A file that is not there is a change too,
+    /// to the settings without it, and goes through the same debounce, so
+    /// that an editor that removes the file and writes it anew is not
+    /// resolved between the two; the status line is not told that a file
+    /// is gone.
     pub(crate) fn poll_settings(&mut self, what: &Watched, change: Change, now: Instant) -> Polled {
-        match change {
-            Change::Gone(_) => Polled::Nothing,
-            change => match self.poll(what, change, now) {
+        if !matches!(change, Change::Gone(_)) {
+            let entry = self.seen.entry(what.clone()).or_default();
+            (entry.vanished, entry.vanished_taken) = (None, false);
+            return match self.poll(what, change, now) {
                 Polled::Reload => Polled::Settings,
                 polled => polled,
-            },
+            };
+        }
+        let entry = self.seen.entry(what.clone()).or_default();
+        (entry.changed, entry.taken) = (None, None);
+        match entry.vanished {
+            _ if entry.vanished_taken => Polled::Nothing,
+            Some(at) if now.saturating_duration_since(at) >= POLL => Polled::Settings,
+            Some(_) => Polled::Nothing,
+            None => {
+                entry.vanished = Some(now);
+                Polled::Nothing
+            }
         }
     }
 
@@ -134,6 +152,7 @@ impl Polls {
     pub(crate) fn taken_in(&mut self, what: &Watched, look: Option<Look>) {
         if let Some(entry) = self.seen.get_mut(what) {
             (entry.changed, entry.taken) = (None, look);
+            (entry.vanished, entry.vanished_taken) = (None, look.is_none());
         }
     }
 
@@ -206,9 +225,50 @@ mod tests {
         let what = Watched::Settings;
         assert_eq!(polls.poll_settings(&what, look(1), now), Polled::Nothing);
         assert_eq!(polls.poll_settings(&what, look(1), later), Polled::Settings);
-        // A file that cannot be looked at is no change called for yet.
+    }
+
+    #[test]
+    fn a_settings_file_that_is_not_there_is_a_change_once_a_later_look_finds_it_so_too() {
+        let now = Instant::now();
+        let at = |ms| now + Duration::from_millis(ms);
+        let gone = || Change::Gone("No such file".to_owned());
+        let mut polls = Polls::default();
+        let what = Watched::Settings;
+        assert_eq!(polls.poll_settings(&what, gone(), at(0)), Polled::Nothing);
+        assert_eq!(polls.poll_settings(&what, gone(), at(50)), Polled::Nothing);
+        assert_eq!(
+            polls.poll_settings(&what, gone(), at(150)),
+            Polled::Settings
+        );
+        // Resolved for it, it is not called for again while it stays so.
+        polls.taken_in(&what, None);
+        assert_eq!(polls.poll_settings(&what, gone(), at(300)), Polled::Nothing);
+        // The file back, and gone again, starts afresh.
+        polls.poll_settings(&what, Change::Unchanged, at(400));
+        assert_eq!(polls.poll_settings(&what, gone(), at(500)), Polled::Nothing);
+        assert_eq!(
+            polls.poll_settings(&what, gone(), at(650)),
+            Polled::Settings
+        );
+    }
+
+    #[test]
+    fn a_settings_file_that_is_back_before_the_second_look_is_not_a_change_to_read_as_gone() {
+        let now = Instant::now();
+        let at = |ms| now + Duration::from_millis(ms);
+        let mut polls = Polls::default();
+        let what = Watched::Settings;
         let gone = Change::Gone("No such file".to_owned());
-        assert_eq!(polls.poll_settings(&what, gone, later), Polled::Nothing);
+        assert_eq!(polls.poll_settings(&what, gone, at(0)), Polled::Nothing);
+        // The new file is another look: it waits for a look to agree.
+        assert_eq!(
+            polls.poll_settings(&what, look(2), at(150)),
+            Polled::Nothing
+        );
+        assert_eq!(
+            polls.poll_settings(&what, look(2), at(300)),
+            Polled::Settings
+        );
     }
 
     #[test]

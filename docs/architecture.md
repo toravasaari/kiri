@@ -294,8 +294,10 @@ reload keeps), and a changed or removed one starts the same reload, which loads
 that image again. The configuration file is watched whether or not anything is
 followed, once a second (`Watched::Settings`, from the path and look that the
 frontend gives the session when the file was a regular file or not there at
-the start). A change that a second look finds the same, or a file that was
-not there and now is, asks the loop to resolve the settings again with the
+the start). A change that a second look finds the same, a file that was not there
+and now is, or one that was there and is gone (an editor that saves by
+removing it and writing it anew is waited for, as a half-written file is),
+asks the loop to resolve the settings again with the
 resolver that the frontend keeps (`Effect::CheckSettings`); the frontend
 compares them key by key with the settings in effect, which are those the run
 started with, and `src/session/settings_change.rs` handles what differs by the

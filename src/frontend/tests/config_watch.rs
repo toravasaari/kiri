@@ -27,7 +27,7 @@ fn unnamed() -> Environment {
 /// The pager on `long.md`, which is longer than the window, in a run of
 /// `env`, quitting at 8 s.
 fn paged(env: Environment) -> Sim {
-    Sim::new(100, 5)
+    Sim::new(220, 5)
         .file("long.md", &long())
         .resolves(Options::default(), env)
         .keys(8000, "q")
@@ -170,4 +170,89 @@ fn a_second_change_tells_every_key_that_differs_from_what_is_in_effect() {
     );
     let last = warnings.last().unwrap();
     assert!(last.contains(&second) && !last.contains(&first), "{last}");
+}
+
+/// Whether a warning of `warnings` has `text` in it.
+fn has(warnings: &[String], text: &str) -> bool {
+    warnings.iter().any(|warning| warning.contains(text))
+}
+
+#[test]
+fn a_file_that_does_not_read_is_told_as_at_the_start_and_the_settings_in_effect_stay() {
+    let sim = paged(named()).file("/c.toml", "toc = \"off\"\n").write(
+        500,
+        "/c.toml",
+        "toc = \"sometimes\"\n",
+    );
+    let warnings = warned(sim);
+    let error = "\u{26a0} settings: left as they are; /c.toml: TOML parse error at line 1, column 7: \
+                 unknown variant `sometimes`, expected one of `auto`, `on`, `off`";
+    assert!(has(&warnings, error), "{warnings:?}");
+    // It was told once, the one line of the error.
+    assert!(!has(&warnings, "changed;"), "{warnings:?}");
+}
+
+#[test]
+fn a_file_mended_to_what_it_was_at_the_start_tells_no_key() {
+    let sim = paged(named())
+        .file("/c.toml", "toc = \"off\"\n")
+        .write(500, "/c.toml", "toc = \"sometimes\"\n")
+        .write(3500, "/c.toml", "# mended\ntoc = \"off\"\n");
+    let warnings = warned(sim);
+    assert!(has(&warnings, "left as they are"), "{warnings:?}");
+    // The settings in effect stayed the ones of the start, so mending the
+    // file changes no key of them.
+    assert!(!has(&warnings, "changed;"), "{warnings:?}");
+}
+
+#[test]
+fn a_file_that_is_removed_for_good_is_a_change_to_the_defaults() {
+    let path = "/h/.config/kiri/config.toml";
+    let sim = paged(unnamed())
+        .file(path, "toc = \"off\"\n")
+        .remove(500, path);
+    let warnings = warned(sim);
+    assert!(has(&warnings, &told("toc", "it takes")), "{warnings:?}");
+}
+
+#[test]
+fn a_named_file_that_is_removed_is_told_as_at_the_start() {
+    let sim = paged(named())
+        .file("/c.toml", "toc = \"off\"\n")
+        .remove(500, "/c.toml");
+    let warnings = warned(sim);
+    let error = "settings: left as they are; /c.toml: No such file or directory";
+    assert!(has(&warnings, error), "{warnings:?}");
+}
+
+#[test]
+fn an_editor_that_saves_in_two_parts_is_read_once_for_the_new_file() {
+    let path = "/h/.config/kiri/config.toml";
+    // The file is removed, and a second later the new one is there: the
+    // look that finds it missing is not a change to read, as a look that
+    // finds half a file is not.
+    let sim = paged(unnamed())
+        .file(path, "toc = \"off\"\n")
+        .remove(1500, path)
+        .write(2500, path, "toc = \"on\"\n");
+    let ran = sim.kiri(&["long.md"]).quiet();
+    assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
+    let opened = ran.opened.iter().filter(|(opened, _)| opened == path);
+    // At the start, and once for the new file.
+    assert_eq!(opened.count(), 2, "{:?}", ran.opened);
+    let warnings: Vec<String> = ran.texts();
+    assert!(has(&warnings, &told("toc", "it takes")), "{warnings:?}");
+    assert!(!has(&warnings, "left as they are"), "{warnings:?}");
+}
+
+#[test]
+fn a_file_that_comes_back_as_it_was_before_it_is_read_is_no_change() {
+    let path = "/h/.config/kiri/config.toml";
+    let sim = paged(unnamed())
+        .file(path, "toc = \"off\"\n")
+        .remove(1500, path)
+        .write(2500, path, "toc = \"off\"\n");
+    // The same text, written at another time: it counts as a change, which
+    // is read, and compares equal: nothing is told.
+    assert_eq!(warned(sim), Vec::<String>::new());
 }

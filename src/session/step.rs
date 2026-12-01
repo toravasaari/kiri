@@ -531,13 +531,8 @@ fn changed(pager: &mut Pager, looks: Vec<Looked>) -> Vec<Effect> {
 /// told, and the turn goes on.
 fn settings_checked(pager: &mut Pager, checked: Checked) -> Vec<Effect> {
     let now = pager.now;
-    match checked {
-        Checked::Changes(changes) => {
-            if let Some(warning) = settings_change::told(&changes) {
-                pager.state.document_mut().warn_again(warning, now);
-            }
-        }
-        Checked::Broken(_) => {}
+    if let Some(warning) = settings_change::told(&checked) {
+        pager.state.document_mut().warn_again(warning, now);
     }
     let mut effects = Vec::new();
     settle(pager, &mut effects);
