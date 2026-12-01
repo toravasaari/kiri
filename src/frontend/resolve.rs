@@ -53,8 +53,9 @@ pub fn show_files(
     let resolved = resolve();
     let themes = theme_files(platform, resolved.theme_path.as_deref(), &[]);
     // Resolving again reads the configuration file and the theme's file
-    // again. When either is not a regular file or absent, such as standard
-    // input or a pipe, nothing is watched, so that it is not read twice.
+    // again. When either is there but is not a regular file, such as
+    // standard input or a pipe, nothing is watched, so that it is not read
+    // twice.
     let config = crate::config::file(platform.environment());
     let theme = resolved.theme_path.as_deref();
     let readable = (config.is_none() || file.is_some())
