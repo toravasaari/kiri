@@ -520,10 +520,11 @@ fn changed(pager: &mut Pager, looks: Vec<Looked>) -> Vec<Effect> {
     }
     if let Some((look, unchanged)) = settings {
         // The settings are resolved once for what the file looks like now.
-        // A file that is as it was at the start has nothing to take in: the
-        // poll has forgotten what it took in before.
-        if !unchanged {
-            pager.state.polls.taken_in(&Watched::Settings, look);
+        // A file that is as it was at the start has nothing to take in: what
+        // was taken in before is forgotten, now that it is resolved.
+        match unchanged {
+            true => pager.state.polls.forget_taken(&Watched::Settings),
+            false => pager.state.polls.taken_in(&Watched::Settings, look),
         }
         return vec![Effect::CheckSettings];
     }

@@ -2274,6 +2274,50 @@ fn a_settings_change_seen_with_a_reload_is_resolved_after_it() {
 }
 
 #[test]
+fn a_settings_file_back_to_the_start_with_a_reload_is_resolved_after_it() {
+    let now = Instant::now();
+    let at = |ms| now + Duration::from_millis(ms);
+    let mut state = State::new(SearchCase::Smart);
+    state.follow.mode = settings::Follow::On;
+    let [source, _] = source_and_image();
+    let both = |settings: Change| {
+        Msg::Changed(vec![
+            Looked {
+                what: source.clone(),
+                change: changed_to(7),
+            },
+            Looked {
+                what: Watched::Settings,
+                change: settings,
+            },
+        ])
+    };
+    with_pager(30, 5, &mut state, run(now), now, |pager| {
+        step(pager, Msg::Shown(now));
+        typed(pager, "", now);
+        // A change of the settings is resolved.
+        step(pager, look_at(&Watched::Settings, changed_to(7)));
+        typed(pager, "", at(150));
+        let effects = step(pager, look_at(&Watched::Settings, changed_to(7)));
+        assert_eq!(kinds(&effects), ["check settings"]);
+        // The file is back to the start's look in the turn that the
+        // document is read again in: the reload comes first.
+        typed(pager, "", at(200));
+        step(pager, look_at(&source, changed_to(7)));
+        typed(pager, "", at(350));
+        assert_eq!(kinds(&step(pager, both(Change::Unchanged))), ["reload"]);
+        // The next look that finds it so asks for the settings.
+        typed(pager, "", at(500));
+        let effects = step(pager, look_at(&Watched::Settings, Change::Unchanged));
+        assert_eq!(
+            kinds(&effects),
+            ["check settings"],
+            "the look back to the start was never resolved"
+        );
+    });
+}
+
+#[test]
 fn settings_that_were_resolved_again_tell_the_keys_that_differ_and_nothing_else() {
     use crate::session::settings::{SettingChange, SettingEffect};
     let now = Instant::now();

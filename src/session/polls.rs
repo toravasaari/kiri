@@ -123,11 +123,13 @@ impl Polls {
             // true any more.
             let back = matches!(change, Change::Unchanged)
                 && (entry.taken.is_some() || entry.vanished_taken);
-            (entry.vanished, entry.vanished_taken) = (None, false);
+            // Nothing is forgotten here: the turn may read the document
+            // first and drop this call, and the next look then asks again.
+            // `forget_taken` clears it when the settings are asked for.
             if back {
-                (entry.changed, entry.taken) = (None, None);
                 return Polled::Settings;
             }
+            (entry.vanished, entry.vanished_taken) = (None, false);
             return match self.poll(what, change, now) {
                 Polled::Reload => Polled::Settings,
                 polled => polled,
@@ -164,6 +166,16 @@ impl Polls {
         if let Some(entry) = self.seen.get_mut(what) {
             (entry.changed, entry.taken) = (None, look);
             (entry.vanished, entry.vanished_taken) = (None, look.is_none());
+        }
+    }
+
+    /// The settings of the file that is back to its look of the start are
+    /// being resolved: what was taken in of it before is forgotten, so that
+    /// the look is not called for again.
+    pub(crate) fn forget_taken(&mut self, what: &Watched) {
+        if let Some(entry) = self.seen.get_mut(what) {
+            (entry.changed, entry.taken) = (None, None);
+            (entry.vanished, entry.vanished_taken) = (None, false);
         }
     }
 
@@ -255,7 +267,11 @@ mod tests {
         polls.taken_in(&what, None);
         assert_eq!(polls.poll_settings(&what, gone(), at(300)), Polled::Nothing);
         // The file back, and gone again, starts afresh.
-        polls.poll_settings(&what, Change::Unchanged, at(400));
+        assert_eq!(
+            polls.poll_settings(&what, Change::Unchanged, at(400)),
+            Polled::Settings
+        );
+        polls.forget_taken(&what);
         assert_eq!(polls.poll_settings(&what, gone(), at(500)), Polled::Nothing);
         assert_eq!(
             polls.poll_settings(&what, gone(), at(650)),
@@ -290,11 +306,15 @@ mod tests {
             polls.poll_settings(&what, look(2), at(400)),
             Polled::Nothing
         );
-        // As at the start: resolved once, and then it is the same as before.
-        assert_eq!(
-            polls.poll_settings(&what, Change::Unchanged, at(500)),
-            Polled::Settings
-        );
+        // As at the start: it is asked for until it is resolved, and then it
+        // is the same as before.
+        for ms in [500, 550] {
+            assert_eq!(
+                polls.poll_settings(&what, Change::Unchanged, at(ms)),
+                Polled::Settings
+            );
+        }
+        polls.forget_taken(&what);
         assert_eq!(
             polls.poll_settings(&what, Change::Unchanged, at(650)),
             Polled::Nothing
@@ -318,6 +338,7 @@ mod tests {
             polls.poll_settings(&what, Change::Unchanged, at(300)),
             Polled::Settings
         );
+        polls.forget_taken(&what);
         assert_eq!(
             polls.poll_settings(&what, Change::Unchanged, at(450)),
             Polled::Nothing
