@@ -2272,3 +2272,28 @@ fn a_settings_change_seen_with_a_reload_is_resolved_after_it() {
         assert_eq!(kinds(&effects), ["check settings"]);
     });
 }
+
+#[test]
+fn settings_that_were_resolved_again_tell_the_keys_that_differ_and_nothing_else() {
+    use crate::session::settings::{SettingChange, SettingEffect};
+    let now = Instant::now();
+    let mut state = State::new(SearchCase::Smart);
+    with_pager(30, 5, &mut state, run(now), now, |pager| {
+        step(pager, Msg::Shown(now));
+        let none = Msg::Settings(settings::Checked::Changes(Vec::new()));
+        assert_eq!(kinds(&step(pager, none)), ["poll loads"]);
+        assert!(pager.state.document().all_warnings().is_empty());
+        let toc = SettingChange {
+            key: "toc",
+            effect: SettingEffect::Restart,
+        };
+        let found = Msg::Settings(settings::Checked::Changes(vec![toc]));
+        assert_eq!(kinds(&step(pager, found)), ["poll loads"]);
+        let warnings = pager.state.document().all_warnings();
+        assert_eq!(warnings.len(), 1);
+        assert_eq!(
+            warnings[0].pager_message(),
+            "settings: toc changed; it takes effect when kiri is started again"
+        );
+    });
+}

@@ -36,6 +36,7 @@ pub mod prompt;
 pub(crate) mod reveal;
 pub mod search;
 pub mod settings;
+pub(crate) mod settings_change;
 pub mod sidebar;
 pub mod sources;
 pub mod state;

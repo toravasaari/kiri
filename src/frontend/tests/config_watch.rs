@@ -93,3 +93,81 @@ fn standard_input_and_a_pipe_are_never_read_again() {
     .write(500, "/dev/stdin", "toc = \"on\"\n");
     assert_eq!(opened(sim, "/dev/stdin"), 1);
 }
+
+/// What the warning line of the pager says once the file changed: the text
+/// of the last frame that has a warning line.
+fn warned(sim: Sim) -> Vec<String> {
+    let ran = sim.kiri(&["long.md"]).quiet();
+    assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
+    let warnings = ran
+        .texts()
+        .into_iter()
+        .filter(|text| text.contains('\u{26a0}'));
+    warnings.collect()
+}
+
+/// The text a change of `keys` is told by.
+fn told(keys: &str, takes: &str) -> String {
+    format!("\u{26a0} settings: {keys} changed; {takes} effect when kiri is started again")
+}
+
+#[test]
+fn a_changed_key_is_told_above_the_status_line() {
+    let sim =
+        paged(named())
+            .file("/c.toml", "toc = \"off\"\n")
+            .write(500, "/c.toml", "toc = \"on\"\n");
+    let warnings = warned(sim);
+    assert!(!warnings.is_empty(), "nothing was told");
+    let text = told("toc", "it takes");
+    assert!(
+        warnings.iter().any(|warning| warning.contains(&text)),
+        "{warnings:?}"
+    );
+}
+
+#[test]
+fn the_keys_of_every_class_are_told_in_the_order_of_the_registry() {
+    // `paging` is read once and `width` lays the document out again: both
+    // wait for the next start for now.
+    let sim = paged(named()).file("/c.toml", "toc = \"off\"\n").write(
+        500,
+        "/c.toml",
+        "paging = \"always\"\nwidth = 70\ntoc = \"off\"\n",
+    );
+    let warnings = warned(sim);
+    let text = told("width, paging", "they take");
+    assert!(
+        warnings.iter().any(|warning| warning.contains(&text)),
+        "{warnings:?}"
+    );
+}
+
+#[test]
+fn a_change_that_changes_no_key_shows_nothing() {
+    let sim = paged(named()).file("/c.toml", "toc = \"off\"\n").write(
+        500,
+        "/c.toml",
+        "# a comment\ntoc = \"off\"\n",
+    );
+    assert_eq!(warned(sim), Vec::<String>::new());
+}
+
+#[test]
+fn a_second_change_tells_every_key_that_differs_from_what_is_in_effect() {
+    let sim = paged(named())
+        .file("/c.toml", "toc = \"off\"\n")
+        .write(500, "/c.toml", "toc = \"on\"\n")
+        .write(3500, "/c.toml", "toc = \"on\"\nmouse = false\n");
+    let warnings = warned(sim);
+    // The first change is told, and then the second tells the key of the
+    // first again, with its own.
+    let first = told("toc", "it takes");
+    let second = told("toc, mouse", "they take");
+    assert!(
+        warnings.iter().any(|warning| warning.contains(&first)),
+        "{warnings:?}"
+    );
+    let last = warnings.last().unwrap();
+    assert!(last.contains(&second) && !last.contains(&first), "{last}");
+}

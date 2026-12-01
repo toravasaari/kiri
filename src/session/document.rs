@@ -245,6 +245,18 @@ impl DocumentState {
         self.warned(before, now);
     }
 
+    /// Tells `warning` first at `now`, in place of the one before it that is
+    /// about the same subject, if there is one: a change of the settings
+    /// told again is not told twice.
+    pub(crate) fn warn_again(&mut self, warning: Diagnostic, now: Instant) {
+        let before = self.warnings.len() + self.notes.len();
+        let same =
+            |other: &Diagnostic| other.code == warning.code && other.subject == warning.subject;
+        self.warnings.retain(|other| !same(other));
+        self.warnings.insert(0, warning);
+        self.warned(before, now);
+    }
+
     /// Takes `notes`, which the last layout makes, in place of those of the
     /// layout before: what is told of the document stays as it is.
     pub(crate) fn note(&mut self, notes: Vec<Diagnostic>, now: Instant) {
@@ -459,6 +471,33 @@ mod tests {
         document.note(Vec::new(), t1);
         assert_eq!(document.counted, Some(t1));
         assert_eq!(document.all_warnings(), [diagnostic("document")]);
+    }
+
+    #[test]
+    fn a_warning_told_again_takes_the_place_of_the_one_about_the_same_subject() {
+        let (t0, t1) = (Instant::now(), Instant::now() + Duration::from_secs(5));
+        let mut state = State::new(SearchCase::Smart);
+        let document = state.document_mut();
+        let about = |text: &str| Diagnostic {
+            subject: Some("settings".to_owned()),
+            ..Diagnostic::new(Code::Config, text)
+        };
+        document.warn(vec![diagnostic("document")], t0);
+        document.warn_again(about("one"), t0);
+        // The first of the warnings, with the document's after it.
+        assert_eq!(
+            document.all_warnings(),
+            [about("one"), diagnostic("document")]
+        );
+        document.counted = None;
+        // Told again, it is the same count: no flash, but noticed anew.
+        document.warn_again(about("two"), t1);
+        assert_eq!(
+            document.all_warnings(),
+            [about("two"), diagnostic("document")]
+        );
+        assert_eq!(document.counted, None);
+        assert_eq!(document.noticed, Some(t1));
     }
 
     #[test]

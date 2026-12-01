@@ -1,8 +1,10 @@
 //! How the frontends resolve the settings: through the platform, which
-//! reads the configuration file and the theme. `show_files` takes the
-//! options of the command line and does it before the files are opened, so
-//! that a configuration file that is standard input is read first; `reader`
-//! is what the platform gives the resolving to read the disk with.
+//! reads the configuration file and the theme, at the start and again when
+//! the file changes. `show_files` takes the options of the command line and
+//! does it before the files are opened, so that a configuration file that is
+//! standard input is read first; `reader` is what the platform gives the
+//! resolving to read the disk with, and `checked` compares a new resolving
+//! with the settings in effect.
 //!
 //! What does not belong here is the route, which is in `route.rs`, nor
 //! what the settings are and how they are chosen, which is in

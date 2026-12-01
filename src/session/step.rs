@@ -29,6 +29,7 @@ use crate::session::frame::{Frame, Layout};
 use crate::session::look::Change;
 use crate::session::polls::Polled;
 use crate::session::settings::Checked;
+use crate::session::settings_change;
 use crate::session::sources::{Looked, Watched};
 use crate::session::state::{FRAME, Focus, POLL, State, Told};
 use crate::typeset::color::Color;
@@ -528,7 +529,16 @@ fn changed(pager: &mut Pager, looks: Vec<Looked>) -> Vec<Effect> {
 
 /// The settings were resolved again: what differs from those in effect is
 /// told, and the turn goes on.
-fn settings_checked(pager: &mut Pager, _checked: Checked) -> Vec<Effect> {
+fn settings_checked(pager: &mut Pager, checked: Checked) -> Vec<Effect> {
+    let now = pager.now;
+    match checked {
+        Checked::Changes(changes) => {
+            if let Some(warning) = settings_change::told(&changes) {
+                pager.state.document_mut().warn_again(warning, now);
+            }
+        }
+        Checked::Broken(_) => {}
+    }
     let mut effects = Vec::new();
     settle(pager, &mut effects);
     effects
