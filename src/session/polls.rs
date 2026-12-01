@@ -180,9 +180,12 @@ impl Polls {
         }
     }
 
-    /// Forgets everything seen, as when the way of following changes.
-    pub(crate) fn clear(&mut self) {
-        self.seen.clear();
+    /// Forgets what was seen of the documents and the images, as when the
+    /// way of following changes. The settings' files stay: following has
+    /// nothing to do with them, and forgetting what was taken in of them
+    /// would resolve them again.
+    pub(crate) fn forget_followed(&mut self) {
+        (self.seen).retain(|what, _| matches!(what, Watched::Settings | Watched::Theme(_)));
     }
 
     /// What was seen of a change in `what`, for the tests.
