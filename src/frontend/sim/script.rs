@@ -8,6 +8,7 @@ use super::terminal::SimTerminal;
 use super::world::{Act, Disk, SimRunner, Stored, World};
 use crate::config::{Config, Options as Choices, Settings};
 use crate::frontend::Platform;
+use crate::frontend::adjusted::Adjusted;
 use crate::frontend::loads::PlatformFiles;
 use crate::frontend::pager::close;
 use crate::frontend::route::Context;
@@ -295,10 +296,12 @@ impl Sim {
             &Config::default(),
         )
         .with_theme(fixed_theme());
-        let context = Context::new(&platform, self.follow, false, &settings);
+        let adjusted = Adjusted::unadjusted(&settings);
+        let context = Context::new(&platform, self.follow, false, &settings, adjusted);
         let mut files = PlatformFiles {
             context: &context,
             settings: &settings,
+            adjusted,
             stamps: Stamps::default(),
         };
         with(&mut files, &self.caps)

@@ -110,6 +110,7 @@ fn a_program_s_diagram_is_reduced_to_the_largest_size_it_can_be_shown_at() {
     let loading = Loading {
         env: &env,
         settings: &settings,
+        diagrams: settings.diagrams,
         max_file_size: super::super::DEFAULT_MAX_FILE_SIZE,
         theme: Paper::Light,
         formula: FormulaColors::default(),
@@ -140,6 +141,7 @@ fn no_diagrams_are_drawn_when_they_are_off() {
     let loading = Loading {
         env: &Environment::default(),
         settings: &settings,
+        diagrams: settings.diagrams,
         max_file_size: super::super::DEFAULT_MAX_FILE_SIZE,
         theme: Paper::Light,
         formula: FormulaColors::default(),
@@ -181,6 +183,7 @@ fn a_reload_loads_an_image_file_again_only_when_its_modification_time_changed() 
     let loading = Loading {
         env: &Environment::default(),
         settings: &settings,
+        diagrams: settings.diagrams,
         max_file_size: super::super::DEFAULT_MAX_FILE_SIZE,
         theme: Paper::Light,
         formula: FormulaColors::default(),
@@ -220,6 +223,7 @@ fn a_reload_of_another_document_keeps_the_stamps_of_the_base() {
     let loading = Loading {
         env: &Environment::default(),
         settings: &settings,
+        diagrams: settings.diagrams,
         max_file_size: super::super::DEFAULT_MAX_FILE_SIZE,
         theme: Paper::Light,
         formula: FormulaColors::default(),
@@ -280,6 +284,7 @@ fn a_reload_in_reading_mode_loads_an_image_in_the_text_again_when_its_file_chang
     let loading = Loading {
         env: &Environment::default(),
         settings: &settings,
+        diagrams: settings.diagrams,
         max_file_size: super::super::DEFAULT_MAX_FILE_SIZE,
         theme: Paper::Light,
         formula: FormulaColors::default(),
@@ -322,6 +327,7 @@ fn a_reload_after_reading_mode_came_on_keeps_an_image_in_the_text_whose_file_did
     let loading = Loading {
         env: &Environment::default(),
         settings: &settings,
+        diagrams: settings.diagrams,
         max_file_size: super::super::DEFAULT_MAX_FILE_SIZE,
         theme: Paper::Light,
         formula: FormulaColors::default(),
@@ -357,6 +363,7 @@ fn a_reload_loads_an_image_whose_file_was_missing_when_it_appears() {
     let loading = Loading {
         env: &Environment::default(),
         settings: &settings,
+        diagrams: settings.diagrams,
         max_file_size: super::super::DEFAULT_MAX_FILE_SIZE,
         theme: Paper::Light,
         formula: FormulaColors::default(),
@@ -386,6 +393,7 @@ fn a_reload_keeps_an_image_that_has_no_file() {
     let loading = Loading {
         env: &Environment::default(),
         settings: &settings,
+        diagrams: settings.diagrams,
         max_file_size: super::super::DEFAULT_MAX_FILE_SIZE,
         theme: Paper::Light,
         formula: FormulaColors::default(),
@@ -418,6 +426,7 @@ fn a_reload_keeps_the_images_of_other_documents() {
     let loading = Loading {
         env: &Environment::default(),
         settings: &settings,
+        diagrams: settings.diagrams,
         max_file_size: super::super::DEFAULT_MAX_FILE_SIZE,
         theme: Paper::Light,
         formula: FormulaColors::default(),
@@ -494,6 +503,7 @@ fn a_reload_loads_a_diagram_that_failed_again_and_an_image_file_that_failed_it_d
     let loading = Loading {
         env: &Environment::default(),
         settings: &settings,
+        diagrams: settings.diagrams,
         max_file_size: super::super::DEFAULT_MAX_FILE_SIZE,
         theme: Paper::Light,
         formula: FormulaColors::default(),
@@ -582,6 +592,7 @@ fn a_reload_in_the_background_keeps_what_it_has_and_loads_the_rest() {
     let loading = Loading {
         env: &env,
         settings: &settings,
+        diagrams: settings.diagrams,
         max_file_size: super::super::DEFAULT_MAX_FILE_SIZE,
         theme: Paper::Light,
         formula: FormulaColors::default(),
@@ -626,6 +637,7 @@ fn a_newer_reload_stops_the_loads_it_no_longer_wants_and_keeps_the_others() {
     let loading = Loading {
         env: &env,
         settings: &settings,
+        diagrams: settings.diagrams,
         max_file_size: super::super::DEFAULT_MAX_FILE_SIZE,
         theme: Paper::Light,
         formula: FormulaColors::default(),
@@ -673,6 +685,7 @@ fn stopping_the_loads_ends_their_programs_before_it_returns() {
     let loading = Loading {
         env: &env,
         settings: &settings,
+        diagrams: settings.diagrams,
         max_file_size: super::super::DEFAULT_MAX_FILE_SIZE,
         theme: Paper::Light,
         formula: FormulaColors::default(),
@@ -703,6 +716,7 @@ fn a_reload_in_the_background_loads_a_changed_file_again_and_sets_the_old_image_
     let loading = Loading {
         env: &Environment::default(),
         settings: &settings,
+        diagrams: settings.diagrams,
         max_file_size: super::super::DEFAULT_MAX_FILE_SIZE,
         theme: Paper::Light,
         formula: FormulaColors::default(),
@@ -743,6 +757,7 @@ fn overlapping_reloads_run_no_more_programs_at_once_than_one_reload() {
     let loading = Loading {
         env: &env,
         settings: &settings,
+        diagrams: settings.diagrams,
         max_file_size: super::super::DEFAULT_MAX_FILE_SIZE,
         theme: Paper::Light,
         formula: FormulaColors::default(),
@@ -802,6 +817,7 @@ fn the_inline_pictures_load_when_asked_for_and_only_those_that_are_missing() {
     let loading = Loading {
         env: &Environment::default(),
         settings: &settings,
+        diagrams: settings.diagrams,
         max_file_size: super::super::DEFAULT_MAX_FILE_SIZE,
         theme: Paper::Light,
         formula: FormulaColors::default(),
@@ -844,6 +860,7 @@ fn plain_loading<'a>(env: &'a Environment, settings: &'a Settings) -> Loading<'a
     Loading {
         env,
         settings,
+        diagrams: settings.diagrams,
         max_file_size: super::super::DEFAULT_MAX_FILE_SIZE,
         theme: Paper::Light,
         formula: FormulaColors::default(),

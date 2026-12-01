@@ -337,6 +337,7 @@ The frontends: what shows the files that kiri is given, in the pager or printed.
 
 | File | What it does |
 |---|---|
+| [`adjusted.rs`](../src/frontend/adjusted.rs) | The settings that the route adjusts for its files, which are not what the files are shown with: `paging`, `diagrams` and `reading`. |
 | [`given.rs`](../src/frontend/given.rs) | A file among several, ready to show: what it is shown as (`Shown`), what is told after it (`Drawn`), and the loading of the images of the documents among them. |
 | [`loads.rs`](../src/frontend/loads.rs) | The frontends' loading of a document's images and diagrams, and the reloading of its file for the pager. Tests: `tests.rs`. |
 | [`open.rs`](../src/frontend/open.rs) | Opening a file at a path, the README of a directory or standard input, and choosing the parser for a text file's input format. |

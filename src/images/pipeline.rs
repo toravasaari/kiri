@@ -40,8 +40,10 @@ pub struct Loading<'a> {
     /// The environment, which tells where kiri looks for the programs
     /// that draw diagrams and where they keep their files.
     pub env: &'a Environment,
-    /// The settings, which tell whether diagrams are drawn, and how.
+    /// The settings, which tell how diagrams are drawn.
     pub settings: &'a Settings,
+    /// Whether diagrams are drawn: the setting, as the files shown allow.
+    pub diagrams: bool,
     /// The largest image file read, in bytes.
     pub max_file_size: u64,
     /// The page diagrams are drawn for, unless they choose their own
@@ -199,7 +201,7 @@ pub fn planned_keys(parts: &[Part<'_>], loading: &Loading) -> Vec<ImageKey> {
 /// The renderers the settings choose for drawing diagrams in the
 /// background, without a flag to stop them; `None` with diagrams off.
 fn background_renderers(loading: &Loading) -> Option<Renderers> {
-    (loading.settings.diagrams).then(|| {
+    (loading.diagrams).then(|| {
         let (commands, external) = chosen(loading);
         Renderers::new(commands, external)
     })

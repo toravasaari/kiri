@@ -299,7 +299,12 @@ fn open_reads_a_markdown_file_with_its_images_numbered() {
                 3,
                 vec![Some(path)],
             );
-            let loading = crate::frontend::loads::loading(files.context, files.settings, caps);
+            let loading = crate::frontend::loads::loading(
+                files.context,
+                files.settings,
+                files.adjusted,
+                caps,
+            );
             let jobs = crate::images::jobs(&parts, &loading);
             let wanted: Vec<_> = jobs.iter().filter(|job| job.key == held(3)).collect();
             assert_eq!(wanted.len(), 1, "{} jobs", jobs.len());

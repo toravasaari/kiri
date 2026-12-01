@@ -22,6 +22,7 @@ use crate::typeset::images::size::Unit;
 use crate::typeset::input::Input;
 use crate::typeset::model::{Block, Document};
 
+use super::adjusted::Adjusted;
 use super::loads::{Guard, load_parts, measure_image_file, part, read_image_file};
 use super::open::{Content, Opened, document, image_reader};
 use super::route::{Context, Run};
@@ -222,6 +223,7 @@ pub(super) fn load_given(
     context: &Context,
     given: &[Given],
     settings: &Settings,
+    adjusted: Adjusted,
     caps: &Capabilities,
     documents: bool,
     guard: &mut Guard,
@@ -242,7 +244,7 @@ pub(super) fn load_given(
             Some(part(document, file, number))
         })
         .collect();
-    load_parts(context, &parts, settings, caps, guard)
+    load_parts(context, &parts, settings, adjusted, caps, guard)
 }
 
 /// The diagram file `given`, numbered `number` among the files shown,
@@ -254,6 +256,7 @@ pub(super) fn drawn(
     given: &mut Given,
     images: &mut crate::images::Images,
     settings: &Settings,
+    adjusted: Adjusted,
     caps: &Capabilities,
     fonts: &std::sync::Arc<crate::typeset::fonts::Fonts>,
 ) -> Option<Drawn> {
@@ -300,7 +303,7 @@ pub(super) fn drawn(
             })
         }
         // Not drawn, though it could have been shown: no renderer for it.
-        None if settings.diagrams && caps.draws_images() => {
+        None if adjusted.diagrams && caps.draws_images() => {
             let hint = format!(
                 "no program to draw {} diagrams; see --doctor",
                 crate::diagrams::display_name(language)

@@ -35,6 +35,7 @@ use crate::session::look::Look;
 use crate::term::{Interrupt, Mode, WindowSize};
 use crate::typeset::caps::Capabilities;
 
+mod adjusted;
 mod given;
 mod loads;
 mod open;

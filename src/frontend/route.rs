@@ -9,7 +9,9 @@
 //! print, and `Context`, `Run` and `Show` carry what they need. `Asked` is
 //! what the command line asks for, and `Configured` the settings as
 //! `main.rs` resolved them, with whether reading mode was named, on or off,
-//! which decides whether it is told when it cannot be shown.
+//! which decides whether it is told when it cannot be shown. What the
+//! files make of `paging`, `diagrams` and `reading` is `Adjusted`, which
+//! `Run` and `Show` carry beside the settings.
 //! `show_document` shows a report that kiri writes itself, through the same
 //! route as a file. The file a lone document was read from goes to the
 //! session with how it looked, and with the stamps of its images, taken
@@ -38,6 +40,7 @@ use crate::typeset::model::Document;
 use crate::typeset::reading::engine::Reading;
 use crate::typeset::reading::page::Wide;
 
+use super::adjusted::Adjusted;
 use super::given::{Drawn, Given, Shown, drawn, given_from, load_given, measured, read_whole};
 use super::loads::{Guard, part};
 use super::open::{Content, STDIN, open};
@@ -129,13 +132,16 @@ pub fn show_files(
         Ok(settings) => (true, settings, None),
         Err((error, without)) => (false, without, Some(error)),
     };
-    settings.paging = plan::paging(settings.paging, &files, settings.follow);
-    settings.diagrams = plan::diagrams(settings.diagrams, &files);
-    settings.reading = plan::reading_for(settings.reading, reading_named, &files);
-    let context = Context::new(platform, asked.follow, reading_named, &settings);
+    let adjusted = Adjusted::for_files(&settings, &files, reading_named);
+    // Nothing reads these three from the settings any more; the writes go
+    // in step 4.
+    settings.paging = adjusted.paging;
+    settings.diagrams = adjusted.diagrams;
+    settings.reading = adjusted.reading;
+    let context = Context::new(platform, asked.follow, reading_named, &settings, adjusted);
     let caps = platform.capabilities(context.mode, context.width, settings.passthrough);
     let caps = plan::on_page(caps, settings.paper);
-    let opens = plan::opens_surely(settings.paging, platform.stdout_is_terminal(), &caps);
+    let opens = plan::opens_surely(adjusted.paging, platform.stdout_is_terminal(), &caps);
     if plan::tells_warnings(&files, opens) {
         for warning in &warnings {
             tell(platform, warning);
@@ -148,6 +154,7 @@ pub fn show_files(
     let run = Run {
         context: &context,
         settings,
+        adjusted,
         caps,
         documents,
         lone,
@@ -166,8 +173,11 @@ pub fn show_files(
 /// What shows the files, as `show_files` decides it.
 pub(super) struct Run<'a> {
     pub(super) context: &'a Context<'a>,
-    /// With the paging for these files.
+    /// The settings, with `paging`, `diagrams` and `reading` still set as
+    /// `adjusted` has them: what reads them reads it.
     pub(super) settings: Settings,
+    /// What the settings come to for these files.
+    pub(super) adjusted: Adjusted,
     /// For the terminal, with the paper that was asked for.
     pub(super) caps: Capabilities,
     /// Whether documents are shown: the configuration file could be read.
@@ -185,6 +195,7 @@ pub(super) struct Run<'a> {
 pub(super) struct Show<'a> {
     pub(super) context: &'a Context<'a>,
     pub(super) settings: &'a Settings,
+    pub(super) adjusted: Adjusted,
     pub(super) lone: bool,
     pub(super) failed: &'a Cell<bool>,
 }
@@ -195,6 +206,7 @@ pub(super) fn show_given(run: Run, mut given: Vec<Given>) -> Result<(), Failure>
     let Run {
         context,
         settings,
+        adjusted,
         caps,
         lone,
         reading,
@@ -202,8 +214,8 @@ pub(super) fn show_given(run: Run, mut given: Vec<Given>) -> Result<(), Failure>
         ..
     } = run;
     let terminal = context.platform.stdout_is_terminal() && caps.styling;
-    let paged = terminal && settings.paging != Paging::Never;
-    let opens = plan::opens_surely(settings.paging, terminal, &caps);
+    let paged = terminal && adjusted.paging != Paging::Never;
+    let opens = plan::opens_surely(adjusted.paging, terminal, &caps);
     // In the pager the files are one stream, which needs their images. They
     // are read now where the pager surely opens, and for a file on its own,
     // which has no length to decide by and is printed as it is read, an
@@ -235,7 +247,7 @@ pub(super) fn show_given(run: Run, mut given: Vec<Given>) -> Result<(), Failure>
     // as changed.
     let file = (given.first().filter(|_| lone)).and_then(source_file);
     // The documents' images load once the pager has opened.
-    let later = paged && plan::may_load_later(settings.paging, settings.images, terminal, &caps);
+    let later = paged && plan::may_load_later(adjusted.paging, settings.images, terminal, &caps);
     // Who catches the signals until the pager's screen does: the one guard
     // of the run, which lives on to the end when the files are printed.
     let mut guard = Guard::default();
@@ -244,9 +256,12 @@ pub(super) fn show_given(run: Run, mut given: Vec<Given>) -> Result<(), Failure>
         true => caps.clone(),
         false => plan::printing_still(caps.clone()),
     };
-    let mut images = load_given(context, &given, &settings, &load_caps, !later, &mut guard)?;
+    let mut images = load_given(
+        context, &given, &settings, adjusted, &load_caps, !later, &mut guard,
+    )?;
     for (number, file) in given.iter_mut().enumerate() {
-        file.drawn = self::drawn(number, file, &mut images, &settings, &caps, &context.fonts);
+        let fonts = &context.fonts;
+        file.drawn = self::drawn(number, file, &mut images, &settings, adjusted, &caps, fonts);
     }
     // Only the shape of what is shown decides this, so it stays a mapping.
     // An image file is bare unread, as when it is printed, and read whole,
@@ -285,6 +300,7 @@ pub(super) fn show_given(run: Run, mut given: Vec<Given>) -> Result<(), Failure>
     let show = Show {
         context,
         settings: &settings,
+        adjusted,
         lone,
         failed,
     };
@@ -393,6 +409,7 @@ impl<'a> Context<'a> {
         follow: Follow,
         reading_named: bool,
         settings: &Settings,
+        adjusted: Adjusted,
     ) -> Self {
         Context {
             platform,
@@ -400,7 +417,7 @@ impl<'a> Context<'a> {
             width: settings.width,
             max_file_size: settings.max_image_size.0 * crate::images::MB,
             follow,
-            reading: settings.reading,
+            reading: adjusted.reading,
             reading_named,
             wide: settings.wide,
             snap: settings.snap_to_rows,
@@ -440,18 +457,20 @@ pub fn show_document(
 ) -> Result<(), Failure> {
     // A report is text to copy from: reading mode only when it was asked
     // for by name; `M` in the pager still turns it on.
-    settings.reading &= reading_named;
+    let adjusted = Adjusted::for_report(&settings, reading_named);
+    settings.reading = adjusted.reading;
     let shown = Shown::Document {
         document,
         images: true,
     };
     let given = Given::new(name.to_owned(), PathBuf::from(name), shown);
-    let context = Context::new(platform, follow, reading_named, &settings);
+    let context = Context::new(platform, follow, reading_named, &settings, adjusted);
     let failed = Cell::new(false);
     let run = Run {
         context: &context,
         caps: plan::on_page(caps, settings.paper),
         settings,
+        adjusted,
         documents: true,
         lone: true,
         reading: false,
