@@ -675,52 +675,6 @@ fn image_sent(frames: &[String], _: &std::path::Path) -> bool {
     frames.iter().any(|frame| frame.contains("\x1b_Ga=T,"))
 }
 
-#[test]
-fn quitting_while_the_initial_load_draws_stops_the_program() {
-    // The command notes its process and never draws.
-    let prepare = |dir: &std::path::Path| {
-        drawn_on_cue(dir);
-        let pid = dir.join("pid");
-        let draw = format!(
-            "echo $$ > '{}.new'\nmv '{0}.new' '{0}'\nexec sleep 60\n",
-            pid.display()
-        );
-        std::fs::write(dir.join("render.sh"), draw).unwrap();
-    };
-    // Once the program runs, with its process noted, as the scratch
-    // directory goes with kiri.
-    let pid = std::cell::Cell::new(None);
-    let running = |frames: &[String], dir: &std::path::Path| {
-        let noted = std::fs::read_to_string(dir.join("pid")).ok();
-        pid.set(noted.and_then(|noted| noted.trim().parse().ok()));
-        !frames.is_empty() && pid.get().is_some()
-    };
-    let args = [
-        "--initial-load",
-        "background",
-        "-p",
-        "--mode",
-        "kitty",
-        "diagram.md",
-    ];
-    let name = "pager-initial-load-quit";
-    let (frames, stderr) = quit_when(name, prepare, &args, None, &[], running);
-    assert_eq!(stderr, "");
-    let last = text_of(frames.last().unwrap());
-    assert!(last.contains("[rendering: 0/1]"), "{frames:?}");
-    assert!(last.contains("flowchart TD"), "{frames:?}");
-    let pid = rustix::process::Pid::from_raw(pid.get().unwrap()).unwrap();
-    // Gone, once whoever takes it in has reaped it.
-    let start = std::time::Instant::now();
-    while rustix::process::test_kill_process(pid).is_ok() {
-        assert!(
-            start.elapsed() < Duration::from_secs(5),
-            "{pid:?} still runs"
-        );
-        std::thread::sleep(Duration::from_millis(20));
-    }
-}
-
 /// [`drawn_on_cue`], with a command that fails instead of drawing, and
 /// the reasons only on standard error.
 fn failing_on_cue(dir: &std::path::Path) {
@@ -953,68 +907,40 @@ fn a_diagram_that_fails_after_a_skipped_wait_is_told_after_the_pager() {
     }
 }
 
-#[test]
-fn ctrl_c_while_the_images_load_ends_kiri_as_before() {
-    use std::os::unix::process::ExitStatusExt;
-
-    for args in [
-        &["--mode", "kitty", "-p", "diagram.md"][..],
-        &["--mode", "kitty", "-P", "diagram.md"],
-    ] {
-        let mut typed = false;
-        let act = |seen: &str, terminal: &mut std::fs::File, _: &std::path::Path| {
-            if !typed && seen.contains("loading images") {
-                press(terminal, b"\x03");
-                typed = true;
-            }
-        };
-        let (status, seen) = watching("pager-skip-ctrl-c", drawn_on_cue, args, act);
-        assert_eq!(status.signal(), Some(libc::SIGINT), "{args:?}: {seen:?}");
-        assert!(!seen.contains(ENTER), "{args:?}: {seen:?}");
-    }
+/// A configuration whose Mermaid command draws a square SVG at once, but
+/// for a diagram that says `LR`: for that one it notes its process in
+/// `pid` and never draws. `flow.mmd` is a diagram of the first kind and
+/// `diagram.md` holds one of the second.
+fn stuck_on_lr(dir: &std::path::Path) {
+    let pid = dir.join("pid");
+    let script = format!(
+        "if grep -q LR \"$1\"; then\n\
+         echo $$ > '{0}.new'\nmv '{0}.new' '{0}'\nexec sleep 60\nfi\n\
+         echo '<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"20\" height=\"20\"/>' > \"$2\"\n",
+        pid.display()
+    );
+    std::fs::write(dir.join("render.sh"), script).unwrap();
+    let config = format!(
+        "[diagrams.mermaid]\ncommand = [\"/bin/sh\", \"{}\", \"{{input}}\", \"{{output}}\"]\n",
+        dir.join("render.sh").display()
+    );
+    crate::common::write(&dir.join("config/kiri/config.toml"), &config);
+    std::fs::write(dir.join("flow.mmd"), "flowchart TD\n").unwrap();
+    let document = "```mermaid\nflowchart LR\n```\n\nBelow\n";
+    std::fs::write(dir.join("diagram.md"), document).unwrap();
 }
 
-#[test]
-fn ctrl_c_stops_the_program_of_the_documents_loading_after_a_diagram_file_was_drawn() {
-    use std::os::unix::process::ExitStatusExt;
+/// The process noted in `pid` of the scratch directory `dir`, if it is
+/// there yet.
+fn noted_pid(dir: &std::path::Path) -> Option<i32> {
+    let noted = std::fs::read_to_string(dir.join("pid")).ok()?;
+    noted.trim().parse().ok()
+}
 
-    // The diagram file is drawn at once; the program that draws the
-    // document's diagram notes its process and never draws.
-    let prepare = |dir: &std::path::Path| {
-        let pid = dir.join("pid");
-        let script = format!(
-            "if grep -q LR \"$1\"; then\n\
-             echo $$ > '{0}.new'\nmv '{0}.new' '{0}'\nexec sleep 60\nfi\n\
-             echo '<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"20\" height=\"20\"/>' > \"$2\"\n",
-            pid.display()
-        );
-        std::fs::write(dir.join("render.sh"), script).unwrap();
-        let config = format!(
-            "[diagrams.mermaid]\ncommand = [\"/bin/sh\", \"{}\", \"{{input}}\", \"{{output}}\"]\n",
-            dir.join("render.sh").display()
-        );
-        crate::common::write(&dir.join("config/kiri/config.toml"), &config);
-        std::fs::write(dir.join("flow.mmd"), "flowchart TD\n").unwrap();
-        let document = "```mermaid\nflowchart LR\n```\n\nBelow\n";
-        std::fs::write(dir.join("diagram.md"), document).unwrap();
-    };
-    let (pid, mut typed) = (std::cell::Cell::new(None), false);
-    let act = |seen: &str, terminal: &mut std::fs::File, dir: &std::path::Path| {
-        let noted = std::fs::read_to_string(dir.join("pid")).ok();
-        pid.set(
-            pid.get()
-                .or(noted.and_then(|noted| noted.trim().parse().ok())),
-        );
-        if !typed && pid.get().is_some() && seen.contains(HINT) {
-            press(terminal, b"\x03");
-            typed = true;
-        }
-    };
-    let args = ["--mode", "kitty", "-p", "flow.mmd", "diagram.md"];
-    let (status, seen) = watching("pager-ctrl-c-two-loads", prepare, &args, act);
-    let pid = rustix::process::Pid::from_raw(pid.get().expect("the program to have run")).unwrap();
-    // Gone within five seconds, once whoever takes it in has reaped it; if
-    // not, it is stopped here so that it does not outlive the test.
+/// Whether `pid` is gone within five seconds, once whoever takes it in has
+/// reaped it; if not, it is stopped here so that it does not outlive the
+/// test.
+fn gone_within_five_seconds(pid: rustix::process::Pid) -> bool {
     let start = std::time::Instant::now();
     let mut gone = false;
     while !gone && start.elapsed() < Duration::from_secs(5) {
@@ -1024,9 +950,71 @@ fn ctrl_c_stops_the_program_of_the_documents_loading_after_a_diagram_file_was_dr
     if !gone {
         let _ = rustix::process::kill_process(pid, rustix::process::Signal::KILL);
     }
-    assert_eq!(status.signal(), Some(libc::SIGINT), "{seen:?}");
-    assert!(!seen.contains(ENTER), "{seen:?}");
-    assert!(gone, "{pid:?} still runs");
+    gone
+}
+
+/// What ends a real program that draws a diagram while kiri loads: Ctrl-C
+/// while the images load, with the pager on or off and with a diagram file
+/// drawn before it, and `q` in the pager while the document's diagram is
+/// still drawn. In each, kiri ends and the program's process goes with it.
+#[test]
+fn the_program_of_a_diagram_ends_with_kiri_on_ctrl_c_and_on_quit() {
+    use std::os::unix::process::ExitStatusExt;
+
+    for args in [
+        &["--mode", "kitty", "-p", "diagram.md"][..],
+        &["--mode", "kitty", "-P", "diagram.md"],
+        &["--mode", "kitty", "-p", "flow.mmd", "diagram.md"],
+    ] {
+        let (pid, mut typed) = (std::cell::Cell::new(None), false);
+        let act = |seen: &str, terminal: &mut std::fs::File, dir: &std::path::Path| {
+            pid.set(pid.get().or(noted_pid(dir)));
+            if !typed && pid.get().is_some() && seen.contains("loading images") {
+                press(terminal, b"\x03");
+                typed = true;
+            }
+        };
+        let (status, seen) = watching("pager-ctrl-c-loading", stuck_on_lr, args, act);
+        let ended = format!("Ctrl-C while loading, {args:?}");
+        assert_eq!(
+            status.signal(),
+            Some(libc::SIGINT),
+            "{ended}: kiri ends by SIGINT: {seen:?}"
+        );
+        assert!(
+            !seen.contains(ENTER),
+            "{ended}: the pager never opens: {seen:?}"
+        );
+        let pid = rustix::process::Pid::from_raw(pid.get().expect("the program to have run"));
+        assert!(
+            gone_within_five_seconds(pid.unwrap()),
+            "{ended}: the program's process {pid:?} still runs"
+        );
+    }
+    // `q` in the pager, while the program of the background load runs.
+    let pid = std::cell::Cell::new(None);
+    let running = |frames: &[String], dir: &std::path::Path| {
+        pid.set(noted_pid(dir));
+        !frames.is_empty() && pid.get().is_some()
+    };
+    let args = [&BACKGROUND[..], &["diagram.md"]].concat();
+    let name = "pager-initial-load-quit";
+    let (frames, stderr) = quit_when(name, stuck_on_lr, &args, None, &[], running);
+    assert_eq!(stderr, "", "quit in the background load: nothing told");
+    let last = text_of(frames.last().unwrap());
+    assert!(
+        last.contains("[rendering: 0/1]"),
+        "quit in the background load: the band is up: {frames:?}"
+    );
+    assert!(
+        last.contains("flowchart LR"),
+        "quit in the background load: the source shows: {frames:?}"
+    );
+    let pid = rustix::process::Pid::from_raw(pid.get().unwrap()).unwrap();
+    assert!(
+        gone_within_five_seconds(pid),
+        "quit in the background load: the program's process {pid:?} still runs"
+    );
 }
 
 /// [`drawn_diagram`], with `a.md`, a diagram other than `diagram.mmd`'s,
