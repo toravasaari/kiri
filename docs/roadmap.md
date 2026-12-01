@@ -424,10 +424,7 @@ Its open items, and watching the config files, need G7.3.3.
   (G2.2), and images that changed or went are deleted from it, as are
   all of kiri's images when the pager quits. (done)
 - Noticing at once when an image file that a document shows changes.
-  Today an image file is read again only when the document is reloaded,
-  so a diagram exported again beside a followed document shows only
-  after the document itself changes. Watching the local image files too
-  would show it at once.
+  (done)
 - A changed config or theme file takes effect while kiri runs, by what
   each key's change needs: paint and layout first, so that a theme
   changes at once. G7.3.3 tells the change; settings that are read only
@@ -1719,16 +1716,10 @@ Needs G7.2.1.
   clock and files in memory, instead of most pseudo-terminal tests;
   with it, a fixed test theme and real terminals' probe answers as
   fixtures.
-- G7.3.3 A session that holds the sources, their versions and the views;
-  the images it wants and what it watches replace the background loads'
-  six entries and follow mode's polling, with one watcher for the
-  document, its images, the config and the theme. Done but for what
-  needs the later items: the session, the views (G7.3.6), the work runner
-  (`src/load/loads.rs`), the wanted keys, the frontends in `src/frontend/` and one watcher for the
-  followed file are in. Still to watch: a followed document's image
-  files, and the config and the theme while the pager is open, where a
-  change is told, with the keys it changes, but takes effect at the next
-  start (4.6.9).
+- G7.3.3 (done) A session that holds the sources, their versions and the
+  views; the images it wants and what it watches replace the background
+  loads' six entries and follow mode's polling, with one watcher for the
+  document, its images, the config and the theme.
 - G7.3.4 The pager's core rules as named functions with tests: the
   status line's place, the stack of panels and opening a `<details>`.
   Done but for opening a `<details>`.
