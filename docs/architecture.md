@@ -758,8 +758,8 @@ modification time or length, which `src/images/stamps.rs` keeps, is not
 the one it was loaded at. Other images are kept as they are. What is loaded
 loads in the background, `src/load/loads.rs`, on threads of their own
 (`src/load/runner.rs`), with at most four programs drawing at once, also
-when reloads overlap; while four draw, an image file loads before the diagrams waiting for a
-program. Each load has a stop flag of its own, which `External` looks at;
+when reloads overlap; while four draw, an image file loads before the
+diagrams waiting for a program. Each load has a stop flag of its own, which `External` looks at;
 a signal or `q` sets them all.
 
 `src/images/pipeline.rs` builds the renderers from the settings and the

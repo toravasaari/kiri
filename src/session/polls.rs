@@ -204,7 +204,7 @@ mod tests {
 
     #[test]
     fn a_change_a_reload_took_in_is_not_called_for_again_until_the_file_looks_otherwise() {
-        let (now, later) = (Instant::now(), Instant::now() + Duration::from_millis(150));
+        let now = Instant::now();
         let image = Watched::Image("a.png".into());
         let mut polls = Polls::default();
         polls.poll_image(&image, look(2), now);
@@ -215,12 +215,16 @@ mod tests {
                 length: 2,
             }),
         );
-        // The stamp did not move, so the looks go on finding the change.
-        assert_eq!(polls.poll_image(&image, look(2), later), Polled::Nothing);
-        assert_eq!(polls.poll_image(&image, look(2), later), Polled::Nothing);
+        // The stamp did not move, so the looks go on finding the change,
+        // also more than a `POLL` after the first of them, when the
+        // debounce would call for the reload.
+        let at = |ms| now + Duration::from_millis(ms);
+        for ms in [150, 300, 450] {
+            assert_eq!(polls.poll_image(&image, look(2), at(ms)), Polled::Nothing);
+        }
         // Another look is a change of its own, and goes through the debounce.
-        assert_eq!(polls.poll_image(&image, look(3), later), Polled::Nothing);
-        let after = later + Duration::from_millis(150);
+        assert_eq!(polls.poll_image(&image, look(3), at(500)), Polled::Nothing);
+        let after = at(650);
         assert_eq!(polls.poll_image(&image, look(3), after), Polled::Reload);
         // A file that looks as stamped again starts afresh.
         polls.taken_in(

@@ -1913,7 +1913,11 @@ fn a_reload_shows_images_whose_files_changed_in_time_or_in_length() {
     // its time tells.
     let change = |dir: &std::path::Path| {
         let now = std::time::SystemTime::now();
-        png(&dir.join("a.png"), 32, RED, long_ago);
+        let wide = dir.join("a.png");
+        let narrow = std::fs::metadata(&wide).unwrap().len();
+        png(&wide, 32, RED, long_ago);
+        let wider = std::fs::metadata(&wide).unwrap().len();
+        assert_ne!(narrow, wider, "a.png must change its length");
         // The pixels differ, so that the terminal does not take what it
         // is sent for what it holds; the length is the same.
         let before = std::fs::metadata(dir.join("b.png")).unwrap().len();
