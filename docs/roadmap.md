@@ -453,6 +453,14 @@ Its open items, and watching the config files, need G7.3.3.
   needs a map from a block's text to its bytes in the source. A test
   shows that comrak's positions give it; nothing builds it yet.
 
+#### 4.6.15 A minimap
+
+- A minimap beside the document: the whole document drawn too small to
+  read, with the part in view marked on it. An image where the terminal
+  draws images, braille characters elsewhere, as code-minimap draws them.
+  Search matches, headings and the changes that following finds could be
+  marked on it too. Needs G1.11.2 and G7.3.3.
+
 ### 4.7 Other input formats
 
 #### 4.7.1 Formats
@@ -773,6 +781,11 @@ scale, built once for all of these:
 
 - `<dl>`, `<dt>` and `<dd>` drawn as the same lists. Needs 4.10.7.1.
 
+##### 4.10.7.3 Tight definition lists
+
+- A term straight after a definition, with no blank line, read as a new
+  term as Pandoc does, so that a tight list can be written.
+
 #### 4.10.8 Front matter steers the view
 
 - A document's front matter names the layout it is meant to be read in,
@@ -930,6 +943,12 @@ Shares the command line with the `:` commands of 4.6.5.
 #### 4.14.6 Zoom in the menu
 
 - The zoom of reading mode (4.15.8), and a way back to 100 %.
+
+#### 4.14.7 A menu on the right mouse button
+
+- Choices for the place clicked, such as copying a code block or following
+  a link, as tmux's right-click menu has them. Inside tmux, how it goes
+  with tmux's own menu.
 
 ### 4.15 Reading mode (done)
 
@@ -1379,6 +1398,11 @@ A part that needs one names it, such as "needs G1.3".
   build, 124 ms for one with a 276-byte URL at half size. Packing only
   the last words again is enough.
 
+#### G1.14 A faster first `M` on text
+
+- Reading mode's layout made ready in the background while a document
+  opened as text is shown.
+
 ### G2 Images
 
 #### G2.1 Images from blocks (done)
@@ -1759,16 +1783,6 @@ Each time a part of the roadmap is finished, the list is
 sorted: an item moves to a part or to Bugs, or is dropped, and done items
 go.
 
-- A menu on the right mouse button, as tmux has one: choices for the
-  place clicked, such as copying a code block or following a link. Inside
-  tmux, how it goes with tmux's own right-click menu.
-- A minimap beside the document in the pager: the whole document drawn
-  too small to read, with the part in view marked on it, so the reader
-  sees where they are and remembers places by their shape. Search
-  matches, headings and the changes that following finds could be marked
-  on it too. An image where the terminal draws images, braille
-  characters elsewhere, as code-minimap draws them. Needs G1.11.2
-  and G7.3.3.
 - Documentation sites read without a build step, as Read the Docs shows
   them: a directory of Markdown files, or one described by an
   `mkdocs.yml`, read with its navigation beside the page in the pager,
@@ -1776,8 +1790,6 @@ go.
   several files (4.9.2), heading anchors (4.10.1), the table of contents
   (4.6.5) and resolving links across a vault (4.13). Needs G7.2.3,
   G7.2.4 and G7.3.3.
-- A faster first `M` on a document opened as text: reading mode's layout
-  could be made ready in the background while the text is shown.
 - A setting that keeps tables and code blocks in reading mode to the
   column's width instead of the wider area (4.15.2).
 - Books without DRM. Some ideas: EPUB with its chapters as the table of
@@ -1849,9 +1861,6 @@ go.
 - Locate a text by the block it is of, not the row it touches, so that a
   paragraph a little under a block is found in its own piece in reading
   mode.
-- Definition lists: a term straight after a definition, with no blank
-  line, read as a new term as Pandoc does, so that a tight list can be
-  written (4.10.7.1 reads it as more of the definition).
 
 ## Bugs
 
