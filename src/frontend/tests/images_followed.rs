@@ -201,14 +201,78 @@ fn an_animation_whose_file_changes_while_it_plays_is_replaced() {
     // The clip played, with the frames sent for it, until the file changed.
     assert!(ran.texts().iter().any(|text| text.contains("playing")));
     assert_eq!(out.matches("\x1b_Ga=f,").count(), 2, "{out:?}");
-    // The new picture is sent after the last of what played, and it does
-    // not play on its own: nothing of the old clip goes on.
-    let (played, sent) = (out.rfind("\x1b_Ga=a,"), out.find("s=40,"));
-    assert!(played < sent && sent.is_some(), "{out:?}");
+    // The old clip is deleted from the terminal after its last play, and
+    // the new picture is sent after that; it does not play on its own.
+    let played = out.rfind("\x1b_Ga=a,").expect("a play");
+    let id = (out[played..]
+        .split(',')
+        .find_map(|key| key.strip_prefix("i=")))
+    .expect("the id of the clip");
+    let deleted = out[played..].find(&format!("\x1b_Ga=d,d=I,i={id},"));
+    let sent = out.find("s=40,");
+    assert!(deleted.is_some(), "{id}: {out:?}");
+    assert!(
+        sent.is_some_and(|sent| played + deleted.unwrap() < sent),
+        "{out:?}"
+    );
     assert!(
         !ran.texts().last().unwrap().contains("playing"),
         "{:?}",
         ran.texts()
     );
     assert_eq!(reads(&ran), 2, "{:?}", ran.opened);
+}
+
+#[test]
+fn a_followed_document_with_images_off_does_not_read_again_for_an_image_file() {
+    // Nothing is shown that could change, and a reload would not stamp
+    // the file again.
+    let sim = followed()
+        .settings(|settings| settings.images = false)
+        .write(500, "a.png", "wider");
+    let ran = sim.kiri(&["images.md"]).quiet();
+    assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
+    assert_eq!(reads(&ran), 1, "{:?}", ran.opened);
+}
+
+#[test]
+fn an_image_file_that_changes_while_the_document_cannot_be_read_calls_for_one_reload() {
+    // The reload fails, so the stamp stays as it was; the same change is
+    // not called for again at every look.
+    let sim = followed()
+        .remove(300, "images.md")
+        .write(500, "a.png", "wider");
+    let ran = sim.kiri(&["images.md"]);
+    assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
+    assert_eq!(reads(&ran), 2, "{:?}", ran.opened);
+}
+
+#[test]
+fn an_image_file_removed_while_follow_was_off_is_noticed_when_follow_goes_on() {
+    let missing = Err(ImageError::Missing("a.png".into()));
+    let sim = followed()
+        .follow(Follow::Off, FollowJump::First)
+        .remove(300, "a.png")
+        .keys(600, "F")
+        .loads("a.png", Duration::ZERO, missing);
+    let ran = sim.kiri(&["images.md"]);
+    assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
+    assert_eq!(reads(&ran), 2, "{:?}", ran.opened);
+    let texts = ran.texts();
+    assert!(texts.last().unwrap().contains("[image: a]"), "{texts:?}");
+}
+
+#[test]
+fn an_image_file_that_was_never_there_is_not_noticed_when_follow_goes_on() {
+    let missing = Err(ImageError::Missing("a.png".into()));
+    let document = format!("![a](a.png)\n\n{}", long());
+    let sim = paged(on_kitty(12), InitialLoad::Wait)
+        .follow(Follow::Off, FollowJump::First)
+        .file("images.md", &document)
+        .loads("a.png", Duration::ZERO, missing)
+        .keys(600, "F")
+        .keys(3000, "q");
+    let ran = sim.kiri(&["images.md"]);
+    assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
+    assert_eq!(reads(&ran), 1, "{:?}", ran.opened);
 }

@@ -99,6 +99,18 @@ pub struct Watch {
     pub since: Option<Look>,
 }
 
+impl Watch {
+    /// How a look at the watch, `now`, differs from what it was since. An
+    /// image's file that could not be looked at when its image was loaded,
+    /// and cannot be now, is no change: the image was missing, and still is.
+    pub fn change(&self, now: Result<Look, String>) -> Change {
+        match (&self.what, self.since, now) {
+            (Watched::Image(_), None, Err(_)) => Change::Unchanged,
+            (_, since, now) => Change::between(since, now),
+        }
+    }
+}
+
 /// What a look at a watch found.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Looked {

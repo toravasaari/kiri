@@ -23,7 +23,7 @@ use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use crate::images::{Images, Loads};
-use crate::session::look::{Change, Look};
+use crate::session::look::Look;
 use crate::session::sources::{Looked, Reread, Watch, Watched};
 use crate::typeset::caps::Capabilities;
 use crate::typeset::input::Input;
@@ -135,7 +135,7 @@ impl Watcher {
                 .is_none_or(|at| now.saturating_duration_since(*at) >= watch.every);
             if due {
                 self.looked.insert(watch.what.clone(), now);
-                let change = Change::between(watch.since, look(&watch.path));
+                let change = watch.change(look(&watch.path));
                 found.push(Looked {
                     what: watch.what.clone(),
                     change,
@@ -152,6 +152,7 @@ mod tests {
     use std::time::Duration;
 
     use super::*;
+    use crate::session::look::Change;
     use crate::session::sources::{Session, SourceFile};
     use crate::typeset::input::Input;
 

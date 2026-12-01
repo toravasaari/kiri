@@ -34,6 +34,11 @@ struct Seen {
     /// Whether the file could not be looked at on the last look, which the
     /// status line told.
     gone: bool,
+    /// The look of a change that a reload took in, until a look finds
+    /// something else. A reload that could not stamp the file again, as one
+    /// that could not read the document, leaves it a change to what was
+    /// stamped; this look is not called for again.
+    taken: Option<Look>,
 }
 
 /// What the looks at each watch have seen.
@@ -49,9 +54,10 @@ impl Polls {
         let gone = std::mem::replace(&mut entry.gone, false);
         match change {
             Change::Unchanged => {
-                entry.changed = None;
+                (entry.changed, entry.taken) = (None, None);
                 Polled::Nothing
             }
+            Change::Changed(look) if entry.taken == Some(look) => Polled::Nothing,
             Change::Changed(look) => match entry.changed {
                 Some((seen, at)) if seen == look => {
                     match now.saturating_duration_since(at) >= POLL {
@@ -65,7 +71,7 @@ impl Polls {
                 }
             },
             Change::Gone(why) => {
-                entry.changed = None;
+                (entry.changed, entry.taken) = (None, None);
                 entry.gone = true;
                 match gone {
                     true => Polled::Nothing,
@@ -83,15 +89,13 @@ impl Polls {
     }
 
     /// What a look at the file of an image, `what`, calls for: as
-    /// [`Polls::poll`] has it, but a file that was there and is gone calls
-    /// for a reload, so that the image shows what a missing one shows, and
-    /// the status line is not told. A file never seen is not told either:
-    /// the image was missing when the document was read.
+    /// [`Polls::poll`] has it, but a file that is gone calls for a reload,
+    /// once, so that the image shows what a missing one shows, and the
+    /// status line is not told. A file that was missing when its image was
+    /// loaded is no change at all: [`Watch::change`] says so.
     pub(crate) fn poll_image(&mut self, what: &Watched, change: Change, now: Instant) -> Polled {
-        let known = self.seen.contains_key(what);
         match self.poll(what, change, now) {
-            Polled::Gone(_) if known => Polled::Reload,
-            Polled::Gone(_) => Polled::Nothing,
+            Polled::Gone(_) => Polled::Reload,
             polled => polled,
         }
     }
@@ -106,12 +110,13 @@ impl Polls {
             .for_each(|(_, entry)| entry.changed = None);
     }
 
-    /// The change seen of `what` was taken in by a reload: it is not seen
-    /// again, so that a reload that could not read the document does not
-    /// start again at the next look.
-    pub(crate) fn taken_in(&mut self, what: &Watched) {
+    /// A reload took in the change of `what`, which looked as `look` (none
+    /// for a file that is gone): it is not called for again at the next
+    /// look, as it would be if the reload could not read the document and
+    /// the stamp stayed.
+    pub(crate) fn taken_in(&mut self, what: &Watched, look: Option<Look>) {
         if let Some(entry) = self.seen.get_mut(what) {
-            entry.changed = None;
+            (entry.changed, entry.taken) = (None, look);
         }
     }
 
@@ -187,8 +192,51 @@ mod tests {
         polls.reread();
         assert_eq!(polls.changed(&a), None);
         assert!(polls.changed(&image).is_some());
-        polls.taken_in(&image);
+        polls.taken_in(
+            &image,
+            Some(Look {
+                modified: None,
+                length: 2,
+            }),
+        );
         assert_eq!(polls.changed(&image), None);
+    }
+
+    #[test]
+    fn a_change_a_reload_took_in_is_not_called_for_again_until_the_file_looks_otherwise() {
+        let (now, later) = (Instant::now(), Instant::now() + Duration::from_millis(150));
+        let image = Watched::Image("a.png".into());
+        let mut polls = Polls::default();
+        polls.poll_image(&image, look(2), now);
+        polls.taken_in(
+            &image,
+            Some(Look {
+                modified: None,
+                length: 2,
+            }),
+        );
+        // The stamp did not move, so the looks go on finding the change.
+        assert_eq!(polls.poll_image(&image, look(2), later), Polled::Nothing);
+        assert_eq!(polls.poll_image(&image, look(2), later), Polled::Nothing);
+        // Another look is a change of its own, and goes through the debounce.
+        assert_eq!(polls.poll_image(&image, look(3), later), Polled::Nothing);
+        let after = later + Duration::from_millis(150);
+        assert_eq!(polls.poll_image(&image, look(3), after), Polled::Reload);
+        // A file that looks as stamped again starts afresh.
+        polls.taken_in(
+            &image,
+            Some(Look {
+                modified: None,
+                length: 3,
+            }),
+        );
+        polls.poll_image(&image, Change::Unchanged, after);
+        assert_eq!(polls.poll_image(&image, look(3), after), Polled::Nothing);
+        let much_later = after + Duration::from_millis(150);
+        assert_eq!(
+            polls.poll_image(&image, look(3), much_later),
+            Polled::Reload
+        );
     }
 
     #[test]

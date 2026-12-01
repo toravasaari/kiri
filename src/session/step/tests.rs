@@ -618,7 +618,8 @@ fn an_image_file_that_is_gone_calls_for_a_reload_once_and_tells_nothing() {
 }
 
 #[test]
-fn an_image_file_that_was_never_there_is_no_change_and_tells_nothing() {
+fn an_image_file_that_is_gone_with_nothing_seen_before_calls_for_a_reload_too() {
+    // As when the debounce was cleared, with `F`, while the file went.
     let now = Instant::now();
     let mut state = State::new(SearchCase::Smart);
     state.follow.mode = settings::Follow::On;
@@ -628,7 +629,7 @@ fn an_image_file_that_was_never_there_is_no_change_and_tells_nothing() {
         typed(pager, "", now);
         let gone = Change::Gone("No such file".to_owned());
         let effects = step(pager, look_at(&image, gone));
-        assert_eq!(kinds(&effects), ["poll loads"]);
+        assert_eq!(kinds(&effects), ["reload"]);
         assert!(pager.state.told.is_none());
     });
 }
