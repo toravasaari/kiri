@@ -5,13 +5,14 @@
 //! special case of several, with no header, with reloading, following and
 //! the warnings that name no file.
 //!
-//! `show_files` is the route; `show_given` chooses between the pager and
-//! print, and `Context`, `Run` and `Show` carry what they need. `Asked` is
-//! what the command line asks for, and `Configured` the settings as
-//! `main.rs` resolved them, with whether reading mode was named, on or off,
-//! which decides whether it is told when it cannot be shown. What the
-//! files make of `paging`, `diagrams` and `reading` is `Adjusted`, which
-//! `Run` and `Show` carry beside the settings.
+//! `show_resolved` is the route, given the settings as `resolve.rs`
+//! resolved them, `Resolved`, with whether reading mode was named, on or
+//! off, which decides whether it is told when it cannot be shown, and the
+//! resolver that resolves them again; `show_given` chooses between the
+//! pager and print, and `Context`, `Run` and `Show` carry what they need.
+//! `Asked` is what the command line asks for. What the files make of
+//! `paging`, `diagrams` and `reading` is `Adjusted`, which `Run` and `Show`
+//! carry beside the settings.
 //! `show_document` shows a report that kiri writes itself, through the same
 //! route as a file. The file a lone document was read from goes to the
 //! session with how it looked, and with the stamps of its images, taken
@@ -27,7 +28,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
-use crate::config::Settings;
+use crate::config::{Resolved, Settings};
 use crate::images::Stamps;
 use crate::session::plan::{self, Route};
 use crate::session::settings::{Follow, Paging};
@@ -58,31 +59,22 @@ pub struct Asked<'a> {
     pub follow: Follow,
 }
 
-/// The settings, as the binary resolved them from the command line, the
-/// environment and the configuration file.
-pub struct Configured {
-    /// Warnings about them.
-    pub warnings: Vec<Diagnostic>,
-    /// The settings; or why the configuration file could not be read,
-    /// with the settings without it.
-    pub settings: Result<Settings, (String, Settings)>,
-    /// Whether reading mode was named, with `--reading` or `--no-reading`,
-    /// `KIRI_READING` or the configuration file, on or off, and not left
-    /// to the default. It is told that it cannot be shown only when it is
-    /// named and on.
-    pub reading_named: bool,
-}
+/// Resolves the settings again, as the run resolved them at its start.
+pub(super) type Resolver<'a> = &'a dyn Fn() -> Resolved;
 
-/// Shows the files that `route` names: one file, the README of a directory,
-/// standard input, or several files, one after another, each under a header
-/// that names it. A file that cannot be shown is told about at its place
-/// among the others, which are still shown; kiri then fails. One file has
-/// no header, and the pager reads it again when it changes.
-pub fn show_files(
+/// Shows the files that `route` names with the settings `resolved`: one
+/// file, the README of a directory, standard input, or several files, one
+/// after another, each under a header that names it. A file that cannot be
+/// shown is told about at its place among the others, which are still
+/// shown; kiri then fails. One file has no header, and the pager reads it
+/// again when it changes. `resolver` resolves the settings again, `None`
+/// when they are not to be watched.
+pub(super) fn show_resolved(
     platform: &dyn Platform,
     asked: &Asked,
     route: Route,
-    configured: Configured,
+    resolved: Resolved,
+    resolver: Option<Resolver>,
 ) -> Result<(), Failure> {
     let lone = route.is_alone();
     let paths: Vec<Option<&Path>> = match route {
@@ -121,11 +113,11 @@ pub fn show_files(
         text: shown().any(|file| file.input == Input::Text),
         plain: shown().all(|file| matches!(file.input, Input::Text | Input::Table(_))),
     };
-    let Configured {
+    let Resolved {
         warnings,
         settings,
         reading_named,
-    } = configured;
+    } = resolved;
     // A broken configuration file does not stop images; the documents are
     // not shown without it.
     let (documents, settings, broken) = match settings {
@@ -155,6 +147,7 @@ pub fn show_files(
         lone,
         reading: true,
         failed: &failed,
+        resolver,
     };
     let given = (opened.into_iter())
         .filter_map(|opened| match opened {
@@ -183,6 +176,10 @@ pub(super) struct Run<'a> {
     pub(super) reading: bool,
     /// A file that cannot be shown is noted here, and kiri then fails.
     pub(super) failed: &'a Cell<bool>,
+    /// Resolves the settings again; `None` for a report, which does not
+    /// watch them.
+    #[expect(dead_code, reason = "the session's watcher of the settings reads it")]
+    pub(super) resolver: Option<Resolver<'a>>,
 }
 
 /// How the files are shown, once their paging is set.
@@ -484,6 +481,7 @@ pub fn show_document(
         lone: true,
         reading: false,
         failed: &failed,
+        resolver: None,
     };
     show_given(run, vec![given])
 }

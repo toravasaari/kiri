@@ -6,13 +6,14 @@ use super::platform::{Raise, SimPlatform};
 use super::ran::{Ran, parse};
 use super::terminal::SimTerminal;
 use super::world::{Act, Disk, SimRunner, Stored, World};
-use crate::config::{Config, Options as Choices, Settings};
+use crate::config::{Config, Environment, Options as Choices, Resolved, Settings};
 use crate::frontend::Platform;
 use crate::frontend::adjusted::Adjusted;
 use crate::frontend::loads::PlatformFiles;
 use crate::frontend::pager::close;
 use crate::frontend::route::Context;
-use crate::frontend::{Asked, Configured, Screen, show_document, show_files};
+use crate::frontend::route::show_resolved;
+use crate::frontend::{Asked, Screen, show_document, show_files};
 use crate::images::{ImageError, ImageKey, Loads, Source, Stamps};
 use crate::load::jobs::Job;
 use crate::load::watch::SourceFiles;
@@ -34,7 +35,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 /// A change to the settings that [`Sim::kiri`] runs with.
-pub(super) type ChangeSettings = Box<dyn FnOnce(&mut Settings)>;
+pub(super) type ChangeSettings = Box<dyn Fn(&mut Settings)>;
 
 /// A script for the pager: the document, the terminal it runs on and what
 /// happens while it does.
@@ -83,6 +84,10 @@ pub(crate) struct Sim {
     /// The input format the files are read as, as `--format` asks; by
     /// their names when `None`.
     pub(super) format: Option<Input>,
+    /// The options and the environment that `kiri` resolves its settings
+    /// from, through the platform, as the binary does; `None` to take the
+    /// settings that `.settings` makes.
+    pub(super) resolving: Option<(Choices, Environment)>,
 }
 
 impl Sim {
@@ -114,6 +119,7 @@ impl Sim {
             reading_named: false,
             reading_default: false,
             format: None,
+            resolving: None,
         }
     }
 
@@ -276,7 +282,7 @@ impl Sim {
 
     /// The settings, from the defaults with [`fixed_theme`], changed by
     /// `change`.
-    pub(crate) fn settings(mut self, change: impl FnOnce(&mut Settings) + 'static) -> Self {
+    pub(crate) fn settings(mut self, change: impl Fn(&mut Settings) + 'static) -> Self {
         self.changes.push(Box::new(change));
         self
     }
@@ -308,6 +314,14 @@ impl Sim {
     pub(crate) fn asks_no_reading(mut self) -> Self {
         self.reading_named = true;
         self.settings(|settings| settings.reading = false)
+    }
+
+    /// Resolves the settings of [`Sim::kiri`] from `options` and `env`, the
+    /// configuration file and the theme on the simulated disk, as the binary
+    /// does, and not from `.settings`.
+    pub(crate) fn resolves(mut self, options: Choices, env: Environment) -> Self {
+        self.resolving = Some((options, env));
+        self
     }
 
     /// Reads the files as `format` says, as `--format` does.
@@ -357,11 +371,13 @@ impl Sim {
         self.go(&[], Some(markdown))
     }
 
-    pub(super) fn go(self, files: &[&str], report: Option<&str>) -> Ran {
+    /// Fails the test that sets what only [`Sim::run`] takes, or two ways
+    /// to the settings.
+    fn check_for_kiri(&self) {
         assert!(
             self.brings.is_empty() && self.inline.is_empty(),
             ".reload_brings and .inline_brings are for Sim::run: \
-             kiri's route takes its loads from .loads"
+         kiri's route takes its loads from .loads"
         );
         assert!(
             !(self.recorded.is_some() && self.caps_given),
@@ -372,6 +388,23 @@ impl Sim {
             ".show and .reading are for Sim::run: kiri takes its files as \
              arguments and its route always has a reading mode"
         );
+        assert!(
+            self.resolving.is_none() || self.changes.is_empty(),
+            ".resolves and .settings are two ways to the settings of Sim::kiri"
+        );
+        assert!(
+            self.resolving.is_none() || matches!(self.follow, Follow::Off),
+            ".resolves and .follow are two ways to the follow setting of Sim::kiri"
+        );
+        assert!(
+            self.resolving.is_none() || !self.reading_default,
+            ".resolves and .reading_by_default are two ways to the reading \
+             setting of Sim::kiri"
+        );
+    }
+
+    pub(super) fn go(self, files: &[&str], report: Option<&str>) -> Ran {
+        self.check_for_kiri();
         let Sim {
             columns,
             rows,
@@ -392,6 +425,7 @@ impl Sim {
             reading_named,
             reading_default,
             format,
+            resolving,
             ..
         } = self;
         script.sort_by_key(|(at, _)| *at);
@@ -402,6 +436,7 @@ impl Sim {
         }
         let terminal = SimTerminal::new(Rc::clone(&world), script);
         let platform = SimPlatform {
+            env: (resolving.as_ref()).map_or_else(Environment::default, |(_, env)| env.clone()),
             stdin: RefCell::new(stdin.as_deref().map(|text| text.as_bytes().to_vec())),
             piped,
             stderr_terminal,
@@ -409,16 +444,21 @@ impl Sim {
             recorded,
             ..SimPlatform::new(&world, caps, (!keyless).then_some(terminal))
         };
-        let env = platform.environment();
-        let mut settings = crate::config::choose(&Choices::default(), env, &Config::default())
-            .with_theme(fixed_theme());
-        if !reading_default {
-            settings.reading = false;
-        }
-        settings.follow = follow;
-        settings.follow_jump = jump;
-        changes.into_iter().for_each(|change| change(&mut settings));
+        // What `.settings` makes of the defaults, which it makes again when
+        // the settings are resolved again, and which is then what it was.
+        let settings = || {
+            let env = platform.environment();
+            let mut settings = crate::config::choose(&Choices::default(), env, &Config::default())
+                .with_theme(fixed_theme());
+            if !reading_default {
+                settings.reading = false;
+            }
+            (settings.follow, settings.follow_jump) = (follow, jump);
+            changes.iter().for_each(|change| change(&mut settings));
+            settings
+        };
         if let Some(markdown) = report {
+            let settings = settings();
             let caps = platform.capabilities(settings.mode, settings.width, settings.passthrough);
             let document = parse(markdown);
             let name = "kiri --report";
@@ -446,15 +486,20 @@ impl Sim {
             format,
             follow,
         };
-        let configured = Configured {
-            warnings: Vec::new(),
-            settings: match settings_failure {
-                Some(message) => Err((message, settings)),
-                None => Ok(settings),
-            },
-            reading_named,
+        let result = match resolving {
+            Some((options, _)) => show_files(&platform, &asked, route, &options),
+            None => {
+                let resolve = || Resolved {
+                    warnings: Vec::new(),
+                    settings: match &settings_failure {
+                        Some(message) => Err((message.clone(), settings())),
+                        None => Ok(settings()),
+                    },
+                    reading_named,
+                };
+                show_resolved(&platform, &asked, route, resolve(), Some(&resolve))
+            }
         };
-        let result = show_files(&platform, &asked, route, configured);
         world.ran(0, Some(result))
     }
 

@@ -343,6 +343,7 @@ The frontends: what shows the files that kiri is given, in the pager or printed.
 | [`open.rs`](../src/frontend/open.rs) | Opening a file at a path, the README of a directory or standard input, and choosing the parser for a text file's input format. |
 | [`pager.rs`](../src/frontend/pager.rs) | Showing the files in the pager as one stream. |
 | [`print.rs`](../src/frontend/print.rs) | Printing the files, for output that is not a terminal's pager. |
+| [`resolve.rs`](../src/frontend/resolve.rs) | How the frontends resolve the settings: through the platform, which reads the configuration file and the theme. |
 | [`route.rs`](../src/frontend/route.rs) | The route: how the files that kiri is given are shown. |
 
 ### [`src/images/`](../src/images/mod.rs)
