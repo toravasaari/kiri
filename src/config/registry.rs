@@ -30,29 +30,15 @@ use super::types::{
     Env, File, FrontMatter, ImageMemory, Megabytes, Setting, ThemeSource, Zoom, file_value,
 };
 use crate::present::ledger::DEFAULT_IMAGE_MEMORY_MB;
-use crate::session::settings::{Follow, FollowJump, InitialLoad, Paging, SearchCase, Toc};
+use crate::session::settings::{
+    Follow, FollowJump, InitialLoad, Paging, SearchCase, SettingEffect, Toc,
+};
 use crate::term::Mode;
 use crate::typeset::inputs::{Headings, RenderErrors, TableRows};
 use crate::typeset::parse::{HtmlLevel, HtmlTags};
 use crate::typeset::reading::DEFAULT_ZOOM;
 use crate::typeset::reading::page::Wide;
 use crate::typeset::theme::{Paper, Theme};
-
-/// What a change of a setting needs, while kiri runs. The pager does not
-/// change settings yet, so this is what the menu will need to do.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Effect {
-    /// The next frame: nothing is laid out or loaded again.
-    Paint,
-    /// The document is laid out again.
-    Layout,
-    /// The images and diagrams are loaded or drawn again.
-    Images,
-    /// The terminal is set up again: its mode, its mouse, its passthrough.
-    Display,
-    /// The next start: the setting is read once.
-    Restart,
-}
 
 /// What a setting changes on the screen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -89,7 +75,7 @@ pub struct Entry {
     pub key: Option<&'static str>,
     /// The module that reads the setting.
     pub owner: &'static str,
-    pub effect: Effect,
+    pub effect: SettingEffect,
     pub medium: Medium,
     pub scope: Scope,
     /// The command-line flag, in its long form.
@@ -138,7 +124,7 @@ macro_rules! settings {
                 field: stringify!($tfield),
                 key: Some($tkey),
                 owner: $towner,
-                effect: Effect::$teffect,
+                effect: SettingEffect::$teffect,
                 medium: Medium::$tmedium,
                 scope: Scope::$tscope,
                 flag: $tflag,
@@ -149,7 +135,7 @@ macro_rules! settings {
                 field: stringify!($dfield),
                 key: Some($dfull),
                 owner: $downer,
-                effect: Effect::$deffect,
+                effect: SettingEffect::$deffect,
                 medium: Medium::$dmedium,
                 scope: Scope::$dscope,
                 flag: $dflag,
@@ -160,7 +146,7 @@ macro_rules! settings {
                 field: stringify!($mfield),
                 key: Some($mfull),
                 owner: $mowner,
-                effect: Effect::$meffect,
+                effect: SettingEffect::$meffect,
                 medium: Medium::$mmedium,
                 scope: Scope::$mscope,
                 flag: $mflag,
@@ -171,7 +157,7 @@ macro_rules! settings {
                 field: stringify!($sfield),
                 key: $skey,
                 owner: $sowner,
-                effect: Effect::$seffect,
+                effect: SettingEffect::$seffect,
                 medium: Medium::$smedium,
                 scope: Scope::$sscope,
                 flag: $sflag,

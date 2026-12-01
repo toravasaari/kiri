@@ -6,7 +6,8 @@
 //!
 //! The types are `Paging`, `SearchCase`, `Follow`, `FollowJump`, `InitialLoad`
 //! and `Toc` (with `Toc::visibility`, the contents bar's visibility at the
-//! start), without the code that reads them.
+//! start), without the code that reads them, and `SettingEffect`, what a
+//! change of a setting needs while kiri runs.
 
 use super::sidebar::Visibility;
 
@@ -92,4 +93,20 @@ impl Toc {
             Self::Off => Visibility::Closed,
         }
     }
+}
+
+/// What a change of a setting needs, while kiri runs. The pager does not
+/// change settings yet, so this is what the menu will need to do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SettingEffect {
+    /// The next frame: nothing is laid out or loaded again.
+    Paint,
+    /// The document is laid out again.
+    Layout,
+    /// The images and diagrams are loaded or drawn again.
+    Images,
+    /// The terminal is set up again: its mode, its mouse, its passthrough.
+    Display,
+    /// The next start: the setting is read once.
+    Restart,
 }
