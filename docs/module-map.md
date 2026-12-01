@@ -31,7 +31,7 @@ The typesetting engine: the document model, parsing, themes, the look, both layo
 | [`model.rs`](../src/typeset/model.rs) | Document model shared by all input formats and backends. |
 | [`position.rs`](../src/typeset/position.rs) | A place in a document: which file, which block, and where in the block. |
 | [`rendition.rs`](../src/typeset/rendition.rs) | The renditions of an embed: the ways it can be shown, in the order it prefers them, which of them a terminal shows, and the choice between them. |
-| [`size.rs`](../src/typeset/size.rs) | Text sizes: the values the theme and the renderers share, as kitty's text sizing protocol takes them. Tests: `tests.rs`. |
+| [`size.rs`](../src/typeset/size.rs) | Text sizes: the values the theme and the renderers share, as kitty's text sizing protocol takes them. Tests: `props.rs`, `tests.rs`. |
 | [`source_rows.rs`](../src/typeset/source_rows.rs) | `SourceRows`: the rows of a CSV or TSV file as a table of the document model holds them, with the source held once and where each row starts. |
 | [`stretch.rs`](../src/typeset/stretch.rs) | Where a large block is cut: its lines in stretches, each a range of whole lines that the layout lays out on its own. |
 | [`style.rs`](../src/typeset/style.rs) | Styled text: the unit between layout and output. |

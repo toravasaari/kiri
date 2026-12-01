@@ -245,7 +245,10 @@ impl Fraction {
     }
 }
 
-mod pack;
+pub(super) mod pack;
+
+#[cfg(test)]
+mod props;
 
 #[cfg(test)]
 mod tests;
