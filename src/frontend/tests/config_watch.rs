@@ -288,3 +288,16 @@ fn a_file_that_did_not_read_is_taken_back_when_it_is_mended() {
     assert!(ever, "the error was never told");
     assert!(!last.contains('\u{26a0}'), "the warning stayed: {last}");
 }
+
+#[test]
+fn a_file_put_back_exactly_as_at_the_start_takes_the_warning_back() {
+    // The same look as at the start (the time and the length): a change
+    // told, and then the file as it was.
+    let sim = paged(named())
+        .file("/c.toml", "toc = \"off\"\n")
+        .write_keeping_time(500, "/c.toml", "toc = \"on\"\n")
+        .write_keeping_time(3500, "/c.toml", "toc = \"off\"\n");
+    let (last, ever) = last_frame(sim);
+    assert!(ever, "the change was never told");
+    assert!(!last.contains('\u{26a0}'), "the warning stayed: {last}");
+}

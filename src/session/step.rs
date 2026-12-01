@@ -492,6 +492,7 @@ fn changed(pager: &mut Pager, looks: Vec<Looked>) -> Vec<Effect> {
             Change::Changed(look) => Some(*look),
             _ => None,
         };
+        let unchanged = matches!(change, Change::Unchanged);
         let polled = match what {
             Watched::Source(_) => polls.poll(&what, change, pager.now),
             Watched::Image(_) => polls.poll_image(&what, change, pager.now),
@@ -503,7 +504,7 @@ fn changed(pager: &mut Pager, looks: Vec<Looked>) -> Vec<Effect> {
                 reload = true;
                 taken_in.push((what, seen));
             }
-            Polled::Settings => settings = Some(seen),
+            Polled::Settings => settings = Some((seen, unchanged)),
             Polled::Gone(why) => gone = gone.or(Some(why)),
         }
     }
@@ -517,9 +518,13 @@ fn changed(pager: &mut Pager, looks: Vec<Looked>) -> Vec<Effect> {
     if let Some(why) = gone {
         pager.state.told = Some(Told::new(why));
     }
-    if let Some(look) = settings {
+    if let Some((look, unchanged)) = settings {
         // The settings are resolved once for what the file looks like now.
-        pager.state.polls.taken_in(&Watched::Settings, look);
+        // A file that is as it was at the start has nothing to take in: the
+        // poll has forgotten what it took in before.
+        if !unchanged {
+            pager.state.polls.taken_in(&Watched::Settings, look);
+        }
         return vec![Effect::CheckSettings];
     }
     let mut effects = Vec::new();

@@ -112,11 +112,22 @@ impl Polls {
     /// to the settings without it, and goes through the same debounce, so
     /// that an editor that removes the file and writes it anew is not
     /// resolved between the two; the status line is not told that a file
-    /// is gone.
+    /// is gone. A file that is back to the look it had at the start, after a
+    /// change that was resolved, is called for once more, at once.
     pub(crate) fn poll_settings(&mut self, what: &Watched, change: Change, now: Instant) -> Polled {
         if !matches!(change, Change::Gone(_)) {
             let entry = self.seen.entry(what.clone()).or_default();
+            // A file that is back to the look of the start, after a change
+            // that was resolved, is resolved once more: its settings are
+            // those in effect again, and what was told of the change is not
+            // true any more.
+            let back = matches!(change, Change::Unchanged)
+                && (entry.taken.is_some() || entry.vanished_taken);
             (entry.vanished, entry.vanished_taken) = (None, false);
+            if back {
+                (entry.changed, entry.taken) = (None, None);
+                return Polled::Settings;
+            }
             return match self.poll(what, change, now) {
                 Polled::Reload => Polled::Settings,
                 polled => polled,
@@ -249,6 +260,67 @@ mod tests {
         assert_eq!(
             polls.poll_settings(&what, gone(), at(650)),
             Polled::Settings
+        );
+    }
+
+    #[test]
+    fn a_settings_file_that_goes_back_to_the_look_of_the_start_is_called_for_once() {
+        let now = Instant::now();
+        let at = |ms| now + Duration::from_millis(ms);
+        let mut polls = Polls::default();
+        let what = Watched::Settings;
+        // Nothing was resolved: a file as it was is no change.
+        assert_eq!(
+            polls.poll_settings(&what, Change::Unchanged, at(0)),
+            Polled::Nothing
+        );
+        polls.poll_settings(&what, look(2), at(100));
+        assert_eq!(
+            polls.poll_settings(&what, look(2), at(250)),
+            Polled::Settings
+        );
+        polls.taken_in(
+            &what,
+            Some(Look {
+                modified: None,
+                length: 2,
+            }),
+        );
+        assert_eq!(
+            polls.poll_settings(&what, look(2), at(400)),
+            Polled::Nothing
+        );
+        // As at the start: resolved once, and then it is the same as before.
+        assert_eq!(
+            polls.poll_settings(&what, Change::Unchanged, at(500)),
+            Polled::Settings
+        );
+        assert_eq!(
+            polls.poll_settings(&what, Change::Unchanged, at(650)),
+            Polled::Nothing
+        );
+    }
+
+    #[test]
+    fn a_settings_file_that_comes_back_to_the_look_of_the_start_after_it_was_gone_is_called_for() {
+        let now = Instant::now();
+        let at = |ms| now + Duration::from_millis(ms);
+        let mut polls = Polls::default();
+        let what = Watched::Settings;
+        let gone = || Change::Gone("No such file".to_owned());
+        polls.poll_settings(&what, gone(), at(0));
+        assert_eq!(
+            polls.poll_settings(&what, gone(), at(150)),
+            Polled::Settings
+        );
+        polls.taken_in(&what, None);
+        assert_eq!(
+            polls.poll_settings(&what, Change::Unchanged, at(300)),
+            Polled::Settings
+        );
+        assert_eq!(
+            polls.poll_settings(&what, Change::Unchanged, at(450)),
+            Polled::Nothing
         );
     }
 
