@@ -154,7 +154,7 @@ for `enabled = false` in the `[diagrams]` table. A file that has it
 cannot have the `[diagrams]` table or a table under it, such as
 `[diagrams.mermaid]`.
 
-### Changing the file while the pager is open
+### Changing the file or the theme while the pager is open
 
 The pager looks at the file once a second. When you save it, kiri does not
 apply the change yet: the line above the status line names the keys that now
@@ -169,6 +169,18 @@ file and writing it anew is waited for: kiri reads what a second look finds
 the same. Only a file that kiri read from the disk is watched, not one that
 `KIRI_CONFIG` names as standard input or a pipe, and the pager of `--doctor`
 and `--list-emojis` does not watch it.
+
+The theme's file is watched the same way, and a change in it is told as the
+key `theme`, though the configuration file stays as it is: edit `mine.toml`
+while `theme = "mine"` is in use, and `settings: theme changed; it takes
+effect when kiri is started again` shows. The file watched is the one the
+theme resolved to when the settings were last resolved, so it follows the
+`theme` key when you change it. `theme.toml` in the configuration directory
+is watched too, also when it is not there yet, since making it can change the
+theme. What is not watched is a `themes/NAME.toml` made later: with `theme =
+"mine"` and no `mine.toml`, the file is an error told once, and making
+`mine.toml` afterwards tells nothing until the configuration file or
+another theme file changes, or you start kiri again.
 
 ## Mode
 

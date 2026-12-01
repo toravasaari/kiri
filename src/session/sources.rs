@@ -84,25 +84,30 @@ pub struct SourceFile {
 /// pager is open, not only while a file is followed.
 pub const SETTINGS_EVERY: Duration = Duration::from_secs(1);
 
-/// The configuration file as the session watches it: its path, and how it
-/// looked when the run started, before it was read, `None` when it was not
+/// A file of the settings as it is watched, the configuration file or a
+/// theme's: its path, and how it looked when the settings were resolved,
+/// before they were read for the configuration file, `None` when it was not
 /// there. Only a path that was a regular file or was absent is given: the
-/// frontend does not give standard input or a pipe, which a look would
-/// not tell from another and a second read would use up.
+/// frontend does not give standard input, a pipe or a directory, which a
+/// look would not tell from another and a second read would use up.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SettingsFile {
     pub path: PathBuf,
     pub look: Option<Look>,
 }
 
-/// What a subscription watches. The theme adds its own when the pager takes
-/// it in.
+/// What a subscription watches.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Watched {
     Source(SourceId),
     /// The configuration file, which the session watches whatever is
     /// followed.
     Settings,
+    /// A file of the theme, by its path: the one the settings resolve the
+    /// theme to, and `theme.toml` of the configuration directory. The
+    /// pager's loop lists these, as the latest resolving of the settings
+    /// gives them and the session does not resolve.
+    Theme(PathBuf),
     /// The file of an image that a followed document shows, by its path.
     /// The pager's loop lists these beside the session's own watches, as
     /// the session does not know the images.
@@ -126,7 +131,9 @@ impl Watch {
     pub fn change(&self, now: Result<Look, String>) -> Change {
         match (&self.what, self.since, now) {
             // A file that was not there, and is not now, is no change.
-            (Watched::Image(_) | Watched::Settings, None, Err(_)) => Change::Unchanged,
+            (Watched::Image(_) | Watched::Settings | Watched::Theme(_), None, Err(_)) => {
+                Change::Unchanged
+            }
             (_, since, now) => Change::between(since, now),
         }
     }

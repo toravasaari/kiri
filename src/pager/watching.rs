@@ -13,17 +13,20 @@
 //! because the step does not see the list.
 //!
 //! The configuration file is a watch of the session's (`Watched::Settings`),
-//! always, once a second. When the step finds that it changed, it asks for
-//! `Effect::CheckSettings`, and `check_settings` has the frontend's
-//! `SettingsCheck` resolve the settings again and compare them with those in
-//! effect.
+//! always, once a second. The theme's files are listed here, as the image
+//! files are, beside the session's watches (`Watched::Theme`), once a
+//! second: the path the latest resolving of the settings gave the theme, and
+//! `theme.toml` of the configuration directory. When the step finds that one
+//! of them changed, it asks for `Effect::CheckSettings`, and `check_settings`
+//! has the frontend's `SettingsCheck` resolve the settings again and
+//! compare them with those in effect, and takes the theme's files from it.
 
 use std::time::Duration;
 
 use super::Origin;
 use crate::load::watch::SourceFiles;
 use crate::session::settings::Checked;
-use crate::session::sources::{Session, Watch, Watched};
+use crate::session::sources::{SETTINGS_EVERY, Session, SettingsFile, Watch, Watched};
 use crate::session::state::POLL;
 use crate::session::step::{Msg, Pager};
 
@@ -38,6 +41,8 @@ pub(super) fn poll(pager: &mut Pager, source: &mut Origin, session: &Session) ->
         let document = session.reread(view).map(|job| job.document);
         watches.extend(document.into_iter().flat_map(|at| images(files, at, POLL)));
     }
+    let themes = source.settings.iter().flat_map(|settings| &settings.themes);
+    watches.extend(themes.map(theme));
     pager.state.polls.keep(&watches);
     let mut files = source.files.as_deref_mut();
     let looks = (source.watcher).due(&watches, pager.now(), |path| match files.as_mut() {
@@ -47,19 +52,39 @@ pub(super) fn poll(pager: &mut Pager, source: &mut Origin, session: &Session) ->
     Msg::Changed(looks)
 }
 
-/// Resolves the settings again, as what is given to the pager does, and
-/// compares them with those in effect: it gives `Checked`, which is
-/// what [`Effect::CheckSettings`](crate::session::step::Effect) asks for.
-pub type SettingsCheck<'a> = Box<dyn FnMut() -> Checked + 'a>;
+/// What the pager resolves the settings again with, and the theme's files
+/// it watches.
+pub struct SettingsCheck<'a> {
+    /// Resolves the settings again, as what is given to the pager does, and
+    /// compares them with those in effect: it gives `Checked`, which is what
+    /// [`Effect::CheckSettings`](crate::session::step::Effect) asks for, and
+    /// the files of the theme that the new resolving gives.
+    pub check: Box<dyn FnMut() -> (Checked, Vec<SettingsFile>) + 'a>,
+    /// The files of the theme that are watched: those of the resolving the
+    /// run started with, and then those of the latest.
+    pub themes: Vec<SettingsFile>,
+}
 
 /// What resolving the settings again found: nothing, where there is nothing
-/// to resolve them with.
+/// to resolve them with. The theme's files watched are those of the latest
+/// resolving.
 pub(super) fn check_settings(source: &mut Origin) -> Msg {
-    let checked = match source.settings.as_mut() {
-        Some(check) => check(),
-        None => Checked::Changes(Vec::new()),
+    let Some(settings) = source.settings.as_mut() else {
+        return Msg::Settings(Checked::Changes(Vec::new()));
     };
+    let (checked, themes) = (settings.check)();
+    settings.themes = themes;
     Msg::Settings(checked)
+}
+
+/// The watch of a file of the theme.
+fn theme(file: &SettingsFile) -> Watch {
+    Watch {
+        what: Watched::Theme(file.path.clone()),
+        path: file.path.clone(),
+        every: SETTINGS_EVERY,
+        since: file.look,
+    }
 }
 
 /// The watches of the image files of the document numbered `document`, one

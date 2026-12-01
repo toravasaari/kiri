@@ -111,8 +111,7 @@ pub(crate) enum Raise {
 
 impl Platform for SimPlatform {
     fn is_dir(&self, path: &Path) -> bool {
-        let inside = format!("{}/", path.to_string_lossy().trim_end_matches('/'));
-        (self.world.disk.borrow().files.keys()).any(|name| name.starts_with(&inside))
+        self.world.disk.borrow().is_dir(&path.to_string_lossy())
     }
 
     fn is_file(&self, path: &Path) -> bool {

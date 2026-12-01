@@ -42,7 +42,7 @@ use super::loads::{
 };
 use super::open::image_reader;
 use super::print::{Held, print_alone};
-use super::resolve::checked;
+use super::resolve::{checked, theme_files};
 use super::route::{Context, Resolver, Show, tell_drawn, told, told_line};
 use super::{Failure, Platform, shown, tell};
 
@@ -292,6 +292,7 @@ pub(super) fn page_files(
     let reread = file.is_some();
     // The settings are watched whatever the pager shows, and not followed.
     let resolve = resolver.as_ref().map(|resolver| resolver.resolve);
+    let themes = (resolver.as_ref()).map_or_else(Vec::new, |resolver| resolver.themes.clone());
     if let Some(file) = resolver.and_then(|resolver| resolver.file) {
         session.watch_settings(file);
     }
@@ -426,8 +427,15 @@ pub(super) fn page_files(
         sidebar: settings.toc.visibility(),
         toc_preview: settings.toc_preview,
         sticky_header: settings.sticky_header,
-        settings: resolve
-            .map(|resolve| -> SettingsCheck { Box::new(move || checked(resolve, settings)) }),
+        settings: resolve.map(|resolve| {
+            let (platform, mut kept) = (context.platform, themes.clone());
+            let check = Box::new(move || {
+                let (checked, theme) = checked(resolve, settings);
+                kept = theme_files(platform, theme.as_deref(), &kept);
+                (checked, kept.clone())
+            });
+            SettingsCheck { check, themes }
+        }),
         ..crate::pager::Options::new(settings.search_case)
     };
     // The loads the reader skipped carry on in the pager; its loop loads

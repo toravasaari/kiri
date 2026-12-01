@@ -36,7 +36,21 @@ pub(super) struct Disk {
 pub(super) const NO_SUCH_FILE: &str = "No such file or directory (os error 2)";
 
 impl Disk {
+    /// Whether `path` is a directory: a file is inside it.
+    pub(super) fn is_dir(&self, path: &str) -> bool {
+        let inside = format!("{}/", path.trim_end_matches('/'));
+        self.files.keys().any(|name| name.starts_with(&inside))
+    }
+
+    /// How `path` looks: a file by its time and length, a directory, which
+    /// is not a regular file, as one that has no time and is empty.
     pub(super) fn look(&self, path: &str) -> Result<Look, String> {
+        if !self.files.contains_key(path) && self.is_dir(path) {
+            return Ok(Look {
+                modified: None,
+                length: 0,
+            });
+        }
         let file = self
             .files
             .get(path)

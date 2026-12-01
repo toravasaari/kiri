@@ -106,7 +106,8 @@ impl Polls {
         }
     }
 
-    /// What a look at the configuration file, `what`, calls for: as
+    /// What a look at the configuration file or a theme file, `what`, calls
+    /// for: as
     /// [`Polls::poll`] has it, a change is called for once a look finds the
     /// file as the look before did. A file that is not there is a change too,
     /// to the settings without it, and goes through the same debounce, so
