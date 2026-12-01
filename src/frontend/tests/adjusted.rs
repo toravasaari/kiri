@@ -20,7 +20,9 @@
 //! - `reading`: whether reading mode is shown and told, the csv, text and
 //!   report tests of `reading.rs`.
 
-use super::{on_kitty, paged, pictured, red};
+#[cfg(feature = "mermaid")]
+use super::paged;
+use super::{on_kitty, pictured, red};
 use crate::frontend::sim::Sim;
 use crate::session::settings::{Follow, FollowJump, InitialLoad, Paging};
 use crate::typeset::input::Input;
