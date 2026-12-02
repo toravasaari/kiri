@@ -340,4 +340,10 @@ fn behind_tmux_3_6_forced_sixel_takes_tmuxs_limits_and_counts_its_end() {
         (probe.sixel_max_width, probe.sixel_registers),
         (None, Some(1024))
     );
+    // The rendition answer of 3.6 is no 24-bit colour kept.
+    assert!(!interpret(TMUX_3_6.as_bytes()).truecolor);
+    assert_eq!(
+        interpret(TMUX_3_6.as_bytes()).terminal.as_deref(),
+        Some("tmux 3.6")
+    );
 }
