@@ -87,6 +87,8 @@ NEXTEST = python3 scripts/slow-tests.py
 # container) in two runs in a row goes on this list by itself, first in it,
 # through $(NEXTEST); commit the change.
 SLOW_TESTS = \
+	typeset::size::tests::groups_of_long_and_joined_texts_are_pinned \
+	typeset::wrap::tests::wrapping_text_at_a_fraction_is_pinned \
 	typeset::layout::inlines::tests::what_a_span_shows_of_the_document_is_what_the_text_it_names_says \
 	pager::tests::stretches::the_work_of_a_large_file_draws_no_frame_of_its_own \
 	session::unlaid::a_removal_in_a_part_not_laid_out_leaves_the_view_where_it_is_and_tints_nothing \
