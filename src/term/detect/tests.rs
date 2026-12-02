@@ -1164,3 +1164,174 @@ fn mode_sixel_in_a_pipe_is_plain_text() {
     .caps;
     assert_eq!(caps, Capabilities::plain(80));
 }
+
+/// What detection made of a run, as one line: the facts that decide what
+/// kiri draws, how an animation plays and what the encoder is given.
+fn pinned(found: &Detection) -> String {
+    let caps = &found.caps;
+    let playback = match caps.playback() {
+        Playback::Terminal => "terminal",
+        Playback::Redraw => "redraw",
+        Playback::None => "none",
+    };
+    format!(
+        "{} cells={} plays={playback} sizing={} links={} underlines={} scroll={} \
+         carrier={:?}/{}/{:?} run={} effort={:?}",
+        caps.graphics.name(),
+        caps.max_image_cells(),
+        caps.text_sizing,
+        caps.hyperlinks,
+        caps.styled_underlines,
+        caps.scroll,
+        caps.carrier.name,
+        caps.carrier.wraps_graphics,
+        caps.carrier.passes_links,
+        caps.image_run.is_some(),
+        caps.effort(),
+    )
+}
+
+#[test]
+fn what_detection_makes_of_each_terminal_and_carrier_is_pinned() {
+    let tmux = in_tmux();
+    let plain = Environment::default();
+    let ghostty = ghostty_1_1_3(true);
+    let foot = "\x1b[1;1R\x1b[1;1R\x1b[1;1R\x1bP>|tmux 3.8\x1b\\\x1b[?1;2;4c\x1b[?62;4c";
+    let cases: [(&str, Mode, &Environment, Passthrough, (&str, &str)); 12] = [
+        (
+            "kitty",
+            Mode::Auto,
+            &plain,
+            Passthrough::Detect,
+            (KITTY, ""),
+        ),
+        (
+            "ghostty",
+            Mode::Auto,
+            &plain,
+            Passthrough::Detect,
+            (&ghostty, ""),
+        ),
+        (
+            "tmux kitty",
+            Mode::Auto,
+            &tmux,
+            Passthrough::Detect,
+            (BEHIND_TMUX, "kitty(0.47.1)|on"),
+        ),
+        (
+            "tmux ghostty",
+            Mode::Auto,
+            &tmux,
+            Passthrough::Detect,
+            (BEHIND_TMUX, "ghostty 1.1.3-1.fc43|on"),
+        ),
+        (
+            "tmux kitty 0.27",
+            Mode::Auto,
+            &tmux,
+            Passthrough::Detect,
+            (BEHIND_TMUX, "kitty(0.27.0)|on"),
+        ),
+        (
+            "tmux no client",
+            Mode::Auto,
+            &tmux,
+            Passthrough::Detect,
+            (BEHIND_TMUX, "|on"),
+        ),
+        (
+            "tmux foot sixel",
+            Mode::Auto,
+            &tmux,
+            Passthrough::Detect,
+            (foot, "foot|on"),
+        ),
+        (
+            "tmux passthrough none",
+            Mode::Auto,
+            &tmux,
+            Passthrough::None,
+            (BEHIND_TMUX, "kitty(0.47.1)|on"),
+        ),
+        (
+            "passthrough tmux",
+            Mode::Auto,
+            &plain,
+            Passthrough::Tmux,
+            (BEHIND_TMUX, ""),
+        ),
+        (
+            "mode kitty in tmux",
+            Mode::Kitty,
+            &tmux,
+            Passthrough::Detect,
+            (BEHIND_TMUX, "kitty(0.47.1)|on"),
+        ),
+        (
+            "mode kitty passthrough tmux",
+            Mode::Kitty,
+            &plain,
+            Passthrough::Tmux,
+            ("", ""),
+        ),
+        (
+            "mode sixel in tmux",
+            Mode::Sixel,
+            &tmux,
+            Passthrough::Detect,
+            (foot, "foot|on"),
+        ),
+    ];
+    let mut seen = String::new();
+    for (name, mode, env, passthrough, answers) in cases {
+        let (_, _, found) = through_tmux(mode, env, passthrough, true, answers);
+        seen.push_str(&format!("{name}: {}\n", pinned(&found)));
+    }
+    let ask = |_, _| None;
+    let found = detect(
+        Mode::Auto,
+        None,
+        &tmux,
+        Passthrough::Detect,
+        None,
+        true,
+        ask,
+        &|_| None,
+    );
+    seen.push_str(&format!("tmux no answers: {}\n", pinned(&found)));
+    let found = detect(
+        Mode::Sixel,
+        None,
+        &plain,
+        Passthrough::Detect,
+        None,
+        true,
+        ask,
+        NO_TMUX,
+    );
+    seen.push_str(&format!("mode sixel no answers: {}\n", pinned(&found)));
+    let asked = env_with(|env| env.kiri_image_compression = Some("4".into()));
+    let (_, _, found) = through_tmux(Mode::Auto, &asked, Passthrough::Detect, true, (KITTY, ""));
+    seen.push_str(&format!("compression 4: {}\n", pinned(&found)));
+    assert_eq!(
+        seen,
+        "\
+kitty: kitty cells=297 plays=terminal sizing=true links=true underlines=true scroll=false carrier=None/false/None run=false effort=Effort(2)\n\
+ghostty: kitty cells=297 plays=redraw sizing=false links=true underlines=true scroll=true carrier=None/false/None run=false effort=Effort(2)\n\
+tmux kitty: kitty cells=297 plays=terminal sizing=false links=false underlines=false scroll=false carrier=Some(\"tmux 3.8\")/true/None run=true effort=Effort(2)\n\
+tmux ghostty: kitty cells=297 plays=none sizing=false links=false underlines=false scroll=true carrier=Some(\"tmux 3.8\")/true/None run=true effort=Effort(2)\n\
+tmux kitty 0.27: kitty cells=0 plays=none sizing=false links=false underlines=false scroll=false carrier=Some(\"tmux 3.8\")/true/None run=true effort=Effort(2)\n\
+tmux no client: kitty cells=297 plays=terminal sizing=false links=false underlines=false scroll=false carrier=Some(\"tmux 3.8\")/true/None run=true effort=Effort(2)\n\
+tmux foot sixel: sixel cells=0 plays=none sizing=false links=false underlines=false scroll=false carrier=Some(\"tmux 3.8\")/true/None run=true effort=Effort(2)\n\
+tmux passthrough none: kitty cells=0 plays=none sizing=false links=true underlines=true scroll=false carrier=None/false/None run=false effort=Effort(2)\n\
+passthrough tmux: kitty cells=297 plays=terminal sizing=false links=false underlines=false scroll=false carrier=Some(\"tmux 3.8\")/true/None run=true effort=Effort(2)\n\
+mode kitty in tmux: kitty cells=297 plays=terminal sizing=false links=false underlines=false scroll=false carrier=None/true/None run=true effort=Effort(2)\n\
+mode kitty passthrough tmux: kitty cells=297 plays=terminal sizing=false links=false underlines=false scroll=false carrier=None/true/None run=true effort=Effort(2)\n\
+mode sixel in tmux: sixel cells=0 plays=none sizing=false links=false underlines=false scroll=false carrier=None/false/None run=false effort=Effort(2)\n\
+tmux no answers: none cells=0 plays=none sizing=false links=false underlines=false scroll=false carrier=None/true/None run=true effort=Effort(2)\n\
+mode sixel no answers: sixel cells=0 plays=none sizing=false links=false underlines=false scroll=false carrier=None/false/None run=false effort=Effort(2)\n\
+compression 4: kitty cells=297 plays=terminal sizing=true links=true underlines=true scroll=false carrier=None/false/None run=false effort=Effort(4)\n\
+        "
+    );
+}
