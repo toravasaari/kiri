@@ -203,6 +203,43 @@ impl Open {
     }
 }
 
+/// The most spaces, up to `most`, in `style` that `spans` take at most
+/// `limit` cells with, when `style` is packed; none otherwise. The spaces
+/// are pushed one by one on one packing and the cells read after each, as
+/// packed spaces may take fewer cells with one more: the largest count that
+/// fits is the one.
+fn fitting_spaces(
+    spans: &[Span],
+    used: usize,
+    limit: usize,
+    most: usize,
+    style: &Style,
+) -> Option<usize> {
+    let fraction = style.size.packed()?;
+    let scale = usize::from(style.size.scale());
+    // The spaces join the last span when its style is theirs: they are
+    // packed with its text, and replace its cells.
+    let space = Span::new(" ", style.clone());
+    let joined = (spans.last())
+        .filter(|last| merges(last, &space))
+        .and_then(packer_of);
+    let (mut packer, base) = match joined {
+        Some(packer) => {
+            let base = used - scale * packer.cells();
+            (packer, base)
+        }
+        None => (Packer::new(fraction), used),
+    };
+    let mut best = 0;
+    for spaces in 1..=most {
+        packer.push(" ");
+        if base + scale * packer.cells() <= limit {
+            best = spaces;
+        }
+    }
+    Some(best)
+}
+
 /// Appends as many spaces in `style` as fit before `spans` take `max`
 /// cells.
 pub fn fill(spans: &mut Vec<Span>, max: usize, style: &Style) {
@@ -217,13 +254,15 @@ pub fn fill(spans: &mut Vec<Span>, max: usize, style: &Style) {
     // that overflow.
     let most =
         (room / usize::from(size.scale()) + 1) * usize::from(denominator) / usize::from(numerator);
-    let spaces = (0..=most)
-        .rev()
-        .find(|&spaces| {
-            let spaces = [Span::new(&" ".repeat(spaces), style.clone())];
-            width_after(spans, used, &[], &spaces) <= used + room
-        })
-        .unwrap_or(0);
+    let spaces = fitting_spaces(spans, used, used + room, most, style).unwrap_or_else(|| {
+        (0..=most)
+            .rev()
+            .find(|&spaces| {
+                let spaces = [Span::new(&" ".repeat(spaces), style.clone())];
+                width_after(spans, used, &[], &spaces) <= used + room
+            })
+            .unwrap_or(0)
+    });
     push(spans, &" ".repeat(spaces), style);
 }
 

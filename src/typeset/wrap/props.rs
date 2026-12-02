@@ -149,6 +149,7 @@ fn sized_span() -> impl Strategy<Value = Span> {
             at(1, 2),
             at(1, 2),
             at(2, 3),
+            at(5, 8),
             at(2, 3).as_one_group(HorizontalAlign::Left),
         ]
     };
@@ -200,6 +201,95 @@ proptest! {
             prop_assert_eq!(open.width_after(used, &gap, &word), expected);
             open.push(span);
             prop_assert_eq!(open.width_after(width(&open.spans), &[], &[]), width(&open.spans));
+        }
+    }
+}
+
+/// What `fill` did before it tried the spaces on one packing: the most
+/// spaces that fit, each count measured afresh by cloning.
+fn fill_by_cloning(spans: &mut Vec<Span>, max: usize, style: &Style) {
+    let used = width(spans);
+    let room = max.saturating_sub(used);
+    let size = style.size;
+    let (numerator, denominator) = (size.fraction()).map_or((1, 1), |fraction| {
+        (fraction.numerator(), fraction.denominator())
+    });
+    let most =
+        (room / usize::from(size.scale()) + 1) * usize::from(denominator) / usize::from(numerator);
+    let spaces = (0..=most)
+        .rev()
+        .find(|&spaces| {
+            let spaces = [Span::new(&" ".repeat(spaces), style.clone())];
+            width_after_by_cloning(spans, used, &[], &spaces) <= used + room
+        })
+        .unwrap_or(0);
+    crate::typeset::style::push(spans, &" ".repeat(spaces), style);
+}
+
+fn filled_like_the_reference(spans: &[Span], filler: &Style, max: usize) -> Result<(), String> {
+    let (mut filled, mut expected) = (spans.to_vec(), spans.to_vec());
+    fill(&mut filled, max, filler);
+    fill_by_cloning(&mut expected, max, filler);
+    let shown = |spans: &[Span]| -> Vec<(String, Style)> {
+        (spans.iter())
+            .map(|span| (span.text.clone(), span.style.clone()))
+            .collect()
+    };
+    match shown(&filled) == shown(&expected) {
+        true => Ok(()),
+        false => Err(format!(
+            "{:?} against {:?}",
+            shown(&filled),
+            shown(&expected)
+        )),
+    }
+}
+
+proptest! {
+    #![proptest_config(props_config())]
+
+    /// `fill` appends as many spaces as the reference, whatever the line
+    /// ends in.
+    #[test]
+    fn fill_appends_the_spaces_the_reference_does(
+        spans in proptest::collection::vec(sized_span(), 0..6),
+        filler in sized_span(),
+        max in 0usize..40,
+    ) {
+        prop_assert_eq!(filled_like_the_reference(&spans, &filler.style, max), Ok(()));
+    }
+}
+
+#[test]
+fn fill_appends_the_spaces_the_reference_does_at_a_small_fraction() {
+    use crate::typeset::size::{Fraction, TextSize, VerticalAlign};
+    let size = TextSize::new(1)
+        .unwrap()
+        .with_fraction(Fraction::new(1, 15).unwrap(), VerticalAlign::Top);
+    let style = Style {
+        size,
+        ..Style::default()
+    };
+    let other = Style {
+        bold: true,
+        ..style.clone()
+    };
+    for max in 0..9 {
+        for spans in [
+            vec![],
+            vec![Span::new("abc", style.clone())],
+            vec![
+                Span::new("abc", other.clone()),
+                Span::new("de", style.clone()),
+            ],
+            vec![Span::new("abcdefg", other.clone())],
+            vec![Span::new("ab", Style::default())],
+        ] {
+            assert_eq!(
+                filled_like_the_reference(&spans, &style, max),
+                Ok(()),
+                "{max}"
+            );
         }
     }
 }

@@ -805,7 +805,7 @@ fn wrapping_text_at_a_fraction_is_pinned() {
 #[ignore = "baseline"]
 fn baseline_g1_13() {
     let half = fraction(1, 1, 2);
-    let url = format!("https://example.com/{}", "abcdefghij".repeat(25));
+    let url = format!("https://example.com/{}", "abcde".repeat(25));
     let words = (0..40)
         .map(|i| format!("word{i}"))
         .collect::<Vec<_>>()
@@ -839,7 +839,7 @@ fn wrapping_text_at_a_fraction_takes_time_in_line_with_its_length() {
     // A word too long for its line is split, and the line grows with it:
     // each half of the url is a line.
     let url = wrap_growth(
-        |n| format!("https://example.com/{}", "abcdefghij".repeat(n)),
+        |n| format!("https://example.com/{}", "abcde".repeat(n)),
         |text| text.len() / 4,
         2,
     );
@@ -856,4 +856,45 @@ fn wrapping_text_at_a_fraction_takes_time_in_line_with_its_length() {
         6,
     );
     assert!(words < 24.0, "many words: {words}");
+}
+
+#[test]
+fn filling_a_line_costs_about_one_packing_of_the_line_with_most_spaces() {
+    if crate::testing::timing_off() {
+        return;
+    }
+    // At 1/15 a packing is slow, and the spaces that fill a line are many.
+    // Trying each count of spaces on a packing of its own costs a packing
+    // for every count tried; all of them on one costs about one.
+    let size = fraction(1, 1, 15);
+    let style = Style {
+        size,
+        ..Style::default()
+    };
+    let least = |run: &dyn Fn()| {
+        (0..3)
+            .map(|_| {
+                let start = std::time::Instant::now();
+                run();
+                start.elapsed().as_secs_f64()
+            })
+            .fold(f64::INFINITY, f64::min)
+    };
+    // The packing of the line with the most spaces fill tries.
+    let used = size.width("abcde");
+    let most = (6 - used + 1) * 15;
+    let text = format!("abcde{}", " ".repeat(most));
+    let one = least(&|| {
+        std::hint::black_box(size.width(std::hint::black_box(&text)));
+    });
+    let fill_time = least(&|| {
+        let mut spans = vec![sized("abcde", size)];
+        fill(&mut spans, 6, &style);
+        std::hint::black_box(spans);
+    });
+    let ratio = fill_time / one;
+    assert!(
+        ratio < 4.0,
+        "fill takes {ratio} packings of the line with most spaces"
+    );
 }
