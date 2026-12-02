@@ -1,7 +1,6 @@
 //! Queries that tell whether a terminal speaks kitty's protocols, and how to
 //! read the answers.
 
-use crate::typeset::caps::Playback;
 use crate::typeset::facts::{self, Fact};
 
 /// Cells the cursor moves for each text sizing test: the tests draw a space
@@ -84,16 +83,6 @@ pub fn infers_positions(name_version: Option<&str>) -> bool {
     facts::holds(Fact::PositionFromTheLeft, name_version)
 }
 
-/// Who plays an animated image on a terminal that names itself
-/// `name_version` and has placeholders. A terminal that names nothing but
-/// has both protocols is taken as kitty.
-pub fn playback_by_version(name_version: Option<&str>) -> Playback {
-    match facts::holds(Fact::FirstFrameOnly, name_version) {
-        true => Playback::Redraw,
-        false => Playback::Terminal,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -133,19 +122,6 @@ mod tests {
         assert!(!infers_positions(None));
         assert!(!infers_positions(Some("WezTerm 20240203-110809-5046fc22")));
         assert!(!infers_positions(Some("foot(1.16.2)")));
-    }
-
-    #[test]
-    fn kitty_plays_animations_and_ghostty_does_not() {
-        assert_eq!(
-            playback_by_version(Some("kitty(0.47.1)")),
-            Playback::Terminal
-        );
-        assert_eq!(playback_by_version(None), Playback::Terminal);
-        assert_eq!(
-            playback_by_version(Some("ghostty 1.1.3-1.fc43")),
-            Playback::Redraw
-        );
     }
 
     #[test]

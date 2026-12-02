@@ -15,6 +15,11 @@ const BEHIND_TMUX: &str = "\x1b[1;1R\x1b[1;1R\x1b[1;1R\x1b_Gi=31;OK\x1b\\\
 const KITTY: &str = "\x1b[5;1R\x1b[5;3R\x1b[5;5R\x1b_Gi=31;OK\x1b\\\
                          \x1bP>|kitty(0.47.1)\x1b\\\x1b[?62;c";
 
+/// [`super::with_probe`] with no carrier.
+fn with_probe(caps: Capabilities, probe: &answers::Probe) -> Capabilities {
+    super::with_probe(caps, probe, &Carrier::none())
+}
+
 /// An environment inside tmux, in the pane `%3`.
 fn in_tmux() -> Environment {
     Environment {
@@ -29,7 +34,7 @@ fn in_tmux() -> Environment {
 /// terminal if `terminal`, where the probe gets `answers` and tmux
 /// answers `client|allow-passthrough` with `pane`, and succeeds with
 /// every other command.
-fn through_tmux(
+fn detect_with_tmux(
     mode: Mode,
     env: &Environment,
     passthrough: Passthrough,
@@ -57,7 +62,7 @@ fn sixel_behind_tmux_is_named_but_draws_nothing() {
     // cells are known from the window of the terminal outside.
     let answers =
         "\x1b[1;1R\x1b[1;1R\x1b[1;1R\x1bP>|tmux 3.8\x1b\\\x1b[?1;2;4c\x1b[?62;4c\x1b[6;20;10t";
-    let (_, _, found) = through_tmux(
+    let (_, _, found) = detect_with_tmux(
         Mode::Auto,
         &in_tmux(),
         Passthrough::Detect,
@@ -75,7 +80,8 @@ fn sixel_behind_tmux_is_named_but_draws_nothing() {
 #[test]
 fn behind_tmux_the_carrier_has_tmux_s_name_and_the_terminal_the_clients() {
     let answers = (BEHIND_TMUX, "kitty(0.47.1)|on");
-    let (_, _, found) = through_tmux(Mode::Auto, &in_tmux(), Passthrough::Detect, true, answers);
+    let (_, _, found) =
+        detect_with_tmux(Mode::Auto, &in_tmux(), Passthrough::Detect, true, answers);
     let carrier = &found.caps.carrier;
     assert_eq!(carrier.name.as_deref(), Some("tmux 3.8"));
     assert!(carrier.wraps_graphics && !carrier.passes_text_sizing);
@@ -89,7 +95,7 @@ fn behind_tmux_the_carrier_has_tmux_s_name_and_the_terminal_the_clients() {
     };
     assert_eq!(kitty.terminal.as_deref(), Some("kitty(0.47.1)"));
     // Outside tmux there is no carrier.
-    let (_, _, found) = through_tmux(
+    let (_, _, found) = detect_with_tmux(
         Mode::Auto,
         &Environment::default(),
         Passthrough::Detect,
@@ -103,7 +109,7 @@ fn behind_tmux_the_carrier_has_tmux_s_name_and_the_terminal_the_clients() {
 fn forced_sixel_in_tmux_keeps_tmux_s_name_for_the_doctor() {
     // `--mode sixel` makes no Pane, so the only name is tmux's own, as
     // the `--doctor` Graphics row has always said: "from `tmux 3.8`".
-    let (_, _, found) = through_tmux(
+    let (_, _, found) = detect_with_tmux(
         Mode::Sixel,
         &in_tmux(),
         Passthrough::Detect,
@@ -120,7 +126,7 @@ fn forced_sixel_in_tmux_keeps_tmux_s_name_for_the_doctor() {
 fn inside_tmux_the_graphics_query_is_wrapped() {
     let answers = (BEHIND_TMUX, "kitty(0.47.1)|on");
     let (calls, sent, found) =
-        through_tmux(Mode::Auto, &in_tmux(), Passthrough::Detect, true, answers);
+        detect_with_tmux(Mode::Auto, &in_tmux(), Passthrough::Detect, true, answers);
     assert_eq!(sent, Some(GraphicsQuery::Wrapped));
     assert_eq!(calls.len(), 1, "{calls:?}");
     let caps = &found.caps;
@@ -211,30 +217,30 @@ fn each_run_through_tmux_has_image_ids_of_its_own() {
     let answers = (BEHIND_TMUX, "kitty(0.47.1)|on");
     let run = || {
         let (_, _, found) =
-            through_tmux(Mode::Auto, &in_tmux(), Passthrough::Detect, true, answers);
-        found.caps.image_run
+            detect_with_tmux(Mode::Auto, &in_tmux(), Passthrough::Detect, true, answers);
+        found.sending.image_run
     };
     let (first, second) = (run(), run());
     assert!(first.is_some());
     assert_ne!(first, second);
-    let (_, _, found) = through_tmux(Mode::Kitty, &in_tmux(), Passthrough::Tmux, true, answers);
-    assert!(found.caps.image_run.is_some());
+    let (_, _, found) = detect_with_tmux(Mode::Kitty, &in_tmux(), Passthrough::Tmux, true, answers);
+    assert!(found.sending.image_run.is_some());
     // Without tmux, ids stay the same on every run.
-    let (_, _, found) = through_tmux(
+    let (_, _, found) = detect_with_tmux(
         Mode::Auto,
         &Environment::default(),
         Passthrough::Detect,
         true,
         (KITTY, ""),
     );
-    assert_eq!(found.caps.image_run, None);
+    assert_eq!(found.sending.image_run, None);
 }
 
 #[test]
 fn inside_tmux_passthrough_off_is_turned_on() {
     let answers = (BEHIND_TMUX, "kitty(0.47.1)|off");
     let (calls, _, found) =
-        through_tmux(Mode::Auto, &in_tmux(), Passthrough::Detect, true, answers);
+        detect_with_tmux(Mode::Auto, &in_tmux(), Passthrough::Detect, true, answers);
     let set = "set-option -p -t %3 allow-passthrough on";
     assert_eq!(calls.last().map(String::as_str), Some(set));
     assert!(found.tmux.unwrap().turned_on);
@@ -243,7 +249,8 @@ fn inside_tmux_passthrough_off_is_turned_on() {
 #[test]
 fn an_old_kitty_behind_tmux_gets_no_placeholders() {
     let answers = (BEHIND_TMUX, "kitty(0.27.0)|on");
-    let (_, _, found) = through_tmux(Mode::Auto, &in_tmux(), Passthrough::Detect, true, answers);
+    let (_, _, found) =
+        detect_with_tmux(Mode::Auto, &in_tmux(), Passthrough::Detect, true, answers);
     assert_eq!(found.caps.graphics.name(), "kitty");
     assert_eq!(found.caps.max_image_cells(), 0);
     assert!(!found.caps.draws_images());
@@ -254,7 +261,8 @@ fn ghostty_behind_tmux_draws_images() {
     // tmux names Ghostty 1.1.3 so, and Ghostty answers the wrapped
     // graphics query as kitty does.
     let answers = (BEHIND_TMUX, "ghostty 1.1.3-1.fc43|on");
-    let (_, _, found) = through_tmux(Mode::Auto, &in_tmux(), Passthrough::Detect, true, answers);
+    let (_, _, found) =
+        detect_with_tmux(Mode::Auto, &in_tmux(), Passthrough::Detect, true, answers);
     assert!(found.caps.draws_images());
     assert_eq!(found.caps.max_image_cells(), MAX_CELLS);
     assert!(!found.caps.text_sizing);
@@ -267,7 +275,8 @@ fn behind_tmux_without_an_answer_from_kitty_no_images_are_drawn() {
         "\x1b[1;1R\x1bP>|tmux 3.8\x1b\\\x1b[?1;2;4c",
         "kitty(0.47.1)|off",
     );
-    let (_, _, found) = through_tmux(Mode::Auto, &in_tmux(), Passthrough::Detect, true, answers);
+    let (_, _, found) =
+        detect_with_tmux(Mode::Auto, &in_tmux(), Passthrough::Detect, true, answers);
     assert_eq!(found.caps.graphics, Graphics::None);
     assert!(!found.caps.draws_images());
     assert!(found.caps.carrier.wraps_graphics);
@@ -277,7 +286,7 @@ fn behind_tmux_without_an_answer_from_kitty_no_images_are_drawn() {
 fn tmux_with_passthrough_none_sends_no_graphics_query() {
     let answers = (BEHIND_TMUX, "kitty(0.47.1)|on");
     let (calls, sent, found) =
-        through_tmux(Mode::Auto, &in_tmux(), Passthrough::None, true, answers);
+        detect_with_tmux(Mode::Auto, &in_tmux(), Passthrough::None, true, answers);
     assert_eq!(sent, Some(GraphicsQuery::Skip));
     assert_eq!(calls, Vec::<String>::new());
     assert!(!found.caps.carrier.wraps_graphics);
@@ -288,7 +297,8 @@ fn tmux_with_passthrough_none_sends_no_graphics_query() {
 fn outside_tmux_detect_changes_nothing() {
     let env = Environment::default();
     let answers = (KITTY, "");
-    let (calls, sent, found) = through_tmux(Mode::Auto, &env, Passthrough::Detect, true, answers);
+    let (calls, sent, found) =
+        detect_with_tmux(Mode::Auto, &env, Passthrough::Detect, true, answers);
     assert_eq!(sent, Some(GraphicsQuery::Plain));
     assert_eq!(calls, Vec::<String>::new());
     // What it is the same as, apart from the version kitty tells.
@@ -303,7 +313,7 @@ fn outside_tmux_detect_changes_nothing() {
         tmux: Some("".into()),
         ..in_tmux()
     };
-    let (calls, sent, _) = through_tmux(Mode::Auto, &empty, Passthrough::Detect, true, answers);
+    let (calls, sent, _) = detect_with_tmux(Mode::Auto, &empty, Passthrough::Detect, true, answers);
     assert_eq!(sent, Some(GraphicsQuery::Plain));
     assert_eq!(calls, Vec::<String>::new());
 }
@@ -312,7 +322,7 @@ fn outside_tmux_detect_changes_nothing() {
 fn passthrough_tmux_wraps_without_asking_tmux() {
     let env = Environment::default();
     let answers = (BEHIND_TMUX, "kitty(0.47.1)|off");
-    let (calls, sent, found) = through_tmux(Mode::Auto, &env, Passthrough::Tmux, true, answers);
+    let (calls, sent, found) = detect_with_tmux(Mode::Auto, &env, Passthrough::Tmux, true, answers);
     assert_eq!(sent, Some(GraphicsQuery::Wrapped));
     assert_eq!(calls, Vec::<String>::new());
     assert!(found.caps.carrier.wraps_graphics);
@@ -333,7 +343,7 @@ fn a_pipe_inside_tmux_runs_no_tmux_command() {
     for passthrough in [Passthrough::Detect, Passthrough::Tmux] {
         let answers = (BEHIND_TMUX, "kitty(0.47.1)|off");
         let (calls, sent, found) =
-            through_tmux(Mode::Auto, &in_tmux(), passthrough, false, answers);
+            detect_with_tmux(Mode::Auto, &in_tmux(), passthrough, false, answers);
         assert_eq!(sent, None);
         assert_eq!(calls, Vec::<String>::new());
         assert_eq!(found.caps, Capabilities::plain(80));
@@ -346,7 +356,7 @@ fn plain_and_ansi_modes_inside_tmux_run_no_tmux_command() {
     for mode in [Mode::Plain, Mode::Ansi] {
         let answers = (BEHIND_TMUX, "kitty(0.47.1)|off");
         let (calls, sent, found) =
-            through_tmux(mode, &in_tmux(), Passthrough::Detect, true, answers);
+            detect_with_tmux(mode, &in_tmux(), Passthrough::Detect, true, answers);
         assert_eq!(sent, None);
         assert_eq!(calls, Vec::<String>::new());
         assert!(!found.caps.carrier.wraps_graphics);
@@ -357,7 +367,7 @@ fn plain_and_ansi_modes_inside_tmux_run_no_tmux_command() {
 fn kitty_mode_inside_tmux_wraps_without_text_sizing() {
     let answers = (BEHIND_TMUX, "kitty(0.47.1)|off");
     let (calls, sent, found) =
-        through_tmux(Mode::Kitty, &in_tmux(), Passthrough::Detect, true, answers);
+        detect_with_tmux(Mode::Kitty, &in_tmux(), Passthrough::Detect, true, answers);
     assert_eq!(sent, None);
     assert_eq!(calls.len(), 2, "{calls:?}");
     let expected = Capabilities {
@@ -365,13 +375,13 @@ fn kitty_mode_inside_tmux_wraps_without_text_sizing() {
         hyperlinks: false,
         styled_underlines: false,
         carrier: crate::typeset::caps::Carrier::tmux(),
-        image_run: found.caps.image_run,
         ..Capabilities::kitty(80)
     };
     assert_eq!(found.caps, expected);
     assert!(found.tmux.unwrap().turned_on);
     // With none, kitty mode stays as it is.
-    let (calls, _, found) = through_tmux(Mode::Kitty, &in_tmux(), Passthrough::None, true, answers);
+    let (calls, _, found) =
+        detect_with_tmux(Mode::Kitty, &in_tmux(), Passthrough::None, true, answers);
     assert_eq!(calls, Vec::<String>::new());
     assert_eq!(found.caps, Capabilities::kitty(80));
 }
@@ -438,9 +448,15 @@ fn kitty_plays_animations_itself_and_ghostty_has_them_redrawn() {
 }
 
 #[test]
+fn a_terminal_that_names_nothing_is_taken_as_kitty_and_plays_animations_itself() {
+    assert_eq!(playback(None, &Carrier::none()), Playback::Terminal);
+}
+
+#[test]
 fn kitty_behind_tmux_plays_animations_itself() {
     let answers = (BEHIND_TMUX, "kitty(0.47.1)|on");
-    let (_, _, found) = through_tmux(Mode::Auto, &in_tmux(), Passthrough::Detect, true, answers);
+    let (_, _, found) =
+        detect_with_tmux(Mode::Auto, &in_tmux(), Passthrough::Detect, true, answers);
     assert!(found.caps.draws_images());
     assert_eq!(found.caps.playback(), Playback::Terminal);
 }
@@ -448,7 +464,8 @@ fn kitty_behind_tmux_plays_animations_itself() {
 #[test]
 fn ghostty_behind_tmux_shows_the_first_frame_of_an_animation() {
     let answers = (BEHIND_TMUX, "ghostty 1.1.3-1.fc43|on");
-    let (_, _, found) = through_tmux(Mode::Auto, &in_tmux(), Passthrough::Detect, true, answers);
+    let (_, _, found) =
+        detect_with_tmux(Mode::Auto, &in_tmux(), Passthrough::Detect, true, answers);
     assert!(found.caps.draws_images());
     assert_eq!(found.caps.playback(), Playback::None);
 }
@@ -692,39 +709,14 @@ fn the_image_compression_level_is_a_whole_number_from_0_to_9() {
 }
 
 #[test]
-fn ssh_is_told_by_either_variable_having_a_value() {
-    let over_ssh = |connection: Option<&str>, tty: Option<&str>| {
-        over_ssh(&env_with(|env| {
-            env.ssh_connection = connection.map(Into::into);
-            env.ssh_tty = tty.map(Into::into);
-        }))
-    };
-    assert!(!over_ssh(None, None));
-    assert!(!over_ssh(Some(""), Some("")));
-    assert!(over_ssh(Some("10.0.0.2 5000 10.0.0.1 22"), None));
-    assert!(over_ssh(None, Some("/dev/pts/3")));
-    assert!(over_ssh(Some("10.0.0.2 5000 10.0.0.1 22"), Some("")));
-}
-
-#[test]
-fn capabilities_tell_whether_kiri_runs_over_ssh_in_every_mode() {
-    let ssh = env_with(|env| env.ssh_connection = Some("10.0.0.2 5000 10.0.0.1 22".into()));
-    for mode in [Mode::Plain, Mode::Ansi, Mode::Kitty] {
-        let caps = |env| capabilities(mode, Some(40), env, Passthrough::None);
-        assert!(caps(&ssh).over_ssh, "{mode:?}");
-        assert!(!caps(&Environment::default()).over_ssh, "{mode:?}");
-    }
-}
-
-#[test]
 fn capabilities_carry_the_image_compression_level_in_every_mode() {
     let asked = env_with(|env| env.kiri_image_compression = Some("4".into()));
     for mode in [Mode::Plain, Mode::Ansi, Mode::Kitty] {
-        let caps = |env| capabilities(mode, Some(40), env, Passthrough::None);
-        assert_eq!(caps(&asked).image_compression, Some(4), "{mode:?}");
+        let sending = |env| capabilities(mode, Some(40), env, Passthrough::None).1;
+        assert_eq!(sending(&asked).effort, Effort::new(4), "{mode:?}");
         assert_eq!(
-            caps(&Environment::default()).image_compression,
-            None,
+            sending(&Environment::default()).effort,
+            Effort::DEFAULT,
             "{mode:?}"
         );
     }
@@ -735,28 +727,40 @@ fn no_color_turns_colours_off_in_the_forced_modes() {
     let without_colours = env_with(|env| env.no_color = Some("1".into()));
     for mode in [Mode::Plain, Mode::Ansi, Mode::Kitty] {
         assert!(
-            !capabilities(mode, Some(40), &without_colours, Passthrough::None).color,
+            !capabilities(mode, Some(40), &without_colours, Passthrough::None)
+                .0
+                .color,
             "{mode:?}"
         );
     }
     let env = Environment::default();
-    assert!(capabilities(Mode::Ansi, Some(40), &env, Passthrough::None).color);
-    assert!(capabilities(Mode::Kitty, Some(40), &env, Passthrough::None).color);
+    assert!(
+        capabilities(Mode::Ansi, Some(40), &env, Passthrough::None)
+            .0
+            .color
+    );
+    assert!(
+        capabilities(Mode::Kitty, Some(40), &env, Passthrough::None)
+            .0
+            .color
+    );
 }
 
 #[test]
 fn a_forced_mode_takes_the_width_it_is_given() {
     let env = Environment::default();
     assert_eq!(
-        capabilities(Mode::Plain, Some(40), &env, Passthrough::None),
+        capabilities(Mode::Plain, Some(40), &env, Passthrough::None).0,
         Capabilities::plain(40)
     );
     assert_eq!(
-        capabilities(Mode::Ansi, Some(40), &env, Passthrough::None),
+        capabilities(Mode::Ansi, Some(40), &env, Passthrough::None).0,
         Capabilities::ansi(40)
     );
     assert_eq!(
-        capabilities(Mode::Kitty, Some(40), &env, Passthrough::None).width,
+        capabilities(Mode::Kitty, Some(40), &env, Passthrough::None)
+            .0
+            .width,
         40
     );
 }
@@ -801,7 +805,7 @@ fn inside_tmux_links_are_drawn_when_tmux_passes_them() {
     for mode in [Mode::Auto, Mode::Kitty] {
         let pane = kitty_with("bpaste,clipboard,hyperlinks,focus,title");
         let answers = (BEHIND_TMUX, pane.as_str());
-        let (_, _, found) = through_tmux(mode, &in_tmux(), Passthrough::Detect, true, answers);
+        let (_, _, found) = detect_with_tmux(mode, &in_tmux(), Passthrough::Detect, true, answers);
         assert!(found.caps.hyperlinks, "{mode:?}");
         // Underline styles still need a feature of their own.
         assert!(!found.caps.styled_underlines, "{mode:?}");
@@ -814,7 +818,7 @@ fn inside_tmux_links_are_not_drawn_when_tmux_does_not_pass_them() {
     for mode in [Mode::Auto, Mode::Kitty] {
         let pane = kitty_with("bpaste,clipboard,focus,title");
         let answers = (BEHIND_TMUX, pane.as_str());
-        let (_, _, found) = through_tmux(mode, &in_tmux(), Passthrough::Detect, true, answers);
+        let (_, _, found) = detect_with_tmux(mode, &in_tmux(), Passthrough::Detect, true, answers);
         assert!(!found.caps.hyperlinks, "{mode:?}");
         assert_eq!(found.tmux.unwrap().hyperlinks, Some(false));
     }
@@ -825,7 +829,8 @@ fn inside_tmux_links_are_not_drawn_when_tmux_does_not_tell() {
     for mode in [Mode::Auto, Mode::Kitty] {
         for pane in ["", "kitty(0.47.1)|on|1"] {
             let answers = (BEHIND_TMUX, pane);
-            let (_, _, found) = through_tmux(mode, &in_tmux(), Passthrough::Detect, true, answers);
+            let (_, _, found) =
+                detect_with_tmux(mode, &in_tmux(), Passthrough::Detect, true, answers);
             assert!(!found.caps.hyperlinks, "{mode:?} {pane:?}");
         }
     }
@@ -848,7 +853,7 @@ fn inside_tmux_only_tmux_tells_of_links() {
             (String::new(), false),
         ] {
             let answers = (BEHIND_TMUX, pane.as_str());
-            let (_, _, found) = through_tmux(mode, &env, Passthrough::Detect, true, answers);
+            let (_, _, found) = detect_with_tmux(mode, &env, Passthrough::Detect, true, answers);
             assert_eq!(found.caps.hyperlinks, links, "{mode:?} {pane:?}");
         }
     }
@@ -879,16 +884,17 @@ fn with_passthrough_tmux_links_follow_the_environment_in_auto_mode_only() {
     // tmux is not asked, so its features do not count.
     let pane = kitty_with("hyperlinks");
     let answers = (BEHIND_TMUX, pane.as_str());
-    let (calls, _, found) = through_tmux(Mode::Auto, &in_tmux(), Passthrough::Tmux, true, answers);
+    let (calls, _, found) =
+        detect_with_tmux(Mode::Auto, &in_tmux(), Passthrough::Tmux, true, answers);
     assert_eq!(calls, Vec::<String>::new());
     assert!(!found.caps.hyperlinks);
     let env = Environment {
         vte_version: Some("7600".into()),
         ..in_tmux()
     };
-    let (_, _, found) = through_tmux(Mode::Auto, &env, Passthrough::Tmux, true, answers);
+    let (_, _, found) = detect_with_tmux(Mode::Auto, &env, Passthrough::Tmux, true, answers);
     assert!(found.caps.hyperlinks);
-    let (_, _, found) = through_tmux(Mode::Kitty, &env, Passthrough::Tmux, true, answers);
+    let (_, _, found) = detect_with_tmux(Mode::Kitty, &env, Passthrough::Tmux, true, answers);
     assert!(!found.caps.hyperlinks);
 }
 
@@ -959,6 +965,7 @@ fn the_protocols_found_are_listed_from_the_answers() {
     let found = |answers: Option<String>| {
         Detection {
             caps: Capabilities::plain(80),
+            sending: Sending::default(),
             window: None,
             answers: answers.map(String::into_bytes),
             background: false,
@@ -1043,7 +1050,7 @@ fn inside_tmux_the_terminal_outside_decides_whether_the_screen_scrolls() {
     ] {
         let answers = (BEHIND_TMUX, client);
         let (_, _, found) =
-            through_tmux(Mode::Auto, &in_tmux(), Passthrough::Detect, true, answers);
+            detect_with_tmux(Mode::Auto, &in_tmux(), Passthrough::Detect, true, answers);
         assert_eq!(found.caps.scroll, scrolls, "{client}");
     }
 }
@@ -1188,4 +1195,189 @@ fn mode_sixel_in_a_pipe_is_plain_text() {
     )
     .caps;
     assert_eq!(caps, Capabilities::plain(80));
+}
+
+/// What detection made of a run, as one line: the facts that decide what
+/// kiri draws, how an animation plays and what the encoder is given.
+fn pinned(found: &Detection) -> String {
+    let caps = &found.caps;
+    // The two halves of a profile agree on who plays an animation.
+    assert_eq!(found.sending.playback, caps.playback());
+    let playback = match caps.playback() {
+        Playback::Terminal => "terminal",
+        Playback::Redraw => "redraw",
+        Playback::None => "none",
+    };
+    format!(
+        "{} cells={} plays={playback} sizing={} links={} underlines={} scroll={} \
+         carrier={:?}/{}/{:?} run={} effort={:?}",
+        caps.graphics.name(),
+        caps.max_image_cells(),
+        caps.text_sizing,
+        caps.hyperlinks,
+        caps.styled_underlines,
+        caps.scroll,
+        caps.carrier.name,
+        caps.carrier.wraps_graphics,
+        caps.carrier.passes_links,
+        found.sending.image_run.is_some(),
+        found.sending.effort,
+    )
+}
+
+/// What [`pinned`] says of the cases of the test below, one line each.
+const PINNED: &str = "\
+kitty: kitty cells=297 plays=terminal sizing=true links=true underlines=true scroll=false carrier=None/false/None run=false effort=Effort(2)\n\
+ghostty: kitty cells=297 plays=redraw sizing=false links=true underlines=true scroll=true carrier=None/false/None run=false effort=Effort(2)\n\
+tmux kitty: kitty cells=297 plays=terminal sizing=false links=false underlines=false scroll=false carrier=Some(\"tmux 3.8\")/true/None run=true effort=Effort(2)\n\
+tmux ghostty: kitty cells=297 plays=none sizing=false links=false underlines=false scroll=true carrier=Some(\"tmux 3.8\")/true/None run=true effort=Effort(2)\n\
+tmux kitty 0.27: kitty cells=0 plays=none sizing=false links=false underlines=false scroll=false carrier=Some(\"tmux 3.8\")/true/None run=true effort=Effort(2)\n\
+tmux no client: kitty cells=297 plays=terminal sizing=false links=false underlines=false scroll=false carrier=Some(\"tmux 3.8\")/true/None run=true effort=Effort(2)\n\
+tmux foot sixel: sixel cells=0 plays=none sizing=false links=false underlines=false scroll=false carrier=Some(\"tmux 3.8\")/true/None run=true effort=Effort(2)\n\
+tmux passthrough none: kitty cells=0 plays=none sizing=false links=true underlines=true scroll=false carrier=None/false/None run=false effort=Effort(2)\n\
+passthrough tmux: kitty cells=297 plays=terminal sizing=false links=false underlines=false scroll=false carrier=Some(\"tmux 3.8\")/true/None run=true effort=Effort(2)\n\
+mode kitty in tmux: kitty cells=297 plays=terminal sizing=false links=false underlines=false scroll=false carrier=None/true/None run=true effort=Effort(2)\n\
+mode kitty passthrough tmux: kitty cells=297 plays=terminal sizing=false links=false underlines=false scroll=false carrier=None/true/None run=true effort=Effort(2)\n\
+mode sixel in tmux: sixel cells=0 plays=none sizing=false links=false underlines=false scroll=false carrier=None/false/None run=false effort=Effort(2)\n\
+tmux no answers: none cells=0 plays=none sizing=false links=false underlines=false scroll=false carrier=None/true/None run=true effort=Effort(2)\n\
+mode sixel no answers: sixel cells=0 plays=none sizing=false links=false underlines=false scroll=false carrier=None/false/None run=false effort=Effort(2)\n\
+compression 4: kitty cells=297 plays=terminal sizing=true links=true underlines=true scroll=false carrier=None/false/None run=false effort=Effort(4)\n\
+        ";
+
+/// A case: its name, the mode, the environment, the passthrough, and the
+/// probe's answers with tmux's.
+type Case<'a> = (
+    &'a str,
+    Mode,
+    &'a Environment,
+    Passthrough,
+    (&'a str, &'a str),
+);
+
+#[allow(clippy::too_many_lines)]
+#[test]
+fn what_detection_makes_of_each_terminal_and_carrier_is_pinned() {
+    let tmux = in_tmux();
+    let plain = Environment::default();
+    let ghostty = ghostty_1_1_3(true);
+    let foot = "\x1b[1;1R\x1b[1;1R\x1b[1;1R\x1bP>|tmux 3.8\x1b\\\x1b[?1;2;4c\x1b[?62;4c";
+    let cases: [Case; 12] = [
+        (
+            "kitty",
+            Mode::Auto,
+            &plain,
+            Passthrough::Detect,
+            (KITTY, ""),
+        ),
+        (
+            "ghostty",
+            Mode::Auto,
+            &plain,
+            Passthrough::Detect,
+            (&ghostty, ""),
+        ),
+        (
+            "tmux kitty",
+            Mode::Auto,
+            &tmux,
+            Passthrough::Detect,
+            (BEHIND_TMUX, "kitty(0.47.1)|on"),
+        ),
+        (
+            "tmux ghostty",
+            Mode::Auto,
+            &tmux,
+            Passthrough::Detect,
+            (BEHIND_TMUX, "ghostty 1.1.3-1.fc43|on"),
+        ),
+        (
+            "tmux kitty 0.27",
+            Mode::Auto,
+            &tmux,
+            Passthrough::Detect,
+            (BEHIND_TMUX, "kitty(0.27.0)|on"),
+        ),
+        (
+            "tmux no client",
+            Mode::Auto,
+            &tmux,
+            Passthrough::Detect,
+            (BEHIND_TMUX, "|on"),
+        ),
+        (
+            "tmux foot sixel",
+            Mode::Auto,
+            &tmux,
+            Passthrough::Detect,
+            (foot, "foot|on"),
+        ),
+        (
+            "tmux passthrough none",
+            Mode::Auto,
+            &tmux,
+            Passthrough::None,
+            (BEHIND_TMUX, "kitty(0.47.1)|on"),
+        ),
+        (
+            "passthrough tmux",
+            Mode::Auto,
+            &plain,
+            Passthrough::Tmux,
+            (BEHIND_TMUX, ""),
+        ),
+        (
+            "mode kitty in tmux",
+            Mode::Kitty,
+            &tmux,
+            Passthrough::Detect,
+            (BEHIND_TMUX, "kitty(0.47.1)|on"),
+        ),
+        (
+            "mode kitty passthrough tmux",
+            Mode::Kitty,
+            &plain,
+            Passthrough::Tmux,
+            ("", ""),
+        ),
+        (
+            "mode sixel in tmux",
+            Mode::Sixel,
+            &tmux,
+            Passthrough::Detect,
+            (foot, "foot|on"),
+        ),
+    ];
+    let mut seen = String::new();
+    for (name, mode, env, passthrough, answers) in cases {
+        let (_, _, found) = detect_with_tmux(mode, env, passthrough, true, answers);
+        seen.push_str(&format!("{name}: {}\n", pinned(&found)));
+    }
+    let ask = |_, _| None;
+    let found = detect(
+        Mode::Auto,
+        None,
+        &tmux,
+        Passthrough::Detect,
+        None,
+        true,
+        ask,
+        &|_| None,
+    );
+    seen.push_str(&format!("tmux no answers: {}\n", pinned(&found)));
+    let found = detect(
+        Mode::Sixel,
+        None,
+        &plain,
+        Passthrough::Detect,
+        None,
+        true,
+        ask,
+        NO_TMUX,
+    );
+    seen.push_str(&format!("mode sixel no answers: {}\n", pinned(&found)));
+    let asked = env_with(|env| env.kiri_image_compression = Some("4".into()));
+    let (_, _, found) =
+        detect_with_tmux(Mode::Auto, &asked, Passthrough::Detect, true, (KITTY, ""));
+    seen.push_str(&format!("compression 4: {}\n", pinned(&found)));
+    assert_eq!(seen, PINNED);
 }

@@ -5,6 +5,7 @@ use super::world::{Log, SimRunner, Stream, World};
 use crate::config::{Environment, Passthrough};
 use crate::frontend::{Pause, Platform, Screen};
 use crate::images::Loads;
+use crate::present::adapter::Sending;
 use crate::present::kitty::graphics::{Cells, ImageId};
 use crate::session::look::Look;
 use crate::term::testing::Recorded;
@@ -179,23 +180,30 @@ impl Platform for SimPlatform {
         mode: Mode,
         width: Option<u16>,
         passthrough: Passthrough,
-    ) -> Capabilities {
-        let mut caps = match self.recorded {
+    ) -> (Capabilities, Sending) {
+        let (mut caps, sending) = match self.recorded {
             Some(recorded) => {
                 let size = self.world.size.get();
                 let window = recorded.window(size.columns, size.rows);
                 let terminal = self.stdout_is_terminal();
-                recorded
+                let found = recorded
                     .detect(mode, width, passthrough, window, terminal)
-                    .0
-                    .caps
+                    .0;
+                (found.caps, found.sending)
             }
-            None => self.caps.clone(),
+            // Made by hand: the terminal plays what its capabilities say.
+            None => {
+                let sending = Sending {
+                    playback: self.caps.playback(),
+                    ..Sending::default()
+                };
+                (self.caps.clone(), sending)
+            }
         };
         caps.window_width = self.window().map_or(caps.width, |window| window.columns);
         caps.width = width.unwrap_or(caps.width);
         caps.height = self.window().and_then(|window| window.height_in_rows());
-        caps
+        (caps, sending)
     }
 
     fn window(&self) -> Option<WindowSize> {

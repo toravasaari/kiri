@@ -13,6 +13,7 @@ use base64::Engine;
 use image::{Rgba, RgbaImage};
 use kiri::diagrams::{DiagramError, Drawn, Renderer, Request};
 use kiri::images::{DEFAULT_MAX_FILE_SIZE, ImageKey, Images, LoadOptions, Looks, Source};
+use kiri::present::adapter::Sending;
 use kiri::present::kitty::graphics::{DIACRITICS, PLACEHOLDER};
 use kiri::typeset::caps::Capabilities;
 use kiri::typeset::fonts::Fonts;
@@ -104,11 +105,21 @@ pub fn with_images(caps: &Capabilities, images: Images) -> Inputs {
     }
 }
 
+/// What the encoder sends by on a terminal with `caps`: its terminal plays
+/// the animations its capabilities say, and the image ids are the same on
+/// every run.
+pub fn sending_for(caps: &Capabilities) -> Sending {
+    Sending {
+        playback: caps.playback(),
+        ..Sending::default()
+    }
+}
+
 /// `source` rendered with `inputs`.
 pub fn render(source: &str, inputs: &Inputs) -> String {
     let document = kiri::typeset::parse::parse(source);
     let mut out = Vec::new();
-    kiri::present::render::render(&document, inputs, &mut out)
+    kiri::present::render::render(&document, inputs, &sending_for(&inputs.caps), &mut out)
         .expect("rendering to memory succeeds");
     String::from_utf8(out).expect("output is UTF-8")
 }

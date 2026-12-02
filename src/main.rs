@@ -29,6 +29,7 @@ use clap::error::ErrorKind;
 use clap::{CommandFactory, FromArgMatches};
 use kiri::config::{Environment, Passthrough};
 use kiri::frontend::{Asked, Failure, Platform, Screen};
+use kiri::present::adapter::Sending;
 use kiri::present::kitty::graphics::{Cells, ImageId};
 use kiri::session::look::Look;
 use kiri::session::plan::{self, Route};
@@ -173,7 +174,7 @@ impl Platform for Real {
         mode: Mode,
         width: Option<u16>,
         passthrough: Passthrough,
-    ) -> Capabilities {
+    ) -> (Capabilities, Sending) {
         kiri::term::capabilities(mode, width, &self.env, passthrough)
     }
 

@@ -10,7 +10,8 @@ use kiri::typeset::theme::{Paper, Theme};
 
 use crate::common::{
     WIDTH, colour_codes, drawn, example_theme, fixed_inputs, fixed_theme, fixture_images,
-    one_image, quadrants, readable, render, render_fixture, sent, visible, with_images,
+    one_image, quadrants, readable, render, render_fixture, sending_for, sent, visible,
+    with_images,
 };
 
 #[test]
@@ -46,7 +47,8 @@ fn images_for_tmux_are_wrapped_on_the_way_out() {
     let inputs = with_images(&caps, one_image("p.png", quadrants(40, 30)));
     let document = kiri::typeset::parse::parse("![alone](p.png)\n");
     let mut out = kiri::term::wrapped(Vec::new(), &caps);
-    kiri::present::render::render(&document, &inputs, &mut out).unwrap();
+    kiri::present::render::render(&document, &inputs, &sending_for(&inputs.caps), &mut out)
+        .unwrap();
     let out = String::from_utf8(out.into_inner()).unwrap();
     let graphics = out.matches("_G").count();
     assert!(graphics > 0, "{out:?}");
@@ -71,7 +73,8 @@ fn without_tmux_images_go_out_as_they_are() {
     let inputs = with_images(&caps, one_image("p.png", quadrants(40, 30)));
     let document = kiri::typeset::parse::parse("![alone](p.png)\n");
     let mut out = kiri::term::wrapped(Vec::new(), &caps);
-    kiri::present::render::render(&document, &inputs, &mut out).unwrap();
+    kiri::present::render::render(&document, &inputs, &sending_for(&inputs.caps), &mut out)
+        .unwrap();
     let out = String::from_utf8(out.into_inner()).unwrap();
     assert_eq!(out, render("![alone](p.png)\n", &inputs));
 }
@@ -605,7 +608,7 @@ fn an_svg_is_drawn_at_its_shown_size_not_scaled() {
 fn alone(image: &Source, caps: &Capabilities) -> String {
     let image = image.clone();
     let mut out = Vec::new();
-    kiri::present::render::render_image(image, caps, &mut out)
+    kiri::present::render::render_image(image, caps, &sending_for(caps), &mut out)
         .expect("rendering to memory succeeds");
     String::from_utf8(out).expect("output is UTF-8")
 }

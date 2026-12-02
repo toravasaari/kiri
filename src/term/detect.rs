@@ -3,9 +3,10 @@
 //!
 //! `capabilities` and `examine` read the window, the environment and the
 //! probe's answer, on the terminal. The answer is read by the terminal
-//! layer (`src/present/answers.rs`); `with_probe`, `with_window` and
-//! `through_tmux` apply it, and the window's size, to the typesetting engine's
-//! `Capabilities`, and `through_tmux` does so for a probe asked behind tmux.
+//! layer (`src/present/answers.rs`); `profile` puts it together with what
+//! carries the terminal, tmux, and makes the pair that the rest of kiri is
+//! given: the typesetting engine's `Capabilities`, with the window's size
+//! applied by `with_window`, and what the encoder sends by.
 
 use std::ffi::OsStr;
 use std::fs::File;
@@ -15,11 +16,12 @@ use super::probe::GraphicsQuery;
 use super::tmux::{self, Run};
 use super::window::{WindowSize, window_size};
 use crate::config::{Environment, Passthrough};
+use crate::present::adapter::Sending;
 use crate::present::answers;
 use crate::present::kitty::query;
 use crate::present::tmux::Pane;
 use crate::typeset::caps::{
-    Capabilities, Carrier, Graphics, KittyGraphics, MAX_CELLS, Playback, SixelGraphics,
+    Capabilities, Carrier, Effort, Graphics, KittyGraphics, MAX_CELLS, Playback, SixelGraphics,
 };
 use crate::typeset::facts::{self, Fact};
 
@@ -43,8 +45,11 @@ pub enum Mode {
 /// What kiri learnt about a terminal and how, for `--doctor`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Detection {
-    /// The capabilities kiri renders with.
+    /// The capabilities kiri renders with: the layout half of the profile.
     pub caps: Capabilities,
+    /// What the encoder sends by: the sending half of the profile, made
+    /// with `caps` by [`profile`].
+    pub sending: Sending,
     /// The window size the kernel reports.
     pub window: Option<WindowSize>,
     /// The terminal's answers to the probe; `None` when it was not asked or
@@ -106,17 +111,17 @@ impl Detection {
 /// The capabilities to render with in `mode`. `width` overrides the
 /// terminal's own width. `NO_COLOR` turns colours off in every mode,
 /// including the forced ones. `passthrough` says whether kitty's graphics
-/// go through tmux.
+/// go through tmux. The sending half of the profile comes with them.
 pub fn capabilities(
     mode: Mode,
     width: Option<u16>,
     env: &Environment,
     passthrough: Passthrough,
-) -> Capabilities {
+) -> (Capabilities, Sending) {
     let (window, terminal) = stdout_window();
     let forced = mode == Mode::Sixel;
     let ask = |ask_cell_size, graphics| probe::run(ask_cell_size, graphics, forced);
-    detect(
+    let found = detect(
         mode,
         width,
         env,
@@ -125,8 +130,8 @@ pub fn capabilities(
         terminal,
         ask,
         &tmux::run,
-    )
-    .caps
+    );
+    (found.caps, found.sending)
 }
 
 /// What kiri finds out in `mode` about the controlling terminal, whatever
@@ -220,7 +225,8 @@ pub(crate) fn detect(
         None => GraphicsQuery::Plain,
     };
     let mut answers = None;
-    let mut caps = match mode {
+    let mut probe = None;
+    let caps = match mode {
         Mode::Auto | Mode::Sixel if !terminal => Capabilities::plain(width),
         Mode::Auto | Mode::Sixel => {
             let caps = with_environment(Capabilities::ansi(width), env);
@@ -229,20 +235,8 @@ pub(crate) fn detect(
             // the terminal outside is asked for its cells as well.
             let wrapped = graphics == GraphicsQuery::Wrapped;
             answers = ask(caps.cell_pixels.is_none() || wrapped, graphics);
-            let caps = match (&answers, &pane) {
-                (Some(answers), None) => with_probe(caps, &answers::interpret(answers)),
-                (Some(answers), Some(pane)) => {
-                    through_tmux(caps, &answers::interpret(answers), pane)
-                }
-                (None, _) => caps,
-            };
-            match mode {
-                Mode::Sixel => {
-                    let probe = answers.as_deref().map(answers::interpret);
-                    forced_sixel(caps, probe.as_ref())
-                }
-                _ => caps,
-            }
+            probe = answers.as_deref().map(answers::interpret);
+            caps
         }
         Mode::Plain => Capabilities::plain(width),
         Mode::Ansi => Capabilities::ansi(width),
@@ -261,33 +255,86 @@ pub(crate) fn detect(
             }
         }
     };
+    let wanted = Wanted {
+        passthrough,
+        forced_sixel: mode == Mode::Sixel && terminal,
+        effort: image_compression(env).map_or(Effort::DEFAULT, Effort::new),
+    };
+    let (mut caps, sending) = profile(caps, probe.as_ref(), pane.as_ref(), &wanted);
     // `width` is the layout's; the window keeps its own columns, which
     // differ from it only when the command line gives another width.
     caps.window_width = window.map_or(width, |window| window.columns);
-    if let Some(pane) = &pane {
-        // tmux cannot pass text sizing.
-        caps.text_sizing = false;
-        caps.carrier = tmux_carrier(pane, caps.carrier.name.take());
-        caps.image_run = Some(tmux::run_id());
-        // Once asked, tmux alone says whether links pass, whether or not
-        // the terminal answered: a variable inherited from outside tmux
-        // does not tell.
-        if passthrough == Passthrough::Detect {
-            caps.hyperlinks = passes_links(pane);
-        }
-    }
     if no_color(env) {
         caps.color = false;
     }
-    caps.over_ssh = over_ssh(env);
-    caps.image_compression = image_compression(env);
     Detection {
         caps,
+        sending,
         window,
         answers,
         background: false,
         tmux: pane,
     }
+}
+
+/// What the profile takes besides what the terminal answered and what
+/// carries it: the settings of the run.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Wanted {
+    /// Whether tmux was asked about links, with `Detect`, or told to be
+    /// there, with `Tmux`.
+    pub passthrough: Passthrough,
+    /// Whether `--mode sixel` says the graphics are sixel whatever the
+    /// terminal answered.
+    pub forced_sixel: bool,
+    /// How hard the pixels of an image are compressed.
+    pub effort: Effort,
+}
+
+/// The profile of a run: what the terminal answered in `probe` and what
+/// carries it, `pane` when it is tmux, put together in one place and in the
+/// one rule of every fact that depends on both, as a pair. The layout half is
+/// `caps` with those facts, which layout and loads read; the sending half is
+/// what only the encoder reads. `caps` is what the mode and the window made
+/// before the answers. Only here are a terminal and a carrier put together;
+/// the pager's loop is the only one that writes the profile later, as
+/// `Effect::SetCells` does for the cells.
+pub(crate) fn profile(
+    caps: Capabilities,
+    probe: Option<&answers::Probe>,
+    pane: Option<&Pane>,
+    wanted: &Wanted,
+) -> (Capabilities, Sending) {
+    let name = probe.and_then(|probe| probe.carrier.clone());
+    let carrier = pane.map_or_else(Carrier::none, |pane| tmux_carrier(pane, name));
+    let mut caps = match (probe, pane) {
+        (Some(probe), None) => with_probe(caps, probe, &carrier),
+        (Some(probe), Some(pane)) => behind_carrier(caps, probe, pane, &carrier),
+        (None, _) => caps,
+    };
+    if wanted.forced_sixel {
+        caps = forced_sixel(caps, probe);
+    }
+    if let Some(pane) = pane {
+        // tmux cannot pass text sizing.
+        caps.text_sizing = false;
+        // Once asked, tmux alone says whether links pass, whether or not
+        // the terminal answered: a variable inherited from outside tmux
+        // does not tell.
+        if wanted.passthrough == Passthrough::Detect {
+            caps.hyperlinks = passes_links(pane);
+        }
+    }
+    caps.carrier = carrier;
+    let sending = Sending {
+        // The terminal's own playback, which the layout half has as well.
+        playback: caps.playback(),
+        // Something unique to this run, where other programs share the
+        // terminal's images: every pane of a kitty window does under tmux.
+        image_run: pane.map(|_| tmux::run_id()),
+        effort: wanted.effort,
+    };
+    (caps, sending)
 }
 
 /// `caps` with sixel as the graphics, whatever the terminal answered: the
@@ -328,13 +375,14 @@ fn with_environment(mut caps: Capabilities, env: &Environment) -> Capabilities {
     caps
 }
 
-/// `caps` with what the terminal's answers to the probe tell.
-fn with_probe(mut caps: Capabilities, probe: &answers::Probe) -> Capabilities {
+/// `caps` with what the terminal's answers to the probe tell, behind
+/// `carrier`.
+fn with_probe(mut caps: Capabilities, probe: &answers::Probe, carrier: &Carrier) -> Capabilities {
     caps.text_sizing = probe.text_sizing;
     let kitty = |max_image_cells| {
         Graphics::Kitty(KittyGraphics {
             max_image_cells,
-            playback: query::playback_by_version(probe.terminal.as_deref()),
+            playback: playback(probe.terminal.as_deref(), carrier),
             terminal: probe.terminal.clone(),
         })
     };
@@ -373,9 +421,14 @@ fn with_probe(mut caps: Capabilities, probe: &answers::Probe) -> Capabilities {
 
 /// `caps` with what the answers to a probe sent through tmux tell: the
 /// graphics answer comes from the terminal outside tmux, the rest from
-/// tmux itself, which `pane` tells about.
-fn through_tmux(caps: Capabilities, probe: &answers::Probe, pane: &Pane) -> Capabilities {
-    // Links come from the environment here; `detect` puts tmux's word in
+/// tmux itself, which `pane` tells about; `carrier` is tmux.
+fn behind_carrier(
+    caps: Capabilities,
+    probe: &answers::Probe,
+    pane: &Pane,
+    carrier: &Carrier,
+) -> Capabilities {
+    // Links come from the environment here; `profile` puts tmux's word in
     // their place when it asked tmux.
     let hyperlinks = caps.hyperlinks;
     // Only tmux's name says which terminal is outside; without it, the
@@ -395,22 +448,29 @@ fn through_tmux(caps: Capabilities, probe: &answers::Probe, pane: &Pane) -> Capa
         cell_pixels: probe.cell_pixels.or(caps.cell_pixels),
         ..caps
     };
-    let mut caps = Capabilities {
+    Capabilities {
         hyperlinks,
         styled_underlines: false,
-        carrier: tmux_carrier(pane, probe.carrier.clone()),
-        ..with_probe(caps, &probe)
-    };
-    // A terminal that plays the frames itself, kitty, gets them once and
-    // plays them behind tmux. One that kiri sends each frame to would get
-    // every frame through the passthrough, more for tmux to drop: it shows
-    // the first frame, as without an animation.
-    if let Graphics::Kitty(kitty) = &mut caps.graphics
-        && kitty.playback == Playback::Redraw
-    {
-        kitty.playback = Playback::None;
+        ..with_probe(caps, &probe, carrier)
     }
-    caps
+}
+
+/// Who plays an animated image on a terminal that names itself `terminal`
+/// and has placeholders, behind `carrier`. A terminal that names nothing but
+/// has both protocols is taken as kitty, which plays the frames itself,
+/// as kiri sends them once and tells it to start. One that shows only the
+/// first frame, Ghostty, gets each frame from kiri; behind tmux that would
+/// be every frame through the passthrough, more for tmux to drop, so it
+/// shows the first frame, as without an animation.
+fn playback(terminal: Option<&str>, carrier: &Carrier) -> Playback {
+    match (
+        facts::holds(Fact::FirstFrameOnly, terminal),
+        carrier.wraps_graphics,
+    ) {
+        (false, _) => Playback::Terminal,
+        (true, false) => Playback::Redraw,
+        (true, true) => Playback::None,
+    }
 }
 
 /// The carrier that tmux is, from what it told about `pane` and the name it
@@ -434,14 +494,6 @@ pub fn no_color(env: &Environment) -> bool {
     env.no_color
         .as_deref()
         .is_some_and(|value| !value.is_empty())
-}
-
-/// Whether kiri runs over ssh: `SSH_CONNECTION` or `SSH_TTY` set and not
-/// empty.
-pub fn over_ssh(env: &Environment) -> bool {
-    [&env.ssh_connection, &env.ssh_tty]
-        .into_iter()
-        .any(|value| value.as_deref().is_some_and(|value| !value.is_empty()))
 }
 
 /// The zlib level in `KIRI_IMAGE_COMPRESSION`: a whole number from 0 to 9.

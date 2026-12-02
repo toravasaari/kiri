@@ -51,6 +51,7 @@ use self::idle::{Again, Before, turn_after};
 use self::layouts::{Layouts, Views};
 use crate::images::{Arrived, ImageKey, Job, Loads};
 use crate::load::watch::{Reloaded, SourceFiles, Watcher};
+use crate::present::adapter::Sending;
 use crate::present::encoder::Encoder;
 use crate::present::ledger::{DEFAULT_IMAGE_MEMORY_MB, MEGABYTE};
 use crate::present::output::{Page, Writer};
@@ -147,6 +148,9 @@ pub struct Options<'a> {
     /// The most bytes of images the terminal may hold, as the encoder's
     /// budget counts them, from the reader's `image_memory` setting.
     pub image_memory: usize,
+    /// What the pager's encoder sends by: the sending half of the profile
+    /// that goes with the capabilities in the inputs.
+    pub sending: Sending,
     /// Resolves the settings again; `None` when the settings are not
     /// watched.
     pub settings: Option<SettingsCheck<'a>>,
@@ -187,6 +191,7 @@ impl Options<'_> {
             toc_preview: false,
             sticky_header: false,
             image_memory: DEFAULT_IMAGE_MEMORY_MB as usize * MEGABYTE,
+            sending: Sending::default(),
             settings: None,
         }
     }

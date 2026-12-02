@@ -223,3 +223,35 @@ fn a_recorded_terminal_and_caps_together_are_refused() {
         .file("doc.md", "A\n")
         .kiri(&["doc.md"]);
 }
+
+#[test]
+fn the_pager_of_run_has_its_animations_played_as_its_caps_say() {
+    use crate::typeset::images::animation::{Animation, Frame, Plays};
+    let frames = [[255, 0, 0, 255], [0, 255, 0, 255], [0, 0, 255, 255]]
+        .into_iter()
+        .map(|rgba| Frame {
+            image: image::RgbaImage::from_pixel(20, 20, image::Rgba(rgba)),
+            gap: Duration::from_secs(1),
+        })
+        .collect();
+    let clip = Source::Animated(std::sync::Arc::new(Animation {
+        frames,
+        plays: Plays::Forever,
+        over_budget: false,
+    }));
+    let text = "Above\n\n![a clip](clip.gif)\n\nBelow\n";
+    // The clip comes with the reload at 10 ms; a click on it at 1 s starts
+    // it. Kitty plays the frames itself: the second and the third are
+    // sent once, and the pager does not draw them again and again.
+    let click = "\x1b[<0;3;3M\x1b[<0;3;3m";
+    let ran = Sim::new(40, 12)
+        .caps(Capabilities::kitty(40))
+        .file("doc.md", text)
+        .show("doc.md")
+        .reload_brings("clip.gif", Duration::from_millis(100), Ok(clip))
+        .keys(10, "r")
+        .keys(1000, click)
+        .keys(4000, "q")
+        .run();
+    assert_eq!(ran.out.matches("\x1b_Ga=f,").count(), 2, "{:?}", ran.out);
+}

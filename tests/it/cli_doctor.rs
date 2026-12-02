@@ -9,6 +9,7 @@ use std::time::Duration;
 use kiri::config::{Environment, Options, Origin, Passthrough, Setting, choose};
 use kiri::diagrams::external::LONGEST_WORK_DIR;
 use kiri::doctor::{Facts, report};
+use kiri::present::adapter::Sending;
 use kiri::present::tmux::Pane;
 use kiri::term::{Detection, WindowSize};
 use kiri::typeset::caps::{
@@ -872,6 +873,7 @@ fn the_report_on_kitty() {
         ..Environment::default()
     };
     let detection = Detection {
+        sending: Sending::default(),
         caps: Capabilities {
             height: Some(40),
             cell_pixels: Some((9, 19)),
@@ -911,6 +913,7 @@ fn the_report_on_kitty() {
 fn report_with_graphics(graphics: Graphics) -> String {
     let env = Environment::default();
     let detection = Detection {
+        sending: Sending::default(),
         caps: Capabilities {
             graphics,
             ..Capabilities::kitty(80)
@@ -965,6 +968,7 @@ fn the_report_names_the_image_protocol_and_the_terminal_version() {
 fn the_report_tells_sixel_which_kiri_does_not_draw_behind_tmux() {
     let env = Environment::default();
     let detection = Detection {
+        sending: Sending::default(),
         caps: Capabilities {
             graphics: Graphics::Sixel(SixelGraphics::unknown(Some("foot".into()))),
             carrier: Carrier::tmux(),
@@ -1041,6 +1045,7 @@ fn the_report_tells_sixel_that_kiri_draws_and_its_limits() {
 fn report_with_graphics_and_cells(graphics: Graphics, cell_pixels: Option<(u16, u16)>) -> String {
     let env = Environment::default();
     let detection = Detection {
+        sending: Sending::default(),
         caps: Capabilities {
             graphics,
             cell_pixels,
@@ -1075,6 +1080,7 @@ fn report_with_answers(answers: Option<&[u8]>) -> String {
 fn report_with_graphics_and_answers(graphics: Graphics, answers: Option<&[u8]>) -> String {
     let env = Environment::default();
     let detection = Detection {
+        sending: Sending::default(),
         caps: Capabilities {
             graphics,
             styling: true,
@@ -1175,6 +1181,7 @@ fn tmux_report(pane: Option<Pane>, passthrough: Passthrough) -> String {
 fn tmux_terminal(pane: Option<Pane>, passthrough: Passthrough, hyperlinks: bool) -> String {
     let env = Environment::default();
     let detection = Detection {
+        sending: Sending::default(),
         caps: Capabilities {
             text_sizing: false,
             hyperlinks,
@@ -1366,6 +1373,7 @@ fn passthrough_tmux_on_a_pipe_outside_tmux_runs_no_tmux_command() {
 fn the_terminal_name_is_shown_as_code() {
     let env = Environment::default();
     let detection = Detection {
+        sending: Sending::default(),
         caps: Capabilities::kitty(80),
         window: None,
         answers: Some(b"\x1bP>|evil *x* ![i](p.png)\x1b\\\x1b[?62;c".to_vec()),
@@ -1394,6 +1402,7 @@ fn the_terminal_name_is_shown_as_code() {
 fn in_the_background_the_terminal_is_not_asked() {
     let env = Environment::default();
     let detection = Detection {
+        sending: Sending::default(),
         caps: Capabilities::ansi(80),
         window: None,
         answers: None,
@@ -1423,6 +1432,7 @@ fn in_the_background_the_terminal_is_not_asked() {
 fn a_silent_terminal_in_mode_sixel_did_not_answer() {
     let env = Environment::default();
     let detection = Detection {
+        sending: Sending::default(),
         caps: Capabilities::sixel(80),
         window: None,
         answers: None,
@@ -1460,6 +1470,7 @@ fn a_silent_terminal_in_mode_sixel_did_not_answer() {
 fn heading_sizes_show_their_rounding() {
     let env = Environment::default();
     let detection = Detection {
+        sending: Sending::default(),
         caps: Capabilities::kitty(80),
         window: None,
         answers: None,

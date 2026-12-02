@@ -584,7 +584,7 @@ mod tests {
         assert_eq!(caps.graphics.name(), "kitty");
         assert!(caps.draws_images());
         assert!(caps.carrier.wraps_graphics);
-        assert!(caps.image_run.is_some());
+        assert!(found.sending.image_run.is_some());
         // tmux cannot pass text sizing, and links need its own features.
         assert!(!caps.text_sizing);
         assert!(!caps.hyperlinks);

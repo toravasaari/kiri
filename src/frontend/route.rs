@@ -30,6 +30,7 @@ use std::rc::Rc;
 
 use crate::config::{Resolved, Settings};
 use crate::images::Stamps;
+use crate::present::adapter::Sending;
 use crate::session::plan::{self, Route};
 use crate::session::settings::{Follow, Paging};
 use crate::session::sources::{SettingsFile, SourceFile};
@@ -149,7 +150,7 @@ pub(super) fn show_resolved(
     };
     let adjusted = Adjusted::for_files(&settings, &files, reading_named);
     let context = Context::new(platform, asked.follow, reading_named, &settings, adjusted);
-    let caps = platform.capabilities(context.mode, context.width, settings.passthrough);
+    let (caps, sending) = platform.capabilities(context.mode, context.width, settings.passthrough);
     let caps = plan::on_page(caps, settings.paper);
     let opens = plan::opens_surely(adjusted.paging, platform.stdout_is_terminal(), &caps);
     if plan::tells_warnings(&files, opens) {
@@ -166,6 +167,7 @@ pub(super) fn show_resolved(
         settings,
         adjusted,
         caps,
+        sending,
         documents,
         lone,
         reading: true,
@@ -191,6 +193,8 @@ pub(super) struct Run<'a> {
     pub(super) adjusted: Adjusted,
     /// For the terminal, with the paper that was asked for.
     pub(super) caps: Capabilities,
+    /// What the encoder sends by, with `caps` the terminal's profile.
+    pub(super) sending: Sending,
     /// Whether documents are shown: the configuration file could be read.
     pub(super) documents: bool,
     /// Whether it is one file, shown on its own.
@@ -208,10 +212,28 @@ pub(super) struct Run<'a> {
 #[derive(Clone, Copy)]
 pub(super) struct Show<'a> {
     pub(super) context: &'a Context<'a>,
+    /// What the encoder sends by.
+    pub(super) sending: &'a Sending,
     pub(super) settings: &'a Settings,
     pub(super) adjusted: Adjusted,
     pub(super) lone: bool,
     pub(super) failed: &'a Cell<bool>,
+}
+
+/// Tells why each file failed when every one did: an empty pager would only
+/// wait. That the run has failed is the error.
+fn told_all_failed(context: &Context, given: &[Given], failed: &Cell<bool>) -> Result<(), Failure> {
+    if given.iter().all(Given::is_failed) {
+        for given in given {
+            if let Shown::Failed(error) = &given.shown {
+                told(context.platform, failed, error.clone());
+            }
+        }
+        if failed.get() {
+            return Err(Failure::Told);
+        }
+    }
+    Ok(())
 }
 
 /// Shows `given` as `run` says: in the pager as one stream when the paging
@@ -222,6 +244,7 @@ pub(super) fn show_given(run: Run, mut given: Vec<Given>) -> Result<(), Failure>
         settings,
         adjusted,
         caps,
+        sending,
         lone,
         reading,
         failed,
@@ -246,17 +269,7 @@ pub(super) fn show_given(run: Run, mut given: Vec<Given>) -> Result<(), Failure>
             })
             .collect();
     }
-    // Every file failed; an empty pager would only wait.
-    if given.iter().all(Given::is_failed) {
-        for given in &given {
-            if let Shown::Failed(error) = &given.shown {
-                told(context.platform, failed, error.clone());
-            }
-        }
-        if failed.get() {
-            return Err(Failure::Told);
-        }
-    }
+    told_all_failed(context, &given, failed)?;
     // Before the images are read, so that a file changed meanwhile counts
     // as changed.
     let stamped = crate::session::loading::images_wanted(settings.images, &caps);
@@ -315,6 +328,7 @@ pub(super) fn show_given(run: Run, mut given: Vec<Given>) -> Result<(), Failure>
     };
     let show = Show {
         context,
+        sending: &sending,
         settings: &settings,
         adjusted,
         lone,
@@ -483,7 +497,7 @@ pub fn show_document(
     document: Document,
     settings: Settings,
     paging: Paging,
-    caps: Capabilities,
+    (caps, sending): (Capabilities, Sending),
 ) -> Result<(), Failure> {
     // A report is text to copy from: reading mode only when it was asked
     // for by name; `M` in the pager still turns it on.
@@ -498,6 +512,7 @@ pub fn show_document(
     let run = Run {
         context: &context,
         caps: plan::on_page(caps, settings.paper),
+        sending,
         settings,
         adjusted,
         documents: true,

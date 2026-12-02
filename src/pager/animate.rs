@@ -61,7 +61,6 @@ pub(super) fn plan<T: super::Terminal>(
 ) {
     let inputs = &*tools.inputs;
     let playback = inputs.caps.playback();
-    tools.encoder.play(playback);
     let clips = match playback {
         Playback::None => Default::default(),
         _ => animation::clips(lines, &inputs.images),

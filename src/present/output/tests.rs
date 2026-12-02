@@ -2,6 +2,15 @@ use std::rc::Rc;
 
 use super::*;
 
+/// What the encoder sends by for a terminal with `caps`: its terminal plays
+/// the animations its capabilities say.
+fn sending_of(caps: &Capabilities) -> Sending {
+    Sending {
+        playback: caps.playback(),
+        ..Sending::default()
+    }
+}
+
 fn link(columns: Range<u16>) -> RowLink {
     RowLink {
         columns,
@@ -52,7 +61,15 @@ fn printed_rows_have_each_rows_sends_right_before_its_cells() {
     let (line, images) = embedded(0, 1, Style::default());
     let caps = Capabilities::kitty(40);
     let mut out = Vec::new();
-    write(&[line], &images, &caps, Page::default(), &mut out).unwrap();
+    write(
+        &[line],
+        &images,
+        &caps,
+        &sending_of(&caps),
+        Page::default(),
+        &mut out,
+    )
+    .unwrap();
     let out = String::from_utf8(out).unwrap();
     let (data, text, cells) = (
         out.find("\x1b_G").unwrap(),
@@ -259,14 +276,30 @@ fn printed_sixel_rows_are_written_one_row_up_from_the_bottom_of_the_screen() {
         Line::image(Rc::clone(&placement), 1),
     ];
     let mut out = Vec::new();
-    write(&lines, &images, &caps, Page::default(), &mut out).unwrap();
+    write(
+        &lines,
+        &images,
+        &caps,
+        &sending_of(&caps),
+        Page::default(),
+        &mut out,
+    )
+    .unwrap();
     let out = String::from_utf8_lossy(&out).replace('\x1b', "ESC ");
     assert!(out.starts_with("text\n"), "{out:?}");
     assert_eq!(out.matches("\nESC M").count(), 2, "{out:?}");
     assert!(out.contains("\nESC MESC 7"), "{out:?}");
     // Text rows are written as ever.
     let mut plain = Vec::new();
-    write(&lines[..1], &images, &caps, Page::default(), &mut plain).unwrap();
+    write(
+        &lines[..1],
+        &images,
+        &caps,
+        &sending_of(&caps),
+        Page::default(),
+        &mut plain,
+    )
+    .unwrap();
     assert_eq!(plain, b"text\n");
 }
 
@@ -334,7 +367,15 @@ fn printed_rows_have_their_placeholders_whole() {
     let line = Line::image(Rc::clone(&placement), 1);
     let caps = kitty_named(Some("kitty(0.48.2)"));
     let mut out = Vec::new();
-    write(&[line], &images, &caps, Page::default(), &mut out).unwrap();
+    write(
+        &[line],
+        &images,
+        &caps,
+        &sending_of(&caps),
+        Page::default(),
+        &mut out,
+    )
+    .unwrap();
     assert_eq!(named_cells(&out), 3, "{:?}", String::from_utf8_lossy(&out));
 }
 
@@ -582,7 +623,15 @@ fn a_printed_line_with_only_an_image_in_text_is_written_one_row_up() {
     let (line, images) = embedded(0, 1, Style::default());
     let caps = Capabilities::sixel(40);
     let mut out = Vec::new();
-    write(&[line], &images, &caps, Page::default(), &mut out).unwrap();
+    write(
+        &[line],
+        &images,
+        &caps,
+        &sending_of(&caps),
+        Page::default(),
+        &mut out,
+    )
+    .unwrap();
     let out = String::from_utf8_lossy(&out).replace('\x1b', "ESC ");
     assert!(out.starts_with("\nESC M"), "{out:?}");
     assert_eq!(out.matches("\nESC M").count(), 1, "{out:?}");
@@ -705,6 +754,7 @@ fn empty_scaled_line_does_not_step_over_anything() {
         &[line],
         &Images::new(),
         &Capabilities::kitty(20),
+        &Sending::default(),
         Page {
             background: Some(Color::Rgb(0, 0, 0)),
             ..Page::default()
@@ -733,7 +783,15 @@ fn a_line_is_as_tall_as_its_tallest_span() {
     assert_eq!(rows(&line, &caps), 2);
     assert_eq!(rows(&line, &Capabilities::plain(40)), 1);
     let mut out = Vec::new();
-    write(&[line], &Images::new(), &caps, Page::default(), &mut out).unwrap();
+    write(
+        &[line],
+        &Images::new(),
+        &caps,
+        &sending_of(&caps),
+        Page::default(),
+        &mut out,
+    )
+    .unwrap();
     let out = String::from_utf8(out).unwrap();
     let rows: Vec<&str> = out.split_terminator('\n').collect();
     assert_eq!(
@@ -761,7 +819,15 @@ fn steps_over_text_at_a_fraction_as_it_is_packed() {
     };
     let mut out = Vec::new();
     let caps = Capabilities::kitty(40);
-    write(&[line], &Images::new(), &caps, Page::default(), &mut out).unwrap();
+    write(
+        &[line],
+        &Images::new(),
+        &caps,
+        &sending_of(&caps),
+        Page::default(),
+        &mut out,
+    )
+    .unwrap();
     let out = String::from_utf8(out).unwrap();
     let rows: Vec<&str> = out.split_terminator('\n').collect();
     // Eight characters at 7/8 of scale 2 take 14 cells.
@@ -802,7 +868,7 @@ fn embedded(row: u16, rows: u16, style: Style) -> (Line, Images) {
 fn written(line: Line, images: &Images, page: Page) -> Vec<String> {
     let mut out = Vec::new();
     let caps = Capabilities::kitty(40);
-    write(&[line], images, &caps, page, &mut out).unwrap();
+    write(&[line], images, &caps, &sending_of(&caps), page, &mut out).unwrap();
     let mut out = String::from_utf8(out).unwrap();
     // Without the graphics commands that send the image.
     while let Some(start) = out.find("\x1b_G") {

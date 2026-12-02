@@ -188,6 +188,7 @@ pub(super) fn page_files(
 ) -> Result<(), Failure> {
     let Show {
         context,
+        sending,
         settings,
         adjusted,
         lone,
@@ -401,6 +402,7 @@ pub(super) fn page_files(
         jump: settings.follow_jump,
         animation: Pacing::new(settings.animation_plays),
         image_memory: settings.image_memory.bytes(),
+        sending: *sending,
         warnings: (warned_of.into_iter()).chain(reading_warning).collect(),
         files: source_files
             .as_mut()
@@ -509,7 +511,7 @@ pub(super) fn page_files(
     inputs.caps = plan::printing_still(inputs.caps.clone());
     let mut out = crate::term::wrapped(platform.stdout(), &inputs.caps);
     let mut apart = false;
-    let held = Held::new(platform);
+    let held = Held::new(platform, show.sending.printing_still());
     for (number, file) in files.iter().enumerate() {
         if !told_before.get() {
             tell_before(number);
@@ -545,12 +547,19 @@ pub(super) fn page_files(
         let image = alone.as_ref().and_then(|key| inputs.images.remove(key));
         let printed = match (one, image) {
             (true, Some(Ok(image))) => print_alone(image, Page::default(), inputs, &held, &mut out),
-            (true, _) => crate::present::render::render(&file.document, inputs, &mut out)
-                .and_then(|sent| held.check(sent, &inputs.images, &inputs.caps, &mut out)),
-            (false, _) => {
-                crate::present::render::render_file(file, number, apart, inputs, &mut out)
+            (true, _) => {
+                crate::present::render::render(&file.document, inputs, held.sending(), &mut out)
                     .and_then(|sent| held.check(sent, &inputs.images, &inputs.caps, &mut out))
             }
+            (false, _) => crate::present::render::render_file(
+                file,
+                number,
+                apart,
+                inputs,
+                held.sending(),
+                &mut out,
+            )
+            .and_then(|sent| held.check(sent, &inputs.images, &inputs.caps, &mut out)),
         };
         if unread.is_some() {
             inputs.images.remove(&key);
