@@ -133,9 +133,27 @@ proptest! {
     }
 }
 
-/// Text in one of a few sizes: the normal one, two fractions that pack, and
-/// one fraction that is a group of its own.
+/// An image `columns` wide, whose alt text is `text`.
+fn image(text: &str, style: Style, columns: u16) -> Span {
+    use crate::typeset::images::ImageKey;
+    use crate::typeset::images::size::{Placement, Shows, Size};
+    let size = Size {
+        width: u32::from(columns) * 10,
+        height: 20,
+        columns,
+        rows: 1,
+    };
+    let placement = Placement::block(ImageKey::from("e.png"), size, Shows::Image);
+    let embed = crate::typeset::style::Embed::new(std::rc::Rc::new(placement), 0, 1);
+    Span::embed(text, style, embed)
+}
+
+/// Text in one of a few sizes: the normal one, three fractions that pack, and
+/// one fraction that is a group of its own. Most of it is plain, and some is
+/// bold, in a colour or in another kind of spaces, so that spans of one size
+/// differ in style, and some spans are images, which no text joins.
 fn sized_span() -> impl Strategy<Value = Span> {
+    use crate::typeset::color::Color;
     use crate::typeset::size::{Fraction, HorizontalAlign, TextSize, VerticalAlign};
     let sizes = {
         let at = |numerator, denominator| {
@@ -153,13 +171,37 @@ fn sized_span() -> impl Strategy<Value = Span> {
             at(2, 3).as_one_group(HorizontalAlign::Left),
         ]
     };
-    (piece(), proptest::sample::select(sizes)).prop_map(|(text, size)| {
-        let style = Style {
-            size,
-            ..Style::default()
-        };
-        Span::new(&text, style)
-    })
+    let colour = prop_oneof![
+        5 => Just(None),
+        1 => Just(Some(Color::Palette(1))),
+        1 => Just(Some(Color::Rgb(200, 10, 10))),
+    ];
+    let bold = prop_oneof![3 => Just(false), 1 => Just(true)];
+    let spaces = prop_oneof![
+        4 => Just(Spaces::Collapse),
+        1 => Just(Spaces::Keep),
+        1 => Just(Spaces::KeepTogether),
+    ];
+    let columns = prop_oneof![7 => Just(None), 1 => (1u16..5).prop_map(Some)];
+    (
+        piece(),
+        proptest::sample::select(sizes),
+        (bold, colour, spaces),
+        columns,
+    )
+        .prop_map(|(text, size, (bold, fg, spaces), columns)| {
+            let style = Style {
+                size,
+                bold,
+                fg,
+                spaces,
+                ..Style::default()
+            };
+            match columns {
+                Some(columns) => image(&text, style, columns),
+                None => Span::new(&text, style),
+            }
+        })
 }
 
 /// The cells `line` takes with `gap` and then `word` appended, measured as
