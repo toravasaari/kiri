@@ -73,7 +73,7 @@ Refactoring and small fixes that are not bugs go there too.
 
 - Generated from the command-line definition.
 
-#### 3.3.6 Minimum versions for kitty and Rust
+#### 3.3.6 Minimum versions
 
 ### 3.4 Render check (done)
 
@@ -865,7 +865,7 @@ The counterpart of several files (4.9.2) for images.
 
 #### 4.12.8 Remote images
 
-Needs G7.3.3 and G5.3.
+Needs G5.3.
 
 - Images from URLs, as many other viewers show them. `https:` URLs and
   the local machine, also over `http:`, are fetched by default; the local
@@ -920,7 +920,7 @@ Needs G1.8.1, G2.5.1 and G2.5.2.
 
 #### 4.14.3 Remote images from the menu
 
-Needs G7.3.3 and G5.3.
+Needs G5.3.
 
 - Allowing remote images from the local network (4.12.8) from the menu,
   for the document shown or for good, as a browser asks for it.
@@ -1031,8 +1031,6 @@ default at first; it may become a lasting setting later.
 #### 4.15.9 Zoom with Ctrl and the wheel (done)
 
 ### 4.16 Audio
-
-Needs G7.3.2 for time and G7.3.3 for watching.
 
 - An audio file (MP3, Ogg, FLAC, WAV and others) shown as a document:
   its title, artist, length, format, chapters and cover art, read with
@@ -1244,7 +1242,7 @@ Needs G1.10.1 for byte ranges and G7.3.1 for handing the terminal over.
 
 ### 5.7 Plugins
 
-Needs G5.3, G7.2.2, G7.3.1 and G7.3.3.
+Needs G5.3, G7.2.2 and G7.3.1.
 
 Some ideas:
 
@@ -1789,8 +1787,8 @@ go.
   `mkdocs.yml`, read with its navigation beside the page in the pager,
   or served to a browser by `kiri serve` (5.4). It would build on
   several files (4.9.2), heading anchors (4.10.1), the table of contents
-  (4.6.5) and resolving links across a vault (4.13). Needs G7.2.3,
-  G7.2.4 and G7.3.3.
+  (4.6.5) and resolving links across a vault (4.13). Needs G7.2.3 and
+  G7.2.4.
 - A setting that keeps tables and code blocks in reading mode to the
   column's width instead of the wider area (4.15.2).
 - Books without DRM. Some ideas: EPUB with its chapters as the table of
