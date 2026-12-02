@@ -16,10 +16,10 @@ const OPEN: &str = "\x1bPtmux;";
 /// The most output one passthrough takes before it is closed and the next
 /// graphics sequence opens a new one: 512 KiB, checked at the end of a
 /// sequence. Two limits set it. tmux drops a whole sequence that does not
-/// fit its input buffer, which is at least 1 MB in every tmux (fixed up to
-/// 3.5a; from 3.6 the server option `input-buffer-size`, with 1 MB as both
-/// default and minimum), and kiri's sequences are at most about 4 KB, so
-/// this stays far under it. And Ghostty on Wayland makes pointer requests
+/// fit its input buffer, which is at least 1 MiB, 1048576 bytes, in every
+/// tmux (fixed up to 3.5a; from 3.6 the server option `input-buffer-size`,
+/// with 1 MiB as both default and minimum), and kiri's sequences are at
+/// most about 4 KB, so this stays far under it. And Ghostty on Wayland makes pointer requests
 /// for each passthrough, because tmux switches mouse reporting off and on
 /// after each one, and a burst of them exits Ghostty when the compositor
 /// stalls (B24), so the passthroughs should be few.

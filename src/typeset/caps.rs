@@ -215,7 +215,9 @@ pub struct Carrier {
     pub passes_synchronized_output: Option<bool>,
     /// How much output it takes in one piece before it drops it, in
     /// bytes; `None` when it drops none. tmux's input buffer is at least
-    /// 1 MB, and it drops a whole sequence that does not fit it.
+    /// 1 MiB, 1048576 bytes (`INPUT_BUF_LIMIT` up to tmux 3.5a, the
+    /// default and the minimum of `input-buffer-size` from 3.6), and it
+    /// drops a whole sequence that does not fit it.
     pub drops_past: Option<usize>,
 }
 
