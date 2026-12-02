@@ -134,9 +134,7 @@ impl Packer {
     }
 
     /// `text`, which is what was pushed, cut into the groups it is packed
-    /// in. A group of text `w` cells wide takes `w * numerator /
-    /// denominator` cells, rounded up and at most seven, the most one
-    /// escape sequence holds, and ends between graphemes.
+    /// in, as [`Fraction::groups`] says what a group is.
     ///
     /// kitty draws text at a fraction a little narrower than its cells,
     /// and a group that rounds up has cells to spare, so each group leaves
