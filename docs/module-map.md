@@ -204,6 +204,7 @@ The terminal layer: the bytes kiri sends to a terminal and the decoding of what 
 
 | File | What it does |
 |---|---|
+| [`adapter.rs`](../src/present/adapter.rs) | The contract between the encoder and a terminal's way of showing images: the sending facts and the two parts every adapter and every held adapter implements. Tests: `tests.rs`. |
 | [`answers.rs`](../src/present/answers.rs) | The terminal's answers to the probe's queries, read without I/O. Tests: `props.rs`. |
 | [`cell_query.rs`](../src/present/cell_query.rs) | Asking the terminal for the size of its cells: the query bytes and the reading of the answer. |
 | [`clipboard.rs`](../src/present/clipboard.rs) | Copying text to the terminal's clipboard with OSC 52: it builds the bytes and writes them to an `impl Write`. |

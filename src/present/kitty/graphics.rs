@@ -19,6 +19,7 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use flate2::write::ZlibEncoder;
 
+use crate::present::adapter::Identity;
 use crate::typeset::caps::{Effort, MAX_CELLS};
 
 /// The start of every sequence of the protocol, an APC with `G`: `ESC _ G`.
@@ -137,6 +138,19 @@ impl ImageId {
             hash.feed(&run.to_le_bytes());
         }
         ImageId(fold(hash.finish()))
+    }
+}
+
+/// The contract's identity of the image, which carries the same 32 bits.
+impl From<ImageId> for Identity {
+    fn from(id: ImageId) -> Self {
+        Identity::new(id.0)
+    }
+}
+
+impl From<Identity> for ImageId {
+    fn from(identity: Identity) -> Self {
+        ImageId(identity.value())
     }
 }
 

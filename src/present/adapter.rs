@@ -1,0 +1,330 @@
+//! The contract between the encoder and a terminal's way of showing images:
+//! the sending facts and the two parts every adapter and every held adapter
+//! implements.
+//!
+//! Terminals show an image in one of two models, and the contract is written
+//! against both. In the **Held** model (kitty's protocol: kitty, Ghostty)
+//! the terminal stores an image under an id, and cells point at it; the
+//! adapter sends, replaces and deletes images and can ask what the terminal
+//! holds. In the **Inline** model (sixel, blocks of characters, iTerm2's
+//! protocol) nothing is stored: a row is written with its pixels or
+//! characters each time it is drawn, and there are no ids to drop and no
+//! answers to read.
+//!
+//! So the contract is two traits. [`Adapter`] is the part every adapter
+//! implements: write a row of an image, or of frame k of an animation;
+//! release the encoder's own cache; say how a frame is known to be drawn;
+//! and give the [`Facts`] it sends by. [`Held`] is the part only an adapter
+//! of the Held model implements: send, replace, delete, check, read the
+//! answer to a check, nudge, control an animation, and place. An Inline
+//! adapter does not implement it, so it has no empty methods for them; the
+//! writer asks once, through [`Adapter::held`], whether the adapter holds
+//! images, and reaches the held part only then.
+//!
+//! The ledger of what the terminal holds stays in the encoder, with the
+//! scaling and the caching; what to send again after a loss, which images
+//! are near the view and the tries of a check are its decisions. The
+//! contract carries what it does to the terminal.
+//!
+//! The contract's identity, [`Identity`], is the content's identity: the id
+//! kiri makes of an image's content and the size it is shown at. Kitty's
+//! wire encoding of it, the placeholder's colour and diacritic, stays in
+//! `kitty/`.
+//!
+//! Nothing uses the contract yet. The kitty adapter is in `kitty/` and the
+//! sixel one in `sixel/`, when they move to it.
+
+use std::io::{self, Write};
+use std::num::NonZeroU32;
+use std::ops::Range;
+use std::time::Duration;
+
+use image::RgbaImage;
+
+use crate::typeset::caps::{Effort, Playback};
+use crate::typeset::color::Rgb;
+use crate::typeset::images::Images;
+use crate::typeset::images::size::Placement;
+use crate::typeset::reading::engine::RowLink;
+
+#[cfg(test)]
+mod tests;
+
+/// What the content of an image and the size it is shown at make of it: the
+/// same image at the same size has the same identity on every run, unless
+/// the run is given one of its own. An adapter of the Held model names the
+/// image to the terminal by it, and one of the Inline model keys its cache
+/// by it.
+///
+/// It is made as kiri makes ids today, from the pixels as they are sent, by
+/// `kitty::graphics::ImageId::new`, or by `ImageId::of` for an image sent
+/// with frames; this type only carries it, so no id changes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct Identity(u32);
+
+impl Identity {
+    /// The identity with `value`, as `ImageId::value` gives it.
+    pub const fn new(value: u32) -> Self {
+        Self(value)
+    }
+
+    /// The identity's 32 bits.
+    pub const fn value(self) -> u32 {
+        self.0
+    }
+}
+
+/// The terminal cells an image covers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Cells {
+    pub columns: u16,
+    pub rows: u16,
+}
+
+/// How a terminal shows images.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Model {
+    /// The terminal stores images under ids and cells point at them.
+    Held,
+    /// Nothing is stored: a row carries its pixels or characters.
+    Inline,
+}
+
+/// How an adapter knows that a frame of an animation is on the screen, so
+/// that the next may be sent: the pacing of a stream rests on it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FrameSignal {
+    /// The protocol answers: the terminal says it drew the frame (kitty's
+    /// check, read by [`Held::read_answer`]).
+    Answer,
+    /// A query that the terminal answers after it has handled what came
+    /// before it, such as a cursor position report.
+    CursorQuery,
+    /// Nothing: the adapter cannot know.
+    Nothing,
+}
+
+/// What an adapter sends by, which the encoder and the writer read: its
+/// model, who plays an animation, how it knows a frame is drawn, and its
+/// limits. They replace the branches that decide it by the terminal's name
+/// in the code that sends.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Facts {
+    pub model: Model,
+    /// Who plays an animated image.
+    pub playback: Playback,
+    /// The shortest time between two frames that the adapter shows as sent,
+    /// where it has one: a frame sooner than this is for dropping.
+    pub frame_gap: Option<Duration>,
+    pub signal: FrameSignal,
+    /// The most cells across and down that an image may cover; `None` for
+    /// no limit of the adapter's own.
+    pub max_cells: Option<u16>,
+    /// The widest picture in pixels that a row can carry; `None` for no
+    /// limit. Sixel has one.
+    pub max_pixels_across: Option<u32>,
+    /// Whether the adapter can place an image at a position, as [`Held::place`]
+    /// does, instead of having cells point at it.
+    pub places: bool,
+}
+
+/// An inset: the image of a picture that plays in a part of a page, laid
+/// over the cells of the part where it lies.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Inset {
+    pub image: Identity,
+    pub columns: Range<u16>,
+    pub rows: Range<u16>,
+}
+
+/// One row of an image, or of one frame of an animation, to write.
+#[derive(Debug)]
+pub struct Row<'a> {
+    /// The image's identity. An adapter of the Held model has been given the
+    /// image by [`Held::send`] under it.
+    pub image: Identity,
+    /// The image, as the layout places it.
+    pub placement: &'a Placement,
+    /// The pixels the image is scaled from.
+    pub images: &'a Images,
+    /// Counted from 0 at the top of the image.
+    pub row: u16,
+    /// The columns of the image that the row shows.
+    pub columns: Range<u16>,
+    /// The frame, counted from 0, of an animation that kiri plays by writing
+    /// its rows again; `None` for a still image and for a stream the terminal
+    /// plays itself.
+    pub frame: Option<u32>,
+    /// What shows through where the picture is transparent; `None` for the
+    /// terminal's own.
+    pub background: Option<Rgb>,
+    /// The hyperlinks over the cells of the row.
+    pub links: &'a [RowLink],
+    /// A picture that plays over the row, for a part of a page.
+    pub inset: Option<&'a Inset>,
+}
+
+/// The part of the contract every adapter implements.
+///
+/// Its methods are the ones both models have. Where the model matters, the
+/// adapter says so in its [`Facts`] and, if it holds images, gives its
+/// [`Held`] part.
+pub trait Adapter {
+    /// What the adapter sends by.
+    fn facts(&self) -> Facts;
+
+    /// Writes the cells of one row of an image or of one frame to `out`, as
+    /// the writer lays them in the row of the screen: block characters,
+    /// sixels or placeholders, with the links over them. The writer calls
+    /// [`Held::send`] first, into a buffer of its own, for an image the
+    /// terminal does not hold, and then this, so that what the terminal
+    /// keeps comes right before the row's cells.
+    fn write_row(&mut self, row: &Row<'_>, out: &mut dyn Write) -> io::Result<()>;
+
+    /// Lets go of what the adapter caches for the images that the frame just
+    /// drawn did not use. A held adapter caches nothing and does nothing.
+    fn release_unused(&mut self);
+
+    /// Lets go of everything the adapter caches, as the pager quits.
+    fn release_all(&mut self);
+
+    /// The held part, for an adapter of the Held model, and `None` for any
+    /// other. Whoever draws asks once and keeps the answer. It is `Some`
+    /// exactly when [`Adapter::holds_images`] is true: the two must agree,
+    /// or images are never sent, or sent to nothing.
+    fn held(&mut self) -> Option<&mut dyn Held> {
+        None
+    }
+
+    /// Whether the terminal holds the images sent to it.
+    fn holds_images(&self) -> bool {
+        self.facts().model == Model::Held
+    }
+
+    /// How a frame is known to be drawn.
+    fn frame_signal(&self) -> FrameSignal {
+        self.facts().signal
+    }
+}
+
+/// What kind of thing an image is sent as.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    /// An image with a virtual placement over `cells`, which the cells of
+    /// the rows then show.
+    Image(Cells),
+    /// The root of an image whose frames follow: like `Image`, but the
+    /// terminal is to widen it to four bytes a pixel as it gets frames, and
+    /// the first frame stays for `first_gap` before the one after it. The
+    /// frames follow as `Frame`.
+    Animated { cells: Cells, first_gap: Duration },
+    /// The next frame of an animation, shown for `gap` before the one after
+    /// it. The frame is as large as the image.
+    Frame { gap: Duration },
+    /// The pixels alone, to be placed by [`Held::place`].
+    Bare,
+}
+
+/// What the terminal is to be sent: the pixels of an image, or of a frame.
+#[derive(Debug)]
+pub struct Outgoing<'a> {
+    pub image: Identity,
+    pub pixels: &'a RgbaImage,
+    pub kind: Kind,
+    pub effort: Effort,
+}
+
+/// What a check found out about an image.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Answer {
+    pub image: Identity,
+    /// Whether the terminal holds the image.
+    pub held: bool,
+}
+
+/// What a [`Held::replace`] left of the old image.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Replaced {
+    /// The old image is deleted from the terminal.
+    Gone,
+    /// Not yet: a carrier draws the cells of this frame after it passes the
+    /// delete on, so the old image would show deleted, which is nothing.
+    /// The encoder deletes it once the check of the new image is answered.
+    OnceAnswered,
+}
+
+/// What the terminal is told to do with the animation of an image it plays.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Play {
+    /// Stay on the frame it is on.
+    Stop,
+    /// Play from the first frame, until it has played this many times in
+    /// all (at least one), or without end for `None`.
+    Replay(Option<NonZeroU32>),
+    /// Show this frame, counting from 1, and stay on it.
+    Show(u32),
+}
+
+/// An image to put at a position, over the text there, without moving the
+/// cursor, as the loading bands and the help shade are.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Placing {
+    pub image: Identity,
+    /// How many pixels below the top of the cursor's cell the image starts.
+    pub down: u16,
+}
+
+/// The part of the contract that only an adapter of the Held model
+/// implements.
+///
+/// Every method writes to a terminal that stores the images it is sent, and
+/// asks it about them. Whether the terminal still holds an image, which to
+/// send again after a loss, and which images are near the view are the
+/// encoder's ledger, not the adapter's.
+pub trait Held: Adapter {
+    /// Sends an image, or a frame of one. A transmission only: its cells
+    /// are written by [`Adapter::write_row`], and the sending of an image
+    /// the terminal lost is the same call again.
+    fn send(&mut self, image: &Outgoing<'_>, out: &mut dyn Write) -> io::Result<()>;
+
+    /// Sends `new` in place of `old` and deletes `old`, at once or, where a
+    /// carrier delays what the cells show, later: the result says which.
+    fn replace(
+        &mut self,
+        old: Identity,
+        new: &Outgoing<'_>,
+        out: &mut dyn Write,
+    ) -> io::Result<Replaced>;
+
+    /// Deletes an image from the terminal, with its placements and its data.
+    fn delete(&mut self, image: Identity, out: &mut dyn Write) -> io::Result<()>;
+
+    /// Asks whether the terminal holds an image that covers `cells`; the
+    /// answer comes back among the terminal's keys, for
+    /// [`Held::read_answer`].
+    fn check(&mut self, image: Identity, cells: Cells, out: &mut dyn Write) -> io::Result<()>;
+
+    /// Reads the answer to a [`Held::check`], or `None` for bytes that are
+    /// not one.
+    fn read_answer(&self, bytes: &[u8]) -> Option<Answer>;
+
+    /// A move of the cursor that changes nothing, which makes the terminal
+    /// show an image that was sent under cells that are already on the
+    /// screen.
+    fn nudge(&mut self, out: &mut dyn Write) -> io::Result<()>;
+
+    /// Tells the terminal what to do with the animation of an image that
+    /// was sent with its frames. Nothing happens where the adapter does not
+    /// play the animation itself ([`Facts::playback`]).
+    fn control(&mut self, image: Identity, play: Play, out: &mut dyn Write) -> io::Result<()>;
+
+    /// Places an image at the cursor, over the text there. An adapter that
+    /// cannot says so in [`Facts::places`], and the default is the error
+    /// that tells it.
+    fn place(&mut self, _placing: Placing, _out: &mut dyn Write) -> io::Result<()> {
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "the adapter cannot place an image",
+        ))
+    }
+}

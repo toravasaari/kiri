@@ -1,0 +1,769 @@
+//! Two test adapters that record their calls and build no terminal: `Blocks`
+//! is the Inline model with nothing held and no answers, `Stored` the Held
+//! model with answers. The contract is accepted when both compile against it
+//! and each one's log of rows matches what `Seen` reads of a scene.
+
+use std::collections::HashMap;
+use std::num::NonZeroU32;
+use std::rc::Rc;
+
+use super::*;
+use crate::present::encoder::Encoder;
+use crate::present::kitty::graphics::{self, ImageId};
+use crate::present::scene::{Area, Scene, Surface, flatten};
+use crate::present::seen::Seen;
+use crate::typeset::caps::Capabilities;
+use crate::typeset::images::size::{Shows, Size};
+use crate::typeset::images::{ImageKey, Source};
+use crate::typeset::style::{Embed, Line, Span, Style};
+
+/// What an adapter was asked to do, as the encoder and the writer ask it.
+#[derive(Debug, Clone, PartialEq)]
+enum Call {
+    Row {
+        image: Identity,
+        row: u16,
+        columns: Range<u16>,
+        frame: Option<u32>,
+        placeholder: bool,
+    },
+    Send(Identity, Kind),
+    Replace(Identity, Identity),
+    Delete(Identity),
+    Check(Identity, Cells),
+    Nudge,
+    Control(Identity, Play),
+    Place(Placing),
+    ReleaseUnused,
+    ReleaseAll,
+}
+
+/// An adapter with a log of its calls.
+trait Recorded: Adapter {
+    fn log(&self) -> &[Call];
+}
+
+fn row_call(row: &Row<'_>) -> Call {
+    Call::Row {
+        image: row.image,
+        row: row.row,
+        columns: row.columns.clone(),
+        frame: row.frame,
+        placeholder: row.placement.shows == Shows::Placeholder,
+    }
+}
+
+/// The Inline model: a row is written with block characters each time it is
+/// drawn. It holds nothing, so it has no held part, and it plays an
+/// animation by writing the rows again.
+#[derive(Default)]
+struct Blocks {
+    log: Vec<Call>,
+}
+
+impl Adapter for Blocks {
+    fn facts(&self) -> Facts {
+        Facts {
+            model: Model::Inline,
+            playback: Playback::Redraw,
+            frame_gap: None,
+            signal: FrameSignal::Nothing,
+            max_cells: None,
+            max_pixels_across: None,
+            places: false,
+        }
+    }
+
+    fn write_row(&mut self, row: &Row<'_>, out: &mut dyn Write) -> io::Result<()> {
+        self.log.push(row_call(row));
+        out.write_all("▀".repeat(row.columns.len()).as_bytes())
+    }
+
+    fn release_unused(&mut self) {
+        self.log.push(Call::ReleaseUnused);
+    }
+
+    fn release_all(&mut self) {
+        self.log.push(Call::ReleaseAll);
+    }
+}
+
+impl Recorded for Blocks {
+    fn log(&self) -> &[Call] {
+        &self.log
+    }
+}
+
+/// The Held model: images are sent and the cells point at them. A check is
+/// answered by whoever scripts the terminal, with bytes `held N` or `lost N`
+/// for the image `N`. Where a carrier delays what the cells show, `late`, a
+/// replaced image is not gone at once.
+#[derive(Default)]
+struct Stored {
+    log: Vec<Call>,
+    late: bool,
+}
+
+impl Adapter for Stored {
+    fn facts(&self) -> Facts {
+        Facts {
+            model: Model::Held,
+            playback: Playback::Terminal,
+            frame_gap: None,
+            signal: FrameSignal::Answer,
+            max_cells: Some(8),
+            max_pixels_across: None,
+            places: true,
+        }
+    }
+
+    fn write_row(&mut self, row: &Row<'_>, out: &mut dyn Write) -> io::Result<()> {
+        self.log.push(row_call(row));
+        let cell = format!("[{} r{}]", row.image.value(), row.row);
+        out.write_all(cell.repeat(row.columns.len()).as_bytes())
+    }
+
+    fn release_unused(&mut self) {
+        self.log.push(Call::ReleaseUnused);
+    }
+
+    fn release_all(&mut self) {
+        self.log.push(Call::ReleaseAll);
+    }
+
+    fn held(&mut self) -> Option<&mut dyn Held> {
+        Some(self)
+    }
+}
+
+impl Held for Stored {
+    fn send(&mut self, image: &Outgoing<'_>, out: &mut dyn Write) -> io::Result<()> {
+        self.log.push(Call::Send(image.image, image.kind));
+        write!(out, "send {}", image.image.value())
+    }
+
+    fn replace(
+        &mut self,
+        old: Identity,
+        new: &Outgoing<'_>,
+        out: &mut dyn Write,
+    ) -> io::Result<Replaced> {
+        self.log.push(Call::Replace(old, new.image));
+        write!(out, "send {}", new.image.value())?;
+        if self.late {
+            return Ok(Replaced::OnceAnswered);
+        }
+        write!(out, "delete {}", old.value())?;
+        Ok(Replaced::Gone)
+    }
+
+    fn delete(&mut self, image: Identity, out: &mut dyn Write) -> io::Result<()> {
+        self.log.push(Call::Delete(image));
+        write!(out, "delete {}", image.value())
+    }
+
+    fn check(&mut self, image: Identity, cells: Cells, out: &mut dyn Write) -> io::Result<()> {
+        self.log.push(Call::Check(image, cells));
+        write!(out, "check {}", image.value())
+    }
+
+    fn read_answer(&self, bytes: &[u8]) -> Option<Answer> {
+        let text = std::str::from_utf8(bytes).ok()?;
+        let (word, value) = text.split_once(' ')?;
+        let image = Identity::new(value.parse().ok()?);
+        match word {
+            "held" => Some(Answer { image, held: true }),
+            "lost" => Some(Answer { image, held: false }),
+            _ => None,
+        }
+    }
+
+    fn nudge(&mut self, out: &mut dyn Write) -> io::Result<()> {
+        self.log.push(Call::Nudge);
+        out.write_all(b"nudge")
+    }
+
+    fn control(&mut self, image: Identity, play: Play, out: &mut dyn Write) -> io::Result<()> {
+        self.log.push(Call::Control(image, play));
+        write!(out, "control {}", image.value())
+    }
+
+    fn place(&mut self, placing: Placing, out: &mut dyn Write) -> io::Result<()> {
+        self.log.push(Call::Place(placing));
+        write!(out, "place {}", placing.image.value())
+    }
+}
+
+impl Recorded for Stored {
+    fn log(&self) -> &[Call] {
+        &self.log
+    }
+}
+
+/// A held adapter that implements only what the contract requires.
+struct Bare;
+
+impl Adapter for Bare {
+    fn facts(&self) -> Facts {
+        Facts {
+            places: false,
+            ..Stored::default().facts()
+        }
+    }
+
+    fn write_row(&mut self, _row: &Row<'_>, _out: &mut dyn Write) -> io::Result<()> {
+        Ok(())
+    }
+
+    fn release_unused(&mut self) {}
+
+    fn release_all(&mut self) {}
+
+    fn held(&mut self) -> Option<&mut dyn Held> {
+        Some(self)
+    }
+}
+
+impl Held for Bare {
+    fn send(&mut self, _image: &Outgoing<'_>, _out: &mut dyn Write) -> io::Result<()> {
+        Ok(())
+    }
+
+    fn replace(
+        &mut self,
+        _old: Identity,
+        _new: &Outgoing<'_>,
+        _out: &mut dyn Write,
+    ) -> io::Result<Replaced> {
+        Ok(Replaced::Gone)
+    }
+
+    fn delete(&mut self, _image: Identity, _out: &mut dyn Write) -> io::Result<()> {
+        Ok(())
+    }
+
+    fn check(&mut self, _image: Identity, _cells: Cells, _out: &mut dyn Write) -> io::Result<()> {
+        Ok(())
+    }
+
+    fn read_answer(&self, _bytes: &[u8]) -> Option<Answer> {
+        None
+    }
+
+    fn nudge(&mut self, _out: &mut dyn Write) -> io::Result<()> {
+        Ok(())
+    }
+
+    fn control(&mut self, _image: Identity, _play: Play, _out: &mut dyn Write) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+// The scenes. Each is a window of lines with images in it, as the pager's
+// frames are.
+
+const WINDOW: (u16, u16) = (20, 8);
+
+fn size(columns: u16, rows: u16) -> Size {
+    Size {
+        width: u32::from(columns) * 10,
+        height: u32::from(rows) * 20,
+        columns,
+        rows,
+    }
+}
+
+fn placement(name: &str, columns: u16, rows: u16, shows: Shows) -> Rc<Placement> {
+    let key = ImageKey::from(format!("img/{name}.png").as_str());
+    Rc::new(Placement::block(key, size(columns, rows), shows))
+}
+
+fn plain(text: &str) -> Line {
+    Line::new(vec![Span::new(text, Style::default())])
+}
+
+/// The name an image has in `Seen`: its file's name without the extension.
+fn name_of(placement: &Placement) -> String {
+    let ImageKey::Url { url, .. } = &placement.key else {
+        unreachable!("the scenes show files");
+    };
+    let file = url.rsplit('/').next().unwrap_or(url);
+    file.split_once('.')
+        .map_or(file, |(stem, _)| stem)
+        .to_owned()
+}
+
+/// A stand-in for the identity of an image: it makes the id with the call
+/// that kiri makes ids with, `ImageId::new`, but from the image's name where
+/// kiri hashes its scaled pixels (see `the_identity_is_an_id_the_encoder_made`
+/// for a real one). It gives each image of a scene a stable id of its own.
+fn identity_of(placement: &Placement) -> Identity {
+    let size = placement.size;
+    let cells = graphics::Cells {
+        columns: size.columns,
+        rows: size.rows,
+    };
+    let content = name_of(placement);
+    ImageId::new(content.as_bytes(), size.width, size.height, cells, None).into()
+}
+
+/// A block image of four columns and two rows between two lines of text.
+fn block_scene() -> Vec<Line> {
+    let fern = placement("fern", 4, 2, Shows::Image);
+    vec![
+        plain("one"),
+        Line::image(Rc::clone(&fern), 0),
+        Line::image(fern, 1),
+        plain("two"),
+    ]
+}
+
+/// Two images in one line of text, one of them two rows tall, and a block
+/// that only a part of its columns is shown of, as a heading's words are.
+fn embeds_scene() -> Vec<Line> {
+    let sun = placement("sun", 3, 2, Shows::Image);
+    let moon = placement("moon", 2, 1, Shows::Image);
+    let spans = vec![
+        Span::new("a ", Style::default()),
+        Span::embed("sun", Style::default(), Embed::new(sun, 0, 2)),
+        Span::new(" b ", Style::default()),
+        Span::embed("moon", Style::default(), Embed::new(moon, 0, 1)),
+    ];
+    let mut part = Line::image(placement("title", 6, 1, Shows::Image), 0);
+    part.image.as_mut().unwrap().columns = 1..4;
+    vec![Line::new(spans), part]
+}
+
+/// An image that is still loading, which a block of placeholder shows.
+fn loading_scene() -> Vec<Line> {
+    vec![
+        plain("before"),
+        Line::image(placement("slow", 5, 1, Shows::Placeholder), 0),
+    ]
+}
+
+fn scene(lines: &[Line]) -> Scene<'_> {
+    Scene {
+        window: WINDOW,
+        surfaces: vec![Surface::Lines {
+            area: Area::window(WINDOW),
+            lines,
+            dim: false,
+        }],
+    }
+}
+
+/// Draws a scene through `adapter` as the writer will: the rows of the
+/// lines from the top, each image row after what the adapter holds of its
+/// image has been sent. An adapter of the Held model is sent an image the
+/// first time a row of it is drawn, as the encoder does. Returns what the
+/// adapter wrote.
+fn draw(adapter: &mut dyn Adapter, scene: &Scene<'_>) -> Vec<u8> {
+    let images = Images::new();
+    let mut sent = Vec::new();
+    let mut written = Vec::new();
+    let flat = flatten(scene, Line::rows);
+    for area in &flat.areas {
+        for row in &area.rows {
+            let Some((line, at)) = row.line else { continue };
+            // What an embed shows of its image on this row of its line, and
+            // then the image of the line itself on its first row.
+            let mut shown: Vec<(&Placement, u16, Range<u16>, &[RowLink])> = Vec::new();
+            for span in &line.spans {
+                if let Some(embed) = &span.embed
+                    && u16::from(at) < embed.rows
+                {
+                    let columns = 0..embed.placement.size.columns;
+                    shown.push((&embed.placement, embed.row + u16::from(at), columns, &[]));
+                }
+            }
+            if let (0, Some(image)) = (at, &line.image) {
+                let links = &image.links[..];
+                let columns = image.columns.clone();
+                shown.push((&image.placement, image.row, columns, links));
+            }
+            for (placement, row, columns, links) in shown {
+                let image = identity_of(placement);
+                if let Some(held) = adapter.held()
+                    && !sent.contains(&image)
+                {
+                    sent.push(image);
+                    let pixels = RgbaImage::new(placement.size.width, placement.size.height);
+                    let cells = Cells {
+                        columns: placement.size.columns,
+                        rows: placement.size.rows,
+                    };
+                    let outgoing = Outgoing {
+                        image,
+                        pixels: &pixels,
+                        kind: Kind::Image(cells),
+                        effort: Effort::new(1),
+                    };
+                    held.send(&outgoing, &mut written).unwrap();
+                }
+                let row = Row {
+                    image,
+                    placement,
+                    images: &images,
+                    row,
+                    columns,
+                    frame: None,
+                    background: None,
+                    links,
+                    inset: None,
+                };
+                adapter.write_row(&row, &mut written).unwrap();
+            }
+        }
+    }
+    written
+}
+
+/// The images `seen` shows: each marker as its image's name, its row and
+/// how many cells it covers, whether it is the loading stand-in, from the
+/// top left and across.
+fn markers(seen: &Seen) -> Vec<(String, u16, usize, bool)> {
+    let mut found = Vec::new();
+    for row in &seen.rows {
+        for (at, cell) in row.cells.iter().enumerate() {
+            let Some(inside) = (cell.text.strip_prefix('⟦')).and_then(|t| t.strip_suffix('⟧'))
+            else {
+                continue;
+            };
+            let (inside, placeholder) = match inside.strip_suffix(" dimmed") {
+                Some(inside) => (inside, true),
+                None => (inside, false),
+            };
+            let (name, number) = inside.rsplit_once(" r").unwrap();
+            let covered = row.cells[at + 1..]
+                .iter()
+                .take_while(|cell| cell.text.is_empty())
+                .count();
+            found.push((
+                name.to_owned(),
+                number.parse().unwrap(),
+                1 + covered,
+                placeholder,
+            ));
+        }
+    }
+    found
+}
+
+/// The images the log of `adapter` wrote rows of: the name of each, its row,
+/// the cells it was written over and whether it is the stand-in.
+fn written(
+    adapter: &impl Recorded,
+    names: &HashMap<Identity, String>,
+) -> Vec<(String, u16, usize, bool)> {
+    (adapter.log().iter())
+        .filter_map(|call| match call {
+            Call::Row {
+                image,
+                row,
+                columns,
+                placeholder,
+                ..
+            } => Some((names[image].clone(), *row, columns.len(), *placeholder)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The names of the images of `lines` by their identities.
+fn names(lines: &[Line]) -> HashMap<Identity, String> {
+    let mut names = HashMap::new();
+    for line in lines {
+        let embeds = line.spans.iter().filter_map(|span| span.embed.as_ref());
+        let placements = (line.image.iter().map(|image| &image.placement))
+            .chain(embeds.map(|embed| &embed.placement));
+        for placement in placements {
+            names.insert(identity_of(placement), name_of(placement));
+        }
+    }
+    names
+}
+
+/// Draws `lines` through `adapter` and checks that the images it wrote rows
+/// of are the images `Seen` reads in the scene, in the same order, over the
+/// same cells.
+fn log_matches_seen(adapter: &mut impl Recorded, lines: &[Line]) {
+    let scene = scene(lines);
+    let seen = markers(&Seen::of(&scene, Line::rows));
+    assert!(!seen.is_empty(), "a scene with images");
+    draw(adapter, &scene);
+    assert_eq!(written(adapter, &names(lines)), seen);
+}
+
+#[test]
+fn the_inline_adapters_rows_are_the_images_seen_in_a_scene() {
+    for lines in [block_scene(), embeds_scene(), loading_scene()] {
+        log_matches_seen(&mut Blocks::default(), &lines);
+    }
+}
+
+#[test]
+fn the_held_adapters_rows_are_the_images_seen_in_a_scene() {
+    for lines in [block_scene(), embeds_scene(), loading_scene()] {
+        log_matches_seen(&mut Stored::default(), &lines);
+    }
+}
+
+#[test]
+fn the_scenes_name_the_cases_the_contract_carries() {
+    // A part of the columns, an image two rows tall in a line, a stand-in:
+    // the scenes above are not all block images of full width.
+    let seen = markers(&Seen::of(&scene(&embeds_scene()), Line::rows));
+    assert!(seen.contains(&("title".to_owned(), 0, 3, false)));
+    assert!(seen.contains(&("sun".to_owned(), 1, 3, false)));
+    let seen = markers(&Seen::of(&scene(&loading_scene()), Line::rows));
+    assert_eq!(seen, [("slow".to_owned(), 0, 5, true)]);
+}
+
+#[test]
+fn an_inline_adapter_has_no_held_part_and_writes_the_cells_alone() {
+    let mut adapter = Blocks::default();
+    assert_eq!(adapter.facts().model, Model::Inline);
+    assert!(!adapter.holds_images());
+    assert!(adapter.held().is_none());
+    assert_eq!(adapter.holds_images(), adapter.held().is_some());
+    assert_eq!(adapter.frame_signal(), FrameSignal::Nothing);
+    let written = draw(&mut adapter, &scene(&block_scene()));
+    assert_eq!(String::from_utf8(written).unwrap(), "▀▀▀▀▀▀▀▀");
+    assert!(
+        !adapter
+            .log()
+            .iter()
+            .any(|call| !matches!(call, Call::Row { .. }))
+    );
+}
+
+#[test]
+fn a_held_adapter_sends_an_image_once_before_the_cells_that_show_it() {
+    let mut adapter = Stored::default();
+    assert!(adapter.holds_images());
+    assert_eq!(adapter.holds_images(), adapter.held().is_some());
+    assert_eq!(adapter.facts().model, Model::Held);
+    assert_eq!(adapter.frame_signal(), FrameSignal::Answer);
+    let lines = block_scene();
+    draw(&mut adapter, &scene(&lines));
+    let fern = identity_of(&lines[1].image.as_ref().unwrap().placement);
+    let cells = Cells {
+        columns: 4,
+        rows: 2,
+    };
+    let rows = |row| Call::Row {
+        image: fern,
+        row,
+        columns: 0..4,
+        frame: None,
+        placeholder: false,
+    };
+    assert_eq!(
+        adapter.log(),
+        [Call::Send(fern, Kind::Image(cells)), rows(0), rows(1)]
+    );
+}
+
+#[test]
+fn the_identity_is_an_id_the_encoder_made_and_goes_back_to_it() {
+    let mut images = Images::new();
+    let red = RgbaImage::from_pixel(20, 20, image::Rgba([255, 0, 0, 255]));
+    images.insert("a.png", Ok(Source::Raster(red)));
+    let placement = Placement::block(ImageKey::from("a.png"), size(2, 1), Shows::Image);
+    let caps = Capabilities {
+        cell_pixels: Some((10, 20)),
+        ..Capabilities::kitty(80)
+    };
+    let id = Encoder::new()
+        .id(&placement, &images, &caps, &mut Vec::new())
+        .unwrap();
+    let identity = Identity::from(id);
+    assert_eq!(identity.value(), id.value());
+    assert_eq!(ImageId::from(identity), id);
+    // The adapter names the image to the terminal by the same number.
+    let pixels = RgbaImage::new(20, 20);
+    let outgoing = Outgoing {
+        image: identity,
+        pixels: &pixels,
+        kind: Kind::Bare,
+        effort: Effort::new(1),
+    };
+    let mut out = Vec::new();
+    Stored::default().send(&outgoing, &mut out).unwrap();
+    assert_eq!(
+        String::from_utf8(out).unwrap(),
+        format!("send {}", id.value())
+    );
+}
+
+#[test]
+fn a_frame_of_a_stream_is_a_row_written_again_inline_and_a_swap_held() {
+    let fern = placement("fern", 4, 2, Shows::Image);
+    let images = Images::new();
+    let image = identity_of(&fern);
+    let mut out = Vec::new();
+    // Inline: the rows of frame k, one frame after the other.
+    let mut blocks = Blocks::default();
+    for frame in 0..3 {
+        let row = Row {
+            image,
+            placement: &fern,
+            images: &images,
+            row: 1,
+            columns: 0..4,
+            frame: Some(frame),
+            background: None,
+            links: &[],
+            inset: None,
+        };
+        blocks.write_row(&row, &mut out).unwrap();
+    }
+    let frames: Vec<Option<u32>> = (blocks.log().iter())
+        .map(|call| match call {
+            Call::Row { frame, .. } => *frame,
+            other => panic!("{other:?}"),
+        })
+        .collect();
+    assert_eq!(frames, [Some(0), Some(1), Some(2)]);
+    // Held: the frames are sent once, and the terminal told to show them.
+    let mut stored = Stored::default();
+    let pixels = RgbaImage::new(40, 40);
+    let gap = Duration::from_millis(80);
+    let held = stored.held().unwrap();
+    let cells = Cells {
+        columns: 4,
+        rows: 2,
+    };
+    // The root of the image, widened for the frames that follow, and one of
+    // them.
+    let root = Kind::Animated {
+        cells,
+        first_gap: Duration::from_millis(120),
+    };
+    for kind in [root, Kind::Frame { gap }] {
+        let outgoing = Outgoing {
+            image,
+            pixels: &pixels,
+            kind,
+            effort: Effort::new(1),
+        };
+        held.send(&outgoing, &mut out).unwrap();
+    }
+    held.control(image, Play::Replay(NonZeroU32::new(2)), &mut out)
+        .unwrap();
+    held.control(image, Play::Stop, &mut out).unwrap();
+    held.control(image, Play::Show(1), &mut out).unwrap();
+    assert_eq!(
+        stored.log(),
+        [
+            Call::Send(image, root),
+            Call::Send(image, Kind::Frame { gap }),
+            Call::Control(image, Play::Replay(NonZeroU32::new(2))),
+            Call::Control(image, Play::Stop),
+            Call::Control(image, Play::Show(1)),
+        ]
+    );
+}
+
+#[test]
+fn a_replaced_image_is_gone_at_once_or_once_the_check_is_answered() {
+    let (old, new) = (Identity::new(7), Identity::new(8));
+    let pixels = RgbaImage::new(4, 4);
+    let outgoing = Outgoing {
+        image: new,
+        pixels: &pixels,
+        kind: Kind::Image(Cells {
+            columns: 1,
+            rows: 1,
+        }),
+        effort: Effort::new(1),
+    };
+    for (late, replaced, wrote) in [
+        (false, Replaced::Gone, "send 8delete 7"),
+        (true, Replaced::OnceAnswered, "send 8"),
+    ] {
+        let mut adapter = Stored {
+            late,
+            ..Stored::default()
+        };
+        let mut out = Vec::new();
+        let result = adapter.held().unwrap().replace(old, &outgoing, &mut out);
+        assert_eq!(result.unwrap(), replaced);
+        assert_eq!(String::from_utf8(out).unwrap(), wrote);
+        assert_eq!(adapter.log(), [Call::Replace(old, new)]);
+    }
+}
+
+#[test]
+fn a_check_is_asked_and_its_answer_read() {
+    let mut adapter = Stored::default();
+    let image = Identity::new(12);
+    let cells = Cells {
+        columns: 3,
+        rows: 1,
+    };
+    let mut out = Vec::new();
+    let held = adapter.held().unwrap();
+    held.check(image, cells, &mut out).unwrap();
+    held.delete(image, &mut out).unwrap();
+    held.nudge(&mut out).unwrap();
+    assert_eq!(String::from_utf8(out).unwrap(), "check 12delete 12nudge");
+    assert_eq!(
+        held.read_answer(b"held 12"),
+        Some(Answer { image, held: true })
+    );
+    assert_eq!(
+        held.read_answer(b"lost 12"),
+        Some(Answer { image, held: false })
+    );
+    assert_eq!(held.read_answer(b"something else"), None);
+    assert_eq!(
+        adapter.log(),
+        [Call::Check(image, cells), Call::Delete(image), Call::Nudge]
+    );
+}
+
+#[test]
+fn what_is_placed_is_placed_only_by_an_adapter_that_says_it_can() {
+    let placing = Placing {
+        image: Identity::new(3),
+        down: 4,
+    };
+    let mut out = Vec::new();
+    let mut stored = Stored::default();
+    assert!(stored.facts().places);
+    stored.held().unwrap().place(placing, &mut out).unwrap();
+    assert_eq!(stored.log(), [Call::Place(placing)]);
+    let mut bare = Bare;
+    assert_eq!(bare.holds_images(), bare.held().is_some());
+    assert!(!bare.facts().places);
+    let error = bare.held().unwrap().place(placing, &mut out).unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::Unsupported);
+}
+
+#[test]
+fn the_cache_is_released_through_either_model() {
+    let mut blocks = Blocks::default();
+    blocks.release_unused();
+    blocks.release_all();
+    let mut stored = Stored::default();
+    stored.release_unused();
+    stored.release_all();
+    for log in [blocks.log(), stored.log()] {
+        assert_eq!(log, [Call::ReleaseUnused, Call::ReleaseAll]);
+    }
+}
+
+#[test]
+fn the_adapters_write_no_escape_sequence() {
+    // The test adapters stand for no protocol, so the guard of the
+    // sequences has nothing of theirs to find.
+    for adapter in [
+        &mut Blocks::default() as &mut dyn Adapter,
+        &mut Stored::default(),
+    ] {
+        let written = draw(adapter, &scene(&embeds_scene()));
+        assert!(!written.contains(&0x1b));
+    }
+}
