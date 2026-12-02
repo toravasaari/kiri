@@ -1,6 +1,6 @@
 ---
 source: src/pager/tests/animations.rs
-expression: "pieces.join(\"\\n\")"
+expression: "[drawn.join(\"\\n\"), deletes.join(\"\\n\")].join(\"\\n\")"
 ---
 ESC[?2026h
 ESC_Ga=T,U=1,q=2,f=32,o=z,i=3988264103,s=60,v=20,c=6,r=1,m=0;…
@@ -86,9 +86,6 @@ ESC[?2026h
 ESC[?2026l
 ESC[?2026h
 ESC[?2026l
-ESC_Ga=d,d=I,i=3988264103,q=2
-ESC\\
-ESC_Ga=d,d=I,i=585323212,q=2
-ESC\\
-ESC_Ga=d,d=I,i=2779017540,q=2
-ESC\\
+ESC_Ga=d,d=I,i=2779017540,q=2ESC\\
+ESC_Ga=d,d=I,i=3988264103,q=2ESC\\
+ESC_Ga=d,d=I,i=585323212,q=2ESC\\
