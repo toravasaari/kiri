@@ -1,0 +1,94 @@
+---
+source: src/pager/tests/animations.rs
+expression: "pieces.join(\"\\n\")"
+---
+ESC[?2026h
+ESC_Ga=T,U=1,q=2,f=32,o=z,i=3988264103,s=60,v=20,c=6,r=1,m=0;…
+ESC\\
+ESC[H
+ESC[2J
+ESC[1;1H  
+ESC[38;2;184;20;167m\u{10eeee}\u{305}\u{305}\u{2df8}\u{10eeee}\u{305}\u{30d}\u{2df8}
+ESC]8;;https://example.org/
+ESC\\\u{10eeee}\u{305}\u{30e}\u{2df8}\u{10eeee}\u{305}\u{310}\u{2df8}
+ESC]8;;
+ESC\\\u{10eeee}\u{305}\u{312}\u{2df8}\u{10eeee}\u{305}\u{33d}\u{2df8}
+ESC[39m
+ESC[10;1H
+ESC[0;1m kiri 
+ESC[0;7m notes.md          100%   
+ESC[0;1;7mM
+ESC[0;7m reading   
+ESC[0;1;7m?
+ESC[0;7m help   
+ESC[0;1;7mq
+ESC[0;7m quit 
+ESC[0m
+ESC[?2026l
+ESC[?2026h
+ESC_Ga=T,U=1,q=2,f=32,o=z,i=585323212,s=60,v=20,c=6,r=1,m=0;…
+ESC\\
+ESC[1;1H
+ESC[2K
+ESC[10;1H
+ESC[2K
+ESC[1;1H  
+ESC[38;2;227;82;204m\u{10eeee}\u{305}\u{305}\u{487}\u{10eeee}\u{305}\u{30d}\u{487}
+ESC]8;;https://example.org/
+ESC\\\u{10eeee}\u{305}\u{30e}\u{487}\u{10eeee}\u{305}\u{310}\u{487}
+ESC]8;;
+ESC\\\u{10eeee}\u{305}\u{312}\u{487}\u{10eeee}\u{305}\u{33d}\u{487}
+ESC[39m
+ESC[10;1H
+ESC[0;1m kiri 
+ESC[0;7m  https://example.org/               100%   
+ESC[0;1;7mM
+ESC[0;7m reading 
+ESC[0m
+ESC[?2026l
+ESC[?2026h
+ESC_Ga=T,U=1,q=2,f=32,o=z,i=2779017540,s=30,v=20,c=3,r=1,m=0;…
+ESC\\
+ESC_Ga=f,q=2,f=32,o=z,i=2779017540,s=30,v=20,z=1000,m=0;…
+ESC\\
+ESC_Ga=f,q=2,f=32,o=z,i=2779017540,s=30,v=20,z=1000,m=0;…
+ESC\\
+ESC_Ga=a,q=2,i=2779017540,r=1,z=1000
+ESC\\
+ESC[1;1H
+ESC[2K
+ESC[10;1H
+ESC[2K
+ESC[1;1H  
+ESC[38;2;227;82;204m\u{10eeee}\u{305}\u{305}\u{487}
+ESC[39m
+ESC[38;2;164;113;68m\u{10eeee}\u{305}\u{305}\u{1dc1}
+ESC]8;;https://example.org/
+ESC\\\u{10eeee}\u{305}\u{30d}\u{1dc1}\u{10eeee}\u{305}\u{30e}\u{1dc1}
+ESC]8;;
+ESC\\
+ESC[39m
+ESC[38;2;227;82;204m\u{10eeee}\u{305}\u{312}\u{487}\u{10eeee}\u{305}\u{33d}\u{487}
+ESC[39m
+ESC[10;1H
+ESC[0;1m kiri 
+ESC[0;7m  https:…e.org/ playing   100% 
+ESC[0;1m ▶ an animation   ──── 
+ESC[0m
+ESC[?2026l
+ESC_Ga=a,q=2,i=2779017540,c=1,s=3,v=4
+ESC\\
+ESC_Ga=p,U=1,i=585323212,p=1263096393,c=6,r=1
+ESC\\
+ESC_Ga=d,d=i,i=585323212,p=1263096393,q=2
+ESC\\
+ESC[?2026h
+ESC[?2026l
+ESC[?2026h
+ESC[?2026l
+ESC_Ga=d,d=I,i=3988264103,q=2
+ESC\\
+ESC_Ga=d,d=I,i=585323212,q=2
+ESC\\
+ESC_Ga=d,d=I,i=2779017540,q=2
+ESC\\

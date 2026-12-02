@@ -1053,3 +1053,20 @@ fn a_scroll_on_kitty_moves_image_rows_and_sends_only_the_new_ones() {
     // The image that scrolled in is sent; the image 1 that moved is not.
     assert_eq!(frames[1].matches("a=T").count(), 1, "{:?}", frames[1]);
 }
+
+/// `out` with each escape sequence on a line of its own, its ESC shown
+/// as `ESC`, and other control and placeholder characters escaped.
+fn escaped(out: &str) -> String {
+    (out.split('\x1b'))
+        .filter(|piece| !piece.is_empty())
+        .map(|piece| format!("ESC{}", piece.escape_debug()))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+#[test]
+fn the_bytes_of_a_shade_placed_changed_and_taken_away() {
+    let kitty = with_cells(Capabilities::kitty(20));
+    let frames = shaded(&kitty, (20, 6), &[&AREAS, &AREAS[..1], &[]]);
+    insta::assert_snapshot!(escaped(&frames.join("\n---\n")));
+}
