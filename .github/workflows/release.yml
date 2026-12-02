@@ -42,7 +42,7 @@ jobs:
           tool: cargo-nextest
       - run: make check
 
-  # Static musl binaries, each built on a machine of its own architecture.
+  # Static musl binaries for Linux and a native binary for macOS, each built on a machine of its own architecture.
   build:
     needs: verify
     strategy:
@@ -52,12 +52,18 @@ jobs:
             runner: ubuntu-latest
           - target: aarch64-unknown-linux-musl
             runner: ubuntu-24.04-arm
+          - target: aarch64-apple-darwin
+            runner: macos-latest
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v7
       - run: rustup show
       - run: rustup target add ${{ matrix.target }}
-      - run: sudo apt-get update && sudo apt-get install -y musl-tools
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+      # package-release.sh needs GNU tar, which macOS calls gtar.
+      - if: runner.os == 'macOS'
+        run: brew install gnu-tar
       - uses: Swatinem/rust-cache@v2
         with:
           key: ${{ matrix.target }}

@@ -9,6 +9,7 @@ kiri stays at 0.x until its command line settles.
 
 ### Added
 
+- Release binaries for macOS on Apple silicon (arm64).
 - Definition lists: a term with its definitions below it, as in Markdown
   Extra and Pandoc, and from HTML `<dl>`.
 - A followed document shows a picture again at once when its file changes

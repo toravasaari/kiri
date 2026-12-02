@@ -11,7 +11,8 @@
 #
 # The archive is named after the package, not the binary, so that
 # cargo-binstall finds it (see [package.metadata.binstall] in Cargo.toml).
-# It is made with GNU tar, so the same files give the same archive.
+# It is made with GNU tar, so the same files give the same archive; on macOS
+# that is `gtar` (brew install gnu-tar), since the system's tar is BSD's.
 
 set -euo pipefail
 
@@ -38,13 +39,21 @@ cp "$notices" "$out/$name/THIRD-PARTY-NOTICES.md"
 cp LICENSE README.md "$out/$name/"
 
 # The time of the commit, so that the archive does not depend on the day.
+tar=tar
+command -v gtar > /dev/null && tar=gtar
+if command -v sha256sum > /dev/null; then
+    sha256=(sha256sum)
+else
+    sha256=(shasum -a 256)
+fi
+
 epoch=$(git log -1 --format=%ct 2> /dev/null || date +%s)
 
 (
     cd "$out"
-    tar --sort=name --owner=0 --group=0 --numeric-owner --mtime="@$epoch" \
+    "$tar" --sort=name --owner=0 --group=0 --numeric-owner --mtime="@$epoch" \
         -cf - "$name" | gzip -9n > "$name.tar.gz"
-    sha256sum "$name.tar.gz" > "$name.tar.gz.sha256"
+    "${sha256[@]}" "$name.tar.gz" > "$name.tar.gz.sha256"
 )
 
 echo "package-release: $out/$name.tar.gz"
