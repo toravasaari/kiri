@@ -35,6 +35,7 @@
 //! sixel one in `sixel/`, when they move to it.
 
 use std::io::{self, Write};
+use std::num::NonZeroU32;
 use std::ops::Range;
 use std::time::Duration;
 
@@ -55,8 +56,9 @@ mod tests;
 /// image to the terminal by it, and one of the Inline model keys its cache
 /// by it.
 ///
-/// It is made as kiri makes ids today, by `kitty::graphics::ImageId::new`;
-/// this type only carries it, so no id changes.
+/// It is made as kiri makes ids today, from the pixels as they are sent, by
+/// `kitty::graphics::ImageId::new`, or by `ImageId::of` for an image sent
+/// with frames; this type only carries it, so no id changes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct Identity(u32);
 
@@ -173,9 +175,10 @@ pub trait Adapter {
 
     /// Writes the cells of one row of an image or of one frame to `out`, as
     /// the writer lays them in the row of the screen: block characters,
-    /// sixels or placeholders, with the links over them. What the terminal
-    /// keeps goes to it through [`Held::send`] first, in a buffer of its
-    /// own, so that it comes right before the row's cells.
+    /// sixels or placeholders, with the links over them. The writer calls
+    /// [`Held::send`] first, into a buffer of its own, for an image the
+    /// terminal does not hold, and then this, so that what the terminal
+    /// keeps comes right before the row's cells.
     fn write_row(&mut self, row: &Row<'_>, out: &mut dyn Write) -> io::Result<()>;
 
     /// Lets go of what the adapter caches for the images that the frame just
@@ -186,7 +189,9 @@ pub trait Adapter {
     fn release_all(&mut self);
 
     /// The held part, for an adapter of the Held model, and `None` for any
-    /// other. Whoever draws asks once and keeps the answer.
+    /// other. Whoever draws asks once and keeps the answer. It is `Some`
+    /// exactly when [`Adapter::holds_images`] is true: the two must agree,
+    /// or images are never sent, or sent to nothing.
     fn held(&mut self) -> Option<&mut dyn Held> {
         None
     }
@@ -208,6 +213,11 @@ pub enum Kind {
     /// An image with a virtual placement over `cells`, which the cells of
     /// the rows then show.
     Image(Cells),
+    /// The root of an image whose frames follow: like `Image`, but the
+    /// terminal is to widen it to four bytes a pixel as it gets frames, and
+    /// the first frame stays for `first_gap` before the one after it. The
+    /// frames follow as `Frame`.
+    Animated { cells: Cells, first_gap: Duration },
     /// The next frame of an animation, shown for `gap` before the one after
     /// it. The frame is as large as the image.
     Frame { gap: Duration },
@@ -249,8 +259,8 @@ pub enum Play {
     /// Stay on the frame it is on.
     Stop,
     /// Play from the first frame, until it has played this many times in
-    /// all, or without end for `None`.
-    Replay(Option<u32>),
+    /// all (at least one), or without end for `None`.
+    Replay(Option<NonZeroU32>),
     /// Show this frame, counting from 1, and stay on it.
     Show(u32),
 }

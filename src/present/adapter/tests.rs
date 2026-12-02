@@ -4,14 +4,17 @@
 //! and each one's log of rows matches what `Seen` reads of a scene.
 
 use std::collections::HashMap;
+use std::num::NonZeroU32;
 use std::rc::Rc;
 
 use super::*;
+use crate::present::encoder::Encoder;
 use crate::present::kitty::graphics::{self, ImageId};
 use crate::present::scene::{Area, Scene, Surface, flatten};
 use crate::present::seen::Seen;
-use crate::typeset::images::ImageKey;
+use crate::typeset::caps::Capabilities;
 use crate::typeset::images::size::{Shows, Size};
+use crate::typeset::images::{ImageKey, Source};
 use crate::typeset::style::{Embed, Line, Span, Style};
 
 /// What an adapter was asked to do, as the encoder and the writer ask it.
@@ -290,7 +293,10 @@ fn name_of(placement: &Placement) -> String {
         .to_owned()
 }
 
-/// The identity of an image as kiri makes ids today.
+/// A stand-in for the identity of an image: it makes the id with the call
+/// that kiri makes ids with, `ImageId::new`, but from the image's name where
+/// kiri hashes its scaled pixels (see `the_identity_is_an_id_the_encoder_made`
+/// for a real one). It gives each image of a scene a stable id of its own.
 fn identity_of(placement: &Placement) -> Identity {
     let size = placement.size;
     let cells = graphics::Cells {
@@ -520,6 +526,7 @@ fn an_inline_adapter_has_no_held_part_and_writes_the_cells_alone() {
     assert_eq!(adapter.facts().model, Model::Inline);
     assert!(!adapter.holds_images());
     assert!(adapter.held().is_none());
+    assert_eq!(adapter.holds_images(), adapter.held().is_some());
     assert_eq!(adapter.frame_signal(), FrameSignal::Nothing);
     let written = draw(&mut adapter, &scene(&block_scene()));
     assert_eq!(String::from_utf8(written).unwrap(), "▀▀▀▀▀▀▀▀");
@@ -535,6 +542,7 @@ fn an_inline_adapter_has_no_held_part_and_writes_the_cells_alone() {
 fn a_held_adapter_sends_an_image_once_before_the_cells_that_show_it() {
     let mut adapter = Stored::default();
     assert!(adapter.holds_images());
+    assert_eq!(adapter.holds_images(), adapter.held().is_some());
     assert_eq!(adapter.facts().model, Model::Held);
     assert_eq!(adapter.frame_signal(), FrameSignal::Answer);
     let lines = block_scene();
@@ -558,18 +566,34 @@ fn a_held_adapter_sends_an_image_once_before_the_cells_that_show_it() {
 }
 
 #[test]
-fn the_identity_is_the_id_kiri_makes_and_goes_back_to_it() {
-    let cells = graphics::Cells {
-        columns: 4,
-        rows: 2,
+fn the_identity_is_an_id_the_encoder_made_and_goes_back_to_it() {
+    let mut images = Images::new();
+    let red = RgbaImage::from_pixel(20, 20, image::Rgba([255, 0, 0, 255]));
+    images.insert("a.png", Ok(Source::Raster(red)));
+    let placement = Placement::block(ImageKey::from("a.png"), size(2, 1), Shows::Image);
+    let caps = Capabilities {
+        cell_pixels: Some((10, 20)),
+        ..Capabilities::kitty(80)
     };
-    let id = ImageId::new(b"fern", 40, 40, cells, None);
+    let id = Encoder::new()
+        .id(&placement, &images, &caps, &mut Vec::new())
+        .unwrap();
     let identity = Identity::from(id);
     assert_eq!(identity.value(), id.value());
     assert_eq!(ImageId::from(identity), id);
+    // The adapter names the image to the terminal by the same number.
+    let pixels = RgbaImage::new(20, 20);
+    let outgoing = Outgoing {
+        image: identity,
+        pixels: &pixels,
+        kind: Kind::Bare,
+        effort: Effort::new(1),
+    };
+    let mut out = Vec::new();
+    Stored::default().send(&outgoing, &mut out).unwrap();
     assert_eq!(
-        identity_of(&placement("fern", 4, 2, Shows::Image)).value(),
-        { ImageId::new(b"fern", 40, 40, cells, None).value() }
+        String::from_utf8(out).unwrap(),
+        format!("send {}", id.value())
     );
 }
 
@@ -607,13 +631,17 @@ fn a_frame_of_a_stream_is_a_row_written_again_inline_and_a_swap_held() {
     let pixels = RgbaImage::new(40, 40);
     let gap = Duration::from_millis(80);
     let held = stored.held().unwrap();
-    for kind in [
-        Kind::Image(Cells {
-            columns: 4,
-            rows: 2,
-        }),
-        Kind::Frame { gap },
-    ] {
+    let cells = Cells {
+        columns: 4,
+        rows: 2,
+    };
+    // The root of the image, widened for the frames that follow, and one of
+    // them.
+    let root = Kind::Animated {
+        cells,
+        first_gap: Duration::from_millis(120),
+    };
+    for kind in [root, Kind::Frame { gap }] {
         let outgoing = Outgoing {
             image,
             pixels: &pixels,
@@ -622,17 +650,20 @@ fn a_frame_of_a_stream_is_a_row_written_again_inline_and_a_swap_held() {
         };
         held.send(&outgoing, &mut out).unwrap();
     }
-    held.control(image, Play::Replay(Some(2)), &mut out)
+    held.control(image, Play::Replay(NonZeroU32::new(2)), &mut out)
         .unwrap();
     held.control(image, Play::Stop, &mut out).unwrap();
+    held.control(image, Play::Show(1), &mut out).unwrap();
     assert_eq!(
-        stored.log()[2..],
+        stored.log(),
         [
-            Call::Control(image, Play::Replay(Some(2))),
-            Call::Control(image, Play::Stop)
+            Call::Send(image, root),
+            Call::Send(image, Kind::Frame { gap }),
+            Call::Control(image, Play::Replay(NonZeroU32::new(2))),
+            Call::Control(image, Play::Stop),
+            Call::Control(image, Play::Show(1)),
         ]
     );
-    assert_eq!(stored.log()[1], Call::Send(image, Kind::Frame { gap }));
 }
 
 #[test]
@@ -705,6 +736,7 @@ fn what_is_placed_is_placed_only_by_an_adapter_that_says_it_can() {
     stored.held().unwrap().place(placing, &mut out).unwrap();
     assert_eq!(stored.log(), [Call::Place(placing)]);
     let mut bare = Bare;
+    assert_eq!(bare.holds_images(), bare.held().is_some());
     assert!(!bare.facts().places);
     let error = bare.held().unwrap().place(placing, &mut out).unwrap_err();
     assert_eq!(error.kind(), io::ErrorKind::Unsupported);
