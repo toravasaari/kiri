@@ -19,6 +19,7 @@ kiri stays at 0.x until its command line settles.
 
 ### Fixed
 
+- Long headings and paragraphs at a fractional size wrap much faster.
 - Files that end their lines with a lone `\r` show their front matter.
 - Reloading shows a picture whose size changed but whose time did not.
 
