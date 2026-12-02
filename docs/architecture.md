@@ -863,7 +863,7 @@ placeholders, sixel where it lists 4, and kitty without placeholders where it
 answers only the graphics query. Sixel is drawn wherever it is chosen, on any
 terminal whose attributes list 4, and with `--mode sixel` where they do not.
 Behind tmux it is named but not drawn, as what tmux does with a sixel has not
-been measured, so its images stay alt text (`Capabilities::is_sixel`).
+been measured, so its images stay alt text (`Capabilities::draws_sixel`).
 `--doctor` lists the protocols found.
 
 The limits of sixel, XTSMGRAPHICS, are asked in a second round, only when the

@@ -433,7 +433,7 @@ fn run_of(writer: &Writer, can_reload: bool, started: Instant, inputs: &Inputs) 
     Run {
         can_reload,
         tmux: writer.through_tmux(),
-        sixel: writer.sixel(),
+        sixel: writer.draws_sixel(),
         started,
         draws_images: inputs.caps.draws_images(),
     }
@@ -478,7 +478,7 @@ impl<T: Terminal> Tools<'_, '_, '_, T> {
                         self.source.loads.halt();
                         self.presenter.close(self.terminal)?;
                         self.encoder
-                            .close(self.terminal, self.inputs.caps.is_sixel())?;
+                            .close(self.terminal, self.inputs.caps.holds_images())?;
                         self.terminal.flush()?;
                         closed.quit = true;
                         return Ok(closed);

@@ -69,7 +69,7 @@ fn sixel_behind_tmux_is_named_but_draws_nothing() {
     assert!(caps.cell_pixels.is_some());
     assert!(caps.tmux_passthrough);
     assert!(!caps.draws_images());
-    assert!(!caps.is_sixel());
+    assert!(!caps.draws_sixel());
 }
 
 #[test]
@@ -1047,7 +1047,7 @@ fn detection_reads_the_limits_of_sixel_and_draws_it() {
     assert_eq!(sixel.terminal.as_deref(), Some("XTerm(407)"));
     assert_eq!((sixel.max_width, sixel.registers), (1000, 256));
     assert!(caps.draws_images());
-    assert!(caps.is_sixel());
+    assert!(caps.draws_sixel());
     assert_eq!(caps.max_image_cells(), u16::MAX);
     assert_eq!(caps.cell_pixels, Some((12, 23)));
 }

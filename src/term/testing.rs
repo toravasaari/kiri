@@ -558,7 +558,7 @@ mod tests {
         assert_eq!(sixel.terminal.as_deref(), Some("XTerm(407)"));
         assert_eq!((sixel.max_width, sixel.registers), (1000, 256));
         assert!(caps.draws_images());
-        assert!(caps.is_sixel());
+        assert!(caps.draws_sixel());
         assert!(!caps.text_sizing);
         assert!(caps.truecolor);
         assert_eq!(caps.cell_pixels, Some((12, 23)));
@@ -598,6 +598,6 @@ mod tests {
         assert_eq!(caps.graphics.name(), "sixel");
         assert!(caps.tmux_passthrough);
         assert!(!caps.draws_images());
-        assert!(!caps.is_sixel());
+        assert!(!caps.draws_sixel());
     }
 }

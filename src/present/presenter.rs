@@ -300,7 +300,7 @@ impl Presenter {
                 // Row by row where no scaled text overlaps the rows: a
                 // sixel is a row of its own, and the terminal then shows each
                 // row anew as soon as it is written.
-                let by_row = writer.sixel() && !flat.rows().any(|(_, _, row)| row.scaled);
+                let by_row = writer.draws_sixel() && !flat.rows().any(|(_, _, row)| row.scaled);
                 write_changed(&rendered, &places, &dirty, by_row, writer, out)?;
             }
         }
