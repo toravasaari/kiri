@@ -2347,10 +2347,11 @@ fn close_through_tmux_deletes_an_image_not_yet_answered_for() {
 }
 
 #[test]
-fn close_on_sixel_forgets_what_it_held_and_writes_nothing() {
-    // The writer asks the encoder only where the terminal holds images;
-    // on sixel the ids are only what was sent before, and `close` writes
-    // no delete for them.
+fn close_with_sixel_true_writes_nothing_and_forgets_what_it_held() {
+    // The images here went by kitty's path: `Encoder::id` sends kitty
+    // bytes whatever the caps say (see the ledger doubt on it). What this
+    // pins is only the `sixel` argument of `close`: with it, nothing is
+    // deleted and the ledger is drained, so a later close writes nothing.
     let (mut images, placement) = red();
     let caps = caps();
     let mut encoder = Encoder::new();
@@ -2358,5 +2359,8 @@ fn close_on_sixel_forgets_what_it_held_and_writes_nothing() {
     assert!(!sent.is_empty());
     let mut out = Vec::new();
     encoder.close(&mut out, true).unwrap();
+    assert!(out.is_empty(), "{out:?}");
+    assert_eq!(encoder.image_bytes(), 0);
+    encoder.close(&mut out, false).unwrap();
     assert!(out.is_empty(), "{out:?}");
 }
