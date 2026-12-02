@@ -1024,7 +1024,7 @@ fn through_tmux() -> Capabilities {
 }
 
 #[test]
-fn what_is_sent_is_compressed_at_the_level_the_capabilities_say() {
+fn what_is_sent_is_compressed_at_the_level_the_sending_half_says() {
     let mut images = Images::new();
     let picture = RgbaImage::from_fn(200, 40, |x, y| {
         let (column, row) = (x / 6, y / 5);
