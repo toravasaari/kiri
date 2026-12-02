@@ -18,6 +18,7 @@ use crate::images::{ImageError, ImageKey, Loads, Source, Stamps};
 use crate::load::jobs::Job;
 use crate::load::watch::SourceFiles;
 use crate::pager::{Options, run};
+use crate::present::adapter::Sending;
 use crate::session::plan::{self, Route};
 use crate::session::settings::{Follow, FollowJump, SearchCase};
 use crate::session::sources::{Session, SourceFile};
@@ -593,6 +594,7 @@ impl Sim {
                     .map(|key| Job::file(key))
                     .collect()
             })),
+            sending: sending_of(&caps),
             ..Options::new(SearchCase::Smart)
         };
         // A lone file gets its path from `read_from`. `came_from`, which
@@ -624,5 +626,14 @@ impl Sim {
         let platform = SimPlatform::new(&world, caps, None);
         close(&platform, screen, &mut loads);
         world.ran(asked.get(), None)
+    }
+}
+
+/// What the pager sends on a terminal with `caps`: the animations that they
+/// say the terminal plays, as the profile of a real run says.
+fn sending_of(caps: &Capabilities) -> Sending {
+    Sending {
+        playback: caps.playback(),
+        ..Sending::default()
     }
 }
