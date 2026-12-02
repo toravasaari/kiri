@@ -58,45 +58,32 @@ fn tail_width(last: &Span, packer: Option<&Packer>) -> usize {
 
 /// A run of spans that merge into one, measured as they are added.
 struct Run {
-    style: Style,
-    /// The cells of an image, which no text joins.
-    image: Option<usize>,
+    /// The span the run starts with, without its text: the style the run
+    /// merges spans in, and the image, which no text joins.
+    head: Span,
     /// The text, unless it is packed.
     text: String,
     packer: Option<Packer>,
 }
 
 impl Run {
-    /// The run of the last span of a line, `last`, with its `packer`.
-    fn of_last(last: &Span, packer: Option<Packer>) -> Self {
-        let text = match packer {
-            Some(_) => String::new(),
-            None => last.text.clone(),
-        };
-        Self {
-            style: last.style.clone(),
-            image: last.embed.as_ref().map(|_| span_width(last)),
-            text,
-            packer,
-        }
-    }
-
-    fn new(span: &Span) -> Self {
-        let packer = packer_of(span);
+    /// The run that starts with `span`. `packer` is the packing of its
+    /// text, when it is packed: the one a line keeps for its last span, or
+    /// `packer_of(span)`.
+    fn new(span: &Span, packer: Option<Packer>) -> Self {
         let text = match packer {
             Some(_) => String::new(),
             None => span.text.clone(),
         };
         Self {
-            style: span.style.clone(),
-            image: span.embed.as_ref().map(|_| span_width(span)),
+            head: span.part(0..0),
             text,
             packer,
         }
     }
 
     fn takes(&self, span: &Span) -> bool {
-        self.image.is_none() && span.embed.is_none() && self.style == span.style
+        merges(&self.head, span)
     }
 
     fn push(&mut self, span: &Span) {
@@ -107,10 +94,10 @@ impl Run {
     }
 
     fn width(&self) -> usize {
-        match (&self.packer, self.image) {
-            (_, Some(columns)) => columns,
-            (Some(packer), None) => usize::from(self.style.size.scale()) * packer.cells(),
-            (None, None) => self.style.size.width(&self.text),
+        match (&self.packer, &self.head.embed) {
+            (_, Some(_)) => span_width(&self.head),
+            (Some(packer), None) => usize::from(self.head.style.size.scale()) * packer.cells(),
+            (None, None) => self.head.style.size.width(&self.text),
         }
     }
 }
@@ -133,13 +120,13 @@ fn measure(
     let mark: Option<Mark> = packer.as_ref().map(Packer::mark);
     // Text is only ever merged into the last span, whose packing the first
     // run goes on from.
-    let mut run = last.map(|span| Run::of_last(span, packer.take()));
+    let mut run = last.map(|span| Run::new(span, packer.take()));
     let (mut after, mut first) = (0, last.is_some());
     for span in spans() {
         match &mut run {
             Some(run) if run.takes(span) => run.push(span),
             _ => {
-                if let Some(done) = run.replace(Run::new(span)) {
+                if let Some(done) = run.replace(Run::new(span, packer_of(span))) {
                     after += done.width();
                     if std::mem::take(&mut first) {
                         *packer = done.packer;
