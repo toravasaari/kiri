@@ -161,12 +161,29 @@ fn sized_span() -> impl Strategy<Value = Span> {
     })
 }
 
+/// The cells `line` takes with `gap` and then `word` appended, measured as
+/// the wrapper did before it kept the packing of the last span: the last
+/// span is cloned, the spans are merged into it, and the whole is measured
+/// afresh. It is the reference of `Open::width_after` and `width_after`.
+fn width_after_by_cloning(line: &[Span], used: usize, gap: &[Span], word: &[Span]) -> usize {
+    if (gap.iter().chain(word)).all(|span| span.style.size.fraction().is_none()) {
+        return used + width(gap) + width(word);
+    }
+    let mut tail: Vec<Span> = line.last().cloned().into_iter().collect();
+    let before = width(&tail);
+    for span in gap.iter().chain(word) {
+        push_span(&mut tail, span.clone());
+    }
+    used + width(&tail) - before
+}
+
 proptest! {
     #![proptest_config(props_config())]
 
     /// A line that keeps the packing of its last span measures what is
-    /// appended to it as a line measured afresh does, whatever was
-    /// appended before, and leaves its packing as it was.
+    /// appended to it as the reference does, which clones the last span and
+    /// measures it afresh, whatever was appended before, and leaves its
+    /// packing as it was.
     #[test]
     fn an_open_line_measures_as_the_spans_of_the_line_do(
         spans in proptest::collection::vec(sized_span(), 0..10),
@@ -176,15 +193,11 @@ proptest! {
         let mut open = Open::default();
         for span in spans {
             let (used, fresh) = (width(&open.spans), open.spans.clone());
-            prop_assert_eq!(
-                open.width_after(used, &gap, &word),
-                width_after(&fresh, used, &gap, &word),
-            );
+            let expected = width_after_by_cloning(&fresh, used, &gap, &word);
+            prop_assert_eq!(open.width_after(used, &gap, &word), expected);
+            prop_assert_eq!(width_after(&fresh, used, &gap, &word), expected);
             // Asking again gives the same: the packing was left alone.
-            prop_assert_eq!(
-                open.width_after(used, &gap, &word),
-                width_after(&fresh, used, &gap, &word),
-            );
+            prop_assert_eq!(open.width_after(used, &gap, &word), expected);
             open.push(span);
             prop_assert_eq!(open.width_after(width(&open.spans), &[], &[]), width(&open.spans));
         }
