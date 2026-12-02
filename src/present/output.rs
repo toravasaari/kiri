@@ -116,7 +116,7 @@ pub fn write(
         // sixel, which leaves a blank row. A newline and a step up first
         // scroll the screen if the cursor is on its last row, and leave it
         // on its row if not.
-        let sixel = writer.sixel()
+        let sixel = writer.draws_sixel()
             && (line.image.is_some() || line.spans.iter().any(|s| s.embed.is_some()));
         for row in 0..writer.rows(line) {
             if sixel {
@@ -587,7 +587,7 @@ impl Writer<'_> {
             (self.encoder).page(&placement.key, page, overlay.as_ref());
         }
         let (images, caps) = (self.images, self.caps);
-        if self.sixel() {
+        if self.draws_sixel() {
             let under = self.shown(*background);
             let tiles = (self.encoder).sixel_row(placement, *row, columns, under, images, caps)?;
             return Ok(Drawn::Sixel(tiles));
@@ -757,7 +757,7 @@ impl Writer<'_> {
             ..Style::default()
         });
         let columns = embed.placement.size.columns;
-        if self.sixel() {
+        if self.draws_sixel() {
             // The sixel is drawn over blank cells in the style of the span.
             transition(current, &plain, self.caps, out)?;
             let under = self.shown(span.style.bg);
@@ -929,9 +929,10 @@ impl Writer<'_> {
         self.caps.holds_images()
     }
 
-    /// Whether images are drawn as sixels.
-    pub fn sixel(&self) -> bool {
-        self.caps.is_sixel()
+    /// Whether the graphics are drawn as sixels: see
+    /// [`Capabilities::draws_sixel`].
+    pub fn draws_sixel(&self) -> bool {
+        self.caps.draws_sixel()
     }
 
     /// The colour the cells of a row show under its image: `under`, the

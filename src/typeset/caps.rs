@@ -273,21 +273,16 @@ impl Capabilities {
     /// image is sent once, placed by its id and deleted by it. Sixel holds
     /// none, as its pixels are written into each row when the row is drawn.
     /// This is the negation of [`Capabilities::draws_sixel`], so behind
-    /// tmux, where no sixel is drawn, it answers true, as it did when the
-    /// guards asked `is_sixel`.
+    /// tmux, where no sixel is drawn, it answers true.
     pub fn holds_images(&self) -> bool {
         !self.draws_sixel()
     }
 
-    /// Whether images are drawn as sixels. Behind tmux they are not: what
-    /// tmux does with a sixel has not been measured, so the sixel paths stay
-    /// off and the images show their alt text.
-    pub fn is_sixel(&self) -> bool {
-        self.draws_sixel()
-    }
-
-    /// Whether the graphics are sixel and may be written to the terminal.
-    fn draws_sixel(&self) -> bool {
+    /// Whether the graphics are drawn as sixels and may be written to the
+    /// terminal. Behind tmux they are not: what tmux does with a sixel has
+    /// not been measured, so the sixel paths stay off and the images show
+    /// their alt text.
+    pub fn draws_sixel(&self) -> bool {
         matches!(&self.graphics, Graphics::Sixel(_)) && !self.tmux_passthrough
     }
 
@@ -429,8 +424,8 @@ mod tests {
             ..Capabilities::sixel(80)
         };
         assert!(!behind.draws_images());
-        assert!(!behind.is_sixel());
-        assert!(Capabilities::sixel(80).is_sixel());
+        assert!(!behind.draws_sixel());
+        assert!(Capabilities::sixel(80).draws_sixel());
     }
 
     #[test]
