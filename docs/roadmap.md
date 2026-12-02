@@ -52,25 +52,28 @@ Refactoring and small fixes that are not bugs go there too.
 
 ### 3.3 Releases
 
+#### 3.3.1 Versions and binaries (done)
+
 - Semantic versioning (0.x until the command line settles), a changelog in
-  Keep a Changelog format, and release binaries.
-  - Releases made with `make patch-release` and its siblings, and Linux
-    binaries (x86_64 and aarch64) built by GitHub when the tag is pushed.
-  - Release binaries for macOS on arm64.
-  - A test in CI that a branch added its changelog lines.
-- Documented minimum versions for kitty and Rust.
-- Release binaries without symbols (`strip = true` in the release profile),
-  about a fifth smaller.
-- Shell completions and a man page, generated from the command-line
-  definition.
-  `kiri --completions <shell>` writes the completion script for bash,
-  zsh, fish, elvish, powershell and nushell. Some ideas for the rest: the
-  shells Ion, Tcsh and Xonsh, which `clap_complete` does not cover (the
-  young crate `carapace-rs-clap` might; not checked), and dynamic
-  completion, where the shell asks kiri while completing, for values such
-  as theme names.
-- Third-party notices with the release binaries: the licences and notices of
-  the libraries and data compiled in (`make notices`).
+  Keep a Changelog format, and release binaries for Linux and macOS.
+
+#### 3.3.2 A test in CI that a branch added its changelog lines
+
+#### 3.3.3 Install scripts
+
+#### 3.3.4 Shell completions (done)
+
+- `kiri --completions <shell>` writes the completion script for bash, zsh,
+  fish, elvish, powershell and nushell. Some ideas for the rest: the shells
+  Ion, Tcsh and Xonsh, which `clap_complete` does not cover (the young crate
+  `carapace-rs-clap` might; not checked), and dynamic completion, where the
+  shell asks kiri while completing, for values such as theme names.
+
+#### 3.3.5 A man page
+
+- Generated from the command-line definition.
+
+#### 3.3.6 Minimum versions for kitty and Rust
 
 ### 3.4 Render check (done)
 
@@ -249,8 +252,6 @@ Needs G5.3.
 
 ### 4.4 Animation and video
 
-Needs G7.3.2 for time and G7.3.3 for watching.
-
 - Animated GIF, WebP and APNG (done): started by hand, one plays at a
   time, with a play button, a replay icon and a pill on the status line.
 - Video (WebM, MP4, AVI and others) through ffmpeg when it is installed.
@@ -378,8 +379,6 @@ Its open items need G7.3.1.
 
 #### 4.6.9 Follow mode
 
-Its open items, and watching the config files, need G7.3.3.
-
 - Follow, for a lone document read from a file, such as one Claude is
   working on in the next window: it reloads on every change without a
   key press and keeps the view where the reader left it. `F` in the
@@ -459,7 +458,7 @@ Its open items, and watching the config files, need G7.3.3.
   read, with the part in view marked on it. An image where the terminal
   draws images, braille characters elsewhere, as code-minimap draws them.
   Search matches, headings and the changes that following finds could be
-  marked on it too. Needs G1.11.2 and G7.3.3.
+  marked on it too. Needs G1.11.2.
 
 ### 4.7 Other input formats
 
