@@ -185,9 +185,6 @@ pub struct Capabilities {
     pub palette: [Option<Color>; 16],
     /// What sits between kiri and the terminal, such as tmux.
     pub carrier: Carrier,
-    /// Whether kiri runs over ssh, where every byte it writes crosses a
-    /// link that may be slow.
-    pub over_ssh: bool,
     /// The zlib level, 0 to 9, that the reader asked for with
     /// `KIRI_IMAGE_COMPRESSION`, which is used instead of the one the
     /// medium decides.
@@ -285,7 +282,6 @@ impl Capabilities {
             background: None,
             palette: [None; 16],
             carrier: Carrier::none(),
-            over_ssh: false,
             image_compression: None,
             image_run: None,
             scroll: false,
@@ -409,15 +405,7 @@ mod tests {
             carrier: Carrier::tmux(),
             ..plain.clone()
         };
-        let ssh = Capabilities {
-            over_ssh: true,
-            ..plain.clone()
-        };
-        let both = Capabilities {
-            over_ssh: true,
-            ..tmux.clone()
-        };
-        for caps in [plain, tmux, ssh, both] {
+        for caps in [plain, tmux] {
             assert_eq!(caps.effort(), Effort::DEFAULT);
         }
     }
