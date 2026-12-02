@@ -801,26 +801,6 @@ fn wrapping_text_at_a_fraction_is_pinned() {
     assert_eq!(sum, 17_963_234_802_813_566_383);
 }
 
-#[test]
-#[ignore = "baseline"]
-fn baseline_g1_13() {
-    let half = fraction(1, 1, 2);
-    let url = format!("https://example.com/{}", "abcde".repeat(25));
-    let words = (0..40)
-        .map(|i| format!("word{i}"))
-        .collect::<Vec<_>>()
-        .join(" ");
-    for (name, text) in [("url 276 bytes", url), ("40 words", words)] {
-        let span = sized(&text, half);
-        let t = std::time::Instant::now();
-        let n = 20;
-        for _ in 0..n {
-            std::hint::black_box(wrap(std::slice::from_ref(&span), 80));
-        }
-        eprintln!("BASELINE {name}: {:?} per wrap", t.elapsed() / n);
-    }
-}
-
 /// How the time to wrap `make(n)` at half size grows from `n` to eight
 /// times `n`, in a line as long as the text (`crate::testing::growth`).
 fn wrap_growth(make: impl Fn(usize) -> String, max: impl Fn(&str) -> usize, n: usize) -> f64 {
