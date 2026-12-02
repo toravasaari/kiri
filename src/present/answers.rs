@@ -30,8 +30,12 @@ pub struct Probe {
     /// The terminal kept the 24-bit colour that `probe::TRUECOLOR_SET` set,
     /// as its answer to `probe::TRUECOLOR_ASK` shows.
     pub truecolor: bool,
-    /// The terminal's name and version, as `version` reads them.
+    /// The terminal's name and version, as `version` reads them. Behind
+    /// tmux the version answer is tmux's, and it is in `carrier`.
     pub terminal: Option<String>,
+    /// The name and version of what carries the terminal's bytes, such as
+    /// `tmux 3.8`, when the version answer is the carrier's own.
+    pub carrier: Option<String>,
     pub dark_background: Option<bool>,
     pub foreground: Option<Color>,
     pub background: Option<Color>,
@@ -57,7 +61,14 @@ pub fn interpret(answers: &[u8]) -> Probe {
     // placeholders get alt text for now.
     let text_sizing = query::text_sizing_answered(&cursor_columns(&text));
     let kitty_graphics = text.contains(query::GRAPHICS_ANSWER);
-    let terminal = version(&text);
+    // Behind tmux the answer is tmux's own: that is the carrier's name,
+    // and the terminal's is not known from it.
+    let named = version(&text);
+    let by_carrier = facts::holds(Fact::AnswersBeforeTheTerminalOutside, named);
+    let (terminal, carrier) = match by_carrier {
+        true => (None, named),
+        false => (named, None),
+    };
     let placeholders_by_version = terminal.is_some_and(query::placeholders_by_version);
     Probe {
         text_sizing,
@@ -68,6 +79,7 @@ pub fn interpret(answers: &[u8]) -> Probe {
         sixel_registers: sixel_registers(&text),
         truecolor: kept_truecolor(&text),
         terminal: terminal.map(str::to_owned),
+        carrier: carrier.map(str::to_owned),
         dark_background: background_is_dark(&text),
         foreground: foreground(&text),
         background: background(&text),
@@ -282,6 +294,16 @@ mod tests {
     }
 
     #[test]
+    fn a_carriers_version_answer_is_its_name_and_not_the_terminals() {
+        let probe = interpret(b"\x1bP>|tmux 3.8\x1b\\");
+        assert_eq!(probe.carrier.as_deref(), Some("tmux 3.8"));
+        assert_eq!(probe.terminal, None);
+        let probe = interpret(b"\x1bP>|kitty(0.47.1)\x1b\\");
+        assert_eq!(probe.carrier, None);
+        assert_eq!(probe.terminal.as_deref(), Some("kitty(0.47.1)"));
+    }
+
+    #[test]
     fn recognises_kitty() {
         let probe = interpret(KITTY.as_bytes());
         assert_eq!(
@@ -295,6 +317,7 @@ mod tests {
                 sixel_registers: None,
                 truecolor: false,
                 terminal: None,
+                carrier: None,
                 dark_background: Some(true),
                 foreground: None,
                 background: Some(Color::Rgb(0x1e, 0x1e, 0x2e)),
@@ -319,6 +342,7 @@ mod tests {
                 sixel_registers: None,
                 truecolor: false,
                 terminal: None,
+                carrier: None,
                 dark_background: Some(false),
                 foreground: None,
                 background: Some(Color::Rgb(0xff, 0xff, 0xff)),

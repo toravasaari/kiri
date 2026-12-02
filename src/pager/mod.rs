@@ -525,7 +525,7 @@ impl<T: Terminal> Tools<'_, '_, '_, T> {
         match effect {
             Effect::SetCells(cell) => inputs.caps.cell_pixels = Some(cell),
             Effect::AskCells => {
-                cell_query::ask(inputs.caps.tmux_passthrough, self.terminal)?;
+                cell_query::ask(inputs.caps.carrier.wraps_graphics, self.terminal)?;
                 self.terminal.flush()?;
             }
             // Laid out again with wide blocks the other way, in reading

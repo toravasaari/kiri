@@ -833,7 +833,7 @@ impl Writer<'_> {
     /// Whether kitty's graphics go through tmux, which drops them while
     /// kiri's pane is not shown.
     pub fn through_tmux(&self) -> bool {
-        self.caps.tmux_passthrough
+        self.caps.carrier.wraps_graphics
     }
 
     /// Sends every image again as its rows are next written, as the

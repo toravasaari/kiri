@@ -865,7 +865,7 @@ fn the_status_line_tells_a_selected_link_s_address_only_while_it_is_on_the_scree
 fn in_tmux_with_passthrough_the_copy_goes_through_to_kitty() {
     let document = crate::typeset::parse::parse("A [first](https://one.example/) link.\n");
     let caps = Capabilities {
-        tmux_passthrough: true,
+        carrier: crate::typeset::caps::Carrier::tmux(),
         ..screen()
     };
     let out = written(&document, caps, &[b"\t", b"\r", b""]);

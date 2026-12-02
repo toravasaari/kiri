@@ -2,7 +2,7 @@ use super::*;
 use crate::present::encoder::Encoder;
 use crate::present::output::Page;
 use crate::present::scene::Area;
-use crate::typeset::caps::Capabilities;
+use crate::typeset::caps::{Capabilities, Carrier};
 use crate::typeset::color::Color;
 use crate::typeset::images::Images;
 use crate::typeset::style::{Band, Line, Loading, Span, Style};
@@ -497,7 +497,7 @@ fn a_window_that_changes_has_its_shade_placed_again() {
 #[test]
 fn no_shade_under_tmux_with_sixel_or_without_graphics() {
     let tmux = Capabilities {
-        tmux_passthrough: true,
+        carrier: Carrier::tmux(),
         ..with_cells(Capabilities::kitty(20))
     };
     for caps in [tmux, Capabilities::sixel(20), Capabilities::ansi(20)] {

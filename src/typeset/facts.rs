@@ -183,9 +183,9 @@ mod tests {
 
     /// The name a recorded set of answers gives.
     fn named(answers: &str) -> String {
-        interpret(answers.as_bytes())
-            .terminal
-            .expect("the answers name the terminal")
+        let probe = interpret(answers.as_bytes());
+        // tmux's answer is its own name, the carrier's.
+        (probe.terminal.or(probe.carrier)).expect("the answers name the terminal")
     }
 
     /// The facts that hold for `terminal`, in the order of `Fact`'s variants

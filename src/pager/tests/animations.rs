@@ -1516,7 +1516,7 @@ fn behind_tmux_no_step_of_the_turning_mark_deletes_an_image_in_the_update_that_s
     reads.extend(idle(9));
     reads.extend([b"q".as_slice()]);
     let (document, mut inputs) = big_animated(Plays::Forever);
-    inputs.caps.tmux_passthrough = true;
+    inputs.caps.carrier = crate::typeset::caps::Carrier::tmux();
     let (out, terminal) = played_held((document, inputs), &reads, 8);
     let sending: Vec<String> = (terminal.updates().into_iter())
         .filter(|update| update.contains("\x1b_Ga=T,"))
@@ -2139,7 +2139,7 @@ const FOCUS_IN: &[u8] = b"\x1b[I";
 /// which go through the passthrough.
 fn behind_tmux(plays: Plays) -> (Document, Inputs) {
     let (document, mut inputs) = animated(0, plays);
-    inputs.caps.tmux_passthrough = true;
+    inputs.caps.carrier = crate::typeset::caps::Carrier::tmux();
     (document, inputs)
 }
 
@@ -2653,7 +2653,7 @@ fn behind_tmux_the_image_a_replay_replaces_goes_once_kitty_answers_for_the_new_o
     // it: a delete before then would leave them showing nothing.
     let behind_tmux = || {
         let (document, mut inputs) = two_finite_close();
-        inputs.caps.tmux_passthrough = true;
+        inputs.caps.carrier = crate::typeset::caps::Carrier::tmux();
         (document, inputs)
     };
     let (out, _) = played_in(20, behind_tmux(), &replayed_with(CLICK_CLOSE_B));

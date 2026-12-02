@@ -148,7 +148,7 @@ pub(crate) fn picture_cases(key: &ImageKey) -> Vec<(&'static str, Images, Readin
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::typeset::caps::{Graphics, KittyGraphics, Playback};
+    use crate::typeset::caps::{Carrier, Graphics, KittyGraphics, Playback};
 
     /// The terminals of the capability matrix, and whether each draws images.
     fn matrix() -> Vec<(&'static str, Capabilities, bool)> {
@@ -164,7 +164,7 @@ mod tests {
         let tmux = Capabilities {
             text_sizing: false,
             hyperlinks: false,
-            tmux_passthrough: true,
+            carrier: Carrier::tmux(),
             graphics: kitty_like(Playback::None, "kitty(0.47.1)"),
             ..kitty.clone()
         };

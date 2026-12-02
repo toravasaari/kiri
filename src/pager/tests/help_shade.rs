@@ -122,7 +122,7 @@ fn the_shade_follows_a_window_that_changes() {
 #[test]
 fn no_shade_under_tmux_with_sixel_or_on_a_plain_terminal() {
     let tmux = Capabilities {
-        tmux_passthrough: true,
+        carrier: crate::typeset::caps::Carrier::tmux(),
         ..kitty()
     };
     for caps in [tmux, Capabilities::sixel(60), Capabilities::ansi(60)] {

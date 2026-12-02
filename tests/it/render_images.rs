@@ -3,7 +3,7 @@
 use image::RgbaImage;
 use kiri::images::{DEFAULT_MAX_FILE_SIZE, ImageError, ImageKey, Images, Source};
 use kiri::present::kitty::graphics::{DIACRITICS, PLACEHOLDER};
-use kiri::typeset::caps::{Capabilities, Graphics, KittyGraphics, Playback};
+use kiri::typeset::caps::{Capabilities, Carrier, Graphics, KittyGraphics, Playback};
 use kiri::typeset::fonts::Fonts;
 use kiri::typeset::inputs::Inputs;
 use kiri::typeset::theme::{Paper, Theme};
@@ -40,7 +40,7 @@ fn plain_images() {
 #[test]
 fn images_for_tmux_are_wrapped_on_the_way_out() {
     let caps = Capabilities {
-        tmux_passthrough: true,
+        carrier: Carrier::tmux(),
         ..Capabilities::kitty(WIDTH)
     };
     let inputs = with_images(&caps, one_image("p.png", quadrants(40, 30)));
@@ -89,7 +89,7 @@ fn tmux_images() {
     };
     let caps = Capabilities {
         text_sizing: false,
-        tmux_passthrough: true,
+        carrier: Carrier::tmux(),
         graphics,
         ..Capabilities::kitty(WIDTH)
     };

@@ -707,7 +707,7 @@ impl Encoder {
         if old == new || self.ledger.holds(old) {
             return Ok(());
         }
-        if caps.tmux_passthrough {
+        if caps.carrier.wraps_graphics {
             // tmux passes a delete on at once but draws the cells of this
             // frame only after it: until then they would show the image
             // deleted, which is nothing. It goes once kitty has answered
@@ -1059,7 +1059,7 @@ impl Encoder {
     /// that it came when it goes through tmux.
     fn sending(&mut self, scaled: &Scaled, caps: &Capabilities) {
         self.ledger
-            .sending(scaled.id, scaled.cells, caps.tmux_passthrough);
+            .sending(scaled.id, scaled.cells, caps.carrier.wraps_graphics);
     }
 
     /// Tells the encoder that the terminal may have lost the images it was

@@ -249,7 +249,7 @@ fn graphics_text(caps: &Capabilities, protocols: &[&str]) -> &'static str {
         (Graphics::Sixel(_), true) => {
             "yes, sixel: every image row is drawn as a slice one cell high"
         }
-        (Graphics::Sixel(_), false) if caps.tmux_passthrough => {
+        (Graphics::Sixel(_), false) if caps.carrier.wraps_graphics => {
             "sixel, which kiri does not draw behind tmux: images show their alt text"
         }
         (Graphics::Sixel(_), false) => {

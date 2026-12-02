@@ -183,9 +183,8 @@ pub struct Capabilities {
     pub foreground: Option<Color>,
     pub background: Option<Color>,
     pub palette: [Option<Color>; 16],
-    /// Whether graphics sequences are to be wrapped in tmux's passthrough
-    /// on their way out, as kiri runs inside tmux.
-    pub tmux_passthrough: bool,
+    /// What sits between kiri and the terminal, such as tmux.
+    pub carrier: Carrier,
     /// Whether kiri runs over ssh, where every byte it writes crosses a
     /// link that may be slow.
     pub over_ssh: bool,
@@ -203,6 +202,67 @@ pub struct Capabilities {
     /// writing every row that moved. Set for the terminals that were
     /// measured to do it right, by name; see `term::detect`.
     pub scroll: bool,
+}
+
+/// What sits between kiri and the terminal, with the facts that matter:
+/// plain data, made from what tmux told about the pane (`term::detect`).
+/// It keeps no version of its own; tmux's is in `name`, which the table of
+/// facts matches.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Carrier {
+    /// Its name and version as it answered the version query, such as
+    /// `tmux 3.8`; `None` when there is no carrier or it did not answer.
+    pub name: Option<String>,
+    /// Whether graphics sequences reach the terminal only wrapped in the
+    /// carrier's passthrough, as tmux's, which `present::tmux` writes.
+    pub wraps_graphics: bool,
+    /// Whether text sizing (OSC 66) passes. tmux passes none of it.
+    pub passes_text_sizing: bool,
+    /// Whether OSC 8 links pass: what the carrier said when asked, `None`
+    /// when it was not asked.
+    pub passes_links: Option<bool>,
+    /// Whether synchronized output (`CSI ? 2026`) passes. `None`: from
+    /// tmux 3.7 on, tmux buffers such updates itself, so passing is
+    /// neither yes nor no.
+    pub passes_synchronized_output: Option<bool>,
+    /// How much output it takes in one piece before it drops it, in
+    /// bytes; `None` when it drops none. tmux's input buffer is at least
+    /// 1 MB, and it drops a whole sequence that does not fit it.
+    pub drops_past: Option<usize>,
+}
+
+impl Carrier {
+    /// Nothing between kiri and the terminal.
+    pub fn none() -> Self {
+        Self {
+            name: None,
+            wraps_graphics: false,
+            passes_text_sizing: true,
+            passes_links: None,
+            passes_synchronized_output: None,
+            drops_past: None,
+        }
+    }
+
+    /// tmux, as far as it is known before it is asked: its name and what
+    /// it says about links are set by `term::detect`.
+    pub fn tmux() -> Self {
+        Self {
+            name: None,
+            wraps_graphics: true,
+            passes_text_sizing: false,
+            passes_links: None,
+            passes_synchronized_output: None,
+            drops_past: Some(1024 * 1024),
+        }
+    }
+
+    /// [`Carrier::tmux`] when `behind` is true, else none, for a test that
+    /// sets one as it used to set the flag.
+    #[cfg(test)]
+    pub fn tmux_if(behind: bool) -> Self {
+        if behind { Self::tmux() } else { Self::none() }
+    }
 }
 
 impl Capabilities {
@@ -224,7 +284,7 @@ impl Capabilities {
             foreground: None,
             background: None,
             palette: [None; 16],
-            tmux_passthrough: false,
+            carrier: Carrier::none(),
             over_ssh: false,
             image_compression: None,
             image_run: None,
@@ -266,7 +326,7 @@ impl Capabilities {
     pub fn places_bands(&self) -> bool {
         self.draws_images()
             && matches!(&self.graphics, Graphics::Kitty(_))
-            && !self.tmux_passthrough
+            && !self.carrier.wraps_graphics
     }
 
     /// Whether the terminal holds images by id, as kitty's graphics do: an
@@ -284,7 +344,7 @@ impl Capabilities {
     /// not been measured, so the sixel paths stay off and the images show
     /// their alt text.
     pub fn draws_sixel(&self) -> bool {
-        matches!(&self.graphics, Graphics::Sixel(_)) && !self.tmux_passthrough
+        matches!(&self.graphics, Graphics::Sixel(_)) && !self.carrier.wraps_graphics
     }
 
     /// Whether the terminal plays an animated image on its own once it has
@@ -346,7 +406,7 @@ mod tests {
     fn images_are_compressed_at_the_default_wherever_kiri_runs() {
         let plain = Capabilities::kitty(80);
         let tmux = Capabilities {
-            tmux_passthrough: true,
+            carrier: Carrier::tmux(),
             ..plain.clone()
         };
         let ssh = Capabilities {
@@ -402,7 +462,7 @@ mod tests {
     #[test]
     fn bands_are_placed_only_on_kitty_outside_tmux() {
         let tmux = |caps: Capabilities| Capabilities {
-            tmux_passthrough: true,
+            carrier: Carrier::tmux(),
             ..caps
         };
         let cases = [
@@ -421,7 +481,7 @@ mod tests {
     #[test]
     fn sixel_is_not_drawn_behind_tmux() {
         let behind = Capabilities {
-            tmux_passthrough: true,
+            carrier: Carrier::tmux(),
             ..Capabilities::sixel(80)
         };
         assert!(!behind.draws_images());
@@ -441,7 +501,7 @@ mod tests {
         // no graphics at all count as holding images, as the guards did
         // when they asked `is_sixel` (see the ledger doubt on it).
         let behind = Capabilities {
-            tmux_passthrough: true,
+            carrier: Carrier::tmux(),
             ..Capabilities::sixel(80)
         };
         assert!(behind.holds_images());

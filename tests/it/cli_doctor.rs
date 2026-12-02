@@ -11,7 +11,9 @@ use kiri::diagrams::external::LONGEST_WORK_DIR;
 use kiri::doctor::{Facts, report};
 use kiri::present::tmux::Pane;
 use kiri::term::{Detection, WindowSize};
-use kiri::typeset::caps::{Capabilities, Graphics, KittyGraphics, Playback, SixelGraphics};
+use kiri::typeset::caps::{
+    Capabilities, Carrier, Graphics, KittyGraphics, Playback, SixelGraphics,
+};
 use kiri::typeset::theme::Theme;
 
 use crate::common::{Scratch, assert_succeeded, pty, text, write};
@@ -965,7 +967,7 @@ fn the_report_tells_sixel_which_kiri_does_not_draw_behind_tmux() {
     let detection = Detection {
         caps: Capabilities {
             graphics: Graphics::Sixel(SixelGraphics::unknown(Some("foot".into()))),
-            tmux_passthrough: true,
+            carrier: Carrier::tmux(),
             cell_pixels: Some((10, 20)),
             ..Capabilities::kitty(80)
         },
@@ -1177,7 +1179,7 @@ fn tmux_terminal(pane: Option<Pane>, passthrough: Passthrough, hyperlinks: bool)
             text_sizing: false,
             hyperlinks,
             styled_underlines: false,
-            tmux_passthrough: true,
+            carrier: Carrier::tmux(),
             ..Capabilities::kitty(80)
         },
         window: None,

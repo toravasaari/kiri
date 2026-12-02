@@ -350,7 +350,7 @@ fn a_cell_size_answer_loads_the_heading_images_for_it() {
     let mut inputs = Inputs::new(Capabilities {
         text_sizing: false,
         cell_pixels: Some((10, 20)),
-        tmux_passthrough: true,
+        carrier: crate::typeset::caps::Carrier::tmux(),
         ..Capabilities::kitty(60)
     });
     let image = image::RgbaImage::from_pixel(100, 40, image::Rgba([200, 30, 30, 255]));
@@ -518,7 +518,7 @@ fn squares_after_a_new_font(
     };
     let (document, mut inputs) = pictured([255, 0, 0, 255]);
     inputs.caps.cell_pixels = Some((10, 20));
-    inputs.caps.tmux_passthrough = tmux;
+    inputs.caps.carrier = crate::typeset::caps::Carrier::tmux_if(tmux);
     let mut terminal = Fake::new(60, 6, &[b"", answer, b"q"]);
     terminal.size = pixels(60, cells[0]);
     terminal.sizes = [pixels(72, cells[1])].into();
@@ -656,7 +656,7 @@ fn a_narrower_window_rewraps_a_heading_image_without_a_new_image() {
 /// terminal gives `keys`.
 fn pictured_with(tmux: bool, keys: &[&[u8]]) -> (String, Vec<String>) {
     let (document, mut inputs) = pictured([255, 0, 0, 255]);
-    inputs.caps.tmux_passthrough = tmux;
+    inputs.caps.carrier = crate::typeset::caps::Carrier::tmux_if(tmux);
     let mut terminal = Fake::new(60, 6, keys);
     let out = written(&document, inputs, &mut terminal, None);
     (out, terminal.frames())
@@ -746,7 +746,7 @@ pub(super) const CHECK: &str = "\x1b_Ga=p,U=1,i=";
 /// the terminal, and the ids of the red and the blue image.
 fn recoloured(tmux: bool, keys: &[&[u8]], sizes: &[WindowSize]) -> (String, Fake, [u32; 2]) {
     let (document, mut inputs) = pictured([255, 0, 0, 255]);
-    inputs.caps.tmux_passthrough = tmux;
+    inputs.caps.carrier = crate::typeset::caps::Carrier::tmux_if(tmux);
     let mut repaint = Repaint {
         document: document.clone(),
         rgba: [0, 0, 255, 255],
@@ -1002,7 +1002,7 @@ fn repainted_with(keys: &[&[u8]]) -> (String, Vec<u32>) {
     let red = [255, 0, 0, 255];
     let document = crate::typeset::parse::parse("![a](square.png)\n\n![b](other.png)\n");
     let (_, mut inputs) = pictured(red);
-    inputs.caps.tmux_passthrough = true;
+    inputs.caps.carrier = crate::typeset::caps::Carrier::tmux();
     inputs
         .images
         .insert("other.png", Ok(square([0, 255, 0, 255])));
@@ -1227,7 +1227,7 @@ fn two_pictures() -> (Document, Inputs) {
 /// `keys`, one a read, on kitty (behind tmux if `tmux`).
 fn two_pictures_with(tmux: bool, keys: &[&[u8]]) -> String {
     let (document, mut inputs) = two_pictures();
-    inputs.caps.tmux_passthrough = tmux;
+    inputs.caps.carrier = crate::typeset::caps::Carrier::tmux_if(tmux);
     let mut terminal = Fake::new(60, 6, keys);
     written(&document, inputs, &mut terminal, None)
 }
