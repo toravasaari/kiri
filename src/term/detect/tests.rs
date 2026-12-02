@@ -448,6 +448,11 @@ fn kitty_plays_animations_itself_and_ghostty_has_them_redrawn() {
 }
 
 #[test]
+fn a_terminal_that_names_nothing_is_taken_as_kitty_and_plays_animations_itself() {
+    assert_eq!(playback(None, &Carrier::none()), Playback::Terminal);
+}
+
+#[test]
 fn kitty_behind_tmux_plays_animations_itself() {
     let answers = (BEHIND_TMUX, "kitty(0.47.1)|on");
     let (_, _, found) =
