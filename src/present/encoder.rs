@@ -1085,10 +1085,11 @@ impl Encoder {
         Ok(())
     }
 
-    /// Lets go of every image as the pager quits: sixel leaves nothing in
-    /// the terminal to delete, other images are deleted from it.
-    pub fn close(&mut self, out: &mut impl Write, sixel: bool) -> io::Result<()> {
-        if sixel {
+    /// Lets go of every image as the pager quits: a terminal that holds
+    /// images has them deleted, and one that holds none has nothing to
+    /// delete, so the cache is only let go.
+    pub fn close(&mut self, out: &mut impl Write, held: bool) -> io::Result<()> {
+        if !held {
             self.discard_all();
             return Ok(());
         }

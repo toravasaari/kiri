@@ -840,7 +840,7 @@ impl Writer<'_> {
     /// terminal may have lost them.
     pub fn lost(&mut self) {
         // A sixel is drawn with its row, so nothing is sent again.
-        if !self.sixel() {
+        if self.holds_images() {
             self.encoder.lost();
         }
     }
@@ -848,7 +848,7 @@ impl Writer<'_> {
     /// Sends the images `ids` again as their rows are next written, as
     /// the terminal may have lost them.
     pub fn lost_some(&mut self, ids: &[graphics::ImageId]) {
-        if !self.sixel() {
+        if self.holds_images() {
             self.encoder.lost_some(ids);
         }
     }
@@ -868,7 +868,7 @@ impl Writer<'_> {
     /// Asks kitty whether it holds the images shown by the `lines` that are
     /// on the screen, as the reader has stopped; nothing on sixel.
     pub fn check_view(&mut self, lines: &[Line], out: &mut impl Write) -> io::Result<()> {
-        if self.sixel() {
+        if !self.holds_images() {
             return Ok(());
         }
         (self.encoder).check_view(lines, self.images, self.caps, out)
@@ -878,7 +878,7 @@ impl Writer<'_> {
     /// under placeholders on the screen; the caller flushes what it sent
     /// before it, and it afterwards.
     pub fn nudge(&self, out: &mut impl Write) -> io::Result<()> {
-        if self.sixel() {
+        if !self.holds_images() {
             return Ok(());
         }
         graphics::nudge(out)
@@ -898,7 +898,7 @@ impl Writer<'_> {
     /// Deletes the images that image `id` replaced, as kitty answered
     /// the check of `id`.
     pub fn answered(&mut self, id: graphics::ImageId, out: &mut impl Write) -> io::Result<()> {
-        if self.sixel() {
+        if !self.holds_images() {
             return Ok(());
         }
         self.encoder.answered(id, out)
@@ -909,18 +909,24 @@ impl Writer<'_> {
     /// it lets go of others first. Call it beside the draw. Nothing on
     /// sixel, which holds no images.
     pub fn near(&mut self, areas: &[Near<'_>]) {
-        if !self.sixel() {
+        if self.holds_images() {
             self.encoder.near(areas, self.images, self.caps);
         }
     }
 
     /// Deletes from the terminal the images the encoder no longer keeps.
     pub fn delete_unused(&mut self, out: &mut impl Write) -> io::Result<()> {
-        if self.sixel() {
+        if !self.holds_images() {
             self.encoder.discard_unused();
             return Ok(());
         }
         self.encoder.delete_unused(out)
+    }
+
+    /// Whether the terminal holds images by id, as kitty does: see
+    /// [`Capabilities::holds_images`].
+    pub fn holds_images(&self) -> bool {
+        self.caps.holds_images()
     }
 
     /// Whether images are drawn as sixels.

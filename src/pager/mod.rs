@@ -478,7 +478,7 @@ impl<T: Terminal> Tools<'_, '_, '_, T> {
                         self.source.loads.halt();
                         self.presenter.close(self.terminal)?;
                         self.encoder
-                            .close(self.terminal, self.inputs.caps.is_sixel())?;
+                            .close(self.terminal, self.inputs.caps.holds_images())?;
                         self.terminal.flush()?;
                         closed.quit = true;
                         return Ok(closed);
