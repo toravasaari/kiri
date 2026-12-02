@@ -2323,3 +2323,40 @@ mod parts_on_screen {
         insta::assert_snapshot!(lines.join("\n"));
     }
 }
+
+#[test]
+fn close_outside_tmux_deletes_what_the_terminal_holds() {
+    let (mut images, placement) = red();
+    let caps = caps();
+    let mut encoder = Encoder::new();
+    let (id, _) = shown_in(&mut encoder, &mut images, &placement, BLUE, &caps);
+    let mut out = Vec::new();
+    encoder.close(&mut out, false).unwrap();
+    assert_eq!(out, deletes(&[id]));
+}
+
+#[test]
+fn close_through_tmux_deletes_an_image_not_yet_answered_for() {
+    let (mut images, placement) = red();
+    let caps = through_tmux();
+    let mut encoder = Encoder::new();
+    let (id, _) = shown_in(&mut encoder, &mut images, &placement, BLUE, &caps);
+    let mut out = Vec::new();
+    encoder.close(&mut out, false).unwrap();
+    assert_eq!(out, deletes(&[id]));
+}
+
+#[test]
+fn close_on_sixel_forgets_what_it_held_and_writes_nothing() {
+    // The writer asks the encoder only where the terminal holds images;
+    // on sixel the ids are only what was sent before, and `close` writes
+    // no delete for them.
+    let (mut images, placement) = red();
+    let caps = caps();
+    let mut encoder = Encoder::new();
+    let (_, sent) = shown_in(&mut encoder, &mut images, &placement, BLUE, &caps);
+    assert!(!sent.is_empty());
+    let mut out = Vec::new();
+    encoder.close(&mut out, true).unwrap();
+    assert!(out.is_empty(), "{out:?}");
+}
