@@ -4,7 +4,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use super::*;
-use crate::present::kitty::graphics::Cells;
+use crate::present::adapter::Cells;
 use crate::session::document::Changed;
 use crate::session::edition::{Edition, Held};
 use crate::session::files::Files;

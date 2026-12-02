@@ -16,7 +16,8 @@
 
 use std::collections::{HashMap, HashSet};
 
-use crate::present::kitty::graphics::{Cells, ImageId};
+use crate::present::adapter::Cells;
+use crate::present::kitty::graphics::ImageId;
 use crate::typeset::images::ImageKey;
 use crate::typeset::images::size::Placement;
 

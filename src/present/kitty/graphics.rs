@@ -12,6 +12,7 @@
 //! <https://sw.kovidgoyal.net/kitty/graphics-protocol/>
 
 use std::io::{self, Write};
+use std::num::NonZeroU32;
 use std::ops::Range;
 use std::time::Duration;
 
@@ -19,7 +20,7 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use flate2::write::ZlibEncoder;
 
-use crate::present::adapter::Identity;
+use crate::present::adapter::{Cells, Identity, Play};
 use crate::typeset::caps::{Effort, MAX_CELLS};
 
 /// The start of every sequence of the protocol, an APC with `G`: `ESC _ G`.
@@ -86,13 +87,6 @@ pub struct Pixels<'a> {
     pub width: u32,
     pub height: u32,
     pub rgba: &'a [u8],
-}
-
-/// The terminal cells an image covers.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Cells {
-    pub columns: u16,
-    pub rows: u16,
 }
 
 /// An image id of 32 bits. The low 24 bits travel in a placeholder's
@@ -337,31 +331,20 @@ pub fn first_frame_gap(out: &mut impl Write, id: ImageId, gap: Duration) -> io::
     )
 }
 
-/// What the terminal is told to do with the animation of an image.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Control {
-    /// Stay on the frame it is on.
-    Stop,
-    /// Play from the first frame, until it has played this many times in
-    /// all, or without end for `None`. (The protocol's loop count is one
-    /// more than the plays: `v=2` plays once.)
-    Replay(Option<u32>),
-    /// Show this frame, counting from 1, and stay on it.
-    Show(u32),
-}
-
-/// Tells the terminal what to do with the animation of image `id`.
-pub fn control(out: &mut impl Write, id: ImageId, control: Control) -> io::Result<()> {
+/// Tells the terminal what to do with the animation of image `id`. The
+/// protocol's loop count is one more than the plays: `v=2` plays once, and
+/// `v=1` plays without end.
+pub fn control(out: &mut impl Write, id: ImageId, control: Play) -> io::Result<()> {
     let id = id.0;
-    let loops = |plays: Option<u32>| plays.map_or(1, |plays| plays.saturating_add(1));
+    let loops = |plays: Option<NonZeroU32>| plays.map_or(1, |plays| plays.get().saturating_add(1));
     match control {
-        Control::Stop => write!(out, "{START}a=a,q=2,i={id},s=1\x1b\\"),
-        Control::Replay(plays) => write!(
+        Play::Stop => write!(out, "{START}a=a,q=2,i={id},s=1\x1b\\"),
+        Play::Replay(plays) => write!(
             out,
             "{START}a=a,q=2,i={id},c=1,s=3,v={}\x1b\\",
             loops(plays)
         ),
-        Control::Show(frame) => write!(out, "{START}a=a,q=2,i={id},c={frame}\x1b\\"),
+        Play::Show(frame) => write!(out, "{START}a=a,q=2,i={id},c={frame}\x1b\\"),
     }
 }
 

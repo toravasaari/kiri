@@ -30,8 +30,9 @@ use std::path::{Path, PathBuf};
 
 use crate::config::{Environment, Passthrough};
 use crate::images::Loads;
+use crate::present::adapter::Cells;
 use crate::present::adapter::Sending;
-use crate::present::kitty::graphics::{Cells, ImageId};
+use crate::present::kitty::graphics::ImageId;
 use crate::session::look::Look;
 use crate::term::{Interrupt, Mode, WindowSize};
 use crate::typeset::caps::Capabilities;

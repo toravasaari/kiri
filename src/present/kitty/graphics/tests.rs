@@ -283,15 +283,15 @@ fn controls_stop_replay_and_show() {
     };
     // One play is a loop count of 2, as kitty counts; none is 1.
     assert_eq!(
-        sent(Control::Replay(None)),
+        sent(Play::Replay(None)),
         "\x1b_Ga=a,q=2,i=1193046,c=1,s=3,v=1\x1b\\"
     );
-    assert_eq!(sent(Control::Stop), "\x1b_Ga=a,q=2,i=1193046,s=1\x1b\\");
+    assert_eq!(sent(Play::Stop), "\x1b_Ga=a,q=2,i=1193046,s=1\x1b\\");
     assert_eq!(
-        sent(Control::Replay(Some(2))),
+        sent(Play::Replay(NonZeroU32::new(2))),
         "\x1b_Ga=a,q=2,i=1193046,c=1,s=3,v=3\x1b\\"
     );
-    assert_eq!(sent(Control::Show(3)), "\x1b_Ga=a,q=2,i=1193046,c=3\x1b\\");
+    assert_eq!(sent(Play::Show(3)), "\x1b_Ga=a,q=2,i=1193046,c=3\x1b\\");
 }
 
 #[test]

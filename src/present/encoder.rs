@@ -7,6 +7,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::io::{self, Write};
+use std::num::NonZeroU32;
 use std::ops::Range;
 use std::rc::Rc;
 use std::time::Duration;
@@ -14,8 +15,8 @@ use std::time::Duration;
 use image::RgbaImage;
 use image::imageops;
 
-use crate::present::adapter::Sending;
-use crate::present::kitty::graphics::{self, Control, ImageId};
+use crate::present::adapter::{Cells, Play, Sending};
+use crate::present::kitty::graphics::{self, ImageId};
 use crate::typeset::caps::{Capabilities, Effort, Playback};
 use crate::typeset::color::Color;
 use crate::typeset::images::animation::{Animation, Plays};
@@ -769,8 +770,8 @@ impl Encoder {
         }
         let (key, controls) = match command {
             // Stopped on the frame it is on, and then back on the first.
-            Command::Stop(key) => (key, vec![Control::Stop, Control::Show(1)]),
-            Command::Replay(key, plays) => (key, vec![Control::Replay(counted(*plays))]),
+            Command::Stop(key) => (key, vec![Play::Stop, Play::Show(1)]),
+            Command::Replay(key, plays) => (key, vec![Play::Replay(counted(*plays))]),
             // Asks of the loop, not of the terminal.
             Command::Build(_) | Command::Cancel(_) => return Ok(()),
         };
@@ -909,7 +910,7 @@ impl Encoder {
             return Ok(id);
         }
         let band = loading::band(columns, cell, ink, elapsed);
-        let cells = graphics::Cells { columns, rows: 1 };
+        let cells = Cells { columns, rows: 1 };
         // Under tmux, where ids are a run's own, no band is drawn.
         let id = ImageId::new(BAND, band.width(), band.height(), cells, None);
         graphics::transmit_only(out, id, &pixels(&band), effort)?;
@@ -1019,7 +1020,7 @@ impl Encoder {
     /// cells they were sent for, so that a check can tell whether they
     /// came: tmux drops output for a client that cannot keep up. Empty
     /// without tmux.
-    pub fn take_sent(&mut self) -> Vec<(ImageId, graphics::Cells)> {
+    pub fn take_sent(&mut self) -> Vec<(ImageId, Cells)> {
         self.ledger.take_sent()
     }
 
@@ -1138,7 +1139,7 @@ impl Encoder {
 struct Scaled {
     id: ImageId,
     pixels: RgbaImage,
-    cells: graphics::Cells,
+    cells: Cells,
     /// For an animation the terminal plays: how long the first frame
     /// stays, and the frames after it, each with how long it stays.
     first_gap: Duration,
@@ -1250,7 +1251,7 @@ impl Scaled {
         if let Some(frame) = frame.filter(|_| !outlined) {
             framed(&mut pixels, cell.1, frame);
         }
-        let cells = graphics::Cells {
+        let cells = Cells {
             columns: placement.size.columns,
             rows: placement.size.rows,
         };
@@ -1277,7 +1278,7 @@ impl Scaled {
     }
 
     /// The pixels of a frame, drawn for the image over `cells`.
-    fn of_frame(cells: graphics::Cells, pixels: RgbaImage, run: Option<u64>) -> Self {
+    fn of_frame(cells: Cells, pixels: RgbaImage, run: Option<u64>) -> Self {
         let (width, height) = pixels.dimensions();
         let id = ImageId::new(pixels.as_raw(), width, height, cells, run);
         Self {
@@ -1375,7 +1376,7 @@ fn send(
     out: &mut impl Write,
     id: ImageId,
     pixels: &RgbaImage,
-    cells: graphics::Cells,
+    cells: Cells,
     effort: Effort,
 ) -> io::Result<()> {
     graphics::transmit(out, id, &self::pixels(pixels), cells, effort)
@@ -1425,16 +1426,16 @@ fn fit_frame(
 }
 
 /// The cells of `rect`, as the terminal is told them.
-fn cells_of(rect: &Rect) -> graphics::Cells {
-    graphics::Cells {
+fn cells_of(rect: &Rect) -> Cells {
+    Cells {
         columns: rect.columns.end - rect.columns.start,
         rows: rect.rows.end - rect.rows.start,
     }
 }
 
 /// The cells of `size`, as the terminal is told them.
-fn cells_of_size(size: Size) -> graphics::Cells {
-    graphics::Cells {
+fn cells_of_size(size: Size) -> Cells {
+    Cells {
         columns: size.columns,
         rows: size.rows,
     }
@@ -1448,11 +1449,13 @@ fn no_frames(picture: &ImageKey) -> io::Error {
     )
 }
 
-/// The plays that the protocol takes, as a number: `None` without end.
-fn counted(plays: Plays) -> Option<u32> {
+/// The plays that the terminal is told, as a number: `None` without end.
+/// `Plays::Times` is at least one; a zero would be played without end, as
+/// it always was.
+fn counted(plays: Plays) -> Option<NonZeroU32> {
     match plays {
         Plays::Forever => None,
-        Plays::Times(times) => Some(times),
+        Plays::Times(times) => NonZeroU32::new(times),
     }
 }
 

@@ -14,7 +14,8 @@ use std::time::{Duration, Instant};
 
 use super::probe::{self, TIMEOUT};
 use super::screen::RawMode;
-use crate::present::kitty::graphics::{self, Cells, ImageId};
+use crate::present::adapter::Cells;
+use crate::present::kitty::graphics::{self, ImageId};
 use crate::present::kitty::query;
 use crate::present::tmux::Wrapping;
 

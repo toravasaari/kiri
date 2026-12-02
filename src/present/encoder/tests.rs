@@ -1401,7 +1401,7 @@ fn the_images_sent_through_tmux_are_told_once_to_be_checked() {
     encoder
         .id(&placement, &images, &through_tmux(), &mut out)
         .unwrap();
-    let cells = graphics::Cells {
+    let cells = Cells {
         columns: 2,
         rows: 1,
     };

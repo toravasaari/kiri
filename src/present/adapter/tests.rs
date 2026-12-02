@@ -9,7 +9,7 @@ use std::rc::Rc;
 
 use super::*;
 use crate::present::encoder::Encoder;
-use crate::present::kitty::graphics::{self, ImageId};
+use crate::present::kitty::graphics::ImageId;
 use crate::present::scene::{Area, Scene, Surface, flatten};
 use crate::present::seen::Seen;
 use crate::typeset::caps::Capabilities;
@@ -299,7 +299,7 @@ fn name_of(placement: &Placement) -> String {
 /// for a real one). It gives each image of a scene a stable id of its own.
 fn identity_of(placement: &Placement) -> Identity {
     let size = placement.size;
-    let cells = graphics::Cells {
+    let cells = Cells {
         columns: size.columns,
         rows: size.rows,
     };
