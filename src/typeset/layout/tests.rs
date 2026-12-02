@@ -170,7 +170,7 @@ fn a_terminal_that_places_no_band_gets_the_loading_data_and_no_band() {
     let cells = Some((10, 20));
     let tmux = |caps: Capabilities| Capabilities {
         cell_pixels: cells,
-        tmux_passthrough: true,
+        carrier: crate::typeset::caps::Carrier::tmux(),
         ..caps
     };
     let sixel = Capabilities::sixel(60);

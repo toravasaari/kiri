@@ -659,13 +659,13 @@ fn page(
     // the signals before the terminal is raw, and the guard, which would
     // otherwise end kiri with the terminal raw, goes then.
     let mut settled = None;
-    let tmux_passthrough = inputs.caps.tmux_passthrough;
+    let wraps_graphics = inputs.caps.carrier.wraps_graphics;
     let screen = platform.screen(
         (
             Box::new(|| settled = Some(settle(inputs))),
             Box::new(caught),
         ),
-        tmux_passthrough,
+        wraps_graphics,
         settings.mouse,
     );
     let Some(mut screen) = screen else {

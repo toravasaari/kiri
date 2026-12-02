@@ -527,7 +527,7 @@ mod tests {
         assert_eq!(caps.max_image_cells(), crate::typeset::caps::MAX_CELLS);
         assert!(caps.draws_images());
         assert!(caps.text_sizing);
-        assert!(!caps.tmux_passthrough);
+        assert!(!caps.carrier.wraps_graphics);
         assert_eq!(caps.cell_pixels, Some((9, 19)));
         // The same as for the present tests: kitty does not scroll.
         assert!(!caps.scroll);
@@ -583,7 +583,7 @@ mod tests {
         assert_eq!(pane.term_name.as_deref(), Some("xterm-kitty"));
         assert_eq!(caps.graphics.name(), "kitty");
         assert!(caps.draws_images());
-        assert!(caps.tmux_passthrough);
+        assert!(caps.carrier.wraps_graphics);
         assert!(caps.image_run.is_some());
         // tmux cannot pass text sizing, and links need its own features.
         assert!(!caps.text_sizing);
@@ -596,7 +596,7 @@ mod tests {
     fn detect_names_a_recorded_foot_sixel_behind_tmux_and_draws_nothing() {
         let (caps, _) = detected(Recorded::TmuxFootSixel, BARE);
         assert_eq!(caps.graphics.name(), "sixel");
-        assert!(caps.tmux_passthrough);
+        assert!(caps.carrier.wraps_graphics);
         assert!(!caps.draws_images());
         assert!(!caps.draws_sixel());
     }

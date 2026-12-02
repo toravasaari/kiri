@@ -67,9 +67,32 @@ fn sixel_behind_tmux_is_named_but_draws_nothing() {
     let caps = &found.caps;
     assert_eq!(caps.graphics.name(), "sixel");
     assert!(caps.cell_pixels.is_some());
-    assert!(caps.tmux_passthrough);
+    assert!(caps.carrier.wraps_graphics);
     assert!(!caps.draws_images());
     assert!(!caps.draws_sixel());
+}
+
+#[test]
+fn behind_tmux_the_carrier_has_tmux_s_name_and_the_terminal_the_clients() {
+    let answers = (BEHIND_TMUX, "kitty(0.47.1)|on");
+    let (_, _, found) = through_tmux(Mode::Auto, &in_tmux(), Passthrough::Detect, true, answers);
+    let carrier = &found.caps.carrier;
+    assert_eq!(carrier.name.as_deref(), Some("tmux 3.8"));
+    assert!(carrier.wraps_graphics && !carrier.passes_text_sizing);
+    assert_eq!(carrier.drops_past, Some(1024 * 1024));
+    let Graphics::Kitty(kitty) = &found.caps.graphics else {
+        panic!("kitty graphics: {:?}", found.caps.graphics);
+    };
+    assert_eq!(kitty.terminal.as_deref(), Some("kitty(0.47.1)"));
+    // Outside tmux there is no carrier.
+    let (_, _, found) = through_tmux(
+        Mode::Auto,
+        &Environment::default(),
+        Passthrough::Detect,
+        true,
+        (BEHIND_TMUX, "|on"),
+    );
+    assert_eq!(found.caps.carrier, crate::typeset::caps::Carrier::none());
 }
 
 #[test]
@@ -82,7 +105,7 @@ fn inside_tmux_the_graphics_query_is_wrapped() {
     let caps = &found.caps;
     assert!(caps.draws_images());
     assert_eq!(caps.max_image_cells(), MAX_CELLS);
-    assert!(caps.tmux_passthrough);
+    assert!(caps.carrier.wraps_graphics);
     assert!(caps.truecolor);
     // tmux cannot pass text sizing, and links and underline styles
     // need tmux features of their own.
@@ -226,7 +249,7 @@ fn behind_tmux_without_an_answer_from_kitty_no_images_are_drawn() {
     let (_, _, found) = through_tmux(Mode::Auto, &in_tmux(), Passthrough::Detect, true, answers);
     assert_eq!(found.caps.graphics, Graphics::None);
     assert!(!found.caps.draws_images());
-    assert!(found.caps.tmux_passthrough);
+    assert!(found.caps.carrier.wraps_graphics);
 }
 
 #[test]
@@ -236,7 +259,7 @@ fn tmux_with_passthrough_none_sends_no_graphics_query() {
         through_tmux(Mode::Auto, &in_tmux(), Passthrough::None, true, answers);
     assert_eq!(sent, Some(GraphicsQuery::Skip));
     assert_eq!(calls, Vec::<String>::new());
-    assert!(!found.caps.tmux_passthrough);
+    assert!(!found.caps.carrier.wraps_graphics);
     assert_eq!(found.tmux, None);
 }
 
@@ -271,7 +294,7 @@ fn passthrough_tmux_wraps_without_asking_tmux() {
     let (calls, sent, found) = through_tmux(Mode::Auto, &env, Passthrough::Tmux, true, answers);
     assert_eq!(sent, Some(GraphicsQuery::Wrapped));
     assert_eq!(calls, Vec::<String>::new());
-    assert!(found.caps.tmux_passthrough);
+    assert!(found.caps.carrier.wraps_graphics);
     // Without tmux's word on the terminal, kitty's answer decides.
     assert!(found.caps.draws_images());
     let pane = Pane {
@@ -305,7 +328,7 @@ fn plain_and_ansi_modes_inside_tmux_run_no_tmux_command() {
             through_tmux(mode, &in_tmux(), Passthrough::Detect, true, answers);
         assert_eq!(sent, None);
         assert_eq!(calls, Vec::<String>::new());
-        assert!(!found.caps.tmux_passthrough);
+        assert!(!found.caps.carrier.wraps_graphics);
     }
 }
 
@@ -320,7 +343,7 @@ fn kitty_mode_inside_tmux_wraps_without_text_sizing() {
         text_sizing: false,
         hyperlinks: false,
         styled_underlines: false,
-        tmux_passthrough: true,
+        carrier: crate::typeset::caps::Carrier::tmux(),
         image_run: found.caps.image_run,
         ..Capabilities::kitty(80)
     };

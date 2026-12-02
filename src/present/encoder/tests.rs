@@ -1018,7 +1018,7 @@ fn the_id_does_not_depend_on_the_format() {
 /// `caps()` with graphics wrapped for tmux.
 fn through_tmux() -> Capabilities {
     Capabilities {
-        tmux_passthrough: true,
+        carrier: crate::typeset::caps::Carrier::tmux(),
         ..caps()
     }
 }

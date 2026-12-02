@@ -879,7 +879,7 @@ fn scrolling_loads_a_diagram_further_down_before_one_above_it() {
 #[test]
 fn under_tmux_no_band_is_on_the_screen_the_progress_is_and_the_order_is_the_same() {
     let tmux = Capabilities {
-        tmux_passthrough: true,
+        carrier: crate::typeset::caps::Carrier::tmux(),
         ..Capabilities::kitty(80)
     };
     assert!(!tmux.places_bands());

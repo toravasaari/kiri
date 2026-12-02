@@ -893,7 +893,7 @@ tmux passes OSC 8 links on (the `hyperlinks` terminal feature), and turns
 `allow-passthrough` on when it is `off`, as `kitten icat` does. Links
 are then drawn exactly when tmux passes them, whatever the terminal
 answers: `TERM_PROGRAM` and `VTE_VERSION` inherited from outside tmux say
-nothing about tmux. The capabilities then say `tmux_passthrough`, and
+nothing about tmux. The capabilities then carry a `Carrier` for tmux, which says its graphics are wrapped, and
 the writer the output goes through (`term::wrapped`, and the pager's
 screen) wraps each graphics sequence on its way out, and consecutive ones that
 come in one write, as a frame of the pager's does, share a passthrough, so

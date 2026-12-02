@@ -19,7 +19,7 @@ use crate::present::answers;
 use crate::present::kitty::query;
 use crate::present::tmux::Pane;
 use crate::typeset::caps::{
-    Capabilities, Graphics, KittyGraphics, MAX_CELLS, Playback, SixelGraphics,
+    Capabilities, Carrier, Graphics, KittyGraphics, MAX_CELLS, Playback, SixelGraphics,
 };
 use crate::typeset::facts::{self, Fact};
 
@@ -267,7 +267,7 @@ pub(crate) fn detect(
     if let Some(pane) = &pane {
         // tmux cannot pass text sizing.
         caps.text_sizing = false;
-        caps.tmux_passthrough = true;
+        caps.carrier = tmux_carrier(pane, caps.carrier.name.take());
         caps.image_run = Some(tmux::run_id());
         // Once asked, tmux alone says whether links pass, whether or not
         // the terminal answered: a variable inherited from outside tmux
@@ -396,6 +396,7 @@ fn through_tmux(caps: Capabilities, probe: &answers::Probe, pane: &Pane) -> Capa
     let mut caps = Capabilities {
         hyperlinks,
         styled_underlines: false,
+        carrier: tmux_carrier(pane, probe.carrier.clone()),
         ..with_probe(caps, &probe)
     };
     // A terminal that plays the frames itself, kitty, gets them once and
@@ -408,6 +409,16 @@ fn through_tmux(caps: Capabilities, probe: &answers::Probe, pane: &Pane) -> Capa
         kitty.playback = Playback::None;
     }
     caps
+}
+
+/// The carrier that tmux is, from what it told about `pane` and the name it
+/// gave in answer to the version query.
+fn tmux_carrier(pane: &Pane, name: Option<String>) -> Carrier {
+    Carrier {
+        name,
+        passes_links: pane.hyperlinks,
+        ..Carrier::tmux()
+    }
 }
 
 /// Whether tmux said it passes OSC 8 links on to the terminal outside.
