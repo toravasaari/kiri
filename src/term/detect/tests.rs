@@ -80,6 +80,10 @@ fn behind_tmux_the_carrier_has_tmux_s_name_and_the_terminal_the_clients() {
     assert_eq!(carrier.name.as_deref(), Some("tmux 3.8"));
     assert!(carrier.wraps_graphics && !carrier.passes_text_sizing);
     assert_eq!(carrier.drops_past, Some(1024 * 1024));
+    assert_eq!(
+        carrier.passes_links,
+        found.tmux.as_ref().unwrap().hyperlinks
+    );
     let Graphics::Kitty(kitty) = &found.caps.graphics else {
         panic!("kitty graphics: {:?}", found.caps.graphics);
     };
@@ -93,6 +97,23 @@ fn behind_tmux_the_carrier_has_tmux_s_name_and_the_terminal_the_clients() {
         (BEHIND_TMUX, "|on"),
     );
     assert_eq!(found.caps.carrier, crate::typeset::caps::Carrier::none());
+}
+
+#[test]
+fn forced_sixel_in_tmux_keeps_tmux_s_name_for_the_doctor() {
+    // `--mode sixel` makes no Pane, so the only name is tmux's own, as
+    // the `--doctor` Graphics row has always said: "from `tmux 3.8`".
+    let (_, _, found) = through_tmux(
+        Mode::Sixel,
+        &in_tmux(),
+        Passthrough::Detect,
+        true,
+        (BEHIND_TMUX, "kitty(0.47.1)|on"),
+    );
+    let Graphics::Sixel(sixel) = &found.caps.graphics else {
+        panic!("sixel graphics: {:?}", found.caps.graphics);
+    };
+    assert_eq!(sixel.terminal.as_deref(), Some("tmux 3.8"));
 }
 
 #[test]

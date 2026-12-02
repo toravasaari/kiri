@@ -221,8 +221,9 @@ pub struct Carrier {
     /// Whether OSC 8 links pass: what the carrier said when asked, `None`
     /// when it was not asked.
     pub passes_links: Option<bool>,
-    /// Whether synchronized output (`CSI ? 2026`) passes; `None`: not
-    /// measured.
+    /// Whether synchronized output (`CSI ? 2026`) passes. `None`: from
+    /// tmux 3.7 on, tmux buffers such updates itself, so passing is
+    /// neither yes nor no.
     pub passes_synchronized_output: Option<bool>,
     /// How much output it takes in one piece before it drops it, in
     /// bytes; `None` when it drops none. tmux's input buffer is at least
