@@ -2323,3 +2323,44 @@ mod parts_on_screen {
         insta::assert_snapshot!(lines.join("\n"));
     }
 }
+
+#[test]
+fn close_outside_tmux_deletes_what_the_terminal_holds() {
+    let (mut images, placement) = red();
+    let caps = caps();
+    let mut encoder = Encoder::new();
+    let (id, _) = shown_in(&mut encoder, &mut images, &placement, BLUE, &caps);
+    let mut out = Vec::new();
+    encoder.close(&mut out, false).unwrap();
+    assert_eq!(out, deletes(&[id]));
+}
+
+#[test]
+fn close_through_tmux_deletes_an_image_not_yet_answered_for() {
+    let (mut images, placement) = red();
+    let caps = through_tmux();
+    let mut encoder = Encoder::new();
+    let (id, _) = shown_in(&mut encoder, &mut images, &placement, BLUE, &caps);
+    let mut out = Vec::new();
+    encoder.close(&mut out, false).unwrap();
+    assert_eq!(out, deletes(&[id]));
+}
+
+#[test]
+fn close_with_sixel_true_writes_nothing_and_forgets_what_it_held() {
+    // The images here went by kitty's path: `Encoder::id` sends kitty
+    // bytes whatever the caps say (see the ledger doubt on it). What this
+    // pins is only the `sixel` argument of `close`: with it, nothing is
+    // deleted and the ledger is drained, so a later close writes nothing.
+    let (mut images, placement) = red();
+    let caps = caps();
+    let mut encoder = Encoder::new();
+    let (_, sent) = shown_in(&mut encoder, &mut images, &placement, BLUE, &caps);
+    assert!(!sent.is_empty());
+    let mut out = Vec::new();
+    encoder.close(&mut out, true).unwrap();
+    assert!(out.is_empty(), "{out:?}");
+    assert_eq!(encoder.image_bytes(), 0);
+    encoder.close(&mut out, false).unwrap();
+    assert!(out.is_empty(), "{out:?}");
+}

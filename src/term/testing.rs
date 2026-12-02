@@ -104,6 +104,18 @@ pub(crate) const SIXEL_FOOT_BEHIND_TMUX: &str = "\x1b[?62;4;22;28;52c";
 /// terminal's and tmux's again.
 pub(crate) const TMUX_3_8_SECOND_ROUND: &str = "\x1b[?2;3;0S\x1b[?1;0;1024S\x1b[?1;2;4c";
 
+/// What tmux 3.6 answers by itself to the first round of queries, as kiri
+/// sends them inside tmux, measured in the container. It answers the same
+/// cursor reports, name and device attributes as 3.8. tmux 3.6 also answers
+/// the rendition query (DECRQSS) with `0`, no attributes, after the 24-bit
+/// colour set before it; `TMUX_3_8` was recorded without it.
+pub(crate) const TMUX_3_6: &str =
+    "\x1b[1;1R\x1b[1;1R\x1b[1;1R\x1bP>|tmux 3.6\x1b\\\x1bP0$r\x1b\\\x1b[?1;2;4c";
+
+/// tmux 3.6's answers to the second round, the limits of sixel: the same
+/// as 3.8's, so it is the same constant.
+pub(crate) const TMUX_3_6_SECOND_ROUND: &str = TMUX_3_8_SECOND_ROUND;
+
 /// What kitty 0.47.1 behind tmux answers to the graphics query that came
 /// through tmux's passthrough, which reaches the probe after tmux's own
 /// answers.

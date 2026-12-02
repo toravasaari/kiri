@@ -315,3 +315,35 @@ fn the_cell_size_is_not_asked_unless_told() {
     assert!(!seen.contains("\x1b[16t"), "{seen:?}");
     assert_eq!(interpret(&answers.unwrap()).cell_pixels, None);
 }
+
+#[test]
+fn behind_tmux_3_6_forced_sixel_takes_tmuxs_limits_and_counts_its_end() {
+    use crate::term::testing::{TMUX_3_6, TMUX_3_6_SECOND_ROUND, size, with_terminal};
+    let (seen, answers) = with_terminal(
+        size(80, 24, 0, 0),
+        "\x1b[c",
+        |tty| ask(tty, false, GraphicsQuery::Skip, true),
+        |_| {
+            vec![
+                vec![(Duration::ZERO, TMUX_3_6.to_owned())],
+                vec![(Duration::ZERO, TMUX_3_6_SECOND_ROUND.to_owned())],
+            ]
+        },
+    );
+    assert!(seen.ends_with(&sixel_limits()), "{seen:?}");
+    let answers = answers.unwrap();
+    // The same two rounds as with tmux 3.8: the DECRQSS answer is not a
+    // device attributes answer and does not count.
+    assert_eq!(device_attributes(&answers), 2);
+    let probe = interpret(&answers);
+    assert_eq!(
+        (probe.sixel_max_width, probe.sixel_registers),
+        (None, Some(1024))
+    );
+    // The rendition answer of 3.6 is no 24-bit colour kept.
+    assert!(!interpret(TMUX_3_6.as_bytes()).truecolor);
+    assert_eq!(
+        interpret(TMUX_3_6.as_bytes()).terminal.as_deref(),
+        Some("tmux 3.6")
+    );
+}

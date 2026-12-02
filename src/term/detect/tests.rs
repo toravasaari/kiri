@@ -911,7 +911,7 @@ fn sixel_alone_is_sixel_and_is_drawn_when_a_cell_size_is_known() {
 
 #[test]
 fn the_protocols_found_are_listed_from_the_answers() {
-    use crate::term::testing::{KITTY_BEHIND_TMUX, TMUX_3_8, kitty_0_47_1};
+    use crate::term::testing::{KITTY_BEHIND_TMUX, TMUX_3_6, TMUX_3_8, kitty_0_47_1};
     let found = |answers: Option<String>| {
         Detection {
             caps: Capabilities::plain(80),
@@ -925,6 +925,8 @@ fn the_protocols_found_are_listed_from_the_answers() {
     assert_eq!(found(Some(kitty_0_47_1(false))), Some(vec!["kitty"]));
     let behind = format!("{TMUX_3_8}{KITTY_BEHIND_TMUX}");
     assert_eq!(found(Some(behind)), Some(vec!["kitty"]));
+    let behind_3_6 = format!("{TMUX_3_6}{KITTY_BEHIND_TMUX}");
+    assert_eq!(found(Some(behind_3_6)), Some(vec!["kitty"]));
     let sixel = format!("{TMUX_3_8}\x1b[?65;4;22c");
     assert_eq!(found(Some(sixel)), Some(vec!["sixel"]));
     assert_eq!(found(None), None);
