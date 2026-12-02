@@ -1391,12 +1391,14 @@ A part that needs one names it, such as "needs G1.3".
 - A block gives its children and their path steps, and the walks that
   list the container kinds by hand use it. G1.7 and G1.10.3 need it.
 
-#### G1.13 Faster wrapping at a fraction
+#### G1.13 Faster wrapping at a fraction (done)
 
-- The wrapper packs the whole line again for each word, so time grows
-  with the square of the line: 1 to 4 ms for a heading in a release
-  build, 124 ms for one with a 276-byte URL at half size. Packing only
-  the last words again is enough.
+- The wrapper packed the whole line again for each word, so time grew
+  with the square of the line. Packing only the last words again is not
+  enough, as the cheapest packing of a text can change in its early groups
+  when text is appended; the packing keeps its table (`Packer`) and
+  extends it, and the wrapper keeps one for the last span of its line.
+  The first letter of text at a fraction may flex, as the indent hides it.
 
 #### G1.14 A faster first `M` on text
 
