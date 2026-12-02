@@ -185,15 +185,6 @@ pub struct Capabilities {
     pub palette: [Option<Color>; 16],
     /// What sits between kiri and the terminal, such as tmux.
     pub carrier: Carrier,
-    /// The zlib level, 0 to 9, that the reader asked for with
-    /// `KIRI_IMAGE_COMPRESSION`, which is used instead of the one the
-    /// medium decides.
-    pub image_compression: Option<u32>,
-    /// Something unique to this run, mixed into every image id, where
-    /// other programs share the terminal's images and may show the same
-    /// image under kiri's id: under tmux, every pane of a kitty window
-    /// shares them. `None` gives an image the same id on every run.
-    pub image_run: Option<u64>,
     /// Whether the terminal may scroll its whole screen for a frame that
     /// is the last one shifted (`CSI n S` and `CSI n T`), instead of kiri
     /// writing every row that moved. Set for the terminals that were
@@ -282,17 +273,8 @@ impl Capabilities {
             background: None,
             palette: [None; 16],
             carrier: Carrier::none(),
-            image_compression: None,
-            image_run: None,
             scroll: false,
         }
-    }
-
-    /// How hard to compress an image before it is sent: the level that
-    /// `KIRI_IMAGE_COMPRESSION` asked for, or else the default, the same
-    /// for every medium.
-    pub fn effort(&self) -> Effort {
-        (self.image_compression).map_or(Effort::DEFAULT, Effort::new)
     }
 
     /// Whether images are drawn rather than shown as alt text.
@@ -397,28 +379,6 @@ impl Capabilities {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn images_are_compressed_at_the_default_wherever_kiri_runs() {
-        let plain = Capabilities::kitty(80);
-        let tmux = Capabilities {
-            carrier: Carrier::tmux(),
-            ..plain.clone()
-        };
-        for caps in [plain, tmux] {
-            assert_eq!(caps.effort(), Effort::DEFAULT);
-        }
-    }
-
-    #[test]
-    fn a_level_the_reader_asked_for_beats_the_default() {
-        let asked = Capabilities {
-            image_compression: Some(4),
-            ..Capabilities::kitty(80)
-        };
-        assert_eq!(asked.effort(), Effort::new(4));
-        assert_ne!(asked.effort(), Effort::DEFAULT);
-    }
 
     #[test]
     fn draws_images_only_when_an_image_may_cover_a_cell() {

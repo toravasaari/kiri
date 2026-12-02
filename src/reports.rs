@@ -72,7 +72,7 @@ pub(crate) fn doctor(real: &Real, cli: &Cli) -> Result<(), Failure> {
         document,
         settings,
         paging,
-        detection.caps,
+        (detection.caps, detection.sending),
     )
 }
 

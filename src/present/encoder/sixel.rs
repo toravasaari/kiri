@@ -151,7 +151,7 @@ impl Encoder {
             images,
             (&self.pages, &self.overlays),
             cell_size(caps),
-            caps.image_run,
+            self.sending.image_run,
             frame_of(placement, caps),
             &self.marks,
         )

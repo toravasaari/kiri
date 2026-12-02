@@ -30,6 +30,7 @@ use std::path::{Path, PathBuf};
 
 use crate::config::{Environment, Passthrough};
 use crate::images::Loads;
+use crate::present::adapter::Sending;
 use crate::present::kitty::graphics::{Cells, ImageId};
 use crate::session::look::Look;
 use crate::term::{Interrupt, Mode, WindowSize};
@@ -90,14 +91,14 @@ pub trait Platform {
     fn stdout_is_terminal(&self) -> bool;
     /// Whether standard error is a terminal.
     fn stderr_is_terminal(&self) -> bool;
-    /// The terminal's capabilities, as `--mode`, `--width` and
-    /// `--passthrough` ask for them.
+    /// The terminal's profile, as `--mode`, `--width` and `--passthrough`
+    /// ask for it: the layout's capabilities, and what the encoder sends by.
     fn capabilities(
         &self,
         mode: Mode,
         width: Option<u16>,
         passthrough: Passthrough,
-    ) -> Capabilities;
+    ) -> (Capabilities, Sending);
     /// The window's size, as standard output's terminal tells it.
     fn window(&self) -> Option<WindowSize>;
     /// Which of the images `sent` the terminal lost, as

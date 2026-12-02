@@ -12,6 +12,7 @@ use std::ops::Range;
 use std::rc::Rc;
 use std::time::Duration;
 
+use crate::present::adapter::Sending;
 use crate::present::encoder::{Encoder, Inset, Near};
 use crate::present::kitty;
 use crate::present::kitty::graphics;
@@ -93,17 +94,18 @@ pub fn end_update(out: &mut impl Write) -> io::Result<()> {
 }
 
 /// Writes `lines` on `page`. `images` holds the pixels of the images the
-/// lines show; each is sent right before the cells of its first row. Returns what the
-/// terminal holds of them, to check that they came.
+/// lines show; each is sent right before the cells of its first row. The
+/// encoder sends by `sending`. Returns what the terminal holds of them, to
+/// check that they came.
 pub fn write(
     lines: &[Line],
     images: &Images,
     caps: &Capabilities,
+    sending: &Sending,
     page: Page,
     out: &mut impl Write,
 ) -> io::Result<Encoder> {
-    let mut encoder = Encoder::new();
-    encoder.play(caps.playback());
+    let mut encoder = Encoder::with(*sending);
     let mut writer = Writer::new(images, caps, page, &mut encoder);
     // Printed rows stay in the terminal's scrollback, which a narrower
     // window wraps anew: a run of short placeholders would then go on at
@@ -386,7 +388,7 @@ impl<'a> Writer<'a> {
 
     /// How hard an image is compressed on this terminal.
     pub fn effort(&self) -> Effort {
-        self.caps.effort()
+        self.encoder.sends_by().effort
     }
 
     /// Writes the loading band over the row and places it there, sending
@@ -397,7 +399,7 @@ impl<'a> Writer<'a> {
         out: &mut impl Write,
     ) -> io::Result<()> {
         let cell = cell_size(self.caps);
-        let (ink, elapsed, effort) = (self.ink, self.elapsed, self.caps.effort());
+        let (ink, elapsed, effort) = (self.ink, self.elapsed, self.effort());
         let id = self.sending(out, |encoder, out| {
             encoder.band(band.columns, cell, ink, elapsed, effort, out)
         })?;
@@ -910,7 +912,7 @@ impl Writer<'_> {
     /// sixel, which holds no images.
     pub fn near(&mut self, areas: &[Near<'_>]) {
         if self.holds_images() {
-            self.encoder.near(areas, self.images, self.caps);
+            self.encoder.near(areas, self.images);
         }
     }
 

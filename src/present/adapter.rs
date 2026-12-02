@@ -31,8 +31,9 @@
 //! wire encoding of it, the placeholder's colour and diacritic, stays in
 //! `kitty/`.
 //!
-//! Nothing uses the contract yet. The kitty adapter is in `kitty/` and the
-//! sixel one in `sixel/`, when they move to it.
+//! Only [`Sending`], the sending half of a run's profile, is used so far: the
+//! encoder is given it. The kitty adapter is in `kitty/` and the sixel one in
+//! `sixel/`, when they move to the rest.
 
 use std::io::{self, Write};
 use std::num::NonZeroU32;
@@ -126,6 +127,54 @@ pub struct Facts {
     /// Whether the adapter can place an image at a position, as [`Held::place`]
     /// does, instead of having cells point at it.
     pub places: bool,
+}
+
+/// What only the encoder reads of a run's profile: the sending half, made
+/// with the layout half by `term::detect::profile` and given to the encoder
+/// once. Nothing in it is read by layout or by loads; what both sides read,
+/// such as who plays an animation, is in the layout half too, from the same
+/// call.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Sending {
+    /// Who plays an animated image: the same as the layout half's
+    /// ([`Capabilities::playback`](crate::typeset::caps::Capabilities::playback)),
+    /// which loads decide from.
+    pub playback: Playback,
+    /// Something unique to this run, mixed into every image id, where
+    /// other programs share the terminal's images and may show the same
+    /// image under kiri's id: under tmux, every pane of a kitty window
+    /// shares them. `None` gives an image the same id on every run.
+    pub image_run: Option<u64>,
+    /// How hard the pixels of an image are compressed before they are
+    /// sent: the level the reader asked for with `KIRI_IMAGE_COMPRESSION`,
+    /// or else the default, the same for every medium.
+    pub effort: Effort,
+}
+
+impl Default for Sending {
+    /// A terminal that plays nothing, the same ids on every run and the
+    /// default effort.
+    fn default() -> Self {
+        Self {
+            playback: Playback::None,
+            image_run: None,
+            effort: Effort::DEFAULT,
+        }
+    }
+}
+
+impl Sending {
+    /// The same for a run that prints: an animated image shows its first
+    /// frame, as kitty would play it on after kiri has gone and Ghostty
+    /// cannot (`session::plan::printing_still` does so for the layout
+    /// half).
+    #[must_use]
+    pub fn printing_still(self) -> Self {
+        Self {
+            playback: Playback::None,
+            ..self
+        }
+    }
 }
 
 /// An inset: the image of a picture that plays in a part of a page, laid

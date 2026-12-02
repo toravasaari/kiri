@@ -378,6 +378,18 @@ fn plain_settings() -> crate::config::Settings {
     choices.with_theme(crate::typeset::theme::Theme::default())
 }
 
+/// `options` for a terminal that plays the animations that `caps` say it
+/// plays, as the profile of a run says.
+fn for_terminal_of<'a>(caps: &Capabilities, options: Options<'a>) -> Options<'a> {
+    Options {
+        sending: crate::present::adapter::Sending {
+            playback: caps.playback(),
+            ..Default::default()
+        },
+        ..options
+    }
+}
+
 /// Runs the pager on `document`, named `notes.md`, with `inputs` and
 /// `options`, on `terminal`, with loads of its own, which are stopped and
 /// waited for once it returns.
@@ -402,6 +414,7 @@ fn run_document_in(
     loads: &mut Loads,
     terminal: &mut Fake,
 ) {
+    let options = for_terminal_of(&inputs.caps, options);
     run(
         Content::Document(document),
         None,
@@ -438,12 +451,13 @@ fn show_laid_out(document: &Document, before: &Document, caps: Capabilities) -> 
     let mut terminal = Fake::new(40, 6, &[b"q"]);
     let mut inputs = Inputs::new(caps);
     let laid = crate::typeset::driver::laid(Content::Document(before), &inputs);
+    let options = for_terminal_of(&inputs.caps, Options::new(SearchCase::Smart));
     run(
         Content::Document(document),
         Some(laid),
         Session::new(["notes.md"]),
         &mut inputs,
-        Options::new(SearchCase::Smart),
+        options,
         &mut Loads::new(),
         &mut terminal,
     )

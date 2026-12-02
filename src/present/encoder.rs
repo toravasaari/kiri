@@ -14,6 +14,7 @@ use std::time::Duration;
 use image::RgbaImage;
 use image::imageops;
 
+use crate::present::adapter::Sending;
 use crate::present::kitty::graphics::{self, Control, ImageId};
 use crate::typeset::caps::{Capabilities, Effort, Playback};
 use crate::typeset::color::Color;
@@ -123,8 +124,9 @@ pub struct Encoder {
     /// The overlays the frame being drawn has used; those of the frames
     /// before are dropped when it is done.
     drawn: HashSet<(u64, u64)>,
-    /// Who plays the animated images.
-    playback: Playback,
+    /// What the encoder sends by: who plays the animated images, the run
+    /// that its image ids carry and how hard the pixels are compressed.
+    sending: Sending,
     /// The frame each of those animations shows now, by picture.
     shown_frames: HashMap<ImageKey, usize>,
     /// Where each animation is in its life, which decides what is drawn in
@@ -145,9 +147,27 @@ pub struct Encoder {
 }
 
 impl Encoder {
-    /// An encoder that has sent nothing.
+    /// An encoder that has sent nothing, and sends by the default
+    /// [`Sending`]: no one plays an animation and the image ids are the
+    /// same on every run.
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// An encoder that has sent nothing, given the half of the profile that
+    /// it sends by. Nothing changes it later: only the pager's loop writes
+    /// the profile at run time, and it has no part of it that the encoder
+    /// reads.
+    pub fn with(sending: Sending) -> Self {
+        Self {
+            sending,
+            ..Self::default()
+        }
+    }
+
+    /// What the encoder sends by.
+    pub fn sends_by(&self) -> &Sending {
+        &self.sending
     }
 
     /// Sets the most bytes of images the terminal is to hold, as sent, or
@@ -169,7 +189,7 @@ impl Encoder {
     /// near them, for the `areas` of the window; the budget keeps these
     /// ([`Encoder::set_budget`]). The marks serve the next
     /// [`Encoder::delete_unused`] only.
-    pub fn near(&mut self, areas: &[Near<'_>], _images: &Images, _caps: &Capabilities) {
+    pub fn near(&mut self, areas: &[Near<'_>], _images: &Images) {
         // Without a budget, or under it, nothing is let go, so nothing needs
         // marking: nothing is weighed between here and the delete.
         match self.budget {
@@ -228,7 +248,7 @@ impl Encoder {
         let index = (playing.as_ref()).map_or(0, |picture| {
             self.shown_frames.get(picture).copied().unwrap_or(0)
         });
-        match (playing, self.playback) {
+        match (playing, self.sending.playback) {
             // In a part of a page the picture is an image of its own, the
             // size of the cells it lies on, over the part, which stands as it
             // would with the picture stopped.
@@ -237,7 +257,7 @@ impl Encoder {
                 let Some(rect) = self.rect_of(placement, &picture, images) else {
                     return Ok((id, None));
                 };
-                let inset = match self.playback {
+                let inset = match self.sending.playback {
                     Playback::Redraw => {
                         self.frame_id(placement, (&picture, index), Some(&rect), images, caps, out)?
                     }
@@ -479,12 +499,27 @@ impl Encoder {
                         .map(|frames| frames.pixels(0)),
                 };
                 let first = first.ok_or_else(|| no_frames(picture))?;
-                Scaled::of_frame(cells_of(rect), first, caps)
+                Scaled::of_frame(cells_of(rect), first, self.sending.image_run)
             }
-            None => Scaled::new(placement, images, pages, cell, caps.image_run, frame, marks)?,
+            None => Scaled::new(
+                placement,
+                images,
+                pages,
+                cell,
+                self.sending.image_run,
+                frame,
+                marks,
+            )?,
         };
         let driver = (Some(picture), marks, built);
-        scaled.add_frames(placement, images, pages, cell, caps, driver);
+        scaled.add_frames(
+            placement,
+            images,
+            pages,
+            cell,
+            (caps, self.sending.image_run),
+            driver,
+        );
         let held = Held {
             id: scaled.id,
             cell,
@@ -503,7 +538,7 @@ impl Encoder {
             self.let_go(old.id, scaled.id, caps, out)?;
         }
         self.sending(&scaled, caps);
-        scaled.send(out, caps.effort())?;
+        scaled.send(out, self.sending.effort)?;
         if !scaled.later.is_empty() {
             self.fresh.push(picture.clone());
         }
@@ -544,7 +579,7 @@ impl Encoder {
             images,
             (&self.pages, &self.overlays),
             cell,
-            caps.image_run,
+            self.sending.image_run,
             frame_of(placement, caps),
             &marks,
         )?;
@@ -725,17 +760,11 @@ impl Encoder {
         Ok(())
     }
 
-    /// Sets who plays the animated images: when the terminal does, each is
-    /// sent with every frame; otherwise only its first frame is sent.
-    pub fn play(&mut self, playback: Playback) {
-        self.playback = playback;
-    }
-
     /// Tells the terminal what to do with the animation `command` names,
     /// for each placement of the image that it holds.
     pub fn control(&mut self, command: &Command, out: &mut impl Write) -> io::Result<()> {
         // What kiri plays itself needs no word to the terminal.
-        if self.playback == Playback::Redraw {
+        if self.sending.playback == Playback::Redraw {
             return Ok(());
         }
         let (key, controls) = match command {
@@ -800,7 +829,7 @@ impl Encoder {
             None => frames.pixels(index.min(last)),
         };
         let cells = rect.map_or_else(|| cells_of_size(placement.size), cells_of);
-        let scaled = Scaled::of_frame(cells, pixels, caps);
+        let scaled = Scaled::of_frame(cells, pixels, self.sending.image_run);
         let held = Held {
             id: scaled.id,
             cell,
@@ -1026,7 +1055,7 @@ impl Encoder {
                 images,
                 (&self.pages, &self.overlays),
                 cell,
-                caps.image_run,
+                self.sending.image_run,
                 frame_of(&placement, caps),
                 &self.still_marks(&placement),
             )
@@ -1039,7 +1068,7 @@ impl Encoder {
             return Ok(());
         }
         self.sending(&scaled, caps);
-        scaled.send(out, caps.effort())
+        scaled.send(out, self.sending.effort)
     }
 
     /// Sends `scaled` to `out` and marks every still and frame with its id
@@ -1052,7 +1081,7 @@ impl Encoder {
     ) -> io::Result<()> {
         self.ledger.mark_sent(scaled.id);
         self.sending(scaled, caps);
-        scaled.send(out, caps.effort())
+        scaled.send(out, self.sending.effort)
     }
 
     /// Notes that `scaled` is sent to a terminal with `caps`, to check
@@ -1248,9 +1277,9 @@ impl Scaled {
     }
 
     /// The pixels of a frame, drawn for the image over `cells`.
-    fn of_frame(cells: graphics::Cells, pixels: RgbaImage, caps: &Capabilities) -> Self {
+    fn of_frame(cells: graphics::Cells, pixels: RgbaImage, run: Option<u64>) -> Self {
         let (width, height) = pixels.dimensions();
-        let id = ImageId::new(pixels.as_raw(), width, height, cells, caps.image_run);
+        let id = ImageId::new(pixels.as_raw(), width, height, cells, run);
         Self {
             id,
             pixels,
@@ -1269,7 +1298,7 @@ impl Scaled {
         images: &Images,
         pages: (&Pages, &Overlays),
         cell: (u16, u16),
-        caps: &Capabilities,
+        (caps, run): (&Capabilities, Option<u64>),
         (driver, marks, built): (
             Option<&ImageKey>,
             &HashMap<ImageKey, State>,
@@ -1302,7 +1331,7 @@ impl Scaled {
             .map(|(pixels, _)| pixels.as_raw().as_slice());
         let pieces = first.chain(later).chain(gaps.iter().map(|gap| &gap[..]));
         let (width, height) = self.pixels.dimensions();
-        self.id = ImageId::of(pieces, width, height, self.cells, caps.image_run);
+        self.id = ImageId::of(pieces, width, height, self.cells, run);
     }
 
     /// The bytes of the pixels as sent: those of the first frame and of
