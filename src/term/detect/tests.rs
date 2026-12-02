@@ -1191,13 +1191,43 @@ fn pinned(found: &Detection) -> String {
     )
 }
 
+/// What [`pinned`] says of the cases of the test below, one line each.
+const PINNED: &str = "\
+kitty: kitty cells=297 plays=terminal sizing=true links=true underlines=true scroll=false carrier=None/false/None run=false effort=Effort(2)\n\
+ghostty: kitty cells=297 plays=redraw sizing=false links=true underlines=true scroll=true carrier=None/false/None run=false effort=Effort(2)\n\
+tmux kitty: kitty cells=297 plays=terminal sizing=false links=false underlines=false scroll=false carrier=Some(\"tmux 3.8\")/true/None run=true effort=Effort(2)\n\
+tmux ghostty: kitty cells=297 plays=none sizing=false links=false underlines=false scroll=true carrier=Some(\"tmux 3.8\")/true/None run=true effort=Effort(2)\n\
+tmux kitty 0.27: kitty cells=0 plays=none sizing=false links=false underlines=false scroll=false carrier=Some(\"tmux 3.8\")/true/None run=true effort=Effort(2)\n\
+tmux no client: kitty cells=297 plays=terminal sizing=false links=false underlines=false scroll=false carrier=Some(\"tmux 3.8\")/true/None run=true effort=Effort(2)\n\
+tmux foot sixel: sixel cells=0 plays=none sizing=false links=false underlines=false scroll=false carrier=Some(\"tmux 3.8\")/true/None run=true effort=Effort(2)\n\
+tmux passthrough none: kitty cells=0 plays=none sizing=false links=true underlines=true scroll=false carrier=None/false/None run=false effort=Effort(2)\n\
+passthrough tmux: kitty cells=297 plays=terminal sizing=false links=false underlines=false scroll=false carrier=Some(\"tmux 3.8\")/true/None run=true effort=Effort(2)\n\
+mode kitty in tmux: kitty cells=297 plays=terminal sizing=false links=false underlines=false scroll=false carrier=None/true/None run=true effort=Effort(2)\n\
+mode kitty passthrough tmux: kitty cells=297 plays=terminal sizing=false links=false underlines=false scroll=false carrier=None/true/None run=true effort=Effort(2)\n\
+mode sixel in tmux: sixel cells=0 plays=none sizing=false links=false underlines=false scroll=false carrier=None/false/None run=false effort=Effort(2)\n\
+tmux no answers: none cells=0 plays=none sizing=false links=false underlines=false scroll=false carrier=None/true/None run=true effort=Effort(2)\n\
+mode sixel no answers: sixel cells=0 plays=none sizing=false links=false underlines=false scroll=false carrier=None/false/None run=false effort=Effort(2)\n\
+compression 4: kitty cells=297 plays=terminal sizing=true links=true underlines=true scroll=false carrier=None/false/None run=false effort=Effort(4)\n\
+        ";
+
+/// A case: its name, the mode, the environment, the passthrough, and the
+/// probe's answers with tmux's.
+type Case<'a> = (
+    &'a str,
+    Mode,
+    &'a Environment,
+    Passthrough,
+    (&'a str, &'a str),
+);
+
+#[allow(clippy::too_many_lines)]
 #[test]
 fn what_detection_makes_of_each_terminal_and_carrier_is_pinned() {
     let tmux = in_tmux();
     let plain = Environment::default();
     let ghostty = ghostty_1_1_3(true);
     let foot = "\x1b[1;1R\x1b[1;1R\x1b[1;1R\x1bP>|tmux 3.8\x1b\\\x1b[?1;2;4c\x1b[?62;4c";
-    let cases: [(&str, Mode, &Environment, Passthrough, (&str, &str)); 12] = [
+    let cases: [Case; 12] = [
         (
             "kitty",
             Mode::Auto,
@@ -1314,24 +1344,5 @@ fn what_detection_makes_of_each_terminal_and_carrier_is_pinned() {
     let asked = env_with(|env| env.kiri_image_compression = Some("4".into()));
     let (_, _, found) = through_tmux(Mode::Auto, &asked, Passthrough::Detect, true, (KITTY, ""));
     seen.push_str(&format!("compression 4: {}\n", pinned(&found)));
-    assert_eq!(
-        seen,
-        "\
-kitty: kitty cells=297 plays=terminal sizing=true links=true underlines=true scroll=false carrier=None/false/None run=false effort=Effort(2)\n\
-ghostty: kitty cells=297 plays=redraw sizing=false links=true underlines=true scroll=true carrier=None/false/None run=false effort=Effort(2)\n\
-tmux kitty: kitty cells=297 plays=terminal sizing=false links=false underlines=false scroll=false carrier=Some(\"tmux 3.8\")/true/None run=true effort=Effort(2)\n\
-tmux ghostty: kitty cells=297 plays=none sizing=false links=false underlines=false scroll=true carrier=Some(\"tmux 3.8\")/true/None run=true effort=Effort(2)\n\
-tmux kitty 0.27: kitty cells=0 plays=none sizing=false links=false underlines=false scroll=false carrier=Some(\"tmux 3.8\")/true/None run=true effort=Effort(2)\n\
-tmux no client: kitty cells=297 plays=terminal sizing=false links=false underlines=false scroll=false carrier=Some(\"tmux 3.8\")/true/None run=true effort=Effort(2)\n\
-tmux foot sixel: sixel cells=0 plays=none sizing=false links=false underlines=false scroll=false carrier=Some(\"tmux 3.8\")/true/None run=true effort=Effort(2)\n\
-tmux passthrough none: kitty cells=0 plays=none sizing=false links=true underlines=true scroll=false carrier=None/false/None run=false effort=Effort(2)\n\
-passthrough tmux: kitty cells=297 plays=terminal sizing=false links=false underlines=false scroll=false carrier=Some(\"tmux 3.8\")/true/None run=true effort=Effort(2)\n\
-mode kitty in tmux: kitty cells=297 plays=terminal sizing=false links=false underlines=false scroll=false carrier=None/true/None run=true effort=Effort(2)\n\
-mode kitty passthrough tmux: kitty cells=297 plays=terminal sizing=false links=false underlines=false scroll=false carrier=None/true/None run=true effort=Effort(2)\n\
-mode sixel in tmux: sixel cells=0 plays=none sizing=false links=false underlines=false scroll=false carrier=None/false/None run=false effort=Effort(2)\n\
-tmux no answers: none cells=0 plays=none sizing=false links=false underlines=false scroll=false carrier=None/true/None run=true effort=Effort(2)\n\
-mode sixel no answers: sixel cells=0 plays=none sizing=false links=false underlines=false scroll=false carrier=None/false/None run=false effort=Effort(2)\n\
-compression 4: kitty cells=297 plays=terminal sizing=true links=true underlines=true scroll=false carrier=None/false/None run=false effort=Effort(4)\n\
-        "
-    );
+    assert_eq!(seen, PINNED);
 }
