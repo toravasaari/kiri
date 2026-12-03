@@ -142,7 +142,10 @@ pub struct Encoder {
     /// What the images are sent, deleted, checked and told through: the
     /// held part of kitty's adapter. None of these depends on the
     /// terminal's name or its carrier, which the encoder reads in the
-    /// capabilities where it needs them.
+    /// capabilities where it needs them. Its facts are not the terminal's:
+    /// it is made by `Default`, so its `playback` is `None` on every
+    /// terminal. Do not read `self.kitty.facts()`; the writer's adapter
+    /// has the real facts.
     kitty: Kitty,
 }
 
