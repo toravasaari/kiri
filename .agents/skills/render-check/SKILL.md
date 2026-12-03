@@ -95,6 +95,14 @@ From the repository root:
   and a longer document fills the screen and scrolls. Ghostty answers at
   a smaller window size for its first second or two, so kiri starts once
   the size stays the same, about three seconds after Ghostty does.
+- foot, a second terminal that draws sixel, is Wayland only, so
+  `render-check.sh` does not run it yet. `foot-session.sh` beside it is the
+  building block: `start DIR [WxH]` starts sway with its headless backend
+  (no GPU), `run DIR CMD...` opens foot full screen running CMD, `shot DIR
+  FILE` takes a screenshot with grim, `type DIR TEXT` types with wtype,
+  `env DIR` prints the variables for a shell of the session, and `stop DIR`
+  ends it. Only the jailbee golden image has these tools; the host has foot
+  but not sway, grim or wtype.
 
 ## Reviewing
 

@@ -177,6 +177,14 @@ golden:
     # x11-utils has xwininfo, which a forced redraw of xterm waits on.
     - xterm
     - x11-utils
+    # foot draws sixel too, and is Wayland only: sway with its headless
+    # backend is its display, grim takes the screenshots and wtype types
+    # keys (.agents/skills/render-check/foot-session.sh).
+    - foot
+    - sway
+    - grim
+    - wtype
+    - fonts-dejavu-core
   ubuntu_version: "26.04"
   java: amazon-corretto-17
   node: 24
