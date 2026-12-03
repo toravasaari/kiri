@@ -153,8 +153,8 @@ pub struct Encoder {
     /// that plays by redrawing: the row's columns and the colour under
     /// it, by row. The adapter slices those ahead for the frames.
     written: HashMap<Placement, WrittenRows>,
-    /// The frames the adapter prepared slices of, by picture.
-    prepared: HashMap<ImageKey, Prepared>,
+    /// The frames the adapter prepared slices of, by place and picture.
+    prepared: HashMap<(Placement, ImageKey), Prepared>,
     /// The pixels of the image scaled last for a terminal that holds no
     /// images, which its adapter asks for when it draws that image's rows.
     last_scaled: Option<(Identity, Rc<RgbaImage>)>,

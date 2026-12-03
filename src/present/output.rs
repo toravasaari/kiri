@@ -263,12 +263,12 @@ impl<'a> Writer<'a> {
         at: usize,
         (frames, slices): (Vec<image::RgbaImage>, Vec<crate::present::adapter::Slices>),
     ) {
-        let key = picture.clone();
+        let (key, place) = (picture.clone(), placement.clone());
         if self
             .encoder
             .append_frames(placement, picture, signature, at, frames)
         {
-            self.encoder.adopt_slices(&key, slices);
+            self.encoder.adopt_slices(&place, &key, slices);
         }
     }
 

@@ -343,6 +343,7 @@ impl Encoder {
             }
             self.built.remove(&key);
             self.built_from.insert(key.clone(), signature);
+            self.forget_prepared(&key);
         }
         // The frames there are stay where they are: they are added to, not
         // copied, as nothing else holds the list.
@@ -396,31 +397,43 @@ impl Encoder {
         preparing
     }
 
-    /// Takes the slices that were prepared of frames of `picture` (the
-    /// frames that `Encoder::append_frames` took with them), for the adapter
-    /// to write the rows from: they are pinned while the picture plays.
-    pub fn adopt_slices(&mut self, picture: &ImageKey, slices: Vec<Slices>) {
+    /// Lets go of the pins of the frames prepared for `key`, a place and a
+    /// picture, and forgets them: frames that replace them are not those.
+    fn forget_prepared(&mut self, key: &(Placement, ImageKey)) {
+        if let Some(pins) = self.prepared.remove(key) {
+            self.adapter.unpin(&pins.images[..pins.pinned]);
+        }
+    }
+
+    /// Takes the slices that were prepared of frames of `picture` at
+    /// `placement` (the frames that `Encoder::append_frames` took with
+    /// them), for the adapter to write the rows from: they are pinned while
+    /// the picture plays.
+    pub fn adopt_slices(&mut self, placement: &Placement, picture: &ImageKey, slices: Vec<Slices>) {
         if slices.is_empty() {
             return;
         }
-        let pinned = self.wants_pins(picture);
+        let key = (placement.clone(), picture.clone());
+        let pinned = self.wants_pins(&key);
         let images: Vec<Identity> = slices.iter().map(|slices| slices.image).collect();
         self.adapter.adopt(slices, pinned);
-        let pins = self.prepared.entry(picture.clone()).or_default();
+        let pins = self.prepared.entry(key).or_default();
         pins.images.extend(images);
         if pinned {
             pins.pinned = pins.images.len();
         }
     }
 
-    /// Whether the frames prepared of `picture` are to be kept: it is
-    /// started, with its frames being built or playing, and some place of
-    /// it is still laid out.
-    fn wants_pins(&self, picture: &ImageKey) -> bool {
+    /// Whether the frames prepared for `key`, a place and a picture, are to
+    /// be kept: the picture is started, with its frames being built or
+    /// playing, and the place is still laid out.
+    fn wants_pins(&self, (placement, picture): &(Placement, ImageKey)) -> bool {
         matches!(
             self.marks.get(picture),
             Some(State::Waiting(_) | State::Playing)
-        ) && self.built.keys().any(|(_, key)| key == picture)
+        ) && self
+            .built
+            .contains_key(&(placement.clone(), picture.clone()))
     }
 
     /// Tells the encoder where each animation is in its life, which decides
@@ -438,8 +451,8 @@ impl Encoder {
             return;
         }
         let mut prepared = std::mem::take(&mut self.prepared);
-        for (picture, pins) in &mut prepared {
-            let wants = self.wants_pins(picture);
+        for (key, pins) in &mut prepared {
+            let wants = self.wants_pins(key);
             if wants && pins.pinned < pins.images.len() {
                 self.adapter.pin(&pins.images[pins.pinned..]);
                 pins.pinned = pins.images.len();
@@ -448,8 +461,8 @@ impl Encoder {
                 pins.pinned = 0;
             }
         }
-        // What a picture that is gone prepared is not asked for again.
-        prepared.retain(|picture, _| self.built.keys().any(|(_, key)| key == picture));
+        // What a place that is gone prepared is not asked for again.
+        prepared.retain(|key, _| self.built.contains_key(key));
         self.prepared = prepared;
     }
 

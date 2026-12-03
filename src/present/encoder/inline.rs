@@ -589,10 +589,25 @@ mod tests {
         images: &Images,
         piece: usize,
     ) -> Vec<RgbaImage> {
-        use crate::typeset::images::build::frame;
+        built_ahead_selected(encoder, caps, images, piece, None)
+    }
+
+    /// [`built_ahead`] for frames with the frame round the picture that
+    /// marks it selected, which makes other frames of other signature.
+    fn built_ahead_selected(
+        encoder: &mut Encoder,
+        caps: &Capabilities,
+        images: &Images,
+        piece: usize,
+        selected: Option<([u8; 3], std::ops::Range<u16>, u16)>,
+    ) -> Vec<RgbaImage> {
+        use crate::typeset::images::build::{FramesJob, frame};
         let picture = ImageKey::from("a.gif");
-        let jobs = encoder.frame_jobs(&picture, images, caps);
+        let mut jobs = encoder.frame_jobs(&picture, images, caps);
         assert_eq!(jobs.len(), 1);
+        if let (Some(chosen), FramesJob::Image { selected, .. }) = (selected, &mut jobs[0].1) {
+            *selected = Some(chosen);
+        }
         let ahead = encoder.preparing(&jobs, caps);
         let prepare = ahead.get(&jobs[0].0).expect("the placement is prepared");
         let (placement, job) = (jobs[0].0.clone(), &jobs[0].1);
@@ -612,7 +627,7 @@ mod tests {
                 at,
                 frames.to_vec(),
             ));
-            encoder.adopt_slices(&picture, slices);
+            encoder.adopt_slices(&placement, &picture, slices);
             at += frames.len();
         }
         all
@@ -690,6 +705,27 @@ mod tests {
         encoder.show_marks(playing.into());
         assert_eq!(pinned(&encoder), 0, "nothing is pinned for a picture gone");
         assert_eq!(kept(&encoder), 3, "the slices stay as cache until evicted");
+    }
+
+    #[test]
+    fn frames_replaced_by_a_rebuild_are_not_pinned_beside_the_new_ones() {
+        let marked = || Some(([200, 0, 0], 0..1, 10));
+        // What the frames of the selected picture weigh, built alone.
+        let (mut alone, caps, images, _) = drawn(None, State::Playing);
+        built_ahead_selected(&mut alone, &caps, &images, 2, marked());
+        let new = pinned(&alone);
+        let (mut encoder, caps, images, _) = drawn(None, State::Playing);
+        built_ahead(&mut encoder, &caps, &images, 2);
+        assert_ne!(pinned(&encoder), 0);
+        // Played again with the picture selected: other frames, built from
+        // the first, replace the ones there were.
+        built_ahead_selected(&mut encoder, &caps, &images, 2, marked());
+        assert_eq!(pinned(&encoder), new, "the new frames' alone");
+        // Pins let go for a stop and given again are the same.
+        encoder.show_marks([(ImageKey::from("a.gif"), State::Stopped)].into());
+        assert_eq!(pinned(&encoder), 0);
+        encoder.show_marks([(ImageKey::from("a.gif"), State::Playing)].into());
+        assert_eq!(pinned(&encoder), new);
     }
 
     #[test]
