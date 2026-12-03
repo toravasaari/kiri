@@ -599,7 +599,7 @@ fn the_images_of_a_frame_go_through_tmux_in_one_passthrough() {
     use crate::present::presenter::Presenter;
     use crate::present::scene::{Area, Scene, Surface};
     use crate::present::tmux::Wrapping;
-    use crate::typeset::caps::Capabilities;
+    use crate::typeset::caps::{Capabilities, Carrier};
     use crate::typeset::images::size::{Placement, Shows, Size};
     use crate::typeset::images::{ImageKey, Images, Source};
     use crate::typeset::style::{Line, Span, Style};
@@ -637,7 +637,7 @@ fn the_images_of_a_frame_go_through_tmux_in_one_passthrough() {
     }
     let caps = Capabilities {
         cell_pixels: Some((10, 20)),
-        tmux_passthrough: true,
+        carrier: Carrier::tmux(),
         ..Capabilities::kitty(20)
     };
     let out = Shared(Arc::new(Mutex::new(Vec::new())));
@@ -650,7 +650,7 @@ fn the_images_of_a_frame_go_through_tmux_in_one_passthrough() {
     )
     .expect("the screen opens");
     out.0.lock().unwrap().clear();
-    let mut encoder = Encoder::new();
+    let mut encoder = Encoder::with(crate::present::adapter::Sending::default(), &caps);
     let mut writer = Writer::new(&images, &caps, Page::default(), &mut encoder);
     let scene = Scene {
         window: (20, lines.len() as u16),

@@ -51,6 +51,7 @@ use self::idle::{Again, Before, turn_after};
 use self::layouts::{Layouts, Views};
 use crate::images::{Arrived, ImageKey, Job, Loads};
 use crate::load::watch::{Reloaded, SourceFiles, Watcher};
+use crate::present::adapter::Sending;
 use crate::present::encoder::Encoder;
 use crate::present::ledger::{DEFAULT_IMAGE_MEMORY_MB, MEGABYTE};
 use crate::present::output::{Page, Writer};
@@ -147,6 +148,9 @@ pub struct Options<'a> {
     /// The most bytes of images the terminal may hold, as the encoder's
     /// budget counts them, from the reader's `image_memory` setting.
     pub image_memory: usize,
+    /// What the pager's encoder sends by: the sending half of the profile
+    /// that goes with the capabilities in the inputs.
+    pub sending: Sending,
     /// Resolves the settings again; `None` when the settings are not
     /// watched.
     pub settings: Option<SettingsCheck<'a>>,
@@ -187,6 +191,7 @@ impl Options<'_> {
             toc_preview: false,
             sticky_header: false,
             image_memory: DEFAULT_IMAGE_MEMORY_MB as usize * MEGABYTE,
+            sending: Sending::default(),
             settings: None,
         }
     }
@@ -358,7 +363,7 @@ impl<T: Terminal> Driver<'_, '_, '_, T> {
                 None => self.state.lay_out(&frame_layout),
                 Some(_) => self.state.extended((laid.map(), laid.lines())),
             }
-            let mut pager = Pager::new(&mut self.state, &mut frame_layout, run, cells, now);
+            let mut pager = Pager::new(&mut self.state, &mut frame_layout, run.clone(), cells, now);
             let ended = show(
                 &mut pager,
                 (&mut writer, &mut self.tools.presenter),
@@ -432,8 +437,8 @@ fn rows_of(caps: &Capabilities) -> (bool, usize) {
 fn run_of(writer: &Writer, can_reload: bool, started: Instant, inputs: &Inputs) -> Run {
     Run {
         can_reload,
-        tmux: writer.through_tmux(),
-        sixel: writer.sixel(),
+        adapter: writer.facts(),
+        carrier: inputs.caps.carrier.clone(),
         started,
         draws_images: inputs.caps.draws_images(),
     }
@@ -476,9 +481,8 @@ impl<T: Terminal> Tools<'_, '_, '_, T> {
                         // The caller waits for the programs, once the
                         // screen is left.
                         self.source.loads.halt();
-                        self.presenter.close(self.terminal)?;
-                        self.encoder
-                            .close(self.terminal, self.inputs.caps.is_sixel())?;
+                        self.presenter.close(&mut self.encoder, self.terminal)?;
+                        self.encoder.close(self.terminal)?;
                         self.terminal.flush()?;
                         closed.quit = true;
                         return Ok(closed);
@@ -525,7 +529,7 @@ impl<T: Terminal> Tools<'_, '_, '_, T> {
         match effect {
             Effect::SetCells(cell) => inputs.caps.cell_pixels = Some(cell),
             Effect::AskCells => {
-                cell_query::ask(inputs.caps.tmux_passthrough, self.terminal)?;
+                cell_query::ask(inputs.caps.carrier.wraps_graphics, self.terminal)?;
                 self.terminal.flush()?;
             }
             // Laid out again with wide blocks the other way, in reading
@@ -885,11 +889,11 @@ fn carry(
                 writer.at(at);
             }
             animate::draw(&frame, pager, (writer, presenter), source, terminal)?;
-            pager.state.sent(writer.check(terminal)?);
+            writer.check(terminal)?;
             terminal.flush()?;
         }
         Effect::Check => {
-            pager.state.sent(writer.check(terminal)?);
+            writer.check(terminal)?;
             terminal.flush()?;
         }
         Effect::CheckView(frame) => {
@@ -899,11 +903,7 @@ fn carry(
         }
         Effect::Animate(commands) => animate::carry(&commands, pager, writer, source, terminal)?,
         Effect::Answered(id, held) => {
-            // Three failures in a row are the cap: a success ends the row.
-            if held {
-                writer.held_by_terminal(id);
-            }
-            writer.answered(id, terminal)?;
+            writer.answered(id, held, terminal)?;
             terminal.flush()?;
         }
         Effect::Resend(id) => {
@@ -915,7 +915,7 @@ fn carry(
             terminal.flush()?;
         }
         Effect::Lose => presenter.lost(writer),
-        Effect::LoseSome(sent) => presenter.lost_some(writer, &sent),
+        Effect::LoseAway => away::lose(pager, writer, presenter),
         Effect::Copy(text) => {
             clipboard::copy(&text, writer.through_tmux(), terminal)?;
             terminal.flush()?;
@@ -926,6 +926,7 @@ fn carry(
 }
 
 mod animate;
+mod away;
 mod idle;
 mod layouts;
 #[cfg(test)]

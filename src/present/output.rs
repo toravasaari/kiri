@@ -1,40 +1,32 @@
 //! Styled lines to bytes: SGR attributes, OSC 8 hyperlinks, cursor movement,
 //! scaled text and images. Scaled text goes through `kitty::text`, and images
-//! through `encoder`, which sends them, and the placeholders of
-//! `kitty::graphics`, which show them.
+//! through `encoder`, which sends them, and the rows of the adapter contract,
+//! which show them.
 //!
 //! `band_offset`, which places the loading band of an image, is here too: it
 //! passes its page's foreground colour to `Ink::new`, which draws the band in
 //! `src/typeset/loading.rs`.
 
 use std::io::{self, Write};
-use std::ops::Range;
-use std::rc::Rc;
 use std::time::Duration;
 
-use crate::present::encoder::{Encoder, Inset, Near};
+use crate::present::adapter::{Drawing, Facts, Held, Identity, Inset, Placing, Row, Sending};
+use crate::present::encoder::{Encoder, Near};
 use crate::present::kitty;
-use crate::present::kitty::graphics;
-use crate::present::sixel::{self, Rgb};
-use crate::typeset::caps::{Capabilities, Effort, Graphics};
+use crate::present::sixel::Rgb;
+use crate::typeset::caps::{Capabilities, Effort};
 use crate::typeset::color::{Color, Underline};
 use crate::typeset::images::Images;
 use crate::typeset::images::size::cell_size;
 use crate::typeset::loading::{BAND_HEIGHT, Ink};
-use crate::typeset::reading::engine::RowLink;
 use crate::typeset::size::TextSize;
 use crate::typeset::style::{Embed, ImageRow, Line, Span, Style};
 use crate::typeset::theme::Theme;
 use crate::typeset::wrap::width;
 
-/// How the image of a row is drawn: kitty's placeholders of an image row,
-/// or the sixels of the row.
-enum Drawn {
-    /// The id of the image, the row of it, and the inset over some of its
-    /// cells.
-    Kitty(graphics::ImageId, u16, Option<Inset>),
-    Sixel(Rc<Vec<sixel::Tile>>),
-}
+/// How the image of a row is drawn: the identity of the image, the row of
+/// it, and the inset over some of its cells.
+type Drawn = (Identity, u16, Option<Inset>);
 
 /// The colours of the page the document is drawn on. `None` leaves the
 /// terminal's own showing through.
@@ -93,33 +85,35 @@ pub fn end_update(out: &mut impl Write) -> io::Result<()> {
 }
 
 /// Writes `lines` on `page`. `images` holds the pixels of the images the
-/// lines show; each is sent right before the cells of its first row. Returns what the
-/// terminal holds of them, to check that they came.
+/// lines show; each is sent right before the cells of its first row. The
+/// encoder sends by `sending`. Returns what the terminal holds of them, to
+/// check that they came.
 pub fn write(
     lines: &[Line],
     images: &Images,
     caps: &Capabilities,
+    sending: &Sending,
     page: Page,
     out: &mut impl Write,
 ) -> io::Result<Encoder> {
-    let mut encoder = Encoder::new();
-    encoder.play(caps.playback());
+    let mut encoder = Encoder::with(*sending, caps);
     let mut writer = Writer::new(images, caps, page, &mut encoder);
     // Printed rows stay in the terminal's scrollback, which a narrower
     // window wraps anew: a run of short placeholders would then go on at
     // the start of a line, with no cell on its left to take its position
     // from.
     writer.whole_placeholders(true);
+    let scrolls = writer.facts().scrolls_on_last_row;
     for line in lines {
-        // A sixel drawn on the last row of the screen scrolls it, and the
-        // saved cursor of the row's cells then lies on the row below the
-        // sixel, which leaves a blank row. A newline and a step up first
-        // scroll the screen if the cursor is on its last row, and leave it
-        // on its row if not.
-        let sixel = writer.sixel()
-            && (line.image.is_some() || line.spans.iter().any(|s| s.embed.is_some()));
+        // A picture that scrolls the screen when it is drawn on its last
+        // row, as a sixel does, leaves the saved cursor of the row's cells
+        // on the row below it, and a blank row. A newline and a step up
+        // first scroll the screen if the cursor is on its last row, and
+        // leave it on its row if not.
+        let room =
+            scrolls && (line.image.is_some() || line.spans.iter().any(|s| s.embed.is_some()));
         for row in 0..writer.rows(line) {
-            if sixel {
+            if room {
                 out.write_all(b"\n\x1bM")?;
             }
             // What the terminal keeps comes right before the row's cells.
@@ -187,7 +181,8 @@ pub struct Edge {
 
 impl<'a> Writer<'a> {
     /// A writer for lines on `page` with the pixels in `images`, sent
-    /// through `encoder`.
+    /// through `encoder`, whose adapter writes the rows of images, places
+    /// the bands and checks what the terminal holds.
     pub fn new(
         images: &'a Images,
         caps: &'a Capabilities,
@@ -233,7 +228,7 @@ impl<'a> Writer<'a> {
         command: &crate::present::encoder::Command,
         out: &mut impl Write,
     ) -> io::Result<()> {
-        self.encoder.control(command, out)
+        self.encoder.control(command, self.caps, out)
     }
 
     /// What the frames of `picture` are made from, for each placement shown.
@@ -293,20 +288,6 @@ impl<'a> Writer<'a> {
     /// printed rows, which the terminal may wrap anew.
     pub fn whole_placeholders(&mut self, whole: bool) {
         self.whole = whole;
-    }
-
-    /// How placeholders are written: short on a terminal known to take a
-    /// cell's position from the cell on its left, unless the row is to be
-    /// whole.
-    fn form(&self) -> graphics::Form {
-        let terminal = match &self.caps.graphics {
-            Graphics::Kitty(kitty) => kitty.terminal.as_deref(),
-            _ => None,
-        };
-        match !self.whole && kitty::query::infers_positions(terminal) {
-            true => graphics::Form::Short,
-            false => graphics::Form::Whole,
-        }
     }
 
     /// The rows `line` occupies.
@@ -386,7 +367,7 @@ impl<'a> Writer<'a> {
 
     /// How hard an image is compressed on this terminal.
     pub fn effort(&self) -> Effort {
-        self.caps.effort()
+        self.encoder.sends_by().effort
     }
 
     /// Writes the loading band over the row and places it there, sending
@@ -397,7 +378,7 @@ impl<'a> Writer<'a> {
         out: &mut impl Write,
     ) -> io::Result<()> {
         let cell = cell_size(self.caps);
-        let (ink, elapsed, effort) = (self.ink, self.elapsed, self.caps.effort());
+        let (ink, elapsed, effort) = (self.ink, self.elapsed, self.effort());
         let id = self.sending(out, |encoder, out| {
             encoder.band(band.columns, cell, ink, elapsed, effort, out)
         })?;
@@ -405,7 +386,8 @@ impl<'a> Writer<'a> {
         if band.indent > 0 {
             write!(out, "\x1b[{}C", band.indent)?;
         }
-        graphics::place(out, id, band_offset(cell.1, band.low))?;
+        let down = band_offset(cell.1, band.low);
+        (self.encoder.held_part()?).place(Placing { image: id, down }, out)?;
         out.write_all(b"\x1b8")
     }
 
@@ -571,14 +553,12 @@ impl Writer<'_> {
 
 impl Writer<'_> {
     /// Gets what `image`, one row of an image shown as a block, is drawn
-    /// with: for kitty its id, with the image in the row's sends if the
-    /// terminal does not hold it, for sixel the sixels of the row.
+    /// with: its identity, with the image in the row's sends where the
+    /// terminal holds images and does not hold it yet.
     fn draw_image(&mut self, image: &ImageRow) -> io::Result<Drawn> {
         let ImageRow {
             placement,
             row,
-            background,
-            columns,
             page,
             overlay,
             ..
@@ -587,21 +567,16 @@ impl Writer<'_> {
             (self.encoder).page(&placement.key, page, overlay.as_ref());
         }
         let (images, caps) = (self.images, self.caps);
-        if self.sixel() {
-            let under = self.shown(*background);
-            let tiles = (self.encoder).sixel_row(placement, *row, columns, under, images, caps)?;
-            return Ok(Drawn::Sixel(tiles));
-        }
         let (id, inset) =
             self.sending_apart(|encoder, out| encoder.part_id(placement, images, caps, out))?;
-        Ok(Drawn::Kitty(id, *row, inset))
+        Ok((id, *row, inset))
     }
 
     /// Writes the image of a row, `drawn`, after the text of `line` in the
-    /// cells of `image.columns`. Returns whether a sixel reaches the last
-    /// column of the window, after which nothing may be written.
+    /// cells of `image.columns`. Returns whether the row's pixels reach the
+    /// last column of the window, after which nothing may be written.
     fn write_image_row(
-        &self,
+        &mut self,
         line: &Line,
         image: &ImageRow,
         drawn: Drawn,
@@ -612,69 +587,44 @@ impl Writer<'_> {
         let caps = self.caps;
         // Placeholders are neither underlined nor links, and their
         // foreground colour is the low 24 bits of the image id. Their
-        // background shows where the image is transparent.
+        // background shows where the image is transparent. A sixel is
+        // drawn over blank cells in the style of the row.
         let plain = paint(&Style {
             bg: image.background,
             ..Style::default()
         });
         transition(current, &plain, caps, out)?;
-        // The links of a page are hyperlinks over its placeholders. Without
-        // hyperlinks the cells are for selecting a link only.
+        // The links of a page are hyperlinks over its placeholders, or the
+        // blank cells under its sixel. Without hyperlinks the cells are for
+        // selecting a link only.
         let links = if caps.hyperlinks {
             &image.links[..]
         } else {
             &[]
         };
+        let (id, row, inset) = drawn;
         let columns = image.columns.clone();
-        let runs = clip(links, &columns);
-        match drawn {
-            Drawn::Kitty(id, row, inset) => {
-                let form = self.form();
-                match inset.filter(|inset| inset.rows.contains(&row)) {
-                    None => graphics::write_row_linked(out, id, row, columns, &runs, form)?,
-                    Some(inset) => {
-                        // A part of a page is written whole, so the inset's
-                        // columns are the part's.
-                        debug_assert_eq!(columns.start, 0, "a part written whole");
-                        let at = inset.columns.clone();
-                        let pieces = [
-                            (id, row, columns.start..at.start.max(columns.start), 0),
-                            (inset.id, row - inset.rows.start, at.clone(), at.start),
-                            (id, row, at.end.min(columns.end)..columns.end, 0),
-                        ];
-                        // From left to right, each naming its first cell and
-                        // setting its colour, with the links over it.
-                        for (id, row, written, from) in pieces {
-                            if written.is_empty() {
-                                continue;
-                            }
-                            let runs = clip(links, &written);
-                            let cells = written.start - from..written.end - from;
-                            graphics::write_row_linked(out, id, row, cells, &runs, form)?;
-                        }
-                    }
-                }
-                // The placeholders leave the terminal's foreground.
-                *current = Style { fg: None, ..plain };
-                Ok(false)
-            }
-            Drawn::Sixel(tiles) => {
-                // The sixel is drawn over blank cells in the style of the
-                // row; the links are on those cells.
-                let cells = columns.end.saturating_sub(columns.start);
-                let start = width(&line.lead) + width(&line.spans);
-                let reaches_last = start + usize::from(cells) >= self.reach();
-                let links: Vec<_> = (runs.iter())
-                    .map(|run| sixel::Link {
-                        columns: run.columns.clone(),
-                        url: run.url,
-                    })
-                    .collect();
-                sixel::write_cells(out, cells, &tiles, &links, reaches_last)?;
-                *current = plain;
-                Ok(reaches_last)
-            }
-        }
+        let start = width(&line.lead) + width(&line.spans);
+        let drawing = self.encoder.facts().drawing;
+        let last = self.reaches_last(drawing, start, columns.len());
+        let row = Row {
+            image: id,
+            placement: &image.placement,
+            images: self.images,
+            row,
+            columns,
+            frame: None,
+            background: self.shown(image.background),
+            links,
+            inset: inset.as_ref(),
+            whole: self.whole,
+            last,
+            cell: cell_size(caps),
+            pixels: None,
+        };
+        self.encoder.write_row(row, caps, out)?;
+        *current = left_by(drawing, plain);
+        Ok(last)
     }
 
     /// Writes row `row`, below the first, of a line of `spans` with images
@@ -738,8 +688,8 @@ impl Writer<'_> {
     /// `span` at `at`. On kitty these are placeholders, whose foreground
     /// colour is the image id; on sixel they are blank cells with the row's
     /// sixel over them. Either way they have the span's background and
-    /// link, but no underline or other attribute. Returns whether a sixel
-    /// reaches the last column, after which nothing may be written.
+    /// link, but no underline or other attribute. Returns whether the row's
+    /// pixels reach the last column, after which nothing may be written.
     fn embed_cells(
         &mut self,
         span: &Span,
@@ -757,33 +707,47 @@ impl Writer<'_> {
             ..Style::default()
         });
         let columns = embed.placement.size.columns;
-        if self.sixel() {
-            // The sixel is drawn over blank cells in the style of the span.
-            transition(current, &plain, self.caps, out)?;
-            let under = self.shown(span.style.bg);
-            let image_row = embed.row + u16::from(row);
-            let tiles = (self.encoder).sixel_row(
-                &embed.placement,
-                image_row,
-                &(0..columns),
-                under,
-                images,
-                caps,
-            )?;
-            let reaches_last = column + usize::from(columns) >= self.reach();
-            sixel::write_cells(out, columns, &tiles, &[], reaches_last)?;
-            *current = plain;
-            return Ok(reaches_last);
-        }
         let id =
             self.sending_apart(|encoder, out| encoder.id(&embed.placement, images, caps, out))?;
         transition(current, &plain, self.caps, out)?;
-        let columns = 0..columns;
-        let form = self.form();
-        graphics::write_row(out, id, embed.row + u16::from(row), columns, form)?;
-        // The placeholders leave the terminal's foreground.
-        *current = Style { fg: None, ..plain };
-        Ok(false)
+        let drawing = self.encoder.facts().drawing;
+        let last = self.reaches_last(drawing, column, usize::from(columns));
+        let row = Row {
+            image: id,
+            placement: &embed.placement,
+            images,
+            row: embed.row + u16::from(row),
+            columns: 0..columns,
+            frame: None,
+            background: self.shown(span.style.bg),
+            links: &[],
+            inset: None,
+            whole: self.whole,
+            last,
+            cell: cell_size(caps),
+            pixels: None,
+        };
+        self.encoder.write_row(row, caps, out)?;
+        *current = left_by(drawing, plain);
+        Ok(last)
+    }
+
+    /// Whether the `cells` of an image from column `start` reach the last
+    /// column of the row, where pixels are drawn over them: the cursor
+    /// stops there, and what is written after them removes the last cell's
+    /// pixels.
+    fn reaches_last(&self, drawing: Drawing, start: usize, cells: usize) -> bool {
+        drawing == Drawing::Pixels && start + cells >= self.reach()
+    }
+}
+
+/// The style the cells of an image leave the terminal in, which were written
+/// in the style `plain`: characters leave the terminal's foreground, and
+/// pixels drawn over blank cells leave the style of the cells.
+fn left_by(drawing: Drawing, plain: Style) -> Style {
+    match drawing {
+        Drawing::Characters => Style { fg: None, ..plain },
+        Drawing::Pixels => plain,
     }
 }
 
@@ -813,62 +777,45 @@ impl<W: Write + ?Sized> Write for Counted<'_, W> {
     }
 }
 
-/// `links` as runs over the placeholders of the image's columns `written`,
-/// counted from the first of them: what is over other columns is left out
-/// and a link that reaches past them ends at their edge.
-fn clip<'a>(links: &'a [RowLink], written: &Range<u16>) -> Vec<graphics::LinkRun<'a>> {
-    (links.iter())
-        .filter_map(|link| {
-            let from = link.columns.start.max(written.start);
-            let to = link.columns.end.min(written.end);
-            (from < to).then(|| graphics::LinkRun {
-                columns: from - written.start..to - written.start,
-                url: &link.url,
-            })
-        })
-        .collect()
-}
-
 impl Writer<'_> {
     /// Whether kitty's graphics go through tmux, which drops them while
     /// kiri's pane is not shown.
     pub fn through_tmux(&self) -> bool {
-        self.caps.tmux_passthrough
+        self.caps.carrier.wraps_graphics
     }
 
     /// Sends every image again as its rows are next written, as the
     /// terminal may have lost them.
     pub fn lost(&mut self) {
         // A sixel is drawn with its row, so nothing is sent again.
-        if !self.sixel() {
+        if self.holds_images() {
             self.encoder.lost();
         }
     }
 
-    /// Sends the images `ids` again as their rows are next written, as
-    /// the terminal may have lost them.
-    pub fn lost_some(&mut self, ids: &[graphics::ImageId]) {
-        if !self.sixel() {
-            self.encoder.lost_some(ids);
-        }
+    /// Sends the images tmux may have dropped while the pane was hidden
+    /// again as their rows are next written: whether there were any.
+    pub fn lost_away(&mut self) -> bool {
+        self.encoder.lost_away()
     }
 
     /// Asks kitty whether it holds the images sent through tmux since the
     /// last check, as tmux drops output for a client that cannot keep
-    /// up; it answers each with [`graphics::checked`]'s answer. Returns
-    /// the images asked about; none without tmux.
-    pub fn check(&mut self, out: &mut impl Write) -> io::Result<Vec<graphics::ImageId>> {
+    /// up; it answers each as the adapter's `read_answer` reads, and the
+    /// encoder waits for the answers. None without tmux.
+    pub fn check(&mut self, out: &mut impl Write) -> io::Result<()> {
         let sent = self.encoder.take_sent();
         for &(id, cells) in &sent {
-            graphics::check(out, id, cells)?;
+            (self.encoder.held_part()?).check(id, cells, out)?;
         }
-        Ok(sent.into_iter().map(|(id, _)| id).collect())
+        self.encoder.awaiting(&sent);
+        Ok(())
     }
 
     /// Asks kitty whether it holds the images shown by the `lines` that are
     /// on the screen, as the reader has stopped; nothing on sixel.
     pub fn check_view(&mut self, lines: &[Line], out: &mut impl Write) -> io::Result<()> {
-        if self.sixel() {
+        if !self.holds_images() {
             return Ok(());
         }
         (self.encoder).check_view(lines, self.images, self.caps, out)
@@ -877,28 +824,27 @@ impl Writer<'_> {
     /// Writes the cursor move that makes kitty show an image sent again
     /// under placeholders on the screen; the caller flushes what it sent
     /// before it, and it afterwards.
-    pub fn nudge(&self, out: &mut impl Write) -> io::Result<()> {
-        if self.sixel() {
+    pub fn nudge(&mut self, out: &mut impl Write) -> io::Result<()> {
+        if !self.holds_images() {
             return Ok(());
         }
-        graphics::nudge(out)
+        self.encoder.held_part()?.nudge(out)
     }
 
     /// Sends image `id` again, as kitty answered it does not hold it.
-    pub fn send_again(&mut self, id: graphics::ImageId, out: &mut impl Write) -> io::Result<()> {
+    pub fn send_again(&mut self, id: Identity, out: &mut impl Write) -> io::Result<()> {
         (self.encoder).send_again(id, self.images, self.caps, out)
     }
 
-    /// Notes that kitty answered it holds image `id`: its tries to send it
-    /// again for being lost start anew.
-    pub fn held_by_terminal(&mut self, id: graphics::ImageId) {
-        self.encoder.held_by_terminal(id);
-    }
-
-    /// Deletes the images that image `id` replaced, as kitty answered
-    /// the check of `id`.
-    pub fn answered(&mut self, id: graphics::ImageId, out: &mut impl Write) -> io::Result<()> {
-        if self.sixel() {
+    /// Takes kitty's answer to the check of image `id`, that it holds it
+    /// if `held`: one it holds starts its tries to send it again for being
+    /// lost anew, so that three failures in a row are the cap, and the
+    /// images that `id` replaced are deleted.
+    pub fn answered(&mut self, id: Identity, held: bool, out: &mut impl Write) -> io::Result<()> {
+        if held {
+            self.encoder.held_by_terminal(id);
+        }
+        if !self.holds_images() {
             return Ok(());
         }
         self.encoder.answered(id, out)
@@ -909,23 +855,36 @@ impl Writer<'_> {
     /// it lets go of others first. Call it beside the draw. Nothing on
     /// sixel, which holds no images.
     pub fn near(&mut self, areas: &[Near<'_>]) {
-        if !self.sixel() {
-            self.encoder.near(areas, self.images, self.caps);
+        if self.holds_images() {
+            self.encoder.near(areas, self.images);
         }
     }
 
     /// Deletes from the terminal the images the encoder no longer keeps.
     pub fn delete_unused(&mut self, out: &mut impl Write) -> io::Result<()> {
-        if self.sixel() {
+        if !self.holds_images() {
             self.encoder.discard_unused();
             return Ok(());
         }
         self.encoder.delete_unused(out)
     }
 
-    /// Whether images are drawn as sixels.
-    pub fn sixel(&self) -> bool {
-        self.caps.is_sixel()
+    /// Whether the terminal holds images by id, as kitty does: what the
+    /// adapter of the terminal says, G3.5's question, which guards every
+    /// operation on what the terminal holds.
+    pub fn holds_images(&self) -> bool {
+        self.encoder.holds_images()
+    }
+
+    /// What the adapter of the terminal writes the rows of images by.
+    pub fn facts(&self) -> Facts {
+        self.encoder.facts()
+    }
+
+    /// The held part of the adapter of the terminal, which places the
+    /// shade; an error where the terminal holds no images.
+    pub fn held_part(&mut self) -> io::Result<&mut dyn Held> {
+        self.encoder.held_part()
     }
 
     /// The colour the cells of a row show under its image: `under`, the

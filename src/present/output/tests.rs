@@ -1,6 +1,10 @@
 use std::rc::Rc;
 
 use super::*;
+use crate::present::kitty::graphics;
+use crate::typeset::caps::Graphics;
+use crate::typeset::reading::engine::RowLink;
+use std::ops::Range;
 
 fn link(columns: Range<u16>) -> RowLink {
     RowLink {
@@ -23,7 +27,7 @@ fn row_in(writer: &mut Writer<'_>, line: &Line, row: u8, out: &mut Vec<u8>) -> i
 fn a_row_gives_the_data_of_its_image_apart_from_its_cells() {
     let (line, images) = embedded(0, 1, Style::default());
     let caps = Capabilities::kitty(40);
-    let mut encoder = Encoder::new();
+    let mut encoder = Encoder::with(Sending::default(), &caps);
     let mut writer = Writer::new(&images, &caps, Page::default(), &mut encoder);
     let (mut sends, mut cells) = (Vec::new(), Vec::new());
     writer.row(&line, 0, &mut sends, &mut cells).unwrap();
@@ -52,7 +56,15 @@ fn printed_rows_have_each_rows_sends_right_before_its_cells() {
     let (line, images) = embedded(0, 1, Style::default());
     let caps = Capabilities::kitty(40);
     let mut out = Vec::new();
-    write(&[line], &images, &caps, Page::default(), &mut out).unwrap();
+    write(
+        &[line],
+        &images,
+        &caps,
+        &Sending::default(),
+        Page::default(),
+        &mut out,
+    )
+    .unwrap();
     let out = String::from_utf8(out).unwrap();
     let (data, text, cells) = (
         out.find("\x1b_G").unwrap(),
@@ -82,7 +94,7 @@ fn a_loading_band_is_sent_and_placed_among_the_cells() {
         ..Capabilities::kitty(40)
     };
     let images = Images::new();
-    let mut encoder = Encoder::new();
+    let mut encoder = Encoder::with(Sending::default(), &caps);
     let mut writer = Writer::new(&images, &caps, Page::default(), &mut encoder);
     let (mut sends, mut cells) = (Vec::new(), Vec::new());
     writer.row(&line, 0, &mut sends, &mut cells).unwrap();
@@ -96,7 +108,7 @@ fn a_loading_band_is_sent_and_placed_among_the_cells() {
 fn erased(page: Page, count: usize) -> String {
     let images = Images::new();
     let caps = Capabilities::kitty(40);
-    let mut encoder = Encoder::new();
+    let mut encoder = Encoder::with(Sending::default(), &caps);
     let writer = Writer::new(&images, &caps, page, &mut encoder);
     let mut out = Vec::new();
     writer.erase_chars(count, &mut out).unwrap();
@@ -121,7 +133,7 @@ fn erase_chars_without_a_page_colour_writes_only_the_erase() {
 fn erased_row(page: Page) -> String {
     let images = Images::new();
     let caps = Capabilities::kitty(40);
-    let mut encoder = Encoder::new();
+    let mut encoder = Encoder::with(Sending::default(), &caps);
     let writer = Writer::new(&images, &caps, page, &mut encoder);
     let mut out = Vec::new();
     writer.erase_line(&mut out).unwrap();
@@ -154,7 +166,7 @@ fn the_canvas_is_the_page_background_shown_and_the_cell_size() {
         ..Capabilities::kitty(40)
     };
     let images = Images::new();
-    let mut encoder = Encoder::new();
+    let mut encoder = Encoder::with(Sending::default(), &shown);
     let writer = Writer::new(&images, &shown, page, &mut encoder);
     assert_eq!(
         writer.canvas(),
@@ -163,7 +175,7 @@ fn the_canvas_is_the_page_background_shown_and_the_cell_size() {
             cell: Some((10, 20)),
         }
     );
-    let mut encoder = Encoder::new();
+    let mut encoder = Encoder::with(Sending::default(), &hidden);
     let writer = Writer::new(&images, &hidden, page, &mut encoder);
     assert_eq!(writer.canvas().background, None);
     assert_eq!(writer.canvas().cell, Some((10, 20)));
@@ -173,7 +185,7 @@ fn the_canvas_is_the_page_background_shown_and_the_cell_size() {
 fn a_row_that_sends_its_image_says_so_once() {
     let (line, images) = embedded(0, 1, Style::default());
     let caps = Capabilities::kitty(40);
-    let mut encoder = Encoder::new();
+    let mut encoder = Encoder::with(Sending::default(), &caps);
     let mut writer = Writer::new(&images, &caps, Page::default(), &mut encoder);
     let mut out = Vec::new();
     row_in(&mut writer, &line, 0, &mut out).unwrap();
@@ -210,7 +222,7 @@ fn two_toned(columns: u16, rows: u16) -> (Images, Rc<crate::typeset::images::siz
 
 /// What a writer with `caps` writes for row `row` of `line`.
 fn row_of(line: &Line, images: &Images, caps: &Capabilities, page: Page) -> Vec<u8> {
-    let mut encoder = Encoder::new();
+    let mut encoder = Encoder::with(Sending::default(), caps);
     let mut writer = Writer::new(images, caps, page, &mut encoder);
     let mut out = Vec::new();
     row_in(&mut writer, line, 0, &mut out).unwrap();
@@ -259,14 +271,30 @@ fn printed_sixel_rows_are_written_one_row_up_from_the_bottom_of_the_screen() {
         Line::image(Rc::clone(&placement), 1),
     ];
     let mut out = Vec::new();
-    write(&lines, &images, &caps, Page::default(), &mut out).unwrap();
+    write(
+        &lines,
+        &images,
+        &caps,
+        &Sending::default(),
+        Page::default(),
+        &mut out,
+    )
+    .unwrap();
     let out = String::from_utf8_lossy(&out).replace('\x1b', "ESC ");
     assert!(out.starts_with("text\n"), "{out:?}");
     assert_eq!(out.matches("\nESC M").count(), 2, "{out:?}");
     assert!(out.contains("\nESC MESC 7"), "{out:?}");
     // Text rows are written as ever.
     let mut plain = Vec::new();
-    write(&lines[..1], &images, &caps, Page::default(), &mut plain).unwrap();
+    write(
+        &lines[..1],
+        &images,
+        &caps,
+        &Sending::default(),
+        Page::default(),
+        &mut plain,
+    )
+    .unwrap();
     assert_eq!(plain, b"text\n");
 }
 
@@ -334,7 +362,15 @@ fn printed_rows_have_their_placeholders_whole() {
     let line = Line::image(Rc::clone(&placement), 1);
     let caps = kitty_named(Some("kitty(0.48.2)"));
     let mut out = Vec::new();
-    write(&[line], &images, &caps, Page::default(), &mut out).unwrap();
+    write(
+        &[line],
+        &images,
+        &caps,
+        &Sending::default(),
+        Page::default(),
+        &mut out,
+    )
+    .unwrap();
     assert_eq!(named_cells(&out), 3, "{:?}", String::from_utf8_lossy(&out));
 }
 
@@ -343,7 +379,7 @@ fn a_row_to_be_drawn_over_has_its_placeholders_whole() {
     let (images, placement) = two_toned(3, 2);
     let line = Line::image(Rc::clone(&placement), 1);
     let caps = kitty_named(Some("kitty(0.48.2)"));
-    let mut encoder = Encoder::new();
+    let mut encoder = Encoder::with(Sending::default(), &caps);
     let mut writer = Writer::new(&images, &caps, Page::default(), &mut encoder);
     writer.whole_placeholders(true);
     let mut out = Vec::new();
@@ -382,7 +418,7 @@ fn a_sixel_reaches_the_last_column_of_its_area_not_only_of_the_window() {
     };
     let caps = Capabilities::sixel(40);
     let row_in_area = |edge| {
-        let mut encoder = Encoder::new();
+        let mut encoder = Encoder::with(Sending::default(), &caps);
         let mut writer = Writer::new(&images, &caps, page, &mut encoder);
         writer.edge(Some(edge));
         let mut out = Vec::new();
@@ -481,7 +517,7 @@ fn embedded_slice(row: u32) -> Vec<u8> {
 fn an_image_in_text_is_blank_cells_and_a_slice_between_saved_cursors_on_sixel() {
     let (line, images) = embedded(0, 2, Style::default());
     let caps = Capabilities::sixel(40);
-    let mut encoder = Encoder::new();
+    let mut encoder = Encoder::with(Sending::default(), &caps);
     let mut writer = Writer::new(&images, &caps, Page::default(), &mut encoder);
     for row in 0..2u8 {
         let mut out = Vec::new();
@@ -556,7 +592,7 @@ fn an_image_row_below_the_first_that_reaches_the_last_column_is_followed_by_noth
     let (line, images) = embedded(0, 2, Style::default());
     let row_1 = |columns: u16| {
         let caps = Capabilities::sixel(columns);
-        let mut encoder = Encoder::new();
+        let mut encoder = Encoder::with(Sending::default(), &caps);
         let page = Page {
             background: Some(Color::Rgb(1, 2, 3)),
             foreground: None,
@@ -582,7 +618,15 @@ fn a_printed_line_with_only_an_image_in_text_is_written_one_row_up() {
     let (line, images) = embedded(0, 1, Style::default());
     let caps = Capabilities::sixel(40);
     let mut out = Vec::new();
-    write(&[line], &images, &caps, Page::default(), &mut out).unwrap();
+    write(
+        &[line],
+        &images,
+        &caps,
+        &Sending::default(),
+        Page::default(),
+        &mut out,
+    )
+    .unwrap();
     let out = String::from_utf8_lossy(&out).replace('\x1b', "ESC ");
     assert!(out.starts_with("\nESC M"), "{out:?}");
     assert_eq!(out.matches("\nESC M").count(), 1, "{out:?}");
@@ -593,7 +637,7 @@ fn sixel_writes_nothing_to_delete_or_to_send_again() {
     let (images, placement) = two_toned(3, 1);
     let line = Line::image(placement, 0);
     let caps = Capabilities::sixel(40);
-    let mut encoder = Encoder::new();
+    let mut encoder = Encoder::with(Sending::default(), &caps);
     let mut writer = Writer::new(&images, &caps, Page::default(), &mut encoder);
     let mut out = Vec::new();
     row_in(&mut writer, &line, 0, &mut out).unwrap();
@@ -615,7 +659,7 @@ fn the_colour_under_a_sixel_is_the_one_the_cells_show() {
             background: page,
             foreground: None,
         };
-        let mut encoder = Encoder::new();
+        let mut encoder = Encoder::with(Sending::default(), caps);
         Writer::new(&images, caps, page, &mut encoder).shown(under)
     };
     let page = Some(Color::Rgb(10, 20, 30));
@@ -656,41 +700,6 @@ fn the_colour_under_a_sixel_is_the_one_the_cells_show() {
     assert_eq!(shown(&mono, page, tint), None);
 }
 
-#[test]
-fn links_are_clipped_to_the_written_columns_and_counted_from_the_first() {
-    let runs = |links: &[RowLink], written: Range<u16>| -> Vec<Range<u16>> {
-        clip(links, &written)
-            .into_iter()
-            .map(|run| run.columns)
-            .collect()
-    };
-    let written = 4..10;
-    // Before, across the start, inside, across the end and after.
-    assert_eq!(
-        runs(&[link(0..3)], written.clone()),
-        Vec::<Range<u16>>::new()
-    );
-    assert_eq!(runs(&[link(2..6)], written.clone()), vec![0..2]);
-    assert_eq!(runs(&[link(5..8)], written.clone()), vec![1..4]);
-    assert_eq!(runs(&[link(8..14)], written.clone()), vec![4..6]);
-    assert_eq!(
-        runs(&[link(10..12)], written.clone()),
-        Vec::<Range<u16>>::new()
-    );
-    // Touching the edges leaves nothing, and a link over all of them
-    // is all of them.
-    assert_eq!(
-        runs(&[link(0..4)], written.clone()),
-        Vec::<Range<u16>>::new()
-    );
-    assert_eq!(runs(&[link(0..20)], written), vec![0..6]);
-    // Several, in order, each by itself.
-    assert_eq!(
-        runs(&[link(0..5), link(6..7), link(9..12)], 4..10),
-        [0..1, 2..3, 5..6]
-    );
-}
-
 use crate::typeset::size::{Fraction, VerticalAlign};
 
 #[test]
@@ -705,6 +714,7 @@ fn empty_scaled_line_does_not_step_over_anything() {
         &[line],
         &Images::new(),
         &Capabilities::kitty(20),
+        &Sending::default(),
         Page {
             background: Some(Color::Rgb(0, 0, 0)),
             ..Page::default()
@@ -733,7 +743,15 @@ fn a_line_is_as_tall_as_its_tallest_span() {
     assert_eq!(rows(&line, &caps), 2);
     assert_eq!(rows(&line, &Capabilities::plain(40)), 1);
     let mut out = Vec::new();
-    write(&[line], &Images::new(), &caps, Page::default(), &mut out).unwrap();
+    write(
+        &[line],
+        &Images::new(),
+        &caps,
+        &Sending::default(),
+        Page::default(),
+        &mut out,
+    )
+    .unwrap();
     let out = String::from_utf8(out).unwrap();
     let rows: Vec<&str> = out.split_terminator('\n').collect();
     assert_eq!(
@@ -761,7 +779,15 @@ fn steps_over_text_at_a_fraction_as_it_is_packed() {
     };
     let mut out = Vec::new();
     let caps = Capabilities::kitty(40);
-    write(&[line], &Images::new(), &caps, Page::default(), &mut out).unwrap();
+    write(
+        &[line],
+        &Images::new(),
+        &caps,
+        &Sending::default(),
+        Page::default(),
+        &mut out,
+    )
+    .unwrap();
     let out = String::from_utf8(out).unwrap();
     let rows: Vec<&str> = out.split_terminator('\n').collect();
     // Eight characters at 7/8 of scale 2 take 14 cells.
@@ -802,7 +828,7 @@ fn embedded(row: u16, rows: u16, style: Style) -> (Line, Images) {
 fn written(line: Line, images: &Images, page: Page) -> Vec<String> {
     let mut out = Vec::new();
     let caps = Capabilities::kitty(40);
-    write(&[line], images, &caps, page, &mut out).unwrap();
+    write(&[line], images, &caps, &Sending::default(), page, &mut out).unwrap();
     let mut out = String::from_utf8(out).unwrap();
     // Without the graphics commands that send the image.
     while let Some(start) = out.find("\x1b_G") {
@@ -954,7 +980,7 @@ fn a_band_is_placed_where_its_line_says_without_moving_the_cursor() {
         ..Capabilities::kitty(40)
     };
     let images = Images::new();
-    let mut encoder = Encoder::new();
+    let mut encoder = Encoder::with(Sending::default(), &caps);
     let mut writer = Writer::new(&images, &caps, Page::default(), &mut encoder);
     let mut out = Vec::new();
     row_in(&mut writer, &high, 0, &mut out).unwrap();
@@ -1026,4 +1052,38 @@ fn approximates_rgb_without_truecolor() {
     assert_eq!(color_code(Color::Rgb(0, 0, 0), 30, false), "38;5;16");
     // Dark grey goes to the grey ramp, not to a dark teal in the cube.
     assert_eq!(color_code(Color::Rgb(43, 48, 59), 40, false), "48;5;236");
+}
+
+#[test]
+fn the_bytes_of_bands_placed_over_their_rows() {
+    use crate::typeset::style::{Band, Loading};
+
+    let banded = |indent: usize, low: bool, text: &str| Line {
+        loading: Some(Box::new(Loading {
+            key: "a.png".into(),
+            above: 1,
+            band: Some(Band {
+                columns: 4,
+                indent,
+                low,
+            }),
+        })),
+        ..Line::new(vec![Span::new(text, Style::default())])
+    };
+    let caps = Capabilities {
+        cell_pixels: Some((10, 20)),
+        ..Capabilities::kitty(40)
+    };
+    let images = Images::new();
+    let mut encoder = Encoder::with(Sending::default(), &caps);
+    let mut writer = Writer::new(&images, &caps, Page::default(), &mut encoder);
+    let mut out = Vec::new();
+    row_in(&mut writer, &banded(6, false, ""), 0, &mut out).unwrap();
+    row_in(&mut writer, &banded(0, true, "code"), 0, &mut out).unwrap();
+    let out = String::from_utf8(out).unwrap();
+    let escaped: Vec<String> = (out.split('\x1b'))
+        .filter(|piece| !piece.is_empty())
+        .map(|piece| format!("ESC{}", piece.escape_debug()))
+        .collect();
+    insta::assert_snapshot!(escaped.join("\n"));
 }

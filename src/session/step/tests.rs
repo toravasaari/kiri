@@ -4,7 +4,8 @@ use std::path::Path;
 use std::time::Duration;
 
 use super::*;
-use crate::present::kitty::graphics::Cells;
+use crate::present::adapter::Adapter;
+use crate::present::chosen::Chosen;
 use crate::session::document::Changed;
 use crate::session::edition::{Edition, Held};
 use crate::session::files::Files;
@@ -33,15 +34,32 @@ use crate::typeset::style::{Line, Span, Style};
 use crate::typeset::theme::Theme;
 use std::rc::Rc;
 
-/// What a run is like when a test does not say.
+/// What a run is like when a test does not say: kitty's adapter, and
+/// nothing between kiri and the terminal.
 fn run(now: Instant) -> Run {
     Run {
         can_reload: true,
-        tmux: false,
-        sixel: false,
+        adapter: Chosen::for_terminal(&Capabilities::kitty(80)).facts(),
+        carrier: Carrier::none(),
         started: now,
         draws_images: true,
     }
+}
+
+/// [`run`] behind tmux when `tmux`.
+fn run_behind(tmux: bool, now: Instant) -> Run {
+    Run {
+        carrier: Carrier::tmux_if(tmux),
+        ..run(now)
+    }
+}
+
+/// [`run`] on a terminal that may lose what it drew when it draws its
+/// window again, as xterm does sixels, when `redraws`.
+fn run_redrawing(redraws: bool, now: Instant) -> Run {
+    let mut run = run(now);
+    run.adapter.redraws_on_focus = redraws;
+    run
 }
 
 /// Runs `test` on a pager that shows a document of `count` lines in a
@@ -177,7 +195,7 @@ fn kinds(effects: &[Effect]) -> Vec<&'static str> {
             Effect::Resend(_) => "resend",
             Effect::Nudge => "nudge",
             Effect::Lose => "lose",
-            Effect::LoseSome(_) => "lose some",
+            Effect::LoseAway => "lose away",
             Effect::Copy(_) => "copy",
             Effect::Animate(_) => "animate",
             Effect::Quit => "quit",
@@ -1069,7 +1087,7 @@ fn focus_in_draws_the_screen_anew_for_sixel_alone() {
     let focus_in = |sixel: bool| {
         let mut kinds_of = Vec::new();
         let mut state = State::new(SearchCase::Smart);
-        let run = Run { sixel, ..run(now) };
+        let run = run_redrawing(sixel, now);
         with_pager(5, 10, &mut state, run, now, |pager| {
             kinds_of = kinds(&typed(pager, "\x1b[I", now));
         });
@@ -2123,7 +2141,7 @@ fn a_focus_in_starts_the_rest_time_with_or_without_tmux() {
         let mut state = State::new(SearchCase::Smart);
         // The pane is known to be in view, so under tmux nothing is lost.
         state.focus = Focus::In;
-        let run = Run { tmux, ..run(now) };
+        let run = run_behind(tmux, now);
         with_pager(30, 5, &mut state, run, now, |pager| {
             step(pager, Msg::Shown(now));
             typed(pager, "\x1b[I", now + ms(250));
@@ -2144,38 +2162,57 @@ fn a_focus_in_starts_the_rest_time_with_or_without_tmux() {
 }
 
 #[test]
-fn a_focus_in_without_tmux_sets_the_focus_in_and_forgets_what_was_sent_away() {
+fn without_tmux_the_focus_goes_and_comes_back_with_nothing_for_the_terminal_layer() {
     let now = Instant::now();
-    let id = ImageId::new(
-        b"red",
-        1,
-        1,
-        Cells {
-            columns: 1,
-            rows: 1,
-        },
-        None,
-    );
     for sixel in [false, true] {
         let mut state = State::new(SearchCase::Smart);
-        let run = Run { sixel, ..run(now) };
+        let run = run_redrawing(sixel, now);
         with_pager(30, 5, &mut state, run, now, |pager| {
             step(pager, Msg::Shown(now));
             typed(pager, "\x1b[O", now);
-            pager.state.sent(vec![id]);
-            assert!(
-                matches!(&pager.state.focus, Focus::Out(away) if away == &[id]),
-                "{sixel}: {:?}",
-                pager.state.focus
-            );
-            typed(pager, "\x1b[I", now);
-            assert!(
-                matches!(pager.state.focus, Focus::In),
-                "{sixel}: {:?}",
-                pager.state.focus
-            );
+            assert!(matches!(pager.state.focus, Focus::Out), "{sixel}");
+            let back = kinds(&typed(pager, "\x1b[I", now));
+            assert!(matches!(pager.state.focus, Focus::In), "{sixel}");
+            assert!(!back.contains(&"lose away"), "{sixel}: {back:?}");
         });
     }
+}
+
+#[test]
+fn under_tmux_the_focus_coming_back_asks_by_what_is_known_of_when_it_went() {
+    let now = Instant::now();
+    let run = run_behind(true, now);
+    // The keys the focus-in gives, and whether the frame is drawn again
+    // whatever the terminal layer finds, after `before`.
+    let back = |before: &str| {
+        let mut state = State::new(SearchCase::Smart);
+        let mut seen = (Vec::new(), false);
+        with_pager(30, 5, &mut state, run.clone(), now, |pager| {
+            step(pager, Msg::Shown(now));
+            typed(pager, before, now);
+            let effects = typed(pager, "\x1b[I", now);
+            let reported = |kind: &&str| ["lose", "lose away"].contains(kind);
+            let lost = kinds(&effects).into_iter().filter(reported).collect();
+            step(pager, Msg::Changed(Vec::new()));
+            let built = Vec::new();
+            step(pager, Msg::Loads { came: false, built });
+            let window = Msg::Window {
+                resized: None,
+                bands: false,
+            };
+            seen = (lost, kinds(&step(pager, window)).contains(&"draw"));
+            assert!(matches!(pager.state.focus, Focus::In));
+        });
+        seen
+    };
+    // Not known when the pane went: everything, and the record of what
+    // was sent since the start ends.
+    assert_eq!(back(""), (vec!["lose", "lose away"], true));
+    // Gone: the terminal layer knows what was sent meanwhile, and says
+    // whether the frame is drawn again.
+    assert_eq!(back("\x1b[O"), (vec!["lose away"], false));
+    // Already in: nothing.
+    assert_eq!(back("\x1b[I"), (vec![], false));
 }
 
 #[test]

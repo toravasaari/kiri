@@ -104,6 +104,18 @@ pub(crate) const SIXEL_FOOT_BEHIND_TMUX: &str = "\x1b[?62;4;22;28;52c";
 /// terminal's and tmux's again.
 pub(crate) const TMUX_3_8_SECOND_ROUND: &str = "\x1b[?2;3;0S\x1b[?1;0;1024S\x1b[?1;2;4c";
 
+/// What tmux 3.6 answers by itself to the first round of queries, as kiri
+/// sends them inside tmux, measured in the container. It answers the same
+/// cursor reports, name and device attributes as 3.8. tmux 3.6 also answers
+/// the rendition query (DECRQSS) with `0`, no attributes, after the 24-bit
+/// colour set before it; `TMUX_3_8` was recorded without it.
+pub(crate) const TMUX_3_6: &str =
+    "\x1b[1;1R\x1b[1;1R\x1b[1;1R\x1bP>|tmux 3.6\x1b\\\x1bP0$r\x1b\\\x1b[?1;2;4c";
+
+/// tmux 3.6's answers to the second round, the limits of sixel: the same
+/// as 3.8's, so it is the same constant.
+pub(crate) const TMUX_3_6_SECOND_ROUND: &str = TMUX_3_8_SECOND_ROUND;
+
 /// What kitty 0.47.1 behind tmux answers to the graphics query that came
 /// through tmux's passthrough, which reaches the probe after tmux's own
 /// answers.
@@ -515,11 +527,11 @@ mod tests {
         assert_eq!(caps.max_image_cells(), crate::typeset::caps::MAX_CELLS);
         assert!(caps.draws_images());
         assert!(caps.text_sizing);
-        assert!(!caps.tmux_passthrough);
+        assert!(!caps.carrier.wraps_graphics);
         assert_eq!(caps.cell_pixels, Some((9, 19)));
         // The same as for the present tests: kitty does not scroll.
         assert!(!caps.scroll);
-        assert_eq!(caps.playback(), Playback::Terminal);
+        assert_eq!(caps.playback, Playback::Terminal);
     }
 
     #[test]
@@ -531,7 +543,7 @@ mod tests {
         assert!(!caps.text_sizing);
         assert_eq!(caps.cell_pixels, Some((9, 20)));
         assert!(caps.scroll);
-        assert_eq!(caps.playback(), Playback::Redraw);
+        assert_eq!(caps.playback, Playback::Redraw);
         assert_eq!(caps.dark_background, Some(true));
     }
 
@@ -546,7 +558,7 @@ mod tests {
         assert_eq!(sixel.terminal.as_deref(), Some("XTerm(407)"));
         assert_eq!((sixel.max_width, sixel.registers), (1000, 256));
         assert!(caps.draws_images());
-        assert!(caps.is_sixel());
+        assert!(caps.draws_sixel());
         assert!(!caps.text_sizing);
         assert!(caps.truecolor);
         assert_eq!(caps.cell_pixels, Some((12, 23)));
@@ -571,21 +583,21 @@ mod tests {
         assert_eq!(pane.term_name.as_deref(), Some("xterm-kitty"));
         assert_eq!(caps.graphics.name(), "kitty");
         assert!(caps.draws_images());
-        assert!(caps.tmux_passthrough);
-        assert!(caps.image_run.is_some());
+        assert!(caps.carrier.wraps_graphics);
+        assert!(found.sending.image_run.is_some());
         // tmux cannot pass text sizing, and links need its own features.
         assert!(!caps.text_sizing);
         assert!(!caps.hyperlinks);
         assert!(!caps.scroll);
-        assert_eq!(caps.playback(), Playback::Terminal);
+        assert_eq!(caps.playback, Playback::Terminal);
     }
 
     #[test]
     fn detect_names_a_recorded_foot_sixel_behind_tmux_and_draws_nothing() {
         let (caps, _) = detected(Recorded::TmuxFootSixel, BARE);
         assert_eq!(caps.graphics.name(), "sixel");
-        assert!(caps.tmux_passthrough);
+        assert!(caps.carrier.wraps_graphics);
         assert!(!caps.draws_images());
-        assert!(!caps.is_sixel());
+        assert!(!caps.draws_sixel());
     }
 }

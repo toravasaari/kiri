@@ -814,7 +814,7 @@ fn an_image_that_is_loading_has_a_band_over_its_last_row() {
 #[test]
 fn an_image_that_is_loading_has_no_band_where_the_terminal_places_none() {
     let tmux = Capabilities {
-        tmux_passthrough: true,
+        carrier: crate::typeset::caps::Carrier::tmux(),
         ..kitty(80)
     };
     let sixel = Capabilities {
@@ -1347,6 +1347,7 @@ fn printing_sends_each_part_once_with_its_rows() {
         &lines,
         &inputs.images,
         &caps,
+        &crate::present::adapter::Sending::default(),
         output::Page::default(),
         &mut out,
     )

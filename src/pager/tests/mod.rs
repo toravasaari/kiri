@@ -438,12 +438,13 @@ fn show_laid_out(document: &Document, before: &Document, caps: Capabilities) -> 
     let mut terminal = Fake::new(40, 6, &[b"q"]);
     let mut inputs = Inputs::new(caps);
     let laid = crate::typeset::driver::laid(Content::Document(before), &inputs);
+    let options = Options::new(SearchCase::Smart);
     run(
         Content::Document(document),
         Some(laid),
         Session::new(["notes.md"]),
         &mut inputs,
-        Options::new(SearchCase::Smart),
+        options,
         &mut Loads::new(),
         &mut terminal,
     )

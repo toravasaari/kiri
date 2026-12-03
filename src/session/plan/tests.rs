@@ -1,10 +1,10 @@
 use super::*;
-use crate::typeset::caps::KittyGraphics;
+use crate::typeset::caps::{Graphics, KittyGraphics};
 
 fn ghostty() -> Capabilities {
     let mut caps = Capabilities::kitty(80);
+    caps.playback = Playback::Redraw;
     caps.graphics = Graphics::Kitty(KittyGraphics {
-        playback: Playback::Redraw,
         terminal: Some("ghostty 1.1.3".into()),
         ..match caps.graphics {
             Graphics::Kitty(kitty) => kitty,
@@ -17,7 +17,7 @@ fn ghostty() -> Capabilities {
 #[test]
 fn printed_animations_show_their_first_frame_in_every_terminal() {
     for caps in [Capabilities::kitty(80), ghostty(), Capabilities::ansi(80)] {
-        assert_eq!(printing_still(caps).playback(), Playback::None);
+        assert_eq!(printing_still(caps).playback, Playback::None);
     }
 }
 

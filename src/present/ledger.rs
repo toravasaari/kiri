@@ -1,13 +1,15 @@
 //! What the terminal holds of the images kiri sent it, kept from what kiri sends
 //! and from the terminal's answers.
 //!
-//! The answers it reads are `lost`, `lost_some` and the checks behind tmux. The
-//! `Ledger` records which image id each placement and frame was sent under, at
-//! which cells, whether it is checked and sent, the ids to delete, the ids sent
-//! through tmux that wait for a check, the stills replaced through tmux that wait
-//! for the check of the image that replaced them, the tries to send a lost image
-//! again, the bytes each image counts and when it was last asked for, which the
-//! budget reads, and the bands that tell an image is loading.
+//! The answers it reads are `lost`, the pane coming back (`lose_away`) and
+//! the checks behind tmux. The `Ledger` records which image id each
+//! placement and frame was sent under, at which cells, whether it is checked
+//! and sent, the ids to delete, the ids sent through tmux that wait for a
+//! check, those checked that kitty has not answered for, which are lost when
+//! tmux shows the pane again after hiding it, the stills replaced through tmux that wait for the check of the
+//! image that replaced them, the tries to send a lost image again, the bytes
+//! each image counts and when it was last asked for, which the budget reads,
+//! and the bands that tell an image is loading.
 //!
 //! This is kitty's bookkeeping: ids, placements and the cell sizes they
 //! were scaled for, which another image protocol may not share. It holds
@@ -16,7 +18,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use crate::present::kitty::graphics::{Cells, ImageId};
+use crate::present::adapter::{Cells, Identity};
 use crate::typeset::images::ImageKey;
 use crate::typeset::images::size::Placement;
 
@@ -39,7 +41,7 @@ pub(crate) const DRIVEN: usize = usize::MAX;
 /// An image the terminal holds.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Held {
-    pub(crate) id: ImageId,
+    pub(crate) id: Identity,
     /// The pixels of the cells it was scaled to fit.
     pub(crate) cell: (u16, u16),
     /// Whether `id` is known to be that of the pixels as they are now:
@@ -65,28 +67,32 @@ pub(crate) struct Ledger {
     frames: HashMap<(Placement, ImageKey, usize), Held>,
     /// Images the terminal holds that no placement has any more, to be
     /// deleted before the next frame.
-    unused: Vec<ImageId>,
+    unused: Vec<Identity>,
     /// Images replaced through tmux, each with the image that replaced
     /// it. tmux passes a delete on at once, but draws the cells of the
     /// frame after it, so each waits until kitty has answered the check
     /// of the image after it ([`Ledger::answered`]), or until the screen
     /// is drawn anew, as by a new layout or after a loss.
-    replaced: Vec<(ImageId, ImageId)>,
+    replaced: Vec<(Identity, Identity)>,
     /// The bands that tell an image is loading, by their columns and the
     /// pixels of their cells: one image for all the bands of a width
     /// drawn since the screen was last cleared.
-    bands: HashMap<(u16, (u16, u16)), ImageId>,
+    bands: HashMap<(u16, (u16, u16)), Identity>,
     /// The bands drawn since the screen was last cleared, which are the
     /// ones on it.
     shown: HashSet<(u16, (u16, u16))>,
     /// The images sent through tmux and the cells they were sent for,
     /// until [`Ledger::take_sent`] takes them to check that they came.
-    sent: Vec<(ImageId, Cells)>,
+    sent: Vec<(Identity, Cells)>,
+    /// The images checked through tmux that kitty has not yet answered
+    /// for: the focus may go while they are being written, and tmux then
+    /// drops the rest of them without a word.
+    unconfirmed: Vec<Identity>,
     /// How many times each image has been sent again for being lost.
-    again: HashMap<ImageId, u8>,
+    again: HashMap<Identity, u8>,
     /// What the terminal holds for each id, as sent, and when it was last
     /// asked for.
-    images: HashMap<ImageId, Weight>,
+    images: HashMap<Identity, Weight>,
     /// The use counter, which [`Ledger::tick`] moves on once a frame.
     now: u64,
 }
@@ -96,9 +102,9 @@ pub(crate) struct Ledger {
 #[derive(Debug, Default)]
 pub(crate) struct Kept {
     /// The images of the lines the frame draws.
-    pub(crate) view: HashSet<ImageId>,
+    pub(crate) view: HashSet<Identity>,
     /// The images of the lines near the view.
-    pub(crate) near: HashSet<ImageId>,
+    pub(crate) near: HashSet<Identity>,
 }
 
 /// The size of an image the terminal holds and its age, by its id.
@@ -113,7 +119,7 @@ struct Weight {
 impl Ledger {
     /// Notes that `id` is asked for now and that the terminal holds `bytes`
     /// for it as sent: for an id that is already here, its size stays.
-    pub(crate) fn weigh(&mut self, id: ImageId, bytes: usize) {
+    pub(crate) fn weigh(&mut self, id: Identity, bytes: usize) {
         let now = self.now;
         self.images
             .entry(id)
@@ -122,7 +128,7 @@ impl Ledger {
     }
 
     /// Notes that `id` is asked for now, though nothing is sent for it.
-    pub(crate) fn touch(&mut self, id: ImageId) {
+    pub(crate) fn touch(&mut self, id: Identity) {
         if let Some(weight) = self.images.get_mut(&id) {
             weight.used = self.now;
         }
@@ -134,7 +140,7 @@ impl Ledger {
     }
 
     /// The use counter when `id` was last asked for.
-    pub(crate) fn used(&self, id: ImageId) -> Option<u64> {
+    pub(crate) fn used(&self, id: Identity) -> Option<u64> {
         self.images.get(&id).map(|weight| weight.used)
     }
 
@@ -151,14 +157,14 @@ impl Ledger {
     /// near ones alone are over, those near, again the oldest first. Never
     /// one in view, never one the last frame asked for, and none that no
     /// still or frame holds. What waits to be deleted is not counted.
-    pub(crate) fn over(&self, budget: usize, extra: usize, marks: &Kept) -> Vec<ImageId> {
-        let waiting = |id: &ImageId| self.unused.contains(id);
+    pub(crate) fn over(&self, budget: usize, extra: usize, marks: &Kept) -> Vec<Identity> {
+        let waiting = |id: &Identity| self.unused.contains(id);
         let mut total = extra
             + (self.images.iter())
                 .filter(|(id, _)| !waiting(id))
                 .map(|(_, weight)| weight.bytes)
                 .sum::<usize>();
-        let mut candidates: Vec<(bool, u64, u32, ImageId)> = (self.images.keys().copied())
+        let mut candidates: Vec<(bool, u64, u32, Identity)> = (self.images.keys().copied())
             .filter_map(|id| {
                 let used = self.used(id)?;
                 // The frame before this one has its images on the screen.
@@ -181,7 +187,7 @@ impl Ledger {
 
     /// Lets go of `ids`: no still or frame holds them any more, and they
     /// go to the unused, to be deleted from the terminal.
-    pub(crate) fn let_go(&mut self, ids: &[ImageId]) {
+    pub(crate) fn let_go(&mut self, ids: &[Identity]) {
         self.stills.retain(|_, held| !ids.contains(&held.id));
         self.frames.retain(|_, held| !ids.contains(&held.id));
         self.unuse(ids);
@@ -190,7 +196,7 @@ impl Ledger {
     /// The terminal deleted `id`: its size and age are forgotten, unless
     /// a still or a frame holds it, or it waits to be deleted or is
     /// replaced through tmux, in which case the terminal still has it.
-    pub(crate) fn forget(&mut self, id: ImageId) {
+    pub(crate) fn forget(&mut self, id: Identity) {
         let waiting = self.unused.contains(&id) || self.replaced.iter().any(|&(old, _)| old == id);
         if !waiting && !self.holds(id) {
             self.images.remove(&id);
@@ -204,7 +210,7 @@ impl Ledger {
     pub(crate) fn ids_of<'a>(
         &'a self,
         placement: &'a Placement,
-    ) -> impl Iterator<Item = ImageId> + 'a {
+    ) -> impl Iterator<Item = Identity> + 'a {
         let frames = (self.frames.iter())
             .filter(move |((at, _, _), _)| at == placement)
             .map(|(_, held)| held);
@@ -226,21 +232,24 @@ impl Ledger {
     }
 
     /// `id` is shown again: it is no longer one replaced.
-    fn shown_again(&mut self, id: ImageId) {
+    fn shown_again(&mut self, id: Identity) {
         self.replaced.retain(|&(old, _)| old != id);
     }
 
     /// Notes the image `old` replaced by `by` through tmux, to be deleted
     /// once the cells that show `by` are on the screen.
-    pub(crate) fn replace(&mut self, old: ImageId, by: ImageId) {
+    pub(crate) fn replace(&mut self, old: Identity, by: Identity) {
         if !self.replaced.contains(&(old, by)) {
             self.replaced.push((old, by));
         }
     }
 
     /// kitty answered the check of `id`, so tmux has drawn its cells: the
-    /// images it replaced, which nothing shows, to delete now.
-    pub(crate) fn answered(&mut self, id: ImageId) -> Vec<ImageId> {
+    /// images it replaced, which nothing shows, to delete now. Whether it
+    /// holds `id` or not, `id` is no longer for the pane coming back to
+    /// send again: one it does not hold is sent again at once.
+    pub(crate) fn answered(&mut self, id: Identity) -> Vec<Identity> {
+        self.unconfirmed.retain(|&unconfirmed| unconfirmed != id);
         let mut due = Vec::new();
         self.replaced.retain(|&(old, by)| {
             if by == id && !due.contains(&old) {
@@ -254,7 +263,7 @@ impl Ledger {
 
     /// The screen is drawn anew: every image replaced goes to the unused.
     fn release(&mut self) {
-        let olds: Vec<ImageId> = self.replaced.drain(..).map(|(old, _)| old).collect();
+        let olds: Vec<Identity> = self.replaced.drain(..).map(|(old, _)| old).collect();
         self.unuse(&olds);
     }
 
@@ -264,7 +273,7 @@ impl Ledger {
     }
 
     /// The placement whose still image is `id` at `cell`.
-    pub(crate) fn placement_of(&self, id: ImageId, cell: (u16, u16)) -> Option<Placement> {
+    pub(crate) fn placement_of(&self, id: Identity, cell: (u16, u16)) -> Option<Placement> {
         (self.stills.iter())
             .find(|(_, held)| held.id == id && held.cell == cell)
             .map(|(placement, _)| placement.clone())
@@ -287,7 +296,7 @@ impl Ledger {
 
     /// The ids sent with `picture`'s frames, each once, in the order of
     /// the ids, so that what is written does not depend on the map.
-    pub(crate) fn driven(&self, picture: &ImageKey) -> Vec<ImageId> {
+    pub(crate) fn driven(&self, picture: &ImageKey) -> Vec<Identity> {
         let mut ids = Vec::new();
         for ((_, key, index), held) in &self.frames {
             if *index == DRIVEN && key == picture && held.sent && !ids.contains(&held.id) {
@@ -299,12 +308,12 @@ impl Ledger {
     }
 
     /// Whether some still or frame has `id`.
-    pub(crate) fn holds(&self, id: ImageId) -> bool {
+    pub(crate) fn holds(&self, id: Identity) -> bool {
         (self.stills.values().chain(self.frames.values())).any(|held| held.id == id)
     }
 
     /// Whether some still or frame has `id` and it was sent.
-    pub(crate) fn holds_sent(&self, id: ImageId) -> bool {
+    pub(crate) fn holds_sent(&self, id: Identity) -> bool {
         (self.stills.values().chain(self.frames.values())).any(|held| held.id == id && held.sent)
     }
 
@@ -313,7 +322,7 @@ impl Ledger {
     /// sent is one image, and they are set sent by the encoder when it
     /// puts them here, before their frames are written. A write that fails
     /// on the way is undone by [`Ledger::lost`].
-    pub(crate) fn mark_sent(&mut self, id: ImageId) {
+    pub(crate) fn mark_sent(&mut self, id: Identity) {
         let stills = self.stills.values_mut();
         let frames = (self.frames.iter_mut())
             .filter(|((_, _, index), _)| *index != DRIVEN)
@@ -361,13 +370,13 @@ impl Ledger {
     }
 
     /// The ids [`Ledger::keep`] let go, which the terminal is to delete.
-    pub(crate) fn take_unused(&mut self) -> Vec<ImageId> {
+    pub(crate) fn take_unused(&mut self) -> Vec<Identity> {
         std::mem::take(&mut self.unused)
     }
 
     /// Puts back among the unused the `ids` whose deletion did not get to the
     /// terminal, except those something holds again.
-    pub(crate) fn unuse(&mut self, ids: &[ImageId]) {
+    pub(crate) fn unuse(&mut self, ids: &[Identity]) {
         for &id in ids {
             if !self.holds(id) && !self.unused.contains(&id) {
                 self.unused.push(id);
@@ -377,7 +386,7 @@ impl Ledger {
 
     /// Everything held, bands and images replaced included, to delete:
     /// each id once.
-    pub(crate) fn drain(&mut self) -> Vec<ImageId> {
+    pub(crate) fn drain(&mut self) -> Vec<Identity> {
         self.release();
         self.unused.extend(self.bands.drain().map(|(_, id)| id));
         self.images.clear();
@@ -411,7 +420,7 @@ impl Ledger {
 
     /// The terminal may have lost the images `ids`; the images replaced
     /// go with the next frame, as with [`Ledger::lost`].
-    pub(crate) fn lost_some(&mut self, ids: &[ImageId]) {
+    fn lost_some(&mut self, ids: &[Identity]) {
         self.release();
         let held = self.stills.values_mut().chain(self.frames.values_mut());
         for held in held.filter(|held| ids.contains(&held.id)) {
@@ -423,7 +432,7 @@ impl Ledger {
     /// The terminal may have lost the image `id`: each still and frame
     /// with it is sent again when it is next shown. Unlike
     /// [`Ledger::lost_some`], its tries so far still count.
-    pub(crate) fn unsent(&mut self, id: ImageId) {
+    pub(crate) fn unsent(&mut self, id: Identity) {
         let held = self.stills.values_mut().chain(self.frames.values_mut());
         for held in held.filter(|held| held.id == id) {
             held.sent = false;
@@ -431,7 +440,7 @@ impl Ledger {
     }
 
     /// Notes `id` sent over `cells`, to check it came when `through_tmux`.
-    pub(crate) fn sending(&mut self, id: ImageId, cells: Cells, through_tmux: bool) {
+    pub(crate) fn sending(&mut self, id: Identity, cells: Cells, through_tmux: bool) {
         let sent = (id, cells);
         if through_tmux && !self.sent.contains(&sent) {
             self.sent.push(sent);
@@ -439,24 +448,49 @@ impl Ledger {
     }
 
     /// The images sent through tmux since this was last asked.
-    pub(crate) fn take_sent(&mut self) -> Vec<(ImageId, Cells)> {
+    pub(crate) fn take_sent(&mut self) -> Vec<(Identity, Cells)> {
         std::mem::take(&mut self.sent)
     }
 
+    /// Notes that kitty was asked whether it holds the images `ids`: until
+    /// it answers, tmux may have dropped them, as it does when it hides the
+    /// pane while they are written and while it is hidden.
+    pub(crate) fn awaiting(&mut self, ids: impl IntoIterator<Item = Identity>) {
+        for id in ids {
+            if !self.unconfirmed.contains(&id) {
+                self.unconfirmed.push(id);
+            }
+        }
+    }
+
+    /// Notes that tmux shows the pane again after hiding it: the images
+    /// kitty has not confirmed, cut when the pane went or sent while it was
+    /// hidden, are lost, as [`Ledger::lost_some`] says, and are no longer
+    /// waited for; they are noted anew when they are sent again. Whether
+    /// any was lost; nothing changes when none was.
+    pub(crate) fn lose_away(&mut self) -> bool {
+        let lost = std::mem::take(&mut self.unconfirmed);
+        if lost.is_empty() {
+            return false;
+        }
+        self.lost_some(&lost);
+        true
+    }
+
     /// The terminal answered that it holds `id`: its tries start anew.
-    pub(crate) fn held_by_terminal(&mut self, id: ImageId) {
+    pub(crate) fn held_by_terminal(&mut self, id: Identity) {
         self.again.remove(&id);
     }
 
     /// Whether `id` may be sent again for being lost: it has had fewer
     /// than [`AGAIN`] tries.
-    pub(crate) fn may_try_again(&self, id: ImageId) -> bool {
+    pub(crate) fn may_try_again(&self, id: Identity) -> bool {
         self.again.get(&id).is_none_or(|&tries| tries < AGAIN)
     }
 
     /// Whether `id` may be sent again for being lost (fewer than
     /// [`AGAIN`] tries), counting this one when it may.
-    pub(crate) fn try_again(&mut self, id: ImageId) -> bool {
+    pub(crate) fn try_again(&mut self, id: Identity) -> bool {
         if !self.may_try_again(id) {
             return false;
         }
@@ -466,13 +500,13 @@ impl Ledger {
 
     /// The band of `columns` at `cell`, which is on the screen from now
     /// until it is next cleared, if the terminal holds it.
-    pub(crate) fn band(&mut self, columns: u16, cell: (u16, u16)) -> Option<ImageId> {
+    pub(crate) fn band(&mut self, columns: u16, cell: (u16, u16)) -> Option<Identity> {
         self.shown.insert((columns, cell));
         self.bands.get(&(columns, cell)).copied()
     }
 
     /// Holds `id` as the band of `columns` at `cell`.
-    pub(crate) fn put_band(&mut self, columns: u16, cell: (u16, u16), id: ImageId) {
+    pub(crate) fn put_band(&mut self, columns: u16, cell: (u16, u16), id: Identity) {
         self.bands.insert((columns, cell), id);
     }
 

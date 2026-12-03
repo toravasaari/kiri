@@ -11,8 +11,8 @@ use kiri::typeset::parse::csv::Separator;
 use kiri::typeset::stretch::Tables;
 use kiri::typeset::theme::{Paper, Theme};
 
-use crate::common::example_theme;
 use crate::common::steps::{Step, alike, assert_in_steps, assert_in_steps_of};
+use crate::common::{example_theme, sending};
 
 /// The `examples/` directory.
 fn examples() -> PathBuf {
@@ -43,6 +43,14 @@ impl Renderer for WideDiagrams {
             format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="1500" height="{height}"/>"#);
         Ok(Drawn::svg(svg, theme, None))
     }
+}
+
+/// Renders `document` with `inputs` and checks that something is written.
+fn renders(name: &str, document: &kiri::typeset::model::Document, inputs: &Inputs) {
+    let mut out = Vec::new();
+    kiri::present::render::render(document, inputs, &sending(), &mut out)
+        .unwrap_or_else(|error| panic!("{name}: {error:?}"));
+    assert!(!out.is_empty());
 }
 
 #[test]
@@ -135,10 +143,7 @@ fn the_visual_check_documents_fit_every_mode() {
                         for (number, theme) in themes.iter().enumerate() {
                             without_images.caps = caps.clone();
                             without_images.theme = theme.clone();
-                            let mut out = Vec::new();
-                            kiri::present::render::render(&document, &without_images, &mut out)
-                                .unwrap_or_else(|error| panic!("{name}: {error:?}"));
-                            assert!(!out.is_empty());
+                            renders(name, &document, &without_images);
                             with_images.caps = caps.clone();
                             with_images.theme = theme.clone();
                             // A layout made in steps is the layout made whole. Each

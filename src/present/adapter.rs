@@ -1,0 +1,599 @@
+//! The contract between the encoder and a terminal's way of showing images:
+//! the sending facts and the two parts every adapter and every held adapter
+//! implements.
+//!
+//! Terminals show an image in one of two models, and the contract is written
+//! against both. In the **Held** model (kitty's protocol: kitty, Ghostty)
+//! the terminal stores an image under an id, and cells point at it; the
+//! adapter sends and deletes images and can ask what the terminal
+//! holds. In the **Inline** model (sixel, blocks of characters, iTerm2's
+//! protocol) nothing is stored: a row is written with its pixels or
+//! characters each time it is drawn, and there are no ids to drop and no
+//! answers to read.
+//!
+//! So the contract is two traits. [`Adapter`] is the part every adapter
+//! implements: write a row of an image, or of frame k of an animation;
+//! release the encoder's own cache; say how a frame is known to be drawn;
+//! and give the [`Facts`] it sends by. [`Held`] is the part only an adapter
+//! of the Held model implements: send, delete, check, read the
+//! answer to a check, nudge, control an animation, and place. An Inline
+//! adapter does not implement it, so it has no empty methods for them; the
+//! writer asks once, through [`Adapter::held`], whether the adapter holds
+//! images, and reaches the held part only then.
+//!
+//! The ledger of what the terminal holds stays in the encoder, with the
+//! scaling and the caching; what to send again after a loss, which images
+//! are near the view and the tries of a check are its decisions. The
+//! contract carries what it does to the terminal.
+//!
+//! Two things are named for what is built later, and nothing routes them.
+//! [`FrameSignal`] says how an adapter knows a frame is on the screen (kitty:
+//! the answer to a check; sixel: nothing for now), and [`Traffic`] tells a
+//! still image, which must arrive in order, from a frame of a stream, which
+//! may be dropped for a newer one.
+//!
+//! The contract's identity, [`Identity`], is the content's identity: the id
+//! kiri makes of an image's content and the size it is shown at. Kitty's
+//! wire encoding of it, the placeholder's colour and diacritic, stays in
+//! `kitty/`.
+//!
+//! kitty's adapter, in `kitty/`, and sixel's, in `sixel/`, serve the
+//! encoder, the writer and the presenter: `chosen.rs` picks one by the
+//! terminal, which the encoder owns. [`Sending`], the sending half of a
+//! run's profile, is given to the encoder.
+
+use std::io::{self, Write};
+use std::num::NonZeroU32;
+use std::ops::Range;
+use std::rc::Rc;
+use std::time::Duration;
+
+use image::RgbaImage;
+
+use crate::typeset::caps::Effort;
+use crate::typeset::images::Images;
+use crate::typeset::images::size::Placement;
+use crate::typeset::reading::engine::RowLink;
+
+#[cfg(test)]
+mod tests;
+
+/// What the content of an image and the size it is shown at make of it: the
+/// same image at the same size has the same identity on every run, unless
+/// the run is given one of its own. An adapter of the Held model names the
+/// image to the terminal by it, and one of the Inline model keys its cache
+/// by it.
+///
+/// It is made from the pixels as they are sent, by [`Identity::of`], or by
+/// [`Identity::of_pieces`] for an image sent with frames. Its 32 bits are
+/// never zero and its high byte never 255, which kitty's protocol needs:
+/// kitty's wire encoding of it is in `kitty/`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct Identity(u32);
+
+impl Identity {
+    /// The identity with `value`, such as the one a terminal answers with.
+    pub const fn new(value: u32) -> Self {
+        Self(value)
+    }
+
+    /// The identity's 32 bits.
+    pub const fn value(self) -> u32 {
+        self.0
+    }
+
+    /// The identity of `content` shown at its size, `width` × `height`
+    /// pixels in `cells`, and of `run` when given. The same image at the
+    /// same size gets the same identity on every run without `run`, so
+    /// rendering a document again does not replace the images earlier
+    /// runs left in the scrollback; a `run` of its own gives each run
+    /// identities of its own.
+    pub fn of(content: &[u8], width: u32, height: u32, cells: Cells, run: Option<u64>) -> Self {
+        Self::of_pieces([content], width, height, cells, run)
+    }
+
+    /// [`Identity::of`] for `content` that comes in pieces, which are
+    /// hashed one after the other as if they were one.
+    pub fn of_pieces<'a>(
+        content: impl IntoIterator<Item = &'a [u8]>,
+        width: u32,
+        height: u32,
+        cells: Cells,
+        run: Option<u64>,
+    ) -> Self {
+        let [w0, w1, w2, w3] = width.to_le_bytes();
+        let [h0, h1, h2, h3] = height.to_le_bytes();
+        let [c0, c1] = cells.columns.to_le_bytes();
+        let [r0, r1] = cells.rows.to_le_bytes();
+        let size = [w0, w1, w2, w3, h0, h1, h2, h3, c0, c1, r0, r1];
+        let mut hash = ContentHash::new();
+        content.into_iter().for_each(|piece| hash.feed(piece));
+        hash.feed(&size);
+        if let Some(run) = run {
+            hash.feed(&run.to_le_bytes());
+        }
+        Self(fold(hash.finish()))
+    }
+}
+
+/// A 64-bit hash of a stream of bytes that comes in pieces, reading eight
+/// bytes at a time, as an image is megabytes. Unlike std's hasher it gives
+/// the same value on every run and in every release of Rust, as ids must.
+/// The pieces count as one stream, wherever they are cut, and the length of
+/// the stream is part of the value.
+struct ContentHash {
+    state: u64,
+    /// The bytes after the last whole word, `held` of them.
+    tail: [u8; 8],
+    held: usize,
+    len: u64,
+}
+
+impl ContentHash {
+    const START: u64 = 0xCBF2_9CE4_8422_2325;
+    const MULTIPLIER: u64 = 0x9E37_79B9_7F4A_7C15;
+
+    fn new() -> Self {
+        Self {
+            state: Self::START,
+            tail: [0; 8],
+            held: 0,
+            len: 0,
+        }
+    }
+
+    /// Mixes in a word: the multiplication carries a change upward only, so
+    /// the shift brings it back down for the words after.
+    fn word(&mut self, word: u64) {
+        self.state = (self.state ^ word).wrapping_mul(Self::MULTIPLIER);
+        self.state ^= self.state >> 29;
+    }
+
+    fn feed(&mut self, mut bytes: &[u8]) {
+        self.len += bytes.len() as u64;
+        if self.held > 0 {
+            let take = bytes.len().min(8 - self.held);
+            self.tail[self.held..self.held + take].copy_from_slice(&bytes[..take]);
+            self.held += take;
+            bytes = &bytes[take..];
+            if self.held < 8 {
+                return;
+            }
+            self.word(u64::from_le_bytes(self.tail));
+            self.held = 0;
+        }
+        let (words, rest) = bytes.as_chunks::<8>();
+        for word in words {
+            self.word(u64::from_le_bytes(*word));
+        }
+        self.tail[..rest.len()].copy_from_slice(rest);
+        self.held = rest.len();
+    }
+
+    fn finish(mut self) -> u64 {
+        self.tail[self.held..].fill(0);
+        self.word(u64::from_le_bytes(self.tail));
+        self.word(self.len);
+        self.state
+    }
+}
+
+/// Folds a 64-bit hash into a 32-bit id: the low 24 bits mix the whole hash,
+/// the high byte, 1 to 254, comes from its upper half. The id is never zero,
+/// a high byte of zero is left to ids that other programs give, and one of
+/// 255 to the shade, which must be above every image (`kitty::graphics::SHADE_ID`).
+fn fold(hash: u64) -> u32 {
+    let low = (hash ^ (hash >> 24) ^ (hash >> 48)) as u32 & 0xFF_FFFF;
+    let high = 1 + ((hash >> 32) % 254) as u32;
+    high << 24 | low
+}
+
+/// The terminal cells an image covers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Cells {
+    pub columns: u16,
+    pub rows: u16,
+}
+
+/// How a terminal shows images.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Model {
+    /// The terminal stores images under ids and cells point at them.
+    Held,
+    /// Nothing is stored: a row carries its pixels or characters.
+    Inline,
+}
+
+/// How an adapter knows that a frame of an animation is on the screen, so
+/// that the next may be sent: the pacing of a stream rests on it.
+///
+/// Today kitty's adapter says [`FrameSignal::Answer`] and sixel's says
+/// [`FrameSignal::Nothing`]. Nothing reads the signal yet: kitty's terminal
+/// plays its animations itself, and redraws keep their timer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FrameSignal {
+    /// The protocol answers: the terminal says it drew the frame (kitty's
+    /// check, read by [`Held::read_answer`]).
+    Answer,
+    /// A query that the terminal answers after it has handled what came
+    /// before it, such as a cursor position report.
+    CursorQuery,
+    /// Nothing: the adapter cannot know.
+    Nothing,
+}
+
+/// The two kinds of traffic to a terminal, which the contract tells apart so
+/// that whoever sends may treat them differently.
+///
+/// Only the rows of an inline animation are [`Traffic::Frame`], told by
+/// [`Row::traffic`]. Everything sent to a held terminal, every [`Kind`]
+/// included, is a [`Traffic::Still`]: kiri never paces a held stream, and
+/// the frames of a held animation go with their root.
+///
+/// Nothing routes them yet: the encoder sends everything, in order, and drops
+/// no frame. The names are here for what is built on them, such as pacing a
+/// sixel animation by [`FrameSignal`] and dropping the frames that fall behind.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Traffic {
+    /// A still image, or the root of a stream: it must arrive, and in the
+    /// order it was sent, or the cells show the wrong picture or none.
+    Still,
+    /// A frame of a stream, after its root: it may be dropped for a newer
+    /// frame that is ready, as the next frame replaces it.
+    Frame,
+}
+
+/// What an adapter sends by, which the encoder, the writer, the state engine
+/// and the presenter read: its model, how it knows a frame is drawn, its
+/// limits, and how its rows are drawn. They replace the branches that decide
+/// it by the terminal's name in the code that sends.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Facts {
+    pub model: Model,
+    /// The shortest time between two frames that the adapter shows as sent,
+    /// where it has one: a frame sooner than this is for dropping.
+    pub frame_gap: Option<Duration>,
+    /// How an adapter knows a frame is drawn: see [`FrameSignal`].
+    pub signal: FrameSignal,
+    /// The most cells across and down that an image may cover; `None` for
+    /// no limit of the adapter's own.
+    pub max_cells: Option<u16>,
+    /// The widest picture in pixels that a row can carry; `None` for no
+    /// limit. Sixel has one.
+    pub max_pixels_across: Option<u32>,
+    /// Whether the adapter can place an image at a position, as [`Held::place`]
+    /// does, instead of having cells point at it.
+    ///
+    /// Nothing reads this yet. It is for a carrier that places images itself
+    /// instead of drawing placeholders, such as zellij (roadmap 5.1.5, G2.7).
+    /// Today `Capabilities::places_bands` is what the code reads, and it says
+    /// no behind tmux, while kitty's adapter says `true` there. The two must
+    /// be brought together when a reader of this field is added.
+    pub places: bool,
+    /// What the adapter writes in the cells of a row.
+    pub drawing: Drawing,
+    /// Whether a picture drawn on the last row of the screen scrolls it, as
+    /// a sixel does: a row that is printed makes room below itself first,
+    /// so that the cursor saved before the picture stays on its row.
+    pub scrolls_on_last_row: bool,
+    /// Whether the terminal shows a row anew as soon as it is written, as it
+    /// does a row of sixels: a changed row is then erased and written before
+    /// the next, where no text of two rows lies across it.
+    pub draws_by_row: bool,
+    /// Whether the terminal may lose what it drew when it redraws its
+    /// window, as xterm keeps only some of the sixels it drew when it gets
+    /// the focus back: kiri then draws the screen anew.
+    pub redraws_on_focus: bool,
+}
+
+/// What an adapter writes in the cells of a row, which tells the writer
+/// what it may write after them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Drawing {
+    /// Characters in colours of the adapter's own, as kitty's placeholders
+    /// are: they leave the terminal's default foreground after them.
+    Characters,
+    /// Pixels drawn over blank cells in the row's style, as a sixel is. A
+    /// character written over a cell removes its pixels, so nothing is
+    /// written after a row that reaches the last column of the window.
+    Pixels,
+}
+
+/// What only the encoder reads of a run's profile: the sending half, made
+/// with the layout half by `term::detect::profile` and given to the encoder
+/// once. Nothing in it is read by layout or by loads. What both sides read,
+/// such as who plays an animation, is in the layout half alone
+/// ([`Capabilities::playback`](crate::typeset::caps::Capabilities::playback)),
+/// and the encoder reads it there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Sending {
+    /// Something unique to this run, mixed into every image id, where
+    /// other programs share the terminal's images and may show the same
+    /// image under kiri's id: under tmux, every pane of a kitty window
+    /// shares them. `None` gives an image the same id on every run.
+    pub image_run: Option<u64>,
+    /// How hard the pixels of an image are compressed before they are
+    /// sent: the level the reader asked for with `KIRI_IMAGE_COMPRESSION`,
+    /// or else the default, the same for every medium.
+    pub effort: Effort,
+}
+
+impl Default for Sending {
+    /// A terminal that plays nothing, the same ids on every run and the
+    /// default effort.
+    fn default() -> Self {
+        Self {
+            image_run: None,
+            effort: Effort::DEFAULT,
+        }
+    }
+}
+
+/// An inset: the image of a picture that plays in a part of a page, laid
+/// over the cells of the part where it lies.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Inset {
+    pub image: Identity,
+    pub columns: Range<u16>,
+    pub rows: Range<u16>,
+}
+
+/// One row of an image, or of one frame of an animation, to write.
+pub struct Row<'a> {
+    /// The image's identity. An adapter of the Held model has been given the
+    /// image by [`Held::send`] under it.
+    pub image: Identity,
+    /// The image, as the layout places it.
+    pub placement: &'a Placement,
+    /// The pixels the image is scaled from.
+    pub images: &'a Images,
+    /// Counted from 0 at the top of the image.
+    pub row: u16,
+    /// The columns of the image that the row shows.
+    pub columns: Range<u16>,
+    /// The frame, counted from 0, of an animation that kiri plays by writing
+    /// its rows again; `None` for a still image and for a stream the terminal
+    /// plays itself.
+    pub frame: Option<u32>,
+    /// What shows through where the picture is transparent, as red, green
+    /// and blue; `None` for the terminal's own.
+    pub background: Option<[u8; 3]>,
+    /// The hyperlinks over the cells of the row.
+    pub links: &'a [RowLink],
+    /// A picture that plays over the row, for a part of a page.
+    pub inset: Option<&'a Inset>,
+    /// Whether each cell of the row must tell its place in the image
+    /// itself: on a row that a bar is drawn over, and on a printed row,
+    /// which the terminal may wrap anew. An adapter that may leave it to
+    /// the cell on the left, as kitty's short placeholders do, does not
+    /// then.
+    pub whole: bool,
+    /// Whether pixels drawn over the row's cells reach the last column of
+    /// the window, where the cursor stops on the last cell after them;
+    /// always false for an adapter that draws characters.
+    pub last: bool,
+    /// The size of a cell in pixels, which each row of the image is as high
+    /// as.
+    pub cell: (u16, u16),
+    /// The pixels of the image as it is shown, for an adapter that draws
+    /// them itself. They are made anew each time they are asked for, so an
+    /// adapter asks only for an image whose pixels it has not kept. `None`
+    /// where whoever writes the row has none to give.
+    pub pixels: Option<&'a dyn Fn() -> io::Result<Rc<RgbaImage>>>,
+}
+
+impl Row<'_> {
+    /// The kind of traffic the row is: a row of frame k of a stream that
+    /// kiri plays by writing rows again is a [`Traffic::Frame`], any other
+    /// row a [`Traffic::Still`]. Only inline rows can be frames.
+    pub fn traffic(&self) -> Traffic {
+        match self.frame {
+            Some(_) => Traffic::Frame,
+            None => Traffic::Still,
+        }
+    }
+}
+
+impl std::fmt::Debug for Row<'_> {
+    /// Every field but the pixels, which are made only when asked for.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Row")
+            .field("image", &self.image)
+            .field("placement", &self.placement)
+            .field("row", &self.row)
+            .field("columns", &self.columns)
+            .field("frame", &self.frame)
+            .field("background", &self.background)
+            .field("links", &self.links)
+            .field("inset", &self.inset)
+            .field("whole", &self.whole)
+            .field("last", &self.last)
+            .field("cell", &self.cell)
+            .finish_non_exhaustive()
+    }
+}
+
+/// The part of the contract every adapter implements.
+///
+/// Its methods are the ones both models have. Where the model matters, the
+/// adapter says so in its [`Facts`] and, if it holds images, gives its
+/// [`Held`] part.
+pub trait Adapter {
+    /// What the adapter sends by.
+    fn facts(&self) -> Facts;
+
+    /// Writes the cells of one row of an image or of one frame to `out`, as
+    /// the writer lays them in the row of the screen: block characters,
+    /// sixels or placeholders, with the links over them. The writer calls
+    /// [`Held::send`] first, into a buffer of its own, for an image the
+    /// terminal does not hold, and then this, so that what the terminal
+    /// keeps comes right before the row's cells.
+    fn write_row(&mut self, row: &Row<'_>, out: &mut dyn Write) -> io::Result<()>;
+
+    /// Lets go of what the adapter caches for the images that the frame just
+    /// drawn did not use. A held adapter caches nothing and does nothing.
+    fn release_unused(&mut self);
+
+    /// Lets go of everything the adapter caches, as the pager quits.
+    fn release_all(&mut self);
+
+    /// The held part, for an adapter of the Held model, and `None` for any
+    /// other. Whoever draws asks once and keeps the answer. It is `Some`
+    /// exactly when [`Adapter::holds_images`] is true: the two must agree,
+    /// or images are never sent, or sent to nothing.
+    fn held(&mut self) -> Option<&mut dyn Held> {
+        None
+    }
+
+    /// Whether the terminal holds the images sent to it.
+    fn holds_images(&self) -> bool {
+        self.facts().model == Model::Held
+    }
+
+    /// How a frame is known to be drawn.
+    fn frame_signal(&self) -> FrameSignal {
+        self.facts().signal
+    }
+}
+
+/// What kind of thing an image is sent as. Every kind is a
+/// [`Traffic::Still`]: the frames of a held animation go with their root, and
+/// kiri never paces a held stream.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    /// An image with a virtual placement over `cells`, which the cells of
+    /// the rows then show.
+    Image(Cells),
+    /// The root of an image whose frames follow: like `Image`, but the
+    /// terminal is to widen it to four bytes a pixel as it gets frames, and
+    /// the first frame stays for `first_gap` before the one after it. The
+    /// frames follow as `Frame`.
+    Animated { cells: Cells, first_gap: Duration },
+    /// The next frame of an animation, shown for `gap` before the one after
+    /// it, and `last` for the last of those that follow a root: the
+    /// animation is then whole. The frame is as large as the image.
+    Frame { gap: Duration, last: bool },
+    /// The pixels alone, to be placed by [`Held::place`].
+    Bare,
+}
+
+/// What the terminal is to be sent: the pixels of an image, or of a frame.
+#[derive(Debug)]
+pub struct Outgoing<'a> {
+    pub image: Identity,
+    pub pixels: &'a RgbaImage,
+    pub kind: Kind,
+    pub effort: Effort,
+}
+
+/// What a check found out about an image.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Answer {
+    pub image: Identity,
+    /// Whether the terminal holds the image.
+    pub held: bool,
+}
+
+/// What the terminal is told to do with the animation of an image it plays.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Play {
+    /// Stay on the frame it is on.
+    Stop,
+    /// Play from the first frame, until it has played this many times in
+    /// all (at least one), or without end for `None`.
+    Replay(Option<NonZeroU32>),
+    /// Show this frame, counting from 1, and stay on it.
+    Show(u32),
+}
+
+/// An image to put at a position, over the text there, without moving the
+/// cursor, as the loading bands and the help shade are.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Placing {
+    pub image: Identity,
+    /// How many pixels below the top of the cursor's cell the image starts.
+    pub down: u16,
+}
+
+/// The part of the contract that only an adapter of the Held model
+/// implements.
+///
+/// Every method writes to a terminal that stores the images it is sent, and
+/// asks it about them. Whether the terminal still holds an image, which to
+/// send again after a loss, and which images are near the view are the
+/// encoder's ledger, not the adapter's.
+pub trait Held: Adapter {
+    /// Sends an image, or a frame of one. A transmission only: its cells
+    /// are written by [`Adapter::write_row`], and the sending of an image
+    /// the terminal lost is the same call again.
+    fn send(&mut self, image: &Outgoing<'_>, out: &mut dyn Write) -> io::Result<()>;
+
+    /// Deletes an image from the terminal, with its placements and its data.
+    fn delete(&mut self, image: Identity, out: &mut dyn Write) -> io::Result<()>;
+
+    /// Asks whether the terminal holds an image that covers `cells`; the
+    /// answer comes back among the terminal's keys, for
+    /// [`Held::read_answer`].
+    fn check(&mut self, image: Identity, cells: Cells, out: &mut dyn Write) -> io::Result<()>;
+
+    /// Reads the answer to a [`Held::check`], or `None` for bytes that are
+    /// not one.
+    fn read_answer(&self, bytes: &[u8]) -> Option<Answer>;
+
+    /// A move of the cursor that changes nothing, which makes the terminal
+    /// show an image that was sent under cells that are already on the
+    /// screen.
+    fn nudge(&mut self, out: &mut dyn Write) -> io::Result<()>;
+
+    /// Tells the terminal what to do with the animation of an image that
+    /// was sent with its frames. The caller skips it where the adapter does
+    /// not play the animation itself
+    /// ([`Capabilities::playback`](crate::typeset::caps::Capabilities::playback)).
+    fn control(&mut self, image: Identity, play: Play, out: &mut dyn Write) -> io::Result<()>;
+
+    /// Places an image at the cursor, over the text there. An adapter that
+    /// cannot says so in [`Facts::places`], and the default is the error
+    /// that tells it.
+    fn place(&mut self, _placing: Placing, _out: &mut dyn Write) -> io::Result<()> {
+        Err(cannot_place())
+    }
+
+    /// Sends the shade: an image of black, `alpha` of 255 opaque, that
+    /// [`Held::place_shade`] puts over areas of the screen to darken what a
+    /// panel leaves visible. It is placed, so the default is the error of
+    /// [`Held::place`].
+    fn send_shade(&mut self, _alpha: u8, _effort: Effort, _out: &mut dyn Write) -> io::Result<()> {
+        Err(cannot_place())
+    }
+
+    /// Places the shade, as its placement `number`, over the `columns` and
+    /// `rows` from the cursor, without moving the cursor.
+    fn place_shade(
+        &mut self,
+        _number: u32,
+        _area: (usize, usize),
+        _out: &mut dyn Write,
+    ) -> io::Result<()> {
+        Err(cannot_place())
+    }
+
+    /// Takes the shade away: its placements and its image.
+    fn delete_shade(&mut self, _out: &mut dyn Write) -> io::Result<()> {
+        Err(cannot_place())
+    }
+
+    /// How many bytes the terminal keeps of `image` once it is sent, which
+    /// the encoder's budget weighs: four a pixel, unless the adapter keeps
+    /// less.
+    fn kept_bytes(&self, image: &Outgoing<'_>) -> usize {
+        image.pixels.as_raw().len()
+    }
+}
+
+/// The error of an adapter that cannot place an image.
+fn cannot_place() -> io::Error {
+    io::Error::new(
+        io::ErrorKind::Unsupported,
+        "the adapter cannot place an image",
+    )
+}

@@ -7,7 +7,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::session::settings::{Follow, InitialLoad, Paging};
-use crate::typeset::caps::{Capabilities, Graphics, Playback};
+use crate::typeset::caps::{Capabilities, Playback};
 use crate::typeset::diagnostic::{Code, Diagnostic};
 use crate::typeset::input::Input;
 use crate::typeset::reading::engine::Reading;
@@ -51,9 +51,7 @@ pub fn printing(reading: Option<&mut Reading>) {
 /// `caps` for printing the files: an animated image shows its first
 /// frame, as kitty would play it on after kiri has gone and Ghostty cannot.
 pub fn printing_still(mut caps: Capabilities) -> Capabilities {
-    if let Graphics::Kitty(kitty) = &mut caps.graphics {
-        kitty.playback = Playback::None;
-    }
+    caps.playback = Playback::None;
     caps
 }
 

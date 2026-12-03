@@ -9,9 +9,12 @@ use std::time::Duration;
 use kiri::config::{Environment, Options, Origin, Passthrough, Setting, choose};
 use kiri::diagrams::external::LONGEST_WORK_DIR;
 use kiri::doctor::{Facts, report};
+use kiri::present::adapter::Sending;
 use kiri::present::tmux::Pane;
 use kiri::term::{Detection, WindowSize};
-use kiri::typeset::caps::{Capabilities, Graphics, KittyGraphics, Playback, SixelGraphics};
+use kiri::typeset::caps::{
+    Capabilities, Carrier, Graphics, KittyGraphics, Playback, SixelGraphics,
+};
 use kiri::typeset::theme::Theme;
 
 use crate::common::{Scratch, assert_succeeded, pty, text, write};
@@ -870,11 +873,12 @@ fn the_report_on_kitty() {
         ..Environment::default()
     };
     let detection = Detection {
+        sending: Sending::default(),
         caps: Capabilities {
             height: Some(40),
             cell_pixels: Some((9, 19)),
             dark_background: Some(true),
-            graphics: graphics_of("kitty(0.47.1)", Playback::Terminal),
+            graphics: graphics_of("kitty(0.47.1)"),
             ..Capabilities::kitty(120)
         },
         window: Some(WindowSize {
@@ -905,12 +909,21 @@ fn the_report_on_kitty() {
     insta::assert_snapshot!(stable(&report(&facts)));
 }
 
-/// The report for a terminal with `graphics`.
+/// The report for a terminal with `graphics`, where the terminal plays
+/// the animations.
 fn report_with_graphics(graphics: Graphics) -> String {
+    report_with_playback(graphics, Playback::Terminal)
+}
+
+/// The report for a terminal with `graphics`, where `playback` plays the
+/// animations.
+fn report_with_playback(graphics: Graphics, playback: Playback) -> String {
     let env = Environment::default();
     let detection = Detection {
+        sending: Sending::default(),
         caps: Capabilities {
             graphics,
+            playback,
             ..Capabilities::kitty(80)
         },
         window: None,
@@ -931,24 +944,23 @@ fn report_with_graphics(graphics: Graphics) -> String {
     stable(&report(&facts))
 }
 
-fn graphics_of(terminal: &str, playback: Playback) -> Graphics {
+fn graphics_of(terminal: &str) -> Graphics {
     Graphics::Kitty(KittyGraphics {
         max_image_cells: 297,
-        playback,
         terminal: Some(terminal.into()),
     })
 }
 
 #[test]
 fn the_report_names_the_image_protocol_and_the_terminal_version() {
-    let report = report_with_graphics(graphics_of("kitty(0.47.1)", Playback::Terminal));
+    let report = report_with_graphics(graphics_of("kitty(0.47.1)"));
     assert!(
         report.contains("| Graphics protocol | kitty, from `kitty(0.47.1)` |"),
         "{report}"
     );
     let unknown = report_with_graphics(Graphics::Kitty(KittyGraphics {
         terminal: None,
-        ..match graphics_of("", Playback::Terminal) {
+        ..match graphics_of("") {
             Graphics::Kitty(kitty) => kitty,
             Graphics::None | Graphics::Sixel(_) => unreachable!(),
         }
@@ -963,9 +975,10 @@ fn the_report_names_the_image_protocol_and_the_terminal_version() {
 fn the_report_tells_sixel_which_kiri_does_not_draw_behind_tmux() {
     let env = Environment::default();
     let detection = Detection {
+        sending: Sending::default(),
         caps: Capabilities {
             graphics: Graphics::Sixel(SixelGraphics::unknown(Some("foot".into()))),
-            tmux_passthrough: true,
+            carrier: Carrier::tmux(),
             cell_pixels: Some((10, 20)),
             ..Capabilities::kitty(80)
         },
@@ -1039,6 +1052,7 @@ fn the_report_tells_sixel_that_kiri_draws_and_its_limits() {
 fn report_with_graphics_and_cells(graphics: Graphics, cell_pixels: Option<(u16, u16)>) -> String {
     let env = Environment::default();
     let detection = Detection {
+        sending: Sending::default(),
         caps: Capabilities {
             graphics,
             cell_pixels,
@@ -1073,6 +1087,7 @@ fn report_with_answers(answers: Option<&[u8]>) -> String {
 fn report_with_graphics_and_answers(graphics: Graphics, answers: Option<&[u8]>) -> String {
     let env = Environment::default();
     let detection = Detection {
+        sending: Sending::default(),
         caps: Capabilities {
             graphics,
             styling: true,
@@ -1138,17 +1153,96 @@ fn a_silent_terminal_gets_did_not_answer_in_both_rows() {
 
 #[test]
 fn the_report_tells_whether_the_terminal_plays_animations() {
-    let kitty = report_with_graphics(graphics_of("kitty(0.47.1)", Playback::Terminal));
+    let kitty = report_with_graphics(graphics_of("kitty(0.47.1)"));
     assert!(
         kitty.contains("| Plays animations | played by the terminal itself |"),
         "{kitty}"
     );
-    let ghostty = report_with_graphics(graphics_of("ghostty 1.1.3", Playback::Redraw));
+    let ghostty = report_with_playback(graphics_of("ghostty 1.1.3"), Playback::Redraw);
     assert!(
         ghostty.contains(
             "| Plays animations | not played by the terminal: kiri redraws the frames in the pager |"
         ),
         "{ghostty}"
+    );
+}
+
+#[test]
+fn the_report_names_the_adapter_that_sends_the_images() {
+    let kitty = report_with_graphics(graphics_of("kitty(0.47.1)"));
+    assert!(
+        kitty.contains("| Adapter | kitty's graphics protocol: the terminal holds each image |"),
+        "{kitty}"
+    );
+    let sixel = report_with_graphics_and_cells(
+        Graphics::Sixel(SixelGraphics::unknown(Some("foot".into()))),
+        Some((10, 20)),
+    );
+    assert!(
+        sixel.contains(
+            "| Adapter | sixel: each row is written with its pixels, and nothing is held |"
+        ),
+        "{sixel}"
+    );
+    let none = report_with_graphics(Graphics::None);
+    assert!(none.contains("| Adapter | none |"), "{none}");
+    // Graphics whose terminal has no placeholders draw no image.
+    let no_cells = report_with_graphics(Graphics::Kitty(KittyGraphics {
+        max_image_cells: 0,
+        terminal: None,
+    }));
+    assert!(
+        no_cells.contains("| Adapter | none: images show their alt text |"),
+        "{no_cells}"
+    );
+}
+
+/// The report for a kitty terminal, with the carrier `carrier`.
+fn report_with_carrier(carrier: Carrier) -> String {
+    let env = Environment::default();
+    let detection = Detection {
+        sending: Sending::default(),
+        caps: Capabilities {
+            graphics: graphics_of("kitty(0.47.1)"),
+            carrier,
+            ..Capabilities::kitty(80)
+        },
+        window: None,
+        answers: None,
+        background: false,
+        tmux: None,
+    };
+    let choices = choose(&Options::default(), &env, &Default::default());
+    let facts = Facts {
+        env: &env,
+        detection: &detection,
+        choices: &choices,
+        theme: &Theme::default(),
+        config_error: None,
+        theme_error: None,
+        output: kiri::doctor::Output::Rendered,
+    };
+    stable(&report(&facts))
+}
+
+#[test]
+fn the_report_names_the_carrier_and_what_it_wraps() {
+    let plain = report_with_carrier(Carrier::none());
+    assert!(plain.contains("| Carrier | none |"), "{plain}");
+    let named = report_with_carrier(Carrier {
+        name: Some("tmux 3.8".into()),
+        ..Carrier::tmux()
+    });
+    assert!(
+        named.contains("| Carrier | `tmux 3.8`: graphics wrapped in its passthrough |"),
+        "{named}"
+    );
+    let unnamed = report_with_carrier(Carrier::tmux());
+    assert!(
+        unnamed.contains(
+            "| Carrier | tmux, which tells no version: graphics wrapped in its passthrough |"
+        ),
+        "{unnamed}"
     );
 }
 
@@ -1173,11 +1267,12 @@ fn tmux_report(pane: Option<Pane>, passthrough: Passthrough) -> String {
 fn tmux_terminal(pane: Option<Pane>, passthrough: Passthrough, hyperlinks: bool) -> String {
     let env = Environment::default();
     let detection = Detection {
+        sending: Sending::default(),
         caps: Capabilities {
             text_sizing: false,
             hyperlinks,
             styled_underlines: false,
-            tmux_passthrough: true,
+            carrier: Carrier::tmux(),
             ..Capabilities::kitty(80)
         },
         window: None,
@@ -1364,6 +1459,7 @@ fn passthrough_tmux_on_a_pipe_outside_tmux_runs_no_tmux_command() {
 fn the_terminal_name_is_shown_as_code() {
     let env = Environment::default();
     let detection = Detection {
+        sending: Sending::default(),
         caps: Capabilities::kitty(80),
         window: None,
         answers: Some(b"\x1bP>|evil *x* ![i](p.png)\x1b\\\x1b[?62;c".to_vec()),
@@ -1392,6 +1488,7 @@ fn the_terminal_name_is_shown_as_code() {
 fn in_the_background_the_terminal_is_not_asked() {
     let env = Environment::default();
     let detection = Detection {
+        sending: Sending::default(),
         caps: Capabilities::ansi(80),
         window: None,
         answers: None,
@@ -1421,6 +1518,7 @@ fn in_the_background_the_terminal_is_not_asked() {
 fn a_silent_terminal_in_mode_sixel_did_not_answer() {
     let env = Environment::default();
     let detection = Detection {
+        sending: Sending::default(),
         caps: Capabilities::sixel(80),
         window: None,
         answers: None,
@@ -1458,6 +1556,7 @@ fn a_silent_terminal_in_mode_sixel_did_not_answer() {
 fn heading_sizes_show_their_rounding() {
     let env = Environment::default();
     let detection = Detection {
+        sending: Sending::default(),
         caps: Capabilities::kitty(80),
         window: None,
         answers: None,

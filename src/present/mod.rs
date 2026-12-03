@@ -6,7 +6,9 @@
 //!
 //! The I/O that reaches the terminal is in `src/term/`, the platform's part.
 
+pub mod adapter;
 pub mod cell_query;
+pub mod chosen;
 pub mod clipboard;
 pub mod encoder;
 pub mod keys;

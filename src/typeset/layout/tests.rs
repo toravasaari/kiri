@@ -28,7 +28,8 @@ fn plain_headings_have_no_text_sizing() {
     let lines = layout(&document, &inputs);
     assert!(lines.iter().all(|line| line.rows() == 1), "{lines:?}");
     let mut out = Vec::new();
-    crate::present::render::render(&document, &inputs, &mut out).unwrap();
+    let sending = crate::present::adapter::Sending::default();
+    crate::present::render::render(&document, &inputs, &sending, &mut out).unwrap();
     let out = String::from_utf8(out).unwrap();
     assert!(!out.contains("\x1b]66;"), "{out:?}");
 }
@@ -170,7 +171,7 @@ fn a_terminal_that_places_no_band_gets_the_loading_data_and_no_band() {
     let cells = Some((10, 20));
     let tmux = |caps: Capabilities| Capabilities {
         cell_pixels: cells,
-        tmux_passthrough: true,
+        carrier: crate::typeset::caps::Carrier::tmux(),
         ..caps
     };
     let sixel = Capabilities::sixel(60);

@@ -12,7 +12,6 @@ use std::time::{Duration, Instant};
 
 use crate::present::encoder::Command;
 use crate::present::keys::{Decoder, Key};
-use crate::present::kitty::graphics::ImageId;
 use crate::session::animation::{self, Animator, Pacing, Pause};
 use crate::session::areas::{self, Areas, Role, Route};
 use crate::session::commands::Topic;
@@ -106,10 +105,6 @@ pub(crate) struct State {
     /// kept for the session, by the file's name and the heading's id.
     pub(crate) sidebar: Sidebar,
     pub(crate) folds: Folds,
-    /// The images sent through tmux that kitty has not yet answered for:
-    /// the focus may go while they are being written, and tmux then drops
-    /// the rest of them without a word.
-    pub(crate) unconfirmed: Vec<ImageId>,
     /// The keys read, with what a read cut off waiting for the rest,
     /// also when a layout ends between the two reads.
     pub(crate) decoder: Decoder,
@@ -198,9 +193,9 @@ pub(crate) enum Focus {
     /// Not told yet, as when kiri started in a pane not shown.
     Unknown,
     In,
-    /// Gone, with the images tmux may have dropped: those sent since, and
-    /// those still unconfirmed when it went.
-    Out(Vec<ImageId>),
+    /// Gone: tmux may drop what is sent until it comes back, which the
+    /// terminal layer notes, as it does what kitty has not confirmed.
+    Out,
 }
 
 /// Following the documents: reading one again whenever it changes. The
@@ -276,7 +271,6 @@ impl State {
             key_area: Role::Document,
             sidebar: Sidebar::default(),
             folds: Folds::default(),
-            unconfirmed: Vec::new(),
             decoder: Decoder::default(),
             cell: None,
             rest: None,
@@ -473,32 +467,6 @@ impl State {
         }
     }
 
-    /// Notes that the images `sent` went to the terminal, which tmux
-    /// may drop while the focus is gone, and which kitty is to confirm.
-    pub(crate) fn sent(&mut self, sent: Vec<ImageId>) {
-        for id in sent {
-            if !self.unconfirmed.contains(&id) {
-                self.unconfirmed.push(id);
-            }
-            if let Focus::Out(away) = &mut self.focus
-                && !away.contains(&id)
-            {
-                away.push(id);
-            }
-        }
-    }
-
-    /// Notes that kitty answered the check of the image `id`, that it holds
-    /// it or that it does not: either way it is not for a focus-in to
-    /// send again. One it does not hold is sent again at once, and noted
-    /// as sent anew.
-    pub(crate) fn answered(&mut self, id: ImageId) {
-        self.unconfirmed.retain(|&unconfirmed| unconfirmed != id);
-        if let Focus::Out(away) = &mut self.focus {
-            away.retain(|&away| away != id);
-        }
-    }
-
     /// The reader is at rest from `now` on: the view is checked [`REST`]
     /// later, unless something moves it before.
     pub(crate) fn rest_from(&mut self, now: Instant) {
@@ -512,16 +480,6 @@ impl State {
             self.rest = None;
         }
         due
-    }
-
-    /// Notes that the focus went, which tmux does when it hides the pane.
-    /// The images sent but not yet confirmed may have been cut by that,
-    /// whether or not a frame was drawn after them. A second focus-out, as
-    /// from kitty and then tmux, keeps what the first one had.
-    pub(crate) fn focus_out(&mut self) {
-        if !matches!(self.focus, Focus::Out(_)) {
-            self.focus = Focus::Out(self.unconfirmed.clone());
-        }
     }
 
     /// Does what `key`, pressed at `now`, asks in `layout` of a pager that
@@ -1955,7 +1913,7 @@ mod tests {
         state.told = Some(Told::new("told"));
         state.nowhere = true;
         state.case = SearchCase::Literal;
-        state.focus = Focus::Out(Vec::new());
+        state.focus = Focus::Out;
         state.follow.mode = settings::Follow::Auto;
         state.background = Backgrounds::new(None, Some(Color::Rgb(1, 2, 3)), true);
         // One place to go back to, which the views share.

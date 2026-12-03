@@ -350,7 +350,7 @@ fn a_cell_size_answer_loads_the_heading_images_for_it() {
     let mut inputs = Inputs::new(Capabilities {
         text_sizing: false,
         cell_pixels: Some((10, 20)),
-        tmux_passthrough: true,
+        carrier: crate::typeset::caps::Carrier::tmux(),
         ..Capabilities::kitty(60)
     });
     let image = image::RgbaImage::from_pixel(100, 40, image::Rgba([200, 30, 30, 255]));
@@ -518,7 +518,7 @@ fn squares_after_a_new_font(
     };
     let (document, mut inputs) = pictured([255, 0, 0, 255]);
     inputs.caps.cell_pixels = Some((10, 20));
-    inputs.caps.tmux_passthrough = tmux;
+    inputs.caps.carrier = crate::typeset::caps::Carrier::tmux_if(tmux);
     let mut terminal = Fake::new(60, 6, &[b"", answer, b"q"]);
     terminal.size = pixels(60, cells[0]);
     terminal.sizes = [pixels(72, cells[1])].into();
@@ -656,7 +656,7 @@ fn a_narrower_window_rewraps_a_heading_image_without_a_new_image() {
 /// terminal gives `keys`.
 fn pictured_with(tmux: bool, keys: &[&[u8]]) -> (String, Vec<String>) {
     let (document, mut inputs) = pictured([255, 0, 0, 255]);
-    inputs.caps.tmux_passthrough = tmux;
+    inputs.caps.carrier = crate::typeset::caps::Carrier::tmux_if(tmux);
     let mut terminal = Fake::new(60, 6, keys);
     let out = written(&document, inputs, &mut terminal, None);
     (out, terminal.frames())
@@ -688,6 +688,21 @@ fn the_focus_coming_back_outside_tmux_changes_nothing() {
     let (out, frames) = pictured_with(false, &[b"\x1b[I"]);
     assert_eq!(frames.len(), 1, "{out:?}");
     assert_eq!(transmits(&out), 1, "{out:?}");
+}
+
+#[test]
+fn on_sixel_the_focus_coming_back_draws_the_screen_anew_with_its_sixel() {
+    // xterm keeps only some of the sixels it drew when it redraws its
+    // window, as it does when it gets the focus back.
+    let (document, mut inputs) = pictured([255, 0, 0, 255]);
+    inputs.caps = Capabilities::sixel(80);
+    let mut terminal = Fake::new(60, 6, &[b"\x1b[I"]);
+    let out = written(&document, inputs, &mut terminal, None);
+    let frames = terminal.frames();
+    assert_eq!(frames.len(), 2, "{out:?}");
+    let last = frames.last().unwrap();
+    assert!(last.contains("\x1b[2J"), "{out:?}");
+    assert_eq!(last.matches("\x1bP").count(), 1, "{out:?}");
 }
 
 #[test]
@@ -746,7 +761,7 @@ pub(super) const CHECK: &str = "\x1b_Ga=p,U=1,i=";
 /// the terminal, and the ids of the red and the blue image.
 fn recoloured(tmux: bool, keys: &[&[u8]], sizes: &[WindowSize]) -> (String, Fake, [u32; 2]) {
     let (document, mut inputs) = pictured([255, 0, 0, 255]);
-    inputs.caps.tmux_passthrough = tmux;
+    inputs.caps.carrier = crate::typeset::caps::Carrier::tmux_if(tmux);
     let mut repaint = Repaint {
         document: document.clone(),
         rgba: [0, 0, 255, 255],
@@ -935,6 +950,21 @@ fn the_pane_coming_back_sends_nothing_when_nothing_was_sent_meanwhile() {
 }
 
 #[test]
+fn the_pane_coming_back_writes_nothing_when_nothing_was_sent_while_it_was_away() {
+    // kitty confirmed the image before the pane went, and nothing was sent
+    // after: the read that brings the focus back is answered by no byte.
+    let held = checked(true);
+    let (document, mut inputs) = pictured([255, 0, 0, 255]);
+    inputs.caps.carrier = crate::typeset::caps::Carrier::tmux();
+    let mut terminal = Fake::new(60, 6, &[&held, b"\x1b[O", b"", b"\x1b[I"]);
+    let out = written(&document, inputs, &mut terminal, None);
+    let marks: Vec<usize> = terminal.marks.iter().map(|(at, _)| *at).collect();
+    // The fourth read gave the focus-in; the fifth is the quit.
+    assert_eq!(out[marks[3]..marks[4]], *"", "{out:?}");
+    assert_eq!(transmits(&out), 1, "{out:?}");
+}
+
+#[test]
 fn the_pane_coming_back_sends_again_what_kitty_had_not_confirmed_when_it_went() {
     // The image went out in the last frame before the focus-out, which
     // tmux may have cut: kitty had not said it held it.
@@ -1002,7 +1032,7 @@ fn repainted_with(keys: &[&[u8]]) -> (String, Vec<u32>) {
     let red = [255, 0, 0, 255];
     let document = crate::typeset::parse::parse("![a](square.png)\n\n![b](other.png)\n");
     let (_, mut inputs) = pictured(red);
-    inputs.caps.tmux_passthrough = true;
+    inputs.caps.carrier = crate::typeset::caps::Carrier::tmux();
     inputs
         .images
         .insert("other.png", Ok(square([0, 255, 0, 255])));
@@ -1113,6 +1143,7 @@ fn a_search_jump_to_an_image_sends_it_at_most_twice_whatever_the_fade() {
     let document = crate::typeset::parse::parse("Text ![zebra](square.png) more.\n");
     let mut caps = known_colours();
     caps.graphics = crate::typeset::caps::Graphics::kitty();
+    caps.playback = crate::typeset::caps::Playback::Terminal;
     caps.cell_pixels = Some((10, 20));
     caps.palette[7] = Some(Color::Rgb(220, 220, 220));
     let mut inputs = Inputs::new(caps);
@@ -1145,6 +1176,7 @@ fn rows_of_a_tall_image_on_screen_are_marked_when_its_text_row_is_below_the_scre
     let document = crate::typeset::parse::parse(source);
     let mut caps = known_colours();
     caps.graphics = crate::typeset::caps::Graphics::kitty();
+    caps.playback = crate::typeset::caps::Playback::Terminal;
     caps.cell_pixels = Some((10, 20));
     caps.palette[7] = Some(Color::Rgb(220, 220, 220));
     let mut inputs = Inputs::new(caps);
@@ -1176,6 +1208,7 @@ fn rows_of_a_formula_on_screen_are_marked_when_its_text_row_is_scrolled_above_th
     let document = crate::typeset::parse::parse(source);
     let mut caps = known_colours();
     caps.graphics = crate::typeset::caps::Graphics::kitty();
+    caps.playback = crate::typeset::caps::Playback::Terminal;
     caps.text_sizing = false;
     caps.cell_pixels = Some((10, 20));
     caps.palette[7] = Some(Color::Rgb(220, 220, 220));
@@ -1227,7 +1260,7 @@ fn two_pictures() -> (Document, Inputs) {
 /// `keys`, one a read, on kitty (behind tmux if `tmux`).
 fn two_pictures_with(tmux: bool, keys: &[&[u8]]) -> String {
     let (document, mut inputs) = two_pictures();
-    inputs.caps.tmux_passthrough = tmux;
+    inputs.caps.carrier = crate::typeset::caps::Carrier::tmux_if(tmux);
     let mut terminal = Fake::new(60, 6, keys);
     written(&document, inputs, &mut terminal, None)
 }

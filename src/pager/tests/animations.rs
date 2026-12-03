@@ -214,9 +214,9 @@ fn ghostty(document_inputs: (Document, Inputs)) -> (Document, Inputs) {
     let (document, mut inputs) = document_inputs;
     inputs.caps.graphics = Graphics::Kitty(KittyGraphics {
         max_image_cells: crate::typeset::caps::MAX_CELLS,
-        playback: Playback::Redraw,
         terminal: Some("ghostty 1.1.3".into()),
     });
+    inputs.caps.playback = Playback::Redraw;
     (document, inputs)
 }
 
@@ -1516,7 +1516,7 @@ fn behind_tmux_no_step_of_the_turning_mark_deletes_an_image_in_the_update_that_s
     reads.extend(idle(9));
     reads.extend([b"q".as_slice()]);
     let (document, mut inputs) = big_animated(Plays::Forever);
-    inputs.caps.tmux_passthrough = true;
+    inputs.caps.carrier = crate::typeset::caps::Carrier::tmux();
     let (out, terminal) = played_held((document, inputs), &reads, 8);
     let sending: Vec<String> = (terminal.updates().into_iter())
         .filter(|update| update.contains("\x1b_Ga=T,"))
@@ -2139,7 +2139,7 @@ const FOCUS_IN: &[u8] = b"\x1b[I";
 /// which go through the passthrough.
 fn behind_tmux(plays: Plays) -> (Document, Inputs) {
     let (document, mut inputs) = animated(0, plays);
-    inputs.caps.tmux_passthrough = true;
+    inputs.caps.carrier = crate::typeset::caps::Carrier::tmux();
     (document, inputs)
 }
 
@@ -2653,7 +2653,7 @@ fn behind_tmux_the_image_a_replay_replaces_goes_once_kitty_answers_for_the_new_o
     // it: a delete before then would leave them showing nothing.
     let behind_tmux = || {
         let (document, mut inputs) = two_finite_close();
-        inputs.caps.tmux_passthrough = true;
+        inputs.caps.carrier = crate::typeset::caps::Carrier::tmux();
         (document, inputs)
     };
     let (out, _) = played_in(20, behind_tmux(), &replayed_with(CLICK_CLOSE_B));
@@ -2801,4 +2801,32 @@ fn a_click_on_the_selected_link_on_the_status_line_goes_to_the_pill_s_picture() 
     let shown = |text: &str| screens.iter().rposition(|s| screen_text(s).contains(text));
     let (end, back) = (shown("line 11"), shown("line 0"));
     assert!(back > end, "back at the picture: {end:?} {back:?}");
+}
+
+#[test]
+fn the_bytes_of_a_part_with_the_inset_of_a_picture_that_plays() {
+    let (out, _) = played_in(10, quoted_link(), &started());
+    // The data of the images left out: the rows of placeholders, the
+    // sends and the controls are what is pinned.
+    let pieces: Vec<String> = (out.split('\x1b'))
+        .filter(|piece| !piece.is_empty())
+        .map(|piece| match piece.strip_prefix("_G") {
+            Some(keys) => match keys.split_once(';') {
+                Some((keys, _)) => format!("ESC_G{keys};…"),
+                None => format!("ESC_G{}", keys.escape_debug()),
+            },
+            None => format!("ESC{}", piece.escape_debug()),
+        })
+        .collect();
+    // The images go as the pager quits, after its last update, in the
+    // order of a hash map: sorted, so that the pin holds on every run.
+    let quit = pieces
+        .iter()
+        .rposition(|piece| piece == "ESC[?2026l")
+        .unwrap()
+        + 1;
+    let (drawn, deletes) = pieces.split_at(quit);
+    let mut deletes: Vec<String> = (deletes.chunks(2)).map(|pair| pair.concat()).collect();
+    deletes.sort();
+    insta::assert_snapshot!([drawn.join("\n"), deletes.join("\n")].join("\n"));
 }

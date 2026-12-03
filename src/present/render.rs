@@ -10,6 +10,7 @@
 
 use std::io::{self, Write};
 
+use crate::present::adapter::Sending;
 use crate::present::encoder::Encoder;
 use crate::present::output;
 use crate::typeset::caps::Capabilities;
@@ -19,20 +20,38 @@ use crate::typeset::inputs::Inputs;
 use crate::typeset::model::{Document, File};
 use crate::typeset::{driver, layout, style};
 
-/// Renders `document` with `inputs`. Returns what the terminal holds of
-/// its images, to check that they came.
-pub fn render(document: &Document, inputs: &Inputs, out: &mut impl Write) -> io::Result<Encoder> {
+/// Renders `document` with `inputs`, sending images as `sending` says, the
+/// half of the profile that goes with `inputs.caps`. Returns what the
+/// terminal holds of its images, to check that they came.
+pub fn render(
+    document: &Document,
+    inputs: &Inputs,
+    sending: &Sending,
+    out: &mut impl Write,
+) -> io::Result<Encoder> {
     let lines = driver::layout(document, inputs);
     let page = output::Page::of(&inputs.theme);
-    output::write(&lines, &inputs.images, &inputs.caps, page, out)
+    output::write(&lines, &inputs.images, &inputs.caps, sending, page, out)
 }
 
 /// Renders `files` with `inputs`, one after another, each under a header
 /// that names it, as [`render`] renders a document.
-pub fn render_files(files: &[File], inputs: &Inputs, out: &mut impl Write) -> io::Result<Encoder> {
+pub fn render_files(
+    files: &[File],
+    inputs: &Inputs,
+    sending: &Sending,
+    out: &mut impl Write,
+) -> io::Result<Encoder> {
     let laid = driver::laid(driver::Content::Files(files), inputs);
     let page = output::Page::of(&inputs.theme);
-    output::write(laid.lines(), &inputs.images, &inputs.caps, page, out)
+    output::write(
+        laid.lines(),
+        &inputs.images,
+        &inputs.caps,
+        sending,
+        page,
+        out,
+    )
 }
 
 /// Renders `file`, numbered `number` among the files shown together, under
@@ -44,6 +63,7 @@ pub fn render_file(
     number: usize,
     apart: bool,
     inputs: &Inputs,
+    sending: &Sending,
     out: &mut impl Write,
 ) -> io::Result<Encoder> {
     let mut lines = Vec::new();
@@ -52,7 +72,7 @@ pub fn render_file(
     }
     lines.extend(driver::file(file, number, inputs));
     let page = output::Page::of(&inputs.theme);
-    output::write(&lines, &inputs.images, &inputs.caps, page, out)
+    output::write(&lines, &inputs.images, &inputs.caps, sending, page, out)
 }
 
 /// Shows `image` on its own, as large as fits the window and no larger
@@ -63,9 +83,10 @@ pub fn render_file(
 pub fn render_image(
     image: Source,
     caps: &Capabilities,
+    sending: &Sending,
     out: &mut impl Write,
 ) -> io::Result<(Encoder, Images)> {
-    render_image_on(image, caps, output::Page::default(), out)
+    render_image_on(image, caps, sending, output::Page::default(), out)
 }
 
 /// `render_image` on `page`, whose colours fill the rows beside the image,
@@ -73,15 +94,16 @@ pub fn render_image(
 pub fn render_image_on(
     image: Source,
     caps: &Capabilities,
+    sending: &Sending,
     page: output::Page,
     out: &mut impl Write,
 ) -> io::Result<(Encoder, Images)> {
     let mut images = Images::new();
     if !caps.draws_images() {
-        return Ok((Encoder::new(), images));
+        return Ok((Encoder::with(*sending, caps), images));
     }
     let Some(size) = size::on_its_own(&image, caps, 1) else {
-        return Ok((Encoder::new(), images));
+        return Ok((Encoder::with(*sending, caps), images));
     };
     let key = ImageKey::from("");
     let lines = layout::image_rows(size::Placement::block(
@@ -90,6 +112,6 @@ pub fn render_image_on(
         size::Shows::Image,
     ));
     images.insert(key, Ok(image));
-    let encoder = output::write(&lines, &images, caps, page, out)?;
+    let encoder = output::write(&lines, &images, caps, sending, page, out)?;
     Ok((encoder, images))
 }

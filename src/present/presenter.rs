@@ -7,7 +7,7 @@
 //! its cells first. The presenter keeps what the screen shows and writes only the
 //! rows that changed, each at its area's column and erased and ended inside its
 //! area, and it forgets the screen when the terminal loses it (`lost`,
-//! `lost_some`).
+//! `lost_away`).
 //!
 //! It does no I/O of its own. What a scene holds is `scene.rs`'s,
 //! and kitty's own sequences are in `kitty/`.
@@ -15,7 +15,7 @@
 use std::io::{self, Write};
 use std::ops::Range;
 
-use crate::present::kitty::graphics;
+use crate::present::encoder::Encoder;
 use crate::present::output::{self, Canvas, Edge, Writer};
 use crate::present::scene::{Area, Flat, Scene, Surface, flatten};
 use crate::typeset::style::Line;
@@ -223,10 +223,14 @@ impl Presenter {
         writer.lost();
     }
 
-    /// As `lost`, but only the images `ids` are sent again.
-    pub fn lost_some(&mut self, writer: &mut Writer<'_>, ids: &[graphics::ImageId]) {
-        self.forget();
-        writer.lost_some(ids);
+    /// As `lost`, for the images tmux may have dropped while the pane was
+    /// hidden alone, if there were any: whether there were.
+    pub fn lost_away(&mut self, writer: &mut Writer<'_>) -> bool {
+        let lost = writer.lost_away();
+        if lost {
+            self.forget();
+        }
+        lost
     }
 
     /// Writes `scene` through `writer` to `out` as one synchronized update.
@@ -297,10 +301,11 @@ impl Presenter {
                 }
                 let old = moved.as_deref().unwrap_or(&shown.rows);
                 let dirty = dirty_areas(&flat, old, &rendered.written, &rendered.sent);
-                // Row by row where no scaled text overlaps the rows: a
-                // sixel is a row of its own, and the terminal then shows each
-                // row anew as soon as it is written.
-                let by_row = writer.sixel() && !flat.rows().any(|(_, _, row)| row.scaled);
+                // Row by row where no scaled text overlaps the rows, on a
+                // terminal that shows each row anew as soon as it is
+                // written: a sixel is a row of its own.
+                let by_row =
+                    writer.facts().draws_by_row && !flat.rows().any(|(_, _, row)| row.scaled);
                 write_changed(&rendered, &places, &dirty, by_row, writer, out)?;
             }
         }
@@ -314,23 +319,25 @@ impl Presenter {
         output::end_update(out)
     }
 
-    /// The pager quits: the shade's image, which the encoder knows
-    /// nothing of, is deleted from the terminal if it was sent.
-    pub fn close(&mut self, out: &mut impl Write) -> io::Result<()> {
+    /// The pager quits: the shade's image, which the encoder's ledger
+    /// knows nothing of, is deleted from the terminal through the
+    /// `encoder`'s adapter if it was sent.
+    pub fn close(&mut self, encoder: &mut Encoder, out: &mut impl Write) -> io::Result<()> {
         self.shaded.clear();
         if std::mem::take(&mut self.shade_sent) {
-            graphics::delete_shade(out)?;
+            encoder.held_part()?.delete_shade(out)?;
         }
         Ok(())
     }
 
     /// Takes the shade away and places it anew where the scene's differs
     /// from the screen's. A clear, `cleared`, took the placements away
-    /// already. Only where the terminal places images, as the bands are.
+    /// already. Only where the terminal places images, as the bands are,
+    /// through the writer's adapter.
     fn shade(
         &mut self,
         scene: &Scene<'_>,
-        writer: &Writer<'_>,
+        writer: &mut Writer<'_>,
         out: &mut impl Write,
         cleared: bool,
     ) -> io::Result<()> {
@@ -349,7 +356,7 @@ impl Presenter {
         if wanted.is_empty() {
             self.shaded.clear();
             if std::mem::take(&mut self.shade_sent) {
-                graphics::delete_shade(out)?;
+                writer.held_part()?.delete_shade(out)?;
             }
             return Ok(());
         }
@@ -358,14 +365,16 @@ impl Presenter {
         }
         // The image goes with its placements, and is sent anew with the
         // new ones: it is a pixel.
+        let effort = writer.effort();
+        let held = writer.held_part()?;
         if std::mem::take(&mut self.shade_sent) {
-            graphics::delete_shade(out)?;
+            held.delete_shade(out)?;
         }
-        graphics::send_shade(out, SHADE_ALPHA, writer.effort())?;
+        held.send_shade(SHADE_ALPHA, effort, out)?;
         self.shade_sent = true;
         for (number, area) in (1..).zip(&wanted) {
             output::move_to(area.row, area.column, out)?;
-            graphics::place_shade(out, number, (area.columns, area.rows))?;
+            held.place_shade(number, (area.columns, area.rows), out)?;
         }
         self.shaded = wanted;
         Ok(())

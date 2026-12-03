@@ -494,10 +494,16 @@ cells and moved right of them, never written after, so that no character
 removes its pixels (`src/present/sixel/row.rs`). The row's bytes are the
 data, so a row that is the same is left alone and one that differs is
 erased and written again, each row before the next, since no row has scaled
-text. The encoder keeps the sixels it encoded by image, row, columns and the
-colour under the image, in a cache of 64 MB, and the pictures they are cut
-from in one of 128 MB (`src/present/encoder/sixel.rs`); the ledger's table
-of placements to ids tells whether an image's pixels are the ones scaled.
+text. Sixel's adapter (`src/present/sixel/adapter.rs`), which the encoder
+owns, keeps the sixels it encoded by image, row, columns and the colour
+under the image, in a cache of 64 MB, and the pictures they are cut from in
+one of 128 MB; the encoder's ledger of placements to ids tells whether an
+image's pixels are the ones scaled (`src/present/encoder/inline.rs`).
+Which of these ways a terminal has is a fact of its adapter
+(`src/present/adapter.rs`, `Facts`): the pixels over blank cells, the row
+by row writing, the scroll before a printed row and the redraw on focus
+below are sixel's facts, and the writer, the presenter and the pager ask
+the adapter, not whether the terminal is sixel.
 Nothing is sent, so nothing is deleted or sent again when the terminal may
 have lost something. xterm keeps only 16 of the sixels it drew, and when it
 draws its window anew, as after it was minimised, only those come back; the
@@ -825,32 +831,95 @@ renderer or both; the rest follows from the entry.
 
 ## Terminal capabilities
 
-`src/term/` is the only place that talks to the terminal to find out what
-it can do: size in cells and pixels (`TIOCGWINSZ`, or the cell size from
-`CSI 16 t` where that has no pixels or inside tmux), whether the text sizing and
-graphics protocols work, the background and palette colours, and the
-terminal's name and version (XTVERSION). 24-bit colour, hyperlinks and underline
-styles follow from either protocol working. Images need the graphics
+What kiri knows of the terminal comes in on two planes, and the two are kept
+apart. The **setup plane** runs once at the start. `src/term/` is the only place that talks to the terminal to
+find out what it can do: size in cells and pixels (`TIOCGWINSZ`, or the cell
+size from `CSI 16 t` where that has no pixels or inside tmux), whether the
+text sizing and graphics protocols work, the background and palette colours,
+and the terminal's name and version (XTVERSION). 24-bit colour, hyperlinks and
+underline styles follow from either protocol working. Images need the graphics
 protocol's Unicode placeholders, which no query reveals; kiri assumes them
 when the graphics protocol works and the terminal is kitty 0.28 or later
 or Ghostty 1.0 or later, or when both protocols work, since text sizing
 came to kitty long after placeholders. Elsewhere images are alt text.
-The capabilities also name who plays an animated image: kitty does itself
-(`Playback::Terminal`), for Ghostty kiri redraws the frames in the pager
-(`Playback::Redraw`), and behind tmux or without graphics no one does, so
-the first frame shows. This comes from the terminal's name and version,
-as kitty 0.47.1 does not answer a query for it and Ghostty 1.1.3
-answers every query alike.
-Without them, 24-bit colour can still come from `COLORTERM`, or from a
+Without the answers, 24-bit colour can still come from `COLORTERM`, or from a
 DECRQSS answer that keeps a colour set in 24 bits, and hyperlinks
 from `TERM_PROGRAM` or `VTE_VERSION`, but inside tmux from tmux, below;
 underline styles come only from the probe. `NO_COLOR` turns colours off in every
 mode. These variables come in as part of `config::Environment`, read once
 at start-up with kiri's own, so the rules are tested without the process
-environment. The result is a plain value, `Capabilities` in
-`src/typeset/caps.rs`, passed to the renderer, so tests can render for any
-terminal without having one. kiri asks nothing when it runs in the
-background of its terminal, where raw mode would get it stopped.
+environment. kiri asks nothing when it runs in the background of its
+terminal, where raw mode would get it stopped.
+
+**The profile** is what the setup plane makes. `profile` in
+`src/term/detect.rs` is the only place that puts together what the terminal
+answered, what carries it (tmux, from `tmux::Pane`) and the settings of the
+run. It is a pair of halves:
+
+- The **layout half** is `Capabilities` in `src/typeset/caps.rs`: the cell
+  size, text sizing, whether images are drawn and how large, the graphics
+  protocol's name, and who plays an animated image (the field `playback`).
+  Layout and loads read it. Layout may not ask the terminal layer, so it gets
+  plain data.
+- The **sending half** is `Sending` in `src/present/adapter.rs` (the run's
+  tag for its images and the compression effort). The adapter, chosen from
+  the layout half by `src/present/chosen.rs`, has the facts of its sending: its
+  model, how it knows a frame is drawn, its limits, whether it places images,
+  and how it draws. The encoder and the writer read them, and so do two
+  readers outside the sending half: the state engine reads `redraws_on_focus`
+  (`src/session/step.rs`), and the presenter reads `draws_by_row`.
+
+Facts that depend on a terminal's name and version, or a carrier's name, are
+rules in the table `src/typeset/facts.rs`, and `profile` asks the table. It
+has a few rules of its own: text sizing is off behind tmux, the links come
+from tmux's answer once tmux was asked, and the playback is set to none where
+no image is drawn. Each row says why it holds
+and whether it was measured. A fact about tmux alone is matched by tmux's name,
+and `tmux 3.8a` counts as 3.8. For example, Ghostty shows only the first frame
+of an animation, and the table says tmux drops the frames that kiri would
+redraw, so Ghostty behind tmux plays nothing, while kitty behind tmux plays its
+own (`Playback::Terminal`). That tmux row is not measured for every tmux: a
+Ghostty test found tmux 3.8 clean and tmux 3.6 half-drawn, so the row stands
+for every tmux until a plan changes it.
+`FirstFrameOnly` names Ghostty and `DropsRedrawnFrames` names tmux. Outside
+tmux, Ghostty's frames are redrawn by kiri in the pager (`Playback::Redraw`).
+The field is `None` wherever no image is drawn or the graphics are not
+kitty's, and `profile` sets it so.
+
+**The carrier** is what sits between kiri and the terminal, a `Carrier` in
+`src/typeset/caps.rs`: its name (with the version, `tmux 3.8`), whether
+graphics pass wrapped in its passthrough, whether text sizing, links and
+synchronized output pass, how much it takes before it drops output, and whether
+it drops what is sent while the pane is hidden. A carrier wraps an adapter's
+bytes; it is not an adapter, so kitty behind tmux is kitty's adapter with a
+carrier. `present/tmux.rs` does the wrapping, and only kitty's bytes are
+wrapped.
+
+**The contract** is in `src/present/adapter.rs`, and each adapter implements
+it. Every adapter writes a row of an image (or of one frame of an animation),
+releases what it caches, and says how it knows a frame is drawn. A held
+adapter, kitty's, is also a `Held` part: it sends an image, deletes it,
+checks it, places it and plays its animation, and the terminal keeps the image under
+an id that the cells point at. An inline adapter, sixel's, holds nothing and
+writes each row with its pixels. The writer asks once whether the adapter
+holds images and reaches the held part only then. The contract also names two
+kinds of traffic: a still image must arrive, and a frame of a stream may be
+dropped for a newer one (`Traffic`). Nothing drops frames yet.
+
+The **data plane** is the other one, while kiri sends. The encoder scales
+the images and talks to the adapter, which talks to the terminal, through the
+carrier. The terminal's answers (an image held, lost or drawn) go to the
+encoder's ledger, which decides what to send again; the state engine decides
+only what concerns the view, such as drawing again when the pane comes back.
+No answer goes to layout.
+
+Only the pager's loop changes the profile while kiri runs. When the window
+changes size, it reads the new size (`fit` in `src/pager/mod.rs`) and asks the
+cell size again through `present::cell_query`, which sets it with
+`Effect::SetCells`; a changed window then lays out again. Detection does not
+run again. The encoder never
+changes the profile. This is a rule of review, not a test: a new change to
+the profile while kiri runs goes through the loop too.
 
 The device attributes answer, `CSI c`, says whether the terminal draws sixel:
 attribute 4 in it. The probe reads the first answer, the one from the
@@ -863,8 +932,9 @@ placeholders, sixel where it lists 4, and kitty without placeholders where it
 answers only the graphics query. Sixel is drawn wherever it is chosen, on any
 terminal whose attributes list 4, and with `--mode sixel` where they do not.
 Behind tmux it is named but not drawn, as what tmux does with a sixel has not
-been measured, so its images stay alt text (`Capabilities::is_sixel`).
-`--doctor` lists the protocols found.
+been measured, so its images stay alt text (`Capabilities::draws_sixel`).
+`--doctor` lists the protocols found, the adapter that sends the images and
+the carrier.
 
 The limits of sixel, XTSMGRAPHICS, are asked in a second round, only when the
 first answer names sixel in this way or `--mode sixel` forces sixel: kitty and
@@ -893,11 +963,12 @@ tmux passes OSC 8 links on (the `hyperlinks` terminal feature), and turns
 `allow-passthrough` on when it is `off`, as `kitten icat` does. Links
 are then drawn exactly when tmux passes them, whatever the terminal
 answers: `TERM_PROGRAM` and `VTE_VERSION` inherited from outside tmux say
-nothing about tmux. The capabilities then say `tmux_passthrough`, and
-the writer the output goes through (`term::wrapped`, and the pager's
-screen) wraps each graphics sequence on its way out, and consecutive ones that
-come in one write, as a frame of the pager's does, share a passthrough, so
-the renderers write the same bytes inside tmux as outside it.
+nothing about tmux. The capabilities then carry a `Carrier` for tmux, which says its
+graphics are wrapped, and the writer the output goes through
+(`term::wrapped`, and the pager's screen) wraps each graphics sequence on
+its way out, and consecutive ones that come in one write, as a frame of
+the pager's does, share a passthrough, so the renderers write the same
+bytes inside tmux as outside it.
 
 tmux drops output for a client that cannot keep up, and the images in it
 with it. Through tmux the encoder therefore notes the images it sends in its
@@ -906,7 +977,13 @@ with a virtual placement each, which kitty and Ghostty answer with
 `ENOENT` for an image they do not hold; the encoder sends those again, a
 few times at most, as its ledger counts. The pager writes the same
 checks after each frame that sent images, and the terminal's answers
-come among the keys.
+come among the keys. tmux also drops what goes to a pane it does not show,
+so the ledger keeps which of the images checked kitty has not answered
+for: those cut when the pane went, and those sent while it was gone.
+When focus reporting says the pane is back, those are sent again as they
+are next shown, and the frame is drawn whole; when kitty answered for
+all, nothing is written (`src/pager/away.rs`). The state engine decides only when to ask,
+and names no image.
 
 Terminals also drop images on their own when they hold too many, with or
 without tmux, so the pager asks again when the reader stops: 300 ms after
@@ -926,8 +1003,8 @@ the terminal answers the check of the new one, or, should no answer come, with
 the next frame after a new layout, a redraw or the pane coming back, and at
 the latest when the pager quits.
 
-`kiri --doctor` reports what detection found and where each setting came
-from. `src/term/` and `src/config/` hand it the detection, the
+`kiri --doctor` reports what detection found, the profile's adapter and
+carrier, and where each setting came from. `src/term/` and `src/config/` hand it the detection, the
 settings and the file paths; `src/doctor.rs` checks which files exist and
 writes it all as a Markdown document, which kiri renders like any other or
 writes as it is into a pipe.
@@ -940,7 +1017,7 @@ writes as it is into a pipe.
 | Graphics | APC `_G` | `src/present/kitty/graphics.rs` | Images and diagrams, later formulas |
 | Unicode placeholders | U+10EEEE with graphics | `src/present/kitty/graphics.rs` | Images that scroll with text, work in pagers and tmux |
 | Protocol queries | OSC 66 tests, APC `_G` query | `src/present/kitty/query.rs` | Telling whether kitty's protocols work |
-| Sixel | DCS `P1;P2;P3 q` … ST; ESC 7, ESC 8; ESC M | `src/present/sixel/` | Images on terminals that draw sixel and not kitty's placeholders: one slice of cell height for each image row, so the presenter's row-by-row rewriting works on them; the encoder is pure, and the row writer in `src/present/output.rs` puts each slice over blank cells between a saved cursor and its restoring; printed rows with a sixel are written after `\n ESC M` |
+| Sixel | DCS `P1;P2;P3 q` … ST; ESC 7, ESC 8; ESC M | `src/present/sixel/` | Images on terminals that draw sixel and not kitty's placeholders: one slice of cell height for each image row, so the presenter's row-by-row rewriting works on them; the encoder is pure, and sixel's adapter, `src/present/sixel/adapter.rs`, puts each slice over blank cells between a saved cursor and its restoring; printed rows with a sixel are written after `\n ESC M` |
 | Hyperlinks | OSC 8 | `src/present/output.rs`, `src/present/kitty/graphics.rs` | Clickable links, also over the cells of an image |
 | Clipboard | OSC 52 | `src/present/clipboard.rs` | Copying a link's URL |
 | Text attributes and colours | SGR | `src/present/output.rs`, `src/present/kitty/graphics.rs` | Bold, italic, colours; the id of the image a placeholder shows, as its foreground colour |
@@ -967,9 +1044,19 @@ generic queries it spells out itself. OSC 8 hyperlinks, SGR attributes, underlin
 movement are general terminal features that `src/present/output.rs` writes
 itself; for scaled text it calls `src/present/kitty/text.rs`, and for images
 `src/present/encoder.rs`, which sends and deletes them (with the ledger in
-`src/present/ledger.rs` of what the terminal holds), and
-`src/present/kitty/graphics.rs`, which writes those sequences and the
-placeholders.
+`src/present/ledger.rs` of what the terminal holds). Both reach kitty
+through the contract of `src/present/adapter.rs`, by one adapter that
+`src/present/chosen.rs` chooses by the terminal's graphics, that the
+encoder owns and that it lends to the writer and, for the help's shade,
+to the presenter: kitty's adapter,
+`src/present/kitty/adapter.rs`, writes the rows of placeholders, places the
+bands and the shade, and sends, deletes and checks the images with the
+sequences of `src/present/kitty/graphics.rs`; sixel's adapter,
+`src/present/sixel/adapter.rs`, holds nothing and writes each row's sixels
+over blank cells with `src/present/sixel/row.rs`. The contract names how an
+adapter knows a frame is drawn (`FrameSignal`: kitty's answer, nothing for
+sixel) and tells a still image from a frame of a stream (`Traffic`); nothing
+drops frames yet.
 Underline styles began in kitty but are now common; kiri uses them only
 when the probe finds kitty's protocols or `--mode kitty` asks for them.
 
@@ -1083,13 +1170,14 @@ the same holds.
 | reading the settings or the theme at run time, or another file of the settings to watch | `src/frontend/resolve.rs`, through `Platform`; what they resolve to is in `src/config/` |
 | way to show the files given, such as a server | a file of its own in `src/frontend/`, as `pager.rs` and `print.rs` are, reaching the files, streams and terminal through `Platform`; never in `frontend/mod.rs` |
 | way to show an image block that the layout lays out in its own way | a kind of rendition in `src/typeset/rendition.rs`, with the terminals that show it and its place in an image's offers, and its branch in `src/typeset/layout/image_block.rs`; an image protocol is not one: its bytes go where a terminal feature's do |
+| terminal or image protocol, such as sixel, blocks of characters or iTerm2's | an adapter in `src/present/` that implements the contract of `src/present/adapter.rs` (`Adapter`, and `Held` when the terminal stores the images it is sent), with its escape sequences in the protocol's folder (`src/present/kitty/`, `src/present/sixel/`) and a row in `PROTOCOLS` of `tests/it/guard_sequences.rs`; never a branch in the writer or the encoder |
 | grid of cells, as a table or front matter has it | `src/typeset/grid.rs`, built there from the document model for both layouts, never in one layout alone |
 | place in a document (never a line number or the address of a page) | `Pos` in `src/typeset/position.rs` |
 | where something is shown on the screen, or what is at a cell of it, or how tall a layout is | `locate`, `hit` and the other queries of `Laid` in `src/typeset/laid.rs`, answered by the `Map` of `src/typeset/locate.rs`; a line, a column or a pixel never leaves the engines |
 | link that can be followed | its kind in `Goes` in `src/typeset/targets.rs`, and what following it does in `src/session/follow.rs` |
 | the headings of a document as a list, or the heading a line is under | `src/typeset/contents.rs`, made from `targets.named`, never by parsing again; the level and text come from the block at the place, and for a heading in a block of HTML from `Named::inner`, which `targets()` reads |
 | something to search or select in a document, such as its text, its links or its embeds | `src/typeset/text.rs`, or `src/typeset/targets.rs` for links and embeds, asked of the model and not of a layout |
-| terminal feature | the I/O in `src/term/`, the bytes in the terminal layer (`src/present/`), and kitty's own sequences in `src/present/kitty/` |
+| terminal feature | the I/O in `src/term/`, the bytes in the terminal layer (`src/present/`), and kitty's own sequences in `src/present/kitty/`; what concerns how images are shown is a fact or an operation of the contract in `src/present/adapter.rs`, not a branch on the terminal's name |
 
 ### What `main.rs` is
 

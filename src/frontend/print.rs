@@ -13,6 +13,7 @@ use std::cell::Cell;
 use std::io::{self, Write};
 
 use crate::images::{ImageKey, Images, Source};
+use crate::present::adapter::Sending;
 use crate::present::encoder::Encoder;
 use crate::present::output::Page;
 use crate::session::plan;
@@ -34,6 +35,7 @@ use super::{Platform, tell};
 pub(super) fn print_files(show: &Show, given: Vec<Given>, inputs: &mut Inputs) -> io::Result<()> {
     let Show {
         context,
+        sending,
         settings,
         lone,
         failed,
@@ -44,7 +46,7 @@ pub(super) fn print_files(show: &Show, given: Vec<Given>, inputs: &mut Inputs) -
     inputs.caps = plan::printing_still(inputs.caps.clone());
     let mut out = crate::term::wrapped(platform.stdout(), &inputs.caps);
     let mut apart = false;
-    let held = Held::new(platform);
+    let held = Held::new(platform, *sending);
     for (number, given) in given.into_iter().enumerate() {
         let name = given.name;
         let drawn = given.drawn;
@@ -115,10 +117,15 @@ pub(super) fn print_files(show: &Show, given: Vec<Given>, inputs: &mut Inputs) -
                 };
                 match lone {
                     true => platform.stdout().write_all(text.as_bytes()),
-                    false => {
-                        crate::present::render::render_file(&file, number, apart, inputs, &mut out)
-                            .and_then(|_| out.write_all(text.as_bytes()))
-                    }
+                    false => crate::present::render::render_file(
+                        &file,
+                        number,
+                        apart,
+                        inputs,
+                        held.sending(),
+                        &mut out,
+                    )
+                    .and_then(|_| out.write_all(text.as_bytes())),
                 }
             }
         };
@@ -144,8 +151,10 @@ fn print_file(
     out: &mut impl Write,
 ) -> io::Result<()> {
     let sent = match lone {
-        true => crate::present::render::render(&file.document, inputs, out),
-        false => crate::present::render::render_file(file, number, apart, inputs, out),
+        true => crate::present::render::render(&file.document, inputs, held.sending(), out),
+        false => {
+            crate::present::render::render_file(file, number, apart, inputs, held.sending(), out)
+        }
     }?;
     held.check(sent, &inputs.images, &inputs.caps, out)
 }
@@ -159,7 +168,7 @@ pub(super) fn print_alone(
     held: &Held,
     out: &mut impl Write,
 ) -> io::Result<()> {
-    crate::present::render::render_image_on(image, &inputs.caps, page, out)
+    crate::present::render::render_image_on(image, &inputs.caps, held.sending(), page, out)
         .and_then(|(sent, images)| held.check(sent, &images, &inputs.caps, out))
 }
 
@@ -177,24 +186,38 @@ fn print_image(
 ) -> io::Result<()> {
     let key = ImageKey::from(name.as_str()).in_document(number);
     inputs.images.insert(key.clone(), Ok(image));
-    let shown = crate::present::render::render_file(&image_file(name), number, apart, inputs, out)
-        .and_then(|sent| held.check(sent, &inputs.images, &inputs.caps, out));
+    let shown = crate::present::render::render_file(
+        &image_file(name),
+        number,
+        apart,
+        inputs,
+        held.sending(),
+        out,
+    )
+    .and_then(|sent| held.check(sent, &inputs.images, &inputs.caps, out));
     inputs.images.remove(&key);
     shown
 }
 
 /// The check that kitty holds the images that were sent, for the files of
-/// one run.
+/// one run, with what the run's encoder sends by.
 pub(super) struct Held<'a> {
     platform: &'a dyn Platform,
+    sending: Sending,
     /// Whether kitty did not answer the check of a file's images.
     silent: Cell<bool>,
 }
 
 impl<'a> Held<'a> {
-    pub(super) fn new(platform: &'a dyn Platform) -> Self {
+    /// What the encoder sends by.
+    pub(super) fn sending(&self) -> &Sending {
+        &self.sending
+    }
+
+    pub(super) fn new(platform: &'a dyn Platform, sending: Sending) -> Self {
         Held {
             platform,
+            sending,
             silent: Cell::new(false),
         }
     }

@@ -4,6 +4,7 @@ use crate::common::{
     WIDTH, drawn, fixed_inputs, one_image, quadrants, readable, visible, with_images,
 };
 use kiri::images::Images;
+use kiri::present::adapter::Sending;
 use kiri::present::encoder::Encoder;
 use kiri::present::kitty::graphics;
 use kiri::present::output::{Page, Writer};
@@ -21,7 +22,7 @@ fn frame(source: &str, caps: Capabilities, page: Page, rows: usize, motions: &[M
     let inputs = fixed_inputs(caps);
     let lines = kiri::typeset::driver::layout(&document, &inputs);
     let images = Images::new();
-    let mut encoder = Encoder::new();
+    let mut encoder = Encoder::with(Sending::default(), &inputs.caps);
     let mut writer = Writer::new(&images, &inputs.caps, page, &mut encoder);
     let heights = lines
         .iter()
@@ -51,7 +52,7 @@ fn frame(source: &str, caps: Capabilities, page: Page, rows: usize, motions: &[M
 /// writer.
 fn present(scene: &Scene<'_>, inputs: &Inputs, page: Page) -> String {
     let images = &inputs.images;
-    let mut encoder = Encoder::new();
+    let mut encoder = Encoder::with(Sending::default(), &inputs.caps);
     let mut writer = Writer::new(images, &inputs.caps, page, &mut encoder);
     let mut out = Vec::new();
     Presenter::default()
@@ -228,7 +229,7 @@ fn a_heading_a_scroll_of_three_rows_would_cut_is_left_out() {
 /// The bytes of each of `scenes` presented in turn through one presenter,
 /// one encoder and one writer.
 fn presented(scenes: &[Scene<'_>], inputs: &Inputs, page: Page) -> Vec<String> {
-    let mut encoder = Encoder::new();
+    let mut encoder = Encoder::with(Sending::default(), &inputs.caps);
     let mut writer = Writer::new(&inputs.images, &inputs.caps, page, &mut encoder);
     let mut presenter = Presenter::default();
     scenes
@@ -320,7 +321,7 @@ fn a_new_window_size_draws_the_frame_whole() {
 fn a_new_page_background_draws_the_frame_whole() {
     let inputs = headed_inputs();
     let lines = laid(HEADED, &inputs);
-    let mut encoder = Encoder::new();
+    let mut encoder = Encoder::with(Sending::default(), &inputs.caps);
     let mut presenter = Presenter::default();
     let mut out = Vec::new();
     let mut first = Writer::new(&inputs.images, &inputs.caps, Page::default(), &mut encoder);
@@ -349,7 +350,7 @@ fn a_new_cell_size_draws_the_frame_whole() {
     let (first_caps, second_caps) = (caps((10, 20)), caps((12, 20)));
     let inputs = fixed_inputs(first_caps.clone());
     let lines = laid(HEADED, &inputs);
-    let mut encoder = Encoder::new();
+    let mut encoder = Encoder::with(Sending::default(), &first_caps);
     let mut presenter = Presenter::default();
     let mut out = Vec::new();
     let mut first = Writer::new(&inputs.images, &first_caps, Page::default(), &mut encoder);
@@ -369,7 +370,7 @@ fn a_new_cell_size_draws_the_frame_whole() {
 fn after_forget_the_frame_is_drawn_whole() {
     let inputs = headed_inputs();
     let lines = laid(HEADED, &inputs);
-    let mut encoder = Encoder::new();
+    let mut encoder = Encoder::with(Sending::default(), &inputs.caps);
     let mut writer = Writer::new(&inputs.images, &inputs.caps, Page::default(), &mut encoder);
     let mut presenter = Presenter::default();
     let mut out = Vec::new();
@@ -409,7 +410,7 @@ impl std::io::Write for Full {
 fn the_frame_after_a_failed_write_is_drawn_whole() {
     let inputs = headed_inputs();
     let lines = laid(HEADED, &inputs);
-    let mut encoder = Encoder::new();
+    let mut encoder = Encoder::with(Sending::default(), &inputs.caps);
     let mut writer = Writer::new(&inputs.images, &inputs.caps, Page::default(), &mut encoder);
     let mut presenter = Presenter::default();
     let mut out = Vec::new();
@@ -432,7 +433,7 @@ fn an_image_whose_write_failed_is_sent_again_in_the_next_frame() {
     let inputs = with_images(&caps, one_image("p.png", quadrants(40, 40)));
     let lines = laid("![p](p.png)\n", &inputs);
     let whole = {
-        let mut encoder = Encoder::new();
+        let mut encoder = Encoder::with(Sending::default(), &inputs.caps);
         let mut writer = Writer::new(&inputs.images, &inputs.caps, Page::default(), &mut encoder);
         let mut out = Vec::new();
         Presenter::default()
@@ -440,7 +441,7 @@ fn an_image_whose_write_failed_is_sent_again_in_the_next_frame() {
             .unwrap();
         out.len()
     };
-    let mut encoder = Encoder::new();
+    let mut encoder = Encoder::with(Sending::default(), &inputs.caps);
     let mut writer = Writer::new(&inputs.images, &inputs.caps, Page::default(), &mut encoder);
     let mut presenter = Presenter::default();
     // Fails in the middle of the image's data: after the frame was rendered,
@@ -498,7 +499,7 @@ fn a_row_that_sends_its_image_is_written_though_it_looks_the_same() {
     let caps = Capabilities::kitty(WIDTH);
     let inputs = with_images(&caps, one_image("p.png", quadrants(40, 40)));
     let lines = laid("![p](p.png)\n", &inputs);
-    let mut encoder = Encoder::new();
+    let mut encoder = Encoder::with(Sending::default(), &inputs.caps);
     let mut writer = Writer::new(&inputs.images, &inputs.caps, Page::default(), &mut encoder);
     let mut presenter = Presenter::default();
     let mut out = Vec::new();
@@ -551,7 +552,7 @@ fn closing_a_bar_over_a_large_heading_rewrites_the_heading_whole() {
 fn a_scroll_of_three_rows_rewrites_every_row_it_moved() {
     let inputs = headed_inputs();
     let lines = laid("One\n\nTwo\n\nThree\n\nFour\n\n# Big\n\nFive\n", &inputs);
-    let mut encoder = Encoder::new();
+    let mut encoder = Encoder::with(Sending::default(), &inputs.caps);
     let writer = Writer::new(&inputs.images, &inputs.caps, Page::default(), &mut encoder);
     let heights = lines
         .iter()

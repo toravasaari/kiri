@@ -4,9 +4,11 @@
 //!
 //! This is the platform's side, on the terminal: the asking, and `lost`, which
 //! reads the answers (cut into sequences by `sequences`) to tell which images
-//! are gone. Making the queries is the terminal layer's
-//! (`src/present/kitty/query.rs`, and the wrapping for tmux in
-//! `src/present/tmux.rs`).
+//! are gone. Making the queries and reading their answers is the terminal
+//! layer's: the checks and their answers kitty's adapter's
+//! (`src/present/kitty/adapter.rs`), the graphics query
+//! `src/present/kitty/query.rs`'s, and the wrapping for tmux
+//! `src/present/tmux.rs`'s.
 
 use std::fs::File;
 use std::io::{Read, Write};
@@ -14,7 +16,9 @@ use std::time::{Duration, Instant};
 
 use super::probe::{self, TIMEOUT};
 use super::screen::RawMode;
-use crate::present::kitty::graphics::{self, Cells, ImageId};
+use crate::present::adapter::Held as _;
+use crate::present::adapter::{Cells, Identity};
+use crate::present::kitty::adapter::Kitty;
 use crate::present::kitty::query;
 use crate::present::tmux::Wrapping;
 
@@ -23,7 +27,7 @@ use crate::present::tmux::Wrapping;
 /// does, [`TIMEOUT`] at most after the last that came. `None` when kitty
 /// does not answer at all, as when tmux shows the pane in no window, and
 /// when it cannot be asked, as when kiri runs in the background.
-pub fn lost_images(sent: &[(ImageId, Cells)]) -> Option<Vec<ImageId>> {
+pub fn lost_images(sent: &[(Identity, Cells)]) -> Option<Vec<Identity>> {
     if sent.is_empty() {
         return Some(Vec::new());
     }
@@ -40,11 +44,12 @@ pub fn lost_images(sent: &[(ImageId, Cells)]) -> Option<Vec<ImageId>> {
 /// Asks kitty through `tty`, in raw mode, wrapped for tmux, whether it
 /// holds the images of `sent`, and then the graphics query, whose answer
 /// comes last: kitty's answers, waiting `timeout` at most after each.
-fn ask(tty: &File, sent: &[(ImageId, Cells)], timeout: Duration) -> Vec<u8> {
+fn ask(tty: &File, sent: &[(Identity, Cells)], timeout: Duration) -> Vec<u8> {
     let mut answers = Vec::new();
     let mut out = Wrapping::new(tty, true);
+    let mut kitty = Kitty::default();
     let asked = (sent.iter())
-        .try_for_each(|&(id, cells)| graphics::check(&mut out, id, cells))
+        .try_for_each(|&(id, cells)| kitty.check(id, cells, &mut out))
         .and_then(|()| out.write_all(query::GRAPHICS.as_bytes()))
         .and_then(|()| out.flush());
     if asked.is_err() {
@@ -79,9 +84,12 @@ fn ended(answers: &[u8]) -> bool {
 /// it answered so, and, when its answer to the graphics query came, also
 /// those it did not answer, as tmux dropped what asked about them.
 /// `None` when kitty did not answer at all.
-fn lost(answers: &[u8], sent: &[(ImageId, Cells)]) -> Option<Vec<ImageId>> {
-    let checked: Vec<(ImageId, bool)> =
-        (sequences(answers)).filter_map(graphics::checked).collect();
+fn lost(answers: &[u8], sent: &[(Identity, Cells)]) -> Option<Vec<Identity>> {
+    let kitty = Kitty::default();
+    let checked: Vec<(Identity, bool)> = (sequences(answers))
+        .filter_map(|answer| kitty.read_answer(answer))
+        .map(|answer| (answer.image, answer.held))
+        .collect();
     let all = ended(answers);
     if checked.is_empty() && !all {
         return None;
@@ -121,12 +129,15 @@ mod tests {
     use crate::term::testing::{size, with_terminal};
 
     /// Image `id` as kitty answers for it.
-    fn image(id: u32) -> ImageId {
+    fn image(id: u32) -> Identity {
         let answer = format!("\x1b_Gi={id},p=1263096393;OK\x1b\\");
-        graphics::checked(answer.as_bytes()).unwrap().0
+        Kitty::default()
+            .read_answer(answer.as_bytes())
+            .unwrap()
+            .image
     }
 
-    fn sent(ids: &[u32]) -> Vec<(ImageId, Cells)> {
+    fn sent(ids: &[u32]) -> Vec<(Identity, Cells)> {
         let cells = Cells {
             columns: 4,
             rows: 2,

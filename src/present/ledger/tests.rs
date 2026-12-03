@@ -21,8 +21,8 @@ fn cells() -> Cells {
     }
 }
 
-fn id(n: u8) -> ImageId {
-    ImageId::new(&[n], 1, 1, cells(), None)
+fn id(n: u8) -> Identity {
+    Identity::of(&[n], 1, 1, cells(), None)
 }
 
 fn held(n: u8) -> Held {
@@ -320,4 +320,53 @@ fn letting_go_of_a_shared_id_drops_every_placement_that_holds_it() {
     assert!(ledger.still(&placement("a")).is_none());
     assert!(ledger.still(&placement("b")).is_none());
     assert_eq!(ledger.take_unused(), vec![id(1)]);
+}
+
+#[test]
+fn the_pane_coming_back_twice_loses_what_waited_once() {
+    // The pane goes and comes back: what waits is lost, once.
+    let mut ledger = Ledger::default();
+    ledger.put_still(placement("a"), held(1));
+    ledger.put_still(placement("b"), held(2));
+    ledger.awaiting([id(1), id(2)]);
+    ledger.answered(id(2));
+    assert!(ledger.lose_away());
+    assert!(!ledger.holds_sent(id(1)));
+    assert!(ledger.holds_sent(id(2)));
+    // Nothing waits any more: the next time the pane goes, nothing is lost.
+    assert!(!ledger.lose_away());
+}
+
+#[test]
+fn the_pane_coming_back_loses_what_was_unconfirmed_when_it_went_and_what_was_checked_since() {
+    let mut ledger = Ledger::default();
+    for n in 1..=4 {
+        ledger.put_still(placement(&n.to_string()), held(n));
+    }
+    assert!(!ledger.lose_away());
+    ledger.awaiting([id(1), id(2)]);
+    ledger.answered(id(2));
+    ledger.awaiting([id(3)]);
+    assert!(ledger.lose_away());
+    let sent: Vec<bool> = (1..=4).map(|n| ledger.holds_sent(id(n))).collect();
+    assert_eq!(sent, [false, true, false, true]);
+}
+
+#[test]
+fn the_pane_coming_back_after_nothing_was_sent_changes_nothing() {
+    let mut ledger = Ledger::default();
+    ledger.put_still(placement("a"), held(1));
+    ledger.replace(id(9), id(1));
+    for _ in 0..AGAIN {
+        ledger.try_again(id(1));
+    }
+    assert!(!ledger.lose_away());
+    // One checked and confirmed before the pane went.
+    ledger.awaiting([id(2)]);
+    ledger.answered(id(2));
+    assert!(!ledger.lose_away());
+    // Sent, its tries spent, and the image it replaced still waiting.
+    assert!(ledger.holds_sent(id(1)));
+    assert!(!ledger.may_try_again(id(1)));
+    assert!(ledger.take_unused().is_empty());
 }

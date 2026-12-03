@@ -15,9 +15,10 @@ use image::ImageFormat;
 use crate::config::{AUTO_DETECT, Choices, Environment, Named, Origin, Passthrough, ThemeSource};
 use crate::diagrams::find::{self, Choice, Search};
 use crate::diagrams::{BuiltIn, Command, LANGUAGES};
+use crate::present::chosen::Chosen;
 use crate::present::tmux::Pane;
 use crate::term::{CellSize, Detection, Mode};
-use crate::typeset::caps::{Capabilities, Graphics, Playback};
+use crate::typeset::caps::{Capabilities, Carrier, Graphics, Playback};
 use crate::typeset::images::size::DEFAULT_CELL;
 use crate::typeset::size::TextSize;
 use crate::typeset::theme::{Paper, Theme};
@@ -204,14 +205,7 @@ fn write_terminal(facts: &Facts, out: &mut String) -> std::fmt::Result {
         None => "not asked".to_owned(),
     };
     row(out, &["Image protocols found", &found])?;
-    if let Graphics::Kitty(kitty) = &caps.graphics {
-        let animations = match kitty.playback {
-            Playback::Terminal => "played by the terminal itself",
-            Playback::Redraw => "not played by the terminal: kiri redraws the frames in the pager",
-            Playback::None => "the first frame only",
-        };
-        row(out, &["Plays animations", animations])?;
-    }
+    write_drawing(caps, out)?;
     row(out, &["Text sizing", yes_no(caps.text_sizing)])?;
     let colours = match (caps.styling, caps.color, caps.truecolor) {
         (false, _, _) => "none",
@@ -235,6 +229,47 @@ fn write_terminal(facts: &Facts, out: &mut String) -> std::fmt::Result {
     writeln!(out)
 }
 
+/// The rows of how images are drawn and sent: whether the terminal plays
+/// the animations, the adapter that sends the images and the carrier.
+fn write_drawing(caps: &Capabilities, out: &mut String) -> std::fmt::Result {
+    if let Graphics::Kitty(_) = &caps.graphics {
+        let animations = match caps.playback {
+            Playback::Terminal => "played by the terminal itself",
+            Playback::Redraw => "not played by the terminal: kiri redraws the frames in the pager",
+            Playback::None => "the first frame only",
+        };
+        row(out, &["Plays animations", animations])?;
+    }
+    row(out, &["Adapter", adapter_text(caps)])?;
+    row(out, &["Carrier", &carrier_text(&caps.carrier)])
+}
+
+/// What the Adapter row says: the adapter that sends the images of `caps`,
+/// or none where no image is drawn.
+fn adapter_text(caps: &Capabilities) -> &'static str {
+    if matches!(caps.graphics, Graphics::None) {
+        return "none";
+    }
+    if !caps.draws_images() {
+        return "none: images show their alt text";
+    }
+    match Chosen::for_terminal(caps) {
+        Chosen::Kitty(_) => "kitty's graphics protocol: the terminal holds each image",
+        Chosen::Sixel(_) => "sixel: each row is written with its pixels, and nothing is held",
+    }
+}
+
+/// What the Carrier row says of what sits between kiri and the terminal.
+/// Tmux is the only carrier that wraps graphics.
+fn carrier_text(carrier: &Carrier) -> String {
+    match (&carrier.name, carrier.wraps_graphics) {
+        (None, false) => "none".into(),
+        (Some(name), true) => format!("{}: graphics wrapped in its passthrough", code(name)),
+        (None, true) => "tmux, which tells no version: graphics wrapped in its passthrough".into(),
+        _ => "a carrier that passes no graphics".into(),
+    }
+}
+
 /// What the Graphics row says of `caps`, given the image protocols the
 /// terminal answered to.
 fn graphics_text(caps: &Capabilities, protocols: &[&str]) -> &'static str {
@@ -249,7 +284,7 @@ fn graphics_text(caps: &Capabilities, protocols: &[&str]) -> &'static str {
         (Graphics::Sixel(_), true) => {
             "yes, sixel: every image row is drawn as a slice one cell high"
         }
-        (Graphics::Sixel(_), false) if caps.tmux_passthrough => {
+        (Graphics::Sixel(_), false) if caps.carrier.wraps_graphics => {
             "sixel, which kiri does not draw behind tmux: images show their alt text"
         }
         (Graphics::Sixel(_), false) => {
@@ -805,5 +840,53 @@ mod tests {
         assert_eq!(hide("", "/home/u/t.toml"), "/home/u/t.toml");
         assert_eq!(hide("/", "/t.toml"), "/t.toml");
         assert_eq!(Home(None).hide("/home/u/t.toml"), "/home/u/t.toml");
+    }
+
+    /// The answers of a kitty 0.47.1 behind tmux 3.8, to the probe's
+    /// sixel query; as the detection tests have them.
+    const BEHIND_TMUX: &str = "\x1b[1;1R\x1b[1;1R\x1b[1;1R\x1b_Gi=31;OK\x1b\\\
+                               \x1bP>|tmux 3.8\x1b\\\x1b[?1;2;4c";
+
+    #[test]
+    fn sixel_in_tmux_says_the_terminal_tells_no_version_and_no_carrier_is_named() {
+        use crate::config::{Options, choose};
+        // The detection runs as the pager runs it: inside tmux, with
+        // `--mode sixel`, which makes no pane. tmux's name is the carrier's
+        // and the terminal's answer has none, so the report shows neither.
+        let env = Environment {
+            tmux: Some("/tmp/tmux-1000/default,1,0".into()),
+            tmux_pane: Some("%3".into()),
+            ..Environment::default()
+        };
+        let run = |args: &[&str]| {
+            let display = args[0] == "display-message";
+            Some(if display { "kitty(0.47.1)|on" } else { "" }.to_owned())
+        };
+        let found = crate::term::detect(
+            Mode::Sixel,
+            None,
+            &env,
+            Passthrough::Detect,
+            None,
+            true,
+            |_, _| Some(BEHIND_TMUX.as_bytes().to_vec()),
+            &run,
+        );
+        let choices = choose(&Options::default(), &env, &Default::default());
+        let facts = Facts {
+            env: &env,
+            detection: &found,
+            choices: &choices,
+            theme: &Theme::default(),
+            config_error: None,
+            theme_error: None,
+            output: Output::Rendered,
+        };
+        let text = report(&facts);
+        assert!(
+            text.contains("| Graphics protocol | sixel, the terminal tells no version |"),
+            "{text}"
+        );
+        assert!(text.contains("| Carrier | none |"), "{text}");
     }
 }

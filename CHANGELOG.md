@@ -7,6 +7,11 @@ kiri stays at 0.x until its command line settles.
 
 ## [Unreleased]
 
+### Added
+
+- `kiri --doctor` shows the adapter that sends the images and what carries
+  them, such as tmux.
+
 ## [0.3.3] - 2026-12-02
 
 ### Added
