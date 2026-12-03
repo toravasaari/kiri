@@ -16,8 +16,8 @@ use std::time::Duration;
 use image::RgbaImage;
 
 use crate::present::adapter::{
-    Adapter, Answer, Cells, Facts, FrameSignal, Held, Identity, Kind, Model, Outgoing, Placing,
-    Play, Replaced, Row,
+    Adapter, Answer, Cells, Drawing, Facts, FrameSignal, Held, Identity, Kind, Model, Outgoing,
+    Placing, Play, Replaced, Row,
 };
 use crate::present::kitty::graphics::{self, Form, LinkRun, Pixels};
 use crate::present::kitty::query;
@@ -80,6 +80,10 @@ impl Adapter for Kitty {
             max_cells: Some(graphics::MAX_CELLS),
             max_pixels_across: None,
             places: true,
+            drawing: Drawing::Characters,
+            scrolls_on_last_row: false,
+            draws_by_row: false,
+            redraws_on_focus: false,
         }
     }
 

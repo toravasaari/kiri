@@ -634,6 +634,9 @@ impl Writer<'_> {
                     links,
                     inset: inset.as_ref(),
                     whole: self.whole,
+                    last: false,
+                    cell: cell_size(self.caps),
+                    pixels: None,
                 };
                 self.kitty.write_row(&row, out)?;
                 // The placeholders leave the terminal's foreground.
@@ -766,6 +769,9 @@ impl Writer<'_> {
             links: &[],
             inset: None,
             whole: self.whole,
+            last: false,
+            cell: cell_size(self.caps),
+            pixels: None,
         };
         self.kitty.write_row(&row, out)?;
         // The placeholders leave the terminal's foreground.

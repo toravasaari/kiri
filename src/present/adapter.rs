@@ -39,6 +39,7 @@
 use std::io::{self, Write};
 use std::num::NonZeroU32;
 use std::ops::Range;
+use std::rc::Rc;
 use std::time::Duration;
 
 use image::RgbaImage;
@@ -233,6 +234,33 @@ pub struct Facts {
     /// Whether the adapter can place an image at a position, as [`Held::place`]
     /// does, instead of having cells point at it.
     pub places: bool,
+    /// What the adapter writes in the cells of a row.
+    pub drawing: Drawing,
+    /// Whether a picture drawn on the last row of the screen scrolls it, as
+    /// a sixel does: a row that is printed makes room below itself first,
+    /// so that the cursor saved before the picture stays on its row.
+    pub scrolls_on_last_row: bool,
+    /// Whether the terminal shows a row anew as soon as it is written, as it
+    /// does a row of sixels: a changed row is then erased and written before
+    /// the next, where no text of two rows lies across it.
+    pub draws_by_row: bool,
+    /// Whether the terminal may lose what it drew when it redraws its
+    /// window, as xterm keeps only some of the sixels it drew when it gets
+    /// the focus back: kiri then draws the screen anew.
+    pub redraws_on_focus: bool,
+}
+
+/// What an adapter writes in the cells of a row, which tells the writer
+/// what it may write after them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Drawing {
+    /// Characters in colours of the adapter's own, as kitty's placeholders
+    /// are: they leave the terminal's default foreground after them.
+    Characters,
+    /// Pixels drawn over blank cells in the row's style, as a sixel is. A
+    /// character written over a cell removes its pixels, so nothing is
+    /// written after a row that reaches the last column of the window.
+    Pixels,
 }
 
 /// What only the encoder reads of a run's profile: the sending half, made
@@ -293,7 +321,6 @@ pub struct Inset {
 }
 
 /// One row of an image, or of one frame of an animation, to write.
-#[derive(Debug)]
 pub struct Row<'a> {
     /// The image's identity. An adapter of the Held model has been given the
     /// image by [`Held::send`] under it.
@@ -323,6 +350,36 @@ pub struct Row<'a> {
     /// the cell on the left, as kitty's short placeholders do, does not
     /// then.
     pub whole: bool,
+    /// Whether the row's cells reach the last column of the window, where
+    /// the cursor stops on the last cell after them.
+    pub last: bool,
+    /// The size of a cell in pixels, which each row of the image is as high
+    /// as.
+    pub cell: (u16, u16),
+    /// The pixels of the image as it is shown, for an adapter that draws
+    /// them itself. They are made anew each time they are asked for, so an
+    /// adapter asks only for an image whose pixels it has not kept. `None`
+    /// where whoever writes the row has none to give.
+    pub pixels: Option<&'a dyn Fn() -> io::Result<Rc<RgbaImage>>>,
+}
+
+impl std::fmt::Debug for Row<'_> {
+    /// Every field but the pixels, which are made only when asked for.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Row")
+            .field("image", &self.image)
+            .field("placement", &self.placement)
+            .field("row", &self.row)
+            .field("columns", &self.columns)
+            .field("frame", &self.frame)
+            .field("background", &self.background)
+            .field("links", &self.links)
+            .field("inset", &self.inset)
+            .field("whole", &self.whole)
+            .field("last", &self.last)
+            .field("cell", &self.cell)
+            .finish_non_exhaustive()
+    }
 }
 
 /// The part of the contract every adapter implements.

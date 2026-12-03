@@ -72,6 +72,10 @@ fn kitty_holds_images_answers_checks_places_and_has_a_placeholder_for_each_cell(
     assert_eq!(facts.max_cells, Some(graphics::DIACRITICS.len() as u16));
     assert!(facts.places);
     assert!(kitty.holds_images() && kitty.held().is_some());
+    // Its placeholders are characters, which tell kitty to draw the image
+    // under them; nothing of sixel's ways is kitty's.
+    assert_eq!(facts.drawing, Drawing::Characters);
+    assert!(!facts.scrolls_on_last_row && !facts.draws_by_row && !facts.redraws_on_focus);
 }
 
 #[test]
@@ -140,6 +144,9 @@ fn placeholders_are_short_where_the_terminal_infers_positions_unless_the_row_is_
         links: &[],
         inset: None,
         whole,
+        last: false,
+        cell: (10, 20),
+        pixels: None,
     };
     let written =
         |caps: &Capabilities, whole| bytes(|out| Kitty::new(caps).write_row(&row(whole), out));
@@ -172,6 +179,9 @@ fn a_row_with_an_inset_is_the_part_the_inset_and_the_part_each_with_its_links() 
         links: &links,
         inset: Some(&inset),
         whole: true,
+        last: false,
+        cell: (10, 20),
+        pixels: None,
     };
     let mut kitty = Kitty::default();
     // The inset is not on the first row: the part alone, with its link.

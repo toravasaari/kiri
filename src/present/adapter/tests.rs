@@ -71,15 +71,31 @@ impl Adapter for Blocks {
             max_cells: None,
             max_pixels_across: None,
             places: false,
+            drawing: Drawing::Characters,
+            scrolls_on_last_row: false,
+            draws_by_row: false,
+            redraws_on_focus: false,
         }
     }
 
+    /// Each cell is a half block over the row's background, in the colour
+    /// of the top left pixel of the cell where the row offers the pixels.
     fn write_row(&mut self, row: &Row<'_>, out: &mut dyn Write) -> io::Result<()> {
         self.log.push(row_call(row));
         if let Some([red, green, blue]) = row.background {
             write!(out, "\x1b[48;2;{red};{green};{blue}m")?;
         }
-        out.write_all("▀".repeat(row.columns.len()).as_bytes())
+        let Some(pixels) = row.pixels else {
+            return out.write_all("▀".repeat(row.columns.len()).as_bytes());
+        };
+        let pixels = pixels()?;
+        let (width, height) = (u32::from(row.cell.0), u32::from(row.cell.1));
+        for column in row.columns.clone() {
+            let at = (u32::from(column) * width, u32::from(row.row) * height);
+            let [red, green, blue, _] = pixels.get_pixel(at.0, at.1).0;
+            write!(out, "\x1b[38;2;{red};{green};{blue}m▀")?;
+        }
+        Ok(())
     }
 
     fn release_unused(&mut self) {
@@ -117,6 +133,10 @@ impl Adapter for Stored {
             max_cells: Some(8),
             max_pixels_across: None,
             places: true,
+            drawing: Drawing::Characters,
+            scrolls_on_last_row: false,
+            draws_by_row: false,
+            redraws_on_focus: false,
         }
     }
 
@@ -416,6 +436,9 @@ fn draw(adapter: &mut dyn Adapter, scene: &Scene<'_>) -> Vec<u8> {
                     links,
                     inset: None,
                     whole: false,
+                    last: false,
+                    cell: (10, 20),
+                    pixels: None,
                 };
                 adapter.write_row(&row, &mut written).unwrap();
             }
@@ -627,6 +650,9 @@ fn a_frame_of_a_stream_is_a_row_written_again_inline_and_a_swap_held() {
             links: &[],
             inset: None,
             whole: false,
+            last: false,
+            cell: (10, 20),
+            pixels: None,
         };
         blocks.write_row(&row, &mut out).unwrap();
     }
@@ -1062,6 +1088,9 @@ fn a_row_says_when_each_of_its_cells_must_tell_its_place() {
             links: &[],
             inset: None,
             whole,
+            last: false,
+            cell: (10, 20),
+            pixels: None,
         };
         stored.write_row(&row, &mut out).unwrap();
     }
@@ -1097,6 +1126,51 @@ fn what_the_terminal_keeps_is_four_bytes_a_pixel_unless_the_adapter_says_less() 
 }
 
 #[test]
+fn an_inline_adapter_draws_the_pixels_a_row_offers_a_cell_high_a_row() {
+    // Two cells across and two down, of 10 × 20 pixels: red over blue on
+    // the left, green over white on the right.
+    let mut picture = RgbaImage::new(20, 40);
+    for (x, y, pixel) in picture.enumerate_pixels_mut() {
+        let rgb = match (x < 10, y < 20) {
+            (true, true) => [255, 0, 0],
+            (true, false) => [0, 0, 255],
+            (false, true) => [0, 255, 0],
+            (false, false) => [255, 255, 255],
+        };
+        *pixel = image::Rgba([rgb[0], rgb[1], rgb[2], 255]);
+    }
+    let asked = std::cell::Cell::new(0);
+    let pixels = || {
+        asked.set(asked.get() + 1);
+        Ok(Rc::new(picture.clone()))
+    };
+    let fern = Placement::block(ImageKey::from("fern.png"), size(2, 2), Shows::Image);
+    let images = Images::new();
+    let row = Row {
+        image: Identity::new(5),
+        placement: &fern,
+        images: &images,
+        row: 1,
+        columns: 0..2,
+        frame: None,
+        background: None,
+        links: &[],
+        inset: None,
+        whole: false,
+        last: false,
+        cell: (10, 20),
+        pixels: Some(&pixels),
+    };
+    let mut out = Vec::new();
+    Blocks::default().write_row(&row, &mut out).unwrap();
+    assert_eq!(
+        String::from_utf8(out).unwrap(),
+        "\x1b[38;2;0;0;255m▀\x1b[38;2;255;255;255m▀"
+    );
+    assert_eq!(asked.get(), 1);
+}
+
+#[test]
 fn a_row_carries_the_colour_behind_its_picture_as_rgb() {
     let fern = Placement::block(ImageKey::from("fern.png"), size(2, 1), Shows::Image);
     let images = Images::new();
@@ -1111,6 +1185,9 @@ fn a_row_carries_the_colour_behind_its_picture_as_rgb() {
         links: &[],
         inset: None,
         whole: false,
+        last: false,
+        cell: (10, 20),
+        pixels: None,
     };
     let mut out = Vec::new();
     Blocks::default().write_row(&row, &mut out).unwrap();
