@@ -31,9 +31,10 @@
 //! wire encoding of it, the placeholder's colour and diacritic, stays in
 //! `kitty/`.
 //!
-//! Only [`Sending`], the sending half of a run's profile, is used so far: the
-//! encoder is given it. The kitty adapter is in `kitty/` and the sixel one in
-//! `sixel/`, when they move to the rest.
+//! kitty's adapter, in `kitty/`, serves the encoder, the writer and the
+//! presenter. Sixel's rows do not go through the contract yet; its adapter
+//! will be in `sixel/`. [`Sending`], the sending half of a run's profile, is
+//! given to the encoder.
 
 use std::io::{self, Write};
 use std::num::NonZeroU32;
