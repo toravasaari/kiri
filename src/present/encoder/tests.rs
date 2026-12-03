@@ -2282,8 +2282,8 @@ mod parts_on_screen {
             let mut marks = page.marks(None);
             marks.insert(picture.clone(), after);
             encoder.show_marks(marks);
-            let (part_after, none) = part(&mut encoder);
-            assert_eq!(none, None, "{after:?}: the inset is gone");
+            let (part_after, inset_after) = part(&mut encoder);
+            assert_eq!(inset_after, None, "{after:?}: the inset is gone");
             // A stopped picture leaves the part as it was before the play;
             // an ended one shows its last pose, and that stays while the
             // frame numbers say another.
