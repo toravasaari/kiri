@@ -1010,6 +1010,22 @@ fn graphics_without_placeholders_is_sixel_where_the_terminal_has_it() {
 }
 
 #[test]
+fn the_profile_says_nobody_plays_where_no_image_is_drawn() {
+    // kitty's graphics without placeholders: no image is drawn, and the
+    // terminal names nothing, so it would play its own animations if one were.
+    let answers = "\x1b[5;1R\x1b[5;1R\x1b[5;1R\x1b_Gi=31;OK\x1b\\\x1b[?62;c";
+    let probe = answers::interpret(answers.as_bytes());
+    let wanted = Wanted {
+        passthrough: Passthrough::Detect,
+        forced_sixel: false,
+        effort: Effort::DEFAULT,
+    };
+    let (caps, _) = profile(Capabilities::ansi(80), Some(&probe), None, &wanted);
+    assert!(!caps.draws_images());
+    assert_eq!(caps.playback, Playback::None);
+}
+
+#[test]
 fn sixel_alone_is_sixel_and_is_drawn_when_a_cell_size_is_known() {
     let caps = caps_from("\x1b[5;1R\x1b[5;1R\x1b[5;1R\x1b[?62;4;22c");
     assert_eq!(caps.graphics.name(), "sixel");
