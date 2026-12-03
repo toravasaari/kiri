@@ -1,4 +1,5 @@
 use super::*;
+use crate::present::kitty::graphics;
 use crate::typeset::images::ImageKey;
 use crate::typeset::images::animation::{Animation, Frame as AnimFrame, Plays};
 use crate::typeset::images::size::Frame;
