@@ -137,6 +137,10 @@ pub struct Encoder {
     /// The pixels of the image scaled last for a terminal that holds no
     /// images, which its adapter asks for when it draws that image's rows.
     last_scaled: Option<(Identity, Rc<RgbaImage>)>,
+    /// The pixels of the frames asked this draw for such a terminal, by
+    /// identity: a row is written after others were asked, and a frame
+    /// drawn on the loop is in no other place.
+    drawn_frames: HashMap<Identity, Rc<RgbaImage>>,
     /// The most bytes of images the terminal is to hold, if any.
     budget: Option<usize>,
     /// The images of the frame about to be drawn and those near it.
@@ -631,6 +635,7 @@ impl Encoder {
     /// as the parts it showed are drawn anew from them.
     fn end_frame(&mut self) {
         self.ledger.tick();
+        self.drawn_frames.clear();
         let drawn = std::mem::take(&mut self.drawn);
         self.overlays.retain(|hash, _| drawn.contains(hash));
     }

@@ -980,6 +980,7 @@ fn the_report_tells_sixel_which_kiri_does_not_draw_behind_tmux() {
             graphics: Graphics::Sixel(SixelGraphics::unknown(Some("foot".into()))),
             carrier: Carrier::tmux(),
             cell_pixels: Some((10, 20)),
+            playback: Playback::None,
             ..Capabilities::kitty(80)
         },
         window: None,
@@ -1008,7 +1009,11 @@ fn the_report_tells_sixel_which_kiri_does_not_draw_behind_tmux() {
         report.contains("| Graphics protocol | sixel, from `foot` |"),
         "{report}"
     );
-    assert!(!report.contains("Plays animations"), "{report}");
+    // Behind tmux nothing plays, and the row says so.
+    assert!(
+        report.contains("| Plays animations | the first frame only |"),
+        "{report}"
+    );
 }
 
 #[test]
@@ -1164,6 +1169,18 @@ fn the_report_tells_whether_the_terminal_plays_animations() {
             "| Plays animations | not played by the terminal: kiri redraws the frames in the pager |"
         ),
         "{ghostty}"
+    );
+}
+
+#[test]
+fn the_report_says_kiri_plays_animations_on_sixel() {
+    let sixel = Graphics::Sixel(SixelGraphics::unknown(Some("foot".into())));
+    let report = report_with_playback(sixel, Playback::Redraw);
+    assert!(
+        report.contains(
+            "| Plays animations | not played by the terminal: kiri redraws the frames in the pager |"
+        ),
+        "{report}"
     );
 }
 

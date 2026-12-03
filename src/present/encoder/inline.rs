@@ -6,15 +6,40 @@
 //! placement's pixels are still the ones scaled, and the adapter keeps what
 //! it makes of the pixels (sixel's slices, `crate::present::sixel::adapter`).
 
+use std::collections::HashMap;
 use std::io::{self, Write};
 use std::rc::Rc;
 
-use super::{Encoder, Scaled, frame_of};
+use image::RgbaImage;
+
+use super::frames::Frames;
+use super::{Encoder, Scaled, cells_of_size, frame_of, no_frames};
 use crate::present::adapter::{Adapter as _, Identity, Row};
 use crate::present::ledger::Held;
-use crate::typeset::caps::Capabilities;
+use crate::typeset::caps::{Capabilities, Playback};
+use crate::typeset::images::ImageKey;
 use crate::typeset::images::Images;
+use crate::typeset::images::marks::State;
 use crate::typeset::images::size::{Placement, cell_size};
+
+/// The frame of `placement` among the `built` ones that has the identity
+/// `image`: the pixels of a frame, which the still's are not.
+fn built_frame(
+    built: &HashMap<(Placement, ImageKey), Rc<Vec<RgbaImage>>>,
+    placement: &Placement,
+    image: Identity,
+    run: Option<u64>,
+) -> Option<Rc<RgbaImage>> {
+    let cells = cells_of_size(placement.size);
+    (built.iter())
+        .filter(|((at, _), _)| at == placement)
+        .flat_map(|(_, frames)| frames.iter())
+        .find(|pixels| {
+            let (width, height) = pixels.dimensions();
+            Identity::of(pixels.as_raw(), width, height, cells, run) == image
+        })
+        .map(|pixels| Rc::new(pixels.clone()))
+}
 
 impl Encoder {
     /// The identity of the pixels `placement` shows, from `images`, on a
@@ -28,6 +53,9 @@ impl Encoder {
         images: &Images,
         caps: &Capabilities,
     ) -> io::Result<Identity> {
+        if let Some(frame) = self.playing_frame(placement, images, caps) {
+            return self.inline_frame_id(placement, frame, images, caps);
+        }
         let cell = cell_size(caps);
         let states = self.state_hash(placement, images, &self.marks);
         let current = (self.ledger.still(placement))
@@ -56,6 +84,77 @@ impl Encoder {
         Ok(scaled.id)
     }
 
+    /// The picture `placement` shows, when kiri plays it and it plays now,
+    /// and the number of the frame it is on. A part of a page has no inset
+    /// on a terminal that holds no images: it stands as a still.
+    fn playing_frame(
+        &self,
+        placement: &Placement,
+        images: &Images,
+        caps: &Capabilities,
+    ) -> Option<(ImageKey, usize)> {
+        if caps.playback != Playback::Redraw || matches!(placement.key, ImageKey::Page { .. }) {
+            return None;
+        }
+        let (picture, _) = (self.states_in(placement, images).into_iter())
+            .find(|(_, state)| *state == State::Playing)?;
+        let index = self.shown_frames.get(&picture).copied().unwrap_or(0);
+        Some((picture, index))
+    }
+
+    /// [`Encoder::inline_id`] for frame `index` of `picture`: its identity
+    /// comes from the frame's pixels, taken from the frames built off the
+    /// loop or drawn now. The ledger holds it by placement, picture and
+    /// frame, apart from the still.
+    fn inline_frame_id(
+        &mut self,
+        placement: &Placement,
+        (picture, index): (ImageKey, usize),
+        images: &Images,
+        caps: &Capabilities,
+    ) -> io::Result<Identity> {
+        let cell = cell_size(caps);
+        let at = (placement.clone(), picture.clone(), index);
+        let states = self.state_hash(placement, images, &self.marks);
+        // The pixels are offered to the adapter, so they are kept while the
+        // frame is the last one asked.
+        let last = self.last_scaled.as_ref().map(|(id, _)| *id);
+        let current = (self.ledger.frame(&at)).filter(|held| {
+            held.cell == cell && held.checked && held.states == states && last == Some(held.id)
+        });
+        if let Some(held) = current {
+            return Ok(held.id);
+        }
+        let pages = (&self.pages, &self.overlays);
+        let driver = (Some(&picture), &self.marks);
+        let frames = Frames::of(placement, images, pages, cell, caps, driver)
+            .ok_or_else(|| no_frames(&picture))?;
+        let last = frames.animation.frames.len() - 1;
+        let index = index.min(last);
+        let built = self.built.get(&(placement.clone(), picture.clone()));
+        let pixels = match built.and_then(|built| built.get(index)) {
+            Some(pixels) => pixels.clone(),
+            None => frames.pixels(index),
+        };
+        let scaled = Scaled::of_frame(
+            cells_of_size(placement.size),
+            pixels,
+            self.sending.image_run,
+        );
+        let held = Held {
+            id: scaled.id,
+            cell,
+            checked: true,
+            sent: true,
+            states,
+        };
+        self.ledger.put_frame(at, held);
+        let pixels = Rc::new(scaled.pixels);
+        self.drawn_frames.insert(scaled.id, Rc::clone(&pixels));
+        self.last_scaled = Some((scaled.id, pixels));
+        Ok(scaled.id)
+    }
+
     /// Writes `row` through the adapter, on a terminal with `caps`, with the
     /// pixels of its image offered to an adapter that draws them itself:
     /// those scaled last, when they are the image's, or else scaled anew.
@@ -69,6 +168,8 @@ impl Encoder {
         let Self {
             ref mut adapter,
             ref last_scaled,
+            ref built,
+            ref drawn_frames,
             ref pages,
             ref overlays,
             ref marks,
@@ -77,16 +178,22 @@ impl Encoder {
         } = *self;
         let pixels = || match last_scaled {
             Some((id, pixels)) if *id == image => Ok(Rc::clone(pixels)),
-            _ => Scaled::new(
-                placement,
-                images,
-                (pages, overlays),
-                cell_size(caps),
-                sending.image_run,
-                frame_of(placement, caps),
-                marks,
-            )
-            .map(|scaled| Rc::new(scaled.pixels)),
+            // A frame of the picture that plays is never the still's pixels.
+            _ => match (drawn_frames.get(&image).map(Rc::clone))
+                .or_else(|| built_frame(built, placement, image, sending.image_run))
+            {
+                Some(pixels) => Ok(pixels),
+                None => Scaled::new(
+                    placement,
+                    images,
+                    (pages, overlays),
+                    cell_size(caps),
+                    sending.image_run,
+                    frame_of(placement, caps),
+                    marks,
+                )
+                .map(|scaled| Rc::new(scaled.pixels)),
+            },
         };
         let row = Row {
             pixels: Some(&pixels),
@@ -257,6 +364,153 @@ mod tests {
         assert_eq!(
             written(&mut encoder, &placement, &images, &caps),
             (id, offered)
+        );
+    }
+
+    /// An animation of a red, a green and a blue frame, 20 × 20 pixels.
+    fn animation() -> Source {
+        use crate::typeset::images::animation::{Animation, Frame, Plays};
+        let frames = [[255, 0, 0, 255], [0, 255, 0, 255], [0, 0, 255, 255]]
+            .into_iter()
+            .map(|rgba| Frame {
+                image: RgbaImage::from_pixel(20, 20, image::Rgba(rgba)),
+                gap: std::time::Duration::from_millis(100),
+            })
+            .collect();
+        Source::Animated(std::sync::Arc::new(Animation {
+            frames,
+            plays: Plays::Forever,
+            over_budget: false,
+        }))
+    }
+
+    /// An animated image of 2 × 1 cells, named `name`.
+    fn gif(images: &mut Images, name: &str) -> Placement {
+        images.insert(name, Ok(animation()));
+        let size = Size {
+            width: 20,
+            height: 20,
+            columns: 2,
+            rows: 1,
+        };
+        Placement::block(ImageKey::from(name), size, Shows::Image)
+    }
+
+    /// A sixel terminal that plays what it is shown, and an encoder for it
+    /// with every picture in `names` playing.
+    fn playing(names: &[&str]) -> (Encoder, Capabilities) {
+        let mut caps = Capabilities::sixel(40);
+        caps.playback = Playback::Redraw;
+        let mut encoder = Encoder::with(Sending::default(), &caps);
+        encoder.show_marks(
+            names
+                .iter()
+                .map(|n| (ImageKey::from(*n), State::Playing))
+                .collect(),
+        );
+        (encoder, caps)
+    }
+
+    fn shown(encoder: &mut Encoder, frames: &[(&str, usize)]) {
+        encoder.show_frames(
+            frames
+                .iter()
+                .map(|(n, k)| (ImageKey::from(*n), *k))
+                .collect(),
+        );
+    }
+
+    #[test]
+    fn a_sixel_picture_that_plays_writes_the_rows_of_its_frame() {
+        let mut images = Images::new();
+        let placement = gif(&mut images, "a.gif");
+        let (mut encoder, caps) = playing(&["a.gif"]);
+        shown(&mut encoder, &[("a.gif", 0)]);
+        let first = written(&mut encoder, &placement, &images, &caps);
+        shown(&mut encoder, &[("a.gif", 1)]);
+        let second = written(&mut encoder, &placement, &images, &caps);
+        assert_ne!(first.0, second.0);
+        assert_ne!(first.1, second.1);
+        // Back on the first frame: the row it had.
+        shown(&mut encoder, &[("a.gif", 0)]);
+        assert_eq!(written(&mut encoder, &placement, &images, &caps), first);
+    }
+
+    #[test]
+    fn two_sixel_pictures_that_play_at_once_each_write_their_own_frame() {
+        let mut images = Images::new();
+        let (a, b) = (gif(&mut images, "a.gif"), gif(&mut images, "b.gif"));
+        let (mut encoder, caps) = playing(&["a.gif", "b.gif"]);
+        shown(&mut encoder, &[("a.gif", 0), ("b.gif", 2)]);
+        let mut alone = playing(&["a.gif"]);
+        shown(&mut alone.0, &[("a.gif", 2)]);
+        let blue = written(&mut alone.0, &a, &images, &alone.1);
+        let mut alone = playing(&["a.gif"]);
+        shown(&mut alone.0, &[("a.gif", 0)]);
+        let red = written(&mut alone.0, &a, &images, &alone.1);
+        assert_ne!(red, blue);
+        // The two are drawn in turn, as the rows of a screen are.
+        let first = written(&mut encoder, &a, &images, &caps);
+        let second = written(&mut encoder, &b, &images, &caps);
+        let again = written(&mut encoder, &a, &images, &caps);
+        assert_eq!(first, red);
+        assert_eq!(second, blue);
+        assert_eq!(again, red);
+    }
+
+    #[test]
+    fn a_frame_built_off_the_loop_is_drawn_when_the_last_pixels_are_another() {
+        let mut images = Images::new();
+        let placement = gif(&mut images, "a.gif");
+        let (mut encoder, caps) = playing(&["a.gif"]);
+        let built: Vec<RgbaImage> = (0..3u8)
+            .map(|k| RgbaImage::from_pixel(20, 20, image::Rgba([k * 90, 9, 9, 255])))
+            .collect();
+        encoder.install_frames(placement.clone(), ImageKey::from("a.gif"), built);
+        shown(&mut encoder, &[("a.gif", 2)]);
+        let (id, row) = written(&mut encoder, &placement, &images, &caps);
+        let mut still = Encoder::with(Sending::default(), &caps);
+        assert_ne!(row, written(&mut still, &placement, &images, &caps).1);
+        // The adapter lost the row and the last pixels are another's.
+        encoder.last_scaled = None;
+        encoder.adapter.release_all();
+        assert_eq!(written(&mut encoder, &placement, &images, &caps), (id, row));
+    }
+
+    #[test]
+    fn a_frame_asked_before_another_is_drawn_with_its_own_pixels() {
+        let mut images = Images::new();
+        let (a, b) = (gif(&mut images, "a.gif"), gif(&mut images, "b.gif"));
+        let (mut encoder, caps) = playing(&["a.gif", "b.gif"]);
+        shown(&mut encoder, &[("a.gif", 2), ("b.gif", 0)]);
+        let mut sends = Vec::new();
+        let first = encoder.id(&a, &images, &caps, &mut sends).unwrap();
+        // Another picture's frame is asked before the row of the first is
+        // written, and nothing of the first is built.
+        encoder.id(&b, &images, &caps, &mut sends).unwrap();
+        let row = Row {
+            image: first,
+            placement: &a,
+            images: &images,
+            row: 0,
+            columns: 0..2,
+            frame: None,
+            background: None,
+            links: &[],
+            inset: None,
+            whole: false,
+            last: false,
+            cell: cell_size(&caps),
+            pixels: None,
+        };
+        let mut out = Vec::new();
+        encoder.write_row(row, &caps, &mut out).unwrap();
+        let (mut alone, caps) = playing(&["a.gif"]);
+        shown(&mut alone, &[("a.gif", 2)]);
+        let (_, blue) = written(&mut alone, &a, &images, &caps);
+        assert_eq!(
+            out, blue,
+            "row for frame 2 under its id was another frame's"
         );
     }
 }
