@@ -74,6 +74,7 @@ start)
 		gaps inner 0
 		gaps outer 0
 		focus_follows_mouse no
+		xwayland disable
 	EOF
 	XDG_RUNTIME_DIR=$dir/run WLR_BACKENDS=headless WLR_RENDERER=pixman \
 		WLR_LIBINPUT_NO_DEVICES=1 \
