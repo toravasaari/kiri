@@ -471,6 +471,14 @@ fn a_sixel_terminal_that_a_fact_names_as_first_frame_only_plays_nothing() {
 }
 
 #[test]
+fn xterm_shows_the_first_frame_only_as_its_redraw_loses_the_pictures_of_the_page() {
+    assert_eq!(
+        playback(&Graphics::sixel(), Some("XTerm(407)"), &Carrier::none()),
+        Playback::None
+    );
+}
+
+#[test]
 fn kitty_behind_tmux_plays_animations_itself() {
     let answers = (BEHIND_TMUX, "kitty(0.47.1)|on");
     let (_, _, found) =
@@ -1080,6 +1088,39 @@ fn doctor_says_the_first_frame_only_where_no_image_is_drawn() {
     );
     assert!(
         report.contains("| Adapter | none: images show their alt text |"),
+        "{report}"
+    );
+}
+
+#[test]
+fn doctor_says_the_first_frame_only_for_xterm_with_sixel() {
+    let ask = |_, _| Some(crate::term::testing::XTERM_407.as_bytes().to_vec());
+    let env = Environment::default();
+    let window = Some(XTERM_WINDOW);
+    let detection = detect(
+        Mode::Auto,
+        None,
+        &env,
+        Passthrough::Detect,
+        window,
+        true,
+        ask,
+        NO_TMUX,
+    );
+    let options = crate::config::Options::default();
+    let choices = crate::config::choose(&options, &env, &Default::default());
+    let facts = crate::doctor::Facts {
+        env: &env,
+        detection: &detection,
+        choices: &choices,
+        theme: &crate::typeset::theme::Theme::default(),
+        config_error: None,
+        theme_error: None,
+        output: crate::doctor::Output::Markdown,
+    };
+    let report = crate::doctor::report(&facts);
+    assert!(
+        report.contains("| Plays animations | the first frame only |"),
         "{report}"
     );
 }
