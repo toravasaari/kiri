@@ -27,6 +27,17 @@ pub struct Signature {
     animation: std::sync::Weak<Animation>,
 }
 
+impl Signature {
+    /// The signature of nothing: for a build whose frames are handed over
+    /// whole and are never added to, so that nothing compares it.
+    pub fn unsigned() -> Self {
+        Signature {
+            hash: 0,
+            animation: std::sync::Weak::new(),
+        }
+    }
+}
+
 impl PartialEq for Signature {
     fn eq(&self, other: &Self) -> bool {
         self.hash == other.hash && std::sync::Weak::ptr_eq(&self.animation, &other.animation)

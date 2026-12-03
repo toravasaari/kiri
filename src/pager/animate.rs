@@ -250,7 +250,7 @@ pub(super) fn draw(
 /// read that fails, as when a signal came: the pager is leaving anyway.
 pub(super) fn read_owed(pager: &mut Pager, terminal: &mut impl Terminal) {
     let end = terminal.now() + ANSWER_WAIT;
-    while pager.state.decoder.owed() > 0 {
+    while pager.state.decoder.owed_at(terminal.now()) > 0 {
         let left = end.saturating_duration_since(terminal.now());
         if left.is_zero() {
             break;

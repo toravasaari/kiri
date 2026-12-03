@@ -877,17 +877,18 @@ Facts that depend on a terminal's name and version, or a carrier's name, are
 rules in the table `src/typeset/facts.rs`, and `profile` asks the table. It
 has a few rules of its own: text sizing is off behind tmux, the links come
 from tmux's answer once tmux was asked, and the playback is set to none where
-no image is drawn. For sixel, `playback()` has one rule and asks no table row
-of its own: kiri redraws the frames (`Playback::Redraw`) unless a fact names
-the terminal or a carrier wraps graphics, as tmux does. Each row says why it holds
-and whether it was measured. A fact about tmux alone is matched by tmux's name,
+no image is drawn. For sixel, `playback()` has one rule: kiri redraws the
+frames (`Playback::Redraw`) unless `LosesSixelsOnRedraw` names the terminal
+or a carrier wraps graphics, as tmux does. Each row says why it holds and
+whether it was measured. A fact about tmux alone is matched by tmux's name,
 and `tmux 3.8a` counts as 3.8. For example, Ghostty shows only the first frame
 of an animation, and the table says tmux drops the frames that kiri would
 redraw, so Ghostty behind tmux plays nothing, while kitty behind tmux plays its
 own (`Playback::Terminal`). That tmux row is not measured for every tmux: a
 Ghostty test found tmux 3.8 clean and tmux 3.6 half-drawn, so the row stands
 for every tmux until a plan changes it.
-`FirstFrameOnly` names Ghostty and xterm, and `DropsRedrawnFrames` names tmux.
+`FirstFrameOnly` names Ghostty, `LosesSixelsOnRedraw` names xterm, and
+`DropsRedrawnFrames` names tmux.
 Outside tmux, Ghostty's frames are redrawn by kiri in the pager
 (`Playback::Redraw`); xterm shows the first frame only, as after a played
 animation its own redraw lost the page's pictures.
@@ -1047,7 +1048,8 @@ writes as it is into a pipe.
 | Mouse reporting | CSI ?1000h/l, CSI ?1002h/l (motion while a button is held, which drags the help's bar and the contents bar's border), CSI ?1006h/l; CSI < … M/m, CSI M | `src/term/screen.rs`, `src/present/keys.rs` | The wheel scrolling the pager, also inside tmux; a click following the link under it; in reading mode, a click selecting a band and the sideways wheel scrolling it |
 | Synchronized output | CSI ?2026h/l | `src/present/output.rs` | Pager frames without flicker |
 | Cell size query | CSI 16 t; the answer CSI 6 ; height ; width t | `src/present/kitty/query.rs`, `src/present/cell_query.rs`, `src/present/keys.rs` | The cell size in pixels where the window size has none, and inside tmux, where the window's may be tmux's guess: asked at start, and by the pager when the window changes size, so that it follows a new font size |
-| Generic queries | CSI 6n, OSC 10, OSC 11, OSC 4, CSI > q, CSI ? 2;4;0 S, CSI ? 1;1;0 S, DECRQSS after SGR 38;2, CSI c | `src/term/probe.rs` | Cursor position, foreground, background and palette colours, terminal version, the widest sixel and the number of its colour registers, whether a colour set in 24 bits is kept, end of the answers; sixel support, read from the attributes in the answer to CSI c |
+| Cursor position report | CSI 6n; CSI row;col R | `src/present/answers.rs` (the query), `src/present/output.rs` (after a frame), `src/present/keys.rs`, `src/term/probe.rs` | The probe's tests, and pacing a sixel animation: the query goes after each frame, and the next frame waits for the report |
+| Generic queries | OSC 10, OSC 11, OSC 4, CSI > q, CSI ? 2;4;0 S, CSI ? 1;1;0 S, DECRQSS after SGR 38;2, CSI c | `src/term/probe.rs` | Foreground, background and palette colours, terminal version, the widest sixel and the number of its colour registers, whether a colour set in 24 bits is kept, end of the answers; sixel support, read from the attributes in the answer to CSI c |
 | tmux passthrough | DCS `tmux;` … ST, with each ESC doubled | `src/present/tmux.rs` | kitty's graphics, the probe's graphics query, and the probe's and the pager's cell size queries, through tmux to the terminal outside |
 | Animation | APC `_G` `a=f` (a frame and its gap), `a=a,r=1,z=` (the first frame's gap) and `a=a,c=1,s=3,v=` (play from the first frame), `s=1`, `c=` (stop, show a frame) | `src/present/kitty/graphics.rs` | Animated GIF, WebP and APNG, which kitty plays itself after it has every frame and the reader has started it; Ghostty ignores them, so kiri sends each frame as an image of its own |
 | Shade behind the help | APC `_G` `a=t` (one black, partly transparent square), `a=p` with columns, rows and a negative `z`, and `a=d,d=I`; only where `places_bands` is true | `src/present/kitty/graphics.rs` | The pictures and reading-mode pages round the help's frame darken; text in the text layout is dimmed with SGR 2 as before |
@@ -1058,7 +1060,8 @@ sizing, graphics, Unicode placeholders and the queries that detect them.
 Sixel's live under `src/present/sixel/` and tmux's passthrough in
 `src/present/tmux.rs`; `tests/it/guard_sequences.rs` keeps each protocol's
 in its place. `src/term/probe.rs` sends kitty's queries along with the
-generic queries it spells out itself. OSC 8 hyperlinks, SGR attributes, underline styles and cursor
+generic queries it spells out itself, except the cursor position's, whose
+query it takes from `src/present/answers.rs`. OSC 8 hyperlinks, SGR attributes, underline styles and cursor
 movement are general terminal features that `src/present/output.rs` writes
 itself; for scaled text it calls `src/present/kitty/text.rs`, and for images
 `src/present/encoder.rs`, which sends and deletes them (with the ledger in
