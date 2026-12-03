@@ -6,12 +6,12 @@ use proptest::prelude::*;
 use super::*;
 use crate::testing::props_config;
 
-fn image(id: u32) -> ImageId {
+fn image(id: u32) -> Identity {
     let answer = format!("\x1b_Gi={id},p=1263096393;OK\x1b\\");
     graphics::checked(answer.as_bytes()).unwrap().0
 }
 
-fn sent(ids: &[u32]) -> Vec<(ImageId, Cells)> {
+fn sent(ids: &[u32]) -> Vec<(Identity, Cells)> {
     let cells = Cells {
         columns: 4,
         rows: 2,
@@ -68,7 +68,7 @@ proptest! {
             noisy.push_str("\x1b_Gi=31;OK\x1b\\");
         }
         noisy.push_str(&after);
-        let expected: Vec<ImageId> = ids
+        let expected: Vec<Identity> = ids
             .iter()
             .zip(&held)
             .filter(|(_, held)| !**held)

@@ -15,6 +15,7 @@
 use std::io::{self, Write};
 use std::ops::Range;
 
+use crate::present::adapter::Identity;
 use crate::present::kitty::graphics;
 use crate::present::output::{self, Canvas, Edge, Writer};
 use crate::present::scene::{Area, Flat, Scene, Surface, flatten};
@@ -224,7 +225,7 @@ impl Presenter {
     }
 
     /// As `lost`, but only the images `ids` are sent again.
-    pub fn lost_some(&mut self, writer: &mut Writer<'_>, ids: &[graphics::ImageId]) {
+    pub fn lost_some(&mut self, writer: &mut Writer<'_>, ids: &[Identity]) {
         self.forget();
         writer.lost_some(ids);
     }

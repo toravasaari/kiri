@@ -239,7 +239,7 @@ fn in_state(name: &str, state: State) -> HashMap<ImageKey, State> {
 }
 
 /// `a.gif`, as the encoder sends it when it plays.
-fn sent_animation(playback: Playback) -> (Encoder, ImageId, Vec<u8>) {
+fn sent_animation(playback: Playback) -> (Encoder, Identity, Vec<u8>) {
     let mut images = Images::new();
     images.insert("a.gif", Ok(animated([100, 200, 300], Plays::Forever)));
     let mut encoder = Encoder::with(playing(playback));
@@ -1011,7 +1011,7 @@ fn the_id_does_not_depend_on_the_format() {
     )
     .unwrap();
     let (width, height) = scaled.pixels.dimensions();
-    let four = ImageId::new(scaled.pixels.as_raw(), width, height, scaled.cells, None);
+    let four = Identity::of(scaled.pixels.as_raw(), width, height, scaled.cells, None);
     assert_eq!(id, four);
 }
 
@@ -1118,7 +1118,7 @@ fn a_walk_gives_a_part_of_30_lines_once_nearest_first_with_the_id_held() {
     assert_eq!(keys, want);
     let in_view: Vec<bool> = seen.iter().map(|seen| seen.in_view).collect();
     assert_eq!(in_view, [true, true, false, false]);
-    let held: Vec<Option<ImageId>> = seen.iter().map(|seen| seen.held).collect();
+    let held: Vec<Option<Identity>> = seen.iter().map(|seen| seen.held).collect();
     assert_eq!(held, [Some(second), None, None, Some(fourth)]);
     // The row is the first the walk met, which has the page and the overlay.
     assert_eq!(seen[0].row.map(|row| row.row), Some(0));
@@ -1127,7 +1127,7 @@ fn a_walk_gives_a_part_of_30_lines_once_nearest_first_with_the_id_held() {
 
 /// An encoder that holds the first `parts` parts of a page, sent
 /// `frames` frames ago, and what it was sent.
-fn holding(parts: u16, frames: usize, caps: &Capabilities) -> (Encoder, Vec<ImageId>, Images) {
+fn holding(parts: u16, frames: usize, caps: &Capabilities) -> (Encoder, Vec<Identity>, Images) {
     let (_, placements) = parts_of_a_page(parts);
     let images = images_of(parts);
     let mut encoder = Encoder::new();
@@ -1451,7 +1451,7 @@ fn repaint(encoder: &mut Encoder, images: &mut Images, rgba: [u8; 4]) {
 }
 
 /// The bytes that delete `ids`.
-fn deletes(ids: &[ImageId]) -> Vec<u8> {
+fn deletes(ids: &[Identity]) -> Vec<u8> {
     let mut out = Vec::new();
     for &id in ids {
         graphics::delete(&mut out, id).unwrap();
@@ -1467,7 +1467,7 @@ fn shown_in(
     placement: &Placement,
     rgba: [u8; 4],
     caps: &Capabilities,
-) -> (ImageId, String) {
+) -> (Identity, String) {
     repaint(encoder, images, rgba);
     let mut out = Vec::new();
     let id = encoder.id(placement, images, caps, &mut out).unwrap();
@@ -1743,7 +1743,7 @@ fn a_run_of_its_own_sends_the_image_under_an_id_of_its_own() {
     )
     .unwrap();
     let (width, height) = scaled.pixels.dimensions();
-    let stable = ImageId::new(scaled.pixels.as_raw(), width, height, scaled.cells, None);
+    let stable = Identity::of(scaled.pixels.as_raw(), width, height, scaled.cells, None);
     assert_eq!(id(None), stable);
     assert_ne!(id(Some(1)), stable);
     assert_ne!(id(Some(1)), id(Some(2)));
@@ -1757,6 +1757,7 @@ fn a_run_of_its_own_sends_the_image_under_an_id_of_its_own() {
 /// part was the animation, and the screen stays as it was.
 mod parts_on_screen {
     use super::*;
+    use crate::present::adapter::Inset;
     use crate::typeset::images::size::Frame as Outline;
     use crate::typeset::inputs::Inputs;
     use std::sync::atomic::AtomicBool;
@@ -2019,7 +2020,7 @@ mod parts_on_screen {
     /// `frame` of the inset in the inset's cells.
     fn on_screen(
         held: &HashMap<u32, Vec<RgbaImage>>,
-        part: ImageId,
+        part: Identity,
         inset: Option<&Inset>,
         frame: usize,
         page: &Page,
@@ -2031,7 +2032,7 @@ mod parts_on_screen {
             return part_frames[frame.min(part_frames.len() - 1)].clone();
         };
         let mut image = part_frames[0].clone();
-        let frames = &held[&inset.id.value()];
+        let frames = &held[&inset.image.value()];
         let x = i64::from(inset.columns.start) * i64::from(width);
         let y = i64::from(inset.rows.start) * i64::from(height);
         imageops::replace(&mut image, &frames[frame.min(frames.len() - 1)], x, y);
@@ -2115,7 +2116,7 @@ mod parts_on_screen {
 
     /// The two pictures of [`Page`] in one part, the second playing, sent
     /// for `playback`: the encoder, the page, and the part's id and inset.
-    fn second_plays(playback: Playback) -> (Encoder, Page, ImageId, Option<Inset>) {
+    fn second_plays(playback: Playback) -> (Encoder, Page, Identity, Option<Inset>) {
         let page = Page::of("![a](a.gif)\n\n![b](b.gif)\n", (10, 20), 100);
         let mut encoder = Encoder::with(playing(playback));
         encoder.page(&page.placements[0].key, &page.parts, None);
@@ -2192,13 +2193,13 @@ mod parts_on_screen {
             let (mut encoder, page, _, inset) = second_plays(playback);
             let inset = inset.expect("an inset");
             let mut out = Vec::new();
-            (encoder.send_again(inset.id, &page.images, &page.caps, &mut out)).unwrap();
+            (encoder.send_again(inset.image, &page.images, &page.caps, &mut out)).unwrap();
             let placement = &page.placements[0];
             let (_, again) = encoder
                 .part_id(placement, &page.images, &page.caps, &mut out)
                 .unwrap();
-            assert_eq!(again.as_ref().map(|again| again.id), Some(inset.id));
-            assert!(sent(&out).contains(&inset.id.value()), "{playback:?}");
+            assert_eq!(again.as_ref().map(|again| again.image), Some(inset.image));
+            assert!(sent(&out).contains(&inset.image.value()), "{playback:?}");
             // Once: the draw after it has it.
             let mut more = Vec::new();
             (encoder.part_id(placement, &page.images, &page.caps, &mut more)).unwrap();

@@ -8,8 +8,8 @@ use std::num::NonZeroU32;
 use std::rc::Rc;
 
 use super::*;
+use crate::present::adapter::Identity;
 use crate::present::encoder::Encoder;
-use crate::present::kitty::graphics::ImageId;
 use crate::present::scene::{Area, Scene, Surface, flatten};
 use crate::present::seen::Seen;
 use crate::typeset::caps::Capabilities;
@@ -294,8 +294,8 @@ fn name_of(placement: &Placement) -> String {
 }
 
 /// A stand-in for the identity of an image: it makes the id with the call
-/// that kiri makes ids with, `ImageId::new`, but from the image's name where
-/// kiri hashes its scaled pixels (see `the_identity_is_an_id_the_encoder_made`
+/// that kiri makes ids with, `Identity::of`, but from the image's name where
+/// kiri hashes its scaled pixels (see `the_identity_the_encoder_gives_is_made`
 /// for a real one). It gives each image of a scene a stable id of its own.
 fn identity_of(placement: &Placement) -> Identity {
     let size = placement.size;
@@ -304,7 +304,7 @@ fn identity_of(placement: &Placement) -> Identity {
         rows: size.rows,
     };
     let content = name_of(placement);
-    ImageId::new(content.as_bytes(), size.width, size.height, cells, None).into()
+    Identity::of(content.as_bytes(), size.width, size.height, cells, None)
 }
 
 /// A block image of four columns and two rows between two lines of text.
@@ -566,9 +566,10 @@ fn a_held_adapter_sends_an_image_once_before_the_cells_that_show_it() {
 }
 
 #[test]
-fn the_identity_is_an_id_the_encoder_made_and_goes_back_to_it() {
+fn the_identity_the_encoder_gives_is_made_of_the_pixels_as_sent() {
     let mut images = Images::new();
     let red = RgbaImage::from_pixel(20, 20, image::Rgba([255, 0, 0, 255]));
+    let red_pixels = red.clone();
     images.insert("a.png", Ok(Source::Raster(red)));
     let placement = Placement::block(ImageKey::from("a.png"), size(2, 1), Shows::Image);
     let caps = Capabilities {
@@ -578,9 +579,13 @@ fn the_identity_is_an_id_the_encoder_made_and_goes_back_to_it() {
     let id = Encoder::new()
         .id(&placement, &images, &caps, &mut Vec::new())
         .unwrap();
-    let identity = Identity::from(id);
-    assert_eq!(identity.value(), id.value());
-    assert_eq!(ImageId::from(identity), id);
+    // The red square fills the two cells of 10 × 20 pixels as it is.
+    let cells = Cells {
+        columns: 2,
+        rows: 1,
+    };
+    assert_eq!(id, Identity::of(red_pixels.as_raw(), 20, 20, cells, None));
+    let identity = id;
     // The adapter names the image to the terminal by the same number.
     let pixels = RgbaImage::new(20, 20);
     let outgoing = Outgoing {
@@ -765,5 +770,269 @@ fn the_adapters_write_no_escape_sequence() {
     ] {
         let written = draw(adapter, &scene(&embeds_scene()));
         assert!(!written.contains(&0x1b));
+    }
+}
+
+/// How an identity is made: from the content and the size, as kitty needs.
+mod identity {
+    use super::*;
+
+    #[test]
+    fn id_is_stable_across_runs() {
+        assert_eq!(
+            Identity::of(
+                b"kiri",
+                40,
+                20,
+                Cells {
+                    columns: 4,
+                    rows: 1
+                },
+                None
+            )
+            .value(),
+            0x4A3C_F7D2
+        );
+    }
+
+    #[test]
+    fn id_depends_on_content_and_size() {
+        let id = Identity::of(
+            b"kiri",
+            40,
+            20,
+            Cells {
+                columns: 4,
+                rows: 1,
+            },
+            None,
+        );
+        assert_ne!(
+            id,
+            Identity::of(
+                b"kirI",
+                40,
+                20,
+                Cells {
+                    columns: 4,
+                    rows: 1
+                },
+                None
+            )
+        );
+        assert_ne!(
+            id,
+            Identity::of(
+                b"kiri",
+                41,
+                20,
+                Cells {
+                    columns: 4,
+                    rows: 1
+                },
+                None
+            )
+        );
+        assert_ne!(
+            id,
+            Identity::of(
+                b"kiri",
+                40,
+                21,
+                Cells {
+                    columns: 4,
+                    rows: 1
+                },
+                None
+            )
+        );
+        assert_ne!(
+            id,
+            Identity::of(
+                b"kiri",
+                40,
+                20,
+                Cells {
+                    columns: 5,
+                    rows: 1
+                },
+                None
+            )
+        );
+        assert_ne!(
+            id,
+            Identity::of(
+                b"kiri",
+                40,
+                20,
+                Cells {
+                    columns: 4,
+                    rows: 2
+                },
+                None
+            )
+        );
+    }
+
+    #[test]
+    fn equal_content_gives_equal_ids() {
+        let content: Vec<u8> = (0..=250).collect();
+        let id = |content: &[u8]| {
+            Identity::of(
+                content,
+                40,
+                20,
+                Cells {
+                    columns: 4,
+                    rows: 1,
+                },
+                None,
+            )
+        };
+        assert_eq!(id(&content), id(&content.clone()));
+    }
+
+    #[test]
+    fn a_changed_byte_anywhere_changes_the_id() {
+        // Lengths on both sides of a multiple of eight: the last bytes are
+        // not a whole word.
+        for len in [1, 7, 8, 9, 15, 16, 17, 31, 32, 33] {
+            let content = vec![0x5Au8; len];
+            let id = |content: &[u8]| {
+                Identity::of(
+                    content,
+                    40,
+                    20,
+                    Cells {
+                        columns: 4,
+                        rows: 1,
+                    },
+                    None,
+                )
+            };
+            let before = id(&content);
+            for at in 0..len {
+                for bit in 0..8 {
+                    let mut changed = content.clone();
+                    changed[at] ^= 1 << bit;
+                    assert_ne!(id(&changed), before, "bit {bit} of byte {at} of {len}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn content_of_another_length_gives_another_id() {
+        let id = |content: &[u8]| {
+            Identity::of(
+                content,
+                40,
+                20,
+                Cells {
+                    columns: 4,
+                    rows: 1,
+                },
+                None,
+            )
+        };
+        assert_ne!(id(&[0; 7]), id(&[0; 8]));
+        assert_ne!(id(&[0; 8]), id(&[0; 9]));
+        assert_ne!(id(&[]), id(&[0]));
+    }
+
+    #[test]
+    fn pieces_hash_as_one_wherever_they_are_cut() {
+        let content: Vec<u8> = (0..70).map(|byte| byte * 3).collect();
+        let whole = Identity::of(
+            &content,
+            40,
+            20,
+            Cells {
+                columns: 4,
+                rows: 1,
+            },
+            Some(7),
+        );
+        for cut in 0..=content.len() {
+            let (first, second) = content.split_at(cut);
+            let pieces = [first, &[], second];
+            assert_eq!(
+                Identity::of_pieces(
+                    pieces,
+                    40,
+                    20,
+                    Cells {
+                        columns: 4,
+                        rows: 1
+                    },
+                    Some(7)
+                ),
+                whole,
+                "cut at {cut}"
+            );
+            let three = [&content[..cut / 2], &content[cut / 2..cut], second];
+            assert_eq!(
+                Identity::of_pieces(
+                    three,
+                    40,
+                    20,
+                    Cells {
+                        columns: 4,
+                        rows: 1
+                    },
+                    Some(7)
+                ),
+                whole
+            );
+        }
+    }
+
+    #[test]
+    fn a_run_of_its_own_gives_ids_of_its_own() {
+        let id = |run| {
+            Identity::of(
+                b"kiri",
+                40,
+                20,
+                Cells {
+                    columns: 4,
+                    rows: 1,
+                },
+                run,
+            )
+        };
+        assert_ne!(id(Some(1)), id(None));
+        assert_ne!(id(Some(1)), id(Some(2)));
+        assert_eq!(id(Some(1)), id(Some(1)));
+    }
+
+    #[test]
+    fn id_folds_to_exact_values() {
+        // low = (hash ^ hash >> 24 ^ hash >> 48) & 0xFFFFFF, high = 1 +
+        // (hash >> 32) % 254, worked out by hand.
+        for (hash, id) in [
+            (0, 0x0100_0000),
+            (1, 0x0100_0001),
+            (0xFF_FFFF, 0x01FF_FFFF),
+            (0x1_0000_0001, 0x0200_0101),
+            (u64::MAX, 0x1000_FFFF),
+            (0xF09A_0A2E_B649_8FD9, 0x3F43_51F5),
+        ] {
+            assert_eq!(fold(hash), id, "{hash:#x}");
+        }
+    }
+
+    #[test]
+    fn id_has_a_high_byte_of_1_to_254_and_is_below_the_shade() {
+        let mut hash: u64 = 0x9E37_79B9_7F4A_7C15;
+        for _ in 0..100_000 {
+            hash = hash.wrapping_mul(0x0100_0000_01B3).rotate_left(17) ^ 0xA5A5;
+            let id = fold(hash);
+            assert!((1..=254).contains(&(id >> 24)), "{hash:#x} -> {id:#x}");
+            assert!(
+                id < crate::present::kitty::graphics::SHADE_ID,
+                "{hash:#x} -> {id:#x}"
+            );
+        }
     }
 }

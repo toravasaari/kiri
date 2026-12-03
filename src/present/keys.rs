@@ -4,7 +4,8 @@
 //! The lookup of a key's action is not here: what each key does is data in
 //! `src/session/commands.rs`, which reads `Key` from this file.
 
-use crate::present::kitty::graphics::{self, ImageId};
+use crate::present::adapter::Identity;
+use crate::present::kitty::graphics;
 use crate::present::kitty::query;
 
 /// A key as the terminal sends it without kitty's keyboard protocol.
@@ -49,7 +50,7 @@ pub enum Key {
     FocusOut,
     /// kitty's answer to a check of image `.0`: whether it holds it.
     /// Not a key either.
-    Checked(ImageId, bool),
+    Checked(Identity, bool),
     /// The terminal's answer to the query for its cell size: a cell's
     /// width and height in pixels. Not a key either.
     CellSize(u16, u16),

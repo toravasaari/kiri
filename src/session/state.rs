@@ -10,9 +10,9 @@
 use std::ops::Range;
 use std::time::{Duration, Instant};
 
+use crate::present::adapter::Identity;
 use crate::present::encoder::Command;
 use crate::present::keys::{Decoder, Key};
-use crate::present::kitty::graphics::ImageId;
 use crate::session::animation::{self, Animator, Pacing, Pause};
 use crate::session::areas::{self, Areas, Role, Route};
 use crate::session::commands::Topic;
@@ -109,7 +109,7 @@ pub(crate) struct State {
     /// The images sent through tmux that kitty has not yet answered for:
     /// the focus may go while they are being written, and tmux then drops
     /// the rest of them without a word.
-    pub(crate) unconfirmed: Vec<ImageId>,
+    pub(crate) unconfirmed: Vec<Identity>,
     /// The keys read, with what a read cut off waiting for the rest,
     /// also when a layout ends between the two reads.
     pub(crate) decoder: Decoder,
@@ -200,7 +200,7 @@ pub(crate) enum Focus {
     In,
     /// Gone, with the images tmux may have dropped: those sent since, and
     /// those still unconfirmed when it went.
-    Out(Vec<ImageId>),
+    Out(Vec<Identity>),
 }
 
 /// Following the documents: reading one again whenever it changes. The
@@ -475,7 +475,7 @@ impl State {
 
     /// Notes that the images `sent` went to the terminal, which tmux
     /// may drop while the focus is gone, and which kitty is to confirm.
-    pub(crate) fn sent(&mut self, sent: Vec<ImageId>) {
+    pub(crate) fn sent(&mut self, sent: Vec<Identity>) {
         for id in sent {
             if !self.unconfirmed.contains(&id) {
                 self.unconfirmed.push(id);
@@ -492,7 +492,7 @@ impl State {
     /// it or that it does not: either way it is not for a focus-in to
     /// send again. One it does not hold is sent again at once, and noted
     /// as sent anew.
-    pub(crate) fn answered(&mut self, id: ImageId) {
+    pub(crate) fn answered(&mut self, id: Identity) {
         self.unconfirmed.retain(|&unconfirmed| unconfirmed != id);
         if let Focus::Out(away) = &mut self.focus {
             away.retain(|&away| away != id);

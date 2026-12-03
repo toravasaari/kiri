@@ -416,8 +416,9 @@ fn read_cells(row: &str) -> (Vec<Option<Cell>>, Vec<Option<String>>) {
 #[test]
 fn a_cell_that_names_nothing_is_the_one_after_its_left_neighbour_of_the_same_colour() {
     use crate::present::adapter::Cells;
-    use crate::present::kitty::graphics::{Form, ImageId, write_row, write_row_linked};
-    let id = ImageId::new(
+    use crate::present::adapter::Identity;
+    use crate::present::kitty::graphics::{Form, write_row, write_row_linked};
+    let id = Identity::of(
         &[0; 4],
         1,
         1,

@@ -5,9 +5,7 @@ use super::world::{Log, SimRunner, Stream, World};
 use crate::config::{Environment, Passthrough};
 use crate::frontend::{Pause, Platform, Screen};
 use crate::images::Loads;
-use crate::present::adapter::Cells;
-use crate::present::adapter::Sending;
-use crate::present::kitty::graphics::ImageId;
+use crate::present::adapter::{Cells, Identity, Sending};
 use crate::session::look::Look;
 use crate::term::testing::Recorded;
 use crate::term::{Mode, WindowSize};
@@ -211,7 +209,7 @@ impl Platform for SimPlatform {
         Some(self.world.size.get())
     }
 
-    fn lost_images(&self, _: &[(ImageId, Cells)]) -> Option<Vec<ImageId>> {
+    fn lost_images(&self, _: &[(Identity, Cells)]) -> Option<Vec<Identity>> {
         Some(Vec::new())
     }
 

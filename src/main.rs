@@ -29,9 +29,7 @@ use clap::error::ErrorKind;
 use clap::{CommandFactory, FromArgMatches};
 use kiri::config::{Environment, Passthrough};
 use kiri::frontend::{Asked, Failure, Platform, Screen};
-use kiri::present::adapter::Cells;
-use kiri::present::adapter::Sending;
-use kiri::present::kitty::graphics::ImageId;
+use kiri::present::adapter::{Cells, Identity, Sending};
 use kiri::session::look::Look;
 use kiri::session::plan::{self, Route};
 use kiri::term::{Mode, WindowSize};
@@ -183,7 +181,7 @@ impl Platform for Real {
         kiri::term::window_size(io::stdout())
     }
 
-    fn lost_images(&self, sent: &[(ImageId, Cells)]) -> Option<Vec<ImageId>> {
+    fn lost_images(&self, sent: &[(Identity, Cells)]) -> Option<Vec<Identity>> {
         kiri::term::lost_images(sent)
     }
 

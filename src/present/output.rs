@@ -12,8 +12,8 @@ use std::ops::Range;
 use std::rc::Rc;
 use std::time::Duration;
 
-use crate::present::adapter::Sending;
-use crate::present::encoder::{Encoder, Inset, Near};
+use crate::present::adapter::{Identity, Inset, Sending};
+use crate::present::encoder::{Encoder, Near};
 use crate::present::kitty;
 use crate::present::kitty::graphics;
 use crate::present::sixel::{self, Rgb};
@@ -33,7 +33,7 @@ use crate::typeset::wrap::width;
 enum Drawn {
     /// The id of the image, the row of it, and the inset over some of its
     /// cells.
-    Kitty(graphics::ImageId, u16, Option<Inset>),
+    Kitty(Identity, u16, Option<Inset>),
     Sixel(Rc<Vec<sixel::Tile>>),
 }
 
@@ -641,7 +641,7 @@ impl Writer<'_> {
                         let at = inset.columns.clone();
                         let pieces = [
                             (id, row, columns.start..at.start.max(columns.start), 0),
-                            (inset.id, row - inset.rows.start, at.clone(), at.start),
+                            (inset.image, row - inset.rows.start, at.clone(), at.start),
                             (id, row, at.end.min(columns.end)..columns.end, 0),
                         ];
                         // From left to right, each naming its first cell and
@@ -849,7 +849,7 @@ impl Writer<'_> {
 
     /// Sends the images `ids` again as their rows are next written, as
     /// the terminal may have lost them.
-    pub fn lost_some(&mut self, ids: &[graphics::ImageId]) {
+    pub fn lost_some(&mut self, ids: &[Identity]) {
         if self.holds_images() {
             self.encoder.lost_some(ids);
         }
@@ -859,7 +859,7 @@ impl Writer<'_> {
     /// last check, as tmux drops output for a client that cannot keep
     /// up; it answers each with [`graphics::checked`]'s answer. Returns
     /// the images asked about; none without tmux.
-    pub fn check(&mut self, out: &mut impl Write) -> io::Result<Vec<graphics::ImageId>> {
+    pub fn check(&mut self, out: &mut impl Write) -> io::Result<Vec<Identity>> {
         let sent = self.encoder.take_sent();
         for &(id, cells) in &sent {
             graphics::check(out, id, cells)?;
@@ -887,19 +887,19 @@ impl Writer<'_> {
     }
 
     /// Sends image `id` again, as kitty answered it does not hold it.
-    pub fn send_again(&mut self, id: graphics::ImageId, out: &mut impl Write) -> io::Result<()> {
+    pub fn send_again(&mut self, id: Identity, out: &mut impl Write) -> io::Result<()> {
         (self.encoder).send_again(id, self.images, self.caps, out)
     }
 
     /// Notes that kitty answered it holds image `id`: its tries to send it
     /// again for being lost start anew.
-    pub fn held_by_terminal(&mut self, id: graphics::ImageId) {
+    pub fn held_by_terminal(&mut self, id: Identity) {
         self.encoder.held_by_terminal(id);
     }
 
     /// Deletes the images that image `id` replaced, as kitty answered
     /// the check of `id`.
-    pub fn answered(&mut self, id: graphics::ImageId, out: &mut impl Write) -> io::Result<()> {
+    pub fn answered(&mut self, id: Identity, out: &mut impl Write) -> io::Result<()> {
         if !self.holds_images() {
             return Ok(());
         }
