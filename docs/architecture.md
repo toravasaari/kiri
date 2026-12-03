@@ -870,9 +870,10 @@ run. It is a pair of halves:
   (`src/session/step.rs`), and the presenter reads `draws_by_row`.
 
 Facts that depend on a terminal's name and version, or a carrier's name, are
-rules in the table `src/typeset/facts.rs`, and `profile` asks the table, and it has a few rules of its own: text sizing is
-off behind tmux, the links come from tmux's answer once tmux was asked, and the
-playback is set to none where no image is drawn. Each row says why it holds
+rules in the table `src/typeset/facts.rs`, and `profile` asks the table. It
+has a few rules of its own: text sizing is off behind tmux, the links come
+from tmux's answer once tmux was asked, and the playback is set to none where
+no image is drawn. Each row says why it holds
 and whether it was measured. A fact about tmux alone is matched by tmux's name,
 and `tmux 3.8a` counts as 3.8. For example, Ghostty shows only the first frame
 of an animation, and the table says tmux drops the frames that kiri would
