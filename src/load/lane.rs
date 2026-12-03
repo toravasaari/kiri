@@ -14,8 +14,9 @@
 //! after they are built when the adapter slices ahead (`Prepare`), the
 //! pictures in the order the loads prefer (`Order` of `order.rs`, which the
 //! queue and the lane both read); a stopped task is dropped unstarted, as
-//! the queue drops a stopped job. The queue gives the lane its tasks through the `Runner`'s `work`
-//! (`Task::frames` is the building of a picture's frames).
+//! the queue drops a stopped job. The queue gives the lane its tasks
+//! through the `Runner`'s `work` (`Task::frames` is the building of a
+//! picture's frames).
 
 use std::io;
 use std::sync::atomic::{AtomicBool, Ordering};

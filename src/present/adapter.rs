@@ -14,12 +14,12 @@
 //! So the contract is two traits. [`Adapter`] is the part every adapter
 //! implements: write a row of an image, or of frame k of an animation;
 //! release the encoder's own cache; say how a frame is known to be drawn;
-//! give the [`Facts`] it sends by; and, optionally, prepare ahead. [`Held`] is the part only an adapter
-//! of the Held model implements: send, delete, check, read the
-//! answer to a check, nudge, control an animation, and place. An Inline
-//! adapter does not implement it, so it has no empty methods for them; the
-//! writer asks once, through [`Adapter::held`], whether the adapter holds
-//! images, and reaches the held part only then.
+//! give the [`Facts`] it sends by; and, optionally, prepare ahead. [`Held`]
+//! is the part only an adapter of the Held model implements: send, delete,
+//! check, read the answer to a check, nudge, control an animation, and
+//! place. An Inline adapter does not implement it, so it has no empty
+//! methods for them; the writer asks once, through [`Adapter::held`],
+//! whether the adapter holds images, and reaches the held part only then.
 //!
 //! An Inline adapter may also take part in a third thing, the **preparing
 //! part**: what it makes of the rows of an animation's frames can be made off

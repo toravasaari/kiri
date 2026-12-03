@@ -161,7 +161,7 @@ pub(super) fn poll(source: &mut super::Origin<'_, '_>, writer: &mut Writer) -> M
             frames,
             slices,
         } = fresh;
-        writer.append_frames(place, picture, signature, at, (frames, slices));
+        writer.append_frames(place, picture, signature, at, frames, slices);
     }
     Msg::Loads { came, built, there }
 }
