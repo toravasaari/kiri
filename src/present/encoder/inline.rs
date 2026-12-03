@@ -178,6 +178,28 @@ impl Encoder {
         Ok((id, Some(inset)))
     }
 
+    /// The pixels of frame `index` of `picture` in `placement`, a frame
+    /// past the last being the last: those built off the loop, or else
+    /// drawn now.
+    fn frame_pixels(
+        &self,
+        placement: &Placement,
+        (picture, index): (&ImageKey, usize),
+        images: &Images,
+        caps: &Capabilities,
+    ) -> io::Result<RgbaImage> {
+        let pages = (&self.pages, &self.overlays);
+        let driver = (Some(picture), &self.marks);
+        let frames = Frames::of(placement, images, pages, cell_size(caps), caps, driver)
+            .ok_or_else(|| no_frames(picture))?;
+        let index = index.min(frames.animation.frames.len() - 1);
+        let built = self.built.get(&(placement.clone(), picture.clone()));
+        Ok(match built.and_then(|built| built.get(index)) {
+            Some(pixels) => pixels.clone(),
+            None => frames.pixels(index),
+        })
+    }
+
     /// The identity of frame `index` of `picture`, an inset over the cells
     /// `rect` of the part of a page `placement` shows, from the frames
     /// built off the loop or drawn now. The ledger holds it by placement,
@@ -201,16 +223,7 @@ impl Encoder {
         if let Some(held) = current {
             return Ok(held.id);
         }
-        let pages = (&self.pages, &self.overlays);
-        let driver = (Some(&picture), &self.marks);
-        let frames = Frames::of(placement, images, pages, cell, caps, driver)
-            .ok_or_else(|| no_frames(&picture))?;
-        let index = index.min(frames.animation.frames.len() - 1);
-        let built = self.built.get(&(placement.clone(), picture.clone()));
-        let pixels = match built.and_then(|built| built.get(index)) {
-            Some(pixels) => pixels.clone(),
-            None => frames.pixels(index),
-        };
+        let pixels = self.frame_pixels(placement, (&picture, index), images, caps)?;
         let scaled = Scaled::of_frame(cells_of(rect), pixels, self.sending.image_run);
         let held = Held {
             id: scaled.id,
@@ -247,17 +260,7 @@ impl Encoder {
         if let Some(held) = current {
             return Ok(held.id);
         }
-        let pages = (&self.pages, &self.overlays);
-        let driver = (Some(&picture), &self.marks);
-        let frames = Frames::of(placement, images, pages, cell, caps, driver)
-            .ok_or_else(|| no_frames(&picture))?;
-        let last = frames.animation.frames.len() - 1;
-        let index = index.min(last);
-        let built = self.built.get(&(placement.clone(), picture.clone()));
-        let pixels = match built.and_then(|built| built.get(index)) {
-            Some(pixels) => pixels.clone(),
-            None => frames.pixels(index),
-        };
+        let pixels = self.frame_pixels(placement, (&picture, index), images, caps)?;
         let scaled = Scaled::of_frame(
             cells_of_size(placement.size),
             pixels,
