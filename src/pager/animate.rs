@@ -46,7 +46,7 @@ fn near_span(visible: &Range<usize>, rows: usize, total: usize) -> Range<usize> 
 
 /// Has `state` animate on a terminal with `caps`, as `pacing` says.
 pub(super) fn begin(state: &mut State, pacing: Pacing, caps: &Capabilities) {
-    state.pacing = (pacing, caps.playback() == Playback::Redraw);
+    state.pacing = (pacing, caps.playback == Playback::Redraw);
     state.document_mut().animation = state.animator();
 }
 
@@ -60,7 +60,7 @@ pub(super) fn plan<T: super::Terminal>(
     (lines, numbers): (&[Line], std::ops::Range<usize>),
 ) {
     let inputs = &*tools.inputs;
-    let playback = inputs.caps.playback();
+    let playback = inputs.caps.playback;
     let clips = match playback {
         Playback::None => Default::default(),
         _ => animation::clips(lines, &inputs.images),

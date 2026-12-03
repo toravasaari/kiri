@@ -531,7 +531,7 @@ mod tests {
         assert_eq!(caps.cell_pixels, Some((9, 19)));
         // The same as for the present tests: kitty does not scroll.
         assert!(!caps.scroll);
-        assert_eq!(caps.playback(), Playback::Terminal);
+        assert_eq!(caps.playback, Playback::Terminal);
     }
 
     #[test]
@@ -543,7 +543,7 @@ mod tests {
         assert!(!caps.text_sizing);
         assert_eq!(caps.cell_pixels, Some((9, 20)));
         assert!(caps.scroll);
-        assert_eq!(caps.playback(), Playback::Redraw);
+        assert_eq!(caps.playback, Playback::Redraw);
         assert_eq!(caps.dark_background, Some(true));
     }
 
@@ -589,7 +589,7 @@ mod tests {
         assert!(!caps.text_sizing);
         assert!(!caps.hyperlinks);
         assert!(!caps.scroll);
-        assert_eq!(caps.playback(), Playback::Terminal);
+        assert_eq!(caps.playback, Playback::Terminal);
     }
 
     #[test]

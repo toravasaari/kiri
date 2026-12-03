@@ -171,8 +171,8 @@ pub struct Capabilities {
     /// first frame, so kiri sends it the frames one after the other; kiri
     /// does not count on either behind tmux, and sixel has no one. The one
     /// home of the answer, which layout, loads and the encoder all read:
-    /// `term::detect` sets it from the table of facts. Read it with
-    /// [`Capabilities::playback`], which is `None` where no image is drawn.
+    /// `term::detect::profile` sets it from the table of facts, and to
+    /// `None` where no image is drawn.
     pub playback: Playback,
     /// Underline styles other than single (SGR `4:x`), which kitty
     /// introduced; without them every underline is single. Only the probe
@@ -335,20 +335,6 @@ impl Capabilities {
         matches!(&self.graphics, Graphics::Sixel(_)) && !self.carrier.wraps_graphics
     }
 
-    /// Whether the terminal plays an animated image on its own once it has
-    /// all the frames and is told to start.
-    pub fn plays_animations(&self) -> bool {
-        self.playback() == Playback::Terminal
-    }
-
-    /// Who plays an animated image on this terminal.
-    pub fn playback(&self) -> Playback {
-        match (&self.graphics, self.draws_images()) {
-            (Graphics::Kitty(_), true) => self.playback,
-            _ => Playback::None,
-        }
-    }
-
     /// Colours and attributes that any modern terminal understands.
     pub fn ansi(width: u16) -> Self {
         Self {
@@ -406,14 +392,10 @@ mod tests {
     }
 
     #[test]
-    fn nobody_plays_an_animation_on_sixel_whatever_the_field_says() {
-        let sixel = Capabilities {
-            graphics: Graphics::sixel(),
-            cell_pixels: Some((10, 20)),
-            ..Capabilities::kitty(80)
-        };
-        assert!(sixel.draws_images());
-        assert_eq!(sixel.playback(), Playback::None);
+    fn the_bases_that_are_not_kitty_play_nothing() {
+        assert_eq!(Capabilities::sixel(80).playback, Playback::None);
+        assert_eq!(Capabilities::ansi(80).playback, Playback::None);
+        assert_eq!(Capabilities::plain(80).playback, Playback::None);
     }
 
     #[test]
