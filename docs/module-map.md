@@ -223,7 +223,10 @@ The terminal layer: the bytes kiri sends to a terminal and the decoding of what 
 | File | What it does |
 |---|---|
 | [`frames.rs`](../src/present/encoder/frames.rs) | The frames of an animation that an encoder sends, for an animated image and for a picture that plays in a part of a page of reading mode. |
+| [`held.rs`](../src/present/encoder/held.rs) | The encoder's side of a terminal that holds its images: what is deleted when no longer shown, sent again when lost, and answered. |
 | [`inline.rs`](../src/present/encoder/inline.rs) | The encoder's side of an Inline adapter: the identity of the image a row shows, and the pixels the adapter asks for to draw the row itself. |
+| [`pages.rs`](../src/present/encoder/pages.rs) | The pages of reading mode as the encoder sends them: a part of a page as an image, the overlay drawn over it and the bands of a picture that is loading. |
+| [`scaled.rs`](../src/present/encoder/scaled.rs) | An image scaled to the cells it covers, as the encoder sends it: its id, its pixels, and for an animation the frames and how long each stays. |
 
 ### [`src/present/kitty/`](../src/present/kitty/mod.rs)
 
