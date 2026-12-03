@@ -67,7 +67,6 @@ fn kitty_holds_images_answers_checks_places_and_has_a_placeholder_for_each_cell(
     let facts = kitty.facts();
     assert_eq!(facts.model, Model::Held);
     assert_eq!(facts.signal, FrameSignal::Answer);
-    assert_eq!(facts.playback, Playback::Terminal);
     assert_eq!(facts.max_cells, Some(graphics::DIACRITICS.len() as u16));
     assert!(facts.places);
     assert!(kitty.holds_images() && kitty.held().is_some());

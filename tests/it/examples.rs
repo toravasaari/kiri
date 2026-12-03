@@ -12,7 +12,7 @@ use kiri::typeset::stretch::Tables;
 use kiri::typeset::theme::{Paper, Theme};
 
 use crate::common::steps::{Step, alike, assert_in_steps, assert_in_steps_of};
-use crate::common::{example_theme, sending_for};
+use crate::common::{example_theme, sending};
 
 /// The `examples/` directory.
 fn examples() -> PathBuf {
@@ -48,7 +48,7 @@ impl Renderer for WideDiagrams {
 /// Renders `document` with `inputs` and checks that something is written.
 fn renders(name: &str, document: &kiri::typeset::model::Document, inputs: &Inputs) {
     let mut out = Vec::new();
-    kiri::present::render::render(document, inputs, &sending_for(&inputs.caps), &mut out)
+    kiri::present::render::render(document, inputs, &sending(), &mut out)
         .unwrap_or_else(|error| panic!("{name}: {error:?}"));
     assert!(!out.is_empty());
 }

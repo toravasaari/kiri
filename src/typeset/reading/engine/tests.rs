@@ -1347,10 +1347,7 @@ fn printing_sends_each_part_once_with_its_rows() {
         &lines,
         &inputs.images,
         &caps,
-        &crate::present::adapter::Sending {
-            playback: caps.playback(),
-            ..Default::default()
-        },
+        &crate::present::adapter::Sending::default(),
         output::Page::default(),
         &mut out,
     )

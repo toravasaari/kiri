@@ -6,15 +6,6 @@ use crate::typeset::caps::Graphics;
 use crate::typeset::reading::engine::RowLink;
 use std::ops::Range;
 
-/// What the encoder sends by for a terminal with `caps`: its terminal plays
-/// the animations its capabilities say.
-fn sending_of(caps: &Capabilities) -> Sending {
-    Sending {
-        playback: caps.playback(),
-        ..Sending::default()
-    }
-}
-
 fn link(columns: Range<u16>) -> RowLink {
     RowLink {
         columns,
@@ -69,7 +60,7 @@ fn printed_rows_have_each_rows_sends_right_before_its_cells() {
         &[line],
         &images,
         &caps,
-        &sending_of(&caps),
+        &Sending::default(),
         Page::default(),
         &mut out,
     )
@@ -284,7 +275,7 @@ fn printed_sixel_rows_are_written_one_row_up_from_the_bottom_of_the_screen() {
         &lines,
         &images,
         &caps,
-        &sending_of(&caps),
+        &Sending::default(),
         Page::default(),
         &mut out,
     )
@@ -299,7 +290,7 @@ fn printed_sixel_rows_are_written_one_row_up_from_the_bottom_of_the_screen() {
         &lines[..1],
         &images,
         &caps,
-        &sending_of(&caps),
+        &Sending::default(),
         Page::default(),
         &mut plain,
     )
@@ -375,7 +366,7 @@ fn printed_rows_have_their_placeholders_whole() {
         &[line],
         &images,
         &caps,
-        &sending_of(&caps),
+        &Sending::default(),
         Page::default(),
         &mut out,
     )
@@ -631,7 +622,7 @@ fn a_printed_line_with_only_an_image_in_text_is_written_one_row_up() {
         &[line],
         &images,
         &caps,
-        &sending_of(&caps),
+        &Sending::default(),
         Page::default(),
         &mut out,
     )
@@ -756,7 +747,7 @@ fn a_line_is_as_tall_as_its_tallest_span() {
         &[line],
         &Images::new(),
         &caps,
-        &sending_of(&caps),
+        &Sending::default(),
         Page::default(),
         &mut out,
     )
@@ -792,7 +783,7 @@ fn steps_over_text_at_a_fraction_as_it_is_packed() {
         &[line],
         &Images::new(),
         &caps,
-        &sending_of(&caps),
+        &Sending::default(),
         Page::default(),
         &mut out,
     )
@@ -837,7 +828,7 @@ fn embedded(row: u16, rows: u16, style: Style) -> (Line, Images) {
 fn written(line: Line, images: &Images, page: Page) -> Vec<String> {
     let mut out = Vec::new();
     let caps = Capabilities::kitty(40);
-    write(&[line], images, &caps, &sending_of(&caps), page, &mut out).unwrap();
+    write(&[line], images, &caps, &Sending::default(), page, &mut out).unwrap();
     let mut out = String::from_utf8(out).unwrap();
     // Without the graphics commands that send the image.
     while let Some(start) = out.find("\x1b_G") {

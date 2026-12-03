@@ -513,7 +513,6 @@ fn who_plays_an_animation_is_pinned_for_each_terminal_behind_each_carrier() {
             assert!(found.caps.draws_images(), "{client:?} in {tmux:?}");
             assert_eq!(found.caps.carrier.name.as_deref(), tmux);
             assert_eq!(found.caps.playback(), behind, "{client:?} in {tmux:?}");
-            assert_eq!(found.sending.playback, behind, "{client:?} in {tmux:?}");
         }
     }
     // The same terminals on their own.
@@ -1259,8 +1258,6 @@ fn mode_sixel_in_a_pipe_is_plain_text() {
 /// kiri draws, how an animation plays and what the encoder is given.
 fn pinned(found: &Detection) -> String {
     let caps = &found.caps;
-    // The two halves of a profile agree on who plays an animation.
-    assert_eq!(found.sending.playback, caps.playback());
     let playback = match caps.playback() {
         Playback::Terminal => "terminal",
         Playback::Redraw => "redraw",

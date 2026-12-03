@@ -3,15 +3,14 @@
 use image::RgbaImage;
 use kiri::images::{DEFAULT_MAX_FILE_SIZE, ImageError, ImageKey, Images, Source};
 use kiri::present::kitty::graphics::{DIACRITICS, PLACEHOLDER};
-use kiri::typeset::caps::{Capabilities, Carrier, Graphics, KittyGraphics, Playback};
+use kiri::typeset::caps::{Capabilities, Carrier, Graphics, Playback};
 use kiri::typeset::fonts::Fonts;
 use kiri::typeset::inputs::Inputs;
 use kiri::typeset::theme::{Paper, Theme};
 
 use crate::common::{
     WIDTH, colour_codes, drawn, example_theme, fixed_inputs, fixed_theme, fixture_images,
-    one_image, quadrants, readable, render, render_fixture, sending_for, sent, visible,
-    with_images,
+    one_image, quadrants, readable, render, render_fixture, sending, sent, visible, with_images,
 };
 
 #[test]
@@ -47,8 +46,7 @@ fn images_for_tmux_are_wrapped_on_the_way_out() {
     let inputs = with_images(&caps, one_image("p.png", quadrants(40, 30)));
     let document = kiri::typeset::parse::parse("![alone](p.png)\n");
     let mut out = kiri::term::wrapped(Vec::new(), &caps);
-    kiri::present::render::render(&document, &inputs, &sending_for(&inputs.caps), &mut out)
-        .unwrap();
+    kiri::present::render::render(&document, &inputs, &sending(), &mut out).unwrap();
     let out = String::from_utf8(out.into_inner()).unwrap();
     let graphics = out.matches("_G").count();
     assert!(graphics > 0, "{out:?}");
@@ -73,8 +71,7 @@ fn without_tmux_images_go_out_as_they_are() {
     let inputs = with_images(&caps, one_image("p.png", quadrants(40, 30)));
     let document = kiri::typeset::parse::parse("![alone](p.png)\n");
     let mut out = kiri::term::wrapped(Vec::new(), &caps);
-    kiri::present::render::render(&document, &inputs, &sending_for(&inputs.caps), &mut out)
-        .unwrap();
+    kiri::present::render::render(&document, &inputs, &sending(), &mut out).unwrap();
     let out = String::from_utf8(out.into_inner()).unwrap();
     assert_eq!(out, render("![alone](p.png)\n", &inputs));
 }
@@ -83,17 +80,10 @@ fn without_tmux_images_go_out_as_they_are() {
 fn tmux_images() {
     // kitty behind tmux, which passes its links on: no text sizing, and
     // nobody plays animations.
-    let graphics = match Graphics::kitty() {
-        Graphics::Kitty(kitty) => Graphics::Kitty(KittyGraphics {
-            playback: Playback::None,
-            ..kitty
-        }),
-        other => other,
-    };
     let caps = Capabilities {
         text_sizing: false,
         carrier: Carrier::tmux(),
-        graphics,
+        playback: Playback::None,
         ..Capabilities::kitty(WIDTH)
     };
     insta::assert_snapshot!(readable(&render_fixture(
@@ -608,7 +598,7 @@ fn an_svg_is_drawn_at_its_shown_size_not_scaled() {
 fn alone(image: &Source, caps: &Capabilities) -> String {
     let image = image.clone();
     let mut out = Vec::new();
-    kiri::present::render::render_image(image, caps, &sending_for(caps), &mut out)
+    kiri::present::render::render_image(image, caps, &sending(), &mut out)
         .expect("rendering to memory succeeds");
     String::from_utf8(out).expect("output is UTF-8")
 }

@@ -594,7 +594,7 @@ impl Sim {
                     .map(|key| Job::file(key))
                     .collect()
             })),
-            sending: sending_of(&caps),
+            sending: Sending::default(),
             ..Options::new(SearchCase::Smart)
         };
         // A lone file gets its path from `read_from`. `came_from`, which
@@ -626,14 +626,5 @@ impl Sim {
         let platform = SimPlatform::new(&world, caps, None);
         close(&platform, screen, &mut loads);
         world.ran(asked.get(), None)
-    }
-}
-
-/// What the pager sends on a terminal with `caps`: the animations that they
-/// say the terminal plays, as the profile of a real run says.
-fn sending_of(caps: &Capabilities) -> Sending {
-    Sending {
-        playback: caps.playback(),
-        ..Sending::default()
     }
 }

@@ -22,7 +22,6 @@ fn visit<'a, 'r>(
     steps: impl FnOnce(&mut Rig<'a, 'r, '_>),
 ) {
     let mut loads = Loads::inline_builds();
-    let options = for_terminal_of(&inputs.caps, options);
     let session = session_for(&options);
     let content = Content::Document(base);
     let mut rig = Driver::new(

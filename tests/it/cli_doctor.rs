@@ -878,7 +878,7 @@ fn the_report_on_kitty() {
             height: Some(40),
             cell_pixels: Some((9, 19)),
             dark_background: Some(true),
-            graphics: graphics_of("kitty(0.47.1)", Playback::Terminal),
+            graphics: graphics_of("kitty(0.47.1)"),
             ..Capabilities::kitty(120)
         },
         window: Some(WindowSize {
@@ -909,13 +909,21 @@ fn the_report_on_kitty() {
     insta::assert_snapshot!(stable(&report(&facts)));
 }
 
-/// The report for a terminal with `graphics`.
+/// The report for a terminal with `graphics`, where the terminal plays
+/// the animations.
 fn report_with_graphics(graphics: Graphics) -> String {
+    report_with_playback(graphics, Playback::Terminal)
+}
+
+/// The report for a terminal with `graphics`, where `playback` plays the
+/// animations.
+fn report_with_playback(graphics: Graphics, playback: Playback) -> String {
     let env = Environment::default();
     let detection = Detection {
         sending: Sending::default(),
         caps: Capabilities {
             graphics,
+            playback,
             ..Capabilities::kitty(80)
         },
         window: None,
@@ -936,24 +944,23 @@ fn report_with_graphics(graphics: Graphics) -> String {
     stable(&report(&facts))
 }
 
-fn graphics_of(terminal: &str, playback: Playback) -> Graphics {
+fn graphics_of(terminal: &str) -> Graphics {
     Graphics::Kitty(KittyGraphics {
         max_image_cells: 297,
-        playback,
         terminal: Some(terminal.into()),
     })
 }
 
 #[test]
 fn the_report_names_the_image_protocol_and_the_terminal_version() {
-    let report = report_with_graphics(graphics_of("kitty(0.47.1)", Playback::Terminal));
+    let report = report_with_graphics(graphics_of("kitty(0.47.1)"));
     assert!(
         report.contains("| Graphics protocol | kitty, from `kitty(0.47.1)` |"),
         "{report}"
     );
     let unknown = report_with_graphics(Graphics::Kitty(KittyGraphics {
         terminal: None,
-        ..match graphics_of("", Playback::Terminal) {
+        ..match graphics_of("") {
             Graphics::Kitty(kitty) => kitty,
             Graphics::None | Graphics::Sixel(_) => unreachable!(),
         }
@@ -1146,12 +1153,12 @@ fn a_silent_terminal_gets_did_not_answer_in_both_rows() {
 
 #[test]
 fn the_report_tells_whether_the_terminal_plays_animations() {
-    let kitty = report_with_graphics(graphics_of("kitty(0.47.1)", Playback::Terminal));
+    let kitty = report_with_graphics(graphics_of("kitty(0.47.1)"));
     assert!(
         kitty.contains("| Plays animations | played by the terminal itself |"),
         "{kitty}"
     );
-    let ghostty = report_with_graphics(graphics_of("ghostty 1.1.3", Playback::Redraw));
+    let ghostty = report_with_playback(graphics_of("ghostty 1.1.3"), Playback::Redraw);
     assert!(
         ghostty.contains(
             "| Plays animations | not played by the terminal: kiri redraws the frames in the pager |"

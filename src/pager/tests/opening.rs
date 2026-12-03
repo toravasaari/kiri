@@ -45,7 +45,6 @@ fn keyed_with(
 ) -> Fake {
     let mut terminal = Fake::new(60, rows, keys);
     let mut loads = Loads::inline_builds();
-    let options = for_terminal_of(&inputs.caps, options);
     let session = session_for(&options);
     let content = Content::Document(base);
     let mut driver = Driver::new(

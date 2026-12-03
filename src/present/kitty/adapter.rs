@@ -21,7 +21,7 @@ use crate::present::adapter::{
 };
 use crate::present::kitty::graphics::{self, Form, LinkRun, Pixels};
 use crate::present::kitty::query;
-use crate::typeset::caps::{Capabilities, Effort, Graphics, Playback};
+use crate::typeset::caps::{Capabilities, Effort, Graphics};
 use crate::typeset::reading::engine::RowLink;
 
 #[cfg(test)]
@@ -34,7 +34,6 @@ pub struct Kitty {
     /// Whether the terminal takes a placeholder's place in the image from
     /// the cell on its left, so that a row names it on its first cell only.
     short: bool,
-    playback: Playback,
     /// The image whose root was sent with frames to follow, and how long
     /// its first frame stays: kitty takes that once the frames are in.
     first_gap: Option<(Identity, Duration)>,
@@ -42,7 +41,7 @@ pub struct Kitty {
 
 impl Kitty {
     /// The adapter for a terminal with `caps`: its name tells the form of
-    /// the placeholders, and its graphics who plays an animation.
+    /// the placeholders.
     pub fn new(caps: &Capabilities) -> Self {
         let terminal = match &caps.graphics {
             Graphics::Kitty(kitty) => kitty.terminal.as_deref(),
@@ -50,7 +49,6 @@ impl Kitty {
         };
         Self {
             short: query::infers_positions(terminal),
-            playback: caps.playback(),
             first_gap: None,
         }
     }
@@ -70,7 +68,6 @@ impl Adapter for Kitty {
     fn facts(&self) -> Facts {
         Facts {
             model: Model::Held,
-            playback: self.playback,
             frame_gap: None,
             signal: FrameSignal::Answer,
             max_cells: Some(graphics::MAX_CELLS),

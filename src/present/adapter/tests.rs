@@ -64,7 +64,6 @@ impl Adapter for Blocks {
     fn facts(&self) -> Facts {
         Facts {
             model: Model::Inline,
-            playback: Playback::Redraw,
             frame_gap: None,
             signal: FrameSignal::Nothing,
             max_cells: None,
@@ -124,7 +123,6 @@ impl Adapter for Stored {
     fn facts(&self) -> Facts {
         Facts {
             model: Model::Held,
-            playback: Playback::Terminal,
             frame_gap: None,
             signal: FrameSignal::Answer,
             max_cells: Some(8),

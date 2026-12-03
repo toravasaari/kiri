@@ -19,7 +19,7 @@ use std::rc::Rc;
 
 use crate::present::adapter::{Adapter, Drawing, Facts, FrameSignal, Identity, Model, Row};
 use crate::present::sixel::{Link, Lru, Options, Prepared, Rgb, Tile, tiles, write_cells};
-use crate::typeset::caps::{Playback, SixelGraphics};
+use crate::typeset::caps::SixelGraphics;
 use crate::typeset::reading::engine::RowLink;
 
 #[cfg(test)]
@@ -127,7 +127,6 @@ impl Adapter for Sixel {
     fn facts(&self) -> Facts {
         Facts {
             model: Model::Inline,
-            playback: Playback::None,
             frame_gap: None,
             signal: FrameSignal::Nothing,
             max_cells: None,
