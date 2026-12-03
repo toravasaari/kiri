@@ -153,6 +153,10 @@ pub struct Encoder {
     /// that plays by redrawing: the row's columns and the colour under
     /// it, by row. The adapter slices those ahead for the frames.
     written: HashMap<Placement, WrittenRows>,
+    /// The colour under the rows of each part of a page as they were last
+    /// written, for a terminal that plays by redrawing and draws pixels
+    /// itself: the adapter slices a picture's frames over it ahead.
+    part_backgrounds: HashMap<Placement, Option<[u8; 3]>>,
     /// The frames the adapter prepared slices of, by place and picture.
     prepared: HashMap<(Placement, ImageKey), Prepared>,
     /// The pixels of the image scaled last for a terminal that holds no
@@ -642,6 +646,8 @@ impl Encoder {
         self.built_from
             .retain(|(placement, _), _| placed.contains(placement));
         self.written
+            .retain(|placement, _| placed.contains(placement));
+        self.part_backgrounds
             .retain(|placement, _| placed.contains(placement));
         self.settle_pins();
         // The terminal holds the images of the layouts below too.

@@ -1796,7 +1796,7 @@ fn a_run_of_its_own_sends_the_image_under_an_id_of_its_own() {
 /// part was the animation, and the screen stays as it was.
 mod parts_on_screen {
     use super::*;
-    use crate::present::adapter::Inset;
+    use crate::present::adapter::{Inset, Row};
     use crate::typeset::images::size::Frame as Outline;
     use crate::typeset::inputs::Inputs;
     use std::sync::atomic::AtomicBool;
@@ -2256,6 +2256,103 @@ mod parts_on_screen {
         }
         assert!(inset.rows.start > 0, "a row above the picture: {inset:?}");
         assert_eq!(frame(0, None), None, "no inset, no frame row");
+    }
+
+    /// Row `at` of the first part of `page`, under the image `image`, on
+    /// `background`, with `inset` over it.
+    fn part_row<'a>(
+        page: &'a Page,
+        (image, at): (Identity, u16),
+        background: Option<[u8; 3]>,
+        inset: Option<&'a Inset>,
+    ) -> Row<'a> {
+        let placement = &page.placements[0];
+        Row {
+            image,
+            placement,
+            images: &page.images,
+            row: at,
+            columns: 0..placement.size.columns,
+            frame: None,
+            background,
+            links: &[],
+            inset,
+            whole: true,
+            last: false,
+            cell: (10, 20),
+            pixels: None,
+        }
+    }
+
+    #[test]
+    fn on_sixel_the_slices_of_an_inset_are_made_ahead_and_nothing_is_encoded_in_the_frame() {
+        use crate::typeset::images::build::frame;
+        let page = Page::on_sixel("![a](a.gif)\n\n![b](b.gif)\n", 100);
+        let (placement, background) = (&page.placements[0], Some([10, 20, 30]));
+        let mut encoder = Encoder::with(Sending::default(), &page.caps);
+        encoder.page(&placement.key, &page.parts, None);
+        encoder.show_marks(page.marks(None));
+        let caps = &page.caps;
+        // The part is drawn as a still, which tells the colour under it.
+        let mut out = Vec::new();
+        let (still, _) = (encoder.part_id(placement, &page.images, caps, &mut out)).unwrap();
+        encoder
+            .write_row(
+                part_row(&page, (still, 0), background, None),
+                caps,
+                &mut out,
+            )
+            .unwrap();
+        let before = match &encoder.adapter {
+            Chosen::Sixel(sixel) => sixel.encoded_pictures(),
+            Chosen::Kitty(_) => panic!("not sixel"),
+        };
+        let picture = page.pictures()[1].key.clone();
+        let jobs = encoder.frame_jobs(&picture, &page.images, caps);
+        let ahead = encoder.preparing(&jobs, caps);
+        assert!(
+            ahead.contains_key(placement),
+            "the part's frames are prepared"
+        );
+        let (job, prepare) = (&jobs[0].1, &ahead[placement]);
+        let frames: Vec<RgbaImage> = (0..3).map(|k| frame(job, k)).collect();
+        let slices: Vec<_> = (frames.iter().map(|f| prepare.prepare(f, 0))).collect();
+        let slices: Vec<_> = slices.into_iter().map(|s| s.expect("room")).collect();
+        encoder.install_frames(placement.clone(), picture.clone(), frames);
+        encoder.adopt_slices(placement, &picture, slices.clone());
+        encoder.show_marks(page.marks(Some(1)));
+        for (index, made) in slices.iter().enumerate() {
+            encoder.show_frames(HashMap::from([(picture.clone(), index)]));
+            let (_, inset) = (encoder.part_id(placement, &page.images, caps, &mut out)).unwrap();
+            let inset = inset.expect("an inset");
+            // What was made ahead is the inset's image, for each of its
+            // rows, over its own columns and the colour under the part.
+            assert_eq!(made.image, inset.image, "frame {index}");
+            let rows: Vec<u16> = made.rows.iter().map(|row| row.row).collect();
+            let expected: Vec<u16> = (0..inset.rows.end - inset.rows.start).collect();
+            assert_eq!(rows, expected, "frame {index}");
+            let wide = inset.columns.end - inset.columns.start;
+            assert!(made.rows.iter().all(|r| r.columns == (0..wide)));
+            assert!(made.rows.iter().all(|r| r.background == background));
+            for at in inset.rows.clone() {
+                let mut sink = Vec::new();
+                encoder
+                    .write_row(
+                        part_row(&page, (still, at), background, Some(&inset)),
+                        caps,
+                        &mut sink,
+                    )
+                    .unwrap();
+            }
+        }
+        let after = match &encoder.adapter {
+            Chosen::Sixel(sixel) => sixel.encoded_pictures(),
+            Chosen::Kitty(_) => panic!("not sixel"),
+        };
+        assert_eq!(
+            after, before,
+            "no frame was made ready in the frame it is shown in"
+        );
     }
 
     #[test]
