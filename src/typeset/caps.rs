@@ -343,9 +343,9 @@ impl Capabilities {
 
     /// Who plays an animated image on this terminal.
     pub fn playback(&self) -> Playback {
-        match self.draws_images() {
-            true => self.playback,
-            false => Playback::None,
+        match (&self.graphics, self.draws_images()) {
+            (Graphics::Kitty(_), true) => self.playback,
+            _ => Playback::None,
         }
     }
 
@@ -403,6 +403,17 @@ mod tests {
         };
         assert!(!caps.draws_images());
         assert!(Capabilities::kitty(80).draws_images());
+    }
+
+    #[test]
+    fn nobody_plays_an_animation_on_sixel_whatever_the_field_says() {
+        let sixel = Capabilities {
+            graphics: Graphics::sixel(),
+            cell_pixels: Some((10, 20)),
+            ..Capabilities::kitty(80)
+        };
+        assert!(sixel.draws_images());
+        assert_eq!(sixel.playback(), Playback::None);
     }
 
     #[test]
