@@ -26,6 +26,12 @@
 //! are near the view and the tries of a check are its decisions. The
 //! contract carries what it does to the terminal.
 //!
+//! Two things are named for what is built later, and nothing routes them.
+//! [`FrameSignal`] says how an adapter knows a frame is on the screen (kitty:
+//! the answer to a check; sixel: nothing for now), and [`Traffic`] tells a
+//! still image, which must arrive in order, from a frame of a stream, which
+//! may be dropped for a newer one.
+//!
 //! The contract's identity, [`Identity`], is the content's identity: the id
 //! kiri makes of an image's content and the size it is shown at. Kitty's
 //! wire encoding of it, the placeholder's colour and diacritic, stays in
@@ -200,6 +206,10 @@ pub enum Model {
 
 /// How an adapter knows that a frame of an animation is on the screen, so
 /// that the next may be sent: the pacing of a stream rests on it.
+///
+/// Today kitty's adapter says [`FrameSignal::Answer`] and sixel's says
+/// [`FrameSignal::Nothing`]. Nothing reads the signal yet: kitty's terminal
+/// plays its animations itself, and redraws keep their timer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FrameSignal {
     /// The protocol answers: the terminal says it drew the frame (kitty's
@@ -212,6 +222,27 @@ pub enum FrameSignal {
     Nothing,
 }
 
+/// The two kinds of traffic to a terminal, which the contract tells apart so
+/// that whoever sends may treat them differently.
+///
+/// Only the rows of an inline animation are [`Traffic::Frame`], told by
+/// [`Row::traffic`]. Everything sent to a held terminal, every [`Kind`]
+/// included, is a [`Traffic::Still`]: kiri never paces a held stream, and
+/// the frames of a held animation go with their root.
+///
+/// Nothing routes them yet: the encoder sends everything, in order, and drops
+/// no frame. The names are here for what is built on them, such as pacing a
+/// sixel animation by [`FrameSignal`] and dropping the frames that fall behind.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Traffic {
+    /// A still image, or the root of a stream: it must arrive, and in the
+    /// order it was sent, or the cells show the wrong picture or none.
+    Still,
+    /// A frame of a stream, after its root: it may be dropped for a newer
+    /// frame that is ready, as the next frame replaces it.
+    Frame,
+}
+
 /// What an adapter sends by, which the encoder and the writer read: its
 /// model, who plays an animation, how it knows a frame is drawn, and its
 /// limits. They replace the branches that decide it by the terminal's name
@@ -222,6 +253,7 @@ pub struct Facts {
     /// The shortest time between two frames that the adapter shows as sent,
     /// where it has one: a frame sooner than this is for dropping.
     pub frame_gap: Option<Duration>,
+    /// How an adapter knows a frame is drawn: see [`FrameSignal`].
     pub signal: FrameSignal,
     /// The most cells across and down that an image may cover; `None` for
     /// no limit of the adapter's own.
@@ -344,6 +376,18 @@ pub struct Row<'a> {
     pub pixels: Option<&'a dyn Fn() -> io::Result<Rc<RgbaImage>>>,
 }
 
+impl Row<'_> {
+    /// The kind of traffic the row is: a row of frame k of a stream that
+    /// kiri plays by writing rows again is a [`Traffic::Frame`], any other
+    /// row a [`Traffic::Still`]. Only inline rows can be frames.
+    pub fn traffic(&self) -> Traffic {
+        match self.frame {
+            Some(_) => Traffic::Frame,
+            None => Traffic::Still,
+        }
+    }
+}
+
 impl std::fmt::Debug for Row<'_> {
     /// Every field but the pixels, which are made only when asked for.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -406,7 +450,9 @@ pub trait Adapter {
     }
 }
 
-/// What kind of thing an image is sent as.
+/// What kind of thing an image is sent as. Every kind is a
+/// [`Traffic::Still`]: the frames of a held animation go with their root, and
+/// kiri never paces a held stream.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     /// An image with a virtual placement over `cells`, which the cells of

@@ -58,6 +58,8 @@ fn row_call(row: &Row<'_>) -> Call {
 #[derive(Default)]
 struct Blocks {
     log: Vec<Call>,
+    /// The kind of traffic of each row written.
+    traffic: Vec<Traffic>,
 }
 
 impl Adapter for Blocks {
@@ -80,6 +82,7 @@ impl Adapter for Blocks {
     /// of the top left pixel of the cell where the row offers the pixels.
     fn write_row(&mut self, row: &Row<'_>, out: &mut dyn Write) -> io::Result<()> {
         self.log.push(row_call(row));
+        self.traffic.push(row.traffic());
         if let Some([red, green, blue]) = row.background {
             write!(out, "\x1b[48;2;{red};{green};{blue}m")?;
         }
@@ -1134,4 +1137,36 @@ fn a_row_carries_the_colour_behind_its_picture_as_rgb() {
     let mut out = Vec::new();
     Blocks::default().write_row(&row, &mut out).unwrap();
     assert_eq!(String::from_utf8(out).unwrap(), "\x1b[48;2;1;2;3m▀▀");
+}
+
+#[test]
+fn the_two_kinds_of_traffic_are_told_apart() {
+    let fern = placement("fern", 4, 2, Shows::Image);
+    let images = Images::new();
+    let image = identity_of(&fern);
+    let mut out = Vec::new();
+    // Inline: a row of a still image, then rows of frames of a stream.
+    let mut blocks = Blocks::default();
+    for frame in [None, Some(0), Some(1)] {
+        let row = Row {
+            image,
+            placement: &fern,
+            images: &images,
+            row: 0,
+            columns: 0..4,
+            frame,
+            background: None,
+            links: &[],
+            inset: None,
+            whole: false,
+            last: false,
+            cell: (10, 20),
+            pixels: None,
+        };
+        blocks.write_row(&row, &mut out).unwrap();
+    }
+    assert_eq!(
+        blocks.traffic,
+        [Traffic::Still, Traffic::Frame, Traffic::Frame]
+    );
 }
