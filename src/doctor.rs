@@ -841,4 +841,52 @@ mod tests {
         assert_eq!(hide("/", "/t.toml"), "/t.toml");
         assert_eq!(Home(None).hide("/home/u/t.toml"), "/home/u/t.toml");
     }
+
+    /// The answers of a kitty 0.47.1 behind tmux 3.8, to the probe's
+    /// sixel query; as the detection tests have them.
+    const BEHIND_TMUX: &str = "\x1b[1;1R\x1b[1;1R\x1b[1;1R\x1b_Gi=31;OK\x1b\\\
+                               \x1bP>|tmux 3.8\x1b\\\x1b[?1;2;4c";
+
+    #[test]
+    fn sixel_in_tmux_says_the_terminal_tells_no_version_and_no_carrier_is_named() {
+        use crate::config::{Options, choose};
+        // The detection runs as the pager runs it: inside tmux, with
+        // `--mode sixel`, which makes no pane. tmux's name is the carrier's
+        // and the terminal's answer has none, so the report shows neither.
+        let env = Environment {
+            tmux: Some("/tmp/tmux-1000/default,1,0".into()),
+            tmux_pane: Some("%3".into()),
+            ..Environment::default()
+        };
+        let run = |args: &[&str]| {
+            let display = args[0] == "display-message";
+            Some(if display { "kitty(0.47.1)|on" } else { "" }.to_owned())
+        };
+        let found = crate::term::detect(
+            Mode::Sixel,
+            None,
+            &env,
+            Passthrough::Detect,
+            None,
+            true,
+            |_, _| Some(BEHIND_TMUX.as_bytes().to_vec()),
+            &run,
+        );
+        let choices = choose(&Options::default(), &env, &Default::default());
+        let facts = Facts {
+            env: &env,
+            detection: &found,
+            choices: &choices,
+            theme: &Theme::default(),
+            config_error: None,
+            theme_error: None,
+            output: Output::Rendered,
+        };
+        let text = report(&facts);
+        assert!(
+            text.contains("| Graphics protocol | sixel, the terminal tells no version |"),
+            "{text}"
+        );
+        assert!(text.contains("| Carrier | none |"), "{text}");
+    }
 }
