@@ -1,0 +1,75 @@
+//! The adapter of the terminal kiri draws on, chosen once by its graphics.
+//!
+//! The encoder owns it for as long as it lives, as an adapter may keep what
+//! it made between frames, and lends it to the writer, which writes the rows
+//! of images through it. Which adapter a terminal gets is decided here
+//! alone.
+
+use std::io::{self, Write};
+
+use crate::present::adapter::{Adapter, Facts, Held, Row};
+use crate::present::kitty::adapter::Kitty;
+use crate::typeset::caps::Capabilities;
+
+#[cfg(test)]
+mod tests;
+
+/// The adapter of a terminal.
+#[derive(Debug)]
+pub enum Chosen {
+    /// kitty's graphics protocol.
+    Kitty(Kitty),
+}
+
+impl Default for Chosen {
+    /// kitty's adapter with no terminal's facts: short placeholders on no
+    /// terminal, no carrier and no animation the terminal plays.
+    fn default() -> Self {
+        Self::Kitty(Kitty::default())
+    }
+}
+
+impl Chosen {
+    /// The adapter of the terminal that `caps` tell.
+    pub fn for_terminal(caps: &Capabilities) -> Self {
+        Self::Kitty(Kitty::new(caps))
+    }
+
+    fn adapter(&self) -> &dyn Adapter {
+        match self {
+            Self::Kitty(kitty) => kitty,
+        }
+    }
+
+    fn adapter_mut(&mut self) -> &mut dyn Adapter {
+        match self {
+            Self::Kitty(kitty) => kitty,
+        }
+    }
+}
+
+impl Adapter for Chosen {
+    fn facts(&self) -> Facts {
+        self.adapter().facts()
+    }
+
+    fn write_row(&mut self, row: &Row<'_>, out: &mut dyn Write) -> io::Result<()> {
+        self.adapter_mut().write_row(row, out)
+    }
+
+    fn release_unused(&mut self) {
+        self.adapter_mut().release_unused();
+    }
+
+    fn release_all(&mut self) {
+        self.adapter_mut().release_all();
+    }
+
+    fn held(&mut self) -> Option<&mut dyn Held> {
+        self.adapter_mut().held()
+    }
+
+    fn holds_images(&self) -> bool {
+        self.adapter().holds_images()
+    }
+}

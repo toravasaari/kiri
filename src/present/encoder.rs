@@ -18,9 +18,9 @@ use image::RgbaImage;
 use image::imageops;
 
 use crate::present::adapter::{
-    self, Cells, Held as _, Identity, Inset, Kind, Outgoing, Play, Sending,
+    self, Adapter, Cells, Identity, Inset, Kind, Outgoing, Play, Sending,
 };
-use crate::present::kitty::adapter::Kitty;
+use crate::present::chosen::Chosen;
 use crate::typeset::caps::{Capabilities, Effort, Playback};
 use crate::typeset::color::Color;
 use crate::typeset::images::animation::{Animation, Plays};
@@ -139,14 +139,10 @@ pub struct Encoder {
     budget: Option<usize>,
     /// The images of the frame about to be drawn and those near it.
     kept: Kept,
-    /// What the images are sent, deleted, checked and told through: the
-    /// held part of kitty's adapter. None of these depends on the
-    /// terminal's name or its carrier, which the encoder reads in the
-    /// capabilities where it needs them. Its facts are not the terminal's:
-    /// it is made by `Default`, so its `playback` is `None` on every
-    /// terminal. Do not read `self.kitty.facts()`; the writer's adapter
-    /// has the real facts.
-    kitty: Kitty,
+    /// The adapter of the terminal, chosen by its capabilities: what the
+    /// images are sent, deleted, checked and told through where it holds
+    /// them, and what the writer writes the rows of images through.
+    adapter: Chosen,
 }
 
 impl Encoder {
@@ -158,14 +154,34 @@ impl Encoder {
     }
 
     /// An encoder that has sent nothing, given the half of the profile that
-    /// it sends by. Nothing changes it later: only the pager's loop writes
-    /// the profile at run time, and it has no part of it that the encoder
+    /// it sends by, with the adapter of the terminal that `caps` tell.
+    /// Nothing changes either later: only the pager's loop writes the
+    /// profile at run time, and it has no part of it that the encoder
     /// reads.
-    pub fn with(sending: Sending) -> Self {
+    pub fn with(sending: Sending, caps: &Capabilities) -> Self {
         Self {
             sending,
+            adapter: Chosen::for_terminal(caps),
             ..Self::default()
         }
+    }
+
+    /// The adapter of the terminal, which the writer writes rows through.
+    pub fn adapter(&mut self) -> &mut dyn Adapter {
+        &mut self.adapter
+    }
+
+    /// Whether the terminal holds the images it is sent, as its adapter
+    /// says.
+    pub fn holds_images(&self) -> bool {
+        self.adapter.holds_images()
+    }
+
+    /// The held part of the adapter, which is sent, deleted, checked and
+    /// told through; an error where the terminal holds no images, which no
+    /// path that sends reaches.
+    pub fn held_part(&mut self) -> io::Result<&mut dyn adapter::Held> {
+        held_of(&mut self.adapter)
     }
 
     /// What the encoder sends by.
@@ -531,7 +547,8 @@ impl Encoder {
             states,
         };
         let old = self.ledger.put_frame(at, held);
-        self.ledger.weigh(scaled.id, scaled.bytes(&self.kitty));
+        self.ledger
+            .weigh(scaled.id, scaled.bytes(held_of(&mut self.adapter)?));
         if let Some(old) = old {
             // An inset whose pixels came out the same, as when only a
             // picture outside it changed, is the one the terminal holds.
@@ -541,7 +558,7 @@ impl Encoder {
             self.let_go(old.id, scaled.id, caps, out)?;
         }
         self.sending(&scaled, caps);
-        scaled.send(&mut self.kitty, out, self.sending.effort)?;
+        scaled.send(held_of(&mut self.adapter)?, out, self.sending.effort)?;
         if !scaled.later.is_empty() {
             self.fresh.push(picture.clone());
         }
@@ -594,7 +611,8 @@ impl Encoder {
             states,
         };
         let old = self.ledger.put_still(placement.clone(), held);
-        self.ledger.weigh(scaled.id, scaled.bytes(&self.kitty));
+        self.ledger
+            .weigh(scaled.id, scaled.bytes(held_of(&mut self.adapter)?));
         if let Some(old) = old {
             if old.id == scaled.id && old.sent {
                 return Ok(scaled.id);
@@ -727,7 +745,7 @@ impl Encoder {
                 continue;
             };
             asked.push(id);
-            (self.kitty).check(id, cells_of_size(seen.placement.size), out)?;
+            held_of(&mut self.adapter)?.check(id, cells_of_size(seen.placement.size), out)?;
         }
         Ok(())
     }
@@ -753,7 +771,7 @@ impl Encoder {
             // deleted, which is nothing. It goes once kitty has answered
             // the check of the new one.
             self.ledger.replace(old, new);
-        } else if let Err(error) = self.kitty.delete(old, out) {
+        } else if let Err(error) = held_of(&mut self.adapter)?.delete(old, out) {
             // At once, not queued as `keep` does. The old id is out of the
             // ledger by now: a delete that fails is put back to be tried
             // again.
@@ -783,7 +801,7 @@ impl Encoder {
         // has no animation to tell.
         for id in self.ledger.driven(key) {
             for control in &controls {
-                self.kitty.control(id, *control, out)?;
+                held_of(&mut self.adapter)?.control(id, *control, out)?;
             }
         }
         Ok(())
@@ -845,7 +863,8 @@ impl Encoder {
         // The same pixels under another frame, or placement, are held.
         let sent = self.ledger.holds_sent(scaled.id);
         let old = self.ledger.put_frame(at, held);
-        self.ledger.weigh(scaled.id, scaled.bytes(&self.kitty));
+        self.ledger
+            .weigh(scaled.id, scaled.bytes(held_of(&mut self.adapter)?));
         if let Some(old) = old {
             self.let_go(old.id, scaled.id, caps, out)?;
         }
@@ -923,7 +942,7 @@ impl Encoder {
             kind: Kind::Bare,
             effort,
         };
-        self.kitty.send(&bare, out)?;
+        held_of(&mut self.adapter)?.send(&bare, out)?;
         self.ledger.put_band(columns, cell, id);
         Ok(id)
     }
@@ -995,7 +1014,7 @@ impl Encoder {
     /// that fails does not delete are put back among the unused.
     fn delete(&mut self, ids: &[Identity], out: &mut impl Write) -> io::Result<()> {
         for (at, id) in ids.iter().enumerate() {
-            if let Err(error) = self.kitty.delete(*id, out) {
+            if let Err(error) = held_of(&mut self.adapter)?.delete(*id, out) {
                 self.ledger.unuse(&ids[at..]);
                 return Err(error);
             }
@@ -1079,7 +1098,7 @@ impl Encoder {
             return Ok(());
         }
         self.sending(&scaled, caps);
-        scaled.send(&mut self.kitty, out, self.sending.effort)
+        scaled.send(held_of(&mut self.adapter)?, out, self.sending.effort)
     }
 
     /// Sends `scaled` to `out` and marks every still and frame with its id
@@ -1092,7 +1111,7 @@ impl Encoder {
     ) -> io::Result<()> {
         self.ledger.mark_sent(scaled.id);
         self.sending(scaled, caps);
-        scaled.send(&mut self.kitty, out, self.sending.effort)
+        scaled.send(held_of(&mut self.adapter)?, out, self.sending.effort)
     }
 
     /// Notes that `scaled` is sent to a terminal with `caps`, to check
@@ -1120,7 +1139,7 @@ impl Encoder {
     pub fn delete_all(&mut self, out: &mut impl Write) -> io::Result<()> {
         self.end_frame();
         for id in self.ledger.drain() {
-            self.kitty.delete(id, out)?;
+            held_of(&mut self.adapter)?.delete(id, out)?;
         }
         Ok(())
     }
@@ -1378,7 +1397,7 @@ impl Scaled {
 
     /// The bytes the terminal keeps of the image as `held` sends it: those
     /// of the first frame and of every frame after it.
-    fn bytes(&self, held: &impl adapter::Held) -> usize {
+    fn bytes(&self, held: &dyn adapter::Held) -> usize {
         let outgoing = self.outgoing(Effort::DEFAULT);
         outgoing.iter().map(|image| held.kept_bytes(image)).sum()
     }
@@ -1386,7 +1405,7 @@ impl Scaled {
     /// Sends the image through `held`, with every frame after it.
     fn send(
         &self,
-        held: &mut impl adapter::Held,
+        held: &mut dyn adapter::Held,
         out: &mut impl Write,
         effort: Effort,
     ) -> io::Result<()> {
@@ -1395,6 +1414,14 @@ impl Scaled {
         }
         Ok(())
     }
+}
+
+/// The held part of `adapter`, or the error of a terminal that holds no
+/// images.
+fn held_of(adapter: &mut Chosen) -> io::Result<&mut dyn adapter::Held> {
+    adapter
+        .held()
+        .ok_or_else(|| io::Error::new(io::ErrorKind::Unsupported, "the terminal holds no images"))
 }
 
 /// How many times an image is sent again at most for being lost.

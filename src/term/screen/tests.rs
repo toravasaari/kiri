@@ -650,7 +650,7 @@ fn the_images_of_a_frame_go_through_tmux_in_one_passthrough() {
     )
     .expect("the screen opens");
     out.0.lock().unwrap().clear();
-    let mut encoder = Encoder::new();
+    let mut encoder = Encoder::with(crate::present::adapter::Sending::default(), &caps);
     let mut writer = Writer::new(&images, &caps, Page::default(), &mut encoder);
     let scene = Scene {
         window: (20, lines.len() as u16),

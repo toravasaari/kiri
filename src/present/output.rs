@@ -12,10 +12,9 @@ use std::ops::Range;
 use std::rc::Rc;
 use std::time::Duration;
 
-use crate::present::adapter::{Adapter as _, Held as _, Identity, Inset, Placing, Row, Sending};
+use crate::present::adapter::{Identity, Inset, Placing, Row, Sending};
 use crate::present::encoder::{Encoder, Near};
 use crate::present::kitty;
-use crate::present::kitty::adapter::Kitty;
 use crate::present::sixel::{self, Rgb};
 use crate::typeset::caps::{Capabilities, Effort};
 use crate::typeset::color::{Color, Underline};
@@ -105,7 +104,7 @@ pub fn write(
     page: Page,
     out: &mut impl Write,
 ) -> io::Result<Encoder> {
-    let mut encoder = Encoder::with(*sending);
+    let mut encoder = Encoder::with(*sending, caps);
     let mut writer = Writer::new(images, caps, page, &mut encoder);
     // Printed rows stay in the terminal's scrollback, which a narrower
     // window wraps anew: a run of short placeholders would then go on at
@@ -174,9 +173,6 @@ pub struct Writer<'a> {
     /// Where the rows written now end, when they are in an area; `None`
     /// is the window's right edge.
     edge: Option<Edge>,
-    /// What writes the rows of images, places the bands and checks what the
-    /// terminal holds: kitty's adapter, made for the terminal of `caps`.
-    kitty: Kitty,
 }
 
 /// The right edge of an area a row is written in.
@@ -192,7 +188,8 @@ pub struct Edge {
 
 impl<'a> Writer<'a> {
     /// A writer for lines on `page` with the pixels in `images`, sent
-    /// through `encoder`.
+    /// through `encoder`, whose adapter writes the rows of images, places
+    /// the bands and checks what the terminal holds.
     pub fn new(
         images: &'a Images,
         caps: &'a Capabilities,
@@ -212,7 +209,6 @@ impl<'a> Writer<'a> {
             sent: false,
             sends: Vec::new(),
             edge: None,
-            kitty: Kitty::new(caps),
         }
     }
 
@@ -398,7 +394,7 @@ impl<'a> Writer<'a> {
             write!(out, "\x1b[{}C", band.indent)?;
         }
         let down = band_offset(cell.1, band.low);
-        self.kitty.place(Placing { image: id, down }, out)?;
+        (self.encoder.held_part()?).place(Placing { image: id, down }, out)?;
         out.write_all(b"\x1b8")
     }
 
@@ -638,7 +634,7 @@ impl Writer<'_> {
                     cell: cell_size(self.caps),
                     pixels: None,
                 };
-                self.kitty.write_row(&row, out)?;
+                self.encoder.adapter().write_row(&row, out)?;
                 // The placeholders leave the terminal's foreground.
                 *current = Style { fg: None, ..plain };
                 Ok(false)
@@ -773,7 +769,7 @@ impl Writer<'_> {
             cell: cell_size(self.caps),
             pixels: None,
         };
-        self.kitty.write_row(&row, out)?;
+        self.encoder.adapter().write_row(&row, out)?;
         // The placeholders leave the terminal's foreground.
         *current = Style { fg: None, ..plain };
         Ok(false)
@@ -854,7 +850,7 @@ impl Writer<'_> {
     pub fn check(&mut self, out: &mut impl Write) -> io::Result<Vec<Identity>> {
         let sent = self.encoder.take_sent();
         for &(id, cells) in &sent {
-            self.kitty.check(id, cells, out)?;
+            (self.encoder.held_part()?).check(id, cells, out)?;
         }
         Ok(sent.into_iter().map(|(id, _)| id).collect())
     }
@@ -875,7 +871,7 @@ impl Writer<'_> {
         if !self.holds_images() {
             return Ok(());
         }
-        self.kitty.nudge(out)
+        self.encoder.held_part()?.nudge(out)
     }
 
     /// Sends image `id` again, as kitty answered it does not hold it.

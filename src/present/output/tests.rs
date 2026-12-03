@@ -34,7 +34,7 @@ fn row_in(writer: &mut Writer<'_>, line: &Line, row: u8, out: &mut Vec<u8>) -> i
 fn a_row_gives_the_data_of_its_image_apart_from_its_cells() {
     let (line, images) = embedded(0, 1, Style::default());
     let caps = Capabilities::kitty(40);
-    let mut encoder = Encoder::new();
+    let mut encoder = Encoder::with(Sending::default(), &caps);
     let mut writer = Writer::new(&images, &caps, Page::default(), &mut encoder);
     let (mut sends, mut cells) = (Vec::new(), Vec::new());
     writer.row(&line, 0, &mut sends, &mut cells).unwrap();
@@ -101,7 +101,7 @@ fn a_loading_band_is_sent_and_placed_among_the_cells() {
         ..Capabilities::kitty(40)
     };
     let images = Images::new();
-    let mut encoder = Encoder::new();
+    let mut encoder = Encoder::with(Sending::default(), &caps);
     let mut writer = Writer::new(&images, &caps, Page::default(), &mut encoder);
     let (mut sends, mut cells) = (Vec::new(), Vec::new());
     writer.row(&line, 0, &mut sends, &mut cells).unwrap();
@@ -115,7 +115,7 @@ fn a_loading_band_is_sent_and_placed_among_the_cells() {
 fn erased(page: Page, count: usize) -> String {
     let images = Images::new();
     let caps = Capabilities::kitty(40);
-    let mut encoder = Encoder::new();
+    let mut encoder = Encoder::with(Sending::default(), &caps);
     let writer = Writer::new(&images, &caps, page, &mut encoder);
     let mut out = Vec::new();
     writer.erase_chars(count, &mut out).unwrap();
@@ -140,7 +140,7 @@ fn erase_chars_without_a_page_colour_writes_only_the_erase() {
 fn erased_row(page: Page) -> String {
     let images = Images::new();
     let caps = Capabilities::kitty(40);
-    let mut encoder = Encoder::new();
+    let mut encoder = Encoder::with(Sending::default(), &caps);
     let writer = Writer::new(&images, &caps, page, &mut encoder);
     let mut out = Vec::new();
     writer.erase_line(&mut out).unwrap();
@@ -173,7 +173,7 @@ fn the_canvas_is_the_page_background_shown_and_the_cell_size() {
         ..Capabilities::kitty(40)
     };
     let images = Images::new();
-    let mut encoder = Encoder::new();
+    let mut encoder = Encoder::with(Sending::default(), &shown);
     let writer = Writer::new(&images, &shown, page, &mut encoder);
     assert_eq!(
         writer.canvas(),
@@ -182,7 +182,7 @@ fn the_canvas_is_the_page_background_shown_and_the_cell_size() {
             cell: Some((10, 20)),
         }
     );
-    let mut encoder = Encoder::new();
+    let mut encoder = Encoder::with(Sending::default(), &hidden);
     let writer = Writer::new(&images, &hidden, page, &mut encoder);
     assert_eq!(writer.canvas().background, None);
     assert_eq!(writer.canvas().cell, Some((10, 20)));
@@ -192,7 +192,7 @@ fn the_canvas_is_the_page_background_shown_and_the_cell_size() {
 fn a_row_that_sends_its_image_says_so_once() {
     let (line, images) = embedded(0, 1, Style::default());
     let caps = Capabilities::kitty(40);
-    let mut encoder = Encoder::new();
+    let mut encoder = Encoder::with(Sending::default(), &caps);
     let mut writer = Writer::new(&images, &caps, Page::default(), &mut encoder);
     let mut out = Vec::new();
     row_in(&mut writer, &line, 0, &mut out).unwrap();
@@ -229,7 +229,7 @@ fn two_toned(columns: u16, rows: u16) -> (Images, Rc<crate::typeset::images::siz
 
 /// What a writer with `caps` writes for row `row` of `line`.
 fn row_of(line: &Line, images: &Images, caps: &Capabilities, page: Page) -> Vec<u8> {
-    let mut encoder = Encoder::new();
+    let mut encoder = Encoder::with(Sending::default(), caps);
     let mut writer = Writer::new(images, caps, page, &mut encoder);
     let mut out = Vec::new();
     row_in(&mut writer, line, 0, &mut out).unwrap();
@@ -386,7 +386,7 @@ fn a_row_to_be_drawn_over_has_its_placeholders_whole() {
     let (images, placement) = two_toned(3, 2);
     let line = Line::image(Rc::clone(&placement), 1);
     let caps = kitty_named(Some("kitty(0.48.2)"));
-    let mut encoder = Encoder::new();
+    let mut encoder = Encoder::with(Sending::default(), &caps);
     let mut writer = Writer::new(&images, &caps, Page::default(), &mut encoder);
     writer.whole_placeholders(true);
     let mut out = Vec::new();
@@ -425,7 +425,7 @@ fn a_sixel_reaches_the_last_column_of_its_area_not_only_of_the_window() {
     };
     let caps = Capabilities::sixel(40);
     let row_in_area = |edge| {
-        let mut encoder = Encoder::new();
+        let mut encoder = Encoder::with(Sending::default(), &caps);
         let mut writer = Writer::new(&images, &caps, page, &mut encoder);
         writer.edge(Some(edge));
         let mut out = Vec::new();
@@ -524,7 +524,7 @@ fn embedded_slice(row: u32) -> Vec<u8> {
 fn an_image_in_text_is_blank_cells_and_a_slice_between_saved_cursors_on_sixel() {
     let (line, images) = embedded(0, 2, Style::default());
     let caps = Capabilities::sixel(40);
-    let mut encoder = Encoder::new();
+    let mut encoder = Encoder::with(Sending::default(), &caps);
     let mut writer = Writer::new(&images, &caps, Page::default(), &mut encoder);
     for row in 0..2u8 {
         let mut out = Vec::new();
@@ -599,7 +599,7 @@ fn an_image_row_below_the_first_that_reaches_the_last_column_is_followed_by_noth
     let (line, images) = embedded(0, 2, Style::default());
     let row_1 = |columns: u16| {
         let caps = Capabilities::sixel(columns);
-        let mut encoder = Encoder::new();
+        let mut encoder = Encoder::with(Sending::default(), &caps);
         let page = Page {
             background: Some(Color::Rgb(1, 2, 3)),
             foreground: None,
@@ -644,7 +644,7 @@ fn sixel_writes_nothing_to_delete_or_to_send_again() {
     let (images, placement) = two_toned(3, 1);
     let line = Line::image(placement, 0);
     let caps = Capabilities::sixel(40);
-    let mut encoder = Encoder::new();
+    let mut encoder = Encoder::with(Sending::default(), &caps);
     let mut writer = Writer::new(&images, &caps, Page::default(), &mut encoder);
     let mut out = Vec::new();
     row_in(&mut writer, &line, 0, &mut out).unwrap();
@@ -666,7 +666,7 @@ fn the_colour_under_a_sixel_is_the_one_the_cells_show() {
             background: page,
             foreground: None,
         };
-        let mut encoder = Encoder::new();
+        let mut encoder = Encoder::with(Sending::default(), caps);
         Writer::new(&images, caps, page, &mut encoder).shown(under)
     };
     let page = Some(Color::Rgb(10, 20, 30));
@@ -1022,7 +1022,7 @@ fn a_band_is_placed_where_its_line_says_without_moving_the_cursor() {
         ..Capabilities::kitty(40)
     };
     let images = Images::new();
-    let mut encoder = Encoder::new();
+    let mut encoder = Encoder::with(Sending::default(), &caps);
     let mut writer = Writer::new(&images, &caps, Page::default(), &mut encoder);
     let mut out = Vec::new();
     row_in(&mut writer, &high, 0, &mut out).unwrap();
@@ -1117,7 +1117,7 @@ fn the_bytes_of_bands_placed_over_their_rows() {
         ..Capabilities::kitty(40)
     };
     let images = Images::new();
-    let mut encoder = Encoder::new();
+    let mut encoder = Encoder::with(Sending::default(), &caps);
     let mut writer = Writer::new(&images, &caps, Page::default(), &mut encoder);
     let mut out = Vec::new();
     row_in(&mut writer, &banded(6, false, ""), 0, &mut out).unwrap();
