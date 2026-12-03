@@ -20,7 +20,9 @@ use super::{
     Command, Encoder, Overlays, Pages, Scaled, cells_of, cells_of_size, counted, fit_frame,
     frame_of, held_of, line_of, no_frames, selected_number,
 };
-use crate::present::adapter::{Adapter as _, Identity, Plan, Play, Prepare, RowPlan, Slices};
+use crate::present::adapter::{
+    Adapter as _, Cells, Identity, Plan, Play, Prepare, RowPlan, Slices,
+};
 use crate::present::ledger::{DRIVEN, Held};
 use crate::typeset::caps::{Capabilities, Playback};
 use crate::typeset::images::animation::Animation;
@@ -370,24 +372,25 @@ impl Encoder {
         if caps.playback != Playback::Redraw {
             return preparing;
         }
-        let rows_of = |placement: &Placement| self.written.get(placement).filter(|r| !r.is_empty());
+        let cell = cell_size(caps);
+        // The cells a placement's frames cover, and the rows of them that
+        // were written: those of the picture's own image, or for a part of
+        // a page, all the rows of the inset, which the part's colour is
+        // under.
+        let planned: Vec<_> = jobs
+            .iter()
+            .filter_map(|(placement, job)| {
+                Some((placement, self.rows_planned(placement, job, cell)?))
+            })
+            .collect();
         // The placements share what the adapter keeps for the picture.
-        let share = jobs.iter().filter(|(p, _)| rows_of(p).is_some()).count();
-        for (placement, _) in jobs {
-            let Some(rows) = rows_of(placement) else {
-                continue;
-            };
+        let share = planned.len();
+        for (placement, (cells, rows)) in planned {
             let plan = Plan {
-                cells: cells_of_size(placement.size),
+                cells,
                 run: self.sending.image_run,
-                cell: cell_size(caps),
-                rows: (rows.iter())
-                    .map(|(row, (columns, background))| RowPlan {
-                        row: *row,
-                        columns: columns.clone(),
-                        background: *background,
-                    })
-                    .collect(),
+                cell,
+                rows,
                 share,
             };
             if let Some(prepare) = self.adapter.preparing(plan) {
@@ -395,6 +398,44 @@ impl Encoder {
             }
         }
         preparing
+    }
+
+    /// The cells that the frames `job` builds for `placement` cover, and the
+    /// rows of them to prepare; `None` when nothing was written that tells.
+    fn rows_planned(
+        &self,
+        placement: &Placement,
+        job: &FramesJob,
+        cell: (u16, u16),
+    ) -> Option<(Cells, Vec<RowPlan>)> {
+        match job {
+            FramesJob::Image { .. } => {
+                let rows = self
+                    .written
+                    .get(placement)
+                    .filter(|rows| !rows.is_empty())?;
+                let rows = (rows.iter())
+                    .map(|(row, (columns, background))| RowPlan {
+                        row: *row,
+                        columns: columns.clone(),
+                        background: *background,
+                    })
+                    .collect();
+                Some((cells_of_size(placement.size), rows))
+            }
+            FramesJob::Part { base, .. } => {
+                let background = *self.part_backgrounds.get(placement)?;
+                let (width, height) = base.dimensions();
+                let columns = u16::try_from(width / u32::from(cell.0.max(1))).ok()?;
+                let rows = u16::try_from(height / u32::from(cell.1.max(1))).ok()?;
+                let plan = |row| RowPlan {
+                    row,
+                    columns: 0..columns,
+                    background,
+                };
+                Some((Cells { columns, rows }, (0..rows).map(plan).collect()))
+            }
+        }
     }
 
     /// Lets go of the pins of the frames prepared for `key`, a place and a

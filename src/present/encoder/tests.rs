@@ -1796,7 +1796,7 @@ fn a_run_of_its_own_sends_the_image_under_an_id_of_its_own() {
 /// part was the animation, and the screen stays as it was.
 mod parts_on_screen {
     use super::*;
-    use crate::present::adapter::Inset;
+    use crate::present::adapter::{Inset, Row};
     use crate::typeset::images::size::Frame as Outline;
     use crate::typeset::inputs::Inputs;
     use std::sync::atomic::AtomicBool;
@@ -1848,6 +1848,20 @@ mod parts_on_screen {
                 cell_pixels: Some(cell),
                 ..Capabilities::kitty(80)
             };
+            Self::on(caps, source, side)
+        }
+
+        /// [`Page::of`] on a sixel terminal where kiri plays the pictures,
+        /// with cells of 10 × 20 pixels.
+        fn on_sixel(source: &str, side: u32) -> Self {
+            let caps = Capabilities {
+                playback: Playback::Redraw,
+                ..Capabilities::sixel(80)
+            };
+            Self::on(caps, source, side)
+        }
+
+        fn on(caps: Capabilities, source: &str, side: u32) -> Self {
             let mut inputs = Inputs {
                 reading: Some(crate::typeset::reading::engine::Reading {
                     pictures: Default::default(),
@@ -2182,6 +2196,208 @@ mod parts_on_screen {
         let mut held = HashMap::new();
         read(out, &mut held);
         held.into_keys().collect()
+    }
+
+    #[test]
+    fn on_sixel_a_picture_that_plays_in_a_part_is_an_inset_over_the_part_as_it_stands() {
+        let page = Page::on_sixel("![a](a.gif)\n\n![b](b.gif)\n", 100);
+        let placement = &page.placements[0];
+        let mut encoder = Encoder::with(Sending::default(), &page.caps);
+        encoder.page(&placement.key, &page.parts, None);
+        let mut out = Vec::new();
+        encoder.show_marks(page.marks(None));
+        let (still, nothing) =
+            (encoder.part_id(placement, &page.images, &page.caps, &mut out)).unwrap();
+        assert_eq!(nothing, None, "nothing plays");
+        // The second picture plays: the part is as it was, and its frame is
+        // the inset.
+        encoder.show_marks(page.marks(Some(1)));
+        let picture = page.pictures()[1].key.clone();
+        let mut insets = Vec::new();
+        for index in 0..3 {
+            encoder.show_frames(HashMap::from([(picture.clone(), index)]));
+            let (part, inset) =
+                (encoder.part_id(placement, &page.images, &page.caps, &mut out)).unwrap();
+            assert_eq!(part, still, "frame {index}: the part stands as it was");
+            insets.push(inset.unwrap_or_else(|| panic!("frame {index} has no inset")));
+        }
+        assert!(
+            sent(&out).is_empty(),
+            "a sixel terminal is sent nothing: {out:?}"
+        );
+        let (first, rest) = insets.split_first().unwrap();
+        assert!(
+            !first.columns.is_empty() && !first.rows.is_empty(),
+            "{first:?}"
+        );
+        for (index, inset) in rest.iter().enumerate() {
+            assert_ne!(inset.image, first.image, "frame {}", index + 1);
+            assert_eq!((&inset.columns, &inset.rows), (&first.columns, &first.rows));
+        }
+    }
+
+    #[test]
+    fn on_sixel_only_the_rows_the_inset_lies_on_are_the_rows_of_a_frame() {
+        let page = Page::on_sixel("![a](a.gif)\n\n![b](b.gif)\n", 100);
+        let placement = &page.placements[0];
+        let mut encoder = Encoder::with(Sending::default(), &page.caps);
+        encoder.page(&placement.key, &page.parts, None);
+        encoder.show_marks(page.marks(Some(1)));
+        let picture = page.pictures()[1].key.clone();
+        encoder.show_frames(HashMap::from([(picture, 2)]));
+        let mut out = Vec::new();
+        let (_, inset) = (encoder.part_id(placement, &page.images, &page.caps, &mut out)).unwrap();
+        let inset = inset.expect("an inset");
+        let frame =
+            |row, inset| encoder.row_frame(placement, (row, inset), &page.images, &page.caps);
+        for row in 0..placement.size.rows {
+            let expected = inset.rows.contains(&row).then_some(2);
+            assert_eq!(frame(row, Some(&inset)), expected, "row {row}");
+        }
+        assert!(inset.rows.start > 0, "a row above the picture: {inset:?}");
+        assert_eq!(frame(0, None), None, "no inset, no frame row");
+    }
+
+    #[test]
+    fn on_sixel_after_a_stop_or_an_end_the_inset_is_gone_and_the_part_is_the_still() {
+        let page = Page::on_sixel("![a](a.gif)\n\n![b](b.gif)\n", 100);
+        let placement = &page.placements[0];
+        let picture = page.pictures()[1].key.clone();
+        for after in [State::Stopped, State::Ended] {
+            let mut encoder = Encoder::with(Sending::default(), &page.caps);
+            encoder.page(&placement.key, &page.parts, None);
+            let mut out = Vec::new();
+            let mut part = |encoder: &mut Encoder| {
+                (encoder.part_id(placement, &page.images, &page.caps, &mut out)).unwrap()
+            };
+            encoder.show_marks(page.marks(None));
+            let (still, _) = part(&mut encoder);
+            encoder.show_marks(page.marks(Some(1)));
+            encoder.show_frames(HashMap::from([(picture.clone(), 2)]));
+            let (during, inset) = part(&mut encoder);
+            let inset = inset.expect("an inset while it plays");
+            assert_eq!(during, still, "{after:?}");
+            // The picture stops, or ends on its last frame, which the
+            // frame numbers still say.
+            let mut marks = page.marks(None);
+            marks.insert(picture.clone(), after);
+            encoder.show_marks(marks);
+            let (part_after, inset_after) = part(&mut encoder);
+            assert_eq!(inset_after, None, "{after:?}: the inset is gone");
+            // A stopped picture leaves the part as it was before the play;
+            // an ended one shows its last pose, and that stays while the
+            // frame numbers say another.
+            if after == State::Stopped {
+                assert_eq!(part_after, still, "the part is the one before");
+            } else {
+                assert_ne!(part_after, still, "the part shows the last pose");
+                encoder.show_frames(HashMap::from([(picture.clone(), 0)]));
+                let (again, _) = part(&mut encoder);
+                assert_eq!(again, part_after, "the last pose, not frame 0");
+            }
+            for row in 0..placement.size.rows {
+                let frame =
+                    encoder.row_frame(placement, (row, Some(&inset)), &page.images, &page.caps);
+                assert_eq!(frame, None, "{after:?}: row {row} is not a frame row");
+            }
+        }
+    }
+
+    /// Row `at` of the first part of `page`, under the image `image`, on
+    /// `background`, with `inset` over it.
+    fn part_row<'a>(
+        page: &'a Page,
+        (image, at): (Identity, u16),
+        background: Option<[u8; 3]>,
+        inset: Option<&'a Inset>,
+    ) -> Row<'a> {
+        let placement = &page.placements[0];
+        Row {
+            image,
+            placement,
+            images: &page.images,
+            row: at,
+            columns: 0..placement.size.columns,
+            frame: None,
+            background,
+            links: &[],
+            inset,
+            whole: true,
+            last: false,
+            cell: (10, 20),
+            pixels: None,
+        }
+    }
+
+    #[test]
+    fn on_sixel_the_slices_of_an_inset_are_made_ahead_and_nothing_is_encoded_in_the_frame() {
+        use crate::typeset::images::build::frame;
+        let page = Page::on_sixel("![a](a.gif)\n\n![b](b.gif)\n", 100);
+        let (placement, background) = (&page.placements[0], Some([10, 20, 30]));
+        let mut encoder = Encoder::with(Sending::default(), &page.caps);
+        encoder.page(&placement.key, &page.parts, None);
+        encoder.show_marks(page.marks(None));
+        let caps = &page.caps;
+        // The part is drawn as a still, which tells the colour under it.
+        let mut out = Vec::new();
+        let (still, _) = (encoder.part_id(placement, &page.images, caps, &mut out)).unwrap();
+        encoder
+            .write_row(
+                part_row(&page, (still, 0), background, None),
+                caps,
+                &mut out,
+            )
+            .unwrap();
+        let before = match &encoder.adapter {
+            Chosen::Sixel(sixel) => sixel.encoded_pictures(),
+            Chosen::Kitty(_) => panic!("not sixel"),
+        };
+        let picture = page.pictures()[1].key.clone();
+        let jobs = encoder.frame_jobs(&picture, &page.images, caps);
+        let ahead = encoder.preparing(&jobs, caps);
+        assert!(
+            ahead.contains_key(placement),
+            "the part's frames are prepared"
+        );
+        let (job, prepare) = (&jobs[0].1, &ahead[placement]);
+        let frames: Vec<RgbaImage> = (0..3).map(|k| frame(job, k)).collect();
+        let slices: Vec<_> = (frames.iter().map(|f| prepare.prepare(f, 0))).collect();
+        let slices: Vec<_> = slices.into_iter().map(|s| s.expect("room")).collect();
+        encoder.install_frames(placement.clone(), picture.clone(), frames);
+        encoder.adopt_slices(placement, &picture, slices.clone());
+        encoder.show_marks(page.marks(Some(1)));
+        for (index, made) in slices.iter().enumerate() {
+            encoder.show_frames(HashMap::from([(picture.clone(), index)]));
+            let (_, inset) = (encoder.part_id(placement, &page.images, caps, &mut out)).unwrap();
+            let inset = inset.expect("an inset");
+            // What was made ahead is the inset's image, for each of its
+            // rows, over its own columns and the colour under the part.
+            assert_eq!(made.image, inset.image, "frame {index}");
+            let rows: Vec<u16> = made.rows.iter().map(|row| row.row).collect();
+            let expected: Vec<u16> = (0..inset.rows.end - inset.rows.start).collect();
+            assert_eq!(rows, expected, "frame {index}");
+            let wide = inset.columns.end - inset.columns.start;
+            assert!(made.rows.iter().all(|r| r.columns == (0..wide)));
+            assert!(made.rows.iter().all(|r| r.background == background));
+            for at in inset.rows.clone() {
+                let mut sink = Vec::new();
+                encoder
+                    .write_row(
+                        part_row(&page, (still, at), background, Some(&inset)),
+                        caps,
+                        &mut sink,
+                    )
+                    .unwrap();
+            }
+        }
+        let after = match &encoder.adapter {
+            Chosen::Sixel(sixel) => sixel.encoded_pictures(),
+            Chosen::Kitty(_) => panic!("not sixel"),
+        };
+        assert_eq!(
+            after, before,
+            "no frame was made ready in the frame it is shown in"
+        );
     }
 
     #[test]

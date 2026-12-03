@@ -153,6 +153,10 @@ pub struct Encoder {
     /// that plays by redrawing: the row's columns and the colour under
     /// it, by row. The adapter slices those ahead for the frames.
     written: HashMap<Placement, WrittenRows>,
+    /// The colour under the rows of each part of a page as they were last
+    /// written, for a terminal that plays by redrawing and draws pixels
+    /// itself: the adapter slices a picture's frames over it ahead.
+    part_backgrounds: HashMap<Placement, Option<[u8; 3]>>,
     /// The frames the adapter prepared slices of, by place and picture.
     prepared: HashMap<(Placement, ImageKey), Prepared>,
     /// The pixels of the image scaled last for a terminal that holds no
@@ -288,7 +292,7 @@ impl Encoder {
         // A terminal that holds no images is sent nothing: the adapter draws
         // the pixels.
         if !self.adapter.holds_images() {
-            return Ok((self.inline_id(placement, images, caps)?, None));
+            return self.inline_part_id(placement, images, caps);
         }
         // A picture that plays is shown as its frames: those of the image the
         // terminal plays, sent when the reader starts it and not before, or,
@@ -355,14 +359,7 @@ impl Encoder {
     /// plays as though it were stopped, its play button hidden by the
     /// inset. A part that stops is then the part the terminal already holds.
     fn still_marks(&self, placement: &Placement) -> HashMap<ImageKey, State> {
-        // `Playing` implies playback `Terminal` or `Redraw`.
-        let page = matches!(placement.key, ImageKey::Page { .. });
-        (self.marks.iter())
-            .map(|(key, state)| match (page, state) {
-                (true, State::Playing) => (key.clone(), State::Stopped),
-                _ => (key.clone(), *state),
-            })
-            .collect()
+        still_marks_of(&self.marks, placement)
     }
 
     /// The animated pictures `placement` shows with their states: the
@@ -650,6 +647,8 @@ impl Encoder {
             .retain(|(placement, _), _| placed.contains(placement));
         self.written
             .retain(|placement, _| placed.contains(placement));
+        self.part_backgrounds
+            .retain(|placement, _| placed.contains(placement));
         self.settle_pins();
         // The terminal holds the images of the layouts below too.
         let mut held = placed;
@@ -730,6 +729,22 @@ fn fit_frame(
     let at = placement.at;
     imageops::replace(&mut canvas, &image, i64::from(at.0), i64::from(at.1));
     canvas
+}
+
+/// [`Encoder::still_marks`] for the states `marks`, which a closure that
+/// borrows only the encoder's fields can work out too.
+fn still_marks_of(
+    marks: &HashMap<ImageKey, State>,
+    placement: &Placement,
+) -> HashMap<ImageKey, State> {
+    // `Playing` implies playback `Terminal` or `Redraw`.
+    let page = matches!(placement.key, ImageKey::Page { .. });
+    (marks.iter())
+        .map(|(key, state)| match (page, state) {
+            (true, State::Playing) => (key.clone(), State::Stopped),
+            _ => (key.clone(), *state),
+        })
+        .collect()
 }
 
 /// The cells of `rect`, as the terminal is told them.

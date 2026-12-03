@@ -641,7 +641,8 @@ impl Writer<'_> {
         let start = width(&line.lead) + width(&line.spans);
         let drawing = self.encoder.facts().drawing;
         let last = self.reaches_last(drawing, start, columns.len());
-        let frame = (self.encoder).row_frame(&image.placement, self.images, caps);
+        let at = (row, inset.as_ref());
+        let frame = (self.encoder).row_frame(&image.placement, at, self.images, caps);
         let row = Row {
             image: id,
             placement: &image.placement,

@@ -374,3 +374,87 @@ fn every_answer_owed_is_read_before_the_pager_quits() {
         ran.elapsed
     );
 }
+
+/// The ten frames in reading mode on sixel, the picture in the page started
+/// at 1 s, with Tab and `p`, the pager quitting at 3 s.
+fn read_on_sixel() -> crate::frontend::sim::Ran {
+    let sim = Sim::new(40, 12)
+        .caps(sixel())
+        .reading_by_default()
+        .file("doc.md", &pictured("anim.gif"))
+        .loads("anim.gif", Duration::ZERO, Ok(ten_frames()));
+    let sim = paged(sim, InitialLoad::Wait);
+    let ran = sim
+        .keys(1000, "\t")
+        .keys(1100, "p")
+        .keys(3000, "q")
+        .kiri(&["doc.md"])
+        .quiet();
+    assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
+    ran
+}
+
+/// What each frame of the running animation of [`read_on_sixel`] writes:
+/// the frames that ask for the cursor's position, as the frames of a sixel
+/// animation do.
+fn animation_frames(ran: &crate::frontend::sim::Ran) -> Vec<&str> {
+    let frames = ran.frames();
+    frames
+        .into_iter()
+        .filter(|f| f.contains("\x1b[6n"))
+        .collect()
+}
+
+#[test]
+fn on_sixel_a_picture_in_a_page_of_reading_mode_plays_in_it() {
+    let ran = read_on_sixel();
+    let frames = animation_frames(&ran);
+    // Each frame of the ten, a second tenth after the other, and the
+    // picture is on one row of the page.
+    assert_eq!(frames.len(), 10, "{:?}", ran.out);
+    // The rows a frame moves the cursor to, in any column.
+    let rows = |frame: &str| -> Vec<String> {
+        let moves = frame.split("\x1b[").skip(1);
+        moves
+            .filter_map(|m| m.split_once('H'))
+            .filter_map(|(at, _)| at.split_once(';'))
+            .filter(|(row, column)| [row, column].iter().all(|n| n.parse::<u16>().is_ok()))
+            .map(|(row, _)| row.to_owned())
+            .collect()
+    };
+    // The text and the other rows of the page are not written again: the
+    // frame moves only to the picture's row, in whatever column.
+    for frame in &frames {
+        let mut rows = rows(frame);
+        rows.dedup();
+        assert_eq!(rows, ["3"], "{frame:?}");
+    }
+    // That row is the picture's slice, which is another each frame, and the
+    // still's cells beside it, which are the same.
+    let sixels: Vec<Vec<&str>> = frames.iter().map(|f| from_each_sixel(f)).collect();
+    for frame in &sixels {
+        assert_eq!(frame.len(), 2, "{frame:?}");
+    }
+    let pictures: std::collections::HashSet<&str> = sixels.iter().map(|f| f[0]).collect();
+    assert_eq!(pictures.len(), 10, "each frame has its own slice");
+    let beside: std::collections::HashSet<&str> = sixels.iter().map(|f| f[1]).collect();
+    assert_eq!(beside.len(), 1, "the still's cells are the kept ones");
+}
+
+#[test]
+fn on_sixel_when_a_picture_in_a_page_ends_its_row_is_written_whole_again() {
+    let ran = read_on_sixel();
+    let frames = ran.frames();
+    let played = animation_frames(&ran);
+    let last = frames.last().expect("frames");
+    // The row of the picture is written once more after its last frame, as
+    // one sixel, the part as it stands with the picture ended: no inset,
+    // no slice of a frame, and nothing asks for the cursor.
+    assert!(last.contains(";1H"), "the picture's row: {last:?}");
+    assert_eq!(last.matches("\x1bP").count(), 1, "{last:?}");
+    assert!(!last.contains("\x1b[6n"), "{last:?}");
+    let slices: Vec<&str> = played.iter().flat_map(|f| from_each_sixel(f)).collect();
+    for sixel in from_each_sixel(last) {
+        assert!(!slices.contains(&sixel), "a frame stays up: {sixel:?}");
+    }
+}

@@ -392,11 +392,12 @@ pub struct Row<'a> {
     /// The size of a cell in pixels, which each row of the image is as high
     /// as.
     pub cell: (u16, u16),
-    /// The pixels of the image as it is shown, for an adapter that draws
-    /// them itself. They are made anew each time they are asked for, so an
-    /// adapter asks only for an image whose pixels it has not kept. `None`
-    /// where whoever writes the row has none to give.
-    pub pixels: Option<&'a dyn Fn() -> io::Result<Rc<RgbaImage>>>,
+    /// The pixels of an image as it is shown, for an adapter that draws
+    /// them itself: those of the row's image, or of its inset's, whichever
+    /// is asked by its identity. They are made anew each time they are
+    /// asked for, so an adapter asks only for an image whose pixels it has
+    /// not kept. `None` where whoever writes the row has none to give.
+    pub pixels: Option<&'a dyn Fn(Identity) -> io::Result<Rc<RgbaImage>>>,
 }
 
 impl Row<'_> {

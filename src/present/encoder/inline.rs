@@ -17,14 +17,15 @@ use std::rc::Rc;
 use image::RgbaImage;
 
 use super::frames::Frames;
-use super::{Encoder, Scaled, cells_of_size, frame_of, no_frames};
-use crate::present::adapter::{Adapter as _, Identity, Model, Row};
+use super::{Encoder, Scaled, cells_of, cells_of_size, frame_of, no_frames, still_marks_of};
+use crate::present::adapter::{Adapter as _, Identity, Inset, Model, Row};
 use crate::present::ledger::Held;
 use crate::typeset::caps::{Capabilities, Playback};
 use crate::typeset::images::ImageKey;
 use crate::typeset::images::Images;
 use crate::typeset::images::marks::State;
 use crate::typeset::images::size::{Placement, cell_size};
+use crate::typeset::reading::animated::Rect;
 
 /// The frame of `placement` among the `built` ones that has the identity
 /// `image`: the pixels of a frame, which the still's are not.
@@ -61,7 +62,10 @@ impl Encoder {
             return self.inline_frame_id(placement, frame, images, caps);
         }
         let cell = cell_size(caps);
-        let states = self.state_hash(placement, images, &self.marks);
+        // A part of a page stands as it would with its picture stopped; the
+        // picture that plays is an inset over it.
+        let marks = self.still_marks(placement);
+        let states = self.state_hash(placement, images, &marks);
         let current = (self.ledger.still(placement))
             .filter(|held| held.cell == cell && held.checked && held.states == states);
         if let Some(held) = current {
@@ -74,7 +78,7 @@ impl Encoder {
             cell,
             self.sending.image_run,
             frame_of(placement, caps),
-            &self.marks,
+            &marks,
         )?;
         let held = Held {
             id: scaled.id,
@@ -88,40 +92,149 @@ impl Encoder {
         Ok(scaled.id)
     }
 
-    /// The frame, counted from 0, that a row of `placement` shows on a
+    /// The frame, counted from 0, that row `row` of `placement` shows on a
     /// terminal with `caps`, when kiri plays the picture by writing its
     /// rows again and it plays now: the row is then a frame of a stream,
-    /// [`Row::frame`]. `None` for any other row, and for every row an
+    /// [`Row::frame`]. In a part of a page, those are the rows `inset`, the
+    /// picture's, lies on. `None` for any other row, and for every row an
     /// adapter of the Held model writes.
     pub fn row_frame(
         &self,
         placement: &Placement,
+        (row, inset): (u16, Option<&Inset>),
         images: &Images,
         caps: &Capabilities,
     ) -> Option<u32> {
         if self.adapter.facts().model != Model::Inline {
             return None;
         }
-        let (_, index) = self.playing_frame(placement, images, caps)?;
+        let (_, index) = self.playing_picture(placement, images, caps)?;
+        let page = matches!(placement.key, ImageKey::Page { .. });
+        if page && !inset.is_some_and(|inset| inset.rows.contains(&row)) {
+            return None;
+        }
         u32::try_from(index).ok()
     }
 
-    /// The picture `placement` shows, when kiri plays it and it plays now,
-    /// and the number of the frame it is on. A part of a page has no inset
-    /// on a terminal that holds no images: it stands as a still.
+    /// The picture `placement` shows as an image, when kiri plays it and it
+    /// plays now, and the number of the frame it is on. A part of a page
+    /// has none: its picture is an inset over it
+    /// ([`Encoder::playing_picture`]).
     fn playing_frame(
         &self,
         placement: &Placement,
         images: &Images,
         caps: &Capabilities,
     ) -> Option<(ImageKey, usize)> {
-        if caps.playback != Playback::Redraw || matches!(placement.key, ImageKey::Page { .. }) {
+        match placement.key {
+            ImageKey::Page { .. } => None,
+            _ => self.playing_picture(placement, images, caps),
+        }
+    }
+
+    /// The picture that plays now in `placement`, an image or a part of a
+    /// page, when kiri plays it, and the number of the frame it is on.
+    fn playing_picture(
+        &self,
+        placement: &Placement,
+        images: &Images,
+        caps: &Capabilities,
+    ) -> Option<(ImageKey, usize)> {
+        if caps.playback != Playback::Redraw {
             return None;
         }
         let (picture, _) = (self.states_in(placement, images).into_iter())
             .find(|(_, state)| *state == State::Playing)?;
         let index = self.shown_frames.get(&picture).copied().unwrap_or(0);
         Some((picture, index))
+    }
+
+    /// [`Encoder::part_id`] for a terminal that holds no images: the id of
+    /// the pixels the cells show, and for a part of a page with a picture
+    /// that plays and a terminal where kiri plays it, the picture's frame
+    /// as an inset, which the adapter draws over the part's cells.
+    pub(super) fn inline_part_id(
+        &mut self,
+        placement: &Placement,
+        images: &Images,
+        caps: &Capabilities,
+    ) -> io::Result<(Identity, Option<Inset>)> {
+        let id = self.inline_id(placement, images, caps)?;
+        let page = matches!(placement.key, ImageKey::Page { .. });
+        let playing = self.playing_picture(placement, images, caps);
+        let Some((picture, index)) = playing.filter(|_| page) else {
+            return Ok((id, None));
+        };
+        let Some(rect) = self.rect_of(placement, &picture, images) else {
+            return Ok((id, None));
+        };
+        let image = self.inline_inset_id(placement, (picture, index), &rect, images, caps)?;
+        let (columns, rows) = (rect.columns, rect.rows);
+        let inset = Inset {
+            image,
+            columns,
+            rows,
+        };
+        Ok((id, Some(inset)))
+    }
+
+    /// The pixels of frame `index` of `picture` in `placement`, a frame
+    /// past the last being the last: those built off the loop, or else
+    /// drawn now.
+    fn frame_pixels(
+        &self,
+        placement: &Placement,
+        (picture, index): (&ImageKey, usize),
+        images: &Images,
+        caps: &Capabilities,
+    ) -> io::Result<RgbaImage> {
+        let pages = (&self.pages, &self.overlays);
+        let driver = (Some(picture), &self.marks);
+        let frames = Frames::of(placement, images, pages, cell_size(caps), caps, driver)
+            .ok_or_else(|| no_frames(picture))?;
+        let index = index.min(frames.animation.frames.len() - 1);
+        let built = self.built.get(&(placement.clone(), picture.clone()));
+        Ok(match built.and_then(|built| built.get(index)) {
+            Some(pixels) => pixels.clone(),
+            None => frames.pixels(index),
+        })
+    }
+
+    /// The identity of frame `index` of `picture`, an inset over the cells
+    /// `rect` of the part of a page `placement` shows, from the frames
+    /// built off the loop or drawn now. The ledger holds it by placement,
+    /// picture and frame, and the pixels are kept for the adapter to ask
+    /// for until the next draw, not as the last scaled: the part's own are.
+    fn inline_inset_id(
+        &mut self,
+        placement: &Placement,
+        (picture, index): (ImageKey, usize),
+        rect: &Rect,
+        images: &Images,
+        caps: &Capabilities,
+    ) -> io::Result<Identity> {
+        let cell = cell_size(caps);
+        let at = (placement.clone(), picture.clone(), index);
+        let states = self.state_hash(placement, images, &self.marks);
+        let current = (self.ledger.frame(&at)).filter(|held| {
+            let kept = self.drawn_frames.contains_key(&held.id);
+            held.cell == cell && held.checked && held.states == states && kept
+        });
+        if let Some(held) = current {
+            return Ok(held.id);
+        }
+        let pixels = self.frame_pixels(placement, (&picture, index), images, caps)?;
+        let scaled = Scaled::of_frame(cells_of(rect), pixels, self.sending.image_run);
+        let held = Held {
+            id: scaled.id,
+            cell,
+            checked: true,
+            sent: true,
+            states,
+        };
+        self.ledger.put_frame(at, held);
+        self.drawn_frames.insert(scaled.id, Rc::new(scaled.pixels));
+        Ok(scaled.id)
     }
 
     /// [`Encoder::inline_id`] for frame `index` of `picture`: its identity
@@ -147,17 +260,7 @@ impl Encoder {
         if let Some(held) = current {
             return Ok(held.id);
         }
-        let pages = (&self.pages, &self.overlays);
-        let driver = (Some(&picture), &self.marks);
-        let frames = Frames::of(placement, images, pages, cell, caps, driver)
-            .ok_or_else(|| no_frames(&picture))?;
-        let last = frames.animation.frames.len() - 1;
-        let index = index.min(last);
-        let built = self.built.get(&(placement.clone(), picture.clone()));
-        let pixels = match built.and_then(|built| built.get(index)) {
-            Some(pixels) => pixels.clone(),
-            None => frames.pixels(index),
-        };
+        let pixels = self.frame_pixels(placement, (&picture, index), images, caps)?;
         let scaled = Scaled::of_frame(
             cells_of_size(placement.size),
             pixels,
@@ -187,7 +290,7 @@ impl Encoder {
         mut out: &mut impl Write,
     ) -> io::Result<()> {
         let (image, placement, images) = (row.image, row.placement, row.images);
-        if caps.playback == Playback::Redraw && !matches!(placement.key, ImageKey::Page { .. }) {
+        if caps.playback == Playback::Redraw {
             self.note_row(&row);
         }
         let Self {
@@ -201,23 +304,29 @@ impl Encoder {
             ref sending,
             ..
         } = *self;
-        let pixels = || match last_scaled {
-            Some((id, pixels)) if *id == image => Ok(Rc::clone(pixels)),
+        let pixels = |wanted: Identity| match last_scaled {
+            Some((id, pixels)) if *id == wanted => Ok(Rc::clone(pixels)),
             // A frame of the picture that plays is never the still's pixels.
-            _ => match (drawn_frames.get(&image).map(Rc::clone))
-                .or_else(|| built_frame(built, placement, image, sending.image_run))
+            _ => match (drawn_frames.get(&wanted).map(Rc::clone))
+                .or_else(|| built_frame(built, placement, wanted, sending.image_run))
             {
                 Some(pixels) => Ok(pixels),
-                None => Scaled::new(
+                // The pixels of the row's own image: the part of a page as
+                // it stands, with its picture stopped.
+                None if wanted == image => Scaled::new(
                     placement,
                     images,
                     (pages, overlays),
                     cell_size(caps),
                     sending.image_run,
                     frame_of(placement, caps),
-                    marks,
+                    &still_marks_of(marks, placement),
                 )
                 .map(|scaled| Rc::new(scaled.pixels)),
+                None => Err(io::Error::new(
+                    io::ErrorKind::NotFound,
+                    format!("no pixels for the image {}", wanted.value()),
+                )),
             },
         };
         let row = Row {
@@ -228,8 +337,23 @@ impl Encoder {
     }
 
     /// Notes the columns and the colour `row` is written with, which the
-    /// adapter prepares the frames' rows with.
+    /// adapter prepares the frames' rows with. For a part of a page, whose
+    /// picture's frames are an inset, only the colour under the cells is
+    /// noted, and only where the adapter draws pixels itself: the inset's
+    /// rows are the picture's own.
     fn note_row(&mut self, row: &Row<'_>) {
+        if matches!(row.placement.key, ImageKey::Page { .. }) {
+            if !self.adapter.holds_images() {
+                match self.part_backgrounds.get_mut(row.placement) {
+                    Some(noted) => *noted = row.background,
+                    None => {
+                        let at = row.placement.clone();
+                        self.part_backgrounds.insert(at, row.background);
+                    }
+                }
+            }
+            return;
+        }
         let rows = match self.written.get_mut(row.placement) {
             Some(rows) => rows,
             None => self.written.entry(row.placement.clone()).or_default(),
