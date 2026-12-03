@@ -195,7 +195,6 @@ fn kinds(effects: &[Effect]) -> Vec<&'static str> {
             Effect::Resend(_) => "resend",
             Effect::Nudge => "nudge",
             Effect::Lose => "lose",
-            Effect::Away => "away",
             Effect::LoseAway => "lose away",
             Effect::Copy(_) => "copy",
             Effect::Animate(_) => "animate",
@@ -2170,28 +2169,13 @@ fn without_tmux_the_focus_goes_and_comes_back_with_nothing_for_the_terminal_laye
         let run = run_redrawing(sixel, now);
         with_pager(30, 5, &mut state, run, now, |pager| {
             step(pager, Msg::Shown(now));
-            let out = kinds(&typed(pager, "\x1b[O", now));
+            typed(pager, "\x1b[O", now);
             assert!(matches!(pager.state.focus, Focus::Out), "{sixel}");
-            assert!(!out.contains(&"away"), "{sixel}: {out:?}");
             let back = kinds(&typed(pager, "\x1b[I", now));
             assert!(matches!(pager.state.focus, Focus::In), "{sixel}");
             assert!(!back.contains(&"lose away"), "{sixel}: {back:?}");
         });
     }
-}
-
-#[test]
-fn under_tmux_each_focus_out_tells_the_terminal_layer_that_the_pane_went() {
-    let now = Instant::now();
-    let mut state = State::new(SearchCase::Smart);
-    let run = run_behind(true, now);
-    with_pager(30, 5, &mut state, run, now, |pager| {
-        step(pager, Msg::Shown(now));
-        // kitty and then tmux: the terminal layer keeps what it noted first.
-        let out = kinds(&typed(pager, "\x1b[O\x1b[O", now));
-        assert_eq!(out.iter().filter(|&&kind| kind == "away").count(), 2);
-        assert!(matches!(pager.state.focus, Focus::Out));
-    });
 }
 
 #[test]
@@ -2207,7 +2191,7 @@ fn under_tmux_the_focus_coming_back_asks_by_what_is_known_of_when_it_went() {
             step(pager, Msg::Shown(now));
             typed(pager, before, now);
             let effects = typed(pager, "\x1b[I", now);
-            let reported = |kind: &&str| ["lose", "away", "lose away"].contains(kind);
+            let reported = |kind: &&str| ["lose", "lose away"].contains(kind);
             let lost = kinds(&effects).into_iter().filter(reported).collect();
             step(pager, Msg::Changed(Vec::new()));
             let built = Vec::new();

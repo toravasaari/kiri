@@ -915,7 +915,7 @@ fn carry(
             terminal.flush()?;
         }
         Effect::Lose => presenter.lost(writer),
-        effect @ (Effect::Away | Effect::LoseAway) => away::carry(effect, pager, writer, presenter),
+        Effect::LoseAway => away::lose(pager, writer, presenter),
         Effect::Copy(text) => {
             clipboard::copy(&text, writer.through_tmux(), terminal)?;
             terminal.flush()?;

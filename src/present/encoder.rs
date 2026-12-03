@@ -1143,15 +1143,10 @@ impl Encoder {
         self.ledger.awaiting(sent.iter().map(|&(id, _)| id));
     }
 
-    /// Tells the encoder that tmux hid the pane: the images not yet
-    /// confirmed, and those sent from now on, may be lost.
-    pub fn went_away(&mut self) {
-        self.ledger.went_away();
-    }
-
-    /// Tells the encoder that tmux shows the pane again: the images it may
-    /// have dropped meanwhile are sent again when they are next shown, as
-    /// [`Encoder::lost`] does for all of them. Whether there were any.
+    /// Tells the encoder that tmux shows the pane again after hiding it: the
+    /// images it may have dropped, those not yet confirmed, are sent again
+    /// when they are next shown, as [`Encoder::lost`] does for all of them.
+    /// Whether there were any.
     pub fn lost_away(&mut self) -> bool {
         self.ledger.lose_away()
     }

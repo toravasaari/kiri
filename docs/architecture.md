@@ -915,10 +915,10 @@ few times at most, as its ledger counts. The pager writes the same
 checks after each frame that sent images, and the terminal's answers
 come among the keys. tmux also drops what goes to a pane it does not show,
 so the ledger keeps which of the images checked kitty has not answered
-for, and which were checked while focus reporting said the pane was gone.
-When the pane comes back, those are sent again as they are next shown,
-and the frame is drawn whole; when nothing was sent meanwhile, nothing is
-written (`src/pager/away.rs`). The state engine decides only when to ask,
+for: those cut when the pane went, and those sent while it was gone.
+When focus reporting says the pane is back, those are sent again as they
+are next shown, and the frame is drawn whole; when kitty answered for
+all, nothing is written (`src/pager/away.rs`). The state engine decides only when to ask,
 and names no image.
 
 Terminals also drop images on their own when they hold too many, with or

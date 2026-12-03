@@ -334,7 +334,6 @@ fn until_the_pane_is_first_shown_every_id_checked_is_lost_when_it_is() {
     assert!(!ledger.holds_sent(id(1)));
     assert!(ledger.holds_sent(id(2)));
     // Nothing waits any more: the next time the pane goes, nothing is lost.
-    ledger.went_away();
     assert!(!ledger.lose_away());
 }
 
@@ -346,10 +345,7 @@ fn the_pane_coming_back_loses_what_was_unconfirmed_when_it_went_and_what_was_che
     }
     assert!(!ledger.lose_away());
     ledger.awaiting([id(1), id(2)]);
-    ledger.went_away();
-    // kitty and then tmux tell the focus went: the second keeps the first.
     ledger.answered(id(2));
-    ledger.went_away();
     ledger.awaiting([id(3)]);
     assert!(ledger.lose_away());
     let sent: Vec<bool> = (1..=4).map(|n| ledger.holds_sent(id(n))).collect();
@@ -368,7 +364,6 @@ fn the_pane_coming_back_after_nothing_was_sent_changes_nothing() {
     // One checked and confirmed before the pane went.
     ledger.awaiting([id(2)]);
     ledger.answered(id(2));
-    ledger.went_away();
     assert!(!ledger.lose_away());
     // Sent, its tries spent, and the image it replaced still waiting.
     assert!(ledger.holds_sent(id(1)));

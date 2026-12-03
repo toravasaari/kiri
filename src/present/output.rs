@@ -793,12 +793,6 @@ impl Writer<'_> {
         }
     }
 
-    /// Notes that tmux hid the pane, which drops the images sent to it
-    /// until it is shown again.
-    pub fn went_away(&mut self) {
-        self.encoder.went_away();
-    }
-
     /// Sends the images tmux may have dropped while the pane was hidden
     /// again as their rows are next written: whether there were any.
     pub fn lost_away(&mut self) -> bool {

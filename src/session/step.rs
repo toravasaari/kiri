@@ -222,9 +222,6 @@ pub(crate) enum Effect {
     /// The terminal lost the images it was sent, as when the reader asked
     /// for them again, as `less` repaints.
     Lose,
-    /// The pane went away: what the terminal has not confirmed, and what is
-    /// sent from now on, may be lost.
-    Away,
     /// The pane is back: the terminal lost what was sent while it was away,
     /// if anything, and the frame is then drawn again.
     LoseAway,
@@ -727,13 +724,11 @@ fn report(pager: &mut Pager, key: Key, effects: &mut Vec<Effect>) -> bool {
             pager.pending.again = true;
         }
         // tmux may drop the images not yet confirmed and those sent while
-        // away, which the terminal layer notes; a second focus-out keeps
-        // what it noted at the first.
+        // away, which the terminal layer keeps until kitty confirms them.
         Key::FocusOut => {
             pager.state.focus = Focus::Out;
             if pager.run.carrier.drops_while_hidden {
                 pager.state.document_mut().animation.away();
-                effects.push(Effect::Away);
             }
         }
         // Without tmux nothing was lost while away: the focus is in.

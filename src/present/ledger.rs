@@ -1,13 +1,12 @@
 //! What the terminal holds of the images kiri sent it, kept from what kiri sends
 //! and from the terminal's answers.
 //!
-//! The answers it reads are `lost`, the pane going and coming back
-//! (`went_away`, `lose_away`) and the checks behind tmux. The `Ledger` records
-//! which image id each placement and frame was sent under, at which cells,
-//! whether it is checked and sent, the ids to delete, the ids sent through
-//! tmux that wait for a check, those checked that kitty has not answered for
-//! and those checked while tmux hid the pane, which are lost when it comes
-//! back, the stills replaced through tmux that wait for the check of the
+//! The answers it reads are `lost`, the pane coming back (`lose_away`) and
+//! the checks behind tmux. The `Ledger` records which image id each
+//! placement and frame was sent under, at which cells, whether it is checked
+//! and sent, the ids to delete, the ids sent through tmux that wait for a
+//! check, those checked that kitty has not answered for, which are lost when
+//! tmux shows the pane again after hiding it, the stills replaced through tmux that wait for the check of the
 //! image that replaced them, the tries to send a lost image again, the bytes
 //! each image counts and when it was last asked for, which the budget reads,
 //! and the bands that tell an image is loading.
@@ -89,13 +88,6 @@ pub(crate) struct Ledger {
     /// for: the focus may go while they are being written, and tmux then
     /// drops the rest of them without a word.
     unconfirmed: Vec<Identity>,
-    /// Whether the pane is known to be shown, so that tmux passes images
-    /// on: not until the terminal first tells, as kiri may start in a pane
-    /// that is not shown.
-    pane_shown: bool,
-    /// The images tmux may have dropped while the pane was not known to be
-    /// shown: those unconfirmed when it went, and those checked since.
-    away: Vec<Identity>,
     /// How many times each image has been sent again for being lost.
     again: HashMap<Identity, u8>,
     /// What the terminal holds for each id, as sent, and when it was last
@@ -258,7 +250,6 @@ impl Ledger {
     /// send again: one it does not hold is sent again at once.
     pub(crate) fn answered(&mut self, id: Identity) -> Vec<Identity> {
         self.unconfirmed.retain(|&unconfirmed| unconfirmed != id);
-        self.away.retain(|&away| away != id);
         let mut due = Vec::new();
         self.replaced.retain(|&(old, by)| {
             if by == id && !due.contains(&old) {
@@ -462,42 +453,27 @@ impl Ledger {
     }
 
     /// Notes that kitty was asked whether it holds the images `ids`: until
-    /// it answers, tmux may have dropped them, and while the pane is not
-    /// known to be shown they are among those sent while it was away.
+    /// it answers, tmux may have dropped them, as it does when it hides the
+    /// pane while they are written and while it is hidden.
     pub(crate) fn awaiting(&mut self, ids: impl IntoIterator<Item = Identity>) {
         for id in ids {
             if !self.unconfirmed.contains(&id) {
                 self.unconfirmed.push(id);
             }
-            if !self.pane_shown && !self.away.contains(&id) {
-                self.away.push(id);
-            }
         }
     }
 
-    /// Notes that the pane went, which tmux does when it hides it: the
-    /// images not yet confirmed may have been cut by that, whether or not
-    /// a frame was drawn after them. A second focus-out, as from kitty and
-    /// then tmux, keeps what the first one had.
-    pub(crate) fn went_away(&mut self) {
-        if self.pane_shown {
-            self.pane_shown = false;
-            self.away = self.unconfirmed.clone();
-        }
-    }
-
-    /// Notes that the pane is shown again: tmux passed no images while it
-    /// was not, so those sent meanwhile are lost, as [`Ledger::lost_some`]
-    /// says, and are no longer waited for; they are noted anew when they
-    /// are sent again. Whether any was lost; nothing changes when none was.
+    /// Notes that tmux shows the pane again after hiding it: the images
+    /// kitty has not confirmed, cut when the pane went or sent while it was
+    /// hidden, are lost, as [`Ledger::lost_some`] says, and are no longer
+    /// waited for; they are noted anew when they are sent again. Whether
+    /// any was lost; nothing changes when none was.
     pub(crate) fn lose_away(&mut self) -> bool {
-        self.pane_shown = true;
-        let away = std::mem::take(&mut self.away);
-        if away.is_empty() {
+        let lost = std::mem::take(&mut self.unconfirmed);
+        if lost.is_empty() {
             return false;
         }
-        self.unconfirmed.retain(|id| !away.contains(id));
-        self.lost_some(&away);
+        self.lost_some(&lost);
         true
     }
 
