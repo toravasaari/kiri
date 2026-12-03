@@ -1023,6 +1023,48 @@ fn the_profile_says_nobody_plays_where_no_image_is_drawn() {
 }
 
 #[test]
+fn doctor_says_the_first_frame_only_where_no_image_is_drawn() {
+    // kitty's graphics without placeholders, as detection makes the profile.
+    let answers = "\x1b[5;1R\x1b[5;1R\x1b[5;1R\x1b_Gi=31;OK\x1b\\\x1b[?62;c";
+    let probe = answers::interpret(answers.as_bytes());
+    let wanted = Wanted {
+        passthrough: Passthrough::Detect,
+        forced_sixel: false,
+        effort: Effort::DEFAULT,
+    };
+    let (caps, sending) = profile(Capabilities::ansi(80), Some(&probe), None, &wanted);
+    let detection = Detection {
+        caps,
+        sending,
+        window: None,
+        answers: None,
+        background: false,
+        tmux: None,
+    };
+    let env = Environment::default();
+    let options = crate::config::Options::default();
+    let choices = crate::config::choose(&options, &env, &Default::default());
+    let facts = crate::doctor::Facts {
+        env: &env,
+        detection: &detection,
+        choices: &choices,
+        theme: &crate::typeset::theme::Theme::default(),
+        config_error: None,
+        theme_error: None,
+        output: crate::doctor::Output::Markdown,
+    };
+    let report = crate::doctor::report(&facts);
+    assert!(
+        report.contains("| Plays animations | the first frame only |"),
+        "{report}"
+    );
+    assert!(
+        report.contains("| Adapter | none: images show their alt text |"),
+        "{report}"
+    );
+}
+
+#[test]
 fn sixel_alone_is_sixel_and_is_drawn_when_a_cell_size_is_known() {
     let caps = caps_from("\x1b[5;1R\x1b[5;1R\x1b[5;1R\x1b[?62;4;22c");
     assert_eq!(caps.graphics.name(), "sixel");

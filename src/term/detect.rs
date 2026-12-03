@@ -327,9 +327,9 @@ pub(crate) fn profile(
         }
     }
     caps.carrier = carrier;
-    // Nobody plays an animation where no image is drawn, nor on a graphics
-    // protocol other than kitty's, whatever the terminal is.
-    if !caps.draws_images() || !matches!(caps.graphics, Graphics::Kitty(_)) {
+    // Nobody plays an animation where no image is drawn. Sixel and no
+    // graphics are set to `None` where the graphics are chosen above.
+    if !caps.draws_images() {
         caps.playback = Playback::None;
     }
     let sending = Sending {
