@@ -225,6 +225,11 @@ pub enum FrameSignal {
 /// The two kinds of traffic to a terminal, which the contract tells apart so
 /// that whoever sends may treat them differently.
 ///
+/// Only the rows of an inline animation are [`Traffic::Frame`], told by
+/// [`Row::traffic`]. Everything sent to a held terminal, every [`Kind`]
+/// included, is a [`Traffic::Still`]: kiri never paces a held stream, and
+/// the frames of a held animation go with their root.
+///
 /// Nothing routes them yet: the encoder sends everything, in order, and drops
 /// no frame. The names are here for what is built on them, such as pacing a
 /// sixel animation by [`FrameSignal`] and dropping the frames that fall behind.
@@ -248,6 +253,7 @@ pub struct Facts {
     /// The shortest time between two frames that the adapter shows as sent,
     /// where it has one: a frame sooner than this is for dropping.
     pub frame_gap: Option<Duration>,
+    /// How an adapter knows a frame is drawn: see [`FrameSignal`].
     pub signal: FrameSignal,
     /// The most cells across and down that an image may cover; `None` for
     /// no limit of the adapter's own.
@@ -372,8 +378,8 @@ pub struct Row<'a> {
 
 impl Row<'_> {
     /// The kind of traffic the row is: a row of frame k of a stream that
-    /// kiri plays by writing rows again is a stream, any other row a still
-    /// image.
+    /// kiri plays by writing rows again is a [`Traffic::Frame`], any other
+    /// row a [`Traffic::Still`]. Only inline rows can be frames.
     pub fn traffic(&self) -> Traffic {
         match self.frame {
             Some(_) => Traffic::Frame,
@@ -444,7 +450,9 @@ pub trait Adapter {
     }
 }
 
-/// What kind of thing an image is sent as.
+/// What kind of thing an image is sent as. Every kind is a
+/// [`Traffic::Still`]: the frames of a held animation go with their root, and
+/// kiri never paces a held stream.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     /// An image with a virtual placement over `cells`, which the cells of
@@ -461,17 +469,6 @@ pub enum Kind {
     Frame { gap: Duration, last: bool },
     /// The pixels alone, to be placed by [`Held::place`].
     Bare,
-}
-
-impl Kind {
-    /// The kind of traffic the send is: a [`Kind::Frame`] is a stream; an
-    /// image, the root of an animation and a bare image must arrive.
-    pub fn traffic(&self) -> Traffic {
-        match self {
-            Kind::Frame { .. } => Traffic::Frame,
-            Kind::Image(_) | Kind::Animated { .. } | Kind::Bare => Traffic::Still,
-        }
-    }
 }
 
 /// What the terminal is to be sent: the pixels of an image, or of a frame.
