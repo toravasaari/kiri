@@ -263,6 +263,12 @@ pub struct Facts {
     pub max_pixels_across: Option<u32>,
     /// Whether the adapter can place an image at a position, as [`Held::place`]
     /// does, instead of having cells point at it.
+    ///
+    /// Nothing reads this yet. It is for a carrier that places images itself
+    /// instead of drawing placeholders, such as zellij (roadmap 5.1.5, G2.7).
+    /// Today `Capabilities::places_bands` is what the code reads, and it says
+    /// no behind tmux, while kitty's adapter says `true` there. The two must
+    /// be brought together when a reader of this field is added.
     pub places: bool,
     /// What the adapter writes in the cells of a row.
     pub drawing: Drawing,

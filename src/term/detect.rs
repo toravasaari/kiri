@@ -316,15 +316,14 @@ pub(crate) fn profile(
     if wanted.forced_sixel {
         caps = forced_sixel(caps, probe);
     }
-    if let Some(pane) = pane {
-        // tmux cannot pass text sizing.
-        caps.text_sizing = false;
-        // Once asked, tmux alone says whether links pass, whether or not
-        // the terminal answered: a variable inherited from outside tmux
-        // does not tell.
-        if wanted.passthrough == Passthrough::Detect {
-            caps.hyperlinks = passes_links(pane);
-        }
+    // The carrier is the one source of what passes: tmux passes no text
+    // sizing, and where none is between, every fact is passed.
+    caps.text_sizing &= carrier.passes_text_sizing;
+    // Once asked, tmux alone says whether links pass, whether or not the
+    // terminal answered: a variable inherited from outside tmux does not
+    // tell. `carrier` is tmux's only when there is a pane.
+    if pane.is_some() && wanted.passthrough == Passthrough::Detect {
+        caps.hyperlinks = carrier.passes_links == Some(true);
     }
     caps.carrier = carrier;
     // Nobody plays an animation where no image is drawn. Sixel and no
@@ -346,9 +345,9 @@ pub(crate) fn profile(
 fn forced_sixel(mut caps: Capabilities, probe: Option<&answers::Probe>) -> Capabilities {
     let mut sixel = SixelGraphics::unknown(None);
     if let Some(probe) = probe {
-        // No Pane is made in this mode, so behind tmux the only name is
-        // tmux's own; the `--doctor` row has always shown it.
-        sixel.terminal = probe.terminal.clone().or_else(|| probe.carrier.clone());
+        // Tmux's name is not the terminal's, and no Pane is made in this
+        // mode to tell the client's name, so the terminal's own is all.
+        sixel.terminal = probe.terminal.clone();
         sixel.max_width = probe.sixel_max_width.unwrap_or(sixel.max_width);
         sixel.registers = probe.sixel_registers.unwrap_or(sixel.registers);
     }
@@ -493,11 +492,6 @@ fn tmux_carrier(pane: &Pane, name: Option<String>) -> Carrier {
         passes_links: pane.hyperlinks,
         ..Carrier::tmux()
     }
-}
-
-/// Whether tmux said it passes OSC 8 links on to the terminal outside.
-fn passes_links(pane: &Pane) -> bool {
-    pane.hyperlinks == Some(true)
 }
 
 /// Whether the user asked for output without colour: `NO_COLOR` set and not
