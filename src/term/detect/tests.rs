@@ -1,5 +1,6 @@
 use super::*;
 use crate::term::testing::{XTERM_407_LIMITS, ghostty_1_1_3, size, with_kitty};
+use crate::typeset::caps::MAX_CELLS;
 use crate::typeset::color::Color;
 
 /// A tmux runner for tests where tmux must not run.

@@ -16,12 +16,13 @@ use super::probe::GraphicsQuery;
 use super::tmux::{self, Run};
 use super::window::{WindowSize, window_size};
 use crate::config::{Environment, Passthrough};
-use crate::present::adapter::Sending;
+use crate::present::adapter::{Adapter as _, Sending};
 use crate::present::answers;
+use crate::present::kitty::adapter::Kitty;
 use crate::present::kitty::query;
 use crate::present::tmux::Pane;
 use crate::typeset::caps::{
-    Capabilities, Carrier, Effort, Graphics, KittyGraphics, MAX_CELLS, Playback, SixelGraphics,
+    Capabilities, Carrier, Effort, Graphics, KittyGraphics, Playback, SixelGraphics,
 };
 use crate::typeset::facts::{self, Fact};
 
@@ -387,7 +388,8 @@ fn with_probe(mut caps: Capabilities, probe: &answers::Probe, carrier: &Carrier)
         })
     };
     caps.graphics = if probe.image_placeholders {
-        kitty(MAX_CELLS)
+        // The most cells an image may cover, as kitty's adapter has them.
+        kitty(Kitty::default().facts().max_cells.unwrap_or(u16::MAX))
     } else if probe.sixel {
         Graphics::Sixel(SixelGraphics {
             terminal: probe.terminal.clone(),
