@@ -222,6 +222,14 @@ pub struct Carrier {
     /// default and the minimum of `input-buffer-size` from 3.6), and it
     /// drops a whole sequence that does not fit it.
     pub drops_past: Option<usize>,
+    /// Whether it drops what is sent to kiri's pane while it does not show
+    /// the pane, as tmux does while another of its windows is shown: focus
+    /// reporting tells when the pane goes and when it comes back.
+    pub drops_while_hidden: bool,
+    /// Whether the size in pixels that the window tells of its cells may be
+    /// the carrier's own guess rather than the terminal's, as tmux's may:
+    /// a new font size is then asked of the terminal itself.
+    pub guesses_cells: bool,
 }
 
 impl Carrier {
@@ -234,6 +242,8 @@ impl Carrier {
             passes_links: None,
             passes_synchronized_output: None,
             drops_past: None,
+            drops_while_hidden: false,
+            guesses_cells: false,
         }
     }
 
@@ -247,6 +257,8 @@ impl Carrier {
             passes_links: None,
             passes_synchronized_output: None,
             drops_past: Some(1024 * 1024),
+            drops_while_hidden: true,
+            guesses_cells: true,
         }
     }
 

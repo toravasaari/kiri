@@ -4,6 +4,8 @@ use std::path::Path;
 use std::time::Duration;
 
 use super::*;
+use crate::present::adapter::Adapter;
+use crate::present::chosen::Chosen;
 use crate::session::document::Changed;
 use crate::session::edition::{Edition, Held};
 use crate::session::files::Files;
@@ -32,15 +34,32 @@ use crate::typeset::style::{Line, Span, Style};
 use crate::typeset::theme::Theme;
 use std::rc::Rc;
 
-/// What a run is like when a test does not say.
+/// What a run is like when a test does not say: kitty's adapter, and
+/// nothing between kiri and the terminal.
 fn run(now: Instant) -> Run {
     Run {
         can_reload: true,
-        tmux: false,
-        sixel: false,
+        adapter: Chosen::for_terminal(&Capabilities::kitty(80)).facts(),
+        carrier: Carrier::none(),
         started: now,
         draws_images: true,
     }
+}
+
+/// [`run`] behind tmux when `tmux`.
+fn run_behind(tmux: bool, now: Instant) -> Run {
+    Run {
+        carrier: Carrier::tmux_if(tmux),
+        ..run(now)
+    }
+}
+
+/// [`run`] on a terminal that may lose what it drew when it draws its
+/// window again, as xterm does sixels, when `redraws`.
+fn run_redrawing(redraws: bool, now: Instant) -> Run {
+    let mut run = run(now);
+    run.adapter.redraws_on_focus = redraws;
+    run
 }
 
 /// Runs `test` on a pager that shows a document of `count` lines in a
@@ -1069,7 +1088,7 @@ fn focus_in_draws_the_screen_anew_for_sixel_alone() {
     let focus_in = |sixel: bool| {
         let mut kinds_of = Vec::new();
         let mut state = State::new(SearchCase::Smart);
-        let run = Run { sixel, ..run(now) };
+        let run = run_redrawing(sixel, now);
         with_pager(5, 10, &mut state, run, now, |pager| {
             kinds_of = kinds(&typed(pager, "\x1b[I", now));
         });
@@ -2123,7 +2142,7 @@ fn a_focus_in_starts_the_rest_time_with_or_without_tmux() {
         let mut state = State::new(SearchCase::Smart);
         // The pane is known to be in view, so under tmux nothing is lost.
         state.focus = Focus::In;
-        let run = Run { tmux, ..run(now) };
+        let run = run_behind(tmux, now);
         with_pager(30, 5, &mut state, run, now, |pager| {
             step(pager, Msg::Shown(now));
             typed(pager, "\x1b[I", now + ms(250));
@@ -2148,7 +2167,7 @@ fn without_tmux_the_focus_goes_and_comes_back_with_nothing_for_the_terminal_laye
     let now = Instant::now();
     for sixel in [false, true] {
         let mut state = State::new(SearchCase::Smart);
-        let run = Run { sixel, ..run(now) };
+        let run = run_redrawing(sixel, now);
         with_pager(30, 5, &mut state, run, now, |pager| {
             step(pager, Msg::Shown(now));
             let out = kinds(&typed(pager, "\x1b[O", now));
@@ -2165,10 +2184,7 @@ fn without_tmux_the_focus_goes_and_comes_back_with_nothing_for_the_terminal_laye
 fn under_tmux_each_focus_out_tells_the_terminal_layer_that_the_pane_went() {
     let now = Instant::now();
     let mut state = State::new(SearchCase::Smart);
-    let run = Run {
-        tmux: true,
-        ..run(now)
-    };
+    let run = run_behind(true, now);
     with_pager(30, 5, &mut state, run, now, |pager| {
         step(pager, Msg::Shown(now));
         // kitty and then tmux: the terminal layer keeps what it noted first.
@@ -2181,16 +2197,13 @@ fn under_tmux_each_focus_out_tells_the_terminal_layer_that_the_pane_went() {
 #[test]
 fn under_tmux_the_focus_coming_back_asks_by_what_is_known_of_when_it_went() {
     let now = Instant::now();
-    let run = Run {
-        tmux: true,
-        ..run(now)
-    };
+    let run = run_behind(true, now);
     // The keys the focus-in gives, and whether the frame is drawn again
     // whatever the terminal layer finds, after `before`.
     let back = |before: &str| {
         let mut state = State::new(SearchCase::Smart);
         let mut seen = (Vec::new(), false);
-        with_pager(30, 5, &mut state, run, now, |pager| {
+        with_pager(30, 5, &mut state, run.clone(), now, |pager| {
             step(pager, Msg::Shown(now));
             typed(pager, before, now);
             let effects = typed(pager, "\x1b[I", now);

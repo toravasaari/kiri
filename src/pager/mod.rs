@@ -363,7 +363,7 @@ impl<T: Terminal> Driver<'_, '_, '_, T> {
                 None => self.state.lay_out(&frame_layout),
                 Some(_) => self.state.extended((laid.map(), laid.lines())),
             }
-            let mut pager = Pager::new(&mut self.state, &mut frame_layout, run, cells, now);
+            let mut pager = Pager::new(&mut self.state, &mut frame_layout, run.clone(), cells, now);
             let ended = show(
                 &mut pager,
                 (&mut writer, &mut self.tools.presenter),
@@ -437,8 +437,8 @@ fn rows_of(caps: &Capabilities) -> (bool, usize) {
 fn run_of(writer: &Writer, can_reload: bool, started: Instant, inputs: &Inputs) -> Run {
     Run {
         can_reload,
-        tmux: writer.through_tmux(),
-        sixel: writer.facts().redraws_on_focus,
+        adapter: writer.facts(),
+        carrier: inputs.caps.carrier.clone(),
         started,
         draws_images: inputs.caps.draws_images(),
     }

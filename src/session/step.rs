@@ -20,7 +20,7 @@
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use crate::present::adapter::Identity;
+use crate::present::adapter::{Facts, Identity};
 use crate::present::encoder::Command;
 use crate::present::keys::Key;
 use crate::session::animation;
@@ -32,6 +32,7 @@ use crate::session::settings::Checked;
 use crate::session::settings_change;
 use crate::session::sources::{Looked, Watched};
 use crate::session::state::{FRAME, Focus, POLL, State, Told};
+use crate::typeset::caps::Carrier;
 use crate::typeset::color::Color;
 use crate::typeset::compare::Comparison;
 use crate::typeset::diagnostic::{Code, Diagnostic};
@@ -40,18 +41,19 @@ use crate::typeset::model::Hashes;
 
 /// What the pager knows of the run that does not change while it shows a
 /// document.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub(crate) struct Run {
     /// Whether there is a source to read the document again from, for `r`
     /// and for following.
     pub(crate) can_reload: bool,
-    /// Whether the terminal is reached through tmux, which drops images
-    /// while its pane is not shown.
-    pub(crate) tmux: bool,
-    /// Whether the terminal may lose the images it drew when it draws its
-    /// window again, as xterm does sixels: the adapter's
-    /// `redraws_on_focus`.
-    pub(crate) sixel: bool,
+    /// What the terminal's adapter does, of which the step reads whether
+    /// the terminal may lose the images it drew when it draws its window
+    /// again, as xterm does sixels (`redraws_on_focus`).
+    pub(crate) adapter: Facts,
+    /// What sits between kiri and the terminal, of which the step reads
+    /// whether it drops images while kiri's pane is not shown and whether
+    /// the window's cells may be its guess, as tmux does both.
+    pub(crate) carrier: Carrier,
     /// When the pager started, from when the bands below the images that
     /// load move.
     pub(crate) started: Instant,
@@ -600,7 +602,7 @@ fn window(pager: &mut Pager, resized: Option<Resized>, bands: bool) -> Vec<Effec
         // always tell: it tells none, or inside tmux it may tell tmux's
         // guess. The terminal's answer comes among the keys; until then
         // the cells known are used.
-        if resized.known && (pager.run.tmux || !resized.tells_cells) {
+        if resized.known && (pager.run.carrier.guesses_cells || !resized.tells_cells) {
             effects.push(Effect::AskCells);
         }
         effects.push(Effect::Relayout { reuse: false });
@@ -698,7 +700,7 @@ fn report(pager: &mut Pager, key: Key, effects: &mut Vec<Effect>) -> bool {
     match key {
         // tmux passed no images while the pane was not shown: those sent
         // since the focus went, or any when it is not known when that was.
-        Key::FocusIn if pager.run.tmux => {
+        Key::FocusIn if pager.run.carrier.drops_while_hidden => {
             // kitty paused what played while the pane was hidden: it is
             // stopped on its first frame, not started again.
             pager.state.document_mut().animation.back();
@@ -719,7 +721,7 @@ fn report(pager: &mut Pager, key: Key, effects: &mut Vec<Effect>) -> bool {
         // xterm keeps only some of the sixels it drew when it redraws its
         // own window, as after it was minimised, and may report the focus
         // after that: the whole screen is drawn again.
-        Key::FocusIn if pager.run.sixel => {
+        Key::FocusIn if pager.run.adapter.redraws_on_focus => {
             pager.state.focus = Focus::In;
             effects.push(Effect::Lose);
             pager.pending.again = true;
@@ -729,7 +731,7 @@ fn report(pager: &mut Pager, key: Key, effects: &mut Vec<Effect>) -> bool {
         // what it noted at the first.
         Key::FocusOut => {
             pager.state.focus = Focus::Out;
-            if pager.run.tmux {
+            if pager.run.carrier.drops_while_hidden {
                 pager.state.document_mut().animation.away();
                 effects.push(Effect::Away);
             }
