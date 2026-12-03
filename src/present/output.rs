@@ -842,15 +842,14 @@ impl Writer<'_> {
         (self.encoder).send_again(id, self.images, self.caps, out)
     }
 
-    /// Notes that kitty answered it holds image `id`: its tries to send it
-    /// again for being lost start anew.
-    pub fn held_by_terminal(&mut self, id: Identity) {
-        self.encoder.held_by_terminal(id);
-    }
-
-    /// Deletes the images that image `id` replaced, as kitty answered
-    /// the check of `id`.
-    pub fn answered(&mut self, id: Identity, out: &mut impl Write) -> io::Result<()> {
+    /// Takes kitty's answer to the check of image `id`, that it holds it
+    /// if `held`: one it holds starts its tries to send it again for being
+    /// lost anew, so that three failures in a row are the cap, and the
+    /// images that `id` replaced are deleted.
+    pub fn answered(&mut self, id: Identity, held: bool, out: &mut impl Write) -> io::Result<()> {
+        if held {
+            self.encoder.held_by_terminal(id);
+        }
         if !self.holds_images() {
             return Ok(());
         }
