@@ -2,6 +2,7 @@
 //! ended, and what stays alone when only one of them changes.
 
 use super::*;
+use crate::present::adapter::Sending;
 use crate::present::encoder::Encoder;
 use crate::present::output::Page;
 use crate::typeset::caps::Capabilities;
@@ -61,7 +62,7 @@ fn heading(text: &str) -> Line {
 /// presenter. A frame is a list of `(area, lines)`.
 fn presented(caps: &Capabilities, page: Page, frames: &[&[(Area, &[Line])]]) -> Vec<String> {
     let images = Images::new();
-    let mut encoder = Encoder::new();
+    let mut encoder = Encoder::with(Sending::default(), caps);
     let mut writer = Writer::new(&images, caps, page, &mut encoder);
     let mut presenter = Presenter::default();
     frames
@@ -300,7 +301,7 @@ fn a_bar_over_an_area_is_in_the_rows_of_that_area() {
     };
     let images = Images::new();
     let caps = kitty();
-    let mut encoder = Encoder::new();
+    let mut encoder = Encoder::with(Sending::default(), &caps);
     let mut writer = Writer::new(&images, &caps, Page::default(), &mut encoder);
     let mut presenter = Presenter::default();
     let mut write = |bar_row| {
@@ -327,7 +328,7 @@ type Bars<'a> = &'a [(usize, usize, &'a str)];
 
 fn presented_with_bars(caps: &Capabilities, frames: &[(Areas<'_>, Bars<'_>)]) -> Vec<String> {
     let images = Images::new();
-    let mut encoder = Encoder::new();
+    let mut encoder = Encoder::with(Sending::default(), caps);
     let mut writer = Writer::new(&images, caps, Page::default(), &mut encoder);
     let mut presenter = Presenter::default();
     frames
@@ -444,7 +445,7 @@ fn a_sixel_row_is_ended_at_the_windows_width_not_at_the_capabilities_width() {
     ));
     let lines = [Line::image(placement, 0)];
     let caps = Capabilities::sixel(20);
-    let mut encoder = Encoder::new();
+    let mut encoder = Encoder::with(Sending::default(), &caps);
     let mut writer = Writer::new(&images, &caps, page(), &mut encoder);
     let scene = Scene {
         window: WINDOW,

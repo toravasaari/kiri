@@ -100,10 +100,10 @@ pub fn render_image_on(
 ) -> io::Result<(Encoder, Images)> {
     let mut images = Images::new();
     if !caps.draws_images() {
-        return Ok((Encoder::with(*sending), images));
+        return Ok((Encoder::with(*sending, caps), images));
     }
     let Some(size) = size::on_its_own(&image, caps, 1) else {
-        return Ok((Encoder::with(*sending), images));
+        return Ok((Encoder::with(*sending, caps), images));
     };
     let key = ImageKey::from("");
     let lines = layout::image_rows(size::Placement::block(

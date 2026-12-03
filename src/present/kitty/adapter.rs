@@ -16,8 +16,8 @@ use std::time::Duration;
 use image::RgbaImage;
 
 use crate::present::adapter::{
-    Adapter, Answer, Cells, Facts, FrameSignal, Held, Identity, Kind, Model, Outgoing, Placing,
-    Play, Replaced, Row,
+    Adapter, Answer, Cells, Drawing, Facts, FrameSignal, Held, Identity, Kind, Model, Outgoing,
+    Placing, Play, Row,
 };
 use crate::present::kitty::graphics::{self, Form, LinkRun, Pixels};
 use crate::present::kitty::query;
@@ -34,9 +34,6 @@ pub struct Kitty {
     /// Whether the terminal takes a placeholder's place in the image from
     /// the cell on its left, so that a row names it on its first cell only.
     short: bool,
-    /// Whether a carrier, tmux, draws the cells of a frame only after it
-    /// has passed a delete on, so that a replaced image goes later.
-    late_delete: bool,
     playback: Playback,
     /// The image whose root was sent with frames to follow, and how long
     /// its first frame stays: kitty takes that once the frames are in.
@@ -45,7 +42,7 @@ pub struct Kitty {
 
 impl Kitty {
     /// The adapter for a terminal with `caps`: its name tells the form of
-    /// the placeholders, and its carrier when a replaced image goes.
+    /// the placeholders, and its graphics who plays an animation.
     pub fn new(caps: &Capabilities) -> Self {
         let terminal = match &caps.graphics {
             Graphics::Kitty(kitty) => kitty.terminal.as_deref(),
@@ -53,7 +50,6 @@ impl Kitty {
         };
         Self {
             short: query::infers_positions(terminal),
-            late_delete: caps.carrier.wraps_graphics,
             playback: caps.playback(),
             first_gap: None,
         }
@@ -80,6 +76,10 @@ impl Adapter for Kitty {
             max_cells: Some(graphics::MAX_CELLS),
             max_pixels_across: None,
             places: true,
+            drawing: Drawing::Characters,
+            scrolls_on_last_row: false,
+            draws_by_row: false,
+            redraws_on_focus: false,
         }
     }
 
@@ -148,22 +148,6 @@ impl Held for Kitty {
             }
             Kind::Bare => graphics::transmit_only(&mut out, id, &sent, effort),
         }
-    }
-
-    /// Deletes `old` and sends `new`, or through tmux sends `new` alone.
-    fn replace(
-        &mut self,
-        old: Identity,
-        new: &Outgoing<'_>,
-        out: &mut dyn Write,
-    ) -> io::Result<Replaced> {
-        if self.late_delete {
-            self.send(new, out)?;
-            return Ok(Replaced::OnceAnswered);
-        }
-        self.delete(old, out)?;
-        self.send(new, out)?;
-        Ok(Replaced::Gone)
     }
 
     fn delete(&mut self, image: Identity, mut out: &mut dyn Write) -> io::Result<()> {

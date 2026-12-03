@@ -2,7 +2,6 @@ use std::rc::Rc;
 
 use super::*;
 use crate::present::adapter::Inset;
-use crate::typeset::caps::Carrier;
 use crate::typeset::caps::KittyGraphics;
 use crate::typeset::images::size::{Placement, Shows, Size};
 use crate::typeset::images::{ImageKey, Images};
@@ -72,6 +71,10 @@ fn kitty_holds_images_answers_checks_places_and_has_a_placeholder_for_each_cell(
     assert_eq!(facts.max_cells, Some(graphics::DIACRITICS.len() as u16));
     assert!(facts.places);
     assert!(kitty.holds_images() && kitty.held().is_some());
+    // Its placeholders are characters, which tell kitty to draw the image
+    // under them; nothing of sixel's ways is kitty's.
+    assert_eq!(facts.drawing, Drawing::Characters);
+    assert!(!facts.scrolls_on_last_row && !facts.draws_by_row && !facts.redraws_on_focus);
 }
 
 #[test]
@@ -140,6 +143,9 @@ fn placeholders_are_short_where_the_terminal_infers_positions_unless_the_row_is_
         links: &[],
         inset: None,
         whole,
+        last: false,
+        cell: (10, 20),
+        pixels: None,
     };
     let written =
         |caps: &Capabilities, whole| bytes(|out| Kitty::new(caps).write_row(&row(whole), out));
@@ -172,6 +178,9 @@ fn a_row_with_an_inset_is_the_part_the_inset_and_the_part_each_with_its_links() 
         links: &links,
         inset: Some(&inset),
         whole: true,
+        last: false,
+        cell: (10, 20),
+        pixels: None,
     };
     let mut kitty = Kitty::default();
     // The inset is not on the first row: the part alone, with its link.
@@ -190,30 +199,6 @@ fn a_row_with_an_inset_is_the_part_the_inset_and_the_part_each_with_its_links() 
         graphics::write_row_linked(out, IMAGE, 1, 4..6, &[], Form::Whole)
     });
     assert_eq!(bytes(|out| kitty.write_row(&row(1), out)), expected);
-}
-
-#[test]
-fn through_tmux_a_replaced_image_goes_once_the_check_is_answered() {
-    let red = RgbaImage::from_pixel(20, 20, image::Rgba([255, 0, 0, 255]));
-    let new = outgoing(&red, Kind::Image(cells(2, 1)));
-    let sent = bytes(|out| Kitty::default().send(&new, out));
-    let mut direct = Kitty::new(&Capabilities::kitty(80));
-    let mut out = Vec::new();
-    assert_eq!(
-        direct.replace(OTHER, &new, &mut out).unwrap(),
-        Replaced::Gone
-    );
-    let deleted = bytes(|out| graphics::delete(out, OTHER));
-    assert_eq!(out, [deleted, sent.clone()].concat());
-    let tmux = Capabilities {
-        carrier: Carrier::tmux(),
-        ..Capabilities::kitty(80)
-    };
-    let mut through = Kitty::new(&tmux);
-    let mut out = Vec::new();
-    let replaced = through.replace(OTHER, &new, &mut out).unwrap();
-    assert_eq!(replaced, Replaced::OnceAnswered);
-    assert_eq!(out, sent);
 }
 
 #[test]

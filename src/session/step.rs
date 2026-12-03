@@ -48,8 +48,9 @@ pub(crate) struct Run {
     /// Whether the terminal is reached through tmux, which drops images
     /// while its pane is not shown.
     pub(crate) tmux: bool,
-    /// Whether images are sixels, which a terminal may lose when it draws
-    /// its window again.
+    /// Whether the terminal may lose the images it drew when it draws its
+    /// window again, as xterm does sixels: the adapter's
+    /// `redraws_on_focus`.
     pub(crate) sixel: bool,
     /// When the pager started, from when the bands below the images that
     /// load move.

@@ -438,7 +438,7 @@ fn run_of(writer: &Writer, can_reload: bool, started: Instant, inputs: &Inputs) 
     Run {
         can_reload,
         tmux: writer.through_tmux(),
-        sixel: writer.draws_sixel(),
+        sixel: writer.facts().redraws_on_focus,
         started,
         draws_images: inputs.caps.draws_images(),
     }
@@ -481,9 +481,8 @@ impl<T: Terminal> Tools<'_, '_, '_, T> {
                         // The caller waits for the programs, once the
                         // screen is left.
                         self.source.loads.halt();
-                        self.presenter.close(self.terminal)?;
-                        self.encoder
-                            .close(self.terminal, self.inputs.caps.holds_images())?;
+                        self.presenter.close(&mut self.encoder, self.terminal)?;
+                        self.encoder.close(self.terminal)?;
                         self.terminal.flush()?;
                         closed.quit = true;
                         return Ok(closed);

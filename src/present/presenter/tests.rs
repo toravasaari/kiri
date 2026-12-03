@@ -1,4 +1,5 @@
 use super::*;
+use crate::present::adapter::Sending;
 use crate::present::encoder::Encoder;
 use crate::present::output::Page;
 use crate::present::scene::Area;
@@ -36,7 +37,7 @@ fn presented(caps: &Capabilities, frames: &[&[Line]]) -> Vec<String> {
 /// As [`presented`], by `presenter`.
 fn presented_by(mut presenter: Presenter, caps: &Capabilities, frames: &[&[Line]]) -> Vec<String> {
     let images = Images::new();
-    let mut encoder = Encoder::new();
+    let mut encoder = Encoder::with(Sending::default(), caps);
     let mut writer = Writer::new(&images, caps, Page::default(), &mut encoder);
     let rows = frames.iter().map(|lines| lines.len()).max().unwrap_or(0);
     frames
@@ -119,7 +120,7 @@ fn sent_frames_with(scroll: bool, frames: &[Vec<Option<usize>>]) -> Vec<String> 
     if let Graphics::Kitty(kitty) = &mut caps.graphics {
         kitty.terminal = Some("kitty(0.48.2)".into());
     }
-    let mut encoder = Encoder::new();
+    let mut encoder = Encoder::with(Sending::default(), &caps);
     let mut writer = Writer::new(&images, &caps, Page::default(), &mut encoder);
     let mut presenter = Presenter::scrolling(scroll);
     let rows = frames.iter().map(|lines| lines.len()).max().unwrap_or(0);
@@ -243,7 +244,7 @@ fn image_frames(bars: &[bool]) -> Vec<String> {
     if let Graphics::Kitty(kitty) = &mut caps.graphics {
         kitty.terminal = Some("kitty(0.48.2)".into());
     }
-    let mut encoder = Encoder::new();
+    let mut encoder = Encoder::with(Sending::default(), &caps);
     let mut writer = Writer::new(&images, &caps, Page::default(), &mut encoder);
     let mut presenter = Presenter::default();
     let spans = [Span::new("x", Style::default())];
@@ -311,7 +312,7 @@ fn a_row_that_is_the_same_is_left_alone_on_sixel() {
 /// lines.
 fn shaded(caps: &Capabilities, window: (u16, u16), frames: &[&[Area]]) -> Vec<String> {
     let images = Images::new();
-    let mut encoder = Encoder::new();
+    let mut encoder = Encoder::with(Sending::default(), caps);
     let mut writer = Writer::new(&images, caps, Page::default(), &mut encoder);
     let mut presenter = Presenter::default();
     let lines = [text("one"), text("two"), text("three")];
@@ -408,7 +409,7 @@ fn a_shade_that_goes_is_deleted_and_nothing_is_placed() {
 fn a_shade_that_goes_in_a_frame_that_clears_the_screen_is_deleted_too() {
     let kitty = with_cells(Capabilities::kitty(20));
     let images = Images::new();
-    let mut encoder = Encoder::new();
+    let mut encoder = Encoder::with(Sending::default(), &kitty);
     let mut writer = Writer::new(&images, &kitty, Page::default(), &mut encoder);
     let mut presenter = Presenter::default();
     let lines = [text("one")];
@@ -436,12 +437,11 @@ fn a_shade_that_goes_in_a_frame_that_clears_the_screen_is_deleted_too() {
 fn closing_the_presenter_deletes_a_shade_that_was_sent_and_only_then() {
     let kitty = with_cells(Capabilities::kitty(20));
     let images = Images::new();
-    let mut encoder = Encoder::new();
-    let mut writer = Writer::new(&images, &kitty, Page::default(), &mut encoder);
+    let mut encoder = Encoder::with(Sending::default(), &kitty);
     let mut presenter = Presenter::default();
     let delete = format!("a=d,d=I,i={},q=2", shade_id());
     let mut none = Vec::new();
-    presenter.close(&mut none).unwrap();
+    presenter.close(&mut encoder, &mut none).unwrap();
     assert!(none.is_empty(), "nothing was sent");
     let lines = [text("one")];
     let scene = Scene {
@@ -455,14 +455,15 @@ fn closing_the_presenter_deletes_a_shade_that_was_sent_and_only_then() {
             Surface::Shade { areas: &AREAS },
         ],
     };
+    let mut writer = Writer::new(&images, &kitty, Page::default(), &mut encoder);
     presenter
         .present(&scene, &mut writer, &mut Vec::new())
         .unwrap();
     let mut out = Vec::new();
-    presenter.close(&mut out).unwrap();
+    presenter.close(&mut encoder, &mut out).unwrap();
     assert_eq!(String::from_utf8(out).unwrap().matches(&delete).count(), 1);
     let mut again = Vec::new();
-    presenter.close(&mut again).unwrap();
+    presenter.close(&mut encoder, &mut again).unwrap();
     assert!(again.is_empty());
 }
 
@@ -470,7 +471,7 @@ fn closing_the_presenter_deletes_a_shade_that_was_sent_and_only_then() {
 fn a_window_that_changes_has_its_shade_placed_again() {
     let kitty = with_cells(Capabilities::kitty(20));
     let images = Images::new();
-    let mut encoder = Encoder::new();
+    let mut encoder = Encoder::with(Sending::default(), &kitty);
     let mut writer = Writer::new(&images, &kitty, Page::default(), &mut encoder);
     let mut presenter = Presenter::default();
     let lines = [text("one")];
@@ -538,7 +539,7 @@ fn scrolled(scroll: bool, shots: &[Shot<'_>]) -> Vec<String> {
 fn scrolled_on(page: Page, scroll: bool, shots: &[Shot<'_>]) -> Vec<String> {
     let caps = Capabilities::sixel(20);
     let images = Images::new();
-    let mut encoder = Encoder::new();
+    let mut encoder = Encoder::with(Sending::default(), &caps);
     let mut writer = Writer::new(&images, &caps, page, &mut encoder);
     let mut presenter = Presenter::scrolling(scroll);
     let rows = shots.iter().map(|s| s.lines.len()).max().unwrap_or(0);
@@ -712,7 +713,7 @@ fn a_panel_over_the_document_is_written_after_a_scroll() {
     let (old, new) = (numbered(0..8), numbered(1..9));
     let caps = Capabilities::sixel(20);
     let images = Images::new();
-    let mut encoder = Encoder::new();
+    let mut encoder = Encoder::with(Sending::default(), &caps);
     let mut writer = Writer::new(&images, &caps, Page::default(), &mut encoder);
     let mut presenter = Presenter::scrolling(true);
     let panel = [Span::new("panel", Style::default())];
@@ -752,7 +753,7 @@ fn a_panel_over_the_document_is_written_after_a_scroll() {
 fn a_frame_drawn_whole_does_not_scroll() {
     let kitty = with_cells(Capabilities::kitty(20));
     let images = Images::new();
-    let mut encoder = Encoder::new();
+    let mut encoder = Encoder::with(Sending::default(), &kitty);
     let mut writer = Writer::new(&images, &kitty, Page::default(), &mut encoder);
     let mut presenter = Presenter::scrolling(true);
     let (old, new) = (numbered(0..8), numbered(1..9));
@@ -785,7 +786,7 @@ fn a_frame_beside_a_contents_bar_does_not_scroll_the_terminal() {
     let bar: Vec<Line> = (0..8).map(|n| text(&format!("h{n}"))).collect();
     let frames = |side: bool| {
         let images = Images::new();
-        let mut encoder = Encoder::new();
+        let mut encoder = Encoder::with(Sending::default(), &caps);
         let mut writer = Writer::new(&images, &caps, Page::default(), &mut encoder);
         let mut presenter = Presenter::scrolling(true);
         let areas = match side {

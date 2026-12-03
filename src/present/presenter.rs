@@ -15,8 +15,8 @@
 use std::io::{self, Write};
 use std::ops::Range;
 
-use crate::present::adapter::{Held as _, Identity};
-use crate::present::kitty::adapter::Kitty;
+use crate::present::adapter::Identity;
+use crate::present::encoder::Encoder;
 use crate::present::output::{self, Canvas, Edge, Writer};
 use crate::present::scene::{Area, Flat, Scene, Surface, flatten};
 use crate::typeset::style::Line;
@@ -42,9 +42,6 @@ pub struct Presenter {
     hint: Option<isize>,
     /// The line at the top of the view in the last frame, for `view_at`.
     top: Option<usize>,
-    /// What places the shade and deletes it, also as the pager quits, when
-    /// there is no writer: kitty's adapter, the one that places images.
-    placing: Kitty,
 }
 
 /// The screen as the last frame left it: the window, the canvas it was
@@ -301,10 +298,11 @@ impl Presenter {
                 }
                 let old = moved.as_deref().unwrap_or(&shown.rows);
                 let dirty = dirty_areas(&flat, old, &rendered.written, &rendered.sent);
-                // Row by row where no scaled text overlaps the rows: a
-                // sixel is a row of its own, and the terminal then shows each
-                // row anew as soon as it is written.
-                let by_row = writer.draws_sixel() && !flat.rows().any(|(_, _, row)| row.scaled);
+                // Row by row where no scaled text overlaps the rows, on a
+                // terminal that shows each row anew as soon as it is
+                // written: a sixel is a row of its own.
+                let by_row =
+                    writer.facts().draws_by_row && !flat.rows().any(|(_, _, row)| row.scaled);
                 write_changed(&rendered, &places, &dirty, by_row, writer, out)?;
             }
         }
@@ -318,23 +316,25 @@ impl Presenter {
         output::end_update(out)
     }
 
-    /// The pager quits: the shade's image, which the encoder knows
-    /// nothing of, is deleted from the terminal if it was sent.
-    pub fn close(&mut self, out: &mut impl Write) -> io::Result<()> {
+    /// The pager quits: the shade's image, which the encoder's ledger
+    /// knows nothing of, is deleted from the terminal through the
+    /// `encoder`'s adapter if it was sent.
+    pub fn close(&mut self, encoder: &mut Encoder, out: &mut impl Write) -> io::Result<()> {
         self.shaded.clear();
         if std::mem::take(&mut self.shade_sent) {
-            self.placing.delete_shade(out)?;
+            encoder.held_part()?.delete_shade(out)?;
         }
         Ok(())
     }
 
     /// Takes the shade away and places it anew where the scene's differs
     /// from the screen's. A clear, `cleared`, took the placements away
-    /// already. Only where the terminal places images, as the bands are.
+    /// already. Only where the terminal places images, as the bands are,
+    /// through the writer's adapter.
     fn shade(
         &mut self,
         scene: &Scene<'_>,
-        writer: &Writer<'_>,
+        writer: &mut Writer<'_>,
         out: &mut impl Write,
         cleared: bool,
     ) -> io::Result<()> {
@@ -353,7 +353,7 @@ impl Presenter {
         if wanted.is_empty() {
             self.shaded.clear();
             if std::mem::take(&mut self.shade_sent) {
-                self.placing.delete_shade(out)?;
+                writer.held_part()?.delete_shade(out)?;
             }
             return Ok(());
         }
@@ -362,14 +362,16 @@ impl Presenter {
         }
         // The image goes with its placements, and is sent anew with the
         // new ones: it is a pixel.
+        let effort = writer.effort();
+        let held = writer.held_part()?;
         if std::mem::take(&mut self.shade_sent) {
-            self.placing.delete_shade(out)?;
+            held.delete_shade(out)?;
         }
-        (self.placing).send_shade(SHADE_ALPHA, writer.effort(), out)?;
+        held.send_shade(SHADE_ALPHA, effort, out)?;
         self.shade_sent = true;
         for (number, area) in (1..).zip(&wanted) {
             output::move_to(area.row, area.column, out)?;
-            (self.placing).place_shade(number, (area.columns, area.rows), out)?;
+            held.place_shade(number, (area.columns, area.rows), out)?;
         }
         self.shaded = wanted;
         Ok(())

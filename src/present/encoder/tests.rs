@@ -243,7 +243,7 @@ fn in_state(name: &str, state: State) -> HashMap<ImageKey, State> {
 fn sent_animation(playback: Playback) -> (Encoder, Identity, Vec<u8>) {
     let mut images = Images::new();
     images.insert("a.gif", Ok(animated([100, 200, 300], Plays::Forever)));
-    let mut encoder = Encoder::with(playing(playback));
+    let mut encoder = Encoder::with(playing(playback), &caps());
     encoder.show_marks(in_state("a.gif", State::Playing));
     let mut out = Vec::new();
     let id = encoder
@@ -282,7 +282,7 @@ fn what_kiri_plays_is_sent_a_frame_at_a_time_each_under_an_id_of_its_own() {
     let mut images = Images::new();
     images.insert("a.gif", Ok(animated([100, 200, 300], Plays::Forever)));
     let placement = placed("a.gif", 2, 1, Shows::Image);
-    let mut encoder = Encoder::with(playing(Playback::Redraw));
+    let mut encoder = Encoder::with(playing(Playback::Redraw), &caps());
     encoder.show_marks(in_state("a.gif", State::Playing));
     let mut ids = Vec::new();
     let mut out = Vec::new();
@@ -315,7 +315,7 @@ fn a_frame_sent_has_the_still_with_its_pixels_sent_too() {
     images.insert("b.png", Ok(Source::Raster(red)));
     let frame = placed("a.gif", 2, 1, Shows::Image);
     let still = placed("b.png", 2, 1, Shows::Image);
-    let mut encoder = Encoder::with(playing(Playback::Redraw));
+    let mut encoder = Encoder::with(playing(Playback::Redraw), &caps());
     encoder.show_marks(in_state("a.gif", State::Playing));
     encoder.show_frames(HashMap::from([(ImageKey::from("a.gif"), 0)]));
     let mut out = Vec::new();
@@ -335,7 +335,7 @@ fn frames_that_the_terminal_plays_are_not_sent_one_at_a_time() {
     let mut images = Images::new();
     images.insert("a.gif", Ok(animated([100, 200, 300], Plays::Forever)));
     let placement = placed("a.gif", 2, 1, Shows::Image);
-    let mut encoder = Encoder::with(playing(Playback::Terminal));
+    let mut encoder = Encoder::with(playing(Playback::Terminal), &caps());
     encoder.show_marks(in_state("a.gif", State::Playing));
     encoder.show_frames(HashMap::from([(ImageKey::from("a.gif"), 1)]));
     let mut out = Vec::new();
@@ -361,7 +361,7 @@ fn animations_that_differ_after_the_first_frame_get_ids_of_their_own() {
     let mut images = Images::new();
     images.insert("green.gif", Ok(two([0, 255, 0, 255])));
     images.insert("blue.gif", Ok(two([0, 0, 255, 255])));
-    let mut encoder = Encoder::with(playing(Playback::Terminal));
+    let mut encoder = Encoder::with(playing(Playback::Terminal), &caps());
     let mut marks = in_state("green.gif", State::Playing);
     marks.extend(in_state("blue.gif", State::Playing));
     encoder.show_marks(marks);
@@ -409,7 +409,7 @@ fn a_stopped_animation_is_one_still_image_and_its_frames_are_sent_when_it_plays(
     let mut images = Images::new();
     images.insert("a.gif", Ok(animated([100, 200, 300], Plays::Forever)));
     let placement = placed("a.gif", 2, 1, Shows::Image);
-    let mut encoder = Encoder::with(playing(Playback::Terminal));
+    let mut encoder = Encoder::with(playing(Playback::Terminal), &caps());
     encoder.show_marks(in_state("a.gif", State::Stopped));
     let mut out = Vec::new();
     let still = encoder.id(&placement, &images, &caps(), &mut out).unwrap();
@@ -435,7 +435,7 @@ fn an_animation_that_has_ended_is_a_still_image_of_its_last_frame() {
     let mut images = Images::new();
     images.insert("a.gif", Ok(animated([100, 200, 300], Plays::Forever)));
     let placement = placed("a.gif", 2, 1, Shows::Image);
-    let mut encoder = Encoder::with(playing(Playback::Terminal));
+    let mut encoder = Encoder::with(playing(Playback::Terminal), &caps());
     let mut id = |state| {
         encoder.show_marks(in_state("a.gif", state));
         encoder
@@ -985,7 +985,7 @@ fn an_animation_with_a_translucent_first_frame_goes_as_four_bytes_a_pixel() {
             over_budget: false,
         }))),
     );
-    let mut encoder = Encoder::with(playing(Playback::Terminal));
+    let mut encoder = Encoder::with(playing(Playback::Terminal), &caps());
     encoder.show_marks(in_state("a.gif", State::Playing));
     let mut out = Vec::new();
     let placement = placed("a.gif", 2, 1, Shows::Image);
@@ -1040,7 +1040,7 @@ fn what_is_sent_is_compressed_at_the_level_the_sending_half_says() {
     let placement = placed("g.png", 20, 2, Shows::Image);
     let sent = |sending: Sending| {
         let mut out = Vec::new();
-        let id = Encoder::with(sending).id(&placement, &images, &caps(), &mut out);
+        let id = Encoder::with(sending, &caps()).id(&placement, &images, &caps(), &mut out);
         id.unwrap();
         out.len()
     };
@@ -1281,7 +1281,7 @@ fn the_frames_kiri_plays_in_view_are_not_let_go_while_it_plays() {
     let line = Line::image(Rc::clone(&placement), 0);
     let lines = std::slice::from_ref(&line);
     let caps = caps();
-    let mut encoder = Encoder::with(playing(Playback::Redraw));
+    let mut encoder = Encoder::with(playing(Playback::Redraw), &caps);
     encoder.show_marks(in_state("a.gif", State::Playing));
     encoder.set_budget(Some(0));
     let (mut out, mut ids) = (Vec::new(), Vec::new());
@@ -1556,12 +1556,24 @@ fn an_image_sent_with_its_frames_counts_every_frame_once() {
 #[test]
 fn nothing_counts_on_sixel() {
     let (images, placement) = red();
-    let mut encoder = Encoder::new();
     let caps = Capabilities::sixel(40);
-    encoder
-        .sixel_row(&placement, 0, &(0..2), None, &images, &caps)
-        .unwrap();
+    let mut encoder = Encoder::with(Sending::default(), &caps);
+    let mut out = Vec::new();
+    encoder.id(&placement, &images, &caps, &mut out).unwrap();
+    assert!(out.is_empty(), "{out:?}");
     assert_eq!(encoder.image_bytes(), 0);
+}
+
+#[test]
+fn a_terminal_that_holds_no_images_has_no_held_part() {
+    let mut encoder = Encoder::with(Sending::default(), &Capabilities::sixel(40));
+    let error = encoder.held_part().err().expect("no held part on sixel");
+    assert_eq!(error.kind(), io::ErrorKind::Unsupported);
+    assert!(
+        Encoder::with(Sending::default(), &caps())
+            .held_part()
+            .is_ok()
+    );
 }
 
 #[test]
@@ -1570,7 +1582,7 @@ fn a_frame_and_a_driven_image_note_their_use_when_nothing_is_sent() {
     let mut images = Images::new();
     images.insert("a.gif", Ok(animated([100, 200, 300], Plays::Forever)));
     let placement = placed("a.gif", 2, 1, Shows::Image);
-    let mut encoder = Encoder::with(playing(Playback::Redraw));
+    let mut encoder = Encoder::with(playing(Playback::Redraw), &caps());
     encoder.show_marks(in_state("a.gif", State::Playing));
     let mut out = Vec::new();
     let id = encoder.id(&placement, &images, &caps(), &mut out).unwrap();
@@ -1730,7 +1742,7 @@ fn a_run_of_its_own_sends_the_image_under_an_id_of_its_own() {
             image_run: run,
             ..Sending::default()
         };
-        (Encoder::with(sending).id(&placement, &images, &caps(), &mut Vec::new())).unwrap()
+        (Encoder::with(sending, &caps()).id(&placement, &images, &caps(), &mut Vec::new())).unwrap()
     };
     // As on every run without one.
     let scaled = Scaled::new(
@@ -1966,7 +1978,7 @@ mod parts_on_screen {
         playback: Playback,
         source: Source3,
     ) -> Vec<Vec<RgbaImage>> {
-        let mut encoder = Encoder::with(self::playing(playback));
+        let mut encoder = Encoder::with(self::playing(playback), &caps());
         for placement in &page.placements {
             encoder.page(&placement.key, &page.parts, None);
         }
@@ -2119,7 +2131,7 @@ mod parts_on_screen {
     /// for `playback`: the encoder, the page, and the part's id and inset.
     fn second_plays(playback: Playback) -> (Encoder, Page, Identity, Option<Inset>) {
         let page = Page::of("![a](a.gif)\n\n![b](b.gif)\n", (10, 20), 100);
-        let mut encoder = Encoder::with(playing(playback));
+        let mut encoder = Encoder::with(playing(playback), &caps());
         encoder.page(&page.placements[0].key, &page.parts, None);
         encoder.show_marks(page.marks(None));
         let placement = &page.placements[0];
@@ -2328,7 +2340,7 @@ fn close_outside_tmux_deletes_what_the_terminal_holds() {
     let mut encoder = Encoder::new();
     let (id, _) = shown_in(&mut encoder, &mut images, &placement, BLUE, &caps);
     let mut out = Vec::new();
-    encoder.close(&mut out, true).unwrap();
+    encoder.close(&mut out).unwrap();
     assert_eq!(out, deletes(&[id]));
 }
 
@@ -2339,25 +2351,24 @@ fn close_through_tmux_deletes_an_image_not_yet_answered_for() {
     let mut encoder = Encoder::new();
     let (id, _) = shown_in(&mut encoder, &mut images, &placement, BLUE, &caps);
     let mut out = Vec::new();
-    encoder.close(&mut out, true).unwrap();
+    encoder.close(&mut out).unwrap();
     assert_eq!(out, deletes(&[id]));
 }
 
 #[test]
 fn close_with_nothing_held_writes_nothing_and_forgets_what_it_held() {
-    // The images here went by kitty's path: `Encoder::id` sends kitty
-    // bytes whatever the caps say (see the ledger doubt on it). What this
-    // pins is only the `held` argument of `close`: without it, nothing is
-    // deleted and the ledger is drained, so a later close writes nothing.
-    let (mut images, placement) = red();
-    let caps = caps();
-    let mut encoder = Encoder::new();
-    let (_, sent) = shown_in(&mut encoder, &mut images, &placement, BLUE, &caps);
-    assert!(!sent.is_empty());
+    // A terminal that holds no images is sent nothing, and nothing is
+    // deleted as the pager quits; the ledger is drained, so a later close
+    // writes nothing either.
+    let (images, placement) = red();
+    let caps = Capabilities::sixel(40);
+    let mut encoder = Encoder::with(Sending::default(), &caps);
     let mut out = Vec::new();
-    encoder.close(&mut out, false).unwrap();
+    encoder.id(&placement, &images, &caps, &mut out).unwrap();
+    assert!(encoder.ledger.still(&placement).is_some());
+    encoder.close(&mut out).unwrap();
     assert!(out.is_empty(), "{out:?}");
-    assert_eq!(encoder.image_bytes(), 0);
-    encoder.close(&mut out, true).unwrap();
+    assert!(encoder.ledger.still(&placement).is_none());
+    encoder.close(&mut out).unwrap();
     assert!(out.is_empty(), "{out:?}");
 }
