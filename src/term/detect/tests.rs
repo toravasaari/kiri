@@ -437,15 +437,14 @@ fn kitty_plays_animations_itself_and_ghostty_has_them_redrawn() {
         Capabilities::ansi(80),
         &answers::interpret(kitty.as_bytes()),
     );
-    assert_eq!(caps.playback(), Playback::Terminal);
-    assert!(caps.plays_animations());
+    assert_eq!(caps.playback, Playback::Terminal);
     let ghostty = ghostty_1_1_3(true);
     let caps = with_probe(
         Capabilities::ansi(80),
         &answers::interpret(ghostty.as_bytes()),
     );
-    assert_eq!(caps.playback(), Playback::Redraw);
-    assert_eq!(Capabilities::ansi(80).playback(), Playback::None);
+    assert_eq!(caps.playback, Playback::Redraw);
+    assert_eq!(Capabilities::ansi(80).playback, Playback::None);
 }
 
 #[test]
@@ -459,7 +458,7 @@ fn kitty_behind_tmux_plays_animations_itself() {
     let (_, _, found) =
         detect_with_tmux(Mode::Auto, &in_tmux(), Passthrough::Detect, true, answers);
     assert!(found.caps.draws_images());
-    assert_eq!(found.caps.playback(), Playback::Terminal);
+    assert_eq!(found.caps.playback, Playback::Terminal);
 }
 
 #[test]
@@ -468,7 +467,7 @@ fn ghostty_behind_tmux_shows_the_first_frame_of_an_animation() {
     let (_, _, found) =
         detect_with_tmux(Mode::Auto, &in_tmux(), Passthrough::Detect, true, answers);
     assert!(found.caps.draws_images());
-    assert_eq!(found.caps.playback(), Playback::None);
+    assert_eq!(found.caps.playback, Playback::None);
 }
 
 /// What tmux answers to the version query, as the probe gets it, for each
@@ -512,7 +511,7 @@ fn who_plays_an_animation_is_pinned_for_each_terminal_behind_each_carrier() {
             );
             assert!(found.caps.draws_images(), "{client:?} in {tmux:?}");
             assert_eq!(found.caps.carrier.name.as_deref(), tmux);
-            assert_eq!(found.caps.playback(), behind, "{client:?} in {tmux:?}");
+            assert_eq!(found.caps.playback, behind, "{client:?} in {tmux:?}");
         }
     }
     // The same terminals on their own.
@@ -523,7 +522,7 @@ fn who_plays_an_animation_is_pinned_for_each_terminal_behind_each_carrier() {
             Capabilities::ansi(80),
             &answers::interpret(answers.as_bytes()),
         );
-        assert_eq!(caps.playback(), alone, "{name:?}");
+        assert_eq!(caps.playback, alone, "{name:?}");
     }
 }
 
@@ -1004,6 +1003,65 @@ fn graphics_without_placeholders_is_sixel_where_the_terminal_has_it() {
     let caps = caps_from(&format!("{graphics}\x1b[?62;c"));
     assert_eq!(caps.graphics.name(), "kitty");
     assert_eq!(caps.max_image_cells(), 0);
+    assert!(!caps.draws_images());
+}
+
+#[test]
+fn the_profile_says_nobody_plays_where_no_image_is_drawn() {
+    // kitty's graphics without placeholders: no image is drawn, and the
+    // terminal names nothing, so it would play its own animations if one were.
+    let answers = "\x1b[5;1R\x1b[5;1R\x1b[5;1R\x1b_Gi=31;OK\x1b\\\x1b[?62;c";
+    let probe = answers::interpret(answers.as_bytes());
+    let wanted = Wanted {
+        passthrough: Passthrough::Detect,
+        forced_sixel: false,
+        effort: Effort::DEFAULT,
+    };
+    let (caps, _) = profile(Capabilities::ansi(80), Some(&probe), None, &wanted);
+    assert!(!caps.draws_images());
+    assert_eq!(caps.playback, Playback::None);
+}
+
+#[test]
+fn doctor_says_the_first_frame_only_where_no_image_is_drawn() {
+    // kitty's graphics without placeholders, as detection makes the profile.
+    let answers = "\x1b[5;1R\x1b[5;1R\x1b[5;1R\x1b_Gi=31;OK\x1b\\\x1b[?62;c";
+    let probe = answers::interpret(answers.as_bytes());
+    let wanted = Wanted {
+        passthrough: Passthrough::Detect,
+        forced_sixel: false,
+        effort: Effort::DEFAULT,
+    };
+    let (caps, sending) = profile(Capabilities::ansi(80), Some(&probe), None, &wanted);
+    let detection = Detection {
+        caps,
+        sending,
+        window: None,
+        answers: None,
+        background: false,
+        tmux: None,
+    };
+    let env = Environment::default();
+    let options = crate::config::Options::default();
+    let choices = crate::config::choose(&options, &env, &Default::default());
+    let facts = crate::doctor::Facts {
+        env: &env,
+        detection: &detection,
+        choices: &choices,
+        theme: &crate::typeset::theme::Theme::default(),
+        config_error: None,
+        theme_error: None,
+        output: crate::doctor::Output::Markdown,
+    };
+    let report = crate::doctor::report(&facts);
+    assert!(
+        report.contains("| Plays animations | the first frame only |"),
+        "{report}"
+    );
+    assert!(
+        report.contains("| Adapter | none: images show their alt text |"),
+        "{report}"
+    );
 }
 
 #[test]
@@ -1012,7 +1070,7 @@ fn sixel_alone_is_sixel_and_is_drawn_when_a_cell_size_is_known() {
     assert_eq!(caps.graphics.name(), "sixel");
     // `caps_from` has no window and the answers tell no cell size.
     assert!(!caps.draws_images());
-    assert_eq!(caps.playback(), Playback::None);
+    assert_eq!(caps.playback, Playback::None);
     assert!(!caps.truecolor);
 }
 
@@ -1258,7 +1316,7 @@ fn mode_sixel_in_a_pipe_is_plain_text() {
 /// kiri draws, how an animation plays and what the encoder is given.
 fn pinned(found: &Detection) -> String {
     let caps = &found.caps;
-    let playback = match caps.playback() {
+    let playback = match caps.playback {
         Playback::Terminal => "terminal",
         Playback::Redraw => "redraw",
         Playback::None => "none",

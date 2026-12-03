@@ -831,33 +831,89 @@ renderer or both; the rest follows from the entry.
 
 ## Terminal capabilities
 
-`src/term/` is the only place that talks to the terminal to find out what
-it can do: size in cells and pixels (`TIOCGWINSZ`, or the cell size from
-`CSI 16 t` where that has no pixels or inside tmux), whether the text sizing and
-graphics protocols work, the background and palette colours, and the
-terminal's name and version (XTVERSION). 24-bit colour, hyperlinks and underline
-styles follow from either protocol working. Images need the graphics
+What kiri knows of the terminal comes in on two planes, and the two are kept
+apart. The **setup plane** runs once at the start. `src/term/` is the only place that talks to the terminal to
+find out what it can do: size in cells and pixels (`TIOCGWINSZ`, or the cell
+size from `CSI 16 t` where that has no pixels or inside tmux), whether the
+text sizing and graphics protocols work, the background and palette colours,
+and the terminal's name and version (XTVERSION). 24-bit colour, hyperlinks and
+underline styles follow from either protocol working. Images need the graphics
 protocol's Unicode placeholders, which no query reveals; kiri assumes them
 when the graphics protocol works and the terminal is kitty 0.28 or later
 or Ghostty 1.0 or later, or when both protocols work, since text sizing
 came to kitty long after placeholders. Elsewhere images are alt text.
-The capabilities also name who plays an animated image: kitty does itself
-(`Playback::Terminal`), for Ghostty kiri redraws the frames in the pager
-(`Playback::Redraw`), and Ghostty behind tmux, or a terminal without
-graphics, shows the first frame. This comes from the terminal's name and version,
-as kitty 0.47.1 does not answer a query for it and Ghostty 1.1.3
-answers every query alike. The table of facts, `src/typeset/facts.rs`,
-holds it: `FirstFrameOnly` names Ghostty and `DropsRedrawnFrames` names tmux.
-Without them, 24-bit colour can still come from `COLORTERM`, or from a
+Without the answers, 24-bit colour can still come from `COLORTERM`, or from a
 DECRQSS answer that keeps a colour set in 24 bits, and hyperlinks
 from `TERM_PROGRAM` or `VTE_VERSION`, but inside tmux from tmux, below;
 underline styles come only from the probe. `NO_COLOR` turns colours off in every
 mode. These variables come in as part of `config::Environment`, read once
 at start-up with kiri's own, so the rules are tested without the process
-environment. The result is a plain value, `Capabilities` in
-`src/typeset/caps.rs`, passed to the renderer, so tests can render for any
-terminal without having one. kiri asks nothing when it runs in the
-background of its terminal, where raw mode would get it stopped.
+environment. kiri asks nothing when it runs in the background of its
+terminal, where raw mode would get it stopped.
+
+**The profile** is what the setup plane makes. `profile` in
+`src/term/detect.rs` is the only place that puts together what the terminal
+answered, what carries it (tmux, from `tmux::Pane`) and the settings of the
+run. It is a pair of halves:
+
+- The **layout half** is `Capabilities` in `src/typeset/caps.rs`: the cell
+  size, text sizing, whether images are drawn and how large, the graphics
+  protocol's name, and who plays an animated image (the field `playback`).
+  Layout and loads read it. Layout may not ask the terminal layer, so it gets
+  plain data.
+- The **sending half** is `Sending` in `src/present/adapter.rs` (the run's
+  tag for its images and the compression effort). The adapter, chosen from
+  the layout half by `src/present/chosen.rs`, has the facts of its sending: its
+  model, how it knows a frame is drawn, its limits, whether it places images,
+  and how it draws. Only the encoder and the writer read them.
+
+Facts that depend on a terminal's name and version, or a carrier's name, are
+rules in the table `src/typeset/facts.rs`, and `profile` asks the table. Its
+only rule of its own is the gate that sets the playback to none where no image
+is drawn or the graphics are not kitty's. Each row says why it holds and whether it was
+measured. A fact about tmux alone is matched by tmux's name, and `tmux 3.8a`
+counts as 3.8. For example, Ghostty shows only the first frame of an
+animation, and tmux drops the frames that kiri would redraw, so Ghostty behind
+tmux plays nothing, while kitty behind tmux plays its own (`Playback::Terminal`).
+`FirstFrameOnly` names Ghostty and `DropsRedrawnFrames` names tmux. Outside
+tmux, Ghostty's frames are redrawn by kiri in the pager (`Playback::Redraw`).
+The field is `None` wherever no image is drawn or the graphics are not
+kitty's, and `profile` sets it so.
+
+**The carrier** is what sits between kiri and the terminal, a `Carrier` in
+`src/typeset/caps.rs`: its name (with the version, `tmux 3.8`), whether
+graphics pass wrapped in its passthrough, whether text sizing, links and
+synchronized output pass, how much it takes before it drops output, and whether
+it drops what is sent while the pane is hidden. A carrier wraps an adapter's
+bytes; it is not an adapter, so kitty behind tmux is kitty's adapter with a
+carrier. `present/tmux.rs` does the wrapping, and only kitty's bytes are
+wrapped.
+
+**The contract** is in `src/present/adapter.rs`, and each adapter implements
+it. Every adapter writes a row of an image (or of one frame of an animation),
+releases what it caches, and says how it knows a frame is drawn. A held
+adapter, kitty's, is also a `Held` part: it sends an image, deletes it,
+checks it, places it and plays its animation, and the terminal keeps the image under
+an id that the cells point at. An inline adapter, sixel's, holds nothing and
+writes each row with its pixels. The writer asks once whether the adapter
+holds images and reaches the held part only then. The contract also names two
+kinds of traffic: a still image must arrive, and a frame of a stream may be
+dropped for a newer one (`Traffic`). Nothing drops frames yet.
+
+The **data plane** is the other one, while kiri sends. The encoder scales
+the images and talks to the adapter, which talks to the terminal, through the
+carrier. The terminal's answers (an image held, lost or drawn) go to the
+encoder's ledger, which decides what to send again; the state engine decides
+only what concerns the view, such as drawing again when the pane comes back.
+No answer goes to layout.
+
+Only the pager's loop changes the profile while kiri runs. When the window
+changes size, it reads the new size (`fit` in `src/pager/mod.rs`) and asks the
+cell size again through `present::cell_query`, which sets it with
+`Effect::SetCells`; a changed window then lays out again. Detection does not
+run again. The encoder never
+changes the profile. This is a rule of review, not a test: a new change to
+the profile while kiri runs goes through the loop too.
 
 The device attributes answer, `CSI c`, says whether the terminal draws sixel:
 attribute 4 in it. The probe reads the first answer, the one from the
@@ -871,7 +927,8 @@ answers only the graphics query. Sixel is drawn wherever it is chosen, on any
 terminal whose attributes list 4, and with `--mode sixel` where they do not.
 Behind tmux it is named but not drawn, as what tmux does with a sixel has not
 been measured, so its images stay alt text (`Capabilities::draws_sixel`).
-`--doctor` lists the protocols found.
+`--doctor` lists the protocols found, the adapter that sends the images and
+the carrier.
 
 The limits of sixel, XTSMGRAPHICS, are asked in a second round, only when the
 first answer names sixel in this way or `--mode sixel` forces sixel: kitty and
@@ -940,8 +997,8 @@ the terminal answers the check of the new one, or, should no answer come, with
 the next frame after a new layout, a redraw or the pane coming back, and at
 the latest when the pager quits.
 
-`kiri --doctor` reports what detection found and where each setting came
-from. `src/term/` and `src/config/` hand it the detection, the
+`kiri --doctor` reports what detection found, the profile's adapter and
+carrier, and where each setting came from. `src/term/` and `src/config/` hand it the detection, the
 settings and the file paths; `src/doctor.rs` checks which files exist and
 writes it all as a Markdown document, which kiri renders like any other or
 writes as it is into a pipe.

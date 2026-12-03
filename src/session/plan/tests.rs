@@ -17,7 +17,7 @@ fn ghostty() -> Capabilities {
 #[test]
 fn printed_animations_show_their_first_frame_in_every_terminal() {
     for caps in [Capabilities::kitty(80), ghostty(), Capabilities::ansi(80)] {
-        assert_eq!(printing_still(caps).playback(), Playback::None);
+        assert_eq!(printing_still(caps).playback, Playback::None);
     }
 }
 

@@ -439,7 +439,7 @@ pub(crate) fn loading<'a>(
         theme: crate::typeset::theme::Paper::for_page(caps.dark_background),
         formula: crate::typeset::images::formula_colors(&settings.theme, caps),
         largest: Some(crate::typeset::images::size::largest(caps)),
-        playback: caps.playback(),
+        playback: caps.playback,
         fonts: Arc::clone(&context.fonts),
         headings: crate::typeset::inputs::heading_look(
             settings.headings,
@@ -648,7 +648,7 @@ pub(crate) fn read_image_file(
         ));
     }
     let max_file_size = context.max_file_size;
-    let animated = context.animated && caps.playback() != crate::typeset::caps::Playback::None;
+    let animated = context.animated && caps.playback != crate::typeset::caps::Playback::None;
     crate::typeset::images::read_image_as(
         reader,
         path,

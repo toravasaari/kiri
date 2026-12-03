@@ -80,6 +80,8 @@ What each other row means, and where it comes from:
 | Background | Dark or light, which picks the code colours | The probe: the background colour |
 | Hyperlinks | Whether links can be clicked | The probe; or else `TERM_PROGRAM` or `VTE_VERSION`; inside tmux, tmux's terminal features alone |
 | Underline styles | Whether a curly or dotted underline can be drawn | The probe |
+| Adapter | The adapter that sends the images: kitty's graphics protocol, where the terminal holds each image; sixel, where each row is written with its pixels; or `none`, with the reason when no image is drawn | The graphics the probe found, and whether images are drawn |
+| Carrier | What sits between kiri and the terminal: `none`, or tmux with its version, where graphics are wrapped in its passthrough | The tmux pane, and the version tmux answers to the version query |
 
 A terminal that answers the graphics query or draws the text sizing tests
 speaks kitty's protocols. kiri then takes it to have 24-bit colour,

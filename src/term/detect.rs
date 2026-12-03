@@ -327,6 +327,11 @@ pub(crate) fn profile(
         }
     }
     caps.carrier = carrier;
+    // Nobody plays an animation where no image is drawn. Sixel and no
+    // graphics are set to `None` where the graphics are chosen above.
+    if !caps.draws_images() {
+        caps.playback = Playback::None;
+    }
     let sending = Sending {
         // Something unique to this run, where other programs share the
         // terminal's images: every pane of a kitty window does under tmux.

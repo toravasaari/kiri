@@ -17,6 +17,8 @@ kiri [version]: terminal features and settings.
 | Graphics protocol | kitty, from `kitty(0.47.1)` |
 | Image protocols found | kitty |
 | Plays animations | played by the terminal itself |
+| Adapter | kitty's graphics protocol: the terminal holds each image |
+| Carrier | none |
 | Text sizing | yes |
 | Colours | 24-bit |
 | Background | dark |
