@@ -1,4 +1,5 @@
 use super::*;
+use std::time::{Duration, Instant};
 
 /// A notch of the wheel at `column` and `row`.
 fn wheel(down: bool, column: u16, row: u16) -> Key {
@@ -418,8 +419,8 @@ fn a_cursor_report_is_one_only_while_one_is_owed() {
         decoder.keys(b"\x1b[1;2R\x1b[12;1R"),
         [Key::Other, Key::Other]
     );
-    decoder.owe_report();
-    decoder.owe_report();
+    decoder.owe_report(Instant::now());
+    decoder.owe_report(Instant::now());
     assert_eq!(decoder.owed(), 2);
     // Owed, a report for row 1 is the report and not F3 with a modifier,
     // and each tells how many are still owed after it. The third is not
@@ -441,7 +442,7 @@ fn a_cursor_report_cut_by_a_read_is_one_report() {
     let report = b"\x1b[24;80R";
     for cut in 0..=report.len() {
         let mut decoder = Decoder::default();
-        decoder.owe_report();
+        decoder.owe_report(Instant::now());
         let mut keys = decoder.keys(&report[..cut]);
         keys.extend(decoder.keys(&report[cut..]));
         assert_eq!(keys, [Key::CursorReport { owed: 0 }], "cut at {cut}");
@@ -451,7 +452,7 @@ fn a_cursor_report_cut_by_a_read_is_one_report() {
 #[test]
 fn f3_and_other_sequences_ending_in_r_are_no_report_even_when_one_is_owed() {
     let mut decoder = Decoder::default();
-    decoder.owe_report();
+    decoder.owe_report(Instant::now());
     // F3 as SS3, `CSI R` with no parameters, and a report with a missing
     // or a third number.
     assert_eq!(
@@ -459,4 +460,50 @@ fn f3_and_other_sequences_ending_in_r_are_no_report_even_when_one_is_owed() {
         [Key::Other; 5]
     );
     assert_eq!(decoder.owed(), 1);
+}
+
+#[test]
+fn a_report_owed_longer_than_lost_is_forgotten() {
+    let start = Instant::now();
+    let mut decoder = Decoder::default();
+    decoder.owe_report(start);
+    // Still owed when the next query is asked a while later, and also at
+    // `LOST` to the dot.
+    decoder.owe_report(start + Duration::from_secs(1));
+    decoder.owe_report(start + LOST);
+    assert_eq!(decoder.owed(), 3);
+    // Later than that the first report is lost: no longer owed.
+    decoder.owe_report(start + LOST + Duration::from_millis(1));
+    assert_eq!(decoder.owed(), 3);
+    // Out of what is left, the reports come in order; the last of them is
+    // the answer to the query asked last.
+    assert_eq!(
+        decoder.keys(b"\x1b[1;1R\x1b[1;1R\x1b[1;1R"),
+        [
+            Key::CursorReport { owed: 2 },
+            Key::CursorReport { owed: 1 },
+            Key::CursorReport { owed: 0 },
+        ]
+    );
+}
+
+#[test]
+fn a_report_that_never_comes_stops_being_owed_once_lost() {
+    let start = Instant::now();
+    let mut decoder = Decoder::default();
+    // The first query is never answered; each later one is, at once.
+    decoder.owe_report(start);
+    let mut answers = Vec::new();
+    for second in 1..=7 {
+        decoder.owe_report(start + Duration::from_secs(second));
+        answers.extend(decoder.keys(b"\x1b[1;1R"));
+    }
+    // Until the lost one is 5 s old, each answer looks late; from then on,
+    // each is the answer to the query just asked.
+    let owed = |key: &Key| match key {
+        Key::CursorReport { owed } => *owed,
+        other => panic!("{other:?}"),
+    };
+    let owed: Vec<usize> = answers.iter().map(owed).collect();
+    assert_eq!(owed, [1, 1, 1, 1, 1, 0, 0]);
 }

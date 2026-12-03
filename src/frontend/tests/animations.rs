@@ -197,7 +197,15 @@ fn on_sixel_each_frame_drawn_asks_for_the_cursor_and_kitty_and_ghostty_ask_nothi
 /// Ten frames of 100 ms that play once, frame `i` in a red of `25 × i` and
 /// a blue of `250 − 25 × i`.
 fn ten_frames() -> Source {
+    frames_of(10)
+}
+
+/// `count` frames of 100 ms that play once, frame `i` as frame `i % 10` of
+/// [`ten_frames`].
+fn frames_of(count: usize) -> Source {
     let frames = (0..10u8)
+        .cycle()
+        .take(count)
         .map(|i| Frame {
             image: image::RgbaImage::from_pixel(
                 20,
@@ -217,10 +225,19 @@ fn ten_frames() -> Source {
 /// The ten frames on sixel, started at 1 s, the pager quitting at `quit` ms,
 /// with `terminal` done to the script, such as how the terminal answers.
 fn paced(quit: u64, terminal: impl FnOnce(Sim) -> Sim) -> crate::frontend::sim::Ran {
+    paced_frames(ten_frames(), quit, terminal)
+}
+
+/// [`paced`] with the frames of `animation`.
+fn paced_frames(
+    animation: Source,
+    quit: u64,
+    terminal: impl FnOnce(Sim) -> Sim,
+) -> crate::frontend::sim::Ran {
     let sim = Sim::new(40, 12)
         .caps(sixel())
         .file("doc.md", &pictured("anim.gif"))
-        .loads("anim.gif", Duration::ZERO, Ok(ten_frames()));
+        .loads("anim.gif", Duration::ZERO, Ok(animation));
     let sim = paged(terminal(sim), InitialLoad::Wait);
     let click = "\x1b[<0;3;3M\x1b[<0;3;3m";
     let ran = sim
@@ -312,6 +329,28 @@ fn a_late_answer_is_never_taken_for_the_next_frames() {
     for pair in times[1..].windows(2) {
         let gap = pair[1] - pair[0];
         assert!(gap >= Duration::from_millis(990), "{times:?}");
+    }
+}
+
+#[test]
+fn a_lost_answer_does_not_slow_the_animation_for_the_rest_of_the_run() {
+    // The answer to the second frame never comes, or comes cut in two with
+    // a read between that takes its first piece for a key: until it is
+    // taken to be lost, a frame a second, and then all of them again.
+    let lost = |sim: Sim| sim.loses_answer(1);
+    let cut = |sim: Sim| sim.cuts_answer(1, Duration::from_millis(1500));
+    for (name, terminal) in [("lost", &lost as &dyn Fn(Sim) -> Sim), ("cut", &cut)] {
+        let ran = paced_frames(frames_of(150), 12_000, terminal);
+        let times: Vec<Duration> = (drawn_frames(&ran.out).iter())
+            .map(|(_, at)| ran.time_of(*at))
+            .collect();
+        let after = |second: u64| {
+            (times.iter())
+                .filter(|time| **time >= Duration::from_secs(second))
+                .count()
+        };
+        // The last 2 s of the run have a frame every 100 ms.
+        assert!(after(10) >= 18, "{name}: {times:?}");
     }
 }
 

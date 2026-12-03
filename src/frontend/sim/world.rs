@@ -179,7 +179,8 @@ pub(super) struct World {
     /// When each answer on its way comes, in order, with its bytes: a whole
     /// answer, or a piece of one that was cut.
     pub(super) answers: RefCell<VecDeque<(Duration, &'static [u8])>>,
-    /// How many queries were asked that are never answered.
+    /// How many queries were asked that are never answered, or answered
+    /// only in pieces.
     pub(super) unanswered: Cell<usize>,
     /// How many answers were on their way when the screen was left.
     pub(super) answers_left: Cell<usize>,
@@ -233,6 +234,14 @@ impl World {
     pub(super) fn will_load(&self, url: &str, after: Duration, image: Result<Source, ImageError>) {
         let key = ImageKey::from(url);
         (self.loading.borrow_mut().entry(key).or_default()).push_back((after, image));
+    }
+
+    /// The terminal answers queries for the cursor's position after
+    /// `answering`, or never with `None`, with the one `mangled` names gone
+    /// wrong.
+    pub(super) fn answer_as(&self, answering: Option<Duration>, mangled: Option<(usize, Mangle)>) {
+        self.answering.set(answering);
+        self.mangled.set(mangled);
     }
 
     /// How many answers to queries for the cursor's position are on their

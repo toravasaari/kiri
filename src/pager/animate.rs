@@ -225,7 +225,7 @@ pub(super) fn draw(
     // The answer to the query after a frame is read among the keys; the
     // next frame waits for it.
     if writer.ask_after_frame(out)? {
-        pager.state.decoder.owe_report();
+        pager.state.decoder.owe_report(now);
         pager.state.document_mut().animation.asked(now);
     }
     for key in writer.take_fresh() {

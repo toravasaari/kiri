@@ -477,8 +477,7 @@ impl Sim {
         } = self;
         script.sort_by_key(|(at, _)| *at);
         let world = Rc::new(World::new(disk, columns, rows));
-        world.answering.set(answering);
-        world.mangled.set(mangled);
+        world.answer_as(answering, mangled);
         for (url, after, image) in loads {
             world.will_load(&url, after, image);
         }
@@ -584,8 +583,7 @@ impl Sim {
         } = self;
         script.sort_by_key(|(at, _)| *at);
         let world = Rc::new(World::new(disk, columns, rows));
-        world.answering.set(answering);
-        world.mangled.set(mangled);
+        world.answer_as(answering, mangled);
         // What each image comes to, in the order it starts loading.
         let script_of = |key: &str, after, image| world.will_load(key, after, image);
         let brought: Vec<String> = brings.iter().map(|(key, ..)| key.clone()).collect();

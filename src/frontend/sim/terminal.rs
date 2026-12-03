@@ -159,7 +159,9 @@ impl Write for SimTerminal {
                 (Some(delay), None) => {
                     answers.push_back((self.world.elapsed.get() + delay, ANSWER));
                 }
+                // The pager never reads it as an answer: it is lost to it too.
                 (Some(delay), Some(Mangle::Cut(gap))) => {
+                    (self.world.unanswered).set(self.world.unanswered.get() + 1);
                     let at = self.world.elapsed.get() + delay;
                     let (head, tail) = ANSWER.split_at(ANSWER.len() - 1);
                     answers.push_back((at, head));

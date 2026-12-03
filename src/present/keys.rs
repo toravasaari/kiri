@@ -4,6 +4,9 @@
 //! The lookup of a key's action is not here: what each key does is data in
 //! `src/session/commands.rs`, which reads `Key` from this file.
 
+use std::collections::VecDeque;
+use std::time::{Duration, Instant};
+
 use crate::present::adapter::Held as _;
 use crate::present::adapter::Identity;
 use crate::present::answers;
@@ -134,22 +137,43 @@ const PENDING: usize = 256;
 /// row 1, `CSI 1 ; column R`, is the same sequence as F3 with a modifier,
 /// so a report is taken as one only while one is owed, and is otherwise
 /// a sequence the pager does not use.
+///
+/// A report owed for longer than [`LOST`] is taken to be lost, as when a
+/// terminal ignored the query or a read cut the report and the pager took
+/// its piece for a key: it is no longer owed, or the count would stay one
+/// too high for good.
 #[derive(Debug, Default)]
 pub struct Decoder {
     pending: Vec<u8>,
-    /// The cursor position reports asked for and not yet read.
-    owed: usize,
+    /// When each cursor position report owed and not yet read was asked
+    /// for, the oldest first.
+    owed: VecDeque<Instant>,
 }
 
+/// How long a cursor position report is owed at most: one not read by then
+/// is taken to be lost.
+pub const LOST: Duration = Duration::from_secs(5);
+
 impl Decoder {
-    /// A query for the cursor's position was written: its report is owed.
-    pub fn owe_report(&mut self) {
-        self.owed += 1;
+    /// A query for the cursor's position was written at `now`: its report
+    /// is owed, and those owed for longer than [`LOST`] are not.
+    ///
+    /// The reports carry nothing that tells their queries apart, so a report
+    /// read takes the newest query off, not the oldest: the time that stays
+    /// is when the oldest was asked, which ages to [`LOST`] only when a
+    /// report was lost or the terminal stayed behind all that time. Taken
+    /// off the oldest, a lost report's time would go with the next report
+    /// read, and the count would never heal.
+    pub fn owe_report(&mut self, now: Instant) {
+        while (self.owed.front()).is_some_and(|asked| now.duration_since(*asked) > LOST) {
+            self.owed.pop_front();
+        }
+        self.owed.push_back(now);
     }
 
     /// How many cursor position reports are owed and not yet read.
     pub fn owed(&self) -> usize {
-        self.owed
+        self.owed.len()
     }
 
     /// The keys in `input`, after what the last read left cut off.
@@ -195,10 +219,10 @@ impl Decoder {
     /// The key at the start of `input` and its length, or `None` when
     /// `input` ends before the key does; a report taken is no longer owed.
     fn next(&mut self, input: &[u8]) -> Option<(Key, usize)> {
-        let (mut key, length) = key(input, self.owed > 0)?;
+        let (mut key, length) = key(input, !self.owed.is_empty())?;
         if let Key::CursorReport { owed } = &mut key {
-            self.owed -= 1;
-            *owed = self.owed;
+            self.owed.pop_back();
+            *owed = self.owed.len();
         }
         Some((key, length))
     }
