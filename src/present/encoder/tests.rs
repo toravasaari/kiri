@@ -2206,9 +2206,9 @@ mod parts_on_screen {
         encoder.page(&placement.key, &page.parts, None);
         let mut out = Vec::new();
         encoder.show_marks(page.marks(None));
-        let (still, none) =
+        let (still, nothing) =
             (encoder.part_id(placement, &page.images, &page.caps, &mut out)).unwrap();
-        assert_eq!(none, None, "nothing plays");
+        assert_eq!(nothing, None, "nothing plays");
         // The second picture plays: the part is as it was, and its frame is
         // the inset.
         encoder.show_marks(page.marks(Some(1)));
@@ -2256,6 +2256,51 @@ mod parts_on_screen {
         }
         assert!(inset.rows.start > 0, "a row above the picture: {inset:?}");
         assert_eq!(frame(0, None), None, "no inset, no frame row");
+    }
+
+    #[test]
+    fn on_sixel_after_a_stop_or_an_end_the_inset_is_gone_and_the_part_is_the_still() {
+        let page = Page::on_sixel("![a](a.gif)\n\n![b](b.gif)\n", 100);
+        let placement = &page.placements[0];
+        let picture = page.pictures()[1].key.clone();
+        for after in [State::Stopped, State::Ended] {
+            let mut encoder = Encoder::with(Sending::default(), &page.caps);
+            encoder.page(&placement.key, &page.parts, None);
+            let mut out = Vec::new();
+            let mut part = |encoder: &mut Encoder| {
+                (encoder.part_id(placement, &page.images, &page.caps, &mut out)).unwrap()
+            };
+            encoder.show_marks(page.marks(None));
+            let (still, _) = part(&mut encoder);
+            encoder.show_marks(page.marks(Some(1)));
+            encoder.show_frames(HashMap::from([(picture.clone(), 2)]));
+            let (during, inset) = part(&mut encoder);
+            let inset = inset.expect("an inset while it plays");
+            assert_eq!(during, still, "{after:?}");
+            // The picture stops, or ends on its last frame, which the
+            // frame numbers still say.
+            let mut marks = page.marks(None);
+            marks.insert(picture.clone(), after);
+            encoder.show_marks(marks);
+            let (part_after, none) = part(&mut encoder);
+            assert_eq!(none, None, "{after:?}: the inset is gone");
+            // A stopped picture leaves the part as it was before the play;
+            // an ended one shows its last pose, and that stays while the
+            // frame numbers say another.
+            if after == State::Stopped {
+                assert_eq!(part_after, still, "the part is the one before");
+            } else {
+                assert_ne!(part_after, still, "the part shows the last pose");
+                encoder.show_frames(HashMap::from([(picture.clone(), 0)]));
+                let (again, _) = part(&mut encoder);
+                assert_eq!(again, part_after, "the last pose, not frame 0");
+            }
+            for row in 0..placement.size.rows {
+                let frame =
+                    encoder.row_frame(placement, (row, Some(&inset)), &page.images, &page.caps);
+                assert_eq!(frame, None, "{after:?}: row {row} is not a frame row");
+            }
+        }
     }
 
     /// Row `at` of the first part of `page`, under the image `image`, on

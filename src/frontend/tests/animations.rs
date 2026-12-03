@@ -412,15 +412,18 @@ fn on_sixel_a_picture_in_a_page_of_reading_mode_plays_in_it() {
     // Each frame of the ten, a second tenth after the other, and the
     // picture is on one row of the page.
     assert_eq!(frames.len(), 10, "{:?}", ran.out);
+    // The rows a frame moves the cursor to, in any column.
     let rows = |frame: &str| -> Vec<String> {
         let moves = frame.split("\x1b[").skip(1);
         moves
-            .filter_map(|m| m.split_once(";1H"))
+            .filter_map(|m| m.split_once('H'))
+            .filter_map(|(at, _)| at.split_once(';'))
+            .filter(|(row, column)| [row, column].iter().all(|n| n.parse::<u16>().is_ok()))
             .map(|(row, _)| row.to_owned())
             .collect()
     };
     // The text and the other rows of the page are not written again: the
-    // frame is the picture's row, over the cells that stood there.
+    // frame moves only to the picture's row, in whatever column.
     for frame in &frames {
         let mut rows = rows(frame);
         rows.dedup();
@@ -436,4 +439,22 @@ fn on_sixel_a_picture_in_a_page_of_reading_mode_plays_in_it() {
     assert_eq!(pictures.len(), 10, "each frame has its own slice");
     let beside: std::collections::HashSet<&str> = sixels.iter().map(|f| f[1]).collect();
     assert_eq!(beside.len(), 1, "the still's cells are the kept ones");
+}
+
+#[test]
+fn on_sixel_when_a_picture_in_a_page_ends_its_row_is_written_whole_again() {
+    let ran = read_on_sixel();
+    let frames = ran.frames();
+    let played = animation_frames(&ran);
+    let last = frames.last().expect("frames");
+    // The row of the picture is written once more after its last frame, as
+    // one sixel, the part as it stands with the picture ended: no inset,
+    // no slice of a frame, and nothing asks for the cursor.
+    assert!(last.contains(";1H"), "the picture's row: {last:?}");
+    assert_eq!(last.matches("\x1bP").count(), 1, "{last:?}");
+    assert!(!last.contains("\x1b[6n"), "{last:?}");
+    let slices: Vec<&str> = played.iter().flat_map(|f| from_each_sixel(f)).collect();
+    for sixel in from_each_sixel(last) {
+        assert!(!slices.contains(&sixel), "a frame stays up: {sixel:?}");
+    }
 }
