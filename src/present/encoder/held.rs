@@ -1,6 +1,5 @@
-//! The encoder's side of a terminal that holds the images it is sent: what is
-//! deleted when it is no longer shown, what is sent again, and what the
-//! terminal answered or lost.
+//! The encoder's side of a terminal that holds its images: what is deleted when
+//! no longer shown, sent again when lost, and answered.
 //!
 //! Sending, deleting and checking go through the held part of the adapter
 //! contract (`crate::present::adapter::Held`); the ledger keeps what the
