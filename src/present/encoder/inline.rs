@@ -5,6 +5,10 @@
 //! keeps its table of placements to identities, which tells whether a
 //! placement's pixels are still the ones scaled, and the adapter keeps what
 //! it makes of the pixels (sixel's slices, `crate::present::sixel::adapter`).
+//! The rows a placement was last written with are noted here too, so that the
+//! thread that builds an animation's frames can slice them ahead
+//! (`Encoder::preparing`, in `frames.rs`); what it makes comes back with the
+//! frames and goes to the adapter.
 
 use std::collections::HashMap;
 use std::io::{self, Write};
@@ -165,6 +169,9 @@ impl Encoder {
         mut out: &mut impl Write,
     ) -> io::Result<()> {
         let (image, placement, images) = (row.image, row.placement, row.images);
+        if caps.playback == Playback::Redraw && !matches!(placement.key, ImageKey::Page { .. }) {
+            self.note_row(&row);
+        }
         let Self {
             ref mut adapter,
             ref last_scaled,
@@ -200,6 +207,16 @@ impl Encoder {
             ..row
         };
         adapter.write_row(&row, &mut out)
+    }
+
+    /// Notes the columns and the colour `row` is written with, which the
+    /// adapter prepares the frames' rows with.
+    fn note_row(&mut self, row: &Row<'_>) {
+        let rows = match self.written.get_mut(row.placement) {
+            Some(rows) => rows,
+            None => self.written.entry(row.placement.clone()).or_default(),
+        };
+        rows.insert(row.row, (row.columns.clone(), row.background));
     }
 
     /// Lets go of the ids the lines no longer place, which the terminal
@@ -512,5 +529,227 @@ mod tests {
             out, blue,
             "row for frame 2 under its id was another frame's"
         );
+    }
+
+    /// How many bytes of slices the encoder's sixel adapter has pinned.
+    fn pinned(encoder: &Encoder) -> usize {
+        match &encoder.adapter {
+            Chosen::Sixel(sixel) => sixel.pinned(),
+            Chosen::Kitty(_) => panic!("the encoder is not on sixel"),
+        }
+    }
+
+    /// How many pictures the encoder's sixel adapter had to make ready to
+    /// encode rows itself.
+    fn encoded_in_the_frame(encoder: &Encoder) -> usize {
+        match &encoder.adapter {
+            Chosen::Sixel(sixel) => sixel.encoded_pictures(),
+            Chosen::Kitty(_) => panic!("the encoder is not on sixel"),
+        }
+    }
+
+    /// An encoder on a sixel terminal that plays what it is shown, with
+    /// `a.gif` drawn once as a still (so that jobs can be made) and then
+    /// `state`, and the row 0 of it written on `background`.
+    fn drawn(
+        background: Option<[u8; 3]>,
+        state: State,
+    ) -> (Encoder, Capabilities, Images, Placement) {
+        let mut images = Images::new();
+        let placement = gif(&mut images, "a.gif");
+        let (mut encoder, caps) = playing(&[]);
+        let mut sends = Vec::new();
+        let id = encoder.id(&placement, &images, &caps, &mut sends).unwrap();
+        let row = |image| Row {
+            image,
+            placement: &placement,
+            images: &images,
+            row: 0,
+            columns: 0..2,
+            frame: None,
+            background,
+            links: &[],
+            inset: None,
+            whole: false,
+            last: false,
+            cell: cell_size(&caps),
+            pixels: None,
+        };
+        encoder.write_row(row(id), &caps, &mut Vec::new()).unwrap();
+        encoder.show_marks([(ImageKey::from("a.gif"), state)].into());
+        (encoder, caps, images, placement)
+    }
+
+    /// Builds the frames of `a.gif` as the lane does, and gives them to the
+    /// encoder with the slices prepared of them, a piece of `piece` frames
+    /// at a time.
+    fn built_ahead(
+        encoder: &mut Encoder,
+        caps: &Capabilities,
+        images: &Images,
+        piece: usize,
+    ) -> Vec<RgbaImage> {
+        built_ahead_selected(encoder, caps, images, piece, None)
+    }
+
+    /// [`built_ahead`] for frames with the frame round the picture that
+    /// marks it selected, which makes other frames of other signature.
+    fn built_ahead_selected(
+        encoder: &mut Encoder,
+        caps: &Capabilities,
+        images: &Images,
+        piece: usize,
+        selected: Option<([u8; 3], std::ops::Range<u16>, u16)>,
+    ) -> Vec<RgbaImage> {
+        use crate::typeset::images::build::{FramesJob, frame};
+        let picture = ImageKey::from("a.gif");
+        let mut jobs = encoder.frame_jobs(&picture, images, caps);
+        assert_eq!(jobs.len(), 1);
+        if let (Some(chosen), FramesJob::Image { selected, .. }) = (selected, &mut jobs[0].1) {
+            *selected = Some(chosen);
+        }
+        let ahead = encoder.preparing(&jobs, caps);
+        let prepare = ahead.get(&jobs[0].0).expect("the placement is prepared");
+        let (placement, job) = (jobs[0].0.clone(), &jobs[0].1);
+        let all: Vec<RgbaImage> = (0..3).map(|k| frame(job, k)).collect();
+        let (mut spent, mut at) = (0, 0);
+        for frames in all.chunks(piece) {
+            let mut slices = Vec::new();
+            for picture in frames {
+                let made = prepare.prepare(picture, spent).expect("room");
+                spent += made.weight();
+                slices.push(made);
+            }
+            assert!(encoder.append_frames(
+                placement.clone(),
+                picture.clone(),
+                job.signature(),
+                at,
+                frames.to_vec(),
+            ));
+            encoder.adopt_slices(&placement, &picture, slices);
+            at += frames.len();
+        }
+        all
+    }
+
+    #[test]
+    fn after_a_build_that_slices_ahead_writing_every_frame_encodes_nothing() {
+        let (mut encoder, caps, images, placement) = drawn(None, State::Playing);
+        // The still was written before, which encoded a picture.
+        let before = encoded_in_the_frame(&encoder);
+        built_ahead(&mut encoder, &caps, &images, 2);
+        assert_eq!(encoded_in_the_frame(&encoder), before);
+        let mut plain = playing(&["a.gif"]);
+        for k in 0..3 {
+            shown(&mut encoder, &[("a.gif", k)]);
+            shown(&mut plain.0, &[("a.gif", k)]);
+            let ahead = written(&mut encoder, &placement, &images, &caps);
+            let own = written(&mut plain.0, &placement, &images, &plain.1);
+            assert_eq!(ahead, own, "frame {k}");
+        }
+        assert_eq!(
+            encoded_in_the_frame(&encoder),
+            before,
+            "no row was encoded in the frame"
+        );
+        assert_eq!(encoded_in_the_frame(&plain.0), 3, "the control encodes");
+    }
+
+    #[test]
+    fn the_rows_are_sliced_as_they_were_last_written() {
+        let background = Some([10, 20, 30]);
+        let (encoder, caps, images, placement) = drawn(background, State::Playing);
+        let picture = ImageKey::from("a.gif");
+        let jobs = encoder.frame_jobs(&picture, &images, &caps);
+        let ahead = encoder.preparing(&jobs, &caps);
+        let slices = ahead[&placement]
+            .prepare(
+                &RgbaImage::from_pixel(20, 20, image::Rgba([1, 2, 3, 255])),
+                0,
+            )
+            .unwrap();
+        assert_eq!(slices.rows.len(), 1, "the one row that was written");
+        let row = &slices.rows[0];
+        assert_eq!((row.row, row.columns.clone()), (0, 0..2));
+        assert_eq!(row.background, background);
+        // What was never written has nothing to prepare, and a terminal that
+        // plays the frames itself prepares nothing.
+        let (other, _, _, _) = drawn(None, State::Playing);
+        assert!(other.preparing(&[], &caps).is_empty());
+        let mut terminal = caps.clone();
+        terminal.playback = Playback::Terminal;
+        assert!(encoder.preparing(&jobs, &terminal).is_empty());
+    }
+
+    #[test]
+    fn the_frames_prepared_stay_pinned_while_the_picture_plays_and_go_with_it() {
+        let (mut encoder, caps, images, _) = drawn(None, State::Waiting(0));
+        built_ahead(&mut encoder, &caps, &images, 1);
+        let pinned_while_waiting = pinned(&encoder);
+        assert_ne!(pinned_while_waiting, 0, "waiting for the frames counts");
+        let playing = [(ImageKey::from("a.gif"), State::Playing)];
+        encoder.show_marks(playing.clone().into());
+        assert_eq!(pinned(&encoder), pinned_while_waiting);
+        // It ends, or is stopped: the pins go.
+        for state in [State::Ended, State::Stopped] {
+            encoder.show_marks([(ImageKey::from("a.gif"), state)].into());
+            assert_eq!(pinned(&encoder), 0, "{state:?}");
+            // And are given again when it plays again.
+            encoder.show_marks(playing.clone().into());
+            assert_eq!(pinned(&encoder), pinned_while_waiting, "{state:?}");
+        }
+        // Its picture leaves the layout.
+        encoder.keep(&[], &caps);
+        assert_eq!(pinned(&encoder), 0);
+        encoder.show_marks(playing.into());
+        assert_eq!(pinned(&encoder), 0, "nothing is pinned for a picture gone");
+        assert_eq!(kept(&encoder), 3, "the slices stay as cache until evicted");
+    }
+
+    #[test]
+    fn frames_replaced_by_a_rebuild_are_not_pinned_beside_the_new_ones() {
+        let marked = || Some(([200, 0, 0], 0..1, 10));
+        // What the frames of the selected picture weigh, built alone.
+        let (mut alone, caps, images, _) = drawn(None, State::Playing);
+        built_ahead_selected(&mut alone, &caps, &images, 2, marked());
+        let new = pinned(&alone);
+        let (mut encoder, caps, images, _) = drawn(None, State::Playing);
+        built_ahead(&mut encoder, &caps, &images, 2);
+        assert_ne!(pinned(&encoder), 0);
+        // Played again with the picture selected: other frames, built from
+        // the first, replace the ones there were.
+        built_ahead_selected(&mut encoder, &caps, &images, 2, marked());
+        assert_eq!(pinned(&encoder), new, "the new frames' alone");
+        // Pins let go for a stop and given again are the same.
+        encoder.show_marks([(ImageKey::from("a.gif"), State::Stopped)].into());
+        assert_eq!(pinned(&encoder), 0);
+        encoder.show_marks([(ImageKey::from("a.gif"), State::Playing)].into());
+        assert_eq!(pinned(&encoder), new);
+    }
+
+    #[test]
+    fn slices_that_come_for_a_picture_that_is_not_playing_are_kept_but_not_pinned() {
+        let (mut encoder, caps, images, _) = drawn(None, State::Stopped);
+        built_ahead(&mut encoder, &caps, &images, 3);
+        assert_eq!((kept(&encoder), pinned(&encoder)), (3, 0));
+        encoder.show_marks([(ImageKey::from("a.gif"), State::Playing)].into());
+        assert_ne!(pinned(&encoder), 0);
+    }
+
+    #[test]
+    fn a_frame_whose_slices_were_evicted_is_drawn_right() {
+        let (mut encoder, caps, images, placement) = drawn(None, State::Playing);
+        let before = encoded_in_the_frame(&encoder);
+        built_ahead(&mut encoder, &caps, &images, 3);
+        shown(&mut encoder, &[("a.gif", 2)]);
+        let (id, row) = written(&mut encoder, &placement, &images, &caps);
+        assert_eq!(encoded_in_the_frame(&encoder), before);
+        // The adapter lost everything, and the last pixels are another's.
+        encoder.last_scaled = None;
+        encoder.adapter.release_all();
+        assert_eq!(written(&mut encoder, &placement, &images, &caps), (id, row));
+        assert_ne!(encoded_in_the_frame(&encoder), 0, "encoded in the frame");
+        assert_ne!(kept(&encoder), 0);
     }
 }

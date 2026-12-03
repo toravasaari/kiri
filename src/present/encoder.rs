@@ -12,7 +12,7 @@
 //! in `pages.rs`, the held terminal's life (delete, answered, lost, send
 //! again) in `held.rs`, and the scaled picture with its bytes in `scaled.rs`.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::{self, Write};
 use std::num::NonZeroU32;
 use std::ops::Range;
@@ -68,6 +68,17 @@ impl Command {
             | Command::Cancel(key) => key,
         }
     }
+}
+
+/// The columns and the colour under a row, by the number of the row.
+type WrittenRows = BTreeMap<u16, (Range<u16>, Option<[u8; 3]>)>;
+
+/// The frames that the adapter prepared the slices of, in the order they
+/// came, and how many of them are pinned.
+#[derive(Debug, Default)]
+struct Prepared {
+    images: Vec<Identity>,
+    pinned: usize,
 }
 
 /// The placements of the images `lines` show, whole lines and embeds.
@@ -138,6 +149,12 @@ pub struct Encoder {
     /// The animated images sent with their frames, which the terminal
     /// holds stopped on the first.
     fresh: Vec<ImageKey>,
+    /// The rows of each placement as they were last written for a terminal
+    /// that plays by redrawing: the row's columns and the colour under
+    /// it, by row. The adapter slices those ahead for the frames.
+    written: HashMap<Placement, WrittenRows>,
+    /// The frames the adapter prepared slices of, by place and picture.
+    prepared: HashMap<(Placement, ImageKey), Prepared>,
     /// The pixels of the image scaled last for a terminal that holds no
     /// images, which its adapter asks for when it draws that image's rows.
     last_scaled: Option<(Identity, Rc<RgbaImage>)>,
@@ -631,6 +648,9 @@ impl Encoder {
             .retain(|(placement, _), _| placed.contains(placement));
         self.built_from
             .retain(|(placement, _), _| placed.contains(placement));
+        self.written
+            .retain(|placement, _| placed.contains(placement));
+        self.settle_pins();
         // The terminal holds the images of the layouts below too.
         let mut held = placed;
         held.extend(below.iter().flat_map(|lines| placements(lines)));

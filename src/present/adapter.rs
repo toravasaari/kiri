@@ -14,12 +14,23 @@
 //! So the contract is two traits. [`Adapter`] is the part every adapter
 //! implements: write a row of an image, or of frame k of an animation;
 //! release the encoder's own cache; say how a frame is known to be drawn;
-//! and give the [`Facts`] it sends by. [`Held`] is the part only an adapter
-//! of the Held model implements: send, delete, check, read the
-//! answer to a check, nudge, control an animation, and place. An Inline
-//! adapter does not implement it, so it has no empty methods for them; the
-//! writer asks once, through [`Adapter::held`], whether the adapter holds
-//! images, and reaches the held part only then.
+//! give the [`Facts`] it sends by; and, optionally, prepare ahead. [`Held`]
+//! is the part only an adapter of the Held model implements: send, delete,
+//! check, read the answer to a check, nudge, control an animation, and
+//! place. An Inline adapter does not implement it, so it has no empty
+//! methods for them; the writer asks once, through [`Adapter::held`],
+//! whether the adapter holds images, and reaches the held part only then.
+//!
+//! An Inline adapter may also take part in a third thing, the **preparing
+//! part**: what it makes of the rows of an animation's frames can be made off
+//! the loop, on the thread that builds the frames, from plain data. The
+//! adapter hands out a [`Prepare`] for the rows a picture is drawn with
+//! ([`Adapter::preparing`]), the thread makes [`Slices`] of each frame with
+//! it, and the adapter takes them ([`Adapter::adopt`]) and keeps the first
+//! ones through the loops ([`Adapter::pin`], [`Adapter::unpin`]). Preparing
+//! is not sending: it makes the adapter's bytes ready, and the row still goes
+//! out in the frame, where it is written. Sixel is the first adapter that
+//! prepares; an adapter that does not, does nothing for these methods.
 //!
 //! The ledger of what the terminal holds stays in the encoder, with the
 //! scaling and the caching; what to send again after a loss, which images
@@ -46,6 +57,7 @@ use std::io::{self, Write};
 use std::num::NonZeroU32;
 use std::ops::Range;
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::Duration;
 
 use image::RgbaImage;
@@ -413,6 +425,79 @@ impl std::fmt::Debug for Row<'_> {
     }
 }
 
+/// One row of an image as it is drawn: what the adapter's cache is keyed by
+/// besides the image.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RowPlan {
+    pub row: u16,
+    /// The columns of the image that the row shows.
+    pub columns: Range<u16>,
+    /// What shows through where the picture is transparent.
+    pub background: Option<[u8; 3]>,
+}
+
+/// What an adapter needs to prepare the rows of the frames of one placement:
+/// plain data, which a thread of its own can hold.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Plan {
+    /// The cells the image covers, which its identity is made with.
+    pub cells: Cells,
+    /// The run that the identity carries ([`Sending::image_run`]).
+    pub run: Option<u64>,
+    /// The size of a cell in pixels.
+    pub cell: (u16, u16),
+    /// The rows of the image as they were last written, which are those to
+    /// prepare.
+    pub rows: Vec<RowPlan>,
+    /// How many placements of the picture are prepared at once, which share
+    /// what the adapter keeps for it.
+    pub share: usize,
+}
+
+/// A piece of a row's bytes, from the cell `offset` cells from the row's
+/// first: a row wider than the terminal takes is several side by side.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Piece {
+    pub offset: u16,
+    pub bytes: Vec<u8>,
+}
+
+/// What was prepared for one row of a frame.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RowSlices {
+    pub row: u16,
+    pub columns: Range<u16>,
+    pub background: Option<[u8; 3]>,
+    pub pieces: Vec<Piece>,
+}
+
+/// What was prepared for the rows of one frame, by the frame's identity.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Slices {
+    pub image: Identity,
+    pub rows: Vec<RowSlices>,
+}
+
+impl Slices {
+    /// About how many bytes it holds, which a budget weighs.
+    pub fn weight(&self) -> usize {
+        (self.rows.iter())
+            .flat_map(|row| &row.pieces)
+            .map(|piece| piece.bytes.len() + 16)
+            .sum()
+    }
+}
+
+/// What an adapter prepares a placement's frames with, off the loop: plain
+/// data made from the adapter's facts and a [`Plan`], so that it can go to
+/// the thread that builds the frames.
+pub trait Prepare: Send + Sync + std::fmt::Debug {
+    /// The slices of `frame`'s rows, or `None` when the frame is not to be
+    /// prepared and no later one either: `spent` is how many bytes the
+    /// frames before it came to, and the adapter keeps only so many.
+    fn prepare(&self, frame: &RgbaImage, spent: usize) -> Option<Slices>;
+}
+
 /// The part of the contract every adapter implements.
 ///
 /// Its methods are the ones both models have. Where the model matters, the
@@ -454,6 +539,27 @@ pub trait Adapter {
     fn frame_signal(&self) -> FrameSignal {
         self.facts().signal
     }
+
+    /// The preparing part: what makes the slices of the frames of one
+    /// placement, as `plan` says. `None` for an adapter that has nothing to
+    /// make ahead, which is the default.
+    fn preparing(&self, _plan: Plan) -> Option<Arc<dyn Prepare>> {
+        None
+    }
+
+    /// Takes slices a [`Prepare`] of this adapter made, to write the rows
+    /// from them, and pins each frame's as [`Adapter::pin`] does when
+    /// `pinned`. Nothing for an adapter that does not prepare.
+    fn adopt(&mut self, _slices: Vec<Slices>, _pinned: bool) {}
+
+    /// Keeps the slices of the frames `images`, adopted, while they are
+    /// pinned, as far as the adapter has room for: the frames of an
+    /// animation that plays. Counted, so that [`Adapter::unpin`] lets go of
+    /// what one call pinned.
+    fn pin(&mut self, _images: &[Identity]) {}
+
+    /// Lets go of what [`Adapter::pin`] kept of the frames `images`.
+    fn unpin(&mut self, _images: &[Identity]) {}
 }
 
 /// What kind of thing an image is sent as. Every kind is a

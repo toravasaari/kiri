@@ -102,7 +102,7 @@ pub(super) fn carry(
                 let jobs = writer.frame_jobs(picture);
                 match jobs.is_empty() {
                     true => deferred.push(picture.clone()),
-                    false => start_build(source, picture.clone(), jobs, redraw),
+                    false => start_build(source, picture.clone(), jobs, writer, redraw),
                 }
             }
             Command::Cancel(picture) => {
@@ -159,8 +159,9 @@ pub(super) fn poll(source: &mut super::Origin<'_, '_>, writer: &mut Writer) -> M
             signature,
             at,
             frames,
+            slices,
         } = fresh;
-        writer.append_frames(place, picture, signature, at, frames);
+        writer.append_frames(place, picture, signature, at, frames, slices);
     }
     Msg::Loads { came, built, there }
 }
@@ -168,17 +169,22 @@ pub(super) fn poll(source: &mut super::Origin<'_, '_>, writer: &mut Writer) -> M
 /// Has `source`'s loads build the frames of `picture` from `jobs`: a piece
 /// at a time when kiri plays the frames itself (`redraw`), so that it plays
 /// from the first; otherwise all at once, for a terminal that plays them.
+/// Where the adapter slices ahead, the build does it too.
 fn start_build(
     source: &mut super::Origin<'_, '_>,
     picture: ImageKey,
     jobs: Vec<(Placement, FramesJob)>,
+    writer: &Writer,
     redraw: bool,
 ) {
     let delivery = match redraw {
         true => Delivery::Pieces,
         false => Delivery::Whole,
     };
-    source.loads.build_as(picture, jobs, delivery);
+    // What the adapter makes of the frames' rows is made on the same thread,
+    // after the frames.
+    let ahead = writer.preparing(&jobs);
+    source.loads.build_as(picture, jobs, delivery, &ahead);
 }
 
 /// Draws `frame` with the animations on the frames they are on. After it,
@@ -237,7 +243,7 @@ fn build_deferred(
 ) {
     for picture in std::mem::take(deferred) {
         let jobs = writer.frame_jobs(&picture);
-        start_build(source, picture, jobs, redraw);
+        start_build(source, picture, jobs, writer, redraw);
     }
 }
 

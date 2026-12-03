@@ -6,8 +6,9 @@
 //! through it. Which adapter a terminal gets is decided here alone.
 
 use std::io::{self, Write};
+use std::sync::Arc;
 
-use crate::present::adapter::{Adapter, Facts, Held, Row};
+use crate::present::adapter::{Adapter, Facts, Held, Identity, Plan, Prepare, Row, Slices};
 use crate::present::kitty::adapter::Kitty;
 use crate::present::sixel::adapter::Sixel;
 use crate::typeset::caps::{Capabilities, Graphics};
@@ -81,5 +82,21 @@ impl Adapter for Chosen {
 
     fn holds_images(&self) -> bool {
         self.adapter().holds_images()
+    }
+
+    fn preparing(&self, plan: Plan) -> Option<Arc<dyn Prepare>> {
+        self.adapter().preparing(plan)
+    }
+
+    fn adopt(&mut self, slices: Vec<Slices>, pinned: bool) {
+        self.adapter_mut().adopt(slices, pinned);
+    }
+
+    fn pin(&mut self, images: &[Identity]) {
+        self.adapter_mut().pin(images);
+    }
+
+    fn unpin(&mut self, images: &[Identity]) {
+        self.adapter_mut().unpin(images);
     }
 }

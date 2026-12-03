@@ -20,7 +20,7 @@ use super::{
     Command, Encoder, Overlays, Pages, Scaled, cells_of, cells_of_size, counted, fit_frame,
     frame_of, held_of, line_of, no_frames, selected_number,
 };
-use crate::present::adapter::{Identity, Play};
+use crate::present::adapter::{Adapter as _, Identity, Plan, Play, Prepare, RowPlan, Slices};
 use crate::present::ledger::{DRIVEN, Held};
 use crate::typeset::caps::{Capabilities, Playback};
 use crate::typeset::images::animation::Animation;
@@ -326,7 +326,8 @@ impl Encoder {
     /// after those taken before: the frames come a piece at a time, and the
     /// animation can play with the first. Frames of other things than the
     /// ones before replace them when they start at the first; otherwise
-    /// they are dropped, as ones that come after a gap.
+    /// they are dropped, as ones that come after a gap. Whether they were
+    /// taken.
     pub fn append_frames(
         &mut self,
         placement: Placement,
@@ -334,29 +335,135 @@ impl Encoder {
         signature: Signature,
         at: usize,
         frames: Vec<RgbaImage>,
-    ) {
+    ) -> bool {
         let key = (placement, picture);
         if self.built_from.get(&key) != Some(&signature) {
             if at != 0 {
-                return;
+                return false;
             }
             self.built.remove(&key);
             self.built_from.insert(key.clone(), signature);
+            self.forget_prepared(&key);
         }
         // The frames there are stay where they are: they are added to, not
         // copied, as nothing else holds the list.
         let built = Rc::make_mut(self.built.entry(key).or_default());
         if at > built.len() {
-            return;
+            return false;
         }
         built.truncate(at);
         built.extend(frames);
+        true
+    }
+
+    /// What the adapter makes ahead of the frames that `jobs` build, for
+    /// each placement it can: the job carries the rows the placement was last
+    /// written with, as plain data, and the thread that builds the frames
+    /// slices them (`Adapter::preparing`). A terminal that plays the frames
+    /// itself, or whose adapter prepares nothing, has none.
+    pub fn preparing(
+        &self,
+        jobs: &[(Placement, FramesJob)],
+        caps: &Capabilities,
+    ) -> HashMap<Placement, Arc<dyn Prepare>> {
+        let mut preparing = HashMap::new();
+        if caps.playback != Playback::Redraw {
+            return preparing;
+        }
+        let rows_of = |placement: &Placement| self.written.get(placement).filter(|r| !r.is_empty());
+        // The placements share what the adapter keeps for the picture.
+        let share = jobs.iter().filter(|(p, _)| rows_of(p).is_some()).count();
+        for (placement, _) in jobs {
+            let Some(rows) = rows_of(placement) else {
+                continue;
+            };
+            let plan = Plan {
+                cells: cells_of_size(placement.size),
+                run: self.sending.image_run,
+                cell: cell_size(caps),
+                rows: (rows.iter())
+                    .map(|(row, (columns, background))| RowPlan {
+                        row: *row,
+                        columns: columns.clone(),
+                        background: *background,
+                    })
+                    .collect(),
+                share,
+            };
+            if let Some(prepare) = self.adapter.preparing(plan) {
+                preparing.insert(placement.clone(), prepare);
+            }
+        }
+        preparing
+    }
+
+    /// Lets go of the pins of the frames prepared for `key`, a place and a
+    /// picture, and forgets them: frames that replace them are not those.
+    fn forget_prepared(&mut self, key: &(Placement, ImageKey)) {
+        if let Some(pins) = self.prepared.remove(key) {
+            self.adapter.unpin(&pins.images[..pins.pinned]);
+        }
+    }
+
+    /// Takes the slices that were prepared of frames of `picture` at
+    /// `placement` (the frames that `Encoder::append_frames` took with
+    /// them), for the adapter to write the rows from: they are pinned while
+    /// the picture plays.
+    pub fn adopt_slices(&mut self, placement: &Placement, picture: &ImageKey, slices: Vec<Slices>) {
+        if slices.is_empty() {
+            return;
+        }
+        let key = (placement.clone(), picture.clone());
+        let pinned = self.wants_pins(&key);
+        let images: Vec<Identity> = slices.iter().map(|slices| slices.image).collect();
+        self.adapter.adopt(slices, pinned);
+        let pins = self.prepared.entry(key).or_default();
+        pins.images.extend(images);
+        if pinned {
+            pins.pinned = pins.images.len();
+        }
+    }
+
+    /// Whether the frames prepared for `key`, a place and a picture, are to
+    /// be kept: the picture is started, with its frames being built or
+    /// playing, and the place is still laid out.
+    fn wants_pins(&self, (placement, picture): &(Placement, ImageKey)) -> bool {
+        matches!(
+            self.marks.get(picture),
+            Some(State::Waiting(_) | State::Playing)
+        ) && self
+            .built
+            .contains_key(&(placement.clone(), picture.clone()))
     }
 
     /// Tells the encoder where each animation is in its life, which decides
     /// what is drawn in its picture.
     pub fn show_marks(&mut self, marks: HashMap<ImageKey, State>) {
         self.marks = marks;
+        self.settle_pins();
+    }
+
+    /// Pins the prepared frames of the pictures that play, and lets go of
+    /// the pins of those that do not: the pins have one owner, the animation
+    /// that plays, and go with it when it stops or its picture leaves.
+    pub(super) fn settle_pins(&mut self) {
+        if self.prepared.is_empty() {
+            return;
+        }
+        let mut prepared = std::mem::take(&mut self.prepared);
+        for (key, pins) in &mut prepared {
+            let wants = self.wants_pins(key);
+            if wants && pins.pinned < pins.images.len() {
+                self.adapter.pin(&pins.images[pins.pinned..]);
+                pins.pinned = pins.images.len();
+            } else if !wants && pins.pinned > 0 {
+                self.adapter.unpin(&pins.images[..pins.pinned]);
+                pins.pinned = 0;
+            }
+        }
+        // What a place that is gone prepared is not asked for again.
+        prepared.retain(|key, _| self.built.contains_key(key));
+        self.prepared = prepared;
     }
 
     /// The id of the image of `picture` with every frame: for a picture

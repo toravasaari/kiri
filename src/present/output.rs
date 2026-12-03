@@ -7,17 +7,25 @@
 //! passes its page's foreground colour to `Ink::new`, which draws the band in
 //! `src/typeset/loading.rs`.
 
+use std::collections::HashMap;
 use std::io::{self, Write};
+use std::sync::Arc;
 use std::time::Duration;
 
-use crate::present::adapter::{Drawing, Facts, Held, Identity, Inset, Placing, Row, Sending};
+use image::RgbaImage;
+
+use crate::present::adapter::{
+    Drawing, Facts, Held, Identity, Inset, Placing, Prepare, Row, Sending, Slices,
+};
 use crate::present::encoder::{Encoder, Near};
 use crate::present::kitty;
 use crate::present::sixel::Rgb;
 use crate::typeset::caps::{Capabilities, Effort};
 use crate::typeset::color::{Color, Underline};
-use crate::typeset::images::Images;
-use crate::typeset::images::size::cell_size;
+use crate::typeset::images::build::{FramesJob, Signature};
+use crate::typeset::images::marks::State;
+use crate::typeset::images::size::{Placement, cell_size};
+use crate::typeset::images::{ImageKey, Images};
 use crate::typeset::loading::{BAND_HEIGHT, Ink};
 use crate::typeset::size::TextSize;
 use crate::typeset::style::{Embed, ImageRow, Line, Span, Style};
@@ -232,22 +240,16 @@ impl<'a> Writer<'a> {
     }
 
     /// What the frames of `picture` are made from, for each placement shown.
-    pub fn frame_jobs(
-        &self,
-        picture: &crate::typeset::images::ImageKey,
-    ) -> Vec<(
-        crate::typeset::images::size::Placement,
-        crate::typeset::images::build::FramesJob,
-    )> {
+    pub fn frame_jobs(&self, picture: &ImageKey) -> Vec<(Placement, FramesJob)> {
         self.encoder.frame_jobs(picture, self.images, self.caps)
     }
 
     /// Takes the frames built for `picture` at `placement`.
     pub fn install_frames(
         &mut self,
-        placement: crate::typeset::images::size::Placement,
-        picture: crate::typeset::images::ImageKey,
-        frames: Vec<image::RgbaImage>,
+        placement: Placement,
+        picture: ImageKey,
+        frames: Vec<RgbaImage>,
     ) {
         self.encoder.install_frames(placement, picture, frames);
     }
@@ -257,38 +259,44 @@ impl<'a> Writer<'a> {
     /// a time.
     pub fn append_frames(
         &mut self,
-        placement: crate::typeset::images::size::Placement,
-        picture: crate::typeset::images::ImageKey,
-        signature: crate::typeset::images::build::Signature,
+        placement: Placement,
+        picture: ImageKey,
+        signature: Signature,
         at: usize,
-        frames: Vec<image::RgbaImage>,
+        frames: Vec<RgbaImage>,
+        slices: Vec<Slices>,
     ) {
-        self.encoder
-            .append_frames(placement, picture, signature, at, frames);
+        let (key, place) = (picture.clone(), placement.clone());
+        if self
+            .encoder
+            .append_frames(placement, picture, signature, at, frames)
+        {
+            self.encoder.adopt_slices(&place, &key, slices);
+        }
+    }
+
+    /// What prepares the frames of the places that `jobs` build, off the
+    /// loop, for the adapter that has something to make ahead.
+    pub fn preparing(
+        &self,
+        jobs: &[(Placement, FramesJob)],
+    ) -> HashMap<Placement, Arc<dyn Prepare>> {
+        self.encoder.preparing(jobs, self.caps)
     }
 
     /// Tells where each animation is in its life, which decides what is
     /// drawn in its picture.
-    pub fn show_marks(
-        &mut self,
-        marks: std::collections::HashMap<
-            crate::typeset::images::ImageKey,
-            crate::typeset::images::marks::State,
-        >,
-    ) {
+    pub fn show_marks(&mut self, marks: HashMap<ImageKey, State>) {
         self.encoder.show_marks(marks);
     }
 
     /// Has the animations that kiri plays show the frames `frames` tells.
-    pub fn show_frames(
-        &mut self,
-        frames: std::collections::HashMap<crate::typeset::images::ImageKey, usize>,
-    ) {
+    pub fn show_frames(&mut self, frames: HashMap<ImageKey, usize>) {
         self.encoder.show_frames(frames);
     }
 
     /// The animations sent with their frames since this was last asked.
-    pub fn take_fresh(&mut self) -> Vec<crate::typeset::images::ImageKey> {
+    pub fn take_fresh(&mut self) -> Vec<ImageKey> {
         self.encoder.take_fresh()
     }
 

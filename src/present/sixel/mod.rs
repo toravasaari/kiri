@@ -13,12 +13,13 @@ pub mod adapter;
 mod cache;
 mod encode;
 mod palette;
+pub mod prepare;
 mod row;
 #[cfg(test)]
 pub(crate) mod tests;
 
 pub use cache::Lru;
-pub use encode::{Prepared, tiles};
+pub use encode::{Prepared, slice_row, tiles};
 pub use palette::Rgb;
 pub use row::{Link, Tile, write_cells};
 
