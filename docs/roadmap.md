@@ -1544,7 +1544,7 @@ apart from it, so that scrolling does not wait for them.
 - G3.4.3 (done) Only the rows that changed: the presenter keeps what the screen
   shows and writes the rows that differ, a line taller than one row whole.
 
-#### G3.5 Images drawn in place
+#### G3.5 Images drawn in place (done)
 
 - One question for the writer, whether images are drawn in place with
   nothing held by the terminal, instead of asking whether the terminal is
