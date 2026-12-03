@@ -15,7 +15,7 @@
 //! implements: write a row of an image, or of frame k of an animation;
 //! release the encoder's own cache; say how a frame is known to be drawn;
 //! and give the [`Facts`] it sends by. [`Held`] is the part only an adapter
-//! of the Held model implements: send, replace, delete, check, read the
+//! of the Held model implements: send, delete, check, read the
 //! answer to a check, nudge, control an animation, and place. An Inline
 //! adapter does not implement it, so it has no empty methods for them; the
 //! writer asks once, through [`Adapter::held`], whether the adapter holds
@@ -461,17 +461,6 @@ pub struct Answer {
     pub held: bool,
 }
 
-/// What a [`Held::replace`] left of the old image.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Replaced {
-    /// The old image is deleted from the terminal.
-    Gone,
-    /// Not yet: a carrier draws the cells of this frame after it passes the
-    /// delete on, so the old image would show deleted, which is nothing.
-    /// The encoder deletes it once the check of the new image is answered.
-    OnceAnswered,
-}
-
 /// What the terminal is told to do with the animation of an image it plays.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Play {
@@ -505,15 +494,6 @@ pub trait Held: Adapter {
     /// are written by [`Adapter::write_row`], and the sending of an image
     /// the terminal lost is the same call again.
     fn send(&mut self, image: &Outgoing<'_>, out: &mut dyn Write) -> io::Result<()>;
-
-    /// Sends `new` in place of `old` and deletes `old`, at once or, where a
-    /// carrier delays what the cells show, later: the result says which.
-    fn replace(
-        &mut self,
-        old: Identity,
-        new: &Outgoing<'_>,
-        out: &mut dyn Write,
-    ) -> io::Result<Replaced>;
 
     /// Deletes an image from the terminal, with its placements and its data.
     fn delete(&mut self, image: Identity, out: &mut dyn Write) -> io::Result<()>;

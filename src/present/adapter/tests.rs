@@ -28,7 +28,6 @@ enum Call {
         placeholder: bool,
     },
     Send(Identity, Kind),
-    Replace(Identity, Identity),
     Delete(Identity),
     Check(Identity, Cells),
     Nudge,
@@ -115,12 +114,10 @@ impl Recorded for Blocks {
 
 /// The Held model: images are sent and the cells point at them. A check is
 /// answered by whoever scripts the terminal, with bytes `held N` or `lost N`
-/// for the image `N`. Where a carrier delays what the cells show, `late`, a
-/// replaced image is not gone at once.
+/// for the image `N`.
 #[derive(Default)]
 struct Stored {
     log: Vec<Call>,
-    late: bool,
 }
 
 impl Adapter for Stored {
@@ -164,21 +161,6 @@ impl Held for Stored {
     fn send(&mut self, image: &Outgoing<'_>, out: &mut dyn Write) -> io::Result<()> {
         self.log.push(Call::Send(image.image, image.kind));
         write!(out, "send {}", image.image.value())
-    }
-
-    fn replace(
-        &mut self,
-        old: Identity,
-        new: &Outgoing<'_>,
-        out: &mut dyn Write,
-    ) -> io::Result<Replaced> {
-        self.log.push(Call::Replace(old, new.image));
-        write!(out, "send {}", new.image.value())?;
-        if self.late {
-            return Ok(Replaced::OnceAnswered);
-        }
-        write!(out, "delete {}", old.value())?;
-        Ok(Replaced::Gone)
     }
 
     fn delete(&mut self, image: Identity, out: &mut dyn Write) -> io::Result<()> {
@@ -251,15 +233,6 @@ impl Adapter for Bare {
 impl Held for Bare {
     fn send(&mut self, _image: &Outgoing<'_>, _out: &mut dyn Write) -> io::Result<()> {
         Ok(())
-    }
-
-    fn replace(
-        &mut self,
-        _old: Identity,
-        _new: &Outgoing<'_>,
-        _out: &mut dyn Write,
-    ) -> io::Result<Replaced> {
-        Ok(Replaced::Gone)
     }
 
     fn delete(&mut self, _image: Identity, _out: &mut dyn Write) -> io::Result<()> {
@@ -702,35 +675,6 @@ fn a_frame_of_a_stream_is_a_row_written_again_inline_and_a_swap_held() {
             Call::Control(image, Play::Show(1)),
         ]
     );
-}
-
-#[test]
-fn a_replaced_image_is_gone_at_once_or_once_the_check_is_answered() {
-    let (old, new) = (Identity::new(7), Identity::new(8));
-    let pixels = RgbaImage::new(4, 4);
-    let outgoing = Outgoing {
-        image: new,
-        pixels: &pixels,
-        kind: Kind::Image(Cells {
-            columns: 1,
-            rows: 1,
-        }),
-        effort: Effort::new(1),
-    };
-    for (late, replaced, wrote) in [
-        (false, Replaced::Gone, "send 8delete 7"),
-        (true, Replaced::OnceAnswered, "send 8"),
-    ] {
-        let mut adapter = Stored {
-            late,
-            ..Stored::default()
-        };
-        let mut out = Vec::new();
-        let result = adapter.held().unwrap().replace(old, &outgoing, &mut out);
-        assert_eq!(result.unwrap(), replaced);
-        assert_eq!(String::from_utf8(out).unwrap(), wrote);
-        assert_eq!(adapter.log(), [Call::Replace(old, new)]);
-    }
 }
 
 #[test]

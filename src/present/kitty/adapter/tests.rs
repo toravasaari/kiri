@@ -2,7 +2,6 @@ use std::rc::Rc;
 
 use super::*;
 use crate::present::adapter::Inset;
-use crate::typeset::caps::Carrier;
 use crate::typeset::caps::KittyGraphics;
 use crate::typeset::images::size::{Placement, Shows, Size};
 use crate::typeset::images::{ImageKey, Images};
@@ -200,30 +199,6 @@ fn a_row_with_an_inset_is_the_part_the_inset_and_the_part_each_with_its_links() 
         graphics::write_row_linked(out, IMAGE, 1, 4..6, &[], Form::Whole)
     });
     assert_eq!(bytes(|out| kitty.write_row(&row(1), out)), expected);
-}
-
-#[test]
-fn through_tmux_a_replaced_image_goes_once_the_check_is_answered() {
-    let red = RgbaImage::from_pixel(20, 20, image::Rgba([255, 0, 0, 255]));
-    let new = outgoing(&red, Kind::Image(cells(2, 1)));
-    let sent = bytes(|out| Kitty::default().send(&new, out));
-    let mut direct = Kitty::new(&Capabilities::kitty(80));
-    let mut out = Vec::new();
-    assert_eq!(
-        direct.replace(OTHER, &new, &mut out).unwrap(),
-        Replaced::Gone
-    );
-    let deleted = bytes(|out| graphics::delete(out, OTHER));
-    assert_eq!(out, [deleted, sent.clone()].concat());
-    let tmux = Capabilities {
-        carrier: Carrier::tmux(),
-        ..Capabilities::kitty(80)
-    };
-    let mut through = Kitty::new(&tmux);
-    let mut out = Vec::new();
-    let replaced = through.replace(OTHER, &new, &mut out).unwrap();
-    assert_eq!(replaced, Replaced::OnceAnswered);
-    assert_eq!(out, sent);
 }
 
 #[test]
