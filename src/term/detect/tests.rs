@@ -471,6 +471,63 @@ fn ghostty_behind_tmux_shows_the_first_frame_of_an_animation() {
     assert_eq!(found.caps.playback(), Playback::None);
 }
 
+/// What tmux answers to the version query, as the probe gets it, for each
+/// name tmux may give; `None` is a tmux that does not answer it.
+fn behind_tmux_named(name: Option<&str>) -> String {
+    let version = name.map_or_else(String::new, |name| format!("\x1bP>|{name}\x1b\\"));
+    format!("\x1b[1;1R\x1b[1;1R\x1b[1;1R\x1b_Gi=31;OK\x1b\\{version}\x1b[?1;2;4c")
+}
+
+#[test]
+fn who_plays_an_animation_is_pinned_for_each_terminal_behind_each_carrier() {
+    use Playback::{None as Nobody, Redraw, Terminal};
+    // The terminal that tmux says is outside it: Ghostty has its frames
+    // redrawn, and behind any tmux it shows the first frame only; every
+    // other terminal that has placeholders, or none named, plays itself.
+    let terminals = [
+        ("ghostty 1.1.3-1.fc43", Redraw, Nobody),
+        ("ghostty 1.4.0", Redraw, Nobody),
+        ("kitty(0.47.1)", Terminal, Terminal),
+        ("", Terminal, Terminal),
+    ];
+    // What tmux names itself, and what it does not.
+    let tmuxes = [
+        Some("tmux 3.8"),
+        Some("tmux 3.8a"),
+        Some("tmux 3.6"),
+        Some("tmux 3.5a"),
+        Some("tmux next-3.8"),
+        Some("tmux"),
+        None,
+    ];
+    for (client, _, behind) in terminals {
+        for tmux in tmuxes {
+            let answers = behind_tmux_named(tmux);
+            let (_, _, found) = detect_with_tmux(
+                Mode::Auto,
+                &in_tmux(),
+                Passthrough::Detect,
+                true,
+                (&answers, &format!("{client}|on")),
+            );
+            assert!(found.caps.draws_images(), "{client:?} in {tmux:?}");
+            assert_eq!(found.caps.carrier.name.as_deref(), tmux);
+            assert_eq!(found.caps.playback(), behind, "{client:?} in {tmux:?}");
+            assert_eq!(found.sending.playback, behind, "{client:?} in {tmux:?}");
+        }
+    }
+    // The same terminals on their own.
+    for (name, alone, _) in terminals.into_iter().filter(|(name, ..)| !name.is_empty()) {
+        let answers =
+            format!("\x1b[5;1R\x1b[5;3R\x1b[5;5R\x1b_Gi=31;OK\x1b\\\x1bP>|{name}\x1b\\\x1b[?62;c");
+        let caps = with_probe(
+            Capabilities::ansi(80),
+            &answers::interpret(answers.as_bytes()),
+        );
+        assert_eq!(caps.playback(), alone, "{name:?}");
+    }
+}
+
 #[test]
 fn a_probed_ghostty_draws_images_without_text_sizing() {
     // Ghostty 1.1.3's answers, the palette left out: it ignores the
