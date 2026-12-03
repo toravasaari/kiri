@@ -168,11 +168,6 @@ impl Encoder {
         }
     }
 
-    /// The adapter of the terminal, which the writer writes rows through.
-    pub fn adapter(&mut self) -> &mut dyn Adapter {
-        &mut self.adapter
-    }
-
     /// Whether the terminal holds the images it is sent, as its adapter
     /// says.
     pub fn holds_images(&self) -> bool {
