@@ -7,6 +7,10 @@
 //! encoder knows placements and identities. For a terminal that holds no
 //! images, `inline.rs` here gives a row's identity and its pixels, and the
 //! adapter writes the row.
+//!
+//! The animations' frames are in `frames.rs`, reading mode's pages and bands
+//! in `pages.rs`, the held terminal's life (delete, answered, lost, send
+//! again) in `held.rs`, and the scaled picture with its bytes in `scaled.rs`.
 
 use std::collections::{HashMap, HashSet};
 use std::io::{self, Write};
