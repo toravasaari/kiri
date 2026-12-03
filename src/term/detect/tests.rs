@@ -1093,6 +1093,39 @@ fn doctor_says_the_first_frame_only_where_no_image_is_drawn() {
 }
 
 #[test]
+fn doctor_says_the_first_frame_only_for_xterm_with_sixel() {
+    let ask = |_, _| Some(crate::term::testing::XTERM_407.as_bytes().to_vec());
+    let env = Environment::default();
+    let window = Some(XTERM_WINDOW);
+    let detection = detect(
+        Mode::Auto,
+        None,
+        &env,
+        Passthrough::Detect,
+        window,
+        true,
+        ask,
+        NO_TMUX,
+    );
+    let options = crate::config::Options::default();
+    let choices = crate::config::choose(&options, &env, &Default::default());
+    let facts = crate::doctor::Facts {
+        env: &env,
+        detection: &detection,
+        choices: &choices,
+        theme: &crate::typeset::theme::Theme::default(),
+        config_error: None,
+        theme_error: None,
+        output: crate::doctor::Output::Markdown,
+    };
+    let report = crate::doctor::report(&facts);
+    assert!(
+        report.contains("| Plays animations | the first frame only |"),
+        "{report}"
+    );
+}
+
+#[test]
 fn a_sixel_terminal_gets_its_frames_redrawn() {
     let caps = detected(
         Mode::Auto,
