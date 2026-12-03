@@ -621,6 +621,8 @@ impl Writer<'_> {
         let columns = image.columns.clone();
         match drawn {
             Drawn::Kitty(id, row, inset) => {
+                // Kitty ignores the background, placement, images and frame;
+                // they are there for sixel.
                 let row = Row {
                     image: id,
                     placement: &image.placement,
