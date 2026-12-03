@@ -2426,6 +2426,23 @@ fn starts_at(encoder: &Encoder, caps: &Capabilities, images: &Images) -> usize {
     jobs[0].1.from()
 }
 
+/// The signature of the job that builds `a.gif` of `images`.
+fn signature_of(
+    encoder: &Encoder,
+    caps: &Capabilities,
+    images: &Images,
+) -> crate::typeset::images::build::Signature {
+    let jobs = encoder.frame_jobs(&ImageKey::from("a.gif"), images, caps);
+    jobs[0].1.signature()
+}
+
+/// Images with an `a.gif` of its own, which lives beside another's.
+fn other_images() -> Images {
+    let mut images = Images::new();
+    images.insert("a.gif", Ok(animated([100, 200, 300], Plays::Forever)));
+    images
+}
+
 fn pixel_frames(n: u8) -> Vec<RgbaImage> {
     (0..n)
         .map(|k| RgbaImage::from_pixel(20, 20, image::Rgba([k, 1, 2, 255])))
@@ -2442,7 +2459,7 @@ fn frames_that_come_a_piece_at_a_time_are_added_to_those_there_in_order() {
     encoder.append_frames(
         placement.clone(),
         picture.clone(),
-        signature,
+        signature.clone(),
         0,
         all[..1].to_vec(),
     );
@@ -2451,7 +2468,7 @@ fn frames_that_come_a_piece_at_a_time_are_added_to_those_there_in_order() {
     encoder.append_frames(
         placement.clone(),
         picture.clone(),
-        signature,
+        signature.clone(),
         1,
         all[1..].to_vec(),
     );
@@ -2466,26 +2483,37 @@ fn frames_that_come_a_piece_at_a_time_are_added_to_those_there_in_order() {
     encoder.append_frames(
         placement.clone(),
         picture.clone(),
-        signature,
+        signature.clone(),
         5,
         all.clone(),
     );
     assert_eq!(encoder.built[&key].len(), 3);
-    encoder.append_frames(placement, picture, signature, 1, all[1..2].to_vec());
+    encoder.append_frames(placement, picture, signature.clone(), 1, all[1..2].to_vec());
     assert_eq!(*encoder.built[&key], all[..2].to_vec(), "taken from 1 on");
 }
 
 #[test]
 fn frames_made_from_other_things_replace_those_there_only_from_the_first() {
-    let (mut encoder, _, _, placement) = with_a_still(Playback::Redraw);
+    let (mut encoder, caps, images, placement) = with_a_still(Playback::Redraw);
     let picture = ImageKey::from("a.gif");
     let key = (placement.clone(), picture.clone());
     let (old, new) = (pixel_frames(3), pixel_frames(2));
-    encoder.append_frames(placement.clone(), picture.clone(), 1, 0, old.clone());
+    // Two jobs that make other frames: another size of canvas.
+    let (images, others) = (images, other_images());
+    let one = signature_of(&encoder, &caps, &images);
+    let two = signature_of(&encoder, &caps, &others);
+    assert_ne!(one, two);
+    encoder.append_frames(placement.clone(), picture.clone(), one, 0, old.clone());
     // A piece of another build that did not start at the first: not these.
-    encoder.append_frames(placement.clone(), picture.clone(), 2, 2, new.clone());
+    encoder.append_frames(
+        placement.clone(),
+        picture.clone(),
+        two.clone(),
+        2,
+        new.clone(),
+    );
     assert_eq!(*encoder.built[&key], old);
-    encoder.append_frames(placement, picture, 2, 0, new.clone());
+    encoder.append_frames(placement, picture, two, 0, new.clone());
     assert_eq!(*encoder.built[&key], new);
 }
 
@@ -2500,7 +2528,7 @@ fn a_replay_that_kiri_plays_builds_only_the_frames_it_lacks() {
     encoder.append_frames(
         placement.clone(),
         picture.clone(),
-        signature,
+        signature.clone(),
         0,
         pixel_frames(2),
     );
@@ -2512,13 +2540,29 @@ fn a_replay_that_kiri_plays_builds_only_the_frames_it_lacks() {
     encoder.append_frames(
         placement.clone(),
         picture.clone(),
-        signature,
+        signature.clone(),
         2,
         pixel_frames(1),
     );
     assert_eq!(starts_at(&encoder, &caps, &images), 3, "nothing to build");
     // The same frames, made from another picture of the same name (a file
-    // read again) are not reused.
+    // read again) are not reused, while the old one is still held.
+    let mut again = Images::new();
+    again.insert("a.gif", Ok(animated([100, 200, 300], Plays::Forever)));
+    assert_eq!(starts_at(&encoder, &caps, &again), 0);
+}
+
+#[test]
+fn frames_are_not_reused_for_a_file_read_again_though_the_old_one_is_gone() {
+    let (mut encoder, caps, images, placement) = with_a_still(Playback::Redraw);
+    let picture = ImageKey::from("a.gif");
+    let signature = encoder.frame_jobs(&picture, &images, &caps)[0]
+        .1
+        .signature();
+    encoder.append_frames(placement, picture, signature, 0, pixel_frames(3));
+    assert_eq!(starts_at(&encoder, &caps, &images), 3);
+    // The old animation is freed, and the new one may take its address.
+    drop(images);
     let mut again = Images::new();
     again.insert("a.gif", Ok(animated([100, 200, 300], Plays::Forever)));
     assert_eq!(starts_at(&encoder, &caps, &again), 0);

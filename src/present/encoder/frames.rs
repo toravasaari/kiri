@@ -24,7 +24,7 @@ use crate::present::adapter::{Identity, Play};
 use crate::present::ledger::{DRIVEN, Held};
 use crate::typeset::caps::{Capabilities, Playback};
 use crate::typeset::images::animation::Animation;
-use crate::typeset::images::build::{FramesJob, framed};
+use crate::typeset::images::build::{FramesJob, Signature, framed};
 use crate::typeset::images::marks::{self, State};
 use crate::typeset::images::size::{Placement, cell_size};
 use crate::typeset::images::{ImageKey, Images, Source};
@@ -331,7 +331,7 @@ impl Encoder {
         &mut self,
         placement: Placement,
         picture: ImageKey,
-        signature: u64,
+        signature: Signature,
         at: usize,
         frames: Vec<RgbaImage>,
     ) {

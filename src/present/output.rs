@@ -259,7 +259,7 @@ impl<'a> Writer<'a> {
         &mut self,
         placement: crate::typeset::images::size::Placement,
         picture: crate::typeset::images::ImageKey,
-        signature: u64,
+        signature: crate::typeset::images::build::Signature,
         at: usize,
         frames: Vec<image::RgbaImage>,
     ) {

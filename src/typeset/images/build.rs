@@ -17,6 +17,22 @@ use image::{RgbaImage, imageops};
 use crate::typeset::images::animation::{Animation, FRAME_BUDGET};
 use crate::typeset::reading::animated::rectangle;
 
+/// What frames are made from, as [`FramesJob::signature`] tells it: the
+/// inputs hashed, and the animation by identity. The animation is kept as a
+/// `Weak`, which holds its allocation and not its frames: an address that
+/// another animation takes once this one is freed is not mistaken for it.
+#[derive(Debug, Clone)]
+pub struct Signature {
+    hash: u64,
+    animation: std::sync::Weak<Animation>,
+}
+
+impl PartialEq for Signature {
+    fn eq(&self, other: &Self) -> bool {
+        self.hash == other.hash && std::sync::Weak::ptr_eq(&self.animation, &other.animation)
+    }
+}
+
 /// What a picture's frames are made from.
 #[derive(Debug, Clone)]
 pub enum FramesJob {
@@ -75,15 +91,13 @@ impl FramesJob {
         self
     }
 
-    /// What the frames are made from, in a number: two jobs with the same
-    /// signature make the same frames, so frames built for one are those
-    /// of the other, and a replay builds only the frames it lacks. The
-    /// frame a job starts at is not part of it.
-    pub fn signature(&self) -> u64 {
+    /// What the frames are made from: two jobs with equal signatures make
+    /// the same frames, so frames built for one are those of the other, and
+    /// a replay builds only the frames it lacks. The frame a job starts at
+    /// is not part of it.
+    pub fn signature(&self) -> Signature {
         use std::hash::{Hash, Hasher};
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
-        // The picture itself: a file read again is another animation.
-        (Arc::as_ptr(self.animation_arc()) as usize).hash(&mut hasher);
         match self {
             FramesJob::Image {
                 canvas,
@@ -103,7 +117,10 @@ impl FramesJob {
                 base.as_raw().hash(&mut hasher);
             }
         }
-        hasher.finish()
+        Signature {
+            hash: hasher.finish(),
+            animation: Arc::downgrade(self.animation_arc()),
+        }
     }
 
     fn animation_arc(&self) -> &Arc<Animation> {

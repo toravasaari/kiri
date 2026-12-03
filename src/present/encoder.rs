@@ -26,6 +26,7 @@ use crate::present::chosen::Chosen;
 use crate::typeset::caps::{Capabilities, Playback};
 use crate::typeset::color::Color;
 use crate::typeset::images::animation::{Animation, Plays};
+use crate::typeset::images::build::Signature;
 use crate::typeset::images::marks::State;
 use crate::typeset::images::size::{Placement, Shows, Size, cell_size};
 use crate::typeset::images::{ImageKey, Images, Source};
@@ -133,7 +134,7 @@ pub struct Encoder {
     built: HashMap<(Placement, ImageKey), Rc<Vec<RgbaImage>>>,
     /// What the frames that came a piece at a time are made from, by the
     /// same key: a job of the same signature goes on from them.
-    built_from: HashMap<(Placement, ImageKey), u64>,
+    built_from: HashMap<(Placement, ImageKey), Signature>,
     /// The animated images sent with their frames, which the terminal
     /// holds stopped on the first.
     fresh: Vec<ImageKey>,

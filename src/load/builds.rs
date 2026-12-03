@@ -19,7 +19,7 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use crate::images::ImageKey;
 use crate::load::lane::{Handed, Task};
 use crate::load::runner::Runner;
-use crate::typeset::images::build::FramesJob;
+use crate::typeset::images::build::{FramesJob, Signature};
 use crate::typeset::images::size::Placement;
 
 /// How a build hands over its frames.
@@ -72,7 +72,7 @@ struct Building {
 #[derive(Debug)]
 struct Made {
     place: Placement,
-    signature: u64,
+    signature: Signature,
     /// The frames there are for the place: those before the job's start,
     /// and those it has made.
     count: usize,
@@ -111,7 +111,7 @@ pub struct Fresh {
     pub place: Placement,
     /// What the frames are made from (`FramesJob::signature`): frames of
     /// another signature are not those that came before.
-    pub signature: u64,
+    pub signature: Signature,
     pub at: usize,
     pub frames: Vec<image::RgbaImage>,
 }
@@ -247,7 +247,7 @@ impl Builds {
                         Delivery::Pieces => self.fresh.push(Fresh {
                             picture: done.picture.clone(),
                             place: done.place,
-                            signature: made.signature,
+                            signature: made.signature.clone(),
                             at,
                             frames,
                         }),
