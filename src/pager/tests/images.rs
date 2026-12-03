@@ -691,6 +691,21 @@ fn the_focus_coming_back_outside_tmux_changes_nothing() {
 }
 
 #[test]
+fn on_sixel_the_focus_coming_back_draws_the_screen_anew_with_its_sixel() {
+    // xterm keeps only some of the sixels it drew when it redraws its
+    // window, as it does when it gets the focus back.
+    let (document, mut inputs) = pictured([255, 0, 0, 255]);
+    inputs.caps = Capabilities::sixel(80);
+    let mut terminal = Fake::new(60, 6, &[b"\x1b[I"]);
+    let out = written(&document, inputs, &mut terminal, None);
+    let frames = terminal.frames();
+    assert_eq!(frames.len(), 2, "{out:?}");
+    let last = frames.last().unwrap();
+    assert!(last.contains("\x1b[2J"), "{out:?}");
+    assert_eq!(last.matches("\x1bP").count(), 1, "{out:?}");
+}
+
+#[test]
 fn the_focus_going_and_coming_back_leaves_the_help_open() {
     for tmux in [false, true] {
         let (out, frames) = pictured_with(tmux, &[b"?", b"\x1b[O", b"\x1b[I"]);

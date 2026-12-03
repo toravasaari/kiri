@@ -202,6 +202,7 @@ mod tests {
     use super::*;
     use crate::typeset::images::size::{Shows, Size};
     use crate::typeset::images::{ImageKey, Source};
+    use crate::typeset::style::Line;
 
     /// A red image of 2 × 3 cells of 10 × 20 pixels, named `name`.
     fn red(name: &str) -> (Images, Placement) {
@@ -261,6 +262,32 @@ mod tests {
         encoder.changed();
         let after = ask(&mut encoder, &blue);
         assert_ne!(before[0].bytes, after[0].bytes);
+    }
+
+    #[test]
+    fn the_rows_encoded_stay_from_frame_to_frame_until_the_pager_quits() {
+        let (images, placement) = red("r.png");
+        let caps = Capabilities::sixel(40);
+        let mut encoder = Encoder::new();
+        let ask = |encoder: &mut Encoder| {
+            (encoder.sixel_row(&placement, 0, &(0..2), None, &images, &caps)).unwrap()
+        };
+        let first = ask(&mut encoder);
+        // A frame ends: the lines still place the image, and its row is
+        // the one encoded.
+        encoder.keep(&[Line::image(Rc::new(placement.clone()), 0)], &caps);
+        encoder.discard_unused();
+        assert!(Rc::ptr_eq(&first, &ask(&mut encoder)));
+        // A frame whose lines place it no more lets go of its id, not of
+        // what was encoded of it.
+        encoder.keep(&[], &caps);
+        encoder.discard_unused();
+        assert!(Rc::ptr_eq(&first, &ask(&mut encoder)));
+        // The pager quits: everything goes.
+        encoder.discard_all();
+        let again = ask(&mut encoder);
+        assert!(!Rc::ptr_eq(&first, &again));
+        assert_eq!(first, again);
     }
 
     #[test]
