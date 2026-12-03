@@ -220,8 +220,12 @@ pub(crate) enum Effect {
     /// The terminal lost the images it was sent, as when the reader asked
     /// for them again, as `less` repaints.
     Lose,
-    /// The terminal lost these images, sent while its pane was away.
-    LoseSome(Vec<Identity>),
+    /// The pane went away: what the terminal has not confirmed, and what is
+    /// sent from now on, may be lost.
+    Away,
+    /// The pane is back: the terminal lost what was sent while it was away,
+    /// if anything, and the frame is then drawn again.
+    LoseAway,
     /// Put this on the clipboard.
     Copy(String),
     /// Tell the terminal to start, stop or replay these animations.
@@ -385,6 +389,13 @@ impl Pager<'_, '_> {
     /// read of keys ended.
     pub(crate) fn now(&self) -> Instant {
         self.now
+    }
+
+    /// Draws the frame of this turn again even if it has not changed, as
+    /// the terminal lost some of what it showed: for the loop, which
+    /// alone knows that when the terminal layer finds it out.
+    pub(crate) fn draw_again(&mut self) {
+        self.pending.again = true;
     }
 
     /// How long the pager waits for keys from now, which is when it next
@@ -692,19 +703,18 @@ fn report(pager: &mut Pager, key: Key, effects: &mut Vec<Effect>) -> bool {
             // stopped on its first frame, not started again.
             pager.state.document_mut().animation.back();
             match std::mem::replace(&mut pager.state.focus, Focus::In) {
-                // Those lost are sent again, and noted as sent anew then;
-                // an id kitty never answers must not stay to be lost again.
+                // Everything is lost, and so is what the terminal layer
+                // kept of what was sent since the start: an id kitty never
+                // answers must not stay to be lost again.
                 Focus::Unknown => {
-                    pager.state.unconfirmed.clear();
-                    effects.push(Effect::Lose);
+                    effects.extend([Effect::Lose, Effect::LoseAway]);
+                    pager.pending.again = true;
                 }
-                Focus::Out(sent) if !sent.is_empty() => {
-                    pager.state.unconfirmed.retain(|id| !sent.contains(id));
-                    effects.push(Effect::LoseSome(sent));
-                }
-                Focus::Out(_) | Focus::In => return true,
+                // The terminal layer knows what was sent meanwhile, and
+                // draws again when there was anything.
+                Focus::Out => effects.push(Effect::LoseAway),
+                Focus::In => {}
             }
-            pager.pending.again = true;
         }
         // xterm keeps only some of the sixels it drew when it redraws its
         // own window, as after it was minimised, and may report the focus
@@ -714,28 +724,25 @@ fn report(pager: &mut Pager, key: Key, effects: &mut Vec<Effect>) -> bool {
             effects.push(Effect::Lose);
             pager.pending.again = true;
         }
-        // The images sent but not confirmed, and those sent while away, are
-        // the ones tmux may have dropped. A second focus-out keeps them.
+        // tmux may drop the images not yet confirmed and those sent while
+        // away, which the terminal layer notes; a second focus-out keeps
+        // what it noted at the first.
         Key::FocusOut => {
-            pager.state.focus_out();
+            pager.state.focus = Focus::Out;
             if pager.run.tmux {
                 pager.state.document_mut().animation.away();
+                effects.push(Effect::Away);
             }
         }
-        // Without tmux nothing was lost while away: the focus is in, and
-        // what was sent away is no longer to be sent again.
+        // Without tmux nothing was lost while away: the focus is in.
         Key::FocusIn => pager.state.focus = Focus::In,
         // It holds the image: it was not cut, nor dropped before.
-        Key::Checked(id, true) => {
-            pager.state.answered(id);
-            effects.push(Effect::Answered(id, true));
-        }
+        Key::Checked(id, true) => effects.push(Effect::Answered(id, true)),
         // The last answer of the read is the cells now; the keys after it
         // still count.
         Key::CellSize(width, height) => pager.state.cell = Some((width, height)),
         // tmux dropped it: its placeholders are on the screen.
         Key::Checked(id, false) => {
-            pager.state.answered(id);
             effects.push(Effect::Answered(id, false));
             effects.push(Effect::Resend(id));
             pager.pending.written = true;

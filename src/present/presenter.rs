@@ -7,7 +7,7 @@
 //! its cells first. The presenter keeps what the screen shows and writes only the
 //! rows that changed, each at its area's column and erased and ended inside its
 //! area, and it forgets the screen when the terminal loses it (`lost`,
-//! `lost_some`).
+//! `lost_away`).
 //!
 //! It does no I/O of its own. What a scene holds is `scene.rs`'s,
 //! and kitty's own sequences are in `kitty/`.
@@ -15,7 +15,6 @@
 use std::io::{self, Write};
 use std::ops::Range;
 
-use crate::present::adapter::Identity;
 use crate::present::encoder::Encoder;
 use crate::present::output::{self, Canvas, Edge, Writer};
 use crate::present::scene::{Area, Flat, Scene, Surface, flatten};
@@ -224,10 +223,14 @@ impl Presenter {
         writer.lost();
     }
 
-    /// As `lost`, but only the images `ids` are sent again.
-    pub fn lost_some(&mut self, writer: &mut Writer<'_>, ids: &[Identity]) {
-        self.forget();
-        writer.lost_some(ids);
+    /// As `lost`, for the images tmux may have dropped while the pane was
+    /// hidden alone, if there were any: whether there were.
+    pub fn lost_away(&mut self, writer: &mut Writer<'_>) -> bool {
+        let lost = writer.lost_away();
+        if lost {
+            self.forget();
+        }
+        lost
     }
 
     /// Writes `scene` through `writer` to `out` as one synchronized update.

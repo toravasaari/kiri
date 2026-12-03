@@ -1136,10 +1136,24 @@ impl Encoder {
         self.ledger.lost();
     }
 
-    /// Tells the encoder that the terminal may have lost the images
-    /// `ids`, as [`Encoder::lost`] does for all of them.
-    pub fn lost_some(&mut self, ids: &[Identity]) {
-        self.ledger.lost_some(ids);
+    /// Tells the encoder that kitty was asked whether it holds the images
+    /// `sent`, which [`Encoder::take_sent`] gave: until it answers, they
+    /// are among those tmux may drop when it hides the pane.
+    pub fn awaiting(&mut self, sent: &[(Identity, Cells)]) {
+        self.ledger.awaiting(sent.iter().map(|&(id, _)| id));
+    }
+
+    /// Tells the encoder that tmux hid the pane: the images not yet
+    /// confirmed, and those sent from now on, may be lost.
+    pub fn went_away(&mut self) {
+        self.ledger.went_away();
+    }
+
+    /// Tells the encoder that tmux shows the pane again: the images it may
+    /// have dropped meanwhile are sent again when they are next shown, as
+    /// [`Encoder::lost`] does for all of them. Whether there were any.
+    pub fn lost_away(&mut self) -> bool {
+        self.ledger.lose_away()
     }
 
     /// Deletes from the terminal every image it holds, as when the pager

@@ -889,11 +889,11 @@ fn carry(
                 writer.at(at);
             }
             animate::draw(&frame, pager, (writer, presenter), source, terminal)?;
-            pager.state.sent(writer.check(terminal)?);
+            writer.check(terminal)?;
             terminal.flush()?;
         }
         Effect::Check => {
-            pager.state.sent(writer.check(terminal)?);
+            writer.check(terminal)?;
             terminal.flush()?;
         }
         Effect::CheckView(frame) => {
@@ -919,7 +919,7 @@ fn carry(
             terminal.flush()?;
         }
         Effect::Lose => presenter.lost(writer),
-        Effect::LoseSome(sent) => presenter.lost_some(writer, &sent),
+        effect @ (Effect::Away | Effect::LoseAway) => away::carry(effect, pager, writer, presenter),
         Effect::Copy(text) => {
             clipboard::copy(&text, writer.through_tmux(), terminal)?;
             terminal.flush()?;
@@ -930,6 +930,7 @@ fn carry(
 }
 
 mod animate;
+mod away;
 mod idle;
 mod layouts;
 #[cfg(test)]

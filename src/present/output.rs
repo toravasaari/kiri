@@ -793,24 +793,29 @@ impl Writer<'_> {
         }
     }
 
-    /// Sends the images `ids` again as their rows are next written, as
-    /// the terminal may have lost them.
-    pub fn lost_some(&mut self, ids: &[Identity]) {
-        if self.holds_images() {
-            self.encoder.lost_some(ids);
-        }
+    /// Notes that tmux hid the pane, which drops the images sent to it
+    /// until it is shown again.
+    pub fn went_away(&mut self) {
+        self.encoder.went_away();
+    }
+
+    /// Sends the images tmux may have dropped while the pane was hidden
+    /// again as their rows are next written: whether there were any.
+    pub fn lost_away(&mut self) -> bool {
+        self.encoder.lost_away()
     }
 
     /// Asks kitty whether it holds the images sent through tmux since the
     /// last check, as tmux drops output for a client that cannot keep
-    /// up; it answers each as the adapter's `read_answer` reads. Returns
-    /// the images asked about; none without tmux.
-    pub fn check(&mut self, out: &mut impl Write) -> io::Result<Vec<Identity>> {
+    /// up; it answers each as the adapter's `read_answer` reads, and the
+    /// encoder waits for the answers. None without tmux.
+    pub fn check(&mut self, out: &mut impl Write) -> io::Result<()> {
         let sent = self.encoder.take_sent();
         for &(id, cells) in &sent {
             (self.encoder.held_part()?).check(id, cells, out)?;
         }
-        Ok(sent.into_iter().map(|(id, _)| id).collect())
+        self.encoder.awaiting(&sent);
+        Ok(())
     }
 
     /// Asks kitty whether it holds the images shown by the `lines` that are

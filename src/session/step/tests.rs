@@ -4,7 +4,6 @@ use std::path::Path;
 use std::time::Duration;
 
 use super::*;
-use crate::present::adapter::Cells;
 use crate::session::document::Changed;
 use crate::session::edition::{Edition, Held};
 use crate::session::files::Files;
@@ -177,7 +176,8 @@ fn kinds(effects: &[Effect]) -> Vec<&'static str> {
             Effect::Resend(_) => "resend",
             Effect::Nudge => "nudge",
             Effect::Lose => "lose",
-            Effect::LoseSome(_) => "lose some",
+            Effect::Away => "away",
+            Effect::LoseAway => "lose away",
             Effect::Copy(_) => "copy",
             Effect::Animate(_) => "animate",
             Effect::Quit => "quit",
@@ -2144,38 +2144,78 @@ fn a_focus_in_starts_the_rest_time_with_or_without_tmux() {
 }
 
 #[test]
-fn a_focus_in_without_tmux_sets_the_focus_in_and_forgets_what_was_sent_away() {
+fn without_tmux_the_focus_goes_and_comes_back_with_nothing_for_the_terminal_layer() {
     let now = Instant::now();
-    let id = Identity::of(
-        b"red",
-        1,
-        1,
-        Cells {
-            columns: 1,
-            rows: 1,
-        },
-        None,
-    );
     for sixel in [false, true] {
         let mut state = State::new(SearchCase::Smart);
         let run = Run { sixel, ..run(now) };
         with_pager(30, 5, &mut state, run, now, |pager| {
             step(pager, Msg::Shown(now));
-            typed(pager, "\x1b[O", now);
-            pager.state.sent(vec![id]);
-            assert!(
-                matches!(&pager.state.focus, Focus::Out(away) if away == &[id]),
-                "{sixel}: {:?}",
-                pager.state.focus
-            );
-            typed(pager, "\x1b[I", now);
-            assert!(
-                matches!(pager.state.focus, Focus::In),
-                "{sixel}: {:?}",
-                pager.state.focus
-            );
+            let out = kinds(&typed(pager, "\x1b[O", now));
+            assert!(matches!(pager.state.focus, Focus::Out), "{sixel}");
+            assert!(!out.contains(&"away"), "{sixel}: {out:?}");
+            let back = kinds(&typed(pager, "\x1b[I", now));
+            assert!(matches!(pager.state.focus, Focus::In), "{sixel}");
+            assert!(!back.contains(&"lose away"), "{sixel}: {back:?}");
         });
     }
+}
+
+#[test]
+fn under_tmux_each_focus_out_tells_the_terminal_layer_that_the_pane_went() {
+    let now = Instant::now();
+    let mut state = State::new(SearchCase::Smart);
+    let run = Run {
+        tmux: true,
+        ..run(now)
+    };
+    with_pager(30, 5, &mut state, run, now, |pager| {
+        step(pager, Msg::Shown(now));
+        // kitty and then tmux: the terminal layer keeps what it noted first.
+        let out = kinds(&typed(pager, "\x1b[O\x1b[O", now));
+        assert_eq!(out.iter().filter(|&&kind| kind == "away").count(), 2);
+        assert!(matches!(pager.state.focus, Focus::Out));
+    });
+}
+
+#[test]
+fn under_tmux_the_focus_coming_back_asks_by_what_is_known_of_when_it_went() {
+    let now = Instant::now();
+    let run = Run {
+        tmux: true,
+        ..run(now)
+    };
+    // The keys the focus-in gives, and whether the frame is drawn again
+    // whatever the terminal layer finds, after `before`.
+    let back = |before: &str| {
+        let mut state = State::new(SearchCase::Smart);
+        let mut seen = (Vec::new(), false);
+        with_pager(30, 5, &mut state, run, now, |pager| {
+            step(pager, Msg::Shown(now));
+            typed(pager, before, now);
+            let effects = typed(pager, "\x1b[I", now);
+            let reported = |kind: &&str| ["lose", "away", "lose away"].contains(kind);
+            let lost = kinds(&effects).into_iter().filter(reported).collect();
+            step(pager, Msg::Changed(Vec::new()));
+            let built = Vec::new();
+            step(pager, Msg::Loads { came: false, built });
+            let window = Msg::Window {
+                resized: None,
+                bands: false,
+            };
+            seen = (lost, kinds(&step(pager, window)).contains(&"draw"));
+            assert!(matches!(pager.state.focus, Focus::In));
+        });
+        seen
+    };
+    // Not known when the pane went: everything, and the record of what
+    // was sent since the start ends.
+    assert_eq!(back(""), (vec!["lose", "lose away"], true));
+    // Gone: the terminal layer knows what was sent meanwhile, and says
+    // whether the frame is drawn again.
+    assert_eq!(back("\x1b[O"), (vec!["lose away"], false));
+    // Already in: nothing.
+    assert_eq!(back("\x1b[I"), (vec![], false));
 }
 
 #[test]
