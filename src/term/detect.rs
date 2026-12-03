@@ -328,8 +328,6 @@ pub(crate) fn profile(
     }
     caps.carrier = carrier;
     let sending = Sending {
-        // The terminal's own playback, which the layout half has as well.
-        playback: caps.playback(),
         // Something unique to this run, where other programs share the
         // terminal's images: every pane of a kitty window does under tmux.
         image_run: pane.map(|_| tmux::run_id()),
@@ -350,6 +348,7 @@ fn forced_sixel(mut caps: Capabilities, probe: Option<&answers::Probe>) -> Capab
         sixel.registers = probe.sixel_registers.unwrap_or(sixel.registers);
     }
     caps.graphics = Graphics::Sixel(sixel);
+    caps.playback = Playback::None;
     caps.scroll = scrolls(probe.and_then(|p| p.terminal.as_deref()), &caps.graphics);
     caps
 }
@@ -383,7 +382,6 @@ fn with_probe(mut caps: Capabilities, probe: &answers::Probe, carrier: &Carrier)
     let kitty = |max_image_cells| {
         Graphics::Kitty(KittyGraphics {
             max_image_cells,
-            playback: playback(probe.terminal.as_deref(), carrier),
             terminal: probe.terminal.clone(),
         })
     };
@@ -400,6 +398,11 @@ fn with_probe(mut caps: Capabilities, probe: &answers::Probe, carrier: &Carrier)
         kitty(0)
     } else {
         Graphics::None
+    };
+    caps.playback = match &caps.graphics {
+        Graphics::Kitty(_) => playback(probe.terminal.as_deref(), carrier),
+        // Nobody plays a sixel: there is no animation in a row of them.
+        Graphics::Sixel(_) | Graphics::None => Playback::None,
     };
     caps.scroll = scrolls(probe.terminal.as_deref(), &caps.graphics);
     caps.dark_background = probe.dark_background;
@@ -461,17 +464,19 @@ fn behind_carrier(
 /// and has placeholders, behind `carrier`. A terminal that names nothing but
 /// has both protocols is taken as kitty, which plays the frames itself,
 /// as kiri sends them once and tells it to start. One that shows only the
-/// first frame, Ghostty, gets each frame from kiri; behind tmux that would
-/// be every frame through the passthrough, more for tmux to drop, so it
-/// shows the first frame, as without an animation.
+/// first frame, Ghostty, gets each frame from kiri; behind a carrier that
+/// drops what it cannot hold, tmux, that would be every frame through the
+/// passthrough, so it shows the first frame, as without an animation. The
+/// table of facts (`typeset::facts`) says which terminals and carriers.
 fn playback(terminal: Option<&str>, carrier: &Carrier) -> Playback {
-    match (
-        facts::holds(Fact::FirstFrameOnly, terminal),
-        carrier.wraps_graphics,
-    ) {
-        (false, _) => Playback::Terminal,
-        (true, false) => Playback::Redraw,
-        (true, true) => Playback::None,
+    if !facts::holds(Fact::FirstFrameOnly, terminal) {
+        return Playback::Terminal;
+    }
+    let carried = carrier.wraps_graphics
+        && facts::holds_behind(Fact::DropsRedrawnFrames, carrier.name.as_deref());
+    match carried {
+        false => Playback::Redraw,
+        true => Playback::None,
     }
 }
 

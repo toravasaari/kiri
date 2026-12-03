@@ -46,7 +46,7 @@ pub(super) fn print_files(show: &Show, given: Vec<Given>, inputs: &mut Inputs) -
     inputs.caps = plan::printing_still(inputs.caps.clone());
     let mut out = crate::term::wrapped(platform.stdout(), &inputs.caps);
     let mut apart = false;
-    let held = Held::new(platform, sending.printing_still());
+    let held = Held::new(platform, *sending);
     for (number, given) in given.into_iter().enumerate() {
         let name = given.name;
         let drawn = given.drawn;

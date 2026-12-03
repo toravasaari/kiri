@@ -275,7 +275,7 @@ impl Encoder {
         let index = (playing.as_ref()).map_or(0, |picture| {
             self.shown_frames.get(picture).copied().unwrap_or(0)
         });
-        match (playing, self.sending.playback) {
+        match (playing, caps.playback()) {
             // In a part of a page the picture is an image of its own, the
             // size of the cells it lies on, over the part, which stands as it
             // would with the picture stopped.
@@ -284,7 +284,7 @@ impl Encoder {
                 let Some(rect) = self.rect_of(placement, &picture, images) else {
                     return Ok((id, None));
                 };
-                let inset = match self.sending.playback {
+                let inset = match caps.playback() {
                     Playback::Redraw => {
                         self.frame_id(placement, (&picture, index), Some(&rect), images, caps, out)?
                     }
@@ -793,9 +793,14 @@ impl Encoder {
 
     /// Tells the terminal what to do with the animation `command` names,
     /// for each placement of the image that it holds.
-    pub fn control(&mut self, command: &Command, out: &mut impl Write) -> io::Result<()> {
+    pub fn control(
+        &mut self,
+        command: &Command,
+        caps: &Capabilities,
+        out: &mut impl Write,
+    ) -> io::Result<()> {
         // What kiri plays itself needs no word to the terminal.
-        if self.sending.playback == Playback::Redraw {
+        if caps.playback() == Playback::Redraw {
             return Ok(());
         }
         let (key, controls) = match command {

@@ -44,7 +44,7 @@ use std::time::Duration;
 
 use image::RgbaImage;
 
-use crate::typeset::caps::{Effort, Playback};
+use crate::typeset::caps::Effort;
 use crate::typeset::images::Images;
 use crate::typeset::images::size::Placement;
 use crate::typeset::reading::engine::RowLink;
@@ -219,8 +219,6 @@ pub enum FrameSignal {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Facts {
     pub model: Model,
-    /// Who plays an animated image.
-    pub playback: Playback,
     /// The shortest time between two frames that the adapter shows as sent,
     /// where it has one: a frame sooner than this is for dropping.
     pub frame_gap: Option<Duration>,
@@ -265,15 +263,12 @@ pub enum Drawing {
 
 /// What only the encoder reads of a run's profile: the sending half, made
 /// with the layout half by `term::detect::profile` and given to the encoder
-/// once. Nothing in it is read by layout or by loads; what both sides read,
-/// such as who plays an animation, is in the layout half too, from the same
-/// call.
+/// once. Nothing in it is read by layout or by loads. What both sides read,
+/// such as who plays an animation, is in the layout half alone
+/// ([`Capabilities::playback`](crate::typeset::caps::Capabilities::playback)),
+/// and the encoder reads it there.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Sending {
-    /// Who plays an animated image: the same as the layout half's
-    /// ([`Capabilities::playback`](crate::typeset::caps::Capabilities::playback)),
-    /// which loads decide from.
-    pub playback: Playback,
     /// Something unique to this run, mixed into every image id, where
     /// other programs share the terminal's images and may show the same
     /// image under kiri's id: under tmux, every pane of a kitty window
@@ -290,23 +285,8 @@ impl Default for Sending {
     /// default effort.
     fn default() -> Self {
         Self {
-            playback: Playback::None,
             image_run: None,
             effort: Effort::DEFAULT,
-        }
-    }
-}
-
-impl Sending {
-    /// The same for a run that prints: an animated image shows its first
-    /// frame, as kitty would play it on after kiri has gone and Ghostty
-    /// cannot (`session::plan::printing_still` does so for the layout
-    /// half).
-    #[must_use]
-    pub fn printing_still(self) -> Self {
-        Self {
-            playback: Playback::None,
-            ..self
         }
     }
 }
@@ -515,7 +495,8 @@ pub trait Held: Adapter {
 
     /// Tells the terminal what to do with the animation of an image that
     /// was sent with its frames. The caller skips it where the adapter does
-    /// not play the animation itself ([`Facts::playback`]).
+    /// not play the animation itself
+    /// ([`Capabilities::playback`](crate::typeset::caps::Capabilities::playback)).
     fn control(&mut self, image: Identity, play: Play, out: &mut dyn Write) -> io::Result<()>;
 
     /// Places an image at the cursor, over the text there. An adapter that

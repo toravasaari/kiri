@@ -5,7 +5,7 @@ use kiri::typeset::theme::Theme;
 
 use crate::common::{
     WIDTH, colour_codes, example_theme, fixed_inputs, fixed_theme, inputs, render, render_fixture,
-    render_for, sending_for, strip_own_sequences, visible,
+    render_for, sending, strip_own_sequences, visible,
 };
 
 #[test]
@@ -364,8 +364,7 @@ fn file_as_text(source: &str, language: Option<&str>, caps: Capabilities) -> Str
     let document = kiri::typeset::parse::file(source, language);
     let mut out = Vec::new();
     let inputs = fixed_inputs(caps);
-    kiri::present::render::render(&document, &inputs, &sending_for(&inputs.caps), &mut out)
-        .unwrap();
+    kiri::present::render::render(&document, &inputs, &sending(), &mut out).unwrap();
     String::from_utf8(out).unwrap()
 }
 

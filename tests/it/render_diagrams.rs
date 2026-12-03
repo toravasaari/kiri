@@ -10,7 +10,7 @@ use kiri::typeset::theme::{Paper, Theme};
 
 use crate::common::{
     WIDTH, drawn, fixed_inputs, fixed_theme, fixture_images_with, laid_out, laid_out_key, readable,
-    render, render_fixture, sending_for, sent, stub_diagram_images, stub_diagrams, visible,
+    render, render_fixture, sending, sent, stub_diagram_images, stub_diagrams, visible,
     with_images,
 };
 
@@ -123,8 +123,7 @@ fn a_raster_diagram_is_placed_at_the_size_of_its_css_pixels() {
     };
     let alone = |image: &Source| {
         let mut out = Vec::new();
-        kiri::present::render::render_image(image.clone(), &caps, &sending_for(&caps), &mut out)
-            .unwrap();
+        kiri::present::render::render_image(image.clone(), &caps, &sending(), &mut out).unwrap();
         placed(&String::from_utf8(out).unwrap())
     };
     // 40 × 20 pixels, in a sent image of whole cells.

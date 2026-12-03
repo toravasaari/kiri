@@ -100,11 +100,6 @@ pub struct KittyGraphics {
     /// image; the number of placeholder diacritics. 0 when the terminal has
     /// no placeholders: not all that answer the graphics query do.
     pub max_image_cells: u16,
-    /// Who plays an animated image: kitty does itself, from the versions
-    /// kiri shows images in; Ghostty shows the first frame, so kiri sends
-    /// it the frames one after the other; kiri does not count on either
-    /// behind tmux.
-    pub playback: Playback,
     /// The terminal's name and version as it told them, such as
     /// `kitty(0.47.1)` or `ghostty 1.1.3`; `None` when it did not.
     pub terminal: Option<String>,
@@ -115,7 +110,6 @@ impl Graphics {
     pub fn kitty() -> Self {
         Self::Kitty(KittyGraphics {
             max_image_cells: MAX_CELLS,
-            playback: Playback::Terminal,
             terminal: None,
         })
     }
@@ -172,6 +166,14 @@ pub struct Capabilities {
     pub text_sizing: bool,
     /// How the terminal shows images: the protocol it answered to.
     pub graphics: Graphics,
+    /// Who plays an animated image, whatever the protocol: kitty does
+    /// itself, from the versions kiri shows images in; Ghostty shows the
+    /// first frame, so kiri sends it the frames one after the other; kiri
+    /// does not count on either behind tmux, and sixel has no one. The one
+    /// home of the answer, which layout, loads and the encoder all read:
+    /// `term::detect` sets it from the table of facts. Read it with
+    /// [`Capabilities::playback`], which is `None` where no image is drawn.
+    pub playback: Playback,
     /// Underline styles other than single (SGR `4:x`), which kitty
     /// introduced; without them every underline is single. Only the probe
     /// sets it, apart from `--mode kitty`.
@@ -283,6 +285,7 @@ impl Capabilities {
             hyperlinks: false,
             text_sizing: false,
             graphics: Graphics::None,
+            playback: Playback::None,
             styled_underlines: false,
             cell_pixels: None,
             dark_background: None,
@@ -340,8 +343,8 @@ impl Capabilities {
 
     /// Who plays an animated image on this terminal.
     pub fn playback(&self) -> Playback {
-        match &self.graphics {
-            Graphics::Kitty(kitty) if self.draws_images() => kitty.playback,
+        match (&self.graphics, self.draws_images()) {
+            (Graphics::Kitty(_), true) => self.playback,
             _ => Playback::None,
         }
     }
@@ -377,6 +380,7 @@ impl Capabilities {
             hyperlinks: true,
             text_sizing: true,
             graphics: Graphics::kitty(),
+            playback: Playback::Terminal,
             styled_underlines: true,
             ..Self::plain(width)
         }
@@ -393,13 +397,23 @@ mod tests {
         let caps = Capabilities {
             graphics: Graphics::Kitty(KittyGraphics {
                 max_image_cells: 0,
-                playback: Playback::Terminal,
                 terminal: None,
             }),
             ..Capabilities::kitty(80)
         };
         assert!(!caps.draws_images());
         assert!(Capabilities::kitty(80).draws_images());
+    }
+
+    #[test]
+    fn nobody_plays_an_animation_on_sixel_whatever_the_field_says() {
+        let sixel = Capabilities {
+            graphics: Graphics::sixel(),
+            cell_pixels: Some((10, 20)),
+            ..Capabilities::kitty(80)
+        };
+        assert!(sixel.draws_images());
+        assert_eq!(sixel.playback(), Playback::None);
     }
 
     #[test]

@@ -204,8 +204,8 @@ fn write_terminal(facts: &Facts, out: &mut String) -> std::fmt::Result {
         None => "not asked".to_owned(),
     };
     row(out, &["Image protocols found", &found])?;
-    if let Graphics::Kitty(kitty) = &caps.graphics {
-        let animations = match kitty.playback {
+    if let Graphics::Kitty(_) = &caps.graphics {
+        let animations = match caps.playback {
             Playback::Terminal => "played by the terminal itself",
             Playback::Redraw => "not played by the terminal: kiri redraws the frames in the pager",
             Playback::None => "the first frame only",

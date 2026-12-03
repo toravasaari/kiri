@@ -1,10 +1,10 @@
 use super::*;
-use crate::typeset::caps::KittyGraphics;
+use crate::typeset::caps::{Graphics, KittyGraphics};
 
 fn ghostty() -> Capabilities {
     let mut caps = Capabilities::kitty(80);
+    caps.playback = Playback::Redraw;
     caps.graphics = Graphics::Kitty(KittyGraphics {
-        playback: Playback::Redraw,
         terminal: Some("ghostty 1.1.3".into()),
         ..match caps.graphics {
             Graphics::Kitty(kitty) => kitty,

@@ -191,13 +191,7 @@ impl Platform for SimPlatform {
                 (found.caps, found.sending)
             }
             // Made by hand: the terminal plays what its capabilities say.
-            None => {
-                let sending = Sending {
-                    playback: self.caps.playback(),
-                    ..Sending::default()
-                };
-                (self.caps.clone(), sending)
-            }
+            None => (self.caps.clone(), Sending::default()),
         };
         caps.window_width = self.window().map_or(caps.width, |window| window.columns);
         caps.width = width.unwrap_or(caps.width);

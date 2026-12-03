@@ -228,7 +228,7 @@ impl<'a> Writer<'a> {
         command: &crate::present::encoder::Command,
         out: &mut impl Write,
     ) -> io::Result<()> {
-        self.encoder.control(command, out)
+        self.encoder.control(command, self.caps, out)
     }
 
     /// What the frames of `picture` are made from, for each placement shown.

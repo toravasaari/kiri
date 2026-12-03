@@ -10,7 +10,7 @@ use kiri::typeset::model::{Block, Document, File};
 use kiri::typeset::style::Line;
 
 use crate::common::{
-    WIDTH, fixed_inputs, quadrants, readable, sending_for, sent, visible, with_images,
+    WIDTH, fixed_inputs, quadrants, readable, sending, sent, visible, with_images,
 };
 
 /// A file called `name` of the Markdown `source`.
@@ -32,7 +32,7 @@ fn image_file(name: &str) -> File {
 /// `files` rendered with `inputs`.
 fn render(files: &[File], inputs: &Inputs) -> String {
     let mut out = Vec::new();
-    kiri::present::render::render_files(files, inputs, &sending_for(&inputs.caps), &mut out)
+    kiri::present::render::render_files(files, inputs, &sending(), &mut out)
         .expect("rendering to memory succeeds");
     String::from_utf8(out).expect("output is UTF-8")
 }

@@ -511,7 +511,7 @@ pub(super) fn page_files(
     inputs.caps = plan::printing_still(inputs.caps.clone());
     let mut out = crate::term::wrapped(platform.stdout(), &inputs.caps);
     let mut apart = false;
-    let held = Held::new(platform, show.sending.printing_still());
+    let held = Held::new(platform, *show.sending);
     for (number, file) in files.iter().enumerate() {
         if !told_before.get() {
             tell_before(number);

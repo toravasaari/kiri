@@ -1143,6 +1143,7 @@ fn a_search_jump_to_an_image_sends_it_at_most_twice_whatever_the_fade() {
     let document = crate::typeset::parse::parse("Text ![zebra](square.png) more.\n");
     let mut caps = known_colours();
     caps.graphics = crate::typeset::caps::Graphics::kitty();
+    caps.playback = crate::typeset::caps::Playback::Terminal;
     caps.cell_pixels = Some((10, 20));
     caps.palette[7] = Some(Color::Rgb(220, 220, 220));
     let mut inputs = Inputs::new(caps);
@@ -1175,6 +1176,7 @@ fn rows_of_a_tall_image_on_screen_are_marked_when_its_text_row_is_below_the_scre
     let document = crate::typeset::parse::parse(source);
     let mut caps = known_colours();
     caps.graphics = crate::typeset::caps::Graphics::kitty();
+    caps.playback = crate::typeset::caps::Playback::Terminal;
     caps.cell_pixels = Some((10, 20));
     caps.palette[7] = Some(Color::Rgb(220, 220, 220));
     let mut inputs = Inputs::new(caps);
@@ -1206,6 +1208,7 @@ fn rows_of_a_formula_on_screen_are_marked_when_its_text_row_is_scrolled_above_th
     let document = crate::typeset::parse::parse(source);
     let mut caps = known_colours();
     caps.graphics = crate::typeset::caps::Graphics::kitty();
+    caps.playback = crate::typeset::caps::Playback::Terminal;
     caps.text_sizing = false;
     caps.cell_pixels = Some((10, 20));
     caps.palette[7] = Some(Color::Rgb(220, 220, 220));

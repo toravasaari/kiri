@@ -82,7 +82,6 @@ fn sixel_holds_nothing_draws_pixels_and_has_sixel_s_three_ways() {
     assert_eq!(facts.model, Model::Inline);
     assert!(!sixel.holds_images() && sixel.held().is_none());
     assert_eq!(facts.signal, FrameSignal::Nothing);
-    assert_eq!(facts.playback, Playback::None);
     assert_eq!(facts.max_pixels_across, Some(1000));
     assert!(!facts.places);
     assert_eq!(facts.drawing, Drawing::Pixels);

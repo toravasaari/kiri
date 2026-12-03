@@ -13,8 +13,11 @@
 //!
 //! The facts are: Unicode placeholders by version, a placeholder's position
 //! taken from its left, an animation shown as its first frame, the screen
-//! scrolling right, an image under cells shown late, and tmux answering first.
-//! Callers ask `holds(fact, name)` with the name from the version answer.
+//! scrolling right, an image under cells shown late, tmux answering first,
+//! and tmux not counted on to pass the frames of an animation kiri redraws.
+//! Callers ask `holds(fact, name)` with the name from the version answer; a
+//! fact about a carrier, such as tmux, is asked of the carrier's name with
+//! `holds_behind`.
 
 /// A thing kiri knows about some terminals.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -37,6 +40,10 @@ pub enum Fact {
     /// The terminal answers the device attributes query itself and passes
     /// it on, so the answer of the terminal outside it comes second.
     AnswersBeforeTheTerminalOutside,
+    /// The carrier is not counted on to pass every frame of an animation
+    /// that kiri redraws one image at a time, so kiri sends that animation's
+    /// first frame only.
+    DropsRedrawnFrames,
 }
 
 /// The terminals a fact holds for, as the start of the name they give.
@@ -77,12 +84,25 @@ impl Named {
         let Some(version) = rest.strip_suffix(self.suffix) else {
             return false;
         };
-        let mut parts = version.split('.').map(str::parse::<u32>);
-        match (parts.next(), parts.next()) {
-            (Some(Ok(major)), Some(Ok(minor))) => (major, minor) >= since,
+        let mut parts = version.split('.');
+        let major = parts.next().and_then(|major| major.parse::<u32>().ok());
+        // tmux adds a letter to a release's minor version, as in 3.8a: the
+        // leading digits are the minor version. A build of tmux's master
+        // branch is `next-3.8`, whose major version is no number: it names
+        // no release.
+        let minor = parts.next().and_then(leading_number);
+        match (major, minor) {
+            (Some(major), Some(minor)) => (major, minor) >= since,
             _ => false,
         }
     }
+}
+
+/// The number a text starts with, such as the 8 of `8a`; `None` when it does
+/// not start with a digit.
+fn leading_number(text: &str) -> Option<u32> {
+    let digits = text.len() - text.trim_start_matches(|c: char| c.is_ascii_digit()).len();
+    text[..digits].parse().ok()
 }
 
 /// The first kitty release with the graphics protocol's Unicode
@@ -153,6 +173,15 @@ const TABLE: &[Entry] = &[
         why: "tmux answers the device attributes query for itself and passes it on, so \
               the terminal outside it answers second.",
     },
+    Entry {
+        fact: Fact::DropsRedrawnFrames,
+        terminals: &[Named::any("tmux")],
+        why: "Not measured when the rule was made: sending every frame of an animation \
+              through tmux's passthrough gives it more to drop. A measurement since, of \
+              Ghostty 1.4.0 with a 15-frame GIF, played cleanly in tmux 3.8 and with \
+              half-drawn pictures in tmux 3.6, so the fact may come to hold for tmux before \
+              3.8 only; until a feature plan changes it, it holds for every tmux.",
+    },
 ];
 
 fn entry(fact: Fact) -> &'static Entry {
@@ -168,6 +197,14 @@ fn entry(fact: Fact) -> &'static Entry {
 /// is not in the table.
 pub fn holds(fact: Fact, terminal: Option<&str>) -> bool {
     terminal.is_some_and(|name| entry(fact).terminals.iter().any(|named| named.names(name)))
+}
+
+/// Whether `fact` holds for the carrier that names itself `carrier` in its
+/// answer to the version query. A carrier that gave no name, `None`, is
+/// taken to have it: tmux is the only carrier kiri knows, and it need not
+/// answer. The caller asks only when there is a carrier.
+pub fn holds_behind(fact: Fact, carrier: Option<&str>) -> bool {
+    carrier.is_none_or(|name| entry(fact).terminals.iter().any(|named| named.names(name)))
 }
 
 /// Why `fact` holds for the terminals it does, in a sentence.
@@ -209,6 +246,7 @@ mod tests {
             ScrollsRightWithSixel,
             ShowsLateUnderCells,
             AnswersBeforeTheTerminalOutside,
+            DropsRedrawnFrames,
         ] {
             assert_eq!(
                 TABLE.iter().filter(|e| e.fact == fact).count(),
@@ -217,7 +255,7 @@ mod tests {
             );
             assert!(why(fact).ends_with('.'), "{fact:?}");
         }
-        assert_eq!(TABLE.len(), 7);
+        assert_eq!(TABLE.len(), 8);
     }
 
     #[test]
@@ -256,7 +294,13 @@ mod tests {
         assert_eq!(facts(Some(&xterm)), [Fact::ScrollsRight]);
         let tmux = named(TMUX_3_8);
         assert_eq!(tmux, "tmux 3.8");
-        assert_eq!(facts(Some(&tmux)), [Fact::AnswersBeforeTheTerminalOutside]);
+        assert_eq!(
+            facts(Some(&tmux)),
+            [
+                Fact::AnswersBeforeTheTerminalOutside,
+                Fact::DropsRedrawnFrames
+            ]
+        );
     }
 
     #[test]
@@ -310,5 +354,40 @@ mod tests {
             assert_eq!(holds(P, Some(name)), held, "{name}");
             assert_eq!(holds(Fact::PositionFromTheLeft, Some(name)), held, "{name}");
         }
+    }
+
+    #[test]
+    fn tmux_names_its_release_with_a_letter_and_a_next_release_holds_no_version() {
+        // A fact that holds from tmux 3.8 on, as the table may have one.
+        let from_3_8 = Named::since("tmux ", "", (3, 8));
+        for (name, held) in [
+            ("tmux 3.8", true),
+            ("tmux 3.8a", true),
+            ("tmux 3.9", true),
+            ("tmux 3.10b", true),
+            ("tmux 4.0", true),
+            ("tmux 3.7", false),
+            ("tmux 3.7a", false),
+            ("tmux 3.5a", false),
+            ("tmux 2.9", false),
+            // A build from tmux's master branch names no release.
+            ("tmux next-3.8", false),
+            ("tmux next-3.9", false),
+            ("tmux 3.", false),
+            ("tmux 3.a", false),
+            ("tmux 3", false),
+            ("tmux", false),
+        ] {
+            assert_eq!(from_3_8.names(name), held, "{name}");
+        }
+    }
+
+    #[test]
+    fn a_carrier_that_names_nothing_is_taken_to_have_the_fact() {
+        let drops = |name| holds_behind(Fact::DropsRedrawnFrames, name);
+        assert!(drops(Some("tmux 3.8")));
+        assert!(drops(Some("tmux next-3.8")));
+        assert!(drops(None));
+        assert!(!drops(Some("zellij 0.40")));
     }
 }

@@ -843,10 +843,11 @@ or Ghostty 1.0 or later, or when both protocols work, since text sizing
 came to kitty long after placeholders. Elsewhere images are alt text.
 The capabilities also name who plays an animated image: kitty does itself
 (`Playback::Terminal`), for Ghostty kiri redraws the frames in the pager
-(`Playback::Redraw`), and behind tmux or without graphics no one does, so
-the first frame shows. This comes from the terminal's name and version,
+(`Playback::Redraw`), and Ghostty behind tmux, or a terminal without
+graphics, shows the first frame. This comes from the terminal's name and version,
 as kitty 0.47.1 does not answer a query for it and Ghostty 1.1.3
-answers every query alike.
+answers every query alike. The table of facts, `src/typeset/facts.rs`,
+holds it: `FirstFrameOnly` names Ghostty and `DropsRedrawnFrames` names tmux.
 Without them, 24-bit colour can still come from `COLORTERM`, or from a
 DECRQSS answer that keeps a colour set in 24 bits, and hyperlinks
 from `TERM_PROGRAM` or `VTE_VERSION`, but inside tmux from tmux, below;
