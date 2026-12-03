@@ -298,17 +298,13 @@ impl Encoder {
         // terminal plays, sent when the reader starts it and not before, or,
         // for what kiri plays, the image of the current frame. One that is
         // stopped or has ended is a still image with its mark.
-        let playing = (self.states_in(placement, images).into_iter())
-            .find_map(|(picture, state)| (state == State::Playing).then_some(picture));
+        let playing = self.playing_now(placement, images);
         let page = matches!(placement.key, ImageKey::Page { .. });
-        let index = (playing.as_ref()).map_or(0, |picture| {
-            self.shown_frames.get(picture).copied().unwrap_or(0)
-        });
         match (playing, caps.playback) {
             // In a part of a page the picture is an image of its own, the
             // size of the cells it lies on, over the part, which stands as it
             // would with the picture stopped.
-            (Some(picture), Playback::Redraw | Playback::Terminal) if page => {
+            (Some((picture, index)), Playback::Redraw | Playback::Terminal) if page => {
                 let id = self.still_id(placement, images, caps, out)?;
                 let Some(rect) = self.rect_of(placement, &picture, images) else {
                     return Ok((id, None));
@@ -329,11 +325,11 @@ impl Encoder {
                     }),
                 ))
             }
-            (Some(picture), Playback::Redraw) => {
+            (Some((picture, index)), Playback::Redraw) => {
                 let id = self.frame_id(placement, (&picture, index), None, images, caps, out)?;
                 Ok((id, None))
             }
-            (Some(picture), Playback::Terminal) => {
+            (Some((picture, _)), Playback::Terminal) => {
                 let id = self.driven_id(placement, &picture, None, images, caps, out)?;
                 Ok((id, None))
             }

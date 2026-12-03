@@ -140,9 +140,20 @@ impl Encoder {
         images: &Images,
         caps: &Capabilities,
     ) -> Option<(ImageKey, usize)> {
-        if caps.playback != Playback::Redraw {
-            return None;
+        match caps.playback {
+            Playback::Redraw => self.playing_now(placement, images),
+            _ => None,
         }
+    }
+
+    /// The picture that plays now in `placement`, whoever plays it, and the
+    /// number of the frame kiri shows of it: the first when kiri does not
+    /// tell. The one place that says which picture plays.
+    pub(super) fn playing_now(
+        &self,
+        placement: &Placement,
+        images: &Images,
+    ) -> Option<(ImageKey, usize)> {
         let (picture, _) = (self.states_in(placement, images).into_iter())
             .find(|(_, state)| *state == State::Playing)?;
         let index = self.shown_frames.get(&picture).copied().unwrap_or(0);
@@ -180,21 +191,21 @@ impl Encoder {
 
     /// The pixels of frame `index` of `picture` in `placement`, a frame
     /// past the last being the last: those built off the loop, or else
-    /// drawn now.
-    fn frame_pixels(
+    /// drawn now. `None` when the placement has no frames of the picture.
+    /// The one place that says how a frame's pixels are found.
+    pub(super) fn frame_pixels(
         &self,
         placement: &Placement,
         (picture, index): (&ImageKey, usize),
         images: &Images,
         caps: &Capabilities,
-    ) -> io::Result<RgbaImage> {
+    ) -> Option<RgbaImage> {
         let pages = (&self.pages, &self.overlays);
         let driver = (Some(picture), &self.marks);
-        let frames = Frames::of(placement, images, pages, cell_size(caps), caps, driver)
-            .ok_or_else(|| no_frames(picture))?;
+        let frames = Frames::of(placement, images, pages, cell_size(caps), caps, driver)?;
         let index = index.min(frames.animation.frames.len() - 1);
         let built = self.built.get(&(placement.clone(), picture.clone()));
-        Ok(match built.and_then(|built| built.get(index)) {
+        Some(match built.and_then(|built| built.get(index)) {
             Some(pixels) => pixels.clone(),
             None => frames.pixels(index),
         })
@@ -223,7 +234,8 @@ impl Encoder {
         if let Some(held) = current {
             return Ok(held.id);
         }
-        let pixels = self.frame_pixels(placement, (&picture, index), images, caps)?;
+        let pixels = (self.frame_pixels(placement, (&picture, index), images, caps))
+            .ok_or_else(|| no_frames(&picture))?;
         let scaled = Scaled::of_frame(cells_of(rect), pixels, self.sending.image_run);
         let held = Held {
             id: scaled.id,
@@ -260,7 +272,8 @@ impl Encoder {
         if let Some(held) = current {
             return Ok(held.id);
         }
-        let pixels = self.frame_pixels(placement, (&picture, index), images, caps)?;
+        let pixels = (self.frame_pixels(placement, (&picture, index), images, caps))
+            .ok_or_else(|| no_frames(&picture))?;
         let scaled = Scaled::of_frame(
             cells_of_size(placement.size),
             pixels,

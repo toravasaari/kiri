@@ -650,19 +650,11 @@ impl Encoder {
             self.ledger.touch(id);
             return Ok(id);
         }
-        let pages = (&self.pages, &self.overlays);
-        let driver = (Some(picture), &self.marks);
-        let Some(frames) = Frames::of(placement, images, pages, cell, caps, driver) else {
+        let Some(pixels) = self.frame_pixels(placement, (picture, index), images, caps) else {
             if rect.is_some() {
                 return Err(no_frames(picture));
             }
             return self.still_id(placement, images, caps, out);
-        };
-        let last = frames.animation.frames.len() - 1;
-        let built = self.built.get(&(placement.clone(), picture.clone()));
-        let pixels = match built.and_then(|built| built.get(index.min(last))) {
-            Some(pixels) => pixels.clone(),
-            None => frames.pixels(index.min(last)),
         };
         let cells = rect.map_or_else(|| cells_of_size(placement.size), cells_of);
         let scaled = Scaled::of_frame(cells, pixels, self.sending.image_run);
