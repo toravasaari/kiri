@@ -77,12 +77,25 @@ impl Named {
         let Some(version) = rest.strip_suffix(self.suffix) else {
             return false;
         };
-        let mut parts = version.split('.').map(str::parse::<u32>);
-        match (parts.next(), parts.next()) {
-            (Some(Ok(major)), Some(Ok(minor))) => (major, minor) >= since,
+        let mut parts = version.split('.');
+        let major = parts.next().and_then(|major| major.parse::<u32>().ok());
+        // tmux adds a letter to a release's minor version, as in 3.8a: the
+        // leading digits are the minor version. A build of tmux's master
+        // branch is `next-3.8`, whose major version is no number: it names
+        // no release.
+        let minor = parts.next().and_then(leading_number);
+        match (major, minor) {
+            (Some(major), Some(minor)) => (major, minor) >= since,
             _ => false,
         }
     }
+}
+
+/// The number a text starts with, such as the 8 of `8a`; `None` when it does
+/// not start with a digit.
+fn leading_number(text: &str) -> Option<u32> {
+    let digits = text.len() - text.trim_start_matches(|c: char| c.is_ascii_digit()).len();
+    text[..digits].parse().ok()
 }
 
 /// The first kitty release with the graphics protocol's Unicode
@@ -309,6 +322,32 @@ mod tests {
         ] {
             assert_eq!(holds(P, Some(name)), held, "{name}");
             assert_eq!(holds(Fact::PositionFromTheLeft, Some(name)), held, "{name}");
+        }
+    }
+
+    #[test]
+    fn tmux_names_its_release_with_a_letter_and_a_next_release_holds_no_version() {
+        // A fact that holds from tmux 3.8 on, as the table may have one.
+        let from_3_8 = Named::since("tmux ", "", (3, 8));
+        for (name, held) in [
+            ("tmux 3.8", true),
+            ("tmux 3.8a", true),
+            ("tmux 3.9", true),
+            ("tmux 3.10b", true),
+            ("tmux 4.0", true),
+            ("tmux 3.7", false),
+            ("tmux 3.7a", false),
+            ("tmux 3.5a", false),
+            ("tmux 2.9", false),
+            // A build from tmux's master branch names no release.
+            ("tmux next-3.8", false),
+            ("tmux next-3.9", false),
+            ("tmux 3.", false),
+            ("tmux 3.a", false),
+            ("tmux 3", false),
+            ("tmux", false),
+        ] {
+            assert_eq!(from_3_8.names(name), held, "{name}");
         }
     }
 }
