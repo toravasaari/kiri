@@ -1158,10 +1158,10 @@ impl Encoder {
     }
 
     /// Lets go of every image as the pager quits: a terminal that holds
-    /// images has them deleted, and one that holds none has nothing to
-    /// delete, so the cache is only let go.
-    pub fn close(&mut self, out: &mut impl Write, held: bool) -> io::Result<()> {
-        if !held {
+    /// images, as its adapter says, has them deleted, and one that holds
+    /// none has nothing to delete, so what is kept is only let go.
+    pub fn close(&mut self, out: &mut impl Write) -> io::Result<()> {
+        if !self.adapter.holds_images() {
             self.discard_all();
             return Ok(());
         }

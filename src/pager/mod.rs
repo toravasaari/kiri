@@ -482,8 +482,7 @@ impl<T: Terminal> Tools<'_, '_, '_, T> {
                         // screen is left.
                         self.source.loads.halt();
                         self.presenter.close(self.terminal)?;
-                        self.encoder
-                            .close(self.terminal, self.inputs.caps.holds_images())?;
+                        self.encoder.close(self.terminal)?;
                         self.terminal.flush()?;
                         closed.quit = true;
                         return Ok(closed);

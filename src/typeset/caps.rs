@@ -312,16 +312,6 @@ impl Capabilities {
             && !self.carrier.wraps_graphics
     }
 
-    /// Whether the terminal holds images by id, as kitty's graphics do: an
-    /// image is sent once, placed by its id and deleted by it. Sixel holds
-    /// none, as its pixels are written into each row when the row is drawn.
-    /// This is the negation of [`Capabilities::draws_sixel`], so it answers
-    /// true behind tmux, where no sixel is drawn, and with no graphics at
-    /// all (`Graphics::None`).
-    pub fn holds_images(&self) -> bool {
-        !self.draws_sixel()
-    }
-
     /// Whether the graphics are drawn as sixels and may be written to the
     /// terminal. Behind tmux they are not: what tmux does with a sixel has
     /// not been measured, so the sixel paths stay off and the images show
@@ -440,28 +430,5 @@ mod tests {
         assert!(!behind.draws_images());
         assert!(!behind.draws_sixel());
         assert!(Capabilities::sixel(80).draws_sixel());
-    }
-
-    #[test]
-    fn kitty_holds_images_and_sixel_does_not() {
-        assert!(Capabilities::kitty(80).holds_images());
-        assert!(!Capabilities::sixel(80).holds_images());
-    }
-
-    #[test]
-    fn holds_images_is_also_true_behind_tmux_and_with_no_graphics() {
-        // The current answers, not the wished ones: sixel behind tmux and
-        // no graphics at all count as holding images, as the guards did
-        // when they asked `is_sixel` (see the ledger doubt on it).
-        let behind = Capabilities {
-            carrier: Carrier::tmux(),
-            ..Capabilities::sixel(80)
-        };
-        assert!(behind.holds_images());
-        let none = Capabilities {
-            graphics: Graphics::None,
-            ..Capabilities::sixel(80)
-        };
-        assert!(none.holds_images());
     }
 }

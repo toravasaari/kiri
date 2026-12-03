@@ -871,10 +871,11 @@ impl Writer<'_> {
         self.encoder.delete_unused(out)
     }
 
-    /// Whether the terminal holds images by id, as kitty does: see
-    /// [`Capabilities::holds_images`].
+    /// Whether the terminal holds images by id, as kitty does: what the
+    /// adapter of the terminal says, G3.5's question, which guards every
+    /// operation on what the terminal holds.
     pub fn holds_images(&self) -> bool {
-        self.caps.holds_images()
+        self.encoder.holds_images()
     }
 
     /// What the adapter of the terminal writes the rows of images by.
