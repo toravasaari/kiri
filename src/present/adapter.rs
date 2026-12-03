@@ -476,8 +476,8 @@ pub trait Held: Adapter {
     fn nudge(&mut self, out: &mut dyn Write) -> io::Result<()>;
 
     /// Tells the terminal what to do with the animation of an image that
-    /// was sent with its frames. Nothing happens where the adapter does not
-    /// play the animation itself ([`Facts::playback`]).
+    /// was sent with its frames. The caller skips it where the adapter does
+    /// not play the animation itself ([`Facts::playback`]).
     fn control(&mut self, image: Identity, play: Play, out: &mut dyn Write) -> io::Result<()>;
 
     /// Places an image at the cursor, over the text there. An adapter that
