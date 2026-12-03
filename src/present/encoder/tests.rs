@@ -1,10 +1,13 @@
 use super::*;
 use crate::present::kitty::graphics;
+use crate::typeset::caps::Effort;
 use crate::typeset::images::ImageKey;
+use crate::typeset::images::Placeholder;
 use crate::typeset::images::animation::{Animation, Frame as AnimFrame, Plays};
 use crate::typeset::images::size::Frame;
 use crate::typeset::loading::Ink;
 use std::sync::Arc;
+use std::time::Duration;
 
 const INK: Ink = Ink {
     rgb: [200, 200, 200],

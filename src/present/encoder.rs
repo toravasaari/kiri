@@ -13,22 +13,18 @@ use std::io::{self, Write};
 use std::num::NonZeroU32;
 use std::ops::Range;
 use std::rc::Rc;
-use std::time::Duration;
 
 use image::RgbaImage;
 use image::imageops;
 
-use crate::present::adapter::{self, Adapter, Cells, Identity, Inset, Kind, Outgoing, Sending};
+use crate::present::adapter::{self, Adapter, Cells, Identity, Inset, Sending};
 use crate::present::chosen::Chosen;
-use crate::typeset::caps::{Capabilities, Effort, Playback};
+use crate::typeset::caps::{Capabilities, Playback};
 use crate::typeset::color::Color;
 use crate::typeset::images::animation::{Animation, Plays};
-use crate::typeset::loading;
-
-use crate::typeset::images::build::framed;
-use crate::typeset::images::marks::{self, State};
+use crate::typeset::images::marks::State;
 use crate::typeset::images::size::{Placement, Shows, Size, cell_size};
-use crate::typeset::images::{ImageKey, Images, Placeholder, Source};
+use crate::typeset::images::{ImageKey, Images, Source};
 use crate::typeset::reading::animated::{Pic, Rect};
 use crate::typeset::reading::engine::Parts;
 use crate::typeset::reading::page::Overlay;
@@ -37,9 +33,10 @@ mod frames;
 mod held;
 mod inline;
 mod pages;
+mod scaled;
 use crate::present::ledger::{Held, Kept, Ledger};
 use crate::typeset::style::{ImageRow, Line};
-use frames::Frames;
+use scaled::Scaled;
 
 /// What the terminal is told to do with an animation, by its image.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -635,17 +632,6 @@ impl Encoder {
     }
 }
 
-/// An image scaled to the cells it covers, and its id.
-struct Scaled {
-    id: Identity,
-    pixels: RgbaImage,
-    cells: Cells,
-    /// For an animation the terminal plays: how long the first frame
-    /// stays, and the frames after it, each with how long it stays.
-    first_gap: Duration,
-    later: Vec<(RgbaImage, Duration)>,
-}
-
 /// The number, among the pictures `here` in a part, of the one that the
 /// frame of `placement` goes round.
 fn selected_number(placement: &Placement, here: &[(Pic, f32)]) -> Option<usize> {
@@ -662,230 +648,6 @@ fn line_of(cell: (u16, u16)) -> u32 {
 /// them, by the hash in their keys.
 type Pages = HashMap<u64, Rc<Parts>>;
 type Overlays = HashMap<(u64, u64), Rc<Overlay>>;
-
-impl Scaled {
-    /// The image `placement` shows, from `images`, scaled to its size in
-    /// cells of `cell` pixels, with an id of `run`'s own when given.
-    fn new(
-        placement: &Placement,
-        images: &Images,
-        (pages, overlays): (&Pages, &Overlays),
-        cell: (u16, u16),
-        run: Option<u64>,
-        frame: Option<([u8; 3], Range<u16>)>,
-        marks: &HashMap<ImageKey, State>,
-    ) -> io::Result<Self> {
-        let key = &placement.key;
-        let size = placement.size;
-        let mut outlined = false;
-        let drawn = match *key {
-            ImageKey::Page {
-                page,
-                slice,
-                overlay,
-                ..
-            } => (pages.get(&page)).map(|parts| {
-                let overlay = overlays.get(&(page, overlay)).map(Rc::as_ref);
-                // A part with animated pictures has each in the state it is in:
-                // the first frame with a play button, its last with a replay
-                // icon, or, for one that plays, its first; and the frame
-                // round the picture.
-                let pictures = parts.animated(images);
-                // The frame goes round the picture that is selected.
-                let chosen = selected_number(placement, &parts.in_part(slice, &pictures));
-                let outline = (frame.as_ref().zip(chosen))
-                    .map(|((rgb, _), number)| (number, *rgb, line_of(cell)));
-                outlined = outline.is_some() && !parts.in_part(slice, &pictures).is_empty();
-                match parts.in_part(slice, &pictures).is_empty() {
-                    true => parts.draw(slice, overlay),
-                    false => {
-                        let drawn = |pic: &Pic| frames::static_look(marks, pic);
-                        parts.draw_frame(slice, overlay, &pictures, &drawn, outline)
-                    }
-                }
-            }),
-            ImageKey::Band {
-                page,
-                band,
-                slice,
-                offset,
-                selected,
-                overlay,
-                ..
-            } => (pages.get(&page)).map(|parts| {
-                let over = overlays.get(&(page, overlay)).map(Rc::as_ref);
-                parts.draw_band(band, slice, offset, selected, over)
-            }),
-            _ => None,
-        };
-        let pixels = match (placement.shows, images.get(key), images.placeholder(key)) {
-            _ if let Some(pixels) = drawn => pixels,
-            (Shows::Image, Some(Ok(source)), _) => fit(source, size, placement.at, cell),
-            (Shows::Placeholder, _, Some(Placeholder::Dimmed(old))) => {
-                loading::dimmed(fit(old, size, placement.at, cell))
-            }
-            _ => {
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidInput,
-                    format!("no pixels for image {key}"),
-                ));
-            }
-        };
-        let mut pixels = pixels;
-        // A picture that is an animation shows the frame of its state, and
-        // the mark over it.
-        if let (Shows::Image, Some(Ok(Source::Animated(animation))), Some(state)) =
-            (placement.shows, images.get(key), marks.get(key))
-        {
-            let (width, height) = (size.width, size.height);
-            let big = marks::is_big(width, height);
-            let (index, mark) = marks::drawn(*state, animation.frames.len(), big);
-            if index > 0 {
-                pixels = fit_frame(animation, index, placement, cell);
-            }
-            if let Some(mark) = mark {
-                let (x, y) = (i64::from(placement.at.0), i64::from(placement.at.1));
-                marks::draw(&mut pixels, (x, y, width, height), mark);
-            }
-        }
-        if let Some(frame) = frame.filter(|_| !outlined) {
-            framed(&mut pixels, cell.1, frame);
-        }
-        let cells = Cells {
-            columns: placement.size.columns,
-            rows: placement.size.rows,
-        };
-        let (width, height) = pixels.dimensions();
-        // The terminal scales an image whose pixels are not its cells'.
-        debug_assert_eq!(
-            (width, height),
-            (
-                u32::from(cells.columns) * u32::from(cell.0),
-                u32::from(cells.rows) * u32::from(cell.1)
-            ),
-            "the pixels of {key} are not its {}×{} cells",
-            cells.columns,
-            cells.rows,
-        );
-        let id = Identity::of(pixels.as_raw(), width, height, cells, run);
-        Ok(Self {
-            id,
-            pixels,
-            cells,
-            first_gap: Duration::ZERO,
-            later: Vec::new(),
-        })
-    }
-
-    /// The pixels of a frame, drawn for the image over `cells`.
-    fn of_frame(cells: Cells, pixels: RgbaImage, run: Option<u64>) -> Self {
-        let (width, height) = pixels.dimensions();
-        let id = Identity::of(pixels.as_raw(), width, height, cells, run);
-        Self {
-            id,
-            pixels,
-            cells,
-            first_gap: Duration::ZERO,
-            later: Vec::new(),
-        }
-    }
-
-    /// Takes the frames after the first when `placement` shows an
-    /// animation, scaled as the first is. The id then tells the animation
-    /// from a still image that has the same first frame.
-    fn add_frames(
-        &mut self,
-        placement: &Placement,
-        images: &Images,
-        pages: (&Pages, &Overlays),
-        cell: (u16, u16),
-        (caps, run): (&Capabilities, Option<u64>),
-        (driver, marks, built): (
-            Option<&ImageKey>,
-            &HashMap<ImageKey, State>,
-            Option<&[RgbaImage]>,
-        ),
-    ) {
-        let Some(frames) = Frames::of(placement, images, pages, cell, caps, (driver, marks)) else {
-            return;
-        };
-        let animation = &frames.animation;
-        if placement.shows != Shows::Image || animation.frames.len() < 2 {
-            return;
-        }
-        self.first_gap = animation.frames[0].gap;
-        for (at, frame_of) in animation.frames.iter().enumerate().skip(1) {
-            let pixels = (built.and_then(|built| built.get(at)).cloned())
-                .unwrap_or_else(|| frames.pixels(at));
-            self.later.push((pixels, frame_of.gap));
-        }
-        // Every frame that is sent is in the id, so that animations that
-        // differ only after the first frame are not one image; the frames
-        // are hashed where they are, not copied together.
-        let gaps: Vec<[u8; 16]> = (animation.frames.iter())
-            .map(|frame| frame.gap.as_millis().to_le_bytes())
-            .collect();
-        let first = std::iter::once(self.pixels.as_raw().as_slice());
-        let later = self
-            .later
-            .iter()
-            .map(|(pixels, _)| pixels.as_raw().as_slice());
-        let pieces = first.chain(later).chain(gaps.iter().map(|gap| &gap[..]));
-        let (width, height) = self.pixels.dimensions();
-        self.id = Identity::of_pieces(pieces, width, height, self.cells, run);
-    }
-
-    /// What the terminal is sent of the image, with `effort`: the image
-    /// alone, or the root of an animation and each of its frames after it,
-    /// the last marked so.
-    fn outgoing(&self, effort: Effort) -> Vec<Outgoing<'_>> {
-        let (image, cells) = (self.id, self.cells);
-        let root = match self.later.is_empty() {
-            true => Kind::Image(cells),
-            false => Kind::Animated {
-                cells,
-                first_gap: self.first_gap,
-            },
-        };
-        let last = self.later.len().saturating_sub(1);
-        let frames = (self.later.iter().enumerate()).map(|(at, (pixels, gap))| Outgoing {
-            image,
-            pixels,
-            kind: Kind::Frame {
-                gap: *gap,
-                last: at == last,
-            },
-            effort,
-        });
-        let root = Outgoing {
-            image,
-            pixels: &self.pixels,
-            kind: root,
-            effort,
-        };
-        std::iter::once(root).chain(frames).collect()
-    }
-
-    /// The bytes the terminal keeps of the image as `held` sends it: those
-    /// of the first frame and of every frame after it.
-    fn bytes(&self, held: &dyn adapter::Held) -> usize {
-        let outgoing = self.outgoing(Effort::DEFAULT);
-        outgoing.iter().map(|image| held.kept_bytes(image)).sum()
-    }
-
-    /// Sends the image through `held`, with every frame after it.
-    fn send(
-        &self,
-        held: &mut dyn adapter::Held,
-        out: &mut impl Write,
-        effort: Effort,
-    ) -> io::Result<()> {
-        for image in self.outgoing(effort) {
-            held.send(&image, out)?;
-        }
-        Ok(())
-    }
-}
 
 /// The held part of `adapter`, or the error of a terminal that holds no
 /// images.
