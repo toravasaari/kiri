@@ -1,7 +1,7 @@
 //! Styled lines to bytes: SGR attributes, OSC 8 hyperlinks, cursor movement,
 //! scaled text and images. Scaled text goes through `kitty::text`, and images
-//! through `encoder`, which sends them, and the placeholders of
-//! `kitty::graphics`, which show them.
+//! through `encoder`, which sends them, and the rows of the adapter contract,
+//! which show them.
 //!
 //! `band_offset`, which places the loading band of an image, is here too: it
 //! passes its page's foreground colour to `Ink::new`, which draws the band in
@@ -12,12 +12,12 @@ use std::ops::Range;
 use std::rc::Rc;
 use std::time::Duration;
 
-use crate::present::adapter::{Identity, Inset, Sending};
+use crate::present::adapter::{Adapter as _, Held as _, Identity, Inset, Placing, Row, Sending};
 use crate::present::encoder::{Encoder, Near};
 use crate::present::kitty;
-use crate::present::kitty::graphics;
+use crate::present::kitty::adapter::Kitty;
 use crate::present::sixel::{self, Rgb};
-use crate::typeset::caps::{Capabilities, Effort, Graphics};
+use crate::typeset::caps::{Capabilities, Effort};
 use crate::typeset::color::{Color, Underline};
 use crate::typeset::images::Images;
 use crate::typeset::images::size::cell_size;
@@ -174,6 +174,9 @@ pub struct Writer<'a> {
     /// Where the rows written now end, when they are in an area; `None`
     /// is the window's right edge.
     edge: Option<Edge>,
+    /// What writes the rows of images, places the bands and checks what the
+    /// terminal holds: kitty's adapter, made for the terminal of `caps`.
+    kitty: Kitty,
 }
 
 /// The right edge of an area a row is written in.
@@ -209,6 +212,7 @@ impl<'a> Writer<'a> {
             sent: false,
             sends: Vec::new(),
             edge: None,
+            kitty: Kitty::new(caps),
         }
     }
 
@@ -295,20 +299,6 @@ impl<'a> Writer<'a> {
     /// printed rows, which the terminal may wrap anew.
     pub fn whole_placeholders(&mut self, whole: bool) {
         self.whole = whole;
-    }
-
-    /// How placeholders are written: short on a terminal known to take a
-    /// cell's position from the cell on its left, unless the row is to be
-    /// whole.
-    fn form(&self) -> graphics::Form {
-        let terminal = match &self.caps.graphics {
-            Graphics::Kitty(kitty) => kitty.terminal.as_deref(),
-            _ => None,
-        };
-        match !self.whole && kitty::query::infers_positions(terminal) {
-            true => graphics::Form::Short,
-            false => graphics::Form::Whole,
-        }
     }
 
     /// The rows `line` occupies.
@@ -407,7 +397,8 @@ impl<'a> Writer<'a> {
         if band.indent > 0 {
             write!(out, "\x1b[{}C", band.indent)?;
         }
-        graphics::place(out, id, band_offset(cell.1, band.low))?;
+        let down = band_offset(cell.1, band.low);
+        self.kitty.place(Placing { image: id, down }, out)?;
         out.write_all(b"\x1b8")
     }
 
@@ -603,7 +594,7 @@ impl Writer<'_> {
     /// cells of `image.columns`. Returns whether a sixel reaches the last
     /// column of the window, after which nothing may be written.
     fn write_image_row(
-        &self,
+        &mut self,
         line: &Line,
         image: &ImageRow,
         drawn: Drawn,
@@ -628,34 +619,21 @@ impl Writer<'_> {
             &[]
         };
         let columns = image.columns.clone();
-        let runs = clip(links, &columns);
         match drawn {
             Drawn::Kitty(id, row, inset) => {
-                let form = self.form();
-                match inset.filter(|inset| inset.rows.contains(&row)) {
-                    None => graphics::write_row_linked(out, id, row, columns, &runs, form)?,
-                    Some(inset) => {
-                        // A part of a page is written whole, so the inset's
-                        // columns are the part's.
-                        debug_assert_eq!(columns.start, 0, "a part written whole");
-                        let at = inset.columns.clone();
-                        let pieces = [
-                            (id, row, columns.start..at.start.max(columns.start), 0),
-                            (inset.image, row - inset.rows.start, at.clone(), at.start),
-                            (id, row, at.end.min(columns.end)..columns.end, 0),
-                        ];
-                        // From left to right, each naming its first cell and
-                        // setting its colour, with the links over it.
-                        for (id, row, written, from) in pieces {
-                            if written.is_empty() {
-                                continue;
-                            }
-                            let runs = clip(links, &written);
-                            let cells = written.start - from..written.end - from;
-                            graphics::write_row_linked(out, id, row, cells, &runs, form)?;
-                        }
-                    }
-                }
+                let row = Row {
+                    image: id,
+                    placement: &image.placement,
+                    images: self.images,
+                    row,
+                    columns,
+                    frame: None,
+                    background: self.shown(image.background),
+                    links,
+                    inset: inset.as_ref(),
+                    whole: self.whole,
+                };
+                self.kitty.write_row(&row, out)?;
                 // The placeholders leave the terminal's foreground.
                 *current = Style { fg: None, ..plain };
                 Ok(false)
@@ -666,12 +644,7 @@ impl Writer<'_> {
                 let cells = columns.end.saturating_sub(columns.start);
                 let start = width(&line.lead) + width(&line.spans);
                 let reaches_last = start + usize::from(cells) >= self.reach();
-                let links: Vec<_> = (runs.iter())
-                    .map(|run| sixel::Link {
-                        columns: run.columns.clone(),
-                        url: run.url,
-                    })
-                    .collect();
+                let links = clip(links, &columns);
                 sixel::write_cells(out, cells, &tiles, &links, reaches_last)?;
                 *current = plain;
                 Ok(reaches_last)
@@ -780,9 +753,19 @@ impl Writer<'_> {
         let id =
             self.sending_apart(|encoder, out| encoder.id(&embed.placement, images, caps, out))?;
         transition(current, &plain, self.caps, out)?;
-        let columns = 0..columns;
-        let form = self.form();
-        graphics::write_row(out, id, embed.row + u16::from(row), columns, form)?;
+        let row = Row {
+            image: id,
+            placement: &embed.placement,
+            images,
+            row: embed.row + u16::from(row),
+            columns: 0..columns,
+            frame: None,
+            background: self.shown(span.style.bg),
+            links: &[],
+            inset: None,
+            whole: self.whole,
+        };
+        self.kitty.write_row(&row, out)?;
         // The placeholders leave the terminal's foreground.
         *current = Style { fg: None, ..plain };
         Ok(false)
@@ -815,15 +798,16 @@ impl<W: Write + ?Sized> Write for Counted<'_, W> {
     }
 }
 
-/// `links` as runs over the placeholders of the image's columns `written`,
+/// `links` as links over the sixel of the image's columns `written`,
 /// counted from the first of them: what is over other columns is left out
-/// and a link that reaches past them ends at their edge.
-fn clip<'a>(links: &'a [RowLink], written: &Range<u16>) -> Vec<graphics::LinkRun<'a>> {
+/// and a link that reaches past them ends at their edge. (kitty's adapter
+/// clips the links over its placeholders the same way.)
+fn clip<'a>(links: &'a [RowLink], written: &Range<u16>) -> Vec<sixel::Link<'a>> {
     (links.iter())
         .filter_map(|link| {
             let from = link.columns.start.max(written.start);
             let to = link.columns.end.min(written.end);
-            (from < to).then(|| graphics::LinkRun {
+            (from < to).then(|| sixel::Link {
                 columns: from - written.start..to - written.start,
                 url: &link.url,
             })
@@ -857,12 +841,12 @@ impl Writer<'_> {
 
     /// Asks kitty whether it holds the images sent through tmux since the
     /// last check, as tmux drops output for a client that cannot keep
-    /// up; it answers each with [`graphics::checked`]'s answer. Returns
+    /// up; it answers each as the adapter's `read_answer` reads. Returns
     /// the images asked about; none without tmux.
     pub fn check(&mut self, out: &mut impl Write) -> io::Result<Vec<Identity>> {
         let sent = self.encoder.take_sent();
         for &(id, cells) in &sent {
-            graphics::check(out, id, cells)?;
+            self.kitty.check(id, cells, out)?;
         }
         Ok(sent.into_iter().map(|(id, _)| id).collect())
     }
@@ -879,11 +863,11 @@ impl Writer<'_> {
     /// Writes the cursor move that makes kitty show an image sent again
     /// under placeholders on the screen; the caller flushes what it sent
     /// before it, and it afterwards.
-    pub fn nudge(&self, out: &mut impl Write) -> io::Result<()> {
+    pub fn nudge(&mut self, out: &mut impl Write) -> io::Result<()> {
         if !self.holds_images() {
             return Ok(());
         }
-        graphics::nudge(out)
+        self.kitty.nudge(out)
     }
 
     /// Sends image `id` again, as kitty answered it does not hold it.

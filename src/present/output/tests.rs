@@ -1,6 +1,8 @@
 use std::rc::Rc;
 
 use super::*;
+use crate::present::kitty::graphics;
+use crate::typeset::caps::Graphics;
 
 /// What the encoder sends by for a terminal with `caps`: its terminal plays
 /// the animations its capabilities say.
