@@ -10,10 +10,11 @@
 //! among the pictures of the same place in it.
 //!
 //! The pool has at most two threads. The work is done a piece of frames at
-//! a time (`typeset::images::build::Build`), the pictures in the order the
-//! loads prefer (`Order` of `order.rs`, which the queue and the lane both
-//! read); a stopped task is dropped unstarted, as the queue drops a stopped
-//! job. The queue gives the lane its tasks through the `Runner`'s `work`
+//! a time (`typeset::images::build::Build`), each piece's frames prepared
+//! after they are built when the adapter slices ahead (`Prepare`), the
+//! pictures in the order the loads prefer (`Order` of `order.rs`, which the
+//! queue and the lane both read); a stopped task is dropped unstarted, as
+//! the queue drops a stopped job. The queue gives the lane its tasks through the `Runner`'s `work`
 //! (`Task::frames` is the building of a picture's frames).
 
 use std::io;
@@ -24,6 +25,7 @@ use image::RgbaImage;
 
 use crate::load::order::{Order, rank, take_first};
 use crate::load::threads::{spawn_thread, start_threads};
+use crate::present::adapter::{Prepare, Slices};
 use crate::typeset::images::ImageKey;
 use crate::typeset::images::build::{Build, FramesJob, Piece};
 
@@ -39,14 +41,34 @@ pub(crate) enum Step {
     Done,
 }
 
+/// What a piece of a build made: its frames, and the slices the adapter
+/// prepared of their rows, which come together, so that what is installed
+/// is whole.
+#[derive(Debug, PartialEq, Default)]
+pub(crate) struct Handover {
+    pub frames: Vec<RgbaImage>,
+    /// The slices of the frames from the first on, as many as the adapter
+    /// wanted prepared; none for an adapter that prepares nothing.
+    pub slices: Vec<Slices>,
+}
+
+impl From<Vec<RgbaImage>> for Handover {
+    fn from(frames: Vec<RgbaImage>) -> Self {
+        Self {
+            frames,
+            slices: Vec::new(),
+        }
+    }
+}
+
 /// What the building of a picture's frames hands over.
 #[derive(Debug, PartialEq)]
 pub(crate) enum Handed {
-    /// The frames a piece made; more are to come.
-    More(Vec<RgbaImage>),
-    /// The frames the last piece made, which may be none: the build is
+    /// What a piece made; more are to come.
+    More(Handover),
+    /// What the last piece made, which may be no frames: the build is
     /// done.
-    Last(Vec<RgbaImage>),
+    Last(Handover),
     /// The frames will not come: they would take too much, or the build
     /// was stopped or failed.
     Failed,
@@ -81,27 +103,65 @@ impl Task {
     }
 
     /// The building of the frames of `job` for `picture`, which gives
-    /// `hand` the frames a piece at a time, as each is done.
+    /// `hand` the frames a piece at a time, as each is done. With `ahead`,
+    /// each piece's frames are prepared on the same thread, after they are
+    /// built and before they are handed over, so that the slices come
+    /// with the frames.
     pub(crate) fn frames(
         picture: ImageKey,
         stop: Arc<AtomicBool>,
         job: FramesJob,
+        ahead: Option<Arc<dyn Prepare>>,
         mut hand: impl FnMut(Handed) + Send + 'static,
     ) -> Self {
         let mut build = Build::new(job);
         let flag = Arc::clone(&stop);
+        // What the frames before a piece came to, as the adapter keeps only
+        // so much, and whether it still wants frames prepared.
+        let (mut spent, mut wanted) = (0usize, ahead.is_some());
         Task::new(picture, stop, move || {
             // A piece that panics fails this build alone, as a load that
             // panics fails alone: the frames do not come, and the thread
             // goes on with the next.
-            let piece = crate::panics::catch(|| build.as_mut().map(|build| build.piece(&flag)));
+            let piece = crate::panics::catch(|| {
+                let piece = build.as_mut().map(|build| build.piece(&flag))?;
+                let (Piece::More(frames) | Piece::Done(frames)) = &piece else {
+                    return Some((piece, Vec::new()));
+                };
+                let mut slices = Vec::new();
+                for frame in frames.iter() {
+                    if !wanted {
+                        break;
+                    }
+                    // The slices of an unfinished piece are not handed over.
+                    if flag.load(Ordering::SeqCst) {
+                        return Some((Piece::Stopped, Vec::new()));
+                    }
+                    let prepared = ahead.as_ref().and_then(|ahead| ahead.prepare(frame, spent));
+                    match prepared {
+                        Some(made) => {
+                            spent += made.weight();
+                            slices.push(made);
+                        }
+                        None => wanted = false,
+                    }
+                }
+                // Stopped while the last frame was prepared: the piece is
+                // not whole.
+                if flag.load(Ordering::SeqCst) && !slices.is_empty() {
+                    return Some((Piece::Stopped, Vec::new()));
+                }
+                Some((piece, slices))
+            });
             match piece {
-                Ok(Some(Piece::More(frames))) => {
-                    hand(Handed::More(frames));
+                Ok(Some((Piece::More(frames), slices))) => {
+                    hand(Handed::More(Handover { frames, slices }));
                     return Step::More;
                 }
-                Ok(Some(Piece::Done(frames))) => hand(Handed::Last(frames)),
-                Ok(Some(Piece::Stopped) | None) | Err(_) => hand(Handed::Failed),
+                Ok(Some((Piece::Done(frames), slices))) => {
+                    hand(Handed::Last(Handover { frames, slices }));
+                }
+                Ok(Some((Piece::Stopped, _)) | None) | Err(_) => hand(Handed::Failed),
             }
             Step::Done
         })

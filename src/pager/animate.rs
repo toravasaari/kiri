@@ -159,6 +159,7 @@ pub(super) fn poll(source: &mut super::Origin<'_, '_>, writer: &mut Writer) -> M
             signature,
             at,
             frames,
+            ..
         } = fresh;
         writer.append_frames(place, picture, signature, at, frames);
     }
@@ -178,7 +179,9 @@ fn start_build(
         true => Delivery::Pieces,
         false => Delivery::Whole,
     };
-    source.loads.build_as(picture, jobs, delivery);
+    source
+        .loads
+        .build_as(picture, jobs, delivery, &Default::default());
 }
 
 /// Draws `frame` with the animations on the frames they are on. After it,

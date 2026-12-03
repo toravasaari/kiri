@@ -5,6 +5,7 @@ use std::sync::{Condvar, Mutex};
 use std::time::Duration;
 
 use super::*;
+use crate::present::adapter::{Identity, Piece, RowSlices};
 use crate::typeset::images::animation::{Animation, Frame, Plays};
 
 /// The names of the pictures that pieces were done for, in order.
@@ -239,20 +240,21 @@ fn a_frame_build_gives_its_frames_a_piece_at_a_time_in_order() {
         "a.gif".into(),
         Arc::new(AtomicBool::new(false)),
         job(5),
+        None,
         move |handed| sender.send(handed).unwrap(),
     );
     assert_eq!((task.piece)(), Step::More);
     assert_eq!(
         came.try_recv().unwrap(),
-        Handed::More(vec![made(0), made(1)])
+        Handed::More(vec![made(0), made(1)].into())
     );
     assert_eq!((task.piece)(), Step::More);
     assert_eq!(
         came.try_recv().unwrap(),
-        Handed::More(vec![made(2), made(3)])
+        Handed::More(vec![made(2), made(3)].into())
     );
     assert_eq!((task.piece)(), Step::Done);
-    assert_eq!(came.try_recv().unwrap(), Handed::Last(vec![made(4)]));
+    assert_eq!(came.try_recv().unwrap(), Handed::Last(vec![made(4)].into()));
     assert!(came.try_recv().is_err(), "told once");
 }
 
@@ -270,35 +272,35 @@ fn a_frame_build_that_starts_at_a_frame_gives_the_frames_from_there() {
         size: (10, 10),
         selected: None,
     };
-    let mut task = Task::frames("a.gif".into(), Arc::default(), from(3), {
+    let mut task = Task::frames("a.gif".into(), Arc::default(), from(3), None, {
         let sender = sender.clone();
         move |handed| sender.send(handed).unwrap()
     });
     assert_eq!((task.piece)(), Step::Done);
     assert_eq!(
         came.try_recv().unwrap(),
-        Handed::Last(vec![made(3), made(4)])
+        Handed::Last(vec![made(3), made(4)].into())
     );
     // From the end there is nothing to build, and the build says it is done.
-    let mut task = Task::frames("a.gif".into(), Arc::default(), from(5), {
+    let mut task = Task::frames("a.gif".into(), Arc::default(), from(5), None, {
         move |handed| sender.send(handed).unwrap()
     });
     assert_eq!((task.piece)(), Step::Done);
-    assert_eq!(came.try_recv().unwrap(), Handed::Last(Vec::new()));
+    assert_eq!(came.try_recv().unwrap(), Handed::Last(Vec::new().into()));
 }
 
 #[test]
 fn a_frame_build_that_is_stopped_or_too_large_comes_as_failed() {
     let (sender, came) = mpsc::channel();
     let stop = Arc::new(AtomicBool::new(false));
-    let mut task = Task::frames("a.gif".into(), Arc::clone(&stop), job(5), {
+    let mut task = Task::frames("a.gif".into(), Arc::clone(&stop), job(5), None, {
         let sender = sender.clone();
         move |handed| sender.send(handed).unwrap()
     });
     assert_eq!((task.piece)(), Step::More);
     assert_eq!(
         came.try_recv().unwrap(),
-        Handed::More(vec![made(0), made(1)])
+        Handed::More(vec![made(0), made(1)].into())
     );
     stop.store(true, Ordering::SeqCst);
     assert_eq!((task.piece)(), Step::Done);
@@ -312,7 +314,7 @@ fn a_frame_build_that_is_stopped_or_too_large_comes_as_failed() {
         size: (10, 10),
         selected: None,
     };
-    let mut task = Task::frames("big.gif".into(), Arc::default(), big, move |handed| {
+    let mut task = Task::frames("big.gif".into(), Arc::default(), big, None, move |handed| {
         sender.send(handed).unwrap()
     });
     assert_eq!((task.piece)(), Step::Done);
@@ -357,6 +359,7 @@ fn a_frame_build_whose_piece_panics_comes_as_none_and_the_lane_goes_on() {
             "bad.gif".into(),
             Arc::clone(&flag),
             panicking_job(),
+            None,
             tell("bad"),
         ),
         move |work| {
@@ -365,7 +368,7 @@ fn a_frame_build_whose_piece_panics_comes_as_none_and_the_lane_goes_on() {
         },
     );
     lane.add_with(
-        Task::frames("good.gif".into(), flag, job(3), tell("good")),
+        Task::frames("good.gif".into(), flag, job(3), None, tell("good")),
         |_| unreachable!("the thread is there"),
     );
     lane.add_with(noting("after", 1, &noted).0, |_| {
@@ -407,4 +410,163 @@ fn a_thread_that_ends_by_a_panic_is_not_counted_and_the_lane_starts_another() {
         Ok(())
     });
     assert_eq!(made.load(Ordering::SeqCst), 1);
+}
+
+/// A `Prepare` that makes a slice of one byte for each frame it is given,
+/// by the number of the call, and notes the `spent` it was told.
+#[derive(Debug, Default)]
+struct Counting {
+    calls: AtomicUsize,
+    spent: Mutex<Vec<usize>>,
+    /// Frames after this many are declined.
+    only: Option<usize>,
+    /// The stop flag to set at the call whose number is the first.
+    stop: Option<(usize, Arc<AtomicBool>)>,
+}
+
+impl Prepare for Counting {
+    fn prepare(&self, _frame: &RgbaImage, spent: usize) -> Option<Slices> {
+        let n = self.calls.fetch_add(1, Ordering::SeqCst);
+        self.spent.lock().unwrap().push(spent);
+        if let Some((at, flag)) = &self.stop
+            && n == *at
+        {
+            flag.store(true, Ordering::SeqCst);
+        }
+        if self.only.is_some_and(|only| n >= only) {
+            return None;
+        }
+        Some(Slices {
+            image: Identity::new(n as u32 + 1),
+            rows: vec![RowSlices {
+                row: 0,
+                columns: 0..1,
+                background: None,
+                pieces: vec![Piece {
+                    offset: 0,
+                    bytes: vec![0; 4],
+                }],
+            }],
+        })
+    }
+}
+
+fn images_of(slices: &[Slices]) -> Vec<u32> {
+    slices.iter().map(|slices| slices.image.value()).collect()
+}
+
+#[test]
+fn a_frame_build_that_prepares_hands_over_each_pieces_slices_with_its_frames() {
+    let (sender, came) = mpsc::channel();
+    let counting = Arc::new(Counting::default());
+    let mut task = Task::frames(
+        "a.gif".into(),
+        Arc::new(AtomicBool::new(false)),
+        job(5),
+        Some(Arc::clone(&counting) as Arc<dyn Prepare>),
+        move |handed| sender.send(handed).unwrap(),
+    );
+    let mut piece = || {
+        let step = (task.piece)();
+        match came.try_recv().unwrap() {
+            Handed::More(handover) | Handed::Last(handover) => (step, handover),
+            Handed::Failed => panic!("failed"),
+        }
+    };
+    let (step, handover) = piece();
+    assert_eq!(step, Step::More);
+    assert_eq!(handover.frames, vec![made(0), made(1)]);
+    assert_eq!(images_of(&handover.slices), [1, 2], "one for each frame");
+    let (_, handover) = piece();
+    assert_eq!(images_of(&handover.slices), [3, 4]);
+    let (step, handover) = piece();
+    assert_eq!((step, handover.frames.len()), (Step::Done, 1));
+    assert_eq!(images_of(&handover.slices), [5]);
+    // Each was told how much the frames before it came to: 4 bytes each
+    // and 16 more, as a slice's weight is.
+    assert_eq!(*counting.spent.lock().unwrap(), [0, 20, 40, 60, 80]);
+}
+
+#[test]
+fn a_build_stops_preparing_at_the_first_frame_that_is_declined() {
+    let (sender, came) = mpsc::channel();
+    let counting = Arc::new(Counting {
+        only: Some(3),
+        ..Counting::default()
+    });
+    let mut task = Task::frames(
+        "a.gif".into(),
+        Arc::new(AtomicBool::new(false)),
+        job(5),
+        Some(Arc::clone(&counting) as Arc<dyn Prepare>),
+        move |handed| sender.send(handed).unwrap(),
+    );
+    let mut slices = Vec::new();
+    let mut frames = 0;
+    loop {
+        let step = (task.piece)();
+        let (Handed::More(handover) | Handed::Last(handover)) = came.try_recv().unwrap() else {
+            panic!("failed");
+        };
+        frames += handover.frames.len();
+        slices.extend(handover.slices);
+        if step == Step::Done {
+            break;
+        }
+    }
+    assert_eq!(frames, 5, "every frame is handed over");
+    assert_eq!(images_of(&slices), [1, 2, 3], "three are prepared");
+    assert_eq!(
+        counting.calls.load(Ordering::SeqCst),
+        4,
+        "the fourth was asked and declined; the fifth was not asked"
+    );
+}
+
+#[test]
+fn a_build_stopped_while_preparing_hands_over_nothing_of_the_piece() {
+    let (sender, came) = mpsc::channel();
+    let stop = Arc::new(AtomicBool::new(false));
+    let counting = Arc::new(Counting {
+        stop: Some((3, Arc::clone(&stop))),
+        ..Counting::default()
+    });
+    let mut task = Task::frames(
+        "a.gif".into(),
+        Arc::clone(&stop),
+        job(5),
+        Some(counting as Arc<dyn Prepare>),
+        move |handed| sender.send(handed).unwrap(),
+    );
+    assert_eq!((task.piece)(), Step::More);
+    let Handed::More(first) = came.try_recv().unwrap() else {
+        panic!("the first piece comes")
+    };
+    assert_eq!(first.frames.len(), 2);
+    // The stop comes at the second piece's second frame: neither its frames
+    // nor its one slice are handed over.
+    assert_eq!((task.piece)(), Step::Done);
+    assert_eq!(came.try_recv().unwrap(), Handed::Failed);
+    assert!(came.try_recv().is_err());
+}
+
+#[test]
+fn a_preparing_that_panics_fails_its_build_alone() {
+    #[derive(Debug)]
+    struct Panics;
+    impl Prepare for Panics {
+        fn prepare(&self, _: &RgbaImage, _: usize) -> Option<Slices> {
+            panic!("a frame that cannot be sliced")
+        }
+    }
+    let (sender, came) = mpsc::channel();
+    let mut task = Task::frames(
+        "a.gif".into(),
+        Arc::new(AtomicBool::new(false)),
+        job(5),
+        Some(Arc::new(Panics) as Arc<dyn Prepare>),
+        move |handed| sender.send(handed).unwrap(),
+    );
+    assert_eq!((task.piece)(), Step::Done);
+    assert_eq!(came.try_recv().unwrap(), Handed::Failed);
 }

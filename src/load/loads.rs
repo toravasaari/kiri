@@ -36,6 +36,7 @@ pub use crate::load::jobs::Job;
 use crate::load::runner::{Done, Queued, Runner, Threads};
 #[cfg(test)]
 use crate::load::testing::Arrival;
+use crate::present::adapter::Prepare;
 use crate::session::loading::Need;
 use crate::session::look::Look;
 use crate::typeset::images::build::FramesJob;
@@ -153,19 +154,22 @@ impl Loads {
     /// for a place it is shown at. A build of it that is under way gives way.
     /// Without jobs, the build comes to nothing at once.
     pub fn build(&mut self, picture: ImageKey, jobs: Vec<(Placement, FramesJob)>) {
-        self.build_as(picture, jobs, Delivery::Whole);
+        self.build_as(picture, jobs, Delivery::Whole, &HashMap::new());
     }
 
     /// [`Loads::build`] with the frames handed over as `delivery` says:
-    /// a piece at a time for what kiri plays itself.
+    /// a piece at a time for what kiri plays itself. For a place with a
+    /// `Prepare` in `ahead`, each piece's frames are prepared on the build's
+    /// thread, and the slices come with the frames.
     pub fn build_as(
         &mut self,
         picture: ImageKey,
         jobs: Vec<(Placement, FramesJob)>,
         delivery: Delivery,
+        ahead: &HashMap<Placement, Arc<dyn Prepare>>,
     ) {
         self.builds
-            .start(picture, jobs, delivery, self.runner.as_mut());
+            .start(picture, jobs, delivery, ahead, self.runner.as_mut());
     }
 
     /// Stops the build of the frames of `picture`, if one is under way.

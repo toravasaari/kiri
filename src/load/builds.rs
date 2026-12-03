@@ -7,8 +7,10 @@
 //! of them. A build hands its frames over as its `Delivery` says: all at
 //! once as one `Finished` when every job is done, for a terminal that plays
 //! the frames itself; or a piece at a time as `Fresh`, with how many frames
-//! there are for every place, so that kiri can start playing at the first.
-//! The work itself is a pure function over owned inputs, `FramesJob`, done
+//! there are for every place, so that kiri can start playing at the first,
+//! and, for a place whose adapter prepares ahead, the slices of each piece's
+//! frames (`Prepare` of the adapter contract, chained after the frames by the
+//! lane). The work itself is a pure function over owned inputs, `FramesJob`, done
 //! through the `Runner`'s `work` on the CPU lane.
 
 use std::collections::HashMap;
@@ -19,6 +21,7 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use crate::images::ImageKey;
 use crate::load::lane::{Handed, Task};
 use crate::load::runner::Runner;
+use crate::present::adapter::{Prepare, Slices};
 use crate::typeset::images::build::{FramesJob, Signature};
 use crate::typeset::images::size::Placement;
 
@@ -114,6 +117,10 @@ pub struct Fresh {
     pub signature: Signature,
     pub at: usize,
     pub frames: Vec<image::RgbaImage>,
+    /// What the adapter prepared of the frames' rows (its `Prepare`), for
+    /// as many frames from the first as it wanted: none when it prepares
+    /// nothing.
+    pub slices: Vec<Slices>,
 }
 
 impl Default for Builds {
@@ -142,6 +149,7 @@ impl Builds {
         picture: ImageKey,
         jobs: Vec<(Placement, FramesJob)>,
         delivery: Delivery,
+        ahead: &HashMap<Placement, Arc<dyn Prepare>>,
         runner: &mut dyn Runner,
     ) {
         self.cancel(&picture);
@@ -189,6 +197,9 @@ impl Builds {
         };
         self.running.insert(picture.clone(), building);
         for (place, job) in jobs {
+            // Only what is handed over a piece at a time can carry slices.
+            let prepare = ahead.get(&place).filter(|_| delivery == Delivery::Pieces);
+            let prepare = prepare.map(Arc::clone);
             let (sender, stop, picture) = (self.sender.clone(), Arc::clone(&stop), picture.clone());
             let hand = {
                 let picture = picture.clone();
@@ -201,7 +212,7 @@ impl Builds {
                     });
                 }
             };
-            runner.work(Task::frames(picture, stop, job, hand));
+            runner.work(Task::frames(picture, stop, job, prepare, hand));
         }
     }
 
@@ -251,7 +262,8 @@ impl Builds {
             let place = (building.places.iter_mut()).find(|made| made.place == done.place);
             let last = !matches!(done.handed, Handed::More(_));
             match (done.handed, place) {
-                (Handed::More(frames) | Handed::Last(frames), Some(made)) => {
+                (Handed::More(handover) | Handed::Last(handover), Some(made)) => {
+                    let (frames, slices) = (handover.frames, handover.slices);
                     let at = made.count;
                     made.count += frames.len();
                     made.whole = last;
@@ -264,6 +276,7 @@ impl Builds {
                             signature: made.signature.clone(),
                             at,
                             frames,
+                            slices,
                         }),
                     }
                 }
@@ -443,7 +456,7 @@ mod tests {
         let (mut loads, held) = Loads::held_builds();
         let picture = ImageKey::from("a.gif");
         let jobs = vec![(place("p"), job_of(5, (1000, 1000), 0))];
-        loads.build_as(picture.clone(), jobs, Delivery::Pieces);
+        loads.build_as(picture.clone(), jobs, Delivery::Pieces, &HashMap::new());
         let (fresh, there) = loads.poll_frames();
         assert!(fresh.is_empty() && there.is_empty(), "nothing is built yet");
         held.step();
@@ -476,7 +489,7 @@ mod tests {
             (place("fast"), job_of(5, (100, 100), 0)),
             (place("slow"), job_of(5, (1000, 1000), 0)),
         ];
-        loads.build_as(picture.clone(), jobs, Delivery::Pieces);
+        loads.build_as(picture.clone(), jobs, Delivery::Pieces, &HashMap::new());
         held.step();
         let (fresh, there) = loads.poll_frames();
         assert_eq!(counts(&fresh), [(0, 5), (0, 2)]);
@@ -497,14 +510,14 @@ mod tests {
         let (mut loads, held) = Loads::held_builds();
         let picture = ImageKey::from("a.gif");
         let jobs = vec![(place("p"), job_of(5, (1000, 1000), 3))];
-        loads.build_as(picture.clone(), jobs, Delivery::Pieces);
+        loads.build_as(picture.clone(), jobs, Delivery::Pieces, &HashMap::new());
         held.step();
         let (fresh, there) = loads.poll_frames();
         assert_eq!(counts(&fresh), [(3, 2)]);
         assert_eq!(there, [(picture.clone(), 5)]);
         // A replay of all the frames there are builds nothing, and says so.
         let jobs = vec![(place("p"), job_of(5, (1000, 1000), 5))];
-        loads.build_as(picture.clone(), jobs, Delivery::Pieces);
+        loads.build_as(picture.clone(), jobs, Delivery::Pieces, &HashMap::new());
         held.step();
         let (fresh, there) = loads.poll_frames();
         assert!(fresh.is_empty(), "no frame is built again");
@@ -525,14 +538,14 @@ mod tests {
             (place("p1"), job_of(5, (1000, 1000), 3)),
             (place("p2"), job_of(5, (1000, 1000), 2)),
         ];
-        loads.build_as(picture.clone(), jobs, Delivery::Pieces);
+        loads.build_as(picture.clone(), jobs, Delivery::Pieces, &HashMap::new());
         let (fresh, there) = loads.poll_frames();
         assert!(fresh.is_empty(), "nothing is built yet");
         assert_eq!(there, [(picture.clone(), 2)], "what every place has");
         // A build from the first frame has nothing to tell yet, and what an
         // earlier build told is not told again.
         let jobs = vec![(place("p1"), job_of(5, (1000, 1000), 0))];
-        loads.build_as(picture.clone(), jobs, Delivery::Pieces);
+        loads.build_as(picture.clone(), jobs, Delivery::Pieces, &HashMap::new());
         held.step();
         let (_, there) = loads.poll_frames();
         assert_eq!(there, [(picture, 2)], "the two frames of its first piece");
@@ -543,7 +556,7 @@ mod tests {
         let (mut loads, held) = Loads::held_builds();
         let picture = ImageKey::from("a.gif");
         let jobs = vec![(place("p"), job_of(5, (1000, 1000), 0))];
-        loads.build_as(picture.clone(), jobs, Delivery::Pieces);
+        loads.build_as(picture.clone(), jobs, Delivery::Pieces, &HashMap::new());
         loads.cancel_build(&picture);
         held.step();
         let (fresh, there) = loads.poll_frames();
@@ -555,7 +568,12 @@ mod tests {
     fn a_build_by_pieces_over_the_budget_hands_over_nothing_and_fails() {
         let (mut loads, held) = Loads::held_builds();
         let jobs = vec![(place("p"), job_of(3, (3000, 2000), 0))];
-        loads.build_as(ImageKey::from("big.gif"), jobs, Delivery::Pieces);
+        loads.build_as(
+            ImageKey::from("big.gif"),
+            jobs,
+            Delivery::Pieces,
+            &HashMap::new(),
+        );
         held.step();
         assert!(loads.poll_frames().0.is_empty());
         let done = loads.poll_builds();
@@ -573,5 +591,88 @@ mod tests {
         held.release();
         let done = loads.poll_builds();
         assert!(done.len() == 1 && !done[0].ok, "{done:?}");
+    }
+
+    /// Slices of one byte for each frame, by the number of the call.
+    #[derive(Debug, Default)]
+    struct Slicing(std::sync::atomic::AtomicU32);
+
+    impl Prepare for Slicing {
+        fn prepare(&self, _: &image::RgbaImage, _: usize) -> Option<Slices> {
+            use crate::present::adapter::{Identity, Piece, RowSlices};
+            let n = self.0.fetch_add(1, Ordering::SeqCst) + 1;
+            Some(Slices {
+                image: Identity::new(n),
+                rows: vec![RowSlices {
+                    row: 0,
+                    columns: 0..1,
+                    background: None,
+                    pieces: vec![Piece {
+                        offset: 0,
+                        bytes: vec![0],
+                    }],
+                }],
+            })
+        }
+    }
+
+    fn slicing(place: Placement) -> HashMap<Placement, Arc<dyn Prepare>> {
+        HashMap::from([(place, Arc::new(Slicing::default()) as Arc<dyn Prepare>)])
+    }
+
+    fn numbers(fresh: &[Fresh]) -> Vec<Vec<u32>> {
+        (fresh.iter())
+            .map(|f| f.slices.iter().map(|s| s.image.value()).collect())
+            .collect()
+    }
+
+    #[test]
+    fn a_build_by_pieces_hands_over_the_slices_of_a_place_that_prepares_with_its_frames() {
+        let (mut loads, held) = Loads::held_builds();
+        let picture = ImageKey::from("a.gif");
+        let jobs = vec![
+            (place("prepared"), job_of(5, (1000, 1000), 0)),
+            (place("plain"), job_of(5, (1000, 1000), 0)),
+        ];
+        let ahead = slicing(place("prepared"));
+        loads.build_as(picture.clone(), jobs, Delivery::Pieces, &ahead);
+        held.step();
+        let (fresh, _) = loads.poll_frames();
+        assert_eq!(counts(&fresh), [(0, 2), (0, 2)]);
+        assert_eq!(
+            numbers(&fresh),
+            [vec![1, 2], vec![]],
+            "the plain place has none"
+        );
+        held.step();
+        let (fresh, _) = loads.poll_frames();
+        assert_eq!(numbers(&fresh), [vec![3, 4], vec![]]);
+    }
+
+    #[test]
+    fn a_build_that_hands_over_all_at_once_prepares_nothing() {
+        let (mut loads, held) = Loads::held_builds();
+        let picture = ImageKey::from("a.gif");
+        let jobs = vec![(place("p"), job_of(5, (1000, 1000), 0))];
+        let ahead = slicing(place("p"));
+        loads.build_as(picture.clone(), jobs, Delivery::Whole, &ahead);
+        held.release();
+        let done = loads.poll_builds();
+        assert!(done.len() == 1 && done[0].ok, "{done:?}");
+        assert_eq!(done[0].frames[0].1.len(), 5);
+        assert!(loads.poll_frames().0.is_empty());
+    }
+
+    #[test]
+    fn the_slices_of_a_build_that_gave_way_do_not_come() {
+        let (mut loads, held) = Loads::held_builds();
+        let picture = ImageKey::from("a.gif");
+        let jobs = vec![(place("p"), job_of(5, (1000, 1000), 0))];
+        let ahead = slicing(place("p"));
+        loads.build_as(picture.clone(), jobs, Delivery::Pieces, &ahead);
+        held.step();
+        loads.cancel_build(&picture);
+        let (fresh, there) = loads.poll_frames();
+        assert!(fresh.is_empty() && there.is_empty());
     }
 }
