@@ -74,7 +74,10 @@ picture. Printed, with `-P`, an animation shows its first frame.
 Muybridge's race horse, 15 frames of a tenth of a second, gallops for a
 second and a half and stands in its last pose. In reading mode the picture
 that plays is drawn over the page. Ghostty inside tmux shows the first
-frame.
+frame. A sixel terminal such as foot plays the horse too, kiri drawing
+each frame again, so it gallops more roughly than in kitty; in reading mode
+it stays on its first frame. Behind tmux with `--mode sixel` it shows the
+first frame only.
 
 ![Muybridge's race horse](../tests/fixtures/images/muybridge-race-horse.gif)
 

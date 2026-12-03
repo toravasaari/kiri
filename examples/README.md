@@ -6,8 +6,8 @@ for; anything else is a bug. The edge cases are in the topic documents at
 the end. A theme of your own, from `~/.config/kiri/theme.toml`,
 `KIRI_THEME` or the [configuration file](../docs/config.md), changes what
 you see, and other terminals show less. In xterm, start it with
-`xterm -ti vt340` to turn on sixel; an animation then shows its first
-frame only.
+`xterm -ti vt340` to turn on sixel; an animation then plays, a frame at
+a time and slower than in kitty.
 
 Plain `kiri` shows reading mode in a terminal that draws images. The
 commands here give `--no-reading`, the text layout this document describes;
