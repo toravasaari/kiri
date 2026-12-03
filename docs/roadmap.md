@@ -1860,6 +1860,8 @@ go.
 - Locate a text by the block it is of, not the row it touches, so that a
   paragraph a little under a block is found in its own piece in reading
   mode.
+- Tidy `src/present/encoder.rs`, about 1500 lines: `Scaled` and its sending
+  could be a file of their own.
 
 ## Bugs
 
@@ -2295,6 +2297,14 @@ held at 50 events a second down `docs/roadmap.md` in reading mode: about
 5.4 s in, kiri draws no frame for about 3 s. It happened in every such
 run, with and without the changes of G2.10.3, and is not a wait for a
 draw. Not seen in everyday use.
+
+#### B48 Kitty in tmux: an animation's answer prints on the screen
+
+In kitty inside a split tmux window, an animation is playing and the focus
+moves to a pane where kiri is not shown. When the animation ends, text such
+as `examples/Gi=2779044954,p=1263096393;OK` is printed in the terminal:
+kitty's answer to a graphics command, shown as text. Seen on `master`
+before the adapter groundwork.
 
 ### Upstream bugs
 
