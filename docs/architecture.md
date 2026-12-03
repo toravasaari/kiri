@@ -877,17 +877,18 @@ Facts that depend on a terminal's name and version, or a carrier's name, are
 rules in the table `src/typeset/facts.rs`, and `profile` asks the table. It
 has a few rules of its own: text sizing is off behind tmux, the links come
 from tmux's answer once tmux was asked, and the playback is set to none where
-no image is drawn. For sixel, `playback()` has one rule and asks no table row
-of its own: kiri redraws the frames (`Playback::Redraw`) unless a fact names
-the terminal or a carrier wraps graphics, as tmux does. Each row says why it holds
-and whether it was measured. A fact about tmux alone is matched by tmux's name,
+no image is drawn. For sixel, `playback()` has one rule: kiri redraws the
+frames (`Playback::Redraw`) unless `LosesSixelsOnRedraw` names the terminal
+or a carrier wraps graphics, as tmux does. Each row says why it holds and
+whether it was measured. A fact about tmux alone is matched by tmux's name,
 and `tmux 3.8a` counts as 3.8. For example, Ghostty shows only the first frame
 of an animation, and the table says tmux drops the frames that kiri would
 redraw, so Ghostty behind tmux plays nothing, while kitty behind tmux plays its
 own (`Playback::Terminal`). That tmux row is not measured for every tmux: a
 Ghostty test found tmux 3.8 clean and tmux 3.6 half-drawn, so the row stands
 for every tmux until a plan changes it.
-`FirstFrameOnly` names Ghostty and xterm, and `DropsRedrawnFrames` names tmux.
+`FirstFrameOnly` names Ghostty, `LosesSixelsOnRedraw` names xterm, and
+`DropsRedrawnFrames` names tmux.
 Outside tmux, Ghostty's frames are redrawn by kiri in the pager
 (`Playback::Redraw`); xterm shows the first frame only, as after a played
 animation its own redraw lost the page's pictures.

@@ -27,10 +27,13 @@ pub enum Fact {
     /// A placeholder's missing row, column and high byte may be left out;
     /// the terminal takes them from the placeholder on its left.
     PositionFromTheLeft,
-    /// kiri shows only the first frame of an animated image in this
-    /// terminal: with kitty's graphics it sends the frames one after the
-    /// other, and on sixel it sends none.
+    /// The terminal shows only the first frame of an animated image, so
+    /// kiri sends it the frames one after the other.
     FirstFrameOnly,
+    /// The terminal keeps only some of its sixel graphics when its window is
+    /// drawn again, so the pictures of a page are gone after kiri has
+    /// redrawn an animation: on sixel kiri shows the first frame only.
+    LosesSixelsOnRedraw,
     /// The terminal scrolls its screen right for a shifted frame.
     ScrollsRight,
     /// The terminal scrolls its screen right while the graphics are sixel.
@@ -139,12 +142,16 @@ const TABLE: &[Entry] = &[
     },
     Entry {
         fact: Fact::FirstFrameOnly,
-        terminals: &[Named::any("ghostty"), Named::any("XTerm(")],
+        terminals: &[Named::any("ghostty")],
         why: "Ghostty 1.1.3 shows the first frame of an animated image and says nothing \
-              about it, where kitty plays the animation itself; xterm (407, sixel) plays \
-              a redrawn animation but, once its window is drawn again, the pictures of \
-              the page were gone after an animation had played (taken to be the 16 sixel \
-              graphics it keeps, which nobody counted).",
+              about it, where kitty plays the animation itself.",
+    },
+    Entry {
+        fact: Fact::LosesSixelsOnRedraw,
+        terminals: &[Named::any("XTerm(")],
+        why: "xterm (407, sixel) plays a redrawn animation but, once its window is drawn \
+              again, the pictures of the page were gone after an animation had played \
+              (taken to be the 16 sixel graphics it keeps, which nobody counted).",
     },
     Entry {
         fact: Fact::ScrollsRight,
@@ -246,6 +253,7 @@ mod tests {
             UnicodePlaceholders,
             PositionFromTheLeft,
             FirstFrameOnly,
+            LosesSixelsOnRedraw,
             ScrollsRight,
             ScrollsRightWithSixel,
             ShowsLateUnderCells,
@@ -259,7 +267,7 @@ mod tests {
             );
             assert!(why(fact).ends_with('.'), "{fact:?}");
         }
-        assert_eq!(TABLE.len(), 8);
+        assert_eq!(TABLE.len(), 9);
     }
 
     #[test]
@@ -297,7 +305,7 @@ mod tests {
         assert_eq!(xterm, "XTerm(407)");
         assert_eq!(
             facts(Some(&xterm)),
-            [Fact::FirstFrameOnly, Fact::ScrollsRight]
+            [Fact::LosesSixelsOnRedraw, Fact::ScrollsRight]
         );
         let tmux = named(TMUX_3_8);
         assert_eq!(tmux, "tmux 3.8");

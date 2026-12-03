@@ -458,10 +458,10 @@ fn a_terminal_that_names_nothing_is_taken_as_kitty_and_plays_animations_itself()
 }
 
 #[test]
-fn a_sixel_terminal_that_a_fact_names_as_first_frame_only_plays_nothing() {
+fn a_sixel_terminal_that_a_fact_names_as_losing_sixels_on_redraw_plays_nothing() {
     let sixel = Graphics::sixel();
     assert_eq!(
-        playback(&sixel, Some("ghostty 1.1.3"), &Carrier::none()),
+        playback(&sixel, Some("XTerm(407)"), &Carrier::none()),
         Playback::None
     );
     assert_eq!(
