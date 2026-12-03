@@ -8,7 +8,10 @@ use crate::testing::props_config;
 
 fn image(id: u32) -> Identity {
     let answer = format!("\x1b_Gi={id},p=1263096393;OK\x1b\\");
-    graphics::checked(answer.as_bytes()).unwrap().0
+    Kitty::default()
+        .read_answer(answer.as_bytes())
+        .unwrap()
+        .image
 }
 
 fn sent(ids: &[u32]) -> Vec<(Identity, Cells)> {
