@@ -24,7 +24,7 @@ use crate::present::adapter::{Identity, Play};
 use crate::present::ledger::{DRIVEN, Held};
 use crate::typeset::caps::{Capabilities, Playback};
 use crate::typeset::images::animation::Animation;
-use crate::typeset::images::build::{FramesJob, framed};
+use crate::typeset::images::build::{FramesJob, Signature, framed};
 use crate::typeset::images::marks::{self, State};
 use crate::typeset::images::size::{Placement, cell_size};
 use crate::typeset::images::{ImageKey, Images, Source};
@@ -203,10 +203,34 @@ impl Encoder {
                 continue;
             }
             if let Some(job) = self.frames_job(placement, picture, images, cell, caps) {
+                let job = self.resumed(placement, picture, job, caps);
                 jobs.push((placement.clone(), job));
             }
         }
         jobs
+    }
+
+    /// `job`, which builds the frames of `picture` for `placement`, starting
+    /// after the frames already built from the same things, for what kiri
+    /// plays itself and takes the frames a piece at a time: a replay then
+    /// builds only the frames it lacks. Anything else starts at the first.
+    fn resumed(
+        &self,
+        placement: &Placement,
+        picture: &ImageKey,
+        job: FramesJob,
+        caps: &Capabilities,
+    ) -> FramesJob {
+        let key = (placement.clone(), picture.clone());
+        let same = self.built_from.get(&key) == Some(&job.signature());
+        match (
+            caps.playback == Playback::Redraw,
+            same,
+            self.built.get(&key),
+        ) {
+            (true, true, Some(built)) => job.starting_at(built.len()),
+            _ => job.starting_at(0),
+        }
     }
 
     /// The job that builds the frames of `picture` for `placement`.
@@ -254,6 +278,7 @@ impl Encoder {
                     .map(|((rgb, _), _)| (*rgb, line));
                 Some(FramesJob::Part {
                     animation: Arc::clone(&pic.animation),
+                    from: 0,
                     base: base.to_image(),
                     at: (
                         pic.x.round() as i64 - i64::from(rect.x),
@@ -270,6 +295,7 @@ impl Encoder {
                 let size = placement.size;
                 Some(FramesJob::Image {
                     animation: Arc::clone(animation),
+                    from: 0,
                     canvas: (
                         u32::from(size.columns) * u32::from(cell.0),
                         u32::from(size.rows) * u32::from(cell.1),
@@ -290,7 +316,41 @@ impl Encoder {
         picture: ImageKey,
         frames: Vec<RgbaImage>,
     ) {
+        self.built_from
+            .remove(&(placement.clone(), picture.clone()));
         self.built.insert((placement, picture), Rc::new(frames));
+    }
+
+    /// Takes frames `at` and on of those built for `picture` at
+    /// `placement` from jobs of `signature` (`FramesJob::signature`),
+    /// after those taken before: the frames come a piece at a time, and the
+    /// animation can play with the first. Frames of other things than the
+    /// ones before replace them when they start at the first; otherwise
+    /// they are dropped, as ones that come after a gap.
+    pub fn append_frames(
+        &mut self,
+        placement: Placement,
+        picture: ImageKey,
+        signature: Signature,
+        at: usize,
+        frames: Vec<RgbaImage>,
+    ) {
+        let key = (placement, picture);
+        if self.built_from.get(&key) != Some(&signature) {
+            if at != 0 {
+                return;
+            }
+            self.built.remove(&key);
+            self.built_from.insert(key.clone(), signature);
+        }
+        // The frames there are stay where they are: they are added to, not
+        // copied, as nothing else holds the list.
+        let built = Rc::make_mut(self.built.entry(key).or_default());
+        if at > built.len() {
+            return;
+        }
+        built.truncate(at);
+        built.extend(frames);
     }
 
     /// Tells the encoder where each animation is in its life, which decides

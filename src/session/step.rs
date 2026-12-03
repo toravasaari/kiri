@@ -124,10 +124,13 @@ pub(crate) enum Msg {
     /// was due, which [`Effect::PollWatches`] asked for.
     Changed(Vec<Looked>),
     /// Whether loads came, and which pictures had their frames built, with
-    /// whether they could be, which [`Effect::PollLoads`] asked for.
+    /// whether they could be, which [`Effect::PollLoads`] asked for; and
+    /// the pictures whose frames come a piece at a time, with how many
+    /// frames there are for all their places now.
     Loads {
         came: bool,
         built: Vec<(ImageKey, bool)>,
+        there: Vec<(ImageKey, usize)>,
     },
     /// Whether the window changed size, which [`Effect::PollWindow`] asked
     /// for, and whether the frame has bands, which move with each draw.
@@ -288,15 +291,20 @@ pub(crate) fn step(pager: &mut Pager, msg: Msg) -> Vec<Effect> {
         Msg::Shown(now) => shown(pager, now),
         Msg::Input(bytes, now) => input(pager, &bytes, now),
         Msg::Changed(looks) => changed(pager, looks),
-        Msg::Loads { came, built } => {
-            // Frames that are ready start their play, from now.
+        Msg::Loads { came, built, there } => {
+            // Frames that are ready start their play, from now: the first
+            // frame is enough for what kiri plays itself.
             let mut effects = Vec::new();
             let now = pager.now();
             let animation = &mut pager.state.document_mut().animation;
-            let commands: Vec<_> = (built.iter())
-                .flat_map(|(picture, ok)| animation.built(picture, *ok, now))
+            let mut commands: Vec<_> = (there.iter())
+                .flat_map(|(picture, count)| animation.frames_there(picture, *count, now))
                 .collect();
-            if !built.is_empty() {
+            commands.extend(
+                (built.iter()).flat_map(|(picture, ok)| animation.built(picture, *ok, now)),
+            );
+            // A frame that was due and came is drawn.
+            if !built.is_empty() || !there.is_empty() {
                 pager.pending.again = true;
             }
             if !commands.is_empty() {

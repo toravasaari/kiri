@@ -6,6 +6,12 @@
 //! its time (Ghostty), and then [`Animator::frame`] tells which it is. The
 //! state is the same either way, and does no I/O.
 //!
+//! Where kiri draws the frames, they may be built a piece at a time:
+//! [`Animator::frames_there`] tells how many there are, the animation plays
+//! from the first, and a frame that is due and not yet built holds the one
+//! before it (`Animator::can_show` is the one check). The clock runs on
+//! meanwhile.
+//!
 //! The [`Animator`] holds the state of each animation: stopped on its first
 //! frame, playing, or ended on its last. Nothing plays by itself and one plays
 //! at a time. It gives the `Command`s that tell a terminal that plays frames
@@ -170,6 +176,12 @@ struct Entry {
     unable: bool,
     /// Whether its frames are ready while it waits out [`WAIT_MIN`].
     ready: bool,
+    /// How many of its frames kiri has to show, when it draws them itself
+    /// and they are built a piece at a time ([`Animator::frames_there`]).
+    have: usize,
+    /// Whether no more frames will come: all are built, or the build
+    /// stopped or failed half way.
+    whole: bool,
 }
 
 /// The state of every animation of the document: none plays by itself, and
@@ -338,6 +350,8 @@ impl Animator {
                     phase: Phase::Stopped,
                     unable: false,
                     ready: false,
+                    have: 0,
+                    whole: false,
                 },
             };
             order.push(key.clone());
@@ -537,6 +551,10 @@ impl Animator {
         if let Some(entry) = self.entries.get_mut(key) {
             entry.phase = Phase::Waiting(now);
             entry.ready = false;
+            // The build tells how many frames there are, those of a play
+            // before it included.
+            entry.have = 0;
+            entry.whole = false;
         }
         self.last = Some(key.clone());
         self.builds.push(key.clone());
@@ -563,18 +581,21 @@ impl Animator {
 
     /// The frames of `key` are built, or `ok` is false when they could not
     /// be: it plays from `now`, or stays on its first frame with no button.
-    /// A build that comes after the wait was given up does nothing.
+    /// A build that comes after the wait was given up does nothing. For
+    /// what kiri plays from the first frame ([`Animator::frames_there`]), it
+    /// tells that no more frames come: an animation that has some goes on
+    /// with them, as it does when it fails half way.
     pub fn built(&mut self, key: &ImageKey, ok: bool, now: Instant) -> Vec<Command> {
         let plays = self.entries.get(key).map(|_| self.plays_of(key));
         let wait = self.wait;
         let Some(entry) = self.entries.get_mut(key) else {
             return Vec::new();
         };
-        let Phase::Waiting(since) = entry.phase else {
-            return Vec::new();
-        };
-        match (ok, plays) {
-            (true, Some(plays)) => {
+        let total = entry.clip.gaps.len();
+        match (entry.phase, plays) {
+            (Phase::Waiting(since), Some(plays)) if ok || entry.have > 0 => {
+                entry.have = if ok { total } else { entry.have };
+                entry.whole = true;
                 // Not before the mark has been seen turning.
                 if now < since + wait {
                     entry.ready = true;
@@ -583,12 +604,75 @@ impl Animator {
                 entry.phase = Phase::Playing(now);
                 vec![Command::Replay(key.clone(), plays)]
             }
-            _ => {
+            (Phase::Waiting(_), _) => {
                 entry.phase = Phase::Stopped;
                 entry.unable = true;
                 Vec::new()
             }
+            (Phase::Playing(_), _) => {
+                entry.have = if ok { total } else { entry.have };
+                entry.whole = true;
+                Vec::new()
+            }
+            _ => Vec::new(),
         }
+    }
+
+    /// The build of the frames of `key`, which kiri plays itself from the
+    /// first frame, has `count` frames for every place the picture is
+    /// shown at: it plays from `now` once the first is there, or when the
+    /// mark has been seen. What shows then is the newest frame there is at
+    /// or before the one the clock gives ([`Animator::frame`]).
+    pub fn frames_there(&mut self, key: &ImageKey, count: usize, now: Instant) -> Vec<Command> {
+        let plays = self.entries.get(key).map(|_| self.plays_of(key));
+        let wait = self.wait;
+        let Some(entry) = self.entries.get_mut(key) else {
+            return Vec::new();
+        };
+        match (entry.phase, plays) {
+            (Phase::Waiting(since), Some(plays)) => {
+                entry.have = entry.have.max(count);
+                if entry.have == 0 {
+                    return Vec::new();
+                }
+                if now < since + wait {
+                    entry.ready = true;
+                    return Vec::new();
+                }
+                entry.phase = Phase::Playing(now);
+                vec![Command::Replay(key.clone(), plays)]
+            }
+            (Phase::Playing(_), _) => {
+                entry.have = entry.have.max(count);
+                Vec::new()
+            }
+            // Stopped, or ended: the frames that come are not wanted now.
+            _ => Vec::new(),
+        }
+    }
+
+    /// Whether frame `frame` of `entry` can be shown: the frame is there.
+    /// The one place that says it, as what shows when it is not: what is
+    /// kiri's to draw, the frames of a terminal that plays by itself need
+    /// no check.
+    fn can_show(&self, entry: &Entry, frame: usize) -> bool {
+        !self.redraw || frame < entry.have
+    }
+
+    /// The frame that shows when the clock says `due`: that one when it can
+    /// be shown, or else the newest before it that can, and the first when
+    /// none can.
+    fn shown(&self, entry: &Entry, due: usize) -> usize {
+        (0..=due)
+            .rev()
+            .find(|frame| self.can_show(entry, *frame))
+            .unwrap_or(0)
+    }
+
+    /// Whether every frame of `entry` that is to come is there: a play does
+    /// not end before its last frame has been shown.
+    fn complete(&self, entry: &Entry) -> bool {
+        !self.redraw || entry.whole || entry.have >= entry.clip.gaps.len()
     }
 
     /// Stops the animation that plays or waits, back on its first frame.
@@ -693,13 +777,15 @@ impl Animator {
     /// stops: an animation that has played as often as it is to ends, and
     /// the one that plays stops when the view changes.
     pub fn tick(&mut self, now: Instant, view: u64) -> Vec<Command> {
-        for key in &self.order {
-            let plays = plays_under(self.entries[key].clip.plays, self.plays);
-            let entry = self.entries.get_mut(key).expect("an entry for each key");
+        for key in self.order.clone() {
+            let entry = &self.entries[&key];
+            let plays = plays_under(entry.clip.plays, self.plays);
+            // A play ends once its last frame is there to show.
             if let (Phase::Playing(_), Some(limit)) = (entry.phase, entry.limit(plays))
                 && entry.played_at(now, plays) >= limit + END_GRACE
+                && self.complete(entry)
             {
-                entry.phase = Phase::Ended;
+                self.entries.get_mut(&key).expect("an entry").phase = Phase::Ended;
             }
         }
         let changed = self.view.replace(view).is_some_and(|before| before != view);
@@ -764,7 +850,11 @@ impl Animator {
             // The pill shows the progress four times a second.
             sooner(PILL_TICK);
             if let Some(limit) = entry.limit(plays) {
-                sooner((limit + END_GRACE).saturating_sub(played));
+                let end = (limit + END_GRACE).saturating_sub(played);
+                // The end that waits for the last frame comes with it.
+                if !end.is_zero() || self.complete(entry) {
+                    sooner(end);
+                }
             }
             if redraw {
                 sooner(entry.until_next_frame(played));
@@ -804,7 +894,8 @@ impl Animator {
         match entry.phase {
             Phase::Stopped | Phase::Waiting(_) => 0,
             Phase::Playing(_) | Phase::Ended => {
-                entry.frame_after(entry.played_at(now, plays), plays)
+                let due = entry.frame_after(entry.played_at(now, plays), plays);
+                self.shown(entry, due)
             }
         }
     }

@@ -111,6 +111,22 @@ impl Held {
         }
     }
 
+    /// Runs one piece of each build held, in the order they came; those
+    /// that have more to do stay held.
+    pub(crate) fn step(&self) {
+        let tasks = std::mem::take(&mut *self.0.lock().unwrap_or_else(|e| e.into_inner()));
+        let mut left = Vec::new();
+        for mut task in tasks {
+            if task.step() == crate::load::lane::Step::More {
+                left.push(task);
+            }
+        }
+        self.0
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .extend(left);
+    }
+
     /// How many builds are held.
     pub(crate) fn len(&self) -> usize {
         self.0.lock().unwrap_or_else(|e| e.into_inner()).len()
