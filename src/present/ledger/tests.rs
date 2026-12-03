@@ -323,8 +323,8 @@ fn letting_go_of_a_shared_id_drops_every_placement_that_holds_it() {
 }
 
 #[test]
-fn until_the_pane_is_first_shown_every_id_checked_is_lost_when_it_is() {
-    // kiri may start in a pane tmux does not show.
+fn the_pane_coming_back_twice_loses_what_waited_once() {
+    // The pane goes and comes back: what waits is lost, once.
     let mut ledger = Ledger::default();
     ledger.put_still(placement("a"), held(1));
     ledger.put_still(placement("b"), held(2));

@@ -865,16 +865,22 @@ run. It is a pair of halves:
   tag for its images and the compression effort). The adapter, chosen from
   the layout half by `src/present/chosen.rs`, has the facts of its sending: its
   model, how it knows a frame is drawn, its limits, whether it places images,
-  and how it draws. Only the encoder and the writer read them.
+  and how it draws. The encoder and the writer read them, and so do two
+  readers outside the sending half: the state engine reads `redraws_on_focus`
+  (`src/session/step.rs`), and the presenter reads `draws_by_row`.
 
 Facts that depend on a terminal's name and version, or a carrier's name, are
-rules in the table `src/typeset/facts.rs`, and `profile` asks the table. Its
-only rule of its own is the gate that sets the playback to none where no image
-is drawn or the graphics are not kitty's. Each row says why it holds and whether it was
-measured. A fact about tmux alone is matched by tmux's name, and `tmux 3.8a`
-counts as 3.8. For example, Ghostty shows only the first frame of an
-animation, and tmux drops the frames that kiri would redraw, so Ghostty behind
-tmux plays nothing, while kitty behind tmux plays its own (`Playback::Terminal`).
+rules in the table `src/typeset/facts.rs`, and `profile` asks the table. It
+has a few rules of its own: text sizing is off behind tmux, the links come
+from tmux's answer once tmux was asked, and the playback is set to none where
+no image is drawn. Each row says why it holds
+and whether it was measured. A fact about tmux alone is matched by tmux's name,
+and `tmux 3.8a` counts as 3.8. For example, Ghostty shows only the first frame
+of an animation, and the table says tmux drops the frames that kiri would
+redraw, so Ghostty behind tmux plays nothing, while kitty behind tmux plays its
+own (`Playback::Terminal`). That tmux row is not measured for every tmux: a
+Ghostty test found tmux 3.8 clean and tmux 3.6 half-drawn, so the row stands
+for every tmux until a plan changes it.
 `FirstFrameOnly` names Ghostty and `DropsRedrawnFrames` names tmux. Outside
 tmux, Ghostty's frames are redrawn by kiri in the pager (`Playback::Redraw`).
 The field is `None` wherever no image is drawn or the graphics are not
