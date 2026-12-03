@@ -13,6 +13,7 @@ pub mod adapter;
 mod cache;
 mod encode;
 mod palette;
+pub mod prepare;
 mod row;
 #[cfg(test)]
 pub(crate) mod tests;

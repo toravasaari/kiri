@@ -249,6 +249,7 @@ Sixel: the bytes of a picture for terminals that draw pixels written at the curs
 | [`cache.rs`](../src/present/sixel/cache.rs) | `Lru`, a least-recently-used cache with a budget in bytes, for the slices kiri has encoded and the pictures it prepared them from. |
 | [`encode.rs`](../src/present/sixel/encode.rs) | The sixel encoder: a picture made ready once and cut into slices of one cell's height, each written as one sixel sequence. |
 | [`palette.rs`](../src/present/sixel/palette.rs) | Colours for the sixel encoder: flattening a picture onto a colour, counting colours and reducing them to a palette. |
+| [`prepare.rs`](../src/present/sixel/prepare.rs) | Slicing the rows of a frame ahead, off the loop: sixel's side of the contract's preparing part (`crate::present::adapter::Prepare`). |
 | [`row.rs`](../src/present/sixel/row.rs) | The row writer: the bytes that put a sixel in the cells of a text row. |
 
 ## The state engine

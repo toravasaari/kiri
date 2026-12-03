@@ -907,6 +907,14 @@ holds images and reaches the held part only then. The contract also names two
 kinds of traffic: a still image must arrive, and a frame of a stream may be
 dropped for a newer one (`Traffic`). Nothing drops frames yet.
 
+An inline adapter may also have a **preparing part**: what it makes of an
+animation's rows can be made ahead, off the loop. The adapter hands out a
+`Prepare`, plain data that the thread building the frames holds, and takes
+what it made (`Slices`) into its own cache, pinning the frames of the
+animation that plays. Sixel does this (`src/present/sixel/prepare.rs`), so
+that a frame is not encoded in the frame it is shown in; an adapter that
+prepares nothing leaves the methods as they are. Preparing is not sending.
+
 The **data plane** is the other one, while kiri sends. The encoder scales
 the images and talks to the adapter, which talks to the terminal, through the
 carrier. The terminal's answers (an image held, lost or drawn) go to the
