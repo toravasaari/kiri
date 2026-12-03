@@ -731,7 +731,6 @@ fn fit_frame(
     canvas
 }
 
-/// The cells of `rect`, as the terminal is told them.
 /// [`Encoder::still_marks`] for the states `marks`, which a closure that
 /// borrows only the encoder's fields can work out too.
 fn still_marks_of(
@@ -748,6 +747,7 @@ fn still_marks_of(
         .collect()
 }
 
+/// The cells of `rect`, as the terminal is told them.
 fn cells_of(rect: &Rect) -> Cells {
     Cells {
         columns: rect.columns.end - rect.columns.start,

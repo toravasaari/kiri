@@ -218,8 +218,8 @@ impl Adapter for Sixel {
 
     /// Blank cells in the style the terminal has now, with the row's links
     /// over them, and the sixels of the row drawn over the cells: a row
-    /// that the inset covers has the picture's slice between two of the
-    /// still's.
+    /// that the inset covers has the picture's slice between the still's
+    /// cells on either side, where there are any.
     fn write_row(&mut self, row: &Row<'_>, mut out: &mut dyn Write) -> io::Result<()> {
         let own;
         let inset;
