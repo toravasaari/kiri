@@ -43,7 +43,6 @@ use std::time::Duration;
 use image::RgbaImage;
 
 use crate::typeset::caps::{Effort, Playback};
-use crate::typeset::color::Rgb;
 use crate::typeset::images::Images;
 use crate::typeset::images::size::Placement;
 use crate::typeset::reading::engine::RowLink;
@@ -310,9 +309,9 @@ pub struct Row<'a> {
     /// its rows again; `None` for a still image and for a stream the terminal
     /// plays itself.
     pub frame: Option<u32>,
-    /// What shows through where the picture is transparent; `None` for the
-    /// terminal's own.
-    pub background: Option<Rgb>,
+    /// What shows through where the picture is transparent, as red, green
+    /// and blue; `None` for the terminal's own.
+    pub background: Option<[u8; 3]>,
     /// The hyperlinks over the cells of the row.
     pub links: &'a [RowLink],
     /// A picture that plays over the row, for a part of a page.

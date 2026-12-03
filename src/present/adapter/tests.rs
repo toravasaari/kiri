@@ -76,6 +76,9 @@ impl Adapter for Blocks {
 
     fn write_row(&mut self, row: &Row<'_>, out: &mut dyn Write) -> io::Result<()> {
         self.log.push(row_call(row));
+        if let Some([red, green, blue]) = row.background {
+            write!(out, "\x1b[48;2;{red};{green};{blue}m")?;
+        }
         out.write_all("▀".repeat(row.columns.len()).as_bytes())
     }
 
@@ -1091,4 +1094,25 @@ fn what_the_terminal_keeps_is_four_bytes_a_pixel_unless_the_adapter_says_less() 
         effort: Effort::new(1),
     };
     assert_eq!(Bare.kept_bytes(&outgoing), 5 * 3 * 4);
+}
+
+#[test]
+fn a_row_carries_the_colour_behind_its_picture_as_rgb() {
+    let fern = Placement::block(ImageKey::from("fern.png"), size(2, 1), Shows::Image);
+    let images = Images::new();
+    let row = Row {
+        image: Identity::new(5),
+        placement: &fern,
+        images: &images,
+        row: 0,
+        columns: 0..2,
+        frame: None,
+        background: Some([1, 2, 3]),
+        links: &[],
+        inset: None,
+        whole: false,
+    };
+    let mut out = Vec::new();
+    Blocks::default().write_row(&row, &mut out).unwrap();
+    assert_eq!(String::from_utf8(out).unwrap(), "\x1b[48;2;1;2;3m▀▀");
 }
