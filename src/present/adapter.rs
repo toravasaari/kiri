@@ -350,8 +350,9 @@ pub struct Row<'a> {
     /// the cell on the left, as kitty's short placeholders do, does not
     /// then.
     pub whole: bool,
-    /// Whether the row's cells reach the last column of the window, where
-    /// the cursor stops on the last cell after them.
+    /// Whether pixels drawn over the row's cells reach the last column of
+    /// the window, where the cursor stops on the last cell after them;
+    /// always false for an adapter that draws characters.
     pub last: bool,
     /// The size of a cell in pixels, which each row of the image is as high
     /// as.
