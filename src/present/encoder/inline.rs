@@ -18,7 +18,7 @@ use image::RgbaImage;
 
 use super::frames::Frames;
 use super::{Encoder, Scaled, cells_of_size, frame_of, no_frames};
-use crate::present::adapter::{Adapter as _, Identity, Row};
+use crate::present::adapter::{Adapter as _, Identity, Model, Row};
 use crate::present::ledger::Held;
 use crate::typeset::caps::{Capabilities, Playback};
 use crate::typeset::images::ImageKey;
@@ -86,6 +86,24 @@ impl Encoder {
         self.ledger.put_still(placement.clone(), held);
         self.last_scaled = Some((scaled.id, Rc::new(scaled.pixels)));
         Ok(scaled.id)
+    }
+
+    /// The frame, counted from 0, that a row of `placement` shows on a
+    /// terminal with `caps`, when kiri plays the picture by writing its
+    /// rows again and it plays now: the row is then a frame of a stream,
+    /// [`Row::frame`]. `None` for any other row, and for every row an
+    /// adapter of the Held model writes.
+    pub fn row_frame(
+        &self,
+        placement: &Placement,
+        images: &Images,
+        caps: &Capabilities,
+    ) -> Option<u32> {
+        if self.adapter.facts().model != Model::Inline {
+            return None;
+        }
+        let (_, index) = self.playing_frame(placement, images, caps)?;
+        u32::try_from(index).ok()
     }
 
     /// The picture `placement` shows, when kiri plays it and it plays now,

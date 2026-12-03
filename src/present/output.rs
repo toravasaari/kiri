@@ -15,8 +15,10 @@ use std::time::Duration;
 use image::RgbaImage;
 
 use crate::present::adapter::{
-    Drawing, Facts, Held, Identity, Inset, Placing, Prepare, Row, Sending, Slices,
+    Drawing, Facts, FrameSignal, Held, Identity, Inset, Placing, Prepare, Row, Sending, Slices,
+    Traffic,
 };
+use crate::present::answers::CURSOR_POSITION;
 use crate::present::encoder::{Encoder, Near};
 use crate::present::kitty;
 use crate::present::sixel::Rgb;
@@ -174,6 +176,12 @@ pub struct Writer<'a> {
     /// Where the rows written now end, when they are in an area; `None`
     /// is the window's right edge.
     edge: Option<Edge>,
+    /// Whether the row rendered last was a frame of an animation that kiri
+    /// plays, a [`Traffic::Frame`].
+    framed: bool,
+    /// Whether a frame written since the last query for the cursor had
+    /// such a row among the rows it wrote out.
+    frame_written: bool,
 }
 
 /// The right edge of an area a row is written in.
@@ -209,6 +217,8 @@ impl<'a> Writer<'a> {
             encoder,
             sent: false,
             sends: Vec::new(),
+            framed: false,
+            frame_written: false,
             edge: None,
         }
     }
@@ -431,6 +441,7 @@ impl<'a> Writer<'a> {
         cells: &mut impl Write,
     ) -> io::Result<()> {
         self.sends.clear();
+        self.framed = false;
         let result = self.cells(line, row, cells);
         let apart = std::mem::take(&mut self.sends);
         result?;
@@ -630,13 +641,14 @@ impl Writer<'_> {
         let start = width(&line.lead) + width(&line.spans);
         let drawing = self.encoder.facts().drawing;
         let last = self.reaches_last(drawing, start, columns.len());
+        let frame = (self.encoder).row_frame(&image.placement, self.images, caps);
         let row = Row {
             image: id,
             placement: &image.placement,
             images: self.images,
             row,
             columns,
-            frame: None,
+            frame,
             background: self.shown(image.background),
             links,
             inset: inset.as_ref(),
@@ -645,6 +657,7 @@ impl Writer<'_> {
             cell: cell_size(caps),
             pixels: None,
         };
+        self.framed |= row.traffic() == Traffic::Frame;
         self.encoder.write_row(row, caps, out)?;
         *current = left_by(drawing, plain);
         Ok(last)
@@ -902,6 +915,32 @@ impl Writer<'_> {
     /// What the adapter of the terminal writes the rows of images by.
     pub fn facts(&self) -> Facts {
         self.encoder.facts()
+    }
+
+    /// Whether the row rendered last, by [`Writer::row`], is a row of a
+    /// frame of an animation that kiri plays: a [`Traffic::Frame`].
+    pub fn framed(&self) -> bool {
+        self.framed
+    }
+
+    /// The presenter wrote out a row that [`Writer::framed`] said is a
+    /// frame's.
+    pub fn frame_written(&mut self) {
+        self.frame_written = true;
+    }
+
+    /// Asks the terminal for the cursor's position after a frame that
+    /// wrote out rows of an animation's frame, where the adapter knows a
+    /// frame by that answer ([`FrameSignal::CursorQuery`]): the terminal
+    /// answers once it has handled the frame. Whether it asked, which
+    /// makes the answer owed. Called once a frame is written.
+    pub fn ask_after_frame(&mut self, out: &mut impl Write) -> io::Result<bool> {
+        let written = std::mem::take(&mut self.frame_written);
+        let asks = written && self.facts().signal == FrameSignal::CursorQuery;
+        if asks {
+            out.write_all(CURSOR_POSITION.as_bytes())?;
+        }
+        Ok(asks)
     }
 
     /// The held part of the adapter of the terminal, which places the

@@ -162,3 +162,34 @@ fn what_the_picture_takes_is_the_cells_it_is_on_and_not_the_width_of_the_window(
     let ran = long_run(LARGE, |sim| sim.resize(1000, 30, 12));
     assert!(ran.err.contains("its frames would take"), "{:?}", ran.err);
 }
+
+/// A sixel terminal on which kiri plays animations by drawing their frames.
+fn sixel() -> Capabilities {
+    let mut caps = Capabilities::sixel(40);
+    caps.playback = Playback::Redraw;
+    caps
+}
+
+/// What `out` writes from each sixel on to the next: the first part, before
+/// any sixel, left out.
+fn from_each_sixel(out: &str) -> Vec<&str> {
+    out.split("\x1bP").skip(1).collect()
+}
+
+#[test]
+fn on_sixel_each_frame_drawn_asks_for_the_cursor_and_kitty_and_ghostty_ask_nothing() {
+    let out = played(sixel(), true);
+    let sixels = from_each_sixel(&out);
+    // The still, and then a frame each second, the first frame's pixels
+    // being the still's: green at 2 s and blue at 3 s.
+    assert_eq!(sixels.len(), 3, "{out:?}");
+    assert!(!sixels[0].contains("\x1b[6n"), "{out:?}");
+    for frame in &sixels[1..] {
+        assert_eq!(frame.matches("\x1b[6n").count(), 1, "{frame:?}");
+    }
+    // Nothing asks while nothing plays.
+    assert!(!played(sixel(), false).contains("\x1b[6n"));
+    for caps in [Capabilities::kitty(40), ghostty()] {
+        assert!(!played(caps, true).contains("\x1b[6n"));
+    }
+}

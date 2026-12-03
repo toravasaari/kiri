@@ -217,6 +217,10 @@ pub(super) fn draw(
         writer.rows(line)
     });
     presenter.present(&scene, writer, out)?;
+    // The answer to the query after a frame is read among the keys.
+    if writer.ask_after_frame(out)? {
+        pager.state.decoder.owe_report();
+    }
     for key in writer.take_fresh() {
         for command in pager.state.document_mut().animation.sent(&key, now) {
             writer.control(&command, out)?;

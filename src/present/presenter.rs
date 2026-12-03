@@ -116,11 +116,15 @@ struct Written {
 
 /// The rendered rows of a frame: what the rows send to the terminal, all
 /// of it in row order, each row's cells, whether rendering the row sent
-/// image data or deleted a replaced image, and the bars in scene order.
+/// image data or deleted a replaced image, whether it is a frame's, and
+/// the bars in scene order.
 struct Rendered {
     sends: Vec<u8>,
     lines: Vec<Option<Vec<u8>>>,
     sent: Vec<bool>,
+    /// Whether each row is a row of a frame of an animation that kiri
+    /// plays.
+    framed: Vec<bool>,
     bars: Vec<Bar>,
     written: Vec<Written>,
 }
@@ -287,7 +291,12 @@ impl Presenter {
             writer.clear_bytes(out)?;
         }
         match previous.as_ref().filter(|_| !full) {
-            None => write_whole(&rendered, &places, out)?,
+            None => {
+                write_whole(&rendered, &places, out)?;
+                if rendered.framed.contains(&true) {
+                    writer.frame_written();
+                }
+            }
             Some(shown) => {
                 // The terminal scrolls its whole screen: only where one
                 // area is the whole window.
@@ -307,6 +316,9 @@ impl Presenter {
                 let by_row =
                     writer.facts().draws_by_row && !flat.rows().any(|(_, _, row)| row.scaled);
                 write_changed(&rendered, &places, &dirty, by_row, writer, out)?;
+                if (dirty.iter().zip(&rendered.framed)).any(|(dirty, framed)| *dirty && *framed) {
+                    writer.frame_written();
+                }
             }
         }
         self.shown = Some(Shown {
@@ -397,6 +409,7 @@ fn render(
     let total = places.len();
     let mut lines = Vec::with_capacity(total);
     let mut sent = Vec::with_capacity(total);
+    let mut framed = Vec::with_capacity(total);
     let mut sends = Vec::new();
     // The rows bars are drawn over, as the window's rows from 0: their
     // placeholders are written whole, as in the short form the cells after a
@@ -411,6 +424,7 @@ fn render(
         let Some((line, at)) = row.line else {
             lines.push(None);
             sent.push(false);
+            framed.push(false);
             continue;
         };
         writer.dim(row.dim);
@@ -423,6 +437,7 @@ fn render(
         writer.row(line, at, &mut sends, &mut bytes)?;
         lines.push(Some(bytes));
         sent.push(writer.sent_image());
+        framed.push(writer.framed());
     }
     writer.dim(false);
     writer.whole_placeholders(false);
@@ -487,6 +502,7 @@ fn render(
         sends,
         lines,
         sent,
+        framed,
         bars,
         written,
     })
