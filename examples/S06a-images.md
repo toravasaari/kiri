@@ -80,8 +80,10 @@ pill shows the time running to 1.5 s. There kiri does not wait for all 15
 frames: the horse starts as soon as the first is built, and a frame not built
 when it is due holds the pose before it, so on a slow machine or a very long
 animation the horse may stand a moment on one pose and then jump ahead; the
-time in the pill keeps running. In reading mode it stays on its first
-frame. Behind tmux with `--mode sixel` it shows the first frame only.
+time in the pill keeps running. In reading mode it plays too, inside the
+page: only the rows the horse lies on change, and the text and the other
+pictures stay as they are. Behind tmux with `--mode sixel` it shows the first
+frame only.
 
 ![Muybridge's race horse](../tests/fixtures/images/muybridge-race-horse.gif)
 
