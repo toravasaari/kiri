@@ -18,17 +18,14 @@ use std::time::Duration;
 use image::RgbaImage;
 use image::imageops;
 
-use crate::present::adapter::{
-    self, Adapter, Cells, Identity, Inset, Kind, Outgoing, Play, Sending,
-};
+use crate::present::adapter::{self, Adapter, Cells, Identity, Inset, Kind, Outgoing, Sending};
 use crate::present::chosen::Chosen;
 use crate::typeset::caps::{Capabilities, Effort, Playback};
 use crate::typeset::color::Color;
 use crate::typeset::images::animation::{Animation, Plays};
 use crate::typeset::loading::{self, Ink};
-use std::sync::Arc;
 
-use crate::typeset::images::build::{FramesJob, framed};
+use crate::typeset::images::build::framed;
 use crate::typeset::images::marks::{self, State};
 use crate::typeset::images::size::{Placement, Shows, Size, cell_size};
 use crate::typeset::images::{ImageKey, Images, Placeholder, Source};
@@ -38,7 +35,7 @@ use crate::typeset::reading::page::Overlay;
 
 mod frames;
 mod inline;
-use crate::present::ledger::{DRIVEN, Held, Kept, Ledger};
+use crate::present::ledger::{Held, Kept, Ledger};
 use crate::typeset::style::{ImageRow, Line};
 use frames::Frames;
 
@@ -373,206 +370,6 @@ impl Encoder {
             .collect()
     }
 
-    /// What the frames of `picture` are made from, for each placement the
-    /// encoder has sent that shows it, as owned data for a thread of its own:
-    /// the jobs, each with the placement it is for.
-    pub fn frame_jobs(
-        &self,
-        picture: &ImageKey,
-        images: &Images,
-        caps: &Capabilities,
-    ) -> Vec<(Placement, FramesJob)> {
-        let cell = cell_size(caps);
-        let mut jobs = Vec::new();
-        for placement in self.ledger.still_placements() {
-            if !self
-                .states_in(placement, images)
-                .iter()
-                .any(|(key, _)| key == picture)
-            {
-                continue;
-            }
-            if let Some(job) = self.frames_job(placement, picture, images, cell, caps) {
-                jobs.push((placement.clone(), job));
-            }
-        }
-        jobs
-    }
-
-    /// The job that builds the frames of `picture` for `placement`.
-    fn frames_job(
-        &self,
-        placement: &Placement,
-        picture: &ImageKey,
-        images: &Images,
-        cell: (u16, u16),
-        caps: &Capabilities,
-    ) -> Option<FramesJob> {
-        let selected = frame_of(placement, caps);
-        match placement.key {
-            ImageKey::Page {
-                page,
-                slice,
-                overlay,
-                ..
-            } => {
-                let parts = self.pages.get(&page)?;
-                let overlay = self.overlays.get(&(page, overlay)).map(Rc::as_ref);
-                let pictures = parts.animated(images);
-                let here = parts.in_part(slice, &pictures);
-                let (pic, top) = here.iter().find(|(pic, _)| &pic.key == picture)?;
-                // The part as it is with the picture left out, and the frame
-                // round the selected picture if that is another.
-                let drawn = |other: &Pic| match other.key == *picture {
-                    true => (usize::MAX, None),
-                    false => frames::static_look(&self.marks, other),
-                };
-                let chosen = selected_number(placement, &here);
-                let this = here.iter().position(|(other, _)| &other.key == picture);
-                let line = line_of(cell);
-                let others = (selected.as_ref().zip(chosen))
-                    .filter(|(_, number)| Some(*number) != this)
-                    .map(|((rgb, _), number)| (number, *rgb, line));
-                // Only where the picture lies: its frames are an inset over
-                // the part.
-                let rect = parts.rect(slice, pic, *top)?;
-                let base = parts.draw_frame(slice, overlay, &pictures, &drawn, others);
-                let base = imageops::crop_imm(&base, rect.x, rect.y, rect.width, rect.height);
-                // And round this one, in each frame, when it is selected.
-                let mine = (selected.as_ref().zip(chosen))
-                    .filter(|(_, number)| Some(*number) == this)
-                    .map(|((rgb, _), _)| (*rgb, line));
-                Some(FramesJob::Part {
-                    animation: Arc::clone(&pic.animation),
-                    base: base.to_image(),
-                    at: (
-                        pic.x.round() as i64 - i64::from(rect.x),
-                        top.round() as i64 - i64::from(rect.y),
-                    ),
-                    size: (pic.width, pic.height),
-                    outline: mine,
-                })
-            }
-            _ => {
-                let Some(Ok(Source::Animated(animation))) = images.get(&placement.key) else {
-                    return None;
-                };
-                let size = placement.size;
-                Some(FramesJob::Image {
-                    animation: Arc::clone(animation),
-                    canvas: (
-                        u32::from(size.columns) * u32::from(cell.0),
-                        u32::from(size.rows) * u32::from(cell.1),
-                    ),
-                    at: (i64::from(placement.at.0), i64::from(placement.at.1)),
-                    size: (size.width, size.height),
-                    selected: selected.map(|(rgb, rows)| (rgb, rows, cell.1)),
-                })
-            }
-        }
-    }
-
-    /// Takes the frames built for `picture` at `placement`, to send them
-    /// when the picture plays.
-    pub fn install_frames(
-        &mut self,
-        placement: Placement,
-        picture: ImageKey,
-        frames: Vec<RgbaImage>,
-    ) {
-        self.built.insert((placement, picture), Rc::new(frames));
-    }
-
-    /// Tells the encoder where each animation is in its life, which decides
-    /// what is drawn in its picture.
-    pub fn show_marks(&mut self, marks: HashMap<ImageKey, State>) {
-        self.marks = marks;
-    }
-
-    /// The id of the image of `picture` with every frame: for a picture
-    /// shown as an image, the image; for one in a part of a page, its inset,
-    /// the part where `rect` says. Sent to `out` first unless the terminal
-    /// holds it as drawn with the states the pictures in the part have now.
-    fn driven_id(
-        &mut self,
-        placement: &Placement,
-        picture: &ImageKey,
-        rect: Option<&Rect>,
-        images: &Images,
-        caps: &Capabilities,
-        out: &mut impl Write,
-    ) -> io::Result<Identity> {
-        let cell = cell_size(caps);
-        let at = (placement.clone(), picture.clone(), DRIVEN);
-        let states = self.state_hash(placement, images, &self.marks);
-        let held = self.ledger.frame(&at).filter(|held| held.cell == cell);
-        let current = |held: &&Held| held.checked && held.sent && held.states == states;
-        if let Some(held) = held.filter(current) {
-            let id = held.id;
-            self.ledger.touch(id);
-            return Ok(id);
-        }
-        let pages = (&self.pages, &self.overlays);
-        let frame = frame_of(placement, caps);
-        let marks = &self.marks;
-        let built = self.built.get(&(placement.clone(), picture.clone()));
-        let built = built.map(|frames| frames.as_slice());
-        let mut scaled = match rect {
-            Some(rect) => {
-                let driver = (Some(picture), marks);
-                let first = match built.and_then(|built| built.first()) {
-                    Some(first) => Some(first.clone()),
-                    None => Frames::of(placement, images, pages, cell, caps, driver)
-                        .map(|frames| frames.pixels(0)),
-                };
-                let first = first.ok_or_else(|| no_frames(picture))?;
-                Scaled::of_frame(cells_of(rect), first, self.sending.image_run)
-            }
-            None => Scaled::new(
-                placement,
-                images,
-                pages,
-                cell,
-                self.sending.image_run,
-                frame,
-                marks,
-            )?,
-        };
-        let driver = (Some(picture), marks, built);
-        scaled.add_frames(
-            placement,
-            images,
-            pages,
-            cell,
-            (caps, self.sending.image_run),
-            driver,
-        );
-        let held = Held {
-            id: scaled.id,
-            cell,
-            checked: true,
-            sent: true,
-            states,
-        };
-        let old = self.ledger.put_frame(at, held);
-        self.ledger
-            .weigh(scaled.id, scaled.bytes(held_of(&mut self.adapter)?));
-        if let Some(old) = old {
-            // An inset whose pixels came out the same, as when only a
-            // picture outside it changed, is the one the terminal holds.
-            if rect.is_some() && old.id == scaled.id && old.sent {
-                return Ok(scaled.id);
-            }
-            self.let_go(old.id, scaled.id, caps, out)?;
-        }
-        self.sending(&scaled, caps);
-        scaled.send(held_of(&mut self.adapter)?, out, self.sending.effort)?;
-        if !scaled.later.is_empty() {
-            self.fresh.push(picture.clone());
-        }
-        Ok(scaled.id)
-    }
-
     /// The states `marks` of the animated pictures `placement` shows,
     /// hashed: the pixels are other pixels when they change.
     fn state_hash(
@@ -789,108 +586,6 @@ impl Encoder {
             self.ledger.forget(old);
         }
         Ok(())
-    }
-
-    /// Tells the terminal what to do with the animation `command` names,
-    /// for each placement of the image that it holds.
-    pub fn control(
-        &mut self,
-        command: &Command,
-        caps: &Capabilities,
-        out: &mut impl Write,
-    ) -> io::Result<()> {
-        // What kiri plays itself needs no word to the terminal.
-        if caps.playback == Playback::Redraw {
-            return Ok(());
-        }
-        let (key, controls) = match command {
-            // Stopped on the frame it is on, and then back on the first.
-            Command::Stop(key) => (key, vec![Play::Stop, Play::Show(1)]),
-            Command::Replay(key, plays) => (key, vec![Play::Replay(counted(*plays))]),
-            // Asks of the loop, not of the terminal.
-            Command::Build(_) | Command::Cancel(_) => return Ok(()),
-        };
-        // The images that were sent with the picture's frames: a still image
-        // has no animation to tell.
-        for id in self.ledger.driven(key) {
-            for control in &controls {
-                held_of(&mut self.adapter)?.control(id, *control, out)?;
-            }
-        }
-        Ok(())
-    }
-
-    /// Tells which frame each animation that kiri plays itself shows now:
-    /// [`Encoder::id`] gives the id of that frame's image.
-    pub fn show_frames(&mut self, frames: HashMap<ImageKey, usize>) {
-        self.shown_frames = frames;
-    }
-
-    /// The id of frame `index` of `picture`, the animation
-    /// `placement` shows, sent to `out` first unless the terminal holds
-    /// it. Each frame is a still image of its own: of the cells of the
-    /// placement, or for a picture in a part of a page, of those `rect`
-    /// says, as its inset.
-    fn frame_id(
-        &mut self,
-        placement: &Placement,
-        (picture, index): (&ImageKey, usize),
-        rect: Option<&Rect>,
-        images: &Images,
-        caps: &Capabilities,
-        out: &mut impl Write,
-    ) -> io::Result<Identity> {
-        let cell = cell_size(caps);
-        let at = (placement.clone(), picture.clone(), index);
-        let states = self.state_hash(placement, images, &self.marks);
-        let held = self.ledger.frame(&at).filter(|held| held.cell == cell);
-        let current = |held: &&Held| held.checked && held.sent && held.states == states;
-        if let Some(held) = held.filter(current) {
-            let id = held.id;
-            self.ledger.touch(id);
-            return Ok(id);
-        }
-        let pages = (&self.pages, &self.overlays);
-        let driver = (Some(picture), &self.marks);
-        let Some(frames) = Frames::of(placement, images, pages, cell, caps, driver) else {
-            if rect.is_some() {
-                return Err(no_frames(picture));
-            }
-            return self.still_id(placement, images, caps, out);
-        };
-        let last = frames.animation.frames.len() - 1;
-        let built = self.built.get(&(placement.clone(), picture.clone()));
-        let pixels = match built.and_then(|built| built.get(index.min(last))) {
-            Some(pixels) => pixels.clone(),
-            None => frames.pixels(index.min(last)),
-        };
-        let cells = rect.map_or_else(|| cells_of_size(placement.size), cells_of);
-        let scaled = Scaled::of_frame(cells, pixels, self.sending.image_run);
-        let held = Held {
-            id: scaled.id,
-            cell,
-            checked: true,
-            sent: true,
-            states,
-        };
-        // The same pixels under another frame, or placement, are held.
-        let sent = self.ledger.holds_sent(scaled.id);
-        let old = self.ledger.put_frame(at, held);
-        self.ledger
-            .weigh(scaled.id, scaled.bytes(held_of(&mut self.adapter)?));
-        if let Some(old) = old {
-            self.let_go(old.id, scaled.id, caps, out)?;
-        }
-        if !sent {
-            self.send_marked(&scaled, caps, out)?;
-        }
-        Ok(scaled.id)
-    }
-
-    /// The images that were sent with their frames since this was last
-    /// asked: the terminal has each stopped on its first frame.
-    pub fn take_fresh(&mut self) -> Vec<ImageKey> {
-        std::mem::take(&mut self.fresh)
     }
 
     /// Takes `parts` as the page that draws the parts of reading mode's
