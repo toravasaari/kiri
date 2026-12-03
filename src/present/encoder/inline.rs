@@ -8,9 +8,9 @@
 
 use std::collections::HashMap;
 use std::io::{self, Write};
+use std::rc::Rc;
 
 use image::RgbaImage;
-use std::rc::Rc;
 
 use super::frames::Frames;
 use super::{Encoder, Scaled, cells_of_size, frame_of, no_frames};
@@ -149,7 +149,9 @@ impl Encoder {
             states,
         };
         self.ledger.put_frame(at, held);
-        self.last_scaled = Some((scaled.id, Rc::new(scaled.pixels)));
+        let pixels = Rc::new(scaled.pixels);
+        self.drawn_frames.insert(scaled.id, Rc::clone(&pixels));
+        self.last_scaled = Some((scaled.id, pixels));
         Ok(scaled.id)
     }
 
@@ -167,6 +169,7 @@ impl Encoder {
             ref mut adapter,
             ref last_scaled,
             ref built,
+            ref drawn_frames,
             ref pages,
             ref overlays,
             ref marks,
@@ -176,7 +179,9 @@ impl Encoder {
         let pixels = || match last_scaled {
             Some((id, pixels)) if *id == image => Ok(Rc::clone(pixels)),
             // A frame of the picture that plays is never the still's pixels.
-            _ => match built_frame(built, placement, image, sending.image_run) {
+            _ => match (drawn_frames.get(&image).map(Rc::clone))
+                .or_else(|| built_frame(built, placement, image, sending.image_run))
+            {
                 Some(pixels) => Ok(pixels),
                 None => Scaled::new(
                     placement,
@@ -470,5 +475,42 @@ mod tests {
         encoder.last_scaled = None;
         encoder.adapter.release_all();
         assert_eq!(written(&mut encoder, &placement, &images, &caps), (id, row));
+    }
+
+    #[test]
+    fn a_frame_asked_before_another_is_drawn_with_its_own_pixels() {
+        let mut images = Images::new();
+        let (a, b) = (gif(&mut images, "a.gif"), gif(&mut images, "b.gif"));
+        let (mut encoder, caps) = playing(&["a.gif", "b.gif"]);
+        shown(&mut encoder, &[("a.gif", 2), ("b.gif", 0)]);
+        let mut sends = Vec::new();
+        let first = encoder.id(&a, &images, &caps, &mut sends).unwrap();
+        // Another picture's frame is asked before the row of the first is
+        // written, and nothing of the first is built.
+        encoder.id(&b, &images, &caps, &mut sends).unwrap();
+        let row = Row {
+            image: first,
+            placement: &a,
+            images: &images,
+            row: 0,
+            columns: 0..2,
+            frame: None,
+            background: None,
+            links: &[],
+            inset: None,
+            whole: false,
+            last: false,
+            cell: cell_size(&caps),
+            pixels: None,
+        };
+        let mut out = Vec::new();
+        encoder.write_row(row, &caps, &mut out).unwrap();
+        let (mut alone, caps) = playing(&["a.gif"]);
+        shown(&mut alone, &[("a.gif", 2)]);
+        let (_, blue) = written(&mut alone, &a, &images, &caps);
+        assert_eq!(
+            out, blue,
+            "row for frame 2 under its id was another frame's"
+        );
     }
 }
