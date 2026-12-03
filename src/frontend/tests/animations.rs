@@ -299,3 +299,24 @@ fn a_terminal_that_never_answers_gets_a_frame_after_each_timeout() {
     }
     assert_eq!(drawn.last().map(|(frame, _)| *frame), Some(9), "{drawn:?}");
 }
+
+#[test]
+fn every_answer_owed_is_read_before_the_pager_quits() {
+    // The frame at 1.6 s is answered at 2.1 s: `q` at 1.9 s waits for it,
+    // and nothing is left for the shell.
+    let ran = paced(1900, |sim| sim.answers_after(Duration::from_millis(500)));
+    assert!(ran.out.contains("\x1b[6n"), "{:?}", ran.out);
+    assert_eq!(ran.answers_left, 0);
+    assert!(
+        ran.elapsed >= Duration::from_millis(2100),
+        "{:?}",
+        ran.elapsed
+    );
+    // An answer that never comes is waited for a second at most.
+    let ran = paced(1900, |sim| sim.never_answers());
+    assert!(
+        ran.elapsed <= Duration::from_millis(2900),
+        "{:?}",
+        ran.elapsed
+    );
+}

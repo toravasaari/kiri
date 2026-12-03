@@ -11,6 +11,11 @@
 //! is to play them, and carries out the commands that replay and stop an
 //! animation. After each layout it also replaces the notes the layout left
 //! in the warnings (`State::note`).
+//!
+//! Where the terminal is asked after each frame of an animation whether it
+//! has handled it (sixel), the loop has the answer counted as owed and the
+//! next frame wait for it, and reads the answers still owed before the pager
+//! quits.
 
 use std::io::{self, Write};
 use std::ops::Range;
@@ -20,7 +25,7 @@ use crate::load::{Delivery, Fresh};
 use crate::present::encoder::{Command, Near};
 use crate::present::output::Writer;
 use crate::present::presenter::Presenter;
-use crate::session::animation::{self, Pacing};
+use crate::session::animation::{self, ANSWER_WAIT, Pacing};
 use crate::session::frame::Frame;
 use crate::session::state::State;
 use crate::session::step::{Msg, Pager};
@@ -236,6 +241,25 @@ pub(super) fn draw(
         redraw,
     );
     Ok(())
+}
+
+/// Reads the answers owed to the queries after frames before the pager
+/// leaves its screen, or the terminal would show them at the shell's prompt
+/// as text such as `^[[12;1R`: as long as one is owed, for
+/// [`ANSWER_WAIT`] at most. Keys typed meanwhile go unheeded, and so does a
+/// read that fails, as when a signal came: the pager is leaving anyway.
+pub(super) fn read_owed(pager: &mut Pager, terminal: &mut impl Terminal) {
+    let end = terminal.now() + ANSWER_WAIT;
+    while pager.state.decoder.owed() > 0 {
+        let left = end.saturating_duration_since(terminal.now());
+        if left.is_zero() {
+            break;
+        }
+        let Ok(bytes) = terminal.read(left) else {
+            break;
+        };
+        pager.state.decoder.keys(&bytes);
+    }
 }
 
 /// Builds the frames of the pictures that waited for a draw, now that
