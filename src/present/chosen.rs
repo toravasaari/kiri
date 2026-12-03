@@ -9,7 +9,8 @@ use std::io::{self, Write};
 
 use crate::present::adapter::{Adapter, Facts, Held, Row};
 use crate::present::kitty::adapter::Kitty;
-use crate::typeset::caps::Capabilities;
+use crate::present::sixel::adapter::Sixel;
+use crate::typeset::caps::{Capabilities, Graphics};
 
 #[cfg(test)]
 mod tests;
@@ -19,6 +20,8 @@ mod tests;
 pub enum Chosen {
     /// kitty's graphics protocol.
     Kitty(Kitty),
+    /// Sixel, where the terminal draws it and kiri may write it there.
+    Sixel(Sixel),
 }
 
 impl Default for Chosen {
@@ -30,20 +33,27 @@ impl Default for Chosen {
 }
 
 impl Chosen {
-    /// The adapter of the terminal that `caps` tell.
+    /// The adapter of the terminal that `caps` tell: sixel's where sixel is
+    /// drawn, and kitty's on every other, also where no image is drawn, so
+    /// that a terminal holds images unless it draws sixel.
     pub fn for_terminal(caps: &Capabilities) -> Self {
-        Self::Kitty(Kitty::new(caps))
+        match &caps.graphics {
+            Graphics::Sixel(limits) if caps.draws_sixel() => Self::Sixel(Sixel::new(limits)),
+            _ => Self::Kitty(Kitty::new(caps)),
+        }
     }
 
     fn adapter(&self) -> &dyn Adapter {
         match self {
             Self::Kitty(kitty) => kitty,
+            Self::Sixel(sixel) => sixel,
         }
     }
 
     fn adapter_mut(&mut self) -> &mut dyn Adapter {
         match self {
             Self::Kitty(kitty) => kitty,
+            Self::Sixel(sixel) => sixel,
         }
     }
 }

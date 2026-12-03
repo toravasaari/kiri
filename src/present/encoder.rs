@@ -4,8 +4,9 @@
 //! What the terminal holds is kept in the ledger (`src/present/ledger.rs`).
 //! What is sent, deleted, checked and told goes through the held part of the
 //! contract (`src/present/adapter.rs`), which kitty's adapter serves; the
-//! encoder knows placements and identities. A terminal that draws sixel takes
-//! its rows from `sixel.rs` here, until its adapter has them.
+//! encoder knows placements and identities. For a terminal that holds no
+//! images, `inline.rs` here gives a row's identity and its pixels, and the
+//! adapter writes the row.
 
 use std::collections::{HashMap, HashSet};
 use std::io::{self, Write};
@@ -36,7 +37,7 @@ use crate::typeset::reading::engine::Parts;
 use crate::typeset::reading::page::Overlay;
 
 mod frames;
-mod sixel;
+mod inline;
 use crate::present::ledger::{DRIVEN, Held, Kept, Ledger};
 use crate::typeset::style::{ImageRow, Line};
 use frames::Frames;
@@ -133,8 +134,9 @@ pub struct Encoder {
     /// The animated images sent with their frames, which the terminal
     /// holds stopped on the first.
     fresh: Vec<ImageKey>,
-    /// The slices of the rows of images, for a terminal that draws sixel.
-    sixel: sixel::Cache,
+    /// The pixels of the image scaled last for a terminal that holds no
+    /// images, which its adapter asks for when it draws that image's rows.
+    last_scaled: Option<(Identity, Rc<RgbaImage>)>,
     /// The most bytes of images the terminal is to hold, if any.
     budget: Option<usize>,
     /// The images of the frame about to be drawn and those near it.
@@ -175,6 +177,11 @@ impl Encoder {
     /// says.
     pub fn holds_images(&self) -> bool {
         self.adapter.holds_images()
+    }
+
+    /// What the adapter of the terminal sends and writes by.
+    pub fn facts(&self) -> adapter::Facts {
+        self.adapter.facts()
     }
 
     /// The held part of the adapter, which is sent, deleted, checked and
@@ -236,7 +243,8 @@ impl Encoder {
     /// give, is deleted: at once, but inside tmux later, when kitty has
     /// answered the check of the new one. For a part of a page with a
     /// picture that plays, the part under the picture's inset, which
-    /// [`Encoder::part_id`] gives too.
+    /// [`Encoder::part_id`] gives too. A terminal that holds no images is
+    /// sent nothing: its adapter draws the pixels of each row itself.
     pub fn id(
         &mut self,
         placement: &Placement,
@@ -257,6 +265,11 @@ impl Encoder {
         caps: &Capabilities,
         out: &mut impl Write,
     ) -> io::Result<(Identity, Option<Inset>)> {
+        // A terminal that holds no images is sent nothing: the adapter draws
+        // the pixels.
+        if !self.adapter.holds_images() {
+            return Ok((self.inline_id(placement, images, caps)?, None));
+        }
         // A picture that plays is shown as its frames: those of the image the
         // terminal plays, sent when the reader starts it and not before, or,
         // for what kiri plays, the image of the current frame. One that is

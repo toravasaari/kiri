@@ -1556,11 +1556,11 @@ fn an_image_sent_with_its_frames_counts_every_frame_once() {
 #[test]
 fn nothing_counts_on_sixel() {
     let (images, placement) = red();
-    let mut encoder = Encoder::new();
     let caps = Capabilities::sixel(40);
-    encoder
-        .sixel_row(&placement, 0, &(0..2), None, &images, &caps)
-        .unwrap();
+    let mut encoder = Encoder::with(Sending::default(), &caps);
+    let mut out = Vec::new();
+    encoder.id(&placement, &images, &caps, &mut out).unwrap();
+    assert!(out.is_empty(), "{out:?}");
     assert_eq!(encoder.image_bytes(), 0);
 }
 

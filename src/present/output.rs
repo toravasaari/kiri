@@ -8,33 +8,25 @@
 //! `src/typeset/loading.rs`.
 
 use std::io::{self, Write};
-use std::ops::Range;
-use std::rc::Rc;
 use std::time::Duration;
 
-use crate::present::adapter::{Identity, Inset, Placing, Row, Sending};
+use crate::present::adapter::{Drawing, Identity, Inset, Placing, Row, Sending};
 use crate::present::encoder::{Encoder, Near};
 use crate::present::kitty;
-use crate::present::sixel::{self, Rgb};
+use crate::present::sixel::Rgb;
 use crate::typeset::caps::{Capabilities, Effort};
 use crate::typeset::color::{Color, Underline};
 use crate::typeset::images::Images;
 use crate::typeset::images::size::cell_size;
 use crate::typeset::loading::{BAND_HEIGHT, Ink};
-use crate::typeset::reading::engine::RowLink;
 use crate::typeset::size::TextSize;
 use crate::typeset::style::{Embed, ImageRow, Line, Span, Style};
 use crate::typeset::theme::Theme;
 use crate::typeset::wrap::width;
 
-/// How the image of a row is drawn: kitty's placeholders of an image row,
-/// or the sixels of the row.
-enum Drawn {
-    /// The id of the image, the row of it, and the inset over some of its
-    /// cells.
-    Kitty(Identity, u16, Option<Inset>),
-    Sixel(Rc<Vec<sixel::Tile>>),
-}
+/// How the image of a row is drawn: the identity of the image, the row of
+/// it, and the inset over some of its cells.
+type Drawn = (Identity, u16, Option<Inset>);
 
 /// The colours of the page the document is drawn on. `None` leaves the
 /// terminal's own showing through.
@@ -560,14 +552,12 @@ impl Writer<'_> {
 
 impl Writer<'_> {
     /// Gets what `image`, one row of an image shown as a block, is drawn
-    /// with: for kitty its id, with the image in the row's sends if the
-    /// terminal does not hold it, for sixel the sixels of the row.
+    /// with: its identity, with the image in the row's sends where the
+    /// terminal holds images and does not hold it yet.
     fn draw_image(&mut self, image: &ImageRow) -> io::Result<Drawn> {
         let ImageRow {
             placement,
             row,
-            background,
-            columns,
             page,
             overlay,
             ..
@@ -576,19 +566,14 @@ impl Writer<'_> {
             (self.encoder).page(&placement.key, page, overlay.as_ref());
         }
         let (images, caps) = (self.images, self.caps);
-        if self.draws_sixel() {
-            let under = self.shown(*background);
-            let tiles = (self.encoder).sixel_row(placement, *row, columns, under, images, caps)?;
-            return Ok(Drawn::Sixel(tiles));
-        }
         let (id, inset) =
             self.sending_apart(|encoder, out| encoder.part_id(placement, images, caps, out))?;
-        Ok(Drawn::Kitty(id, *row, inset))
+        Ok((id, *row, inset))
     }
 
     /// Writes the image of a row, `drawn`, after the text of `line` in the
-    /// cells of `image.columns`. Returns whether a sixel reaches the last
-    /// column of the window, after which nothing may be written.
+    /// cells of `image.columns`. Returns whether the row's pixels reach the
+    /// last column of the window, after which nothing may be written.
     fn write_image_row(
         &mut self,
         line: &Line,
@@ -601,56 +586,44 @@ impl Writer<'_> {
         let caps = self.caps;
         // Placeholders are neither underlined nor links, and their
         // foreground colour is the low 24 bits of the image id. Their
-        // background shows where the image is transparent.
+        // background shows where the image is transparent. A sixel is
+        // drawn over blank cells in the style of the row.
         let plain = paint(&Style {
             bg: image.background,
             ..Style::default()
         });
         transition(current, &plain, caps, out)?;
-        // The links of a page are hyperlinks over its placeholders. Without
-        // hyperlinks the cells are for selecting a link only.
+        // The links of a page are hyperlinks over its placeholders, or the
+        // blank cells under its sixel. Without hyperlinks the cells are for
+        // selecting a link only.
         let links = if caps.hyperlinks {
             &image.links[..]
         } else {
             &[]
         };
+        let (id, row, inset) = drawn;
         let columns = image.columns.clone();
-        match drawn {
-            Drawn::Kitty(id, row, inset) => {
-                // Kitty ignores the background, placement, images and frame;
-                // they are there for sixel.
-                let row = Row {
-                    image: id,
-                    placement: &image.placement,
-                    images: self.images,
-                    row,
-                    columns,
-                    frame: None,
-                    background: self.shown(image.background),
-                    links,
-                    inset: inset.as_ref(),
-                    whole: self.whole,
-                    last: false,
-                    cell: cell_size(self.caps),
-                    pixels: None,
-                };
-                self.encoder.adapter().write_row(&row, out)?;
-                // The placeholders leave the terminal's foreground.
-                *current = Style { fg: None, ..plain };
-                Ok(false)
-            }
-            Drawn::Sixel(tiles) => {
-                // The sixel is drawn over blank cells in the style of the
-                // row; the links are on those cells.
-                let cells = columns.end.saturating_sub(columns.start);
-                let start = width(&line.lead) + width(&line.spans);
-                let reaches_last = start + usize::from(cells) >= self.reach();
-                let links = clip(links, &columns);
-                sixel::write_cells(out, cells, &tiles, &links, reaches_last)?;
-                *current = plain;
-                Ok(reaches_last)
-            }
-        }
+        let start = width(&line.lead) + width(&line.spans);
+        let drawing = self.encoder.facts().drawing;
+        let last = self.reaches_last(drawing, start, columns.len());
+        let row = Row {
+            image: id,
+            placement: &image.placement,
+            images: self.images,
+            row,
+            columns,
+            frame: None,
+            background: self.shown(image.background),
+            links,
+            inset: inset.as_ref(),
+            whole: self.whole,
+            last,
+            cell: cell_size(caps),
+            pixels: None,
+        };
+        self.encoder.write_row(row, caps, out)?;
+        *current = left_by(drawing, plain);
+        Ok(last)
     }
 
     /// Writes row `row`, below the first, of a line of `spans` with images
@@ -714,8 +687,8 @@ impl Writer<'_> {
     /// `span` at `at`. On kitty these are placeholders, whose foreground
     /// colour is the image id; on sixel they are blank cells with the row's
     /// sixel over them. Either way they have the span's background and
-    /// link, but no underline or other attribute. Returns whether a sixel
-    /// reaches the last column, after which nothing may be written.
+    /// link, but no underline or other attribute. Returns whether the row's
+    /// pixels reach the last column, after which nothing may be written.
     fn embed_cells(
         &mut self,
         span: &Span,
@@ -733,27 +706,11 @@ impl Writer<'_> {
             ..Style::default()
         });
         let columns = embed.placement.size.columns;
-        if self.draws_sixel() {
-            // The sixel is drawn over blank cells in the style of the span.
-            transition(current, &plain, self.caps, out)?;
-            let under = self.shown(span.style.bg);
-            let image_row = embed.row + u16::from(row);
-            let tiles = (self.encoder).sixel_row(
-                &embed.placement,
-                image_row,
-                &(0..columns),
-                under,
-                images,
-                caps,
-            )?;
-            let reaches_last = column + usize::from(columns) >= self.reach();
-            sixel::write_cells(out, columns, &tiles, &[], reaches_last)?;
-            *current = plain;
-            return Ok(reaches_last);
-        }
         let id =
             self.sending_apart(|encoder, out| encoder.id(&embed.placement, images, caps, out))?;
         transition(current, &plain, self.caps, out)?;
+        let drawing = self.encoder.facts().drawing;
+        let last = self.reaches_last(drawing, column, usize::from(columns));
         let row = Row {
             image: id,
             placement: &embed.placement,
@@ -765,14 +722,31 @@ impl Writer<'_> {
             links: &[],
             inset: None,
             whole: self.whole,
-            last: false,
-            cell: cell_size(self.caps),
+            last,
+            cell: cell_size(caps),
             pixels: None,
         };
-        self.encoder.adapter().write_row(&row, out)?;
-        // The placeholders leave the terminal's foreground.
-        *current = Style { fg: None, ..plain };
-        Ok(false)
+        self.encoder.write_row(row, caps, out)?;
+        *current = left_by(drawing, plain);
+        Ok(last)
+    }
+
+    /// Whether the `cells` of an image from column `start` reach the last
+    /// column of the row, where pixels are drawn over them: the cursor
+    /// stops there, and what is written after them removes the last cell's
+    /// pixels.
+    fn reaches_last(&self, drawing: Drawing, start: usize, cells: usize) -> bool {
+        drawing == Drawing::Pixels && start + cells >= self.reach()
+    }
+}
+
+/// The style the cells of an image leave the terminal in, which were written
+/// in the style `plain`: characters leave the terminal's foreground, and
+/// pixels drawn over blank cells leave the style of the cells.
+fn left_by(drawing: Drawing, plain: Style) -> Style {
+    match drawing {
+        Drawing::Characters => Style { fg: None, ..plain },
+        Drawing::Pixels => plain,
     }
 }
 
@@ -800,23 +774,6 @@ impl<W: Write + ?Sized> Write for Counted<'_, W> {
     fn flush(&mut self) -> io::Result<()> {
         self.out.flush()
     }
-}
-
-/// `links` as links over the sixel of the image's columns `written`,
-/// counted from the first of them: what is over other columns is left out
-/// and a link that reaches past them ends at their edge. (kitty's adapter
-/// clips the links over its placeholders the same way.)
-fn clip<'a>(links: &'a [RowLink], written: &Range<u16>) -> Vec<sixel::Link<'a>> {
-    (links.iter())
-        .filter_map(|link| {
-            let from = link.columns.start.max(written.start);
-            let to = link.columns.end.min(written.end);
-            (from < to).then(|| sixel::Link {
-                columns: from - written.start..to - written.start,
-                url: &link.url,
-            })
-        })
-        .collect()
 }
 
 impl Writer<'_> {

@@ -9,6 +9,7 @@
 //! than the terminal's sixel limit as tiles side by side, cut at cell
 //! boundaries. See `docs/architecture.md`.
 
+pub mod adapter;
 mod cache;
 mod encode;
 mod palette;

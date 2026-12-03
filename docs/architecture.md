@@ -494,10 +494,16 @@ cells and moved right of them, never written after, so that no character
 removes its pixels (`src/present/sixel/row.rs`). The row's bytes are the
 data, so a row that is the same is left alone and one that differs is
 erased and written again, each row before the next, since no row has scaled
-text. The encoder keeps the sixels it encoded by image, row, columns and the
-colour under the image, in a cache of 64 MB, and the pictures they are cut
-from in one of 128 MB (`src/present/encoder/sixel.rs`); the ledger's table
-of placements to ids tells whether an image's pixels are the ones scaled.
+text. Sixel's adapter (`src/present/sixel/adapter.rs`), which the encoder
+owns, keeps the sixels it encoded by image, row, columns and the colour
+under the image, in a cache of 64 MB, and the pictures they are cut from in
+one of 128 MB; the encoder's ledger of placements to ids tells whether an
+image's pixels are the ones scaled (`src/present/encoder/inline.rs`).
+Which of these ways a terminal has is a fact of its adapter
+(`src/present/adapter.rs`, `Facts`): the pixels over blank cells, the row
+by row writing, the scroll before a printed row and the redraw on focus
+below are sixel's facts, and the writer, the presenter and the pager ask
+the adapter, not whether the terminal is sixel.
 Nothing is sent, so nothing is deleted or sent again when the terminal may
 have lost something. xterm keeps only 16 of the sixels it drew, and when it
 draws its window anew, as after it was minimised, only those come back; the
@@ -941,7 +947,7 @@ writes as it is into a pipe.
 | Graphics | APC `_G` | `src/present/kitty/graphics.rs` | Images and diagrams, later formulas |
 | Unicode placeholders | U+10EEEE with graphics | `src/present/kitty/graphics.rs` | Images that scroll with text, work in pagers and tmux |
 | Protocol queries | OSC 66 tests, APC `_G` query | `src/present/kitty/query.rs` | Telling whether kitty's protocols work |
-| Sixel | DCS `P1;P2;P3 q` … ST; ESC 7, ESC 8; ESC M | `src/present/sixel/` | Images on terminals that draw sixel and not kitty's placeholders: one slice of cell height for each image row, so the presenter's row-by-row rewriting works on them; the encoder is pure, and the row writer in `src/present/output.rs` puts each slice over blank cells between a saved cursor and its restoring; printed rows with a sixel are written after `\n ESC M` |
+| Sixel | DCS `P1;P2;P3 q` … ST; ESC 7, ESC 8; ESC M | `src/present/sixel/` | Images on terminals that draw sixel and not kitty's placeholders: one slice of cell height for each image row, so the presenter's row-by-row rewriting works on them; the encoder is pure, and sixel's adapter, `src/present/sixel/adapter.rs`, puts each slice over blank cells between a saved cursor and its restoring; printed rows with a sixel are written after `\n ESC M` |
 | Hyperlinks | OSC 8 | `src/present/output.rs`, `src/present/kitty/graphics.rs` | Clickable links, also over the cells of an image |
 | Clipboard | OSC 52 | `src/present/clipboard.rs` | Copying a link's URL |
 | Text attributes and colours | SGR | `src/present/output.rs`, `src/present/kitty/graphics.rs` | Bold, italic, colours; the id of the image a placeholder shows, as its foreground colour |
@@ -974,8 +980,9 @@ through the contract of `src/present/adapter.rs`, by one adapter that
 encoder owns and that it lends to the writer: kitty's adapter,
 `src/present/kitty/adapter.rs`, writes the rows of placeholders, places the
 bands and the shade, and sends, deletes and checks the images with the
-sequences of `src/present/kitty/graphics.rs`. Sixel's rows do not go
-through the contract yet.
+sequences of `src/present/kitty/graphics.rs`; sixel's adapter,
+`src/present/sixel/adapter.rs`, holds nothing and writes each row's sixels
+over blank cells with `src/present/sixel/row.rs`.
 Underline styles began in kitty but are now common; kiri uses them only
 when the probe finds kitty's protocols or `--mode kitty` asks for them.
 

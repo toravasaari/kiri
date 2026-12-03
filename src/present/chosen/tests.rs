@@ -12,3 +12,30 @@ fn a_kitty_terminal_gets_kitty_s_adapter_with_its_facts() {
     assert_eq!(Chosen::default().facts().playback, Playback::None);
     assert!(chosen.holds_images() && chosen.held().is_some());
 }
+
+#[test]
+fn a_terminal_that_draws_sixel_gets_sixel_s_adapter_which_holds_nothing() {
+    let mut chosen = Chosen::for_terminal(&Capabilities::sixel(80));
+    assert!(matches!(chosen, Chosen::Sixel(_)));
+    assert_eq!(chosen.facts().model, Model::Inline);
+    assert!(!chosen.holds_images() && chosen.held().is_none());
+}
+
+#[test]
+fn sixel_behind_tmux_and_no_graphics_get_kitty_s_adapter() {
+    // No image is drawn on either, and the guards of what is held answer
+    // as they did before the adapters: true wherever sixel is not drawn.
+    let behind = Capabilities {
+        carrier: crate::typeset::caps::Carrier::tmux(),
+        ..Capabilities::sixel(80)
+    };
+    let none = Capabilities {
+        graphics: Graphics::None,
+        ..Capabilities::sixel(80)
+    };
+    for caps in [behind, none] {
+        let chosen = Chosen::for_terminal(&caps);
+        assert!(matches!(chosen, Chosen::Kitty(_)), "{caps:?}");
+        assert!(chosen.holds_images());
+    }
+}

@@ -3,6 +3,8 @@ use std::rc::Rc;
 use super::*;
 use crate::present::kitty::graphics;
 use crate::typeset::caps::Graphics;
+use crate::typeset::reading::engine::RowLink;
+use std::ops::Range;
 
 /// What the encoder sends by for a terminal with `caps`: its terminal plays
 /// the animations its capabilities say.
@@ -705,41 +707,6 @@ fn the_colour_under_a_sixel_is_the_one_the_cells_show() {
         ..terminal
     };
     assert_eq!(shown(&mono, page, tint), None);
-}
-
-#[test]
-fn links_are_clipped_to_the_written_columns_and_counted_from_the_first() {
-    let runs = |links: &[RowLink], written: Range<u16>| -> Vec<Range<u16>> {
-        clip(links, &written)
-            .into_iter()
-            .map(|run| run.columns)
-            .collect()
-    };
-    let written = 4..10;
-    // Before, across the start, inside, across the end and after.
-    assert_eq!(
-        runs(&[link(0..3)], written.clone()),
-        Vec::<Range<u16>>::new()
-    );
-    assert_eq!(runs(&[link(2..6)], written.clone()), vec![0..2]);
-    assert_eq!(runs(&[link(5..8)], written.clone()), vec![1..4]);
-    assert_eq!(runs(&[link(8..14)], written.clone()), vec![4..6]);
-    assert_eq!(
-        runs(&[link(10..12)], written.clone()),
-        Vec::<Range<u16>>::new()
-    );
-    // Touching the edges leaves nothing, and a link over all of them
-    // is all of them.
-    assert_eq!(
-        runs(&[link(0..4)], written.clone()),
-        Vec::<Range<u16>>::new()
-    );
-    assert_eq!(runs(&[link(0..20)], written), vec![0..6]);
-    // Several, in order, each by itself.
-    assert_eq!(
-        runs(&[link(0..5), link(6..7), link(9..12)], 4..10),
-        [0..1, 2..3, 5..6]
-    );
 }
 
 use crate::typeset::size::{Fraction, VerticalAlign};

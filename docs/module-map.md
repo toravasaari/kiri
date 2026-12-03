@@ -223,7 +223,7 @@ The terminal layer: the bytes kiri sends to a terminal and the decoding of what 
 | File | What it does |
 |---|---|
 | [`frames.rs`](../src/present/encoder/frames.rs) | The frames of an animation that an encoder sends, for an animated image and for a picture that plays in a part of a page of reading mode. |
-| [`sixel.rs`](../src/present/encoder/sixel.rs) | The sixel side of the image encoder: the cache of the slices of a placement's rows and `sixel_row`, which makes a row's bytes from them. |
+| [`inline.rs`](../src/present/encoder/inline.rs) | The encoder's side of an Inline adapter: the identity of the image a row shows, and the pixels the adapter asks for to draw the row itself. |
 
 ### [`src/present/kitty/`](../src/present/kitty/mod.rs)
 
@@ -242,6 +242,7 @@ Sixel: the bytes of a picture for terminals that draw pixels written at the curs
 
 | File | What it does |
 |---|---|
+| [`adapter.rs`](../src/present/sixel/adapter.rs) | Sixel behind the adapter contract, in the Inline model: each row of an image is a sixel one cell high over blank cells, written each time it is drawn. Tests: `tests.rs`. |
 | [`cache.rs`](../src/present/sixel/cache.rs) | `Lru`, a least-recently-used cache with a budget in bytes, for the slices kiri has encoded and the pictures it prepared them from. |
 | [`encode.rs`](../src/present/sixel/encode.rs) | The sixel encoder: a picture made ready once and cut into slices of one cell's height, each written as one sixel sequence. |
 | [`palette.rs`](../src/present/sixel/palette.rs) | Colours for the sixel encoder: flattening a picture onto a colour, counting colours and reducing them to a palette. |
