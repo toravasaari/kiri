@@ -1168,6 +1168,85 @@ fn the_report_tells_whether_the_terminal_plays_animations() {
 }
 
 #[test]
+fn the_report_names_the_adapter_that_sends_the_images() {
+    let kitty = report_with_graphics(graphics_of("kitty(0.47.1)"));
+    assert!(
+        kitty.contains("| Adapter | kitty's graphics protocol: the terminal holds each image |"),
+        "{kitty}"
+    );
+    let sixel = report_with_graphics_and_cells(
+        Graphics::Sixel(SixelGraphics::unknown(Some("foot".into()))),
+        Some((10, 20)),
+    );
+    assert!(
+        sixel.contains(
+            "| Adapter | sixel: each row is written with its pixels, and nothing is held |"
+        ),
+        "{sixel}"
+    );
+    let none = report_with_graphics(Graphics::None);
+    assert!(none.contains("| Adapter | none |"), "{none}");
+    // Graphics whose terminal has no placeholders draw no image.
+    let no_cells = report_with_graphics(Graphics::Kitty(KittyGraphics {
+        max_image_cells: 0,
+        terminal: None,
+    }));
+    assert!(
+        no_cells.contains("| Adapter | none: images show their alt text |"),
+        "{no_cells}"
+    );
+}
+
+/// The report for a kitty terminal, with the carrier `carrier`.
+fn report_with_carrier(carrier: Carrier) -> String {
+    let env = Environment::default();
+    let detection = Detection {
+        sending: Sending::default(),
+        caps: Capabilities {
+            graphics: graphics_of("kitty(0.47.1)"),
+            carrier,
+            ..Capabilities::kitty(80)
+        },
+        window: None,
+        answers: None,
+        background: false,
+        tmux: None,
+    };
+    let choices = choose(&Options::default(), &env, &Default::default());
+    let facts = Facts {
+        env: &env,
+        detection: &detection,
+        choices: &choices,
+        theme: &Theme::default(),
+        config_error: None,
+        theme_error: None,
+        output: kiri::doctor::Output::Rendered,
+    };
+    stable(&report(&facts))
+}
+
+#[test]
+fn the_report_names_the_carrier_and_what_it_wraps() {
+    let plain = report_with_carrier(Carrier::none());
+    assert!(plain.contains("| Carrier | none |"), "{plain}");
+    let named = report_with_carrier(Carrier {
+        name: Some("tmux 3.8".into()),
+        ..Carrier::tmux()
+    });
+    assert!(
+        named.contains("| Carrier | `tmux 3.8`: graphics wrapped in its passthrough |"),
+        "{named}"
+    );
+    let unnamed = report_with_carrier(Carrier::tmux());
+    assert!(
+        unnamed.contains(
+            "| Carrier | tmux, which tells no version: graphics wrapped in its passthrough |"
+        ),
+        "{unnamed}"
+    );
+}
+
+#[test]
 fn the_report_has_no_protocol_or_animation_row_without_graphics() {
     let report = report_with_graphics(Graphics::None);
     assert!(!report.contains("Graphics protocol"), "{report}");

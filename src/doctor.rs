@@ -15,9 +15,10 @@ use image::ImageFormat;
 use crate::config::{AUTO_DETECT, Choices, Environment, Named, Origin, Passthrough, ThemeSource};
 use crate::diagrams::find::{self, Choice, Search};
 use crate::diagrams::{BuiltIn, Command, LANGUAGES};
+use crate::present::chosen::Chosen;
 use crate::present::tmux::Pane;
 use crate::term::{CellSize, Detection, Mode};
-use crate::typeset::caps::{Capabilities, Graphics, Playback};
+use crate::typeset::caps::{Capabilities, Carrier, Graphics, Playback};
 use crate::typeset::images::size::DEFAULT_CELL;
 use crate::typeset::size::TextSize;
 use crate::typeset::theme::{Paper, Theme};
@@ -204,14 +205,7 @@ fn write_terminal(facts: &Facts, out: &mut String) -> std::fmt::Result {
         None => "not asked".to_owned(),
     };
     row(out, &["Image protocols found", &found])?;
-    if let Graphics::Kitty(_) = &caps.graphics {
-        let animations = match caps.playback {
-            Playback::Terminal => "played by the terminal itself",
-            Playback::Redraw => "not played by the terminal: kiri redraws the frames in the pager",
-            Playback::None => "the first frame only",
-        };
-        row(out, &["Plays animations", animations])?;
-    }
+    write_drawing(caps, out)?;
     row(out, &["Text sizing", yes_no(caps.text_sizing)])?;
     let colours = match (caps.styling, caps.color, caps.truecolor) {
         (false, _, _) => "none",
@@ -233,6 +227,47 @@ fn write_terminal(facts: &Facts, out: &mut String) -> std::fmt::Result {
     row(out, &["Hyperlinks", &hyperlinks])?;
     row(out, &["Underline styles", yes_no(caps.styled_underlines)])?;
     writeln!(out)
+}
+
+/// The rows of how images are drawn and sent: whether the terminal plays
+/// the animations, the adapter that sends the images and the carrier.
+fn write_drawing(caps: &Capabilities, out: &mut String) -> std::fmt::Result {
+    if let Graphics::Kitty(_) = &caps.graphics {
+        let animations = match caps.playback {
+            Playback::Terminal => "played by the terminal itself",
+            Playback::Redraw => "not played by the terminal: kiri redraws the frames in the pager",
+            Playback::None => "the first frame only",
+        };
+        row(out, &["Plays animations", animations])?;
+    }
+    row(out, &["Adapter", adapter_text(caps)])?;
+    row(out, &["Carrier", &carrier_text(&caps.carrier)])
+}
+
+/// What the Adapter row says: the adapter that sends the images of `caps`,
+/// or none where no image is drawn.
+fn adapter_text(caps: &Capabilities) -> &'static str {
+    if matches!(caps.graphics, Graphics::None) {
+        return "none";
+    }
+    if !caps.draws_images() {
+        return "none: images show their alt text";
+    }
+    match Chosen::for_terminal(caps) {
+        Chosen::Kitty(_) => "kitty's graphics protocol: the terminal holds each image",
+        Chosen::Sixel(_) => "sixel: each row is written with its pixels, and nothing is held",
+    }
+}
+
+/// What the Carrier row says of what sits between kiri and the terminal.
+/// Tmux is the only carrier that wraps graphics.
+fn carrier_text(carrier: &Carrier) -> String {
+    match (&carrier.name, carrier.wraps_graphics) {
+        (None, false) => "none".into(),
+        (Some(name), false) => format!("{}, which passes no graphics", code(name)),
+        (Some(name), true) => format!("{}: graphics wrapped in its passthrough", code(name)),
+        (None, true) => "tmux, which tells no version: graphics wrapped in its passthrough".into(),
+    }
 }
 
 /// What the Graphics row says of `caps`, given the image protocols the
