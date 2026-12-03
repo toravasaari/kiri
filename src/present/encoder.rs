@@ -288,7 +288,7 @@ impl Encoder {
         // A terminal that holds no images is sent nothing: the adapter draws
         // the pixels.
         if !self.adapter.holds_images() {
-            return Ok((self.inline_id(placement, images, caps)?, None));
+            return self.inline_part_id(placement, images, caps);
         }
         // A picture that plays is shown as its frames: those of the image the
         // terminal plays, sent when the reader starts it and not before, or,
@@ -355,14 +355,7 @@ impl Encoder {
     /// plays as though it were stopped, its play button hidden by the
     /// inset. A part that stops is then the part the terminal already holds.
     fn still_marks(&self, placement: &Placement) -> HashMap<ImageKey, State> {
-        // `Playing` implies playback `Terminal` or `Redraw`.
-        let page = matches!(placement.key, ImageKey::Page { .. });
-        (self.marks.iter())
-            .map(|(key, state)| match (page, state) {
-                (true, State::Playing) => (key.clone(), State::Stopped),
-                _ => (key.clone(), *state),
-            })
-            .collect()
+        still_marks_of(&self.marks, placement)
     }
 
     /// The animated pictures `placement` shows with their states: the
@@ -733,6 +726,22 @@ fn fit_frame(
 }
 
 /// The cells of `rect`, as the terminal is told them.
+/// [`Encoder::still_marks`] for the states `marks`, which a closure that
+/// borrows only the encoder's fields can work out too.
+fn still_marks_of(
+    marks: &HashMap<ImageKey, State>,
+    placement: &Placement,
+) -> HashMap<ImageKey, State> {
+    // `Playing` implies playback `Terminal` or `Redraw`.
+    let page = matches!(placement.key, ImageKey::Page { .. });
+    (marks.iter())
+        .map(|(key, state)| match (page, state) {
+            (true, State::Playing) => (key.clone(), State::Stopped),
+            _ => (key.clone(), *state),
+        })
+        .collect()
+}
+
 fn cells_of(rect: &Rect) -> Cells {
     Cells {
         columns: rect.columns.end - rect.columns.start,

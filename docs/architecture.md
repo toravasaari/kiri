@@ -499,6 +499,10 @@ owns, keeps the sixels it encoded by image, row, columns and the colour
 under the image, in a cache of 64 MB, and the pictures they are cut from in
 one of 128 MB; the encoder's ledger of placements to ids tells whether an
 image's pixels are the ones scaled (`src/present/encoder/inline.rs`).
+A picture that plays in a part of a page (reading mode) is an inset over the
+part in the held model; here a row it lies on is three sixels side by side,
+the part's cells left of the picture, the frame's slice and the part's cells
+right of it, so that only the frame's slice is encoded anew for each frame.
 Which of these ways a terminal has is a fact of its adapter
 (`src/present/adapter.rs`, `Facts`): the pixels over blank cells, the row
 by row writing, the scroll before a printed row and the redraw on focus
