@@ -230,7 +230,7 @@ kitty's escape sequences: the graphics protocol, the text sizing protocol, and t
 
 | File | What it does |
 |---|---|
-| [`adapter.rs`](../src/present/kitty/adapter.rs) | kitty's graphics protocol behind the adapter contract: the Held model, with images sent once and shown by Unicode placeholders, placed images for the loading bands and the help shade, and checks that kitty answers. Tests: `tests.rs`. |
+| [`adapter.rs`](../src/present/kitty/adapter.rs) | kitty's graphics protocol behind the adapter contract, in the Held model. Tests: `tests.rs`. |
 | [`graphics.rs`](../src/present/kitty/graphics.rs) | kitty's graphics protocol: sending images and showing them with Unicode placeholders. Tests: `tests.rs`. |
 | [`query.rs`](../src/present/kitty/query.rs) | Queries that tell whether a terminal speaks kitty's protocols, and how to read the answers. |
 | [`text.rs`](../src/present/kitty/text.rs) | kitty's text sizing protocol (OSC 66). |

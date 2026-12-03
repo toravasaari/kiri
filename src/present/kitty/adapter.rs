@@ -1,6 +1,7 @@
-//! kitty's graphics protocol behind the adapter contract: the Held model,
-//! with images sent once and shown by Unicode placeholders, placed images
-//! for the loading bands and the help shade, and checks that kitty answers.
+//! kitty's graphics protocol behind the adapter contract, in the Held model.
+//!
+//! Images are sent once and shown by Unicode placeholders; the loading bands
+//! and the help shade are placed images; kitty answers checks.
 //!
 //! Each method is the call of `graphics` that the encoder, the writer and
 //! the presenter made themselves before, so that the bytes are the same.
