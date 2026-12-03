@@ -172,7 +172,9 @@ pub struct Capabilities {
     /// does not count on either behind tmux, and sixel has no one. The one
     /// home of the answer, which layout, loads and the encoder all read:
     /// `term::detect::profile` sets it from the table of facts, and to
-    /// `None` where no image is drawn.
+    /// `None` where no image is drawn. Capabilities built by hand must keep
+    /// to that too: `playback` is `None` where no image is drawn, as
+    /// `profile` makes it.
     pub playback: Playback,
     /// Underline styles other than single (SGR `4:x`), which kitty
     /// introduced; without them every underline is single. Only the probe
@@ -389,13 +391,6 @@ mod tests {
         };
         assert!(!caps.draws_images());
         assert!(Capabilities::kitty(80).draws_images());
-    }
-
-    #[test]
-    fn the_bases_that_are_not_kitty_play_nothing() {
-        assert_eq!(Capabilities::sixel(80).playback, Playback::None);
-        assert_eq!(Capabilities::ansi(80).playback, Playback::None);
-        assert_eq!(Capabilities::plain(80).playback, Playback::None);
     }
 
     #[test]

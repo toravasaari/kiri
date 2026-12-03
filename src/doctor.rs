@@ -264,9 +264,9 @@ fn adapter_text(caps: &Capabilities) -> &'static str {
 fn carrier_text(carrier: &Carrier) -> String {
     match (&carrier.name, carrier.wraps_graphics) {
         (None, false) => "none".into(),
-        (Some(name), false) => format!("{}, which passes no graphics", code(name)),
         (Some(name), true) => format!("{}: graphics wrapped in its passthrough", code(name)),
         (None, true) => "tmux, which tells no version: graphics wrapped in its passthrough".into(),
+        _ => "a carrier that passes no graphics".into(),
     }
 }
 
