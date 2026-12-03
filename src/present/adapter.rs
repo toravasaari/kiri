@@ -5,7 +5,7 @@
 //! Terminals show an image in one of two models, and the contract is written
 //! against both. In the **Held** model (kitty's protocol: kitty, Ghostty)
 //! the terminal stores an image under an id, and cells point at it; the
-//! adapter sends, replaces and deletes images and can ask what the terminal
+//! adapter sends and deletes images and can ask what the terminal
 //! holds. In the **Inline** model (sixel, blocks of characters, iTerm2's
 //! protocol) nothing is stored: a row is written with its pixels or
 //! characters each time it is drawn, and there are no ids to drop and no
@@ -243,10 +243,10 @@ pub enum Traffic {
     Frame,
 }
 
-/// What an adapter sends by, which the encoder and the writer read: its
-/// model, who plays an animation, how it knows a frame is drawn, and its
-/// limits. They replace the branches that decide it by the terminal's name
-/// in the code that sends.
+/// What an adapter sends by, which the encoder, the writer, the state engine
+/// and the presenter read: its model, how it knows a frame is drawn, its
+/// limits, and how its rows are drawn. They replace the branches that decide
+/// it by the terminal's name in the code that sends.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Facts {
     pub model: Model,

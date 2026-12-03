@@ -25,8 +25,8 @@ pub enum Chosen {
 }
 
 impl Default for Chosen {
-    /// kitty's adapter with no terminal's facts: short placeholders on no
-    /// terminal, no carrier and no animation the terminal plays.
+    /// kitty's adapter with no terminal's facts: a placeholder that names its
+    /// position on every cell, and no first frame's gap yet.
     fn default() -> Self {
         Self::Kitty(Kitty::default())
     }
