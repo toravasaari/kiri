@@ -4,9 +4,11 @@
 //! writes, as a terminal does once it has handled what came before: after the
 //! delay the script gives ([`Sim::answers_after`](super::Sim::answers_after)),
 //! at once by default, or never ([`Sim::never_answers`](super::Sim::never_answers)).
+//! One answer can be lost ([`Sim::loses_answer`](super::Sim::loses_answer)) or
+//! come cut in two ([`Sim::cuts_answer`](super::Sim::cuts_answer)).
 
 use super::platform::{Raise, SimPlatform};
-use super::world::{Act, Disk, Stored, Stream, World};
+use super::world::{Act, Disk, Mangle, Stored, Stream, World};
 use crate::frontend::pager::close;
 use crate::frontend::{Pause, Screen};
 use crate::images::Loads;
@@ -98,7 +100,7 @@ impl SimTerminal {
             let next_image = (self.world.coming.borrow().iter())
                 .map(|coming| coming.at)
                 .min();
-            let next_answer = self.world.answers.borrow().front().copied();
+            let next_answer = self.world.answers.borrow().front().map(|(at, _)| *at);
             let at = [next_act, next_image, next_answer]
                 .into_iter()
                 .flatten()
@@ -112,9 +114,9 @@ impl SimTerminal {
             self.world.arrive(at);
             let mut keys = Vec::new();
             let mut answers = self.world.answers.borrow_mut();
-            while answers.front().is_some_and(|when| *when <= at) {
-                answers.pop_front();
-                keys.extend_from_slice(ANSWER);
+            while answers.front().is_some_and(|(when, _)| *when <= at) {
+                let (_, bytes) = answers.pop_front().expect("an answer that is due");
+                keys.extend_from_slice(bytes);
             }
             drop(answers);
             while self.script.front().is_some_and(|(when, _)| *when <= at) {
@@ -135,19 +137,35 @@ const ANSWER: &[u8] = b"\x1b[1;1R";
 
 impl Write for SimTerminal {
     /// Keeps `buf`, and has each query for the cursor's position in it
-    /// answered as the script says: after its delay, or never.
+    /// answered as the script says: after its delay, or never, and the one
+    /// it mangles lost or cut in two.
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
         let start = self.world.log.written(Stream::Out);
         (self.world.written_at.borrow_mut()).push((start, self.world.elapsed.get()));
         self.world.log.write(Stream::Out, buf);
         let query = CURSOR_POSITION.as_bytes();
         let asked = buf.windows(query.len()).filter(|w| *w == query).count();
-        match self.world.answering.get() {
-            Some(delay) => {
-                let at = self.world.elapsed.get() + delay;
-                (self.world.answers.borrow_mut()).extend(std::iter::repeat_n(at, asked));
+        for _ in 0..asked {
+            let index = self.world.asked.get();
+            self.world.asked.set(index + 1);
+            let mangle = (self.world.mangled.get())
+                .filter(|(which, _)| *which == index)
+                .map(|(_, mangle)| mangle);
+            let mut answers = self.world.answers.borrow_mut();
+            match (self.world.answering.get(), mangle) {
+                (None, _) | (Some(_), Some(Mangle::Lost)) => {
+                    (self.world.unanswered).set(self.world.unanswered.get() + 1);
+                }
+                (Some(delay), None) => {
+                    answers.push_back((self.world.elapsed.get() + delay, ANSWER));
+                }
+                (Some(delay), Some(Mangle::Cut(gap))) => {
+                    let at = self.world.elapsed.get() + delay;
+                    let (head, tail) = ANSWER.split_at(ANSWER.len() - 1);
+                    answers.push_back((at, head));
+                    answers.push_back((at + gap, tail));
+                }
             }
-            None => (self.world.unanswered).set(self.world.unanswered.get() + asked),
         }
         Ok(buf.len())
     }

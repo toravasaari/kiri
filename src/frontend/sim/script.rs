@@ -5,7 +5,7 @@ use super::fixed_theme;
 use super::platform::{Raise, SimPlatform};
 use super::ran::{Ran, parse};
 use super::terminal::SimTerminal;
-use super::world::{Act, Disk, SimRunner, Stored, World};
+use super::world::{Act, Disk, Mangle, SimRunner, Stored, World};
 use crate::config::{Config, Environment, Options as Choices, Resolved, Settings};
 use crate::frontend::Platform;
 use crate::frontend::adjusted::Adjusted;
@@ -92,6 +92,9 @@ pub(crate) struct Sim {
     /// How long the terminal takes to answer a query for the cursor's
     /// position; `None` when it never answers.
     pub(super) answering: Option<Duration>,
+    /// One query for the cursor's position, by its place from 0, whose
+    /// answer goes wrong as this says.
+    pub(super) mangled: Option<(usize, Mangle)>,
 }
 
 impl Sim {
@@ -125,6 +128,7 @@ impl Sim {
             format: None,
             resolving: None,
             answering: Some(Duration::ZERO),
+            mangled: None,
         }
     }
 
@@ -294,6 +298,21 @@ impl Sim {
         self
     }
 
+    /// A terminal whose answer to the query for the cursor's position
+    /// `index`, counted from 0, never comes; the others come as usual.
+    pub(crate) fn loses_answer(mut self, index: usize) -> Self {
+        self.mangled = Some((index, Mangle::Lost));
+        self
+    }
+
+    /// A terminal whose answer to the query for the cursor's position
+    /// `index`, counted from 0, comes in two pieces: all but its last byte,
+    /// and that byte `gap` later, as when a read cut it.
+    pub(crate) fn cuts_answer(mut self, index: usize, gap: Duration) -> Self {
+        self.mangled = Some((index, Mangle::Cut(gap)));
+        self
+    }
+
     /// A terminal that never answers a query for the cursor's position.
     pub(crate) fn never_answers(mut self) -> Self {
         self.answering = None;
@@ -453,11 +472,13 @@ impl Sim {
             format,
             resolving,
             answering,
+            mangled,
             ..
         } = self;
         script.sort_by_key(|(at, _)| *at);
         let world = Rc::new(World::new(disk, columns, rows));
         world.answering.set(answering);
+        world.mangled.set(mangled);
         for (url, after, image) in loads {
             world.will_load(&url, after, image);
         }
@@ -558,11 +579,13 @@ impl Sim {
             reading,
             inline,
             answering,
+            mangled,
             ..
         } = self;
         script.sort_by_key(|(at, _)| *at);
         let world = Rc::new(World::new(disk, columns, rows));
         world.answering.set(answering);
+        world.mangled.set(mangled);
         // What each image comes to, in the order it starts loading.
         let script_of = |key: &str, after, image| world.will_load(key, after, image);
         let brought: Vec<String> = brings.iter().map(|(key, ..)| key.clone()).collect();

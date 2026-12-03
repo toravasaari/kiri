@@ -311,3 +311,32 @@ fn an_answer_still_on_its_way_when_the_screen_is_left_is_counted() {
     crate::frontend::Screen::close_then(terminal, Box::new(|| {}));
     assert_eq!(world.ran(0, None).answers_left, 1);
 }
+
+#[test]
+fn the_terminal_loses_the_answer_the_script_says_and_cuts_the_one_it_says() {
+    use crate::pager::Terminal as _;
+    use std::io::Write as _;
+    let typed = || vec![(Duration::from_secs(5), world::Act::Keys(b"q".to_vec()))];
+    // The second answer is lost, the others come.
+    let mut terminal = answering(Some(Duration::from_millis(10)), typed());
+    terminal.world.mangled.set(Some((1, world::Mangle::Lost)));
+    terminal.write_all(b"\x1b[6n\x1b[6n\x1b[6n").unwrap();
+    assert_eq!(terminal.world.answers_owed(), 2);
+    assert_eq!(
+        terminal.read(Duration::from_secs(1)).unwrap(),
+        b"\x1b[1;1R\x1b[1;1R"
+    );
+    // The first answer comes cut: its last byte 300 ms after the rest.
+    let mut terminal = answering(Some(Duration::from_millis(10)), typed());
+    terminal
+        .world
+        .mangled
+        .set(Some((0, world::Mangle::Cut(Duration::from_millis(300)))));
+    terminal.write_all(b"\x1b[6n").unwrap();
+    assert_eq!(terminal.world.answers_owed(), 1);
+    assert_eq!(terminal.read(Duration::from_secs(1)).unwrap(), b"\x1b[1;1");
+    assert_eq!(terminal.read(Duration::from_millis(100)).unwrap(), b"");
+    assert_eq!(terminal.read(Duration::from_secs(1)).unwrap(), b"R");
+    assert_eq!(terminal.world.elapsed.get(), Duration::from_millis(310));
+    assert_eq!(terminal.world.answers_owed(), 0);
+}

@@ -171,8 +171,14 @@ pub(super) struct World {
     /// How long the terminal takes to answer a query for the cursor's
     /// position; `None` when it never answers.
     pub(super) answering: Cell<Option<Duration>>,
-    /// When each answer on its way comes, in order.
-    pub(super) answers: RefCell<VecDeque<Duration>>,
+    /// One query for the cursor's position, by its place among them from 0,
+    /// whose answer goes wrong as the script says.
+    pub(super) mangled: Cell<Option<(usize, Mangle)>>,
+    /// How many queries for the cursor's position were asked.
+    pub(super) asked: Cell<usize>,
+    /// When each answer on its way comes, in order, with its bytes: a whole
+    /// answer, or a piece of one that was cut.
+    pub(super) answers: RefCell<VecDeque<(Duration, &'static [u8])>>,
     /// How many queries were asked that are never answered.
     pub(super) unanswered: Cell<usize>,
     /// How many answers were on their way when the screen was left.
@@ -180,6 +186,15 @@ pub(super) struct World {
     /// Where each write to the terminal starts in what was written to it,
     /// with the time then.
     pub(super) written_at: RefCell<Vec<(usize, Duration)>>,
+}
+
+/// How the answer to one query for the cursor's position goes wrong.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum Mangle {
+    /// It never comes.
+    Lost,
+    /// It comes in two pieces, the second this long after the first.
+    Cut(Duration),
 }
 
 impl World {
@@ -205,6 +220,8 @@ impl World {
             left: Cell::new(None),
             told_before_leaving: Cell::new(None),
             answering: Cell::new(Some(Duration::ZERO)),
+            mangled: Cell::new(None),
+            asked: Cell::new(0),
             answers: RefCell::new(VecDeque::new()),
             unanswered: Cell::new(0),
             answers_left: Cell::new(0),
@@ -221,7 +238,9 @@ impl World {
     /// How many answers to queries for the cursor's position are on their
     /// way.
     pub(super) fn answers_owed(&self) -> usize {
-        self.answers.borrow().len()
+        (self.answers.borrow().iter())
+            .filter(|(_, bytes)| bytes.ends_with(b"R"))
+            .count()
     }
 
     /// The clock moves on to `at`, if that is later, and the images due by
