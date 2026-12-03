@@ -301,6 +301,21 @@ fn a_terminal_that_never_answers_gets_a_frame_after_each_timeout() {
 }
 
 #[test]
+fn a_late_answer_is_never_taken_for_the_next_frames() {
+    // Each answer comes 1.5 s after its frame, after the wait for it ended
+    // and the next frame was drawn: it is that frame's answer only in
+    // order, and does not release it, so frames stay a timeout apart.
+    let ran = paced(6000, |sim| sim.answers_after(Duration::from_millis(1500)));
+    let drawn = drawn_frames(&ran.out);
+    let times: Vec<Duration> = drawn.iter().map(|(_, at)| ran.time_of(*at)).collect();
+    assert!(drawn.len() >= 3, "{drawn:?}");
+    for pair in times[1..].windows(2) {
+        let gap = pair[1] - pair[0];
+        assert!(gap >= Duration::from_millis(990), "{times:?}");
+    }
+}
+
+#[test]
 fn every_answer_owed_is_read_before_the_pager_quits() {
     // The frame at 1.6 s is answered at 2.1 s: `q` at 1.9 s waits for it,
     // and nothing is left for the shell.
