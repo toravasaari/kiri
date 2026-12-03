@@ -1004,6 +1004,9 @@ fn graphics_without_placeholders_is_sixel_where_the_terminal_has_it() {
     let caps = caps_from(&format!("{graphics}\x1b[?62;c"));
     assert_eq!(caps.graphics.name(), "kitty");
     assert_eq!(caps.max_image_cells(), 0);
+    // No image is drawn, so nobody plays one.
+    assert!(!caps.draws_images());
+    assert_eq!(caps.playback(), Playback::None);
 }
 
 #[test]
