@@ -732,12 +732,14 @@ impl Animator {
         };
         let entry = self.entries.get_mut(&key).expect("an entry for each key");
         let waiting = matches!(entry.phase, Phase::Waiting(_));
+        let building = self.redraw && !entry.whole;
         entry.phase = Phase::Stopped;
+        // What kiri plays from its first piece may still be built.
+        if waiting || building {
+            self.cancels.push(key.clone());
+        }
         match waiting {
-            true => {
-                self.cancels.push(key);
-                Vec::new()
-            }
+            true => Vec::new(),
             false => vec![Command::Stop(key)],
         }
     }
@@ -765,7 +767,14 @@ impl Animator {
             match entry.phase {
                 Phase::Stopped => continue,
                 Phase::Waiting(_) => self.cancels.push(key.clone()),
-                Phase::Playing(_) | Phase::Ended => commands.push(Command::Stop(key.clone())),
+                Phase::Playing(_) => {
+                    // What kiri plays from its first piece may still be built.
+                    if self.redraw && !entry.whole {
+                        self.cancels.push(key.clone());
+                    }
+                    commands.push(Command::Stop(key.clone()));
+                }
+                Phase::Ended => commands.push(Command::Stop(key.clone())),
             }
             entry.phase = Phase::Stopped;
         }

@@ -673,6 +673,51 @@ fn a_build_that_ends_ok_after_the_play_began_makes_all_the_frames_show() {
 }
 
 #[test]
+fn a_stop_of_a_play_whose_frames_are_still_built_cancels_the_build() {
+    let (mut animator, t0) = waiting_for_frames(Plays::Forever);
+    animator.take_builds();
+    animator.frames_there(&key("a.gif"), 1, t0);
+    assert_eq!(animator.playing(), Some(&key("a.gif")));
+    // A second press, a move of the view and another start all stop it.
+    let commands = animator.press(&key("a.gif"), t0 + ms(50)).0;
+    assert_eq!(commands, [Command::Stop(key("a.gif"))]);
+    assert_eq!(animator.pending(), [Command::Cancel(key("a.gif"))]);
+}
+
+#[test]
+fn another_start_and_a_reset_cancel_the_build_of_a_play_that_has_frames_only_in_part() {
+    let (mut animator, t0) = waiting_for_frames(Plays::Forever);
+    animator.frames_there(&key("a.gif"), 1, t0);
+    animator.take_builds();
+    animator.start(&key("b.gif"), t0 + ms(50));
+    assert_eq!(animator.take_cancels(), [key("a.gif")]);
+    // Reload, with the second one playing from its first piece.
+    animator.frames_there(&key("b.gif"), 1, t0 + WAIT_MIN * 4);
+    animator.take_builds();
+    animator.reset();
+    assert_eq!(animator.take_cancels(), [key("b.gif")]);
+}
+
+#[test]
+fn a_stop_of_a_play_whose_frames_are_all_built_has_no_build_to_cancel() {
+    let (mut animator, t0) = waiting_for_frames(Plays::Forever);
+    animator.frames_there(&key("a.gif"), 1, t0);
+    animator.built(&key("a.gif"), true, t0 + ms(20));
+    animator.take_builds();
+    animator.press(&key("a.gif"), t0 + ms(50));
+    assert_eq!(animator.take_cancels(), []);
+}
+
+#[test]
+fn a_stop_of_what_a_terminal_plays_by_itself_has_no_build_to_cancel() {
+    let (mut animator, t0) = known(3, Plays::Forever);
+    play(&mut animator, &key("a.gif"), t0);
+    animator.take_builds();
+    animator.press(&key("a.gif"), t0 + ms(50));
+    assert_eq!(animator.take_cancels(), []);
+}
+
+#[test]
 fn a_start_again_counts_the_frames_anew() {
     let (mut animator, t0) = waiting_for_frames(Plays::Forever);
     animator.built(&key("a.gif"), true, t0);
