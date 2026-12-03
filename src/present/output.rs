@@ -10,7 +10,7 @@
 use std::io::{self, Write};
 use std::time::Duration;
 
-use crate::present::adapter::{Drawing, Identity, Inset, Placing, Row, Sending};
+use crate::present::adapter::{Drawing, Facts, Identity, Inset, Placing, Row, Sending};
 use crate::present::encoder::{Encoder, Near};
 use crate::present::kitty;
 use crate::present::sixel::Rgb;
@@ -103,16 +103,17 @@ pub fn write(
     // the start of a line, with no cell on its left to take its position
     // from.
     writer.whole_placeholders(true);
+    let scrolls = writer.facts().scrolls_on_last_row;
     for line in lines {
-        // A sixel drawn on the last row of the screen scrolls it, and the
-        // saved cursor of the row's cells then lies on the row below the
-        // sixel, which leaves a blank row. A newline and a step up first
-        // scroll the screen if the cursor is on its last row, and leave it
-        // on its row if not.
-        let sixel = writer.draws_sixel()
-            && (line.image.is_some() || line.spans.iter().any(|s| s.embed.is_some()));
+        // A picture that scrolls the screen when it is drawn on its last
+        // row, as a sixel does, leaves the saved cursor of the row's cells
+        // on the row below it, and a blank row. A newline and a step up
+        // first scroll the screen if the cursor is on its last row, and
+        // leave it on its row if not.
+        let room =
+            scrolls && (line.image.is_some() || line.spans.iter().any(|s| s.embed.is_some()));
         for row in 0..writer.rows(line) {
-            if sixel {
+            if room {
                 out.write_all(b"\n\x1bM")?;
             }
             // What the terminal keeps comes right before the row's cells.
@@ -876,10 +877,9 @@ impl Writer<'_> {
         self.caps.holds_images()
     }
 
-    /// Whether the graphics are drawn as sixels: see
-    /// [`Capabilities::draws_sixel`].
-    pub fn draws_sixel(&self) -> bool {
-        self.caps.draws_sixel()
+    /// What the adapter of the terminal writes the rows of images by.
+    pub fn facts(&self) -> Facts {
+        self.encoder.facts()
     }
 
     /// The colour the cells of a row show under its image: `under`, the

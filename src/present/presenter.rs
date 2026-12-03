@@ -301,10 +301,11 @@ impl Presenter {
                 }
                 let old = moved.as_deref().unwrap_or(&shown.rows);
                 let dirty = dirty_areas(&flat, old, &rendered.written, &rendered.sent);
-                // Row by row where no scaled text overlaps the rows: a
-                // sixel is a row of its own, and the terminal then shows each
-                // row anew as soon as it is written.
-                let by_row = writer.draws_sixel() && !flat.rows().any(|(_, _, row)| row.scaled);
+                // Row by row where no scaled text overlaps the rows, on a
+                // terminal that shows each row anew as soon as it is
+                // written: a sixel is a row of its own.
+                let by_row =
+                    writer.facts().draws_by_row && !flat.rows().any(|(_, _, row)| row.scaled);
                 write_changed(&rendered, &places, &dirty, by_row, writer, out)?;
             }
         }
