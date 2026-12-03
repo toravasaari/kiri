@@ -155,7 +155,7 @@ impl Builds {
         }
         self.next += 1;
         let (id, stop) = (self.next, Arc::new(AtomicBool::new(false)));
-        let places = (jobs.iter())
+        let places: Vec<Made> = (jobs.iter())
             .map(|(place, job)| Made {
                 place: place.clone(),
                 signature: job.signature(),
@@ -164,6 +164,20 @@ impl Builds {
                 frames: Vec::new(),
             })
             .collect();
+        // What an earlier build of the picture told is not true of this one.
+        self.there.retain(|(key, _)| *key != picture);
+        // A replay has frames already: it waits for nothing, but tells them.
+        let had = match delivery {
+            Delivery::Pieces => places
+                .iter()
+                .map(|made| made.count)
+                .min()
+                .filter(|n| *n > 0),
+            Delivery::Whole => None,
+        };
+        if let Some(count) = had {
+            self.there.push((picture.clone(), count));
+        }
         let building = Building {
             id,
             stop: Arc::clone(&stop),
@@ -171,7 +185,7 @@ impl Builds {
             waiting: jobs.len(),
             places,
             failed: false,
-            told: None,
+            told: had,
         };
         self.running.insert(picture.clone(), building);
         for (place, job) in jobs {
@@ -500,6 +514,28 @@ mod tests {
             done.len() == 2 && done.iter().all(|done| done.ok),
             "{done:?}"
         );
+    }
+
+    #[test]
+    fn a_replay_tells_the_frames_it_has_before_its_first_new_piece_comes() {
+        let (mut loads, held) = Loads::held_builds();
+        let picture = ImageKey::from("a.gif");
+        // Two places, one with 3 frames there, the other with 2.
+        let jobs = vec![
+            (place("p1"), job_of(5, (1000, 1000), 3)),
+            (place("p2"), job_of(5, (1000, 1000), 2)),
+        ];
+        loads.build_as(picture.clone(), jobs, Delivery::Pieces);
+        let (fresh, there) = loads.poll_frames();
+        assert!(fresh.is_empty(), "nothing is built yet");
+        assert_eq!(there, [(picture.clone(), 2)], "what every place has");
+        // A build from the first frame has nothing to tell yet, and what an
+        // earlier build told is not told again.
+        let jobs = vec![(place("p1"), job_of(5, (1000, 1000), 0))];
+        loads.build_as(picture.clone(), jobs, Delivery::Pieces);
+        held.step();
+        let (_, there) = loads.poll_frames();
+        assert_eq!(there, [(picture, 2)], "the two frames of its first piece");
     }
 
     #[test]
