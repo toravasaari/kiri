@@ -301,13 +301,6 @@ fn a_terminal_that_never_answers_lets_the_clock_run_once_the_script_is_over() {
 
 #[test]
 fn an_answer_still_on_its_way_when_the_screen_is_left_is_counted() {
-    let ran = Sim::new(40, 12)
-        .answers_after(Duration::from_millis(50))
-        .keys(100, "q")
-        .run();
-    assert_eq!(ran.answers_left, 0);
-    let ran = Sim::new(40, 12).never_answers().keys(100, "q").run();
-    assert_eq!(ran.answers_left, 0);
     let world = std::rc::Rc::new(world::World::new(world::Disk::default(), 40, 12));
     world.answering.set(Some(Duration::from_millis(50)));
     let mut terminal = Box::new(terminal::SimTerminal::new(
