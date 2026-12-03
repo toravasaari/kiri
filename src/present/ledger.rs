@@ -1,15 +1,16 @@
 //! What the terminal holds of the images kiri sent it, kept from what kiri sends
 //! and from the terminal's answers.
 //!
-//! The answers it reads are `lost`, `lost_some` and the checks behind tmux. The
-//! `Ledger` records which image id each placement and frame was sent under, at
-//! which cells, whether it is checked and sent, the ids to delete, the ids sent
-//! through tmux that wait for a check, those checked that kitty has not
-//! answered for and those checked while tmux hid the pane, which are lost when
-//! it comes back (`went_away`, `lose_away`), the stills replaced through tmux that wait
-//! for the check of the image that replaced them, the tries to send a lost image
-//! again, the bytes each image counts and when it was last asked for, which the
-//! budget reads, and the bands that tell an image is loading.
+//! The answers it reads are `lost`, the pane going and coming back
+//! (`went_away`, `lose_away`) and the checks behind tmux. The `Ledger` records
+//! which image id each placement and frame was sent under, at which cells,
+//! whether it is checked and sent, the ids to delete, the ids sent through
+//! tmux that wait for a check, those checked that kitty has not answered for
+//! and those checked while tmux hid the pane, which are lost when it comes
+//! back, the stills replaced through tmux that wait for the check of the
+//! image that replaced them, the tries to send a lost image again, the bytes
+//! each image counts and when it was last asked for, which the budget reads,
+//! and the bands that tell an image is loading.
 //!
 //! This is kitty's bookkeeping: ids, placements and the cell sizes they
 //! were scaled for, which another image protocol may not share. It holds
@@ -428,7 +429,7 @@ impl Ledger {
 
     /// The terminal may have lost the images `ids`; the images replaced
     /// go with the next frame, as with [`Ledger::lost`].
-    pub(crate) fn lost_some(&mut self, ids: &[Identity]) {
+    fn lost_some(&mut self, ids: &[Identity]) {
         self.release();
         let held = self.stills.values_mut().chain(self.frames.values_mut());
         for held in held.filter(|held| ids.contains(&held.id)) {
