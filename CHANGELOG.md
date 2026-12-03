@@ -9,8 +9,9 @@ kiri stays at 0.x until its command line settles.
 
 ### Added
 
-- Animated images that play on sixel terminals such as foot, skipping
-  frames where the terminal or the connection falls behind.
+- Animated images that play on sixel terminals such as foot, also in
+  reading mode, skipping frames where the terminal or the connection falls
+  behind.
 - `kiri --doctor` shows the adapter that sends the images and what carries
   them, such as tmux.
 
