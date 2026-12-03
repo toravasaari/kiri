@@ -438,11 +438,10 @@ fn closing_the_presenter_deletes_a_shade_that_was_sent_and_only_then() {
     let kitty = with_cells(Capabilities::kitty(20));
     let images = Images::new();
     let mut encoder = Encoder::with(Sending::default(), &kitty);
-    let mut writer = Writer::new(&images, &kitty, Page::default(), &mut encoder);
     let mut presenter = Presenter::default();
     let delete = format!("a=d,d=I,i={},q=2", shade_id());
     let mut none = Vec::new();
-    presenter.close(&mut none).unwrap();
+    presenter.close(&mut encoder, &mut none).unwrap();
     assert!(none.is_empty(), "nothing was sent");
     let lines = [text("one")];
     let scene = Scene {
@@ -456,14 +455,15 @@ fn closing_the_presenter_deletes_a_shade_that_was_sent_and_only_then() {
             Surface::Shade { areas: &AREAS },
         ],
     };
+    let mut writer = Writer::new(&images, &kitty, Page::default(), &mut encoder);
     presenter
         .present(&scene, &mut writer, &mut Vec::new())
         .unwrap();
     let mut out = Vec::new();
-    presenter.close(&mut out).unwrap();
+    presenter.close(&mut encoder, &mut out).unwrap();
     assert_eq!(String::from_utf8(out).unwrap().matches(&delete).count(), 1);
     let mut again = Vec::new();
-    presenter.close(&mut again).unwrap();
+    presenter.close(&mut encoder, &mut again).unwrap();
     assert!(again.is_empty());
 }
 

@@ -481,7 +481,7 @@ impl<T: Terminal> Tools<'_, '_, '_, T> {
                         // The caller waits for the programs, once the
                         // screen is left.
                         self.source.loads.halt();
-                        self.presenter.close(self.terminal)?;
+                        self.presenter.close(&mut self.encoder, self.terminal)?;
                         self.encoder.close(self.terminal)?;
                         self.terminal.flush()?;
                         closed.quit = true;

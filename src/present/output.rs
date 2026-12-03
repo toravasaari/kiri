@@ -10,7 +10,7 @@
 use std::io::{self, Write};
 use std::time::Duration;
 
-use crate::present::adapter::{Drawing, Facts, Identity, Inset, Placing, Row, Sending};
+use crate::present::adapter::{Drawing, Facts, Held, Identity, Inset, Placing, Row, Sending};
 use crate::present::encoder::{Encoder, Near};
 use crate::present::kitty;
 use crate::present::sixel::Rgb;
@@ -881,6 +881,12 @@ impl Writer<'_> {
     /// What the adapter of the terminal writes the rows of images by.
     pub fn facts(&self) -> Facts {
         self.encoder.facts()
+    }
+
+    /// The held part of the adapter of the terminal, which places the
+    /// shade; an error where the terminal holds no images.
+    pub fn held_part(&mut self) -> io::Result<&mut dyn Held> {
+        self.encoder.held_part()
     }
 
     /// The colour the cells of a row show under its image: `under`, the

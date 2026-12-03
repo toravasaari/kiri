@@ -977,7 +977,8 @@ itself; for scaled text it calls `src/present/kitty/text.rs`, and for images
 `src/present/ledger.rs` of what the terminal holds). Both reach kitty
 through the contract of `src/present/adapter.rs`, by one adapter that
 `src/present/chosen.rs` chooses by the terminal's graphics, that the
-encoder owns and that it lends to the writer: kitty's adapter,
+encoder owns and that it lends to the writer and, for the help's shade,
+to the presenter: kitty's adapter,
 `src/present/kitty/adapter.rs`, writes the rows of placeholders, places the
 bands and the shade, and sends, deletes and checks the images with the
 sequences of `src/present/kitty/graphics.rs`; sixel's adapter,

@@ -2,8 +2,8 @@
 //!
 //! The encoder owns it for as long as it lives, as an adapter may keep what
 //! it made between frames, and lends it to the writer, which writes the rows
-//! of images through it. Which adapter a terminal gets is decided here
-//! alone.
+//! of images through it, and to the presenter, which places the help's shade
+//! through it. Which adapter a terminal gets is decided here alone.
 
 use std::io::{self, Write};
 
