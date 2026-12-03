@@ -25,6 +25,9 @@ pub enum FramesJob {
     /// selected.
     Image {
         animation: Arc<Animation>,
+        /// The first frame to build; those before it are already held
+        /// (see [`FramesJob::signature`]).
+        from: usize,
         /// The canvas, in pixels: the cells the picture covers.
         canvas: (u32, u32),
         /// The picture's place on it, and its size.
@@ -38,6 +41,8 @@ pub enum FramesJob {
     /// the cells of the part it lies on, drawn without it, for its inset.
     Part {
         animation: Arc<Animation>,
+        /// The first frame to build, as for `Image`.
+        from: usize,
         /// The cells of the part the picture lies on, as they are with the
         /// picture left out: the page under it, and the other pictures in
         /// their states.
@@ -52,6 +57,48 @@ pub enum FramesJob {
 
 impl FramesJob {
     fn animation(&self) -> &Animation {
+        self.animation_arc()
+    }
+
+    /// The first frame to build.
+    pub fn from(&self) -> usize {
+        match self {
+            FramesJob::Image { from, .. } | FramesJob::Part { from, .. } => *from,
+        }
+    }
+
+    /// What the frames are made from, in a number: two jobs with the same
+    /// signature make the same frames, so frames built for one are those
+    /// of the other, and a replay builds only the frames it lacks. The
+    /// frame a job starts at is not part of it.
+    pub fn signature(&self) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        // The picture itself: a file read again is another animation.
+        (Arc::as_ptr(self.animation_arc()) as usize).hash(&mut hasher);
+        match self {
+            FramesJob::Image {
+                canvas,
+                at,
+                size,
+                selected,
+                ..
+            } => (0u8, canvas, at, size, selected).hash(&mut hasher),
+            FramesJob::Part {
+                base,
+                at,
+                size,
+                outline,
+                ..
+            } => {
+                (1u8, base.dimensions(), at, size, outline).hash(&mut hasher);
+                base.as_raw().hash(&mut hasher);
+            }
+        }
+        hasher.finish()
+    }
+
+    fn animation_arc(&self) -> &Arc<Animation> {
         match self {
             FramesJob::Image { animation, .. } | FramesJob::Part { animation, .. } => animation,
         }
@@ -78,12 +125,13 @@ impl FramesJob {
 const PIECE_BYTES: u64 = 8 << 20;
 
 /// The frames of a picture, built a piece of frames at a time, so that
-/// the thread that builds them can give way between two pieces. What the
-/// pieces made is kept here until the last is done.
+/// the thread that builds them can give way between two pieces. Each piece
+/// gives the frames it made.
 #[derive(Debug)]
 pub struct Build {
     job: FramesJob,
-    frames: Vec<RgbaImage>,
+    /// The number of the next frame to build.
+    next: usize,
     /// How many frames a piece makes.
     per_piece: usize,
 }
@@ -91,25 +139,26 @@ pub struct Build {
 /// What a piece of a [`Build`] came to.
 #[derive(Debug)]
 pub enum Piece {
-    /// Frames are left to build.
-    More,
-    /// The last piece is done: all the frames, each drawn as the image the
-    /// terminal is sent.
+    /// Frames are left to build; these are the ones this piece made, each
+    /// drawn as the image the terminal is sent.
+    More(Vec<RgbaImage>),
+    /// The last piece is done: the frames it made, which may be none when
+    /// the job started at the end.
     Done(Vec<RgbaImage>),
     /// The stop flag was set before the frames were done.
     Stopped,
 }
 
 impl Build {
-    /// A build of the frames of `job`; `None` when they would take more
-    /// than the budget.
+    /// A build of the frames of `job`, from the frame it starts at; `None`
+    /// when they would take more than the budget.
     pub fn new(job: FramesJob) -> Option<Build> {
         if job.bytes() > FRAME_BUDGET {
             return None;
         }
         let per_piece = (PIECE_BYTES / job.frame_bytes().max(1)).max(1);
         Some(Build {
-            frames: Vec::new(),
+            next: job.from().min(job.animation().frames.len()),
             per_piece: usize::try_from(per_piece).unwrap_or(usize::MAX),
             job,
         })
@@ -119,33 +168,39 @@ impl Build {
     /// frame of it.
     pub fn piece(&mut self, stop: &AtomicBool) -> Piece {
         let total = self.job.animation().frames.len();
+        let mut made = Vec::new();
         for _ in 0..self.per_piece {
-            if self.frames.len() == total {
+            if self.next == total {
                 break;
             }
             if stop.load(Ordering::SeqCst) {
                 return Piece::Stopped;
             }
-            self.frames.push(frame(&self.job, self.frames.len()));
+            made.push(frame(&self.job, self.next));
+            self.next += 1;
         }
-        match self.frames.len() == total {
-            true => Piece::Done(std::mem::take(&mut self.frames)),
-            false => Piece::More,
+        match self.next == total {
+            true => Piece::Done(made),
+            false => Piece::More(made),
         }
     }
 }
 
-/// The frames of `job`, each drawn as the image the terminal is sent, in one
-/// go: for the tests that need them at once, as the lane builds them a
-/// piece at a time. `None` when they would take more than the budget, or
+/// The frames of `job` from the one it starts at, each drawn as the image
+/// the terminal is sent, in one go: for the tests that need them at once,
+/// as the lane builds them a piece at a time. `None` when they would take more than the budget, or
 /// when `stop` was set before they were done.
 #[cfg(test)]
 pub fn build(job: &FramesJob, stop: &AtomicBool) -> Option<Vec<RgbaImage>> {
     let mut build = Build::new(job.clone())?;
+    let mut frames = Vec::new();
     loop {
         match build.piece(stop) {
-            Piece::More => {}
-            Piece::Done(frames) => return Some(frames),
+            Piece::More(made) => frames.extend(made),
+            Piece::Done(made) => {
+                frames.extend(made);
+                return Some(frames);
+            }
             Piece::Stopped => return None,
         }
     }
@@ -160,6 +215,7 @@ pub(crate) fn frame(job: &FramesJob, index: usize) -> RgbaImage {
             at,
             size,
             selected,
+            ..
         } => {
             let mut pixels = RgbaImage::new(canvas.0, canvas.1);
             let shown = animation.render(index, size.0, size.1);
@@ -175,6 +231,7 @@ pub(crate) fn frame(job: &FramesJob, index: usize) -> RgbaImage {
             at,
             size,
             outline,
+            ..
         } => {
             let mut pixels = base.clone();
             let shown = animation.render(index, size.0, size.1);

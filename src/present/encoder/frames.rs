@@ -254,6 +254,7 @@ impl Encoder {
                     .map(|((rgb, _), _)| (*rgb, line));
                 Some(FramesJob::Part {
                     animation: Arc::clone(&pic.animation),
+                    from: 0,
                     base: base.to_image(),
                     at: (
                         pic.x.round() as i64 - i64::from(rect.x),
@@ -270,6 +271,7 @@ impl Encoder {
                 let size = placement.size;
                 Some(FramesJob::Image {
                     animation: Arc::clone(animation),
+                    from: 0,
                     canvas: (
                         u32::from(size.columns) * u32::from(cell.0),
                         u32::from(size.rows) * u32::from(cell.1),

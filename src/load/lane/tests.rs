@@ -219,6 +219,7 @@ fn animation(frames: usize) -> Arc<Animation> {
 fn job(frames: usize) -> FramesJob {
     FramesJob::Image {
         animation: animation(frames),
+        from: 0,
         canvas: (1000, 1000),
         at: (0, 0),
         size: (10, 10),
@@ -226,58 +227,103 @@ fn job(frames: usize) -> FramesJob {
     }
 }
 
+/// Frame `n` of [`job`], as it is made on its own.
+fn made(n: usize) -> RgbaImage {
+    crate::typeset::images::build::frame(&job(5), n)
+}
+
 #[test]
-fn a_frame_build_gives_its_frames_at_once_after_its_last_piece() {
+fn a_frame_build_gives_its_frames_a_piece_at_a_time_in_order() {
     let (sender, came) = mpsc::channel();
     let mut task = Task::frames(
         "a.gif".into(),
         Arc::new(AtomicBool::new(false)),
         job(5),
-        move |frames| sender.send(frames).unwrap(),
+        move |handed| sender.send(handed).unwrap(),
     );
     assert_eq!((task.piece)(), Step::More);
+    assert_eq!(
+        came.try_recv().unwrap(),
+        Handed::More(vec![made(0), made(1)])
+    );
     assert_eq!((task.piece)(), Step::More);
-    assert!(came.try_recv().is_err(), "nothing comes before the last");
+    assert_eq!(
+        came.try_recv().unwrap(),
+        Handed::More(vec![made(2), made(3)])
+    );
     assert_eq!((task.piece)(), Step::Done);
-    let frames = came.try_recv().unwrap().expect("built");
-    let each: Vec<_> = (0..5)
-        .map(|n| crate::typeset::images::build::frame(&job(5), n))
-        .collect();
-    assert_eq!(frames, each, "each frame as it is made on its own");
+    assert_eq!(came.try_recv().unwrap(), Handed::Last(vec![made(4)]));
     assert!(came.try_recv().is_err(), "told once");
 }
 
 #[test]
-fn a_frame_build_that_is_stopped_or_too_large_comes_as_none() {
+fn a_frame_build_that_starts_at_a_frame_gives_the_frames_from_there() {
+    let (sender, came) = mpsc::channel();
+    let FramesJob::Image { animation, .. } = job(5) else {
+        unreachable!()
+    };
+    let from = |from| FramesJob::Image {
+        animation: Arc::clone(&animation),
+        from,
+        canvas: (1000, 1000),
+        at: (0, 0),
+        size: (10, 10),
+        selected: None,
+    };
+    let mut task = Task::frames("a.gif".into(), Arc::default(), from(3), {
+        let sender = sender.clone();
+        move |handed| sender.send(handed).unwrap()
+    });
+    assert_eq!((task.piece)(), Step::Done);
+    assert_eq!(
+        came.try_recv().unwrap(),
+        Handed::Last(vec![made(3), made(4)])
+    );
+    // From the end there is nothing to build, and the build says it is done.
+    let mut task = Task::frames("a.gif".into(), Arc::default(), from(5), {
+        move |handed| sender.send(handed).unwrap()
+    });
+    assert_eq!((task.piece)(), Step::Done);
+    assert_eq!(came.try_recv().unwrap(), Handed::Last(Vec::new()));
+}
+
+#[test]
+fn a_frame_build_that_is_stopped_or_too_large_comes_as_failed() {
     let (sender, came) = mpsc::channel();
     let stop = Arc::new(AtomicBool::new(false));
     let mut task = Task::frames("a.gif".into(), Arc::clone(&stop), job(5), {
         let sender = sender.clone();
-        move |frames| sender.send(frames).unwrap()
+        move |handed| sender.send(handed).unwrap()
     });
     assert_eq!((task.piece)(), Step::More);
+    assert_eq!(
+        came.try_recv().unwrap(),
+        Handed::More(vec![made(0), made(1)])
+    );
     stop.store(true, Ordering::SeqCst);
     assert_eq!((task.piece)(), Step::Done);
-    assert_eq!(came.try_recv().unwrap(), None);
+    assert_eq!(came.try_recv().unwrap(), Handed::Failed);
     // 5 frames of 4000 × 4000 pixels are over the budget.
     let big = FramesJob::Image {
         animation: animation(5),
+        from: 0,
         canvas: (4000, 4000),
         at: (0, 0),
         size: (10, 10),
         selected: None,
     };
-    let mut task = Task::frames("big.gif".into(), Arc::default(), big, move |frames| {
-        sender.send(frames).unwrap()
+    let mut task = Task::frames("big.gif".into(), Arc::default(), big, move |handed| {
+        sender.send(handed).unwrap()
     });
     assert_eq!((task.piece)(), Step::Done);
-    assert_eq!(came.try_recv().unwrap(), None);
+    assert_eq!(came.try_recv().unwrap(), Handed::Failed);
 }
 
 /// A job whose first piece panics: a picture of no size cannot be scaled.
 fn panicking_job() -> FramesJob {
     FramesJob::Image {
         animation: animation(2),
+        from: 0,
         canvas: (10, 10),
         at: (0, 0),
         size: (0, 0),
@@ -297,7 +343,11 @@ fn a_frame_build_whose_piece_panics_comes_as_none_and_the_lane_goes_on() {
     let (sender, came) = mpsc::channel();
     let tell = |name: &'static str| {
         let sender = sender.clone();
-        move |frames: Option<Vec<RgbaImage>>| sender.send((name, frames.is_some())).unwrap()
+        // What each build ends with.
+        move |handed: Handed| match handed {
+            Handed::More(_) => {}
+            handed => sender.send((name, handed != Handed::Failed)).unwrap(),
+        }
     };
     let (kept, flag) = (Arc::new(Mutex::new(None)), Arc::new(AtomicBool::new(false)));
     let (to_keep, noted) = (Arc::clone(&kept), Log::default());

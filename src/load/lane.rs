@@ -39,6 +39,19 @@ pub(crate) enum Step {
     Done,
 }
 
+/// What the building of a picture's frames hands over.
+#[derive(Debug, PartialEq)]
+pub(crate) enum Handed {
+    /// The frames a piece made; more are to come.
+    More(Vec<RgbaImage>),
+    /// The frames the last piece made, which may be none: the build is
+    /// done.
+    Last(Vec<RgbaImage>),
+    /// The frames will not come: they would take too much, or the build
+    /// was stopped or failed.
+    Failed,
+}
+
 /// Work for the lane, done a piece at a time, for the picture `picture`.
 pub(crate) struct Task {
     picture: ImageKey,
@@ -68,28 +81,27 @@ impl Task {
     }
 
     /// The building of the frames of `job` for `picture`, which gives
-    /// `done` the frames when they are all built: `None` when they would
-    /// take too much, or when `stop` was set first.
+    /// `hand` the frames a piece at a time, as each is done.
     pub(crate) fn frames(
         picture: ImageKey,
         stop: Arc<AtomicBool>,
         job: FramesJob,
-        done: impl FnOnce(Option<Vec<RgbaImage>>) + Send + 'static,
+        mut hand: impl FnMut(Handed) + Send + 'static,
     ) -> Self {
-        let (mut build, mut done) = (Build::new(job), Some(done));
+        let mut build = Build::new(job);
         let flag = Arc::clone(&stop);
         Task::new(picture, stop, move || {
             // A piece that panics fails this build alone, as a load that
             // panics fails alone: the frames do not come, and the thread
             // goes on with the next.
             let piece = crate::panics::catch(|| build.as_mut().map(|build| build.piece(&flag)));
-            let frames = match piece {
-                Ok(Some(Piece::More)) => return Step::More,
-                Ok(Some(Piece::Done(frames))) => Some(frames),
-                Ok(Some(Piece::Stopped) | None) | Err(_) => None,
-            };
-            if let Some(done) = done.take() {
-                done(frames);
+            match piece {
+                Ok(Some(Piece::More(frames))) => {
+                    hand(Handed::More(frames));
+                    return Step::More;
+                }
+                Ok(Some(Piece::Done(frames))) => hand(Handed::Last(frames)),
+                Ok(Some(Piece::Stopped) | None) | Err(_) => hand(Handed::Failed),
             }
             Step::Done
         })
@@ -98,6 +110,16 @@ impl Task {
     /// Whether it was stopped.
     fn stopped(&self) -> bool {
         self.stop.load(Ordering::SeqCst)
+    }
+
+    /// Does a piece of it here, unless it was stopped: for a test that
+    /// runs the builds a piece at a time.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) fn step(&mut self) -> Step {
+        match self.stopped() {
+            true => Step::Done,
+            false => (self.piece)(),
+        }
     }
 
     /// Does it all here, piece after piece, unless it was stopped: for a
