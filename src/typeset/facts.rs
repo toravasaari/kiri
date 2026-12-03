@@ -179,8 +179,8 @@ const TABLE: &[Entry] = &[
         why: "Not measured when the rule was made: sending every frame of an animation \
               through tmux's passthrough gives it more to drop. A measurement since, of \
               Ghostty 1.4.0 with a 15-frame GIF, played cleanly in tmux 3.8 and with \
-              half-drawn pictures in tmux 3.6, so the fact may come to hold from tmux \
-              3.8 on only; until a feature plan changes it, it holds for every tmux.",
+              half-drawn pictures in tmux 3.6, so the fact may come to hold for tmux before \
+              3.8 only; until a feature plan changes it, it holds for every tmux.",
     },
 ];
 
