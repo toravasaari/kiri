@@ -832,8 +832,7 @@ renderer or both; the rest follows from the entry.
 ## Terminal capabilities
 
 What kiri knows of the terminal comes in on two planes, and the two are kept
-apart. The **setup plane** runs once at the start, and again when the window
-changes size. `src/term/` is the only place that talks to the terminal to
+apart. The **setup plane** runs once at the start. `src/term/` is the only place that talks to the terminal to
 find out what it can do: size in cells and pixels (`TIOCGWINSZ`, or the cell
 size from `CSI 16 t` where that has no pixels or inside tmux), whether the
 text sizing and graphics protocols work, the background and palette colours,
@@ -863,21 +862,23 @@ run. It is a pair of halves:
   Layout and loads read it. Layout may not ask the terminal layer, so it gets
   plain data.
 - The **sending half** is `Sending` in `src/present/adapter.rs` (the run's
-  tag for its images and the compression effort) with the adapter's facts: its model,
-  how it knows a frame is drawn, its limits, and whether it places images.
-  Only the encoder and the writer read it. The adapter is chosen from the
-  layout half by `src/present/chosen.rs`.
+  tag for its images and the compression effort). The adapter, chosen from
+  the layout half by `src/present/chosen.rs`, has the facts of its sending: its
+  model, how it knows a frame is drawn, its limits, whether it places images,
+  and how it draws. Only the encoder and the writer read them.
 
 Facts that depend on a terminal's name and version, or a carrier's name, are
-rules in the table `src/typeset/facts.rs`, and `profile` asks the table; it
-keeps no rule of its own. Each row says why it holds and whether it was
+rules in the table `src/typeset/facts.rs`, and `profile` asks the table. Its
+only rule of its own is the gate that sets the playback to none where no image
+is drawn or the graphics are not kitty's. Each row says why it holds and whether it was
 measured. A fact about tmux alone is matched by tmux's name, and `tmux 3.8a`
 counts as 3.8. For example, Ghostty shows only the first frame of an
 animation, and tmux drops the frames that kiri would redraw, so Ghostty behind
 tmux plays nothing, while kitty behind tmux plays its own (`Playback::Terminal`).
 `FirstFrameOnly` names Ghostty and `DropsRedrawnFrames` names tmux. Outside
 tmux, Ghostty's frames are redrawn by kiri in the pager (`Playback::Redraw`).
-The field is `None` wherever no image is drawn, and `profile` sets it so.
+The field is `None` wherever no image is drawn or the graphics are not
+kitty's, and `profile` sets it so.
 
 **The carrier** is what sits between kiri and the terminal, a `Carrier` in
 `src/typeset/caps.rs`: its name (with the version, `tmux 3.8`), whether
@@ -891,8 +892,8 @@ wrapped.
 **The contract** is in `src/present/adapter.rs`, and each adapter implements
 it. Every adapter writes a row of an image (or of one frame of an animation),
 releases what it caches, and says how it knows a frame is drawn. A held
-adapter, kitty's, is also a `Held` part: it sends an image, replaces it,
-deletes it, checks it, and places it, and the terminal keeps the image under
+adapter, kitty's, is also a `Held` part: it sends an image, deletes it,
+checks it, places it and plays its animation, and the terminal keeps the image under
 an id that the cells point at. An inline adapter, sixel's, holds nothing and
 writes each row with its pixels. The writer asks once whether the adapter
 holds images and reaches the held part only then. The contract also names two
@@ -906,9 +907,11 @@ encoder's ledger, which decides what to send again; the state engine decides
 only what concerns the view, such as drawing again when the pane comes back.
 No answer goes to layout.
 
-Only the pager's loop changes the profile while kiri runs: it sets the window's
-size and the cell size when they change (`fit` and `Effect::SetCells` in
-`src/pager/mod.rs`), and a changed window lays out again. The encoder never
+Only the pager's loop changes the profile while kiri runs. When the window
+changes size, it reads the new size (`fit` in `src/pager/mod.rs`) and asks the
+cell size again through `present::cell_query`, which sets it with
+`Effect::SetCells`; a changed window then lays out again. Detection does not
+run again. The encoder never
 changes the profile. This is a rule of review, not a test: a new change to
 the profile while kiri runs goes through the loop too.
 
