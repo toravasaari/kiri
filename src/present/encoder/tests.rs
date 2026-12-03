@@ -1565,6 +1565,18 @@ fn nothing_counts_on_sixel() {
 }
 
 #[test]
+fn a_terminal_that_holds_no_images_has_no_held_part() {
+    let mut encoder = Encoder::with(Sending::default(), &Capabilities::sixel(40));
+    let error = encoder.held_part().err().expect("no held part on sixel");
+    assert_eq!(error.kind(), io::ErrorKind::Unsupported);
+    assert!(
+        Encoder::with(Sending::default(), &caps())
+            .held_part()
+            .is_ok()
+    );
+}
+
+#[test]
 fn a_frame_and_a_driven_image_note_their_use_when_nothing_is_sent() {
     // What kiri plays: the image of each frame.
     let mut images = Images::new();
