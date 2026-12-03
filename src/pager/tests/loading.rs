@@ -485,6 +485,10 @@ fn the_tint_stays_on_its_lines_when_an_image_above_comes_taller() {
             true => crate::typeset::caps::Graphics::sixel(),
             false => crate::typeset::caps::Graphics::kitty(),
         };
+        caps.playback = match on_sixel() {
+            true => crate::typeset::caps::Playback::None,
+            false => crate::typeset::caps::Playback::Terminal,
+        };
         // A sixel is as high as a cell, which has to be known.
         caps.cell_pixels = caps.cell_pixels.or(on_sixel().then_some((10, 20)));
         let terminal = loading_with(

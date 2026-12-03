@@ -402,7 +402,6 @@ fn run_document_in(
     loads: &mut Loads,
     terminal: &mut Fake,
 ) {
-    let options = options;
     run(
         Content::Document(document),
         None,
