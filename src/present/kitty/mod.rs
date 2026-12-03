@@ -1,8 +1,10 @@
 //! kitty's escape sequences: the graphics protocol, the text sizing protocol,
 //! and the queries that tell whether a terminal speaks them.
 //!
-//! Every kitty-specific sequence lives in this directory.
+//! Every kitty-specific sequence lives in this directory, and so does the
+//! adapter that serves the contract of `present/adapter.rs` with them.
 
+pub mod adapter;
 pub mod graphics;
 pub mod query;
 pub mod text;

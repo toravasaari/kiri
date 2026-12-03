@@ -21,7 +21,7 @@ use base64::engine::general_purpose::STANDARD;
 use flate2::write::ZlibEncoder;
 
 use crate::present::adapter::{Cells, Identity, Play};
-use crate::typeset::caps::{Effort, MAX_CELLS};
+use crate::typeset::caps::{self, Effort};
 
 /// The start of every sequence of the protocol, an APC with `G`: `ESC _ G`.
 /// It ends with ST, `ESC \`.
@@ -79,8 +79,13 @@ pub const DIACRITICS: [char; 297] = [
     '\u{1D244}',
 ];
 
-/// `MAX_CELLS` is the number of diacritics, which is kept in step here.
-const _: () = assert!(DIACRITICS.len() == MAX_CELLS as usize);
+/// The most rows or columns one image can cover: one per diacritic. The
+/// kitty adapter's limit, which detection gives the layout.
+pub const MAX_CELLS: u16 = DIACRITICS.len() as u16;
+
+/// The layout's copy, for capabilities made without asking a terminal, is
+/// kept in step here.
+const _: () = assert!(caps::MAX_CELLS == MAX_CELLS);
 
 /// Pixels to send: 8-bit RGBA, row by row, `width * height * 4` bytes.
 pub struct Pixels<'a> {
