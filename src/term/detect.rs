@@ -316,15 +316,14 @@ pub(crate) fn profile(
     if wanted.forced_sixel {
         caps = forced_sixel(caps, probe);
     }
-    if let Some(pane) = pane {
-        // tmux cannot pass text sizing.
-        caps.text_sizing = false;
-        // Once asked, tmux alone says whether links pass, whether or not
-        // the terminal answered: a variable inherited from outside tmux
-        // does not tell.
-        if wanted.passthrough == Passthrough::Detect {
-            caps.hyperlinks = passes_links(pane);
-        }
+    // The carrier is the one source of what passes: tmux passes no text
+    // sizing, and where none is between, every fact is passed.
+    caps.text_sizing &= carrier.passes_text_sizing;
+    // Once asked, tmux alone says whether links pass, whether or not the
+    // terminal answered: a variable inherited from outside tmux does not
+    // tell. `carrier` is tmux's only when there is a pane.
+    if pane.is_some() && wanted.passthrough == Passthrough::Detect {
+        caps.hyperlinks = carrier.passes_links == Some(true);
     }
     caps.carrier = carrier;
     // Nobody plays an animation where no image is drawn. Sixel and no
@@ -493,11 +492,6 @@ fn tmux_carrier(pane: &Pane, name: Option<String>) -> Carrier {
         passes_links: pane.hyperlinks,
         ..Carrier::tmux()
     }
-}
-
-/// Whether tmux said it passes OSC 8 links on to the terminal outside.
-fn passes_links(pane: &Pane) -> bool {
-    pane.hyperlinks == Some(true)
 }
 
 /// Whether the user asked for output without colour: `NO_COLOR` set and not
