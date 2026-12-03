@@ -605,11 +605,27 @@ fn a_row_inside_the_inset_is_the_still_s_left_part_the_frame_and_the_still_s_rig
 }
 
 #[test]
+fn a_row_the_inset_does_not_reach_is_the_still_s() {
+    let mut sixel = xterm();
+    // The inset lies on this row, in columns right of the row's four.
+    let beyond = Inset {
+        columns: 5..7,
+        ..inset(0)
+    };
+    let still = written_in_part(&mut sixel, 1, None);
+    let with = written_in_part(&mut sixel, 1, Some(&beyond));
+    assert_eq!(with, still);
+    let mut expected = vec![None; 40 * 20];
+    cells_of(&mut expected, &part_pixels(), 1, (0, 4, 0));
+    assert_eq!(shown(&with), expected);
+}
+
+#[test]
 fn the_three_tiles_of_a_row_are_side_by_side_and_as_wide_as_the_row() {
     let mut sixel = xterm();
     let out = written_in_part(&mut sixel, 1, Some(&inset(0)));
     let shown = shown(&out);
-    // Every pixel of the row is drawn, none twice over another's place.
+    // Every pixel of the row is drawn.
     assert_eq!(
         shown.iter().filter(|pixel| pixel.is_some()).count(),
         40 * 20
@@ -629,9 +645,8 @@ fn only_the_middle_tile_of_a_row_changes_with_the_frame() {
     // Everything but the middle: the blank cells and the left tile before
     // it, the right tile after it.
     let sixels = |out: &[u8]| -> Vec<Vec<u8>> {
-        let text = out.to_vec();
         let mut cut: Vec<Vec<u8>> = Vec::new();
-        for part in text.split(|byte| *byte == 0x1b).skip(1) {
+        for part in out.split(|byte| *byte == 0x1b).skip(1) {
             if part.starts_with(b"P") {
                 cut.push(part.to_vec());
             }
