@@ -225,7 +225,8 @@ pub enum Model {
 /// [`FrameSignal::CursorQuery`]. Only the query is read: after a frame with
 /// rows of an animation, the writer asks for the cursor's position, and the
 /// next frame waits for the answer. Kitty's terminal plays its animations
-/// itself, and Ghostty's redraws keep their timer.
+/// itself, and Ghostty's redraws keep their timer. The writer reads it from
+/// [`Facts::signal`], the one way to read it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FrameSignal {
     /// The protocol answers: the terminal says it drew the frame (kitty's
@@ -234,8 +235,6 @@ pub enum FrameSignal {
     /// A query that the terminal answers after it has handled what came
     /// before it, such as a cursor position report.
     CursorQuery,
-    /// Nothing: the adapter cannot know.
-    Nothing,
 }
 
 /// The two kinds of traffic to a terminal, which the contract tells apart so
@@ -539,11 +538,6 @@ pub trait Adapter {
     /// Whether the terminal holds the images sent to it.
     fn holds_images(&self) -> bool {
         self.facts().model == Model::Held
-    }
-
-    /// How a frame is known to be drawn.
-    fn frame_signal(&self) -> FrameSignal {
-        self.facts().signal
     }
 
     /// The preparing part: what makes the slices of the frames of one
