@@ -186,7 +186,7 @@ impl Encoder {
         caps: &Capabilities,
         mut out: &mut impl Write,
     ) -> io::Result<()> {
-        let (image, placement, images) = (row.image, row.placement, row.images);
+        let (placement, images) = (row.placement, row.images);
         if caps.playback == Playback::Redraw && !matches!(placement.key, ImageKey::Page { .. }) {
             self.note_row(&row);
         }
@@ -201,11 +201,11 @@ impl Encoder {
             ref sending,
             ..
         } = *self;
-        let pixels = || match last_scaled {
-            Some((id, pixels)) if *id == image => Ok(Rc::clone(pixels)),
+        let pixels = |wanted: Identity| match last_scaled {
+            Some((id, pixels)) if *id == wanted => Ok(Rc::clone(pixels)),
             // A frame of the picture that plays is never the still's pixels.
-            _ => match (drawn_frames.get(&image).map(Rc::clone))
-                .or_else(|| built_frame(built, placement, image, sending.image_run))
+            _ => match (drawn_frames.get(&wanted).map(Rc::clone))
+                .or_else(|| built_frame(built, placement, wanted, sending.image_run))
             {
                 Some(pixels) => Ok(pixels),
                 None => Scaled::new(

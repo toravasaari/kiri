@@ -114,7 +114,7 @@ impl Sixel {
                 format!("no pixels for the sixel of image {}", row.image.value()),
             )
         })?;
-        let prepared = Prepared::new(pixels()?.as_ref(), options);
+        let prepared = Prepared::new(pixels(row.image)?.as_ref(), options);
         let weight = prepared.weight();
         Ok(self.prepared.put(key, prepared, weight))
     }

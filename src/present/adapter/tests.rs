@@ -89,7 +89,7 @@ impl Adapter for Blocks {
         let Some(pixels) = row.pixels else {
             return out.write_all("▀".repeat(row.columns.len()).as_bytes());
         };
-        let pixels = pixels()?;
+        let pixels = pixels(row.image)?;
         let (width, height) = (u32::from(row.cell.0), u32::from(row.cell.1));
         for column in row.columns.clone() {
             let at = (u32::from(column) * width, u32::from(row.row) * height);
@@ -1085,7 +1085,7 @@ fn an_inline_adapter_draws_the_pixels_a_row_offers_a_cell_high_a_row() {
         *pixel = image::Rgba([rgb[0], rgb[1], rgb[2], 255]);
     }
     let asked = std::cell::Cell::new(0);
-    let pixels = || {
+    let pixels = |_: Identity| {
         asked.set(asked.get() + 1);
         Ok(Rc::new(picture.clone()))
     };

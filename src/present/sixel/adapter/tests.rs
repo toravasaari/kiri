@@ -51,7 +51,7 @@ fn xterm() -> Sixel {
 /// `asked` counting the times it asked for the pixels.
 fn written(sixel: &mut Sixel, at: u16, background: Option<Rgb>, asked: &Cell<usize>) -> Vec<u8> {
     let (placement, images) = (block(), Images::new());
-    let pixels = || {
+    let pixels = |_: Identity| {
         asked.set(asked.get() + 1);
         Ok(Rc::new(picture()))
     };
@@ -245,7 +245,7 @@ fn written_of(
     image: Identity,
     at: u16,
     background: Option<Rgb>,
-    pixels: Option<&dyn Fn() -> io::Result<Rc<RgbaImage>>>,
+    pixels: Option<&dyn Fn(Identity) -> io::Result<Rc<RgbaImage>>>,
 ) -> io::Result<Vec<u8>> {
     let (placement, images) = (block(), Images::new());
     let row = Row {
@@ -290,7 +290,7 @@ fn the_slices_made_ahead_are_the_bytes_the_adapter_writes_itself() {
     adopter.adopt(vec![ahead], false);
     // The adapter that adopted them is given no pixels: it holds each row.
     let mut own = xterm();
-    let pixels = || Ok(Rc::new(picture.clone()));
+    let pixels = |_: Identity| Ok(Rc::new(picture.clone()));
     for (at, background) in [(0, None), (1, None), (2, Some([1, 2, 3]))] {
         let adopted = written_of(&mut adopter, image, at, background, None).unwrap();
         let encoded = written_of(&mut own, image, at, background, Some(&pixels)).unwrap();
@@ -308,7 +308,7 @@ fn rows_that_were_adopted_weigh_what_they_would_encoded_in_the_frame() {
     assert_eq!(adopter.kept(), 3);
     assert_eq!(adopter.slices.weight(), weight);
     let mut own = xterm();
-    let pixels = || Ok(Rc::new(picture.clone()));
+    let pixels = |_: Identity| Ok(Rc::new(picture.clone()));
     for (at, background) in [(0, None), (1, None), (2, Some([1, 2, 3]))] {
         written_of(&mut own, id_of(&picture), at, background, Some(&pixels)).unwrap();
     }
@@ -369,7 +369,7 @@ fn the_first_frames_of_a_long_animation_stay_pinned_and_the_rest_are_encoded_in_
     assert_eq!(sixel.slices.pinned(), weights[..6].iter().sum::<usize>());
     // Other rows are written meanwhile, more than the cache holds.
     let other = frame(100);
-    let others = || Ok(Rc::new(other.clone()));
+    let others = |_: Identity| Ok(Rc::new(other.clone()));
     for n in 0..80 {
         for at in 0..2 {
             written_of(&mut sixel, Identity::new(1000 + n), at, None, Some(&others)).unwrap();
@@ -379,7 +379,7 @@ fn the_first_frames_of_a_long_animation_stay_pinned_and_the_rest_are_encoded_in_
     for round in 0..2 {
         for (n, picture) in frames.iter().enumerate() {
             let before = asked.get();
-            let pixels = || {
+            let pixels = |_: Identity| {
                 asked.set(asked.get() + 1);
                 Ok(Rc::new(picture.clone()))
             };
@@ -440,7 +440,7 @@ fn the_page_s_stills_find_room_beside_a_full_pin_budget() {
     // as long as it is among the last ones.
     let still = frame(200);
     let asked = Cell::new(0);
-    let pixels = || {
+    let pixels = |_: Identity| {
         asked.set(asked.get() + 1);
         Ok(Rc::new(still.clone()))
     };
