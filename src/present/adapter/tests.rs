@@ -1170,7 +1170,7 @@ fn a_still_image_must_arrive_and_a_frame_of_a_stream_may_be_dropped() {
     }
     assert_eq!(
         blocks.traffic,
-        [Traffic::Still, Traffic::Stream, Traffic::Stream]
+        [Traffic::Still, Traffic::Frame, Traffic::Frame]
     );
     // Held: the image and the root of a stream arrive; only the frames
     // after the root may be dropped.
@@ -1204,7 +1204,7 @@ fn a_still_image_must_arrive_and_a_frame_of_a_stream_may_be_dropped() {
         [
             Traffic::Still,
             Traffic::Still,
-            Traffic::Stream,
+            Traffic::Frame,
             Traffic::Still
         ]
     );

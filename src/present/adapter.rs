@@ -235,7 +235,7 @@ pub enum Traffic {
     Still,
     /// A frame of a stream, after its root: it may be dropped for a newer
     /// frame that is ready, as the next frame replaces it.
-    Stream,
+    Frame,
 }
 
 /// What an adapter sends by, which the encoder and the writer read: its
@@ -376,7 +376,7 @@ impl Row<'_> {
     /// image.
     pub fn traffic(&self) -> Traffic {
         match self.frame {
-            Some(_) => Traffic::Stream,
+            Some(_) => Traffic::Frame,
             None => Traffic::Still,
         }
     }
@@ -468,7 +468,7 @@ impl Kind {
     /// image, the root of an animation and a bare image must arrive.
     pub fn traffic(&self) -> Traffic {
         match self {
-            Kind::Frame { .. } => Traffic::Stream,
+            Kind::Frame { .. } => Traffic::Frame,
             Kind::Image(_) | Kind::Animated { .. } | Kind::Bare => Traffic::Still,
         }
     }
