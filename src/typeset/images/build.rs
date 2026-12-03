@@ -83,7 +83,7 @@ impl FramesJob {
         }
     }
 
-    /// This job, starting at frame `from`.
+    /// This job, starting at frame `first`.
     pub fn starting_at(mut self, first: usize) -> Self {
         match &mut self {
             FramesJob::Image { from, .. } | FramesJob::Part { from, .. } => *from = first,
