@@ -471,6 +471,14 @@ fn a_sixel_terminal_that_a_fact_names_as_first_frame_only_plays_nothing() {
 }
 
 #[test]
+fn xterm_shows_the_first_frame_only_as_its_redraw_loses_the_pictures_of_the_page() {
+    assert_eq!(
+        playback(&Graphics::sixel(), Some("XTerm(407)"), &Carrier::none()),
+        Playback::None
+    );
+}
+
+#[test]
 fn kitty_behind_tmux_plays_animations_itself() {
     let answers = (BEHIND_TMUX, "kitty(0.47.1)|on");
     let (_, _, found) =

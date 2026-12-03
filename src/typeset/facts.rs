@@ -28,7 +28,8 @@ pub enum Fact {
     /// the terminal takes them from the placeholder on its left.
     PositionFromTheLeft,
     /// The terminal shows only the first frame of an animated image, so
-    /// kiri sends it the frames one after the other.
+    /// kiri sends it the frames one after the other; on sixel, where kiri
+    /// redraws every frame anyway, it shows the first frame only.
     FirstFrameOnly,
     /// The terminal scrolls its screen right for a shifted frame.
     ScrollsRight,
@@ -138,9 +139,12 @@ const TABLE: &[Entry] = &[
     },
     Entry {
         fact: Fact::FirstFrameOnly,
-        terminals: &[Named::any("ghostty")],
+        terminals: &[Named::any("ghostty"), Named::any("XTerm(")],
         why: "Ghostty 1.1.3 shows the first frame of an animated image and says nothing \
-              about it, where kitty plays the animation itself.",
+              about it, where kitty plays the animation itself; xterm (407, sixel) plays \
+              a redrawn animation but, once its window is drawn again, shows only 16 \
+              graphics, so the pictures of the page were gone after an animation had \
+              played.",
     },
     Entry {
         fact: Fact::ScrollsRight,
@@ -291,7 +295,10 @@ mod tests {
     fn what_recorded_answers_of_xterm_and_tmux_hold() {
         let xterm = named(XTERM_407);
         assert_eq!(xterm, "XTerm(407)");
-        assert_eq!(facts(Some(&xterm)), [Fact::ScrollsRight]);
+        assert_eq!(
+            facts(Some(&xterm)),
+            [Fact::FirstFrameOnly, Fact::ScrollsRight]
+        );
         let tmux = named(TMUX_3_8);
         assert_eq!(tmux, "tmux 3.8");
         assert_eq!(
