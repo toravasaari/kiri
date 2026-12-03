@@ -137,6 +137,19 @@ impl Sixel {
     pub(crate) fn kept(&self) -> usize {
         self.slices.len()
     }
+
+    /// How many bytes of slices are pinned.
+    #[cfg(test)]
+    pub(crate) fn pinned(&self) -> usize {
+        self.slices.pinned()
+    }
+
+    /// How many pictures were made ready for slicing, which only a row that
+    /// is encoded here needs.
+    #[cfg(test)]
+    pub(crate) fn encoded_pictures(&self) -> usize {
+        self.prepared.len()
+    }
 }
 
 impl Adapter for Sixel {

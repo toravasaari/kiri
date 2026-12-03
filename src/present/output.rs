@@ -261,10 +261,30 @@ impl<'a> Writer<'a> {
         picture: crate::typeset::images::ImageKey,
         signature: crate::typeset::images::build::Signature,
         at: usize,
-        frames: Vec<image::RgbaImage>,
+        (frames, slices): (Vec<image::RgbaImage>, Vec<crate::present::adapter::Slices>),
     ) {
-        self.encoder
-            .append_frames(placement, picture, signature, at, frames);
+        let key = picture.clone();
+        if self
+            .encoder
+            .append_frames(placement, picture, signature, at, frames)
+        {
+            self.encoder.adopt_slices(&key, slices);
+        }
+    }
+
+    /// What prepares the frames of the places that `jobs` build, off the
+    /// loop, for the adapter that has something to make ahead.
+    pub fn preparing(
+        &self,
+        jobs: &[(
+            crate::typeset::images::size::Placement,
+            crate::typeset::images::build::FramesJob,
+        )],
+    ) -> std::collections::HashMap<
+        crate::typeset::images::size::Placement,
+        std::sync::Arc<dyn crate::present::adapter::Prepare>,
+    > {
+        self.encoder.preparing(jobs, self.caps)
     }
 
     /// Tells where each animation is in its life, which decides what is

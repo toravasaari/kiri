@@ -418,3 +418,39 @@ fn what_was_unpinned_goes_when_the_cache_is_full_and_the_pins_can_be_given_again
     sixel.pin(&ids);
     assert_eq!(sixel.slices.pinned(), weight);
 }
+
+#[test]
+fn the_page_s_stills_find_room_beside_a_full_pin_budget() {
+    let frames: Vec<RgbaImage> = (0..40).map(frame).collect();
+    let weights: Vec<usize> = (frames.iter())
+        .map(|picture| prepared_ahead(&xterm(), picture).weight())
+        .collect();
+    // A cache of about ten frames, with as many frames as the pins take
+    // (half of it) adopted and pinned, and a good many more that are over.
+    let budget = 10 * weights.iter().sum::<usize>() / frames.len();
+    let mut sixel = small(budget);
+    let ahead: Vec<Slices> = frames.iter().map(|f| prepared_ahead(&sixel, f)).collect();
+    sixel.adopt(ahead, true);
+    let pinned = sixel.slices.pinned();
+    assert!(
+        pinned > budget / 2 - weights[0] * 2 && pinned <= budget / 2,
+        "{pinned}"
+    );
+    // Stills are written, more than the room left, and each is found again
+    // as long as it is among the last ones.
+    let still = frame(200);
+    let asked = Cell::new(0);
+    let pixels = || {
+        asked.set(asked.get() + 1);
+        Ok(Rc::new(still.clone()))
+    };
+    for n in 0..60 {
+        written_of(&mut sixel, Identity::new(500 + n), 0, None, Some(&pixels)).unwrap();
+    }
+    assert_eq!(sixel.slices.pinned(), pinned, "the pins stayed");
+    assert!(sixel.slices.weight() <= budget);
+    let before = asked.get();
+    written_of(&mut sixel, Identity::new(559), 0, None, Some(&pixels)).unwrap();
+    written_of(&mut sixel, Identity::new(558), 0, None, Some(&pixels)).unwrap();
+    assert_eq!(asked.get(), before, "the last stills were found");
+}
