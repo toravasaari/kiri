@@ -165,14 +165,22 @@ impl Decoder {
     /// off the oldest, a lost report's time would go with the next report
     /// read, and the count would never heal.
     pub fn owe_report(&mut self, now: Instant) {
-        while (self.owed.front()).is_some_and(|asked| now.duration_since(*asked) > LOST) {
-            self.owed.pop_front();
-        }
+        self.forget_lost(now);
         self.owed.push_back(now);
     }
 
-    /// How many cursor position reports are owed and not yet read.
-    pub fn owed(&self) -> usize {
+    /// Takes the reports owed for longer than [`LOST`] at `now` to be lost:
+    /// the one place that says when a report is.
+    fn forget_lost(&mut self, now: Instant) {
+        while (self.owed.front()).is_some_and(|asked| now.duration_since(*asked) > LOST) {
+            self.owed.pop_front();
+        }
+    }
+
+    /// How many cursor position reports are owed and not yet read at `now`:
+    /// those that were asked for longer than [`LOST`] ago are not.
+    pub fn owed_at(&mut self, now: Instant) -> usize {
+        self.forget_lost(now);
         self.owed.len()
     }
 

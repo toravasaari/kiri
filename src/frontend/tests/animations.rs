@@ -375,6 +375,20 @@ fn every_answer_owed_is_read_before_the_pager_quits() {
     );
 }
 
+#[test]
+fn a_quit_does_not_wait_for_an_answer_lost_long_before() {
+    // The answer to the second frame is lost; the play is over by 2 s, and
+    // `q` comes at 8 s, after the lost answer is taken to be lost: nothing
+    // is owed, and the pager leaves at once.
+    let ran = paced(8000, |sim| sim.loses_answer(1));
+    assert_eq!(ran.answers_left, 0);
+    assert!(
+        ran.elapsed <= Duration::from_millis(8100),
+        "{:?}",
+        ran.elapsed
+    );
+}
+
 /// The ten frames in reading mode on sixel, the picture in the page started
 /// at 1 s, with Tab and `p`, the pager quitting at 3 s.
 fn read_on_sixel() -> crate::frontend::sim::Ran {

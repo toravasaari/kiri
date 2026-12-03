@@ -421,7 +421,7 @@ fn a_cursor_report_is_one_only_while_one_is_owed() {
     );
     decoder.owe_report(Instant::now());
     decoder.owe_report(Instant::now());
-    assert_eq!(decoder.owed(), 2);
+    assert_eq!(decoder.owed_at(Instant::now()), 2);
     // Owed, a report for row 1 is the report and not F3 with a modifier,
     // and each tells how many are still owed after it. The third is not
     // owed.
@@ -434,7 +434,7 @@ fn a_cursor_report_is_one_only_while_one_is_owed() {
             Key::Other,
         ]
     );
-    assert_eq!(decoder.owed(), 0);
+    assert_eq!(decoder.owed_at(Instant::now()), 0);
 }
 
 #[test]
@@ -459,7 +459,18 @@ fn f3_and_other_sequences_ending_in_r_are_no_report_even_when_one_is_owed() {
         decoder.keys(b"\x1bOR\x1b[R\x1b[1R\x1b[1;2;3R\x1b[;R"),
         [Key::Other; 5]
     );
-    assert_eq!(decoder.owed(), 1);
+    assert_eq!(decoder.owed_at(Instant::now()), 1);
+}
+
+#[test]
+fn a_report_owed_is_forgotten_when_asked_after_lost_with_no_query_between() {
+    let start = Instant::now();
+    let mut decoder = Decoder::default();
+    decoder.owe_report(start);
+    decoder.owe_report(start + Duration::from_secs(4));
+    assert_eq!(decoder.owed_at(start + LOST), 2);
+    assert_eq!(decoder.owed_at(start + LOST + Duration::from_millis(1)), 1);
+    assert_eq!(decoder.owed_at(start + Duration::from_secs(10)), 0);
 }
 
 #[test]
@@ -471,10 +482,10 @@ fn a_report_owed_longer_than_lost_is_forgotten() {
     // `LOST` to the dot.
     decoder.owe_report(start + Duration::from_secs(1));
     decoder.owe_report(start + LOST);
-    assert_eq!(decoder.owed(), 3);
+    assert_eq!(decoder.owed_at(start + LOST), 3);
     // Later than that the first report is lost: no longer owed.
     decoder.owe_report(start + LOST + Duration::from_millis(1));
-    assert_eq!(decoder.owed(), 3);
+    assert_eq!(decoder.owed_at(start + LOST + Duration::from_millis(1)), 3);
     // Out of what is left, the reports come in order; the last of them is
     // the answer to the query asked last.
     assert_eq!(
