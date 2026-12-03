@@ -887,8 +887,10 @@ redraw, so Ghostty behind tmux plays nothing, while kitty behind tmux plays its
 own (`Playback::Terminal`). That tmux row is not measured for every tmux: a
 Ghostty test found tmux 3.8 clean and tmux 3.6 half-drawn, so the row stands
 for every tmux until a plan changes it.
-`FirstFrameOnly` names Ghostty and `DropsRedrawnFrames` names tmux. Outside
-tmux, Ghostty's frames are redrawn by kiri in the pager (`Playback::Redraw`).
+`FirstFrameOnly` names Ghostty and xterm, and `DropsRedrawnFrames` names tmux.
+Outside tmux, Ghostty's frames are redrawn by kiri in the pager
+(`Playback::Redraw`); xterm shows the first frame only, as after a played
+animation its own redraw lost the page's pictures.
 The field is `None` wherever no image is drawn, and `profile` sets it so.
 
 **The carrier** is what sits between kiri and the terminal, a `Carrier` in

@@ -7,8 +7,9 @@ the end. A theme of your own, from `~/.config/kiri/theme.toml`,
 `KIRI_THEME` or the [configuration file](../docs/config.md), changes what
 you see, and other terminals show less. In xterm, start it with
 `xterm -ti vt340` to turn on sixel; an animation shows its first frame
-there, as xterm keeps only 16 sixel pictures when it draws its window again
-and a playing animation would push the page's pictures out of them.
+there: after a played animation, xterm's own redraw of its window lost the
+page's pictures. The cause is taken to be the 16 sixel pictures xterm keeps;
+that was inferred from the loss, not counted.
 
 Plain `kiri` shows reading mode in a terminal that draws images. The
 commands here give `--no-reading`, the text layout this document describes;
