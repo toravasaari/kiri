@@ -13,6 +13,11 @@ kiri stays at 0.x until its command line settles.
 - `kiri --doctor` shows the adapter that sends the images and what carries
   them, such as tmux.
 
+### Changed
+
+- Animations that kiri plays itself, in Ghostty and on sixel terminals,
+  start as soon as their first frame is built, not when all are.
+
 ## [0.3.3] - 2026-12-02
 
 ### Added
