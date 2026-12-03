@@ -505,3 +505,52 @@ fn a_frame_whose_slices_were_evicted_is_drawn_right() {
     assert_ne!(encoded_in_the_frame(&encoder), 0, "encoded in the frame");
     assert_ne!(kept(&encoder), 0);
 }
+
+/// `written` for the first row of `placement` on a kitty terminal where
+/// `playback` plays the animations: the rows an encoder noted.
+fn noted_on_kitty(playback: Playback) -> usize {
+    let (images, placement) = red("r.png");
+    let caps = Capabilities {
+        cell_pixels: Some((10, 20)),
+        playback,
+        ..Capabilities::kitty(80)
+    };
+    let mut encoder = Encoder::with(Sending::default(), &caps);
+    let id = encoder
+        .id(&placement, &images, &caps, &mut Vec::new())
+        .unwrap();
+    let row = Row {
+        image: id,
+        placement: &placement,
+        images: &images,
+        row: 0,
+        columns: 0..2,
+        frame: None,
+        background: None,
+        links: &[],
+        inset: None,
+        whole: false,
+        last: false,
+        cell: cell_size(&caps),
+        pixels: None,
+    };
+    encoder.write_row(row, &caps, &mut Vec::new()).unwrap();
+    encoder.written.values().map(|rows| rows.len()).sum()
+}
+
+#[test]
+fn a_terminal_that_holds_its_images_has_no_rows_noted_for_a_preparation() {
+    // Ghostty redraws, and nothing prepares there.
+    for playback in [Playback::None, Playback::Terminal, Playback::Redraw] {
+        assert_eq!(noted_on_kitty(playback), 0, "{playback:?}");
+    }
+}
+
+#[test]
+fn a_sixel_terminal_that_redraws_has_its_rows_noted_for_a_preparation() {
+    let (images, placement) = red("r.png");
+    let (mut encoder, mut caps) = on_sixel();
+    caps.playback = Playback::Redraw;
+    written(&mut encoder, &placement, &images, &caps);
+    assert_eq!(encoder.written[&placement].len(), 1);
+}

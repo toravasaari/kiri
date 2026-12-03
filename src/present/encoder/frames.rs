@@ -223,14 +223,13 @@ impl Encoder {
         job: FramesJob,
         caps: &Capabilities,
     ) -> FramesJob {
+        if caps.playback != Playback::Redraw {
+            return job.starting_at(0);
+        }
         let key = (placement.clone(), picture.clone());
         let same = self.built_from.get(&key) == Some(&job.signature());
-        match (
-            caps.playback == Playback::Redraw,
-            same,
-            self.built.get(&key),
-        ) {
-            (true, true, Some(built)) => job.starting_at(built.len()),
+        match (same, self.built.get(&key)) {
+            (true, Some(built)) => job.starting_at(built.len()),
             _ => job.starting_at(0),
         }
     }

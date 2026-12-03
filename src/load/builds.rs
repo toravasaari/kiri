@@ -166,7 +166,12 @@ impl Builds {
         let places: Vec<Made> = (jobs.iter())
             .map(|(place, job)| Made {
                 place: place.clone(),
-                signature: job.signature(),
+                // Only what comes a piece at a time is added to frames there
+                // are, and so compared; hashing a part's base costs.
+                signature: match delivery {
+                    Delivery::Pieces => job.signature(),
+                    Delivery::Whole => Signature::unsigned(),
+                },
                 count: job.from(),
                 whole: false,
                 frames: Vec::new(),

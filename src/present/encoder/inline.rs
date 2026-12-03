@@ -303,7 +303,8 @@ impl Encoder {
         mut out: &mut impl Write,
     ) -> io::Result<()> {
         let (image, placement, images) = (row.image, row.placement, row.images);
-        if caps.playback == Playback::Redraw {
+        // Only an adapter that draws pixels itself prepares frames ahead.
+        if caps.playback == Playback::Redraw && !self.adapter.holds_images() {
             self.note_row(&row);
         }
         let Self {
@@ -352,17 +353,14 @@ impl Encoder {
     /// Notes the columns and the colour `row` is written with, which the
     /// adapter prepares the frames' rows with. For a part of a page, whose
     /// picture's frames are an inset, only the colour under the cells is
-    /// noted, and only where the adapter draws pixels itself: the inset's
-    /// rows are the picture's own.
+    /// noted: the inset's rows are the picture's own.
     fn note_row(&mut self, row: &Row<'_>) {
         if matches!(row.placement.key, ImageKey::Page { .. }) {
-            if !self.adapter.holds_images() {
-                match self.part_backgrounds.get_mut(row.placement) {
-                    Some(noted) => *noted = row.background,
-                    None => {
-                        let at = row.placement.clone();
-                        self.part_backgrounds.insert(at, row.background);
-                    }
+            match self.part_backgrounds.get_mut(row.placement) {
+                Some(noted) => *noted = row.background,
+                None => {
+                    let at = row.placement.clone();
+                    self.part_backgrounds.insert(at, row.background);
                 }
             }
             return;
