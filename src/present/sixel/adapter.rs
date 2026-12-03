@@ -18,7 +18,7 @@ use std::ops::Range;
 use std::rc::Rc;
 
 use crate::present::adapter::{Adapter, Drawing, Facts, FrameSignal, Identity, Model, Row};
-use crate::present::sixel::{Link, Lru, Options, Prepared, Rgb, Tile, tiles, write_cells};
+use crate::present::sixel::{Link, Lru, Options, Prepared, Rgb, Tile, slice_row, write_cells};
 use crate::typeset::caps::SixelGraphics;
 use crate::typeset::reading::engine::RowLink;
 
@@ -83,17 +83,7 @@ impl Sixel {
             background,
         };
         let prepared = self.prepared(row, options)?;
-        let (width, height) = (u32::from(row.cell.0), u32::from(row.cell.1));
-        let left = u32::from(columns.start) * width;
-        let across = u32::from(columns.end.saturating_sub(columns.start)) * width;
-        let top = u32::from(row.row) * height;
-        let tiles: Vec<Tile> = tiles(across, width, u32::from(self.max_width))
-            .into_iter()
-            .map(|(x, w)| Tile {
-                offset: (x / width) as u16,
-                bytes: prepared.slice(left + x, top, w, height),
-            })
-            .collect();
+        let tiles = slice_row(&prepared, row.cell, row.row, columns, self.max_width);
         let weight = tiles.iter().map(|tile| tile.bytes.len() + 16).sum();
         Ok(self.slices.put(key, tiles, weight))
     }
