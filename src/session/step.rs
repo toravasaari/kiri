@@ -746,6 +746,8 @@ fn report(pager: &mut Pager, key: Key, effects: &mut Vec<Effect>) -> bool {
         // The last answer of the read is the cells now; the keys after it
         // still count.
         Key::CellSize(width, height) => pager.state.cell = Some((width, height)),
+        // The answer to a query for the cursor's position.
+        Key::CursorReport { .. } => {}
         // tmux dropped it: its placeholders are on the screen.
         Key::Checked(id, false) => {
             effects.push(Effect::Answered(id, false));

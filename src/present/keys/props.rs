@@ -58,7 +58,7 @@ fn spans(input: &[u8]) -> Vec<usize> {
     let mut rest = input;
     let mut lengths = Vec::new();
     while !rest.is_empty() {
-        let (_, length) = key(rest).unwrap_or_else(|| cut_off(rest));
+        let (_, length) = key(rest, false).unwrap_or_else(|| cut_off(rest));
         lengths.push(length);
         rest = &rest[length..];
     }

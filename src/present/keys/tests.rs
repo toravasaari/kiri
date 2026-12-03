@@ -408,3 +408,55 @@ fn a_cut_off_sequence_without_a_rest_is_taken_as_it_is() {
 fn invalid_utf_8_is_skipped() {
     assert_eq!(decode(b"\xffj"), [Key::Other, Key::Char('j')]);
 }
+
+#[test]
+fn a_cursor_report_is_one_only_while_one_is_owed() {
+    let mut decoder = Decoder::default();
+    // None owed: Shift+F3, `CSI 1;2 R`, and a report that nobody asked
+    // for are other sequences.
+    assert_eq!(
+        decoder.keys(b"\x1b[1;2R\x1b[12;1R"),
+        [Key::Other, Key::Other]
+    );
+    decoder.owe_report();
+    decoder.owe_report();
+    assert_eq!(decoder.owed(), 2);
+    // Owed, a report for row 1 is the report and not F3 with a modifier,
+    // and each tells how many are still owed after it. The third is not
+    // owed.
+    assert_eq!(
+        decoder.keys(b"\x1b[1;2Rj\x1b[12;40R\x1b[1;2R"),
+        [
+            Key::CursorReport { owed: 1 },
+            Key::Char('j'),
+            Key::CursorReport { owed: 0 },
+            Key::Other,
+        ]
+    );
+    assert_eq!(decoder.owed(), 0);
+}
+
+#[test]
+fn a_cursor_report_cut_by_a_read_is_one_report() {
+    let report = b"\x1b[24;80R";
+    for cut in 0..=report.len() {
+        let mut decoder = Decoder::default();
+        decoder.owe_report();
+        let mut keys = decoder.keys(&report[..cut]);
+        keys.extend(decoder.keys(&report[cut..]));
+        assert_eq!(keys, [Key::CursorReport { owed: 0 }], "cut at {cut}");
+    }
+}
+
+#[test]
+fn f3_and_other_sequences_ending_in_r_are_no_report_even_when_one_is_owed() {
+    let mut decoder = Decoder::default();
+    decoder.owe_report();
+    // F3 as SS3, `CSI R` with no parameters, and a report with a missing
+    // or a third number.
+    assert_eq!(
+        decoder.keys(b"\x1bOR\x1b[R\x1b[1R\x1b[1;2;3R\x1b[;R"),
+        [Key::Other; 5]
+    );
+    assert_eq!(decoder.owed(), 1);
+}

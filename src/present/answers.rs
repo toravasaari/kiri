@@ -8,6 +8,11 @@ use crate::typeset::facts::{self, Fact};
 /// `ESC ] 4 ; index ; rgb:…`.
 pub(crate) const PALETTE_ANSWER: &str = "\x1b]4;";
 
+/// Asks for the cursor's position, DSR 6: the terminal answers with a
+/// cursor position report, `ESC [ row ; column R`, once it has handled
+/// what came before the query.
+pub(crate) const CURSOR_POSITION: &str = "\x1b[6n";
+
 /// Start of the answer to `probe::VERSION`:
 /// `ESC P > | name(version) ST`.
 const VERSION_ANSWER: &str = "\x1bP>|";
@@ -165,13 +170,18 @@ fn device_attribute_answers(text: &str) -> Vec<&str> {
 /// Columns from cursor position reports: `ESC [ row ; column R`.
 fn cursor_columns(text: &str) -> Vec<u32> {
     text.split("\x1b[")
-        .filter_map(|part| {
-            let report = &part[..part.find('R')?];
-            let (row, column) = report.split_once(';')?;
-            row.parse::<u32>().ok()?;
-            column.parse().ok()
-        })
+        .filter_map(|part| cursor_report(&part[..part.find('R')?]))
+        .map(|(_, column)| column)
         .collect()
+}
+
+/// The row and the column of a cursor position report, the answer to
+/// [`CURSOR_POSITION`], from its parameters: `row;column` of
+/// `ESC [ row ; column R`. The probe reads them, and so does the key
+/// reader, for the reports it is owed.
+pub(crate) fn cursor_report(parameters: &str) -> Option<(u32, u32)> {
+    let (row, column) = parameters.split_once(';')?;
+    Some((row.parse().ok()?, column.parse().ok()?))
 }
 
 /// The channels of `rgb:RRRR/GGGG/BBBB` at the start of `text`, with
