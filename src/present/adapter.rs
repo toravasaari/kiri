@@ -26,6 +26,12 @@
 //! are near the view and the tries of a check are its decisions. The
 //! contract carries what it does to the terminal.
 //!
+//! Two things are named for what is built later, and nothing routes them.
+//! [`FrameSignal`] says how an adapter knows a frame is on the screen (kitty:
+//! the answer to a check; sixel: nothing for now), and [`Traffic`] tells a
+//! still image, which must arrive in order, from a frame of a stream, which
+//! may be dropped for a newer one.
+//!
 //! The contract's identity, [`Identity`], is the content's identity: the id
 //! kiri makes of an image's content and the size it is shown at. Kitty's
 //! wire encoding of it, the placeholder's colour and diacritic, stays in
@@ -200,6 +206,10 @@ pub enum Model {
 
 /// How an adapter knows that a frame of an animation is on the screen, so
 /// that the next may be sent: the pacing of a stream rests on it.
+///
+/// Today kitty's adapter says [`FrameSignal::Answer`] and sixel's says
+/// [`FrameSignal::Nothing`]. Nothing reads the signal yet: kitty's terminal
+/// plays its animations itself, and redraws keep their timer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FrameSignal {
     /// The protocol answers: the terminal says it drew the frame (kitty's
@@ -210,6 +220,22 @@ pub enum FrameSignal {
     CursorQuery,
     /// Nothing: the adapter cannot know.
     Nothing,
+}
+
+/// The two kinds of traffic to a terminal, which the contract tells apart so
+/// that whoever sends may treat them differently.
+///
+/// Nothing routes them yet: the encoder sends everything, in order, and drops
+/// no frame. The names are here for what is built on them, such as pacing a
+/// sixel animation by [`FrameSignal`] and dropping the frames that fall behind.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Traffic {
+    /// A still image, or the root of a stream: it must arrive, and in the
+    /// order it was sent, or the cells show the wrong picture or none.
+    Still,
+    /// A frame of a stream, after its root: it may be dropped for a newer
+    /// frame that is ready, as the next frame replaces it.
+    Stream,
 }
 
 /// What an adapter sends by, which the encoder and the writer read: its
@@ -344,6 +370,18 @@ pub struct Row<'a> {
     pub pixels: Option<&'a dyn Fn() -> io::Result<Rc<RgbaImage>>>,
 }
 
+impl Row<'_> {
+    /// The kind of traffic the row is: a row of frame k of a stream that
+    /// kiri plays by writing rows again is a stream, any other row a still
+    /// image.
+    pub fn traffic(&self) -> Traffic {
+        match self.frame {
+            Some(_) => Traffic::Stream,
+            None => Traffic::Still,
+        }
+    }
+}
+
 impl std::fmt::Debug for Row<'_> {
     /// Every field but the pixels, which are made only when asked for.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -423,6 +461,17 @@ pub enum Kind {
     Frame { gap: Duration, last: bool },
     /// The pixels alone, to be placed by [`Held::place`].
     Bare,
+}
+
+impl Kind {
+    /// The kind of traffic the send is: a [`Kind::Frame`] is a stream; an
+    /// image, the root of an animation and a bare image must arrive.
+    pub fn traffic(&self) -> Traffic {
+        match self {
+            Kind::Frame { .. } => Traffic::Stream,
+            Kind::Image(_) | Kind::Animated { .. } | Kind::Bare => Traffic::Still,
+        }
+    }
 }
 
 /// What the terminal is to be sent: the pixels of an image, or of a frame.

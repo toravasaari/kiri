@@ -990,7 +990,10 @@ to the presenter: kitty's adapter,
 bands and the shade, and sends, deletes and checks the images with the
 sequences of `src/present/kitty/graphics.rs`; sixel's adapter,
 `src/present/sixel/adapter.rs`, holds nothing and writes each row's sixels
-over blank cells with `src/present/sixel/row.rs`.
+over blank cells with `src/present/sixel/row.rs`. The contract names how an
+adapter knows a frame is drawn (`FrameSignal`: kitty's answer, nothing for
+sixel) and tells a still image from a frame of a stream (`Traffic`); nothing
+drops frames yet.
 Underline styles began in kitty but are now common; kiri uses them only
 when the probe finds kitty's protocols or `--mode kitty` asks for them.
 

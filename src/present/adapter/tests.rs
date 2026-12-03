@@ -58,6 +58,8 @@ fn row_call(row: &Row<'_>) -> Call {
 #[derive(Default)]
 struct Blocks {
     log: Vec<Call>,
+    /// The kind of traffic of each row written.
+    traffic: Vec<Traffic>,
 }
 
 impl Adapter for Blocks {
@@ -80,6 +82,7 @@ impl Adapter for Blocks {
     /// of the top left pixel of the cell where the row offers the pixels.
     fn write_row(&mut self, row: &Row<'_>, out: &mut dyn Write) -> io::Result<()> {
         self.log.push(row_call(row));
+        self.traffic.push(row.traffic());
         if let Some([red, green, blue]) = row.background {
             write!(out, "\x1b[48;2;{red};{green};{blue}m")?;
         }
@@ -117,6 +120,8 @@ impl Recorded for Blocks {
 #[derive(Default)]
 struct Stored {
     log: Vec<Call>,
+    /// The kind of traffic of each image or frame sent.
+    traffic: Vec<Traffic>,
 }
 
 impl Adapter for Stored {
@@ -158,6 +163,7 @@ impl Adapter for Stored {
 impl Held for Stored {
     fn send(&mut self, image: &Outgoing<'_>, out: &mut dyn Write) -> io::Result<()> {
         self.log.push(Call::Send(image.image, image.kind));
+        self.traffic.push(image.kind.traffic());
         write!(out, "send {}", image.image.value())
     }
 
@@ -1134,4 +1140,78 @@ fn a_row_carries_the_colour_behind_its_picture_as_rgb() {
     let mut out = Vec::new();
     Blocks::default().write_row(&row, &mut out).unwrap();
     assert_eq!(String::from_utf8(out).unwrap(), "\x1b[48;2;1;2;3m▀▀");
+}
+
+#[test]
+fn a_still_image_must_arrive_and_a_frame_of_a_stream_may_be_dropped() {
+    let fern = placement("fern", 4, 2, Shows::Image);
+    let images = Images::new();
+    let image = identity_of(&fern);
+    let mut out = Vec::new();
+    // Inline: a row of a still image, then rows of frames of a stream.
+    let mut blocks = Blocks::default();
+    for frame in [None, Some(0), Some(1)] {
+        let row = Row {
+            image,
+            placement: &fern,
+            images: &images,
+            row: 0,
+            columns: 0..4,
+            frame,
+            background: None,
+            links: &[],
+            inset: None,
+            whole: false,
+            last: false,
+            cell: (10, 20),
+            pixels: None,
+        };
+        blocks.write_row(&row, &mut out).unwrap();
+    }
+    assert_eq!(
+        blocks.traffic,
+        [Traffic::Still, Traffic::Stream, Traffic::Stream]
+    );
+    // Held: the image and the root of a stream arrive; only the frames
+    // after the root may be dropped.
+    let cells = Cells {
+        columns: 4,
+        rows: 2,
+    };
+    let gap = Duration::from_millis(80);
+    let kinds = [
+        Kind::Image(cells),
+        Kind::Animated {
+            cells,
+            first_gap: gap,
+        },
+        Kind::Frame { gap, last: false },
+        Kind::Bare,
+    ];
+    let pixels = RgbaImage::new(40, 40);
+    let mut stored = Stored::default();
+    for kind in kinds {
+        let outgoing = Outgoing {
+            image,
+            pixels: &pixels,
+            kind,
+            effort: Effort::new(1),
+        };
+        stored.held().unwrap().send(&outgoing, &mut out).unwrap();
+    }
+    assert_eq!(
+        stored.traffic,
+        [
+            Traffic::Still,
+            Traffic::Still,
+            Traffic::Stream,
+            Traffic::Still
+        ]
+    );
+}
+
+#[test]
+fn each_adapter_names_how_it_knows_a_frame_is_drawn() {
+    assert_eq!(Blocks::default().frame_signal(), FrameSignal::Nothing);
+    assert_eq!(Stored::default().frame_signal(), FrameSignal::Answer);
 }
