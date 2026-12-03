@@ -793,24 +793,23 @@ impl Writer<'_> {
         }
     }
 
-    /// Sends the images `ids` again as their rows are next written, as
-    /// the terminal may have lost them.
-    pub fn lost_some(&mut self, ids: &[Identity]) {
-        if self.holds_images() {
-            self.encoder.lost_some(ids);
-        }
+    /// Sends the images tmux may have dropped while the pane was hidden
+    /// again as their rows are next written: whether there were any.
+    pub fn lost_away(&mut self) -> bool {
+        self.encoder.lost_away()
     }
 
     /// Asks kitty whether it holds the images sent through tmux since the
     /// last check, as tmux drops output for a client that cannot keep
-    /// up; it answers each as the adapter's `read_answer` reads. Returns
-    /// the images asked about; none without tmux.
-    pub fn check(&mut self, out: &mut impl Write) -> io::Result<Vec<Identity>> {
+    /// up; it answers each as the adapter's `read_answer` reads, and the
+    /// encoder waits for the answers. None without tmux.
+    pub fn check(&mut self, out: &mut impl Write) -> io::Result<()> {
         let sent = self.encoder.take_sent();
         for &(id, cells) in &sent {
             (self.encoder.held_part()?).check(id, cells, out)?;
         }
-        Ok(sent.into_iter().map(|(id, _)| id).collect())
+        self.encoder.awaiting(&sent);
+        Ok(())
     }
 
     /// Asks kitty whether it holds the images shown by the `lines` that are
@@ -837,15 +836,14 @@ impl Writer<'_> {
         (self.encoder).send_again(id, self.images, self.caps, out)
     }
 
-    /// Notes that kitty answered it holds image `id`: its tries to send it
-    /// again for being lost start anew.
-    pub fn held_by_terminal(&mut self, id: Identity) {
-        self.encoder.held_by_terminal(id);
-    }
-
-    /// Deletes the images that image `id` replaced, as kitty answered
-    /// the check of `id`.
-    pub fn answered(&mut self, id: Identity, out: &mut impl Write) -> io::Result<()> {
+    /// Takes kitty's answer to the check of image `id`, that it holds it
+    /// if `held`: one it holds starts its tries to send it again for being
+    /// lost anew, so that three failures in a row are the cap, and the
+    /// images that `id` replaced are deleted.
+    pub fn answered(&mut self, id: Identity, held: bool, out: &mut impl Write) -> io::Result<()> {
+        if held {
+            self.encoder.held_by_terminal(id);
+        }
         if !self.holds_images() {
             return Ok(());
         }

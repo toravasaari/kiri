@@ -950,6 +950,21 @@ fn the_pane_coming_back_sends_nothing_when_nothing_was_sent_meanwhile() {
 }
 
 #[test]
+fn the_pane_coming_back_writes_nothing_when_nothing_was_sent_while_it_was_away() {
+    // kitty confirmed the image before the pane went, and nothing was sent
+    // after: the read that brings the focus back is answered by no byte.
+    let held = checked(true);
+    let (document, mut inputs) = pictured([255, 0, 0, 255]);
+    inputs.caps.carrier = crate::typeset::caps::Carrier::tmux();
+    let mut terminal = Fake::new(60, 6, &[&held, b"\x1b[O", b"", b"\x1b[I"]);
+    let out = written(&document, inputs, &mut terminal, None);
+    let marks: Vec<usize> = terminal.marks.iter().map(|(at, _)| *at).collect();
+    // The fourth read gave the focus-in; the fifth is the quit.
+    assert_eq!(out[marks[3]..marks[4]], *"", "{out:?}");
+    assert_eq!(transmits(&out), 1, "{out:?}");
+}
+
+#[test]
 fn the_pane_coming_back_sends_again_what_kitty_had_not_confirmed_when_it_went() {
     // The image went out in the last frame before the focus-out, which
     // tmux may have cut: kitty had not said it held it.

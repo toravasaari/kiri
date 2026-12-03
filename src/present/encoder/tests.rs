@@ -1688,8 +1688,14 @@ fn through_tmux_a_replaced_still_kitty_never_answers_for_goes_with_a_new_layout_
     // A new layout that still shows the image.
     let keep: Then = |encoder, placement, caps| encoder.keep(&[embedding(placement)], caps);
     let lost: Then = |encoder, _, _| encoder.lost();
-    let lost_some: Then = |encoder, _, _| encoder.lost_some(&[]);
-    for (name, then) in [("keep", keep), ("lost", lost), ("lost_some", lost_some)] {
+    // The pane comes back after both were sent, before kitty confirmed
+    // them.
+    let lost_away: Then = |encoder, _, _| {
+        let sent = encoder.take_sent();
+        encoder.awaiting(&sent);
+        assert!(encoder.lost_away());
+    };
+    for (name, then) in [("keep", keep), ("lost", lost), ("lost_away", lost_away)] {
         let (mut images, placement) = red();
         let caps = through_tmux();
         let mut encoder = Encoder::new();

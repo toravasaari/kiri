@@ -1,13 +1,15 @@
 //! What the terminal holds of the images kiri sent it, kept from what kiri sends
 //! and from the terminal's answers.
 //!
-//! The answers it reads are `lost`, `lost_some` and the checks behind tmux. The
-//! `Ledger` records which image id each placement and frame was sent under, at
-//! which cells, whether it is checked and sent, the ids to delete, the ids sent
-//! through tmux that wait for a check, the stills replaced through tmux that wait
-//! for the check of the image that replaced them, the tries to send a lost image
-//! again, the bytes each image counts and when it was last asked for, which the
-//! budget reads, and the bands that tell an image is loading.
+//! The answers it reads are `lost`, the pane coming back (`lose_away`) and
+//! the checks behind tmux. The `Ledger` records which image id each
+//! placement and frame was sent under, at which cells, whether it is checked
+//! and sent, the ids to delete, the ids sent through tmux that wait for a
+//! check, those checked that kitty has not answered for, which are lost when
+//! tmux shows the pane again after hiding it, the stills replaced through tmux that wait for the check of the
+//! image that replaced them, the tries to send a lost image again, the bytes
+//! each image counts and when it was last asked for, which the budget reads,
+//! and the bands that tell an image is loading.
 //!
 //! This is kitty's bookkeeping: ids, placements and the cell sizes they
 //! were scaled for, which another image protocol may not share. It holds
@@ -82,6 +84,10 @@ pub(crate) struct Ledger {
     /// The images sent through tmux and the cells they were sent for,
     /// until [`Ledger::take_sent`] takes them to check that they came.
     sent: Vec<(Identity, Cells)>,
+    /// The images checked through tmux that kitty has not yet answered
+    /// for: the focus may go while they are being written, and tmux then
+    /// drops the rest of them without a word.
+    unconfirmed: Vec<Identity>,
     /// How many times each image has been sent again for being lost.
     again: HashMap<Identity, u8>,
     /// What the terminal holds for each id, as sent, and when it was last
@@ -239,8 +245,11 @@ impl Ledger {
     }
 
     /// kitty answered the check of `id`, so tmux has drawn its cells: the
-    /// images it replaced, which nothing shows, to delete now.
+    /// images it replaced, which nothing shows, to delete now. Whether it
+    /// holds `id` or not, `id` is no longer for the pane coming back to
+    /// send again: one it does not hold is sent again at once.
     pub(crate) fn answered(&mut self, id: Identity) -> Vec<Identity> {
+        self.unconfirmed.retain(|&unconfirmed| unconfirmed != id);
         let mut due = Vec::new();
         self.replaced.retain(|&(old, by)| {
             if by == id && !due.contains(&old) {
@@ -411,7 +420,7 @@ impl Ledger {
 
     /// The terminal may have lost the images `ids`; the images replaced
     /// go with the next frame, as with [`Ledger::lost`].
-    pub(crate) fn lost_some(&mut self, ids: &[Identity]) {
+    fn lost_some(&mut self, ids: &[Identity]) {
         self.release();
         let held = self.stills.values_mut().chain(self.frames.values_mut());
         for held in held.filter(|held| ids.contains(&held.id)) {
@@ -441,6 +450,31 @@ impl Ledger {
     /// The images sent through tmux since this was last asked.
     pub(crate) fn take_sent(&mut self) -> Vec<(Identity, Cells)> {
         std::mem::take(&mut self.sent)
+    }
+
+    /// Notes that kitty was asked whether it holds the images `ids`: until
+    /// it answers, tmux may have dropped them, as it does when it hides the
+    /// pane while they are written and while it is hidden.
+    pub(crate) fn awaiting(&mut self, ids: impl IntoIterator<Item = Identity>) {
+        for id in ids {
+            if !self.unconfirmed.contains(&id) {
+                self.unconfirmed.push(id);
+            }
+        }
+    }
+
+    /// Notes that tmux shows the pane again after hiding it: the images
+    /// kitty has not confirmed, cut when the pane went or sent while it was
+    /// hidden, are lost, as [`Ledger::lost_some`] says, and are no longer
+    /// waited for; they are noted anew when they are sent again. Whether
+    /// any was lost; nothing changes when none was.
+    pub(crate) fn lose_away(&mut self) -> bool {
+        let lost = std::mem::take(&mut self.unconfirmed);
+        if lost.is_empty() {
+            return false;
+        }
+        self.lost_some(&lost);
+        true
     }
 
     /// The terminal answered that it holds `id`: its tries start anew.

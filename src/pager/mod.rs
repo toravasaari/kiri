@@ -363,7 +363,7 @@ impl<T: Terminal> Driver<'_, '_, '_, T> {
                 None => self.state.lay_out(&frame_layout),
                 Some(_) => self.state.extended((laid.map(), laid.lines())),
             }
-            let mut pager = Pager::new(&mut self.state, &mut frame_layout, run, cells, now);
+            let mut pager = Pager::new(&mut self.state, &mut frame_layout, run.clone(), cells, now);
             let ended = show(
                 &mut pager,
                 (&mut writer, &mut self.tools.presenter),
@@ -437,8 +437,8 @@ fn rows_of(caps: &Capabilities) -> (bool, usize) {
 fn run_of(writer: &Writer, can_reload: bool, started: Instant, inputs: &Inputs) -> Run {
     Run {
         can_reload,
-        tmux: writer.through_tmux(),
-        sixel: writer.facts().redraws_on_focus,
+        adapter: writer.facts(),
+        carrier: inputs.caps.carrier.clone(),
         started,
         draws_images: inputs.caps.draws_images(),
     }
@@ -889,11 +889,11 @@ fn carry(
                 writer.at(at);
             }
             animate::draw(&frame, pager, (writer, presenter), source, terminal)?;
-            pager.state.sent(writer.check(terminal)?);
+            writer.check(terminal)?;
             terminal.flush()?;
         }
         Effect::Check => {
-            pager.state.sent(writer.check(terminal)?);
+            writer.check(terminal)?;
             terminal.flush()?;
         }
         Effect::CheckView(frame) => {
@@ -903,11 +903,7 @@ fn carry(
         }
         Effect::Animate(commands) => animate::carry(&commands, pager, writer, source, terminal)?,
         Effect::Answered(id, held) => {
-            // Three failures in a row are the cap: a success ends the row.
-            if held {
-                writer.held_by_terminal(id);
-            }
-            writer.answered(id, terminal)?;
+            writer.answered(id, held, terminal)?;
             terminal.flush()?;
         }
         Effect::Resend(id) => {
@@ -919,7 +915,7 @@ fn carry(
             terminal.flush()?;
         }
         Effect::Lose => presenter.lost(writer),
-        Effect::LoseSome(sent) => presenter.lost_some(writer, &sent),
+        Effect::LoseAway => away::lose(pager, writer, presenter),
         Effect::Copy(text) => {
             clipboard::copy(&text, writer.through_tmux(), terminal)?;
             terminal.flush()?;
@@ -930,6 +926,7 @@ fn carry(
 }
 
 mod animate;
+mod away;
 mod idle;
 mod layouts;
 #[cfg(test)]
