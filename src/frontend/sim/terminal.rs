@@ -137,6 +137,8 @@ impl Write for SimTerminal {
     /// Keeps `buf`, and has each query for the cursor's position in it
     /// answered as the script says: after its delay, or never.
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        let start = self.world.log.written(Stream::Out);
+        (self.world.written_at.borrow_mut()).push((start, self.world.elapsed.get()));
         self.world.log.write(Stream::Out, buf);
         let query = CURSOR_POSITION.as_bytes();
         let asked = buf.windows(query.len()).filter(|w| *w == query).count();

@@ -905,7 +905,10 @@ an id that the cells point at. An inline adapter, sixel's, holds nothing and
 writes each row with its pixels. The writer asks once whether the adapter
 holds images and reaches the held part only then. The contract also names two
 kinds of traffic: a still image must arrive, and a frame of a stream may be
-dropped for a newer one (`Traffic`). Nothing drops frames yet.
+dropped for a newer one (`Traffic`). On sixel the writer asks for the cursor's
+position after a frame of an animation, and until the terminal answers, or
+for a second at most, the next frame waits: the frames that fall due
+meanwhile are dropped, and the newest is drawn when the answer comes.
 
 An inline adapter may also have a **preparing part**: what it makes of an
 animation's rows can be made ahead, off the loop. The adapter hands out a
@@ -1066,7 +1069,7 @@ over blank cells with `src/present/sixel/row.rs`. The contract names how an
 adapter knows a frame is drawn (`FrameSignal`: kitty's answer, and for
 sixel the answer to a query for the cursor's position, which the writer asks
 after a frame of an animation) and tells a still image from a frame of a
-stream (`Traffic`); nothing drops frames yet.
+stream (`Traffic`), so that the frames that fall behind are dropped.
 Underline styles began in kitty but are now common; kiri uses them only
 when the probe finds kitty's protocols or `--mode kitty` asks for them.
 

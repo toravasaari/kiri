@@ -12,6 +12,13 @@
 //! before it (`Animator::can_show` is the one check). The clock runs on
 //! meanwhile.
 //!
+//! On a terminal that tells when it has handled a frame (sixel, by the
+//! answer to a query for the cursor's position), one frame is in flight at a
+//! time: from [`Animator::asked`] until [`Animator::answered`], or for
+//! [`ANSWER_WAIT`] at most, the frame drawn last stays, and then the newest
+//! frame due is drawn, the ones between dropped (`Animator::waits`, beside
+//! `can_show`).
+//!
 //! The [`Animator`] holds the state of each animation: stopped on its first
 //! frame, playing, or ended on its last. Nothing plays by itself and one plays
 //! at a time. It gives the `Command`s that tell a terminal that plays frames
@@ -111,6 +118,11 @@ impl From<Vec<(ImageKey, Clip)>> for Scan {
 /// starts playing a little later, so the switch to the ended picture may
 /// come late, and never early.
 pub const END_GRACE: Duration = Duration::from_millis(250);
+
+/// How long the next frame waits at most for the answer that says the
+/// terminal handled the frame before it: after that the frames go on, and
+/// the answer, still owed, is read when it comes.
+pub const ANSWER_WAIT: Duration = Duration::from_secs(1);
 
 /// How often the mark that says the frames are awaited turns a step.
 pub const WAIT_TICK: Duration = Duration::from_millis(125);
@@ -222,6 +234,9 @@ pub struct Animator {
     /// which the loop takes.
     builds: Vec<ImageKey>,
     cancels: Vec<ImageKey>,
+    /// When the terminal was asked to answer once it had handled the frame
+    /// drawn last, while the answer has not come.
+    in_flight: Option<Instant>,
 }
 
 /// What the pill shows, as far as it is drawn again for it: the animation,
@@ -318,6 +333,7 @@ impl Animator {
             drawn_pill: None,
             builds: Vec::new(),
             cancels: Vec::new(),
+            in_flight: None,
         }
     }
 
@@ -659,6 +675,25 @@ impl Animator {
         !self.redraw || frame < entry.have
     }
 
+    /// The terminal was asked at `now` to answer once it has handled the
+    /// frame just drawn: until it does, that frame stays.
+    pub fn asked(&mut self, now: Instant) {
+        self.in_flight = Some(now);
+    }
+
+    /// The answer for the frame in flight came: the newest frame due can
+    /// be drawn.
+    pub fn answered(&mut self) {
+        self.in_flight = None;
+    }
+
+    /// Whether the frame drawn last is in flight at `now`: its answer has
+    /// not come, and has been awaited less than [`ANSWER_WAIT`]. The frame
+    /// drawn then stays; the one place that says so, beside `can_show`.
+    fn waits(&self, now: Instant) -> bool {
+        (self.in_flight).is_some_and(|asked| now < asked + ANSWER_WAIT)
+    }
+
     /// The frame that shows when the clock says `due`: that one when it can
     /// be shown, or else the newest before it that can, and the first when
     /// none can.
@@ -856,8 +891,14 @@ impl Animator {
                     sooner(end);
                 }
             }
-            if redraw {
-                sooner(entry.until_next_frame(played));
+            // A frame in flight holds the next until its answer comes, which
+            // wakes the loop, or until the wait for it ends.
+            match self.in_flight.filter(|_| self.waits(now)) {
+                Some(asked) if redraw => {
+                    sooner((asked + ANSWER_WAIT).saturating_duration_since(now));
+                }
+                _ if redraw => sooner(entry.until_next_frame(played)),
+                _ => {}
             }
         }
         soonest
@@ -894,6 +935,12 @@ impl Animator {
         match entry.phase {
             Phase::Stopped | Phase::Waiting(_) => 0,
             Phase::Playing(_) | Phase::Ended => {
+                // While a frame is in flight the one drawn stays.
+                if self.waits(now)
+                    && let Some(drawn) = self.drawn.get(key)
+                {
+                    return *drawn;
+                }
                 let due = entry.frame_after(entry.played_at(now, plays), plays);
                 self.shown(entry, due)
             }

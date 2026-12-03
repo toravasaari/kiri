@@ -177,6 +177,9 @@ pub(super) struct World {
     pub(super) unanswered: Cell<usize>,
     /// How many answers were on their way when the screen was left.
     pub(super) answers_left: Cell<usize>,
+    /// Where each write to the terminal starts in what was written to it,
+    /// with the time then.
+    pub(super) written_at: RefCell<Vec<(usize, Duration)>>,
 }
 
 impl World {
@@ -205,6 +208,7 @@ impl World {
             answers: RefCell::new(VecDeque::new()),
             unanswered: Cell::new(0),
             answers_left: Cell::new(0),
+            written_at: RefCell::new(Vec::new()),
         }
     }
 
@@ -270,6 +274,7 @@ impl World {
             result,
             before_leaving,
             answers_left: self.answers_left.get(),
+            written_at: self.written_at.take(),
         }
     }
 }

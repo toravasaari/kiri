@@ -193,3 +193,109 @@ fn on_sixel_each_frame_drawn_asks_for_the_cursor_and_kitty_and_ghostty_ask_nothi
         assert!(!played(caps, true).contains("\x1b[6n"));
     }
 }
+
+/// Ten frames of 100 ms that play once, frame `i` in a red of `25 × i` and
+/// a blue of `250 − 25 × i`.
+fn ten_frames() -> Source {
+    let frames = (0..10u8)
+        .map(|i| Frame {
+            image: image::RgbaImage::from_pixel(
+                20,
+                20,
+                image::Rgba([25 * i, 0, 250 - 25 * i, 255]),
+            ),
+            gap: Duration::from_millis(100),
+        })
+        .collect();
+    Source::Animated(std::sync::Arc::new(Animation {
+        frames,
+        plays: Plays::Times(1),
+        over_budget: false,
+    }))
+}
+
+/// The ten frames on sixel, started at 1 s, the pager quitting at `quit` ms,
+/// with `terminal` done to the script, such as how the terminal answers.
+fn paced(quit: u64, terminal: impl FnOnce(Sim) -> Sim) -> crate::frontend::sim::Ran {
+    let sim = Sim::new(40, 12)
+        .caps(sixel())
+        .file("doc.md", &pictured("anim.gif"))
+        .loads("anim.gif", Duration::ZERO, Ok(ten_frames()));
+    let sim = paged(terminal(sim), InitialLoad::Wait);
+    let click = "\x1b[<0;3;3M\x1b[<0;3;3m";
+    let ran = sim
+        .keys(1000, click)
+        .keys(quit, "q")
+        .kiri(&["doc.md"])
+        .quiet();
+    assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
+    ran
+}
+
+/// The frames of [`ten_frames`] that `out` draws as sixels, by their red,
+/// in percent as a sixel's colour has it, with where each starts in `out`.
+fn drawn_frames(out: &str) -> Vec<(usize, usize)> {
+    (out.match_indices("\x1bP").map(|(at, _)| at))
+        .map(|at| {
+            let colour = &out[at..];
+            let start = colour.find("#0;2;").expect("a colour") + "#0;2;".len();
+            let red: f64 = colour[start..].split(';').next().unwrap().parse().unwrap();
+            let frame = (red * 255.0 / 100.0 / 25.0).round() as usize;
+            (frame, at)
+        })
+        .collect()
+}
+
+#[test]
+fn a_terminal_that_answers_late_gets_fewer_frames_none_out_of_order() {
+    let frames = |ran: &crate::frontend::sim::Ran| -> Vec<usize> {
+        drawn_frames(&ran.out)
+            .into_iter()
+            .map(|(frame, _)| frame)
+            .collect()
+    };
+    // Answered at once, every frame is drawn after the first, which is the
+    // still's.
+    let prompt = frames(&paced(3000, |sim| sim));
+    assert_eq!(prompt, (0..10).collect::<Vec<_>>(), "{prompt:?}");
+    // Answered after 250 ms, the frames due meanwhile are dropped: fewer,
+    // in order, and the play still ends on its last frame.
+    let late = frames(&paced(3000, |sim| {
+        sim.answers_after(Duration::from_millis(250))
+    }));
+    assert!(late.len() < prompt.len() - 3, "{late:?}");
+    assert!(
+        late.is_sorted() && late.windows(2).all(|w| w[0] < w[1]),
+        "{late:?}"
+    );
+    assert_eq!(late.last(), Some(&9), "{late:?}");
+}
+
+#[test]
+fn an_answer_between_two_frame_times_draws_the_due_frame_at_once() {
+    // Each answer comes 150 ms after its frame: the next frame, due 100 ms
+    // after it, waits for the answer and is drawn as it comes, not at the
+    // frame time after.
+    let ran = paced(3000, |sim| sim.answers_after(Duration::from_millis(150)));
+    let drawn = drawn_frames(&ran.out);
+    let times: Vec<Duration> = drawn.iter().map(|(_, at)| ran.time_of(*at)).collect();
+    assert!(drawn.len() >= 4, "{drawn:?}");
+    for pair in times[1..].windows(2) {
+        assert_eq!(pair[1] - pair[0], Duration::from_millis(150), "{times:?}");
+    }
+}
+
+#[test]
+fn a_terminal_that_never_answers_gets_a_frame_after_each_timeout() {
+    let ran = paced(4500, |sim| sim.never_answers());
+    let drawn = drawn_frames(&ran.out);
+    let times: Vec<Duration> = drawn.iter().map(|(_, at)| ran.time_of(*at)).collect();
+    // The still, and then a frame each time the wait for an answer ends,
+    // which is the newest one due: the play goes on, to its last frame.
+    assert!(drawn.len() >= 3, "{drawn:?}");
+    for pair in times[1..].windows(2) {
+        let gap = pair[1] - pair[0];
+        assert!(gap >= Duration::from_millis(900), "{times:?}");
+    }
+    assert_eq!(drawn.last().map(|(frame, _)| *frame), Some(9), "{drawn:?}");
+}

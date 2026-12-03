@@ -223,9 +223,9 @@ pub enum Model {
 ///
 /// Kitty's adapter says [`FrameSignal::Answer`] and sixel's says
 /// [`FrameSignal::CursorQuery`]. Only the query is read: after a frame with
-/// rows of an animation, the writer asks for the cursor's position. Kitty's
-/// terminal plays its animations itself, and Ghostty's redraws keep their
-/// timer.
+/// rows of an animation, the writer asks for the cursor's position, and the
+/// next frame waits for the answer. Kitty's terminal plays its animations
+/// itself, and Ghostty's redraws keep their timer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FrameSignal {
     /// The protocol answers: the terminal says it drew the frame (kitty's
@@ -248,7 +248,8 @@ pub enum FrameSignal {
 ///
 /// The writer reads them: a frame that wrote rows of [`Traffic::Frame`] is
 /// followed by the query of [`FrameSignal::CursorQuery`], where the adapter
-/// has it.
+/// has it, and the frames that fall due while its answer is awaited are
+/// dropped for the newest (`session::animation`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Traffic {
     /// A still image, or the root of a stream: it must arrive, and in the
