@@ -346,9 +346,9 @@ pub(crate) fn profile(
 fn forced_sixel(mut caps: Capabilities, probe: Option<&answers::Probe>) -> Capabilities {
     let mut sixel = SixelGraphics::unknown(None);
     if let Some(probe) = probe {
-        // No Pane is made in this mode, so behind tmux the only name is
-        // tmux's own; the `--doctor` row has always shown it.
-        sixel.terminal = probe.terminal.clone().or_else(|| probe.carrier.clone());
+        // Tmux's name is not the terminal's, and no Pane is made in this
+        // mode to tell the client's name, so the terminal's own is all.
+        sixel.terminal = probe.terminal.clone();
         sixel.max_width = probe.sixel_max_width.unwrap_or(sixel.max_width);
         sixel.registers = probe.sixel_registers.unwrap_or(sixel.registers);
     }

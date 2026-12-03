@@ -107,9 +107,10 @@ fn behind_tmux_the_carrier_has_tmux_s_name_and_the_terminal_the_clients() {
 }
 
 #[test]
-fn forced_sixel_in_tmux_keeps_tmux_s_name_for_the_doctor() {
-    // `--mode sixel` makes no Pane, so the only name is tmux's own, as
-    // the `--doctor` Graphics row has always said: "from `tmux 3.8`".
+fn forced_sixel_in_tmux_names_no_terminal_for_the_doctor() {
+    // `--mode sixel` makes no Pane, so tmux's name is not the terminal's:
+    // the Graphics row says the terminal tells no version, and the Carrier
+    // row says `none`, as no carrier is made.
     let (_, _, found) = detect_with_tmux(
         Mode::Sixel,
         &in_tmux(),
@@ -120,7 +121,8 @@ fn forced_sixel_in_tmux_keeps_tmux_s_name_for_the_doctor() {
     let Graphics::Sixel(sixel) = &found.caps.graphics else {
         panic!("sixel graphics: {:?}", found.caps.graphics);
     };
-    assert_eq!(sixel.terminal.as_deref(), Some("tmux 3.8"));
+    assert_eq!(sixel.terminal, None);
+    assert_eq!(found.caps.carrier, Carrier::none());
 }
 
 #[test]
