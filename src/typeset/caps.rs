@@ -6,7 +6,10 @@ use flate2::Compression;
 use crate::typeset::color::Color;
 
 /// The most rows or columns one image can cover: one per placeholder
-/// diacritic of kitty's graphics protocol.
+/// diacritic of kitty's graphics protocol. Detection gives a terminal the
+/// limit of kitty's adapter; this is the same number for the capabilities
+/// made without asking one, such as [`Graphics::kitty`], which kitty's
+/// module keeps in step with its table.
 pub const MAX_CELLS: u16 = 297;
 
 /// How hard the pixels of an image are compressed before they are sent: a

@@ -4,7 +4,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use super::*;
-use crate::present::kitty::graphics::Cells;
+use crate::present::adapter::Cells;
 use crate::session::document::Changed;
 use crate::session::edition::{Edition, Held};
 use crate::session::files::Files;
@@ -2146,7 +2146,7 @@ fn a_focus_in_starts_the_rest_time_with_or_without_tmux() {
 #[test]
 fn a_focus_in_without_tmux_sets_the_focus_in_and_forgets_what_was_sent_away() {
     let now = Instant::now();
-    let id = ImageId::new(
+    let id = Identity::of(
         b"red",
         1,
         1,

@@ -208,7 +208,7 @@ The terminal layer: the bytes kiri sends to a terminal and the decoding of what 
 | [`answers.rs`](../src/present/answers.rs) | The terminal's answers to the probe's queries, read without I/O. Tests: `props.rs`. |
 | [`cell_query.rs`](../src/present/cell_query.rs) | Asking the terminal for the size of its cells: the query bytes and the reading of the answer. |
 | [`clipboard.rs`](../src/present/clipboard.rs) | Copying text to the terminal's clipboard with OSC 52: it builds the bytes and writes them to an `impl Write`. |
-| [`encoder.rs`](../src/present/encoder.rs) | Scales the images a layout shows and sends them through `kitty::graphics`, keeping what the terminal holds of them in the ledger. Tests: `tests.rs`. |
+| [`encoder.rs`](../src/present/encoder.rs) | Scales the images a layout shows and sends them through the adapter contract, keeping what the terminal holds of them in the ledger. Tests: `tests.rs`. |
 | [`keys.rs`](../src/present/keys.rs) | Keys read from the terminal, and the `Decoder` that turns the bytes the terminal sends into `Key` values. Tests: `props.rs`, `tests.rs`. |
 | [`ledger.rs`](../src/present/ledger.rs) | What the terminal holds of the images kiri sent it, kept from what kiri sends and from the terminal's answers. Tests: `tests.rs`. |
 | [`output.rs`](../src/present/output.rs) | Styled lines to bytes: SGR attributes, OSC 8 hyperlinks, cursor movement, scaled text and images. Tests: `tests.rs`. |
@@ -230,6 +230,7 @@ kitty's escape sequences: the graphics protocol, the text sizing protocol, and t
 
 | File | What it does |
 |---|---|
+| [`adapter.rs`](../src/present/kitty/adapter.rs) | kitty's graphics protocol behind the adapter contract, in the Held model. Tests: `tests.rs`. |
 | [`graphics.rs`](../src/present/kitty/graphics.rs) | kitty's graphics protocol: sending images and showing them with Unicode placeholders. Tests: `tests.rs`. |
 | [`query.rs`](../src/present/kitty/query.rs) | Queries that tell whether a terminal speaks kitty's protocols, and how to read the answers. |
 | [`text.rs`](../src/present/kitty/text.rs) | kitty's text sizing protocol (OSC 66). |

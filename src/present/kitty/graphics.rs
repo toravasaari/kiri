@@ -12,6 +12,7 @@
 //! <https://sw.kovidgoyal.net/kitty/graphics-protocol/>
 
 use std::io::{self, Write};
+use std::num::NonZeroU32;
 use std::ops::Range;
 use std::time::Duration;
 
@@ -19,8 +20,8 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use flate2::write::ZlibEncoder;
 
-use crate::present::adapter::Identity;
-use crate::typeset::caps::{Effort, MAX_CELLS};
+use crate::present::adapter::{Cells, Identity, Play};
+use crate::typeset::caps::{self, Effort};
 
 /// The start of every sequence of the protocol, an APC with `G`: `ESC _ G`.
 /// It ends with ST, `ESC \`.
@@ -78,152 +79,19 @@ pub const DIACRITICS: [char; 297] = [
     '\u{1D244}',
 ];
 
-/// `MAX_CELLS` is the number of diacritics, which is kept in step here.
-const _: () = assert!(DIACRITICS.len() == MAX_CELLS as usize);
+/// The most rows or columns one image can cover: one per diacritic. The
+/// kitty adapter's limit, which detection gives the layout.
+pub const MAX_CELLS: u16 = DIACRITICS.len() as u16;
+
+/// The layout's copy, for capabilities made without asking a terminal, is
+/// kept in step here.
+const _: () = assert!(caps::MAX_CELLS == MAX_CELLS);
 
 /// Pixels to send: 8-bit RGBA, row by row, `width * height * 4` bytes.
 pub struct Pixels<'a> {
     pub width: u32,
     pub height: u32,
     pub rgba: &'a [u8],
-}
-
-/// The terminal cells an image covers.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Cells {
-    pub columns: u16,
-    pub rows: u16,
-}
-
-/// An image id of 32 bits. The low 24 bits travel in a placeholder's
-/// foreground colour and the high byte, 1 to 255 and so never zero, in its
-/// third diacritic.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct ImageId(u32);
-
-impl ImageId {
-    /// The id as the terminal numbers it.
-    pub fn value(self) -> u32 {
-        self.0
-    }
-
-    /// An id derived from the image's `content` and the size it is shown at,
-    /// `width` × `height` pixels in `cells`, and from `run` when given. The
-    /// same image at the same size gets the same id on every run without
-    /// `run`, so rendering a document again does not replace the images
-    /// earlier runs left in the scrollback; a `run` of its own gives each
-    /// run ids of its own.
-    pub fn new(content: &[u8], width: u32, height: u32, cells: Cells, run: Option<u64>) -> Self {
-        Self::of([content], width, height, cells, run)
-    }
-
-    /// [`ImageId::new`] for `content` that comes in pieces, which are hashed
-    /// one after the other as if they were one.
-    pub fn of<'a>(
-        content: impl IntoIterator<Item = &'a [u8]>,
-        width: u32,
-        height: u32,
-        cells: Cells,
-        run: Option<u64>,
-    ) -> Self {
-        let [w0, w1, w2, w3] = width.to_le_bytes();
-        let [h0, h1, h2, h3] = height.to_le_bytes();
-        let [c0, c1] = cells.columns.to_le_bytes();
-        let [r0, r1] = cells.rows.to_le_bytes();
-        let size = [w0, w1, w2, w3, h0, h1, h2, h3, c0, c1, r0, r1];
-        let mut hash = ContentHash::new();
-        content.into_iter().for_each(|piece| hash.feed(piece));
-        hash.feed(&size);
-        if let Some(run) = run {
-            hash.feed(&run.to_le_bytes());
-        }
-        ImageId(fold(hash.finish()))
-    }
-}
-
-/// The contract's identity of the image, which carries the same 32 bits.
-impl From<ImageId> for Identity {
-    fn from(id: ImageId) -> Self {
-        Identity::new(id.0)
-    }
-}
-
-impl From<Identity> for ImageId {
-    fn from(identity: Identity) -> Self {
-        ImageId(identity.value())
-    }
-}
-
-/// A 64-bit hash of a stream of bytes that comes in pieces, reading eight
-/// bytes at a time, as an image is megabytes. Unlike std's hasher it gives
-/// the same value on every run and in every release of Rust, as ids must.
-/// The pieces count as one stream, wherever they are cut, and the length of
-/// the stream is part of the value.
-struct ContentHash {
-    state: u64,
-    /// The bytes after the last whole word, `held` of them.
-    tail: [u8; 8],
-    held: usize,
-    len: u64,
-}
-
-impl ContentHash {
-    const START: u64 = 0xCBF2_9CE4_8422_2325;
-    const MULTIPLIER: u64 = 0x9E37_79B9_7F4A_7C15;
-
-    fn new() -> Self {
-        Self {
-            state: Self::START,
-            tail: [0; 8],
-            held: 0,
-            len: 0,
-        }
-    }
-
-    /// Mixes in a word: the multiplication carries a change upward only, so
-    /// the shift brings it back down for the words after.
-    fn word(&mut self, word: u64) {
-        self.state = (self.state ^ word).wrapping_mul(Self::MULTIPLIER);
-        self.state ^= self.state >> 29;
-    }
-
-    fn feed(&mut self, mut bytes: &[u8]) {
-        self.len += bytes.len() as u64;
-        if self.held > 0 {
-            let take = bytes.len().min(8 - self.held);
-            self.tail[self.held..self.held + take].copy_from_slice(&bytes[..take]);
-            self.held += take;
-            bytes = &bytes[take..];
-            if self.held < 8 {
-                return;
-            }
-            self.word(u64::from_le_bytes(self.tail));
-            self.held = 0;
-        }
-        let (words, rest) = bytes.as_chunks::<8>();
-        for word in words {
-            self.word(u64::from_le_bytes(*word));
-        }
-        self.tail[..rest.len()].copy_from_slice(rest);
-        self.held = rest.len();
-    }
-
-    fn finish(mut self) -> u64 {
-        self.tail[self.held..].fill(0);
-        self.word(u64::from_le_bytes(self.tail));
-        self.word(self.len);
-        self.state
-    }
-}
-
-/// Folds a 64-bit hash into a 32-bit id: the low 24 bits mix the whole hash,
-/// the high byte, 1 to 254, comes from its upper half. The id is never zero,
-/// a high byte of zero is left to ids that other programs give, and one of
-/// 255 to the shade, which must be above every image ([`SHADE_ID`]).
-fn fold(hash: u64) -> u32 {
-    let low = (hash ^ (hash >> 24) ^ (hash >> 48)) as u32 & 0xFF_FFFF;
-    let high = 1 + ((hash >> 32) % 254) as u32;
-    high << 24 | low
 }
 
 /// Sends `pixels` as image `id`, compressed, with a virtual placement over
@@ -233,7 +101,7 @@ fn fold(hash: u64) -> u32 {
 /// that gets frames.
 pub fn transmit(
     out: &mut impl Write,
-    id: ImageId,
+    id: Identity,
     pixels: &Pixels,
     cells: Cells,
     effort: Effort,
@@ -245,7 +113,7 @@ pub fn transmit(
 /// image to four when it gets frames, so there is nothing to save.
 pub fn transmit_rgba(
     out: &mut impl Write,
-    id: ImageId,
+    id: Identity,
     pixels: &Pixels,
     cells: Cells,
     effort: Effort,
@@ -266,7 +134,7 @@ pub fn is_opaque(pixels: &Pixels) -> bool {
 
 fn send_over(
     out: &mut impl Write,
-    id: ImageId,
+    id: Identity,
     pixels: &Pixels,
     cells: Cells,
     rgb: bool,
@@ -281,7 +149,7 @@ fn send_over(
     let keys = format!(
         "a=T,U=1,q=2,f={},o=z,i={},s={},v={},c={},r={}",
         if rgb { 24 } else { 32 },
-        id.0,
+        id.value(),
         pixels.width,
         pixels.height,
         cells.columns,
@@ -294,13 +162,15 @@ fn send_over(
 /// [`place`] puts it on the screen.
 pub fn transmit_only(
     out: &mut impl Write,
-    id: ImageId,
+    id: Identity,
     pixels: &Pixels,
     effort: Effort,
 ) -> io::Result<()> {
     let keys = format!(
         "a=t,q=2,f=32,o=z,i={},s={},v={}",
-        id.0, pixels.width, pixels.height
+        id.value(),
+        pixels.width,
+        pixels.height
     );
     write_chunks(out, &keys, &compressed(pixels, false, effort)?)
 }
@@ -309,14 +179,14 @@ pub fn transmit_only(
 /// the one after it. The frame is as large as the image.
 pub fn transmit_frame(
     out: &mut impl Write,
-    id: ImageId,
+    id: Identity,
     pixels: &Pixels,
     gap: Duration,
     effort: Effort,
 ) -> io::Result<()> {
     let keys = format!(
         "a=f,q=2,f=32,o=z,i={},s={},v={},z={}",
-        id.0,
+        id.value(),
         pixels.width,
         pixels.height,
         gap.as_millis()
@@ -328,40 +198,29 @@ pub fn transmit_frame(
 
 /// Sets how long the first frame of image `id` stays: the protocol gives
 /// the root frame no gap of its own when it is sent.
-pub fn first_frame_gap(out: &mut impl Write, id: ImageId, gap: Duration) -> io::Result<()> {
+pub fn first_frame_gap(out: &mut impl Write, id: Identity, gap: Duration) -> io::Result<()> {
     write!(
         out,
         "{START}a=a,q=2,i={},r=1,z={}\x1b\\",
-        id.0,
+        id.value(),
         gap.as_millis()
     )
 }
 
-/// What the terminal is told to do with the animation of an image.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Control {
-    /// Stay on the frame it is on.
-    Stop,
-    /// Play from the first frame, until it has played this many times in
-    /// all, or without end for `None`. (The protocol's loop count is one
-    /// more than the plays: `v=2` plays once.)
-    Replay(Option<u32>),
-    /// Show this frame, counting from 1, and stay on it.
-    Show(u32),
-}
-
-/// Tells the terminal what to do with the animation of image `id`.
-pub fn control(out: &mut impl Write, id: ImageId, control: Control) -> io::Result<()> {
-    let id = id.0;
-    let loops = |plays: Option<u32>| plays.map_or(1, |plays| plays.saturating_add(1));
+/// Tells the terminal what to do with the animation of image `id`. The
+/// protocol's loop count is one more than the plays: `v=2` plays once, and
+/// `v=1` plays without end.
+pub fn control(out: &mut impl Write, id: Identity, control: Play) -> io::Result<()> {
+    let id = id.value();
+    let loops = |plays: Option<NonZeroU32>| plays.map_or(1, |plays| plays.get().saturating_add(1));
     match control {
-        Control::Stop => write!(out, "{START}a=a,q=2,i={id},s=1\x1b\\"),
-        Control::Replay(plays) => write!(
+        Play::Stop => write!(out, "{START}a=a,q=2,i={id},s=1\x1b\\"),
+        Play::Replay(plays) => write!(
             out,
             "{START}a=a,q=2,i={id},c=1,s=3,v={}\x1b\\",
             loops(plays)
         ),
-        Control::Show(frame) => write!(out, "{START}a=a,q=2,i={id},c={frame}\x1b\\"),
+        Play::Show(frame) => write!(out, "{START}a=a,q=2,i={id},c={frame}\x1b\\"),
     }
 }
 
@@ -369,8 +228,12 @@ pub fn control(out: &mut impl Write, id: ImageId, control: Control) -> io::Resul
 /// cell, over the text there, without moving the cursor. Clearing the
 /// screen takes the placement away, and with it the image, when nothing
 /// else places it.
-pub fn place(out: &mut impl Write, id: ImageId, down: u16) -> io::Result<()> {
-    write!(out, "{START}a=p,q=2,i={},C=1,Y={down},z=1\x1b\\", id.0)
+pub fn place(out: &mut impl Write, id: Identity, down: u16) -> io::Result<()> {
+    write!(
+        out,
+        "{START}a=p,q=2,i={},C=1,Y={down},z=1\x1b\\",
+        id.value()
+    )
 }
 
 /// `pixels`, checked against their size, compressed as `effort` says and in
@@ -405,16 +268,17 @@ pub fn nudge(out: &mut impl Write) -> io::Result<()> {
 
 /// Deletes image `id` from the terminal: its placements, and its data, so
 /// that the terminal frees the memory it took.
-pub fn delete(out: &mut impl Write, id: ImageId) -> io::Result<()> {
-    write!(out, "{START}a=d,d=I,i={},q=2\x1b\\", id.0)
+pub fn delete(out: &mut impl Write, id: Identity) -> io::Result<()> {
+    write!(out, "{START}a=d,d=I,i={},q=2\x1b\\", id.value())
 }
 
 /// The image the shade over a panel's surroundings is made of. Ghostty
 /// draws every image shown through placeholders at depth -1, as deep as the
 /// shade, and of images at one depth those with the larger id over the
-/// others: the shade has an id above every image's.
+/// others: the shade has an id above every image's, which
+/// [`Identity::of`] leaves to it.
 pub const SHADE_ID: u32 = 0xFFFF_FFFF;
-const SHADE: ImageId = ImageId(SHADE_ID);
+const SHADE: Identity = Identity::new(SHADE_ID);
 
 /// The pixels across and down of the shade's image, which is one colour
 /// all over. The terminal smooths an image when it stretches it, and fades
@@ -480,21 +344,21 @@ const CHECK: u32 = 0x4B49_5249;
 /// virtual placement over the same cells, which the terminal answers as
 /// [`checked`] reads, and which goes again at once. It looks as the
 /// image's own placement does, should the terminal draw it meanwhile.
-pub fn check(out: &mut impl Write, id: ImageId, cells: Cells) -> io::Result<()> {
+pub fn check(out: &mut impl Write, id: Identity, cells: Cells) -> io::Result<()> {
     let (columns, rows) = (cells.columns, cells.rows);
     write!(
         out,
         "{START}a=p,U=1,i={},p={CHECK},c={columns},r={rows}\x1b\\",
-        id.0
+        id.value()
     )?;
-    write!(out, "{START}a=d,d=i,i={},p={CHECK},q=2\x1b\\", id.0)
+    write!(out, "{START}a=d,d=i,i={},p={CHECK},q=2\x1b\\", id.value())
 }
 
 /// What `answer`, one APC sequence from the terminal, says about an
 /// image [`check`] asked about: its id, and whether the terminal holds
 /// it. `None` for any other answer, and for an error other than the
 /// image not being there.
-pub fn checked(answer: &[u8]) -> Option<(ImageId, bool)> {
+pub fn checked(answer: &[u8]) -> Option<(Identity, bool)> {
     let answer = std::str::from_utf8(answer).ok()?;
     let body = answer.strip_prefix(START)?.strip_suffix("\x1b\\")?;
     let (keys, message) = body.split_once(';')?;
@@ -508,7 +372,7 @@ pub fn checked(answer: &[u8]) -> Option<(ImageId, bool)> {
         _ if message.starts_with("ENOENT:") => false,
         _ => return None,
     };
-    Some((ImageId(id), held))
+    Some((Identity::new(id), held))
 }
 
 /// Writes `payload` in chunks of at most [`CHUNK`] bytes. The first sequence
@@ -558,7 +422,7 @@ pub enum Form {
 /// reset at the end.
 pub fn write_row(
     out: &mut impl Write,
-    id: ImageId,
+    id: Identity,
     row: u16,
     columns: Range<u16>,
     form: Form,
@@ -580,7 +444,7 @@ pub struct LinkRun<'a> {
 /// are in order and do not overlap.
 pub fn write_row_linked(
     out: &mut impl Write,
-    id: ImageId,
+    id: Identity,
     row: u16,
     columns: Range<u16>,
     links: &[LinkRun<'_>],
@@ -589,7 +453,7 @@ pub fn write_row_linked(
     if row >= MAX_CELLS || columns.end > MAX_CELLS || columns.start > columns.end {
         return Err(invalid("placeholder position has no diacritic"));
     }
-    let [high, red, green, blue] = id.0.to_be_bytes();
+    let [high, red, green, blue] = id.value().to_be_bytes();
     write!(out, "\x1b[38;2;{red};{green};{blue}m")?;
     let row = DIACRITICS[usize::from(row)];
     // The id's most significant byte, which the colour has no room for.

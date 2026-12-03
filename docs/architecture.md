@@ -968,9 +968,12 @@ generic queries it spells out itself. OSC 8 hyperlinks, SGR attributes, underlin
 movement are general terminal features that `src/present/output.rs` writes
 itself; for scaled text it calls `src/present/kitty/text.rs`, and for images
 `src/present/encoder.rs`, which sends and deletes them (with the ledger in
-`src/present/ledger.rs` of what the terminal holds), and
-`src/present/kitty/graphics.rs`, which writes those sequences and the
-placeholders.
+`src/present/ledger.rs` of what the terminal holds). Both reach kitty
+through the contract of `src/present/adapter.rs`: kitty's adapter,
+`src/present/kitty/adapter.rs`, writes the rows of placeholders, places the
+bands and the shade, and sends, deletes and checks the images with the
+sequences of `src/present/kitty/graphics.rs`. Sixel's rows do not go
+through the contract yet.
 Underline styles began in kitty but are now common; kiri uses them only
 when the probe finds kitty's protocols or `--mode kitty` asks for them.
 

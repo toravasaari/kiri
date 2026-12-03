@@ -20,9 +20,9 @@
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
+use crate::present::adapter::Identity;
 use crate::present::encoder::Command;
 use crate::present::keys::Key;
-use crate::present::kitty::graphics::ImageId;
 use crate::session::animation;
 use crate::session::follow::Turn;
 use crate::session::frame::{Frame, Layout};
@@ -209,10 +209,10 @@ pub(crate) enum Effect {
     /// kitty answered the check of this image, which it holds or not: tmux
     /// has drawn the cells of the frame that sent it, so the images it
     /// replaced can go. An image it holds starts its tries anew.
-    Answered(ImageId, bool),
+    Answered(Identity, bool),
     /// The terminal dropped this image, whose placeholders are on the
     /// screen: send it again.
-    Resend(ImageId),
+    Resend(Identity),
     /// Move the cursor where it is, in a write of its own after the images
     /// sent again: kitty shows them only after more output.
     Nudge,
@@ -220,7 +220,7 @@ pub(crate) enum Effect {
     /// for them again, as `less` repaints.
     Lose,
     /// The terminal lost these images, sent while its pane was away.
-    LoseSome(Vec<ImageId>),
+    LoseSome(Vec<Identity>),
     /// Put this on the clipboard.
     Copy(String),
     /// Tell the terminal to start, stop or replay these animations.

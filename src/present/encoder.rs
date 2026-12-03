@@ -1,12 +1,15 @@
-//! Scales the images a layout shows and sends them through `kitty::graphics`,
-//! keeping what the terminal holds of them in the ledger.
+//! Scales the images a layout shows and sends them through the adapter
+//! contract, keeping what the terminal holds of them in the ledger.
 //!
-//! What the terminal holds is kept in the ledger (`src/present/ledger.rs`). The
-//! escape sequences themselves are `kitty::graphics`'s; the encoder knows
-//! placements and ids.
+//! What the terminal holds is kept in the ledger (`src/present/ledger.rs`).
+//! What is sent, deleted, checked and told goes through the held part of the
+//! contract (`src/present/adapter.rs`), which kitty's adapter serves; the
+//! encoder knows placements and identities. A terminal that draws sixel takes
+//! its rows from `sixel.rs` here, until its adapter has them.
 
 use std::collections::{HashMap, HashSet};
 use std::io::{self, Write};
+use std::num::NonZeroU32;
 use std::ops::Range;
 use std::rc::Rc;
 use std::time::Duration;
@@ -14,8 +17,10 @@ use std::time::Duration;
 use image::RgbaImage;
 use image::imageops;
 
-use crate::present::adapter::Sending;
-use crate::present::kitty::graphics::{self, Control, ImageId};
+use crate::present::adapter::{
+    self, Cells, Held as _, Identity, Inset, Kind, Outgoing, Play, Sending,
+};
+use crate::present::kitty::adapter::Kitty;
 use crate::typeset::caps::{Capabilities, Effort, Playback};
 use crate::typeset::color::Color;
 use crate::typeset::images::animation::{Animation, Plays};
@@ -63,16 +68,6 @@ impl Command {
     }
 }
 
-/// The image of a picture that plays in a part of a page of reading mode,
-/// laid over the cells of the part where the picture lies: its id, and
-/// those cells as the part's columns and rows.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Inset {
-    pub id: ImageId,
-    pub columns: Range<u16>,
-    pub rows: Range<u16>,
-}
-
 /// The placements of the images `lines` show, whole lines and embeds.
 fn placements(lines: &[Line]) -> impl Iterator<Item = &Placement> {
     lines
@@ -92,7 +87,7 @@ pub struct Seen<'a> {
     pub placement: &'a Placement,
     pub row: Option<&'a ImageRow>,
     pub in_view: bool,
-    pub held: Option<ImageId>,
+    pub held: Option<Identity>,
 }
 
 /// What one area of the window shows, for [`Encoder::near`].
@@ -144,6 +139,14 @@ pub struct Encoder {
     budget: Option<usize>,
     /// The images of the frame about to be drawn and those near it.
     kept: Kept,
+    /// What the images are sent, deleted, checked and told through: the
+    /// held part of kitty's adapter. None of these depends on the
+    /// terminal's name or its carrier, which the encoder reads in the
+    /// capabilities where it needs them. Its facts are not the terminal's:
+    /// it is made by `Default`, so its `playback` is `None` on every
+    /// terminal. Do not read `self.kitty.facts()`; the writer's adapter
+    /// has the real facts.
+    kitty: Kitty,
 }
 
 impl Encoder {
@@ -197,7 +200,7 @@ impl Encoder {
             _ => return,
         }
         let mut kept = Kept::default();
-        let ids = |lines: &[Line], visible: Range<usize>, into: &mut HashSet<ImageId>| {
+        let ids = |lines: &[Line], visible: Range<usize>, into: &mut HashSet<Identity>| {
             for seen in self.placed(lines, visible) {
                 // Whatever the terminal may hold for it, sent or not, frames
                 // included.
@@ -224,7 +227,7 @@ impl Encoder {
         images: &Images,
         caps: &Capabilities,
         out: &mut impl Write,
-    ) -> io::Result<ImageId> {
+    ) -> io::Result<Identity> {
         Ok(self.part_id(placement, images, caps, out)?.0)
     }
 
@@ -237,7 +240,7 @@ impl Encoder {
         images: &Images,
         caps: &Capabilities,
         out: &mut impl Write,
-    ) -> io::Result<(ImageId, Option<Inset>)> {
+    ) -> io::Result<(Identity, Option<Inset>)> {
         // A picture that plays is shown as its frames: those of the image the
         // terminal plays, sent when the reader starts it and not before, or,
         // for what kiri plays, the image of the current frame. One that is
@@ -267,7 +270,7 @@ impl Encoder {
                 Ok((
                     id,
                     Some(Inset {
-                        id: inset,
+                        image: inset,
                         columns,
                         rows,
                     }),
@@ -474,7 +477,7 @@ impl Encoder {
         images: &Images,
         caps: &Capabilities,
         out: &mut impl Write,
-    ) -> io::Result<ImageId> {
+    ) -> io::Result<Identity> {
         let cell = cell_size(caps);
         let at = (placement.clone(), picture.clone(), DRIVEN);
         let states = self.state_hash(placement, images, &self.marks);
@@ -528,7 +531,7 @@ impl Encoder {
             states,
         };
         let old = self.ledger.put_frame(at, held);
-        self.ledger.weigh(scaled.id, scaled.bytes());
+        self.ledger.weigh(scaled.id, scaled.bytes(&self.kitty));
         if let Some(old) = old {
             // An inset whose pixels came out the same, as when only a
             // picture outside it changed, is the one the terminal holds.
@@ -538,7 +541,7 @@ impl Encoder {
             self.let_go(old.id, scaled.id, caps, out)?;
         }
         self.sending(&scaled, caps);
-        scaled.send(out, self.sending.effort)?;
+        scaled.send(&mut self.kitty, out, self.sending.effort)?;
         if !scaled.later.is_empty() {
             self.fresh.push(picture.clone());
         }
@@ -566,7 +569,7 @@ impl Encoder {
         images: &Images,
         caps: &Capabilities,
         out: &mut impl Write,
-    ) -> io::Result<ImageId> {
+    ) -> io::Result<Identity> {
         let cell = cell_size(caps);
         let marks = self.still_marks(placement);
         let states = self.state_hash(placement, images, &marks);
@@ -591,7 +594,7 @@ impl Encoder {
             states,
         };
         let old = self.ledger.put_still(placement.clone(), held);
-        self.ledger.weigh(scaled.id, scaled.bytes());
+        self.ledger.weigh(scaled.id, scaled.bytes(&self.kitty));
         if let Some(old) = old {
             if old.id == scaled.id && old.sent {
                 return Ok(scaled.id);
@@ -615,7 +618,7 @@ impl Encoder {
         placement: &Placement,
         images: &Images,
         caps: &Capabilities,
-    ) -> Option<ImageId> {
+    ) -> Option<Identity> {
         let cell = cell_size(caps);
         let marks = self.still_marks(placement);
         let states = self.state_hash(placement, images, &marks);
@@ -623,7 +626,7 @@ impl Encoder {
     }
 
     /// [`Encoder::held`] for the `cell` and `states` worked out.
-    fn held_with(&self, placement: &Placement, cell: (u16, u16), states: u64) -> Option<ImageId> {
+    fn held_with(&self, placement: &Placement, cell: (u16, u16), states: u64) -> Option<Identity> {
         let old = self
             .ledger
             .still(placement)
@@ -707,22 +710,24 @@ impl Encoder {
 
     /// Asks the terminal whether it still holds the images shown by the
     /// `lines` that are on the screen, each once: those the ledger has as
-    /// sent, which the terminal answers with [`graphics::checked`]'s answer.
+    /// sent, which the terminal answers as [`Held::read_answer`] reads.
     /// One not sent is skipped: the next draw sends it.
+    ///
+    /// [`Held::read_answer`]: crate::present::adapter::Held::read_answer
     pub fn check_view(
-        &self,
+        &mut self,
         lines: &[Line],
         images: &Images,
         caps: &Capabilities,
         out: &mut impl Write,
     ) -> io::Result<()> {
-        let mut asked: Vec<ImageId> = Vec::new();
+        let mut asked: Vec<Identity> = Vec::new();
         for seen in self.walk(lines, 0..lines.len(), images, caps) {
             let Some(id) = seen.held.filter(|id| !asked.contains(id)) else {
                 continue;
             };
             asked.push(id);
-            graphics::check(out, id, cells_of_size(seen.placement.size))?;
+            (self.kitty).check(id, cells_of_size(seen.placement.size), out)?;
         }
         Ok(())
     }
@@ -732,8 +737,8 @@ impl Encoder {
     /// kitty has answered the check of `new`.
     fn let_go(
         &mut self,
-        old: ImageId,
-        new: ImageId,
+        old: Identity,
+        new: Identity,
         caps: &Capabilities,
         out: &mut impl Write,
     ) -> io::Result<()> {
@@ -748,7 +753,7 @@ impl Encoder {
             // deleted, which is nothing. It goes once kitty has answered
             // the check of the new one.
             self.ledger.replace(old, new);
-        } else if let Err(error) = graphics::delete(out, old) {
+        } else if let Err(error) = self.kitty.delete(old, out) {
             // At once, not queued as `keep` does. The old id is out of the
             // ledger by now: a delete that fails is put back to be tried
             // again.
@@ -769,8 +774,8 @@ impl Encoder {
         }
         let (key, controls) = match command {
             // Stopped on the frame it is on, and then back on the first.
-            Command::Stop(key) => (key, vec![Control::Stop, Control::Show(1)]),
-            Command::Replay(key, plays) => (key, vec![Control::Replay(counted(*plays))]),
+            Command::Stop(key) => (key, vec![Play::Stop, Play::Show(1)]),
+            Command::Replay(key, plays) => (key, vec![Play::Replay(counted(*plays))]),
             // Asks of the loop, not of the terminal.
             Command::Build(_) | Command::Cancel(_) => return Ok(()),
         };
@@ -778,7 +783,7 @@ impl Encoder {
         // has no animation to tell.
         for id in self.ledger.driven(key) {
             for control in &controls {
-                graphics::control(out, id, *control)?;
+                self.kitty.control(id, *control, out)?;
             }
         }
         Ok(())
@@ -803,7 +808,7 @@ impl Encoder {
         images: &Images,
         caps: &Capabilities,
         out: &mut impl Write,
-    ) -> io::Result<ImageId> {
+    ) -> io::Result<Identity> {
         let cell = cell_size(caps);
         let at = (placement.clone(), picture.clone(), index);
         let states = self.state_hash(placement, images, &self.marks);
@@ -840,7 +845,7 @@ impl Encoder {
         // The same pixels under another frame, or placement, are held.
         let sent = self.ledger.holds_sent(scaled.id);
         let old = self.ledger.put_frame(at, held);
-        self.ledger.weigh(scaled.id, scaled.bytes());
+        self.ledger.weigh(scaled.id, scaled.bytes(&self.kitty));
         if let Some(old) = old {
             self.let_go(old.id, scaled.id, caps, out)?;
         }
@@ -904,15 +909,21 @@ impl Encoder {
         elapsed: Duration,
         effort: Effort,
         out: &mut impl Write,
-    ) -> io::Result<ImageId> {
+    ) -> io::Result<Identity> {
         if let Some(id) = self.ledger.band(columns, cell) {
             return Ok(id);
         }
         let band = loading::band(columns, cell, ink, elapsed);
-        let cells = graphics::Cells { columns, rows: 1 };
+        let cells = Cells { columns, rows: 1 };
         // Under tmux, where ids are a run's own, no band is drawn.
-        let id = ImageId::new(BAND, band.width(), band.height(), cells, None);
-        graphics::transmit_only(out, id, &pixels(&band), effort)?;
+        let id = Identity::of(BAND, band.width(), band.height(), cells, None);
+        let bare = Outgoing {
+            image: id,
+            pixels: &band,
+            kind: Kind::Bare,
+            effort,
+        };
+        self.kitty.send(&bare, out)?;
         self.ledger.put_band(columns, cell, id);
         Ok(id)
     }
@@ -982,9 +993,9 @@ impl Encoder {
 
     /// Deletes `ids`, which nothing holds, from the terminal: those a write
     /// that fails does not delete are put back among the unused.
-    fn delete(&mut self, ids: &[ImageId], out: &mut impl Write) -> io::Result<()> {
+    fn delete(&mut self, ids: &[Identity], out: &mut impl Write) -> io::Result<()> {
         for (at, id) in ids.iter().enumerate() {
-            if let Err(error) = graphics::delete(out, *id) {
+            if let Err(error) = self.kitty.delete(*id, out) {
                 self.ledger.unuse(&ids[at..]);
                 return Err(error);
             }
@@ -996,7 +1007,7 @@ impl Encoder {
     /// Tells the encoder that kitty answered the check of image `id`, which
     /// it does after tmux has drawn the cells that show it: the images it
     /// replaced through tmux are deleted now.
-    pub fn answered(&mut self, id: ImageId, out: &mut impl Write) -> io::Result<()> {
+    pub fn answered(&mut self, id: Identity, out: &mut impl Write) -> io::Result<()> {
         let ids = self.ledger.answered(id);
         self.delete(&ids, out)
     }
@@ -1004,7 +1015,7 @@ impl Encoder {
     /// Tells the encoder that kitty answered it holds image `id`: the
     /// tries to send it again for being lost start anew, so the cap of
     /// [`AGAIN`] means failures in a row.
-    pub fn held_by_terminal(&mut self, id: ImageId) {
+    pub fn held_by_terminal(&mut self, id: Identity) {
         self.ledger.held_by_terminal(id);
     }
 
@@ -1019,7 +1030,7 @@ impl Encoder {
     /// cells they were sent for, so that a check can tell whether they
     /// came: tmux drops output for a client that cannot keep up. Empty
     /// without tmux.
-    pub fn take_sent(&mut self) -> Vec<(ImageId, graphics::Cells)> {
+    pub fn take_sent(&mut self) -> Vec<(Identity, Cells)> {
         self.ledger.take_sent()
     }
 
@@ -1030,7 +1041,7 @@ impl Encoder {
     /// image any more, or after [`AGAIN`] tries.
     pub fn send_again(
         &mut self,
-        id: ImageId,
+        id: Identity,
         images: &Images,
         caps: &Capabilities,
         out: &mut impl Write,
@@ -1068,7 +1079,7 @@ impl Encoder {
             return Ok(());
         }
         self.sending(&scaled, caps);
-        scaled.send(out, self.sending.effort)
+        scaled.send(&mut self.kitty, out, self.sending.effort)
     }
 
     /// Sends `scaled` to `out` and marks every still and frame with its id
@@ -1081,7 +1092,7 @@ impl Encoder {
     ) -> io::Result<()> {
         self.ledger.mark_sent(scaled.id);
         self.sending(scaled, caps);
-        scaled.send(out, self.sending.effort)
+        scaled.send(&mut self.kitty, out, self.sending.effort)
     }
 
     /// Notes that `scaled` is sent to a terminal with `caps`, to check
@@ -1100,7 +1111,7 @@ impl Encoder {
 
     /// Tells the encoder that the terminal may have lost the images
     /// `ids`, as [`Encoder::lost`] does for all of them.
-    pub fn lost_some(&mut self, ids: &[ImageId]) {
+    pub fn lost_some(&mut self, ids: &[Identity]) {
         self.ledger.lost_some(ids);
     }
 
@@ -1109,7 +1120,7 @@ impl Encoder {
     pub fn delete_all(&mut self, out: &mut impl Write) -> io::Result<()> {
         self.end_frame();
         for id in self.ledger.drain() {
-            graphics::delete(out, id)?;
+            self.kitty.delete(id, out)?;
         }
         Ok(())
     }
@@ -1136,9 +1147,9 @@ impl Encoder {
 
 /// An image scaled to the cells it covers, and its id.
 struct Scaled {
-    id: ImageId,
+    id: Identity,
     pixels: RgbaImage,
-    cells: graphics::Cells,
+    cells: Cells,
     /// For an animation the terminal plays: how long the first frame
     /// stays, and the frames after it, each with how long it stays.
     first_gap: Duration,
@@ -1250,7 +1261,7 @@ impl Scaled {
         if let Some(frame) = frame.filter(|_| !outlined) {
             framed(&mut pixels, cell.1, frame);
         }
-        let cells = graphics::Cells {
+        let cells = Cells {
             columns: placement.size.columns,
             rows: placement.size.rows,
         };
@@ -1266,7 +1277,7 @@ impl Scaled {
             cells.columns,
             cells.rows,
         );
-        let id = ImageId::new(pixels.as_raw(), width, height, cells, run);
+        let id = Identity::of(pixels.as_raw(), width, height, cells, run);
         Ok(Self {
             id,
             pixels,
@@ -1277,9 +1288,9 @@ impl Scaled {
     }
 
     /// The pixels of a frame, drawn for the image over `cells`.
-    fn of_frame(cells: graphics::Cells, pixels: RgbaImage, run: Option<u64>) -> Self {
+    fn of_frame(cells: Cells, pixels: RgbaImage, run: Option<u64>) -> Self {
         let (width, height) = pixels.dimensions();
-        let id = ImageId::new(pixels.as_raw(), width, height, cells, run);
+        let id = Identity::of(pixels.as_raw(), width, height, cells, run);
         Self {
             id,
             pixels,
@@ -1331,33 +1342,56 @@ impl Scaled {
             .map(|(pixels, _)| pixels.as_raw().as_slice());
         let pieces = first.chain(later).chain(gaps.iter().map(|gap| &gap[..]));
         let (width, height) = self.pixels.dimensions();
-        self.id = ImageId::of(pieces, width, height, self.cells, run);
+        self.id = Identity::of_pieces(pieces, width, height, self.cells, run);
     }
 
-    /// The bytes of the pixels as sent: those of the first frame and of
-    /// every frame after it.
-    fn bytes(&self) -> usize {
-        let later = self.later.iter().map(|(pixels, _)| pixels.as_raw().len());
-        let first = self.pixels.as_raw().len();
-        if self.later.is_empty() && graphics::is_opaque(&self::pixels(&self.pixels)) {
-            return first / 4 * 3;
-        }
-        first + later.sum::<usize>()
+    /// What the terminal is sent of the image, with `effort`: the image
+    /// alone, or the root of an animation and each of its frames after it,
+    /// the last marked so.
+    fn outgoing(&self, effort: Effort) -> Vec<Outgoing<'_>> {
+        let (image, cells) = (self.id, self.cells);
+        let root = match self.later.is_empty() {
+            true => Kind::Image(cells),
+            false => Kind::Animated {
+                cells,
+                first_gap: self.first_gap,
+            },
+        };
+        let last = self.later.len().saturating_sub(1);
+        let frames = (self.later.iter().enumerate()).map(|(at, (pixels, gap))| Outgoing {
+            image,
+            pixels,
+            kind: Kind::Frame {
+                gap: *gap,
+                last: at == last,
+            },
+            effort,
+        });
+        let root = Outgoing {
+            image,
+            pixels: &self.pixels,
+            kind: root,
+            effort,
+        };
+        std::iter::once(root).chain(frames).collect()
     }
 
-    fn send(&self, out: &mut impl Write, effort: Effort) -> io::Result<()> {
-        match self.later.is_empty() {
-            true => send(out, self.id, &self.pixels, self.cells, effort)?,
-            false => {
-                let pixels = self::pixels(&self.pixels);
-                graphics::transmit_rgba(out, self.id, &pixels, self.cells, effort)?;
-            }
-        }
-        for (pixels, gap) in &self.later {
-            graphics::transmit_frame(out, self.id, &self::pixels(pixels), *gap, effort)?;
-        }
-        if !self.later.is_empty() {
-            graphics::first_frame_gap(out, self.id, self.first_gap)?;
+    /// The bytes the terminal keeps of the image as `held` sends it: those
+    /// of the first frame and of every frame after it.
+    fn bytes(&self, held: &impl adapter::Held) -> usize {
+        let outgoing = self.outgoing(Effort::DEFAULT);
+        outgoing.iter().map(|image| held.kept_bytes(image)).sum()
+    }
+
+    /// Sends the image through `held`, with every frame after it.
+    fn send(
+        &self,
+        held: &mut impl adapter::Held,
+        out: &mut impl Write,
+        effort: Effort,
+    ) -> io::Result<()> {
+        for image in self.outgoing(effort) {
+            held.send(&image, out)?;
         }
         Ok(())
     }
@@ -1369,27 +1403,6 @@ pub use crate::present::ledger::AGAIN;
 /// What a band's id is made from besides its size: it is the same image
 /// whatever step of its light part it shows.
 const BAND: &[u8] = b"kiri: the band of an image that is loading";
-
-/// Sends `pixels` as image `id` over `cells`.
-fn send(
-    out: &mut impl Write,
-    id: ImageId,
-    pixels: &RgbaImage,
-    cells: graphics::Cells,
-    effort: Effort,
-) -> io::Result<()> {
-    graphics::transmit(out, id, &self::pixels(pixels), cells, effort)
-}
-
-/// `image` as the pixels `graphics` sends.
-fn pixels(image: &RgbaImage) -> graphics::Pixels<'_> {
-    let (width, height) = image.dimensions();
-    graphics::Pixels {
-        width,
-        height,
-        rgba: image.as_raw(),
-    }
-}
 
 /// The colour of the frame `placement` has, as RGB where the terminal's
 /// palette tells it.
@@ -1425,16 +1438,16 @@ fn fit_frame(
 }
 
 /// The cells of `rect`, as the terminal is told them.
-fn cells_of(rect: &Rect) -> graphics::Cells {
-    graphics::Cells {
+fn cells_of(rect: &Rect) -> Cells {
+    Cells {
         columns: rect.columns.end - rect.columns.start,
         rows: rect.rows.end - rect.rows.start,
     }
 }
 
 /// The cells of `size`, as the terminal is told them.
-fn cells_of_size(size: Size) -> graphics::Cells {
-    graphics::Cells {
+fn cells_of_size(size: Size) -> Cells {
+    Cells {
         columns: size.columns,
         rows: size.rows,
     }
@@ -1448,11 +1461,13 @@ fn no_frames(picture: &ImageKey) -> io::Error {
     )
 }
 
-/// The plays that the protocol takes, as a number: `None` without end.
-fn counted(plays: Plays) -> Option<u32> {
+/// The plays that the terminal is told, as a number: `None` without end.
+/// `Plays::Times` is at least one; a zero would be played without end, as
+/// it always was.
+fn counted(plays: Plays) -> Option<NonZeroU32> {
     match plays {
         Plays::Forever => None,
-        Plays::Times(times) => Some(times),
+        Plays::Times(times) => NonZeroU32::new(times),
     }
 }
 

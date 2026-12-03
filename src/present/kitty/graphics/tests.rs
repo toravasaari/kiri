@@ -1,7 +1,7 @@
 use super::*;
 use std::io::Read;
 
-const ID: ImageId = ImageId(0x123456);
+const ID: Identity = Identity::new(0x123456);
 
 fn cells(columns: u16, rows: u16) -> Cells {
     Cells { columns, rows }
@@ -283,15 +283,15 @@ fn controls_stop_replay_and_show() {
     };
     // One play is a loop count of 2, as kitty counts; none is 1.
     assert_eq!(
-        sent(Control::Replay(None)),
+        sent(Play::Replay(None)),
         "\x1b_Ga=a,q=2,i=1193046,c=1,s=3,v=1\x1b\\"
     );
-    assert_eq!(sent(Control::Stop), "\x1b_Ga=a,q=2,i=1193046,s=1\x1b\\");
+    assert_eq!(sent(Play::Stop), "\x1b_Ga=a,q=2,i=1193046,s=1\x1b\\");
     assert_eq!(
-        sent(Control::Replay(Some(2))),
+        sent(Play::Replay(NonZeroU32::new(2))),
         "\x1b_Ga=a,q=2,i=1193046,c=1,s=3,v=3\x1b\\"
     );
-    assert_eq!(sent(Control::Show(3)), "\x1b_Ga=a,q=2,i=1193046,c=3\x1b\\");
+    assert_eq!(sent(Play::Show(3)), "\x1b_Ga=a,q=2,i=1193046,c=3\x1b\\");
 }
 
 #[test]
@@ -445,7 +445,7 @@ fn a_row_can_start_in_the_middle_of_the_image() {
 #[test]
 fn the_short_form_names_the_position_on_the_first_cell_only() {
     let mut out = Vec::new();
-    write_row(&mut out, ImageId(0xAB12_3456), 2, 1..4, Form::Short).unwrap();
+    write_row(&mut out, Identity::new(0xAB12_3456), 2, 1..4, Form::Short).unwrap();
     // Row 2, column 1 and the high byte, then bare placeholders.
     let expected = "\x1b[38;2;18;52;86m\
             \u{10EEEE}\u{030E}\u{030D}\u{1DC8}\
@@ -496,112 +496,9 @@ fn diacritics_follow_kittys_table() {
 }
 
 #[test]
-fn id_is_stable_across_runs() {
-    assert_eq!(
-        ImageId::new(b"kiri", 40, 20, cells(4, 1), None).0,
-        0x4A3C_F7D2
-    );
-}
-
-#[test]
-fn id_depends_on_content_and_size() {
-    let id = ImageId::new(b"kiri", 40, 20, cells(4, 1), None);
-    assert_ne!(id, ImageId::new(b"kirI", 40, 20, cells(4, 1), None));
-    assert_ne!(id, ImageId::new(b"kiri", 41, 20, cells(4, 1), None));
-    assert_ne!(id, ImageId::new(b"kiri", 40, 21, cells(4, 1), None));
-    assert_ne!(id, ImageId::new(b"kiri", 40, 20, cells(5, 1), None));
-    assert_ne!(id, ImageId::new(b"kiri", 40, 20, cells(4, 2), None));
-}
-
-#[test]
-fn equal_content_gives_equal_ids() {
-    let content: Vec<u8> = (0..=250).collect();
-    let id = |content: &[u8]| ImageId::new(content, 40, 20, cells(4, 1), None);
-    assert_eq!(id(&content), id(&content.clone()));
-}
-
-#[test]
-fn a_changed_byte_anywhere_changes_the_id() {
-    // Lengths on both sides of a multiple of eight: the last bytes are
-    // not a whole word.
-    for len in [1, 7, 8, 9, 15, 16, 17, 31, 32, 33] {
-        let content = vec![0x5Au8; len];
-        let id = |content: &[u8]| ImageId::new(content, 40, 20, cells(4, 1), None);
-        let before = id(&content);
-        for at in 0..len {
-            for bit in 0..8 {
-                let mut changed = content.clone();
-                changed[at] ^= 1 << bit;
-                assert_ne!(id(&changed), before, "bit {bit} of byte {at} of {len}");
-            }
-        }
-    }
-}
-
-#[test]
-fn content_of_another_length_gives_another_id() {
-    let id = |content: &[u8]| ImageId::new(content, 40, 20, cells(4, 1), None);
-    assert_ne!(id(&[0; 7]), id(&[0; 8]));
-    assert_ne!(id(&[0; 8]), id(&[0; 9]));
-    assert_ne!(id(&[]), id(&[0]));
-}
-
-#[test]
-fn pieces_hash_as_one_wherever_they_are_cut() {
-    let content: Vec<u8> = (0..70).map(|byte| byte * 3).collect();
-    let whole = ImageId::new(&content, 40, 20, cells(4, 1), Some(7));
-    for cut in 0..=content.len() {
-        let (first, second) = content.split_at(cut);
-        let pieces = [first, &[], second];
-        assert_eq!(
-            ImageId::of(pieces, 40, 20, cells(4, 1), Some(7)),
-            whole,
-            "cut at {cut}"
-        );
-        let three = [&content[..cut / 2], &content[cut / 2..cut], second];
-        assert_eq!(ImageId::of(three, 40, 20, cells(4, 1), Some(7)), whole);
-    }
-}
-
-#[test]
-fn a_run_of_its_own_gives_ids_of_its_own() {
-    let id = |run| ImageId::new(b"kiri", 40, 20, cells(4, 1), run);
-    assert_ne!(id(Some(1)), id(None));
-    assert_ne!(id(Some(1)), id(Some(2)));
-    assert_eq!(id(Some(1)), id(Some(1)));
-}
-
-#[test]
-fn id_folds_to_exact_values() {
-    // low = (hash ^ hash >> 24 ^ hash >> 48) & 0xFFFFFF, high = 1 +
-    // (hash >> 32) % 254, worked out by hand.
-    for (hash, id) in [
-        (0, 0x0100_0000),
-        (1, 0x0100_0001),
-        (0xFF_FFFF, 0x01FF_FFFF),
-        (0x1_0000_0001, 0x0200_0101),
-        (u64::MAX, 0x1000_FFFF),
-        (0xF09A_0A2E_B649_8FD9, 0x3F43_51F5),
-    ] {
-        assert_eq!(fold(hash), id, "{hash:#x}");
-    }
-}
-
-#[test]
-fn id_has_a_high_byte_of_1_to_254_and_is_below_the_shade() {
-    let mut hash: u64 = 0x9E37_79B9_7F4A_7C15;
-    for _ in 0..100_000 {
-        hash = hash.wrapping_mul(0x0100_0000_01B3).rotate_left(17) ^ 0xA5A5;
-        let id = fold(hash);
-        assert!((1..=254).contains(&(id >> 24)), "{hash:#x} -> {id:#x}");
-        assert!(id < SHADE_ID, "{hash:#x} -> {id:#x}");
-    }
-}
-
-#[test]
 fn a_row_of_a_32_bit_id_names_its_high_byte_on_every_cell() {
     let mut out = Vec::new();
-    write_row(&mut out, ImageId(0xAB12_3456), 2, 0..3, Form::Whole).unwrap();
+    write_row(&mut out, Identity::new(0xAB12_3456), 2, 0..3, Form::Whole).unwrap();
     let expected = "\x1b[38;2;18;52;86m\
             \u{10EEEE}\u{030E}\u{0305}\u{1DC8}\
             \u{10EEEE}\u{030E}\u{030D}\u{1DC8}\

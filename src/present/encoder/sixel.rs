@@ -15,7 +15,7 @@ use std::rc::Rc;
 use image::RgbaImage;
 
 use super::{Encoder, Scaled, frame_of};
-use crate::present::kitty::graphics::ImageId;
+use crate::present::adapter::Identity;
 use crate::present::ledger::Held;
 use crate::present::sixel::{Lru, Options, Prepared, Rgb, Tile, tiles};
 use crate::typeset::caps::{Capabilities, Graphics};
@@ -31,7 +31,7 @@ const PREPARED: usize = 128 << 20;
 /// A row of an image as the terminal is sent it.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 struct SliceKey {
-    image: ImageId,
+    image: Identity,
     row: u16,
     columns: (u16, u16),
     background: Option<Rgb>,
@@ -42,10 +42,10 @@ struct SliceKey {
 pub(super) struct Cache {
     slices: Lru<SliceKey, Vec<Tile>>,
     /// Pictures ready for slicing, by image and the colour under them.
-    prepared: Lru<(ImageId, Option<Rgb>), Prepared>,
+    prepared: Lru<(Identity, Option<Rgb>), Prepared>,
     /// The pixels of the image scaled last, which the rows of its placement
     /// that are asked for next are cut from.
-    scaled: Option<(ImageId, Rc<RgbaImage>)>,
+    scaled: Option<(Identity, Rc<RgbaImage>)>,
 }
 
 impl Default for Cache {
@@ -119,7 +119,7 @@ impl Encoder {
         placement: &Placement,
         images: &Images,
         caps: &Capabilities,
-    ) -> io::Result<ImageId> {
+    ) -> io::Result<Identity> {
         let cell = cell_size(caps);
         let states = self.state_hash(placement, images, &self.marks);
         let current = (self.ledger.still(placement))
@@ -160,7 +160,7 @@ impl Encoder {
     /// The picture of `image` ready for slicing with `options`.
     fn prepared(
         &mut self,
-        image: ImageId,
+        image: Identity,
         placement: &Placement,
         images: &Images,
         caps: &Capabilities,

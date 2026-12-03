@@ -15,7 +15,8 @@
 use std::io::{self, Write};
 use std::ops::Range;
 
-use crate::present::kitty::graphics;
+use crate::present::adapter::{Held as _, Identity};
+use crate::present::kitty::adapter::Kitty;
 use crate::present::output::{self, Canvas, Edge, Writer};
 use crate::present::scene::{Area, Flat, Scene, Surface, flatten};
 use crate::typeset::style::Line;
@@ -41,6 +42,9 @@ pub struct Presenter {
     hint: Option<isize>,
     /// The line at the top of the view in the last frame, for `view_at`.
     top: Option<usize>,
+    /// What places the shade and deletes it, also as the pager quits, when
+    /// there is no writer: kitty's adapter, the one that places images.
+    placing: Kitty,
 }
 
 /// The screen as the last frame left it: the window, the canvas it was
@@ -224,7 +228,7 @@ impl Presenter {
     }
 
     /// As `lost`, but only the images `ids` are sent again.
-    pub fn lost_some(&mut self, writer: &mut Writer<'_>, ids: &[graphics::ImageId]) {
+    pub fn lost_some(&mut self, writer: &mut Writer<'_>, ids: &[Identity]) {
         self.forget();
         writer.lost_some(ids);
     }
@@ -319,7 +323,7 @@ impl Presenter {
     pub fn close(&mut self, out: &mut impl Write) -> io::Result<()> {
         self.shaded.clear();
         if std::mem::take(&mut self.shade_sent) {
-            graphics::delete_shade(out)?;
+            self.placing.delete_shade(out)?;
         }
         Ok(())
     }
@@ -349,7 +353,7 @@ impl Presenter {
         if wanted.is_empty() {
             self.shaded.clear();
             if std::mem::take(&mut self.shade_sent) {
-                graphics::delete_shade(out)?;
+                self.placing.delete_shade(out)?;
             }
             return Ok(());
         }
@@ -359,13 +363,13 @@ impl Presenter {
         // The image goes with its placements, and is sent anew with the
         // new ones: it is a pixel.
         if std::mem::take(&mut self.shade_sent) {
-            graphics::delete_shade(out)?;
+            self.placing.delete_shade(out)?;
         }
-        graphics::send_shade(out, SHADE_ALPHA, writer.effort())?;
+        (self.placing).send_shade(SHADE_ALPHA, writer.effort(), out)?;
         self.shade_sent = true;
         for (number, area) in (1..).zip(&wanted) {
             output::move_to(area.row, area.column, out)?;
-            graphics::place_shade(out, number, (area.columns, area.rows))?;
+            (self.placing).place_shade(number, (area.columns, area.rows), out)?;
         }
         self.shaded = wanted;
         Ok(())

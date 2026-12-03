@@ -1,6 +1,8 @@
 use std::rc::Rc;
 
 use super::*;
+use crate::present::kitty::graphics;
+use crate::typeset::caps::Graphics;
 
 /// What the encoder sends by for a terminal with `caps`: its terminal plays
 /// the animations its capabilities say.
@@ -1092,4 +1094,38 @@ fn approximates_rgb_without_truecolor() {
     assert_eq!(color_code(Color::Rgb(0, 0, 0), 30, false), "38;5;16");
     // Dark grey goes to the grey ramp, not to a dark teal in the cube.
     assert_eq!(color_code(Color::Rgb(43, 48, 59), 40, false), "48;5;236");
+}
+
+#[test]
+fn the_bytes_of_bands_placed_over_their_rows() {
+    use crate::typeset::style::{Band, Loading};
+
+    let banded = |indent: usize, low: bool, text: &str| Line {
+        loading: Some(Box::new(Loading {
+            key: "a.png".into(),
+            above: 1,
+            band: Some(Band {
+                columns: 4,
+                indent,
+                low,
+            }),
+        })),
+        ..Line::new(vec![Span::new(text, Style::default())])
+    };
+    let caps = Capabilities {
+        cell_pixels: Some((10, 20)),
+        ..Capabilities::kitty(40)
+    };
+    let images = Images::new();
+    let mut encoder = Encoder::new();
+    let mut writer = Writer::new(&images, &caps, Page::default(), &mut encoder);
+    let mut out = Vec::new();
+    row_in(&mut writer, &banded(6, false, ""), 0, &mut out).unwrap();
+    row_in(&mut writer, &banded(0, true, "code"), 0, &mut out).unwrap();
+    let out = String::from_utf8(out).unwrap();
+    let escaped: Vec<String> = (out.split('\x1b'))
+        .filter(|piece| !piece.is_empty())
+        .map(|piece| format!("ESC{}", piece.escape_debug()))
+        .collect();
+    insta::assert_snapshot!(escaped.join("\n"));
 }

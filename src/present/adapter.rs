@@ -31,9 +31,10 @@
 //! wire encoding of it, the placeholder's colour and diacritic, stays in
 //! `kitty/`.
 //!
-//! Only [`Sending`], the sending half of a run's profile, is used so far: the
-//! encoder is given it. The kitty adapter is in `kitty/` and the sixel one in
-//! `sixel/`, when they move to the rest.
+//! kitty's adapter, in `kitty/`, serves the encoder, the writer and the
+//! presenter. Sixel's rows do not go through the contract yet; its adapter
+//! will be in `sixel/`. [`Sending`], the sending half of a run's profile, is
+//! given to the encoder.
 
 use std::io::{self, Write};
 use std::num::NonZeroU32;
@@ -43,7 +44,6 @@ use std::time::Duration;
 use image::RgbaImage;
 
 use crate::typeset::caps::{Effort, Playback};
-use crate::typeset::color::Rgb;
 use crate::typeset::images::Images;
 use crate::typeset::images::size::Placement;
 use crate::typeset::reading::engine::RowLink;
@@ -57,14 +57,15 @@ mod tests;
 /// image to the terminal by it, and one of the Inline model keys its cache
 /// by it.
 ///
-/// It is made as kiri makes ids today, from the pixels as they are sent, by
-/// `kitty::graphics::ImageId::new`, or by `ImageId::of` for an image sent
-/// with frames; this type only carries it, so no id changes.
+/// It is made from the pixels as they are sent, by [`Identity::of`], or by
+/// [`Identity::of_pieces`] for an image sent with frames. Its 32 bits are
+/// never zero and its high byte never 255, which kitty's protocol needs:
+/// kitty's wire encoding of it is in `kitty/`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct Identity(u32);
 
 impl Identity {
-    /// The identity with `value`, as `ImageId::value` gives it.
+    /// The identity with `value`, such as the one a terminal answers with.
     pub const fn new(value: u32) -> Self {
         Self(value)
     }
@@ -73,6 +74,111 @@ impl Identity {
     pub const fn value(self) -> u32 {
         self.0
     }
+
+    /// The identity of `content` shown at its size, `width` × `height`
+    /// pixels in `cells`, and of `run` when given. The same image at the
+    /// same size gets the same identity on every run without `run`, so
+    /// rendering a document again does not replace the images earlier
+    /// runs left in the scrollback; a `run` of its own gives each run
+    /// identities of its own.
+    pub fn of(content: &[u8], width: u32, height: u32, cells: Cells, run: Option<u64>) -> Self {
+        Self::of_pieces([content], width, height, cells, run)
+    }
+
+    /// [`Identity::of`] for `content` that comes in pieces, which are
+    /// hashed one after the other as if they were one.
+    pub fn of_pieces<'a>(
+        content: impl IntoIterator<Item = &'a [u8]>,
+        width: u32,
+        height: u32,
+        cells: Cells,
+        run: Option<u64>,
+    ) -> Self {
+        let [w0, w1, w2, w3] = width.to_le_bytes();
+        let [h0, h1, h2, h3] = height.to_le_bytes();
+        let [c0, c1] = cells.columns.to_le_bytes();
+        let [r0, r1] = cells.rows.to_le_bytes();
+        let size = [w0, w1, w2, w3, h0, h1, h2, h3, c0, c1, r0, r1];
+        let mut hash = ContentHash::new();
+        content.into_iter().for_each(|piece| hash.feed(piece));
+        hash.feed(&size);
+        if let Some(run) = run {
+            hash.feed(&run.to_le_bytes());
+        }
+        Self(fold(hash.finish()))
+    }
+}
+
+/// A 64-bit hash of a stream of bytes that comes in pieces, reading eight
+/// bytes at a time, as an image is megabytes. Unlike std's hasher it gives
+/// the same value on every run and in every release of Rust, as ids must.
+/// The pieces count as one stream, wherever they are cut, and the length of
+/// the stream is part of the value.
+struct ContentHash {
+    state: u64,
+    /// The bytes after the last whole word, `held` of them.
+    tail: [u8; 8],
+    held: usize,
+    len: u64,
+}
+
+impl ContentHash {
+    const START: u64 = 0xCBF2_9CE4_8422_2325;
+    const MULTIPLIER: u64 = 0x9E37_79B9_7F4A_7C15;
+
+    fn new() -> Self {
+        Self {
+            state: Self::START,
+            tail: [0; 8],
+            held: 0,
+            len: 0,
+        }
+    }
+
+    /// Mixes in a word: the multiplication carries a change upward only, so
+    /// the shift brings it back down for the words after.
+    fn word(&mut self, word: u64) {
+        self.state = (self.state ^ word).wrapping_mul(Self::MULTIPLIER);
+        self.state ^= self.state >> 29;
+    }
+
+    fn feed(&mut self, mut bytes: &[u8]) {
+        self.len += bytes.len() as u64;
+        if self.held > 0 {
+            let take = bytes.len().min(8 - self.held);
+            self.tail[self.held..self.held + take].copy_from_slice(&bytes[..take]);
+            self.held += take;
+            bytes = &bytes[take..];
+            if self.held < 8 {
+                return;
+            }
+            self.word(u64::from_le_bytes(self.tail));
+            self.held = 0;
+        }
+        let (words, rest) = bytes.as_chunks::<8>();
+        for word in words {
+            self.word(u64::from_le_bytes(*word));
+        }
+        self.tail[..rest.len()].copy_from_slice(rest);
+        self.held = rest.len();
+    }
+
+    fn finish(mut self) -> u64 {
+        self.tail[self.held..].fill(0);
+        self.word(u64::from_le_bytes(self.tail));
+        self.word(self.len);
+        self.state
+    }
+}
+
+/// Folds a 64-bit hash into a 32-bit id: the low 24 bits mix the whole hash,
+/// the high byte, 1 to 254, comes from its upper half. The id is never zero,
+/// a high byte of zero is left to ids that other programs give, and one of
+/// 255 to the shade, which must be above every image (`kitty::graphics::SHADE_ID`).
+fn fold(hash: u64) -> u32 {
+    let low = (hash ^ (hash >> 24) ^ (hash >> 48)) as u32 & 0xFF_FFFF;
+    let high = 1 + ((hash >> 32) % 254) as u32;
+    high << 24 | low
 }
 
 /// The terminal cells an image covers.
@@ -204,13 +310,19 @@ pub struct Row<'a> {
     /// its rows again; `None` for a still image and for a stream the terminal
     /// plays itself.
     pub frame: Option<u32>,
-    /// What shows through where the picture is transparent; `None` for the
-    /// terminal's own.
-    pub background: Option<Rgb>,
+    /// What shows through where the picture is transparent, as red, green
+    /// and blue; `None` for the terminal's own.
+    pub background: Option<[u8; 3]>,
     /// The hyperlinks over the cells of the row.
     pub links: &'a [RowLink],
     /// A picture that plays over the row, for a part of a page.
     pub inset: Option<&'a Inset>,
+    /// Whether each cell of the row must tell its place in the image
+    /// itself: on a row that a bar is drawn over, and on a printed row,
+    /// which the terminal may wrap anew. An adapter that may leave it to
+    /// the cell on the left, as kitty's short placeholders do, does not
+    /// then.
+    pub whole: bool,
 }
 
 /// The part of the contract every adapter implements.
@@ -268,8 +380,9 @@ pub enum Kind {
     /// frames follow as `Frame`.
     Animated { cells: Cells, first_gap: Duration },
     /// The next frame of an animation, shown for `gap` before the one after
-    /// it. The frame is as large as the image.
-    Frame { gap: Duration },
+    /// it, and `last` for the last of those that follow a root: the
+    /// animation is then whole. The frame is as large as the image.
+    Frame { gap: Duration, last: bool },
     /// The pixels alone, to be placed by [`Held::place`].
     Bare,
 }
@@ -363,17 +476,53 @@ pub trait Held: Adapter {
     fn nudge(&mut self, out: &mut dyn Write) -> io::Result<()>;
 
     /// Tells the terminal what to do with the animation of an image that
-    /// was sent with its frames. Nothing happens where the adapter does not
-    /// play the animation itself ([`Facts::playback`]).
+    /// was sent with its frames. The caller skips it where the adapter does
+    /// not play the animation itself ([`Facts::playback`]).
     fn control(&mut self, image: Identity, play: Play, out: &mut dyn Write) -> io::Result<()>;
 
     /// Places an image at the cursor, over the text there. An adapter that
     /// cannot says so in [`Facts::places`], and the default is the error
     /// that tells it.
     fn place(&mut self, _placing: Placing, _out: &mut dyn Write) -> io::Result<()> {
-        Err(io::Error::new(
-            io::ErrorKind::Unsupported,
-            "the adapter cannot place an image",
-        ))
+        Err(cannot_place())
     }
+
+    /// Sends the shade: an image of black, `alpha` of 255 opaque, that
+    /// [`Held::place_shade`] puts over areas of the screen to darken what a
+    /// panel leaves visible. It is placed, so the default is the error of
+    /// [`Held::place`].
+    fn send_shade(&mut self, _alpha: u8, _effort: Effort, _out: &mut dyn Write) -> io::Result<()> {
+        Err(cannot_place())
+    }
+
+    /// Places the shade, as its placement `number`, over the `columns` and
+    /// `rows` from the cursor, without moving the cursor.
+    fn place_shade(
+        &mut self,
+        _number: u32,
+        _area: (usize, usize),
+        _out: &mut dyn Write,
+    ) -> io::Result<()> {
+        Err(cannot_place())
+    }
+
+    /// Takes the shade away: its placements and its image.
+    fn delete_shade(&mut self, _out: &mut dyn Write) -> io::Result<()> {
+        Err(cannot_place())
+    }
+
+    /// How many bytes the terminal keeps of `image` once it is sent, which
+    /// the encoder's budget weighs: four a pixel, unless the adapter keeps
+    /// less.
+    fn kept_bytes(&self, image: &Outgoing<'_>) -> usize {
+        image.pixels.as_raw().len()
+    }
+}
+
+/// The error of an adapter that cannot place an image.
+fn cannot_place() -> io::Error {
+    io::Error::new(
+        io::ErrorKind::Unsupported,
+        "the adapter cannot place an image",
+    )
 }

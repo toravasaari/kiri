@@ -21,8 +21,8 @@ fn cells() -> Cells {
     }
 }
 
-fn id(n: u8) -> ImageId {
-    ImageId::new(&[n], 1, 1, cells(), None)
+fn id(n: u8) -> Identity {
+    Identity::of(&[n], 1, 1, cells(), None)
 }
 
 fn held(n: u8) -> Held {

@@ -30,8 +30,7 @@ use std::path::{Path, PathBuf};
 
 use crate::config::{Environment, Passthrough};
 use crate::images::Loads;
-use crate::present::adapter::Sending;
-use crate::present::kitty::graphics::{Cells, ImageId};
+use crate::present::adapter::{Cells, Identity, Sending};
 use crate::session::look::Look;
 use crate::term::{Interrupt, Mode, WindowSize};
 use crate::typeset::caps::Capabilities;
@@ -104,7 +103,7 @@ pub trait Platform {
     /// Which of the images `sent` the terminal lost, as
     /// the terminal layer's `lost_images` asks it; `None` when it did not
     /// answer.
-    fn lost_images(&self, sent: &[(ImageId, Cells)]) -> Option<Vec<ImageId>>;
+    fn lost_images(&self, sent: &[(Identity, Cells)]) -> Option<Vec<Identity>>;
     /// No loads, to run the images' loads of a run: on threads of their
     /// own, in the process.
     fn loads(&self) -> Loads {
