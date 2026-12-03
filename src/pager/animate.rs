@@ -13,7 +13,7 @@
 //! in the warnings (`State::note`).
 //!
 //! Where the terminal is asked after each frame of an animation whether it
-//! has handled it (sixel), the loop has the answer counted as owed and the
+//! has handled it (sixel), the loop counts each answer as owed, makes the
 //! next frame wait for it, and reads the answers still owed before the pager
 //! quits.
 
