@@ -14,7 +14,7 @@ use crate::frontend::pager::close;
 use crate::frontend::route::Context;
 use crate::frontend::route::{Resolver, show_resolved};
 use crate::frontend::{Asked, Screen, show_document, show_files};
-use crate::images::{ImageError, ImageKey, Loads, Source, Stamps};
+use crate::images::{ImageError, Loads, Source, Stamps};
 use crate::load::jobs::Job;
 use crate::load::watch::SourceFiles;
 use crate::pager::{Options, run};
@@ -89,6 +89,9 @@ pub(crate) struct Sim {
     /// from, through the platform, as the binary does; `None` to take the
     /// settings that `.settings` makes.
     pub(super) resolving: Option<(Choices, Environment)>,
+    /// How long the terminal takes to answer a query for the cursor's
+    /// position; `None` when it never answers.
+    pub(super) answering: Option<Duration>,
 }
 
 impl Sim {
@@ -121,6 +124,7 @@ impl Sim {
             reading_default: false,
             format: None,
             resolving: None,
+            answering: Some(Duration::ZERO),
         }
     }
 
@@ -283,6 +287,19 @@ impl Sim {
         self
     }
 
+    /// A terminal that answers a query for the cursor's position after
+    /// `delay`; by default it answers at once.
+    pub(crate) fn answers_after(mut self, delay: Duration) -> Self {
+        self.answering = Some(delay);
+        self
+    }
+
+    /// A terminal that never answers a query for the cursor's position.
+    pub(crate) fn never_answers(mut self) -> Self {
+        self.answering = None;
+        self
+    }
+
     /// No terminal to read keys from, as in the background.
     pub(crate) fn no_keys(mut self) -> Self {
         self.keyless = true;
@@ -435,13 +452,14 @@ impl Sim {
             reading_default,
             format,
             resolving,
+            answering,
             ..
         } = self;
         script.sort_by_key(|(at, _)| *at);
         let world = Rc::new(World::new(disk, columns, rows));
+        world.answering.set(answering);
         for (url, after, image) in loads {
-            let key = ImageKey::from(url.as_str());
-            (world.loading.borrow_mut().entry(key).or_default()).push_back((after, image));
+            world.will_load(&url, after, image);
         }
         let terminal = SimTerminal::new(Rc::clone(&world), script);
         let platform = SimPlatform {
@@ -539,15 +557,14 @@ impl Sim {
             brings,
             reading,
             inline,
+            answering,
             ..
         } = self;
         script.sort_by_key(|(at, _)| *at);
         let world = Rc::new(World::new(disk, columns, rows));
+        world.answering.set(answering);
         // What each image comes to, in the order it starts loading.
-        let script_of = |key: &str, after, image| {
-            let key = ImageKey::from(key);
-            (world.loading.borrow_mut().entry(key).or_default()).push_back((after, image));
-        };
+        let script_of = |key: &str, after, image| world.will_load(key, after, image);
         let brought: Vec<String> = brings.iter().map(|(key, ..)| key.clone()).collect();
         for (key, after, image) in brings {
             script_of(&key, after, image);

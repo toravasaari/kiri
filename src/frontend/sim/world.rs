@@ -168,6 +168,15 @@ pub(super) struct World {
     /// How much had been written to standard error when the screen was
     /// left.
     pub(super) told_before_leaving: Cell<Option<usize>>,
+    /// How long the terminal takes to answer a query for the cursor's
+    /// position; `None` when it never answers.
+    pub(super) answering: Cell<Option<Duration>>,
+    /// When each answer on its way comes, in order.
+    pub(super) answers: RefCell<VecDeque<Duration>>,
+    /// How many queries were asked that are never answered.
+    pub(super) unanswered: Cell<usize>,
+    /// How many answers were on their way when the screen was left.
+    pub(super) answers_left: Cell<usize>,
 }
 
 impl World {
@@ -192,7 +201,23 @@ impl World {
             waits: RefCell::new(Vec::new()),
             left: Cell::new(None),
             told_before_leaving: Cell::new(None),
+            answering: Cell::new(Some(Duration::ZERO)),
+            answers: RefCell::new(VecDeque::new()),
+            unanswered: Cell::new(0),
+            answers_left: Cell::new(0),
         }
+    }
+
+    /// The next load of the image `url` comes after `after`, as `image`.
+    pub(super) fn will_load(&self, url: &str, after: Duration, image: Result<Source, ImageError>) {
+        let key = ImageKey::from(url);
+        (self.loading.borrow_mut().entry(key).or_default()).push_back((after, image));
+    }
+
+    /// How many answers to queries for the cursor's position are on their
+    /// way.
+    pub(super) fn answers_owed(&self) -> usize {
+        self.answers.borrow().len()
     }
 
     /// The clock moves on to `at`, if that is later, and the images due by
@@ -244,6 +269,7 @@ impl World {
             reloads,
             result,
             before_leaving,
+            answers_left: self.answers_left.get(),
         }
     }
 }

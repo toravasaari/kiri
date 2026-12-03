@@ -255,3 +255,66 @@ fn the_pager_of_run_has_its_animations_played_as_its_caps_say() {
         .run();
     assert_eq!(ran.out.matches("\x1b_Ga=f,").count(), 2, "{:?}", ran.out);
 }
+
+/// A terminal of the script `keys` that answers as `answers` says.
+fn answering(
+    answers: Option<Duration>,
+    keys: Vec<(Duration, world::Act)>,
+) -> terminal::SimTerminal {
+    let world = std::rc::Rc::new(world::World::new(world::Disk::default(), 40, 12));
+    world.answering.set(answers);
+    terminal::SimTerminal::new(world, keys)
+}
+
+#[test]
+fn the_terminal_answers_a_query_for_the_cursor_after_its_delay_on_the_clock() {
+    use crate::pager::Terminal as _;
+    use std::io::Write as _;
+    let typed = vec![(Duration::from_secs(5), world::Act::Keys(b"q".to_vec()))];
+    let mut terminal = answering(Some(Duration::from_millis(30)), typed);
+    terminal.write_all(b"frame\x1b[6nframe\x1b[6n").unwrap();
+    assert_eq!(terminal.world.answers_owed(), 2);
+    // Not yet: nothing comes in 20 ms.
+    assert_eq!(terminal.read(Duration::from_millis(20)).unwrap(), b"");
+    // Both come at 30 ms, as one read, before the key.
+    assert_eq!(
+        terminal.read(Duration::from_secs(1)).unwrap(),
+        b"\x1b[1;1R\x1b[1;1R"
+    );
+    assert_eq!(terminal.world.elapsed.get(), Duration::from_millis(30));
+    assert_eq!(terminal.world.answers_owed(), 0);
+    assert_eq!(terminal.read(Duration::from_secs(10)).unwrap(), b"q");
+}
+
+#[test]
+fn a_terminal_that_never_answers_lets_the_clock_run_once_the_script_is_over() {
+    use crate::pager::Terminal as _;
+    use std::io::Write as _;
+    let mut terminal = answering(None, Vec::new());
+    terminal.write_all(b"\x1b[6n").unwrap();
+    // Out of script the reader quits, and a wait for the answer that never
+    // comes takes its time.
+    assert_eq!(terminal.read(Duration::from_millis(400)).unwrap(), b"\x03");
+    assert_eq!(terminal.world.elapsed.get(), Duration::from_millis(400));
+    assert_eq!(terminal.world.answers_owed(), 0);
+}
+
+#[test]
+fn an_answer_still_on_its_way_when_the_screen_is_left_is_counted() {
+    let ran = Sim::new(40, 12)
+        .answers_after(Duration::from_millis(50))
+        .keys(100, "q")
+        .run();
+    assert_eq!(ran.answers_left, 0);
+    let ran = Sim::new(40, 12).never_answers().keys(100, "q").run();
+    assert_eq!(ran.answers_left, 0);
+    let world = std::rc::Rc::new(world::World::new(world::Disk::default(), 40, 12));
+    world.answering.set(Some(Duration::from_millis(50)));
+    let mut terminal = Box::new(terminal::SimTerminal::new(
+        std::rc::Rc::clone(&world),
+        Vec::new(),
+    ));
+    std::io::Write::write_all(&mut terminal, b"\x1b[6n").unwrap();
+    crate::frontend::Screen::close_then(terminal, Box::new(|| {}));
+    assert_eq!(world.ran(0, None).answers_left, 1);
+}
