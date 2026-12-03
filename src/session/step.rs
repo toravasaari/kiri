@@ -678,6 +678,9 @@ fn keys_in(pager: &mut Pager, keys: Vec<Key>, now: Instant) -> Vec<Effect> {
             }
             // The keys after it in the same read are dropped.
             pager.state.keep_answer(keys.as_slice());
+            if keys.as_slice().contains(&Key::CursorReport { owed: 0 }) {
+                pager.state.document_mut().animation.answered();
+            }
             pager
                 .state
                 .keep_drag(keys.as_slice(), pager.layout.status.width);
@@ -746,6 +749,11 @@ fn report(pager: &mut Pager, key: Key, effects: &mut Vec<Effect>) -> bool {
         // The last answer of the read is the cells now; the keys after it
         // still count.
         Key::CellSize(width, height) => pager.state.cell = Some((width, height)),
+        // The answer for the frame in flight, the last asked: the newest
+        // frame due is drawn. An answer that was owed before it is late,
+        // as the wait for it ended, and says nothing of this frame.
+        Key::CursorReport { owed: 0 } => pager.state.document_mut().animation.answered(),
+        Key::CursorReport { .. } => {}
         // tmux dropped it: its placeholders are on the screen.
         Key::Checked(id, false) => {
             effects.push(Effect::Answered(id, false));

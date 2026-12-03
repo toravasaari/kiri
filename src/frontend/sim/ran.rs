@@ -43,6 +43,13 @@ pub(crate) struct Ran {
     /// How much of `err` was written before the pager left its screen;
     /// `None` when it never opened.
     pub(super) before_leaving: Option<usize>,
+    /// How many answers to queries for the cursor's position were still on
+    /// their way when the pager left its screen: on a terminal they would
+    /// show at the shell's prompt.
+    pub(crate) answers_left: usize,
+    /// Where each write to the terminal starts in `out`, with the time on
+    /// the virtual clock then.
+    pub(super) written_at: Vec<(usize, Duration)>,
 }
 
 impl Ran {
@@ -85,6 +92,15 @@ impl Ran {
     pub(crate) fn shown(&self) -> &[Seen] {
         assert_eq!(self.seen.len(), self.frames().len(), "a screen a frame");
         &self.seen
+    }
+
+    /// The time on the virtual clock when the byte at `offset` of `out` was
+    /// written.
+    pub(crate) fn time_of(&self, offset: usize) -> Duration {
+        let after = (self.written_at).partition_point(|(start, _)| *start <= offset);
+        after
+            .checked_sub(1)
+            .map_or(Duration::ZERO, |write| self.written_at[write].1)
     }
 
     /// The frames drawn, without their escape sequences. Cursor moves

@@ -157,7 +157,7 @@ impl Adapter for Sixel {
         Facts {
             model: Model::Inline,
             frame_gap: None,
-            signal: FrameSignal::Nothing,
+            signal: FrameSignal::CursorQuery,
             max_cells: None,
             max_pixels_across: Some(u32::from(self.max_width)),
             places: false,

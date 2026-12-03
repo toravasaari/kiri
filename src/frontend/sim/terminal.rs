@@ -1,11 +1,19 @@
 //! The simulated terminal, its pause for loads and the close over a screen.
+//!
+//! The terminal answers each query for the cursor's position that the pager
+//! writes, as a terminal does once it has handled what came before: after the
+//! delay the script gives ([`Sim::answers_after`](super::Sim::answers_after)),
+//! at once by default, or never ([`Sim::never_answers`](super::Sim::never_answers)).
+//! One answer can be lost ([`Sim::loses_answer`](super::Sim::loses_answer)) or
+//! come cut in two ([`Sim::cuts_answer`](super::Sim::cuts_answer)).
 
 use super::platform::{Raise, SimPlatform};
-use super::world::{Act, Disk, Stored, Stream, World};
+use super::world::{Act, Disk, Mangle, Stored, Stream, World};
 use crate::frontend::pager::close;
 use crate::frontend::{Pause, Screen};
 use crate::images::Loads;
 use crate::pager::Terminal;
+use crate::present::answers::CURSOR_POSITION;
 use crate::present::scene::Scene;
 use crate::present::seen::Seen;
 use crate::term::WindowSize;
@@ -92,14 +100,25 @@ impl SimTerminal {
             let next_image = (self.world.coming.borrow().iter())
                 .map(|coming| coming.at)
                 .min();
-            let at = [next_act, next_image].into_iter().flatten().min()?;
+            let next_answer = self.world.answers.borrow().front().map(|(at, _)| *at);
+            let at = [next_act, next_image, next_answer]
+                .into_iter()
+                .flatten()
+                .min()?;
             if at > end {
                 self.world.elapsed.set(end);
                 return Some(Vec::new());
             }
-            // What is due arrives, the images first.
+            // What is due arrives, the images first, and then the answers,
+            // which the terminal sent before the keys typed at the time.
             self.world.arrive(at);
             let mut keys = Vec::new();
+            let mut answers = self.world.answers.borrow_mut();
+            while answers.front().is_some_and(|(when, _)| *when <= at) {
+                let (_, bytes) = answers.pop_front().expect("an answer that is due");
+                keys.extend_from_slice(bytes);
+            }
+            drop(answers);
             while self.script.front().is_some_and(|(when, _)| *when <= at) {
                 let (_, act) = self.script.pop_front().expect("a step that is due");
                 keys.extend(self.happen(act));
@@ -111,9 +130,45 @@ impl SimTerminal {
     }
 }
 
+/// What the terminal answers to a query for the cursor's position: the
+/// cursor on row 1, where the report is the same sequence as F3 with a
+/// modifier.
+const ANSWER: &[u8] = b"\x1b[1;1R";
+
 impl Write for SimTerminal {
+    /// Keeps `buf`, and has each query for the cursor's position in it
+    /// answered as the script says: after its delay, or never, and the one
+    /// it mangles lost or cut in two.
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        let start = self.world.log.written(Stream::Out);
+        (self.world.written_at.borrow_mut()).push((start, self.world.elapsed.get()));
         self.world.log.write(Stream::Out, buf);
+        let query = CURSOR_POSITION.as_bytes();
+        let asked = buf.windows(query.len()).filter(|w| *w == query).count();
+        for _ in 0..asked {
+            let index = self.world.asked.get();
+            self.world.asked.set(index + 1);
+            let mangle = (self.world.mangled.get())
+                .filter(|(which, _)| *which == index)
+                .map(|(_, mangle)| mangle);
+            let mut answers = self.world.answers.borrow_mut();
+            match (self.world.answering.get(), mangle) {
+                (None, _) | (Some(_), Some(Mangle::Lost)) => {
+                    (self.world.unanswered).set(self.world.unanswered.get() + 1);
+                }
+                (Some(delay), None) => {
+                    answers.push_back((self.world.elapsed.get() + delay, ANSWER));
+                }
+                // The pager never reads it as an answer: it is lost to it too.
+                (Some(delay), Some(Mangle::Cut(gap))) => {
+                    (self.world.unanswered).set(self.world.unanswered.get() + 1);
+                    let at = self.world.elapsed.get() + delay;
+                    let (head, tail) = ANSWER.split_at(ANSWER.len() - 1);
+                    answers.push_back((at, head));
+                    answers.push_back((at + gap, tail));
+                }
+            }
+        }
         Ok(buf.len())
     }
 
@@ -138,8 +193,14 @@ impl Terminal for SimTerminal {
             ));
         }
         self.world.waits.borrow_mut().push(timeout);
-        // Nothing more will happen: the reader quits.
-        Ok(self.pass(timeout).unwrap_or_else(|| b"\x03".to_vec()))
+        // Nothing more will happen: the reader quits. A wait for an answer
+        // that never comes takes its time meanwhile.
+        Ok(self.pass(timeout).unwrap_or_else(|| {
+            if self.world.unanswered.get() > 0 {
+                (self.world.elapsed).set(self.world.elapsed.get() + timeout);
+            }
+            b"\x03".to_vec()
+        }))
     }
 
     fn now(&self) -> Instant {
@@ -179,6 +240,7 @@ pub(crate) fn close_over_screen(loads: &mut Loads) -> Closed {
 impl Screen for SimTerminal {
     fn close_then(self: Box<Self>, after: Box<dyn FnOnce() + '_>) {
         self.world.left.set(Some(Instant::now()));
+        (self.world.answers_left).set(self.world.answers_owed());
         let told = self.world.log.written(Stream::Err);
         self.world.told_before_leaving.set(Some(told));
         after();

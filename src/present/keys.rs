@@ -4,8 +4,12 @@
 //! The lookup of a key's action is not here: what each key does is data in
 //! `src/session/commands.rs`, which reads `Key` from this file.
 
+use std::collections::VecDeque;
+use std::time::{Duration, Instant};
+
 use crate::present::adapter::Held as _;
 use crate::present::adapter::Identity;
+use crate::present::answers;
 use crate::present::kitty::adapter::Kitty;
 use crate::present::kitty::query;
 
@@ -55,6 +59,13 @@ pub enum Key {
     /// The terminal's answer to the query for its cell size: a cell's
     /// width and height in pixels. Not a key either.
     CellSize(u16, u16),
+    /// The terminal's answer to a query for the cursor's position, which
+    /// kiri asks after a frame of an animation that it paces: a report
+    /// that was owed, with how many are still owed after it. Not a key
+    /// either.
+    CursorReport {
+        owed: usize,
+    },
     /// The mouse wheel turned a notch up. The key of a notch wherever the
     /// pointer was, as the table of commands names it; the terminal's
     /// notch is [`Key::Wheel`], which carries the place.
@@ -103,18 +114,11 @@ pub enum Key {
     Other,
 }
 
-/// The keys in `input`, all of it: a sequence cut off at the end is taken
-/// as it is. A lone escape character is the Escape key, and one before a
-/// character is Alt with it.
+/// The keys in `input`, all of it, with no report owed: see
+/// [`Decoder::all`].
+#[cfg(test)]
 fn decode(input: &[u8]) -> Vec<Key> {
-    let mut keys = Vec::new();
-    let mut rest = input;
-    while !rest.is_empty() {
-        let (key, length) = key(rest).unwrap_or_else(|| cut_off(rest));
-        keys.push(key);
-        rest = &rest[length..];
-    }
-    keys
+    Decoder::default().all(input)
 }
 
 /// The most bytes kept for a sequence that a read cut off; a longer one is
@@ -128,12 +132,50 @@ const PENDING: usize = 256;
 
 /// Keys from reads of the terminal, which may cut a key's sequence in
 /// two: the part at the end of one read waits for the rest in the next.
+///
+/// It also counts the cursor position reports that are owed: a report for
+/// row 1, `CSI 1 ; column R`, is the same sequence as F3 with a modifier,
+/// so a report is taken as one only while one is owed, and is otherwise
+/// a sequence the pager does not use.
+///
+/// A report owed for longer than [`LOST`] is taken to be lost, as when a
+/// terminal ignored the query or a read cut the report and the pager took
+/// its piece for a key: it is no longer owed, or the count would stay one
+/// too high for good.
 #[derive(Debug, Default)]
 pub struct Decoder {
     pending: Vec<u8>,
+    /// When each cursor position report owed and not yet read was asked
+    /// for, the oldest first.
+    owed: VecDeque<Instant>,
 }
 
+/// How long a cursor position report is owed at most: one not read by then
+/// is taken to be lost.
+pub const LOST: Duration = Duration::from_secs(5);
+
 impl Decoder {
+    /// A query for the cursor's position was written at `now`: its report
+    /// is owed, and those owed for longer than [`LOST`] are not.
+    ///
+    /// The reports carry nothing that tells their queries apart, so a report
+    /// read takes the newest query off, not the oldest: the time that stays
+    /// is when the oldest was asked, which ages to [`LOST`] only when a
+    /// report was lost or the terminal stayed behind all that time. Taken
+    /// off the oldest, a lost report's time would go with the next report
+    /// read, and the count would never heal.
+    pub fn owe_report(&mut self, now: Instant) {
+        while (self.owed.front()).is_some_and(|asked| now.duration_since(*asked) > LOST) {
+            self.owed.pop_front();
+        }
+        self.owed.push_back(now);
+    }
+
+    /// How many cursor position reports are owed and not yet read.
+    pub fn owed(&self) -> usize {
+        self.owed.len()
+    }
+
     /// The keys in `input`, after what the last read left cut off.
     pub fn keys(&mut self, input: &[u8]) -> Vec<Key> {
         let mut bytes = std::mem::take(&mut self.pending);
@@ -141,8 +183,9 @@ impl Decoder {
         let mut keys = Vec::new();
         let mut rest = &bytes[..];
         while !rest.is_empty() {
-            let Some((key, length)) =
-                key(rest).or_else(|| (rest.len() > PENDING).then(|| cut_off(rest)))
+            let Some((key, length)) = self
+                .next(rest)
+                .or_else(|| (rest.len() > PENDING).then(|| cut_off(rest)))
             else {
                 self.pending = rest.to_vec();
                 break;
@@ -155,16 +198,42 @@ impl Decoder {
 
     /// What the last read left cut off, taken as it is, when no more came.
     pub fn flush(&mut self) -> Vec<Key> {
-        decode(&std::mem::take(&mut self.pending))
+        let pending = std::mem::take(&mut self.pending);
+        self.all(&pending)
+    }
+
+    /// The keys in `input`, all of it: a sequence cut off at the end is
+    /// taken as it is. A lone escape character is the Escape key, and one
+    /// before a character is Alt with it.
+    fn all(&mut self, input: &[u8]) -> Vec<Key> {
+        let mut keys = Vec::new();
+        let mut rest = input;
+        while !rest.is_empty() {
+            let (key, length) = self.next(rest).unwrap_or_else(|| cut_off(rest));
+            keys.push(key);
+            rest = &rest[length..];
+        }
+        keys
+    }
+
+    /// The key at the start of `input` and its length, or `None` when
+    /// `input` ends before the key does; a report taken is no longer owed.
+    fn next(&mut self, input: &[u8]) -> Option<(Key, usize)> {
+        let (mut key, length) = key(input, !self.owed.is_empty())?;
+        if let Key::CursorReport { owed } = &mut key {
+            self.owed.pop_back();
+            *owed = self.owed.len();
+        }
+        Some((key, length))
     }
 }
 
 /// The key at the start of `input` and its length, or `None` when `input`
-/// ends before the key does.
-fn key(input: &[u8]) -> Option<(Key, usize)> {
+/// ends before the key does; with `owed`, a cursor position report is one.
+fn key(input: &[u8], owed: bool) -> Option<(Key, usize)> {
     let byte = input[0];
     match byte {
-        0x1b => escape(input),
+        0x1b => escape(input, owed),
         b'\r' | b'\n' => Some((Key::Enter, 1)),
         0x7f | 0x08 => Some((Key::Backspace, 1)),
         0x01..=0x1a => Some((Key::Ctrl(char::from(byte - 1 + b'a')), 1)),
@@ -185,8 +254,8 @@ fn cut_off(input: &[u8]) -> (Key, usize) {
 }
 
 /// The key that starts with the escape character at the start of `input`,
-/// and its length.
-fn escape(input: &[u8]) -> Option<(Key, usize)> {
+/// and its length; with `owed`, a cursor position report is one.
+fn escape(input: &[u8], owed: bool) -> Option<(Key, usize)> {
     let key = match input.get(1)? {
         // A mouse event without SGR encoding: the button, the column and
         // the row follow, a byte each, 32 more than their value.
@@ -200,9 +269,9 @@ fn escape(input: &[u8]) -> Option<(Key, usize)> {
             // Parameters and intermediates up to the final byte.
             let body = &input[2..];
             let end = body.iter().position(|byte| (0x40..=0x7e).contains(byte))?;
-            (csi(&body[..end], body[end]), end + 3)
+            (csi(&body[..end], body[end], owed), end + 3)
         }
-        b'O' => (csi(b"", *input.get(2)?), 3),
+        b'O' => (csi(b"", *input.get(2)?, false), 3),
         // Strings the terminal sends as answers, such as a late answer to
         // the probe: OSC, DCS, APC, PM and SOS. They end with ST, or BEL
         // for OSC.
@@ -231,8 +300,8 @@ fn escape(input: &[u8]) -> Option<(Key, usize)> {
 }
 
 /// The key of a control sequence with `parameters` and the final byte
-/// `last`.
-fn csi(parameters: &[u8], last: u8) -> Key {
+/// `last`; with `owed`, a cursor position report is one.
+fn csi(parameters: &[u8], last: u8, owed: bool) -> Key {
     match (parameters, last) {
         (b"", b'A') => Key::Up,
         (b"", b'B') => Key::Down,
@@ -254,6 +323,16 @@ fn csi(parameters: &[u8], last: u8) -> Key {
         ([b'6', b';', rest @ ..], b't') => (std::str::from_utf8(rest).ok())
             .and_then(query::cell_size_answer)
             .map_or(Key::Other, |(width, height)| Key::CellSize(width, height)),
+        // The terminal's answer to the query for the cursor's position,
+        // `row;column`, while one is owed: unasked, `1;2` is Shift+F3.
+        (_, b'R')
+            if owed
+                && (std::str::from_utf8(parameters).ok())
+                    .and_then(answers::cursor_report)
+                    .is_some() =>
+        {
+            Key::CursorReport { owed: 0 }
+        }
         // A mouse event in SGR encoding, `<` and the button, the column
         // and the row, pressed with `M` and released with `m`.
         ([b'<', rest @ ..], b'M' | b'm') => {

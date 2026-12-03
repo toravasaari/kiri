@@ -37,11 +37,13 @@
 //! are near the view and the tries of a check are its decisions. The
 //! contract carries what it does to the terminal.
 //!
-//! Two things are named for what is built later, and nothing routes them.
-//! [`FrameSignal`] says how an adapter knows a frame is on the screen (kitty:
-//! the answer to a check; sixel: nothing for now), and [`Traffic`] tells a
-//! still image, which must arrive in order, from a frame of a stream, which
-//! may be dropped for a newer one.
+//! Two things pace an animation that kiri plays by writing its rows again.
+//! [`FrameSignal`] says how an adapter knows a frame has reached the
+//! terminal (kitty: the answer to a check; sixel: the answer to a query for
+//! the cursor's position), and [`Traffic`] tells a still image, which must
+//! arrive in order, from a frame of a stream, which may be dropped for a
+//! newer one. The writer asks after a frame whose rows are
+//! [`Traffic::Frame`] where the signal is [`FrameSignal::CursorQuery`].
 //!
 //! The contract's identity, [`Identity`], is the content's identity: the id
 //! kiri makes of an image's content and the size it is shown at. Kitty's
@@ -219,9 +221,11 @@ pub enum Model {
 /// How an adapter knows that a frame of an animation is on the screen, so
 /// that the next may be sent: the pacing of a stream rests on it.
 ///
-/// Today kitty's adapter says [`FrameSignal::Answer`] and sixel's says
-/// [`FrameSignal::Nothing`]. Nothing reads the signal yet: kitty's terminal
-/// plays its animations itself, and redraws keep their timer.
+/// Kitty's adapter says [`FrameSignal::Answer`] and sixel's says
+/// [`FrameSignal::CursorQuery`]. Only the query is read: after a frame with
+/// rows of an animation, the writer asks for the cursor's position, and the
+/// next frame waits for the answer. Kitty's terminal plays its animations
+/// itself, and Ghostty's redraws keep their timer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FrameSignal {
     /// The protocol answers: the terminal says it drew the frame (kitty's
@@ -242,9 +246,10 @@ pub enum FrameSignal {
 /// included, is a [`Traffic::Still`]: kiri never paces a held stream, and
 /// the frames of a held animation go with their root.
 ///
-/// Nothing routes them yet: the encoder sends everything, in order, and drops
-/// no frame. The names are here for what is built on them, such as pacing a
-/// sixel animation by [`FrameSignal`] and dropping the frames that fall behind.
+/// The writer reads them: a frame that wrote rows of [`Traffic::Frame`] is
+/// followed by the query of [`FrameSignal::CursorQuery`], where the adapter
+/// has it, and the frames that fall due while its answer is awaited are
+/// dropped for the newest (`session::animation`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Traffic {
     /// A still image, or the root of a stream: it must arrive, and in the
