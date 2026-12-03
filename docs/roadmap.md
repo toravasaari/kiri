@@ -1110,6 +1110,11 @@ the terminals it is tested in.
 - `--doctor`'s "Plays animations" row in zellij, which says the terminal
   plays them while zellij answers that animation is not supported.
 
+#### 5.1.6 Smaller sixel
+
+- kiri's sixel of a picture is about twice the size of ImageMagick's, and
+  a terminal draws by the byte.
+
 ### 5.2 tmux
 
 kitty inside tmux, as in a jailbee container where Claude runs in tmux and
