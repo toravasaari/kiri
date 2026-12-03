@@ -119,7 +119,8 @@ impl Adapter for Stored {
 
     fn write_row(&mut self, row: &Row<'_>, out: &mut dyn Write) -> io::Result<()> {
         self.log.push(row_call(row));
-        let cell = format!("[{} r{}]", row.image.value(), row.row);
+        let whole = if row.whole { " whole" } else { "" };
+        let cell = format!("[{} r{}{whole}]", row.image.value(), row.row);
         out.write_all(cell.repeat(row.columns.len()).as_bytes())
     }
 
@@ -411,6 +412,7 @@ fn draw(adapter: &mut dyn Adapter, scene: &Scene<'_>) -> Vec<u8> {
                     background: None,
                     links,
                     inset: None,
+                    whole: false,
                 };
                 adapter.write_row(&row, &mut written).unwrap();
             }
@@ -621,6 +623,7 @@ fn a_frame_of_a_stream_is_a_row_written_again_inline_and_a_swap_held() {
             background: None,
             links: &[],
             inset: None,
+            whole: false,
         };
         blocks.write_row(&row, &mut out).unwrap();
     }
@@ -646,7 +649,8 @@ fn a_frame_of_a_stream_is_a_row_written_again_inline_and_a_swap_held() {
         cells,
         first_gap: Duration::from_millis(120),
     };
-    for kind in [root, Kind::Frame { gap }] {
+    let last = Kind::Frame { gap, last: true };
+    for kind in [root, last] {
         let outgoing = Outgoing {
             image,
             pixels: &pixels,
@@ -663,7 +667,7 @@ fn a_frame_of_a_stream_is_a_row_written_again_inline_and_a_swap_held() {
         stored.log(),
         [
             Call::Send(image, root),
-            Call::Send(image, Kind::Frame { gap }),
+            Call::Send(image, last),
             Call::Control(image, Play::Replay(NonZeroU32::new(2))),
             Call::Control(image, Play::Stop),
             Call::Control(image, Play::Show(1)),
@@ -1035,4 +1039,56 @@ mod identity {
             );
         }
     }
+}
+
+#[test]
+fn a_row_says_when_each_of_its_cells_must_tell_its_place() {
+    let fern = Placement::block(ImageKey::from("fern.png"), size(2, 1), Shows::Image);
+    let images = Images::new();
+    let mut stored = Stored::default();
+    let mut out = Vec::new();
+    for whole in [false, true] {
+        let row = Row {
+            image: Identity::new(5),
+            placement: &fern,
+            images: &images,
+            row: 0,
+            columns: 0..1,
+            frame: None,
+            background: None,
+            links: &[],
+            inset: None,
+            whole,
+        };
+        stored.write_row(&row, &mut out).unwrap();
+    }
+    assert_eq!(String::from_utf8(out).unwrap(), "[5 r0][5 r0 whole]");
+}
+
+#[test]
+fn the_shade_is_only_for_an_adapter_that_places() {
+    let mut out = Vec::new();
+    let mut bare = Bare;
+    let held = bare.held().unwrap();
+    let errors = [
+        held.send_shade(185, Effort::new(1), &mut out),
+        held.place_shade(1, (20, 3), &mut out),
+        held.delete_shade(&mut out),
+    ];
+    for error in errors {
+        assert_eq!(error.unwrap_err().kind(), io::ErrorKind::Unsupported);
+    }
+    assert!(out.is_empty());
+}
+
+#[test]
+fn what_the_terminal_keeps_is_four_bytes_a_pixel_unless_the_adapter_says_less() {
+    let pixels = RgbaImage::new(5, 3);
+    let outgoing = Outgoing {
+        image: Identity::new(1),
+        pixels: &pixels,
+        kind: Kind::Bare,
+        effort: Effort::new(1),
+    };
+    assert_eq!(Bare.kept_bytes(&outgoing), 5 * 3 * 4);
 }

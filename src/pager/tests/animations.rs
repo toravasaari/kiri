@@ -2820,7 +2820,11 @@ fn the_bytes_of_a_part_with_the_inset_of_a_picture_that_plays() {
         .collect();
     // The images go as the pager quits, after its last update, in the
     // order of a hash map: sorted, so that the pin holds on every run.
-    let quit = pieces.iter().rposition(|piece| piece == "ESC[?2026l").unwrap() + 1;
+    let quit = pieces
+        .iter()
+        .rposition(|piece| piece == "ESC[?2026l")
+        .unwrap()
+        + 1;
     let (drawn, deletes) = pieces.split_at(quit);
     let mut deletes: Vec<String> = (deletes.chunks(2)).map(|pair| pair.concat()).collect();
     deletes.sort();

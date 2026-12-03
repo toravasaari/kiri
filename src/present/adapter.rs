@@ -317,6 +317,12 @@ pub struct Row<'a> {
     pub links: &'a [RowLink],
     /// A picture that plays over the row, for a part of a page.
     pub inset: Option<&'a Inset>,
+    /// Whether each cell of the row must tell its place in the image
+    /// itself: on a row that a bar is drawn over, and on a printed row,
+    /// which the terminal may wrap anew. An adapter that may leave it to
+    /// the cell on the left, as kitty's short placeholders do, does not
+    /// then.
+    pub whole: bool,
 }
 
 /// The part of the contract every adapter implements.
@@ -374,8 +380,9 @@ pub enum Kind {
     /// frames follow as `Frame`.
     Animated { cells: Cells, first_gap: Duration },
     /// The next frame of an animation, shown for `gap` before the one after
-    /// it. The frame is as large as the image.
-    Frame { gap: Duration },
+    /// it, and `last` for the last of those that follow a root: the
+    /// animation is then whole. The frame is as large as the image.
+    Frame { gap: Duration, last: bool },
     /// The pixels alone, to be placed by [`Held::place`].
     Bare,
 }
@@ -477,9 +484,45 @@ pub trait Held: Adapter {
     /// cannot says so in [`Facts::places`], and the default is the error
     /// that tells it.
     fn place(&mut self, _placing: Placing, _out: &mut dyn Write) -> io::Result<()> {
-        Err(io::Error::new(
-            io::ErrorKind::Unsupported,
-            "the adapter cannot place an image",
-        ))
+        Err(cannot_place())
     }
+
+    /// Sends the shade: an image of black, `alpha` of 255 opaque, that
+    /// [`Held::place_shade`] puts over areas of the screen to darken what a
+    /// panel leaves visible. It is placed, so the default is the error of
+    /// [`Held::place`].
+    fn send_shade(&mut self, _alpha: u8, _effort: Effort, _out: &mut dyn Write) -> io::Result<()> {
+        Err(cannot_place())
+    }
+
+    /// Places the shade, as its placement `number`, over the `columns` and
+    /// `rows` from the cursor, without moving the cursor.
+    fn place_shade(
+        &mut self,
+        _number: u32,
+        _area: (usize, usize),
+        _out: &mut dyn Write,
+    ) -> io::Result<()> {
+        Err(cannot_place())
+    }
+
+    /// Takes the shade away: its placements and its image.
+    fn delete_shade(&mut self, _out: &mut dyn Write) -> io::Result<()> {
+        Err(cannot_place())
+    }
+
+    /// How many bytes the terminal keeps of `image` once it is sent, which
+    /// the encoder's budget weighs: four a pixel, unless the adapter keeps
+    /// less.
+    fn kept_bytes(&self, image: &Outgoing<'_>) -> usize {
+        image.pixels.as_raw().len()
+    }
+}
+
+/// The error of an adapter that cannot place an image.
+fn cannot_place() -> io::Error {
+    io::Error::new(
+        io::ErrorKind::Unsupported,
+        "the adapter cannot place an image",
+    )
 }
