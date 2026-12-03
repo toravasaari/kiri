@@ -67,6 +67,14 @@ impl FramesJob {
         }
     }
 
+    /// This job, starting at frame `from`.
+    pub fn starting_at(mut self, first: usize) -> Self {
+        match &mut self {
+            FramesJob::Image { from, .. } | FramesJob::Part { from, .. } => *from = first,
+        }
+        self
+    }
+
     /// What the frames are made from, in a number: two jobs with the same
     /// signature make the same frames, so frames built for one are those
     /// of the other, and a replay builds only the frames it lacks. The

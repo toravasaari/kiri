@@ -131,6 +131,9 @@ pub struct Encoder {
     /// The frames of pictures that were built off the loop, by the
     /// placement they are for and the picture.
     built: HashMap<(Placement, ImageKey), Rc<Vec<RgbaImage>>>,
+    /// What the frames that came a piece at a time are made from, by the
+    /// same key: a job of the same signature goes on from them.
+    built_from: HashMap<(Placement, ImageKey), u64>,
     /// The animated images sent with their frames, which the terminal
     /// holds stopped on the first.
     fresh: Vec<ImageKey>,
@@ -624,6 +627,8 @@ impl Encoder {
             .collect();
         self.pages.retain(|page, _| pages.contains(page));
         self.built
+            .retain(|(placement, _), _| placed.contains(placement));
+        self.built_from
             .retain(|(placement, _), _| placed.contains(placement));
         // The terminal holds the images of the layouts below too.
         let mut held = placed;

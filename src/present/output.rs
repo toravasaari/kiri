@@ -252,6 +252,21 @@ impl<'a> Writer<'a> {
         self.encoder.install_frames(placement, picture, frames);
     }
 
+    /// Takes frames `at` and on of those built for `picture` at
+    /// `placement`, the frames of a build that hands them over a piece at
+    /// a time.
+    pub fn append_frames(
+        &mut self,
+        placement: crate::typeset::images::size::Placement,
+        picture: crate::typeset::images::ImageKey,
+        signature: u64,
+        at: usize,
+        frames: Vec<image::RgbaImage>,
+    ) {
+        self.encoder
+            .append_frames(placement, picture, signature, at, frames);
+    }
+
     /// Tells where each animation is in its life, which decides what is
     /// drawn in its picture.
     pub fn show_marks(

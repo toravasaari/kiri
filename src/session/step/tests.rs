@@ -268,6 +268,7 @@ fn a_key_that_scrolls_draws_a_new_frame_and_waits() {
             Msg::Loads {
                 came: false,
                 built: Vec::new(),
+                there: Vec::new(),
             },
         );
         assert_eq!(kinds(&effects), ["poll window"]);
@@ -295,6 +296,7 @@ fn nothing_new_to_show_draws_nothing() {
             Msg::Loads {
                 came: false,
                 built: Vec::new(),
+                there: Vec::new(),
             },
         );
         let window = Msg::Window {
@@ -407,6 +409,7 @@ fn a_following_pager_looks_at_the_watches_and_reads_again_when_it_settled() {
             Msg::Loads {
                 came: false,
                 built: Vec::new(),
+                there: Vec::new(),
             },
         );
         step(
@@ -472,6 +475,7 @@ fn every_look_of_a_turn_is_handled_not_only_the_first() {
             Msg::Loads {
                 came: false,
                 built: Vec::new(),
+                there: Vec::new(),
             },
         );
         step(
@@ -556,6 +560,7 @@ fn a_reload_of_the_document_keeps_what_was_seen_of_an_images_file() {
             Msg::Loads {
                 came: false,
                 built: Vec::new(),
+                there: Vec::new(),
             },
         );
         step(
@@ -595,6 +600,7 @@ fn a_reload_that_an_images_file_called_for_forgets_the_change_it_took_in() {
             Msg::Loads {
                 came: false,
                 built: Vec::new(),
+                there: Vec::new(),
             },
         );
         step(
@@ -732,6 +738,7 @@ fn loads_that_came_lay_out_again_and_keep_the_top_line() {
             Msg::Loads {
                 came: true,
                 built: Vec::new(),
+                there: Vec::new(),
             },
         );
         assert_eq!(kinds(&effects), ["relayout"]);
@@ -964,6 +971,7 @@ fn ctrl_l_loses_the_images_and_draws_the_frame_again() {
             Msg::Loads {
                 came: false,
                 built: Vec::new(),
+                there: Vec::new(),
             },
         );
         let window = Msg::Window {
@@ -2195,7 +2203,15 @@ fn under_tmux_the_focus_coming_back_asks_by_what_is_known_of_when_it_went() {
             let lost = kinds(&effects).into_iter().filter(reported).collect();
             step(pager, Msg::Changed(Vec::new()));
             let built = Vec::new();
-            step(pager, Msg::Loads { came: false, built });
+            let there = Vec::new();
+            step(
+                pager,
+                Msg::Loads {
+                    came: false,
+                    built,
+                    there,
+                },
+            );
             let window = Msg::Window {
                 resized: None,
                 bands: false,

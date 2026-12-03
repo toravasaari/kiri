@@ -2,7 +2,8 @@
 //! the state engine decided on (`src/session/animation.rs`). That is to tell
 //! the encoder who plays them, to carry out the commands it gives for a
 //! terminal that plays frames itself, and to have the frames of a picture that
-//! starts built.
+//! starts built: all at once for a terminal that plays them, a piece at a
+//! time for what kiri plays itself, which starts with the first frame.
 //!
 //! The loop has the state engine's `Animator` start with the number of
 //! plays the setting `animation_plays` allows, takes the animations among
@@ -15,6 +16,7 @@ use std::io::{self, Write};
 use std::ops::Range;
 
 use super::{Terminal, Tools};
+use crate::load::{Delivery, Fresh};
 use crate::present::encoder::{Command, Near};
 use crate::present::output::Writer;
 use crate::present::presenter::Presenter;
@@ -24,6 +26,8 @@ use crate::session::state::State;
 use crate::session::step::{Msg, Pager};
 use crate::typeset::caps::{Capabilities, Playback};
 use crate::typeset::images::ImageKey;
+use crate::typeset::images::build::FramesJob;
+use crate::typeset::images::size::Placement;
 use crate::typeset::style::Line;
 
 /// How many screens above the view the budget of image memory keeps images.
@@ -89,6 +93,7 @@ pub(super) fn carry(
     out: &mut impl Write,
 ) -> io::Result<()> {
     writer.show_marks(pager.state.document().animation.marks(pager.now()));
+    let redraw = pager.state.document().animation.redraws();
     let deferred = &mut pager.state.document_mut().deferred;
     for command in commands {
         match command {
@@ -97,7 +102,7 @@ pub(super) fn carry(
                 let jobs = writer.frame_jobs(picture);
                 match jobs.is_empty() {
                     true => deferred.push(picture.clone()),
-                    false => source.loads.build(picture.clone(), jobs),
+                    false => start_build(source, picture.clone(), jobs, redraw),
                 }
             }
             Command::Cancel(picture) => {
@@ -145,7 +150,35 @@ pub(super) fn poll(source: &mut super::Origin<'_, '_>, writer: &mut Writer) -> M
         }
         built.push((finished.picture, finished.ok));
     }
-    Msg::Loads { came, built }
+    // What kiri plays itself comes a piece at a time, from the first frame.
+    let (fresh, there) = source.loads.poll_frames();
+    for fresh in fresh {
+        let Fresh {
+            picture,
+            place,
+            signature,
+            at,
+            frames,
+        } = fresh;
+        writer.append_frames(place, picture, signature, at, frames);
+    }
+    Msg::Loads { came, built, there }
+}
+
+/// Has `source`'s loads build the frames of `picture` from `jobs`: a piece
+/// at a time when kiri plays the frames itself (`redraw`), so that it plays
+/// from the first; otherwise all at once, for a terminal that plays them.
+fn start_build(
+    source: &mut super::Origin<'_, '_>,
+    picture: ImageKey,
+    jobs: Vec<(Placement, FramesJob)>,
+    redraw: bool,
+) {
+    let delivery = match redraw {
+        true => Delivery::Pieces,
+        false => Delivery::Whole,
+    };
+    source.loads.build_as(picture, jobs, delivery);
 }
 
 /// Draws `frame` with the animations on the frames they are on. After it,
@@ -183,7 +216,13 @@ pub(super) fn draw(
             writer.control(&command, out)?;
         }
     }
-    build_deferred(&mut pager.state.document_mut().deferred, writer, source);
+    let redraw = pager.state.document().animation.redraws();
+    build_deferred(
+        &mut pager.state.document_mut().deferred,
+        writer,
+        source,
+        redraw,
+    );
     Ok(())
 }
 
@@ -194,10 +233,11 @@ fn build_deferred(
     deferred: &mut Vec<ImageKey>,
     writer: &mut Writer,
     source: &mut super::Origin<'_, '_>,
+    redraw: bool,
 ) {
     for picture in std::mem::take(deferred) {
         let jobs = writer.frame_jobs(&picture);
-        source.loads.build(picture, jobs);
+        start_build(source, picture, jobs, redraw);
     }
 }
 

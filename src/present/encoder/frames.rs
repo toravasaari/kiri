@@ -203,10 +203,34 @@ impl Encoder {
                 continue;
             }
             if let Some(job) = self.frames_job(placement, picture, images, cell, caps) {
+                let job = self.resumed(placement, picture, job, caps);
                 jobs.push((placement.clone(), job));
             }
         }
         jobs
+    }
+
+    /// `job`, which builds the frames of `picture` for `placement`, starting
+    /// after the frames already built from the same things, for what kiri
+    /// plays itself and takes the frames a piece at a time: a replay then
+    /// builds only the frames it lacks. Anything else starts at the first.
+    fn resumed(
+        &self,
+        placement: &Placement,
+        picture: &ImageKey,
+        job: FramesJob,
+        caps: &Capabilities,
+    ) -> FramesJob {
+        let key = (placement.clone(), picture.clone());
+        let same = self.built_from.get(&key) == Some(&job.signature());
+        match (
+            caps.playback == Playback::Redraw,
+            same,
+            self.built.get(&key),
+        ) {
+            (true, true, Some(built)) => job.starting_at(built.len()),
+            _ => job.starting_at(0),
+        }
     }
 
     /// The job that builds the frames of `picture` for `placement`.
@@ -292,7 +316,41 @@ impl Encoder {
         picture: ImageKey,
         frames: Vec<RgbaImage>,
     ) {
+        self.built_from
+            .remove(&(placement.clone(), picture.clone()));
         self.built.insert((placement, picture), Rc::new(frames));
+    }
+
+    /// Takes frames `at` and on of those built for `picture` at
+    /// `placement` from jobs of `signature` (`FramesJob::signature`),
+    /// after those taken before: the frames come a piece at a time, and the
+    /// animation can play with the first. Frames of other things than the
+    /// ones before replace them when they start at the first; otherwise
+    /// they are dropped, as ones that come after a gap.
+    pub fn append_frames(
+        &mut self,
+        placement: Placement,
+        picture: ImageKey,
+        signature: u64,
+        at: usize,
+        frames: Vec<RgbaImage>,
+    ) {
+        let key = (placement, picture);
+        if self.built_from.get(&key) != Some(&signature) {
+            if at != 0 {
+                return;
+            }
+            self.built.remove(&key);
+            self.built_from.insert(key.clone(), signature);
+        }
+        // The frames there are stay where they are: they are added to, not
+        // copied, as nothing else holds the list.
+        let built = Rc::make_mut(self.built.entry(key).or_default());
+        if at > built.len() {
+            return;
+        }
+        built.truncate(at);
+        built.extend(frames);
     }
 
     /// Tells the encoder where each animation is in its life, which decides
