@@ -1714,3 +1714,34 @@ fn behind_tmux_with_sixel_at_the_pane_s_place_the_terminal_does_not_scroll() {
     let (alone, _) = profile(caps, Some(&named), None, &wanted);
     assert!(alone.scroll);
 }
+
+#[test]
+fn sixel_behind_tmux_3_6_and_3_8_is_drawn_at_the_pane_s_place_with_scroll_off() {
+    use crate::term::testing::{SIXEL_FOOT_BEHIND_TMUX, TMUX_3_6, TMUX_3_8, XTERM_407_LIMITS};
+    use crate::typeset::caps::PanePlace;
+    // The answers of tmux itself, those of the terminal outside to the
+    // wrapped round (foot's device attributes), its limits, and the cells.
+    let pane = "foot(1.28.0)|on|1|hyperlinks|foot|4|20|on|top";
+    for tmux in [TMUX_3_6, TMUX_3_8] {
+        for terminal in [SIXEL_FOOT_BEHIND_TMUX, "\x1b[?63;4;22c"] {
+            let answers = format!("{tmux}{terminal}{XTERM_407_LIMITS}\x1b[6;20;10t");
+            let (_, _, found) = detect_with_tmux(
+                Mode::Auto,
+                &in_tmux(),
+                Passthrough::Detect,
+                true,
+                (&answers, pane),
+            );
+            let caps = &found.caps;
+            let what = format!("{tmux:?} {terminal:?}");
+            assert_eq!(caps.graphics.name(), "sixel", "{what}");
+            assert_eq!(
+                caps.carrier.place,
+                Some(PanePlace { row: 6, column: 21 }),
+                "{what}"
+            );
+            assert!(caps.draws_images(), "{what}");
+            assert!(!caps.scroll, "{what}");
+        }
+    }
+}
