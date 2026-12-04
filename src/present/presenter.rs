@@ -553,8 +553,8 @@ fn render(
 /// collects them, and the terminal outside would show a picture half drawn.
 /// A carrier that buffers the update itself, `None`, gets no second one. A
 /// tmux that names no version is not known to buffer it, so it gets the
-/// bracket: sent where tmux buffers it, the frame is drawn twice, which
-/// costs bytes but not a half-drawn picture.
+/// bracket: where tmux does buffer it, the extra bracket costs bytes and
+/// does no harm.
 fn carried(carrier: &Carrier, redrawn: bool) -> bool {
     redrawn && carrier.passes_synchronized_output == Some(false)
 }
