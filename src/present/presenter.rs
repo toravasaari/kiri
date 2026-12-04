@@ -117,8 +117,8 @@ fn places(flat: &Flat<'_>, window: (u16, u16)) -> Vec<Place> {
 /// the line's cells and then the bars on it in the scene's order. The data
 /// of the images the row shows is no part of them, so an image row compares
 /// the same whether or not it sent its image; the tiles of a picture that the
-/// adapter kept back from the cells are not among them, their digest is. A loading band's transmission
-/// is among the cells, but a frame with a band is drawn whole.
+/// adapter kept back from the cells are not among them, their digest is. A
+/// loading band's transmission is among the cells, but a frame with a band is drawn whole.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Written {
     slot: Range<usize>,
@@ -583,8 +583,7 @@ fn render(
 /// A carrier that buffers the update itself, `None`, gets no second one. A
 /// tmux that answered with no version is not known to buffer it: detection
 /// gives it `Some(false)`, and the bracket, which where tmux does buffer
-/// it costs bytes and does no harm. `Carrier::tmux()` alone, as `--mode
-/// sixel` inside tmux makes it without asking, has `None` and gets none.
+/// it costs bytes and does no harm.
 fn carried(carrier: &Carrier, redrawn: bool) -> bool {
     redrawn && carrier.passes_synchronized_output == Some(false)
 }

@@ -3,8 +3,8 @@
 //!
 //! This module only wraps the bytes: `passthrough`, `Wrapping`, which wraps a
 //! stream of bytes as it is written, `place_sixel`, which wraps a sixel with
-//! the move to its cell, and `Pane`, the plain data of the pane kiri runs in. Running `tmux` and asking it what it knows is in `src/term/tmux.rs`,
-//! which passes the run id and the pane in as values.
+//! the move to its cell, and `Pane`, the plain data of the pane kiri runs in. Running `tmux` and asking
+//! it what it knows is in `src/term/tmux.rs`, which passes the run id and the pane in as values.
 
 use std::io::{self, Write};
 

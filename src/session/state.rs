@@ -3,9 +3,9 @@
 //! passing of time.
 //!
 //! The state is `State`. It holds the first document's state as `base`; the
-//! deck holds those of the views opened over it, and the state holds what the views share: the status
-//! line's message, the follow mode, the history, the settings and the
-//! terminal's state.
+//! deck holds those of the views opened over it, and the state holds what the
+//! views share: the status line's message, the follow mode, the history, the
+//! settings and the terminal's state.
 
 use std::ops::Range;
 use std::time::{Duration, Instant};

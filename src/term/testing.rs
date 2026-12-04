@@ -376,7 +376,7 @@ const LATER_ROUND_WAIT: Duration = Duration::from_millis(300);
 /// other side reads until the queries end with `last`, then writes what
 /// `answer` returns for them, each part after its wait. `answer` returns
 /// the answers by round: a probe may send a second round of queries, ended
-/// ended like the first, by `last`, when the answers to the first list
+/// like the first, by `last`, when the answers to the first list
 /// sixel, and each round after the first is read to that end. Returns the
 /// queries the terminal saw and what `probe` returned. The terminal waits
 /// for the queries of the first round for [`FIRST_ROUND_WAIT`] and for a
