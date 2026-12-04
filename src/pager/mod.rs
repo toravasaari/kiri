@@ -543,9 +543,9 @@ impl<T: Terminal> Tools<'_, '_, '_, T> {
                 cell_query::ask(inputs.caps.carrier.wraps_graphics, self.terminal)?;
                 self.terminal.flush()?;
             }
-            // The place is kept when tmux does not tell: the adapter was
-            // chosen with one, and has none to lose. The next layout takes
-            // the carrier, and so the run's copy of it, from here.
+            // The place is kept when tmux does not tell: only a run that has
+            // one asks, and it has none to lose at run time. The next layout
+            // takes the carrier, and so the run's copy of it, from here.
             Effect::AskPlace => {
                 let found = self.source.place.as_ref().and_then(|ask| ask());
                 inputs.caps.carrier.place = found.or(inputs.caps.carrier.place);

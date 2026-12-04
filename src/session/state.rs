@@ -254,8 +254,10 @@ pub(super) enum Missing {
 }
 
 /// What Ctrl+L does: as `less` repaints, the images are lost and drawn
-/// again. The pane may have moved without a word, and sixel behind tmux is
-/// drawn at its place, so that is asked again and the layout comes with it.
+/// again. Where the adapter is placed by the pane's place (`wants_place`,
+/// which no run has yet: sixel behind tmux, once it is drawn), the pane may
+/// have moved without a word, so the place is asked again and the layout
+/// comes with it.
 fn redraw(run: &Run) -> Vec<Effect> {
     match run.wants_place() {
         true => vec![

@@ -730,10 +730,10 @@ fn report(pager: &mut Pager, key: Key, effects: &mut Vec<Effect>) -> bool {
         // xterm keeps only some of the sixels it drew when it redraws its
         // own window, as after it was minimised, and may report the focus
         // after that: the whole screen is drawn again. Behind tmux this
-        // comes before the arm below, which would redraw nothing for sixel:
-        // tmux drops what it does not show and tells kiri nothing of it,
-        // and the pane may have moved, so its place is asked again and the
-        // layout comes with it.
+        // comes before the arm below, which for a focus that was never out
+        // loses what the terminal layer sent but draws nothing of the
+        // sixels, and the pane may have moved, so with a place it is asked
+        // again and the layout comes with it.
         Key::FocusIn if pager.run.adapter.redraws_on_focus => {
             pager.state.focus = Focus::In;
             effects.push(Effect::Lose);
