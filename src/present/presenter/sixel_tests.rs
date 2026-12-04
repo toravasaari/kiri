@@ -468,5 +468,8 @@ fn behind_tmux_a_picture_in_an_area_right_of_another_is_placed_from_the_area_s_c
     // is the client's column 41 + 6 - 1.
     let placed = format!("ESC [r{}{}", red_placed(3, 46), red_placed(4, 46));
     assert!(frame.ends_with(&placed), "{frame:?}");
-    assert!(frame.contains(&format!("ESC [2;6H{BLANK_ROW}")), "{frame:?}");
+    assert!(
+        frame.contains(&format!("ESC [2;6H{BLANK_ROW}")),
+        "{frame:?}"
+    );
 }
