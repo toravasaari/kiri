@@ -487,17 +487,12 @@ fn behind_carrier(
 /// passthrough, so it shows the first frame, as without an animation. The
 /// table of facts (`typeset::facts`) says which terminals and carriers.
 /// A sixel terminal gets each frame from kiri, drawn again as a still is,
-/// unless a fact names the terminal as losing its sixels on a redraw, or a
-/// carrier that wraps graphics is between: tmux drops output over
+/// unless a carrier that wraps graphics is between: tmux drops output over
 /// about 8 bytes a cell, and a frame is far more. No graphics, no playback.
 fn playback(graphics: &Graphics, terminal: Option<&str>, carrier: &Carrier) -> Playback {
     match graphics {
         Graphics::None => return Playback::None,
         Graphics::Sixel(_) => {
-            // A fact that names the terminal comes first, as for kitty's.
-            if facts::holds(Fact::LosesSixelsOnRedraw, terminal) {
-                return Playback::None;
-            }
             return match carrier.wraps_graphics {
                 false => Playback::Redraw,
                 true => Playback::None,

@@ -30,10 +30,6 @@ pub enum Fact {
     /// The terminal shows only the first frame of an animated image, so
     /// kiri sends it the frames one after the other.
     FirstFrameOnly,
-    /// The terminal keeps only some of its sixel graphics when its window is
-    /// drawn again, so the pictures of a page are gone after kiri has
-    /// redrawn an animation: on sixel kiri shows the first frame only.
-    LosesSixelsOnRedraw,
     /// The terminal scrolls its screen right for a shifted frame.
     ScrollsRight,
     /// The terminal scrolls its screen right while the graphics are sixel.
@@ -147,13 +143,6 @@ const TABLE: &[Entry] = &[
               about it, where kitty plays the animation itself.",
     },
     Entry {
-        fact: Fact::LosesSixelsOnRedraw,
-        terminals: &[Named::any("XTerm(")],
-        why: "xterm (407, sixel) plays a redrawn animation but, once its window is drawn \
-              again, the pictures of the page were gone after an animation had played \
-              (taken to be the 16 sixel graphics it keeps, which nobody counted).",
-    },
-    Entry {
         fact: Fact::ScrollsRight,
         terminals: &[
             Named::any("ghostty "),
@@ -253,7 +242,6 @@ mod tests {
             UnicodePlaceholders,
             PositionFromTheLeft,
             FirstFrameOnly,
-            LosesSixelsOnRedraw,
             ScrollsRight,
             ScrollsRightWithSixel,
             ShowsLateUnderCells,
@@ -267,7 +255,7 @@ mod tests {
             );
             assert!(why(fact).ends_with('.'), "{fact:?}");
         }
-        assert_eq!(TABLE.len(), 9);
+        assert_eq!(TABLE.len(), 8);
     }
 
     #[test]
@@ -303,10 +291,7 @@ mod tests {
     fn what_recorded_answers_of_xterm_and_tmux_hold() {
         let xterm = named(XTERM_407);
         assert_eq!(xterm, "XTerm(407)");
-        assert_eq!(
-            facts(Some(&xterm)),
-            [Fact::LosesSixelsOnRedraw, Fact::ScrollsRight]
-        );
+        assert_eq!(facts(Some(&xterm)), [Fact::ScrollsRight]);
         let tmux = named(TMUX_3_8);
         assert_eq!(tmux, "tmux 3.8");
         assert_eq!(

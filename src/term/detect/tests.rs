@@ -458,24 +458,14 @@ fn a_terminal_that_names_nothing_is_taken_as_kitty_and_plays_animations_itself()
 }
 
 #[test]
-fn a_sixel_terminal_that_a_fact_names_as_losing_sixels_on_redraw_plays_nothing() {
+fn a_sixel_terminal_plays_by_redraw_whatever_its_name() {
     let sixel = Graphics::sixel();
-    assert_eq!(
-        playback(&sixel, Some("XTerm(407)"), &Carrier::none()),
-        Playback::None
-    );
-    assert_eq!(
-        playback(&sixel, Some("foot(1.16.2)"), &Carrier::none()),
-        Playback::Redraw
-    );
-}
-
-#[test]
-fn xterm_shows_the_first_frame_only_as_its_redraw_loses_the_pictures_of_the_page() {
-    assert_eq!(
-        playback(&Graphics::sixel(), Some("XTerm(407)"), &Carrier::none()),
-        Playback::None
-    );
+    for name in ["XTerm(407)", "foot(1.16.2)"] {
+        assert_eq!(
+            playback(&sixel, Some(name), &Carrier::none()),
+            Playback::Redraw
+        );
+    }
 }
 
 #[test]
@@ -1093,7 +1083,7 @@ fn doctor_says_the_first_frame_only_where_no_image_is_drawn() {
 }
 
 #[test]
-fn doctor_says_the_first_frame_only_for_xterm_with_sixel() {
+fn doctor_says_kiri_redraws_the_frames_for_xterm_with_sixel() {
     let ask = |_, _| Some(crate::term::testing::XTERM_407.as_bytes().to_vec());
     let env = Environment::default();
     let window = Some(XTERM_WINDOW);
@@ -1120,7 +1110,7 @@ fn doctor_says_the_first_frame_only_for_xterm_with_sixel() {
     };
     let report = crate::doctor::report(&facts);
     assert!(
-        report.contains("| Plays animations | the first frame only |"),
+        report.contains("| Plays animations | not played by the terminal: kiri redraws the frames in the pager |"),
         "{report}"
     );
 }
