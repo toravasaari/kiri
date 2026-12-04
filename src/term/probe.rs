@@ -118,9 +118,15 @@ fn queries(ask_cell_size: bool, graphics: GraphicsQuery) -> String {
 
 /// The second round: the limits of sixel, and primary device attributes
 /// again as the end, which every terminal answers, also when it ignores
-/// the limits. Behind tmux this one is not wrapped: tmux answers it.
-fn sixel_limits() -> String {
-    [SIXEL_GEOMETRY, SIXEL_REGISTERS, DEVICE_ATTRIBUTES].concat()
+/// the limits. Behind tmux with its passthrough (`wrapped`), each query goes
+/// through it: the terminal outside decodes the sixel, so its limits count,
+/// and tmux would answer with its own.
+fn sixel_limits(wrapped: bool) -> String {
+    let queries = [SIXEL_GEOMETRY, SIXEL_REGISTERS, DEVICE_ATTRIBUTES];
+    match wrapped {
+        true => queries.into_iter().map(tmux::passthrough).collect(),
+        false => queries.concat(),
+    }
 }
 
 /// Sends the queries on the controlling terminal and collects the
@@ -216,8 +222,9 @@ fn ask_limits(
     tty: &mut (impl Read + Write + AsFd),
     answers: &mut Vec<u8>,
     wanted: usize,
+    wrapped: bool,
 ) -> Option<()> {
-    tty.write_all(sixel_limits().as_bytes()).ok()?;
+    tty.write_all(sixel_limits(wrapped).as_bytes()).ok()?;
     tty.flush().ok()?;
     read_until(tty, answers, wanted, TIMEOUT)
 }
@@ -227,10 +234,13 @@ fn ask_limits(
 /// and the terminal may not list it, a second asks for the limits of sixel
 /// ([`sixel_limits`]), which a terminal without sixel, kitty among them,
 /// would only log as errors. A terminal that answers no device attributes
-/// at all gets no second round, forced or not. Behind tmux the second round
-/// is not wrapped, so tmux answers it, limits included, whether or not the
-/// terminal outside has sixel; its device attributes make the one more that
-/// is counted. Both rounds wait for [`TIMEOUT`] at most, the second from
+/// at all gets no second round, forced or not. Behind tmux's passthrough
+/// (`GraphicsQuery::Wrapped`) the second round is wrapped too, so that the
+/// terminal outside answers it, with its limits; it is sent only when the
+/// terminal outside answered the first round, as else the passthrough is off
+/// and nothing would come, and the limits are then not known, which means
+/// the defaults and never tmux's own. Without a passthrough, `Skip`, tmux
+/// answers the round itself. Both rounds wait for [`TIMEOUT`] at most, the second from
 /// its start: a terminal that answered the first is there, and answers the
 /// device attributes that end the second, so the wait is long only for one
 /// that lists sixel and then goes silent.
@@ -257,10 +267,12 @@ fn exchange(
     }
     // `sixel` reads only the first answers, so the second round's
     // device attributes change nothing there.
-    if always_ask_limits || sixel(&String::from_utf8_lossy(&answers)) {
+    let wrapped = graphics == GraphicsQuery::Wrapped;
+    let asks = always_ask_limits || sixel(&String::from_utf8_lossy(&answers));
+    if asks && (!wrapped || heard >= wanted) {
         // An error here leaves the first round's answers as they are,
         // as a timeout does.
-        let _ = ask_limits(tty, &mut answers, heard + 1);
+        let _ = ask_limits(tty, &mut answers, heard + 1, wrapped);
     }
     Some(answers)
 }
