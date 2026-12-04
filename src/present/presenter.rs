@@ -111,7 +111,8 @@ fn places(flat: &Flat<'_>, window: (u16, u16)) -> Vec<Place> {
 /// One row of the screen: the slot it was in, and the bytes written there,
 /// the line's cells and then the bars on it in the scene's order. The data
 /// of the images the row shows is no part of them, so an image row compares
-/// the same whether or not it sent its image. A loading band's transmission
+/// the same whether or not it sent its image; the tiles of a picture that the
+/// adapter kept back from the cells are not among them, their digest is. A loading band's transmission
 /// is among the cells, but a frame with a band is drawn whole.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Written {
@@ -139,7 +140,7 @@ struct Rendered {
     redrawn: Vec<bool>,
     /// The tiles each row kept back from its cells, at their columns of the
     /// line, for the end of the frame to place.
-    #[expect(dead_code, reason = "the end of the frame places them, in step 3b")]
+    #[expect(dead_code, reason = "the end of the frame will place them")]
     tiles: Vec<Vec<LineTile>>,
     bars: Vec<Bar>,
     written: Vec<Written>,
@@ -685,6 +686,7 @@ fn matching(old: &[Written], new: &[Written], by: isize) -> usize {
             let slot = &new[r].slot;
             !new[r].bytes.is_empty()
                 && row.bytes == new[r].bytes
+                && row.tiles == new[r].tiles
                 && row.slot.start.checked_add_signed(-by) == Some(slot.start)
                 && row.slot.end.checked_add_signed(-by) == Some(slot.end)
         })

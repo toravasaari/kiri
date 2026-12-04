@@ -704,7 +704,7 @@ fn a_picture_at_the_edge_of_the_row_has_one_tile_of_the_still_beside_it() {
     }
 }
 
-/// [`written`] by a `sixel` that keeps the tiles back, giving the links
+/// [`written`] by the given `sixel`, giving the links
 /// over the row too.
 fn written_with(sixel: &mut Sixel, at: u16, links: &[RowLink]) -> Vec<u8> {
     let (placement, images) = (block(), Images::new());
@@ -729,7 +729,7 @@ fn written_with(sixel: &mut Sixel, at: u16, links: &[RowLink]) -> Vec<u8> {
     out
 }
 
-/// xterm's limits, with the tiles kept back from the cells when `keep`.
+/// An adapter with `max_width` and the tiles kept back from the cells when `keep`.
 fn keeping(keep: bool, max_width: u16) -> Sixel {
     Sixel::new(
         &SixelGraphics {

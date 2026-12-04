@@ -526,7 +526,7 @@ pub trait Adapter {
     /// the writer can place them itself, later, at a cell it knows; it is a
     /// take after the row, as the encoder's `take_redrew` is. Empty for an
     /// adapter that keeps none back, which is every one but sixel's
-    /// behind a carrier that wants its tiles placed, and is the default.
+    /// when it is built to keep them (`Sixel::new`), and is the default.
     fn take_tiles(&mut self) -> Vec<Piece> {
         Vec::new()
     }

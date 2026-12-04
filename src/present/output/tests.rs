@@ -1177,14 +1177,15 @@ fn tiles_kept_back_come_with_their_columns_in_the_line() {
 fn a_block_image_row_keeps_its_tiles_at_the_columns_after_the_text_before_it() {
     let (images, placement) = two_toned(3, 2);
     let caps = Capabilities::sixel(40);
-    let line = Line::image(Rc::clone(&placement), 0);
+    let mut line = Line::image(Rc::clone(&placement), 0);
+    line.lead = vec![Span::new("> ", Style::default())];
     let mut encoder = Encoder::keeping_tiles(Sending::default(), &caps);
     let mut writer = Writer::new(&images, &caps, Page::default(), &mut encoder);
     let mut out = Vec::new();
     row_in(&mut writer, &line, 0, &mut out).unwrap();
-    assert_eq!(out, b"\x1b7   \x1b8\x1b[3C");
+    assert_eq!(out, b"> \x1b7   \x1b8\x1b[3C");
     assert_eq!(writer.tiles().len(), 1);
-    assert_eq!(writer.tiles()[0].column, 0);
+    assert_eq!(writer.tiles()[0].column, 2);
 }
 
 #[test]
@@ -1196,4 +1197,23 @@ fn kitty_keeps_no_tiles_back() {
     let mut writer = Writer::new(&images, &caps, Page::default(), &mut encoder);
     row_in(&mut writer, &line, 0, &mut Vec::new()).unwrap();
     assert!(writer.tiles().is_empty());
+}
+
+#[test]
+fn the_digest_of_tiles_is_the_same_for_the_same_tiles_and_zero_for_none() {
+    let tile = |column, byte| LineTile {
+        column,
+        bytes: vec![byte],
+    };
+    assert_eq!(LineTile::digest(&[]), 0);
+    let a = [tile(1, 1), tile(2, 2)];
+    assert_eq!(LineTile::digest(&a), LineTile::digest(&a.clone()));
+    assert_ne!(
+        LineTile::digest(&a),
+        LineTile::digest(&[tile(1, 1), tile(3, 2)])
+    );
+    assert_ne!(
+        LineTile::digest(&a),
+        LineTile::digest(&[tile(1, 1), tile(2, 9)])
+    );
 }
