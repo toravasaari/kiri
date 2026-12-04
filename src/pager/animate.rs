@@ -2,7 +2,8 @@
 //! the state engine decided on (`src/session/animation.rs`). That is to tell
 //! the encoder who plays them, to carry out the commands it gives for a
 //! terminal that plays frames itself, and to have the frames of a picture that
-//! starts built.
+//! starts built: all at once for a terminal that plays them, a piece at a
+//! time for what kiri plays itself, which starts with the first frame.
 //!
 //! The loop has the state engine's `Animator` start with the number of
 //! plays the setting `animation_plays` allows, takes the animations among
@@ -10,20 +11,28 @@
 //! is to play them, and carries out the commands that replay and stop an
 //! animation. After each layout it also replaces the notes the layout left
 //! in the warnings (`State::note`).
+//!
+//! Where the terminal is asked after each frame of an animation whether it
+//! has handled it (sixel), the loop counts each answer as owed, makes the
+//! next frame wait for it, and reads the answers still owed before the pager
+//! quits.
 
 use std::io::{self, Write};
 use std::ops::Range;
 
 use super::{Terminal, Tools};
+use crate::load::{Delivery, Fresh};
 use crate::present::encoder::{Command, Near};
 use crate::present::output::Writer;
 use crate::present::presenter::Presenter;
-use crate::session::animation::{self, Pacing};
+use crate::session::animation::{self, ANSWER_WAIT, Pacing};
 use crate::session::frame::Frame;
 use crate::session::state::State;
 use crate::session::step::{Msg, Pager};
 use crate::typeset::caps::{Capabilities, Playback};
 use crate::typeset::images::ImageKey;
+use crate::typeset::images::build::FramesJob;
+use crate::typeset::images::size::Placement;
 use crate::typeset::style::Line;
 
 /// How many screens above the view the budget of image memory keeps images.
@@ -89,6 +98,7 @@ pub(super) fn carry(
     out: &mut impl Write,
 ) -> io::Result<()> {
     writer.show_marks(pager.state.document().animation.marks(pager.now()));
+    let redraw = pager.state.document().animation.redraws();
     let deferred = &mut pager.state.document_mut().deferred;
     for command in commands {
         match command {
@@ -97,7 +107,7 @@ pub(super) fn carry(
                 let jobs = writer.frame_jobs(picture);
                 match jobs.is_empty() {
                     true => deferred.push(picture.clone()),
-                    false => source.loads.build(picture.clone(), jobs),
+                    false => start_build(source, picture.clone(), jobs, writer, redraw),
                 }
             }
             Command::Cancel(picture) => {
@@ -145,7 +155,41 @@ pub(super) fn poll(source: &mut super::Origin<'_, '_>, writer: &mut Writer) -> M
         }
         built.push((finished.picture, finished.ok));
     }
-    Msg::Loads { came, built }
+    // What kiri plays itself comes a piece at a time, from the first frame.
+    let (fresh, there) = source.loads.poll_frames();
+    for fresh in fresh {
+        let Fresh {
+            picture,
+            place,
+            signature,
+            at,
+            frames,
+            slices,
+        } = fresh;
+        writer.append_frames(place, picture, signature, at, frames, slices);
+    }
+    Msg::Loads { came, built, there }
+}
+
+/// Has `source`'s loads build the frames of `picture` from `jobs`: a piece
+/// at a time when kiri plays the frames itself (`redraw`), so that it plays
+/// from the first; otherwise all at once, for a terminal that plays them.
+/// Where the adapter slices ahead, the build does it too.
+fn start_build(
+    source: &mut super::Origin<'_, '_>,
+    picture: ImageKey,
+    jobs: Vec<(Placement, FramesJob)>,
+    writer: &Writer,
+    redraw: bool,
+) {
+    let delivery = match redraw {
+        true => Delivery::Pieces,
+        false => Delivery::Whole,
+    };
+    // What the adapter makes of the frames' rows is made on the same thread,
+    // after the frames.
+    let ahead = writer.preparing(&jobs);
+    source.loads.build_as(picture, jobs, delivery, &ahead);
 }
 
 /// Draws `frame` with the animations on the frames they are on. After it,
@@ -178,13 +222,44 @@ pub(super) fn draw(
         writer.rows(line)
     });
     presenter.present(&scene, writer, out)?;
+    // The answer to the query after a frame is read among the keys; the
+    // next frame waits for it.
+    if writer.ask_after_frame(out)? {
+        pager.state.decoder.owe_report(now);
+        pager.state.document_mut().animation.asked(now);
+    }
     for key in writer.take_fresh() {
         for command in pager.state.document_mut().animation.sent(&key, now) {
             writer.control(&command, out)?;
         }
     }
-    build_deferred(&mut pager.state.document_mut().deferred, writer, source);
+    let redraw = pager.state.document().animation.redraws();
+    build_deferred(
+        &mut pager.state.document_mut().deferred,
+        writer,
+        source,
+        redraw,
+    );
     Ok(())
+}
+
+/// Reads the answers owed to the queries after frames before the pager
+/// leaves its screen, or the terminal would show them at the shell's prompt
+/// as text such as `^[[12;1R`: as long as one is owed, for
+/// [`ANSWER_WAIT`] at most. Keys typed meanwhile go unheeded, and so does a
+/// read that fails, as when a signal came: the pager is leaving anyway.
+pub(super) fn read_owed(pager: &mut Pager, terminal: &mut impl Terminal) {
+    let end = terminal.now() + ANSWER_WAIT;
+    while pager.state.decoder.owed_at(terminal.now()) > 0 {
+        let left = end.saturating_duration_since(terminal.now());
+        if left.is_zero() {
+            break;
+        }
+        let Ok(bytes) = terminal.read(left) else {
+            break;
+        };
+        pager.state.decoder.keys(&bytes);
+    }
 }
 
 /// Builds the frames of the pictures that waited for a draw, now that
@@ -194,10 +269,11 @@ fn build_deferred(
     deferred: &mut Vec<ImageKey>,
     writer: &mut Writer,
     source: &mut super::Origin<'_, '_>,
+    redraw: bool,
 ) {
     for picture in std::mem::take(deferred) {
         let jobs = writer.frame_jobs(&picture);
-        source.loads.build(picture, jobs);
+        start_build(source, picture, jobs, writer, redraw);
     }
 }
 

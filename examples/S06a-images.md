@@ -74,7 +74,17 @@ picture. Printed, with `-P`, an animation shows its first frame.
 Muybridge's race horse, 15 frames of a tenth of a second, gallops for a
 second and a half and stands in its last pose. In reading mode the picture
 that plays is drawn over the page. Ghostty inside tmux shows the first
-frame.
+frame. A sixel terminal such as foot plays the horse too, kiri drawing
+each frame again, xterm too. The horse changes pose
+every tenth of a second, and the
+pill shows the time running to 1.5 s. There kiri does not wait for all 15
+frames: the horse starts as soon as the first is built, and a frame not built
+when it is due holds the pose before it, so on a slow machine or a very long
+animation the horse may stand a moment on one pose and then jump ahead; the
+time in the pill keeps running. In reading mode it plays too, inside the
+page: only the rows the horse lies on change, and the text and the other
+pictures stay as they are. Behind tmux with `--mode sixel` it shows the first
+frame only.
 
 ![Muybridge's race horse](../tests/fixtures/images/muybridge-race-horse.gif)
 

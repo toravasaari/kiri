@@ -223,7 +223,10 @@ The terminal layer: the bytes kiri sends to a terminal and the decoding of what 
 | File | What it does |
 |---|---|
 | [`frames.rs`](../src/present/encoder/frames.rs) | The frames of an animation that an encoder sends, for an animated image and for a picture that plays in a part of a page of reading mode. |
-| [`inline.rs`](../src/present/encoder/inline.rs) | The encoder's side of an Inline adapter: the identity of the image a row shows, and the pixels the adapter asks for to draw the row itself. |
+| [`held.rs`](../src/present/encoder/held.rs) | The encoder's side of a terminal that holds its images: what is deleted when no longer shown, sent again when lost, and answered. |
+| [`inline.rs`](../src/present/encoder/inline.rs) | The encoder's side of an Inline adapter: the identity of the image a row shows, and the pixels the adapter asks for to draw the row itself. Tests: `tests.rs`. |
+| [`pages.rs`](../src/present/encoder/pages.rs) | The pages of reading mode as the encoder sends them: a part of a page as an image, the overlay drawn over it and the bands of a picture that is loading. |
+| [`scaled.rs`](../src/present/encoder/scaled.rs) | An image scaled to the cells it covers, as the encoder sends it: its id, its pixels, and for an animation the frames and how long each stays. |
 
 ### [`src/present/kitty/`](../src/present/kitty/mod.rs)
 
@@ -246,6 +249,7 @@ Sixel: the bytes of a picture for terminals that draw pixels written at the curs
 | [`cache.rs`](../src/present/sixel/cache.rs) | `Lru`, a least-recently-used cache with a budget in bytes, for the slices kiri has encoded and the pictures it prepared them from. |
 | [`encode.rs`](../src/present/sixel/encode.rs) | The sixel encoder: a picture made ready once and cut into slices of one cell's height, each written as one sixel sequence. |
 | [`palette.rs`](../src/present/sixel/palette.rs) | Colours for the sixel encoder: flattening a picture onto a colour, counting colours and reducing them to a palette. |
+| [`prepare.rs`](../src/present/sixel/prepare.rs) | Slicing the rows of a frame ahead, off the loop: sixel's side of the contract's preparing part (`crate::present::adapter::Prepare`). |
 | [`row.rs`](../src/present/sixel/row.rs) | The row writer: the bytes that put a sixel in the cells of a text row. |
 
 ## The state engine
@@ -372,7 +376,7 @@ Loading: the platform's work of reading files and running the programs that draw
 
 | File | What it does |
 |---|---|
-| [`builds.rs`](../src/load/builds.rs) | The builds of the frames of animated pictures: a build is a job for each place the picture is shown, and comes as one result once all its jobs are done. |
+| [`builds.rs`](../src/load/builds.rs) | The builds of the frames of animated pictures: a build is a job for each place the picture is shown, and comes as one result or a piece at a time. |
 | [`fonts.rs`](../src/load/fonts.rs) | The system's fonts: the one place that scans them. |
 | [`jobs.rs`](../src/load/jobs.rs) | The kinds of work the loads do: what is fetched, what is computed from it, and how an image is loaded from a job. |
 | [`lane.rs`](../src/load/lane.rs) | The CPU lane: the work that takes the processor and waits for no file or program, which is the building of an animated picture's frames. Tests: `tests.rs`. |

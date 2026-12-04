@@ -4,10 +4,13 @@
 //! A picture is made ready once as `Prepared`: flattened onto its background,
 //! with the palette its slices share.
 
+use std::ops::Range;
+
 use image::RgbaImage;
 
 use super::Options;
 use super::palette::{Indexed, Palette, Rgb, flatten};
+use super::row::Tile;
 
 /// A picture made ready for slicing: flattened onto its background, with the
 /// palette its reduced slices share. Build it once per picture; every slice
@@ -73,6 +76,31 @@ impl Prepared {
         let (colours, indexed) = self.palette.index(&region, w, h, self.registers);
         encode(&colours, &indexed)
     }
+}
+
+/// The sixels of row `row` of the picture `prepared`, over the image's
+/// `columns`: one, or tiles side by side when the columns are wider than
+/// `max_width` pixels. Each cell is `cell` pixels. The adapter slices the
+/// rows it draws with it, and so does the thread that slices them ahead, so
+/// that the two give the same bytes.
+pub fn slice_row(
+    prepared: &Prepared,
+    (width, height): (u16, u16),
+    row: u16,
+    columns: &Range<u16>,
+    max_width: u16,
+) -> Vec<Tile> {
+    let (width, height) = (u32::from(width), u32::from(height));
+    let left = u32::from(columns.start) * width;
+    let across = u32::from(columns.end.saturating_sub(columns.start)) * width;
+    let top = u32::from(row) * height;
+    tiles(across, width, u32::from(max_width))
+        .into_iter()
+        .map(|(x, w)| Tile {
+            offset: (x / width) as u16,
+            bytes: prepared.slice(left + x, top, w, height),
+        })
+        .collect()
 }
 
 /// Cuts a width in pixels into tiles at cell boundaries, none wider than

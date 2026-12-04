@@ -31,11 +31,12 @@ use std::time::{Duration, Instant};
 #[cfg(test)]
 use crate::diagrams::{Renderer, Request};
 use crate::images::{ImageError, ImageKey, Source};
-use crate::load::builds::{Builds, Finished};
+use crate::load::builds::{Builds, Delivery, Finished, Fresh};
 pub use crate::load::jobs::Job;
 use crate::load::runner::{Done, Queued, Runner, Threads};
 #[cfg(test)]
 use crate::load::testing::Arrival;
+use crate::present::adapter::Prepare;
 use crate::session::loading::Need;
 use crate::session::look::Look;
 use crate::typeset::images::build::FramesJob;
@@ -153,7 +154,22 @@ impl Loads {
     /// for a place it is shown at. A build of it that is under way gives way.
     /// Without jobs, the build comes to nothing at once.
     pub fn build(&mut self, picture: ImageKey, jobs: Vec<(Placement, FramesJob)>) {
-        self.builds.start(picture, jobs, self.runner.as_mut());
+        self.build_as(picture, jobs, Delivery::Whole, &HashMap::new());
+    }
+
+    /// [`Loads::build`] with the frames handed over as `delivery` says:
+    /// a piece at a time for what kiri plays itself. For a place with a
+    /// `Prepare` in `ahead`, each piece's frames are prepared on the build's
+    /// thread, and the slices come with the frames.
+    pub fn build_as(
+        &mut self,
+        picture: ImageKey,
+        jobs: Vec<(Placement, FramesJob)>,
+        delivery: Delivery,
+        ahead: &HashMap<Placement, Arc<dyn Prepare>>,
+    ) {
+        self.builds
+            .start(picture, jobs, delivery, ahead, self.runner.as_mut());
     }
 
     /// Stops the build of the frames of `picture`, if one is under way.
@@ -170,6 +186,14 @@ impl Loads {
     /// were stopped are left out.
     pub fn poll_builds(&mut self) -> Vec<Finished> {
         self.builds.poll()
+    }
+
+    /// The frames that pieces of builds made since the last call, which
+    /// [`Loads::build_as`] with [`Delivery::Pieces`] hands over, and for
+    /// each picture that one came of how many frames there are for all its
+    /// places.
+    pub fn poll_frames(&mut self) -> (Vec<Fresh>, Vec<(ImageKey, usize)>) {
+        self.builds.frames()
     }
 
     /// Whether the image `key` is loading.

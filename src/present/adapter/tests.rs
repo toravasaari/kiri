@@ -67,7 +67,7 @@ impl Adapter for Blocks {
         Facts {
             model: Model::Inline,
             frame_gap: None,
-            signal: FrameSignal::Nothing,
+            signal: FrameSignal::CursorQuery,
             max_cells: None,
             max_pixels_across: None,
             places: false,
@@ -89,7 +89,7 @@ impl Adapter for Blocks {
         let Some(pixels) = row.pixels else {
             return out.write_all("▀".repeat(row.columns.len()).as_bytes());
         };
-        let pixels = pixels()?;
+        let pixels = pixels(row.image)?;
         let (width, height) = (u32::from(row.cell.0), u32::from(row.cell.1));
         for column in row.columns.clone() {
             let at = (u32::from(column) * width, u32::from(row.row) * height);
@@ -529,7 +529,7 @@ fn an_inline_adapter_has_no_held_part_and_writes_the_cells_alone() {
     assert!(!adapter.holds_images());
     assert!(adapter.held().is_none());
     assert_eq!(adapter.holds_images(), adapter.held().is_some());
-    assert_eq!(adapter.frame_signal(), FrameSignal::Nothing);
+    assert_eq!(adapter.facts().signal, FrameSignal::CursorQuery);
     let written = draw(&mut adapter, &scene(&block_scene()));
     assert_eq!(String::from_utf8(written).unwrap(), "▀▀▀▀▀▀▀▀");
     assert!(
@@ -546,7 +546,7 @@ fn a_held_adapter_sends_an_image_once_before_the_cells_that_show_it() {
     assert!(adapter.holds_images());
     assert_eq!(adapter.holds_images(), adapter.held().is_some());
     assert_eq!(adapter.facts().model, Model::Held);
-    assert_eq!(adapter.frame_signal(), FrameSignal::Answer);
+    assert_eq!(adapter.facts().signal, FrameSignal::Answer);
     let lines = block_scene();
     draw(&mut adapter, &scene(&lines));
     let fern = identity_of(&lines[1].image.as_ref().unwrap().placement);
@@ -1085,7 +1085,7 @@ fn an_inline_adapter_draws_the_pixels_a_row_offers_a_cell_high_a_row() {
         *pixel = image::Rgba([rgb[0], rgb[1], rgb[2], 255]);
     }
     let asked = std::cell::Cell::new(0);
-    let pixels = || {
+    let pixels = |_: Identity| {
         asked.set(asked.get() + 1);
         Ok(Rc::new(picture.clone()))
     };

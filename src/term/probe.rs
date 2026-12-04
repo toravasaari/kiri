@@ -13,7 +13,7 @@ use rustix::process::{Pid, getpgrp};
 use rustix::termios::tcgetpgrp;
 
 use super::screen::RawMode;
-use crate::present::answers::{PALETTE_ANSWER, device_attributes, sixel};
+use crate::present::answers::{CURSOR_POSITION, PALETTE_ANSWER, device_attributes, sixel};
 use crate::present::kitty::query;
 use crate::present::tmux;
 
@@ -21,8 +21,6 @@ use crate::present::tmux;
 /// a terminal ignores the queries entirely.
 pub(super) const TIMEOUT: Duration = Duration::from_millis(500);
 
-/// Cursor position report.
-const CURSOR_POSITION: &str = "\x1b[6n";
 /// Foreground colour, OSC 10.
 const FOREGROUND: &str = "\x1b]10;?\x1b\\";
 /// Background colour, OSC 11.

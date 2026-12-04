@@ -451,7 +451,21 @@ fn kitty_plays_animations_itself_and_ghostty_has_them_redrawn() {
 
 #[test]
 fn a_terminal_that_names_nothing_is_taken_as_kitty_and_plays_animations_itself() {
-    assert_eq!(playback(None, &Carrier::none()), Playback::Terminal);
+    assert_eq!(
+        playback(&Graphics::kitty(), None, &Carrier::none()),
+        Playback::Terminal
+    );
+}
+
+#[test]
+fn a_sixel_terminal_plays_by_redraw_whatever_its_name() {
+    let sixel = Graphics::sixel();
+    for name in ["XTerm(407)", "foot(1.16.2)"] {
+        assert_eq!(
+            playback(&sixel, Some(name), &Carrier::none()),
+            Playback::Redraw
+        );
+    }
 }
 
 #[test]
@@ -1017,6 +1031,7 @@ fn the_profile_says_nobody_plays_where_no_image_is_drawn() {
     let wanted = Wanted {
         passthrough: Passthrough::Detect,
         forced_sixel: false,
+        in_tmux: false,
         effort: Effort::DEFAULT,
     };
     let (caps, _) = profile(Capabilities::ansi(80), Some(&probe), None, &wanted);
@@ -1032,6 +1047,7 @@ fn doctor_says_the_first_frame_only_where_no_image_is_drawn() {
     let wanted = Wanted {
         passthrough: Passthrough::Detect,
         forced_sixel: false,
+        in_tmux: false,
         effort: Effort::DEFAULT,
     };
     let (caps, sending) = profile(Capabilities::ansi(80), Some(&probe), None, &wanted);
@@ -1067,12 +1083,88 @@ fn doctor_says_the_first_frame_only_where_no_image_is_drawn() {
 }
 
 #[test]
+fn doctor_says_kiri_redraws_the_frames_for_xterm_with_sixel() {
+    let ask = |_, _| Some(crate::term::testing::XTERM_407.as_bytes().to_vec());
+    let env = Environment::default();
+    let window = Some(XTERM_WINDOW);
+    let detection = detect(
+        Mode::Auto,
+        None,
+        &env,
+        Passthrough::Detect,
+        window,
+        true,
+        ask,
+        NO_TMUX,
+    );
+    let options = crate::config::Options::default();
+    let choices = crate::config::choose(&options, &env, &Default::default());
+    let facts = crate::doctor::Facts {
+        env: &env,
+        detection: &detection,
+        choices: &choices,
+        theme: &crate::typeset::theme::Theme::default(),
+        config_error: None,
+        theme_error: None,
+        output: crate::doctor::Output::Markdown,
+    };
+    let report = crate::doctor::report(&facts);
+    assert!(
+        report.contains("| Plays animations | not played by the terminal: kiri redraws the frames in the pager |"),
+        "{report}"
+    );
+}
+
+#[test]
+fn a_sixel_terminal_gets_its_frames_redrawn() {
+    let caps = detected(
+        Mode::Auto,
+        "\x1b[5;1R\x1b[5;1R\x1b[5;1R\x1b[?62;4;22c",
+        XTERM_WINDOW,
+    );
+    assert!(caps.draws_sixel());
+    assert_eq!(caps.playback, Playback::Redraw);
+    let caps = detected(
+        Mode::Sixel,
+        "\x1b[1;1R\x1b[1;1R\x1b[1;1R\x1b[?62;c",
+        XTERM_WINDOW,
+    );
+    assert_eq!(caps.playback, Playback::Redraw);
+}
+
+#[test]
+fn forced_sixel_behind_tmux_plays_nothing_for_a_frame_is_too_much_for_it() {
+    let answers = "\x1b[1;1R\x1b[1;1R\x1b[1;1R\x1b[?62;c";
+    let ask = |_, _| Some(answers.as_bytes().to_vec());
+    let run = |_: &[&str]| Some(String::new());
+    let (passthrough, window) = (Passthrough::Detect, Some(XTERM_WINDOW));
+    let found = detect(
+        Mode::Sixel,
+        None,
+        &in_tmux(),
+        passthrough,
+        window,
+        true,
+        ask,
+        &run,
+    );
+    // Drawn, and not played.
+    assert!(found.caps.draws_sixel());
+    assert_eq!(found.caps.playback, Playback::None);
+    // Outside tmux the same mode plays.
+    let found = detected(Mode::Sixel, answers, XTERM_WINDOW);
+    assert_eq!(found.playback, Playback::Redraw);
+}
+
+#[test]
 fn sixel_alone_is_sixel_and_is_drawn_when_a_cell_size_is_known() {
     let caps = caps_from("\x1b[5;1R\x1b[5;1R\x1b[5;1R\x1b[?62;4;22c");
     assert_eq!(caps.graphics.name(), "sixel");
     // `caps_from` has no window and the answers tell no cell size.
     assert!(!caps.draws_images());
-    assert_eq!(caps.playback, Playback::None);
+    // The probe says who would play; the profile takes it back where no
+    // image is drawn (`the_profile_says_nobody_plays_where_no_image_is_drawn`).
+    assert_eq!(caps.playback, Playback::Redraw);
     assert!(!caps.truecolor);
 }
 

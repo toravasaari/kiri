@@ -541,6 +541,213 @@ fn what_kiri_plays_shows_the_frame_of_the_time_played() {
     assert_eq!(animator.due(t0 + ms(150), true), Some(ms(50)));
 }
 
+/// An animator that plays itself, with `a.gif` started and waiting for its
+/// frames since long enough ago for the mark: three frames of 100 ms.
+fn waiting_for_frames(plays: Plays) -> (Animator, Instant) {
+    let (mut animator, t0) = known(3, plays);
+    animator.redraw(true);
+    assert_eq!(animator.start(&key("a.gif"), t0 - WAIT_MIN), []);
+    (animator, t0)
+}
+
+fn shown(animator: &Animator, now: Instant) -> usize {
+    animator.frame(&key("a.gif"), now)
+}
+
+#[test]
+fn what_kiri_plays_starts_when_the_first_frame_is_there_not_when_all_are() {
+    let (mut animator, t0) = waiting_for_frames(Plays::Forever);
+    assert_eq!(animator.playing(), None);
+    assert_eq!(animator.frames_there(&key("a.gif"), 0, t0), []);
+    assert_eq!(animator.playing(), None, "no frame is there yet");
+    let commands = animator.frames_there(&key("a.gif"), 1, t0);
+    assert_eq!(
+        commands,
+        [Command::Replay(key("a.gif"), Plays::Times(3))],
+        "the first frame is enough"
+    );
+    assert_eq!(animator.playing(), Some(&key("a.gif")));
+    assert_eq!(animator.marks(t0)[&key("a.gif")], State::Playing);
+    assert_eq!(shown(&animator, t0 + ms(50)), 0);
+}
+
+#[test]
+fn what_kiri_plays_waits_out_the_mark_with_the_first_frame_there() {
+    let (mut animator, t0) = known(3, Plays::Forever);
+    animator.redraw(true);
+    animator.start(&key("a.gif"), t0);
+    assert_eq!(animator.frames_there(&key("a.gif"), 1, t0 + ms(10)), []);
+    assert_eq!(animator.playing(), None, "the mark has not been seen");
+    assert_eq!(animator.tick(t0 + WAIT_MIN, 1).len(), 1, "it plays then");
+    assert_eq!(animator.playing(), Some(&key("a.gif")));
+}
+
+#[test]
+fn a_frame_that_is_due_and_not_built_holds_the_frame_before_and_shows_when_it_comes() {
+    let (mut animator, t0) = waiting_for_frames(Plays::Forever);
+    animator.frames_there(&key("a.gif"), 1, t0);
+    // The second frame is due at 100 ms and is not built.
+    assert_eq!(shown(&animator, t0 + ms(150)), 0);
+    assert_eq!(animator.frames(t0 + ms(150)), HashMap::new());
+    animator.frames_there(&key("a.gif"), 2, t0 + ms(160));
+    assert_eq!(shown(&animator, t0 + ms(160)), 1, "drawn as it comes");
+    assert_eq!(
+        animator.frames(t0 + ms(160)),
+        HashMap::from([(key("a.gif"), 1)])
+    );
+}
+
+#[test]
+fn the_clock_runs_on_while_a_frame_is_missing_and_the_frames_between_are_skipped() {
+    let (mut animator, t0) = waiting_for_frames(Plays::Forever);
+    animator.frames_there(&key("a.gif"), 1, t0);
+    // At 250 ms the third frame is due; only the first is there.
+    assert_eq!(shown(&animator, t0 + ms(250)), 0);
+    // The second comes, late: it is the newest there is at or before the
+    // third.
+    animator.frames_there(&key("a.gif"), 2, t0 + ms(260));
+    assert_eq!(shown(&animator, t0 + ms(260)), 1);
+    animator.frames_there(&key("a.gif"), 3, t0 + ms(270));
+    assert_eq!(shown(&animator, t0 + ms(270)), 2);
+    // The next round shows each as it is due, the clock never having
+    // waited.
+    assert_eq!(shown(&animator, t0 + ms(310)), 0);
+    assert_eq!(shown(&animator, t0 + ms(410)), 1);
+}
+
+#[test]
+fn a_play_that_ends_before_its_last_frame_is_there_holds_its_end_until_it_is() {
+    let (mut animator, t0) = waiting_for_frames(times(1));
+    animator.frames_there(&key("a.gif"), 2, t0);
+    // The play is over by the clock at 300 ms; the third frame is missing.
+    assert_eq!(animator.tick(t0 + ms(600), 1), [], "the end is held");
+    assert_eq!(animator.playing(), Some(&key("a.gif")));
+    assert_eq!(shown(&animator, t0 + ms(600)), 1, "the newest there");
+    // It does not wake the loop for an end that cannot come yet.
+    assert!(animator.due(t0 + ms(600), true) > Some(Duration::ZERO));
+    // The last frame comes: the play ends on it.
+    animator.frames_there(&key("a.gif"), 3, t0 + ms(700));
+    assert_eq!(animator.tick(t0 + ms(700), 1), []);
+    assert_eq!(animator.playing(), None);
+    assert_eq!(animator.marks(t0)[&key("a.gif")], State::Ended);
+    assert_eq!(
+        shown(&animator, t0 + ms(700)),
+        2,
+        "it rests on its last frame"
+    );
+}
+
+#[test]
+fn a_build_that_fails_half_way_leaves_the_animation_on_the_frames_it_has() {
+    let (mut animator, t0) = waiting_for_frames(times(1));
+    animator.frames_there(&key("a.gif"), 2, t0);
+    assert_eq!(animator.built(&key("a.gif"), false, t0 + ms(50)), []);
+    assert_eq!(animator.playing(), Some(&key("a.gif")), "it plays on");
+    assert_eq!(
+        shown(&animator, t0 + ms(250)),
+        1,
+        "never the frame it lacks"
+    );
+    // Its play ends by the clock, resting on the last frame it has.
+    animator.tick(t0 + ms(600), 1);
+    assert_eq!(animator.playing(), None);
+    assert_eq!(animator.marks(t0)[&key("a.gif")], State::Ended);
+    assert_eq!(shown(&animator, t0 + ms(600)), 1);
+}
+
+#[test]
+fn a_build_that_fails_with_no_frame_there_leaves_the_picture_on_its_first_frame() {
+    let (mut animator, t0) = waiting_for_frames(Plays::Forever);
+    assert_eq!(animator.built(&key("a.gif"), false, t0), []);
+    assert_eq!(animator.playing(), None);
+    assert!(!animator.marks(t0).contains_key(&key("a.gif")), "no button");
+}
+
+#[test]
+fn a_build_that_ends_ok_after_the_play_began_makes_all_the_frames_show() {
+    let (mut animator, t0) = waiting_for_frames(Plays::Forever);
+    animator.frames_there(&key("a.gif"), 1, t0);
+    assert_eq!(shown(&animator, t0 + ms(250)), 0);
+    animator.built(&key("a.gif"), true, t0 + ms(260));
+    assert_eq!(shown(&animator, t0 + ms(260)), 2);
+}
+
+#[test]
+fn a_stop_of_a_play_whose_frames_are_still_built_cancels_the_build() {
+    let (mut animator, t0) = waiting_for_frames(Plays::Forever);
+    animator.take_builds();
+    animator.frames_there(&key("a.gif"), 1, t0);
+    assert_eq!(animator.playing(), Some(&key("a.gif")));
+    // A second press, a move of the view and another start all stop it.
+    let commands = animator.press(&key("a.gif"), t0 + ms(50)).0;
+    assert_eq!(commands, [Command::Stop(key("a.gif"))]);
+    assert_eq!(animator.pending(), [Command::Cancel(key("a.gif"))]);
+}
+
+#[test]
+fn another_start_and_a_reset_cancel_the_build_of_a_play_that_has_frames_only_in_part() {
+    let (mut animator, t0) = waiting_for_frames(Plays::Forever);
+    animator.frames_there(&key("a.gif"), 1, t0);
+    animator.take_builds();
+    animator.start(&key("b.gif"), t0 + ms(50));
+    assert_eq!(animator.take_cancels(), [key("a.gif")]);
+    // Reload, with the second one playing from its first piece.
+    animator.frames_there(&key("b.gif"), 1, t0 + WAIT_MIN * 4);
+    animator.take_builds();
+    animator.reset();
+    assert_eq!(animator.take_cancels(), [key("b.gif")]);
+}
+
+#[test]
+fn a_stop_of_a_play_whose_frames_are_all_built_has_no_build_to_cancel() {
+    let (mut animator, t0) = waiting_for_frames(Plays::Forever);
+    animator.frames_there(&key("a.gif"), 1, t0);
+    animator.built(&key("a.gif"), true, t0 + ms(20));
+    animator.take_builds();
+    animator.press(&key("a.gif"), t0 + ms(50));
+    assert_eq!(animator.take_cancels(), []);
+}
+
+#[test]
+fn a_stop_of_what_a_terminal_plays_by_itself_has_no_build_to_cancel() {
+    let (mut animator, t0) = known(3, Plays::Forever);
+    play(&mut animator, &key("a.gif"), t0);
+    animator.take_builds();
+    animator.press(&key("a.gif"), t0 + ms(50));
+    assert_eq!(animator.take_cancels(), []);
+}
+
+#[test]
+fn a_start_again_counts_the_frames_anew() {
+    let (mut animator, t0) = waiting_for_frames(Plays::Forever);
+    animator.built(&key("a.gif"), true, t0);
+    assert_eq!(shown(&animator, t0 + ms(250)), 2);
+    animator.press(&key("a.gif"), t0 + ms(300));
+    animator.take_cancels();
+    animator.press(&key("a.gif"), t0 + WAIT_MIN * 4);
+    let again = t0 + WAIT_MIN * 4 + WAIT_MIN;
+    assert_eq!(animator.tick(again, 1), [], "nothing is told to be there");
+    assert_eq!(animator.playing(), None);
+    let commands = animator.frames_there(&key("a.gif"), 3, again);
+    assert_eq!(
+        commands.len(),
+        1,
+        "told that all are, from the first: {commands:?}"
+    );
+}
+
+#[test]
+fn what_a_terminal_plays_by_itself_needs_no_frames_told() {
+    let (mut animator, t0) = known(3, Plays::Forever);
+    play(&mut animator, &key("a.gif"), t0);
+    assert_eq!(animator.frame(&key("a.gif"), t0 + ms(250)), 2);
+    assert_eq!(
+        animator.frames_there(&key("b.gif"), 1, t0),
+        [],
+        "a picture that does not wait is left alone"
+    );
+}
+
 #[test]
 fn new_clips_replace_the_old_and_forgotten_ones_go() {
     let (mut animator, t0) = known(3, Plays::Forever);

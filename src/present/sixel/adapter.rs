@@ -2,6 +2,11 @@
 //! image is a sixel one cell high over blank cells, written each time it is
 //! drawn.
 //!
+//! A row that a picture plays over, in a part of a page, is three sixels
+//! side by side: the still's cells left of the picture, the picture's frame,
+//! and the still's cells right of it. Only the frame's changes from one
+//! frame of the animation to the next.
+//!
 //! Nothing is held, so the adapter has no held part and answers nothing.
 //! What it keeps between frames is kiri's own: the slices it encoded, by
 //! image, row, columns and the colour under them, and the pictures they are
@@ -13,12 +18,17 @@
 //! sixels anew as soon as it is written, and xterm keeps only some of the
 //! sixels it drew when it redraws its window.
 
+use std::collections::HashMap;
 use std::io::{self, Write};
 use std::ops::Range;
 use std::rc::Rc;
+use std::sync::Arc;
 
-use crate::present::adapter::{Adapter, Drawing, Facts, FrameSignal, Identity, Model, Row};
-use crate::present::sixel::{Link, Lru, Options, Prepared, Rgb, Tile, tiles, write_cells};
+use crate::present::adapter::{
+    Adapter, Drawing, Facts, FrameSignal, Identity, Inset, Model, Plan, Prepare, Row, Slices,
+};
+use crate::present::sixel::prepare::Preparer;
+use crate::present::sixel::{Link, Lru, Options, Prepared, Rgb, Tile, slice_row, write_cells};
 use crate::typeset::caps::SixelGraphics;
 use crate::typeset::reading::engine::RowLink;
 
@@ -48,6 +58,8 @@ pub struct Sixel {
     /// The colour registers a sixel may use.
     registers: u16,
     slices: Lru<SliceKey, Vec<Tile>>,
+    /// What the slices may take, in bytes.
+    slices_budget: usize,
     /// Pictures ready for slicing, by image and the colour under them.
     prepared: Lru<(Identity, Option<Rgb>), Prepared>,
 }
@@ -55,23 +67,34 @@ pub struct Sixel {
 impl Sixel {
     /// The adapter for a terminal with `limits`, which has kept nothing.
     pub fn new(limits: &SixelGraphics) -> Self {
+        Self::sized(limits, SLICES)
+    }
+
+    /// [`Sixel::new`] with a slice cache of `budget` bytes.
+    fn sized(limits: &SixelGraphics, budget: usize) -> Self {
         Self {
             max_width: limits.max_width,
             registers: limits.registers,
-            slices: Lru::new(SLICES),
+            slices: Lru::new(budget),
+            slices_budget: budget,
             prepared: Lru::new(PREPARED),
         }
     }
 
-    /// The sixels of `row`: one, or tiles side by side when the row is
-    /// wider than the terminal takes. The picture is flattened onto the
-    /// row's background, the colour the cells show under it; without one
-    /// the pixels that are mostly transparent are left undrawn.
-    fn tiles(&mut self, row: &Row<'_>) -> io::Result<Rc<Vec<Tile>>> {
-        let (columns, background) = (&row.columns, row.background);
+    /// The sixels of `columns` of row `at` of `image`, which is `row`'s
+    /// image or its inset's: one, or tiles side by side when they are wider
+    /// than the terminal takes. The picture is flattened onto the row's
+    /// background, the colour the cells show under it; without one the
+    /// pixels that are mostly transparent are left undrawn.
+    fn tiles(
+        &mut self,
+        row: &Row<'_>,
+        (image, at, columns): (Identity, u16, Range<u16>),
+    ) -> io::Result<Rc<Vec<Tile>>> {
+        let background = row.background;
         let key = SliceKey {
-            image: row.image,
-            row: row.row,
+            image,
+            row: at,
             columns: (columns.start, columns.end),
             background,
         };
@@ -82,44 +105,98 @@ impl Sixel {
             registers: usize::from(self.registers).max(2),
             background,
         };
-        let prepared = self.prepared(row, options)?;
-        let (width, height) = (u32::from(row.cell.0), u32::from(row.cell.1));
-        let left = u32::from(columns.start) * width;
-        let across = u32::from(columns.end.saturating_sub(columns.start)) * width;
-        let top = u32::from(row.row) * height;
-        let tiles: Vec<Tile> = tiles(across, width, u32::from(self.max_width))
-            .into_iter()
-            .map(|(x, w)| Tile {
-                offset: (x / width) as u16,
-                bytes: prepared.slice(left + x, top, w, height),
-            })
-            .collect();
+        let prepared = self.prepared(row, image, options)?;
+        let tiles = slice_row(&prepared, row.cell, at, &columns, self.max_width);
         let weight = tiles.iter().map(|tile| tile.bytes.len() + 16).sum();
         Ok(self.slices.put(key, tiles, weight))
     }
 
-    /// The picture of `row`'s image ready for slicing with `options`, from
-    /// the pixels the row offers when it is not kept.
-    fn prepared(&mut self, row: &Row<'_>, options: Options) -> io::Result<Rc<Prepared>> {
-        let key = (row.image, options.background);
+    /// The sixels of a row that a picture plays over, side by side: the
+    /// still's cells left of the picture, the picture's frame, and the
+    /// still's cells right of it. Only the middle ones change with the frame.
+    fn inset_tiles(&mut self, row: &Row<'_>, inset: &Inset) -> io::Result<Vec<Tile>> {
+        let columns = &row.columns;
+        let over = inset.columns.start.max(columns.start)..inset.columns.end.min(columns.end);
+        let mut tiles = Vec::new();
+        if over.is_empty() {
+            let still = (row.image, row.row, columns.clone());
+            shift(&self.tiles(row, still)?, 0, &mut tiles);
+            return Ok(tiles);
+        }
+        // The picture's cells, counted in the image of the inset.
+        let frame = (
+            inset.image,
+            row.row - inset.rows.start,
+            over.start - inset.columns.start..over.end - inset.columns.start,
+        );
+        let sides = [columns.start..over.start, over.end..columns.end];
+        let [left, right] = sides.map(|side| (row.image, row.row, side));
+        for (cells, start) in [
+            (left, columns.start),
+            (frame, over.start),
+            (right, over.end),
+        ] {
+            if cells.2.is_empty() {
+                continue;
+            }
+            shift(&self.tiles(row, cells)?, start - columns.start, &mut tiles);
+        }
+        Ok(tiles)
+    }
+
+    /// The picture of `image`, an image of `row`, ready for slicing with
+    /// `options`, from the pixels the row offers when it is not kept.
+    fn prepared(
+        &mut self,
+        row: &Row<'_>,
+        image: Identity,
+        options: Options,
+    ) -> io::Result<Rc<Prepared>> {
+        let key = (image, options.background);
         if let Some(prepared) = self.prepared.get(&key) {
             return Ok(prepared);
         }
         let pixels = row.pixels.ok_or_else(|| {
             io::Error::new(
                 io::ErrorKind::InvalidInput,
-                format!("no pixels for the sixel of image {}", row.image.value()),
+                format!("no pixels for the sixel of image {}", image.value()),
             )
         })?;
-        let prepared = Prepared::new(pixels()?.as_ref(), options);
+        let prepared = Prepared::new(pixels(image)?.as_ref(), options);
         let weight = prepared.weight();
         Ok(self.prepared.put(key, prepared, weight))
+    }
+
+    /// The kept slices of each of `images`, as the keys that name them, for
+    /// the images in the order given, each with its own: an image of which
+    /// nothing is kept has none.
+    fn keys_of(&self, images: &[Identity]) -> Vec<Vec<SliceKey>> {
+        let mut by_image: HashMap<Identity, Vec<SliceKey>> = HashMap::new();
+        for key in self.slices.keys() {
+            by_image.entry(key.image).or_default().push(key.clone());
+        }
+        (images.iter())
+            .filter_map(|image| by_image.get(image).cloned())
+            .collect()
     }
 
     /// How many slices are kept.
     #[cfg(test)]
     pub(crate) fn kept(&self) -> usize {
         self.slices.len()
+    }
+
+    /// How many bytes of slices are pinned.
+    #[cfg(test)]
+    pub(crate) fn pinned(&self) -> usize {
+        self.slices.pinned()
+    }
+
+    /// How many pictures were made ready for slicing, which only a row that
+    /// is encoded here needs.
+    #[cfg(test)]
+    pub(crate) fn encoded_pictures(&self) -> usize {
+        self.prepared.len()
     }
 }
 
@@ -128,7 +205,7 @@ impl Adapter for Sixel {
         Facts {
             model: Model::Inline,
             frame_gap: None,
-            signal: FrameSignal::Nothing,
+            signal: FrameSignal::CursorQuery,
             max_cells: None,
             max_pixels_across: Some(u32::from(self.max_width)),
             places: false,
@@ -140,12 +217,25 @@ impl Adapter for Sixel {
     }
 
     /// Blank cells in the style the terminal has now, with the row's links
-    /// over them, and the sixels of the row drawn over the cells.
+    /// over them, and the sixels of the row drawn over the cells: a row
+    /// that the inset covers has the picture's slice between the still's
+    /// cells on either side, where there are any.
     fn write_row(&mut self, row: &Row<'_>, mut out: &mut dyn Write) -> io::Result<()> {
-        let tiles = self.tiles(row)?;
+        let own;
+        let inset;
+        let tiles: &[Tile] = match row.inset.filter(|inset| inset.rows.contains(&row.row)) {
+            Some(over) => {
+                inset = self.inset_tiles(row, over)?;
+                &inset
+            }
+            None => {
+                own = self.tiles(row, (row.image, row.row, row.columns.clone()))?;
+                &own
+            }
+        };
         let links = clip(row.links, &row.columns);
         let cells = row.columns.end.saturating_sub(row.columns.start);
-        write_cells(&mut out, cells, &tiles, &links, row.last)
+        write_cells(&mut out, cells, tiles, &links, row.last)
     }
 
     /// The caches keep within their budgets themselves, so a slice of an
@@ -153,9 +243,66 @@ impl Adapter for Sixel {
     fn release_unused(&mut self) {}
 
     fn release_all(&mut self) {
-        self.slices = Lru::new(SLICES);
+        self.slices = Lru::new(self.slices_budget);
         self.prepared = Lru::new(PREPARED);
     }
+
+    /// The slices a thread may make for the placement: the pins take half
+    /// the cache's budget, and the placements of a picture share it.
+    fn preparing(&self, plan: Plan) -> Option<Arc<dyn Prepare>> {
+        let budget = self.slices_budget / 2 / plan.share.max(1);
+        let preparer = Preparer::new(self.registers, self.max_width, plan, budget);
+        Some(Arc::new(preparer))
+    }
+
+    fn adopt(&mut self, slices: Vec<Slices>, pinned: bool) {
+        for frame in slices {
+            let mut keys = Vec::with_capacity(frame.rows.len());
+            for row in frame.rows {
+                let key = SliceKey {
+                    image: frame.image,
+                    row: row.row,
+                    columns: (row.columns.start, row.columns.end),
+                    background: row.background,
+                };
+                keys.push(key.clone());
+                if self.slices.get(&key).is_some() {
+                    continue;
+                }
+                let tiles: Vec<Tile> = (row.pieces.into_iter())
+                    .map(|piece| Tile {
+                        offset: piece.offset,
+                        bytes: piece.bytes,
+                    })
+                    .collect();
+                let weight = tiles.iter().map(|tile| tile.bytes.len() + 16).sum();
+                self.slices.put(key, tiles, weight);
+            }
+            if pinned {
+                self.slices.pin_all(&keys);
+            }
+        }
+    }
+
+    fn pin(&mut self, images: &[Identity]) {
+        for keys in self.keys_of(images) {
+            self.slices.pin_all(&keys);
+        }
+    }
+
+    fn unpin(&mut self, images: &[Identity]) {
+        for keys in self.keys_of(images) {
+            self.slices.unpin_all(&keys);
+        }
+    }
+}
+
+/// Adds `tiles` to `to`, each `by` cells further right.
+fn shift(tiles: &[Tile], by: u16, to: &mut Vec<Tile>) {
+    to.extend(tiles.iter().map(|tile| Tile {
+        offset: tile.offset + by,
+        bytes: tile.bytes.clone(),
+    }));
 }
 
 /// `links` as links over the sixel of the image's columns `written`,

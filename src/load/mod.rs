@@ -38,6 +38,7 @@ mod threads;
 pub(crate) mod url;
 pub mod watch;
 
+pub use builds::{Delivery, Fresh};
 pub use renderers::Renderers;
 
 #[cfg(test)]

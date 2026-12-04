@@ -484,6 +484,7 @@ impl<T: Terminal> Tools<'_, '_, '_, T> {
                         self.presenter.close(&mut self.encoder, self.terminal)?;
                         self.encoder.close(self.terminal)?;
                         self.terminal.flush()?;
+                        animate::read_owed(pager, self.terminal);
                         closed.quit = true;
                         return Ok(closed);
                     }

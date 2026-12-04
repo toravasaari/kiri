@@ -1589,6 +1589,115 @@ fn in_ghostty_the_waiting_mark_shows_too_and_the_frames_come_when_built() {
     assert!(!has_frames(&out), "Ghostty is sent no frames, but images");
 }
 
+/// A clip of `frames` frames of 120 × 120 pixels, each of a colour of its
+/// own and 100 ms long: more than a piece of frames, so that its build
+/// comes in two.
+fn long_clip(frames: usize) -> Source {
+    let frames = (0..frames)
+        .map(|n| Frame {
+            image: image::RgbaImage::from_pixel(
+                120,
+                120,
+                image::Rgba([(n % 256) as u8, (n / 256) as u8, 77, 255]),
+            ),
+            gap: Duration::from_millis(100),
+        })
+        .collect();
+    Source::Animated(std::sync::Arc::new(Animation {
+        frames,
+        plays: Plays::Forever,
+        over_budget: false,
+    }))
+}
+
+/// The pager on `inputs` with its frames built a piece at a time, a piece
+/// of each build when a read numbered in `steps` comes; all that it writes,
+/// the terminal, and the builds that are not done.
+fn played_stepped(
+    inputs: (Document, Inputs),
+    reads: &[&[u8]],
+    steps: &[usize],
+) -> (String, Fake, usize) {
+    let (document, mut inputs) = inputs;
+    let (mut loads, held) = Loads::held_builds();
+    let mut terminal = Fake::new(100, 20, reads);
+    let (steps, stepper) = (steps.to_vec(), held.clone());
+    terminal.hook = Some(Box::new(move |read| {
+        if steps.contains(&read) {
+            stepper.step();
+        }
+    }));
+    run_document_in(
+        &document,
+        &mut inputs,
+        Options::new(SearchCase::Smart),
+        &mut loads,
+        &mut terminal,
+    );
+    let out = String::from_utf8(terminal.out.clone()).unwrap();
+    (out, terminal, held.len())
+}
+
+/// A long clip in Ghostty, started by a click, with `idle` reads after it.
+fn long_in_ghostty(idle_reads: usize) -> ((Document, Inputs), Vec<&'static [u8]>) {
+    let (document, mut inputs) = animated(0, Plays::Forever);
+    inputs.images.insert("anim.gif", Ok(long_clip(300)));
+    let mut reads: Vec<&[u8]> = vec![b"", CLICK];
+    reads.extend(idle(idle_reads));
+    reads.push(b"q");
+    (ghostty((document, inputs)), reads)
+}
+
+#[test]
+fn in_ghostty_a_long_animation_plays_from_its_first_built_frames_before_the_build_is_done() {
+    // A piece of the build comes at the read 8; the rest never does.
+    let (inputs, reads) = long_in_ghostty(60);
+    let (_, terminal, unfinished) = played_stepped(inputs, &reads, &[8]);
+    assert_eq!(unfinished, 1, "the build is not done");
+    let mut ids = shown_ids(&terminal);
+    ids.dedup();
+    // The button and the waiting steps come first, and then the frames, one
+    // after another, a tenth of a second each.
+    let mut shown = ids.clone();
+    shown.sort_unstable();
+    shown.dedup();
+    // More than the button and the steps of the waiting mark, which are 9.
+    assert!(shown.len() > 30, "frames played: {} images", shown.len());
+}
+
+#[test]
+fn in_ghostty_a_frame_that_is_due_and_not_built_holds_the_one_before_until_it_comes() {
+    let ids = |steps: &[usize]| {
+        let (inputs, reads) = long_in_ghostty(250);
+        let (_, terminal, _) = played_stepped(inputs, &reads, steps);
+        shown_ids(&terminal)
+    };
+    // Only the first piece comes: the clock runs on past the last frame
+    // built, which holds on the screen.
+    let held = ids(&[8]);
+    let distinct = |ids: &[u32]| {
+        let mut ids = ids.to_vec();
+        ids.sort_unstable();
+        ids.dedup();
+        ids.len()
+    };
+    let built = distinct(&held);
+    let last = *held.last().unwrap();
+    // The reads go on for 20 s of the clock, 6 s past the last frame
+    // built: nothing is drawn again, and no frame of the next round is
+    // shown.
+    assert_eq!(held.len(), built, "each frame was drawn once: {held:?}");
+    // The rest comes at the read 245, a few reads from the end: drawn as it
+    // comes, and not at the next round.
+    let again = ids(&[8, 245]);
+    assert!(
+        distinct(&again) > built + 1,
+        "{} images, {built} before",
+        distinct(&again)
+    );
+    assert_ne!(*again.last().unwrap(), last, "a frame that came is drawn");
+}
+
 /// A document of `anim.gif` ("first"), twelve lines, and `other.gif`
 /// ("second") at the end.
 fn far_apart() -> (Document, Inputs) {

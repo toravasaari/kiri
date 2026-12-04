@@ -9,8 +9,15 @@ kiri stays at 0.x until its command line settles.
 
 ### Added
 
+- Animated images that play on sixel terminals such as foot, also in
+  reading mode.
 - `kiri --doctor` shows the adapter that sends the images and what carries
   them, such as tmux.
+
+### Changed
+
+- Animations in Ghostty start as soon as their first frame is ready, not
+  when all of them are.
 
 ## [0.3.3] - 2026-12-02
 

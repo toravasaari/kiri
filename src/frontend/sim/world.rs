@@ -168,6 +168,34 @@ pub(super) struct World {
     /// How much had been written to standard error when the screen was
     /// left.
     pub(super) told_before_leaving: Cell<Option<usize>>,
+    /// How long the terminal takes to answer a query for the cursor's
+    /// position; `None` when it never answers.
+    pub(super) answering: Cell<Option<Duration>>,
+    /// One query for the cursor's position, by its place among them from 0,
+    /// whose answer goes wrong as the script says.
+    pub(super) mangled: Cell<Option<(usize, Mangle)>>,
+    /// How many queries for the cursor's position were asked.
+    pub(super) asked: Cell<usize>,
+    /// When each answer on its way comes, in order, with its bytes: a whole
+    /// answer, or a piece of one that was cut.
+    pub(super) answers: RefCell<VecDeque<(Duration, &'static [u8])>>,
+    /// How many queries were asked that are never answered, or answered
+    /// only in pieces.
+    pub(super) unanswered: Cell<usize>,
+    /// How many answers were on their way when the screen was left.
+    pub(super) answers_left: Cell<usize>,
+    /// Where each write to the terminal starts in what was written to it,
+    /// with the time then.
+    pub(super) written_at: RefCell<Vec<(usize, Duration)>>,
+}
+
+/// How the answer to one query for the cursor's position goes wrong.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum Mangle {
+    /// It never comes.
+    Lost,
+    /// It comes in two pieces, the second this long after the first.
+    Cut(Duration),
 }
 
 impl World {
@@ -192,7 +220,36 @@ impl World {
             waits: RefCell::new(Vec::new()),
             left: Cell::new(None),
             told_before_leaving: Cell::new(None),
+            answering: Cell::new(Some(Duration::ZERO)),
+            mangled: Cell::new(None),
+            asked: Cell::new(0),
+            answers: RefCell::new(VecDeque::new()),
+            unanswered: Cell::new(0),
+            answers_left: Cell::new(0),
+            written_at: RefCell::new(Vec::new()),
         }
+    }
+
+    /// The next load of the image `url` comes after `after`, as `image`.
+    pub(super) fn will_load(&self, url: &str, after: Duration, image: Result<Source, ImageError>) {
+        let key = ImageKey::from(url);
+        (self.loading.borrow_mut().entry(key).or_default()).push_back((after, image));
+    }
+
+    /// The terminal answers queries for the cursor's position after
+    /// `answering`, or never with `None`, with the one `mangled` names gone
+    /// wrong.
+    pub(super) fn answer_as(&self, answering: Option<Duration>, mangled: Option<(usize, Mangle)>) {
+        self.answering.set(answering);
+        self.mangled.set(mangled);
+    }
+
+    /// How many answers to queries for the cursor's position are on their
+    /// way.
+    pub(super) fn answers_owed(&self) -> usize {
+        (self.answers.borrow().iter())
+            .filter(|(_, bytes)| bytes.ends_with(b"R"))
+            .count()
     }
 
     /// The clock moves on to `at`, if that is later, and the images due by
@@ -244,6 +301,8 @@ impl World {
             reloads,
             result,
             before_leaving,
+            answers_left: self.answers_left.get(),
+            written_at: self.written_at.take(),
         }
     }
 }

@@ -232,7 +232,7 @@ fn write_terminal(facts: &Facts, out: &mut String) -> std::fmt::Result {
 /// The rows of how images are drawn and sent: whether the terminal plays
 /// the animations, the adapter that sends the images and the carrier.
 fn write_drawing(caps: &Capabilities, out: &mut String) -> std::fmt::Result {
-    if let Graphics::Kitty(_) = &caps.graphics {
+    if let Graphics::Kitty(_) | Graphics::Sixel(_) = &caps.graphics {
         let animations = match caps.playback {
             Playback::Terminal => "played by the terminal itself",
             Playback::Redraw => "not played by the terminal: kiri redraws the frames in the pager",

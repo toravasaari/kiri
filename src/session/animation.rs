@@ -6,6 +6,19 @@
 //! its time (Ghostty), and then [`Animator::frame`] tells which it is. The
 //! state is the same either way, and does no I/O.
 //!
+//! Where kiri draws the frames, they may be built a piece at a time:
+//! [`Animator::frames_there`] tells how many there are, the animation plays
+//! from the first, and a frame that is due and not yet built holds the one
+//! before it (`Animator::can_show` is the one check). The clock runs on
+//! meanwhile.
+//!
+//! On a terminal that tells when it has handled a frame (sixel, by the
+//! answer to a query for the cursor's position), one frame is in flight at a
+//! time: from [`Animator::asked`] until [`Animator::answered`], or for
+//! [`ANSWER_WAIT`] at most, the frame drawn last stays, and then the newest
+//! frame due is drawn, the ones between dropped (`Animator::waits`, beside
+//! `can_show`).
+//!
 //! The [`Animator`] holds the state of each animation: stopped on its first
 //! frame, playing, or ended on its last. Nothing plays by itself and one plays
 //! at a time. It gives the `Command`s that tell a terminal that plays frames
@@ -106,6 +119,11 @@ impl From<Vec<(ImageKey, Clip)>> for Scan {
 /// come late, and never early.
 pub const END_GRACE: Duration = Duration::from_millis(250);
 
+/// How long the next frame waits at most for the answer that says the
+/// terminal handled the frame before it: after that the frames go on, and
+/// the answer, still owed, is read when it comes.
+pub const ANSWER_WAIT: Duration = Duration::from_secs(1);
+
 /// How often the mark that says the frames are awaited turns a step.
 pub const WAIT_TICK: Duration = Duration::from_millis(125);
 
@@ -170,6 +188,12 @@ struct Entry {
     unable: bool,
     /// Whether its frames are ready while it waits out [`WAIT_MIN`].
     ready: bool,
+    /// How many of its frames kiri has to show, when it draws them itself
+    /// and they are built a piece at a time ([`Animator::frames_there`]).
+    have: usize,
+    /// Whether no more frames will come: all are built, or the build
+    /// stopped or failed half way.
+    whole: bool,
 }
 
 /// The state of every animation of the document: none plays by itself, and
@@ -210,6 +234,9 @@ pub struct Animator {
     /// which the loop takes.
     builds: Vec<ImageKey>,
     cancels: Vec<ImageKey>,
+    /// When the terminal was asked to answer once it had handled the frame
+    /// drawn last, while the answer has not come.
+    in_flight: Option<Instant>,
 }
 
 /// What the pill shows, as far as it is drawn again for it: the animation,
@@ -306,6 +333,7 @@ impl Animator {
             drawn_pill: None,
             builds: Vec::new(),
             cancels: Vec::new(),
+            in_flight: None,
         }
     }
 
@@ -338,6 +366,8 @@ impl Animator {
                     phase: Phase::Stopped,
                     unable: false,
                     ready: false,
+                    have: 0,
+                    whole: false,
                 },
             };
             order.push(key.clone());
@@ -537,6 +567,10 @@ impl Animator {
         if let Some(entry) = self.entries.get_mut(key) {
             entry.phase = Phase::Waiting(now);
             entry.ready = false;
+            // The build tells how many frames there are, those of a play
+            // before it included.
+            entry.have = 0;
+            entry.whole = false;
         }
         self.last = Some(key.clone());
         self.builds.push(key.clone());
@@ -563,18 +597,21 @@ impl Animator {
 
     /// The frames of `key` are built, or `ok` is false when they could not
     /// be: it plays from `now`, or stays on its first frame with no button.
-    /// A build that comes after the wait was given up does nothing.
+    /// A build that comes after the wait was given up does nothing. For
+    /// what kiri plays from the first frame ([`Animator::frames_there`]), it
+    /// tells that no more frames come: an animation that has some goes on
+    /// with them, as it does when it fails half way.
     pub fn built(&mut self, key: &ImageKey, ok: bool, now: Instant) -> Vec<Command> {
         let plays = self.entries.get(key).map(|_| self.plays_of(key));
         let wait = self.wait;
         let Some(entry) = self.entries.get_mut(key) else {
             return Vec::new();
         };
-        let Phase::Waiting(since) = entry.phase else {
-            return Vec::new();
-        };
-        match (ok, plays) {
-            (true, Some(plays)) => {
+        let total = entry.clip.gaps.len();
+        match (entry.phase, plays) {
+            (Phase::Waiting(since), Some(plays)) if ok || entry.have > 0 => {
+                entry.have = if ok { total } else { entry.have };
+                entry.whole = true;
                 // Not before the mark has been seen turning.
                 if now < since + wait {
                     entry.ready = true;
@@ -583,12 +620,94 @@ impl Animator {
                 entry.phase = Phase::Playing(now);
                 vec![Command::Replay(key.clone(), plays)]
             }
-            _ => {
+            (Phase::Waiting(_), _) => {
                 entry.phase = Phase::Stopped;
                 entry.unable = true;
                 Vec::new()
             }
+            (Phase::Playing(_), _) => {
+                entry.have = if ok { total } else { entry.have };
+                entry.whole = true;
+                Vec::new()
+            }
+            _ => Vec::new(),
         }
+    }
+
+    /// The build of the frames of `key`, which kiri plays itself from the
+    /// first frame, has `count` frames for every place the picture is
+    /// shown at: it plays from `now` once the first is there, or when the
+    /// mark has been seen. What shows then is the newest frame there is at
+    /// or before the one the clock gives ([`Animator::frame`]).
+    pub fn frames_there(&mut self, key: &ImageKey, count: usize, now: Instant) -> Vec<Command> {
+        let plays = self.entries.get(key).map(|_| self.plays_of(key));
+        let wait = self.wait;
+        let Some(entry) = self.entries.get_mut(key) else {
+            return Vec::new();
+        };
+        match (entry.phase, plays) {
+            (Phase::Waiting(since), Some(plays)) => {
+                entry.have = entry.have.max(count);
+                if entry.have == 0 {
+                    return Vec::new();
+                }
+                if now < since + wait {
+                    entry.ready = true;
+                    return Vec::new();
+                }
+                entry.phase = Phase::Playing(now);
+                vec![Command::Replay(key.clone(), plays)]
+            }
+            (Phase::Playing(_), _) => {
+                entry.have = entry.have.max(count);
+                Vec::new()
+            }
+            // Stopped, or ended: the frames that come are not wanted now.
+            _ => Vec::new(),
+        }
+    }
+
+    /// Whether frame `frame` of `entry` can be shown: the frame is there.
+    /// The one place that says it, as what shows when it is not: what is
+    /// kiri's to draw, the frames of a terminal that plays by itself need
+    /// no check.
+    fn can_show(&self, entry: &Entry, frame: usize) -> bool {
+        !self.redraw || frame < entry.have
+    }
+
+    /// The terminal was asked at `now` to answer once it has handled the
+    /// frame just drawn: until it does, that frame stays.
+    pub fn asked(&mut self, now: Instant) {
+        self.in_flight = Some(now);
+    }
+
+    /// The answer for the frame in flight came: the newest frame due can
+    /// be drawn.
+    pub fn answered(&mut self) {
+        self.in_flight = None;
+    }
+
+    /// Whether the frame drawn last is in flight at `now`: its answer has
+    /// not come, and has been awaited less than [`ANSWER_WAIT`]. The frame
+    /// drawn then stays; the one place that says so, beside `can_show`.
+    fn waits(&self, now: Instant) -> bool {
+        (self.in_flight).is_some_and(|asked| now < asked + ANSWER_WAIT)
+    }
+
+    /// The frame that shows when the clock says `due`: that one when it can
+    /// be shown, or else the newest before it that can, and the first when
+    /// none can.
+    fn shown(&self, entry: &Entry, due: usize) -> usize {
+        (0..=due)
+            .rev()
+            .find(|frame| self.can_show(entry, *frame))
+            .unwrap_or(0)
+    }
+
+    /// Whether every frame of `entry` that is to come is there: a play does
+    /// not end before its last frame has been shown.
+    fn complete(&self, entry: &Entry) -> bool {
+        !self.redraw || entry.whole || entry.have >= entry.clip.gaps.len()
     }
 
     /// Stops the animation that plays or waits, back on its first frame.
@@ -597,8 +716,9 @@ impl Animator {
     }
 
     /// Stops the animation that plays or waits, unless it is `except`: the
-    /// command that puts one that plays back on its first frame, or the
-    /// cancelling of the build of one that waits.
+    /// command that puts one that plays back on its first frame, and the
+    /// cancelling of its build, for one that waits and for one that kiri
+    /// draws whose frames are still being built.
     fn stop_commands(&mut self, except: Option<&ImageKey>) -> Vec<Command> {
         let active = (self.order.iter())
             .find(|key| {
@@ -613,12 +733,14 @@ impl Animator {
         };
         let entry = self.entries.get_mut(&key).expect("an entry for each key");
         let waiting = matches!(entry.phase, Phase::Waiting(_));
+        let building = self.redraw && !entry.whole;
         entry.phase = Phase::Stopped;
+        // What kiri plays from its first piece may still be built.
+        if waiting || building {
+            self.cancels.push(key.clone());
+        }
         match waiting {
-            true => {
-                self.cancels.push(key);
-                Vec::new()
-            }
+            true => Vec::new(),
             false => vec![Command::Stop(key)],
         }
     }
@@ -646,7 +768,14 @@ impl Animator {
             match entry.phase {
                 Phase::Stopped => continue,
                 Phase::Waiting(_) => self.cancels.push(key.clone()),
-                Phase::Playing(_) | Phase::Ended => commands.push(Command::Stop(key.clone())),
+                Phase::Playing(_) => {
+                    // What kiri plays from its first piece may still be built.
+                    if self.redraw && !entry.whole {
+                        self.cancels.push(key.clone());
+                    }
+                    commands.push(Command::Stop(key.clone()));
+                }
+                Phase::Ended => commands.push(Command::Stop(key.clone())),
             }
             entry.phase = Phase::Stopped;
         }
@@ -693,13 +822,15 @@ impl Animator {
     /// stops: an animation that has played as often as it is to ends, and
     /// the one that plays stops when the view changes.
     pub fn tick(&mut self, now: Instant, view: u64) -> Vec<Command> {
-        for key in &self.order {
-            let plays = plays_under(self.entries[key].clip.plays, self.plays);
-            let entry = self.entries.get_mut(key).expect("an entry for each key");
+        for key in self.order.clone() {
+            let entry = &self.entries[&key];
+            let plays = plays_under(entry.clip.plays, self.plays);
+            // A play ends once its last frame is there to show.
             if let (Phase::Playing(_), Some(limit)) = (entry.phase, entry.limit(plays))
                 && entry.played_at(now, plays) >= limit + END_GRACE
+                && self.complete(entry)
             {
-                entry.phase = Phase::Ended;
+                self.entries.get_mut(&key).expect("an entry").phase = Phase::Ended;
             }
         }
         let changed = self.view.replace(view).is_some_and(|before| before != view);
@@ -764,10 +895,20 @@ impl Animator {
             // The pill shows the progress four times a second.
             sooner(PILL_TICK);
             if let Some(limit) = entry.limit(plays) {
-                sooner((limit + END_GRACE).saturating_sub(played));
+                let end = (limit + END_GRACE).saturating_sub(played);
+                // The end that waits for the last frame comes with it.
+                if !end.is_zero() || self.complete(entry) {
+                    sooner(end);
+                }
             }
-            if redraw {
-                sooner(entry.until_next_frame(played));
+            // A frame in flight holds the next until its answer comes, which
+            // wakes the loop, or until the wait for it ends.
+            match self.in_flight.filter(|_| self.waits(now)) {
+                Some(asked) if redraw => {
+                    sooner((asked + ANSWER_WAIT).saturating_duration_since(now));
+                }
+                _ if redraw => sooner(entry.until_next_frame(played)),
+                _ => {}
             }
         }
         soonest
@@ -804,7 +945,14 @@ impl Animator {
         match entry.phase {
             Phase::Stopped | Phase::Waiting(_) => 0,
             Phase::Playing(_) | Phase::Ended => {
-                entry.frame_after(entry.played_at(now, plays), plays)
+                // While a frame is in flight the one drawn stays.
+                if self.waits(now)
+                    && let Some(drawn) = self.drawn.get(key)
+                {
+                    return *drawn;
+                }
+                let due = entry.frame_after(entry.played_at(now, plays), plays);
+                self.shown(entry, due)
             }
         }
     }
