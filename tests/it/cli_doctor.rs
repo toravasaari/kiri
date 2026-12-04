@@ -12,6 +12,7 @@ use kiri::doctor::{Facts, report};
 use kiri::present::adapter::Sending;
 use kiri::present::tmux::Pane;
 use kiri::term::{Detection, WindowSize};
+use kiri::typeset::caps::PanePlace;
 use kiri::typeset::caps::{
     Capabilities, Carrier, Graphics, KittyGraphics, Playback, SixelGraphics,
 };
@@ -1324,16 +1325,17 @@ fn the_doctor_tells_the_tmux_pane() {
         passthrough: Some(passthrough.into()),
         turned_on,
         focus_events: Some(true),
+        place: Some(PanePlace { row: 2, column: 1 }),
         ..Pane::default()
     };
     let report = tmux_report(Some(pane("off", true)), Passthrough::Detect);
     let row = "| tmux | passthrough for `kitty(0.47.1)`, allow-passthrough `on`, \
-               turned on by kiri, focus-events `on` |";
+               turned on by kiri, focus-events `on`, pane at row 2, column 1 |";
     assert!(report.contains(row), "{report}");
     assert!(report.contains("| Terminal | `tmux 3.8` |"), "{report}");
     let report = tmux_report(Some(pane("all", false)), Passthrough::Detect);
     let row = "| tmux | passthrough for `kitty(0.47.1)`, allow-passthrough `all`, \
-               focus-events `on` |";
+               focus-events `on`, pane at row 2, column 1 |";
     assert!(report.contains(row), "{report}");
 }
 
@@ -1344,16 +1346,17 @@ fn the_doctor_says_what_focus_events_off_means() {
         passthrough: Some("on".into()),
         turned_on: false,
         focus_events,
+        place: Some(PanePlace { row: 2, column: 1 }),
         ..Pane::default()
     };
     let report = tmux_report(Some(pane(Some(false))), Passthrough::Detect);
     let row = "| tmux | passthrough for `kitty(0.47.1)`, allow-passthrough `on`, \
                focus-events `off`: images come back after a window switch only \
-               with `set -g focus-events on` in tmux.conf, or with Ctrl+L |";
+               with `set -g focus-events on` in tmux.conf, or with Ctrl+L, pane at row 2, column 1 |";
     assert!(report.contains(row), "{report}");
     let report = tmux_report(Some(pane(None)), Passthrough::Detect);
     let row = "| tmux | passthrough for `kitty(0.47.1)`, allow-passthrough `on`, \
-               focus-events unknown |";
+               focus-events unknown, pane at row 2, column 1 |";
     assert!(report.contains(row), "{report}");
 }
 
@@ -1364,11 +1367,12 @@ fn the_doctor_says_when_passthrough_stays_off() {
         passthrough: Some("off".into()),
         turned_on: false,
         focus_events: Some(true),
+        place: Some(PanePlace { row: 2, column: 1 }),
         ..Pane::default()
     };
     let report = tmux_report(Some(pane), Passthrough::Detect);
     let row = "| tmux | passthrough for `kitty(0.47.1)`, allow-passthrough `off`: \
-               images cannot pass |";
+               images cannot pass, pane at row 2, column 1 |";
     assert!(report.contains(row), "{report}");
 }
 

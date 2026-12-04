@@ -700,10 +700,6 @@ fn tmux(pane: &Pane, how: Passthrough) -> String {
         }
         (Some(value), _) => found += &format!(", allow-passthrough {}", code(value)),
     }
-    found += &match pane.place {
-        Some(place) => format!(", pane at row {}, column {}", place.row, place.column),
-        None => ", pane's place unknown (a popup has none)".into(),
-    };
     // Whether images come back matters only where they can pass.
     let passes = pane.turned_on
         || pane
@@ -719,6 +715,13 @@ fn tmux(pane: &Pane, how: Passthrough) -> String {
             }
             None => ", focus-events unknown",
         };
+    }
+    // Unknown is said only where tmux was asked.
+    let asked = pane.client.is_some() || pane.passthrough.is_some();
+    match pane.place {
+        Some(place) => found += &format!(", pane at row {}, column {}", place.row, place.column),
+        None if asked => found += ", pane's place unknown",
+        None => {}
     }
     found
 }
@@ -867,10 +870,7 @@ mod tests {
             ..pane
         };
         let text = tmux(&popup, Passthrough::Detect);
-        assert!(
-            text.contains("pane's place unknown (a popup has none)"),
-            "{text}"
-        );
+        assert!(text.contains("pane's place unknown"), "{text}");
     }
 
     #[test]
