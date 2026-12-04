@@ -551,7 +551,10 @@ fn render(
 /// before 3.7, and the frame writes the cells of a picture that kiri plays
 /// by redrawing them, `redrawn`. tmux 3.6 then sends those cells as it
 /// collects them, and the terminal outside would show a picture half drawn.
-/// A carrier that buffers the update itself, `None`, gets no second one.
+/// A carrier that buffers the update itself, `None`, gets no second one. A
+/// tmux that names no version is not known to buffer it, so it gets the
+/// bracket: sent where tmux buffers it, the frame is drawn twice, which
+/// costs bytes but not a half-drawn picture.
 fn carried(carrier: &Carrier, redrawn: bool) -> bool {
     redrawn && carrier.passes_synchronized_output == Some(false)
 }
