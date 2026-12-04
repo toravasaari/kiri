@@ -73,8 +73,8 @@ picture. Printed, with `-P`, an animation shows its first frame.
 
 Muybridge's race horse, 15 frames of a tenth of a second, gallops for a
 second and a half and stands in its last pose. In reading mode the picture
-that plays is drawn over the page. Ghostty inside tmux shows the first
-frame. A sixel terminal such as foot or xterm plays the horse too, kiri
+that plays is drawn over the page. Ghostty plays it too, also inside
+tmux, where kiri draws each frame again. A sixel terminal such as foot or xterm plays the horse too, kiri
 drawing each frame again. The horse changes pose every tenth of a second,
 and the pill shows the time running to 1.5 s. There kiri does not wait for all 15
 frames: the horse starts as soon as the first is built, and a frame not built
