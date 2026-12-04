@@ -220,7 +220,8 @@ pub struct Carrier {
     /// Whether synchronized output (`CSI ? 2026`) passes. `None` where the
     /// carrier buffers such updates itself, as `BuffersSynchronizedOutput`
     /// in `typeset::facts` says; `Some(false)` otherwise, and where the
-    /// carrier gave no name.
+    /// carrier gave no name. `Carrier::tmux()` alone leaves it `None` too,
+    /// meaning "not asked".
     pub passes_synchronized_output: Option<bool>,
     /// How much output it takes in one piece before it drops it, in
     /// bytes; `None` when it drops none. tmux's input buffer is at least
