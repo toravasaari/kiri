@@ -182,9 +182,11 @@ pub struct Writer<'a> {
     /// Whether a frame written since the last query for the cursor had
     /// such a row among the rows it wrote out.
     frame_written: bool,
-    /// Whether a row written since the last [`Writer::take_redrawn`] drew a
-    /// picture that kiri plays by redrawing its cells.
+    /// Whether the row rendered last drew a picture that kiri plays by
+    /// redrawing its cells.
     redrawn: bool,
+    /// Whether the frame being drawn wrote out such a row.
+    redrawn_written: bool,
 }
 
 /// The right edge of an area a row is written in.
@@ -223,6 +225,7 @@ impl<'a> Writer<'a> {
             framed: false,
             frame_written: false,
             redrawn: false,
+            redrawn_written: false,
             edge: None,
         }
     }
@@ -447,7 +450,7 @@ impl<'a> Writer<'a> {
         self.sends.clear();
         self.framed = false;
         let result = self.cells(line, row, cells);
-        self.redrawn |= self.encoder.take_redrew();
+        self.redrawn = self.encoder.take_redrew();
         let apart = std::mem::take(&mut self.sends);
         result?;
         sends.write_all(&apart)
@@ -929,12 +932,24 @@ impl Writer<'_> {
         self.framed
     }
 
-    /// Whether a row written since it was last asked drew a picture that
-    /// kiri plays by redrawing its cells: the frame then shows a new frame
-    /// of an animation by its cells alone, which a terminal behind a
-    /// carrier may draw half. Called once a frame is rendered.
+    /// Whether the row rendered last, by [`Writer::row`], drew a picture
+    /// that kiri plays by redrawing its cells.
+    pub fn redrawn(&self) -> bool {
+        self.redrawn
+    }
+
+    /// The presenter wrote out a row that [`Writer::redrawn`] said is a
+    /// redrawn picture's.
+    pub fn redraw_written(&mut self) {
+        self.redrawn_written = true;
+    }
+
+    /// Whether the frame written since this was last asked wrote out a row
+    /// of a picture that kiri plays by redrawing its cells, which a
+    /// terminal behind a carrier may draw half. Called once a frame is
+    /// written.
     pub fn take_redrawn(&mut self) -> bool {
-        std::mem::take(&mut self.redrawn)
+        std::mem::take(&mut self.redrawn_written)
     }
 
     /// The presenter wrote out a row that [`Writer::framed`] said is a

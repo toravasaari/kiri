@@ -1071,3 +1071,75 @@ fn the_bytes_of_a_shade_placed_changed_and_taken_away() {
     let frames = shaded(&kitty, (20, 6), &[&AREAS, &AREAS[..1], &[]]);
     insta::assert_snapshot!(escaped(&frames.join("\n---\n")));
 }
+
+#[test]
+fn a_frame_that_writes_nothing_for_a_picture_kiri_redraws_has_no_signal_for_it() {
+    use crate::typeset::caps::Playback;
+    use crate::typeset::images::animation::{Animation, Frame, Plays};
+    use crate::typeset::images::marks::State;
+    use crate::typeset::images::size::{Placement, Shows, Size};
+    use crate::typeset::images::{ImageKey, Source};
+    use crate::typeset::style::Embed;
+    use std::collections::HashMap;
+    use std::rc::Rc;
+    use std::time::Duration;
+    let size = Size {
+        width: 20,
+        height: 20,
+        columns: 2,
+        rows: 1,
+    };
+    let placement = Placement::block(ImageKey::from("a.gif"), size, Shows::Image);
+    let line = Line::new(vec![
+        Span::new("ab", Style::default()),
+        Span::embed(
+            "alt",
+            Style::default(),
+            Embed::new(Rc::new(placement), 0, 1),
+        ),
+    ]);
+    let frames = [[255u8, 0, 0], [0, 255, 0]].map(|rgb| Frame {
+        image: image::RgbaImage::from_pixel(20, 20, image::Rgba([rgb[0], rgb[1], rgb[2], 255])),
+        gap: Duration::from_millis(100),
+    });
+    let mut images = Images::new();
+    let animation = Animation {
+        frames: frames.to_vec(),
+        plays: Plays::Forever,
+        over_budget: false,
+    };
+    images.insert(
+        "a.gif",
+        Ok(Source::Animated(std::sync::Arc::new(animation))),
+    );
+    let caps = Capabilities {
+        playback: Playback::Redraw,
+        ..with_cells(Capabilities::kitty(20))
+    };
+    let mut encoder = Encoder::with(Sending::default(), &caps);
+    let mut presenter = Presenter::default();
+    let lines = [line];
+    let mut signals = Vec::new();
+    for index in [0, 0, 1] {
+        encoder.show_marks(HashMap::from([(ImageKey::from("a.gif"), State::Playing)]));
+        encoder.show_frames(HashMap::from([(ImageKey::from("a.gif"), index)]));
+        let mut writer = Writer::new(&images, &caps, Page::default(), &mut encoder);
+        let scene = Scene {
+            window: (20, 1),
+            surfaces: vec![Surface::Lines {
+                area: Area::window((20, 1)),
+                lines: &lines,
+                dim: false,
+            }],
+        };
+        presenter
+            .present(&scene, &mut writer, &mut Vec::new())
+            .unwrap();
+        signals.push(writer.take_redrawn());
+    }
+    assert_eq!(
+        signals,
+        [true, false, true],
+        "a whole draw, a draw that leaves the picture alone, a new frame"
+    );
+}

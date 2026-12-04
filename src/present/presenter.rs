@@ -125,6 +125,9 @@ struct Rendered {
     /// Whether each row is a row of a frame of an animation that kiri
     /// plays.
     framed: Vec<bool>,
+    /// Whether each row draws a picture that kiri plays by redrawing its
+    /// cells.
+    redrawn: Vec<bool>,
     bars: Vec<Bar>,
     written: Vec<Written>,
 }
@@ -296,6 +299,9 @@ impl Presenter {
                 if rendered.framed.contains(&true) {
                     writer.frame_written();
                 }
+                if rendered.redrawn.contains(&true) {
+                    writer.redraw_written();
+                }
             }
             Some(shown) => {
                 // The terminal scrolls its whole screen: only where one
@@ -318,6 +324,10 @@ impl Presenter {
                 write_changed(&rendered, &places, &dirty, by_row, writer, out)?;
                 if (dirty.iter().zip(&rendered.framed)).any(|(dirty, framed)| *dirty && *framed) {
                     writer.frame_written();
+                }
+                if (dirty.iter().zip(&rendered.redrawn)).any(|(dirty, redrawn)| *dirty && *redrawn)
+                {
+                    writer.redraw_written();
                 }
             }
         }
@@ -410,6 +420,7 @@ fn render(
     let mut lines = Vec::with_capacity(total);
     let mut sent = Vec::with_capacity(total);
     let mut framed = Vec::with_capacity(total);
+    let mut redrawn = Vec::with_capacity(total);
     let mut sends = Vec::new();
     // The rows bars are drawn over, as the window's rows from 0: their
     // placeholders are written whole, as in the short form the cells after a
@@ -425,6 +436,7 @@ fn render(
             lines.push(None);
             sent.push(false);
             framed.push(false);
+            redrawn.push(false);
             continue;
         };
         writer.dim(row.dim);
@@ -438,6 +450,7 @@ fn render(
         lines.push(Some(bytes));
         sent.push(writer.sent_image());
         framed.push(writer.framed());
+        redrawn.push(writer.redrawn());
     }
     writer.dim(false);
     writer.whole_placeholders(false);
@@ -503,6 +516,7 @@ fn render(
         lines,
         sent,
         framed,
+        redrawn,
         bars,
         written,
     })

@@ -201,8 +201,8 @@ impl Encoder {
     }
 
     /// Whether, since it was last asked, a picture that kiri plays by
-    /// redrawing its cells was drawn: the frame being drawn then shows a
-    /// new frame of an animation by its cells alone.
+    /// redrawing its cells was drawn: the row drawn then shows a frame of
+    /// an animation by its cells alone, if it is written.
     pub fn take_redrew(&mut self) -> bool {
         std::mem::take(&mut self.redrew)
     }

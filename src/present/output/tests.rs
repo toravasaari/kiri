@@ -1119,13 +1119,13 @@ fn a_row_of_a_picture_kiri_redraws_tells_the_frame_so_and_a_still_does_not() {
         }
         let mut writer = Writer::new(images, &caps, Page::default(), &mut encoder);
         row_in(&mut writer, &line, 0, &mut Vec::new()).unwrap();
-        (writer.take_redrawn(), writer.take_redrawn())
+        writer.redrawn()
     };
     let still = drawn(&images, Playback::Redraw, None);
-    assert_eq!(still, (false, false), "a still image");
+    assert!(!still, "a still image");
     images.insert("e.png", Ok(Source::Animated(Arc::new(animation))));
     let playing = drawn(&images, Playback::Redraw, Some(State::Playing));
-    assert_eq!(playing, (true, false), "asking takes it");
-    assert!(!drawn(&images, Playback::Terminal, Some(State::Playing)).0);
-    assert!(!drawn(&images, Playback::Redraw, Some(State::Stopped)).0);
+    assert!(playing, "a picture playing by redraw");
+    assert!(!drawn(&images, Playback::Terminal, Some(State::Playing)));
+    assert!(!drawn(&images, Playback::Redraw, Some(State::Stopped)));
 }
