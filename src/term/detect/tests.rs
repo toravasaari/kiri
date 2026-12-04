@@ -373,11 +373,16 @@ fn kitty_mode_inside_tmux_wraps_without_text_sizing() {
         detect_with_tmux(Mode::Kitty, &in_tmux(), Passthrough::Detect, true, answers);
     assert_eq!(sent, None);
     assert_eq!(calls.len(), 2, "{calls:?}");
+    // The answers name no tmux, so the carrier is taken not to buffer
+    // synchronized output: `Some(false)`, not `Carrier::tmux()`'s `None`.
     let expected = Capabilities {
         text_sizing: false,
         hyperlinks: false,
         styled_underlines: false,
-        carrier: crate::typeset::caps::Carrier::tmux(),
+        carrier: Carrier {
+            passes_synchronized_output: Some(false),
+            ..Carrier::tmux()
+        },
         ..Capabilities::kitty(80)
     };
     assert_eq!(found.caps, expected);
@@ -478,12 +483,12 @@ fn kitty_behind_tmux_plays_animations_itself() {
 }
 
 #[test]
-fn ghostty_behind_tmux_shows_the_first_frame_of_an_animation() {
+fn ghostty_behind_tmux_redraws_the_frames_of_an_animation() {
     let answers = (BEHIND_TMUX, "ghostty 1.1.3-1.fc43|on");
     let (_, _, found) =
         detect_with_tmux(Mode::Auto, &in_tmux(), Passthrough::Detect, true, answers);
     assert!(found.caps.draws_images());
-    assert_eq!(found.caps.playback, Playback::None);
+    assert_eq!(found.caps.playback, Playback::Redraw);
 }
 
 /// What tmux answers to the version query, as the probe gets it, for each
@@ -495,13 +500,14 @@ fn behind_tmux_named(name: Option<&str>) -> String {
 
 #[test]
 fn who_plays_an_animation_is_pinned_for_each_terminal_behind_each_carrier() {
-    use Playback::{None as Nobody, Redraw, Terminal};
+    use Playback::{Redraw, Terminal};
     // The terminal that tmux says is outside it: Ghostty has its frames
-    // redrawn, and behind any tmux it shows the first frame only; every
-    // other terminal that has placeholders, or none named, plays itself.
+    // redrawn, behind any tmux too, as the bracket of a redrawn frame goes
+    // through tmux before 3.7; every other terminal that has placeholders,
+    // or none named, plays itself.
     let terminals = [
-        ("ghostty 1.1.3-1.fc43", Redraw, Nobody),
-        ("ghostty 1.4.0", Redraw, Nobody),
+        ("ghostty 1.1.3-1.fc43", Redraw, Redraw),
+        ("ghostty 1.4.0", Redraw, Redraw),
         ("kitty(0.47.1)", Terminal, Terminal),
         ("", Terminal, Terminal),
     ];
@@ -1437,7 +1443,7 @@ const PINNED: &str = "\
 kitty: kitty cells=297 plays=terminal sizing=true links=true underlines=true scroll=false carrier=None/false/None run=false effort=Effort(2)\n\
 ghostty: kitty cells=297 plays=redraw sizing=false links=true underlines=true scroll=true carrier=None/false/None run=false effort=Effort(2)\n\
 tmux kitty: kitty cells=297 plays=terminal sizing=false links=false underlines=false scroll=false carrier=Some(\"tmux 3.8\")/true/None run=true effort=Effort(2)\n\
-tmux ghostty: kitty cells=297 plays=none sizing=false links=false underlines=false scroll=true carrier=Some(\"tmux 3.8\")/true/None run=true effort=Effort(2)\n\
+tmux ghostty: kitty cells=297 plays=redraw sizing=false links=false underlines=false scroll=true carrier=Some(\"tmux 3.8\")/true/None run=true effort=Effort(2)\n\
 tmux kitty 0.27: kitty cells=0 plays=none sizing=false links=false underlines=false scroll=false carrier=Some(\"tmux 3.8\")/true/None run=true effort=Effort(2)\n\
 tmux no client: kitty cells=297 plays=terminal sizing=false links=false underlines=false scroll=false carrier=Some(\"tmux 3.8\")/true/None run=true effort=Effort(2)\n\
 tmux foot sixel: sixel cells=0 plays=none sizing=false links=false underlines=false scroll=false carrier=Some(\"tmux 3.8\")/true/None run=true effort=Effort(2)\n\
@@ -1587,4 +1593,39 @@ fn what_detection_makes_of_each_terminal_and_carrier_is_pinned() {
         detect_with_tmux(Mode::Auto, &asked, Passthrough::Detect, true, (KITTY, ""));
     seen.push_str(&format!("compression 4: {}\n", pinned(&found)));
     assert_eq!(seen, PINNED);
+}
+
+#[test]
+fn tmux_passes_synchronized_output_only_where_it_does_not_buffer_it() {
+    // From tmux 3.7 tmux buffers an application's synchronized update
+    // itself, so passing it is neither yes nor no: `None`. Where it is not
+    // known to buffer it, the wrapped bracket is sent: `Some(false)`.
+    let pane = Pane::default();
+    let passes = |name: Option<&str>| {
+        tmux_carrier(&pane, name.map(str::to_owned)).passes_synchronized_output
+    };
+    assert_eq!(passes(Some("tmux 3.6a")), Some(false));
+    assert_eq!(passes(Some("tmux 3.7")), None);
+    assert_eq!(passes(Some("tmux 3.8")), None);
+    assert_eq!(passes(Some("tmux next-3.8")), Some(false));
+    assert_eq!(passes(Some("tmux")), Some(false));
+    assert_eq!(passes(None), Some(false));
+}
+
+#[test]
+fn a_tmux_that_answers_no_version_is_taken_not_to_buffer_the_update() {
+    // No name, so `holds` is false and the bracket is sent: the safe side,
+    // since for a tmux that does buffer it the extra bracket costs bytes
+    // and does no harm.
+    let answers = behind_tmux_named(None);
+    let (_, _, found) = detect_with_tmux(
+        Mode::Auto,
+        &in_tmux(),
+        Passthrough::Detect,
+        true,
+        (&answers, "ghostty 1.1.3-1.fc43|on"),
+    );
+    assert_eq!(found.caps.carrier.name, None);
+    assert_eq!(found.caps.carrier.passes_synchronized_output, Some(false));
+    assert_eq!(found.caps.playback, Playback::Redraw);
 }

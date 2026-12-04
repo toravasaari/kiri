@@ -340,3 +340,13 @@ fn the_terminal_loses_the_answer_the_script_says_and_cuts_the_one_it_says() {
     assert_eq!(terminal.world.elapsed.get(), Duration::from_millis(310));
     assert_eq!(terminal.world.answers_owed(), 0);
 }
+
+#[test]
+fn an_update_opened_through_tmux_too_is_one_frame() {
+    let wrapped = "\x1bPtmux;\x1b\x1b[?2026h\x1b\\";
+    let out = format!("x\x1b[?2026h{wrapped}a\x1b[?2026l\x1b[?2026hb\x1b[?2026l");
+    assert_eq!(
+        frames_in(&out),
+        [format!("{wrapped}a\x1b[?2026l"), "b\x1b[?2026l".to_owned()]
+    );
+}

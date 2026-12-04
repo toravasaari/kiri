@@ -174,6 +174,9 @@ pub struct Encoder {
     /// images are sent, deleted, checked and told through where it holds
     /// them, and what the writer writes the rows of images through.
     adapter: Chosen,
+    /// Whether a picture was drawn by redrawing its cells to the next
+    /// frame's image since [`Encoder::take_redrew`] was last called.
+    redrew: bool,
 }
 
 impl Encoder {
@@ -195,6 +198,13 @@ impl Encoder {
             adapter: Chosen::for_terminal(caps),
             ..Self::default()
         }
+    }
+
+    /// Whether, since it was last asked, a picture that kiri plays by
+    /// redrawing its cells was drawn: the row drawn then shows a frame of
+    /// an animation by its cells alone, if it is written.
+    pub fn take_redrew(&mut self) -> bool {
+        std::mem::take(&mut self.redrew)
     }
 
     /// Whether the terminal holds the images it is sent, as its adapter
@@ -311,6 +321,7 @@ impl Encoder {
                 };
                 let inset = match caps.playback {
                     Playback::Redraw => {
+                        self.redrew = true;
                         self.frame_id(placement, (&picture, index), Some(&rect), images, caps, out)?
                     }
                     _ => self.driven_id(placement, &picture, Some(&rect), images, caps, out)?,
@@ -326,6 +337,7 @@ impl Encoder {
                 ))
             }
             (Some((picture, index)), Playback::Redraw) => {
+                self.redrew = true;
                 let id = self.frame_id(placement, (&picture, index), None, images, caps, out)?;
                 Ok((id, None))
             }

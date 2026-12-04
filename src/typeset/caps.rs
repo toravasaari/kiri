@@ -168,14 +168,13 @@ pub struct Capabilities {
     pub graphics: Graphics,
     /// Who plays an animated image, whatever the protocol: kitty does
     /// itself, from the versions kiri shows images in; Ghostty shows the
-    /// first frame, so kiri sends it the frames one after the other; kiri
-    /// does not count on either behind tmux; on sixel it redraws each frame
-    /// too, except behind a carrier that wraps graphics. The one
-    /// home of the answer, which layout, loads and the encoder all read:
-    /// `term::detect::profile` sets it from the table of facts, and to
-    /// `None` where no image is drawn. Capabilities built by hand must keep
-    /// to that too: `playback` is `None` where no image is drawn, as
-    /// `profile` makes it.
+    /// first frame, so kiri sends it the frames one after the other, behind
+    /// tmux too; on sixel it redraws each frame too, except behind a carrier
+    /// that wraps graphics. The one home of the answer, which layout, loads
+    /// and the encoder all read: `term::detect::profile` sets it from the
+    /// table of facts, and to `None` where no image is drawn. Capabilities
+    /// built by hand must keep to that too: `playback` is `None` where no
+    /// image is drawn, as `profile` makes it.
     pub playback: Playback,
     /// Underline styles other than single (SGR `4:x`), which kitty
     /// introduced; without them every underline is single. Only the probe
@@ -217,9 +216,11 @@ pub struct Carrier {
     /// Whether OSC 8 links pass: what the carrier said when asked, `None`
     /// when it was not asked.
     pub passes_links: Option<bool>,
-    /// Whether synchronized output (`CSI ? 2026`) passes. `None`: from
-    /// tmux 3.7 on, tmux buffers such updates itself, so passing is
-    /// neither yes nor no.
+    /// Whether synchronized output (`CSI ? 2026`) passes. `None` where the
+    /// carrier buffers such updates itself, as `BuffersSynchronizedOutput`
+    /// in `typeset::facts` says; `Some(false)` otherwise, and where the
+    /// carrier gave no name. `Carrier::tmux()` alone leaves it `None` too,
+    /// meaning "not asked".
     pub passes_synchronized_output: Option<bool>,
     /// How much output it takes in one piece before it drops it, in
     /// bytes; `None` when it drops none. tmux's input buffer is at least

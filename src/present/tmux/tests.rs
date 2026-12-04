@@ -141,3 +141,19 @@ fn a_flush_does_not_release_a_held_esc() {
 fn without_wrapping_nothing_changes() {
     assert_eq!(wrapped(&[GRAPHICS.as_bytes()], false), GRAPHICS);
 }
+
+#[test]
+fn a_sequence_already_wrapped_passes_untouched_and_ends_an_open_passthrough() {
+    // A frame's synchronized update, also sent through the passthrough,
+    // around an image's data: only the image's sequence is wrapped.
+    let open = passthrough("\x1b[?2026h");
+    let close = passthrough("\x1b[?2026l");
+    assert_eq!(open, "\x1bPtmux;\x1b\x1b[?2026h\x1b\\");
+    let frame = format!("\x1b[?2026h{open}\x1b_Gi=1;AAAA\x1b\\{close}x\x1b[?2026l\x1b[r{close}");
+    let expected = format!(
+        "\x1b[?2026h{open}\x1bPtmux;\x1b\x1b_Gi=1;AAAA\x1b\x1b\\\x1b\\{close}x\x1b[?2026l\x1b[r{close}"
+    );
+    assert_eq!(wrapped(&[frame.as_bytes()], true), expected);
+    let bytes: Vec<&[u8]> = frame.as_bytes().chunks(1).collect();
+    assert_eq!(wrapped(&bytes, true), expected);
+}

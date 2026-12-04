@@ -22,7 +22,7 @@ use crate::present::answers::CURSOR_POSITION;
 use crate::present::encoder::{Encoder, Near};
 use crate::present::kitty;
 use crate::present::sixel::Rgb;
-use crate::typeset::caps::{Capabilities, Effort};
+use crate::typeset::caps::{Capabilities, Carrier, Effort};
 use crate::typeset::color::{Color, Underline};
 use crate::typeset::images::build::{FramesJob, Signature};
 use crate::typeset::images::marks::State;
@@ -72,10 +72,16 @@ pub fn move_to(row: usize, column: usize, out: &mut impl Write) -> io::Result<()
     write!(out, "\x1b[{row};{column}H")
 }
 
+/// The start of a synchronized update, which [`begin_update`] writes.
+pub const BEGIN_UPDATE: &str = "\x1b[?2026h";
+
+/// The end of a synchronized update, which [`end_update`] writes.
+pub const END_UPDATE: &str = "\x1b[?2026l";
+
 /// Starts an update that the terminal shows at once at its end, through
 /// synchronized output. Terminals without it ignore it.
 pub fn begin_update(out: &mut impl Write) -> io::Result<()> {
-    out.write_all(b"\x1b[?2026h")
+    out.write_all(BEGIN_UPDATE.as_bytes())
 }
 
 /// Scrolls the whole screen by `rows`: up when positive, so that the row
@@ -91,7 +97,14 @@ pub fn scroll(rows: isize, out: &mut impl Write) -> io::Result<()> {
 
 /// Ends the update [`begin_update`] started.
 pub fn end_update(out: &mut impl Write) -> io::Result<()> {
-    out.write_all(b"\x1b[?2026l")
+    out.write_all(END_UPDATE.as_bytes())
+}
+
+/// Resets the scroll region to the whole screen, which also moves the
+/// cursor to the top left. kiri sets no scroll region; tmux 3.6 sends the
+/// cells it has collected when it gets this.
+pub fn reset_scroll_region(out: &mut impl Write) -> io::Result<()> {
+    out.write_all(b"\x1b[r")
 }
 
 /// Writes `lines` on `page`. `images` holds the pixels of the images the
@@ -182,6 +195,9 @@ pub struct Writer<'a> {
     /// Whether a frame written since the last query for the cursor had
     /// such a row among the rows it wrote out.
     frame_written: bool,
+    /// Whether the row rendered last drew a picture that kiri plays by
+    /// redrawing its cells.
+    redrawn: bool,
 }
 
 /// The right edge of an area a row is written in.
@@ -219,6 +235,7 @@ impl<'a> Writer<'a> {
             sends: Vec::new(),
             framed: false,
             frame_written: false,
+            redrawn: false,
             edge: None,
         }
     }
@@ -398,6 +415,11 @@ impl<'a> Writer<'a> {
         self.caps.places_bands()
     }
 
+    /// What is between kiri and the terminal.
+    pub fn carrier(&self) -> &Carrier {
+        &self.caps.carrier
+    }
+
     /// How hard an image is compressed on this terminal.
     pub fn effort(&self) -> Effort {
         self.encoder.sends_by().effort
@@ -443,6 +465,7 @@ impl<'a> Writer<'a> {
         self.sends.clear();
         self.framed = false;
         let result = self.cells(line, row, cells);
+        self.redrawn = self.encoder.take_redrew();
         let apart = std::mem::take(&mut self.sends);
         result?;
         sends.write_all(&apart)
@@ -922,6 +945,12 @@ impl Writer<'_> {
     /// frame of an animation that kiri plays: a [`Traffic::Frame`].
     pub fn framed(&self) -> bool {
         self.framed
+    }
+
+    /// Whether the row rendered last, by [`Writer::row`], drew a picture
+    /// that kiri plays by redrawing its cells.
+    pub fn redrawn(&self) -> bool {
+        self.redrawn
     }
 
     /// The presenter wrote out a row that [`Writer::framed`] said is a

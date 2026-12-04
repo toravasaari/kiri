@@ -483,9 +483,15 @@ rows show, the clear (or, for a frame that changes some rows, the erases),
 and then the cells and the bars, all inside one synchronized update. A
 terminal that does not hold a synchronized update, such as kitty behind
 tmux 3.6, which may draw what has come so far, then never shows a row erased
-and waiting for its image. There is no switch for it, and nothing in the
-presenter knows of tmux. The rows' bytes it keeps to tell what changed are
-the cells, so a row that sent its image compares the same as before.
+and waiting for its image. The order needs no switch. One thing in the
+presenter knows of the carrier: tmux 3.6 drops the update itself, so a
+frame that writes the cells of a picture kiri redraws also opens and closes
+it through tmux's passthrough, where the carrier's
+`passes_synchronized_output` is `Some(false)`. The close is the plain end,
+then `ESC [ r`, which makes tmux 3.6 send the cells it collected, then the
+wrapped end; without it a Ghostty behind tmux 3.6 shows the picture half
+redrawn. The rows' bytes it keeps to tell what changed are the cells, so a
+row that sent its image compares the same as before.
 
 On a terminal that draws sixel the presenter works on the same rows, but an
 image row is a row of its own: its bytes are blank cells and the sixel of the
@@ -874,21 +880,23 @@ run. It is a pair of halves:
   (`src/session/step.rs`), and the presenter reads `draws_by_row`.
 
 Facts that depend on a terminal's name and version, or a carrier's name, are
-rules in the table `src/typeset/facts.rs`, and `profile` asks the table. It
-has a few rules of its own: text sizing is off behind tmux, the links come
-from tmux's answer once tmux was asked, and the playback is set to none where
-no image is drawn. For sixel, `playback()` has one rule: kiri redraws the
-frames (`Playback::Redraw`) unless a carrier wraps graphics, as tmux does. Each row says why it holds and
-whether it was measured. A fact about tmux alone is matched by tmux's name,
-and `tmux 3.8a` counts as 3.8. For example, Ghostty shows only the first frame
-of an animation, and the table says tmux drops the frames that kiri would
-redraw, so Ghostty behind tmux plays nothing, while kitty behind tmux plays its
-own (`Playback::Terminal`). That tmux row is not measured for every tmux: a
-Ghostty test found tmux 3.8 clean and tmux 3.6 half-drawn, so the row stands
-for every tmux until a plan changes it.
-`FirstFrameOnly` names Ghostty and `DropsRedrawnFrames` names tmux.
-Outside tmux, Ghostty's frames are redrawn by kiri in the pager
-(`Playback::Redraw`), and so are a sixel terminal's.
+rules in the table `src/typeset/facts.rs`, and `profile` asks the table. The
+table is the one place that says which terminal and which carrier a fact
+holds for; `playback()` in `term/detect.rs` reads it and decides the rest.
+A fact about tmux alone is matched by tmux's name, and `tmux 3.8a` counts as
+3.8. Each row says why it holds and whether it was measured.
+
+`playback()` decides who plays an animated image. Where no image is drawn it
+is `None`. A sixel terminal gets each frame from kiri (`Playback::Redraw`)
+unless a carrier wraps graphics, as tmux does, and then none. A kitty
+terminal plays its own (`Playback::Terminal`). A terminal that shows only the
+first frame, which the table names as Ghostty, gets each frame from kiri
+(`Playback::Redraw`), behind tmux too: a frame that redraws a picture's
+cells is also bracketed through tmux's passthrough, unless the table says
+the carrier buffers the update itself (`BuffersSynchronizedOutput`, which
+holds for tmux from 3.7 on; the presenter above says how). tmux 3.8 was
+measured and 3.7 was not, as the row's `why` says.
+
 The field is `None` wherever no image is drawn, and `profile` sets it so.
 
 **The carrier** is what sits between kiri and the terminal, a `Carrier` in
@@ -1043,7 +1051,7 @@ writes as it is into a pipe.
 | Alternate screen, cursor | CSI ?1049h/l, CSI ?25l/h | `src/term/screen.rs` | The pager's screen of its own |
 | Focus reporting | CSI ?1004h/l; CSI I, CSI O | `src/term/screen.rs`, `src/present/keys.rs` | Telling the pager that its tmux pane is shown again, and, with sixel, that the terminal may have drawn its window anew and lost some of what kiri drew |
 | Mouse reporting | CSI ?1000h/l, CSI ?1002h/l (motion while a button is held, which drags the help's bar and the contents bar's border), CSI ?1006h/l; CSI < … M/m, CSI M | `src/term/screen.rs`, `src/present/keys.rs` | The wheel scrolling the pager, also inside tmux; a click following the link under it; in reading mode, a click selecting a band and the sideways wheel scrolling it |
-| Synchronized output | CSI ?2026h/l | `src/present/output.rs` | Pager frames without flicker |
+| Synchronized output | CSI ?2026h/l; CSI r (tmux before 3.7 only: the reset that makes tmux send the cells it collected) | `src/present/output.rs`, `src/present/presenter.rs`, `src/present/tmux.rs` | Pager frames without flicker; behind tmux before 3.7, the frames that redraw a playing picture's cells, bracketed through tmux's passthrough as well |
 | Cell size query | CSI 16 t; the answer CSI 6 ; height ; width t | `src/present/kitty/query.rs`, `src/present/cell_query.rs`, `src/present/keys.rs` | The cell size in pixels where the window size has none, and inside tmux, where the window's may be tmux's guess: asked at start, and by the pager when the window changes size, so that it follows a new font size |
 | Cursor position report | CSI 6n; CSI row;col R | `src/present/answers.rs` (the query), `src/present/output.rs` (after a frame), `src/present/keys.rs`, `src/term/probe.rs` | The probe's tests, and pacing a sixel animation: the query goes after each frame, and the next frame waits for the report |
 | Generic queries | OSC 10, OSC 11, OSC 4, CSI > q, CSI ? 2;4;0 S, CSI ? 1;1;0 S, DECRQSS after SGR 38;2, CSI c | `src/term/probe.rs` | Foreground, background and palette colours, terminal version, the widest sixel and the number of its colour registers, whether a colour set in 24 bits is kept, end of the answers; sixel support, read from the attributes in the answer to CSI c |

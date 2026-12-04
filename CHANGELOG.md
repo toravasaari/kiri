@@ -18,6 +18,7 @@ kiri stays at 0.x until its command line settles.
 
 - Animations in Ghostty start as soon as their first frame is ready, not
   when all of them are.
+- Animated images play in Ghostty inside tmux too.
 
 ## [0.3.3] - 2026-12-02
 
