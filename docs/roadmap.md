@@ -821,8 +821,9 @@ scale, built once for all of these:
   PDF reader rather than a replacement for one: `kiri file.pdf` and
   `![](figure.pdf)` in a document show the first page. A setting and a
   command-line option choose other pages: the first n pages, one page, a
-  list of ranges such as `1-3,7,10-`, or all pages. How the pages are
-  rendered is still open.
+  list of ranges such as `1-3,7,10-`, or all pages. The default build
+  draws pages itself, the minimal build with an external program; the
+  page's text is the last resort when no image can be shown.
 
 #### 4.12.3 Several images
 
