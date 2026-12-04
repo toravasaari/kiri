@@ -353,7 +353,7 @@ images, although the error messages that stand in for them would fit the
 window. A broken SVG has no header size, and is shown as an error.
 
 Behind tmux, where sixel is drawn (see [Passthrough](#passthrough)), `auto`
-pages every document, however short, as printed rows have nowhere to put
+pages every document but standard input, however short, as printed rows have nowhere to put
 the pictures: `-P` and `--paging never` still print, with the pictures'
 alt text and without reading mode.
 
@@ -513,8 +513,9 @@ the pictures' alt text. In a popup, which has no place of its own, and when
 tmux does not tell the place, the pictures stay alt text. A sixel picture
 is erased when tmux redraws the pane, as it does for a window switch, a split
 or a resized pane; Ctrl+L brings the pictures back. With `--passthrough
-none`, or with a tmux built with sixel support, kiri does not wrap anything,
-and what the terminal gets is tmux's own sixel handling.
+none`, kiri does not wrap anything. With a tmux built with sixel support kiri
+still wraps, and accepts tmux's own sixel answer; that case is unmeasured on
+a tmux built with sixel.
 
 tmux passes images only while kiri's pane is shown, so the pager sends
 the images it drew meanwhile again when the pane is shown again. tmux
