@@ -173,9 +173,8 @@ pub struct Capabilities {
     /// that wraps graphics. The one home of the answer, which layout, loads
     /// and the encoder all read: `term::detect::profile` sets it from the
     /// table of facts, and to `None` where no image is drawn. Capabilities
-    /// built by hand must keep
-    /// to that too: `playback` is `None` where no image is drawn, as
-    /// `profile` makes it.
+    /// built by hand must keep to that too: `playback` is `None` where no
+    /// image is drawn, as `profile` makes it.
     pub playback: Playback,
     /// Underline styles other than single (SGR `4:x`), which kitty
     /// introduced; without them every underline is single. Only the probe

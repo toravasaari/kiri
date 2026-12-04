@@ -1615,7 +1615,8 @@ fn tmux_passes_synchronized_output_only_where_it_does_not_buffer_it() {
 #[test]
 fn a_tmux_that_answers_no_version_is_taken_not_to_buffer_the_update() {
     // No name, so `holds` is false and the bracket is sent: the safe side,
-    // since a tmux that does buffer it gets the same frames, drawn twice.
+    // since for a tmux that does buffer it the extra bracket costs bytes
+    // and does no harm.
     let answers = behind_tmux_named(None);
     let (_, _, found) = detect_with_tmux(
         Mode::Auto,

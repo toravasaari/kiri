@@ -894,8 +894,8 @@ first frame, which the table names as Ghostty, gets each frame from kiri
 (`Playback::Redraw`), behind tmux too: a frame that redraws a picture's
 cells is also bracketed through tmux's passthrough, unless the table says
 the carrier buffers the update itself (`BuffersSynchronizedOutput`, which
-holds for tmux from 3.7 on; the presenter above says how). The 3.8 row is
-measured, the 3.7 one is not, and the table's `why` says so.
+holds for tmux from 3.7 on; the presenter above says how). tmux 3.8 was
+measured and 3.7 was not, as the row's `why` says.
 
 The field is `None` wherever no image is drawn, and `profile` sets it so.
 
