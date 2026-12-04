@@ -427,3 +427,46 @@ fn behind_tmux_a_pane_that_moved_has_its_frame_drawn_whole_at_the_new_place() {
     let placed = format!("ESC [r{}{}", red_placed(6, 7), red_placed(7, 7));
     assert!(second.ends_with(&placed), "{second:?}");
 }
+
+#[test]
+fn behind_tmux_a_picture_in_an_area_right_of_another_is_placed_from_the_area_s_column() {
+    let (images, placements) = pictures(2, 2, &[("s.png", [200, 0, 0])]);
+    let picture = lines("above", &placements[0]);
+    let beside = [text("a"), text("b"), text("c")];
+    // A pane at column 41 below a status line; the picture's area starts at
+    // the pane's column 6, beside an area of 5 columns.
+    let caps = behind(Some("tmux 3.8"), None, (2, 41), 1000);
+    let mut encoder = Encoder::with(Sending::default(), &caps);
+    let mut writer = Writer::new(&images, &caps, Page::default(), &mut encoder);
+    let area = |column, columns| Area {
+        column,
+        row: 1,
+        columns,
+        rows: 3,
+    };
+    let scene = Scene {
+        window: (20, 3),
+        surfaces: vec![
+            Surface::Lines {
+                area: area(1, 5),
+                lines: &beside,
+                dim: false,
+            },
+            Surface::Lines {
+                area: area(6, 15),
+                lines: &picture,
+                dim: false,
+            },
+        ],
+    };
+    let mut out = Vec::new();
+    Presenter::default()
+        .present(&scene, &mut writer, &mut out)
+        .unwrap();
+    let frame = String::from_utf8(out).unwrap().replace('\x1b', "ESC ");
+    // Window rows 2 and 3 are the client's 3 and 4; the area's first cell
+    // is the client's column 41 + 6 - 1.
+    let placed = format!("ESC [r{}{}", red_placed(3, 46), red_placed(4, 46));
+    assert!(frame.ends_with(&placed), "{frame:?}");
+    assert!(frame.contains(&format!("ESC [2;6H{BLANK_ROW}")), "{frame:?}");
+}
