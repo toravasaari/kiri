@@ -13,11 +13,11 @@
 //!
 //! The facts are: Unicode placeholders by version, a placeholder's position
 //! taken from its left, an animation shown as its first frame, the screen
-//! scrolling right, an image under cells shown late, tmux answering first, and
-//! tmux buffering an application's synchronized update itself.
+//! scrolling right, an image under cells shown late, tmux answering first,
+//! and tmux buffering an application's synchronized update itself.
 //! Callers ask `holds(fact, name)` with the name from the version answer; a
-//! fact about a carrier, such as tmux, is asked of the carrier's name the same
-//! way, as the carrier is one of the terminals the table names.
+//! fact about a carrier, such as tmux, is asked of the carrier's name the
+//! same way, as the carrier is one of the terminals the table names.
 
 /// A thing kiri knows about some terminals.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
