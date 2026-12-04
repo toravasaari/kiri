@@ -373,11 +373,16 @@ fn kitty_mode_inside_tmux_wraps_without_text_sizing() {
         detect_with_tmux(Mode::Kitty, &in_tmux(), Passthrough::Detect, true, answers);
     assert_eq!(sent, None);
     assert_eq!(calls.len(), 2, "{calls:?}");
+    // The answers name no tmux, so the carrier is taken not to buffer
+    // synchronized output: `Some(false)`, not `Carrier::tmux()`'s `None`.
     let expected = Capabilities {
         text_sizing: false,
         hyperlinks: false,
         styled_underlines: false,
-        carrier: crate::typeset::caps::Carrier::tmux(),
+        carrier: Carrier {
+            passes_synchronized_output: Some(false),
+            ..Carrier::tmux()
+        },
         ..Capabilities::kitty(80)
     };
     assert_eq!(found.caps, expected);
@@ -1587,4 +1592,21 @@ fn what_detection_makes_of_each_terminal_and_carrier_is_pinned() {
         detect_with_tmux(Mode::Auto, &asked, Passthrough::Detect, true, (KITTY, ""));
     seen.push_str(&format!("compression 4: {}\n", pinned(&found)));
     assert_eq!(seen, PINNED);
+}
+
+#[test]
+fn tmux_passes_synchronized_output_only_where_it_does_not_buffer_it() {
+    // From tmux 3.7 tmux buffers an application's synchronized update
+    // itself, so passing it is neither yes nor no: `None`. Where it is not
+    // known to buffer it, the wrapped bracket is sent: `Some(false)`.
+    let pane = Pane::default();
+    let passes = |name: Option<&str>| {
+        tmux_carrier(&pane, name.map(str::to_owned)).passes_synchronized_output
+    };
+    assert_eq!(passes(Some("tmux 3.6a")), Some(false));
+    assert_eq!(passes(Some("tmux 3.7")), None);
+    assert_eq!(passes(Some("tmux 3.8")), None);
+    assert_eq!(passes(Some("tmux next-3.8")), Some(false));
+    assert_eq!(passes(Some("tmux")), Some(false));
+    assert_eq!(passes(None), Some(false));
 }

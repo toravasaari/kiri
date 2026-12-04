@@ -514,7 +514,10 @@ fn playback(graphics: &Graphics, terminal: Option<&str>, carrier: &Carrier) -> P
 /// The carrier that tmux is, from what it told about `pane` and the name it
 /// gave in answer to the version query.
 fn tmux_carrier(pane: &Pane, name: Option<String>) -> Carrier {
+    // Without a name, `holds` is false: the wrapped bracket is then sent.
+    let buffers = facts::holds(Fact::BuffersSynchronizedOutput, name.as_deref());
     Carrier {
+        passes_synchronized_output: (!buffers).then_some(false),
         name,
         passes_links: pane.hyperlinks,
         ..Carrier::tmux()

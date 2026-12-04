@@ -14,7 +14,8 @@
 //! The facts are: Unicode placeholders by version, a placeholder's position
 //! taken from its left, an animation shown as its first frame, the screen
 //! scrolling right, an image under cells shown late, tmux answering first,
-//! and tmux not counted on to pass the frames of an animation kiri redraws.
+//! tmux buffering an application's synchronized update itself, and tmux not
+//! counted on to pass the frames of an animation kiri redraws.
 //! Callers ask `holds(fact, name)` with the name from the version answer; a
 //! fact about a carrier, such as tmux, is asked of the carrier's name with
 //! `holds_behind`.
@@ -40,6 +41,9 @@ pub enum Fact {
     /// The terminal answers the device attributes query itself and passes
     /// it on, so the answer of the terminal outside it comes second.
     AnswersBeforeTheTerminalOutside,
+    /// The carrier buffers an application's synchronized update itself, so
+    /// kiri need not send its own bracket through the carrier.
+    BuffersSynchronizedOutput,
     /// The carrier is not counted on to pass every frame of an animation
     /// that kiri redraws one image at a time, so kiri sends that animation's
     /// first frame only.
@@ -174,6 +178,14 @@ const TABLE: &[Entry] = &[
               the terminal outside it answers second.",
     },
     Entry {
+        fact: Fact::BuffersSynchronizedOutput,
+        terminals: &[Named::since("tmux ", "", (3, 7))],
+        why: "tmux 3.7 buffers an application's synchronized update itself (commit \
+              1c7e164c), where 3.6 ignores it; 3.8 was measured with a bracket through \
+              the passthrough and was clean, 3.7 was not measured, so this row moves \
+              if 3.7 turns out to differ.",
+    },
+    Entry {
         fact: Fact::DropsRedrawnFrames,
         terminals: &[Named::any("tmux")],
         why: "Not measured when the rule was made: sending every frame of an animation \
@@ -246,6 +258,7 @@ mod tests {
             ScrollsRightWithSixel,
             ShowsLateUnderCells,
             AnswersBeforeTheTerminalOutside,
+            BuffersSynchronizedOutput,
             DropsRedrawnFrames,
         ] {
             assert_eq!(
@@ -255,7 +268,7 @@ mod tests {
             );
             assert!(why(fact).ends_with('.'), "{fact:?}");
         }
-        assert_eq!(TABLE.len(), 8);
+        assert_eq!(TABLE.len(), 9);
     }
 
     #[test]
@@ -298,9 +311,26 @@ mod tests {
             facts(Some(&tmux)),
             [
                 Fact::AnswersBeforeTheTerminalOutside,
+                Fact::BuffersSynchronizedOutput,
                 Fact::DropsRedrawnFrames
             ]
         );
+    }
+
+    #[test]
+    fn tmux_from_3_7_buffers_synchronized_output_and_earlier_does_not() {
+        let buffers = |name| holds(Fact::BuffersSynchronizedOutput, Some(name));
+        for (name, held) in [
+            ("tmux 3.6a", false),
+            ("tmux 3.7", true),
+            ("tmux 3.7a", true),
+            ("tmux 3.8", true),
+            ("tmux next-3.8", false),
+            ("tmux", false),
+        ] {
+            assert_eq!(buffers(name), held, "{name}");
+        }
+        assert!(!holds(Fact::BuffersSynchronizedOutput, None));
     }
 
     #[test]
