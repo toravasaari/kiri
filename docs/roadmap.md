@@ -2323,9 +2323,9 @@ the sixel animation work.
 Two places in a document that name the same animated file play together
 when one is started: an `ImageKey` has no place in it, and a frame is looked
 up by the key. In text mode (`--no-reading`) a picture in a line of text
-joins them too; in reading mode it stays on its first frame. Seen with
-`.local/compare/same-file-twice.md`, not with two different files that look
-alike. Each place should play on its own.
+joins them too; in reading mode it stays on its first frame. Seen with a
+document that has the same file twice, not with two different files that
+look alike. Each place should play on its own.
 
 ### Upstream bugs
 
