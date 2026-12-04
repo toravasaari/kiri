@@ -310,6 +310,24 @@ fn in_ghostty_behind_tmux_3_6_each_redrawn_frame_is_bracketed_through_tmux_too()
 }
 
 #[test]
+fn in_ghostty_behind_a_tmux_that_buffers_the_update_no_frame_is_bracketed_twice() {
+    use crate::typeset::caps::Carrier;
+    // tmux 3.7 and later buffer an application's synchronized update
+    // themselves, so the frames play by redraw with no second bracket.
+    let (document, mut inputs) = ghostty(animated(0, Plays::Forever));
+    inputs.caps.carrier = Carrier::tmux();
+    let mut reads: Vec<&[u8]> = vec![b"", CLICK];
+    reads.extend(idle(60));
+    reads.push(b"q");
+    let (out, terminal) = played((document, inputs), &reads);
+    assert!(!out.contains("\x1bPtmux;\x1b\x1b[?2026h"), "{out:?}");
+    assert!(!out.contains("\x1b[r"), "{out:?}");
+    // The animation still plays by redraw: a frame of its own each time.
+    assert!(out.matches("\x1b_Ga=T,").count() >= 3, "{out:?}");
+    assert!(shown_ids(&terminal).len() >= 3);
+}
+
+#[test]
 fn in_ghostty_what_plays_its_plays_rests_on_its_last_frame() {
     let mut reads: Vec<&[u8]> = vec![b"", CLICK];
     reads.extend(idle(120));
