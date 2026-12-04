@@ -1231,12 +1231,11 @@ fn after_a_bracket_through_tmux_each_frame_places_its_first_cell_itself() {
     let caps = redrawing_behind(tmux_3_6());
     let frames = picture_frames(&caps, State::Playing, &[0, 1, 0, 0]);
     for (at, frame) in frames.iter().enumerate().skip(1) {
-        let rest = frame
-            .trim_start_matches("\x1b[?2026h")
-            .trim_start_matches(CARRIED_OPEN);
         // What is sent to the terminal's store comes first; the cells
         // after it start with an absolute move or the update is empty.
-        let mut rest = rest;
+        let mut rest = frame
+            .trim_start_matches("\x1b[?2026h")
+            .trim_start_matches(CARRIED_OPEN);
         while let Some(after) = rest.strip_prefix("\x1b_G") {
             rest = &after[after.find("\x1b\\").expect("the end of a sequence") + 2..];
         }
