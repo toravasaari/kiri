@@ -59,13 +59,12 @@ fn sixel(max_width: u16) -> Capabilities {
     }
 }
 
-/// What presenting each of `frames`, the lines and the bars over them
-/// (row, column, text), writes, in a window of 20 columns, with `caps`.
-fn frames_of(
-    images: &Images,
-    caps: &Capabilities,
-    frames: &[(&[Line], &[(usize, usize, &str)])],
-) -> Vec<String> {
+/// A frame: its lines, and the bars over them as row, column and text.
+type Frame<'a> = (&'a [Line], &'a [(usize, usize, &'a str)]);
+
+/// What presenting each of `frames` writes, in a window of 20 columns, with
+/// `caps`.
+fn frames_of(images: &Images, caps: &Capabilities, frames: &[Frame]) -> Vec<String> {
     let mut presenter = Presenter::default();
     let mut encoder = Encoder::with(Sending::default(), caps);
     let mut writer = Writer::new(images, caps, Page::default(), &mut encoder);
