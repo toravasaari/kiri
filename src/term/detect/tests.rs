@@ -1611,3 +1611,20 @@ fn tmux_passes_synchronized_output_only_where_it_does_not_buffer_it() {
     assert_eq!(passes(Some("tmux")), Some(false));
     assert_eq!(passes(None), Some(false));
 }
+
+#[test]
+fn a_tmux_that_answers_no_version_is_taken_not_to_buffer_the_update() {
+    // No name, so `holds` is false and the bracket is sent: the safe side,
+    // since a tmux that does buffer it gets the same frames, drawn twice.
+    let answers = behind_tmux_named(None);
+    let (_, _, found) = detect_with_tmux(
+        Mode::Auto,
+        &in_tmux(),
+        Passthrough::Detect,
+        true,
+        (&answers, "ghostty 1.1.3-1.fc43|on"),
+    );
+    assert_eq!(found.caps.carrier.name, None);
+    assert_eq!(found.caps.carrier.passes_synchronized_output, Some(false));
+    assert_eq!(found.caps.playback, Playback::Redraw);
+}
