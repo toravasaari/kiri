@@ -972,14 +972,17 @@ fn the_report_names_the_image_protocol_and_the_terminal_version() {
     );
 }
 
-#[test]
-fn the_report_tells_sixel_which_kiri_does_not_draw_behind_tmux() {
+/// The report for foot's sixel behind tmux, in a pane at `place`.
+fn report_sixel_behind_tmux(place: Option<kiri::typeset::caps::PanePlace>) -> String {
     let env = Environment::default();
     let detection = Detection {
         sending: Sending::default(),
         caps: Capabilities {
             graphics: Graphics::Sixel(SixelGraphics::unknown(Some("foot".into()))),
-            carrier: Carrier::tmux(),
+            carrier: Carrier {
+                place,
+                ..Carrier::tmux()
+            },
             cell_pixels: Some((10, 20)),
             playback: Playback::None,
             ..Capabilities::kitty(80)
@@ -999,11 +1002,15 @@ fn the_report_tells_sixel_which_kiri_does_not_draw_behind_tmux() {
         theme_error: None,
         output: kiri::doctor::Output::Rendered,
     };
-    let report = stable(&report(&facts));
+    stable(&report(&facts))
+}
+
+#[test]
+fn the_report_tells_sixel_is_drawn_through_tmux_in_the_pager() {
+    let place = kiri::typeset::caps::PanePlace { row: 1, column: 1 };
+    let report = report_sixel_behind_tmux(Some(place));
     assert!(
-        report.contains(
-            "| Graphics | sixel, which kiri does not draw behind tmux: images show their alt text |"
-        ),
+        report.contains("| Graphics | yes, sixel, drawn through tmux, in the pager"),
         "{report}"
     );
     assert!(
@@ -1013,6 +1020,15 @@ fn the_report_tells_sixel_which_kiri_does_not_draw_behind_tmux() {
     // Behind tmux nothing plays, and the row says so.
     assert!(
         report.contains("| Plays animations | the first frame only |"),
+        "{report}"
+    );
+}
+
+#[test]
+fn the_report_tells_sixel_behind_tmux_with_no_place_shows_alt_text() {
+    let report = report_sixel_behind_tmux(None);
+    assert!(
+        report.contains("| Graphics | sixel behind tmux, but the pane's place is unknown"),
         "{report}"
     );
 }
