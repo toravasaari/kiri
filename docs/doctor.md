@@ -105,7 +105,8 @@ graphics protocol when that answered. The fifth, `sixel, but the size of a
 cell is unknown: images show their alt text`, is sixel when neither the
 window size nor the terminal tells the size of a cell. The sixth, `sixel,
 which kiri does not draw behind tmux: images show their alt text`, is sixel
-found inside tmux.
+found inside tmux and not drawn there: kiri draws it behind tmux only where
+tmux told where the pane is, and with the size of a cell.
 
 ## Settings
 
@@ -158,7 +159,7 @@ Each answer, what it looks like and what kiri takes from it:
 
 ## When something looks wrong
 
-**Images show their alt text.** Read the **Graphics** row. With `sixel`, the terminal has sixel, which kiri does not draw behind tmux or without the size of a cell. With `no`,
+**Images show their alt text.** Read the **Graphics** row. With `sixel`, the terminal has sixel, which kiri does not draw without the size of a cell, nor behind tmux where tmux did not tell where the pane is, as in a popup. With `no`,
 look for `\e_G` in the probe answers: without it, the terminal did not
 answer the graphics query. Inside screen, the questions may not reach the
 terminal at all; inside tmux, they reach it only when kiri wraps them and
