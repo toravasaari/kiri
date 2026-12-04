@@ -1,4 +1,4 @@
-//! Running inside tmux: kitty's graphics sequences reach kitty only wrapped in
+//! Running inside tmux: graphics sequences reach the terminal only wrapped in
 //! tmux's passthrough, `ESC P tmux ; … ESC \` with every ESC inside doubled.
 //!
 //! This module only wraps the bytes: `passthrough`, `Wrapping`, which wraps a
@@ -9,6 +9,7 @@
 use std::io::{self, Write};
 
 use crate::present::kitty::graphics;
+use crate::typeset::caps::PanePlace;
 
 /// The start of tmux's passthrough: a DCS for tmux.
 const OPEN: &str = "\x1bPtmux;";
@@ -52,6 +53,9 @@ pub struct Pane {
     /// `client_termname`, such as `xterm-kitty`: the name to give
     /// `terminal-features` in tmux.conf.
     pub term_name: Option<String>,
+    /// Where the pane's first cell is on the client's screen; `None` for
+    /// a popup, which has no `TMUX_PANE`, and when tmux did not tell.
+    pub place: Option<PanePlace>,
 }
 
 /// A writer that wraps kitty graphics sequences, [`graphics::START`]

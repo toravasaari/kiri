@@ -514,6 +514,7 @@ fn tmux_carrier(pane: &Pane, name: Option<String>) -> Carrier {
         passes_synchronized_output: (!buffers).then_some(false),
         name,
         passes_links: pane.hyperlinks,
+        place: pane.place,
         ..Carrier::tmux()
     }
 }

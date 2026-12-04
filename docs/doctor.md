@@ -45,9 +45,11 @@ does not decide anything from it.
 Inside tmux, tmux answers most questions itself, so the Terminal row says
 `tmux 3.8` or so. When kiri wraps kitty's images for tmux, as
 [Passthrough](config.md#passthrough) says, a **tmux** row follows: the
-terminal outside tmux, as tmux names it, and the pane's
-`allow-passthrough` and tmux's `focus-events`, such as
-``passthrough for `kitty(0.47.1)`, allow-passthrough `on`, turned on by kiri, focus-events `on` ``.
+terminal outside tmux, as tmux names it, the pane's place on the screen,
+and the pane's `allow-passthrough` and tmux's `focus-events`, such as
+``passthrough for `kitty(0.47.1)`, pane at row 2, column 1, allow-passthrough `on`, turned on by kiri, focus-events `on` ``.
+In a tmux popup there is no pane of its own, and the row says the place is
+unknown.
 With `allow-passthrough off: images cannot pass`, kiri could not turn the
 option on; `tmux set -p allow-passthrough on` in the pane does it. With
 `focus-events off`, tmux does not tell the pager when its window is shown

@@ -199,6 +199,16 @@ pub struct Capabilities {
     pub scroll: bool,
 }
 
+/// Where a pane's first cell is on the screen of the client that shows it,
+/// counted from 1 as the cursor position is: what a program needs to put
+/// something at a cell of the pane by an absolute move through a carrier
+/// that does not move it there itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PanePlace {
+    pub row: u16,
+    pub column: u16,
+}
+
 /// What sits between kiri and the terminal, with the facts that matter:
 /// plain data, made from what tmux told about the pane (`term::detect`).
 /// It keeps no version of its own; tmux's is in `name`, which the table of
@@ -236,6 +246,11 @@ pub struct Carrier {
     /// the carrier's own guess rather than the terminal's, as tmux's may:
     /// a new font size is then asked of the terminal itself.
     pub guesses_cells: bool,
+    /// Where the pane kiri runs in starts on the client's screen; `None`
+    /// when there is no carrier, or it is not known: tmux was not asked,
+    /// kiri runs in a popup, which has no pane of its own, or the answer
+    /// was not understood. The pager renews it when the pane may have moved.
+    pub place: Option<PanePlace>,
 }
 
 impl Carrier {
@@ -250,6 +265,7 @@ impl Carrier {
             drops_past: None,
             drops_while_hidden: false,
             guesses_cells: false,
+            place: None,
         }
     }
 
@@ -265,6 +281,7 @@ impl Carrier {
             drops_past: Some(1024 * 1024),
             drops_while_hidden: true,
             guesses_cells: true,
+            place: None,
         }
     }
 

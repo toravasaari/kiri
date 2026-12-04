@@ -216,7 +216,7 @@ The terminal layer: the bytes kiri sends to a terminal and the decoding of what 
 | [`presenter.rs`](../src/present/presenter.rs) | Writes a `Scene` to an `impl Write` through the `Writer` as one synchronized update: the lines row by row, then the bars in the order of the scene. Tests: `area_tests.rs`, `tests.rs`. |
 | [`render.rs`](../src/present/render.rs) | The entry points that lay a document out and write it, one for each kind of thing shown. |
 | [`scene.rs`](../src/present/scene.rs) | What a frame of the pager shows, as data: a `Scene` made of surfaces, bottom first, and `flatten`, which lays the lines of a scene on the rows of the window. |
-| [`tmux.rs`](../src/present/tmux.rs) | Running inside tmux: kitty's graphics sequences reach kitty only wrapped in tmux's passthrough, `ESC P tmux ; … ESC \` with every ESC inside doubled. Tests: `tests.rs`. |
+| [`tmux.rs`](../src/present/tmux.rs) | Running inside tmux: graphics sequences reach the terminal only wrapped in tmux's passthrough, `ESC P tmux ; … ESC \` with every ESC inside doubled. Tests: `tests.rs`. |
 
 ### `src/present/encoder/`
 
@@ -415,5 +415,5 @@ The terminal itself: finding out what it can do, its window and the pager's scre
 | [`probe.rs`](../src/term/probe.rs) | Sending escape-sequence queries to the terminal and reading its answers. Tests: `tests.rs`. |
 | [`progress.rs`](../src/term/progress.rs) | The line that tells how far loading a document's images has got, such as `kiri: loading images 2/5…`. |
 | [`screen.rs`](../src/term/screen.rs) | The pager's screen: the alternate screen, and raw mode for keys. Tests: `tests.rs`. |
-| [`tmux.rs`](../src/term/tmux.rs) | Running `tmux` and reading what it says about the pane kiri runs in: the platform side of running inside tmux. Tests: `tests.rs`. |
+| [`tmux.rs`](../src/term/tmux.rs) | Running `tmux` and reading what it says about the pane kiri runs in, its place on the screen among it: the platform side of running inside tmux. Tests: `tests.rs`. |
 | [`window.rs`](../src/term/window.rs) | The size of a terminal window. |

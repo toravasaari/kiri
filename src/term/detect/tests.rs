@@ -342,6 +342,37 @@ fn passthrough_tmux_wraps_without_asking_tmux() {
 }
 
 #[test]
+fn the_carrier_has_the_panes_place_only_with_a_pane() {
+    use crate::typeset::caps::PanePlace;
+    let answers = (
+        BEHIND_TMUX,
+        "kitty(0.47.1)|on|1|hyperlinks|xterm-kitty|4|20|on|top",
+    );
+    let pane = Environment {
+        tmux: Some("/tmp/tmux-1000/default,1,0".into()),
+        tmux_pane: Some("%3".into()),
+        ..Environment::default()
+    };
+    let (_, _, found) = detect_with_tmux(Mode::Auto, &pane, Passthrough::Detect, true, answers);
+    assert_eq!(
+        found.caps.carrier.place,
+        Some(PanePlace { row: 6, column: 21 })
+    );
+    assert_eq!(found.tmux.unwrap().place, found.caps.carrier.place);
+    // A popup: `TMUX` set, `TMUX_PANE` not.
+    let popup = Environment {
+        tmux_pane: None,
+        ..pane
+    };
+    let (_, _, found) = detect_with_tmux(Mode::Auto, &popup, Passthrough::Detect, true, answers);
+    assert!(found.caps.carrier.wraps_graphics);
+    assert_eq!(found.caps.carrier.place, None);
+    // `--passthrough tmux` does not ask, so there is no place.
+    let (_, _, found) = detect_with_tmux(Mode::Auto, &popup, Passthrough::Tmux, true, answers);
+    assert_eq!(found.caps.carrier.place, None);
+}
+
+#[test]
 fn a_pipe_inside_tmux_runs_no_tmux_command() {
     for passthrough in [Passthrough::Detect, Passthrough::Tmux] {
         let answers = (BEHIND_TMUX, "kitty(0.47.1)|off");

@@ -28,12 +28,13 @@ fn pane_three() -> Environment {
 }
 
 const ASK: &str = "#{client_termtype}|#{allow-passthrough}|#{focus-events}\
-                       |#{client_termfeatures}|#{client_termname}";
+                       |#{client_termfeatures}|#{client_termname}\
+                       |#{pane_top}|#{pane_left}|#{status}|#{status-position}";
 
 #[test]
 fn prepare_turns_passthrough_on_when_off() {
     let answers = [
-        Some("kitty(0.47.1)|off|1|bpaste,clipboard,focus,title|xterm-kitty"),
+        Some("kitty(0.47.1)|off|1|bpaste,clipboard,focus,title|xterm-kitty|0|0|on|bottom"),
         Some(""),
     ];
     let (calls, pane) = prepared(&pane_three(), &answers);
@@ -51,6 +52,7 @@ fn prepare_turns_passthrough_on_when_off() {
         focus_events: Some(true),
         hyperlinks: Some(false),
         term_name: Some("xterm-kitty".into()),
+        place: Some(PanePlace { row: 1, column: 1 }),
     };
     assert_eq!(pane, expected);
 }
@@ -169,4 +171,97 @@ fn without_tmux_pane_no_target_is_given() {
 fn a_tmux_that_fails_answers_nothing() {
     // Also when tmux is not on PATH at all.
     assert_eq!(run(&["-S", "/nonexistent/kiri-socket", "info"]), None);
+}
+
+const PLACE_ASK: &str = "#{pane_top}|#{pane_left}|#{status}|#{status-position}";
+
+/// The answer to `prepare`'s question with the place's four fields.
+fn answer_with(place: &str) -> String {
+    format!("kitty(0.47.1)|on|1|hyperlinks|xterm-kitty|{place}")
+}
+
+#[test]
+fn the_place_is_the_panes_first_cell_below_a_status_line_at_the_top() {
+    // (answer, row, column)
+    for (place, row, column) in [
+        // The status line at the bottom or off takes no row at the top.
+        ("0|0|on|bottom", 1, 1),
+        ("0|0|off|top", 1, 1),
+        ("0|0|off|bottom", 1, 1),
+        // At the top, a status line pushes the pane down by its lines.
+        ("0|0|on|top", 2, 1),
+        ("0|0|2|top", 3, 1),
+        ("0|0|3|top", 4, 1),
+        ("0|0|5|top", 6, 1),
+        ("0|0|3|bottom", 1, 1),
+        // A pane below and right of others.
+        ("12|40|on|top", 14, 41),
+        ("12|40|on|bottom", 13, 41),
+    ] {
+        let (_, pane) = prepared(&pane_three(), &[Some(&answer_with(place))]);
+        assert_eq!(pane.place, Some(PanePlace { row, column }), "{place}");
+    }
+}
+
+#[test]
+fn a_popup_has_no_place_as_it_has_no_pane() {
+    let popup = Environment {
+        tmux: Some("/tmp/tmux-1000/default,1,0".into()),
+        tmux_pane: None,
+        ..Environment::default()
+    };
+    let (calls, pane) = prepared(&popup, &[Some(&answer_with("0|0|on|top"))]);
+    // The other facts are still asked, of tmux's current pane.
+    assert_eq!(calls[0][..2], ["display-message", "-p"]);
+    assert_eq!(pane.client.as_deref(), Some("kitty(0.47.1)"));
+    assert_eq!(pane.place, None);
+}
+
+#[test]
+fn an_answer_without_a_place_gives_none() {
+    for place in [
+        "",
+        "|||",
+        "x|0|on|top",
+        "0|y|on|top",
+        "0|0|maybe|top",
+        "0|0|on|middle",
+        "0|0|on",
+    ] {
+        let (_, pane) = prepared(&pane_three(), &[Some(&answer_with(place))]);
+        assert_eq!(pane.place, None, "{place:?}");
+    }
+    // An older answer, cut short.
+    let (_, pane) = prepared(
+        &pane_three(),
+        &[Some("kitty(0.47.1)|on|1|hyperlinks|xterm-kitty")],
+    );
+    assert_eq!(pane.place, None);
+}
+
+#[test]
+fn the_place_can_be_asked_again_alone() {
+    let calls = RefCell::new(Vec::new());
+    let run = |args: &[&str]| {
+        calls
+            .borrow_mut()
+            .push(args.iter().map(|a| a.to_string()).collect::<Vec<_>>());
+        Some("4|20|on|top".to_owned())
+    };
+    assert_eq!(
+        place(&pane_three(), &run),
+        Some(PanePlace { row: 6, column: 21 })
+    );
+    assert_eq!(
+        calls.into_inner(),
+        [vec!["display-message", "-p", "-t", "%3", PLACE_ASK]]
+    );
+    // Without a pane, a popup, nothing is asked.
+    let popup = Environment {
+        tmux: Some("x".into()),
+        ..Environment::default()
+    };
+    assert_eq!(place(&popup, &|_| panic!("asked")), None);
+    // tmux that fails tells no place.
+    assert_eq!(place(&pane_three(), &|_| None), None);
 }

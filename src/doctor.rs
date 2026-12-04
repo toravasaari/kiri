@@ -700,6 +700,10 @@ fn tmux(pane: &Pane, how: Passthrough) -> String {
         }
         (Some(value), _) => found += &format!(", allow-passthrough {}", code(value)),
     }
+    found += &match pane.place {
+        Some(place) => format!(", pane at row {}, column {}", place.row, place.column),
+        None => ", pane's place unknown (a popup has none)".into(),
+    };
     // Whether images come back matters only where they can pass.
     let passes = pane.turned_on
         || pane
@@ -846,6 +850,28 @@ mod tests {
     /// sixel query; as the detection tests have them.
     const BEHIND_TMUX: &str = "\x1b[1;1R\x1b[1;1R\x1b[1;1R\x1b_Gi=31;OK\x1b\\\
                                \x1bP>|tmux 3.8\x1b\\\x1b[?1;2;4c";
+
+    #[test]
+    fn the_tmux_row_shows_the_panes_place() {
+        use crate::typeset::caps::PanePlace;
+        let pane = Pane {
+            client: Some("kitty(0.47.1)".into()),
+            passthrough: Some("on".into()),
+            place: Some(PanePlace { row: 6, column: 21 }),
+            ..Pane::default()
+        };
+        let text = tmux(&pane, Passthrough::Detect);
+        assert!(text.contains(", pane at row 6, column 21"), "{text}");
+        let popup = Pane {
+            place: None,
+            ..pane
+        };
+        let text = tmux(&popup, Passthrough::Detect);
+        assert!(
+            text.contains("pane's place unknown (a popup has none)"),
+            "{text}"
+        );
+    }
 
     #[test]
     fn sixel_in_tmux_says_the_terminal_tells_no_version_and_no_carrier_is_named() {
