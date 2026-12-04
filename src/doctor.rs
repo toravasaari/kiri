@@ -291,8 +291,8 @@ fn graphics_text(caps: &Capabilities, protocols: &[&str]) -> &'static str {
         (Graphics::Sixel(_), false)
             if caps.carrier.wraps_graphics && caps.carrier.place.is_none() =>
         {
-            "sixel behind tmux, but the pane's place is unknown (a popup, or tmux did not \
-             tell): images show their alt text"
+            "sixel behind tmux, but the pane's place is unknown (a popup, tmux did not \
+             tell, or the passthrough is forced outside tmux): images show their alt text"
         }
         (Graphics::Sixel(_), false) => {
             "sixel, but the size of a cell is unknown: images show their alt text"
