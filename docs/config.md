@@ -510,9 +510,11 @@ in the pager: kiri asks tmux where its pane is on the screen and writes each
 picture in a passthrough at its cell there, after the frame's text. So the
 pager opens for every document behind tmux with sixel, and `-P` prints with
 the pictures' alt text. In a popup, which has no place of its own, and when
-tmux does not tell the place, the pictures stay alt text. A sixel picture
-is erased when tmux redraws the pane, as it does for a window switch, a split
-or a resized pane; Ctrl+L brings the pictures back. With `--passthrough
+tmux does not tell the place, the pictures stay alt text. tmux erases a
+sixel picture when it redraws the pane for copy mode, choose-tree or
+`refresh-client` (and, in tmux 3.8, `display-message` and `set-option`);
+Ctrl+L brings the pictures back. A resize and a window switch (with focus
+events on) redraw by themselves. With `--passthrough
 none`, kiri does not wrap anything. With a tmux built with sixel support kiri
 still wraps, and accepts tmux's own sixel answer; that case is unmeasured on
 a tmux built with sixel.
