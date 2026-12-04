@@ -568,8 +568,8 @@ fn begin_carried(carried: bool, out: &mut impl Write) -> io::Result<()> {
 /// Ends the update, and when `carried`, the one through the passthrough:
 /// after the plain end, the reset of the scroll region makes tmux 3.6 send
 /// the cells it has collected, which the wrapped end would otherwise
-/// overtake. The reset homes tmux's cursor; every frame places its first
-/// cell itself, so nothing depends on where the cursor was.
+/// overtake. The reset homes tmux's cursor, so what follows must not read
+/// it: a frame's cells start with an absolute move or a scroll, which do not.
 fn end_update(carried: bool, out: &mut impl Write) -> io::Result<()> {
     output::end_update(out)?;
     if carried {
