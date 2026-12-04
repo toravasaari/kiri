@@ -260,10 +260,7 @@ pub(super) fn show_given(run: Run, mut given: Vec<Given>) -> Result<(), Failure>
     let paged = terminal && adjusted.paging != Paging::Never;
     // Printed for sure, sixel placed through tmux is not drawn: before
     // reading mode, the images and the warnings read the capabilities.
-    let caps = match paged {
-        true => caps,
-        false => plan::for_printing(caps),
-    };
+    let caps = plan::for_output(paged, caps);
     let opens = plan::opens_surely(adjusted.paging, terminal, &caps);
     // In the pager the files are one stream, which needs their images. They
     // are read now where the pager surely opens, and for a file on its own,

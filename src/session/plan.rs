@@ -190,6 +190,16 @@ pub fn for_placed_sixel(paging: Paging, route: Route, caps: &Capabilities) -> Pa
     }
 }
 
+/// `caps` for a run that is `paged` or prints: printed, it draws no sixel
+/// that would be placed through a carrier ([`for_printing`]). Applied
+/// before anything reads the capabilities.
+pub fn for_output(paged: bool, caps: Capabilities) -> Capabilities {
+    match paged {
+        true => caps,
+        false => for_printing(caps),
+    }
+}
+
 /// What the files on the command line make a run show.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Route {

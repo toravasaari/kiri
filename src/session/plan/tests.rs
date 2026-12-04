@@ -449,10 +449,7 @@ fn the_print_gate_and_the_paging_rule_agree() {
     ] {
         let paged = for_placed_sixel(paging, Route::One, &placed);
         assert_eq!(paged != Paging::Never, pages_for_sure, "{paging:?}");
-        let caps = match paged {
-            Paging::Never => for_printing(placed.clone()),
-            _ => placed.clone(),
-        };
+        let caps = for_output(paged != Paging::Never, placed.clone());
         assert_eq!(caps.draws_images(), pages_for_sure, "{paging:?}");
     }
 }
