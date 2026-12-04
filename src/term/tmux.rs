@@ -90,8 +90,9 @@ pub fn place(env: &Environment, run: Run) -> Option<PanePlace> {
 /// `allow-passthrough`, `focus-events` and whether tmux passes links, and
 /// turns `allow-passthrough` on when it is `off`, as
 /// `kitten icat` does; `on` and `all` stay as they are. The pane is
-/// `TMUX_PANE`, or tmux's current one without it, and for the pane's place
-/// ([`place`]), which it has only with `TMUX_PANE`.
+/// `TMUX_PANE`, or tmux's current one without it, and in the same question
+/// for the pane's place (as [`place`] asks it alone), which it takes only
+/// with `TMUX_PANE`.
 pub fn prepare(env: &Environment, run: Run) -> Pane {
     let pane = env.tmux_pane.as_deref().and_then(|pane| pane.to_str());
     let target: &[&str] = match pane {

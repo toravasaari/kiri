@@ -964,7 +964,8 @@ The limits of sixel, XTSMGRAPHICS, are asked in a second round, only when the
 first answer names sixel in this way or `--mode sixel` forces sixel: kitty and
 Ghostty do not take the queries, and kitty logs a parse error for each, so
 with `--mode sixel` kitty logs them too. The second round ends on another
-device attributes query and waits for it as long as the first.
+device attributes query and waits for it as long as the first. Behind tmux it
+is wrapped in the passthrough, like the first round's graphics query.
 
 Whether an image block, a paragraph of only an image, shows its picture or
 its alt text is chosen from these capabilities by `resolve` in
@@ -981,9 +982,13 @@ mode still choose as before.
 
 Inside tmux, the probe's graphics query goes wrapped in tmux's
 passthrough, and only kitty's answer to it comes from kitty; tmux answers
-the rest itself. Detection first asks tmux, with `tmux display-message`,
-for the terminal outside, the pane's `allow-passthrough` and whether
-tmux passes OSC 8 links on (the `hyperlinks` terminal feature), and turns
+the rest itself. The limits of sixel go through the passthrough too, when
+the terminal outside answered the first round, so they are the terminal's
+and never tmux's own. Detection first asks tmux, with `tmux display-message`,
+for the terminal outside, the pane's `allow-passthrough`, whether
+tmux passes OSC 8 links on (the `hyperlinks` terminal feature) and where the
+pane starts on the client's screen (`Carrier::place`; none in a popup,
+which has no `TMUX_PANE`), and turns
 `allow-passthrough` on when it is `off`, as `kitten icat` does. Links
 are then drawn exactly when tmux passes them, whatever the terminal
 answers: `TERM_PROGRAM` and `VTE_VERSION` inherited from outside tmux say

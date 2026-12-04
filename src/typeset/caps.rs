@@ -249,7 +249,8 @@ pub struct Carrier {
     /// Where the pane kiri runs in starts on the client's screen; `None`
     /// when there is no carrier, or it is not known: tmux was not asked,
     /// kiri runs in a popup, which has no pane of its own, or the answer
-    /// was not understood. The pager renews it when the pane may have moved.
+    /// was not understood. The pager asks again when the pane may have moved
+    /// (`Effect::AskPlace`), and keeps the old place when tmux does not tell.
     pub place: Option<PanePlace>,
 }
 

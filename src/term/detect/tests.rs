@@ -368,7 +368,11 @@ fn the_carrier_has_the_panes_place_only_with_a_pane() {
     assert!(found.caps.carrier.wraps_graphics);
     assert_eq!(found.caps.carrier.place, None);
     // `--passthrough tmux` does not ask, so there is no place.
-    let (_, _, found) = detect_with_tmux(Mode::Auto, &popup, Passthrough::Tmux, true, answers);
+    let pane = Environment {
+        tmux_pane: Some("%3".into()),
+        ..popup
+    };
+    let (_, _, found) = detect_with_tmux(Mode::Auto, &pane, Passthrough::Tmux, true, answers);
     assert_eq!(found.caps.carrier.place, None);
 }
 

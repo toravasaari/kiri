@@ -175,14 +175,18 @@ impl Recorded {
     }
 
     /// What tmux says of its client, as `prepare` asks: `client_termtype|
-    /// allow-passthrough|focus-events|client_termfeatures|client_termname`,
-    /// when the terminal is behind tmux. The features list no hyperlinks.
+    /// allow-passthrough|focus-events|client_termfeatures|client_termname|
+    /// pane_top|pane_left|status|status-position`, when the terminal is
+    /// behind tmux. The features list no hyperlinks. The pane is at the top
+    /// left of a window with its status line at the bottom.
     fn tmux_pane(self) -> Option<&'static str> {
         match self {
             Recorded::TmuxKitty => {
-                Some("kitty(0.47.1)|on|1|bpaste,clipboard,focus,title|xterm-kitty")
+                Some("kitty(0.47.1)|on|1|bpaste,clipboard,focus,title|xterm-kitty|0|0|on|bottom")
             }
-            Recorded::TmuxFootSixel => Some("foot|on|1|bpaste,clipboard,focus,title|foot"),
+            Recorded::TmuxFootSixel => {
+                Some("foot|on|1|bpaste,clipboard,focus,title|foot|0|0|on|bottom")
+            }
             _ => None,
         }
     }
@@ -372,7 +376,7 @@ const LATER_ROUND_WAIT: Duration = Duration::from_millis(300);
 /// other side reads until the queries end with `last`, then writes what
 /// `answer` returns for them, each part after its wait. `answer` returns
 /// the answers by round: a probe may send a second round of queries, ended
-/// by the device attributes `\x1b[c`, when the answers to the first list
+/// ended like the first, by `last`, when the answers to the first list
 /// sixel, and each round after the first is read to that end. Returns the
 /// queries the terminal saw and what `probe` returned. The terminal waits
 /// for the queries of the first round for [`FIRST_ROUND_WAIT`] and for a

@@ -227,6 +227,9 @@ fn an_answer_without_a_place_gives_none() {
         "0|0|maybe|top",
         "0|0|on|middle",
         "0|0|on",
+        // Status lines are 1 (`on`) or 2 to 5.
+        "0|0|1|top",
+        "0|0|6|top",
     ] {
         let (_, pane) = prepared(&pane_three(), &[Some(&answer_with(place))]);
         assert_eq!(pane.place, None, "{place:?}");
