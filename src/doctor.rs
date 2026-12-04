@@ -277,6 +277,10 @@ fn graphics_text(caps: &Capabilities, protocols: &[&str]) -> &'static str {
     let also_kitty = protocols.contains(&"kitty");
     match (&caps.graphics, caps.draws_images()) {
         (Graphics::None, _) => "no",
+        (Graphics::Sixel(_), true) if caps.carrier.wraps_graphics => {
+            "yes, sixel, drawn through tmux, in the pager: every image row is drawn as a slice \
+             one cell high, at the pane's place"
+        }
         (Graphics::Sixel(_), true) if also_kitty => {
             "yes, sixel: every image row is drawn as a slice one cell high; the terminal also \
              has kitty's graphics protocol, but without Unicode placeholders"
@@ -284,8 +288,11 @@ fn graphics_text(caps: &Capabilities, protocols: &[&str]) -> &'static str {
         (Graphics::Sixel(_), true) => {
             "yes, sixel: every image row is drawn as a slice one cell high"
         }
-        (Graphics::Sixel(_), false) if caps.carrier.wraps_graphics => {
-            "sixel, which kiri does not draw behind tmux: images show their alt text"
+        (Graphics::Sixel(_), false)
+            if caps.carrier.wraps_graphics && caps.carrier.place.is_none() =>
+        {
+            "sixel behind tmux, but the pane's place is unknown (a popup, or tmux did not \
+             tell): images show their alt text"
         }
         (Graphics::Sixel(_), false) => {
             "sixel, but the size of a cell is unknown: images show their alt text"
@@ -873,33 +880,47 @@ mod tests {
         assert!(text.contains("pane's place unknown"), "{text}");
     }
 
-    #[test]
-    fn sixel_in_tmux_says_the_terminal_tells_no_version_and_no_carrier_is_named() {
+    /// The Graphics and Carrier rows of `--mode sixel` inside tmux, in a pane
+    /// when `pane`, and in a popup, which has no `TMUX_PANE`, otherwise.
+    fn sixel_in_tmux_report(pane: bool) -> String {
         use crate::config::{Options, choose};
+        use crate::term::WindowSize;
         // The detection runs as the pager runs it: inside tmux, with
-        // `--mode sixel`, which makes no pane. tmux's name is the carrier's
-        // and the terminal's answer has none, so the report shows neither.
+        // `--mode sixel`, which finds the pane as the other modes do.
         let env = Environment {
             tmux: Some("/tmp/tmux-1000/default,1,0".into()),
-            tmux_pane: Some("%3".into()),
+            tmux_pane: pane.then(|| "%3".into()),
             ..Environment::default()
         };
         let run = |args: &[&str]| {
             let display = args[0] == "display-message";
-            Some(if display { "kitty(0.47.1)|on" } else { "" }.to_owned())
+            Some(
+                if display {
+                    "kitty(0.47.1)|on|1||xterm-kitty|0|0|off|top"
+                } else {
+                    ""
+                }
+                .to_owned(),
+            )
+        };
+        let window = WindowSize {
+            columns: 100,
+            rows: 30,
+            width: 1204,
+            height: 694,
         };
         let found = crate::term::detect(
             Mode::Sixel,
             None,
             &env,
             Passthrough::Detect,
-            None,
+            Some(window),
             true,
             |_, _| Some(BEHIND_TMUX.as_bytes().to_vec()),
             &run,
         );
         let choices = choose(&Options::default(), &env, &Default::default());
-        let facts = Facts {
+        report(&Facts {
             env: &env,
             detection: &found,
             choices: &choices,
@@ -907,12 +928,28 @@ mod tests {
             config_error: None,
             theme_error: None,
             output: Output::Rendered,
-        };
-        let text = report(&facts);
+        })
+    }
+
+    #[test]
+    fn sixel_in_a_tmux_pane_says_it_is_drawn_through_tmux_in_the_pager() {
+        let text = sixel_in_tmux_report(true);
         assert!(
-            text.contains("| Graphics protocol | sixel, the terminal tells no version |"),
+            text.contains("| Graphics | yes, sixel, drawn through tmux, in the pager"),
             "{text}"
         );
-        assert!(text.contains("| Carrier | none |"), "{text}");
+        assert!(
+            text.contains("| Graphics protocol | sixel, from `kitty(0.47.1)` |"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn sixel_in_a_tmux_popup_says_the_panes_place_is_unknown() {
+        let text = sixel_in_tmux_report(false);
+        assert!(
+            text.contains("| Graphics | sixel behind tmux, but the pane's place is unknown"),
+            "{text}"
+        );
     }
 }
