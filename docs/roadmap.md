@@ -1084,9 +1084,10 @@ the terminals it is tested in.
   redraw.
 - `--doctor` lists the image protocols probed (done) and the sixel limits.
 - Not drawn on sixel yet: loading bands (B23).
+- Animation playback on sixel (done).
 - Still open: `--doctor`'s "Plays animations" row for a terminal that draws
   sixel and also has kitty graphics without placeholders (as WezTerm may),
-  animation playback on sixel, sixel behind tmux (under 5.2), the
+  sixel behind tmux (under 5.2), the
   terminal's own scrolling in xterm (G7.4), and measuring other terminals. The
   32-bit image id, so that the slice and picture caches rarely collide, is
   done.
@@ -2316,6 +2317,12 @@ before the adapter groundwork.
 In xterm, in text mode (`--no-reading`), Tab does not select a link. Not
 known whether it is kiri or how xterm was started; not seen to come from
 the sixel animation work.
+
+#### B50 Text mode: an animation in a line of text plays the picture above it too
+
+In text mode (`--no-reading`), the beach ball in a line of text of
+`examples/S06a-images.md` plays when started, and the picture above it plays
+with it.
 
 ### Upstream bugs
 

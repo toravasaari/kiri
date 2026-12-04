@@ -74,10 +74,9 @@ picture. Printed, with `-P`, an animation shows its first frame.
 Muybridge's race horse, 15 frames of a tenth of a second, gallops for a
 second and a half and stands in its last pose. In reading mode the picture
 that plays is drawn over the page. Ghostty inside tmux shows the first
-frame. A sixel terminal such as foot plays the horse too, kiri drawing
-each frame again, xterm too. The horse changes pose
-every tenth of a second, and the
-pill shows the time running to 1.5 s. There kiri does not wait for all 15
+frame. A sixel terminal such as foot or xterm plays the horse too, kiri
+drawing each frame again. The horse changes pose every tenth of a second,
+and the pill shows the time running to 1.5 s. There kiri does not wait for all 15
 frames: the horse starts as soon as the first is built, and a frame not built
 when it is due holds the pose before it, so on a slow machine or a very long
 animation the horse may stand a moment on one pose and then jump ahead; the
@@ -111,6 +110,8 @@ word per cell, so the cells cannot wrap.
 | ThIsHeAdErIsSoLoNgBeCaUsEiTiSaPaRtOfThEpArAgRaPhBeFoReItWrItTeNwItHoUtSpAcEsSoThAtThEtAbLeCaNnOtWrApAnDhAsToScRoLlSiDeWaYs | ScRoLlThEtAbLeSiDeWaYsWiThThEaRrOwKeYsToSeEtHeCeLlWiThThEpUzZlEpIeCeAnDtHeWoRdBeSiDeIt |
 |---|---|
 | ![Jiggy in a cell](../tests/fixtures/images/jiggy.gif) | and a word beside it |
+
+The beach ball ![Beach ball in a line](../tests/fixtures/images/beachball-apng.png) sits in a line of text; in reading mode it shows its first frame and does not play, and with `--no-reading` it should play.
 
 ## Scaling
 
