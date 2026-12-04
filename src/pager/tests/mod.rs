@@ -175,8 +175,7 @@ impl Fake {
     /// The frames drawn, as text.
     fn frames(&self) -> Vec<String> {
         let out = String::from_utf8(self.out.clone()).unwrap();
-        out.split("\x1b[?2026h")
-            .skip(1)
+        (crate::frontend::sim::frames_in(&out).into_iter())
             .map(str::to_owned)
             .collect()
     }

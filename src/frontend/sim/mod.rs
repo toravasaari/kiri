@@ -61,7 +61,7 @@ mod world;
 #[cfg(test)]
 pub(crate) use platform::Raise;
 #[cfg(test)]
-pub(crate) use ran::{Ran, plain};
+pub(crate) use ran::{Ran, frames_in, plain};
 #[cfg(test)]
 pub(crate) use script::Sim;
 #[cfg(test)]

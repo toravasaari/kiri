@@ -83,7 +83,7 @@ impl Ran {
     /// The frames drawn, each from the start of its synchronized update to
     /// the next one, as text with its escape sequences.
     pub(crate) fn frames(&self) -> Vec<&str> {
-        self.out.split("\x1b[?2026h").skip(1).collect()
+        frames_in(&self.out)
     }
 
     /// The screen each frame showed, as the scene meant it: text with an
@@ -109,6 +109,22 @@ impl Ran {
     pub(crate) fn texts(&self) -> Vec<String> {
         self.frames().into_iter().map(plain).collect()
     }
+}
+
+/// The frames in `out`, each from the start of its synchronized update to
+/// the next one. Behind tmux before 3.7 a frame also opens an update
+/// through tmux's passthrough, where the opening's ESC is doubled: that one
+/// starts no frame.
+pub(crate) fn frames_in(out: &str) -> Vec<&str> {
+    const OPEN: &str = "\x1b[?2026h";
+    let starts: Vec<usize> = (out.match_indices(OPEN))
+        .map(|(at, _)| at)
+        .filter(|&at| !out[..at].ends_with('\x1b'))
+        .collect();
+    let ends = starts.iter().skip(1).copied().chain([out.len()]);
+    (starts.iter().zip(ends))
+        .map(|(&start, end)| &out[start + OPEN.len()..end])
+        .collect()
 }
 
 /// `text` without its escape sequences: a CSI sequence ends at its final
