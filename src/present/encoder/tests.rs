@@ -2131,6 +2131,35 @@ mod parts_on_screen {
         format!("{}![a](a.gif)\n", "Line of text here.\n\n".repeat(14))
     }
 
+    #[test]
+    fn a_part_of_a_page_has_the_signal_where_the_playing_picture_lies_on_it() {
+        let text = "Line of text here.\n\n".repeat(40);
+        let page = Page::of(&format!("{text}![a](a.gif)\n"), (10, 20), 100);
+        let caps = Capabilities {
+            playback: Playback::Redraw,
+            ..page.caps.clone()
+        };
+        let mut encoder = Encoder::with(Sending::default(), &caps);
+        for placement in &page.placements {
+            encoder.page(&placement.key, &page.parts, None);
+        }
+        encoder.show_marks(page.marks(Some(0)));
+        let picture = page.pictures()[0].key.clone();
+        encoder.show_frames(HashMap::from([(picture.clone(), 1)]));
+        let mut out = Vec::new();
+        let mut seen = Vec::new();
+        for placement in &page.placements {
+            let lies = encoder.rect_of(placement, &picture, &page.images).is_some();
+            encoder
+                .part_id(placement, &page.images, &caps, &mut out)
+                .unwrap();
+            assert_eq!(encoder.take_redrew(), lies, "{:?}", placement.key);
+            seen.push(lies);
+        }
+        assert!(seen.contains(&true), "a part with the picture: {seen:?}");
+        assert!(seen.contains(&false), "a part without it: {seen:?}");
+    }
+
     /// Whether `region` of `image` (left, top, width, height) has a
     /// pixel that is nearly white, a play button's triangle.
     fn white_in(image: &RgbaImage, (x, y, width, height): (i64, i64, u32, u32)) -> bool {
