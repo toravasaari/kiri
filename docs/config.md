@@ -665,9 +665,9 @@ in a dark disc then, turning eight steps a second, for half a second at least
 plays when the frames are ready. Where kiri draws the frames itself (Ghostty,
 and a sixel terminal such as foot) it plays as soon as the first frame is
 built, and a frame that is not built when it is due shows the one before it
-until it comes. xterm with sixel shows the first frame only: it keeps 16 sixel
-pictures when it draws its window again, and a playing animation would push
-the page's pictures out of them.
+until it comes. xterm with sixel shows the first frame only: after a playing
+animation and a redraw of its window the page's pictures were gone, probably
+because it keeps only 16 sixel pictures (nobody counted).
 One animation plays at a time, so starting one stops the one that plays or
 waits, and a stopped animation is back on its first frame. A picture in a link
 follows the link on a click and on Enter, and `p` starts it.

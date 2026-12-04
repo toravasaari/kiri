@@ -1061,8 +1061,8 @@ Sixel's live under `src/present/sixel/` and tmux's passthrough in
 `src/present/tmux.rs`; `tests/it/guard_sequences.rs` keeps each protocol's
 in its place. `src/term/probe.rs` sends kitty's queries along with the
 generic queries it spells out itself, except the cursor position's, whose
-query it takes from `src/present/answers.rs`. OSC 8 hyperlinks, SGR attributes, underline styles and cursor
-movement are general terminal features that `src/present/output.rs` writes
+query it takes from `src/present/answers.rs`. OSC 8 hyperlinks, SGR
+attributes, underline styles and cursor movement are general terminal features that `src/present/output.rs` writes
 itself; for scaled text it calls `src/present/kitty/text.rs`, and for images
 `src/present/encoder.rs`, which sends and deletes them (with the ledger in
 `src/present/ledger.rs` of what the terminal holds). Both reach kitty

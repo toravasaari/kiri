@@ -716,8 +716,9 @@ impl Animator {
     }
 
     /// Stops the animation that plays or waits, unless it is `except`: the
-    /// command that puts one that plays back on its first frame, or the
-    /// cancelling of the build of one that waits.
+    /// command that puts one that plays back on its first frame, and the
+    /// cancelling of its build, for one that waits and for one that kiri
+    /// draws whose frames are still being built.
     fn stop_commands(&mut self, except: Option<&ImageKey>) -> Vec<Command> {
         let active = (self.order.iter())
             .find(|key| {
