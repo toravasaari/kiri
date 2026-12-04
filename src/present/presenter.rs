@@ -797,3 +797,6 @@ mod tests;
 
 #[cfg(test)]
 mod area_tests;
+
+#[cfg(test)]
+mod sixel_tests;
