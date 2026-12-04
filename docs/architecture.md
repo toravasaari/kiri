@@ -880,21 +880,23 @@ run. It is a pair of halves:
   (`src/session/step.rs`), and the presenter reads `draws_by_row`.
 
 Facts that depend on a terminal's name and version, or a carrier's name, are
-rules in the table `src/typeset/facts.rs`, and `profile` asks the table. It
-has a few rules of its own: text sizing is off behind tmux, the links come
-from tmux's answer once tmux was asked, and the playback is set to none where
-no image is drawn. For sixel, `playback()` has one rule: kiri redraws the
-frames (`Playback::Redraw`) unless a carrier wraps graphics, as tmux does. Each row says why it holds and
-whether it was measured. A fact about tmux alone is matched by tmux's name,
-and `tmux 3.8a` counts as 3.8. For example, Ghostty shows only the first frame
-of an animation, and the table says tmux drops the frames that kiri would
-redraw, so Ghostty behind tmux plays nothing, while kitty behind tmux plays its
-own (`Playback::Terminal`). That tmux row is not measured for every tmux: a
-Ghostty test found tmux 3.8 clean and tmux 3.6 half-drawn, so the row stands
-for every tmux until a plan changes it.
-`FirstFrameOnly` names Ghostty and `DropsRedrawnFrames` names tmux.
-Outside tmux, Ghostty's frames are redrawn by kiri in the pager
-(`Playback::Redraw`), and so are a sixel terminal's.
+rules in the table `src/typeset/facts.rs`, and `profile` asks the table. The
+table is the one place that says which terminal and which carrier a fact
+holds for; `playback()` in `term/detect.rs` reads it and decides the rest.
+A fact about tmux alone is matched by tmux's name, and `tmux 3.8a` counts as
+3.8. Each row says why it holds and whether it was measured.
+
+`playback()` decides who plays an animated image. Where no image is drawn it
+is `None`. A sixel terminal gets each frame from kiri (`Playback::Redraw`)
+unless a carrier wraps graphics, as tmux does, and then none. A kitty
+terminal plays its own (`Playback::Terminal`). A terminal that shows only the
+first frame, which the table names as Ghostty, gets each frame from kiri
+(`Playback::Redraw`), behind tmux too: a frame that redraws a picture's
+cells is also bracketed through tmux's passthrough, unless the table says
+the carrier buffers the update itself (`BuffersSynchronizedOutput`, which
+holds for tmux from 3.7 on; the presenter above says how). The 3.8 row is
+measured, the 3.7 one is not, and the table's `why` says so.
+
 The field is `None` wherever no image is drawn, and `profile` sets it so.
 
 **The carrier** is what sits between kiri and the terminal, a `Carrier` in
