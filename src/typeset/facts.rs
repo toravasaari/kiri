@@ -13,12 +13,11 @@
 //!
 //! The facts are: Unicode placeholders by version, a placeholder's position
 //! taken from its left, an animation shown as its first frame, the screen
-//! scrolling right, an image under cells shown late, tmux answering first,
-//! tmux buffering an application's synchronized update itself, and tmux not
-//! counted on to pass the frames of an animation kiri redraws.
+//! scrolling right, an image under cells shown late, tmux answering first, and
+//! tmux buffering an application's synchronized update itself.
 //! Callers ask `holds(fact, name)` with the name from the version answer; a
-//! fact about a carrier, such as tmux, is asked of the carrier's name with
-//! `holds_behind`.
+//! fact about a carrier, such as tmux, is asked of the carrier's name the same
+//! way, as the carrier is one of the terminals the table names.
 
 /// A thing kiri knows about some terminals.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -44,10 +43,6 @@ pub enum Fact {
     /// The carrier buffers an application's synchronized update itself, so
     /// kiri need not send its own bracket through the carrier.
     BuffersSynchronizedOutput,
-    /// The carrier is not counted on to pass every frame of an animation
-    /// that kiri redraws one image at a time, so kiri sends that animation's
-    /// first frame only.
-    DropsRedrawnFrames,
 }
 
 /// The terminals a fact holds for, as the start of the name they give.
@@ -185,15 +180,6 @@ const TABLE: &[Entry] = &[
               the passthrough and was clean, 3.7 was not measured, so this row moves \
               if 3.7 turns out to differ.",
     },
-    Entry {
-        fact: Fact::DropsRedrawnFrames,
-        terminals: &[Named::any("tmux")],
-        why: "Not measured when the rule was made: sending every frame of an animation \
-              through tmux's passthrough gives it more to drop. A measurement since, of \
-              Ghostty 1.4.0 with a 15-frame GIF, played cleanly in tmux 3.8 and with \
-              half-drawn pictures in tmux 3.6, so the fact may come to hold for tmux before \
-              3.8 only; until a feature plan changes it, it holds for every tmux.",
-    },
 ];
 
 fn entry(fact: Fact) -> &'static Entry {
@@ -209,14 +195,6 @@ fn entry(fact: Fact) -> &'static Entry {
 /// is not in the table.
 pub fn holds(fact: Fact, terminal: Option<&str>) -> bool {
     terminal.is_some_and(|name| entry(fact).terminals.iter().any(|named| named.names(name)))
-}
-
-/// Whether `fact` holds for the carrier that names itself `carrier` in its
-/// answer to the version query. A carrier that gave no name, `None`, is
-/// taken to have it: tmux is the only carrier kiri knows, and it need not
-/// answer. The caller asks only when there is a carrier.
-pub fn holds_behind(fact: Fact, carrier: Option<&str>) -> bool {
-    carrier.is_none_or(|name| entry(fact).terminals.iter().any(|named| named.names(name)))
 }
 
 /// Why `fact` holds for the terminals it does, in a sentence.
@@ -259,7 +237,6 @@ mod tests {
             ShowsLateUnderCells,
             AnswersBeforeTheTerminalOutside,
             BuffersSynchronizedOutput,
-            DropsRedrawnFrames,
         ] {
             assert_eq!(
                 TABLE.iter().filter(|e| e.fact == fact).count(),
@@ -268,7 +245,7 @@ mod tests {
             );
             assert!(why(fact).ends_with('.'), "{fact:?}");
         }
-        assert_eq!(TABLE.len(), 9);
+        assert_eq!(TABLE.len(), 8);
     }
 
     #[test]
@@ -311,8 +288,7 @@ mod tests {
             facts(Some(&tmux)),
             [
                 Fact::AnswersBeforeTheTerminalOutside,
-                Fact::BuffersSynchronizedOutput,
-                Fact::DropsRedrawnFrames
+                Fact::BuffersSynchronizedOutput
             ]
         );
     }
@@ -410,14 +386,5 @@ mod tests {
         ] {
             assert_eq!(from_3_8.names(name), held, "{name}");
         }
-    }
-
-    #[test]
-    fn a_carrier_that_names_nothing_is_taken_to_have_the_fact() {
-        let drops = |name| holds_behind(Fact::DropsRedrawnFrames, name);
-        assert!(drops(Some("tmux 3.8")));
-        assert!(drops(Some("tmux next-3.8")));
-        assert!(drops(None));
-        assert!(!drops(Some("zellij 0.40")));
     }
 }

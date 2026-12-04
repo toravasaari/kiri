@@ -168,9 +168,9 @@ pub struct Capabilities {
     pub graphics: Graphics,
     /// Who plays an animated image, whatever the protocol: kitty does
     /// itself, from the versions kiri shows images in; Ghostty shows the
-    /// first frame, so kiri sends it the frames one after the other; kiri
-    /// does not count on either behind tmux; on sixel it redraws each frame
-    /// too, except behind a carrier that wraps graphics. The one
+    /// first frame, so kiri sends it the frames one after the other, behind
+    /// tmux too; on sixel it redraws each frame too, except behind a carrier
+    /// that wraps graphics. The one
     /// home of the answer, which layout, loads and the encoder all read:
     /// `term::detect::profile` sets it from the table of facts, and to
     /// `None` where no image is drawn. Capabilities built by hand must keep
