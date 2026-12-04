@@ -253,6 +253,62 @@ fn printed_behind_tmux_sixel_is_alt_text_and_reading_mode_is_off() {
 }
 
 #[test]
+fn auto_pages_a_short_document_behind_tmux_with_sixel() {
+    use crate::session::settings::Paging;
+    let ran = behind_tmux(Paging::Auto);
+    assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
+    assert!(!ran.frames().is_empty(), "paged: {:?}", ran.out);
+    assert!(ran.out.contains("\x1b\x1bP0;1;0q"), "{:?}", ran.out);
+    // The same run, as `auto` prints it where the pager is not wanted,
+    // `-P`, has alt text; the two agree on what is drawn.
+    let printed = behind_tmux(Paging::Never);
+    assert!(printed.frames().is_empty(), "{:?}", printed.out);
+}
+
+#[test]
+fn auto_pages_files_behind_tmux_with_sixel_several_and_an_image_alone() {
+    use crate::session::settings::Paging;
+    let paged = |files: &[&str]| {
+        let ran = Sim::new(40, 12)
+            .caps(sixel_behind_tmux(40))
+            .file("a.md", "# A\n\nText.\n")
+            .file("b.md", "# B\n\nText.\n")
+            .file(
+                "a.svg",
+                "<svg xmlns='http://www.w3.org/2000/svg' width='20' height='20'/>",
+            )
+            .reading_by_default()
+            .settings(|settings| {
+                settings.paging = Paging::Auto;
+                settings.initial_load = crate::session::settings::InitialLoad::Background;
+            })
+            .keys(1000, "q")
+            .kiri(files)
+            .quiet();
+        !ran.frames().is_empty()
+    };
+    assert!(paged(&["a.md", "b.md"]));
+    assert!(paged(&["a.svg"]));
+}
+
+#[test]
+fn auto_prints_a_short_document_behind_tmux_with_kitty_and_outside_tmux() {
+    use crate::session::settings::Paging;
+    for caps in [Capabilities::kitty(40), Capabilities::sixel(40)] {
+        let ran = Sim::new(40, 12)
+            .caps(caps)
+            .file("doc.md", "Some text.\n")
+            .settings(|settings| {
+                settings.paging = Paging::Auto;
+                settings.reading = false;
+            })
+            .kiri(&["doc.md"])
+            .quiet();
+        assert!(ran.frames().is_empty(), "{:?}", ran.out);
+    }
+}
+
+#[test]
 fn a_recorded_terminal_on_a_pipe_gets_plain_text() {
     use crate::term::testing::Recorded;
     let ran = Sim::new(40, 12)

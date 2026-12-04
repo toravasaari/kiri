@@ -178,6 +178,18 @@ pub fn for_follow(paging: Paging, follow: Follow, reloadable: bool) -> Paging {
     }
 }
 
+/// `paging` for a run behind a carrier that places sixel pictures
+/// ([`Capabilities::sixel_through_carrier`]): `auto` pages every document,
+/// however short, as printed rows have nowhere to put the pictures (see
+/// [`for_printing`]). Standard input keeps its rule, paged only with
+/// `always`; `never` still prints.
+pub fn for_placed_sixel(paging: Paging, route: Route, caps: &Capabilities) -> Paging {
+    match paging {
+        Paging::Auto if route != Route::Stdin && caps.sixel_through_carrier() => Paging::Always,
+        _ => paging,
+    }
+}
+
 /// What the files on the command line make a run show.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Route {

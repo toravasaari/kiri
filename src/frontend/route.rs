@@ -152,6 +152,12 @@ pub(super) fn show_resolved(
     let context = Context::new(platform, asked.follow, reading_named, &settings, adjusted);
     let (caps, sending) = platform.capabilities(context.mode, context.width, settings.passthrough);
     let caps = plan::on_page(caps, settings.paper);
+    // The capabilities exist only now: sixel placed through tmux needs the
+    // pager, so `auto` pages here, before `opens` is computed.
+    let adjusted = Adjusted {
+        paging: plan::for_placed_sixel(adjusted.paging, files.route, &caps),
+        ..adjusted
+    };
     let opens = plan::opens_surely(adjusted.paging, platform.stdout_is_terminal(), &caps);
     if plan::tells_warnings(&files, opens) {
         for warning in &warnings {

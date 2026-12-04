@@ -382,3 +382,77 @@ fn a_file_or_standard_input_is_alone_and_several_files_are_not() {
     assert!(Route::Stdin.is_alone());
     assert!(!Route::Several.is_alone());
 }
+
+#[test]
+fn auto_pages_every_route_but_standard_input_behind_tmux_with_sixel() {
+    let placed = sixel_behind_tmux(true);
+    for route in [Route::One, Route::Several] {
+        assert_eq!(
+            for_placed_sixel(Paging::Auto, route, &placed),
+            Paging::Always,
+            "{route:?}"
+        );
+    }
+    // Standard input keeps `only_always`, which `auto` makes never.
+    assert_eq!(
+        for_placed_sixel(Paging::Auto, Route::Stdin, &placed),
+        Paging::Auto
+    );
+    assert_eq!(
+        only_always(for_placed_sixel(Paging::Auto, Route::Stdin, &placed)),
+        Paging::Never
+    );
+}
+
+#[test]
+fn auto_pages_as_before_where_sixel_is_not_placed_through_tmux() {
+    use crate::typeset::caps::{Carrier, PanePlace};
+    let kitty = Capabilities {
+        carrier: Carrier {
+            place: Some(PanePlace { row: 1, column: 1 }),
+            ..Carrier::tmux()
+        },
+        ..Capabilities::kitty(80)
+    };
+    for caps in [
+        Capabilities::sixel(80),
+        sixel_behind_tmux(false),
+        kitty,
+        Capabilities::kitty(80),
+    ] {
+        assert_eq!(
+            for_placed_sixel(Paging::Auto, Route::One, &caps),
+            Paging::Auto
+        );
+    }
+}
+
+#[test]
+fn never_and_always_stay_as_they_are_behind_tmux_with_sixel() {
+    let placed = sixel_behind_tmux(true);
+    for route in [Route::One, Route::Several, Route::Stdin] {
+        for paging in [Paging::Never, Paging::Always] {
+            assert_eq!(for_placed_sixel(paging, route, &placed), paging);
+        }
+    }
+}
+
+#[test]
+fn the_print_gate_and_the_paging_rule_agree() {
+    // Wherever the rule pages, printing would draw no sixel; so a run that
+    // pages always draws it, and one that prints never has it to draw.
+    let placed = sixel_behind_tmux(true);
+    for (paging, pages_for_sure) in [
+        (Paging::Auto, true),
+        (Paging::Always, true),
+        (Paging::Never, false),
+    ] {
+        let paged = for_placed_sixel(paging, Route::One, &placed);
+        assert_eq!(paged != Paging::Never, pages_for_sure, "{paging:?}");
+        let caps = match paged {
+            Paging::Never => for_printing(placed.clone()),
+            _ => placed.clone(),
+        };
+        assert_eq!(caps.draws_images(), pages_for_sure, "{paging:?}");
+    }
+}
