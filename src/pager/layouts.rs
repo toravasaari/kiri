@@ -132,7 +132,10 @@ fn lays_out_alike(kept: &Capabilities, now: &Capabilities) -> bool {
     };
     match kept.carrier.place == now.carrier.place {
         true => kept == now,
-        false => placed(kept) == placed(now),
+        false => {
+            kept.carrier.place.is_some() == now.carrier.place.is_some()
+                && placed(kept) == placed(now)
+        }
     }
 }
 
@@ -931,10 +934,29 @@ mod tests {
         assert_eq!(aside.caps.carrier.place, before.caps.carrier.place);
         let kept = &layouts.kept[&Sheet::Base];
         assert!(lays_out_alike(&kept.caps, &after.caps));
-        // Anything else in the carrier is a change.
+        // Anything else in the carrier is a change, and so is a place that
+        // comes or goes, which decides whether sixel is drawn.
         let mut unwrapped = after.caps.clone();
         unwrapped.carrier.wraps_graphics = false;
         assert!(!lays_out_alike(&kept.caps, &unwrapped));
+        let mut unplaced = after.caps.clone();
+        unplaced.carrier.place = None;
+        assert!(!lays_out_alike(&kept.caps, &unplaced));
+    }
+
+    #[test]
+    fn the_document_laid_out_before_the_pane_moved_is_the_one_shown_after() {
+        let (before, after) = (placed(1), placed(5));
+        let (one, two) = (
+            crate::typeset::parse::parse("One.\n"),
+            crate::typeset::parse::parse("Two.\n\nThree.\n"),
+        );
+        let laid = driver::laid_measured(Content::Document(&one), 0, &before);
+        let mut layouts = Layouts::starting(Some(laid), &before.caps);
+        // Kept, the layout is taken whatever the content says now: the
+        // lines of the first document come back.
+        let shown = layouts.laid(Sheet::Base, Content::Document(&two), 0, &after, (10, &None));
+        assert_eq!(shown.len(), 1);
     }
 
     #[test]
