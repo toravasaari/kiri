@@ -121,6 +121,21 @@ pub(super) struct Layouts {
     panels: HashMap<Sheet, Aside>,
 }
 
+/// Whether a layout made for `kept` is good for `now`: the same caps, but
+/// for the place of tmux's pane, which no layout reads and which the pager
+/// asks again whenever the pane may have moved (`Effect::AskPlace`).
+fn lays_out_alike(kept: &Capabilities, now: &Capabilities) -> bool {
+    let placed = |caps: &Capabilities| {
+        let mut caps = caps.clone();
+        caps.carrier.place = None;
+        caps
+    };
+    match kept.carrier.place == now.carrier.place {
+        true => kept == now,
+        false => placed(kept) == placed(now),
+    }
+}
+
 impl Layouts {
     /// The layouts at the start: the document laid out beforehand for
     /// `caps`, if it was.
@@ -146,7 +161,7 @@ impl Layouts {
     ) -> Laid {
         let top = place.as_ref().map_or(0, View::top);
         let mut laid = match self.kept.remove(&sheet) {
-            Some(kept) if kept.caps == inputs.caps => match kept.keeps {
+            Some(kept) if lays_out_alike(&kept.caps, &inputs.caps) => match kept.keeps {
                 Keeps::Same => Some(kept.laid),
                 // A document that grew at its end is laid out on from the
                 // last stretch it had, with the inputs it was made with.
@@ -250,7 +265,9 @@ impl Layouts {
         self.kept.retain(|sheet, _| listed.contains(sheet));
         self.panels.retain(|sheet, _| listed.contains(sheet));
         for sheet in listed {
-            if (self.panels.get(&sheet)).is_some_and(|aside| aside.caps == inputs.caps) {
+            if (self.panels.get(&sheet))
+                .is_some_and(|aside| lays_out_alike(&aside.caps, &inputs.caps))
+            {
                 continue;
             }
             // Fitted to the window: `--width` sets the text column, and the
@@ -885,6 +902,39 @@ mod tests {
         assert!(layouts.kept.contains_key(&Sheet::Base));
         layouts.ready([Sheet::Base].into_iter(), &mut views(), &inputs);
         assert!(layouts.kept.contains_key(&Sheet::Base));
+    }
+
+    /// [`kitty`] behind tmux, in a pane at `row` of the client's screen.
+    fn placed(row: u16) -> Inputs {
+        use crate::typeset::caps::{Carrier, PanePlace};
+        let mut inputs = kitty(80);
+        inputs.caps.carrier = Carrier {
+            place: Some(PanePlace { row, column: 1 }),
+            ..Carrier::tmux()
+        };
+        inputs
+    }
+
+    #[test]
+    fn a_pane_that_moved_keeps_its_layouts() {
+        // No layout reads where the pane is, which the pager asks again
+        // whenever the pane may have moved.
+        let (before, after) = (placed(1), placed(5));
+        let mut layouts = Layouts::starting(Some(Laid::default()), &before.caps);
+        layouts.ready(
+            [Sheet::Base, Sheet::Help].into_iter(),
+            &mut views(),
+            &before,
+        );
+        layouts.ready([Sheet::Base, Sheet::Help].into_iter(), &mut views(), &after);
+        let aside = &layouts.panels[&Sheet::Help];
+        assert_eq!(aside.caps.carrier.place, before.caps.carrier.place);
+        let kept = &layouts.kept[&Sheet::Base];
+        assert!(lays_out_alike(&kept.caps, &after.caps));
+        // Anything else in the carrier is a change.
+        let mut unwrapped = after.caps.clone();
+        unwrapped.carrier.wraps_graphics = false;
+        assert!(!lays_out_alike(&kept.caps, &unwrapped));
     }
 
     #[test]
