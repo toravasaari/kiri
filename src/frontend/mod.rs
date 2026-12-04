@@ -100,6 +100,9 @@ pub trait Platform {
     ) -> (Capabilities, Sending);
     /// The window's size, as standard output's terminal tells it.
     fn window(&self) -> Option<WindowSize>;
+    /// Where kiri's tmux pane starts on the client's screen, asked of tmux
+    /// now; `None` outside tmux and in a popup, or when tmux does not tell.
+    fn pane_place(&self) -> Option<crate::typeset::caps::PanePlace>;
     /// Which of the images `sent` the terminal lost, as
     /// the terminal layer's `lost_images` asks it; `None` when it did not
     /// answer.

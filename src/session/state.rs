@@ -253,6 +253,20 @@ pub(super) enum Missing {
     Shown,
 }
 
+/// What Ctrl+L does: as `less` repaints, the images are lost and drawn
+/// again. The pane may have moved without a word, and sixel behind tmux is
+/// drawn at its place, so that is asked again and the layout comes with it.
+fn redraw(run: &Run) -> Vec<Effect> {
+    match run.wants_place() {
+        true => vec![
+            Effect::Lose,
+            Effect::AskPlace,
+            Effect::Relayout { reuse: true },
+        ],
+        false => vec![Effect::Lose],
+    }
+}
+
 impl State {
     /// Nothing done yet, with searches that treat case as `case` says.
     pub(crate) fn new(case: SearchCase) -> Self {
@@ -582,7 +596,7 @@ impl State {
             Some(Action::Reload) => return self.reload(layout, run, now),
             // As `less` repaints, also the images, which the terminal may
             // have lost.
-            Some(Action::Redraw) => return vec![Effect::Lose],
+            Some(Action::Redraw) => return redraw(run),
             Some(Action::Follow) => self.cycle_follow(run),
             Some(Action::Reading) => return self.reading(run),
             Some(Action::Pause) => return self.pause(now, layout),

@@ -437,6 +437,7 @@ pub(super) fn page_files(
             });
             SettingsCheck { check, themes }
         }),
+        place: Some(Box::new(|| context.platform.pane_place())),
         ..crate::pager::Options::new(settings.search_case)
     };
     // The loads the reader skipped carry on in the pager; its loop loads

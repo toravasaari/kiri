@@ -71,6 +71,7 @@ use crate::session::step::{Effect, Msg, Pager, Reply, Resized, Run, step};
 use crate::session::{loading, look::Look, sources::Session, status};
 use crate::term::{Screen, WindowSize};
 use crate::typeset::caps::Capabilities;
+use crate::typeset::caps::PanePlace;
 use crate::typeset::color::Rgb;
 use crate::typeset::driver::Content;
 use crate::typeset::images::size::cell_size;
@@ -154,7 +155,15 @@ pub struct Options<'a> {
     /// Resolves the settings again; `None` when the settings are not
     /// watched.
     pub settings: Option<SettingsCheck<'a>>,
+    /// Asks tmux for the place of the pane again (`Effect::AskPlace`); `None`
+    /// when there is nothing to ask. The answer is `None` when tmux does not
+    /// tell, and the place known stays.
+    pub place: Option<PaneAsk<'a>>,
 }
+
+/// What asks for the place of kiri's pane again: `term::tmux::place`, which
+/// the frontend gives the environment.
+pub type PaneAsk<'a> = Box<dyn Fn() -> Option<PanePlace> + 'a>;
 
 /// What a planner plans for: the content of a view, the number the keys
 /// of its first document's images carry, and the file each document was
@@ -193,6 +202,7 @@ impl Options<'_> {
             image_memory: DEFAULT_IMAGE_MEMORY_MB as usize * MEGABYTE,
             sending: Sending::default(),
             settings: None,
+            place: None,
         }
     }
 }
@@ -533,6 +543,13 @@ impl<T: Terminal> Tools<'_, '_, '_, T> {
                 cell_query::ask(inputs.caps.carrier.wraps_graphics, self.terminal)?;
                 self.terminal.flush()?;
             }
+            // The place is kept when tmux does not tell: the adapter was
+            // chosen with one, and has none to lose. The next layout takes
+            // the carrier, and so the run's copy of it, from here.
+            Effect::AskPlace => {
+                let found = self.source.place.as_ref().and_then(|ask| ask());
+                inputs.caps.carrier.place = found.or(inputs.caps.carrier.place);
+            }
             // Laid out again with wide blocks the other way, in reading
             // mode as it is and as `M` would turn it on.
             Effect::FlipWide => in_both([&mut inputs.reading, &mut self.other], |reading| {
@@ -698,6 +715,8 @@ struct Origin<'r, 'l> {
     planner: Option<Planner<'r>>,
     /// What resolves the settings again, when they are watched.
     settings: Option<SettingsCheck<'r>>,
+    /// What asks tmux for the pane's place again.
+    place: Option<PaneAsk<'r>>,
     /// Those jobs, in the order of the documents: the images that are
     /// loading or held, and no others.
     planned: Vec<Job>,

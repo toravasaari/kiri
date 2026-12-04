@@ -203,6 +203,11 @@ impl Platform for SimPlatform {
         Some(self.world.size.get())
     }
 
+    /// The place the hand-made capabilities have: tmux would tell it again.
+    fn pane_place(&self) -> Option<crate::typeset::caps::PanePlace> {
+        self.caps.carrier.place
+    }
+
     fn lost_images(&self, _: &[(Identity, Cells)]) -> Option<Vec<Identity>> {
         Some(Vec::new())
     }

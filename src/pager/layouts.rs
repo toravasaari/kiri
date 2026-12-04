@@ -494,6 +494,7 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
             image_memory,
             sending,
             settings,
+            place,
         } = options;
         assert!(
             session.reread(base).is_none() || files.is_some(),
@@ -544,6 +545,7 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
                     window: None,
                     planner,
                     settings,
+                    place,
                     planned: Vec::new(),
                     planned_for: None,
                 },

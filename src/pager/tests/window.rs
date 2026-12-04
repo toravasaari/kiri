@@ -2,6 +2,7 @@
 //! `--width` when it is given, and the window keeps its own columns.
 
 use super::*;
+use crate::typeset::caps::PanePlace;
 
 #[test]
 fn a_width_given_apart_from_the_window_leaves_the_window_its_columns() {
@@ -75,4 +76,55 @@ fn reading_modes_area_is_centred_in_what_the_bar_leaves() {
     let right = 110 - (area.left + area.area);
     assert!(area.left + area.area <= 110, "{area:?}");
     assert!(right.abs_diff(area.left) <= 1, "{area:?}");
+}
+
+/// The place of the pane in `inputs` after a run on sixel's adapter with
+/// the carrier's place `before`, in which `keys` are pressed and tmux
+/// answers `asked` when it is asked again, and how many times it was.
+fn place_after(
+    keys: &[&[u8]],
+    before: Option<PanePlace>,
+    asked: Option<PanePlace>,
+) -> (Option<PanePlace>, usize) {
+    let calls = std::cell::Cell::new(0);
+    let mut inputs = Inputs::new(Capabilities {
+        carrier: crate::typeset::caps::Carrier {
+            place: before,
+            ..crate::typeset::caps::Carrier::none()
+        },
+        ..Capabilities::sixel(80)
+    });
+    let options = Options {
+        place: Some(Box::new(|| {
+            calls.set(calls.get() + 1);
+            asked
+        })),
+        ..Options::new(SearchCase::Smart)
+    };
+    let mut terminal = Fake::new(80, 24, keys);
+    run_document(&numbers(5), &mut inputs, options, &mut terminal);
+    (inputs.caps.carrier.place, calls.get())
+}
+
+#[test]
+fn the_panes_place_asked_again_goes_into_the_carrier_the_next_layout_runs_by() {
+    let (before, moved) = (
+        PanePlace { row: 2, column: 1 },
+        PanePlace { row: 5, column: 3 },
+    );
+    // Ctrl+L, and the focus coming back, as the window changing, ask again.
+    for keys in [&[&b"\x0c"[..]][..], &[&b"\x1b[I"[..]][..]] {
+        let (place, calls) = place_after(keys, Some(before), Some(moved));
+        assert_eq!((place, calls), (Some(moved), 1), "{keys:?}");
+    }
+}
+
+#[test]
+fn a_failed_ask_keeps_the_last_place_and_without_one_nothing_is_asked() {
+    let before = PanePlace { row: 2, column: 1 };
+    let (place, calls) = place_after(&[b"\x0c"], Some(before), None);
+    assert_eq!((place, calls), (Some(before), 1));
+    // The first ask failed: no place, and one found later is not used.
+    let (place, calls) = place_after(&[b"\x0c"], None, Some(before));
+    assert_eq!((place, calls), (None, 0));
 }

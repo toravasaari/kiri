@@ -181,6 +181,10 @@ impl Platform for Real {
         kiri::term::window_size(io::stdout())
     }
 
+    fn pane_place(&self) -> Option<kiri::typeset::caps::PanePlace> {
+        kiri::term::tmux::place(&self.env, &kiri::term::tmux::run)
+    }
+
     fn lost_images(&self, sent: &[(Identity, Cells)]) -> Option<Vec<Identity>> {
         kiri::term::lost_images(sent)
     }
