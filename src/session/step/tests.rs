@@ -2571,6 +2571,26 @@ fn keys_in_the_read_of_a_focus_in_or_ctrl_l_are_taken_before_the_place_is_asked(
 }
 
 #[test]
+fn a_cell_answer_in_the_read_of_a_focus_in_or_ctrl_l_ends_with_a_layout() {
+    let now = Instant::now();
+    // The loop carries out the effects that end a layout up to one that
+    // closes it: a new cell size and the place both come before it.
+    for read in ["\x1b[6;37;19t\x1b[I", "\x1b[6;37;19t\x0c"] {
+        let mut state = State::new(SearchCase::Smart);
+        with_pager(30, 5, &mut state, run_placed(true, now), now, |pager| {
+            step(pager, Msg::Shown(now));
+            let kinds = kinds(&typed(pager, read, now));
+            assert!(kinds.contains(&"ask place"), "{read:?}: {kinds:?}");
+            assert!(kinds.contains(&"set cells"), "{read:?}: {kinds:?}");
+            assert!(
+                kinds.last().unwrap().starts_with("relayout"),
+                "{read:?}: {kinds:?}"
+            );
+        });
+    }
+}
+
+#[test]
 fn without_a_place_or_without_sixel_nothing_asks_tmux_for_it() {
     let now = Instant::now();
     let resized = || Msg::Window {

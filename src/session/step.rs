@@ -448,7 +448,8 @@ impl Pager<'_, '_> {
 
 /// Ends the layout with `effects`: what the pending cell size answer asks
 /// goes first among the ones that end it, so that they use the new cells,
-/// and a reload starts from a view that shows no tint.
+/// the pane's place, when it is wanted, is asked before them, and a reload
+/// starts from a view that shows no tint.
 fn finish(pager: &mut Pager, mut effects: Vec<Effect>) -> Vec<Effect> {
     let reload = effects
         .iter()
@@ -456,6 +457,21 @@ fn finish(pager: &mut Pager, mut effects: Vec<Effect>) -> Vec<Effect> {
     if reload {
         pager.state.document_mut().changed = None;
         pager.state.polls.reread();
+    }
+    // The pane's place, which the next layout is drawn at, is asked before
+    // the effects that end this one; where none of them closes it, a layout
+    // of the same lines does.
+    if std::mem::take(&mut pager.state.place) {
+        let closes = |effect: &Effect| {
+            matches!(
+                effect,
+                Effect::Relayout { .. } | Effect::Turn(_) | Effect::Reload | Effect::Quit
+            )
+        };
+        match effects.iter().position(Effect::ends) {
+            Some(at) if effects.iter().any(closes) => effects.insert(at, Effect::AskPlace),
+            _ => effects.extend([Effect::AskPlace, Effect::Relayout { reuse: true }]),
+        }
     }
     // The place in the document is kept as a place, not as lines, for any
     // layout that follows this one.
@@ -468,15 +484,6 @@ fn finish(pager: &mut Pager, mut effects: Vec<Effect>) -> Vec<Effect> {
             .position(Effect::ends)
             .unwrap_or(effects.len());
         effects.insert(at, Effect::SetCells(cell));
-    }
-    // The pane's place, which the next layout is drawn at, is asked before
-    // the effects that end this one; with none, a layout of the same lines
-    // ends it.
-    if std::mem::take(&mut pager.state.place) {
-        match effects.iter().position(Effect::ends) {
-            Some(at) => effects.insert(at, Effect::AskPlace),
-            None => effects.extend([Effect::AskPlace, Effect::Relayout { reuse: true }]),
-        }
     }
     effects
 }
