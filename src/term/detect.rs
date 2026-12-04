@@ -336,6 +336,12 @@ pub(crate) fn profile(
         caps.hyperlinks = carrier.passes_links == Some(true);
     }
     caps.carrier = carrier;
+    // Sixel placed at the pane's cells through tmux is not scrolled by the
+    // terminal: tmux redraws a pane beside another instead of scrolling it,
+    // and the pictures would go.
+    if caps.sixel_through_carrier() {
+        caps.scroll = false;
+    }
     // Nobody plays an animation where no image is drawn, whatever
     // `playback` said of the graphics above.
     if !caps.draws_images() {

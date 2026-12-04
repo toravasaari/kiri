@@ -38,17 +38,12 @@ impl Chosen {
     /// drawn, and kitty's on every other, also where no image is drawn, so
     /// that a terminal holds images unless it draws sixel.
     pub fn for_terminal(caps: &Capabilities) -> Self {
-        // No run keeps the tiles back from the cells yet.
-        Self::with_tiles_kept_back(caps, false)
-    }
-
-    /// [`Chosen::for_terminal`], where sixel's adapter keeps the tiles of
-    /// its rows back from the cells when `keep_tiles`, for the writer to
-    /// place ([`Adapter::take_tiles`]).
-    pub fn with_tiles_kept_back(caps: &Capabilities, keep_tiles: bool) -> Self {
         match &caps.graphics {
+            // Behind a carrier that wraps graphics the tiles are kept back
+            // from the cells, for the presenter to place after the frame
+            // ([`Adapter::take_tiles`]).
             Graphics::Sixel(limits) if caps.draws_sixel() => {
-                Self::Sixel(Sixel::new(limits, keep_tiles))
+                Self::Sixel(Sixel::new(limits, caps.carrier.wraps_graphics))
             }
             _ => Self::Kitty(Kitty::new(caps)),
         }

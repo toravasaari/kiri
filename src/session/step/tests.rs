@@ -62,9 +62,9 @@ fn run_redrawing(redraws: bool, now: Instant) -> Run {
     run
 }
 
-/// [`run`] with sixel's facts and a tmux carrier, as sixel behind tmux will
-/// be (no run has them together until sixel is drawn behind tmux), with the
-/// pane's place known when `place`: what asks tmux for the place again.
+/// [`run`] with sixel's facts and a tmux carrier, as sixel behind tmux is,
+/// with the pane's place known when `place`: what asks tmux for the place
+/// again.
 fn run_placed(place: bool, now: Instant) -> Run {
     let mut run = run_redrawing(true, now);
     run.carrier = Carrier::tmux();
@@ -2627,17 +2627,21 @@ fn focus_in_behind_tmux_takes_sixels_arm_first_and_kitty_keeps_its_own() {
 }
 
 #[test]
-fn no_real_run_asks_for_the_place_yet() {
-    // Sixel is not drawn behind a carrier that wraps graphics, so the adapter
-    // that wants the place is never chosen where a place is found. When sixel
-    // is drawn behind tmux this test changes with it.
+fn sixel_behind_tmux_at_the_pane_s_place_asks_for_it_again() {
+    // The adapter chosen where tmux told the pane's place is the one that
+    // wants it, and kitty's behind tmux is not.
     let caps = Capabilities {
-        carrier: Carrier {
-            place: Some(PanePlace { row: 2, column: 1 }),
-            ..Carrier::tmux()
-        },
+        carrier: Carrier::tmux_at(2, 1),
         ..Capabilities::sixel(80)
     };
-    let adapter = Chosen::for_terminal(&caps).facts();
-    assert!(!adapter.redraws_on_focus);
+    let mut run = run_placed(true, Instant::now());
+    run.adapter = Chosen::for_terminal(&caps).facts();
+    run.carrier = caps.carrier.clone();
+    assert!(run.wants_place());
+    run.adapter = Chosen::for_terminal(&Capabilities {
+        carrier: Carrier::tmux_at(2, 1),
+        ..Capabilities::kitty(80)
+    })
+    .facts();
+    assert!(!run.wants_place());
 }

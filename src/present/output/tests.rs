@@ -2,7 +2,7 @@ use std::rc::Rc;
 
 use super::*;
 use crate::present::kitty::graphics;
-use crate::typeset::caps::{Graphics, SixelGraphics};
+use crate::typeset::caps::{Carrier, Graphics, SixelGraphics};
 use crate::typeset::reading::engine::RowLink;
 use std::ops::Range;
 
@@ -1141,9 +1141,10 @@ fn tiles_kept_back_come_with_their_columns_in_the_line() {
             max_width: 10,
             ..SixelGraphics::unknown(None)
         }),
+        carrier: Carrier::tmux_at(1, 1),
         ..Capabilities::sixel(40)
     };
-    let mut encoder = Encoder::keeping_tiles(Sending::default(), &caps);
+    let mut encoder = Encoder::with(Sending::default(), &caps);
     let mut writer = Writer::new(&images, &caps, Page::default(), &mut encoder);
     let mut out = Vec::new();
     row_in(&mut writer, &line, 0, &mut out).unwrap();
@@ -1176,10 +1177,13 @@ fn tiles_kept_back_come_with_their_columns_in_the_line() {
 #[test]
 fn a_block_image_row_keeps_its_tiles_at_the_columns_after_the_text_before_it() {
     let (images, placement) = two_toned(3, 2);
-    let caps = Capabilities::sixel(40);
+    let caps = Capabilities {
+        carrier: Carrier::tmux_at(1, 1),
+        ..Capabilities::sixel(40)
+    };
     let mut line = Line::image(Rc::clone(&placement), 0);
     line.lead = vec![Span::new("> ", Style::default())];
-    let mut encoder = Encoder::keeping_tiles(Sending::default(), &caps);
+    let mut encoder = Encoder::with(Sending::default(), &caps);
     let mut writer = Writer::new(&images, &caps, Page::default(), &mut encoder);
     let mut out = Vec::new();
     row_in(&mut writer, &line, 0, &mut out).unwrap();
@@ -1189,14 +1193,19 @@ fn a_block_image_row_keeps_its_tiles_at_the_columns_after_the_text_before_it() {
 }
 
 #[test]
-fn kitty_keeps_no_tiles_back() {
+fn kitty_keeps_no_tiles_back_behind_tmux_and_sixel_none_outside_it() {
     let (images, placement) = two_toned(3, 2);
-    let caps = Capabilities::kitty(40);
+    let kitty = Capabilities {
+        carrier: Carrier::tmux_at(1, 1),
+        ..Capabilities::kitty(40)
+    };
     let line = Line::image(Rc::clone(&placement), 0);
-    let mut encoder = Encoder::keeping_tiles(Sending::default(), &caps);
-    let mut writer = Writer::new(&images, &caps, Page::default(), &mut encoder);
-    row_in(&mut writer, &line, 0, &mut Vec::new()).unwrap();
-    assert!(writer.tiles().is_empty());
+    for caps in [kitty, Capabilities::sixel(40)] {
+        let mut encoder = Encoder::with(Sending::default(), &caps);
+        let mut writer = Writer::new(&images, &caps, Page::default(), &mut encoder);
+        row_in(&mut writer, &line, 0, &mut Vec::new()).unwrap();
+        assert!(writer.tiles().is_empty(), "{caps:?}");
+    }
 }
 
 #[test]

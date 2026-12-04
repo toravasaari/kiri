@@ -239,6 +239,12 @@ kitty's escape sequences: the graphics protocol, the text sizing protocol, and t
 | [`query.rs`](../src/present/kitty/query.rs) | Queries that tell whether a terminal speaks kitty's protocols, and how to read the answers. |
 | [`text.rs`](../src/present/kitty/text.rs) | kitty's text sizing protocol (OSC 66). |
 
+### `src/present/presenter/`
+
+| File | What it does |
+|---|---|
+| [`placed.rs`](../src/present/presenter/placed.rs) | The tiles of sixel pictures kept back from a frame's cells, placed after the frame through tmux's passthrough at their cells of the client's screen. |
+
 ### [`src/present/sixel/`](../src/present/sixel/mod.rs)
 
 Sixel: the bytes of a picture for terminals that draw pixels written at the cursor, pure: pixels in, `DCS ... ST` sequences out, no system calls. Tests: `tests.rs`.

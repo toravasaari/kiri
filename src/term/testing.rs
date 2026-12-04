@@ -450,7 +450,7 @@ pub(crate) fn with_terminal<T>(
 mod tests {
     use super::*;
     use crate::present::answers::interpret;
-    use crate::typeset::caps::{Capabilities, Playback};
+    use crate::typeset::caps::{Capabilities, PanePlace, Playback};
     use crate::typeset::color::Color;
 
     #[test]
@@ -601,11 +601,17 @@ mod tests {
     }
 
     #[test]
-    fn detect_names_a_recorded_foot_sixel_behind_tmux_and_draws_nothing() {
+    fn detect_puts_a_recorded_foot_sixel_behind_tmux_at_the_pane_s_place() {
         let (caps, _) = detected(Recorded::TmuxFootSixel, BARE);
         assert_eq!(caps.graphics.name(), "sixel");
         assert!(caps.carrier.wraps_graphics);
+        assert_eq!(caps.carrier.place, Some(PanePlace { row: 1, column: 1 }));
+        assert!(caps.draws_sixel());
+        assert!(caps.sixel_through_carrier());
+        // foot scrolls its screen right with sixel, but tmux redraws a pane
+        // beside another instead, and the placed pictures would go.
+        assert!(!caps.scroll);
+        // The window told no cell size, and nothing is drawn without it.
         assert!(!caps.draws_images());
-        assert!(!caps.draws_sixel());
     }
 }

@@ -1664,3 +1664,42 @@ fn a_tmux_that_answers_no_version_is_taken_not_to_buffer_the_update() {
     assert_eq!(found.caps.carrier.passes_synchronized_output, Some(false));
     assert_eq!(found.caps.playback, Playback::Redraw);
 }
+
+#[test]
+fn behind_tmux_with_sixel_at_the_pane_s_place_the_terminal_does_not_scroll() {
+    use crate::typeset::caps::PanePlace;
+    // foot scrolls its screen right with sixel outside tmux; behind it, a
+    // pane beside another is redrawn by tmux instead, and the pictures
+    // placed in it would go.
+    let probe = answers::interpret(b"\x1b[5;1R\x1b[5;1R\x1b[5;1R\x1b[?62;4;22c");
+    let wanted = Wanted {
+        passthrough: Passthrough::Detect,
+        forced_sixel: false,
+        in_tmux: true,
+        effort: Effort::DEFAULT,
+    };
+    let caps = Capabilities {
+        cell_pixels: Some((10, 20)),
+        ..Capabilities::ansi(80)
+    };
+    let pane = |place| Pane {
+        client: Some("foot(1.28.0)".into()),
+        place,
+        ..Pane::default()
+    };
+    let placed = Some(PanePlace { row: 1, column: 1 });
+    let (behind, _) = profile(caps.clone(), Some(&probe), Some(&pane(placed)), &wanted);
+    assert!(behind.sixel_through_carrier());
+    assert!(!behind.scroll);
+    // Without the place nothing is placed, and foot scrolls as before.
+    let (unplaced, _) = profile(caps.clone(), Some(&probe), Some(&pane(None)), &wanted);
+    assert!(unplaced.scroll);
+    let outside = Wanted {
+        in_tmux: false,
+        ..wanted
+    };
+    let named =
+        answers::interpret(b"\x1b[5;1R\x1b[5;1R\x1b[5;1R\x1bP>|foot(1.28.0)\x1b\\\x1b[?62;4;22c");
+    let (alone, _) = profile(caps, Some(&named), None, &outside);
+    assert!(alone.scroll);
+}

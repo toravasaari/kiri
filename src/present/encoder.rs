@@ -200,17 +200,6 @@ impl Encoder {
         }
     }
 
-    /// [`Encoder::with`], with sixel's adapter keeping the tiles of its rows
-    /// back from their cells, for the tests of what is done with them.
-    #[cfg(test)]
-    pub fn keeping_tiles(sending: Sending, caps: &Capabilities) -> Self {
-        Self {
-            sending,
-            adapter: Chosen::with_tiles_kept_back(caps, true),
-            ..Self::default()
-        }
-    }
-
     /// Whether, since it was last asked, a picture that kiri plays by
     /// redrawing its cells was drawn: the row drawn then shows a frame of
     /// an animation by its cells alone, if it is written.

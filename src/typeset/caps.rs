@@ -286,6 +286,16 @@ impl Carrier {
         }
     }
 
+    /// [`Carrier::tmux`] in a pane whose first cell is at `row` and `column`
+    /// of the client's screen, for a test.
+    #[cfg(test)]
+    pub fn tmux_at(row: u16, column: u16) -> Self {
+        Self {
+            place: Some(PanePlace { row, column }),
+            ..Self::tmux()
+        }
+    }
+
     /// [`Carrier::tmux`] when `behind` is true, else none, for a test that
     /// sets one as it used to set the flag.
     #[cfg(test)]
@@ -350,11 +360,14 @@ impl Capabilities {
     }
 
     /// Whether the graphics are drawn as sixels and may be written to the
-    /// terminal. Behind tmux they are not: what tmux does with a sixel has
-    /// not been measured, so the sixel paths stay off and the images show
-    /// their alt text.
+    /// terminal. Behind a carrier that wraps graphics, as tmux, only where
+    /// the place of kiri's pane is known: each tile goes through the
+    /// passthrough with a move to its cell of the client's screen. Without
+    /// it, in a popup or where tmux did not tell, the images show their alt
+    /// text.
     pub fn draws_sixel(&self) -> bool {
-        matches!(&self.graphics, Graphics::Sixel(_)) && !self.carrier.wraps_graphics
+        matches!(&self.graphics, Graphics::Sixel(_))
+            && (!self.carrier.wraps_graphics || self.carrier.place.is_some())
     }
 
     /// Whether the graphics are sixel behind a carrier that wraps graphics,
@@ -457,13 +470,22 @@ mod tests {
     }
 
     #[test]
-    fn sixel_is_not_drawn_behind_tmux() {
-        let behind = Capabilities {
-            carrier: Carrier::tmux(),
+    fn sixel_is_drawn_behind_tmux_where_the_pane_s_place_is_known() {
+        let behind = |carrier| Capabilities {
+            carrier,
             ..Capabilities::sixel(80)
         };
-        assert!(!behind.draws_images());
-        assert!(!behind.draws_sixel());
+        let placed = behind(Carrier::tmux_at(2, 41));
+        assert!(placed.draws_images());
+        assert!(placed.draws_sixel());
+        assert!(placed.sixel_through_carrier());
+        // A popup, or a tmux that did not tell: the pictures show alt text.
+        let unplaced = behind(Carrier::tmux());
+        assert!(!unplaced.draws_images());
+        assert!(!unplaced.draws_sixel());
+        assert!(!unplaced.sixel_through_carrier());
+        // Outside tmux, nothing goes through a carrier.
         assert!(Capabilities::sixel(80).draws_sixel());
+        assert!(!Capabilities::sixel(80).sixel_through_carrier());
     }
 }

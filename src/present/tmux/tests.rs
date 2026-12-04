@@ -157,3 +157,11 @@ fn a_sequence_already_wrapped_passes_untouched_and_ends_an_open_passthrough() {
     let bytes: Vec<&[u8]> = frame.as_bytes().chunks(1).collect();
     assert_eq!(wrapped(&bytes, true), expected);
 }
+
+#[test]
+fn a_placed_sixel_moves_to_its_cell_inside_its_own_passthrough() {
+    let mut out = Vec::new();
+    place_sixel(3, 41, b"\x1bP0;1;0q#0!4~\x1b\\", &mut out).unwrap();
+    let expected = "\x1bPtmux;\x1b\x1b[3;41H\x1b\x1bP0;1;0q#0!4~\x1b\x1b\\\x1b\\";
+    assert_eq!(String::from_utf8(out).unwrap(), expected);
+}

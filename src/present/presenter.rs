@@ -10,7 +10,8 @@
 //! `lost_away`). Behind a carrier that drops an application's synchronized
 //! update, tmux before 3.7, a frame that writes the cells of a picture kiri
 //! redraws opens and closes the update through the carrier's passthrough as
-//! well.
+//! well. Behind tmux, the tiles of sixel pictures that the rows kept back
+//! from their cells are placed after the update's end (`placed.rs`).
 //!
 //! It does no I/O of its own. What a scene holds is `scene.rs`'s,
 //! and kitty's own sequences are in `kitty/`.
@@ -22,7 +23,7 @@ use crate::present::encoder::Encoder;
 use crate::present::output::{self, Canvas, Edge, LineTile, Writer};
 use crate::present::scene::{Area, Flat, Scene, Surface, flatten};
 use crate::present::tmux;
-use crate::typeset::caps::Carrier;
+use crate::typeset::caps::{Carrier, PanePlace};
 use crate::typeset::style::Line;
 use crate::typeset::wrap::width;
 
@@ -49,13 +50,17 @@ pub struct Presenter {
 }
 
 /// The screen as the last frame left it: the window, the canvas it was
-/// drawn on, the areas of lines, and each row of them, area after area.
+/// drawn on, the areas of lines, each row of them, area after area, and
+/// the pane's place the tiles were placed by.
 #[derive(Debug)]
 struct Shown {
     window: (u16, u16),
     canvas: Canvas,
     areas: Vec<Area>,
     rows: Vec<Written>,
+    /// Where the pane was on the client's screen behind tmux, which the
+    /// tiles placed there were placed by.
+    place: Option<PanePlace>,
 }
 
 /// Where a row of an area is on the screen, and how it is erased and ended.
@@ -140,7 +145,6 @@ struct Rendered {
     redrawn: Vec<bool>,
     /// The tiles each row kept back from its cells, at their columns of the
     /// line, for the end of the frame to place.
-    #[expect(dead_code, reason = "the end of the frame will place them")]
     tiles: Vec<Vec<LineTile>>,
     bars: Vec<Bar>,
     written: Vec<Written>,
@@ -293,8 +297,14 @@ impl Presenter {
         let canvas = writer.canvas();
         let areas: Vec<Area> = flat.areas.iter().map(|flat| flat.area).collect();
         let places = places(&flat, scene.window);
+        // Tiles placed behind tmux stay where the pane was: a pane that
+        // moved is drawn whole.
+        let place = writer.carrier().place;
         let full = previous.as_ref().is_none_or(|shown| {
-            shown.window != scene.window || shown.canvas != canvas || shown.areas != areas
+            shown.window != scene.window
+                || shown.canvas != canvas
+                || shown.areas != areas
+                || shown.place != place
         }) || flat.rows().any(|(_, _, row)| {
             row.line
                 .is_some_and(|(line, _)| line.loading.as_ref().is_some_and(|l| l.band.is_some()))
@@ -309,7 +319,8 @@ impl Presenter {
             .map(|shown| self.changed(scene, shown, &flat, &areas, &rendered, hint));
         // A whole draw writes every row; one on the screen, the dirty ones.
         let written = |row: usize| changed.as_ref().is_none_or(|(_, dirty)| dirty[row]);
-        let redrawn = (0..rendered.redrawn.len()).any(|row| written(row) && rendered.redrawn[row]);
+        let wrote: Vec<bool> = (0..places.len()).map(written).collect();
+        let redrawn = (0..rendered.redrawn.len()).any(|row| wrote[row] && rendered.redrawn[row]);
         let carried = carried(writer.carrier(), redrawn);
         begin_carried(carried, out)?;
         out.write_all(&rendered.sends)?;
@@ -338,14 +349,17 @@ impl Presenter {
                 }
             }
         }
+        self.shade(scene, writer, out, full)?;
+        end_update(carried, out)?;
+        placed::place(&rendered, &places, &wrote, place, out)?;
         self.shown = Some(Shown {
             window: scene.window,
             canvas,
             areas,
             rows: rendered.written,
+            place,
         });
-        self.shade(scene, writer, out, full)?;
-        end_update(carried, out)
+        Ok(())
     }
 
     /// How a frame drawn on the screen `shown` changes it: by how many rows
@@ -567,9 +581,10 @@ fn render(
 /// by redrawing them, `redrawn`. tmux 3.6 then sends those cells as it
 /// collects them, and the terminal outside would show a picture half drawn.
 /// A carrier that buffers the update itself, `None`, gets no second one. A
-/// tmux that names no version is not known to buffer it, so it gets the
-/// bracket: where tmux does buffer it, the extra bracket costs bytes and
-/// does no harm.
+/// tmux that answered with no version is not known to buffer it: detection
+/// gives it `Some(false)`, and the bracket, which where tmux does buffer
+/// it costs bytes and does no harm. `Carrier::tmux()` alone, as `--mode
+/// sixel` inside tmux makes it without asking, has `None` and gets none.
 fn carried(carrier: &Carrier, redrawn: bool) -> bool {
     redrawn && carrier.passes_synchronized_output == Some(false)
 }
@@ -809,6 +824,8 @@ fn dirty(old: &[Written], new: &[Written], sent: &[bool]) -> Vec<bool> {
         }
     }
 }
+
+mod placed;
 
 #[cfg(test)]
 mod tests;
