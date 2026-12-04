@@ -2318,11 +2318,14 @@ In xterm, in text mode (`--no-reading`), Tab does not select a link. Not
 known whether it is kiri or how xterm was started; not seen to come from
 the sixel animation work.
 
-#### B50 Text mode: an animation in a line of text plays the picture above it too
+#### B50 The same picture twice in a document plays together
 
-In text mode (`--no-reading`), the beach ball in a line of text of
-`examples/S06a-images.md` plays when started, and the picture above it plays
-with it.
+Two places in a document that name the same animated file play together
+when one is started: an `ImageKey` has no place in it, and a frame is looked
+up by the key. In text mode (`--no-reading`) a picture in a line of text
+joins them too; in reading mode it stays on its first frame. Seen with
+`.local/compare/same-file-twice.md`, not with two different files that look
+alike. Each place should play on its own.
 
 ### Upstream bugs
 
