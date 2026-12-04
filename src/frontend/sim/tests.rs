@@ -193,7 +193,8 @@ fn recorded_answers_become_the_capabilities_the_pager_draws_with() {
     assert!(tmux.contains("\x1b_Ga=T,U=1"), "tmux, picture: {tmux:?}");
     assert!(tmux.contains('\u{10eeee}'), "tmux, placeholders: {tmux:?}");
     assert!(!tmux.contains("\x1b]66;"), "tmux, text sizing: {tmux:?}");
-    // foot behind tmux: named sixel, which tmux does not pass: no picture.
+    // foot behind tmux: named sixel, but this fixture has no pane place, so
+    // no picture.
     let foot = on(Recorded::TmuxFootSixel).out;
     assert!(
         foot.contains("[image: a]"),
@@ -294,7 +295,11 @@ fn auto_pages_files_behind_tmux_with_sixel_several_and_an_image_alone() {
 #[test]
 fn auto_prints_a_short_document_behind_tmux_with_kitty_and_outside_tmux() {
     use crate::session::settings::Paging;
-    for caps in [Capabilities::kitty(40), Capabilities::sixel(40)] {
+    let behind_tmux = Capabilities {
+        carrier: crate::typeset::caps::Carrier::tmux_at(1, 1),
+        ..Capabilities::kitty(40)
+    };
+    for caps in [behind_tmux, Capabilities::sixel(40)] {
         let ran = Sim::new(40, 12)
             .caps(caps)
             .file("doc.md", "Some text.\n")
