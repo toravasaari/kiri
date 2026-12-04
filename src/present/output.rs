@@ -22,7 +22,7 @@ use crate::present::answers::CURSOR_POSITION;
 use crate::present::encoder::{Encoder, Near};
 use crate::present::kitty;
 use crate::present::sixel::Rgb;
-use crate::typeset::caps::{Capabilities, Effort};
+use crate::typeset::caps::{Capabilities, Carrier, Effort};
 use crate::typeset::color::{Color, Underline};
 use crate::typeset::images::build::{FramesJob, Signature};
 use crate::typeset::images::marks::State;
@@ -72,10 +72,16 @@ pub fn move_to(row: usize, column: usize, out: &mut impl Write) -> io::Result<()
     write!(out, "\x1b[{row};{column}H")
 }
 
+/// The start of a synchronized update, which [`begin_update`] writes.
+pub const BEGIN_UPDATE: &str = "\x1b[?2026h";
+
+/// The end of a synchronized update, which [`end_update`] writes.
+pub const END_UPDATE: &str = "\x1b[?2026l";
+
 /// Starts an update that the terminal shows at once at its end, through
 /// synchronized output. Terminals without it ignore it.
 pub fn begin_update(out: &mut impl Write) -> io::Result<()> {
-    out.write_all(b"\x1b[?2026h")
+    out.write_all(BEGIN_UPDATE.as_bytes())
 }
 
 /// Scrolls the whole screen by `rows`: up when positive, so that the row
@@ -91,7 +97,14 @@ pub fn scroll(rows: isize, out: &mut impl Write) -> io::Result<()> {
 
 /// Ends the update [`begin_update`] started.
 pub fn end_update(out: &mut impl Write) -> io::Result<()> {
-    out.write_all(b"\x1b[?2026l")
+    out.write_all(END_UPDATE.as_bytes())
+}
+
+/// Resets the scroll region to the whole screen, which also moves the
+/// cursor to the top left. kiri sets no scroll region; tmux 3.6 sends the
+/// cells it has collected when it gets this.
+pub fn reset_scroll_region(out: &mut impl Write) -> io::Result<()> {
+    out.write_all(b"\x1b[r")
 }
 
 /// Writes `lines` on `page`. `images` holds the pixels of the images the
@@ -403,6 +416,11 @@ impl<'a> Writer<'a> {
     /// over them: where the terminal places images as bands are.
     pub fn shades(&self) -> bool {
         self.caps.places_bands()
+    }
+
+    /// What is between kiri and the terminal.
+    pub fn carrier(&self) -> &Carrier {
+        &self.caps.carrier
     }
 
     /// How hard an image is compressed on this terminal.

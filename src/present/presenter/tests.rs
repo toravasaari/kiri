@@ -1072,11 +1072,24 @@ fn the_bytes_of_a_shade_placed_changed_and_taken_away() {
     insta::assert_snapshot!(escaped(&frames.join("\n---\n")));
 }
 
-#[test]
-fn a_frame_that_writes_nothing_for_a_picture_kiri_redraws_has_no_signal_for_it() {
-    use crate::typeset::caps::Playback;
+/// The wrapped opening of a synchronized update that tmux before 3.7 passes
+/// on to the terminal outside it.
+const CARRIED_OPEN: &str = "\x1bPtmux;\x1b\x1b[?2026h\x1b\\";
+
+/// The end of a frame with that opening: the plain close, the reset of the
+/// scroll region that makes tmux 3.6 send the cells it collected, and the
+/// wrapped close.
+const CARRIED_CLOSE: &str = "\x1b[?2026l\x1b[r\x1bPtmux;\x1b\x1b[?2026l\x1b\\";
+
+/// What presenting a line of text and an animated picture writes, a frame
+/// for each of `indexes`, the frame of the picture shown, with the picture
+/// in `state`, on a terminal with `caps`.
+fn picture_frames(
+    caps: &Capabilities,
+    state: crate::typeset::images::marks::State,
+    indexes: &[usize],
+) -> Vec<String> {
     use crate::typeset::images::animation::{Animation, Frame, Plays};
-    use crate::typeset::images::marks::State;
     use crate::typeset::images::size::{Placement, Shows, Size};
     use crate::typeset::images::{ImageKey, Source};
     use crate::typeset::style::Embed;
@@ -1112,18 +1125,14 @@ fn a_frame_that_writes_nothing_for_a_picture_kiri_redraws_has_no_signal_for_it()
         "a.gif",
         Ok(Source::Animated(std::sync::Arc::new(animation))),
     );
-    let caps = Capabilities {
-        playback: Playback::Redraw,
-        ..with_cells(Capabilities::kitty(20))
-    };
-    let mut encoder = Encoder::with(Sending::default(), &caps);
+    let mut encoder = Encoder::with(Sending::default(), caps);
     let mut presenter = Presenter::default();
     let lines = [line];
-    let mut signals = Vec::new();
-    for index in [0, 0, 1] {
-        encoder.show_marks(HashMap::from([(ImageKey::from("a.gif"), State::Playing)]));
+    let mut written = Vec::new();
+    for &index in indexes {
+        encoder.show_marks(HashMap::from([(ImageKey::from("a.gif"), state)]));
         encoder.show_frames(HashMap::from([(ImageKey::from("a.gif"), index)]));
-        let mut writer = Writer::new(&images, &caps, Page::default(), &mut encoder);
+        let mut writer = Writer::new(&images, caps, Page::default(), &mut encoder);
         let scene = Scene {
             window: (20, 1),
             surfaces: vec![Surface::Lines {
@@ -1132,14 +1141,110 @@ fn a_frame_that_writes_nothing_for_a_picture_kiri_redraws_has_no_signal_for_it()
                 dim: false,
             }],
         };
-        presenter
-            .present(&scene, &mut writer, &mut Vec::new())
-            .unwrap();
-        signals.push(writer.take_redrawn());
+        let mut out = Vec::new();
+        presenter.present(&scene, &mut writer, &mut out).unwrap();
+        written.push(String::from_utf8(out).unwrap());
     }
-    assert_eq!(
-        signals,
-        [true, false, true],
-        "a whole draw, a draw that leaves the picture alone, a new frame"
-    );
+    written
+}
+
+/// A Ghostty that kiri plays animations for, behind `carrier`.
+fn redrawing_behind(carrier: Carrier) -> Capabilities {
+    Capabilities {
+        playback: crate::typeset::caps::Playback::Redraw,
+        carrier,
+        ..with_cells(Capabilities::kitty(20))
+    }
+}
+
+/// tmux 3.6, which drops an application's synchronized update.
+fn tmux_3_6() -> Carrier {
+    Carrier {
+        passes_synchronized_output: Some(false),
+        ..Carrier::tmux()
+    }
+}
+
+#[test]
+fn behind_tmux_3_6_a_frame_that_writes_a_redrawn_picture_is_bracketed_through_tmux_too() {
+    use crate::present::kitty::graphics::PLACEHOLDER;
+    use crate::typeset::images::marks::State;
+    let caps = redrawing_behind(tmux_3_6());
+    // A whole draw, a draw that leaves the picture alone, a new frame.
+    let frames = picture_frames(&caps, State::Playing, &[0, 0, 1]);
+    for at in [0, 2] {
+        let frame = &frames[at];
+        assert_eq!(frame.matches(CARRIED_OPEN).count(), 1, "{at}: {frame:?}");
+        // The plain opening first, the wrapped one before what is sent and
+        // before the first cell.
+        assert!(frame.starts_with("\x1b[?2026h"), "{at}: {frame:?}");
+        let open = frame.find(CARRIED_OPEN).unwrap();
+        let sent = frame.find("\x1b_G").unwrap_or(frame.len());
+        let cell = frame.find(PLACEHOLDER).expect("the picture's cells");
+        assert!(open < sent && open < cell, "{at}: {frame:?}");
+        // The three closers after the last cell, in their order, and
+        // nothing after them.
+        assert!(frame.ends_with(CARRIED_CLOSE), "{at}: {frame:?}");
+        assert_eq!(frame.matches("\x1b[?2026l").count(), 2, "{at}: {frame:?}");
+    }
+    assert!(!frames[1].contains("\x1bPtmux;"), "{:?}", frames[1]);
+    assert!(!frames[1].contains("\x1b[r"), "{:?}", frames[1]);
+}
+
+#[test]
+fn no_frame_is_bracketed_through_a_carrier_that_buffers_none_or_where_none_is_redrawn() {
+    use crate::typeset::caps::Playback;
+    use crate::typeset::images::marks::State;
+    let terminal_plays = Capabilities {
+        playback: Playback::Terminal,
+        ..redrawing_behind(tmux_3_6())
+    };
+    let cases = [
+        (
+            "tmux 3.8",
+            redrawing_behind(Carrier::tmux()),
+            State::Playing,
+        ),
+        ("no tmux", redrawing_behind(Carrier::none()), State::Playing),
+        ("kitty plays it", terminal_plays, State::Playing),
+        ("stopped", redrawing_behind(tmux_3_6()), State::Stopped),
+    ];
+    for (name, caps, state) in cases {
+        for frame in picture_frames(&caps, state, &[0, 1, 0]) {
+            assert!(!frame.contains("\x1bPtmux;"), "{name}: {frame:?}");
+            assert!(!frame.contains("\x1b[r"), "{name}: {frame:?}");
+        }
+    }
+    // A frame of text alone behind tmux 3.6.
+    let caps = redrawing_behind(tmux_3_6());
+    let frames = presented(&caps, &[&[text("a")], &[text("b")]]);
+    for frame in frames {
+        assert!(!frame.contains("\x1bPtmux;"), "{frame:?}");
+    }
+}
+
+#[test]
+fn after_a_bracket_through_tmux_each_frame_places_its_first_cell_itself() {
+    use crate::typeset::images::marks::State;
+    // The reset of the scroll region in the close homes tmux's cursor: what
+    // comes next must not rely on where the cursor was left.
+    let caps = redrawing_behind(tmux_3_6());
+    let frames = picture_frames(&caps, State::Playing, &[0, 1, 0, 0]);
+    for (at, frame) in frames.iter().enumerate().skip(1) {
+        let rest = frame
+            .trim_start_matches("\x1b[?2026h")
+            .trim_start_matches(CARRIED_OPEN);
+        // What is sent to the terminal's store comes first; the cells
+        // after it start with an absolute move or the update is empty.
+        let mut rest = rest;
+        while let Some(after) = rest.strip_prefix("\x1b_G") {
+            rest = &after[after.find("\x1b\\").expect("the end of a sequence") + 2..];
+        }
+        let placed = rest.starts_with("\x1b[?2026l") || {
+            let csi = rest.strip_prefix("\x1b[").unwrap_or("");
+            let end = csi.find(|c: char| !c.is_ascii_digit() && c != ';');
+            end.is_some_and(|end| csi[end..].starts_with('H'))
+        };
+        assert!(placed, "{at}: {frame:?}");
+    }
 }

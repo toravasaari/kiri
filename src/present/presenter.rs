@@ -7,7 +7,10 @@
 //! its cells first. The presenter keeps what the screen shows and writes only the
 //! rows that changed, each at its area's column and erased and ended inside its
 //! area, and it forgets the screen when the terminal loses it (`lost`,
-//! `lost_away`).
+//! `lost_away`). Behind a carrier that drops an application's synchronized
+//! update, tmux before 3.7, a frame that writes the cells of a picture kiri
+//! redraws opens and closes the update through the carrier's passthrough as
+//! well.
 //!
 //! It does no I/O of its own. What a scene holds is `scene.rs`'s,
 //! and kitty's own sequences are in `kitty/`.
@@ -18,6 +21,8 @@ use std::ops::Range;
 use crate::present::encoder::Encoder;
 use crate::present::output::{self, Canvas, Edge, Writer};
 use crate::present::scene::{Area, Flat, Scene, Surface, flatten};
+use crate::present::tmux;
+use crate::typeset::caps::Carrier;
 use crate::typeset::style::Line;
 use crate::typeset::wrap::width;
 
@@ -289,33 +294,33 @@ impl Presenter {
             writer.cleared();
         }
         let rendered = render(scene, &flat, &places, writer)?;
+        // What a frame drawn on what the screen shows changes: known before
+        // anything is written, as the frame's signal depends on it.
+        let changed = (previous.as_ref().filter(|_| !full))
+            .map(|shown| self.changed(scene, shown, &flat, &areas, &rendered, hint));
+        // A whole draw writes every row; one on the screen, the dirty ones.
+        let written = |row: usize| changed.as_ref().is_none_or(|(_, dirty)| dirty[row]);
+        if (0..rendered.redrawn.len()).any(|row| written(row) && rendered.redrawn[row]) {
+            writer.redraw_written();
+        }
+        let redrawn = writer.take_redrawn();
+        let carried = carried(writer.carrier(), redrawn);
+        begin_carried(carried, out)?;
         out.write_all(&rendered.sends)?;
         if full {
             writer.clear_bytes(out)?;
         }
-        match previous.as_ref().filter(|_| !full) {
+        match changed {
             None => {
                 write_whole(&rendered, &places, out)?;
                 if rendered.framed.contains(&true) {
                     writer.frame_written();
                 }
-                if rendered.redrawn.contains(&true) {
-                    writer.redraw_written();
-                }
             }
-            Some(shown) => {
-                // The terminal scrolls its whole screen: only where one
-                // area is the whole window.
-                let whole = areas == [Area::window(scene.window)];
-                let shift = whole
-                    .then(|| self.shift(scene, shown, &rendered.written, hint))
-                    .flatten();
-                let moved = shift.map(|by| moved(&shown.rows, by));
+            Some((shift, dirty)) => {
                 if let Some(by) = shift {
                     writer.scroll(by, out)?;
                 }
-                let old = moved.as_deref().unwrap_or(&shown.rows);
-                let dirty = dirty_areas(&flat, old, &rendered.written, &rendered.sent);
                 // Row by row where no scaled text overlaps the rows, on a
                 // terminal that shows each row anew as soon as it is
                 // written: a sixel is a row of its own.
@@ -324,10 +329,6 @@ impl Presenter {
                 write_changed(&rendered, &places, &dirty, by_row, writer, out)?;
                 if (dirty.iter().zip(&rendered.framed)).any(|(dirty, framed)| *dirty && *framed) {
                     writer.frame_written();
-                }
-                if (dirty.iter().zip(&rendered.redrawn)).any(|(dirty, redrawn)| *dirty && *redrawn)
-                {
-                    writer.redraw_written();
                 }
             }
         }
@@ -338,7 +339,33 @@ impl Presenter {
             rows: rendered.written,
         });
         self.shade(scene, writer, out, full)?;
-        output::end_update(out)
+        end_update(carried, out)
+    }
+
+    /// How a frame drawn on the screen `shown` changes it: by how many rows
+    /// the terminal scrolls its whole screen first, if it does, and which
+    /// rows are written, as [`dirty_areas`] tells.
+    fn changed(
+        &self,
+        scene: &Scene<'_>,
+        shown: &Shown,
+        flat: &Flat<'_>,
+        areas: &[Area],
+        rendered: &Rendered,
+        hint: Option<isize>,
+    ) -> (Option<isize>, Vec<bool>) {
+        // The terminal scrolls its whole screen: only where one area is the
+        // whole window.
+        let whole = areas == [Area::window(scene.window)];
+        let shift = whole
+            .then(|| self.shift(scene, shown, &rendered.written, hint))
+            .flatten();
+        let moved = shift.map(|by| moved(&shown.rows, by));
+        let old = moved.as_deref().unwrap_or(&shown.rows);
+        (
+            shift,
+            dirty_areas(flat, old, &rendered.written, &rendered.sent),
+        )
     }
 
     /// The pager quits: the shade's image, which the encoder's ledger
@@ -520,6 +547,39 @@ fn render(
         bars,
         written,
     })
+}
+
+/// Whether a frame's synchronized update also goes through `carrier`'s
+/// passthrough: where the carrier drops an application's own update, tmux
+/// before 3.7, and the frame writes the cells of a picture that kiri plays
+/// by redrawing them, `redrawn`. tmux 3.6 then sends those cells as it
+/// collects them, and the terminal outside would show a picture half drawn.
+/// A carrier that buffers the update itself, `None`, gets no second one.
+fn carried(carrier: &Carrier, redrawn: bool) -> bool {
+    redrawn && carrier.passes_synchronized_output == Some(false)
+}
+
+/// Opens the update through the carrier's passthrough as well, when
+/// `carried`, after the plain opening that [`output::begin_update`] wrote.
+fn begin_carried(carried: bool, out: &mut impl Write) -> io::Result<()> {
+    if carried {
+        out.write_all(tmux::passthrough(output::BEGIN_UPDATE).as_bytes())?;
+    }
+    Ok(())
+}
+
+/// Ends the update, and when `carried`, the one through the passthrough:
+/// after the plain end, the reset of the scroll region makes tmux 3.6 send
+/// the cells it has collected, which the wrapped end would otherwise
+/// overtake. The reset homes tmux's cursor; every frame places its first
+/// cell itself, so nothing depends on where the cursor was.
+fn end_update(carried: bool, out: &mut impl Write) -> io::Result<()> {
+    output::end_update(out)?;
+    if carried {
+        output::reset_scroll_region(out)?;
+        out.write_all(tmux::passthrough(output::END_UPDATE).as_bytes())?;
+    }
+    Ok(())
 }
 
 /// Writes the lines in row order, each at the column of its area, then the

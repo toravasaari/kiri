@@ -483,9 +483,15 @@ rows show, the clear (or, for a frame that changes some rows, the erases),
 and then the cells and the bars, all inside one synchronized update. A
 terminal that does not hold a synchronized update, such as kitty behind
 tmux 3.6, which may draw what has come so far, then never shows a row erased
-and waiting for its image. There is no switch for it, and nothing in the
-presenter knows of tmux. The rows' bytes it keeps to tell what changed are
-the cells, so a row that sent its image compares the same as before.
+and waiting for its image. The order needs no switch. One thing in the
+presenter knows of the carrier: tmux 3.6 drops the update itself, so a
+frame that writes the cells of a picture kiri redraws also opens and closes
+it through tmux's passthrough, where the carrier's
+`passes_synchronized_output` is `Some(false)`. The close is the plain end,
+then `ESC [ r`, which makes tmux 3.6 send the cells it collected, then the
+wrapped end; without it a Ghostty behind tmux 3.6 shows the picture half
+redrawn. The rows' bytes it keeps to tell what changed are the cells, so a
+row that sent its image compares the same as before.
 
 On a terminal that draws sixel the presenter works on the same rows, but an
 image row is a row of its own: its bytes are blank cells and the sixel of the
