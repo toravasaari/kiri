@@ -274,6 +274,42 @@ fn in_ghostty_kiri_redraws_the_image_with_each_frame_at_its_gap() {
 }
 
 #[test]
+fn in_ghostty_behind_tmux_3_6_each_redrawn_frame_is_bracketed_through_tmux_too() {
+    use crate::typeset::caps::Carrier;
+    // tmux 3.6 drops the application's own synchronized update, so each
+    // frame that redraws the picture's cells also opens and closes its
+    // update through tmux's passthrough.
+    let carrier = Carrier {
+        name: Some("tmux 3.6".into()),
+        passes_synchronized_output: Some(false),
+        ..Carrier::tmux()
+    };
+    let (document, mut inputs) = ghostty(animated(0, Plays::Forever));
+    inputs.caps.carrier = carrier;
+    let mut reads: Vec<&[u8]> = vec![b"", CLICK];
+    reads.extend(idle(60));
+    reads.push(b"q");
+    let (out, terminal) = played((document, inputs), &reads);
+    let opened = "\x1bPtmux;\x1b\x1b[?2026h\x1b\\";
+    let bracketed = out.matches(opened).count();
+    assert!(bracketed >= 3, "{bracketed} frames bracketed");
+    // The frames the splitter sees are the updates that are not wrapped:
+    // the plain opening of a wrapped update is not a frame's start.
+    let frames = terminal.frames();
+    assert_eq!(
+        frames.len(),
+        out.matches("\x1b[?2026h").count() - bracketed,
+        "{frames:?}"
+    );
+    let carried = frames
+        .iter()
+        .filter(|f| f.starts_with("\x1bPtmux;"))
+        .count();
+    assert_eq!(carried, bracketed, "{frames:?}");
+    assert_eq!(out.matches("\x1b[r").count(), bracketed);
+}
+
+#[test]
 fn in_ghostty_what_plays_its_plays_rests_on_its_last_frame() {
     let mut reads: Vec<&[u8]> = vec![b"", CLICK];
     reads.extend(idle(120));
