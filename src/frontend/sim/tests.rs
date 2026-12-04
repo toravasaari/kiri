@@ -202,6 +202,56 @@ fn recorded_answers_become_the_capabilities_the_pager_draws_with() {
     assert!(!foot.contains("\x1bP"), "foot behind tmux: {foot:?}");
 }
 
+/// A sixel terminal behind tmux 3.8, in a pane at the top left of the
+/// client's screen, with cells of 10 × 20 pixels.
+fn sixel_behind_tmux(columns: u16) -> Capabilities {
+    use crate::typeset::caps::Carrier;
+    Capabilities {
+        carrier: Carrier {
+            name: Some("tmux 3.8".into()),
+            ..Carrier::tmux_at(1, 1)
+        },
+        ..Capabilities::sixel(columns)
+    }
+}
+
+/// A document with text and a picture, in reading mode as kiri has it by
+/// default, behind tmux with sixel, paged as `paging` says.
+fn behind_tmux(paging: crate::session::settings::Paging) -> Ran {
+    Sim::new(40, 12)
+        .caps(sixel_behind_tmux(40))
+        .file("doc.md", "# Title\n\nSome text.\n\n![a](a.png)\n")
+        .reading_by_default()
+        .settings(move |settings| {
+            settings.paging = paging;
+            settings.initial_load = crate::session::settings::InitialLoad::Background;
+        })
+        .loads("a.png", Duration::from_millis(100), red())
+        .keys(1000, "q")
+        .kiri(&["doc.md"])
+}
+
+#[test]
+fn behind_tmux_the_pager_places_sixel_through_the_passthrough() {
+    let paged = behind_tmux(crate::session::settings::Paging::Always).out;
+    // Reading mode draws the text as pictures too, and each tile goes in a
+    // passthrough with the move to its cell.
+    assert!(paged.contains("\x1bPtmux;\x1b\x1b["), "{paged:?}");
+    assert!(paged.contains("\x1b\x1bP0;1;0q"), "{paged:?}");
+    assert!(!paged.contains("Some text"), "{paged:?}");
+    assert!(!paged.contains("[image: a]"), "{paged:?}");
+}
+
+#[test]
+fn printed_behind_tmux_sixel_is_alt_text_and_reading_mode_is_off() {
+    // `-P`: no frame to place the tiles in, so the text layout with the
+    // picture's alt text, and no sixel at all.
+    let printed = behind_tmux(crate::session::settings::Paging::Never).out;
+    assert!(printed.contains("Some text"), "{printed:?}");
+    assert!(printed.contains("[image: a]"), "{printed:?}");
+    assert!(!printed.contains("\x1bP"), "{printed:?}");
+}
+
 #[test]
 fn a_recorded_terminal_on_a_pipe_gets_plain_text() {
     use crate::term::testing::Recorded;
@@ -349,4 +399,36 @@ fn an_update_opened_through_tmux_too_is_one_frame() {
         frames_in(&out),
         [format!("{wrapped}a\x1b[?2026l"), "b\x1b[?2026l".to_owned()]
     );
+}
+
+#[test]
+fn the_size_of_a_page_down_of_reading_mode_behind_tmux() {
+    // S09 in reading mode, where nearly every row is a picture, a page down
+    // in a window of 80 × 24 behind tmux: every row is written, and so the
+    // tiles of every row go again after the update. A change of what is
+    // sent again, or of how, shows here.
+    let document = include_str!("../../../examples/S09-reading-mode.md");
+    let ran = Sim::new(80, 24)
+        .caps(sixel_behind_tmux(80))
+        .file("S09.md", document)
+        .reading_by_default()
+        .settings(|settings| {
+            settings.paging = crate::session::settings::Paging::Always;
+            settings.initial_load = crate::session::settings::InitialLoad::Background;
+        })
+        .keys(1000, " ")
+        .keys(2000, "q")
+        .kiri(&["S09.md"]);
+    let frames = ran.frames();
+    assert_eq!(frames.len(), 2, "the first page and the next");
+    let down = frames[1];
+    let end = down.find("\x1b[?2026l").expect("the update's end");
+    let summary = format!(
+        "frame: {} bytes\nupdate: {} bytes\nafter it: {} bytes in {} tiles",
+        down.len(),
+        end,
+        down.len() - end,
+        down.matches("\x1bPtmux;").count(),
+    );
+    insta::assert_snapshot!(summary);
 }
