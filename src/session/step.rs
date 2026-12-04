@@ -469,6 +469,15 @@ fn finish(pager: &mut Pager, mut effects: Vec<Effect>) -> Vec<Effect> {
             .unwrap_or(effects.len());
         effects.insert(at, Effect::SetCells(cell));
     }
+    // The pane's place, which the next layout is drawn at, is asked before
+    // the effects that end this one; with none, a layout of the same lines
+    // ends it.
+    if std::mem::take(&mut pager.state.place) {
+        match effects.iter().position(Effect::ends) {
+            Some(at) => effects.insert(at, Effect::AskPlace),
+            None => effects.extend([Effect::AskPlace, Effect::Relayout { reuse: true }]),
+        }
+    }
     effects
 }
 
@@ -494,6 +503,13 @@ fn input(pager: &mut Pager, bytes: &[u8], now: Instant) -> Vec<Effect> {
     effects.splice(0..0, nudge);
     if effects.last().is_some_and(Effect::ends) {
         return effects;
+    }
+    // The focus came back or Ctrl+L was pressed where the pane's place
+    // counts: with the read's keys taken, the layout ends to ask for it,
+    // and stops what plays first, as one that keeps its lines does.
+    if pager.state.place {
+        effects.extend(animate(pager, now));
+        return finish(pager, effects);
     }
     // Keys that moved the view start the rest again; with none, the check
     // is due when the time has come.
@@ -733,13 +749,11 @@ fn report(pager: &mut Pager, key: Key, effects: &mut Vec<Effect>) -> bool {
         // comes before the arm below, which for a focus that was never out
         // loses what the terminal layer sent but draws nothing of the
         // sixels, and the pane may have moved, so with a place it is asked
-        // again and the layout comes with it.
+        // again once the read's keys are taken, and the layout comes with it.
         Key::FocusIn if pager.run.adapter.redraws_on_focus => {
             pager.state.focus = Focus::In;
             effects.push(Effect::Lose);
-            if pager.run.wants_place() {
-                effects.extend([Effect::AskPlace, Effect::Relayout { reuse: true }]);
-            }
+            pager.state.place |= pager.run.wants_place();
             pager.pending.again = true;
         }
         // tmux passed no images while the pane was not shown: those sent

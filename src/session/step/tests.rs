@@ -2548,6 +2548,29 @@ fn the_pane_s_place_is_asked_again_on_resize_focus_in_and_ctrl_l() {
 }
 
 #[test]
+fn keys_in_the_read_of_a_focus_in_or_ctrl_l_are_taken_before_the_place_is_asked() {
+    let now = Instant::now();
+    // A key typed right after the focus came back, or after Ctrl+L, comes
+    // in the same read: it moves the view, and the place is asked once,
+    // after the read's keys.
+    for read in ["\x1b[Ij", "\x0cj", "\x1b[I\x0cj"] {
+        let mut state = State::new(SearchCase::Smart);
+        with_pager(30, 5, &mut state, run_placed(true, now), now, |pager| {
+            step(pager, Msg::Shown(now));
+            let effects = typed(pager, read, now);
+            assert_eq!(pager.layout.view.top(), 1, "{read:?}");
+            let kinds = kinds(&effects);
+            assert_eq!(kinds.iter().filter(|k| **k == "ask place").count(), 1);
+            assert_eq!(
+                kinds[kinds.len() - 2..],
+                ["ask place", "relayout, same lines"],
+                "{read:?}: {kinds:?}"
+            );
+        });
+    }
+}
+
+#[test]
 fn without_a_place_or_without_sixel_nothing_asks_tmux_for_it() {
     let now = Instant::now();
     let resized = || Msg::Window {
