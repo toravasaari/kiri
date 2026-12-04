@@ -292,7 +292,7 @@ fn graphics_text(caps: &Capabilities, protocols: &[&str]) -> &'static str {
             if caps.carrier.wraps_graphics && caps.carrier.place.is_none() =>
         {
             "sixel behind tmux, but the pane's place is unknown (a popup, tmux did not \
-             tell, or the passthrough is forced outside tmux): images show their alt text"
+             tell, or the passthrough is forced): images show their alt text"
         }
         (Graphics::Sixel(_), false) => {
             "sixel, but the size of a cell is unknown: images show their alt text"
@@ -951,5 +951,10 @@ mod tests {
             text.contains("| Graphics | sixel behind tmux, but the pane's place is unknown"),
             "{text}"
         );
+        assert!(
+            text.contains("or the passthrough is forced): images show"),
+            "{text}"
+        );
+        assert!(!text.contains("forced outside tmux"), "{text}");
     }
 }

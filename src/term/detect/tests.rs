@@ -134,6 +134,7 @@ fn forced_sixel_in_tmux_follows_each_passthrough() {
         detect_with_tmux(Mode::Sixel, &in_tmux(), Passthrough::Tmux, true, answers);
     assert_eq!(sent, Some(GraphicsQuery::Wrapped));
     assert!(found.caps.carrier.wraps_graphics);
+    assert!(!found.caps.draws_images(), "no pane's place: alt text");
     // `none` gives raw sixel: nothing is wrapped and no pane is made.
     let (_, sent, found) =
         detect_with_tmux(Mode::Sixel, &in_tmux(), Passthrough::None, true, answers);
