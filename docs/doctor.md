@@ -103,10 +103,12 @@ terminal's device attributes list sixel, or `--mode sixel` asked for it, and
 no placeholders were found; it adds that the terminal also has kitty's
 graphics protocol when that answered. The fifth, `sixel, but the size of a
 cell is unknown: images show their alt text`, is sixel when neither the
-window size nor the terminal tells the size of a cell. The sixth, `sixel,
-which kiri does not draw behind tmux: images show their alt text`, is sixel
-found inside tmux and not drawn there: kiri draws it behind tmux only where
-tmux told where the pane is, and with the size of a cell.
+window size nor the terminal tells the size of a cell. The sixth, `yes, sixel,
+drawn through tmux, in the pager`, is sixel found inside tmux: kiri places each
+picture at the pane's place, which only the pager's frames can do. The
+seventh, `sixel behind tmux, but the pane's place is unknown`, is sixel
+inside tmux in a popup, or where tmux did not tell the place: images show
+their alt text.
 
 ## Settings
 
@@ -159,7 +161,7 @@ Each answer, what it looks like and what kiri takes from it:
 
 ## When something looks wrong
 
-**Images show their alt text.** Read the **Graphics** row. With `sixel`, the terminal has sixel, which kiri does not draw without the size of a cell, nor behind tmux where tmux did not tell where the pane is, as in a popup. With `no`,
+**Images show their alt text.** Read the **Graphics** row. With `sixel`, the terminal has sixel, which kiri does not draw without the size of a cell, nor behind tmux where tmux did not tell where the pane is, as in a popup. Behind tmux, sixel pictures that went after a window switch or a resize come back with Ctrl+L. With `no`,
 look for `\e_G` in the probe answers: without it, the terminal did not
 answer the graphics query. Inside screen, the questions may not reach the
 terminal at all; inside tmux, they reach it only when kiri wraps them and

@@ -77,7 +77,7 @@ toc_preview = false
 # "wait", or "background" to show the text at once.
 initial_load = "wait"
 
-# Whether kitty's images pass through tmux: "detect", "none" or "tmux";
+# Whether images pass through tmux: "detect", "none" or "tmux";
 # see Passthrough below.
 passthrough = "detect"
 
@@ -204,7 +204,8 @@ say so. It still asks for the size of a cell and for the limits of sixel,
 and without a size for a cell images stay alt text. `auto` draws sixel in a
 terminal whose device attributes list it, such as xterm started with
 `-ti vt340`, unless the terminal has kitty's Unicode placeholders; behind
-tmux it does not.
+tmux it does too, as [Passthrough](#passthrough) says, and `--mode sixel`
+finds tmux as `auto` does.
 
 ## Width
 
@@ -351,6 +352,11 @@ the size its header gives, so the pager may open for a list of broken
 images, although the error messages that stand in for them would fit the
 window. A broken SVG has no header size, and is shown as an error.
 
+Behind tmux, where sixel is drawn (see [Passthrough](#passthrough)), `auto`
+pages every document, however short, as printed rows have nowhere to put
+the pictures: `-P` and `--paging never` still print, with the pictures'
+alt text and without reading mode.
+
 Two things are paged only with `always`: a document from standard input,
 often another command's output, and the `--doctor` report. `never` pages
 nothing. Whatever the setting, kiri prints the document when its output is
@@ -480,7 +486,7 @@ the line cannot show.
 
 ## Passthrough
 
-Inside tmux, kitty's images reach kitty only when kiri wraps them in
+Inside tmux, images reach the terminal only when kiri wraps them in
 tmux's passthrough. The first of these that is given decides whether it
 does:
 
@@ -498,6 +504,17 @@ always and runs no tmux command, and with `none` it never wraps them.
 Headings stay one row high inside tmux, as tmux cannot pass kitty's
 text sizing, and an image that loads in the background has no moving
 band below it; the status line still says `[rendering: 1/3]`.
+
+Sixel, for xterm, foot and other sixel terminals, is drawn through tmux too,
+in the pager: kiri asks tmux where its pane is on the screen and writes each
+picture in a passthrough at its cell there, after the frame's text. So the
+pager opens for every document behind tmux with sixel, and `-P` prints with
+the pictures' alt text. In a popup, which has no place of its own, and when
+tmux does not tell the place, the pictures stay alt text. A sixel picture
+is erased when tmux redraws the pane, as it does for a window switch, a split
+or a resized pane; Ctrl+L brings the pictures back. With `--passthrough
+none`, or with a tmux built with sixel support, kiri does not wrap anything,
+and what the terminal gets is tmux's own sixel handling.
 
 tmux passes images only while kiri's pane is shown, so the pager sends
 the images it drew meanwhile again when the pane is shown again. tmux
@@ -1022,7 +1039,7 @@ html_tags = "hide"
 | `KIRI_FOLLOW_JUMP` | Which change auto-follow moves the view to; see [Follow jump](#follow-jump) |
 | `KIRI_TOC` | Whether the contents bar shows when the pager opens; see [Contents bar](#contents-bar) |
 | `KIRI_INITIAL_LOAD` | Whether the pager waits for the images; see [Initial load](#initial-load) |
-| `KIRI_PASSTHROUGH` | Whether kitty's images pass through tmux; see [Passthrough](#passthrough) |
+| `KIRI_PASSTHROUGH` | Whether images pass through tmux; see [Passthrough](#passthrough) |
 | `KIRI_MOUSE` | Whether the pager takes the mouse; see [Mouse](#mouse) |
 | `KIRI_READING` | Whether reading mode is on; see [Reading](#reading) |
 | `KIRI_WIDE` | How wide code and tables show in reading mode: `wrap` or `scroll`; see [Wide](#wide) |

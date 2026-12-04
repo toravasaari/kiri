@@ -1015,7 +1015,11 @@ again after them. The pager asks tmux for the place again on a resize, on
 focus-in and on Ctrl+L, and draws the frame whole when the pane moved; the
 terminal does not scroll the screen there. Print mode has no frame to place
 tiles in, so a run that surely prints draws no sixel behind tmux and shows
-alt text (`plan::for_printing`).
+alt text (`plan::for_printing`). The route reads the same predicate
+(`Capabilities::sixel_through_carrier`) to page: `plan::for_placed_sixel`
+turns `auto` into `always` for every route but standard input, once the
+capabilities exist, so the pager opens for every document there; `never`
+and `-P` still print. `--mode sixel` finds tmux as `auto` and `kitty` do.
 
 tmux drops output for a client that cannot keep up, and the images in it
 with it. Through tmux the encoder therefore notes the images it sends in its
