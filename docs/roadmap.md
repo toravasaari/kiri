@@ -2311,6 +2311,12 @@ as `examples/Gi=2779044954,p=1263096393;OK` is printed in the terminal:
 kitty's answer to a graphics command, shown as text. Seen on `master`
 before the adapter groundwork.
 
+#### B49 xterm in text mode: Tab selects no links
+
+In xterm, in text mode (`--no-reading`), Tab does not select a link. Not
+known whether it is kiri or how xterm was started; not seen to come from
+the sixel animation work.
+
 ### Upstream bugs
 
 Bugs in projects kiri uses. kiri works around most of them until they
