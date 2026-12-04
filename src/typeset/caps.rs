@@ -357,6 +357,18 @@ impl Capabilities {
         matches!(&self.graphics, Graphics::Sixel(_)) && !self.carrier.wraps_graphics
     }
 
+    /// Whether the graphics are sixel behind a carrier that wraps graphics,
+    /// as tmux, with the place of kiri's pane known: each picture is then
+    /// placed at a cell of the client's screen after a frame is written,
+    /// which only the pager's frames do. Print mode, which writes rows at
+    /// the cursor, shows alt text there (`session::plan::for_printing`).
+    /// The one predicate of that fact, for the print gate and the paging.
+    pub fn sixel_through_carrier(&self) -> bool {
+        matches!(&self.graphics, Graphics::Sixel(_))
+            && self.carrier.wraps_graphics
+            && self.carrier.place.is_some()
+    }
+
     /// Colours and attributes that any modern terminal understands.
     pub fn ansi(width: u16) -> Self {
         Self {

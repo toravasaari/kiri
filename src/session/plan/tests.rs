@@ -21,6 +21,36 @@ fn printed_animations_show_their_first_frame_in_every_terminal() {
     }
 }
 
+/// A sixel terminal behind tmux, in a pane whose place is known when
+/// `placed`.
+fn sixel_behind_tmux(placed: bool) -> Capabilities {
+    use crate::typeset::caps::{Carrier, PanePlace};
+    Capabilities {
+        carrier: Carrier {
+            place: placed.then_some(PanePlace { row: 1, column: 1 }),
+            ..Carrier::tmux()
+        },
+        ..Capabilities::sixel(80)
+    }
+}
+
+#[test]
+fn printing_draws_no_sixel_through_tmux_and_changes_nothing_else() {
+    let printed = for_printing(sixel_behind_tmux(true));
+    assert_eq!(printed.graphics, Graphics::None);
+    assert!(!printed.draws_images());
+    assert!(!reading(true, &printed));
+    // Outside tmux, behind a carrier with no place, and on kitty behind
+    // tmux, printing draws as the pager does.
+    let kitty = Capabilities {
+        carrier: sixel_behind_tmux(true).carrier,
+        ..Capabilities::kitty(80)
+    };
+    for caps in [Capabilities::sixel(80), sixel_behind_tmux(false), kitty] {
+        assert_eq!(for_printing(caps.clone()), caps);
+    }
+}
+
 #[test]
 fn auto_pages_a_document_longer_than_the_window() {
     assert!(pages(Paging::Auto, true, 25, Some(24)));

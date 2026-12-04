@@ -7,7 +7,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::session::settings::{Follow, InitialLoad, Paging};
-use crate::typeset::caps::{Capabilities, Playback};
+use crate::typeset::caps::{Capabilities, Graphics, Playback};
 use crate::typeset::diagnostic::{Code, Diagnostic};
 use crate::typeset::input::Input;
 use crate::typeset::reading::engine::Reading;
@@ -52,6 +52,20 @@ pub fn printing(reading: Option<&mut Reading>) {
 /// frame, as kitty would play it on after kiri has gone and Ghostty cannot.
 pub fn printing_still(mut caps: Capabilities) -> Capabilities {
     caps.playback = Playback::None;
+    caps
+}
+
+/// `caps` for a run that prints the files and never pages them: sixel that
+/// would be placed through a carrier ([`Capabilities::sixel_through_carrier`])
+/// is not drawn, as printed rows have no frame and no place to put it in,
+/// and the pictures show their alt text. Made before anything reads the
+/// capabilities, so reading mode, which draws its text as pictures, is off
+/// too.
+pub fn for_printing(mut caps: Capabilities) -> Capabilities {
+    if caps.sixel_through_carrier() {
+        caps.graphics = Graphics::None;
+        caps.playback = Playback::None;
+    }
     caps
 }
 
