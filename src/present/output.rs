@@ -198,6 +198,34 @@ pub struct Writer<'a> {
     /// Whether the row rendered last drew a picture that kiri plays by
     /// redrawing its cells.
     redrawn: bool,
+    /// The tiles the row rendered last kept back from its cells, each at
+    /// its column of the line.
+    tiles: Vec<LineTile>,
+}
+
+/// A tile of a row's picture that the adapter kept back from the row's
+/// cells, with the cell it starts at, counted in cells from the first of
+/// the line: the writer knows where the picture is in the line, and the
+/// adapter only where the tile is in the picture's row.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct LineTile {
+    pub column: u16,
+    pub bytes: Vec<u8>,
+}
+
+impl LineTile {
+    /// A number that is the same for the same tiles, and for no others
+    /// but by chance: what stands for them in the comparison of a row,
+    /// whose cells are blank when they are kept back. 0 for none.
+    pub fn digest(tiles: &[LineTile]) -> u64 {
+        use std::hash::{DefaultHasher, Hash, Hasher};
+        if tiles.is_empty() {
+            return 0;
+        }
+        let mut hasher = DefaultHasher::new();
+        tiles.hash(&mut hasher);
+        hasher.finish()
+    }
 }
 
 /// The right edge of an area a row is written in.
@@ -236,6 +264,7 @@ impl<'a> Writer<'a> {
             framed: false,
             frame_written: false,
             redrawn: false,
+            tiles: Vec::new(),
             edge: None,
         }
     }
@@ -463,6 +492,7 @@ impl<'a> Writer<'a> {
         cells: &mut impl Write,
     ) -> io::Result<()> {
         self.sends.clear();
+        self.tiles.clear();
         self.framed = false;
         let result = self.cells(line, row, cells);
         self.redrawn = self.encoder.take_redrew();
@@ -683,6 +713,7 @@ impl Writer<'_> {
         };
         self.framed |= row.traffic() == Traffic::Frame;
         self.encoder.write_row(row, caps, out)?;
+        self.keep_tiles_at(start);
         *current = left_by(drawing, plain);
         Ok(last)
     }
@@ -788,8 +819,24 @@ impl Writer<'_> {
             pixels: None,
         };
         self.encoder.write_row(row, caps, out)?;
+        self.keep_tiles_at(column);
         *current = left_by(drawing, plain);
         Ok(last)
+    }
+
+    /// Takes the tiles the row just written kept back and keeps them with
+    /// their columns in the line, the row's own `column` added.
+    fn keep_tiles_at(&mut self, column: usize) {
+        let at = |offset: u16| {
+            u16::try_from(column)
+                .unwrap_or(u16::MAX)
+                .saturating_add(offset)
+        };
+        let tiles = (self.encoder.take_tiles().into_iter()).map(|piece| LineTile {
+            column: at(piece.offset),
+            bytes: piece.bytes,
+        });
+        self.tiles.extend(tiles);
     }
 
     /// Whether the `cells` of an image from column `start` reach the last
@@ -951,6 +998,12 @@ impl Writer<'_> {
     /// that kiri plays by redrawing its cells.
     pub fn redrawn(&self) -> bool {
         self.redrawn
+    }
+
+    /// The tiles the row rendered last, by [`Writer::row`], kept back from
+    /// its cells: none unless the adapter keeps them back.
+    pub fn tiles(&self) -> &[LineTile] {
+        &self.tiles
     }
 
     /// The presenter wrote out a row that [`Writer::framed`] said is a

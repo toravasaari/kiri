@@ -200,11 +200,29 @@ impl Encoder {
         }
     }
 
+    /// [`Encoder::with`], with sixel's adapter keeping the tiles of its rows
+    /// back from their cells, for the tests of what is done with them.
+    #[cfg(test)]
+    pub fn keeping_tiles(sending: Sending, caps: &Capabilities) -> Self {
+        Self {
+            sending,
+            adapter: Chosen::with_tiles_kept_back(caps, true),
+            ..Self::default()
+        }
+    }
+
     /// Whether, since it was last asked, a picture that kiri plays by
     /// redrawing its cells was drawn: the row drawn then shows a frame of
     /// an animation by its cells alone, if it is written.
     pub fn take_redrew(&mut self) -> bool {
         std::mem::take(&mut self.redrew)
+    }
+
+    /// The tiles the row written last kept back from its cells, as the
+    /// adapter's `take_tiles` gives them: none for every adapter but
+    /// sixel's with the setting on.
+    pub fn take_tiles(&mut self) -> Vec<adapter::Piece> {
+        self.adapter.take_tiles()
     }
 
     /// Whether the terminal holds the images it is sent, as its adapter

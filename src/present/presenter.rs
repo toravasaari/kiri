@@ -19,7 +19,7 @@ use std::io::{self, Write};
 use std::ops::Range;
 
 use crate::present::encoder::Encoder;
-use crate::present::output::{self, Canvas, Edge, Writer};
+use crate::present::output::{self, Canvas, Edge, LineTile, Writer};
 use crate::present::scene::{Area, Flat, Scene, Surface, flatten};
 use crate::present::tmux;
 use crate::typeset::caps::Carrier;
@@ -117,6 +117,10 @@ fn places(flat: &Flat<'_>, window: (u16, u16)) -> Vec<Place> {
 struct Written {
     slot: Range<usize>,
     bytes: Vec<u8>,
+    /// The digest of the row's tiles that the adapter kept back from its
+    /// cells, 0 where it kept none: a new picture on the same blank cells
+    /// is a changed row.
+    tiles: u64,
 }
 
 /// The rendered rows of a frame: what the rows send to the terminal, all
@@ -133,6 +137,10 @@ struct Rendered {
     /// Whether each row draws a picture that kiri plays by redrawing its
     /// cells.
     redrawn: Vec<bool>,
+    /// The tiles each row kept back from its cells, at their columns of the
+    /// line, for the end of the frame to place.
+    #[expect(dead_code, reason = "the end of the frame places them, in step 3b")]
+    tiles: Vec<Vec<LineTile>>,
     bars: Vec<Bar>,
     written: Vec<Written>,
 }
@@ -445,6 +453,7 @@ fn render(
     let mut sent = Vec::with_capacity(total);
     let mut framed = Vec::with_capacity(total);
     let mut redrawn = Vec::with_capacity(total);
+    let mut tiles = Vec::with_capacity(total);
     let mut sends = Vec::new();
     // The rows bars are drawn over, as the window's rows from 0: their
     // placeholders are written whole, as in the short form the cells after a
@@ -461,6 +470,7 @@ fn render(
             sent.push(false);
             framed.push(false);
             redrawn.push(false);
+            tiles.push(Vec::new());
             continue;
         };
         writer.dim(row.dim);
@@ -475,6 +485,7 @@ fn render(
         sent.push(writer.sent_image());
         framed.push(writer.framed());
         redrawn.push(writer.redrawn());
+        tiles.push(writer.tiles().to_vec());
     }
     writer.dim(false);
     writer.whole_placeholders(false);
@@ -524,7 +535,8 @@ fn render(
         .rows()
         .zip(&lines)
         .zip(places)
-        .map(|(((_, _, row), line), place)| {
+        .zip(&tiles)
+        .map(|((((_, _, row), line), place), tiles)| {
             let mut bytes = line.clone().unwrap_or_default();
             for bar in bars.iter().filter(|bar| bar.is_in(place, places)) {
                 bytes.extend_from_slice(&bar.bytes);
@@ -532,6 +544,7 @@ fn render(
             Written {
                 slot: row.slot.clone(),
                 bytes,
+                tiles: LineTile::digest(tiles),
             }
         })
         .collect();
@@ -541,6 +554,7 @@ fn render(
         sent,
         framed,
         redrawn,
+        tiles,
         bars,
         written,
     })
@@ -727,6 +741,7 @@ fn moved(old: &[Written], by: isize) -> Vec<Written> {
     let unknown = |r: usize| Written {
         slot: r..r,
         bytes: Vec::new(),
+        tiles: 0,
     };
     (0..old.len())
         .map(|r| {
@@ -740,6 +755,7 @@ fn moved(old: &[Written], by: isize) -> Vec<Written> {
             Written {
                 slot: start..row.slot.end.saturating_add_signed(-by),
                 bytes: row.bytes.clone(),
+                tiles: row.tiles,
             }
         })
         .collect()

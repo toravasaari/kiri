@@ -65,8 +65,27 @@ type Frame<'a> = (&'a [Line], &'a [(usize, usize, &'a str)]);
 /// What presenting each of `frames` writes, in a window of 20 columns, with
 /// `caps`.
 fn frames_of(images: &Images, caps: &Capabilities, frames: &[Frame]) -> Vec<String> {
+    frames_by(
+        Encoder::with(Sending::default(), caps),
+        images,
+        caps,
+        frames,
+    )
+}
+
+/// [`frames_of`], with the tiles of the rows kept back from their cells.
+fn frames_keeping(images: &Images, caps: &Capabilities, frames: &[Frame]) -> Vec<String> {
+    let encoder = Encoder::keeping_tiles(Sending::default(), caps);
+    frames_by(encoder, images, caps, frames)
+}
+
+fn frames_by(
+    mut encoder: Encoder,
+    images: &Images,
+    caps: &Capabilities,
+    frames: &[Frame],
+) -> Vec<String> {
     let mut presenter = Presenter::default();
-    let mut encoder = Encoder::with(Sending::default(), caps);
     let mut writer = Writer::new(images, caps, Page::default(), &mut encoder);
     let rows = frames
         .iter()
@@ -172,4 +191,28 @@ fn another_picture_on_the_same_rows_is_a_changed_row() {
     assert_eq!(frames[1].matches("ESC P0").count(), 2, "{:?}", frames[1]);
     assert!(!frames[1].contains("same"), "{:?}", frames[1]);
     assert!(frames[1].contains("#0;2;0;0;78"), "{:?}", frames[1]);
+}
+
+#[test]
+fn with_the_tiles_kept_back_another_picture_on_the_same_cells_is_still_a_changed_row() {
+    let (images, placements) = pictures(2, 2, &[("s.png", [200, 0, 0]), ("t.png", [0, 0, 200])]);
+    let (red, blue) = (lines("same", &placements[0]), lines("same", &placements[1]));
+    let caps = sixel(1000);
+    // The cells of both are blank, and nothing but the tiles tells them apart.
+    let frames = frames_keeping(&images, &caps, &[(&red, &[]), (&blue, &[]), (&blue, &[])]);
+    assert!(!frames[0].contains("ESC P0"), "{:?}", frames[0]);
+    let row = "ESC 7  ESC 8ESC [2C";
+    assert!(
+        frames[1].contains(&format!("ESC [2;1H{row}")),
+        "{:?}",
+        frames[1]
+    );
+    assert!(
+        frames[1].contains(&format!("ESC [3;1H{row}")),
+        "{:?}",
+        frames[1]
+    );
+    // The same picture again: the rows are left alone.
+    assert!(!frames[2].contains("ESC [2;1H"), "{:?}", frames[2]);
+    assert!(!frames[2].contains("ESC [3;1H"), "{:?}", frames[2]);
 }
