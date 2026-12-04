@@ -2794,3 +2794,55 @@ fn what_a_terminal_plays_is_built_from_the_first_frame_whatever_is_there() {
     encoder.append_frames(placement, picture, signature, 0, pixel_frames(2));
     assert_eq!(starts_at(&encoder, &caps, &images), 0);
 }
+
+/// Whether drawing `a.gif` through `caps` with the mark `state` redrew it,
+/// as `take_redrew` tells, and whether it tells again at once.
+fn redrew(caps: &Capabilities, state: State) -> (bool, bool) {
+    let mut images = Images::new();
+    images.insert("a.gif", Ok(animated([100, 200, 300], Plays::Forever)));
+    let mut encoder = Encoder::with(Sending::default(), caps);
+    encoder.show_marks(in_state("a.gif", state));
+    encoder.show_frames(HashMap::from([(ImageKey::from("a.gif"), 1)]));
+    let mut out = Vec::new();
+    let placement = placed("a.gif", 2, 1, Shows::Image);
+    encoder.id(&placement, &images, caps, &mut out).unwrap();
+    (encoder.take_redrew(), encoder.take_redrew())
+}
+
+#[test]
+fn a_picture_kiri_plays_by_redrawing_says_so_once_per_ask() {
+    let (first, again) = redrew(&playing(Playback::Redraw), State::Playing);
+    assert!(first, "a picture playing by redraw has the signal");
+    assert!(!again, "asking takes it");
+}
+
+#[test]
+fn no_signal_for_a_picture_the_terminal_plays_or_one_that_is_stopped() {
+    let (terminal, _) = redrew(&playing(Playback::Terminal), State::Playing);
+    assert!(!terminal, "kitty plays it itself");
+    for state in [State::Stopped, State::Ended, State::Waiting(0)] {
+        let (redrawn, _) = redrew(&playing(Playback::Redraw), state);
+        assert!(!redrawn, "{state:?}");
+    }
+    let (none, _) = redrew(&playing(Playback::None), State::Playing);
+    assert!(!none, "no one plays it");
+}
+
+#[test]
+fn no_signal_on_sixel_or_for_a_frame_without_an_animation() {
+    let sixel = Capabilities {
+        playback: Playback::Redraw,
+        ..Capabilities::sixel(40)
+    };
+    let (redrawn, _) = redrew(&sixel, State::Playing);
+    assert!(!redrawn, "sixel redraws a row, not cells");
+    let caps = playing(Playback::Redraw);
+    let red = RgbaImage::from_pixel(20, 20, image::Rgba([255, 0, 0, 255]));
+    let mut images = Images::new();
+    images.insert("b.png", Ok(Source::Raster(red)));
+    let mut encoder = Encoder::with(Sending::default(), &caps);
+    let mut out = Vec::new();
+    let placement = placed("b.png", 2, 1, Shows::Image);
+    encoder.id(&placement, &images, &caps, &mut out).unwrap();
+    assert!(!encoder.take_redrew(), "a still image");
+}

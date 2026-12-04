@@ -1087,3 +1087,45 @@ fn the_bytes_of_bands_placed_over_their_rows() {
         .collect();
     insta::assert_snapshot!(escaped.join("\n"));
 }
+
+#[test]
+fn a_row_of_a_picture_kiri_redraws_tells_the_frame_so_and_a_still_does_not() {
+    use crate::typeset::caps::Playback;
+    use crate::typeset::images::animation::{Animation, Frame, Plays};
+    use crate::typeset::images::{ImageKey, Source};
+    use std::time::Duration;
+    let (line, mut images) = embedded(0, 1, Style::default());
+    let frames = (0..2u8)
+        .map(|n| Frame {
+            image: image::RgbaImage::from_pixel(30, 20, image::Rgba([n * 90, 0, 0, 255])),
+            gap: Duration::from_millis(100),
+        })
+        .collect();
+    let animation = Animation {
+        frames,
+        plays: Plays::Forever,
+        over_budget: false,
+    };
+    let caps = |playback| Capabilities {
+        playback,
+        cell_pixels: Some((10, 20)),
+        ..Capabilities::kitty(40)
+    };
+    let drawn = |images: &Images, playback, state| {
+        let caps = caps(playback);
+        let mut encoder = Encoder::with(Sending::default(), &caps);
+        if let Some(state) = state {
+            encoder.show_marks([(ImageKey::from("e.png"), state)].into());
+        }
+        let mut writer = Writer::new(images, &caps, Page::default(), &mut encoder);
+        row_in(&mut writer, &line, 0, &mut Vec::new()).unwrap();
+        (writer.take_redrawn(), writer.take_redrawn())
+    };
+    let still = drawn(&images, Playback::Redraw, None);
+    assert_eq!(still, (false, false), "a still image");
+    images.insert("e.png", Ok(Source::Animated(Arc::new(animation))));
+    let playing = drawn(&images, Playback::Redraw, Some(State::Playing));
+    assert_eq!(playing, (true, false), "asking takes it");
+    assert!(!drawn(&images, Playback::Terminal, Some(State::Playing)).0);
+    assert!(!drawn(&images, Playback::Redraw, Some(State::Stopped)).0);
+}

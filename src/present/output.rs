@@ -182,6 +182,9 @@ pub struct Writer<'a> {
     /// Whether a frame written since the last query for the cursor had
     /// such a row among the rows it wrote out.
     frame_written: bool,
+    /// Whether a row written since the last [`Writer::take_redrawn`] drew a
+    /// picture that kiri plays by redrawing its cells.
+    redrawn: bool,
 }
 
 /// The right edge of an area a row is written in.
@@ -219,6 +222,7 @@ impl<'a> Writer<'a> {
             sends: Vec::new(),
             framed: false,
             frame_written: false,
+            redrawn: false,
             edge: None,
         }
     }
@@ -443,6 +447,7 @@ impl<'a> Writer<'a> {
         self.sends.clear();
         self.framed = false;
         let result = self.cells(line, row, cells);
+        self.redrawn |= self.encoder.take_redrew();
         let apart = std::mem::take(&mut self.sends);
         result?;
         sends.write_all(&apart)
@@ -922,6 +927,14 @@ impl Writer<'_> {
     /// frame of an animation that kiri plays: a [`Traffic::Frame`].
     pub fn framed(&self) -> bool {
         self.framed
+    }
+
+    /// Whether a row written since it was last asked drew a picture that
+    /// kiri plays by redrawing its cells: the frame then shows a new frame
+    /// of an animation by its cells alone, which a terminal behind a
+    /// carrier may draw half. Called once a frame is rendered.
+    pub fn take_redrawn(&mut self) -> bool {
+        std::mem::take(&mut self.redrawn)
     }
 
     /// The presenter wrote out a row that [`Writer::framed`] said is a
