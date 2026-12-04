@@ -207,11 +207,11 @@ pub(crate) fn detect(
 ) -> Detection {
     let width = width.or(window.map(|w| w.columns)).unwrap_or(80);
     let in_tmux = tmux::in_tmux(env);
-    let kitty_features = terminal && matches!(mode, Mode::Auto | Mode::Kitty | Mode::Sixel);
+    let asks_tmux = terminal && matches!(mode, Mode::Auto | Mode::Kitty | Mode::Sixel);
     // tmux is asked before the probe, which needs passthrough on.
     let pane = match passthrough {
-        Passthrough::Detect if kitty_features && in_tmux => Some(tmux::prepare(env, tmux)),
-        Passthrough::Tmux if kitty_features => Some(Pane {
+        Passthrough::Detect if asks_tmux && in_tmux => Some(tmux::prepare(env, tmux)),
+        Passthrough::Tmux if asks_tmux => Some(Pane {
             client: None,
             passthrough: None,
             turned_on: false,
