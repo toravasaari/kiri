@@ -1186,6 +1186,8 @@ Needs G7.4.
 
 #### 5.2.6 Animations in tmux (kitty) (done)
 
+#### 5.2.7 Animations in tmux (Ghostty)
+
 ### 5.3 Headings without text sizing
 
 Large headings where kitty's text sizing does not work, such as in tmux
