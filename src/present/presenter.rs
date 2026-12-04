@@ -300,10 +300,7 @@ impl Presenter {
             .map(|shown| self.changed(scene, shown, &flat, &areas, &rendered, hint));
         // A whole draw writes every row; one on the screen, the dirty ones.
         let written = |row: usize| changed.as_ref().is_none_or(|(_, dirty)| dirty[row]);
-        if (0..rendered.redrawn.len()).any(|row| written(row) && rendered.redrawn[row]) {
-            writer.redraw_written();
-        }
-        let redrawn = writer.take_redrawn();
+        let redrawn = (0..rendered.redrawn.len()).any(|row| written(row) && rendered.redrawn[row]);
         let carried = carried(writer.carrier(), redrawn);
         begin_carried(carried, out)?;
         out.write_all(&rendered.sends)?;

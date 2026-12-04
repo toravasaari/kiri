@@ -198,8 +198,6 @@ pub struct Writer<'a> {
     /// Whether the row rendered last drew a picture that kiri plays by
     /// redrawing its cells.
     redrawn: bool,
-    /// Whether the frame being drawn wrote out such a row.
-    redrawn_written: bool,
 }
 
 /// The right edge of an area a row is written in.
@@ -238,7 +236,6 @@ impl<'a> Writer<'a> {
             framed: false,
             frame_written: false,
             redrawn: false,
-            redrawn_written: false,
             edge: None,
         }
     }
@@ -954,20 +951,6 @@ impl Writer<'_> {
     /// that kiri plays by redrawing its cells.
     pub fn redrawn(&self) -> bool {
         self.redrawn
-    }
-
-    /// The presenter wrote out a row that [`Writer::redrawn`] said is a
-    /// redrawn picture's.
-    pub fn redraw_written(&mut self) {
-        self.redrawn_written = true;
-    }
-
-    /// Whether the frame written since this was last asked wrote out a row
-    /// of a picture that kiri plays by redrawing its cells, which a
-    /// terminal behind a carrier may draw half. Called once a frame is
-    /// written.
-    pub fn take_redrawn(&mut self) -> bool {
-        std::mem::take(&mut self.redrawn_written)
     }
 
     /// The presenter wrote out a row that [`Writer::framed`] said is a
