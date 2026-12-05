@@ -42,6 +42,7 @@ use cli::{Cli, completions, followed, options};
 use reports::{doctor, list_emojis};
 
 fn main() -> ExitCode {
+    kiri::term::ignore_usr1();
     let real = Real {
         env: Environment::from_process(),
         fonts: kiri::load::fonts::system(),

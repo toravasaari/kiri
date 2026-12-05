@@ -229,3 +229,42 @@ fn the_terminal_is_asked_on_the_controlling_terminal_not_standard_input() {
     assert!(output.contains("\x1b]66;s="), "{output:?}");
     assert_eq!(crate::common::sent(output).len(), 1, "{output:?}");
 }
+
+#[test]
+fn a_sigusr1_from_a_tmux_hook_does_not_end_a_run_that_prints() {
+    let dir = Scratch::new("stdin-usr1");
+    let mut child = command(&dir)
+        .args(["--mode", "plain"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let pid = child.id();
+    // Wait until kiri catches the signal: it reads its document from the
+    // pipe, which stays open.
+    let caught = || {
+        let status = std::fs::read_to_string(format!("/proc/{pid}/status")).unwrap_or_default();
+        let mask = status.lines().find_map(|line| line.strip_prefix("SigCgt:"));
+        mask.and_then(|mask| u64::from_str_radix(mask.trim(), 16).ok())
+            .is_some_and(|mask| mask & (1 << 9) != 0)
+    };
+    let start = std::time::Instant::now();
+    while !caught() && start.elapsed() < Duration::from_secs(10) {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let sent = std::process::Command::new("kill")
+        .args(["-USR1", &pid.to_string()])
+        .status()
+        .unwrap();
+    assert!(sent.success());
+    std::thread::sleep(Duration::from_millis(200));
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(b"Piped *text*.\n")
+        .unwrap();
+    let out = child.wait_with_output().unwrap();
+    assert_succeeded(&out);
+    assert_eq!(text(&out.stdout).trim(), "Piped text.");
+}

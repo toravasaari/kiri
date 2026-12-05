@@ -9,7 +9,15 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use signal_hook::SigId;
-use signal_hook::consts::{SIGHUP, SIGINT, SIGQUIT, SIGTERM};
+use signal_hook::consts::{SIGHUP, SIGINT, SIGQUIT, SIGTERM, SIGUSR1};
+
+/// Makes kiri survive SIGUSR1 in every mode, from the start: tmux's hooks send
+/// it to the process id of a kiri that may be gone, and a process that does
+/// not catch it ends. The pager's screen catches it for its own use later;
+/// until then it does nothing.
+pub fn ignore_usr1() {
+    let _ = signal_hook::flag::register(SIGUSR1, Arc::new(AtomicBool::new(false)));
+}
 
 /// The signals an [`Interrupt`] catches.
 const SIGNALS: [i32; 4] = [SIGINT, SIGQUIT, SIGTERM, SIGHUP];
