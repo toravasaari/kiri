@@ -283,35 +283,46 @@ fn a_pane_is_hidden_when_the_window_is_zoomed_and_it_is_not_the_active_one() {
     assert_eq!(hidden("4|20|on|top"), Some(false));
 }
 
-/// The calls a fake tmux gets while hooks are set for process 42 and then
-/// dropped, and whether they were set, when tmux answers each call with
-/// `answer`.
-fn hooked(env: &Environment, answer: bool) -> (Vec<Vec<String>>, bool) {
+/// What a fake tmux does with the calls it gets.
+#[derive(Clone, Copy)]
+enum Tmux {
+    /// Answers all, the window as `@7`.
+    Works,
+    /// Refuses all.
+    Refuses,
+    /// Tells the window and refuses to set a hook.
+    RefusesHooks,
+}
+
+/// The calls a fake tmux gets while hooks are set for process 42, which
+/// `ps` names `comm`, and then dropped, and whether they were set.
+fn hooked_as(env: &Environment, comm: &str, tmux: Tmux) -> (Vec<Vec<String>>, bool) {
     let calls = std::rc::Rc::new(RefCell::new(Vec::new()));
     let seen = std::rc::Rc::clone(&calls);
     let run: RunBox = Box::new(move |args| {
         seen.borrow_mut()
             .push(args.iter().map(|arg| arg.to_string()).collect::<Vec<_>>());
-        // The window the pane is in is `@7`.
-        answer.then(|| {
-            if args[0] == "display-message" {
-                "@7"
-            } else {
-                ""
-            }
-            .to_owned()
-        })
+        match (tmux, args[0]) {
+            (Tmux::Refuses, _) | (Tmux::RefusesHooks, "set-hook") => None,
+            (_, "display-message") => Some("@7".to_owned()),
+            _ => Some(String::new()),
+        }
     });
-    let set = Hooks::set(env, 42, run).is_some();
+    let set = Hooks::set(env, 42, comm, run).is_some();
     let calls = calls.borrow().clone();
     (calls, set)
+}
+
+fn hooked(env: &Environment, works: bool) -> (Vec<Vec<String>>, bool) {
+    let tmux = if works { Tmux::Works } else { Tmux::Refuses };
+    hooked_as(env, "kiri", tmux)
 }
 
 #[test]
 fn hooks_signal_the_process_from_the_pane_and_its_window_and_go_with_it() {
     let (calls, set) = hooked(&pane_three(), true);
     assert!(set);
-    let signal = "run-shell -b \"ps -p 42 -o comm= | grep -qx kiri && kill -USR1 42\"";
+    let signal = "run-shell -b \"ps -p 42 -o comm= | grep -qxF kiri && kill -USR1 42\"";
     // The pane hook wraps the command in single quotes: none inside.
     assert!(!signal.contains('\''), "{signal}");
     let idle = format!("if-shell -F \"#{{==:#{{pane_mode}},}}\" '{signal}'");
@@ -376,9 +387,43 @@ fn two_panes_hook_apart_and_a_popup_or_a_refusal_sets_none() {
         ..pane_three()
     };
     assert_eq!(hooked(&popup, true), (Vec::new(), false));
-    // tmux refuses: nothing stays set, and what might have been is taken away.
-    let (calls, set) = hooked(&pane_three(), false);
     // Not even the window is known: nothing was set, and nothing is taken away.
+    let (calls, set) = hooked(&pane_three(), false);
     assert!(!set);
     assert_eq!(calls.len(), 1);
+}
+
+#[test]
+fn a_refused_hook_takes_back_what_may_have_been_set() {
+    let (calls, set) = hooked_as(&pane_three(), "kiri", Tmux::RefusesHooks);
+    assert!(!set);
+    // The window, the set that was refused, and the three removals.
+    assert_eq!(calls.len(), 5, "{calls:?}");
+    assert_eq!(
+        calls[2..],
+        [
+            vec!["set-hook", "-pu", "-t", "%3", "pane-mode-changed[9003]"],
+            vec!["set-hook", "-wu", "-t", "@7", "window-layout-changed[9003]"],
+            vec!["set-hook", "-wu", "-t", "@7", "window-pane-changed[9003]"],
+        ]
+    );
+}
+
+#[test]
+fn the_guard_names_the_process_as_ps_does_and_a_name_that_breaks_quoting_sets_none() {
+    // A renamed binary, a path as macOS's `ps` gives it.
+    for comm in ["kiri-test", "/usr/local/bin/kiri", "kiri_2+x.y"] {
+        let (calls, set) = hooked_as(&pane_three(), comm, Tmux::Works);
+        assert!(set, "{comm}");
+        let guard = format!("ps -p 42 -o comm= | grep -qxF {comm} && kill -USR1 42");
+        assert!(calls[1].iter().any(|arg| arg.contains(&guard)), "{calls:?}");
+    }
+    // Anything the quoting of the hook's command cannot hold: nothing is run.
+    for comm in ["", "a'b", "a\"b", "a b", "a$b", "a;b", "a\\b", "a`b", "a#b"] {
+        assert_eq!(
+            hooked_as(&pane_three(), comm, Tmux::Works),
+            (Vec::new(), false),
+            "{comm:?}"
+        );
+    }
 }

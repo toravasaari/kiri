@@ -162,9 +162,11 @@ pub type RunBox = Box<dyn Fn(&[&str]) -> Option<String>>;
 /// array elements of their own, taken away again when this is dropped, from
 /// the window they were set on, which the pane may have left.
 ///
-/// A hook runs `kill -USR1` only for a process named `kiri`,
-/// so that one left behind by a kiri that was killed does not signal another
-/// process that got its id.
+/// A hook runs `kill -USR1` only for a process that `ps` names as it names
+/// kiri's own (`ps -p <pid> -o comm=`, asked when the hooks are set), so
+/// that one left behind by a kiri that was killed does not signal another
+/// process that got its id, and a renamed binary or a path as macOS gives it
+/// still matches. Not tried on macOS.
 pub struct Hooks {
     run: RunBox,
     pane: String,
@@ -177,12 +179,27 @@ pub struct Hooks {
 impl Hooks {
     /// Sets the hooks for this process, running the `tmux` on `PATH`.
     pub fn for_this_process(env: &Environment) -> Option<Self> {
-        Self::set(env, std::process::id(), Box::new(run))
+        let pid = std::process::id();
+        let comm = (Command::new("ps"))
+            .args(["-p", &pid.to_string(), "-o", "comm="])
+            .stdin(Stdio::null())
+            .stderr(Stdio::null())
+            .output()
+            .ok()
+            .filter(|out| out.status.success())
+            .and_then(|out| String::from_utf8(out.stdout).ok())?;
+        Self::set(env, pid, comm.trim(), Box::new(run))
     }
 
     /// Sets the hooks for the process `pid`, in the pane `TMUX_PANE`; `None`
     /// without one, as in a popup, or when tmux refuses them.
-    pub fn set(env: &Environment, pid: u32, run: RunBox) -> Option<Self> {
+    pub fn set(env: &Environment, pid: u32, comm: &str, run: RunBox) -> Option<Self> {
+        // The name goes into a command inside two kinds of quotes: one that
+        // would break them sets no hook.
+        let plain = |c: char| c.is_ascii_alphanumeric() || "._+-/".contains(c);
+        if comm.is_empty() || !comm.chars().all(plain) {
+            return None;
+        }
         let pane = env.tmux_pane.as_deref()?.to_str()?.to_owned();
         let number: u32 = pane.strip_prefix('%')?.parse().ok()?;
         let window = run(&["display-message", "-p", "-t", &pane, "#{window_id}"])
@@ -194,7 +211,7 @@ impl Hooks {
             index: HOOK_BASE.checked_add(number)?,
         };
         let signal =
-            format!("run-shell -b \"ps -p {pid} -o comm= | grep -qx kiri && kill -USR1 {pid}\"");
+            format!("run-shell -b \"ps -p {pid} -o comm= | grep -qxF {comm} && kill -USR1 {pid}\"");
         let idle = format!("if-shell -F \"#{{==:#{{pane_mode}},}}\" '{signal}'");
         let name = |hook: &str| format!("{hook}[{}]", hooks.index);
         let (mode, layout, changed) = (
