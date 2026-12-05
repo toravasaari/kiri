@@ -228,7 +228,7 @@ fn a_followed_document_with_images_off_does_not_read_again_for_an_image_file() {
     // Nothing is shown that could change, and a reload would not stamp
     // the file again.
     let sim = followed()
-        .settings(|settings| settings.images = false)
+        .settings(|settings| settings.images = crate::session::settings::ImageMode::Off)
         .write(500, "a.png", "wider");
     let ran = sim.kiri(&["images.md"]).quiet();
     assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);

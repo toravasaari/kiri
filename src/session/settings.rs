@@ -26,6 +26,27 @@ pub enum Paging {
     Never,
 }
 
+/// Whether images are shown, or only their alt text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ImageMode {
+    /// Shown, as with `On`, except where kiri finds they would only be blank
+    /// cells: sixel behind tmux with no keys to read, where the document is
+    /// printed with alt text.
+    #[default]
+    Auto,
+    /// Shown, wherever the terminal draws them.
+    On,
+    /// Not shown.
+    Off,
+}
+
+impl ImageMode {
+    /// Whether images are shown at all: any but `Off`.
+    pub fn shown(self) -> bool {
+        self != Self::Off
+    }
+}
+
 /// How a search in the pager treats upper and lower case.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum SearchCase {

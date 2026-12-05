@@ -31,7 +31,8 @@ use super::types::{
 };
 use crate::present::ledger::DEFAULT_IMAGE_MEMORY_MB;
 use crate::session::settings::{
-    Follow, FollowJump, InitialLoad, Paging, SearchCase, SettingChange, SettingEffect, Toc,
+    Follow, FollowJump, ImageMode, InitialLoad, Paging, SearchCase, SettingChange, SettingEffect,
+    Toc,
 };
 use crate::term::Mode;
 use crate::typeset::inputs::{Headings, RenderErrors, TableRows};
@@ -463,10 +464,11 @@ settings! {
         flag Some("--margins"), help Some("Keep the margins, whatever KIRI_MARGINS and the configuration say"), env Env::is("KIRI_MARGINS");
 
         /// Whether images are shown, or only their alt text.
-        images: bool = true;
+        images: ImageMode = ImageMode::Auto;
         key "images", owner "images", effect Images, medium Pixels, scope General,
         flag Some("--images"), help Some("Show images, whatever KIRI_NO_IMAGES and the configuration say\n\n\
-        Diagrams are shown too, unless they are off."), env Env::not("KIRI_NO_IMAGES");
+        Diagrams are shown too, unless they are off. Behind tmux with sixel and no \
+        keys to read, the setting auto prints alt text; this flag keeps the pictures."), env Env::not("KIRI_NO_IMAGES");
 
         /// When the document is shown in the pager.
         paging: Paging = Paging::default();

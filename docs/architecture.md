@@ -955,8 +955,9 @@ The protocol is then chosen in this order: kitty where the terminal has
 placeholders, sixel where it lists 4, and kitty without placeholders where it
 answers only the graphics query. Sixel is drawn wherever it is chosen, on any
 terminal whose attributes list 4, and with `--mode sixel` where they do not.
-Behind tmux it is named but not drawn, as what tmux does with a sixel has not
-been measured, so its images stay alt text (`Capabilities::draws_sixel`).
+Behind tmux it is drawn where tmux told where kiri's pane is, each tile put
+at its cell through the passthrough (below); without the place, as in a
+popup, its images stay alt text (`Capabilities::draws_sixel`).
 `--doctor` lists the protocols found, the adapter that sends the images and
 the carrier.
 
@@ -964,7 +965,8 @@ The limits of sixel, XTSMGRAPHICS, are asked in a second round, only when the
 first answer names sixel in this way or `--mode sixel` forces sixel: kitty and
 Ghostty do not take the queries, and kitty logs a parse error for each, so
 with `--mode sixel` kitty logs them too. The second round ends on another
-device attributes query and waits for it as long as the first.
+device attributes query and waits for it as long as the first. Behind tmux it
+is wrapped in the passthrough, like the first round's graphics query.
 
 Whether an image block, a paragraph of only an image, shows its picture or
 its alt text is chosen from these capabilities by `resolve` in
@@ -981,9 +983,13 @@ mode still choose as before.
 
 Inside tmux, the probe's graphics query goes wrapped in tmux's
 passthrough, and only kitty's answer to it comes from kitty; tmux answers
-the rest itself. Detection first asks tmux, with `tmux display-message`,
-for the terminal outside, the pane's `allow-passthrough` and whether
-tmux passes OSC 8 links on (the `hyperlinks` terminal feature), and turns
+the rest itself. The limits of sixel go through the passthrough too, when
+the terminal outside answered the first round, so they are the terminal's
+and never tmux's own. Detection first asks tmux, with `tmux display-message`,
+for the terminal outside, the pane's `allow-passthrough`, whether
+tmux passes OSC 8 links on (the `hyperlinks` terminal feature) and where the
+pane starts on the client's screen (`Carrier::place`; none in a popup,
+which has no `TMUX_PANE`), and turns
 `allow-passthrough` on when it is `off`, as `kitten icat` does. Links
 are then drawn exactly when tmux passes them, whatever the terminal
 answers: `TERM_PROGRAM` and `VTE_VERSION` inherited from outside tmux say
@@ -993,6 +999,34 @@ graphics are wrapped, and the writer the output goes through
 its way out, and consecutive ones that come in one write, as a frame of
 the pager's does, share a passthrough, so the renderers write the same
 bytes inside tmux as outside it.
+
+Sixel is the exception: tmux writes a passthrough wherever it left the
+terminal's cursor, and keeps the plain cells until the end of its read, so a
+sixel among the cells would land in the wrong place or be erased by them.
+Behind tmux the sixel adapter writes a row's blank cells and keeps its tiles
+back (`Adapter::take_tiles`); the presenter ends the frame's update, resets
+the scroll region, which makes tmux 3.6 send the cells it holds, and sends
+the tiles of every window row the frame wrote, each in a passthrough of its
+own with a move to its cell: the pane's place, the row and the column added
+up (`present/presenter/placed.rs`, `present::tmux::place_sixel`). tmux 3.8
+redraws each row an update touched, whole (3.7 is not measured), so a row's
+tiles go again whenever any of it is written; the bars on those rows are written
+again after them. Where the pane moves without an event (a swap with a
+pane of its size, `rotate-window`), or tmux erases the pictures without
+moving it (the end of copy mode), tmux hooks set by `term::tmux::Hooks` run
+`kill -USR1`, the screen's handler sets a flag, and the pager treats it as
+Ctrl+L: the pictures are lost, the place is asked once and the page is drawn
+whole there. The hooks go when the screen drops; a hook signals only a
+process that `ps` names as it names kiri's own. A pane that tmux says is
+hidden behind a zoomed pane (`PaneView::hidden`) gets no frame, so no
+picture lands on the pane in front, and the next signal draws the page
+whole. The terminal does not scroll the screen there. Print mode has no
+frame to place tiles in, so a run that surely prints draws no sixel behind
+tmux and shows alt text (`plan::for_printing`). The route reads the same
+predicate (`Capabilities::sixel_through_carrier`) to page:
+`plan::for_placed_sixel` turns `auto` into `always` for every route but
+standard input, once the capabilities exist, so the pager opens for every
+document there; `never` and `-P` still print. `--mode sixel` finds tmux as `auto` and `kitty` do.
 
 tmux drops output for a client that cannot keep up, and the images in it
 with it. Through tmux the encoder therefore notes the images it sends in its
@@ -1051,11 +1085,11 @@ writes as it is into a pipe.
 | Alternate screen, cursor | CSI ?1049h/l, CSI ?25l/h | `src/term/screen.rs` | The pager's screen of its own |
 | Focus reporting | CSI ?1004h/l; CSI I, CSI O | `src/term/screen.rs`, `src/present/keys.rs` | Telling the pager that its tmux pane is shown again, and, with sixel, that the terminal may have drawn its window anew and lost some of what kiri drew |
 | Mouse reporting | CSI ?1000h/l, CSI ?1002h/l (motion while a button is held, which drags the help's bar and the contents bar's border), CSI ?1006h/l; CSI < … M/m, CSI M | `src/term/screen.rs`, `src/present/keys.rs` | The wheel scrolling the pager, also inside tmux; a click following the link under it; in reading mode, a click selecting a band and the sideways wheel scrolling it |
-| Synchronized output | CSI ?2026h/l; CSI r (tmux before 3.7 only: the reset that makes tmux send the cells it collected) | `src/present/output.rs`, `src/present/presenter.rs`, `src/present/tmux.rs` | Pager frames without flicker; behind tmux before 3.7, the frames that redraw a playing picture's cells, bracketed through tmux's passthrough as well |
+| Synchronized output | CSI ?2026h/l; CSI r (behind tmux only: the reset that makes tmux 3.6 send the cells it collected, before a wrapped end of the update or the placed sixel tiles) | `src/present/output.rs`, `src/present/presenter.rs`, `src/present/tmux.rs` | Pager frames without flicker; behind tmux before 3.7, the frames that redraw a playing picture's cells, bracketed through tmux's passthrough as well |
 | Cell size query | CSI 16 t; the answer CSI 6 ; height ; width t | `src/present/kitty/query.rs`, `src/present/cell_query.rs`, `src/present/keys.rs` | The cell size in pixels where the window size has none, and inside tmux, where the window's may be tmux's guess: asked at start, and by the pager when the window changes size, so that it follows a new font size |
 | Cursor position report | CSI 6n; CSI row;col R | `src/present/answers.rs` (the query), `src/present/output.rs` (after a frame), `src/present/keys.rs`, `src/term/probe.rs` | The probe's tests, and pacing a sixel animation: the query goes after each frame, and the next frame waits for the report |
 | Generic queries | OSC 10, OSC 11, OSC 4, CSI > q, CSI ? 2;4;0 S, CSI ? 1;1;0 S, DECRQSS after SGR 38;2, CSI c | `src/term/probe.rs` | Foreground, background and palette colours, terminal version, the widest sixel and the number of its colour registers, whether a colour set in 24 bits is kept, end of the answers; sixel support, read from the attributes in the answer to CSI c |
-| tmux passthrough | DCS `tmux;` … ST, with each ESC doubled | `src/present/tmux.rs` | kitty's graphics, the probe's graphics query, and the probe's and the pager's cell size queries, through tmux to the terminal outside |
+| tmux passthrough | DCS `tmux;` … ST, with each ESC doubled; inside it, CSI H before a sixel tile | `src/present/tmux.rs` | kitty's graphics, sixel tiles at their cells of the client's screen, the probe's graphics query, and the probe's and the pager's cell size queries, through tmux to the terminal outside |
 | Animation | APC `_G` `a=f` (a frame and its gap), `a=a,r=1,z=` (the first frame's gap) and `a=a,c=1,s=3,v=` (play from the first frame), `s=1`, `c=` (stop, show a frame) | `src/present/kitty/graphics.rs` | Animated GIF, WebP and APNG, which kitty plays itself after it has every frame and the reader has started it; Ghostty ignores them, so kiri sends each frame as an image of its own |
 | Shade behind the help | APC `_G` `a=t` (one black, partly transparent square), `a=p` with columns, rows and a negative `z`, and `a=d,d=I`; only where `places_bands` is true | `src/present/kitty/graphics.rs` | The pictures and reading-mode pages round the help's frame darken; text in the text layout is dimmed with SGR 2 as before |
 | Image checks | APC `_G` `a=p,U=1` and `a=d,d=i` with a placement id | `src/present/kitty/graphics.rs` | Whether kitty behind tmux holds the images kiri sent |

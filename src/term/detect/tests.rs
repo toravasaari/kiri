@@ -107,22 +107,41 @@ fn behind_tmux_the_carrier_has_tmux_s_name_and_the_terminal_the_clients() {
 }
 
 #[test]
-fn forced_sixel_in_tmux_names_no_terminal_for_the_doctor() {
-    // `--mode sixel` makes no Pane, so tmux's name is not the terminal's:
-    // the Graphics row says the terminal tells no version, and the Carrier
-    // row says `none`, as no carrier is made.
-    let (_, _, found) = detect_with_tmux(
+fn forced_sixel_in_tmux_finds_the_pane_and_wraps_as_auto_mode_does() {
+    // `--mode sixel` asks tmux as `--mode kitty` does: a pane is made, the
+    // probe is wrapped, and the carrier is tmux's with the pane's place.
+    let (_, sent, found) = detect_with_tmux(
         Mode::Sixel,
         &in_tmux(),
         Passthrough::Detect,
         true,
         (BEHIND_TMUX, "kitty(0.47.1)|on"),
     );
+    assert_eq!(sent, Some(GraphicsQuery::Wrapped));
+    assert!(found.tmux.is_some());
     let Graphics::Sixel(sixel) = &found.caps.graphics else {
         panic!("sixel graphics: {:?}", found.caps.graphics);
     };
-    assert_eq!(sixel.terminal, None);
-    assert_eq!(found.caps.carrier, Carrier::none());
+    assert_eq!(sixel.terminal.as_deref(), Some("kitty(0.47.1)"));
+    assert!(found.caps.carrier.wraps_graphics);
+}
+
+#[test]
+fn forced_sixel_in_tmux_follows_each_passthrough() {
+    let answers = (BEHIND_TMUX, "kitty(0.47.1)|on");
+    // `tmux` wraps without asking: a pane with no client.
+    let (_, sent, found) =
+        detect_with_tmux(Mode::Sixel, &in_tmux(), Passthrough::Tmux, true, answers);
+    assert_eq!(sent, Some(GraphicsQuery::Wrapped));
+    assert!(found.caps.carrier.wraps_graphics);
+    assert!(!found.caps.draws_images(), "no pane's place: alt text");
+    // `none` gives raw sixel: nothing is wrapped and no pane is made.
+    let (_, sent, found) =
+        detect_with_tmux(Mode::Sixel, &in_tmux(), Passthrough::None, true, answers);
+    assert_eq!(sent, Some(GraphicsQuery::Skip));
+    assert!(found.tmux.is_none());
+    assert!(!found.caps.carrier.wraps_graphics);
+    assert!(matches!(found.caps.graphics, Graphics::Sixel(_)));
 }
 
 #[test]
@@ -339,6 +358,41 @@ fn passthrough_tmux_wraps_without_asking_tmux() {
         ..Pane::default()
     };
     assert_eq!(found.tmux, Some(pane));
+}
+
+#[test]
+fn the_carrier_has_the_panes_place_only_with_a_pane() {
+    use crate::typeset::caps::PanePlace;
+    let answers = (
+        BEHIND_TMUX,
+        "kitty(0.47.1)|on|1|hyperlinks|xterm-kitty|4|20|on|top",
+    );
+    let pane = Environment {
+        tmux: Some("/tmp/tmux-1000/default,1,0".into()),
+        tmux_pane: Some("%3".into()),
+        ..Environment::default()
+    };
+    let (_, _, found) = detect_with_tmux(Mode::Auto, &pane, Passthrough::Detect, true, answers);
+    assert_eq!(
+        found.caps.carrier.place,
+        Some(PanePlace { row: 6, column: 21 })
+    );
+    assert_eq!(found.tmux.unwrap().place, found.caps.carrier.place);
+    // A popup: `TMUX` set, `TMUX_PANE` not.
+    let popup = Environment {
+        tmux_pane: None,
+        ..pane
+    };
+    let (_, _, found) = detect_with_tmux(Mode::Auto, &popup, Passthrough::Detect, true, answers);
+    assert!(found.caps.carrier.wraps_graphics);
+    assert_eq!(found.caps.carrier.place, None);
+    // `--passthrough tmux` does not ask, so there is no place.
+    let pane = Environment {
+        tmux_pane: Some("%3".into()),
+        ..popup
+    };
+    let (_, _, found) = detect_with_tmux(Mode::Auto, &pane, Passthrough::Tmux, true, answers);
+    assert_eq!(found.caps.carrier.place, None);
 }
 
 #[test]
@@ -1037,7 +1091,6 @@ fn the_profile_says_nobody_plays_where_no_image_is_drawn() {
     let wanted = Wanted {
         passthrough: Passthrough::Detect,
         forced_sixel: false,
-        in_tmux: false,
         effort: Effort::DEFAULT,
     };
     let (caps, _) = profile(Capabilities::ansi(80), Some(&probe), None, &wanted);
@@ -1053,7 +1106,6 @@ fn doctor_says_the_first_frame_only_where_no_image_is_drawn() {
     let wanted = Wanted {
         passthrough: Passthrough::Detect,
         forced_sixel: false,
-        in_tmux: false,
         effort: Effort::DEFAULT,
     };
     let (caps, sending) = profile(Capabilities::ansi(80), Some(&probe), None, &wanted);
@@ -1142,7 +1194,7 @@ fn a_sixel_terminal_gets_its_frames_redrawn() {
 fn forced_sixel_behind_tmux_plays_nothing_for_a_frame_is_too_much_for_it() {
     let answers = "\x1b[1;1R\x1b[1;1R\x1b[1;1R\x1b[?62;c";
     let ask = |_, _| Some(answers.as_bytes().to_vec());
-    let run = |_: &[&str]| Some(String::new());
+    let run = |_: &[&str]| Some("kitty(0.47.1)|on|1||xterm-kitty|0|0|off|top".to_owned());
     let (passthrough, window) = (Passthrough::Detect, Some(XTERM_WINDOW));
     let found = detect(
         Mode::Sixel,
@@ -1451,7 +1503,7 @@ tmux passthrough none: kitty cells=0 plays=none sizing=false links=true underlin
 passthrough tmux: kitty cells=297 plays=terminal sizing=false links=false underlines=false scroll=false carrier=Some(\"tmux 3.8\")/true/None run=true effort=Effort(2)\n\
 mode kitty in tmux: kitty cells=297 plays=terminal sizing=false links=false underlines=false scroll=false carrier=None/true/None run=true effort=Effort(2)\n\
 mode kitty passthrough tmux: kitty cells=297 plays=terminal sizing=false links=false underlines=false scroll=false carrier=None/true/None run=true effort=Effort(2)\n\
-mode sixel in tmux: sixel cells=0 plays=none sizing=false links=false underlines=false scroll=false carrier=None/false/None run=false effort=Effort(2)\n\
+mode sixel in tmux: sixel cells=0 plays=none sizing=false links=false underlines=false scroll=false carrier=Some(\"tmux 3.8\")/true/None run=true effort=Effort(2)\n\
 tmux no answers: none cells=0 plays=none sizing=false links=false underlines=false scroll=false carrier=None/true/None run=true effort=Effort(2)\n\
 mode sixel no answers: sixel cells=0 plays=none sizing=false links=false underlines=false scroll=false carrier=None/false/None run=false effort=Effort(2)\n\
 compression 4: kitty cells=297 plays=terminal sizing=true links=true underlines=true scroll=false carrier=None/false/None run=false effort=Effort(4)\n\
@@ -1628,4 +1680,69 @@ fn a_tmux_that_answers_no_version_is_taken_not_to_buffer_the_update() {
     assert_eq!(found.caps.carrier.name, None);
     assert_eq!(found.caps.carrier.passes_synchronized_output, Some(false));
     assert_eq!(found.caps.playback, Playback::Redraw);
+}
+
+#[test]
+fn behind_tmux_with_sixel_at_the_pane_s_place_the_terminal_does_not_scroll() {
+    use crate::typeset::caps::PanePlace;
+    // foot scrolls its screen right with sixel outside tmux; behind it, a
+    // pane beside another is redrawn by tmux instead, and the pictures
+    // placed in it would go.
+    let probe = answers::interpret(b"\x1b[5;1R\x1b[5;1R\x1b[5;1R\x1b[?62;4;22c");
+    let wanted = Wanted {
+        passthrough: Passthrough::Detect,
+        forced_sixel: false,
+        effort: Effort::DEFAULT,
+    };
+    let caps = Capabilities {
+        cell_pixels: Some((10, 20)),
+        ..Capabilities::ansi(80)
+    };
+    let pane = |place| Pane {
+        client: Some("foot(1.28.0)".into()),
+        place,
+        ..Pane::default()
+    };
+    let placed = Some(PanePlace { row: 1, column: 1 });
+    let (behind, _) = profile(caps.clone(), Some(&probe), Some(&pane(placed)), &wanted);
+    assert!(behind.sixel_through_carrier());
+    assert!(!behind.scroll);
+    // Without the place nothing is placed, and foot scrolls as before.
+    let (unplaced, _) = profile(caps.clone(), Some(&probe), Some(&pane(None)), &wanted);
+    assert!(unplaced.scroll);
+    let named =
+        answers::interpret(b"\x1b[5;1R\x1b[5;1R\x1b[5;1R\x1bP>|foot(1.28.0)\x1b\\\x1b[?62;4;22c");
+    let (alone, _) = profile(caps, Some(&named), None, &wanted);
+    assert!(alone.scroll);
+}
+
+#[test]
+fn sixel_behind_tmux_3_6_and_3_8_is_drawn_at_the_pane_s_place_with_scroll_off() {
+    use crate::term::testing::{SIXEL_FOOT_BEHIND_TMUX, TMUX_3_6, TMUX_3_8, XTERM_407_LIMITS};
+    use crate::typeset::caps::PanePlace;
+    // The answers of tmux itself, those of the terminal outside to the
+    // wrapped round (foot's device attributes), its limits, and the cells.
+    let pane = "foot(1.28.0)|on|1|hyperlinks|foot|4|20|on|top";
+    for tmux in [TMUX_3_6, TMUX_3_8] {
+        for terminal in [SIXEL_FOOT_BEHIND_TMUX, "\x1b[?63;4;22c"] {
+            let answers = format!("{tmux}{terminal}{XTERM_407_LIMITS}\x1b[6;20;10t");
+            let (_, _, found) = detect_with_tmux(
+                Mode::Auto,
+                &in_tmux(),
+                Passthrough::Detect,
+                true,
+                (&answers, pane),
+            );
+            let caps = &found.caps;
+            let what = format!("{tmux:?} {terminal:?}");
+            assert_eq!(caps.graphics.name(), "sixel", "{what}");
+            assert_eq!(
+                caps.carrier.place,
+                Some(PanePlace { row: 6, column: 21 }),
+                "{what}"
+            );
+            assert!(caps.draws_images(), "{what}");
+            assert!(!caps.scroll, "{what}");
+        }
+    }
 }

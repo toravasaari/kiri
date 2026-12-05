@@ -28,12 +28,13 @@ fn pane_three() -> Environment {
 }
 
 const ASK: &str = "#{client_termtype}|#{allow-passthrough}|#{focus-events}\
-                       |#{client_termfeatures}|#{client_termname}";
+                       |#{client_termfeatures}|#{client_termname}\
+                       |#{pane_top}|#{pane_left}|#{status}|#{status-position}";
 
 #[test]
 fn prepare_turns_passthrough_on_when_off() {
     let answers = [
-        Some("kitty(0.47.1)|off|1|bpaste,clipboard,focus,title|xterm-kitty"),
+        Some("kitty(0.47.1)|off|1|bpaste,clipboard,focus,title|xterm-kitty|0|0|on|bottom"),
         Some(""),
     ];
     let (calls, pane) = prepared(&pane_three(), &answers);
@@ -51,6 +52,7 @@ fn prepare_turns_passthrough_on_when_off() {
         focus_events: Some(true),
         hyperlinks: Some(false),
         term_name: Some("xterm-kitty".into()),
+        place: Some(PanePlace { row: 1, column: 1 }),
     };
     assert_eq!(pane, expected);
 }
@@ -169,4 +171,272 @@ fn without_tmux_pane_no_target_is_given() {
 fn a_tmux_that_fails_answers_nothing() {
     // Also when tmux is not on PATH at all.
     assert_eq!(run(&["-S", "/nonexistent/kiri-socket", "info"]), None);
+}
+
+const PLACE_ASK: &str = "#{pane_top}|#{pane_left}|#{status}|#{status-position}\
+                         |#{window_zoomed_flag}|#{pane_active}";
+
+/// The answer to `prepare`'s question with the place's four fields.
+fn answer_with(place: &str) -> String {
+    format!("kitty(0.47.1)|on|1|hyperlinks|xterm-kitty|{place}")
+}
+
+#[test]
+fn the_place_is_the_panes_first_cell_below_a_status_line_at_the_top() {
+    // (answer, row, column)
+    for (place, row, column) in [
+        // The status line at the bottom or off takes no row at the top.
+        ("0|0|on|bottom", 1, 1),
+        ("0|0|off|top", 1, 1),
+        ("0|0|off|bottom", 1, 1),
+        // At the top, a status line pushes the pane down by its lines.
+        ("0|0|on|top", 2, 1),
+        ("0|0|2|top", 3, 1),
+        ("0|0|3|top", 4, 1),
+        ("0|0|5|top", 6, 1),
+        ("0|0|3|bottom", 1, 1),
+        // A pane below and right of others.
+        ("12|40|on|top", 14, 41),
+        ("12|40|on|bottom", 13, 41),
+    ] {
+        let (_, pane) = prepared(&pane_three(), &[Some(&answer_with(place))]);
+        assert_eq!(pane.place, Some(PanePlace { row, column }), "{place}");
+    }
+}
+
+#[test]
+fn a_popup_has_no_place_as_it_has_no_pane() {
+    let popup = Environment {
+        tmux: Some("/tmp/tmux-1000/default,1,0".into()),
+        tmux_pane: None,
+        ..Environment::default()
+    };
+    let (calls, pane) = prepared(&popup, &[Some(&answer_with("0|0|on|top"))]);
+    // The other facts are still asked, of tmux's current pane.
+    assert_eq!(calls[0][..2], ["display-message", "-p"]);
+    assert_eq!(pane.client.as_deref(), Some("kitty(0.47.1)"));
+    assert_eq!(pane.place, None);
+}
+
+#[test]
+fn an_answer_without_a_place_gives_none() {
+    for place in [
+        "",
+        "|||",
+        "x|0|on|top",
+        "0|y|on|top",
+        "0|0|maybe|top",
+        "0|0|on|middle",
+        "0|0|on",
+        // Status lines are 1 (`on`) or 2 to 5.
+        "0|0|1|top",
+        "0|0|6|top",
+    ] {
+        let (_, pane) = prepared(&pane_three(), &[Some(&answer_with(place))]);
+        assert_eq!(pane.place, None, "{place:?}");
+    }
+    // An older answer, cut short.
+    let (_, pane) = prepared(
+        &pane_three(),
+        &[Some("kitty(0.47.1)|on|1|hyperlinks|xterm-kitty")],
+    );
+    assert_eq!(pane.place, None);
+}
+
+#[test]
+fn the_place_can_be_asked_again_alone() {
+    let calls = RefCell::new(Vec::new());
+    let run = |args: &[&str]| {
+        calls
+            .borrow_mut()
+            .push(args.iter().map(|a| a.to_string()).collect::<Vec<_>>());
+        Some("4|20|on|top|0|1".to_owned())
+    };
+    assert_eq!(
+        place(&pane_three(), &run),
+        Some(PanePlace { row: 6, column: 21 }.into())
+    );
+    assert_eq!(
+        calls.into_inner(),
+        [vec!["display-message", "-p", "-t", "%3", PLACE_ASK]]
+    );
+    // Without a pane, a popup, nothing is asked.
+    let popup = Environment {
+        tmux: Some("x".into()),
+        ..Environment::default()
+    };
+    assert_eq!(place(&popup, &|_| panic!("asked")), None);
+    // tmux that fails tells no place.
+    assert_eq!(place(&pane_three(), &|_| None), None);
+}
+
+#[test]
+fn a_pane_is_hidden_when_the_window_is_zoomed_and_it_is_not_the_active_one() {
+    let hidden = |answer: &'static str| {
+        place(&pane_three(), &|_| Some(answer.to_owned())).map(|view| view.hidden)
+    };
+    assert_eq!(hidden("4|20|on|top|1|0"), Some(true));
+    // Zoomed and kiri's pane is the one: it fills the window.
+    assert_eq!(hidden("4|20|on|top|1|1"), Some(false));
+    assert_eq!(hidden("4|20|on|top|0|0"), Some(false));
+    // An answer without the flags, which tmux always gives, hides nothing.
+    assert_eq!(hidden("4|20|on|top"), Some(false));
+}
+
+/// What a fake tmux does with the calls it gets.
+#[derive(Clone, Copy)]
+enum Tmux {
+    /// Answers all, the window as `@7`.
+    Works,
+    /// Refuses all.
+    Refuses,
+    /// Tells the window and refuses to set a hook.
+    RefusesHooks,
+}
+
+/// The calls a fake tmux gets while hooks are set for process 42, which
+/// `ps` names `comm`, and then dropped, and whether they were set.
+fn hooked_as(env: &Environment, comm: &str, tmux: Tmux) -> (Vec<Vec<String>>, bool) {
+    let calls = std::rc::Rc::new(RefCell::new(Vec::new()));
+    let seen = std::rc::Rc::clone(&calls);
+    let run: RunBox = Box::new(move |args| {
+        seen.borrow_mut()
+            .push(args.iter().map(|arg| arg.to_string()).collect::<Vec<_>>());
+        match (tmux, args[0]) {
+            (Tmux::Refuses, _) | (Tmux::RefusesHooks, "set-hook") => None,
+            (_, "display-message") => Some("@7".to_owned()),
+            _ => Some(String::new()),
+        }
+    });
+    let set = Hooks::set(env, 42, comm, run).is_some();
+    let calls = calls.borrow().clone();
+    (calls, set)
+}
+
+fn hooked(env: &Environment, works: bool) -> (Vec<Vec<String>>, bool) {
+    let tmux = if works { Tmux::Works } else { Tmux::Refuses };
+    hooked_as(env, "kiri", tmux)
+}
+
+#[test]
+fn hooks_signal_the_process_from_the_pane_and_its_window_and_go_with_it() {
+    let (calls, set) = hooked(&pane_three(), true);
+    assert!(set);
+    let signal = "run-shell -b \"ps -p 42 -o comm= | grep -qxF -e kiri && kill -USR1 42\"";
+    // The pane hook wraps the command in single quotes: none inside.
+    assert!(!signal.contains('\''), "{signal}");
+    let idle = format!("if-shell -F \"#{{==:#{{pane_mode}},}}\" '{signal}'");
+    let expected: Vec<String> = [
+        [
+            "set-hook",
+            "-p",
+            "-t",
+            "%3",
+            "pane-mode-changed[9003]",
+            &idle,
+        ],
+        [
+            "set-hook",
+            "-w",
+            "-t",
+            "@7",
+            "window-layout-changed[9003]",
+            signal,
+        ],
+        [
+            "set-hook",
+            "-w",
+            "-t",
+            "@7",
+            "window-pane-changed[9003]",
+            signal,
+        ],
+    ]
+    .join(&";")
+    .iter()
+    .map(|arg| arg.to_string())
+    .collect();
+    assert_eq!(
+        calls[0],
+        ["display-message", "-p", "-t", "%3", "#{window_id}"]
+    );
+    assert_eq!(calls[1], expected);
+    // Taken away one by one when dropped, from the window they were set on
+    // by its id, though the pane may be in another window by then.
+    assert_eq!(
+        calls[2..],
+        [
+            vec!["set-hook", "-pu", "-t", "%3", "pane-mode-changed[9003]"],
+            vec!["set-hook", "-wu", "-t", "@7", "window-layout-changed[9003]"],
+            vec!["set-hook", "-wu", "-t", "@7", "window-pane-changed[9003]"],
+        ]
+    );
+}
+
+#[test]
+fn two_panes_hook_apart_and_a_popup_or_a_refusal_sets_none() {
+    let other = Environment {
+        tmux_pane: Some("%12".into()),
+        ..pane_three()
+    };
+    let (calls, _) = hooked(&other, true);
+    assert!(calls[1].iter().any(|arg| arg == "pane-mode-changed[9012]"));
+    // A popup has no pane: nothing is run.
+    let popup = Environment {
+        tmux_pane: None,
+        ..pane_three()
+    };
+    assert_eq!(hooked(&popup, true), (Vec::new(), false));
+    // Not even the window is known: nothing was set, and nothing is taken away.
+    let (calls, set) = hooked(&pane_three(), false);
+    assert!(!set);
+    assert_eq!(calls.len(), 1);
+}
+
+#[test]
+fn a_refused_hook_takes_back_what_may_have_been_set() {
+    let (calls, set) = hooked_as(&pane_three(), "kiri", Tmux::RefusesHooks);
+    assert!(!set);
+    // The window, the set that was refused, and the three removals.
+    assert_eq!(calls.len(), 5, "{calls:?}");
+    assert_eq!(
+        calls[2..],
+        [
+            vec!["set-hook", "-pu", "-t", "%3", "pane-mode-changed[9003]"],
+            vec!["set-hook", "-wu", "-t", "@7", "window-layout-changed[9003]"],
+            vec!["set-hook", "-wu", "-t", "@7", "window-pane-changed[9003]"],
+        ]
+    );
+}
+
+#[test]
+fn the_guard_names_the_process_as_ps_does_and_a_name_that_breaks_quoting_sets_none() {
+    // A renamed binary, a path as macOS's `ps` gives it, a name that starts
+    // with a dash, which `grep` would read as an option without `-e`.
+    for comm in ["kiri-test", "/usr/local/bin/kiri", "kiri_2+x.y", "-kiri"] {
+        let (calls, set) = hooked_as(&pane_three(), comm, Tmux::Works);
+        assert!(set, "{comm}");
+        let guard = format!("ps -p 42 -o comm= | grep -qxF -e {comm} && kill -USR1 42");
+        assert!(calls[1].iter().any(|arg| arg.contains(&guard)), "{calls:?}");
+    }
+    // Anything the quoting of the hook's command cannot hold: nothing is run.
+    for comm in ["", "a'b", "a\"b", "a b", "a$b", "a;b", "a\\b", "a`b", "a#b"] {
+        assert_eq!(
+            hooked_as(&pane_three(), comm, Tmux::Works),
+            (Vec::new(), false),
+            "{comm:?}"
+        );
+    }
+}
+
+#[test]
+fn the_name_ps_gives_is_the_test_binarys_own() {
+    let name = own_name(std::process::id()).expect("ps names this process");
+    let exe = std::env::current_exe().unwrap();
+    let file = exe.file_name().unwrap().to_str().unwrap();
+    // Linux cuts the name to 15 bytes; macOS gives the path.
+    assert!(
+        !name.is_empty() && (file.starts_with(&name) || exe.to_str() == Some(&name)),
+        "{name:?} is not the name of {exe:?}"
+    );
 }

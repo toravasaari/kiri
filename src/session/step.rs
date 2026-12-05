@@ -61,6 +61,17 @@ pub(crate) struct Run {
     pub(crate) draws_images: bool,
 }
 
+impl Run {
+    /// Whether the pane's place is asked again when it may have moved: the
+    /// carrier knows it, and the adapter is the one that draws pictures by
+    /// position on its own and redraws the screen when the focus comes back,
+    /// as sixel's does. kitty's pictures follow their cells, wherever the
+    /// pane is.
+    pub(crate) fn wants_place(&self) -> bool {
+        self.carrier.place.is_some() && self.adapter.redraws_on_focus
+    }
+}
+
 /// A pager showing one layout of the document: the state that stays from
 /// one layout to the next, and the layout.
 pub(crate) struct Pager<'a, 'b> {
@@ -138,6 +149,10 @@ pub(crate) enum Msg {
         resized: Option<Resized>,
         bands: bool,
     },
+    /// tmux told that the pane may have moved or lost its pictures, as a
+    /// hook of kiri's runs `kill -USR1`: [`Effect::PollWindow`] found it
+    /// with the window's size unchanged. Handled as Ctrl+L is.
+    Moved,
     /// What reading the document again came to, which [`Effect::Reload`]
     /// asked for, at `now`.
     Reloaded(Reply, Instant),
@@ -238,6 +253,10 @@ pub(crate) enum Effect {
     SetCells((u16, u16)),
     /// Ask the terminal for the size of its cells, as the window changed.
     AskCells,
+    /// Ask tmux for the place of kiri's pane again, as it may have moved:
+    /// the window changed, the focus came back, or the reader pressed
+    /// Ctrl+L. A place that tmux does not tell stays as it was.
+    AskPlace,
     /// Turn reading mode on or off.
     SwapReading,
     /// Switch wide blocks between wrapping and scrolling, in reading mode
@@ -272,6 +291,7 @@ impl Effect {
             Self::Quit
                 | Self::SetCells(_)
                 | Self::AskCells
+                | Self::AskPlace
                 | Self::SwapReading
                 | Self::FlipWide
                 | Self::SetSnap(_)
@@ -317,6 +337,7 @@ pub(crate) fn step(pager: &mut Pager, msg: Msg) -> Vec<Effect> {
             effects
         }
         Msg::Window { resized, bands } => window(pager, resized, bands),
+        Msg::Moved => moved(pager),
         Msg::Reloaded(reply, now) => reloaded(pager, reply, now),
         Msg::Settings(checked) => settings_checked(pager, checked),
     }
@@ -432,7 +453,8 @@ impl Pager<'_, '_> {
 
 /// Ends the layout with `effects`: what the pending cell size answer asks
 /// goes first among the ones that end it, so that they use the new cells,
-/// and a reload starts from a view that shows no tint.
+/// the pane's place, when it is wanted, is asked before them, and a reload
+/// starts from a view that shows no tint.
 fn finish(pager: &mut Pager, mut effects: Vec<Effect>) -> Vec<Effect> {
     let reload = effects
         .iter()
@@ -440,6 +462,21 @@ fn finish(pager: &mut Pager, mut effects: Vec<Effect>) -> Vec<Effect> {
     if reload {
         pager.state.document_mut().changed = None;
         pager.state.polls.reread();
+    }
+    // The pane's place, which the next layout is drawn at, is asked before
+    // the effects that end this one; where none of them closes it, a layout
+    // of the same lines does.
+    if std::mem::take(&mut pager.state.place) {
+        let closes = |effect: &Effect| {
+            matches!(
+                effect,
+                Effect::Relayout { .. } | Effect::Turn(_) | Effect::Reload | Effect::Quit
+            )
+        };
+        match effects.iter().position(Effect::ends) {
+            Some(at) if effects.iter().any(closes) => effects.insert(at, Effect::AskPlace),
+            _ => effects.extend([Effect::AskPlace, Effect::Relayout { reuse: true }]),
+        }
     }
     // The place in the document is kept as a place, not as lines, for any
     // layout that follows this one.
@@ -478,6 +515,13 @@ fn input(pager: &mut Pager, bytes: &[u8], now: Instant) -> Vec<Effect> {
     effects.splice(0..0, nudge);
     if effects.last().is_some_and(Effect::ends) {
         return effects;
+    }
+    // The focus came back or Ctrl+L was pressed where the pane's place
+    // counts: with the read's keys taken, the layout ends to ask for it,
+    // and stops what plays first, as one that keeps its lines does.
+    if pager.state.place {
+        effects.extend(animate(pager, now));
+        return finish(pager, effects);
     }
     // Keys that moved the view start the rest again; with none, the check
     // is due when the time has come.
@@ -610,6 +654,9 @@ fn window(pager: &mut Pager, resized: Option<Resized>, bands: bool) -> Vec<Effec
         if resized.known && (pager.run.carrier.guesses_cells || !resized.tells_cells) {
             effects.push(Effect::AskCells);
         }
+        if pager.run.wants_place() {
+            effects.push(Effect::AskPlace);
+        }
         effects.push(Effect::Relayout { reuse: false });
         return finish(pager, effects);
     }
@@ -628,6 +675,19 @@ fn window(pager: &mut Pager, resized: Option<Resized>, bands: bool) -> Vec<Effec
     }
     effects.push(Effect::Read);
     effects
+}
+
+/// The pane may have moved, or tmux redrew it and its pictures are gone: as
+/// Ctrl+L brings them back, they are lost, and the place is asked once, with
+/// the layout of the same lines made for it.
+fn moved(pager: &mut Pager) -> Vec<Effect> {
+    if !pager.run.wants_place() {
+        return window(pager, None, false);
+    }
+    let mut effects = vec![Effect::Lose];
+    pager.state.place = true;
+    effects.extend(animate(pager, pager.now));
+    finish(pager, effects)
 }
 
 /// The document was read again, or could not be, at `now`.
@@ -658,16 +718,16 @@ fn keys_in(pager: &mut Pager, keys: Vec<Key>, now: Instant) -> Vec<Effect> {
     let mut effects = Vec::new();
     let mut keys = keys.into_iter();
     while let Some(key) = keys.next() {
-        if report(pager, key, &mut effects) {
-            continue;
+        let reported = report(pager, key, &mut effects);
+        if !reported {
+            let pressed = (pager.state).press(key, now, pager.layout, &pager.run);
+            if std::mem::take(&mut pager.state.document_mut().bands_moved) {
+                pager.pending.bands = true;
+            }
+            pager.pending.again |=
+                (pressed.iter()).any(|e| matches!(e, Effect::Lose | Effect::Animate(_)));
+            effects.extend(pressed);
         }
-        let pressed = (pager.state).press(key, now, pager.layout, &pager.run);
-        if std::mem::take(&mut pager.state.document_mut().bands_moved) {
-            pager.pending.bands = true;
-        }
-        pager.pending.again |=
-            (pressed.iter()).any(|e| matches!(e, Effect::Lose | Effect::Animate(_)));
-        effects.extend(pressed);
         if effects.last().is_some_and(Effect::ends) {
             // A layout that ends with the same lines, as the help's does,
             // stops what plays before it ends: the next one draws first.
@@ -691,8 +751,10 @@ fn keys_in(pager: &mut Pager, keys: Vec<Key>, now: Instant) -> Vec<Effect> {
                 finish(pager, effects)
             };
         }
-        pager.state.document_mut().moved(pager.layout.view.top());
-        pager.state.settle_bar(pager.layout);
+        if !reported {
+            pager.state.document_mut().moved(pager.layout.view.top());
+            pager.state.settle_bar(pager.layout);
+        }
     }
     effects
 }
@@ -706,6 +768,19 @@ fn report(pager: &mut Pager, key: Key, effects: &mut Vec<Effect>) -> bool {
         pager.state.rest_from(pager.now);
     }
     match key {
+        // xterm keeps only some of the sixels it drew when it redraws its
+        // own window, as after it was minimised, and may report the focus
+        // after that: the whole screen is drawn again. Behind tmux this
+        // comes before the arm below, which for a focus that was never out
+        // loses what the terminal layer sent but draws nothing of the
+        // sixels, and the pane may have moved, so with a place it is asked
+        // again once the read's keys are taken, and the layout comes with it.
+        Key::FocusIn if pager.run.adapter.redraws_on_focus => {
+            pager.state.focus = Focus::In;
+            effects.push(Effect::Lose);
+            pager.state.place |= pager.run.wants_place();
+            pager.pending.again = true;
+        }
         // tmux passed no images while the pane was not shown: those sent
         // since the focus went, or any when it is not known when that was.
         Key::FocusIn if pager.run.carrier.drops_while_hidden => {
@@ -725,14 +800,6 @@ fn report(pager: &mut Pager, key: Key, effects: &mut Vec<Effect>) -> bool {
                 Focus::Out => effects.push(Effect::LoseAway),
                 Focus::In => {}
             }
-        }
-        // xterm keeps only some of the sixels it drew when it redraws its
-        // own window, as after it was minimised, and may report the focus
-        // after that: the whole screen is drawn again.
-        Key::FocusIn if pager.run.adapter.redraws_on_focus => {
-            pager.state.focus = Focus::In;
-            effects.push(Effect::Lose);
-            pager.pending.again = true;
         }
         // tmux may drop the images not yet confirmed and those sent while
         // away, which the terminal layer keeps until kitty confirms them.

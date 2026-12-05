@@ -16,11 +16,11 @@ use std::path::Path;
 const CAPS: &[(&str, usize)] = &[
     // `main` and `Real`, the process's `Platform`, are all that is left of
     // the binary; the frontends are in `src/frontend/`.
-    ("src/main.rs", 198),
+    ("src/main.rs", 209),
     // The interface of the frontends, so that it does not become the next
     // hub: a new frontend goes in a file of its own.
-    ("src/frontend/mod.rs", 157),
-    ("src/pager/mod.rs", 937),
+    ("src/frontend/mod.rs", 163),
+    ("src/pager/mod.rs", 973),
     ("src/typeset/layout/mod.rs", 1338),
     ("src/typeset/reading/engine.rs", 733),
     ("src/typeset/reading/page.rs", 1223),

@@ -6,8 +6,8 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::session::settings::{Follow, InitialLoad, Paging};
-use crate::typeset::caps::{Capabilities, Playback};
+use crate::session::settings::{Follow, ImageMode, InitialLoad, Paging};
+use crate::typeset::caps::{Capabilities, Graphics, Playback};
 use crate::typeset::diagnostic::{Code, Diagnostic};
 use crate::typeset::input::Input;
 use crate::typeset::reading::engine::Reading;
@@ -55,6 +55,20 @@ pub fn printing_still(mut caps: Capabilities) -> Capabilities {
     caps
 }
 
+/// `caps` for a run that prints the files and never pages them: sixel that
+/// would be placed through a carrier ([`Capabilities::sixel_through_carrier`])
+/// is not drawn, as printed rows have no frame and no place to put it in,
+/// and the pictures show their alt text. Made before anything reads the
+/// capabilities, so reading mode, which draws its text as pictures, is off
+/// too.
+pub fn for_printing(mut caps: Capabilities) -> Capabilities {
+    if caps.sixel_through_carrier() {
+        caps.graphics = Graphics::None;
+        caps.playback = Playback::None;
+    }
+    caps
+}
+
 /// `caps` for a page: the paper theme, when the theme is one, says whether
 /// the background is dark.
 pub fn on_page(mut caps: Capabilities, paper: Option<Paper>) -> Capabilities {
@@ -95,11 +109,16 @@ pub fn opens_surely(paging: Paging, terminal: bool, caps: &Capabilities) -> bool
 /// `caps` can show and may page the document, as paging is `always` or
 /// `auto` and the output a terminal that takes escape sequences;
 /// [`surely_paged`] tells for `auto`.
-pub fn may_load_later(paging: Paging, images: bool, terminal: bool, caps: &Capabilities) -> bool {
+pub fn may_load_later(
+    paging: Paging,
+    images: ImageMode,
+    terminal: bool,
+    caps: &Capabilities,
+) -> bool {
     matches!(paging, Paging::Always | Paging::Auto)
         && terminal
         && caps.styling
-        && images
+        && images.shown()
         && caps.draws_images()
 }
 
@@ -161,6 +180,49 @@ pub fn for_follow(paging: Paging, follow: Follow, reloadable: bool) -> Paging {
     match paging {
         Paging::Auto if reloadable && follow != Follow::Off => Paging::Always,
         _ => paging,
+    }
+}
+
+/// `paging` for a run behind a carrier that places sixel pictures
+/// ([`Capabilities::sixel_through_carrier`]): `auto` pages every document,
+/// however short, as printed rows have nowhere to put the pictures (see
+/// [`for_printing`]). Standard input keeps its rule, paged only with
+/// `always`; `never` still prints. With no `keys` to read, the pager could
+/// not open and printed rows would be blank cells: `images = auto` then
+/// prints with alt text (`never`), for `always` (`-p`) too, which the caller
+/// tells; `--images` and `images = true` keep the pager and its blank
+/// cells. With `images = off` there is no picture to place and `paging` is
+/// left as it is.
+pub fn for_placed_sixel(
+    paging: Paging,
+    route: Route,
+    caps: &Capabilities,
+    images: ImageMode,
+    keys: bool,
+) -> Paging {
+    match paging {
+        Paging::Auto | Paging::Always
+            if (route != Route::Stdin || paging == Paging::Always)
+                && caps.sixel_through_carrier()
+                && images == ImageMode::Auto
+                && !keys =>
+        {
+            Paging::Never
+        }
+        Paging::Auto if route != Route::Stdin && caps.sixel_through_carrier() && images.shown() => {
+            Paging::Always
+        }
+        _ => paging,
+    }
+}
+
+/// `caps` for a run that is `paged` or prints: printed, it draws no sixel
+/// that would be placed through a carrier ([`for_printing`]). Applied
+/// before anything reads the capabilities.
+pub fn for_output(paged: bool, caps: Capabilities) -> Capabilities {
+    match paged {
+        true => caps,
+        false => for_printing(caps),
     }
 }
 

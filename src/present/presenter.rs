@@ -10,7 +10,8 @@
 //! `lost_away`). Behind a carrier that drops an application's synchronized
 //! update, tmux before 3.7, a frame that writes the cells of a picture kiri
 //! redraws opens and closes the update through the carrier's passthrough as
-//! well.
+//! well. Behind tmux, the tiles of sixel pictures that the rows kept back
+//! from their cells are placed after the update's end (`placed.rs`).
 //!
 //! It does no I/O of its own. What a scene holds is `scene.rs`'s,
 //! and kitty's own sequences are in `kitty/`.
@@ -19,10 +20,10 @@ use std::io::{self, Write};
 use std::ops::Range;
 
 use crate::present::encoder::Encoder;
-use crate::present::output::{self, Canvas, Edge, Writer};
+use crate::present::output::{self, Canvas, Edge, LineTile, Writer};
 use crate::present::scene::{Area, Flat, Scene, Surface, flatten};
 use crate::present::tmux;
-use crate::typeset::caps::Carrier;
+use crate::typeset::caps::{Carrier, PanePlace};
 use crate::typeset::style::Line;
 use crate::typeset::wrap::width;
 
@@ -49,13 +50,17 @@ pub struct Presenter {
 }
 
 /// The screen as the last frame left it: the window, the canvas it was
-/// drawn on, the areas of lines, and each row of them, area after area.
+/// drawn on, the areas of lines, each row of them, area after area, and
+/// the pane's place the tiles were placed by.
 #[derive(Debug)]
 struct Shown {
     window: (u16, u16),
     canvas: Canvas,
     areas: Vec<Area>,
     rows: Vec<Written>,
+    /// Where the pane was on the client's screen behind tmux, which the
+    /// tiles placed there were placed by.
+    place: Option<PanePlace>,
 }
 
 /// Where a row of an area is on the screen, and how it is erased and ended.
@@ -111,12 +116,17 @@ fn places(flat: &Flat<'_>, window: (u16, u16)) -> Vec<Place> {
 /// One row of the screen: the slot it was in, and the bytes written there,
 /// the line's cells and then the bars on it in the scene's order. The data
 /// of the images the row shows is no part of them, so an image row compares
-/// the same whether or not it sent its image. A loading band's transmission
-/// is among the cells, but a frame with a band is drawn whole.
+/// the same whether or not it sent its image; the tiles of a picture that the
+/// adapter kept back from the cells are not among them, their digest is. A
+/// loading band's transmission is among the cells, but a frame with a band is drawn whole.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Written {
     slot: Range<usize>,
     bytes: Vec<u8>,
+    /// The digest of the row's tiles that the adapter kept back from its
+    /// cells, 0 where it kept none: a new picture on the same blank cells
+    /// is a changed row.
+    tiles: u64,
 }
 
 /// The rendered rows of a frame: what the rows send to the terminal, all
@@ -133,6 +143,9 @@ struct Rendered {
     /// Whether each row draws a picture that kiri plays by redrawing its
     /// cells.
     redrawn: Vec<bool>,
+    /// The tiles each row kept back from its cells, at their columns of the
+    /// line, for the end of the frame to place.
+    tiles: Vec<Vec<LineTile>>,
     bars: Vec<Bar>,
     written: Vec<Written>,
 }
@@ -284,8 +297,14 @@ impl Presenter {
         let canvas = writer.canvas();
         let areas: Vec<Area> = flat.areas.iter().map(|flat| flat.area).collect();
         let places = places(&flat, scene.window);
+        // Tiles placed behind tmux stay where the pane was: a pane that
+        // moved is drawn whole.
+        let place = writer.carrier().place;
         let full = previous.as_ref().is_none_or(|shown| {
-            shown.window != scene.window || shown.canvas != canvas || shown.areas != areas
+            shown.window != scene.window
+                || shown.canvas != canvas
+                || shown.areas != areas
+                || shown.place != place
         }) || flat.rows().any(|(_, _, row)| {
             row.line
                 .is_some_and(|(line, _)| line.loading.as_ref().is_some_and(|l| l.band.is_some()))
@@ -300,7 +319,8 @@ impl Presenter {
             .map(|shown| self.changed(scene, shown, &flat, &areas, &rendered, hint));
         // A whole draw writes every row; one on the screen, the dirty ones.
         let written = |row: usize| changed.as_ref().is_none_or(|(_, dirty)| dirty[row]);
-        let redrawn = (0..rendered.redrawn.len()).any(|row| written(row) && rendered.redrawn[row]);
+        let wrote: Vec<bool> = (0..places.len()).map(written).collect();
+        let redrawn = (0..rendered.redrawn.len()).any(|row| wrote[row] && rendered.redrawn[row]);
         let carried = carried(writer.carrier(), redrawn);
         begin_carried(carried, out)?;
         out.write_all(&rendered.sends)?;
@@ -329,14 +349,17 @@ impl Presenter {
                 }
             }
         }
+        self.shade(scene, writer, out, full)?;
+        end_update(carried, out)?;
+        placed::place(&rendered, &places, &wrote, place, out)?;
         self.shown = Some(Shown {
             window: scene.window,
             canvas,
             areas,
             rows: rendered.written,
+            place,
         });
-        self.shade(scene, writer, out, full)?;
-        end_update(carried, out)
+        Ok(())
     }
 
     /// How a frame drawn on the screen `shown` changes it: by how many rows
@@ -445,6 +468,7 @@ fn render(
     let mut sent = Vec::with_capacity(total);
     let mut framed = Vec::with_capacity(total);
     let mut redrawn = Vec::with_capacity(total);
+    let mut tiles = Vec::with_capacity(total);
     let mut sends = Vec::new();
     // The rows bars are drawn over, as the window's rows from 0: their
     // placeholders are written whole, as in the short form the cells after a
@@ -461,6 +485,7 @@ fn render(
             sent.push(false);
             framed.push(false);
             redrawn.push(false);
+            tiles.push(Vec::new());
             continue;
         };
         writer.dim(row.dim);
@@ -475,6 +500,7 @@ fn render(
         sent.push(writer.sent_image());
         framed.push(writer.framed());
         redrawn.push(writer.redrawn());
+        tiles.push(writer.tiles().to_vec());
     }
     writer.dim(false);
     writer.whole_placeholders(false);
@@ -524,7 +550,8 @@ fn render(
         .rows()
         .zip(&lines)
         .zip(places)
-        .map(|(((_, _, row), line), place)| {
+        .zip(&tiles)
+        .map(|((((_, _, row), line), place), tiles)| {
             let mut bytes = line.clone().unwrap_or_default();
             for bar in bars.iter().filter(|bar| bar.is_in(place, places)) {
                 bytes.extend_from_slice(&bar.bytes);
@@ -532,6 +559,7 @@ fn render(
             Written {
                 slot: row.slot.clone(),
                 bytes,
+                tiles: LineTile::digest(tiles),
             }
         })
         .collect();
@@ -541,6 +569,7 @@ fn render(
         sent,
         framed,
         redrawn,
+        tiles,
         bars,
         written,
     })
@@ -552,9 +581,9 @@ fn render(
 /// by redrawing them, `redrawn`. tmux 3.6 then sends those cells as it
 /// collects them, and the terminal outside would show a picture half drawn.
 /// A carrier that buffers the update itself, `None`, gets no second one. A
-/// tmux that names no version is not known to buffer it, so it gets the
-/// bracket: where tmux does buffer it, the extra bracket costs bytes and
-/// does no harm.
+/// tmux that answered with no version is not known to buffer it: detection
+/// gives it `Some(false)`, and the bracket, which where tmux does buffer
+/// it costs bytes and does no harm.
 fn carried(carrier: &Carrier, redrawn: bool) -> bool {
     redrawn && carrier.passes_synchronized_output == Some(false)
 }
@@ -671,6 +700,7 @@ fn matching(old: &[Written], new: &[Written], by: isize) -> usize {
             let slot = &new[r].slot;
             !new[r].bytes.is_empty()
                 && row.bytes == new[r].bytes
+                && row.tiles == new[r].tiles
                 && row.slot.start.checked_add_signed(-by) == Some(slot.start)
                 && row.slot.end.checked_add_signed(-by) == Some(slot.end)
         })
@@ -727,6 +757,7 @@ fn moved(old: &[Written], by: isize) -> Vec<Written> {
     let unknown = |r: usize| Written {
         slot: r..r,
         bytes: Vec::new(),
+        tiles: 0,
     };
     (0..old.len())
         .map(|r| {
@@ -740,6 +771,7 @@ fn moved(old: &[Written], by: isize) -> Vec<Written> {
             Written {
                 slot: start..row.slot.end.saturating_add_signed(-by),
                 bytes: row.bytes.clone(),
+                tiles: row.tiles,
             }
         })
         .collect()
@@ -792,8 +824,13 @@ fn dirty(old: &[Written], new: &[Written], sent: &[bool]) -> Vec<bool> {
     }
 }
 
+mod placed;
+
 #[cfg(test)]
 mod tests;
 
 #[cfg(test)]
 mod area_tests;
+
+#[cfg(test)]
+mod sixel_tests;

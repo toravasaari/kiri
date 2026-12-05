@@ -12,6 +12,7 @@ use kiri::doctor::{Facts, report};
 use kiri::present::adapter::Sending;
 use kiri::present::tmux::Pane;
 use kiri::term::{Detection, WindowSize};
+use kiri::typeset::caps::PanePlace;
 use kiri::typeset::caps::{
     Capabilities, Carrier, Graphics, KittyGraphics, Playback, SixelGraphics,
 };
@@ -971,14 +972,17 @@ fn the_report_names_the_image_protocol_and_the_terminal_version() {
     );
 }
 
-#[test]
-fn the_report_tells_sixel_which_kiri_does_not_draw_behind_tmux() {
+/// The report for foot's sixel behind tmux, in a pane at `place`.
+fn report_sixel_behind_tmux(place: Option<kiri::typeset::caps::PanePlace>) -> String {
     let env = Environment::default();
     let detection = Detection {
         sending: Sending::default(),
         caps: Capabilities {
             graphics: Graphics::Sixel(SixelGraphics::unknown(Some("foot".into()))),
-            carrier: Carrier::tmux(),
+            carrier: Carrier {
+                place,
+                ..Carrier::tmux()
+            },
             cell_pixels: Some((10, 20)),
             playback: Playback::None,
             ..Capabilities::kitty(80)
@@ -998,11 +1002,15 @@ fn the_report_tells_sixel_which_kiri_does_not_draw_behind_tmux() {
         theme_error: None,
         output: kiri::doctor::Output::Rendered,
     };
-    let report = stable(&report(&facts));
+    stable(&report(&facts))
+}
+
+#[test]
+fn the_report_tells_sixel_is_drawn_through_tmux_in_the_pager() {
+    let place = kiri::typeset::caps::PanePlace { row: 1, column: 1 };
+    let report = report_sixel_behind_tmux(Some(place));
     assert!(
-        report.contains(
-            "| Graphics | sixel, which kiri does not draw behind tmux: images show their alt text |"
-        ),
+        report.contains("| Graphics | yes, sixel, drawn through tmux, in the pager"),
         "{report}"
     );
     assert!(
@@ -1012,6 +1020,15 @@ fn the_report_tells_sixel_which_kiri_does_not_draw_behind_tmux() {
     // Behind tmux nothing plays, and the row says so.
     assert!(
         report.contains("| Plays animations | the first frame only |"),
+        "{report}"
+    );
+}
+
+#[test]
+fn the_report_tells_sixel_behind_tmux_with_no_place_shows_alt_text() {
+    let report = report_sixel_behind_tmux(None);
+    assert!(
+        report.contains("| Graphics | sixel behind tmux, but the pane's place is unknown"),
         "{report}"
     );
 }
@@ -1324,16 +1341,17 @@ fn the_doctor_tells_the_tmux_pane() {
         passthrough: Some(passthrough.into()),
         turned_on,
         focus_events: Some(true),
+        place: Some(PanePlace { row: 2, column: 1 }),
         ..Pane::default()
     };
     let report = tmux_report(Some(pane("off", true)), Passthrough::Detect);
     let row = "| tmux | passthrough for `kitty(0.47.1)`, allow-passthrough `on`, \
-               turned on by kiri, focus-events `on` |";
+               turned on by kiri, focus-events `on`, pane at row 2, column 1 |";
     assert!(report.contains(row), "{report}");
     assert!(report.contains("| Terminal | `tmux 3.8` |"), "{report}");
     let report = tmux_report(Some(pane("all", false)), Passthrough::Detect);
     let row = "| tmux | passthrough for `kitty(0.47.1)`, allow-passthrough `all`, \
-               focus-events `on` |";
+               focus-events `on`, pane at row 2, column 1 |";
     assert!(report.contains(row), "{report}");
 }
 
@@ -1344,16 +1362,17 @@ fn the_doctor_says_what_focus_events_off_means() {
         passthrough: Some("on".into()),
         turned_on: false,
         focus_events,
+        place: Some(PanePlace { row: 2, column: 1 }),
         ..Pane::default()
     };
     let report = tmux_report(Some(pane(Some(false))), Passthrough::Detect);
     let row = "| tmux | passthrough for `kitty(0.47.1)`, allow-passthrough `on`, \
                focus-events `off`: images come back after a window switch only \
-               with `set -g focus-events on` in tmux.conf, or with Ctrl+L |";
+               with `set -g focus-events on` in tmux.conf, or with Ctrl+L, pane at row 2, column 1 |";
     assert!(report.contains(row), "{report}");
     let report = tmux_report(Some(pane(None)), Passthrough::Detect);
     let row = "| tmux | passthrough for `kitty(0.47.1)`, allow-passthrough `on`, \
-               focus-events unknown |";
+               focus-events unknown, pane at row 2, column 1 |";
     assert!(report.contains(row), "{report}");
 }
 
@@ -1364,11 +1383,12 @@ fn the_doctor_says_when_passthrough_stays_off() {
         passthrough: Some("off".into()),
         turned_on: false,
         focus_events: Some(true),
+        place: Some(PanePlace { row: 2, column: 1 }),
         ..Pane::default()
     };
     let report = tmux_report(Some(pane), Passthrough::Detect);
     let row = "| tmux | passthrough for `kitty(0.47.1)`, allow-passthrough `off`: \
-               images cannot pass |";
+               images cannot pass, pane at row 2, column 1 |";
     assert!(report.contains(row), "{report}");
 }
 

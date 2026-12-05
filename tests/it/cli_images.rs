@@ -228,7 +228,7 @@ fn kiri_no_images_warns_about_a_value_that_is_not_a_switch() {
     assert_images_on(&out);
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(
-        stderr.contains("KIRI_NO_IMAGES: `yes` is not on, off, 1 or 0; left out"),
+        stderr.contains("KIRI_NO_IMAGES: `yes` is not auto, on, off, 1 or 0; left out"),
         "{stderr}"
     );
 }

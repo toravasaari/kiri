@@ -46,8 +46,11 @@ Inside tmux, tmux answers most questions itself, so the Terminal row says
 `tmux 3.8` or so. When kiri wraps kitty's images for tmux, as
 [Passthrough](config.md#passthrough) says, a **tmux** row follows: the
 terminal outside tmux, as tmux names it, and the pane's
-`allow-passthrough` and tmux's `focus-events`, such as
-``passthrough for `kitty(0.47.1)`, allow-passthrough `on`, turned on by kiri, focus-events `on` ``.
+`allow-passthrough` and tmux's `focus-events`, and the pane's place on the
+screen, such as
+``passthrough for `kitty(0.47.1)`, allow-passthrough `on`, turned on by kiri, focus-events `on`, pane at row 2, column 1 ``.
+In a tmux popup there is no pane of its own, and the row says the place is
+unknown.
 With `allow-passthrough off: images cannot pass`, kiri could not turn the
 option on; `tmux set -p allow-passthrough on` in the pane does it. With
 `focus-events off`, tmux does not tell the pager when its window is shown
@@ -100,9 +103,12 @@ terminal's device attributes list sixel, or `--mode sixel` asked for it, and
 no placeholders were found; it adds that the terminal also has kitty's
 graphics protocol when that answered. The fifth, `sixel, but the size of a
 cell is unknown: images show their alt text`, is sixel when neither the
-window size nor the terminal tells the size of a cell. The sixth, `sixel,
-which kiri does not draw behind tmux: images show their alt text`, is sixel
-found inside tmux.
+window size nor the terminal tells the size of a cell. The sixth, `yes, sixel,
+drawn through tmux, in the pager`, is sixel found inside tmux: kiri places each
+picture at the pane's place, which only the pager's frames can do. The
+seventh, `sixel behind tmux, but the pane's place is unknown`, is sixel
+inside tmux in a popup, or where tmux did not tell the place: images show
+their alt text.
 
 ## Settings
 
@@ -148,21 +154,21 @@ Each answer, what it looks like and what kiri takes from it:
 | Background colour | `\e]11;rgb:0000/0000/0000\e\\` | The page colour. A dark one makes **Background** `dark`, a light one `light` |
 | Palette, up to 16 | `\e]4;1;rgb:cccc/0000/0000\e\\` | The terminal's 16 colours, by number |
 | Name and version | `\eP>\|kitty(0.47.1)\e\\` | The **Terminal** row. A kitty from 0.28 on, or a Ghostty from 1.0 on, has Unicode placeholders, so with the graphics answer **Graphics** is `yes, with Unicode placeholders` |
-| Sixel limits | `\e[?2;0;1000;1000S`, `\e[?1;0;256S` | The widest sixel and the number of colour registers, asked with `\e[?2;4;0S` and `\e[?1;1;0S` in a second round that is sent when the device attributes list sixel, and always with `--mode sixel`, which forces sixel; otherwise a terminal without sixel is not asked. Without an answer kiri takes 1000 pixels and 256 registers |
+| Sixel limits | `\e[?2;0;1000;1000S`, `\e[?1;0;256S` | The widest sixel and the number of colour registers, asked with `\e[?2;4;0S` and `\e[?1;1;0S` in a second round that is sent when the device attributes list sixel, and always with `--mode sixel`, which forces sixel; otherwise a terminal without sixel is not asked. Behind tmux this round goes through the passthrough, so the limits are the terminal's, not tmux's. Without an answer kiri takes 1000 pixels and 256 registers |
 | 24-bit colour | `\eP1$r0;38:2::1:2:3m\e\\` | kiri sets a colour in 24 bits and asks for the terminal's rendition (DECRQSS). A terminal that gives the colour back has 24-bit colour, as xterm does without setting `COLORTERM`: **Colours** is `24-bit` |
 | Cell size | `\e[6;20;10t` | The height and the width of a cell in pixels. Asked when the window size has no pixels, as over some SSH connections and in containers, and always inside tmux, through tmux to the terminal outside: tmux gives a pane 16 × 32 pixels a cell when its own terminal does not tell the pixels |
 | Device attributes | `\e[?62;4;c` | Attribute 4 means sixel: **Image protocols found** lists `sixel`, and **Graphics** is `sixel` when there is no kitty graphics answer. Behind tmux, both tmux's own answer and the wrapped answer from the outer terminal must list 4. Every terminal answers it, so it also marks the end of the answers. Inside tmux, tmux answers it at once, and kitty's answer to the same question sent through tmux comes after kitty's graphics answer and ends the answers there |
 
 ## When something looks wrong
 
-**Images show their alt text.** Read the **Graphics** row. With `sixel`, the terminal has sixel, which kiri does not draw behind tmux or without the size of a cell. With `no`,
+**Images show their alt text.** Read the **Graphics** row. With `sixel`, the terminal has sixel, which kiri does not draw without the size of a cell, nor behind tmux where tmux did not tell where the pane is, as in a popup. Behind tmux, pictures that went after something kiri is not told of come back with Ctrl+L; [tmux](tmux.md) lists what. With `no`,
 look for `\e_G` in the probe answers: without it, the terminal did not
 answer the graphics query. Inside screen, the questions may not reach the
 terminal at all; inside tmux, they reach it only when kiri wraps them and
 the pane's `allow-passthrough` is on: read the **tmux** row. With
 `without Unicode placeholders`, look at the name and version answer: kiri
 draws images only in a terminal it knows has placeholders. Also check
-that **Images** under Settings is `on`.
+that **Images** under Settings is `auto` or `on`.
 
 **Headings are at normal size.** Read **Text sizing**. With `no`, look at
 the three cursor columns at the start of the answers. The same column

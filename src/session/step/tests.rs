@@ -19,7 +19,7 @@ use crate::session::state::REST;
 use crate::session::status;
 use crate::session::view::{Anchor, View};
 use crate::typeset::block::Blocks;
-use crate::typeset::caps::Capabilities;
+use crate::typeset::caps::{Capabilities, PanePlace};
 use crate::typeset::color::Rgb;
 use crate::typeset::compare::Comparison;
 use crate::typeset::driver::{Content, Stream, content};
@@ -59,6 +59,16 @@ fn run_behind(tmux: bool, now: Instant) -> Run {
 fn run_redrawing(redraws: bool, now: Instant) -> Run {
     let mut run = run(now);
     run.adapter.redraws_on_focus = redraws;
+    run
+}
+
+/// [`run`] with sixel's facts and a tmux carrier, as sixel behind tmux is,
+/// with the pane's place known when `place`: what asks tmux for the place
+/// again.
+fn run_placed(place: bool, now: Instant) -> Run {
+    let mut run = run_redrawing(true, now);
+    run.carrier = Carrier::tmux();
+    run.carrier.place = place.then_some(PanePlace { row: 2, column: 1 });
     run
 }
 
@@ -201,6 +211,7 @@ fn kinds(effects: &[Effect]) -> Vec<&'static str> {
             Effect::Quit => "quit",
             Effect::SetCells(_) => "set cells",
             Effect::AskCells => "ask cells",
+            Effect::AskPlace => "ask place",
             Effect::SwapReading => "swap reading",
             Effect::FlipWide => "flip wide",
             Effect::SetSnap(_) => "set snap",
@@ -2495,4 +2506,162 @@ fn settings_that_were_resolved_again_tell_the_keys_that_differ_and_nothing_else(
             "settings: toc changed; it takes effect when kiri is started again"
         );
     });
+}
+
+#[test]
+fn the_pane_s_place_is_asked_again_on_resize_focus_in_and_ctrl_l() {
+    let now = Instant::now();
+    let resized = Msg::Window {
+        resized: Some(Resized {
+            known: true,
+            tells_cells: true,
+        }),
+        bands: false,
+    };
+    let mut state = State::new(SearchCase::Smart);
+    with_pager(30, 5, &mut state, run_placed(true, now), now, |pager| {
+        step(pager, Msg::Shown(now));
+        // tmux's cells may be a guess, so the terminal is asked as well.
+        let effects = step(pager, resized);
+        assert_eq!(kinds(&effects), ["ask cells", "ask place", "relayout"]);
+    });
+    let mut state = State::new(SearchCase::Smart);
+    with_pager(30, 5, &mut state, run_placed(true, now), now, |pager| {
+        step(pager, Msg::Shown(now));
+        let effects = typed(pager, "\x1b[I", now);
+        // The screen is lost first, then the place asked, then laid out
+        // and drawn with it.
+        assert_eq!(
+            kinds(&effects),
+            ["lose", "ask place", "relayout, same lines"]
+        );
+    });
+    let mut state = State::new(SearchCase::Smart);
+    with_pager(30, 5, &mut state, run_placed(true, now), now, |pager| {
+        step(pager, Msg::Shown(now));
+        let effects = typed(pager, "\x0c", now);
+        assert_eq!(
+            kinds(&effects),
+            ["lose", "ask place", "relayout, same lines"]
+        );
+    });
+}
+
+#[test]
+fn keys_in_the_read_of_a_focus_in_or_ctrl_l_are_taken_before_the_place_is_asked() {
+    let now = Instant::now();
+    // A key typed right after the focus came back, or after Ctrl+L, comes
+    // in the same read: it moves the view, and the place is asked once,
+    // after the read's keys.
+    for read in ["\x1b[Ij", "\x0cj", "\x1b[I\x0cj"] {
+        let mut state = State::new(SearchCase::Smart);
+        with_pager(30, 5, &mut state, run_placed(true, now), now, |pager| {
+            step(pager, Msg::Shown(now));
+            let effects = typed(pager, read, now);
+            assert_eq!(pager.layout.view.top(), 1, "{read:?}");
+            let kinds = kinds(&effects);
+            assert_eq!(kinds.iter().filter(|k| **k == "ask place").count(), 1);
+            assert_eq!(
+                kinds[kinds.len() - 2..],
+                ["ask place", "relayout, same lines"],
+                "{read:?}: {kinds:?}"
+            );
+        });
+    }
+}
+
+#[test]
+fn a_cell_answer_in_the_read_of_a_focus_in_or_ctrl_l_ends_with_a_layout() {
+    let now = Instant::now();
+    // The loop carries out the effects that end a layout up to one that
+    // closes it: a new cell size and the place both come before it.
+    for read in ["\x1b[6;37;19t\x1b[I", "\x1b[6;37;19t\x0c"] {
+        let mut state = State::new(SearchCase::Smart);
+        with_pager(30, 5, &mut state, run_placed(true, now), now, |pager| {
+            step(pager, Msg::Shown(now));
+            let kinds = kinds(&typed(pager, read, now));
+            assert!(kinds.contains(&"ask place"), "{read:?}: {kinds:?}");
+            assert!(kinds.contains(&"set cells"), "{read:?}: {kinds:?}");
+            assert!(
+                kinds.last().unwrap().starts_with("relayout"),
+                "{read:?}: {kinds:?}"
+            );
+        });
+    }
+}
+
+#[test]
+fn without_a_place_or_without_sixel_nothing_asks_tmux_for_it() {
+    let now = Instant::now();
+    let resized = || Msg::Window {
+        resized: Some(Resized {
+            known: true,
+            tells_cells: true,
+        }),
+        bands: false,
+    };
+    // A first ask that failed leaves no place, and a place found later is
+    // not used; kitty's adapter behind tmux has a place and does not use it.
+    let mut kitty_behind = run_behind(true, now);
+    kitty_behind.carrier.place = Some(PanePlace { row: 2, column: 1 });
+    for run in [run_placed(false, now), kitty_behind] {
+        let mut state = State::new(SearchCase::Smart);
+        with_pager(30, 5, &mut state, run, now, |pager| {
+            step(pager, Msg::Shown(now));
+            for effects in [
+                step(pager, resized()),
+                typed(pager, "\x1b[I", now),
+                typed(pager, "\x0c", now),
+            ] {
+                assert!(
+                    !kinds(&effects).contains(&"ask place"),
+                    "{:?}",
+                    kinds(&effects)
+                );
+            }
+        });
+    }
+}
+
+#[test]
+fn focus_in_behind_tmux_takes_sixels_arm_first_and_kitty_keeps_its_own() {
+    let now = Instant::now();
+    let focus_in = |run: Run| {
+        let mut state = State::new(SearchCase::Smart);
+        let mut seen = Vec::new();
+        with_pager(30, 5, &mut state, run, now, |pager| {
+            step(pager, Msg::Shown(now));
+            seen = kinds(&typed(pager, "\x1b[I", now));
+        });
+        seen
+    };
+    // Sixel behind tmux: the whole screen is lost and drawn again, not
+    // what the carrier says it dropped.
+    let sixel = focus_in(run_placed(true, now));
+    assert!(sixel.contains(&"lose"), "{sixel:?}");
+    assert!(!sixel.contains(&"lose away"), "{sixel:?}");
+    // kitty behind tmux: its focus has not been out, so everything is
+    // lost, as before.
+    let kitty = focus_in(run_behind(true, now));
+    assert_eq!(&kitty[..2], ["lose", "lose away"], "{kitty:?}");
+}
+
+#[test]
+fn sixel_behind_tmux_at_the_pane_s_place_asks_for_it_again() {
+    // The adapter chosen where tmux told the pane's place is the one that
+    // wants it, and kitty's behind tmux is not.
+    let caps = Capabilities {
+        carrier: Carrier::tmux_at(2, 1),
+        ..Capabilities::sixel(80)
+    };
+    let mut run = run_placed(true, Instant::now());
+    run.adapter = Chosen::for_terminal(&caps).facts();
+    run.carrier = caps.carrier.clone();
+    assert!(run.wants_place());
+    run.adapter = Chosen::for_terminal(&Capabilities {
+        carrier: Carrier::tmux_at(2, 1),
+        ..Capabilities::kitty(80)
+    })
+    .facts();
+    assert!(!run.wants_place());
 }

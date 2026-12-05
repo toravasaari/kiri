@@ -193,13 +193,124 @@ fn recorded_answers_become_the_capabilities_the_pager_draws_with() {
     assert!(tmux.contains("\x1b_Ga=T,U=1"), "tmux, picture: {tmux:?}");
     assert!(tmux.contains('\u{10eeee}'), "tmux, placeholders: {tmux:?}");
     assert!(!tmux.contains("\x1b]66;"), "tmux, text sizing: {tmux:?}");
-    // foot behind tmux: named sixel, which tmux does not pass: no picture.
+    // foot behind tmux: named sixel, but this fixture has no pane place, so
+    // no picture.
     let foot = on(Recorded::TmuxFootSixel).out;
     assert!(
         foot.contains("[image: a]"),
         "foot behind tmux, text: {foot:?}"
     );
     assert!(!foot.contains("\x1bP"), "foot behind tmux: {foot:?}");
+}
+
+/// A sixel terminal behind tmux 3.8, in a pane at the top left of the
+/// client's screen, with cells of 10 × 20 pixels.
+fn sixel_behind_tmux(columns: u16) -> Capabilities {
+    use crate::typeset::caps::Carrier;
+    Capabilities {
+        carrier: Carrier {
+            name: Some("tmux 3.8".into()),
+            ..Carrier::tmux_at(1, 1)
+        },
+        ..Capabilities::sixel(columns)
+    }
+}
+
+/// A document with text and a picture, in reading mode as kiri has it by
+/// default, behind tmux with sixel, paged as `paging` says.
+fn behind_tmux(paging: crate::session::settings::Paging) -> Ran {
+    Sim::new(40, 12)
+        .caps(sixel_behind_tmux(40))
+        .file("doc.md", "# Title\n\nSome text.\n\n![a](a.png)\n")
+        .reading_by_default()
+        .settings(move |settings| {
+            settings.paging = paging;
+            settings.initial_load = crate::session::settings::InitialLoad::Background;
+        })
+        .loads("a.png", Duration::from_millis(100), red())
+        .keys(1000, "q")
+        .kiri(&["doc.md"])
+}
+
+#[test]
+fn behind_tmux_the_pager_places_sixel_through_the_passthrough() {
+    let paged = behind_tmux(crate::session::settings::Paging::Always).out;
+    // Reading mode draws the text as pictures too, and each tile goes in a
+    // passthrough with the move to its cell.
+    assert!(paged.contains("\x1bPtmux;\x1b\x1b["), "{paged:?}");
+    assert!(paged.contains("\x1b\x1bP0;1;0q"), "{paged:?}");
+    assert!(!paged.contains("Some text"), "{paged:?}");
+    assert!(!paged.contains("[image: a]"), "{paged:?}");
+}
+
+#[test]
+fn printed_behind_tmux_sixel_is_alt_text_and_reading_mode_is_off() {
+    // `-P`: no frame to place the tiles in, so the text layout with the
+    // picture's alt text, and no sixel at all.
+    let printed = behind_tmux(crate::session::settings::Paging::Never).out;
+    assert!(printed.contains("Some text"), "{printed:?}");
+    assert!(printed.contains("[image: a]"), "{printed:?}");
+    assert!(!printed.contains("\x1bP"), "{printed:?}");
+}
+
+#[test]
+fn auto_pages_a_short_document_behind_tmux_with_sixel() {
+    use crate::session::settings::Paging;
+    let ran = behind_tmux(Paging::Auto);
+    assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
+    assert!(!ran.frames().is_empty(), "paged: {:?}", ran.out);
+    assert!(ran.out.contains("\x1b\x1bP0;1;0q"), "{:?}", ran.out);
+    // The same run, as `auto` prints it where the pager is not wanted,
+    // `-P`, has alt text; the two agree on what is drawn.
+    let printed = behind_tmux(Paging::Never);
+    assert!(printed.frames().is_empty(), "{:?}", printed.out);
+}
+
+#[test]
+fn auto_pages_files_behind_tmux_with_sixel_several_and_an_image_alone() {
+    use crate::session::settings::Paging;
+    let paged = |files: &[&str]| {
+        let ran = Sim::new(40, 12)
+            .caps(sixel_behind_tmux(40))
+            .file("a.md", "# A\n\nText.\n")
+            .file("b.md", "# B\n\nText.\n")
+            .file(
+                "a.svg",
+                "<svg xmlns='http://www.w3.org/2000/svg' width='20' height='20'/>",
+            )
+            .reading_by_default()
+            .settings(|settings| {
+                settings.paging = Paging::Auto;
+                settings.initial_load = crate::session::settings::InitialLoad::Background;
+            })
+            .keys(1000, "q")
+            .kiri(files)
+            .quiet();
+        !ran.frames().is_empty()
+    };
+    assert!(paged(&["a.md", "b.md"]));
+    assert!(paged(&["a.svg"]));
+}
+
+#[test]
+fn auto_prints_a_short_document_behind_tmux_with_kitty_and_outside_tmux() {
+    use crate::session::settings::Paging;
+    let behind_tmux = Capabilities {
+        carrier: crate::typeset::caps::Carrier::tmux_at(1, 1),
+        ..Capabilities::kitty(40)
+    };
+    for caps in [behind_tmux, Capabilities::sixel(40)] {
+        let ran = Sim::new(40, 12)
+            .caps(caps)
+            .file("doc.md", "Some text.\n")
+            .settings(|settings| {
+                settings.paging = Paging::Auto;
+                settings.reading = false;
+            })
+            .kiri(&["doc.md"])
+            .quiet();
+        assert!(ran.frames().is_empty(), "{:?}", ran.out);
+    }
 }
 
 #[test]
@@ -349,4 +460,105 @@ fn an_update_opened_through_tmux_too_is_one_frame() {
         frames_in(&out),
         [format!("{wrapped}a\x1b[?2026l"), "b\x1b[?2026l".to_owned()]
     );
+}
+
+#[test]
+fn the_size_of_a_page_down_of_reading_mode_behind_tmux() {
+    // S09 in reading mode, where nearly every row is a picture, a page down
+    // in a window of 80 × 24 behind tmux: every row is written, and so the
+    // tiles of every row go again after the update. A change of what is
+    // sent again, or of how, shows here.
+    let document = include_str!("../../../examples/S09-reading-mode.md");
+    let ran = Sim::new(80, 24)
+        .caps(sixel_behind_tmux(80))
+        .file("S09.md", document)
+        .reading_by_default()
+        .settings(|settings| {
+            settings.paging = crate::session::settings::Paging::Always;
+            settings.initial_load = crate::session::settings::InitialLoad::Background;
+        })
+        .keys(1000, " ")
+        .keys(2000, "q")
+        .kiri(&["S09.md"]);
+    let frames = ran.frames();
+    assert_eq!(frames.len(), 2, "the first page and the next");
+    let down = frames[1];
+    let end = down.find("\x1b[?2026l").expect("the update's end");
+    let summary = format!(
+        "frame: {} bytes\nupdate: {} bytes\nafter it: {} bytes in {} tiles",
+        down.len(),
+        end,
+        down.len() - end,
+        down.matches("\x1bPtmux;").count(),
+    );
+    insta::assert_snapshot!(summary);
+}
+
+/// A document with a picture behind tmux with sixel, with no terminal to read
+/// keys from, `images` as given.
+fn keyless_behind_tmux(images: crate::session::settings::ImageMode) -> Ran {
+    keyless_paged_behind_tmux(images, crate::session::settings::Paging::Auto)
+}
+
+/// As [`keyless_behind_tmux`], with `paging` as given.
+fn keyless_paged_behind_tmux(
+    images: crate::session::settings::ImageMode,
+    paging: crate::session::settings::Paging,
+) -> Ran {
+    Sim::new(40, 12)
+        .caps(sixel_behind_tmux(40))
+        .file("doc.md", "# Title\n\nSome text.\n\n![a](a.png)\n")
+        .no_keys()
+        .settings(move |settings| {
+            settings.images = images;
+            settings.paging = paging;
+            settings.reading = false;
+            settings.headings = crate::typeset::inputs::Headings::Plain;
+            settings.initial_load = crate::session::settings::InitialLoad::Background;
+        })
+        .loads("a.png", Duration::from_millis(100), red())
+        .kiri(&["doc.md"])
+}
+
+#[test]
+fn with_no_keys_images_auto_prints_alt_text_behind_tmux_with_sixel() {
+    use crate::session::settings::ImageMode;
+    let ran = keyless_behind_tmux(ImageMode::Auto);
+    assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
+    assert!(ran.out.contains("Some text"), "{:?}", ran.out);
+    assert!(ran.out.contains("[image: a]"), "{:?}", ran.out);
+    assert!(!ran.out.contains("\x1bP"), "{:?}", ran.out);
+    assert_eq!(ran.err, "");
+}
+
+#[test]
+fn with_no_keys_images_on_keeps_the_pager_path_and_its_line() {
+    use crate::session::settings::ImageMode;
+    let ran = keyless_behind_tmux(ImageMode::On);
+    assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
+    assert!(!ran.out.contains("[image: a]"), "{:?}", ran.out);
+    assert_eq!(
+        ran.err,
+        "kiri: no terminal to read keys from, so the document is printed\n"
+    );
+}
+
+#[test]
+fn with_no_keys_p_and_images_auto_prints_alt_text_and_tells_why() {
+    use crate::session::settings::{ImageMode, Paging};
+    let ran = keyless_paged_behind_tmux(ImageMode::Auto, Paging::Always);
+    assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
+    assert!(ran.out.contains("[image: a]"), "{:?}", ran.out);
+    assert!(!ran.out.contains("\x1bP"), "{:?}", ran.out);
+    assert_eq!(
+        ran.err,
+        "kiri: no terminal to read keys from, so the document is printed\n"
+    );
+}
+
+#[test]
+fn with_no_keys_p_and_images_on_still_forces_the_pictures() {
+    use crate::session::settings::{ImageMode, Paging};
+    let ran = keyless_paged_behind_tmux(ImageMode::On, Paging::Always);
+    assert!(!ran.out.contains("[image: a]"), "{:?}", ran.out);
 }

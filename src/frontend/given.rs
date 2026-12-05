@@ -234,7 +234,9 @@ pub(super) fn load_given(
     let parts: Vec<Part> = (given.iter().enumerate())
         .filter_map(|(number, given)| {
             let document = match &given.shown {
-                Shown::Document { document, images } if *images && settings.images && documents => {
+                Shown::Document { document, images }
+                    if *images && settings.images.shown() && documents =>
+                {
                     document
                 }
                 Shown::Diagram { document, .. } => document,

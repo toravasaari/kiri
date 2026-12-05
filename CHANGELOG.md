@@ -9,6 +9,9 @@ kiri stays at 0.x until its command line settles.
 
 ### Added
 
+- Pictures and reading mode in xterm, foot and other sixel terminals behind
+  tmux. The pager opens for every document there, and `--mode sixel` inside
+  tmux goes through it; where kiri has no keys to read, it prints alt text.
 - Animated images that play on sixel terminals such as foot, also in
   reading mode.
 - `kiri --doctor` shows the adapter that sends the images and what carries

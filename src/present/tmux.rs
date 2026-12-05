@@ -1,14 +1,16 @@
-//! Running inside tmux: kitty's graphics sequences reach kitty only wrapped in
+//! Running inside tmux: graphics sequences reach the terminal only wrapped in
 //! tmux's passthrough, `ESC P tmux ; … ESC \` with every ESC inside doubled.
 //!
 //! This module only wraps the bytes: `passthrough`, `Wrapping`, which wraps a
-//! stream of bytes as it is written, and `Pane`, the plain data of the pane kiri
-//! runs in. Running `tmux` and asking it what it knows is in `src/term/tmux.rs`,
-//! which passes the run id and the pane in as values.
+//! stream of bytes as it is written, `place_sixel`, which wraps a sixel with
+//! the move to its cell, and `Pane`, the plain data of the pane kiri runs in. Running `tmux` and asking
+//! it what it knows is in `src/term/tmux.rs`, which passes the run id and the pane in as values.
 
 use std::io::{self, Write};
 
 use crate::present::kitty::graphics;
+use crate::present::output;
+use crate::typeset::caps::PanePlace;
 
 /// The start of tmux's passthrough: a DCS for tmux.
 const OPEN: &str = "\x1bPtmux;";
@@ -28,6 +30,30 @@ const BUDGET: usize = 512 * 1024;
 /// `sequence` wrapped in tmux's passthrough, whatever it is.
 pub fn passthrough(sequence: &str) -> String {
     format!("{OPEN}{}\x1b\\", sequence.replace('\x1b', "\x1b\x1b"))
+}
+
+/// Writes `sixel`, a whole `DCS … ST`, to `out` in a passthrough of its own,
+/// after a move inside it to `row` and `column` of the client's screen,
+/// from 1. tmux writes a passthrough wherever it left the terminal's cursor,
+/// which kiri does not know, and moves the cursor home after it, so each
+/// sixel carries its own absolute move.
+pub fn place_sixel(
+    row: usize,
+    column: usize,
+    sixel: &[u8],
+    out: &mut impl Write,
+) -> io::Result<()> {
+    let mut inner = Vec::with_capacity(sixel.len() + 16);
+    output::move_to(row, column, &mut inner)?;
+    inner.extend_from_slice(sixel);
+    out.write_all(OPEN.as_bytes())?;
+    for piece in inner.split_inclusive(|&byte| byte == ESC) {
+        out.write_all(piece)?;
+        if piece.ends_with(&[ESC]) {
+            out.write_all(&[ESC])?;
+        }
+    }
+    out.write_all(CLOSE)
 }
 
 /// What kiri learnt from tmux about the pane it runs in.
@@ -52,6 +78,9 @@ pub struct Pane {
     /// `client_termname`, such as `xterm-kitty`: the name to give
     /// `terminal-features` in tmux.conf.
     pub term_name: Option<String>,
+    /// Where the pane's first cell is on the client's screen; `None` for
+    /// a popup, which has no `TMUX_PANE`, and when tmux did not tell.
+    pub place: Option<PanePlace>,
 }
 
 /// A writer that wraps kitty graphics sequences, [`graphics::START`]

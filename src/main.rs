@@ -42,6 +42,7 @@ use cli::{Cli, completions, followed, options};
 use reports::{doctor, list_emojis};
 
 fn main() -> ExitCode {
+    kiri::term::ignore_usr1();
     let real = Real {
         env: Environment::from_process(),
         fonts: kiri::load::fonts::system(),
@@ -181,17 +182,28 @@ impl Platform for Real {
         kiri::term::window_size(io::stdout())
     }
 
+    fn pane_place(&self) -> Option<kiri::typeset::caps::PaneView> {
+        kiri::term::tmux::place(&self.env, &kiri::term::tmux::run)
+    }
+
     fn lost_images(&self, sent: &[(Identity, Cells)]) -> Option<Vec<Identity>> {
         kiri::term::lost_images(sent)
+    }
+
+    fn reads_keys(&self) -> bool {
+        kiri::term::Screen::can_open()
     }
 
     fn screen(
         &self,
         (settle, caught): (Box<dyn FnOnce() + '_>, Box<dyn FnOnce() + '_>),
         wrap: bool,
-        mouse: bool,
+        (mouse, hooks): (bool, bool),
     ) -> Option<Box<dyn Screen + '_>> {
-        let screen = kiri::term::Screen::open(settle, caught, wrap, mouse)?;
+        let mut screen = kiri::term::Screen::open(settle, caught, wrap, mouse)?;
+        if hooks {
+            screen.watch_moves(|| kiri::term::tmux::Hooks::for_this_process(&self.env));
+        }
         Some(Box::new(screen))
     }
 }

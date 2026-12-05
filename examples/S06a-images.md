@@ -57,6 +57,15 @@ tmux.conf, try:
 - Ctrl+L redraws the screen and the images stay; quitting one of two panes
   with the pager leaves the images in the other.
 
+Inside tmux in xterm (started with `-ti vt340`) or foot, kiri draws sixel
+pictures in the pager, at the pane's place, so the pager opens for every
+document there. Try `kiri examples/S06a-images.md` in a short pane and in
+the right half of a split: the pictures sit in kiri's pane and nowhere
+else. Swap the panes (`prefix {`) and enter and leave copy mode: the pictures
+follow the pane and come back by themselves, as do a resize and a window
+switch. Only `tmux refresh-client` needs Ctrl+L. `kiri -P` prints
+`[image: ...]` for each picture instead.
+
 ## Animations
 
 To play an animated GIF, WebP or APNG in the pager, click it, or select it

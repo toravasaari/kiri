@@ -1,16 +1,19 @@
-//! Running `tmux` and reading what it says about the pane kiri runs in:
-//! the platform side of running inside tmux. The wrapping of kitty's
-//! sequences for tmux is in `src/present/tmux.rs`, with the `Pane` type.
+//! Running `tmux` and reading what it says about the pane kiri runs in, its
+//! place on the screen among it: the platform side of running inside tmux.
+//! The wrapping of graphics sequences for tmux is in `src/present/tmux.rs`,
+//! with the `Pane` type.
 //!
 //! `run` runs `tmux`, `in_tmux` tells whether kiri runs inside it, and
 //! `run_id` reads the process id, the clock and the OS's random seed.
 //! `prepare` reads the environment, asks tmux about the pane and turns its
-//! answer into a `Pane`.
+//! answer into a `Pane`; `place` asks for the pane's place alone. `Hooks`
+//! are the tmux hooks that signal kiri when the pane may have moved.
 
 use std::process::{Command, Stdio};
 
 use crate::config::Environment;
 use crate::present::tmux::Pane;
+use crate::typeset::caps::{PanePlace, PaneView};
 
 /// Runs `tmux` with the arguments: its output, trimmed, when it succeeds,
 /// and `None` when it fails or cannot run.
@@ -46,11 +49,59 @@ pub fn in_tmux(env: &Environment) -> bool {
     env.tmux.as_ref().is_some_and(|value| !value.is_empty())
 }
 
+/// What tmux is asked for the pane's place: the pane's top and left on the
+/// window and the status line, which tmux draws above the panes when
+/// `status-position` is `top`. The last two fields, whether the window is
+/// zoomed and whether the pane is the active one, tell whether the pane is
+/// hidden behind a zoomed one (`place` reads them).
+const PLACE: &str = "#{pane_top}|#{pane_left}|#{status}|#{status-position}\
+                     |#{window_zoomed_flag}|#{pane_active}";
+
+/// The pane's place from the first four fields of [`PLACE`]: its row is
+/// `pane_top` plus the status lines above it, plus 1, and its column
+/// `pane_left` plus 1. `status` is `off`, `on`, or 2 to 5 lines. `pane_top`
+/// already counts `pane-border-status top` and a zoomed pane. `None` when
+/// a field is missing or not understood.
+fn parse_place<'a>(mut fields: impl Iterator<Item = &'a str>) -> Option<PanePlace> {
+    let top: u16 = fields.next()?.parse().ok()?;
+    let left: u16 = fields.next()?.parse().ok()?;
+    let lines: u16 = match fields.next()? {
+        "off" => 0,
+        "on" => 1,
+        count => count.parse().ok().filter(|count| (2..=5).contains(count))?,
+    };
+    let above = match fields.next()? {
+        "top" => lines,
+        "bottom" => 0,
+        _ => return None,
+    };
+    Some(PanePlace {
+        row: top.checked_add(above)?.checked_add(1)?,
+        column: left.checked_add(1)?,
+    })
+}
+
+/// The pane's place asked again alone, `None` without `TMUX_PANE`, as in a
+/// popup (`display-message` would answer for the pane beneath it), or when
+/// tmux does not tell.
+pub fn place(env: &Environment, run: Run) -> Option<PaneView> {
+    let pane = env.tmux_pane.as_deref()?.to_str()?;
+    let answer = run(&["display-message", "-p", "-t", pane, PLACE])?;
+    let mut fields = answer.split('|');
+    let place = parse_place(&mut fields)?;
+    // Hidden behind a zoomed pane: the window is zoomed and kiri's pane is
+    // not the one. A flag in a format is 1 or 0.
+    let hidden = fields.next() == Some("1") && fields.next() == Some("0");
+    Some(PaneView { place, hidden })
+}
+
 /// Asks tmux through `run` for the outer terminal, the pane's
 /// `allow-passthrough`, `focus-events` and whether tmux passes links, and
 /// turns `allow-passthrough` on when it is `off`, as
 /// `kitten icat` does; `on` and `all` stay as they are. The pane is
-/// `TMUX_PANE`, or tmux's current one without it.
+/// `TMUX_PANE`, or tmux's current one without it, and in the same question
+/// for the pane's place (as [`place`] asks it alone), which it takes only
+/// with `TMUX_PANE`.
 pub fn prepare(env: &Environment, run: Run) -> Pane {
     let pane = env.tmux_pane.as_deref().and_then(|pane| pane.to_str());
     let target: &[&str] = match pane {
@@ -58,10 +109,11 @@ pub fn prepare(env: &Environment, run: Run) -> Pane {
         None => &[],
     };
     let ask = "#{client_termtype}|#{allow-passthrough}|#{focus-events}\
-               |#{client_termfeatures}|#{client_termname}";
+               |#{client_termfeatures}|#{client_termname}|#{pane_top}|#{pane_left}\
+               |#{status}|#{status-position}";
     let answer = run(&[&["display-message", "-p"], target, &[ask]].concat());
     let known = |field: &str| (!field.is_empty()).then(|| field.to_owned());
-    let mut fields = answer.as_deref().map(|answer| answer.splitn(5, '|'));
+    let mut fields = answer.as_deref().map(|answer| answer.splitn(9, '|'));
     let mut next = || fields.as_mut().and_then(Iterator::next);
     let (client, passthrough) = match (next(), next()) {
         (Some(client), Some(passthrough)) => (known(client), known(passthrough)),
@@ -78,6 +130,12 @@ pub fn prepare(env: &Environment, run: Run) -> Pane {
         .and_then(known)
         .map(|features| features.split(',').any(|feature| feature == "hyperlinks"));
     let term_name = next().and_then(known);
+    // A popup has no `TMUX_PANE`, and the answer is then the pane's beneath
+    // it: no place.
+    let place = match pane {
+        Some(_) => fields.as_mut().and_then(parse_place),
+        None => None,
+    };
     let turned_on = passthrough.as_deref() == Some("off")
         && run(&[&["set-option", "-p"], target, &["allow-passthrough", "on"]].concat()).is_some();
     Pane {
@@ -87,7 +145,138 @@ pub fn prepare(env: &Environment, run: Run) -> Pane {
         focus_events,
         hyperlinks,
         term_name,
+        place,
     }
 }
+/// The first index of the array hooks kiri sets, so that a user's own hooks
+/// at low indexes stay, and the pane's number is added to it, so that two
+/// kiri in one window set hooks of their own.
+const HOOK_BASE: u32 = 9000;
+
+/// A way to run `tmux` that the hooks keep to take themselves away.
+pub type RunBox = Box<dyn Fn(&[&str]) -> Option<String>>;
+
+/// The hooks that tell a kiri behind tmux with sixel, by `SIGUSR1`, that its
+/// pane may have moved or that its pictures were erased: `pane-mode-changed`
+/// on the pane when it is back to no mode (copy mode and choose-tree erase
+/// the pictures), and `window-layout-changed` and `window-pane-changed` on
+/// its window (a swap, a move, a join, a break and a rotation). They are
+/// array elements of their own, taken away again when this is dropped, from
+/// the window they were set on, which the pane may have left.
+///
+/// A hook runs `kill -USR1` only for a process that `ps` names as it names
+/// kiri's own (`ps -p <pid> -o comm=`, asked when the hooks are set), so
+/// that one left behind by a kiri that was killed does not signal another
+/// process that got its id, and a renamed binary or a path as macOS gives it
+/// still matches. Not tried on macOS.
+pub struct Hooks {
+    run: RunBox,
+    pane: String,
+    /// The window the hooks were set on, by id: the pane may be in another
+    /// window when they are taken away.
+    window: String,
+    index: u32,
+}
+
+/// The name `ps` gives the process `pid`: the command's name on Linux, its
+/// path on macOS.
+fn own_name(pid: u32) -> Option<String> {
+    let out = Command::new("ps")
+        .args(["-p", &pid.to_string(), "-o", "comm="])
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .ok()
+        .filter(|out| out.status.success())?;
+    Some(String::from_utf8(out.stdout).ok()?.trim().to_owned())
+}
+
+impl Hooks {
+    /// Sets the hooks for this process, running the `tmux` on `PATH`.
+    pub fn for_this_process(env: &Environment) -> Option<Self> {
+        let pid = std::process::id();
+        Self::set(env, pid, &own_name(pid)?, Box::new(run))
+    }
+
+    /// Sets the hooks for the process `pid`, in the pane `TMUX_PANE`; `None`
+    /// without one, as in a popup, when `comm` is empty or has a character
+    /// outside letters, digits and `._+-/` (the hook's quoting could not
+    /// hold it), or when tmux refuses them.
+    pub fn set(env: &Environment, pid: u32, comm: &str, run: RunBox) -> Option<Self> {
+        // The name goes into a command inside two kinds of quotes: one that
+        // would break them sets no hook.
+        let plain = |c: char| c.is_ascii_alphanumeric() || "._+-/".contains(c);
+        if comm.is_empty() || !comm.chars().all(plain) {
+            return None;
+        }
+        let pane = env.tmux_pane.as_deref()?.to_str()?.to_owned();
+        let number: u32 = pane.strip_prefix('%')?.parse().ok()?;
+        let window = run(&["display-message", "-p", "-t", &pane, "#{window_id}"])
+            .filter(|id| id.starts_with('@'))?;
+        let hooks = Self {
+            run,
+            pane,
+            window,
+            index: HOOK_BASE.checked_add(number)?,
+        };
+        let signal = format!(
+            "run-shell -b \"ps -p {pid} -o comm= | grep -qxF -e {comm} && kill -USR1 {pid}\""
+        );
+        let idle = format!("if-shell -F \"#{{==:#{{pane_mode}},}}\" '{signal}'");
+        let name = |hook: &str| format!("{hook}[{}]", hooks.index);
+        let (mode, layout, changed) = (
+            name("pane-mode-changed"),
+            name("window-layout-changed"),
+            name("window-pane-changed"),
+        );
+        let pane = hooks.pane.as_str();
+        let window = hooks.window.as_str();
+        let args = [
+            ["set-hook", "-p", "-t", pane, mode.as_str(), idle.as_str()],
+            [
+                "set-hook",
+                "-w",
+                "-t",
+                window,
+                layout.as_str(),
+                signal.as_str(),
+            ],
+            [
+                "set-hook",
+                "-w",
+                "-t",
+                window,
+                changed.as_str(),
+                signal.as_str(),
+            ],
+        ]
+        .join(&";");
+        // Dropped when tmux refuses any, which takes back what was set.
+        (hooks.run)(&args).map(|_| hooks)
+    }
+}
+
+impl Drop for Hooks {
+    fn drop(&mut self) {
+        let name = |hook: &str| format!("{hook}[{}]", self.index);
+        let (mode, layout, changed) = (
+            name("pane-mode-changed"),
+            name("window-layout-changed"),
+            name("window-pane-changed"),
+        );
+        let pane = self.pane.as_str();
+        // One call each: a failing one, such as for a pane that has gone,
+        // would end the rest of a list.
+        let window = self.window.as_str();
+        for (flag, target, hook) in [
+            ("-pu", pane, mode),
+            ("-wu", window, layout),
+            ("-wu", window, changed),
+        ] {
+            (self.run)(&["set-hook", flag, "-t", target, &hook]);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests;

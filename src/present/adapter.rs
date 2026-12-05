@@ -520,6 +520,17 @@ pub trait Adapter {
     /// keeps comes right before the row's cells.
     fn write_row(&mut self, row: &Row<'_>, out: &mut dyn Write) -> io::Result<()>;
 
+    /// Takes the tiles the last [`Adapter::write_row`] kept back from the
+    /// row's cells, each with its offset in cells from the row's first, and
+    /// leaves none. The row wrote its blank cells and not these, so that
+    /// the writer can place them itself, later, at a cell it knows; it is a
+    /// take after the row, as the encoder's `take_redrew` is. Empty for an
+    /// adapter that keeps none back, which is every one but sixel's
+    /// when it is built to keep them (`Sixel::new`), and is the default.
+    fn take_tiles(&mut self) -> Vec<Piece> {
+        Vec::new()
+    }
+
     /// Lets go of what the adapter caches for the images that the frame just
     /// drawn did not use. A held adapter caches nothing and does nothing.
     fn release_unused(&mut self);

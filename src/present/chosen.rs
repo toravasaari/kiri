@@ -8,7 +8,7 @@
 use std::io::{self, Write};
 use std::sync::Arc;
 
-use crate::present::adapter::{Adapter, Facts, Held, Identity, Plan, Prepare, Row, Slices};
+use crate::present::adapter::{Adapter, Facts, Held, Identity, Piece, Plan, Prepare, Row, Slices};
 use crate::present::kitty::adapter::Kitty;
 use crate::present::sixel::adapter::Sixel;
 use crate::typeset::caps::{Capabilities, Graphics};
@@ -39,7 +39,12 @@ impl Chosen {
     /// that a terminal holds images unless it draws sixel.
     pub fn for_terminal(caps: &Capabilities) -> Self {
         match &caps.graphics {
-            Graphics::Sixel(limits) if caps.draws_sixel() => Self::Sixel(Sixel::new(limits)),
+            // Behind a carrier that wraps graphics the tiles are kept back
+            // from the cells, for the presenter to place after the frame
+            // ([`Adapter::take_tiles`]).
+            Graphics::Sixel(limits) if caps.draws_sixel() => {
+                Self::Sixel(Sixel::new(limits, caps.carrier.wraps_graphics))
+            }
             _ => Self::Kitty(Kitty::new(caps)),
         }
     }
@@ -66,6 +71,10 @@ impl Adapter for Chosen {
 
     fn write_row(&mut self, row: &Row<'_>, out: &mut dyn Write) -> io::Result<()> {
         self.adapter_mut().write_row(row, out)
+    }
+
+    fn take_tiles(&mut self) -> Vec<Piece> {
+        self.adapter_mut().take_tiles()
     }
 
     fn release_unused(&mut self) {

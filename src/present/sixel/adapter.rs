@@ -25,7 +25,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use crate::present::adapter::{
-    Adapter, Drawing, Facts, FrameSignal, Identity, Inset, Model, Plan, Prepare, Row, Slices,
+    Adapter, Drawing, Facts, FrameSignal, Identity, Inset, Model, Piece, Plan, Prepare, Row, Slices,
 };
 use crate::present::sixel::prepare::Preparer;
 use crate::present::sixel::{Link, Lru, Options, Prepared, Rgb, Tile, slice_row, write_cells};
@@ -62,22 +62,32 @@ pub struct Sixel {
     slices_budget: usize,
     /// Pictures ready for slicing, by image and the colour under them.
     prepared: Lru<(Identity, Option<Rgb>), Prepared>,
+    /// Whether a row's tiles are kept back from its cells for
+    /// [`Adapter::take_tiles`], not written among them.
+    keep_tiles: bool,
+    /// The tiles of the row written last, kept back.
+    kept: Vec<Piece>,
 }
 
 impl Sixel {
     /// The adapter for a terminal with `limits`, which has kept nothing.
-    pub fn new(limits: &SixelGraphics) -> Self {
-        Self::sized(limits, SLICES)
+    /// With `keep_tiles` it writes the blank cells of a row and keeps its
+    /// tiles for the writer to place; without, it writes the tiles over the
+    /// cells.
+    pub fn new(limits: &SixelGraphics, keep_tiles: bool) -> Self {
+        Self::sized(limits, SLICES, keep_tiles)
     }
 
     /// [`Sixel::new`] with a slice cache of `budget` bytes.
-    fn sized(limits: &SixelGraphics, budget: usize) -> Self {
+    fn sized(limits: &SixelGraphics, budget: usize, keep_tiles: bool) -> Self {
         Self {
             max_width: limits.max_width,
             registers: limits.registers,
             slices: Lru::new(budget),
             slices_budget: budget,
             prepared: Lru::new(PREPARED),
+            keep_tiles,
+            kept: Vec::new(),
         }
     }
 
@@ -219,7 +229,9 @@ impl Adapter for Sixel {
     /// Blank cells in the style the terminal has now, with the row's links
     /// over them, and the sixels of the row drawn over the cells: a row
     /// that the inset covers has the picture's slice between the still's
-    /// cells on either side, where there are any.
+    /// cells on either side, where there are any. Built to keep its tiles
+    /// back, the adapter writes the cells alone and keeps the sixels for
+    /// [`Adapter::take_tiles`].
     fn write_row(&mut self, row: &Row<'_>, mut out: &mut dyn Write) -> io::Result<()> {
         let own;
         let inset;
@@ -235,7 +247,25 @@ impl Adapter for Sixel {
         };
         let links = clip(row.links, &row.columns);
         let cells = row.columns.end.saturating_sub(row.columns.start);
+        // Kept back, the tiles are the writer's to place, and the cells are
+        // written blank as before.
+        self.kept.clear();
+        if self.keep_tiles {
+            self.kept = tiles
+                .iter()
+                .filter(|tile| !tile.bytes.is_empty())
+                .map(|tile| Piece {
+                    offset: tile.offset,
+                    bytes: tile.bytes.clone(),
+                })
+                .collect();
+            return write_cells(&mut out, cells, &[], &links, row.last);
+        }
         write_cells(&mut out, cells, tiles, &links, row.last)
+    }
+
+    fn take_tiles(&mut self) -> Vec<Piece> {
+        std::mem::take(&mut self.kept)
     }
 
     /// The caches keep within their budgets themselves, so a slice of an

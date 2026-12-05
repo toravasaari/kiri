@@ -199,6 +199,33 @@ pub struct Capabilities {
     pub scroll: bool,
 }
 
+/// Where a pane's first cell is on the screen of the client that shows it,
+/// counted from 1 as the cursor position is: what a program needs to put
+/// something at a cell of the pane by an absolute move through a carrier
+/// that does not move it there itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PanePlace {
+    pub row: u16,
+    pub column: u16,
+}
+
+/// What tmux says of kiri's pane when asked again: where it is, and whether
+/// it is hidden, as it is behind a zoomed pane, where nothing is to be drawn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PaneView {
+    pub place: PanePlace,
+    pub hidden: bool,
+}
+
+impl From<PanePlace> for PaneView {
+    fn from(place: PanePlace) -> Self {
+        Self {
+            place,
+            hidden: false,
+        }
+    }
+}
+
 /// What sits between kiri and the terminal, with the facts that matter:
 /// plain data, made from what tmux told about the pane (`term::detect`).
 /// It keeps no version of its own; tmux's is in `name`, which the table of
@@ -236,6 +263,12 @@ pub struct Carrier {
     /// the carrier's own guess rather than the terminal's, as tmux's may:
     /// a new font size is then asked of the terminal itself.
     pub guesses_cells: bool,
+    /// Where the pane kiri runs in starts on the client's screen; `None`
+    /// when there is no carrier, or it is not known: tmux was not asked,
+    /// kiri runs in a popup, which has no pane of its own, or the answer
+    /// was not understood. The pager asks again when the pane may have moved
+    /// (`Effect::AskPlace`), and keeps the old place when tmux does not tell.
+    pub place: Option<PanePlace>,
 }
 
 impl Carrier {
@@ -250,6 +283,7 @@ impl Carrier {
             drops_past: None,
             drops_while_hidden: false,
             guesses_cells: false,
+            place: None,
         }
     }
 
@@ -265,6 +299,17 @@ impl Carrier {
             drops_past: Some(1024 * 1024),
             drops_while_hidden: true,
             guesses_cells: true,
+            place: None,
+        }
+    }
+
+    /// [`Carrier::tmux`] in a pane whose first cell is at `row` and `column`
+    /// of the client's screen, for a test.
+    #[cfg(test)]
+    pub fn tmux_at(row: u16, column: u16) -> Self {
+        Self {
+            place: Some(PanePlace { row, column }),
+            ..Self::tmux()
         }
     }
 
@@ -332,11 +377,26 @@ impl Capabilities {
     }
 
     /// Whether the graphics are drawn as sixels and may be written to the
-    /// terminal. Behind tmux they are not: what tmux does with a sixel has
-    /// not been measured, so the sixel paths stay off and the images show
-    /// their alt text.
+    /// terminal. Behind a carrier that wraps graphics, as tmux, only where
+    /// the place of kiri's pane is known: each tile goes through the
+    /// passthrough with a move to its cell of the client's screen. Without
+    /// it, in a popup or where tmux did not tell, the images show their alt
+    /// text.
     pub fn draws_sixel(&self) -> bool {
-        matches!(&self.graphics, Graphics::Sixel(_)) && !self.carrier.wraps_graphics
+        matches!(&self.graphics, Graphics::Sixel(_))
+            && (!self.carrier.wraps_graphics || self.carrier.place.is_some())
+    }
+
+    /// Whether the graphics are sixel behind a carrier that wraps graphics,
+    /// as tmux, with the place of kiri's pane known: each picture is then
+    /// placed at a cell of the client's screen after a frame is written,
+    /// which only the pager's frames do. Print mode, which writes rows at
+    /// the cursor, shows alt text there (`session::plan::for_printing`).
+    /// The one predicate of that fact, for the print gate and the paging.
+    pub fn sixel_through_carrier(&self) -> bool {
+        matches!(&self.graphics, Graphics::Sixel(_))
+            && self.carrier.wraps_graphics
+            && self.carrier.place.is_some()
     }
 
     /// Colours and attributes that any modern terminal understands.
@@ -427,13 +487,22 @@ mod tests {
     }
 
     #[test]
-    fn sixel_is_not_drawn_behind_tmux() {
-        let behind = Capabilities {
-            carrier: Carrier::tmux(),
+    fn sixel_is_drawn_behind_tmux_where_the_pane_s_place_is_known() {
+        let behind = |carrier| Capabilities {
+            carrier,
             ..Capabilities::sixel(80)
         };
-        assert!(!behind.draws_images());
-        assert!(!behind.draws_sixel());
+        let placed = behind(Carrier::tmux_at(2, 41));
+        assert!(placed.draws_images());
+        assert!(placed.draws_sixel());
+        assert!(placed.sixel_through_carrier());
+        // A popup, or a tmux that did not tell: the pictures show alt text.
+        let unplaced = behind(Carrier::tmux());
+        assert!(!unplaced.draws_images());
+        assert!(!unplaced.draws_sixel());
+        assert!(!unplaced.sixel_through_carrier());
+        // Outside tmux, nothing goes through a carrier.
         assert!(Capabilities::sixel(80).draws_sixel());
+        assert!(!Capabilities::sixel(80).sixel_through_carrier());
     }
 }

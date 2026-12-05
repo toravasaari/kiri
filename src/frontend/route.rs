@@ -152,6 +152,32 @@ pub(super) fn show_resolved(
     let context = Context::new(platform, asked.follow, reading_named, &settings, adjusted);
     let (caps, sending) = platform.capabilities(context.mode, context.width, settings.passthrough);
     let caps = plan::on_page(caps, settings.paper);
+    // The capabilities exist only now: sixel placed through tmux needs the
+    // pager, so `auto` pages here, before `opens` is computed.
+    let paging_asked = adjusted.paging;
+    let adjusted = Adjusted {
+        paging: plan::for_placed_sixel(
+            paging_asked,
+            files.route,
+            &caps,
+            settings.images,
+            platform.reads_keys(),
+        ),
+        ..adjusted
+    };
+    // A reader who asked for the pager is told it does not open, as the
+    // pager's own line says, though the alt text is printed for the sake of
+    // the pictures.
+    if paging_asked == Paging::Always
+        && adjusted.paging == Paging::Never
+        && platform.stdout_is_terminal()
+        && caps.styling
+    {
+        tell(
+            platform,
+            "no terminal to read keys from, so the document is printed",
+        );
+    }
     let opens = plan::opens_surely(adjusted.paging, platform.stdout_is_terminal(), &caps);
     if plan::tells_warnings(&files, opens) {
         for warning in &warnings {
@@ -252,6 +278,9 @@ pub(super) fn show_given(run: Run, mut given: Vec<Given>) -> Result<(), Failure>
     } = run;
     let terminal = context.platform.stdout_is_terminal() && caps.styling;
     let paged = terminal && adjusted.paging != Paging::Never;
+    // Printed for sure, sixel placed through tmux is not drawn: before
+    // reading mode, the images and the warnings read the capabilities.
+    let caps = plan::for_output(paged, caps);
     let opens = plan::opens_surely(adjusted.paging, terminal, &caps);
     // In the pager the files are one stream, which needs their images. They
     // are read now where the pager surely opens, and for a file on its own,
@@ -318,7 +347,7 @@ pub(super) fn show_given(run: Run, mut given: Vec<Given>) -> Result<(), Failure>
         images,
         theme: settings.theme.clone(),
         front_matter: settings.front_matter.style().unwrap_or_default(),
-        headings: settings.headings.with_images(settings.images),
+        headings: settings.headings.with_images(settings.images.shown()),
         table_rows: settings.table_rows,
         render_errors: settings.render_errors,
         diagram_panel: settings.diagram_background_panel,

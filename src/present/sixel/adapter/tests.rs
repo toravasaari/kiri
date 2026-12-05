@@ -41,11 +41,14 @@ fn link(columns: Range<u16>) -> RowLink {
 
 /// The adapter with xterm's limits.
 fn xterm() -> Sixel {
-    Sixel::new(&SixelGraphics {
-        terminal: Some("XTerm(407)".into()),
-        max_width: 1000,
-        registers: 256,
-    })
+    Sixel::new(
+        &SixelGraphics {
+            terminal: Some("XTerm(407)".into()),
+            max_width: 1000,
+            registers: 256,
+        },
+        false,
+    )
 }
 
 /// What `sixel` writes for row `at` of the block on `background`, with
@@ -155,11 +158,14 @@ fn a_row_whose_pixels_are_neither_kept_nor_offered_is_refused() {
 
 #[test]
 fn a_row_wider_than_the_terminal_takes_is_tiles_side_by_side() {
-    let mut narrow = Sixel::new(&SixelGraphics {
-        terminal: None,
-        max_width: 10,
-        registers: 256,
-    });
+    let mut narrow = Sixel::new(
+        &SixelGraphics {
+            terminal: None,
+            max_width: 10,
+            registers: 256,
+        },
+        false,
+    );
     let out = written(&mut narrow, 2, None, &Cell::new(0));
     let prepared = Prepared::new(&picture(), Options::new());
     let (left, right) = (
@@ -350,6 +356,7 @@ fn small(budget: usize) -> Sixel {
             registers: 256,
         },
         budget,
+        false,
     )
 }
 
@@ -695,4 +702,85 @@ fn a_picture_at_the_edge_of_the_row_has_one_tile_of_the_still_beside_it() {
         assert_eq!(shown(&out), expected, "{columns:?}");
         assert_eq!(out.windows(2).filter(|pair| pair == b"\x1bP").count(), 2);
     }
+}
+
+/// [`written`] by the given `sixel`, giving the links
+/// over the row too.
+fn written_with(sixel: &mut Sixel, at: u16, links: &[RowLink]) -> Vec<u8> {
+    let (placement, images) = (block(), Images::new());
+    let pixels = |_: Identity| Ok(Rc::new(picture()));
+    let row = Row {
+        image: IMAGE,
+        placement: &placement,
+        images: &images,
+        row: at,
+        columns: 0..2,
+        frame: None,
+        background: None,
+        links,
+        inset: None,
+        whole: false,
+        last: false,
+        cell: (10, 20),
+        pixels: Some(&pixels),
+    };
+    let mut out = Vec::new();
+    sixel.write_row(&row, &mut out).unwrap();
+    out
+}
+
+/// An adapter with `max_width` and the tiles kept back from the cells when `keep`.
+fn keeping(keep: bool, max_width: u16) -> Sixel {
+    Sixel::new(
+        &SixelGraphics {
+            terminal: None,
+            max_width,
+            registers: 256,
+        },
+        keep,
+    )
+}
+
+#[test]
+fn a_row_with_its_tiles_kept_back_is_blank_cells_and_the_take_gives_the_tiles() {
+    let prepared = Prepared::new(&picture(), Options::new());
+    let (left, right) = (prepared.slice(0, 0, 10, 20), prepared.slice(10, 0, 10, 20));
+    let mut sixel = keeping(true, 10);
+    let out = written_with(&mut sixel, 0, &[]);
+    // The cells, saved and restored, and a step past them: no sixel.
+    assert_eq!(out, b"\x1b7  \x1b8\x1b[2C");
+    assert_eq!(
+        sixel.take_tiles(),
+        [
+            Piece {
+                offset: 0,
+                bytes: left
+            },
+            Piece {
+                offset: 1,
+                bytes: right
+            }
+        ]
+    );
+    // A take leaves none.
+    assert!(sixel.take_tiles().is_empty());
+}
+
+#[test]
+fn a_row_with_its_tiles_kept_back_keeps_the_links_over_its_cells() {
+    let links = [link(1..2)];
+    let kept = written_with(&mut keeping(true, 1000), 0, &links);
+    let out = String::from_utf8(kept).unwrap();
+    assert_eq!(
+        out,
+        "\x1b7 \x1b]8;;https://l.example/\x1b\\ \x1b]8;;\x1b\\\x1b8\x1b[2C"
+    );
+}
+
+#[test]
+fn without_the_setting_nothing_is_kept_back_and_the_row_is_as_it_was() {
+    let mut sixel = keeping(false, 10);
+    let out = written_with(&mut sixel, 0, &[]);
+    assert!(out.windows(2).any(|pair| pair == b"\x1bP"));
+    assert!(sixel.take_tiles().is_empty());
 }

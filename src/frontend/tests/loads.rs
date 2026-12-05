@@ -75,7 +75,10 @@ fn an_initial_load_in_the_background_with_nothing_to_load_shows_as_waiting() {
     // Images off, a terminal that shows none, and a document without any.
     type Case = (fn() -> Sim, fn(Sim) -> Sim);
     let cases: [Case; 3] = [
-        (|| on_kitty(12), |sim| sim.settings(|s| s.images = false)),
+        (
+            || on_kitty(12),
+            |sim| sim.settings(|s| s.images = crate::session::settings::ImageMode::Off),
+        ),
         (|| Sim::new(40, 12).caps(Capabilities::ansi(40)), |sim| sim),
         (|| on_kitty(12), |sim| sim),
     ];

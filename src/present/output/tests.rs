@@ -2,7 +2,7 @@ use std::rc::Rc;
 
 use super::*;
 use crate::present::kitty::graphics;
-use crate::typeset::caps::Graphics;
+use crate::typeset::caps::{Carrier, Graphics, SixelGraphics};
 use crate::typeset::reading::engine::RowLink;
 use std::ops::Range;
 
@@ -1128,4 +1128,101 @@ fn a_row_of_a_picture_kiri_redraws_tells_the_frame_so_and_a_still_does_not() {
     assert!(playing, "a picture playing by redraw");
     assert!(!drawn(&images, Playback::Terminal, Some(State::Playing)));
     assert!(!drawn(&images, Playback::Redraw, Some(State::Stopped)));
+}
+
+#[test]
+fn tiles_kept_back_come_with_their_columns_in_the_line() {
+    // A picture of 3 cells in 10-pixel tiles at the 2nd cell of a line with
+    // text before it: the tiles of the cells are at the picture's column
+    // and their own offsets, the cells themselves blank.
+    let (line, images) = embedded(0, 2, Style::default());
+    let caps = Capabilities {
+        graphics: Graphics::Sixel(SixelGraphics {
+            max_width: 10,
+            ..SixelGraphics::unknown(None)
+        }),
+        carrier: Carrier::tmux_at(1, 1),
+        ..Capabilities::sixel(40)
+    };
+    let mut encoder = Encoder::with(Sending::default(), &caps);
+    let mut writer = Writer::new(&images, &caps, Page::default(), &mut encoder);
+    let mut out = Vec::new();
+    row_in(&mut writer, &line, 0, &mut out).unwrap();
+    assert_eq!(String::from_utf8_lossy(&out), "ab\x1b7   \x1b8\x1b[3Ccd");
+    let columns: Vec<u16> = writer.tiles().iter().map(|tile| tile.column).collect();
+    assert_eq!(columns, [2, 3, 4]);
+    assert!(
+        writer
+            .tiles()
+            .iter()
+            .all(|tile| tile.bytes.starts_with(b"\x1bP"))
+    );
+    // The next row steps over the text, and has its own tiles; none stay
+    // from the row before.
+    let mut out = Vec::new();
+    row_in(&mut writer, &line, 1, &mut out).unwrap();
+    assert_eq!(String::from_utf8_lossy(&out), "\x1b[2C\x1b7   \x1b8\x1b[3C");
+    assert_eq!(writer.tiles().len(), 3);
+    // Text only: none.
+    row_in(
+        &mut writer,
+        &Line::new(vec![Span::new("x", Style::default())]),
+        0,
+        &mut Vec::new(),
+    )
+    .unwrap();
+    assert!(writer.tiles().is_empty());
+}
+
+#[test]
+fn a_block_image_row_keeps_its_tiles_at_the_columns_after_the_text_before_it() {
+    let (images, placement) = two_toned(3, 2);
+    let caps = Capabilities {
+        carrier: Carrier::tmux_at(1, 1),
+        ..Capabilities::sixel(40)
+    };
+    let mut line = Line::image(Rc::clone(&placement), 0);
+    line.lead = vec![Span::new("> ", Style::default())];
+    let mut encoder = Encoder::with(Sending::default(), &caps);
+    let mut writer = Writer::new(&images, &caps, Page::default(), &mut encoder);
+    let mut out = Vec::new();
+    row_in(&mut writer, &line, 0, &mut out).unwrap();
+    assert_eq!(out, b"> \x1b7   \x1b8\x1b[3C");
+    assert_eq!(writer.tiles().len(), 1);
+    assert_eq!(writer.tiles()[0].column, 2);
+}
+
+#[test]
+fn kitty_keeps_no_tiles_back_behind_tmux_and_sixel_none_outside_it() {
+    let (images, placement) = two_toned(3, 2);
+    let kitty = Capabilities {
+        carrier: Carrier::tmux_at(1, 1),
+        ..Capabilities::kitty(40)
+    };
+    let line = Line::image(Rc::clone(&placement), 0);
+    for caps in [kitty, Capabilities::sixel(40)] {
+        let mut encoder = Encoder::with(Sending::default(), &caps);
+        let mut writer = Writer::new(&images, &caps, Page::default(), &mut encoder);
+        row_in(&mut writer, &line, 0, &mut Vec::new()).unwrap();
+        assert!(writer.tiles().is_empty(), "{caps:?}");
+    }
+}
+
+#[test]
+fn the_digest_of_tiles_is_the_same_for_the_same_tiles_and_zero_for_none() {
+    let tile = |column, byte| LineTile {
+        column,
+        bytes: vec![byte],
+    };
+    assert_eq!(LineTile::digest(&[]), 0);
+    let a = [tile(1, 1), tile(2, 2)];
+    assert_eq!(LineTile::digest(&a), LineTile::digest(&a.clone()));
+    assert_ne!(
+        LineTile::digest(&a),
+        LineTile::digest(&[tile(1, 1), tile(3, 2)])
+    );
+    assert_ne!(
+        LineTile::digest(&a),
+        LineTile::digest(&[tile(1, 1), tile(2, 9)])
+    );
 }

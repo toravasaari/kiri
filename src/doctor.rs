@@ -277,6 +277,11 @@ fn graphics_text(caps: &Capabilities, protocols: &[&str]) -> &'static str {
     let also_kitty = protocols.contains(&"kitty");
     match (&caps.graphics, caps.draws_images()) {
         (Graphics::None, _) => "no",
+        (Graphics::Sixel(_), true) if caps.carrier.wraps_graphics => {
+            "yes, sixel, drawn through tmux, in the pager: every image row is drawn as a slice \
+             one cell high, at the pane's place; \
+             tmux hooks tell kiri when the pane moves"
+        }
         (Graphics::Sixel(_), true) if also_kitty => {
             "yes, sixel: every image row is drawn as a slice one cell high; the terminal also \
              has kitty's graphics protocol, but without Unicode placeholders"
@@ -284,8 +289,11 @@ fn graphics_text(caps: &Capabilities, protocols: &[&str]) -> &'static str {
         (Graphics::Sixel(_), true) => {
             "yes, sixel: every image row is drawn as a slice one cell high"
         }
-        (Graphics::Sixel(_), false) if caps.carrier.wraps_graphics => {
-            "sixel, which kiri does not draw behind tmux: images show their alt text"
+        (Graphics::Sixel(_), false)
+            if caps.carrier.wraps_graphics && caps.carrier.place.is_none() =>
+        {
+            "sixel behind tmux, but the pane's place is unknown (a popup, tmux did not \
+             tell, or the passthrough is forced): images show their alt text"
         }
         (Graphics::Sixel(_), false) => {
             "sixel, but the size of a cell is unknown: images show their alt text"
@@ -716,6 +724,13 @@ fn tmux(pane: &Pane, how: Passthrough) -> String {
             None => ", focus-events unknown",
         };
     }
+    // Unknown is said only where tmux was asked.
+    let asked = pane.client.is_some() || pane.passthrough.is_some();
+    match pane.place {
+        Some(place) => found += &format!(", pane at row {}, column {}", place.row, place.column),
+        None if asked => found += ", pane's place unknown",
+        None => {}
+    }
     found
 }
 
@@ -848,32 +863,65 @@ mod tests {
                                \x1bP>|tmux 3.8\x1b\\\x1b[?1;2;4c";
 
     #[test]
-    fn sixel_in_tmux_says_the_terminal_tells_no_version_and_no_carrier_is_named() {
+    fn the_tmux_row_shows_the_panes_place() {
+        use crate::typeset::caps::PanePlace;
+        let pane = Pane {
+            client: Some("kitty(0.47.1)".into()),
+            passthrough: Some("on".into()),
+            place: Some(PanePlace { row: 6, column: 21 }),
+            ..Pane::default()
+        };
+        let text = tmux(&pane, Passthrough::Detect);
+        assert!(text.contains(", pane at row 6, column 21"), "{text}");
+        let popup = Pane {
+            place: None,
+            ..pane
+        };
+        let text = tmux(&popup, Passthrough::Detect);
+        assert!(text.contains("pane's place unknown"), "{text}");
+    }
+
+    /// The Graphics and Carrier rows of `--mode sixel` inside tmux, in a pane
+    /// when `pane`, and in a popup, which has no `TMUX_PANE`, otherwise.
+    fn sixel_in_tmux_report(pane: bool) -> String {
         use crate::config::{Options, choose};
+        use crate::term::WindowSize;
         // The detection runs as the pager runs it: inside tmux, with
-        // `--mode sixel`, which makes no pane. tmux's name is the carrier's
-        // and the terminal's answer has none, so the report shows neither.
+        // `--mode sixel`, which finds the pane as the other modes do.
         let env = Environment {
             tmux: Some("/tmp/tmux-1000/default,1,0".into()),
-            tmux_pane: Some("%3".into()),
+            tmux_pane: pane.then(|| "%3".into()),
             ..Environment::default()
         };
         let run = |args: &[&str]| {
             let display = args[0] == "display-message";
-            Some(if display { "kitty(0.47.1)|on" } else { "" }.to_owned())
+            Some(
+                if display {
+                    "kitty(0.47.1)|on|1||xterm-kitty|0|0|off|top"
+                } else {
+                    ""
+                }
+                .to_owned(),
+            )
+        };
+        let window = WindowSize {
+            columns: 100,
+            rows: 30,
+            width: 1204,
+            height: 694,
         };
         let found = crate::term::detect(
             Mode::Sixel,
             None,
             &env,
             Passthrough::Detect,
-            None,
+            Some(window),
             true,
             |_, _| Some(BEHIND_TMUX.as_bytes().to_vec()),
             &run,
         );
         let choices = choose(&Options::default(), &env, &Default::default());
-        let facts = Facts {
+        report(&Facts {
             env: &env,
             detection: &found,
             choices: &choices,
@@ -881,12 +929,37 @@ mod tests {
             config_error: None,
             theme_error: None,
             output: Output::Rendered,
-        };
-        let text = report(&facts);
+        })
+    }
+
+    #[test]
+    fn sixel_in_a_tmux_pane_says_it_is_drawn_through_tmux_in_the_pager() {
+        let text = sixel_in_tmux_report(true);
         assert!(
-            text.contains("| Graphics protocol | sixel, the terminal tells no version |"),
+            text.contains("| Graphics | yes, sixel, drawn through tmux, in the pager"),
             "{text}"
         );
-        assert!(text.contains("| Carrier | none |"), "{text}");
+        assert!(
+            text.contains("hooks tell kiri when the pane moves"),
+            "{text}"
+        );
+        assert!(
+            text.contains("| Graphics protocol | sixel, from `kitty(0.47.1)` |"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn sixel_in_a_tmux_popup_says_the_panes_place_is_unknown() {
+        let text = sixel_in_tmux_report(false);
+        assert!(
+            text.contains("| Graphics | sixel behind tmux, but the pane's place is unknown"),
+            "{text}"
+        );
+        assert!(
+            text.contains("or the passthrough is forced): images show"),
+            "{text}"
+        );
+        assert!(!text.contains("forced outside tmux"), "{text}");
     }
 }

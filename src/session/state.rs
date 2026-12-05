@@ -3,9 +3,9 @@
 //! passing of time.
 //!
 //! The state is `State`. It holds the first document's state as `base`; the
-//! deck holds those of the views opened over it, and the state holds what the views share: the status
-//! line's message, the follow mode, the history, the settings and the
-//! terminal's state.
+//! deck holds those of the views opened over it, and the state holds what the
+//! views share: the status line's message, the follow mode, the history, the
+//! settings and the terminal's state.
 
 use std::ops::Range;
 use std::time::{Duration, Instant};
@@ -111,6 +111,10 @@ pub(crate) struct State {
     /// The cells the terminal last answered, until the step asks for them
     /// to be set (`Effect::SetCells`).
     pub(crate) cell: Option<(u16, u16)>,
+    /// Whether tmux is to be asked where kiri's pane is, once the keys of
+    /// the read are taken (`Effect::AskPlace`): the focus came back, or
+    /// the reader pressed Ctrl+L, and the pane may have moved.
+    pub(crate) place: bool,
     /// When the reader has rested for [`REST`], if the view has not been
     /// checked since: the images in view are then asked about.
     pub(crate) rest: Option<Instant>,
@@ -273,6 +277,7 @@ impl State {
             folds: Folds::default(),
             decoder: Decoder::default(),
             cell: None,
+            place: false,
             rest: None,
             nudge: false,
             anew: true,
@@ -582,7 +587,7 @@ impl State {
             Some(Action::Reload) => return self.reload(layout, run, now),
             // As `less` repaints, also the images, which the terminal may
             // have lost.
-            Some(Action::Redraw) => return vec![Effect::Lose],
+            Some(Action::Redraw) => return self.redraw(run),
             Some(Action::Follow) => self.cycle_follow(run),
             Some(Action::Reading) => return self.reading(run),
             Some(Action::Pause) => return self.pause(now, layout),
@@ -1173,6 +1178,15 @@ impl State {
             true => Vec::new(),
             false => vec![Effect::Animate(commands)],
         }
+    }
+
+    /// Answers Ctrl+L: as `less` repaints, the images are lost and drawn
+    /// again. Where the adapter is placed by the pane's place
+    /// (`Run::wants_place`), the pane may have moved without a word, so the
+    /// place is asked again once the read's keys are taken.
+    fn redraw(&mut self, run: &Run) -> Vec<Effect> {
+        self.place |= run.wants_place();
+        vec![Effect::Lose]
     }
 
     /// Answers `M`: reading mode goes on or off. The loop loads what it

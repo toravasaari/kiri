@@ -100,6 +100,9 @@ pub trait Platform {
     ) -> (Capabilities, Sending);
     /// The window's size, as standard output's terminal tells it.
     fn window(&self) -> Option<WindowSize>;
+    /// Where kiri's tmux pane starts on the client's screen, asked of tmux
+    /// now; `None` outside tmux and in a popup, or when tmux does not tell.
+    fn pane_place(&self) -> Option<crate::typeset::caps::PaneView>;
     /// Which of the images `sent` the terminal lost, as
     /// the terminal layer's `lost_images` asks it; `None` when it did not
     /// answer.
@@ -119,13 +122,18 @@ pub trait Platform {
     fn pause(&self, keys: bool) -> Option<Box<dyn Pause + '_>> {
         loads::pausing(keys)
     }
+    /// Whether the pager's screen could open: there is a terminal to read keys
+    /// from, and kiri is not in the background. Opens nothing.
+    fn reads_keys(&self) -> bool;
     /// The pager's screen, `None` without a terminal to read keys from.
     /// `before` runs once it opens, `caught` once it catches the signals.
+    /// With `hooks`, tmux is asked to signal the screen when the pane may
+    /// have moved, until it closes.
     fn screen(
         &self,
         before_and_caught: (Callback<'_>, Callback<'_>),
         wrap: bool,
-        mouse: bool,
+        mouse_and_hooks: (bool, bool),
     ) -> Option<Box<dyn Screen + '_>>;
 }
 

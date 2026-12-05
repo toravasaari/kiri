@@ -74,6 +74,10 @@ impl Terminal for Box<dyn Screen + '_> {
         (**self).read(timeout)
     }
 
+    fn moved(&mut self) -> bool {
+        (**self).moved()
+    }
+
     fn now(&self) -> Instant {
         (**self).now()
     }
@@ -224,7 +228,7 @@ pub(super) fn page_files(
         origins.push(given.file.clone());
         if let Shown::Document { images: true, .. } = given.shown
             && later
-            && settings.images
+            && settings.images.shown()
         {
             documents.push((number, given.file.clone()));
         }
@@ -437,6 +441,7 @@ pub(super) fn page_files(
             });
             SettingsCheck { check, themes }
         }),
+        place: Some(Box::new(|| context.platform.pane_place())),
         ..crate::pager::Options::new(settings.search_case)
     };
     // The loads the reader skipped carry on in the pager; its loop loads
@@ -669,13 +674,14 @@ fn page(
     // otherwise end kiri with the terminal raw, goes then.
     let mut settled = None;
     let wraps_graphics = inputs.caps.carrier.wraps_graphics;
+    let hooks = inputs.caps.sixel_through_carrier();
     let screen = platform.screen(
         (
             Box::new(|| settled = Some(settle(inputs))),
             Box::new(caught),
         ),
         wraps_graphics,
-        settings.mouse,
+        (settings.mouse, hooks),
     );
     let Some(mut screen) = screen else {
         // The document is printed, and the signals still end kiri; only a

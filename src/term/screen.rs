@@ -7,10 +7,11 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 
 use signal_hook::SigId;
-use signal_hook::consts::{SIGHUP, SIGINT, SIGQUIT, SIGTERM};
+use signal_hook::consts::{SIGHUP, SIGINT, SIGQUIT, SIGTERM, SIGUSR1};
 
 use rustix::termios::{OptionalActions, Termios, tcgetattr, tcsetattr};
 
+use super::tmux::Hooks;
 use super::window::{WindowSize, window_size};
 use super::{interrupt, probe};
 use crate::present::tmux::Wrapping;
@@ -24,6 +25,9 @@ struct Signals {
     /// The signals caught.
     caught: Vec<i32>,
     handlers: Vec<SigId>,
+    /// Set by SIGUSR1, which tmux's hooks send when the pane may have
+    /// moved; only caught once [`Screen::watch_moves`] asks.
+    moved: Arc<AtomicBool>,
 }
 
 impl Signals {
@@ -33,6 +37,7 @@ impl Signals {
             came: Arc::new(AtomicUsize::new(0)),
             caught: Vec::new(),
             handlers: Vec::new(),
+            moved: Arc::new(AtomicBool::new(false)),
         }
     }
 
@@ -158,6 +163,9 @@ pub struct Screen<W: Write> {
     leave: Arc<Leave>,
     /// Whether a panic hook of the screen's own is set.
     hooked: bool,
+    /// The tmux hooks that signal the pane's moves, taken away when the
+    /// screen is dropped, after the terminal is restored.
+    hooks: Option<Hooks>,
     /// The signals that ask kiri to end. The last field, so that its
     /// handlers go only after the terminal is restored, and a signal that
     /// comes until then is caught rather than lost.
@@ -165,6 +173,19 @@ pub struct Screen<W: Write> {
 }
 
 impl Screen<Wrapping<Stdout>> {
+    /// Whether [`open`](Self::open) finds a terminal to read keys from, which
+    /// it does not open.
+    pub fn can_open() -> bool {
+        Self::usable_tty().is_some()
+    }
+
+    /// The controlling terminal, unless kiri is in the background, where
+    /// raw mode would stop it.
+    fn usable_tty() -> Option<File> {
+        let tty = probe::controlling_terminal()?;
+        (!probe::runs_in_background(&tty)).then_some(tty)
+    }
+
     /// The pager's screen on standard output, with keys from the
     /// controlling terminal, so a piped document can be paged too, with
     /// kitty's graphics wrapped for tmux if `wrap`, and mouse reporting on
@@ -182,10 +203,7 @@ impl Screen<Wrapping<Stdout>> {
         wrap: bool,
         mouse: bool,
     ) -> Option<Self> {
-        let tty = probe::controlling_terminal()?;
-        if probe::runs_in_background(&tty) {
-            return None;
-        }
+        let tty = Self::usable_tty()?;
         settle();
         let out = Wrapping::new(std::io::stdout(), wrap);
         let mut screen = Self::catching_on(tty, out, mouse, caught)?;
@@ -236,6 +254,7 @@ impl<W: Write> Screen<W> {
                 done: AtomicBool::new(false),
             }),
             hooked: false,
+            hooks: None,
             signals,
         })
     }
@@ -259,6 +278,24 @@ impl<W: Write> Screen<W> {
         self.hooked = true;
     }
 
+    /// Catches SIGUSR1 from now on, as a word that the pane may have moved
+    /// (see [`moved`](Self::moved)), and then sets the hooks that send it.
+    /// The handler only sets a flag. `set` gives none when there is no pane
+    /// to hook; the signal is caught all the same. The hooks are taken
+    /// away when the screen closes, on any way out.
+    pub fn watch_moves(&mut self, set: impl FnOnce() -> Option<Hooks>) {
+        let flag = Arc::clone(&self.signals.moved);
+        if let Ok(id) = signal_hook::flag::register(SIGUSR1, flag) {
+            self.signals.handlers.push(id);
+            self.hooks = set();
+        }
+    }
+
+    /// Whether a SIGUSR1 came since this was last asked.
+    pub fn moved(&self) -> bool {
+        self.signals.moved.swap(false, Ordering::SeqCst)
+    }
+
     /// The signal that asked kiri to end, if one came.
     fn signal(&self) -> Option<i32> {
         interrupt::came(&self.signals.came)
@@ -277,6 +314,7 @@ impl<W: Write> Screen<W> {
     /// came while the screen was open does.
     pub fn close_then(mut self, after: impl FnOnce()) {
         let signals = std::mem::replace(&mut self.signals, Signals::none());
+        // The hooks go with the screen, before `after` waits for programs.
         drop(self);
         after();
         if let Some(signal) = interrupt::came(&signals.came) {

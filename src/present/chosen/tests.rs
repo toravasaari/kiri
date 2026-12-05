@@ -18,7 +18,19 @@ fn a_terminal_that_draws_sixel_gets_sixel_s_adapter_which_holds_nothing() {
 }
 
 #[test]
-fn sixel_behind_tmux_and_no_graphics_get_kitty_s_adapter() {
+fn sixel_behind_tmux_at_the_pane_s_place_gets_sixel_s_adapter() {
+    let behind = Capabilities {
+        carrier: crate::typeset::caps::Carrier::tmux_at(2, 41),
+        ..Capabilities::sixel(80)
+    };
+    let chosen = Chosen::for_terminal(&behind);
+    assert!(matches!(chosen, Chosen::Sixel(_)));
+    // It draws again what tmux drops while the pane is hidden.
+    assert!(chosen.facts().redraws_on_focus);
+}
+
+#[test]
+fn sixel_behind_tmux_without_a_place_and_no_graphics_get_kitty_s_adapter() {
     // No image is drawn on either, and the guards of what is held answer
     // as they did before the adapters: true wherever sixel is not drawn.
     let behind = Capabilities {

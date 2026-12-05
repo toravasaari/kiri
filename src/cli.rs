@@ -18,7 +18,7 @@ use kiri::config::{
     help_text, long_help_text, text,
 };
 use kiri::frontend::{Failure, shown};
-use kiri::session::settings::{Follow, FollowJump, InitialLoad, Paging, Toc};
+use kiri::session::settings::{Follow, FollowJump, ImageMode, InitialLoad, Paging, Toc};
 use kiri::term::Mode;
 use kiri::typeset::input::Input;
 use kiri::typeset::inputs::{Headings, RenderErrors, TableRows};
@@ -304,8 +304,8 @@ pub fn options(cli: &Cli) -> Options {
             .or(flag(cli.dark.then(|| PathBuf::from("dark")), "--dark")),
         margins: (flag(cli.margins.then_some(true), "--margins"))
             .or(flag(cli.no_margins.then_some(false), "--no-margins")),
-        images: (flag(cli.images.then_some(true), "--images"))
-            .or(flag(cli.no_images.then_some(false), "--no-images")),
+        images: (flag(cli.images.then_some(ImageMode::On), "--images"))
+            .or(flag(cli.no_images.then_some(ImageMode::Off), "--no-images")),
         paging: (flag(cli.paging, "--paging"))
             .or(flag(cli.pager.then_some(Paging::Always), "-p"))
             .or(flag(cli.no_pager.then_some(Paging::Never), "-P")),
@@ -419,7 +419,10 @@ mod tests {
         let choices = chosen(&["--no-images"]);
         assert_eq!(
             choices.images,
-            Setting::new(false, Origin::Flag("--no-images"))
+            Setting::new(
+                kiri::session::settings::ImageMode::Off,
+                Origin::Flag("--no-images")
+            )
         );
         let choices = chosen(&["--wide", "scroll"]);
         assert_eq!(

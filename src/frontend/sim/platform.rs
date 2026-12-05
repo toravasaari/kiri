@@ -203,6 +203,11 @@ impl Platform for SimPlatform {
         Some(self.world.size.get())
     }
 
+    /// The place the hand-made capabilities have: tmux would tell it again.
+    fn pane_place(&self) -> Option<crate::typeset::caps::PaneView> {
+        self.caps.carrier.place.map(Into::into)
+    }
+
     fn lost_images(&self, _: &[(Identity, Cells)]) -> Option<Vec<Identity>> {
         Some(Vec::new())
     }
@@ -234,11 +239,15 @@ impl Platform for SimPlatform {
         self.raising.and_then(|_| crate::term::Interrupt::catch())
     }
 
+    fn reads_keys(&self) -> bool {
+        self.terminal.borrow().is_some()
+    }
+
     fn screen(
         &self,
         (settle, caught): (Box<dyn FnOnce() + '_>, Box<dyn FnOnce() + '_>),
         _: bool,
-        _: bool,
+        _: (bool, bool),
     ) -> Option<Box<dyn Screen + '_>> {
         let mut terminal = self.terminal.borrow_mut().take()?;
         settle();

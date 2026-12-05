@@ -1,6 +1,5 @@
 ---
-source: src/config.rs
-assertion_line: 2195
+source: src/config/tests.rs
 expression: "errors.join(\"---\\n\")"
 ---
 TOML parse error at line 1, column 10
@@ -85,7 +84,7 @@ TOML parse error at line 1, column 10
   |
 1 | images = "no"
   |          ^^^^
-invalid type: string "no", expected a boolean
+one of auto, on, off, true or false
 ---
 TOML parse error at line 2, column 8
   |

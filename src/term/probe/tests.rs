@@ -110,7 +110,7 @@ fn behind_tmux_tmuxs_own_answers_count_when_kitty_does_not_answer() {
 fn a_terminal_that_lists_sixel_is_asked_for_the_limits_in_a_second_round() {
     use crate::term::testing::with_xterm;
     let (seen, answers) = with_xterm(|tty| ask(tty, false, GraphicsQuery::Plain, false));
-    let limits = sixel_limits();
+    let limits = sixel_limits(false);
     assert!(seen.ends_with(&limits), "{seen:?}");
     assert_eq!(seen.matches(SIXEL_GEOMETRY).count(), 1, "{seen:?}");
     assert!(seen.contains(&format!("\x1b[m{DEVICE_ATTRIBUTES}{limits}")));
@@ -118,20 +118,63 @@ fn a_terminal_that_lists_sixel_is_asked_for_the_limits_in_a_second_round() {
 }
 
 #[test]
-fn behind_tmux_a_terminal_that_lists_sixel_has_a_second_round_that_tmux_ends() {
+fn behind_tmux_the_second_round_goes_through_the_passthrough_to_the_terminal() {
     use crate::term::testing::with_tmux_and_sixel;
     let (seen, answers) = with_tmux_and_sixel(|tty| ask(tty, false, GraphicsQuery::Wrapped, false));
-    assert!(seen.ends_with(&sixel_limits()), "{seen:?}");
+    let wrapped: String = [SIXEL_GEOMETRY, SIXEL_REGISTERS, DEVICE_ATTRIBUTES]
+        .into_iter()
+        .map(tmux::passthrough)
+        .collect();
+    assert!(seen.ends_with(&wrapped), "{seen:?}");
+    assert_eq!(seen.matches(SIXEL_GEOMETRY).count(), 1, "{seen:?}");
     let answers = answers.unwrap();
-    // tmux's, the terminal's and tmux's again to the second round.
+    // tmux's and the terminal's to the first round, the terminal's to the
+    // second.
     assert_eq!(device_attributes(&answers), 3);
     let probe = interpret(&answers);
     assert!(probe.sixel);
-    // The limits are tmux's own, not the terminal's.
+    // The limits are the terminal's own, not tmux's.
     assert_eq!(
         (probe.sixel_max_width, probe.sixel_registers),
-        (None, Some(1024))
+        (Some(1000), Some(256))
     );
+}
+
+#[test]
+fn behind_tmux_a_second_round_nobody_answers_falls_back_to_the_defaults() {
+    use crate::term::testing::{SIXEL_FOOT_BEHIND_TMUX, TMUX_3_8, size, with_terminal};
+    // Passthrough is on for the first round but the terminal says nothing
+    // to the second: no limits, and not tmux's.
+    let (_, answers) = with_terminal(
+        size(80, 24, 0, 0),
+        "\x1bPtmux;\x1b\x1b[c\x1b\\",
+        |tty| ask(tty, false, GraphicsQuery::Wrapped, false),
+        |_| {
+            vec![vec![
+                (Duration::ZERO, TMUX_3_8.to_owned()),
+                (Duration::from_millis(50), SIXEL_FOOT_BEHIND_TMUX.to_owned()),
+            ]]
+        },
+    );
+    let probe = interpret(&answers.unwrap());
+    assert!(probe.sixel);
+    assert_eq!((probe.sixel_max_width, probe.sixel_registers), (None, None));
+}
+
+#[test]
+fn behind_tmux_with_passthrough_off_the_second_round_is_not_sent() {
+    use crate::term::testing::{TMUX_3_8, size, with_terminal};
+    // Only tmux answered the first round, so wrapped queries would not
+    // be answered either. The terminal is ready for a second round.
+    let (seen, answers) = with_terminal(
+        size(80, 24, 0, 0),
+        "\x1bPtmux;\x1b\x1b[c\x1b\\",
+        |tty| ask(tty, false, GraphicsQuery::Wrapped, true),
+        |_| vec![vec![(Duration::ZERO, TMUX_3_8.to_owned())], vec![]],
+    );
+    assert!(!seen.contains(SIXEL_GEOMETRY), "{seen:?}");
+    let probe = interpret(&answers.unwrap());
+    assert_eq!((probe.sixel_max_width, probe.sixel_registers), (None, None));
 }
 
 #[test]
@@ -223,7 +266,7 @@ fn forced_sixel_asks_for_the_limits_of_a_terminal_that_does_not_list_sixel() {
     let (seen, answers) = with_unlisted_sixel_terminal(XTERM_407_LIMITS, |tty| {
         ask(tty, false, GraphicsQuery::Plain, true)
     });
-    assert!(seen.ends_with(&sixel_limits()), "{seen:?}");
+    assert!(seen.ends_with(&sixel_limits(false)), "{seen:?}");
     assert_eq!(seen.matches(SIXEL_GEOMETRY).count(), 1, "{seen:?}");
     let answers = answers.unwrap();
     assert_eq!(device_attributes(&answers), 2);
@@ -267,7 +310,7 @@ fn forced_sixel_on_kitty_asks_both_limits_and_ends_on_the_device_attributes() {
         (answers, start.elapsed())
     });
     assert!(waited < TIMEOUT, "{waited:?}");
-    assert!(seen.ends_with(&sixel_limits()), "{seen:?}");
+    assert!(seen.ends_with(&sixel_limits(false)), "{seen:?}");
     let answers = answers.unwrap();
     assert_eq!(device_attributes(&answers), 2);
     let probe = interpret(&answers);
@@ -276,7 +319,7 @@ fn forced_sixel_on_kitty_asks_both_limits_and_ends_on_the_device_attributes() {
 }
 
 #[test]
-fn behind_tmux_forced_sixel_takes_tmuxs_limits_and_counts_its_end() {
+fn behind_tmux_without_passthrough_forced_sixel_takes_tmuxs_limits_and_counts_its_end() {
     use crate::term::testing::{TMUX_3_8, TMUX_3_8_SECOND_ROUND, size, with_terminal};
     let (seen, answers) = with_terminal(
         size(80, 24, 0, 0),
@@ -289,7 +332,7 @@ fn behind_tmux_forced_sixel_takes_tmuxs_limits_and_counts_its_end() {
             ]
         },
     );
-    assert!(seen.ends_with(&sixel_limits()), "{seen:?}");
+    assert!(seen.ends_with(&sixel_limits(false)), "{seen:?}");
     let answers = answers.unwrap();
     // tmux's to the first round and tmux's to the second.
     assert_eq!(device_attributes(&answers), 2);
@@ -317,7 +360,7 @@ fn the_cell_size_is_not_asked_unless_told() {
 }
 
 #[test]
-fn behind_tmux_3_6_forced_sixel_takes_tmuxs_limits_and_counts_its_end() {
+fn behind_tmux_3_6_without_passthrough_forced_sixel_takes_tmuxs_limits_and_counts_its_end() {
     use crate::term::testing::{TMUX_3_6, TMUX_3_6_SECOND_ROUND, size, with_terminal};
     let (seen, answers) = with_terminal(
         size(80, 24, 0, 0),
@@ -330,7 +373,7 @@ fn behind_tmux_3_6_forced_sixel_takes_tmuxs_limits_and_counts_its_end() {
             ]
         },
     );
-    assert!(seen.ends_with(&sixel_limits()), "{seen:?}");
+    assert!(seen.ends_with(&sixel_limits(false)), "{seen:?}");
     let answers = answers.unwrap();
     // The same two rounds as with tmux 3.8: the DECRQSS answer is not a
     // device attributes answer and does not count.

@@ -1,0 +1,8 @@
+---
+source: src/frontend/sim/tests.rs
+assertion_line: 433
+expression: summary
+---
+frame: 39037 bytes
+update: 2408 bytes
+after it: 36629 bytes in 23 tiles

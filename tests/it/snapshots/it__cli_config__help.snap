@@ -1,6 +1,6 @@
 ---
 source: tests/it/cli_config.rs
-assertion_line: 584
+assertion_line: 592
 expression: text(&out.stdout)
 ---
 Render a Markdown document, or show an image, in the terminal
@@ -96,7 +96,8 @@ Options:
       --images
           Show images, whatever KIRI_NO_IMAGES and the configuration say
           
-          Diagrams are shown too, unless they are off.
+          Diagrams are shown too, unless they are off. Behind tmux with sixel and no keys to read,
+          the setting auto prints alt text; this flag keeps the pictures.
 
       --paging <WHEN>
           When to show the document in the pager

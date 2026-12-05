@@ -207,11 +207,11 @@ pub(crate) fn detect(
 ) -> Detection {
     let width = width.or(window.map(|w| w.columns)).unwrap_or(80);
     let in_tmux = tmux::in_tmux(env);
-    let kitty_features = terminal && matches!(mode, Mode::Auto | Mode::Kitty);
+    let asks_tmux = terminal && matches!(mode, Mode::Auto | Mode::Kitty | Mode::Sixel);
     // tmux is asked before the probe, which needs passthrough on.
     let pane = match passthrough {
-        Passthrough::Detect if kitty_features && in_tmux => Some(tmux::prepare(env, tmux)),
-        Passthrough::Tmux if kitty_features => Some(Pane {
+        Passthrough::Detect if asks_tmux && in_tmux => Some(tmux::prepare(env, tmux)),
+        Passthrough::Tmux if asks_tmux => Some(Pane {
             client: None,
             passthrough: None,
             turned_on: false,
@@ -259,7 +259,6 @@ pub(crate) fn detect(
     let wanted = Wanted {
         passthrough,
         forced_sixel: mode == Mode::Sixel && terminal,
-        in_tmux,
         effort: image_compression(env).map_or(Effort::DEFAULT, Effort::new),
     };
     let (mut caps, sending) = profile(caps, probe.as_ref(), pane.as_ref(), &wanted);
@@ -289,9 +288,6 @@ pub(crate) struct Wanted {
     /// Whether `--mode sixel` says the graphics are sixel whatever the
     /// terminal answered.
     pub forced_sixel: bool,
-    /// Whether the run is inside tmux, which a forced sixel mode makes no
-    /// `Pane` of, so that the carrier is unknown but its limits stand.
-    pub in_tmux: bool,
     /// How hard the pixels of an image are compressed.
     pub effort: Effort,
 }
@@ -318,13 +314,7 @@ pub(crate) fn profile(
         (None, _) => caps,
     };
     if wanted.forced_sixel {
-        // No pane is made in this mode, so `carrier` is none inside tmux
-        // too; tmux is still there and drops what a frame is.
-        let behind = match wanted.in_tmux {
-            true => Carrier::tmux(),
-            false => carrier.clone(),
-        };
-        caps = forced_sixel(caps, probe, &behind);
+        caps = forced_sixel(caps, probe, pane, &carrier);
     }
     // The carrier is the one source of what passes: tmux passes no text
     // sizing, and where none is between, every fact is passed.
@@ -336,6 +326,12 @@ pub(crate) fn profile(
         caps.hyperlinks = carrier.passes_links == Some(true);
     }
     caps.carrier = carrier;
+    // Sixel placed at the pane's cells through tmux is not scrolled by the
+    // terminal: tmux redraws a pane beside another instead of scrolling it,
+    // and the pictures would go.
+    if caps.sixel_through_carrier() {
+        caps.scroll = false;
+    }
     // Nobody plays an animation where no image is drawn, whatever
     // `playback` said of the graphics above.
     if !caps.draws_images() {
@@ -355,23 +351,24 @@ pub(crate) fn profile(
 fn forced_sixel(
     mut caps: Capabilities,
     probe: Option<&answers::Probe>,
+    pane: Option<&Pane>,
     carrier: &Carrier,
 ) -> Capabilities {
     let mut sixel = SixelGraphics::unknown(None);
+    // Behind tmux the probe's name is tmux's, and the pane's client is the
+    // terminal's.
+    let terminal = match pane {
+        Some(pane) => pane.client.clone(),
+        None => probe.and_then(|probe| probe.terminal.clone()),
+    };
     if let Some(probe) = probe {
-        // Tmux's name is not the terminal's, and no Pane is made in this
-        // mode to tell the client's name, so the terminal's own is all.
-        sixel.terminal = probe.terminal.clone();
+        sixel.terminal = terminal.clone();
         sixel.max_width = probe.sixel_max_width.unwrap_or(sixel.max_width);
         sixel.registers = probe.sixel_registers.unwrap_or(sixel.registers);
     }
     caps.graphics = Graphics::Sixel(sixel);
-    caps.playback = playback(
-        &caps.graphics,
-        probe.and_then(|p| p.terminal.as_deref()),
-        carrier,
-    );
-    caps.scroll = scrolls(probe.and_then(|p| p.terminal.as_deref()), &caps.graphics);
+    caps.playback = playback(&caps.graphics, terminal.as_deref(), carrier);
+    caps.scroll = scrolls(terminal.as_deref(), &caps.graphics);
     caps
 }
 
@@ -514,6 +511,7 @@ fn tmux_carrier(pane: &Pane, name: Option<String>) -> Carrier {
         passes_synchronized_output: (!buffers).then_some(false),
         name,
         passes_links: pane.hyperlinks,
+        place: pane.place,
         ..Carrier::tmux()
     }
 }

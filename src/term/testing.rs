@@ -95,13 +95,12 @@ pub(crate) const TMUX_3_8: &str = "\x1b[1;1R\x1b[1;1R\x1b[1;1R\x1bP>|tmux 3.8\x1
 /// Measured from foot 1.28.0.
 pub(crate) const SIXEL_FOOT_BEHIND_TMUX: &str = "\x1b[?62;4;22;28;52c";
 
-/// What tmux 3.8 answers to the second round of queries, measured without
-/// a client attached: it does not pass them on but answers the limits of
-/// sixel itself (the width with status 3, a failure, and 1024 colour
-/// registers) and then the device attributes that end the round. Behind
-/// tmux the limits are therefore tmux's, not the outer terminal's, and the
-/// device attributes are the third that the probe counts: tmux's, the
-/// terminal's and tmux's again.
+/// What tmux 3.8 answers to the second round of queries when they are not
+/// wrapped in its passthrough (`GraphicsQuery::Skip`), measured without
+/// a client attached: it answers the limits of sixel itself (the width with
+/// status 3, a failure, and 1024 colour registers) and then the device
+/// attributes that end the round. Wrapped, the round reaches the terminal
+/// outside and these are not heard.
 pub(crate) const TMUX_3_8_SECOND_ROUND: &str = "\x1b[?2;3;0S\x1b[?1;0;1024S\x1b[?1;2;4c";
 
 /// What tmux 3.6 answers by itself to the first round of queries, as kiri
@@ -136,7 +135,9 @@ pub(crate) enum Recorded {
     /// [`KITTY_BEHIND_TMUX`].
     TmuxKitty,
     /// tmux 3.8 in front of foot, which has sixel: [`TMUX_3_8`],
-    /// [`SIXEL_FOOT_BEHIND_TMUX`] and [`TMUX_3_8_SECOND_ROUND`].
+    /// [`SIXEL_FOOT_BEHIND_TMUX`] and, to the second round that goes through
+    /// the passthrough, the terminal's limits ([`XTERM_407_LIMITS`] stand for
+    /// them).
     TmuxFootSixel,
 }
 
@@ -151,7 +152,7 @@ impl Recorded {
             Recorded::Xterm => XTERM_407.to_owned(),
             Recorded::TmuxKitty => format!("{TMUX_3_8}{KITTY_BEHIND_TMUX}"),
             Recorded::TmuxFootSixel => {
-                format!("{TMUX_3_8}{SIXEL_FOOT_BEHIND_TMUX}{TMUX_3_8_SECOND_ROUND}")
+                format!("{TMUX_3_8}{SIXEL_FOOT_BEHIND_TMUX}{XTERM_407_LIMITS}")
             }
         }
     }
@@ -174,14 +175,18 @@ impl Recorded {
     }
 
     /// What tmux says of its client, as `prepare` asks: `client_termtype|
-    /// allow-passthrough|focus-events|client_termfeatures|client_termname`,
-    /// when the terminal is behind tmux. The features list no hyperlinks.
+    /// allow-passthrough|focus-events|client_termfeatures|client_termname|
+    /// pane_top|pane_left|status|status-position`, when the terminal is
+    /// behind tmux. The features list no hyperlinks. The pane is at the top
+    /// left of a window with its status line at the bottom.
     fn tmux_pane(self) -> Option<&'static str> {
         match self {
             Recorded::TmuxKitty => {
-                Some("kitty(0.47.1)|on|1|bpaste,clipboard,focus,title|xterm-kitty")
+                Some("kitty(0.47.1)|on|1|bpaste,clipboard,focus,title|xterm-kitty|0|0|on|bottom")
             }
-            Recorded::TmuxFootSixel => Some("foot|on|1|bpaste,clipboard,focus,title|foot"),
+            Recorded::TmuxFootSixel => {
+                Some("foot|on|1|bpaste,clipboard,focus,title|foot|0|0|on|bottom")
+            }
             _ => None,
         }
     }
@@ -338,8 +343,9 @@ pub(crate) fn with_tmux<T>(kitty_answers: bool, probe: impl FnOnce(&File) -> T) 
 }
 
 /// [`with_tmux`], for a foot, which has sixel: [`SIXEL_FOOT_BEHIND_TMUX`]
-/// comes behind tmux's answers, and [`TMUX_3_8_SECOND_ROUND`] answers the
-/// second round of queries, which tmux answers itself.
+/// comes behind tmux's answers, and the second round of queries, which
+/// goes through the passthrough, is answered by the terminal outside:
+/// [`XTERM_407_LIMITS`] stand for its limits.
 pub(crate) fn with_tmux_and_sixel<T>(probe: impl FnOnce(&File) -> T) -> (String, T) {
     let window = size(80, 24, 0, 0);
     with_terminal(window, "\x1bPtmux;\x1b\x1b[c\x1b\\", probe, |_| {
@@ -348,7 +354,7 @@ pub(crate) fn with_tmux_and_sixel<T>(probe: impl FnOnce(&File) -> T) -> (String,
                 (Duration::ZERO, TMUX_3_8.to_owned()),
                 (Duration::from_millis(50), SIXEL_FOOT_BEHIND_TMUX.to_owned()),
             ],
-            vec![(Duration::ZERO, TMUX_3_8_SECOND_ROUND.to_owned())],
+            vec![(Duration::ZERO, XTERM_407_LIMITS.to_owned())],
         ]
     })
 }
@@ -370,7 +376,7 @@ const LATER_ROUND_WAIT: Duration = Duration::from_millis(300);
 /// other side reads until the queries end with `last`, then writes what
 /// `answer` returns for them, each part after its wait. `answer` returns
 /// the answers by round: a probe may send a second round of queries, ended
-/// by the device attributes `\x1b[c`, when the answers to the first list
+/// like the first, by `last`, when the answers to the first list
 /// sixel, and each round after the first is read to that end. Returns the
 /// queries the terminal saw and what `probe` returned. The terminal waits
 /// for the queries of the first round for [`FIRST_ROUND_WAIT`] and for a
@@ -396,7 +402,9 @@ pub(crate) fn with_terminal<T>(
         let mut rounds = None;
         let mut index = 0;
         loop {
-            let end = if index == 0 { last } else { "\x1b[c" };
+            // Every round ends the way the first does: behind tmux, the
+            // device attributes of each are wrapped.
+            let end = last;
             let wait = if index == 0 {
                 FIRST_ROUND_WAIT
             } else {
@@ -442,7 +450,7 @@ pub(crate) fn with_terminal<T>(
 mod tests {
     use super::*;
     use crate::present::answers::interpret;
-    use crate::typeset::caps::{Capabilities, Playback};
+    use crate::typeset::caps::{Capabilities, PanePlace, Playback};
     use crate::typeset::color::Color;
 
     #[test]
@@ -593,11 +601,17 @@ mod tests {
     }
 
     #[test]
-    fn detect_names_a_recorded_foot_sixel_behind_tmux_and_draws_nothing() {
+    fn detect_puts_a_recorded_foot_sixel_behind_tmux_at_the_pane_s_place() {
         let (caps, _) = detected(Recorded::TmuxFootSixel, BARE);
         assert_eq!(caps.graphics.name(), "sixel");
         assert!(caps.carrier.wraps_graphics);
+        assert_eq!(caps.carrier.place, Some(PanePlace { row: 1, column: 1 }));
+        assert!(caps.draws_sixel());
+        assert!(caps.sixel_through_carrier());
+        // foot scrolls its screen right with sixel, but tmux redraws a pane
+        // beside another instead, and the placed pictures would go.
+        assert!(!caps.scroll);
+        // The window told no cell size, and nothing is drawn without it.
         assert!(!caps.draws_images());
-        assert!(!caps.draws_sixel());
     }
 }
