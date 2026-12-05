@@ -241,7 +241,10 @@ fn a_sigusr1_from_a_tmux_hook_does_not_end_a_run_that_prints() {
         .unwrap();
     let pid = child.id();
     // Wait until kiri catches the signal: it reads its document from the
-    // pipe, which stays open. Without `/proc` it is a fixed wait.
+    // pipe, which stays open. Without `/proc` (macOS) there is nothing to
+    // read, so it is a fixed wait: a SIGUSR1 that comes before `main` has
+    // set it to be ignored kills the process, and a loaded CI machine may
+    // start `main` late, so a second.
     let status = format!("/proc/{pid}/status");
     let caught = || {
         let status = std::fs::read_to_string(&status).ok()?;
@@ -256,7 +259,7 @@ fn a_sigusr1_from_a_tmux_hook_does_not_end_a_run_that_prints() {
         std::thread::sleep(Duration::from_millis(10));
     }
     if caught().is_none() {
-        std::thread::sleep(Duration::from_millis(500));
+        std::thread::sleep(Duration::from_secs(1));
     }
     let sent = std::process::Command::new("kill")
         .args(["-USR1", &pid.to_string()])
