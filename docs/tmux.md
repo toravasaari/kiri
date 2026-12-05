@@ -16,7 +16,8 @@ in [architecture.md](architecture.md).
 - **`set -g focus-events on`** in tmux.conf. kiri does not set it, as it is an
   option for every pane. With it, a window switch or a popup that closes
   redraws the pictures by itself. Without it, Ctrl+L brings them back.
-- tmux 3.6 or 3.8 (see "What was measured"). `TMUX` and `TMUX_PANE` must be
+- tmux. 3.6 and 3.8 are the versions that were measured (see "What was
+  measured"); others may work. `TMUX` and `TMUX_PANE` must be
   set, as they are in a pane. A popup has `TMUX` but no `TMUX_PANE`.
 
 ## Pictures
@@ -29,7 +30,8 @@ terminal cannot keep up, so after printing a document, and in the pager after
 drawing pictures, kiri asks kitty whether it holds them and sends again those
 it does not. If kitty does not answer a printed document's check, as when the
 pane is not shown, kiri waits half a second and goes on, and asks no more for
-the other files it prints.
+the other files it prints, so that `kiri *.md` does not wait for each of
+them.
 
 **Sixel (xterm, foot and others).** kiri does not rely on tmux's own sixel
 support. It wraps each picture in a passthrough and moves the cursor to its
@@ -42,13 +44,13 @@ screen. That works in the pager only:
   pictures' alt text, without reading mode. `--no-images` pages as it does
   elsewhere. See [Paging](config.md#paging).
 - With no keys to read (`kiri doc.md &`), the document is printed with alt
-  text. `--images` forces the pictures anyway.
+  text. `--images` keeps the blank cells.
 - In a popup, which has no place of its own, and where tmux does not tell the
   place, the pictures stay alt text.
 - A page down of a full window in reading mode, 80 by 24 cells of 10 by 20
   pixels, writes about 39 KB, nearly all of it the tiles of every row again.
-  tmux 3.7 and later redraw each row an update touches, whole, so a row's
-  tiles go again whenever any of it is written.
+  tmux 3.8 redraws each row an update touches, whole (3.7 is not
+  measured), so a row's tiles go again whenever any of it is written.
 
 With a tmux built with sixel support kiri still wraps, and accepts tmux's own
 sixel answer.
@@ -60,8 +62,9 @@ and gives the program no word of it. Where it can, kiri hears about it from
 tmux hooks.
 
 While the pager is open behind tmux with sixel, kiri sets three hooks:
-`pane-mode-changed` on its pane (it fires only when no mode is on top, so
-when copy mode or choose-tree ends), and `window-layout-changed` and
+`pane-mode-changed` on its pane (it fires when a mode starts and when it
+ends, and kiri signals only when no mode is on top, so when copy mode or
+choose-tree ends), and `window-layout-changed` and
 `window-pane-changed` on its window. Each is an array element, `[9000]` plus
 the pane's number, so several kiri in one window do not replace each other and
 your own hooks stay. Each runs `kill -USR1` on kiri. kiri takes the hooks away
@@ -88,12 +91,13 @@ without moving it, and what tmux repainted cannot be read from outside.
 |---|---|---|
 | `swap-pane`, `rotate-window` (also `prefix {` and `}`) | yes | the window's layout or active pane changes |
 | a split, a resize, a pane killed beside kiri's | yes | layout change; a resize reaches kiri as a size change too |
-| copy mode or choose-tree ends | yes | `pane-mode-changed`; entering them signals nothing, as it needs no redraw |
+| copy mode or choose-tree ends | yes | `pane-mode-changed` fires at the start as well, and the hook sends no signal while a mode is on top, as entering needs no redraw |
 | a neighbour zoomed or unzoomed | yes | layout change; see below |
-| `select-pane` in kiri's window | yes, and redraws | the active pane changed; tmux 3.6 repaints only borders unless pane styles are set, so this redraw is wasted there. Accepted |
+| `select-pane` in kiri's window | yes, and redraws | the active pane changed; tmux 3.6 repaints only borders unless pane styles are set, so this redraw is wasted there. The cost is one more redraw |
 | `break-pane`, `join-pane`, `move-pane` of kiri's pane to another window | by the old window's hook or by the resize | the hooks stay on the window kiri started in |
 | a swap or rotation in the window kiri was moved to | no | hooks are not set again there; Ctrl+L |
-| `refresh-client`, any `set-option`, `display-message` and `display-panes` (tmux 3.8) | no | tmux repaints and tells no hook; Ctrl+L |
+| `refresh-client`, any `set-option` | no | tmux 3.6 and 3.8 repaint and tell no hook; Ctrl+L |
+| `display-panes` | tmux 3.8: yes, twice; tmux 3.6: no | 3.8 repaints and fires `window-layout-changed`; 3.6 repaints and fires nothing. `display-message` is not measured |
 | a `status-position` change | no | Ctrl+L |
 | a window switch or a popup that closes | by focus events, if they are on | `focus-events` |
 
@@ -118,7 +122,7 @@ what `less` does for a screen that went wrong.
   nothing while another pane is zoomed and a whole page when it is unzoomed,
   the old window's hooks gone after `break-pane` and quit. A hook reaches kiri
   about 1 ms after tmux runs it; `pane-mode-changed` fires 7 to 23 ms after a
-  mode ends.
+  mode starts and after it ends.
 - **tmux 3.6 and 3.8** with a stand-in for kiri and an outer tmux as the
   terminal: which actions make tmux repaint a pane and which hooks fire (the
   table above), and that `window-layout-changed` fires for `swap-pane`,
@@ -134,6 +138,7 @@ what `less` does for a screen that went wrong.
 - **A real xterm or foot** with the hooks, and whether foot or xterm erase the
   pictures when tmux 3.8 repaints on `select-pane`.
 - **tmux 3.7**, and tmux built with sixel support.
+- **`display-message`**: whether it repaints a pane, and whether a hook fires.
 - **macOS**: the name `ps` gives, and so whether the hooks signal.
 - **Several clients on one session** of different sizes, and a window bigger
   than its client (`window-size`): pictures may land off.

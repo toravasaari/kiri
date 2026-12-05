@@ -1008,9 +1008,9 @@ back (`Adapter::take_tiles`); the presenter ends the frame's update, resets
 the scroll region, which makes tmux 3.6 send the cells it holds, and sends
 the tiles of every window row the frame wrote, each in a passthrough of its
 own with a move to its cell: the pane's place, the row and the column added
-up (`present/presenter/placed.rs`, `present::tmux::place_sixel`). tmux 3.7
-and later redraw each row an update touched, whole, so a row's tiles go
-again whenever any of it is written; the bars on those rows are written
+up (`present/presenter/placed.rs`, `present::tmux::place_sixel`). tmux 3.8
+redraws each row an update touched, whole (3.7 is not measured), so a row's
+tiles go again whenever any of it is written; the bars on those rows are written
 again after them. Where the pane moves without an event (a swap with a
 pane of its size, `rotate-window`), or tmux erases the pictures without
 moving it (the end of copy mode), tmux hooks set by `term::tmux::Hooks` run
@@ -1022,11 +1022,11 @@ hidden behind a zoomed pane (`PaneView::hidden`) gets no frame, so no
 picture lands on the pane in front, and the next signal draws the page
 whole. The terminal does not scroll the screen there. Print mode has no
 frame to place tiles in, so a run that surely prints draws no sixel behind
-tmux and shows alt text (`plan::for_printing`). The route reads the same predicate
-(`Capabilities::sixel_through_carrier`) to page: `plan::for_placed_sixel`
-turns `auto` into `always` for every route but standard input, once the
-capabilities exist, so the pager opens for every document there; `never`
-and `-P` still print. `--mode sixel` finds tmux as `auto` and `kitty` do.
+tmux and shows alt text (`plan::for_printing`). The route reads the same
+predicate (`Capabilities::sixel_through_carrier`) to page:
+`plan::for_placed_sixel` turns `auto` into `always` for every route but
+standard input, once the capabilities exist, so the pager opens for every
+document there; `never` and `-P` still print. `--mode sixel` finds tmux as `auto` and `kitty` do.
 
 tmux drops output for a client that cannot keep up, and the images in it
 with it. Through tmux the encoder therefore notes the images it sends in its

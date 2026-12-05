@@ -364,9 +364,9 @@ window. A broken SVG has no header size, and is shown as an error.
 
 Behind tmux, where sixel is drawn (see [tmux](tmux.md)), `auto` pages
 every document but standard input, however short, as printed rows have
-nowhere to put the pictures: `-P` and `--paging never` still print, with the pictures'
-alt text and without reading mode. With `--no-images` there is no picture to
-place, and `auto` pages as it does elsewhere.
+nowhere to put the pictures: `-P` and `--paging never` still print, with
+the pictures' alt text and without reading mode. With `--no-images` there is
+no picture to place, and `auto` pages as it does elsewhere.
 
 Two things are paged only with `always`: a document from standard input,
 often another command's output, and the `--doctor` report. `never` pages
