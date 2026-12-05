@@ -306,7 +306,6 @@ fn auto_prints_a_short_document_behind_tmux_with_kitty_and_outside_tmux() {
             .settings(|settings| {
                 settings.paging = Paging::Auto;
                 settings.reading = false;
-                settings.headings = crate::typeset::inputs::Headings::Plain;
             })
             .kiri(&["doc.md"])
             .quiet();
