@@ -494,6 +494,17 @@ fn auto_prints_behind_tmux_with_sixel_when_keys_cannot_be_read_and_images_are_au
             assert_eq!(chosen, Paging::Auto, "{route:?} {keys}");
         }
     }
+    // `-p` on standard input prints alt text too; with keys it pages.
+    let chosen = for_placed_sixel(
+        Paging::Always,
+        Route::Stdin,
+        &placed,
+        ImageMode::Auto,
+        false,
+    );
+    assert_eq!(chosen, Paging::Never);
+    let chosen = for_placed_sixel(Paging::Always, Route::Stdin, &placed, ImageMode::Auto, true);
+    assert_eq!(chosen, Paging::Always);
     // Standard input keeps its rule either way.
     let stdin = for_placed_sixel(Paging::Auto, Route::Stdin, &placed, ImageMode::Auto, false);
     assert_eq!(stdin, Paging::Auto);
