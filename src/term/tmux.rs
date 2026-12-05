@@ -159,7 +159,8 @@ pub type RunBox = Box<dyn Fn(&[&str]) -> Option<String>>;
 /// on the pane when it is back to no mode (copy mode and choose-tree erase
 /// the pictures), and `window-layout-changed` and `window-pane-changed` on
 /// its window (a swap, a move, a join, a break and a rotation). They are
-/// array elements of their own, taken away again when this is dropped.
+/// array elements of their own, taken away again when this is dropped, from
+/// the window they were set on, which the pane may have left.
 ///
 /// A hook runs `kill -USR1` only for a process whose name has `kiri` in it,
 /// so that one left behind by a kiri that was killed does not signal another
@@ -167,6 +168,9 @@ pub type RunBox = Box<dyn Fn(&[&str]) -> Option<String>>;
 pub struct Hooks {
     run: RunBox,
     pane: String,
+    /// The window the hooks were set on, by id: the pane may be in another
+    /// window when they are taken away.
+    window: String,
     index: u32,
 }
 
@@ -181,9 +185,12 @@ impl Hooks {
     pub fn set(env: &Environment, pid: u32, run: RunBox) -> Option<Self> {
         let pane = env.tmux_pane.as_deref()?.to_str()?.to_owned();
         let number: u32 = pane.strip_prefix('%')?.parse().ok()?;
+        let window = run(&["display-message", "-p", "-t", &pane, "#{window_id}"])
+            .filter(|id| id.starts_with('@'))?;
         let hooks = Self {
             run,
             pane,
+            window,
             index: HOOK_BASE.checked_add(number)?,
         };
         let signal =
@@ -196,11 +203,25 @@ impl Hooks {
             name("window-pane-changed"),
         );
         let pane = hooks.pane.as_str();
-        let set = |flag, hook, command| ["set-hook", flag, "-t", pane, hook, command];
+        let window = hooks.window.as_str();
         let args = [
-            set("-p", mode.as_str(), idle.as_str()),
-            set("-w", layout.as_str(), signal.as_str()),
-            set("-w", changed.as_str(), signal.as_str()),
+            ["set-hook", "-p", "-t", pane, mode.as_str(), idle.as_str()],
+            [
+                "set-hook",
+                "-w",
+                "-t",
+                window,
+                layout.as_str(),
+                signal.as_str(),
+            ],
+            [
+                "set-hook",
+                "-w",
+                "-t",
+                window,
+                changed.as_str(),
+                signal.as_str(),
+            ],
         ]
         .join(&";");
         // Dropped when tmux refuses any, which takes back what was set.
@@ -219,8 +240,13 @@ impl Drop for Hooks {
         let pane = self.pane.as_str();
         // One call each: a failing one, such as for a pane that has gone,
         // would end the rest of a list.
-        for (flag, hook) in [("-pu", mode), ("-wu", layout), ("-wu", changed)] {
-            (self.run)(&["set-hook", flag, "-t", pane, &hook]);
+        let window = self.window.as_str();
+        for (flag, target, hook) in [
+            ("-pu", pane, mode),
+            ("-wu", window, layout),
+            ("-wu", window, changed),
+        ] {
+            (self.run)(&["set-hook", flag, "-t", target, &hook]);
         }
     }
 }

@@ -524,9 +524,12 @@ the pager is open (`pane-mode-changed`, `window-layout-changed` and
 `window-pane-changed`, each at an array index of its own, so that several
 kiri in one window and your own hooks stay) and takes them away when it
 quits. A hook sends kiri `SIGUSR1`, and kiri then draws the page whole at the
-pane's place, as Ctrl+L does. So a pane moved by `swap-pane`, `move-pane`,
-`join-pane`, `break-pane` or `rotate-window`, and copy mode or choose-tree
-when they end, need no key. The
+pane's place, as Ctrl+L does. The window hooks stay on the window kiri
+started in, and are taken away from it. So a pane moved by `swap-pane` or
+`rotate-window`, and copy mode or choose-tree when they end, need no key. A
+pane that `move-pane`, `join-pane` or `break-pane` takes to another window is
+heard by the old window's hook or by the resize that the move makes, but
+not by hooks of the new window: a swap or rotation there needs Ctrl+L. The
 pager opens for every document behind tmux with sixel, and `-P` prints with
 the pictures' alt text. In a popup, which has no place of its own, and when
 tmux does not tell the place, the pictures stay alt text. tmux erases a
