@@ -154,9 +154,10 @@ pub(super) fn show_resolved(
     let caps = plan::on_page(caps, settings.paper);
     // The capabilities exist only now: sixel placed through tmux needs the
     // pager, so `auto` pages here, before `opens` is computed.
+    let asked = adjusted.paging;
     let adjusted = Adjusted {
         paging: plan::for_placed_sixel(
-            adjusted.paging,
+            asked,
             files.route,
             &caps,
             settings.images,
@@ -164,6 +165,19 @@ pub(super) fn show_resolved(
         ),
         ..adjusted
     };
+    // A reader who asked for the pager is told it does not open, as the
+    // pager's own line says, though the alt text is printed for the sake of
+    // the pictures.
+    if asked == Paging::Always
+        && adjusted.paging == Paging::Never
+        && platform.stdout_is_terminal()
+        && caps.styling
+    {
+        tell(
+            platform,
+            "no terminal to read keys from, so the document is printed",
+        );
+    }
     let opens = plan::opens_surely(adjusted.paging, platform.stdout_is_terminal(), &caps);
     if plan::tells_warnings(&files, opens) {
         for warning in &warnings {

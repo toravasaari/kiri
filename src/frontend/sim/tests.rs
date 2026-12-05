@@ -497,12 +497,21 @@ fn the_size_of_a_page_down_of_reading_mode_behind_tmux() {
 /// A document with a picture behind tmux with sixel, with no terminal to read
 /// keys from, `images` as given.
 fn keyless_behind_tmux(images: crate::session::settings::ImageMode) -> Ran {
+    keyless_paged_behind_tmux(images, crate::session::settings::Paging::Auto)
+}
+
+/// As [`keyless_behind_tmux`], with `paging` as given.
+fn keyless_paged_behind_tmux(
+    images: crate::session::settings::ImageMode,
+    paging: crate::session::settings::Paging,
+) -> Ran {
     Sim::new(40, 12)
         .caps(sixel_behind_tmux(40))
         .file("doc.md", "# Title\n\nSome text.\n\n![a](a.png)\n")
         .no_keys()
         .settings(move |settings| {
             settings.images = images;
+            settings.paging = paging;
             settings.reading = false;
             settings.headings = crate::typeset::inputs::Headings::Plain;
             settings.initial_load = crate::session::settings::InitialLoad::Background;
@@ -532,4 +541,24 @@ fn with_no_keys_images_on_keeps_the_pager_path_and_its_line() {
         ran.err,
         "kiri: no terminal to read keys from, so the document is printed\n"
     );
+}
+
+#[test]
+fn with_no_keys_p_and_images_auto_prints_alt_text_and_tells_why() {
+    use crate::session::settings::{ImageMode, Paging};
+    let ran = keyless_paged_behind_tmux(ImageMode::Auto, Paging::Always);
+    assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
+    assert!(ran.out.contains("[image: a]"), "{:?}", ran.out);
+    assert!(!ran.out.contains("\x1bP"), "{:?}", ran.out);
+    assert_eq!(
+        ran.err,
+        "kiri: no terminal to read keys from, so the document is printed\n"
+    );
+}
+
+#[test]
+fn with_no_keys_p_and_images_on_still_forces_the_pictures() {
+    use crate::session::settings::{ImageMode, Paging};
+    let ran = keyless_paged_behind_tmux(ImageMode::On, Paging::Always);
+    assert!(!ran.out.contains("[image: a]"), "{:?}", ran.out);
 }

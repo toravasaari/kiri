@@ -474,15 +474,19 @@ fn auto_prints_behind_tmux_with_sixel_when_keys_cannot_be_read_and_images_are_au
         let paging = for_placed_sixel(Paging::Auto, route, &placed, ImageMode::Auto, false);
         assert_eq!(paging, Paging::Never, "{route:?}");
         assert!(!for_output(paging != Paging::Never, placed.clone()).draws_images());
-        // `--images` and `images = true` force the pictures, blank cells too,
-        // and `-p` is the reader's word for the pager.
+        // `--images` and `images = true` force the pictures, blank cells too.
         for (paging, images) in [
             (Paging::Auto, ImageMode::On),
-            (Paging::Always, ImageMode::Auto),
+            (Paging::Always, ImageMode::On),
         ] {
             let chosen = for_placed_sixel(paging, route, &placed, images, false);
             assert_eq!(chosen, Paging::Always, "{route:?} {paging:?} {images:?}");
         }
+        // `-p` prints alt text too; the caller tells why.
+        let chosen = for_placed_sixel(Paging::Always, route, &placed, ImageMode::Auto, false);
+        assert_eq!(chosen, Paging::Never, "{route:?}");
+        let chosen = for_placed_sixel(Paging::Always, route, &placed, ImageMode::Auto, true);
+        assert_eq!(chosen, Paging::Always, "{route:?}");
         // `--no-images` has no picture to place: it pages as on master,
         // with or without keys.
         for keys in [true, false] {

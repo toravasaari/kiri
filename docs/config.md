@@ -325,7 +325,8 @@ instead:
 with a sixel terminal, where kiri draws pictures only in the pager, when
 there is no terminal to read keys from (no controlling terminal, or a
 background job such as `kiri doc.md &`), the document is printed with the
-pictures' alt text, not as blank cells. `--images` and `images = true`
+pictures' alt text, not as blank cells, with `-p` too, which says that
+there is no terminal to read keys from. `--images` and `images = true`
 keep the pictures, blank cells included. Other terminals are not affected.
 
 With images off, kiri reads no image files and shows every image as its
