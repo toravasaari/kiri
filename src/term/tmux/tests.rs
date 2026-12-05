@@ -173,7 +173,8 @@ fn a_tmux_that_fails_answers_nothing() {
     assert_eq!(run(&["-S", "/nonexistent/kiri-socket", "info"]), None);
 }
 
-const PLACE_ASK: &str = "#{pane_top}|#{pane_left}|#{status}|#{status-position}";
+const PLACE_ASK: &str = "#{pane_top}|#{pane_left}|#{status}|#{status-position}\
+                         |#{window_zoomed_flag}|#{pane_active}";
 
 /// The answer to `prepare`'s question with the place's four fields.
 fn answer_with(place: &str) -> String {
@@ -249,11 +250,11 @@ fn the_place_can_be_asked_again_alone() {
         calls
             .borrow_mut()
             .push(args.iter().map(|a| a.to_string()).collect::<Vec<_>>());
-        Some("4|20|on|top".to_owned())
+        Some("4|20|on|top|0|1".to_owned())
     };
     assert_eq!(
         place(&pane_three(), &run),
-        Some(PanePlace { row: 6, column: 21 })
+        Some(PanePlace { row: 6, column: 21 }.into())
     );
     assert_eq!(
         calls.into_inner(),
@@ -267,6 +268,19 @@ fn the_place_can_be_asked_again_alone() {
     assert_eq!(place(&popup, &|_| panic!("asked")), None);
     // tmux that fails tells no place.
     assert_eq!(place(&pane_three(), &|_| None), None);
+}
+
+#[test]
+fn a_pane_is_hidden_when_the_window_is_zoomed_and_it_is_not_the_active_one() {
+    let hidden = |answer: &'static str| {
+        place(&pane_three(), &|_| Some(answer.to_owned())).map(|view| view.hidden)
+    };
+    assert_eq!(hidden("4|20|on|top|1|0"), Some(true));
+    // Zoomed and kiri's pane is the one: it fills the window.
+    assert_eq!(hidden("4|20|on|top|1|1"), Some(false));
+    assert_eq!(hidden("4|20|on|top|0|0"), Some(false));
+    // An answer without the flags, which tmux always gives, hides nothing.
+    assert_eq!(hidden("4|20|on|top"), Some(false));
 }
 
 /// The calls a fake tmux gets while hooks are set for process 42 and then

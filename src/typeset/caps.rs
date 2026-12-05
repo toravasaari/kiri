@@ -209,6 +209,23 @@ pub struct PanePlace {
     pub column: u16,
 }
 
+/// What tmux says of kiri's pane when asked again: where it is, and whether
+/// it is hidden, as it is behind a zoomed pane, where nothing is to be drawn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PaneView {
+    pub place: PanePlace,
+    pub hidden: bool,
+}
+
+impl From<PanePlace> for PaneView {
+    fn from(place: PanePlace) -> Self {
+        Self {
+            place,
+            hidden: false,
+        }
+    }
+}
+
 /// What sits between kiri and the terminal, with the facts that matter:
 /// plain data, made from what tmux told about the pane (`term::detect`).
 /// It keeps no version of its own; tmux's is in `name`, which the table of

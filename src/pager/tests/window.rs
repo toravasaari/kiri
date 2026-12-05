@@ -97,7 +97,7 @@ fn place_after(
     let options = Options {
         place: Some(Box::new(|| {
             calls.set(calls.get() + 1);
-            asked
+            asked.map(Into::into)
         })),
         ..Options::new(SearchCase::Smart)
     };
@@ -138,7 +138,7 @@ fn frames_after_a_signal(
     let options = Options {
         place: Some(Box::new(|| {
             calls.set(calls.get() + 1);
-            Some(if signalled.get() { now } else { before })
+            Some(if signalled.get() { now } else { before }.into())
         })),
         ..Options::new(SearchCase::Smart)
     };
@@ -200,7 +200,7 @@ fn after_a_swap_the_tiles_of_a_picture_go_to_the_new_column() {
     let signalled = std::rc::Rc::clone(&terminal.signalled);
     let options = Options {
         place: Some(Box::new(|| {
-            Some(if signalled.get() { moved } else { before })
+            Some(if signalled.get() { moved } else { before }.into())
         })),
         ..Options::new(SearchCase::Smart)
     };
@@ -245,7 +245,7 @@ fn a_signal_from_tmux_asks_the_place_once_and_keeps_it_for_the_next_layout() {
     let options = Options {
         place: Some(Box::new(|| {
             calls.set(calls.get() + 1);
-            Some(if signalled.get() { moved } else { before })
+            Some(if signalled.get() { moved } else { before }.into())
         })),
         ..Options::new(SearchCase::Smart)
     };
@@ -253,4 +253,36 @@ fn a_signal_from_tmux_asks_the_place_once_and_keeps_it_for_the_next_layout() {
     // The one ask is the signal's, and the place stays for the next layout.
     assert_eq!(calls.get(), 1);
     assert_eq!(inputs.caps.carrier.place, Some(moved));
+}
+
+#[test]
+fn behind_a_zoomed_pane_nothing_is_drawn_until_the_next_signal_finds_it_shown() {
+    use crate::typeset::caps::{Carrier, PaneView};
+    let at = PanePlace { row: 1, column: 1 };
+    let mut inputs = Inputs::new(Capabilities {
+        carrier: Carrier {
+            place: Some(at),
+            ..Carrier::tmux()
+        },
+        ..Capabilities::sixel(40)
+    });
+    // A zoom signals while kiri's pane is hidden, and the unzoom signals.
+    let mut terminal = Fake::new(40, 10, &[b"", b"", b""]).signalling_after(&[0, 1]);
+    let calls = std::cell::Cell::new(0);
+    let options = Options {
+        place: Some(Box::new(|| {
+            calls.set(calls.get() + 1);
+            Some(PaneView {
+                place: at,
+                hidden: calls.get() == 1,
+            })
+        })),
+        ..Options::new(SearchCase::Smart)
+    };
+    run_document(&numbers(40), &mut inputs, options, &mut terminal);
+    let frames = terminal.frames();
+    // The first frame, none while hidden, and the whole page once shown.
+    assert_eq!(calls.get(), 2);
+    assert_eq!(frames.len(), 2, "{frames:?}");
+    assert!(frames[1].contains("\x1b[2J"), "{frames:?}");
 }

@@ -204,8 +204,8 @@ impl Platform for SimPlatform {
     }
 
     /// The place the hand-made capabilities have: tmux would tell it again.
-    fn pane_place(&self) -> Option<crate::typeset::caps::PanePlace> {
-        self.caps.carrier.place
+    fn pane_place(&self) -> Option<crate::typeset::caps::PaneView> {
+        self.caps.carrier.place.map(Into::into)
     }
 
     fn lost_images(&self, _: &[(Identity, Cells)]) -> Option<Vec<Identity>> {

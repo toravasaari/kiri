@@ -102,7 +102,7 @@ pub trait Platform {
     fn window(&self) -> Option<WindowSize>;
     /// Where kiri's tmux pane starts on the client's screen, asked of tmux
     /// now; `None` outside tmux and in a popup, or when tmux does not tell.
-    fn pane_place(&self) -> Option<crate::typeset::caps::PanePlace>;
+    fn pane_place(&self) -> Option<crate::typeset::caps::PaneView>;
     /// Which of the images `sent` the terminal lost, as
     /// the terminal layer's `lost_images` asks it; `None` when it did not
     /// answer.

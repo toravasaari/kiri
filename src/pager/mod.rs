@@ -71,7 +71,7 @@ use crate::session::step::{Effect, Msg, Pager, Reply, Resized, Run, step};
 use crate::session::{loading, look::Look, sources::Session, status};
 use crate::term::{Screen, WindowSize};
 use crate::typeset::caps::Capabilities;
-use crate::typeset::caps::PanePlace;
+use crate::typeset::caps::PaneView;
 use crate::typeset::color::Rgb;
 use crate::typeset::driver::Content;
 use crate::typeset::images::size::cell_size;
@@ -173,7 +173,7 @@ pub struct Options<'a> {
 
 /// What asks for the place of kiri's pane again: `term::tmux::place`, which
 /// the frontend gives the environment.
-pub type PaneAsk<'a> = Box<dyn Fn() -> Option<PanePlace> + 'a>;
+pub type PaneAsk<'a> = Box<dyn Fn() -> Option<PaneView> + 'a>;
 
 /// What a planner plans for: the content of a view, the number the keys
 /// of its first document's images carry, and the file each document was
@@ -557,7 +557,9 @@ impl<T: Terminal> Tools<'_, '_, '_, T> {
             // one asks, and it has none to lose at run time.
             Effect::AskPlace => {
                 let found = self.source.place.as_ref().and_then(|ask| ask());
-                inputs.caps.carrier.place = found.or(inputs.caps.carrier.place);
+                inputs.caps.carrier.place =
+                    found.map(|view| view.place).or(inputs.caps.carrier.place);
+                self.source.hidden = found.map_or(self.source.hidden, |view| view.hidden);
             }
             // Laid out again with wide blocks the other way, in reading
             // mode as it is and as `M` would turn it on.
@@ -726,6 +728,9 @@ struct Origin<'r, 'l> {
     settings: Option<SettingsCheck<'r>>,
     /// What asks tmux for the pane's place again.
     place: Option<PaneAsk<'r>>,
+    /// Whether the pane was found hidden, behind a zoomed pane: nothing is
+    /// drawn until a later ask finds it shown.
+    hidden: bool,
     /// Those jobs, in the order of the documents: the images that are
     /// loading or held, and no others.
     planned: Vec<Job>,
@@ -917,6 +922,8 @@ fn carry(
             }
             return Ok(Some(Msg::Window { resized, bands }));
         }
+        // Behind a zoomed pane the pictures would land on the pane in front.
+        Effect::Draw(..) if source.hidden => {}
         Effect::Draw(frame, at) => {
             if let Some(at) = at {
                 writer.at(at);

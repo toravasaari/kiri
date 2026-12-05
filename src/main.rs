@@ -181,7 +181,7 @@ impl Platform for Real {
         kiri::term::window_size(io::stdout())
     }
 
-    fn pane_place(&self) -> Option<kiri::typeset::caps::PanePlace> {
+    fn pane_place(&self) -> Option<kiri::typeset::caps::PaneView> {
         kiri::term::tmux::place(&self.env, &kiri::term::tmux::run)
     }
 

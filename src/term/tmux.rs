@@ -13,7 +13,7 @@ use std::process::{Command, Stdio};
 
 use crate::config::Environment;
 use crate::present::tmux::Pane;
-use crate::typeset::caps::PanePlace;
+use crate::typeset::caps::{PanePlace, PaneView};
 
 /// Runs `tmux` with the arguments: its output, trimmed, when it succeeds,
 /// and `None` when it fails or cannot run.
@@ -52,7 +52,8 @@ pub fn in_tmux(env: &Environment) -> bool {
 /// What tmux is asked for the pane's place: the pane's top and left on the
 /// window and the status line, which tmux draws above the panes when
 /// `status-position` is `top`.
-const PLACE: &str = "#{pane_top}|#{pane_left}|#{status}|#{status-position}";
+const PLACE: &str = "#{pane_top}|#{pane_left}|#{status}|#{status-position}\
+                     |#{window_zoomed_flag}|#{pane_active}";
 
 /// The pane's place from the four fields of [`PLACE`]: its row is
 /// `pane_top` plus the status lines above it, plus 1, and its column
@@ -81,10 +82,15 @@ fn parse_place<'a>(mut fields: impl Iterator<Item = &'a str>) -> Option<PanePlac
 /// The pane's place asked again alone, `None` without `TMUX_PANE`, as in a
 /// popup (`display-message` would answer for the pane beneath it), or when
 /// tmux does not tell.
-pub fn place(env: &Environment, run: Run) -> Option<PanePlace> {
+pub fn place(env: &Environment, run: Run) -> Option<PaneView> {
     let pane = env.tmux_pane.as_deref()?.to_str()?;
     let answer = run(&["display-message", "-p", "-t", pane, PLACE])?;
-    parse_place(answer.split('|'))
+    let mut fields = answer.split('|');
+    let place = parse_place(&mut fields)?;
+    // Hidden behind a zoomed pane: the window is zoomed and kiri's pane is
+    // not the one. A flag in a format is 1 or 0.
+    let hidden = fields.next() == Some("1") && fields.next() == Some("0");
+    Some(PaneView { place, hidden })
 }
 
 /// Asks tmux through `run` for the outer terminal, the pane's
