@@ -155,7 +155,7 @@ pub type RunBox = Box<dyn Fn(&[&str]) -> Option<String>>;
 /// its window (a swap, a move, a join, a break and a rotation). They are
 /// array elements of their own, taken away again when this is dropped.
 ///
-/// A hook runs `kill -USR1` only for a process named `kiri`, so that one
+/// A hook runs `kill -USR1` only for a process whose name has `kiri` in it, so that one
 /// left behind by a kiri that was killed does not signal another process
 /// that got its id.
 pub struct Hooks {
@@ -176,7 +176,7 @@ impl Hooks {
             index: HOOK_BASE.checked_add(number)?,
         };
         let signal =
-            format!("run-shell -b \"ps -p {pid} -o comm= | grep -q 'kiri$' && kill -USR1 {pid}\"");
+            format!("run-shell -b \"ps -p {pid} -o comm= | grep -q kiri && kill -USR1 {pid}\"");
         let idle = format!("if-shell -F \"#{{==:#{{pane_mode}},}}\" '{signal}'");
         let name = |hook: &str| format!("{hook}[{}]", hooks.index);
         let (mode, layout, changed) = (
