@@ -241,16 +241,22 @@ fn a_sigusr1_from_a_tmux_hook_does_not_end_a_run_that_prints() {
         .unwrap();
     let pid = child.id();
     // Wait until kiri catches the signal: it reads its document from the
-    // pipe, which stays open.
+    // pipe, which stays open. Without `/proc` it is a fixed wait.
+    let status = format!("/proc/{pid}/status");
     let caught = || {
-        let status = std::fs::read_to_string(format!("/proc/{pid}/status")).unwrap_or_default();
-        let mask = status.lines().find_map(|line| line.strip_prefix("SigCgt:"));
-        mask.and_then(|mask| u64::from_str_radix(mask.trim(), 16).ok())
-            .is_some_and(|mask| mask & (1 << 9) != 0)
+        let status = std::fs::read_to_string(&status).ok()?;
+        let mask = status
+            .lines()
+            .find_map(|line| line.strip_prefix("SigCgt:"))?;
+        let mask = u64::from_str_radix(mask.trim(), 16).ok()?;
+        Some(mask & (1 << 9) != 0)
     };
     let start = std::time::Instant::now();
-    while !caught() && start.elapsed() < Duration::from_secs(10) {
+    while caught() == Some(false) && start.elapsed() < Duration::from_secs(10) {
         std::thread::sleep(Duration::from_millis(10));
+    }
+    if caught().is_none() {
+        std::thread::sleep(Duration::from_millis(500));
     }
     let sent = std::process::Command::new("kill")
         .args(["-USR1", &pid.to_string()])

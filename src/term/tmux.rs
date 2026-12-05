@@ -51,11 +51,13 @@ pub fn in_tmux(env: &Environment) -> bool {
 
 /// What tmux is asked for the pane's place: the pane's top and left on the
 /// window and the status line, which tmux draws above the panes when
-/// `status-position` is `top`.
+/// `status-position` is `top`. The last two fields, whether the window is
+/// zoomed and whether the pane is the active one, tell whether the pane is
+/// hidden behind a zoomed one (`place` reads them).
 const PLACE: &str = "#{pane_top}|#{pane_left}|#{status}|#{status-position}\
                      |#{window_zoomed_flag}|#{pane_active}";
 
-/// The pane's place from the four fields of [`PLACE`]: its row is
+/// The pane's place from the first four fields of [`PLACE`]: its row is
 /// `pane_top` plus the status lines above it, plus 1, and its column
 /// `pane_left` plus 1. `status` is `off`, `on`, or 2 to 5 lines. `pane_top`
 /// already counts `pane-border-status top` and a zoomed pane. `None` when

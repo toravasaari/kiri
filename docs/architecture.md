@@ -1017,10 +1017,12 @@ moving it (the end of copy mode), tmux hooks set by `term::tmux::Hooks` run
 `kill -USR1`, the screen's handler sets a flag, and the pager treats it as
 Ctrl+L: the pictures are lost, the place is asked once and the page is drawn
 whole there. The hooks go when the screen drops; a hook signals only a
-process named `kiri`. The terminal does not scroll the screen
-there. Print mode has no frame to place
-tiles in, so a run that surely prints draws no sixel behind tmux and shows
-alt text (`plan::for_printing`). The route reads the same predicate
+process that `ps` names as it names kiri's own. A pane that tmux says is
+hidden behind a zoomed pane (`PaneView::hidden`) gets no frame, so no
+picture lands on the pane in front, and the next signal draws the page
+whole. The terminal does not scroll the screen there. Print mode has no
+frame to place tiles in, so a run that surely prints draws no sixel behind
+tmux and shows alt text (`plan::for_printing`). The route reads the same predicate
 (`Capabilities::sixel_through_carrier`) to page: `plan::for_placed_sixel`
 turns `auto` into `always` for every route but standard input, once the
 capabilities exist, so the pager opens for every document there; `never`
