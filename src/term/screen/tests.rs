@@ -672,3 +672,14 @@ fn the_images_of_a_frame_go_through_tmux_in_one_passthrough() {
     assert!(close < text.find("\x1b[2J").unwrap(), "{text:?}");
     assert!(close < 512 * 1024, "{close}");
 }
+
+#[test]
+fn a_sigusr1_while_the_screen_watches_moves_is_told_once() {
+    let (_terminal, tty) = pty();
+    let mut screen = Screen::on(tty, Vec::new(), Signals::none(), false).expect("the screen opens");
+    screen.watch_moves(|| None);
+    assert!(!screen.moved());
+    signal_hook::low_level::raise(signal_hook::consts::SIGUSR1).unwrap();
+    assert!(screen.moved());
+    assert!(!screen.moved());
+}

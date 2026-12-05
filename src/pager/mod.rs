@@ -112,6 +112,10 @@ impl<W: Write> Terminal for Screen<W> {
     fn read(&mut self, timeout: Duration) -> io::Result<Vec<u8>> {
         Screen::read(self, timeout)
     }
+
+    fn moved(&mut self) -> bool {
+        Screen::moved(self)
+    }
 }
 
 /// What the pager is told besides the document.

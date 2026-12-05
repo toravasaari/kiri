@@ -247,7 +247,7 @@ impl Platform for SimPlatform {
         &self,
         (settle, caught): (Box<dyn FnOnce() + '_>, Box<dyn FnOnce() + '_>),
         _: bool,
-        _: bool,
+        _: (bool, bool),
     ) -> Option<Box<dyn Screen + '_>> {
         let mut terminal = self.terminal.borrow_mut().take()?;
         settle();

@@ -127,11 +127,13 @@ pub trait Platform {
     fn reads_keys(&self) -> bool;
     /// The pager's screen, `None` without a terminal to read keys from.
     /// `before` runs once it opens, `caught` once it catches the signals.
+    /// With `hooks`, tmux is asked to signal the screen when the pane may
+    /// have moved, until it closes.
     fn screen(
         &self,
         before_and_caught: (Callback<'_>, Callback<'_>),
         wrap: bool,
-        mouse: bool,
+        mouse_and_hooks: (bool, bool),
     ) -> Option<Box<dyn Screen + '_>>;
 }
 

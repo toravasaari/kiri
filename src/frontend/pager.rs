@@ -74,6 +74,10 @@ impl Terminal for Box<dyn Screen + '_> {
         (**self).read(timeout)
     }
 
+    fn moved(&mut self) -> bool {
+        (**self).moved()
+    }
+
     fn now(&self) -> Instant {
         (**self).now()
     }
@@ -670,13 +674,14 @@ fn page(
     // otherwise end kiri with the terminal raw, goes then.
     let mut settled = None;
     let wraps_graphics = inputs.caps.carrier.wraps_graphics;
+    let hooks = inputs.caps.sixel_through_carrier();
     let screen = platform.screen(
         (
             Box::new(|| settled = Some(settle(inputs))),
             Box::new(caught),
         ),
         wraps_graphics,
-        settings.mouse,
+        (settings.mouse, hooks),
     );
     let Some(mut screen) = screen else {
         // The document is printed, and the signals still end kiri; only a
