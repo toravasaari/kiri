@@ -254,3 +254,36 @@ fn after_a_swap_the_tiles_of_a_picture_go_to_the_new_column() {
     let (first, last) = (column(&frames[0]), column(frames.last().unwrap()));
     assert_eq!(last - first, 41, "{frames:?}");
 }
+
+#[test]
+fn a_signal_from_tmux_asks_the_place_once_and_puts_the_tiles_there() {
+    use crate::typeset::caps::Carrier;
+    let (before, moved) = (
+        PanePlace { row: 1, column: 1 },
+        PanePlace { row: 1, column: 42 },
+    );
+    let document = crate::typeset::parse::parse("![a](a.png)\n");
+    let mut inputs = Inputs::new(Capabilities {
+        cell_pixels: Some((10, 20)),
+        carrier: Carrier {
+            place: Some(before),
+            ..Carrier::tmux()
+        },
+        ..Capabilities::sixel(40)
+    });
+    inputs.caps.carrier.wraps_graphics = true;
+    let mut terminal = Fake::new(40, 10, &[b"", b"j"]).signalling_after(&[0]);
+    // tmux answers `moved` once the signal came, and not before.
+    let signalled = std::rc::Rc::clone(&terminal.signalled);
+    let calls = std::cell::Cell::new(0);
+    let options = Options {
+        place: Some(Box::new(|| {
+            calls.set(calls.get() + 1);
+            Some(if signalled.get() { moved } else { before })
+        })),
+        ..Options::new(SearchCase::Smart)
+    };
+    run_document(&document, &mut inputs, options, &mut terminal);
+    // The place stays for the next layout.
+    assert_eq!(inputs.caps.carrier.place, Some(moved));
+}

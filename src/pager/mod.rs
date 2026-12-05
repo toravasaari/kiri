@@ -90,6 +90,12 @@ pub trait Terminal: Write {
     /// The bytes of the keys pressed, waiting at most `timeout` for the
     /// first; empty when none came.
     fn read(&mut self, timeout: Duration) -> io::Result<Vec<u8>>;
+    /// Whether tmux told, since the last time it was asked, that the pane
+    /// may have moved or lost its pictures; only a screen behind tmux with
+    /// hooks set tells.
+    fn moved(&mut self) -> bool {
+        false
+    }
     /// The time now.
     fn now(&self) -> Instant {
         Instant::now()
@@ -910,6 +916,7 @@ fn carry(
         }
         Effect::PollWindow => {
             let window = terminal.size();
+            let moved = terminal.moved();
             let resized = (window != size).then(|| Resized {
                 known: window.is_some(),
                 tells_cells: window.is_some_and(|window| window.cell_pixels().is_some()),
@@ -918,6 +925,9 @@ fn carry(
                 source.window = Some(window);
             }
             let bands = writer.has_bands();
+            if moved && resized.is_none() {
+                return Ok(Some(Msg::Moved));
+            }
             return Ok(Some(Msg::Window { resized, bands }));
         }
         Effect::Draw(frame, at) => {

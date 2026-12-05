@@ -149,6 +149,10 @@ pub(crate) enum Msg {
         resized: Option<Resized>,
         bands: bool,
     },
+    /// tmux told that the pane may have moved or lost its pictures, as a
+    /// hook of kiri's runs `kill -USR1`: [`Effect::PollWindow`] found it
+    /// with the window's size unchanged. Handled as Ctrl+L is.
+    Moved,
     /// What reading the document again came to, which [`Effect::Reload`]
     /// asked for, at `now`.
     Reloaded(Reply, Instant),
@@ -333,6 +337,7 @@ pub(crate) fn step(pager: &mut Pager, msg: Msg) -> Vec<Effect> {
             effects
         }
         Msg::Window { resized, bands } => window(pager, resized, bands),
+        Msg::Moved => moved(pager),
         Msg::Reloaded(reply, now) => reloaded(pager, reply, now),
         Msg::Settings(checked) => settings_checked(pager, checked),
     }
@@ -670,6 +675,16 @@ fn window(pager: &mut Pager, resized: Option<Resized>, bands: bool) -> Vec<Effec
     }
     effects.push(Effect::Read);
     effects
+}
+
+/// The pane may have moved, or tmux redrew it and its pictures are gone: as
+/// Ctrl+L brings them back, they are lost, and the place is asked once, with
+/// the layout of the same lines made for it.
+fn moved(pager: &mut Pager) -> Vec<Effect> {
+    let mut effects = vec![Effect::Lose];
+    pager.state.place |= pager.run.wants_place();
+    effects.extend(animate(pager, pager.now));
+    finish(pager, effects)
 }
 
 /// The document was read again, or could not be, at `now`.

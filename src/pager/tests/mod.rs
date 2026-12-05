@@ -145,6 +145,11 @@ struct Fake {
     flushed: Option<Box<dyn FnMut()>>,
     /// What each frame showed, as the scene meant it.
     seen: Vec<Seen>,
+    /// The reads, counting from 0, after which tmux's hook signals; each is
+    /// told once by [`Terminal::moved`].
+    moves: VecDeque<usize>,
+    /// Set when a signal was told, for a test to answer as tmux would.
+    signalled: std::rc::Rc<std::cell::Cell<bool>>,
 }
 
 impl Fake {
@@ -161,7 +166,15 @@ impl Fake {
             hook: None,
             flushed: None,
             seen: Vec::new(),
+            moves: VecDeque::new(),
+            signalled: Default::default(),
         }
+    }
+
+    /// As `self`, with tmux's hook signalling after the reads `reads`.
+    fn signalling_after(mut self, reads: &[usize]) -> Self {
+        self.moves = reads.iter().copied().collect();
+        self
     }
 
     /// The screen each frame showed, as the scene meant it: text, with an
@@ -351,6 +364,16 @@ impl Terminal for Fake {
             _ => timeout,
         };
         Ok(keys)
+    }
+
+    fn moved(&mut self) -> bool {
+        let read = self.waits.len().saturating_sub(1);
+        let told = self.moves.front() == Some(&read);
+        if told {
+            self.moves.pop_front();
+            self.signalled.set(true);
+        }
+        told
     }
 
     fn now(&self) -> Instant {
