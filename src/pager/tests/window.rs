@@ -220,3 +220,52 @@ fn a_place_found_by_ctrl_l_is_not_replaced_by_the_one_before_it() {
     assert_eq!(calls.get(), 3);
     assert_eq!(inputs.caps.carrier.place, Some(b));
 }
+
+#[test]
+fn after_a_swap_the_tiles_of_a_picture_go_to_the_new_column() {
+    use crate::typeset::caps::Carrier;
+    let (before, moved) = (
+        PanePlace { row: 1, column: 1 },
+        PanePlace { row: 1, column: 42 },
+    );
+    let (_, mut inputs) = pictured([255, 0, 0, 255]);
+    let text: String = (1..40).map(|n| format!("Line {n}\n\n")).collect();
+    let document =
+        crate::typeset::parse::parse(&format!("Above\n\n![a square](square.png)\n\n{text}"));
+    inputs.caps = Capabilities {
+        carrier: Carrier {
+            place: Some(before),
+            ..Carrier::tmux()
+        },
+        cell_pixels: Some((10, 20)),
+        ..Capabilities::sixel(40)
+    };
+    // The pane swaps with one of its size: no resize, no focus event, and the
+    // key only scrolls. tmux says `before` for the first frame and
+    // `moved` after.
+    let told = [Some(before), Some(moved)];
+    let calls = std::cell::Cell::new(0);
+    let options = Options {
+        place: Some(Box::new(|| {
+            calls.set(calls.get() + 1);
+            told[(calls.get() - 1).min(told.len() - 1)]
+        })),
+        ..Options::new(SearchCase::Smart)
+    };
+    let mut terminal = Fake::new(40, 10, &[b"j"]);
+    run_document(&document, &mut inputs, options, &mut terminal);
+    let frames = terminal.frames();
+    // A tile is written in a passthrough after a move to its cell.
+    let column = |frame: &str| -> u16 {
+        let at = frame
+            .find("\x1bPtmux;\x1b\x1b[")
+            .unwrap_or_else(|| panic!("a tile: {frame:?}"));
+        let rest = &frame[at + "\x1bPtmux;\x1b\x1b[".len()..];
+        let place = &rest[..rest.find('H').unwrap()];
+        place.split(';').nth(1).unwrap().parse().unwrap()
+    };
+    // The picture's own column in the pane is the same: the tile moves by the
+    // pane's.
+    let (first, last) = (column(&frames[0]), column(frames.last().unwrap()));
+    assert_eq!(last - first, 41, "{frames:?}");
+}
