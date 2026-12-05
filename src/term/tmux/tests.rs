@@ -427,3 +427,15 @@ fn the_guard_names_the_process_as_ps_does_and_a_name_that_breaks_quoting_sets_no
         );
     }
 }
+
+#[test]
+fn the_name_ps_gives_is_the_test_binarys_own() {
+    let name = own_name(std::process::id()).expect("ps names this process");
+    let exe = std::env::current_exe().unwrap();
+    let file = exe.file_name().unwrap().to_str().unwrap();
+    // Linux cuts the name to 15 bytes; macOS gives the path.
+    assert!(
+        !name.is_empty() && (file.starts_with(&name) || exe.to_str() == Some(&name)),
+        "{name:?} is not the name of {exe:?}"
+    );
+}

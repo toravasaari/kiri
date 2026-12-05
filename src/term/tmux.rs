@@ -178,19 +178,24 @@ pub struct Hooks {
     index: u32,
 }
 
+/// The name `ps` gives the process `pid`: the command's name on Linux, its
+/// path on macOS.
+fn own_name(pid: u32) -> Option<String> {
+    let out = Command::new("ps")
+        .args(["-p", &pid.to_string(), "-o", "comm="])
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .ok()
+        .filter(|out| out.status.success())?;
+    Some(String::from_utf8(out.stdout).ok()?.trim().to_owned())
+}
+
 impl Hooks {
     /// Sets the hooks for this process, running the `tmux` on `PATH`.
     pub fn for_this_process(env: &Environment) -> Option<Self> {
         let pid = std::process::id();
-        let comm = (Command::new("ps"))
-            .args(["-p", &pid.to_string(), "-o", "comm="])
-            .stdin(Stdio::null())
-            .stderr(Stdio::null())
-            .output()
-            .ok()
-            .filter(|out| out.status.success())
-            .and_then(|out| String::from_utf8(out.stdout).ok())?;
-        Self::set(env, pid, comm.trim(), Box::new(run))
+        Self::set(env, pid, &own_name(pid)?, Box::new(run))
     }
 
     /// Sets the hooks for the process `pid`, in the pane `TMUX_PANE`; `None`
