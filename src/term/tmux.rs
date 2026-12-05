@@ -6,7 +6,8 @@
 //! `run` runs `tmux`, `in_tmux` tells whether kiri runs inside it, and
 //! `run_id` reads the process id, the clock and the OS's random seed.
 //! `prepare` reads the environment, asks tmux about the pane and turns its
-//! answer into a `Pane`; `place` asks for the pane's place alone.
+//! answer into a `Pane`; `place` asks for the pane's place alone. `Hooks`
+//! are the tmux hooks that signal kiri when the pane may have moved.
 
 use std::process::{Command, Stdio};
 
@@ -139,5 +140,79 @@ pub fn prepare(env: &Environment, run: Run) -> Pane {
         place,
     }
 }
+/// The first index of the array hooks kiri sets, so that a user's own hooks
+/// at low indexes stay, and the pane's number is added to it, so that two
+/// kiri in one window set hooks of their own.
+const HOOK_BASE: u32 = 9000;
+
+/// A way to run `tmux` that the hooks keep to take themselves away.
+pub type RunBox = Box<dyn Fn(&[&str]) -> Option<String>>;
+
+/// The hooks that tell a kiri behind tmux with sixel, by `SIGUSR1`, that its
+/// pane may have moved or that its pictures were erased: `pane-mode-changed`
+/// on the pane when it is back to no mode (copy mode and choose-tree erase
+/// the pictures), and `window-layout-changed` and `window-pane-changed` on
+/// its window (a swap, a move, a join, a break and a rotation). They are
+/// array elements of their own, taken away again when this is dropped.
+///
+/// A hook runs `kill -USR1` only for a process named `kiri`, so that one
+/// left behind by a kiri that was killed does not signal another process
+/// that got its id.
+pub struct Hooks {
+    run: RunBox,
+    pane: String,
+    index: u32,
+}
+
+impl Hooks {
+    /// Sets the hooks for the process `pid`, in the pane `TMUX_PANE`; `None`
+    /// without one, as in a popup, or when tmux refuses them.
+    pub fn set(env: &Environment, pid: u32, run: RunBox) -> Option<Self> {
+        let pane = env.tmux_pane.as_deref()?.to_str()?.to_owned();
+        let number: u32 = pane.strip_prefix('%')?.parse().ok()?;
+        let hooks = Self {
+            run,
+            pane,
+            index: HOOK_BASE.checked_add(number)?,
+        };
+        let signal =
+            format!("run-shell -b \"ps -p {pid} -o comm= | grep -q 'kiri$' && kill -USR1 {pid}\"");
+        let idle = format!("if-shell -F \"#{{==:#{{pane_mode}},}}\" '{signal}'");
+        let name = |hook: &str| format!("{hook}[{}]", hooks.index);
+        let (mode, layout, changed) = (
+            name("pane-mode-changed"),
+            name("window-layout-changed"),
+            name("window-pane-changed"),
+        );
+        let pane = hooks.pane.as_str();
+        let set = |flag, hook, command| ["set-hook", flag, "-t", pane, hook, command];
+        let args = [
+            set("-p", mode.as_str(), idle.as_str()),
+            set("-w", layout.as_str(), signal.as_str()),
+            set("-w", changed.as_str(), signal.as_str()),
+        ]
+        .join(&";");
+        // Dropped when tmux refuses any, which takes back what was set.
+        (hooks.run)(&args).map(|_| hooks)
+    }
+}
+
+impl Drop for Hooks {
+    fn drop(&mut self) {
+        let name = |hook: &str| format!("{hook}[{}]", self.index);
+        let (mode, layout, changed) = (
+            name("pane-mode-changed"),
+            name("window-layout-changed"),
+            name("window-pane-changed"),
+        );
+        let pane = self.pane.as_str();
+        // One call each: a failing one, such as for a pane that has gone,
+        // would end the rest of a list.
+        for (flag, hook) in [("-pu", mode), ("-wu", layout), ("-wu", changed)] {
+            (self.run)(&["set-hook", flag, "-t", pane, &hook]);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests;

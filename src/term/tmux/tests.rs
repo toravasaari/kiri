@@ -268,3 +268,87 @@ fn the_place_can_be_asked_again_alone() {
     // tmux that fails tells no place.
     assert_eq!(place(&pane_three(), &|_| None), None);
 }
+
+/// The calls a fake tmux gets while hooks are set for process 42 and then
+/// dropped, and whether they were set, when tmux answers each call with
+/// `answer`.
+fn hooked(env: &Environment, answer: bool) -> (Vec<Vec<String>>, bool) {
+    let calls = std::rc::Rc::new(RefCell::new(Vec::new()));
+    let seen = std::rc::Rc::clone(&calls);
+    let run: RunBox = Box::new(move |args| {
+        seen.borrow_mut()
+            .push(args.iter().map(|arg| arg.to_string()).collect::<Vec<_>>());
+        answer.then(String::new)
+    });
+    let set = Hooks::set(env, 42, run).is_some();
+    let calls = calls.borrow().clone();
+    (calls, set)
+}
+
+#[test]
+fn hooks_signal_the_process_from_the_pane_and_its_window_and_go_with_it() {
+    let (calls, set) = hooked(&pane_three(), true);
+    assert!(set);
+    let signal = "run-shell -b \"ps -p 42 -o comm= | grep -q 'kiri$' && kill -USR1 42\"";
+    let idle = format!("if-shell -F \"#{{==:#{{pane_mode}},}}\" '{signal}'");
+    let expected: Vec<String> = [
+        [
+            "set-hook",
+            "-p",
+            "-t",
+            "%3",
+            "pane-mode-changed[9003]",
+            &idle,
+        ],
+        [
+            "set-hook",
+            "-w",
+            "-t",
+            "%3",
+            "window-layout-changed[9003]",
+            signal,
+        ],
+        [
+            "set-hook",
+            "-w",
+            "-t",
+            "%3",
+            "window-pane-changed[9003]",
+            signal,
+        ],
+    ]
+    .join(&";")
+    .iter()
+    .map(|arg| arg.to_string())
+    .collect();
+    assert_eq!(calls[0], expected);
+    // Taken away one by one when dropped.
+    assert_eq!(
+        calls[1..],
+        [
+            vec!["set-hook", "-pu", "-t", "%3", "pane-mode-changed[9003]"],
+            vec!["set-hook", "-wu", "-t", "%3", "window-layout-changed[9003]"],
+            vec!["set-hook", "-wu", "-t", "%3", "window-pane-changed[9003]"],
+        ]
+    );
+}
+
+#[test]
+fn two_panes_hook_apart_and_a_popup_or_a_refusal_sets_none() {
+    let other = Environment {
+        tmux_pane: Some("%12".into()),
+        ..pane_three()
+    };
+    let (calls, _) = hooked(&other, true);
+    assert!(calls[0].iter().any(|arg| arg == "pane-mode-changed[9012]"));
+    // A popup has no pane: nothing is run.
+    let popup = Environment {
+        tmux_pane: None,
+        ..pane_three()
+    };
+    assert_eq!(hooked(&popup, true), (Vec::new(), false));
+    // tmux refuses: nothing stays set, and what might have been is taken away.
+    let (calls, set) = hooked(&pane_three(), false);
+    assert!(!set);
+    assert_eq!(calls.len(), 4);
+}
