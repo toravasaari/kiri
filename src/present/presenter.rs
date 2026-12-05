@@ -299,7 +299,7 @@ impl Presenter {
         let places = places(&flat, scene.window);
         // Tiles placed behind tmux stay where the pane was: a pane that
         // moved is drawn whole.
-        let place = writer.carrier().place;
+        let place = writer.place();
         let full = previous.as_ref().is_none_or(|shown| {
             shown.window != scene.window
                 || shown.canvas != canvas

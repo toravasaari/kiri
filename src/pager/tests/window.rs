@@ -112,10 +112,12 @@ fn the_panes_place_asked_again_goes_into_the_carrier_the_next_layout_runs_by() {
         PanePlace { row: 2, column: 1 },
         PanePlace { row: 5, column: 3 },
     );
-    // Ctrl+L, and the focus coming back, as the window changing, ask again.
+    // Ctrl+L, and the focus coming back, as the window changing, ask again;
+    // so does each frame: the first one, then the layout after the key asks
+    // once itself and once more before its frame.
     for keys in [&[&b"\x0c"[..]][..], &[&b"\x1b[I"[..]][..]] {
         let (place, calls) = place_after(keys, Some(before), Some(moved));
-        assert_eq!((place, calls), (Some(moved), 1), "{keys:?}");
+        assert_eq!((place, calls), (Some(moved), 3), "{keys:?}");
     }
 }
 
@@ -123,8 +125,67 @@ fn the_panes_place_asked_again_goes_into_the_carrier_the_next_layout_runs_by() {
 fn a_failed_ask_keeps_the_last_place_and_without_one_nothing_is_asked() {
     let before = PanePlace { row: 2, column: 1 };
     let (place, calls) = place_after(&[b"\x0c"], Some(before), None);
-    assert_eq!((place, calls), (Some(before), 1));
+    assert_eq!((place, calls), (Some(before), 3));
     // The first ask failed: no place, and one found later is not used.
     let (place, calls) = place_after(&[b"\x0c"], None, Some(before));
     assert_eq!((place, calls), (None, 0));
+}
+
+/// The frames drawn on a terminal behind tmux whose pane was at `before`,
+/// when the keys are pressed and tmux answers `told`, one answer an ask and
+/// the last one after them; and how many times it was asked.
+fn frames_behind_tmux(
+    keys: &[&[u8]],
+    before: PanePlace,
+    told: &[Option<PanePlace>],
+    caps: Capabilities,
+) -> (Vec<String>, usize) {
+    let calls = std::cell::Cell::new(0);
+    let mut inputs = Inputs::new(Capabilities {
+        carrier: crate::typeset::caps::Carrier {
+            place: Some(before),
+            ..crate::typeset::caps::Carrier::none()
+        },
+        ..caps
+    });
+    let options = Options {
+        place: Some(Box::new(|| {
+            calls.set(calls.get() + 1);
+            told[(calls.get() - 1).min(told.len() - 1)]
+        })),
+        ..Options::new(SearchCase::Smart)
+    };
+    let mut terminal = Fake::new(40, 10, keys);
+    run_document(&numbers(40), &mut inputs, options, &mut terminal);
+    (terminal.frames(), calls.get())
+}
+
+#[test]
+fn a_pane_swapped_without_a_resize_is_drawn_whole_at_its_new_place() {
+    let (before, moved) = (
+        PanePlace { row: 1, column: 1 },
+        PanePlace { row: 1, column: 42 },
+    );
+    // No resize, no focus: only a key that scrolls. The place is asked
+    // before each frame, the first one included.
+    let told = [Some(before), Some(moved)];
+    let (frames, calls) = frames_behind_tmux(&[b" "], before, &told, Capabilities::sixel(40));
+    assert_eq!(frames.len(), 2, "{frames:?}");
+    assert_eq!(calls, 2);
+    assert!(frames[1].contains("\x1b[2J"), "{:?}", frames[1]);
+    // A frame at the same place is not drawn whole again.
+    let told = [Some(before)];
+    let (frames, _) = frames_behind_tmux(&[b" "], before, &told, Capabilities::sixel(40));
+    assert!(!frames[1].contains("\x1b[2J"), "{:?}", frames[1]);
+}
+
+#[test]
+fn a_failed_ask_before_a_frame_keeps_the_place_and_kitty_asks_nothing() {
+    let before = PanePlace { row: 1, column: 1 };
+    let (frames, calls) = frames_behind_tmux(&[b" "], before, &[None], Capabilities::sixel(40));
+    assert_eq!(calls, 2);
+    assert!(!frames[1].contains("\x1b[2J"), "{:?}", frames[1]);
+    // kitty's pictures follow their cells: nothing is asked.
+    let (_, calls) = frames_behind_tmux(&[b" "], before, &[Some(before)], Capabilities::kitty(40));
+    assert_eq!(calls, 0);
 }

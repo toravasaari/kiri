@@ -1011,8 +1011,9 @@ own with a move to its cell: the pane's place, the row and the column added
 up (`present/presenter/placed.rs`, `present::tmux::place_sixel`). tmux 3.7
 and later redraw each row an update touched, whole, so a row's tiles go
 again whenever any of it is written; the bars on those rows are written
-again after them. The pager asks tmux for the place again on a resize, on
-focus-in and on Ctrl+L, and draws the frame whole when the pane moved; the
+again after them. The pager asks tmux for the place before each frame, about
+2 ms, as a pane swapped with one of its size (`prefix {`, `rotate-window`)
+gets no event, and draws the frame whole when the pane moved; the
 terminal does not scroll the screen there. Print mode has no frame to place
 tiles in, so a run that surely prints draws no sixel behind tmux and shows
 alt text (`plan::for_printing`). The route reads the same predicate

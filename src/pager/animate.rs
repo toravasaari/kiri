@@ -203,6 +203,15 @@ pub(super) fn draw(
     source: &mut super::Origin<'_, '_>,
     out: &mut impl Terminal,
 ) -> io::Result<()> {
+    // A pane swapped with one of its size gets no word of it, so the place
+    // is asked before each frame, where it matters.
+    if pager.run.wants_place() {
+        let found = source.place.as_ref().and_then(|ask| ask());
+        if let Some(place) = found.or(source.told) {
+            writer.set_place(place);
+            source.told = Some(place);
+        }
+    }
     let now = pager.now();
     writer.show_marks(pager.state.document().animation.marks(now));
     writer.show_frames(pager.state.document().animation.frames(now));

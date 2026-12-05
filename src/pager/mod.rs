@@ -399,6 +399,7 @@ impl<T: Terminal> Driver<'_, '_, '_, T> {
         if let Some(new) = self.tools.source.window.take() {
             self.size = new;
         }
+        self.tools.keep_place();
         self.views.left_at(sheet, shown);
         self.turn(closed.turn);
         Ok(true)
@@ -716,13 +717,25 @@ struct Origin<'r, 'l> {
     /// What resolves the settings again, when they are watched.
     settings: Option<SettingsCheck<'r>>,
     /// What asks tmux for the pane's place again.
-    place: Option<PaneAsk<'r>>,
+    pub(super) place: Option<PaneAsk<'r>>,
+    /// The place that was told before a frame, which the carrier of the next
+    /// layout takes.
+    pub(super) told: Option<PanePlace>,
     /// Those jobs, in the order of the documents: the images that are
     /// loading or held, and no others.
     planned: Vec<Job>,
     /// The view, whether reading mode was on and the cells when `planned`
     /// was made; `None` before.
     planned_for: Option<(ViewId, bool, (u16, u16))>,
+}
+
+impl<T> Tools<'_, '_, '_, T> {
+    /// The next layout is made for the place of the pane that was told last.
+    fn keep_place(&mut self) {
+        if let Some(place) = self.source.told {
+            self.inputs.caps.carrier.place = Some(place);
+        }
+    }
 }
 
 impl Origin<'_, '_> {

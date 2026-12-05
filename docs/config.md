@@ -506,8 +506,9 @@ text sizing, and an image that loads in the background has no moving
 band below it; the status line still says `[rendering: 1/3]`.
 
 Sixel, for xterm, foot and other sixel terminals, is drawn through tmux too,
-in the pager: kiri asks tmux where its pane is on the screen and writes each
-picture in a passthrough at its cell there, after the frame's text. So the
+in the pager: kiri asks tmux where its pane is on the screen before each
+frame, so a pane moved by `swap-pane` or `rotate-window` is found, and
+writes each picture in a passthrough at its cell there, after the frame's text. So the
 pager opens for every document behind tmux with sixel, and `-P` prints with
 the pictures' alt text. In a popup, which has no place of its own, and when
 tmux does not tell the place, the pictures stay alt text. tmux erases a

@@ -566,6 +566,7 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
                     planner,
                     settings,
                     place,
+                    told: None,
                     planned: Vec::new(),
                     planned_for: None,
                 },
