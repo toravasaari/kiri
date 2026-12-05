@@ -165,6 +165,11 @@ pub struct Hooks {
 }
 
 impl Hooks {
+    /// Sets the hooks for this process, running the `tmux` on `PATH`.
+    pub fn for_this_process(env: &Environment) -> Option<Self> {
+        Self::set(env, std::process::id(), Box::new(run))
+    }
+
     /// Sets the hooks for the process `pid`, in the pane `TMUX_PANE`; `None`
     /// without one, as in a popup, or when tmux refuses them.
     pub fn set(env: &Environment, pid: u32, run: RunBox) -> Option<Self> {
