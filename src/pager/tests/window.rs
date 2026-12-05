@@ -159,6 +159,16 @@ fn a_pane_swapped_without_a_resize_is_drawn_whole_at_its_new_place() {
 }
 
 #[test]
+fn a_signal_at_an_unchanged_place_draws_whole_as_leaving_copy_mode_needs() {
+    // tmux erases the pictures when copy mode ends, and the pane stays where
+    // it was.
+    let at = PanePlace { row: 1, column: 1 };
+    let (frames, calls) = frames_after_a_signal(&numbers(40), at, at, Capabilities::sixel(40));
+    assert_eq!(calls, 1);
+    assert!(frames[1].contains("\x1b[2J"), "{frames:?}");
+}
+
+#[test]
 fn kitty_asks_nothing_after_a_signal() {
     let before = PanePlace { row: 1, column: 1 };
     let (_, calls) = frames_after_a_signal(&numbers(40), before, before, Capabilities::kitty(40));
@@ -212,7 +222,7 @@ fn after_a_swap_the_tiles_of_a_picture_go_to_the_new_column() {
 }
 
 #[test]
-fn a_signal_from_tmux_asks_the_place_once_and_puts_the_tiles_there() {
+fn a_signal_from_tmux_asks_the_place_once_and_keeps_it_for_the_next_layout() {
     use crate::typeset::caps::Carrier;
     let (before, moved) = (
         PanePlace { row: 1, column: 1 },

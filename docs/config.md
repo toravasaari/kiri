@@ -532,8 +532,8 @@ the pictures' alt text. In a popup, which has no place of its own, and when
 tmux does not tell the place, the pictures stay alt text. tmux erases a
 sixel picture when it redraws the pane for `refresh-client` (and, in tmux
 3.8, `display-message` and `set-option`), and when `status-position`
-changes; no hook tells kiri, and Ctrl+L brings the pictures back. A resize and a window switch (with focus
-events on) redraw by themselves. With `--passthrough
+changes; no hook tells kiri, and Ctrl+L brings the pictures back. A resize
+and a window switch (with focus events on) redraw by themselves. With `--passthrough
 none`, kiri does not wrap anything. With a tmux built with sixel support kiri
 still wraps, and accepts tmux's own sixel answer; that case is unmeasured on
 a tmux built with sixel.

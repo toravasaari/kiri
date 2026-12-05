@@ -155,9 +155,9 @@ pub type RunBox = Box<dyn Fn(&[&str]) -> Option<String>>;
 /// its window (a swap, a move, a join, a break and a rotation). They are
 /// array elements of their own, taken away again when this is dropped.
 ///
-/// A hook runs `kill -USR1` only for a process whose name has `kiri` in it, so that one
-/// left behind by a kiri that was killed does not signal another process
-/// that got its id.
+/// A hook runs `kill -USR1` only for a process whose name has `kiri` in it,
+/// so that one left behind by a kiri that was killed does not signal another
+/// process that got its id.
 pub struct Hooks {
     run: RunBox,
     pane: String,
