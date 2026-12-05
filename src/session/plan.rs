@@ -190,7 +190,8 @@ pub fn for_follow(paging: Paging, follow: Follow, reloadable: bool) -> Paging {
 /// `always`; `never` still prints. With no `keys` to read, the pager could
 /// not open and printed rows would be blank cells: `images = auto` then
 /// prints with alt text (`never`), where `--images` and `images = true` keep
-/// the pager and its blank cells, as `always` does.
+/// the pager and its blank cells, as `always` does. With `images = off`
+/// there is no picture to place and `paging` is left as it is.
 pub fn for_placed_sixel(
     paging: Paging,
     route: Route,
@@ -207,7 +208,9 @@ pub fn for_placed_sixel(
         {
             Paging::Never
         }
-        Paging::Auto if route != Route::Stdin && caps.sixel_through_carrier() => Paging::Always,
+        Paging::Auto if route != Route::Stdin && caps.sixel_through_carrier() && images.shown() => {
+            Paging::Always
+        }
         _ => paging,
     }
 }

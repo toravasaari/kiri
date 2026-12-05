@@ -478,11 +478,16 @@ fn auto_prints_behind_tmux_with_sixel_when_keys_cannot_be_read_and_images_are_au
         // and `-p` is the reader's word for the pager.
         for (paging, images) in [
             (Paging::Auto, ImageMode::On),
-            (Paging::Auto, ImageMode::Off),
             (Paging::Always, ImageMode::Auto),
         ] {
             let chosen = for_placed_sixel(paging, route, &placed, images, false);
             assert_eq!(chosen, Paging::Always, "{route:?} {paging:?} {images:?}");
+        }
+        // `--no-images` has no picture to place: it pages as on master,
+        // with or without keys.
+        for keys in [true, false] {
+            let chosen = for_placed_sixel(Paging::Auto, route, &placed, ImageMode::Off, keys);
+            assert_eq!(chosen, Paging::Auto, "{route:?} {keys}");
         }
     }
     // Standard input keeps its rule either way.
