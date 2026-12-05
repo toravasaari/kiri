@@ -206,7 +206,7 @@ say so. It still asks for the size of a cell and for the limits of sixel,
 and without a size for a cell images stay alt text. `auto` draws sixel in a
 terminal whose device attributes list it, such as xterm started with
 `-ti vt340`, unless the terminal has kitty's Unicode placeholders; behind
-tmux it does too, as [Passthrough](#passthrough) says, and `--mode sixel`
+tmux it does too, as [tmux](tmux.md) says, and `--mode sixel`
 finds tmux as `auto` does.
 
 ## Width
@@ -362,9 +362,9 @@ the size its header gives, so the pager may open for a list of broken
 images, although the error messages that stand in for them would fit the
 window. A broken SVG has no header size, and is shown as an error.
 
-Behind tmux, where sixel is drawn (see [Passthrough](#passthrough)), `auto`
-pages every document but standard input, however short, as printed rows have nowhere to put
-the pictures: `-P` and `--paging never` still print, with the pictures'
+Behind tmux, where sixel is drawn (see [tmux](tmux.md)), `auto` pages
+every document but standard input, however short, as printed rows have
+nowhere to put the pictures: `-P` and `--paging never` still print, with the pictures'
 alt text and without reading mode. With `--no-images` there is no picture to
 place, and `auto` pages as it does elsewhere.
 
@@ -512,47 +512,9 @@ when `TMUX` is set and not empty, and turns on the pane's
 `allow-passthrough` when it is `off`, as `kitten icat` does; a pane
 with `on` or `all` is left as it is. With `tmux`, kiri wraps them
 always and runs no tmux command, and with `none` it never wraps them.
-Headings stay one row high inside tmux, as tmux cannot pass kitty's
-text sizing, and an image that loads in the background has no moving
-band below it; the status line still says `[rendering: 1/3]`.
-
-Sixel, for xterm, foot and other sixel terminals, is drawn through tmux too,
-in the pager: kiri asks tmux where its pane is on the screen, and writes
-each picture in a passthrough at its cell there, after the frame's text. To
-hear when the pane moves, kiri sets tmux hooks on its pane and window while
-the pager is open (`pane-mode-changed`, `window-layout-changed` and
-`window-pane-changed`, each at an array index of its own, so that several
-kiri in one window and your own hooks stay) and takes them away when it
-quits. A hook sends kiri `SIGUSR1`, and kiri then draws the page whole at the
-pane's place, as Ctrl+L does. The window hooks stay on the window kiri
-started in, and are taken away from it. So a pane moved by `swap-pane` or
-`rotate-window`, and copy mode or choose-tree when they end, need no key. A
-pane that `move-pane`, `join-pane` or `break-pane` takes to another window is
-heard by the old window's hook or by the resize that the move makes, but
-not by hooks of the new window: a swap or rotation there needs Ctrl+L. The
-pager opens for every document behind tmux with sixel, and `-P` prints with
-the pictures' alt text. In a popup, which has no place of its own, and when
-tmux does not tell the place, the pictures stay alt text. tmux erases a
-sixel picture when it redraws the pane for `refresh-client` (and, in tmux
-3.8, `display-message` and `set-option`), and when `status-position`
-changes; no hook tells kiri, and Ctrl+L brings the pictures back. A resize
-and a window switch (with focus events on) redraw by themselves. With `--passthrough
-none`, kiri does not wrap anything. With a tmux built with sixel support kiri
-still wraps, and accepts tmux's own sixel answer; that case is unmeasured on
-a tmux built with sixel.
-
-tmux passes images only while kiri's pane is shown, so the pager sends
-the images it drew meanwhile again when the pane is shown again. tmux
-tells it so only with
-`set -g focus-events on` in tmux.conf, which kiri does not change, as
-it is an option for every pane; without it, Ctrl+L sends them again.
-tmux also drops output when kitty cannot keep up with it, so after
-printing a document, and in the pager after drawing images, kiri asks
-kitty whether it holds them and sends again those it does not. When
-kitty does not answer a printed document's check, as when the pane is
-not shown, kiri waits half a second and goes on, and it asks no more
-for the other files it prints, so that `kiri *.md` does not wait for
-each of them.
+Everything else that is particular to tmux (the pictures behind it, the
+hooks that tell kiri the pane moved, zoom, what Ctrl+L still mends and
+what was measured) is on [its own page](tmux.md).
 
 ## Mouse
 

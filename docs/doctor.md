@@ -161,7 +161,7 @@ Each answer, what it looks like and what kiri takes from it:
 
 ## When something looks wrong
 
-**Images show their alt text.** Read the **Graphics** row. With `sixel`, the terminal has sixel, which kiri does not draw without the size of a cell, nor behind tmux where tmux did not tell where the pane is, as in a popup. Behind tmux, sixel pictures that went after `refresh-client` (and in tmux 3.8 `display-message` or `set-option`) come back with Ctrl+L; a resize and a window switch with focus events redraw by themselves. With `no`,
+**Images show their alt text.** Read the **Graphics** row. With `sixel`, the terminal has sixel, which kiri does not draw without the size of a cell, nor behind tmux where tmux did not tell where the pane is, as in a popup. Behind tmux, pictures that went after something kiri is not told of come back with Ctrl+L; [tmux](tmux.md) lists what. With `no`,
 look for `\e_G` in the probe answers: without it, the terminal did not
 answer the graphics query. Inside screen, the questions may not reach the
 terminal at all; inside tmux, they reach it only when kiri wraps them and
