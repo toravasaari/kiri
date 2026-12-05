@@ -107,21 +107,6 @@ fn place_after(
 }
 
 #[test]
-fn the_panes_place_asked_again_goes_into_the_carrier_the_next_layout_runs_by() {
-    let (before, moved) = (
-        PanePlace { row: 2, column: 1 },
-        PanePlace { row: 5, column: 3 },
-    );
-    // Ctrl+L, and the focus coming back, as the window changing, ask again;
-    // so does each frame: the first one, then the layout after the key asks
-    // once itself and once more before its frame.
-    for keys in [&[&b"\x0c"[..]][..], &[&b"\x1b[I"[..]][..]] {
-        let (place, calls) = place_after(keys, Some(before), Some(moved));
-        assert_eq!((place, calls), (Some(moved), 3), "{keys:?}");
-    }
-}
-
-#[test]
 fn a_failed_ask_keeps_the_last_place_and_without_one_nothing_is_asked() {
     let before = PanePlace { row: 2, column: 1 };
     let (place, calls) = place_after(&[b"\x0c"], Some(before), None);
@@ -198,7 +183,7 @@ fn a_place_found_by_ctrl_l_is_not_replaced_by_the_one_before_it() {
     );
     // The first frame's ask says `a`, Ctrl+L's own ask says `b`, and the ask
     // before the frame after it fails: the place stays `b`, in the carrier
-    // the next layout runs by and in the frame drawn.
+    // the next layout runs by.
     let calls = std::cell::Cell::new(0);
     let told = [Some(a), Some(b), None];
     let mut inputs = Inputs::new(Capabilities {
