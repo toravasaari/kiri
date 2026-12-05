@@ -545,11 +545,14 @@ impl<T: Terminal> Tools<'_, '_, '_, T> {
                 self.terminal.flush()?;
             }
             // The place is kept when tmux does not tell: only a run that has
-            // one asks, and it has none to lose at run time. The next layout
-            // takes the carrier, and so the run's copy of it, from here.
+            // one asks, and it has none to lose at run time. What was told
+            // last is `told`, which the end of the round puts in the carrier
+            // the next layout takes (`Tools::keep_place`), so it is set here
+            // too, or the place of the frame before would come back.
             Effect::AskPlace => {
                 let found = self.source.place.as_ref().and_then(|ask| ask());
                 inputs.caps.carrier.place = found.or(inputs.caps.carrier.place);
+                self.source.told = found.or(self.source.told);
             }
             // Laid out again with wide blocks the other way, in reading
             // mode as it is and as `M` would turn it on.

@@ -189,3 +189,34 @@ fn a_failed_ask_before_a_frame_keeps_the_place_and_kitty_asks_nothing() {
     let (_, calls) = frames_behind_tmux(&[b" "], before, &[Some(before)], Capabilities::kitty(40));
     assert_eq!(calls, 0);
 }
+
+#[test]
+fn a_place_found_by_ctrl_l_is_not_replaced_by_the_one_before_it() {
+    let (a, b) = (
+        PanePlace { row: 1, column: 1 },
+        PanePlace { row: 1, column: 42 },
+    );
+    // The first frame's ask says `a`, Ctrl+L's own ask says `b`, and the ask
+    // before the frame after it fails: the place stays `b`, in the carrier
+    // the next layout runs by and in the frame drawn.
+    let calls = std::cell::Cell::new(0);
+    let told = [Some(a), Some(b), None];
+    let mut inputs = Inputs::new(Capabilities {
+        carrier: crate::typeset::caps::Carrier {
+            place: Some(a),
+            ..crate::typeset::caps::Carrier::none()
+        },
+        ..Capabilities::sixel(40)
+    });
+    let options = Options {
+        place: Some(Box::new(|| {
+            calls.set(calls.get() + 1);
+            told[(calls.get() - 1).min(told.len() - 1)]
+        })),
+        ..Options::new(SearchCase::Smart)
+    };
+    let mut terminal = Fake::new(40, 10, &[b"\x0c"]);
+    run_document(&numbers(40), &mut inputs, options, &mut terminal);
+    assert_eq!(calls.get(), 3);
+    assert_eq!(inputs.caps.carrier.place, Some(b));
+}
