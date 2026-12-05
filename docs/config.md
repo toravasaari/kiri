@@ -517,15 +517,22 @@ text sizing, and an image that loads in the background has no moving
 band below it; the status line still says `[rendering: 1/3]`.
 
 Sixel, for xterm, foot and other sixel terminals, is drawn through tmux too,
-in the pager: kiri asks tmux where its pane is on the screen before each
-frame, so a pane moved by `swap-pane` or `rotate-window` is found, and
-writes each picture in a passthrough at its cell there, after the frame's text. So the
+in the pager: kiri asks tmux where its pane is on the screen, and writes
+each picture in a passthrough at its cell there, after the frame's text. To
+hear when the pane moves, kiri sets tmux hooks on its pane and window while
+the pager is open (`pane-mode-changed`, `window-layout-changed` and
+`window-pane-changed`, each at an array index of its own, so that several
+kiri in one window and your own hooks stay) and takes them away when it
+quits. A hook sends kiri `SIGUSR1`, and kiri then draws the page whole at the
+pane's place, as Ctrl+L does. So a pane moved by `swap-pane`, `move-pane`,
+`join-pane`, `break-pane` or `rotate-window`, and copy mode or choose-tree
+when they end, need no key. The
 pager opens for every document behind tmux with sixel, and `-P` prints with
 the pictures' alt text. In a popup, which has no place of its own, and when
 tmux does not tell the place, the pictures stay alt text. tmux erases a
-sixel picture when it redraws the pane for copy mode, choose-tree or
-`refresh-client` (and, in tmux 3.8, `display-message` and `set-option`);
-Ctrl+L brings the pictures back. A resize and a window switch (with focus
+sixel picture when it redraws the pane for `refresh-client` (and, in tmux
+3.8, `display-message` and `set-option`), and when `status-position`
+changes; no hook tells kiri, and Ctrl+L brings the pictures back. A resize and a window switch (with focus
 events on) redraw by themselves. With `--passthrough
 none`, kiri does not wrap anything. With a tmux built with sixel support kiri
 still wraps, and accepts tmux's own sixel answer; that case is unmeasured on

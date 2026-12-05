@@ -1011,10 +1011,12 @@ own with a move to its cell: the pane's place, the row and the column added
 up (`present/presenter/placed.rs`, `present::tmux::place_sixel`). tmux 3.7
 and later redraw each row an update touched, whole, so a row's tiles go
 again whenever any of it is written; the bars on those rows are written
-again after them. The pager asks tmux for the place before each frame, about
-2 ms, as a pane swapped with one of its size (`prefix {`, `rotate-window`)
-gets no event, and draws the frame whole when the pane moved; the
-terminal does not scroll the screen there. Print mode has no frame to place
+again after them. Where the pane moves without an event (a swap with a pane of
+its size, `rotate-window`, the end of copy mode), tmux hooks set by
+`term::tmux::Hooks` run `kill -USR1`, the screen's handler sets a flag, and
+the pager treats it as Ctrl+L: the pictures are lost, the place is asked once and the
+page is drawn whole there. The hooks go when the screen drops; a hook signals
+only a process whose name has `kiri` in it. The terminal does not scroll the screen there. Print mode has no frame to place
 tiles in, so a run that surely prints draws no sixel behind tmux and shows
 alt text (`plan::for_printing`). The route reads the same predicate
 (`Capabilities::sixel_through_carrier`) to page: `plan::for_placed_sixel`

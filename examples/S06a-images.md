@@ -61,8 +61,9 @@ Inside tmux in xterm (started with `-ti vt340`) or foot, kiri draws sixel
 pictures in the pager, at the pane's place, so the pager opens for every
 document there. Try `kiri examples/S06a-images.md` in a short pane and in
 the right half of a split: the pictures sit in kiri's pane and nowhere
-else, and Ctrl+L brings them back after copy mode or choose-tree (a resize and a
-window switch redraw by themselves). `kiri -P` prints
+else. Swap the panes (`prefix {`) and enter and leave copy mode: the pictures
+follow the pane and come back by themselves, as do a resize and a window
+switch. Only `tmux refresh-client` needs Ctrl+L. `kiri -P` prints
 `[image: ...]` for each picture instead.
 
 ## Animations

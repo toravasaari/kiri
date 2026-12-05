@@ -279,7 +279,8 @@ fn graphics_text(caps: &Capabilities, protocols: &[&str]) -> &'static str {
         (Graphics::None, _) => "no",
         (Graphics::Sixel(_), true) if caps.carrier.wraps_graphics => {
             "yes, sixel, drawn through tmux, in the pager: every image row is drawn as a slice \
-             one cell high, at the pane's place"
+             one cell high, at the pane's place; tmux \
+             hooks tell kiri when the pane moves"
         }
         (Graphics::Sixel(_), true) if also_kitty => {
             "yes, sixel: every image row is drawn as a slice one cell high; the terminal also \
@@ -936,6 +937,10 @@ mod tests {
         let text = sixel_in_tmux_report(true);
         assert!(
             text.contains("| Graphics | yes, sixel, drawn through tmux, in the pager"),
+            "{text}"
+        );
+        assert!(
+            text.contains("hooks tell kiri when the pane moves"),
             "{text}"
         );
         assert!(
