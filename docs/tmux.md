@@ -109,6 +109,14 @@ draws nothing. When the pane is shown again, the layout signal comes and kiri
 draws the page whole. Selecting kiri's pane while another is zoomed unzooms it
 and kiri redraws as well.
 
+**A window that is not shown.** With `allow-passthrough all`, tmux passes a
+picture from a pane in another window to the client as well (with `on` it
+drops it). kiri checks only for zoom, so a kiri in a window you have left,
+with an animated picture running and focus events off, can draw over the
+window in front. kiri does not check this. `allow-passthrough on`, which is
+enough for kiri, drops such a picture, and with `focus-events` on kiri hears
+that the window was left and stops its animation.
+
 **Ctrl+L** stays for what is in the table with "no", and always works. It is
 what `less` does for a screen that went wrong.
 
