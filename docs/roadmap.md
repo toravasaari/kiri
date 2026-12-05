@@ -1175,15 +1175,7 @@ so large headings come with 5.3.
   `set -as terminal-features ',xterm-kitty:hyperlinks'` (or
   `xterm-ghostty`) in tmux.conf, and a client that attaches after it.
 
-#### 5.2.5 Sixel in tmux
-
-Needs G7.4.
-
-- Sixel behind tmux is weak today: with `--mode sixel` kiri writes raw
-  sixel to tmux, and the top of large headings and of images is cut off.
-  The flag stays as it is, as it is not a fault of the program when the
-  user asks for it. How tmux draws sixel, and whether kiri should wrap or
-  skip it there, is looked at in a session of its own.
+#### 5.2.5 Sixel in tmux (done)
 
 #### 5.2.6 Animations in tmux (kitty) (done)
 
@@ -2329,6 +2321,15 @@ up by the key. In text mode (`--no-reading`) a picture in a line of text
 joins them too; in reading mode it stays on its first frame. Seen with a
 document that has the same file twice, not with two different files that
 look alike. Each place should play on its own.
+
+#### B51 Starting or ending a kiri erases the pictures of another kiri in tmux
+
+In tmux 3.6 and 3.8 every `set-option` or `set-hook` for one pane repaints
+all the other panes of the window, and no hook fires for it. A sixel kiri's
+start sets options and hooks, and its end removes the hooks (three
+repaints), so the pictures of a kiri in a neighbour pane are erased until
+Ctrl+L or a scroll. Seen once, text gone from the first of two kiris; the
+cause is measured with the tmux commands alone, not in a real terminal.
 
 ### Upstream bugs
 
