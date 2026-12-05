@@ -239,6 +239,10 @@ impl Platform for SimPlatform {
         self.raising.and_then(|_| crate::term::Interrupt::catch())
     }
 
+    fn reads_keys(&self) -> bool {
+        self.terminal.borrow().is_some()
+    }
+
     fn screen(
         &self,
         (settle, caught): (Box<dyn FnOnce() + '_>, Box<dyn FnOnce() + '_>),

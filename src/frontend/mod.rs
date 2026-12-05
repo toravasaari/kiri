@@ -122,6 +122,9 @@ pub trait Platform {
     fn pause(&self, keys: bool) -> Option<Box<dyn Pause + '_>> {
         loads::pausing(keys)
     }
+    /// Whether the pager's screen could open: there is a terminal to read keys
+    /// from, and kiri is not in the background. Opens nothing.
+    fn reads_keys(&self) -> bool;
     /// The pager's screen, `None` without a terminal to read keys from.
     /// `before` runs once it opens, `caught` once it catches the signals.
     fn screen(

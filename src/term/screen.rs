@@ -165,6 +165,19 @@ pub struct Screen<W: Write> {
 }
 
 impl Screen<Wrapping<Stdout>> {
+    /// Whether [`open`](Self::open) finds a terminal to read keys from, which
+    /// it does not open.
+    pub fn can_open() -> bool {
+        Self::usable_tty().is_some()
+    }
+
+    /// The controlling terminal, unless kiri is in the background, where
+    /// raw mode would stop it.
+    fn usable_tty() -> Option<File> {
+        let tty = probe::controlling_terminal()?;
+        (!probe::runs_in_background(&tty)).then_some(tty)
+    }
+
     /// The pager's screen on standard output, with keys from the
     /// controlling terminal, so a piped document can be paged too, with
     /// kitty's graphics wrapped for tmux if `wrap`, and mouse reporting on
@@ -182,10 +195,7 @@ impl Screen<Wrapping<Stdout>> {
         wrap: bool,
         mouse: bool,
     ) -> Option<Self> {
-        let tty = probe::controlling_terminal()?;
-        if probe::runs_in_background(&tty) {
-            return None;
-        }
+        let tty = Self::usable_tty()?;
         settle();
         let out = Wrapping::new(std::io::stdout(), wrap);
         let mut screen = Self::catching_on(tty, out, mouse, caught)?;

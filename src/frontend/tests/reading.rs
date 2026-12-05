@@ -279,7 +279,7 @@ fn m_loads_no_images_when_images_are_off() {
         .file_of("p.png", &picture_file())
         .file("document.md", document)
         .settings(|settings| {
-            settings.images = false;
+            settings.images = crate::session::settings::ImageMode::Off;
             settings.paging = Paging::Always;
         })
         // `M` once the first frame is drawn; `q` 300 ms later, when a picture

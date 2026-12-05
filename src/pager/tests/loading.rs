@@ -1263,7 +1263,7 @@ fn planned_and_drawn(
     let env = crate::config::Environment::default();
     let settings = crate::config::Settings {
         headings: crate::typeset::inputs::Headings::Auto,
-        images: true,
+        images: crate::session::settings::ImageMode::On,
         ..plain_settings()
     };
     let document =
@@ -1282,7 +1282,7 @@ fn planned_and_drawn(
         fonts: std::sync::Arc::clone(&fonts),
         headings: crate::typeset::inputs::heading_look(
             settings.headings,
-            !settings.images,
+            !settings.images.shown(),
             &settings.theme,
             &caps,
         ),
@@ -1299,7 +1299,7 @@ fn planned_and_drawn(
         .collect();
     let mut inputs = Inputs::new(caps);
     inputs.theme = settings.theme.clone();
-    inputs.headings = settings.headings.with_images(settings.images);
+    inputs.headings = settings.headings.with_images(settings.images.shown());
     inputs.diagram_panel = settings.diagram_background_panel;
     inputs.fonts = Some(fonts);
     let mut drawn = vec![

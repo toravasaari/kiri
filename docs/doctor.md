@@ -168,7 +168,7 @@ terminal at all; inside tmux, they reach it only when kiri wraps them and
 the pane's `allow-passthrough` is on: read the **tmux** row. With
 `without Unicode placeholders`, look at the name and version answer: kiri
 draws images only in a terminal it knows has placeholders. Also check
-that **Images** under Settings is `on`.
+that **Images** under Settings is `auto` or `on`.
 
 **Headings are at normal size.** Read **Text sizing**. With `no`, look at
 the three cursor columns at the start of the answers. The same column

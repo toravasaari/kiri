@@ -155,7 +155,13 @@ pub(super) fn show_resolved(
     // The capabilities exist only now: sixel placed through tmux needs the
     // pager, so `auto` pages here, before `opens` is computed.
     let adjusted = Adjusted {
-        paging: plan::for_placed_sixel(adjusted.paging, files.route, &caps),
+        paging: plan::for_placed_sixel(
+            adjusted.paging,
+            files.route,
+            &caps,
+            settings.images,
+            platform.reads_keys(),
+        ),
         ..adjusted
     };
     let opens = plan::opens_surely(adjusted.paging, platform.stdout_is_terminal(), &caps);
@@ -327,7 +333,7 @@ pub(super) fn show_given(run: Run, mut given: Vec<Given>) -> Result<(), Failure>
         images,
         theme: settings.theme.clone(),
         front_matter: settings.front_matter.style().unwrap_or_default(),
-        headings: settings.headings.with_images(settings.images),
+        headings: settings.headings.with_images(settings.images.shown()),
         table_rows: settings.table_rows,
         render_errors: settings.render_errors,
         diagram_panel: settings.diagram_background_panel,

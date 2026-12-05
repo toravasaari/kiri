@@ -12,7 +12,7 @@ These are the options kiri takes on the command line.
 | `-M`, `--no-margins` | No margins or padding, so text and code copy cleanly |
 | `--margins` | Keep the margins, whatever the environment and configuration say; see [Margins](config.md#margins) |
 | `-I`, `--no-images` | Show images as their alt text, without reading them, and diagrams as code |
-| `--images` | Show images, whatever the environment and configuration say |
+| `--images` | Show images, whatever the environment and configuration say; also behind tmux with sixel when kiri has no keys to read, where `images = "auto"` prints alt text |
 | `--max-image-size MB` | Largest image file to read: 10 MB unless set, at most 100; see [Largest image](config.md#largest-image) |
 | `--image-memory MB` | Most image memory the pager keeps in the terminal: 128 MB unless set, from 16 to 4000; printing has no budget; see [Image memory](config.md#image-memory) |
 | `--paging always\|auto\|never` | When to show the document in the pager; `auto` unless set; with `auto`, a document longer than the window, and every document behind tmux with sixel |

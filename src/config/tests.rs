@@ -1,6 +1,7 @@
 use super::*;
 use crate::session::settings::{
-    Follow, FollowJump, InitialLoad, Paging, SearchCase, SettingChange, SettingEffect, Toc,
+    Follow, FollowJump, ImageMode, InitialLoad, Paging, SearchCase, SettingChange, SettingEffect,
+    Toc,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
@@ -499,7 +500,12 @@ fn theme_toml_in_the_directory_comes_before_the_built_in_theme() {
 fn the_images_key_turns_images_on_or_off() {
     check_key(
         |config| config.images,
-        &[("images = false\n", false), ("images = true\n", true)],
+        &[
+            ("images = false\n", ImageMode::Off),
+            ("images = true\n", ImageMode::On),
+            ("images = \"auto\"\n", ImageMode::Auto),
+            ("images = \"off\"\n", ImageMode::Off),
+        ],
         &[],
     );
 }
@@ -1549,7 +1555,7 @@ fn kiri_render_errors_chooses_where_render_errors_go() {
 
 #[test]
 fn kiri_no_images_takes_a_switch_and_warns_about_any_other_value() {
-    let choose = |value: &str, file: Option<bool>| {
+    let choose = |value: &str, file: Option<ImageMode>| {
         let config = Config {
             images: file,
             ..Config::default()
@@ -1561,25 +1567,40 @@ fn kiri_no_images_takes_a_switch_and_warns_about_any_other_value() {
     // 1 and on turn images off, 0 and off turn them on, whatever the file
     // says.
     for value in ["1", "on"] {
-        let choices = choose(value, Some(true));
-        assert_eq!(choices.images, Setting::new(false, variable), "{value}");
+        let choices = choose(value, Some(ImageMode::On));
+        assert_eq!(
+            choices.images,
+            Setting::new(ImageMode::Off, variable),
+            "{value}"
+        );
         assert!(choices.warnings.is_empty(), "{value}");
     }
     for value in ["0", "off"] {
-        let choices = choose(value, Some(false));
-        assert_eq!(choices.images, Setting::new(true, variable), "{value}");
+        let choices = choose(value, Some(ImageMode::Off));
+        assert_eq!(
+            choices.images,
+            Setting::new(ImageMode::On, variable),
+            "{value}"
+        );
         assert!(choices.warnings.is_empty(), "{value}");
     }
     // Empty is unset.
-    let choices = choose("", Some(false));
-    assert_eq!(choices.images, Setting::new(false, Origin::File));
+    let choices = choose("", Some(ImageMode::Off));
+    assert_eq!(choices.images, Setting::new(ImageMode::Off, Origin::File));
     assert!(choices.warnings.is_empty());
-    assert_eq!(choose("", None).images, Setting::new(true, Origin::Default));
+    assert_eq!(
+        choose("", None).images,
+        Setting::new(ImageMode::Auto, Origin::Default)
+    );
     // Any other value is left out, with a warning.
     for value in ["yes", "false"] {
-        let choices = choose(value, Some(false));
-        assert_eq!(choices.images, Setting::new(false, Origin::File), "{value}");
-        let warning = format!("KIRI_NO_IMAGES: `{value}` is not on, off, 1 or 0; left out");
+        let choices = choose(value, Some(ImageMode::Off));
+        assert_eq!(
+            choices.images,
+            Setting::new(ImageMode::Off, Origin::File),
+            "{value}"
+        );
+        let warning = format!("KIRI_NO_IMAGES: `{value}` is not auto, on, off, 1 or 0; left out");
         assert_eq!(texts(&choices.warnings), [warning], "{value}");
     }
     assert_eq!(choose("yes", None).images.origin, Origin::Default);
@@ -1594,7 +1615,10 @@ fn the_settings_have_their_defaults() {
     );
     let default = |value| Setting::new(value, Origin::Default);
     assert_eq!(choices.margins, default(true));
-    assert_eq!(choices.images, default(true));
+    assert_eq!(
+        choices.images,
+        Setting::new(ImageMode::Auto, Origin::Default)
+    );
     assert_eq!(choices.paging, Setting::new(Paging::Auto, Origin::Default));
     let front_matter = Setting::new(FrontMatter::Table, Origin::Default);
     assert_eq!(choices.front_matter, front_matter);
@@ -1617,7 +1641,7 @@ fn the_flags_come_before_the_variables() {
         ("KIRI_RENDER_ERRORS", "stderr"),
     ]);
     let options = Options {
-        images: flag(false, "--no-images"),
+        images: flag(ImageMode::Off, "--no-images"),
         paging: flag(Paging::Never, "-P"),
         front_matter: flag(FrontMatter::Hide, "--front-matter"),
         table_rows: flag(TableRows::Off, "--table-rows"),
@@ -1635,7 +1659,7 @@ fn the_flags_come_before_the_variables() {
     // Without a word about the variable the flag stands in for.
     assert!(choices.warnings.is_empty(), "{:?}", choices.warnings);
     let options = Options {
-        images: flag(true, "--images"),
+        images: flag(ImageMode::On, "--images"),
         ..Options::default()
     };
     let choices = choose(
@@ -1677,7 +1701,7 @@ fn settings_take_the_built_in_theme_without_a_theme_file() {
     let settings = settings(&no_options(), &env, &Config::default()).1.unwrap();
     assert_eq!(settings.theme, Theme::default());
     assert_eq!(settings.paper, None);
-    assert!(settings.images);
+    assert_eq!(settings.images, ImageMode::Auto);
 }
 
 #[test]
@@ -1781,7 +1805,7 @@ fn the_theme_tells_where_it_comes_from() {
 fn the_choices_tell_where_they_come_from() {
     let options = Options {
         margins: flag(false, "--no-margins"),
-        images: flag(false, "--no-images"),
+        images: flag(ImageMode::Off, "--no-images"),
         ..no_options()
     };
     let choices = choose(&options, &env(None, None), &Config::default());
@@ -1791,7 +1815,7 @@ fn the_choices_tell_where_they_come_from() {
     );
     assert_eq!(
         choices.images,
-        Setting::new(false, Origin::Flag("--no-images"))
+        Setting::new(ImageMode::Off, Origin::Flag("--no-images"))
     );
     assert_eq!(
         choices.theme,
@@ -1810,7 +1834,7 @@ fn settings_turn_images_off_as_the_environment_says() {
     )
     .1
     .unwrap();
-    assert!(!settings.images);
+    assert!(!settings.images.shown());
 }
 
 #[test]

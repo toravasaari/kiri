@@ -128,8 +128,8 @@ pub fn starting<'k>(
 
 /// Whether the images of a run load at all: when the settings show images
 /// (`--no-images` turns them off) and the terminal draws them.
-pub fn images_wanted(images: bool, caps: &Capabilities) -> bool {
-    images && caps.draws_images()
+pub fn images_wanted(images: crate::session::settings::ImageMode, caps: &Capabilities) -> bool {
+    images.shown() && caps.draws_images()
 }
 
 /// The images reloading `old` as `new` left, which `changes` tells
@@ -454,8 +454,11 @@ mod tests {
     #[test]
     fn images_are_wanted_when_the_settings_show_them_and_the_terminal_draws_them() {
         let draws = Capabilities::kitty(80);
-        assert!(images_wanted(true, &draws));
-        assert!(!images_wanted(false, &draws));
-        assert!(!images_wanted(true, &Capabilities::ansi(80)));
+        use crate::session::settings::ImageMode::{Auto, Off, On};
+        for shown in [Auto, On] {
+            assert!(images_wanted(shown, &draws));
+            assert!(!images_wanted(shown, &Capabilities::ansi(80)));
+        }
+        assert!(!images_wanted(Off, &draws));
     }
 }

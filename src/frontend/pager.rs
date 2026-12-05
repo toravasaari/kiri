@@ -224,7 +224,7 @@ pub(super) fn page_files(
         origins.push(given.file.clone());
         if let Shown::Document { images: true, .. } = given.shown
             && later
-            && settings.images
+            && settings.images.shown()
         {
             documents.push((number, given.file.clone()));
         }

@@ -443,7 +443,7 @@ pub(crate) fn loading<'a>(
         fonts: Arc::clone(&context.fonts),
         headings: crate::typeset::inputs::heading_look(
             settings.headings,
-            !settings.images,
+            !settings.images.shown(),
             &settings.theme,
             caps,
         ),

@@ -306,6 +306,7 @@ fn auto_prints_a_short_document_behind_tmux_with_kitty_and_outside_tmux() {
             .settings(|settings| {
                 settings.paging = Paging::Auto;
                 settings.reading = false;
+                settings.headings = crate::typeset::inputs::Headings::Plain;
             })
             .kiri(&["doc.md"])
             .quiet();
@@ -492,4 +493,44 @@ fn the_size_of_a_page_down_of_reading_mode_behind_tmux() {
         down.matches("\x1bPtmux;").count(),
     );
     insta::assert_snapshot!(summary);
+}
+
+/// A document with a picture behind tmux with sixel, with no terminal to read
+/// keys from, `images` as given.
+fn keyless_behind_tmux(images: crate::session::settings::ImageMode) -> Ran {
+    Sim::new(40, 12)
+        .caps(sixel_behind_tmux(40))
+        .file("doc.md", "# Title\n\nSome text.\n\n![a](a.png)\n")
+        .no_keys()
+        .settings(move |settings| {
+            settings.images = images;
+            settings.reading = false;
+            settings.headings = crate::typeset::inputs::Headings::Plain;
+            settings.initial_load = crate::session::settings::InitialLoad::Background;
+        })
+        .loads("a.png", Duration::from_millis(100), red())
+        .kiri(&["doc.md"])
+}
+
+#[test]
+fn with_no_keys_images_auto_prints_alt_text_behind_tmux_with_sixel() {
+    use crate::session::settings::ImageMode;
+    let ran = keyless_behind_tmux(ImageMode::Auto);
+    assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
+    assert!(ran.out.contains("Some text"), "{:?}", ran.out);
+    assert!(ran.out.contains("[image: a]"), "{:?}", ran.out);
+    assert!(!ran.out.contains("\x1bP"), "{:?}", ran.out);
+    assert_eq!(ran.err, "");
+}
+
+#[test]
+fn with_no_keys_images_on_keeps_the_pager_path_and_its_line() {
+    use crate::session::settings::ImageMode;
+    let ran = keyless_behind_tmux(ImageMode::On);
+    assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
+    assert!(!ran.out.contains("[image: a]"), "{:?}", ran.out);
+    assert_eq!(
+        ran.err,
+        "kiri: no terminal to read keys from, so the document is printed\n"
+    );
 }

@@ -179,22 +179,25 @@ fn paging_is_always_only_with_paging_always_on_a_terminal_that_styles() {
 fn images_load_after_the_pager_opens_when_the_pager_may_page_them() {
     let kitty = Capabilities::kitty(80);
     for paging in [Paging::Always, Paging::Auto] {
-        assert!(may_load_later(paging, true, true, &kitty), "{paging:?}");
+        assert!(
+            may_load_later(paging, ImageMode::Auto, true, &kitty),
+            "{paging:?}"
+        );
     }
-    assert!(!may_load_later(Paging::Never, true, true, &kitty));
-    assert!(!may_load_later(Paging::Auto, false, true, &kitty));
-    assert!(!may_load_later(Paging::Auto, true, false, &kitty));
+    assert!(!may_load_later(Paging::Never, ImageMode::On, true, &kitty));
+    assert!(!may_load_later(Paging::Auto, ImageMode::Off, true, &kitty));
+    assert!(!may_load_later(Paging::Auto, ImageMode::On, false, &kitty));
     // Without styling, or without images a terminal can draw, there is
     // nothing to load later.
     assert!(!may_load_later(
         Paging::Auto,
-        true,
+        ImageMode::On,
         true,
         &Capabilities::plain(80)
     ));
     assert!(!may_load_later(
         Paging::Auto,
-        true,
+        ImageMode::On,
         true,
         &Capabilities::ansi(80)
     ));
@@ -388,18 +391,24 @@ fn auto_pages_every_route_but_standard_input_behind_tmux_with_sixel() {
     let placed = sixel_behind_tmux(true);
     for route in [Route::One, Route::Several] {
         assert_eq!(
-            for_placed_sixel(Paging::Auto, route, &placed),
+            for_placed_sixel(Paging::Auto, route, &placed, ImageMode::Auto, true),
             Paging::Always,
             "{route:?}"
         );
     }
     // Standard input keeps `only_always`, which `auto` makes never.
     assert_eq!(
-        for_placed_sixel(Paging::Auto, Route::Stdin, &placed),
+        for_placed_sixel(Paging::Auto, Route::Stdin, &placed, ImageMode::Auto, true),
         Paging::Auto
     );
     assert_eq!(
-        only_always(for_placed_sixel(Paging::Auto, Route::Stdin, &placed)),
+        only_always(for_placed_sixel(
+            Paging::Auto,
+            Route::Stdin,
+            &placed,
+            ImageMode::Auto,
+            true
+        )),
         Paging::Never
     );
 }
@@ -421,7 +430,7 @@ fn auto_pages_as_before_where_sixel_is_not_placed_through_tmux() {
         Capabilities::kitty(80),
     ] {
         assert_eq!(
-            for_placed_sixel(Paging::Auto, Route::One, &caps),
+            for_placed_sixel(Paging::Auto, Route::One, &caps, ImageMode::Auto, true),
             Paging::Auto
         );
     }
@@ -432,7 +441,10 @@ fn never_and_always_stay_as_they_are_behind_tmux_with_sixel() {
     let placed = sixel_behind_tmux(true);
     for route in [Route::One, Route::Several, Route::Stdin] {
         for paging in [Paging::Never, Paging::Always] {
-            assert_eq!(for_placed_sixel(paging, route, &placed), paging);
+            assert_eq!(
+                for_placed_sixel(paging, route, &placed, ImageMode::Auto, true),
+                paging
+            );
         }
     }
 }
@@ -447,9 +459,49 @@ fn the_print_gate_and_the_paging_rule_agree() {
         (Paging::Always, true),
         (Paging::Never, false),
     ] {
-        let paged = for_placed_sixel(paging, Route::One, &placed);
+        let paged = for_placed_sixel(paging, Route::One, &placed, ImageMode::Auto, true);
         assert_eq!(paged != Paging::Never, pages_for_sure, "{paging:?}");
         let caps = for_output(paged != Paging::Never, placed.clone());
         assert_eq!(caps.draws_images(), pages_for_sure, "{paging:?}");
+    }
+}
+
+#[test]
+fn auto_prints_behind_tmux_with_sixel_when_keys_cannot_be_read_and_images_are_auto() {
+    let placed = sixel_behind_tmux(true);
+    for route in [Route::One, Route::Several] {
+        // The pager could not open, so printed it is, with alt text.
+        let paging = for_placed_sixel(Paging::Auto, route, &placed, ImageMode::Auto, false);
+        assert_eq!(paging, Paging::Never, "{route:?}");
+        assert!(!for_output(paging != Paging::Never, placed.clone()).draws_images());
+        // `--images` and `images = true` force the pictures, blank cells too,
+        // and `-p` is the reader's word for the pager.
+        for (paging, images) in [
+            (Paging::Auto, ImageMode::On),
+            (Paging::Auto, ImageMode::Off),
+            (Paging::Always, ImageMode::Auto),
+        ] {
+            let chosen = for_placed_sixel(paging, route, &placed, images, false);
+            assert_eq!(chosen, Paging::Always, "{route:?} {paging:?} {images:?}");
+        }
+    }
+    // Standard input keeps its rule either way.
+    let stdin = for_placed_sixel(Paging::Auto, Route::Stdin, &placed, ImageMode::Auto, false);
+    assert_eq!(stdin, Paging::Auto);
+}
+
+#[test]
+fn other_terminals_page_as_before_whether_or_not_keys_can_be_read() {
+    for caps in [
+        Capabilities::sixel(80),
+        sixel_behind_tmux(false),
+        Capabilities::kitty(80),
+    ] {
+        for images in [ImageMode::Auto, ImageMode::On, ImageMode::Off] {
+            for keys in [true, false] {
+                let paging = for_placed_sixel(Paging::Auto, Route::One, &caps, images, keys);
+                assert_eq!(paging, Paging::Auto, "{images:?} {keys}");
+            }
+        }
     }
 }

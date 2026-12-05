@@ -45,8 +45,10 @@ max_image_size = 10
 # from 16 to 4000; see Image memory below.
 image_memory = 128
 
-# false shows every image as its alt text, without reading it.
-images = true
+# false shows every image as its alt text, without reading it; true shows
+# them wherever the terminal draws them; "auto", the default, is true except
+# where kiri has no keys to read behind tmux with sixel (see Images below).
+images = "auto"
 
 # When to show the document in the pager: "always", "auto" or "never".
 paging = "auto"
@@ -306,7 +308,7 @@ instead of the terminal's background.
 
 ## Images
 
-Images are shown by default. The first of these that is given decides
+Images are shown by default (`auto`). The first of these that is given decides
 instead:
 
 1. `--images` turns them on, `-I` or `--no-images` off; the two cannot be
@@ -316,8 +318,15 @@ instead:
    whatever the configuration file says; an empty value counts as unset,
    and any other value, such as `yes`, is left out with a warning:
    `KIRI_NO_IMAGES=yes kiri doc.md` says
-   ``KIRI_NO_IMAGES: `yes` is not on, off, 1 or 0; left out``
-3. `images` in the configuration file
+   ``KIRI_NO_IMAGES: `yes` is not auto, on, off, 1 or 0; left out``
+3. `images` in the configuration file: `"auto"`, `true` or `false`
+
+`auto` is the same as `true` (images on) except in one place: behind tmux
+with a sixel terminal, where kiri draws pictures only in the pager, when
+there is no terminal to read keys from (no controlling terminal, or a
+background job such as `kiri doc.md &`), the document is printed with the
+pictures' alt text, not as blank cells. `--images` and `images = true`
+keep the pictures, blank cells included. Other terminals are not affected.
 
 With images off, kiri reads no image files and shows every image as its
 alt text, without warnings about images that would not have loaded, and

@@ -6,7 +6,7 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::session::settings::{Follow, InitialLoad, Paging};
+use crate::session::settings::{Follow, ImageMode, InitialLoad, Paging};
 use crate::typeset::caps::{Capabilities, Graphics, Playback};
 use crate::typeset::diagnostic::{Code, Diagnostic};
 use crate::typeset::input::Input;
@@ -109,11 +109,16 @@ pub fn opens_surely(paging: Paging, terminal: bool, caps: &Capabilities) -> bool
 /// `caps` can show and may page the document, as paging is `always` or
 /// `auto` and the output a terminal that takes escape sequences;
 /// [`surely_paged`] tells for `auto`.
-pub fn may_load_later(paging: Paging, images: bool, terminal: bool, caps: &Capabilities) -> bool {
+pub fn may_load_later(
+    paging: Paging,
+    images: ImageMode,
+    terminal: bool,
+    caps: &Capabilities,
+) -> bool {
     matches!(paging, Paging::Always | Paging::Auto)
         && terminal
         && caps.styling
-        && images
+        && images.shown()
         && caps.draws_images()
 }
 
@@ -182,9 +187,26 @@ pub fn for_follow(paging: Paging, follow: Follow, reloadable: bool) -> Paging {
 /// ([`Capabilities::sixel_through_carrier`]): `auto` pages every document,
 /// however short, as printed rows have nowhere to put the pictures (see
 /// [`for_printing`]). Standard input keeps its rule, paged only with
-/// `always`; `never` still prints.
-pub fn for_placed_sixel(paging: Paging, route: Route, caps: &Capabilities) -> Paging {
+/// `always`; `never` still prints. With no `keys` to read, the pager could
+/// not open and printed rows would be blank cells: `images = auto` then
+/// prints with alt text (`never`), where `--images` and `images = true` keep
+/// the pager and its blank cells, as `always` does.
+pub fn for_placed_sixel(
+    paging: Paging,
+    route: Route,
+    caps: &Capabilities,
+    images: ImageMode,
+    keys: bool,
+) -> Paging {
     match paging {
+        Paging::Auto
+            if route != Route::Stdin
+                && caps.sixel_through_carrier()
+                && images == ImageMode::Auto
+                && !keys =>
+        {
+            Paging::Never
+        }
         Paging::Auto if route != Route::Stdin && caps.sixel_through_carrier() => Paging::Always,
         _ => paging,
     }

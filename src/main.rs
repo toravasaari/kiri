@@ -189,6 +189,10 @@ impl Platform for Real {
         kiri::term::lost_images(sent)
     }
 
+    fn reads_keys(&self) -> bool {
+        kiri::term::Screen::can_open()
+    }
+
     fn screen(
         &self,
         (settle, caught): (Box<dyn FnOnce() + '_>, Box<dyn FnOnce() + '_>),

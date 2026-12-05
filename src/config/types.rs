@@ -16,7 +16,9 @@ use serde::Deserialize;
 use serde::de::{self, DeserializeSeed, Deserializer, EnumAccess, VariantAccess};
 
 use crate::present::ledger::MEGABYTE;
-use crate::session::settings::{Follow, FollowJump, InitialLoad, Paging, SearchCase, Toc};
+use crate::session::settings::{
+    Follow, FollowJump, ImageMode, InitialLoad, Paging, SearchCase, Toc,
+};
 use crate::typeset::inputs::{FrontMatterStyle, Headings, RenderErrors, TableRows};
 use crate::typeset::parse::{HtmlLevel, HtmlTags};
 use crate::typeset::reading::ZOOM_RANGE;
@@ -252,6 +254,49 @@ impl Named for bool {
     const ALL: &'static [Self] = &[true, false];
     const NAMES: &'static [&'static str] = &["on", "off"];
     const ALIASES: &'static [(&'static str, Self)] = &[("1", true), ("0", false)];
+}
+
+impl Named for ImageMode {
+    const ALL: &'static [Self] = &[Self::Auto, Self::On, Self::Off];
+    const NAMES: &'static [&'static str] = &["auto", "on", "off"];
+    const ALIASES: &'static [(&'static str, Self)] = &[("1", Self::On), ("0", Self::Off)];
+}
+
+/// `auto`, `on` or `off` in text, and in the file those or true or false,
+/// which `images` took before it had `auto`.
+impl Value for ImageMode {
+    fn from_text(text: &str) -> Option<Self> {
+        named_text(text)
+    }
+
+    fn expected() -> String {
+        named_expected::<Self>()
+    }
+
+    fn from_file<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(untagged)]
+        enum Written {
+            Switch(bool),
+            Name(String),
+        }
+        match Written::deserialize(deserializer)? {
+            Written::Switch(true) => Ok(Self::On),
+            Written::Switch(false) => Ok(Self::Off),
+            Written::Name(name) => Self::named(&name).ok_or_else(|| {
+                de::Error::custom(format!("one of {}, true or false", Self::NAMES.join(", ")))
+            }),
+        }
+    }
+
+    /// `KIRI_NO_IMAGES=1` is images off, `0` images on, and `auto` stays.
+    fn inverted(self) -> Self {
+        match self {
+            Self::On => Self::Off,
+            Self::Off => Self::On,
+            Self::Auto => Self::Auto,
+        }
+    }
 }
 
 /// The environment variable a setting reads, and whether its value means
