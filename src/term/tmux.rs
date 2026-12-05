@@ -199,7 +199,9 @@ impl Hooks {
     }
 
     /// Sets the hooks for the process `pid`, in the pane `TMUX_PANE`; `None`
-    /// without one, as in a popup, or when tmux refuses them.
+    /// without one, as in a popup, when `comm` is empty or has a character
+    /// outside letters, digits and `._+-/` (the hook's quoting could not
+    /// hold it), or when tmux refuses them.
     pub fn set(env: &Environment, pid: u32, comm: &str, run: RunBox) -> Option<Self> {
         // The name goes into a command inside two kinds of quotes: one that
         // would break them sets no hook.
@@ -217,8 +219,9 @@ impl Hooks {
             window,
             index: HOOK_BASE.checked_add(number)?,
         };
-        let signal =
-            format!("run-shell -b \"ps -p {pid} -o comm= | grep -qxF {comm} && kill -USR1 {pid}\"");
+        let signal = format!(
+            "run-shell -b \"ps -p {pid} -o comm= | grep -qxF -e {comm} && kill -USR1 {pid}\""
+        );
         let idle = format!("if-shell -F \"#{{==:#{{pane_mode}},}}\" '{signal}'");
         let name = |hook: &str| format!("{hook}[{}]", hooks.index);
         let (mode, layout, changed) = (

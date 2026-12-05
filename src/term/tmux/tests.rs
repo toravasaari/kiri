@@ -411,11 +411,12 @@ fn a_refused_hook_takes_back_what_may_have_been_set() {
 
 #[test]
 fn the_guard_names_the_process_as_ps_does_and_a_name_that_breaks_quoting_sets_none() {
-    // A renamed binary, a path as macOS's `ps` gives it.
-    for comm in ["kiri-test", "/usr/local/bin/kiri", "kiri_2+x.y"] {
+    // A renamed binary, a path as macOS's `ps` gives it, a name that starts
+    // with a dash, which `grep` would read as an option without `-e`.
+    for comm in ["kiri-test", "/usr/local/bin/kiri", "kiri_2+x.y", "-kiri"] {
         let (calls, set) = hooked_as(&pane_three(), comm, Tmux::Works);
         assert!(set, "{comm}");
-        let guard = format!("ps -p 42 -o comm= | grep -qxF {comm} && kill -USR1 42");
+        let guard = format!("ps -p 42 -o comm= | grep -qxF -e {comm} && kill -USR1 42");
         assert!(calls[1].iter().any(|arg| arg.contains(&guard)), "{calls:?}");
     }
     // Anything the quoting of the hook's command cannot hold: nothing is run.
