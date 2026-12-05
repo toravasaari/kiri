@@ -22,7 +22,7 @@ use crate::present::answers::CURSOR_POSITION;
 use crate::present::encoder::{Encoder, Near};
 use crate::present::kitty;
 use crate::present::sixel::Rgb;
-use crate::typeset::caps::{Capabilities, Carrier, Effort, PanePlace};
+use crate::typeset::caps::{Capabilities, Carrier, Effort};
 use crate::typeset::color::{Color, Underline};
 use crate::typeset::images::build::{FramesJob, Signature};
 use crate::typeset::images::marks::State;
@@ -198,9 +198,6 @@ pub struct Writer<'a> {
     /// Whether the row rendered last drew a picture that kiri plays by
     /// redrawing its cells.
     redrawn: bool,
-    /// The pane's place told after the capabilities were made, which the
-    /// tiles are placed by instead of the carrier's.
-    moved: Option<PanePlace>,
     /// The tiles the row rendered last kept back from its cells, each at
     /// its column of the line.
     tiles: Vec<LineTile>,
@@ -267,7 +264,6 @@ impl<'a> Writer<'a> {
             framed: false,
             frame_written: false,
             redrawn: false,
-            moved: None,
             tiles: Vec::new(),
             edge: None,
         }
@@ -451,17 +447,6 @@ impl<'a> Writer<'a> {
     /// What is between kiri and the terminal.
     pub fn carrier(&self) -> &Carrier {
         &self.caps.carrier
-    }
-
-    /// The place of kiri's pane on the screen that the tiles are placed by:
-    /// the one told last, or the carrier's.
-    pub fn place(&self) -> Option<PanePlace> {
-        self.moved.or(self.caps.carrier.place)
-    }
-
-    /// Tells that the pane is at `place` now, as tmux said before this frame.
-    pub fn set_place(&mut self, place: PanePlace) {
-        self.moved = Some(place);
     }
 
     /// How hard an image is compressed on this terminal.

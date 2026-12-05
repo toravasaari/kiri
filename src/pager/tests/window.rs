@@ -110,38 +110,39 @@ fn place_after(
 fn a_failed_ask_keeps_the_last_place_and_without_one_nothing_is_asked() {
     let before = PanePlace { row: 2, column: 1 };
     let (place, calls) = place_after(&[b"\x0c"], Some(before), None);
-    assert_eq!((place, calls), (Some(before), 3));
+    assert_eq!((place, calls), (Some(before), 1));
     // The first ask failed: no place, and one found later is not used.
     let (place, calls) = place_after(&[b"\x0c"], None, Some(before));
     assert_eq!((place, calls), (None, 0));
 }
 
-/// The frames drawn on a terminal behind tmux whose pane was at `before`,
-/// when the keys are pressed and tmux answers `told`, one answer an ask and
-/// the last one after them; and how many times it was asked.
-fn frames_behind_tmux(
-    keys: &[&[u8]],
+/// The frames drawn of `document` on a terminal behind tmux whose pane was
+/// at `before`, when tmux's hook signals after the first read and tmux then
+/// says the pane is at `now`, with `caps`; and how many times it was asked.
+fn frames_after_a_signal(
+    document: &Document,
     before: PanePlace,
-    told: &[Option<PanePlace>],
+    now: PanePlace,
     caps: Capabilities,
 ) -> (Vec<String>, usize) {
-    let calls = std::cell::Cell::new(0);
     let mut inputs = Inputs::new(Capabilities {
         carrier: crate::typeset::caps::Carrier {
             place: Some(before),
-            ..crate::typeset::caps::Carrier::none()
+            ..crate::typeset::caps::Carrier::tmux()
         },
         ..caps
     });
+    let mut terminal = Fake::new(40, 10, &[b"", b"j"]).signalling_after(&[0]);
+    let signalled = std::rc::Rc::clone(&terminal.signalled);
+    let calls = std::cell::Cell::new(0);
     let options = Options {
         place: Some(Box::new(|| {
             calls.set(calls.get() + 1);
-            told[(calls.get() - 1).min(told.len() - 1)]
+            Some(if signalled.get() { now } else { before })
         })),
         ..Options::new(SearchCase::Smart)
     };
-    let mut terminal = Fake::new(40, 10, keys);
-    run_document(&numbers(40), &mut inputs, options, &mut terminal);
+    run_document(document, &mut inputs, options, &mut terminal);
     (terminal.frames(), calls.get())
 }
 
@@ -151,59 +152,17 @@ fn a_pane_swapped_without_a_resize_is_drawn_whole_at_its_new_place() {
         PanePlace { row: 1, column: 1 },
         PanePlace { row: 1, column: 42 },
     );
-    // No resize, no focus: only a key that scrolls. The place is asked
-    // before each frame, the first one included.
-    let told = [Some(before), Some(moved)];
-    let (frames, calls) = frames_behind_tmux(&[b" "], before, &told, Capabilities::sixel(40));
-    assert_eq!(frames.len(), 2, "{frames:?}");
-    assert_eq!(calls, 2);
-    assert!(frames[1].contains("\x1b[2J"), "{:?}", frames[1]);
-    // A frame at the same place is not drawn whole again.
-    let told = [Some(before)];
-    let (frames, _) = frames_behind_tmux(&[b" "], before, &told, Capabilities::sixel(40));
-    assert!(!frames[1].contains("\x1b[2J"), "{:?}", frames[1]);
+    let (frames, calls) =
+        frames_after_a_signal(&numbers(40), before, moved, Capabilities::sixel(40));
+    assert_eq!(calls, 1);
+    assert!(frames[1].contains("\x1b[2J"), "{frames:?}");
 }
 
 #[test]
-fn a_failed_ask_before_a_frame_keeps_the_place_and_kitty_asks_nothing() {
+fn kitty_asks_nothing_after_a_signal() {
     let before = PanePlace { row: 1, column: 1 };
-    let (frames, calls) = frames_behind_tmux(&[b" "], before, &[None], Capabilities::sixel(40));
-    assert_eq!(calls, 2);
-    assert!(!frames[1].contains("\x1b[2J"), "{:?}", frames[1]);
-    // kitty's pictures follow their cells: nothing is asked.
-    let (_, calls) = frames_behind_tmux(&[b" "], before, &[Some(before)], Capabilities::kitty(40));
+    let (_, calls) = frames_after_a_signal(&numbers(40), before, before, Capabilities::kitty(40));
     assert_eq!(calls, 0);
-}
-
-#[test]
-fn a_place_found_by_ctrl_l_is_not_replaced_by_the_one_before_it() {
-    let (a, b) = (
-        PanePlace { row: 1, column: 1 },
-        PanePlace { row: 1, column: 42 },
-    );
-    // The first frame's ask says `a`, Ctrl+L's own ask says `b`, and the ask
-    // before the frame after it fails: the place stays `b`, in the carrier
-    // the next layout runs by.
-    let calls = std::cell::Cell::new(0);
-    let told = [Some(a), Some(b), None];
-    let mut inputs = Inputs::new(Capabilities {
-        carrier: crate::typeset::caps::Carrier {
-            place: Some(a),
-            ..crate::typeset::caps::Carrier::none()
-        },
-        ..Capabilities::sixel(40)
-    });
-    let options = Options {
-        place: Some(Box::new(|| {
-            calls.set(calls.get() + 1);
-            told[(calls.get() - 1).min(told.len() - 1)]
-        })),
-        ..Options::new(SearchCase::Smart)
-    };
-    let mut terminal = Fake::new(40, 10, &[b"\x0c"]);
-    run_document(&numbers(40), &mut inputs, options, &mut terminal);
-    assert_eq!(calls.get(), 3);
-    assert_eq!(inputs.caps.carrier.place, Some(b));
 }
 
 #[test]
@@ -225,19 +184,16 @@ fn after_a_swap_the_tiles_of_a_picture_go_to_the_new_column() {
         cell_pixels: Some((10, 20)),
         ..Capabilities::sixel(40)
     };
-    // The pane swaps with one of its size: no resize, no focus event, and the
-    // key only scrolls. tmux says `before` for the first frame and
-    // `moved` after.
-    let told = [Some(before), Some(moved)];
-    let calls = std::cell::Cell::new(0);
+    // The pane swaps with one of its size: no resize, no focus event; the
+    // hook's signal comes, and tmux says `moved` from then on.
+    let mut terminal = Fake::new(40, 10, &[b"", b"j"]).signalling_after(&[0]);
+    let signalled = std::rc::Rc::clone(&terminal.signalled);
     let options = Options {
         place: Some(Box::new(|| {
-            calls.set(calls.get() + 1);
-            told[(calls.get() - 1).min(told.len() - 1)]
+            Some(if signalled.get() { moved } else { before })
         })),
         ..Options::new(SearchCase::Smart)
     };
-    let mut terminal = Fake::new(40, 10, &[b"j"]);
     run_document(&document, &mut inputs, options, &mut terminal);
     let frames = terminal.frames();
     // A tile is written in a passthrough after a move to its cell.
@@ -284,6 +240,7 @@ fn a_signal_from_tmux_asks_the_place_once_and_puts_the_tiles_there() {
         ..Options::new(SearchCase::Smart)
     };
     run_document(&document, &mut inputs, options, &mut terminal);
-    // The place stays for the next layout.
+    // The one ask is the signal's, and the place stays for the next layout.
+    assert_eq!(calls.get(), 1);
     assert_eq!(inputs.caps.carrier.place, Some(moved));
 }

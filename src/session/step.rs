@@ -681,8 +681,11 @@ fn window(pager: &mut Pager, resized: Option<Resized>, bands: bool) -> Vec<Effec
 /// Ctrl+L brings them back, they are lost, and the place is asked once, with
 /// the layout of the same lines made for it.
 fn moved(pager: &mut Pager) -> Vec<Effect> {
+    if !pager.run.wants_place() {
+        return window(pager, None, false);
+    }
     let mut effects = vec![Effect::Lose];
-    pager.state.place |= pager.run.wants_place();
+    pager.state.place = true;
     effects.extend(animate(pager, pager.now));
     finish(pager, effects)
 }

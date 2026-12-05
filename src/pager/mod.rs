@@ -405,7 +405,6 @@ impl<T: Terminal> Driver<'_, '_, '_, T> {
         if let Some(new) = self.tools.source.window.take() {
             self.size = new;
         }
-        self.tools.keep_place();
         self.views.left_at(sheet, shown);
         self.turn(closed.turn);
         Ok(true)
@@ -551,14 +550,10 @@ impl<T: Terminal> Tools<'_, '_, '_, T> {
                 self.terminal.flush()?;
             }
             // The place is kept when tmux does not tell: only a run that has
-            // one asks, and it has none to lose at run time. What was told
-            // last is `told`, which the end of the round puts in the carrier
-            // the next layout takes (`Tools::keep_place`), so it is set here
-            // too, or the place of the frame before would come back.
+            // one asks, and it has none to lose at run time.
             Effect::AskPlace => {
                 let found = self.source.place.as_ref().and_then(|ask| ask());
                 inputs.caps.carrier.place = found.or(inputs.caps.carrier.place);
-                self.source.told = found.or(self.source.told);
             }
             // Laid out again with wide blocks the other way, in reading
             // mode as it is and as `M` would turn it on.
@@ -726,25 +721,13 @@ struct Origin<'r, 'l> {
     /// What resolves the settings again, when they are watched.
     settings: Option<SettingsCheck<'r>>,
     /// What asks tmux for the pane's place again.
-    pub(super) place: Option<PaneAsk<'r>>,
-    /// The place that was told before a frame, which the carrier of the next
-    /// layout takes.
-    pub(super) told: Option<PanePlace>,
+    place: Option<PaneAsk<'r>>,
     /// Those jobs, in the order of the documents: the images that are
     /// loading or held, and no others.
     planned: Vec<Job>,
     /// The view, whether reading mode was on and the cells when `planned`
     /// was made; `None` before.
     planned_for: Option<(ViewId, bool, (u16, u16))>,
-}
-
-impl<T> Tools<'_, '_, '_, T> {
-    /// The next layout is made for the place of the pane that was told last.
-    fn keep_place(&mut self) {
-        if let Some(place) = self.source.told {
-            self.inputs.caps.carrier.place = Some(place);
-        }
-    }
 }
 
 impl Origin<'_, '_> {
