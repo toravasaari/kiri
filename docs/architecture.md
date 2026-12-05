@@ -1017,7 +1017,7 @@ moving it (the end of copy mode), tmux hooks set by `term::tmux::Hooks` run
 `kill -USR1`, the screen's handler sets a flag, and the pager treats it as
 Ctrl+L: the pictures are lost, the place is asked once and the page is drawn
 whole there. The hooks go when the screen drops; a hook signals only a
-process whose name has `kiri` in it. The terminal does not scroll the screen
+process named `kiri`. The terminal does not scroll the screen
 there. Print mode has no frame to place
 tiles in, so a run that surely prints draws no sixel behind tmux and shows
 alt text (`plan::for_printing`). The route reads the same predicate

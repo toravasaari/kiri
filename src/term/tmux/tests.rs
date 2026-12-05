@@ -311,7 +311,7 @@ fn hooked(env: &Environment, answer: bool) -> (Vec<Vec<String>>, bool) {
 fn hooks_signal_the_process_from_the_pane_and_its_window_and_go_with_it() {
     let (calls, set) = hooked(&pane_three(), true);
     assert!(set);
-    let signal = "run-shell -b \"ps -p 42 -o comm= | grep -q kiri && kill -USR1 42\"";
+    let signal = "run-shell -b \"ps -p 42 -o comm= | grep -qx kiri && kill -USR1 42\"";
     // The pane hook wraps the command in single quotes: none inside.
     assert!(!signal.contains('\''), "{signal}");
     let idle = format!("if-shell -F \"#{{==:#{{pane_mode}},}}\" '{signal}'");
