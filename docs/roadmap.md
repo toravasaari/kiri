@@ -1120,6 +1120,11 @@ the terminals it is tested in.
 
 - If it can be done: zellij answers that animation is not supported.
 
+##### 5.1.5.3 Sixel through zellij
+
+- If it can be done: images in zellij under a terminal that draws sixel,
+  such as xterm or foot.
+
 #### 5.1.6 Smaller sixel
 
 - kiri's sixel of a picture is about twice the size of ImageMagick's, and
