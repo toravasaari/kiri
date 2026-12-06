@@ -1118,7 +1118,7 @@ the terminals it is tested in.
 
 ##### 5.1.5.2 Animation in zellij
 
-- If it can be done: zellij answers that animation is not supported.
+- Frames drawn by kiri, as in Ghostty: zellij plays none itself.
 
 ##### 5.1.5.3 Sixel through zellij
 
