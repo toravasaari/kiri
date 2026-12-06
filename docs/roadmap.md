@@ -1109,8 +1109,16 @@ the terminals it is tested in.
 
 #### 5.1.5 Zellij
 
+##### 5.1.5.1 kitty's images in zellij
+
+- Images, reading mode and large headings in zellij under kitty and
+  Ghostty, placed directly, as zellij draws no Unicode placeholders.
 - `--doctor`'s "Plays animations" row in zellij, which says the terminal
   plays them while zellij answers that animation is not supported.
+
+##### 5.1.5.2 Animation in zellij
+
+- If it can be done: zellij answers that animation is not supported.
 
 #### 5.1.6 Smaller sixel
 
@@ -1458,7 +1466,7 @@ in a third placeholder diacritic, was tried in kitty, Ghostty and kitty
 under tmux. Still to try, with an id whose high byte is not 0:
 
 - Zellij 0.45.1 does not draw the placeholders: it answers `U=1` with an
-  error that a probe can read, and draws images placed directly (5.1.5).
+  error that a probe can read, and draws images placed directly (5.1.5.1).
   iTerm2 is still to try.
 - WezTerm and Rio, once their Unicode placeholder support is released.
 - A terminal that draws the placeholders and ignores the third diacritic
