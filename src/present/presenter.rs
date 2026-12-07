@@ -90,6 +90,13 @@ impl Place {
         output::move_to(self.row, self.column, out)
     }
 
+    /// Moves to the first cell of the row and writes `bytes` there, the
+    /// way a row's line is written over its area.
+    fn write(&self, bytes: &[u8], out: &mut impl Write) -> io::Result<()> {
+        self.go(out)?;
+        out.write_all(bytes)
+    }
+
     /// Erases the row's cells in the area, and only those: a row that is
     /// not the screen's whole row is erased with ECH, as `2K` would take
     /// what is beside the area, a scaled heading's lower row or a sixel.
@@ -633,8 +640,7 @@ fn end_update(carried: bool, out: &mut impl Write) -> io::Result<()> {
 fn write_whole(rendered: &Rendered, places: &[Place], out: &mut impl Write) -> io::Result<()> {
     for (line, place) in rendered.lines.iter().zip(places) {
         if let Some(bytes) = line {
-            place.go(out)?;
-            out.write_all(bytes)?;
+            place.write(bytes, out)?;
         }
     }
     for bar in &rendered.bars {
@@ -673,8 +679,7 @@ fn write_changed(
             for r in rows_of(row).filter(|r| dirty[*r]) {
                 places[r].erase(writer, out)?;
                 if let Some(bytes) = &rendered.lines[r] {
-                    places[r].go(out)?;
-                    out.write_all(bytes)?;
+                    places[r].write(bytes, out)?;
                 }
             }
             for bar in rendered.bars.iter().filter(|bar| bar.row == row) {
@@ -695,8 +700,7 @@ fn write_changed(
     }
     for r in (0..dirty.len()).filter(|r| dirty[*r]) {
         if let Some(bytes) = &rendered.lines[r] {
-            places[r].go(out)?;
-            out.write_all(bytes)?;
+            places[r].write(bytes, out)?;
         }
     }
     for bar in rendered.bars.iter().filter(|bar| wanted(bar)) {
