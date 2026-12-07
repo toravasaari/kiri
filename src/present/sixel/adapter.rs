@@ -13,10 +13,12 @@
 //! cut from, each in a cache of its own with a budget. A picture is asked of
 //! the row only when it is not kept.
 //!
-//! Three of its facts are sixel's and not the Inline model's: a sixel drawn
-//! on the last row of the screen scrolls it, the terminal shows each row of
-//! sixels anew as soon as it is written, and xterm keeps only some of the
-//! sixels it drew when it redraws its window.
+//! Some of its facts are sixel's and not the Inline model's: a sixel drawn
+//! moves the cursor down a row (two in zellij), so one on the last row of
+//! the screen scrolls it; the terminal shows each row of sixels anew as soon
+//! as it is written; xterm keeps only some of the sixels it drew when it
+//! redraws its window; and in zellij an erase leaves the pictures under the
+//! cells.
 
 use std::collections::HashMap;
 use std::io::{self, Write};
