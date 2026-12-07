@@ -1,7 +1,7 @@
 //! Property test of the placed adapter's pieces: over any run of scrolls,
-//! resizes, clears, panels, notices and a sidebar, every frame leaves
-//! exactly the pieces its scene shows, none twice, none under a bar and
-//! none stuck, and quitting leaves none.
+//! resizes, clears, panels, notices, a sidebar and another document, every
+//! frame leaves exactly the pieces its scene shows, none twice, none under
+//! a bar and none stuck, and quitting leaves none.
 
 use proptest::prelude::*;
 
@@ -21,6 +21,8 @@ enum Step {
     /// A notice at a row and a column, its width.
     Notice(Option<(usize, usize, usize)>),
     Sidebar,
+    /// The other document, of the same lines and pixels, as after a link.
+    Document,
 }
 
 fn step() -> impl Strategy<Value = Step> {
@@ -33,6 +35,7 @@ fn step() -> impl Strategy<Value = Step> {
             .prop_map(Step::Panel),
         2 => proptest::option::of((1usize..9, 1usize..25, 1usize..8)).prop_map(Step::Notice),
         1 => Just(Step::Sidebar),
+        1 => Just(Step::Document),
     ]
 }
 
@@ -66,6 +69,7 @@ fn frames(steps: &[Step], lines: usize) -> Vec<Frame> {
             Step::Panel(placed) => panel = *placed,
             Step::Notice(placed) => notice = *placed,
             Step::Sidebar => frame.sidebar = !frame.sidebar,
+            Step::Document => frame.document = 1 - frame.document,
         }
         frame.panel = panel.and_then(|(row, rows, column, columns)| {
             fitted(frame.window, row..row + rows, column, columns)

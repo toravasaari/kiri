@@ -96,6 +96,9 @@ pub(super) struct Frame {
     /// A notice.
     pub notice: Option<Bars>,
     pub before: Before,
+    /// Which of two documents is shown, 0 or 1: the same lines, whose
+    /// pictures have the same pixels under keys of their own.
+    pub document: usize,
 }
 
 impl Frame {
@@ -107,6 +110,7 @@ impl Frame {
             panel: None,
             notice: None,
             before: Before::Nothing,
+            document: 0,
         }
     }
 
@@ -136,25 +140,28 @@ fn caps() -> Capabilities {
 }
 
 /// The images of [`PICTURES`], each in a colour of its own, and their
-/// placements.
-fn pictures() -> (Images, Vec<Rc<Placement>>) {
+/// placements, in each of the two documents.
+fn pictures() -> (Images, [Vec<Rc<Placement>>; 2]) {
     let mut images = Images::new();
-    let mut placements = Vec::new();
+    let mut placements = [Vec::new(), Vec::new()];
     for (n, (name, columns, rows)) in PICTURES.into_iter().enumerate() {
         let (width, height) = (columns * CELL.0, rows * CELL.1);
         let colour = image::Rgba([200, 40 * n as u8, 0, 255]);
         let pixels = image::RgbaImage::from_pixel(width.into(), height.into(), colour);
-        images.insert(name, Ok(Source::Raster(pixels)));
-        placements.push(Rc::new(Placement::block(
-            ImageKey::from(name),
-            Size {
-                width: width.into(),
-                height: height.into(),
-                columns,
-                rows,
-            },
-            Shows::Image,
-        )));
+        for (document, placements) in placements.iter_mut().enumerate() {
+            let key = ImageKey::from(name).in_document(document);
+            images.insert(key.clone(), Ok(Source::Raster(pixels.clone())));
+            placements.push(Rc::new(Placement::block(
+                key,
+                Size {
+                    width: width.into(),
+                    height: height.into(),
+                    columns,
+                    rows,
+                },
+                Shows::Image,
+            )));
+        }
     }
     (images, placements)
 }
@@ -254,10 +261,12 @@ fn check(
 
 /// What the pager writes for each of `frames` on the document of `items`,
 /// and then as it quits, the last of them: each checked on a screen as
-/// zellij keeps it, the first failure as the error.
+/// zellij keeps it, the first failure as the error. A frame that shows the
+/// other document has the encoder keep its images alone first, as the
+/// pager does with a new layout.
 pub(super) fn run(items: &[Item], frames: &[Frame]) -> Result<Vec<String>, String> {
     let (images, placements) = pictures();
-    let document = lines(items, &placements);
+    let documents = placements.map(|placements| lines(items, &placements));
     let caps = caps();
     let mut encoder = Encoder::with_adapter(Sending::default(), Chosen::Placed(Placed::new()));
     let mut presenter = Presenter::default();
@@ -265,8 +274,16 @@ pub(super) fn run(items: &[Item], frames: &[Frame]) -> Result<Vec<String>, Strin
     let mut ids = HashMap::new();
     let mut written = Vec::new();
     {
+        let mut kept = 0;
         let mut writer = Writer::new(&images, &caps, Page::default(), &mut encoder);
         for (n, frame) in frames.iter().enumerate() {
+            if frame.document != kept {
+                kept = frame.document;
+                drop(writer);
+                encoder.keep(&documents[kept], &caps);
+                writer = Writer::new(&images, &caps, Page::default(), &mut encoder);
+            }
+            let document = &documents[frame.document];
             match frame.before {
                 Before::Nothing => {}
                 Before::Forget => presenter.forget(),
@@ -396,6 +413,22 @@ fn a_piece_goes_inside_the_update_right_after_its_row_at_its_cell() {
         frame.contains(",p=21,x=0,y=0,w=30,h=20,c=3,r=1,C=1,z=-2,q=2\x1b\\"),
         "{frame:?}"
     );
+}
+
+#[test]
+fn another_document_with_the_same_pixels_has_every_piece_placed_again() {
+    // The encoder lets go of the first document's images and sends the
+    // second's, the same pixels under the same ids: the delete took every
+    // placement, so each row of a picture is placed again, not only the
+    // row that sent it.
+    let other = Frame {
+        document: 1,
+        ..Frame::at(WINDOW, 0)
+    };
+    let written =
+        run(&document(), &[Frame::at(WINDOW, 0), other]).unwrap_or_else(|e| panic!("{e}"));
+    let frame = &written[1];
+    assert!(frame.contains("a=d,d=I,"), "{frame:?}");
 }
 
 #[test]
