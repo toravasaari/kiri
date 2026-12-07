@@ -1,0 +1,12 @@
+---
+source: src/present/kitty/placed/tests.rs
+expression: shown(&rows)
+---
+cells: ESC 7  ESC 8ESC [2C
+piece at +0: image 0x07123456, x 0 y 0 w 20 h 20, over 2 cells, frame None
+  place: ESC _Ga=p,i=118633558,p=7,x=0,y=0,w=20,h=20,c=2,r=1,C=1,z=-2,q=2ESC \
+  away:  ESC _Ga=d,d=i,i=118633558,p=7,q=2ESC \
+cells: ESC 7   ESC 8ESC [3C
+piece at +0: image 0x09654321, x 0 y 0 w 30 h 20, over 3 cells, frame None
+  place: ESC _Ga=p,i=157631265,p=7,x=0,y=0,w=30,h=20,c=3,r=1,C=1,z=-2,q=2ESC \
+  away:  ESC _Ga=d,d=i,i=157631265,p=7,q=2ESC \

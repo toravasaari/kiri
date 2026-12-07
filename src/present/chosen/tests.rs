@@ -47,3 +47,14 @@ fn sixel_behind_tmux_without_a_place_and_no_graphics_get_kitty_s_adapter() {
         assert!(chosen.holds_images());
     }
 }
+
+#[test]
+fn the_placed_adapter_is_reached_through_the_chosen_one() {
+    use crate::present::adapter::Drawing;
+    let mut chosen = Chosen::Placed(Placed::new());
+    assert_eq!(chosen.facts(), Placed::new().facts());
+    assert_eq!(chosen.facts().drawing, Drawing::Pixels);
+    assert!(chosen.holds_images() && chosen.held().is_some());
+    // What a row keeps back comes through it.
+    assert!(chosen.take_kept().is_empty());
+}

@@ -256,6 +256,9 @@ fn adapter_text(caps: &Capabilities) -> &'static str {
     match Chosen::for_terminal(caps) {
         Chosen::Kitty(_) => "kitty's graphics protocol: the terminal holds each image",
         Chosen::Sixel(_) => "sixel: each row is written with its pixels, and nothing is held",
+        Chosen::Placed(_) => {
+            "kitty's graphics protocol, placed row by row: the terminal holds each image"
+        }
     }
 }
 

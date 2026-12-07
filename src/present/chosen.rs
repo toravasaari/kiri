@@ -10,6 +10,7 @@ use std::sync::Arc;
 
 use crate::present::adapter::{Adapter, Facts, Held, Identity, Kept, Plan, Prepare, Row, Slices};
 use crate::present::kitty::adapter::Kitty;
+use crate::present::kitty::placed::Placed;
 use crate::present::sixel::adapter::Sixel;
 use crate::typeset::caps::{Capabilities, Graphics};
 
@@ -23,6 +24,10 @@ pub enum Chosen {
     Kitty(Kitty),
     /// Sixel, where the terminal draws it and kiri may write it there.
     Sixel(Sixel),
+    /// kitty's graphics protocol with each row of an image placed over
+    /// blank cells, where the terminal draws no Unicode placeholders.
+    /// No terminal is given it yet.
+    Placed(Placed),
 }
 
 impl Default for Chosen {
@@ -53,6 +58,7 @@ impl Chosen {
         match self {
             Self::Kitty(kitty) => kitty,
             Self::Sixel(sixel) => sixel,
+            Self::Placed(placed) => placed,
         }
     }
 
@@ -60,6 +66,7 @@ impl Chosen {
         match self {
             Self::Kitty(kitty) => kitty,
             Self::Sixel(sixel) => sixel,
+            Self::Placed(placed) => placed,
         }
     }
 }

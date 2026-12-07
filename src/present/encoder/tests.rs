@@ -2379,7 +2379,7 @@ mod parts_on_screen {
             .unwrap();
         let before = match &encoder.adapter {
             Chosen::Sixel(sixel) => sixel.encoded_pictures(),
-            Chosen::Kitty(_) => panic!("not sixel"),
+            Chosen::Kitty(_) | Chosen::Placed(_) => panic!("not sixel"),
         };
         let picture = page.pictures()[1].key.clone();
         let jobs = encoder.frame_jobs(&picture, &page.images, caps);
@@ -2421,7 +2421,7 @@ mod parts_on_screen {
         }
         let after = match &encoder.adapter {
             Chosen::Sixel(sixel) => sixel.encoded_pictures(),
-            Chosen::Kitty(_) => panic!("not sixel"),
+            Chosen::Kitty(_) | Chosen::Placed(_) => panic!("not sixel"),
         };
         assert_eq!(
             after, before,

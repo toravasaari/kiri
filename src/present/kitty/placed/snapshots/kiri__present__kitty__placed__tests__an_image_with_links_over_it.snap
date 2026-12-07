@@ -1,0 +1,8 @@
+---
+source: src/present/kitty/placed/tests.rs
+expression: shown(&rows)
+---
+cells: ESC 7ESC ]8;;https://l.example/ESC \ ESC ]8;;ESC \ ESC ]8;;https://l.example/ESC \  ESC ]8;;ESC \ESC 8ESC [4C
+piece at +0: image 0x07123456, x 10 y 0 w 40 h 20, over 4 cells, frame None
+  place: ESC _Ga=p,i=118633558,p=7,x=10,y=0,w=40,h=20,c=4,r=1,C=1,z=-2,q=2ESC \
+  away:  ESC _Ga=d,d=i,i=118633558,p=7,q=2ESC \

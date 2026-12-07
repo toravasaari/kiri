@@ -300,9 +300,11 @@ pub enum Drawing {
     /// Characters in colours of the adapter's own, as kitty's placeholders
     /// are: they leave the terminal's default foreground after them.
     Characters,
-    /// Pixels drawn over blank cells in the row's style, as a sixel is. A
-    /// character written over a cell removes its pixels, so nothing is
-    /// written after a row that reaches the last column of the window.
+    /// Pixels drawn over blank cells in the row's style, as a sixel or an
+    /// image placed over the row is. A character written over a cell
+    /// removes a sixel's pixels, so nothing is written after a row that
+    /// reaches the last column of the window; it does not remove a
+    /// placement, which only its delete takes away.
     Pixels,
 }
 
