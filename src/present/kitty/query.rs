@@ -52,9 +52,11 @@ pub const GRAPHICS_ANSWER: &str = "\x1b_Gi=31;OK";
 /// graphics protocol ignores it. [`placeholders_rejected`] reads the answer.
 pub const PLACEHOLDERS: &str = "\x1b_Gi=32,a=q,U=1,s=1,v=1,f=24,t=d;AAAA\x1b\\";
 
-/// Whether `text` holds an answer to [`PLACEHOLDERS`] that is not `OK`,
-/// such as zellij's `ENOTSUPPORTED:unicode placeholders are not supported`.
-/// No answer, or one cut short, tells nothing, and is not a rejection.
+/// Whether `text` holds an error answer to [`PLACEHOLDERS`], such as
+/// zellij's `ENOTSUPPORTED:unicode placeholders are not supported`: the
+/// protocol's error codes all start with `E`. No answer, one cut short, an
+/// empty message or the query itself echoed back tells nothing, and is not
+/// a rejection.
 pub fn placeholders_rejected(text: &str) -> bool {
     const START: &str = "\x1b_Gi=32";
     text.match_indices(START).any(|(at, _)| {
@@ -67,7 +69,7 @@ pub fn placeholders_rejected(text: &str) -> bool {
         };
         rest[..end]
             .split_once(';')
-            .is_some_and(|(_, message)| message != "OK")
+            .is_some_and(|(_, message)| message.starts_with('E'))
     })
 }
 
@@ -217,6 +219,11 @@ mod tests {
         assert!(placeholders_rejected("\x1b_Gi=32;EINVAL\x07"));
         assert!(placeholders_rejected("\x1b_Gi=32,p=1;EINVAL\x1b\\"));
         assert!(!placeholders_rejected("\x1b_Gi=32;OK\x1b\\"));
+        assert!(!placeholders_rejected("\x1b_Gi=32;OK\x07"));
+        // One rejection is enough, also after an `OK` for the same id.
+        assert!(placeholders_rejected(&format!(
+            "\x1b_Gi=32;OK\x1b\\{REJECTED}"
+        )));
     }
 
     #[test]
@@ -230,6 +237,11 @@ mod tests {
         ));
         // Another image id that starts with the same digits.
         assert!(!placeholders_rejected("\x1b_Gi=321;EINVAL\x1b\\"));
+        // The query itself, echoed back, is no answer: its `AAAA` is no
+        // error.
+        assert!(!placeholders_rejected(PLACEHOLDERS));
+        // Nor is an empty message.
+        assert!(!placeholders_rejected("\x1b_Gi=32;\x1b\\"));
         // An answer cut short.
         assert!(!placeholders_rejected("\x1b_Gi=32;ENOTSUPP"));
         assert!(!placeholders_rejected("\x1b_Gi=32"));
