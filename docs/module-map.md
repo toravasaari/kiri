@@ -236,7 +236,7 @@ kitty's escape sequences: the graphics protocol, the text sizing protocol, and t
 |---|---|
 | [`adapter.rs`](../src/present/kitty/adapter.rs) | kitty's graphics protocol behind the adapter contract, in the Held model. Tests: `tests.rs`. |
 | [`graphics.rs`](../src/present/kitty/graphics.rs) | kitty's graphics protocol: sending images and showing them with Unicode placeholders, or placed one row at a time. Tests: `tests.rs`. |
-| [`placed.rs`](../src/present/kitty/placed.rs) | kitty's graphics protocol behind the adapter contract for a terminal that draws no Unicode placeholders, as zellij: each row of an image is placed over blank cells, in the Held model. Tests: `tests.rs`. |
+| [`placed.rs`](../src/present/kitty/placed.rs) | kitty's graphics protocol behind the adapter contract without Unicode placeholders: each row of an image is placed over blank cells. Tests: `tests.rs`. |
 | [`query.rs`](../src/present/kitty/query.rs) | Queries that tell whether a terminal speaks kitty's protocols, and how to read the answers. |
 | [`text.rs`](../src/present/kitty/text.rs) | kitty's text sizing protocol (OSC 66). |
 

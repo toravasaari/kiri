@@ -1,6 +1,8 @@
-//! kitty's graphics protocol behind the adapter contract for a terminal that
-//! draws no Unicode placeholders, as zellij: each row of an image is placed
-//! over blank cells, in the Held model.
+//! kitty's graphics protocol behind the adapter contract without Unicode
+//! placeholders: each row of an image is placed over blank cells.
+//!
+//! It is for a terminal that draws no placeholders, as zellij, and it is
+//! in the Held model.
 //!
 //! The images are sent once without a placement, as for kitty's adapter.
 //! A row's cells are written blank, in the row's style, with its links over
