@@ -1569,3 +1569,24 @@ fn printed_pieces_come_after_their_row_back_at_their_column_under_new_numbers() 
     assert!(rows[3].contains("CRESC[3CESC_Ga=p"), "{rows:#?}");
     insta::assert_snapshot!(rows.join("\n"));
 }
+
+#[test]
+fn a_link_in_text_is_opened_and_closed_with_exactly_these_bytes() {
+    let caps = Capabilities::kitty(40);
+    let url = |text: &str| Style {
+        link: Some(Rc::from(text)),
+        ..Style::default()
+    };
+    let spans = [
+        Span::new("a", Style::default()),
+        Span::new("b", url("https://a.example/\x1b]8;;evil")),
+        Span::new("c", url("https://b.example/")),
+        Span::new("d", Style::default()),
+    ];
+    let mut current = Style::default();
+    let mut out = Vec::new();
+    write_spans(&spans, Style::clone, &mut current, &caps, &mut out).unwrap();
+    let expected = "a\x1b]8;;https://a.example/]8;;evil\x1b\\b\x1b]8;;\x1b\\\
+         \x1b]8;;https://b.example/\x1b\\c\x1b]8;;\x1b\\d";
+    assert_eq!(String::from_utf8(out).unwrap(), expected);
+}

@@ -19,7 +19,8 @@ use crate::present::adapter::{
     Adapter, Answer, Cells, Drawing, Facts, FrameSignal, Held, Identity, Kind, Model, Outgoing,
     Placing, Play, Row,
 };
-use crate::present::kitty::graphics::{self, Form, LinkRun, Pixels};
+use crate::present::cells::Link;
+use crate::present::kitty::graphics::{self, Form, Pixels};
 use crate::present::kitty::query;
 use crate::typeset::caps::{Capabilities, Effort, Graphics};
 use crate::typeset::reading::engine::RowLink;
@@ -220,12 +221,12 @@ pub(super) fn pixels(image: &RgbaImage) -> Pixels<'_> {
 /// `links` as runs over the placeholders of the image's columns `written`,
 /// counted from the first of them: what is over other columns is left out
 /// and a link that reaches past them ends at their edge.
-pub(super) fn clip<'a>(links: &'a [RowLink], written: &Range<u16>) -> Vec<LinkRun<'a>> {
+pub(super) fn clip<'a>(links: &'a [RowLink], written: &Range<u16>) -> Vec<Link<'a>> {
     (links.iter())
         .filter_map(|link| {
             let from = link.columns.start.max(written.start);
             let to = link.columns.end.min(written.end);
-            (from < to).then(|| LinkRun {
+            (from < to).then(|| Link {
                 columns: from - written.start..to - written.start,
                 url: &link.url,
             })

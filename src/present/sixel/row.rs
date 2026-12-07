@@ -3,7 +3,8 @@
 //! sixel drawn over them.
 
 use std::io::{self, Write};
-use std::ops::Range;
+
+use crate::present::cells::{Link, step_past, write_blanks};
 
 /// One of the sixels of a row: the pixels of some of its cells, from the
 /// cell `offset` cells from the row's first, as a `DCS ... ST` sequence.
@@ -12,13 +13,6 @@ use std::ops::Range;
 pub struct Tile {
     pub offset: u16,
     pub bytes: Vec<u8>,
-}
-
-/// A hyperlink over some of a row's cells, counted from the first.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Link<'a> {
-    pub columns: Range<u16>,
-    pub url: &'a str,
 }
 
 /// Writes `tiles` over `width` cells from the cursor, in the style the
@@ -42,26 +36,7 @@ pub fn write_cells(
     links: &[Link<'_>],
     reaches_last: bool,
 ) -> io::Result<()> {
-    out.write_all(b"\x1b7")?;
-    let mut open = false;
-    for at in 0..width {
-        if let Some(link) = links.iter().find(|link| link.columns.start == at) {
-            // Control characters would end the sequence early.
-            let url: String = link.url.chars().filter(|c| !c.is_control()).collect();
-            write!(out, "\x1b]8;;{url}\x1b\\")?;
-            open = true;
-        }
-        out.write_all(b" ")?;
-        if links.iter().any(|link| link.columns.end == at + 1) {
-            out.write_all(b"\x1b]8;;\x1b\\")?;
-            open = false;
-        }
-    }
-    // A link that reaches past the last cell ends there.
-    if open {
-        out.write_all(b"\x1b]8;;\x1b\\")?;
-    }
-    out.write_all(b"\x1b8")?;
+    write_blanks(out, width, links)?;
     for tile in tiles.iter().filter(|tile| !tile.bytes.is_empty()) {
         if tile.offset > 0 {
             write!(out, "\x1b[{}C", tile.offset)?;
@@ -69,10 +44,7 @@ pub fn write_cells(
         out.write_all(&tile.bytes)?;
         out.write_all(b"\x1b8")?;
     }
-    if !reaches_last && width > 0 {
-        write!(out, "\x1b[{width}C")?;
-    }
-    Ok(())
+    step_past(out, width, reaches_last)
 }
 
 #[cfg(test)]

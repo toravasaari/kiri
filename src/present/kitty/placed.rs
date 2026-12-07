@@ -30,9 +30,9 @@ use crate::present::adapter::{
     Adapter, Answer, Cells, Crop, Drawing, Facts, FrameSignal, Held, Identity, Kept, Kind, Model,
     Outgoing, Placing, Play, Row,
 };
+use crate::present::cells::{Link, step_past, write_blanks};
 use crate::present::kitty::adapter::{clip, kept_bytes, pixels};
 use crate::present::kitty::graphics;
-use crate::present::sixel::{Link, write_cells};
 use crate::typeset::caps::Effort;
 use crate::typeset::reading::engine::RowLink;
 
@@ -140,7 +140,8 @@ impl Adapter for Placed {
             });
         }
         let width = columns.end.saturating_sub(columns.start);
-        write_cells(&mut out, width, &[], &links(row.links, &columns), row.last)
+        write_blanks(&mut out, width, &links(row.links, &columns))?;
+        step_past(&mut out, width, row.last)
     }
 
     fn take_kept(&mut self) -> Vec<Kept> {

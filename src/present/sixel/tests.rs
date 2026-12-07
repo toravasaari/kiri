@@ -1,6 +1,7 @@
 use image::{Rgba, RgbaImage};
 
-use super::{Options, Prepared, Rgb, tiles};
+use super::{Options, Prepared, tiles};
+use crate::present::cells::Rgb;
 
 /// A small sixel decoder, so that tests check what a terminal would draw
 /// and not only the bytes. Colours come back as the percentages the

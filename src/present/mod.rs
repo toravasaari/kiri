@@ -9,6 +9,7 @@
 pub mod adapter;
 pub mod blocks;
 pub mod cell_query;
+pub mod cells;
 pub mod chosen;
 pub mod clipboard;
 pub mod encoder;

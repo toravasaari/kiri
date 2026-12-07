@@ -19,9 +19,9 @@ use crate::present::adapter::{
     Slices, Traffic,
 };
 use crate::present::answers::CURSOR_POSITION;
+use crate::present::cells::{Rgb, close_link, open_link};
 use crate::present::encoder::{Encoder, Near};
 use crate::present::kitty;
-use crate::present::sixel::Rgb;
 use crate::typeset::caps::{Capabilities, Carrier, Effort};
 use crate::typeset::color::{Color, Underline};
 use crate::typeset::images::build::{FramesJob, Signature};
@@ -1263,12 +1263,10 @@ fn transition(
 ) -> io::Result<()> {
     if from.link != to.link {
         if from.link.is_some() {
-            out.write_all(b"\x1b]8;;\x1b\\")?;
+            close_link(out)?;
         }
         if let Some(url) = &to.link {
-            // Control characters would end the sequence early.
-            let url: String = url.chars().filter(|c| !c.is_control()).collect();
-            write!(out, "\x1b]8;;{url}\x1b\\")?;
+            open_link(out, url)?;
         }
     }
     if from.attributes() != to.attributes() {
