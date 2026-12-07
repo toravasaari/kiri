@@ -99,7 +99,7 @@ From the repository root:
   in those terminals, to see what kiri does where no image protocol draws.
   Each runs 120 columns wide and as tall as `--size` allows (default
   1280x6000, in rows of 20 pixels), in the terminal's default font at the
-  size that makes a cell about 10 x 20 pixels (13 pt, GNOME `--zoom=1.1`,
+  size that makes a cell about 10 x 20 pixels (13 pt, GNOME `--zoom=1.2`,
   mlterm `-w 17`), without menu, tab or scroll bar where the terminal lets
   one off. They take no `--key` and no `--kitty-config`. Notes:
   - Each uses its own configuration, never the user's: Konsole and

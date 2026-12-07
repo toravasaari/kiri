@@ -363,8 +363,14 @@ settle() {
 		grab "$shot"
 		# Konsole, Alacritty, WezTerm, GNOME Terminal and mlterm have
 		# margins that the cell arithmetic does not know, so for them two
-		# equal screenshots in a row are all there is to wait for.
+		# equal screenshots in a row, with more than one colour, are all there is to wait for.
 		if [ "$measured_inset" -eq 1 ] && ! cursor_drawn "$shot"; then
+			rm -f "$prev"
+			continue
+		fi
+		# A window not yet drawn is one colour, and equal to itself.
+		if [ "$measured_inset" -eq 0 ] &&
+			[ "$(magick "$shot" -format %k info:)" -le 2 ]; then
 			rm -f "$prev"
 			continue
 		fi
@@ -507,7 +513,7 @@ start_terminal() {
 		# about 10 x 20 pixels.
 		"${env[@]}" GDK_BACKEND=x11 LIBGL_ALWAYS_SOFTWARE=1 GTK_A11Y=none \
 			CELL_FROM_AREA=1 dbus-run-session -- gnome-terminal --wait --hide-menubar \
-			--zoom=1.1 --geometry="${cells_wide}x${cells_high}+0+0" -- \
+			--zoom=1.2 --geometry="${cells_wide}x${cells_high}+0+0" -- \
 			bash -c "$inner" "$work/done" "$kiri" "${kiri_args[@]}" "$1" \
 			>"$work/terminal.log" 2>&1 &
 		;;
