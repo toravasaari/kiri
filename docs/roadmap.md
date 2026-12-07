@@ -200,7 +200,7 @@ build for formulas alone.
 
 #### 4.3.3 Renderers from the configuration file
 
-Needs G5.3.
+Needs G5.3 and G6.12.
 
 - A code block in any language drawn by a program that the configuration
   file names: a way out when kiri has no support of its own for a rare
@@ -442,7 +442,7 @@ Its open items need G7.3.1.
 #### 4.6.12 Source beside the document
 
 - The Markdown source beside the rendered document, each part across from
-  the other. Needs the source line map of 4.6.14.
+  the other. Needs the source line map of 4.6.14, and G7.8.3.
 
 #### 4.6.14 Line numbers of the source
 
@@ -458,13 +458,13 @@ Its open items need G7.3.1.
   read, with the part in view marked on it. An image where the terminal
   draws images, braille characters elsewhere, as code-minimap draws them.
   Search matches, headings and the changes that following finds could be
-  marked on it too. Needs G1.11.2.
+  marked on it too. Needs G1.11.2 and G7.8.3.
 
 ### 4.7 Other input formats
 
 #### 4.7.1 Formats
 
-Needs G2.6.2 and G2.6.3.
+Needs G1.15.3, G2.6.2 and G2.6.3, and G6.12 for a program such as pandoc.
 
 - reStructuredText, Org, AsciiDoc, possibly through pandoc.
 - Jupyter notebooks (`.ipynb`): Markdown cells, code cells with syntax
@@ -496,7 +496,7 @@ Needs G2.6.2 and G2.6.3.
 
 #### 4.7.2 Large files
 
-Needs G1.11.2.
+Needs G1.11.2, and G1.16 in reading mode.
 
 - (done in the pager) Lazy layout, so that a large file, such as a CSV export, opens at once
   and takes little memory: only the source and where each line starts are
@@ -724,9 +724,13 @@ Opening and closing `<details>` needs G1.11.2 and G7.3.4.
 
 ##### 4.10.2.8 HTML table spans
 
+Needs G1.15.4.
+
 - `colspan` and `rowspan` in an HTML table.
 
 ##### 4.10.2.9 Tables and code in cells
+
+Needs G1.15.4.
 
 - A nested table and a `<pre>` in a cell, possibly a quote; `align` of cells.
 
@@ -817,6 +821,8 @@ scale, built once for all of these:
 
 #### 4.12.2 PDF
 
+Needs G1.15.3 and G2.6.2, and G6.12 for the minimal build's program.
+
 - PDF documents shown as images, as a quick look that saves opening a
   PDF reader rather than a replacement for one: `kiri file.pdf` and
   `![](figure.pdf)` in a document show the first page. A setting and a
@@ -836,7 +842,7 @@ The counterpart of several files (4.9.2) for images.
 
 - An image inside a link can be clicked: the image's placeholder cells are
   wrapped in the link's OSC 8 hyperlink, as text is.
-- Images inside table cells, which now show their alt text.
+- Images inside table cells, which now show their alt text. Needs G1.15.4.
 - Images inside running text. (done)
 
 #### 4.12.5 An image on its own
@@ -866,7 +872,7 @@ The counterpart of several files (4.9.2) for images.
 
 #### 4.12.8 Remote images
 
-Needs G5.3.
+Needs G5.3 and G6.12.
 
 - Images from URLs, as many other viewers show them. `https:` URLs and
   the local machine, also over `http:`, are fetched by default; the local
@@ -904,7 +910,7 @@ split once it is worked on.
 
 ### 4.14 Menu
 
-Needs G7.2.2 and G7.2.4; the help comes with G7.2.3, and the theme among the options needs G1.8.1 and G2.5.1 too.
+Needs G7.2.2 and G7.2.4; the help comes with G7.2.3, and the theme among the options needs G1.8.1 and G2.5.1 too. A panel besides the help needs G7.8.2.
 
 A menu in the pager, from which its keys and settings can be found.
 
@@ -1057,6 +1063,8 @@ the terminals it is tested in.
 
 #### 5.1.1 Ghostty and WezTerm
 
+Needs G3.6.
+
 - kitty's graphics protocol in other terminals that speak it: which of
   them have Unicode placeholders, and what the probe finds there.
 - Done for Ghostty: it has the placeholders but no text sizing, so images,
@@ -1098,6 +1106,8 @@ the terminals it is tested in.
   layout's last column may lose the row's trailing fill.
 
 #### 5.1.3 iTerm2's protocol
+
+Needs G3.6.
 
 - Images through iTerm2's protocol, in iTerm2 and the terminals that
   follow it.
@@ -1272,7 +1282,7 @@ Needs G1.10.1 for byte ranges and G7.3.1 for handing the terminal over.
 
 ### 5.7 Plugins
 
-Needs G5.3, G7.2.2 and G7.3.1.
+Needs G5.3, G6.12, G7.2.2 and G7.3.1.
 
 Some ideas:
 
@@ -1432,13 +1442,22 @@ A part that needs one names it, such as "needs G1.3".
 - Reading mode's layout made ready in the background while a document
   opened as text is shown.
 
-#### G1.15 A block type said once
+#### G1.15 Block types and formats said once
 
 - G1.15.1 The text part of a block kind from one function, asked by both
   layouts, the text and the image plan.
 - G1.15.2 What else a block kind is, as methods of `Block` beside
   `children`: whether it can be an image alone, whether reading mode lays
   it out, its margins. One `match` for each layout stays.
+- G1.15.3 Input formats as one table. Done at the start of its first
+  user, 4.7.1 or 4.12.2.
+- G1.15.4 Grid cells that hold blocks, and spans. Done at the start of
+  its first user: 4.10.2.8, 4.10.2.9 or images in table cells (4.12.4).
+
+#### G1.16 A part at a time in reading mode
+
+- Reading mode lays out only near the view, as the cell layout does for
+  code blocks and long tables. A look first at what it lays out today.
 
 ### G2 Images
 
@@ -1649,7 +1668,8 @@ apart from it, so that scrolling does not wait for them.
 
 #### G5.4 A setting in one entry
 
-- G5.4.1 The doctor's table of settings written from the registry.
+- G5.4.1 The doctor's table of settings written from the registry; the
+  registry's `owner`, which nothing reads, read or dropped.
 - G5.4.2 Owners build their values from the settings: the pager's
   settings as one value that the state takes, instead of the frontend and
   the loop copying them field by field.
@@ -1662,6 +1682,10 @@ apart from it, so that scrolling does not wait for them.
 - (done) One light or dark page type for diagrams and themes.
 - (done) A look at how kiri handles `\r` as a line ending (lone, or before `\n`)
   across parsing, layout and the position map.
+- `Encoder::new()` and its `Default`, which give kitty's adapter whatever
+  the terminal, behind `cfg(test)`.
+- One number for what tmux drops: `Carrier::drops_past` is not read, and
+  `src/present/tmux.rs` has its own.
 
 #### G6.2 Shorter help texts (done)
 
@@ -1762,6 +1786,13 @@ apart from it, so that scrolling does not wait for them.
   is a step of its own, pure moves with the tests unchanged. The contents
   bar's keys, preview and drag are done (`contents_bar.rs`).
 
+#### G6.12 The work runner for more than images
+
+- A result that is not an image, a limit for each kind of resource
+  (programs, the network), and the supervision of a program apart from
+  diagrams. Done at the start of its first user: 4.3.3, 4.7.1, 4.12.2 or
+  4.12.8.
+
 ### G7 Pager
 
 #### G7.1 Every warning in the pager
@@ -1837,6 +1868,16 @@ that needs it, not on its own.
 - A harness that lays a document out, steps keys, lays out again when the
   step asks for it, and gives the rows of the frame, without a terminal's
   bytes. A look first at how much of the loop it needs.
+
+#### G7.8 Panels and chrome
+
+- G7.8.1 The looks of the status line, the contents bar and the panel
+  built in the state engine, not in the loop.
+- G7.8.2 A panel for more than the help.
+- G7.8.3 The contents bar as one model in the state, and one scroll bar
+  for the bar and the panel.
+- G7.8.4 The status line and the warning line as areas of the map, so
+  that a click on them is found as a click on the bar is.
 
 ## Uncategorized (extras)
 
@@ -2393,6 +2434,15 @@ start sets options and hooks, and its end removes the hooks (three
 repaints), so the pictures of a kiri in a neighbour pane are erased until
 Ctrl+L or a scroll. Seen once, text gone from the first of two kiris; the
 cause is measured with the tmux commands alone, not in a real terminal.
+
+#### B52 A reload takes away what a changed configuration file told
+
+What a changed configuration file tells above the status line, the keys
+that wait for the next start or why the file does not read, is one of the
+top document's warnings, and a reload of the document puts its new
+warnings in their place. A followed file that is written often takes the
+message away at once. Read in the code, not seen in a terminal. The
+message should stay until the settings are resolved again.
 
 ### Upstream bugs
 
