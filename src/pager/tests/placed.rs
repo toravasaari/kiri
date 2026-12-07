@@ -267,11 +267,11 @@ fn a_picture_in_a_line_is_placed_at_its_column() {
         None => frame.clone(),
     };
     let mut screen = Screen::new();
-    screen.feed(&terminal.frames()[0]);
-    let pieces: BTreeMap<_, _> = (screen.placements().iter())
+    screen.feed(&update);
+    let pieces: Vec<_> = (screen.placements().iter())
         .map(|piece| (piece.row, piece.column))
         .collect();
-    assert!(pieces.values().all(|column| *column > 1), "{pieces:?}");
+    assert_eq!(pieces, [(1, 8)]);
 }
 
 /// A document of a mermaid diagram and a formula of their own, with the
