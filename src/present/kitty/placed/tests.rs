@@ -236,6 +236,25 @@ fn a_piece_is_placed_and_taken_away_by_its_number_as_graphics_writes_it() {
 }
 
 #[test]
+fn each_band_is_placed_under_a_number_of_its_own_over_the_text() {
+    let mut placed = Placed::new();
+    let placing = Placing {
+        image: IMAGE,
+        down: 3,
+    };
+    let at = |placed: &mut Placed| text(&bytes(|out| placed.place(placing, out)));
+    let id = IMAGE.value();
+    assert_eq!(
+        at(&mut placed),
+        format!("ESC _Ga=p,q=2,i={id},p=1,C=1,Y=3,z=1ESC \\")
+    );
+    assert!(at(&mut placed).contains(",p=2,"));
+    // The number runs on past the largest and is never 0.
+    placed.band = u32::MAX;
+    assert!(at(&mut placed).contains(",p=1,"));
+}
+
+#[test]
 fn a_row_with_one_image() {
     let (block, images) = (placement(3, 2), Images::new());
     let rows = [row(IMAGE, (&block, &images), 1, 0..3)];

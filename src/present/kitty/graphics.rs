@@ -263,6 +263,26 @@ pub fn place(out: &mut impl Write, id: Identity, down: u16) -> io::Result<()> {
     )
 }
 
+/// [`place`] as placement `number` of the image, for a terminal that keeps a
+/// placement apart by its image and number: placing the same pair again
+/// somewhere else leaves a stuck copy in zellij. `number` is not 0, which
+/// means none.
+pub fn place_numbered(
+    out: &mut impl Write,
+    id: Identity,
+    number: u32,
+    down: u16,
+) -> io::Result<()> {
+    if number == 0 {
+        return Err(invalid("a numbered placement has a number"));
+    }
+    write!(
+        out,
+        "{START}a=p,q=2,i={},p={number},C=1,Y={down},z=1\x1b\\",
+        id.value()
+    )
+}
+
 /// `pixels`, checked against their size, compressed as `effort` says and in
 /// base64: as RGB when `rgb`, without their alpha, and otherwise as they are.
 fn compressed(pixels: &Pixels, rgb: bool, effort: Effort) -> io::Result<Vec<u8>> {

@@ -19,7 +19,7 @@ use crate::typeset::reading::page::Wide;
 
 /// What zellij under kitty gets: kitty's graphics, placed, without playback
 /// or the terminal's own scroll, as `with_probe` sets them.
-fn caps(columns: u16) -> Capabilities {
+pub(super) fn caps(columns: u16) -> Capabilities {
     Capabilities {
         graphics: Graphics::kitty_placed(),
         playback: Playback::None,
@@ -68,7 +68,7 @@ fn covered(screen: &Screen) -> Vec<(usize, usize)> {
 /// scene shows, each once, with none stuck and none placed at another depth
 /// than the pieces'. The most cells any frame showed an image on, or the
 /// first frame that fails as the error.
-fn agree(terminal: &Fake) -> Result<usize, String> {
+pub(super) fn agree(terminal: &Fake) -> Result<usize, String> {
     let mut screen = Screen::new();
     let mut most = 0;
     for (n, (frame, seen)) in terminal.frames().iter().zip(terminal.seen()).enumerate() {

@@ -271,6 +271,44 @@ fn the_band_moves_on_at_each_frame_while_an_image_loads() {
 }
 
 #[test]
+fn on_the_placed_path_the_band_is_placed_under_a_number_of_its_own_each_frame() {
+    use super::placed::{agree, caps};
+    let mut reload = red_then(filled(20, 20, [0, 0, 255, 255]));
+    let red = filled(20, 20, [255, 0, 0, 255]);
+    let terminal = loading_with(
+        caps(80),
+        12,
+        &around(2, "a.png"),
+        vec![("a.png", red)],
+        &mut reload,
+        &[b"r", b"", b"", b"", b"", b""],
+        &[5],
+        settings::Follow::Off,
+    );
+    // After every frame the pieces are those of the scene, none stuck: the
+    // dimmed image's piece among them.
+    agree(&terminal).unwrap_or_else(|error| panic!("{error}"));
+    // A band is a placement over the text (`z=1`), with a number, and a
+    // number is never placed twice in the run: the frame that moves it is
+    // drawn whole, and what is placed again under the number of one that
+    // is there leaves a copy in zellij that nothing takes away.
+    let out = String::from_utf8(terminal.out.clone()).unwrap();
+    let bands: Vec<&str> = (out.split("\x1b_Ga=p,").skip(1))
+        .filter_map(|command| command.split("\x1b\\").next())
+        .filter(|keys| keys.ends_with("z=1"))
+        .collect();
+    assert!(bands.len() >= 5, "{bands:?}");
+    let numbers: Vec<Option<&str>> = (bands.iter())
+        .map(|keys| keys.split(',').find(|key| key.starts_with("p=")))
+        .collect();
+    assert!(numbers.iter().all(Option::is_some), "{bands:?}");
+    let mut once = numbers.clone();
+    once.sort_unstable();
+    once.dedup();
+    assert_eq!(once.len(), numbers.len(), "{bands:?}");
+}
+
+#[test]
 fn a_new_image_without_an_old_one_shows_its_alt_text_with_the_band_below_it() {
     on_both(|| {
         let mut reload = Background {

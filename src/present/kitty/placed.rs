@@ -52,6 +52,9 @@ const _: () = assert!(STORES < 250_000_000);
 pub struct Placed {
     /// The pieces of the row written last, kept back.
     kept: Vec<Kept>,
+    /// The number the last band was placed under, which is never used
+    /// again.
+    band: u32,
 }
 
 impl Placed {
@@ -189,8 +192,13 @@ impl Held for Placed {
         graphics::control(&mut out, image, play)
     }
 
+    /// A band under a number nothing else in the run has: a frame that has
+    /// one is drawn whole, which takes the last one away, and a number that
+    /// is used again for a band somewhere else would leave a copy in
+    /// zellij that nothing takes away. Never 0, which is no number.
     fn place(&mut self, placing: Placing, mut out: &mut dyn Write) -> io::Result<()> {
-        graphics::place(&mut out, placing.image, placing.down)
+        self.band = self.band.wrapping_add(1).max(1);
+        graphics::place_numbered(&mut out, placing.image, self.band, placing.down)
     }
 
     fn send_shade(&mut self, alpha: u8, effort: Effort, mut out: &mut dyn Write) -> io::Result<()> {
