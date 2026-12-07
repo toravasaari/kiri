@@ -1,4 +1,5 @@
-//! The 16-colour encoder: each character and pair of palette colours is judged by the colour the cell shows from a distance as well as by its pixels, so that two palette colours can mix into one the palette lacks.
+//! The 16-colour encoder: each character and pair of palette colours is
+//! judged by its pixels and by the colour the cell shows from a distance.
 //!
 //! The cost of a character with colours f (under its mask) and g is the
 //! squared error of its pixels against f and g, plus the error of the mix of

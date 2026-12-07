@@ -1,6 +1,5 @@
-//! Colours of the block encoder: sRGB bytes with their linear light and
-//! Oklab, the 256 palette, the 16 colours of a terminal, and the colour a
-//! cell is written with.
+//! Colours of the block encoder: sRGB bytes, their linear light and Oklab,
+//! the palettes, and the colour a cell is written with.
 
 /// An sRGB colour.
 pub type Rgb = [u8; 3];
