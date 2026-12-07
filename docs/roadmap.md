@@ -1428,6 +1428,14 @@ A part that needs one names it, such as "needs G1.3".
 - Reading mode's layout made ready in the background while a document
   opened as text is shown.
 
+#### G1.15 A block type said once
+
+- G1.15.1 The text part of a block kind from one function, asked by both
+  layouts, the text and the image plan.
+- G1.15.2 What else a block kind is, as methods of `Block` beside
+  `children`: whether it can be an image alone, whether reading mode lays
+  it out, its margins. One `match` for each layout stays.
+
 ### G2 Images
 
 #### G2.1 Images from blocks (done)
@@ -1577,6 +1585,13 @@ apart from it, so that scrolling does not wait for them.
   a sixel one; iTerm2's protocol (5.1.3) answers it the same way. A rename
   first.
 
+#### G3.6 A terminal's facts asked by the adapter
+
+- The adapter asks the table of facts by the terminal's name, so that a
+  fact only sending needs does not ride in the capabilities. The facts of
+  named terminals outside the table move into it: zellij's store limit and
+  resize loss, xterm's focus redraw.
+
 ### G4 Build
 
 #### G4.1 Binary size
@@ -1628,6 +1643,13 @@ apart from it, so that scrolling does not wait for them.
   on remote images moved out of the image URL code with no visible
   change. Done at the start of its first user, 4.3.3 or 4.12.8.
 
+#### G5.4 A setting in one entry
+
+- G5.4.1 The doctor's table of settings written from the registry.
+- G5.4.2 Owners build their values from the settings: the pager's
+  settings as one value that the state takes, instead of the frontend and
+  the loop copying them field by field.
+
 ### G6 Code
 
 #### G6.1 Smaller cleanups
@@ -1656,6 +1678,8 @@ apart from it, so that scrolling does not wait for them.
   private, with a guard; functions only tests call go behind `cfg(test)`;
   a script lists dead code at the end of each part, by building the
   library inside the binary.
+- G6.3.5 No clock in the layout: the time budget for colouring large code
+  blocks comes in with the inputs.
 
 #### G6.4 Map, move and guards
 
@@ -1701,6 +1725,10 @@ apart from it, so that scrolling does not wait for them.
   `src/typeset/layout/mod.rs` (the table's styles, to a file of its own
   like `header.rs`; headings are done), each when a feature next touches
   the file.
+- Also `src/typeset/driver.rs` (the colouring of large code blocks),
+  `src/present/output.rs` (the images' lifecycle, which the writer only
+  passes on to the encoder) and `page_files` in `src/frontend/pager.rs`
+  (by its stages).
 
 #### G6.8 Cells and pixels named
 
@@ -1799,6 +1827,12 @@ that needs it, not on its own.
 - G7.6.2 (done) The window's width apart from the layout's.
 - G7.6.3 (done) One map of the areas for drawing and the mouse; focus apart from
   the stack of panels.
+
+#### G7.7 Tests between the step and the loop
+
+- A harness that lays a document out, steps keys, lays out again when the
+  step asks for it, and gives the rows of the frame, without a terminal's
+  bytes. A look first at how much of the loop it needs.
 
 ## Uncategorized (extras)
 
