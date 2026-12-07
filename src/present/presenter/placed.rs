@@ -57,13 +57,12 @@ impl Route {
 
 /// Appends each row's pieces to its bytes, after the cells, each with an
 /// absolute move to its cell of the window, when the route is inline, and
-/// gives the pieces as they are placed, row by row as `rendered.pieces`;
-/// on the passthrough route nothing, as the pieces go as they are. A piece that says
-/// what it shows is placed here, through the adapter of `writer`: cut
-/// around the bars on its row, each part under the number of its first
-/// cell in a window `columns` wide, with the delete of that number as
-/// what takes it away. A row without bytes is not written, nor are its
-/// pieces.
+/// gives the pieces as they are placed, row by row, as `rendered.pieces`;
+/// on the passthrough route nothing, as the pieces go as they are. A piece
+/// that says what it shows is placed here, through the adapter of `writer`:
+/// cut around the bars on its row, each part under the number of its first
+/// cell in a window `columns` wide, with the delete of that number as what
+/// takes it away. A row without bytes is not written, nor are its pieces.
 pub(super) fn inline(
     route: Route,
     rendered: &mut Rendered,

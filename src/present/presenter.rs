@@ -10,10 +10,10 @@
 //! `lost_away`). Behind a carrier that drops an application's synchronized
 //! update, tmux before 3.7, a frame that writes the cells of a picture kiri
 //! redraws opens and closes the update through the carrier's passthrough as
-//! well. The pieces of pictures that the rows kept back from their cells, the
-//! tiles of sixel pictures or the rows of held images placed over blank
-//! cells, are placed where the carrier takes them: behind tmux after the
-//! update's end, otherwise inside it right after their row, and a row's old
+//! well. The pieces of pictures that the rows kept back from their cells are
+//! placed after the cells: the tiles of sixel pictures behind tmux after the
+//! update's end, otherwise inside it right after their row; the rows of held
+//! images, placed over blank cells, only inside the update. A row's old
 //! pieces are deleted before it is written again (`placed.rs`).
 //!
 //! It does no I/O of its own. What a scene holds is `scene.rs`'s,
