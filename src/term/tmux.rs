@@ -34,6 +34,9 @@ pub fn run(args: &[&str]) -> Option<String> {
 /// Something unique to this run of kiri, to mix into its image ids: every
 /// pane of a kitty window shares kitty's images, and kiri runs in other
 /// panes, also in other containers, whose process ids may be the same.
+/// Print mode also starts its piece numbers from it (`Sending::print_start`),
+/// on every run, tmux or not, so that two runs do not place one image under
+/// the same number.
 pub fn run_id() -> u64 {
     use std::hash::{BuildHasher, Hasher};
     // Each `RandomState` has keys of its own, random for each process.
