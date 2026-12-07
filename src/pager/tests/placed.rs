@@ -5,7 +5,6 @@
 //! scene shows on a screen that keeps placements as zellij does
 //! (`frontend::sim::screen`), each cell under one piece and none stuck.
 
-use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use super::*;
@@ -260,7 +259,13 @@ fn a_picture_in_a_line_is_placed_at_its_column() {
     let terminal = shown_placed(&document, &mut inputs, (60, 4), &[b"j"]);
     let most = agree(&terminal).unwrap_or_else(|error| panic!("{error}"));
     assert!(most > 0, "the picture is not in the line");
-    // Its row is its line's: the piece is not at the left edge.
+    // Its piece is at its column in the line, not at the left edge. Only
+    // the update is fed: what follows it takes the piece away again.
+    let frame = &terminal.frames()[0];
+    let update = match frame.split_once("\x1b[?2026l") {
+        Some((update, _)) => format!("{update}\x1b[?2026l"),
+        None => frame.clone(),
+    };
     let mut screen = Screen::new();
     screen.feed(&terminal.frames()[0]);
     let pieces: BTreeMap<_, _> = (screen.placements().iter())
