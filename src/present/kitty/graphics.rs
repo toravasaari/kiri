@@ -6,10 +6,10 @@
 //! text, so the image scrolls with the document and survives in the
 //! scrollback. A terminal that draws no placeholders, as zellij, is sent the
 //! image without a placement, and each row of it is placed over its blank
-//! cells and deleted by its number. This module only encodes: it takes pixels already scaled to
-//! their final size and the cells they cover, and knows nothing about
-//! layout, so the renderer can use another encoder for terminals without
-//! this protocol.
+//! cells and deleted by its number. This module only encodes: it takes
+//! pixels already scaled to their final size and the cells they cover, and
+//! knows nothing about layout, so the renderer can use another encoder for
+//! terminals without this protocol.
 //!
 //! <https://sw.kovidgoyal.net/kitty/graphics-protocol/>
 
@@ -365,8 +365,9 @@ pub fn delete_shade(out: &mut impl Write) -> io::Result<()> {
 pub const SHADE_Z: i32 = -1;
 
 /// Where a piece placed by [`place_row`] lies in depth: under the shade,
-/// so that a panel dims the pictures around it, and under the text and the
-/// cells' backgrounds, so that a bar written over the piece's row shows.
+/// so that a panel dims the pictures around it, and under the text but over
+/// the cells' backgrounds, so that a bar written over the piece's row has
+/// to be cut out of the piece.
 pub const PIECE_Z: i32 = -2;
 
 /// The shade dims the pieces only from above them.
