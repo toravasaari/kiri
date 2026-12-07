@@ -1,6 +1,5 @@
 ---
 source: src/present/output/tests.rs
-assertion_line: 1352
 expression: "rows.join(\"\\n\")"
 ---
 text
