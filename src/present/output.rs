@@ -15,8 +15,8 @@ use std::time::Duration;
 use image::RgbaImage;
 
 use crate::present::adapter::{
-    Drawing, Facts, FrameSignal, Held, Identity, Inset, Placing, Prepare, Row, Sending, Slices,
-    Traffic,
+    Drawing, Facts, FrameSignal, Held, Identity, Inset, Kept, Placing, Prepare, Row, Sending,
+    Slices, Traffic,
 };
 use crate::present::answers::CURSOR_POSITION;
 use crate::present::encoder::{Encoder, Near};
@@ -198,32 +198,48 @@ pub struct Writer<'a> {
     /// Whether the row rendered last drew a picture that kiri plays by
     /// redrawing its cells.
     redrawn: bool,
-    /// The tiles the row rendered last kept back from its cells, each at
+    /// The pieces the row rendered last kept back from its cells, each at
     /// its column of the line.
-    tiles: Vec<LineTile>,
+    pieces: Vec<LinePiece>,
 }
 
-/// A tile of a row's picture that the adapter kept back from the row's
+/// A piece of a row's picture that the adapter kept back from the row's
 /// cells, with the cell it starts at, counted in cells from the first of
 /// the line: the writer knows where the picture is in the line, and the
-/// adapter only where the tile is in the picture's row.
+/// adapter only where the piece is in the picture's row.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct LineTile {
+pub struct LinePiece {
     pub column: u16,
+    /// What places the piece.
     pub bytes: Vec<u8>,
+    /// What takes it away again; empty where text written over it does.
+    pub away: Vec<u8>,
 }
 
-impl LineTile {
-    /// A number that is the same for the same tiles, and for no others
+impl LinePiece {
+    /// The adapter's `kept` piece as it lies in a line, the row's own
+    /// `column` added to its offset.
+    fn of(kept: Kept, column: usize) -> Self {
+        let column = u16::try_from(column)
+            .unwrap_or(u16::MAX)
+            .saturating_add(kept.offset);
+        Self {
+            column,
+            bytes: kept.bytes,
+            away: kept.away,
+        }
+    }
+
+    /// A number that is the same for the same pieces, and for no others
     /// but by chance: what stands for them in the comparison of a row,
     /// whose cells are blank when they are kept back. 0 for none.
-    pub fn digest(tiles: &[LineTile]) -> u64 {
+    pub fn digest(pieces: &[LinePiece]) -> u64 {
         use std::hash::{DefaultHasher, Hash, Hasher};
-        if tiles.is_empty() {
+        if pieces.is_empty() {
             return 0;
         }
         let mut hasher = DefaultHasher::new();
-        tiles.hash(&mut hasher);
+        pieces.hash(&mut hasher);
         hasher.finish()
     }
 }
@@ -264,7 +280,7 @@ impl<'a> Writer<'a> {
             framed: false,
             frame_written: false,
             redrawn: false,
-            tiles: Vec::new(),
+            pieces: Vec::new(),
             edge: None,
         }
     }
@@ -492,7 +508,7 @@ impl<'a> Writer<'a> {
         cells: &mut impl Write,
     ) -> io::Result<()> {
         self.sends.clear();
-        self.tiles.clear();
+        self.pieces.clear();
         self.framed = false;
         let result = self.cells(line, row, cells);
         self.redrawn = self.encoder.take_redrew();
@@ -713,7 +729,7 @@ impl Writer<'_> {
         };
         self.framed |= row.traffic() == Traffic::Frame;
         self.encoder.write_row(row, caps, out)?;
-        self.keep_tiles_at(start);
+        self.keep_pieces_at(start);
         *current = left_by(drawing, plain);
         Ok(last)
     }
@@ -819,24 +835,16 @@ impl Writer<'_> {
             pixels: None,
         };
         self.encoder.write_row(row, caps, out)?;
-        self.keep_tiles_at(column);
+        self.keep_pieces_at(column);
         *current = left_by(drawing, plain);
         Ok(last)
     }
 
-    /// Takes the tiles the row just written kept back and keeps them with
+    /// Takes the pieces the row just written kept back and keeps them with
     /// their columns in the line, the row's own `column` added.
-    fn keep_tiles_at(&mut self, column: usize) {
-        let at = |offset: u16| {
-            u16::try_from(column)
-                .unwrap_or(u16::MAX)
-                .saturating_add(offset)
-        };
-        let tiles = (self.encoder.take_tiles().into_iter()).map(|piece| LineTile {
-            column: at(piece.offset),
-            bytes: piece.bytes,
-        });
-        self.tiles.extend(tiles);
+    fn keep_pieces_at(&mut self, column: usize) {
+        let pieces = (self.encoder.take_kept().into_iter()).map(|kept| LinePiece::of(kept, column));
+        self.pieces.extend(pieces);
     }
 
     /// Whether the `cells` of an image from column `start` reach the last
@@ -1000,10 +1008,10 @@ impl Writer<'_> {
         self.redrawn
     }
 
-    /// The tiles the row rendered last, by [`Writer::row`], kept back from
+    /// The pieces the row rendered last, by [`Writer::row`], kept back from
     /// its cells: none unless the adapter keeps them back.
-    pub fn tiles(&self) -> &[LineTile] {
-        &self.tiles
+    pub fn pieces(&self) -> &[LinePiece] {
+        &self.pieces
     }
 
     /// The presenter wrote out a row that [`Writer::framed`] said is a

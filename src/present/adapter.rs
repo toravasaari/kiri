@@ -458,6 +458,21 @@ pub struct Piece {
     pub bytes: Vec<u8>,
 }
 
+/// A piece of a row's picture that the adapter kept back from the row's
+/// cells, for the presenter to place where it knows the cell: the contract
+/// of every adapter that keeps pieces back, not sixel's alone.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Kept {
+    /// The cells from the row's first that the piece starts at.
+    pub offset: u16,
+    /// What places the piece, the cursor at its cell.
+    pub bytes: Vec<u8>,
+    /// What takes the piece away again, to be written before the row it is
+    /// placed on is written anew. Empty where text written over the piece
+    /// removes it, as over a sixel.
+    pub away: Vec<u8>,
+}
+
 /// What was prepared for one row of a frame.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RowSlices {
@@ -511,14 +526,14 @@ pub trait Adapter {
     /// keeps comes right before the row's cells.
     fn write_row(&mut self, row: &Row<'_>, out: &mut dyn Write) -> io::Result<()>;
 
-    /// Takes the tiles the last [`Adapter::write_row`] kept back from the
+    /// Takes the pieces the last [`Adapter::write_row`] kept back from the
     /// row's cells, each with its offset in cells from the row's first, and
     /// leaves none. The row wrote its blank cells and not these, so that
     /// the writer can place them itself, later, at a cell it knows; it is a
     /// take after the row, as the encoder's `take_redrew` is. Empty for an
     /// adapter that keeps none back, which is every one but sixel's
     /// when it is built to keep them (`Sixel::new`), and is the default.
-    fn take_tiles(&mut self) -> Vec<Piece> {
+    fn take_kept(&mut self) -> Vec<Kept> {
         Vec::new()
     }
 

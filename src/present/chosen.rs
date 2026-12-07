@@ -8,7 +8,7 @@
 use std::io::{self, Write};
 use std::sync::Arc;
 
-use crate::present::adapter::{Adapter, Facts, Held, Identity, Piece, Plan, Prepare, Row, Slices};
+use crate::present::adapter::{Adapter, Facts, Held, Identity, Kept, Plan, Prepare, Row, Slices};
 use crate::present::kitty::adapter::Kitty;
 use crate::present::sixel::adapter::Sixel;
 use crate::typeset::caps::{Capabilities, Graphics};
@@ -41,7 +41,7 @@ impl Chosen {
         match &caps.graphics {
             // Behind a carrier that wraps graphics the tiles are kept back
             // from the cells, for the presenter to place after the frame
-            // ([`Adapter::take_tiles`]).
+            // ([`Adapter::take_kept`]).
             Graphics::Sixel(limits) if caps.draws_sixel() => {
                 Self::Sixel(Sixel::new(limits, caps.carrier.wraps_graphics))
             }
@@ -73,8 +73,8 @@ impl Adapter for Chosen {
         self.adapter_mut().write_row(row, out)
     }
 
-    fn take_tiles(&mut self) -> Vec<Piece> {
-        self.adapter_mut().take_tiles()
+    fn take_kept(&mut self) -> Vec<Kept> {
+        self.adapter_mut().take_kept()
     }
 
     fn release_unused(&mut self) {

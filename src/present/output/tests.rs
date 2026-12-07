@@ -1149,11 +1149,11 @@ fn tiles_kept_back_come_with_their_columns_in_the_line() {
     let mut out = Vec::new();
     row_in(&mut writer, &line, 0, &mut out).unwrap();
     assert_eq!(String::from_utf8_lossy(&out), "ab\x1b7   \x1b8\x1b[3Ccd");
-    let columns: Vec<u16> = writer.tiles().iter().map(|tile| tile.column).collect();
+    let columns: Vec<u16> = writer.pieces().iter().map(|tile| tile.column).collect();
     assert_eq!(columns, [2, 3, 4]);
     assert!(
         writer
-            .tiles()
+            .pieces()
             .iter()
             .all(|tile| tile.bytes.starts_with(b"\x1bP"))
     );
@@ -1162,7 +1162,7 @@ fn tiles_kept_back_come_with_their_columns_in_the_line() {
     let mut out = Vec::new();
     row_in(&mut writer, &line, 1, &mut out).unwrap();
     assert_eq!(String::from_utf8_lossy(&out), "\x1b[2C\x1b7   \x1b8\x1b[3C");
-    assert_eq!(writer.tiles().len(), 3);
+    assert_eq!(writer.pieces().len(), 3);
     // Text only: none.
     row_in(
         &mut writer,
@@ -1171,7 +1171,7 @@ fn tiles_kept_back_come_with_their_columns_in_the_line() {
         &mut Vec::new(),
     )
     .unwrap();
-    assert!(writer.tiles().is_empty());
+    assert!(writer.pieces().is_empty());
 }
 
 #[test]
@@ -1188,8 +1188,8 @@ fn a_block_image_row_keeps_its_tiles_at_the_columns_after_the_text_before_it() {
     let mut out = Vec::new();
     row_in(&mut writer, &line, 0, &mut out).unwrap();
     assert_eq!(out, b"> \x1b7   \x1b8\x1b[3C");
-    assert_eq!(writer.tiles().len(), 1);
-    assert_eq!(writer.tiles()[0].column, 2);
+    assert_eq!(writer.pieces().len(), 1);
+    assert_eq!(writer.pieces()[0].column, 2);
 }
 
 #[test]
@@ -1204,25 +1204,56 @@ fn kitty_keeps_no_tiles_back_behind_tmux_and_sixel_none_outside_it() {
         let mut encoder = Encoder::with(Sending::default(), &caps);
         let mut writer = Writer::new(&images, &caps, Page::default(), &mut encoder);
         row_in(&mut writer, &line, 0, &mut Vec::new()).unwrap();
-        assert!(writer.tiles().is_empty(), "{caps:?}");
+        assert!(writer.pieces().is_empty(), "{caps:?}");
     }
 }
 
 #[test]
 fn the_digest_of_tiles_is_the_same_for_the_same_tiles_and_zero_for_none() {
-    let tile = |column, byte| LineTile {
+    let tile = |column, byte| LinePiece {
         column,
         bytes: vec![byte],
+        away: Vec::new(),
     };
-    assert_eq!(LineTile::digest(&[]), 0);
+    assert_eq!(LinePiece::digest(&[]), 0);
     let a = [tile(1, 1), tile(2, 2)];
-    assert_eq!(LineTile::digest(&a), LineTile::digest(&a.clone()));
+    assert_eq!(LinePiece::digest(&a), LinePiece::digest(&a.clone()));
     assert_ne!(
-        LineTile::digest(&a),
-        LineTile::digest(&[tile(1, 1), tile(3, 2)])
+        LinePiece::digest(&a),
+        LinePiece::digest(&[tile(1, 1), tile(3, 2)])
     );
     assert_ne!(
-        LineTile::digest(&a),
-        LineTile::digest(&[tile(1, 1), tile(2, 9)])
+        LinePiece::digest(&a),
+        LinePiece::digest(&[tile(1, 1), tile(2, 9)])
+    );
+}
+
+#[test]
+fn a_piece_that_is_taken_away_differently_is_another_piece() {
+    let piece = |away: &[u8]| LinePiece {
+        column: 1,
+        bytes: vec![1],
+        away: away.to_vec(),
+    };
+    assert_ne!(
+        LinePiece::digest(&[piece(b"")]),
+        LinePiece::digest(&[piece(b"d")])
+    );
+}
+
+#[test]
+fn a_kept_piece_lies_in_the_line_at_the_row_s_column_and_keeps_its_away() {
+    let kept = Kept {
+        offset: 2,
+        bytes: b"put".to_vec(),
+        away: b"del".to_vec(),
+    };
+    assert_eq!(
+        LinePiece::of(kept, 3),
+        LinePiece {
+            column: 5,
+            bytes: b"put".to_vec(),
+            away: b"del".to_vec(),
+        }
     );
 }

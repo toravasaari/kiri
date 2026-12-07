@@ -1,0 +1,143 @@
+//! Where the pieces kept back go: the route the carrier tells, the pieces
+//! written inside the update after their row, and the last frame's pieces
+//! kept in `Shown`.
+
+use std::rc::Rc;
+
+use super::*;
+use crate::present::adapter::Sending;
+use crate::present::encoder::Encoder;
+use crate::present::output::Page;
+use crate::present::scene::Area;
+use crate::typeset::caps::{Capabilities, Graphics, SixelGraphics};
+use crate::typeset::images::size::{Placement, Shows, Size};
+use crate::typeset::images::{ImageKey, Images, Source};
+use crate::typeset::style::{Line, Span, Style};
+
+fn place(row: usize, column: usize) -> Place {
+    Place {
+        row,
+        column,
+        columns: 10,
+        full_width: false,
+        to_edge: false,
+    }
+}
+
+fn piece(column: u16, bytes: &str, away: &str) -> LinePiece {
+    LinePiece {
+        column,
+        bytes: bytes.as_bytes().to_vec(),
+        away: away.as_bytes().to_vec(),
+    }
+}
+
+#[test]
+fn the_carrier_tells_the_route() {
+    assert_eq!(placed::Route::of(&Carrier::none()), placed::Route::Inline);
+    assert_eq!(
+        placed::Route::of(&Carrier::tmux()),
+        placed::Route::Passthrough(None)
+    );
+    assert_eq!(
+        placed::Route::of(&Carrier::tmux_at(2, 3)),
+        placed::Route::Passthrough(Some(PanePlace { row: 2, column: 3 }))
+    );
+}
+
+#[test]
+fn inline_a_row_s_pieces_follow_its_cells_each_at_its_cell() {
+    let mut lines = vec![Some(b"cells".to_vec()), None, Some(b"more".to_vec())];
+    let pieces = vec![
+        vec![piece(0, "<a>", ""), piece(3, "<b>", "<x>")],
+        vec![piece(0, "<c>", "")],
+        Vec::new(),
+    ];
+    let places = [place(4, 6), place(5, 6), place(6, 6)];
+    placed::inline(placed::Route::Inline, &mut lines, &pieces, &places).unwrap();
+    let text =
+        |line: &Option<Vec<u8>>| line.as_ref().map(|l| String::from_utf8(l.clone()).unwrap());
+    // The delete is not written with a piece, and a row that is not written
+    // has no pieces written.
+    assert_eq!(
+        text(&lines[0]).as_deref(),
+        Some("cells\x1b[4;6H<a>\x1b[4;9H<b>")
+    );
+    assert_eq!(text(&lines[1]), None);
+    assert_eq!(text(&lines[2]).as_deref(), Some("more"));
+}
+
+#[test]
+fn through_a_passthrough_the_bytes_of_the_rows_stay_as_they_were() {
+    let mut lines = vec![Some(b"cells".to_vec())];
+    let pieces = vec![vec![piece(0, "<a>", "")]];
+    let places = [place(1, 1)];
+    let route = placed::Route::Passthrough(Some(PanePlace { row: 1, column: 1 }));
+    placed::inline(route, &mut lines, &pieces, &places).unwrap();
+    assert_eq!(lines, [Some(b"cells".to_vec())]);
+}
+
+/// A picture of 2 × 1 cells of 10 × 20 pixels, in red.
+fn picture() -> (Images, Rc<Placement>) {
+    let size = Size {
+        width: 20,
+        height: 20,
+        columns: 2,
+        rows: 1,
+    };
+    let mut images = Images::new();
+    let pixels = image::RgbaImage::from_pixel(20, 20, image::Rgba([200, 0, 0, 255]));
+    images.insert("p.png", Ok(Source::Raster(pixels)));
+    let placement = Rc::new(Placement::block(
+        ImageKey::from("p.png"),
+        size,
+        Shows::Image,
+    ));
+    (images, placement)
+}
+
+fn sixel(carrier: Carrier) -> Capabilities {
+    Capabilities {
+        graphics: Graphics::Sixel(SixelGraphics {
+            max_width: 20,
+            ..SixelGraphics::unknown(None)
+        }),
+        carrier,
+        ..Capabilities::sixel(20)
+    }
+}
+
+#[test]
+fn the_presenter_keeps_the_pieces_of_the_last_frame_beside_its_rows() {
+    let (images, placement) = picture();
+    let lines = [
+        Line::new(vec![Span::new("above", Style::default())]),
+        Line::image(placement, 0),
+    ];
+    let caps = sixel(Carrier::tmux_at(1, 1));
+    let mut encoder = Encoder::with(Sending::default(), &caps);
+    let mut writer = Writer::new(&images, &caps, Page::default(), &mut encoder);
+    let mut presenter = Presenter::default();
+    let scene = Scene {
+        window: (20, 2),
+        surfaces: vec![Surface::Lines {
+            area: Area::window((20, 2)),
+            lines: &lines,
+            dim: false,
+        }],
+    };
+    presenter
+        .present(&scene, &mut writer, &mut Vec::new())
+        .unwrap();
+    let shown = presenter.shown.as_ref().unwrap();
+    assert_eq!(shown.pieces.len(), shown.rows.len());
+    assert!(shown.pieces[0].is_empty());
+    assert_eq!(shown.pieces[1].len(), 1);
+    assert!(shown.pieces[1][0].bytes.starts_with(b"\x1bP"));
+    // Sixel's pieces are taken away by text over them: no delete.
+    assert!(shown.pieces[1][0].away.is_empty());
+    assert_eq!(shown.rows[1].tiles, LinePiece::digest(&shown.pieces[1]));
+    // A presenter that forgets the screen forgets them with it.
+    presenter.forget();
+    assert!(presenter.shown.is_none());
+}

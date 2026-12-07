@@ -207,11 +207,11 @@ impl Encoder {
         std::mem::take(&mut self.redrew)
     }
 
-    /// The tiles the row written last kept back from its cells, as the
-    /// adapter's `take_tiles` gives them: none for every adapter but
+    /// The pieces the row written last kept back from its cells, as the
+    /// adapter's `take_kept` gives them: none for every adapter but
     /// sixel's with the setting on.
-    pub fn take_tiles(&mut self) -> Vec<adapter::Piece> {
-        self.adapter.take_tiles()
+    pub fn take_kept(&mut self) -> Vec<adapter::Kept> {
+        self.adapter.take_kept()
     }
 
     /// Whether the terminal holds the images it is sent, as its adapter

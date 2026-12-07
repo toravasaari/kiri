@@ -749,20 +749,22 @@ fn a_row_with_its_tiles_kept_back_is_blank_cells_and_the_take_gives_the_tiles() 
     // The cells, saved and restored, and a step past them: no sixel.
     assert_eq!(out, b"\x1b7  \x1b8\x1b[2C");
     assert_eq!(
-        sixel.take_tiles(),
+        sixel.take_kept(),
         [
-            Piece {
+            Kept {
                 offset: 0,
-                bytes: left
+                bytes: left,
+                away: Vec::new()
             },
-            Piece {
+            Kept {
                 offset: 1,
-                bytes: right
+                bytes: right,
+                away: Vec::new()
             }
         ]
     );
     // A take leaves none.
-    assert!(sixel.take_tiles().is_empty());
+    assert!(sixel.take_kept().is_empty());
 }
 
 #[test]
@@ -781,5 +783,5 @@ fn without_the_setting_nothing_is_kept_back_and_the_row_is_as_it_was() {
     let mut sixel = keeping(false, 10);
     let out = written_with(&mut sixel, 0, &[]);
     assert!(out.windows(2).any(|pair| pair == b"\x1bP"));
-    assert!(sixel.take_tiles().is_empty());
+    assert!(sixel.take_kept().is_empty());
 }
