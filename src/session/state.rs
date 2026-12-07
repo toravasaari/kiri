@@ -62,6 +62,10 @@ pub const REST: Duration = Duration::from_millis(300);
 /// after it.
 pub const NUDGE: Duration = Duration::from_millis(100);
 
+/// The least time kitty needs between a write that places an image and
+/// the one that makes it draw.
+pub const MIN_GAP: Duration = Duration::from_millis(20);
+
 /// How long the pager waits for a key while a fade is under way, so that
 /// it draws a step of it each time.
 pub const FRAME: Duration = Duration::from_millis(50);
@@ -124,10 +128,15 @@ pub(crate) struct State {
     /// checked since: the images in view are then asked about.
     pub(crate) rest: Option<Instant>,
     /// When a cursor move is due, which makes a terminal show what was
-    /// placed or sent again: now, for images sent again after tmux dropped
-    /// them, and [`NUDGE`] after a layout shown on a terminal that
-    /// draws a placement only on a write that comes later than that.
+    /// placed or sent again: [`NUDGE`] after images were sent again, as
+    /// kitty ignores a move that follows them at once, and after a layout
+    /// shown on a terminal that draws a placement only on a write that
+    /// comes later than that.
     pub(crate) nudge: Option<Instant>,
+    /// Whether the next turn is the first after the frame whose nudge is
+    /// set: it may come late, so it holds the nudge back by [`MIN_GAP`]
+    /// from its own time.
+    pub(crate) nudge_first: bool,
     /// Whether the next layout shown is a new one, which starts the rest
     /// time, and not a piece of the same layout's idle work.
     pub(crate) anew: bool,
@@ -287,6 +296,7 @@ impl State {
             place: false,
             rest: None,
             nudge: None,
+            nudge_first: false,
             anew: true,
             jump: FollowJump::First,
             background: Backgrounds::default(),

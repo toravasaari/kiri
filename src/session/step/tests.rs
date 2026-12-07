@@ -2296,6 +2296,22 @@ fn images_sent_again_are_followed_by_a_cursor_move_in_the_next_turn() {
     });
 }
 
+#[test]
+fn the_wait_after_a_resend_is_not_shorter_than_kitty_needs_to_draw() {
+    let now = Instant::now();
+    let mut state = State::new(SearchCase::Smart);
+    let lost = b"\x1b_Gi=8,p=1263096393;ENOENT:gone\x1b\\";
+    with_pager(30, 5, &mut state, run(now), now, |pager| {
+        step(pager, Msg::Shown(now));
+        let sent = kinds(&typed(pager, std::str::from_utf8(lost).unwrap(), now));
+        assert!(sent.contains(&"resend"), "{sent:?}");
+        // The nudge may not follow the resend at once: kitty ignores it.
+        assert!(pager.wait(false) >= ms(20), "{:?}", pager.wait(false));
+        let soon = quiet(pager, now + ms(10));
+        assert!(!kinds(&soon).contains(&"nudge"), "{:?}", kinds(&soon));
+    });
+}
+
 /// [`run`] on a terminal that lets go of its images on a resize and draws a
 /// new placement late, as zellij under kitty does.
 fn run_placing(now: Instant) -> Run {
@@ -2323,6 +2339,23 @@ fn a_layout_shown_where_placements_draw_late_is_nudged_a_while_after_its_frame()
         // Once.
         let after = quiet(pager, now + NUDGE * 2);
         assert!(!kinds(&after).contains(&"nudge"), "{:?}", kinds(&after));
+    });
+}
+
+#[test]
+fn a_first_turn_that_comes_after_the_due_time_still_waits_before_the_nudge() {
+    let now = Instant::now();
+    let mut state = State::new(SearchCase::Smart);
+    with_pager(30, 5, &mut state, run_placing(now), now, |pager| {
+        step(pager, Msg::Shown(now));
+        // The frame took long to write, and the first turn is late: the
+        // nudge still follows the last write by 20 ms.
+        let late = quiet(pager, now + NUDGE + ms(5));
+        assert!(!kinds(&late).contains(&"nudge"), "{:?}", kinds(&late));
+        let near = quiet(pager, now + NUDGE + ms(24));
+        assert!(!kinds(&near).contains(&"nudge"), "{:?}", kinds(&near));
+        let due = quiet(pager, now + NUDGE + ms(25));
+        assert_eq!(kinds(&due).first(), Some(&"nudge"), "{:?}", kinds(&due));
     });
 }
 

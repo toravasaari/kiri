@@ -31,7 +31,7 @@ use crate::session::polls::Polled;
 use crate::session::settings::Checked;
 use crate::session::settings_change;
 use crate::session::sources::{Looked, Watched};
-use crate::session::state::{FRAME, Focus, NUDGE, POLL, State, Told};
+use crate::session::state::{FRAME, Focus, MIN_GAP, NUDGE, POLL, State, Told};
 use crate::typeset::caps::Carrier;
 use crate::typeset::color::Color;
 use crate::typeset::compare::Comparison;
@@ -236,8 +236,9 @@ pub(crate) enum Effect {
     /// The terminal dropped this image, whose placeholders are on the
     /// screen: send it again.
     Resend(Identity),
-    /// Move the cursor where it is, in a write of its own after the images
-    /// sent again: kitty shows them only after more output.
+    /// Move the cursor where it is, in a write of its own when it is due,
+    /// after images sent again or after a layout where placements draw
+    /// late: kitty shows them only after more output, 20 ms later or more.
     Nudge,
     /// The terminal lost the images it was sent, as when the reader asked
     /// for them again, as `less` repaints.
@@ -357,6 +358,7 @@ fn shown(pager: &mut Pager, now: Instant) -> Vec<Effect> {
         // after a write that comes later: a nudge is due after the frame.
         if pager.run.adapter.loses_on_resize {
             pager.state.nudge = Some(now + NUDGE);
+            pager.state.nudge_first = true;
         }
     }
     if let Some(id) = pager.state.document_mut().arrive.take() {
@@ -517,8 +519,16 @@ fn input(pager: &mut Pager, bytes: &[u8], now: Instant) -> Vec<Effect> {
     };
     pager.state.tick(now);
     pager.pending = Pending::default();
-    // The turn after images were sent again starts with the cursor move
-    // that makes kitty show them: a write of its own, a read later.
+    // A nudge is due after images were sent again, or after a layout on a
+    // terminal that draws placements late: a cursor move that makes kitty
+    // show them, a write of its own and a read later. The first turn after
+    // a frame may come late, with the frame's last write just behind it:
+    // the move then waits the time kitty needs.
+    if std::mem::take(&mut pager.state.nudge_first) {
+        if let Some(due) = pager.state.nudge.as_mut() {
+            *due = (*due).max(now + MIN_GAP);
+        }
+    }
     let mut nudge = Vec::new();
     if pager.state.nudge.is_some_and(|due| due <= now) {
         pager.state.nudge = None;
@@ -845,7 +855,7 @@ fn report(pager: &mut Pager, key: Key, effects: &mut Vec<Effect>) -> bool {
             effects.push(Effect::Answered(id, false));
             effects.push(Effect::Resend(id));
             pager.pending.written = true;
-            pager.state.nudge = Some(pager.now);
+            pager.state.nudge = Some(pager.now + NUDGE);
         }
         _ => return false,
     }
