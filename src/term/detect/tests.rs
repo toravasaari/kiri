@@ -912,6 +912,43 @@ fn colorterm_tells_of_24_bit_colour() {
 }
 
 #[test]
+fn term_tells_16_colours_for_the_console_and_ansi_and_256_otherwise() {
+    for (term, depth) in [
+        (None, Depth::C256),
+        (Some("xterm-256color"), Depth::C256),
+        (Some("tmux-256color"), Depth::C256),
+        (Some("linux"), Depth::C16),
+        (Some("vt100"), Depth::C16),
+        (Some("vt220"), Depth::C16),
+        (Some("ansi"), Depth::C16),
+    ] {
+        let env = env_with(|env| env.term = term.map(Into::into));
+        let caps = with_environment(Capabilities::ansi(80), &env);
+        assert_eq!(caps.colours, depth, "{term:?}");
+    }
+}
+
+#[test]
+fn colorterm_says_24_bit_colour_whatever_the_terminal_type() {
+    let env = env_with(|env| {
+        env.colorterm = Some("truecolor".into());
+        env.term = Some("linux".into());
+    });
+    let caps = with_environment(Capabilities::ansi(80), &env);
+    assert_eq!(caps.colours, Depth::True);
+}
+
+#[test]
+fn the_probe_says_24_bit_colour_on_a_console_too() {
+    let linux = env_with(|env| env.term = Some("linux".into()));
+    let answers = crate::present::answers::interpret(crate::term::testing::XTERM_407.as_bytes());
+    assert!(answers.truecolor);
+    let caps = with_environment(Capabilities::ansi(80), &linux);
+    let caps = with_probe(caps, &answers);
+    assert_eq!(caps.colours, Depth::True);
+}
+
+#[test]
 fn known_terminals_get_hyperlinks() {
     let hyperlinks = |set: &dyn Fn(&mut Environment)| {
         with_environment(Capabilities::ansi(80), &env_with(set)).hyperlinks

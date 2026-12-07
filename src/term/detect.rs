@@ -399,16 +399,27 @@ fn name_facts(sixel: &mut SixelGraphics, terminal: Option<&str>) {
 }
 
 /// `caps` with what the environment tells without asking the terminal:
-/// 24-bit colour and hyperlinks.
+/// the colours, from `COLORTERM` or else from `TERM`, and hyperlinks.
 fn with_environment(mut caps: Capabilities, env: &Environment) -> Capabilities {
     let colorterm = env.colorterm.as_deref();
     caps.colours = if colorterm.is_some_and(|v| v == "truecolor" || v == "24bit") {
         Depth::True
     } else {
-        Depth::C256
+        term_depth(env.term.as_deref().and_then(OsStr::to_str))
     };
     caps.hyperlinks = hyperlinks_by_environment(env);
     caps
+}
+
+/// The colours of a terminal that says its type as `term`, when the
+/// environment says no 24-bit colour: 16 for the console, `vt*` and
+/// `ansi`, which have 16 colours, and 256 for the rest.
+fn term_depth(term: Option<&str>) -> Depth {
+    match term {
+        Some("linux" | "ansi") => Depth::C16,
+        Some(term) if term.starts_with("vt") => Depth::C16,
+        _ => Depth::C256,
+    }
 }
 
 /// `caps` with what the terminal's answers to the probe tell, behind
