@@ -576,8 +576,9 @@ pub trait Adapter {
     /// leaves none. The row wrote its blank cells and not these, so that
     /// the writer can place them itself, later, at a cell it knows; it is a
     /// take after the row, as the encoder's `take_redrew` is. Empty for an
-    /// adapter that keeps none back, which is every one but sixel's
-    /// when it is built to keep them (`Sixel::new`), and is the default.
+    /// adapter that keeps none back: every one but sixel's when it is built
+    /// to keep them (`Sixel::new`) and the placed adapter, which keeps every
+    /// image of a row back. The default keeps none.
     fn take_kept(&mut self) -> Vec<Kept> {
         Vec::new()
     }

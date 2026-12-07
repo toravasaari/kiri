@@ -215,8 +215,8 @@ impl Encoder {
     }
 
     /// The pieces the row written last kept back from its cells, as the
-    /// adapter's `take_kept` gives them: none for every adapter but
-    /// sixel's with the setting on.
+    /// adapter's `take_kept` gives them: none for every adapter but sixel's
+    /// with the setting on and the placed adapter, which keeps them all.
     pub fn take_kept(&mut self) -> Vec<adapter::Kept> {
         self.adapter.take_kept()
     }
