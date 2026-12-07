@@ -1,0 +1,10 @@
+---
+source: src/present/output/tests.rs
+assertion_line: 1352
+expression: "rows.join(\"\\n\")"
+---
+text
+ESC_Ga=t,q=2,f=24,o=z,i=1940556695,s=20,v=40,m=0;eF47wcBwYhSNhsBoCIyGwFAIgaHgxiERkKOOHA2B0RCgeQgAAJ2dcR8=ESC\ESC7  ESC8ESC[2CCRESC_Ga=p,i=1940556695,p=1,x=0,y=0,w=20,h=20,c=2,r=1,C=1,z=-2,q=2ESC\
+ESC7  ESC8ESC[2CCRESC_Ga=p,i=1940556695,p=2,x=0,y=20,w=20,h=20,c=2,r=1,C=1,z=-2,q=2ESC\
+   ESC7  ESC8ESC[2CCRESC[3CESC_Ga=p,i=1940556695,p=3,x=0,y=0,w=20,h=20,c=2,r=1,C=1,z=-2,q=2ESC\
+   ESC7  ESC8ESC[2CCRESC[3CESC_Ga=p,i=1940556695,p=4,x=0,y=20,w=20,h=20,c=2,r=1,C=1,z=-2,q=2ESC\

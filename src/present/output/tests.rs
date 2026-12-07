@@ -1302,3 +1302,64 @@ fn pieces_without_bytes_are_told_apart_by_what_they_show_and_its_frame() {
     assert_ne!(still, first);
     assert_ne!(first, LinePiece::digest(&[piece(crop(7, Some(1)))]));
 }
+
+/// A printed document with two copies of one image, the second indented,
+/// through the placed adapter, as the escapes the terminal gets.
+fn printed_placed_copies() -> (Vec<u8>, Vec<String>) {
+    use crate::present::chosen::Chosen;
+    use crate::present::kitty::placed::Placed;
+    let (images, placement) = two_toned(2, 2);
+    let text = Line::new(vec![Span::new("text", Style::default())]);
+    let mut lines = vec![text];
+    lines.extend((0..2).map(|row| Line::image(Rc::clone(&placement), row)));
+    lines.extend((0..2).map(|row| Line {
+        lead: vec![Span::new("   ", Style::default())],
+        ..Line::image(Rc::clone(&placement), row)
+    }));
+    let caps = Capabilities {
+        cell_pixels: Some((10, 20)),
+        ..Capabilities::kitty(40)
+    };
+    let encoder = Encoder::with_adapter(Sending::default(), Chosen::Placed(Placed::new()));
+    let mut out = Vec::new();
+    write_through(encoder, &lines, &images, &caps, Page::default(), &mut out).unwrap();
+    let escaped = String::from_utf8_lossy(&out)
+        .replace('\x1b', "ESC")
+        .replace('\r', "CR");
+    let rows = escaped.split('\n').map(str::to_owned).collect();
+    (out, rows)
+}
+
+#[test]
+fn printed_pieces_come_after_their_row_back_at_their_column_under_new_numbers() {
+    let (_, rows) = printed_placed_copies();
+    let placing = |row: &str| -> Vec<String> {
+        row.split("ESC_G")
+            .filter(|part| part.starts_with("a=p"))
+            .map(|part| {
+                part.split(',')
+                    .find(|k| k.starts_with("p="))
+                    .unwrap()
+                    .to_owned()
+            })
+            .collect()
+    };
+    let numbers: Vec<_> = rows.iter().map(|row| placing(row)).collect();
+    assert_eq!(
+        numbers,
+        [
+            vec![],
+            vec!["p=1".to_owned()],
+            vec!["p=2".into()],
+            vec!["p=3".into()],
+            vec!["p=4".into()],
+            vec![]
+        ],
+        "{rows:#?}"
+    );
+    // Back at the column: the first copy at the row's start, the second
+    // three cells in.
+    assert!(rows[1].contains("CRESC_Ga=p"), "{rows:#?}");
+    assert!(rows[3].contains("CRESC[3CESC_Ga=p"), "{rows:#?}");
+    insta::assert_snapshot!(rows.join("\n"));
+}

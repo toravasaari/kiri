@@ -119,7 +119,26 @@ pub fn write(
     page: Page,
     out: &mut impl Write,
 ) -> io::Result<Encoder> {
-    let mut encoder = Encoder::with(*sending, caps);
+    write_through(
+        Encoder::with(*sending, caps),
+        lines,
+        images,
+        caps,
+        page,
+        out,
+    )
+}
+
+/// [`write`] through `encoder`, which sends as the adapter it was made
+/// with does.
+pub(crate) fn write_through(
+    mut encoder: Encoder,
+    lines: &[Line],
+    images: &Images,
+    caps: &Capabilities,
+    page: Page,
+    out: &mut impl Write,
+) -> io::Result<Encoder> {
     let mut writer = Writer::new(images, caps, page, &mut encoder);
     // Printed rows stay in the terminal's scrollback, which a narrower
     // window wraps anew: a run of short placeholders would then go on at
@@ -127,6 +146,7 @@ pub fn write(
     // from.
     writer.whole_placeholders(true);
     let scrolls = writer.facts().scrolls_on_last_row;
+    let mut placed = 0;
     for line in lines {
         // A picture that scrolls the screen when it is drawn on its last
         // row, as a sixel does, leaves the saved cursor of the row's cells
@@ -144,10 +164,29 @@ pub fn write(
             writer.row(line, row, &mut sends, &mut cells)?;
             out.write_all(&sends)?;
             out.write_all(&cells)?;
+            print_pieces(&mut writer, &mut placed, out)?;
             out.write_all(b"\n")?;
         }
     }
     Ok(encoder)
+}
+
+/// Places the pieces the row just written kept back from its cells, each
+/// back at its column and under a number from `placed`, the count of the
+/// pieces printed so far: a number is never used twice and a piece is
+/// never deleted, as the printed rows go into the scrollback. Only the
+/// pieces that say what they show; the cursor ends where it was left.
+fn print_pieces(writer: &mut Writer<'_>, placed: &mut u32, out: &mut impl Write) -> io::Result<()> {
+    for piece in writer.pieces().to_vec() {
+        let Some(crop) = piece.shows else { continue };
+        *placed += 1;
+        out.write_all(b"\r")?;
+        if piece.column > 0 {
+            write!(out, "\x1b[{}C", piece.column)?;
+        }
+        writer.held_part()?.place_crop(&crop, *placed, out)?;
+    }
+    Ok(())
 }
 
 /// The rows `line` occupies on a terminal with `caps`: as many as the
