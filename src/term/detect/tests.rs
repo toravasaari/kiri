@@ -1820,12 +1820,26 @@ fn zellij_with_sixel_keeps_pictures_under_erased_cells() {
         panic!("sixel graphics");
     };
     assert!(sixel.erase_keeps_pictures);
+    // Spaces are written over the erased cells, so no scaled text is drawn.
+    assert!(!profiled(ZELLIJ_IN_XTERM).text_sizing);
     // The same answers under another name, as xterm's, do not.
     let xterm = ZELLIJ_IN_XTERM.replace("Zellij(4601)", "XTerm(411)");
     let Graphics::Sixel(sixel) = profiled(&xterm).graphics else {
         panic!("sixel graphics");
     };
     assert!(!sixel.erase_keeps_pictures);
+}
+
+#[test]
+fn forced_sixel_on_zellij_keeps_pictures_under_erased_cells() {
+    use crate::term::testing::placeholders::ZELLIJ_IN_XTERM;
+    // `--mode sixel` on the same answers gives the same sixel facts as
+    // the probe does.
+    let caps = detected(Mode::Sixel, ZELLIJ_IN_XTERM, XTERM_WINDOW);
+    let Graphics::Sixel(sixel) = caps.graphics else {
+        panic!("sixel graphics");
+    };
+    assert!(sixel.erase_keeps_pictures);
 }
 
 #[test]
