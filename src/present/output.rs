@@ -713,9 +713,8 @@ impl Writer<'_> {
     /// and in the style `current`, in the page's background, and leaves the
     /// terminal's default style. At the window's right edge that is a clear
     /// to the end of the row, or spaces where a clear keeps the pictures. In
-    /// an area that stops short of it, a clear
-    /// would take the cells beside the area: the cells the area has left are
-    /// erased, and no more.
+    /// an area that stops short of it, a clear would take the cells beside
+    /// the area: the cells the area has left are erased, and no more.
     fn fill_row(&self, current: &Style, used: usize, out: &mut impl Write) -> io::Result<()> {
         let caps = self.caps;
         match self.edge.filter(|edge| !edge.window) {
@@ -723,7 +722,7 @@ impl Writer<'_> {
             // the row has left are written over with spaces, as an erase is.
             None if self.facts().erase_keeps_pictures => {
                 transition(current, &Style::default(), caps, out)?;
-                self.erase_chars(usize::from(caps.width).saturating_sub(used), out)
+                self.erase_chars(self.reach().saturating_sub(used), out)
             }
             None => {
                 let fill = self.fill();
@@ -1169,8 +1168,8 @@ impl Writer<'_> {
     }
 
     /// Erases `count` cells from the cursor on, in the page's background,
-    /// leaving the cursor where it is and the terminal's default style. A
-    /// on the erase path a scaled character among them goes whole, both
+    /// leaving the cursor where it is and the terminal's default style. On
+    /// the erase path a scaled character among them goes whole, both
     /// rows. Nothing for 0. Where an erase keeps the pictures under the
     /// cells, as zellij's does, the cells are written over with spaces
     /// instead; the cursor is saved and restored around them, as it need not

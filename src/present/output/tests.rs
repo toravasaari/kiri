@@ -243,6 +243,29 @@ fn a_row_that_reaches_the_window_edge_is_blanked_where_erases_keep_pictures() {
 }
 
 #[test]
+fn a_row_in_a_window_area_is_blanked_to_the_areas_edge_where_erases_keep_pictures() {
+    let page = Page {
+        background: Some(Color::Rgb(1, 2, 3)),
+        foreground: None,
+    };
+    let line = Line::new(vec![Span::new("ab", Style::default())]);
+    let images = Images::new();
+    let caps = sixel_keeping_pictures(40);
+    let mut encoder = Encoder::with(Sending::default(), &caps);
+    let mut writer = Writer::new(&images, &caps, page, &mut encoder);
+    // The area ends at column 20 of 40, so 18 cells are left after two.
+    writer.edge(Some(Edge {
+        columns: 20,
+        window: true,
+    }));
+    let mut out = Vec::new();
+    row_in(&mut writer, &line, 0, &mut out).unwrap();
+    let out = String::from_utf8_lossy(&out).into_owned();
+    let blanked = format!("\x1b7\x1b[0;48;2;1;2;3m{}\x1b[0m\x1b8", " ".repeat(18));
+    assert!(out.ends_with(&blanked), "{out:?}");
+}
+
+#[test]
 fn no_link_is_open_while_the_spaces_of_a_row_are_written() {
     let page = Page {
         background: Some(Color::Rgb(1, 2, 3)),
