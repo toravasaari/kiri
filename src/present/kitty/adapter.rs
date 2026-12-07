@@ -77,6 +77,7 @@ impl Adapter for Kitty {
             draws_by_row: false,
             redraws_on_focus: false,
             stores_at_most: None,
+            loses_on_resize: false,
         }
     }
 

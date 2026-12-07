@@ -702,6 +702,40 @@ fn a_turn_without_a_look_leaves_what_the_debounce_has_seen() {
 }
 
 #[test]
+fn a_resize_loses_the_images_where_the_terminal_lets_go_of_them_then() {
+    use crate::present::kitty::placed::Placed;
+    let now = Instant::now();
+    let resized = || Msg::Window {
+        resized: Some(Resized {
+            known: true,
+            tells_cells: true,
+        }),
+        bands: false,
+    };
+    // zellij drops the images it stores on a resize: they are lost before
+    // the layout that sends them again.
+    let mut placed = run(now);
+    placed.adapter = Chosen::Placed(Placed::new()).facts();
+    let mut state = State::new(SearchCase::Smart);
+    with_pager(30, 5, &mut state, placed, now, |pager| {
+        step(pager, Msg::Shown(now));
+        assert_eq!(kinds(&step(pager, resized())), ["lose", "relayout"]);
+        // A window of the same size loses nothing.
+        let same = Msg::Window {
+            resized: None,
+            bands: false,
+        };
+        assert!(!kinds(&step(pager, same)).contains(&"lose"));
+    });
+    // kitty keeps them.
+    let mut state = State::new(SearchCase::Smart);
+    with_pager(30, 5, &mut state, run(now), now, |pager| {
+        step(pager, Msg::Shown(now));
+        assert_eq!(kinds(&step(pager, resized())), ["relayout"]);
+    });
+}
+
+#[test]
 fn a_window_of_another_size_asks_for_the_cells_when_it_tells_none() {
     let now = Instant::now();
     let mut state = State::new(SearchCase::Smart);

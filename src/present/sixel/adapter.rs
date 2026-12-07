@@ -223,6 +223,7 @@ impl Adapter for Sixel {
             draws_by_row: true,
             redraws_on_focus: true,
             stores_at_most: None,
+            loses_on_resize: false,
         }
     }
 

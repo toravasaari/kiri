@@ -297,6 +297,11 @@ pub struct Facts {
     /// the terminal makes room itself, as kitty does by letting the oldest
     /// go, or holds nothing.
     pub stores_at_most: Option<usize>,
+    /// Whether the terminal lets go of the images it stores when the
+    /// window or the pane is resized, as zellij does: the encoder then
+    /// forgets what it sent, and the frame drawn whole after the resize
+    /// sends the images again.
+    pub loses_on_resize: bool,
 }
 
 /// What an adapter writes in the cells of a row, which tells the writer

@@ -882,7 +882,8 @@ run. It is a pair of halves:
   which the encoder's budget stays under. The encoder and the writer read
   them, and so do two
   readers outside the sending half: the state engine reads `redraws_on_focus`
-  (`src/session/step.rs`), and the presenter reads `draws_by_row`.
+  and `loses_on_resize` (`src/session/step.rs`), and the presenter reads
+  `draws_by_row`.
 
 Facts that depend on a terminal's name and version, or a carrier's name, are
 rules in the table `src/typeset/facts.rs`, and `profile` asks the table. The

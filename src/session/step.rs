@@ -48,7 +48,9 @@ pub(crate) struct Run {
     pub(crate) can_reload: bool,
     /// What the terminal's adapter does, of which the step reads whether
     /// the terminal may lose the images it drew when it draws its window
-    /// again, as xterm does sixels (`redraws_on_focus`).
+    /// again, as xterm does sixels (`redraws_on_focus`), and whether it
+    /// lets go of those it stores on a resize, as zellij does
+    /// (`loses_on_resize`).
     pub(crate) adapter: Facts,
     /// What sits between kiri and the terminal, of which the step reads
     /// whether it drops images while kiri's pane is not shown and whether
@@ -647,6 +649,11 @@ fn loaded(pager: &mut Pager) -> Vec<Effect> {
 fn window(pager: &mut Pager, resized: Option<Resized>, bands: bool) -> Vec<Effect> {
     if let Some(resized) = resized {
         let mut effects = Vec::new();
+        // A terminal that lets go of its images on a resize, as zellij,
+        // has them sent again by the frame drawn whole after it.
+        if pager.run.adapter.loses_on_resize {
+            effects.push(Effect::Lose);
+        }
         // A new font size changes the cells, which the window does not
         // always tell: it tells none, or inside tmux it may tell tmux's
         // guess. The terminal's answer comes among the keys; until then

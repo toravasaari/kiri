@@ -16,7 +16,10 @@
 //! new images without a word past about 251 MB, so the adapter's facts say
 //! how much it stores ([`Facts::stores_at_most`]): the encoder's budget
 //! stays under it, and the images a frame does not use are deleted with
-//! their data.
+//! their data. zellij also lets go of every image it stores when the pane
+//! is resized or split, which the facts say too
+//! ([`Facts::loses_on_resize`]): the encoder forgets what it sent, and the
+//! frame drawn whole after the resize sends the images again.
 
 use std::io::{self, Write};
 use std::ops::Range;
@@ -73,6 +76,7 @@ impl Adapter for Placed {
             draws_by_row: false,
             redraws_on_focus: false,
             stores_at_most: Some(STORES),
+            loses_on_resize: true,
         }
     }
 
