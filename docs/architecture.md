@@ -436,10 +436,11 @@ its images, as tmux makes it do when it shows the pane again.
 A scene may hold several lists of lines side by side, each in an `Area`, a
 rectangle of the window. Each is written from its area's column, a row is
 dirty in its own area alone, and a row of an area that is not the whole
-width of the window is erased with ECH over its own cells (in zellij with spaces between
-`ESC 7` and `ESC 8`) and ended with the same over the cells it has left, never with `2K` or, short of the window's right
-edge, `ESC [ K`, which would take what is beside it: a heading's lower row
-or a sixel. A sixel that reaches its area's last column is treated as
+width of the window is erased with ECH over its own cells (in zellij with
+spaces between `ESC 7` and `ESC 8`) and ended with the same over the cells
+it has left, never with `2K` or, short of the window's right edge,
+`ESC [ K`, which would take what is beside it: a heading's lower row or a
+sixel. A sixel that reaches its area's last column is treated as
 reaching the window's. A bar belongs to its row of the window, not to an
 area: it is written after the lines of that row whenever a row of any area
 there is written, and a bar on a row no area has is written in every frame
@@ -1128,7 +1129,7 @@ writes as it is into a pipe.
 | Alternate screen, cursor | CSI ?1049h/l, CSI ?25l/h | `src/term/screen.rs` | The pager's screen of its own |
 | Focus reporting | CSI ?1004h/l; CSI I, CSI O | `src/term/screen.rs`, `src/present/keys.rs` | Telling the pager that its tmux pane is shown again, and, with sixel, that the terminal may have drawn its window anew and lost some of what kiri drew |
 | Mouse reporting | CSI ?1000h/l, CSI ?1002h/l (motion while a button is held, which drags the help's bar and the contents bar's border), CSI ?1006h/l; CSI < … M/m, CSI M | `src/term/screen.rs`, `src/present/keys.rs` | The wheel scrolling the pager, also inside tmux; a click following the link under it; in reading mode, a click selecting a band and the sideways wheel scrolling it |
-| Synchronized output | CSI ?2026h/l; CSI r (behind tmux, the reset that makes tmux 3.6 send the cells it collected, before a wrapped end of the update or the placed sixel tiles; in zellij it also ends the region around a picture row); CSI 1;2 r (in zellij, a region set around a picture row near the bottom, so that its two-row move does not scroll) | `src/present/output.rs`, `src/present/presenter.rs`, `src/present/tmux.rs` | Pager frames without flicker; behind tmux before 3.7, the frames that redraw a playing picture's cells, bracketed through tmux's passthrough as well |
+| Synchronized output | CSI ?2026h/l; CSI r (behind tmux, the reset that makes tmux 3.6 send the cells it collected, before a wrapped end of the update or the placed sixel tiles; in zellij it also ends the region set for a picture row near the bottom); CSI 1;2 r (in zellij, a region of the first two rows, set above a picture row near the bottom, so that the two-row move after it does not scroll) | `src/present/output.rs`, `src/present/presenter.rs`, `src/present/tmux.rs` | Pager frames without flicker; behind tmux before 3.7, the frames that redraw a playing picture's cells, bracketed through tmux's passthrough as well |
 | Cell size query | CSI 16 t; the answer CSI 6 ; height ; width t | `src/present/kitty/query.rs`, `src/present/cell_query.rs`, `src/present/keys.rs` | The cell size in pixels where the window size has none, and inside tmux, where the window's may be tmux's guess: asked at start, and by the pager when the window changes size, so that it follows a new font size |
 | Cursor position report | CSI 6n; CSI row;col R | `src/present/answers.rs` (the query), `src/present/output.rs` (after a frame), `src/present/keys.rs`, `src/term/probe.rs` | The probe's tests, and pacing a sixel animation: the query goes after each frame, and the next frame waits for the report |
 | Generic queries | OSC 10, OSC 11, OSC 4, CSI > q, CSI ? 2;4;0 S, CSI ? 1;1;0 S, DECRQSS after SGR 38;2, CSI c | `src/term/probe.rs` | Foreground, background and palette colours, terminal version, the widest sixel and the number of its colour registers, whether a colour set in 24 bits is kept, end of the answers; sixel support, read from the attributes in the answer to CSI c |

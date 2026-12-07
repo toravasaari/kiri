@@ -253,7 +253,8 @@ fn a_row_in_a_window_area_is_blanked_to_the_areas_edge_where_erases_keep_picture
     let caps = sixel_keeping_pictures(40);
     let mut encoder = Encoder::with(Sending::default(), &caps);
     let mut writer = Writer::new(&images, &caps, page, &mut encoder);
-    // The area ends at column 20 of 40, so 18 cells are left after two.
+    // The area is 20 columns wide in a window of 40, so 18 cells are left
+    // after two.
     writer.edge(Some(Edge {
         columns: 20,
         window: true,
