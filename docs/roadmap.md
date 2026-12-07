@@ -1120,10 +1120,10 @@ the terminals it is tested in.
 
 - Frames drawn by kiri, as in Ghostty: zellij plays none itself.
 
-##### 5.1.5.3 Sixel through zellij
+##### 5.1.5.3 Sixel through zellij (done)
 
-- If it can be done: images in zellij under a terminal that draws sixel,
-  such as xterm or foot.
+- Images in zellij under a terminal that draws sixel, such as xterm or
+  foot.
 
 #### 5.1.6 Smaller sixel
 
@@ -2403,3 +2403,14 @@ with the fix [#14887](https://github.com/ghostty-org/ghostty/pull/14887)
 open for 1.5.0, and
 [GTK #124](https://gitlab.gnome.org/GNOME/gtk/-/issues/124), open since
 2018. B24 is to work around it in kiri by sending fewer passthroughs.
+
+#### zellij and sixel
+
+zellij 0.46.1 under a sixel terminal. kiri works around both by name
+(5.1.5.3).
+
+- It grows a sixel to whole six-pixel bands and moves the cursor below
+  that height, so a picture one row high moves it two rows, and one near
+  the bottom of the pane scrolls it.
+- Erasing cells (ECH, `CSI K`, `CSI 2K`) leaves a sixel's pixels under
+  them; only characters written over them remove them.
