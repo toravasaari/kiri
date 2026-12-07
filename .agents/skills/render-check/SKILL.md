@@ -124,9 +124,9 @@ From the repository root:
   - GNOME Terminal and mlterm have a white background, so the crop below
     the last row ends at the bottom of their window, not of the text.
   - Use `--kiri` with a script of your own to show something else in them
-    (the last argument, the document, can be ignored): the experiment of
-    `.local/experiments/blocks/step0/` does so for a chart of block
-    characters, `--doctor` and the terminal's answers.
+    (the last argument, the document, can be ignored), for example one that
+    prints a chart of block characters, runs `kiri --doctor` or asks the
+    terminal what it is.
 - foot, a second terminal that draws sixel, is Wayland only, so
   `render-check.sh` does not run it yet. `foot-session.sh` beside it is the
   building block: `start DIR [WxH]` starts sway with its headless backend
