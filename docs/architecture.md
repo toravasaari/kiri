@@ -997,9 +997,10 @@ zellij is the first terminal measured to take it. The image is then a pixel
 overlay: the cells under it are written blank, so the terminal's own selection
 and search see no text there, and the links of the row stay over those cells.
 The terminal never scrolls the screen on this way (`Capabilities::scroll` is
-false, and `playback` is `None`, so the first frame of an animation shows): a
-terminal scroll would move the placements with the text, and a piece placed
-again under the number its cell gave it would meet another one.
+false): a terminal scroll would move the placements with the text, and a piece
+placed again under the number its cell gave it would meet another one. It
+answers no animation command either, so kiri redraws the frames of an animation
+(`playback` is `Redraw`), each as a piece of its rows.
 
 The limits of sixel, XTSMGRAPHICS, are asked in a second round, only when the
 first answer names sixel in this way or `--mode sixel` forces sixel: kitty and

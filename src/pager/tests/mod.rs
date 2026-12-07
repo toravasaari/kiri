@@ -151,6 +151,10 @@ struct Fake {
     moves: VecDeque<usize>,
     /// Set when a signal was told, for a test to answer as tmux would.
     signalled: std::rc::Rc<std::cell::Cell<bool>>,
+    /// Whether each cursor query written is answered, as a terminal does.
+    answering: bool,
+    /// How much of the output had been looked at for a cursor query.
+    looked: usize,
 }
 
 impl Fake {
@@ -169,7 +173,16 @@ impl Fake {
             seen: Vec::new(),
             moves: VecDeque::new(),
             signalled: Default::default(),
+            answering: false,
+            looked: 0,
         }
+    }
+
+    /// As `self`, answering each cursor query written with its position,
+    /// as a terminal does: the answer comes in the read after the query.
+    fn answering(mut self) -> Self {
+        self.answering = true;
+        self
     }
 
     /// As `self`, with tmux's hook signalling after the reads `reads`.
@@ -295,7 +308,16 @@ impl Terminal for Fake {
         }
         // Out of keys, the reader quits, with Ctrl+C, which also
         // closes a prompt left open.
-        let keys = self.keys.pop_front().unwrap_or_else(|| b"\x03".to_vec());
+        let mut keys = self.keys.pop_front().unwrap_or_else(|| b"\x03".to_vec());
+        if self.answering {
+            let asked = self.out[self.looked..]
+                .windows(b"\x1b[6n".len())
+                .any(|window| window == b"\x1b[6n");
+            self.looked = self.out.len();
+            if asked {
+                keys.splice(0..0, b"\x1b[1;1R".iter().copied());
+            }
+        }
         self.clock += match self.typing {
             Some(typing) if !keys.is_empty() => typing,
             _ => timeout,

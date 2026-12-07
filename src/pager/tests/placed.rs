@@ -7,21 +7,24 @@
 
 use std::rc::Rc;
 
+use super::animations::{animated, clip, idle};
 use super::*;
 use crate::frontend::sim::screen::Screen;
 use crate::present::kitty::graphics::PIECE_Z;
 use crate::typeset::caps::{Graphics, Playback};
+use crate::typeset::images::animation::Plays;
 use crate::typeset::images::{ImageKey, Source};
 use crate::typeset::reading::Fonts;
 use crate::typeset::reading::engine::Reading;
 use crate::typeset::reading::page::Wide;
 
-/// What zellij under kitty gets: kitty's graphics, placed, without playback
-/// or the terminal's own scroll, as `with_probe` sets them.
+/// What zellij under kitty gets: kitty's graphics, placed, with kiri
+/// redrawing the frames and without the terminal's own scroll, as
+/// `with_probe` sets them.
 pub(super) fn caps(columns: u16) -> Capabilities {
     Capabilities {
         graphics: Graphics::kitty_placed(),
-        playback: Playback::None,
+        playback: Playback::Redraw,
         scroll: false,
         cell_pixels: Some((10, 20)),
         ..Capabilities::kitty(columns)
@@ -390,4 +393,54 @@ fn a_link_to_another_document_in_reading_mode_leaves_every_piece_placed() {
     );
     let most = agree(&terminal).unwrap_or_else(|error| panic!("{error}"));
     assert!(most >= 11 * 10, "{most} cells of images");
+}
+
+#[test]
+fn in_zellij_p_plays_an_animation_and_each_tick_shows_the_next_frame_of_its_rows() {
+    // zellij under kitty plays by kiri's redraws: `caps` has playback
+    // `Redraw`, as detection gives it.
+    let (document, mut inputs) = animated(0, Plays::Forever);
+    inputs.caps = caps(80);
+    inputs.images.insert(
+        "anim.gif",
+        Ok(clip(Duration::from_millis(130), Plays::Forever)),
+    );
+    let mut reads: Vec<&[u8]> = vec![b"p"];
+    reads.extend(idle(40));
+    reads.push(b"q");
+    let mut terminal = Fake::new(80, 6, &reads).answering();
+    run_document(
+        &document,
+        &mut inputs,
+        Options::new(SearchCase::Smart),
+        &mut terminal,
+    );
+    let most = agree(&terminal).unwrap_or_else(|error| panic!("{error}"));
+    assert!(most > 0, "the animation shows no image");
+    // Each tick's pieces, as the screen keeps them: the set of images
+    // placed on the picture's rows, which changes with each frame.
+    let mut screen = Screen::new();
+    let mut sets: Vec<Vec<u32>> = Vec::new();
+    for frame in terminal.frames() {
+        let update = match frame.split_once("\x1b[?2026l") {
+            Some((update, _)) => format!("{update}\x1b[?2026l"),
+            None => frame.clone(),
+        };
+        screen.feed(&update);
+        let mut ids: Vec<u32> = (screen.placements().iter())
+            .filter(|piece| piece.z == PIECE_Z)
+            .map(|piece| piece.image)
+            .collect();
+        ids.sort_unstable();
+        ids.dedup();
+        if !ids.is_empty() && sets.last() != Some(&ids) {
+            sets.push(ids);
+        }
+    }
+    let distinct: std::collections::BTreeSet<&Vec<u32>> = sets.iter().collect();
+    assert!(
+        distinct.len() >= 3 && sets.len() >= 4,
+        "the picture showed {} sets of frames: {sets:?}",
+        distinct.len()
+    );
 }

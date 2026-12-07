@@ -1761,7 +1761,7 @@ fn profiled(answers: &str) -> Capabilities {
 }
 
 #[test]
-fn zellij_under_kitty_and_ghostty_gets_images_placed_with_no_scroll_and_no_playback() {
+fn zellij_under_kitty_and_ghostty_gets_images_placed_with_no_scroll_and_frames_drawn_by_kiri() {
     use crate::term::testing::placeholders::{ZELLIJ_IN_GHOSTTY, ZELLIJ_IN_KITTY};
     for answers in [ZELLIJ_IN_KITTY, ZELLIJ_IN_GHOSTTY] {
         let caps = profiled(answers);
@@ -1769,7 +1769,7 @@ fn zellij_under_kitty_and_ghostty_gets_images_placed_with_no_scroll_and_no_playb
         assert!(caps.draws_images());
         assert!(caps.places_images());
         assert_eq!(caps.max_image_cells(), MAX_CELLS);
-        assert_eq!(caps.playback, Playback::None);
+        assert_eq!(caps.playback, Playback::Redraw);
         assert!(!caps.scroll);
         // Bands and the shade are placed as on kitty.
         assert!(caps.places_bands());
@@ -1785,7 +1785,7 @@ fn the_placed_path_never_scrolls_whatever_the_terminal_is_named() {
     let caps = profiled(&answers);
     assert!(caps.places_images());
     assert!(!caps.scroll);
-    assert_eq!(caps.playback, Playback::None);
+    assert_eq!(caps.playback, Playback::Redraw);
 }
 
 #[test]
@@ -1908,7 +1908,7 @@ fn graphics_answered_ok_with_the_probe_silent_stays_alt_text() {
 }
 
 #[test]
-fn doctor_says_images_are_placed_for_zellij_and_that_only_the_first_frame_shows() {
+fn doctor_says_images_are_placed_for_zellij_and_that_kiri_redraws_the_frames() {
     let caps = profiled(crate::term::testing::placeholders::ZELLIJ_IN_KITTY);
     let detection = Detection {
         caps,
@@ -1936,7 +1936,9 @@ fn doctor_says_images_are_placed_for_zellij_and_that_only_the_first_frame_shows(
         "{report}"
     );
     assert!(
-        report.contains("| Plays animations | the first frame only |"),
+        report.contains(
+            "| Plays animations | not played by the terminal: kiri redraws the frames in the pager |"
+        ),
         "{report}"
     );
     assert!(

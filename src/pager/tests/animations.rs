@@ -7,7 +7,7 @@ use crate::typeset::images::Source;
 use crate::typeset::images::animation::{Animation, Frame, Plays};
 
 /// An animation of a red, a green and a blue frame, each shown for `gap`.
-fn clip(gap: Duration, plays: Plays) -> Source {
+pub(super) fn clip(gap: Duration, plays: Plays) -> Source {
     let frames = [[255, 0, 0, 255], [0, 255, 0, 255], [0, 0, 255, 255]]
         .into_iter()
         .map(|rgba| Frame {
@@ -77,7 +77,7 @@ fn played_in(
 }
 
 /// `n` reads that give no key.
-fn idle(n: usize) -> Vec<&'static [u8]> {
+pub(super) fn idle(n: usize) -> Vec<&'static [u8]> {
     vec![b"".as_slice(); n]
 }
 
