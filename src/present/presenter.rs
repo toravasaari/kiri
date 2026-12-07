@@ -131,7 +131,9 @@ impl Place {
 /// row and the cursor below it, the cursor stops at the last row instead.
 /// A window of three rows or fewer is left alone: the region would be most
 /// of it. Behind a passthrough nothing is guarded, as the pictures are not in
-/// the rows. The count is all the guard knows of the terminal.
+/// the rows. The count is all the guard knows of the terminal. A count of 1
+/// guards the window's last row, which the pager never reaches, as its
+/// status line keeps that row.
 fn guarded(
     flat: &Flat<'_>,
     places: &[Place],
