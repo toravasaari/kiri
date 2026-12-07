@@ -22,7 +22,9 @@
 //! text written on it. Before a row is erased or written again, what its
 //! pieces placed is deleted by those numbers; a frame drawn whole needs
 //! no delete, as its clear takes every placement. Placing a number again
-//! without its delete would leave a stuck copy in zellij.
+//! without its delete would leave a stuck copy in zellij. An image sent
+//! again or deleted loses every placement, so each row whose pieces show
+//! it is written again, not only the row that sent it.
 
 use std::io::{self, Write};
 use std::ops::Range;
@@ -153,6 +155,28 @@ fn cut<'a>(crop: &Crop, first: usize, bars: impl Iterator<Item = &'a Bar>) -> Ve
 fn number(row: usize, column: usize, columns: u16) -> u32 {
     let cell = (row - 1) * usize::from(columns) + column;
     u32::try_from(cell).unwrap_or(u32::MAX)
+}
+
+/// Marks as sending each row of `rendered` with a piece that shows an
+/// image whose placements the adapter of `writer` took away since the last
+/// frame, as an image deleted or sent again does: the row is written again
+/// with its pieces, also where its cells did not change and it sent
+/// nothing itself. Nothing where the terminal holds no images.
+pub(super) fn unplaced(rendered: &mut Rendered, writer: &mut Writer<'_>) -> io::Result<()> {
+    if !writer.holds_images() {
+        return Ok(());
+    }
+    let images = writer.held_part()?.take_unplaced();
+    if images.is_empty() {
+        return Ok(());
+    }
+    for (sent, pieces) in rendered.sent.iter_mut().zip(&rendered.pieces) {
+        let shows = |piece: &LinePiece| {
+            (piece.shows.as_ref()).is_some_and(|crop| images.contains(&crop.image))
+        };
+        *sent |= pieces.iter().any(shows);
+    }
+    Ok(())
 }
 
 /// Takes away what the old pieces of each row of `dirty` placed, before

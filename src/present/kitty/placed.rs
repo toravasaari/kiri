@@ -55,6 +55,9 @@ pub struct Placed {
     /// The number the last band was placed under, which is never used
     /// again.
     band: u32,
+    /// The images sent or deleted since [`Held::take_unplaced`] was last
+    /// asked: either takes every placement of the image away.
+    unplaced: Vec<Identity>,
 }
 
 impl Placed {
@@ -155,23 +158,31 @@ impl Adapter for Placed {
 impl Held for Placed {
     /// Every kind goes without a placement: a still as RGB when it is
     /// opaque, the root of an animation and a picture to be placed whole
-    /// as RGBA, a frame as kitty's adapter sends it.
+    /// as RGBA, a frame as kitty's adapter sends it. An image sent again
+    /// under its id replaces the one the terminal holds, placements and
+    /// all; a frame is added to it.
     fn send(&mut self, image: &Outgoing<'_>, mut out: &mut dyn Write) -> io::Result<()> {
         let (id, effort) = (image.image, image.effort);
         let sent = pixels(image.pixels);
         match image.kind {
-            Kind::Image(_) => graphics::transmit_unplaced(&mut out, id, &sent, effort),
+            Kind::Image(_) => graphics::transmit_unplaced(&mut out, id, &sent, effort)?,
             Kind::Animated { .. } | Kind::Bare => {
-                graphics::transmit_only(&mut out, id, &sent, effort)
+                graphics::transmit_only(&mut out, id, &sent, effort)?;
             }
-            Kind::Frame { gap, .. } => graphics::transmit_frame(&mut out, id, &sent, gap, effort),
+            Kind::Frame { gap, .. } => {
+                return graphics::transmit_frame(&mut out, id, &sent, gap, effort);
+            }
         }
+        self.unplaced.push(id);
+        Ok(())
     }
 
     /// The image with its placements and its data, which frees the room
     /// the terminal keeps for it.
     fn delete(&mut self, image: Identity, mut out: &mut dyn Write) -> io::Result<()> {
-        graphics::delete(&mut out, image)
+        graphics::delete(&mut out, image)?;
+        self.unplaced.push(image);
+        Ok(())
     }
 
     /// Nothing: see the module's comment.
@@ -229,6 +240,10 @@ impl Held for Placed {
 
     fn unplace(&mut self, image: Identity, number: u32, mut out: &mut dyn Write) -> io::Result<()> {
         graphics::delete_placement(&mut out, image, number)
+    }
+
+    fn take_unplaced(&mut self) -> Vec<Identity> {
+        std::mem::take(&mut self.unplaced)
     }
 }
 
