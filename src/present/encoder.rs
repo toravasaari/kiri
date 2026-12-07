@@ -193,9 +193,16 @@ impl Encoder {
     /// profile at run time, and it has no part of it that the encoder
     /// reads.
     pub fn with(sending: Sending, caps: &Capabilities) -> Self {
+        Self::with_adapter(sending, Chosen::for_terminal(caps))
+    }
+
+    /// [`Encoder::with`] for the adapter `adapter`, whose budget is what
+    /// the terminal stores, where it says.
+    pub(crate) fn with_adapter(sending: Sending, adapter: Chosen) -> Self {
         Self {
             sending,
-            adapter: Chosen::for_terminal(caps),
+            budget: adapter.facts().stores_at_most,
+            adapter,
             ..Self::default()
         }
     }
@@ -238,12 +245,17 @@ impl Encoder {
     }
 
     /// Sets the most bytes of images the terminal is to hold, as sent, or
-    /// none. The budget is soft: [`Encoder::delete_unused`] lets go of
-    /// images past it before a frame's own sends, so the terminal may be
-    /// over by what one frame sends, and a screen that is over it alone
-    /// stays.
+    /// none; never more than the terminal stores, where the adapter says
+    /// ([`Facts::stores_at_most`](adapter::Facts::stores_at_most)). The
+    /// budget is soft: [`Encoder::delete_unused`] lets go of images past it
+    /// before a frame's own sends, so the terminal may be over by what one
+    /// frame sends, and a screen that is over it alone stays.
     pub fn set_budget(&mut self, bytes: Option<usize>) {
-        self.budget = bytes;
+        let stores = self.adapter.facts().stores_at_most;
+        self.budget = match (bytes, stores) {
+            (Some(bytes), Some(stores)) => Some(bytes.min(stores)),
+            (bytes, stores) => bytes.or(stores),
+        };
     }
 
     /// The budget set by [`Encoder::set_budget`].

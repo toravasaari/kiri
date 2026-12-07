@@ -222,6 +222,7 @@ impl Adapter for Sixel {
             scrolls_on_last_row: true,
             draws_by_row: true,
             redraws_on_focus: true,
+            stores_at_most: None,
         }
     }
 

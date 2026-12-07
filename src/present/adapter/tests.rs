@@ -74,6 +74,7 @@ impl Adapter for Blocks {
             scrolls_on_last_row: false,
             draws_by_row: false,
             redraws_on_focus: false,
+            stores_at_most: None,
         }
     }
 
@@ -133,6 +134,7 @@ impl Adapter for Stored {
             scrolls_on_last_row: false,
             draws_by_row: false,
             redraws_on_focus: false,
+            stores_at_most: None,
         }
     }
 

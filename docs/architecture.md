@@ -877,8 +877,10 @@ run. It is a pair of halves:
 - The **sending half** is `Sending` in `src/present/adapter.rs` (the run's
   tag for its images and the compression effort). The adapter, chosen from
   the layout half by `src/present/chosen.rs`, has the facts of its sending: its
-  model, how it knows a frame is drawn, its limits, whether it places images,
-  and how it draws. The encoder and the writer read them, and so do two
+  model, how it knows a frame is drawn, its limits, how it draws, and how many
+  bytes of images the terminal stores where it stops taking them past that,
+  which the encoder's budget stays under. The encoder and the writer read
+  them, and so do two
   readers outside the sending half: the state engine reads `redraws_on_focus`
   (`src/session/step.rs`), and the presenter reads `draws_by_row`.
 

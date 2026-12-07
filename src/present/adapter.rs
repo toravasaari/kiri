@@ -291,6 +291,12 @@ pub struct Facts {
     /// window, as xterm keeps only some of the sixels it drew when it gets
     /// the focus back: kiri then draws the screen anew.
     pub redraws_on_focus: bool,
+    /// The most bytes of images, as [`Held::kept_bytes`] weighs them, that
+    /// the terminal stores before it stops taking new ones without a word,
+    /// as zellij does: the encoder's budget stays under it. `None` where
+    /// the terminal makes room itself, as kitty does by letting the oldest
+    /// go, or holds nothing.
+    pub stores_at_most: Option<usize>,
 }
 
 /// What an adapter writes in the cells of a row, which tells the writer

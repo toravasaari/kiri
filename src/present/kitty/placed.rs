@@ -12,7 +12,11 @@
 //! [`Held::unplace`].
 //!
 //! It checks nothing: kitty's check places with `U=1`, which such a
-//! terminal rejects, so it would never be answered.
+//! terminal rejects, so it would never be answered. zellij stops storing
+//! new images without a word past about 251 MB, so the adapter's facts say
+//! how much it stores ([`Facts::stores_at_most`]): the encoder's budget
+//! stays under it, and the images a frame does not use are deleted with
+//! their data.
 
 use std::io::{self, Write};
 use std::ops::Range;
@@ -29,6 +33,13 @@ use crate::typeset::reading::engine::RowLink;
 
 #[cfg(test)]
 mod tests;
+
+/// The most bytes of images that zellij stores: past about 251 MB it
+/// draws no new image and says nothing (measured with zellij 0.46.1). The
+/// encoder's budget is soft by what one frame sends, so this is well under.
+pub const STORES: usize = 200_000_000;
+
+const _: () = assert!(STORES < 250_000_000);
 
 /// kitty's graphics protocol for a terminal that places each row of an
 /// image itself.
@@ -61,6 +72,7 @@ impl Adapter for Placed {
             scrolls_on_last_row: false,
             draws_by_row: false,
             redraws_on_focus: false,
+            stores_at_most: Some(STORES),
         }
     }
 
