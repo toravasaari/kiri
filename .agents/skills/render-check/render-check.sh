@@ -1,14 +1,19 @@
 #!/usr/bin/env bash
-# Render Markdown documents with kiri in kitty, Ghostty or xterm on a virtual X
-# display and save a screenshot of each, so that output can be reviewed
+# Render Markdown documents with kiri in kitty, Ghostty, xterm, GNOME Terminal,
+# Konsole, Alacritty, WezTerm or mlterm on a virtual X display and save a screenshot of each, so that output can be reviewed
 # without a real window.
 #
 # Usage: render-check.sh [options] FILE.md... [-- KIRI_ARGS...]
 #
 #   --out DIR            where screenshots go (default:
 #                        .local/render-check/BRANCH, or the commit when detached)
-#   --terminal NAME      kitty (default), ghostty or xterm (with -ti vt340,
-#                        so that it has sixel)
+#   --terminal NAME      kitty (default), ghostty, xterm (with -ti vt340, so
+#                        that it has sixel), gnome (GNOME Terminal), konsole,
+#                        alacritty, wezterm or mlterm. The last five run
+#                        120 columns wide, in the terminal's default font at a
+#                        size that makes a cell about 10 x 20 pixels, and
+#                        take no --key; --size sets the height only (default
+#                        1280x6000)
 #   --size WxH           window and screen size in pixels (default: 1280x16000,
 #                        and llvmpipe draws at most 16384 pixels high; for
 #                        Ghostty 1280x5900, as it fails above about 6000;
@@ -40,8 +45,10 @@
 # OUT/DATE-NAME-k01.png after it, and so on.
 # If kiri fails or crashes on a document, its screenshot is still saved and
 # the script exits with kiri's status after the other documents.
-# Needs Xvfb, kitty, Ghostty or xterm, ImageMagick (import, magick) and Mesa's
-# llvmpipe; Ghostty also dbus-run-session, xterm also xwininfo and python3.
+# Needs Xvfb, the terminal, ImageMagick (import, magick) and Mesa's
+# llvmpipe; Ghostty and GNOME Terminal also dbus-run-session, xterm also
+# xwininfo and python3 (so do Konsole, Alacritty, WezTerm and mlterm, which
+# do not report the cell size and give it through the size of the pty).
 
 set -euo pipefail
 
@@ -104,7 +111,12 @@ ghostty)
 	[ -z "$kitty_config" ] || die "--kitty-config is for kitty only"
 	[ ${#keys[@]} -eq 0 ] || die "--key is for kitty and xterm only"
 	;;
-*) die "--terminal must be kitty, ghostty or xterm" ;;
+gnome | konsole | alacritty | wezterm | mlterm)
+	[ -n "$size" ] || size=1280x6000
+	[ -z "$kitty_config" ] || die "--kitty-config is for kitty only"
+	[ ${#keys[@]} -eq 0 ] || die "--key is for kitty and xterm only"
+	;;
+*) die "--terminal must be kitty, ghostty, xterm, gnome, konsole, alacritty, wezterm or mlterm" ;;
 esac
 [ "$redraw" -eq 0 ] || [ "$terminal" = xterm ] || die "--redraw is for xterm only"
 for key in "${keys[@]}"; do
@@ -121,6 +133,9 @@ tools=(Xvfb "$terminal" import magick)
 case $terminal in
 ghostty) tools+=(dbus-run-session) ;;
 xterm) tools+=(xwininfo python3) ;;
+gnome) tools=(Xvfb gnome-terminal dbus-run-session import magick python3) ;;
+konsole) tools+=(python3 xwininfo) ;;
+alacritty | wezterm | mlterm) tools+=(python3) ;;
 esac
 for tool in "${tools[@]}"; do
 	command -v "$tool" >/dev/null || missing+=("$tool")
@@ -136,6 +151,8 @@ fi
 kiri=$(realpath "$kiri")
 # Runs kiri in xterm on a pseudo-terminal of its own, beside this script.
 relay=$(dirname "$(realpath "$0")")/xterm-relay.py
+# Resizes an X window, for Konsole.
+xresize=$(dirname "$(realpath "$0")")/xresize.py
 # .local is shared with jailbee containers, so the host sees their shots.
 if [ -z "$out" ]; then
 	branch=$(git branch --show-current 2>/dev/null || true)
@@ -205,6 +222,16 @@ xterm_window_size() {
 }
 xterm_cols=
 xterm_rows=
+# 1 where the cursor's cell can be found from the cell size, which needs a
+# window without margins of unknown size.
+measured_inset=1
+case $terminal in
+gnome | konsole | alacritty | wezterm | mlterm) measured_inset=0 ;;
+esac
+# The size of the five other terminals' windows, in cells: a cell is about
+# 10 x 20 pixels at the font sizes below.
+cells_wide=120
+cells_high=$((height / 20))
 if [ "$terminal" = xterm ]; then
 	# A window of one cell, which cat keeps open until it is killed.
 	DISPLAY=$display xterm "${xterm_opts[@]}" -geometry 1x1+0+0 \
@@ -233,7 +260,11 @@ fi
 # status, the cursor's row and column and the cell size in pixels. Answers
 # kiri left unread mean its probe timed out, which a busy machine can cause;
 # they would be taken for the answers asked for here.
-inner='ask() { printf "%b" "$1"; IFS= read -r -s -d "$2" -t 60 reply; }
+inner='[ -z "${WAIT_FILE:-}" ] || for _ in $(seq 300); do
+	[ -e "$WAIT_FILE" ] && break
+	sleep 0.1
+done
+ask() { printf "%b" "$1"; IFS= read -r -s -d "$2" -t 60 reply; }
 ask "\033[c" c || { echo "no answer" >"$0"; exit 1; }
 if [ -n "${WAIT_FOR_SIZE:-}" ]; then
 	sleep 2
@@ -251,10 +282,17 @@ IFS= read -r -s -d "" -t 0.5 unread
 [ -z "$unread" ] || { echo "unread" >"$0"; exit 1; }
 ask "\033[6n" R; position=${reply##*\[}
 if [ -n "${RENDER_CHECK_RELAY:-}" ]; then
-	# xterm answers no window operation: the cell is what kiri works out from
-	# the window size, pixels included. (The name must not start with XTERM_,
+	# xterm, Konsole, Alacritty, WezTerm and mlterm answer no window
+	# operation: the cell is what kiri works out from the window size, pixels
+	# included. (The name must not start with XTERM_,
 	# which xterm sets and clears for its shell.)
 	cell=$(python3 "$RENDER_CHECK_RELAY" --cell)
+elif [ -n "${CELL_FROM_AREA:-}" ]; then
+	# VTE (GNOME Terminal) answers the size of the text area in pixels and in
+	# cells, but not the cell.
+	ask "\033[14t" t; area=${reply##*\[4;}
+	ask "\033[18t" t; cells=${reply##*\[8;}
+	cell="$((${area%%;*} / ${cells%%;*}));$((${area##*;} / ${cells##*;}))"
 else
 	ask "\033[16t" t; cell=${reply##*\[6;}
 fi
@@ -323,7 +361,10 @@ settle() {
 	while [ "$SECONDS" -lt "$deadline" ]; do
 		sleep 0.25
 		grab "$shot"
-		if ! cursor_drawn "$shot"; then
+		# Konsole, Alacritty, WezTerm, GNOME Terminal and mlterm have
+		# margins that the cell arithmetic does not know, so for them two
+		# equal screenshots in a row are all there is to wait for.
+		if [ "$measured_inset" -eq 1 ] && ! cursor_drawn "$shot"; then
 			rm -f "$prev"
 			continue
 		fi
@@ -406,6 +447,23 @@ ghostty_config() {
 	EOF
 }
 
+# Gives Konsole's window the size of the screen, once it shows, and then
+# lets the shell in it go on (it waits for the file $work/resized).
+resize_konsole() {
+	local id i
+	for i in $(seq 300); do
+		id=$(DISPLAY=$display xwininfo -root -tree 2>/dev/null |
+			awk '/\("konsole" "konsole"\)/ { print $1; exit }')
+		[ -z "$id" ] || break
+		sleep 0.1
+	done
+	if [ -n "$id" ]; then
+		DISPLAY=$display python3 "$xresize" "$id" "$width" "$height" || true
+		sleep 1
+	fi
+	touch "$work/resized"
+}
+
 # Starts the terminal on the virtual display with kiri rendering $1 in it.
 # The child must not talk to the terminal this script may run in, and the
 # terminal must use X11 even when a Wayland session is around. kiri prints
@@ -443,6 +501,81 @@ start_terminal() {
 			--keys "$work/keys" --ready "$work/pager" -- \
 			"$kiri" "${kiri_args[@]}" "$1" >"$work/terminal.log" 2>&1 &
 		;;
+	gnome)
+		# One D-Bus session for each run, so that the terminal's server is
+		# its own and goes with it. --zoom makes the default font's cell
+		# about 10 x 20 pixels.
+		"${env[@]}" GDK_BACKEND=x11 LIBGL_ALWAYS_SOFTWARE=1 GTK_A11Y=none \
+			CELL_FROM_AREA=1 dbus-run-session -- gnome-terminal --wait --hide-menubar \
+			--zoom=1.1 --geometry="${cells_wide}x${cells_high}+0+0" -- \
+			bash -c "$inner" "$work/done" "$kiri" "${kiri_args[@]}" "$1" \
+			>"$work/terminal.log" 2>&1 &
+		;;
+	konsole)
+		# Its own configuration folder, so that the user's is not read or
+		# written; no menu bar, tab bar or scroll bar.
+		mkdir -p "$work/xdg/konsole"
+		cat >"$work/xdg/konsole/render-check.profile" <<-EOF
+			[Appearance]
+			Font=DejaVu Sans Mono,13,-1,5,50,0,0,0,0,0
+
+			[General]
+			Name=render-check
+			Parent=FALLBACK/
+
+			[Scrolling]
+			ScrollBarPosition=2
+		EOF
+		resize_konsole &
+		"${env[@]}" XDG_CONFIG_HOME="$work/xdg" XDG_DATA_HOME="$work/xdg" \
+			RENDER_CHECK_RELAY="$relay" QT_QPA_PLATFORM=xcb \
+			WAIT_FILE="$work/resized" \
+			konsole --separate --hide-menubar --hide-tabbar \
+			--profile render-check \
+			-e bash -c "$inner" "$work/done" "$kiri" "${kiri_args[@]}" "$1" \
+			>"$work/terminal.log" 2>&1 &
+		;;
+	alacritty)
+		# Software GL, as Xvfb has no GPU.
+		"${env[@]}" LIBGL_ALWAYS_SOFTWARE=1 RENDER_CHECK_RELAY="$relay" \
+			alacritty -o font.size=13 \
+			-o window.dimensions.columns="$cells_wide" \
+			-o window.dimensions.lines="$cells_high" \
+			-o window.padding.x=0 -o window.padding.y=0 \
+			-o window.decorations='"none"' -o cursor.style.blinking='"Never"' \
+			-e bash -c "$inner" "$work/done" "$kiri" "${kiri_args[@]}" "$1" \
+			>"$work/terminal.log" 2>&1 &
+		;;
+	wezterm)
+		# A configuration of the script's own: no tab or scroll bar, no
+		# padding, a steady cursor. WezTerm draws on Xvfb with Mesa's
+		# software OpenGL as it is, so front_end stays at its default.
+		cat >"$work/wezterm.lua" <<-EOF
+			return {
+			  initial_cols = $cells_wide,
+			  initial_rows = $cells_high,
+			  font_size = 13.0,
+			  dpi = 96.0,
+			  enable_tab_bar = false,
+			  enable_scroll_bar = false,
+			  window_padding = { left = 0, right = 0, top = 0, bottom = 0 },
+			  window_decorations = "NONE",
+			  default_cursor_style = "SteadyBlock",
+			  check_for_updates = false,
+			}
+		EOF
+		"${env[@]}" RENDER_CHECK_RELAY="$relay" wezterm \
+			--config-file "$work/wezterm.lua" start --always-new-process --cwd "$PWD" -- \
+			bash -c "$inner" "$work/done" "$kiri" "${kiri_args[@]}" "$1" \
+			>"$work/terminal.log" 2>&1 &
+		;;
+	mlterm)
+		# -w is the font size; no scroll bar.
+		"${env[@]}" RENDER_CHECK_RELAY="$relay" mlterm \
+			-g "${cells_wide}x${cells_high}+0+0" -w 17 --sbmod=none \
+			-e bash -c "$inner" "$work/done" "$kiri" "${kiri_args[@]}" "$1" \
+			>"$work/terminal.log" 2>&1 &
+		;;
 	ghostty)
 		# Ghostty's -e runs its arguments through the shell joined into
 		# one line, so the command goes in a script of its own. Its own
@@ -468,7 +601,7 @@ failed=0
 for file in "${files[@]}"; do
 	name=$day-$(basename "$file" .md)
 	shot=$out/$name.png
-	rm -f "$work/done" "$work/pager" "$out/$name"-p[0-9][0-9].png
+	rm -f "$work/done" "$work/pager" "$work/resized" "$out/$name"-p[0-9][0-9].png
 	# A new FIFO for each document, so that keys left over from one cannot
 	# reach the next.
 	rm -f "$work/keys"
@@ -549,7 +682,11 @@ for file in "${files[@]}"; do
 	stop_terminal
 
 	# Crop below the last row that differs from the background.
-	box=$(magick "$work/full.ppm" -fuzz 2% -format '%@' info:)
+	# GNOME Terminal's scroll bar runs the full height of the window, so
+	# only the left part, where the text starts, is measured.
+	measure=$work/full.ppm
+	[ "$terminal" != gnome ] || measure="$work/full.ppm[600x$height+0+0]"
+	box=$(magick "$measure" -fuzz 2% -format '%@' info:)
 	[[ $box =~ ^[0-9]+x([0-9]+)\+[0-9]+\+([0-9]+)$ ]] ||
 		die "$file: cannot measure the screenshot ($box)"
 	bottom=$((BASH_REMATCH[1] + BASH_REMATCH[2]))

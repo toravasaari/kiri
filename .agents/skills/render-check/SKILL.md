@@ -1,11 +1,11 @@
 ---
 name: render-check
-description: Use when kiri's output needs a look in a real kitty window and nobody can watch one — after changing rendering of headings, images, tables, colours or anything else visual, before asking the maintainer for a visual check, or when asked to "render-check" a fixture. Renders Markdown documents in kitty, Ghostty or xterm, on a virtual X display (Xvfb) and saves screenshots to read and describe.
+description: Use when kiri's output needs a look in a real kitty window and nobody can watch one — after changing rendering of headings, images, tables, colours or anything else visual, before asking the maintainer for a visual check, or when asked to "render-check" a fixture. Renders Markdown documents in kitty, Ghostty, xterm, GNOME Terminal, Konsole, Alacritty, WezTerm or mlterm, on a virtual X display (Xvfb) and saves screenshots to read and describe.
 ---
 
 # render-check
 
-Renders documents with kiri inside kitty, Ghostty or xterm, on a virtual X
+Renders documents with kiri inside kitty, Ghostty, xterm, GNOME Terminal, Konsole, Alacritty, WezTerm or mlterm, on a virtual X
 display of its own and saves a screenshot of each. The agent's own
 terminal and the maintainer's desktop are never touched, so it works
 unattended, also under Wayland where screenshots of other windows need the
@@ -95,6 +95,38 @@ From the repository root:
   and a longer document fills the screen and scrolls. Ghostty answers at
   a smaller window size for its first second or two, so kiri starts once
   the size stays the same, about three seconds after Ghostty does.
+- `--terminal gnome`, `konsole`, `alacritty`, `wezterm` and `mlterm` render
+  in those terminals, to see what kiri does where no image protocol draws.
+  Each runs 120 columns wide and as tall as `--size` allows (default
+  1280x6000, in rows of 20 pixels), in the terminal's default font at the
+  size that makes a cell about 10 x 20 pixels (13 pt, GNOME `--zoom=1.1`,
+  mlterm `-w 17`), without menu, tab or scroll bar where the terminal lets
+  one off. They take no `--key` and no `--kitty-config`. Notes:
+  - Each uses its own configuration, never the user's: Konsole and
+    WezTerm get a profile or `wezterm.lua` written in the run's temporary
+    folder; Alacritty gets its options on the command line; GNOME Terminal
+    runs in a D-Bus session of its own (`dbus-run-session`).
+  - Alacritty runs with `LIBGL_ALWAYS_SOFTWARE=1`; WezTerm draws on Xvfb
+    without extra options (Mesa's software OpenGL), so its `front_end`
+    stays at the default.
+  - Konsole opens a window of 200 x 100 pixels on a screen this tall and
+    ignores sizes in its profile, so `xresize.py` (beside the script)
+    resizes the window from outside, and the shell waits for that. Konsole
+    caps its window at about 2960 pixels, so a longer document scrolls; its
+    tool bar stays on top of the screenshot.
+  - The cell size, which the script needs, comes from `CSI 16 t` (Konsole,
+    WezTerm, mlterm), from `CSI 14 t` and `CSI 18 t` (GNOME Terminal's VTE
+    does not answer 16 t), or from the pty's size in pixels (Alacritty,
+    which answers no window operation either).
+  - The cursor's cell cannot be found from the cell size, as these have
+    margins and bars of their own, so the shot is taken when two
+    screenshots in a row are equal. A blinking cursor can delay that.
+  - GNOME Terminal and mlterm have a white background, so the crop below
+    the last row ends at the bottom of their window, not of the text.
+  - Use `--kiri` with a script of your own to show something else in them
+    (the last argument, the document, can be ignored): the experiment of
+    `.local/experiments/blocks/step0/` does so for a chart of block
+    characters, `--doctor` and the terminal's answers.
 - foot, a second terminal that draws sixel, is Wayland only, so
   `render-check.sh` does not run it yet. `foot-session.sh` beside it is the
   building block: `start DIR [WxH]` starts sway with its headless backend
@@ -131,7 +163,7 @@ window.
 - `Xvfb` (Fedora: `xorg-x11-server-Xvfb`), `kitty`, ImageMagick (`import`,
   `magick`) and Mesa's llvmpipe for OpenGL; for Ghostty also `ghostty`
   and `dbus-run-session`, which only the host has; for xterm also `xterm`,
-  `xwininfo` (in `x11-utils` on Ubuntu) and `python3`. The script names what is
+  `xwininfo` (in `x11-utils` on Ubuntu) and `python3`; for the five above also the terminal itself (`gnome-terminal` with `dbus-run-session`, `konsole` with `xwininfo`, `alacritty`, `wezterm`, `mlterm`) and `python3`. The script names what is
   missing; run it where they are installed: the host, or a jailbee
   container, whose golden image has them.
 - Never copy over or edit font files, kitty's configuration or anything else
