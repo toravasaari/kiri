@@ -260,6 +260,12 @@ shows the formulas as their source.
 An image that cannot be shown, such as the missing one in
 [S06a-images.md](S06a-images.md), shows its alt text in grey.
 
+Inside zellij in kitty or Ghostty the page's parts are placed row by row, as
+every image is there: scroll, search with `/` and step through the links with
+Tab, and the marks and the links stay over their words, with nothing left
+behind from a part that scrolled away. A picture that plays shows its first
+frame only.
+
 ## Alerts
 
 An alert has a bar in the kind's colour down its left edge, a tint behind

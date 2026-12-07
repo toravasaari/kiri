@@ -25,6 +25,10 @@ around it:
 \sum_{k=1}^{n} k = \frac{n(n+1)}{2}
 ```
 
+Inside zellij in kitty or Ghostty a formula is drawn as well, placed row by
+row, and one in a line of text stays at its place in the line when you
+scroll.
+
 ## Formulas between double dollars
 
 `$$` on lines of their own work the same way. The quadratic formula, with

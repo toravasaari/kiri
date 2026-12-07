@@ -66,6 +66,15 @@ follow the pane and come back by themselves, as do a resize and a window
 switch. Only `tmux refresh-client` needs Ctrl+L. `kiri -P` prints
 `[image: ...]` for each picture instead.
 
+Inside zellij in kitty or Ghostty, kiri places each row of an image over
+blank cells, as zellij draws no Unicode placeholders, so images show there as
+in kitty, and each heading is an image where text sizing is missing. Scroll
+the pager: the pictures move with the text and none stays behind. Open the
+help with `?`: a picture behind it is dimmed, and one it covers is cut
+around it. Split or resize the pane: the pictures come back by themselves
+a moment after. `kiri -P` leaves its images in zellij's scrollback, each in
+its place. An animation shows its first frame only.
+
 ## Animations
 
 To play an animated GIF, WebP or APNG in the pager, click it, or select it
