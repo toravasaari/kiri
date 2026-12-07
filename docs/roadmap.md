@@ -1109,7 +1109,7 @@ the terminals it is tested in.
 
 #### 5.1.5 Zellij
 
-##### 5.1.5.1 kitty's images in zellij
+##### 5.1.5.1 kitty's images in zellij (done)
 
 - Images, reading mode and large headings in zellij under kitty and
   Ghostty, placed directly, as zellij draws no Unicode placeholders.
