@@ -524,10 +524,11 @@ fn input(pager: &mut Pager, bytes: &[u8], now: Instant) -> Vec<Effect> {
     // show them, a write of its own and a read later. The first turn after
     // a frame may come late, with the frame's last write just behind it:
     // the move then waits the time kitty needs.
-    if std::mem::take(&mut pager.state.nudge_first) {
-        if let Some(due) = pager.state.nudge.as_mut() {
-            *due = (*due).max(now + MIN_GAP);
-        }
+    if let (true, Some(due)) = (
+        std::mem::take(&mut pager.state.nudge_first),
+        pager.state.nudge.as_mut(),
+    ) {
+        *due = (*due).max(now + MIN_GAP);
     }
     let mut nudge = Vec::new();
     if pager.state.nudge.is_some_and(|due| due <= now) {
