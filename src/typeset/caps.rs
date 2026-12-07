@@ -176,6 +176,18 @@ impl Graphics {
     }
 }
 
+/// How many colours the terminal shows. `True` is 24-bit; `C256` and `C16`
+/// take the colours kiri asks for as the nearest of 256 or of 16.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Depth {
+    /// 24-bit colour: any RGB colour as it is.
+    True,
+    /// The 256 colours of the xterm palette.
+    C256,
+    /// The 16 colours of the terminal's own palette.
+    C16,
+}
+
 /// Terminal features the renderer may use. Built once at start-up and passed
 /// to the renderer, so rendering itself never talks to the terminal.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -194,8 +206,9 @@ pub struct Capabilities {
     /// Foreground and background colours, with `styling`. Off when the user
     /// sets `NO_COLOR`; text attributes, links and sizes stay.
     pub color: bool,
-    /// 24-bit colour; without it, RGB colours are approximated.
-    pub truecolor: bool,
+    /// How many colours the terminal shows; the RGB colours are approximated
+    /// where it is not `Depth::True`. Read it through `truecolor()`.
+    pub colours: Depth,
     /// OSC 8 hyperlinks.
     pub hyperlinks: bool,
     /// kitty's text sizing protocol (OSC 66).
@@ -361,6 +374,12 @@ impl Carrier {
 }
 
 impl Capabilities {
+    /// Whether the terminal shows 24-bit colour, so that RGB colours are
+    /// written as they are.
+    pub fn truecolor(&self) -> bool {
+        self.colours == Depth::True
+    }
+
     /// No escape sequences at all, for pipes and files.
     pub fn plain(width: u16) -> Self {
         Self {
@@ -369,7 +388,7 @@ impl Capabilities {
             height: None,
             styling: false,
             color: false,
-            truecolor: false,
+            colours: Depth::C256,
             hyperlinks: false,
             text_sizing: false,
             graphics: Graphics::None,
@@ -477,7 +496,7 @@ impl Capabilities {
         Self {
             styling: true,
             color: true,
-            truecolor: true,
+            colours: Depth::True,
             graphics: Graphics::sixel(),
             cell_pixels: Some((10, 20)),
             ..Self::plain(width)
@@ -489,7 +508,7 @@ impl Capabilities {
         Self {
             styling: true,
             color: true,
-            truecolor: true,
+            colours: Depth::True,
             hyperlinks: true,
             text_sizing: true,
             graphics: Graphics::kitty(),

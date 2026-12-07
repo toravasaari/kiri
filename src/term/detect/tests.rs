@@ -53,7 +53,17 @@ fn detect_with_tmux(
         sent = Some(graphics);
         Some(answers.as_bytes().to_vec())
     };
-    let found = detect(mode, None, env, passthrough, None, terminal, ask, &run);
+    let found = detect(
+        mode,
+        None,
+        env,
+        passthrough,
+        None,
+        terminal,
+        ask,
+        &run,
+        None,
+    );
     (calls.into_inner(), sent, found)
 }
 
@@ -155,7 +165,7 @@ fn inside_tmux_the_graphics_query_is_wrapped() {
     assert!(caps.draws_images());
     assert_eq!(caps.max_image_cells(), MAX_CELLS);
     assert!(caps.carrier.wraps_graphics);
-    assert!(caps.truecolor);
+    assert!(caps.truecolor());
     // tmux cannot pass text sizing, and links and underline styles
     // need tmux features of their own.
     assert!(!caps.text_sizing);
@@ -201,6 +211,7 @@ fn inside_tmux_the_cell_size_comes_from_the_terminal_outside() {
         true,
         ask,
         &run,
+        None,
     );
     assert_eq!(asked, Some(true));
     assert_eq!(found.caps.cell_pixels, Some((10, 21)));
@@ -229,6 +240,7 @@ fn inside_tmux_the_window_s_cell_size_stays_when_kitty_does_not_tell() {
         true,
         ask,
         &run,
+        None,
     );
     assert_eq!(found.caps.cell_pixels, Some((16, 32)));
     assert_eq!(found.cell_size(), CellSize::Window(16, 32));
@@ -634,7 +646,15 @@ fn a_terminal_without_placeholders_draws_no_images() {
 fn examining_a_window_without_pixels_asks_the_terminal_for_the_cell_size() {
     let (seen, found) = with_kitty(size(80, 24, 0, 0), |tty| {
         let env = Environment::default();
-        examine_on(tty, Mode::Auto, None, &env, Passthrough::Detect, NO_TMUX)
+        examine_on(
+            tty,
+            Mode::Auto,
+            None,
+            &env,
+            Passthrough::Detect,
+            None,
+            NO_TMUX,
+        )
     });
     assert!(seen.contains("\x1b[16t"), "{seen:?}");
     assert_eq!(found.cell_size(), CellSize::Terminal(9, 19));
@@ -665,6 +685,7 @@ fn examining_a_window_with_pixels_takes_the_cell_size_from_it() {
             Some(60),
             &env,
             Passthrough::Detect,
+            None,
             NO_TMUX,
         )
     });
@@ -694,6 +715,7 @@ fn a_terminal_that_does_not_answer_leaves_the_cell_size_unknown() {
         true,
         |_, _| None,
         NO_TMUX,
+        None,
     );
     assert_eq!(found.cell_size(), CellSize::Unknown);
     assert_eq!(found.terminal(), None);
@@ -718,6 +740,7 @@ fn only_the_auto_mode_asks_a_terminal() {
             terminal,
             never,
             NO_TMUX,
+            None,
         )
     };
     let found = detect(Mode::Kitty, None, true);
@@ -771,6 +794,7 @@ fn a_window_of_no_rows_gives_its_width_and_no_height() {
         true,
         |_, _| None,
         NO_TMUX,
+        None,
     );
     assert_eq!(found.caps.width, 120);
     assert_eq!(found.caps.height, None);
@@ -795,6 +819,7 @@ fn a_width_given_apart_from_the_window_leaves_the_window_its_columns() {
             true,
             |_, _| None,
             NO_TMUX,
+            None,
         );
         (found.caps.width, found.caps.window_width)
     };
@@ -844,7 +869,7 @@ fn the_image_compression_level_is_a_whole_number_from_0_to_9() {
 fn capabilities_carry_the_image_compression_level_in_every_mode() {
     let asked = env_with(|env| env.kiri_image_compression = Some("4".into()));
     for mode in [Mode::Plain, Mode::Ansi, Mode::Kitty] {
-        let sending = |env| capabilities(mode, Some(40), env, Passthrough::None).1;
+        let sending = |env| capabilities(mode, Some(40), env, Passthrough::None, None).1;
         assert_eq!(sending(&asked).effort, Effort::new(4), "{mode:?}");
         assert_eq!(
             sending(&Environment::default()).effort,
@@ -859,7 +884,7 @@ fn no_color_turns_colours_off_in_the_forced_modes() {
     let without_colours = env_with(|env| env.no_color = Some("1".into()));
     for mode in [Mode::Plain, Mode::Ansi, Mode::Kitty] {
         assert!(
-            !capabilities(mode, Some(40), &without_colours, Passthrough::None)
+            !capabilities(mode, Some(40), &without_colours, Passthrough::None, None)
                 .0
                 .color,
             "{mode:?}"
@@ -867,12 +892,12 @@ fn no_color_turns_colours_off_in_the_forced_modes() {
     }
     let env = Environment::default();
     assert!(
-        capabilities(Mode::Ansi, Some(40), &env, Passthrough::None)
+        capabilities(Mode::Ansi, Some(40), &env, Passthrough::None, None)
             .0
             .color
     );
     assert!(
-        capabilities(Mode::Kitty, Some(40), &env, Passthrough::None)
+        capabilities(Mode::Kitty, Some(40), &env, Passthrough::None, None)
             .0
             .color
     );
@@ -882,15 +907,15 @@ fn no_color_turns_colours_off_in_the_forced_modes() {
 fn a_forced_mode_takes_the_width_it_is_given() {
     let env = Environment::default();
     assert_eq!(
-        capabilities(Mode::Plain, Some(40), &env, Passthrough::None).0,
+        capabilities(Mode::Plain, Some(40), &env, Passthrough::None, None).0,
         Capabilities::plain(40)
     );
     assert_eq!(
-        capabilities(Mode::Ansi, Some(40), &env, Passthrough::None).0,
+        capabilities(Mode::Ansi, Some(40), &env, Passthrough::None, None).0,
         Capabilities::ansi(40)
     );
     assert_eq!(
-        capabilities(Mode::Kitty, Some(40), &env, Passthrough::None)
+        capabilities(Mode::Kitty, Some(40), &env, Passthrough::None, None)
             .0
             .width,
         40
@@ -907,8 +932,48 @@ fn colorterm_tells_of_24_bit_colour() {
     ] {
         let env = env_with(|env| env.colorterm = value.map(Into::into));
         let caps = with_environment(Capabilities::ansi(80), &env);
-        assert_eq!(caps.truecolor, truecolor, "{value:?}");
+        assert_eq!(caps.truecolor(), truecolor, "{value:?}");
     }
+}
+
+#[test]
+fn term_tells_16_colours_for_the_console_and_ansi_and_256_otherwise() {
+    for (term, depth) in [
+        (None, Depth::C256),
+        (Some("xterm-256color"), Depth::C256),
+        (Some("tmux-256color"), Depth::C256),
+        (Some("linux"), Depth::C16),
+        (Some("vt100"), Depth::C16),
+        (Some("vt220"), Depth::C16),
+        (Some("vt52"), Depth::C16),
+        (Some("vte"), Depth::C256),
+        (Some("vte-256color"), Depth::C256),
+        (Some("ansi"), Depth::C16),
+    ] {
+        let env = env_with(|env| env.term = term.map(Into::into));
+        let caps = with_environment(Capabilities::ansi(80), &env);
+        assert_eq!(caps.colours, depth, "{term:?}");
+    }
+}
+
+#[test]
+fn colorterm_says_24_bit_colour_whatever_the_terminal_type() {
+    let env = env_with(|env| {
+        env.colorterm = Some("truecolor".into());
+        env.term = Some("linux".into());
+    });
+    let caps = with_environment(Capabilities::ansi(80), &env);
+    assert_eq!(caps.colours, Depth::True);
+}
+
+#[test]
+fn the_probe_says_24_bit_colour_on_a_console_too() {
+    let linux = env_with(|env| env.term = Some("linux".into()));
+    let answers = crate::present::answers::interpret(crate::term::testing::XTERM_407.as_bytes());
+    assert!(answers.truecolor);
+    let caps = with_environment(Capabilities::ansi(80), &linux);
+    let caps = with_probe(caps, &answers);
+    assert_eq!(caps.colours, Depth::True);
 }
 
 #[test]
@@ -1006,6 +1071,7 @@ fn inside_tmux_only_tmux_tells_of_links() {
             true,
             no_answer,
             &run,
+            None,
         );
         assert_eq!(found.caps.hyperlinks, links, "no answer, {features:?}");
     }
@@ -1048,6 +1114,7 @@ fn inside_tmux_links_follow_tmux_also_when_the_probe_gets_no_answer() {
             true,
             no_answer,
             &run,
+            None,
         );
         assert_eq!(found.caps.hyperlinks, links, "{features:?}");
     }
@@ -1091,6 +1158,7 @@ fn the_profile_says_nobody_plays_where_no_image_is_drawn() {
     let wanted = Wanted {
         passthrough: Passthrough::Detect,
         forced_sixel: false,
+        colours: None,
         effort: Effort::DEFAULT,
     };
     let (caps, _) = profile(Capabilities::ansi(80), Some(&probe), None, &wanted);
@@ -1106,6 +1174,7 @@ fn doctor_says_the_first_frame_only_where_no_image_is_drawn() {
     let wanted = Wanted {
         passthrough: Passthrough::Detect,
         forced_sixel: false,
+        colours: None,
         effort: Effort::DEFAULT,
     };
     let (caps, sending) = profile(Capabilities::ansi(80), Some(&probe), None, &wanted);
@@ -1154,6 +1223,7 @@ fn doctor_says_kiri_redraws_the_frames_for_xterm_with_sixel() {
         true,
         ask,
         NO_TMUX,
+        None,
     );
     let options = crate::config::Options::default();
     let choices = crate::config::choose(&options, &env, &Default::default());
@@ -1205,6 +1275,7 @@ fn forced_sixel_behind_tmux_plays_nothing_for_a_frame_is_too_much_for_it() {
         true,
         ask,
         &run,
+        None,
     );
     // Drawn, and not played.
     assert!(found.caps.draws_sixel());
@@ -1223,7 +1294,7 @@ fn sixel_alone_is_sixel_and_is_drawn_when_a_cell_size_is_known() {
     // The probe says who would play; the profile takes it back where no
     // image is drawn (`the_profile_says_nobody_plays_where_no_image_is_drawn`).
     assert_eq!(caps.playback, Playback::Redraw);
-    assert!(!caps.truecolor);
+    assert!(!caps.truecolor());
 }
 
 #[test]
@@ -1264,7 +1335,18 @@ fn detected(mode: Mode, answers: &str, window: WindowSize) -> Capabilities {
     let ask = |_, _| Some(answers.as_bytes().to_vec());
     let env = Environment::default();
     let (passthrough, window) = (Passthrough::Detect, Some(window));
-    detect(mode, None, &env, passthrough, window, true, ask, NO_TMUX).caps
+    detect(
+        mode,
+        None,
+        &env,
+        passthrough,
+        window,
+        true,
+        ask,
+        NO_TMUX,
+        None,
+    )
+    .caps
 }
 
 #[test]
@@ -1301,7 +1383,18 @@ fn nothing_scrolls_where_the_terminal_was_not_asked() {
     let env = Environment::default();
     let (passthrough, window) = (Passthrough::Detect, Some(XTERM_WINDOW));
     for mode in [Mode::Plain, Mode::Ansi, Mode::Kitty, Mode::Auto] {
-        let caps = detect(mode, None, &env, passthrough, window, true, ask, NO_TMUX).caps;
+        let caps = detect(
+            mode,
+            None,
+            &env,
+            passthrough,
+            window,
+            true,
+            ask,
+            NO_TMUX,
+            None,
+        )
+        .caps;
         assert!(!caps.scroll, "{mode:?}");
     }
 }
@@ -1347,13 +1440,99 @@ fn xterm_scrolls_as_text_but_not_while_it_draws_sixel() {
 }
 
 #[test]
+fn behind_tmux_the_outside_terminal_s_rgb_feature_gives_24_bit_colour() {
+    // tmux's own TERM says 256 colours; the terminal outside tells in tmux's
+    // `client_termfeatures`, and no probe answers here.
+    for (features, depth) in [
+        ("bpaste,RGB,focus", Depth::True),
+        ("bpaste,clipboard,focus", Depth::C256),
+    ] {
+        let mut env = in_tmux();
+        env.term = Some("tmux-256color".into());
+        let answer = format!("kitty(0.47.1)|on|1|{features}|xterm-kitty|0|0|off|bottom");
+        let run = |args: &[&str]| {
+            let display = args[0] == "display-message";
+            Some(if display {
+                answer.clone()
+            } else {
+                String::new()
+            })
+        };
+        let found = detect(
+            Mode::Auto,
+            None,
+            &env,
+            Passthrough::Detect,
+            Some(XTERM_WINDOW),
+            true,
+            |_, _| None,
+            &run,
+            None,
+        );
+        assert_eq!(found.caps.colours, depth, "{features:?}");
+    }
+}
+
+#[test]
+fn a_colour_depth_the_user_chose_wins_over_tmux_s_rgb_feature() {
+    let mut env = in_tmux();
+    env.term = Some("tmux-256color".into());
+    let answer = "kitty(0.47.1)|on|1|bpaste,RGB,focus|xterm-kitty|0|0|off|bottom";
+    let run = |args: &[&str]| {
+        Some(if args[0] == "display-message" {
+            answer.to_string()
+        } else {
+            String::new()
+        })
+    };
+    let found = detect(
+        Mode::Auto,
+        None,
+        &env,
+        Passthrough::Detect,
+        Some(XTERM_WINDOW),
+        true,
+        |_, _| None,
+        &run,
+        Some(Depth::C256),
+    );
+    assert_eq!(found.caps.colours, Depth::C256);
+}
+
+#[test]
+fn a_colour_depth_the_user_chose_wins_over_what_the_terminal_says() {
+    // XTERM_407 keeps 24-bit colour, and COLORTERM says so as well.
+    let env = env_with(|env| env.colorterm = Some("truecolor".into()));
+    let ask = |_, _| Some(crate::term::testing::XTERM_407.as_bytes().to_vec());
+    let depth = |colours| {
+        let (passthrough, window) = (Passthrough::Detect, Some(XTERM_WINDOW));
+        detect(
+            Mode::Auto,
+            None,
+            &env,
+            passthrough,
+            window,
+            true,
+            ask,
+            NO_TMUX,
+            colours,
+        )
+        .caps
+        .colours
+    };
+    assert_eq!(depth(Some(Depth::C16)), Depth::C16);
+    assert_eq!(depth(Some(Depth::C256)), Depth::C256);
+    assert_eq!(depth(None), Depth::True);
+}
+
+#[test]
 fn xterm_has_24_bit_colour_though_its_environment_says_nothing() {
     let caps = detected(Mode::Auto, crate::term::testing::XTERM_407, XTERM_WINDOW);
-    assert!(caps.truecolor);
+    assert!(caps.truecolor());
     // The answer is what tells, not a variable: without it, as in a
     // terminal that rounds colours, there is no 24-bit colour.
     let rounded = crate::term::testing::XTERM_407.replace("38:2::1:2:3", "38:5:16");
-    assert!(!detected(Mode::Auto, &rounded, XTERM_WINDOW).truecolor);
+    assert!(!detected(Mode::Auto, &rounded, XTERM_WINDOW).truecolor());
 }
 
 #[test]
@@ -1390,7 +1569,15 @@ fn mode_sixel_takes_the_limits_a_terminal_tells_that_does_not_list_sixel() {
     let limits = XTERM_407_LIMITS.replace("1000;1000", "640;480");
     let (seen, found) = with_unlisted_sixel_terminal(&limits, |tty| {
         let env = Environment::default();
-        examine_on(tty, Mode::Sixel, None, &env, Passthrough::Detect, NO_TMUX)
+        examine_on(
+            tty,
+            Mode::Sixel,
+            None,
+            &env,
+            Passthrough::Detect,
+            None,
+            NO_TMUX,
+        )
     });
     assert!(seen.contains(probe::SIXEL_GEOMETRY), "{seen:?}");
     assert!(seen.contains(probe::SIXEL_REGISTERS), "{seen:?}");
@@ -1405,7 +1592,15 @@ fn mode_sixel_on_a_terminal_without_sixel_asks_and_takes_the_defaults() {
     use crate::term::testing::with_kitty_and_a_second_round;
     let (seen, found) = with_kitty_and_a_second_round(|tty| {
         let env = Environment::default();
-        examine_on(tty, Mode::Sixel, None, &env, Passthrough::Detect, NO_TMUX)
+        examine_on(
+            tty,
+            Mode::Sixel,
+            None,
+            &env,
+            Passthrough::Detect,
+            None,
+            NO_TMUX,
+        )
     });
     assert!(seen.contains(probe::SIXEL_GEOMETRY), "{seen:?}");
     assert!(seen.contains(probe::SIXEL_REGISTERS), "{seen:?}");
@@ -1420,7 +1615,15 @@ fn mode_auto_on_a_terminal_without_sixel_does_not_ask_for_the_limits() {
     use crate::term::testing::with_kitty_and_a_second_round;
     let (seen, _) = with_kitty_and_a_second_round(|tty| {
         let env = Environment::default();
-        examine_on(tty, Mode::Auto, None, &env, Passthrough::Detect, NO_TMUX)
+        examine_on(
+            tty,
+            Mode::Auto,
+            None,
+            &env,
+            Passthrough::Detect,
+            None,
+            NO_TMUX,
+        )
     });
     assert!(!seen.contains(probe::SIXEL_GEOMETRY), "{seen:?}");
     assert!(!seen.contains(probe::SIXEL_REGISTERS), "{seen:?}");
@@ -1440,6 +1643,7 @@ fn mode_sixel_needs_the_cell_size_to_draw() {
         true,
         ask,
         NO_TMUX,
+        None,
     )
     .caps;
     assert_eq!(caps.graphics.name(), "sixel");
@@ -1459,6 +1663,7 @@ fn mode_sixel_in_a_pipe_is_plain_text() {
         false,
         ask,
         NO_TMUX,
+        None,
     )
     .caps;
     assert_eq!(caps, Capabilities::plain(80));
@@ -1627,6 +1832,7 @@ fn what_detection_makes_of_each_terminal_and_carrier_is_pinned() {
         true,
         ask,
         &|_| None,
+        None,
     );
     seen.push_str(&format!("tmux no answers: {}\n", pinned(&found)));
     let found = detect(
@@ -1638,6 +1844,7 @@ fn what_detection_makes_of_each_terminal_and_carrier_is_pinned() {
         true,
         ask,
         NO_TMUX,
+        None,
     );
     seen.push_str(&format!("mode sixel no answers: {}\n", pinned(&found)));
     let asked = env_with(|env| env.kiri_image_compression = Some("4".into()));
@@ -1692,6 +1899,7 @@ fn behind_tmux_with_sixel_at_the_pane_s_place_the_terminal_does_not_scroll() {
     let wanted = Wanted {
         passthrough: Passthrough::Detect,
         forced_sixel: false,
+        colours: None,
         effort: Effort::DEFAULT,
     };
     let caps = Capabilities {
@@ -1755,6 +1963,7 @@ fn profiled(answers: &str) -> Capabilities {
     let wanted = Wanted {
         passthrough: Passthrough::Detect,
         forced_sixel: false,
+        colours: None,
         effort: Effort::DEFAULT,
     };
     profile(Capabilities::ansi(80), Some(&probe), None, &wanted).0

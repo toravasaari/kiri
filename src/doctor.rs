@@ -18,7 +18,7 @@ use crate::diagrams::{BuiltIn, Command, LANGUAGES};
 use crate::present::chosen::Chosen;
 use crate::present::tmux::Pane;
 use crate::term::{CellSize, Detection, Mode};
-use crate::typeset::caps::{Capabilities, Carrier, Graphics, Playback};
+use crate::typeset::caps::{Capabilities, Carrier, Depth, Graphics, Playback};
 use crate::typeset::images::size::DEFAULT_CELL;
 use crate::typeset::size::TextSize;
 use crate::typeset::theme::{Paper, Theme};
@@ -207,11 +207,12 @@ fn write_terminal(facts: &Facts, out: &mut String) -> std::fmt::Result {
     row(out, &["Image protocols found", &found])?;
     write_drawing(caps, out)?;
     row(out, &["Text sizing", yes_no(caps.text_sizing)])?;
-    let colours = match (caps.styling, caps.color, caps.truecolor) {
+    let colours = match (caps.styling, caps.color, caps.colours) {
         (false, _, _) => "none",
         (true, false, _) => "off: `NO_COLOR`",
-        (true, true, true) => "24-bit",
-        (true, true, false) => "without 24-bit colour",
+        (true, true, Depth::True) => "24-bit",
+        (true, true, Depth::C256) => "256 colours",
+        (true, true, Depth::C16) => "16 colours",
     };
     row(out, &["Colours", colours])?;
     let background = match caps.dark_background {
@@ -307,6 +308,23 @@ fn graphics_text(caps: &Capabilities, protocols: &[&str]) -> &'static str {
         }
         (_, true) => "yes, with Unicode placeholders",
         (_, false) => "yes, without Unicode placeholders: images show their alt text",
+    }
+}
+
+/// The row of the colour depth setting: the depth, or the terminal's own
+/// answers when it is unset.
+fn colours_row(facts: &Facts, home: &Home, out: &mut String) -> std::fmt::Result {
+    let colors = &facts.choices.colors;
+    let from = |origin| origin_text(origin, facts.env, home);
+    match colors.value {
+        Some(depth) => row(
+            out,
+            &["Colours setting", depth.name(), &from(colors.origin)],
+        ),
+        None => row(
+            out,
+            &["Colours setting", "terminal", &from(Origin::Default)],
+        ),
     }
 }
 
@@ -431,6 +449,7 @@ fn write_settings(facts: &Facts, home: &Home, out: &mut String) -> std::fmt::Res
         &["Snap to rows", snap.value.name(), &from(snap.origin)],
     )?;
     image_rows(facts, home, out)?;
+    colours_row(facts, home, out)?;
     let given = choices.width.value.is_some() || choices.width.origin != Origin::Default;
     let width = match (given, facts.detection.window) {
         (true, _) => from(choices.width.origin),
@@ -960,6 +979,7 @@ mod tests {
             true,
             |_, _| Some(BEHIND_TMUX.as_bytes().to_vec()),
             &run,
+            None,
         );
         let choices = choose(&Options::default(), &env, &Default::default());
         report(&Facts {

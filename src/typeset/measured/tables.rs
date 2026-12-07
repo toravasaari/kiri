@@ -3,7 +3,7 @@
 //! first and the last only measured, and its widths come from its first
 //! stretch and what was measured over all its rows.
 
-use crate::typeset::caps::Capabilities;
+use crate::typeset::caps::{Capabilities, Depth};
 use crate::typeset::driver::{self, Content};
 use crate::typeset::inputs::{Inputs, TableRows};
 use crate::typeset::laid::Laid;
@@ -317,7 +317,7 @@ fn a_table_drawn_in_stretches_keeps_its_stripes_and_rules_at_the_seams() {
         let document = csv::parse(&source, Separator::Comma).unwrap();
         for rows in [TableRows::Zebra, TableRows::Lines, TableRows::Underline] {
             let caps = Capabilities {
-                truecolor: true,
+                colours: Depth::True,
                 ..Capabilities::kitty(width)
             };
             let inputs = Inputs {

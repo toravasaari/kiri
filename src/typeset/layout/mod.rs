@@ -985,7 +985,7 @@ impl Layout<'_> {
     /// when the terminal could not show so small a difference, without
     /// colours or 24-bit colour.
     fn stripe(&self) -> Option<(Color, Color)> {
-        if !(self.caps.styling && self.caps.color && self.caps.truecolor) {
+        if !(self.caps.styling && self.caps.color && self.caps.truecolor()) {
             return None;
         }
         let text = self.look.foreground.or(self.caps.foreground);

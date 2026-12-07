@@ -468,7 +468,7 @@ fn run_of(writer: &Writer, can_reload: bool, started: Instant, inputs: &Inputs) 
 fn tintable(inputs: &Inputs) -> bool {
     Rgb::new(&inputs.theme, &inputs.caps).is_some_and(|rgb| rgb.tinted(None, 0.0).is_some())
         && inputs.caps.styling
-        && inputs.caps.truecolor
+        && inputs.caps.truecolor()
 }
 
 /// Runs `change` on the reading mode in use and on the one set aside.

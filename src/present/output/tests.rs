@@ -2,7 +2,7 @@ use std::rc::Rc;
 
 use super::*;
 use crate::present::kitty::graphics;
-use crate::typeset::caps::{Carrier, Graphics, SixelGraphics};
+use crate::typeset::caps::{Carrier, Depth, Graphics, SixelGraphics};
 use crate::typeset::reading::engine::RowLink;
 use std::ops::Range;
 
@@ -826,7 +826,7 @@ fn the_colour_under_a_sixel_is_the_one_the_cells_show() {
     };
     let page = Some(Color::Rgb(10, 20, 30));
     let approximated = Capabilities {
-        truecolor: false,
+        colours: Depth::C256,
         ..Capabilities::sixel(40)
     };
     // Written in 24 bits, the colour is exact; in 256 colours it is the

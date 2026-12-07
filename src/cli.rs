@@ -20,6 +20,7 @@ use kiri::config::{
 use kiri::frontend::{Failure, shown};
 use kiri::session::settings::{Follow, FollowJump, ImageMode, InitialLoad, Paging, Toc};
 use kiri::term::Mode;
+use kiri::typeset::caps::Depth;
 use kiri::typeset::input::Input;
 use kiri::typeset::inputs::{Headings, RenderErrors, TableRows};
 use kiri::typeset::reading::page::Wide;
@@ -95,6 +96,9 @@ pub struct Cli {
 
     #[arg(help = help_text("--mode"), long_help = long_help_text("--mode"), long, value_parser = named_with_help(mode_help))]
     pub mode: Option<Mode>,
+
+    #[arg(help = help_text("--colors"), long_help = long_help_text("--colors"), long, value_parser = named::<Depth>(), value_name = "DEPTH")]
+    pub colors: Option<Depth>,
 
     #[arg(help = help_text("--theme"), long_help = long_help_text("--theme"), long, conflicts_with_all = ["light", "dark"])]
     pub theme: Option<PathBuf>,
@@ -295,6 +299,7 @@ pub fn options(cli: &Cli) -> Options {
     Options {
         width: flag(cli.width.map(Value::or_unset), "--width"),
         mode: flag(cli.mode, "--mode"),
+        colors: flag(cli.colors.map(Value::or_unset), "--colors"),
         max_image_size: flag(cli.max_image_size, "--max-image-size"),
         image_memory: flag(cli.image_memory, "--image-memory"),
         diagram_timeout: flag(cli.diagram_timeout, "--diagram-timeout"),

@@ -22,7 +22,7 @@ use crate::present::kitty::adapter::Kitty;
 use crate::present::kitty::query;
 use crate::present::tmux::Pane;
 use crate::typeset::caps::{
-    Capabilities, Carrier, Effort, Graphics, KittyGraphics, Playback, Showing, SixelGraphics,
+    Capabilities, Carrier, Depth, Effort, Graphics, KittyGraphics, Playback, Showing, SixelGraphics,
 };
 use crate::typeset::facts::{self, Fact};
 
@@ -112,12 +112,14 @@ impl Detection {
 /// The capabilities to render with in `mode`. `width` overrides the
 /// terminal's own width. `NO_COLOR` turns colours off in every mode,
 /// including the forced ones. `passthrough` says whether kitty's graphics
-/// go through tmux. The sending half of the profile comes with them.
+/// go through tmux. `colours` is the colour depth the user chose, when they
+/// chose one. The sending half of the profile comes with them.
 pub fn capabilities(
     mode: Mode,
     width: Option<u16>,
     env: &Environment,
     passthrough: Passthrough,
+    colours: Option<Depth>,
 ) -> (Capabilities, Sending) {
     let (window, terminal) = stdout_window();
     let forced = mode == Mode::Sixel;
@@ -131,6 +133,7 @@ pub fn capabilities(
         terminal,
         ask,
         &tmux::run,
+        colours,
     );
     (found.caps, found.sending)
 }
@@ -143,9 +146,10 @@ pub fn examine(
     width: Option<u16>,
     env: &Environment,
     passthrough: Passthrough,
+    colours: Option<Depth>,
 ) -> Detection {
     match probe::controlling_terminal() {
-        Some(tty) => examine_on(&tty, mode, width, env, passthrough, &tmux::run),
+        Some(tty) => examine_on(&tty, mode, width, env, passthrough, colours, &tmux::run),
         None => {
             let (window, terminal) = stdout_window();
             let ask = |_, _| None;
@@ -158,6 +162,7 @@ pub fn examine(
                 terminal,
                 ask,
                 &tmux::run,
+                colours,
             )
         }
     }
@@ -176,12 +181,23 @@ fn examine_on(
     width: Option<u16>,
     env: &Environment,
     passthrough: Passthrough,
+    colours: Option<Depth>,
     tmux: Run,
 ) -> Detection {
     let forced = mode == Mode::Sixel;
     let ask = |ask_cell_size, graphics| probe::ask(tty, ask_cell_size, graphics, forced);
     let window = window_size(tty);
-    let detection = detect(mode, width, env, passthrough, window, true, ask, tmux);
+    let detection = detect(
+        mode,
+        width,
+        env,
+        passthrough,
+        window,
+        true,
+        ask,
+        tmux,
+        colours,
+    );
     Detection {
         background: probe::runs_in_background(tty),
         ..detection
@@ -204,6 +220,7 @@ pub(crate) fn detect(
     terminal: bool,
     ask: impl FnOnce(bool, GraphicsQuery) -> Option<Vec<u8>>,
     tmux: Run,
+    colours: Option<Depth>,
 ) -> Detection {
     let width = width.or(window.map(|w| w.columns)).unwrap_or(80);
     let in_tmux = tmux::in_tmux(env);
@@ -260,6 +277,7 @@ pub(crate) fn detect(
         passthrough,
         forced_sixel: mode == Mode::Sixel && terminal,
         effort: image_compression(env).map_or(Effort::DEFAULT, Effort::new),
+        colours,
     };
     let (mut caps, sending) = profile(caps, probe.as_ref(), pane.as_ref(), &wanted);
     // `width` is the layout's; the window keeps its own columns, which
@@ -290,6 +308,9 @@ pub(crate) struct Wanted {
     pub forced_sixel: bool,
     /// How hard the pixels of an image are compressed.
     pub effort: Effort,
+    /// The colour depth the user chose, which wins over what the terminal
+    /// and tmux say; `None` leaves it to them.
+    pub colours: Option<Depth>,
 }
 
 /// The profile of a run: what the terminal answered in `probe` and what
@@ -315,6 +336,14 @@ pub(crate) fn profile(
     };
     if wanted.forced_sixel {
         caps = forced_sixel(caps, probe, pane, &carrier);
+    }
+    // Behind tmux, the terminal outside says 24-bit colour in tmux's `RGB`
+    // feature, whether or not it answered the probe.
+    if pane.is_some_and(|pane| pane.rgb == Some(true)) {
+        caps.colours = Depth::True;
+    }
+    if let Some(colours) = wanted.colours {
+        caps.colours = colours;
     }
     // The carrier is the one source of what passes: tmux passes no text
     // sizing, and where none is between, every fact is passed.
@@ -399,12 +428,34 @@ fn name_facts(sixel: &mut SixelGraphics, terminal: Option<&str>) {
 }
 
 /// `caps` with what the environment tells without asking the terminal:
-/// 24-bit colour and hyperlinks.
+/// the colours, from `COLORTERM` or else from `TERM`, and hyperlinks.
 fn with_environment(mut caps: Capabilities, env: &Environment) -> Capabilities {
     let colorterm = env.colorterm.as_deref();
-    caps.truecolor = colorterm.is_some_and(|v| v == "truecolor" || v == "24bit");
+    caps.colours = if colorterm.is_some_and(|v| v == "truecolor" || v == "24bit") {
+        Depth::True
+    } else {
+        term_depth(env.term.as_deref().and_then(OsStr::to_str))
+    };
     caps.hyperlinks = hyperlinks_by_environment(env);
     caps
+}
+
+/// The colours of a terminal that says its type as `term`, when the
+/// environment says no 24-bit colour: 16 for the console, `vt` and a
+/// number (`vt100`) and `ansi`, which have 16 colours, and 256 for the rest,
+/// `vte` and `vte-256color` too.
+fn term_depth(term: Option<&str>) -> Depth {
+    match term {
+        Some("linux" | "ansi") => Depth::C16,
+        Some(term)
+            if term
+                .strip_prefix("vt")
+                .is_some_and(|rest| rest.starts_with(|c: char| c.is_ascii_digit())) =>
+        {
+            Depth::C16
+        }
+        _ => Depth::C256,
+    }
 }
 
 /// `caps` with what the terminal's answers to the probe tell, behind
@@ -459,9 +510,11 @@ fn with_probe(mut caps: Capabilities, probe: &answers::Probe, carrier: &Carrier)
     // of them also do 24-bit colour, OSC 8 and underline styles.
     // A terminal that kept a colour it was set in 24 bits has 24-bit colour,
     // whatever its environment says; xterm sets no `COLORTERM`.
-    caps.truecolor |= probe.truecolor;
+    if probe.truecolor {
+        caps.colours = Depth::True;
+    }
     if probe.text_sizing || probe.kitty_graphics {
-        caps.truecolor = true;
+        caps.colours = Depth::True;
         caps.hyperlinks = true;
         caps.styled_underlines = true;
     }

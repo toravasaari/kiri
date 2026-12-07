@@ -1140,7 +1140,7 @@ impl Writer<'_> {
         let Color::Rgb(red, green, blue) = color.rgb_or_xterm(&self.caps.palette) else {
             unreachable!("a colour that is RGB or else xterm's is RGB");
         };
-        let approximated = written && !self.caps.truecolor && matches!(color, Color::Rgb(..));
+        let approximated = written && !self.caps.truecolor() && matches!(color, Color::Rgb(..));
         Some(match approximated {
             true => match Color::xterm(rgb_to_256(red, green, blue)) {
                 Color::Rgb(r, g, b) => [r, g, b],
@@ -1300,7 +1300,7 @@ fn sgr_codes(style: &Style, caps: &Capabilities) -> Vec<String> {
     if !caps.color {
         return codes;
     }
-    let truecolor = caps.truecolor;
+    let truecolor = caps.truecolor();
     if let Some(color) = style.fg {
         codes.push(color_code(color, 30, truecolor));
     }

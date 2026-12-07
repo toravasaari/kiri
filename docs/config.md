@@ -83,6 +83,10 @@ initial_load = "wait"
 # see Passthrough below.
 passthrough = "detect"
 
+# The colours the terminal shows: "16", "256" or "truecolor"; left out, the
+# terminal's own answers decide. See Colours below.
+# colors = "256"
+
 # false leaves the mouse to the terminal in the pager; see Mouse below.
 mouse = true
 
@@ -208,6 +212,22 @@ terminal whose device attributes list it, such as xterm started with
 `-ti vt340`, unless the terminal has kitty's Unicode placeholders; behind
 tmux it does too, as [tmux](tmux.md) says, and `--mode sixel`
 finds tmux as `auto` does.
+
+## Colours
+
+kiri colours text for the number of colours the terminal shows. The first
+of these that is given decides it:
+
+1. `--colors 16|256|truecolor`
+2. `KIRI_COLORS` with the same values; an empty value counts as unset, and
+   any other value is left out with a warning
+3. `colors` in the configuration file, such as `colors = "256"`
+4. the terminal's own answers: `truecolor` when it says 24-bit colour,
+   `16` for `TERM` `linux`, `vt` and a number (`vt100`) and `ansi`, and `256` otherwise
+
+Behind tmux, a terminal that tmux says has the `RGB` feature counts as
+`truecolor` too. `--doctor` gives the depth kiri uses under "Colours", and
+the setting under "Colours setting".
 
 ## Width
 
@@ -1034,6 +1054,7 @@ html_tags = "hide"
 | `KIRI_SNAP_TO_ROWS` | Whether reading mode starts headings on whole rows; see [Snap to rows](#snap-to-rows) |
 | `KIRI_STICKY_HEADER` | Whether, with several files, the file's name stays on the top row of the pager; see [Sticky header](#sticky-header) |
 | `KIRI_MODE` | Which terminal features to use; see [Mode](#mode) |
+| `KIRI_COLORS` | The number of colours the terminal shows: `16`, `256` or `truecolor`; see [Colours](#colours) |
 | `KIRI_WIDTH` | Width in cells; see [Width](#width) |
 | `KIRI_MARGINS` | Whether the theme keeps its margins; see [Margins](#margins) |
 | `KIRI_MAX_IMAGE_SIZE` | The largest image file to read, in MB; see [Largest image](#largest-image) |
