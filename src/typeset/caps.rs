@@ -199,9 +199,11 @@ pub struct Capabilities {
     /// tmux too; on sixel it redraws each frame too, except behind a carrier
     /// that wraps graphics. The one home of the answer, which layout, loads
     /// and the encoder all read: `term::detect::profile` sets it from the
-    /// table of facts, and to `None` where no image is drawn. Capabilities
-    /// built by hand must keep to that too: `playback` is `None` where no
-    /// image is drawn, as `profile` makes it.
+    /// table of facts, and to `None` where no image is drawn; `with_probe`
+    /// sets it to `None` too where images are placed, which plays no
+    /// animation. Capabilities built by hand must keep to that too:
+    /// `playback` is `None` where no image is drawn or where images are
+    /// placed, as `profile` and `with_probe` make it.
     pub playback: Playback,
     /// Underline styles other than single (SGR `4:x`), which kitty
     /// introduced; without them every underline is single. Only the probe
