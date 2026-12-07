@@ -221,7 +221,7 @@ pub(crate) fn heading_images(headings: Headings, caps: &Capabilities) -> bool {
         Headings::Images => true,
         Headings::Sized | Headings::Plain => false,
     };
-    wanted && caps.draws_images()
+    wanted && caps.draws_fine_images()
 }
 
 /// Why `document`'s front matter, shown as `style`, could not be read: the

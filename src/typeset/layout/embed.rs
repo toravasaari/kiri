@@ -83,7 +83,7 @@ pub(super) fn formula(
     style: &Style,
 ) -> Option<Span> {
     let room = layout.embed_width?;
-    if !layout.caps.draws_images() {
+    if !layout.caps.draws_fine_images() {
         return None;
     }
     // As reading mode asks for it.

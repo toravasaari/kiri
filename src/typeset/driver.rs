@@ -428,7 +428,7 @@ impl<'a> Engine<'a> {
     /// the cell layout otherwise.
     fn of(inputs: &'a Inputs) -> Self {
         match &inputs.reading {
-            Some(reading) if inputs.caps.draws_images() => Engine::Pixels(reading),
+            Some(reading) if inputs.caps.draws_fine_images() => Engine::Pixels(reading),
             _ => Engine::Cells,
         }
     }

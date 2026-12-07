@@ -81,13 +81,13 @@ pub fn on_page(mut caps: Capabilities, paper: Option<Paper>) -> Capabilities {
 /// Whether reading mode is shown: when it is asked for and the terminal
 /// draws images.
 pub fn reading(asked: bool, caps: &Capabilities) -> bool {
-    asked && caps.draws_images()
+    asked && caps.draws_fine_images()
 }
 
 /// Why reading mode is not shown, when it is asked for and the terminal
 /// cannot draw images.
 pub fn reading_warning(asked: bool, caps: &Capabilities) -> Option<Diagnostic> {
-    (asked && !caps.draws_images()).then(|| {
+    (asked && !caps.draws_fine_images()).then(|| {
         Diagnostic::new(
             Code::ReadingMode,
             "reading mode needs a terminal that draws images; showing the document as text",
