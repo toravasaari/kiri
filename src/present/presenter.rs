@@ -130,14 +130,24 @@ impl Place {
 /// the rows and bars below it displaced. With a region above the picture's
 /// row and the cursor below it, the cursor stops at the last row instead.
 /// A window of three rows or fewer is left alone: the region would be most
-/// of it. The count is all the guard knows of the terminal.
-fn guarded(flat: &Flat<'_>, places: &[Place], moved: u16, window: (u16, u16)) -> Vec<bool> {
+/// of it. Behind a passthrough nothing is guarded, as the pictures are not in
+/// the rows. The count is all the guard knows of the terminal.
+fn guarded(
+    flat: &Flat<'_>,
+    places: &[Place],
+    moved: u16,
+    route: placed::Route,
+    window: (u16, u16),
+) -> Vec<bool> {
     let height = usize::from(window.1);
+    // Behind a passthrough the pictures are not in the rows' bytes, and a
+    // region would wrap only cells while making tmux 3.6 flush mid-frame.
+    let inline = route == placed::Route::Inline;
     flat.rows()
         .zip(places)
         .map(|((_, _, row), place)| {
             let picture = row.line.is_some_and(|(line, _)| line.holds_picture());
-            picture && height > 3 && place.row + usize::from(moved) > height
+            inline && picture && height > 3 && place.row + usize::from(moved) > height
         })
         .collect()
 }
@@ -348,6 +358,7 @@ impl Presenter {
             &flat,
             &places,
             writer.facts().rows_moved_by_picture,
+            placed::Route::of(writer.carrier()),
             scene.window,
         );
         // Pieces placed behind tmux stay where the pane was: a pane that

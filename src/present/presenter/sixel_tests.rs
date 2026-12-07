@@ -579,3 +579,16 @@ fn a_terminal_that_moves_one_row_guards_a_picture_on_the_last_row_only() {
         );
     }
 }
+
+#[test]
+fn behind_tmux_a_picture_row_is_not_guarded_as_its_tiles_go_by_passthrough() {
+    let (images, placements) = pictures(2, 1, &[("s.png", [200, 0, 0])]);
+    let mut caps = tmux_3_8();
+    if let Graphics::Sixel(limits) = &mut caps.graphics {
+        limits.pads_to_bands = true;
+    }
+    let lines = with_picture_at(3, 4, &placements[0]);
+    let frames = frames_of(&images, &caps, &[(&lines, &[])]);
+    // The frame's own reset after the update stays; no region is set.
+    assert!(!frames[0].contains(REGION), "{:?}", frames[0]);
+}
