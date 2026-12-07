@@ -69,10 +69,13 @@ Documentation:
 |---|---|---|---|---|
 | kitty  | :white_check_mark:  | :white_check_mark: | :white_check_mark:  | :white_check_mark: |
 | _tmux_ (kitty) | :white_check_mark:  | via images  | status line  | :white_check_mark:  |
+| _zellij_ (kitty) | :white_check_mark: | via images | :white_check_mark: | &mdash; |
 | Ghostty  | :white_check_mark:  | via images  | :white_check_mark:  | :white_check_mark: |
 | _tmux_ (Ghostty) | :white_check_mark:  | via images  | status line  | :white_check_mark: |
+| _zellij_ (Ghostty) | :white_check_mark: | via images | :white_check_mark: | &mdash; |
 | sixel terminals | :white_check_mark: | via images | status line  | :white_check_mark: |
 | _tmux_ (sixel) | :white_check_mark: | via images | status line  | &mdash;  |
+| _zellij_ (sixel) | :yellow_circle: | via images | status line | &mdash; |
 
 * **Loading**: A loading band/indicator at the bottom of a loading image, otherwise in the status line
 * **sixel terminals**: Tested on xterm (`xterm -ti vt340`) and foot
