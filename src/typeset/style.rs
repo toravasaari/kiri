@@ -709,14 +709,19 @@ impl Line {
         if caps.styling { self.rows() } else { 1 }
     }
 
+    /// Whether the line holds a picture: an image row, or an image among
+    /// its text.
+    pub fn holds_picture(&self) -> bool {
+        self.image.is_some() || self.spans.iter().any(|span| span.embed.is_some())
+    }
+
     /// The line drawn smaller so that it takes `rows` rows at most: text
     /// above that scale is drawn at it, with no fraction, and a band the
     /// layout made keeps its width. `None` when the line already fits, has
     /// no text of a larger scale, or holds an image or a loading band, which
     /// cannot be drawn smaller.
     pub fn fitted(&self, rows: u8) -> Option<Self> {
-        let image = self.image.is_some() || self.loading.is_some();
-        if rows == 0 || image || self.spans.iter().any(|span| span.embed.is_some()) {
+        if rows == 0 || self.holds_picture() || self.loading.is_some() {
             return None;
         }
         let size = TextSize::new(rows)?;

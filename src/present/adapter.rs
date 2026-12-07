@@ -279,10 +279,11 @@ pub struct Facts {
     pub max_pixels_across: Option<u32>,
     /// What the adapter writes in the cells of a row.
     pub drawing: Drawing,
-    /// Whether a picture drawn on the last row of the screen scrolls it, as
-    /// a sixel does: a row that is printed makes room below itself first,
-    /// so that the cursor saved before the picture stays on its row.
-    pub scrolls_on_last_row: bool,
+    /// How many rows the terminal moves the cursor down after it draws a
+    /// picture one row high. A printed row makes that many rows of room
+    /// below itself first, so that the cursor saved before the picture
+    /// stays on its row. Zero where a picture does not move the cursor.
+    pub rows_moved_by_picture: u16,
     /// Whether the terminal shows a row anew as soon as it is written, as it
     /// does a row of sixels: a changed row is then erased and written before
     /// the next, where no text of two rows lies across it.
@@ -302,6 +303,11 @@ pub struct Facts {
     /// forgets what it sent, and the frame drawn whole after the resize
     /// sends the images again.
     pub loses_on_resize: bool,
+    /// Whether erasing cells leaves the pictures under them, as zellij
+    /// keeps a sixel's pixels when ECH or an erase line clears its cells.
+    /// Where it does, the writer erases with spaces instead, which take
+    /// the pixels away. False where the terminal's erase clears them.
+    pub erase_keeps_pictures: bool,
 }
 
 /// What an adapter writes in the cells of a row, which tells the writer

@@ -46,6 +46,8 @@ fn xterm() -> Sixel {
             terminal: Some("XTerm(407)".into()),
             max_width: 1000,
             registers: 256,
+            erase_keeps_pictures: false,
+            pads_to_bands: false,
         },
         false,
     )
@@ -80,6 +82,22 @@ fn written(sixel: &mut Sixel, at: u16, background: Option<Rgb>, asked: &Cell<usi
 }
 
 #[test]
+fn sixel_reports_the_erase_fact_of_its_limits() {
+    let mut limits = SixelGraphics::unknown(Some("Zellij(4601)".into()));
+    limits.erase_keeps_pictures = true;
+    assert!(Sixel::new(&limits, false).facts().erase_keeps_pictures);
+    assert!(!xterm().facts().erase_keeps_pictures);
+}
+
+#[test]
+fn a_sixel_that_the_terminal_pads_to_bands_moves_the_cursor_two_rows() {
+    let mut limits = SixelGraphics::unknown(Some("Zellij(4601)".into()));
+    limits.pads_to_bands = true;
+    assert_eq!(Sixel::new(&limits, false).facts().rows_moved_by_picture, 2);
+    assert_eq!(xterm().facts().rows_moved_by_picture, 1);
+}
+
+#[test]
 fn sixel_holds_nothing_draws_pixels_and_has_sixel_s_three_ways() {
     let mut sixel = xterm();
     let facts = sixel.facts();
@@ -88,7 +106,7 @@ fn sixel_holds_nothing_draws_pixels_and_has_sixel_s_three_ways() {
     assert_eq!(facts.signal, FrameSignal::CursorQuery);
     assert_eq!(facts.max_pixels_across, Some(1000));
     assert_eq!(facts.drawing, Drawing::Pixels);
-    assert!(facts.scrolls_on_last_row && facts.draws_by_row && facts.redraws_on_focus);
+    assert!(facts.rows_moved_by_picture == 1 && facts.draws_by_row && facts.redraws_on_focus);
 }
 
 #[test]
@@ -162,6 +180,8 @@ fn a_row_wider_than_the_terminal_takes_is_tiles_side_by_side() {
             terminal: None,
             max_width: 10,
             registers: 256,
+            erase_keeps_pictures: false,
+            pads_to_bands: false,
         },
         false,
     );
@@ -353,6 +373,8 @@ fn small(budget: usize) -> Sixel {
             terminal: None,
             max_width: 1000,
             registers: 256,
+            erase_keeps_pictures: false,
+            pads_to_bands: false,
         },
         budget,
         false,
@@ -735,6 +757,8 @@ fn keeping(keep: bool, max_width: u16) -> Sixel {
             terminal: None,
             max_width,
             registers: 256,
+            erase_keeps_pictures: false,
+            pads_to_bands: false,
         },
         keep,
     )

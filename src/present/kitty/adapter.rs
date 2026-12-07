@@ -73,11 +73,12 @@ impl Adapter for Kitty {
             max_cells: Some(graphics::MAX_CELLS),
             max_pixels_across: None,
             drawing: Drawing::Characters,
-            scrolls_on_last_row: false,
+            rows_moved_by_picture: 0,
             draws_by_row: false,
             redraws_on_focus: false,
             stores_at_most: None,
             loses_on_resize: false,
+            erase_keeps_pictures: false,
         }
     }
 

@@ -13,10 +13,12 @@
 //! cut from, each in a cache of its own with a budget. A picture is asked of
 //! the row only when it is not kept.
 //!
-//! Three of its facts are sixel's and not the Inline model's: a sixel drawn
-//! on the last row of the screen scrolls it, the terminal shows each row of
-//! sixels anew as soon as it is written, and xterm keeps only some of the
-//! sixels it drew when it redraws its window.
+//! Some of its facts are sixel's and not the Inline model's: a sixel drawn
+//! moves the cursor down a row (two in zellij), so one on the last row of
+//! the screen scrolls it; the terminal shows each row of sixels anew as soon
+//! as it is written; xterm keeps only some of the sixels it drew when it
+//! redraws its window; and in zellij an erase leaves the pictures under the
+//! cells.
 
 use std::collections::HashMap;
 use std::io::{self, Write};
@@ -57,6 +59,11 @@ pub struct Sixel {
     max_width: u16,
     /// The colour registers a sixel may use.
     registers: u16,
+    /// Whether erasing cells leaves the pixels of a sixel under them.
+    erase_keeps_pictures: bool,
+    /// Whether the terminal grows a sixel to whole bands of six pixels and
+    /// moves the cursor below that height.
+    pads_to_bands: bool,
     slices: Lru<SliceKey, Vec<Tile>>,
     /// What the slices may take, in bytes.
     slices_budget: usize,
@@ -83,6 +90,8 @@ impl Sixel {
         Self {
             max_width: limits.max_width,
             registers: limits.registers,
+            erase_keeps_pictures: limits.erase_keeps_pictures,
+            pads_to_bands: limits.pads_to_bands,
             slices: Lru::new(budget),
             slices_budget: budget,
             prepared: Lru::new(PREPARED),
@@ -219,11 +228,15 @@ impl Adapter for Sixel {
             max_cells: None,
             max_pixels_across: Some(u32::from(self.max_width)),
             drawing: Drawing::Pixels,
-            scrolls_on_last_row: true,
+            // A terminal that pads the picture to whole bands of six pixels
+            // moves the cursor below the padded height: at most five pixels
+            // more than a row, so two rows for a cell over five pixels high.
+            rows_moved_by_picture: if self.pads_to_bands { 2 } else { 1 },
             draws_by_row: true,
             redraws_on_focus: true,
             stores_at_most: None,
             loses_on_resize: false,
+            erase_keeps_pictures: self.erase_keeps_pictures,
         }
     }
 

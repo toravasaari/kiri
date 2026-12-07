@@ -100,9 +100,20 @@ pub fn end_update(out: &mut impl Write) -> io::Result<()> {
     out.write_all(END_UPDATE.as_bytes())
 }
 
+/// Sets the scroll region to the rows `top` to `bottom`, from 1, which also
+/// moves the cursor to the top left. The presenter sets one around a
+/// picture's row where the terminal moves the cursor below the picture
+/// (`Facts::rows_moved_by_picture`) and the picture is near the last row, so
+/// that the cursor stops at the region's end instead of scrolling the
+/// screen; [`reset_scroll_region`] ends it.
+pub fn set_scroll_region(top: usize, bottom: usize, out: &mut impl Write) -> io::Result<()> {
+    write!(out, "\x1b[{top};{bottom}r")
+}
+
 /// Resets the scroll region to the whole screen, which also moves the
-/// cursor to the top left. kiri sets no scroll region; tmux 3.6 sends the
-/// cells it has collected when it gets this.
+/// cursor to the top left. kiri sets a scroll region only around a picture's
+/// row ([`set_scroll_region`]); tmux 3.6 sends the cells it has collected
+/// when it gets this.
 pub fn reset_scroll_region(out: &mut impl Write) -> io::Result<()> {
     out.write_all(b"\x1b[r")
 }
@@ -164,19 +175,22 @@ pub(crate) fn write_through(
     // the start of a line, with no cell on its left to take its position
     // from.
     writer.whole_placeholders(true);
-    let scrolls = writer.facts().scrolls_on_last_row;
+    let moved = writer.facts().rows_moved_by_picture;
     let mut placed = *next;
     for line in lines {
         // A picture that scrolls the screen when it is drawn on its last
         // row, as a sixel does, leaves the saved cursor of the row's cells
         // on the row below it, and a blank row. A newline and a step up
         // first scroll the screen if the cursor is on its last row, and
-        // leave it on its row if not.
-        let room =
-            scrolls && (line.image.is_some() || line.spans.iter().any(|s| s.embed.is_some()));
+        // leave it on its row if not. The newlines come first, then the
+        // step ups, one of each per row of room the picture moves.
+        let room = if line.holds_picture() { moved } else { 0 };
         for row in 0..writer.rows(line) {
-            if room {
-                out.write_all(b"\n\x1bM")?;
+            for _ in 0..room {
+                out.write_all(b"\n")?;
+            }
+            for _ in 0..room {
+                out.write_all(b"\x1bM")?;
             }
             // What the terminal keeps comes right before the row's cells.
             let (mut sends, mut cells) = (Vec::new(), Vec::new());
@@ -698,12 +712,18 @@ impl Writer<'_> {
     /// Ends a row of which `used` cells are written, the cursor after them
     /// and in the style `current`, in the page's background, and leaves the
     /// terminal's default style. At the window's right edge that is a clear
-    /// to the end of the row. In an area that stops short of it, a clear
-    /// would take the cells beside the area: the cells the area has left are
-    /// erased, and no more.
+    /// to the end of the row, or spaces where a clear keeps the pictures. In
+    /// an area that stops short of it, a clear would take the cells beside
+    /// the area: the cells the area has left are erased, and no more.
     fn fill_row(&self, current: &Style, used: usize, out: &mut impl Write) -> io::Result<()> {
         let caps = self.caps;
         match self.edge.filter(|edge| !edge.window) {
+            // Where a clear keeps the pictures under the cells, the cells
+            // the row has left are written over with spaces, as an erase is.
+            None if self.facts().erase_keeps_pictures => {
+                transition(current, &Style::default(), caps, out)?;
+                self.erase_chars(self.reach().saturating_sub(used), out)
+            }
             None => {
                 let fill = self.fill();
                 transition(current, &fill, caps, out)?;
@@ -1148,11 +1168,19 @@ impl Writer<'_> {
     }
 
     /// Erases `count` cells from the cursor on, in the page's background,
-    /// leaving the cursor where it is and the terminal's default style. A
-    /// scaled character among them goes whole, both rows. Nothing for 0.
+    /// leaving the cursor where it is and the terminal's default style. On
+    /// the erase path a scaled character among them goes whole, both
+    /// rows. Nothing for 0. Where an erase keeps the pictures under the
+    /// cells, as zellij's does, the cells are written over with spaces
+    /// instead; the cursor is saved and restored around them, as it need not
+    /// be moved back. The spaces path is only taken where no scaled text is
+    /// drawn (zellij), so the rule about scaled characters does not reach it.
     pub fn erase_chars(&self, count: usize, out: &mut impl Write) -> io::Result<()> {
         if count == 0 {
             return Ok(());
+        }
+        if self.facts().erase_keeps_pictures {
+            return self.blank(b"", count, out);
         }
         let fill = self.fill();
         transition(&Style::default(), &fill, self.caps, out)?;
@@ -1173,12 +1201,32 @@ impl Writer<'_> {
     }
 
     /// Erases the row the cursor is on in the page's background, leaving
-    /// the cursor where it is and the terminal's default style.
+    /// the cursor where it is and the terminal's default style. Where an
+    /// erase keeps the pictures under the cells, the whole row of the window
+    /// is written over with spaces from its first column, and the cursor is
+    /// restored after them.
     pub fn erase_line(&self, out: &mut impl Write) -> io::Result<()> {
+        if self.facts().erase_keeps_pictures {
+            return self.blank(b"\r", usize::from(self.caps.width), out);
+        }
         let fill = self.fill();
         transition(&Style::default(), &fill, self.caps, out)?;
         out.write_all(b"\x1b[2K")?;
         transition(&fill, &Style::default(), self.caps, out)
+    }
+
+    /// Writes `count` spaces in the page's background after `start`, between
+    /// a saved cursor and its restore, which leaves the terminal's default
+    /// style as it was at entry. For a terminal whose erase keeps the
+    /// pictures under the cells.
+    fn blank(&self, start: &[u8], count: usize, out: &mut impl Write) -> io::Result<()> {
+        let fill = self.fill();
+        out.write_all(b"\x1b7")?;
+        out.write_all(start)?;
+        transition(&Style::default(), &fill, self.caps, out)?;
+        write!(out, "{}", " ".repeat(count))?;
+        transition(&fill, &Style::default(), self.caps, out)?;
+        out.write_all(b"\x1b8")
     }
 
     /// Writes `spans` in their own styles, without the page's colours, and

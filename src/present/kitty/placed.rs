@@ -80,11 +80,12 @@ impl Adapter for Placed {
             max_cells: Some(graphics::MAX_CELLS),
             max_pixels_across: None,
             drawing: Drawing::Pixels,
-            scrolls_on_last_row: false,
+            rows_moved_by_picture: 0,
             draws_by_row: false,
             redraws_on_focus: false,
             stores_at_most: Some(STORES),
             loses_on_resize: true,
+            erase_keeps_pictures: false,
         }
     }
 

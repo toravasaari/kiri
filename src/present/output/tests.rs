@@ -150,6 +150,141 @@ fn erase_line_erases_the_row_in_the_page_background() {
     assert_eq!(erased_row(Page::default()), "\x1b[2K");
 }
 
+/// A sixel terminal whose erase keeps the pixels under erased cells, as
+/// zellij's does.
+fn sixel_keeping_pictures(width: u16) -> Capabilities {
+    let mut caps = Capabilities::sixel(width);
+    if let Graphics::Sixel(limits) = &mut caps.graphics {
+        limits.erase_keeps_pictures = true;
+    }
+    caps
+}
+
+fn erased_on(caps: &Capabilities, page: Page, count: usize) -> String {
+    let images = Images::new();
+    let mut encoder = Encoder::with(Sending::default(), caps);
+    let writer = Writer::new(&images, caps, page, &mut encoder);
+    let mut out = Vec::new();
+    writer.erase_chars(count, &mut out).unwrap();
+    String::from_utf8(out).unwrap()
+}
+
+fn erased_row_on(caps: &Capabilities, page: Page) -> String {
+    let images = Images::new();
+    let mut encoder = Encoder::with(Sending::default(), caps);
+    let writer = Writer::new(&images, caps, page, &mut encoder);
+    let mut out = Vec::new();
+    writer.erase_line(&mut out).unwrap();
+    String::from_utf8(out).unwrap()
+}
+
+#[test]
+fn where_erased_cells_keep_pictures_erase_writes_spaces_and_restores_the_cursor() {
+    let page = Page {
+        background: Some(Color::Rgb(1, 2, 3)),
+        foreground: None,
+    };
+    let caps = sixel_keeping_pictures(40);
+    assert_eq!(
+        erased_on(&caps, page, 5),
+        "\x1b7\x1b[0;48;2;1;2;3m     \x1b[0m\x1b8"
+    );
+    assert_eq!(erased_on(&caps, Page::default(), 3), "\x1b7   \x1b8");
+    assert_eq!(erased_on(&caps, Page::default(), 0), "");
+}
+
+#[test]
+fn where_erased_cells_keep_pictures_erase_line_writes_the_row_in_spaces() {
+    let page = Page {
+        background: Some(Color::Rgb(1, 2, 3)),
+        foreground: None,
+    };
+    let caps = sixel_keeping_pictures(40);
+    // The row's last column is written last: the cursor then waits there
+    // to wrap, and the restore after it puts the cursor back where it was.
+    let spaces = " ".repeat(40);
+    assert_eq!(
+        erased_row_on(&caps, page),
+        format!("\x1b7\r\x1b[0;48;2;1;2;3m{spaces}\x1b[0m\x1b8")
+    );
+    assert_eq!(
+        erased_row_on(&caps, Page::default()),
+        format!("\x1b7\r{spaces}\x1b8")
+    );
+}
+
+#[test]
+fn without_the_erase_fact_erase_keeps_the_erase_sequences() {
+    let caps = Capabilities::sixel(40);
+    assert_eq!(erased_on(&caps, Page::default(), 4), "\x1b[4X");
+    assert_eq!(erased_row_on(&caps, Page::default()), "\x1b[2K");
+}
+
+#[test]
+fn a_row_that_reaches_the_window_edge_is_blanked_where_erases_keep_pictures() {
+    let page = Page {
+        background: Some(Color::Rgb(1, 2, 3)),
+        foreground: None,
+    };
+    let line = Line::new(vec![Span::new("ab", Style::default())]);
+    let images = Images::new();
+    // Two cells are written; the other 38 of a 40-column window are blanked
+    // rather than cleared to the end of the row, which keeps the pictures.
+    let spaces = " ".repeat(38);
+    let caps = sixel_keeping_pictures(40);
+    let out = String::from_utf8_lossy(&row_of(&line, &images, &caps, page)).into_owned();
+    assert!(!out.contains("\x1b[K"), "{out:?}");
+    let blanked = format!("\x1b7\x1b[0;48;2;1;2;3m{spaces}\x1b[0m\x1b8");
+    assert!(out.ends_with(&blanked), "{out:?}");
+    // Without the fact the row ends with the clear, as it does now.
+    let caps = Capabilities::sixel(40);
+    let out = String::from_utf8_lossy(&row_of(&line, &images, &caps, page)).into_owned();
+    assert!(out.ends_with("\x1b[K\x1b[0m"), "{out:?}");
+}
+
+#[test]
+fn a_row_in_a_window_area_is_blanked_to_the_areas_edge_where_erases_keep_pictures() {
+    let page = Page {
+        background: Some(Color::Rgb(1, 2, 3)),
+        foreground: None,
+    };
+    let line = Line::new(vec![Span::new("ab", Style::default())]);
+    let images = Images::new();
+    let caps = sixel_keeping_pictures(40);
+    let mut encoder = Encoder::with(Sending::default(), &caps);
+    let mut writer = Writer::new(&images, &caps, page, &mut encoder);
+    // The area is 20 columns wide in a window of 40, so 18 cells are left
+    // after two.
+    writer.edge(Some(Edge {
+        columns: 20,
+        window: true,
+    }));
+    let mut out = Vec::new();
+    row_in(&mut writer, &line, 0, &mut out).unwrap();
+    let out = String::from_utf8_lossy(&out).into_owned();
+    let blanked = format!("\x1b7\x1b[0;48;2;1;2;3m{}\x1b[0m\x1b8", " ".repeat(18));
+    assert!(out.ends_with(&blanked), "{out:?}");
+}
+
+#[test]
+fn no_link_is_open_while_the_spaces_of_a_row_are_written() {
+    let page = Page {
+        background: Some(Color::Rgb(1, 2, 3)),
+        foreground: None,
+    };
+    let linked = Style {
+        link: Some(Rc::from("https://example.org/")),
+        ..Style::default()
+    };
+    let line = Line::new(vec![Span::new("ab", linked)]);
+    let images = Images::new();
+    let caps = sixel_keeping_pictures(40);
+    let out = String::from_utf8_lossy(&row_of(&line, &images, &caps, page)).into_owned();
+    let close = out.find("\x1b]8;;\x1b\\").expect("link closes");
+    let save = out.find("\x1b7").expect("spaces are written");
+    assert!(close < save, "{out:?}");
+}
+
 #[test]
 fn the_canvas_is_the_page_background_shown_and_the_cell_size() {
     let page = Page {
@@ -630,6 +765,33 @@ fn a_printed_line_with_only_an_image_in_text_is_written_one_row_up() {
     let out = String::from_utf8_lossy(&out).replace('\x1b', "ESC ");
     assert!(out.starts_with("\nESC M"), "{out:?}");
     assert_eq!(out.matches("\nESC M").count(), 1, "{out:?}");
+}
+
+#[test]
+fn printed_sixel_rows_make_room_for_two_rows_where_the_terminal_pads_the_picture() {
+    // zellij grows a sixel to whole bands of six pixels and moves the cursor
+    // two rows below it: the room is two newlines and two steps up.
+    let (images, placement) = two_toned(3, 2);
+    let mut caps = Capabilities::sixel(40);
+    if let Graphics::Sixel(limits) = &mut caps.graphics {
+        limits.pads_to_bands = true;
+    }
+    let lines = [
+        Line::new(vec![Span::new("text", Style::default())]),
+        Line::image(Rc::clone(&placement), 0),
+    ];
+    let mut out = Vec::new();
+    write(
+        &lines,
+        &images,
+        &caps,
+        &Sending::default(),
+        Page::default(),
+        &mut out,
+    )
+    .unwrap();
+    let out = String::from_utf8_lossy(&out).replace('\x1b', "ESC ");
+    assert!(out.starts_with("text\n\n\nESC MESC MESC 7"), "{out:?}");
 }
 
 #[test]
