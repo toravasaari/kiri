@@ -171,10 +171,13 @@ look for `\e_G` in the probe answers: without it, the terminal did not
 answer the graphics query. Inside screen, the questions may not reach the
 terminal at all; inside tmux, they reach it only when kiri wraps them and
 the pane's `allow-passthrough` is on: read the **tmux** row. With
-`without Unicode placeholders`, look at the name and version answer: a terminal that rejected the placeholder query
-gets its images placed row by row, and any other terminal gets alt text
-unless it names itself kitty 0.28 or later or Ghostty 1.0 or later. Also check
-that **Images** under Settings is `auto` or `on`.
+`without Unicode placeholders`, the placeholder query was answered `OK` or
+not answered at all (behind tmux it is not sent). Look at the name and version
+answer: kiri trusts the placeholders only for kitty 0.28 or later, Ghostty 1.0
+or later, or a terminal that passed the text sizing tests. A terminal that
+rejected the placeholder query gets the placed value instead, and images are
+placed row by row. Any other terminal gets alt text. Also check that
+**Images** under Settings is `auto` or `on`.
 
 **Headings are at normal size.** Read **Text sizing**. With `no`, look at
 the three cursor columns at the start of the answers. The same column
