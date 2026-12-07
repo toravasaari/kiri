@@ -69,10 +69,10 @@ Documentation:
 |---|---|---|---|---|
 | kitty  | :white_check_mark:  | :white_check_mark: | :white_check_mark:  | :white_check_mark: |
 | _tmux_ (kitty) | :white_check_mark:  | via images  | status line  | :white_check_mark:  |
-| _zellij_ (kitty) | :white_check_mark: | via images | :white_check_mark: | &mdash; |
+| _zellij_ (kitty) | :white_check_mark: | via images | :white_check_mark: | :white_check_mark: |
 | Ghostty  | :white_check_mark:  | via images  | :white_check_mark:  | :white_check_mark: |
 | _tmux_ (Ghostty) | :white_check_mark:  | via images  | status line  | :white_check_mark: |
-| _zellij_ (Ghostty) | :white_check_mark: | via images | :white_check_mark: | &mdash; |
+| _zellij_ (Ghostty) | :white_check_mark: | via images | :white_check_mark: | :white_check_mark: |
 | sixel terminals | :white_check_mark: | via images | status line  | :white_check_mark: |
 | _tmux_ (sixel) | :white_check_mark: | via images | status line  | &mdash;  |
 | _zellij_ (sixel) | :white_check_mark: | via images | status line | :white_check_mark: |
