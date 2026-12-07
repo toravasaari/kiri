@@ -1,5 +1,5 @@
-//! The pieces of pictures kept back from a frame's cells, placed where the carrier takes them.
-//! Sixel tiles behind tmux go after the frame through its passthrough, any
+//! The pieces of pictures kept back from a frame's cells, placed where the
+//! carrier takes them. Sixel tiles behind tmux go after the frame through its passthrough, any
 //! other piece inside the update right after its row. The bars over the
 //! tiles behind tmux are written again.
 //!

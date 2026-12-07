@@ -1007,9 +1007,10 @@ Behind tmux the sixel adapter writes a row's blank cells and keeps its tiles
 back (`Adapter::take_kept`; a kept piece may also carry the bytes that take
 it away, which a sixel does not need, as text written over it removes it);
 the presenter ends the frame's update, resets the scroll region, which makes
-tmux 3.6 send the cells it holds, and sends the tiles of every window row the frame wrote, each in a passthrough of its
-own with a move to its cell: the pane's place, the row and the column added
-up (`present/presenter/placed.rs`, `present::tmux::place_sixel`). tmux 3.8
+tmux 3.6 send the cells it holds, and sends the tiles of every window row
+the frame wrote, each in a passthrough of its own with a move to its cell:
+the pane's place, the row and the column added up
+(`present/presenter/placed.rs`, `present::tmux::place_sixel`). tmux 3.8
 redraws each row an update touched, whole (3.7 is not measured), so a row's
 tiles go again whenever any of it is written; the bars on those rows are written
 again after them. Where the pane moves without an event (a swap with a

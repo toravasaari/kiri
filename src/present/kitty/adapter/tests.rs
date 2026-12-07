@@ -62,7 +62,7 @@ fn outgoing(pixels: &RgbaImage, kind: Kind) -> Outgoing<'_> {
 }
 
 #[test]
-fn kitty_holds_images_answers_checks_places_and_has_a_placeholder_for_each_cell() {
+fn kitty_holds_images_answers_checks_and_has_a_placeholder_for_each_cell() {
     let mut kitty = Kitty::new(&Capabilities::kitty(80));
     let facts = kitty.facts();
     assert_eq!(facts.model, Model::Held);

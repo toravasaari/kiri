@@ -210,9 +210,7 @@ struct Bare;
 
 impl Adapter for Bare {
     fn facts(&self) -> Facts {
-        Facts {
-            ..Stored::default().facts()
-        }
+        Stored::default().facts()
     }
 
     fn write_row(&mut self, _row: &Row<'_>, _out: &mut dyn Write) -> io::Result<()> {
@@ -705,7 +703,7 @@ fn a_check_is_asked_and_its_answer_read() {
 }
 
 #[test]
-fn what_is_placed_is_placed_only_by_an_adapter_that_says_it_can() {
+fn what_is_placed_is_placed_only_by_an_adapter_that_implements_it() {
     let placing = Placing {
         image: Identity::new(3),
         down: 4,
