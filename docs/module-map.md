@@ -218,6 +218,15 @@ The terminal layer: the bytes kiri sends to a terminal and the decoding of what 
 | [`scene.rs`](../src/present/scene.rs) | What a frame of the pager shows, as data: a `Scene` made of surfaces, bottom first, and `flatten`, which lays the lines of a scene on the rows of the window. |
 | [`tmux.rs`](../src/present/tmux.rs) | Running inside tmux: graphics sequences reach the terminal only wrapped in tmux's passthrough, `ESC P tmux ; … ESC \` with every ESC inside doubled. Tests: `tests.rs`. |
 
+### [`src/present/blocks/`](../src/present/blocks/mod.rs)
+
+Block characters as an image: a picture cut into cells, each drawn with a character of a set and two colours, pure and with no terminal in it.
+
+| File | What it does |
+|---|---|
+| [`colour.rs`](../src/present/blocks/colour.rs) | Colours of the block encoder: sRGB bytes with their linear light and Oklab, the 256 palette, the 16 colours of a terminal, and the colour a cell is written with. |
+| [`symbols.rs`](../src/present/blocks/symbols.rs) | Block characters as coverage masks: each character draws the pixels of an 8 x 16 cell that its mask marks, grouped by the sets a caller may allow. |
+
 ### `src/present/encoder/`
 
 | File | What it does |
