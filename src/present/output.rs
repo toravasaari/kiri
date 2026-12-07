@@ -119,25 +119,42 @@ pub fn write(
     page: Page,
     out: &mut impl Write,
 ) -> io::Result<Encoder> {
+    let mut next = sending.print_start;
+    write_numbering(lines, images, caps, sending, &mut next, page, out)
+}
+
+/// [`write`] for one of several writes of a run, which number the pieces
+/// they place from one counter, `next`: the number last used. A number is
+/// used once in the run, so two files that show one image do not place it
+/// under the same numbers.
+pub fn write_numbering(
+    lines: &[Line],
+    images: &Images,
+    caps: &Capabilities,
+    sending: &Sending,
+    next: &mut u32,
+    page: Page,
+    out: &mut impl Write,
+) -> io::Result<Encoder> {
     write_through(
         Encoder::with(*sending, caps),
         lines,
         images,
         caps,
-        sending.print_start,
+        next,
         page,
         out,
     )
 }
 
-/// [`write`] through `encoder`, which sends as the adapter it was made
-/// with does, numbering the pieces it places from `start`.
+/// [`write_numbering`] through `encoder`, which sends as the adapter it
+/// was made with does.
 pub(crate) fn write_through(
     mut encoder: Encoder,
     lines: &[Line],
     images: &Images,
     caps: &Capabilities,
-    start: u32,
+    next: &mut u32,
     page: Page,
     out: &mut impl Write,
 ) -> io::Result<Encoder> {
@@ -148,7 +165,7 @@ pub(crate) fn write_through(
     // from.
     writer.whole_placeholders(true);
     let scrolls = writer.facts().scrolls_on_last_row;
-    let mut placed = start;
+    let mut placed = *next;
     for line in lines {
         // A picture that scrolls the screen when it is drawn on its last
         // row, as a sixel does, leaves the saved cursor of the row's cells
@@ -170,6 +187,7 @@ pub(crate) fn write_through(
             out.write_all(b"\n")?;
         }
     }
+    *next = placed;
     Ok(encoder)
 }
 

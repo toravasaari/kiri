@@ -301,3 +301,60 @@ fn files_with_the_same_image_url_show_their_own_images() {
     // Twice as large in cells of 40 pixels, as in any document.
     assert_eq!(widths, ["60", "100"]);
 }
+
+#[test]
+fn files_printed_one_by_one_place_the_same_image_under_different_numbers() {
+    use kiri::typeset::caps::{Graphics, Playback};
+    let caps = Capabilities {
+        graphics: Graphics::kitty_placed(),
+        playback: Playback::None,
+        scroll: false,
+        cell_pixels: Some((10, 20)),
+        ..Capabilities::kitty(WIDTH)
+    };
+    let mut images = Images::new();
+    for number in 0..2 {
+        let image = Source::Raster(quadrants(40, 20));
+        images.insert(ImageKey::from("fig.png").in_document(number), Ok(image));
+    }
+    let inputs = with_images(&caps, images);
+    let files = [
+        markdown("a/notes.md", "![a](fig.png)\n"),
+        markdown("b/notes.md", "![b](fig.png)\n"),
+    ];
+    // As `print_files` does: one counter goes through the files.
+    let mut next = 0;
+    let numbers: Vec<String> = files
+        .iter()
+        .enumerate()
+        .flat_map(|(number, file)| {
+            let mut out = Vec::new();
+            let sending = sending();
+            kiri::present::render::render_file(
+                file,
+                number,
+                number > 0,
+                &inputs,
+                (&sending, &mut next),
+                &mut out,
+            )
+            .expect("rendering to memory succeeds");
+            let out = String::from_utf8(out).expect("output is UTF-8");
+            out.split("\x1b_G")
+                .filter(|part| part.starts_with("a=p"))
+                .map(|part| {
+                    let keys = part.split(';').next().unwrap();
+                    keys.split(',')
+                        .find(|key| key.starts_with("p="))
+                        .unwrap()
+                        .to_owned()
+                })
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    assert!(numbers.len() >= 2, "{numbers:?}");
+    let mut distinct = numbers.clone();
+    distinct.sort();
+    distinct.dedup();
+    assert_eq!(distinct.len(), numbers.len(), "{numbers:?}");
+}

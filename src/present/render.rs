@@ -57,13 +57,14 @@ pub fn render_files(
 /// Renders `file`, numbered `number` among the files shown together, under
 /// its header, as `render_files` renders each of them, after the blank
 /// line that comes between two files when `apart`, as [`render`] renders
-/// a document.
+/// a document. The pieces it places are numbered from `next`, one counter
+/// for all the files of a run.
 pub fn render_file(
     file: &File,
     number: usize,
     apart: bool,
     inputs: &Inputs,
-    sending: &Sending,
+    (sending, next): (&Sending, &mut u32),
     out: &mut impl Write,
 ) -> io::Result<Encoder> {
     let mut lines = Vec::new();
@@ -72,7 +73,15 @@ pub fn render_file(
     }
     lines.extend(driver::file(file, number, inputs));
     let page = output::Page::of(&inputs.theme);
-    output::write(&lines, &inputs.images, &inputs.caps, sending, page, out)
+    output::write_numbering(
+        &lines,
+        &inputs.images,
+        &inputs.caps,
+        sending,
+        next,
+        page,
+        out,
+    )
 }
 
 /// Shows `image` on its own, as large as fits the window and no larger

@@ -517,6 +517,8 @@ pub(super) fn page_files(
     let mut out = crate::term::wrapped(platform.stdout(), &inputs.caps);
     let mut apart = false;
     let held = Held::new(platform, *show.sending);
+    // The number last used for a placed piece, one for all the files.
+    let mut next = show.sending.print_start;
     for (number, file) in files.iter().enumerate() {
         if !told_before.get() {
             tell_before(number);
@@ -561,7 +563,7 @@ pub(super) fn page_files(
                 number,
                 apart,
                 inputs,
-                held.sending(),
+                (held.sending(), &mut next),
                 &mut out,
             )
             .and_then(|sent| held.check(sent, &inputs.images, &inputs.caps, &mut out)),
