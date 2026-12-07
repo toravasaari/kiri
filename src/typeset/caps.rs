@@ -63,6 +63,10 @@ pub struct SixelGraphics {
     /// Whether erasing cells leaves the pixels of a sixel under them, as
     /// zellij does: kiri then writes spaces where it would erase.
     pub erase_keeps_pictures: bool,
+    /// Whether the terminal grows a sixel to whole bands of six pixels and
+    /// moves the cursor below that height, as zellij does: a picture one
+    /// row high then moves the cursor two rows, not one.
+    pub pads_to_bands: bool,
 }
 
 impl SixelGraphics {
@@ -78,6 +82,7 @@ impl SixelGraphics {
             max_width: Self::DEFAULT_MAX_WIDTH,
             registers: Self::DEFAULT_REGISTERS,
             erase_keeps_pictures: false,
+            pads_to_bands: false,
         }
     }
 }

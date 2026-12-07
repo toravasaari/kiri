@@ -703,6 +703,33 @@ fn a_printed_line_with_only_an_image_in_text_is_written_one_row_up() {
 }
 
 #[test]
+fn printed_sixel_rows_make_room_for_two_rows_where_the_terminal_pads_the_picture() {
+    // zellij grows a sixel to whole bands of six pixels and moves the cursor
+    // two rows below it: the room is two newlines and two steps up.
+    let (images, placement) = two_toned(3, 2);
+    let mut caps = Capabilities::sixel(40);
+    if let Graphics::Sixel(limits) = &mut caps.graphics {
+        limits.pads_to_bands = true;
+    }
+    let lines = [
+        Line::new(vec![Span::new("text", Style::default())]),
+        Line::image(Rc::clone(&placement), 0),
+    ];
+    let mut out = Vec::new();
+    write(
+        &lines,
+        &images,
+        &caps,
+        &Sending::default(),
+        Page::default(),
+        &mut out,
+    )
+    .unwrap();
+    let out = String::from_utf8_lossy(&out).replace('\x1b', "ESC ");
+    assert!(out.starts_with("text\n\n\nESC MESC MESC 7"), "{out:?}");
+}
+
+#[test]
 fn sixel_writes_nothing_to_delete_or_to_send_again() {
     let (images, placement) = two_toned(3, 1);
     let line = Line::image(placement, 0);

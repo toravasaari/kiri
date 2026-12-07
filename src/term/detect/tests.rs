@@ -1829,6 +1829,30 @@ fn zellij_with_sixel_keeps_pictures_under_erased_cells() {
 }
 
 #[test]
+fn zellij_with_sixel_pads_a_picture_to_bands() {
+    use crate::term::testing::placeholders::ZELLIJ_IN_XTERM;
+    let Graphics::Sixel(sixel) = profiled(ZELLIJ_IN_XTERM).graphics else {
+        panic!("sixel graphics");
+    };
+    assert!(sixel.pads_to_bands);
+    let xterm = ZELLIJ_IN_XTERM.replace("Zellij(4601)", "XTerm(411)");
+    let Graphics::Sixel(sixel) = profiled(&xterm).graphics else {
+        panic!("sixel graphics");
+    };
+    assert!(!sixel.pads_to_bands);
+}
+
+#[test]
+fn forced_sixel_in_zellij_pads_a_picture_to_bands_too() {
+    use crate::term::testing::placeholders::ZELLIJ_IN_XTERM;
+    let Graphics::Sixel(sixel) = detected(Mode::Sixel, ZELLIJ_IN_XTERM, XTERM_WINDOW).graphics
+    else {
+        panic!("sixel graphics");
+    };
+    assert!(sixel.pads_to_bands);
+}
+
+#[test]
 fn kitty_and_ghostty_keep_their_placeholders() {
     use crate::term::testing::placeholders::{GHOSTTY_1_4_0, KITTY_0_48_2};
     for answers in [KITTY_0_48_2, GHOSTTY_1_4_0] {

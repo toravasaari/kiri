@@ -173,9 +173,10 @@ pub(crate) fn write_through(
         // first scroll the screen if the cursor is on its last row, and
         // leave it on its row if not. The newlines come first, then the
         // step ups, one of each per row of room the picture moves.
-        let room = match line.image.is_some() || line.spans.iter().any(|s| s.embed.is_some()) {
-            true => moved,
-            false => 0,
+        let room = if line.image.is_some() || line.spans.iter().any(|s| s.embed.is_some()) {
+            moved
+        } else {
+            0
         };
         for row in 0..writer.rows(line) {
             for _ in 0..room {

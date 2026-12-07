@@ -14,8 +14,9 @@
 //! The facts are: Unicode placeholders by version, a placeholder's position
 //! taken from its left, an animation shown as its first frame, the screen
 //! scrolling right, an image under cells shown late, tmux answering first,
-//! tmux buffering an application's synchronized update itself, and erased
-//! cells keeping the pixels of a sixel under them.
+//! tmux buffering an application's synchronized update itself, erased cells
+//! keeping the pixels of a sixel under them, and a sixel growing to whole
+//! bands of six pixels with the cursor moved below that height.
 //! Callers ask `holds(fact, name)` with the name from the version answer; a
 //! fact about a carrier, such as tmux, is asked of the carrier's name the
 //! same way, as the carrier is one of the terminals the table names.
@@ -46,6 +47,9 @@ pub enum Fact {
     BuffersSynchronizedOutput,
     /// Erasing cells leaves the pixels of a sixel under them.
     EraseKeepsSixel,
+    /// The terminal grows a sixel to whole six-pixel bands and moves the
+    /// cursor below that height.
+    PadsSixelToBands,
 }
 
 /// The terminals a fact holds for, as the start of the name they give.
@@ -190,6 +194,15 @@ const TABLE: &[Entry] = &[
               over them; its erase of cells (ECH) and its erase line leave them. Later \
               releases that fix it lose only a few bytes of spaces.",
     },
+    Entry {
+        fact: Fact::PadsSixelToBands,
+        terminals: &[Named::any("Zellij(")],
+        why: "zellij 0.46.1 draws a sixel through the sixel-image 0.2.1 crate, which pads \
+              the image to whole six-pixel bands, and Grid::create_sixel_image moves the \
+              cursor down by the padded height: a picture one row high of 21 pixels \
+              becomes 24 and moves the cursor two rows. Later releases that fix it lose \
+              only a few bytes of room.",
+    },
 ];
 
 fn entry(fact: Fact) -> &'static Entry {
@@ -248,6 +261,7 @@ mod tests {
             AnswersBeforeTheTerminalOutside,
             BuffersSynchronizedOutput,
             EraseKeepsSixel,
+            PadsSixelToBands,
         ] {
             assert_eq!(
                 TABLE.iter().filter(|e| e.fact == fact).count(),
@@ -256,7 +270,7 @@ mod tests {
             );
             assert!(why(fact).ends_with('.'), "{fact:?}");
         }
-        assert_eq!(TABLE.len(), 9);
+        assert_eq!(TABLE.len(), 10);
     }
 
     #[test]
@@ -327,6 +341,15 @@ mod tests {
         assert!(!keeps("XTerm(411)"));
         assert!(!keeps("foot(1.28.0)"));
         assert!(!holds(Fact::EraseKeepsSixel, None));
+    }
+
+    #[test]
+    fn zellij_pads_a_sixel_to_bands_and_others_do_not() {
+        let pads = |name| holds(Fact::PadsSixelToBands, Some(name));
+        assert!(pads("Zellij(4601)"));
+        assert!(!pads("XTerm(411)"));
+        assert!(!pads("foot(1.28.0)"));
+        assert!(!holds(Fact::PadsSixelToBands, None));
     }
 
     #[test]

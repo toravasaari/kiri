@@ -47,6 +47,7 @@ fn xterm() -> Sixel {
             max_width: 1000,
             registers: 256,
             erase_keeps_pictures: false,
+            pads_to_bands: false,
         },
         false,
     )
@@ -86,6 +87,14 @@ fn sixel_reports_the_erase_fact_of_its_limits() {
     limits.erase_keeps_pictures = true;
     assert!(Sixel::new(&limits, false).facts().erase_keeps_pictures);
     assert!(!xterm().facts().erase_keeps_pictures);
+}
+
+#[test]
+fn a_sixel_that_the_terminal_pads_to_bands_moves_the_cursor_two_rows() {
+    let mut limits = SixelGraphics::unknown(Some("Zellij(4601)".into()));
+    limits.pads_to_bands = true;
+    assert_eq!(Sixel::new(&limits, false).facts().rows_moved_by_picture, 2);
+    assert_eq!(xterm().facts().rows_moved_by_picture, 1);
 }
 
 #[test]
@@ -172,6 +181,7 @@ fn a_row_wider_than_the_terminal_takes_is_tiles_side_by_side() {
             max_width: 10,
             registers: 256,
             erase_keeps_pictures: false,
+            pads_to_bands: false,
         },
         false,
     );
@@ -364,6 +374,7 @@ fn small(budget: usize) -> Sixel {
             max_width: 1000,
             registers: 256,
             erase_keeps_pictures: false,
+            pads_to_bands: false,
         },
         budget,
         false,
@@ -747,6 +758,7 @@ fn keeping(keep: bool, max_width: u16) -> Sixel {
             max_width,
             registers: 256,
             erase_keeps_pictures: false,
+            pads_to_bands: false,
         },
         keep,
     )
