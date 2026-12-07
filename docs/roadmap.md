@@ -1107,6 +1107,18 @@ the terminals it is tested in.
 - Images as coloured Unicode block characters where no image protocol
   works.
 
+##### 5.1.4.1 Pictures in block characters
+
+##### 5.1.4.2 Steady animation in block characters
+
+- A cell keeps its character while its part of the picture stays, and
+  only the cells that change are written.
+
+##### 5.1.4.3 Finer 256 colours
+
+- Colours chosen in pairs, as for 16 colours, which needs pictures
+  prepared off the loop.
+
 #### 5.1.5 Zellij
 
 ##### 5.1.5.1 kitty's images in zellij (done)
