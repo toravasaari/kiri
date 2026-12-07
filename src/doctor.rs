@@ -189,7 +189,7 @@ fn write_terminal(facts: &Facts, out: &mut String) -> std::fmt::Result {
     let terminal = match &caps.graphics {
         Graphics::Kitty(kitty) => Some(&kitty.terminal),
         Graphics::Sixel(sixel) => Some(&sixel.terminal),
-        Graphics::None => None,
+        Graphics::None | Graphics::Blocks(_) => None,
     };
     if let Some(terminal) = terminal {
         let protocol = match terminal {
@@ -301,6 +301,13 @@ fn graphics_text(caps: &Capabilities, protocols: &[&str]) -> &'static str {
         }
         (Graphics::Sixel(_), false) => {
             "sixel, but the size of a cell is unknown: images show their alt text"
+        }
+        (Graphics::Blocks(_), true) => {
+            "yes, block characters: every picture is drawn in coloured characters, \
+             not as an image"
+        }
+        (Graphics::Blocks(_), false) => {
+            "block characters, but colour is off (`NO_COLOR`): images show their alt text"
         }
         (Graphics::Kitty(_), true) if caps.places_images() => {
             "yes, kitty's protocol: every image row is placed directly over blank cells, \

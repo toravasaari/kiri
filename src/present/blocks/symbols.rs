@@ -22,48 +22,7 @@ pub struct Symbol {
     pub mask: Mask,
 }
 
-/// The groups of characters, combined in a [`Set`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Group {
-    Half,
-    Quad,
-    Eighths,
-    Sextant,
-    Wedge,
-    Octant,
-}
-
-const GROUPS: [Group; 6] = [
-    Group::Half,
-    Group::Quad,
-    Group::Eighths,
-    Group::Sextant,
-    Group::Wedge,
-    Group::Octant,
-];
-
-impl Group {
-    fn bit(self) -> u8 {
-        1 << GROUPS.iter().position(|&g| g == self).unwrap()
-    }
-}
-
-/// A set of groups: the characters a caller allows.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Set(u8);
-
-impl Set {
-    /// Every group.
-    pub const ALL: Set = Set(0b11_1111);
-
-    pub fn of(groups: &[Group]) -> Set {
-        Set(groups.iter().fold(0, |bits, g| bits | g.bit()))
-    }
-
-    pub fn has(self, group: Group) -> bool {
-        self.0 & group.bit() != 0
-    }
-}
+pub use crate::typeset::caps::{Group, Set};
 
 fn from_fn(f: impl Fn(f32, f32) -> bool) -> Mask {
     let mut m = 0;
@@ -348,7 +307,7 @@ mod tests {
 
     #[test]
     fn a_set_holds_only_its_own_groups() {
-        for group in GROUPS {
+        for group in Group::ALL {
             for s in candidates(Set::of(&[group])).iter().skip(1) {
                 let known = table().iter().any(|(g, t)| *g == group && t.mask == s.mask);
                 assert!(known, "{} is not a {group:?}", s.ch);

@@ -1007,7 +1007,7 @@ fn the_report_names_the_image_protocol_and_the_terminal_version() {
         terminal: None,
         ..match graphics_of("") {
             Graphics::Kitty(kitty) => kitty,
-            Graphics::None | Graphics::Sixel(_) => unreachable!(),
+            Graphics::None | Graphics::Sixel(_) | Graphics::Blocks(_) => unreachable!(),
         }
     }));
     assert!(

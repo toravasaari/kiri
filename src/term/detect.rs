@@ -578,6 +578,14 @@ fn playback(graphics: &Graphics, terminal: Option<&str>, carrier: &Carrier) -> P
                 true => Playback::None,
             };
         }
+        // Block characters are written again for each frame, as sixel's
+        // are, and are as much for a carrier that wraps graphics.
+        Graphics::Blocks(_) => {
+            return match carrier.wraps_graphics {
+                false => Playback::Redraw,
+                true => Playback::None,
+            };
+        }
         Graphics::Kitty(KittyGraphics {
             showing: Showing::Placed,
             ..
