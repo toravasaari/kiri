@@ -6,8 +6,7 @@ use std::collections::HashMap;
 use color_quant::NeuQuant;
 use image::{Rgba, RgbaImage, imageops};
 
-/// A colour as red, green and blue.
-pub type Rgb = [u8; 3];
+use crate::present::cells::Rgb;
 
 /// The picture as indices into a palette; `None` is a pixel left undrawn.
 pub(super) struct Indexed {

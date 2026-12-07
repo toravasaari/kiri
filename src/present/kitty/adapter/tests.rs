@@ -183,7 +183,7 @@ fn a_row_with_an_inset_is_the_part_the_inset_and_the_part_each_with_its_links() 
     };
     let mut kitty = Kitty::default();
     // The inset is not on the first row: the part alone, with its link.
-    let run = |columns: Range<u16>| graphics::LinkRun {
+    let run = |columns: Range<u16>| crate::present::cells::Link {
         columns,
         url: "https://l.example/",
     };

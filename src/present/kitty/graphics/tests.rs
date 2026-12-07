@@ -319,11 +319,11 @@ fn data_past_one_chunk_continues_in_the_next() {
 fn links_are_hyperlinks_round_the_placeholders_they_cover() {
     let mut out = Vec::new();
     let links = [
-        LinkRun {
+        Link {
             columns: 1..3,
             url: "https://a.example/",
         },
-        LinkRun {
+        Link {
             columns: 4..5,
             url: "https://b.example/\x1b]8;;evil",
         },
@@ -359,7 +359,7 @@ fn links_are_hyperlinks_round_the_placeholders_they_cover() {
 #[test]
 fn a_link_that_reaches_past_the_written_cells_is_closed_after_the_last_one() {
     let mut out = Vec::new();
-    let links = [LinkRun {
+    let links = [Link {
         columns: 2..5,
         url: "https://a.example/",
     }];
@@ -458,7 +458,7 @@ fn the_short_form_names_the_position_on_the_first_cell_only() {
 #[test]
 fn the_short_form_names_the_position_again_where_a_link_starts_or_ends() {
     let mut out = Vec::new();
-    let links = [LinkRun {
+    let links = [Link {
         columns: 1..3,
         url: "https://a.example/",
     }];

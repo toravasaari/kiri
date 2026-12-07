@@ -10,8 +10,9 @@
 
 use image::RgbaImage;
 
-use super::{Options, Prepared, Rgb, slice_row};
+use super::{Options, Prepared, slice_row};
 use crate::present::adapter::{Identity, Piece, Plan, Prepare, RowSlices, Slices};
+use crate::present::cells::Rgb;
 
 /// What a thread slices a placement's frames with.
 #[derive(Debug)]
