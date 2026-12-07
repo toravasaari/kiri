@@ -1119,6 +1119,10 @@ the terminals it is tested in.
 - Colours chosen in pairs, as for 16 colours, which needs pictures
   prepared off the loop.
 
+##### 5.1.4.4 Faster block pictures
+
+- Fewer characters and colour pairs tried for each cell, as chafa does.
+
 #### 5.1.5 Zellij
 
 ##### 5.1.5.1 kitty's images in zellij (done)
