@@ -282,7 +282,7 @@ fn the_256_cells_of_stripes_are_the_experiment_s() {
 
 /// Tango's 16 colours, GNOME Terminal's, with its foreground and a
 /// background of #1e1e1e: the palette the 16-colour tests draw with.
-fn tango() -> Palette16 {
+pub(super) fn tango() -> Palette16 {
     let ansi = [
         [46, 52, 54],
         [204, 0, 0],

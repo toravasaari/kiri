@@ -220,7 +220,7 @@ The terminal layer: the bytes kiri sends to a terminal and the decoding of what 
 
 ### [`src/present/blocks/`](../src/present/blocks/mod.rs)
 
-Block characters as an image: a picture cut into cells, each drawn with a character of a set and two colours, pure and with no terminal in it. Tests: `tests.rs`.
+Block characters as an image: a picture cut into cells, each drawn with a character of a set and two colours, pure and with no terminal in it. Tests: `tests.rs`, `tests_tables.rs`.
 
 | File | What it does |
 |---|---|

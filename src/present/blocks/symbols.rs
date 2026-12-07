@@ -111,7 +111,6 @@ const UMR: P = (1.0, 1.0 / 3.0);
 const LMR: P = (1.0, 2.0 / 3.0);
 const CENTRE: P = (0.5, 0.5);
 
-/// Every character the encoder and the simulator know, by group.
 /// The halves, the quadrants and the eighths.
 fn halves_quads_eighths(add: &mut impl FnMut(Group, char, Mask)) {
     let (tl, tr) = (rect(0.0, 0.0, 0.5, 0.5), rect(0.5, 0.0, 1.0, 0.5));
@@ -305,7 +304,7 @@ fn build() -> Vec<(Group, Symbol)> {
     t
 }
 
-fn table() -> &'static [(Group, Symbol)] {
+pub(super) fn table() -> &'static [(Group, Symbol)] {
     static T: OnceLock<Vec<(Group, Symbol)>> = OnceLock::new();
     T.get_or_init(build)
 }

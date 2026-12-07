@@ -22,6 +22,9 @@ const STRENGTH: f32 = 0.6;
 
 /// The picture toned for the palette: the same size, its bytes changed.
 pub fn apply(sample: &Sample, palette: &Palette16) -> Vec<u8> {
+    if sample.cols == 0 || sample.rows == 0 {
+        return Vec::new();
+    }
     let pmax = palette
         .entries()
         .iter()

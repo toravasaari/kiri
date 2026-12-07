@@ -14,6 +14,8 @@ pub mod tone;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_tables;
 
 pub use colour::{Ink, Palette16, Rgb};
 pub use symbols::{Group, H, N, Set, W};
