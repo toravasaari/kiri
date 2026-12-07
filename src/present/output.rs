@@ -712,12 +712,19 @@ impl Writer<'_> {
     /// Ends a row of which `used` cells are written, the cursor after them
     /// and in the style `current`, in the page's background, and leaves the
     /// terminal's default style. At the window's right edge that is a clear
-    /// to the end of the row. In an area that stops short of it, a clear
+    /// to the end of the row, or spaces where a clear keeps the pictures. In
+    /// an area that stops short of it, a clear
     /// would take the cells beside the area: the cells the area has left are
     /// erased, and no more.
     fn fill_row(&self, current: &Style, used: usize, out: &mut impl Write) -> io::Result<()> {
         let caps = self.caps;
         match self.edge.filter(|edge| !edge.window) {
+            // Where a clear keeps the pictures under the cells, the cells
+            // the row has left are written over with spaces, as an erase is.
+            None if self.facts().erase_keeps_pictures => {
+                transition(current, &Style::default(), caps, out)?;
+                self.erase_chars(usize::from(caps.width).saturating_sub(used), out)
+            }
             None => {
                 let fill = self.fill();
                 transition(current, &fill, caps, out)?;

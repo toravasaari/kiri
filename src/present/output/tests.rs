@@ -221,6 +221,28 @@ fn without_the_erase_fact_erase_keeps_the_erase_sequences() {
 }
 
 #[test]
+fn a_row_that_reaches_the_window_edge_is_blanked_where_erases_keep_pictures() {
+    let page = Page {
+        background: Some(Color::Rgb(1, 2, 3)),
+        foreground: None,
+    };
+    let line = Line::new(vec![Span::new("ab", Style::default())]);
+    let images = Images::new();
+    // Two cells are written; the other 38 of a 40-column window are blanked
+    // rather than cleared to the end of the row, which keeps the pictures.
+    let spaces = " ".repeat(38);
+    let caps = sixel_keeping_pictures(40);
+    let out = String::from_utf8_lossy(&row_of(&line, &images, &caps, page)).into_owned();
+    assert!(!out.contains("\x1b[K"), "{out:?}");
+    let blanked = format!("\x1b7\x1b[0;48;2;1;2;3m{spaces}\x1b[0m\x1b8");
+    assert!(out.ends_with(&blanked), "{out:?}");
+    // Without the fact the row ends with the clear, as it does now.
+    let caps = Capabilities::sixel(40);
+    let out = String::from_utf8_lossy(&row_of(&line, &images, &caps, page)).into_owned();
+    assert!(out.ends_with("\x1b[K\x1b[0m"), "{out:?}");
+}
+
+#[test]
 fn the_canvas_is_the_page_background_shown_and_the_cell_size() {
     let page = Page {
         background: Some(Color::Rgb(1, 2, 3)),
