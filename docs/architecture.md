@@ -932,8 +932,9 @@ an id that the cells point at. An inline adapter, sixel's, holds nothing and
 writes each row with its pixels. The placed way is held too: a row is written
 as blank cells, and each image in it is kept back as a piece (`Kept`), which
 says what places it and what takes it away. The presenter places the pieces
-after the update, each under a number from its cell, and deletes a row's
-placements before the row is written again. A sixel's piece is its tile's
+inside the update, right after their row (sixel's tiles behind tmux after
+it), each under a number from its cell, and deletes a row's placements
+before the row is written again. A sixel's piece is its tile's
 bytes, with nothing to take it away (`away` is empty, as text written over a
 sixel removes it). A placed piece has no bytes: it shows a crop of a held
 image, which the presenter places through `Held::place_crop` and takes away
