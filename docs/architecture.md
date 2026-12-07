@@ -415,7 +415,12 @@ terminal can hold more than the budget until the next frame, and a screen
 that is over the budget alone is kept. kitty and Ghostty keep about 320 MB
 of images for a screen and drop the oldest past that without telling,
 which is why the budget is there. Print mode has no budget, and sixel
-images are not counted.
+images are not counted. On the placed way the budget is the same setting, but
+never more than 200 MB (`STORES` in `src/present/kitty/placed.rs`): zellij
+stops storing new images without a word past about 251 MB. zellij also lets go
+of every image it stores when the pane is resized or split, so after a resize
+the encoder forgets what it sent, and the page drawn whole sends the images
+again.
 
 The presenter (`src/present/presenter.rs`) keeps what the screen shows, so
 a pager frame writes only the rows that changed since the last one, such as
@@ -848,13 +853,17 @@ size from `CSI 16 t` where that has no pixels or inside tmux), whether the
 text sizing and graphics protocols work, the background and palette colours,
 and the terminal's name and version (XTVERSION). 24-bit colour, hyperlinks and
 underline styles follow from either protocol working. Images need the graphics
-protocol's Unicode placeholders. A query for them tells only when a terminal
-rejects them, as zellij does; kitty and Ghostty answer `OK`, and a terminal
-without the graphics protocol says nothing. The probe asks it, outside tmux,
-but kiri does not decide by the answer yet. It assumes placeholders
-when the graphics protocol works and the terminal is kitty 0.28 or later
-or Ghostty 1.0 or later, or when both protocols work, since text sizing
-came to kitty long after placeholders. Elsewhere images are alt text.
+protocol and a way to show them. kitty's way is Unicode placeholders, where
+the terminal draws each picture at the placeholder cells. kiri assumes
+placeholders when the graphics protocol works and the terminal is kitty 0.28
+or later or Ghostty 1.0 or later, or when both protocols work, since text
+sizing came to kitty long after placeholders. A query for the placeholders
+tells only when a terminal rejects them, as zellij does; kitty and Ghostty
+answer `OK`, and a terminal without the graphics protocol says nothing. The
+probe asks it outside tmux, and the answer decides only the placed way: a
+terminal that answers the graphics query and rejects the placeholders gets
+images placed row by row, where no carrier wraps graphics. Any other terminal
+that answers the graphics query gets alt text.
 Without the answers, 24-bit colour can still come from `COLORTERM`, or from a
 DECRQSS answer that keeps a colour set in 24 bits, and hyperlinks
 from `TERM_PROGRAM` or `VTE_VERSION`, but inside tmux from tmux, below;
@@ -920,7 +929,15 @@ releases what it caches, and says how it knows a frame is drawn. A held
 adapter, kitty's, is also a `Held` part: it sends an image, deletes it,
 checks it, places it and plays its animation, and the terminal keeps the image under
 an id that the cells point at. An inline adapter, sixel's, holds nothing and
-writes each row with its pixels. The writer asks once whether the adapter
+writes each row with its pixels. The placed way is held too: a row is written
+as blank cells, and each image in it is kept back as a piece (`Kept`), which
+says what places it and what takes it away. The presenter places the pieces
+after the update, each under a number from its cell, and deletes a row's
+placements before the row is written again. A sixel's piece is its tile's
+bytes, with nothing to take it away (`away` is empty, as text written over a
+sixel removes it). A placed piece has no bytes: it shows a crop of a held
+image, which the presenter places through `Held::place_crop` and takes away
+through `Held::unplace`. The writer asks once whether the adapter
 holds images and reaches the held part only then. The contract also names two
 kinds of traffic: a still image must arrive, and a frame of a stream may be
 dropped for a newer one (`Traffic`). On sixel the writer asks for the cursor's
@@ -957,15 +974,26 @@ terminal kiri writes to. Inside tmux the first two count, tmux's own answer
 and the wrapped one of the terminal outside, and sixel is named only when both
 list 4, since tmux answers for itself whatever terminal shows its panes. Where
 the wrapped query is skipped, no second answer comes and sixel is not named.
-The protocol is then chosen in this order: kitty where the terminal has
-placeholders, sixel where it lists 4, and kitty without placeholders where it
-answers only the graphics query. Sixel is drawn wherever it is chosen, on any
+The protocol is then chosen in this order: kitty with placeholders where the
+terminal has them, sixel where it lists 4, kitty placed where the graphics
+query works, the placeholder query is rejected and no carrier wraps graphics,
+and alt text for any other terminal that answers the graphics query. Sixel is drawn wherever it is chosen, on any
 terminal whose attributes list 4, and with `--mode sixel` where they do not.
 Behind tmux it is drawn where tmux told where kiri's pane is, each tile put
 at its cell through the passthrough (below); without the place, as in a
 popup, its images stay alt text (`Capabilities::draws_sixel`).
 `--doctor` lists the protocols found, the adapter that sends the images and
 the carrier.
+
+The placed way is kitty's graphics with each row of an image laid over blank
+cells, for a terminal that answers the graphics query and draws no placeholders.
+zellij is the first terminal measured to take it. The image is then a pixel
+overlay: the cells under it are written blank, so the terminal's own selection
+and search see no text there, and the links of the row stay over those cells.
+The terminal never scrolls the screen on this way (`Capabilities::scroll` is
+false, and `playback` is `None`, so the first frame of an animation shows): a
+terminal scroll would move the placements with the text, and a piece placed
+again under the number its cell gave it would meet another one.
 
 The limits of sixel, XTSMGRAPHICS, are asked in a second round, only when the
 first answer names sixel in this way or `--mode sixel` forces sixel: kitty and
