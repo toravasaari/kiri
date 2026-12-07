@@ -141,3 +141,42 @@ fn the_presenter_keeps_the_pieces_of_the_last_frame_beside_its_rows() {
     presenter.forget();
     assert!(presenter.shown.is_none());
 }
+
+#[test]
+fn inline_a_frame_writes_each_piece_after_its_row_inside_the_update() {
+    let (images, placement) = picture();
+    let lines = [
+        Line::new(vec![Span::new("above", Style::default())]),
+        Line::image(placement, 0),
+    ];
+    // The adapter keeps tiles back where the encoder's carrier wraps
+    // graphics; the writer's has none, so the route is inline.
+    let kept = sixel(Carrier::tmux_at(1, 1));
+    let caps = sixel(Carrier::none());
+    let mut encoder = Encoder::with(Sending::default(), &kept);
+    let mut writer = Writer::new(&images, &caps, Page::default(), &mut encoder);
+    let scene = Scene {
+        window: (20, 2),
+        surfaces: vec![Surface::Lines {
+            area: Area::window((20, 2)),
+            lines: &lines,
+            dim: false,
+        }],
+    };
+    let mut out = Vec::new();
+    Presenter::default()
+        .present(&scene, &mut writer, &mut out)
+        .unwrap();
+    let text = String::from_utf8(out).unwrap();
+    let end = text.rfind(output::END_UPDATE).unwrap();
+    // Nothing after the update's end, and the sixel after its row's blank
+    // cells, at the row's cell: row 2, column 1.
+    assert_eq!(end + output::END_UPDATE.len(), text.len(), "{text:?}");
+    let cells = text.find("\x1b[2;1H").unwrap();
+    let sixel_at = text.find("\x1bP").unwrap();
+    assert!(cells < sixel_at && sixel_at < end, "{text:?}");
+    assert_eq!(
+        &text[cells..sixel_at],
+        "\x1b[2;1H\x1b7  \x1b8\x1b[2C\x1b[2;1H"
+    );
+}
