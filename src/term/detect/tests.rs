@@ -1812,6 +1812,23 @@ fn zellij_under_gnome_terminal_gets_alt_text() {
 }
 
 #[test]
+fn zellij_with_sixel_keeps_pictures_under_erased_cells() {
+    use crate::term::testing::placeholders::ZELLIJ_IN_XTERM;
+    // zellij under xterm: the device attributes list sixel, and the name
+    // is zellij's, which keeps a sixel's pixels when cells are erased.
+    let Graphics::Sixel(sixel) = profiled(ZELLIJ_IN_XTERM).graphics else {
+        panic!("sixel graphics");
+    };
+    assert!(sixel.erase_keeps_pictures);
+    // The same answers under another name, as xterm's, do not.
+    let xterm = ZELLIJ_IN_XTERM.replace("Zellij(4601)", "XTerm(411)");
+    let Graphics::Sixel(sixel) = profiled(&xterm).graphics else {
+        panic!("sixel graphics");
+    };
+    assert!(!sixel.erase_keeps_pictures);
+}
+
+#[test]
 fn kitty_and_ghostty_keep_their_placeholders() {
     use crate::term::testing::placeholders::{GHOSTTY_1_4_0, KITTY_0_48_2};
     for answers in [KITTY_0_48_2, GHOSTTY_1_4_0] {

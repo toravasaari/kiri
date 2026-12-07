@@ -366,6 +366,7 @@ fn forced_sixel(
     };
     if let Some(probe) = probe {
         sixel.terminal = terminal.clone();
+        sixel.erase_keeps_pictures = facts::holds(Fact::EraseKeepsSixel, terminal.as_deref());
         sixel.max_width = probe.sixel_max_width.unwrap_or(sixel.max_width);
         sixel.registers = probe.sixel_registers.unwrap_or(sixel.registers);
     }
@@ -417,6 +418,7 @@ fn with_probe(mut caps: Capabilities, probe: &answers::Probe, carrier: &Carrier)
             terminal: probe.terminal.clone(),
             max_width: (probe.sixel_max_width).unwrap_or(SixelGraphics::DEFAULT_MAX_WIDTH),
             registers: (probe.sixel_registers).unwrap_or(SixelGraphics::DEFAULT_REGISTERS),
+            erase_keeps_pictures: facts::holds(Fact::EraseKeepsSixel, probe.terminal.as_deref()),
         })
     } else if probe.kitty_graphics && probe.placeholders_rejected && !carrier.wraps_graphics {
         // The terminal, as zellij, answers the graphics query and says it

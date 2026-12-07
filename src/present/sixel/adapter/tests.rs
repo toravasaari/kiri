@@ -46,6 +46,7 @@ fn xterm() -> Sixel {
             terminal: Some("XTerm(407)".into()),
             max_width: 1000,
             registers: 256,
+            erase_keeps_pictures: false,
         },
         false,
     )
@@ -162,6 +163,7 @@ fn a_row_wider_than_the_terminal_takes_is_tiles_side_by_side() {
             terminal: None,
             max_width: 10,
             registers: 256,
+            erase_keeps_pictures: false,
         },
         false,
     );
@@ -353,6 +355,7 @@ fn small(budget: usize) -> Sixel {
             terminal: None,
             max_width: 1000,
             registers: 256,
+            erase_keeps_pictures: false,
         },
         budget,
         false,
@@ -735,6 +738,7 @@ fn keeping(keep: bool, max_width: u16) -> Sixel {
             terminal: None,
             max_width,
             registers: 256,
+            erase_keeps_pictures: false,
         },
         keep,
     )

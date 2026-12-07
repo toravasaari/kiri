@@ -14,7 +14,8 @@
 //! The facts are: Unicode placeholders by version, a placeholder's position
 //! taken from its left, an animation shown as its first frame, the screen
 //! scrolling right, an image under cells shown late, tmux answering first,
-//! and tmux buffering an application's synchronized update itself.
+//! tmux buffering an application's synchronized update itself, and erased
+//! cells keeping the pixels of a sixel under them.
 //! Callers ask `holds(fact, name)` with the name from the version answer; a
 //! fact about a carrier, such as tmux, is asked of the carrier's name the
 //! same way, as the carrier is one of the terminals the table names.
@@ -43,6 +44,8 @@ pub enum Fact {
     /// The carrier buffers an application's synchronized update itself, so
     /// kiri need not send its own bracket through the carrier.
     BuffersSynchronizedOutput,
+    /// Erasing cells leaves the pixels of a sixel under them.
+    EraseKeepsSixel,
 }
 
 /// The terminals a fact holds for, as the start of the name they give.
@@ -180,6 +183,13 @@ const TABLE: &[Entry] = &[
               the passthrough and was clean, 3.7 was not measured, so this row moves \
               if 3.7 turns out to differ.",
     },
+    Entry {
+        fact: Fact::EraseKeepsSixel,
+        terminals: &[Named::any("Zellij(")],
+        why: "zellij 0.46.1 removes a sixel's pixels only where a character is written \
+              over them; its erase of cells (ECH) and its erase line leave them. Later \
+              releases that fix it lose only a few bytes of spaces.",
+    },
 ];
 
 fn entry(fact: Fact) -> &'static Entry {
@@ -237,6 +247,7 @@ mod tests {
             ShowsLateUnderCells,
             AnswersBeforeTheTerminalOutside,
             BuffersSynchronizedOutput,
+            EraseKeepsSixel,
         ] {
             assert_eq!(
                 TABLE.iter().filter(|e| e.fact == fact).count(),
@@ -245,7 +256,7 @@ mod tests {
             );
             assert!(why(fact).ends_with('.'), "{fact:?}");
         }
-        assert_eq!(TABLE.len(), 8);
+        assert_eq!(TABLE.len(), 9);
     }
 
     #[test]
@@ -307,6 +318,15 @@ mod tests {
             assert_eq!(buffers(name), held, "{name}");
         }
         assert!(!holds(Fact::BuffersSynchronizedOutput, None));
+    }
+
+    #[test]
+    fn zellij_keeps_a_sixel_under_erased_cells_and_others_do_not() {
+        let keeps = |name| holds(Fact::EraseKeepsSixel, Some(name));
+        assert!(keeps("Zellij(4601)"));
+        assert!(!keeps("XTerm(411)"));
+        assert!(!keeps("foot(1.28.0)"));
+        assert!(!holds(Fact::EraseKeepsSixel, None));
     }
 
     #[test]

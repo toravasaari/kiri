@@ -60,6 +60,9 @@ pub struct SixelGraphics {
     /// The number of colour registers a sixel may use; the terminal's
     /// answer, else [`SixelGraphics::DEFAULT_REGISTERS`].
     pub registers: u16,
+    /// Whether erasing cells leaves the pixels of a sixel under them, as
+    /// zellij does: kiri then writes spaces where it would erase.
+    pub erase_keeps_pictures: bool,
 }
 
 impl SixelGraphics {
@@ -74,6 +77,7 @@ impl SixelGraphics {
             terminal,
             max_width: Self::DEFAULT_MAX_WIDTH,
             registers: Self::DEFAULT_REGISTERS,
+            erase_keeps_pictures: false,
         }
     }
 }
