@@ -941,8 +941,8 @@ image, which the presenter places through `Held::place_crop` and takes away
 through `Held::unplace`. Sending an image again or deleting it takes all its
 placements away, so the adapter tells which images that happened to
 (`Held::take_unplaced`), and the presenter writes again every row that shows
-one of them, not only the row that sent it. The writer asks once whether the adapter
-holds images and reaches the held part only then. The contract also names two
+one of them, not only the row that sent it. The writer asks once whether
+the adapter holds images and reaches the held part only then. The contract also names two
 kinds of traffic: a still image must arrive, and a frame of a stream may be
 dropped for a newer one (`Traffic`). On sixel the writer asks for the cursor's
 position after a frame of an animation, and until the terminal answers, or

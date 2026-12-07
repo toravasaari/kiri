@@ -428,6 +428,9 @@ fn another_document_with_the_same_pixels_has_every_piece_placed_again() {
     let written =
         run(&document(), &[Frame::at(WINDOW, 0), other]).unwrap_or_else(|e| panic!("{e}"));
     let frame = &written[1];
+    // Only a sign that the images were deleted. What pins the fix is the
+    // screen check inside `run`: without it, every row but the one that
+    // sent the image has no piece.
     assert!(frame.contains("a=d,d=I,"), "{frame:?}");
 }
 
