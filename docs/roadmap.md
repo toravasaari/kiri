@@ -1350,7 +1350,7 @@ A part that needs one names it, such as "needs G1.3".
   coloured line, a match and the selected link on one page, Esc with
   both, and which message the status line shows.
 
-#### G1.9 Layouts side by side
+#### G1.9 Layouts side by side (done)
 
 - G1.9.1 (done) A test that lays out documents in both layouts and compares
   what each decided per block, with a list of the differences that are
@@ -1666,7 +1666,7 @@ apart from it, so that scrolling does not wait for them.
   protocol's sequences only in its own place, no plan named in a committed
   file.
 
-#### G6.5 One route
+#### G6.5 One route (done)
 
 - G6.5.1 (done) One file shown as the special case of several, so that
   `main.rs`'s pairs of functions for one file and for several become
