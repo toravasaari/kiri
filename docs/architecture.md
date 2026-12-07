@@ -905,8 +905,10 @@ A fact about tmux alone is matched by tmux's name, and `tmux 3.8a` counts as
 `playback()` decides who plays an animated image. Where no image is drawn it
 is `None`. A sixel terminal gets each frame from kiri (`Playback::Redraw`)
 unless a carrier wraps graphics, as tmux does, and then none. A kitty
-terminal plays its own (`Playback::Terminal`). A terminal that shows only the
-first frame, which the table names as Ghostty, gets each frame from kiri
+terminal plays its own (`Playback::Terminal`), unless its images are placed
+row by row (zellij, which answers no animation command): then kiri draws each
+frame (`Playback::Redraw`). A terminal that shows only the first frame, which
+the table names as Ghostty, gets each frame from kiri
 (`Playback::Redraw`), behind tmux too: a frame that redraws a picture's
 cells is also bracketed through tmux's passthrough, unless the table says
 the carrier buffers the update itself (`BuffersSynchronizedOutput`, which

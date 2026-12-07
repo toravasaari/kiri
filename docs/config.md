@@ -667,7 +667,7 @@ takes a moment for a large picture; the picture shows a turning half circle
 in a dark disc then, turning eight steps a second, for half a second at least
 (the frames are built in a few milliseconds, which is too quick to see), and
 plays when the frames are ready. Where kiri draws the frames itself (Ghostty,
-and a sixel terminal such as foot) it plays as soon as the first frame is
+zellij, and a sixel terminal such as foot) it plays as soon as the first frame is
 built, and a frame that is not built when it is due shows the one before it
 until it comes. xterm keeps only some of its sixel pictures when its window
 is drawn again, so after the window was covered and uncovered the pictures

@@ -209,11 +209,11 @@ pub struct Capabilities {
     /// that wraps graphics; where images are placed row by row, as zellij,
     /// kiri redraws each frame too, as that terminal plays nothing. The one
     /// home of the answer, which layout, loads and the encoder all read:
-    /// `term::detect::profile` sets it from the table of facts, from the
-    /// placed case, and to `None` where no image is drawn. Capabilities
-    /// built by hand must keep to that too: `playback` is `None` where no
-    /// image is drawn, and `Redraw` where images are placed, as `profile`
-    /// makes it.
+    /// `term::detect::playback`, which `profile` reaches, sets it from the
+    /// table of facts and the placed case, and `profile` to `None` where
+    /// no image is drawn. Capabilities built by hand must keep to that
+    /// too: `playback` is `None` where no image is drawn, and `Redraw`
+    /// where images are placed, as `profile` makes it.
     pub playback: Playback,
     /// Underline styles other than single (SGR `4:x`), which kitty
     /// introduced; without them every underline is single. Only the probe
