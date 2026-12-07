@@ -595,3 +595,87 @@ fn the_default_effort_is_zlib_level_2_and_a_level_past_9_is_9() {
     // Not a panic in a debug build.
     assert_eq!(Effort::new(10).level().level(), 9);
 }
+
+/// A crop of row 2 of image `ID`, three cells of 10 by 20 pixels from
+/// its second column.
+fn crop() -> Crop {
+    Crop {
+        image: ID,
+        x: 10,
+        y: 40,
+        width: 30,
+        height: 20,
+        columns: 3,
+        frame: None,
+    }
+}
+
+#[test]
+fn a_row_of_an_image_is_placed_by_its_crop_under_the_shade_and_the_text() {
+    let mut out = Vec::new();
+    place_row(&mut out, &crop(), 7).unwrap();
+    assert_eq!(
+        String::from_utf8(out).unwrap(),
+        "\x1b_Ga=p,i=1193046,p=7,x=10,y=40,w=30,h=20,c=3,r=1,C=1,z=-2,q=2\x1b\\"
+    );
+}
+
+#[test]
+fn a_crop_that_shows_nothing_or_a_number_of_0_is_refused() {
+    // kitty takes 0 for no number, and a width or height of 0 for the rest
+    // of the image.
+    let empty = [
+        Crop { width: 0, ..crop() },
+        Crop {
+            height: 0,
+            ..crop()
+        },
+        Crop {
+            columns: 0,
+            ..crop()
+        },
+    ];
+    for crop in empty {
+        let mut out = Vec::new();
+        assert!(place_row(&mut out, &crop, 7).is_err(), "{crop:?}");
+        assert!(out.is_empty());
+    }
+    assert!(place_row(&mut Vec::new(), &crop(), 0).is_err());
+    assert!(delete_placement(&mut Vec::new(), ID, 0).is_err());
+}
+
+#[test]
+fn one_placement_is_deleted_by_its_number_and_the_image_stays() {
+    let mut out = Vec::new();
+    delete_placement(&mut out, ID, 7).unwrap();
+    assert_eq!(
+        String::from_utf8(out).unwrap(),
+        "\x1b_Ga=d,d=i,i=1193046,p=7,q=2\x1b\\"
+    );
+}
+
+#[test]
+fn an_image_sent_unplaced_goes_as_rgb_when_opaque_and_places_nothing() {
+    let opaque = [9, 9, 9, 255].repeat(2 * 2);
+    let pixels = Pixels {
+        width: 2,
+        height: 2,
+        rgba: &opaque,
+    };
+    let mut out = Vec::new();
+    transmit_unplaced(&mut out, ID, &pixels, Effort::DEFAULT).unwrap();
+    let sent = sequences(&out);
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].0, "a=t,q=2,f=24,o=z,i=1193046,s=2,v=2,m=0");
+    let clear = vec![0; 2 * 2 * 4];
+    let pixels = Pixels {
+        rgba: &clear,
+        ..pixels
+    };
+    let mut out = Vec::new();
+    transmit_unplaced(&mut out, ID, &pixels, Effort::DEFAULT).unwrap();
+    // The same keys as an image sent to be placed apart.
+    let mut apart = Vec::new();
+    transmit_only(&mut apart, ID, &pixels, Effort::DEFAULT).unwrap();
+    assert_eq!(out, apart);
+}
