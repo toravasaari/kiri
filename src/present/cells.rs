@@ -2,10 +2,10 @@
 //! the cells.
 //!
 //! The walk along a row lets a caller write the cells of each run.
-//! A caller says which cells there are and what they hold: sixel's blank
-//! cells under its tiles, the placeholders of a placed image, and the
-//! characters of a picture in blocks. The link around them is written here,
-//! with the same filter of control characters everywhere.
+//! A caller says which cells there are and what they hold: the blank cells
+//! under sixel's tiles and under a placed image, and kitty's placeholders.
+//! The link around them is written here, with the same filter of control
+//! characters everywhere.
 
 use std::io::{self, Write};
 use std::ops::Range;
@@ -105,6 +105,30 @@ mod tests {
         })
         .unwrap();
         let expected = "0\x1b]8;;https://a.example/]8;;evil\x1b\\12\x1b]8;;\x1b\\34";
+        assert_eq!(String::from_utf8(out).unwrap(), expected);
+        assert_eq!(fresh, [true, true, false, true, false]);
+    }
+
+    #[test]
+    fn a_link_that_touches_the_next_closes_before_the_next_opens() {
+        let links = [
+            Link {
+                columns: 1..3,
+                url: "a",
+            },
+            Link {
+                columns: 3..5,
+                url: "b",
+            },
+        ];
+        let mut out = Vec::new();
+        let mut fresh = Vec::new();
+        write_runs(&mut out, 5, &links, |out, at, first| {
+            fresh.push(first);
+            write!(out, "{at}")
+        })
+        .unwrap();
+        let expected = "0\x1b]8;;a\x1b\\12\x1b]8;;\x1b\\\x1b]8;;b\x1b\\34\x1b]8;;\x1b\\";
         assert_eq!(String::from_utf8(out).unwrap(), expected);
         assert_eq!(fresh, [true, true, false, true, false]);
     }

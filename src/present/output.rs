@@ -22,7 +22,6 @@ use crate::present::answers::CURSOR_POSITION;
 use crate::present::cells::{Rgb, close_link, open_link};
 use crate::present::encoder::{Encoder, Near};
 use crate::present::kitty;
-
 use crate::typeset::caps::{Capabilities, Carrier, Effort};
 use crate::typeset::color::{Color, Underline};
 use crate::typeset::images::build::{FramesJob, Signature};
