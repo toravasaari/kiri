@@ -14,7 +14,10 @@
 //! placed after the cells: the tiles of sixel pictures behind tmux after the
 //! update's end, otherwise inside it right after their row; the rows of held
 //! images, placed over blank cells, only inside the update. A row's old
-//! pieces are deleted before it is written again (`placed.rs`).
+//! pieces are deleted before it is written again (`placed.rs`). Where the
+//! terminal moves the cursor down after a picture, a picture's row near the
+//! window's last row is written inside a scroll region (`guarded`), so that
+//! the cursor does not scroll the pane.
 //!
 //! It does no I/O of its own. What a scene holds is `scene.rs`'s,
 //! and kitty's own sequences are in `kitty/`.
@@ -91,10 +94,20 @@ impl Place {
     }
 
     /// Moves to the first cell of the row and writes `bytes` there, the
-    /// way a row's line is written over its area.
-    fn write(&self, bytes: &[u8], out: &mut impl Write) -> io::Result<()> {
+    /// way a row's line is written over its area. A `guarded` row is
+    /// written inside a scroll region of the window's first two rows: the
+    /// region is set first, as setting it moves the cursor home, and reset
+    /// after the row.
+    fn write(&self, bytes: &[u8], guarded: bool, out: &mut impl Write) -> io::Result<()> {
+        if guarded {
+            output::set_scroll_region(1, 2, out)?;
+        }
         self.go(out)?;
-        out.write_all(bytes)
+        out.write_all(bytes)?;
+        if guarded {
+            output::reset_scroll_region(out)?;
+        }
+        Ok(())
     }
 
     /// Erases the row's cells in the area, and only those: a row that is
@@ -107,6 +120,26 @@ impl Place {
             false => writer.erase_chars(self.columns, out),
         }
     }
+}
+
+/// The rows of a frame that are written inside a scroll region.
+///
+/// Where the terminal moves the cursor down after a picture
+/// (`Facts::rows_moved_by_picture`), a picture on one of the last rows
+/// moves it past the window's last row and scrolls the pane, which leaves
+/// the rows and bars below it displaced. With a region above the picture's
+/// row and the cursor below it, the cursor stops at the last row instead.
+/// A window of three rows or fewer is left alone: the region would be most
+/// of it. The count is all the guard knows of the terminal.
+fn guarded(flat: &Flat<'_>, places: &[Place], moved: u16, window: (u16, u16)) -> Vec<bool> {
+    let height = usize::from(window.1);
+    flat.rows()
+        .zip(places)
+        .map(|((_, _, row), place)| {
+            let picture = row.line.is_some_and(|(line, _)| line.holds_picture());
+            picture && height > 3 && place.row + usize::from(moved) > height
+        })
+        .collect()
 }
 
 /// The place of every row of `flat`, in the order of `Flat::rows`.
@@ -311,6 +344,12 @@ impl Presenter {
         let canvas = writer.canvas();
         let areas: Vec<Area> = flat.areas.iter().map(|flat| flat.area).collect();
         let places = places(&flat, scene.window);
+        let guarded = guarded(
+            &flat,
+            &places,
+            writer.facts().rows_moved_by_picture,
+            scene.window,
+        );
         // Pieces placed behind tmux stay where the pane was: a pane that
         // moved is drawn whole.
         let place = writer.carrier().place;
@@ -349,7 +388,7 @@ impl Presenter {
         }
         match changed {
             None => {
-                write_whole(&rendered, &places, out)?;
+                write_whole(&rendered, &places, &guarded, out)?;
                 if rendered.framed.contains(&true) {
                     writer.frame_written();
                 }
@@ -366,7 +405,7 @@ impl Presenter {
                 // written: a sixel is a row of its own.
                 let by_row =
                     writer.facts().draws_by_row && !flat.rows().any(|(_, _, row)| row.scaled);
-                write_changed(&rendered, &places, &dirty, by_row, writer, out)?;
+                write_changed(&rendered, &places, &guarded, &dirty, by_row, writer, out)?;
                 if (dirty.iter().zip(&rendered.framed)).any(|(dirty, framed)| *dirty && *framed) {
                     writer.frame_written();
                 }
@@ -636,11 +675,17 @@ fn end_update(carried: bool, out: &mut impl Write) -> io::Result<()> {
 }
 
 /// Writes the lines in row order, each at the column of its area, then the
-/// bars in the order of the scene.
-fn write_whole(rendered: &Rendered, places: &[Place], out: &mut impl Write) -> io::Result<()> {
-    for (line, place) in rendered.lines.iter().zip(places) {
+/// bars in the order of the scene. The rows `guarded` marks go inside a
+/// scroll region, as [`guarded`] says.
+fn write_whole(
+    rendered: &Rendered,
+    places: &[Place],
+    guarded: &[bool],
+    out: &mut impl Write,
+) -> io::Result<()> {
+    for ((line, place), guarded) in rendered.lines.iter().zip(places).zip(guarded) {
         if let Some(bytes) = line {
-            place.write(bytes, out)?;
+            place.write(bytes, *guarded, out)?;
         }
     }
     for bar in &rendered.bars {
@@ -654,10 +699,12 @@ fn write_whole(rendered: &Rendered, places: &[Place], out: &mut impl Write) -> i
 /// before the next. A bar belongs to its row of the window: it is written
 /// after every line of that row, once any area's row there is written, since
 /// the erase of an area takes the bar's cells in it. A bar on a row that no
-/// area has is written every time.
+/// area has is written every time. The rows `guarded` marks are written
+/// inside a scroll region, as [`guarded`] says.
 fn write_changed(
     rendered: &Rendered,
     places: &[Place],
+    guarded: &[bool],
     dirty: &[bool],
     by_row: bool,
     writer: &Writer<'_>,
@@ -679,7 +726,7 @@ fn write_changed(
             for r in rows_of(row).filter(|r| dirty[*r]) {
                 places[r].erase(writer, out)?;
                 if let Some(bytes) = &rendered.lines[r] {
-                    places[r].write(bytes, out)?;
+                    places[r].write(bytes, guarded[r], out)?;
                 }
             }
             for bar in rendered.bars.iter().filter(|bar| bar.row == row) {
@@ -700,7 +747,7 @@ fn write_changed(
     }
     for r in (0..dirty.len()).filter(|r| dirty[*r]) {
         if let Some(bytes) = &rendered.lines[r] {
-            places[r].write(bytes, out)?;
+            places[r].write(bytes, guarded[r], out)?;
         }
     }
     for bar in rendered.bars.iter().filter(|bar| wanted(bar)) {

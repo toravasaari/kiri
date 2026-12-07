@@ -709,6 +709,12 @@ impl Line {
         if caps.styling { self.rows() } else { 1 }
     }
 
+    /// Whether the line holds a picture: an image row, or an image among
+    /// its text.
+    pub fn holds_picture(&self) -> bool {
+        self.image.is_some() || self.spans.iter().any(|span| span.embed.is_some())
+    }
+
     /// The line drawn smaller so that it takes `rows` rows at most: text
     /// above that scale is drawn at it, with no fraction, and a band the
     /// layout made keeps its width. `None` when the line already fits, has

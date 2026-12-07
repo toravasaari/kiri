@@ -100,9 +100,20 @@ pub fn end_update(out: &mut impl Write) -> io::Result<()> {
     out.write_all(END_UPDATE.as_bytes())
 }
 
+/// Sets the scroll region to the rows `top` to `bottom`, from 1, which also
+/// moves the cursor to the top left. The presenter sets one around a
+/// picture's row where the terminal moves the cursor below the picture
+/// (`Facts::rows_moved_by_picture`) and the picture is near the last row, so
+/// that the cursor stops at the region's end instead of scrolling the
+/// screen; [`reset_scroll_region`] ends it.
+pub fn set_scroll_region(top: usize, bottom: usize, out: &mut impl Write) -> io::Result<()> {
+    write!(out, "\x1b[{top};{bottom}r")
+}
+
 /// Resets the scroll region to the whole screen, which also moves the
-/// cursor to the top left. kiri sets no scroll region; tmux 3.6 sends the
-/// cells it has collected when it gets this.
+/// cursor to the top left. kiri sets a scroll region only around a picture's
+/// row ([`set_scroll_region`]); tmux 3.6 sends the cells it has collected
+/// when it gets this.
 pub fn reset_scroll_region(out: &mut impl Write) -> io::Result<()> {
     out.write_all(b"\x1b[r")
 }
@@ -173,11 +184,7 @@ pub(crate) fn write_through(
         // first scroll the screen if the cursor is on its last row, and
         // leave it on its row if not. The newlines come first, then the
         // step ups, one of each per row of room the picture moves.
-        let room = if line.image.is_some() || line.spans.iter().any(|s| s.embed.is_some()) {
-            moved
-        } else {
-            0
-        };
+        let room = if line.holds_picture() { moved } else { 0 };
         for row in 0..writer.rows(line) {
             for _ in 0..room {
                 out.write_all(b"\n")?;

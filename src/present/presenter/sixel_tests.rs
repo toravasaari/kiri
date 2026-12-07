@@ -473,3 +473,109 @@ fn behind_tmux_a_picture_in_an_area_right_of_another_is_placed_from_the_area_s_c
         "{frame:?}"
     );
 }
+
+/// A sixel terminal that pads a picture to bands of six pixels, as zellij
+/// does: a picture one row high moves the cursor two rows.
+fn padding() -> Capabilities {
+    let mut caps = sixel(1000);
+    if let Graphics::Sixel(limits) = &mut caps.graphics {
+        limits.pads_to_bands = true;
+    }
+    caps
+}
+
+/// `height` lines of text with a picture one row high on row `at`, from 1.
+fn with_picture_at(at: usize, height: usize, placement: &Rc<Placement>) -> Vec<Line> {
+    (1..=height)
+        .map(|row| match row == at {
+            true => Line::image(Rc::clone(placement), 0),
+            false => text("text"),
+        })
+        .collect()
+}
+
+const REGION: &str = "ESC [1;2r";
+const NO_REGION: &str = "ESC [r";
+
+#[test]
+fn a_picture_row_that_would_scroll_the_pane_is_written_inside_a_scroll_region() {
+    let (images, placements) = pictures(2, 1, &[("s.png", [200, 0, 0])]);
+    let lines = with_picture_at(3, 4, &placements[0]);
+    let frames = frames_of(&images, &padding(), &[(&lines, &[])]);
+    // The region is set before the move, as setting it homes the cursor,
+    // and reset after the row; the rows beside it are written outside.
+    let guarded = format!("{REGION}ESC [3;1H{RED_ROW}{NO_REGION}");
+    assert!(frames[0].contains(&guarded), "{:?}", frames[0]);
+    assert_eq!(frames[0].matches(REGION).count(), 1, "{:?}", frames[0]);
+    assert_eq!(frames[0].matches(NO_REGION).count(), 1, "{:?}", frames[0]);
+    assert!(frames[0].contains("ESC [2;1Htext"), "{:?}", frames[0]);
+    assert!(frames[0].contains("ESC [4;1Htext"), "{:?}", frames[0]);
+}
+
+#[test]
+fn a_changed_picture_row_is_guarded_when_it_is_written_alone() {
+    let (images, placements) = pictures(2, 1, &[("a.png", [200, 0, 0]), ("b.png", [0, 0, 200])]);
+    let (red, blue) = (
+        with_picture_at(3, 4, &placements[0]),
+        with_picture_at(3, 4, &placements[1]),
+    );
+    let frames = frames_of(&images, &padding(), &[(&red, &[]), (&blue, &[])]);
+    assert_eq!(frames[1].matches(REGION).count(), 1, "{:?}", frames[1]);
+    assert_eq!(frames[1].matches(NO_REGION).count(), 1, "{:?}", frames[1]);
+    assert!(
+        frames[1].contains(&format!("{REGION}ESC [3;1H")),
+        "{:?}",
+        frames[1]
+    );
+    // The rows that did not change are not written, and not guarded.
+    assert!(!frames[1].contains("text"), "{:?}", frames[1]);
+}
+
+#[test]
+fn a_terminal_that_moves_the_cursor_one_row_needs_no_region_above_the_last_row() {
+    let (images, placements) = pictures(2, 1, &[("s.png", [200, 0, 0])]);
+    let lines = with_picture_at(3, 4, &placements[0]);
+    let frames = frames_of(&images, &sixel(1000), &[(&lines, &[])]);
+    assert!(!frames[0].contains("ESC [1;2r"), "{:?}", frames[0]);
+    assert!(!frames[0].contains("ESC [r"), "{:?}", frames[0]);
+}
+
+#[test]
+fn the_region_is_set_where_the_picture_row_and_the_rows_it_moves_pass_the_window() {
+    let (images, placements) = pictures(2, 1, &[("s.png", [200, 0, 0])]);
+    // The window's height, the picture's row from 1, and whether it is
+    // guarded: a row plus two rows moved past the height is; a window of
+    // three rows or fewer is left alone, as the region would be the whole
+    // of it.
+    let cases = [
+        (3, 2, false),
+        (3, 3, false),
+        (4, 2, false),
+        (4, 3, true),
+        (4, 4, true),
+        (5, 3, false),
+        (5, 4, true),
+        (5, 5, true),
+    ];
+    for (height, at, guarded) in cases {
+        let lines = with_picture_at(at, height, &placements[0]);
+        let frames = frames_of(&images, &padding(), &[(&lines, &[])]);
+        let count = frames[0].matches(REGION).count();
+        assert_eq!(count, usize::from(guarded), "{height} rows, row {at}");
+        assert_eq!(frames[0].matches(NO_REGION).count(), count, "{height} {at}");
+    }
+}
+
+#[test]
+fn a_terminal_that_moves_one_row_guards_a_picture_on_the_last_row_only() {
+    let (images, placements) = pictures(2, 1, &[("s.png", [200, 0, 0])]);
+    for (at, guarded) in [(3, false), (4, true)] {
+        let lines = with_picture_at(at, 4, &placements[0]);
+        let frames = frames_of(&images, &sixel(1000), &[(&lines, &[])]);
+        assert_eq!(
+            frames[0].matches(REGION).count(),
+            usize::from(guarded),
+            "row {at}"
+        );
+    }
+}
