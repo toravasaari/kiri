@@ -258,6 +258,7 @@ impl Adapter for Sixel {
                     bytes: tile.bytes.clone(),
                     // Text written over a sixel removes it.
                     away: Vec::new(),
+                    shows: None,
                 })
                 .collect();
             return write_cells(&mut out, cells, &[], &links, row.last);

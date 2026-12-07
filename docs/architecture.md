@@ -1008,7 +1008,9 @@ terminal's cursor, and keeps the plain cells until the end of its read, so a
 sixel among the cells would land in the wrong place or be erased by them.
 Behind tmux the sixel adapter writes a row's blank cells and keeps its tiles
 back (`Adapter::take_kept`; a kept piece may also carry the bytes that take
-it away, which a sixel does not need, as text written over it removes it);
+it away, which a sixel does not need, as text written over it removes it, or
+instead of bytes say what it shows, a `Crop` of a held image that the
+presenter places itself, under a number from its cell);
 the presenter ends the frame's update, resets the scroll region, which makes
 tmux 3.6 send the cells it holds, and sends the tiles of every window row
 the frame wrote, each in a passthrough of its own with a move to its cell:

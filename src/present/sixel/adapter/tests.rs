@@ -754,12 +754,14 @@ fn a_row_with_its_tiles_kept_back_is_blank_cells_and_the_take_gives_the_tiles() 
             Kept {
                 offset: 0,
                 bytes: left,
-                away: Vec::new()
+                away: Vec::new(),
+                shows: None,
             },
             Kept {
                 offset: 1,
                 bytes: right,
-                away: Vec::new()
+                away: Vec::new(),
+                shows: None,
             }
         ]
     );

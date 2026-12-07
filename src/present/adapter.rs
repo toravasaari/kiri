@@ -471,6 +471,31 @@ pub struct Kept {
     /// placed on is written anew. Empty where text written over the piece
     /// removes it, as over a sixel.
     pub away: Vec<u8>,
+    /// What the piece shows, where it is a crop of a held image that the
+    /// presenter places itself, through [`Held::place_crop`], under a number
+    /// that only the cell gives: `bytes` and `away` are then empty. `None`
+    /// for a piece that comes with its bytes, as a sixel's tile does.
+    pub shows: Option<Crop>,
+}
+
+/// What a piece of a held image over the cells of one row shows: which
+/// image, the part of it in its pixels, how many cells across it is drawn
+/// over, and the frame of an animation that kiri plays by drawing it again.
+/// Two pieces that show the same are the same piece, wherever they were
+/// written; one that shows another frame is another.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Crop {
+    pub image: Identity,
+    /// The left and top edges of the part, in the image's pixels.
+    pub x: u32,
+    pub y: u32,
+    /// How wide and how high the part is, in the image's pixels.
+    pub width: u32,
+    pub height: u32,
+    /// The cells across the part is drawn over, one row high.
+    pub columns: u16,
+    /// The frame, as [`Row::frame`] has it.
+    pub frame: Option<u32>,
 }
 
 /// What was prepared for one row of a frame.
@@ -703,6 +728,22 @@ pub trait Held: Adapter {
 
     /// Takes the shade away: its placements and its image.
     fn delete_shade(&mut self, _out: &mut dyn Write) -> io::Result<()> {
+        Err(cannot_place())
+    }
+
+    /// Places what a kept piece shows at the cursor, as placement `number`
+    /// of its image, under the text and the shade, without moving the
+    /// cursor. The number tells the placement apart from the image's
+    /// others, so that [`Held::unplace`] takes away this one alone. An
+    /// adapter that keeps no such pieces has the default, the error of
+    /// [`Held::place`].
+    fn place_crop(&mut self, _crop: &Crop, _number: u32, _out: &mut dyn Write) -> io::Result<()> {
+        Err(cannot_place())
+    }
+
+    /// Takes placement `number` of `image` away, and leaves the image and
+    /// its other placements.
+    fn unplace(&mut self, _image: Identity, _number: u32, _out: &mut dyn Write) -> io::Result<()> {
         Err(cannot_place())
     }
 

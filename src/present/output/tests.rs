@@ -1214,6 +1214,7 @@ fn the_digest_of_tiles_is_the_same_for_the_same_tiles_and_zero_for_none() {
         column,
         bytes: vec![byte],
         away: Vec::new(),
+        shows: None,
     };
     assert_eq!(LinePiece::digest(&[]), 0);
     let a = [tile(1, 1), tile(2, 2)];
@@ -1234,6 +1235,7 @@ fn a_piece_that_is_taken_away_differently_is_another_piece() {
         column: 1,
         bytes: vec![1],
         away: away.to_vec(),
+        shows: None,
     };
     assert_ne!(
         LinePiece::digest(&[piece(b"")]),
@@ -1247,6 +1249,7 @@ fn a_kept_piece_lies_in_the_line_at_the_row_s_column_and_keeps_its_away() {
         offset: 2,
         bytes: b"put".to_vec(),
         away: b"del".to_vec(),
+        shows: None,
     };
     assert_eq!(
         LinePiece::of(kept, 3),
@@ -1254,6 +1257,48 @@ fn a_kept_piece_lies_in_the_line_at_the_row_s_column_and_keeps_its_away() {
             column: 5,
             bytes: b"put".to_vec(),
             away: b"del".to_vec(),
+            shows: None,
         }
     );
+}
+
+/// What a piece of image `image` shows over its row, in frame `frame`.
+fn crop(image: u32, frame: Option<u32>) -> Crop {
+    Crop {
+        image: Identity::new(image),
+        x: 0,
+        y: 20,
+        width: 30,
+        height: 20,
+        columns: 3,
+        frame,
+    }
+}
+
+#[test]
+fn a_kept_piece_that_says_what_it_shows_says_it_in_the_line_too() {
+    let kept = Kept {
+        offset: 1,
+        bytes: Vec::new(),
+        away: Vec::new(),
+        shows: Some(crop(7, None)),
+    };
+    assert_eq!(LinePiece::of(kept, 2).shows, Some(crop(7, None)));
+}
+
+#[test]
+fn pieces_without_bytes_are_told_apart_by_what_they_show_and_its_frame() {
+    let piece = |shows| LinePiece {
+        column: 1,
+        bytes: Vec::new(),
+        away: Vec::new(),
+        shows: Some(shows),
+    };
+    let still = LinePiece::digest(&[piece(crop(7, None))]);
+    assert_eq!(still, LinePiece::digest(&[piece(crop(7, None))]));
+    assert_ne!(still, LinePiece::digest(&[piece(crop(8, None))]));
+    // A frame that kiri draws again is a change of the row.
+    let first = LinePiece::digest(&[piece(crop(7, Some(0)))]);
+    assert_ne!(still, first);
+    assert_ne!(first, LinePiece::digest(&[piece(crop(7, Some(1)))]));
 }

@@ -15,7 +15,7 @@ use std::time::Duration;
 use image::RgbaImage;
 
 use crate::present::adapter::{
-    Drawing, Facts, FrameSignal, Held, Identity, Inset, Kept, Placing, Prepare, Row, Sending,
+    Crop, Drawing, Facts, FrameSignal, Held, Identity, Inset, Kept, Placing, Prepare, Row, Sending,
     Slices, Traffic,
 };
 use crate::present::answers::CURSOR_POSITION;
@@ -214,6 +214,8 @@ pub struct LinePiece {
     pub bytes: Vec<u8>,
     /// What takes it away again; empty where text written over it does.
     pub away: Vec<u8>,
+    /// What it shows, where the presenter places it itself.
+    pub shows: Option<Crop>,
 }
 
 impl LinePiece {
@@ -227,6 +229,7 @@ impl LinePiece {
             column,
             bytes: kept.bytes,
             away: kept.away,
+            shows: kept.shows,
         }
     }
 

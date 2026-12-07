@@ -719,6 +719,28 @@ fn what_is_placed_is_placed_only_by_an_adapter_that_implements_it() {
 }
 
 #[test]
+fn a_crop_is_placed_and_taken_away_only_by_an_adapter_that_implements_it() {
+    let crop = Crop {
+        image: Identity::new(3),
+        x: 0,
+        y: 0,
+        width: 10,
+        height: 20,
+        columns: 1,
+        frame: None,
+    };
+    let mut out = Vec::new();
+    let mut bare = Bare;
+    let held = bare.held().unwrap();
+    let placed = held.place_crop(&crop, 5, &mut out).unwrap_err();
+    let unplaced = held.unplace(crop.image, 5, &mut out).unwrap_err();
+    for error in [placed, unplaced] {
+        assert_eq!(error.kind(), io::ErrorKind::Unsupported);
+    }
+    assert!(out.is_empty());
+}
+
+#[test]
 fn the_cache_is_released_through_either_model() {
     let mut blocks = Blocks::default();
     blocks.release_unused();

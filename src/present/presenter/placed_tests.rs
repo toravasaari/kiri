@@ -29,6 +29,7 @@ fn piece(column: u16, bytes: &str, away: &str) -> LinePiece {
         column,
         bytes: bytes.as_bytes().to_vec(),
         away: away.as_bytes().to_vec(),
+        shows: None,
     }
 }
 
