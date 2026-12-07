@@ -317,3 +317,43 @@ fn the_check_fails_where_images_are_not_placed() {
     let error = agree(&terminal).expect_err("placeholders are no pieces");
     assert!(error.contains("the pieces cover []"), "{error}");
 }
+
+#[test]
+fn the_help_shade_lies_over_the_pieces_and_goes_with_the_help() {
+    use crate::present::kitty::graphics::{SHADE_ID, SHADE_Z};
+    let mut inputs = Inputs::new(caps(60));
+    inputs.images.insert("square.png", Ok(raster(40, 100)));
+    let document = crate::typeset::parse::parse("Above\n\n![a square](square.png)\n\nBelow\n");
+    let terminal = shown_placed(&document, &mut inputs, (60, 24), &[b"?", b"j", b"?"]);
+    // Every frame's pieces are the scene's: the help over the image cuts
+    // them, and closing it brings them back whole.
+    let most = agree(&terminal).unwrap_or_else(|error| panic!("{error}"));
+    assert!(most > 0, "the test shows no image");
+    let frames = terminal.frames();
+    let mut screen = Screen::new();
+    let mut shades = Vec::new();
+    for frame in &frames {
+        let (update, after) = frame
+            .split_once("\x1b[?2026l")
+            .unwrap_or((frame.as_str(), ""));
+        screen.feed(update);
+        let shade: Vec<_> = (screen.placements().iter())
+            .filter(|placement| placement.image == SHADE_ID)
+            .map(|placement| placement.z)
+            .collect();
+        let highest = (screen.placements().iter())
+            .filter(|placement| placement.image != SHADE_ID)
+            .map(|placement| placement.z)
+            .max();
+        // The shade is over every piece and the pieces are not on top of it.
+        if let Some(highest) = highest.filter(|_| !shade.is_empty()) {
+            assert!(shade.iter().all(|z| *z > highest), "{shade:?} {highest}");
+        }
+        shades.push(shade);
+        screen.feed(&format!("\x1b[?2026l{after}"));
+    }
+    assert!(shades[0].is_empty(), "{shades:?}");
+    assert!(!shades[1].is_empty(), "{shades:?}");
+    assert!(shades[1].iter().all(|z| *z == SHADE_Z), "{shades:?}");
+    assert!(shades[3].is_empty(), "{shades:?}");
+}
