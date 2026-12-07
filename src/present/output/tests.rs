@@ -1590,3 +1590,19 @@ fn a_link_in_text_is_opened_and_closed_with_exactly_these_bytes() {
          \x1b]8;;https://b.example/\x1b\\c\x1b]8;;\x1b\\d";
     assert_eq!(String::from_utf8(out).unwrap(), expected);
 }
+
+#[test]
+fn cells_that_set_both_colours_leave_neither_behind() {
+    let plain = Style {
+        fg: Some(Color::Rgb(1, 2, 3)),
+        bg: Some(Color::Rgb(4, 5, 6)),
+        bold: true,
+        ..Style::default()
+    };
+    let left = left_by(Drawing::Cells, plain.clone());
+    assert_eq!((left.fg, left.bg), (None, None));
+    assert!(left.bold, "only the colours are the cells' own");
+    // The kinds before it are as they were.
+    assert_eq!(left_by(Drawing::Characters, plain.clone()).bg, plain.bg);
+    assert_eq!(left_by(Drawing::Pixels, plain.clone()), plain);
+}
