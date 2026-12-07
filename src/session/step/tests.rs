@@ -15,7 +15,7 @@ use crate::session::history::{Ahead, Back};
 use crate::session::look::{Change, Look};
 use crate::session::settings::{self, SearchCase};
 use crate::session::sources::{Session, SourceFile, ViewId, Watched};
-use crate::session::state::REST;
+use crate::session::state::{NUDGE, REST};
 use crate::session::status;
 use crate::session::view::{Anchor, View};
 use crate::typeset::block::Blocks;
@@ -2293,6 +2293,95 @@ fn images_sent_again_are_followed_by_a_cursor_move_in_the_next_turn() {
         // Once.
         let after = quiet(pager, now + POLL * 2);
         assert!(!kinds(&after).contains(&"nudge"), "{:?}", kinds(&after));
+    });
+}
+
+/// [`run`] on a terminal that lets go of its images on a resize and draws a
+/// new placement late, as zellij under kitty does.
+fn run_placing(now: Instant) -> Run {
+    let mut run = run(now);
+    run.adapter.loses_on_resize = true;
+    run
+}
+
+#[test]
+fn a_layout_shown_where_placements_draw_late_is_nudged_a_while_after_its_frame() {
+    let now = Instant::now();
+    let mut state = State::new(SearchCase::Smart);
+    with_pager(30, 5, &mut state, run_placing(now), now, |pager| {
+        let shown = step(pager, Msg::Shown(now));
+        assert!(kinds(&shown).contains(&"draw"), "{:?}", kinds(&shown));
+        assert!(!kinds(&shown).contains(&"nudge"), "{:?}", kinds(&shown));
+        // Not on the next turn, which may come at once.
+        let early = quiet(pager, now + ms(10));
+        assert!(!kinds(&early).contains(&"nudge"), "{:?}", kinds(&early));
+        let near = quiet(pager, now + NUDGE - ms(1));
+        assert!(!kinds(&near).contains(&"nudge"), "{:?}", kinds(&near));
+        // When it is due, first among what the turn does.
+        let due = quiet(pager, now + NUDGE);
+        assert_eq!(kinds(&due).first(), Some(&"nudge"), "{:?}", kinds(&due));
+        // Once.
+        let after = quiet(pager, now + NUDGE * 2);
+        assert!(!kinds(&after).contains(&"nudge"), "{:?}", kinds(&after));
+    });
+}
+
+#[test]
+fn the_wait_ends_when_the_nudge_is_due() {
+    let now = Instant::now();
+    let mut state = State::new(SearchCase::Smart);
+    with_pager(30, 5, &mut state, run_placing(now), now, |pager| {
+        step(pager, Msg::Shown(now));
+        quiet(pager, now + ms(60));
+        assert_eq!(pager.wait(false), NUDGE - ms(60));
+        // A nudge that is overdue does not make the wait zero.
+        quiet(pager, now + ms(99));
+        assert_eq!(pager.wait(false), ms(1));
+    });
+}
+
+#[test]
+fn the_frame_after_a_resize_is_nudged_a_while_after_it() {
+    let now = Instant::now();
+    let mut state = State::new(SearchCase::Smart);
+    with_pager(30, 5, &mut state, run_placing(now), now, |pager| {
+        step(pager, Msg::Shown(now));
+        quiet(pager, now + NUDGE);
+        let resized = Resized {
+            known: true,
+            tells_cells: true,
+        };
+        let later = now + ms(500);
+        pager.now = later;
+        let window = Msg::Window {
+            resized: Some(resized),
+            bands: false,
+        };
+        let effects = kinds(&step(pager, window));
+        assert!(
+            effects.contains(&"lose") && !effects.contains(&"nudge"),
+            "{effects:?}"
+        );
+        // The layout made for the new size is drawn some time after the
+        // resize, and the nudge is due after that frame.
+        pager.state.lay_out(pager.layout);
+        step(pager, Msg::Shown(later + ms(40)));
+        let early = quiet(pager, later + NUDGE);
+        assert!(!kinds(&early).contains(&"nudge"), "{:?}", kinds(&early));
+        let due = quiet(pager, later + ms(40) + NUDGE);
+        assert_eq!(kinds(&due).first(), Some(&"nudge"), "{:?}", kinds(&due));
+    });
+}
+
+#[test]
+fn a_terminal_that_draws_placements_at_once_is_not_nudged_after_a_layout() {
+    let now = Instant::now();
+    let mut state = State::new(SearchCase::Smart);
+    with_pager(30, 5, &mut state, run(now), now, |pager| {
+        step(pager, Msg::Shown(now));
+        assert_eq!(pager.state.nudge, None);
+        let later = quiet(pager, now + NUDGE * 2);
+        assert!(!kinds(&later).contains(&"nudge"), "{:?}", kinds(&later));
     });
 }
 

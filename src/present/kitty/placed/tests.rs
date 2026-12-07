@@ -317,3 +317,9 @@ fn a_row_of_a_frame() {
     ];
     insta::assert_snapshot!(shown(&rows));
 }
+
+#[test]
+fn the_nudge_is_a_save_and_restore_of_the_cursor_as_kittys_is() {
+    let nudge = bytes(|out| Placed::new().nudge(out));
+    assert_eq!(nudge, b"\x1b7\x1b8");
+}

@@ -31,7 +31,7 @@ use crate::session::polls::Polled;
 use crate::session::settings::Checked;
 use crate::session::settings_change;
 use crate::session::sources::{Looked, Watched};
-use crate::session::state::{FRAME, Focus, POLL, State, Told};
+use crate::session::state::{FRAME, Focus, NUDGE, POLL, State, Told};
 use crate::typeset::caps::Carrier;
 use crate::typeset::color::Color;
 use crate::typeset::compare::Comparison;
@@ -352,6 +352,12 @@ fn shown(pager: &mut Pager, now: Instant) -> Vec<Effect> {
     // that shows it again does not move it.
     if std::mem::take(&mut pager.state.anew) {
         pager.state.rest_from(now);
+        // A terminal that lets go of its images on a resize draws the
+        // placements of the frame that sends them again, whole, only
+        // after a write that comes later: a nudge is due after the frame.
+        if pager.run.adapter.loses_on_resize {
+            pager.state.nudge = Some(now + NUDGE);
+        }
     }
     if let Some(id) = pager.state.document_mut().arrive.take() {
         pager.state.arrive(&id, pager.layout);
@@ -443,6 +449,11 @@ impl Pager<'_, '_> {
             let left = rest.saturating_duration_since(self.now);
             wait = wait.min(left.max(Duration::from_millis(1)));
         }
+        // So does the cursor move that is due.
+        if let Some(nudge) = self.state.nudge {
+            let left = nudge.saturating_duration_since(self.now);
+            wait = wait.min(left.max(Duration::from_millis(1)));
+        }
         // An animation that starts, ends or shows another frame is not
         // left waiting for a poll.
         let redraws = self.state.document().animation.redraws();
@@ -509,7 +520,8 @@ fn input(pager: &mut Pager, bytes: &[u8], now: Instant) -> Vec<Effect> {
     // The turn after images were sent again starts with the cursor move
     // that makes kitty show them: a write of its own, a read later.
     let mut nudge = Vec::new();
-    if std::mem::take(&mut pager.state.nudge) {
+    if pager.state.nudge.is_some_and(|due| due <= now) {
+        pager.state.nudge = None;
         nudge.push(Effect::Nudge);
     }
     let (quiet, stamp) = (bytes.is_empty() && keys.is_empty(), view_stamp(pager));
@@ -833,7 +845,7 @@ fn report(pager: &mut Pager, key: Key, effects: &mut Vec<Effect>) -> bool {
             effects.push(Effect::Answered(id, false));
             effects.push(Effect::Resend(id));
             pager.pending.written = true;
-            pager.state.nudge = true;
+            pager.state.nudge = Some(pager.now);
         }
         _ => return false,
     }
