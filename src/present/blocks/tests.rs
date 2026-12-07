@@ -1,8 +1,8 @@
 //! Tests of the block encoder on small synthetic pictures, from the picture
 //! to the cells.
 
-use super::colour::Ink;
-use super::encode::{palette256, truecolour};
+use super::colour::{Ink, Palette16};
+use super::encode::{palette16, palette256, truecolour};
 use super::symbols::{Group, Set, candidates};
 use super::{Cell, Grid, H, Sample, W};
 
@@ -278,4 +278,122 @@ fn the_256_cells_of_stripes_are_the_experiment_s() {
         },
     ];
     assert_eq!(palette256(&Sample::new(2, 2, &px), Set::ALL).cells, want);
+}
+
+/// Tango's 16 colours, GNOME Terminal's, with its foreground and a
+/// background of #1e1e1e: the palette the 16-colour tests draw with.
+fn tango() -> Palette16 {
+    let ansi = [
+        [46, 52, 54],
+        [204, 0, 0],
+        [78, 154, 6],
+        [196, 160, 0],
+        [52, 101, 164],
+        [117, 80, 123],
+        [6, 152, 154],
+        [211, 215, 207],
+        [85, 87, 83],
+        [239, 41, 41],
+        [138, 226, 52],
+        [252, 233, 79],
+        [114, 159, 207],
+        [173, 127, 168],
+        [52, 226, 226],
+        [238, 238, 236],
+    ];
+    Palette16 {
+        ansi,
+        fg: [211, 215, 207],
+        bg: [0x1e, 0x1e, 0x1e],
+    }
+}
+
+#[test]
+fn a_flat_light_grey_in_sixteen_colours_is_white() {
+    let px = picture(1, 1, |_, _| [240, 240, 240]);
+    let c = palette16(&Sample::new(1, 1, &px), Set::ALL, &tango()).cells[0];
+    assert_eq!((c.fg, c.bg), (Ink::Index(15), Ink::Index(15)), "cell {c:?}");
+}
+
+#[test]
+fn the_sixteen_colour_set_restricts_the_characters() {
+    let px = picture(3, 2, |x, y| {
+        [(x * 40) as u8, (y * 60) as u8, ((x + y) * 9) as u8]
+    });
+    let g = palette16(&Sample::new(3, 2, &px), Set::of(&[Group::Half]), &tango());
+    for c in &g.cells {
+        assert!(matches!(c.ch, ' ' | '▀' | '▄'), "{c:?} is not a half block");
+    }
+}
+
+#[test]
+fn the_sixteen_colour_cells_are_the_experiment_s() {
+    let px = picture(3, 2, p1);
+    let want = [
+        Cell {
+            ch: '𜵂',
+            fg: Ink::Index(2),
+            bg: Ink::Index(3),
+        },
+        Cell {
+            ch: '🭅',
+            fg: Ink::Index(12),
+            bg: Ink::Index(7),
+        },
+        Cell {
+            ch: '𜴪',
+            fg: Ink::Index(7),
+            bg: Ink::Index(8),
+        },
+        Cell {
+            ch: '𜴩',
+            fg: Ink::Index(5),
+            bg: Ink::Index(3),
+        },
+        Cell {
+            ch: '🭋',
+            fg: Ink::Index(7),
+            bg: Ink::Index(12),
+        },
+        Cell {
+            ch: '𜴛',
+            fg: Ink::Index(7),
+            bg: Ink::Index(8),
+        },
+    ];
+    assert_eq!(
+        palette16(&Sample::new(3, 2, &px), Set::ALL, &tango()).cells,
+        want
+    );
+}
+
+#[test]
+fn the_sixteen_colour_cells_of_stripes_are_the_experiment_s() {
+    let px = picture(2, 2, p2);
+    let want = [
+        Cell {
+            ch: '🭄',
+            fg: Ink::Index(4),
+            bg: Ink::Index(1),
+        },
+        Cell {
+            ch: '▚',
+            fg: Ink::Index(4),
+            bg: Ink::Index(1),
+        },
+        Cell {
+            ch: '◢',
+            fg: Ink::Index(4),
+            bg: Ink::Index(1),
+        },
+        Cell {
+            ch: '◢',
+            fg: Ink::Index(1),
+            bg: Ink::Index(4),
+        },
+    ];
+    assert_eq!(
+        palette16(&Sample::new(2, 2, &px), Set::ALL, &tango()).cells,
+        want
+    );
 }

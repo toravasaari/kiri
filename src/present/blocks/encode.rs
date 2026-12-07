@@ -1,7 +1,9 @@
 //! The truecolour encoder: per cell, the character and the two colours nearest its pixels, and the same cells with their colours mapped to the 256 palette.
 
-use super::colour::{Ink, Rgb, clamp8, dist2, index256};
+use super::colour::{Ink, Palette16, Rgb, clamp8, dist2, index256};
+use super::quant::{self, Mix};
 use super::symbols::{Mask, N, Set, Symbol, candidates};
+use super::tone;
 use super::{Cell, Grid, H, Sample, W};
 
 /// A pixel as three floats, sRGB.
@@ -135,4 +137,18 @@ fn pick(palette: &[(Ink, Px)], v: Px) -> Ink {
         }
     }
     best.1
+}
+
+/// The 16-colour cells: the picture toned for the palette (its light end
+/// lifted, its faint colours made stronger), then the mix encoder with the
+/// preset's knobs (chroma 8, pure 10, mix 1).
+pub fn palette16(sample: &Sample, set: Set, palette: &Palette16) -> Grid {
+    let toned = tone::apply(sample, palette);
+    let toned = Sample::new(sample.cols, sample.rows, &toned);
+    let knobs = Mix {
+        mix: 1.0,
+        chroma: 8.0,
+        pure: 10.0,
+    };
+    quant::encode(&toned, set, palette, knobs)
 }

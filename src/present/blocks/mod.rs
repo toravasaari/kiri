@@ -8,7 +8,9 @@
 
 pub mod colour;
 pub mod encode;
+pub mod quant;
 pub mod symbols;
+pub mod tone;
 
 #[cfg(test)]
 mod tests;
