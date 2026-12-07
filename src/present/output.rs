@@ -164,19 +164,25 @@ pub(crate) fn write_through(
     // the start of a line, with no cell on its left to take its position
     // from.
     writer.whole_placeholders(true);
-    let scrolls = writer.facts().scrolls_on_last_row;
+    let moved = writer.facts().rows_moved_by_picture;
     let mut placed = *next;
     for line in lines {
         // A picture that scrolls the screen when it is drawn on its last
         // row, as a sixel does, leaves the saved cursor of the row's cells
         // on the row below it, and a blank row. A newline and a step up
         // first scroll the screen if the cursor is on its last row, and
-        // leave it on its row if not.
-        let room =
-            scrolls && (line.image.is_some() || line.spans.iter().any(|s| s.embed.is_some()));
+        // leave it on its row if not. The newlines come first, then the
+        // step ups, one of each per row of room the picture moves.
+        let room = match line.image.is_some() || line.spans.iter().any(|s| s.embed.is_some()) {
+            true => moved,
+            false => 0,
+        };
         for row in 0..writer.rows(line) {
-            if room {
-                out.write_all(b"\n\x1bM")?;
+            for _ in 0..room {
+                out.write_all(b"\n")?;
+            }
+            for _ in 0..room {
+                out.write_all(b"\x1bM")?;
             }
             // What the terminal keeps comes right before the row's cells.
             let (mut sends, mut cells) = (Vec::new(), Vec::new());

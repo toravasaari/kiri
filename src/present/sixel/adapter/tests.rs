@@ -88,7 +88,7 @@ fn sixel_holds_nothing_draws_pixels_and_has_sixel_s_three_ways() {
     assert_eq!(facts.signal, FrameSignal::CursorQuery);
     assert_eq!(facts.max_pixels_across, Some(1000));
     assert_eq!(facts.drawing, Drawing::Pixels);
-    assert!(facts.scrolls_on_last_row && facts.draws_by_row && facts.redraws_on_focus);
+    assert!(facts.rows_moved_by_picture == 1 && facts.draws_by_row && facts.redraws_on_focus);
 }
 
 #[test]

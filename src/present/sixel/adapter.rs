@@ -219,7 +219,7 @@ impl Adapter for Sixel {
             max_cells: None,
             max_pixels_across: Some(u32::from(self.max_width)),
             drawing: Drawing::Pixels,
-            scrolls_on_last_row: true,
+            rows_moved_by_picture: 1,
             draws_by_row: true,
             redraws_on_focus: true,
             stores_at_most: None,
