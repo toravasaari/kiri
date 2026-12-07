@@ -1326,3 +1326,13 @@ fn a_zoom_in_the_setting_is_where_z_starts_from() {
         assert!(screens.last().unwrap().text().contains("zoom: 125 %"));
     });
 }
+
+#[test]
+fn z_zooms_reading_mode_on_kitty_and_sixel() {
+    on_both(|| {
+        let terminal = ran(&numbers(3), screen(), &[b"M", b"z"]);
+        let last = terminal.seen().last().unwrap().text();
+        assert!(last.contains("zoom:"), "{last:?}");
+        assert!(!last.contains("needs a terminal"), "{last:?}");
+    });
+}

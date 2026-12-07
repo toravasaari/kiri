@@ -525,3 +525,18 @@ fn other_terminals_page_as_before_whether_or_not_keys_can_be_read() {
         }
     }
 }
+
+#[test]
+fn reading_mode_is_shown_where_the_terminal_draws_fine_pictures() {
+    // Kitty and sixel draw the pictures reading mode is made of; without
+    // images it is not shown, and says why when it was asked for.
+    for caps in [Capabilities::kitty(80), Capabilities::sixel(80)] {
+        assert!(reading(true, &caps));
+        assert!(!reading(false, &caps));
+        assert!(reading_warning(true, &caps).is_none());
+    }
+    let ansi = Capabilities::ansi(80);
+    assert!(!reading(true, &ansi));
+    assert!(reading_warning(true, &ansi).is_some());
+    assert!(reading_warning(false, &ansi).is_none());
+}
