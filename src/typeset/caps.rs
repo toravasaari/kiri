@@ -206,13 +206,14 @@ pub struct Capabilities {
     /// itself, from the versions kiri shows images in; Ghostty shows the
     /// first frame, so kiri sends it the frames one after the other, behind
     /// tmux too; on sixel it redraws each frame too, except behind a carrier
-    /// that wraps graphics. The one home of the answer, which layout, loads
-    /// and the encoder all read: `term::detect::profile` sets it from the
-    /// table of facts, and to `None` where no image is drawn; `with_probe`
-    /// sets it to `None` too where images are placed, which plays no
-    /// animation. Capabilities built by hand must keep to that too:
-    /// `playback` is `None` where no image is drawn or where images are
-    /// placed, as `profile` and `with_probe` make it.
+    /// that wraps graphics; where images are placed row by row, as zellij,
+    /// kiri redraws each frame too, as that terminal plays nothing. The one
+    /// home of the answer, which layout, loads and the encoder all read:
+    /// `term::detect::playback`, which `profile` reaches, sets it from the
+    /// table of facts and the placed case, and `profile` to `None` where
+    /// no image is drawn. Capabilities built by hand must keep to that
+    /// too: `playback` is `None` where no image is drawn, and `Redraw`
+    /// where images are placed, as `profile` makes it.
     pub playback: Playback,
     /// Underline styles other than single (SGR `4:x`), which kitty
     /// introduced; without them every underline is single. Only the probe

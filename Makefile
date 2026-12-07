@@ -87,6 +87,7 @@ NEXTEST = python3 scripts/slow-tests.py
 # container) in two runs in a row goes on this list by itself, first in it,
 # through $(NEXTEST); commit the change.
 SLOW_TESTS = \
+	typeset::measured::tables::props::a_long_csv_is_measured_as_it_is_laid_out \
 	typeset::reading::engine::tests::a_page_of_more_than_65_535_rows_is_not_cut_off \
 	typeset::measured::a_reader_who_reads_on_meets_the_colours_of_the_whole_layout_and_no_line_moves \
 	cli_pager::the_diagram_program_is_wired_in_for_real \

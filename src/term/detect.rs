@@ -443,14 +443,10 @@ fn with_probe(mut caps: Capabilities, probe: &answers::Probe, carrier: &Carrier)
     };
     caps.playback = playback(&caps.graphics, probe.terminal.as_deref(), carrier);
     caps.scroll = scrolls(probe.terminal.as_deref(), &caps.graphics);
-    // The first frame only, set here and not left to the table of facts,
-    // which would say `Terminal` of a terminal that is not named as one
-    // that shows the first frame (zellij answers no animation command).
     // A terminal scroll would move the placements with the text, and a
     // piece placed again under the id its cell gave it would meet another
-    // there: nothing scrolls.
+    // there: nothing scrolls where images are placed.
     if caps.places_images() {
-        caps.playback = Playback::None;
         caps.scroll = false;
     }
     caps.dark_background = probe.dark_background;
@@ -516,8 +512,10 @@ fn behind_carrier(
 /// a redrawn frame's bracket, as the table of facts (`typeset::facts`) and
 /// the presenter say. A sixel terminal gets each frame from kiri, drawn
 /// again as a still is, unless a carrier that wraps graphics is between:
-/// tmux drops output over about 8 bytes a cell, and a frame is far more. No
-/// graphics, no playback.
+/// tmux drops output over about 8 bytes a cell, and a frame is far more.
+/// Where images are placed row by row, as zellij, the terminal answers no
+/// animation command, so kiri gets each frame too, whatever the name says.
+/// No graphics, no playback.
 fn playback(graphics: &Graphics, terminal: Option<&str>, carrier: &Carrier) -> Playback {
     match graphics {
         Graphics::None => return Playback::None,
@@ -527,6 +525,10 @@ fn playback(graphics: &Graphics, terminal: Option<&str>, carrier: &Carrier) -> P
                 true => Playback::None,
             };
         }
+        Graphics::Kitty(KittyGraphics {
+            showing: Showing::Placed,
+            ..
+        }) => return Playback::Redraw,
         Graphics::Kitty(_) => {}
     }
     match facts::holds(Fact::FirstFrameOnly, terminal) {

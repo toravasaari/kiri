@@ -905,8 +905,10 @@ A fact about tmux alone is matched by tmux's name, and `tmux 3.8a` counts as
 `playback()` decides who plays an animated image. Where no image is drawn it
 is `None`. A sixel terminal gets each frame from kiri (`Playback::Redraw`)
 unless a carrier wraps graphics, as tmux does, and then none. A kitty
-terminal plays its own (`Playback::Terminal`). A terminal that shows only the
-first frame, which the table names as Ghostty, gets each frame from kiri
+terminal plays its own (`Playback::Terminal`), unless its images are placed
+row by row (zellij, which answers no animation command): then kiri draws each
+frame (`Playback::Redraw`). A terminal that shows only the first frame, which
+the table names as Ghostty, gets each frame from kiri
 (`Playback::Redraw`), behind tmux too: a frame that redraws a picture's
 cells is also bracketed through tmux's passthrough, unless the table says
 the carrier buffers the update itself (`BuffersSynchronizedOutput`, which
@@ -997,9 +999,10 @@ zellij is the first terminal measured to take it. The image is then a pixel
 overlay: the cells under it are written blank, so the terminal's own selection
 and search see no text there, and the links of the row stay over those cells.
 The terminal never scrolls the screen on this way (`Capabilities::scroll` is
-false, and `playback` is `None`, so the first frame of an animation shows): a
-terminal scroll would move the placements with the text, and a piece placed
-again under the number its cell gave it would meet another one.
+false): a terminal scroll would move the placements with the text, and a piece
+placed again under the number its cell gave it would meet another one. It
+answers no animation command either, so kiri redraws the frames of an animation
+(`playback` is `Redraw`), each as a piece of its rows.
 
 The limits of sixel, XTSMGRAPHICS, are asked in a second round, only when the
 first answer names sixel in this way or `--mode sixel` forces sixel: kitty and

@@ -74,7 +74,8 @@ help with `?`: a picture behind it is dimmed, and one it covers is cut
 around it. Split or resize the pane: the pictures come back by themselves
 a moment after. `kiri -P` leaves its images in zellij's scrollback, each in
 its place. Printed images may go when the pane is resized; that is not
-measured yet. An animation shows its first frame only.
+measured yet. An animation plays there too: kiri draws each frame, as in
+Ghostty.
 
 ## Animations
 

@@ -72,9 +72,10 @@ impl Adapter for Placed {
         Facts {
             model: Model::Held,
             frame_gap: None,
-            // It checks nothing, so a frame is known to be drawn by the
-            // answer to a query for the cursor, which the terminal gives
-            // after what came before it.
+            // It checks nothing, so a frame would be known to be drawn by
+            // the answer to a query for the cursor. Its rows are never a
+            // frame's traffic, as the images are held, so nothing asks:
+            // an animation kiri draws keeps its timer, as on Ghostty.
             signal: FrameSignal::CursorQuery,
             // The same limit as kitty's, so that the layout is the same.
             max_cells: Some(graphics::MAX_CELLS),
