@@ -73,6 +73,7 @@ fn kitty_holds_images_answers_checks_and_has_a_placeholder_for_each_cell() {
     // under them; nothing of sixel's ways is kitty's.
     assert_eq!(facts.drawing, Drawing::Characters);
     assert!(facts.rows_moved_by_picture == 0 && !facts.draws_by_row && !facts.redraws_on_focus);
+    assert!(!facts.erase_keeps_pictures);
 }
 
 #[test]

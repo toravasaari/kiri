@@ -118,6 +118,7 @@ fn it_holds_images_draws_pixels_over_blank_cells_and_does_not_scroll() {
     assert_eq!(facts.max_cells, Some(graphics::MAX_CELLS));
     assert_eq!(facts.drawing, Drawing::Pixels);
     assert!(facts.rows_moved_by_picture == 0 && !facts.draws_by_row && !facts.redraws_on_focus);
+    assert!(!facts.erase_keeps_pictures);
 }
 
 #[test]

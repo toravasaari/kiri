@@ -85,6 +85,7 @@ impl Adapter for Placed {
             redraws_on_focus: false,
             stores_at_most: Some(STORES),
             loses_on_resize: true,
+            erase_keeps_pictures: false,
         }
     }
 

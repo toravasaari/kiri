@@ -150,6 +150,76 @@ fn erase_line_erases_the_row_in_the_page_background() {
     assert_eq!(erased_row(Page::default()), "\x1b[2K");
 }
 
+/// A sixel terminal whose erase keeps the pixels under erased cells, as
+/// zellij's does.
+fn sixel_keeping_pictures(width: u16) -> Capabilities {
+    let mut caps = Capabilities::sixel(width);
+    if let Graphics::Sixel(limits) = &mut caps.graphics {
+        limits.erase_keeps_pictures = true;
+    }
+    caps
+}
+
+fn erased_on(caps: &Capabilities, page: Page, count: usize) -> String {
+    let images = Images::new();
+    let mut encoder = Encoder::with(Sending::default(), caps);
+    let writer = Writer::new(&images, caps, page, &mut encoder);
+    let mut out = Vec::new();
+    writer.erase_chars(count, &mut out).unwrap();
+    String::from_utf8(out).unwrap()
+}
+
+fn erased_row_on(caps: &Capabilities, page: Page) -> String {
+    let images = Images::new();
+    let mut encoder = Encoder::with(Sending::default(), caps);
+    let writer = Writer::new(&images, caps, page, &mut encoder);
+    let mut out = Vec::new();
+    writer.erase_line(&mut out).unwrap();
+    String::from_utf8(out).unwrap()
+}
+
+#[test]
+fn where_erased_cells_keep_pictures_erase_writes_spaces_and_restores_the_cursor() {
+    let page = Page {
+        background: Some(Color::Rgb(1, 2, 3)),
+        foreground: None,
+    };
+    let caps = sixel_keeping_pictures(40);
+    assert_eq!(
+        erased_on(&caps, page, 5),
+        "\x1b7\x1b[0;48;2;1;2;3m     \x1b[0m\x1b8"
+    );
+    assert_eq!(erased_on(&caps, Page::default(), 3), "\x1b7   \x1b8");
+    assert_eq!(erased_on(&caps, Page::default(), 0), "");
+}
+
+#[test]
+fn where_erased_cells_keep_pictures_erase_line_writes_the_row_in_spaces() {
+    let page = Page {
+        background: Some(Color::Rgb(1, 2, 3)),
+        foreground: None,
+    };
+    let caps = sixel_keeping_pictures(40);
+    // The row's last column is written last: the cursor then waits there
+    // to wrap, and the restore after it puts the cursor back where it was.
+    let spaces = " ".repeat(40);
+    assert_eq!(
+        erased_row_on(&caps, page),
+        format!("\x1b7\r\x1b[0;48;2;1;2;3m{spaces}\x1b[0m\x1b8")
+    );
+    assert_eq!(
+        erased_row_on(&caps, Page::default()),
+        format!("\x1b7\r{spaces}\x1b8")
+    );
+}
+
+#[test]
+fn without_the_erase_fact_erase_keeps_the_erase_sequences() {
+    let caps = Capabilities::sixel(40);
+    assert_eq!(erased_on(&caps, Page::default(), 4), "\x1b[4X");
+    assert_eq!(erased_row_on(&caps, Page::default()), "\x1b[2K");
+}
+
 #[test]
 fn the_canvas_is_the_page_background_shown_and_the_cell_size() {
     let page = Page {

@@ -57,6 +57,8 @@ pub struct Sixel {
     max_width: u16,
     /// The colour registers a sixel may use.
     registers: u16,
+    /// Whether erasing cells leaves the pixels of a sixel under them.
+    erase_keeps_pictures: bool,
     slices: Lru<SliceKey, Vec<Tile>>,
     /// What the slices may take, in bytes.
     slices_budget: usize,
@@ -83,6 +85,7 @@ impl Sixel {
         Self {
             max_width: limits.max_width,
             registers: limits.registers,
+            erase_keeps_pictures: limits.erase_keeps_pictures,
             slices: Lru::new(budget),
             slices_budget: budget,
             prepared: Lru::new(PREPARED),
@@ -224,6 +227,7 @@ impl Adapter for Sixel {
             redraws_on_focus: true,
             stores_at_most: None,
             loses_on_resize: false,
+            erase_keeps_pictures: self.erase_keeps_pictures,
         }
     }
 

@@ -1156,9 +1156,15 @@ impl Writer<'_> {
     /// Erases `count` cells from the cursor on, in the page's background,
     /// leaving the cursor where it is and the terminal's default style. A
     /// scaled character among them goes whole, both rows. Nothing for 0.
+    /// Where an erase keeps the pictures under the cells, as zellij's does,
+    /// the cells are written over with spaces instead; the cursor is saved
+    /// and restored around them, as it need not be moved back.
     pub fn erase_chars(&self, count: usize, out: &mut impl Write) -> io::Result<()> {
         if count == 0 {
             return Ok(());
+        }
+        if self.facts().erase_keeps_pictures {
+            return self.blank(b"", count, out);
         }
         let fill = self.fill();
         transition(&Style::default(), &fill, self.caps, out)?;
@@ -1179,12 +1185,32 @@ impl Writer<'_> {
     }
 
     /// Erases the row the cursor is on in the page's background, leaving
-    /// the cursor where it is and the terminal's default style.
+    /// the cursor where it is and the terminal's default style. Where an
+    /// erase keeps the pictures under the cells, the whole row of the window
+    /// is written over with spaces from its first column, and the cursor is
+    /// restored after them.
     pub fn erase_line(&self, out: &mut impl Write) -> io::Result<()> {
+        if self.facts().erase_keeps_pictures {
+            return self.blank(b"\r", usize::from(self.caps.width), out);
+        }
         let fill = self.fill();
         transition(&Style::default(), &fill, self.caps, out)?;
         out.write_all(b"\x1b[2K")?;
         transition(&fill, &Style::default(), self.caps, out)
+    }
+
+    /// Writes `count` spaces in the page's background after `start`, between
+    /// a saved cursor and its restore, which leaves the terminal's default
+    /// style as it was at entry. For a terminal whose erase keeps the
+    /// pictures under the cells.
+    fn blank(&self, start: &[u8], count: usize, out: &mut impl Write) -> io::Result<()> {
+        let fill = self.fill();
+        out.write_all(b"\x1b7")?;
+        out.write_all(start)?;
+        transition(&Style::default(), &fill, self.caps, out)?;
+        write!(out, "{}", " ".repeat(count))?;
+        transition(&fill, &Style::default(), self.caps, out)?;
+        out.write_all(b"\x1b8")
     }
 
     /// Writes `spans` in their own styles, without the page's colours, and

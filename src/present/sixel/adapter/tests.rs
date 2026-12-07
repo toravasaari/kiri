@@ -81,6 +81,14 @@ fn written(sixel: &mut Sixel, at: u16, background: Option<Rgb>, asked: &Cell<usi
 }
 
 #[test]
+fn sixel_reports_the_erase_fact_of_its_limits() {
+    let mut limits = SixelGraphics::unknown(Some("Zellij(4601)".into()));
+    limits.erase_keeps_pictures = true;
+    assert!(Sixel::new(&limits, false).facts().erase_keeps_pictures);
+    assert!(!xterm().facts().erase_keeps_pictures);
+}
+
+#[test]
 fn sixel_holds_nothing_draws_pixels_and_has_sixel_s_three_ways() {
     let mut sixel = xterm();
     let facts = sixel.facts();

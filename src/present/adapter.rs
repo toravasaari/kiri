@@ -304,6 +304,11 @@ pub struct Facts {
     /// forgets what it sent, and the frame drawn whole after the resize
     /// sends the images again.
     pub loses_on_resize: bool,
+    /// Whether erasing cells leaves the pictures under them, as zellij
+    /// keeps a sixel's pixels when ECH or an erase line clears its cells.
+    /// Where it does, the writer erases with spaces instead, which take
+    /// the pixels away. False where the terminal's erase clears them.
+    pub erase_keeps_pictures: bool,
 }
 
 /// What an adapter writes in the cells of a row, which tells the writer
