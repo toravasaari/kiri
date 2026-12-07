@@ -243,6 +243,25 @@ fn a_row_that_reaches_the_window_edge_is_blanked_where_erases_keep_pictures() {
 }
 
 #[test]
+fn no_link_is_open_while_the_spaces_of_a_row_are_written() {
+    let page = Page {
+        background: Some(Color::Rgb(1, 2, 3)),
+        foreground: None,
+    };
+    let linked = Style {
+        link: Some(Rc::from("https://example.org/")),
+        ..Style::default()
+    };
+    let line = Line::new(vec![Span::new("ab", linked)]);
+    let images = Images::new();
+    let caps = sixel_keeping_pictures(40);
+    let out = String::from_utf8_lossy(&row_of(&line, &images, &caps, page)).into_owned();
+    let close = out.find("\x1b]8;;\x1b\\").expect("link closes");
+    let save = out.find("\x1b7").expect("spaces are written");
+    assert!(close < save, "{out:?}");
+}
+
+#[test]
 fn the_canvas_is_the_page_background_shown_and_the_cell_size() {
     let page = Page {
         background: Some(Color::Rgb(1, 2, 3)),
