@@ -370,6 +370,9 @@ impl Capabilities {
     /// placement lands at kitty's cursor rather than tmux's. Where it is
     /// false the lines carry no band, and the status line tells the
     /// progress.
+    ///
+    /// This is the one fact for placing, and it lies in the layout half
+    /// because layout reads it; the adapter's `Facts` carry no copy.
     pub fn places_bands(&self) -> bool {
         self.draws_images()
             && matches!(&self.graphics, Graphics::Kitty(_))

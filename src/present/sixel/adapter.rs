@@ -218,7 +218,6 @@ impl Adapter for Sixel {
             signal: FrameSignal::CursorQuery,
             max_cells: None,
             max_pixels_across: Some(u32::from(self.max_width)),
-            places: false,
             drawing: Drawing::Pixels,
             scrolls_on_last_row: true,
             draws_by_row: true,

@@ -68,7 +68,6 @@ fn kitty_holds_images_answers_checks_places_and_has_a_placeholder_for_each_cell(
     assert_eq!(facts.model, Model::Held);
     assert_eq!(facts.signal, FrameSignal::Answer);
     assert_eq!(facts.max_cells, Some(graphics::DIACRITICS.len() as u16));
-    assert!(facts.places);
     assert!(kitty.holds_images() && kitty.held().is_some());
     // Its placeholders are characters, which tell kitty to draw the image
     // under them; nothing of sixel's ways is kitty's.

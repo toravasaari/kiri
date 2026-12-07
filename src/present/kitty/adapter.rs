@@ -72,7 +72,6 @@ impl Adapter for Kitty {
             signal: FrameSignal::Answer,
             max_cells: Some(graphics::MAX_CELLS),
             max_pixels_across: None,
-            places: true,
             drawing: Drawing::Characters,
             scrolls_on_last_row: false,
             draws_by_row: false,

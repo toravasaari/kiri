@@ -70,7 +70,6 @@ impl Adapter for Blocks {
             signal: FrameSignal::CursorQuery,
             max_cells: None,
             max_pixels_across: None,
-            places: false,
             drawing: Drawing::Characters,
             scrolls_on_last_row: false,
             draws_by_row: false,
@@ -130,7 +129,6 @@ impl Adapter for Stored {
             signal: FrameSignal::Answer,
             max_cells: Some(8),
             max_pixels_across: None,
-            places: true,
             drawing: Drawing::Characters,
             scrolls_on_last_row: false,
             draws_by_row: false,
@@ -213,7 +211,6 @@ struct Bare;
 impl Adapter for Bare {
     fn facts(&self) -> Facts {
         Facts {
-            places: false,
             ..Stored::default().facts()
         }
     }
@@ -715,12 +712,10 @@ fn what_is_placed_is_placed_only_by_an_adapter_that_says_it_can() {
     };
     let mut out = Vec::new();
     let mut stored = Stored::default();
-    assert!(stored.facts().places);
     stored.held().unwrap().place(placing, &mut out).unwrap();
     assert_eq!(stored.log(), [Call::Place(placing)]);
     let mut bare = Bare;
     assert_eq!(bare.holds_images(), bare.held().is_some());
-    assert!(!bare.facts().places);
     let error = bare.held().unwrap().place(placing, &mut out).unwrap_err();
     assert_eq!(error.kind(), io::ErrorKind::Unsupported);
 }

@@ -277,15 +277,6 @@ pub struct Facts {
     /// The widest picture in pixels that a row can carry; `None` for no
     /// limit. Sixel has one.
     pub max_pixels_across: Option<u32>,
-    /// Whether the adapter can place an image at a position, as [`Held::place`]
-    /// does, instead of having cells point at it.
-    ///
-    /// Nothing reads this yet. It is for a carrier that places images itself
-    /// instead of drawing placeholders, such as zellij (roadmap 5.1.5, G2.7).
-    /// Today `Capabilities::places_bands` is what the code reads, and it says
-    /// no behind tmux, while kitty's adapter says `true` there. The two must
-    /// be brought together when a reader of this field is added.
-    pub places: bool,
     /// What the adapter writes in the cells of a row.
     pub drawing: Drawing,
     /// Whether a picture drawn on the last row of the screen scrolls it, as
@@ -668,9 +659,10 @@ pub trait Held: Adapter {
     /// ([`Capabilities::playback`](crate::typeset::caps::Capabilities::playback)).
     fn control(&mut self, image: Identity, play: Play, out: &mut dyn Write) -> io::Result<()>;
 
-    /// Places an image at the cursor, over the text there. An adapter that
-    /// cannot says so in [`Facts::places`], and the default is the error
-    /// that tells it.
+    /// Places an image at the cursor, over the text there. Whether the
+    /// terminal is to place at all is
+    /// [`Capabilities::places_bands`](crate::typeset::caps::Capabilities::places_bands)'s;
+    /// an adapter that cannot has the default, the error that tells it.
     fn place(&mut self, _placing: Placing, _out: &mut dyn Write) -> io::Result<()> {
         Err(cannot_place())
     }
