@@ -1170,10 +1170,12 @@ impl Writer<'_> {
 
     /// Erases `count` cells from the cursor on, in the page's background,
     /// leaving the cursor where it is and the terminal's default style. A
-    /// scaled character among them goes whole, both rows. Nothing for 0.
-    /// Where an erase keeps the pictures under the cells, as zellij's does,
-    /// the cells are written over with spaces instead; the cursor is saved
-    /// and restored around them, as it need not be moved back.
+    /// on the erase path a scaled character among them goes whole, both
+    /// rows. Nothing for 0. Where an erase keeps the pictures under the
+    /// cells, as zellij's does, the cells are written over with spaces
+    /// instead; the cursor is saved and restored around them, as it need not
+    /// be moved back. The spaces path is only taken where no scaled text is
+    /// drawn (zellij), so the rule about scaled characters does not reach it.
     pub fn erase_chars(&self, count: usize, out: &mut impl Write) -> io::Result<()> {
         if count == 0 {
             return Ok(());
