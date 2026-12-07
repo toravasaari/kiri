@@ -675,3 +675,19 @@ fn an_image_on_its_own_is_not_drawn_without_graphics() {
     let image = Source::Raster(quadrants(50, 30));
     assert_eq!(alone(&image, &Capabilities::ansi(WIDTH)), "");
 }
+
+#[test]
+fn where_images_are_placed_a_printed_image_is_sent_and_placed_with_no_placeholder() {
+    let caps = Capabilities {
+        graphics: Graphics::kitty_placed(),
+        playback: Playback::None,
+        scroll: false,
+        cell_pixels: Some((10, 20)),
+        ..Capabilities::kitty(WIDTH)
+    };
+    let inputs = with_images(&caps, one_image("p.png", quadrants(40, 30)));
+    let out = render("![alone](p.png)\n", &inputs);
+    assert!(!out.contains(PLACEHOLDER), "{out:?}");
+    assert_eq!(out.matches("_Ga=t,").count(), 1, "{out:?}");
+    assert!(out.contains("_Ga=p,"), "{out:?}");
+}

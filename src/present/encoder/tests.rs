@@ -1,5 +1,6 @@
 use super::*;
 use crate::present::kitty::graphics;
+use crate::present::kitty::placed::{Placed, STORES};
 use crate::typeset::caps::Effort;
 use crate::typeset::images::ImageKey;
 use crate::typeset::images::Placeholder;
@@ -1162,6 +1163,87 @@ fn holding(parts: u16, frames: usize, caps: &Capabilities) -> (Encoder, Vec<Iden
 /// 36 000 bytes: a part of 20 × 600 pixels, opaque, so three bytes a
 /// pixel as the ledger counts it.
 const PART: usize = 20 * 600 * 3;
+
+/// An encoder on the placed adapter that holds the first `parts` parts of a
+/// page, sent a frame ago, and what it was sent.
+fn holding_placed(parts: u16, caps: &Capabilities) -> (Encoder, Vec<Identity>, Images) {
+    let (_, placements) = parts_of_a_page(parts);
+    let images = images_of(parts);
+    let mut encoder = Encoder::with_adapter(Sending::default(), Chosen::Placed(Placed::new()));
+    let mut out = Vec::new();
+    let ids = (placements.iter())
+        .map(|placement| encoder.id(placement, &images, caps, &mut out).unwrap())
+        .collect();
+    encoder.delete_unused(&mut out).unwrap();
+    (encoder, ids, images)
+}
+
+#[test]
+fn the_budget_stays_under_what_the_terminal_stores() {
+    let placed = || Encoder::with_adapter(Sending::default(), Chosen::Placed(Placed::new()));
+    // From the start, before the pager sets the reader's.
+    assert_eq!(placed().budget(), Some(STORES));
+    let mut encoder = placed();
+    for (asked, budget) in [
+        (Some(500_000_000), STORES),
+        (Some(1_000), 1_000),
+        (None, STORES),
+    ] {
+        encoder.set_budget(asked);
+        assert_eq!(encoder.budget(), Some(budget), "{asked:?}");
+    }
+    // kitty makes room itself: the reader's budget, or none.
+    let mut kitty = Encoder::with(Sending::default(), &caps());
+    assert_eq!(kitty.budget(), None);
+    kitty.set_budget(Some(500_000_000));
+    assert_eq!(kitty.budget(), Some(500_000_000));
+}
+
+#[test]
+fn on_the_placed_adapter_an_image_no_line_places_goes_with_its_data() {
+    let caps = caps();
+    let (mut encoder, ids, _) = holding_placed(2, &caps);
+    encoder.keep(&[], &caps);
+    let mut out = Vec::new();
+    encoder.delete_unused(&mut out).unwrap();
+    // Each with its data, in whatever order.
+    assert_eq!(out.len(), deletes(&ids).len());
+    for id in &ids {
+        let delete = deletes(&[*id]);
+        assert!(out.windows(delete.len()).any(|at| at == delete), "{out:?}");
+    }
+    assert!(
+        String::from_utf8_lossy(&out).contains("a=d,d=I,"),
+        "{out:?}"
+    );
+    assert_eq!(encoder.image_bytes(), 0);
+}
+
+#[test]
+fn on_the_placed_adapter_past_the_budget_the_parts_far_from_the_view_go_with_their_data() {
+    let caps = caps();
+    let (mut encoder, ids, images) = holding_placed(3, &caps);
+    let (lines, placements) = parts_of_a_page(3);
+    encoder.set_budget(Some(2 * PART));
+    let area = Near {
+        lines: &lines[..60],
+        visible: 0..30,
+        drawn: &lines[..30],
+    };
+    encoder.near(&[area], &images);
+    let mut out = Vec::new();
+    encoder.delete_unused(&mut out).unwrap();
+    assert_eq!(out, deletes(&ids[2..]));
+    assert_eq!(encoder.image_bytes(), 2 * PART);
+    // Asked for again, it is sent under the id it had, without a placement.
+    out.clear();
+    let again = encoder.id(&placements[2], &images, &caps, &mut out);
+    assert_eq!(again.unwrap(), ids[2]);
+    assert!(
+        String::from_utf8_lossy(&out).starts_with("\x1b_Ga=t,"),
+        "{out:?}"
+    );
+}
 
 #[test]
 fn with_no_budget_nothing_is_let_go() {
@@ -2379,7 +2461,7 @@ mod parts_on_screen {
             .unwrap();
         let before = match &encoder.adapter {
             Chosen::Sixel(sixel) => sixel.encoded_pictures(),
-            Chosen::Kitty(_) => panic!("not sixel"),
+            Chosen::Kitty(_) | Chosen::Placed(_) => panic!("not sixel"),
         };
         let picture = page.pictures()[1].key.clone();
         let jobs = encoder.frame_jobs(&picture, &page.images, caps);
@@ -2421,7 +2503,7 @@ mod parts_on_screen {
         }
         let after = match &encoder.adapter {
             Chosen::Sixel(sixel) => sixel.encoded_pictures(),
-            Chosen::Kitty(_) => panic!("not sixel"),
+            Chosen::Kitty(_) | Chosen::Placed(_) => panic!("not sixel"),
         };
         assert_eq!(
             after, before,

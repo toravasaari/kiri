@@ -14,7 +14,7 @@ use kiri::present::tmux::Pane;
 use kiri::term::{Detection, WindowSize};
 use kiri::typeset::caps::PanePlace;
 use kiri::typeset::caps::{
-    Capabilities, Carrier, Graphics, KittyGraphics, Playback, SixelGraphics,
+    Capabilities, Carrier, Graphics, KittyGraphics, Playback, Showing, SixelGraphics,
 };
 use kiri::typeset::theme::Theme;
 
@@ -949,6 +949,7 @@ fn graphics_of(terminal: &str) -> Graphics {
     Graphics::Kitty(KittyGraphics {
         max_image_cells: 297,
         terminal: Some(terminal.into()),
+        showing: Showing::Placeholders,
     })
 }
 
@@ -1224,6 +1225,7 @@ fn the_report_names_the_adapter_that_sends_the_images() {
     let no_cells = report_with_graphics(Graphics::Kitty(KittyGraphics {
         max_image_cells: 0,
         terminal: None,
+        showing: Showing::Placeholders,
     }));
     assert!(
         no_cells.contains("| Adapter | none: images show their alt text |"),

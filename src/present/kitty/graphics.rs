@@ -1,13 +1,15 @@
 //! kitty's graphics protocol: sending images and showing them with Unicode
-//! placeholders.
+//! placeholders, or placed one row at a time.
 //!
 //! An image is sent once and then drawn as rows of placeholder characters,
 //! which the terminal replaces with the image. The placeholders are ordinary
 //! text, so the image scrolls with the document and survives in the
-//! scrollback. This module only encodes: it takes pixels already scaled to
-//! their final size and the cells they cover, and knows nothing about
-//! layout, so the renderer can use another encoder for terminals without
-//! this protocol.
+//! scrollback. A terminal that draws no placeholders, as zellij, is sent the
+//! image without a placement, and each row of it is placed over its blank
+//! cells and deleted by its number. This module only encodes: it takes
+//! pixels already scaled to their final size and the cells they cover, and
+//! knows nothing about layout, so the renderer can use another encoder for
+//! terminals without this protocol.
 //!
 //! <https://sw.kovidgoyal.net/kitty/graphics-protocol/>
 
@@ -20,7 +22,7 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use flate2::write::ZlibEncoder;
 
-use crate::present::adapter::{Cells, Identity, Play};
+use crate::present::adapter::{Cells, Crop, Identity, Play};
 use crate::typeset::caps::{self, Effort};
 
 /// The start of every sequence of the protocol, an APC with `G`: `ESC _ G`.
@@ -166,13 +168,38 @@ pub fn transmit_only(
     pixels: &Pixels,
     effort: Effort,
 ) -> io::Result<()> {
+    store(out, id, pixels, false, effort)
+}
+
+/// Sends `pixels` as image `id`, compressed, without placing it: as RGB
+/// when `rgb`.
+fn store(
+    out: &mut impl Write,
+    id: Identity,
+    pixels: &Pixels,
+    rgb: bool,
+    effort: Effort,
+) -> io::Result<()> {
     let keys = format!(
-        "a=t,q=2,f=32,o=z,i={},s={},v={}",
+        "a=t,q=2,f={},o=z,i={},s={},v={}",
+        if rgb { 24 } else { 32 },
         id.value(),
         pixels.width,
         pixels.height
     );
-    write_chunks(out, &keys, &compressed(pixels, false, effort)?)
+    write_chunks(out, &keys, &compressed(pixels, rgb, effort)?)
+}
+
+/// Sends `pixels` as image `id`, compressed, without placing it, as RGB
+/// when it is opaque, as [`transmit`] does: for a terminal that places its
+/// images itself, which a [`place_row`] then shows a part of.
+pub fn transmit_unplaced(
+    out: &mut impl Write,
+    id: Identity,
+    pixels: &Pixels,
+    effort: Effort,
+) -> io::Result<()> {
+    store(out, id, pixels, is_opaque(pixels), effort)
 }
 
 /// Adds `pixels` to image `id` as its next frame, shown for `gap` before
@@ -232,6 +259,26 @@ pub fn place(out: &mut impl Write, id: Identity, down: u16) -> io::Result<()> {
     write!(
         out,
         "{START}a=p,q=2,i={},C=1,Y={down},z=1\x1b\\",
+        id.value()
+    )
+}
+
+/// [`place`] as placement `number` of the image, for a terminal that keeps a
+/// placement apart by its image and number: placing the same pair again
+/// somewhere else leaves a stuck copy in zellij. `number` is not 0, which
+/// means none.
+pub fn place_numbered(
+    out: &mut impl Write,
+    id: Identity,
+    number: u32,
+    down: u16,
+) -> io::Result<()> {
+    if number == 0 {
+        return Err(invalid("a numbered placement has a number"));
+    }
+    write!(
+        out,
+        "{START}a=p,q=2,i={},p={number},C=1,Y={down},z=1\x1b\\",
         id.value()
     )
 }
@@ -337,6 +384,50 @@ pub fn delete_shade(out: &mut impl Write) -> io::Result<()> {
 /// which the pager dims itself where it draws it.
 pub const SHADE_Z: i32 = -1;
 
+/// Where a piece placed by [`place_row`] lies in depth: under the shade,
+/// so that a panel dims the pictures around it, and under the text but over
+/// the cells' backgrounds, so that a bar written over the piece's row has
+/// to be cut out of the piece.
+pub const PIECE_Z: i32 = -2;
+
+/// The shade dims the pieces only from above them.
+const _: () = assert!(PIECE_Z < SHADE_Z);
+
+/// Places what `crop` shows at the cursor, over its cells of one row, as
+/// placement `number` of its image, under the text at [`PIECE_Z`], without
+/// moving the cursor. Placing the same number again with another crop
+/// leaves a stuck copy in zellij that no delete takes away, so a number is
+/// placed again only after [`delete_placement`].
+pub fn place_row(out: &mut impl Write, crop: &Crop, number: u32) -> io::Result<()> {
+    // kitty takes 0 for no number, and a width or height of 0 for the rest
+    // of the image.
+    if number == 0 || crop.width == 0 || crop.height == 0 || crop.columns == 0 {
+        return Err(invalid("a placed row shows some pixels under a number"));
+    }
+    let Crop {
+        x,
+        y,
+        width,
+        height,
+        columns,
+        ..
+    } = *crop;
+    write!(
+        out,
+        "{START}a=p,i={},p={number},x={x},y={y},w={width},h={height},c={columns},r=1,C=1,z={PIECE_Z},q=2\x1b\\",
+        crop.image.value()
+    )
+}
+
+/// Deletes placement `number` of image `id`, and leaves the image and its
+/// other placements.
+pub fn delete_placement(out: &mut impl Write, id: Identity, number: u32) -> io::Result<()> {
+    if number == 0 {
+        return Err(invalid("a placement is deleted by its number"));
+    }
+    write!(out, "{START}a=d,d=i,i={},p={number},q=2\x1b\\", id.value())
+}
+
 /// The placement id of the virtual placements [`check`] makes.
 const CHECK: u32 = 0x4B49_5249;
 
@@ -351,7 +442,7 @@ pub fn check(out: &mut impl Write, id: Identity, cells: Cells) -> io::Result<()>
         "{START}a=p,U=1,i={},p={CHECK},c={columns},r={rows}\x1b\\",
         id.value()
     )?;
-    write!(out, "{START}a=d,d=i,i={},p={CHECK},q=2\x1b\\", id.value())
+    delete_placement(out, id, CHECK)
 }
 
 /// What `answer`, one APC sequence from the terminal, says about an

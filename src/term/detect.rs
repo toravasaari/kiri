@@ -22,7 +22,7 @@ use crate::present::kitty::adapter::Kitty;
 use crate::present::kitty::query;
 use crate::present::tmux::Pane;
 use crate::typeset::caps::{
-    Capabilities, Carrier, Effort, Graphics, KittyGraphics, Playback, SixelGraphics,
+    Capabilities, Carrier, Effort, Graphics, KittyGraphics, Playback, Showing, SixelGraphics,
 };
 use crate::typeset::facts::{self, Fact};
 
@@ -341,6 +341,9 @@ pub(crate) fn profile(
         // Something unique to this run, where other programs share the
         // terminal's images: every pane of a kitty window does under tmux.
         image_run: pane.map(|_| tmux::run_id()),
+        // Print mode's pieces are never deleted: no two runs may place
+        // one image under the same number.
+        print_start: tmux::run_id() as u32,
         effort: wanted.effort,
     };
     (caps, sending)
@@ -398,28 +401,45 @@ fn with_environment(mut caps: Capabilities, env: &Environment) -> Capabilities {
 /// `carrier`.
 fn with_probe(mut caps: Capabilities, probe: &answers::Probe, carrier: &Carrier) -> Capabilities {
     caps.text_sizing = probe.text_sizing;
-    let kitty = |max_image_cells| {
+    let kitty = |max_image_cells, showing| {
         Graphics::Kitty(KittyGraphics {
             max_image_cells,
             terminal: probe.terminal.clone(),
+            showing,
         })
     };
+    // The most cells an image may cover, as kitty's adapter has them.
+    let most = Kitty::default().facts().max_cells.unwrap_or(u16::MAX);
     caps.graphics = if probe.image_placeholders {
-        // The most cells an image may cover, as kitty's adapter has them.
-        kitty(Kitty::default().facts().max_cells.unwrap_or(u16::MAX))
+        kitty(most, Showing::Placeholders)
     } else if probe.sixel {
         Graphics::Sixel(SixelGraphics {
             terminal: probe.terminal.clone(),
             max_width: (probe.sixel_max_width).unwrap_or(SixelGraphics::DEFAULT_MAX_WIDTH),
             registers: (probe.sixel_registers).unwrap_or(SixelGraphics::DEFAULT_REGISTERS),
         })
+    } else if probe.kitty_graphics && probe.placeholders_rejected && !carrier.wraps_graphics {
+        // The terminal, as zellij, answers the graphics query and says it
+        // has no placeholders: the images are placed over blank cells.
+        kitty(most, Showing::Placed)
     } else if probe.kitty_graphics {
-        kitty(0)
+        // No placeholders, and no word that placing works: alt text.
+        kitty(0, Showing::Placeholders)
     } else {
         Graphics::None
     };
     caps.playback = playback(&caps.graphics, probe.terminal.as_deref(), carrier);
     caps.scroll = scrolls(probe.terminal.as_deref(), &caps.graphics);
+    // The first frame only, set here and not left to the table of facts,
+    // which would say `Terminal` of a terminal that is not named as one
+    // that shows the first frame (zellij answers no animation command).
+    // A terminal scroll would move the placements with the text, and a
+    // piece placed again under the id its cell gave it would meet another
+    // there: nothing scrolls.
+    if caps.places_images() {
+        caps.playback = Playback::None;
+        caps.scroll = false;
+    }
     caps.dark_background = probe.dark_background;
     caps.foreground = probe.foreground;
     caps.background = probe.background;

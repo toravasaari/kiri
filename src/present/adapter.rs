@@ -277,15 +277,6 @@ pub struct Facts {
     /// The widest picture in pixels that a row can carry; `None` for no
     /// limit. Sixel has one.
     pub max_pixels_across: Option<u32>,
-    /// Whether the adapter can place an image at a position, as [`Held::place`]
-    /// does, instead of having cells point at it.
-    ///
-    /// Nothing reads this yet. It is for a carrier that places images itself
-    /// instead of drawing placeholders, such as zellij (roadmap 5.1.5, G2.7).
-    /// Today `Capabilities::places_bands` is what the code reads, and it says
-    /// no behind tmux, while kitty's adapter says `true` there. The two must
-    /// be brought together when a reader of this field is added.
-    pub places: bool,
     /// What the adapter writes in the cells of a row.
     pub drawing: Drawing,
     /// Whether a picture drawn on the last row of the screen scrolls it, as
@@ -300,6 +291,17 @@ pub struct Facts {
     /// window, as xterm keeps only some of the sixels it drew when it gets
     /// the focus back: kiri then draws the screen anew.
     pub redraws_on_focus: bool,
+    /// The most bytes of images, as [`Held::kept_bytes`] weighs them, that
+    /// the terminal stores before it stops taking new ones without a word,
+    /// as zellij does: the encoder's budget stays under it. `None` where
+    /// the terminal makes room itself, as kitty does by letting the oldest
+    /// go, or holds nothing.
+    pub stores_at_most: Option<usize>,
+    /// Whether the terminal lets go of the images it stores when the
+    /// window or the pane is resized, as zellij does: the encoder then
+    /// forgets what it sent, and the frame drawn whole after the resize
+    /// sends the images again.
+    pub loses_on_resize: bool,
 }
 
 /// What an adapter writes in the cells of a row, which tells the writer
@@ -309,9 +311,11 @@ pub enum Drawing {
     /// Characters in colours of the adapter's own, as kitty's placeholders
     /// are: they leave the terminal's default foreground after them.
     Characters,
-    /// Pixels drawn over blank cells in the row's style, as a sixel is. A
-    /// character written over a cell removes its pixels, so nothing is
-    /// written after a row that reaches the last column of the window.
+    /// Pixels drawn over blank cells in the row's style, as a sixel or an
+    /// image placed over the row is. A character written over a cell
+    /// removes a sixel's pixels, so nothing is written after a row that
+    /// reaches the last column of the window; it does not remove a
+    /// placement, which only its delete takes away.
     Pixels,
 }
 
@@ -328,6 +332,12 @@ pub struct Sending {
     /// image under kiri's id: under tmux, every pane of a kitty window
     /// shares them. `None` gives an image the same id on every run.
     pub image_run: Option<u64>,
+    /// Where the numbers of the pieces that print mode places start. They
+    /// are never deleted and an image has the same id on every run, so two
+    /// runs that print one image must not both place it under the same
+    /// number: the terminal layer gives each run a start of its own. 0, as
+    /// in the default, makes the first number 1.
+    pub print_start: u32,
     /// How hard the pixels of an image are compressed before they are
     /// sent: the level the reader asked for with `KIRI_IMAGE_COMPRESSION`,
     /// or else the default, the same for every medium.
@@ -340,6 +350,7 @@ impl Default for Sending {
     fn default() -> Self {
         Self {
             image_run: None,
+            print_start: 0,
             effort: Effort::DEFAULT,
         }
     }
@@ -467,6 +478,46 @@ pub struct Piece {
     pub bytes: Vec<u8>,
 }
 
+/// A piece of a row's picture that the adapter kept back from the row's
+/// cells, for the presenter to place where it knows the cell: the contract
+/// of every adapter that keeps pieces back, not sixel's alone.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Kept {
+    /// The cells from the row's first that the piece starts at.
+    pub offset: u16,
+    /// What places the piece, the cursor at its cell.
+    pub bytes: Vec<u8>,
+    /// What takes the piece away again, to be written before the row it is
+    /// placed on is written anew. Empty where text written over the piece
+    /// removes it, as over a sixel.
+    pub away: Vec<u8>,
+    /// What the piece shows, where it is a crop of a held image that the
+    /// presenter places itself, through [`Held::place_crop`], under a number
+    /// that only the cell gives: `bytes` and `away` are then empty. `None`
+    /// for a piece that comes with its bytes, as a sixel's tile does.
+    pub shows: Option<Crop>,
+}
+
+/// What a piece of a held image over the cells of one row shows: which
+/// image, the part of it in its pixels, how many cells across it is drawn
+/// over, and the frame of an animation that kiri plays by drawing it again.
+/// Two pieces that show the same are the same piece, wherever they were
+/// written; one that shows another frame is another.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Crop {
+    pub image: Identity,
+    /// The left and top edges of the part, in the image's pixels.
+    pub x: u32,
+    pub y: u32,
+    /// How wide and how high the part is, in the image's pixels.
+    pub width: u32,
+    pub height: u32,
+    /// The cells across the part is drawn over, one row high.
+    pub columns: u16,
+    /// The frame, as [`Row::frame`] has it.
+    pub frame: Option<u32>,
+}
+
 /// What was prepared for one row of a frame.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RowSlices {
@@ -520,14 +571,15 @@ pub trait Adapter {
     /// keeps comes right before the row's cells.
     fn write_row(&mut self, row: &Row<'_>, out: &mut dyn Write) -> io::Result<()>;
 
-    /// Takes the tiles the last [`Adapter::write_row`] kept back from the
+    /// Takes the pieces the last [`Adapter::write_row`] kept back from the
     /// row's cells, each with its offset in cells from the row's first, and
     /// leaves none. The row wrote its blank cells and not these, so that
     /// the writer can place them itself, later, at a cell it knows; it is a
     /// take after the row, as the encoder's `take_redrew` is. Empty for an
-    /// adapter that keeps none back, which is every one but sixel's
-    /// when it is built to keep them (`Sixel::new`), and is the default.
-    fn take_tiles(&mut self) -> Vec<Piece> {
+    /// adapter that keeps none back: every one but sixel's when it is built
+    /// to keep them (`Sixel::new`) and the placed adapter, which keeps every
+    /// image of a row back. The default keeps none.
+    fn take_kept(&mut self) -> Vec<Kept> {
         Vec::new()
     }
 
@@ -668,9 +720,10 @@ pub trait Held: Adapter {
     /// ([`Capabilities::playback`](crate::typeset::caps::Capabilities::playback)).
     fn control(&mut self, image: Identity, play: Play, out: &mut dyn Write) -> io::Result<()>;
 
-    /// Places an image at the cursor, over the text there. An adapter that
-    /// cannot says so in [`Facts::places`], and the default is the error
-    /// that tells it.
+    /// Places an image at the cursor, over the text there. Whether the
+    /// terminal is to place at all is
+    /// [`Capabilities::places_bands`](crate::typeset::caps::Capabilities::places_bands)'s;
+    /// an adapter that cannot has the default, the error that tells it.
     fn place(&mut self, _placing: Placing, _out: &mut dyn Write) -> io::Result<()> {
         Err(cannot_place())
     }
@@ -697,6 +750,32 @@ pub trait Held: Adapter {
     /// Takes the shade away: its placements and its image.
     fn delete_shade(&mut self, _out: &mut dyn Write) -> io::Result<()> {
         Err(cannot_place())
+    }
+
+    /// Places what a kept piece shows at the cursor, as placement `number`
+    /// of its image, under the text and the shade, without moving the
+    /// cursor. The number tells the placement apart from the image's
+    /// others, so that [`Held::unplace`] takes away this one alone. An
+    /// adapter that keeps no such pieces has the default, the error of
+    /// [`Held::place`].
+    fn place_crop(&mut self, _crop: &Crop, _number: u32, _out: &mut dyn Write) -> io::Result<()> {
+        Err(cannot_place())
+    }
+
+    /// Takes placement `number` of `image` away, and leaves the image and
+    /// its other placements.
+    fn unplace(&mut self, _image: Identity, _number: u32, _out: &mut dyn Write) -> io::Result<()> {
+        Err(cannot_place())
+    }
+
+    /// Takes the images whose placements a [`Held::send`] or a
+    /// [`Held::delete`] took away since this was last asked, and leaves
+    /// none: the rows whose pieces show one are placed again, also those
+    /// that did not send it. Empty for an adapter whose rows name their
+    /// image in their cells, as kitty's placeholders do: a cell shows the
+    /// image sent again by itself. The default is empty.
+    fn take_unplaced(&mut self) -> Vec<Identity> {
+        Vec::new()
     }
 
     /// How many bytes the terminal keeps of `image` once it is sent, which

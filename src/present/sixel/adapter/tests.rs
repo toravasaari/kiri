@@ -87,7 +87,6 @@ fn sixel_holds_nothing_draws_pixels_and_has_sixel_s_three_ways() {
     assert!(!sixel.holds_images() && sixel.held().is_none());
     assert_eq!(facts.signal, FrameSignal::CursorQuery);
     assert_eq!(facts.max_pixels_across, Some(1000));
-    assert!(!facts.places);
     assert_eq!(facts.drawing, Drawing::Pixels);
     assert!(facts.scrolls_on_last_row && facts.draws_by_row && facts.redraws_on_focus);
 }
@@ -750,20 +749,24 @@ fn a_row_with_its_tiles_kept_back_is_blank_cells_and_the_take_gives_the_tiles() 
     // The cells, saved and restored, and a step past them: no sixel.
     assert_eq!(out, b"\x1b7  \x1b8\x1b[2C");
     assert_eq!(
-        sixel.take_tiles(),
+        sixel.take_kept(),
         [
-            Piece {
+            Kept {
                 offset: 0,
-                bytes: left
+                bytes: left,
+                away: Vec::new(),
+                shows: None,
             },
-            Piece {
+            Kept {
                 offset: 1,
-                bytes: right
+                bytes: right,
+                away: Vec::new(),
+                shows: None,
             }
         ]
     );
     // A take leaves none.
-    assert!(sixel.take_tiles().is_empty());
+    assert!(sixel.take_kept().is_empty());
 }
 
 #[test]
@@ -782,5 +785,5 @@ fn without_the_setting_nothing_is_kept_back_and_the_row_is_as_it_was() {
     let mut sixel = keeping(false, 10);
     let out = written_with(&mut sixel, 0, &[]);
     assert!(out.windows(2).any(|pair| pair == b"\x1bP"));
-    assert!(sixel.take_tiles().is_empty());
+    assert!(sixel.take_kept().is_empty());
 }

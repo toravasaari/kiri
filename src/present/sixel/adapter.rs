@@ -25,7 +25,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use crate::present::adapter::{
-    Adapter, Drawing, Facts, FrameSignal, Identity, Inset, Model, Piece, Plan, Prepare, Row, Slices,
+    Adapter, Drawing, Facts, FrameSignal, Identity, Inset, Kept, Model, Plan, Prepare, Row, Slices,
 };
 use crate::present::sixel::prepare::Preparer;
 use crate::present::sixel::{Link, Lru, Options, Prepared, Rgb, Tile, slice_row, write_cells};
@@ -63,10 +63,10 @@ pub struct Sixel {
     /// Pictures ready for slicing, by image and the colour under them.
     prepared: Lru<(Identity, Option<Rgb>), Prepared>,
     /// Whether a row's tiles are kept back from its cells for
-    /// [`Adapter::take_tiles`], not written among them.
+    /// [`Adapter::take_kept`], not written among them.
     keep_tiles: bool,
     /// The tiles of the row written last, kept back.
-    kept: Vec<Piece>,
+    kept: Vec<Kept>,
 }
 
 impl Sixel {
@@ -218,11 +218,12 @@ impl Adapter for Sixel {
             signal: FrameSignal::CursorQuery,
             max_cells: None,
             max_pixels_across: Some(u32::from(self.max_width)),
-            places: false,
             drawing: Drawing::Pixels,
             scrolls_on_last_row: true,
             draws_by_row: true,
             redraws_on_focus: true,
+            stores_at_most: None,
+            loses_on_resize: false,
         }
     }
 
@@ -231,7 +232,7 @@ impl Adapter for Sixel {
     /// that the inset covers has the picture's slice between the still's
     /// cells on either side, where there are any. Built to keep its tiles
     /// back, the adapter writes the cells alone and keeps the sixels for
-    /// [`Adapter::take_tiles`].
+    /// [`Adapter::take_kept`].
     fn write_row(&mut self, row: &Row<'_>, mut out: &mut dyn Write) -> io::Result<()> {
         let own;
         let inset;
@@ -254,9 +255,12 @@ impl Adapter for Sixel {
             self.kept = tiles
                 .iter()
                 .filter(|tile| !tile.bytes.is_empty())
-                .map(|tile| Piece {
+                .map(|tile| Kept {
                     offset: tile.offset,
                     bytes: tile.bytes.clone(),
+                    // Text written over a sixel removes it.
+                    away: Vec::new(),
+                    shows: None,
                 })
                 .collect();
             return write_cells(&mut out, cells, &[], &links, row.last);
@@ -264,7 +268,7 @@ impl Adapter for Sixel {
         write_cells(&mut out, cells, tiles, &links, row.last)
     }
 
-    fn take_tiles(&mut self) -> Vec<Piece> {
+    fn take_kept(&mut self) -> Vec<Kept> {
         std::mem::take(&mut self.kept)
     }
 

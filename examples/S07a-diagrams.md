@@ -35,6 +35,10 @@ flowchart TD
     Lämmin -->|kyllä| Löyly([Löylyyn])
 ```
 
+Inside zellij in kitty or Ghostty the diagram is drawn too, placed row by
+row: it scrolls with the text, and the help (`?`) dims it and cuts it around
+itself.
+
 ## A diagram that chooses its own theme
 
 kiri draws a diagram for the page it lies on: Mermaid's `default` theme on

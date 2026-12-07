@@ -15,7 +15,7 @@ use crate::session::history::{Ahead, Back};
 use crate::session::look::{Change, Look};
 use crate::session::settings::{self, SearchCase};
 use crate::session::sources::{Session, SourceFile, ViewId, Watched};
-use crate::session::state::REST;
+use crate::session::state::{NUDGE, REST};
 use crate::session::status;
 use crate::session::view::{Anchor, View};
 use crate::typeset::block::Blocks;
@@ -699,6 +699,40 @@ fn a_turn_without_a_look_leaves_what_the_debounce_has_seen() {
         );
     });
     assert_eq!(state.polls.changed(&what), Some((look, now)));
+}
+
+#[test]
+fn a_resize_loses_the_images_where_the_terminal_lets_go_of_them_then() {
+    use crate::present::kitty::placed::Placed;
+    let now = Instant::now();
+    let resized = || Msg::Window {
+        resized: Some(Resized {
+            known: true,
+            tells_cells: true,
+        }),
+        bands: false,
+    };
+    // zellij drops the images it stores on a resize: they are lost before
+    // the layout that sends them again.
+    let mut placed = run(now);
+    placed.adapter = Chosen::Placed(Placed::new()).facts();
+    let mut state = State::new(SearchCase::Smart);
+    with_pager(30, 5, &mut state, placed, now, |pager| {
+        step(pager, Msg::Shown(now));
+        assert_eq!(kinds(&step(pager, resized())), ["lose", "relayout"]);
+        // A window of the same size loses nothing.
+        let same = Msg::Window {
+            resized: None,
+            bands: false,
+        };
+        assert!(!kinds(&step(pager, same)).contains(&"lose"));
+    });
+    // kitty keeps them.
+    let mut state = State::new(SearchCase::Smart);
+    with_pager(30, 5, &mut state, run(now), now, |pager| {
+        step(pager, Msg::Shown(now));
+        assert_eq!(kinds(&step(pager, resized())), ["relayout"]);
+    });
 }
 
 #[test]
@@ -2259,6 +2293,128 @@ fn images_sent_again_are_followed_by_a_cursor_move_in_the_next_turn() {
         // Once.
         let after = quiet(pager, now + POLL * 2);
         assert!(!kinds(&after).contains(&"nudge"), "{:?}", kinds(&after));
+    });
+}
+
+#[test]
+fn the_wait_after_a_resend_is_not_shorter_than_kitty_needs_to_draw() {
+    let now = Instant::now();
+    let mut state = State::new(SearchCase::Smart);
+    let lost = b"\x1b_Gi=8,p=1263096393;ENOENT:gone\x1b\\";
+    with_pager(30, 5, &mut state, run(now), now, |pager| {
+        step(pager, Msg::Shown(now));
+        let sent = kinds(&typed(pager, std::str::from_utf8(lost).unwrap(), now));
+        assert!(sent.contains(&"resend"), "{sent:?}");
+        // The nudge may not follow the resend at once: kitty ignores it.
+        assert!(pager.wait(false) >= ms(20), "{:?}", pager.wait(false));
+        let soon = quiet(pager, now + ms(10));
+        assert!(!kinds(&soon).contains(&"nudge"), "{:?}", kinds(&soon));
+    });
+}
+
+/// [`run`] on a terminal that lets go of its images on a resize and draws a
+/// new placement late, as zellij under kitty does.
+fn run_placing(now: Instant) -> Run {
+    let mut run = run(now);
+    run.adapter.loses_on_resize = true;
+    run
+}
+
+#[test]
+fn a_layout_shown_where_placements_draw_late_is_nudged_a_while_after_its_frame() {
+    let now = Instant::now();
+    let mut state = State::new(SearchCase::Smart);
+    with_pager(30, 5, &mut state, run_placing(now), now, |pager| {
+        let shown = step(pager, Msg::Shown(now));
+        assert!(kinds(&shown).contains(&"draw"), "{:?}", kinds(&shown));
+        assert!(!kinds(&shown).contains(&"nudge"), "{:?}", kinds(&shown));
+        // Not on the next turn, which may come at once.
+        let early = quiet(pager, now + ms(10));
+        assert!(!kinds(&early).contains(&"nudge"), "{:?}", kinds(&early));
+        let near = quiet(pager, now + NUDGE - ms(1));
+        assert!(!kinds(&near).contains(&"nudge"), "{:?}", kinds(&near));
+        // When it is due, first among what the turn does.
+        let due = quiet(pager, now + NUDGE);
+        assert_eq!(kinds(&due).first(), Some(&"nudge"), "{:?}", kinds(&due));
+        // Once.
+        let after = quiet(pager, now + NUDGE * 2);
+        assert!(!kinds(&after).contains(&"nudge"), "{:?}", kinds(&after));
+    });
+}
+
+#[test]
+fn a_first_turn_that_comes_after_the_due_time_still_waits_before_the_nudge() {
+    let now = Instant::now();
+    let mut state = State::new(SearchCase::Smart);
+    with_pager(30, 5, &mut state, run_placing(now), now, |pager| {
+        step(pager, Msg::Shown(now));
+        // The frame took long to write, and the first turn is late: the
+        // nudge still follows the last write by 20 ms.
+        let late = quiet(pager, now + NUDGE + ms(5));
+        assert!(!kinds(&late).contains(&"nudge"), "{:?}", kinds(&late));
+        let near = quiet(pager, now + NUDGE + ms(24));
+        assert!(!kinds(&near).contains(&"nudge"), "{:?}", kinds(&near));
+        let due = quiet(pager, now + NUDGE + ms(25));
+        assert_eq!(kinds(&due).first(), Some(&"nudge"), "{:?}", kinds(&due));
+    });
+}
+
+#[test]
+fn the_wait_ends_when_the_nudge_is_due() {
+    let now = Instant::now();
+    let mut state = State::new(SearchCase::Smart);
+    with_pager(30, 5, &mut state, run_placing(now), now, |pager| {
+        step(pager, Msg::Shown(now));
+        quiet(pager, now + ms(60));
+        assert_eq!(pager.wait(false), NUDGE - ms(60));
+        // A nudge that is overdue does not make the wait zero.
+        quiet(pager, now + ms(99));
+        assert_eq!(pager.wait(false), ms(1));
+    });
+}
+
+#[test]
+fn the_frame_after_a_resize_is_nudged_a_while_after_it() {
+    let now = Instant::now();
+    let mut state = State::new(SearchCase::Smart);
+    with_pager(30, 5, &mut state, run_placing(now), now, |pager| {
+        step(pager, Msg::Shown(now));
+        quiet(pager, now + NUDGE);
+        let resized = Resized {
+            known: true,
+            tells_cells: true,
+        };
+        let later = now + ms(500);
+        pager.now = later;
+        let window = Msg::Window {
+            resized: Some(resized),
+            bands: false,
+        };
+        let effects = kinds(&step(pager, window));
+        assert!(
+            effects.contains(&"lose") && !effects.contains(&"nudge"),
+            "{effects:?}"
+        );
+        // The layout made for the new size is drawn some time after the
+        // resize, and the nudge is due after that frame.
+        pager.state.lay_out(pager.layout);
+        step(pager, Msg::Shown(later + ms(40)));
+        let early = quiet(pager, later + NUDGE);
+        assert!(!kinds(&early).contains(&"nudge"), "{:?}", kinds(&early));
+        let due = quiet(pager, later + ms(40) + NUDGE);
+        assert_eq!(kinds(&due).first(), Some(&"nudge"), "{:?}", kinds(&due));
+    });
+}
+
+#[test]
+fn a_terminal_that_draws_placements_at_once_is_not_nudged_after_a_layout() {
+    let now = Instant::now();
+    let mut state = State::new(SearchCase::Smart);
+    with_pager(30, 5, &mut state, run(now), now, |pager| {
+        step(pager, Msg::Shown(now));
+        assert_eq!(pager.state.nudge, None);
+        let later = quiet(pager, now + NUDGE * 2);
+        assert!(!kinds(&later).contains(&"nudge"), "{:?}", kinds(&later));
     });
 }
 

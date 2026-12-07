@@ -47,15 +47,19 @@ pub(super) fn print_files(show: &Show, given: Vec<Given>, inputs: &mut Inputs) -
     let mut out = crate::term::wrapped(platform.stdout(), &inputs.caps);
     let mut apart = false;
     let held = Held::new(platform, *sending);
+    // The number last used for a piece that print mode places: one for
+    // all the files, or two that show one image would place it under the
+    // same numbers.
+    let mut next = sending.print_start;
     for (number, given) in given.into_iter().enumerate() {
         let name = given.name;
         let drawn = given.drawn;
         for warning in given.warnings.iter().filter(|_| !lone) {
             tell(platform, warning.clone().in_file(&name));
         }
-        let image = |image: Source, name: String, inputs: &mut Inputs, out: &mut _| match lone {
+        let mut image = |image: Source, name: String, inputs: &mut Inputs, out: &mut _| match lone {
             true => print_alone(image, Page::default(), inputs, &held, out),
-            false => print_image(image, name, number, apart, inputs, &held, out),
+            false => print_image(image, name, number, apart, inputs, (&held, &mut next), out),
         };
         let shown = match given.shown {
             Shown::Failed(error) => {
@@ -79,17 +83,7 @@ pub(super) fn print_files(show: &Show, given: Vec<Given>, inputs: &mut Inputs) -
             Shown::Sized { .. } => unreachable!("files printed at once are not only measured"),
             // The diagram that was drawn, on the page of the theme.
             Shown::Document { .. } if lone && matches!(drawn, Some(Drawn::Done)) => {
-                let key = ImageKey::from(name.as_str()).in_document(number);
-                let drawn = inputs.images.remove(&key);
-                let (background, foreground) = (inputs.theme.background, inputs.theme.foreground);
-                let page = Page {
-                    background,
-                    foreground,
-                };
-                match drawn {
-                    Some(Ok(image)) => print_alone(image, page, inputs, &held, &mut out),
-                    _ => Ok(()),
-                }
+                print_drawn(&name, number, inputs, &held, &mut out)
             }
             Shown::Document { document, .. } => {
                 let stderr = settings.render_errors.stderr();
@@ -97,7 +91,14 @@ pub(super) fn print_files(show: &Show, given: Vec<Given>, inputs: &mut Inputs) -
                     tell(platform, told_line(lone, &name, warning));
                 }
                 let file = crate::typeset::model::File { name, document };
-                let printed = print_file(&file, number, (apart, lone), inputs, &held, &mut out);
+                let printed = print_file(
+                    &file,
+                    number,
+                    (apart, lone),
+                    inputs,
+                    (&held, &mut next),
+                    &mut out,
+                );
                 // What the layout left on its first frame is known by now.
                 for (_, note) in (inputs.images.notes().into_iter()).filter(|(at, _)| *at == number)
                 {
@@ -108,26 +109,23 @@ pub(super) fn print_files(show: &Show, given: Vec<Given>, inputs: &mut Inputs) -
             // What could not be drawn is told after it.
             Shown::Diagram { document, .. } => {
                 let file = crate::typeset::model::File { name, document };
-                print_file(&file, number, (apart, lone), inputs, &held, &mut out)
+                print_file(
+                    &file,
+                    number,
+                    (apart, lone),
+                    inputs,
+                    (&held, &mut next),
+                    &mut out,
+                )
             }
-            Shown::AsIs(text) => {
-                let file = crate::typeset::model::File {
-                    name,
-                    document: Document::default(),
-                };
-                match lone {
-                    true => platform.stdout().write_all(text.as_bytes()),
-                    false => crate::present::render::render_file(
-                        &file,
-                        number,
-                        apart,
-                        inputs,
-                        held.sending(),
-                        &mut out,
-                    )
-                    .and_then(|_| out.write_all(text.as_bytes())),
-                }
-            }
+            Shown::AsIs(text) => print_as_is(
+                name,
+                &text,
+                (number, apart, lone),
+                inputs,
+                (&held, &mut next),
+                &mut out,
+            ),
         };
         apart = true;
         shown.and_then(|()| out.flush())?;
@@ -138,23 +136,72 @@ pub(super) fn print_files(show: &Show, given: Vec<Given>, inputs: &mut Inputs) -
     Ok(())
 }
 
+/// Prints the diagram of the file `name`, numbered `number`, that was drawn
+/// and is the only file, alone and on the page of the theme.
+fn print_drawn(
+    name: &str,
+    number: usize,
+    inputs: &mut Inputs,
+    held: &Held,
+    out: &mut impl Write,
+) -> io::Result<()> {
+    let key = ImageKey::from(name).in_document(number);
+    let page = Page {
+        background: inputs.theme.background,
+        foreground: inputs.theme.foreground,
+    };
+    match inputs.images.remove(&key) {
+        Some(Ok(image)) => print_alone(image, page, inputs, held, out),
+        _ => Ok(()),
+    }
+}
+
+/// Prints `text` as it is: a file alone without a header, else under the
+/// header of the file `name`, numbered `number`, `apart` or not, as
+/// [`print_file`] does.
+fn print_as_is(
+    name: String,
+    text: &str,
+    (number, apart, lone): (usize, bool, bool),
+    inputs: &Inputs,
+    (held, next): (&Held, &mut u32),
+    out: &mut impl Write,
+) -> io::Result<()> {
+    if lone {
+        return held.platform.stdout().write_all(text.as_bytes());
+    }
+    let file = crate::typeset::model::File {
+        name,
+        document: Document::default(),
+    };
+    crate::present::render::render_file(&file, number, apart, inputs, (held.sending(), next), out)
+        .and_then(|_| out.write_all(text.as_bytes()))
+}
+
 /// Prints `file`, numbered `number` among the files shown, under its
 /// header, or without one when it is `lone`, after the blank line that
 /// comes between two files when `apart`, and checks its images as
-/// [`Held::check`] does.
+/// [`Held::check`] does. `next` numbers the pieces it places, for all the
+/// files of the run; a file that is `lone` is the only one and starts the
+/// numbers itself.
 fn print_file(
     file: &crate::typeset::model::File,
     number: usize,
     (apart, lone): (bool, bool),
     inputs: &Inputs,
-    held: &Held,
+    (held, next): (&Held, &mut u32),
     out: &mut impl Write,
 ) -> io::Result<()> {
     let sent = match lone {
         true => crate::present::render::render(&file.document, inputs, held.sending(), out),
-        false => {
-            crate::present::render::render_file(file, number, apart, inputs, held.sending(), out)
-        }
+        false => crate::present::render::render_file(
+            file,
+            number,
+            apart,
+            inputs,
+            (held.sending(), next),
+            out,
+        ),
     }?;
     held.check(sent, &inputs.images, &inputs.caps, out)
 }
@@ -181,7 +228,7 @@ fn print_image(
     number: usize,
     apart: bool,
     inputs: &mut Inputs,
-    held: &Held,
+    (held, next): (&Held, &mut u32),
     out: &mut impl Write,
 ) -> io::Result<()> {
     let key = ImageKey::from(name.as_str()).in_document(number);
@@ -191,7 +238,7 @@ fn print_image(
         number,
         apart,
         inputs,
-        held.sending(),
+        (held.sending(), next),
         out,
     )
     .and_then(|sent| held.check(sent, &inputs.images, &inputs.caps, out));

@@ -1,0 +1,13 @@
+---
+source: src/present/presenter/pieces_tests.rs
+expression: "after_the_first(&[panel.clone(), panel])"
+---
+ESC[?2026h
+ESC[?2026l
+---
+ESC_Ga=d,d=I,i=1787110598,q=2
+ESC\\
+ESC_Ga=d,d=I,i=3524351735,q=2
+ESC\\
+ESC_Ga=d,d=I,i=4294967295,q=2
+ESC\\

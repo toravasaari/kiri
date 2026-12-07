@@ -415,7 +415,12 @@ terminal can hold more than the budget until the next frame, and a screen
 that is over the budget alone is kept. kitty and Ghostty keep about 320 MB
 of images for a screen and drop the oldest past that without telling,
 which is why the budget is there. Print mode has no budget, and sixel
-images are not counted.
+images are not counted. On the placed way the budget is the same setting, but
+never more than 200 MB (`STORES` in `src/present/kitty/placed.rs`): zellij
+stops storing new images without a word past about 251 MB. zellij also lets go
+of every image it stores when the pane is resized or split, so after a resize
+the encoder forgets what it sent, and the page drawn whole sends the images
+again.
 
 The presenter (`src/present/presenter.rs`) keeps what the screen shows, so
 a pager frame writes only the rows that changed since the last one, such as
@@ -848,10 +853,17 @@ size from `CSI 16 t` where that has no pixels or inside tmux), whether the
 text sizing and graphics protocols work, the background and palette colours,
 and the terminal's name and version (XTVERSION). 24-bit colour, hyperlinks and
 underline styles follow from either protocol working. Images need the graphics
-protocol's Unicode placeholders, which no query reveals; kiri assumes them
-when the graphics protocol works and the terminal is kitty 0.28 or later
-or Ghostty 1.0 or later, or when both protocols work, since text sizing
-came to kitty long after placeholders. Elsewhere images are alt text.
+protocol and a way to show them. kitty's way is Unicode placeholders, where
+the terminal draws each picture at the placeholder cells. kiri assumes
+placeholders when the graphics protocol works and the terminal is kitty 0.28
+or later or Ghostty 1.0 or later, or when both protocols work, since text
+sizing came to kitty long after placeholders. A query for the placeholders
+tells only when a terminal rejects them, as zellij does; kitty and Ghostty
+answer `OK`, and a terminal without the graphics protocol says nothing. The
+probe asks it outside tmux, and the answer decides only the placed way: a
+terminal that answers the graphics query and rejects the placeholders gets
+images placed row by row, where no carrier wraps graphics. Any other terminal
+that answers the graphics query gets alt text.
 Without the answers, 24-bit colour can still come from `COLORTERM`, or from a
 DECRQSS answer that keeps a colour set in 24 bits, and hyperlinks
 from `TERM_PROGRAM` or `VTE_VERSION`, but inside tmux from tmux, below;
@@ -874,10 +886,13 @@ run. It is a pair of halves:
 - The **sending half** is `Sending` in `src/present/adapter.rs` (the run's
   tag for its images and the compression effort). The adapter, chosen from
   the layout half by `src/present/chosen.rs`, has the facts of its sending: its
-  model, how it knows a frame is drawn, its limits, whether it places images,
-  and how it draws. The encoder and the writer read them, and so do two
+  model, how it knows a frame is drawn, its limits, how it draws, and how many
+  bytes of images the terminal stores where it stops taking them past that,
+  which the encoder's budget stays under. The encoder and the writer read
+  them, and so do two
   readers outside the sending half: the state engine reads `redraws_on_focus`
-  (`src/session/step.rs`), and the presenter reads `draws_by_row`.
+  and `loses_on_resize` (`src/session/step.rs`), and the presenter reads
+  `draws_by_row`.
 
 Facts that depend on a terminal's name and version, or a carrier's name, are
 rules in the table `src/typeset/facts.rs`, and `profile` asks the table. The
@@ -914,8 +929,20 @@ releases what it caches, and says how it knows a frame is drawn. A held
 adapter, kitty's, is also a `Held` part: it sends an image, deletes it,
 checks it, places it and plays its animation, and the terminal keeps the image under
 an id that the cells point at. An inline adapter, sixel's, holds nothing and
-writes each row with its pixels. The writer asks once whether the adapter
-holds images and reaches the held part only then. The contract also names two
+writes each row with its pixels. The placed way is held too: a row is written
+as blank cells, and each image in it is kept back as a piece (`Kept`), which
+says what places it and what takes it away. The presenter places the pieces
+inside the update, right after their row (sixel's tiles behind tmux after
+it), each under a number from its cell, and deletes a row's placements
+before the row is written again. A sixel's piece is its tile's
+bytes, with nothing to take it away (`away` is empty, as text written over a
+sixel removes it). A placed piece has no bytes: it shows a crop of a held
+image, which the presenter places through `Held::place_crop` and takes away
+through `Held::unplace`. Sending an image again or deleting it takes all its
+placements away, so the adapter tells which images that happened to
+(`Held::take_unplaced`), and the presenter writes again every row that shows
+one of them, not only the row that sent it. The writer asks once whether
+the adapter holds images and reaches the held part only then. The contract also names two
 kinds of traffic: a still image must arrive, and a frame of a stream may be
 dropped for a newer one (`Traffic`). On sixel the writer asks for the cursor's
 position after a frame of an animation, and until the terminal answers, or
@@ -951,15 +978,27 @@ terminal kiri writes to. Inside tmux the first two count, tmux's own answer
 and the wrapped one of the terminal outside, and sixel is named only when both
 list 4, since tmux answers for itself whatever terminal shows its panes. Where
 the wrapped query is skipped, no second answer comes and sixel is not named.
-The protocol is then chosen in this order: kitty where the terminal has
-placeholders, sixel where it lists 4, and kitty without placeholders where it
-answers only the graphics query. Sixel is drawn wherever it is chosen, on any
+The protocol is then chosen in this order: kitty with placeholders where the
+terminal has them, sixel where it lists 4, kitty placed where the graphics
+query works, the placeholder query is rejected and no carrier wraps graphics,
+and alt text for any other terminal that answers the graphics query. Sixel is
+drawn wherever it is chosen, on any
 terminal whose attributes list 4, and with `--mode sixel` where they do not.
 Behind tmux it is drawn where tmux told where kiri's pane is, each tile put
 at its cell through the passthrough (below); without the place, as in a
 popup, its images stay alt text (`Capabilities::draws_sixel`).
 `--doctor` lists the protocols found, the adapter that sends the images and
 the carrier.
+
+The placed way is kitty's graphics with each row of an image laid over blank
+cells, for a terminal that answers the graphics query and draws no placeholders.
+zellij is the first terminal measured to take it. The image is then a pixel
+overlay: the cells under it are written blank, so the terminal's own selection
+and search see no text there, and the links of the row stay over those cells.
+The terminal never scrolls the screen on this way (`Capabilities::scroll` is
+false, and `playback` is `None`, so the first frame of an animation shows): a
+terminal scroll would move the placements with the text, and a piece placed
+again under the number its cell gave it would meet another one.
 
 The limits of sixel, XTSMGRAPHICS, are asked in a second round, only when the
 first answer names sixel in this way or `--mode sixel` forces sixel: kitty and
@@ -1004,11 +1043,15 @@ Sixel is the exception: tmux writes a passthrough wherever it left the
 terminal's cursor, and keeps the plain cells until the end of its read, so a
 sixel among the cells would land in the wrong place or be erased by them.
 Behind tmux the sixel adapter writes a row's blank cells and keeps its tiles
-back (`Adapter::take_tiles`); the presenter ends the frame's update, resets
-the scroll region, which makes tmux 3.6 send the cells it holds, and sends
-the tiles of every window row the frame wrote, each in a passthrough of its
-own with a move to its cell: the pane's place, the row and the column added
-up (`present/presenter/placed.rs`, `present::tmux::place_sixel`). tmux 3.8
+back (`Adapter::take_kept`; a kept piece may also carry the bytes that take
+it away, which a sixel does not need, as text written over it removes it, or
+instead of bytes say what it shows, a `Crop` of a held image that the
+presenter places itself, under a number from its cell);
+the presenter ends the frame's update, resets the scroll region, which makes
+tmux 3.6 send the cells it holds, and sends the tiles of every window row
+the frame wrote, each in a passthrough of its own with a move to its cell:
+the pane's place, the row and the column added up
+(`present/presenter/placed.rs`, `present::tmux::place_sixel`). tmux 3.8
 redraws each row an update touched, whole (3.7 is not measured), so a row's
 tiles go again whenever any of it is written; the bars on those rows are written
 again after them. Where the pane moves without an event (a swap with a
@@ -1074,7 +1117,7 @@ writes as it is into a pipe.
 | Text sizing | OSC 66 (kitty 0.40+) | `src/present/kitty/text.rs` | Headings in a larger font; without it, headings as images |
 | Graphics | APC `_G` | `src/present/kitty/graphics.rs` | Images and diagrams, later formulas |
 | Unicode placeholders | U+10EEEE with graphics | `src/present/kitty/graphics.rs` | Images that scroll with text, work in pagers and tmux |
-| Protocol queries | OSC 66 tests, APC `_G` query | `src/present/kitty/query.rs` | Telling whether kitty's protocols work |
+| Protocol queries | OSC 66 tests, APC `_G` queries (the graphics query, and one with `U=1` for placeholders) | `src/present/kitty/query.rs` | Telling whether kitty's protocols work, and whether the terminal rejects placeholders |
 | Sixel | DCS `P1;P2;P3 q` … ST; ESC 7, ESC 8; ESC M | `src/present/sixel/` | Images on terminals that draw sixel and not kitty's placeholders: one slice of cell height for each image row, so the presenter's row-by-row rewriting works on them; the encoder is pure, and sixel's adapter, `src/present/sixel/adapter.rs`, puts each slice over blank cells between a saved cursor and its restoring; printed rows with a sixel are written after `\n ESC M` |
 | Hyperlinks | OSC 8 | `src/present/output.rs`, `src/present/kitty/graphics.rs` | Clickable links, also over the cells of an image |
 | Clipboard | OSC 52 | `src/present/clipboard.rs` | Copying a link's URL |

@@ -22,6 +22,11 @@ pub struct Probe {
     pub text_sizing: bool,
     /// The terminal answered kitty's graphics query.
     pub kitty_graphics: bool,
+    /// The terminal answered the placeholder query,
+    /// [`query::PLACEHOLDERS`], with an error, as zellij does: it draws no
+    /// Unicode placeholders. A terminal that says nothing to the query, as
+    /// one without kitty's graphics, is not known to reject them.
+    pub placeholders_rejected: bool,
     /// Its device attributes list 4, sixel graphics: the first answer, or
     /// behind tmux both tmux's and the outer terminal's.
     pub sixel: bool,
@@ -58,8 +63,9 @@ pub(crate) fn device_attributes(answers: &[u8]) -> usize {
 
 pub fn interpret(answers: &[u8]) -> Probe {
     let text = String::from_utf8_lossy(answers);
-    // No query tells whether a terminal supports Unicode placeholders,
-    // and some that answer the graphics query do not. A kitty from 0.28
+    // No query tells that a terminal supports Unicode placeholders, and
+    // some that answer the graphics query do not; the placeholder query
+    // tells only that a terminal rejects them. A kitty from 0.28
     // on has them, which its version answer tells. Text sizing came to
     // kitty in 0.40, so kiri also takes a terminal with both protocols
     // to be a kitty that has placeholders. Other terminals with
@@ -78,6 +84,7 @@ pub fn interpret(answers: &[u8]) -> Probe {
     Probe {
         text_sizing,
         kitty_graphics,
+        placeholders_rejected: query::placeholders_rejected(&text),
         sixel: sixel(&text),
         image_placeholders: kitty_graphics && (text_sizing || placeholders_by_version),
         sixel_max_width: sixel_max_width(&text),
@@ -321,6 +328,7 @@ mod tests {
             Probe {
                 text_sizing: true,
                 kitty_graphics: true,
+                placeholders_rejected: false,
                 sixel: false,
                 image_placeholders: true,
                 sixel_max_width: None,
@@ -346,6 +354,7 @@ mod tests {
             Probe {
                 text_sizing: false,
                 kitty_graphics: false,
+                placeholders_rejected: false,
                 sixel: false,
                 image_placeholders: false,
                 sixel_max_width: None,
@@ -360,6 +369,43 @@ mod tests {
                 cell_pixels: None,
             }
         );
+    }
+
+    /// What the probe reads from `answers` about kitty's graphics: whether
+    /// the graphics query was answered `OK`, and whether placeholders were
+    /// rejected.
+    fn graphics_and_rejection(answers: &str) -> (bool, bool) {
+        let probe = interpret(answers.as_bytes());
+        (probe.kitty_graphics, probe.placeholders_rejected)
+    }
+
+    #[test]
+    fn kitty_and_ghostty_answer_the_placeholder_query_ok() {
+        use crate::term::testing::placeholders::{GHOSTTY_1_4_0, KITTY_0_48_2};
+        assert_eq!(graphics_and_rejection(KITTY_0_48_2), (true, false));
+        assert_eq!(graphics_and_rejection(GHOSTTY_1_4_0), (true, false));
+    }
+
+    #[test]
+    fn zellij_rejects_placeholders_under_kitty_and_ghostty() {
+        use crate::term::testing::placeholders::{ZELLIJ_IN_GHOSTTY, ZELLIJ_IN_KITTY};
+        assert_eq!(graphics_and_rejection(ZELLIJ_IN_KITTY), (true, true));
+        assert_eq!(graphics_and_rejection(ZELLIJ_IN_GHOSTTY), (true, true));
+    }
+
+    #[test]
+    fn zellij_under_xterm_rejects_both_queries_and_keeps_sixel() {
+        use crate::term::testing::placeholders::ZELLIJ_IN_XTERM;
+        assert_eq!(graphics_and_rejection(ZELLIJ_IN_XTERM), (false, true));
+        assert!(interpret(ZELLIJ_IN_XTERM.as_bytes()).sixel);
+    }
+
+    #[test]
+    fn a_terminal_without_kitty_graphics_says_nothing_about_placeholders() {
+        use crate::term::testing::placeholders::{GNOME_TERMINAL, XTERM_411};
+        // Silence is not a rejection: nothing is known.
+        assert_eq!(graphics_and_rejection(XTERM_411), (false, false));
+        assert_eq!(graphics_and_rejection(GNOME_TERMINAL), (false, false));
     }
 
     #[test]

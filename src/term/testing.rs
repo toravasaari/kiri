@@ -120,6 +120,39 @@ pub(crate) const TMUX_3_6_SECOND_ROUND: &str = TMUX_3_8_SECOND_ROUND;
 /// answers.
 pub(crate) const KITTY_BEHIND_TMUX: &str = "\x1b_Gi=31;OK\x1b\\\x1b[?62;52;c";
 
+/// What terminals answered to kitty's graphics query and to the
+/// placeholder query, `query::PLACEHOLDERS`, measured with zellij 0.46.1 on
+/// 2026-12-06. The queries were sent one at a time, not as kiri's probe, so
+/// each constant holds the answers that were recorded, in the order kiri
+/// asks: the graphics answer, the placeholder answer, the name and version,
+/// and the device attributes. Cursor reports and colours were not recorded.
+pub(crate) mod placeholders {
+    /// kitty 0.48.2: placeholders are `OK`.
+    pub(crate) const KITTY_0_48_2: &str =
+        "\x1b_Gi=31;OK\x1b\\\x1b_Gi=32;OK\x1b\\\x1bP>|kitty(0.48.2)\x1b\\\x1b[?62;52;c";
+    /// Ghostty 1.4.0: placeholders are `OK`.
+    pub(crate) const GHOSTTY_1_4_0: &str =
+        "\x1b_Gi=31;OK\x1b\\\x1b_Gi=32;OK\x1b\\\x1bP>|ghostty 1.4.0\x1b\\\x1b[?62;22;52c";
+    /// zellij under kitty 0.48.2: the graphics query is `OK`, placeholders
+    /// are not supported. zellij answers both queries itself.
+    pub(crate) const ZELLIJ_IN_KITTY: &str = "\x1b_Gi=31;OK\x1b\\\
+         \x1b_Gi=32;ENOTSUPPORTED:unicode placeholders are not supported\x1b\\\
+         \x1bP>|Zellij(4601)\x1b\\\x1b[?62;52c";
+    /// zellij under Ghostty 1.4.0: the same answers as under kitty.
+    pub(crate) const ZELLIJ_IN_GHOSTTY: &str = ZELLIJ_IN_KITTY;
+    /// zellij under xterm 411: both queries are rejected, as the terminal
+    /// outside has no kitty graphics; the device attributes keep xterm's
+    /// sixel (4).
+    pub(crate) const ZELLIJ_IN_XTERM: &str = "\x1b_Gi=31;ENOTSUPPORTED:kitty graphics not supported by host terminal\x1b\\\
+         \x1b_Gi=32;ENOTSUPPORTED:unicode placeholders are not supported\x1b\\\
+         \x1bP>|Zellij(4601)\x1b\\\x1b[?62;4;52c";
+    /// xterm 411 directly: silence to both queries.
+    pub(crate) const XTERM_411: &str = "\x1bP>|XTerm(411)\x1b\\\x1b[?63;1;2;4;6;9;15;17;22;28c";
+    /// GNOME Terminal directly, which names itself `VTE(8401)`: silence to
+    /// both queries.
+    pub(crate) const GNOME_TERMINAL: &str = "\x1bP>|VTE(8401)\x1b\\\x1b[?61;1;21;22;28c";
+}
+
 /// A terminal whose answers are recorded here, for a test that wants the
 /// capabilities that [`detect`](super::detect::detect) makes of them
 /// and not hand-made ones.

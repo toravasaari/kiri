@@ -50,6 +50,8 @@ mod platform;
 #[cfg(test)]
 mod ran;
 #[cfg(test)]
+pub(crate) mod screen;
+#[cfg(test)]
 mod script;
 #[cfg(test)]
 mod terminal;

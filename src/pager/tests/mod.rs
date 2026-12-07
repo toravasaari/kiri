@@ -28,6 +28,7 @@ mod links;
 mod loading;
 mod measure;
 mod opening;
+mod placed;
 mod placement;
 mod reading;
 mod reload;
@@ -210,71 +211,7 @@ impl Fake {
 
 /// The screen after each of `frames`, as [`Fake::screens`] gives them.
 fn replay(frames: &[String]) -> Vec<Vec<String>> {
-    let mut rows: Vec<String> = Vec::new();
-    let mut screens = Vec::new();
-    for frame in frames {
-        let mut cursor: Option<usize> = None;
-        let mut rest = frame.as_str();
-        while !rest.is_empty() {
-            let Some(after) = rest.strip_prefix("\x1b[") else {
-                let mut chars = rest.chars();
-                let c = chars.next().unwrap();
-                if let Some(row) = cursor {
-                    rows[row].push(c);
-                }
-                rest = chars.as_str();
-                continue;
-            };
-            let end = after
-                .find(|c: char| !(c.is_ascii_digit() || ";:?".contains(c)))
-                .unwrap_or(after.len());
-            let (parameters, tail) = after.split_at(end);
-            let Some(last) = tail.chars().next() else {
-                break;
-            };
-            let sequence = &rest[..2 + end + last.len_utf8()];
-            rest = &tail[last.len_utf8()..];
-            match (parameters, last) {
-                ("2", 'J') => rows.iter_mut().for_each(String::clear),
-                ("2", 'K') => {
-                    if let Some(row) = cursor {
-                        rows[row].clear();
-                    }
-                }
-                ("?2026", 'l') => {}
-                // The whole screen scrolls, as far down as the rows seen
-                // so far: the first frame writes the bottom one.
-                (_, 'S' | 'T') => {
-                    let n: usize = parameters.parse().unwrap_or(1).min(rows.len());
-                    match last {
-                        'S' => rows.rotate_left(n),
-                        _ => rows.rotate_right(n),
-                    }
-                    let blank = if last == 'S' {
-                        rows.len() - n..rows.len()
-                    } else {
-                        0..n
-                    };
-                    rows[blank].iter_mut().for_each(String::clear);
-                }
-                (_, 'H') => {
-                    let row = parameters.split(';').next().unwrap_or("");
-                    let row: usize = row.parse().unwrap_or(1);
-                    if rows.len() < row {
-                        rows.resize(row, String::new());
-                    }
-                    cursor = Some(row - 1);
-                }
-                _ => {
-                    if let Some(row) = cursor {
-                        rows[row].push_str(sequence);
-                    }
-                }
-            }
-        }
-        screens.push(rows.clone());
-    }
-    screens
+    crate::frontend::sim::screen::replay(frames)
 }
 
 /// `screen`'s rows one under the other.

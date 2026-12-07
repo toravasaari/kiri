@@ -15,6 +15,7 @@ kiri stays at 0.x until its command line settles.
   reading mode.
 - `kiri --doctor` shows the adapter that sends the images and what carries
   them, such as tmux.
+- Images, reading mode and large headings in zellij under kitty and Ghostty.
 
 ### Changed
 

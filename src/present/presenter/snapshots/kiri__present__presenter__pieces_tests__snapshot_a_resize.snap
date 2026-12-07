@@ -1,0 +1,38 @@
+---
+source: src/present/presenter/pieces_tests.rs
+expression: "after_the_first(&[Frame::at(WINDOW, 0), resized])"
+---
+ESC[?2026h
+ESC_Ga=t,q=2,f=24,o=z,i=3524351735,s=30,v=60,m=0;<67 bytes>\
+ESC\\
+ESC[H
+ESC[2J
+ESC[1;1Hone
+ESC[2;1H
+ESC7   
+ESC8
+ESC[3C
+ESC[2;1H
+ESC_Ga=p,i=3524351735,p=17,x=0,y=0,w=30,h=20,c=3,r=1,C=1,z=-2,q=2
+ESC\\
+ESC[3;1H
+ESC7   
+ESC8
+ESC[3C
+ESC[3;1H
+ESC_Ga=p,i=3524351735,p=33,x=0,y=20,w=30,h=20,c=3,r=1,C=1,z=-2,q=2
+ESC\\
+ESC[4;1H
+ESC7   
+ESC8
+ESC[3C
+ESC[4;1H
+ESC_Ga=p,i=3524351735,p=49,x=0,y=40,w=30,h=20,c=3,r=1,C=1,z=-2,q=2
+ESC\\
+ESC[5;1Htwo
+ESC[?2026l
+---
+ESC_Ga=d,d=I,i=1787110598,q=2
+ESC\\
+ESC_Ga=d,d=I,i=3524351735,q=2
+ESC\\

@@ -56,8 +56,9 @@ fn run_coming(
 /// keys loading in the background, to come as their pixels, and the
 /// ones under `aside` set aside as no longer shown. Those under
 /// `fails` come as errors. A reload after the first fails with
-/// `afterwards`, when it is given.
-struct Background {
+/// `afterwards`, when it is given. A link opens `document` as well, as a
+/// document of its own, with the keys of `wanted` in it.
+pub(super) struct Background {
     document: Document,
     wanted: Vec<(ImageKey, crate::images::Source)>,
     aside: Vec<ImageKey>,
@@ -94,8 +95,41 @@ impl SourceFiles for Background {
         (Some(READ), Reloaded::Document(self.document.clone()))
     }
 
+    fn open(
+        &mut self,
+        _: &Path,
+        _: Input,
+        document: usize,
+        _: &mut Images,
+        _: &mut Loads,
+        _: &Capabilities,
+    ) -> (Option<Look>, Reloaded) {
+        for (key, image) in self.wanted.drain(..) {
+            let key = key.in_document(document);
+            self.coming.planned.borrow_mut().push(key.clone());
+            self.coming.outcomes.borrow_mut().insert(key, Ok(image));
+        }
+        (Some(READ), Reloaded::Document(self.document.clone()))
+    }
+
     fn look(&mut self, _: &Path) -> Result<Look, String> {
         Ok(READ)
+    }
+}
+
+impl Background {
+    /// Opens `document` for a link, with the image `url` loading in the
+    /// background to come as `image`.
+    pub(super) fn linked(document: Document, url: &str, image: crate::images::Source) -> Self {
+        Self {
+            document,
+            wanted: vec![(ImageKey::from(url), image)],
+            aside: Vec::new(),
+            coming: Default::default(),
+            fails: Vec::new(),
+            afterwards: None,
+            asked: 0,
+        }
     }
 }
 
@@ -141,6 +175,19 @@ fn loading_with(
     for (url, image) in images {
         inputs.images.insert(url, Ok(image));
     }
+    loading_for(&mut inputs, rows, before, reload, (reads, comes), follow)
+}
+
+/// As [`loading_in`], with `inputs`, which hold the images, and the reads
+/// and those the images come at as `keys`.
+pub(super) fn loading_for(
+    inputs: &mut Inputs,
+    rows: u16,
+    before: &Document,
+    reload: &mut Background,
+    (reads, comes): (&[&[u8]], &[usize]),
+    follow: settings::Follow,
+) -> Fake {
     let mut terminal = Fake::new(60, rows, reads);
     let coming = reload.coming.clone();
     let comes = comes.to_vec();
@@ -155,7 +202,7 @@ fn loading_with(
         follow,
         ..Options::new(SearchCase::Smart)
     };
-    run_coming(before, &mut inputs, options, &coming, &mut terminal);
+    run_coming(before, inputs, options, &coming, &mut terminal);
     terminal
 }
 
@@ -268,6 +315,44 @@ fn the_band_moves_on_at_each_frame_while_an_image_loads() {
     assert_eq!(sorted(bands).len(), 1, "{out:?}");
     let frames = terminal.frames();
     assert_eq!(frames.len(), 8, "{frames:#?}");
+}
+
+#[test]
+fn on_the_placed_path_the_band_is_placed_under_a_number_of_its_own_each_frame() {
+    use super::placed::{agree, caps};
+    let mut reload = red_then(filled(20, 20, [0, 0, 255, 255]));
+    let red = filled(20, 20, [255, 0, 0, 255]);
+    let terminal = loading_with(
+        caps(80),
+        12,
+        &around(2, "a.png"),
+        vec![("a.png", red)],
+        &mut reload,
+        &[b"r", b"", b"", b"", b"", b""],
+        &[5],
+        settings::Follow::Off,
+    );
+    // After every frame the pieces are those of the scene, none stuck: the
+    // dimmed image's piece among them.
+    agree(&terminal).unwrap_or_else(|error| panic!("{error}"));
+    // A band is a placement over the text (`z=1`), with a number, and a
+    // number is never placed twice in the run: the frame that moves it is
+    // drawn whole, and what is placed again under the number of one that
+    // is there leaves a copy in zellij that nothing takes away.
+    let out = String::from_utf8(terminal.out.clone()).unwrap();
+    let bands: Vec<&str> = (out.split("\x1b_Ga=p,").skip(1))
+        .filter_map(|command| command.split("\x1b\\").next())
+        .filter(|keys| keys.ends_with("z=1"))
+        .collect();
+    assert!(bands.len() >= 5, "{bands:?}");
+    let numbers: Vec<Option<&str>> = (bands.iter())
+        .map(|keys| keys.split(',').find(|key| key.starts_with("p=")))
+        .collect();
+    assert!(numbers.iter().all(Option::is_some), "{bands:?}");
+    let mut once = numbers.clone();
+    once.sort_unstable();
+    once.dedup();
+    assert_eq!(once.len(), numbers.len(), "{bands:?}");
 }
 
 #[test]

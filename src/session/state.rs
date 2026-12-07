@@ -57,6 +57,15 @@ pub const POLL: Duration = Duration::from_millis(100);
 /// pager asks the terminal whether it still holds the images in view.
 pub const REST: Duration = Duration::from_millis(300);
 
+/// How long after a frame the cursor move comes that makes kitty draw what
+/// the frame placed: it draws a new placement only on a write 20 ms or more
+/// after it.
+pub const NUDGE: Duration = Duration::from_millis(100);
+
+/// The least time kitty needs between a write that places an image and
+/// the one that makes it draw.
+pub const MIN_GAP: Duration = Duration::from_millis(20);
+
 /// How long the pager waits for a key while a fade is under way, so that
 /// it draws a step of it each time.
 pub const FRAME: Duration = Duration::from_millis(50);
@@ -118,9 +127,16 @@ pub(crate) struct State {
     /// When the reader has rested for [`REST`], if the view has not been
     /// checked since: the images in view are then asked about.
     pub(crate) rest: Option<Instant>,
-    /// Whether images were sent again since the last turn, which a cursor
-    /// move follows in the next one.
-    pub(crate) nudge: bool,
+    /// When a cursor move is due, which makes a terminal show what was
+    /// placed or sent again: [`NUDGE`] after images were sent again, as
+    /// kitty ignores a move that follows them at once, and after a layout
+    /// shown on a terminal that draws a placement only on a write that
+    /// comes later than that.
+    pub(crate) nudge: Option<Instant>,
+    /// Whether the next turn is the first after the frame whose nudge is
+    /// set: it may come late, so it holds the nudge back by [`MIN_GAP`]
+    /// from its own time.
+    pub(crate) nudge_first: bool,
     /// Whether the next layout shown is a new one, which starts the rest
     /// time, and not a piece of the same layout's idle work.
     pub(crate) anew: bool,
@@ -279,7 +295,8 @@ impl State {
             cell: None,
             place: false,
             rest: None,
-            nudge: false,
+            nudge: None,
+            nudge_first: false,
             anew: true,
             jump: FollowJump::First,
             background: Backgrounds::default(),

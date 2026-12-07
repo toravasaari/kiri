@@ -15,8 +15,8 @@ use std::time::Duration;
 use image::RgbaImage;
 
 use crate::present::adapter::{
-    Drawing, Facts, FrameSignal, Held, Identity, Inset, Placing, Prepare, Row, Sending, Slices,
-    Traffic,
+    Crop, Drawing, Facts, FrameSignal, Held, Identity, Inset, Kept, Placing, Prepare, Row, Sending,
+    Slices, Traffic,
 };
 use crate::present::answers::CURSOR_POSITION;
 use crate::present::encoder::{Encoder, Near};
@@ -119,7 +119,45 @@ pub fn write(
     page: Page,
     out: &mut impl Write,
 ) -> io::Result<Encoder> {
-    let mut encoder = Encoder::with(*sending, caps);
+    let mut next = sending.print_start;
+    write_numbering(lines, images, caps, sending, &mut next, page, out)
+}
+
+/// [`write`] for one of several writes of a run, which number the pieces
+/// they place from one counter, `next`: the number last used. A number is
+/// used once in the run, so two files that show one image do not place it
+/// under the same numbers.
+pub fn write_numbering(
+    lines: &[Line],
+    images: &Images,
+    caps: &Capabilities,
+    sending: &Sending,
+    next: &mut u32,
+    page: Page,
+    out: &mut impl Write,
+) -> io::Result<Encoder> {
+    write_through(
+        Encoder::with(*sending, caps),
+        lines,
+        images,
+        caps,
+        next,
+        page,
+        out,
+    )
+}
+
+/// [`write_numbering`] through `encoder`, which sends as the adapter it
+/// was made with does.
+pub(crate) fn write_through(
+    mut encoder: Encoder,
+    lines: &[Line],
+    images: &Images,
+    caps: &Capabilities,
+    next: &mut u32,
+    page: Page,
+    out: &mut impl Write,
+) -> io::Result<Encoder> {
     let mut writer = Writer::new(images, caps, page, &mut encoder);
     // Printed rows stay in the terminal's scrollback, which a narrower
     // window wraps anew: a run of short placeholders would then go on at
@@ -127,6 +165,7 @@ pub fn write(
     // from.
     writer.whole_placeholders(true);
     let scrolls = writer.facts().scrolls_on_last_row;
+    let mut placed = *next;
     for line in lines {
         // A picture that scrolls the screen when it is drawn on its last
         // row, as a sixel does, leaves the saved cursor of the row's cells
@@ -144,10 +183,32 @@ pub fn write(
             writer.row(line, row, &mut sends, &mut cells)?;
             out.write_all(&sends)?;
             out.write_all(&cells)?;
+            print_pieces(&mut writer, &mut placed, out)?;
             out.write_all(b"\n")?;
         }
     }
+    *next = placed;
     Ok(encoder)
+}
+
+/// Places the pieces the row just written kept back from its cells, each
+/// back at its column and under the next number after `placed`, the last
+/// one used: a number is never used twice and a piece is never deleted, as
+/// the printed rows go into the scrollback. Only the pieces that say what
+/// they show. The cursor ends at the last piece, as `C=1` keeps it there;
+/// the newline that follows takes it to the next row.
+fn print_pieces(writer: &mut Writer<'_>, placed: &mut u32, out: &mut impl Write) -> io::Result<()> {
+    for piece in writer.pieces().to_vec() {
+        let Some(crop) = piece.shows else { continue };
+        // Never 0, which kitty reads as no number.
+        *placed = placed.wrapping_add(1).max(1);
+        out.write_all(b"\r")?;
+        if piece.column > 0 {
+            write!(out, "\x1b[{}C", piece.column)?;
+        }
+        writer.held_part()?.place_crop(&crop, *placed, out)?;
+    }
+    Ok(())
 }
 
 /// The rows `line` occupies on a terminal with `caps`: as many as the
@@ -198,32 +259,51 @@ pub struct Writer<'a> {
     /// Whether the row rendered last drew a picture that kiri plays by
     /// redrawing its cells.
     redrawn: bool,
-    /// The tiles the row rendered last kept back from its cells, each at
+    /// The pieces the row rendered last kept back from its cells, each at
     /// its column of the line.
-    tiles: Vec<LineTile>,
+    pieces: Vec<LinePiece>,
 }
 
-/// A tile of a row's picture that the adapter kept back from the row's
+/// A piece of a row's picture that the adapter kept back from the row's
 /// cells, with the cell it starts at, counted in cells from the first of
 /// the line: the writer knows where the picture is in the line, and the
-/// adapter only where the tile is in the picture's row.
+/// adapter only where the piece is in the picture's row.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct LineTile {
+pub struct LinePiece {
     pub column: u16,
+    /// What places the piece.
     pub bytes: Vec<u8>,
+    /// What takes it away again; empty where text written over it does.
+    pub away: Vec<u8>,
+    /// What it shows, where the presenter places it itself.
+    pub shows: Option<Crop>,
 }
 
-impl LineTile {
-    /// A number that is the same for the same tiles, and for no others
+impl LinePiece {
+    /// The adapter's `kept` piece as it lies in a line, the row's own
+    /// `column` added to its offset.
+    fn of(kept: Kept, column: usize) -> Self {
+        let column = u16::try_from(column)
+            .unwrap_or(u16::MAX)
+            .saturating_add(kept.offset);
+        Self {
+            column,
+            bytes: kept.bytes,
+            away: kept.away,
+            shows: kept.shows,
+        }
+    }
+
+    /// A number that is the same for the same pieces, and for no others
     /// but by chance: what stands for them in the comparison of a row,
     /// whose cells are blank when they are kept back. 0 for none.
-    pub fn digest(tiles: &[LineTile]) -> u64 {
+    pub fn digest(pieces: &[LinePiece]) -> u64 {
         use std::hash::{DefaultHasher, Hash, Hasher};
-        if tiles.is_empty() {
+        if pieces.is_empty() {
             return 0;
         }
         let mut hasher = DefaultHasher::new();
-        tiles.hash(&mut hasher);
+        pieces.hash(&mut hasher);
         hasher.finish()
     }
 }
@@ -264,7 +344,7 @@ impl<'a> Writer<'a> {
             framed: false,
             frame_written: false,
             redrawn: false,
-            tiles: Vec::new(),
+            pieces: Vec::new(),
             edge: None,
         }
     }
@@ -492,7 +572,7 @@ impl<'a> Writer<'a> {
         cells: &mut impl Write,
     ) -> io::Result<()> {
         self.sends.clear();
-        self.tiles.clear();
+        self.pieces.clear();
         self.framed = false;
         let result = self.cells(line, row, cells);
         self.redrawn = self.encoder.take_redrew();
@@ -713,7 +793,7 @@ impl Writer<'_> {
         };
         self.framed |= row.traffic() == Traffic::Frame;
         self.encoder.write_row(row, caps, out)?;
-        self.keep_tiles_at(start);
+        self.keep_pieces_at(start);
         *current = left_by(drawing, plain);
         Ok(last)
     }
@@ -819,24 +899,16 @@ impl Writer<'_> {
             pixels: None,
         };
         self.encoder.write_row(row, caps, out)?;
-        self.keep_tiles_at(column);
+        self.keep_pieces_at(column);
         *current = left_by(drawing, plain);
         Ok(last)
     }
 
-    /// Takes the tiles the row just written kept back and keeps them with
+    /// Takes the pieces the row just written kept back and keeps them with
     /// their columns in the line, the row's own `column` added.
-    fn keep_tiles_at(&mut self, column: usize) {
-        let at = |offset: u16| {
-            u16::try_from(column)
-                .unwrap_or(u16::MAX)
-                .saturating_add(offset)
-        };
-        let tiles = (self.encoder.take_tiles().into_iter()).map(|piece| LineTile {
-            column: at(piece.offset),
-            bytes: piece.bytes,
-        });
-        self.tiles.extend(tiles);
+    fn keep_pieces_at(&mut self, column: usize) {
+        let pieces = (self.encoder.take_kept().into_iter()).map(|kept| LinePiece::of(kept, column));
+        self.pieces.extend(pieces);
     }
 
     /// Whether the `cells` of an image from column `start` reach the last
@@ -1000,10 +1072,10 @@ impl Writer<'_> {
         self.redrawn
     }
 
-    /// The tiles the row rendered last, by [`Writer::row`], kept back from
+    /// The pieces the row rendered last, by [`Writer::row`], kept back from
     /// its cells: none unless the adapter keeps them back.
-    pub fn tiles(&self) -> &[LineTile] {
-        &self.tiles
+    pub fn pieces(&self) -> &[LinePiece] {
+        &self.pieces
     }
 
     /// The presenter wrote out a row that [`Writer::framed`] said is a

@@ -31,7 +31,7 @@ use crate::session::polls::Polled;
 use crate::session::settings::Checked;
 use crate::session::settings_change;
 use crate::session::sources::{Looked, Watched};
-use crate::session::state::{FRAME, Focus, POLL, State, Told};
+use crate::session::state::{FRAME, Focus, MIN_GAP, NUDGE, POLL, State, Told};
 use crate::typeset::caps::Carrier;
 use crate::typeset::color::Color;
 use crate::typeset::compare::Comparison;
@@ -48,7 +48,9 @@ pub(crate) struct Run {
     pub(crate) can_reload: bool,
     /// What the terminal's adapter does, of which the step reads whether
     /// the terminal may lose the images it drew when it draws its window
-    /// again, as xterm does sixels (`redraws_on_focus`).
+    /// again, as xterm does sixels (`redraws_on_focus`), and whether it
+    /// lets go of those it stores on a resize, as zellij does
+    /// (`loses_on_resize`).
     pub(crate) adapter: Facts,
     /// What sits between kiri and the terminal, of which the step reads
     /// whether it drops images while kiri's pane is not shown and whether
@@ -234,8 +236,9 @@ pub(crate) enum Effect {
     /// The terminal dropped this image, whose placeholders are on the
     /// screen: send it again.
     Resend(Identity),
-    /// Move the cursor where it is, in a write of its own after the images
-    /// sent again: kitty shows them only after more output.
+    /// Move the cursor where it is, in a write of its own when it is due,
+    /// after images sent again or after a layout where placements draw
+    /// late: kitty shows them only after more output, 20 ms later or more.
     Nudge,
     /// The terminal lost the images it was sent, as when the reader asked
     /// for them again, as `less` repaints.
@@ -350,6 +353,13 @@ fn shown(pager: &mut Pager, now: Instant) -> Vec<Effect> {
     // that shows it again does not move it.
     if std::mem::take(&mut pager.state.anew) {
         pager.state.rest_from(now);
+        // A terminal that lets go of its images on a resize draws the
+        // placements of the frame that sends them again, whole, only
+        // after a write that comes later: a nudge is due after the frame.
+        if pager.run.adapter.loses_on_resize {
+            pager.state.nudge = Some(now + NUDGE);
+            pager.state.nudge_first = true;
+        }
     }
     if let Some(id) = pager.state.document_mut().arrive.take() {
         pager.state.arrive(&id, pager.layout);
@@ -441,6 +451,11 @@ impl Pager<'_, '_> {
             let left = rest.saturating_duration_since(self.now);
             wait = wait.min(left.max(Duration::from_millis(1)));
         }
+        // So does the cursor move that is due.
+        if let Some(nudge) = self.state.nudge {
+            let left = nudge.saturating_duration_since(self.now);
+            wait = wait.min(left.max(Duration::from_millis(1)));
+        }
         // An animation that starts, ends or shows another frame is not
         // left waiting for a poll.
         let redraws = self.state.document().animation.redraws();
@@ -504,10 +519,20 @@ fn input(pager: &mut Pager, bytes: &[u8], now: Instant) -> Vec<Effect> {
     };
     pager.state.tick(now);
     pager.pending = Pending::default();
-    // The turn after images were sent again starts with the cursor move
-    // that makes kitty show them: a write of its own, a read later.
+    // A nudge is due after images were sent again, or after a layout on a
+    // terminal that draws placements late: a cursor move that makes kitty
+    // show them, a write of its own and a read later. The first turn after
+    // a frame may come late, with the frame's last write just behind it:
+    // the move then waits the time kitty needs.
+    if let (true, Some(due)) = (
+        std::mem::take(&mut pager.state.nudge_first),
+        pager.state.nudge.as_mut(),
+    ) {
+        *due = (*due).max(now + MIN_GAP);
+    }
     let mut nudge = Vec::new();
-    if std::mem::take(&mut pager.state.nudge) {
+    if pager.state.nudge.is_some_and(|due| due <= now) {
+        pager.state.nudge = None;
         nudge.push(Effect::Nudge);
     }
     let (quiet, stamp) = (bytes.is_empty() && keys.is_empty(), view_stamp(pager));
@@ -647,6 +672,11 @@ fn loaded(pager: &mut Pager) -> Vec<Effect> {
 fn window(pager: &mut Pager, resized: Option<Resized>, bands: bool) -> Vec<Effect> {
     if let Some(resized) = resized {
         let mut effects = Vec::new();
+        // A terminal that lets go of its images on a resize, as zellij,
+        // has them sent again by the frame drawn whole after it.
+        if pager.run.adapter.loses_on_resize {
+            effects.push(Effect::Lose);
+        }
         // A new font size changes the cells, which the window does not
         // always tell: it tells none, or inside tmux it may tell tmux's
         // guess. The terminal's answer comes among the keys; until then
@@ -826,7 +856,7 @@ fn report(pager: &mut Pager, key: Key, effects: &mut Vec<Effect>) -> bool {
             effects.push(Effect::Answered(id, false));
             effects.push(Effect::Resend(id));
             pager.pending.written = true;
-            pager.state.nudge = true;
+            pager.state.nudge = Some(pager.now + NUDGE);
         }
         _ => return false,
     }

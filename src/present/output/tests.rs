@@ -1149,11 +1149,11 @@ fn tiles_kept_back_come_with_their_columns_in_the_line() {
     let mut out = Vec::new();
     row_in(&mut writer, &line, 0, &mut out).unwrap();
     assert_eq!(String::from_utf8_lossy(&out), "ab\x1b7   \x1b8\x1b[3Ccd");
-    let columns: Vec<u16> = writer.tiles().iter().map(|tile| tile.column).collect();
+    let columns: Vec<u16> = writer.pieces().iter().map(|tile| tile.column).collect();
     assert_eq!(columns, [2, 3, 4]);
     assert!(
         writer
-            .tiles()
+            .pieces()
             .iter()
             .all(|tile| tile.bytes.starts_with(b"\x1bP"))
     );
@@ -1162,7 +1162,7 @@ fn tiles_kept_back_come_with_their_columns_in_the_line() {
     let mut out = Vec::new();
     row_in(&mut writer, &line, 1, &mut out).unwrap();
     assert_eq!(String::from_utf8_lossy(&out), "\x1b[2C\x1b7   \x1b8\x1b[3C");
-    assert_eq!(writer.tiles().len(), 3);
+    assert_eq!(writer.pieces().len(), 3);
     // Text only: none.
     row_in(
         &mut writer,
@@ -1171,7 +1171,7 @@ fn tiles_kept_back_come_with_their_columns_in_the_line() {
         &mut Vec::new(),
     )
     .unwrap();
-    assert!(writer.tiles().is_empty());
+    assert!(writer.pieces().is_empty());
 }
 
 #[test]
@@ -1188,8 +1188,8 @@ fn a_block_image_row_keeps_its_tiles_at_the_columns_after_the_text_before_it() {
     let mut out = Vec::new();
     row_in(&mut writer, &line, 0, &mut out).unwrap();
     assert_eq!(out, b"> \x1b7   \x1b8\x1b[3C");
-    assert_eq!(writer.tiles().len(), 1);
-    assert_eq!(writer.tiles()[0].column, 2);
+    assert_eq!(writer.pieces().len(), 1);
+    assert_eq!(writer.pieces()[0].column, 2);
 }
 
 #[test]
@@ -1204,25 +1204,206 @@ fn kitty_keeps_no_tiles_back_behind_tmux_and_sixel_none_outside_it() {
         let mut encoder = Encoder::with(Sending::default(), &caps);
         let mut writer = Writer::new(&images, &caps, Page::default(), &mut encoder);
         row_in(&mut writer, &line, 0, &mut Vec::new()).unwrap();
-        assert!(writer.tiles().is_empty(), "{caps:?}");
+        assert!(writer.pieces().is_empty(), "{caps:?}");
     }
 }
 
 #[test]
 fn the_digest_of_tiles_is_the_same_for_the_same_tiles_and_zero_for_none() {
-    let tile = |column, byte| LineTile {
+    let tile = |column, byte| LinePiece {
         column,
         bytes: vec![byte],
+        away: Vec::new(),
+        shows: None,
     };
-    assert_eq!(LineTile::digest(&[]), 0);
+    assert_eq!(LinePiece::digest(&[]), 0);
     let a = [tile(1, 1), tile(2, 2)];
-    assert_eq!(LineTile::digest(&a), LineTile::digest(&a.clone()));
+    assert_eq!(LinePiece::digest(&a), LinePiece::digest(&a.clone()));
     assert_ne!(
-        LineTile::digest(&a),
-        LineTile::digest(&[tile(1, 1), tile(3, 2)])
+        LinePiece::digest(&a),
+        LinePiece::digest(&[tile(1, 1), tile(3, 2)])
     );
     assert_ne!(
-        LineTile::digest(&a),
-        LineTile::digest(&[tile(1, 1), tile(2, 9)])
+        LinePiece::digest(&a),
+        LinePiece::digest(&[tile(1, 1), tile(2, 9)])
     );
+}
+
+#[test]
+fn a_piece_that_is_taken_away_differently_is_another_piece() {
+    let piece = |away: &[u8]| LinePiece {
+        column: 1,
+        bytes: vec![1],
+        away: away.to_vec(),
+        shows: None,
+    };
+    assert_ne!(
+        LinePiece::digest(&[piece(b"")]),
+        LinePiece::digest(&[piece(b"d")])
+    );
+}
+
+#[test]
+fn a_kept_piece_lies_in_the_line_at_the_row_s_column_and_keeps_its_away() {
+    let kept = Kept {
+        offset: 2,
+        bytes: b"put".to_vec(),
+        away: b"del".to_vec(),
+        shows: None,
+    };
+    assert_eq!(
+        LinePiece::of(kept, 3),
+        LinePiece {
+            column: 5,
+            bytes: b"put".to_vec(),
+            away: b"del".to_vec(),
+            shows: None,
+        }
+    );
+}
+
+/// What a piece of image `image` shows over its row, in frame `frame`.
+fn crop(image: u32, frame: Option<u32>) -> Crop {
+    Crop {
+        image: Identity::new(image),
+        x: 0,
+        y: 20,
+        width: 30,
+        height: 20,
+        columns: 3,
+        frame,
+    }
+}
+
+#[test]
+fn a_kept_piece_that_says_what_it_shows_says_it_in_the_line_too() {
+    let kept = Kept {
+        offset: 1,
+        bytes: Vec::new(),
+        away: Vec::new(),
+        shows: Some(crop(7, None)),
+    };
+    assert_eq!(LinePiece::of(kept, 2).shows, Some(crop(7, None)));
+}
+
+#[test]
+fn pieces_without_bytes_are_told_apart_by_what_they_show_and_its_frame() {
+    let piece = |shows| LinePiece {
+        column: 1,
+        bytes: Vec::new(),
+        away: Vec::new(),
+        shows: Some(shows),
+    };
+    let still = LinePiece::digest(&[piece(crop(7, None))]);
+    assert_eq!(still, LinePiece::digest(&[piece(crop(7, None))]));
+    assert_ne!(still, LinePiece::digest(&[piece(crop(8, None))]));
+    // A frame that kiri draws again is a change of the row.
+    let first = LinePiece::digest(&[piece(crop(7, Some(0)))]);
+    assert_ne!(still, first);
+    assert_ne!(first, LinePiece::digest(&[piece(crop(7, Some(1)))]));
+}
+
+/// A printed document with two copies of one image, the second indented,
+/// through the placed adapter, as the escapes the terminal gets.
+fn printed_placed_copies(next: &mut u32) -> Vec<String> {
+    use crate::present::chosen::Chosen;
+    use crate::present::kitty::placed::Placed;
+    let (images, placement) = two_toned(2, 2);
+    let text = Line::new(vec![Span::new("text", Style::default())]);
+    let mut lines = vec![text];
+    lines.extend((0..2).map(|row| Line::image(Rc::clone(&placement), row)));
+    lines.extend((0..2).map(|row| Line {
+        lead: vec![Span::new("   ", Style::default())],
+        ..Line::image(Rc::clone(&placement), row)
+    }));
+    let caps = Capabilities {
+        cell_pixels: Some((10, 20)),
+        ..Capabilities::kitty(40)
+    };
+    let encoder = Encoder::with_adapter(Sending::default(), Chosen::Placed(Placed::new()));
+    let mut out = Vec::new();
+    write_through(
+        encoder,
+        &lines,
+        &images,
+        &caps,
+        next,
+        Page::default(),
+        &mut out,
+    )
+    .unwrap();
+    let escaped = String::from_utf8_lossy(&out)
+        .replace('\x1b', "ESC")
+        .replace('\r', "CR");
+    escaped.split('\n').map(str::to_owned).collect()
+}
+
+/// The numbers `p=` of the placements in `rows`.
+fn numbers_of(rows: &[String]) -> Vec<String> {
+    rows.iter()
+        .flat_map(|row| row.split("ESC_G"))
+        .filter(|part| part.starts_with("a=p"))
+        .map(|part| {
+            part.split(',')
+                .find(|k| k.starts_with("p="))
+                .unwrap()
+                .to_owned()
+        })
+        .collect()
+}
+
+#[test]
+fn runs_that_print_one_image_do_not_place_it_under_the_same_numbers() {
+    let a = numbers_of(&printed_placed_copies(&mut 1_000_000));
+    let b = numbers_of(&printed_placed_copies(&mut 2_000_000));
+    assert_eq!(a, ["p=1000001", "p=1000002", "p=1000003", "p=1000004"]);
+    assert_ne!(a, b);
+    // The count wraps past the largest number and never gives 0.
+    let wrapped = numbers_of(&printed_placed_copies(&mut (u32::MAX - 1)));
+    assert_eq!(wrapped, ["p=4294967295", "p=1", "p=2", "p=3"]);
+}
+
+#[test]
+fn two_files_of_one_run_place_one_image_under_different_numbers() {
+    // One counter goes through the files of a run, as `print_files` does.
+    let mut next = 0;
+    let first = numbers_of(&printed_placed_copies(&mut next));
+    let second = numbers_of(&printed_placed_copies(&mut next));
+    assert_eq!(first, ["p=1", "p=2", "p=3", "p=4"]);
+    assert_eq!(second, ["p=5", "p=6", "p=7", "p=8"]);
+    assert_eq!(next, 8);
+}
+
+#[test]
+fn printed_pieces_come_after_their_row_back_at_their_column_under_new_numbers() {
+    let rows = printed_placed_copies(&mut 0);
+    let placing = |row: &str| -> Vec<String> {
+        row.split("ESC_G")
+            .filter(|part| part.starts_with("a=p"))
+            .map(|part| {
+                part.split(',')
+                    .find(|k| k.starts_with("p="))
+                    .unwrap()
+                    .to_owned()
+            })
+            .collect()
+    };
+    let numbers: Vec<_> = rows.iter().map(|row| placing(row)).collect();
+    assert_eq!(
+        numbers,
+        [
+            vec![],
+            vec!["p=1".to_owned()],
+            vec!["p=2".into()],
+            vec!["p=3".into()],
+            vec!["p=4".into()],
+            vec![]
+        ],
+        "{rows:#?}"
+    );
+    // Back at the column: the first copy at the row's start, the second
+    // three cells in.
+    assert!(rows[1].contains("CRESC_Ga=p"), "{rows:#?}");
+    assert!(rows[3].contains("CRESC[3CESC_Ga=p"), "{rows:#?}");
+    insta::assert_snapshot!(rows.join("\n"));
 }

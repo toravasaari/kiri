@@ -70,11 +70,12 @@ impl Adapter for Blocks {
             signal: FrameSignal::CursorQuery,
             max_cells: None,
             max_pixels_across: None,
-            places: false,
             drawing: Drawing::Characters,
             scrolls_on_last_row: false,
             draws_by_row: false,
             redraws_on_focus: false,
+            stores_at_most: None,
+            loses_on_resize: false,
         }
     }
 
@@ -130,11 +131,12 @@ impl Adapter for Stored {
             signal: FrameSignal::Answer,
             max_cells: Some(8),
             max_pixels_across: None,
-            places: true,
             drawing: Drawing::Characters,
             scrolls_on_last_row: false,
             draws_by_row: false,
             redraws_on_focus: false,
+            stores_at_most: None,
+            loses_on_resize: false,
         }
     }
 
@@ -212,10 +214,7 @@ struct Bare;
 
 impl Adapter for Bare {
     fn facts(&self) -> Facts {
-        Facts {
-            places: false,
-            ..Stored::default().facts()
-        }
+        Stored::default().facts()
     }
 
     fn write_row(&mut self, _row: &Row<'_>, _out: &mut dyn Write) -> io::Result<()> {
@@ -708,21 +707,41 @@ fn a_check_is_asked_and_its_answer_read() {
 }
 
 #[test]
-fn what_is_placed_is_placed_only_by_an_adapter_that_says_it_can() {
+fn what_is_placed_is_placed_only_by_an_adapter_that_implements_it() {
     let placing = Placing {
         image: Identity::new(3),
         down: 4,
     };
     let mut out = Vec::new();
     let mut stored = Stored::default();
-    assert!(stored.facts().places);
     stored.held().unwrap().place(placing, &mut out).unwrap();
     assert_eq!(stored.log(), [Call::Place(placing)]);
     let mut bare = Bare;
     assert_eq!(bare.holds_images(), bare.held().is_some());
-    assert!(!bare.facts().places);
     let error = bare.held().unwrap().place(placing, &mut out).unwrap_err();
     assert_eq!(error.kind(), io::ErrorKind::Unsupported);
+}
+
+#[test]
+fn a_crop_is_placed_and_taken_away_only_by_an_adapter_that_implements_it() {
+    let crop = Crop {
+        image: Identity::new(3),
+        x: 0,
+        y: 0,
+        width: 10,
+        height: 20,
+        columns: 1,
+        frame: None,
+    };
+    let mut out = Vec::new();
+    let mut bare = Bare;
+    let held = bare.held().unwrap();
+    let placed = held.place_crop(&crop, 5, &mut out).unwrap_err();
+    let unplaced = held.unplace(crop.image, 5, &mut out).unwrap_err();
+    for error in [placed, unplaced] {
+        assert_eq!(error.kind(), io::ErrorKind::Unsupported);
+    }
+    assert!(out.is_empty());
 }
 
 #[test]

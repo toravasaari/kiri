@@ -72,11 +72,12 @@ impl Adapter for Kitty {
             signal: FrameSignal::Answer,
             max_cells: Some(graphics::MAX_CELLS),
             max_pixels_across: None,
-            places: true,
             drawing: Drawing::Characters,
             scrolls_on_last_row: false,
             draws_by_row: false,
             redraws_on_focus: false,
+            stores_at_most: None,
+            loses_on_resize: false,
         }
     }
 
@@ -191,16 +192,22 @@ impl Held for Kitty {
 
     /// An opaque still is kept at three bytes a pixel, as it is sent.
     fn kept_bytes(&self, image: &Outgoing<'_>) -> usize {
-        let bytes = image.pixels.as_raw().len();
-        match image.kind {
-            Kind::Image(_) if graphics::is_opaque(&pixels(image.pixels)) => bytes / 4 * 3,
-            _ => bytes,
-        }
+        kept_bytes(image)
+    }
+}
+
+/// How many bytes the terminal keeps of `image`: three a pixel for an
+/// opaque still, which goes as RGB, and four for anything else.
+pub(super) fn kept_bytes(image: &Outgoing<'_>) -> usize {
+    let bytes = image.pixels.as_raw().len();
+    match image.kind {
+        Kind::Image(_) if graphics::is_opaque(&pixels(image.pixels)) => bytes / 4 * 3,
+        _ => bytes,
     }
 }
 
 /// `image` as the pixels `graphics` sends.
-fn pixels(image: &RgbaImage) -> Pixels<'_> {
+pub(super) fn pixels(image: &RgbaImage) -> Pixels<'_> {
     let (width, height) = image.dimensions();
     Pixels {
         width,
@@ -212,7 +219,7 @@ fn pixels(image: &RgbaImage) -> Pixels<'_> {
 /// `links` as runs over the placeholders of the image's columns `written`,
 /// counted from the first of them: what is over other columns is left out
 /// and a link that reaches past them ends at their edge.
-fn clip<'a>(links: &'a [RowLink], written: &Range<u16>) -> Vec<LinkRun<'a>> {
+pub(super) fn clip<'a>(links: &'a [RowLink], written: &Range<u16>) -> Vec<LinkRun<'a>> {
     (links.iter())
         .filter_map(|link| {
             let from = link.columns.start.max(written.start);

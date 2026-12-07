@@ -17,7 +17,8 @@ fn sends_the_queries_in_order() {
         queries(false, GraphicsQuery::Plain),
         [
             "\r\x1b[6n\x1b]66;w=2; \x1b\\\x1b[6n\x1b]66;s=2; \x1b\\\x1b[6n\
-                 \x1b_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\\x1b]10;?\x1b\\\x1b]11;?\x1b\\",
+                 \x1b_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\\
+                 \x1b_Gi=32,a=q,U=1,s=1,v=1,f=24,t=d;AAAA\x1b\\\x1b]10;?\x1b\\\x1b]11;?\x1b\\",
             &(0..16)
                 .map(|index| format!("\x1b]4;{index};?\x1b\\"))
                 .collect::<String>(),
@@ -33,7 +34,7 @@ fn sends_the_graphics_query_wrapped_for_tmux() {
     let wrapped = "\x1bPtmux;\x1b\x1b_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\x1b\x1b\\\x1b\\";
     // tmux answers the device attributes itself, at once; kitty's
     // answer to the wrapped ones comes after its graphics answer.
-    let expected = plain.replace(query::GRAPHICS, wrapped) + "\x1bPtmux;\x1b\x1b[c\x1b\\";
+    let expected = plain.replace(GRAPHICS_AND_PLACEHOLDERS, wrapped) + "\x1bPtmux;\x1b\x1b[c\x1b\\";
     assert_eq!(queries(false, GraphicsQuery::Wrapped), expected);
 }
 
@@ -42,7 +43,7 @@ fn behind_tmux_the_cell_size_is_asked_from_the_terminal_outside() {
     // tmux answers it itself, from a pixel size it may not know.
     let plain = queries(false, GraphicsQuery::Plain);
     let wrapped = "\x1bPtmux;\x1b\x1b_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\x1b\x1b\\\x1b\\";
-    let expected = plain.replace(query::GRAPHICS, wrapped)
+    let expected = plain.replace(GRAPHICS_AND_PLACEHOLDERS, wrapped)
         + "\x1bPtmux;\x1b\x1b[16t\x1b\\\x1bPtmux;\x1b\x1b[c\x1b\\";
     assert_eq!(queries(true, GraphicsQuery::Wrapped), expected);
 }
@@ -50,8 +51,33 @@ fn behind_tmux_the_cell_size_is_asked_from_the_terminal_outside() {
 #[test]
 fn skips_the_graphics_query_when_told() {
     let plain = queries(true, GraphicsQuery::Plain);
-    let expected = plain.replace(query::GRAPHICS, "");
+    let expected = plain.replace(GRAPHICS_AND_PLACEHOLDERS, "");
     assert_eq!(queries(true, GraphicsQuery::Skip), expected);
+}
+
+/// The graphics query and the placeholder query right after it, as the
+/// probe sends them to a terminal that is not behind tmux.
+const GRAPHICS_AND_PLACEHOLDERS: &str = concat!(
+    "\x1b_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\",
+    "\x1b_Gi=32,a=q,U=1,s=1,v=1,f=24,t=d;AAAA\x1b\\",
+);
+
+#[test]
+fn asks_for_placeholders_right_after_the_graphics_query() {
+    let sent = queries(true, GraphicsQuery::Plain);
+    assert_eq!(sent.matches(query::PLACEHOLDERS).count(), 1, "{sent:?}");
+    assert!(sent.contains(GRAPHICS_AND_PLACEHOLDERS), "{sent:?}");
+    // Before the device attributes, whose answer ends the reading.
+    let at = sent.find(query::PLACEHOLDERS).unwrap();
+    assert!(at < sent.find(DEVICE_ATTRIBUTES).unwrap(), "{sent:?}");
+}
+
+#[test]
+fn behind_tmux_the_placeholder_query_is_not_sent() {
+    for graphics in [GraphicsQuery::Wrapped, GraphicsQuery::Skip] {
+        let sent = queries(true, graphics);
+        assert!(!sent.contains("i=32"), "{graphics:?}: {sent:?}");
+    }
 }
 
 #[test]
