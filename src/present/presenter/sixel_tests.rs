@@ -592,3 +592,24 @@ fn behind_tmux_a_picture_row_is_not_guarded_as_its_tiles_go_by_passthrough() {
     // The frame's own reset after the update stays; no region is set.
     assert!(!frames[0].contains(REGION), "{:?}", frames[0]);
 }
+
+#[test]
+fn a_changed_picture_row_on_the_last_row_in_zellij_is_erased_by_spaces_and_then_guarded() {
+    let (images, placements) = pictures(2, 1, &[("a.png", [200, 0, 0]), ("b.png", [0, 0, 200])]);
+    let mut caps = padding();
+    if let Graphics::Sixel(limits) = &mut caps.graphics {
+        limits.erase_keeps_pictures = true;
+    }
+    let (red, blue) = (
+        with_picture_at(4, 4, &placements[0]),
+        with_picture_at(4, 4, &placements[1]),
+    );
+    let frames = frames_of(&images, &caps, &[(&red, &[]), (&blue, &[])]);
+    // The row is erased with the window's 20 spaces between a saved cursor and its
+    // restoring, then the region is set, the
+    // cursor moved, the row written and the region reset.
+    let erase = format!("ESC [4;1HESC 7\r{}ESC 8", " ".repeat(20));
+    let row = "ESC 7  ESC 8ESC P0;1;0q\"1;1;20;20#0;2;0;0;78#0!20~-#0!20~-#0!20~-#0!20BESC \\ESC 8ESC [2C";
+    let expected = format!("ESC [?2026h{erase}{REGION}ESC [4;1H{row}{NO_REGION}ESC [?2026l");
+    assert_eq!(frames[1], expected);
+}
