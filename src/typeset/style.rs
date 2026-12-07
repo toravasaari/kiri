@@ -721,8 +721,7 @@ impl Line {
     /// no text of a larger scale, or holds an image or a loading band, which
     /// cannot be drawn smaller.
     pub fn fitted(&self, rows: u8) -> Option<Self> {
-        let image = self.image.is_some() || self.loading.is_some();
-        if rows == 0 || image || self.spans.iter().any(|span| span.embed.is_some()) {
+        if rows == 0 || self.holds_picture() || self.loading.is_some() {
             return None;
         }
         let size = TextSize::new(rows)?;
