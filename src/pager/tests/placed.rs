@@ -408,7 +408,7 @@ fn in_zellij_p_plays_an_animation_and_each_tick_shows_the_next_frame_of_its_rows
     let mut reads: Vec<&[u8]> = vec![b"p"];
     reads.extend(idle(40));
     reads.push(b"q");
-    let mut terminal = Fake::new(80, 6, &reads).answering();
+    let mut terminal = Fake::new(80, 6, &reads);
     run_document(
         &document,
         &mut inputs,
@@ -417,6 +417,10 @@ fn in_zellij_p_plays_an_animation_and_each_tick_shows_the_next_frame_of_its_rows
     );
     let most = agree(&terminal).unwrap_or_else(|error| panic!("{error}"));
     assert!(most > 0, "the animation shows no image");
+    // A held image's frames keep kiri's timer, as Ghostty's do: no row is
+    // a frame's traffic, so the writer asks for no cursor position.
+    let written = String::from_utf8_lossy(&terminal.out);
+    assert!(!written.contains("\x1b[6n"), "a cursor query was written");
     // Each tick's pieces, as the screen keeps them: the set of images
     // placed on the picture's rows, which changes with each frame.
     let mut screen = Screen::new();
