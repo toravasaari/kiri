@@ -316,6 +316,11 @@ pub(crate) fn profile(
     if wanted.forced_sixel {
         caps = forced_sixel(caps, probe, pane, &carrier);
     }
+    // Behind tmux, the terminal outside says 24-bit colour in tmux's `RGB`
+    // feature, whether or not it answered the probe.
+    if pane.is_some_and(|pane| pane.rgb == Some(true)) {
+        caps.colours = Depth::True;
+    }
     // The carrier is the one source of what passes: tmux passes no text
     // sizing, and where none is between, every fact is passed.
     caps.text_sizing &= carrier.passes_text_sizing;

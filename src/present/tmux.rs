@@ -74,6 +74,9 @@ pub struct Pane {
     /// `hyperlinks` feature among `client_termfeatures`; `None` when tmux
     /// did not tell.
     pub hyperlinks: Option<bool>,
+    /// Whether the terminal outside tmux has 24-bit colour: the `RGB`
+    /// feature among `client_termfeatures`; `None` when tmux did not tell.
+    pub rgb: Option<bool>,
     /// The terminal outside tmux as its `TERM` names it, tmux's
     /// `client_termname`, such as `xterm-kitty`: the name to give
     /// `terminal-features` in tmux.conf.

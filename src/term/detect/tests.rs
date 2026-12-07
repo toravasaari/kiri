@@ -1384,6 +1384,39 @@ fn xterm_scrolls_as_text_but_not_while_it_draws_sixel() {
 }
 
 #[test]
+fn behind_tmux_the_outside_terminal_s_rgb_feature_gives_24_bit_colour() {
+    // tmux's own TERM says 256 colours; the terminal outside tells in tmux's
+    // `client_termfeatures`, and no probe answers here.
+    for (features, depth) in [
+        ("bpaste,RGB,focus", Depth::True),
+        ("bpaste,clipboard,focus", Depth::C256),
+    ] {
+        let mut env = in_tmux();
+        env.term = Some("tmux-256color".into());
+        let answer = format!("kitty(0.47.1)|on|1|{features}|xterm-kitty|0|0|off|bottom");
+        let run = |args: &[&str]| {
+            let display = args[0] == "display-message";
+            Some(if display {
+                answer.clone()
+            } else {
+                String::new()
+            })
+        };
+        let found = detect(
+            Mode::Auto,
+            None,
+            &env,
+            Passthrough::Detect,
+            Some(XTERM_WINDOW),
+            true,
+            |_, _| None,
+            &run,
+        );
+        assert_eq!(found.caps.colours, depth, "{features:?}");
+    }
+}
+
+#[test]
 fn xterm_has_24_bit_colour_though_its_environment_says_nothing() {
     let caps = detected(Mode::Auto, crate::term::testing::XTERM_407, XTERM_WINDOW);
     assert!(caps.truecolor());
