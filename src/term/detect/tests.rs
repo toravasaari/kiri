@@ -155,7 +155,7 @@ fn inside_tmux_the_graphics_query_is_wrapped() {
     assert!(caps.draws_images());
     assert_eq!(caps.max_image_cells(), MAX_CELLS);
     assert!(caps.carrier.wraps_graphics);
-    assert!(caps.truecolor);
+    assert!(caps.truecolor());
     // tmux cannot pass text sizing, and links and underline styles
     // need tmux features of their own.
     assert!(!caps.text_sizing);
@@ -907,7 +907,7 @@ fn colorterm_tells_of_24_bit_colour() {
     ] {
         let env = env_with(|env| env.colorterm = value.map(Into::into));
         let caps = with_environment(Capabilities::ansi(80), &env);
-        assert_eq!(caps.truecolor, truecolor, "{value:?}");
+        assert_eq!(caps.truecolor(), truecolor, "{value:?}");
     }
 }
 
@@ -1223,7 +1223,7 @@ fn sixel_alone_is_sixel_and_is_drawn_when_a_cell_size_is_known() {
     // The probe says who would play; the profile takes it back where no
     // image is drawn (`the_profile_says_nobody_plays_where_no_image_is_drawn`).
     assert_eq!(caps.playback, Playback::Redraw);
-    assert!(!caps.truecolor);
+    assert!(!caps.truecolor());
 }
 
 #[test]
@@ -1349,11 +1349,11 @@ fn xterm_scrolls_as_text_but_not_while_it_draws_sixel() {
 #[test]
 fn xterm_has_24_bit_colour_though_its_environment_says_nothing() {
     let caps = detected(Mode::Auto, crate::term::testing::XTERM_407, XTERM_WINDOW);
-    assert!(caps.truecolor);
+    assert!(caps.truecolor());
     // The answer is what tells, not a variable: without it, as in a
     // terminal that rounds colours, there is no 24-bit colour.
     let rounded = crate::term::testing::XTERM_407.replace("38:2::1:2:3", "38:5:16");
-    assert!(!detected(Mode::Auto, &rounded, XTERM_WINDOW).truecolor);
+    assert!(!detected(Mode::Auto, &rounded, XTERM_WINDOW).truecolor());
 }
 
 #[test]

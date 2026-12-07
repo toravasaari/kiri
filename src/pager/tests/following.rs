@@ -1,5 +1,6 @@
 use super::*;
 use crate::session::look::Look;
+use crate::typeset::caps::Depth;
 
 /// The look of a version of a document, told apart by `length`.
 fn look(length: u64) -> Change {
@@ -842,7 +843,7 @@ fn drawing_known_colours() -> Capabilities {
         cell_pixels: Some((10, 20)),
         ..Capabilities::kitty(60)
     };
-    caps.truecolor = true;
+    caps.colours = Depth::True;
     caps.foreground = known.foreground;
     caps.background = known.background;
     caps.palette[0] = known.palette[0];

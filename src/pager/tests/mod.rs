@@ -8,6 +8,7 @@ use crate::present::seen::Seen;
 use crate::session::look::{Change, Look};
 use crate::session::sources::{Session, SourceFile};
 use crate::session::state::{FRAME, POLL, Told};
+use crate::typeset::caps::Depth;
 use crate::typeset::color::Color;
 use crate::typeset::input::Input;
 use crate::typeset::model::{Document, File};
@@ -732,7 +733,7 @@ fn sorted(mut ids: Vec<u32>) -> Vec<u32> {
 /// black and yellow in the palette.
 fn known_colours() -> Capabilities {
     let mut caps = Capabilities::ansi(80);
-    caps.truecolor = true;
+    caps.colours = Depth::True;
     caps.foreground = Some(Color::Rgb(200, 200, 200));
     caps.background = Some(Color::Rgb(0, 0, 0));
     caps.palette[0] = Some(Color::Rgb(0, 0, 0));

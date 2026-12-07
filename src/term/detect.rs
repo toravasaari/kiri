@@ -22,7 +22,7 @@ use crate::present::kitty::adapter::Kitty;
 use crate::present::kitty::query;
 use crate::present::tmux::Pane;
 use crate::typeset::caps::{
-    Capabilities, Carrier, Effort, Graphics, KittyGraphics, Playback, Showing, SixelGraphics,
+    Capabilities, Carrier, Depth, Effort, Graphics, KittyGraphics, Playback, Showing, SixelGraphics,
 };
 use crate::typeset::facts::{self, Fact};
 
@@ -402,7 +402,11 @@ fn name_facts(sixel: &mut SixelGraphics, terminal: Option<&str>) {
 /// 24-bit colour and hyperlinks.
 fn with_environment(mut caps: Capabilities, env: &Environment) -> Capabilities {
     let colorterm = env.colorterm.as_deref();
-    caps.truecolor = colorterm.is_some_and(|v| v == "truecolor" || v == "24bit");
+    caps.colours = if colorterm.is_some_and(|v| v == "truecolor" || v == "24bit") {
+        Depth::True
+    } else {
+        Depth::C256
+    };
     caps.hyperlinks = hyperlinks_by_environment(env);
     caps
 }
@@ -459,9 +463,11 @@ fn with_probe(mut caps: Capabilities, probe: &answers::Probe, carrier: &Carrier)
     // of them also do 24-bit colour, OSC 8 and underline styles.
     // A terminal that kept a colour it was set in 24 bits has 24-bit colour,
     // whatever its environment says; xterm sets no `COLORTERM`.
-    caps.truecolor |= probe.truecolor;
+    if probe.truecolor {
+        caps.colours = Depth::True;
+    }
     if probe.text_sizing || probe.kitty_graphics {
-        caps.truecolor = true;
+        caps.colours = Depth::True;
         caps.hyperlinks = true;
         caps.styled_underlines = true;
     }

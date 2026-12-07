@@ -601,7 +601,7 @@ mod tests {
         assert!(caps.draws_images());
         assert!(caps.draws_sixel());
         assert!(!caps.text_sizing);
-        assert!(caps.truecolor);
+        assert!(caps.truecolor());
         assert_eq!(caps.cell_pixels, Some((12, 23)));
         assert!(!caps.scroll);
     }

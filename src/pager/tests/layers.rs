@@ -9,6 +9,7 @@ use super::*;
 use crate::present::seen::Cell;
 use crate::session::search::Search;
 use crate::session::status::Found;
+use crate::typeset::caps::Depth;
 
 /// Matches in yellow and the current one in orange, as text colours and
 /// not as reverse video.
@@ -81,7 +82,7 @@ fn text_frames(document: &Document, keys: &[&[u8]]) -> Fake {
     let mut terminal = Fake::new(60, 6, keys);
     // Kitty, for the hyperlinks that the links are of.
     let caps = Capabilities {
-        truecolor: true,
+        colours: Depth::True,
         foreground: known_colours().foreground,
         background: known_colours().background,
         ..screen_caps(80)

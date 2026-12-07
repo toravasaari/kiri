@@ -3,6 +3,7 @@
 use std::rc::Rc;
 
 use super::*;
+use crate::typeset::caps::Depth;
 use crate::typeset::reading::Fonts;
 use crate::typeset::reading::engine::Reading;
 
@@ -954,7 +955,7 @@ fn the_status_line_cuts_a_long_link_in_the_middle() {
 #[test]
 fn b_paints_the_rows_around_the_page_too() {
     let mut caps = screen();
-    caps.truecolor = true;
+    caps.colours = Depth::True;
     caps.background = Some(crate::typeset::color::Color::Rgb(16, 32, 48));
     let mut terminal = Fake::new(80, 10, &[b"B"]);
     let mut inputs = Inputs {

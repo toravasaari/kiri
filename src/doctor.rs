@@ -207,7 +207,7 @@ fn write_terminal(facts: &Facts, out: &mut String) -> std::fmt::Result {
     row(out, &["Image protocols found", &found])?;
     write_drawing(caps, out)?;
     row(out, &["Text sizing", yes_no(caps.text_sizing)])?;
-    let colours = match (caps.styling, caps.color, caps.truecolor) {
+    let colours = match (caps.styling, caps.color, caps.truecolor()) {
         (false, _, _) => "none",
         (true, false, _) => "off: `NO_COLOR`",
         (true, true, true) => "24-bit",
