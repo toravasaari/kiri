@@ -460,7 +460,7 @@ fn run_of(writer: &Writer, can_reload: bool, started: Instant, inputs: &Inputs) 
         adapter: writer.facts(),
         carrier: inputs.caps.carrier.clone(),
         started,
-        draws_images: inputs.caps.draws_images(),
+        fine_images: inputs.caps.draws_fine_images(),
     }
 }
 

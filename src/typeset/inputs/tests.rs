@@ -292,3 +292,17 @@ fn laying_out_a_document_with_pictures_and_code_does_not_load_the_fonts() {
     driver::layout(&crate::typeset::parse::parse(source), &inputs);
     assert!(!fonts.loaded());
 }
+
+#[test]
+fn headings_are_images_on_kitty_and_sixel_where_asked() {
+    let theme = Theme::default();
+    let sixel = Capabilities::sixel(80);
+    for caps in [no_text_sizing(), sixel] {
+        assert!(
+            heading_look(Headings::Images, false, &theme, &caps).is_some(),
+            "{caps:?}"
+        );
+    }
+    let ansi = Capabilities::ansi(80);
+    assert_eq!(heading_look(Headings::Images, false, &theme, &ansi), None);
+}

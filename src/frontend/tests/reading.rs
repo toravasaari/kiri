@@ -324,3 +324,31 @@ fn m_on_a_lone_file_loads_the_pictures_in_its_text() {
         ran.out
     );
 }
+
+#[test]
+fn reading_mode_is_on_by_default_on_sixel() {
+    let ran = (Sim::new(40, 8)
+        .caps(Capabilities::sixel(40))
+        .reading_by_default())
+    .file("long.md", &long())
+    .settings(|settings| settings.paging = Paging::Always)
+    .keys(10, "q")
+    .kiri(&["long.md"]);
+    ok(&ran);
+    assert!(ran.out.contains("\u{1b}P"), "no sixel in {:?}", ran.out);
+    assert_eq!(ran.err, "");
+}
+
+// Pins only that a diagram shows as its source without images. It does not
+// reach the gate in `given::drawn` (`draws_fine_images`): without images
+// the loader returns early in `given.rs`, before that arm.
+#[test]
+fn a_diagram_is_text_without_images() {
+    let ran = (Sim::new(40, 8).caps(Capabilities::ansi(40)).asks_reading())
+        .file("flow.mmd", "flowchart TD\n")
+        .settings(|settings| settings.paging = Paging::Never)
+        .kiri(&["flow.mmd"]);
+    ok(&ran);
+    assert!(!ran.out.contains(GRAPHICS), "{:?}", ran.out);
+    assert!(plain(&ran.out).contains("flowchart TD"), "{:?}", ran.out);
+}

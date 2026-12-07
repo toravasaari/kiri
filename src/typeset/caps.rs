@@ -390,6 +390,14 @@ impl Capabilities {
         self.styling && self.max_image_cells() > 0
     }
 
+    /// Whether the pictures are fine enough to carry text: kitty's and
+    /// sixel's are, and reading mode, headings as images, formulas and
+    /// diagrams need that. Equal to [`Self::draws_images`] for now; the two
+    /// part when blocks come, which draw pictures but not fine ones.
+    pub fn draws_fine_images(&self) -> bool {
+        self.draws_images()
+    }
+
     /// The most rows and the most columns one image may cover; 0 when the
     /// terminal draws no images. See [`KittyGraphics::max_image_cells`].
     /// Sixel has no limit: its slices are one cell high and tiles go
@@ -521,6 +529,22 @@ mod tests {
         };
         assert!(!unknown.draws_images());
         assert_eq!(unknown.max_image_cells(), 0);
+    }
+
+    #[test]
+    fn fine_images_are_drawn_where_images_are_for_now() {
+        // The two part when blocks come: blocks draw pictures, but not fine
+        // enough to carry text. Until then they are equal.
+        for caps in [
+            Capabilities::kitty(80),
+            Capabilities::sixel(80),
+            Capabilities::ansi(80),
+        ] {
+            assert_eq!(caps.draws_fine_images(), caps.draws_images());
+        }
+        assert!(Capabilities::kitty(80).draws_fine_images());
+        assert!(Capabilities::sixel(80).draws_fine_images());
+        assert!(!Capabilities::ansi(80).draws_fine_images());
     }
 
     #[test]

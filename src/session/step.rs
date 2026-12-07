@@ -59,8 +59,9 @@ pub(crate) struct Run {
     /// When the pager started, from when the bands below the images that
     /// load move.
     pub(crate) started: Instant,
-    /// Whether the terminal draws images, which reading mode needs.
-    pub(crate) draws_images: bool,
+    /// Whether the pictures are fine enough for reading mode, which needs
+    /// them.
+    pub(crate) fine_images: bool,
 }
 
 impl Run {

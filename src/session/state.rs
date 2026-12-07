@@ -1209,7 +1209,7 @@ impl State {
     /// Answers `M`: reading mode goes on or off. The loop loads what it
     /// shows that the text does not once it lays the document out again.
     fn reading(&mut self, run: &Run) -> Vec<Effect> {
-        if !run.draws_images {
+        if !run.fine_images {
             self.told = Some(Told::new(NEEDS_IMAGES));
             return vec![Effect::Relayout { reuse: false }];
         }
@@ -1233,7 +1233,7 @@ impl State {
     /// about how large they are now. Text mode takes the zoom too, for when
     /// reading mode comes back; without images there is no reading mode.
     fn step_zoom(&mut self, larger: bool, layout: &Layout, run: &Run, now: Instant) -> Vec<Effect> {
-        if !run.draws_images {
+        if !run.fine_images {
             self.told = Some(Told::new(NEEDS_IMAGES));
             return Vec::new();
         }
