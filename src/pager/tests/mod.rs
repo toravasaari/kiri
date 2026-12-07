@@ -28,6 +28,7 @@ mod links;
 mod loading;
 mod measure;
 mod opening;
+mod placed;
 mod placement;
 mod reading;
 mod reload;
