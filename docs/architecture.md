@@ -977,7 +977,8 @@ the wrapped query is skipped, no second answer comes and sixel is not named.
 The protocol is then chosen in this order: kitty with placeholders where the
 terminal has them, sixel where it lists 4, kitty placed where the graphics
 query works, the placeholder query is rejected and no carrier wraps graphics,
-and alt text for any other terminal that answers the graphics query. Sixel is drawn wherever it is chosen, on any
+and alt text for any other terminal that answers the graphics query. Sixel is
+drawn wherever it is chosen, on any
 terminal whose attributes list 4, and with `--mode sixel` where they do not.
 Behind tmux it is drawn where tmux told where kiri's pane is, each tile put
 at its cell through the passthrough (below); without the place, as in a
