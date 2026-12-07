@@ -45,6 +45,32 @@ pub const GRAPHICS: &str = "\x1b_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\";
 /// [`graphics::START`](super::graphics::START), which a test checks.
 pub const GRAPHICS_ANSWER: &str = "\x1b_Gi=31;OK";
 
+/// Asks the graphics protocol to check a one-pixel image shown through
+/// Unicode placeholders (`U=1`), without storing it, under an id of its
+/// own. kitty and Ghostty answer `OK`; zellij, which draws kitty's images
+/// itself but no placeholders, answers an error; a terminal without the
+/// graphics protocol ignores it. [`placeholders_rejected`] reads the answer.
+pub const PLACEHOLDERS: &str = "\x1b_Gi=32,a=q,U=1,s=1,v=1,f=24,t=d;AAAA\x1b\\";
+
+/// Whether `text` holds an answer to [`PLACEHOLDERS`] that is not `OK`,
+/// such as zellij's `ENOTSUPPORTED:unicode placeholders are not supported`.
+/// No answer, or one cut short, tells nothing, and is not a rejection.
+pub fn placeholders_rejected(text: &str) -> bool {
+    const START: &str = "\x1b_Gi=32";
+    text.match_indices(START).any(|(at, _)| {
+        let rest = &text[at + START.len()..];
+        if !rest.starts_with([';', ',']) {
+            return false;
+        }
+        let Some(end) = rest.find(['\x1b', '\x07']) else {
+            return false;
+        };
+        rest[..end]
+            .split_once(';')
+            .is_some_and(|(_, message)| message != "OK")
+    })
+}
+
 /// Asks for the size of one cell in pixels (XTWINOPS 16), which kitty
 /// answers also where the kernel's window size has no pixels.
 pub const CELL_SIZE: &str = "\x1b[16t";
@@ -176,6 +202,37 @@ mod tests {
         use super::super::graphics::START;
         assert!(GRAPHICS.starts_with(START));
         assert!(GRAPHICS_ANSWER.starts_with(START));
+        assert!(PLACEHOLDERS.starts_with(START));
+    }
+
+    const REJECTED: &str = "\x1b_Gi=32;ENOTSUPPORTED:unicode placeholders are not supported\x1b\\";
+
+    #[test]
+    fn an_answer_to_the_placeholder_query_other_than_ok_rejects_them() {
+        assert!(placeholders_rejected(REJECTED));
+        assert!(placeholders_rejected(&format!(
+            "\x1b_Gi=31;OK\x1b\\{REJECTED}\x1b[?62;52c"
+        )));
+        // Ended by BEL, and with more keys before the message.
+        assert!(placeholders_rejected("\x1b_Gi=32;EINVAL\x07"));
+        assert!(placeholders_rejected("\x1b_Gi=32,p=1;EINVAL\x1b\\"));
+        assert!(!placeholders_rejected("\x1b_Gi=32;OK\x1b\\"));
+    }
+
+    #[test]
+    fn no_answer_to_the_placeholder_query_tells_nothing() {
+        assert!(!placeholders_rejected(""));
+        assert!(!placeholders_rejected("\x1b[?63;1;2;4;6;9;15;17;22;28c"));
+        // zellij under xterm rejects the graphics query too; that is not an
+        // answer about placeholders.
+        assert!(!placeholders_rejected(
+            "\x1b_Gi=31;ENOTSUPPORTED:kitty graphics not supported by host terminal\x1b\\"
+        ));
+        // Another image id that starts with the same digits.
+        assert!(!placeholders_rejected("\x1b_Gi=321;EINVAL\x1b\\"));
+        // An answer cut short.
+        assert!(!placeholders_rejected("\x1b_Gi=32;ENOTSUPP"));
+        assert!(!placeholders_rejected("\x1b_Gi=32"));
     }
 
     #[test]

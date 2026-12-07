@@ -848,7 +848,10 @@ size from `CSI 16 t` where that has no pixels or inside tmux), whether the
 text sizing and graphics protocols work, the background and palette colours,
 and the terminal's name and version (XTVERSION). 24-bit colour, hyperlinks and
 underline styles follow from either protocol working. Images need the graphics
-protocol's Unicode placeholders, which no query reveals; kiri assumes them
+protocol's Unicode placeholders. A query for them tells only when a terminal
+rejects them, as zellij does; kitty and Ghostty answer `OK`, and a terminal
+without the graphics protocol says nothing. The probe asks it, outside tmux,
+but kiri does not decide by the answer yet. It assumes placeholders
 when the graphics protocol works and the terminal is kitty 0.28 or later
 or Ghostty 1.0 or later, or when both protocols work, since text sizing
 came to kitty long after placeholders. Elsewhere images are alt text.
@@ -1076,7 +1079,7 @@ writes as it is into a pipe.
 | Text sizing | OSC 66 (kitty 0.40+) | `src/present/kitty/text.rs` | Headings in a larger font; without it, headings as images |
 | Graphics | APC `_G` | `src/present/kitty/graphics.rs` | Images and diagrams, later formulas |
 | Unicode placeholders | U+10EEEE with graphics | `src/present/kitty/graphics.rs` | Images that scroll with text, work in pagers and tmux |
-| Protocol queries | OSC 66 tests, APC `_G` query | `src/present/kitty/query.rs` | Telling whether kitty's protocols work |
+| Protocol queries | OSC 66 tests, APC `_G` queries (the graphics query, and one with `U=1` for placeholders) | `src/present/kitty/query.rs` | Telling whether kitty's protocols work, and whether the terminal rejects placeholders |
 | Sixel | DCS `P1;P2;P3 q` … ST; ESC 7, ESC 8; ESC M | `src/present/sixel/` | Images on terminals that draw sixel and not kitty's placeholders: one slice of cell height for each image row, so the presenter's row-by-row rewriting works on them; the encoder is pure, and sixel's adapter, `src/present/sixel/adapter.rs`, puts each slice over blank cells between a saved cursor and its restoring; printed rows with a sixel are written after `\n ESC M` |
 | Hyperlinks | OSC 8 | `src/present/output.rs`, `src/present/kitty/graphics.rs` | Clickable links, also over the cells of an image |
 | Clipboard | OSC 52 | `src/present/clipboard.rs` | Copying a link's URL |

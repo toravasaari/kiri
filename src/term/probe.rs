@@ -55,7 +55,8 @@ fn palette() -> String {
 /// How the probe sends the graphics protocol query.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GraphicsQuery {
-    /// As it is.
+    /// As it is, followed by the query whether the terminal has Unicode
+    /// placeholders. Behind tmux that one is not sent.
     Plain,
     /// Wrapped in tmux's passthrough, so that it reaches the terminal
     /// outside tmux.
@@ -65,7 +66,8 @@ pub enum GraphicsQuery {
 }
 
 /// Cursor position reports around kitty's two text sizing tests, then a
-/// graphics protocol query, the foreground, background and palette
+/// graphics protocol query and, not behind tmux, the query whether the
+/// terminal has Unicode placeholders, the foreground, background and palette
 /// colours, the terminal's version, whether a
 /// colour set in 24 bits is kept, the cell size if `ask_cell_size`,
 /// and primary device attributes. Every terminal answers the last one,
@@ -82,7 +84,11 @@ fn queries(ask_cell_size: bool, graphics: GraphicsQuery) -> String {
     let [width, scale] = query::text_sizing();
     let cell_size = if ask_cell_size { query::CELL_SIZE } else { "" };
     let (graphics, cell_size, end) = match graphics {
-        GraphicsQuery::Plain => (query::GRAPHICS.to_owned(), cell_size, String::new()),
+        GraphicsQuery::Plain => (
+            [query::GRAPHICS, query::PLACEHOLDERS].concat(),
+            cell_size,
+            String::new(),
+        ),
         GraphicsQuery::Wrapped => (
             tmux::passthrough(query::GRAPHICS),
             "",
