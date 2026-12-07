@@ -448,6 +448,7 @@ impl Sim {
         );
     }
 
+    #[expect(clippy::too_many_lines)]
     pub(super) fn go(self, files: &[&str], report: Option<&str>) -> Ran {
         self.check_for_kiri();
         let Sim {
@@ -506,7 +507,12 @@ impl Sim {
         };
         if let Some(markdown) = report {
             let settings = settings();
-            let caps = platform.capabilities(settings.mode, settings.width, settings.passthrough);
+            let caps = platform.capabilities(
+                settings.mode,
+                settings.width,
+                settings.passthrough,
+                settings.colors,
+            );
             let document = parse(markdown);
             let name = "kiri --report";
             let paging = settings.paging;

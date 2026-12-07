@@ -9,7 +9,7 @@ use crate::present::adapter::{Cells, Identity, Sending};
 use crate::session::look::Look;
 use crate::term::testing::Recorded;
 use crate::term::{Mode, WindowSize};
-use crate::typeset::caps::Capabilities;
+use crate::typeset::caps::{Capabilities, Depth};
 use std::cell::RefCell;
 use std::io::{self, Cursor, Read, Write};
 use std::path::{Path, PathBuf};
@@ -179,6 +179,7 @@ impl Platform for SimPlatform {
         mode: Mode,
         width: Option<u16>,
         passthrough: Passthrough,
+        colours: Option<Depth>,
     ) -> (Capabilities, Sending) {
         let (mut caps, sending) = match self.recorded {
             Some(recorded) => {
@@ -186,7 +187,7 @@ impl Platform for SimPlatform {
                 let window = recorded.window(size.columns, size.rows);
                 let terminal = self.stdout_is_terminal();
                 let found = recorded
-                    .detect(mode, width, passthrough, window, terminal)
+                    .detect(mode, width, passthrough, window, terminal, colours)
                     .0;
                 (found.caps, found.sending)
             }

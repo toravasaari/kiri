@@ -92,6 +92,7 @@ impl<'a> Resolver<'a> {
 /// shown; kiri then fails. One file has no header, and the pager reads it
 /// again when it changes. `resolver` resolves the settings again, `None`
 /// when they are not to be watched.
+#[expect(clippy::too_many_lines)]
 pub(super) fn show_resolved(
     platform: &dyn Platform,
     asked: &Asked,
@@ -150,7 +151,12 @@ pub(super) fn show_resolved(
     };
     let adjusted = Adjusted::for_files(&settings, &files, reading_named);
     let context = Context::new(platform, asked.follow, reading_named, &settings, adjusted);
-    let (caps, sending) = platform.capabilities(context.mode, context.width, settings.passthrough);
+    let (caps, sending) = platform.capabilities(
+        context.mode,
+        context.width,
+        settings.passthrough,
+        settings.colors,
+    );
     let caps = plan::on_page(caps, settings.paper);
     // The capabilities exist only now: sixel placed through tmux needs the
     // pager, so `auto` pages here, before `opens` is computed.

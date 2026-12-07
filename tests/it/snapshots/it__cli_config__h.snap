@@ -20,6 +20,8 @@ Options:
       --width <WIDTH>           Width in cells; defaults to the terminal width
       --mode <MODE>             Which terminal features to use [default: auto] [possible values:
                                 auto, plain, ansi, kitty, sixel]
+      --colors <DEPTH>          Colours the terminal shows: 16, 256 or truecolor [possible values:
+                                16, 256, truecolor]
       --theme <THEME>           Theme file, or a theme's name
       --light                   A light page in greys, as --theme light
       --dark                    A dark page in greys, as --theme dark

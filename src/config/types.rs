@@ -19,6 +19,7 @@ use crate::present::ledger::MEGABYTE;
 use crate::session::settings::{
     Follow, FollowJump, ImageMode, InitialLoad, Paging, SearchCase, Toc,
 };
+use crate::typeset::caps::Depth;
 use crate::typeset::inputs::{FrontMatterStyle, Headings, RenderErrors, TableRows};
 use crate::typeset::parse::{HtmlLevel, HtmlTags};
 use crate::typeset::reading::ZOOM_RANGE;
@@ -190,6 +191,11 @@ impl Named for FollowJump {
 impl Named for InitialLoad {
     const ALL: &'static [Self] = &[Self::Wait, Self::Background];
     const NAMES: &'static [&'static str] = &["wait", "background"];
+}
+
+impl Named for Depth {
+    const ALL: &'static [Self] = &[Self::C16, Self::C256, Self::True];
+    const NAMES: &'static [&'static str] = &["16", "256", "truecolor"];
 }
 
 impl Named for Passthrough {
@@ -399,6 +405,7 @@ named_values!(
     InitialLoad,
     Toc,
     Passthrough,
+    Depth,
     FrontMatter,
     Headings,
     TableRows,

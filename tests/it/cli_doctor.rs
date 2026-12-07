@@ -14,7 +14,7 @@ use kiri::present::tmux::Pane;
 use kiri::term::{Detection, WindowSize};
 use kiri::typeset::caps::PanePlace;
 use kiri::typeset::caps::{
-    Capabilities, Carrier, Graphics, KittyGraphics, Playback, Showing, SixelGraphics,
+    Capabilities, Carrier, Depth, Graphics, KittyGraphics, Playback, Showing, SixelGraphics,
 };
 use kiri::typeset::theme::Theme;
 
@@ -439,6 +439,16 @@ fn the_initial_load_tells_where_it_comes_from() {
         &[("KIRI_INITIAL_LOAD", "wait")],
         row,
     );
+}
+
+#[test]
+fn the_colours_setting_tells_where_it_comes_from() {
+    let dir = Scratch::new("doctor-colors");
+    check_row(&dir, &[], &[], "| Colours setting | terminal | default |");
+    let row = "| Colours setting | 16 | `KIRI_COLORS=16` |";
+    check_row(&dir, &[], &[("KIRI_COLORS", "16")], row);
+    let row = "| Colours setting | 256 | `--colors` |";
+    check_row(&dir, &["--colors", "256"], &[("KIRI_COLORS", "16")], row);
 }
 
 #[test]
@@ -943,6 +953,39 @@ fn report_with_playback(graphics: Graphics, playback: Playback) -> String {
         output: kiri::doctor::Output::Rendered,
     };
     stable(&report(&facts))
+}
+
+#[test]
+fn the_colours_row_names_256_or_16_unless_the_depth_is_24_bit() {
+    for (depth, row) in [
+        (Depth::True, "| Colours | 24-bit |"),
+        (Depth::C256, "| Colours | 256 colours |"),
+        (Depth::C16, "| Colours | 16 colours |"),
+    ] {
+        let env = Environment::default();
+        let detection = Detection {
+            sending: Sending::default(),
+            caps: Capabilities {
+                colours: depth,
+                ..Capabilities::kitty(80)
+            },
+            window: None,
+            answers: None,
+            background: false,
+            tmux: None,
+        };
+        let choices = choose(&Options::default(), &env, &Default::default());
+        let facts = Facts {
+            env: &env,
+            detection: &detection,
+            choices: &choices,
+            theme: &Theme::default(),
+            config_error: None,
+            theme_error: None,
+            output: kiri::doctor::Output::Rendered,
+        };
+        assert!(report(&facts).contains(row), "{depth:?}");
+    }
 }
 
 fn graphics_of(terminal: &str) -> Graphics {

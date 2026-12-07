@@ -37,7 +37,13 @@ pub(crate) fn doctor(real: &Real, cli: &Cli) -> Result<(), Failure> {
         Err(error) => (Theme::default(), Some(error)),
     };
     let passthrough = choices.passthrough.value;
-    let detection = kiri::term::examine(choices.mode.value, choices.width.value, env, passthrough);
+    let detection = kiri::term::examine(
+        choices.mode.value,
+        choices.width.value,
+        env,
+        passthrough,
+        choices.colors.value,
+    );
     let output = match (cli.raw, real.stdout_is_terminal()) {
         (true, _) => Output::Raw,
         (false, true) => Output::Rendered,
@@ -89,7 +95,12 @@ pub(crate) fn list_emojis(real: &Real, cli: &Cli) -> Result<(), Failure> {
     (resolved.warnings.iter())
         .for_each(|warning| eprintln!("kiri: {}", kiri::term::printable(&warning.to_string())));
     let settings = resolved.settings.map_err(|(error, _)| error)?;
-    let caps = real.capabilities(settings.mode, settings.width, settings.passthrough);
+    let caps = real.capabilities(
+        settings.mode,
+        settings.width,
+        settings.passthrough,
+        settings.colors,
+    );
     let document = kiri::typeset::parse::parse(&kiri::list::emoji_document());
     let follow = followed(cli);
     let paging = settings.paging;

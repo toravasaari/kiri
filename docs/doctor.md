@@ -79,7 +79,8 @@ What each other row means, and where it comes from:
 | Image protocols found | Which image protocols the terminal answered to: `kitty`, `sixel`, both, or `none`. `not asked` when kiri asked nothing, as with `--mode kitty` or a pipe; `did not answer` when it asked and the terminal stayed silent | The probe: the graphics answer and the device attributes |
 | Plays animations | Whether the terminal plays an animated image itself (kitty), or kiri redraws its frames in the pager (Ghostty, also behind tmux, sixel terminals such as foot, and a terminal where images are placed row by row, as zellij), or only the first frame shows (a sixel terminal behind tmux) | The terminal's name and version; and whether tmux is between kiri and the terminal |
 | Text sizing | Whether headings can be drawn large | The probe: whether the cursor moved for the text sizing tests |
-| Colours | 24-bit colour, fewer colours, or none | The probe; or else the `COLORTERM` environment variable |
+| Colours | 24-bit colour, 256 or 16 colours, or none | The probe; or else `COLORTERM`, tmux's `RGB` feature behind tmux, and `TERM` (16 for `linux`, `vt*` and `ansi`, else 256) |
+| Colours setting | 16, 256 or truecolor, or the terminal | `--colors`, `KIRI_COLORS` or `colors` in the configuration file; see [Colours](config.md#colours) |
 | Background | Dark or light, which picks the code colours | The probe: the background colour |
 | Hyperlinks | Whether links can be clicked | The probe; or else `TERM_PROGRAM` or `VTE_VERSION`; inside tmux, tmux's terminal features alone |
 | Underline styles | Whether a curly or dotted underline can be drawn | The probe |

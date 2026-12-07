@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use crate::term::Mode;
+use crate::typeset::caps::Depth;
 use crate::typeset::diagnostic::{Code, Diagnostic};
 use crate::typeset::inputs::{FrontMatterStyle, Headings, RenderErrors, TableRows};
 use crate::typeset::parse::{HtmlLevel, HtmlTags};
@@ -2385,6 +2386,51 @@ fn a_theme_name_in_the_file_is_not_made_relative_to_the_file() {
     assert_eq!(
         parsed("theme = \"t.toml\"\n").theme,
         Some(PathBuf::from("/c/t.toml"))
+    );
+}
+
+#[test]
+fn the_colors_key_takes_16_256_or_truecolor() {
+    check_key(
+        |config| config.colors.flatten(),
+        &[
+            ("colors = \"16\"\n", Depth::C16),
+            ("colors = \"256\"\n", Depth::C256),
+            ("colors = \"truecolor\"\n", Depth::True),
+        ],
+        &["colors = \"24\"\n", "colors = 16\n"],
+    );
+}
+
+#[test]
+fn the_colour_depth_comes_from_the_flag_the_variable_or_the_file() {
+    let colors = |value, origin| Setting::new(Some(value), origin);
+    let file = "colors = \"16\"\n";
+    let env = [("KIRI_COLORS", "256")];
+    let options = Options {
+        colors: flag(Some(Depth::True), "--colors"),
+        ..Options::default()
+    };
+    assert_eq!(
+        chosen(file, &env, options).colors,
+        colors(Depth::True, Origin::Flag("--colors"))
+    );
+    assert_eq!(
+        chosen(file, &env, Options::default()).colors,
+        colors(Depth::C256, Origin::Environment("KIRI_COLORS"))
+    );
+    assert_eq!(
+        chosen(file, &[], Options::default()).colors,
+        colors(Depth::C16, Origin::File)
+    );
+    // Unset, the terminal's answers decide.
+    let none = Setting::new(None, Origin::Default);
+    assert_eq!(chosen("", &[], Options::default()).colors, none);
+    let wrong = chosen("", &[("KIRI_COLORS", "24")], Options::default());
+    assert_eq!(wrong.colors, none);
+    assert_eq!(
+        texts(&wrong.warnings),
+        ["KIRI_COLORS: `24` is not 16, 256 or truecolor; left out"]
     );
 }
 
