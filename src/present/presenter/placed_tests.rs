@@ -46,36 +46,73 @@ fn the_carrier_tells_the_route() {
     );
 }
 
+/// The rendered rows of `lines` with `pieces`, and no bars.
+fn rendered(lines: Vec<Option<Vec<u8>>>, pieces: Vec<Vec<LinePiece>>) -> Rendered {
+    let rows = lines.len();
+    Rendered {
+        sends: Vec::new(),
+        lines,
+        sent: vec![false; rows],
+        framed: vec![false; rows],
+        redrawn: vec![false; rows],
+        pieces,
+        bars: Vec::new(),
+        written: Vec::new(),
+    }
+}
+
+/// What `placed::inline` does on `route` to `rendered`, with a writer on
+/// sixel's capabilities, and the pieces it gives.
+fn inline(
+    route: placed::Route,
+    rendered: &mut Rendered,
+    places: &[Place],
+) -> Option<Vec<Vec<LinePiece>>> {
+    let images = Images::new();
+    let caps = sixel(Carrier::none());
+    let mut encoder = Encoder::with(Sending::default(), &caps);
+    let mut writer = Writer::new(&images, &caps, Page::default(), &mut encoder);
+    placed::inline(route, rendered, places, 20, &mut writer).unwrap()
+}
+
 #[test]
 fn inline_a_row_s_pieces_follow_its_cells_each_at_its_cell() {
-    let mut lines = vec![Some(b"cells".to_vec()), None, Some(b"more".to_vec())];
     let pieces = vec![
         vec![piece(0, "<a>", ""), piece(3, "<b>", "<x>")],
         vec![piece(0, "<c>", "")],
         Vec::new(),
     ];
+    let lines = vec![Some(b"cells".to_vec()), None, Some(b"more".to_vec())];
+    let mut rendered = rendered(lines, pieces.clone());
     let places = [place(4, 6), place(5, 6), place(6, 6)];
-    placed::inline(placed::Route::Inline, &mut lines, &pieces, &places).unwrap();
+    let placed = inline(placed::Route::Inline, &mut rendered, &places);
     let text =
         |line: &Option<Vec<u8>>| line.as_ref().map(|l| String::from_utf8(l.clone()).unwrap());
     // The delete is not written with a piece, and a row that is not written
     // has no pieces written.
     assert_eq!(
-        text(&lines[0]).as_deref(),
+        text(&rendered.lines[0]).as_deref(),
         Some("cells\x1b[4;6H<a>\x1b[4;9H<b>")
     );
-    assert_eq!(text(&lines[1]), None);
-    assert_eq!(text(&lines[2]).as_deref(), Some("more"));
+    assert_eq!(text(&rendered.lines[1]), None);
+    assert_eq!(text(&rendered.lines[2]).as_deref(), Some("more"));
+    // A piece that comes with its bytes is placed as it is.
+    assert_eq!(
+        placed,
+        Some(vec![pieces[0].clone(), Vec::new(), Vec::new()])
+    );
 }
 
 #[test]
 fn through_a_passthrough_the_bytes_of_the_rows_stay_as_they_were() {
-    let mut lines = vec![Some(b"cells".to_vec())];
     let pieces = vec![vec![piece(0, "<a>", "")]];
+    let mut rendered = rendered(vec![Some(b"cells".to_vec())], pieces.clone());
     let places = [place(1, 1)];
     let route = placed::Route::Passthrough(Some(PanePlace { row: 1, column: 1 }));
-    placed::inline(route, &mut lines, &pieces, &places).unwrap();
-    assert_eq!(lines, [Some(b"cells".to_vec())]);
+    let placed = inline(route, &mut rendered, &places);
+    assert_eq!(rendered.lines, [Some(b"cells".to_vec())]);
+    assert_eq!(rendered.pieces, pieces);
+    assert_eq!(placed, None);
 }
 
 /// A picture of 2 × 1 cells of 10 × 20 pixels, in red.

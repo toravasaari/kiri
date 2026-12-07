@@ -213,7 +213,7 @@ The terminal layer: the bytes kiri sends to a terminal and the decoding of what 
 | [`keys.rs`](../src/present/keys.rs) | Keys read from the terminal, and the `Decoder` that turns the bytes the terminal sends into `Key` values. Tests: `props.rs`, `tests.rs`. |
 | [`ledger.rs`](../src/present/ledger.rs) | What the terminal holds of the images kiri sent it, kept from what kiri sends and from the terminal's answers. Tests: `tests.rs`. |
 | [`output.rs`](../src/present/output.rs) | Styled lines to bytes: SGR attributes, OSC 8 hyperlinks, cursor movement, scaled text and images. Tests: `tests.rs`. |
-| [`presenter.rs`](../src/present/presenter.rs) | Writes a `Scene` to an `impl Write` through the `Writer` as one synchronized update: the lines row by row, then the bars in the order of the scene. Tests: `area_tests.rs`, `placed_tests.rs`, `sixel_tests.rs`, `tests.rs`. |
+| [`presenter.rs`](../src/present/presenter.rs) | Writes a `Scene` to an `impl Write` through the `Writer` as one synchronized update: the lines row by row, then the bars in the order of the scene. Tests: `area_tests.rs`, `pieces_tests.rs`, `pieces_tests/`, `placed_tests.rs`, `sixel_tests.rs`, `tests.rs`. |
 | [`render.rs`](../src/present/render.rs) | The entry points that lay a document out and write it, one for each kind of thing shown. |
 | [`scene.rs`](../src/present/scene.rs) | What a frame of the pager shows, as data: a `Scene` made of surfaces, bottom first, and `flatten`, which lays the lines of a scene on the rows of the window. |
 | [`tmux.rs`](../src/present/tmux.rs) | Running inside tmux: graphics sequences reach the terminal only wrapped in tmux's passthrough, `ESC P tmux ; … ESC \` with every ESC inside doubled. Tests: `tests.rs`. |

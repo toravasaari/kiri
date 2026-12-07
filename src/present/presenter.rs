@@ -11,9 +11,10 @@
 //! update, tmux before 3.7, a frame that writes the cells of a picture kiri
 //! redraws opens and closes the update through the carrier's passthrough as
 //! well. The pieces of pictures that the rows kept back from their cells, the
-//! tiles of sixel pictures, are placed where the carrier takes them: behind
-//! tmux after the update's end, otherwise inside it right after their row
-//! (`placed.rs`).
+//! tiles of sixel pictures or the rows of held images placed over blank
+//! cells, are placed where the carrier takes them: behind tmux after the
+//! update's end, otherwise inside it right after their row, and a row's old
+//! pieces are deleted before it is written again (`placed.rs`).
 //!
 //! It does no I/O of its own. What a scene holds is `scene.rs`'s,
 //! and kitty's own sequences are in `kitty/`.
@@ -62,13 +63,6 @@ struct Shown {
     rows: Vec<Written>,
     /// The pieces each row kept back from its cells, row by row as `rows`:
     /// what the frame placed on the screen, and what takes it away.
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "read by the deletes of a row's old pieces, not yet built"
-        )
-    )]
     pieces: Vec<Vec<LinePiece>>,
     /// Where the pane was on the client's screen behind tmux, which the
     /// pieces placed there were placed by.
@@ -329,7 +323,7 @@ impl Presenter {
         // right after its cells; they are not among the bytes the rows
         // compare by.
         let route = placed::Route::of(writer.carrier());
-        placed::inline(route, &mut rendered.lines, &rendered.pieces, &places)?;
+        let pieces = placed::inline(route, &mut rendered, &places, scene.window.0, writer)?;
         // What a frame drawn on what the screen shows changes: known before
         // anything is written, as the frame's signal depends on it.
         let changed = (previous.as_ref().filter(|_| !full))
@@ -352,6 +346,9 @@ impl Presenter {
                 }
             }
             Some((shift, dirty)) => {
+                if let Some(shown) = &previous {
+                    placed::take_away(&shown.pieces, &dirty, out)?;
+                }
                 if let Some(by) = shift {
                     writer.scroll(by, out)?;
                 }
@@ -374,7 +371,7 @@ impl Presenter {
             canvas,
             areas,
             rows: rendered.written,
-            pieces: rendered.pieces,
+            pieces: pieces.unwrap_or(rendered.pieces),
             place,
         });
         Ok(())
@@ -855,3 +852,6 @@ mod sixel_tests;
 
 #[cfg(test)]
 mod placed_tests;
+
+#[cfg(test)]
+mod pieces_tests;

@@ -15,12 +15,21 @@
 //! tile are `present/tmux.rs`'s.
 //!
 //! Where no carrier wraps graphics, a piece goes into the row's own bytes,
-//! right after its cells, with an absolute move to its cell.
+//! right after its cells, with an absolute move to its cell. A piece that
+//! says what it shows, a row of a held image over blank cells, is placed
+//! here under the number of its cell, so two copies of one image never
+//! share one, and cut around the bars on its row: a placement stays over
+//! text written on it. Before a row is erased or written again, what its
+//! pieces placed is deleted by those numbers; a frame drawn whole needs
+//! no delete, as its clear takes every placement. Placing a number again
+//! without its delete would leave a stuck copy in zellij.
 
 use std::io::{self, Write};
+use std::ops::Range;
 
-use super::{Place, Rendered};
-use crate::present::output::{self, LinePiece};
+use super::{Bar, Place, Rendered};
+use crate::present::adapter::Crop;
+use crate::present::output::{self, LinePiece, Writer};
 use crate::present::tmux;
 use crate::typeset::caps::{Carrier, PanePlace};
 
@@ -46,27 +55,118 @@ impl Route {
     }
 }
 
-/// Appends each row's pieces to its bytes in `lines`, after the cells, each
-/// with an absolute move to its cell of the window, when the route is
-/// inline; otherwise nothing. `pieces` and `places` are of each row, as
-/// `Rendered` has them, and a row without bytes is not written, nor are
-/// its pieces.
+/// Appends each row's pieces to its bytes, after the cells, each with an
+/// absolute move to its cell of the window, when the route is inline, and
+/// gives the pieces as they are placed, row by row as `rendered.pieces`;
+/// on the passthrough route nothing, as the pieces go as they are. A piece that says
+/// what it shows is placed here, through the adapter of `writer`: cut
+/// around the bars on its row, each part under the number of its first
+/// cell in a window `columns` wide, with the delete of that number as
+/// what takes it away. A row without bytes is not written, nor are its
+/// pieces.
 pub(super) fn inline(
     route: Route,
-    lines: &mut [Option<Vec<u8>>],
-    pieces: &[Vec<LinePiece>],
+    rendered: &mut Rendered,
     places: &[Place],
-) -> io::Result<()> {
+    columns: u16,
+    writer: &mut Writer<'_>,
+) -> io::Result<Option<Vec<Vec<LinePiece>>>> {
     if route != Route::Inline {
-        return Ok(());
+        return Ok(None);
     }
-    for ((line, pieces), place) in lines.iter_mut().zip(pieces).zip(places) {
+    let mut placed = Vec::with_capacity(places.len());
+    for ((line, pieces), place) in rendered.lines.iter_mut().zip(&rendered.pieces).zip(places) {
+        let mut row = Vec::new();
         let Some(bytes) = line else {
+            placed.push(row);
             continue;
         };
         for piece in pieces {
-            output::move_to(place.row, place.column + usize::from(piece.column), bytes)?;
-            bytes.extend_from_slice(&piece.bytes);
+            let Some(crop) = &piece.shows else {
+                output::move_to(place.row, place.column + usize::from(piece.column), bytes)?;
+                bytes.extend_from_slice(&piece.bytes);
+                row.push(piece.clone());
+                continue;
+            };
+            let first = place.column + usize::from(piece.column);
+            let bars = (rendered.bars.iter()).filter(|bar| bar.row == place.row);
+            for (from, crop) in cut(crop, first, bars) {
+                let number = number(place.row, from, columns);
+                let held = writer.held_part()?;
+                let mut placing = Vec::new();
+                held.place_crop(&crop, number, &mut placing)?;
+                let mut away = Vec::new();
+                held.unplace(crop.image, number, &mut away)?;
+                output::move_to(place.row, from, bytes)?;
+                bytes.extend_from_slice(&placing);
+                let column = piece.column + u16::try_from(from - first).unwrap_or(u16::MAX);
+                row.push(LinePiece {
+                    column,
+                    bytes: placing,
+                    away,
+                    shows: Some(crop),
+                });
+            }
+        }
+        placed.push(row);
+    }
+    Ok(Some(placed))
+}
+
+/// The parts of `crop`, drawn from the window's column `first`, that no
+/// bar of `bars` lies over, each with the column it starts at: the whole
+/// where none does, nothing where one covers it, and the cells left and
+/// right of a bar in the middle.
+fn cut<'a>(crop: &Crop, first: usize, bars: impl Iterator<Item = &'a Bar>) -> Vec<(usize, Crop)> {
+    let whole: Range<usize> = first..first + usize::from(crop.columns);
+    let mut parts = Vec::from([whole]);
+    for bar in bars {
+        parts = (parts.into_iter())
+            .flat_map(|part| {
+                let left = part.start..part.end.min(bar.columns.start);
+                let right = part.start.max(bar.columns.end)..part.end;
+                [left, right]
+            })
+            .filter(|part| !part.is_empty())
+            .collect();
+    }
+    let across = crop.width / u32::from(crop.columns.max(1));
+    (parts.into_iter())
+        .map(|part| {
+            let skipped = u32::try_from(part.start - first).unwrap_or(u32::MAX);
+            let cells = u16::try_from(part.len()).unwrap_or(u16::MAX);
+            let part_crop = Crop {
+                x: crop.x + skipped * across,
+                width: u32::from(cells) * across,
+                columns: cells,
+                ..*crop
+            };
+            (part.start, part_crop)
+        })
+        .collect()
+}
+
+/// The number a piece is placed under: that of its first cell, counted
+/// from 1 along the rows of a window `columns` wide, the row and the column
+/// from 1 too. Two pieces on the screen never start on one cell, so no two
+/// share it, and a piece placed again at its cell is placed only after its
+/// delete.
+fn number(row: usize, column: usize, columns: u16) -> u32 {
+    let cell = (row - 1) * usize::from(columns) + column;
+    u32::try_from(cell).unwrap_or(u32::MAX)
+}
+
+/// Takes away what the old pieces of each row of `dirty` placed, before
+/// the row is erased or written again: text written over a piece leaves
+/// it. `old` is the pieces of the last frame, row by row as `dirty`.
+pub(super) fn take_away(
+    old: &[Vec<LinePiece>],
+    dirty: &[bool],
+    out: &mut impl Write,
+) -> io::Result<()> {
+    for (pieces, _) in old.iter().zip(dirty).filter(|(_, dirty)| **dirty) {
+        for piece in pieces {
+            out.write_all(&piece.away)?;
         }
     }
     Ok(())
