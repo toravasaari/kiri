@@ -341,6 +341,9 @@ pub(crate) fn profile(
         // Something unique to this run, where other programs share the
         // terminal's images: every pane of a kitty window does under tmux.
         image_run: pane.map(|_| tmux::run_id()),
+        // Print mode's pieces are never deleted: no two runs may place
+        // one image under the same number.
+        print_start: tmux::run_id() as u32,
         effort: wanted.effort,
     };
     (caps, sending)

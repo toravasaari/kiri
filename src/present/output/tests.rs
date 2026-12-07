@@ -1305,7 +1305,7 @@ fn pieces_without_bytes_are_told_apart_by_what_they_show_and_its_frame() {
 
 /// A printed document with two copies of one image, the second indented,
 /// through the placed adapter, as the escapes the terminal gets.
-fn printed_placed_copies() -> (Vec<u8>, Vec<String>) {
+fn printed_placed_copies(start: u32) -> Vec<String> {
     use crate::present::chosen::Chosen;
     use crate::present::kitty::placed::Placed;
     let (images, placement) = two_toned(2, 2);
@@ -1322,17 +1322,50 @@ fn printed_placed_copies() -> (Vec<u8>, Vec<String>) {
     };
     let encoder = Encoder::with_adapter(Sending::default(), Chosen::Placed(Placed::new()));
     let mut out = Vec::new();
-    write_through(encoder, &lines, &images, &caps, Page::default(), &mut out).unwrap();
+    write_through(
+        encoder,
+        &lines,
+        &images,
+        &caps,
+        start,
+        Page::default(),
+        &mut out,
+    )
+    .unwrap();
     let escaped = String::from_utf8_lossy(&out)
         .replace('\x1b', "ESC")
         .replace('\r', "CR");
-    let rows = escaped.split('\n').map(str::to_owned).collect();
-    (out, rows)
+    escaped.split('\n').map(str::to_owned).collect()
+}
+
+/// The numbers `p=` of the placements in `rows`.
+fn numbers_of(rows: &[String]) -> Vec<String> {
+    rows.iter()
+        .flat_map(|row| row.split("ESC_G"))
+        .filter(|part| part.starts_with("a=p"))
+        .map(|part| {
+            part.split(',')
+                .find(|k| k.starts_with("p="))
+                .unwrap()
+                .to_owned()
+        })
+        .collect()
+}
+
+#[test]
+fn runs_that_print_one_image_do_not_place_it_under_the_same_numbers() {
+    let a = numbers_of(&printed_placed_copies(1_000_000));
+    let b = numbers_of(&printed_placed_copies(2_000_000));
+    assert_eq!(a, ["p=1000001", "p=1000002", "p=1000003", "p=1000004"]);
+    assert_ne!(a, b);
+    // The count wraps past the largest number and never gives 0.
+    let wrapped = numbers_of(&printed_placed_copies(u32::MAX - 1));
+    assert_eq!(wrapped, ["p=4294967295", "p=1", "p=2", "p=3"]);
 }
 
 #[test]
 fn printed_pieces_come_after_their_row_back_at_their_column_under_new_numbers() {
-    let (_, rows) = printed_placed_copies();
+    let rows = printed_placed_copies(0);
     let placing = |row: &str| -> Vec<String> {
         row.split("ESC_G")
             .filter(|part| part.starts_with("a=p"))

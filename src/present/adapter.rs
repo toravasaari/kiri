@@ -332,6 +332,12 @@ pub struct Sending {
     /// image under kiri's id: under tmux, every pane of a kitty window
     /// shares them. `None` gives an image the same id on every run.
     pub image_run: Option<u64>,
+    /// Where the numbers of the pieces that print mode places start. They
+    /// are never deleted and an image has the same id on every run, so two
+    /// runs that print one image must not both place it under the same
+    /// number: the terminal layer gives each run a start of its own. 0, as
+    /// in the default, makes the first number 1.
+    pub print_start: u32,
     /// How hard the pixels of an image are compressed before they are
     /// sent: the level the reader asked for with `KIRI_IMAGE_COMPRESSION`,
     /// or else the default, the same for every medium.
@@ -344,6 +350,7 @@ impl Default for Sending {
     fn default() -> Self {
         Self {
             image_run: None,
+            print_start: 0,
             effort: Effort::DEFAULT,
         }
     }

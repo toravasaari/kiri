@@ -124,18 +124,20 @@ pub fn write(
         lines,
         images,
         caps,
+        sending.print_start,
         page,
         out,
     )
 }
 
 /// [`write`] through `encoder`, which sends as the adapter it was made
-/// with does.
+/// with does, numbering the pieces it places from `start`.
 pub(crate) fn write_through(
     mut encoder: Encoder,
     lines: &[Line],
     images: &Images,
     caps: &Capabilities,
+    start: u32,
     page: Page,
     out: &mut impl Write,
 ) -> io::Result<Encoder> {
@@ -146,7 +148,7 @@ pub(crate) fn write_through(
     // from.
     writer.whole_placeholders(true);
     let scrolls = writer.facts().scrolls_on_last_row;
-    let mut placed = 0;
+    let mut placed = start;
     for line in lines {
         // A picture that scrolls the screen when it is drawn on its last
         // row, as a sixel does, leaves the saved cursor of the row's cells
@@ -172,14 +174,16 @@ pub(crate) fn write_through(
 }
 
 /// Places the pieces the row just written kept back from its cells, each
-/// back at its column and under a number from `placed`, the count of the
-/// pieces printed so far: a number is never used twice and a piece is
-/// never deleted, as the printed rows go into the scrollback. Only the
-/// pieces that say what they show; the cursor ends where it was left.
+/// back at its column and under the next number after `placed`, the last
+/// one used: a number is never used twice and a piece is never deleted, as
+/// the printed rows go into the scrollback. Only the pieces that say what
+/// they show. The cursor ends at the last piece, as `C=1` keeps it there;
+/// the newline that follows takes it to the next row.
 fn print_pieces(writer: &mut Writer<'_>, placed: &mut u32, out: &mut impl Write) -> io::Result<()> {
     for piece in writer.pieces().to_vec() {
         let Some(crop) = piece.shows else { continue };
-        *placed += 1;
+        // Never 0, which kitty reads as no number.
+        *placed = placed.wrapping_add(1).max(1);
         out.write_all(b"\r")?;
         if piece.column > 0 {
             write!(out, "\x1b[{}C", piece.column)?;
