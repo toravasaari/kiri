@@ -90,7 +90,7 @@ A terminal that answers the graphics query or draws the text sizing tests
 speaks kitty's protocols. kiri then takes it to have 24-bit colour,
 clickable links and underline styles too, without asking for them.
 
-**Graphics** has seven values. `yes, with Unicode placeholders` means
+**Graphics** has nine values. `yes, with Unicode placeholders` means
 images are drawn. `yes, without Unicode placeholders: images show their
 alt text` means the terminal answered the graphics query, but kiri cannot
 tell whether it also has the Unicode placeholders through which kiri
