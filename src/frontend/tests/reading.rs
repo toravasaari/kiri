@@ -339,6 +339,9 @@ fn reading_mode_is_on_by_default_on_sixel() {
     assert_eq!(ran.err, "");
 }
 
+// Pins only that a diagram shows as its source without images. It does not
+// reach the gate in `given::drawn` (`draws_fine_images`): without images
+// the loader returns early in `given.rs`, before that arm.
 #[test]
 fn a_diagram_is_text_without_images() {
     let ran = (Sim::new(40, 8).caps(Capabilities::ansi(40)).asks_reading())
