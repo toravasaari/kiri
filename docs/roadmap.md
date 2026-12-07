@@ -1615,6 +1615,13 @@ apart from it, so that scrolling does not wait for them.
   named terminals outside the table move into it: zellij's store limit and
   resize loss, xterm's focus redraw.
 
+#### G3.7 The terminal layer split
+
+- `profile` and its helpers out of `src/term/detect.rs` into the terminal
+  layer, with the run id and the settings it needs passed in as values.
+  Removes the two crossings that `docs/architecture.md` lists. With G3.6,
+  which changes the same functions.
+
 ### G4 Build
 
 #### G4.1 Binary size
