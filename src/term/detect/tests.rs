@@ -1800,8 +1800,9 @@ fn zellij_under_gnome_terminal_gets_alt_text() {
     // As measured (the placing spike, third round, GNOME Terminal in
     // zellij): both graphics queries are rejected, the first with the same
     // message as under xterm, and the device attributes list no sixel,
-    // `?62;52c`. Only the name answer is xterm's here: `Zellij(4601)` is
-    // the same under both terminals.
+    // `?62;52c`. The answers are the xterm recording's, changed in the
+    // device attributes only: the name answer, `Zellij(4601)`, is the same
+    // under both terminals.
     let answers =
         crate::term::testing::placeholders::ZELLIJ_IN_XTERM.replace("[?62;4;52c", "[?62;52c");
     let caps = profiled(&answers);
