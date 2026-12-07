@@ -73,7 +73,8 @@ the pager: the pictures move with the text and none stays behind. Open the
 help with `?`: a picture behind it is dimmed, and one it covers is cut
 around it. Split or resize the pane: the pictures come back by themselves
 a moment after. `kiri -P` leaves its images in zellij's scrollback, each in
-its place. An animation shows its first frame only.
+its place. Printed images may go when the pane is resized; that is not
+measured yet. An animation shows its first frame only.
 
 ## Animations
 
