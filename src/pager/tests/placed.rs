@@ -167,7 +167,7 @@ fn reading_mode_parts_are_placed_a_row_at_a_time() {
     let terminal = shown_placed(&document, &mut inputs, (80, 12), &keys);
     let most = agree(&terminal).unwrap_or_else(|error| panic!("{error}"));
     assert!(most >= 11 * 10, "{most} cells of images");
-    // A part is one image, sent once, and every row of it a piece.
+    // No part goes out as placeholders.
     let out = String::from_utf8(terminal.out.clone()).unwrap();
     assert!(!out.contains(crate::present::kitty::graphics::PLACEHOLDER));
 }
@@ -233,7 +233,7 @@ fn a_heading_drawn_as_an_image_is_placed_and_follows_the_scroll() {
 }
 
 #[test]
-fn a_formula_and_a_diagram_are_placed_like_any_image() {
+fn a_formula_in_a_line_is_placed_like_any_image() {
     let mut inputs = Inputs::new(Capabilities {
         text_sizing: false,
         ..caps(60)
