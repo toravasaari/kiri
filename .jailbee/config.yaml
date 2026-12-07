@@ -185,6 +185,16 @@ golden:
     - grim
     - wtype
     - fonts-dejavu-core
+    # Block-character images (roadmap 5.1.4): which characters each
+    # terminal draws itself and which it takes from a font. VTE through
+    # GNOME Terminal (dbus-x11 for its server), Konsole, Alacritty, Ghostty
+    # and mlterm from Ubuntu; WezTerm from install.d/59-wezterm.sh.
+    - gnome-terminal
+    - dbus-x11
+    - konsole
+    - alacritty
+    - ghostty
+    - mlterm
   ubuntu_version: "26.04"
   java: amazon-corretto-17
   node: 24
