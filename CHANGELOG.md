@@ -15,7 +15,8 @@ kiri stays at 0.x until its command line settles.
   reading mode.
 - `kiri --doctor` shows the adapter that sends the images and what carries
   them, such as tmux.
-- Images, reading mode and large headings in zellij under kitty and Ghostty.
+- Images, reading mode, large headings and animated images in zellij under
+  kitty and Ghostty.
 - Images and reading mode in zellij under xterm.
 
 ### Changed
@@ -23,7 +24,6 @@ kiri stays at 0.x until its command line settles.
 - Animations in Ghostty start as soon as their first frame is ready, not
   when all of them are.
 - Animated images play in Ghostty inside tmux too.
-- Animated images play in zellij under kitty and Ghostty too.
 
 ## [0.3.3] - 2026-12-02
 
