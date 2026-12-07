@@ -1116,7 +1116,7 @@ the terminals it is tested in.
 - `--doctor`'s "Plays animations" row in zellij, which says the terminal
   plays them while zellij answers that animation is not supported.
 
-##### 5.1.5.2 Animation in zellij
+##### 5.1.5.2 Animation in zellij (done)
 
 - Frames drawn by kiri, as in Ghostty: zellij plays none itself.
 
@@ -2406,11 +2406,14 @@ open for 1.5.0, and
 
 #### zellij and sixel
 
-zellij 0.46.1 under a sixel terminal. kiri works around both by name
-(5.1.5.3).
+zellij 0.46.1 under a sixel terminal. kiri works around the first two by
+name (5.1.5.3).
 
 - It grows a sixel to whole six-pixel bands and moves the cursor below
   that height, so a picture one row high moves it two rows, and one near
   the bottom of the pane scrolls it.
 - Erasing cells (ECH, `CSI K`, `CSI 2K`) leaves a sixel's pixels under
   them; only characters written over them remove them.
+- A redrawn sixel can show blank bands for a moment: a render writes the
+  text of every row before the sixels, with no synchronized update towards
+  the terminal. Not worked around.
