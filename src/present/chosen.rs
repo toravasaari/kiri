@@ -26,7 +26,6 @@ pub enum Chosen {
     Sixel(Sixel),
     /// kitty's graphics protocol with each row of an image placed over
     /// blank cells, where the terminal draws no Unicode placeholders.
-    /// No terminal is given it yet.
     Placed(Placed),
 }
 
@@ -40,7 +39,8 @@ impl Default for Chosen {
 
 impl Chosen {
     /// The adapter of the terminal that `caps` tell: sixel's where sixel is
-    /// drawn, and kitty's on every other, also where no image is drawn, so
+    /// drawn, the placed one where images are placed without placeholders,
+    /// and kitty's on every other, also where no image is drawn, so
     /// that a terminal holds images unless it draws sixel.
     pub fn for_terminal(caps: &Capabilities) -> Self {
         match &caps.graphics {
@@ -49,6 +49,11 @@ impl Chosen {
             // ([`Adapter::take_kept`]).
             Graphics::Sixel(limits) if caps.draws_sixel() => {
                 Self::Sixel(Sixel::new(limits, caps.carrier.wraps_graphics))
+            }
+            // Never behind a carrier that wraps graphics: the placements
+            // would land at the terminal's cursor, not the pane's.
+            Graphics::Kitty(_) if caps.places_images() && !caps.carrier.wraps_graphics => {
+                Self::Placed(Placed::new())
             }
             _ => Self::Kitty(Kitty::new(caps)),
         }

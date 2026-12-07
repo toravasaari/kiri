@@ -58,3 +58,22 @@ fn the_placed_adapter_is_reached_through_the_chosen_one() {
     // What a row keeps back comes through it.
     assert!(chosen.take_kept().is_empty());
 }
+
+#[test]
+fn images_placed_without_placeholders_get_the_placed_adapter_but_never_behind_tmux() {
+    use crate::typeset::caps::Carrier;
+    let placed = Capabilities {
+        graphics: Graphics::kitty_placed(),
+        ..Capabilities::kitty(80)
+    };
+    assert!(matches!(Chosen::for_terminal(&placed), Chosen::Placed(_)));
+    assert!(matches!(
+        Chosen::for_terminal(&Capabilities::kitty(80)),
+        Chosen::Kitty(_)
+    ));
+    let behind = Capabilities {
+        carrier: Carrier::tmux(),
+        ..placed
+    };
+    assert!(matches!(Chosen::for_terminal(&behind), Chosen::Kitty(_)));
+}

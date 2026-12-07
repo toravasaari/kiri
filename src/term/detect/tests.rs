@@ -1746,3 +1746,143 @@ fn sixel_behind_tmux_3_6_and_3_8_is_drawn_at_the_pane_s_place_with_scroll_off() 
         }
     }
 }
+
+/// Capabilities from the recorded answers `answers` of the placeholder
+/// query's round, as detection builds them outside tmux: the profile, with
+/// the playback and the scroll it settles.
+fn profiled(answers: &str) -> Capabilities {
+    let probe = answers::interpret(answers.as_bytes());
+    let wanted = Wanted {
+        passthrough: Passthrough::Detect,
+        forced_sixel: false,
+        effort: Effort::DEFAULT,
+    };
+    profile(Capabilities::ansi(80), Some(&probe), None, &wanted).0
+}
+
+#[test]
+fn zellij_under_kitty_and_ghostty_gets_images_placed_with_no_scroll_and_no_playback() {
+    use crate::term::testing::placeholders::{ZELLIJ_IN_GHOSTTY, ZELLIJ_IN_KITTY};
+    for answers in [ZELLIJ_IN_KITTY, ZELLIJ_IN_GHOSTTY] {
+        let caps = profiled(answers);
+        assert_eq!(caps.graphics.name(), "kitty");
+        assert!(caps.draws_images());
+        assert!(caps.places_images());
+        assert_eq!(caps.max_image_cells(), MAX_CELLS);
+        assert_eq!(caps.playback, Playback::None);
+        assert!(!caps.scroll);
+        // Bands and the shade are placed as on kitty.
+        assert!(caps.places_bands());
+    }
+}
+
+#[test]
+fn the_placed_path_never_scrolls_whatever_the_terminal_is_named() {
+    // A name the table of facts says scrolls its screen right: a scroll
+    // would move the placements with the text.
+    let answers =
+        crate::term::testing::placeholders::ZELLIJ_IN_KITTY.replace("Zellij(4601)", "foot(1.16.2)");
+    let caps = profiled(&answers);
+    assert!(caps.places_images());
+    assert!(!caps.scroll);
+    assert_eq!(caps.playback, Playback::None);
+}
+
+#[test]
+fn zellij_under_xterm_gets_sixel() {
+    let caps = profiled(crate::term::testing::placeholders::ZELLIJ_IN_XTERM);
+    assert_eq!(caps.graphics.name(), "sixel");
+    assert!(!caps.places_images());
+}
+
+#[test]
+fn zellij_under_gnome_terminal_gets_alt_text() {
+    // Both graphics queries are rejected and the device attributes list no
+    // sixel.
+    let answers = crate::term::testing::placeholders::ZELLIJ_IN_XTERM
+        .replace("kitty graphics not supported by host terminal", "no")
+        .replace("[?62;4;52c", "[?65;1;9c");
+    let caps = profiled(&answers);
+    assert_eq!(caps.graphics, Graphics::None);
+    assert!(!caps.draws_images());
+    assert!(!caps.places_images());
+}
+
+#[test]
+fn kitty_and_ghostty_keep_their_placeholders() {
+    use crate::term::testing::placeholders::{GHOSTTY_1_4_0, KITTY_0_48_2};
+    for answers in [KITTY_0_48_2, GHOSTTY_1_4_0] {
+        let caps = profiled(answers);
+        assert!(caps.draws_images());
+        assert!(!caps.places_images());
+        assert!(matches!(
+            &caps.graphics,
+            Graphics::Kitty(KittyGraphics {
+                showing: Showing::Placeholders,
+                ..
+            })
+        ));
+    }
+}
+
+#[test]
+fn kitty_behind_tmux_keeps_its_placeholders_and_a_rejection_does_not_place_behind_tmux() {
+    let answers = (BEHIND_TMUX, "kitty(0.47.1)|on");
+    let (_, _, found) =
+        detect_with_tmux(Mode::Auto, &in_tmux(), Passthrough::Detect, true, answers);
+    assert!(found.caps.draws_images());
+    assert!(!found.caps.places_images());
+    // The same probe as zellij's, behind a carrier that wraps graphics.
+    let probe = answers::interpret(crate::term::testing::placeholders::ZELLIJ_IN_KITTY.as_bytes());
+    assert!(probe.placeholders_rejected);
+    let caps = super::with_probe(Capabilities::ansi(80), &probe, &Carrier::tmux());
+    assert!(!caps.places_images());
+    assert!(!caps.draws_images());
+}
+
+#[test]
+fn graphics_answered_ok_with_the_probe_silent_stays_alt_text() {
+    let answers = "\x1b_Gi=31;OK\x1b\\\x1bP>|WezTerm 2024\x1b\\\x1b[?62;c";
+    let caps = profiled(answers);
+    assert_eq!(caps.graphics.name(), "kitty");
+    assert!(!caps.draws_images());
+    assert!(!caps.places_images());
+}
+
+#[test]
+fn doctor_says_images_are_placed_for_zellij_and_that_only_the_first_frame_shows() {
+    let caps = profiled(crate::term::testing::placeholders::ZELLIJ_IN_KITTY);
+    let detection = Detection {
+        caps,
+        sending: Sending::default(),
+        window: None,
+        answers: None,
+        background: false,
+        tmux: None,
+    };
+    let env = Environment::default();
+    let options = crate::config::Options::default();
+    let choices = crate::config::choose(&options, &env, &Default::default());
+    let facts = crate::doctor::Facts {
+        env: &env,
+        detection: &detection,
+        choices: &choices,
+        theme: &crate::typeset::theme::Theme::default(),
+        config_error: None,
+        theme_error: None,
+        output: crate::doctor::Output::Markdown,
+    };
+    let report = crate::doctor::report(&facts);
+    assert!(
+        report.contains("| Graphics | yes, kitty's protocol: every image row is placed directly"),
+        "{report}"
+    );
+    assert!(
+        report.contains("| Plays animations | the first frame only |"),
+        "{report}"
+    );
+    assert!(
+        report.contains("| Adapter | kitty's graphics protocol, placed row by row"),
+        "{report}"
+    );
+}

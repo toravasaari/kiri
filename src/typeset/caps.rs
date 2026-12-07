@@ -95,14 +95,28 @@ pub enum Playback {
 /// What is known of a terminal that answers kitty's graphics protocol.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct KittyGraphics {
-    /// The most rows and the most columns one image may cover, placed with
-    /// the protocol's Unicode placeholders, which is how kiri shows every
-    /// image; the number of placeholder diacritics. 0 when the terminal has
-    /// no placeholders: not all that answer the graphics query do.
+    /// The most rows and the most columns one image may cover: the number
+    /// of the protocol's placeholder diacritics, also where the images are
+    /// placed directly ([`Showing::Placed`]), so that layout is the same.
+    /// 0 when the terminal has no placeholders and is not known to place
+    /// images: not all that answer the graphics query do.
     pub max_image_cells: u16,
     /// The terminal's name and version as it told them, such as
     /// `kitty(0.47.1)` or `ghostty 1.1.3`; `None` when it did not.
     pub terminal: Option<String>,
+    /// How the images are shown.
+    pub showing: Showing,
+}
+
+/// How a terminal that answers kitty's graphics protocol shows its images.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Showing {
+    /// Through Unicode placeholders: an image is made of cells.
+    #[default]
+    Placeholders,
+    /// Placed directly, each row of an image over blank cells, where the
+    /// terminal draws no placeholders, as zellij does not.
+    Placed,
 }
 
 impl Graphics {
@@ -111,7 +125,20 @@ impl Graphics {
         Self::Kitty(KittyGraphics {
             max_image_cells: MAX_CELLS,
             terminal: None,
+            showing: Showing::Placeholders,
         })
+    }
+
+    /// kitty's protocol with every image placed directly, without
+    /// placeholders.
+    pub fn kitty_placed() -> Self {
+        match Self::kitty() {
+            Self::Kitty(kitty) => Self::Kitty(KittyGraphics {
+                showing: Showing::Placed,
+                ..kitty
+            }),
+            other => other,
+        }
     }
 
     /// kitty's protocol with an image limit of `max_image_cells`.
@@ -365,6 +392,19 @@ impl Capabilities {
         }
     }
 
+    /// Whether images are placed directly over blank cells, without
+    /// Unicode placeholders, and drawn so.
+    pub fn places_images(&self) -> bool {
+        self.draws_images()
+            && matches!(
+                &self.graphics,
+                Graphics::Kitty(KittyGraphics {
+                    showing: Showing::Placed,
+                    ..
+                })
+            )
+    }
+
     /// Whether a loading band is drawn as an image placed over its line:
     /// only kitty's graphics do that, and not through tmux, where a
     /// placement lands at kitty's cursor rather than tmux's. Where it is
@@ -451,6 +491,7 @@ mod tests {
             graphics: Graphics::Kitty(KittyGraphics {
                 max_image_cells: 0,
                 terminal: None,
+                showing: Showing::Placeholders,
             }),
             ..Capabilities::kitty(80)
         };

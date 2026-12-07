@@ -301,6 +301,10 @@ fn graphics_text(caps: &Capabilities, protocols: &[&str]) -> &'static str {
         (Graphics::Sixel(_), false) => {
             "sixel, but the size of a cell is unknown: images show their alt text"
         }
+        (Graphics::Kitty(_), true) if caps.places_images() => {
+            "yes, kitty's protocol: every image row is placed directly over blank cells, \
+             without Unicode placeholders"
+        }
         (_, true) => "yes, with Unicode placeholders",
         (_, false) => "yes, without Unicode placeholders: images show their alt text",
     }
@@ -811,6 +815,40 @@ fn escaped(answers: &[u8]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// kitty's protocol placed directly, as for zellij.
+    fn placed() -> Capabilities {
+        Capabilities {
+            graphics: Graphics::kitty_placed(),
+            playback: Playback::None,
+            ..Capabilities::kitty(80)
+        }
+    }
+
+    #[test]
+    fn the_adapter_row_says_images_are_placed_row_by_row() {
+        assert_eq!(
+            adapter_text(&placed()),
+            "kitty's graphics protocol, placed row by row: the terminal holds each image"
+        );
+        // Placeholders are told apart from it.
+        assert_eq!(
+            adapter_text(&Capabilities::kitty(80)),
+            "kitty's graphics protocol: the terminal holds each image"
+        );
+    }
+
+    #[test]
+    fn the_graphics_row_says_images_are_placed_without_placeholders() {
+        let text = graphics_text(&placed(), &["kitty"]);
+        assert!(text.starts_with("yes, "), "{text}");
+        assert!(text.contains("placed directly"), "{text}");
+        assert!(text.contains("without Unicode placeholders"), "{text}");
+        assert_eq!(
+            graphics_text(&Capabilities::kitty(80), &["kitty"]),
+            "yes, with Unicode placeholders"
+        );
+    }
 
     fn hide(home: &str, text: &str) -> String {
         Home(Some(OsStr::new(home))).hide(text)

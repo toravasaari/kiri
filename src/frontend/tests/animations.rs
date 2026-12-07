@@ -7,7 +7,7 @@ use super::{paged, pictured};
 use crate::frontend::sim::Sim;
 use crate::images::Source;
 use crate::session::settings::InitialLoad;
-use crate::typeset::caps::{Capabilities, Graphics, KittyGraphics, Playback};
+use crate::typeset::caps::{Capabilities, Graphics, KittyGraphics, Playback, Showing};
 use crate::typeset::images::animation::{Animation, Frame, Plays};
 
 /// A clip of three frames of a second each.
@@ -47,6 +47,7 @@ fn ghostty() -> Capabilities {
     caps.graphics = Graphics::Kitty(KittyGraphics {
         max_image_cells: crate::typeset::caps::MAX_CELLS,
         terminal: Some("ghostty 1.1.3".into()),
+        showing: Showing::Placeholders,
     });
     caps.playback = Playback::Redraw;
     caps
