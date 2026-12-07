@@ -223,7 +223,7 @@ of these that is given decides it:
    any other value is left out with a warning
 3. `colors` in the configuration file, such as `colors = "256"`
 4. the terminal's own answers: `truecolor` when it says 24-bit colour,
-   `16` for `TERM` `linux`, `vt*` and `ansi`, and `256` otherwise
+   `16` for `TERM` `linux`, `vt` and a number (`vt100`) and `ansi`, and `256` otherwise
 
 Behind tmux, a terminal that tmux says has the `RGB` feature counts as
 `truecolor` too. `--doctor` gives the depth kiri uses under "Colours", and

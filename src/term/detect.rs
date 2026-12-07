@@ -441,12 +441,19 @@ fn with_environment(mut caps: Capabilities, env: &Environment) -> Capabilities {
 }
 
 /// The colours of a terminal that says its type as `term`, when the
-/// environment says no 24-bit colour: 16 for the console, `vt*` and
-/// `ansi`, which have 16 colours, and 256 for the rest.
+/// environment says no 24-bit colour: 16 for the console, `vt` and a
+/// number (`vt100`) and `ansi`, which have 16 colours, and 256 for the rest,
+/// `vte` and `vte-256color` too.
 fn term_depth(term: Option<&str>) -> Depth {
     match term {
         Some("linux" | "ansi") => Depth::C16,
-        Some(term) if term.starts_with("vt") => Depth::C16,
+        Some(term)
+            if term
+                .strip_prefix("vt")
+                .is_some_and(|rest| rest.starts_with(|c: char| c.is_ascii_digit())) =>
+        {
+            Depth::C16
+        }
         _ => Depth::C256,
     }
 }

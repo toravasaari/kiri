@@ -945,6 +945,9 @@ fn term_tells_16_colours_for_the_console_and_ansi_and_256_otherwise() {
         (Some("linux"), Depth::C16),
         (Some("vt100"), Depth::C16),
         (Some("vt220"), Depth::C16),
+        (Some("vt52"), Depth::C16),
+        (Some("vte"), Depth::C256),
+        (Some("vte-256color"), Depth::C256),
         (Some("ansi"), Depth::C16),
     ] {
         let env = env_with(|env| env.term = term.map(Into::into));
@@ -1468,6 +1471,32 @@ fn behind_tmux_the_outside_terminal_s_rgb_feature_gives_24_bit_colour() {
         );
         assert_eq!(found.caps.colours, depth, "{features:?}");
     }
+}
+
+#[test]
+fn a_colour_depth_the_user_chose_wins_over_tmux_s_rgb_feature() {
+    let mut env = in_tmux();
+    env.term = Some("tmux-256color".into());
+    let answer = "kitty(0.47.1)|on|1|bpaste,RGB,focus|xterm-kitty|0|0|off|bottom";
+    let run = |args: &[&str]| {
+        Some(if args[0] == "display-message" {
+            answer.to_string()
+        } else {
+            String::new()
+        })
+    };
+    let found = detect(
+        Mode::Auto,
+        None,
+        &env,
+        Passthrough::Detect,
+        Some(XTERM_WINDOW),
+        true,
+        |_, _| None,
+        &run,
+        Some(Depth::C256),
+    );
+    assert_eq!(found.caps.colours, Depth::C256);
 }
 
 #[test]
