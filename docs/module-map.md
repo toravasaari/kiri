@@ -220,11 +220,12 @@ The terminal layer: the bytes kiri sends to a terminal and the decoding of what 
 
 ### [`src/present/blocks/`](../src/present/blocks/mod.rs)
 
-Block characters as an image: a picture cut into cells, each drawn with a character of a set and two colours, pure and with no terminal in it.
+Block characters as an image: a picture cut into cells, each drawn with a character of a set and two colours, pure and with no terminal in it. Tests: `tests.rs`.
 
 | File | What it does |
 |---|---|
 | [`colour.rs`](../src/present/blocks/colour.rs) | Colours of the block encoder: sRGB bytes with their linear light and Oklab, the 256 palette, the 16 colours of a terminal, and the colour a cell is written with. |
+| [`encode.rs`](../src/present/blocks/encode.rs) | The truecolour encoder: per cell, the character and the two colours nearest its pixels, and the same cells with their colours mapped to the 256 palette. |
 | [`symbols.rs`](../src/present/blocks/symbols.rs) | Block characters as coverage masks: each character draws the pixels of an 8 x 16 cell that its mask marks, grouped by the sets a caller may allow. |
 
 ### `src/present/encoder/`
