@@ -218,6 +218,18 @@ The terminal layer: the bytes kiri sends to a terminal and the decoding of what 
 | [`scene.rs`](../src/present/scene.rs) | What a frame of the pager shows, as data: a `Scene` made of surfaces, bottom first, and `flatten`, which lays the lines of a scene on the rows of the window. |
 | [`tmux.rs`](../src/present/tmux.rs) | Running inside tmux: graphics sequences reach the terminal only wrapped in tmux's passthrough, `ESC P tmux ; … ESC \` with every ESC inside doubled. Tests: `tests.rs`. |
 
+### [`src/present/blocks/`](../src/present/blocks/mod.rs)
+
+Block characters as an image: a picture cut into cells, each drawn with a character of a set and two colours, pure and with no terminal in it. Tests: `tests.rs`, `tests_tables.rs`.
+
+| File | What it does |
+|---|---|
+| [`colour.rs`](../src/present/blocks/colour.rs) | Colours of the block encoder: sRGB bytes, their linear light and Oklab, the palettes, and the colour a cell is written with. |
+| [`encode.rs`](../src/present/blocks/encode.rs) | The truecolour encoder: per cell, the character and the two colours nearest its pixels, and the same cells with their colours mapped to the 256 palette. |
+| [`quant.rs`](../src/present/blocks/quant.rs) | The 16-colour encoder: each character and pair of palette colours is judged by its pixels and by the colour the cell shows from a distance. |
+| [`symbols.rs`](../src/present/blocks/symbols.rs) | Block characters as coverage masks: each character draws the pixels of an 8 x 16 cell that its mask marks, grouped by the sets a caller may allow. |
+| [`tone.rs`](../src/present/blocks/tone.rs) | The tone step of the 16-colour preset: the picture's light end lifted and its faint colours made stronger, before the palette sees it. |
+
 ### `src/present/encoder/`
 
 | File | What it does |
