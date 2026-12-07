@@ -362,3 +362,32 @@ fn the_help_shade_lies_over_the_pieces_and_goes_with_the_help() {
     assert!(shades[1].iter().all(|z| *z == SHADE_Z), "{shades:?}");
     assert!(shades[3].is_empty(), "{shades:?}");
 }
+
+#[test]
+fn a_link_to_another_document_in_reading_mode_leaves_every_piece_placed() {
+    use super::loading::{Background, loading_for};
+    // Both documents have a picture and more rows than the window; the
+    // link opens the second over the first, and its picture comes after
+    // its first frame, which draws every part of the page anew.
+    let filler = "A paragraph of filler.\n\n".repeat(20);
+    let base = crate::typeset::parse::parse(&format!(
+        "[go](other.md) to the other.\n\n![a square](square.png)\n\n{filler}"
+    ));
+    let other =
+        crate::typeset::parse::parse(&format!("{filler}![a square](late.png)\n\nThe end.\n"));
+    let mut inputs = reading_inputs(Wide::Wrap);
+    inputs.caps = caps(60);
+    inputs.images.insert("square.png", Ok(raster(40, 100)));
+    let mut linked = Background::linked(other, "late.png", raster(40, 100));
+    let keys: [&[u8]; 5] = [b"\t", b"\r", b"", b"", b""];
+    let terminal = loading_for(
+        &mut inputs,
+        12,
+        &base,
+        &mut linked,
+        (&keys, &[3]),
+        crate::session::settings::Follow::Off,
+    );
+    let most = agree(&terminal).unwrap_or_else(|error| panic!("{error}"));
+    assert!(most >= 11 * 10, "{most} cells of images");
+}

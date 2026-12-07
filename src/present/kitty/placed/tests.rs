@@ -222,6 +222,31 @@ fn images_are_sent_without_a_placement_and_deleted_with_their_data() {
 }
 
 #[test]
+fn an_image_sent_or_deleted_is_told_as_unplaced_once_and_a_frame_is_not() {
+    let red = RgbaImage::from_pixel(20, 20, image::Rgba([255, 0, 0, 255]));
+    let outgoing = |kind| Outgoing {
+        image: IMAGE,
+        pixels: &red,
+        kind,
+        effort: Effort::new(1),
+    };
+    let mut placed = Placed::new();
+    assert!(placed.take_unplaced().is_empty());
+    let cells = Cells {
+        columns: 2,
+        rows: 1,
+    };
+    bytes(|out| placed.send(&outgoing(Kind::Image(cells)), out));
+    let gap = std::time::Duration::from_millis(40);
+    bytes(|out| placed.send(&outgoing(Kind::Frame { gap, last: true }), out));
+    bytes(|out| placed.delete(IMAGE, out));
+    // A send and a delete take every placement of the image away; a frame
+    // added to it takes none.
+    assert_eq!(placed.take_unplaced(), [IMAGE, IMAGE]);
+    assert!(placed.take_unplaced().is_empty());
+}
+
+#[test]
 fn a_piece_is_placed_and_taken_away_by_its_number_as_graphics_writes_it() {
     let crop = crop(IMAGE, 2, &(1..3), CELL);
     let mut placed = Placed::new();

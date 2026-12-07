@@ -137,7 +137,8 @@ struct Written {
 
 /// The rendered rows of a frame: what the rows send to the terminal, all
 /// of it in row order, each row's cells, whether rendering the row sent
-/// image data or deleted a replaced image, whether it is a frame's, and
+/// image data or deleted a replaced image, or its pieces show an image
+/// whose placements went (`placed::unplaced`), whether it is a frame's, and
 /// the bars in scene order.
 struct Rendered {
     sends: Vec<u8>,
@@ -324,6 +325,7 @@ impl Presenter {
         // compare by.
         let route = placed::Route::of(writer.carrier());
         let pieces = placed::inline(route, &mut rendered, &places, scene.window.0, writer)?;
+        placed::unplaced(&mut rendered, writer)?;
         // What a frame drawn on what the screen shows changes: known before
         // anything is written, as the frame's signal depends on it.
         let changed = (previous.as_ref().filter(|_| !full))

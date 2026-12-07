@@ -56,8 +56,9 @@ fn run_coming(
 /// keys loading in the background, to come as their pixels, and the
 /// ones under `aside` set aside as no longer shown. Those under
 /// `fails` come as errors. A reload after the first fails with
-/// `afterwards`, when it is given.
-struct Background {
+/// `afterwards`, when it is given. A link opens `document` as well, as a
+/// document of its own, with the keys of `wanted` in it.
+pub(super) struct Background {
     document: Document,
     wanted: Vec<(ImageKey, crate::images::Source)>,
     aside: Vec<ImageKey>,
@@ -94,8 +95,41 @@ impl SourceFiles for Background {
         (Some(READ), Reloaded::Document(self.document.clone()))
     }
 
+    fn open(
+        &mut self,
+        _: &Path,
+        _: Input,
+        document: usize,
+        _: &mut Images,
+        _: &mut Loads,
+        _: &Capabilities,
+    ) -> (Option<Look>, Reloaded) {
+        for (key, image) in self.wanted.drain(..) {
+            let key = key.in_document(document);
+            self.coming.planned.borrow_mut().push(key.clone());
+            self.coming.outcomes.borrow_mut().insert(key, Ok(image));
+        }
+        (Some(READ), Reloaded::Document(self.document.clone()))
+    }
+
     fn look(&mut self, _: &Path) -> Result<Look, String> {
         Ok(READ)
+    }
+}
+
+impl Background {
+    /// Opens `document` for a link, with the image `url` loading in the
+    /// background to come as `image`.
+    pub(super) fn linked(document: Document, url: &str, image: crate::images::Source) -> Self {
+        Self {
+            document,
+            wanted: vec![(ImageKey::from(url), image)],
+            aside: Vec::new(),
+            coming: Default::default(),
+            fails: Vec::new(),
+            afterwards: None,
+            asked: 0,
+        }
     }
 }
 
@@ -141,6 +175,19 @@ fn loading_with(
     for (url, image) in images {
         inputs.images.insert(url, Ok(image));
     }
+    loading_for(&mut inputs, rows, before, reload, (reads, comes), follow)
+}
+
+/// As [`loading_in`], with `inputs`, which hold the images, and the reads
+/// and those the images come at as `keys`.
+pub(super) fn loading_for(
+    inputs: &mut Inputs,
+    rows: u16,
+    before: &Document,
+    reload: &mut Background,
+    (reads, comes): (&[&[u8]], &[usize]),
+    follow: settings::Follow,
+) -> Fake {
     let mut terminal = Fake::new(60, rows, reads);
     let coming = reload.coming.clone();
     let comes = comes.to_vec();
@@ -155,7 +202,7 @@ fn loading_with(
         follow,
         ..Options::new(SearchCase::Smart)
     };
-    run_coming(before, &mut inputs, options, &coming, &mut terminal);
+    run_coming(before, inputs, options, &coming, &mut terminal);
     terminal
 }
 

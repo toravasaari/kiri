@@ -768,6 +768,16 @@ pub trait Held: Adapter {
         Err(cannot_place())
     }
 
+    /// Takes the images whose placements a [`Held::send`] or a
+    /// [`Held::delete`] took away since this was last asked, and leaves
+    /// none: the rows whose pieces show one are placed again, also those
+    /// that did not send it. Empty for an adapter whose rows name their
+    /// image in their cells, as kitty's placeholders do: a cell shows the
+    /// image sent again by itself. The default is empty.
+    fn take_unplaced(&mut self) -> Vec<Identity> {
+        Vec::new()
+    }
+
     /// How many bytes the terminal keeps of `image` once it is sent, which
     /// the encoder's budget weighs: four a pixel, unless the adapter keeps
     /// less.
