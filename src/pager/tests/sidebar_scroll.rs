@@ -3,27 +3,11 @@
 //! The window is 120 × 12, so the bar has 11 rows; `many(30)` lists 30
 //! headings, `H00` to `H29`.
 
-use super::sidebar::{bar_of, click, document_of, edges, long_paragraph, many, ran};
+use super::sidebar::{
+    bar_of, click, document_of, edges, first_entry, long_paragraph, many, ran, wheel_down, wheel_up,
+};
 use super::*;
 use crate::session::sidebar::Visibility;
-
-/// A notch of the wheel down at `column` and `row`, from 1.
-fn wheel_down(column: usize, row: usize) -> Vec<u8> {
-    format!("\x1b[<65;{column};{row}M").into_bytes()
-}
-
-/// The first entry of the bar on `seen`, as the number in its `H` name.
-fn first_entry(seen: &Seen) -> usize {
-    let bar = bar_of(seen);
-    let row = bar.lines().next().unwrap();
-    let at = row.find('H').unwrap_or_else(|| panic!("an entry in {row}"));
-    row[at + 1..at + 3].trim().parse().unwrap()
-}
-
-/// A notch of the wheel up at `column` and `row`, from 1.
-fn wheel_up(column: usize, row: usize) -> Vec<u8> {
-    format!("\x1b[<64;{column};{row}M").into_bytes()
-}
 
 /// The row of the bar, from 1, with the entry the reader is in, if the bar
 /// shows it.
