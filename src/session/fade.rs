@@ -49,6 +49,7 @@ impl Fade<'_> {
     /// `from` faded as far into `to` as the fade has come, their colours
     /// mixed as RGB; `to` at once where either's colours are not known as
     /// RGB.
+    #[cfg(test)]
     pub fn step(&self, from: &Style, to: &Style) -> Style {
         self.mix(from, to).unwrap_or_else(|| to.clone())
     }

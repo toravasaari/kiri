@@ -413,6 +413,7 @@ impl Animator {
     }
 
     /// Whether `key` is an animation, or a part of a page that shows one.
+    #[cfg(test)]
     pub fn knows(&self, key: &ImageKey) -> bool {
         self.entries.contains_key(key) || self.members.iter().any(|member| member.part == *key)
     }

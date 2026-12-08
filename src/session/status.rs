@@ -241,6 +241,7 @@ pub const PILL_AT_EDGE: bool = true;
 /// whichever piece is selected. The piece goes after the path, into the room
 /// that is left, after the key hints give up theirs, and is cut with `…`
 /// to it, or left out when the room has no [`SELECTED_LEAST`] cells.
+#[cfg(test)]
 pub fn spans(
     name: &str,
     place: Option<(usize, usize)>,
@@ -284,6 +285,7 @@ pub(crate) fn spans_named(
 }
 
 /// [`spans`], with the pill at the edge or not, as `edge` says.
+#[cfg(test)]
 #[expect(clippy::too_many_arguments)]
 pub(crate) fn laid(
     name: &str,
