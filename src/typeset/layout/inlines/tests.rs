@@ -426,6 +426,66 @@ fn an_image_drawn_in_a_line_stands_in_the_place_of_its_alt_text() {
     assert_eq!((origin.text, origin.doc.clone()), (0, 7..14));
 }
 
+/// How many images are drawn in the lines of `source` on a terminal with
+/// `caps`, where `p.png` has `width` × `height` pixels: spans that embed
+/// one in a line of text, and rows of one that has a block of its own.
+fn drawn_images(source: &str, caps: Capabilities, (width, height): (u32, u32)) -> (usize, usize) {
+    use crate::typeset::images::{ImageKey, Source};
+    let mut inputs = Inputs::new(Capabilities {
+        cell_pixels: Some((10, 20)),
+        ..caps
+    });
+    let key = inputs.drawn(ImageKey::from("p.png"));
+    inputs.images.insert(
+        key,
+        Ok(Source::Raster(::image::RgbaImage::new(width, height))),
+    );
+    let document = parse(source);
+    let stream = content(Content::Document(&document), &inputs);
+    let embeds = (stream.lines.iter())
+        .flat_map(|line| &line.spans)
+        .filter(|span| span.embed.is_some())
+        .count();
+    let rows = stream
+        .lines
+        .iter()
+        .filter(|line| line.image.is_some())
+        .count();
+    (embeds, rows)
+}
+
+#[test]
+fn under_blocks_an_image_in_a_line_shorter_than_two_rows_keeps_its_alt_text() {
+    let text = "before ![the alt](p.png) after\n";
+    let blocks = Capabilities::blocks(60);
+    // A badge and an image one row high are text; the line keeps its alt.
+    for size in [(20, 20), (100, 20), (40, 40)] {
+        assert_eq!(drawn_images(text, blocks.clone(), size), (0, 0), "{size:?}");
+    }
+    // From two rows up it is drawn: a span for each of its rows.
+    for size in [(40, 80), (80, 160)] {
+        let (embeds, _) = drawn_images(text, blocks.clone(), size);
+        assert!(embeds >= 2, "{size:?}: {embeds}");
+    }
+}
+
+#[test]
+fn the_rule_of_blocks_leaves_the_images_of_other_terminals_and_image_blocks_alone() {
+    let text = "before ![the alt](p.png) after\n";
+    // kitty and sixel draw a badge in the line, as they did.
+    for caps in [Capabilities::kitty(60), Capabilities::sixel(60)] {
+        let (embeds, _) = drawn_images(text, caps, (20, 20));
+        assert_eq!(embeds, 1);
+    }
+    // An image of a block of its own is drawn under blocks, small or not.
+    let alone = "![the alt](p.png)\n";
+    for size in [(20, 20), (40, 40)] {
+        let (embeds, rows) = drawn_images(alone, Capabilities::blocks(60), size);
+        assert_eq!(embeds, 0, "{size:?}");
+        assert!(rows > 0, "{size:?}");
+    }
+}
+
 #[test]
 fn a_tag_in_text_is_drawn_muted_and_the_text_round_it_is_not() {
     let document = parse("a <abbr>b</abbr> c\n");
