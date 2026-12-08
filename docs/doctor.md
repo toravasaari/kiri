@@ -34,13 +34,14 @@ The **Terminal** row tells whether the probe ran:
 |---|---|
 | A name, such as `kitty(0.47.1)` | The terminal answered and named itself |
 | `unknown` | The terminal answered but did not name itself |
+| `Alacritty`, from the environment | The terminal answered but did not name itself, and its environment does: Alacritty (`TERM=alacritty` or `ALACRITTY_WINDOW_ID`), VTE terminals such as GNOME Terminal (`VTE_VERSION`) and Konsole (`KONSOLE_VERSION`). Only these are named so, and not inside tmux |
 | `did not answer` | No answer within half a second; kiri uses colours and text styles only |
 | `not asked: kiri runs in the background` | A program in the background must not read the terminal |
 | `not asked in mode kitty`, or another mode | A `--mode` other than `auto`, `sixel` or `blocks` decides without asking |
 | `none` | The output is not a terminal |
 
 `TERM=` after it is the `TERM` environment variable, for reference; kiri
-does not decide anything from it.
+takes the colour depth from it (the Colours row) and Alacritty's name.
 
 Inside tmux, tmux answers most questions itself, so the Terminal row says
 `tmux 3.8` or so. When kiri wraps kitty's images for tmux, as

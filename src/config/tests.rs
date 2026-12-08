@@ -65,6 +65,8 @@ fn each_variable_is_read_and_got_by_its_name() {
         ("TMPDIR", &env.tmpdir),
         ("NPM_CONFIG_PREFIX", &env.npm_config_prefix),
         ("VTE_VERSION", &env.vte_version),
+        ("KONSOLE_VERSION", &env.konsole_version),
+        ("ALACRITTY_WINDOW_ID", &env.alacritty_window_id),
     ] {
         let value = OsString::from(format!("<{name}>"));
         assert_eq!(field.as_ref(), Some(&value), "{name}");

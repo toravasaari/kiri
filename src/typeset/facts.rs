@@ -223,7 +223,7 @@ const TABLE: &[Entry] = &[
             Named::any("kitty("),
             Named::any("ghostty "),
             Named::any("VTE("),
-            Named::any("Konsole "),
+            Named::any("Konsole"),
             Named::any("foot("),
             Named::any("Alacritty"),
             Named::any("WezTerm "),
@@ -241,7 +241,7 @@ const TABLE: &[Entry] = &[
             Named::any("kitty("),
             Named::any("ghostty "),
             Named::any("VTE("),
-            Named::any("Konsole "),
+            Named::any("Konsole"),
             Named::any("foot("),
             Named::any("Alacritty"),
             Named::any("WezTerm "),
@@ -257,7 +257,7 @@ const TABLE: &[Entry] = &[
             Named::any("kitty("),
             Named::any("ghostty "),
             Named::any("VTE("),
-            Named::any("Konsole "),
+            Named::any("Konsole"),
             Named::any("foot("),
         ],
         why: "The wedges are drawn by the terminal itself in kitty 0.47.1, Ghostty \
@@ -608,6 +608,13 @@ mod tests {
         assert_eq!(block_set(Some("kitty(0.99.0)")), Set::ALL);
         assert_eq!(block_set(Some("VTE(9999)")), Set::ALL);
         assert_eq!(block_set(Some("notkitty(0.47.1)")), safe);
+        // The names kiri gives a terminal that answers none, from the
+        // environment, are the same as the ones the answers give.
+        assert_eq!(
+            block_set(Some("Konsole")),
+            block_set(Some("Konsole 25.12.3"))
+        );
+        assert_eq!(block_set(Some("VTE(8400)")), Set::ALL);
         assert_eq!(block_set(Some("vte(8400)")), safe);
     }
 

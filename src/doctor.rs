@@ -133,15 +133,21 @@ fn write_problems(facts: &Facts, home: &Home, out: &mut String) -> std::fmt::Res
     writeln!(out)
 }
 
-fn write_terminal(facts: &Facts, out: &mut String) -> std::fmt::Result {
+/// Whether the mode asks the terminal; where it does, silence is no answer.
+fn asks(facts: &Facts) -> bool {
+    matches!(
+        facts.choices.mode.value,
+        Mode::Auto | Mode::Sixel | Mode::Blocks
+    )
+}
+
+/// What the Terminal row says: the terminal's name, or why there is none,
+/// and the `TERM` it set.
+fn terminal_text(facts: &Facts) -> Result<String, std::fmt::Error> {
     let detection = facts.detection;
     let caps = &detection.caps;
-    let yes_no = |yes| if yes { "yes" } else { "no" };
-    writeln!(out, "## Terminal\n")?;
-    writeln!(out, "| What | Found |\n|---|---|")?;
     let mode = facts.choices.mode.value;
-    // Where the terminal is asked, silence is no answer.
-    let asks = matches!(mode, Mode::Auto | Mode::Sixel | Mode::Blocks);
+    let asks = asks(facts);
     let mut terminal = match &detection.answers {
         Some(_) => detection
             .terminal()
@@ -151,10 +157,30 @@ fn write_terminal(facts: &Facts, out: &mut String) -> std::fmt::Result {
         None if caps.styling => "did not answer".into(),
         None => "none".into(),
     };
+    // The terminal's answers gave no name; the environment may.
+    if let Some(named) = &detection.named {
+        let from_env = format!("{}, from the environment", code(named));
+        match terminal.as_str() {
+            "unknown" => terminal = from_env,
+            "did not answer" => terminal = format!("did not answer; {from_env}"),
+            _ => {}
+        }
+    }
     if let Some(term) = &facts.env.term {
         let term = format!("TERM={}", term.to_string_lossy());
         write!(terminal, ", {}", code(&term))?;
     }
+    Ok(terminal)
+}
+
+fn write_terminal(facts: &Facts, out: &mut String) -> std::fmt::Result {
+    let detection = facts.detection;
+    let caps = &detection.caps;
+    let yes_no = |yes| if yes { "yes" } else { "no" };
+    let asks = asks(facts);
+    writeln!(out, "## Terminal\n")?;
+    writeln!(out, "| What | Found |\n|---|---|")?;
+    let terminal = terminal_text(facts)?;
     row(out, &["Terminal", &terminal])?;
     if let Some(pane) = &detection.tmux {
         let how = facts.choices.passthrough.value;

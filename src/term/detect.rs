@@ -66,6 +66,9 @@ pub struct Detection {
     pub background: bool,
     /// What kiri learnt from tmux, when it wraps graphics for tmux.
     pub tmux: Option<Pane>,
+    /// The terminal's name from the environment, where its answers gave
+    /// none and nothing carries it: Alacritty answers no version query.
+    pub named: Option<String>,
 }
 
 /// How kiri learnt the size of a cell in pixels.
@@ -248,6 +251,7 @@ pub(crate) fn detect(
         None if in_tmux => GraphicsQuery::Skip,
         None => GraphicsQuery::Plain,
     };
+    let asks_probe = terminal && matches!(mode, Mode::Auto | Mode::Sixel | Mode::Blocks);
     let mut answers = None;
     let mut probe = None;
     let caps = match mode {
@@ -289,6 +293,9 @@ pub(crate) fn detect(
         effort: image_compression(env).map_or(Effort::DEFAULT, Effort::new),
         colours,
     };
+    let named = (asks_probe && pane.is_none() && !in_tmux)
+        .then(|| named_if_unnamed(probe.as_ref(), env))
+        .flatten();
     let (mut caps, sending) = profile(caps, probe.as_ref(), pane.as_ref(), &wanted);
     // `width` is the layout's; the window keeps its own columns, which
     // differ from it only when the command line gives another width.
@@ -308,7 +315,34 @@ pub(crate) fn detect(
         answers,
         background: false,
         tmux: pane,
+        named,
     }
+}
+
+/// The name of a terminal that answers no version query, from what it puts in
+/// the environment: Alacritty by `TERM=alacritty` or `ALACRITTY_WINDOW_ID`,
+/// VTE terminals such as GNOME Terminal by `VTE_VERSION` and Konsole by
+/// `KONSOLE_VERSION`. Only these are named so; any other terminal that
+/// names nothing stays unnamed. Never behind a carrier, where the
+/// environment may be the one of the terminal tmux was started in.
+pub(crate) fn terminal_from_environment(env: &Environment) -> Option<String> {
+    let set = |value: &Option<std::ffi::OsString>| value.as_deref().is_some_and(|v| !v.is_empty());
+    if env.term.as_deref() == Some(OsStr::new("alacritty")) || set(&env.alacritty_window_id) {
+        return Some("Alacritty".into());
+    }
+    if let Some(version) = env.vte_version.as_deref().and_then(OsStr::to_str)
+        && !version.is_empty()
+    {
+        return Some(format!("VTE({version})"));
+    }
+    set(&env.konsole_version).then(|| "Konsole".into())
+}
+
+/// The environment's name of the terminal, when its answers gave none and
+/// nothing carries it (zellij and tmux answer in their own names).
+fn named_if_unnamed(probe: Option<&answers::Probe>, env: &Environment) -> Option<String> {
+    let told = probe.is_some_and(|probe| probe.terminal.is_some() || probe.carrier.is_some());
+    terminal_from_environment(env).filter(|_| !told)
 }
 
 /// What the profile takes besides what the terminal answered and what

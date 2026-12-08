@@ -1185,6 +1185,7 @@ fn doctor_says_the_first_frame_only_where_no_image_is_drawn() {
         answers: None,
         background: false,
         tmux: None,
+        named: None,
     };
     let env = Environment::default();
     let options = crate::config::Options::default();
@@ -1308,6 +1309,7 @@ fn the_protocols_found_are_listed_from_the_answers() {
             answers: answers.map(String::into_bytes),
             background: false,
             tmux: None,
+            named: None,
         }
         .protocols()
     };
@@ -2126,6 +2128,7 @@ fn doctor_says_images_are_placed_for_zellij_and_that_kiri_redraws_the_frames() {
         answers: None,
         background: false,
         tmux: None,
+        named: None,
     };
     let env = Environment::default();
     let options = crate::config::Options::default();
@@ -2258,4 +2261,148 @@ fn forced_blocks_in_tmux_find_the_pane_and_play_nothing_for_a_frame_is_too_much_
     assert_eq!(blocks.terminal.as_deref(), Some("kitty(0.47.1)"));
     assert!(found.caps.draws_images());
     assert_eq!(found.caps.playback, Playback::None);
+}
+
+/// The `--doctor` report of `detection` in `env`.
+fn doctor_report(detection: &Detection, env: &Environment) -> String {
+    let options = crate::config::Options::default();
+    let choices = crate::config::choose(&options, env, &Default::default());
+    let facts = crate::doctor::Facts {
+        env,
+        detection,
+        choices: &choices,
+        theme: &crate::typeset::theme::Theme::default(),
+        config_error: None,
+        theme_error: None,
+        output: crate::doctor::Output::Markdown,
+    };
+    crate::doctor::report(&facts)
+}
+
+/// Auto mode on a terminal that gave `answers` in `env`, outside tmux.
+fn auto_detected(answers: &str, env: &Environment) -> Detection {
+    let ask = |_, _| Some(answers.as_bytes().to_vec());
+    detect(
+        Mode::Auto,
+        None,
+        env,
+        Passthrough::Detect,
+        Some(XTERM_WINDOW),
+        true,
+        ask,
+        NO_TMUX,
+        None,
+    )
+}
+
+/// What Alacritty 0.15 answers to the probe, as step 0 measured it: the
+/// device attributes only, no version.
+const ALACRITTY: &str = "\x1b[?6c";
+
+#[test]
+fn the_environment_names_alacritty_vte_and_konsole() {
+    let named = |set: &dyn Fn(&mut Environment)| terminal_from_environment(&env_with(set));
+    assert_eq!(
+        named(&|env| env.term = Some("alacritty".into())).as_deref(),
+        Some("Alacritty")
+    );
+    assert_eq!(
+        named(&|env| env.alacritty_window_id = Some("94000000".into())).as_deref(),
+        Some("Alacritty")
+    );
+    assert_eq!(
+        named(&|env| env.vte_version = Some("8400".into())).as_deref(),
+        Some("VTE(8400)")
+    );
+    assert_eq!(
+        named(&|env| env.konsole_version = Some("251203".into())).as_deref(),
+        Some("Konsole")
+    );
+}
+
+#[test]
+fn the_environment_names_no_other_terminal() {
+    let named = |set: &dyn Fn(&mut Environment)| terminal_from_environment(&env_with(set));
+    assert_eq!(named(&|_| {}), None);
+    assert_eq!(named(&|env| env.term = Some("xterm-256color".into())), None);
+    assert_eq!(
+        named(&|env| env.term = Some("alacritty-direct".into())),
+        None
+    );
+    assert_eq!(
+        named(&|env| env.term_program = Some("WezTerm".into())),
+        None
+    );
+    assert_eq!(
+        named(&|env| env.alacritty_window_id = Some("".into())),
+        None
+    );
+    assert_eq!(named(&|env| env.vte_version = Some("".into())), None);
+}
+
+#[test]
+fn an_alacritty_that_answers_no_version_is_named_in_the_detection() {
+    let env = env_with(|env| env.term = Some("alacritty".into()));
+    let found = auto_detected(ALACRITTY, &env);
+    assert_eq!(found.terminal(), None);
+    assert_eq!(found.named.as_deref(), Some("Alacritty"));
+    // Its window id alone says it too, as under a TERM of the user's own.
+    let env = env_with(|env| {
+        env.term = Some("xterm-256color".into());
+        env.alacritty_window_id = Some("1".into());
+    });
+    assert_eq!(
+        auto_detected(ALACRITTY, &env).named.as_deref(),
+        Some("Alacritty")
+    );
+}
+
+#[test]
+fn the_environment_names_a_terminal_only_where_nothing_else_does() {
+    let env = env_with(|env| {
+        env.term = Some("alacritty".into());
+        env.vte_version = Some("8400".into());
+    });
+    // A terminal that answers its version is named by the answer.
+    assert_eq!(auto_detected(KITTY, &env).named, None);
+    // Not where the terminal was not asked: plain, ansi and a pipe.
+    for mode in [Mode::Plain, Mode::Ansi, Mode::Kitty] {
+        let ask = |_, _| None;
+        let found = detect(
+            mode,
+            None,
+            &env,
+            Passthrough::Detect,
+            None,
+            true,
+            ask,
+            NO_TMUX,
+            None,
+        );
+        assert_eq!(found.named, None, "{mode:?}");
+    }
+    // Not inside tmux, where the environment may be that of the terminal the
+    // server was started in.
+    let in_tmux = Environment {
+        vte_version: Some("8400".into()),
+        ..in_tmux()
+    };
+    let (_, _, found) = detect_with_tmux(
+        Mode::Auto,
+        &in_tmux,
+        Passthrough::Detect,
+        true,
+        (BEHIND_TMUX, "|on"),
+    );
+    assert_eq!(found.named, None);
+}
+
+#[test]
+fn doctor_says_alacritty() {
+    let env = env_with(|env| env.term = Some("alacritty".into()));
+    let report = doctor_report(&auto_detected(ALACRITTY, &env), &env);
+    assert!(
+        report.contains("| Terminal | `Alacritty`, from the environment, `TERM=alacritty` |"),
+        "{report}"
+    );
 }
