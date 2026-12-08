@@ -230,8 +230,10 @@ be unreadable in blocks. Under `NO_COLOR` blocks draw nothing.
 
 ## Colours
 
-kiri colours text for the number of colours the terminal shows. The first
-of these that is given decides it:
+kiri colours text and pictures for the number of colours the terminal shows.
+Text takes 24-bit colour or 256 colours; 16 colours changes only pictures in
+block characters, which are drawn in the terminal's 16. The first of these
+that is given decides it:
 
 1. `--colors 16|256|truecolor`
 2. `KIRI_COLORS` with the same values; an empty value counts as unset, and

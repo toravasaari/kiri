@@ -119,7 +119,7 @@ impl Adapter for Blocks {
             drawing: Drawing::Cells,
             rows_moved_by_picture: 0,
             draws_by_row: true,
-            redraws_on_focus: true,
+            redraws_on_focus: false,
             stores_at_most: None,
             loses_on_resize: false,
             erase_keeps_pictures: false,
