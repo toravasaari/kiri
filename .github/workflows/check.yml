@@ -37,6 +37,8 @@ jobs:
       # with the one in tests/it/guard_direction.rs, which `make check` does
       # not run.
       - run: python3 scripts/test_module_map.py
+      # The dead-code lister (`make dead-code`): its pure parts.
+      - run: python3 scripts/test_dead_code.py
       - run: make check
       # The third-party notices of a release must be makeable: this fails when
       # a dependency brings a licence file that cargo about cannot read, or

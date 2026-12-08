@@ -130,6 +130,17 @@ Run everything through `make` so local runs match CI:
 - `make roadmap-open` lists the parts of docs/roadmap.md that are not done,
   with their line numbers; read the lines of the parts you need instead of
   the whole roadmap.
+- `make dead-code` lists the code nothing in kiri uses, by part, one line
+  `path:line kind name` each. It builds the library inside the binary in a
+  copy under `target/dead-code/`, because rustc takes a `pub` item of a
+  library as used; the first run builds the dependencies, a rerun checks only
+  kiri. It prints and does not fail. A tag ends a line: `[tests]` means only
+  unit tests use the item; `[default only]` or `[minimal only]` means it is
+  dead with the default features or without them, and not in the other build.
+  An item tagged `tests` goes behind `#[cfg(test)]`, or into its file's tests
+  module. One that only the integration tests in `tests/it/` use gets
+  `#[cfg_attr(kiri_dead_code, expect(dead_code, reason = "<why>"))]`. One
+  that nothing uses is deleted.
 - A build outside the main checkout, such as a scratch copy for a review,
   uses a `CARGO_TARGET_DIR` of its own, never the checkout's `target/`, and
   removes it when done. Test binaries bake in their source path, so a shared
@@ -195,6 +206,8 @@ work.
   part of the [roadmap](docs/roadmap.md) is finished.
 - Reviewers never change the working tree or git state; experiments go in
   a scratch copy.
+- The review of a whole branch runs `make dead-code`; an item it lists that
+  the branch added is a finding.
 - Fix the clear findings, a bug with one obvious fix or a missing test,
   and report them as fixed. Ask the maintainer about the rest: findings
   that are unclear, or that change agreed behaviour or the plan.
