@@ -8,6 +8,7 @@
 
 pub mod colour;
 pub mod encode;
+pub mod prepare;
 pub mod quant;
 pub mod symbols;
 pub mod tone;

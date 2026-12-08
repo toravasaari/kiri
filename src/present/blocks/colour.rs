@@ -27,6 +27,34 @@ pub struct Palette16 {
 }
 
 impl Palette16 {
+    /// Tango's 16 colours, GNOME Terminal's, with its foreground and a
+    /// background of #1e1e1e: what a terminal that does not tell its own is
+    /// taken to show.
+    pub fn tango() -> Palette16 {
+        Palette16 {
+            ansi: [
+                [46, 52, 54],
+                [204, 0, 0],
+                [78, 154, 6],
+                [196, 160, 0],
+                [52, 101, 164],
+                [117, 80, 123],
+                [6, 152, 154],
+                [211, 215, 207],
+                [85, 87, 83],
+                [239, 41, 41],
+                [138, 226, 52],
+                [252, 233, 79],
+                [114, 159, 207],
+                [173, 127, 168],
+                [52, 226, 226],
+                [238, 238, 236],
+            ],
+            fg: [211, 215, 207],
+            bg: [0x1e, 0x1e, 0x1e],
+        }
+    }
+
     /// The colours a cell may take, in the order the encoder tries them: the
     /// 16, then the default foreground and background.
     pub fn entries(&self) -> Vec<(Ink, Rgb)> {
