@@ -148,14 +148,6 @@ impl Source {
             Source::Svg(svg) => svg.render(width, height),
         }
     }
-
-    /// The frames of the animation this is, `None` for a still image.
-    pub fn animation(&self) -> Option<&Arc<Animation>> {
-        match self {
-            Source::Animated(animation) => Some(animation),
-            _ => None,
-        }
-    }
 }
 
 /// `image` scaled to `width` × `height`, in premultiplied alpha so that

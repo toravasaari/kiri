@@ -328,6 +328,7 @@ impl Images {
     }
 
     /// How many distinct keys were loaded.
+    #[cfg(test)]
     pub fn len(&self) -> usize {
         self.by_key.len()
     }
