@@ -313,6 +313,14 @@ mod tests {
     }
 
     #[test]
+    fn draws_math_in_labels() {
+        // merman draws math only with its `math` feature, and without it
+        // gives an error for the whole diagram.
+        let drawn = render("flowchart LR\n    A[\"$$x^2$$\"] --> B\n", Paper::Light);
+        assert!(drawn.is_ok(), "{:?}", drawn.err());
+    }
+
+    #[test]
     fn flowcharts_are_laid_out_with_curved_edges_as_on_github() {
         // Dagre, Mermaid 11's layout, which GitHub uses, draws curves; ELK,
         // Mermaid 12's and merman's default, lines at right angles.
