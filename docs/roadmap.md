@@ -1696,7 +1696,7 @@ apart from it, so that scrolling does not wait for them.
 - (done) One light or dark page type for diagrams and themes.
 - (done) A look at how kiri handles `\r` as a line ending (lone, or before `\n`)
   across parsing, layout and the position map.
-- `Encoder::new()` and its `Default`, which give kitty's adapter whatever
+- (done) `Encoder::new()` and its `Default`, which give kitty's adapter whatever
   the terminal, behind `cfg(test)`.
 - One number for what tmux drops: `Carrier::drops_past` is not read, and
   `src/present/tmux.rs` has its own.
@@ -1717,11 +1717,12 @@ apart from it, so that scrolling does not wait for them.
 - G6.3.3 Clippy's list of banned methods as a guard for the parts that
   do no I/O, starting with `src/session/`.
 - G6.3.4 Each part exports its surface from its root and keeps its inside
-  private, with a guard; functions only tests call go behind `cfg(test)`;
-  a script lists dead code at the end of each part, by building the
-  library inside the binary.
+  private, with a guard.
 - G6.3.5 No clock in the layout: the time budget for colouring large code
   blocks comes in with the inputs.
+- G6.3.6 (done) Functions only tests call behind `cfg(test)`, and `make
+  dead-code`, which lists dead code by building the library inside the
+  binary.
 
 #### G6.4 Map, move and guards
 
