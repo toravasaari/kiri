@@ -187,24 +187,23 @@ pub(crate) fn decode_svg(bytes: &[u8], max_size: u64, fonts: &Fonts) -> Result<S
     let text = std::str::from_utf8(text)
         .map_err(|_| ImageError::Corrupt(usvg::Error::NotAnUtf8Str.to_string()))?;
     let embedded = usvg::ImageHrefResolver::default_data_resolver();
-    let options = usvg::Options {
-        image_href_resolver: usvg::ImageHrefResolver {
+    let resolvers = usvg::Resolvers {
+        image_href: usvg::ImageHrefResolver {
             // Images embedded in data: URLs show, but not compressed SVGs,
             // which nothing would limit; a browser does not show them
             // either.
-            resolve_data: Box::new(move |mime, data, options| {
+            resolve_data: Box::new(move |mime, data, options, resolvers| {
                 (!data.starts_with(GZIP))
-                    .then(|| embedded(mime, data, options))
+                    .then(|| embedded(mime, data, options, resolvers))
                     .flatten()
             }),
             // Like an image in a browser, an SVG loads no files of its own.
-            resolve_string: Box::new(|_, _| None),
+            resolve_string: Box::new(|_, _, _| None),
         },
-        fontdb: fonts.database(),
-        ..usvg::Options::default()
+        font: fonts.svg_resolver(),
     };
     // From text, so usvg never decompresses anything itself.
-    let tree = usvg::Tree::from_str(text, &options)
+    let tree = usvg::Tree::from_str(text, &usvg::Options::default(), &resolvers)
         .map_err(|error| ImageError::Corrupt(error.to_string()))?;
     Ok(Svg::new(tree, bytes))
 }

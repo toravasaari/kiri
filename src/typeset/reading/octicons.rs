@@ -70,7 +70,9 @@ pub fn icon(kind: AlertKind, size: u32, color: Brush) -> RgbaImage {
         outline(kind)
     );
     let mut image = RgbaImage::new(size, size);
-    let Ok(tree) = usvg::Tree::from_str(&svg, &usvg::Options::default()) else {
+    let Ok(tree) =
+        usvg::Tree::from_str(&svg, &usvg::Options::default(), &usvg::Resolvers::default())
+    else {
         return image;
     };
     let Some(mut pixmap) = tiny_skia::Pixmap::new(size, size) else {

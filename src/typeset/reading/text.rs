@@ -8,8 +8,8 @@ use std::rc::Rc;
 use parley::fontique::GenericFamily;
 use parley::{
     Affinity, Alignment, AlignmentOptions, BaseDirection, Cluster, Cursor, FontFamily,
-    FontFamilyName, FontStyle, FontWeight, InlineBox, InlineBoxKind, Layout, LineHeight,
-    OverflowWrap, Selection, StyleProperty, TextWrapMode, VerticalAlign, WordBreak,
+    FontFamilyName, FontStyle, FontWeight, InlineBox, Layout, LineHeight, OverflowWrap, Selection,
+    StyleProperty, TextWrapMode, VerticalAlign, WordBreak,
 };
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthChar;
@@ -517,7 +517,6 @@ fn piece_of(
             }
             builder.push_inline_box(InlineBox {
                 id: (number - 1) as u64,
-                kind: InlineBoxKind::InFlow,
                 index: range.start - bytes.start,
                 width: picture.pixels.width() as f32,
                 height: picture.pixels.height() as f32,

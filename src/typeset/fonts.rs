@@ -13,7 +13,7 @@ use std::fmt;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::{Arc, OnceLock};
 
-use resvg::usvg::fontdb;
+use resvg::usvg::{self, fontdb};
 
 /// The fonts that text is drawn with. They are loaded when the first text
 /// needs them, so a document without SVGs or reading mode never reads the
@@ -22,6 +22,7 @@ use resvg::usvg::fontdb;
 pub struct Fonts {
     load: fn() -> fontdb::Database,
     database: OnceLock<Arc<fontdb::Database>>,
+    svg_resolver: OnceLock<usvg::FontdbResolver>,
     fingerprint: OnceLock<u64>,
 }
 
@@ -33,6 +34,7 @@ impl Fonts {
         Self {
             load,
             database: OnceLock::new(),
+            svg_resolver: OnceLock::new(),
             fingerprint: OnceLock::new(),
         }
     }
@@ -105,6 +107,15 @@ impl Fonts {
             choose_generic_families(&mut database);
             Arc::new(database)
         }))
+    }
+
+    /// The fonts as usvg picks them for the text of an SVG, loaded now if
+    /// they are not yet. Made once, since making one indexes every face.
+    pub(crate) fn svg_resolver(&self) -> &usvg::FontdbResolver {
+        self.svg_resolver.get_or_init(|| {
+            let database = self.database();
+            usvg::FontdbResolver::new(move || database)
+        })
     }
 }
 

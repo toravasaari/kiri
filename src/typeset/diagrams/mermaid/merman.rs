@@ -361,7 +361,9 @@ mod tests {
         let source = "classDiagram\n    class KittyBackend {\n        -Capabilities caps\n\
             +render(doc, out) Result\n    }\n";
         let svg = render(source, Paper::Light).unwrap().text();
-        let tree = usvg::Tree::from_str(&svg, &usvg::Options::default()).unwrap();
+        let tree =
+            usvg::Tree::from_str(&svg, &usvg::Options::default(), &usvg::Resolvers::default())
+                .unwrap();
         assert_eq!(clipped(tree.root()), 0);
     }
 
