@@ -9,6 +9,8 @@ kiri stays at 0.x until its command line settles.
 
 ### Added
 
+- Pictures in block characters in terminals that draw no images, such as
+  GNOME Terminal, also inside tmux.
 - Pictures and reading mode in xterm, foot and other sixel terminals inside
   tmux.
 - Animated images that play on sixel terminals such as foot, also in
