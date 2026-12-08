@@ -29,9 +29,10 @@ use std::sync::Arc;
 use crate::present::adapter::{
     Adapter, Drawing, Facts, FrameSignal, Identity, Inset, Kept, Model, Plan, Prepare, Row, Slices,
 };
+use crate::present::cache::Lru;
 use crate::present::cells::{Link, Rgb};
 use crate::present::sixel::prepare::Preparer;
-use crate::present::sixel::{Lru, Options, Prepared, Tile, slice_row, write_cells};
+use crate::present::sixel::{Options, Prepared, Tile, slice_row, write_cells};
 use crate::typeset::caps::SixelGraphics;
 use crate::typeset::reading::engine::RowLink;
 

@@ -206,6 +206,7 @@ The terminal layer: the bytes kiri sends to a terminal and the decoding of what 
 |---|---|
 | [`adapter.rs`](../src/present/adapter.rs) | The contract between the encoder and a terminal's way of showing images: the sending facts and the two parts every adapter and every held adapter implements. Tests: `tests.rs`. |
 | [`answers.rs`](../src/present/answers.rs) | The terminal's answers to the probe's queries, read without I/O. Tests: `props.rs`. |
+| [`cache.rs`](../src/present/cache.rs) | `Lru`, a least-recently-used cache with a budget in bytes, for the slices kiri has encoded and the pictures it prepared them from. |
 | [`cell_query.rs`](../src/present/cell_query.rs) | Asking the terminal for the size of its cells: the query bytes and the reading of the answer. |
 | [`cells.rs`](../src/present/cells.rs) | Hyperlinks over a run of cells, written in one place, and the colour type of the cells. |
 | [`chosen.rs`](../src/present/chosen.rs) | The adapter of the terminal kiri draws on, chosen once by its graphics. Tests: `tests.rs`. |
@@ -266,7 +267,6 @@ Sixel: the bytes of a picture for terminals that draw pixels written at the curs
 | File | What it does |
 |---|---|
 | [`adapter.rs`](../src/present/sixel/adapter.rs) | Sixel behind the adapter contract, in the Inline model: each row of an image is a sixel one cell high over blank cells, written each time it is drawn. Tests: `tests.rs`. |
-| [`cache.rs`](../src/present/sixel/cache.rs) | `Lru`, a least-recently-used cache with a budget in bytes, for the slices kiri has encoded and the pictures it prepared them from. |
 | [`encode.rs`](../src/present/sixel/encode.rs) | The sixel encoder: a picture made ready once and cut into slices of one cell's height, each written as one sixel sequence. |
 | [`palette.rs`](../src/present/sixel/palette.rs) | Colours for the sixel encoder: flattening a picture onto a colour, counting colours and reducing them to a palette. |
 | [`prepare.rs`](../src/present/sixel/prepare.rs) | Slicing the rows of a frame ahead, off the loop: sixel's side of the contract's preparing part (`crate::present::adapter::Prepare`). |
