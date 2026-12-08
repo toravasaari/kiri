@@ -11,7 +11,7 @@ terminal.
 
 ![A compass rose drawn in block characters in GNOME Terminal](assets/blocks-compass.png)
 
-The picture above is the compass rose of kiri's test pictures, 40 columns
+The picture above is the compass rose of kiri's test pictures, about 40 columns
 wide. You can see the shapes and the colours, and that the letters are
 blurred; the last point matters below.
 
@@ -22,7 +22,9 @@ blurred; the last point matters below.
   `TERM` is not `linux`. `kiri --doctor` says `automatically: no image
   protocol draws here` in its "Blocks chosen" row. A terminal that has sixel,
   such as Konsole, WezTerm, mlterm, foot or xterm started with `-ti vt340`,
-  gets sixel pictures instead.
+  gets sixel pictures instead; only where the output goes through tmux's
+  passthrough and is printed, not paged ([tmux.md](tmux.md)), are blocks
+  used there too.
 - **When you ask**: `kiri --mode blocks photo.png` draws blocks in any
   terminal that has colour, also one that draws real pictures.
 - **Not** with `--no-images` (`-I`), which shows alt text, nor under
@@ -36,17 +38,18 @@ says. A terminal that tells kiri it has 24-bit colour gets truecolor.
 ### What stays text
 
 A block picture is coarse: a cell is the size of a letter, so a picture 80
-columns wide is only 640 pixels across, in cells of two colours each. Things that need fine pixels
-therefore stay text, as they do with `--no-images`:
+columns wide is only 640 pixels across, in cells of two colours each. Things
+that need fine pixels therefore stay text, as they do with `--no-images`:
 
 - **Reading mode** (`--reading`), which turns the document into pictures of
   its text, because the text would not be readable. kiri says so and shows
   the document as text.
 - **Headings** at their normal size, one row high, and **formulas** and
   **diagrams**, which are shown as their source.
-- **Small pictures in a line of text.** A picture that the layout would show
-  in one row, as a 16-pixel icon in a sentence does, keeps its alt text; a
-  few cells would only be a smudge. A larger picture in text is drawn.
+- **Small pictures in a line of text.** A picture that the layout shows
+  in one row, which is any picture up to about three rows high, such as a
+  16-pixel icon in a sentence, keeps its alt text; a few cells would only be
+  a smudge. A larger picture in text is drawn.
 
 Text inside a picture is blurred for the same reason, as the letters N, E, S
 and W of the compass show.
@@ -105,7 +108,8 @@ Which groups kiri uses depends on the terminal, because a terminal that
 takes a character from a font and not from its own drawing code shows gaps
 and fringes, boxes where the font has none, or glyphs that run over the edge
 of the cell, and a picture gets stripes from that. kiri recognises the
-terminal by the name it gives (`kiri --doctor` shows it in the Terminal row)
+terminal by the name it gives (`kiri --doctor` shows it in the Terminal row;
+Alacritty gives none, so kiri takes it from `TERM` or `ALACRITTY_WINDOW_ID`)
 and uses the groups that were measured to look right in it:
 
 | Terminal | Groups |
@@ -119,10 +123,11 @@ The measurements are of one version of each terminal (kitty 0.47.1, Ghostty
 1.3.0-dev, VTE 8400 of GNOME Terminal, Konsole 25.12.3, foot 1.25.0,
 Alacritty, WezTerm 20240203, mlterm 3.9.4, xterm 407), and the table follows
 them. A later version may draw more than kiri uses; it is then only coarser
-than it could be. Half blocks and quadrants are right in every terminal
-measured, so they are the safe set for the terminals that are not named.
-Behind tmux the name of the terminal outside is hidden unless tmux passes it
-on, so tmux gets the safe set then. `kiri --doctor` shows the set in the
+than it could be. Half blocks and quadrants are usable in every terminal
+measured (mlterm's half blocks have a faint fringe, xterm's quadrants a
+seam), so they are the safe set for the terminals that are not named.
+Behind tmux kiri takes the name of the terminal outside from tmux, which
+gives it in tmux 3.6, and the set follows that name. `kiri --doctor` shows the set in the
 "Block characters" row and the reason in "Block characters, why".
 
 Konsole, foot, WezTerm, mlterm and xterm with sixel draw sixel pictures by
@@ -153,14 +158,15 @@ The cell's two colours are written as the terminal can show them.
 
 ![The same photograph in truecolor, in 256 colours and in 16 colours](assets/blocks-depths.png)
 
-The picture is a fern from kiri's test pictures, 40 columns wide, in the
+The picture is a fern from kiri's test pictures, about 40 columns wide, in the
 three depths, as GNOME Terminal shows them. 256 colours comes out darker and
 flatter; 16 colours is a poster of a few colours that holds the shapes.
 
-Truecolor and 256 colours take 30 to 40 milliseconds for a picture 80 columns
-wide on one core, and 16 colours about a quarter of a second, as it tries
-pairs of colours. These times are from the experiment the encoder comes
-from; they are not measured again for this page.
+Truecolor and 256 colours take about 25 milliseconds for a picture 80 columns
+wide on one core, and 16 colours about a quarter of a second with all six
+groups, as it tries pairs of colours; with only half blocks and quadrants,
+about 40 milliseconds (a release build, the large test photograph, a busy
+machine).
 
 ## Animations
 
@@ -169,6 +175,6 @@ picture of blocks, written again where the one before it was, when you start
 it, as [Animations](config.md#animations) says. kiri draws every frame itself, and a frame
 that is not ready when it is due shows the frame before it until it comes, so
 an animation cannot play faster than kiri builds its frames. In truecolor and
-256 colours that is 30 to 40 milliseconds a frame at 80 columns; 16 colours,
+256 colours that is about 25 milliseconds a frame at 80 columns; 16 colours,
 a quarter of a second a frame, plays slowly, at about four frames a second at
 best. A narrower window makes the frames quicker.
