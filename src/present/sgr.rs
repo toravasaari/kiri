@@ -50,6 +50,23 @@ pub fn nearest_256([r, g, b]: [u8; 3]) -> u8 {
     }
 }
 
+/// Nearest entry of the grey palette, black (16), white (231) and the 24
+/// greys (232 to 255), by the distance of the colours: the grey nearest the
+/// average of the three channels.
+pub fn nearest_grey(rgb: [u8; 3]) -> u8 {
+    let distance = |index: u8| {
+        let grey = palette_rgb(index);
+        let d = |k: usize| (i32::from(rgb[k]) - i32::from(grey[k])).pow(2);
+        d(0) + d(1) + d(2)
+    };
+    // The first of equals wins: black, then white, then the ramp.
+    [16, 231]
+        .into_iter()
+        .chain(232..=255)
+        .min_by_key(|&index| distance(index))
+        .expect("the palette has greys")
+}
+
 /// The SGR code that sets entry `index` of the palette as the foreground
 /// (`base` 30) or the background (`base` 40): a short code for the first 16,
 /// `38;5;n` for the rest.

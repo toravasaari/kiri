@@ -241,6 +241,8 @@ fn write_terminal(facts: &Facts, out: &mut String) -> std::fmt::Result {
         (true, true, Depth::True) => "24-bit",
         (true, true, Depth::C256) => "256 colours",
         (true, true, Depth::C16) => "16 colours",
+        (true, true, Depth::Gray) => "grey",
+        (true, true, Depth::Mono) => "black and white",
     };
     row(out, &["Colours", colours])?;
     let background = match caps.dark_background {
@@ -324,6 +326,8 @@ fn write_blocks(caps: &Capabilities, forced: bool, out: &mut String) -> std::fmt
         Depth::C256 => "256 colours, the nearest of the 256",
         Depth::C16 if own => "16 colours, the terminal's own",
         Depth::C16 => "16 colours, Tango's, as the terminal did not tell its own",
+        Depth::Gray => "grey, the 256 palette's greys",
+        Depth::Mono => "black and white, the terminal's own",
     };
     row(out, &["Block colours", colours])
 }
@@ -983,6 +987,23 @@ mod tests {
             rows(&told).contains("| Block colours | 16 colours, the terminal's own |"),
             "{text}"
         );
+        for (depth, text) in [
+            (
+                Depth::Gray,
+                "| Block colours | grey, the 256 palette's greys |",
+            ),
+            (
+                Depth::Mono,
+                "| Block colours | black and white, the terminal's own |",
+            ),
+        ] {
+            let caps = Capabilities {
+                graphics: Graphics::Blocks(BlockGraphics::for_terminal(depth, None)),
+                ..Capabilities::blocks(80)
+            };
+            let text_of = rows(&caps);
+            assert!(text_of.contains(text), "{text_of}");
+        }
         // Nothing else has these rows.
         assert_eq!(rows(&Capabilities::kitty(80)), "");
     }

@@ -173,6 +173,36 @@ fn colours_are_the_nearest_of_256_at_that_depth() {
 }
 
 #[test]
+fn a_grey_row_is_the_nearest_grey_of_the_ramp() {
+    let picture = picture(2, 1, |_, _| RED);
+    let out = row_of(&mut halves(Depth::Gray), &picture, 2);
+    // The mean of 200, 0 and 0 is 67, nearest to 68, entry 232 + 6.
+    assert_eq!(out, "ESC [48;5;238m  ESC [39;49m");
+}
+
+#[test]
+fn a_mono_row_sets_the_terminal_s_own_colours_and_swaps_them_with_reverse_video() {
+    const LIGHT: Rgba<u8> = Rgba([240, 240, 240, 255]);
+    const DARK: Rgba<u8> = Rgba([10, 10, 10, 255]);
+    // Light over dark is the foreground over the background.
+    let up = picture(1, 1, |_, y| if y < 10 { LIGHT } else { DARK });
+    let out = row_of(&mut halves(Depth::Mono), &up, 1);
+    assert_eq!(out, "ESC [39;49m▀ESC [39;49m");
+    // Dark over light is the same block, reversed, and undone at the end.
+    let down = picture(1, 1, |_, y| if y < 10 { DARK } else { LIGHT });
+    let out = row_of(&mut halves(Depth::Mono), &down, 1);
+    assert_eq!(out, "ESC [7;39;49m▀ESC [27;39;49m");
+    // And no other colour code anywhere.
+    let mixed = picture(
+        4,
+        1,
+        |x, y| if (x / 3 + y / 5) % 2 == 0 { RED } else { BLUE },
+    );
+    let out = row_of(&mut halves(Depth::Mono), &mixed, 4);
+    assert!(!out.contains("38;") && !out.contains("48;"), "{out}");
+}
+
+#[test]
 fn the_sixteen_colours_have_codes_of_their_own() {
     let code = |ink, base| colour_code(ink, base);
     assert_eq!(code(Ink::Index(1), 40), "41");

@@ -1,4 +1,4 @@
-//! The truecolour encoder: per cell, the character and the two colours nearest its pixels, and the same cells with their colours mapped to the 256 palette.
+//! The encoders of a picture into cells: true colour, and its cells mapped to 256 colours, grey, black and white or the 16 colours.
 
 use super::colour::{Ink, Palette16, Rgb, clamp8};
 use super::quant::{self, Mix};
@@ -21,6 +21,25 @@ pub fn truecolour(sample: &Sample, set: Set) -> Grid {
 /// colour nearest it, by the rule text uses ([`sgr::nearest_256`]).
 pub fn palette256(sample: &Sample, set: Set) -> Grid {
     means(sample, set, |v| Ink::Index(sgr::nearest_256(rgb_of(v))))
+}
+
+/// The truecolour cells with each colour mapped to the nearest of the
+/// palette's greys, black and white ([`sgr::nearest_grey`]).
+pub fn gray(sample: &Sample, set: Set) -> Grid {
+    means(sample, set, |v| Ink::Index(sgr::nearest_grey(rgb_of(v))))
+}
+
+/// The cells in black and white: the terminal's default foreground and
+/// background as the two colours, chosen as the 16-colour encoder does,
+/// pairs judged by their mix, but with no tone step and no price on
+/// saturation.
+pub fn mono(sample: &Sample, set: Set, palette: &Palette16) -> Grid {
+    let knobs = Mix {
+        mix: 1.0,
+        chroma: 1.0,
+        pure: 0.0,
+    };
+    quant::encode(sample, set, &palette.defaults(), knobs)
 }
 
 /// The colour of a mean, rounded to bytes.
@@ -141,5 +160,5 @@ pub fn palette16(sample: &Sample, set: Set, palette: &Palette16) -> Grid {
         chroma: 8.0,
         pure: 10.0,
     };
-    quant::encode(&toned, set, palette, knobs)
+    quant::encode(&toned, set, &palette.entries(), knobs)
 }

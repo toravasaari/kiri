@@ -74,7 +74,11 @@ colours are the picture's, not the terminal's; with `--colors 16` they
 shrink to the 16 of the terminal's palette (Tango's, when the terminal does
 not tell its own); with `--colors 256` the dark parts keep their greys and
 the detail in the shadows of the fern and the trees, which a coarser grey
-would flatten to black. `NO_COLOR=1` brings back the alt text.
+would flatten to black. `--colors gray` turns the fern into a grey
+mosaic with the same shapes, and `--colors mono` into one of two tones, the
+terminal's own foreground and background, so the fern is blocks of one
+of them on the other, rougher where the picture is dim.
+`NO_COLOR=1` brings back the alt text.
 A badge or an icon in a line of text, one row high, stays its alt text in
 brackets, and so do headings, formulas and diagrams. An animation plays
 frame by frame. `kiri --doctor` says which adapter, characters and colours

@@ -284,7 +284,9 @@ impl Set {
 }
 
 /// How many colours the terminal shows. `True` is 24-bit; `C256` and `C16`
-/// take the colours kiri asks for as the nearest of 256 or of 16.
+/// take the colours kiri asks for as the nearest of 256 or of 16. `Gray`
+/// and `Mono` are for pictures only and never chosen by detection: the
+/// user sets them. Text takes the 256 colours in both.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Depth {
     /// 24-bit colour: any RGB colour as it is.
@@ -293,6 +295,10 @@ pub enum Depth {
     C256,
     /// The 16 colours of the terminal's own palette.
     C16,
+    /// Pictures in the 256 palette's greys, with its black and white.
+    Gray,
+    /// Pictures in the terminal's own foreground and background only.
+    Mono,
 }
 
 /// Terminal features the renderer may use. Built once at start-up and passed

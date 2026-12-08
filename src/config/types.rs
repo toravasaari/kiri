@@ -194,8 +194,16 @@ impl Named for InitialLoad {
 }
 
 impl Named for Depth {
-    const ALL: &'static [Self] = &[Self::C16, Self::C256, Self::True];
-    const NAMES: &'static [&'static str] = &["16", "256", "truecolor"];
+    // `grey` is a second name of `Gray`: `name()` finds the first.
+    const ALL: &'static [Self] = &[
+        Self::C16,
+        Self::C256,
+        Self::Gray,
+        Self::Mono,
+        Self::True,
+        Self::Gray,
+    ];
+    const NAMES: &'static [&'static str] = &["16", "256", "gray", "mono", "truecolor", "grey"];
 }
 
 impl Named for Passthrough {

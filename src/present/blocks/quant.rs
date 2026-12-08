@@ -9,7 +9,7 @@
 //! chroma scaled by `sqrt(chroma)`, and a palette colour more saturated than
 //! the cell costs `pure` per pixel.
 
-use super::colour::{Ink, Palette16, Rgb, dist2, oklab_lin, to_linear};
+use super::colour::{Ink, Rgb, dist2, oklab_lin, to_linear};
 use super::symbols::{Mask, N, Set, Symbol, candidates};
 use super::{Cell, Grid, H, Sample, W};
 
@@ -44,8 +44,7 @@ struct Table {
 }
 
 impl Table {
-    fn new(palette: &Palette16, q: Mix) -> Table {
-        let entries = palette.entries();
+    fn new(entries: &[(Ink, Rgb)], q: Mix) -> Table {
         let p = entries.len();
         let cw = q.chroma.sqrt();
         let lin: Vec<[f32; 3]> = entries.iter().map(|(_, c)| lin3(*c)).collect();
@@ -81,9 +80,10 @@ impl Table {
     }
 }
 
-/// The 16-colour cells of `sample`: each cell's character and two palette
-/// colours are the cheapest by the cost of the module's docs.
-pub fn encode(sample: &Sample, set: Set, palette: &Palette16, q: Mix) -> Grid {
+/// The cells of `sample` in the colours of `palette`, as the terminal shows
+/// them: each cell's character and two palette colours are the cheapest by
+/// the cost of the module's docs.
+pub fn encode(sample: &Sample, set: Set, palette: &[(Ink, Rgb)], q: Mix) -> Grid {
     let table = Table::new(palette, q);
     let symbols = candidates(set);
     let mut cells = Vec::with_capacity(sample.cols * sample.rows);

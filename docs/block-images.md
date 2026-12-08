@@ -32,7 +32,7 @@ blurred; the last point matters below.
   nor in the modes `plain` and `ansi`.
 
 The number of colours comes from the terminal, and you can set it:
-`--colors 16|256|truecolor` or `KIRI_COLORS`, as [Colours](config.md#colours)
+`--colors 16|256|gray|mono|truecolor` or `KIRI_COLORS`, as [Colours](config.md#colours)
 says. A terminal that tells kiri it has 24-bit colour gets truecolor.
 
 ### What stays text
@@ -155,18 +155,31 @@ The cell's two colours are written as the terminal can show them.
   either. The 16 colours are the terminal's own, as it answered kiri's
   question; if it did not answer for all 16, kiri takes Tango's, the
   colours of GNOME Terminal.
+- **Grey** (`--colors gray`): the same cells as truecolor, with each colour
+  replaced by the nearest of black, white and the 24 greys of the 256
+  palette. A picture for a terminal or a printout without colour, in as many
+  tones as the palette has. kiri never picks it by itself.
+- **Black and white** (`--colors mono`): the pairs as in 16 colours, but the
+  only two colours are the terminal's own foreground and background, so a
+  picture is made of characters alone; a cell is a block, or the same block
+  with the colours swapped by reverse video. There is no tone step,
+  so a faint picture comes out rough. kiri never picks it by itself either.
 
-![The same photograph in truecolor, in 256 colours and in 16 colours](assets/blocks-depths.png)
+![The same photograph in truecolor, in 256 colours, in 16 colours, in grey and in black and white](assets/blocks-depths.png)
 
 The picture is a fern from kiri's test pictures, about 40 columns wide, in the
-three depths, as GNOME Terminal shows them. 256 colours comes out darker and
-flatter; 16 colours is a poster of a few colours that holds the shapes.
+five depths, as GNOME Terminal shows them. 256 colours comes out darker and
+flatter; 16 colours is a poster of a few colours that holds the shapes; grey
+keeps the lights and darks; black and white keeps only the outline of the
+bright leaf.
 
 Truecolor and 256 colours take about 25 milliseconds for a picture 80 columns
-wide on one core, and 16 colours about a quarter of a second with all six
-groups, as it tries pairs of colours; with only half blocks and quadrants,
-about 40 milliseconds (a release build, the large test photograph, a busy
-machine).
+wide on one core, and so does grey (up to about 80 for a larger picture).
+Black and white tries pairs and takes 40 to 140 milliseconds, and 16 colours
+about a quarter of a second with all six groups; with only half blocks and
+quadrants, about 40 milliseconds. These are release builds on a busy machine,
+the large test photograph for the first three figures and a few photographs
+for black and white.
 
 ## Animations
 

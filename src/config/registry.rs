@@ -441,8 +441,8 @@ settings! {
         /// The colours the terminal shows, when not what it says.
         colors: Option<Depth> = None;
         key "colors", owner "term", effect Display, medium Both, scope General,
-        flag Some("--colors"), help Some("Colours the terminal shows: 16, 256 or truecolor\n\n\
-        Unset, the terminal's own answers decide, as `colors` in the configuration file does."), env Env::is("KIRI_COLORS");
+        flag Some("--colors"), help Some("Colours the terminal shows: 16, 256, gray, mono or truecolor\n\n\
+        Gray and mono are for pictures in block characters only. Unset, the terminal's own answers decide, as `colors` in the configuration file does."), env Env::is("KIRI_COLORS");
 
         /// The width in cells, when not the terminal's.
         width: Option<u16> = None;

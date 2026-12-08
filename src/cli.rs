@@ -279,7 +279,12 @@ fn named<T: Named + Send + Sync>() -> impl TypedValueParser<Value = T> {
 fn named_with_help<T: Named + Send + Sync>(
     help: fn(T) -> Option<&'static str>,
 ) -> impl TypedValueParser<Value = T> {
-    let values = (T::ALL.iter()).map(|&value| PossibleValue::new(value.name()).help(help(value)));
+    // A value listed again under another name (`grey`) is accepted, not shown.
+    let values = T::ALL.iter().zip(T::NAMES).map(|(&value, &name)| {
+        PossibleValue::new(name)
+            .help(help(value))
+            .hide(value.name() != name)
+    });
     PossibleValuesParser::new(values).map(|name| T::named(&name).expect("a value's name"))
 }
 

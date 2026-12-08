@@ -2,8 +2,9 @@
 //! character of a set and two colours, pure and with no terminal in it.
 //!
 //! The picture comes already resampled to 8 by 16 pixels a cell. The
-//! encoders are `encode`'s three presets: true colour, 256 colours mapped
-//! from it, and 16 colours of a palette the caller gives.
+//! encoders are `encode`'s presets: true colour, 256 colours and grey mapped
+//! from it, 16 colours of a palette the caller gives, and black and white
+//! of the terminal's own two colours.
 
 pub mod adapter;
 pub mod colour;
