@@ -1981,6 +1981,17 @@ go.
   mode.
 - Tidy `src/present/encoder.rs`, about 1500 lines: `Scaled` and its sending
   could be a file of their own.
+- Pictures in block characters behind a panel or the help's shade: the
+  dimming might reach both colours of a cell, not only the foreground, so
+  that the picture does not look streaked. Not seen in a terminal.
+- Animations in block characters behind tmux 3.7 and 3.8 and in zellij:
+  only tmux 3.6 was measured (ten frames a second kept; tmux drops frames
+  when the client reads slower).
+- Alacritty named by the answer to a DA2 query, as well as by `TERM`; it
+  would be a new query to every terminal, so only if the environment does
+  not do.
+- Block pictures in `TERM=dumb` and `vt*` terminals: what their fonts draw
+  is not measured; they could be left out of the automatic choice.
 
 ## Bugs
 
