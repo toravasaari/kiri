@@ -7,6 +7,11 @@ kiri stays at 0.x until its command line settles.
 
 ## [Unreleased]
 
+This release focuses on terminal support:
+* kiri works in **zellij** in kitty, Ghostty, sixel and other terminals
+* images via block characters for limited image support on other terminals
+* a few smaller improvements for e.g. sixel (animations and tmux)
+
 ### Added
 
 - Pictures in block characters in terminals that draw no images, such as
@@ -20,7 +25,7 @@ kiri stays at 0.x until its command line settles.
   them, such as tmux.
 - Images, reading mode, large headings and animated images in zellij under
   kitty and Ghostty.
-- Images and reading mode in zellij under xterm.
+- Images, animations and reading mode in zellij under xterm and foot.
 
 ### Changed
 

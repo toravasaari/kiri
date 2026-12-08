@@ -12,12 +12,11 @@ _kiri in reading mode, the default where the terminal draws images_
 kiri /ˈkiri/ (KEE-ree) started as a play on _kitty reader_:
 a helpful reader of AI-generated (slop) Markdown for kitty.
 But it has since become more than just a "kitty reader": kiri renders
-Markdown documents, images, Mermaid diagrams, formulas, tables etc. in
-several terminals, kitty included. And it's not going to stop there!
+Markdown documents, images[^1], Mermaid diagrams, formulas, tables etc. in
+almost every terminal, kitty included. And it's not going to stop there!
 
 * _kiri_ (Estonian): a letter; also writing, script and pattern
 * _kiri_ (Finnish): a spurt, as in _loppukiri_, the final sprint of a race
-
 
 ## Usage
 
@@ -76,10 +75,13 @@ Documentation:
 | sixel terminals | :white_check_mark: | via images | status line  | :white_check_mark: |
 | _tmux_ (sixel) | :white_check_mark: | via images | status line  | &mdash;  |
 | _zellij_ (sixel) | :white_check_mark: | via images | status line | :white_check_mark: |
+| other terminals | :warning: | &mdash; | status line | :warning: |
+| _tmux_ (other) | :warning: |	&mdash;	| status line | :warning: |
 
 * **Loading**: A loading band/indicator at the bottom of a loading image, otherwise in the status line
 * **sixel terminals**: Tested on xterm (`xterm -ti vt340`) and foot
 * **Animated images**: when not supported: show the first frame as an image if possible
+* **Other terminals** :warning:: No reading mode, images via block characters[^1], limited frame rate for animations
 
 
 ### Features
@@ -242,3 +244,6 @@ kiri is licensed under the MIT License; see [LICENSE](LICENSE).
 
 Licences and copyright notices of the third-party software and
 assets are included in each release archive, in `THIRD-PARTY-NOTICES.md`.
+
+[^1]: Image support is limited on some terminals. Unicode block characters are used instead.
+See [block images](docs/block-images.md) documentation for details.
