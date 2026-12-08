@@ -107,6 +107,29 @@ fn the_look_decides_the_colours_of_the_cells() {
 }
 
 #[test]
+fn the_look_decides_the_colours_of_grey_and_mono_too() {
+    use crate::present::blocks::Ink;
+    let image = RgbaImage::from_pixel(10, 20, Rgba([200, 30, 30, 255]));
+    let look = |depth| Look {
+        set: Set::ALL,
+        depth,
+        palette: Palette16::tango(),
+    };
+    let cell = |depth| {
+        Prepared::new(&image, CELL, [0, 0, 0], &look(depth))
+            .cell(0, 0)
+            .unwrap()
+    };
+    let grey = cell(Depth::Gray);
+    assert!(matches!(grey.bg, Ink::Index(16 | 231..=255)), "{grey:?}");
+    let mono = cell(Depth::Mono);
+    assert!(
+        matches!(mono.bg, Ink::Fg | Ink::Default) && matches!(mono.fg, Ink::Fg | Ink::Default),
+        "{mono:?}"
+    );
+}
+
+#[test]
 fn cells_past_the_picture_are_none() {
     let image = RgbaImage::from_pixel(20, 20, Rgba([1, 2, 3, 255]));
     let look = Look {

@@ -65,6 +65,12 @@ impl Palette16 {
         out.push((Ink::Default, self.bg));
         out
     }
+
+    /// The two colours of black and white: the terminal's own foreground
+    /// and background, in the order the encoder tries them.
+    pub fn defaults(&self) -> Vec<(Ink, Rgb)> {
+        vec![(Ink::Fg, self.fg), (Ink::Default, self.bg)]
+    }
 }
 
 pub fn clamp8(v: f32) -> u8 {

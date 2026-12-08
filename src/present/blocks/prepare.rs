@@ -4,7 +4,7 @@
 use image::RgbaImage;
 
 use super::colour::{Palette16, Rgb, clamp8};
-use super::encode::{palette16, palette256, truecolour};
+use super::encode::{gray, mono, palette16, palette256, truecolour};
 use super::{Cell, Grid, H, Sample, Set, W};
 use crate::typeset::caps::Depth;
 
@@ -31,7 +31,9 @@ impl Prepared {
         let sample = Sample::new(cols, rows, &rgb);
         let grid = match look.depth {
             Depth::True => truecolour(&sample, look.set),
-            Depth::C256 | Depth::Gray | Depth::Mono => palette256(&sample, look.set),
+            Depth::C256 => palette256(&sample, look.set),
+            Depth::Gray => gray(&sample, look.set),
+            Depth::Mono => mono(&sample, look.set, &look.palette),
             Depth::C16 => palette16(&sample, look.set, &look.palette),
         };
         Self { grid }

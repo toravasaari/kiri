@@ -55,3 +55,17 @@ fn the_palette_is_the_one_of_the_text_colours() {
         assert_eq!(palette_rgb(index), [r, g, b], "entry {index}");
     }
 }
+
+#[test]
+fn the_nearest_grey_is_black_white_or_the_ramp_by_the_average_of_the_channels() {
+    assert_eq!(nearest_grey([0, 0, 0]), 16);
+    assert_eq!(nearest_grey([2, 2, 2]), 16);
+    assert_eq!(nearest_grey([255, 255, 255]), 231);
+    assert_eq!(nearest_grey([250, 250, 250]), 231);
+    assert_eq!(nearest_grey([128, 128, 128]), 244);
+    // Pure red averages 85, between 78 (239) and 88 (240): the nearer.
+    assert_eq!(nearest_grey([255, 0, 0]), 240);
+    for index in 232..=255u8 {
+        assert_eq!(nearest_grey(palette_rgb(index)), index);
+    }
+}

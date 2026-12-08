@@ -2,7 +2,7 @@
 //! to the cells.
 
 use super::colour::{Ink, Palette16};
-use super::encode::{palette16, palette256, truecolour};
+use super::encode::{gray, mono, palette16, palette256, truecolour};
 use super::symbols::{Group, Set, candidates};
 use super::{Cell, Grid, H, Sample, W};
 
@@ -374,4 +374,155 @@ fn the_sixteen_colour_cells_of_stripes_are_the_experiment_s() {
         palette16(&Sample::new(2, 2, &px), Set::ALL, &tango()).cells,
         want
     );
+}
+
+/// A grey that the ramp holds: 8 + 10 * 12.
+#[test]
+fn a_flat_mid_grey_in_grey_is_its_entry_of_the_ramp() {
+    let px = picture(1, 1, |_, _| [128, 128, 128]);
+    let c = gray(&Sample::new(1, 1, &px), Set::ALL).cells[0];
+    assert_eq!((c.fg, c.bg), (Ink::Index(244), Ink::Index(244)), "{c:?}");
+}
+
+#[test]
+fn black_and_white_in_grey_are_the_palette_s_own() {
+    let px = picture(1, 1, |_, y| if y < H / 2 { [255; 3] } else { [0; 3] });
+    let c = gray(&Sample::new(1, 1, &px), Set::of(&[Group::Half])).cells[0];
+    assert_eq!(
+        c,
+        Cell {
+            ch: '▀',
+            fg: Ink::Index(231),
+            bg: Ink::Index(16)
+        }
+    );
+}
+
+#[test]
+fn a_coloured_picture_in_grey_has_only_greys_black_and_white() {
+    let px = picture(3, 2, p1);
+    let g = gray(&Sample::new(3, 2, &px), Set::ALL);
+    for c in g.cells.iter().flat_map(|c| [c.fg, c.bg]) {
+        assert!(
+            matches!(c, Ink::Index(16 | 231..=255)),
+            "{c:?} is not a grey of the palette"
+        );
+    }
+}
+
+#[test]
+fn the_grey_cells_are_the_experiment_s() {
+    // As the 256 cells: `--colors gray --quant after`.
+    let want = [
+        (
+            p1 as fn(usize, usize) -> [u8; 3],
+            3,
+            2,
+            vec![
+                ('𜴪', 238, 243),
+                ('🭅', 244, 246),
+                ('𜵊', 245, 242),
+                ('🭉', 242, 244),
+                ('▊', 245, 244),
+                ('🭃', 243, 246),
+            ],
+        ),
+        (
+            p2,
+            2,
+            2,
+            vec![
+                ('🭄', 241, 241),
+                ('🬜', 241, 241),
+                ('◢', 241, 241),
+                ('◢', 241, 241),
+            ],
+        ),
+    ];
+    for (f, cols, rows, cells) in want {
+        let px = picture(cols, rows, f);
+        let want: Vec<Cell> = cells
+            .into_iter()
+            .map(|(ch, fg, bg)| Cell {
+                ch,
+                fg: Ink::Index(fg),
+                bg: Ink::Index(bg),
+            })
+            .collect();
+        assert_eq!(gray(&Sample::new(cols, rows, &px), Set::ALL).cells, want);
+    }
+}
+
+#[test]
+fn a_cell_of_mono_has_the_default_colours_only() {
+    let px = picture(3, 2, p1);
+    let g = mono(&Sample::new(3, 2, &px), Set::ALL, &tango());
+    for c in &g.cells {
+        assert!(
+            matches!(c.fg, Ink::Fg | Ink::Default) && matches!(c.bg, Ink::Fg | Ink::Default),
+            "{c:?} has another colour"
+        );
+    }
+}
+
+#[test]
+fn a_half_and_half_picture_in_mono_is_the_upper_half_block_in_the_right_pair() {
+    let half = |top: u8, bottom: u8| {
+        let px = picture(1, 1, |_, y| if y < H / 2 { [top; 3] } else { [bottom; 3] });
+        mono(&Sample::new(1, 1, &px), Set::of(&[Group::Half]), &tango()).cells[0]
+    };
+    // A light top over a dark bottom is the foreground over the background.
+    assert_eq!(
+        half(240, 10),
+        Cell {
+            ch: '▀',
+            fg: Ink::Fg,
+            bg: Ink::Default
+        }
+    );
+    // A dark top is the same block with the colours swapped.
+    assert_eq!(
+        half(10, 240),
+        Cell {
+            ch: '▀',
+            fg: Ink::Default,
+            bg: Ink::Fg
+        }
+    );
+}
+
+#[test]
+fn the_mono_cells_are_the_experiment_s() {
+    // `--colors mono --quant mix --mix 1 --chroma 1 --pure 0`.
+    let (fg, bg) = (Ink::Fg, Ink::Default);
+    let want = [
+        (
+            p1 as fn(usize, usize) -> [u8; 3],
+            3,
+            2,
+            vec![
+                ('𜴪', bg, fg),
+                ('🬋', bg, fg),
+                ('𜵤', fg, bg),
+                ('𜴛', bg, fg),
+                ('𜴊', bg, fg),
+                ('𜴮', fg, bg),
+            ],
+        ),
+        (
+            p2,
+            2,
+            2,
+            vec![('🭂', bg, fg), ('𜴐', fg, bg), ('𜴁', fg, bg), ('𜵑', fg, bg)],
+        ),
+    ];
+    for (f, cols, rows, cells) in want {
+        let px = picture(cols, rows, f);
+        let want: Vec<Cell> = cells
+            .into_iter()
+            .map(|(ch, fg, bg)| Cell { ch, fg, bg })
+            .collect();
+        let got = mono(&Sample::new(cols, rows, &px), Set::ALL, &tango()).cells;
+        assert_eq!(got, want);
+    }
 }
