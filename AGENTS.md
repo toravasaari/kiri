@@ -142,11 +142,14 @@ Run everything through `make` so local runs match CI:
   behind `#[cfg(test)]`, or into its file's tests module. Tagged `default
   only` or `minimal only`, put it behind the `cfg(feature = ...)` that uses
   it, or delete it. An unused import is deleted, or put behind `#[cfg(test)]`
-  when tagged `tests`. An untagged item is used by no unit test: run `cargo
-  check --tests` after deleting it; if that build fails, `tests/it/` uses it,
-  and it gets `#[cfg_attr(kiri_dead_code, expect(dead_code, reason =
-  "<why>"))]` instead, the one way to keep it. A "Stale marks" group lists
-  such a mark whose item is used now; delete the mark.
+  when tagged `tests`. An untagged item is used by no unit test: delete it.
+  After each change `cargo check --tests` must pass. When it fails,
+  `tests/it/` uses the item: keep it and mark it with
+  `#[cfg_attr(kiri_dead_code, expect(dead_code, reason = "<the file in
+  tests/it/ that uses it>"))]` (`expect(unused_imports, ...)` on a `pub
+  use`), the one way to keep it. Mark only what `tests/it/` names: what it
+  reaches through a marked item leaves the list by itself. A "Stale marks"
+  group lists a mark whose item is used now; delete the mark.
 - A build outside the main checkout, such as a scratch copy for a review,
   uses a `CARGO_TARGET_DIR` of its own, never the checkout's `target/`, and
   removes it when done. Test binaries bake in their source path, so a shared
