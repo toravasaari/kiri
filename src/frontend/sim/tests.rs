@@ -244,12 +244,17 @@ fn behind_tmux_the_pager_places_sixel_through_the_passthrough() {
 }
 
 #[test]
-fn printed_behind_tmux_sixel_is_alt_text_and_reading_mode_is_off() {
+fn printed_behind_tmux_sixel_is_blocks_and_reading_mode_is_off() {
     // `-P`: no frame to place the tiles in, so the text layout with the
-    // picture's alt text, and no sixel at all.
+    // picture in block characters (a red cell, as the picture is red), and
+    // no sixel at all.
     let printed = behind_tmux(crate::session::settings::Paging::Never).out;
     assert!(printed.contains("Some text"), "{printed:?}");
-    assert!(printed.contains("[image: a]"), "{printed:?}");
+    assert!(
+        printed.contains("\x1b[48;2;255;0;0m  \x1b[39;49m"),
+        "{printed:?}"
+    );
+    assert!(!printed.contains("[image: a]"), "{printed:?}");
     assert!(!printed.contains("\x1bP"), "{printed:?}");
 }
 
@@ -521,12 +526,17 @@ fn keyless_paged_behind_tmux(
 }
 
 #[test]
-fn with_no_keys_images_auto_prints_alt_text_behind_tmux_with_sixel() {
+fn with_no_keys_images_auto_prints_blocks_behind_tmux_with_sixel() {
     use crate::session::settings::ImageMode;
     let ran = keyless_behind_tmux(ImageMode::Auto);
     assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
     assert!(ran.out.contains("Some text"), "{:?}", ran.out);
-    assert!(ran.out.contains("[image: a]"), "{:?}", ran.out);
+    assert!(
+        ran.out.contains("\x1b[48;2;255;0;0m  \x1b[39;49m"),
+        "{:?}",
+        ran.out
+    );
+    assert!(!ran.out.contains("[image: a]"), "{:?}", ran.out);
     assert!(!ran.out.contains("\x1bP"), "{:?}", ran.out);
     assert_eq!(ran.err, "");
 }
@@ -544,11 +554,16 @@ fn with_no_keys_images_on_keeps_the_pager_path_and_its_line() {
 }
 
 #[test]
-fn with_no_keys_p_and_images_auto_prints_alt_text_and_tells_why() {
+fn with_no_keys_p_and_images_auto_prints_blocks_and_tells_why() {
     use crate::session::settings::{ImageMode, Paging};
     let ran = keyless_paged_behind_tmux(ImageMode::Auto, Paging::Always);
     assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
-    assert!(ran.out.contains("[image: a]"), "{:?}", ran.out);
+    assert!(
+        ran.out.contains("\x1b[48;2;255;0;0m  \x1b[39;49m"),
+        "{:?}",
+        ran.out
+    );
+    assert!(!ran.out.contains("[image: a]"), "{:?}", ran.out);
     assert!(!ran.out.contains("\x1bP"), "{:?}", ran.out);
     assert_eq!(
         ran.err,
@@ -561,4 +576,41 @@ fn with_no_keys_p_and_images_on_still_forces_the_pictures() {
     use crate::session::settings::{ImageMode, Paging};
     let ran = keyless_paged_behind_tmux(ImageMode::On, Paging::Always);
     assert!(!ran.out.contains("[image: a]"), "{:?}", ran.out);
+}
+
+#[test]
+fn with_no_images_the_pager_draws_no_blocks_either() {
+    use crate::session::settings::{ImageMode, Paging};
+    let run = |images| {
+        Sim::new(40, 12)
+            .caps(Capabilities::blocks(40))
+            .file("doc.md", "# Title\n\nSome text.\n\n![a](a.png)\n")
+            .keys(600, "q")
+            .settings(move |settings| {
+                settings.images = images;
+                settings.paging = Paging::Always;
+                settings.reading = false;
+                settings.headings = crate::typeset::inputs::Headings::Plain;
+                settings.initial_load = crate::session::settings::InitialLoad::Background;
+            })
+            .loads("a.png", Duration::from_millis(100), red())
+            .kiri(&["doc.md"])
+    };
+    let off = run(ImageMode::Off);
+    assert!(!off.out.contains("\x1b[48;2"), "{:?}", off.out);
+    assert!(plain(&off.out).contains("[image: a]"), "{:?}", off.out);
+    let auto = run(ImageMode::Auto);
+    assert!(auto.out.contains("\x1b[48;2"), "{:?}", auto.out);
+}
+
+#[test]
+fn with_no_images_nothing_is_drawn_in_blocks_either() {
+    use crate::session::settings::ImageMode;
+    // `--no-images` and `images: off` leave the picture's alt text, where
+    // blocks would otherwise stand in for the sixel that is not placed.
+    let ran = keyless_behind_tmux(ImageMode::Off);
+    assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
+    assert!(ran.out.contains("[image: a]"), "{:?}", ran.out);
+    assert!(!ran.out.contains("\x1b[48;2"), "{:?}", ran.out);
+    assert!(!ran.out.contains("\x1bP"), "{:?}", ran.out);
 }

@@ -41,12 +41,13 @@ screen. That works in the pager only:
 - The pager opens for every document except standard input, however short
   (`--paging auto` becomes `always`), since printed rows have nowhere to put
   the pictures. `-P` and `--paging never` print the
-  pictures' alt text, without reading mode. `--no-images` pages as it does
-  elsewhere. See [Paging](config.md#paging).
-- With no keys to read (`kiri doc.md &`), the document is printed with alt
-  text. `--images` keeps the blank cells.
+  pictures in block characters (alt text under `NO_COLOR` or on the Linux
+  console), without reading mode. `--no-images` pages as
+  it does elsewhere. See [Paging](config.md#paging).
+- With no keys to read (`kiri doc.md &`), the document is printed with the
+  pictures in block characters. `--images` keeps the blank cells.
 - In a popup, which has no place of its own, and where tmux does not tell the
-  place, the pictures stay alt text.
+  place, the pictures are drawn in block characters.
 - A page down of a full window in reading mode, 80 by 24 cells of 10 by 20
   pixels, writes about 39 KB, nearly all of it the tiles of every row again.
   tmux 3.8 redraws each row an update touches, whole (3.7 is not

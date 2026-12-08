@@ -20,6 +20,7 @@ use crate::present::tmux::Pane;
 use crate::term::{CellSize, Detection, Mode};
 use crate::typeset::caps::{Capabilities, Carrier, Depth, Graphics, Group, Playback};
 use crate::typeset::color::Color;
+use crate::typeset::facts;
 use crate::typeset::images::size::DEFAULT_CELL;
 use crate::typeset::size::TextSize;
 use crate::typeset::theme::{Paper, Theme};
@@ -133,15 +134,21 @@ fn write_problems(facts: &Facts, home: &Home, out: &mut String) -> std::fmt::Res
     writeln!(out)
 }
 
-fn write_terminal(facts: &Facts, out: &mut String) -> std::fmt::Result {
+/// Whether the mode asks the terminal; where it does, silence is no answer.
+fn asks(facts: &Facts) -> bool {
+    matches!(
+        facts.choices.mode.value,
+        Mode::Auto | Mode::Sixel | Mode::Blocks
+    )
+}
+
+/// What the Terminal row says: the terminal's name, or why there is none,
+/// and the `TERM` it set.
+fn terminal_text(facts: &Facts) -> Result<String, std::fmt::Error> {
     let detection = facts.detection;
     let caps = &detection.caps;
-    let yes_no = |yes| if yes { "yes" } else { "no" };
-    writeln!(out, "## Terminal\n")?;
-    writeln!(out, "| What | Found |\n|---|---|")?;
     let mode = facts.choices.mode.value;
-    // Where the terminal is asked, silence is no answer.
-    let asks = matches!(mode, Mode::Auto | Mode::Sixel | Mode::Blocks);
+    let asks = asks(facts);
     let mut terminal = match &detection.answers {
         Some(_) => detection
             .terminal()
@@ -151,10 +158,30 @@ fn write_terminal(facts: &Facts, out: &mut String) -> std::fmt::Result {
         None if caps.styling => "did not answer".into(),
         None => "none".into(),
     };
+    // The terminal's answers gave no name; the environment may.
+    if let Some(named) = &detection.named {
+        let from_env = format!("{}, from the environment", code(named));
+        match terminal.as_str() {
+            "unknown" => terminal = from_env,
+            "did not answer" => terminal = format!("did not answer; {from_env}"),
+            _ => {}
+        }
+    }
     if let Some(term) = &facts.env.term {
         let term = format!("TERM={}", term.to_string_lossy());
         write!(terminal, ", {}", code(&term))?;
     }
+    Ok(terminal)
+}
+
+fn write_terminal(facts: &Facts, out: &mut String) -> std::fmt::Result {
+    let detection = facts.detection;
+    let caps = &detection.caps;
+    let yes_no = |yes| if yes { "yes" } else { "no" };
+    let asks = asks(facts);
+    writeln!(out, "## Terminal\n")?;
+    writeln!(out, "| What | Found |\n|---|---|")?;
+    let terminal = terminal_text(facts)?;
     row(out, &["Terminal", &terminal])?;
     if let Some(pane) = &detection.tmux {
         let how = facts.choices.passthrough.value;
@@ -206,7 +233,7 @@ fn write_terminal(facts: &Facts, out: &mut String) -> std::fmt::Result {
         None => "not asked".to_owned(),
     };
     row(out, &["Image protocols found", &found])?;
-    write_drawing(caps, out)?;
+    write_drawing(caps, facts.choices.mode.value == Mode::Blocks, out)?;
     row(out, &["Text sizing", yes_no(caps.text_sizing)])?;
     let colours = match (caps.styling, caps.color, caps.colours) {
         (false, _, _) => "none",
@@ -233,7 +260,7 @@ fn write_terminal(facts: &Facts, out: &mut String) -> std::fmt::Result {
 
 /// The rows of how images are drawn and sent: whether the terminal plays
 /// the animations, the adapter that sends the images and the carrier.
-fn write_drawing(caps: &Capabilities, out: &mut String) -> std::fmt::Result {
+fn write_drawing(caps: &Capabilities, forced: bool, out: &mut String) -> std::fmt::Result {
     if let Graphics::Kitty(_) | Graphics::Sixel(_) | Graphics::Blocks(_) = &caps.graphics {
         let animations = match caps.playback {
             Playback::Terminal => "played by the terminal itself",
@@ -243,7 +270,7 @@ fn write_drawing(caps: &Capabilities, out: &mut String) -> std::fmt::Result {
         row(out, &["Plays animations", animations])?;
     }
     row(out, &["Adapter", adapter_text(caps)])?;
-    write_blocks(caps, out)?;
+    write_blocks(caps, forced, out)?;
     row(out, &["Carrier", &carrier_text(&caps.carrier)])
 }
 
@@ -268,17 +295,29 @@ fn adapter_text(caps: &Capabilities) -> &'static str {
     }
 }
 
-/// The rows of a picture in block characters: the characters the terminal
-/// is taken to draw, and the colours the pictures are made in.
-fn write_blocks(caps: &Capabilities, out: &mut String) -> std::fmt::Result {
+/// The rows of a picture in block characters: how they came to be drawn
+/// (`forced` is `--mode blocks`), the characters the terminal is taken to
+/// draw and why, and the colours the pictures are made in.
+fn write_blocks(caps: &Capabilities, forced: bool, out: &mut String) -> std::fmt::Result {
     let Graphics::Blocks(blocks) = &caps.graphics else {
         return Ok(());
     };
+    let chosen = match forced {
+        true => "by `--mode blocks`",
+        false => "automatically: no image protocol draws here",
+    };
+    row(out, &["Blocks chosen", chosen])?;
     let groups: Vec<&str> = (Group::ALL.iter())
         .filter(|group| blocks.set.has(**group))
         .map(|group| group.name())
         .collect();
     row(out, &["Block characters", &groups.join(", ")])?;
+    let why = facts::block_why(blocks.terminal.as_deref());
+    let why = match &blocks.terminal {
+        Some(terminal) => format!("{}: {why}", code(terminal)),
+        None => format!("the terminal told no name: {why}"),
+    };
+    row(out, &["Block characters, why", &why])?;
     let own = (caps.palette.iter()).all(|color| matches!(color, Some(Color::Rgb(..))));
     let colours = match blocks.colours {
         Depth::True => "24-bit",
@@ -908,7 +947,7 @@ mod tests {
         assert!(adapter_text(&Capabilities::blocks(80)).starts_with("block characters"));
         let rows = |caps: &Capabilities| {
             let mut out = String::new();
-            write_blocks(caps, &mut out).unwrap();
+            write_blocks(caps, false, &mut out).unwrap();
             out
         };
         let all = rows(&Capabilities::blocks(80));
