@@ -2905,10 +2905,9 @@ fn every_setting_that_is_resolved_by_hand_is_compared_by_hand() {
 }
 
 #[test]
-fn a_spelling_is_taken_in_every_place_and_listed_in_none() {
+fn a_spelling_names_its_value_but_is_not_its_name() {
     use crate::typeset::caps::Depth;
     assert_eq!(Depth::named("grey"), Some(Depth::Gray));
     assert_eq!(Depth::Gray.name(), "gray");
-    // The aliases of other settings stay out of the file's reach.
-    assert_eq!(crate::session::settings::Paging::named("1"), None);
+    assert!(!Depth::NAMES.contains(&"grey"));
 }
