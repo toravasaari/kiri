@@ -66,6 +66,18 @@ follow the pane and come back by themselves, as do a resize and a window
 switch. Only `tmux refresh-client` needs Ctrl+L. `kiri -P` prints
 `[image: ...]` for each picture instead.
 
+With `kiri --mode blocks examples/S06a-images.md`, in any terminal with
+colour, the pictures are drawn in block characters such as `▀` and `▚`: the
+fern shows as a coloured mosaic whose shapes you can still tell, and the
+colours are the picture's, not the terminal's; with `--colors 16` they
+shrink to the 16 of the terminal's palette, and `NO_COLOR=1` brings back the alt text.
+A badge or an icon in a line of text, one row high, stays its alt text in
+brackets, and so do headings, formulas and diagrams. An animation plays
+frame by frame. Where a terminal has no image protocol at all, as
+GNOME Terminal does, the block characters are what a picture is for now,
+and `kiri --doctor --mode blocks` says which adapter, characters and colours
+are used.
+
 Inside zellij in kitty or Ghostty, kiri places each row of an image over
 blank cells, as zellij draws no Unicode placeholders, so images show there as
 in kitty, and each heading is an image where text sizing is missing. Scroll
