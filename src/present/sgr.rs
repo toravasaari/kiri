@@ -39,7 +39,8 @@ pub fn nearest_256([r, g, b]: [u8; 3]) -> u8 {
         i32::from(LEVELS[bi]),
     );
     let average = (i32::from(r) + i32::from(g) + i32::from(b)) / 3;
-    let grey_index = ((average - 8) / 10).clamp(0, 23);
+    // Rounded, not cut off: the grey nearest the average.
+    let grey_index = ((average - 3) / 10).clamp(0, 23);
     let grey_value = 8 + 10 * grey_index;
 
     if distance((grey_value, grey_value, grey_value)) < distance(cube) {
