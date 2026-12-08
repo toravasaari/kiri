@@ -352,3 +352,76 @@ fn a_diagram_is_text_without_images() {
     assert!(!ran.out.contains(GRAPHICS), "{:?}", ran.out);
     assert!(plain(&ran.out).contains("flowchart TD"), "{:?}", ran.out);
 }
+
+/// What `given::drawn` makes of a diagram file `flow.mmd` that no program
+/// drew, on a terminal with `caps`: the hint it tells, if any.
+fn hint_for_a_diagram_nobody_drew(caps: &Capabilities) -> Option<String> {
+    use crate::config::{Config, Environment, Options, choose};
+    use crate::frontend::adjusted::Adjusted;
+    use crate::frontend::given::{Drawn, Given, Shown, drawn};
+    use crate::typeset::model::Document;
+    use crate::typeset::theme::Theme;
+    let settings = choose(
+        &Options::default(),
+        &Environment::default(),
+        &Config::default(),
+    )
+    .with_theme(Theme::default());
+    let mut given = Given {
+        name: "flow.mmd".into(),
+        path: "flow.mmd".into(),
+        file: None,
+        shown: Shown::Diagram {
+            language: "mermaid",
+            source: "flowchart TD\n".into(),
+            document: Document::new(Vec::new()),
+        },
+        warnings: Vec::new(),
+        drawn: None,
+        reload: None,
+    };
+    let adjusted = Adjusted {
+        paging: Paging::Never,
+        diagrams: true,
+        reading: false,
+    };
+    let fonts = std::sync::Arc::new(crate::typeset::fonts::Fonts::none());
+    let mut images = crate::images::Images::new();
+    match drawn(
+        0,
+        &mut given,
+        &mut images,
+        &settings,
+        adjusted,
+        caps,
+        &fonts,
+    ) {
+        Some(Drawn::Hint(hint)) => Some(hint.message),
+        _ => None,
+    }
+}
+
+// The gate of `given::drawn` (`draws_fine_images`): where the pictures are
+// fine and no program draws a diagram, kiri says so; where they are too
+// coarse to carry a diagram, as in blocks, it shows the source and says
+// nothing. (A sim run cannot reach it: the sim's wait for the diagram never
+// ends when the script brings no load for it.)
+#[test]
+fn a_diagram_with_no_program_says_so_where_the_pictures_are_fine_and_not_in_blocks() {
+    for caps in [Capabilities::kitty(40), Capabilities::sixel(40)] {
+        let hint = hint_for_a_diagram_nobody_drew(&caps);
+        let hint = hint.unwrap_or_else(|| panic!("no hint on {:?}", caps.graphics));
+        assert!(
+            hint.contains("no program to draw Mermaid diagrams"),
+            "{hint}"
+        );
+    }
+    for caps in [Capabilities::blocks(40), Capabilities::ansi(40)] {
+        assert_eq!(
+            hint_for_a_diagram_nobody_drew(&caps),
+            None,
+            "{:?}",
+            caps.graphics
+        );
+    }
+}
