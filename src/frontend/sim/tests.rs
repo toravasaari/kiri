@@ -579,6 +579,31 @@ fn with_no_keys_p_and_images_on_still_forces_the_pictures() {
 }
 
 #[test]
+fn with_no_images_the_pager_draws_no_blocks_either() {
+    use crate::session::settings::{ImageMode, Paging};
+    let run = |images| {
+        Sim::new(40, 12)
+            .caps(Capabilities::blocks(40))
+            .file("doc.md", "# Title\n\nSome text.\n\n![a](a.png)\n")
+            .keys(600, "q")
+            .settings(move |settings| {
+                settings.images = images;
+                settings.paging = Paging::Always;
+                settings.reading = false;
+                settings.headings = crate::typeset::inputs::Headings::Plain;
+                settings.initial_load = crate::session::settings::InitialLoad::Background;
+            })
+            .loads("a.png", Duration::from_millis(100), red())
+            .kiri(&["doc.md"])
+    };
+    let off = run(ImageMode::Off);
+    assert!(!off.out.contains("\x1b[48;2"), "{:?}", off.out);
+    assert!(plain(&off.out).contains("[image: a]"), "{:?}", off.out);
+    let auto = run(ImageMode::Auto);
+    assert!(auto.out.contains("\x1b[48;2"), "{:?}", auto.out);
+}
+
+#[test]
 fn with_no_images_nothing_is_drawn_in_blocks_either() {
     use crate::session::settings::ImageMode;
     // `--no-images` and `images: off` leave the picture's alt text, where

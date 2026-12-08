@@ -326,8 +326,9 @@ pub struct Capabilities {
     /// itself, from the versions kiri shows images in; Ghostty shows the
     /// first frame, so kiri sends it the frames one after the other, behind
     /// tmux too; on sixel it redraws each frame too, except behind a carrier
-    /// that wraps graphics, and so does blocks, behind one too; where images
-    /// are placed row by row, as zellij, kiri redraws each frame too, as that terminal plays nothing. The one
+    /// that wraps graphics; blocks are redrawn behind one too; where images
+    /// are placed row by row, as zellij, kiri redraws each frame too, as that
+    /// terminal plays nothing. The one
     /// home of the answer, which layout, loads and the encoder all read:
     /// `term::detect::playback`, which `profile` reaches, sets it from the
     /// table of facts and the placed case, and `profile` to `None` where

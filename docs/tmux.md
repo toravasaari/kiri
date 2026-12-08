@@ -41,7 +41,8 @@ screen. That works in the pager only:
 - The pager opens for every document except standard input, however short
   (`--paging auto` becomes `always`), since printed rows have nowhere to put
   the pictures. `-P` and `--paging never` print the
-  pictures in block characters, without reading mode. `--no-images` pages as
+  pictures in block characters (alt text under `NO_COLOR` or on the Linux
+  console), without reading mode. `--no-images` pages as
   it does elsewhere. See [Paging](config.md#paging).
 - With no keys to read (`kiri doc.md &`), the document is printed with the
   pictures in block characters. `--images` keeps the blank cells.

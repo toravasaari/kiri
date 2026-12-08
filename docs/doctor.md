@@ -100,7 +100,9 @@ clickable links and underline styles too, without asking for them.
 images are drawn. `yes, without Unicode placeholders: images show their
 alt text` means the terminal answered the graphics query, but kiri cannot
 tell whether it also has the Unicode placeholders through which kiri
-places every image. No query tells that, so kiri trusts a terminal that
+places every image; in automatic mode such a terminal gets block characters
+instead, and alt text stays only under `NO_COLOR` and on the Linux console.
+No query tells that, so kiri trusts a terminal that
 names itself kitty 0.28 or later or Ghostty 1.0 or later, or one that
 also passed the text sizing tests, which only kitty from 0.40 on does.
 A terminal that answers the graphics query but rejects the placeholder

@@ -228,12 +228,12 @@ const TABLE: &[Entry] = &[
             Named::any("Alacritty"),
             Named::any("WezTerm "),
         ],
-        why: "Half blocks and quadrants are right in every terminal measured, but the \
-              eighths are drawn by the terminal itself only in kitty 0.47.1, Ghostty \
-              1.3.0-dev, VTE 8400, Konsole 25.12.3, foot 1.25.0, Alacritty and WezTerm \
-              20240203; mlterm 3.9.4 and xterm 407 take them from a font, with a fringe or \
-              a seam inside the cell, so a terminal not named has half blocks and \
-              quadrants only.",
+        why: "Half blocks and quadrants are usable in every terminal measured (mlterm's \
+              half blocks have a light fringe), but the eighths are drawn by the terminal \
+              itself only in kitty 0.47.1, Ghostty 1.3.0-dev, VTE 8400, Konsole 25.12.3, \
+              foot 1.25.0, Alacritty and WezTerm 20240203; xterm 407 and mlterm 3.9.4 take \
+              them from a font, with seams inside the cell, so a terminal not named has \
+              half blocks and quadrants only.",
     },
     Entry {
         fact: Fact::DrawsSextants,
