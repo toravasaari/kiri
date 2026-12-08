@@ -36,7 +36,7 @@ fn every_grey_gets_the_nearest_entry() {
     for v in 0..=255u8 {
         let found = palette_rgb(nearest_256([v, v, v]));
         let best = (16..=255u8)
-            .map(|i| palette_rgb(i))
+            .map(palette_rgb)
             .map(|p| (i32::from(p[0]) - i32::from(v)).pow(2) * 3)
             .min()
             .unwrap();

@@ -1651,7 +1651,7 @@ fn an_image_in_text_followed_by_text_keeps_the_text_s_colours_in_blocks() {
 /// The SGR colour code of text, for every kind of colour.
 #[test]
 fn pin_text_colour_codes() {
-    let code = |c, base, tc| color_code(c, base, tc);
+    let code = color_code;
     for tc in [false, true] {
         assert_eq!(code(Color::Palette(0), 30, tc), "30");
         assert_eq!(code(Color::Palette(7), 30, tc), "37");
