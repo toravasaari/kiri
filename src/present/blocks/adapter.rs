@@ -1,6 +1,7 @@
-//! Block characters behind the adapter contract, in the Inline model: each row
-//! of a picture is the characters of its cells, with their colours, written
-//! each time it is drawn.
+//! Block characters behind the adapter contract, in the Inline model: a row of
+//! a picture is its cells' characters in their colours.
+//!
+//! A row is written each time it is drawn.
 //!
 //! Nothing is held, so the adapter has no held part and answers nothing. What
 //! it keeps between frames is kiri's own: the cells of each picture, by image
