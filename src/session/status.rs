@@ -263,7 +263,7 @@ pub fn spans(
     )
 }
 
-/// [`spans`], and where the names of the path of views are on the line.
+/// `spans`, and where the names of the path of views are on the line.
 pub(crate) fn spans_named(
     name: &str,
     place: Option<(usize, usize)>,
@@ -300,7 +300,7 @@ pub(crate) fn laid(
     laid_named((name, place), position, tags, found, width, styles, edge).0
 }
 
-/// [`laid`], and where the names of the path of views are on the line.
+/// `laid`, and where the names of the path of views are on the line.
 fn laid_named(
     (name, place): (&str, Option<(usize, usize)>),
     position: Position,
@@ -335,7 +335,7 @@ fn laid_named(
     path::split(spans, (&trail, &last), (&styles.bar, &bold))
 }
 
-/// [`laid`], with the name in one span; with a path of views and a selected
+/// `laid`, with the name in one span; with a path of views and a selected
 /// piece, the line of [`path_and_selected`] when the line has its full shape
 /// and, when it has not, the one of [`laid_pieces`]. `keys_off` leaves the key
 /// hints out of the drawing while they still count in the room the name has.
@@ -391,7 +391,7 @@ fn has_gap(spans: &[Span], position: Position) -> bool {
 }
 
 /// [`laid_whole`] by the order of pieces for a pill and a selected piece, as
-/// the doc of [`spans`] tells.
+/// the doc of `spans` tells.
 #[expect(clippy::too_many_lines)]
 fn laid_pieces(
     (name, place): (&str, Option<(usize, usize)>),
@@ -672,7 +672,7 @@ fn stays(tags: &Tags, position: Position, base: &[Span]) -> Vec<String> {
     pieces
 }
 
-/// One way to lay the line out that [`laid`] tries: how much of the pill,
+/// One way to lay the line out that `laid` tries: how much of the pill,
 /// whether the selected picture, whether the right pieces must all be there,
 /// and whether nothing but the badge, and with a search the position and
 /// the search, goes with them.

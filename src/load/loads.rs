@@ -162,7 +162,7 @@ impl Loads {
         self.build_as(picture, jobs, Delivery::Whole, &HashMap::new());
     }
 
-    /// [`Loads::build`] with the frames handed over as `delivery` says:
+    /// `Loads::build` with the frames handed over as `delivery` says:
     /// a piece at a time for what kiri plays itself. For a place with a
     /// `Prepare` in `ahead`, each piece's frames are prepared on the build's
     /// thread, and the slices come with the frames.
@@ -371,7 +371,7 @@ impl Loads {
         self.wait(STOPPING);
     }
 
-    /// Stops every load, as [`Loads::stop`] does, without waiting for the
+    /// Stops every load, as `Loads::stop` does, without waiting for the
     /// programs to end: [`Loads::wait`] does, such as once the pager has
     /// left its screen.
     pub fn halt(&mut self) {

@@ -3,7 +3,7 @@
 //! The driver lays a document out and gives a [`Stream`]: the lines and the
 //! table of the blocks they come from. [`Map`] finds places in them. `Laid`
 //! holds both and answers for them, so that whoever needs the layout asks
-//! one thing: which lines are in a range ([`Laid::rows`]), how tall it is
+//! one thing: which lines are in a range (`Laid::rows`), how tall it is
 //! ([`Laid::height`]), where a range of the document is shown
 //! ([`Laid::locate`]), what is at a line and a column ([`Laid::hit`]) and
 //! the other questions of the map. What the document wants of the world
@@ -25,7 +25,7 @@
 //! or [`Laid::parts_mut`], and the lines it changes are the ones the map was
 //! made of or a size that the map does not read.
 //!
-//! A layout that is filled in steps is also asked [`Laid::restart`] and
+//! A layout that is filled in steps is also asked `Laid::restart` and
 //! [`Laid::is_whole`]. [`driver::laid`] and `driver::laid_from` make one whole
 //! in one step, which is what every caller does for now. Until it is whole,
 //! `height` counts the laid lines only. The session still asks the `Map` itself
@@ -170,7 +170,7 @@ impl Laid {
         self.map = OnceCell::new();
     }
 
-    /// [`Laid::restart`] for a layout of the cell layout taken back to the
+    /// `Laid::restart` for a layout of the cell layout taken back to the
     /// start of a piece: the map, if it was made, lets go of the lines after
     /// the checkpoint and goes on with those laid out after it, instead of
     /// being made again of all of them.

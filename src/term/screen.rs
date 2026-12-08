@@ -215,9 +215,9 @@ impl Screen<Wrapping<Stdout>> {
 impl<W: Write> Screen<W> {
     /// The pager's screen on `out`, with keys from `tty`, catching the
     /// signals that would end kiri: [`read`](Self::read) fails once one
-    /// comes, and [`close`](Self::close) then ends kiri with it, after the
-    /// terminal is restored. They are caught before the terminal is raw,
-    /// so that none can end kiri and leave it so; `caught` runs in
+    /// comes, and [`close_then`](Self::close_then) then ends kiri with it,
+    /// after the terminal is restored. They are caught before the terminal
+    /// is raw, so that none can end kiri and leave it so; `caught` runs in
     /// between.
     fn catching_on(tty: File, out: W, mouse: bool, caught: impl FnOnce()) -> Option<Self> {
         let signals = Signals::catch();

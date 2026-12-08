@@ -98,7 +98,7 @@ pub struct Pixels<'a> {
 }
 
 /// Sends `pixels` as image `id`, compressed, with a virtual placement over
-/// `cells`. Nothing appears until [`write_row`] draws the placeholders.
+/// `cells`. Nothing appears until [`write_row_linked`] draws the placeholders.
 /// An image whose every alpha is 255 goes as RGB, three bytes a pixel,
 /// which the terminal then keeps at three; use [`transmit_rgba`] for one
 /// that gets frames.

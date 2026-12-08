@@ -1319,12 +1319,12 @@ pub(crate) fn content_cut(content: Content, first: usize, inputs: &Inputs, size:
     stream(content, (first, 0), inputs, size)
 }
 
-/// [`content`], as a [`Laid`].
+/// `content`, as a [`Laid`].
 pub fn laid(content: Content, inputs: &Inputs) -> Laid {
     laid_from(content, 0, inputs)
 }
 
-/// [`content_from`], as a [`Laid`].
+/// `content_from`, as a [`Laid`].
 pub fn laid_from(content: Content, first: usize, inputs: &Inputs) -> Laid {
     let mut laid = begin(content, (first, 0), inputs, stretch::LINES);
     laid.extend(content, inputs, usize::MAX);

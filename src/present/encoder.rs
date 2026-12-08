@@ -667,7 +667,7 @@ impl Encoder {
         self.keep_views(lines, &[], caps);
     }
 
-    /// As [`Encoder::keep`] for the lines `top` of the layout shown, and
+    /// As `Encoder::keep` for the lines `top` of the layout shown, and
     /// the images that the lines `below` place, of the layouts of views it
     /// covers, are held as well: the terminal keeps them, so that they are
     /// not sent again when the view is back. What is built or drawn for a
