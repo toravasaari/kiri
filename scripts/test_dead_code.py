@@ -172,6 +172,24 @@ class Main(unittest.TestCase):
         ), mock.patch("sys.stdout"):
             self.assertEqual(dc.main(), 0)
 
+    def test_stale_marks_come_only_from_the_feature_builds(self):
+        stale = warning(
+            "this lint expectation is unfulfilled",
+            [("src/a.rs", 7, "expect")],
+            code=dc.STALE,
+        )
+
+        def build(copy, target, extra):
+            out = stale if extra == ["--profile", "test"] else ""
+            return mock.Mock(returncode=0, stdout=out, stderr="")
+
+        with mock.patch.object(dc, "prepare"), mock.patch.object(
+            dc, "run_build", side_effect=build
+        ), mock.patch("sys.stdout") as out:
+            self.assertEqual(dc.main(), 0)
+        printed = "".join(c.args[0] for c in out.write.call_args_list)
+        self.assertNotIn("Stale marks", printed)
+
 
 class Stale(unittest.TestCase):
     def test_unfulfilled_expectations_under_src(self):
