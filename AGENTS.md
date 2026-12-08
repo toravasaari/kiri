@@ -135,9 +135,10 @@ Run everything through `make` so local runs match CI:
   copy under `target/dead-code/`, because rustc takes a `pub` item of a
   library as used; the first run builds the dependencies, a rerun checks only
   kiri. `allow(dead_code)` does not hide an item from it. It fails only when
-  a build fails. A tag ends a line: `[tests]` means only unit tests use the
-  item, in both builds; `[default only]` or `[minimal only]` means it is dead
-  with the default features or without them, and not in the other build.
+  a build fails. A tag ends a line: `[tests]` means no production code uses
+  the item and unit tests do, in both builds, and `tests/it/` may too;
+  `[default only]` or `[minimal only]` means it is dead with the default
+  features or without them, and not in the other build.
 - What to do with a line of `make dead-code`: tagged `tests`, put the item
   behind `#[cfg(test)]`, or into its file's tests module. Tagged `default
   only` or `minimal only`, put it behind the `cfg(feature = ...)` that uses

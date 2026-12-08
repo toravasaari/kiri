@@ -58,8 +58,8 @@ roadmap-open:
 	@python3 scripts/roadmap.py
 
 # The code nothing in kiri uses, by part: the library is built inside the
-# binary in a copy under target/dead-code/. It prints and does not fail. The
-# script's own tests: `python3 scripts/test_dead_code.py`.
+# binary in a copy under target/dead-code/. It fails only when a build fails.
+# The script's own tests: `python3 scripts/test_dead_code.py`.
 .PHONY: dead-code
 dead-code:
 	@python3 -I scripts/dead-code.py
