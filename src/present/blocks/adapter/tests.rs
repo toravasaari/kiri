@@ -6,7 +6,8 @@ use image::{Rgba, RgbaImage};
 use super::*;
 use crate::present::adapter::Inset;
 use crate::present::blocks::{Group, Set};
-use crate::typeset::caps::Depth;
+use crate::typeset::caps::{Depth, Graphics};
+use crate::typeset::color::Color;
 use crate::typeset::images::size::{Placement, Shows, Size};
 use crate::typeset::images::{ImageKey, Images};
 use crate::typeset::reading::engine::RowLink;
@@ -498,4 +499,20 @@ fn pin_the_colour_code_of_every_kind_of_ink() {
         assert_eq!(colour_code(Ink::Fg, base), format!("{}", base + 9));
         assert_eq!(colour_code(Ink::Default, base), format!("{}", base + 9));
     }
+}
+
+#[test]
+fn a_light_terminal_that_tells_no_palette_gets_black_on_white() {
+    let mut caps = Capabilities::blocks(80);
+    caps.dark_background = Some(false);
+    let Graphics::Blocks(graphics) = caps.graphics.clone() else {
+        panic!("blocks");
+    };
+    let blocks = Blocks::new(&graphics, &caps);
+    assert_eq!(blocks.look.palette.bg, [255, 255, 255]);
+    caps.foreground = Some(Color::Rgb(1, 2, 3));
+    caps.background = Some(Color::Rgb(250, 250, 240));
+    let blocks = Blocks::new(&graphics, &caps);
+    assert_eq!(blocks.look.palette.fg, [1, 2, 3]);
+    assert_eq!(blocks.look.palette.bg, [250, 250, 240]);
 }

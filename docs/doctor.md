@@ -89,7 +89,7 @@ What each other row means, and where it comes from:
 | Blocks chosen | With block characters only: `automatically: no image protocol draws here`, or `by --mode blocks` | Where nothing else draws images, and the output has colour and is not the Linux console (`TERM=linux`), kiri draws blocks by itself |
 | Block characters | With block characters only: the groups of characters pictures are made of, such as `half blocks, quadrants` | The terminal's name, as the Terminal row says it: kitty, Ghostty and VTE terminals such as GNOME Terminal draw every group; Konsole and foot no octants; Alacritty and WezTerm sextants but no wedges; any other terminal, and tmux when it does not tell the terminal outside, half blocks and quadrants |
 | Block characters, why | With block characters only: the terminal's name and the measurement behind its set: the first group it lacks, or the last when it has all | The same |
-| Block colours | With block characters only: the colours the pictures are made in: `24-bit`, `256 colours`, `16 colours` (the terminal's own, or Tango's when it did not tell its own), `grey` or `black and white` | The Colours row above |
+| Block colours | With block characters only: the colours the pictures are made in: `24-bit`, `256 colours`, `16 colours` (the terminal's own, or Tango's when it did not tell its own), `grey` (the 256 palette's greys) or `black and white` (the terminal's own colours, or assumed ones when it did not tell them) | The Colours row above |
 | Carrier | What sits between kiri and the terminal: `none`, or tmux with its version, where graphics are wrapped in its passthrough | The tmux pane, and the version tmux answers to the version query |
 
 A terminal that answers the graphics query or draws the text sizing tests

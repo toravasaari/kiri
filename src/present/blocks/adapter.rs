@@ -45,7 +45,8 @@ pub struct Blocks {
 impl Blocks {
     /// The adapter for a terminal with `caps`, which draws `graphics`:
     /// the 16 colours are those the terminal told, when it told all of them,
-    /// and Tango's otherwise.
+    /// and Tango's otherwise; its foreground and background are those it
+    /// told, else Tango's, or black on white for a light terminal.
     pub fn new(graphics: &BlockGraphics, caps: &Capabilities) -> Self {
         let tango = Palette16::tango();
         let rgb = |color: Option<Color>| match color {
@@ -53,13 +54,18 @@ impl Blocks {
             _ => None,
         };
         let told: Option<Vec<Rgb>> = caps.palette.iter().map(|&color| rgb(color)).collect();
-        let palette = match told.and_then(|ansi| <[Rgb; 16]>::try_from(ansi).ok()) {
-            Some(ansi) => Palette16 {
-                ansi,
-                fg: rgb(caps.foreground).unwrap_or(tango.fg),
-                bg: rgb(caps.background).unwrap_or(tango.bg),
-            },
-            None => tango,
+        // The terminal's foreground and background, as far as it told them;
+        // else Tango's, or black on white where it is known to be light.
+        let (fg, bg) = match caps.dark_background {
+            Some(false) => ([46, 52, 54], [255, 255, 255]),
+            _ => (tango.fg, tango.bg),
+        };
+        let palette = Palette16 {
+            ansi: told
+                .and_then(|ansi| <[Rgb; 16]>::try_from(ansi).ok())
+                .unwrap_or(tango.ansi),
+            fg: rgb(caps.foreground).unwrap_or(fg),
+            bg: rgb(caps.background).unwrap_or(bg),
         };
         let backdrop = rgb(caps.background).unwrap_or(match caps.dark_background {
             Some(false) => [255, 255, 255],

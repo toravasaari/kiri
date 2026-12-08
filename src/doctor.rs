@@ -320,6 +320,8 @@ fn write_blocks(caps: &Capabilities, forced: bool, out: &mut String) -> std::fmt
         None => format!("the terminal told no name: {why}"),
     };
     row(out, &["Block characters, why", &why])?;
+    let told_fg_bg = matches!(caps.foreground, Some(Color::Rgb(..)))
+        && matches!(caps.background, Some(Color::Rgb(..)));
     let own = (caps.palette.iter()).all(|color| matches!(color, Some(Color::Rgb(..))));
     let colours = match blocks.colours {
         Depth::True => "24-bit",
@@ -327,7 +329,8 @@ fn write_blocks(caps: &Capabilities, forced: bool, out: &mut String) -> std::fmt
         Depth::C16 if own => "16 colours, the terminal's own",
         Depth::C16 => "16 colours, Tango's, as the terminal did not tell its own",
         Depth::Gray => "grey, the 256 palette's greys",
-        Depth::Mono => "black and white, the terminal's own",
+        Depth::Mono if told_fg_bg => "black and white, the terminal's own colours",
+        Depth::Mono => "black and white, assumed colours, as the terminal did not tell its own",
     };
     row(out, &["Block colours", colours])
 }
@@ -994,7 +997,7 @@ mod tests {
             ),
             (
                 Depth::Mono,
-                "| Block colours | black and white, the terminal's own |",
+                "| Block colours | black and white, assumed colours, as the terminal did not tell its own |",
             ),
         ] {
             let caps = Capabilities {

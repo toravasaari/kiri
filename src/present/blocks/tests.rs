@@ -207,8 +207,8 @@ fn the_256_cells_are_the_experiment_s() {
         },
         Cell {
             ch: '🭉',
-            // 72 by the experiment's full search; 66 by text's rule, which
-            // the encoder now shares.
+            // 72 by the experiment's full search; 66 by the shared rule: the
+            // cell's mean, rounded to whole bytes, ties two entries.
             fg: Ink::Index(66),
             bg: Ink::Index(137),
         },
