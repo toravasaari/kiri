@@ -216,8 +216,8 @@ such as `▀` and `▚`, each cell in two colours, in any terminal that has
 colour: `kiri --mode blocks photo.png` shows a photo as coloured
 characters. It asks the terminal for its size of a cell and its 16
 colours, and uses the colour depth the terminal has, or the one
-[Colours](#colours) sets. Pictures in text smaller than two rows keep their
-alt text, as do reading mode, headings, formulas and diagrams, which would
+[Colours](#colours) sets. Pictures in text that the layout shows in one row (up to about
+three rows high) keep their alt text, as do reading mode, headings, formulas and diagrams, which would
 be unreadable in blocks. Under `NO_COLOR` blocks draw nothing.
 
 ## Colours

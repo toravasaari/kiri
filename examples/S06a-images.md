@@ -70,7 +70,8 @@ With `kiri --mode blocks examples/S06a-images.md`, in any terminal with
 colour, the pictures are drawn in block characters such as `▀` and `▚`: the
 fern shows as a coloured mosaic whose shapes you can still tell, and the
 colours are the picture's, not the terminal's; with `--colors 16` they
-shrink to the 16 of the terminal's palette, and `NO_COLOR=1` brings back the alt text.
+shrink to the 16 of the terminal's palette (Tango's, when the terminal does
+not tell its own), and `NO_COLOR=1` brings back the alt text.
 A badge or an icon in a line of text, one row high, stays its alt text in
 brackets, and so do headings, formulas and diagrams. An animation plays
 frame by frame. Where a terminal has no image protocol at all, as

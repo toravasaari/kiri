@@ -3,8 +3,7 @@
 //!
 //! The picture comes already resampled to 8 by 16 pixels a cell. The
 //! encoders are `encode`'s three presets: true colour, 256 colours mapped
-//! from it, and 16 colours of a palette the caller gives. The block adapter
-//! that puts the cells on a terminal is a separate step.
+//! from it, and 16 colours of a palette the caller gives.
 
 pub mod adapter;
 pub mod colour;

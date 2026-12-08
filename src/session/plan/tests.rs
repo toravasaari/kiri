@@ -154,10 +154,12 @@ fn reading_mode_that_is_asked_for_but_not_drawn_is_warned_of() {
     assert_eq!(warning.code, Code::ReadingMode);
     let warning = warning.to_string();
     assert!(
-        warning.starts_with("reading mode needs a terminal"),
+        warning.starts_with("reading mode needs pictures"),
         "{warning}"
     );
     assert_eq!(reading_warning(true, &Capabilities::kitty(80)), None);
+    // Blocks draw pictures, but not fine enough for text: reading mode is off.
+    assert!(reading_warning(true, &Capabilities::blocks(80)).is_some());
     assert_eq!(reading_warning(false, &Capabilities::ansi(80)), None);
 }
 

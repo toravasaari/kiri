@@ -99,7 +99,7 @@ fn reading_mode_that_is_asked_for_by_name_is_told_in_print_mode_too() {
     ok(&ran);
     assert_eq!(
         ran.err,
-        "kiri: reading mode needs a terminal that draws images; showing the document as text\n"
+        "kiri: reading mode needs pictures fine enough for text, as kitty and sixel draw them; showing the document as text\n"
     );
 }
 

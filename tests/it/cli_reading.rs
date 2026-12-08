@@ -14,8 +14,7 @@ fn command(dir: &std::path::Path) -> Command {
 
 const DOCUMENT: &str = "# Title\n\nSome *text*.\n\n> [!NOTE]\n> A note.\n";
 
-const NEEDS_IMAGES: &str =
-    "kiri: reading mode needs a terminal that draws images; showing the document as text\n";
+const NEEDS_IMAGES: &str = "kiri: reading mode needs pictures fine enough for text, as kitty and sixel draw them; showing the document as text\n";
 
 #[test]
 fn reading_mode_draws_the_text_as_images() {

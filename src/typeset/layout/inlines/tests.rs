@@ -458,7 +458,8 @@ fn drawn_images(source: &str, caps: Capabilities, (width, height): (u32, u32)) -
 fn under_blocks_an_image_in_a_line_shorter_than_two_rows_keeps_its_alt_text() {
     let text = "before ![the alt](p.png) after\n";
     let blocks = Capabilities::blocks(60);
-    // A badge and an image one row high are text; the line keeps its alt.
+    // A badge and an image the layout gives one row (up to about three rows
+    // high) are text; the line keeps its alt.
     for size in [(20, 20), (100, 20), (40, 40)] {
         assert_eq!(drawn_images(text, blocks.clone(), size), (0, 0), "{size:?}");
     }

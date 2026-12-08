@@ -127,8 +127,8 @@ impl Adapter for Blocks {
     }
 
     /// The characters of the row's cells, each in its colours, with the
-    /// links over them. A row that the inset covers has the picture's cells
-    /// among the still's, where it lies.
+    /// links over them. Where an inset covers a cell, the inset's cell is
+    /// written instead.
     fn write_row(&mut self, row: &Row<'_>, mut out: &mut dyn Write) -> io::Result<()> {
         let still = self.grid(row, row.image)?;
         let over = match row.inset.filter(|inset| inset.rows.contains(&row.row)) {
