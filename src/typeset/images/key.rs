@@ -3,8 +3,7 @@
 use std::fmt;
 
 use crate::typeset::diagrams::request::INLINE_FORMULA;
-use crate::typeset::images::heading::HeadingWord;
-use crate::typeset::images::heading::plain_words;
+use crate::typeset::images::heading::{HeadingWord, plain_words};
 
 /// What an image is made from, the key into `Images`. Each key also
 /// names the document it belongs to, by its number in the session: the
