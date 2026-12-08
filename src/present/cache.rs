@@ -140,6 +140,7 @@ impl<K: Hash + Eq + Clone, V> Lru<K, V> {
     }
 
     /// The bytes of the values that are pinned.
+    #[cfg(test)]
     pub fn pinned(&self) -> usize {
         self.pinned
     }
@@ -150,16 +151,14 @@ impl<K: Hash + Eq + Clone, V> Lru<K, V> {
     }
 
     /// How many values are held.
+    #[cfg(test)]
+    #[allow(clippy::len_without_is_empty, reason = "only tests ask for the count")]
     pub fn len(&self) -> usize {
         self.entries.len()
     }
 
-    /// Whether nothing is held.
-    pub fn is_empty(&self) -> bool {
-        self.entries.is_empty()
-    }
-
     /// The bytes held.
+    #[cfg(test)]
     pub fn weight(&self) -> usize {
         self.weight
     }

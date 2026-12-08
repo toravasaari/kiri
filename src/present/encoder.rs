@@ -58,18 +58,6 @@ pub enum Command {
     Cancel(ImageKey),
 }
 
-impl Command {
-    /// The image the command is for.
-    pub fn key(&self) -> &ImageKey {
-        match self {
-            Command::Stop(key)
-            | Command::Replay(key, _)
-            | Command::Build(key)
-            | Command::Cancel(key) => key,
-        }
-    }
-}
-
 /// The columns and the colour under a row, by the number of the row.
 type WrittenRows = BTreeMap<u16, (Range<u16>, Option<[u8; 3]>)>;
 
@@ -98,7 +86,9 @@ fn placements(lines: &[Line]) -> impl Iterator<Item = &Placement> {
 #[derive(Debug)]
 pub struct Seen<'a> {
     pub placement: &'a Placement,
+    #[cfg(test)]
     pub row: Option<&'a ImageRow>,
+    #[cfg(test)]
     pub in_view: bool,
     pub held: Option<Identity>,
 }
@@ -183,6 +173,7 @@ impl Encoder {
     /// An encoder that has sent nothing, and sends by the default
     /// [`Sending`]: no one plays an animation and the image ids are the
     /// same on every run.
+    #[cfg(test)]
     pub fn new() -> Self {
         Self::default()
     }
@@ -481,6 +472,7 @@ impl Encoder {
     }
 
     /// The bytes the terminal holds for the images this has sent, as sent.
+    #[cfg(test)]
     pub fn image_bytes(&self) -> usize {
         self.ledger.bytes()
     }
@@ -565,14 +557,16 @@ impl Encoder {
             }
         }
         let mut seen: Vec<(usize, usize, Seen<'a>)> = (order.into_iter().enumerate())
-            .map(|(first, (placement, row))| {
+            .map(|(first, (placement, _row))| {
                 let distance = nearest[placement].0;
                 (
                     distance,
                     first,
                     Seen {
                         placement,
-                        row,
+                        #[cfg(test)]
+                        row: _row,
+                        #[cfg(test)]
                         in_view: distance == 0,
                         held: None,
                     },
@@ -644,6 +638,7 @@ impl Encoder {
     /// the lines of a new layout do: the others are deleted by the next
     /// [`Encoder::delete_unused`]. An image is placed by a line whether
     /// or not the line is in view.
+    #[cfg(test)]
     pub fn keep(&mut self, lines: &[Line], caps: &Capabilities) {
         self.keep_views(lines, &[], caps);
     }

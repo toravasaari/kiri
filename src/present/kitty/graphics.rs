@@ -512,6 +512,7 @@ pub enum Form {
 /// foreground colour carries the low 24 bits of the id and a third diacritic
 /// carries its high byte, on each cell or as `form` says. The colour is
 /// reset at the end.
+#[cfg(test)]
 pub fn write_row(
     out: &mut impl Write,
     id: Identity,
