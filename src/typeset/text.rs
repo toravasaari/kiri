@@ -34,6 +34,7 @@ use std::sync::Arc;
 
 use crate::typeset::grid::{self, Cell, Grid, Leaves};
 use crate::typeset::model::{Block, Document, FrontMatter, Image, Inline, Value};
+#[cfg(test)]
 use crate::typeset::position::{Pos, Within};
 use crate::typeset::source_rows::SourceRows;
 
@@ -210,6 +211,7 @@ impl Cursor {
     }
 
     /// Skips `inline`, which is not shown as text, and gives its range.
+    #[cfg(test)]
     pub fn skip(&mut self, inline: &Inline) -> Range<u32> {
         self.take(inline_len(inline))
     }
@@ -716,6 +718,7 @@ impl DocumentText {
     /// is empty or backwards gives nothing. A place that is in the middle of
     /// a character, or past the end of a text, is moved to the nearest
     /// place there is.
+    #[cfg(test)]
     pub fn text(&self, range: &Range<Pos>) -> String {
         let mut out = String::new();
         let mut started = false;
@@ -765,6 +768,7 @@ impl DocumentText {
 
     /// The byte of `text` that `at` names, moved back to a character, if
     /// `at` is a place in the text whose first place is `first`.
+    #[cfg(test)]
     fn offset(at: &Pos, first: &Pos, text: &str) -> Option<usize> {
         match (&at.within, &first.within) {
             (
@@ -794,6 +798,7 @@ impl DocumentText {
     /// Every place there is to name in the shown documents, in the order of
     /// the documents: for each block, itself and the start of each of its
     /// texts, and its end after the blocks inside it.
+    #[cfg(test)]
     pub fn positions(&self) -> impl Iterator<Item = Pos> + '_ {
         self.files.iter().enumerate().flat_map(|(file, blocks)| {
             let mut open: Vec<&[usize]> = Vec::new();
@@ -822,6 +827,7 @@ impl DocumentText {
 
 /// The first of `0..len` for which `holds` is true, or `len`; `holds` is
 /// false and then true, once, along `0..len`.
+#[cfg(test)]
 fn first_where(len: usize, holds: impl Fn(usize) -> bool) -> usize {
     let (mut low, mut high) = (0, len);
     while low < high {

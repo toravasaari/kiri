@@ -76,11 +76,6 @@ impl Tables {
     pub fn keep(&mut self, file: usize, path: Vec<usize>, wants: Wants) {
         self.measured.insert((file, path), wants);
     }
-
-    /// Whether nothing is kept.
-    pub fn is_empty(&self) -> bool {
-        self.measured.is_empty()
-    }
 }
 
 /// A part of a long table: body rows of it, which go on from the stretch

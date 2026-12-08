@@ -1297,6 +1297,7 @@ pub enum Content<'a> {
 }
 
 /// `content` laid out with `inputs`.
+#[cfg(test)]
 pub fn content(content: Content, inputs: &Inputs) -> Stream {
     content_from(content, 0, inputs)
 }
@@ -1305,12 +1306,14 @@ pub fn content(content: Content, inputs: &Inputs) -> Stream {
 /// document carrying the number `first` and those of the others the
 /// numbers after it. The blocks of its files are numbered from 0 all the
 /// same.
+#[cfg(test)]
 pub fn content_from(content: Content, first: usize, inputs: &Inputs) -> Stream {
     content_cut(content, first, inputs, stretch::LINES)
 }
 
 /// [`content_from`], with the code blocks of more than `size` lines cut in
 /// stretches of `size` lines.
+#[cfg(test)]
 pub(crate) fn content_cut(content: Content, first: usize, inputs: &Inputs, size: usize) -> Stream {
     stream(content, (first, 0), inputs, size)
 }

@@ -646,6 +646,7 @@ impl Table {
     /// with no `<th>` and no `<thead>` is. All its rows are body rows, so
     /// [`Table::header`] has no cells, and the first text is that of the
     /// first cell of the first row. Each cell is its inlines.
+    #[cfg(test)]
     pub fn headerless(alignments: Vec<Alignment>, rows: Vec<Vec<Vec<Inline>>>) -> Self {
         Self::of_cells(alignments, None, rows.into_iter().map(paragraphs).collect())
     }

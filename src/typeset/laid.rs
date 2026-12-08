@@ -43,6 +43,7 @@
 
 use std::cell::OnceCell;
 use std::ops::Range;
+#[cfg(test)]
 use std::rc::Rc;
 
 use crate::typeset::block::Blocks;
@@ -53,8 +54,11 @@ use crate::typeset::images::ImageKey;
 use crate::typeset::images::options::{Looks, Part as ImagePart};
 use crate::typeset::images::plan::{self, Outcome, Wanted};
 use crate::typeset::images::store::Images;
-use crate::typeset::locate::{Band, Hidden, Map, Part, Spot};
+#[cfg(test)]
+use crate::typeset::locate::Spot;
+use crate::typeset::locate::{Band, Hidden, Map, Part};
 use crate::typeset::position::Pos;
+#[cfg(test)]
 use crate::typeset::reading::engine::Parts;
 use crate::typeset::style::Line;
 
@@ -156,6 +160,7 @@ impl Laid {
     /// stretch of a code block, the start of every page of a run of reading
     /// mode, and about every `stretch::LINES` lines between, so what comes
     /// before the stretch or page that `line` is in is not laid out again.
+    #[cfg(test)]
     pub fn restart(&mut self, content: Content, line: usize) {
         let Some(progress) = &mut self.progress else {
             return;
@@ -234,6 +239,7 @@ impl Laid {
 
     /// The lines in `range`; those of it that are past the last line are
     /// left out.
+    #[cfg(test)]
     pub fn rows(&self, range: Range<usize>) -> &[Line] {
         let end = range.end.min(self.lines.len());
         &self.lines[range.start.min(end)..end]
@@ -272,12 +278,14 @@ impl Laid {
 
     /// Like [`Laid::locate`], but a picture is shown where it is drawn; see
     /// [`Map::drawn`].
+    #[cfg(test)]
     pub fn drawn(&self, range: &Range<Pos>) -> Result<Vec<Part>, Hidden> {
         self.map().drawn(&self.lines, range)
     }
 
     /// The parts that show `range` as [`Laid::drawn`] has them, and the lines
     /// from the first to the last; see [`Map::drawn_rows`].
+    #[cfg(test)]
     pub fn drawn_rows(&self, range: &Range<Pos>) -> Result<(Vec<Part>, Range<usize>), Hidden> {
         self.map().drawn_rows(&self.lines, range)
     }
@@ -288,17 +296,20 @@ impl Laid {
     }
 
     /// The first line of `piece`; see [`Map::start`].
+    #[cfg(test)]
     pub fn start(&self, piece: &crate::typeset::block::BlockInfo) -> Option<usize> {
         self.map().start(piece)
     }
 
     /// The picture drawn in the place of the text in `range`; see
     /// [`Map::picture`].
+    #[cfg(test)]
     pub fn picture(&self, range: &Range<Pos>, candidates: &[ImageKey]) -> Option<ImageKey> {
         self.map().picture(&self.lines, range, candidates)
     }
 
     /// The smallest place shown on line `line`; see [`Map::first_on`].
+    #[cfg(test)]
     pub fn first_on(&self, line: usize) -> Option<&Pos> {
         self.map().first_on(line)
     }
@@ -310,28 +321,33 @@ impl Laid {
 
     /// The first line that shows the place `pos` or one after it; see
     /// [`Map::line_of`].
+    #[cfg(test)]
     pub fn line_of(&self, pos: &Pos) -> Option<usize> {
         self.map().line_of(pos)
     }
 
     /// What `range` is of the text of each line of the cell layout that
     /// shows it; see [`Map::line_bytes`].
+    #[cfg(test)]
     pub fn line_bytes(&self, range: &Range<Pos>) -> Vec<(usize, Range<usize>)> {
         self.map().line_bytes(range)
     }
 
     /// Whether something that can carry a link shows `range`; see
     /// [`Map::holds_cells`].
+    #[cfg(test)]
     pub fn holds_cells(&self, range: &Range<Pos>) -> bool {
         self.map().holds_cells(range)
     }
 
     /// What shows `range` on the page of `parts`; see [`Map::page_spots`].
+    #[cfg(test)]
     pub fn page_spots(&self, parts: &Rc<Parts>, range: &Range<Pos>) -> Vec<Spot> {
         self.map().page_spots(parts, range)
     }
 
     /// The places that the lines `window` show; see [`Map::span_of`].
+    #[cfg(test)]
     pub fn span_of(&self, window: Range<usize>) -> Option<Range<Pos>> {
         self.map().span_of(window)
     }

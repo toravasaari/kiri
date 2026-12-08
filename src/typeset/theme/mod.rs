@@ -13,7 +13,7 @@ mod look;
 mod paper;
 
 pub use file::parse;
-pub use look::{Bullets, CellTable, GITHUB, HeadingLook, InlineCode, Look, PixelTable};
+pub use look::{GITHUB, InlineCode, Look, PixelTable};
 pub use paper::Paper;
 
 /// The code block colour themes bundled with the highlighter.
