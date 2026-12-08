@@ -78,7 +78,9 @@ pub struct Entry {
     /// The module that reads the setting.
     pub owner: &'static str,
     pub effect: SettingEffect,
+    #[cfg(test)]
     pub medium: Medium,
+    #[cfg(test)]
     pub scope: Scope,
     /// The command-line flag, in its long form.
     pub flag: Option<&'static str>,
@@ -133,7 +135,9 @@ macro_rules! settings {
                 key: Some($tkey),
                 owner: $towner,
                 effect: SettingEffect::$teffect,
+                #[cfg(test)]
                 medium: Medium::$tmedium,
+                #[cfg(test)]
                 scope: Scope::$tscope,
                 flag: $tflag,
                 help: $thelp,
@@ -144,7 +148,9 @@ macro_rules! settings {
                 key: Some($dfull),
                 owner: $downer,
                 effect: SettingEffect::$deffect,
+                #[cfg(test)]
                 medium: Medium::$dmedium,
+                #[cfg(test)]
                 scope: Scope::$dscope,
                 flag: $dflag,
                 help: $dhelp,
@@ -155,7 +161,9 @@ macro_rules! settings {
                 key: Some($mfull),
                 owner: $mowner,
                 effect: SettingEffect::$meffect,
+                #[cfg(test)]
                 medium: Medium::$mmedium,
+                #[cfg(test)]
                 scope: Scope::$mscope,
                 flag: $mflag,
                 help: $mhelp,
@@ -166,7 +174,9 @@ macro_rules! settings {
                 key: $skey,
                 owner: $sowner,
                 effect: SettingEffect::$seffect,
+                #[cfg(test)]
                 medium: Medium::$smedium,
+                #[cfg(test)]
                 scope: Scope::$sscope,
                 flag: $sflag,
                 help: $shelp,
