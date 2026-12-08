@@ -21,6 +21,14 @@ pub fn palette_rgb(index: u8) -> [u8; 3] {
     }
 }
 
+/// The squared distance of two colours: the sum of the squares of the
+/// differences of their channels.
+fn squared_distance(a: [u8; 3], b: [u8; 3]) -> i32 {
+    (0..3)
+        .map(|k| (i32::from(a[k]) - i32::from(b[k])).pow(2))
+        .sum()
+}
+
 /// Nearest entry of the 256-colour palette, from the 6×6×6 colour cube or
 /// the grey ramp. The first 16 entries are skipped: they follow the theme.
 pub fn nearest_256([r, g, b]: [u8; 3]) -> u8 {
@@ -29,23 +37,15 @@ pub fn nearest_256([r, g, b]: [u8; 3]) -> u8 {
             .min_by_key(|&i| (i32::from(LEVELS[i]) - i32::from(v)).abs())
             .expect("LEVELS is not empty")
     };
-    let distance = |(r2, g2, b2): (i32, i32, i32)| {
-        let (r, g, b) = (i32::from(r), i32::from(g), i32::from(b));
-        (r - r2).pow(2) + (g - g2).pow(2) + (b - b2).pow(2)
-    };
-
+    let input = [r, g, b];
     let (ri, gi, bi) = (nearest_level(r), nearest_level(g), nearest_level(b));
-    let cube = (
-        i32::from(LEVELS[ri]),
-        i32::from(LEVELS[gi]),
-        i32::from(LEVELS[bi]),
-    );
+    let cube = [LEVELS[ri], LEVELS[gi], LEVELS[bi]];
     let average = (i32::from(r) + i32::from(g) + i32::from(b)) / 3;
     // Rounded, not cut off: the grey nearest the average.
     let grey_index = ((average - 3) / 10).clamp(0, 23);
-    let grey_value = i32::from(grey_level(232 + grey_index as u8));
+    let grey = grey_level(232 + grey_index as u8);
 
-    if distance((grey_value, grey_value, grey_value)) < distance(cube) {
+    if squared_distance([grey; 3], input) < squared_distance(cube, input) {
         232 + grey_index as u8
     } else {
         16 + 36 * ri as u8 + 6 * gi as u8 + bi as u8
@@ -56,16 +56,11 @@ pub fn nearest_256([r, g, b]: [u8; 3]) -> u8 {
 /// greys (232 to 255), by the distance of the colours: the grey nearest the
 /// average of the three channels.
 pub fn nearest_grey(rgb: [u8; 3]) -> u8 {
-    let distance = |index: u8| {
-        let grey = palette_rgb(index);
-        let d = |k: usize| (i32::from(rgb[k]) - i32::from(grey[k])).pow(2);
-        d(0) + d(1) + d(2)
-    };
     // The first of equals wins: black, then white, then the ramp.
     [16, 231]
         .into_iter()
         .chain(232..=255)
-        .min_by_key(|&index| distance(index))
+        .min_by_key(|&index| squared_distance(rgb, palette_rgb(index)))
         .expect("the palette has greys")
 }
 
