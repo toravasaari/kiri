@@ -42,10 +42,10 @@ pub use crate::typeset::images::{CodeLook, heading_words, plain_words};
     kiri_dead_code,
     expect(unused_imports, reason = "tests/it/render_images.rs")
 )]
+pub use crate::typeset::images::{DEFAULT_MAX_FILE_SIZE, decode};
 pub use crate::typeset::images::{
-    DEFAULT_MAX_FILE_SIZE, Format, HeadingLook, HeadingWord, ImageError, ImageKey, Images,
-    LevelLook, LoadOptions, Looks, MB, Part, Placeholder, Source, decode, diagram_look,
-    draw_heading,
+    Format, HeadingLook, HeadingWord, ImageError, ImageKey, Images, LevelLook, LoadOptions, Looks,
+    MB, Part, Placeholder, Source, diagram_look, draw_heading,
 };
 pub(crate) use crate::typeset::images::{Wanted, plan};
 pub use pipeline::{Loading, jobs, load_in_background, planned_keys, reload_in_background};
