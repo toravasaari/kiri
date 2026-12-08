@@ -163,10 +163,16 @@ fn xterm(index: u8) -> Color {
             Color::Rgb(level(cube / 36), level(cube / 6 % 6), level(cube % 6))
         }
         232..=255 => {
-            let grey = 8 + 10 * (index - 232);
+            let grey = grey_level(index);
             Color::Rgb(grey, grey, grey)
         }
     }
+}
+
+/// The level of grey of entry `index` of the 256 palette's grey ramp, from
+/// 232 to 255: 8 at the first, up in steps of 10.
+pub fn grey_level(index: u8) -> u8 {
+    8 + 10 * (index - 232)
 }
 
 /// Hue in turns, saturation and lightness of an RGB colour.

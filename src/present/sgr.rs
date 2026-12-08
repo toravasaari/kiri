@@ -1,6 +1,8 @@
 //! The SGR code of a colour and the 256-colour palette it is written in, for
 //! text and for block pictures alike.
 
+use crate::typeset::color::grey_level;
+
 /// The six levels of one channel in the 256 palette's colour cube.
 const LEVELS: [u8; 6] = [0, 95, 135, 175, 215, 255];
 
@@ -14,7 +16,7 @@ pub fn palette_rgb(index: u8) -> [u8; 3] {
         let level = |step: u8| LEVELS[usize::from(step)];
         [level(cube / 36), level(cube / 6 % 6), level(cube % 6)]
     } else {
-        let grey = 8 + (index - 232) * 10;
+        let grey = grey_level(index);
         [grey; 3]
     }
 }
@@ -41,7 +43,7 @@ pub fn nearest_256([r, g, b]: [u8; 3]) -> u8 {
     let average = (i32::from(r) + i32::from(g) + i32::from(b)) / 3;
     // Rounded, not cut off: the grey nearest the average.
     let grey_index = ((average - 3) / 10).clamp(0, 23);
-    let grey_value = 8 + 10 * grey_index;
+    let grey_value = i32::from(grey_level(232 + grey_index as u8));
 
     if distance((grey_value, grey_value, grey_value)) < distance(cube) {
         232 + grey_index as u8
