@@ -661,6 +661,8 @@ fn behind_carrier(
 /// the presenter say. A sixel terminal gets each frame from kiri, drawn
 /// again as a still is, unless a carrier that wraps graphics is between:
 /// tmux drops output over about 8 bytes a cell, and a frame is far more.
+/// Block characters are drawn again for each frame behind any carrier, as
+/// they are text.
 /// Where images are placed row by row, as zellij, the terminal answers no
 /// animation command, so kiri gets each frame too, whatever the name says.
 /// No graphics, no playback.
@@ -673,14 +675,12 @@ fn playback(graphics: &Graphics, terminal: Option<&str>, carrier: &Carrier) -> P
                 true => Playback::None,
             };
         }
-        // Block characters are written again for each frame, as sixel's
-        // are, and are as much for a carrier that wraps graphics.
-        Graphics::Blocks(_) => {
-            return match carrier.wraps_graphics {
-                false => Playback::Redraw,
-                true => Playback::None,
-            };
-        }
+        // Block characters are text, written again for each frame, and a
+        // carrier passes them as it does any text: tmux 3.6 kept up with a
+        // window-sized animation at ten frames a second, and with a
+        // terminal that reads slower it drops the frames it cannot send and
+        // shows the later ones.
+        Graphics::Blocks(_) => return Playback::Redraw,
         Graphics::Kitty(KittyGraphics {
             showing: Showing::Placed,
             ..

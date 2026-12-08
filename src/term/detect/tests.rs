@@ -1726,15 +1726,15 @@ kitty: kitty cells=297 plays=terminal sizing=true links=true underlines=true scr
 ghostty: kitty cells=297 plays=redraw sizing=false links=true underlines=true scroll=true carrier=None/false/None run=false effort=Effort(2)\n\
 tmux kitty: kitty cells=297 plays=terminal sizing=false links=false underlines=false scroll=false carrier=Some(\"tmux 3.8\")/true/None run=true effort=Effort(2)\n\
 tmux ghostty: kitty cells=297 plays=redraw sizing=false links=false underlines=false scroll=true carrier=Some(\"tmux 3.8\")/true/None run=true effort=Effort(2)\n\
-tmux kitty 0.27: blocks cells=65535 plays=none sizing=false links=false underlines=false scroll=false carrier=Some(\"tmux 3.8\")/true/None run=true effort=Effort(2)\n\
+tmux kitty 0.27: blocks cells=65535 plays=redraw sizing=false links=false underlines=false scroll=false carrier=Some(\"tmux 3.8\")/true/None run=true effort=Effort(2)\n\
 tmux no client: kitty cells=297 plays=terminal sizing=false links=false underlines=false scroll=false carrier=Some(\"tmux 3.8\")/true/None run=true effort=Effort(2)\n\
-tmux foot sixel: blocks cells=65535 plays=none sizing=false links=false underlines=false scroll=false carrier=Some(\"tmux 3.8\")/true/None run=true effort=Effort(2)\n\
+tmux foot sixel: blocks cells=65535 plays=redraw sizing=false links=false underlines=false scroll=false carrier=Some(\"tmux 3.8\")/true/None run=true effort=Effort(2)\n\
 tmux passthrough none: blocks cells=65535 plays=redraw sizing=false links=true underlines=true scroll=false carrier=None/false/None run=false effort=Effort(2)\n\
 passthrough tmux: kitty cells=297 plays=terminal sizing=false links=false underlines=false scroll=false carrier=Some(\"tmux 3.8\")/true/None run=true effort=Effort(2)\n\
 mode kitty in tmux: kitty cells=297 plays=terminal sizing=false links=false underlines=false scroll=false carrier=None/true/None run=true effort=Effort(2)\n\
 mode kitty passthrough tmux: kitty cells=297 plays=terminal sizing=false links=false underlines=false scroll=false carrier=None/true/None run=true effort=Effort(2)\n\
 mode sixel in tmux: sixel cells=0 plays=none sizing=false links=false underlines=false scroll=false carrier=Some(\"tmux 3.8\")/true/None run=true effort=Effort(2)\n\
-tmux no answers: blocks cells=65535 plays=none sizing=false links=false underlines=false scroll=false carrier=None/true/None run=true effort=Effort(2)\n\
+tmux no answers: blocks cells=65535 plays=redraw sizing=false links=false underlines=false scroll=false carrier=None/true/None run=true effort=Effort(2)\n\
 mode sixel no answers: sixel cells=0 plays=none sizing=false links=false underlines=false scroll=false carrier=None/false/None run=false effort=Effort(2)\n\
 compression 4: kitty cells=297 plays=terminal sizing=true links=true underlines=true scroll=false carrier=None/false/None run=false effort=Effort(4)\n\
         ";
@@ -2286,7 +2286,7 @@ fn forced_blocks_on_something_that_is_no_terminal_are_plain_text() {
 }
 
 #[test]
-fn forced_blocks_in_tmux_find_the_pane_and_play_nothing_for_a_frame_is_too_much_for_it() {
+fn forced_blocks_in_tmux_find_the_pane_and_redraw_their_frames() {
     let (_, sent, found) = detect_with_tmux(
         Mode::Blocks,
         &in_tmux(),
@@ -2303,7 +2303,10 @@ fn forced_blocks_in_tmux_find_the_pane_and_play_nothing_for_a_frame_is_too_much_
     // terminal's.
     assert_eq!(blocks.terminal.as_deref(), Some("kitty(0.47.1)"));
     assert!(found.caps.draws_images());
-    assert_eq!(found.caps.playback, Playback::None);
+    // Blocks are text, which tmux carries as it does any: tmux 3.6 passed a
+    // window-sized animation at its ten frames a second (step 5's
+    // measurement), so kiri redraws the frames behind it, as outside.
+    assert_eq!(found.caps.playback, Playback::Redraw);
 }
 
 /// The `--doctor` report of `detection` in `env`.
@@ -2689,6 +2692,7 @@ fn tmux_in_gnome_terminal_draws_blocks_with_the_set_of_the_client_s_name() {
     assert_eq!(blocks.set, Set::ALL);
     assert_eq!(blocks.terminal.as_deref(), Some("VTE(8400)"));
     assert!(found.caps.draws_images());
+    assert_eq!(found.caps.playback, Playback::Redraw);
     // tmux says nothing of the terminal outside: the safe set.
     let (_, _, unnamed) = detect_with_tmux(
         Mode::Auto,
