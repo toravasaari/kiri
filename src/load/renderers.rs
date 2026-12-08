@@ -9,13 +9,16 @@
 //! typesetting engine's (`src/typeset/diagrams/`); finding and running a
 //! program is `src/diagrams/find.rs` and `src/diagrams/external.rs`.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
+#[cfg(test)]
+use std::collections::BTreeSet;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+#[cfg(test)]
+use crate::diagrams::find;
 use crate::diagrams::{
     BuiltIn, Command, DiagramError, Drawn, External, ExternalSettings, Renderer, Request, external,
-    find,
 };
 use crate::typeset::diagrams::renderer::render_one_by_one;
 
@@ -40,6 +43,7 @@ impl Renderers {
     /// The built-in renderers, and the external commands that `configured`
     /// gives or that `search` finds for the languages `no_search` does not
     /// have, run as `settings` say; see `find::choose`.
+    #[cfg(test)]
     pub fn chosen(
         configured: &BTreeMap<String, Vec<String>>,
         no_search: &BTreeSet<String>,

@@ -100,7 +100,7 @@ impl Default for Threads {
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Held(Arc<Mutex<Vec<Task>>>);
 
-#[cfg_attr(not(test), allow(dead_code))]
+#[cfg(test)]
 impl Held {
     /// Runs the builds held, in the order they came, each piece after piece
     /// to its end.

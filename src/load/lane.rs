@@ -175,7 +175,7 @@ impl Task {
 
     /// Does a piece of it here, unless it was stopped: for a test that
     /// runs the builds a piece at a time.
-    #[cfg_attr(not(test), allow(dead_code))]
+    #[cfg(test)]
     pub(crate) fn step(&mut self) -> Step {
         match self.stopped() {
             true => Step::Done,

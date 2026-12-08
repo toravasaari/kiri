@@ -153,6 +153,7 @@ impl Loads {
     /// Starts building the frames of `picture`: `jobs` are each the frames
     /// for a place it is shown at. A build of it that is under way gives way.
     /// Without jobs, the build comes to nothing at once.
+    #[cfg(test)]
     pub fn build(&mut self, picture: ImageKey, jobs: Vec<(Placement, FramesJob)>) {
         self.build_as(picture, jobs, Delivery::Whole, &HashMap::new());
     }
@@ -178,6 +179,7 @@ impl Loads {
     }
 
     /// Whether the frames of `picture` are being built.
+    #[cfg(test)]
     pub fn building(&self, picture: &ImageKey) -> bool {
         self.builds.contains(picture)
     }
@@ -359,6 +361,7 @@ impl Loads {
     /// drew to end, as they do when their time is up, but not for a
     /// renderer built into kiri, which cannot be stopped: what it draws
     /// is dropped.
+    #[cfg(test)]
     pub fn stop(&mut self) {
         self.halt();
         self.wait(STOPPING);
