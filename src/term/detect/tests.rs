@@ -2308,7 +2308,16 @@ fn forced_blocks_in_tmux_find_the_pane_and_play_nothing_for_a_frame_is_too_much_
 
 /// The `--doctor` report of `detection` in `env`.
 fn doctor_report(detection: &Detection, env: &Environment) -> String {
-    let options = crate::config::Options::default();
+    doctor_report_of(detection, env, None)
+}
+
+/// The `--doctor` report of `detection` in `env` and with `--mode` `mode`.
+fn doctor_report_of(detection: &Detection, env: &Environment, mode: Option<Mode>) -> String {
+    let options = crate::config::Options {
+        mode: mode
+            .map(|mode| crate::config::Setting::new(mode, crate::config::Origin::Flag("--mode"))),
+        ..crate::config::Options::default()
+    };
     let choices = crate::config::choose(&options, env, &Default::default());
     let facts = crate::doctor::Facts {
         env,
@@ -2716,4 +2725,67 @@ fn blocks_behind_tmux_take_no_placed_path() {
         let paged = for_placed_sixel(paging, Route::One, caps, ImageMode::Auto, true);
         assert_eq!(paged, paging);
     }
+}
+
+#[test]
+fn doctor_says_blocks_were_chosen_and_why_the_set_is_what_it_is() {
+    let env = truecolor_env("xterm-256color");
+    let report = doctor_report(&auto_detected(GNOME_TERMINAL, &env), &env);
+    assert!(
+        report.contains("| Blocks chosen | automatically: no image protocol draws here |"),
+        "{report}"
+    );
+    assert!(
+        report.contains(
+            "| Block characters | half blocks, quadrants, eighths, sextants, wedges, octants |"
+        ),
+        "{report}"
+    );
+    assert!(report.contains("| Block colours | 24-bit |"), "{report}");
+    assert!(
+        report.contains("| Block characters, why | `VTE(8400)`: The octants (Unicode 16)"),
+        "{report}"
+    );
+    // Alacritty stops before the wedges, which run over the cell, and its
+    // name comes from the environment.
+    let env = truecolor_env("alacritty");
+    let report = doctor_report(&auto_detected(ALACRITTY, &env), &env);
+    assert!(
+        report.contains("| Block characters | half blocks, quadrants, eighths, sextants |"),
+        "{report}"
+    );
+    assert!(
+        report.contains("| Block characters, why | `Alacritty`: The wedges are drawn"),
+        "{report}"
+    );
+    // A terminal that told no name has the safe set, and the reason says so.
+    let env = Environment::default();
+    let report = doctor_report(&auto_detected(UNKNOWN, &env), &env);
+    assert!(
+        report.contains("| Block characters | half blocks, quadrants |"),
+        "{report}"
+    );
+    assert!(
+        report.contains(
+            "| Block characters, why | the terminal told no name: Half blocks and quadrants"
+        ),
+        "{report}"
+    );
+    // `--mode blocks` says it was asked for.
+    let forced = detect(
+        Mode::Blocks,
+        None,
+        &env,
+        Passthrough::Detect,
+        Some(XTERM_WINDOW),
+        true,
+        |_, _| Some(UNKNOWN.as_bytes().to_vec()),
+        NO_TMUX,
+        None,
+    );
+    let report = doctor_report_of(&forced, &env, Some(Mode::Blocks));
+    assert!(
+        report.contains("| Blocks chosen | by `--mode blocks` |"),
+        "{report}"
+    );
 }

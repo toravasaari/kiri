@@ -63,21 +63,22 @@ document there. Try `kiri examples/S06a-images.md` in a short pane and in
 the right half of a split: the pictures sit in kiri's pane and nowhere
 else. Swap the panes (`prefix {`) and enter and leave copy mode: the pictures
 follow the pane and come back by themselves, as do a resize and a window
-switch. Only `tmux refresh-client` needs Ctrl+L. `kiri -P` prints
-`[image: ...]` for each picture instead.
+switch. Only `tmux refresh-client` needs Ctrl+L. `kiri -P` prints each
+picture in block characters instead.
 
-With `kiri --mode blocks examples/S06a-images.md`, in any terminal with
-colour, the pictures are drawn in block characters such as `▀` and `▚`: the
-fern shows as a coloured mosaic whose shapes you can still tell, and the
+In a terminal with colour and no image protocol, such as GNOME Terminal or
+Alacritty, or tmux in them, `kiri examples/S06a-images.md` draws the pictures
+in block characters such as `▀` and `▚` by itself; `--mode blocks` asks for
+them in any terminal with colour. The fern shows as a coloured mosaic whose shapes you can still tell, and the
 colours are the picture's, not the terminal's; with `--colors 16` they
 shrink to the 16 of the terminal's palette (Tango's, when the terminal does
 not tell its own), and `NO_COLOR=1` brings back the alt text.
 A badge or an icon in a line of text, one row high, stays its alt text in
 brackets, and so do headings, formulas and diagrams. An animation plays
-frame by frame. Where a terminal has no image protocol at all, as
-GNOME Terminal does, the block characters are what a picture is for now,
-and `kiri --doctor --mode blocks` says which adapter, characters and colours
-are used.
+frame by frame. `kiri --doctor` says which adapter, characters and colours
+are used, and why that set of characters: GNOME Terminal and other VTE
+terminals get every group, Alacritty no wedges, and an unknown terminal half
+blocks and quadrants only.
 
 Inside zellij in kitty or Ghostty, kiri places each row of an image over
 blank cells, as zellij draws no Unicode placeholders, so images show there as

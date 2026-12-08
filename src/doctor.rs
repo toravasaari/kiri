@@ -20,6 +20,7 @@ use crate::present::tmux::Pane;
 use crate::term::{CellSize, Detection, Mode};
 use crate::typeset::caps::{Capabilities, Carrier, Depth, Graphics, Group, Playback};
 use crate::typeset::color::Color;
+use crate::typeset::facts;
 use crate::typeset::images::size::DEFAULT_CELL;
 use crate::typeset::size::TextSize;
 use crate::typeset::theme::{Paper, Theme};
@@ -232,7 +233,7 @@ fn write_terminal(facts: &Facts, out: &mut String) -> std::fmt::Result {
         None => "not asked".to_owned(),
     };
     row(out, &["Image protocols found", &found])?;
-    write_drawing(caps, out)?;
+    write_drawing(caps, facts.choices.mode.value == Mode::Blocks, out)?;
     row(out, &["Text sizing", yes_no(caps.text_sizing)])?;
     let colours = match (caps.styling, caps.color, caps.colours) {
         (false, _, _) => "none",
@@ -259,7 +260,7 @@ fn write_terminal(facts: &Facts, out: &mut String) -> std::fmt::Result {
 
 /// The rows of how images are drawn and sent: whether the terminal plays
 /// the animations, the adapter that sends the images and the carrier.
-fn write_drawing(caps: &Capabilities, out: &mut String) -> std::fmt::Result {
+fn write_drawing(caps: &Capabilities, forced: bool, out: &mut String) -> std::fmt::Result {
     if let Graphics::Kitty(_) | Graphics::Sixel(_) | Graphics::Blocks(_) = &caps.graphics {
         let animations = match caps.playback {
             Playback::Terminal => "played by the terminal itself",
@@ -269,7 +270,7 @@ fn write_drawing(caps: &Capabilities, out: &mut String) -> std::fmt::Result {
         row(out, &["Plays animations", animations])?;
     }
     row(out, &["Adapter", adapter_text(caps)])?;
-    write_blocks(caps, out)?;
+    write_blocks(caps, forced, out)?;
     row(out, &["Carrier", &carrier_text(&caps.carrier)])
 }
 
@@ -294,17 +295,29 @@ fn adapter_text(caps: &Capabilities) -> &'static str {
     }
 }
 
-/// The rows of a picture in block characters: the characters the terminal
-/// is taken to draw, and the colours the pictures are made in.
-fn write_blocks(caps: &Capabilities, out: &mut String) -> std::fmt::Result {
+/// The rows of a picture in block characters: how they came to be drawn
+/// (`forced` is `--mode blocks`), the characters the terminal is taken to
+/// draw and why, and the colours the pictures are made in.
+fn write_blocks(caps: &Capabilities, forced: bool, out: &mut String) -> std::fmt::Result {
     let Graphics::Blocks(blocks) = &caps.graphics else {
         return Ok(());
     };
+    let chosen = match forced {
+        true => "by `--mode blocks`",
+        false => "automatically: no image protocol draws here",
+    };
+    row(out, &["Blocks chosen", chosen])?;
     let groups: Vec<&str> = (Group::ALL.iter())
         .filter(|group| blocks.set.has(**group))
         .map(|group| group.name())
         .collect();
     row(out, &["Block characters", &groups.join(", ")])?;
+    let why = facts::block_why(blocks.terminal.as_deref());
+    let why = match &blocks.terminal {
+        Some(terminal) => format!("{}: {why}", code(terminal)),
+        None => format!("the terminal told no name: {why}"),
+    };
+    row(out, &["Block characters, why", &why])?;
     let own = (caps.palette.iter()).all(|color| matches!(color, Some(Color::Rgb(..))));
     let colours = match blocks.colours {
         Depth::True => "24-bit",
@@ -934,7 +947,7 @@ mod tests {
         assert!(adapter_text(&Capabilities::blocks(80)).starts_with("block characters"));
         let rows = |caps: &Capabilities| {
             let mut out = String::new();
-            write_blocks(caps, &mut out).unwrap();
+            write_blocks(caps, false, &mut out).unwrap();
             out
         };
         let all = rows(&Capabilities::blocks(80));

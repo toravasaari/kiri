@@ -211,12 +211,20 @@ and without a size for a cell images stay alt text. `auto` draws sixel in a
 terminal whose device attributes list it, such as xterm started with
 `-ti vt340`, unless the terminal has kitty's Unicode placeholders; behind
 tmux it does too, as [tmux](tmux.md) says, and `--mode sixel`
-finds tmux as `auto` does. `blocks` draws pictures in block characters,
+finds tmux as `auto` does. Where the terminal draws no image protocol,
+as in GNOME Terminal and Alacritty, and tmux in them, `auto` draws pictures
+in block characters too, as `blocks` does; not under `NO_COLOR`, on the
+Linux console (`TERM=linux`), with `--no-images`, or in the modes `plain`
+and `ansi`. `blocks` draws pictures in block characters,
 such as `▀` and `▚`, each cell in two colours, in any terminal that has
 colour: `kiri --mode blocks photo.png` shows a photo as coloured
 characters. It asks the terminal for its size of a cell and its 16
 colours, and uses the colour depth the terminal has, or the one
-[Colours](#colours) sets. Pictures in text that the layout shows in one row (up to about
+[Colours](#colours) sets. The characters it uses depend on the terminal's
+name: kitty, Ghostty and VTE terminals such as GNOME Terminal draw every
+group, Konsole and foot all but the octants, Alacritty and WezTerm the
+sextants but not the wedges, and any other terminal half blocks and
+quadrants; `--doctor` says which and why. Pictures in text that the layout shows in one row (up to about
 three rows high) keep their alt text, as do reading mode, headings, formulas and diagrams, which would
 be unreadable in blocks. Under `NO_COLOR` blocks draw nothing.
 
@@ -352,7 +360,7 @@ instead:
 with a sixel terminal, where kiri draws pictures only in the pager, when
 there is no terminal to read keys from (no controlling terminal, or a
 background job such as `kiri doc.md &`), the document is printed with the
-pictures' alt text, not as blank cells, with `-p` too, which says that
+pictures in block characters, not as blank cells, with `-p` too, which says that
 there is no terminal to read keys from. `--images` and `images = true`
 keep the pictures, blank cells included. Other terminals are not affected.
 
@@ -392,7 +400,7 @@ window. A broken SVG has no header size, and is shown as an error.
 Behind tmux, where sixel is drawn (see [tmux](tmux.md)), `auto` pages
 every document but standard input, however short, as printed rows have
 nowhere to put the pictures: `-P` and `--paging never` still print, with
-the pictures' alt text and without reading mode. With `--no-images` there is
+the pictures in block characters and without reading mode. With `--no-images` there is
 no picture to place, and `auto` pages as it does elsewhere.
 
 Two things are paged only with `always`: a document from standard input,
