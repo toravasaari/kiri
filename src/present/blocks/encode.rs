@@ -1,4 +1,4 @@
-//! The truecolour encoder: per cell, the character and the two colours nearest its pixels, and the same cells with their colours mapped to the 256 palette.
+//! The encoders of a picture into cells: true colour, and its cells mapped to 256 colours, grey, black and white or the 16 colours.
 
 use super::colour::{Ink, Palette16, Rgb, clamp8};
 use super::quant::{self, Mix};

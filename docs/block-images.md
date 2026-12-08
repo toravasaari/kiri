@@ -174,10 +174,12 @@ keeps the lights and darks; black and white keeps only the outline of the
 bright leaf.
 
 Truecolor and 256 colours take about 25 milliseconds for a picture 80 columns
-wide on one core, grey 25 to 80, black and white 30 to 100, and 16 colours
-about a quarter of a second with all six groups, as it tries pairs of
-colours; with only half blocks and quadrants, about 40 milliseconds (a release build, the large test photograph, a busy
-machine).
+wide on one core, and so does grey (up to about 80 for a larger picture).
+Black and white tries pairs and takes 40 to 140 milliseconds, and 16 colours
+about a quarter of a second with all six groups; with only half blocks and
+quadrants, about 40 milliseconds. These are release builds on a busy machine,
+the large test photograph for the first three figures and a few photographs
+for black and white.
 
 ## Animations
 
