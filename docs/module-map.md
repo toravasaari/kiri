@@ -218,6 +218,7 @@ The terminal layer: the bytes kiri sends to a terminal and the decoding of what 
 | [`presenter.rs`](../src/present/presenter.rs) | Writes a `Scene` to an `impl Write` through the `Writer` as one synchronized update: the lines row by row, then the bars in the order of the scene. Tests: `area_tests.rs`, `pieces_tests.rs`, `pieces_tests/`, `placed_tests.rs`, `sixel_tests.rs`, `tests.rs`. |
 | [`render.rs`](../src/present/render.rs) | The entry points that lay a document out and write it, one for each kind of thing shown. |
 | [`scene.rs`](../src/present/scene.rs) | What a frame of the pager shows, as data: a `Scene` made of surfaces, bottom first, and `flatten`, which lays the lines of a scene on the rows of the window. |
+| [`sgr.rs`](../src/present/sgr.rs) | The SGR code of a colour and the 256-colour palette it is written in, for text and for block pictures alike. Tests: `tests.rs`. |
 | [`tmux.rs`](../src/present/tmux.rs) | Running inside tmux: graphics sequences reach the terminal only wrapped in tmux's passthrough, `ESC P tmux ; … ESC \` with every ESC inside doubled. Tests: `tests.rs`. |
 
 ### [`src/present/blocks/`](../src/present/blocks/mod.rs)

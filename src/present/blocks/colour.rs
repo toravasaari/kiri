@@ -67,18 +67,6 @@ impl Palette16 {
     }
 }
 
-/// An entry of the 256 palette from 16 on: the colour cube, then the greys.
-pub fn index256(i: u8) -> Rgb {
-    if i < 232 {
-        let i = i - 16;
-        let level = |v: u8| if v == 0 { 0 } else { 55 + v * 40 };
-        [level(i / 36), level((i / 6) % 6), level(i % 6)]
-    } else {
-        let v = 8 + (i - 232) * 10;
-        [v, v, v]
-    }
-}
-
 pub fn clamp8(v: f32) -> u8 {
     v.round().clamp(0.0, 255.0) as u8
 }

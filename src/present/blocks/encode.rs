@@ -1,10 +1,11 @@
 //! The truecolour encoder: per cell, the character and the two colours nearest its pixels, and the same cells with their colours mapped to the 256 palette.
 
-use super::colour::{Ink, Palette16, Rgb, clamp8, dist2, index256};
+use super::colour::{Ink, Palette16, Rgb, clamp8, dist2};
 use super::quant::{self, Mix};
 use super::symbols::{Mask, N, Set, Symbol, candidates};
 use super::tone;
 use super::{Cell, Grid, H, Sample, W};
+use crate::present::sgr;
 
 /// A pixel as three floats, sRGB.
 type Px = [f32; 3];
@@ -20,7 +21,7 @@ pub fn truecolour(sample: &Sample, set: Set) -> Grid {
 /// palette's colours from 16 on.
 pub fn palette256(sample: &Sample, set: Set) -> Grid {
     let palette: Vec<(Ink, Px)> = (16..=255u8)
-        .map(|i| (Ink::Index(i), to_px(index256(i))))
+        .map(|i| (Ink::Index(i), to_px(sgr::palette_rgb(i))))
         .collect();
     means(sample, set, &palette)
 }

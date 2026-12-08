@@ -20,6 +20,7 @@ use crate::present::blocks::prepare::{Look, Prepared};
 use crate::present::blocks::{Cell, Ink, Palette16, Rgb};
 use crate::present::cache::Lru;
 use crate::present::cells::{clip, write_runs};
+use crate::present::sgr;
 use crate::typeset::caps::{BlockGraphics, Capabilities};
 use crate::typeset::color::Color;
 
@@ -255,10 +256,8 @@ impl Shown {
 /// background (`base` 40).
 fn colour_code(ink: Ink, base: u8) -> String {
     match ink {
-        Ink::Rgb([r, g, b]) => format!("{};2;{r};{g};{b}", base + 8),
-        Ink::Index(i @ 0..=7) => (base + i).to_string(),
-        Ink::Index(i @ 8..=15) => (base + 60 + i - 8).to_string(),
-        Ink::Index(i) => format!("{};5;{i}", base + 8),
+        Ink::Rgb(rgb) => sgr::rgb_code(rgb, base, true),
+        Ink::Index(i) => sgr::index_code(i, base),
         Ink::Fg | Ink::Default => (base + 9).to_string(),
     }
 }

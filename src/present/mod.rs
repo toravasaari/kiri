@@ -23,6 +23,7 @@ pub mod render;
 pub mod scene;
 #[cfg(test)]
 pub(crate) mod seen;
+pub mod sgr;
 pub mod sixel;
 pub mod tmux;
 

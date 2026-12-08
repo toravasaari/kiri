@@ -2,6 +2,7 @@ use std::rc::Rc;
 
 use super::*;
 use crate::present::kitty::graphics;
+use crate::present::sgr;
 use crate::typeset::caps::{Carrier, Depth, Graphics, SixelGraphics};
 use crate::typeset::reading::engine::RowLink;
 use std::ops::Range;
@@ -835,7 +836,7 @@ fn the_colour_under_a_sixel_is_the_one_the_cells_show() {
         shown(&Capabilities::sixel(40), page, None),
         Some([10, 20, 30])
     );
-    let entry = match Color::xterm(rgb_to_256(10, 20, 30)) {
+    let entry = match Color::xterm(sgr::nearest_256([10, 20, 30])) {
         Color::Rgb(r, g, b) => [r, g, b],
         Color::Palette(_) => unreachable!(),
     };
@@ -1670,7 +1671,7 @@ fn pin_text_colour_codes() {
 }
 
 /// The nearest 256-colour index of a colour by the two rules in use: text's
-/// `rgb_to_256` and the block encoder's `palette256`. The rows where they
+/// `sgr::nearest_256` and the block encoder's `palette256`. The rows where they
 /// differ are the last three, all dark.
 #[test]
 fn pin_the_nearest_256_index_of_both_rules() {
@@ -1710,7 +1711,7 @@ fn pin_the_nearest_256_index_of_both_rules() {
         ([0, 15, 55], 233, 234),
     ];
     for (c, text, blocks) in table {
-        assert_eq!(rgb_to_256(c[0], c[1], c[2]), text, "text, {c:?}");
+        assert_eq!(sgr::nearest_256(c), text, "text, {c:?}");
         let px: Vec<u8> = (0..8 * 16).flat_map(|_| c).collect();
         let cell = palette256(&Sample::new(1, 1, &px), Set::ALL).cells[0];
         assert_eq!(cell.fg, Ink::Index(blocks), "blocks, {c:?}");
