@@ -380,6 +380,10 @@ impl Images {
     }
 
     /// One message for each image that did not load, in document order.
+    #[cfg_attr(
+        kiri_dead_code,
+        expect(dead_code, reason = "tests/it/render_image_formats.rs")
+    )]
     pub fn warnings(&self) -> Vec<Diagnostic> {
         self.warnings_with(true)
     }

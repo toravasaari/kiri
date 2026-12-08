@@ -40,6 +40,7 @@ impl Fonts {
     }
 
     /// No fonts at all: text in SVGs is left out.
+    #[cfg_attr(kiri_dead_code, expect(dead_code, reason = "tests/it/examples.rs"))]
     pub fn none() -> Self {
         Self::lazy(fontdb::Database::new)
     }

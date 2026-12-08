@@ -80,6 +80,10 @@ pub struct Arrived {
     pub image: Result<Source, ImageError>,
     /// How its file looked when it was read; `None` for what reads no
     /// file. Nothing reads it yet: a later step compares it.
+    #[cfg_attr(
+        kiri_dead_code,
+        expect(dead_code, reason = "written by the loader, read only by tests")
+    )]
     pub look: Option<Look>,
 }
 

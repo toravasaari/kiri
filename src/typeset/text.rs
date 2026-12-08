@@ -566,6 +566,13 @@ impl<'a> Texts<'a> {
     }
 
     /// Whether there is none.
+    #[cfg_attr(
+        kiri_dead_code,
+        expect(
+            dead_code,
+            reason = "clippy's len_without_is_empty wants it beside len"
+        )
+    )]
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }

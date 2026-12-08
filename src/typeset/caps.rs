@@ -162,6 +162,7 @@ impl Graphics {
 
     /// kitty's protocol with every image placed directly, without
     /// placeholders.
+    #[cfg_attr(kiri_dead_code, expect(dead_code, reason = "tests/it/render_files.rs"))]
     pub fn kitty_placed() -> Self {
         match Self::kitty() {
             Self::Kitty(kitty) => Self::Kitty(KittyGraphics {
@@ -173,6 +174,10 @@ impl Graphics {
     }
 
     /// kitty's protocol with an image limit of `max_image_cells`.
+    #[cfg_attr(
+        kiri_dead_code,
+        expect(dead_code, reason = "tests/it/render_images.rs")
+    )]
     pub fn kitty_cells(max_image_cells: u16) -> Self {
         match Self::kitty() {
             Self::Kitty(kitty) => Self::Kitty(KittyGraphics {
@@ -633,6 +638,7 @@ impl Capabilities {
 
     /// A sixel terminal with 24-bit colour and cells of 10 × 20 pixels,
     /// drawn on as `--mode sixel` does.
+    #[cfg_attr(kiri_dead_code, expect(dead_code, reason = "tests/it/cli_doctor.rs"))]
     pub fn sixel(width: u16) -> Self {
         Self {
             styling: true,
@@ -646,6 +652,10 @@ impl Capabilities {
 
     /// A terminal with 24-bit colour that shows pictures in block
     /// characters, as `--mode blocks` does.
+    #[cfg_attr(
+        kiri_dead_code,
+        expect(dead_code, reason = "tests/it/render_images.rs")
+    )]
     pub fn blocks(width: u16) -> Self {
         Self {
             styling: true,

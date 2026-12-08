@@ -23,12 +23,17 @@ use crate::typeset::theme::{Paper, Theme as PageTheme};
 pub struct LoadOptions<'a> {
     /// What draws the diagrams; by default nothing, so that every code
     /// block stays code.
+    #[cfg_attr(kiri_dead_code, expect(dead_code, reason = "tests/it/examples.rs"))]
     pub renderer: &'a dyn Renderer,
     /// The page the diagrams are drawn for, unless they choose their own
     /// colours; by default a light one.
     pub theme: Paper,
     /// The colours formulas are drawn in; by default none, which leaves
     /// them to the page.
+    #[cfg_attr(
+        kiri_dead_code,
+        expect(dead_code, reason = "tests/it/render_diagrams.rs")
+    )]
     pub formula: FormulaColors,
     /// Whether a warning names a diagram by its line in the document, or
     /// by its own first line, for a document that has no lines the reader

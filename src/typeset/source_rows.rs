@@ -307,6 +307,13 @@ impl SourceRows {
     }
 
     /// Whether there is no row: never, for a table has its header.
+    #[cfg_attr(
+        kiri_dead_code,
+        expect(
+            dead_code,
+            reason = "clippy's len_without_is_empty wants it beside len"
+        )
+    )]
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }

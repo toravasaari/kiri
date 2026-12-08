@@ -149,6 +149,10 @@ impl<W: Write> Wrapping<W> {
     }
 
     /// The writer this one writes to.
+    #[cfg_attr(
+        kiri_dead_code,
+        expect(dead_code, reason = "tests/it/render_images.rs")
+    )]
     pub fn into_inner(self) -> W {
         self.inner
     }

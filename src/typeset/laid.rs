@@ -223,6 +223,7 @@ impl Laid {
     }
 
     /// The table of the blocks the lines come from.
+    #[cfg_attr(kiri_dead_code, expect(dead_code, reason = "tests/it/common/steps.rs"))]
     pub fn blocks(&self) -> &Blocks {
         &self.blocks
     }
@@ -233,6 +234,13 @@ impl Laid {
     }
 
     /// Whether nothing is laid out.
+    #[cfg_attr(
+        kiri_dead_code,
+        expect(
+            dead_code,
+            reason = "clippy's len_without_is_empty wants it beside len"
+        )
+    )]
     pub fn is_empty(&self) -> bool {
         self.lines.is_empty()
     }
@@ -272,6 +280,7 @@ impl Laid {
 
     /// The lines that show `range`, by piece, or why it is not shown; see
     /// [`Map::locate`].
+    #[cfg_attr(kiri_dead_code, expect(dead_code, reason = "tests/it/common/steps.rs"))]
     pub fn locate(&self, range: &Range<Pos>) -> Result<Vec<Part>, Hidden> {
         self.map().locate(&self.lines, range)
     }
@@ -291,6 +300,7 @@ impl Laid {
     }
 
     /// The place at column `column` of line `line`; see [`Map::hit`].
+    #[cfg_attr(kiri_dead_code, expect(dead_code, reason = "tests/it/common/steps.rs"))]
     pub fn hit(&self, line: usize, column: usize) -> Option<Pos> {
         self.map().hit(&self.lines, line, column)
     }
@@ -315,6 +325,7 @@ impl Laid {
     }
 
     /// The bands of reading mode among the lines; see [`Map::bands`].
+    #[cfg_attr(kiri_dead_code, expect(dead_code, reason = "tests/it/common/steps.rs"))]
     pub fn bands(&self) -> &[Band] {
         self.map().bands()
     }

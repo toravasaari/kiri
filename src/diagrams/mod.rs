@@ -41,5 +41,9 @@ pub use crate::typeset::diagrams::names::{
     chosen_theme, display_name, extension, name, theme_name,
 };
 pub use crate::typeset::diagrams::renderer::{BuiltIn, NoRenderer, Renderer};
+#[cfg_attr(
+    kiri_dead_code,
+    expect(unused_imports, reason = "tests/it/render_inline_formulas.rs")
+)]
 pub use crate::typeset::diagrams::request::{Drawn, FormulaColors, INLINE_FORMULA, Request};
 pub use external::{Command, External, ExternalSettings};

@@ -51,6 +51,7 @@ pub(crate) mod tests;
 /// file, and draws each diagram that `options` can draw once. Files larger
 /// than `max_file_size` bytes are refused, and text in SVGs is drawn with
 /// `fonts`.
+#[cfg_attr(kiri_dead_code, expect(dead_code, reason = "tests/it/common/mod.rs"))]
 pub fn load_with(
     document: &Document,
     base: &Path,

@@ -115,6 +115,7 @@ pub(crate) fn begin(
 impl Laid {
     /// A layout of `content` that nothing is laid out of yet: its table of
     /// blocks is whole, and [`Laid::extend`] lays the lines out.
+    #[cfg_attr(kiri_dead_code, expect(dead_code, reason = "tests/it/common/steps.rs"))]
     pub fn begin(content: Content, first: usize, inputs: &Inputs) -> Self {
         begin(content, (first, 0), inputs, stretch::LINES)
     }
@@ -1513,6 +1514,7 @@ pub struct Stream {
 /// `files` laid out one after another, a blank line apart, each as
 /// [`file`] lays it out. The blank line between two files has no block,
 /// as the blank lines between blocks have none.
+#[cfg_attr(kiri_dead_code, expect(dead_code, reason = "tests/it/render_files.rs"))]
 pub fn files(files: &[File], inputs: &Inputs) -> Stream {
     files_from(files, 0, inputs, stretch::LINES)
 }

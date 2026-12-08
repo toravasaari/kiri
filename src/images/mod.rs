@@ -38,6 +38,10 @@ mod stamps;
 pub use crate::load::loads::{Arrived, Job, Loads, STOPPING};
 #[cfg(test)]
 pub use crate::typeset::images::{CodeLook, heading_words, plain_words};
+#[cfg_attr(
+    kiri_dead_code,
+    expect(unused_imports, reason = "tests/it/render_images.rs")
+)]
 pub use crate::typeset::images::{
     DEFAULT_MAX_FILE_SIZE, Format, HeadingLook, HeadingWord, ImageError, ImageKey, Images,
     LevelLook, LoadOptions, Looks, MB, Part, Placeholder, Source, decode, diagram_look,

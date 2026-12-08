@@ -78,6 +78,10 @@ pub struct Entry {
     /// `diagrams.timeout`; `None` when the file cannot set it.
     pub key: Option<&'static str>,
     /// The module that reads the setting.
+    #[cfg_attr(
+        kiri_dead_code,
+        expect(dead_code, reason = "read by nothing yet; G5.4 decides its use")
+    )]
     pub owner: &'static str,
     pub effect: SettingEffect,
     #[cfg(test)]
