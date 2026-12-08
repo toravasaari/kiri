@@ -71,10 +71,6 @@ impl<'a> Canvas<'a> {
         canvas
     }
 
-    pub fn width(&self) -> u32 {
-        self.pixmap.width()
-    }
-
     pub fn height(&self) -> u32 {
         self.pixmap.height()
     }

@@ -192,11 +192,13 @@ impl GlyphCache {
     }
 
     /// How many glyphs were found held, and how many were made.
+    #[cfg(test)]
     pub fn counts(&self) -> (u64, u64) {
         (self.hits, self.made)
     }
 
     /// The bytes the glyphs held take.
+    #[cfg(test)]
     pub fn bytes(&self) -> usize {
         self.bytes
     }

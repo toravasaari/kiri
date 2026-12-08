@@ -64,11 +64,6 @@ impl Pixels {
         self.hole
     }
 
-    /// The bytes the pixels take.
-    pub fn bytes(&self) -> usize {
-        self.map.as_ref().map_or(0, |map| map.data().len())
-    }
-
     /// The premultiplied pixels, unless the picture has no area.
     pub(super) fn map(&self) -> Option<PixmapRef<'_>> {
         self.map.as_ref().map(Pixmap::as_ref)
