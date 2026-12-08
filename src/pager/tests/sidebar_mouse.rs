@@ -2,27 +2,12 @@
 //! border. The window is 120 × 12, so the bar is 30 columns wide with 11
 //! rows, and the document starts at column 31.
 
-use super::sidebar::{SOURCE, bar_of, click, document_of, edges, many, ran, status_of};
+use super::sidebar::{
+    SOURCE, bar_of, click, document_of, edges, first_entry, many, ran, status_of, wheel_down,
+    wheel_up,
+};
 use super::*;
 use crate::session::sidebar::Visibility;
-
-/// A notch of the wheel down at `column` and `row`, from 1.
-fn wheel_down(column: usize, row: usize) -> Vec<u8> {
-    format!("\x1b[<65;{column};{row}M").into_bytes()
-}
-
-/// A notch of the wheel up at `column` and `row`, from 1.
-fn wheel_up(column: usize, row: usize) -> Vec<u8> {
-    format!("\x1b[<64;{column};{row}M").into_bytes()
-}
-
-/// The first entry of the bar on `seen`, as the number in its `H` name.
-fn first_entry(seen: &Seen) -> usize {
-    let bar = bar_of(seen);
-    let row = bar.lines().next().unwrap();
-    let at = row.find('H').unwrap_or_else(|| panic!("an entry in {row}"));
-    row[at + 1..at + 3].trim().parse().unwrap()
-}
 
 /// The terminal after `source` was shown in reading mode in a window of
 /// 120 columns, with the bar, when it gives `keys`.

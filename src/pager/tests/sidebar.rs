@@ -29,6 +29,24 @@ pub(super) fn column_of(seen: &Seen, needle: &str) -> Option<usize> {
     seen.rows.iter().find_map(|row| row.find(needle))
 }
 
+/// A notch of the wheel down at `column` and `row`, from 1.
+pub(super) fn wheel_down(column: usize, row: usize) -> Vec<u8> {
+    format!("\x1b[<65;{column};{row}M").into_bytes()
+}
+
+/// A notch of the wheel up at `column` and `row`, from 1.
+pub(super) fn wheel_up(column: usize, row: usize) -> Vec<u8> {
+    format!("\x1b[<64;{column};{row}M").into_bytes()
+}
+
+/// The first entry of the bar on `seen`, as the number in its `H` name.
+pub(super) fn first_entry(seen: &Seen) -> usize {
+    let bar = bar_of(seen);
+    let row = bar.lines().next().unwrap();
+    let at = row.find('H').unwrap_or_else(|| panic!("an entry in {row}"));
+    row[at + 1..at + 3].trim().parse().unwrap()
+}
+
 #[test]
 fn a_window_of_120_columns_shows_the_bar_beside_the_document() {
     on_both(|| {

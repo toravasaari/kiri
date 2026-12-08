@@ -3,7 +3,7 @@
 //! a drag of its thumb. The window is 120 × 12: the bar is 30 columns wide
 //! with 11 rows, the border is in column 30 and the scroll bar in 29.
 
-use super::sidebar::{bar_of, click, document_of, many, ran};
+use super::sidebar::{bar_of, click, document_of, first_entry, many, ran};
 use super::sidebar_mouse::{bar_width, drag, press, release};
 use super::*;
 use crate::session::sidebar::Visibility;
@@ -14,14 +14,6 @@ fn cells(seen: &Seen) -> Vec<String> {
         .take(seen.rows.len() - 1)
         .map(|row| row.cells.get(28).map_or(String::new(), |c| c.text.clone()))
         .collect()
-}
-
-/// The first entry of the bar on `seen`, as the number in its `H` name.
-fn first_entry(seen: &Seen) -> usize {
-    let bar = bar_of(seen);
-    let row = bar.lines().next().unwrap();
-    let at = row.find('H').unwrap_or_else(|| panic!("an entry in {row}"));
-    row[at + 1..at + 3].trim().parse().unwrap()
 }
 
 #[test]
