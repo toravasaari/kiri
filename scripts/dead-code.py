@@ -13,10 +13,20 @@ The copy keeps its files' times between runs, so a rerun checks only kiri.
 `--cfg kiri_dead_code` is set in all three, for the marks that say an item is
 used only by the integration tests of tests/it/.
 
+The copy differs from the checkout in `src/main.rs`, `Cargo.toml`, the missing
+`src/lib.rs`, and in that `allow(dead_code)` attributes are taken out of the
+`.rs` files of src/ (an attribute whose only lint is `dead_code`), so that
+`allow` hides no item from the list. `expect(dead_code, ...)` is left alone: it
+is the one way to keep an item that only tests/it/ uses. Symlinked directories
+of the checkout are not followed, so they are not in the copy.
+
 One line per item: `path:line kind name`, under the part it belongs to. A tag
 at the end of a line: `[tests]` when the item is dead in the default build but
-used by unit tests, `[default only]` or `[minimal only]` when it is dead in one
-feature build and not in the other. The exit code is 0 with dead items too; it
+used by unit tests and dead in the minimal build too, so that it is safe
+behind `#[cfg(test)]`; `[default only]` or `[minimal only]` when it is dead in
+one feature build and not in the other. A last group, "Stale marks", lists the
+`expect(dead_code)` marks that nothing fulfils: their item is used. The exit
+code is 0 with dead items too; it
 is 1 only when a build fails.
 """
 
@@ -31,6 +41,14 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 LINTS = ("dead_code", "unused_imports")
+STALE = "unfulfilled_lint_expectations"
+# `#[allow(dead_code)]` and `#[cfg_attr(<condition>, allow(dead_code))]`, outer
+# or inner, alone on a line; the condition may hold one level of parentheses.
+ALLOW_DEAD = re.compile(
+    r"^[ \t]*#!?\[(?:cfg_attr\((?:[^()\n]|\([^()\n]*\))*?,\s*)?"
+    r"allow\(dead_code\)\)?\][ \t]*\n",
+    re.M,
+)
 SKIPPED = ("target", ".git", ".local")  # top-level entries left out of the copy
 # The three builds: a name for its set, and the arguments of its cargo check.
 BUILDS = [
@@ -53,25 +71,19 @@ def load_module_map():
 def lib_items(lib: str):
     """The lines of lib.rs that are items, with their attributes: the doc
     comments, blank lines, and the `extern crate self` that main.rs gets
-    unconditionally are left out. `pub mod x;` becomes `mod x;`."""
+    unconditionally are left out, with the `#[cfg(test)]` above it.
+    `pub mod x;` becomes `mod x;`."""
     items = []
     for line in lib.splitlines():
         stripped = line.strip()
         if not stripped or stripped.startswith("//"):
             continue
         if stripped.startswith("extern crate self"):
+            if items and items[-1].strip() == "#[cfg(test)]":
+                items.pop()
             continue
         items.append(re.sub(r"^pub\s+mod\s", "mod ", line))
-    # An attribute left alone by the removal above belongs to the line after
-    # it, which is the comment or the extern crate: drop such attributes.
-    kept = []
-    for index, line in enumerate(items):
-        if line.strip() == "#[cfg(test)]":
-            following = items[index + 1] if index + 1 < len(items) else ""
-            if following.strip() == "#[cfg(test)]":
-                continue
-        kept.append(line)
-    return kept
+    return items
 
 
 def rewrite_main(main: str, lib: str) -> str:
@@ -80,6 +92,11 @@ def rewrite_main(main: str, lib: str) -> str:
     text = main if main.endswith("\n") else main + "\n"
     added = ["", "extern crate self as kiri;", ""] + lib_items(lib)
     return text + "\n".join(added) + "\n"
+
+
+def strip_dead_allow(source: str) -> str:
+    """A Rust source without its attributes that only allow `dead_code`."""
+    return ALLOW_DEAD.sub("", source)
 
 
 def remove_lib_section(manifest: str) -> str:
@@ -138,27 +155,31 @@ def prepare(source: Path, copy: Path):
     lib = (source / "src/lib.rs").read_text(encoding="utf-8")
     main = (source / "src/main.rs").read_text(encoding="utf-8")
     manifest = (source / "Cargo.toml").read_text(encoding="utf-8")
-    managed = {
-        Path("src/main.rs"): rewrite_main(main, lib),
-        Path("Cargo.toml"): remove_lib_section(manifest),
-        Path("src/lib.rs"): None,
-    }
+    managed = {}
+    for path in sorted((source / "src").rglob("*.rs")):
+        text = path.read_text(encoding="utf-8")
+        if strip_dead_allow(text) != text:
+            managed[path.relative_to(source)] = strip_dead_allow(text)
+    managed.update(
+        {
+            Path("src/main.rs"): strip_dead_allow(rewrite_main(main, lib)),
+            Path("Cargo.toml"): remove_lib_section(manifest),
+            Path("src/lib.rs"): None,
+        }
+    )
     sync(source, copy, managed)
-
-
-SINGULAR = {"associated items": "associated item"}
 
 
 def kind_of(message: str) -> str:
     """The kind of item a warning names: its words before the first backtick,
-    in the singular, as in "function" or "associated item"."""
-    head = message.split("`", 1)[0].strip().rstrip(":").strip()
+    or before " is never" or " are never" when it names none (rustc's grouped
+    "multiple methods are never used"), in the singular, as in "function" or
+    "associated item"."""
     if message.startswith("unused import"):
         return "import"
-    head = SINGULAR.get(head, head)
-    if head.endswith("s") and head not in SINGULAR.values():
-        head = head[:-1]
-    return head
+    head = re.split(r"`| (?:is|are) never", message, maxsplit=1)[0].strip()
+    head = head.removeprefix("multiple ").strip()
+    return head[:-1] if head.endswith("s") else head
 
 
 def span_text(span) -> str:
@@ -193,9 +214,8 @@ def items_of(message: dict):
     return result
 
 
-def read_items(output: str):
-    """The set of items in the JSON lines of one `cargo check` run."""
-    found = set()
+def messages(output: str):
+    """The compiler messages in the JSON lines of one `cargo check` run."""
     for line in output.splitlines():
         if not line.startswith("{"):
             continue
@@ -204,25 +224,56 @@ def read_items(output: str):
         except ValueError:
             continue
         if record.get("reason") == "compiler-message":
-            found.update(items_of(record["message"]))
+            yield record["message"]
+
+
+def read_items(output: str):
+    """The set of items in the JSON lines of one `cargo check` run."""
+    found = set()
+    for message in messages(output):
+        found.update(items_of(message))
+    return found
+
+
+def stale_of(message: dict):
+    """(path, line) of an `expect` mark that nothing fulfils, under src/."""
+    code = (message.get("code") or {}).get("code")
+    if code != STALE:
+        return []
+    return [
+        (s["file_name"], s["line_start"])
+        for s in message.get("spans", [])
+        if s.get("is_primary") and s["file_name"].startswith("src/")
+    ]
+
+
+def read_stale(output: str):
+    found = set()
+    for message in messages(output):
+        found.update(stale_of(message))
     return found
 
 
 def tag_items(default: set, minimal: set, test: set):
     """[(item, tags)] for the items of the two feature builds, sorted by path
-    and line. `tests` marks an item dead in the default build that the
-    cfg(test) build does not report; `default only` and `minimal only` one
-    dead in a single feature build."""
+    and line. An item is its path, line and name; its kind is only for show.
+    `tests` marks an item dead in both feature builds that the cfg(test) build
+    does not report, so safe behind `#[cfg(test)]`; `default only` and
+    `minimal only` one dead in a single feature build."""
+    key = lambda item: (item[0], item[1], item[3])
+    d, m, t = ({key(i) for i in s} for s in (default, minimal, test))
+    shown = {key(i): i for i in sorted(minimal)}
+    shown.update({key(i): i for i in sorted(default)})
     rows = []
-    for item in sorted(default | minimal, key=lambda i: (i[0], i[1], i[2], i[3])):
+    for k in sorted(shown):
         tags = []
-        if item in default and item not in test:
+        if k in d and k in m and k not in t:
             tags.append("tests")
-        if item in default and item not in minimal:
+        if k in d and k not in m:
             tags.append("default only")
-        if item in minimal and item not in default:
+        if k in m and k not in d:
             tags.append("minimal only")
-        rows.append((item, tags))
+        rows.append((shown[k], tags))
     return rows
 
 
@@ -241,43 +292,45 @@ def format_row(row) -> str:
     return text + "".join(f" [{tag}]" for tag in tags)
 
 
-def report(rows, mm) -> str:
+def report(rows, mm, stale=()) -> str:
     lines = []
     for title, part_rows in group_by_part(rows, mm.part_of, mm.TITLES, mm.PARTS):
         lines.append(title)
         lines.extend("  " + format_row(row) for row in part_rows)
+        lines.append("")
+    if stale:
+        lines.append("Stale marks (the item is used; delete the mark)")
+        lines.extend(f"  {path}:{line}" for path, line in sorted(stale))
         lines.append("")
     count = lambda tag: sum(tag in tags for _, tags in rows)
     imports = sum(item[2] == "import" for item, _ in rows)
     lines.append(
         f"{len(rows)} items ({imports} unused imports); {count('tests')} tagged "
         f"tests, {count('default only')} default only, "
-        f"{count('minimal only')} minimal only"
+        f"{count('minimal only')} minimal only; {len(stale)} stale marks"
     )
     return "\n".join(lines)
 
 
 def errors_of(output: str) -> str:
     """The rendered errors in the JSON lines of a failed run."""
-    shown = []
-    for line in output.splitlines():
-        if not line.startswith("{"):
-            continue
-        try:
-            record = json.loads(line)
-        except ValueError:
-            continue
-        message = record.get("message")
-        if record.get("reason") == "compiler-message" and message["level"] == "error":
-            shown.append(message.get("rendered", ""))
-    return "".join(shown)
+    return "".join(
+        m.get("rendered", "") for m in messages(output) if m["level"] == "error"
+    )
 
 
-def run_build(copy: Path, target: Path, extra):
-    env = dict(os.environ)
+def build_env(environ, target: Path) -> dict:
+    """The environment of a build: the caller's RUSTFLAGS kept, with
+    `--cfg kiri_dead_code` added."""
+    env = dict(environ)
     env.pop("CARGO_ENCODED_RUSTFLAGS", None)
     env["RUSTFLAGS"] = (env.get("RUSTFLAGS", "") + " --cfg kiri_dead_code").strip()
     env["CARGO_TARGET_DIR"] = str(target)
+    return env
+
+
+def run_build(copy: Path, target: Path, extra):
+    env = build_env(os.environ, target)
     command = ["cargo", "check", "--bin", "kiri", "--message-format", "json"] + extra
     return subprocess.run(
         command, cwd=copy, env=env, capture_output=True, text=True, encoding="utf-8"
@@ -288,7 +341,7 @@ def main() -> int:
     base = Path(os.environ.get("DEAD_CODE_DIR") or ROOT / "target/dead-code")
     copy, target = base / "copy", base / "target"
     prepare(ROOT, copy)
-    sets = {}
+    sets, stale = {}, set()
     for name, extra in BUILDS:
         done = run_build(copy, target, extra)
         if done.returncode != 0:
@@ -296,8 +349,10 @@ def main() -> int:
             sys.stderr.write(errors_of(done.stdout) or done.stderr)
             return 1
         sets[name] = read_items(done.stdout)
+        if name != "test":
+            stale |= read_stale(done.stdout)
     rows = tag_items(sets["default"], sets["minimal"], sets["test"])
-    print(report(rows, load_module_map()))
+    print(report(rows, load_module_map(), stale))
     return 0
 
 

@@ -134,13 +134,19 @@ Run everything through `make` so local runs match CI:
   `path:line kind name` each. It builds the library inside the binary in a
   copy under `target/dead-code/`, because rustc takes a `pub` item of a
   library as used; the first run builds the dependencies, a rerun checks only
-  kiri. It prints and does not fail. A tag ends a line: `[tests]` means only
-  unit tests use the item; `[default only]` or `[minimal only]` means it is
-  dead with the default features or without them, and not in the other build.
-  An item tagged `tests` goes behind `#[cfg(test)]`, or into its file's tests
-  module. One that only the integration tests in `tests/it/` use gets
-  `#[cfg_attr(kiri_dead_code, expect(dead_code, reason = "<why>"))]`. One
-  that nothing uses is deleted.
+  kiri. `allow(dead_code)` does not hide an item from it. It fails only when
+  a build fails. A tag ends a line: `[tests]` means only unit tests use the
+  item, in both builds; `[default only]` or `[minimal only]` means it is dead
+  with the default features or without them, and not in the other build.
+- What to do with a line of `make dead-code`: tagged `tests`, put the item
+  behind `#[cfg(test)]`, or into its file's tests module. Tagged `default
+  only` or `minimal only`, put it behind the `cfg(feature = ...)` that uses
+  it, or delete it. An unused import is deleted, or put behind `#[cfg(test)]`
+  when tagged `tests`. An untagged item is used by no unit test: run `cargo
+  check --tests` after deleting it; if that build fails, `tests/it/` uses it,
+  and it gets `#[cfg_attr(kiri_dead_code, expect(dead_code, reason =
+  "<why>"))]` instead, the one way to keep it. A "Stale marks" group lists
+  such a mark whose item is used now; delete the mark.
 - A build outside the main checkout, such as a scratch copy for a review,
   uses a `CARGO_TARGET_DIR` of its own, never the checkout's `target/`, and
   removes it when done. Test binaries bake in their source path, so a shared

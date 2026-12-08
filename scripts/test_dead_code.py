@@ -8,6 +8,7 @@ hand after changing the script, and by CI; not part of `make check`:
 import importlib.util
 import json
 import unittest
+from unittest import mock
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -95,7 +96,110 @@ class Rewrite(unittest.TestCase):
         self.assertEqual(dc.remove_lib_section('[a]\nx = 1\n[lib]\nname = "k"\n'), "[a]\nx = 1\n")
 
 
+class Orphan(unittest.TestCase):
+    def test_attribute_above_extern_crate_self_goes_with_it(self):
+        lib = "pub mod a;\n#[cfg(test)]\nextern crate self as kiri;\npub mod b;\n"
+        self.assertEqual(dc.lib_items(lib), ["mod a;", "mod b;"])
+
+
+class StripAllow(unittest.TestCase):
+    def test_attributes_with_only_dead_code_go(self):
+        source = (
+            "#[allow(dead_code)]\nfn a() {}\n"
+            "    #[cfg_attr(not(test), allow(dead_code))]\nfn b() {}\n"
+            "#[cfg_attr(test, allow(dead_code))]\nfn c() {}\n"
+            "#![allow(dead_code)]\n"
+        )
+        self.assertEqual(dc.strip_dead_allow(source), "fn a() {}\nfn b() {}\nfn c() {}\n")
+
+    def test_other_attributes_stay(self):
+        source = (
+            '#[cfg_attr(kiri_dead_code, expect(dead_code, reason = "x"))]\n'
+            "#[allow(dead_code, unused)]\n#[allow(unused)]\nfn a() {}\n"
+        )
+        self.assertEqual(dc.strip_dead_allow(source), source)
+
+
+class Kind(unittest.TestCase):
+    def test_kinds(self):
+        for text, kind in [
+            ("function `f` is never used", "function"),
+            ("methods `a` and `b` are never used", "method"),
+            ("associated items `a` and `b` are never used", "associated item"),
+            ("multiple methods are never used", "method"),
+            ("multiple associated items are never used", "associated item"),
+            ("field `x` is never read", "field"),
+            ("unused imports: `a`, `b`", "import"),
+        ]:
+            self.assertEqual(dc.kind_of(text), kind, text)
+
+
+class Prepare(unittest.TestCase):
+    def test_copy_has_the_rewrites_and_no_lib(self):
+        directory, src = tree(
+            {"lib.rs": LIB, "main.rs": MAIN, "a.rs": "#[allow(dead_code)]\nfn a() {}\n"}
+        )
+        self.addCleanup(directory.cleanup)
+        root = src.parent
+        (root / "Cargo.toml").write_text('[package]\n\n[lib]\nname = "kiri"\n')
+        copy = root / "target/dead-code/copy"
+        dc.prepare(root, copy)
+        self.assertFalse((copy / "src/lib.rs").exists())
+        self.assertEqual((copy / "Cargo.toml").read_text(), "[package]\n\n")
+        self.assertIn("mod a;", (copy / "src/main.rs").read_text())
+        self.assertEqual((copy / "src/a.rs").read_text(), "fn a() {}\n")
+
+    def test_environment_keeps_the_callers_flags(self):
+        env = dc.build_env({"RUSTFLAGS": "-C x", "CARGO_ENCODED_RUSTFLAGS": "y"}, Path("t"))
+        self.assertEqual(env["RUSTFLAGS"], "-C x --cfg kiri_dead_code")
+        self.assertNotIn("CARGO_ENCODED_RUSTFLAGS", env)
+        self.assertEqual(dc.build_env({}, Path("t"))["RUSTFLAGS"], "--cfg kiri_dead_code")
+
+
+class Main(unittest.TestCase):
+    def test_a_failed_build_exits_1(self):
+        done = mock.Mock(returncode=101, stdout="", stderr="boom")
+        with mock.patch.object(dc, "prepare"), mock.patch.object(
+            dc, "run_build", return_value=done
+        ), mock.patch("sys.stderr"):
+            self.assertEqual(dc.main(), 1)
+
+    def test_dead_items_exit_0(self):
+        out = warning("function `f` is never used", [("src/a.rs", 1, "f")])
+        done = mock.Mock(returncode=0, stdout=out, stderr="")
+        with mock.patch.object(dc, "prepare"), mock.patch.object(
+            dc, "run_build", return_value=done
+        ), mock.patch("sys.stdout"):
+            self.assertEqual(dc.main(), 0)
+
+
+class Stale(unittest.TestCase):
+    def test_unfulfilled_expectations_under_src(self):
+        text = "\n".join(
+            [
+                warning("this lint expectation is unfulfilled", [("src/a.rs", 7, "expect")], code=dc.STALE),
+                warning("this lint expectation is unfulfilled", [("tests/a.rs", 7, "expect")], code=dc.STALE),
+            ]
+        )
+        self.assertEqual(dc.read_stale(text), {("src/a.rs", 7)})
+
+    def test_report_lists_them_in_a_group(self):
+        text = dc.report([], mm, {("src/a.rs", 7)})
+        self.assertIn("Stale marks", text)
+        self.assertIn("  src/a.rs:7", text)
+        self.assertTrue(text.splitlines()[-1].endswith("1 stale marks"))
+
+
 class Sync(unittest.TestCase):
+    def test_changed_file_is_copied_again(self):
+        source_dir, source = tree({"a.rs": "a"})
+        self.addCleanup(source_dir.cleanup)
+        root, target = source.parent, source.parent / "target/dead-code/copy"
+        dc.sync(root, target, {})
+        (source / "a.rs").write_text("changed")
+        dc.sync(root, target, {})
+        self.assertEqual((target / "src/a.rs").read_text(), "changed")
+
     def test_copy_keeps_times_and_drops_gone_files(self):
         source_dir, source = tree({"a.rs": "a", "b.rs": "b"})
         self.addCleanup(source_dir.cleanup)
@@ -174,8 +278,14 @@ class Tags(unittest.TestCase):
             },
         )
 
-    def test_default_only_item_used_by_unit_tests_has_both_tags(self):
-        self.assertEqual(self.tags(["x"], [], []), {"x": ["tests", "default only"]})
+    def test_item_alive_in_the_minimal_build_is_not_tests(self):
+        self.assertEqual(self.tags(["x"], [], []), {"x": ["default only"]})
+
+    def test_the_kind_is_not_part_of_the_identity(self):
+        grouped = ("src/a.rs", 1, "method", "x")
+        single = ("src/a.rs", 1, "associated function", "x")
+        rows = dc.tag_items({grouped}, {grouped}, {single})
+        self.assertEqual([tags for _, tags in rows], [[]])
 
 
 class Grouping(unittest.TestCase):
