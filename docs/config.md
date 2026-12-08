@@ -23,8 +23,8 @@ not silently ignored.
 Every key is optional:
 
 ```toml
-# Which terminal features to use: "auto", "plain", "ansi" or "kitty";
-# see Mode below.
+# Which terminal features to use: "auto", "plain", "ansi", "kitty", "sixel"
+# or "blocks"; see Mode below.
 mode = "auto"
 
 # Width in cells, instead of the terminal's; see Width below.
@@ -197,7 +197,7 @@ are not resolved again.
 The first of these that is given decides which terminal features kiri
 uses:
 
-1. `--mode auto|plain|ansi|kitty|sixel`
+1. `--mode auto|plain|ansi|kitty|sixel|blocks`
 2. `KIRI_MODE` with the same values; an empty value counts as unset, and
    any other value is left out with a warning
 3. `mode` in the configuration file, such as `mode = "ansi"`
@@ -211,7 +211,14 @@ and without a size for a cell images stay alt text. `auto` draws sixel in a
 terminal whose device attributes list it, such as xterm started with
 `-ti vt340`, unless the terminal has kitty's Unicode placeholders; behind
 tmux it does too, as [tmux](tmux.md) says, and `--mode sixel`
-finds tmux as `auto` does.
+finds tmux as `auto` does. `blocks` draws pictures in block characters,
+such as `▀` and `▚`, each cell in two colours, in any terminal that has
+colour: `kiri --mode blocks photo.png` shows a photo as coloured
+characters. It asks the terminal for its size of a cell and its 16
+colours, and uses the colour depth the terminal has, or the one
+[Colours](#colours) sets. Pictures in text smaller than two rows keep their
+alt text, as do reading mode, headings, formulas and diagrams, which would
+be unreadable in blocks. Under `NO_COLOR` blocks draw nothing.
 
 ## Colours
 

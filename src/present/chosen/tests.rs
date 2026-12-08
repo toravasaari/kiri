@@ -77,3 +77,25 @@ fn images_placed_without_placeholders_get_the_placed_adapter_but_never_behind_tm
     };
     assert!(matches!(Chosen::for_terminal(&behind), Chosen::Kitty(_)));
 }
+
+#[test]
+fn a_terminal_that_shows_pictures_in_blocks_gets_the_block_adapter_which_holds_nothing() {
+    use crate::present::adapter::Drawing;
+    let mut chosen = Chosen::for_terminal(&Capabilities::blocks(80));
+    assert!(matches!(chosen, Chosen::Blocks(_)));
+    let facts = chosen.facts();
+    assert_eq!(
+        (facts.model, facts.drawing),
+        (Model::Inline, Drawing::Cells)
+    );
+    assert!(!chosen.holds_images() && chosen.held().is_none());
+    // Without colour no picture is drawn, but the adapter is still blocks.
+    let no_colour = Capabilities {
+        color: false,
+        ..Capabilities::blocks(80)
+    };
+    assert!(matches!(
+        Chosen::for_terminal(&no_colour),
+        Chosen::Blocks(_)
+    ));
+}

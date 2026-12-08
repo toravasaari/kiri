@@ -18,7 +18,8 @@ use crate::diagrams::{BuiltIn, Command, LANGUAGES};
 use crate::present::chosen::Chosen;
 use crate::present::tmux::Pane;
 use crate::term::{CellSize, Detection, Mode};
-use crate::typeset::caps::{Capabilities, Carrier, Depth, Graphics, Playback};
+use crate::typeset::caps::{Capabilities, Carrier, Depth, Graphics, Group, Playback};
+use crate::typeset::color::Color;
 use crate::typeset::images::size::DEFAULT_CELL;
 use crate::typeset::size::TextSize;
 use crate::typeset::theme::{Paper, Theme};
@@ -140,7 +141,7 @@ fn write_terminal(facts: &Facts, out: &mut String) -> std::fmt::Result {
     writeln!(out, "| What | Found |\n|---|---|")?;
     let mode = facts.choices.mode.value;
     // Where the terminal is asked, silence is no answer.
-    let asks = matches!(mode, Mode::Auto | Mode::Sixel);
+    let asks = matches!(mode, Mode::Auto | Mode::Sixel | Mode::Blocks);
     let mut terminal = match &detection.answers {
         Some(_) => detection
             .terminal()
@@ -233,7 +234,7 @@ fn write_terminal(facts: &Facts, out: &mut String) -> std::fmt::Result {
 /// The rows of how images are drawn and sent: whether the terminal plays
 /// the animations, the adapter that sends the images and the carrier.
 fn write_drawing(caps: &Capabilities, out: &mut String) -> std::fmt::Result {
-    if let Graphics::Kitty(_) | Graphics::Sixel(_) = &caps.graphics {
+    if let Graphics::Kitty(_) | Graphics::Sixel(_) | Graphics::Blocks(_) = &caps.graphics {
         let animations = match caps.playback {
             Playback::Terminal => "played by the terminal itself",
             Playback::Redraw => "not played by the terminal: kiri redraws the frames in the pager",
@@ -242,6 +243,7 @@ fn write_drawing(caps: &Capabilities, out: &mut String) -> std::fmt::Result {
         row(out, &["Plays animations", animations])?;
     }
     row(out, &["Adapter", adapter_text(caps)])?;
+    write_blocks(caps, out)?;
     row(out, &["Carrier", &carrier_text(&caps.carrier)])
 }
 
@@ -260,7 +262,31 @@ fn adapter_text(caps: &Capabilities) -> &'static str {
         Chosen::Placed(_) => {
             "kitty's graphics protocol, placed row by row: the terminal holds each image"
         }
+        Chosen::Blocks(_) => {
+            "block characters: each row is written as characters in two colours, and nothing is held"
+        }
     }
+}
+
+/// The rows of a picture in block characters: the characters the terminal
+/// is taken to draw, and the colours the pictures are made in.
+fn write_blocks(caps: &Capabilities, out: &mut String) -> std::fmt::Result {
+    let Graphics::Blocks(blocks) = &caps.graphics else {
+        return Ok(());
+    };
+    let groups: Vec<&str> = (Group::ALL.iter())
+        .filter(|group| blocks.set.has(**group))
+        .map(|group| group.name())
+        .collect();
+    row(out, &["Block characters", &groups.join(", ")])?;
+    let own = (caps.palette.iter()).all(|color| matches!(color, Some(Color::Rgb(..))));
+    let colours = match blocks.colours {
+        Depth::True => "24-bit",
+        Depth::C256 => "256 colours, the nearest of the 256",
+        Depth::C16 if own => "16 colours, the terminal's own",
+        Depth::C16 => "16 colours, Tango's, as the terminal did not tell its own",
+    };
+    row(out, &["Block colours", colours])
 }
 
 /// What the Carrier row says of what sits between kiri and the terminal.
@@ -841,6 +867,7 @@ fn escaped(answers: &[u8]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::typeset::caps::{BlockGraphics, Set};
 
     /// kitty's protocol placed directly, as for zellij.
     fn placed() -> Capabilities {
@@ -874,6 +901,51 @@ mod tests {
             graphics_text(&Capabilities::kitty(80), &["kitty"]),
             "yes, with Unicode placeholders"
         );
+    }
+
+    #[test]
+    fn the_adapter_row_and_the_block_rows_say_what_blocks_are_drawn_with() {
+        assert!(adapter_text(&Capabilities::blocks(80)).starts_with("block characters"));
+        let rows = |caps: &Capabilities| {
+            let mut out = String::new();
+            write_blocks(caps, &mut out).unwrap();
+            out
+        };
+        let all = rows(&Capabilities::blocks(80));
+        assert!(
+            all.contains(
+                "| Block characters | half blocks, quadrants, eighths, sextants, wedges, octants |"
+            ),
+            "{all}"
+        );
+        assert!(all.contains("| Block colours | 24-bit |"), "{all}");
+        let safe = Capabilities {
+            graphics: Graphics::Blocks(BlockGraphics {
+                set: Set::of(&[Group::Half, Group::Quad]),
+                colours: Depth::C16,
+                terminal: None,
+            }),
+            ..Capabilities::blocks(80)
+        };
+        let text = rows(&safe);
+        assert!(
+            text.contains("| Block characters | half blocks, quadrants |"),
+            "{text}"
+        );
+        assert!(
+            text.contains("| Block colours | 16 colours, Tango's, as the terminal did not tell"),
+            "{text}"
+        );
+        let told = Capabilities {
+            palette: [Some(Color::Rgb(1, 2, 3)); 16],
+            ..safe
+        };
+        assert!(
+            rows(&told).contains("| Block colours | 16 colours, the terminal's own |"),
+            "{text}"
+        );
+        // Nothing else has these rows.
+        assert_eq!(rows(&Capabilities::kitty(80)), "");
     }
 
     fn hide(home: &str, text: &str) -> String {

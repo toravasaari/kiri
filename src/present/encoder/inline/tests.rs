@@ -65,7 +65,9 @@ fn written(
 fn kept(encoder: &Encoder) -> usize {
     match &encoder.adapter {
         Chosen::Sixel(sixel) => sixel.kept(),
-        Chosen::Kitty(_) | Chosen::Placed(_) => panic!("the encoder is not on sixel"),
+        Chosen::Kitty(_) | Chosen::Placed(_) | Chosen::Blocks(_) => {
+            panic!("the encoder is not on sixel")
+        }
     }
 }
 
@@ -291,7 +293,9 @@ fn a_frame_asked_before_another_is_drawn_with_its_own_pixels() {
 fn pinned(encoder: &Encoder) -> usize {
     match &encoder.adapter {
         Chosen::Sixel(sixel) => sixel.pinned(),
-        Chosen::Kitty(_) | Chosen::Placed(_) => panic!("the encoder is not on sixel"),
+        Chosen::Kitty(_) | Chosen::Placed(_) | Chosen::Blocks(_) => {
+            panic!("the encoder is not on sixel")
+        }
     }
 }
 
@@ -300,7 +304,9 @@ fn pinned(encoder: &Encoder) -> usize {
 fn encoded_in_the_frame(encoder: &Encoder) -> usize {
     match &encoder.adapter {
         Chosen::Sixel(sixel) => sixel.encoded_pictures(),
-        Chosen::Kitty(_) | Chosen::Placed(_) => panic!("the encoder is not on sixel"),
+        Chosen::Kitty(_) | Chosen::Placed(_) | Chosen::Blocks(_) => {
+            panic!("the encoder is not on sixel")
+        }
     }
 }
 

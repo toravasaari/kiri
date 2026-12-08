@@ -51,6 +51,14 @@ pub enum Graphics {
     Blocks(BlockGraphics),
 }
 
+/// The graphics a run is told to use, whatever the terminal answered:
+/// `--mode sixel` and `--mode blocks`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ForcedGraphics {
+    Sixel,
+    Blocks,
+}
+
 /// What is known of a terminal that shows pictures in block characters.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BlockGraphics {
