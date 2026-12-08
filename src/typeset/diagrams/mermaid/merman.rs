@@ -3,10 +3,11 @@
 use std::collections::HashSet;
 
 use merman::svg::SvgPipeline;
-use merman::theme_color::{ColorChannel, ThemeColor, is_dark};
 use merman::{
-    Engine, MermaidConfig, OperationControl, RenderOutput, RenderTarget, Renderer, SvgRequest,
+    MermaidEngine, OperationControl, RenderOutput, RenderTarget, Renderer,
+    SourcePresentationConfig, SvgRequest,
 };
+use merman_markup::theme_color::{ColorChannel, ThemeColor, is_dark};
 
 use crate::typeset::diagrams::error::DiagramError;
 use crate::typeset::diagrams::mermaid::{Colours, MERMAID, MERMAID_SITE, page};
@@ -32,15 +33,16 @@ pub fn render(source: &str, theme: Paper) -> Result<Drawn, DiagramError> {
     for (key, value) in MERMAID_SITE {
         site[key] = value.into();
     }
-    let site = MermaidConfig::from_value(site);
-    let renderer = Renderer::new().with_engine(Engine::new().with_site_config(site));
+    let site = SourcePresentationConfig::from_value(site);
+    let renderer =
+        Renderer::new().with_presentation_engine(MermaidEngine::new().with_site_config(site));
     // SVG that resvg draws: text as SVG text rather than HTML labels.
     let request = SvgRequest {
         pipeline: Some(SvgPipeline::resvg_safe()),
         ..SvgRequest::default()
     };
     let no_diagram = || DiagramError::from("no Mermaid diagram");
-    let diagram = (renderer.prepare_semantic(source, OperationControl::new()))
+    let diagram = (renderer.prepare_presentation(source, OperationControl::new()))
         .map_err(|error| DiagramError::from(error.to_string()))?
         .ok_or_else(no_diagram)?;
     // The diagram's own configuration over the site's.

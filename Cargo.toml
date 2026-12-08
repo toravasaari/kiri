@@ -52,10 +52,10 @@ full = [
     "mermaid",
 ]
 # Mermaid diagrams drawn by kiri itself, through merman with its default
-# features: every diagram type, the Cytoscape and ELK layouts and math.
+# features (every diagram type, the Cytoscape and ELK layouts) and math.
 # Its png, native-fonts and system-fonts features would bring in a second
 # resvg.
-mermaid = ["dep:merman"]
+mermaid = ["dep:merman", "dep:merman-markup"]
 
 [dependencies]
 base64 = "0.23.1"
@@ -74,7 +74,9 @@ flate2 = { version = "1.1.11", features = ["zlib-rs"] }
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "gif", "webp", "color_quant"] }
 kiri-tr-image-utils = { version = "0.1.0", path = "crates/kiri-tr-image-utils" }
 libc = "0.2.191"
-merman = { version = "0.9.4", optional = true }
+merman = { version = "0.12.2", optional = true, features = ["math"] }
+# Mermaid's colour functions, which merman no longer re-exports.
+merman-markup = { version = "0.12.2", optional = true }
 # Reading mode's text layout. Without its `system` feature, which would
 # link libfontconfig: the fonts come from the fontdb that resvg loads.
 parley = { version = "0.14.0", default-features = false, features = ["std"] }
