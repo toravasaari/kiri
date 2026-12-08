@@ -90,7 +90,7 @@ pub fn reading_warning(asked: bool, caps: &Capabilities) -> Option<Diagnostic> {
     (asked && !caps.draws_fine_images()).then(|| {
         Diagnostic::new(
             Code::ReadingMode,
-            "reading mode needs pictures fine enough for text, as kitty and sixel draw them; showing the document as text",
+            "reading mode needs pictures fine enough for text; showing the document as text",
         )
     })
 }
