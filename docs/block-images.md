@@ -32,7 +32,7 @@ blurred; the last point matters below.
   nor in the modes `plain` and `ansi`.
 
 The number of colours comes from the terminal, and you can set it:
-`--colors 16|256|truecolor` or `KIRI_COLORS`, as [Colours](config.md#colours)
+`--colors 16|256|gray|mono|truecolor` or `KIRI_COLORS`, as [Colours](config.md#colours)
 says. A terminal that tells kiri it has 24-bit colour gets truecolor.
 
 ### What stays text

@@ -80,8 +80,8 @@ What each other row means, and where it comes from:
 | Image protocols found | Which image protocols the terminal answered to: `kitty`, `sixel`, both, or `none`. `not asked` when kiri asked nothing, as with `--mode kitty` or a pipe; `did not answer` when it asked and the terminal stayed silent | The probe: the graphics answer and the device attributes |
 | Plays animations | Whether the terminal plays an animated image itself (kitty), or kiri redraws its frames in the pager (Ghostty, also behind tmux, sixel terminals such as foot, and a terminal where images are placed row by row, as zellij), or only the first frame shows (a sixel terminal behind tmux). Block characters are redrawn frame by frame behind tmux too | The terminal's name and version; and whether tmux is between kiri and the terminal |
 | Text sizing | Whether headings can be drawn large | The probe: whether the cursor moved for the text sizing tests |
-| Colours | 24-bit colour, 256 or 16 colours, or none | The probe; or else `COLORTERM`, tmux's `RGB` feature behind tmux, and `TERM` (16 for `linux`, `vt` and a number (`vt100`) and `ansi`, else 256) |
-| Colours setting | 16, 256 or truecolor, or the terminal | `--colors`, `KIRI_COLORS` or `colors` in the configuration file; see [Colours](config.md#colours) |
+| Colours | 24-bit colour, 256 or 16 colours, `grey` or `black and white` (only when you set `--colors gray` or `mono`), or none | The probe; or else `COLORTERM`, tmux's `RGB` feature behind tmux, and `TERM` (16 for `linux`, `vt` and a number (`vt100`) and `ansi`, else 256) |
+| Colours setting | 16, 256, gray, mono or truecolor, or the terminal | `--colors`, `KIRI_COLORS` or `colors` in the configuration file; see [Colours](config.md#colours) |
 | Background | Dark or light, which picks the code colours | The probe: the background colour |
 | Hyperlinks | Whether links can be clicked | The probe; or else `TERM_PROGRAM` or `VTE_VERSION`; inside tmux, tmux's terminal features alone |
 | Underline styles | Whether a curly or dotted underline can be drawn | The probe |
@@ -89,7 +89,7 @@ What each other row means, and where it comes from:
 | Blocks chosen | With block characters only: `automatically: no image protocol draws here`, or `by --mode blocks` | Where nothing else draws images, and the output has colour and is not the Linux console (`TERM=linux`), kiri draws blocks by itself |
 | Block characters | With block characters only: the groups of characters pictures are made of, such as `half blocks, quadrants` | The terminal's name, as the Terminal row says it: kitty, Ghostty and VTE terminals such as GNOME Terminal draw every group; Konsole and foot no octants; Alacritty and WezTerm sextants but no wedges; any other terminal, and tmux when it does not tell the terminal outside, half blocks and quadrants |
 | Block characters, why | With block characters only: the terminal's name and the measurement behind its set: the first group it lacks, or the last when it has all | The same |
-| Block colours | With block characters only: the colours the pictures are made in: `24-bit`, `256 colours` or `16 colours`, the terminal's own or Tango's when it did not tell its own | The Colours row above |
+| Block colours | With block characters only: the colours the pictures are made in: `24-bit`, `256 colours`, `16 colours` (the terminal's own, or Tango's when it did not tell its own), `grey` or `black and white` | The Colours row above |
 | Carrier | What sits between kiri and the terminal: `none`, or tmux with its version, where graphics are wrapped in its passthrough | The tmux pane, and the version tmux answers to the version query |
 
 A terminal that answers the graphics query or draws the text sizing tests

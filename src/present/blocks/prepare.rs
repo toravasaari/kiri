@@ -31,7 +31,7 @@ impl Prepared {
         let sample = Sample::new(cols, rows, &rgb);
         let grid = match look.depth {
             Depth::True => truecolour(&sample, look.set),
-            Depth::C256 => palette256(&sample, look.set),
+            Depth::C256 | Depth::Gray | Depth::Mono => palette256(&sample, look.set),
             Depth::C16 => palette16(&sample, look.set, &look.palette),
         };
         Self { grid }

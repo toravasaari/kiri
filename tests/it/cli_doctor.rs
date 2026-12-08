@@ -449,6 +449,10 @@ fn the_colours_setting_tells_where_it_comes_from() {
     check_row(&dir, &[], &[("KIRI_COLORS", "16")], row);
     let row = "| Colours setting | 256 | `--colors` |";
     check_row(&dir, &["--colors", "256"], &[("KIRI_COLORS", "16")], row);
+    let row = "| Colours setting | gray | `--colors` |";
+    check_row(&dir, &["--colors", "grey"], &[], row);
+    let row = "| Colours setting | mono | `KIRI_COLORS=mono` |";
+    check_row(&dir, &[], &[("KIRI_COLORS", "mono")], row);
 }
 
 #[test]
@@ -963,6 +967,8 @@ fn the_colours_row_names_256_or_16_unless_the_depth_is_24_bit() {
         (Depth::True, "| Colours | 24-bit |"),
         (Depth::C256, "| Colours | 256 colours |"),
         (Depth::C16, "| Colours | 16 colours |"),
+        (Depth::Gray, "| Colours | grey |"),
+        (Depth::Mono, "| Colours | black and white |"),
     ] {
         let env = Environment::default();
         let detection = Detection {

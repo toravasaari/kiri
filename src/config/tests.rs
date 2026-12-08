@@ -2392,13 +2392,16 @@ fn a_theme_name_in_the_file_is_not_made_relative_to_the_file() {
 }
 
 #[test]
-fn the_colors_key_takes_16_256_or_truecolor() {
+fn the_colors_key_takes_16_256_gray_mono_or_truecolor() {
     check_key(
         |config| config.colors.flatten(),
         &[
             ("colors = \"16\"\n", Depth::C16),
             ("colors = \"256\"\n", Depth::C256),
             ("colors = \"truecolor\"\n", Depth::True),
+            ("colors = \"gray\"\n", Depth::Gray),
+            ("colors = \"grey\"\n", Depth::Gray),
+            ("colors = \"mono\"\n", Depth::Mono),
         ],
         &["colors = \"24\"\n", "colors = 16\n"],
     );
@@ -2425,6 +2428,26 @@ fn the_colour_depth_comes_from_the_flag_the_variable_or_the_file() {
         chosen(file, &[], Options::default()).colors,
         colors(Depth::C16, Origin::File)
     );
+    for (value, depth) in [
+        ("gray", Depth::Gray),
+        ("grey", Depth::Gray),
+        ("mono", Depth::Mono),
+    ] {
+        let env = [("KIRI_COLORS", value)];
+        assert_eq!(
+            chosen("", &env, Options::default()).colors,
+            colors(depth, Origin::Environment("KIRI_COLORS")),
+            "{value}"
+        );
+        let options = Options {
+            colors: flag(Some(depth), "--colors"),
+            ..Options::default()
+        };
+        assert_eq!(
+            chosen("", &[], options).colors,
+            colors(depth, Origin::Flag("--colors"))
+        );
+    }
     // Unset, the terminal's answers decide.
     let none = Setting::new(None, Origin::Default);
     assert_eq!(chosen("", &[], Options::default()).colors, none);
@@ -2432,7 +2455,7 @@ fn the_colour_depth_comes_from_the_flag_the_variable_or_the_file() {
     assert_eq!(wrong.colors, none);
     assert_eq!(
         texts(&wrong.warnings),
-        ["KIRI_COLORS: `24` is not 16, 256 or truecolor; left out"]
+        ["KIRI_COLORS: `24` is not 16, 256, gray, mono, truecolor or grey; left out"]
     );
 }
 

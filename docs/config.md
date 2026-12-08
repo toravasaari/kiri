@@ -83,8 +83,8 @@ initial_load = "wait"
 # see Passthrough below.
 passthrough = "detect"
 
-# The colours the terminal shows: "16", "256" or "truecolor"; left out, the
-# terminal's own answers decide. See Colours below.
+# The colours the terminal shows: "16", "256", "gray", "mono" or "truecolor";
+# left out, the terminal's own answers decide. See Colours below.
 # colors = "256"
 
 # false leaves the mouse to the terminal in the pager; see Mouse below.
@@ -231,16 +231,20 @@ be unreadable in blocks. Under `NO_COLOR` blocks draw nothing.
 ## Colours
 
 kiri colours text and pictures for the number of colours the terminal shows.
-Text takes 24-bit colour or 256 colours; 16 colours changes only pictures in
-block characters, which are drawn in the terminal's 16. The first of these
-that is given decides it:
+Text takes 24-bit colour or 256 colours; 16 colours, `gray` and `mono` change
+only pictures in block characters. They are drawn in the terminal's 16, in
+greys, or in the terminal's own foreground and background alone, black and
+white on most screens (`grey` is accepted for `gray`). Text stays in 256
+colours at these. kiri never picks `gray` or `mono` by itself. The first of
+these that is given decides it:
 
-1. `--colors 16|256|truecolor`
+1. `--colors 16|256|gray|mono|truecolor`
 2. `KIRI_COLORS` with the same values; an empty value counts as unset, and
    any other value is left out with a warning
 3. `colors` in the configuration file, such as `colors = "256"`
 4. the terminal's own answers: `truecolor` when it says 24-bit colour,
    `16` for `TERM` `linux`, `vt` and a number (`vt100`) and `ansi`, and `256` otherwise
+   (never `gray` or `mono`)
 
 Behind tmux, a terminal that tmux says has the `RGB` feature counts as
 `truecolor` too. `--doctor` gives the depth kiri uses under "Colours", and
