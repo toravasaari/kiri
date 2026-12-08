@@ -7,6 +7,8 @@ kiri stays at 0.x until its command line settles.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-08
+
 This release focuses on terminal support:
 * kiri works in **zellij** in kitty, Ghostty, sixel and other terminals
 * images via block characters for limited image support on other terminals
@@ -303,7 +305,8 @@ The first public release.
   fish, elvish, PowerShell and nushell.
 - Plain text instead of escape sequences when the output is a pipe.
 
-[Unreleased]: https://github.com/toravasaari/kiri/compare/v0.3.3...HEAD
+[Unreleased]: https://github.com/toravasaari/kiri/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/toravasaari/kiri/compare/v0.3.3...v0.4.0
 [0.3.3]: https://github.com/toravasaari/kiri/compare/v0.3.2...v0.3.3
 [0.3.2]: https://github.com/toravasaari/kiri/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/toravasaari/kiri/compare/v0.3.0...v0.3.1
