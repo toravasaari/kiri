@@ -450,3 +450,22 @@ fn the_sixteen_colours_are_the_terminal_s_when_it_told_all_and_tango_s_when_not(
     // Depth and set are the graphics'.
     assert_eq!(Blocks::new(&graphics, &caps).look.depth, Depth::True);
 }
+
+#[test]
+fn pin_the_colour_code_of_every_kind_of_ink() {
+    for base in [30, 40] {
+        let g = base + 8;
+        assert_eq!(colour_code(Ink::Index(0), base), format!("{base}"));
+        assert_eq!(colour_code(Ink::Index(7), base), format!("{}", base + 7));
+        assert_eq!(colour_code(Ink::Index(8), base), format!("{}", base + 60));
+        assert_eq!(colour_code(Ink::Index(15), base), format!("{}", base + 67));
+        assert_eq!(colour_code(Ink::Index(16), base), format!("{g};5;16"));
+        assert_eq!(colour_code(Ink::Index(255), base), format!("{g};5;255"));
+        assert_eq!(
+            colour_code(Ink::Rgb([9, 8, 7]), base),
+            format!("{g};2;9;8;7")
+        );
+        assert_eq!(colour_code(Ink::Fg, base), format!("{}", base + 9));
+        assert_eq!(colour_code(Ink::Default, base), format!("{}", base + 9));
+    }
+}

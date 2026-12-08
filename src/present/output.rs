@@ -22,6 +22,7 @@ use crate::present::answers::CURSOR_POSITION;
 use crate::present::cells::{Rgb, close_link, open_link};
 use crate::present::encoder::{Encoder, Near};
 use crate::present::kitty;
+use crate::present::sgr;
 use crate::typeset::caps::{Capabilities, Carrier, Effort};
 use crate::typeset::color::{Color, Underline};
 use crate::typeset::images::build::{FramesJob, Signature};
@@ -1148,7 +1149,7 @@ impl Writer<'_> {
         };
         let approximated = written && !self.caps.truecolor() && matches!(color, Color::Rgb(..));
         Some(match approximated {
-            true => match Color::xterm(rgb_to_256(red, green, blue)) {
+            true => match Color::xterm(sgr::nearest_256([red, green, blue])) {
                 Color::Rgb(r, g, b) => [r, g, b],
                 Color::Palette(_) => unreachable!("xterm's colours are RGB"),
             },
@@ -1326,7 +1327,7 @@ fn underline_color_code(color: Color, truecolor: bool) -> String {
     match color {
         Color::Palette(index) => format!("58;5;{index}"),
         Color::Rgb(r, g, b) if truecolor => format!("58;2;{r};{g};{b}"),
-        Color::Rgb(r, g, b) => format!("58;5;{}", rgb_to_256(r, g, b)),
+        Color::Rgb(r, g, b) => format!("58;5;{}", sgr::nearest_256([r, g, b])),
     }
 }
 
@@ -1347,38 +1348,8 @@ fn underline_code(underline: Underline, caps: &Capabilities) -> Option<&'static 
 /// `base` is 30 for foreground and 40 for background.
 fn color_code(color: Color, base: u8, truecolor: bool) -> String {
     match color {
-        Color::Palette(index @ 0..=7) => (base + index).to_string(),
-        Color::Palette(index @ 8..=15) => (base + 60 + index - 8).to_string(),
-        Color::Palette(index) => format!("{};5;{index}", base + 8),
-        Color::Rgb(r, g, b) if truecolor => format!("{};2;{r};{g};{b}", base + 8),
-        Color::Rgb(r, g, b) => format!("{};5;{}", base + 8, rgb_to_256(r, g, b)),
-    }
-}
-
-/// Nearest entry of the 256-colour palette, from the 6×6×6 colour cube or
-/// the grey ramp. The first 16 entries are skipped: they follow the theme.
-fn rgb_to_256(r: u8, g: u8, b: u8) -> u8 {
-    const LEVELS: [i32; 6] = [0, 95, 135, 175, 215, 255];
-    let nearest_level = |v: u8| {
-        (0..LEVELS.len())
-            .min_by_key(|&i| (LEVELS[i] - i32::from(v)).abs())
-            .expect("LEVELS is not empty")
-    };
-    let distance = |(r2, g2, b2): (i32, i32, i32)| {
-        let (r, g, b) = (i32::from(r), i32::from(g), i32::from(b));
-        (r - r2).pow(2) + (g - g2).pow(2) + (b - b2).pow(2)
-    };
-
-    let (ri, gi, bi) = (nearest_level(r), nearest_level(g), nearest_level(b));
-    let cube = (LEVELS[ri], LEVELS[gi], LEVELS[bi]);
-    let average = (i32::from(r) + i32::from(g) + i32::from(b)) / 3;
-    let grey_index = ((average - 8) / 10).clamp(0, 23);
-    let grey_value = 8 + 10 * grey_index;
-
-    if distance((grey_value, grey_value, grey_value)) < distance(cube) {
-        232 + grey_index as u8
-    } else {
-        16 + 36 * ri as u8 + 6 * gi as u8 + bi as u8
+        Color::Palette(index) => sgr::index_code(index, base),
+        Color::Rgb(r, g, b) => sgr::rgb_code([r, g, b], base, truecolor),
     }
 }
 

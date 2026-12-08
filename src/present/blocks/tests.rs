@@ -207,7 +207,9 @@ fn the_256_cells_are_the_experiment_s() {
         },
         Cell {
             ch: '🭉',
-            fg: Ink::Index(72),
+            // 72 by the experiment's full search; 66 by text's rule, which
+            // the encoder now shares.
+            fg: Ink::Index(66),
             bg: Ink::Index(137),
         },
         Cell {

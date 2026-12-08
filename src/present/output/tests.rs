@@ -2,6 +2,7 @@ use std::rc::Rc;
 
 use super::*;
 use crate::present::kitty::graphics;
+use crate::present::sgr;
 use crate::typeset::caps::{Carrier, Depth, Graphics, SixelGraphics};
 use crate::typeset::reading::engine::RowLink;
 use std::ops::Range;
@@ -835,7 +836,7 @@ fn the_colour_under_a_sixel_is_the_one_the_cells_show() {
         shown(&Capabilities::sixel(40), page, None),
         Some([10, 20, 30])
     );
-    let entry = match Color::xterm(rgb_to_256(10, 20, 30)) {
+    let entry = match Color::xterm(sgr::nearest_256([10, 20, 30])) {
         Color::Rgb(r, g, b) => [r, g, b],
         Color::Palette(_) => unreachable!(),
     };
@@ -1645,4 +1646,73 @@ fn an_image_in_text_followed_by_text_keeps_the_text_s_colours_in_blocks() {
     assert!(colours.contains("38;2;1;2;3"), "{out}");
     assert!(colours.contains("48;2;4;5;6"), "{out}");
     assert!(colours.contains('1'), "bold is set again: {out}");
+}
+
+/// The SGR colour code of text, for every kind of colour.
+#[test]
+fn pin_text_colour_codes() {
+    let code = color_code;
+    for tc in [false, true] {
+        assert_eq!(code(Color::Palette(0), 30, tc), "30");
+        assert_eq!(code(Color::Palette(7), 30, tc), "37");
+        assert_eq!(code(Color::Palette(7), 40, tc), "47");
+        assert_eq!(code(Color::Palette(8), 30, tc), "90");
+        assert_eq!(code(Color::Palette(15), 40, tc), "107");
+        assert_eq!(code(Color::Palette(16), 30, tc), "38;5;16");
+        assert_eq!(code(Color::Palette(255), 40, tc), "48;5;255");
+    }
+    assert_eq!(code(Color::Rgb(1, 2, 3), 30, true), "38;2;1;2;3");
+    assert_eq!(code(Color::Rgb(1, 2, 3), 40, true), "48;2;1;2;3");
+    assert_eq!(code(Color::Rgb(1, 2, 3), 30, false), "38;5;16");
+    assert_eq!(code(Color::Rgb(255, 128, 0), 40, false), "48;5;208");
+    // Text has no default colour to write: none set, none written.
+    let caps = Capabilities::ansi(80);
+    assert!(sgr_codes(&Style::default(), &caps).is_empty());
+}
+
+/// The nearest 256-colour index of a colour is the same in text and in a
+/// block picture; the last three rows are where the two once differed.
+#[test]
+fn pin_the_nearest_256_index_of_both_rules() {
+    use crate::present::blocks::{Ink, Sample, Set, encode::palette256};
+    // (colour, index)
+    let table: [([u8; 3], u8); 31] = [
+        ([0, 0, 0], 16),
+        ([0, 0, 255], 21),
+        ([0, 255, 0], 46),
+        ([0, 255, 255], 51),
+        ([255, 0, 0], 196),
+        ([255, 0, 255], 201),
+        ([255, 255, 0], 226),
+        ([255, 255, 255], 231),
+        ([8, 8, 8], 232),
+        ([20, 20, 20], 233),
+        ([48, 48, 48], 236),
+        ([95, 95, 95], 59),
+        ([100, 100, 100], 241),
+        ([128, 128, 128], 244),
+        ([150, 150, 150], 246),
+        ([200, 200, 200], 251),
+        ([238, 238, 238], 255),
+        ([246, 246, 246], 255),
+        ([250, 250, 250], 231),
+        ([43, 48, 59], 236),
+        ([200, 0, 0], 160),
+        ([120, 130, 140], 244),
+        ([255, 128, 0], 208),
+        ([10, 20, 30], 233),
+        ([90, 90, 100], 59),
+        ([180, 140, 100], 137),
+        ([30, 60, 90], 237),
+        ([135, 135, 175], 103),
+        ([47, 47, 47], 236),
+        ([0, 0, 40], 233),
+        ([0, 15, 55], 234),
+    ];
+    for (c, index) in table {
+        assert_eq!(sgr::nearest_256(c), index, "text, {c:?}");
+        let px: Vec<u8> = (0..8 * 16).flat_map(|_| c).collect();
+        let cell = palette256(&Sample::new(1, 1, &px), Set::ALL).cells[0];
+        assert_eq!(cell.fg, Ink::Index(index), "blocks, {c:?}");
+    }
 }

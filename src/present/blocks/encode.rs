@@ -1,10 +1,11 @@
 //! The truecolour encoder: per cell, the character and the two colours nearest its pixels, and the same cells with their colours mapped to the 256 palette.
 
-use super::colour::{Ink, Palette16, Rgb, clamp8, dist2, index256};
+use super::colour::{Ink, Palette16, Rgb, clamp8};
 use super::quant::{self, Mix};
 use super::symbols::{Mask, N, Set, Symbol, candidates};
 use super::tone;
 use super::{Cell, Grid, H, Sample, W};
+use crate::present::sgr;
 
 /// A pixel as three floats, sRGB.
 type Px = [f32; 3];
@@ -13,20 +14,26 @@ type Px = [f32; 3];
 /// pixels under and outside its mask are the two colours, and the character
 /// with the least squared error wins.
 pub fn truecolour(sample: &Sample, set: Set) -> Grid {
-    means(sample, set, &[])
+    means(sample, set, true_colour)
 }
 
-/// The truecolour cells with each colour mapped to the nearest of the 256
-/// palette's colours from 16 on.
+/// The truecolour cells with each colour mapped to the 256 palette's
+/// colour nearest it, by the rule text uses ([`sgr::nearest_256`]).
 pub fn palette256(sample: &Sample, set: Set) -> Grid {
-    let palette: Vec<(Ink, Px)> = (16..=255u8)
-        .map(|i| (Ink::Index(i), to_px(index256(i))))
-        .collect();
-    means(sample, set, &palette)
+    means(sample, set, |v| Ink::Index(sgr::nearest_256(rgb_of(v))))
 }
 
-/// The cells of `sample`; an empty `palette` keeps the true colours.
-fn means(sample: &Sample, set: Set, palette: &[(Ink, Px)]) -> Grid {
+/// The colour of a mean, rounded to bytes.
+fn rgb_of(v: Px) -> Rgb {
+    [clamp8(v[0]), clamp8(v[1]), clamp8(v[2])]
+}
+
+fn true_colour(v: Px) -> Ink {
+    Ink::Rgb(rgb_of(v))
+}
+
+/// The cells of `sample`, each colour written as `ink` says.
+fn means(sample: &Sample, set: Set, ink: impl Fn(Px) -> Ink) -> Grid {
     let symbols = candidates(set);
     let mut cells = Vec::with_capacity(sample.cols * sample.rows);
     for row in 0..sample.rows {
@@ -35,8 +42,8 @@ fn means(sample: &Sample, set: Set, palette: &[(Ink, Px)]) -> Grid {
             let (ch, fg, bg) = best_split(&px, total, total_sq, &symbols);
             cells.push(Cell {
                 ch,
-                fg: pick(palette, fg),
-                bg: pick(palette, bg),
+                fg: ink(fg),
+                bg: ink(bg),
             });
         }
     }
@@ -121,22 +128,6 @@ fn norm2(v: Px) -> f32 {
 fn scale(v: Px, n: usize) -> Px {
     let n = n as f32;
     [v[0] / n, v[1] / n, v[2] / n]
-}
-
-/// The palette's colour nearest `v`, or the true colour when there is no
-/// palette.
-fn pick(palette: &[(Ink, Px)], v: Px) -> Ink {
-    if palette.is_empty() {
-        return Ink::Rgb([clamp8(v[0]), clamp8(v[1]), clamp8(v[2])]);
-    }
-    let mut best = (f32::INFINITY, Ink::Default);
-    for &(ink, p) in palette {
-        let d = dist2(v, p);
-        if d < best.0 {
-            best = (d, ink);
-        }
-    }
-    best.1
 }
 
 /// The 16-colour cells: the picture toned for the palette (its light end
