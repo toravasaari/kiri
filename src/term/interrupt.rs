@@ -67,11 +67,6 @@ impl Interrupt {
         Some(interrupt)
     }
 
-    /// The flag that a signal sets, for the work it is to stop.
-    pub fn flag(&self) -> Arc<AtomicBool> {
-        Arc::clone(&self.stop)
-    }
-
     /// The signal that came, if one did, while the signals stay caught:
     /// for a caller that catches them itself too, such as the pager's
     /// screen, which then ends kiri once it has restored the terminal.

@@ -303,6 +303,7 @@ impl<W: Write> Screen<W> {
 
     /// Restores the terminal, and then ends kiri with the signal that
     /// asked it to end, if one came.
+    #[cfg(test)]
     pub fn close(self) {
         self.close_then(|| {});
     }
