@@ -23,7 +23,7 @@ use crate::present::kitty::query;
 use crate::present::tmux::Pane;
 use crate::typeset::caps::{
     BlockGraphics, Capabilities, Carrier, Depth, Effort, ForcedGraphics, Graphics, KittyGraphics,
-    Playback, Set, Showing, SixelGraphics,
+    Playback, Showing, SixelGraphics,
 };
 use crate::typeset::facts::{self, Fact};
 
@@ -283,6 +283,9 @@ pub(crate) fn detect(
             }
         }
     };
+    let named = (asks_probe && pane.is_none() && !in_tmux)
+        .then(|| named_if_unnamed(probe.as_ref(), env))
+        .flatten();
     let wanted = Wanted {
         passthrough,
         forced: match mode {
@@ -292,22 +295,20 @@ pub(crate) fn detect(
         },
         effort: image_compression(env).map_or(Effort::DEFAULT, Effort::new),
         colours,
+        fallback: mode == Mode::Auto,
+        named: named.clone(),
     };
-    let named = (asks_probe && pane.is_none() && !in_tmux)
-        .then(|| named_if_unnamed(probe.as_ref(), env))
-        .flatten();
+    // Colour is off before the profile, which makes pictures of blocks only
+    // where the cells can take colours: `NO_COLOR` turns it off in every
+    // mode, including the forced ones.
+    let caps = Capabilities {
+        color: caps.color && !no_color(env),
+        ..caps
+    };
     let (mut caps, sending) = profile(caps, probe.as_ref(), pane.as_ref(), &wanted);
     // `width` is the layout's; the window keeps its own columns, which
     // differ from it only when the command line gives another width.
     caps.window_width = window.map_or(width, |window| window.columns);
-    if no_color(env) {
-        caps.color = false;
-        // Blocks draw no pictures without colour, and nobody plays where
-        // none is drawn.
-        if !caps.draws_images() {
-            caps.playback = Playback::None;
-        }
-    }
     Detection {
         caps,
         sending,
@@ -347,7 +348,7 @@ fn named_if_unnamed(probe: Option<&answers::Probe>, env: &Environment) -> Option
 
 /// What the profile takes besides what the terminal answered and what
 /// carries it: the settings of the run.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub(crate) struct Wanted {
     /// Whether tmux was asked about links, with `Detect`, or told to be
     /// there, with `Tmux`.
@@ -360,6 +361,12 @@ pub(crate) struct Wanted {
     /// The colour depth the user chose, which wins over what the terminal
     /// and tmux say; `None` leaves it to them.
     pub colours: Option<Depth>,
+    /// Whether pictures fall back to block characters where nothing draws
+    /// them: in auto mode, not in the modes that name their graphics or
+    /// ask for none.
+    pub fallback: bool,
+    /// The terminal's name from the environment, where its answers gave none.
+    pub named: Option<String>,
 }
 
 /// The profile of a run: what the terminal answered in `probe` and what
@@ -378,6 +385,15 @@ pub(crate) fn profile(
 ) -> (Capabilities, Sending) {
     let name = probe.and_then(|probe| probe.carrier.clone());
     let carrier = pane.map_or_else(Carrier::none, |pane| tmux_carrier(pane, name));
+    // The terminal's name for the facts of blocks: behind tmux the pane's
+    // client, whose own answer is tmux's; else the probe's, else the
+    // environment's.
+    let terminal = match pane {
+        Some(pane) => pane.client.clone(),
+        None => probe
+            .and_then(|probe| probe.terminal.clone())
+            .or_else(|| wanted.named.clone()),
+    };
     let mut caps = match (probe, pane) {
         (Some(probe), None) => with_probe(caps, probe, &carrier),
         (Some(probe), Some(pane)) => behind_carrier(caps, probe, pane, &carrier),
@@ -396,7 +412,7 @@ pub(crate) fn profile(
     }
     // Blocks are made in the depth the terminal has, which is known now.
     if wanted.forced == Some(ForcedGraphics::Blocks) {
-        caps = forced_blocks(caps, probe, pane, &carrier);
+        caps = with_blocks(caps, terminal.clone(), &carrier);
     }
     // The carrier is the one source of what passes: tmux passes no text
     // sizing, and where none is between, every fact is passed.
@@ -407,12 +423,22 @@ pub(crate) fn profile(
     if pane.is_some() && wanted.passthrough == Passthrough::Detect {
         caps.hyperlinks = carrier.passes_links == Some(true);
     }
-    caps.carrier = carrier;
+    caps.carrier = carrier.clone();
     // Sixel placed at the pane's cells through tmux is not scrolled by the
     // terminal: tmux redraws a pane beside another instead of scrolling it,
     // and the pictures would go.
     if caps.sixel_through_carrier() {
         caps.scroll = false;
+    }
+    // Where nothing draws images, pictures are made of block characters, if
+    // the output can show them. Sixel that waits for the size of a cell
+    // draws once it is known, so it stays.
+    if wanted.fallback
+        && !caps.draws_images()
+        && !caps.sixel_waits_for_cells()
+        && caps.fits_blocks()
+    {
+        caps = with_blocks(caps, terminal, &carrier);
     }
     // Nobody plays an animation where no image is drawn, whatever
     // `playback` said of the graphics above.
@@ -458,24 +484,16 @@ fn forced_sixel(
     caps
 }
 
-/// `caps` with blocks as the graphics, whatever the terminal answered, in the
-/// depth `caps` have and with every group of characters: the name is the
-/// probe's, or tmux's pane's client behind tmux, whose own answer is tmux's.
-fn forced_blocks(
+/// `caps` with blocks as the graphics, in the depth `caps` have and with the
+/// groups of characters that the table of facts (`typeset::facts`) says the
+/// terminal that names itself `terminal` draws well; a terminal the table
+/// does not name gets the safe set, with `--mode blocks` too.
+fn with_blocks(
     mut caps: Capabilities,
-    probe: Option<&answers::Probe>,
-    pane: Option<&Pane>,
+    terminal: Option<String>,
     carrier: &Carrier,
 ) -> Capabilities {
-    let terminal = match pane {
-        Some(pane) => pane.client.clone(),
-        None => probe.and_then(|probe| probe.terminal.clone()),
-    };
-    caps.graphics = Graphics::Blocks(BlockGraphics {
-        set: Set::ALL,
-        colours: caps.colours,
-        terminal: terminal.clone(),
-    });
+    caps.graphics = Graphics::Blocks(BlockGraphics::for_terminal(caps.colours, terminal.clone()));
     caps.playback = playback(&caps.graphics, terminal.as_deref(), carrier);
     caps.scroll = scrolls(terminal.as_deref(), &caps.graphics);
     caps
@@ -513,6 +531,7 @@ fn with_environment(mut caps: Capabilities, env: &Environment) -> Capabilities {
         term_depth(env.term.as_deref().and_then(OsStr::to_str))
     };
     caps.hyperlinks = hyperlinks_by_environment(env);
+    caps.console = env.term.as_deref() == Some(OsStr::new("linux"));
     caps
 }
 

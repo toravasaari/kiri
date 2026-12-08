@@ -7,7 +7,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::session::settings::{Follow, ImageMode, InitialLoad, Paging};
-use crate::typeset::caps::{Capabilities, Graphics, Playback};
+use crate::typeset::caps::{BlockGraphics, Capabilities, Graphics, Playback};
 use crate::typeset::diagnostic::{Code, Diagnostic};
 use crate::typeset::input::Input;
 use crate::typeset::reading::engine::Reading;
@@ -57,13 +57,23 @@ pub fn printing_still(mut caps: Capabilities) -> Capabilities {
 
 /// `caps` for a run that prints the files and never pages them: sixel that
 /// would be placed through a carrier ([`Capabilities::sixel_through_carrier`])
-/// is not drawn, as printed rows have no frame and no place to put it in,
-/// and the pictures show their alt text. Made before anything reads the
-/// capabilities, so reading mode, which draws its text as pictures, is off
-/// too.
+/// is not drawn, as printed rows have no frame and no place to put it in.
+/// The pictures are made of block characters instead, which are written
+/// with the rows, where the output can show them
+/// ([`Capabilities::fits_blocks`]), and show their alt text where not. Made
+/// before anything reads the capabilities, so reading mode, which draws its
+/// text as pictures, is off too.
 pub fn for_printing(mut caps: Capabilities) -> Capabilities {
-    if caps.sixel_through_carrier() {
-        caps.graphics = Graphics::None;
+    if let Graphics::Sixel(sixel) = &caps.graphics
+        && caps.sixel_through_carrier()
+    {
+        caps.graphics = match caps.fits_blocks() {
+            true => Graphics::Blocks(BlockGraphics::for_terminal(
+                caps.colours,
+                sixel.terminal.clone(),
+            )),
+            false => Graphics::None,
+        };
         caps.playback = Playback::None;
     }
     caps

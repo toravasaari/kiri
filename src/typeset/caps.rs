@@ -208,6 +208,18 @@ impl Graphics {
     }
 }
 
+impl BlockGraphics {
+    /// Blocks in `colours` for the terminal that names itself `terminal`,
+    /// with the groups of characters the table of facts says it draws well.
+    pub fn for_terminal(colours: Depth, terminal: Option<String>) -> Self {
+        Self {
+            set: crate::typeset::facts::block_set(terminal.as_deref()),
+            colours,
+            terminal,
+        }
+    }
+}
+
 /// The groups of block characters, combined in a [`Set`]. They live here
 /// because the capabilities say which a terminal draws; the characters
 /// themselves are in `present::blocks`.
@@ -344,6 +356,9 @@ pub struct Capabilities {
     /// writing every row that moved. Set for the terminals that were
     /// measured to do it right, by name; see `term::detect`.
     pub scroll: bool,
+    /// Whether `TERM` is `linux`, the console of the Linux kernel, whose
+    /// font has few of the block characters.
+    pub console: bool,
 }
 
 /// Where a pane's first cell is on the screen of the client that shows it,
@@ -496,7 +511,25 @@ impl Capabilities {
             palette: [None; 16],
             carrier: Carrier::none(),
             scroll: false,
+            console: false,
         }
+    }
+
+    /// Whether pictures may be made of block characters where nothing else
+    /// draws them: the output takes styles and colours, and is not the
+    /// Linux console. The one condition of that, for the profile and for
+    /// print mode.
+    pub fn fits_blocks(&self) -> bool {
+        self.styling && self.color && !self.console
+    }
+
+    /// Whether the graphics are sixel that would draw as soon as the size of
+    /// a cell is known: nothing is wrong with the terminal, so no other
+    /// graphics stand in for it.
+    pub fn sixel_waits_for_cells(&self) -> bool {
+        matches!(&self.graphics, Graphics::Sixel(_))
+            && self.draws_sixel()
+            && self.cell_pixels.is_none()
     }
 
     /// Whether images are drawn rather than shown as alt text.

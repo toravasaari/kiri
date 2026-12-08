@@ -1,6 +1,6 @@
 use super::*;
 use crate::term::testing::{XTERM_407_LIMITS, ghostty_1_1_3, size, with_kitty};
-use crate::typeset::caps::MAX_CELLS;
+use crate::typeset::caps::{MAX_CELLS, Set};
 use crate::typeset::color::Color;
 
 /// A tmux runner for tests where tmux must not run.
@@ -68,9 +68,10 @@ fn detect_with_tmux(
 }
 
 #[test]
-fn sixel_behind_tmux_is_named_but_draws_nothing() {
+fn sixel_behind_tmux_with_no_place_is_not_drawn_and_blocks_stand_in() {
     // Both tmux's answer and the terminal outside's list sixel, and the
-    // cells are known from the window of the terminal outside.
+    // cells are known from the window of the terminal outside. The pane's
+    // place is not known: sixel is not drawn, and blocks are.
     let answers =
         "\x1b[1;1R\x1b[1;1R\x1b[1;1R\x1bP>|tmux 3.8\x1b\\\x1b[?1;2;4c\x1b[?62;4c\x1b[6;20;10t";
     let (_, _, found) = detect_with_tmux(
@@ -81,11 +82,12 @@ fn sixel_behind_tmux_is_named_but_draws_nothing() {
         (answers, "foot|on"),
     );
     let caps = &found.caps;
-    assert_eq!(caps.graphics.name(), "sixel");
+    assert_eq!(caps.graphics.name(), "blocks");
     assert!(caps.cell_pixels.is_some());
     assert!(caps.carrier.wraps_graphics);
-    assert!(!caps.draws_images());
+    assert!(caps.draws_images());
     assert!(!caps.draws_sixel());
+    assert!(!caps.sixel_through_carrier());
 }
 
 #[test]
@@ -281,13 +283,15 @@ fn inside_tmux_passthrough_off_is_turned_on() {
 }
 
 #[test]
-fn an_old_kitty_behind_tmux_gets_no_placeholders() {
+fn an_old_kitty_behind_tmux_gets_no_placeholders_and_blocks_instead() {
     let answers = (BEHIND_TMUX, "kitty(0.27.0)|on");
     let (_, _, found) =
         detect_with_tmux(Mode::Auto, &in_tmux(), Passthrough::Detect, true, answers);
-    assert_eq!(found.caps.graphics.name(), "kitty");
-    assert_eq!(found.caps.max_image_cells(), 0);
-    assert!(!found.caps.draws_images());
+    // No placeholders: kitty's images are not drawn (`kitty(0)`), and block
+    // characters, which any terminal shows, are.
+    assert_eq!(found.caps.graphics.name(), "blocks");
+    assert!(found.caps.draws_images() && !found.caps.draws_fine_images());
+    assert_eq!(found.caps.carrier.name.as_deref(), Some("tmux 3.8"));
 }
 
 #[test]
@@ -303,7 +307,7 @@ fn ghostty_behind_tmux_draws_images() {
 }
 
 #[test]
-fn behind_tmux_without_an_answer_from_kitty_no_images_are_drawn() {
+fn behind_tmux_without_an_answer_from_kitty_no_image_is_drawn_but_blocks() {
     // Passthrough stayed off: kitty never saw the graphics query.
     let answers = (
         "\x1b[1;1R\x1bP>|tmux 3.8\x1b\\\x1b[?1;2;4c",
@@ -311,8 +315,13 @@ fn behind_tmux_without_an_answer_from_kitty_no_images_are_drawn() {
     );
     let (_, _, found) =
         detect_with_tmux(Mode::Auto, &in_tmux(), Passthrough::Detect, true, answers);
-    assert_eq!(found.caps.graphics, Graphics::None);
-    assert!(!found.caps.draws_images());
+    // Kitty's graphics are not drawn; blocks, in the set of the name tmux
+    // gave for the terminal outside, are.
+    let Graphics::Blocks(blocks) = &found.caps.graphics else {
+        panic!("block graphics: {:?}", found.caps.graphics);
+    };
+    assert_eq!(blocks.set, Set::ALL);
+    assert!(found.caps.draws_images() && !found.caps.draws_fine_images());
     assert!(found.caps.carrier.wraps_graphics);
 }
 
@@ -720,9 +729,16 @@ fn a_terminal_that_does_not_answer_leaves_the_cell_size_unknown() {
     assert_eq!(found.cell_size(), CellSize::Unknown);
     assert_eq!(found.terminal(), None);
     assert_eq!(found.answers, None);
+    // A terminal that said nothing draws pictures in blocks of the safe set,
+    // and nothing else is known of it.
+    let blocks = Graphics::Blocks(BlockGraphics::for_terminal(Depth::C256, None));
     assert_eq!(
         found.caps,
-        with_window(Capabilities::ansi(80), Some(window))
+        Capabilities {
+            graphics: blocks,
+            playback: Playback::Redraw,
+            ..with_window(Capabilities::ansi(80), Some(window))
+        }
     );
 }
 
@@ -1151,8 +1167,10 @@ fn graphics_without_placeholders_is_sixel_where_the_terminal_has_it() {
 
 #[test]
 fn the_profile_says_nobody_plays_where_no_image_is_drawn() {
-    // kitty's graphics without placeholders: no image is drawn, and the
-    // terminal names nothing, so it would play its own animations if one were.
+    // kitty's graphics without placeholders: blocks are drawn instead, and
+    // kiri redraws their frames. Where the output takes no colour, none is
+    // drawn, and the terminal names nothing, so it would play its own
+    // animations if one were.
     let answers = "\x1b[5;1R\x1b[5;1R\x1b[5;1R\x1b_Gi=31;OK\x1b\\\x1b[?62;c";
     let probe = answers::interpret(answers.as_bytes());
     let wanted = Wanted {
@@ -1160,8 +1178,17 @@ fn the_profile_says_nobody_plays_where_no_image_is_drawn() {
         forced: None,
         colours: None,
         effort: Effort::DEFAULT,
+        fallback: true,
+        named: None,
     };
     let (caps, _) = profile(Capabilities::ansi(80), Some(&probe), None, &wanted);
+    assert!(caps.draws_images());
+    assert_eq!(caps.playback, Playback::Redraw);
+    let without_colour = Capabilities {
+        color: false,
+        ..Capabilities::ansi(80)
+    };
+    let (caps, _) = profile(without_colour, Some(&probe), None, &wanted);
     assert!(!caps.draws_images());
     assert_eq!(caps.playback, Playback::None);
 }
@@ -1176,8 +1203,15 @@ fn doctor_says_the_first_frame_only_where_no_image_is_drawn() {
         forced: None,
         colours: None,
         effort: Effort::DEFAULT,
+        fallback: true,
+        named: None,
     };
-    let (caps, sending) = profile(Capabilities::ansi(80), Some(&probe), None, &wanted);
+    // Without colour no block is drawn either: `NO_COLOR`.
+    let without_colour = Capabilities {
+        color: false,
+        ..Capabilities::ansi(80)
+    };
+    let (caps, sending) = profile(without_colour, Some(&probe), None, &wanted);
     let detection = Detection {
         caps,
         sending,
@@ -1188,18 +1222,7 @@ fn doctor_says_the_first_frame_only_where_no_image_is_drawn() {
         named: None,
     };
     let env = Environment::default();
-    let options = crate::config::Options::default();
-    let choices = crate::config::choose(&options, &env, &Default::default());
-    let facts = crate::doctor::Facts {
-        env: &env,
-        detection: &detection,
-        choices: &choices,
-        theme: &crate::typeset::theme::Theme::default(),
-        config_error: None,
-        theme_error: None,
-        output: crate::doctor::Output::Markdown,
-    };
-    let report = crate::doctor::report(&facts);
+    let report = doctor_report(&detection, &env);
     assert!(
         report.contains("| Plays animations | the first frame only |"),
         "{report}"
@@ -1437,7 +1460,7 @@ fn xterm_scrolls_as_text_but_not_while_it_draws_sixel() {
     }
     let text = crate::term::testing::XTERM_407.replace("?63;4;22c", "?63;22c");
     let caps = detected(Mode::Auto, &text, XTERM_WINDOW);
-    assert_eq!(caps.graphics.name(), "none");
+    assert_eq!(caps.graphics.name(), "blocks");
     assert!(caps.scroll);
 }
 
@@ -1703,15 +1726,15 @@ kitty: kitty cells=297 plays=terminal sizing=true links=true underlines=true scr
 ghostty: kitty cells=297 plays=redraw sizing=false links=true underlines=true scroll=true carrier=None/false/None run=false effort=Effort(2)\n\
 tmux kitty: kitty cells=297 plays=terminal sizing=false links=false underlines=false scroll=false carrier=Some(\"tmux 3.8\")/true/None run=true effort=Effort(2)\n\
 tmux ghostty: kitty cells=297 plays=redraw sizing=false links=false underlines=false scroll=true carrier=Some(\"tmux 3.8\")/true/None run=true effort=Effort(2)\n\
-tmux kitty 0.27: kitty cells=0 plays=none sizing=false links=false underlines=false scroll=false carrier=Some(\"tmux 3.8\")/true/None run=true effort=Effort(2)\n\
+tmux kitty 0.27: blocks cells=65535 plays=none sizing=false links=false underlines=false scroll=false carrier=Some(\"tmux 3.8\")/true/None run=true effort=Effort(2)\n\
 tmux no client: kitty cells=297 plays=terminal sizing=false links=false underlines=false scroll=false carrier=Some(\"tmux 3.8\")/true/None run=true effort=Effort(2)\n\
-tmux foot sixel: sixel cells=0 plays=none sizing=false links=false underlines=false scroll=false carrier=Some(\"tmux 3.8\")/true/None run=true effort=Effort(2)\n\
-tmux passthrough none: kitty cells=0 plays=none sizing=false links=true underlines=true scroll=false carrier=None/false/None run=false effort=Effort(2)\n\
+tmux foot sixel: blocks cells=65535 plays=none sizing=false links=false underlines=false scroll=false carrier=Some(\"tmux 3.8\")/true/None run=true effort=Effort(2)\n\
+tmux passthrough none: blocks cells=65535 plays=redraw sizing=false links=true underlines=true scroll=false carrier=None/false/None run=false effort=Effort(2)\n\
 passthrough tmux: kitty cells=297 plays=terminal sizing=false links=false underlines=false scroll=false carrier=Some(\"tmux 3.8\")/true/None run=true effort=Effort(2)\n\
 mode kitty in tmux: kitty cells=297 plays=terminal sizing=false links=false underlines=false scroll=false carrier=None/true/None run=true effort=Effort(2)\n\
 mode kitty passthrough tmux: kitty cells=297 plays=terminal sizing=false links=false underlines=false scroll=false carrier=None/true/None run=true effort=Effort(2)\n\
 mode sixel in tmux: sixel cells=0 plays=none sizing=false links=false underlines=false scroll=false carrier=Some(\"tmux 3.8\")/true/None run=true effort=Effort(2)\n\
-tmux no answers: none cells=0 plays=none sizing=false links=false underlines=false scroll=false carrier=None/true/None run=true effort=Effort(2)\n\
+tmux no answers: blocks cells=65535 plays=none sizing=false links=false underlines=false scroll=false carrier=None/true/None run=true effort=Effort(2)\n\
 mode sixel no answers: sixel cells=0 plays=none sizing=false links=false underlines=false scroll=false carrier=None/false/None run=false effort=Effort(2)\n\
 compression 4: kitty cells=297 plays=terminal sizing=true links=true underlines=true scroll=false carrier=None/false/None run=false effort=Effort(4)\n\
         ";
@@ -1903,6 +1926,8 @@ fn behind_tmux_with_sixel_at_the_pane_s_place_the_terminal_does_not_scroll() {
         forced: None,
         colours: None,
         effort: Effort::DEFAULT,
+        fallback: true,
+        named: None,
     };
     let caps = Capabilities {
         cell_pixels: Some((10, 20)),
@@ -1967,6 +1992,8 @@ fn profiled(answers: &str) -> Capabilities {
         forced: None,
         colours: None,
         effort: Effort::DEFAULT,
+        fallback: true,
+        named: None,
     };
     profile(Capabilities::ansi(80), Some(&probe), None, &wanted).0
 }
@@ -2007,7 +2034,7 @@ fn zellij_under_xterm_gets_sixel() {
 }
 
 #[test]
-fn zellij_under_gnome_terminal_gets_alt_text() {
+fn zellij_under_gnome_terminal_gets_blocks_of_the_safe_set() {
     // As measured (the placing spike, third round, GNOME Terminal in
     // zellij): both graphics queries are rejected, the first with the same
     // message as under xterm, and the device attributes list no sixel,
@@ -2017,8 +2044,14 @@ fn zellij_under_gnome_terminal_gets_alt_text() {
     let answers =
         crate::term::testing::placeholders::ZELLIJ_IN_XTERM.replace("[?62;4;52c", "[?62;52c");
     let caps = profiled(&answers);
-    assert_eq!(caps.graphics, Graphics::None);
-    assert!(!caps.draws_images());
+    // Nothing of kitty's or sixel's is drawn; blocks are, in the safe set, as
+    // zellij's name is not one the table of facts lists.
+    let Graphics::Blocks(blocks) = &caps.graphics else {
+        panic!("block graphics: {:?}", caps.graphics);
+    };
+    assert_eq!(blocks.set, groups(&["half blocks", "quadrants"]));
+    assert_eq!(blocks.terminal.as_deref(), Some("Zellij(4601)"));
+    assert!(caps.draws_images());
     assert!(!caps.places_images());
 }
 
@@ -2110,12 +2143,22 @@ fn kitty_behind_tmux_keeps_its_placeholders_and_a_rejection_does_not_place_behin
 }
 
 #[test]
-fn graphics_answered_ok_with_the_probe_silent_stays_alt_text() {
+fn graphics_answered_ok_with_the_probe_silent_draws_blocks() {
+    // WezTerm answers kitty's query and no placeholder query: kitty(0) drew
+    // nothing, so this was alt text until blocks stood in for it, with the
+    // sextants WezTerm draws and not the wedges it does not.
     let answers = "\x1b_Gi=31;OK\x1b\\\x1bP>|WezTerm 2024\x1b\\\x1b[?62;c";
     let caps = profiled(answers);
-    assert_eq!(caps.graphics.name(), "kitty");
-    assert!(!caps.draws_images());
+    assert_eq!(caps.graphics.name(), "blocks");
+    assert!(caps.draws_images());
     assert!(!caps.places_images());
+    let Graphics::Blocks(blocks) = &caps.graphics else {
+        panic!("block graphics");
+    };
+    assert_eq!(
+        blocks.set,
+        groups(&["half blocks", "quadrants", "eighths", "sextants"])
+    );
 }
 
 #[test]
@@ -2405,4 +2448,272 @@ fn doctor_says_alacritty() {
         report.contains("| Terminal | `Alacritty`, from the environment, `TERM=alacritty` |"),
         "{report}"
     );
+}
+
+/// What GNOME Terminal (VTE 8400) answers to the probe, as step 0 measured
+/// it: it ignores the text sizing tests and the graphics query, names itself
+/// and lists no sixel. Its answer to the cell size query is none.
+const GNOME_TERMINAL: &str = "\x1b[5;1R\x1b[5;1R\x1b[5;1R\
+     \x1bP>|VTE(8400)\x1b\\\x1b[?61;1;21;22;28c";
+
+/// What Konsole 25.12.3 answers: kitty's graphics query without
+/// placeholders, its name, and sixel in the device attributes.
+const KONSOLE: &str = "\x1b_Gi=31;OK\x1b\\\x1b[5;1R\x1b[5;1R\x1b[5;1R\
+     \x1bP>|Konsole 25.12.3\x1b\\\x1b[?62;1;4c";
+
+/// What WezTerm 20240203 answers: the same shape, with its own name and
+/// attributes.
+const WEZTERM: &str = "\x1b_Gi=31;OK\x1b\\\x1b[5;1R\x1b[5;1R\x1b[5;1R\
+     \x1bP>|WezTerm 20240203-110809-5046fc22\x1b\\\x1b[?65;4;6;18;22c";
+
+/// WezTerm's answers with the device attributes of a terminal that lists no
+/// sixel, as the pinned case of the profile has had them: kitty's graphics
+/// answered, no placeholders and nothing else to draw with.
+const WEZTERM_NO_SIXEL: &str = "\x1b_Gi=31;OK\x1b\\\x1b[5;1R\x1b[5;1R\x1b[5;1R\
+     \x1bP>|WezTerm 20240203-110809-5046fc22\x1b\\\x1b[?62;c";
+
+/// An unnamed xterm-like terminal: it answers the device attributes only.
+const UNKNOWN: &str = "\x1b[5;1R\x1b[5;1R\x1b[5;1R\x1b[?62;22c";
+
+/// The environment of a terminal of `term` that says `COLORTERM=truecolor`.
+fn truecolor_env(term: &str) -> Environment {
+    env_with(|env| {
+        env.term = Some(term.into());
+        env.colorterm = Some("truecolor".into());
+    })
+}
+
+/// The block graphics detection chose in auto mode, or `None` for another
+/// graphics.
+fn auto_blocks(answers: &str, env: &Environment) -> Option<BlockGraphics> {
+    match auto_detected(answers, env).caps.graphics {
+        Graphics::Blocks(blocks) => Some(blocks),
+        _ => None,
+    }
+}
+
+/// The groups `names`, as a set.
+fn groups(names: &[&str]) -> Set {
+    let all = crate::typeset::caps::Group::ALL;
+    let chosen: Vec<_> = all
+        .into_iter()
+        .filter(|g| names.contains(&g.name()))
+        .collect();
+    Set::of(&chosen)
+}
+
+#[test]
+fn gnome_terminal_draws_pictures_in_blocks_of_every_group() {
+    let env = truecolor_env("xterm-256color");
+    let found = auto_detected(GNOME_TERMINAL, &env);
+    let Graphics::Blocks(blocks) = &found.caps.graphics else {
+        panic!("block graphics: {:?}", found.caps.graphics);
+    };
+    assert_eq!(blocks.set, Set::ALL);
+    assert_eq!(blocks.colours, Depth::True);
+    assert_eq!(blocks.terminal.as_deref(), Some("VTE(8400)"));
+    assert!(found.caps.draws_images() && !found.caps.draws_fine_images());
+    assert_eq!(found.caps.playback, Playback::Redraw);
+}
+
+#[test]
+fn konsole_and_wezterm_keep_sixel_and_blocks_get_their_sets_when_forced() {
+    let env = truecolor_env("xterm-256color");
+    for (answers, name) in [(KONSOLE, "Konsole"), (WEZTERM, "WezTerm")] {
+        // As before: their device attributes list sixel, which draws.
+        let found = auto_detected(answers, &env);
+        assert_eq!(found.caps.graphics.name(), "sixel", "{name}");
+    }
+    let forced = |answers: &str| match blocks_detected(answers, &env, None).caps.graphics {
+        Graphics::Blocks(blocks) => blocks.set,
+        other => panic!("block graphics: {other:?}"),
+    };
+    // Konsole draws no octants, WezTerm no wedges either.
+    assert_eq!(
+        forced(KONSOLE),
+        groups(&["half blocks", "quadrants", "eighths", "sextants", "wedges"])
+    );
+    assert_eq!(
+        forced(WEZTERM),
+        groups(&["half blocks", "quadrants", "eighths", "sextants"])
+    );
+}
+
+#[test]
+fn wezterm_that_answers_kitty_s_query_and_draws_nothing_gets_blocks_with_sextants() {
+    // The case `graphics_answered_ok_with_the_probe_silent_stays_alt_text`
+    // pinned: kitty(0), nothing drawn. Blocks draw it now.
+    let env = truecolor_env("xterm-256color");
+    let found = auto_detected(WEZTERM_NO_SIXEL, &env);
+    let Graphics::Blocks(blocks) = &found.caps.graphics else {
+        panic!("block graphics: {:?}", found.caps.graphics);
+    };
+    assert_eq!(
+        blocks.set,
+        groups(&["half blocks", "quadrants", "eighths", "sextants"])
+    );
+    assert!(found.caps.draws_images());
+}
+
+#[test]
+fn alacritty_draws_blocks_with_sextants_and_no_wedges() {
+    let env = truecolor_env("alacritty");
+    let blocks = auto_blocks(ALACRITTY, &env).expect("block graphics");
+    assert_eq!(
+        blocks.set,
+        groups(&["half blocks", "quadrants", "eighths", "sextants"])
+    );
+    assert_eq!(blocks.terminal.as_deref(), Some("Alacritty"));
+    assert_eq!(blocks.colours, Depth::True);
+}
+
+#[test]
+fn a_terminal_not_named_gets_blocks_of_half_blocks_and_quadrants() {
+    let env = Environment::default();
+    let safe = groups(&["half blocks", "quadrants"]);
+    for answers in [UNKNOWN, "\x1bP>|XTerm(411)\x1b\\\x1b[?64;1;2;6c"] {
+        let blocks = auto_blocks(answers, &env).expect("block graphics");
+        assert_eq!(blocks.set, safe, "{answers:?}");
+        assert_eq!(blocks.colours, Depth::C256, "no word of 24-bit colour");
+    }
+    // One that did not answer at all, though it is a terminal.
+    let ask = |_, _| None;
+    let found = detect(
+        Mode::Auto,
+        None,
+        &env,
+        Passthrough::Detect,
+        Some(XTERM_WINDOW),
+        true,
+        ask,
+        NO_TMUX,
+        None,
+    );
+    let Graphics::Blocks(blocks) = &found.caps.graphics else {
+        panic!("block graphics: {:?}", found.caps.graphics);
+    };
+    assert_eq!(blocks.set, safe);
+}
+
+#[test]
+fn the_console_and_no_color_and_the_text_modes_draw_no_blocks() {
+    let env = truecolor_env("xterm-256color");
+    // Where blocks are chosen at all, the same answers give them ...
+    assert!(auto_blocks(GNOME_TERMINAL, &env).is_some());
+    // ... not on the Linux console,
+    let linux = env_with(|env| env.term = Some("linux".into()));
+    let found = auto_detected(GNOME_TERMINAL, &linux);
+    assert_eq!(found.caps.graphics, Graphics::None);
+    assert!(!found.caps.draws_images());
+    // not with NO_COLOR, which the cells' colours are the picture of,
+    let no_color = env_with(|env| {
+        env.term = Some("xterm-256color".into());
+        env.no_color = Some("1".into());
+    });
+    let found = auto_detected(GNOME_TERMINAL, &no_color);
+    assert_eq!(found.caps.graphics, Graphics::None);
+    assert_eq!(found.caps.playback, Playback::None);
+    // and not in the modes that ask for no pictures: plain text, and
+    // colours and attributes only.
+    for mode in [Mode::Plain, Mode::Ansi] {
+        let ask = |_, _| Some(GNOME_TERMINAL.as_bytes().to_vec());
+        let found = detect(
+            mode,
+            None,
+            &env,
+            Passthrough::Detect,
+            Some(XTERM_WINDOW),
+            true,
+            ask,
+            NO_TMUX,
+            None,
+        );
+        assert_eq!(found.caps.graphics, Graphics::None, "{mode:?}");
+    }
+    // The condition is one function of the capabilities.
+    assert!(auto_detected(GNOME_TERMINAL, &env).caps.fits_blocks());
+    assert!(!auto_detected(GNOME_TERMINAL, &linux).caps.fits_blocks());
+    assert!(!auto_detected(GNOME_TERMINAL, &no_color).caps.fits_blocks());
+}
+
+#[test]
+fn a_sixel_terminal_that_waits_for_its_cell_size_keeps_sixel() {
+    // Sixel that does not draw yet for want of a cell size is not a case of
+    // nothing to draw with: the pager learns the cells later.
+    use crate::term::testing::XTERM_407;
+    let env = Environment::default();
+    let ask = |_, _| Some(XTERM_407.as_bytes().to_vec());
+    let found = detect(
+        Mode::Auto,
+        None,
+        &env,
+        Passthrough::Detect,
+        None,
+        true,
+        ask,
+        &|_| None,
+        None,
+    );
+    assert_eq!(found.caps.graphics.name(), "sixel");
+    assert_eq!(found.caps.cell_pixels, None);
+}
+
+/// The answers of GNOME Terminal behind tmux 3.8: tmux's own and then the
+/// device attributes of the terminal outside, to the wrapped query.
+fn gnome_behind_tmux() -> String {
+    format!("{}\x1b[?61;1;21;22;28c", crate::term::testing::TMUX_3_8)
+}
+
+#[test]
+fn tmux_in_gnome_terminal_draws_blocks_with_the_set_of_the_client_s_name() {
+    let answers = gnome_behind_tmux();
+    let (_, _, found) = detect_with_tmux(
+        Mode::Auto,
+        &in_tmux(),
+        Passthrough::Detect,
+        true,
+        (&answers, "VTE(8400)|on"),
+    );
+    let Graphics::Blocks(blocks) = &found.caps.graphics else {
+        panic!("block graphics: {:?}", found.caps.graphics);
+    };
+    assert_eq!(blocks.set, Set::ALL);
+    assert_eq!(blocks.terminal.as_deref(), Some("VTE(8400)"));
+    assert!(found.caps.draws_images());
+    // tmux says nothing of the terminal outside: the safe set.
+    let (_, _, unnamed) = detect_with_tmux(
+        Mode::Auto,
+        &in_tmux(),
+        Passthrough::Detect,
+        true,
+        (&answers, "|on"),
+    );
+    let Graphics::Blocks(blocks) = &unnamed.caps.graphics else {
+        panic!("block graphics: {:?}", unnamed.caps.graphics);
+    };
+    assert_eq!(blocks.set, groups(&["half blocks", "quadrants"]));
+}
+
+#[test]
+fn blocks_behind_tmux_take_no_placed_path() {
+    use crate::session::plan::{Route, for_placed_sixel};
+    use crate::session::settings::{ImageMode, Paging};
+    let answers = gnome_behind_tmux();
+    let (_, _, found) = detect_with_tmux(
+        Mode::Auto,
+        &in_tmux(),
+        Passthrough::Detect,
+        true,
+        (&answers, "VTE(8400)|on|1|hyperlinks|VTE(8400)|4|20|on|top"),
+    );
+    let caps = &found.caps;
+    assert_eq!(caps.graphics.name(), "blocks");
+    assert!(caps.carrier.wraps_graphics);
+    assert!(!caps.sixel_through_carrier());
+    assert!(!caps.places_bands());
+    // Paging is left as it is: nothing is placed after a frame.
+    for paging in [Paging::Auto, Paging::Always, Paging::Never] {
+        let paged = for_placed_sixel(paging, Route::One, caps, ImageMode::Auto, true);
+        assert_eq!(paged, paging);
+    }
 }
