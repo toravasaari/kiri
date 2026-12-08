@@ -245,6 +245,7 @@ impl Recorded {
         passthrough: crate::config::Passthrough,
         window: WindowSize,
         terminal: bool,
+        colours: Option<crate::typeset::caps::Depth>,
     ) -> (Detection, bool) {
         let asked = std::cell::Cell::new(false);
         // The rounds come as one answer, which `detect` asks for once.
@@ -262,6 +263,7 @@ impl Recorded {
             terminal,
             ask,
             &run,
+            colours,
         );
         (found, asked.get())
     }
@@ -540,7 +542,8 @@ mod tests {
     fn detected(recorded: Recorded, window: WindowSize) -> (Capabilities, bool) {
         use crate::config::Passthrough;
         use crate::term::Mode;
-        let (found, asked) = recorded.detect(Mode::Auto, None, Passthrough::Detect, window, true);
+        let (found, asked) =
+            recorded.detect(Mode::Auto, None, Passthrough::Detect, window, true, None);
         (found.caps, asked)
     }
 
@@ -601,7 +604,7 @@ mod tests {
         assert!(caps.draws_images());
         assert!(caps.draws_sixel());
         assert!(!caps.text_sizing);
-        assert!(caps.truecolor);
+        assert!(caps.truecolor());
         assert_eq!(caps.cell_pixels, Some((12, 23)));
         assert!(!caps.scroll);
     }
@@ -617,6 +620,7 @@ mod tests {
             crate::config::Passthrough::Detect,
             BARE,
             true,
+            None,
         );
         let pane = found.tmux.expect("asked tmux");
         assert_eq!(pane.focus_events, Some(true));

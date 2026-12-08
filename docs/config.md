@@ -23,8 +23,8 @@ not silently ignored.
 Every key is optional:
 
 ```toml
-# Which terminal features to use: "auto", "plain", "ansi" or "kitty";
-# see Mode below.
+# Which terminal features to use: "auto", "plain", "ansi", "kitty", "sixel"
+# or "blocks"; see Mode below.
 mode = "auto"
 
 # Width in cells, instead of the terminal's; see Width below.
@@ -82,6 +82,10 @@ initial_load = "wait"
 # Whether images pass through tmux: "detect", "none" or "tmux";
 # see Passthrough below.
 passthrough = "detect"
+
+# The colours the terminal shows: "16", "256", "gray", "mono" or "truecolor";
+# left out, the terminal's own answers decide. See Colours below.
+# colors = "256"
 
 # false leaves the mouse to the terminal in the pager; see Mouse below.
 mouse = true
@@ -193,7 +197,7 @@ are not resolved again.
 The first of these that is given decides which terminal features kiri
 uses:
 
-1. `--mode auto|plain|ansi|kitty|sixel`
+1. `--mode auto|plain|ansi|kitty|sixel|blocks`
 2. `KIRI_MODE` with the same values; an empty value counts as unset, and
    any other value is left out with a warning
 3. `mode` in the configuration file, such as `mode = "ansi"`
@@ -207,7 +211,44 @@ and without a size for a cell images stay alt text. `auto` draws sixel in a
 terminal whose device attributes list it, such as xterm started with
 `-ti vt340`, unless the terminal has kitty's Unicode placeholders; behind
 tmux it does too, as [tmux](tmux.md) says, and `--mode sixel`
-finds tmux as `auto` does.
+finds tmux as `auto` does. Where the terminal draws no image protocol,
+as in GNOME Terminal and Alacritty, and tmux in them, `auto` draws pictures
+in block characters too, as `blocks` does; not under `NO_COLOR`, on the
+Linux console (`TERM=linux`), with `--no-images`, or in the modes `plain`
+and `ansi`. `blocks` draws pictures in block characters,
+such as `▀` and `▚`, each cell in two colours, in any terminal that has
+colour: `kiri --mode blocks photo.png` shows a photo as coloured
+characters. It asks the terminal for its size of a cell and its 16
+colours, and uses the colour depth the terminal has, or the one
+[Colours](#colours) sets. The characters it uses depend on the terminal's
+name: kitty, Ghostty and VTE terminals such as GNOME Terminal draw every
+group, Konsole and foot all but the octants, Alacritty and WezTerm the
+sextants but not the wedges, and any other terminal half blocks and
+quadrants; `--doctor` says which and why. Pictures in text that the layout shows in one row (up to about
+three rows high) keep their alt text, as do reading mode, headings, formulas and diagrams, which would
+be unreadable in blocks. Under `NO_COLOR` blocks draw nothing.
+
+## Colours
+
+kiri colours text and pictures for the number of colours the terminal shows.
+Text takes 24-bit colour or 256 colours; 16 colours, `gray` and `mono` change
+only pictures in block characters. They are drawn in the terminal's 16, in
+greys, or in the terminal's own foreground and background alone, black and
+white on most screens (`grey` is accepted for `gray`). Text stays in 256
+colours at these. kiri never picks `gray` or `mono` by itself. The first of
+these that is given decides it:
+
+1. `--colors 16|256|gray|mono|truecolor`
+2. `KIRI_COLORS` with the same values; an empty value counts as unset, and
+   any other value is left out with a warning
+3. `colors` in the configuration file, such as `colors = "256"`
+4. the terminal's own answers: `truecolor` when it says 24-bit colour,
+   `16` for `TERM` `linux`, `vt` and a number (`vt100`) and `ansi`, and `256` otherwise
+   (never `gray` or `mono`)
+
+Behind tmux, a terminal that tmux says has the `RGB` feature counts as
+`truecolor` too. `--doctor` gives the depth kiri uses under "Colours", and
+the setting under "Colours setting".
 
 ## Width
 
@@ -325,7 +366,7 @@ instead:
 with a sixel terminal, where kiri draws pictures only in the pager, when
 there is no terminal to read keys from (no controlling terminal, or a
 background job such as `kiri doc.md &`), the document is printed with the
-pictures' alt text, not as blank cells, with `-p` too, which says that
+pictures in block characters, not as blank cells, with `-p` too, which says that
 there is no terminal to read keys from. `--images` and `images = true`
 keep the pictures, blank cells included. Other terminals are not affected.
 
@@ -365,7 +406,7 @@ window. A broken SVG has no header size, and is shown as an error.
 Behind tmux, where sixel is drawn (see [tmux](tmux.md)), `auto` pages
 every document but standard input, however short, as printed rows have
 nowhere to put the pictures: `-P` and `--paging never` still print, with
-the pictures' alt text and without reading mode. With `--no-images` there is
+the pictures in block characters and without reading mode. With `--no-images` there is
 no picture to place, and `auto` pages as it does elsewhere.
 
 Two things are paged only with `always`: a document from standard input,
@@ -1034,6 +1075,7 @@ html_tags = "hide"
 | `KIRI_SNAP_TO_ROWS` | Whether reading mode starts headings on whole rows; see [Snap to rows](#snap-to-rows) |
 | `KIRI_STICKY_HEADER` | Whether, with several files, the file's name stays on the top row of the pager; see [Sticky header](#sticky-header) |
 | `KIRI_MODE` | Which terminal features to use; see [Mode](#mode) |
+| `KIRI_COLORS` | The number of colours the terminal shows: `16`, `256` or `truecolor`; see [Colours](#colours) |
 | `KIRI_WIDTH` | Width in cells; see [Width](#width) |
 | `KIRI_MARGINS` | Whether the theme keeps its margins; see [Margins](#margins) |
 | `KIRI_MAX_IMAGE_SIZE` | The largest image file to read, in MB; see [Largest image](#largest-image) |

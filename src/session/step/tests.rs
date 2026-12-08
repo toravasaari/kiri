@@ -42,7 +42,7 @@ fn run(now: Instant) -> Run {
         adapter: Chosen::for_terminal(&Capabilities::kitty(80)).facts(),
         carrier: Carrier::none(),
         started: now,
-        draws_images: true,
+        fine_images: true,
     }
 }
 
@@ -807,7 +807,7 @@ fn m_on_a_terminal_without_images_only_says_why() {
     let now = Instant::now();
     let mut state = State::new(SearchCase::Smart);
     let run = Run {
-        draws_images: false,
+        fine_images: false,
         ..run(now)
     };
     with_pager(30, 5, &mut state, run, now, |pager| {
@@ -987,7 +987,7 @@ fn without_images_z_says_that_reading_mode_needs_them_and_changes_nothing() {
     let now = Instant::now();
     let mut state = State::new(SearchCase::Smart);
     let run = Run {
-        draws_images: false,
+        fine_images: false,
         ..run(now)
     };
     with_pager(30, 5, &mut state, run, now, |pager| {

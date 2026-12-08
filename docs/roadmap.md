@@ -1117,12 +1117,13 @@ Needs G3.6.
 - Images as coloured Unicode block characters where no image protocol
   works.
 
-##### 5.1.4.1 Pictures in block characters
+##### 5.1.4.1 Pictures in block characters (done)
 
 ##### 5.1.4.2 Steady animation in block characters
 
 - A cell keeps its character while its part of the picture stays, and
   only the cells that change are written.
+- Frames encoded off the loop, so that 16 colours do not stall the pager.
 
 ##### 5.1.4.3 Finer 256 colours
 
@@ -1132,6 +1133,12 @@ Needs G3.6.
 ##### 5.1.4.4 Faster block pictures
 
 - Fewer characters and colour pairs tried for each cell, as chafa does.
+
+##### 5.1.4.5 Finer grey and black and white
+
+Needs 5.1.4.3.
+
+- Grey in colour pairs, and black and white with shades as a setting.
 
 #### 5.1.5 Zellij
 
@@ -1252,10 +1259,10 @@ or in other terminals, from the best to the plainest.
   Today it does, but the flag is about a document's images and formulas,
   which one may want hidden while headings stay large.
 
-#### 5.3.2 chafa
+#### 5.3.2 Block headings
 
-- Where images do not work either, headings in block characters through
-  chafa.
+- Where images do not work either, headings in block characters, made with
+  the block adapter of 5.1.4.
 
 #### 5.3.3 figlet
 

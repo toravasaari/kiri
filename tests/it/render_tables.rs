@@ -1,6 +1,6 @@
 //! Tables: borders, column widths and stacking.
 
-use kiri::typeset::caps::Capabilities;
+use kiri::typeset::caps::{Capabilities, Depth};
 use kiri::typeset::color::Color;
 use kiri::typeset::inputs::{Inputs, TableRows};
 
@@ -169,7 +169,7 @@ fn zebra_draws_nothing_where_stripes_cannot_show() {
     let mut no_color = kitty_on((0, 0, 0), (200, 200, 200));
     no_color.color = false;
     let mut no_truecolor = kitty_on((0, 0, 0), (200, 200, 200));
-    no_truecolor.truecolor = false;
+    no_truecolor.colours = Depth::C256;
     for caps in [
         Capabilities::plain(WIDTH),
         Capabilities::kitty(WIDTH),

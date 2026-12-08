@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use crate::term::Mode;
+use crate::typeset::caps::Depth;
 use crate::typeset::diagnostic::{Code, Diagnostic};
 use crate::typeset::inputs::{FrontMatterStyle, Headings, RenderErrors, TableRows};
 use crate::typeset::parse::{HtmlLevel, HtmlTags};
@@ -64,6 +65,8 @@ fn each_variable_is_read_and_got_by_its_name() {
         ("TMPDIR", &env.tmpdir),
         ("NPM_CONFIG_PREFIX", &env.npm_config_prefix),
         ("VTE_VERSION", &env.vte_version),
+        ("KONSOLE_VERSION", &env.konsole_version),
+        ("ALACRITTY_WINDOW_ID", &env.alacritty_window_id),
     ] {
         let value = OsString::from(format!("<{name}>"));
         assert_eq!(field.as_ref(), Some(&value), "{name}");
@@ -2044,7 +2047,7 @@ fn the_mode_comes_from_the_flag_the_variable_or_the_file() {
     let wrong = chosen("", &[("KIRI_MODE", "fancy")], Options::default());
     assert_eq!(
         texts(&wrong.warnings),
-        ["KIRI_MODE: `fancy` is not auto, plain, ansi, kitty or sixel; left out"]
+        ["KIRI_MODE: `fancy` is not auto, plain, ansi, kitty, sixel or blocks; left out"]
     );
 }
 
@@ -2385,6 +2388,74 @@ fn a_theme_name_in_the_file_is_not_made_relative_to_the_file() {
     assert_eq!(
         parsed("theme = \"t.toml\"\n").theme,
         Some(PathBuf::from("/c/t.toml"))
+    );
+}
+
+#[test]
+fn the_colors_key_takes_16_256_gray_mono_or_truecolor() {
+    check_key(
+        |config| config.colors.flatten(),
+        &[
+            ("colors = \"16\"\n", Depth::C16),
+            ("colors = \"256\"\n", Depth::C256),
+            ("colors = \"truecolor\"\n", Depth::True),
+            ("colors = \"gray\"\n", Depth::Gray),
+            ("colors = \"grey\"\n", Depth::Gray),
+            ("colors = \"mono\"\n", Depth::Mono),
+        ],
+        &["colors = \"24\"\n", "colors = 16\n"],
+    );
+}
+
+#[test]
+fn the_colour_depth_comes_from_the_flag_the_variable_or_the_file() {
+    let colors = |value, origin| Setting::new(Some(value), origin);
+    let file = "colors = \"16\"\n";
+    let env = [("KIRI_COLORS", "256")];
+    let options = Options {
+        colors: flag(Some(Depth::True), "--colors"),
+        ..Options::default()
+    };
+    assert_eq!(
+        chosen(file, &env, options).colors,
+        colors(Depth::True, Origin::Flag("--colors"))
+    );
+    assert_eq!(
+        chosen(file, &env, Options::default()).colors,
+        colors(Depth::C256, Origin::Environment("KIRI_COLORS"))
+    );
+    assert_eq!(
+        chosen(file, &[], Options::default()).colors,
+        colors(Depth::C16, Origin::File)
+    );
+    for (value, depth) in [
+        ("gray", Depth::Gray),
+        ("grey", Depth::Gray),
+        ("mono", Depth::Mono),
+    ] {
+        let env = [("KIRI_COLORS", value)];
+        assert_eq!(
+            chosen("", &env, Options::default()).colors,
+            colors(depth, Origin::Environment("KIRI_COLORS")),
+            "{value}"
+        );
+        let options = Options {
+            colors: flag(Some(depth), "--colors"),
+            ..Options::default()
+        };
+        assert_eq!(
+            chosen("", &[], options).colors,
+            colors(depth, Origin::Flag("--colors"))
+        );
+    }
+    // Unset, the terminal's answers decide.
+    let none = Setting::new(None, Origin::Default);
+    assert_eq!(chosen("", &[], Options::default()).colors, none);
+    let wrong = chosen("", &[("KIRI_COLORS", "24")], Options::default());
+    assert_eq!(wrong.colors, none);
+    assert_eq!(
+        texts(&wrong.warnings),
+        ["KIRI_COLORS: `24` is not 16, 256, gray, mono or truecolor; left out"]
     );
 }
 
@@ -2831,4 +2902,12 @@ fn every_setting_that_is_resolved_by_hand_is_compared_by_hand() {
             .collect();
         assert_eq!(keys, [entry.key.unwrap()], "{field}");
     }
+}
+
+#[test]
+fn a_spelling_names_its_value_but_is_not_its_name() {
+    use crate::typeset::caps::Depth;
+    assert_eq!(Depth::named("grey"), Some(Depth::Gray));
+    assert_eq!(Depth::Gray.name(), "gray");
+    assert!(!Depth::NAMES.contains(&"grey"));
 }

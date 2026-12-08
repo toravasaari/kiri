@@ -51,6 +51,7 @@ fn prepare_turns_passthrough_on_when_off() {
         turned_on: true,
         focus_events: Some(true),
         hyperlinks: Some(false),
+        rgb: Some(false),
         term_name: Some("xterm-kitty".into()),
         place: Some(PanePlace { row: 1, column: 1 }),
     };
@@ -81,6 +82,25 @@ fn prepare_without_tmux_answers_nothing() {
     let (calls, pane) = prepared(&pane_three(), &[None]);
     assert_eq!(calls.len(), 1);
     assert_eq!(pane, Pane::default());
+}
+
+#[test]
+fn prepare_tells_whether_the_terminal_outside_has_24_bit_colour() {
+    for (features, rgb) in [
+        ("bpaste,clipboard,RGB,focus,title", Some(true)),
+        ("RGB", Some(true)),
+        ("bpaste,clipboard,hyperlinks,focus,title", Some(false)),
+        // Only the whole name counts.
+        ("RGBX,xRGB", Some(false)),
+        // Without a client, or in a tmux without the format.
+        ("", None),
+    ] {
+        let answer = format!("kitty(0.47.1)|on|1|{features}|xterm-kitty");
+        let (_, pane) = prepared(&pane_three(), &[Some(&answer)]);
+        assert_eq!(pane.rgb, rgb, "{features:?}");
+    }
+    let (_, pane) = prepared(&pane_three(), &[Some("kitty(0.47.1)|on|1")]);
+    assert_eq!(pane.rgb, None);
 }
 
 #[test]

@@ -19,6 +19,7 @@ use crate::present::ledger::MEGABYTE;
 use crate::session::settings::{
     Follow, FollowJump, ImageMode, InitialLoad, Paging, SearchCase, Toc,
 };
+use crate::typeset::caps::Depth;
 use crate::typeset::inputs::{FrontMatterStyle, Headings, RenderErrors, TableRows};
 use crate::typeset::parse::{HtmlLevel, HtmlTags};
 use crate::typeset::reading::ZOOM_RANGE;
@@ -146,6 +147,9 @@ pub trait Named: Copy + PartialEq + 'static {
     /// More names that an environment variable takes, such as `1` for
     /// `always`.
     const ALIASES: &'static [(&'static str, Self)] = &[];
+    /// More spellings of a value that every place takes, the file too, and
+    /// that no list shows, such as `grey` for `gray`.
+    const SPELLINGS: &'static [(&'static str, Self)] = &[];
 
     /// The value as kiri writes it.
     fn name(self) -> &'static str {
@@ -155,8 +159,15 @@ pub trait Named: Copy + PartialEq + 'static {
 
     /// The value called `name`, if one is.
     fn named(name: &str) -> Option<Self> {
-        let at = Self::NAMES.iter().position(|&known| known == name)?;
-        Some(Self::ALL[at])
+        let spelled = || {
+            (Self::SPELLINGS.iter())
+                .find(|(spelling, _)| *spelling == name)
+                .map(|&(_, value)| value)
+        };
+        match Self::NAMES.iter().position(|&known| known == name) {
+            Some(at) => Some(Self::ALL[at]),
+            None => spelled(),
+        }
     }
 }
 
@@ -190,6 +201,12 @@ impl Named for FollowJump {
 impl Named for InitialLoad {
     const ALL: &'static [Self] = &[Self::Wait, Self::Background];
     const NAMES: &'static [&'static str] = &["wait", "background"];
+}
+
+impl Named for Depth {
+    const ALL: &'static [Self] = &[Self::C16, Self::C256, Self::Gray, Self::Mono, Self::True];
+    const NAMES: &'static [&'static str] = &["16", "256", "gray", "mono", "truecolor"];
+    const SPELLINGS: &'static [(&'static str, Self)] = &[("grey", Self::Gray)];
 }
 
 impl Named for Passthrough {
@@ -245,8 +262,9 @@ impl Named for crate::term::Mode {
         Self::Ansi,
         Self::Kitty,
         Self::Sixel,
+        Self::Blocks,
     ];
-    const NAMES: &'static [&'static str] = &["auto", "plain", "ansi", "kitty", "sixel"];
+    const NAMES: &'static [&'static str] = &["auto", "plain", "ansi", "kitty", "sixel", "blocks"];
 }
 
 /// An on or off switch, such as `diagrams`.
@@ -399,6 +417,7 @@ named_values!(
     InitialLoad,
     Toc,
     Passthrough,
+    Depth,
     FrontMatter,
     Headings,
     TableRows,

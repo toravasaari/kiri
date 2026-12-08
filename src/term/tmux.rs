@@ -129,9 +129,14 @@ pub fn prepare(env: &Environment, run: Run) -> Pane {
         _ => None,
     };
     // The features are a list such as `bpaste,clipboard,hyperlinks,focus`.
-    let hyperlinks = next()
-        .and_then(known)
-        .map(|features| features.split(',').any(|feature| feature == "hyperlinks"));
+    let features = next().and_then(known);
+    let has = |name: &str| {
+        features
+            .as_deref()
+            .map(|features| features.split(',').any(|feature| feature == name))
+    };
+    let hyperlinks = has("hyperlinks");
+    let rgb = has("RGB");
     let term_name = next().and_then(known);
     // A popup has no `TMUX_PANE`, and the answer is then the pane's beneath
     // it: no place.
@@ -147,6 +152,7 @@ pub fn prepare(env: &Environment, run: Run) -> Pane {
         turned_on,
         focus_events,
         hyperlinks,
+        rgb,
         term_name,
         place,
     }

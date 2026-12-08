@@ -35,8 +35,9 @@ pub(super) fn lone_key(layout: &Layout, image: &Image) -> ImageKey {
 
 /// The span that draws `image` in the cells of a line of running text, or
 /// `None` when it is to show as its alt text: when `layout` does not draw
-/// embeds, when the terminal draws no images, and when the image is not
-/// loaded, is loading, or failed.
+/// embeds, when the terminal draws no images, when the image is not
+/// loaded, is loading, or failed, and when the terminal draws it in blocks
+/// and it is under two rows high.
 pub(super) fn image(layout: &Layout, image: &Image, style: &Style) -> Option<Span> {
     let room = layout.embed_width?;
     if !layout.caps.draws_images() {
@@ -67,6 +68,12 @@ pub(super) fn image(layout: &Layout, image: &Image, style: &Style) -> Option<Spa
         layout.caps.max_image_cells(),
         scale == 1,
     );
+    // Blocks cannot draw a badge or an icon so that it reads: a picture in
+    // the line that is under two rows high keeps its alt text, which says
+    // it better. An image of a block of its own is not asked here.
+    if !layout.caps.draws_fine_images() && fit.rows < 2 {
+        return None;
+    }
     let alt = Inline::plain_text(&image.alt);
     Some(span(key, fit, &alt, style, false))
 }
@@ -83,7 +90,7 @@ pub(super) fn formula(
     style: &Style,
 ) -> Option<Span> {
     let room = layout.embed_width?;
-    if !layout.caps.draws_images() {
+    if !layout.caps.draws_fine_images() {
         return None;
     }
     // As reading mode asks for it.

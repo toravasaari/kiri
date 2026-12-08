@@ -46,6 +46,28 @@ pub enum Graphics {
     /// Sixel: the terminal's device attributes list it, or `--mode sixel`
     /// says so.
     Sixel(SixelGraphics),
+    /// Block characters in colours of the cells: pictures for terminals
+    /// that draw no image protocol, or `--mode blocks`.
+    Blocks(BlockGraphics),
+}
+
+/// The graphics a run is told to use, whatever the terminal answered:
+/// `--mode sixel` and `--mode blocks`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ForcedGraphics {
+    Sixel,
+    Blocks,
+}
+
+/// What is known of a terminal that shows pictures in block characters.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BlockGraphics {
+    /// The groups of characters the terminal draws well.
+    pub set: Set,
+    /// The colours the pictures are made in.
+    pub colours: Depth,
+    /// The terminal's name and version as it told them; `None` when it did not.
+    pub terminal: Option<String>,
 }
 
 /// What is known of a terminal whose device attributes list sixel.
@@ -166,14 +188,117 @@ impl Graphics {
         Self::Sixel(SixelGraphics::unknown(None))
     }
 
+    /// Blocks as `--mode blocks` forces them: every group, in true colour.
+    pub fn blocks() -> Self {
+        Self::Blocks(BlockGraphics {
+            set: Set::ALL,
+            colours: Depth::True,
+            terminal: None,
+        })
+    }
+
     /// The protocol's name, for people.
     pub fn name(&self) -> &'static str {
         match self {
             Self::None => "none",
             Self::Kitty(_) => "kitty",
             Self::Sixel(_) => "sixel",
+            Self::Blocks(_) => "blocks",
         }
     }
+}
+
+impl BlockGraphics {
+    /// Blocks in `colours` for the terminal that names itself `terminal`,
+    /// with the groups of characters the table of facts says it draws well.
+    pub fn for_terminal(colours: Depth, terminal: Option<String>) -> Self {
+        Self {
+            set: crate::typeset::facts::block_set(terminal.as_deref()),
+            colours,
+            terminal,
+        }
+    }
+}
+
+/// The groups of block characters, combined in a [`Set`]. They live here
+/// because the capabilities say which a terminal draws; the characters
+/// themselves are in `present::blocks`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Group {
+    Half,
+    Quad,
+    Eighths,
+    Sextant,
+    Wedge,
+    Octant,
+}
+
+impl Group {
+    /// Every group, from the safest to the newest.
+    pub const ALL: [Group; 6] = [
+        Group::Half,
+        Group::Quad,
+        Group::Eighths,
+        Group::Sextant,
+        Group::Wedge,
+        Group::Octant,
+    ];
+
+    fn bit(self) -> u8 {
+        1 << Self::ALL.iter().position(|&g| g == self).unwrap()
+    }
+
+    /// The group's name, for people.
+    pub fn name(self) -> &'static str {
+        match self {
+            Group::Half => "half blocks",
+            Group::Quad => "quadrants",
+            Group::Eighths => "eighths",
+            Group::Sextant => "sextants",
+            Group::Wedge => "wedges",
+            Group::Octant => "octants",
+        }
+    }
+}
+
+/// A set of groups: the characters a caller allows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Set(u8);
+
+impl Set {
+    /// Every group.
+    pub const ALL: Set = Set(0b11_1111);
+
+    pub fn of(groups: &[Group]) -> Set {
+        Set(groups.iter().fold(0, |bits, g| bits | g.bit()))
+    }
+
+    pub fn has(self, group: Group) -> bool {
+        self.0 & group.bit() != 0
+    }
+
+    /// This set and `groups`.
+    pub fn with(self, groups: impl IntoIterator<Item = Group>) -> Set {
+        Set(groups.into_iter().fold(self.0, |bits, g| bits | g.bit()))
+    }
+}
+
+/// How many colours the terminal shows. `True` is 24-bit; `C256` and `C16`
+/// take the colours kiri asks for as the nearest of 256 or of 16. `Gray`
+/// and `Mono` are for pictures only and never chosen by detection: the
+/// user sets them. Text takes the 256 colours in both.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Depth {
+    /// 24-bit colour: any RGB colour as it is.
+    True,
+    /// The 256 colours of the xterm palette.
+    C256,
+    /// The 16 colours of the terminal's own palette.
+    C16,
+    /// Pictures in the 256 palette's greys, with its black and white.
+    Gray,
+    /// Pictures in the terminal's own foreground and background only.
+    Mono,
 }
 
 /// Terminal features the renderer may use. Built once at start-up and passed
@@ -194,8 +319,9 @@ pub struct Capabilities {
     /// Foreground and background colours, with `styling`. Off when the user
     /// sets `NO_COLOR`; text attributes, links and sizes stay.
     pub color: bool,
-    /// 24-bit colour; without it, RGB colours are approximated.
-    pub truecolor: bool,
+    /// How many colours the terminal shows; the RGB colours are approximated
+    /// where it is not `Depth::True`. Read it through `truecolor()`.
+    pub colours: Depth,
     /// OSC 8 hyperlinks.
     pub hyperlinks: bool,
     /// kitty's text sizing protocol (OSC 66).
@@ -206,8 +332,9 @@ pub struct Capabilities {
     /// itself, from the versions kiri shows images in; Ghostty shows the
     /// first frame, so kiri sends it the frames one after the other, behind
     /// tmux too; on sixel it redraws each frame too, except behind a carrier
-    /// that wraps graphics; where images are placed row by row, as zellij,
-    /// kiri redraws each frame too, as that terminal plays nothing. The one
+    /// that wraps graphics; blocks are redrawn behind one too; where images
+    /// are placed row by row, as zellij, kiri redraws each frame too, as that
+    /// terminal plays nothing. The one
     /// home of the answer, which layout, loads and the encoder all read:
     /// `term::detect::playback`, which `profile` reaches, sets it from the
     /// table of facts and the placed case, and `profile` to `None` where
@@ -236,6 +363,9 @@ pub struct Capabilities {
     /// writing every row that moved. Set for the terminals that were
     /// measured to do it right, by name; see `term::detect`.
     pub scroll: bool,
+    /// Whether `TERM` is `linux`, the console of the Linux kernel, whose
+    /// font has few of the block characters.
+    pub console: bool,
 }
 
 /// Where a pane's first cell is on the screen of the client that shows it,
@@ -361,6 +491,12 @@ impl Carrier {
 }
 
 impl Capabilities {
+    /// Whether the terminal shows 24-bit colour, so that RGB colours are
+    /// written as they are.
+    pub fn truecolor(&self) -> bool {
+        self.colours == Depth::True
+    }
+
     /// No escape sequences at all, for pipes and files.
     pub fn plain(width: u16) -> Self {
         Self {
@@ -369,7 +505,7 @@ impl Capabilities {
             height: None,
             styling: false,
             color: false,
-            truecolor: false,
+            colours: Depth::C256,
             hyperlinks: false,
             text_sizing: false,
             graphics: Graphics::None,
@@ -382,16 +518,46 @@ impl Capabilities {
             palette: [None; 16],
             carrier: Carrier::none(),
             scroll: false,
+            console: false,
         }
     }
 
+    /// Whether pictures may be made of block characters where nothing else
+    /// draws them: the output takes styles and colours, and is not the
+    /// Linux console. The one condition of that, for the profile and for
+    /// print mode.
+    pub fn fits_blocks(&self) -> bool {
+        self.styling && self.color && !self.console
+    }
+
+    /// Whether the graphics are sixel that would draw as soon as the size of
+    /// a cell is known: nothing is wrong with the terminal, so no other
+    /// graphics stand in for it.
+    pub fn sixel_waits_for_cells(&self) -> bool {
+        matches!(&self.graphics, Graphics::Sixel(_))
+            && self.draws_sixel()
+            && self.cell_pixels.is_none()
+    }
+
     /// Whether images are drawn rather than shown as alt text.
+    /// Blocks need colour: the cells show the picture by their colours
+    /// alone, so under `NO_COLOR` the images show their alt text.
     pub fn draws_images(&self) -> bool {
-        self.styling && self.max_image_cells() > 0
+        self.styling
+            && self.max_image_cells() > 0
+            && (self.color || !matches!(self.graphics, Graphics::Blocks(_)))
+    }
+
+    /// Whether the pictures are fine enough to carry text: kitty's and
+    /// sixel's are, and reading mode, headings as images, formulas and
+    /// diagrams need that. Blocks draw pictures, but not fine ones.
+    pub fn draws_fine_images(&self) -> bool {
+        self.draws_images() && !matches!(self.graphics, Graphics::Blocks(_))
     }
 
     /// The most rows and the most columns one image may cover; 0 when the
     /// terminal draws no images. See [`KittyGraphics::max_image_cells`].
+    /// Blocks have none, as a row of cells is as many as the layout gives.
     /// Sixel has no limit: its slices are one cell high and tiles go
     /// across. It needs the size of a cell in pixels, as a slice has the
     /// height of exactly one.
@@ -401,6 +567,7 @@ impl Capabilities {
             Graphics::Kitty(kitty) => kitty.max_image_cells,
             Graphics::Sixel(_) if self.draws_sixel() && self.cell_pixels.is_some() => u16::MAX,
             Graphics::Sixel(_) => 0,
+            Graphics::Blocks(_) => u16::MAX,
         }
     }
 
@@ -446,7 +613,8 @@ impl Capabilities {
     /// as tmux, with the place of kiri's pane known: each picture is then
     /// placed at a cell of the client's screen after a frame is written,
     /// which only the pager's frames do. Print mode, which writes rows at
-    /// the cursor, shows alt text there (`session::plan::for_printing`).
+    /// the cursor, shows block characters or alt text there
+    /// (`session::plan::for_printing`).
     /// The one predicate of that fact, for the print gate and the paging.
     pub fn sixel_through_carrier(&self) -> bool {
         matches!(&self.graphics, Graphics::Sixel(_))
@@ -469,9 +637,21 @@ impl Capabilities {
         Self {
             styling: true,
             color: true,
-            truecolor: true,
+            colours: Depth::True,
             graphics: Graphics::sixel(),
             cell_pixels: Some((10, 20)),
+            ..Self::plain(width)
+        }
+    }
+
+    /// A terminal with 24-bit colour that shows pictures in block
+    /// characters, as `--mode blocks` does.
+    pub fn blocks(width: u16) -> Self {
+        Self {
+            styling: true,
+            color: true,
+            colours: Depth::True,
+            graphics: Graphics::blocks(),
             ..Self::plain(width)
         }
     }
@@ -481,7 +661,7 @@ impl Capabilities {
         Self {
             styling: true,
             color: true,
-            truecolor: true,
+            colours: Depth::True,
             hyperlinks: true,
             text_sizing: true,
             graphics: Graphics::kitty(),
@@ -521,6 +701,39 @@ mod tests {
         };
         assert!(!unknown.draws_images());
         assert_eq!(unknown.max_image_cells(), 0);
+    }
+
+    #[test]
+    fn fine_images_are_drawn_where_images_are_except_for_blocks() {
+        for caps in [
+            Capabilities::kitty(80),
+            Capabilities::sixel(80),
+            Capabilities::ansi(80),
+        ] {
+            assert_eq!(caps.draws_fine_images(), caps.draws_images());
+        }
+        assert!(Capabilities::kitty(80).draws_fine_images());
+        assert!(Capabilities::sixel(80).draws_fine_images());
+        assert!(!Capabilities::ansi(80).draws_fine_images());
+    }
+
+    #[test]
+    fn blocks_draw_pictures_where_there_is_colour_but_not_fine_ones() {
+        let blocks = Capabilities::blocks(80);
+        assert_eq!(blocks.max_image_cells(), u16::MAX);
+        assert!(blocks.draws_images());
+        assert!(!blocks.draws_fine_images());
+        assert_eq!(blocks.graphics.name(), "blocks");
+        // NO_COLOR: the cells would show nothing but characters.
+        let plain = Capabilities {
+            color: false,
+            ..Capabilities::blocks(80)
+        };
+        assert!(!plain.draws_images());
+        assert!(!plain.draws_fine_images());
+        // Neither kitty's pictures nor sixel's change.
+        assert!(Capabilities::kitty(80).draws_fine_images());
+        assert!(Capabilities::sixel(80).draws_fine_images());
     }
 
     #[test]

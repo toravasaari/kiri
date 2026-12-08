@@ -2,7 +2,8 @@ use std::rc::Rc;
 
 use super::*;
 use crate::present::kitty::graphics;
-use crate::typeset::caps::{Carrier, Graphics, SixelGraphics};
+use crate::present::sgr;
+use crate::typeset::caps::{Carrier, Depth, Graphics, SixelGraphics};
 use crate::typeset::reading::engine::RowLink;
 use std::ops::Range;
 
@@ -826,7 +827,7 @@ fn the_colour_under_a_sixel_is_the_one_the_cells_show() {
     };
     let page = Some(Color::Rgb(10, 20, 30));
     let approximated = Capabilities {
-        truecolor: false,
+        colours: Depth::C256,
         ..Capabilities::sixel(40)
     };
     // Written in 24 bits, the colour is exact; in 256 colours it is the
@@ -835,7 +836,7 @@ fn the_colour_under_a_sixel_is_the_one_the_cells_show() {
         shown(&Capabilities::sixel(40), page, None),
         Some([10, 20, 30])
     );
-    let entry = match Color::xterm(rgb_to_256(10, 20, 30)) {
+    let entry = match Color::xterm(sgr::nearest_256([10, 20, 30])) {
         Color::Rgb(r, g, b) => [r, g, b],
         Color::Palette(_) => unreachable!(),
     };
@@ -1568,4 +1569,150 @@ fn printed_pieces_come_after_their_row_back_at_their_column_under_new_numbers() 
     assert!(rows[1].contains("CRESC_Ga=p"), "{rows:#?}");
     assert!(rows[3].contains("CRESC[3CESC_Ga=p"), "{rows:#?}");
     insta::assert_snapshot!(rows.join("\n"));
+}
+
+#[test]
+fn a_link_in_text_is_opened_and_closed_with_exactly_these_bytes() {
+    let caps = Capabilities::kitty(40);
+    let url = |text: &str| Style {
+        link: Some(Rc::from(text)),
+        ..Style::default()
+    };
+    let spans = [
+        Span::new("a", Style::default()),
+        Span::new("b", url("https://a.example/\x1b]8;;evil")),
+        Span::new("c", url("https://b.example/")),
+        Span::new("d", Style::default()),
+    ];
+    let mut current = Style::default();
+    let mut out = Vec::new();
+    write_spans(&spans, Style::clone, &mut current, &caps, &mut out).unwrap();
+    let expected = "a\x1b]8;;https://a.example/]8;;evil\x1b\\b\x1b]8;;\x1b\\\
+         \x1b]8;;https://b.example/\x1b\\c\x1b]8;;\x1b\\d";
+    assert_eq!(String::from_utf8(out).unwrap(), expected);
+}
+
+#[test]
+fn cells_that_set_both_colours_leave_neither_behind() {
+    let plain = Style {
+        fg: Some(Color::Rgb(1, 2, 3)),
+        bg: Some(Color::Rgb(4, 5, 6)),
+        bold: true,
+        ..Style::default()
+    };
+    let left = left_by(Drawing::Cells, plain.clone());
+    assert_eq!((left.fg, left.bg), (None, None));
+    assert!(left.bold, "only the colours are the cells' own");
+    // The kinds before it are as they were.
+    assert_eq!(left_by(Drawing::Characters, plain.clone()).bg, plain.bg);
+    assert_eq!(left_by(Drawing::Pixels, plain.clone()), plain);
+}
+
+/// `embedded` with text in `ink` and `bg` round the image.
+fn embedded_in_colour(rows: u16, style: &Style) -> (Line, Images) {
+    let (mut line, images) = embedded(0, rows, Style::default());
+    line.spans[0].style = style.clone();
+    line.spans[2].style = style.clone();
+    (line, images)
+}
+
+#[test]
+fn an_image_in_text_followed_by_text_keeps_the_text_s_colours_in_blocks() {
+    let style = Style {
+        fg: Some(Color::Rgb(1, 2, 3)),
+        bg: Some(Color::Rgb(4, 5, 6)),
+        bold: true,
+        ..Style::default()
+    };
+    let (line, images) = embedded_in_colour(2, &style);
+    let caps = Capabilities::blocks(40);
+    let mut encoder = Encoder::with(Sending::default(), &caps);
+    let mut writer = Writer::new(&images, &caps, Page::default(), &mut encoder);
+    let mut out = Vec::new();
+    row_in(&mut writer, &line, 0, &mut out).unwrap();
+    let out = String::from_utf8(out).unwrap().replace('\x1b', "ESC ");
+    // The text, the three cells of the picture in colours of their own, the
+    // terminal's own colours again, and the text's colours before its next
+    // letters: nothing of the picture's is left on them.
+    let (text, rest) = out.split_once("ab").unwrap();
+    assert!(
+        text.contains("38;2;1;2;3") && text.contains("48;2;4;5;6"),
+        "{out}"
+    );
+    let (cells, after) = rest.rsplit_once("ESC [39;49m").unwrap();
+    assert!(cells.contains("48;2;9;9;9m   "), "{out}");
+    let (colours, tail) = after.split_once("cd").unwrap();
+    assert_eq!(tail, "ESC [0m", "{out}");
+    assert!(colours.contains("38;2;1;2;3"), "{out}");
+    assert!(colours.contains("48;2;4;5;6"), "{out}");
+    assert!(colours.contains('1'), "bold is set again: {out}");
+}
+
+/// The SGR colour code of text, for every kind of colour.
+#[test]
+fn pin_text_colour_codes() {
+    let code = color_code;
+    for tc in [false, true] {
+        assert_eq!(code(Color::Palette(0), 30, tc), "30");
+        assert_eq!(code(Color::Palette(7), 30, tc), "37");
+        assert_eq!(code(Color::Palette(7), 40, tc), "47");
+        assert_eq!(code(Color::Palette(8), 30, tc), "90");
+        assert_eq!(code(Color::Palette(15), 40, tc), "107");
+        assert_eq!(code(Color::Palette(16), 30, tc), "38;5;16");
+        assert_eq!(code(Color::Palette(255), 40, tc), "48;5;255");
+    }
+    assert_eq!(code(Color::Rgb(1, 2, 3), 30, true), "38;2;1;2;3");
+    assert_eq!(code(Color::Rgb(1, 2, 3), 40, true), "48;2;1;2;3");
+    assert_eq!(code(Color::Rgb(1, 2, 3), 30, false), "38;5;16");
+    assert_eq!(code(Color::Rgb(255, 128, 0), 40, false), "48;5;208");
+    // Text has no default colour to write: none set, none written.
+    let caps = Capabilities::ansi(80);
+    assert!(sgr_codes(&Style::default(), &caps).is_empty());
+}
+
+/// The nearest 256-colour index of a colour is the same in text and in a
+/// block picture; the last three rows are where the two once differed.
+#[test]
+fn pin_the_nearest_256_index_of_both_rules() {
+    use crate::present::blocks::{Ink, Sample, Set, encode::palette256};
+    // (colour, index)
+    let table: [([u8; 3], u8); 31] = [
+        ([0, 0, 0], 16),
+        ([0, 0, 255], 21),
+        ([0, 255, 0], 46),
+        ([0, 255, 255], 51),
+        ([255, 0, 0], 196),
+        ([255, 0, 255], 201),
+        ([255, 255, 0], 226),
+        ([255, 255, 255], 231),
+        ([8, 8, 8], 232),
+        ([20, 20, 20], 233),
+        ([48, 48, 48], 236),
+        ([95, 95, 95], 59),
+        ([100, 100, 100], 241),
+        ([128, 128, 128], 244),
+        ([150, 150, 150], 246),
+        ([200, 200, 200], 251),
+        ([238, 238, 238], 255),
+        ([246, 246, 246], 255),
+        ([250, 250, 250], 231),
+        ([43, 48, 59], 236),
+        ([200, 0, 0], 160),
+        ([120, 130, 140], 244),
+        ([255, 128, 0], 208),
+        ([10, 20, 30], 233),
+        ([90, 90, 100], 59),
+        ([180, 140, 100], 137),
+        ([30, 60, 90], 237),
+        ([135, 135, 175], 103),
+        ([47, 47, 47], 236),
+        ([0, 0, 40], 233),
+        ([0, 15, 55], 234),
+    ];
+    for (c, index) in table {
+        assert_eq!(sgr::nearest_256(c), index, "text, {c:?}");
+        let px: Vec<u8> = (0..8 * 16).flat_map(|_| c).collect();
+        let cell = palette256(&Sample::new(1, 1, &px), Set::ALL).cells[0];
+        assert_eq!(cell.fg, Ink::Index(index), "blocks, {c:?}");
+    }
 }

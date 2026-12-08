@@ -20,6 +20,7 @@ use kiri::config::{
 use kiri::frontend::{Failure, shown};
 use kiri::session::settings::{Follow, FollowJump, ImageMode, InitialLoad, Paging, Toc};
 use kiri::term::Mode;
+use kiri::typeset::caps::Depth;
 use kiri::typeset::input::Input;
 use kiri::typeset::inputs::{Headings, RenderErrors, TableRows};
 use kiri::typeset::reading::page::Wide;
@@ -95,6 +96,9 @@ pub struct Cli {
 
     #[arg(help = help_text("--mode"), long_help = long_help_text("--mode"), long, value_parser = named_with_help(mode_help))]
     pub mode: Option<Mode>,
+
+    #[arg(help = help_text("--colors"), long_help = long_help_text("--colors"), long, value_parser = named::<Depth>(), value_name = "DEPTH")]
+    pub colors: Option<Depth>,
 
     #[arg(help = help_text("--theme"), long_help = long_help_text("--theme"), long, conflicts_with_all = ["light", "dark"])]
     pub theme: Option<PathBuf>,
@@ -275,7 +279,10 @@ fn named<T: Named + Send + Sync>() -> impl TypedValueParser<Value = T> {
 fn named_with_help<T: Named + Send + Sync>(
     help: fn(T) -> Option<&'static str>,
 ) -> impl TypedValueParser<Value = T> {
-    let values = (T::ALL.iter()).map(|&value| PossibleValue::new(value.name()).help(help(value)));
+    // The other spellings (`grey`) are accepted, not shown.
+    let values = (T::ALL.iter().zip(T::NAMES))
+        .map(|(&value, &name)| PossibleValue::new(name).help(help(value)))
+        .chain((T::SPELLINGS.iter()).map(|&(spelling, _)| PossibleValue::new(spelling).hide(true)));
     PossibleValuesParser::new(values).map(|name| T::named(&name).expect("a value's name"))
 }
 
@@ -287,6 +294,7 @@ fn mode_help(mode: Mode) -> Option<&'static str> {
         Mode::Ansi => "Colours and attributes, no kitty extensions",
         Mode::Kitty => "All kitty features, without asking the terminal",
         Mode::Sixel => "Sixel images, whether or not the terminal lists sixel",
+        Mode::Blocks => "Pictures in block characters, whatever the terminal says",
     })
 }
 
@@ -295,6 +303,7 @@ pub fn options(cli: &Cli) -> Options {
     Options {
         width: flag(cli.width.map(Value::or_unset), "--width"),
         mode: flag(cli.mode, "--mode"),
+        colors: flag(cli.colors.map(Value::or_unset), "--colors"),
         max_image_size: flag(cli.max_image_size, "--max-image-size"),
         image_memory: flag(cli.image_memory, "--image-memory"),
         diagram_timeout: flag(cli.diagram_timeout, "--diagram-timeout"),

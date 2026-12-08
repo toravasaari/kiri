@@ -33,7 +33,7 @@ use crate::images::Loads;
 use crate::present::adapter::{Cells, Identity, Sending};
 use crate::session::look::Look;
 use crate::term::{Interrupt, Mode, WindowSize};
-use crate::typeset::caps::Capabilities;
+use crate::typeset::caps::{Capabilities, Depth};
 
 mod adjusted;
 mod given;
@@ -90,13 +90,15 @@ pub trait Platform {
     fn stdout_is_terminal(&self) -> bool;
     /// Whether standard error is a terminal.
     fn stderr_is_terminal(&self) -> bool;
-    /// The terminal's profile, as `--mode`, `--width` and `--passthrough`
-    /// ask for it: the layout's capabilities, and what the encoder sends by.
+    /// The terminal's profile, as `--mode`, `--width`, `--passthrough` and
+    /// `colours` ask for it: the layout's capabilities, and what the encoder
+    /// sends by.
     fn capabilities(
         &self,
         mode: Mode,
         width: Option<u16>,
         passthrough: Passthrough,
+        colours: Option<Depth>,
     ) -> (Capabilities, Sending);
     /// The window's size, as standard output's terminal tells it.
     fn window(&self) -> Option<WindowSize>;

@@ -1,3 +1,4 @@
+use std::ops::Range;
 use std::rc::Rc;
 
 use super::*;
@@ -5,6 +6,7 @@ use crate::present::adapter::Inset;
 use crate::typeset::caps::KittyGraphics;
 use crate::typeset::images::size::{Placement, Shows, Size};
 use crate::typeset::images::{ImageKey, Images};
+use crate::typeset::reading::engine::RowLink;
 
 const IMAGE: Identity = Identity::new(0x0712_3456);
 const OTHER: Identity = Identity::new(0x0965_4321);
@@ -183,7 +185,7 @@ fn a_row_with_an_inset_is_the_part_the_inset_and_the_part_each_with_its_links() 
     };
     let mut kitty = Kitty::default();
     // The inset is not on the first row: the part alone, with its link.
-    let run = |columns: Range<u16>| graphics::LinkRun {
+    let run = |columns: Range<u16>| crate::present::cells::Link {
         columns,
         url: "https://l.example/",
     };

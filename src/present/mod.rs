@@ -7,7 +7,10 @@
 //! The I/O that reaches the terminal is in `src/term/`, the platform's part.
 
 pub mod adapter;
+pub mod blocks;
+pub mod cache;
 pub mod cell_query;
+pub mod cells;
 pub mod chosen;
 pub mod clipboard;
 pub mod encoder;
@@ -20,6 +23,7 @@ pub mod render;
 pub mod scene;
 #[cfg(test)]
 pub(crate) mod seen;
+pub mod sgr;
 pub mod sixel;
 pub mod tmux;
 

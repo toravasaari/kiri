@@ -206,7 +206,9 @@ The terminal layer: the bytes kiri sends to a terminal and the decoding of what 
 |---|---|
 | [`adapter.rs`](../src/present/adapter.rs) | The contract between the encoder and a terminal's way of showing images: the sending facts and the two parts every adapter and every held adapter implements. Tests: `tests.rs`. |
 | [`answers.rs`](../src/present/answers.rs) | The terminal's answers to the probe's queries, read without I/O. Tests: `props.rs`. |
+| [`cache.rs`](../src/present/cache.rs) | `Lru`, a least-recently-used cache with a budget in bytes, for the slices kiri has encoded and the pictures it prepared them from. |
 | [`cell_query.rs`](../src/present/cell_query.rs) | Asking the terminal for the size of its cells: the query bytes and the reading of the answer. |
+| [`cells.rs`](../src/present/cells.rs) | Hyperlinks over a run of cells, written in one place, and the colour type of the cells. |
 | [`chosen.rs`](../src/present/chosen.rs) | The adapter of the terminal kiri draws on, chosen once by its graphics. Tests: `tests.rs`. |
 | [`clipboard.rs`](../src/present/clipboard.rs) | Copying text to the terminal's clipboard with OSC 52: it builds the bytes and writes them to an `impl Write`. |
 | [`encoder.rs`](../src/present/encoder.rs) | Scales the images a layout shows and sends them through the adapter contract, keeping what the terminal holds of them in the ledger. Tests: `tests.rs`. |
@@ -216,7 +218,22 @@ The terminal layer: the bytes kiri sends to a terminal and the decoding of what 
 | [`presenter.rs`](../src/present/presenter.rs) | Writes a `Scene` to an `impl Write` through the `Writer` as one synchronized update: the lines row by row, then the bars in the order of the scene. Tests: `area_tests.rs`, `pieces_tests.rs`, `pieces_tests/`, `placed_tests.rs`, `sixel_tests.rs`, `tests.rs`. |
 | [`render.rs`](../src/present/render.rs) | The entry points that lay a document out and write it, one for each kind of thing shown. |
 | [`scene.rs`](../src/present/scene.rs) | What a frame of the pager shows, as data: a `Scene` made of surfaces, bottom first, and `flatten`, which lays the lines of a scene on the rows of the window. |
+| [`sgr.rs`](../src/present/sgr.rs) | The SGR code of a colour and the 256-colour palette it is written in, for text and for block pictures alike. Tests: `tests.rs`. |
 | [`tmux.rs`](../src/present/tmux.rs) | Running inside tmux: graphics sequences reach the terminal only wrapped in tmux's passthrough, `ESC P tmux ; … ESC \` with every ESC inside doubled. Tests: `tests.rs`. |
+
+### [`src/present/blocks/`](../src/present/blocks/mod.rs)
+
+Block characters as an image: a picture cut into cells, each drawn with a character of a set and two colours, pure and with no terminal in it. Tests: `tests.rs`, `tests_tables.rs`.
+
+| File | What it does |
+|---|---|
+| [`adapter.rs`](../src/present/blocks/adapter.rs) | Block characters behind the adapter contract, in the Inline model: a row of a picture is its cells' characters in their colours. Tests: `tests.rs`. |
+| [`colour.rs`](../src/present/blocks/colour.rs) | Colours of the block encoder: sRGB bytes, their linear light and Oklab, the palettes, and the colour a cell is written with. |
+| [`encode.rs`](../src/present/blocks/encode.rs) | The encoders of a picture into cells: true colour, and its cells mapped to 256 colours, grey, black and white or the 16 colours. |
+| [`prepare.rs`](../src/present/blocks/prepare.rs) | A picture made ready for the block adapter: resampled to 8 by 16 pixels a cell, flattened onto the colour under it, and encoded into cells. Tests: `tests.rs`. |
+| [`quant.rs`](../src/present/blocks/quant.rs) | The 16-colour encoder: each character and pair of palette colours is judged by its pixels and by the colour the cell shows from a distance. |
+| [`symbols.rs`](../src/present/blocks/symbols.rs) | Block characters as coverage masks: each character draws the pixels of an 8 x 16 cell that its mask marks, grouped by the sets a caller may allow. |
+| [`tone.rs`](../src/present/blocks/tone.rs) | The tone step of the 16-colour preset: the picture's light end lifted and its faint colours made stronger, before the palette sees it. |
 
 ### `src/present/encoder/`
 
@@ -253,7 +270,6 @@ Sixel: the bytes of a picture for terminals that draw pixels written at the curs
 | File | What it does |
 |---|---|
 | [`adapter.rs`](../src/present/sixel/adapter.rs) | Sixel behind the adapter contract, in the Inline model: each row of an image is a sixel one cell high over blank cells, written each time it is drawn. Tests: `tests.rs`. |
-| [`cache.rs`](../src/present/sixel/cache.rs) | `Lru`, a least-recently-used cache with a budget in bytes, for the slices kiri has encoded and the pictures it prepared them from. |
 | [`encode.rs`](../src/present/sixel/encode.rs) | The sixel encoder: a picture made ready once and cut into slices of one cell's height, each written as one sixel sequence. |
 | [`palette.rs`](../src/present/sixel/palette.rs) | Colours for the sixel encoder: flattening a picture onto a colour, counting colours and reducing them to a palette. |
 | [`prepare.rs`](../src/present/sixel/prepare.rs) | Slicing the rows of a frame ahead, off the loop: sixel's side of the contract's preparing part (`crate::present::adapter::Prepare`). |

@@ -35,6 +35,7 @@ use crate::session::settings::{
     Toc,
 };
 use crate::term::Mode;
+use crate::typeset::caps::Depth;
 use crate::typeset::inputs::{Headings, RenderErrors, TableRows};
 use crate::typeset::parse::{HtmlLevel, HtmlTags};
 use crate::typeset::reading::DEFAULT_ZOOM;
@@ -436,6 +437,12 @@ settings! {
         key "mode", owner "term", effect Display, medium Both, scope General,
         flag Some("--mode"), help Some("Which terminal features to use [default: auto]\n\n\
         Colours stay off when NO_COLOR is set."), env Env::is("KIRI_MODE");
+
+        /// The colours the terminal shows, when not what it says.
+        colors: Option<Depth> = None;
+        key "colors", owner "term", effect Display, medium Both, scope General,
+        flag Some("--colors"), help Some("Colours the terminal shows: 16, 256, gray, mono or truecolor\n\n\
+        Gray and mono are for pictures in block characters only. Unset, the terminal's own answers decide, as `colors` in the configuration file does."), env Env::is("KIRI_COLORS");
 
         /// The width in cells, when not the terminal's.
         width: Option<u16> = None;

@@ -22,7 +22,8 @@ use crate::present::kitty::adapter::Kitty;
 use crate::present::kitty::query;
 use crate::present::tmux::Pane;
 use crate::typeset::caps::{
-    Capabilities, Carrier, Effort, Graphics, KittyGraphics, Playback, Showing, SixelGraphics,
+    BlockGraphics, Capabilities, Carrier, Depth, Effort, ForcedGraphics, Graphics, KittyGraphics,
+    Playback, Showing, SixelGraphics,
 };
 use crate::typeset::facts::{self, Fact};
 
@@ -41,6 +42,10 @@ pub enum Mode {
     /// them. The terminal is still asked for its cell size and its
     /// sixel limits.
     Sixel,
+    /// Pictures in block characters whether or not the terminal draws any
+    /// image protocol. The terminal is still asked, for its cell size and
+    /// its 16 colours.
+    Blocks,
 }
 
 /// What kiri learnt about a terminal and how, for `--doctor`.
@@ -61,6 +66,9 @@ pub struct Detection {
     pub background: bool,
     /// What kiri learnt from tmux, when it wraps graphics for tmux.
     pub tmux: Option<Pane>,
+    /// The terminal's name from the environment, where its answers gave
+    /// none and nothing carries it: Alacritty answers no version query.
+    pub named: Option<String>,
 }
 
 /// How kiri learnt the size of a cell in pixels.
@@ -112,12 +120,14 @@ impl Detection {
 /// The capabilities to render with in `mode`. `width` overrides the
 /// terminal's own width. `NO_COLOR` turns colours off in every mode,
 /// including the forced ones. `passthrough` says whether kitty's graphics
-/// go through tmux. The sending half of the profile comes with them.
+/// go through tmux. `colours` is the colour depth the user chose, when they
+/// chose one. The sending half of the profile comes with them.
 pub fn capabilities(
     mode: Mode,
     width: Option<u16>,
     env: &Environment,
     passthrough: Passthrough,
+    colours: Option<Depth>,
 ) -> (Capabilities, Sending) {
     let (window, terminal) = stdout_window();
     let forced = mode == Mode::Sixel;
@@ -131,6 +141,7 @@ pub fn capabilities(
         terminal,
         ask,
         &tmux::run,
+        colours,
     );
     (found.caps, found.sending)
 }
@@ -143,9 +154,10 @@ pub fn examine(
     width: Option<u16>,
     env: &Environment,
     passthrough: Passthrough,
+    colours: Option<Depth>,
 ) -> Detection {
     match probe::controlling_terminal() {
-        Some(tty) => examine_on(&tty, mode, width, env, passthrough, &tmux::run),
+        Some(tty) => examine_on(&tty, mode, width, env, passthrough, colours, &tmux::run),
         None => {
             let (window, terminal) = stdout_window();
             let ask = |_, _| None;
@@ -158,6 +170,7 @@ pub fn examine(
                 terminal,
                 ask,
                 &tmux::run,
+                colours,
             )
         }
     }
@@ -176,12 +189,23 @@ fn examine_on(
     width: Option<u16>,
     env: &Environment,
     passthrough: Passthrough,
+    colours: Option<Depth>,
     tmux: Run,
 ) -> Detection {
     let forced = mode == Mode::Sixel;
     let ask = |ask_cell_size, graphics| probe::ask(tty, ask_cell_size, graphics, forced);
     let window = window_size(tty);
-    let detection = detect(mode, width, env, passthrough, window, true, ask, tmux);
+    let detection = detect(
+        mode,
+        width,
+        env,
+        passthrough,
+        window,
+        true,
+        ask,
+        tmux,
+        colours,
+    );
     Detection {
         background: probe::runs_in_background(tty),
         ..detection
@@ -204,10 +228,12 @@ pub(crate) fn detect(
     terminal: bool,
     ask: impl FnOnce(bool, GraphicsQuery) -> Option<Vec<u8>>,
     tmux: Run,
+    colours: Option<Depth>,
 ) -> Detection {
     let width = width.or(window.map(|w| w.columns)).unwrap_or(80);
     let in_tmux = tmux::in_tmux(env);
-    let asks_tmux = terminal && matches!(mode, Mode::Auto | Mode::Kitty | Mode::Sixel);
+    let asks_tmux =
+        terminal && matches!(mode, Mode::Auto | Mode::Kitty | Mode::Sixel | Mode::Blocks);
     // tmux is asked before the probe, which needs passthrough on.
     let pane = match passthrough {
         Passthrough::Detect if asks_tmux && in_tmux => Some(tmux::prepare(env, tmux)),
@@ -225,11 +251,12 @@ pub(crate) fn detect(
         None if in_tmux => GraphicsQuery::Skip,
         None => GraphicsQuery::Plain,
     };
+    let asks_probe = terminal && matches!(mode, Mode::Auto | Mode::Sixel | Mode::Blocks);
     let mut answers = None;
     let mut probe = None;
     let caps = match mode {
-        Mode::Auto | Mode::Sixel if !terminal => Capabilities::plain(width),
-        Mode::Auto | Mode::Sixel => {
+        Mode::Auto | Mode::Sixel | Mode::Blocks if !terminal => Capabilities::plain(width),
+        Mode::Auto | Mode::Sixel | Mode::Blocks => {
             let caps = with_environment(Capabilities::ansi(width), env);
             let caps = with_window(caps, window);
             // Inside tmux the window's pixel size may be tmux's guess, so
@@ -256,18 +283,32 @@ pub(crate) fn detect(
             }
         }
     };
+    let named = (asks_probe && pane.is_none() && !in_tmux)
+        .then(|| named_if_unnamed(probe.as_ref(), env))
+        .flatten();
     let wanted = Wanted {
         passthrough,
-        forced_sixel: mode == Mode::Sixel && terminal,
+        forced: match mode {
+            Mode::Sixel if terminal => Some(ForcedGraphics::Sixel),
+            Mode::Blocks if terminal => Some(ForcedGraphics::Blocks),
+            _ => None,
+        },
         effort: image_compression(env).map_or(Effort::DEFAULT, Effort::new),
+        colours,
+        fallback: mode == Mode::Auto,
+        named: named.clone(),
+    };
+    // Colour is off before the profile, which makes pictures of blocks only
+    // where the cells can take colours: `NO_COLOR` turns it off in every
+    // mode, including the forced ones.
+    let caps = Capabilities {
+        color: caps.color && !no_color(env),
+        ..caps
     };
     let (mut caps, sending) = profile(caps, probe.as_ref(), pane.as_ref(), &wanted);
     // `width` is the layout's; the window keeps its own columns, which
     // differ from it only when the command line gives another width.
     caps.window_width = window.map_or(width, |window| window.columns);
-    if no_color(env) {
-        caps.color = false;
-    }
     Detection {
         caps,
         sending,
@@ -275,21 +316,57 @@ pub(crate) fn detect(
         answers,
         background: false,
         tmux: pane,
+        named,
     }
+}
+
+/// The name of a terminal that answers no version query, from what it puts in
+/// the environment: Alacritty by `TERM=alacritty` or `ALACRITTY_WINDOW_ID`,
+/// VTE terminals such as GNOME Terminal by `VTE_VERSION` and Konsole by
+/// `KONSOLE_VERSION`. Only these are named so; any other terminal that
+/// names nothing stays unnamed. Never behind a carrier, where the
+/// environment may be the one of the terminal tmux was started in.
+pub(crate) fn terminal_from_environment(env: &Environment) -> Option<String> {
+    let set = |value: &Option<std::ffi::OsString>| value.as_deref().is_some_and(|v| !v.is_empty());
+    if env.term.as_deref() == Some(OsStr::new("alacritty")) || set(&env.alacritty_window_id) {
+        return Some("Alacritty".into());
+    }
+    if let Some(version) = env.vte_version.as_deref().and_then(OsStr::to_str)
+        && !version.is_empty()
+    {
+        return Some(format!("VTE({version})"));
+    }
+    set(&env.konsole_version).then(|| "Konsole".into())
+}
+
+/// The environment's name of the terminal, when its answers gave none and
+/// nothing carries it (zellij and tmux answer in their own names).
+fn named_if_unnamed(probe: Option<&answers::Probe>, env: &Environment) -> Option<String> {
+    let told = probe.is_some_and(|probe| probe.terminal.is_some() || probe.carrier.is_some());
+    terminal_from_environment(env).filter(|_| !told)
 }
 
 /// What the profile takes besides what the terminal answered and what
 /// carries it: the settings of the run.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub(crate) struct Wanted {
     /// Whether tmux was asked about links, with `Detect`, or told to be
     /// there, with `Tmux`.
     pub passthrough: Passthrough,
-    /// Whether `--mode sixel` says the graphics are sixel whatever the
+    /// The graphics `--mode sixel` or `--mode blocks` say, whatever the
     /// terminal answered.
-    pub forced_sixel: bool,
+    pub forced: Option<ForcedGraphics>,
     /// How hard the pixels of an image are compressed.
     pub effort: Effort,
+    /// The colour depth the user chose, which wins over what the terminal
+    /// and tmux say; `None` leaves it to them.
+    pub colours: Option<Depth>,
+    /// Whether pictures fall back to block characters where nothing draws
+    /// them: in auto mode, not in the modes that name their graphics or
+    /// ask for none.
+    pub fallback: bool,
+    /// The terminal's name from the environment, where its answers gave none.
+    pub named: Option<String>,
 }
 
 /// The profile of a run: what the terminal answered in `probe` and what
@@ -308,13 +385,34 @@ pub(crate) fn profile(
 ) -> (Capabilities, Sending) {
     let name = probe.and_then(|probe| probe.carrier.clone());
     let carrier = pane.map_or_else(Carrier::none, |pane| tmux_carrier(pane, name));
+    // The terminal's name for the facts of blocks: behind tmux the pane's
+    // client, whose own answer is tmux's; else the probe's, else the
+    // environment's.
+    let terminal = match pane {
+        Some(pane) => pane.client.clone(),
+        None => probe
+            .and_then(|probe| probe.terminal.clone())
+            .or_else(|| wanted.named.clone()),
+    };
     let mut caps = match (probe, pane) {
         (Some(probe), None) => with_probe(caps, probe, &carrier),
         (Some(probe), Some(pane)) => behind_carrier(caps, probe, pane, &carrier),
         (None, _) => caps,
     };
-    if wanted.forced_sixel {
+    if wanted.forced == Some(ForcedGraphics::Sixel) {
         caps = forced_sixel(caps, probe, pane, &carrier);
+    }
+    // Behind tmux, the terminal outside says 24-bit colour in tmux's `RGB`
+    // feature, whether or not it answered the probe.
+    if pane.is_some_and(|pane| pane.rgb == Some(true)) {
+        caps.colours = Depth::True;
+    }
+    if let Some(colours) = wanted.colours {
+        caps.colours = colours;
+    }
+    // Blocks are made in the depth the terminal has, which is known now.
+    if wanted.forced == Some(ForcedGraphics::Blocks) {
+        caps = with_blocks(caps, terminal.clone(), &carrier);
     }
     // The carrier is the one source of what passes: tmux passes no text
     // sizing, and where none is between, every fact is passed.
@@ -325,12 +423,22 @@ pub(crate) fn profile(
     if pane.is_some() && wanted.passthrough == Passthrough::Detect {
         caps.hyperlinks = carrier.passes_links == Some(true);
     }
-    caps.carrier = carrier;
+    caps.carrier = carrier.clone();
     // Sixel placed at the pane's cells through tmux is not scrolled by the
     // terminal: tmux redraws a pane beside another instead of scrolling it,
     // and the pictures would go.
     if caps.sixel_through_carrier() {
         caps.scroll = false;
+    }
+    // Where nothing draws images, pictures are made of block characters, if
+    // the output can show them. Sixel that waits for the size of a cell
+    // draws once it is known, so it stays.
+    if wanted.fallback
+        && !caps.draws_images()
+        && !caps.sixel_waits_for_cells()
+        && caps.fits_blocks()
+    {
+        caps = with_blocks(caps, terminal, &carrier);
     }
     // Nobody plays an animation where no image is drawn, whatever
     // `playback` said of the graphics above.
@@ -376,6 +484,21 @@ fn forced_sixel(
     caps
 }
 
+/// `caps` with blocks as the graphics, in the depth `caps` have and with the
+/// groups of characters that the table of facts (`typeset::facts`) says the
+/// terminal that names itself `terminal` draws well; a terminal the table
+/// does not name gets the safe set, with `--mode blocks` too.
+fn with_blocks(
+    mut caps: Capabilities,
+    terminal: Option<String>,
+    carrier: &Carrier,
+) -> Capabilities {
+    caps.graphics = Graphics::Blocks(BlockGraphics::for_terminal(caps.colours, terminal.clone()));
+    caps.playback = playback(&caps.graphics, terminal.as_deref(), carrier);
+    caps.scroll = scrolls(terminal.as_deref(), &caps.graphics);
+    caps
+}
+
 /// Whether the terminal that tells its name and version as `terminal`
 /// scrolls its screen right for a shifted frame, as the table of facts
 /// (`typeset::facts`) says of the terminals it was measured in. Any other
@@ -399,12 +522,35 @@ fn name_facts(sixel: &mut SixelGraphics, terminal: Option<&str>) {
 }
 
 /// `caps` with what the environment tells without asking the terminal:
-/// 24-bit colour and hyperlinks.
+/// the colours, from `COLORTERM` or else from `TERM`, and hyperlinks.
 fn with_environment(mut caps: Capabilities, env: &Environment) -> Capabilities {
     let colorterm = env.colorterm.as_deref();
-    caps.truecolor = colorterm.is_some_and(|v| v == "truecolor" || v == "24bit");
+    caps.colours = if colorterm.is_some_and(|v| v == "truecolor" || v == "24bit") {
+        Depth::True
+    } else {
+        term_depth(env.term.as_deref().and_then(OsStr::to_str))
+    };
     caps.hyperlinks = hyperlinks_by_environment(env);
+    caps.console = env.term.as_deref() == Some(OsStr::new("linux"));
     caps
+}
+
+/// The colours of a terminal that says its type as `term`, when the
+/// environment says no 24-bit colour: 16 for the console, `vt` and a
+/// number (`vt100`) and `ansi`, which have 16 colours, and 256 for the rest,
+/// `vte` and `vte-256color` too.
+fn term_depth(term: Option<&str>) -> Depth {
+    match term {
+        Some("linux" | "ansi") => Depth::C16,
+        Some(term)
+            if term
+                .strip_prefix("vt")
+                .is_some_and(|rest| rest.starts_with(|c: char| c.is_ascii_digit())) =>
+        {
+            Depth::C16
+        }
+        _ => Depth::C256,
+    }
 }
 
 /// `caps` with what the terminal's answers to the probe tell, behind
@@ -459,9 +605,11 @@ fn with_probe(mut caps: Capabilities, probe: &answers::Probe, carrier: &Carrier)
     // of them also do 24-bit colour, OSC 8 and underline styles.
     // A terminal that kept a colour it was set in 24 bits has 24-bit colour,
     // whatever its environment says; xterm sets no `COLORTERM`.
-    caps.truecolor |= probe.truecolor;
+    if probe.truecolor {
+        caps.colours = Depth::True;
+    }
     if probe.text_sizing || probe.kitty_graphics {
-        caps.truecolor = true;
+        caps.colours = Depth::True;
         caps.hyperlinks = true;
         caps.styled_underlines = true;
     }
@@ -513,6 +661,8 @@ fn behind_carrier(
 /// the presenter say. A sixel terminal gets each frame from kiri, drawn
 /// again as a still is, unless a carrier that wraps graphics is between:
 /// tmux drops output over about 8 bytes a cell, and a frame is far more.
+/// Block characters are drawn again for each frame behind any carrier, as
+/// they are text.
 /// Where images are placed row by row, as zellij, the terminal answers no
 /// animation command, so kiri gets each frame too, whatever the name says.
 /// No graphics, no playback.
@@ -525,6 +675,12 @@ fn playback(graphics: &Graphics, terminal: Option<&str>, carrier: &Carrier) -> P
                 true => Playback::None,
             };
         }
+        // Block characters are text, written again for each frame, and a
+        // carrier passes them as it does any text: tmux 3.6 kept up with a
+        // window-sized animation at ten frames a second, and with a
+        // terminal that reads slower it drops the frames it cannot send and
+        // shows the later ones.
+        Graphics::Blocks(_) => return Playback::Redraw,
         Graphics::Kitty(KittyGraphics {
             showing: Showing::Placed,
             ..

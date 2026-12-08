@@ -29,10 +29,11 @@ use std::sync::Arc;
 use crate::present::adapter::{
     Adapter, Drawing, Facts, FrameSignal, Identity, Inset, Kept, Model, Plan, Prepare, Row, Slices,
 };
+use crate::present::cache::Lru;
+use crate::present::cells::{Rgb, clip};
 use crate::present::sixel::prepare::Preparer;
-use crate::present::sixel::{Link, Lru, Options, Prepared, Rgb, Tile, slice_row, write_cells};
+use crate::present::sixel::{Options, Prepared, Tile, slice_row, write_cells};
 use crate::typeset::caps::SixelGraphics;
-use crate::typeset::reading::engine::RowLink;
 
 #[cfg(test)]
 mod tests;
@@ -350,21 +351,4 @@ fn shift(tiles: &[Tile], by: u16, to: &mut Vec<Tile>) {
         offset: tile.offset + by,
         bytes: tile.bytes.clone(),
     }));
-}
-
-/// `links` as links over the sixel of the image's columns `written`,
-/// counted from the first of them: what is over other columns is left out
-/// and a link that reaches past them ends at their edge. (kitty's adapter
-/// clips the links over its placeholders the same way.)
-fn clip<'a>(links: &'a [RowLink], written: &Range<u16>) -> Vec<Link<'a>> {
-    (links.iter())
-        .filter_map(|link| {
-            let from = link.columns.start.max(written.start);
-            let to = link.columns.end.min(written.end);
-            (from < to).then(|| Link {
-                columns: from - written.start..to - written.start,
-                url: &link.url,
-            })
-        })
-        .collect()
 }

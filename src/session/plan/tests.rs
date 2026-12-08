@@ -8,7 +8,7 @@ fn ghostty() -> Capabilities {
         terminal: Some("ghostty 1.1.3".into()),
         ..match caps.graphics {
             Graphics::Kitty(kitty) => kitty,
-            Graphics::None | Graphics::Sixel(_) => unreachable!(),
+            Graphics::None | Graphics::Sixel(_) | Graphics::Blocks(_) => unreachable!(),
         }
     });
     caps
@@ -35,11 +35,41 @@ fn sixel_behind_tmux(placed: bool) -> Capabilities {
 }
 
 #[test]
-fn printing_draws_no_sixel_through_tmux_and_changes_nothing_else() {
-    let printed = for_printing(sixel_behind_tmux(true));
-    assert_eq!(printed.graphics, Graphics::None);
-    assert!(!printed.draws_images());
+fn printing_through_tmux_draws_blocks_in_place_of_sixel_and_changes_nothing_else() {
+    use crate::typeset::caps::{Depth, Group, SixelGraphics};
+    let foot = |caps: Capabilities| Capabilities {
+        graphics: Graphics::Sixel(SixelGraphics::unknown(Some("foot(1.25.0)".into()))),
+        colours: Depth::C256,
+        ..caps
+    };
+    let printed = for_printing(foot(sixel_behind_tmux(true)));
+    // Blocks of the terminal's name and the depth it has, with no animation.
+    let Graphics::Blocks(blocks) = &printed.graphics else {
+        panic!("block graphics: {:?}", printed.graphics);
+    };
+    assert_eq!(blocks.terminal.as_deref(), Some("foot(1.25.0)"));
+    assert_eq!(blocks.colours, Depth::C256);
+    assert!(blocks.set.has(Group::Wedge) && !blocks.set.has(Group::Octant));
+    assert!(printed.draws_images());
+    assert_eq!(printed.playback, Playback::None);
+    // Blocks are not fine enough for reading mode.
     assert!(!reading(true, &printed));
+    // Without colour, or on the Linux console, there is nothing to draw
+    // with: the images show their alt text, as before.
+    for caps in [
+        Capabilities {
+            color: false,
+            ..sixel_behind_tmux(true)
+        },
+        Capabilities {
+            console: true,
+            ..sixel_behind_tmux(true)
+        },
+    ] {
+        let printed = for_printing(caps);
+        assert_eq!(printed.graphics, Graphics::None);
+        assert!(!printed.draws_images());
+    }
     // Outside tmux, behind a carrier with no place, and on kitty behind
     // tmux, printing draws as the pager does.
     let kitty = Capabilities {
@@ -154,10 +184,12 @@ fn reading_mode_that_is_asked_for_but_not_drawn_is_warned_of() {
     assert_eq!(warning.code, Code::ReadingMode);
     let warning = warning.to_string();
     assert!(
-        warning.starts_with("reading mode needs a terminal"),
+        warning.starts_with("reading mode needs pictures"),
         "{warning}"
     );
     assert_eq!(reading_warning(true, &Capabilities::kitty(80)), None);
+    // Blocks draw pictures, but not fine enough for text: reading mode is off.
+    assert!(reading_warning(true, &Capabilities::blocks(80)).is_some());
     assert_eq!(reading_warning(false, &Capabilities::ansi(80)), None);
 }
 
@@ -451,8 +483,9 @@ fn never_and_always_stay_as_they_are_behind_tmux_with_sixel() {
 
 #[test]
 fn the_print_gate_and_the_paging_rule_agree() {
-    // Wherever the rule pages, printing would draw no sixel; so a run that
-    // pages always draws it, and one that prints never has it to draw.
+    // Wherever the rule pages, printing would draw no sixel (it draws
+    // blocks); so a run that pages always draws it, and one that prints
+    // never has it to draw.
     let placed = sixel_behind_tmux(true);
     for (paging, pages_for_sure) in [
         (Paging::Auto, true),
@@ -462,7 +495,7 @@ fn the_print_gate_and_the_paging_rule_agree() {
         let paged = for_placed_sixel(paging, Route::One, &placed, ImageMode::Auto, true);
         assert_eq!(paged != Paging::Never, pages_for_sure, "{paging:?}");
         let caps = for_output(paged != Paging::Never, placed.clone());
-        assert_eq!(caps.draws_images(), pages_for_sure, "{paging:?}");
+        assert_eq!(caps.sixel_through_carrier(), pages_for_sure, "{paging:?}");
     }
 }
 
@@ -470,10 +503,12 @@ fn the_print_gate_and_the_paging_rule_agree() {
 fn auto_prints_behind_tmux_with_sixel_when_keys_cannot_be_read_and_images_are_auto() {
     let placed = sixel_behind_tmux(true);
     for route in [Route::One, Route::Several] {
-        // The pager could not open, so printed it is, with alt text.
+        // The pager could not open, so printed it is, with blocks.
         let paging = for_placed_sixel(Paging::Auto, route, &placed, ImageMode::Auto, false);
         assert_eq!(paging, Paging::Never, "{route:?}");
-        assert!(!for_output(paging != Paging::Never, placed.clone()).draws_images());
+        let printed = for_output(paging != Paging::Never, placed.clone());
+        assert!(!printed.sixel_through_carrier());
+        assert_eq!(printed.graphics.name(), "blocks");
         // `--images` and `images = true` force the pictures, blank cells too.
         for (paging, images) in [
             (Paging::Auto, ImageMode::On),
@@ -482,7 +517,7 @@ fn auto_prints_behind_tmux_with_sixel_when_keys_cannot_be_read_and_images_are_au
             let chosen = for_placed_sixel(paging, route, &placed, images, false);
             assert_eq!(chosen, Paging::Always, "{route:?} {paging:?} {images:?}");
         }
-        // `-p` prints alt text too; the caller tells why.
+        // `-p` prints blocks too; the caller tells why.
         let chosen = for_placed_sixel(Paging::Always, route, &placed, ImageMode::Auto, false);
         assert_eq!(chosen, Paging::Never, "{route:?}");
         let chosen = for_placed_sixel(Paging::Always, route, &placed, ImageMode::Auto, true);
@@ -524,4 +559,19 @@ fn other_terminals_page_as_before_whether_or_not_keys_can_be_read() {
             }
         }
     }
+}
+
+#[test]
+fn reading_mode_is_shown_where_the_terminal_draws_fine_pictures() {
+    // Kitty and sixel draw the pictures reading mode is made of; without
+    // images it is not shown, and says why when it was asked for.
+    for caps in [Capabilities::kitty(80), Capabilities::sixel(80)] {
+        assert!(reading(true, &caps));
+        assert!(!reading(false, &caps));
+        assert!(reading_warning(true, &caps).is_none());
+    }
+    let ansi = Capabilities::ansi(80);
+    assert!(!reading(true, &ansi));
+    assert!(reading_warning(true, &ansi).is_some());
+    assert!(reading_warning(false, &ansi).is_none());
 }

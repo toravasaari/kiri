@@ -444,7 +444,7 @@ fn a_cell_that_names_nothing_is_the_one_after_its_left_neighbour_of_the_same_col
     assert_eq!(cells[3].unwrap().column, 5);
     assert_eq!(read_cells(&short).0, cells);
     // A link in the middle starts a cell that names itself.
-    let links = [crate::present::kitty::graphics::LinkRun {
+    let links = [crate::present::cells::Link {
         columns: 1..3,
         url: "https://example.org/",
     }];

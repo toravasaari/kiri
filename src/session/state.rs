@@ -74,7 +74,7 @@ pub const FRAME: Duration = Duration::from_millis(50);
 pub const NOTHING_TO_FOLLOW: &str = "nothing to follow";
 
 /// Why `M` does not turn reading mode on.
-pub const NEEDS_IMAGES: &str = "reading mode needs a terminal that draws images";
+pub const NEEDS_IMAGES: &str = "reading mode needs pictures fine enough for text";
 
 /// Why `B` does nothing: neither the theme nor the terminal gave a colour.
 pub const NO_BACKGROUND: &str = "background colour not known";
@@ -1209,7 +1209,7 @@ impl State {
     /// Answers `M`: reading mode goes on or off. The loop loads what it
     /// shows that the text does not once it lays the document out again.
     fn reading(&mut self, run: &Run) -> Vec<Effect> {
-        if !run.draws_images {
+        if !run.fine_images {
             self.told = Some(Told::new(NEEDS_IMAGES));
             return vec![Effect::Relayout { reuse: false }];
         }
@@ -1233,7 +1233,7 @@ impl State {
     /// about how large they are now. Text mode takes the zoom too, for when
     /// reading mode comes back; without images there is no reading mode.
     fn step_zoom(&mut self, larger: bool, layout: &Layout, run: &Run, now: Instant) -> Vec<Effect> {
-        if !run.draws_images {
+        if !run.fine_images {
             self.told = Some(Told::new(NEEDS_IMAGES));
             return Vec::new();
         }

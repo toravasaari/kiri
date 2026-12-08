@@ -51,6 +51,46 @@ fn on_sixel_an_image_is_drawn_with_its_rows_and_no_kitty_command_is_written() {
     assert!(!out.contains(crate::present::kitty::graphics::PLACEHOLDER));
 }
 
+/// A document with a picture of 4 × 2 cells in four stripes, red, blue,
+/// green and yellow, whose cells are each two colours one above the other,
+/// and the capabilities of a terminal that shows it in blocks.
+fn striped() -> (Document, Inputs) {
+    let document = crate::typeset::parse::parse("Above\n\n![stripes](stripes.png)\n\nBelow\n");
+    let mut inputs = Inputs::new(Capabilities::blocks(80));
+    let stripes = image::RgbaImage::from_fn(40, 40, |_, y| {
+        image::Rgba(match y / 10 {
+            0 => [255, 0, 0, 255],
+            1 => [0, 0, 255, 255],
+            2 => [0, 255, 0, 255],
+            _ => [255, 255, 0, 255],
+        })
+    });
+    inputs
+        .images
+        .insert("stripes.png", Ok(crate::images::Source::Raster(stripes)));
+    (document, inputs)
+}
+
+// Blocks are not among the terminals of `on_both`: that would grow the
+// slowest suite by half, and a frame of blocks has no sends or ids to
+// compare with kitty's. Their frame is pinned here and in the output tests.
+#[test]
+fn in_blocks_a_picture_is_two_rows_of_characters_and_nothing_else_is_written() {
+    let (document, inputs) = striped();
+    let mut terminal = Fake::new(60, 8, &[b"q"]);
+    let out = written(&document, inputs, &mut terminal, None);
+    assert!(!out.contains("\x1b_G"), "no kitty command: {out:?}");
+    assert!(!out.contains("\x1bP"), "no sixel: {out:?}");
+    assert_eq!(out.matches('▀').count(), 8, "{out:?}");
+    // The first frame, one piece to a line, as the pager writes it.
+    let frame = terminal.frames().remove(0);
+    let pieces: Vec<String> = (frame.split('\x1b'))
+        .filter(|piece| !piece.is_empty())
+        .map(|piece| format!("ESC{}", piece.escape_debug()))
+        .collect();
+    insta::assert_snapshot!(pieces.join("\n"));
+}
+
 /// Reloads `document` with the image `square.png` in `rgba`.
 struct Repaint {
     document: Document,

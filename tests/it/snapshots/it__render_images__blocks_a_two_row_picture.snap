@@ -1,0 +1,10 @@
+---
+source: tests/it/render_images.rs
+expression: visible(&out)
+---
+  Above
+
+  ␛[38;2;255;0;0;48;2;0;0;255m▀▀▀▀␛[39;49m
+  ␛[38;2;0;255;0;48;2;255;255;0m▀▀▀▀␛[39;49m
+
+  Below

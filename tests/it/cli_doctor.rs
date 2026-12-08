@@ -14,7 +14,7 @@ use kiri::present::tmux::Pane;
 use kiri::term::{Detection, WindowSize};
 use kiri::typeset::caps::PanePlace;
 use kiri::typeset::caps::{
-    Capabilities, Carrier, Graphics, KittyGraphics, Playback, Showing, SixelGraphics,
+    Capabilities, Carrier, Depth, Graphics, KittyGraphics, Playback, Showing, SixelGraphics,
 };
 use kiri::typeset::theme::Theme;
 
@@ -439,6 +439,20 @@ fn the_initial_load_tells_where_it_comes_from() {
         &[("KIRI_INITIAL_LOAD", "wait")],
         row,
     );
+}
+
+#[test]
+fn the_colours_setting_tells_where_it_comes_from() {
+    let dir = Scratch::new("doctor-colors");
+    check_row(&dir, &[], &[], "| Colours setting | terminal | default |");
+    let row = "| Colours setting | 16 | `KIRI_COLORS=16` |";
+    check_row(&dir, &[], &[("KIRI_COLORS", "16")], row);
+    let row = "| Colours setting | 256 | `--colors` |";
+    check_row(&dir, &["--colors", "256"], &[("KIRI_COLORS", "16")], row);
+    let row = "| Colours setting | gray | `--colors` |";
+    check_row(&dir, &["--colors", "grey"], &[], row);
+    let row = "| Colours setting | mono | `KIRI_COLORS=mono` |";
+    check_row(&dir, &[], &[("KIRI_COLORS", "mono")], row);
 }
 
 #[test]
@@ -896,6 +910,7 @@ fn the_report_on_kitty() {
         ),
         background: false,
         tmux: None,
+        named: None,
     };
     let choices = choose(&Options::default(), &env, &Default::default());
     let facts = Facts {
@@ -931,6 +946,7 @@ fn report_with_playback(graphics: Graphics, playback: Playback) -> String {
         answers: None,
         background: false,
         tmux: None,
+        named: None,
     };
     let choices = choose(&Options::default(), &env, &Default::default());
     let facts = Facts {
@@ -943,6 +959,42 @@ fn report_with_playback(graphics: Graphics, playback: Playback) -> String {
         output: kiri::doctor::Output::Rendered,
     };
     stable(&report(&facts))
+}
+
+#[test]
+fn the_colours_row_names_256_or_16_unless_the_depth_is_24_bit() {
+    for (depth, row) in [
+        (Depth::True, "| Colours | 24-bit |"),
+        (Depth::C256, "| Colours | 256 colours |"),
+        (Depth::C16, "| Colours | 16 colours |"),
+        (Depth::Gray, "| Colours | grey |"),
+        (Depth::Mono, "| Colours | black and white |"),
+    ] {
+        let env = Environment::default();
+        let detection = Detection {
+            sending: Sending::default(),
+            caps: Capabilities {
+                colours: depth,
+                ..Capabilities::kitty(80)
+            },
+            window: None,
+            answers: None,
+            background: false,
+            tmux: None,
+            named: None,
+        };
+        let choices = choose(&Options::default(), &env, &Default::default());
+        let facts = Facts {
+            env: &env,
+            detection: &detection,
+            choices: &choices,
+            theme: &Theme::default(),
+            config_error: None,
+            theme_error: None,
+            output: kiri::doctor::Output::Rendered,
+        };
+        assert!(report(&facts).contains(row), "{depth:?}");
+    }
 }
 
 fn graphics_of(terminal: &str) -> Graphics {
@@ -964,7 +1016,7 @@ fn the_report_names_the_image_protocol_and_the_terminal_version() {
         terminal: None,
         ..match graphics_of("") {
             Graphics::Kitty(kitty) => kitty,
-            Graphics::None | Graphics::Sixel(_) => unreachable!(),
+            Graphics::None | Graphics::Sixel(_) | Graphics::Blocks(_) => unreachable!(),
         }
     }));
     assert!(
@@ -992,6 +1044,7 @@ fn report_sixel_behind_tmux(place: Option<kiri::typeset::caps::PanePlace>) -> St
         answers: None,
         background: false,
         tmux: None,
+        named: None,
     };
     let choices = choose(&Options::default(), &env, &Default::default());
     let facts = Facts {
@@ -1085,6 +1138,7 @@ fn report_with_graphics_and_cells(graphics: Graphics, cell_pixels: Option<(u16, 
         answers: None,
         background: false,
         tmux: None,
+        named: None,
     };
     let choices = choose(&Options::default(), &env, &Default::default());
     let facts = Facts {
@@ -1121,6 +1175,7 @@ fn report_with_graphics_and_answers(graphics: Graphics, answers: Option<&[u8]>) 
         answers: answers.map(<[u8]>::to_vec),
         background: false,
         tmux: None,
+        named: None,
     };
     let choices = choose(&Options::default(), &env, &Default::default());
     let facts = Facts {
@@ -1247,6 +1302,7 @@ fn report_with_carrier(carrier: Carrier) -> String {
         answers: None,
         background: false,
         tmux: None,
+        named: None,
     };
     let choices = choose(&Options::default(), &env, &Default::default());
     let facts = Facts {
@@ -1315,6 +1371,7 @@ fn tmux_terminal(pane: Option<Pane>, passthrough: Passthrough, hyperlinks: bool)
         answers: Some(b"\x1b_Gi=31;OK\x1b\\\x1bP>|tmux 3.8\x1b\\\x1b[?1;2;4c".to_vec()),
         background: false,
         tmux: pane,
+        named: None,
     };
     let options = Options {
         passthrough: Some(Setting::new(passthrough, Origin::Flag("--passthrough"))),
@@ -1504,6 +1561,7 @@ fn the_terminal_name_is_shown_as_code() {
         answers: Some(b"\x1bP>|evil *x* ![i](p.png)\x1b\\\x1b[?62;c".to_vec()),
         background: false,
         tmux: None,
+        named: None,
     };
     let choices = choose(&Options::default(), &env, &Default::default());
     let facts = Facts {
@@ -1533,6 +1591,7 @@ fn in_the_background_the_terminal_is_not_asked() {
         answers: None,
         background: true,
         tmux: None,
+        named: None,
     };
     let choices = choose(&Options::default(), &env, &Default::default());
     let facts = Facts {
@@ -1563,6 +1622,7 @@ fn a_silent_terminal_in_mode_sixel_did_not_answer() {
         answers: None,
         background: false,
         tmux: None,
+        named: None,
     };
     let options = Options {
         mode: Some(Setting::new(
@@ -1601,6 +1661,7 @@ fn heading_sizes_show_their_rounding() {
         answers: None,
         background: false,
         tmux: None,
+        named: None,
     };
     let choices = choose(&Options::default(), &env, &Default::default());
     let theme = kiri::typeset::theme::parse("[h1]\nscale = 3\n[h5]\nscale = 1.3\n").unwrap();

@@ -3,6 +3,7 @@
 use std::rc::Rc;
 
 use super::*;
+use crate::typeset::caps::Depth;
 use crate::typeset::reading::Fonts;
 use crate::typeset::reading::engine::Reading;
 
@@ -160,7 +161,7 @@ fn without_images_m_says_why() {
     let terminal = ran(&numbers(3), Capabilities::ansi(80), &[b"M"]);
     let last = terminal.seen().last().unwrap().text();
     assert!(
-        last.contains("reading mode needs a terminal that draws images"),
+        last.contains("reading mode needs pictures fine enough for text"),
         "{last:?}"
     );
 }
@@ -954,7 +955,7 @@ fn the_status_line_cuts_a_long_link_in_the_middle() {
 #[test]
 fn b_paints_the_rows_around_the_page_too() {
     let mut caps = screen();
-    caps.truecolor = true;
+    caps.colours = Depth::True;
     caps.background = Some(crate::typeset::color::Color::Rgb(16, 32, 48));
     let mut terminal = Fake::new(80, 10, &[b"B"]);
     let mut inputs = Inputs {
@@ -1324,5 +1325,15 @@ fn a_zoom_in_the_setting_is_where_z_starts_from() {
         assert_eq!(page_rows(&screens[0]), 6);
         assert_eq!(page_rows(screens.last().unwrap()), 7);
         assert!(screens.last().unwrap().text().contains("zoom: 125 %"));
+    });
+}
+
+#[test]
+fn z_zooms_reading_mode_on_kitty_and_sixel() {
+    on_both(|| {
+        let terminal = ran(&numbers(3), screen(), &[b"M", b"z"]);
+        let last = terminal.seen().last().unwrap().text();
+        assert!(last.contains("zoom:"), "{last:?}");
+        assert!(!last.contains("needs a terminal"), "{last:?}");
     });
 }

@@ -23,6 +23,7 @@ use base64::engine::general_purpose::STANDARD;
 use flate2::write::ZlibEncoder;
 
 use crate::present::adapter::{Cells, Crop, Identity, Play};
+use crate::present::cells::{Link, write_runs};
 use crate::typeset::caps::{self, Effort};
 
 /// The start of every sequence of the protocol, an APC with `G`: `ESC _ G`.
@@ -521,14 +522,6 @@ pub fn write_row(
     write_row_linked(out, id, row, columns, &[], form)
 }
 
-/// A hyperlink over some of the placeholders of a row: the columns it
-/// covers, counted from the first one written, and where it goes.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct LinkRun<'a> {
-    pub columns: Range<u16>,
-    pub url: &'a str,
-}
-
 /// `write_row`, with each of `links` as an OSC 8 hyperlink round the
 /// placeholders it covers, as for text: kitty keeps a hyperlink on the
 /// cells of placeholders and opens it as it does a link in text. The links
@@ -538,7 +531,7 @@ pub fn write_row_linked(
     id: Identity,
     row: u16,
     columns: Range<u16>,
-    links: &[LinkRun<'_>],
+    links: &[Link<'_>],
     form: Form,
 ) -> io::Result<()> {
     if row >= MAX_CELLS || columns.end > MAX_CELLS || columns.start > columns.end {
@@ -549,37 +542,16 @@ pub fn write_row_linked(
     let row = DIACRITICS[usize::from(row)];
     // The id's most significant byte, which the colour has no room for.
     let high = DIACRITICS[usize::from(high)];
-    let mut open = false;
-    // Whether the next cell names its position: the first does, and in the
-    // short form the first where a link starts or ends.
-    let mut name = true;
-    for (at, column) in DIACRITICS[usize::from(columns.start)..usize::from(columns.end)]
-        .iter()
-        .enumerate()
-    {
-        let at = at as u16;
-        if let Some(link) = links.iter().find(|link| link.columns.start == at) {
-            // Control characters would end the sequence early.
-            let url: String = link.url.chars().filter(|c| !c.is_control()).collect();
-            write!(out, "\x1b]8;;{url}\x1b\\")?;
-            open = true;
-            name = true;
+    let columns = &DIACRITICS[usize::from(columns.start)..usize::from(columns.end)];
+    // A cell names its position when it is the first, and in the short form
+    // when it is the first where a link starts or ends.
+    write_runs(out, columns.len() as u16, links, |out, at, fresh| {
+        let column = columns[usize::from(at)];
+        match fresh || form == Form::Whole {
+            true => write!(out, "{PLACEHOLDER}{row}{column}{high}"),
+            false => write!(out, "{PLACEHOLDER}"),
         }
-        match name || form == Form::Whole {
-            true => write!(out, "{PLACEHOLDER}{row}{column}{high}")?,
-            false => write!(out, "{PLACEHOLDER}")?,
-        }
-        name = false;
-        if links.iter().any(|link| link.columns.end == at + 1) {
-            out.write_all(b"\x1b]8;;\x1b\\")?;
-            open = false;
-            name = true;
-        }
-    }
-    // A link that reaches past the last cell ends there.
-    if open {
-        out.write_all(b"\x1b]8;;\x1b\\")?;
-    }
+    })?;
     out.write_all(b"\x1b[39m")
 }
 

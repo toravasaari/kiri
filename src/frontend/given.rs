@@ -305,7 +305,7 @@ pub(super) fn drawn(
             })
         }
         // Not drawn, though it could have been shown: no renderer for it.
-        None if adjusted.diagrams && caps.draws_images() => {
+        None if adjusted.diagrams && caps.draws_fine_images() => {
             let hint = format!(
                 "no program to draw {} diagrams; see --doctor",
                 crate::diagrams::display_name(language)

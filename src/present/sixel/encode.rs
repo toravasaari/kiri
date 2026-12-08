@@ -9,8 +9,9 @@ use std::ops::Range;
 use image::RgbaImage;
 
 use super::Options;
-use super::palette::{Indexed, Palette, Rgb, flatten};
+use super::palette::{Indexed, Palette, flatten};
 use super::row::Tile;
+use crate::present::cells::Rgb;
 
 /// A picture made ready for slicing: flattened onto its background, with the
 /// palette its reduced slices share. Build it once per picture; every slice

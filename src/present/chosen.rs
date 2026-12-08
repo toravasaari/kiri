@@ -9,6 +9,7 @@ use std::io::{self, Write};
 use std::sync::Arc;
 
 use crate::present::adapter::{Adapter, Facts, Held, Identity, Kept, Plan, Prepare, Row, Slices};
+use crate::present::blocks::adapter::Blocks;
 use crate::present::kitty::adapter::Kitty;
 use crate::present::kitty::placed::Placed;
 use crate::present::sixel::adapter::Sixel;
@@ -27,6 +28,9 @@ pub enum Chosen {
     /// kitty's graphics protocol with each row of an image placed over
     /// blank cells, where the terminal draws no Unicode placeholders.
     Placed(Placed),
+    /// Block characters, where the capabilities say so: pictures made of
+    /// characters and their colours, and nothing held.
+    Blocks(Blocks),
 }
 
 impl Default for Chosen {
@@ -39,9 +43,10 @@ impl Default for Chosen {
 
 impl Chosen {
     /// The adapter of the terminal that `caps` tell: sixel's where sixel is
-    /// drawn, the placed one where images are placed without placeholders,
-    /// and kitty's on every other, also where no image is drawn, so
-    /// that a terminal holds images unless it draws sixel.
+    /// drawn, block characters where blocks are, the placed one where
+    /// images are placed without placeholders, and kitty's on every other,
+    /// also where no image is drawn, so that a terminal holds images unless
+    /// it draws sixel.
     pub fn for_terminal(caps: &Capabilities) -> Self {
         match &caps.graphics {
             // Behind a carrier that wraps graphics the tiles are kept back
@@ -55,6 +60,7 @@ impl Chosen {
             Graphics::Kitty(_) if caps.places_images() && !caps.carrier.wraps_graphics => {
                 Self::Placed(Placed::new())
             }
+            Graphics::Blocks(blocks) => Self::Blocks(Blocks::new(blocks, caps)),
             _ => Self::Kitty(Kitty::new(caps)),
         }
     }
@@ -64,6 +70,7 @@ impl Chosen {
             Self::Kitty(kitty) => kitty,
             Self::Sixel(sixel) => sixel,
             Self::Placed(placed) => placed,
+            Self::Blocks(blocks) => blocks,
         }
     }
 
@@ -72,6 +79,7 @@ impl Chosen {
             Self::Kitty(kitty) => kitty,
             Self::Sixel(sixel) => sixel,
             Self::Placed(placed) => placed,
+            Self::Blocks(blocks) => blocks,
         }
     }
 }

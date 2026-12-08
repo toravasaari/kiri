@@ -7,7 +7,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::session::settings::{Follow, ImageMode, InitialLoad, Paging};
-use crate::typeset::caps::{Capabilities, Graphics, Playback};
+use crate::typeset::caps::{BlockGraphics, Capabilities, Graphics, Playback};
 use crate::typeset::diagnostic::{Code, Diagnostic};
 use crate::typeset::input::Input;
 use crate::typeset::reading::engine::Reading;
@@ -57,13 +57,23 @@ pub fn printing_still(mut caps: Capabilities) -> Capabilities {
 
 /// `caps` for a run that prints the files and never pages them: sixel that
 /// would be placed through a carrier ([`Capabilities::sixel_through_carrier`])
-/// is not drawn, as printed rows have no frame and no place to put it in,
-/// and the pictures show their alt text. Made before anything reads the
-/// capabilities, so reading mode, which draws its text as pictures, is off
-/// too.
+/// is not drawn, as printed rows have no frame and no place to put it in.
+/// The pictures are made of block characters instead, which are written
+/// with the rows, where the output can show them
+/// ([`Capabilities::fits_blocks`]), and show their alt text where not. Made
+/// before anything reads the capabilities, so reading mode, which draws its
+/// text as pictures, is off too.
 pub fn for_printing(mut caps: Capabilities) -> Capabilities {
-    if caps.sixel_through_carrier() {
-        caps.graphics = Graphics::None;
+    if let Graphics::Sixel(sixel) = &caps.graphics
+        && caps.sixel_through_carrier()
+    {
+        caps.graphics = match caps.fits_blocks() {
+            true => Graphics::Blocks(BlockGraphics::for_terminal(
+                caps.colours,
+                sixel.terminal.clone(),
+            )),
+            false => Graphics::None,
+        };
         caps.playback = Playback::None;
     }
     caps
@@ -81,16 +91,16 @@ pub fn on_page(mut caps: Capabilities, paper: Option<Paper>) -> Capabilities {
 /// Whether reading mode is shown: when it is asked for and the terminal
 /// draws images.
 pub fn reading(asked: bool, caps: &Capabilities) -> bool {
-    asked && caps.draws_images()
+    asked && caps.draws_fine_images()
 }
 
 /// Why reading mode is not shown, when it is asked for and the terminal
 /// cannot draw images.
 pub fn reading_warning(asked: bool, caps: &Capabilities) -> Option<Diagnostic> {
-    (asked && !caps.draws_images()).then(|| {
+    (asked && !caps.draws_fine_images()).then(|| {
         Diagnostic::new(
             Code::ReadingMode,
-            "reading mode needs a terminal that draws images; showing the document as text",
+            "reading mode needs pictures fine enough for text; showing the document as text",
         )
     })
 }
@@ -189,9 +199,9 @@ pub fn for_follow(paging: Paging, follow: Follow, reloadable: bool) -> Paging {
 /// [`for_printing`]). Standard input keeps its rule, paged only with
 /// `always`; `never` still prints. With no `keys` to read, the pager could
 /// not open and printed rows would be blank cells: `images = auto` then
-/// prints with alt text (`never`), for `always` (`-p`) too, which the caller
-/// tells; `--images` and `images = true` keep the pager and its blank
-/// cells. With `images = off` there is no picture to place and `paging` is
+/// prints (`never`), with block characters where the output can show them
+/// and alt text where not, for `always` (`-p`) too, which the caller tells;
+/// `--images` and `images = true` keep the pager and its blank cells. With `images = off` there is no picture to place and `paging` is
 /// left as it is.
 pub fn for_placed_sixel(
     paging: Paging,

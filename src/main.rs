@@ -33,7 +33,7 @@ use kiri::present::adapter::{Cells, Identity, Sending};
 use kiri::session::look::Look;
 use kiri::session::plan::{self, Route};
 use kiri::term::{Mode, WindowSize};
-use kiri::typeset::caps::Capabilities;
+use kiri::typeset::caps::{Capabilities, Depth};
 
 mod cli;
 mod reports;
@@ -174,8 +174,9 @@ impl Platform for Real {
         mode: Mode,
         width: Option<u16>,
         passthrough: Passthrough,
+        colours: Option<Depth>,
     ) -> (Capabilities, Sending) {
-        kiri::term::capabilities(mode, width, &self.env, passthrough)
+        kiri::term::capabilities(mode, width, &self.env, passthrough, colours)
     }
 
     fn window(&self) -> Option<WindowSize> {

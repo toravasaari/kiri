@@ -8,6 +8,7 @@ use crate::present::seen::Seen;
 use crate::session::look::{Change, Look};
 use crate::session::sources::{Session, SourceFile};
 use crate::session::state::{FRAME, POLL, Told};
+use crate::typeset::caps::Depth;
 use crate::typeset::color::Color;
 use crate::typeset::input::Input;
 use crate::typeset::model::{Document, File};
@@ -59,7 +60,9 @@ fn on_sixel() -> bool {
 
 /// Runs a screen-level `test` on each terminal in turn, kitty and then
 /// sixel: what is on the screen is the same on both, whatever bytes each
-/// writes. A test that fails says which terminal it was on.
+/// writes. A test that fails says which terminal it was on. Blocks are not
+/// among them: that would grow the slowest suite by half, and their frame
+/// is pinned in `images.rs`.
 fn on_both(test: impl Fn()) {
     struct Terminal(bool);
     impl Drop for Terminal {
@@ -732,7 +735,7 @@ fn sorted(mut ids: Vec<u32>) -> Vec<u32> {
 /// black and yellow in the palette.
 fn known_colours() -> Capabilities {
     let mut caps = Capabilities::ansi(80);
-    caps.truecolor = true;
+    caps.colours = Depth::True;
     caps.foreground = Some(Color::Rgb(200, 200, 200));
     caps.background = Some(Color::Rgb(0, 0, 0));
     caps.palette[0] = Some(Color::Rgb(0, 0, 0));

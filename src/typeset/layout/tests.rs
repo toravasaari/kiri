@@ -1150,3 +1150,32 @@ fn a_term_that_is_only_an_image_is_drawn_as_its_alt_text_even_when_loaded() {
     assert!(rows.iter().all(|row| !row.contains('⟦')), "{rows:?}");
     assert!(rows[0].contains("alt text"), "{rows:?}");
 }
+
+#[test]
+fn formulas_are_drawn_on_kitty_and_sixel_and_are_text_without_images() {
+    let source = "$$x$$\n";
+    for caps in [
+        Capabilities {
+            cell_pixels: Some((10, 20)),
+            ..Capabilities::kitty(60)
+        },
+        Capabilities::sixel(60),
+    ] {
+        let mut inputs = Inputs::new(caps.clone());
+        let key = inputs.drawn(ImageKey::rendered("math", "x\n"));
+        inputs.images.insert(key, Ok(pixels(40, 20)));
+        assert_eq!(
+            rows(source, &inputs),
+            [format!("{}⟦4 cells⟧", " ".repeat(28))],
+            "{caps:?}"
+        );
+    }
+    let mut ansi = Inputs::new(Capabilities::ansi(60));
+    let key = ansi.drawn(ImageKey::rendered("math", "x\n"));
+    ansi.images.insert(key, Ok(pixels(40, 20)));
+    let lines = rows(source, &ansi);
+    assert!(
+        lines.iter().all(|line| !line.contains("cells")),
+        "{lines:?}"
+    );
+}

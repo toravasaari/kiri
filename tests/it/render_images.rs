@@ -38,6 +38,28 @@ fn plain_images() {
 }
 
 #[test]
+fn blocks_a_two_row_picture() {
+    // 40 × 40 pixels in four stripes: four cells across and two rows, each
+    // cell the upper half block in the colours of two stripes.
+    let stripes = RgbaImage::from_fn(40, 40, |_, y| {
+        image::Rgba(match y / 10 {
+            0 => [255, 0, 0, 255],
+            1 => [0, 0, 255, 255],
+            2 => [0, 255, 0, 255],
+            _ => [255, 255, 0, 255],
+        })
+    });
+    let caps = Capabilities {
+        cell_pixels: Some((10, 20)),
+        ..Capabilities::blocks(WIDTH)
+    };
+    let inputs = with_images(&caps, one_image("p.png", stripes));
+    let out = render("Above\n\n![stripes](p.png)\n\nBelow\n", &inputs);
+    assert!(!out.contains("\x1b_G") && !out.contains("\x1bP"), "{out:?}");
+    insta::assert_snapshot!(visible(&out));
+}
+
+#[test]
 fn images_for_tmux_are_wrapped_on_the_way_out() {
     let caps = Capabilities {
         carrier: Carrier::tmux(),
