@@ -128,6 +128,8 @@ tmux in them, and a terminal that answers kitty's query but has no
 placeholders, or `--mode blocks` asked for it. Under `NO_COLOR`, which leaves
 the characters no colour to show a picture by, it is
 `block characters, but colour is off (`NO_COLOR`): images show their alt text`.
+[Pictures in block characters](block-images.md) tells how they are made and
+which characters each terminal gets.
 
 ## Settings
 
