@@ -226,6 +226,7 @@ Block characters as an image: a picture cut into cells, each drawn with a charac
 
 | File | What it does |
 |---|---|
+| [`adapter.rs`](../src/present/blocks/adapter.rs) | Block characters behind the adapter contract, in the Inline model: each row of a picture is the characters of its cells, with their colours, written each time it is drawn. Tests: `tests.rs`. |
 | [`colour.rs`](../src/present/blocks/colour.rs) | Colours of the block encoder: sRGB bytes, their linear light and Oklab, the palettes, and the colour a cell is written with. |
 | [`encode.rs`](../src/present/blocks/encode.rs) | The truecolour encoder: per cell, the character and the two colours nearest its pixels, and the same cells with their colours mapped to the 256 palette. |
 | [`prepare.rs`](../src/present/blocks/prepare.rs) | A picture made ready for the block adapter: resampled to 8 by 16 pixels a cell, flattened onto the colour under it, and encoded into cells. Tests: `tests.rs`. |

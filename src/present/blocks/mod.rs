@@ -6,6 +6,7 @@
 //! from it, and 16 colours of a palette the caller gives. The block adapter
 //! that puts the cells on a terminal is a separate step.
 
+pub mod adapter;
 pub mod colour;
 pub mod encode;
 pub mod prepare;
