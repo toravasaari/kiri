@@ -2455,7 +2455,7 @@ fn the_colour_depth_comes_from_the_flag_the_variable_or_the_file() {
     assert_eq!(wrong.colors, none);
     assert_eq!(
         texts(&wrong.warnings),
-        ["KIRI_COLORS: `24` is not 16, 256, gray, mono, truecolor or grey; left out"]
+        ["KIRI_COLORS: `24` is not 16, 256, gray, mono or truecolor; left out"]
     );
 }
 
@@ -2902,4 +2902,13 @@ fn every_setting_that_is_resolved_by_hand_is_compared_by_hand() {
             .collect();
         assert_eq!(keys, [entry.key.unwrap()], "{field}");
     }
+}
+
+#[test]
+fn a_spelling_is_taken_in_every_place_and_listed_in_none() {
+    use crate::typeset::caps::Depth;
+    assert_eq!(Depth::named("grey"), Some(Depth::Gray));
+    assert_eq!(Depth::Gray.name(), "gray");
+    // The aliases of other settings stay out of the file's reach.
+    assert_eq!(crate::session::settings::Paging::named("1"), None);
 }
