@@ -22,7 +22,8 @@ use crate::present::kitty::adapter::Kitty;
 use crate::present::kitty::query;
 use crate::present::tmux::Pane;
 use crate::typeset::caps::{
-    Capabilities, Carrier, Depth, Effort, Graphics, KittyGraphics, Playback, Showing, SixelGraphics,
+    BlockGraphics, Capabilities, Carrier, Depth, Effort, ForcedGraphics, Graphics, KittyGraphics,
+    Playback, Set, Showing, SixelGraphics,
 };
 use crate::typeset::facts::{self, Fact};
 
@@ -41,6 +42,10 @@ pub enum Mode {
     /// them. The terminal is still asked for its cell size and its
     /// sixel limits.
     Sixel,
+    /// Pictures in block characters whether or not the terminal draws any
+    /// image protocol. The terminal is still asked, for its cell size and
+    /// its 16 colours.
+    Blocks,
 }
 
 /// What kiri learnt about a terminal and how, for `--doctor`.
@@ -224,7 +229,8 @@ pub(crate) fn detect(
 ) -> Detection {
     let width = width.or(window.map(|w| w.columns)).unwrap_or(80);
     let in_tmux = tmux::in_tmux(env);
-    let asks_tmux = terminal && matches!(mode, Mode::Auto | Mode::Kitty | Mode::Sixel);
+    let asks_tmux =
+        terminal && matches!(mode, Mode::Auto | Mode::Kitty | Mode::Sixel | Mode::Blocks);
     // tmux is asked before the probe, which needs passthrough on.
     let pane = match passthrough {
         Passthrough::Detect if asks_tmux && in_tmux => Some(tmux::prepare(env, tmux)),
@@ -245,8 +251,8 @@ pub(crate) fn detect(
     let mut answers = None;
     let mut probe = None;
     let caps = match mode {
-        Mode::Auto | Mode::Sixel if !terminal => Capabilities::plain(width),
-        Mode::Auto | Mode::Sixel => {
+        Mode::Auto | Mode::Sixel | Mode::Blocks if !terminal => Capabilities::plain(width),
+        Mode::Auto | Mode::Sixel | Mode::Blocks => {
             let caps = with_environment(Capabilities::ansi(width), env);
             let caps = with_window(caps, window);
             // Inside tmux the window's pixel size may be tmux's guess, so
@@ -275,7 +281,11 @@ pub(crate) fn detect(
     };
     let wanted = Wanted {
         passthrough,
-        forced_sixel: mode == Mode::Sixel && terminal,
+        forced: match mode {
+            Mode::Sixel if terminal => Some(ForcedGraphics::Sixel),
+            Mode::Blocks if terminal => Some(ForcedGraphics::Blocks),
+            _ => None,
+        },
         effort: image_compression(env).map_or(Effort::DEFAULT, Effort::new),
         colours,
     };
@@ -285,6 +295,11 @@ pub(crate) fn detect(
     caps.window_width = window.map_or(width, |window| window.columns);
     if no_color(env) {
         caps.color = false;
+        // Blocks draw no pictures without colour, and nobody plays where
+        // none is drawn.
+        if !caps.draws_images() {
+            caps.playback = Playback::None;
+        }
     }
     Detection {
         caps,
@@ -303,9 +318,9 @@ pub(crate) struct Wanted {
     /// Whether tmux was asked about links, with `Detect`, or told to be
     /// there, with `Tmux`.
     pub passthrough: Passthrough,
-    /// Whether `--mode sixel` says the graphics are sixel whatever the
+    /// The graphics `--mode sixel` or `--mode blocks` say, whatever the
     /// terminal answered.
-    pub forced_sixel: bool,
+    pub forced: Option<ForcedGraphics>,
     /// How hard the pixels of an image are compressed.
     pub effort: Effort,
     /// The colour depth the user chose, which wins over what the terminal
@@ -334,7 +349,7 @@ pub(crate) fn profile(
         (Some(probe), Some(pane)) => behind_carrier(caps, probe, pane, &carrier),
         (None, _) => caps,
     };
-    if wanted.forced_sixel {
+    if wanted.forced == Some(ForcedGraphics::Sixel) {
         caps = forced_sixel(caps, probe, pane, &carrier);
     }
     // Behind tmux, the terminal outside says 24-bit colour in tmux's `RGB`
@@ -344,6 +359,10 @@ pub(crate) fn profile(
     }
     if let Some(colours) = wanted.colours {
         caps.colours = colours;
+    }
+    // Blocks are made in the depth the terminal has, which is known now.
+    if wanted.forced == Some(ForcedGraphics::Blocks) {
+        caps = forced_blocks(caps, probe, pane, &carrier);
     }
     // The carrier is the one source of what passes: tmux passes no text
     // sizing, and where none is between, every fact is passed.
@@ -400,6 +419,29 @@ fn forced_sixel(
         sixel.registers = probe.sixel_registers.unwrap_or(sixel.registers);
     }
     caps.graphics = Graphics::Sixel(sixel);
+    caps.playback = playback(&caps.graphics, terminal.as_deref(), carrier);
+    caps.scroll = scrolls(terminal.as_deref(), &caps.graphics);
+    caps
+}
+
+/// `caps` with blocks as the graphics, whatever the terminal answered, in the
+/// depth `caps` have and with every group of characters: the name is the
+/// probe's, or tmux's pane's client behind tmux, whose own answer is tmux's.
+fn forced_blocks(
+    mut caps: Capabilities,
+    probe: Option<&answers::Probe>,
+    pane: Option<&Pane>,
+    carrier: &Carrier,
+) -> Capabilities {
+    let terminal = match pane {
+        Some(pane) => pane.client.clone(),
+        None => probe.and_then(|probe| probe.terminal.clone()),
+    };
+    caps.graphics = Graphics::Blocks(BlockGraphics {
+        set: Set::ALL,
+        colours: caps.colours,
+        terminal: terminal.clone(),
+    });
     caps.playback = playback(&caps.graphics, terminal.as_deref(), carrier);
     caps.scroll = scrolls(terminal.as_deref(), &caps.graphics);
     caps
@@ -573,6 +615,14 @@ fn playback(graphics: &Graphics, terminal: Option<&str>, carrier: &Carrier) -> P
     match graphics {
         Graphics::None => return Playback::None,
         Graphics::Sixel(_) => {
+            return match carrier.wraps_graphics {
+                false => Playback::Redraw,
+                true => Playback::None,
+            };
+        }
+        // Block characters are written again for each frame, as sixel's
+        // are, and are as much for a carrier that wraps graphics.
+        Graphics::Blocks(_) => {
             return match carrier.wraps_graphics {
                 false => Playback::Redraw,
                 true => Playback::None,

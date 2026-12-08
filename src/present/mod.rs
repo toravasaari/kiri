@@ -8,6 +8,7 @@
 
 pub mod adapter;
 pub mod blocks;
+pub mod cache;
 pub mod cell_query;
 pub mod cells;
 pub mod chosen;

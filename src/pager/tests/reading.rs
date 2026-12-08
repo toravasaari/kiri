@@ -161,7 +161,7 @@ fn without_images_m_says_why() {
     let terminal = ran(&numbers(3), Capabilities::ansi(80), &[b"M"]);
     let last = terminal.seen().last().unwrap().text();
     assert!(
-        last.contains("reading mode needs a terminal that draws images"),
+        last.contains("reading mode needs pictures fine enough for text"),
         "{last:?}"
     );
 }

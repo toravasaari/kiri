@@ -15,7 +15,7 @@ use crate::typeset::caps::Capabilities;
 /// What kiri tells when reading mode is asked for on a terminal that does
 /// not draw images.
 const READING: &str =
-    "kiri: reading mode needs a terminal that draws images; showing the document as text\n";
+    "kiri: reading mode needs pictures fine enough for text; showing the document as text\n";
 
 #[test]
 fn capital_p_prints_a_long_document() {

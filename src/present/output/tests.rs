@@ -1590,3 +1590,59 @@ fn a_link_in_text_is_opened_and_closed_with_exactly_these_bytes() {
          \x1b]8;;https://b.example/\x1b\\c\x1b]8;;\x1b\\d";
     assert_eq!(String::from_utf8(out).unwrap(), expected);
 }
+
+#[test]
+fn cells_that_set_both_colours_leave_neither_behind() {
+    let plain = Style {
+        fg: Some(Color::Rgb(1, 2, 3)),
+        bg: Some(Color::Rgb(4, 5, 6)),
+        bold: true,
+        ..Style::default()
+    };
+    let left = left_by(Drawing::Cells, plain.clone());
+    assert_eq!((left.fg, left.bg), (None, None));
+    assert!(left.bold, "only the colours are the cells' own");
+    // The kinds before it are as they were.
+    assert_eq!(left_by(Drawing::Characters, plain.clone()).bg, plain.bg);
+    assert_eq!(left_by(Drawing::Pixels, plain.clone()), plain);
+}
+
+/// `embedded` with text in `ink` and `bg` round the image.
+fn embedded_in_colour(rows: u16, style: &Style) -> (Line, Images) {
+    let (mut line, images) = embedded(0, rows, Style::default());
+    line.spans[0].style = style.clone();
+    line.spans[2].style = style.clone();
+    (line, images)
+}
+
+#[test]
+fn an_image_in_text_followed_by_text_keeps_the_text_s_colours_in_blocks() {
+    let style = Style {
+        fg: Some(Color::Rgb(1, 2, 3)),
+        bg: Some(Color::Rgb(4, 5, 6)),
+        bold: true,
+        ..Style::default()
+    };
+    let (line, images) = embedded_in_colour(2, &style);
+    let caps = Capabilities::blocks(40);
+    let mut encoder = Encoder::with(Sending::default(), &caps);
+    let mut writer = Writer::new(&images, &caps, Page::default(), &mut encoder);
+    let mut out = Vec::new();
+    row_in(&mut writer, &line, 0, &mut out).unwrap();
+    let out = String::from_utf8(out).unwrap().replace('\x1b', "ESC ");
+    // The text, the three cells of the picture in colours of their own, the
+    // terminal's own colours again, and the text's colours before its next
+    // letters: nothing of the picture's is left on them.
+    let (text, rest) = out.split_once("ab").unwrap();
+    assert!(
+        text.contains("38;2;1;2;3") && text.contains("48;2;4;5;6"),
+        "{out}"
+    );
+    let (cells, after) = rest.rsplit_once("ESC [39;49m").unwrap();
+    assert!(cells.contains("48;2;9;9;9m   "), "{out}");
+    let (colours, tail) = after.split_once("cd").unwrap();
+    assert_eq!(tail, "ESC [0m", "{out}");
+    assert!(colours.contains("38;2;1;2;3"), "{out}");
+    assert!(colours.contains("48;2;4;5;6"), "{out}");
+    assert!(colours.contains('1'), "bold is set again: {out}");
+}

@@ -8,6 +8,7 @@ use crate::present::sixel::Options;
 use crate::present::sixel::tests::decode;
 use crate::typeset::images::size::{Placement, Shows, Size};
 use crate::typeset::images::{ImageKey, Images};
+use crate::typeset::reading::engine::RowLink;
 
 const IMAGE: Identity = Identity::new(0x0102_0304);
 
@@ -200,41 +201,6 @@ fn a_row_wider_than_the_terminal_takes_is_tiles_side_by_side() {
     ]
     .concat();
     assert_eq!(out, expected);
-}
-
-#[test]
-fn links_are_clipped_to_the_written_columns_and_counted_from_the_first() {
-    let runs = |links: &[RowLink], written: Range<u16>| -> Vec<Range<u16>> {
-        clip(links, &written)
-            .into_iter()
-            .map(|run| run.columns)
-            .collect()
-    };
-    let written = 4..10;
-    // Before, across the start, inside, across the end and after.
-    assert_eq!(
-        runs(&[link(0..3)], written.clone()),
-        Vec::<Range<u16>>::new()
-    );
-    assert_eq!(runs(&[link(2..6)], written.clone()), vec![0..2]);
-    assert_eq!(runs(&[link(5..8)], written.clone()), vec![1..4]);
-    assert_eq!(runs(&[link(8..14)], written.clone()), vec![4..6]);
-    assert_eq!(
-        runs(&[link(10..12)], written.clone()),
-        Vec::<Range<u16>>::new()
-    );
-    // Touching the edges leaves nothing, and a link over all of them
-    // is all of them.
-    assert_eq!(
-        runs(&[link(0..4)], written.clone()),
-        Vec::<Range<u16>>::new()
-    );
-    assert_eq!(runs(&[link(0..20)], written), vec![0..6]);
-    // Several, in order, each by itself.
-    assert_eq!(
-        runs(&[link(0..5), link(6..7), link(9..12)], 4..10),
-        [0..1, 2..3, 5..6]
-    );
 }
 
 /// A plan for the block's three rows: the first two on the terminal's own

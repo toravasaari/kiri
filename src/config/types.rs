@@ -251,8 +251,9 @@ impl Named for crate::term::Mode {
         Self::Ansi,
         Self::Kitty,
         Self::Sixel,
+        Self::Blocks,
     ];
-    const NAMES: &'static [&'static str] = &["auto", "plain", "ansi", "kitty", "sixel"];
+    const NAMES: &'static [&'static str] = &["auto", "plain", "ansi", "kitty", "sixel", "blocks"];
 }
 
 /// An on or off switch, such as `diagrams`.

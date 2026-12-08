@@ -30,8 +30,9 @@ use crate::present::adapter::{
     Adapter, Answer, Cells, Crop, Drawing, Facts, FrameSignal, Held, Identity, Kept, Kind, Model,
     Outgoing, Placing, Play, Row,
 };
+use crate::present::cells::clip;
 use crate::present::cells::{Link, step_past, write_blanks};
-use crate::present::kitty::adapter::{clip, kept_bytes, pixels};
+use crate::present::kitty::adapter::{kept_bytes, pixels};
 use crate::present::kitty::graphics;
 use crate::typeset::caps::Effort;
 use crate::typeset::reading::engine::RowLink;

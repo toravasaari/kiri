@@ -280,32 +280,8 @@ fn the_256_cells_of_stripes_are_the_experiment_s() {
     assert_eq!(palette256(&Sample::new(2, 2, &px), Set::ALL).cells, want);
 }
 
-/// Tango's 16 colours, GNOME Terminal's, with its foreground and a
-/// background of #1e1e1e: the palette the 16-colour tests draw with.
 pub(super) fn tango() -> Palette16 {
-    let ansi = [
-        [46, 52, 54],
-        [204, 0, 0],
-        [78, 154, 6],
-        [196, 160, 0],
-        [52, 101, 164],
-        [117, 80, 123],
-        [6, 152, 154],
-        [211, 215, 207],
-        [85, 87, 83],
-        [239, 41, 41],
-        [138, 226, 52],
-        [252, 233, 79],
-        [114, 159, 207],
-        [173, 127, 168],
-        [52, 226, 226],
-        [238, 238, 236],
-    ];
-    Palette16 {
-        ansi,
-        fg: [211, 215, 207],
-        bg: [0x1e, 0x1e, 0x1e],
-    }
+    Palette16::tango()
 }
 
 #[test]

@@ -74,7 +74,7 @@ pub const FRAME: Duration = Duration::from_millis(50);
 pub const NOTHING_TO_FOLLOW: &str = "nothing to follow";
 
 /// Why `M` does not turn reading mode on.
-pub const NEEDS_IMAGES: &str = "reading mode needs a terminal that draws images";
+pub const NEEDS_IMAGES: &str = "reading mode needs pictures fine enough for text";
 
 /// Why `B` does nothing: neither the theme nor the terminal gave a colour.
 pub const NO_BACKGROUND: &str = "background colour not known";

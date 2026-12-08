@@ -10,7 +10,6 @@
 //! after the frames.
 
 use std::io::{self, Write};
-use std::ops::Range;
 use std::time::Duration;
 
 use image::RgbaImage;
@@ -19,11 +18,10 @@ use crate::present::adapter::{
     Adapter, Answer, Cells, Drawing, Facts, FrameSignal, Held, Identity, Kind, Model, Outgoing,
     Placing, Play, Row,
 };
-use crate::present::cells::Link;
+use crate::present::cells::clip;
 use crate::present::kitty::graphics::{self, Form, Pixels};
 use crate::present::kitty::query;
 use crate::typeset::caps::{Capabilities, Effort, Graphics};
-use crate::typeset::reading::engine::RowLink;
 
 #[cfg(test)]
 mod tests;
@@ -216,20 +214,4 @@ pub(super) fn pixels(image: &RgbaImage) -> Pixels<'_> {
         height,
         rgba: image.as_raw(),
     }
-}
-
-/// `links` as runs over the placeholders of the image's columns `written`,
-/// counted from the first of them: what is over other columns is left out
-/// and a link that reaches past them ends at their edge.
-pub(super) fn clip<'a>(links: &'a [RowLink], written: &Range<u16>) -> Vec<Link<'a>> {
-    (links.iter())
-        .filter_map(|link| {
-            let from = link.columns.start.max(written.start);
-            let to = link.columns.end.min(written.end);
-            (from < to).then(|| Link {
-                columns: from - written.start..to - written.start,
-                url: &link.url,
-            })
-        })
-        .collect()
 }

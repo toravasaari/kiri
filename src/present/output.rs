@@ -941,11 +941,17 @@ impl Writer<'_> {
 }
 
 /// The style the cells of an image leave the terminal in, which were written
-/// in the style `plain`: characters leave the terminal's foreground, and
-/// pixels drawn over blank cells leave the style of the cells.
+/// in the style `plain`: characters leave the terminal's foreground, cells
+/// that set both colours leave neither, and pixels drawn over blank cells
+/// leave the style of the cells.
 fn left_by(drawing: Drawing, plain: Style) -> Style {
     match drawing {
         Drawing::Characters => Style { fg: None, ..plain },
+        Drawing::Cells => Style {
+            fg: None,
+            bg: None,
+            ..plain
+        },
         Drawing::Pixels => plain,
     }
 }

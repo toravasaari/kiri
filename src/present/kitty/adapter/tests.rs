@@ -1,3 +1,4 @@
+use std::ops::Range;
 use std::rc::Rc;
 
 use super::*;
@@ -5,6 +6,7 @@ use crate::present::adapter::Inset;
 use crate::typeset::caps::KittyGraphics;
 use crate::typeset::images::size::{Placement, Shows, Size};
 use crate::typeset::images::{ImageKey, Images};
+use crate::typeset::reading::engine::RowLink;
 
 const IMAGE: Identity = Identity::new(0x0712_3456);
 const OTHER: Identity = Identity::new(0x0965_4321);

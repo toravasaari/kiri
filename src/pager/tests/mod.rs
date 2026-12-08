@@ -60,7 +60,9 @@ fn on_sixel() -> bool {
 
 /// Runs a screen-level `test` on each terminal in turn, kitty and then
 /// sixel: what is on the screen is the same on both, whatever bytes each
-/// writes. A test that fails says which terminal it was on.
+/// writes. A test that fails says which terminal it was on. Blocks are not
+/// among them: that would grow the slowest suite by half, and their frame
+/// is pinned in `images.rs`.
 fn on_both(test: impl Fn()) {
     struct Terminal(bool);
     impl Drop for Terminal {

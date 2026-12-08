@@ -291,6 +291,7 @@ fn mode_help(mode: Mode) -> Option<&'static str> {
         Mode::Ansi => "Colours and attributes, no kitty extensions",
         Mode::Kitty => "All kitty features, without asking the terminal",
         Mode::Sixel => "Sixel images, whether or not the terminal lists sixel",
+        Mode::Blocks => "Pictures in block characters, whatever the terminal says",
     })
 }
 

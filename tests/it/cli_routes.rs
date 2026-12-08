@@ -75,7 +75,7 @@ fn a_file_alone_that_cannot_be_opened_is_told_before_any_settings_warning() {
 
 /// What kiri says when reading mode is asked for and cannot be shown.
 const READING: &str =
-    "kiri: reading mode needs a terminal that draws images; showing the document as text\n";
+    "kiri: reading mode needs pictures fine enough for text; showing the document as text\n";
 
 #[test]
 fn reading_mode_that_cannot_be_shown_is_told_before_a_document_is_written() {

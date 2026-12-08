@@ -317,6 +317,9 @@ pub enum Drawing {
     /// Characters in colours of the adapter's own, as kitty's placeholders
     /// are: they leave the terminal's default foreground after them.
     Characters,
+    /// Characters that set both colours of each cell, as blocks do: they
+    /// leave the terminal's default foreground and background after them.
+    Cells,
     /// Pixels drawn over blank cells in the row's style, as a sixel or an
     /// image placed over the row is. A character written over a cell
     /// removes a sixel's pixels, so nothing is written after a row that

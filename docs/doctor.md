@@ -36,7 +36,7 @@ The **Terminal** row tells whether the probe ran:
 | `unknown` | The terminal answered but did not name itself |
 | `did not answer` | No answer within half a second; kiri uses colours and text styles only |
 | `not asked: kiri runs in the background` | A program in the background must not read the terminal |
-| `not asked in mode kitty`, or another mode | A `--mode` other than `auto` or `sixel` decides without asking |
+| `not asked in mode kitty`, or another mode | A `--mode` other than `auto`, `sixel` or `blocks` decides without asking |
 | `none` | The output is not a terminal |
 
 `TERM=` after it is the `TERM` environment variable, for reference; kiri
@@ -84,14 +84,16 @@ What each other row means, and where it comes from:
 | Background | Dark or light, which picks the code colours | The probe: the background colour |
 | Hyperlinks | Whether links can be clicked | The probe; or else `TERM_PROGRAM` or `VTE_VERSION`; inside tmux, tmux's terminal features alone |
 | Underline styles | Whether a curly or dotted underline can be drawn | The probe |
-| Adapter | The adapter that sends the images: kitty's graphics protocol, where the terminal holds each image, shown through Unicode placeholders or, as in zellij, placed row by row; sixel, where each row is written with its pixels; or `none`, with the reason when no image is drawn | The graphics the probe found, and whether images are drawn |
+| Adapter | The adapter that sends the images: kitty's graphics protocol, where the terminal holds each image, shown through Unicode placeholders or, as in zellij, placed row by row; sixel, where each row is written with its pixels; block characters, where each row is characters in two colours; or `none`, with the reason when no image is drawn | The graphics the probe found, and whether images are drawn |
+| Block characters | With block characters only: the groups of characters pictures are made of, such as `half blocks, quadrants` | `--mode blocks`, which allows every group |
+| Block colours | With block characters only: the colours the pictures are made in: `24-bit`, `256 colours` or `16 colours`, the terminal's own or Tango's when it did not tell its own | The Colours row above |
 | Carrier | What sits between kiri and the terminal: `none`, or tmux with its version, where graphics are wrapped in its passthrough | The tmux pane, and the version tmux answers to the version query |
 
 A terminal that answers the graphics query or draws the text sizing tests
 speaks kitty's protocols. kiri then takes it to have 24-bit colour,
 clickable links and underline styles too, without asking for them.
 
-**Graphics** has nine values. `yes, with Unicode placeholders` means
+**Graphics** has eleven values. `yes, with Unicode placeholders` means
 images are drawn. `yes, without Unicode placeholders: images show their
 alt text` means the terminal answered the graphics query, but kiri cannot
 tell whether it also has the Unicode placeholders through which kiri
@@ -113,7 +115,10 @@ drawn through tmux, in the pager`, is sixel found inside tmux: kiri places each
 picture at the pane's place, which only the pager's frames can do. The
 last, `sixel behind tmux, but the pane's place is unknown`, is sixel
 inside tmux in a popup, or where tmux did not tell the place: images show
-their alt text.
+their alt text. With `--mode blocks` it says `yes, block characters: every
+picture is drawn in coloured characters, not as an image`, or, under
+`NO_COLOR`, which leaves the characters no colour to show a picture by,
+`block characters, but colour is off (`NO_COLOR`): images show their alt text`.
 
 ## Settings
 

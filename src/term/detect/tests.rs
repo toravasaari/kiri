@@ -1157,7 +1157,7 @@ fn the_profile_says_nobody_plays_where_no_image_is_drawn() {
     let probe = answers::interpret(answers.as_bytes());
     let wanted = Wanted {
         passthrough: Passthrough::Detect,
-        forced_sixel: false,
+        forced: None,
         colours: None,
         effort: Effort::DEFAULT,
     };
@@ -1173,7 +1173,7 @@ fn doctor_says_the_first_frame_only_where_no_image_is_drawn() {
     let probe = answers::interpret(answers.as_bytes());
     let wanted = Wanted {
         passthrough: Passthrough::Detect,
-        forced_sixel: false,
+        forced: None,
         colours: None,
         effort: Effort::DEFAULT,
     };
@@ -1898,7 +1898,7 @@ fn behind_tmux_with_sixel_at_the_pane_s_place_the_terminal_does_not_scroll() {
     let probe = answers::interpret(b"\x1b[5;1R\x1b[5;1R\x1b[5;1R\x1b[?62;4;22c");
     let wanted = Wanted {
         passthrough: Passthrough::Detect,
-        forced_sixel: false,
+        forced: None,
         colours: None,
         effort: Effort::DEFAULT,
     };
@@ -1962,7 +1962,7 @@ fn profiled(answers: &str) -> Capabilities {
     let probe = answers::interpret(answers.as_bytes());
     let wanted = Wanted {
         passthrough: Passthrough::Detect,
-        forced_sixel: false,
+        forced: None,
         colours: None,
         effort: Effort::DEFAULT,
     };
@@ -2154,4 +2154,108 @@ fn doctor_says_images_are_placed_for_zellij_and_that_kiri_redraws_the_frames() {
         report.contains("| Adapter | kitty's graphics protocol, placed row by row"),
         "{report}"
     );
+}
+
+/// Detection in `--mode blocks` of a terminal that gave `answers`, with
+/// `env` and the colour depth the user chose, outside tmux.
+fn blocks_detected(answers: &str, env: &Environment, colours: Option<Depth>) -> Detection {
+    let ask = |_, _| Some(answers.as_bytes().to_vec());
+    detect(
+        Mode::Blocks,
+        None,
+        env,
+        Passthrough::Detect,
+        Some(XTERM_WINDOW),
+        true,
+        ask,
+        NO_TMUX,
+        colours,
+    )
+}
+
+#[test]
+fn forced_blocks_draw_pictures_in_every_group_in_the_depth_found() {
+    let env = env_with(|env| env.colorterm = Some("truecolor".into()));
+    let found = blocks_detected(KITTY, &env, None).caps;
+    let Graphics::Blocks(blocks) = &found.graphics else {
+        panic!("block graphics: {:?}", found.graphics);
+    };
+    assert_eq!(blocks.set, crate::typeset::caps::Set::ALL);
+    assert_eq!(blocks.colours, Depth::True);
+    assert_eq!(blocks.terminal.as_deref(), Some("kitty(0.47.1)"));
+    assert!(found.draws_images() && !found.draws_fine_images());
+    assert_eq!(found.playback, Playback::Redraw);
+    // The terminal's own cell size and colours are read as in auto mode.
+    assert!(found.cell_pixels.is_some());
+}
+
+#[test]
+fn forced_blocks_take_the_colour_depth_from_the_terminal_or_the_setting() {
+    // A terminal that says nothing of its colours.
+    let silent = "\x1b[?62;c";
+    let depth = |env: &Environment, colours| match blocks_detected(silent, env, colours).caps {
+        Capabilities {
+            graphics: Graphics::Blocks(blocks),
+            colours: caps,
+            ..
+        } => {
+            assert_eq!(blocks.colours, caps, "the graphics and the caps agree");
+            caps
+        }
+        other => panic!("block graphics: {:?}", other.graphics),
+    };
+    let plain = Environment::default();
+    assert_eq!(depth(&plain, None), Depth::C256);
+    assert_eq!(depth(&plain, Some(Depth::C16)), Depth::C16);
+    let linux = env_with(|env| env.term = Some("linux".into()));
+    assert_eq!(depth(&linux, None), Depth::C16);
+    let rgb = env_with(|env| env.colorterm = Some("24bit".into()));
+    assert_eq!(depth(&rgb, None), Depth::True);
+}
+
+#[test]
+fn forced_blocks_without_colour_draw_no_pictures_and_play_nothing() {
+    let env = env_with(|env| env.no_color = Some("1".into()));
+    let found = blocks_detected(KITTY, &env, None).caps;
+    assert!(matches!(found.graphics, Graphics::Blocks(_)));
+    assert!(!found.draws_images());
+    assert_eq!(found.playback, Playback::None);
+}
+
+#[test]
+fn forced_blocks_on_something_that_is_no_terminal_are_plain_text() {
+    let ask = |_, _| None;
+    let found = detect(
+        Mode::Blocks,
+        None,
+        &Environment::default(),
+        Passthrough::Detect,
+        None,
+        false,
+        ask,
+        NO_TMUX,
+        None,
+    );
+    assert_eq!(found.caps, Capabilities::plain(80));
+}
+
+#[test]
+fn forced_blocks_in_tmux_find_the_pane_and_play_nothing_for_a_frame_is_too_much_for_it() {
+    let (_, sent, found) = detect_with_tmux(
+        Mode::Blocks,
+        &in_tmux(),
+        Passthrough::Detect,
+        true,
+        (BEHIND_TMUX, "kitty(0.47.1)|on"),
+    );
+    assert_eq!(sent, Some(GraphicsQuery::Wrapped));
+    assert!(found.tmux.is_some());
+    let Graphics::Blocks(blocks) = &found.caps.graphics else {
+        panic!("block graphics: {:?}", found.caps.graphics);
+    };
+    // Behind tmux the probe's name is tmux's, and the pane's client the
+    // terminal's.
+    assert_eq!(blocks.terminal.as_deref(), Some("kitty(0.47.1)"));
+    assert!(found.caps.draws_images());
+    assert_eq!(found.caps.playback, Playback::None);
 }

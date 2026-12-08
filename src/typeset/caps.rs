@@ -46,6 +46,28 @@ pub enum Graphics {
     /// Sixel: the terminal's device attributes list it, or `--mode sixel`
     /// says so.
     Sixel(SixelGraphics),
+    /// Block characters in colours of the cells: pictures for terminals
+    /// that draw no image protocol, or `--mode blocks`.
+    Blocks(BlockGraphics),
+}
+
+/// The graphics a run is told to use, whatever the terminal answered:
+/// `--mode sixel` and `--mode blocks`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ForcedGraphics {
+    Sixel,
+    Blocks,
+}
+
+/// What is known of a terminal that shows pictures in block characters.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BlockGraphics {
+    /// The groups of characters the terminal draws well.
+    pub set: Set,
+    /// The colours the pictures are made in.
+    pub colours: Depth,
+    /// The terminal's name and version as it told them; `None` when it did not.
+    pub terminal: Option<String>,
 }
 
 /// What is known of a terminal whose device attributes list sixel.
@@ -166,13 +188,81 @@ impl Graphics {
         Self::Sixel(SixelGraphics::unknown(None))
     }
 
+    /// Blocks as `--mode blocks` forces them: every group, in true colour.
+    pub fn blocks() -> Self {
+        Self::Blocks(BlockGraphics {
+            set: Set::ALL,
+            colours: Depth::True,
+            terminal: None,
+        })
+    }
+
     /// The protocol's name, for people.
     pub fn name(&self) -> &'static str {
         match self {
             Self::None => "none",
             Self::Kitty(_) => "kitty",
             Self::Sixel(_) => "sixel",
+            Self::Blocks(_) => "blocks",
         }
+    }
+}
+
+/// The groups of block characters, combined in a [`Set`]. They live here
+/// because the capabilities say which a terminal draws; the characters
+/// themselves are in `present::blocks`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Group {
+    Half,
+    Quad,
+    Eighths,
+    Sextant,
+    Wedge,
+    Octant,
+}
+
+impl Group {
+    /// Every group, from the safest to the newest.
+    pub const ALL: [Group; 6] = [
+        Group::Half,
+        Group::Quad,
+        Group::Eighths,
+        Group::Sextant,
+        Group::Wedge,
+        Group::Octant,
+    ];
+
+    fn bit(self) -> u8 {
+        1 << Self::ALL.iter().position(|&g| g == self).unwrap()
+    }
+
+    /// The group's name, for people.
+    pub fn name(self) -> &'static str {
+        match self {
+            Group::Half => "half blocks",
+            Group::Quad => "quadrants",
+            Group::Eighths => "eighths",
+            Group::Sextant => "sextants",
+            Group::Wedge => "wedges",
+            Group::Octant => "octants",
+        }
+    }
+}
+
+/// A set of groups: the characters a caller allows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Set(u8);
+
+impl Set {
+    /// Every group.
+    pub const ALL: Set = Set(0b11_1111);
+
+    pub fn of(groups: &[Group]) -> Set {
+        Set(groups.iter().fold(0, |bits, g| bits | g.bit()))
+    }
+
+    pub fn has(self, group: Group) -> bool {
+        self.0 & group.bit() != 0
     }
 }
 
@@ -405,20 +495,24 @@ impl Capabilities {
     }
 
     /// Whether images are drawn rather than shown as alt text.
+    /// Blocks need colour: the cells show the picture by their colours
+    /// alone, so under `NO_COLOR` the images show their alt text.
     pub fn draws_images(&self) -> bool {
-        self.styling && self.max_image_cells() > 0
+        self.styling
+            && self.max_image_cells() > 0
+            && (self.color || !matches!(self.graphics, Graphics::Blocks(_)))
     }
 
     /// Whether the pictures are fine enough to carry text: kitty's and
     /// sixel's are, and reading mode, headings as images, formulas and
-    /// diagrams need that. Equal to [`Self::draws_images`] for now; the two
-    /// part when blocks come, which draw pictures but not fine ones.
+    /// diagrams need that. Blocks draw pictures, but not fine ones.
     pub fn draws_fine_images(&self) -> bool {
-        self.draws_images()
+        self.draws_images() && !matches!(self.graphics, Graphics::Blocks(_))
     }
 
     /// The most rows and the most columns one image may cover; 0 when the
     /// terminal draws no images. See [`KittyGraphics::max_image_cells`].
+    /// Blocks have none, as a row of cells is as many as the layout gives.
     /// Sixel has no limit: its slices are one cell high and tiles go
     /// across. It needs the size of a cell in pixels, as a slice has the
     /// height of exactly one.
@@ -428,6 +522,7 @@ impl Capabilities {
             Graphics::Kitty(kitty) => kitty.max_image_cells,
             Graphics::Sixel(_) if self.draws_sixel() && self.cell_pixels.is_some() => u16::MAX,
             Graphics::Sixel(_) => 0,
+            Graphics::Blocks(_) => u16::MAX,
         }
     }
 
@@ -503,6 +598,18 @@ impl Capabilities {
         }
     }
 
+    /// A terminal with 24-bit colour that shows pictures in block
+    /// characters, as `--mode blocks` does.
+    pub fn blocks(width: u16) -> Self {
+        Self {
+            styling: true,
+            color: true,
+            colours: Depth::True,
+            graphics: Graphics::blocks(),
+            ..Self::plain(width)
+        }
+    }
+
     /// Everything kitty supports.
     pub fn kitty(width: u16) -> Self {
         Self {
@@ -551,9 +658,7 @@ mod tests {
     }
 
     #[test]
-    fn fine_images_are_drawn_where_images_are_for_now() {
-        // The two part when blocks come: blocks draw pictures, but not fine
-        // enough to carry text. Until then they are equal.
+    fn fine_images_are_drawn_where_images_are_except_for_blocks() {
         for caps in [
             Capabilities::kitty(80),
             Capabilities::sixel(80),
@@ -564,6 +669,25 @@ mod tests {
         assert!(Capabilities::kitty(80).draws_fine_images());
         assert!(Capabilities::sixel(80).draws_fine_images());
         assert!(!Capabilities::ansi(80).draws_fine_images());
+    }
+
+    #[test]
+    fn blocks_draw_pictures_where_there_is_colour_but_not_fine_ones() {
+        let blocks = Capabilities::blocks(80);
+        assert_eq!(blocks.max_image_cells(), u16::MAX);
+        assert!(blocks.draws_images());
+        assert!(!blocks.draws_fine_images());
+        assert_eq!(blocks.graphics.name(), "blocks");
+        // NO_COLOR: the cells would show nothing but characters.
+        let plain = Capabilities {
+            color: false,
+            ..Capabilities::blocks(80)
+        };
+        assert!(!plain.draws_images());
+        assert!(!plain.draws_fine_images());
+        // Neither kitty's pictures nor sixel's change.
+        assert!(Capabilities::kitty(80).draws_fine_images());
+        assert!(Capabilities::sixel(80).draws_fine_images());
     }
 
     #[test]
