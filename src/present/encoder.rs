@@ -110,7 +110,7 @@ pub struct Near<'a> {
 /// The images the terminal holds, by where and how large they are shown.
 /// One encoder can serve one layout after another, as the pager's does,
 /// so that an image the terminal holds is not sent again.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct Encoder {
     /// What the terminal holds of the images sent.
     ledger: Ledger,
@@ -169,6 +169,15 @@ pub struct Encoder {
     redrew: bool,
 }
 
+#[cfg(test)]
+impl Default for Encoder {
+    /// An encoder that has sent nothing, with the default [`Sending`] and
+    /// kitty's adapter.
+    fn default() -> Self {
+        Self::with_adapter(Sending::default(), Chosen::default())
+    }
+}
+
 impl Encoder {
     /// An encoder that has sent nothing, and sends by the default
     /// [`Sending`]: no one plays an animation and the image ids are the
@@ -191,10 +200,25 @@ impl Encoder {
     /// the terminal stores, where it says.
     pub(crate) fn with_adapter(sending: Sending, adapter: Chosen) -> Self {
         Self {
+            ledger: Ledger::default(),
+            pages: HashMap::new(),
+            overlays: Overlays::default(),
+            drawn: HashSet::new(),
             sending,
+            shown_frames: HashMap::new(),
+            marks: HashMap::new(),
+            built: HashMap::new(),
+            built_from: HashMap::new(),
+            fresh: Vec::new(),
+            written: HashMap::new(),
+            part_backgrounds: HashMap::new(),
+            prepared: HashMap::new(),
+            last_scaled: None,
+            drawn_frames: HashMap::new(),
             budget: adapter.facts().stores_at_most,
+            kept: Kept::default(),
             adapter,
-            ..Self::default()
+            redrew: false,
         }
     }
 
