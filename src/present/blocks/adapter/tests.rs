@@ -99,7 +99,7 @@ fn blocks_hold_nothing_and_draw_cells_that_set_both_colours() {
     assert_eq!((facts.max_cells, facts.max_pixels_across), (None, None));
     assert_eq!(facts.stores_at_most, None);
     assert_eq!(facts.rows_moved_by_picture, 0);
-    assert!(facts.draws_by_row && facts.redraws_on_focus);
+    assert!(facts.draws_by_row && !facts.redraws_on_focus);
     assert!(!facts.loses_on_resize && !facts.erase_keeps_pictures);
 }
 
