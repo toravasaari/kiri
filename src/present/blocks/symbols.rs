@@ -270,6 +270,7 @@ pub(super) fn table() -> &'static [(Group, Symbol)] {
 
 /// The group a character of the table belongs to; `None` for the space
 /// and for characters outside the groups.
+#[cfg(test)]
 pub fn group_of(ch: char) -> Option<Group> {
     table().iter().find(|(_, s)| s.ch == ch).map(|(g, _)| *g)
 }

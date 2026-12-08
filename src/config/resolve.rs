@@ -144,6 +144,7 @@ pub(super) fn variable<T: Value>(
 /// The warnings about settings that were left out, and the settings that
 /// `options`, `env` and `config` choose, with the theme loaded. The
 /// warnings come back even when the theme does not load.
+#[cfg(test)]
 pub fn settings(
     options: &Options,
     env: &Environment,

@@ -3,7 +3,7 @@
 //! The driver lays a document out and gives a [`Stream`]: the lines and the
 //! table of the blocks they come from. [`Map`] finds places in them. `Laid`
 //! holds both and answers for them, so that whoever needs the layout asks
-//! one thing: which lines are in a range ([`Laid::rows`]), how tall it is
+//! one thing: which lines are in a range (`Laid::rows`), how tall it is
 //! ([`Laid::height`]), where a range of the document is shown
 //! ([`Laid::locate`]), what is at a line and a column ([`Laid::hit`]) and
 //! the other questions of the map. What the document wants of the world
@@ -25,7 +25,7 @@
 //! or [`Laid::parts_mut`], and the lines it changes are the ones the map was
 //! made of or a size that the map does not read.
 //!
-//! A layout that is filled in steps is also asked [`Laid::restart`] and
+//! A layout that is filled in steps is also asked `Laid::restart` and
 //! [`Laid::is_whole`]. [`driver::laid`] and `driver::laid_from` make one whole
 //! in one step, which is what every caller does for now. Until it is whole,
 //! `height` counts the laid lines only. The session still asks the `Map` itself
@@ -43,6 +43,7 @@
 
 use std::cell::OnceCell;
 use std::ops::Range;
+#[cfg(test)]
 use std::rc::Rc;
 
 use crate::typeset::block::Blocks;
@@ -53,8 +54,11 @@ use crate::typeset::images::ImageKey;
 use crate::typeset::images::options::{Looks, Part as ImagePart};
 use crate::typeset::images::plan::{self, Outcome, Wanted};
 use crate::typeset::images::store::Images;
-use crate::typeset::locate::{Band, Hidden, Map, Part, Spot};
+#[cfg(test)]
+use crate::typeset::locate::Spot;
+use crate::typeset::locate::{Band, Hidden, Map, Part};
 use crate::typeset::position::Pos;
+#[cfg(test)]
 use crate::typeset::reading::engine::Parts;
 use crate::typeset::style::Line;
 
@@ -156,6 +160,7 @@ impl Laid {
     /// stretch of a code block, the start of every page of a run of reading
     /// mode, and about every `stretch::LINES` lines between, so what comes
     /// before the stretch or page that `line` is in is not laid out again.
+    #[cfg(test)]
     pub fn restart(&mut self, content: Content, line: usize) {
         let Some(progress) = &mut self.progress else {
             return;
@@ -165,7 +170,7 @@ impl Laid {
         self.map = OnceCell::new();
     }
 
-    /// [`Laid::restart`] for a layout of the cell layout taken back to the
+    /// `Laid::restart` for a layout of the cell layout taken back to the
     /// start of a piece: the map, if it was made, lets go of the lines after
     /// the checkpoint and goes on with those laid out after it, instead of
     /// being made again of all of them.
@@ -218,6 +223,7 @@ impl Laid {
     }
 
     /// The table of the blocks the lines come from.
+    #[cfg_attr(kiri_dead_code, expect(dead_code, reason = "tests/it/common/steps.rs"))]
     pub fn blocks(&self) -> &Blocks {
         &self.blocks
     }
@@ -228,12 +234,20 @@ impl Laid {
     }
 
     /// Whether nothing is laid out.
+    #[cfg_attr(
+        kiri_dead_code,
+        expect(
+            dead_code,
+            reason = "clippy's len_without_is_empty wants it beside len"
+        )
+    )]
     pub fn is_empty(&self) -> bool {
         self.lines.is_empty()
     }
 
     /// The lines in `range`; those of it that are past the last line are
     /// left out.
+    #[cfg(test)]
     pub fn rows(&self, range: Range<usize>) -> &[Line] {
         let end = range.end.min(self.lines.len());
         &self.lines[range.start.min(end)..end]
@@ -266,72 +280,85 @@ impl Laid {
 
     /// The lines that show `range`, by piece, or why it is not shown; see
     /// [`Map::locate`].
+    #[cfg_attr(kiri_dead_code, expect(dead_code, reason = "tests/it/common/steps.rs"))]
     pub fn locate(&self, range: &Range<Pos>) -> Result<Vec<Part>, Hidden> {
         self.map().locate(&self.lines, range)
     }
 
     /// Like [`Laid::locate`], but a picture is shown where it is drawn; see
     /// [`Map::drawn`].
+    #[cfg(test)]
     pub fn drawn(&self, range: &Range<Pos>) -> Result<Vec<Part>, Hidden> {
         self.map().drawn(&self.lines, range)
     }
 
     /// The parts that show `range` as [`Laid::drawn`] has them, and the lines
     /// from the first to the last; see [`Map::drawn_rows`].
+    #[cfg(test)]
     pub fn drawn_rows(&self, range: &Range<Pos>) -> Result<(Vec<Part>, Range<usize>), Hidden> {
         self.map().drawn_rows(&self.lines, range)
     }
 
     /// The place at column `column` of line `line`; see [`Map::hit`].
+    #[cfg_attr(kiri_dead_code, expect(dead_code, reason = "tests/it/common/steps.rs"))]
     pub fn hit(&self, line: usize, column: usize) -> Option<Pos> {
         self.map().hit(&self.lines, line, column)
     }
 
     /// The first line of `piece`; see [`Map::start`].
+    #[cfg(test)]
     pub fn start(&self, piece: &crate::typeset::block::BlockInfo) -> Option<usize> {
         self.map().start(piece)
     }
 
     /// The picture drawn in the place of the text in `range`; see
     /// [`Map::picture`].
+    #[cfg(test)]
     pub fn picture(&self, range: &Range<Pos>, candidates: &[ImageKey]) -> Option<ImageKey> {
         self.map().picture(&self.lines, range, candidates)
     }
 
     /// The smallest place shown on line `line`; see [`Map::first_on`].
+    #[cfg(test)]
     pub fn first_on(&self, line: usize) -> Option<&Pos> {
         self.map().first_on(line)
     }
 
     /// The bands of reading mode among the lines; see [`Map::bands`].
+    #[cfg_attr(kiri_dead_code, expect(dead_code, reason = "tests/it/common/steps.rs"))]
     pub fn bands(&self) -> &[Band] {
         self.map().bands()
     }
 
     /// The first line that shows the place `pos` or one after it; see
     /// [`Map::line_of`].
+    #[cfg(test)]
     pub fn line_of(&self, pos: &Pos) -> Option<usize> {
         self.map().line_of(pos)
     }
 
     /// What `range` is of the text of each line of the cell layout that
     /// shows it; see [`Map::line_bytes`].
+    #[cfg(test)]
     pub fn line_bytes(&self, range: &Range<Pos>) -> Vec<(usize, Range<usize>)> {
         self.map().line_bytes(range)
     }
 
     /// Whether something that can carry a link shows `range`; see
     /// [`Map::holds_cells`].
+    #[cfg(test)]
     pub fn holds_cells(&self, range: &Range<Pos>) -> bool {
         self.map().holds_cells(range)
     }
 
     /// What shows `range` on the page of `parts`; see [`Map::page_spots`].
+    #[cfg(test)]
     pub fn page_spots(&self, parts: &Rc<Parts>, range: &Range<Pos>) -> Vec<Spot> {
         self.map().page_spots(parts, range)
     }
 
     /// The places that the lines `window` show; see [`Map::span_of`].
+    #[cfg(test)]
     pub fn span_of(&self, window: Range<usize>) -> Option<Range<Pos>> {
         self.map().span_of(window)
     }

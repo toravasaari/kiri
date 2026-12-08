@@ -23,6 +23,7 @@
 //! version with each place and asks the alignment only for the files
 //! whose version changed.
 
+#[cfg(test)]
 use std::ops::Range;
 
 use crate::typeset::compare::{Comparison, Fate, Path};
@@ -92,6 +93,7 @@ impl<'a> Align<'a> {
 
     /// The range in the new version that `range` is in the old; empty when
     /// its end would come out before its start.
+    #[cfg(test)]
     pub fn range(&self, range: &Range<Pos>) -> Range<Pos> {
         let start = self.pos(&range.start);
         let end = self.pos(&range.end).max(start.clone());

@@ -44,6 +44,7 @@ use crate::typeset::theme::{Paper, Theme};
 
 /// What a setting changes on the screen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg(test)]
 pub enum Medium {
     /// Characters in cells.
     Cells,
@@ -55,6 +56,7 @@ pub enum Medium {
 
 /// Where a setting is useful, which decides the levels it belongs on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg(test)]
 pub enum Scope {
     /// It matters without the pager too (`-P`): it has a flag, an
     /// environment variable and a key in the file.
@@ -76,9 +78,15 @@ pub struct Entry {
     /// `diagrams.timeout`; `None` when the file cannot set it.
     pub key: Option<&'static str>,
     /// The module that reads the setting.
+    #[cfg_attr(
+        kiri_dead_code,
+        expect(dead_code, reason = "read by nothing yet; G5.4 decides its use")
+    )]
     pub owner: &'static str,
     pub effect: SettingEffect,
+    #[cfg(test)]
     pub medium: Medium,
+    #[cfg(test)]
     pub scope: Scope,
     /// The command-line flag, in its long form.
     pub flag: Option<&'static str>,
@@ -133,7 +141,9 @@ macro_rules! settings {
                 key: Some($tkey),
                 owner: $towner,
                 effect: SettingEffect::$teffect,
+                #[cfg(test)]
                 medium: Medium::$tmedium,
+                #[cfg(test)]
                 scope: Scope::$tscope,
                 flag: $tflag,
                 help: $thelp,
@@ -144,7 +154,9 @@ macro_rules! settings {
                 key: Some($dfull),
                 owner: $downer,
                 effect: SettingEffect::$deffect,
+                #[cfg(test)]
                 medium: Medium::$dmedium,
+                #[cfg(test)]
                 scope: Scope::$dscope,
                 flag: $dflag,
                 help: $dhelp,
@@ -155,7 +167,9 @@ macro_rules! settings {
                 key: Some($mfull),
                 owner: $mowner,
                 effect: SettingEffect::$meffect,
+                #[cfg(test)]
                 medium: Medium::$mmedium,
+                #[cfg(test)]
                 scope: Scope::$mscope,
                 flag: $mflag,
                 help: $mhelp,
@@ -166,7 +180,9 @@ macro_rules! settings {
                 key: $skey,
                 owner: $sowner,
                 effect: SettingEffect::$seffect,
+                #[cfg(test)]
                 medium: Medium::$smedium,
+                #[cfg(test)]
                 scope: Scope::$sscope,
                 flag: $sflag,
                 help: $shelp,

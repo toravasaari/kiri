@@ -36,6 +36,7 @@ pub fn render(
 
 /// Renders `files` with `inputs`, one after another, each under a header
 /// that names it, as [`render`] renders a document.
+#[cfg_attr(kiri_dead_code, expect(dead_code, reason = "tests/it/render_files.rs"))]
 pub fn render_files(
     files: &[File],
     inputs: &Inputs,
@@ -89,6 +90,10 @@ pub fn render_file(
 /// SVG in CSS pixels. A row is left below it for the shell's prompt. Does
 /// nothing when `caps` cannot draw images. Returns what the terminal holds
 /// of the image, and the image, to check that it came.
+#[cfg_attr(
+    kiri_dead_code,
+    expect(dead_code, reason = "tests/it/render_images.rs")
+)]
 pub fn render_image(
     image: Source,
     caps: &Capabilities,

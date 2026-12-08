@@ -142,6 +142,10 @@ impl ImageKey {
     /// The key of the heading of `level` with the text `text`, without
     /// inline code, drawn as an image for cells of `cell` pixels, in the
     /// first document.
+    #[cfg_attr(
+        kiri_dead_code,
+        expect(dead_code, reason = "tests/it/render_headings.rs")
+    )]
     pub fn heading(level: u8, text: &str, cell: (u16, u16)) -> Self {
         ImageKey::heading_of(level, plain_words(text), cell)
     }

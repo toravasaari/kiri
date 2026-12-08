@@ -80,6 +80,10 @@ pub struct Arrived {
     pub image: Result<Source, ImageError>,
     /// How its file looked when it was read; `None` for what reads no
     /// file. Nothing reads it yet: a later step compares it.
+    #[cfg_attr(
+        kiri_dead_code,
+        expect(dead_code, reason = "written by the loader, read only by tests")
+    )]
     pub look: Option<Look>,
 }
 
@@ -153,11 +157,12 @@ impl Loads {
     /// Starts building the frames of `picture`: `jobs` are each the frames
     /// for a place it is shown at. A build of it that is under way gives way.
     /// Without jobs, the build comes to nothing at once.
+    #[cfg(test)]
     pub fn build(&mut self, picture: ImageKey, jobs: Vec<(Placement, FramesJob)>) {
         self.build_as(picture, jobs, Delivery::Whole, &HashMap::new());
     }
 
-    /// [`Loads::build`] with the frames handed over as `delivery` says:
+    /// `Loads::build` with the frames handed over as `delivery` says:
     /// a piece at a time for what kiri plays itself. For a place with a
     /// `Prepare` in `ahead`, each piece's frames are prepared on the build's
     /// thread, and the slices come with the frames.
@@ -178,6 +183,7 @@ impl Loads {
     }
 
     /// Whether the frames of `picture` are being built.
+    #[cfg(test)]
     pub fn building(&self, picture: &ImageKey) -> bool {
         self.builds.contains(picture)
     }
@@ -359,12 +365,13 @@ impl Loads {
     /// drew to end, as they do when their time is up, but not for a
     /// renderer built into kiri, which cannot be stopped: what it draws
     /// is dropped.
+    #[cfg(test)]
     pub fn stop(&mut self) {
         self.halt();
         self.wait(STOPPING);
     }
 
-    /// Stops every load, as [`Loads::stop`] does, without waiting for the
+    /// Stops every load, as `Loads::stop` does, without waiting for the
     /// programs to end: [`Loads::wait`] does, such as once the pager has
     /// left its screen.
     pub fn halt(&mut self) {

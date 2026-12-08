@@ -86,6 +86,7 @@ impl Comparison {
     /// What became of each block of the new document that is not inside
     /// one that stayed, by its path, in order. Whatever is inside a block
     /// that stayed has stayed too: ask [`fate`](Comparison::fate).
+    #[cfg(test)]
     pub fn fates(&self) -> impl Iterator<Item = (&Path, &Fate)> {
         self.new.iter()
     }
@@ -96,6 +97,7 @@ impl Comparison {
     }
 
     /// Whether every block stayed and none was added or removed.
+    #[cfg(test)]
     pub fn is_unchanged(&self) -> bool {
         self.removed.is_empty()
             && self

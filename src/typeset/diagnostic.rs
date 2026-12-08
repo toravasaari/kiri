@@ -109,6 +109,7 @@ impl Diagnostic {
     /// The same diagnostic, told as it is for a file on its own: without
     /// the file's name.
     #[must_use]
+    #[cfg(test)]
     pub fn unnamed(mut self) -> Self {
         self.file = None;
         self

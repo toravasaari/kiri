@@ -77,11 +77,6 @@ impl Animation {
             image => super::decode::scale(image, width, height),
         }
     }
-
-    /// The time one play takes: the gaps of all the frames.
-    pub fn duration(&self) -> Duration {
-        self.frames.iter().map(|frame| frame.gap).sum()
-    }
 }
 
 /// What `decode_animation` found.

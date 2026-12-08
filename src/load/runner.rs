@@ -96,11 +96,10 @@ impl Default for Threads {
 }
 
 /// Builds of frames that a test holds back, and runs when it says.
-#[cfg_attr(not(test), allow(dead_code))]
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Held(Arc<Mutex<Vec<Task>>>);
 
-#[cfg_attr(not(test), allow(dead_code))]
+#[cfg(test)]
 impl Held {
     /// Runs the builds held, in the order they came, each piece after piece
     /// to its end.

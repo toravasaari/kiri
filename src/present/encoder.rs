@@ -58,18 +58,6 @@ pub enum Command {
     Cancel(ImageKey),
 }
 
-impl Command {
-    /// The image the command is for.
-    pub fn key(&self) -> &ImageKey {
-        match self {
-            Command::Stop(key)
-            | Command::Replay(key, _)
-            | Command::Build(key)
-            | Command::Cancel(key) => key,
-        }
-    }
-}
-
 /// The columns and the colour under a row, by the number of the row.
 type WrittenRows = BTreeMap<u16, (Range<u16>, Option<[u8; 3]>)>;
 
@@ -98,7 +86,9 @@ fn placements(lines: &[Line]) -> impl Iterator<Item = &Placement> {
 #[derive(Debug)]
 pub struct Seen<'a> {
     pub placement: &'a Placement,
+    #[cfg(test)]
     pub row: Option<&'a ImageRow>,
+    #[cfg(test)]
     pub in_view: bool,
     pub held: Option<Identity>,
 }
@@ -120,7 +110,7 @@ pub struct Near<'a> {
 /// The images the terminal holds, by where and how large they are shown.
 /// One encoder can serve one layout after another, as the pager's does,
 /// so that an image the terminal holds is not sent again.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct Encoder {
     /// What the terminal holds of the images sent.
     ledger: Ledger,
@@ -179,10 +169,20 @@ pub struct Encoder {
     redrew: bool,
 }
 
+#[cfg(test)]
+impl Default for Encoder {
+    /// An encoder that has sent nothing, with the default [`Sending`] and
+    /// kitty's adapter.
+    fn default() -> Self {
+        Self::with_adapter(Sending::default(), Chosen::default())
+    }
+}
+
 impl Encoder {
     /// An encoder that has sent nothing, and sends by the default
     /// [`Sending`]: no one plays an animation and the image ids are the
     /// same on every run.
+    #[cfg(test)]
     pub fn new() -> Self {
         Self::default()
     }
@@ -200,10 +200,25 @@ impl Encoder {
     /// the terminal stores, where it says.
     pub(crate) fn with_adapter(sending: Sending, adapter: Chosen) -> Self {
         Self {
+            ledger: Ledger::default(),
+            pages: HashMap::new(),
+            overlays: Overlays::default(),
+            drawn: HashSet::new(),
             sending,
+            shown_frames: HashMap::new(),
+            marks: HashMap::new(),
+            built: HashMap::new(),
+            built_from: HashMap::new(),
+            fresh: Vec::new(),
+            written: HashMap::new(),
+            part_backgrounds: HashMap::new(),
+            prepared: HashMap::new(),
+            last_scaled: None,
+            drawn_frames: HashMap::new(),
             budget: adapter.facts().stores_at_most,
+            kept: Kept::default(),
             adapter,
-            ..Self::default()
+            redrew: false,
         }
     }
 
@@ -481,6 +496,7 @@ impl Encoder {
     }
 
     /// The bytes the terminal holds for the images this has sent, as sent.
+    #[cfg(test)]
     pub fn image_bytes(&self) -> usize {
         self.ledger.bytes()
     }
@@ -565,14 +581,16 @@ impl Encoder {
             }
         }
         let mut seen: Vec<(usize, usize, Seen<'a>)> = (order.into_iter().enumerate())
-            .map(|(first, (placement, row))| {
+            .map(|(first, (placement, _row))| {
                 let distance = nearest[placement].0;
                 (
                     distance,
                     first,
                     Seen {
                         placement,
-                        row,
+                        #[cfg(test)]
+                        row: _row,
+                        #[cfg(test)]
                         in_view: distance == 0,
                         held: None,
                     },
@@ -644,11 +662,12 @@ impl Encoder {
     /// the lines of a new layout do: the others are deleted by the next
     /// [`Encoder::delete_unused`]. An image is placed by a line whether
     /// or not the line is in view.
+    #[cfg(test)]
     pub fn keep(&mut self, lines: &[Line], caps: &Capabilities) {
         self.keep_views(lines, &[], caps);
     }
 
-    /// As [`Encoder::keep`] for the lines `top` of the layout shown, and
+    /// As `Encoder::keep` for the lines `top` of the layout shown, and
     /// the images that the lines `below` place, of the layouts of views it
     /// covers, are held as well: the terminal keeps them, so that they are
     /// not sent again when the view is back. What is built or drawn for a

@@ -18,6 +18,10 @@ name = "kiri"
 name = "kiri"
 path = "src/main.rs"
 
+[lints.rust]
+# scripts/dead-code.py sets `--cfg kiri_dead_code`.
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(kiri_dead_code)'] }
+
 [lints.clippy]
 too_many_lines = "warn"
 

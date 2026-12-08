@@ -14,7 +14,7 @@ use crate::typeset::images::Images;
 use crate::typeset::images::size::cell_size;
 
 impl Encoder {
-    /// Deletes from the terminal the images [`Encoder::keep`] let go.
+    /// Deletes from the terminal the images [`Encoder::keep_views`] let go.
     pub fn delete_unused(&mut self, out: &mut impl Write) -> io::Result<()> {
         self.end_frame();
         // Past the budget, images go that the frame does not draw, even

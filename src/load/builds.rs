@@ -229,6 +229,7 @@ impl Builds {
     }
 
     /// Whether the frames of `picture` are being built.
+    #[cfg(test)]
     pub(super) fn contains(&self, picture: &ImageKey) -> bool {
         self.running.contains_key(picture)
     }

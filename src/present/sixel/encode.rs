@@ -40,14 +40,6 @@ impl Prepared {
         }
     }
 
-    pub fn width(&self) -> u32 {
-        self.width
-    }
-
-    pub fn height(&self) -> u32 {
-        self.height
-    }
-
     /// About how many bytes the picture holds, for a cache's budget.
     pub fn weight(&self) -> usize {
         self.flat.len() * std::mem::size_of::<Option<Rgb>>()

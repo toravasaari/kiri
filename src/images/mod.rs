@@ -36,10 +36,16 @@ mod pipeline;
 mod stamps;
 
 pub use crate::load::loads::{Arrived, Job, Loads, STOPPING};
+#[cfg(test)]
+pub use crate::typeset::images::{CodeLook, heading_words, plain_words};
+#[cfg_attr(
+    kiri_dead_code,
+    expect(unused_imports, reason = "tests/it/render_images.rs")
+)]
+pub use crate::typeset::images::{DEFAULT_MAX_FILE_SIZE, decode};
 pub use crate::typeset::images::{
-    CodeLook, DEFAULT_MAX_FILE_SIZE, Format, HeadingLook, HeadingWord, ImageError, ImageKey,
-    Images, LevelLook, LoadOptions, Looks, MB, Part, Placeholder, Source, Svg, decode,
-    diagram_languages, diagram_look, draw_heading, heading_words, plain_words, read_image,
+    Format, HeadingLook, HeadingWord, ImageError, ImageKey, Images, LevelLook, LoadOptions, Looks,
+    MB, Part, Placeholder, Source, diagram_look, draw_heading,
 };
 pub(crate) use crate::typeset::images::{Wanted, plan};
 pub use pipeline::{Loading, jobs, load_in_background, planned_keys, reload_in_background};

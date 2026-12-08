@@ -50,6 +50,10 @@ const MAX_ALLOC: u64 = 512 * 1024 * 1024;
 pub const MB: u64 = 1_000_000;
 
 /// The largest image file kiri reads unless told otherwise.
+#[cfg_attr(
+    kiri_dead_code,
+    expect(dead_code, reason = "tests/it/render_diagrams.rs")
+)]
 pub const DEFAULT_MAX_FILE_SIZE: u64 = 10 * MB;
 
 /// A decoded image, at its natural size.
@@ -148,14 +152,6 @@ impl Source {
             Source::Svg(svg) => svg.render(width, height),
         }
     }
-
-    /// The frames of the animation this is, `None` for a still image.
-    pub fn animation(&self) -> Option<&Arc<Animation>> {
-        match self {
-            Source::Animated(animation) => Some(animation),
-            _ => None,
-        }
-    }
 }
 
 /// `image` scaled to `width` × `height`, in premultiplied alpha so that
@@ -181,6 +177,7 @@ pub enum Format {
 /// Reads and decodes the image file at `path` from `reader`, which gives
 /// the whole file, in `format`. Files larger than `max_file_size` bytes are
 /// refused, and text in SVGs is drawn with `fonts`.
+#[cfg(test)]
 pub fn read_image(
     reader: impl io::Read,
     path: &Path,
@@ -262,6 +259,10 @@ pub fn read_size_as(
 /// according to its EXIF orientation. Animations give their first frame.
 /// A compressed SVG may decompress to at most `max_size` bytes, the limit
 /// on a file. Text in SVGs is drawn with `fonts`.
+#[cfg_attr(
+    kiri_dead_code,
+    expect(dead_code, reason = "tests/it/render_diagrams.rs")
+)]
 pub fn decode(bytes: &[u8], max_size: u64, fonts: &Fonts) -> Result<Source, ImageError> {
     decode_named(bytes, None, max_size, fonts)
 }

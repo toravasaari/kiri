@@ -20,7 +20,9 @@ mod tests;
 mod tests_tables;
 
 pub use colour::{Ink, Palette16, Rgb};
-pub use symbols::{Group, H, N, Set, W};
+#[cfg(test)]
+pub use symbols::Group;
+pub use symbols::{H, N, Set, W};
 
 /// A picture of `cols * 8` by `rows * 16` pixels, 3 bytes a pixel, rows
 /// first: the cells are the blocks of 8 by 16 pixels it is cut into.

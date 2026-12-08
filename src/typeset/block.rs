@@ -48,14 +48,6 @@ impl BlockInfo {
     pub fn path(&self) -> &[usize] {
         &self.path
     }
-
-    /// Whether `other` is the block at the same place, of the same file.
-    /// Where the source has the block is not part of it: that is in the
-    /// document's [`SourceMap`](crate::typeset::model::SourceMap), by file
-    /// and path, so a block that moves down the file stays the same block.
-    pub fn same_place(&self, other: &BlockInfo) -> bool {
-        self.file == other.file && self.path == other.path
-    }
 }
 
 /// The blocks of a layout, which [`BlockId`]s number.
@@ -125,6 +117,7 @@ impl Blocks {
     /// must be one of this table's: front matter that is hidden, or shown
     /// as its source in place of its keys and values. Its texts are the
     /// document's but are on no line.
+    #[cfg(test)]
     pub fn is_hidden(&self, id: BlockId) -> bool {
         self.hidden.contains(&id)
     }

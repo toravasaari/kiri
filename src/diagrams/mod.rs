@@ -34,11 +34,17 @@ pub mod external;
 pub mod find;
 
 pub use crate::typeset::diagrams::error::DiagramError;
-pub use crate::typeset::diagrams::language::{LANGUAGES, Language, ThemeNames, language};
+pub use crate::typeset::diagrams::language::{LANGUAGES, language};
+#[cfg(test)]
 pub use crate::typeset::diagrams::mermaid::MMDC;
 pub use crate::typeset::diagrams::names::{
-    centred, chosen_theme, dark_background, display_name, extension, name, noun, theme_name,
+    chosen_theme, display_name, extension, name, theme_name,
 };
-pub use crate::typeset::diagrams::renderer::{BuiltIn, NoRenderer, Renderer, baseline_depth};
-pub use crate::typeset::diagrams::request::{Drawn, FormulaColors, INLINE_FORMULA, Request};
+pub use crate::typeset::diagrams::renderer::{BuiltIn, NoRenderer, Renderer};
+#[cfg_attr(
+    kiri_dead_code,
+    expect(unused_imports, reason = "tests/it/render_inline_formulas.rs")
+)]
+pub use crate::typeset::diagrams::request::INLINE_FORMULA;
+pub use crate::typeset::diagrams::request::{Drawn, FormulaColors, Request};
 pub use external::{Command, External, ExternalSettings};

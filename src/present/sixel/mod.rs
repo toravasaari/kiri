@@ -17,7 +17,9 @@ mod row;
 #[cfg(test)]
 pub(crate) mod tests;
 
-pub use encode::{Prepared, slice_row, tiles};
+#[cfg(test)]
+pub use encode::tiles;
+pub use encode::{Prepared, slice_row};
 pub use row::{Tile, write_cells};
 
 use crate::present::cells::Rgb;

@@ -115,6 +115,7 @@ pub(crate) fn begin(
 impl Laid {
     /// A layout of `content` that nothing is laid out of yet: its table of
     /// blocks is whole, and [`Laid::extend`] lays the lines out.
+    #[cfg_attr(kiri_dead_code, expect(dead_code, reason = "tests/it/common/steps.rs"))]
     pub fn begin(content: Content, first: usize, inputs: &Inputs) -> Self {
         begin(content, (first, 0), inputs, stretch::LINES)
     }
@@ -1297,6 +1298,7 @@ pub enum Content<'a> {
 }
 
 /// `content` laid out with `inputs`.
+#[cfg(test)]
 pub fn content(content: Content, inputs: &Inputs) -> Stream {
     content_from(content, 0, inputs)
 }
@@ -1305,22 +1307,24 @@ pub fn content(content: Content, inputs: &Inputs) -> Stream {
 /// document carrying the number `first` and those of the others the
 /// numbers after it. The blocks of its files are numbered from 0 all the
 /// same.
+#[cfg(test)]
 pub fn content_from(content: Content, first: usize, inputs: &Inputs) -> Stream {
     content_cut(content, first, inputs, stretch::LINES)
 }
 
 /// [`content_from`], with the code blocks of more than `size` lines cut in
 /// stretches of `size` lines.
+#[cfg(test)]
 pub(crate) fn content_cut(content: Content, first: usize, inputs: &Inputs, size: usize) -> Stream {
     stream(content, (first, 0), inputs, size)
 }
 
-/// [`content`], as a [`Laid`].
+/// `content`, as a [`Laid`].
 pub fn laid(content: Content, inputs: &Inputs) -> Laid {
     laid_from(content, 0, inputs)
 }
 
-/// [`content_from`], as a [`Laid`].
+/// `content_from`, as a [`Laid`].
 pub fn laid_from(content: Content, first: usize, inputs: &Inputs) -> Laid {
     let mut laid = begin(content, (first, 0), inputs, stretch::LINES);
     laid.extend(content, inputs, usize::MAX);
@@ -1510,6 +1514,7 @@ pub struct Stream {
 /// `files` laid out one after another, a blank line apart, each as
 /// [`file`] lays it out. The blank line between two files has no block,
 /// as the blank lines between blocks have none.
+#[cfg_attr(kiri_dead_code, expect(dead_code, reason = "tests/it/render_files.rs"))]
 pub fn files(files: &[File], inputs: &Inputs) -> Stream {
     files_from(files, 0, inputs, stretch::LINES)
 }

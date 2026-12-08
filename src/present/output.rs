@@ -233,6 +233,7 @@ pub fn rows(line: &Line, caps: &Capabilities) -> u8 {
 }
 
 /// The rows `lines` take on a terminal with `caps`.
+#[cfg(test)]
 pub fn total_rows(lines: &[Line], caps: &Capabilities) -> usize {
     lines.iter().map(|line| usize::from(rows(line, caps))).sum()
 }

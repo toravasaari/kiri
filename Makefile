@@ -57,6 +57,13 @@ module-map-check:
 roadmap-open:
 	@python3 scripts/roadmap.py
 
+# The code nothing in kiri uses, by part: the library is built inside the
+# binary in a copy under target/dead-code/. It fails only when a build fails.
+# The script's own tests: `python3 scripts/test_dead_code.py`.
+.PHONY: dead-code
+dead-code:
+	@python3 -I scripts/dead-code.py
+
 # Like `test`, also without the default features, so code only that
 # build compiles is linted too.
 .PHONY: clippy

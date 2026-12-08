@@ -184,6 +184,7 @@ impl Source {
     }
 
     /// The file the source is read from, when it is a lone regular file.
+    #[cfg(test)]
     pub fn file(&self) -> Option<&SourceFile> {
         self.file.as_ref()
     }

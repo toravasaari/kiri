@@ -130,6 +130,27 @@ Run everything through `make` so local runs match CI:
 - `make roadmap-open` lists the parts of docs/roadmap.md that are not done,
   with their line numbers; read the lines of the parts you need instead of
   the whole roadmap.
+- `make dead-code` lists the code nothing in kiri uses, by part, one line
+  `path:line kind name` each. It builds the library inside the binary in a
+  copy under `target/dead-code/`, because rustc takes a `pub` item of a
+  library as used; the first run builds the dependencies, a rerun checks only
+  kiri. `allow(dead_code)` does not hide an item from it. It fails only when
+  a build fails. A tag ends a line: `[tests]` means no production code uses
+  the item and unit tests do, in both builds, and `tests/it/` may too;
+  `[default only]` or `[minimal only]` means it is dead with the default
+  features or without them, and not in the other build.
+- What to do with a line of `make dead-code`: tagged `tests`, put the item
+  behind `#[cfg(test)]`, or into its file's tests module. Tagged `default
+  only` or `minimal only`, put it behind the `cfg(feature = ...)` that uses
+  it, or delete it. An unused import is deleted, or put behind `#[cfg(test)]`
+  when tagged `tests`. An untagged item is used by no unit test: delete it.
+  After each change `cargo check --tests` must pass. When it fails,
+  `tests/it/` uses the item: keep it and mark it with
+  `#[cfg_attr(kiri_dead_code, expect(dead_code, reason = "<the file in
+  tests/it/ that uses it>"))]` (`expect(unused_imports, ...)` on a `pub
+  use`), the one way to keep it. Mark only what `tests/it/` names: what it
+  reaches through a marked item leaves the list by itself. A "Stale marks"
+  group lists a mark whose item is used now; delete the mark.
 - A build outside the main checkout, such as a scratch copy for a review,
   uses a `CARGO_TARGET_DIR` of its own, never the checkout's `target/`, and
   removes it when done. Test binaries bake in their source path, so a shared
@@ -195,6 +216,8 @@ work.
   part of the [roadmap](docs/roadmap.md) is finished.
 - Reviewers never change the working tree or git state; experiments go in
   a scratch copy.
+- The review of a whole branch runs `make dead-code`; an item it lists that
+  the branch added is a finding.
 - Fix the clear findings, a bug with one obvious fix or a missing test,
   and report them as fixed. Ask the maintainer about the rest: findings
   that are unclear, or that change agreed behaviour or the plan.

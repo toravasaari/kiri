@@ -37,9 +37,11 @@ use crate::typeset::reading::Fonts;
 use crate::typeset::reading::gallery::Gallery;
 use crate::typeset::reading::glyph_cache::GlyphCache;
 use crate::typeset::reading::look::mark_colors;
+#[cfg(test)]
+use crate::typeset::reading::page::LinkPlace;
 use crate::typeset::reading::page::centred::Laid;
 use crate::typeset::reading::page::{
-    self, Frame, Highlight, ItemRef, LinkPlace, MarkColors, Overlay, Page, Plain, Wide,
+    self, Frame, Highlight, ItemRef, MarkColors, Overlay, Page, Plain, Wide,
 };
 use crate::typeset::reading::pen::Setting;
 use crate::typeset::reading::pixels::Pixels;
@@ -86,24 +88,19 @@ type PictureKey = (ImageKey, u64, (u32, u32));
 
 impl PictureCache {
     /// The pictures held, and how many were ever scaled.
+    #[cfg(test)]
     pub fn len(&self) -> usize {
         self.entries.len()
     }
 
+    #[cfg(test)]
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
     }
 
+    #[cfg(test)]
     pub fn scaled(&self) -> usize {
         self.scaled
-    }
-
-    /// The bytes of the pixels held.
-    pub fn bytes(&self) -> usize {
-        self.entries
-            .values()
-            .map(|(pixels, _)| pixels.bytes())
-            .sum()
     }
 
     /// Ends a layout: what it did not use is let go.
@@ -170,21 +167,9 @@ impl Parts {
     }
 
     /// The links on the page, from the top down.
+    #[cfg(test)]
     pub fn links(&self) -> &[LinkPlace] {
         self.page.links()
-    }
-
-    /// The row of the page that link `number` starts on.
-    pub fn link_row(&self, number: usize) -> usize {
-        let Some(link) = self.page.links().get(number) else {
-            return 0;
-        };
-        let first = link.pieces.first().map_or(0.0, |piece| piece.y);
-        let top = link
-            .band
-            .and_then(|band| self.band_top(band as u32))
-            .unwrap_or(0.0);
-        ((top + first) / f32::from(self.cell.1)).floor().max(0.0) as usize
     }
 
     /// The links over the cells of row `row` of the page, or of band

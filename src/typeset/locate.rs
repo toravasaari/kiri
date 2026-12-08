@@ -346,9 +346,6 @@ pub enum Hidden {
     /// It is the text behind a picture: the alt text of an image or the
     /// source of a formula or a diagram that is drawn.
     Picture,
-    /// Reserved: a cell that is cut short does not show it. Neither layout
-    /// cuts cells.
-    CutShort,
     /// The layout has not laid the range out yet, or not all of it: no line
     /// is known to show it or not to.
     NotLaidOut,
