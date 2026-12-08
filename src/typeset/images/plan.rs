@@ -2,8 +2,7 @@
 //! a renderer draws, and, when asked for, headings and images in text.
 //!
 //! The plan is made by `plan`, which gives a `Wanted`. The helpers are
-//! `collect_blocks`, `inline_images`, `shown_urls`, `keys` and
-//! `diagram_languages`.
+//! `collect_blocks`, `inline_images`, `shown_urls` and `keys`.
 
 use std::borrow::Cow;
 use std::collections::HashSet;
@@ -68,25 +67,6 @@ pub(crate) fn keys(parts: &[Part<'_>], renderer: &dyn Renderer, looks: &Looks) -
     let (wanted, _) = plan(parts, renderer, looks, None);
     (wanted.iter())
         .map(|(index, image)| image.key(looks).in_document(parts[*index].number))
-        .collect()
-}
-
-/// The languages of the code blocks in `document` that `renderer` draws
-/// as diagrams, in order, once for each block.
-pub fn diagram_languages<'a>(document: &'a Document, renderer: &dyn Renderer) -> Vec<&'a str> {
-    let mut wanted = Vec::new();
-    collect_blocks(
-        &document.blocks,
-        (&document.places, &mut Vec::new()),
-        renderer,
-        (None, false),
-        &mut wanted,
-    );
-    (wanted.into_iter())
-        .filter_map(|image| match image {
-            Wanted::Diagram { language, .. } => Some(language),
-            Wanted::Url(_) | Wanted::Heading { .. } => None,
-        })
         .collect()
 }
 

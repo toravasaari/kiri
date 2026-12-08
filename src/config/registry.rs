@@ -44,6 +44,7 @@ use crate::typeset::theme::{Paper, Theme};
 
 /// What a setting changes on the screen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg(test)]
 pub enum Medium {
     /// Characters in cells.
     Cells,
@@ -55,6 +56,7 @@ pub enum Medium {
 
 /// Where a setting is useful, which decides the levels it belongs on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg(test)]
 pub enum Scope {
     /// It matters without the pager too (`-P`): it has a flag, an
     /// environment variable and a key in the file.

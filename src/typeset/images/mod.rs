@@ -27,16 +27,12 @@ pub(crate) mod svg;
 pub(crate) mod url;
 pub(crate) mod warnings;
 
-pub use decode::{
-    DEFAULT_MAX_FILE_SIZE, Format, MB, Source, decode, read_image, read_image_as, read_size_as,
-};
+pub use decode::{DEFAULT_MAX_FILE_SIZE, Format, MB, Source, decode, read_image_as, read_size_as};
 pub use error::ImageError;
 pub use heading::{
     CodeLook, HeadingLook, HeadingWord, LevelLook, draw_heading, heading_words, plain_words,
 };
 pub use key::ImageKey;
 pub use options::{LoadOptions, Looks, Part, diagram_look, diagram_look_for, formula_colors};
-pub use plan::diagram_languages;
 pub(crate) use plan::{Wanted, plan};
 pub use store::{Images, Placeholder};
-pub use svg::Svg;

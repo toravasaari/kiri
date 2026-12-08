@@ -173,6 +173,7 @@ pub enum Format {
 /// Reads and decodes the image file at `path` from `reader`, which gives
 /// the whole file, in `format`. Files larger than `max_file_size` bytes are
 /// refused, and text in SVGs is drawn with `fonts`.
+#[cfg(test)]
 pub fn read_image(
     reader: impl io::Read,
     path: &Path,
