@@ -1,0 +1,25 @@
+---
+source: src/pager/tests/images.rs
+expression: "pieces.join(\"\\n\")"
+---
+ESC[H
+ESC[2J
+ESC[1;1H  Above
+ESC[2;1H
+ESC[3;1H  
+ESC[38;2;255;0;0;48;2;0;0;255m▀▀▀▀
+ESC[39;49m
+ESC[4;1H  
+ESC[38;2;0;255;0;48;2;255;255;0m▀▀▀▀
+ESC[39;49m
+ESC[5;1H
+ESC[6;1H  Below
+ESC[8;1H
+ESC[0;1m kiri 
+ESC[0;7m notes.md                      100%   
+ESC[0;1;7m?
+ESC[0;7m help   
+ESC[0;1;7mq
+ESC[0;7m quit 
+ESC[0m
+ESC[?2026l
