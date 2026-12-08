@@ -16,10 +16,15 @@
 //! scrolling right, an image under cells shown late, tmux answering first,
 //! tmux buffering an application's synchronized update itself, erased cells
 //! keeping the pixels of a sixel under them, and a sixel growing to whole
-//! bands of six pixels with the cursor moved below that height.
+//! bands of six pixels with the cursor moved below that height, and, one fact
+//! for each, the groups of block characters above half blocks and quadrants
+//! that a terminal draws itself: eighths, sextants, wedges and octants
+//! (`block_set` puts them together, `block_why` says why).
 //! Callers ask `holds(fact, name)` with the name from the version answer; a
 //! fact about a carrier, such as tmux, is asked of the carrier's name the
 //! same way, as the carrier is one of the terminals the table names.
+
+use super::caps::{Group, Set};
 
 /// A thing kiri knows about some terminals.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -50,6 +55,15 @@ pub enum Fact {
     /// The terminal grows a sixel to whole six-pixel bands and moves the
     /// cursor below that height.
     PadsSixelToBands,
+    /// The terminal draws the eighth blocks (U+2581..U+2587 and so on) itself,
+    /// filling the cell.
+    DrawsEighths,
+    /// The terminal draws the sextants (U+1FB00..) itself, filling the cell.
+    DrawsSextants,
+    /// The terminal draws the wedges (U+1FB3C..) itself, inside the cell.
+    DrawsWedges,
+    /// The terminal draws the octants (U+1CD00..) itself.
+    DrawsOctants,
 }
 
 /// The terminals a fact holds for, as the start of the name they give.
@@ -203,6 +217,66 @@ const TABLE: &[Entry] = &[
               becomes 24 and moves the cursor two rows. Later releases that fix it lose \
               only a few bytes of room.",
     },
+    Entry {
+        fact: Fact::DrawsEighths,
+        terminals: &[
+            Named::any("kitty("),
+            Named::any("ghostty "),
+            Named::any("VTE("),
+            Named::any("Konsole "),
+            Named::any("foot("),
+            Named::any("Alacritty"),
+            Named::any("WezTerm "),
+        ],
+        why: "Half blocks and quadrants are right in every terminal measured, but the \
+              eighths are drawn by the terminal itself only in kitty 0.47.1, Ghostty \
+              1.3.0-dev, VTE 8400, Konsole 25.12.3, foot 1.25.0, Alacritty and WezTerm \
+              20240203; mlterm 3.9.4 and xterm 407 take them from a font, with a fringe or \
+              a seam inside the cell, so a terminal not named has half blocks and \
+              quadrants only.",
+    },
+    Entry {
+        fact: Fact::DrawsSextants,
+        terminals: &[
+            Named::any("kitty("),
+            Named::any("ghostty "),
+            Named::any("VTE("),
+            Named::any("Konsole "),
+            Named::any("foot("),
+            Named::any("Alacritty"),
+            Named::any("WezTerm "),
+        ],
+        why: "The sextants are drawn by the terminal itself in kitty 0.47.1, Ghostty \
+              1.3.0-dev, VTE 8400, Konsole 25.12.3, foot 1.25.0, Alacritty and WezTerm \
+              20240203; mlterm 3.9.4 and xterm 407 show them from a fallback font, blurred \
+              or with gaps, which depends on the fonts installed.",
+    },
+    Entry {
+        fact: Fact::DrawsWedges,
+        terminals: &[
+            Named::any("kitty("),
+            Named::any("ghostty "),
+            Named::any("VTE("),
+            Named::any("Konsole "),
+            Named::any("foot("),
+        ],
+        why: "The wedges are drawn by the terminal itself in kitty 0.47.1, Ghostty \
+              1.3.0-dev, VTE 8400, Konsole 25.12.3 and foot 1.25.0; Alacritty and WezTerm \
+              20240203 show them as font glyphs that run over the edges of the cell, which \
+              puts stripes in a picture.",
+    },
+    Entry {
+        fact: Fact::DrawsOctants,
+        terminals: &[
+            Named::any("kitty("),
+            Named::any("ghostty "),
+            Named::any("VTE("),
+        ],
+        why: "The octants (Unicode 16) are drawn by the terminal itself in kitty 0.47.1, \
+              Ghostty 1.3.0-dev and VTE 8400; Konsole 25.12.3, Alacritty and WezTerm \
+              20240203 show boxes where no font has them, and foot 1.25.0 lacks 4 of the \
+              230.",
+    },
 ];
 
 fn entry(fact: Fact) -> &'static Entry {
@@ -223,6 +297,34 @@ pub fn holds(fact: Fact, terminal: Option<&str>) -> bool {
 /// Why `fact` holds for the terminals it does, in a sentence.
 pub fn why(fact: Fact) -> &'static str {
     entry(fact).why
+}
+
+/// The groups of block characters that the terminal naming itself `terminal`
+/// draws well. The half blocks and the quadrants every terminal measured
+/// has right, so they are the safe set for a terminal the table does not
+/// name; each group above them is a fact of its own.
+pub fn block_set(terminal: Option<&str>) -> Set {
+    let above = BLOCK_FACTS
+        .iter()
+        .filter(|(_, fact)| holds(*fact, terminal))
+        .map(|(group, _)| *group);
+    Set::of(&[Group::Half, Group::Quad]).with(above)
+}
+
+/// The groups above the safe set, from the safest up, each with its fact.
+const BLOCK_FACTS: [(Group, Fact); 4] = [
+    (Group::Eighths, Fact::DrawsEighths),
+    (Group::Sextant, Fact::DrawsSextants),
+    (Group::Wedge, Fact::DrawsWedges),
+    (Group::Octant, Fact::DrawsOctants),
+];
+
+/// Why `terminal` has the set [`block_set`] gives it: the reason of the
+/// first group above the safe set that it lacks, or of the last group when
+/// it has them all.
+pub fn block_why(terminal: Option<&str>) -> &'static str {
+    let lacking = BLOCK_FACTS.iter().find(|(_, fact)| !holds(*fact, terminal));
+    why(lacking.map_or(Fact::DrawsOctants, |(_, fact)| *fact))
 }
 
 #[cfg(test)]
@@ -262,6 +364,10 @@ mod tests {
             BuffersSynchronizedOutput,
             EraseKeepsSixel,
             PadsSixelToBands,
+            DrawsEighths,
+            DrawsSextants,
+            DrawsWedges,
+            DrawsOctants,
         ] {
             assert_eq!(
                 TABLE.iter().filter(|e| e.fact == fact).count(),
@@ -270,7 +376,7 @@ mod tests {
             );
             assert!(why(fact).ends_with('.'), "{fact:?}");
         }
-        assert_eq!(TABLE.len(), 10);
+        assert_eq!(TABLE.len(), 14);
     }
 
     #[test]
@@ -282,7 +388,11 @@ mod tests {
             [
                 Fact::UnicodePlaceholders,
                 Fact::PositionFromTheLeft,
-                Fact::ShowsLateUnderCells
+                Fact::ShowsLateUnderCells,
+                Fact::DrawsEighths,
+                Fact::DrawsSextants,
+                Fact::DrawsWedges,
+                Fact::DrawsOctants
             ]
         );
     }
@@ -297,7 +407,11 @@ mod tests {
                 Fact::UnicodePlaceholders,
                 Fact::PositionFromTheLeft,
                 Fact::FirstFrameOnly,
-                Fact::ScrollsRight
+                Fact::ScrollsRight,
+                Fact::DrawsEighths,
+                Fact::DrawsSextants,
+                Fact::DrawsWedges,
+                Fact::DrawsOctants
             ]
         );
     }
@@ -357,7 +471,13 @@ mod tests {
         let foot = "foot(1.16.2)";
         assert_eq!(
             facts(Some(foot)),
-            [Fact::ScrollsRight, Fact::ScrollsRightWithSixel]
+            [
+                Fact::ScrollsRight,
+                Fact::ScrollsRightWithSixel,
+                Fact::DrawsEighths,
+                Fact::DrawsSextants,
+                Fact::DrawsWedges
+            ]
         );
     }
 
@@ -366,7 +486,7 @@ mod tests {
         for name in [
             None,
             Some(""),
-            Some("WezTerm 20240203-110809-5046fc22"),
+            Some("mlterm(3.9.4)"),
             Some("kitty"),
             Some("notkitty(0.30.0)"),
             Some("xterm(407)"),
@@ -428,6 +548,116 @@ mod tests {
             ("tmux", false),
         ] {
             assert_eq!(from_3_8.names(name), held, "{name}");
+        }
+    }
+
+    /// The terminals step 0 of the block images measured, with the name each
+    /// gives to the version query (Alacritty gives none: kiri names it from
+    /// the environment) and the groups it draws well.
+    const MEASURED: [(&str, &[Group]); 9] = [
+        ("kitty(0.47.1)", &Group::ALL),
+        ("ghostty 1.3.0-dev+0000000", &Group::ALL),
+        ("VTE(8400)", &Group::ALL),
+        (
+            "Konsole 25.12.3",
+            &[
+                Group::Half,
+                Group::Quad,
+                Group::Eighths,
+                Group::Sextant,
+                Group::Wedge,
+            ],
+        ),
+        (
+            "foot(1.25.0)",
+            &[
+                Group::Half,
+                Group::Quad,
+                Group::Eighths,
+                Group::Sextant,
+                Group::Wedge,
+            ],
+        ),
+        (
+            "Alacritty",
+            &[Group::Half, Group::Quad, Group::Eighths, Group::Sextant],
+        ),
+        (
+            "WezTerm 20240203-110809-5046fc22",
+            &[Group::Half, Group::Quad, Group::Eighths, Group::Sextant],
+        ),
+        ("mlterm(3.9.4)", &[Group::Half, Group::Quad]),
+        ("XTerm(407)", &[Group::Half, Group::Quad]),
+    ];
+
+    #[test]
+    fn each_terminal_measured_gets_the_groups_it_draws_well() {
+        for (name, groups) in MEASURED {
+            assert_eq!(block_set(Some(name)), Set::of(groups), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_terminal_not_named_gets_the_safe_set_whatever_its_version() {
+        let safe = Set::of(&[Group::Half, Group::Quad]);
+        for name in [None, Some(""), Some("tmux 3.8"), Some("Zellij(4601)")] {
+            assert_eq!(block_set(name), safe, "{name:?}");
+        }
+        // By name only: a later version of a terminal has the same set, and
+        // a name that only starts like a listed one has not.
+        assert_eq!(block_set(Some("kitty(0.99.0)")), Set::ALL);
+        assert_eq!(block_set(Some("VTE(9999)")), Set::ALL);
+        assert_eq!(block_set(Some("notkitty(0.47.1)")), safe);
+        assert_eq!(block_set(Some("vte(8400)")), safe);
+    }
+
+    #[test]
+    fn the_set_grows_by_group_and_never_skips_one() {
+        // The ladder is cumulative: a terminal that draws a group draws
+        // every group below it.
+        for (name, _) in MEASURED {
+            let set = block_set(Some(name));
+            let mut lacking = false;
+            for group in Group::ALL {
+                if lacking {
+                    assert!(!set.has(group), "{name}: {group:?} after a gap");
+                }
+                lacking |= !set.has(group);
+            }
+        }
+    }
+
+    #[test]
+    fn the_reason_names_the_first_group_a_terminal_lacks() {
+        // A terminal with every group: the last group's reason, which lists
+        // the terminals that have them.
+        assert!(block_why(Some("kitty(0.47.1)")).contains("octants"));
+        assert!(block_why(Some("kitty(0.47.1)")).contains("kitty"));
+        // Konsole stops before octants, Alacritty before wedges, and an
+        // unnamed terminal before the eighths.
+        assert_eq!(block_why(Some("Konsole 25.12.3")), why(Fact::DrawsOctants));
+        assert_eq!(block_why(Some("Alacritty")), why(Fact::DrawsWedges));
+        assert_eq!(block_why(Some("xterm")), why(Fact::DrawsEighths));
+        assert_eq!(block_why(None), why(Fact::DrawsEighths));
+    }
+
+    #[test]
+    fn the_reasons_name_the_terminals_and_versions_measured() {
+        for (fact, names) in [
+            (
+                Fact::DrawsEighths,
+                &["kitty 0.47.1", "WezTerm 20240203", "mlterm 3.9.4", "xterm"][..],
+            ),
+            (Fact::DrawsSextants, &["Alacritty", "WezTerm 20240203"][..]),
+            (Fact::DrawsWedges, &["Alacritty", "WezTerm 20240203"][..]),
+            (
+                Fact::DrawsOctants,
+                &["Konsole 25.12.3", "foot 1.25.0", "VTE 8400"][..],
+            ),
+        ] {
+            for name in names {
+                assert!(why(fact).contains(name), "{fact:?} does not say {name}");
+            }
         }
     }
 }

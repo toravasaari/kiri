@@ -264,6 +264,11 @@ impl Set {
     pub fn has(self, group: Group) -> bool {
         self.0 & group.bit() != 0
     }
+
+    /// This set and `groups`.
+    pub fn with(self, groups: impl IntoIterator<Item = Group>) -> Set {
+        Set(groups.into_iter().fold(self.0, |bits, g| bits | g.bit()))
+    }
 }
 
 /// How many colours the terminal shows. `True` is 24-bit; `C256` and `C16`
