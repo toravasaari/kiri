@@ -764,8 +764,9 @@ fn plain_loading<'a>(env: &'a Environment, settings: &'a Settings) -> Loading<'a
     }
 }
 
-/// As `plain_loading`, but with no fonts: for the tests that draw no
-/// heading, which is the only thing the fonts are for.
+/// As `plain_loading`, but with no fonts. These tests were written with no
+/// fonts, and draw no text with one. The fonts also reach `load::Context`
+/// and draw text in SVGs, so a test that draws text needs `plain_loading`.
 fn bare_loading<'a>(env: &'a Environment, settings: &'a Settings) -> Loading<'a> {
     Loading {
         fonts: Arc::new(Fonts::none()),
