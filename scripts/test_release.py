@@ -209,5 +209,29 @@ class TheFormula(unittest.TestCase):
         self.assertIn(archive_name(TARGETS[0]), result.stderr)
 
 
+class TheNotes(unittest.TestCase):
+    """`notes` is the changelog text of the version, and then how to install
+    that release: the text of the release page."""
+
+    def notes(self, tag):
+        return subprocess.run(
+            [str(RELEASE), "notes", tag], capture_output=True, text=True, cwd=ROOT
+        )
+
+    def test_the_install_line_follows_the_changelog_text(self):
+        result = self.notes(TAG)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        install = f"{REPO}/releases/download/{TAG}/install.sh"
+        self.assertIn(f"## Install kiri {VERSION}", result.stdout)
+        self.assertIn(f"curl --proto '=https' --tlsv1.2 -LsSf {install} | sh", result.stdout)
+        # After the changelog text, not before it.
+        self.assertLess(result.stdout.index("### "), result.stdout.index("## Install"))
+
+    def test_a_version_without_a_changelog_text_still_refuses(self):
+        result = self.notes("v99.0.0")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(result.stdout, "")
+
+
 if __name__ == "__main__":
     unittest.main()

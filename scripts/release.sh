@@ -11,7 +11,8 @@
 #   scripts/release.sh version X.Y.Z[-suffix] [--dry-run]
 #   scripts/release.sh undo
 #   scripts/release.sh verify vX.Y.Z    what the release workflow checks
-#   scripts/release.sh notes vX.Y.Z     the changelog text of a version
+#   scripts/release.sh notes vX.Y.Z     the changelog text of a version, and
+#                                       how to install that release
 #   scripts/release.sh formula vX.Y.Z [DIR] [--local]
 #                                       the Homebrew formula, on standard
 #                                       output: make brew-formula VERSION=X.Y.Z
@@ -352,6 +353,11 @@ notes() {
     version=${tag#v}
     changelog_has_content "$version" || die "CHANGELOG.md has no text for $version"
     changelog_section "$version"
+    # How to install this very release: the address names the tag, so the
+    # line stays right on the release page after newer releases come.
+    printf '\n## Install kiri %s\n\n' "$version"
+    printf "curl --proto '=https' --tlsv1.2 -LsSf %s/releases/download/%s/install.sh | sh\n" \
+        "$(repo_url)" "$tag"
 }
 
 # The Homebrew formula of version $1, with the archives at the address $2 (the
