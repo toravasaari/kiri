@@ -27,7 +27,7 @@ pub(super) fn reading() -> Reading {
 }
 
 /// Inputs for reading mode on a terminal with `caps`.
-fn reading_on(caps: Capabilities) -> Inputs {
+pub(super) fn reading_on(caps: Capabilities) -> Inputs {
     Inputs {
         reading: Some(reading()),
         ..Inputs::new(caps)

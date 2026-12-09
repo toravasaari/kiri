@@ -5,8 +5,6 @@
 //! scene shows on a screen that keeps placements as zellij does
 //! (`frontend::sim::screen`), each cell under one piece and none stuck.
 
-use std::rc::Rc;
-
 use super::animations::{animated, clip, idle};
 use super::*;
 use crate::frontend::sim::screen::Screen;
@@ -14,7 +12,6 @@ use crate::present::kitty::graphics::PIECE_Z;
 use crate::typeset::caps::{Graphics, Playback};
 use crate::typeset::images::animation::Plays;
 use crate::typeset::images::{ImageKey, Source};
-use crate::typeset::reading::Fonts;
 use crate::typeset::reading::engine::Reading;
 use crate::typeset::reading::page::Wide;
 
@@ -122,12 +119,8 @@ fn shown_placed(
 fn reading_inputs(wide: Wide) -> Inputs {
     Inputs {
         reading: Some(Reading {
-            pictures: Default::default(),
-            glyphs: Default::default(),
-            fonts: Rc::new(Fonts::fixture()),
             wide,
-            snap: false,
-            zoom: 100,
+            ..super::reading::reading()
         }),
         ..Inputs::new(caps(80))
     }
