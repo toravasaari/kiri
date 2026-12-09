@@ -757,6 +757,8 @@ class Cases:
         self.assertNothingInstalled(result)
         self.assertIn(base, result.out)
         self.assertNotIn("no archive", result.out)
+        # One line, not wget's whole progress log.
+        self.assertEqual(len(result.out.strip().splitlines()), 1, result.out)
         self.assertTmpdirEmpty()
 
     def test_network_failure_with_curl(self):

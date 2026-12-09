@@ -131,7 +131,11 @@ fetch_http() {
         code=$(curl -sSL -o "$2" -w '%{http_code}' "$1" 2>"$errors")
         status=$?
         if [ "$status" -ne 0 ]; then
-            die "cannot download $1: $(cat "$errors")"
+            last=
+        while IFS= read -r line || [ -n "$line" ]; do
+            last=$line
+        done <"$errors"
+        die "cannot download $1: $last"
         fi
         case "$code" in
             2??) return 0 ;;
@@ -139,7 +143,9 @@ fetch_http() {
             *) die "cannot download $1: the server answered HTTP $code" ;;
         esac
     elif command -v wget >/dev/null 2>&1; then
-        wget -O "$2" "$1" >"$errors" 2>&1
+        # No -nv: wget2 prints nothing at all for a 404 with it. LC_ALL=C keeps
+        # the words of the match below, and only the last line is shown.
+        LC_ALL=C wget -O "$2" "$1" >"$errors" 2>&1
         status=$?
         if [ "$status" -eq 0 ]; then
             return 0
@@ -150,7 +156,11 @@ fetch_http() {
                 *"ERROR 404"* | *"response 404"*) return 3 ;;
             esac
         fi
-        die "cannot download $1: $(cat "$errors")"
+        last=
+        while IFS= read -r line || [ -n "$line" ]; do
+            last=$line
+        done <"$errors"
+        die "cannot download $1: $last"
     fi
     die "needs curl or wget to download $1"
 }
