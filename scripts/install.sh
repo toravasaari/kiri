@@ -252,10 +252,14 @@ check_path() {
             ;;
     esac
     first=$(command -v kiri 2>/dev/null)
-    if [ -n "$first" ] && [ "$first" != "$DIR/kiri" ]; then
-        warn "another kiri comes first on your PATH: $first"
-        say "It hides $DIR/kiri; remove it, or put $DIR earlier in your PATH."
-    fi
+    # A PATH entry with a trailing slash gives `$DIR//kiri` in some shells.
+    case "$first" in
+        "" | "$DIR/kiri" | "$DIR//kiri") ;;
+        *)
+            warn "another kiri comes first on your PATH: $first"
+            say "It hides $DIR/kiri; remove it, or put $DIR earlier in your PATH."
+            ;;
+    esac
 }
 
 main() {

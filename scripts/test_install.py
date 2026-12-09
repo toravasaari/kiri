@@ -481,6 +481,11 @@ class Cases:
         result = self.install(path_last=[self.dest])
         self.assertNotIn("PATH", result.out)
 
+    def test_no_warning_when_the_path_entry_ends_in_a_slash(self):
+        # dash's `command -v` then answers `<dir>//kiri`.
+        result = self.install(path_last=[f"{self.dest}/"])
+        self.assertNotIn("PATH", result.out)
+
     def test_names_another_kiri_that_comes_first(self):
         other = self.tmp / "cargo-bin"
         other.mkdir()
