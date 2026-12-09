@@ -12,6 +12,14 @@
 #   scripts/release.sh undo
 #   scripts/release.sh verify vX.Y.Z    what the release workflow checks
 #   scripts/release.sh notes vX.Y.Z     the changelog text of a version
+#   scripts/release.sh formula vX.Y.Z [DIR] [--local]
+#                                       the Homebrew formula, on standard
+#                                       output: make brew-formula VERSION=X.Y.Z
+#
+# The formula takes the checksums from the .sha256 files in DIR, or, without
+# DIR, downloads them with gh from the release. --local names the archives in
+# DIR by file:// addresses instead of GitHub's, to try the formula before a
+# release is published.
 #
 # A release raises the version in Cargo.toml and Cargo.lock, turns the
 # [Unreleased] part of CHANGELOG.md into the new version, runs the checks
@@ -45,8 +53,19 @@ cargo_version() {
          in_package && /^version = "/ { gsub(/^version = "|"$/, ""); print; exit }' Cargo.toml
 }
 
+# The value of KEY, a string, in the [package] table of Cargo.toml.
+cargo_field() {
+    awk -v key="$1" '
+        /^\[/ { in_package = ($0 == "[package]") }
+        in_package && index($0, key " = \"") == 1 {
+            gsub(/^[^"]*"|"$/, "")
+            print
+            exit
+        }' Cargo.toml
+}
+
 repo_url() {
-    sed -n 's/^repository = "\(.*\)"$/\1/p' Cargo.toml | head -n 1
+    cargo_field repository
 }
 
 # The text under "## [$1]" in CHANGELOG.md, without its blank edges. $1 is
@@ -335,6 +354,106 @@ notes() {
     changelog_section "$version"
 }
 
+# The Homebrew formula of version $1, with the archives at the address $2 (the
+# names of the archives follow it) and the checksums of the macOS arm, Linux
+# x86_64 and Linux arm archives, in that order. The macOS part is written from
+# the plan and is untried: no Mac was at hand.
+formula_text() {
+    local version=$1 base=$2 mac=$3 intel=$4 arm=$5
+    cat << EOF
+# Written by scripts/release.sh formula. Do not edit it by hand.
+class Kiri < Formula
+  desc "$(cargo_field description)"
+  homepage "$(repo_url)"
+  version "$version"
+  license "$(cargo_field license)"
+
+  on_macos do
+    # Untried on macOS: written from the plan, not yet installed on a Mac.
+    depends_on arch: :arm64
+    on_arm do
+      url "$base/kiri-the-reader-aarch64-apple-darwin.tar.gz"
+      sha256 "$mac"
+    end
+  end
+  on_linux do
+    on_intel do
+      url "$base/kiri-the-reader-x86_64-unknown-linux-musl.tar.gz"
+      sha256 "$intel"
+    end
+    on_arm do
+      url "$base/kiri-the-reader-aarch64-unknown-linux-musl.tar.gz"
+      sha256 "$arm"
+    end
+  end
+
+  def install
+    bin.install "kiri"
+    generate_completions_from_executable(bin/"kiri", "--completions",
+                                         shells: [:bash, :zsh, :fish])
+  end
+
+  test do
+    system bin/"kiri", "--version"
+  end
+end
+EOF
+}
+
+# The formula of a release, on standard output: formula vX.Y.Z [DIR]
+# [--local]. The checksums are read from the .sha256 files in DIR, or, without
+# DIR, downloaded with gh into a temporary directory. --local names the
+# archives in DIR by file:// addresses, and needs them there.
+formula() {
+    local tag=${1:-} dir="" local_urls=no arg version base sums_dir sum file name
+    [ $# -ge 1 ] || die "usage: release.sh formula vX.Y.Z [DIR] [--local]"
+    shift
+    for arg in "$@"; do
+        case $arg in
+            --local) local_urls=yes ;;
+            -*) die "unknown option '$arg'" ;;
+            *)
+                [ -z "$dir" ] || die "usage: release.sh formula vX.Y.Z [DIR] [--local]"
+                dir=$arg
+                ;;
+        esac
+    done
+    [[ $tag == v* ]] || die "'$tag' is not a version tag such as v1.2.3"
+    version=${tag#v}
+    [[ $version =~ $SEMVER ]] || die "'$tag' is not a version tag such as v1.2.3"
+
+    if [ "$local_urls" = yes ]; then
+        [ -n "$dir" ] || die "--local needs DIR, the directory of the archives"
+        dir=$(cd -- "$dir" && pwd) || die "there is no directory $dir"
+        base="file://$dir"
+    else
+        base="$(repo_url)/releases/download/$tag"
+    fi
+    if [ -z "$dir" ]; then
+        sums_dir=$(mktemp -d)
+        trap "rm -rf '$sums_dir'" EXIT
+        gh release download "$tag" --pattern '*.sha256' --dir "$sums_dir" \
+            || die "gh could not download the checksums of $tag"
+        dir=$sums_dir
+    fi
+
+    local sums=()
+    for name in kiri-the-reader-aarch64-apple-darwin.tar.gz \
+        kiri-the-reader-x86_64-unknown-linux-musl.tar.gz \
+        kiri-the-reader-aarch64-unknown-linux-musl.tar.gz; do
+        file=$dir/$name.sha256
+        [ -f "$file" ] || die "$file is missing"
+        sum=$(awk 'NR == 1 { print $1; exit }' "$file")
+        [ ${#sum} -eq 64 ] && [[ $sum =~ ^[0-9a-f]+$ ]] \
+            || die "$file does not begin with a sha256 sum"
+        if [ "$local_urls" = yes ]; then
+            [ -f "$dir/$name" ] || die "$dir/$name is missing"
+        fi
+        sums+=("$sum")
+    done
+    formula_text "$version" "$base" "${sums[0]}" "${sums[1]}" "${sums[2]}"
+}
+
 dry_run_flag() {
     case ${1:-} in
         "") echo no ;;
@@ -367,7 +486,8 @@ main() {
             [ $# -eq 2 ] || die "usage: release.sh notes vX.Y.Z"
             notes "$2"
             ;;
-        *) die "usage: release.sh bump|version|undo|verify|notes ... (see the top of the file)" ;;
+        formula) formula "${@:2}" ;;
+        *) die "usage: release.sh bump|version|undo|verify|notes|formula ... (see the top of the file)" ;;
     esac
 }
 

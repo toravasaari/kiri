@@ -338,3 +338,11 @@ release-version:
 .PHONY: release-undo
 release-undo:
 	scripts/release.sh undo
+
+# The Homebrew formula of a release, on standard output: it goes into the tap
+# as kiri.rb. LOCAL=1 names the archives in target/dist by file:// addresses,
+# to try the formula before the release is published.
+.PHONY: brew-formula
+brew-formula:
+	@test -n "$(VERSION)" || { echo "usage: make brew-formula VERSION=x.y.z [LOCAL=1]"; exit 2; }
+	@scripts/release.sh formula v$(VERSION) $(if $(LOCAL),$(or $(CARGO_TARGET_DIR),target)/dist --local)
