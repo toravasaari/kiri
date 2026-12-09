@@ -6,13 +6,14 @@ use std::rc::Rc;
 use crate::typeset::caps::Capabilities;
 use crate::typeset::driver;
 use crate::typeset::inputs::Inputs;
-use crate::typeset::model::{Block, Document, Inline};
+use crate::typeset::model::{Block, Document};
 use crate::typeset::parity::{self, Fact, Field, Setup};
 use crate::typeset::reading::DEFAULT_ZOOM;
 use crate::typeset::reading::engine::{Parts, Reading};
 use crate::typeset::reading::fonts::Fonts;
 use crate::typeset::reading::page::{self, Ink, Look, Page, Plain, Shape, TableStyle, Wide, runs};
 use crate::typeset::reading::pen::Area;
+use crate::typeset::text::plain;
 use crate::typeset::theme::Look as Resolved;
 
 /// The page of `block`, laid out alone by the driver in reading mode with
@@ -67,7 +68,7 @@ fn facts(
             if let Some(text) = page
                 .paragraphs()
                 .first()
-                .filter(|_| !Inline::plain_text(content).is_empty())
+                .filter(|_| !plain(content).is_empty())
             {
                 let size = format!("{:.2}", text.look.size / look.size);
                 facts.push(Fact::new(Field::HeadingSize, &at, size));

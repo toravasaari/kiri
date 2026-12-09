@@ -34,7 +34,7 @@ pub(crate) fn summary(block: &Block, setup: &Setup) -> Vec<Fact> {
             let at = format!("level {level}");
             // A heading with no text has no size to tell by.
             if let Some(span) =
-                first_text(&lines).filter(|_| !Inline::plain_text(content).is_empty())
+                first_text(&lines).filter(|_| !crate::typeset::text::plain(content).is_empty())
             {
                 let size = format!("{:.2}", span.style.size.value());
                 facts.push(Fact::new(Field::HeadingSize, &at, size));
@@ -99,7 +99,7 @@ pub(crate) fn summary(block: &Block, setup: &Setup) -> Vec<Fact> {
 
 /// `content` as one run of plain text.
 fn plain(content: &[Inline]) -> Vec<Inline> {
-    vec![Inline::Text(Inline::plain_text(content))]
+    vec![Inline::Text(crate::typeset::text::plain(content))]
 }
 
 fn inline_fact(kind: Apart, apart: bool) -> Fact {

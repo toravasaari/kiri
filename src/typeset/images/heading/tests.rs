@@ -1,5 +1,7 @@
 use super::*;
 use crate::typeset::images::ImageKey;
+use crate::typeset::model::{Image, Inline};
+use crate::typeset::text::plain;
 
 const CELL: (u16, u16) = (10, 20);
 
@@ -411,4 +413,58 @@ fn heading_words_split_on_whitespace() {
     let words = plain_words(" One\ttwo  three\n");
     let texts: Vec<&str> = words.iter().map(|word| word.text.as_str()).collect();
     assert_eq!(texts, ["One", "two", "three"]);
+}
+
+#[test]
+fn the_characters_mark_gives_are_the_plain_text_of_the_inlines() {
+    let text = |s: &str| Inline::Text(s.into());
+    let image = Image {
+        url: "a.png".into(),
+        alt: vec![text("alt ä€😀")],
+        width: None,
+        height: None,
+    };
+    let contents = [
+        vec![text("text ä€😀")],
+        vec![Inline::Code("code".into())],
+        vec![Inline::Emphasis(vec![text("emphasis")])],
+        vec![Inline::Strong(vec![text("strong")])],
+        vec![Inline::Strikethrough(vec![text("struck")])],
+        vec![Inline::Kbd(vec![text("Ctrl")])],
+        vec![Inline::Kbd(vec![Inline::Code("Alt".into())])],
+        vec![Inline::Mark(vec![text("marked")])],
+        vec![Inline::Subscript(vec![text("2")])],
+        vec![Inline::Superscript(vec![text("2")])],
+        vec![Inline::Underline(vec![text("under")])],
+        vec![Inline::Link {
+            url: "u".into(),
+            title: None,
+            content: vec![text("link")],
+        }],
+        vec![Inline::Image(image)],
+        vec![Inline::Formula {
+            source: "α€".into(),
+            written: vec![text("alpha")],
+        }],
+        vec![text("a"), Inline::SoftBreak, text("b")],
+        vec![text("a"), Inline::LineBreak, text("b")],
+        vec![Inline::Html("<b>".into())],
+        vec![text("a"), Inline::Anchor("x".into()), text("b")],
+        vec![Inline::Emphasis(vec![
+            text("a "),
+            Inline::Link {
+                url: "u".into(),
+                title: None,
+                content: vec![Inline::Strong(vec![text("b")]), Inline::Code("c".into())],
+            },
+            Inline::Html("<i>".into()),
+        ])],
+    ];
+    for content in &contents {
+        let mut out = Vec::new();
+        let mut spans = 0;
+        mark(content, Marks::default(), &mut spans, &mut out);
+        let marked: String = out.iter().map(|(c, _)| c).collect();
+        assert_eq!(marked, plain(content), "{content:?}");
+    }
 }

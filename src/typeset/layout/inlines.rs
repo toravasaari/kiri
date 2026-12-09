@@ -14,7 +14,7 @@ use crate::typeset::layout::{Layout, embed};
 use crate::typeset::model::{Image, Inline};
 use crate::typeset::size::VerticalAlign;
 use crate::typeset::style::{Origin, Spaces, Span, Style, link_to, push, push_at, push_span};
-use crate::typeset::text::{Cursor, inline_len};
+use crate::typeset::text::{Cursor, inline_len, plain};
 
 /// The number of a text of a block, and a range of bytes in it.
 type Doc = Option<(u32, Range<u32>)>;
@@ -145,7 +145,7 @@ impl Layout<'_> {
                 });
                 // The alt text is the document's; the frame is the layout's.
                 push(out, "[image: ", &image_style);
-                let alt = Inline::plain_text(alt);
+                let alt = plain(alt);
                 match doc.filter(|_| !alt.is_empty()) {
                     Some((text, bytes)) => {
                         let span = Span::new(&alt, image_style.clone());
@@ -260,7 +260,7 @@ impl Layout<'_> {
         });
         self.inlines(content, &link_style, out);
         // Without clickable links, the target has to be visible.
-        if !self.caps.hyperlinks && Inline::plain_text(content) != url {
+        if !self.caps.hyperlinks && plain(content) != url {
             let target_style = self.muted(style.clone());
             push(out, &format!(" <{url}>"), &target_style);
         }

@@ -1,5 +1,5 @@
 use super::*;
-use crate::typeset::model::{Alignment, DefinitionList, Inline, ListItem, Table};
+use crate::typeset::model::{Alignment, DefinitionList, Image, Inline, ListItem, Table};
 use crate::typeset::parse::{code, parse};
 
 /// The texts of the first block of `source`, as `before text` strings,
@@ -704,4 +704,183 @@ fn the_text_from_a_term_to_its_definition_holds_neither_the_next_term_nor_its_de
     assert!(!copied.contains("two"), "{copied:?}");
     let all = Pos::block(0, &[0])..Pos::end(0, &[0]);
     assert_eq!(text.text(&all), "one\ndef one\ntwo\ndef two");
+}
+
+/// One inline of the given kind, with the texts it gives: its text by
+/// `flatten`, by `plain` and by `anchor_text`, in that order.
+/// The match has no `_` arm: a new kind of `Inline` breaks this build, and
+/// the test with it, until the kind has its sample and its texts in the
+/// same arm.
+fn sample_of(kind: &Inline) -> (Inline, &'static str, &'static str, &'static str) {
+    let words = |text: &str| vec![Inline::Text(text.into())];
+    match kind {
+        Inline::Text(_) => (Inline::Text("text".into()), "text", "text", "text"),
+        Inline::Code(_) => (Inline::Code("code".into()), "code", "code", "code"),
+        Inline::Emphasis(_) => (
+            Inline::Emphasis(words("emphasis")),
+            "emphasis",
+            "emphasis",
+            "emphasis",
+        ),
+        Inline::Strong(_) => (
+            Inline::Strong(words("strong")),
+            "strong",
+            "strong",
+            "strong",
+        ),
+        Inline::Strikethrough(_) => (
+            Inline::Strikethrough(words("struck")),
+            "struck",
+            "struck",
+            "struck",
+        ),
+        Inline::Kbd(_) => (Inline::Kbd(words("Ctrl")), "Ctrl", "Ctrl", "Ctrl"),
+        Inline::Mark(_) => (Inline::Mark(words("marked")), "marked", "marked", "marked"),
+        Inline::Subscript(_) => (Inline::Subscript(words("2")), "2", "2", "2"),
+        Inline::Superscript(_) => (Inline::Superscript(words("2")), "2", "2", "2"),
+        Inline::Underline(_) => (Inline::Underline(words("under")), "under", "under", "under"),
+        Inline::Link { .. } => (
+            Inline::Link {
+                url: "https://example.com".into(),
+                title: None,
+                content: words("link"),
+            },
+            "link",
+            "link",
+            "link",
+        ),
+        Inline::Image(_) => (
+            Inline::Image(Image {
+                url: "a.png".into(),
+                alt: words("alt"),
+                width: None,
+                height: None,
+            }),
+            "alt",
+            "alt",
+            "alt",
+        ),
+        Inline::Formula { .. } => (
+            Inline::Formula {
+                source: "x^2".into(),
+                written: words("x2"),
+            },
+            "x^2",
+            "x2",
+            "x^2",
+        ),
+        Inline::SoftBreak => (Inline::SoftBreak, " ", " ", " "),
+        Inline::LineBreak => (Inline::LineBreak, "\n", " ", " "),
+        Inline::Html(_) => (Inline::Html("<b>".into()), "<b>", "<b>", ""),
+        Inline::Anchor(_) => (Inline::Anchor("note".into()), "", "", ""),
+    }
+}
+
+/// One placeholder per kind of `Inline`, in the order of its enum.
+fn kinds() -> Vec<Inline> {
+    vec![
+        Inline::Text(String::new()),
+        Inline::Code(String::new()),
+        Inline::Emphasis(vec![]),
+        Inline::Strong(vec![]),
+        Inline::Strikethrough(vec![]),
+        Inline::Kbd(vec![]),
+        Inline::Mark(vec![]),
+        Inline::Subscript(vec![]),
+        Inline::Superscript(vec![]),
+        Inline::Underline(vec![]),
+        Inline::Link {
+            url: String::new(),
+            title: None,
+            content: vec![],
+        },
+        Inline::Image(Image {
+            url: String::new(),
+            alt: vec![],
+            width: None,
+            height: None,
+        }),
+        Inline::Formula {
+            source: String::new(),
+            written: vec![],
+        },
+        Inline::SoftBreak,
+        Inline::LineBreak,
+        Inline::Html(String::new()),
+        Inline::Anchor(String::new()),
+    ]
+}
+
+#[test]
+fn each_inline_gives_the_texts_it_gives_now_and_inline_len_is_its_flattened_bytes() {
+    let text = |s: &str| Inline::Text(s.into());
+    // (the inline, its text by `flatten`, `plain`, `anchor_text`)
+    let mut cases: Vec<(Inline, &str, &str, &str)> = kinds().iter().map(sample_of).collect();
+    cases.extend([
+        (
+            Inline::Image(Image {
+                url: "a.png".into(),
+                alt: vec![text("alt ä€😀")],
+                width: None,
+                height: None,
+            }),
+            "alt ä€😀",
+            "alt ä€😀",
+            "alt ä€😀",
+        ),
+        (
+            Inline::Formula {
+                source: "α€".into(),
+                written: vec![text("alpha")],
+            },
+            "α€",
+            "alpha",
+            "α€",
+        ),
+        (text("ä€😀"), "ä€😀", "ä€😀", "ä€😀"),
+        (
+            Inline::Strong(vec![text("a"), Inline::LineBreak, text("b")]),
+            "a\nb",
+            "a b",
+            "a b",
+        ),
+        (
+            Inline::Emphasis(vec![
+                text("a "),
+                Inline::Link {
+                    url: "u".into(),
+                    title: None,
+                    content: vec![Inline::Strong(vec![text("b")]), Inline::Code("c".into())],
+                },
+                Inline::Html("<i>".into()),
+                Inline::Anchor("x".into()),
+            ]),
+            "a bc<i>",
+            "a bc<i>",
+            "a bc",
+        ),
+    ]);
+
+    for (inline, flat, plain, anchor) in &cases {
+        let mut out = String::new();
+        flatten(
+            std::slice::from_ref(inline),
+            &mut out,
+            &mut |visited, bytes| {
+                assert_eq!(inline_len(visited), bytes.len(), "{visited:?}");
+            },
+        );
+        assert_eq!(out, *flat, "flatten of {inline:?}");
+        assert_eq!(inline_len(inline), flat.len(), "inline_len of {inline:?}");
+        assert_eq!(
+            crate::typeset::text::plain(std::slice::from_ref(inline)),
+            *plain,
+            "plain of {inline:?}"
+        );
+        assert_eq!(
+            crate::typeset::anchors::anchor_text(std::slice::from_ref(inline)),
+            *anchor,
+            "anchor_text of {inline:?}"
+        );
+    }
 }

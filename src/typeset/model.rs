@@ -939,34 +939,6 @@ impl Inline {
             _ => &[],
         }
     }
-
-    /// The inline's text without any styling, as alt text or for measuring.
-    pub fn plain_text(inlines: &[Inline]) -> String {
-        let mut out = String::new();
-        for inline in inlines {
-            match inline {
-                Inline::Text(text) | Inline::Code(text) | Inline::Html(text) => out.push_str(text),
-                Inline::Emphasis(content)
-                | Inline::Strong(content)
-                | Inline::Strikethrough(content)
-                | Inline::Kbd(content)
-                | Inline::Mark(content)
-                | Inline::Subscript(content)
-                | Inline::Superscript(content)
-                | Inline::Underline(content)
-                | Inline::Link { content, .. }
-                | Inline::Formula {
-                    written: content, ..
-                }
-                | Inline::Image(Image { alt: content, .. }) => {
-                    out.push_str(&Self::plain_text(content))
-                }
-                Inline::SoftBreak | Inline::LineBreak => out.push(' '),
-                Inline::Anchor(_) => {}
-            }
-        }
-        out
-    }
 }
 
 impl Value {

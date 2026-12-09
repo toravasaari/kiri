@@ -14,7 +14,8 @@ use std::borrow::Cow;
 
 use comrak::Anchorizer;
 
-use crate::typeset::model::{Image, Inline};
+use crate::typeset::model::Inline;
+use crate::typeset::text::{ANCHOR, text_by};
 
 /// The ids of the headings of one file, in the order the headings come.
 #[derive(Debug, Default)]
@@ -65,30 +66,7 @@ fn makes_empty_id(text: &str) -> bool {
 /// the tags of inline HTML, with a formula as its source and an image as
 /// its alt text.
 pub fn anchor_text(content: &[Inline]) -> String {
-    let mut out = String::new();
-    push(content, &mut out);
-    out
-}
-
-fn push(inlines: &[Inline], out: &mut String) {
-    for inline in inlines {
-        match inline {
-            Inline::Text(text) | Inline::Code(text) => out.push_str(text),
-            Inline::Html(_) | Inline::Anchor(_) => {}
-            Inline::Emphasis(content)
-            | Inline::Strong(content)
-            | Inline::Strikethrough(content)
-            | Inline::Kbd(content)
-            | Inline::Mark(content)
-            | Inline::Subscript(content)
-            | Inline::Superscript(content)
-            | Inline::Underline(content)
-            | Inline::Link { content, .. }
-            | Inline::Image(Image { alt: content, .. }) => push(content, out),
-            Inline::Formula { source, .. } => out.push_str(source),
-            Inline::SoftBreak | Inline::LineBreak => out.push(' '),
-        }
-    }
+    text_by(content, &ANCHOR)
 }
 
 /// `%XX` decoded, for a fragment or a path of an address. A run of escapes
