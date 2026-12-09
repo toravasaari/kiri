@@ -3,7 +3,7 @@
 //! and of one that cannot be shown, and what standard error gets. The
 //! keys come at their times on the virtual clock.
 
-use super::{long, on_kitty, paragraphs};
+use super::{ended_showing, long, on_kitty, paragraphs};
 use crate::frontend::Failure;
 use crate::frontend::sim::{Sim, plain};
 use crate::session::settings::Paging;
@@ -551,12 +551,8 @@ fn a_link_to_another_of_several_files_jumps_to_it_and_does_not_copy() {
         .keys(30, "q")
         .kiri(&["a.md", "b.md"])
         .quiet();
-    assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
+    ended_showing(&ran, " b.md 2/2 ");
     let texts = ran.texts();
-    assert!(
-        texts.iter().any(|text| text.contains(" b.md 2/2 ")),
-        "{texts:?}"
-    );
     assert!(
         !texts.iter().any(|text| text.contains("link copied")),
         "{texts:?}"

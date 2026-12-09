@@ -8,7 +8,7 @@
 //! URL, and a failed picture is not retried on reload), and the diagram
 //! cases of the two twins that stand for a picture below. The wait that the reader can skip is in `wait.rs`.
 
-use super::{long, missing, on_kitty, paged, pictured, red};
+use super::{ended_showing, long, missing, on_kitty, paged, pictured, red};
 use crate::frontend::sim::{Ran, Sim};
 use crate::session::settings::{Follow, FollowJump, InitialLoad, Paging};
 use crate::typeset::caps::Capabilities;
@@ -455,12 +455,7 @@ fn a_failed_diagram_whose_block_is_gone_is_not_told() {
         .keys(2000, "r")
         .keys(4000, "q")
         .kiri(&["doc.md"]);
-    assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
-    assert!(
-        ran.texts().iter().any(|text| text.contains("Gone")),
-        "{:?}",
-        ran.texts()
-    );
+    ended_showing(&ran, "Gone");
     assert_eq!(ran.err, "");
 }
 
@@ -476,14 +471,7 @@ fn a_missing_image_that_came_in_the_background_is_told_once_after_reloads() {
         .keys(2000, "r")
         .keys(3000, "q")
         .kiri(&["missing.md"]);
-    assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
-    assert!(
-        ran.texts()
-            .iter()
-            .any(|text| text.contains("[image: gone]")),
-        "{:?}",
-        ran.texts()
-    );
+    ended_showing(&ran, "[image: gone]");
     // Waiting for the same image, the pager does not open before it is told.
     let sim = paged(on_kitty(12).file("missing.md", document), InitialLoad::Wait);
     let waiting = missing(sim, "missing.png", 300)

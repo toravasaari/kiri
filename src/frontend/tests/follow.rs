@@ -259,12 +259,8 @@ fn a_followed_file_that_failed_is_read_when_it_is_written_again() {
         .keys(2000, "q")
         .kiri(&["table.csv"])
         .quiet();
-    assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
+    ended_showing(&ran, "too wide");
     let texts = ran.texts();
-    assert!(
-        texts.iter().any(|text| text.contains("too wide")),
-        "{texts:?}"
-    );
     let last = texts.last().expect("a frame");
     assert!(last.contains("reloaded"), "{texts:?}");
     // `kiwi` is nowhere else, and the old table is gone.
