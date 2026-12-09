@@ -26,6 +26,7 @@ use comrak::Node;
 use comrak::nodes::{NodeValue, Sourcepos};
 
 use super::*;
+use crate::typeset::text::{DOCUMENT, FormulaAs, PLAIN, Rules, text_by};
 
 /// The text a node holds, and whether it is mapped as a whole.
 enum Kind {
@@ -223,16 +224,6 @@ fn the_hard_cases_find_their_bytes() {
     }
 }
 
-/// How the model reads the text under a container, for the two texts the
-/// model gives: `text::plain` and the document's text (`flatten`).
-#[derive(Clone, Copy, PartialEq)]
-enum Reads {
-    /// A formula as written between dollars, a hard break as a space.
-    PlainText,
-    /// A formula as its LaTeX, a hard break as a line break.
-    DocumentText,
-}
-
 /// Math as the model has it when kiri does not draw it: what
 /// `math_as_written` reads, as plain text. The `Math` node gives the text
 /// either way, so this does not weaken the proof.
@@ -244,9 +235,9 @@ fn written_math(math: &comrak::nodes::NodeMath) -> String {
 /// reads an element: a tag that starts or ends one is no text, a line break
 /// is one, an image is its alt text. Other tags stay as they are, or are
 /// left out when `tags` hides them.
-fn tag_text(tag: &str, reads: Reads, tags: HtmlTags) -> String {
+fn tag_text(tag: &str, rules: &Rules, tags: HtmlTags) -> String {
     if html::is_line_break(tag) {
-        return if reads == Reads::PlainText { " " } else { "\n" }.to_owned();
+        return rules.hard_break.to_string();
     }
     if let Some(img) = html::inline_img(tag) {
         return img.alt;
@@ -265,7 +256,7 @@ fn tag_text(tag: &str, reads: Reads, tags: HtmlTags) -> String {
 /// The text of the inline nodes under `container` as the model reads it,
 /// by the rules that `reads` says, and what the container has in it that
 /// kiri reads in a way of its own.
-fn nodes_text(container: Node<'_>, reads: Reads, tags: HtmlTags) -> (String, Feature) {
+fn nodes_text(container: Node<'_>, rules: &Rules, tags: HtmlTags) -> (String, Feature) {
     let mut text = String::new();
     let mut feature = Feature::Plain;
     for node in container.descendants().skip(1) {
@@ -274,18 +265,18 @@ fn nodes_text(container: Node<'_>, reads: Reads, tags: HtmlTags) -> (String, Fea
                 text.push_str(&written_math(math));
                 feature = Feature::DisplayMath;
             }
-            NodeValue::Math(math) => text.push_str(&match reads {
-                Reads::PlainText => written_math(math),
-                Reads::DocumentText => formula_source(&math.literal),
+            NodeValue::Math(math) => text.push_str(&match rules.formula {
+                FormulaAs::Written => written_math(math),
+                FormulaAs::Source => formula_source(&math.literal),
             }),
             NodeValue::HtmlInline(tag) => {
-                text.push_str(&tag_text(tag, reads, tags));
+                text.push_str(&tag_text(tag, rules, tags));
                 if feature == Feature::Plain {
                     feature = Feature::InlineHtml;
                 }
             }
             NodeValue::SoftBreak => text.push(' '),
-            NodeValue::LineBreak => text.push(if reads == Reads::PlainText { ' ' } else { '\n' }),
+            NodeValue::LineBreak => text.push(rules.hard_break),
             _ => {
                 if let Some((held, _)) = text_of(node) {
                     text.push_str(&held);
@@ -336,7 +327,7 @@ const COMPARED_AT_LEAST: usize = 800;
 /// and its line. Only a container with display math or inline HTML may
 /// differ, and it is for [`EXCLUDED`] to name it; a difference in any other
 /// container panics.
-fn count_texts(reads: Reads, tags: HtmlTags) -> (usize, Vec<(String, usize)>) {
+fn count_texts(rules: &Rules, tags: HtmlTags) -> (usize, Vec<(String, usize)>) {
     let mut compared = 0;
     let mut differ = Vec::new();
     for path in crate::testing::documents() {
@@ -354,17 +345,10 @@ fn count_texts(reads: Reads, tags: HtmlTags) -> (usize, Vec<(String, usize)>) {
             ) {
                 continue;
             }
-            let (held, feature) = nodes_text(node, reads, tags);
+            let (held, feature) = nodes_text(node, rules, tags);
             // At the level "all", which the helpers above read at.
             let inlines = inlines(node, &mut Unknown::new(HtmlLevel::All, tags));
-            let model = match reads {
-                Reads::PlainText => crate::typeset::text::plain(&inlines),
-                Reads::DocumentText => {
-                    let mut flat = String::new();
-                    crate::typeset::text::flatten(&inlines, &mut flat, &mut |_, _| {});
-                    flat
-                }
-            };
+            let model = text_by(&inlines, rules);
             if held == model {
                 compared += 1;
                 continue;
@@ -382,8 +366,8 @@ fn count_texts(reads: Reads, tags: HtmlTags) -> (usize, Vec<(String, usize)>) {
     (compared, differ)
 }
 
-fn check_texts(reads: Reads, tags: HtmlTags) {
-    let (compared, differ) = count_texts(reads, tags);
+fn check_texts(rules: &Rules, tags: HtmlTags) {
+    let (compared, differ) = count_texts(rules, tags);
     let differ: Vec<(&str, usize)> = differ
         .iter()
         .map(|(name, line)| (name.as_str(), *line))
@@ -398,22 +382,22 @@ fn check_texts(reads: Reads, tags: HtmlTags) {
 
 #[test]
 fn the_texts_of_the_nodes_in_order_are_the_text_of_the_inlines_of_the_model() {
-    check_texts(Reads::PlainText, HtmlTags::Dim);
+    check_texts(&PLAIN, HtmlTags::Dim);
 }
 
 #[test]
 fn the_texts_of_the_nodes_are_the_text_of_the_inlines_with_the_tags_hidden() {
-    check_texts(Reads::PlainText, HtmlTags::Hide);
+    check_texts(&PLAIN, HtmlTags::Hide);
 }
 
 #[test]
 fn the_texts_of_the_nodes_in_order_are_the_text_the_document_gives_the_block() {
-    check_texts(Reads::DocumentText, HtmlTags::Dim);
+    check_texts(&DOCUMENT, HtmlTags::Dim);
 }
 
 #[test]
 fn the_texts_of_the_nodes_are_the_text_the_document_gives_the_block_with_the_tags_hidden() {
-    check_texts(Reads::DocumentText, HtmlTags::Hide);
+    check_texts(&DOCUMENT, HtmlTags::Hide);
 }
 
 #[test]
