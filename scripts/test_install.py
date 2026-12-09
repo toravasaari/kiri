@@ -833,5 +833,28 @@ class TheScript(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
 
+class TheReleaseWorkflow(unittest.TestCase):
+    """The steps of release.yml that use the installer. The workflow runs on
+    GitHub, so these only read its text; actionlint checks its syntax."""
+
+    def setUp(self):
+        self.text = RELEASE_YML.read_text()
+
+    def build_step(self):
+        packed = self.text.index("scripts/package-release.sh ${{ matrix.target }}")
+        upload = self.text.index("- uses: actions/upload-artifact", packed)
+        return self.text[packed:upload]
+
+    def test_each_runner_installs_its_archive_after_packing(self):
+        step = self.build_step()
+        self.assertIn('sh scripts/install.sh --from target/dist --to "$RUNNER_TEMP/bin"', step)
+
+    def test_the_install_step_sets_bash_so_its_completions_are_written(self):
+        step = self.build_step()
+        self.assertIn("SHELL: /bin/bash", step)
+        self.assertIn("XDG_DATA_HOME:", step)
+        self.assertIn("bash-completion/completions/kiri", step)
+
+
 if __name__ == "__main__":
     unittest.main()
