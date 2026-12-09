@@ -254,7 +254,7 @@ fn tag_text(tag: &str, rules: &Rules, tags: HtmlTags) -> String {
 }
 
 /// The text of the inline nodes under `container` as the model reads it,
-/// by the rules that `reads` says, and what the container has in it that
+/// by the rules in `rules`, and what the container has in it that
 /// kiri reads in a way of its own.
 fn nodes_text(container: Node<'_>, rules: &Rules, tags: HtmlTags) -> (String, Feature) {
     let mut text = String::new();

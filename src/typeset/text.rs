@@ -19,9 +19,10 @@
 //!
 //! Where an inline goes in the text is one walk, `walk`, which takes the
 //! rules of the text it makes: [`flatten`] and [`inline_len`] give the
-//! document's text by `DOCUMENT`. The walk also tells the bytes of each
-//! inline in it, so that nothing else walks inlines to find a link or an
-//! image.
+//! document's text by `DOCUMENT`, [`plain`] gives the plain text by `PLAIN`,
+//! and `anchor_text` (in `anchors.rs`) gives a heading's id text by `ANCHOR`.
+//! The walk also tells the bytes of each inline in it, so that nothing else
+//! walks inlines to find a link or an image.
 //!
 //! The texts of each block are made by `pieces` and `flatten`. Their numbers
 //! are made by `number`, with `Part`, and `front_matter_texts`, which says
@@ -146,15 +147,16 @@ pub(crate) const DOCUMENT: Rules = Rules {
     hard_break: '\n',
 };
 
-/// Alt text, measuring, a link's text (`plain`).
+/// Alt text, a link's text compared with its address, and measuring
+/// (`plain`).
 pub(crate) const PLAIN: Rules = Rules {
     html: true,
     formula: FormulaAs::Written,
     hard_break: ' ',
 };
 
-/// A heading's id, its contents entry and link target, as GitHub makes ids:
-/// no tags (see `anchors.rs`).
+/// A heading's id, its contents entry and its target text (`anchor_text`),
+/// made as GitHub makes ids: no tags. GitHub's rule is in `anchors.rs`.
 pub(crate) const ANCHOR: Rules = Rules {
     html: false,
     formula: FormulaAs::Source,
