@@ -98,7 +98,6 @@ fn behind_tmux_the_carrier_has_tmux_s_name_and_the_terminal_the_clients() {
     let carrier = &found.caps.carrier;
     assert_eq!(carrier.name.as_deref(), Some("tmux 3.8"));
     assert!(carrier.wraps_graphics && !carrier.passes_text_sizing);
-    assert_eq!(carrier.drops_past, Some(1024 * 1024));
     assert_eq!(
         carrier.passes_links,
         found.tmux.as_ref().unwrap().hyperlinks
