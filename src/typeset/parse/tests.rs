@@ -1,5 +1,6 @@
 use crate::typeset::model::{Extent, Length, Place};
 use crate::typeset::parse::*;
+use crate::typeset::text::plain;
 
 /// An image of `url` with `alt` text and no size.
 fn image(url: &str, alt: Vec<Inline>) -> Inline {
@@ -1608,7 +1609,7 @@ fn list_depth(blocks: &[Block]) -> (usize, String) {
                 }
             }
             Block::Paragraph(content) if deepest.0 == 0 => {
-                deepest.1 = crate::typeset::text::plain(content);
+                deepest.1 = plain(content);
             }
             _ => {}
         }
@@ -1810,7 +1811,7 @@ fn the_fixture_of_definition_lists_is_read_as_definition_lists_and_the_colons_in
     // The colons in text stay text.
     let texts: Vec<String> = (document.blocks.iter())
         .filter_map(|block| match block {
-            Block::Paragraph(content) => Some(crate::typeset::text::plain(content)),
+            Block::Paragraph(content) => Some(plain(content)),
             _ => None,
         })
         .collect();

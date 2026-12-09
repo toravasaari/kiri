@@ -14,6 +14,7 @@ use crate::typeset::model;
 use crate::typeset::reading::engine::{MAX_ROWS, Reading};
 use crate::typeset::reading::page::{Picture, Pictures};
 use crate::typeset::reading::pixels::Pixels;
+use crate::typeset::text::plain;
 
 /// The pictures of a document, found in the images that were loaded for it.
 pub(super) struct Gallery<'a> {
@@ -138,8 +139,7 @@ impl Pictures for Gallery<'_> {
 
     fn image(&self, shown: &model::Image, room: (f32, f32)) -> Picture {
         let key = ImageKey::from(shown.url.as_str()).in_document(self.document);
-        self.images
-            .note_alt(&key, &crate::typeset::text::plain(&shown.alt));
+        self.images.note_alt(&key, &plain(&shown.alt));
         let wanted = Wanted {
             width: shown.width,
             height: shown.height,

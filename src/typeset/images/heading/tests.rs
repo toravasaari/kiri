@@ -1,6 +1,7 @@
 use super::*;
 use crate::typeset::images::ImageKey;
 use crate::typeset::model::{Image, Inline};
+use crate::typeset::text::plain;
 
 const CELL: (u16, u16) = (10, 20);
 
@@ -464,6 +465,6 @@ fn the_characters_mark_gives_are_the_plain_text_of_the_inlines() {
         let mut spans = 0;
         mark(content, Marks::default(), &mut spans, &mut out);
         let marked: String = out.iter().map(|(c, _)| c).collect();
-        assert_eq!(marked, crate::typeset::text::plain(content), "{content:?}");
+        assert_eq!(marked, plain(content), "{content:?}");
     }
 }

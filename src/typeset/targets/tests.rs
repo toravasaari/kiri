@@ -2,6 +2,7 @@ use super::*;
 use crate::typeset::model::{Block, Inline};
 use crate::typeset::parse::parse;
 use crate::typeset::position::Within;
+use crate::typeset::text::plain;
 
 fn of(source: &str) -> Targets {
     targets([&parse(source)])
@@ -587,7 +588,7 @@ fn an_anchor_of_html_that_its_end_tag_closes_is_a_named_place_and_no_tags() {
                 .any(|inline| matches!(inline, Inline::Html(_))),
             "{source:?}: {content:?}"
         );
-        assert_eq!(crate::typeset::text::plain(content), words, "{source:?}");
+        assert_eq!(plain(content), words, "{source:?}");
     }
     // A start tag that no end tag closes stays as it is written.
     let document = parse("<a name=\"z\">open\n");
