@@ -382,6 +382,29 @@ class Cases:
         self.assertEqual(self.version_of_installed(), f"kiri 9.9.9 ({LINUX_X86})")
         self.assertEqual(sorted(os.listdir(self.dest)), ["kiri", "other"])
 
+    def test_a_binary_that_does_not_run_is_no_install(self):
+        import hashlib
+        import io
+        import tarfile
+
+        mirror = self.mirror()
+        name = archive_name(LINUX_X86)
+        body = b"#!/bin/sh\necho 'cannot start: bad CPU type' >&2\nexit 1\n"
+        info = tarfile.TarInfo(f"kiri-the-reader-{LINUX_X86}/kiri")
+        info.size = len(body)
+        info.mode = 0o755
+        with tarfile.open(mirror / name, "w:gz") as archive:
+            archive.addfile(info, io.BytesIO(body))
+        digest = hashlib.sha256((mirror / name).read_bytes()).hexdigest()
+        (mirror / (name + ".sha256")).write_text(f"{digest}  {name}\n")
+        result = self.run_installer("--from", mirror, "--to", self.dest)
+        self.assertNotEqual(result.rc, 0, result.out)
+        self.assertIn("warning", result.out)
+        self.assertIn(f"{self.dest}/kiri does not run", result.out)
+        self.assertIn("bad CPU type", result.out)
+        self.assertNotIn("Installed", result.out)
+        self.assertTmpdirEmpty()
+
     def test_copies_only_the_binary(self):
         self.install()
         self.assertTrue(self.installed().is_file())
