@@ -1471,6 +1471,12 @@ A part that needs one names it, such as "needs G1.3".
 - Reading mode lays out only near the view, as the cell layout does for
   code blocks and long tables. A look first at what it lays out today.
 
+#### G1.17 Inlines said once
+
+- The text of an inline from one walk, so that a new inline kind touches
+  one place. Four walks now differ in small rules, such as whether HTML
+  or a formula's source counts; tests pin those first.
+
 ### G2 Images
 
 #### G2.1 Images from blocks (done)
