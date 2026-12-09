@@ -23,7 +23,7 @@ die() {
 
 usage_error() {
     printf 'kiri-install: %s\n' "$*" >&2
-    printf 'Try: sh install.sh --help\n' >&2
+    printf 'Try: install.sh --help\n' >&2
     exit 2
 }
 
@@ -139,12 +139,16 @@ fetch_http() {
             *) die "cannot download $1: the server answered HTTP $code" ;;
         esac
     elif command -v wget >/dev/null 2>&1; then
-        wget -nv -O "$2" "$1" 2>"$errors"
+        wget -O "$2" "$1" >"$errors" 2>&1
         status=$?
         if [ "$status" -eq 0 ]; then
             return 0
         elif [ "$status" -eq 8 ]; then
-            return 3
+            # Exit 8 is any server error; only a 404 means a missing archive.
+            case $(cat "$errors") in
+                # wget says "ERROR 404: Not Found", wget2 "HTTP ERROR response 404".
+                *"ERROR 404"* | *"response 404"*) return 3 ;;
+            esac
         fi
         die "cannot download $1: $(cat "$errors")"
     fi
@@ -158,8 +162,10 @@ fetch_or_die() {
     if [ "$status" -eq 3 ]; then
         {
             printf 'kiri-install: no archive %s at %s\n' "$1" "$BASE"
-            printf 'The release has no archive for this machine; try another one with\n'
-            printf -- '--version X.Y.Z.\n'
+            printf 'The release has no archive for this machine.\n'
+            if [ -z "$FROM_GIVEN" ]; then
+                printf -- 'Try another release with --version X.Y.Z.\n'
+            fi
         } >&2
         exit 1
     fi
@@ -181,7 +187,8 @@ sum_of() {
 # writes, with the sum of the archive, which `sha256sum -c` would look for
 # under its bare name in the current directory.
 verify() {
-    read -r expected _ <"$TMP/$1.sha256" || die "cannot read $1.sha256"
+    # A last line without its newline makes `read` fail, but it still reads.
+    read -r expected _ <"$TMP/$1.sha256" || [ -n "$expected" ] || die "cannot read $1.sha256"
     actual=$(sum_of "$TMP/$1") || die "cannot compute the checksum of $1"
     if [ "$expected" != "$actual" ]; then
         die "checksum mismatch for $1: expected $expected, got $actual; nothing was installed"
@@ -272,6 +279,7 @@ main() {
     DIR=${KIRI_INSTALL_DIR:-$HOME/.local/bin}
     VERSION=
     BASE=
+    FROM_GIVEN=
     WITH_COMPLETIONS=1
     while [ $# -gt 0 ]; do
         case "$1" in
@@ -280,7 +288,11 @@ main() {
                 case "$1" in
                     --to) DIR=$2 ;;
                     --version) VERSION=${2#v} ;;
-                    --from) BASE=${2%/} ;;
+                    --from)
+                        FROM_GIVEN=1
+                        BASE=${2%/}
+                        [ -n "$BASE" ] || usage_error "--from needs a URL or a directory"
+                        ;;
                 esac
                 shift 2
                 ;;

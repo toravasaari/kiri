@@ -339,7 +339,7 @@ class Cases:
         result = self.run_installer("--from", empty, "--to", self.dest)
         self.assertNothingInstalled(result)
         self.assertIn("no archive", result.out)
-        self.assertIn("--version", result.out)
+        self.assertNotIn("--version", result.out)  # --from: it would do nothing
         self.assertNotIn(CARGO_INSTALL, result.out)
         self.assertTmpdirEmpty()
 
@@ -636,6 +636,28 @@ class Cases:
         result = self.run_installer("--version", "latest", "--from", DIST, "--to", self.dest)
         self.assertEqual(result.rc, 2, result.out)
 
+    def test_usage_hint_works_through_a_pipe(self):
+        # `sh install.sh` names a file that a piped script does not have.
+        result = self.run_installer("--frobnicate")
+        self.assertNotIn("sh install.sh", result.out)
+        self.assertIn("install.sh --help", result.out)
+
+    def test_empty_from_is_a_usage_error(self):
+        for value in ("", "/"):
+            with self.subTest(value=value):
+                result = self.run_installer("--from", value, "--to", self.dest)
+                self.assertEqual(result.rc, 2, result.out)
+                self.assertIn("--from", result.out)
+                self.assertFalse(self.dest.exists())
+
+    def test_sha256_file_without_a_final_newline(self):
+        mirror = self.mirror()
+        sha = mirror / (archive_name(LINUX_X86) + ".sha256")
+        sha.write_text(sha.read_text().rstrip("\n"))
+        result = self.run_installer("--from", mirror, "--to", self.dest)
+        self.assertEqual(result.rc, 0, result.out)
+        self.assertTrue(self.installed().exists())
+
     # --- reading from a pipe ---------------------------------------------
 
     def test_through_a_pipe(self):
@@ -697,8 +719,30 @@ class Cases:
         result = self.run_installer("--from", base, "--to", self.dest, links=[tool])
         self.assertNothingInstalled(result)
         self.assertIn("no archive", result.out)
-        self.assertIn("--version", result.out)
+        self.assertNotIn("--version", result.out)  # --from: it would do nothing
         self.assertTmpdirEmpty()
+
+    def check_server_error(self, tool):
+        self.need(tool)
+        handler = functools.partial(ErrorHandler)
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(thread.join)
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        base = f"http://127.0.0.1:{server.server_address[1]}"
+        result = self.run_installer("--from", base, "--to", self.dest, links=[tool])
+        self.assertNothingInstalled(result)
+        # A server error is not "the release has no archive for this machine".
+        self.assertNotIn("no archive", result.out)
+        self.assertIn(base, result.out)
+
+    def test_server_error_with_curl(self):
+        self.check_server_error("curl")
+
+    def test_server_error_with_wget(self):
+        self.check_server_error("wget")
 
     def test_404_with_curl(self):
         self.check_404("curl")
@@ -770,6 +814,16 @@ class Cases:
 
 
 class QuietHandler(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+
+class ErrorHandler(http.server.BaseHTTPRequestHandler):
+    """A server that answers every request with HTTP 500."""
+
+    def do_GET(self):
+        self.send_error(500)
+
     def log_message(self, *args):
         pass
 
