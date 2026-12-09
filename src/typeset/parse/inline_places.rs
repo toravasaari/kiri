@@ -367,6 +367,10 @@ fn count_texts(rules: &Rules, tags: HtmlTags) -> (usize, Vec<(String, usize)>) {
 }
 
 fn check_texts(rules: &Rules, tags: HtmlTags) {
+    assert!(
+        rules.html,
+        "the proof reads inline HTML as text; ANCHOR leaves it out"
+    );
     let (compared, differ) = count_texts(rules, tags);
     let differ: Vec<(&str, usize)> = differ
         .iter()
