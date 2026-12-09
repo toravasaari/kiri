@@ -17,9 +17,11 @@
 //! the number of a table's cell or a front matter's leaf from the grid
 //! ([`grid`]), which numbers them in the order this module lists them.
 //!
-//! Where an inline goes in the text is one walk, [`flatten`], which also
-//! tells the bytes of each inline in it, so that nothing else walks inlines
-//! to find a link or an image.
+//! Where an inline goes in the text is one walk, `walk`, which takes the
+//! rules of the text it makes: [`flatten`] and [`inline_len`] give the
+//! document's text by `DOCUMENT`. The walk also tells the bytes of each
+//! inline in it, so that nothing else walks inlines to find a link or an
+//! image.
 //!
 //! The texts of each block are made by `pieces` and `flatten`. Their numbers
 //! are made by `number`, with `Part`, and `front_matter_texts`, which says
@@ -116,9 +118,107 @@ impl Piece {
     }
 }
 
-/// Writes the text of `inlines` to `out`, and calls `visit` with each inline
-/// and the bytes of its text in `out`, after the inline is written, so that
-/// an inline inside another is visited before it.
+/// How a walk of inlines gives the parts where its texts differ. A text is
+/// made by one of the sets below, so that each difference is said once.
+pub(crate) struct Rules {
+    /// Whether inline HTML gives its source, or nothing.
+    pub html: bool,
+    /// Whether a formula gives its LaTeX, or what it reads as.
+    pub formula: FormulaAs,
+    /// What a hard break gives.
+    pub hard_break: char,
+}
+
+/// What a formula gives to a text.
+pub(crate) enum FormulaAs {
+    /// Its LaTeX source, as it is.
+    Source,
+}
+
+/// The document's text: what search and positions (`flatten`, `inline_len`)
+/// read.
+pub(crate) const DOCUMENT: Rules = Rules {
+    html: true,
+    formula: FormulaAs::Source,
+    hard_break: '\n',
+};
+
+/// Where a walk writes: a text, or only how long the text would be.
+trait Sink {
+    fn push_str(&mut self, text: &str);
+    fn len(&self) -> usize;
+}
+
+impl Sink for String {
+    fn push_str(&mut self, text: &str) {
+        String::push_str(self, text);
+    }
+
+    fn len(&self) -> usize {
+        String::len(self)
+    }
+}
+
+/// Only the length, in bytes, of the text a walk would write.
+struct Length(usize);
+
+impl Sink for Length {
+    fn push_str(&mut self, text: &str) {
+        self.0 += text.len();
+    }
+
+    fn len(&self) -> usize {
+        self.0
+    }
+}
+
+/// Writes the text of `inlines` to `out` by the `rules`, and calls `visit`
+/// with each inline and the bytes of its text in `out`, after the inline is
+/// written, so that an inline inside another is visited before it. The one
+/// `match` over every kind of `Inline` has no `_` arm: a new kind breaks the
+/// build here, and nowhere else is it forgotten.
+fn walk(
+    inlines: &[Inline],
+    rules: &Rules,
+    out: &mut impl Sink,
+    visit: &mut impl FnMut(&Inline, Range<usize>),
+) {
+    for inline in inlines {
+        let start = out.len();
+        match inline {
+            Inline::Text(text) | Inline::Code(text) => out.push_str(text),
+            Inline::Html(text) => {
+                if rules.html {
+                    out.push_str(text);
+                }
+            }
+            Inline::Emphasis(content)
+            | Inline::Strong(content)
+            | Inline::Strikethrough(content)
+            | Inline::Kbd(content)
+            | Inline::Mark(content)
+            | Inline::Subscript(content)
+            | Inline::Superscript(content)
+            | Inline::Underline(content)
+            | Inline::Link { content, .. }
+            | Inline::Image(Image { alt: content, .. }) => walk(content, rules, out, visit),
+            Inline::Formula { source, .. } => match rules.formula {
+                FormulaAs::Source => out.push_str(source),
+            },
+            Inline::SoftBreak => out.push_str(" "),
+            Inline::LineBreak => {
+                let mut buf = [0; 4];
+                out.push_str(rules.hard_break.encode_utf8(&mut buf));
+            }
+            Inline::Anchor(_) => {}
+        }
+        visit(inline, start..out.len());
+    }
+}
+
+/// Writes the text of `inlines` to `out` as [`DOCUMENT`] gives it, and calls
+/// `visit` with each inline and the bytes of its text in `out`, after the
+/// inline is written, so that an inline inside another is visited before it.
 ///
 /// Text, code and inline HTML are as they are; emphasis and the like, a
 /// link, give the text of what is in them; an image gives its alt text; a
@@ -130,49 +230,21 @@ pub fn flatten(
     out: &mut String,
     visit: &mut impl FnMut(&Inline, Range<usize>),
 ) {
-    for inline in inlines {
-        let start = out.len();
-        match inline {
-            Inline::Text(text) | Inline::Code(text) | Inline::Html(text) => out.push_str(text),
-            Inline::Emphasis(content)
-            | Inline::Strong(content)
-            | Inline::Strikethrough(content)
-            | Inline::Kbd(content)
-            | Inline::Mark(content)
-            | Inline::Subscript(content)
-            | Inline::Superscript(content)
-            | Inline::Underline(content)
-            | Inline::Link { content, .. }
-            | Inline::Image(Image { alt: content, .. }) => flatten(content, out, visit),
-            Inline::Formula { source, .. } => out.push_str(source),
-            Inline::SoftBreak => out.push(' '),
-            Inline::LineBreak => out.push('\n'),
-            Inline::Anchor(_) => {}
-        }
-        visit(inline, start..out.len());
-    }
+    walk(inlines, &DOCUMENT, out, visit);
 }
 
 /// How many bytes `inline` gives to the text of its block, as [`flatten`]
 /// writes it. A layout that leaves an inline out, or shows something else
 /// in its place, still moves on by this much.
 pub fn inline_len(inline: &Inline) -> usize {
-    match inline {
-        Inline::Text(text) | Inline::Code(text) | Inline::Html(text) => text.len(),
-        Inline::Emphasis(content)
-        | Inline::Strong(content)
-        | Inline::Strikethrough(content)
-        | Inline::Kbd(content)
-        | Inline::Mark(content)
-        | Inline::Subscript(content)
-        | Inline::Superscript(content)
-        | Inline::Underline(content)
-        | Inline::Link { content, .. }
-        | Inline::Image(Image { alt: content, .. }) => content.iter().map(inline_len).sum(),
-        Inline::Formula { source, .. } => source.len(),
-        Inline::SoftBreak | Inline::LineBreak => 1,
-        Inline::Anchor(_) => 0,
-    }
+    let mut len = Length(0);
+    walk(
+        std::slice::from_ref(inline),
+        &DOCUMENT,
+        &mut len,
+        &mut |_: &Inline, _: Range<usize>| {},
+    );
+    len.0
 }
 
 /// Where a layout is in one text of a block as it lays out the inlines of
