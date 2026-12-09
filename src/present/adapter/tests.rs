@@ -806,71 +806,65 @@ mod identity {
             },
             None,
         );
-        assert_ne!(
-            id,
-            Identity::of(
+        let changed: [(&str, &[u8], u32, u32, Cells); 5] = [
+            (
+                "bytes",
                 b"kirI",
                 40,
                 20,
                 Cells {
                     columns: 4,
-                    rows: 1
+                    rows: 1,
                 },
-                None
-            )
-        );
-        assert_ne!(
-            id,
-            Identity::of(
+            ),
+            (
+                "width",
                 b"kiri",
                 41,
                 20,
                 Cells {
                     columns: 4,
-                    rows: 1
+                    rows: 1,
                 },
-                None
-            )
-        );
-        assert_ne!(
-            id,
-            Identity::of(
+            ),
+            (
+                "height",
                 b"kiri",
                 40,
                 21,
                 Cells {
                     columns: 4,
-                    rows: 1
+                    rows: 1,
                 },
-                None
-            )
-        );
-        assert_ne!(
-            id,
-            Identity::of(
+            ),
+            (
+                "columns",
                 b"kiri",
                 40,
                 20,
                 Cells {
                     columns: 5,
-                    rows: 1
+                    rows: 1,
                 },
-                None
-            )
-        );
-        assert_ne!(
-            id,
-            Identity::of(
+            ),
+            (
+                "rows",
                 b"kiri",
                 40,
                 20,
                 Cells {
                     columns: 4,
-                    rows: 2
+                    rows: 2,
                 },
-                None
-            )
-        );
+            ),
+        ];
+        for (name, content, width, height, cells) in changed {
+            assert_ne!(
+                id,
+                Identity::of(content, width, height, cells, None),
+                "{name}"
+            );
+        }
     }
 
     #[test]
