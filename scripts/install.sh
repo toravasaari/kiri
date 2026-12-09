@@ -324,7 +324,7 @@ main() {
 
     install_binary "$target" "$DIR"
     # The directory as a shell sees it, for the PATH check.
-    DIR=$(cd "$DIR" && pwd)
+    DIR=$(CDPATH= cd -- "$DIR" && pwd)
     say "Installed $("$DIR/kiri" --version) to $DIR/kiri"
 
     if [ "$WITH_COMPLETIONS" = 1 ]; then

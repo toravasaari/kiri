@@ -217,6 +217,7 @@ class Cases:
         env=None,
         pipe=False,
         script=None,
+        cwd=None,
     ):
         """Runs the installer and returns its exit code and its output."""
         if sums is None:
@@ -237,6 +238,7 @@ class Cases:
             stderr=subprocess.STDOUT,
             text=True,
             env=environment,
+            cwd=cwd,
             timeout=60,
         )
         return Result(completed)
@@ -436,6 +438,16 @@ class Cases:
         result = self.run_installer("--from", DIST)
         self.assertEqual(result.rc, 0, result.out)
         self.assertTrue((self.home / ".local" / "bin" / "kiri").is_file())
+
+    def test_relative_directory_with_cdpath_set(self):
+        # With CDPATH set, a bare `cd` prints the directory it goes to.
+        result = self.run_installer(
+            "--from", DIST, "--to", "dest", cwd=self.tmp, env={"CDPATH": self.tmp}
+        )
+        self.assertEqual(result.rc, 0, result.out)
+        self.assertIn(f"to {self.dest}/kiri\n", result.out)
+        self.assertNotIn("not found", result.out)
+        self.assertEqual(self.version_of_installed(), f"kiri 9.9.9 ({LINUX_X86})")
 
     def test_unwritable_directory(self):
         if os.geteuid() == 0:
