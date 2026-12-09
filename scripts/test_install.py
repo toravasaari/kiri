@@ -196,6 +196,9 @@ class Cases:
             "HOME": str(self.home),
             "TMPDIR": str(self.tmpdir),
             "LC_ALL": "C",
+            # bash sets SHELL itself when it is unset, from the account's login
+            # shell, so a test that wants no bash completion must say so.
+            "SHELL": "/bin/sh",
         }
         for key, value in (env or {}).items():
             if value is None:
@@ -257,7 +260,9 @@ class Cases:
         self.assertFalse(self.installed().exists(), "kiri was installed")
 
     def assertTmpdirEmpty(self):
-        self.assertEqual(os.listdir(self.tmpdir), [], "temporary files were left")
+        # wget2 leaves lock files of its own (.wget-hsts_lck_*) in TMPDIR.
+        left = [n for n in os.listdir(self.tmpdir) if not n.startswith(".wget")]
+        self.assertEqual(left, [], "temporary files were left")
 
     def read(self, path):
         self.assertTrue(Path(path).is_file(), f"{path} does not exist")

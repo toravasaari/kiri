@@ -328,7 +328,7 @@ main() {
 
     install_binary "$target" "$DIR"
     # The directory as a shell sees it, for the PATH check.
-    DIR=$(CDPATH= cd -- "$DIR" && pwd)
+    DIR=$(CDPATH='' cd -- "$DIR" && pwd)
     if ! version=$("$DIR/kiri" --version 2>&1); then
         warn "the binary at $DIR/kiri does not run: $version"
         exit 1
