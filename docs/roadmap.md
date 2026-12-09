@@ -59,7 +59,7 @@ Refactoring and small fixes that are not bugs go there too.
 
 #### 3.3.2 A test in CI that a branch added its changelog lines
 
-#### 3.3.3 Install scripts
+#### 3.3.3 Install scripts (done)
 
 #### 3.3.4 Shell completions (done)
 
@@ -74,6 +74,11 @@ Refactoring and small fixes that are not bugs go there too.
 - Generated from the command-line definition.
 
 #### 3.3.6 Minimum versions
+
+#### 3.3.7 Homebrew tap
+
+- Needs 3.3.3. The tap repository and the formula (`make brew-formula`) are
+  the maintainer's; the macOS part is untried.
 
 ### 3.4 Render check (done)
 
