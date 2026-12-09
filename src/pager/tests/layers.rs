@@ -3,7 +3,6 @@
 //! layout and in reading mode, and what the status line tells of them.
 
 use std::io::Read;
-use std::rc::Rc;
 
 use super::*;
 use crate::present::seen::Cell;
@@ -236,14 +235,7 @@ fn reading_page(keys: &[&[u8]]) -> Fake {
     );
     let mut terminal = Fake::new(80, 10, keys);
     let mut inputs = Inputs {
-        reading: Some(Reading {
-            pictures: Default::default(),
-            glyphs: Default::default(),
-            fonts: Rc::new(crate::typeset::reading::Fonts::fixture()),
-            wide: crate::typeset::reading::page::Wide::Wrap,
-            snap: false,
-            zoom: 100,
-        }),
+        reading: Some(super::reading::reading()),
         ..Inputs::new(Capabilities {
             cell_pixels: Some((10, 20)),
             ..screen_caps(80)

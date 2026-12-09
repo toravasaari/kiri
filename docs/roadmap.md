@@ -1709,8 +1709,7 @@ apart from it, so that scrolling does not wait for them.
   across parsing, layout and the position map.
 - (done) `Encoder::new()` and its `Default`, which give kitty's adapter whatever
   the terminal, behind `cfg(test)`.
-- One number for what tmux drops: `Carrier::drops_past` is not read, and
-  `src/present/tmux.rs` has its own.
+- (done) One number for what tmux drops, in `src/present/tmux.rs`.
 
 #### G6.2 Shorter help texts (done)
 

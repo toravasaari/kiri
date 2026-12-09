@@ -423,12 +423,6 @@ pub struct Carrier {
     /// carrier gave no name. `Carrier::tmux()` alone leaves it `None` too,
     /// meaning "not asked".
     pub passes_synchronized_output: Option<bool>,
-    /// How much output it takes in one piece before it drops it, in
-    /// bytes; `None` when it drops none. tmux's input buffer is at least
-    /// 1 MiB, 1048576 bytes (`INPUT_BUF_LIMIT` up to tmux 3.5a, the
-    /// default and the minimum of `input-buffer-size` from 3.6), and it
-    /// drops a whole sequence that does not fit it.
-    pub drops_past: Option<usize>,
     /// Whether it drops what is sent to kiri's pane while it does not show
     /// the pane, as tmux does while another of its windows is shown: focus
     /// reporting tells when the pane goes and when it comes back.
@@ -454,7 +448,6 @@ impl Carrier {
             passes_text_sizing: true,
             passes_links: None,
             passes_synchronized_output: None,
-            drops_past: None,
             drops_while_hidden: false,
             guesses_cells: false,
             place: None,
@@ -470,7 +463,6 @@ impl Carrier {
             passes_text_sizing: false,
             passes_links: None,
             passes_synchronized_output: None,
-            drops_past: Some(1024 * 1024),
             drops_while_hidden: true,
             guesses_cells: true,
             place: None,

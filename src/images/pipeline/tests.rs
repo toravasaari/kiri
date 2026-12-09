@@ -118,16 +118,8 @@ fn a_program_s_diagram_is_reduced_to_the_largest_size_it_can_be_shown_at() {
     };
     let document = crate::typeset::parse::parse("```mermaid\nflowchart TD\n```\n");
     let loading = Loading {
-        env: &env,
-        settings: &settings,
-        diagrams: settings.diagrams,
-        max_file_size: super::super::DEFAULT_MAX_FILE_SIZE,
-        theme: Paper::Light,
-        formula: FormulaColors::default(),
         largest: Some((15, 100)),
-        playback: crate::typeset::caps::Playback::Terminal,
-        fonts: Arc::new(Fonts::none()),
-        headings: None,
+        ..bare_loading(&env, &settings)
     };
     let parts = alone(&document, &scratch);
     // A program draws a diagram, so the foreground load catches the signals.
@@ -148,18 +140,8 @@ fn no_diagrams_are_drawn_when_they_are_off() {
     let mut settings = settings(&["/bin/false", "{input}", "{output}"]);
     settings.diagrams = false;
     let document = crate::typeset::parse::parse("```mermaid\nflowchart TD\n```\n");
-    let loading = Loading {
-        env: &Environment::default(),
-        settings: &settings,
-        diagrams: settings.diagrams,
-        max_file_size: super::super::DEFAULT_MAX_FILE_SIZE,
-        theme: Paper::Light,
-        formula: FormulaColors::default(),
-        largest: None,
-        playback: crate::typeset::caps::Playback::Terminal,
-        fonts: Arc::new(Fonts::none()),
-        headings: None,
-    };
+    let env = Environment::default();
+    let loading = bare_loading(&env, &settings);
     let parts = alone(&document, Path::new(""));
     let images = loaded(&parts, &loading);
     assert!(images.is_empty());
@@ -190,18 +172,8 @@ fn a_reload_loads_an_image_file_again_only_when_its_look_changed() {
     let scratch = Scratch::new("pipeline-stamps");
     write_png(&scratch.join("a.png"), 4, 2, 1000);
     let settings = settings(&["/bin/false"]);
-    let loading = Loading {
-        env: &Environment::default(),
-        settings: &settings,
-        diagrams: settings.diagrams,
-        max_file_size: super::super::DEFAULT_MAX_FILE_SIZE,
-        theme: Paper::Light,
-        formula: FormulaColors::default(),
-        largest: None,
-        playback: crate::typeset::caps::Playback::Terminal,
-        fonts: Arc::new(Fonts::none()),
-        headings: None,
-    };
+    let env = Environment::default();
+    let loading = bare_loading(&env, &settings);
     let document = crate::typeset::parse::parse("![x](a.png)\n");
     let parts = alone(&document, &scratch);
     let mut stamps = Stamps::of(&parts, &disk);
@@ -266,18 +238,8 @@ fn a_reload_of_another_document_keeps_the_stamps_of_the_base() {
     let scratch = Scratch::new("pipeline-stamps-views");
     write_png(&scratch.join("a.png"), 4, 2, 1000);
     let settings = settings(&["/bin/false"]);
-    let loading = Loading {
-        env: &Environment::default(),
-        settings: &settings,
-        diagrams: settings.diagrams,
-        max_file_size: super::super::DEFAULT_MAX_FILE_SIZE,
-        theme: Paper::Light,
-        formula: FormulaColors::default(),
-        largest: None,
-        playback: crate::typeset::caps::Playback::Terminal,
-        fonts: Arc::new(Fonts::none()),
-        headings: None,
-    };
+    let env = Environment::default();
+    let loading = bare_loading(&env, &settings);
     let base = crate::typeset::parse::parse("![x](a.png)\n");
     let other = crate::typeset::parse::parse("No pictures.\n");
     let base_parts = alone(&base, &scratch);
@@ -330,18 +292,8 @@ fn a_reload_in_reading_mode_loads_an_image_in_the_text_again_when_its_file_chang
     let scratch = Scratch::new("pipeline-stamps-inline");
     write_png(&scratch.join("a.png"), 4, 2, 1000);
     let settings = settings(&["/bin/false"]);
-    let loading = Loading {
-        env: &Environment::default(),
-        settings: &settings,
-        diagrams: settings.diagrams,
-        max_file_size: super::super::DEFAULT_MAX_FILE_SIZE,
-        theme: Paper::Light,
-        formula: FormulaColors::default(),
-        largest: None,
-        playback: crate::typeset::caps::Playback::Terminal,
-        fonts: Arc::new(Fonts::none()),
-        headings: None,
-    };
+    let env = Environment::default();
+    let loading = bare_loading(&env, &settings);
     let document = crate::typeset::parse::parse("Words ![x](a.png) in a line.\n");
     let parts = [Part {
         inline_images: true,
@@ -374,18 +326,8 @@ fn a_reload_after_reading_mode_came_on_keeps_an_image_in_the_text_whose_file_did
     let scratch = Scratch::new("pipeline-stamps-inline-m");
     write_png(&scratch.join("a.png"), 4, 2, 1000);
     let settings = settings(&["/bin/false"]);
-    let loading = Loading {
-        env: &Environment::default(),
-        settings: &settings,
-        diagrams: settings.diagrams,
-        max_file_size: super::super::DEFAULT_MAX_FILE_SIZE,
-        theme: Paper::Light,
-        formula: FormulaColors::default(),
-        largest: None,
-        playback: crate::typeset::caps::Playback::Terminal,
-        fonts: Arc::new(Fonts::none()),
-        headings: None,
-    };
+    let env = Environment::default();
+    let loading = bare_loading(&env, &settings);
     let document = crate::typeset::parse::parse("Words ![x](a.png) in a line.\n");
     // Opened as text, then `M` loads what reading mode shows in the text.
     let text = alone(&document, &scratch);
@@ -410,18 +352,8 @@ fn a_reload_after_reading_mode_came_on_keeps_an_image_in_the_text_whose_file_did
 fn a_reload_loads_an_image_whose_file_was_missing_when_it_appears() {
     let scratch = Scratch::new("pipeline-stamps-missing");
     let settings = settings(&["/bin/false"]);
-    let loading = Loading {
-        env: &Environment::default(),
-        settings: &settings,
-        diagrams: settings.diagrams,
-        max_file_size: super::super::DEFAULT_MAX_FILE_SIZE,
-        theme: Paper::Light,
-        formula: FormulaColors::default(),
-        largest: None,
-        playback: crate::typeset::caps::Playback::Terminal,
-        fonts: Arc::new(Fonts::none()),
-        headings: None,
-    };
+    let env = Environment::default();
+    let loading = bare_loading(&env, &settings);
     let document = crate::typeset::parse::parse("![x](a.png)\n");
     let parts = alone(&document, &scratch);
     let mut stamps = Stamps::of(&parts, &disk);
@@ -440,18 +372,8 @@ fn a_reload_loads_an_image_whose_file_was_missing_when_it_appears() {
 #[test]
 fn a_reload_keeps_an_image_that_has_no_file() {
     let settings = settings(&["/bin/false"]);
-    let loading = Loading {
-        env: &Environment::default(),
-        settings: &settings,
-        diagrams: settings.diagrams,
-        max_file_size: super::super::DEFAULT_MAX_FILE_SIZE,
-        theme: Paper::Light,
-        formula: FormulaColors::default(),
-        largest: None,
-        playback: crate::typeset::caps::Playback::Terminal,
-        fonts: Arc::new(Fonts::none()),
-        headings: None,
-    };
+    let env = Environment::default();
+    let loading = bare_loading(&env, &settings);
     let document = crate::typeset::parse::parse("![x](https://example.com/a.png)\n");
     let parts = alone(&document, Path::new(""));
     let mut stamps = Stamps::of(&parts, &disk);
@@ -473,18 +395,8 @@ fn a_reload_keeps_an_image_that_has_no_file() {
 #[test]
 fn a_reload_keeps_the_images_of_other_documents() {
     let settings = settings(&["/bin/false"]);
-    let loading = Loading {
-        env: &Environment::default(),
-        settings: &settings,
-        diagrams: settings.diagrams,
-        max_file_size: super::super::DEFAULT_MAX_FILE_SIZE,
-        theme: Paper::Light,
-        formula: FormulaColors::default(),
-        largest: None,
-        playback: crate::typeset::caps::Playback::Terminal,
-        fonts: Arc::new(Fonts::none()),
-        headings: None,
-    };
+    let env = Environment::default();
+    let loading = bare_loading(&env, &settings);
     let document = crate::typeset::parse::parse("![x](https://example.com/a.png)\n");
     // The reload is of the document numbered 3; the images of the
     // documents 0 and 1 belong to other views.
@@ -550,18 +462,8 @@ fn a_reload_keeps_the_images_of_other_documents() {
 fn a_reload_loads_a_diagram_that_failed_again_and_an_image_file_that_failed_it_does_not() {
     let scratch = Scratch::new("pipeline-failed-diagram");
     let settings = settings(&["/bin/false"]);
-    let loading = Loading {
-        env: &Environment::default(),
-        settings: &settings,
-        diagrams: settings.diagrams,
-        max_file_size: super::super::DEFAULT_MAX_FILE_SIZE,
-        theme: Paper::Light,
-        formula: FormulaColors::default(),
-        largest: None,
-        playback: crate::typeset::caps::Playback::Terminal,
-        fonts: Arc::new(Fonts::none()),
-        headings: None,
-    };
+    let env = Environment::default();
+    let loading = bare_loading(&env, &settings);
     let document =
         crate::typeset::parse::parse("![x](missing.png)\n\n```mermaid\nflowchart TD\n```\n");
     let parts = alone(&document, &scratch);
@@ -639,18 +541,7 @@ fn a_reload_in_the_background_keeps_what_it_has_and_loads_the_rest() {
     let scratch = Scratch::new("pipeline-background");
     write_png(&scratch.join("a.png"), 4, 2, 1000);
     let (settings, env) = scripted(&scratch, &waiting_script(&scratch));
-    let loading = Loading {
-        env: &env,
-        settings: &settings,
-        diagrams: settings.diagrams,
-        max_file_size: super::super::DEFAULT_MAX_FILE_SIZE,
-        theme: Paper::Light,
-        formula: FormulaColors::default(),
-        largest: None,
-        playback: crate::typeset::caps::Playback::Terminal,
-        fonts: Arc::new(Fonts::none()),
-        headings: None,
-    };
+    let loading = bare_loading(&env, &settings);
     let before = crate::typeset::parse::parse("![x](a.png)\n");
     let parts = alone(&before, &scratch);
     let mut stamps = Stamps::of(&parts, &disk);
@@ -684,18 +575,7 @@ fn a_reload_in_the_background_keeps_what_it_has_and_loads_the_rest() {
 fn a_newer_reload_stops_the_loads_it_no_longer_wants_and_keeps_the_others() {
     let scratch = Scratch::new("pipeline-newer");
     let (settings, env) = scripted(&scratch, &waiting_script(&scratch));
-    let loading = Loading {
-        env: &env,
-        settings: &settings,
-        diagrams: settings.diagrams,
-        max_file_size: super::super::DEFAULT_MAX_FILE_SIZE,
-        theme: Paper::Light,
-        formula: FormulaColors::default(),
-        largest: None,
-        playback: crate::typeset::caps::Playback::Terminal,
-        fonts: Arc::new(Fonts::none()),
-        headings: None,
-    };
+    let loading = bare_loading(&env, &settings);
     let both = crate::typeset::parse::parse("```mermaid\none\n```\n\n```mermaid\ntwo\n```\n");
     let parts = alone(&both, &scratch);
     let (mut images, mut stamps, mut loads) =
@@ -733,18 +613,7 @@ fn a_newer_reload_stops_the_loads_it_no_longer_wants_and_keeps_the_others() {
 fn stopping_the_loads_ends_their_programs_before_it_returns() {
     let scratch = Scratch::new("pipeline-stop");
     let (settings, env) = scripted(&scratch, &waiting_script(&scratch));
-    let loading = Loading {
-        env: &env,
-        settings: &settings,
-        diagrams: settings.diagrams,
-        max_file_size: super::super::DEFAULT_MAX_FILE_SIZE,
-        theme: Paper::Light,
-        formula: FormulaColors::default(),
-        largest: None,
-        playback: crate::typeset::caps::Playback::Terminal,
-        fonts: Arc::new(Fonts::none()),
-        headings: None,
-    };
+    let loading = bare_loading(&env, &settings);
     let document = crate::typeset::parse::parse("```mermaid\none\n```\n");
     let parts = alone(&document, &scratch);
     let (mut images, mut stamps, mut loads) =
@@ -765,18 +634,8 @@ fn a_reload_in_the_background_loads_a_changed_file_again_and_sets_the_old_image_
     write_png(&scratch.join("a.png"), 4, 2, 1000);
     write_png(&scratch.join("b.png"), 2, 2, 1000);
     let settings = settings(&["/bin/false"]);
-    let loading = Loading {
-        env: &Environment::default(),
-        settings: &settings,
-        diagrams: settings.diagrams,
-        max_file_size: super::super::DEFAULT_MAX_FILE_SIZE,
-        theme: Paper::Light,
-        formula: FormulaColors::default(),
-        largest: None,
-        playback: crate::typeset::caps::Playback::Terminal,
-        fonts: Arc::new(Fonts::none()),
-        headings: None,
-    };
+    let env = Environment::default();
+    let loading = bare_loading(&env, &settings);
     let before = crate::typeset::parse::parse("![x](a.png)\n\n![y](b.png)\n");
     let parts = alone(&before, &scratch);
     let mut stamps = Stamps::of(&parts, &disk);
@@ -806,18 +665,7 @@ fn a_reload_in_the_background_loads_a_changed_file_again_and_sets_the_old_image_
 fn overlapping_reloads_run_no_more_programs_at_once_than_one_reload() {
     let scratch = Scratch::new("pipeline-at-once");
     let (settings, env) = scripted(&scratch, &waiting_script(&scratch));
-    let loading = Loading {
-        env: &env,
-        settings: &settings,
-        diagrams: settings.diagrams,
-        max_file_size: super::super::DEFAULT_MAX_FILE_SIZE,
-        theme: Paper::Light,
-        formula: FormulaColors::default(),
-        largest: None,
-        playback: crate::typeset::caps::Playback::Terminal,
-        fonts: Arc::new(Fonts::none()),
-        headings: None,
-    };
+    let loading = bare_loading(&env, &settings);
     let diagrams = |names: &[&str]| {
         let blocks: Vec<String> = (names.iter())
             .map(|name| format!("```mermaid\n{name}\n```\n"))
@@ -867,18 +715,8 @@ fn overlapping_reloads_run_no_more_programs_at_once_than_one_reload() {
 fn the_inline_pictures_load_when_asked_for_and_only_those_that_are_missing() {
     let scratch = Scratch::new("pipeline-inline");
     let settings = settings(&["/bin/false"]);
-    let loading = Loading {
-        env: &Environment::default(),
-        settings: &settings,
-        diagrams: settings.diagrams,
-        max_file_size: super::super::DEFAULT_MAX_FILE_SIZE,
-        theme: Paper::Light,
-        formula: FormulaColors::default(),
-        largest: None,
-        playback: crate::typeset::caps::Playback::Terminal,
-        fonts: Arc::new(Fonts::none()),
-        headings: None,
-    };
+    let env = Environment::default();
+    let loading = bare_loading(&env, &settings);
     write_png(&scratch.join("a.png"), 4, 2, 1000);
     write_png(&scratch.join("f.png"), 3, 3, 1000);
     let document = crate::typeset::parse::parse("![alone](f.png)\n\nText ![a](a.png) in a line.\n");
@@ -923,6 +761,16 @@ fn plain_loading<'a>(env: &'a Environment, settings: &'a Settings) -> Loading<'a
         // take from here.
         fonts: Arc::new(Fonts::fixture()),
         headings: None,
+    }
+}
+
+/// As `plain_loading`, but with no fonts. These tests were written with no
+/// fonts, and draw no text with one. The fonts also reach `load::Context`
+/// and draw text in SVGs, so a test that draws text needs `plain_loading`.
+fn bare_loading<'a>(env: &'a Environment, settings: &'a Settings) -> Loading<'a> {
+    Loading {
+        fonts: Arc::new(Fonts::none()),
+        ..plain_loading(env, settings)
     }
 }
 

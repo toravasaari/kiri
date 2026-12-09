@@ -5,7 +5,7 @@
 
 use std::time::Duration;
 
-use super::{fresh, long, on_kitty, paged, paragraphs};
+use super::{ended_showing, fresh, long, on_kitty, paged, paragraphs};
 use crate::frontend::sim::Sim;
 use crate::images::Source;
 use crate::session::settings::{InitialLoad, Paging};
@@ -41,14 +41,7 @@ fn standard_input_and_several_files_reload_nothing() {
         .keys(20, "q")
         .kiri(&["-"])
         .quiet();
-    assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
-    assert!(
-        ran.texts()
-            .iter()
-            .any(|text| text.contains("nothing to reload")),
-        "{:?}",
-        ran.texts()
-    );
+    ended_showing(&ran, "nothing to reload");
 
     let ran = Sim::new(40, 5)
         .file("long.md", &long())
@@ -57,14 +50,7 @@ fn standard_input_and_several_files_reload_nothing() {
         .keys(20, "q")
         .kiri(&["long.md", "document.md"])
         .quiet();
-    assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
-    assert!(
-        ran.texts()
-            .iter()
-            .any(|text| text.contains("nothing to reload")),
-        "{:?}",
-        ran.texts()
-    );
+    ended_showing(&ran, "nothing to reload");
 }
 
 /// A red picture `width` pixels wide, which a scripted load brings.

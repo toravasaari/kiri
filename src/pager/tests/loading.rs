@@ -121,9 +121,18 @@ impl Background {
     /// Opens `document` for a link, with the image `url` loading in the
     /// background to come as `image`.
     pub(super) fn linked(document: Document, url: &str, image: crate::images::Source) -> Self {
+        Self::wanting(document, vec![(ImageKey::from(url), image)])
+    }
+
+    /// Reloads as `document`, with the images of `wanted` loading in the
+    /// background and nothing set aside, failing or afterwards.
+    pub(super) fn wanting(
+        document: Document,
+        wanted: Vec<(ImageKey, crate::images::Source)>,
+    ) -> Self {
         Self {
             document,
-            wanted: vec![(ImageKey::from(url), image)],
+            wanted,
             aside: Vec::new(),
             coming: Default::default(),
             fails: Vec::new(),
@@ -220,13 +229,8 @@ fn around(above: usize, url: &str) -> Document {
 /// `around(2, "b.png")` whose image is `b` loading.
 fn red_then(b: crate::images::Source) -> Background {
     Background {
-        document: around(2, "b.png"),
-        wanted: vec![(ImageKey::from("b.png"), b)],
         aside: vec![ImageKey::from("a.png")],
-        coming: Default::default(),
-        fails: Vec::new(),
-        afterwards: None,
-        asked: 0,
+        ..Background::wanting(around(2, "b.png"), vec![(ImageKey::from("b.png"), b)])
     }
 }
 
@@ -358,15 +362,10 @@ fn on_the_placed_path_the_band_is_placed_under_a_number_of_its_own_each_frame() 
 #[test]
 fn a_new_image_without_an_old_one_shows_its_alt_text_with_the_band_below_it() {
     on_both(|| {
-        let mut reload = Background {
-            document: around(2, "b.png"),
-            wanted: vec![(ImageKey::from("b.png"), filled(20, 20, [0, 0, 255, 255]))],
-            aside: Vec::new(),
-            coming: Default::default(),
-            fails: Vec::new(),
-            afterwards: None,
-            asked: 0,
-        };
+        let mut reload = Background::wanting(
+            around(2, "b.png"),
+            vec![(ImageKey::from("b.png"), filled(20, 20, [0, 0, 255, 255]))],
+        );
         let terminal = loading_in(
             12,
             &numbers(2),
@@ -446,15 +445,10 @@ fn auto_following_jumps_when_the_text_comes_and_not_when_the_image_does() {
         let before = numbers(30);
         let mut changed: String = (1..=30).map(|n| format!("Line {n}\n\n")).collect();
         changed = changed.replace("Line 20\n", "![changed](b.png)\n");
-        let mut reload = Background {
-            document: crate::typeset::parse::parse(&changed),
-            wanted: vec![(ImageKey::from("b.png"), filled(20, 200, [0, 0, 255, 255]))],
-            aside: Vec::new(),
-            coming: Default::default(),
-            fails: Vec::new(),
-            afterwards: None,
-            asked: 0,
-        };
+        let mut reload = Background::wanting(
+            crate::typeset::parse::parse(&changed),
+            vec![(ImageKey::from("b.png"), filled(20, 200, [0, 0, 255, 255]))],
+        );
         let terminal = loading_in(
             8,
             &before,
@@ -476,15 +470,10 @@ fn auto_following_reads_once_when_the_file_never_changes() {
     let before = numbers(30);
     let mut changed: String = (1..=30).map(|n| format!("Line {n}\n\n")).collect();
     changed = changed.replace("Line 20\n", "![changed](b.png)\n");
-    let mut reload = Background {
-        document: crate::typeset::parse::parse(&changed),
-        wanted: vec![(ImageKey::from("b.png"), filled(20, 200, [0, 0, 255, 255]))],
-        aside: Vec::new(),
-        coming: Default::default(),
-        fails: Vec::new(),
-        afterwards: None,
-        asked: 0,
-    };
+    let mut reload = Background::wanting(
+        crate::typeset::parse::parse(&changed),
+        vec![(ImageKey::from("b.png"), filled(20, 200, [0, 0, 255, 255]))],
+    );
     let keys: [&[u8]; 8] = [b"r", b"", b"", b"", b"", b"", b"", b""];
     loading_in(
         8,
@@ -501,18 +490,13 @@ fn auto_following_reads_once_when_the_file_never_changes() {
 #[test]
 fn the_status_line_counts_the_images_that_came_until_all_have() {
     on_both(|| {
-        let mut reload = Background {
-            document: crate::typeset::parse::parse("![a](a.png)\n\n![b](b.png)\n"),
-            wanted: vec![
+        let mut reload = Background::wanting(
+            crate::typeset::parse::parse("![a](a.png)\n\n![b](b.png)\n"),
+            vec![
                 (ImageKey::from("a.png"), filled(20, 20, [0, 0, 255, 255])),
                 (ImageKey::from("b.png"), filled(20, 20, [0, 255, 0, 255])),
             ],
-            aside: Vec::new(),
-            coming: Default::default(),
-            fails: Vec::new(),
-            afterwards: None,
-            asked: 0,
-        };
+        );
         let terminal = loading_in(
             12,
             &numbers(2),
@@ -557,13 +541,11 @@ fn the_tint_stays_on_its_lines_when_an_image_above_comes_taller() {
         };
         // The file of the image changed too, and loads again, taller.
         let mut reload = Background {
-            document: source(true),
-            wanted: vec![(ImageKey::from("a.png"), filled(20, 100, [0, 0, 255, 255]))],
             aside: vec![ImageKey::from("a.png")],
-            coming: Default::default(),
-            fails: Vec::new(),
-            afterwards: None,
-            asked: 0,
+            ..Background::wanting(
+                source(true),
+                vec![(ImageKey::from("a.png"), filled(20, 100, [0, 0, 255, 255]))],
+            )
         };
         let mut caps = known_colours();
         caps.graphics = match on_sixel() {
@@ -972,15 +954,10 @@ fn under_tmux_no_band_is_on_the_screen_the_progress_is_and_the_order_is_the_same
         ..Capabilities::kitty(80)
     };
     assert!(!tmux.places_bands());
-    let mut reload = Background {
-        document: around(2, "b.png"),
-        wanted: vec![(ImageKey::from("b.png"), filled(20, 20, [0, 0, 255, 255]))],
-        aside: Vec::new(),
-        coming: Default::default(),
-        fails: Vec::new(),
-        afterwards: None,
-        asked: 0,
-    };
+    let mut reload = Background::wanting(
+        around(2, "b.png"),
+        vec![(ImageKey::from("b.png"), filled(20, 20, [0, 0, 255, 255]))],
+    );
     let terminal = loading_with(
         tmux.clone(),
         12,
@@ -1032,9 +1009,9 @@ fn a_heading_image_comes_after_its_text_and_keeps_the_top_line() {
             crate::typeset::parse::parse(&source)
         };
         for (keys, top) in [(b"".as_slice(), "Kiri"), (b"jjjj", "Line 2")] {
-            let mut reload = Background {
-                document: document("Kiri"),
-                wanted: vec![(
+            let mut reload = Background::wanting(
+                document("Kiri"),
+                vec![(
                     Inputs::new(caps.clone()).drawn(crate::images::ImageKey::heading(
                         1,
                         "Kiri",
@@ -1042,12 +1019,7 @@ fn a_heading_image_comes_after_its_text_and_keeps_the_top_line() {
                     )),
                     text.clone(),
                 )],
-                aside: Vec::new(),
-                coming: Default::default(),
-                fails: Vec::new(),
-                afterwards: None,
-                asked: 0,
-            };
+            );
             let terminal = loading_with(
                 caps.clone(),
                 6,
@@ -1083,13 +1055,11 @@ fn a_changed_diagram_loads_with_its_old_drawing_dimmed_under_the_layouts_look() 
         .images
         .insert(old.clone(), Ok(filled(40, 20, [255, 0, 0, 255])));
     let mut reload = Background {
-        document: crate::typeset::parse::parse(&diagram("flowchart LR\n")),
-        wanted: vec![(new.clone(), filled(40, 20, [0, 0, 255, 255]))],
         aside: vec![old],
-        coming: Default::default(),
-        fails: Vec::new(),
-        afterwards: None,
-        asked: 0,
+        ..Background::wanting(
+            crate::typeset::parse::parse(&diagram("flowchart LR\n")),
+            vec![(new.clone(), filled(40, 20, [0, 0, 255, 255]))],
+        )
     };
     let mut terminal = Fake::new(60, 12, &[b"r", b"", b"q"]);
     let coming = reload.coming.clone();

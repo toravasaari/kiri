@@ -1,7 +1,7 @@
 //! The budget of image bytes: a long page in reading mode, past it, lets
 //! go of the parts far from the view.
 
-use super::reading::reading;
+use super::reading::reading_on;
 use super::*;
 
 /// A page of reading mode that has many parts: a hundred paragraphs.
@@ -14,13 +14,10 @@ fn long() -> Document {
 /// `budget` bytes for images, when the reader gives `keys`.
 fn frames_with_budget(budget: Option<usize>, keys: &[&[u8]]) -> Vec<String> {
     let mut terminal = Fake::new(80, 10, keys);
-    let mut inputs = Inputs {
-        reading: Some(reading()),
-        ..Inputs::new(Capabilities {
-            cell_pixels: Some((10, 20)),
-            ..screen_caps(80)
-        })
-    };
+    let mut inputs = reading_on(Capabilities {
+        cell_pixels: Some((10, 20)),
+        ..screen_caps(80)
+    });
     let document = long();
     let options = Options::new(SearchCase::Smart);
     let mut loads = Loads::inline_builds();
@@ -109,13 +106,10 @@ fn with_no_budget_the_same_pages_delete_nothing_before_the_pager_quits() {
 /// The budget that the pager gives the encoder it makes, for `options`.
 fn budget_of(options: Options) -> Option<usize> {
     let mut terminal = Fake::new(80, 10, &[]);
-    let mut inputs = Inputs {
-        reading: Some(reading()),
-        ..Inputs::new(Capabilities {
-            cell_pixels: Some((10, 20)),
-            ..screen_caps(80)
-        })
-    };
+    let mut inputs = reading_on(Capabilities {
+        cell_pixels: Some((10, 20)),
+        ..screen_caps(80)
+    });
     let document = long();
     let mut loads = Loads::inline_builds();
     let driver = Driver::new(

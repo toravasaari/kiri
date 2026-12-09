@@ -232,6 +232,23 @@ fn typed(pager: &mut Pager, text: &str, now: Instant) -> Vec<Effect> {
     step(pager, Msg::Input(text.as_bytes().to_vec(), now))
 }
 
+/// A loads message with no image that came, was built or was already there.
+fn no_loads() -> Msg {
+    Msg::Loads {
+        came: false,
+        built: Vec::new(),
+        there: Vec::new(),
+    }
+}
+
+/// A window message that says nothing was resized and no band changed.
+fn same_window() -> Msg {
+    Msg::Window {
+        resized: None,
+        bands: false,
+    }
+}
+
 #[test]
 fn the_pager_waits_a_poll_when_idle_and_a_frame_while_something_fades() {
     let now = Instant::now();
@@ -274,22 +291,9 @@ fn a_key_that_scrolls_draws_a_new_frame_and_waits() {
         assert_eq!(kinds(&typed(pager, "j", later)), ["poll watches"]);
         let effects = step(pager, Msg::Changed(Vec::new()));
         assert_eq!(kinds(&effects), ["poll loads"]);
-        let effects = step(
-            pager,
-            Msg::Loads {
-                came: false,
-                built: Vec::new(),
-                there: Vec::new(),
-            },
-        );
+        let effects = step(pager, no_loads());
         assert_eq!(kinds(&effects), ["poll window"]);
-        let effects = step(
-            pager,
-            Msg::Window {
-                resized: None,
-                bands: false,
-            },
-        );
+        let effects = step(pager, same_window());
         assert_eq!(kinds(&effects), ["draw", "read"]);
     });
 }
@@ -302,18 +306,8 @@ fn nothing_new_to_show_draws_nothing() {
         step(pager, Msg::Shown(now));
         assert_eq!(kinds(&typed(pager, "", now)), ["poll watches"]);
         step(pager, Msg::Changed(Vec::new()));
-        step(
-            pager,
-            Msg::Loads {
-                came: false,
-                built: Vec::new(),
-                there: Vec::new(),
-            },
-        );
-        let window = Msg::Window {
-            resized: None,
-            bands: false,
-        };
+        step(pager, no_loads());
+        let window = same_window();
         assert_eq!(kinds(&step(pager, window)), ["read"]);
     });
 }
@@ -415,21 +409,8 @@ fn a_following_pager_looks_at_the_watches_and_reads_again_when_it_settled() {
         // Seen once, it is not read yet, in case it is half written.
         let effects = step(pager, Msg::Changed(look()));
         assert_eq!(kinds(&effects), ["poll loads"]);
-        step(
-            pager,
-            Msg::Loads {
-                came: false,
-                built: Vec::new(),
-                there: Vec::new(),
-            },
-        );
-        step(
-            pager,
-            Msg::Window {
-                resized: None,
-                bands: false,
-            },
-        );
+        step(pager, no_loads());
+        step(pager, same_window());
         let later = now + Duration::from_millis(150);
         assert_eq!(kinds(&typed(pager, "", later)), ["poll watches"]);
         let effects = step(pager, Msg::Changed(look()));
@@ -481,21 +462,8 @@ fn every_look_of_a_turn_is_handled_not_only_the_first() {
         // The second watch's change is seen once, and then again.
         assert_eq!(kinds(&step(pager, Msg::Changed(looks()))), ["poll loads"]);
         let later = now + Duration::from_millis(150);
-        step(
-            pager,
-            Msg::Loads {
-                came: false,
-                built: Vec::new(),
-                there: Vec::new(),
-            },
-        );
-        step(
-            pager,
-            Msg::Window {
-                resized: None,
-                bands: false,
-            },
-        );
+        step(pager, no_loads());
+        step(pager, same_window());
         assert_eq!(kinds(&typed(pager, "", later)), ["poll watches"]);
         assert_eq!(kinds(&step(pager, Msg::Changed(looks()))), ["reload"]);
     });
@@ -566,21 +534,8 @@ fn a_reload_of_the_document_keeps_what_was_seen_of_an_images_file() {
         // Both are seen to change, and the document goes first: after the
         // look one `POLL` later it is read again.
         step(pager, looks(changed_to(7)));
-        step(
-            pager,
-            Msg::Loads {
-                came: false,
-                built: Vec::new(),
-                there: Vec::new(),
-            },
-        );
-        step(
-            pager,
-            Msg::Window {
-                resized: None,
-                bands: false,
-            },
-        );
+        step(pager, no_loads());
+        step(pager, same_window());
         let later = now + Duration::from_millis(150);
         typed(pager, "", later);
         let effects = step(pager, look_at(&source, changed_to(7)));
@@ -606,21 +561,8 @@ fn a_reload_that_an_images_file_called_for_forgets_the_change_it_took_in() {
         step(pager, Msg::Shown(now));
         typed(pager, "", now);
         step(pager, look_at(&image, changed_to(7)));
-        step(
-            pager,
-            Msg::Loads {
-                came: false,
-                built: Vec::new(),
-                there: Vec::new(),
-            },
-        );
-        step(
-            pager,
-            Msg::Window {
-                resized: None,
-                bands: false,
-            },
-        );
+        step(pager, no_loads());
+        step(pager, same_window());
         let later = now + Duration::from_millis(150);
         typed(pager, "", later);
         let effects = step(pager, look_at(&image, changed_to(7)));
@@ -721,10 +663,7 @@ fn a_resize_loses_the_images_where_the_terminal_lets_go_of_them_then() {
         step(pager, Msg::Shown(now));
         assert_eq!(kinds(&step(pager, resized())), ["lose", "relayout"]);
         // A window of the same size loses nothing.
-        let same = Msg::Window {
-            resized: None,
-            bands: false,
-        };
+        let same = same_window();
         assert!(!kinds(&step(pager, same)).contains(&"lose"));
     });
     // kitty keeps them.
@@ -1011,18 +950,8 @@ fn ctrl_l_loses_the_images_and_draws_the_frame_again() {
         let effects = typed(pager, "\x0c", now);
         assert_eq!(kinds(&effects), ["lose", "poll watches"]);
         step(pager, Msg::Changed(Vec::new()));
-        step(
-            pager,
-            Msg::Loads {
-                came: false,
-                built: Vec::new(),
-                there: Vec::new(),
-            },
-        );
-        let window = Msg::Window {
-            resized: None,
-            bands: false,
-        };
+        step(pager, no_loads());
+        let window = same_window();
         // Drawn again though nothing changed.
         assert_eq!(kinds(&step(pager, window)), ["draw", "read"]);
     });
@@ -2257,10 +2186,7 @@ fn under_tmux_the_focus_coming_back_asks_by_what_is_known_of_when_it_went() {
                     there,
                 },
             );
-            let window = Msg::Window {
-                resized: None,
-                bands: false,
-            };
+            let window = same_window();
             seen = (lost, kinds(&step(pager, window)).contains(&"draw"));
             assert!(matches!(pager.state.focus, Focus::In));
         });

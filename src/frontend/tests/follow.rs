@@ -3,7 +3,7 @@
 //! and standard input and several files have nothing to follow. Which flag
 //! or variable sets which setting is `config`'s tests.
 
-use super::{fresh, long, paragraphs};
+use super::{ended_showing, fresh, long, paragraphs};
 use crate::frontend::sim::{Sim, plain};
 use crate::session::settings::{Follow, FollowJump, Paging};
 
@@ -148,14 +148,7 @@ fn standard_input_and_several_files_have_nothing_to_follow() {
         .keys(10, "q")
         .kiri(&["-"])
         .quiet();
-    assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
-    assert!(
-        ran.texts()
-            .iter()
-            .any(|text| text.contains("nothing to follow")),
-        "{:?}",
-        ran.texts()
-    );
+    ended_showing(&ran, "nothing to follow");
 
     let ran = Sim::new(40, 5)
         .file("long.md", &long())
@@ -164,14 +157,7 @@ fn standard_input_and_several_files_have_nothing_to_follow() {
         .keys(10, "q")
         .kiri(&["long.md", "document.md"])
         .quiet();
-    assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
-    assert!(
-        ran.texts()
-            .iter()
-            .any(|text| text.contains("nothing to follow")),
-        "{:?}",
-        ran.texts()
-    );
+    ended_showing(&ran, "nothing to follow");
 
     let ran = Sim::new(40, 5)
         .stdin(&long())
@@ -180,14 +166,7 @@ fn standard_input_and_several_files_have_nothing_to_follow() {
         .keys(10, "q")
         .kiri(&["-"])
         .quiet();
-    assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
-    assert!(
-        ran.texts()
-            .iter()
-            .any(|text| text.contains("nothing to follow")),
-        "{:?}",
-        ran.texts()
-    );
+    ended_showing(&ran, "nothing to follow");
 }
 
 #[test]
@@ -280,12 +259,8 @@ fn a_followed_file_that_failed_is_read_when_it_is_written_again() {
         .keys(2000, "q")
         .kiri(&["table.csv"])
         .quiet();
-    assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
+    ended_showing(&ran, "too wide");
     let texts = ran.texts();
-    assert!(
-        texts.iter().any(|text| text.contains("too wide")),
-        "{texts:?}"
-    );
     let last = texts.last().expect("a frame");
     assert!(last.contains("reloaded"), "{texts:?}");
     // `kiwi` is nowhere else, and the old table is gone.
