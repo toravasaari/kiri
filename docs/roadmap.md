@@ -1145,6 +1145,12 @@ Needs 5.1.4.3.
 
 - Grey in colour pairs, and black and white with shades as a setting.
 
+##### 5.1.4.6 Block pictures under a shade
+
+- Behind a panel or the help's shade, both colours of a cell dimmed, not
+  only the foreground, so that the picture does not look streaked. Not
+  seen in a terminal yet.
+
 #### 5.1.5 Zellij
 
 ##### 5.1.5.1 kitty's images in zellij (done)
@@ -1774,7 +1780,9 @@ apart from it, so that scrolling does not wait for them.
 
 - `src/load/loads.rs` (test doubles, thread runner),
   `src/typeset/reading/page.rs` (the page as data apart from the flow that
-  builds it), `src/present/encoder.rs` (what the terminal holds) and
+  builds it), `src/present/encoder.rs` (what the terminal holds; `Scaled`
+  and its sending; a still image sent by one path, not by `encoder.rs` and
+  `encoder/inline.rs` each) and
   `src/typeset/layout/mod.rs` (the table's styles, to a file of its own
   like `header.rs`; headings are done), each when a feature next touches
   the file.
@@ -1990,17 +1998,6 @@ go.
 - Locate a text by the block it is of, not the row it touches, so that a
   paragraph a little under a block is found in its own piece in reading
   mode.
-- Tidy `src/present/encoder.rs`, about 1500 lines: `Scaled` and its sending
-  could be a file of their own.
-- Pictures in block characters behind a panel or the help's shade: the
-  dimming might reach both colours of a cell, not only the foreground, so
-  that the picture does not look streaked. Not seen in a terminal.
-- Animations in block characters behind tmux 3.7 and 3.8 and in zellij:
-  only tmux 3.6 was measured (ten frames a second kept; tmux drops frames
-  when the client reads slower).
-- Alacritty named by the answer to a DA2 query, as well as by `TERM`; it
-  would be a new query to every terminal, so only if the environment does
-  not do.
 - Block pictures in `TERM=dumb` and `vt*` terminals: what their fonts draw
   is not measured; they could be left out of the automatic choice.
 
