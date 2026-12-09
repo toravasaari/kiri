@@ -849,6 +849,14 @@ class TheReleaseWorkflow(unittest.TestCase):
         step = self.build_step()
         self.assertIn('sh scripts/install.sh --from target/dist --to "$RUNNER_TEMP/bin"', step)
 
+    def test_publish_adds_install_sh_to_the_release(self):
+        publish = self.text[self.text.index("\n  publish:") :]
+        self.assertIn("cp scripts/install.sh dist/install.sh", publish)
+        self.assertLess(
+            publish.index("cp scripts/install.sh dist/install.sh"),
+            publish.index("gh release create"),
+        )
+
     def test_the_install_step_sets_bash_so_its_completions_are_written(self):
         step = self.build_step()
         self.assertIn("SHELL: /bin/bash", step)

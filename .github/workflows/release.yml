@@ -124,6 +124,8 @@ jobs:
           case "$version" in
             *-*) flags+=(--prerelease) ;;
           esac
+          # The installer, under the name the README's install line uses.
+          cp scripts/install.sh dist/install.sh
           gh release create "$TAG" dist/* --draft --verify-tag \
             --title "kiri $version" --notes-file notes.md "${flags[@]}"
           gh release edit "$TAG" --draft=false
