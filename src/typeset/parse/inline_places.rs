@@ -26,7 +26,6 @@ use comrak::Node;
 use comrak::nodes::{NodeValue, Sourcepos};
 
 use super::*;
-use crate::typeset::model::Inline;
 
 /// The text a node holds, and whether it is mapped as a whole.
 enum Kind {
@@ -225,7 +224,7 @@ fn the_hard_cases_find_their_bytes() {
 }
 
 /// How the model reads the text under a container, for the two texts the
-/// model gives: `Inline::plain_text` and the document's text (`flatten`).
+/// model gives: `text::plain` and the document's text (`flatten`).
 #[derive(Clone, Copy, PartialEq)]
 enum Reads {
     /// A formula as written between dollars, a hard break as a space.
@@ -238,7 +237,7 @@ enum Reads {
 /// `math_as_written` reads, as plain text. The `Math` node gives the text
 /// either way, so this does not weaken the proof.
 fn written_math(math: &comrak::nodes::NodeMath) -> String {
-    Inline::plain_text(&math_as_written(math))
+    crate::typeset::text::plain(&math_as_written(math))
 }
 
 /// What one tag of inline HTML is in the text, when kiri reads it as it
@@ -359,7 +358,7 @@ fn count_texts(reads: Reads, tags: HtmlTags) -> (usize, Vec<(String, usize)>) {
             // At the level "all", which the helpers above read at.
             let inlines = inlines(node, &mut Unknown::new(HtmlLevel::All, tags));
             let model = match reads {
-                Reads::PlainText => Inline::plain_text(&inlines),
+                Reads::PlainText => crate::typeset::text::plain(&inlines),
                 Reads::DocumentText => {
                     let mut flat = String::new();
                     crate::typeset::text::flatten(&inlines, &mut flat, &mut |_, _| {});
@@ -456,7 +455,7 @@ fn display_math_is_read_as_the_markdown_it_was_written_in() {
         // And it is what the model has for it.
         assert_eq!(
             written_math(&math),
-            Inline::plain_text(&math_as_written(&math))
+            crate::typeset::text::plain(&math_as_written(&math))
         );
     }
 }

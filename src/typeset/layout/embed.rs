@@ -29,7 +29,7 @@ pub(super) fn lone_key(layout: &Layout, image: &Image) -> ImageKey {
     let key = ImageKey::from(image.url.as_str()).in_document(layout.keys);
     layout
         .images
-        .note_alt(&key, &Inline::plain_text(&image.alt));
+        .note_alt(&key, &crate::typeset::text::plain(&image.alt));
     key
 }
 
@@ -74,7 +74,7 @@ pub(super) fn image(layout: &Layout, image: &Image, style: &Style) -> Option<Spa
     if !layout.caps.draws_fine_images() && fit.rows < 2 {
         return None;
     }
-    let alt = Inline::plain_text(&image.alt);
+    let alt = crate::typeset::text::plain(&image.alt);
     Some(span(key, fit, &alt, style, false))
 }
 
@@ -126,7 +126,13 @@ pub(super) fn formula(
         u16::try_from(room).unwrap_or(u16::MAX),
         scale == 1,
     );
-    Some(span(key, fit, &Inline::plain_text(written), style, true))
+    Some(span(
+        key,
+        fit,
+        &crate::typeset::text::plain(written),
+        style,
+        true,
+    ))
 }
 
 /// The span of an image fitted as `fit` says, which `text` stands for in a

@@ -126,7 +126,7 @@ struct Marks {
 }
 
 /// Appends the characters of the plain text of `content`, as
-/// [`Inline::plain_text`] has it, to `out`, each with what it is in: the
+/// [`text::plain`] has it, to `out`, each with what it is in: the
 /// marks around it, or the next of `spans` for an inline code or a key of
 /// its own.
 fn mark(content: &[Inline], marks: Marks, spans: &mut u16, out: &mut Vec<(char, Marks)>) {

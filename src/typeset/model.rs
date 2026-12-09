@@ -939,11 +939,6 @@ impl Inline {
             _ => &[],
         }
     }
-
-    /// The inline's text without any styling, as alt text or for measuring.
-    pub fn plain_text(inlines: &[Inline]) -> String {
-        crate::typeset::text::plain(inlines)
-    }
 }
 
 impl Value {

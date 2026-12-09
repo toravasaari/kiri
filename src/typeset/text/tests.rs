@@ -707,7 +707,7 @@ fn the_text_from_a_term_to_its_definition_holds_neither_the_next_term_nor_its_de
 }
 
 /// One inline of the given kind, with the texts it gives: its text by
-/// `flatten`, by `Inline::plain_text` and by `anchor_text`, in that order.
+/// `flatten`, by `plain` and by `anchor_text`, in that order.
 /// The match has no `_` arm: a new kind of `Inline` breaks this build, and
 /// the test with it, until the kind has its sample and its texts in the
 /// same arm.
@@ -814,7 +814,7 @@ fn kinds() -> Vec<Inline> {
 #[test]
 fn each_inline_gives_the_texts_it_gives_now_and_inline_len_is_its_flattened_bytes() {
     let text = |s: &str| Inline::Text(s.into());
-    // (the inline, its text by `flatten`, `plain_text`, `anchor_text`)
+    // (the inline, its text by `flatten`, `plain`, `anchor_text`)
     let mut cases: Vec<(Inline, &str, &str, &str)> = kinds().iter().map(sample_of).collect();
     cases.extend([
         (
@@ -873,9 +873,9 @@ fn each_inline_gives_the_texts_it_gives_now_and_inline_len_is_its_flattened_byte
         assert_eq!(out, *flat, "flatten of {inline:?}");
         assert_eq!(inline_len(inline), flat.len(), "inline_len of {inline:?}");
         assert_eq!(
-            Inline::plain_text(std::slice::from_ref(inline)),
+            crate::typeset::text::plain(std::slice::from_ref(inline)),
             *plain,
-            "plain_text of {inline:?}"
+            "plain of {inline:?}"
         );
         assert_eq!(
             crate::typeset::anchors::anchor_text(std::slice::from_ref(inline)),
