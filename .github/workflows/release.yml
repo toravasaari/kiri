@@ -82,6 +82,18 @@ jobs:
           "$binary" --version
           "$binary" README.md > /dev/null
       - run: scripts/package-release.sh ${{ matrix.target }}
+      # Each runner installs its own archive with install.sh, so the script
+      # is tried with this machine's sh, tar, checksum tool and mktemp.
+      - name: Install the archive with install.sh
+        env:
+          # With bash as the shell, install.sh writes the bash completions,
+          # which the check below looks for.
+          SHELL: /bin/bash
+          XDG_DATA_HOME: ${{ runner.temp }}/share
+        run: |
+          sh scripts/install.sh --from target/dist --to "$RUNNER_TEMP/bin"
+          test -x "$RUNNER_TEMP/bin/kiri"
+          test -f "$XDG_DATA_HOME/bash-completion/completions/kiri"
       - uses: actions/upload-artifact@v7
         with:
           name: kiri-the-reader-${{ matrix.target }}
@@ -112,6 +124,8 @@ jobs:
           case "$version" in
             *-*) flags+=(--prerelease) ;;
           esac
+          # The installer, under the name the README's install line uses.
+          cp scripts/install.sh dist/install.sh
           gh release create "$TAG" dist/* --draft --verify-tag \
             --title "kiri $version" --notes-file notes.md "${flags[@]}"
           gh release edit "$TAG" --draft=false

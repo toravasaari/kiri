@@ -94,6 +94,8 @@ Run everything through `make` so local runs match CI:
   list the parts.
 - `make test-slow` runs only the slow tests, with and without the default
   features.
+- `make test-scripts` runs the tests of `scripts/` (every `scripts/test_*.py`);
+  run it after a change to `scripts/`. It is not part of `make check`.
 - `make test` runs the suite with cargo-nextest when it is installed, and
   with `cargo test` otherwise.
 - `make build` compiles everything `make check` needs without running

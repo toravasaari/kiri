@@ -7,6 +7,11 @@ kiri stays at 0.x until its command line settles.
 
 ## [Unreleased]
 
+### Added
+
+- An installer, `install.sh`, attached to each release: it checks the
+  archive and puts `kiri` in `~/.local/bin`.
+
 ## [0.4.0] - 2026-12-08
 
 This release focuses on terminal support:

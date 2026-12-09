@@ -57,6 +57,14 @@ module-map-check:
 roadmap-open:
 	@python3 scripts/roadmap.py
 
+# The tests of everything in scripts/: every scripts/test_*.py. Run it after a
+# change to scripts/. Not part of `make check`.
+.PHONY: test-scripts
+test-scripts:
+	@for t in scripts/test_*.py; do \
+		echo "== $$t"; python3 -I "$$t" || exit 1; \
+	done
+
 # The code nothing in kiri uses, by part: the library is built inside the
 # binary in a copy under target/dead-code/. It fails only when a build fails.
 # The script's own tests: `python3 scripts/test_dead_code.py`.
@@ -330,3 +338,11 @@ release-version:
 .PHONY: release-undo
 release-undo:
 	scripts/release.sh undo
+
+# The Homebrew formula of a release, on standard output: it goes into the tap
+# as kiri.rb. LOCAL=1 names the archives in target/dist by file:// addresses,
+# to try the formula before the release is published.
+.PHONY: brew-formula
+brew-formula:
+	@test -n "$(VERSION)" || { echo "usage: make brew-formula VERSION=x.y.z [LOCAL=1]"; exit 2; }
+	@scripts/release.sh formula v$(VERSION) $(if $(LOCAL),$(or $(CARGO_TARGET_DIR),target)/dist --local)
