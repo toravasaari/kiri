@@ -26,6 +26,14 @@ pub(super) fn reading() -> Reading {
     }
 }
 
+/// Inputs for reading mode on a terminal with `caps`.
+fn reading_on(caps: Capabilities) -> Inputs {
+    Inputs {
+        reading: Some(reading()),
+        ..Inputs::new(caps)
+    }
+}
+
 /// The terminal after `document` was shown with `caps`, in text first,
 /// with reading mode for `M` to turn on, when it gives `keys`.
 fn ran(document: &Document, caps: Capabilities, keys: &[&[u8]]) -> Fake {
@@ -307,10 +315,7 @@ fn w_switches_wide_blocks_between_wrapping_and_scrolling() {
         let long = "a".repeat(200);
         let document = crate::typeset::parse::parse(&format!("Text.\n\n```\n{long}\n```\n"));
         let mut terminal = Fake::new(80, 10, &[b"W", b"W"]);
-        let mut inputs = Inputs {
-            reading: Some(reading()),
-            ..Inputs::new(screen())
-        };
+        let mut inputs = reading_on(screen());
         run_document(
             &document,
             &mut inputs,
@@ -332,10 +337,7 @@ fn a_search_finds_a_laid_out_block_below_the_first_row_of_its_part() {
         let source = "First paragraph.\n\nSecond paragraph, far down.\n";
         let document = crate::typeset::parse::parse(source);
         let mut terminal = Fake::new(80, 10, &[b"/far down\r"]);
-        let mut inputs = Inputs {
-            reading: Some(reading()),
-            ..Inputs::new(screen())
-        };
+        let mut inputs = reading_on(screen());
         run_document(
             &document,
             &mut inputs,
@@ -713,10 +715,7 @@ fn tab_selects_a_link_without_hyperlinks_and_none_are_written() {
             hyperlinks: false,
             ..screen()
         };
-        let mut inputs = Inputs {
-            reading: Some(reading()),
-            ..Inputs::new(caps)
-        };
+        let mut inputs = reading_on(caps);
         run_document(
             &document,
             &mut inputs,
@@ -739,10 +738,7 @@ fn tab_selects_a_link_without_hyperlinks_and_none_are_written() {
 /// reading mode with `caps`, when it gives `keys`.
 fn written(document: &Document, caps: Capabilities, keys: &[&[u8]]) -> String {
     let mut terminal = Fake::new(80, 10, keys);
-    let mut inputs = Inputs {
-        reading: Some(reading()),
-        ..Inputs::new(caps)
-    };
+    let mut inputs = reading_on(caps);
     run_document(
         document,
         &mut inputs,
@@ -773,10 +769,7 @@ fn enter_without_a_selected_link_scrolls_down_a_line_and_copies_nothing() {
         "A [first](https://one.example/) link.\n\n{filler}"
     ));
     let mut terminal = Fake::new(80, 10, &[b"\r"]);
-    let mut inputs = Inputs {
-        reading: Some(reading()),
-        ..Inputs::new(screen())
-    };
+    let mut inputs = reading_on(screen());
     run_document(
         &document,
         &mut inputs,
@@ -807,10 +800,7 @@ fn enter_with_the_selected_link_off_the_screen_scrolls_and_copies_nothing() {
         // Tab selects the link, and three pages down it is off the screen.
         let keys: [&[u8]; 6] = [b"\t", b"\x06", b"\x06", b"\x06", b"\r", b""];
         let mut terminal = Fake::new(80, 10, &keys);
-        let mut inputs = Inputs {
-            reading: Some(reading()),
-            ..Inputs::new(screen())
-        };
+        let mut inputs = reading_on(screen());
         run_document(
             &document,
             &mut inputs,
@@ -839,10 +829,7 @@ fn the_status_line_tells_a_selected_link_s_address_only_while_it_is_on_the_scree
             b"\t", b"\x06", b"\x06", b"\x06", b"\x02", b"\x02", b"\x02", b"",
         ];
         let mut terminal = Fake::new(80, 10, &keys);
-        let mut inputs = Inputs {
-            reading: Some(reading()),
-            ..Inputs::new(screen())
-        };
+        let mut inputs = reading_on(screen());
         run_document(
             &document,
             &mut inputs,
@@ -935,10 +922,7 @@ fn the_status_line_cuts_a_long_link_in_the_middle() {
         let url = "https://example.org/a/very/long/path/that/goes/on/and/on/to/the/page.html";
         let document = crate::typeset::parse::parse(&format!("A [link]({url}) in a line.\n"));
         let mut terminal = Fake::new(60, 10, &[b"\t", b""]);
-        let mut inputs = Inputs {
-            reading: Some(reading()),
-            ..Inputs::new(screen())
-        };
+        let mut inputs = reading_on(screen());
         run_document(
             &document,
             &mut inputs,
@@ -958,10 +942,7 @@ fn b_paints_the_rows_around_the_page_too() {
     caps.colours = Depth::True;
     caps.background = Some(crate::typeset::color::Color::Rgb(16, 32, 48));
     let mut terminal = Fake::new(80, 10, &[b"B"]);
-    let mut inputs = Inputs {
-        reading: Some(reading()),
-        ..Inputs::new(caps)
-    };
+    let mut inputs = reading_on(caps);
     run_document(
         &numbers(3),
         &mut inputs,
@@ -1086,10 +1067,7 @@ fn enter_on_a_link_to_a_heading_deep_in_a_block_of_html_puts_its_row_on_top_in_r
         // element on (`drawn_rows`), not `line_of`.
         let document = crate::typeset::parse::parse(&source("#above"));
         let found = crate::typeset::targets::targets([&document]);
-        let inputs = Inputs {
-            reading: Some(reading()),
-            ..Inputs::new(screen())
-        };
+        let inputs = reading_on(screen());
         let laid = crate::typeset::driver::laid(
             crate::typeset::driver::Content::Document(&document),
             &inputs,
