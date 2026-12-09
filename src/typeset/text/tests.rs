@@ -706,41 +706,73 @@ fn the_text_from_a_term_to_its_definition_holds_neither_the_next_term_nor_its_de
     assert_eq!(text.text(&all), "one\ndef one\ntwo\ndef two");
 }
 
-/// One inline of the given kind, with the content that the texts below pin.
+/// One inline of the given kind, with the texts it gives: its text by
+/// `flatten`, by `Inline::plain_text` and by `anchor_text`, in that order.
 /// The match has no `_` arm: a new kind of `Inline` breaks this build, and
-/// the test with it, until the kind has its sample and its texts.
-fn sample_of(kind: &Inline) -> Inline {
+/// the test with it, until the kind has its sample and its texts in the
+/// same arm.
+fn sample_of(kind: &Inline) -> (Inline, &'static str, &'static str, &'static str) {
     let words = |text: &str| vec![Inline::Text(text.into())];
     match kind {
-        Inline::Text(_) => Inline::Text("text".into()),
-        Inline::Code(_) => Inline::Code("code".into()),
-        Inline::Emphasis(_) => Inline::Emphasis(words("emphasis")),
-        Inline::Strong(_) => Inline::Strong(words("strong")),
-        Inline::Strikethrough(_) => Inline::Strikethrough(words("struck")),
-        Inline::Kbd(_) => Inline::Kbd(words("Ctrl")),
-        Inline::Mark(_) => Inline::Mark(words("marked")),
-        Inline::Subscript(_) => Inline::Subscript(words("2")),
-        Inline::Superscript(_) => Inline::Superscript(words("2")),
-        Inline::Underline(_) => Inline::Underline(words("under")),
-        Inline::Link { .. } => Inline::Link {
-            url: "https://example.com".into(),
-            title: None,
-            content: words("link"),
-        },
-        Inline::Image(_) => Inline::Image(Image {
-            url: "a.png".into(),
-            alt: words("alt"),
-            width: None,
-            height: None,
-        }),
-        Inline::Formula { .. } => Inline::Formula {
-            source: "x^2".into(),
-            written: words("x2"),
-        },
-        Inline::SoftBreak => Inline::SoftBreak,
-        Inline::LineBreak => Inline::LineBreak,
-        Inline::Html(_) => Inline::Html("<b>".into()),
-        Inline::Anchor(_) => Inline::Anchor("note".into()),
+        Inline::Text(_) => (Inline::Text("text".into()), "text", "text", "text"),
+        Inline::Code(_) => (Inline::Code("code".into()), "code", "code", "code"),
+        Inline::Emphasis(_) => (
+            Inline::Emphasis(words("emphasis")),
+            "emphasis",
+            "emphasis",
+            "emphasis",
+        ),
+        Inline::Strong(_) => (
+            Inline::Strong(words("strong")),
+            "strong",
+            "strong",
+            "strong",
+        ),
+        Inline::Strikethrough(_) => (
+            Inline::Strikethrough(words("struck")),
+            "struck",
+            "struck",
+            "struck",
+        ),
+        Inline::Kbd(_) => (Inline::Kbd(words("Ctrl")), "Ctrl", "Ctrl", "Ctrl"),
+        Inline::Mark(_) => (Inline::Mark(words("marked")), "marked", "marked", "marked"),
+        Inline::Subscript(_) => (Inline::Subscript(words("2")), "2", "2", "2"),
+        Inline::Superscript(_) => (Inline::Superscript(words("2")), "2", "2", "2"),
+        Inline::Underline(_) => (Inline::Underline(words("under")), "under", "under", "under"),
+        Inline::Link { .. } => (
+            Inline::Link {
+                url: "https://example.com".into(),
+                title: None,
+                content: words("link"),
+            },
+            "link",
+            "link",
+            "link",
+        ),
+        Inline::Image(_) => (
+            Inline::Image(Image {
+                url: "a.png".into(),
+                alt: words("alt"),
+                width: None,
+                height: None,
+            }),
+            "alt",
+            "alt",
+            "alt",
+        ),
+        Inline::Formula { .. } => (
+            Inline::Formula {
+                source: "x^2".into(),
+                written: words("x2"),
+            },
+            "x^2",
+            "x2",
+            "x^2",
+        ),
+        Inline::SoftBreak => (Inline::SoftBreak, " ", " ", " "),
+        Inline::LineBreak => (Inline::LineBreak, "\n", " ", " "),
+        Inline::Html(_) => (Inline::Html("<b>".into()), "<b>", "<b>", ""),
+        Inline::Anchor(_) => (Inline::Anchor("note".into()), "", "", ""),
     }
 }
 
@@ -783,33 +815,7 @@ fn kinds() -> Vec<Inline> {
 fn each_inline_gives_the_texts_it_gives_now_and_inline_len_is_its_flattened_bytes() {
     let text = |s: &str| Inline::Text(s.into());
     // (the inline, its text by `flatten`, `plain_text`, `anchor_text`)
-    let mut cases: Vec<(Inline, &str, &str, &str)> = {
-        let samples: Vec<Inline> = kinds().iter().map(sample_of).collect();
-        assert_eq!(samples.len(), 17);
-        samples
-            .into_iter()
-            .zip([
-                ("text", "text", "text"),
-                ("code", "code", "code"),
-                ("emphasis", "emphasis", "emphasis"),
-                ("strong", "strong", "strong"),
-                ("struck", "struck", "struck"),
-                ("Ctrl", "Ctrl", "Ctrl"),
-                ("marked", "marked", "marked"),
-                ("2", "2", "2"),
-                ("2", "2", "2"),
-                ("under", "under", "under"),
-                ("link", "link", "link"),
-                ("alt", "alt", "alt"),
-                ("x^2", "x2", "x^2"),
-                (" ", " ", " "),
-                ("\n", " ", " "),
-                ("<b>", "<b>", ""),
-                ("", "", ""),
-            ])
-            .map(|(inline, (flat, plain, anchor))| (inline, flat, plain, anchor))
-            .collect()
-    };
+    let mut cases: Vec<(Inline, &str, &str, &str)> = kinds().iter().map(sample_of).collect();
     cases.extend([
         (
             Inline::Image(Image {
