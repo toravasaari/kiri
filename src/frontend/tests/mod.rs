@@ -28,7 +28,7 @@ mod wait;
 
 use std::time::Duration;
 
-use crate::frontend::sim::Sim;
+use crate::frontend::sim::{Ran, Sim};
 use crate::images::{ImageError, Source};
 use crate::session::settings::{InitialLoad, Paging};
 use crate::typeset::caps::Capabilities;
@@ -78,4 +78,15 @@ fn long() -> String {
 /// The text of `long.md` written anew: ten paragraphs of `Fresh`.
 fn fresh() -> String {
     (1..=10).map(|n| format!("Fresh {n}\n\n")).collect()
+}
+
+/// Asserts that `ran` ended without an error and that a frame showed `text`.
+#[track_caller]
+fn ended_showing(ran: &Ran, text: &str) {
+    assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
+    assert!(
+        ran.texts().iter().any(|shown| shown.contains(text)),
+        "{:?}",
+        ran.texts()
+    );
 }
