@@ -16,6 +16,20 @@ const BEHIND_TMUX: &str = "\x1b[1;1R\x1b[1;1R\x1b[1;1R\x1b_Gi=31;OK\x1b\\\
 const KITTY: &str = "\x1b[5;1R\x1b[5;3R\x1b[5;5R\x1b_Gi=31;OK\x1b\\\
                          \x1bP>|kitty(0.47.1)\x1b\\\x1b[?62;c";
 
+/// [`examine_on`] on `tty` with the defaults: no width, no colours, the
+/// default environment, passthrough detected, and no tmux.
+fn examine_with(tty: &File, mode: Mode) -> Detection {
+    examine_on(
+        tty,
+        mode,
+        None,
+        &Environment::default(),
+        Passthrough::Detect,
+        None,
+        NO_TMUX,
+    )
+}
+
 /// [`super::with_probe`] with no carrier.
 fn with_probe(caps: Capabilities, probe: &answers::Probe) -> Capabilities {
     super::with_probe(caps, probe, &Carrier::none())
@@ -652,18 +666,7 @@ fn a_terminal_without_placeholders_draws_no_images() {
 
 #[test]
 fn examining_a_window_without_pixels_asks_the_terminal_for_the_cell_size() {
-    let (seen, found) = with_kitty(size(80, 24, 0, 0), |tty| {
-        let env = Environment::default();
-        examine_on(
-            tty,
-            Mode::Auto,
-            None,
-            &env,
-            Passthrough::Detect,
-            None,
-            NO_TMUX,
-        )
-    });
+    let (seen, found) = with_kitty(size(80, 24, 0, 0), |tty| examine_with(tty, Mode::Auto));
     assert!(seen.contains("\x1b[16t"), "{seen:?}");
     assert_eq!(found.cell_size(), CellSize::Terminal(9, 19));
     assert_eq!(found.caps.cell_pixels, Some((9, 19)));
@@ -1591,18 +1594,7 @@ fn mode_sixel_draws_sixel_whether_or_not_the_terminal_lists_it() {
 fn mode_sixel_takes_the_limits_a_terminal_tells_that_does_not_list_sixel() {
     use crate::term::testing::with_unlisted_sixel_terminal;
     let limits = XTERM_407_LIMITS.replace("1000;1000", "640;480");
-    let (seen, found) = with_unlisted_sixel_terminal(&limits, |tty| {
-        let env = Environment::default();
-        examine_on(
-            tty,
-            Mode::Sixel,
-            None,
-            &env,
-            Passthrough::Detect,
-            None,
-            NO_TMUX,
-        )
-    });
+    let (seen, found) = with_unlisted_sixel_terminal(&limits, |tty| examine_with(tty, Mode::Sixel));
     assert!(seen.contains(probe::SIXEL_GEOMETRY), "{seen:?}");
     assert!(seen.contains(probe::SIXEL_REGISTERS), "{seen:?}");
     let Graphics::Sixel(sixel) = &found.caps.graphics else {
@@ -1614,18 +1606,7 @@ fn mode_sixel_takes_the_limits_a_terminal_tells_that_does_not_list_sixel() {
 #[test]
 fn mode_sixel_on_a_terminal_without_sixel_asks_and_takes_the_defaults() {
     use crate::term::testing::with_kitty_and_a_second_round;
-    let (seen, found) = with_kitty_and_a_second_round(|tty| {
-        let env = Environment::default();
-        examine_on(
-            tty,
-            Mode::Sixel,
-            None,
-            &env,
-            Passthrough::Detect,
-            None,
-            NO_TMUX,
-        )
-    });
+    let (seen, found) = with_kitty_and_a_second_round(|tty| examine_with(tty, Mode::Sixel));
     assert!(seen.contains(probe::SIXEL_GEOMETRY), "{seen:?}");
     assert!(seen.contains(probe::SIXEL_REGISTERS), "{seen:?}");
     let Graphics::Sixel(sixel) = &found.caps.graphics else {
@@ -1637,18 +1618,7 @@ fn mode_sixel_on_a_terminal_without_sixel_asks_and_takes_the_defaults() {
 #[test]
 fn mode_auto_on_a_terminal_without_sixel_does_not_ask_for_the_limits() {
     use crate::term::testing::with_kitty_and_a_second_round;
-    let (seen, _) = with_kitty_and_a_second_round(|tty| {
-        let env = Environment::default();
-        examine_on(
-            tty,
-            Mode::Auto,
-            None,
-            &env,
-            Passthrough::Detect,
-            None,
-            NO_TMUX,
-        )
-    });
+    let (seen, _) = with_kitty_and_a_second_round(|tty| examine_with(tty, Mode::Auto));
     assert!(!seen.contains(probe::SIXEL_GEOMETRY), "{seen:?}");
     assert!(!seen.contains(probe::SIXEL_REGISTERS), "{seen:?}");
 }
