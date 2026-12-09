@@ -133,6 +133,9 @@ pub(crate) struct Rules {
 pub(crate) enum FormulaAs {
     /// Its LaTeX source, as it is.
     Source,
+    /// What it reads as without math (`Inline::Formula::written`), walked by
+    /// the same rules.
+    Written,
 }
 
 /// The document's text: what search and positions (`flatten`, `inline_len`)
@@ -141,6 +144,21 @@ pub(crate) const DOCUMENT: Rules = Rules {
     html: true,
     formula: FormulaAs::Source,
     hard_break: '\n',
+};
+
+/// Alt text, measuring, a link's text (`plain`).
+pub(crate) const PLAIN: Rules = Rules {
+    html: true,
+    formula: FormulaAs::Written,
+    hard_break: ' ',
+};
+
+/// A heading's id, its contents entry and link target, as GitHub makes ids:
+/// no tags (see `anchors.rs`).
+pub(crate) const ANCHOR: Rules = Rules {
+    html: false,
+    formula: FormulaAs::Source,
+    hard_break: ' ',
 };
 
 /// Where a walk writes: a text, or only how long the text would be.
@@ -175,8 +193,8 @@ impl Sink for Length {
 /// Writes the text of `inlines` to `out` by the `rules`, and calls `visit`
 /// with each inline and the bytes of its text in `out`, after the inline is
 /// written, so that an inline inside another is visited before it. The one
-/// `match` over every kind of `Inline` has no `_` arm: a new kind breaks the
-/// build here, and nowhere else is it forgotten.
+/// `match` over every kind of `Inline` has no `_` arm, so a new kind breaks
+/// the build here.
 fn walk(
     inlines: &[Inline],
     rules: &Rules,
@@ -202,8 +220,9 @@ fn walk(
             | Inline::Underline(content)
             | Inline::Link { content, .. }
             | Inline::Image(Image { alt: content, .. }) => walk(content, rules, out, visit),
-            Inline::Formula { source, .. } => match rules.formula {
+            Inline::Formula { source, written } => match rules.formula {
                 FormulaAs::Source => out.push_str(source),
+                FormulaAs::Written => walk(written, rules, out, visit),
             },
             Inline::SoftBreak => out.push_str(" "),
             Inline::LineBreak => {
@@ -216,14 +235,14 @@ fn walk(
     }
 }
 
-/// Writes the text of `inlines` to `out` as [`DOCUMENT`] gives it, and calls
+/// Writes the text of `inlines` to `out` as `DOCUMENT` gives it, and calls
 /// `visit` with each inline and the bytes of its text in `out`, after the
 /// inline is written, so that an inline inside another is visited before it.
 ///
 /// Text, code and inline HTML are as they are; emphasis and the like, a
 /// link, give the text of what is in them; an image gives its alt text; a
 /// formula its LaTeX; a soft break a space, a hard break a line break.
-/// (`Inline::plain_text` is another thing: it gives a formula as written
+/// (`PLAIN` and `plain` are another thing: they give a formula as written
 /// without math, and a hard break as a space.)
 pub fn flatten(
     inlines: &[Inline],
@@ -245,6 +264,23 @@ pub fn inline_len(inline: &Inline) -> usize {
         &mut |_: &Inline, _: Range<usize>| {},
     );
     len.0
+}
+
+/// The text of `inlines` as `rules` give it, in a new string.
+pub(crate) fn text_by(inlines: &[Inline], rules: &Rules) -> String {
+    let mut out = String::new();
+    walk(
+        inlines,
+        rules,
+        &mut out,
+        &mut |_: &Inline, _: Range<usize>| {},
+    );
+    out
+}
+
+/// The inline's text without any styling, as alt text or for measuring.
+pub(crate) fn plain(inlines: &[Inline]) -> String {
+    text_by(inlines, &PLAIN)
 }
 
 /// Where a layout is in one text of a block as it lays out the inlines of
