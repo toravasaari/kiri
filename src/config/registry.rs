@@ -27,7 +27,8 @@ use super::environment::Environment;
 use super::file::Reader;
 use super::resolve::{resolve, theme_source, variable};
 use super::types::{
-    Env, File, FrontMatter, ImageMemory, Megabytes, Setting, ThemeSource, Zoom, file_value,
+    Env, File, FrontMatter, ImageMemory, Megabytes, Origin, Setting, ThemeSource, Value, Zoom,
+    file_value,
 };
 use crate::present::ledger::DEFAULT_IMAGE_MEMORY_MB;
 use crate::session::settings::{
@@ -96,6 +97,28 @@ pub struct Entry {
     pub help: Option<&'static str>,
     /// The environment variable.
     pub env: Env,
+}
+
+/// One row of the doctor's table: a setting, its value as the file writes
+/// it, the unit of the value's number and where the value comes from.
+#[derive(Debug, Clone)]
+pub struct Row {
+    pub entry: &'static Entry,
+    pub value: String,
+    pub unit: Option<&'static str>,
+    pub origin: Origin,
+}
+
+impl Row {
+    /// The row of `entry`, whose value and origin are `setting`'s.
+    fn of<T: Value>(entry: &'static Entry, setting: &Setting<T>) -> Self {
+        Self {
+            entry,
+            value: setting.value.shown(),
+            unit: T::UNIT,
+            origin: setting.origin,
+        }
+    }
 }
 
 /// Declares the settings, and generates what holds and resolves them.
@@ -333,6 +356,21 @@ macro_rules! settings {
         }
 
         impl Choices {
+            /// The rows of the doctor's table for the settings of the
+            /// file's top level and of its two tables, in the registry's
+            /// order.
+            pub fn rows(&self) -> Vec<Row> {
+                SETTINGS
+                    .iter()
+                    .filter_map(|entry| match entry.field {
+                        $(stringify!($tfield) => Some(Row::of(entry, &self.$tfield)),)*
+                        $(stringify!($dfield) => Some(Row::of(entry, &self.$dfield)),)*
+                        $(stringify!($mfield) => Some(Row::of(entry, &self.$mfield)),)*
+                        _ => None,
+                    })
+                    .collect()
+            }
+
             /// The settings these choices make with `theme`, the theme they
             /// chose, loaded.
             pub fn with_theme(&self, theme: Theme) -> Settings {

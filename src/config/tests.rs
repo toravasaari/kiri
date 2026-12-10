@@ -2911,3 +2911,93 @@ fn a_spelling_names_its_value_but_is_not_its_name() {
     assert_eq!(Depth::Gray.name(), "gray");
     assert!(!Depth::NAMES.contains(&"grey"));
 }
+
+/// Each of `values` is shown as text that `from_text` reads back as it.
+fn reads_back<T: Value + std::fmt::Debug>(values: &[T]) {
+    for value in values {
+        assert_eq!(T::from_text(&value.shown()).as_ref(), Some(value));
+    }
+}
+
+#[test]
+fn a_value_is_shown_as_from_text_reads_it_back() {
+    reads_back(Paging::ALL);
+    reads_back(SearchCase::ALL);
+    reads_back(Follow::ALL);
+    reads_back(FollowJump::ALL);
+    reads_back(Toc::ALL);
+    reads_back(InitialLoad::ALL);
+    reads_back(Depth::ALL);
+    reads_back(Passthrough::ALL);
+    reads_back(FrontMatter::ALL);
+    reads_back(Headings::ALL);
+    reads_back(TableRows::ALL);
+    reads_back(RenderErrors::ALL);
+    reads_back(crate::typeset::reading::page::Wide::ALL);
+    reads_back(HtmlLevel::ALL);
+    reads_back(HtmlTags::ALL);
+    reads_back(Mode::ALL);
+    reads_back(ImageMode::ALL);
+    reads_back(&[true, false]);
+    reads_back(&[0_u32, 3, u32::MAX]);
+    reads_back(&[1_u16, 80, u16::MAX]);
+    reads_back(&[Some(80_u16), Some(1)]);
+    reads_back(&[Megabytes(1), Megabytes(10), Megabytes(100)]);
+    reads_back(&[ImageMemory(16), ImageMemory(128), ImageMemory(4000)]);
+    reads_back(&[Zoom(50), Zoom(100), Zoom(105), Zoom(200)]);
+    reads_back(&[Duration::from_secs(20), Duration::from_millis(2500)]);
+    assert_eq!(None::<u16>.shown(), "terminal");
+}
+
+#[test]
+fn the_rows_of_the_default_choices_are_the_doctor_values() {
+    let choices = choose(
+        &Options::default(),
+        &Environment::default(),
+        &Config::default(),
+    );
+    let rows = choices.rows();
+    let shown: Vec<(&str, &str, Option<&str>)> = rows
+        .iter()
+        .map(|row| {
+            let key = row.entry.key.unwrap_or(row.entry.field);
+            (key, row.value.as_str(), row.unit)
+        })
+        .collect();
+    let expected = [
+        ("mode", "auto", None),
+        ("colors", "terminal", None),
+        ("width", "terminal", None),
+        ("max_image_size", "10", Some("MB")),
+        ("image_memory", "128", Some("MB")),
+        ("margins", "on", None),
+        ("images", "auto", None),
+        ("paging", "auto", None),
+        ("search_case", "smart", None),
+        ("background_offset", "on", None),
+        ("follow", "off", None),
+        ("follow_jump", "first", None),
+        ("toc", "auto", None),
+        ("toc_preview", "off", None),
+        ("initial_load", "wait", None),
+        ("passthrough", "detect", None),
+        ("front_matter", "table", None),
+        ("headings", "auto", None),
+        ("table_rows", "zebra", None),
+        ("render_errors", "both", None),
+        ("mouse", "on", None),
+        ("animation_plays", "3", None),
+        ("reading", "on", None),
+        ("wide", "wrap", None),
+        ("zoom", "1", Some("×")),
+        ("snap_to_rows", "off", None),
+        ("sticky_header", "off", None),
+        ("diagrams", "on", None),
+        ("diagrams.timeout", "20", Some("s")),
+        ("diagrams.background_panel", "on", None),
+        ("markdown.html", "github", None),
+        ("markdown.html_tags", "dim", None),
+    ];
+    assert_eq!(shown, expected);
+    assert!(rows.iter().all(|row| row.origin == Origin::Default));
+}
