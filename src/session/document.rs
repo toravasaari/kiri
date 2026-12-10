@@ -528,7 +528,7 @@ mod tests {
         let mut state = State::new(SearchCase::Smart);
         let document = state.document_mut();
         let settings = Diagnostic {
-            subject: Some("settings".to_owned()),
+            subject: Some(settings_change::SUBJECT.to_owned()),
             ..Diagnostic::new(Code::Config, "toc changed")
         };
         document.warn_again(settings.clone(), t0);
