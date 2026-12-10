@@ -198,7 +198,7 @@ impl Options<'_> {
 /// when given, is `content` laid out with `inputs` as they are now, used
 /// unless the window calls for another. `session` must have a source for
 /// each file of `content`, or one at least for a document.
-/// A search treats case as `options.case` says.
+/// A search treats case as `options.pager.case` says.
 /// The images the planner wants, and the loads the caller hands over in
 /// `loads`, load there; `q` stops them without waiting for their programs:
 /// the caller waits for them once the pager has left its screen.

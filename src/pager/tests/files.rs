@@ -893,13 +893,13 @@ fn the_bar_marks_the_heading_on_the_first_row_below_the_sticky_row() {
         let mut terminal = Fake::new(120, 12, &keys);
         let mut inputs = Inputs::new(Capabilities::kitty(120));
         inputs.headings = Headings::Plain;
-        let on = on();
+        let base = on();
         let options = Options {
             pager: PagerSettings {
                 sidebar: Visibility::Auto,
-                ..on.pager
+                ..base.pager
             },
-            ..on
+            ..base
         };
         let session = Session::new(shown.iter().map(|file| file.name.as_str()));
         let content = Content::Files(&shown);

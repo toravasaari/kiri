@@ -156,16 +156,19 @@ pub enum Checked {
 }
 
 /// What the reader's settings ask of the pager: the state engine's share of
-/// them, as one value that the state takes at the start.
+/// them, as one value. `State::apply` takes up four of them; the pager's
+/// driver sets `follow`, `animation` and `background_offset`.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PagerSettings {
     /// How a search treats case.
     pub case: SearchCase,
-    /// Whether the pager follows the document from the start.
+    /// Whether the pager follows the document from the start: reads it again
+    /// whenever it changes.
     pub follow: Follow,
     /// Which change following on auto moves the view to.
     pub jump: FollowJump,
-    /// Whether the contents bar shows.
+    /// Whether the contents bar shows: `Auto` at the start of a run, and what
+    /// the reader's setting asks for.
     pub sidebar: Visibility,
     /// Whether moving the selection in the contents bar moves the document.
     pub toc_preview: bool,
