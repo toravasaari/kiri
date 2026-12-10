@@ -2946,6 +2946,9 @@ fn a_value_is_shown_as_from_text_reads_it_back() {
     reads_back(&[ImageMemory(16), ImageMemory(128), ImageMemory(4000)]);
     reads_back(&[Zoom(50), Zoom(100), Zoom(105), Zoom(200)]);
     reads_back(&[Duration::from_secs(20), Duration::from_millis(2500)]);
+    assert_eq!(Zoom(105).shown(), "1.05");
+    assert_eq!(Zoom(50).shown(), "0.5");
+    assert_eq!(Duration::from_millis(2500).shown(), "2.5");
     assert_eq!(None::<u16>.shown(), "terminal");
 }
 
