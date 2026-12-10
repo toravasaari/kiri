@@ -3003,16 +3003,24 @@ fn the_rows_of_the_default_choices_are_the_doctor_values() {
 }
 
 #[test]
-fn the_pager_s_settings_are_built_from_the_settings() {
+fn the_pager_settings_are_built_from_the_settings() {
     use crate::session::settings::PagerSettings;
-    let config: Config = toml::from_str("sticky_header = true\nfollow_jump = \"last\"\n").unwrap();
+    let config: Config = toml::from_str(
+        "sticky_header = true\nfollow_jump = \"last\"\nfollow = \"auto\"\ntoc = \"off\"\n\
+         search_case = \"literal\"\ntoc_preview = true\nbackground_offset = false\n",
+    )
+    .unwrap();
     let choices = choose(&Options::default(), &Environment::default(), &config);
     let settings = choices.with_theme(Theme::default());
     let wanted = PagerSettings {
         sticky_header: true,
         jump: FollowJump::Last,
+        follow: Follow::Auto,
+        sidebar: crate::session::sidebar::Visibility::Closed,
+        toc_preview: true,
+        background_offset: false,
         animation: crate::session::animation::Pacing::new(3),
-        ..PagerSettings::new(SearchCase::Smart)
+        ..PagerSettings::new(SearchCase::Literal)
     };
     assert_eq!(settings.pager(), wanted);
 }

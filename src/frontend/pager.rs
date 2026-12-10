@@ -399,7 +399,6 @@ pub(super) fn page_files(
     // asked to follow.
     let options = crate::pager::Options {
         pager: PagerSettings {
-            // Several files and an image file have nothing to read again.
             follow: if reread {
                 settings.follow
             } else {

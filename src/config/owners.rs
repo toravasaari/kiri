@@ -1,7 +1,7 @@
 //! What each owner's settings are, built from the resolved settings.
 //!
-//! The pager's share is `Settings::pager`; the owner reads one value in place
-//! of the fields it needs from `Settings`.
+//! The pager's share is `Settings::pager`; it reads one value in place of the
+//! fields it needs from `Settings`.
 
 use super::registry::Settings;
 use crate::session::animation::Pacing;

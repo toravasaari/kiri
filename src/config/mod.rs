@@ -13,7 +13,8 @@
 //! `types.rs` (the setting types). The
 //! types the pager reads are in `src/session/settings.rs`.
 //!
-//! What a setting does does not belong here: no code that uses the value,
+//! What a setting does does not belong here: no code that uses the value
+//! (`owners.rs` only hands an owner its share),
 //! no I/O of its own (the file and the theme are read through a `Reader`
 //! that the platform gives, and the environment is a value), and no type
 //! that only one feature reads. `Passthrough` stays a setting type here,
