@@ -282,18 +282,18 @@ fn the_doctor_shows_the_theme_by_name_or_path() {
         let report = text(&out.stdout);
         report
             .lines()
-            .find(|line| line.starts_with("| Theme |"))
+            .find(|line| line.starts_with("| `theme` |"))
             .unwrap()
             .to_owned()
     };
     assert_eq!(
         row(&["--theme", "dark"]),
-        "| Theme | dark paper | `--theme` |"
+        "| `theme` | dark paper | `--theme` |"
     );
-    assert_eq!(row(&["--light"]), "| Theme | light paper | `--light` |");
+    assert_eq!(row(&["--light"]), "| `theme` | light paper | `--light` |");
     write(&dir.join("config/kiri/themes/mine.toml"), "");
     let row = row(&["--theme", "mine"]);
-    assert!(row.starts_with("| Theme | `mine` (`"), "{row}");
+    assert!(row.starts_with("| `theme` | `mine` (`"), "{row}");
     assert!(row.contains("themes/mine.toml`) | `--theme` |"), "{row}");
 }
 
@@ -736,7 +736,7 @@ fn doctor_row(dir: &Scratch, name: &str, args: &[&str], env: &[(&str, &str)]) ->
     }
     let out = command.output().unwrap();
     assert!(out.status.success(), "{}", text(&out.stderr));
-    let prefix = format!("| {name} |");
+    let prefix = format!("| `{name}` ");
     let report = text(&out.stdout);
     report
         .lines()
@@ -768,64 +768,64 @@ fn every_flag_of_a_general_setting_is_read() {
         "flags-doctor",
         &[
             (
-                "Width",
+                "width",
                 &["--width", "50"],
                 &[],
-                "| Width | 50 cells | `--width` |",
+                "| `width` (cells) | 50 | `--width` |",
             ),
             (
-                "Mode",
+                "mode",
                 &["--mode", "ansi"],
                 &[],
-                "| Mode | ansi | `--mode` |",
+                "| `mode` | ansi | `--mode` |",
             ),
             (
-                "Largest image",
+                "max_image_size",
                 &["--max-image-size", "20"],
                 &[],
-                "| Largest image | 20 MB | `--max-image-size` |",
+                "| `max_image_size` (MB) | 20 | `--max-image-size` |",
             ),
             (
-                "Image memory",
+                "image_memory",
                 &["--image-memory", "32"],
                 &[],
-                "| Image memory | 32 MB | `--image-memory` |",
+                "| `image_memory` (MB) | 32 | `--image-memory` |",
             ),
             (
-                "Margins",
+                "margins",
                 &["--no-margins"],
                 &[],
-                "| Margins | off | `--no-margins` |",
+                "| `margins` | off | `--no-margins` |",
             ),
             (
-                "Margins",
+                "margins",
                 &["--margins"],
                 &[("KIRI_MARGINS", "off")],
-                "| Margins | on | `--margins` |",
+                "| `margins` | on | `--margins` |",
             ),
             (
-                "Diagram time limit",
+                "diagrams.timeout",
                 &["--diagram-timeout", "4"],
                 &[],
-                "| Diagram time limit | 4 s | `--diagram-timeout` |",
+                "| `diagrams.timeout` (s) | 4 | `--diagram-timeout` |",
             ),
             (
-                "Diagram panels",
+                "diagrams.background_panel",
                 &["--diagram-panel", "off"],
                 &[],
-                "| Diagram panels | off | `--diagram-panel` |",
+                "| `diagrams.background_panel` | off | `--diagram-panel` |",
             ),
             (
-                "Theme",
+                "theme",
                 &["--light"],
                 &[],
-                "| Theme | light paper | `--light` |",
+                "| `theme` | light paper | `--light` |",
             ),
             (
-                "Diagrams",
+                "diagrams",
                 &["--diagrams", "off"],
                 &[],
-                "| Diagrams | off | `--diagrams` |",
+                "| `diagrams` | off | `--diagrams` |",
             ),
         ],
     );
@@ -839,52 +839,52 @@ fn every_variable_of_a_general_setting_is_read() {
         "variables-doctor",
         &[
             (
-                "Width",
+                "width",
                 &[],
                 &[("KIRI_WIDTH", "50")],
-                "| Width | 50 cells | `KIRI_WIDTH=50` |",
+                "| `width` (cells) | 50 | `KIRI_WIDTH=50` |",
             ),
             (
-                "Mode",
+                "mode",
                 &[],
                 &[("KIRI_MODE", "plain")],
-                "| Mode | plain | `KIRI_MODE=plain` |",
+                "| `mode` | plain | `KIRI_MODE=plain` |",
             ),
             (
-                "Largest image",
+                "max_image_size",
                 &[],
                 &[("KIRI_MAX_IMAGE_SIZE", "30")],
-                "| Largest image | 30 MB | `KIRI_MAX_IMAGE_SIZE=30` |",
+                "| `max_image_size` (MB) | 30 | `KIRI_MAX_IMAGE_SIZE=30` |",
             ),
             (
-                "Image memory",
+                "image_memory",
                 &[],
                 &[("KIRI_IMAGE_MEMORY", "64")],
-                "| Image memory | 64 MB | `KIRI_IMAGE_MEMORY=64` |",
+                "| `image_memory` (MB) | 64 | `KIRI_IMAGE_MEMORY=64` |",
             ),
             (
-                "Margins",
+                "margins",
                 &[],
                 &[("KIRI_MARGINS", "off")],
-                "| Margins | off | `KIRI_MARGINS=off` |",
+                "| `margins` | off | `KIRI_MARGINS=off` |",
             ),
             (
-                "Diagram time limit",
+                "diagrams.timeout",
                 &[],
                 &[("KIRI_DIAGRAM_TIMEOUT", "2.5")],
-                "| Diagram time limit | 2.5 s | `KIRI_DIAGRAM_TIMEOUT=2.5` |",
+                "| `diagrams.timeout` (s) | 2.5 | `KIRI_DIAGRAM_TIMEOUT=2.5` |",
             ),
             (
-                "Diagram panels",
+                "diagrams.background_panel",
                 &[],
                 &[("KIRI_DIAGRAM_BACKGROUND_PANEL", "0")],
-                "| Diagram panels | off | `KIRI_DIAGRAM_BACKGROUND_PANEL=0` |",
+                "| `diagrams.background_panel` | off | `KIRI_DIAGRAM_BACKGROUND_PANEL=0` |",
             ),
             (
-                "Theme",
+                "theme",
                 &[],
                 &[("KIRI_THEME", "dark")],
-                "| Theme | dark paper | `KIRI_THEME=dark` |",
+                "| `theme` | dark paper | `KIRI_THEME=dark` |",
             ),
         ],
     );
@@ -896,14 +896,23 @@ fn every_variable_of_a_general_setting_is_read() {
 fn the_defaults_in_the_help_and_the_docs_are_the_settings_defaults() {
     let dir = Scratch::new("help-defaults");
     let row = |name| doctor_row(&dir, name, &[], &[]);
-    assert_eq!(row("Mode"), "| Mode | auto | default |");
-    assert_eq!(row("Largest image"), "| Largest image | 10 MB | default |");
-    assert_eq!(row("Image memory"), "| Image memory | 128 MB | default |");
+    assert_eq!(row("mode"), "| `mode` | auto | default |");
     assert_eq!(
-        row("Diagram time limit"),
-        "| Diagram time limit | 20 s | default |"
+        row("max_image_size"),
+        "| `max_image_size` (MB) | 10 | default |"
     );
-    assert_eq!(row("Diagram panels"), "| Diagram panels | on | default |");
+    assert_eq!(
+        row("image_memory"),
+        "| `image_memory` (MB) | 128 | default |"
+    );
+    assert_eq!(
+        row("diagrams.timeout"),
+        "| `diagrams.timeout` (s) | 20 | default |"
+    );
+    assert_eq!(
+        row("diagrams.background_panel"),
+        "| `diagrams.background_panel` | on | default |"
+    );
     let help = text(&command(&dir).arg("--help").output().unwrap().stdout);
     let flat = help.split_whitespace().collect::<Vec<_>>().join(" ");
     assert!(
@@ -934,10 +943,10 @@ fn the_defaults_in_the_help_and_the_docs_are_the_settings_defaults() {
 #[test]
 fn a_width_of_0_is_the_terminals_width() {
     let dir = Scratch::new("width-0");
-    let row = "| Width | 80 cells |";
+    let row = "| `width` (cells) | 80 |";
     let rows = [
-        doctor_row(&dir, "Width", &["--width", "0"], &[]),
-        doctor_row(&dir, "Width", &[], &[("KIRI_WIDTH", "0")]),
+        doctor_row(&dir, "width", &["--width", "0"], &[]),
+        doctor_row(&dir, "width", &[], &[("KIRI_WIDTH", "0")]),
     ];
     assert!(
         rows[0].starts_with(row) && rows[0].ends_with("| `--width` |"),
@@ -948,6 +957,6 @@ fn a_width_of_0_is_the_terminals_width() {
         "{rows:?}"
     );
     write(&dir.join("config/kiri/config.toml"), "width = 0\n");
-    let file = doctor_row(&dir, "Width", &[], &[]);
+    let file = doctor_row(&dir, "width", &[], &[]);
     assert!(file.starts_with(row), "{file}");
 }

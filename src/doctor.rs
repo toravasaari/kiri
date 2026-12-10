@@ -390,61 +390,11 @@ fn graphics_text(caps: &Capabilities, protocols: &[&str]) -> &'static str {
     }
 }
 
-/// The row of the colour depth setting: the depth, or the terminal's own
-/// answers when it is unset.
-fn colours_row(facts: &Facts, home: &Home, out: &mut String) -> std::fmt::Result {
-    let colors = &facts.choices.colors;
-    let from = |origin| origin_text(origin, facts.env, home);
-    match colors.value {
-        Some(depth) => row(
-            out,
-            &["Colours setting", depth.name(), &from(colors.origin)],
-        ),
-        None => row(
-            out,
-            &["Colours setting", "terminal", &from(Origin::Default)],
-        ),
-    }
-}
-
-/// The rows of the settings of the images: the largest image file read, and
-/// the memory the pager keeps for images in the terminal.
-fn image_rows(facts: &Facts, home: &Home, out: &mut String) -> std::fmt::Result {
+/// The rows of the theme and of the heading sizes, which the table has
+/// always had after the mode.
+fn theme_rows(facts: &Facts, home: &Home, out: &mut String) -> std::fmt::Result {
     let choices = facts.choices;
     let from = |origin| origin_text(origin, facts.env, home);
-    let size = &choices.max_image_size;
-    let mb = format!("{} MB", size.value.0);
-    row(out, &["Largest image", &mb, &from(size.origin)])?;
-    let memory = &choices.image_memory;
-    let mb = format!("{} MB", memory.value.0);
-    row(out, &["Image memory", &mb, &from(memory.origin)])
-}
-
-/// The rows of the settings of the pager's mouse and contents bar.
-fn pager_rows(facts: &Facts, home: &Home, out: &mut String) -> std::fmt::Result {
-    let choices = facts.choices;
-    let from = |origin| origin_text(origin, facts.env, home);
-    let mouse = &choices.mouse;
-    row(out, &["Mouse", mouse.value.name(), &from(mouse.origin)])?;
-    let toc = &choices.toc;
-    row(out, &["Contents", toc.value.name(), &from(toc.origin)])?;
-    let preview = &choices.toc_preview;
-    let name = preview.value.name();
-    row(out, &["Contents preview", name, &from(preview.origin)])?;
-    let sticky = &choices.sticky_header;
-    row(
-        out,
-        &["Sticky header", sticky.value.name(), &from(sticky.origin)],
-    )
-}
-
-fn write_settings(facts: &Facts, home: &Home, out: &mut String) -> std::fmt::Result {
-    let choices = facts.choices;
-    let from = |origin| origin_text(origin, facts.env, home);
-    writeln!(out, "## Settings\n")?;
-    writeln!(out, "| Setting | Value | From |\n|---|---|---|")?;
-    let mode = &choices.mode;
-    row(out, &["Mode", mode.value.name(), &from(mode.origin)])?;
     let theme = match &choices.theme.value {
         ThemeSource::File(path) | ThemeSource::DefaultFile(path) => home.path(path),
         ThemeSource::Named { name, path } => format!("{} ({})", code(name), home.path(path)),
@@ -453,7 +403,7 @@ fn write_settings(facts: &Facts, home: &Home, out: &mut String) -> std::fmt::Res
         ThemeSource::Paper(Paper::Light) => "light paper".into(),
         ThemeSource::Paper(Paper::Dark) => "dark paper".into(),
     };
-    row(out, &["Theme", &theme, &from(choices.theme.origin)])?;
+    row(out, &["`theme`", &theme, &from(choices.theme.origin)])?;
     let sizes = heading_sizes(facts.theme);
     // A theme that does not load leaves the default sizes.
     let origin = match facts.theme_error {
@@ -461,84 +411,42 @@ fn write_settings(facts: &Facts, home: &Home, out: &mut String) -> std::fmt::Res
         None => choices.theme.origin,
     };
     row(out, &["Heading sizes", &sizes, &from(origin)])?;
-    let margins = &choices.margins;
-    row(
-        out,
-        &["Margins", margins.value.name(), &from(margins.origin)],
-    )?;
-    let images = &choices.images;
-    row(out, &["Images", images.value.name(), &from(images.origin)])?;
-    let paging = &choices.paging;
-    row(out, &["Paging", paging.value.name(), &from(paging.origin)])?;
-    let follow = &choices.follow;
-    row(out, &["Follow", follow.value.name(), &from(follow.origin)])?;
-    let jump = &choices.follow_jump;
-    row(out, &["Follow jump", jump.value.name(), &from(jump.origin)])?;
-    let first = &choices.initial_load;
-    row(
-        out,
-        &["Initial load", first.value.name(), &from(first.origin)],
-    )?;
-    let passthrough = &choices.passthrough;
-    let how = passthrough.value.name();
-    row(out, &["Passthrough", how, &from(passthrough.origin)])?;
-    let search_case = &choices.search_case;
-    let case = search_case.value.name();
-    row(out, &["Search case", case, &from(search_case.origin)])?;
-    let front_matter = &choices.front_matter;
-    let style = front_matter.value.name();
-    row(out, &["Front matter", style, &from(front_matter.origin)])?;
-    let headings = &choices.headings;
-    let how = headings.value.name();
-    row(out, &["Headings", how, &from(headings.origin)])?;
-    let rows = &choices.table_rows;
-    let name = rows.value.name();
-    row(out, &["Table rows", name, &from(rows.origin)])?;
-    let diagrams = &choices.diagrams;
-    let on = diagrams.value.name();
-    row(out, &["Diagrams", on, &from(diagrams.origin)])?;
-    let limit = &choices.diagram_timeout;
-    let seconds = format!("{} s", limit.value.as_secs_f64());
-    row(out, &["Diagram time limit", &seconds, &from(limit.origin)])?;
-    let panel = &choices.diagram_background_panel;
-    let on = panel.value.name();
-    row(out, &["Diagram panels", on, &from(panel.origin)])?;
-    let errors = &choices.render_errors;
-    let name = errors.value.name();
-    row(out, &["Render errors", name, &from(errors.origin)])?;
-    pager_rows(facts, home, out)?;
-    let reading = &choices.reading;
-    row(
-        out,
-        &["Reading", reading.value.name(), &from(reading.origin)],
-    )?;
-    let plays = &choices.animation_plays;
-    let value = plays.value.to_string();
-    row(out, &["Animation plays", &value, &from(plays.origin)])?;
-    let wide = &choices.wide;
-    row(out, &["Wide", wide.value.name(), &from(wide.origin)])?;
-    let zoom = &choices.zoom;
-    row(
-        out,
-        &["Zoom", &format!("{} %", zoom.value.0), &from(zoom.origin)],
-    )?;
-    let snap = &choices.snap_to_rows;
-    row(
-        out,
-        &["Snap to rows", snap.value.name(), &from(snap.origin)],
-    )?;
-    image_rows(facts, home, out)?;
-    colours_row(facts, home, out)?;
-    let given = choices.width.value.is_some() || choices.width.origin != Origin::Default;
-    let width = match (given, facts.detection.window) {
-        (true, _) => from(choices.width.origin),
-        (false, Some(_)) => "terminal".to_owned(),
-        (false, None) => from(Origin::Default),
-    };
-    // The layout's width, which `--width` may narrow; the Window row above
-    // has the window's columns.
-    let cells = format!("{} cells", facts.detection.caps.width);
-    row(out, &["Width", &cells, &width])?;
+    Ok(())
+}
+
+fn write_settings(facts: &Facts, home: &Home, out: &mut String) -> std::fmt::Result {
+    let choices = facts.choices;
+    let from = |origin| origin_text(origin, facts.env, home);
+    writeln!(out, "## Settings\n")?;
+    writeln!(out, "| Setting | Value | From |\n|---|---|---|")?;
+    for setting in choices.rows() {
+        let key = setting.entry.key.unwrap_or(setting.entry.field);
+        let (value, unit, origin_cell) = match setting.entry.field {
+            // The layout's width, which `--width` may narrow; the Window row
+            // has the window's columns. Unset, the terminal's columns show
+            // and the origin says so.
+            "width" => {
+                let cells = facts.detection.caps.width.to_string();
+                let given =
+                    choices.width.value.is_some() || choices.width.origin != Origin::Default;
+                let origin = match (given, facts.detection.window) {
+                    (true, _) => from(choices.width.origin),
+                    (false, Some(_)) => "terminal".to_owned(),
+                    (false, None) => from(Origin::Default),
+                };
+                (cells, Some("cells"), origin)
+            }
+            _ => (setting.value, setting.unit, from(setting.origin)),
+        };
+        let label = match unit {
+            Some(unit) => format!("{} ({unit})", code(key)),
+            None => code(key),
+        };
+        row(out, &[&label, &value, &origin_cell])?;
+        if setting.entry.field == "mode" {
+            theme_rows(facts, home, out)?;
+        }
+    }
     writeln!(out)
 }
 
@@ -1164,5 +1072,24 @@ mod tests {
             "{text}"
         );
         assert!(!text.contains("forced outside tmux"), "{text}");
+    }
+
+    #[test]
+    fn every_setting_of_the_file_and_the_theme_has_a_row() {
+        use crate::config::{SETTINGS, SPECIAL};
+        let text = sixel_in_tmux_report(true);
+        let keys = SETTINGS
+            .iter()
+            .filter(|entry| !SPECIAL.contains(&entry.field))
+            .map(|entry| entry.key.expect("a setting of the file has a key"))
+            .chain(["theme"]);
+        for key in keys {
+            // A label is the key in code, with the unit after it if any.
+            let start = format!("| `{key}` ");
+            assert!(
+                text.lines().any(|line| line.starts_with(&start)),
+                "no row for `{key}`:\n{text}"
+            );
+        }
     }
 }

@@ -248,7 +248,7 @@ these that is given decides it:
 
 Behind tmux, a terminal that tmux says has the `RGB` feature counts as
 `truecolor` too. `--doctor` gives the depth kiri uses under "Colours", and
-the setting under "Colours setting".
+the setting under `colors`.
 
 ## Width
 

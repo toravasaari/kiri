@@ -29,37 +29,40 @@ kiri [version]: terminal features and settings.
 
 | Setting | Value | From |
 |---|---|---|
-| Mode | auto | default |
-| Theme | built-in | default |
+| `mode` | auto | default |
+| `theme` | built-in | default |
 | Heading sizes | 2, 1.5, 1.25, 1, 1, 1 | default |
-| Margins | on | default |
-| Images | auto | default |
-| Paging | auto | default |
-| Follow | off | default |
-| Follow jump | first | default |
-| Initial load | wait | default |
-| Passthrough | detect | default |
-| Search case | smart | default |
-| Front matter | table | default |
-| Headings | auto | default |
-| Table rows | zebra | default |
-| Diagrams | on | default |
-| Diagram time limit | 20 s | default |
-| Diagram panels | on | default |
-| Render errors | both | default |
-| Mouse | on | default |
-| Contents | auto | default |
-| Contents preview | off | default |
-| Sticky header | off | default |
-| Reading | on | default |
-| Animation plays | 3 | default |
-| Wide | wrap | default |
-| Zoom | 100 % | default |
-| Snap to rows | off | default |
-| Largest image | 10 MB | default |
-| Image memory | 128 MB | default |
-| Colours setting | terminal | default |
-| Width | 120 cells | terminal |
+| `colors` | terminal | default |
+| `width` (cells) | 120 | terminal |
+| `max_image_size` (MB) | 10 | default |
+| `image_memory` (MB) | 128 | default |
+| `margins` | on | default |
+| `images` | auto | default |
+| `paging` | auto | default |
+| `search_case` | smart | default |
+| `background_offset` | on | default |
+| `follow` | off | default |
+| `follow_jump` | first | default |
+| `toc` | auto | default |
+| `toc_preview` | off | default |
+| `initial_load` | wait | default |
+| `passthrough` | detect | default |
+| `front_matter` | table | default |
+| `headings` | auto | default |
+| `table_rows` | zebra | default |
+| `render_errors` | both | default |
+| `mouse` | on | default |
+| `animation_plays` | 3 | default |
+| `reading` | on | default |
+| `wide` | wrap | default |
+| `zoom` (×) | 1 | default |
+| `snap_to_rows` | off | default |
+| `sticky_header` | off | default |
+| `diagrams` | on | default |
+| `diagrams.timeout` (s) | 20 | default |
+| `diagrams.background_panel` | on | default |
+| `markdown.html` | github | default |
+| `markdown.html_tags` | dim | default |
 
 ## Files
 
