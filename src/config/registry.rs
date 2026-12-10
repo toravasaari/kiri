@@ -93,8 +93,9 @@ pub struct Entry {
     pub env: Env,
 }
 
-/// One row of the doctor's table: a setting, its value as the file writes
-/// it, the unit of the value's number and where the value comes from.
+/// One row of the doctor's table: a setting, its value as the flag and the
+/// variable write it, the unit of the value's number and where the value
+/// comes from.
 #[derive(Debug, Clone)]
 pub struct Row {
     pub entry: &'static Entry,
