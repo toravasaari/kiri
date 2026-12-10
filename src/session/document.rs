@@ -21,6 +21,7 @@ use crate::session::layers::{self, Highlights};
 use crate::session::links::{self, Links, Placed};
 use crate::session::reveal::Seen;
 use crate::session::search::Search;
+use crate::session::settings_change;
 use crate::session::sources::ViewId;
 use crate::session::view::Anchor;
 use crate::typeset::color::Rgb;
@@ -237,11 +238,19 @@ impl DocumentState {
         }
     }
 
-    /// Takes `warnings`, about the document as read at `now`, for the
-    /// ones before; the number of them flashes when it differs.
+    /// Takes `warnings`, about the document as read at `now`, in place of
+    /// the ones before that are about the document. What is told of the
+    /// settings stays first, since a reload does not change it: it goes
+    /// when the settings are resolved again. The number of them flashes when
+    /// it differs.
     pub(crate) fn warn(&mut self, warnings: Vec<Diagnostic>, now: Instant) {
         let before = self.warnings.len() + self.notes.len();
-        self.warnings = warnings;
+        let mut kept: Vec<Diagnostic> = (self.warnings.iter())
+            .filter(|other| settings_change::is_told(other))
+            .cloned()
+            .collect();
+        kept.extend(warnings);
+        self.warnings = kept;
         self.warned(before, now);
     }
 
@@ -511,6 +520,22 @@ mod tests {
         );
         assert_eq!(document.counted, None);
         assert_eq!(document.noticed, Some(t1));
+    }
+
+    #[test]
+    fn a_reload_keeps_the_warning_of_the_settings_first() {
+        let (t0, t1) = (Instant::now(), Instant::now() + Duration::from_secs(5));
+        let mut state = State::new(SearchCase::Smart);
+        let document = state.document_mut();
+        let settings = Diagnostic {
+            subject: Some("settings".to_owned()),
+            ..Diagnostic::new(Code::Config, "toc changed")
+        };
+        document.warn_again(settings.clone(), t0);
+        // A reload gives the document its warnings again: the settings'
+        // message is still true, so it stays on top of them.
+        document.warn(vec![diagnostic("document")], t1);
+        assert_eq!(document.all_warnings(), [settings, diagnostic("document")]);
     }
 
     #[test]
