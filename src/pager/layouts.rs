@@ -35,7 +35,6 @@ use crate::session::follow::{Left, Turn};
 use crate::session::history::Ahead;
 use crate::session::panels::{self, Panel, help};
 use crate::session::settings;
-use crate::session::sidebar::Sidebar;
 use crate::session::sources::{Session, Source, SourceFile, ViewId};
 use crate::session::state::{Backgrounds, NOTHING_TO_FOLLOW, State, Told};
 use crate::session::view::View;
@@ -499,18 +498,11 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
         session.assert_fits(base, content);
         let Options {
             width,
-            case,
-            background_offset,
+            pager,
             files,
-            follow,
-            jump,
             warnings,
             reading,
             planner,
-            animation,
-            sidebar,
-            toc_preview,
-            sticky_header,
             image_memory,
             sending,
             settings,
@@ -520,22 +512,18 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
             session.reread(base).is_none() || files.is_some(),
             "a session with a file to read comes with a way to read it"
         );
-        let mut state = State::new(case);
-        state.sidebar = Sidebar::new(sidebar);
-        state.sidebar.preview = toc_preview;
-        state.sticky_header = sticky_header;
-        state.jump = jump;
-        animate::begin(&mut state, animation, &inputs.caps);
+        let mut state = State::with(&pager);
+        animate::begin(&mut state, pager.animation, &inputs.caps);
         let (theme, reported) = (inputs.theme.background, inputs.caps.background);
-        state.background = Backgrounds::new(theme, reported, background_offset);
+        state.background = Backgrounds::new(theme, reported, pager.background_offset);
         state.snap =
             (inputs.reading.as_ref().or(reading.as_ref())).is_some_and(|reading| reading.snap);
         state.zoom =
             (inputs.reading.as_ref().or(reading.as_ref())).map_or(DEFAULT_ZOOM, |r| r.zoom);
         state.document_mut().warn(warnings, terminal.now());
         if session.reread(base).is_some() {
-            state.follow.mode = follow;
-        } else if follow != settings::Follow::Off {
+            state.follow.mode = pager.follow;
+        } else if pager.follow != settings::Follow::Off {
             state.told = Some(Told::new(NOTHING_TO_FOLLOW));
         }
         let size = terminal.size();

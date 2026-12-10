@@ -230,7 +230,10 @@ fn following_polls_only_the_top_view_s_file() {
     let (base, mut inputs) = (numbers(30), narrow());
     let mut terminal = Fake::new(40, 8, &[]);
     let options = Options {
-        follow: settings::Follow::On,
+        pager: PagerSettings {
+            follow: settings::Follow::On,
+            ..PagerSettings::new(SearchCase::Smart)
+        },
         ..plain(&mut then)
     };
     visit(&base, &mut inputs, &mut terminal, options, |rig| {

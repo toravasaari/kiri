@@ -20,7 +20,10 @@ fn ran_reading(source: &str, keys: &[&[u8]]) -> Fake {
     });
     inputs.reading = Some(super::reading::reading());
     let options = Options {
-        sidebar: Visibility::Auto,
+        pager: PagerSettings {
+            sidebar: Visibility::Auto,
+            ..PagerSettings::new(SearchCase::Smart)
+        },
         ..Options::new(SearchCase::Smart)
     };
     run_document(&document, &mut inputs, options, &mut terminal);

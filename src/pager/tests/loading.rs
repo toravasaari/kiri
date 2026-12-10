@@ -207,8 +207,11 @@ pub(super) fn loading_for(
         }
     }));
     let options = Options {
+        pager: PagerSettings {
+            follow,
+            ..PagerSettings::new(SearchCase::Smart)
+        },
         files: Some(reload),
-        follow,
         ..Options::new(SearchCase::Smart)
     };
     run_coming(before, inputs, options, &coming, &mut terminal);

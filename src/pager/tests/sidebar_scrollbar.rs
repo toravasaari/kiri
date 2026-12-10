@@ -225,7 +225,10 @@ fn ran_plain(source: &str, keys: &[&[u8]]) -> Fake {
     let mut terminal = Fake::new(120, 12, keys);
     let mut inputs = Inputs::new(Capabilities::plain(120));
     let options = Options {
-        sidebar: Visibility::Auto,
+        pager: PagerSettings {
+            sidebar: Visibility::Auto,
+            ..PagerSettings::new(SearchCase::Smart)
+        },
         ..Options::new(SearchCase::Smart)
     };
     run_document(&document, &mut inputs, options, &mut terminal);

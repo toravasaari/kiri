@@ -129,9 +129,12 @@ fn the_bytes_the_beach_ball_sends_when_it_starts() {
             &document,
             &mut inputs,
             Options {
-                // As the program has it: the waiting mark shows for its least
-                // time even when the frames are ready.
-                animation: Pacing::new(3),
+                pager: PagerSettings {
+                    // As the program has it: the waiting mark shows for its
+                    // least time even when the frames are ready.
+                    animation: Pacing::new(3),
+                    ..PagerSettings::new(SearchCase::Smart)
+                },
                 ..Options::new(SearchCase::Smart)
             },
             &mut terminal,

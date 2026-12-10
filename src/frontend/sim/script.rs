@@ -18,9 +18,8 @@ use crate::images::{ImageError, Loads, Source, Stamps};
 use crate::load::jobs::Job;
 use crate::load::watch::SourceFiles;
 use crate::pager::{Options, run};
-use crate::present::adapter::Sending;
 use crate::session::plan::{self, Route};
-use crate::session::settings::{Follow, FollowJump, SearchCase};
+use crate::session::settings::{Follow, FollowJump, PagerSettings, SearchCase};
 use crate::session::sources::{Session, SourceFile};
 use crate::term::testing::Recorded;
 use crate::typeset::caps::Capabilities;
@@ -575,8 +574,6 @@ impl Sim {
             columns,
             rows,
             caps,
-            follow,
-            jump,
             shown,
             disk,
             mut script,
@@ -619,8 +616,11 @@ impl Sim {
         let terminal = SimTerminal::new(Rc::clone(&world), script);
         let options = Options {
             files: files.as_mut().map(|files| files as &mut dyn SourceFiles),
-            follow,
-            jump,
+            pager: PagerSettings {
+                follow: self.follow,
+                jump: self.jump,
+                ..PagerSettings::new(SearchCase::Smart)
+            },
             reading: reading.then(|| Reading {
                 pictures: Default::default(),
                 glyphs: Default::default(),
@@ -638,7 +638,6 @@ impl Sim {
                     .map(|key| Job::file(key))
                     .collect()
             })),
-            sending: Sending::default(),
             ..Options::new(SearchCase::Smart)
         };
         // A lone file gets its path from `read_from`. `came_from`, which

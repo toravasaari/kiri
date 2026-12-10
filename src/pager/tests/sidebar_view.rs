@@ -40,8 +40,11 @@ fn viewed_with(
     let base = with_rows("# Base\n\n[go](docs/other.md)\n\n## Base two", 20);
     let mut then = opens([view.clone()]);
     let options = Options {
+        pager: PagerSettings {
+            sidebar: Visibility::Auto,
+            ..PagerSettings::new(SearchCase::Smart)
+        },
         files: Some(&mut then),
-        sidebar: Visibility::Auto,
         ..Options::new(SearchCase::Smart)
     };
     let mut terminal = Fake::new(120, 12, keys);

@@ -32,7 +32,7 @@ use crate::session::prompt::Prompt;
 use crate::session::reveal::{Seen, Show, reveal};
 use crate::session::search::Search;
 use crate::session::settings;
-use crate::session::settings::{FollowJump, SearchCase};
+use crate::session::settings::{FollowJump, PagerSettings, SearchCase};
 use crate::session::sidebar::{self, BarKey, Chosen, Folds, Sidebar};
 use crate::session::sources::{Session, ViewId};
 use crate::session::step::{Effect, Run};
@@ -274,6 +274,24 @@ pub(super) enum Missing {
 }
 
 impl State {
+    /// Nothing done yet, with `settings` taken up.
+    pub(crate) fn with(settings: &PagerSettings) -> Self {
+        let mut state = Self::new(settings.case);
+        state.apply(settings);
+        state
+    }
+
+    /// Takes up what `settings` ask of the bar, the sticky header and the
+    /// follow jump. The search case stays as it is, and so does the rest of
+    /// the bar (its selection, the drag and the grip). It overwrites what
+    /// the reader toggled, such as the bar with `T`.
+    pub(crate) fn apply(&mut self, settings: &PagerSettings) {
+        self.sidebar.visibility = settings.sidebar;
+        self.sidebar.preview = settings.toc_preview;
+        self.sticky_header = settings.sticky_header;
+        self.jump = settings.jump;
+    }
+
     /// Nothing done yet, with searches that treat case as `case` says.
     pub(crate) fn new(case: SearchCase) -> Self {
         let pacing = (Pacing::quick(), false);
@@ -2004,5 +2022,29 @@ mod tests {
         let gone = state.back_to(ViewId::BASE);
         assert_eq!(gone, [views[0]]);
         assert_eq!(state.document().warnings[0].message, "base");
+    }
+
+    #[test]
+    fn apply_sets_the_bar_and_the_sticky_header_and_leaves_the_rest() {
+        use crate::session::sidebar::Visibility;
+        let settings = PagerSettings {
+            sidebar: Visibility::Open,
+            toc_preview: true,
+            sticky_header: true,
+            jump: FollowJump::Last,
+            ..PagerSettings::new(SearchCase::Literal)
+        };
+        let mut state = State::with(&settings);
+        assert_eq!(state.case, SearchCase::Literal);
+        assert_eq!(state.sidebar.visibility, Visibility::Open);
+        assert!(state.sidebar.preview && state.sticky_header);
+        assert_eq!(state.jump, FollowJump::Last);
+        // A later apply keeps the bar's selection and the case.
+        state.sidebar.selected = Some(2);
+        let other = PagerSettings::new(SearchCase::Smart);
+        state.apply(&other);
+        assert_eq!(state.sidebar.selected, Some(2));
+        assert_eq!(state.sidebar.visibility, Visibility::Auto);
+        assert_eq!(state.case, SearchCase::Literal);
     }
 }

@@ -126,9 +126,12 @@ fn text_after_reload(reload: Option<Document>, follow: settings::Follow) -> Stri
     let mut terminal = Fake::new(80, 10, &reads);
     let mut inputs = Inputs::new(screen());
     let options = Options {
+        pager: PagerSettings {
+            follow,
+            ..PagerSettings::new(SearchCase::Smart)
+        },
         reading: Some(reading()),
         files: Some(&mut then),
-        follow,
         ..Options::new(SearchCase::Smart)
     };
     run_document(&numbers(40), &mut inputs, options, &mut terminal);

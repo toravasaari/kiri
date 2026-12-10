@@ -41,9 +41,12 @@ fn followed(old: &Document, new: Document, keys: &[&[u8]]) -> Fake {
         old,
         &mut inputs,
         Options {
+            pager: PagerSettings {
+                follow: settings::Follow::Auto,
+                jump: FollowJump::First,
+                ..PagerSettings::new(SearchCase::Smart)
+            },
             files: Some(&mut then),
-            follow: settings::Follow::Auto,
-            jump: FollowJump::First,
             ..Options::new(SearchCase::Smart)
         },
         &mut terminal,

@@ -25,7 +25,7 @@ use crate::present::scene::Scene;
 use crate::session::animation::Pacing;
 use crate::session::loading::images_wanted;
 use crate::session::plan::{self, Load};
-use crate::session::settings::Paging;
+use crate::session::settings::{PagerSettings, Paging};
 use crate::session::sources::{Session, SettingsFile, SourceFile};
 use crate::term::WindowSize;
 use crate::typeset::caps::Capabilities;
@@ -399,12 +399,19 @@ pub(super) fn page_files(
     // nothing to follow, which the pager says only when the command line
     // asked to follow.
     let options = crate::pager::Options {
-        follow: match reread {
-            true => settings.follow,
-            false => context.follow,
+        pager: PagerSettings {
+            follow: match reread {
+                true => settings.follow,
+                false => context.follow,
+            },
+            jump: settings.follow_jump,
+            sidebar: settings.toc.visibility(),
+            toc_preview: settings.toc_preview,
+            sticky_header: settings.sticky_header,
+            animation: Pacing::new(settings.animation_plays),
+            background_offset: settings.background_offset,
+            ..PagerSettings::new(settings.search_case)
         },
-        jump: settings.follow_jump,
-        animation: Pacing::new(settings.animation_plays),
         image_memory: settings.image_memory.bytes(),
         sending: *sending,
         warnings: (warned_of.into_iter()).chain(reading_warning).collect(),
@@ -429,10 +436,6 @@ pub(super) fn page_files(
             });
             crate::images::jobs(&parts, &loading(context, settings, adjusted, caps))
         })),
-        background_offset: settings.background_offset,
-        sidebar: settings.toc.visibility(),
-        toc_preview: settings.toc_preview,
-        sticky_header: settings.sticky_header,
         settings: resolve.map(|resolve| {
             let platform = context.platform;
             let check = Box::new(move |kept: &[SettingsFile]| {
