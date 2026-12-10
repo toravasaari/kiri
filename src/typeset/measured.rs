@@ -494,6 +494,43 @@ fn a_layout_taken_back_into_a_measured_block_keeps_the_colours_of_the_whole_one(
     }
 }
 
+#[test]
+fn the_colouring_budget_is_counted_on_the_clock_it_is_given() {
+    // The clock moves on by a second each time it is read. A carry that
+    // gives a result reads it twice, so it costs a second, and 3 s allows
+    // three carries. A carry that gives no result reads it once, costs
+    // nothing, and is not counted here.
+    let document = code_block(Some("rust"), &rust(6000), true);
+    let content = Content::Document(&document);
+    let inputs = inputs();
+    let mut part = measured(&document);
+    let near = 0..40;
+    part.show(content, &inputs, near.clone());
+    let clock = std::cell::Cell::new(std::time::Instant::now());
+    let reads = std::cell::Cell::new(0_u32);
+    let now = || {
+        reads.set(reads.get() + 1);
+        let at = clock.get();
+        clock.set(at + std::time::Duration::from_secs(1));
+        at
+    };
+    let budget = std::time::Duration::from_secs(3);
+    let colouring = Colouring { budget, now: &now };
+    // A work call that changes no line while there is work left is a carry.
+    let mut carries = 0;
+    let mut pieces = 0;
+    while part.pending(near.clone(), budget) {
+        if !part.work(content, &inputs, near.clone(), colouring) {
+            carries += 1;
+        }
+        pieces += 1;
+        assert!(pieces < 10_000, "the work of a layout ends");
+    }
+    assert_eq!(carries, 3);
+    assert!(!part.pending(near, budget));
+    assert_eq!(reads.get(), 6);
+}
+
 #[cfg(test)]
 mod grown;
 #[cfg(test)]
