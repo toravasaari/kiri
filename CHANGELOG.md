@@ -12,6 +12,15 @@ kiri stays at 0.x until its command line settles.
 - An installer, `install.sh`, attached to each release: it checks the
   archive and puts `kiri` in `~/.local/bin`.
 
+### Changed
+
+- `kiri --doctor` lists every setting by its key in the configuration file.
+
+### Fixed
+
+- A message about a changed configuration file no longer goes away when a
+  followed file is reloaded.
+
 ## [0.4.0] - 2026-12-08
 
 This release focuses on terminal support:
