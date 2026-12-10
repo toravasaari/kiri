@@ -356,6 +356,7 @@ Settings from the command line, the environment and the configuration file, read
 |---|---|
 | [`environment.rs`](../src/config/environment.rs) | The process's environment: the variables kiri reads, from one table, and the directories that `HOME` and the XDG variables give. |
 | [`file.rs`](../src/config/file.rs) | The configuration file: where it is, what it may set, and reading it. |
+| [`owners.rs`](../src/config/owners.rs) | What each owner's settings are, built from the resolved settings. |
 | [`registry.rs`](../src/config/registry.rs) | The registry of settings, each declared once below with its configuration-file key, what a change needs and its medium. |
 | [`resolve.rs`](../src/config/resolve.rs) | Resolving: the setting that the flags, the environment, the file and the default choose between them. |
 | [`types.rs`](../src/config/types.rs) | The setting types: where a value comes from, the names its values have, and the types of the settings that are not the pager's. |

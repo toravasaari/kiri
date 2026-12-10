@@ -3001,3 +3001,18 @@ fn the_rows_of_the_default_choices_are_the_doctor_values() {
     assert_eq!(shown, expected);
     assert!(rows.iter().all(|row| row.origin == Origin::Default));
 }
+
+#[test]
+fn the_pager_s_settings_are_built_from_the_settings() {
+    use crate::session::settings::PagerSettings;
+    let config: Config = toml::from_str("sticky_header = true\nfollow_jump = \"last\"\n").unwrap();
+    let choices = choose(&Options::default(), &Environment::default(), &config);
+    let settings = choices.with_theme(Theme::default());
+    let wanted = PagerSettings {
+        sticky_header: true,
+        jump: FollowJump::Last,
+        animation: crate::session::animation::Pacing::new(3),
+        ..PagerSettings::new(SearchCase::Smart)
+    };
+    assert_eq!(settings.pager(), wanted);
+}

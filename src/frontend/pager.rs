@@ -22,7 +22,6 @@ use crate::load::watch::SourceFiles;
 use crate::pager::{SettingsCheck, Terminal};
 use crate::present::output::Page;
 use crate::present::scene::Scene;
-use crate::session::animation::Pacing;
 use crate::session::loading::images_wanted;
 use crate::session::plan::{self, Load};
 use crate::session::settings::{PagerSettings, Paging};
@@ -400,17 +399,13 @@ pub(super) fn page_files(
     // asked to follow.
     let options = crate::pager::Options {
         pager: PagerSettings {
-            follow: match reread {
-                true => settings.follow,
-                false => context.follow,
+            // Several files and an image file have nothing to read again.
+            follow: if reread {
+                settings.follow
+            } else {
+                context.follow
             },
-            jump: settings.follow_jump,
-            sidebar: settings.toc.visibility(),
-            toc_preview: settings.toc_preview,
-            sticky_header: settings.sticky_header,
-            animation: Pacing::new(settings.animation_plays),
-            background_offset: settings.background_offset,
-            ..PagerSettings::new(settings.search_case)
+            ..settings.pager()
         },
         image_memory: settings.image_memory.bytes(),
         sending: *sending,
