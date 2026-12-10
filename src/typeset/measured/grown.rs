@@ -4,7 +4,7 @@
 //! document made afresh is.
 
 use super::{code_block, inputs, rust, texts};
-use crate::typeset::driver::{self, Content, stretches_done};
+use crate::typeset::driver::{self, Colouring, Content, stretches_done};
 use crate::typeset::inputs::Inputs;
 use crate::typeset::laid::Laid;
 use crate::typeset::model::Document;
@@ -38,7 +38,13 @@ fn pager(tables: Tables) -> Inputs {
 /// on every line and the same texts where both have lines, the same answers
 /// of the map, and, laid out and coloured where a reader comes, the lines
 /// of the whole layout.
-fn assert_fresh(grown: &mut Laid, document: &Document, inputs: &Inputs, what: &str) {
+fn assert_fresh(
+    grown: &mut Laid,
+    document: &Document,
+    inputs: &Inputs,
+    budget: std::time::Duration,
+    what: &str,
+) {
     let content = Content::Document(document);
     let fresh = driver::laid_measured(content, 0, inputs);
     let lines = fresh.len();
@@ -95,7 +101,7 @@ fn assert_fresh(grown: &mut Laid, document: &Document, inputs: &Inputs, what: &s
     for top in tops {
         let near = top..(top + 40).min(lines);
         grown.show(content, inputs, near.clone());
-        worked_with(grown, content, inputs, near.clone());
+        worked_with(grown, content, inputs, near.clone(), budget);
         assert_eq!(
             grown.lines()[near.clone()],
             all.lines()[near.clone()],
@@ -109,10 +115,20 @@ fn assert_fresh(grown: &mut Laid, document: &Document, inputs: &Inputs, what: &s
 }
 
 /// [`worked`] with `inputs`.
-fn worked_with(part: &mut Laid, content: Content, inputs: &Inputs, near: std::ops::Range<usize>) {
+fn worked_with(
+    part: &mut Laid,
+    content: Content,
+    inputs: &Inputs,
+    near: std::ops::Range<usize>,
+    budget: std::time::Duration,
+) {
+    let colouring = Colouring {
+        budget,
+        now: &std::time::Instant::now,
+    };
     let mut pieces = 0;
-    while part.pending(near.clone()) {
-        part.work(content, inputs, near.clone());
+    while part.pending(near.clone(), budget) {
+        part.work(content, inputs, near.clone(), colouring);
         pieces += 1;
         assert!(pieces < 10_000, "the work of a layout ends");
     }
@@ -137,7 +153,13 @@ fn a_line_appended_to_a_log_of_100_000_lines_lays_out_its_last_stretch_alone() {
     let fresh = stretches_done();
     driver::laid_measured(Content::Document(&new), 0, &inputs);
     assert_eq!(stretches_done() - fresh, 782, "a fresh layout");
-    assert_fresh(&mut laid, &new, &inputs, "log");
+    assert_fresh(
+        &mut laid,
+        &new,
+        &inputs,
+        std::time::Duration::from_secs(5),
+        "log",
+    );
 }
 
 #[test]
@@ -151,7 +173,13 @@ fn ten_thousand_lines_appended_lay_out_the_stretches_from_the_old_last_on() {
     assert!(laid.grow(Content::Document(&new), &inputs));
     // From line 99 968: 10 032 lines, in 79 stretches.
     assert_eq!(stretches_done() - done, 79);
-    assert_fresh(&mut laid, &new, &inputs, "log");
+    assert_fresh(
+        &mut laid,
+        &new,
+        &inputs,
+        std::time::Duration::from_secs(5),
+        "log",
+    );
 }
 
 /// Grows a layout of the first of `steps`, cut from `whole` at each, into
@@ -161,6 +189,7 @@ fn grown_by_steps(
     steps: &[usize],
     document: impl Fn(&str) -> Document,
     inputs: &Inputs,
+    budget: std::time::Duration,
     what: &str,
 ) {
     let first = document(&whole[..steps[0]]);
@@ -175,7 +204,13 @@ fn grown_by_steps(
             laid.grow(Content::Document(&new), inputs),
             "{what} at {cut}"
         );
-        assert_fresh(&mut laid, &new, inputs, &format!("{what}, grown to {cut}"));
+        assert_fresh(
+            &mut laid,
+            &new,
+            inputs,
+            budget,
+            &format!("{what}, grown to {cut}"),
+        );
     }
 }
 
@@ -186,7 +221,6 @@ fn line_start(text: &str, line: usize) -> usize {
 
 #[test]
 fn a_file_of_code_grown_inside_a_comment_and_a_string_is_laid_out_as_afresh() {
-    driver::set_colour_budget(Some(std::time::Duration::MAX));
     let mut whole = rust(1800);
     // A string of several lines, cut inside below.
     let string = line_start(&whole, 1300);
@@ -207,6 +241,7 @@ fn a_file_of_code_grown_inside_a_comment_and_a_string_is_laid_out_as_afresh() {
             &steps,
             |code| code_block(language, code, true),
             &inputs,
+            std::time::Duration::MAX,
             what,
         );
     }
@@ -255,7 +290,14 @@ fn a_csv_grown_across_a_quote_and_by_wider_rows_is_laid_out_as_afresh() {
         line_start(&whole, 1450) + 3,
         whole.len(),
     ];
-    grown_by_steps(&whole, &steps, parse, &inputs, "csv");
+    grown_by_steps(
+        &whole,
+        &steps,
+        parse,
+        &inputs,
+        std::time::Duration::from_secs(5),
+        "csv",
+    );
 }
 
 #[test]
@@ -371,7 +413,6 @@ fn random_lines(dice: &mut Dice, count: usize, end: &str) -> String {
 
 #[test]
 fn a_file_grown_at_random_places_is_laid_out_as_afresh() {
-    driver::set_colour_budget(Some(std::time::Duration::MAX));
     let inputs = inputs();
     let mut dice = Dice(1234);
     let (mut cases, mut grown) = (0, 0);
@@ -401,7 +442,7 @@ fn a_file_grown_at_random_places_is_laid_out_as_afresh() {
                 continue;
             }
             grown += 1;
-            assert_fresh(&mut laid, &new, &inputs, &what);
+            assert_fresh(&mut laid, &new, &inputs, std::time::Duration::MAX, &what);
         }
     }
     assert!(grown >= 60, "{grown} growths went on");

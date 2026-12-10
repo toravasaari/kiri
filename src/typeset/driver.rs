@@ -181,11 +181,12 @@ impl Laid {
         content: Content,
         inputs: &Inputs,
         near: std::ops::Range<usize>,
+        colouring: Colouring,
     ) -> bool {
         let Some((lines, blocks, progress)) = self.stepping() else {
             return false;
         };
-        let changed = work(progress, content, inputs, blocks, lines, near);
+        let changed = work(progress, content, inputs, blocks, lines, near, colouring);
         if let Some(lines) = &changed {
             self.changed(lines.clone());
         }
@@ -194,9 +195,9 @@ impl Laid {
 
     /// Whether [`Laid::work`] has something left to do for a view among
     /// the lines `near`.
-    pub fn pending(&self, near: std::ops::Range<usize>) -> bool {
+    pub fn pending(&self, near: std::ops::Range<usize>, budget: std::time::Duration) -> bool {
         self.progress()
-            .is_some_and(|progress| pending(progress, near))
+            .is_some_and(|progress| pending(progress, near, budget))
     }
 
     /// Takes the whole layout of a document of one block into one of
@@ -555,15 +556,13 @@ impl Colours {
 const GUESS_LINES: usize = 1000;
 const GUESS_PERCENT: usize = 99;
 
-/// The time a layout spends taking the highlighting of a large block on
-/// from its top, in the background.
-const COLOUR_BUDGET: std::time::Duration = std::time::Duration::from_secs(5);
-
-#[cfg(test)]
-thread_local! {
-    /// The budget the tests set in the place of `COLOUR_BUDGET`.
-    static BUDGET: std::cell::Cell<Option<std::time::Duration>> =
-        const { std::cell::Cell::new(None) };
+/// What a layout is given to take the highlighting of a large block on
+/// from its top in the background: the time it may spend on that in all,
+/// and the clock that measures each piece of it.
+#[derive(Clone, Copy)]
+pub struct Colouring<'a> {
+    pub budget: std::time::Duration,
+    pub now: &'a dyn Fn() -> std::time::Instant,
 }
 
 #[cfg(test)]
@@ -584,22 +583,6 @@ pub(crate) fn stretches_done() -> usize {
 fn stretch_done() {
     #[cfg(test)]
     STRETCHES.with(|done| done.set(done.get() + 1));
-}
-
-/// Sets the time the layouts made on this thread spend taking highlighting
-/// on from the top; `None` for the time they have outside the tests.
-#[cfg(test)]
-pub(crate) fn set_colour_budget(budget: Option<std::time::Duration>) {
-    BUDGET.with(|kept| kept.set(budget));
-}
-
-/// The time a layout spends taking highlighting on from the top.
-fn colour_budget() -> std::time::Duration {
-    #[cfg(test)]
-    if let Some(budget) = BUDGET.with(std::cell::Cell::get) {
-        return budget;
-    }
-    COLOUR_BUDGET
 }
 
 /// What a layout in steps keeps between its steps besides its lines.
@@ -875,9 +858,9 @@ impl Parts<'_, '_> {
 
     /// The stretch whose highlighting is known and can be taken on to the
     /// stretch after it, whose is not, if the layout has time left for it.
-    fn to_carry(&self) -> Option<usize> {
+    fn to_carry(&self, budget: std::time::Duration) -> Option<usize> {
         let run = &self.progress.run;
-        if run.colours.spent >= colour_budget() {
+        if run.colours.spent >= budget {
             return None;
         }
         (run.colours.next..run.parts.len().saturating_sub(1)).find(|&index| {
@@ -891,12 +874,12 @@ impl Parts<'_, '_> {
 
     /// Takes the highlighting on over the stretch numbered `index`, to the
     /// stretch after it, and holds a guess against it on the way.
-    fn carry(&mut self, index: usize) {
+    fn carry(&mut self, index: usize, now: &dyn Fn() -> std::time::Instant) {
         let part = &self.progress.run.parts[index];
         let (Some(truth), rows) = (part.truth.clone(), part.lines.len()) else {
             return;
         };
-        let started = std::time::Instant::now();
+        let started = now();
         let carried = self.with_pen(index, &truth, |pen, piece| {
             let compared = Pen::carry(pen, piece, rows);
             (compared, Pen::save(pen))
@@ -906,7 +889,7 @@ impl Parts<'_, '_> {
         let Some(((lines, equal), after)) = carried else {
             return;
         };
-        run.colours.spent += started.elapsed();
+        run.colours.spent += now().duration_since(started);
         run.colours.lines += lines;
         run.colours.equal += equal;
         run.parts[index + 1].truth = Some(after);
@@ -990,6 +973,7 @@ pub(crate) fn work(
     blocks: &mut Blocks,
     lines: &mut [Line],
     near: std::ops::Range<usize>,
+    colouring: Colouring,
 ) -> Option<std::ops::Range<usize>> {
     let mut parts = Parts {
         progress,
@@ -1004,14 +988,18 @@ pub(crate) fn work(
         parts.lay(index, basis);
         return Some(parts.progress.run.parts[index].lines.clone());
     }
-    if let Some(index) = parts.to_carry() {
-        parts.carry(index);
+    if let Some(index) = parts.to_carry(colouring.budget) {
+        parts.carry(index, colouring.now);
     }
     None
 }
 
 /// Whether [`work`] has something left to do for a view among `near`.
-pub(crate) fn pending(progress: &Progress, near: std::ops::Range<usize>) -> bool {
+pub(crate) fn pending(
+    progress: &Progress,
+    near: std::ops::Range<usize>,
+    budget: std::time::Duration,
+) -> bool {
     let run = &progress.run;
     let ahead = near.start.saturating_sub(AHEAD)..near.end.saturating_add(AHEAD);
     let from = run
@@ -1026,7 +1014,7 @@ pub(crate) fn pending(progress: &Progress, near: std::ops::Range<usize>) -> bool
         (None, false) => Basis::Plain,
     };
     let mut to_colour = near.filter(|part| !part.laid || part.basis < best(part));
-    let carries = run.colours.spent < colour_budget()
+    let carries = run.colours.spent < budget
         && (run.parts[run.colours.next.min(run.parts.len())..].windows(2)).any(|pair| {
             pair[0].truth.is_some()
                 && !pair[0].last

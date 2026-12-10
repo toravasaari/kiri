@@ -3,7 +3,7 @@
 //! map finds the lines of a stretch that is only measured.
 
 use crate::typeset::caps::Capabilities;
-use crate::typeset::driver::{self, Content};
+use crate::typeset::driver::{self, Colouring, Content};
 use crate::typeset::inputs::Inputs;
 use crate::typeset::laid::Laid;
 use crate::typeset::model::{Block, Document};
@@ -106,12 +106,25 @@ fn a_measured_layout_has_as_many_lines_as_the_whole_one_and_most_hold_nothing() 
     }
 }
 
+/// The colouring a test gives a layout: `budget`, on the wall clock.
+fn colouring(budget: std::time::Duration) -> Colouring<'static> {
+    Colouring {
+        budget,
+        now: &std::time::Instant::now,
+    }
+}
+
 /// Does all the work the layout has for a view among `near`.
-fn worked(part: &mut Laid, content: Content, near: std::ops::Range<usize>) {
+fn worked(
+    part: &mut Laid,
+    content: Content,
+    near: std::ops::Range<usize>,
+    budget: std::time::Duration,
+) {
     let inputs = inputs();
     let mut pieces = 0;
-    while part.pending(near.clone()) {
-        part.work(content, &inputs, near.clone());
+    while part.pending(near.clone(), budget) {
+        part.work(content, &inputs, near.clone(), colouring(budget));
         pieces += 1;
         assert!(pieces < 10_000, "the work of a layout ends");
     }
@@ -141,7 +154,6 @@ fn coloured(lines: &[Line]) -> usize {
 fn a_reader_who_reads_on_meets_the_colours_of_the_whole_layout_and_no_line_moves() {
     // No time to take the highlighting on from the top: it comes with the
     // stretches that are laid out, each from the one before it.
-    driver::set_colour_budget(Some(std::time::Duration::ZERO));
     for (what, document) in documents() {
         let content = Content::Document(&document);
         let (mut part, all) = (measured(&document), whole(&document));
@@ -151,7 +163,7 @@ fn a_reader_who_reads_on_meets_the_colours_of_the_whole_layout_and_no_line_moves
         while top < lines {
             let near = top..top + 40;
             part.show(content, &inputs, near.clone());
-            worked(&mut part, content, near.clone());
+            worked(&mut part, content, near.clone(), std::time::Duration::ZERO);
             assert_eq!(part.len(), lines, "{what}");
             let near = near.start..near.end.min(lines);
             assert_eq!(
@@ -165,13 +177,12 @@ fn a_reader_who_reads_on_meets_the_colours_of_the_whole_layout_and_no_line_moves
         let end = lines - 40..lines;
         part.show(content, &inputs, end.clone());
         assert!(!part.show(content, &inputs, end.clone()), "{what}");
-        assert!(!part.pending(end), "{what}");
+        assert!(!part.pending(end, std::time::Duration::ZERO), "{what}");
     }
 }
 
 #[test]
 fn a_stretch_jumped_to_is_shown_without_colours_at_once_and_coloured_by_the_work() {
-    driver::set_colour_budget(Some(std::time::Duration::MAX));
     let document = code_block(Some("rust"), &rust(2700), true);
     let content = Content::Document(&document);
     let (mut part, all) = (measured(&document), whole(&document));
@@ -185,19 +196,18 @@ fn a_stretch_jumped_to_is_shown_without_colours_at_once_and_coloured_by_the_work
     );
     assert_eq!(coloured(&part.lines()[near.clone()]), 0);
     assert!(coloured(&all.lines()[near.clone()]) > 30);
-    assert!(part.pending(near.clone()));
+    assert!(part.pending(near.clone(), std::time::Duration::MAX));
     // With time enough the highlighting is taken on from the top, and the
     // stretch is as in the whole layout; so is the last one.
-    worked(&mut part, content, near.clone());
+    worked(&mut part, content, near.clone(), std::time::Duration::MAX);
     assert_eq!(part.lines()[near.clone()], all.lines()[near]);
     let end = all.len() - 40..all.len();
-    worked(&mut part, content, end.clone());
+    worked(&mut part, content, end.clone(), std::time::Duration::MAX);
     assert_eq!(part.lines()[end.clone()], all.lines()[end]);
 }
 
 #[test]
 fn without_time_for_the_highlighting_a_stretch_jumped_to_stays_without_colours() {
-    driver::set_colour_budget(Some(std::time::Duration::ZERO));
     let document = code_block(Some("rust"), &rust(6000), true);
     let content = Content::Document(&document);
     let (mut part, all) = (measured(&document), whole(&document));
@@ -205,7 +215,7 @@ fn without_time_for_the_highlighting_a_stretch_jumped_to_stays_without_colours()
     let far = all.len() - 900;
     let near = far..far + 40;
     part.show(content, &inputs(), near.clone());
-    worked(&mut part, content, near.clone());
+    worked(&mut part, content, near.clone(), std::time::Duration::ZERO);
     assert_eq!(
         texts(&part.lines()[near.clone()]),
         texts(&all.lines()[near.clone()])
@@ -219,13 +229,16 @@ fn without_time_for_the_highlighting_a_stretch_jumped_to_stays_without_colours()
 /// A layout of `code` that took the highlighting on from the top for a
 /// while, at least `GUESS_LINES` lines, and has no time left for it.
 fn sampled(document: &Document) -> Laid {
-    driver::set_colour_budget(Some(std::time::Duration::MAX));
     let content = Content::Document(document);
     let mut part = measured(document);
     for _ in 0..40 {
-        part.work(content, &inputs(), 0..40);
+        part.work(
+            content,
+            &inputs(),
+            0..40,
+            colouring(std::time::Duration::MAX),
+        );
     }
-    driver::set_colour_budget(Some(std::time::Duration::ZERO));
     part
 }
 
@@ -238,7 +251,7 @@ fn past_the_time_a_stretch_is_coloured_by_guess_when_guesses_do_well_in_the_file
     let near = far..far + 40;
     part.show(content, &inputs(), near.clone());
     assert_eq!(coloured(&part.lines()[near.clone()]), 0);
-    worked(&mut part, content, near.clone());
+    worked(&mut part, content, near.clone(), std::time::Duration::ZERO);
     // A guess: the colours of the whole layout on nearly every line.
     let same = (part.lines()[near.clone()].iter())
         .zip(&all.lines()[near.clone()])
@@ -258,7 +271,7 @@ fn past_the_time_a_stretch_stays_without_colours_when_guesses_do_badly_in_the_fi
     let far = all.len() - 900;
     let near = far..far + 40;
     part.show(content, &inputs(), near.clone());
-    worked(&mut part, content, near.clone());
+    worked(&mut part, content, near.clone(), std::time::Duration::ZERO);
     assert_eq!(
         texts(&part.lines()[near.clone()]),
         texts(&all.lines()[near.clone()])
@@ -425,7 +438,6 @@ fn a_line_that_ends_in_two_carriage_returns_is_measured_as_it_is_laid_out() {
 #[test]
 fn two_large_blocks_and_two_files_come_to_the_whole_layout_wherever_the_view_jumps() {
     use crate::typeset::model::File;
-    driver::set_colour_budget(Some(std::time::Duration::MAX));
     let code = rust(1500);
     let mut blocks = between(code_block(Some("rust"), &code, false)).blocks;
     blocks.extend(between(code_block(Some("rust"), &code, false)).blocks);
@@ -447,7 +459,7 @@ fn two_large_blocks_and_two_files_come_to_the_whole_layout_wherever_the_view_jum
         for top in [lines - 50, lines / 2 + 7, 100, lines * 3 / 4, lines / 4] {
             let near = top..(top + 40).min(lines);
             part.show(content, &inputs, near.clone());
-            worked(&mut part, content, near.clone());
+            worked(&mut part, content, near.clone(), std::time::Duration::MAX);
             assert_eq!(
                 part.lines()[near.clone()],
                 all.lines()[near.clone()],
@@ -462,23 +474,22 @@ fn two_large_blocks_and_two_files_come_to_the_whole_layout_wherever_the_view_jum
 
 #[test]
 fn a_layout_taken_back_into_a_measured_block_keeps_the_colours_of_the_whole_one() {
-    driver::set_colour_budget(Some(std::time::Duration::MAX));
     let document = code_block(Some("rust"), &rust(2700), true);
     let content = Content::Document(&document);
     let inputs = inputs();
     let all = whole(&document);
     let mut first = measured(&document);
-    worked(&mut first, content, 0..40);
+    worked(&mut first, content, 0..40, std::time::Duration::MAX);
     // Every fourth stretch starts inside a comment, where a stale state
     // would show.
     for at in first.measured().iter().map(|stretch| stretch.start) {
         let mut part = measured(&document);
-        worked(&mut part, content, 0..40);
+        worked(&mut part, content, 0..40, std::time::Duration::MAX);
         part.restart(content, at);
         part.extend(content, &inputs, usize::MAX);
         let near = at..at + 40;
         part.show(content, &inputs, near.clone());
-        worked(&mut part, content, near.clone());
+        worked(&mut part, content, near.clone(), std::time::Duration::MAX);
         assert_eq!(part.lines()[near.clone()], all.lines()[near], "at {at}");
     }
 }
