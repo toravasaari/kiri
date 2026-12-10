@@ -1,8 +1,8 @@
 //! The registry of settings, each declared once below with its
-//! configuration-file key, the module that reads it, what a change needs and
-//! its medium. The types that hold the settings, and the rule that resolves
-//! them, are generated from it, so that a new setting is a new entry and the
-//! code of its owner, and nothing else in this module.
+//! configuration-file key, what a change needs and its medium. The types
+//! that hold the settings, and the rule that resolves them, are generated
+//! from it, so that a new setting is a new entry and nothing else in this
+//! module.
 //!
 //! The generated types are `Config` (what the configuration file sets),
 //! `Options` (what the command line asks for), `Choices` (the choice and
@@ -78,12 +78,6 @@ pub struct Entry {
     /// The key in the configuration file, with the table it is in, such as
     /// `diagrams.timeout`; `None` when the file cannot set it.
     pub key: Option<&'static str>,
-    /// The module that reads the setting.
-    #[cfg_attr(
-        kiri_dead_code,
-        expect(dead_code, reason = "read by nothing yet; G5.4 decides its use")
-    )]
-    pub owner: &'static str,
     pub effect: SettingEffect,
     #[cfg(test)]
     pub medium: Medium,
@@ -128,26 +122,26 @@ macro_rules! settings {
         top {$(
             $(#[$tdoc:meta])*
             $tfield:ident: $ttype:ty = $tdefault:expr;
-            key $tkey:literal, owner $towner:literal, effect $teffect:ident,
+            key $tkey:literal, effect $teffect:ident,
             medium $tmedium:ident, scope $tscope:ident, flag $tflag:expr, help $thelp:expr, env $tenv:expr;
         )*}
         // The keys of the `[diagrams]` table.
         diagrams {$(
             $(#[$ddoc:meta])*
             $dfield:ident in $dkey:ident: $dtype:ty = $ddefault:expr;
-            key $dfull:literal, owner $downer:literal, effect $deffect:ident,
+            key $dfull:literal, effect $deffect:ident,
             medium $dmedium:ident, scope $dscope:ident, flag $dflag:expr, help $dhelp:expr, env $denv:expr;
         )*}
         // The keys of the `[markdown]` table.
         markdown {$(
             $(#[$mdoc:meta])*
             $mfield:ident in $mkey:ident: $mtype:ty = $mdefault:expr;
-            key $mfull:literal, owner $mowner:literal, effect $meffect:ident,
+            key $mfull:literal, effect $meffect:ident,
             medium $mmedium:ident, scope $mscope:ident, flag $mflag:expr, help $mhelp:expr, env $menv:expr;
         )*}
         // The settings that are resolved by hand.
         special {$(
-            $sfield:ident, key $skey:expr, owner $sowner:literal, effect $seffect:ident,
+            $sfield:ident, key $skey:expr, effect $seffect:ident,
             medium $smedium:ident, scope $sscope:ident, flag $sflag:expr, help $shelp:expr, env $senv:expr;
         )*}
     ) => {
@@ -162,7 +156,6 @@ macro_rules! settings {
             $(Entry {
                 field: stringify!($tfield),
                 key: Some($tkey),
-                owner: $towner,
                 effect: SettingEffect::$teffect,
                 #[cfg(test)]
                 medium: Medium::$tmedium,
@@ -175,7 +168,6 @@ macro_rules! settings {
             $(Entry {
                 field: stringify!($dfield),
                 key: Some($dfull),
-                owner: $downer,
                 effect: SettingEffect::$deffect,
                 #[cfg(test)]
                 medium: Medium::$dmedium,
@@ -188,7 +180,6 @@ macro_rules! settings {
             $(Entry {
                 field: stringify!($mfield),
                 key: Some($mfull),
-                owner: $mowner,
                 effect: SettingEffect::$meffect,
                 #[cfg(test)]
                 medium: Medium::$mmedium,
@@ -201,7 +192,6 @@ macro_rules! settings {
             $(Entry {
                 field: stringify!($sfield),
                 key: $skey,
-                owner: $sowner,
                 effect: SettingEffect::$seffect,
                 #[cfg(test)]
                 medium: Medium::$smedium,
@@ -488,30 +478,30 @@ settings! {
     top {
         /// Which terminal features to use.
         mode: Mode = Mode::Auto;
-        key "mode", owner "term", effect Display, medium Both, scope General,
+        key "mode", effect Display, medium Both, scope General,
         flag Some("--mode"), help Some("Which terminal features to use [default: auto]\n\n\
         Colours stay off when NO_COLOR is set."), env Env::is("KIRI_MODE");
 
         /// The colours the terminal shows, when not what it says.
         colors: Option<Depth> = None;
-        key "colors", owner "term", effect Display, medium Both, scope General,
+        key "colors", effect Display, medium Both, scope General,
         flag Some("--colors"), help Some("Colours the terminal shows: 16, 256, gray, mono or truecolor\n\n\
         Gray and mono are for pictures in block characters only. Unset, the terminal's own answers decide, as `colors` in the configuration file does."), env Env::is("KIRI_COLORS");
 
         /// The width in cells, when not the terminal's.
         width: Option<u16> = None;
-        key "width", owner "term", effect Layout, medium Cells, scope General,
+        key "width", effect Layout, medium Cells, scope General,
         flag Some("--width"), help Some("Width in cells; defaults to the terminal width"), env Env::is("KIRI_WIDTH");
 
         /// The largest image file to read, in megabytes.
         max_image_size: Megabytes = Megabytes(10);
-        key "max_image_size", owner "images", effect Images, medium Pixels, scope General,
+        key "max_image_size", effect Images, medium Pixels, scope General,
         flag Some("--max-image-size"), help Some("Largest image file to read, in megabytes [default: 10]\n\n\
         At most 100; larger images show their alt text."), env Env::is("KIRI_MAX_IMAGE_SIZE");
 
         /// The most image bytes the pager keeps in the terminal, in megabytes.
         image_memory: ImageMemory = ImageMemory(DEFAULT_IMAGE_MEMORY_MB);
-        key "image_memory", owner "present", effect Restart, medium Pixels, scope Pager,
+        key "image_memory", effect Restart, medium Pixels, scope Pager,
         flag Some("--image-memory"), help Some("Image memory the pager keeps in the terminal, in MB [default: 128]\n\n\
         From 16 to 4000, in whole megabytes of 1 000 000 bytes. Past it, the pager \
         lets go of the images far from the view before the terminal drops the \
@@ -521,19 +511,19 @@ settings! {
 
         /// Whether the theme keeps its margins.
         margins: bool = true;
-        key "margins", owner "typeset::theme", effect Layout, medium Cells, scope General,
+        key "margins", effect Layout, medium Cells, scope General,
         flag Some("--margins"), help Some("Keep the margins, whatever KIRI_MARGINS and the configuration say"), env Env::is("KIRI_MARGINS");
 
         /// Whether images are shown, or only their alt text.
         images: ImageMode = ImageMode::Auto;
-        key "images", owner "images", effect Images, medium Pixels, scope General,
+        key "images", effect Images, medium Pixels, scope General,
         flag Some("--images"), help Some("Show images, whatever KIRI_NO_IMAGES and the configuration say\n\n\
         Diagrams are shown too, unless they are off. Behind tmux with sixel and no \
         keys to read, the setting auto prints alt text; this flag keeps the pictures."), env Env::not("KIRI_NO_IMAGES");
 
         /// When the document is shown in the pager.
         paging: Paging = Paging::default();
-        key "paging", owner "session::plan", effect Restart, medium Cells, scope General,
+        key "paging", effect Restart, medium Cells, scope General,
         flag Some("--paging"), help Some("When to show the document in the pager\n\n\
         With auto, the pager opens when the output is a terminal and all the \
         files together, images and diagrams too, are longer than the window. \
@@ -541,19 +531,19 @@ settings! {
 
         /// How a search in the pager treats case.
         search_case: SearchCase = SearchCase::default();
-        key "search_case", owner "session::search", effect Paint, medium Cells, scope Pager,
+        key "search_case", effect Paint, medium Cells, scope Pager,
         flag None, help None, env Env::NONE;
 
         /// Whether `B` paints the terminal's background one shade off, which kitty
         /// paints instead of showing its own background through.
         background_offset: bool = true;
-        key "background_offset", owner "session::state", effect Layout, medium Both, scope Pager,
+        key "background_offset", effect Layout, medium Both, scope Pager,
         flag None, help None, env Env::NONE;
 
         /// Whether the pager follows a file, reading it again whenever it
         /// changes.
         follow: Follow = Follow::default();
-        key "follow", owner "pager", effect Paint, medium Cells, scope Pager,
+        key "follow", effect Paint, medium Cells, scope Pager,
         flag Some("--follow"), help Some("Follow a lone file in the pager\n\n\
         With on, kiri reads the file again whenever it changes, with the \
         view kept where it is; with auto it also moves the view to a change; \
@@ -562,14 +552,14 @@ settings! {
 
         /// Which change auto-follow moves the view to.
         follow_jump: FollowJump = FollowJump::default();
-        key "follow_jump", owner "session::changes", effect Paint, medium Cells, scope Pager,
+        key "follow_jump", effect Paint, medium Cells, scope Pager,
         flag Some("--follow-jump"), help Some("Which change auto-follow moves the view to\n\n\
         When a reload changed the document in more than one place: first, \
         last or most (the one that takes the most rows); first unless set."), env Env::is("KIRI_FOLLOW_JUMP");
 
         /// Whether the contents bar shows when the pager opens.
         toc: Toc = Toc::Auto;
-        key "toc", owner "session::sidebar", effect Restart, medium Cells, scope Pager,
+        key "toc", effect Restart, medium Cells, scope Pager,
         flag Some("--toc"), help Some("Whether the contents bar shows in the pager at the start\n\n\
         With auto, the bar shows when the document keeps 80 columns; with \
         on, when it keeps 40; with off, not until T or t opens it. Printing \
@@ -578,12 +568,12 @@ settings! {
         /// Whether moving the selection in the contents bar moves the
         /// document to the heading selected, with Esc going back.
         toc_preview: bool = false;
-        key "toc_preview", owner "session::sidebar", effect Restart, medium Cells, scope Pager,
+        key "toc_preview", effect Restart, medium Cells, scope Pager,
         flag None, help None, env Env::NONE;
 
         /// Whether the pager waits for the images before it opens.
         initial_load: InitialLoad = InitialLoad::default();
-        key "initial_load", owner "session::plan", effect Restart, medium Pixels, scope Pager,
+        key "initial_load", effect Restart, medium Pixels, scope Pager,
         flag Some("--initial-load"), help Some("Whether the pager waits for images before it shows the document\n\n\
         With wait, the document is shown once its images and diagrams have \
         loaded; with background, at once, with each image as it comes; wait \
@@ -593,7 +583,7 @@ settings! {
 
         /// Whether kitty's graphics are wrapped for tmux.
         passthrough: super::types::Passthrough = super::types::Passthrough::default();
-        key "passthrough", owner "term", effect Display, medium Pixels, scope General,
+        key "passthrough", effect Display, medium Pixels, scope General,
         flag Some("--passthrough"), help Some("Whether kitty's images pass through tmux\n\n\
         With detect, kiri wraps them for tmux when it runs inside tmux and \
         turns on the pane's allow-passthrough, as `kitten icat` does; with \
@@ -601,7 +591,7 @@ settings! {
 
         /// How front matter shows.
         front_matter: FrontMatter = FrontMatter::default();
-        key "front_matter", owner "render", effect Layout, medium Cells, scope General,
+        key "front_matter", effect Layout, medium Cells, scope General,
         flag Some("--front-matter"), help Some("How to show the front matter\n\n\
         Front matter is the metadata block at the start of a Markdown file. \
         The styles are table, code (a code block), hide, or off (read as \
@@ -609,7 +599,7 @@ settings! {
 
         /// How top-level headings show.
         headings: Headings = Headings::default();
-        key "headings", owner "render", effect Layout, medium Both, scope General,
+        key "headings", effect Layout, medium Both, scope General,
         flag Some("--headings"), help Some("How headings show\n\n\
         auto draws them large with text sizing, or as images where the \
         terminal has no text sizing; sized only with text sizing; images \
@@ -617,7 +607,7 @@ settings! {
 
         /// How the rows of a table are told apart.
         table_rows: TableRows = TableRows::default();
-        key "table_rows", owner "render", effect Layout, medium Cells, scope General,
+        key "table_rows", effect Layout, medium Cells, scope General,
         flag Some("--table-rows"), help Some("Table row style\n\n\
         The styles are zebra (every second row shaded where the terminal's \
         colours are known), lines, indent (the lines after the first of a \
@@ -626,27 +616,27 @@ settings! {
 
         /// Where kiri tells why a diagram could not be drawn.
         render_errors: RenderErrors = RenderErrors::default();
-        key "render_errors", owner "render", effect Images, medium Both, scope General,
+        key "render_errors", effect Images, medium Both, scope General,
         flag Some("--render-errors"), help Some("Where to tell why a diagram could not be drawn\n\n\
         The places are inline (in the document, below its code), stderr (a \
         warning) or both; both unless set."), env Env::is("KIRI_RENDER_ERRORS");
 
         /// Whether the pager takes the mouse, to scroll on the wheel.
         mouse: bool = true;
-        key "mouse", owner "term", effect Display, medium Cells, scope Pager,
+        key "mouse", effect Display, medium Cells, scope Pager,
         flag Some("--mouse"), help Some("Let the pager take the mouse\n\n\
         Whatever KIRI_MOUSE and the configuration say."), env Env::is("KIRI_MOUSE");
 
         /// How many times an animation plays at most, once the reader has
         /// started it; 0 is no limit.
         animation_plays: u32 = 3;
-        key "animation_plays", owner "session::animation", effect Paint, medium Pixels, scope Pager,
+        key "animation_plays", effect Paint, medium Pixels, scope Pager,
         flag None, help None, env Env::NONE;
 
         /// Whether reading mode is on: headings, paragraphs, lists and quotes
         /// are drawn as images, in the system's fonts.
         reading: bool = true;
-        key "reading", owner "typeset::reading", effect Layout, medium Pixels, scope General,
+        key "reading", effect Layout, medium Pixels, scope General,
         flag Some("--reading"), help Some("Experimental: the text in a proportional font, as a browser shows it\n\n\
         Headings, paragraphs, lists and quotes are drawn as images, so their \
         text cannot be selected or copied. It needs a terminal that draws \
@@ -657,7 +647,7 @@ settings! {
         /// What becomes of code blocks and tables wider than reading mode's
         /// area in the pager: wrapped to fit it, or scrolled sideways.
         wide: Wide = Wide::default();
-        key "wide", owner "typeset::reading", effect Layout, medium Pixels, scope General,
+        key "wide", effect Layout, medium Pixels, scope General,
         flag Some("--wide"), help Some("Experimental: wide code and tables wrap or scroll in reading mode\n\n\
         With wrap, a code block or table wider than reading mode's area \
         wraps to fit it; with scroll, it keeps its lines and words whole and \
@@ -668,7 +658,7 @@ settings! {
         /// How large reading mode shows its text and pictures, as a factor
         /// from 0.5 to 2.
         zoom: Zoom = Zoom(DEFAULT_ZOOM);
-        key "zoom", owner "typeset::reading", effect Layout, medium Pixels, scope General,
+        key "zoom", effect Layout, medium Pixels, scope General,
         flag Some("--zoom"), help Some("Size of text and pictures in reading mode [default: 1]\n\n\
         A factor from 0.5 to 2, such as 1.25. Reading mode's text and pictures grow or \
         shrink together, as a browser zooms a page; text mode follows the \
@@ -679,33 +669,33 @@ settings! {
         /// Experimental: whether reading mode starts headings on whole
         /// terminal rows, so that a jump to one lands on it exactly.
         snap_to_rows: bool = false;
-        key "snap_to_rows", owner "typeset::reading", effect Layout, medium Pixels, scope Pager,
+        key "snap_to_rows", effect Layout, medium Pixels, scope Pager,
         flag None, help None, env Env::is("KIRI_SNAP_TO_ROWS");
 
         /// With several files in the pager, whether the current file's name
         /// stays on the top row as the text scrolls.
         sticky_header: bool = false;
-        key "sticky_header", owner "session::view", effect Restart, medium Cells, scope Pager,
+        key "sticky_header", effect Restart, medium Cells, scope Pager,
         flag None, help None, env Env::is("KIRI_STICKY_HEADER");
     }
     diagrams {
         /// Whether diagrams in code blocks are drawn, or shown as code:
         /// `enabled` in the `[diagrams]` table, or `diagrams` on its own.
         diagrams in enabled: bool = true;
-        key "diagrams", owner "images::pipeline", effect Images, medium Pixels, scope General,
+        key "diagrams", effect Images, medium Pixels, scope General,
         flag Some("--diagrams"), help Some("Whether to draw diagrams and formulas\n\n\
         Diagrams in code blocks, such as Mermaid, and formulas: on (drawn as \
         images) or off (shown as code); on unless set."), env Env::is("KIRI_DIAGRAMS");
 
         /// How long an external command may take to draw one diagram.
         diagram_timeout in timeout: Duration = crate::diagrams::external::TIME_LIMIT;
-        key "diagrams.timeout", owner "diagrams::external", effect Images, medium Pixels,
+        key "diagrams.timeout", effect Images, medium Pixels,
         scope General, flag Some("--diagram-timeout"), help Some("How long a program may take to draw one diagram, in seconds"), env Env::is("KIRI_DIAGRAM_TIMEOUT");
 
         /// Whether a diagram in colours for the other page, light or dark,
         /// lies on a panel.
         diagram_background_panel in background_panel: bool = true;
-        key "diagrams.background_panel", owner "images::pipeline", effect Images,
+        key "diagrams.background_panel", effect Images,
         medium Pixels, scope General, flag Some("--diagram-panel"), help Some("Whether a diagram in the other page's colours lies on a panel\n\n\
         on or off; on unless set."), env Env::is("KIRI_DIAGRAM_BACKGROUND_PANEL");
     }
@@ -713,25 +703,23 @@ settings! {
         /// The level of HTML in Markdown that is read: what GitHub shows, or
         /// all that kiri reads, `<u>`, `<center>` and task boxes as well.
         markdown_html in html: HtmlLevel = HtmlLevel::Github;
-        key "markdown.html", owner "typeset::parse", effect Layout, medium Both, scope File,
+        key "markdown.html", effect Layout, medium Both, scope File,
         flag None, help None, env Env::NONE;
 
         /// What becomes of the tags of HTML that have no effect, such as
         /// unknown or broken ones: shown dim, or left out.
         markdown_html_tags in html_tags: HtmlTags = HtmlTags::Dim;
-        key "markdown.html_tags", owner "typeset::parse", effect Layout, medium Both, scope File,
+        key "markdown.html_tags", effect Layout, medium Both, scope File,
         flag None, help None, env Env::NONE;
     }
     special {
-        theme, key Some("theme"), owner "typeset::theme", effect Layout, medium Both,
+        theme, key Some("theme"), effect Layout, medium Both,
         scope General, flag Some("--theme"), help Some("Theme file, or a theme's name\n\n\
         A name, such as dark, is NAME.toml in the themes directory, or the \
         built-in light or dark paper. It overrides KIRI_THEME and the \
         configuration file."), env Env::is("KIRI_THEME");
-        diagram_commands, key Some("diagrams.<language>.command"), owner "diagrams::external",
-        effect Images, medium Pixels, scope General, flag None, help None, env Env::NONE;
-        diagram_no_search, key Some("diagrams.<language>.auto_detect"), owner "diagrams::find",
-        effect Images, medium Pixels, scope General, flag None, help None, env Env::NONE;
+        diagram_commands, key Some("diagrams.<language>.command"), effect Images, medium Pixels, scope General, flag None, help None, env Env::NONE;
+        diagram_no_search, key Some("diagrams.<language>.auto_detect"), effect Images, medium Pixels, scope General, flag None, help None, env Env::NONE;
     }
 }
 
