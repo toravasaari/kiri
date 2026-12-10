@@ -2477,6 +2477,13 @@ warnings in their place. A followed file that is written often takes the
 message away at once. Read in the code, not seen in a terminal. The
 message should stay until the settings are resolved again.
 
+#### B53 A view opened after a configuration change does not tell it
+
+What a changed configuration file tells is put on the documents open at
+that moment. A view opened later, such as a link followed, starts with
+the warnings of its own document only, so the message is not there
+while that view is on top. Read in the code, not seen in a terminal.
+
 ### Upstream bugs
 
 Bugs in projects kiri uses. kiri works around most of them until they
