@@ -389,6 +389,15 @@ impl Block {
         direct.chain(in_items)
     }
 
+    /// Whether a block is of the document. A message that a file could not
+    /// be shown, and a file shown alone, are not: they are kiri's own. A
+    /// `Note` is of the document, though kiri writes it too: it is a remark
+    /// on the document, such as the rows a capped table leaves out
+    /// (`parse/csv.rs:197`), and reading mode lays it out.
+    pub fn is_of_document(&self) -> bool {
+        !matches!(self, Self::Error(_) | Self::ImageFile(_))
+    }
+
     /// The text a block has of its own, and which kind of text it is: the
     /// one place that says it, so a new kind does not compile until it is
     /// decided here. The cells of a table and the leaves of front matter
@@ -1532,6 +1541,14 @@ mod tests {
             value.yaml(),
             "notes:\n  text: |\n    one\n    two\n  folded: one two\n"
         );
+    }
+
+    #[test]
+    fn only_a_message_and_a_lone_image_file_are_not_of_the_document() {
+        for block in one_of_each_kind() {
+            let of_document = !matches!(block, Block::Error(_) | Block::ImageFile(_));
+            assert_eq!(block.is_of_document(), of_document, "{}", block.kind());
+        }
     }
 
     /// One block of each of the 17 kinds: the ten that the test of

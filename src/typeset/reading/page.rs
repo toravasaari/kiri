@@ -668,29 +668,10 @@ pub(super) enum Shape {
     },
 }
 
-/// Whether reading mode lays `block` out: every block of a document is
-/// laid out, with what is inside it. What is left is no part of a
-/// document: a message of kiri's own about a file that could not be
-/// shown, and an image file shown on its own.
+/// Whether reading mode lays `block` out: a block of the document, with
+/// what is inside it. See [`Block::is_of_document`] for what is not.
 pub fn lays_out(block: &Block) -> bool {
-    match block {
-        Block::FrontMatter(_)
-        | Block::Heading { .. }
-        | Block::ThematicBreak
-        | Block::Table(_)
-        | Block::Paragraph(_)
-        | Block::CodeBlock { .. }
-        | Block::Html(_)
-        | Block::Term(_)
-        | Block::Note(_) => true,
-        Block::Details { .. }
-        | Block::BlockQuote(_)
-        | Block::Alert { .. }
-        | Block::Centered(_)
-        | Block::List(_)
-        | Block::DefinitionList(_) => block.children().all(|(_, child)| lays_out(child)),
-        Block::Error(_) | Block::ImageFile(_) => false,
-    }
+    block.is_of_document() && block.children().all(|(_, child)| lays_out(child))
 }
 
 /// `blocks`, which reading mode lays out, laid out in `fonts` as `look`
