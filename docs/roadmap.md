@@ -562,7 +562,7 @@ Left from 4.7.1:
 
 #### 4.8.2 Settings
 
-- The report names each setting's key in the configuration file, so it
+- (done) The report names each setting's key in the configuration file, so it
   also tells how to change the setting.
 - `--print-config` writes the settings in effect as a configuration file,
   a start for one's own.
@@ -1697,10 +1697,10 @@ apart from it, so that scrolling does not wait for them.
   on remote images moved out of the image URL code with no visible
   change. Done at the start of its first user, 4.3.3 or 4.12.8.
 
-#### G5.4 A setting in one entry
+#### G5.4 A setting in one entry (done)
 
 - G5.4.1 The doctor's table of settings written from the registry; the
-  registry's `owner`, which nothing reads, read or dropped.
+  registry's `owner`, which nothing read, dropped.
 - G5.4.2 Owners build their values from the settings: the pager's
   settings as one value that the state takes, instead of the frontend and
   the loop copying them field by field.
@@ -1734,7 +1734,7 @@ apart from it, so that scrolling does not wait for them.
   do no I/O, starting with `src/session/`.
 - G6.3.4 Each part exports its surface from its root and keeps its inside
   private, with a guard.
-- G6.3.5 No clock in the layout: the time budget for colouring large code
+- G6.3.5 (done) No clock in the layout: the time budget for colouring large code
   blocks comes in with the inputs.
 - G6.3.6 (done) Functions only tests call behind `cfg(test)`, and `make
   dead-code`, which lists dead code by building the library inside the
@@ -2467,15 +2467,6 @@ start sets options and hooks, and its end removes the hooks (three
 repaints), so the pictures of a kiri in a neighbour pane are erased until
 Ctrl+L or a scroll. Seen once, text gone from the first of two kiris; the
 cause is measured with the tmux commands alone, not in a real terminal.
-
-#### B52 A reload takes away what a changed configuration file told
-
-What a changed configuration file tells above the status line, the keys
-that wait for the next start or why the file does not read, is one of the
-top document's warnings, and a reload of the document puts its new
-warnings in their place. A followed file that is written often takes the
-message away at once. Read in the code, not seen in a terminal. The
-message should stay until the settings are resolved again.
 
 #### B53 A view opened after a configuration change does not tell it
 
