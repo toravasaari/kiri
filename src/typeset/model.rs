@@ -403,6 +403,31 @@ impl Block {
     }
 }
 
+/// What the texts of front matter are.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FrontMatterTexts<'a> {
+    /// None: the source is empty or only white space.
+    None,
+    /// Its keys and values, as the leaves of its grid.
+    Leaves(&'a [(String, Value)]),
+    /// Its source: another language, content that does not parse, or
+    /// content that is not a map.
+    Source,
+}
+
+/// What the texts of `front_matter` are, however it is shown: shown as code
+/// it shows the source in place of its leaves, but those are still what its
+/// texts are.
+pub fn front_matter_texts(front_matter: &FrontMatter) -> FrontMatterTexts<'_> {
+    if front_matter.source.trim().is_empty() {
+        return FrontMatterTexts::None;
+    }
+    match &front_matter.value {
+        Some(Ok(Value::Map(entries))) => FrontMatterTexts::Leaves(entries),
+        _ => FrontMatterTexts::Source,
+    }
+}
+
 #[cfg(test)]
 impl Block {
     /// What kind of block this is, in words, for the names of tests' failures.

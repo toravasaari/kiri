@@ -36,7 +36,8 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use crate::typeset::grid::{self, Cell, Grid, Leaves};
-use crate::typeset::model::{Block, Document, FrontMatter, Image, Inline, Value};
+use crate::typeset::model::{Block, Document, Image, Inline};
+pub use crate::typeset::model::{FrontMatterTexts, front_matter_texts};
 #[cfg(test)]
 use crate::typeset::position::{Pos, Within};
 use crate::typeset::source_rows::SourceRows;
@@ -367,31 +368,6 @@ pub fn number(block: &Block, part: Part) -> Option<usize> {
         | Block::ImageFile(_) => false,
     };
     has.then_some(0)
-}
-
-/// What the texts of front matter are.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum FrontMatterTexts<'a> {
-    /// None: the source is empty or only white space.
-    None,
-    /// Its keys and values, as the leaves of its grid.
-    Leaves(&'a [(String, Value)]),
-    /// Its source: another language, content that does not parse, or
-    /// content that is not a map.
-    Source,
-}
-
-/// What the texts of `front_matter` are, however it is shown: shown as code
-/// it shows the source in place of its leaves, but those are still what its
-/// texts are.
-pub fn front_matter_texts(front_matter: &FrontMatter) -> FrontMatterTexts<'_> {
-    if front_matter.source.trim().is_empty() {
-        return FrontMatterTexts::None;
-    }
-    match &front_matter.value {
-        Some(Ok(Value::Map(entries))) => FrontMatterTexts::Leaves(entries),
-        _ => FrontMatterTexts::Source,
-    }
 }
 
 /// The texts of `block`. `visit` is called with the number of the text, an
