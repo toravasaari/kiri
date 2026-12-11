@@ -598,10 +598,7 @@ fn a_terminal_that_moves_one_row_guards_a_picture_on_the_last_row_only() {
 fn behind_tmux_a_picture_row_is_not_guarded_as_its_tiles_go_by_passthrough() {
     let (images, placements) = pictures(2, 1, &[("s.png", [200, 0, 0])]);
     let caps = tmux_3_8();
-    let sending = Sending {
-        pads_sixel_to_bands: true,
-        ..Sending::default()
-    };
+    let sending = padding().1;
     let lines = with_picture_at(3, 4, &placements[0]);
     let frames = frames_with(sending, &images, &caps, &[(&lines, &[])]);
     // The frame's own reset after the update stays; no region is set.

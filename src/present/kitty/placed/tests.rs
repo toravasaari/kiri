@@ -126,6 +126,8 @@ fn it_holds_images_draws_pixels_over_blank_cells_and_does_not_scroll() {
 
 #[test]
 fn where_the_table_names_the_terminal_it_stores_a_limit_and_loses_its_images_on_resize() {
+    // The adapter apart from the table, on purpose: it reads what `Sending`
+    // says, whatever the rows are.
     let zellij = Sending {
         stops_storing_images: true,
         loses_images_on_resize: true,

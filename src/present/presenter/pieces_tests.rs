@@ -8,12 +8,12 @@ use std::rc::Rc;
 
 use super::*;
 use crate::frontend::sim::screen::Screen;
-use crate::present::adapter::Sending;
 use crate::present::chosen::Chosen;
 use crate::present::encoder::Encoder;
 use crate::present::kitty::graphics::PIECE_Z;
 use crate::present::kitty::placed::Placed;
 use crate::present::output::Page;
+use crate::present::profile::tests::zellij_placed;
 use crate::present::scene::Area;
 use crate::typeset::caps::{Capabilities, Playback};
 use crate::typeset::images::size::{Placement, Shows, Size};
@@ -259,15 +259,6 @@ fn check(
     Ok(())
 }
 
-/// The facts of zellij, which the table names.
-fn zellij() -> Sending {
-    Sending {
-        stops_storing_images: true,
-        loses_images_on_resize: true,
-        ..Sending::default()
-    }
-}
-
 /// What the pager writes for each of `frames` on the document of `items`,
 /// and then as it quits, the last of them: each checked on a screen as
 /// zellij keeps it, the first failure as the error. A frame that shows the
@@ -277,7 +268,10 @@ pub(super) fn run(items: &[Item], frames: &[Frame]) -> Result<Vec<String>, Strin
     let (images, placements) = pictures();
     let documents = placements.map(|placements| lines(items, &placements));
     let caps = caps();
-    let mut encoder = Encoder::with_adapter(zellij(), Chosen::Placed(Placed::new(zellij())));
+    let mut encoder = Encoder::with_adapter(
+        zellij_placed(),
+        Chosen::Placed(Placed::new(zellij_placed())),
+    );
     let mut presenter = Presenter::default();
     let mut screen = Screen::new();
     let mut ids = HashMap::new();

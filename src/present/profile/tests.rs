@@ -275,6 +275,13 @@ pub(crate) fn profiled(answers: &str) -> Capabilities {
     profiled_both(answers).0
 }
 
+/// The sending half the table gives zellij under kitty: the facts of the
+/// placed path (a store limit, a loss on a resize) that the adapters' tests
+/// of zellij take, so that they follow the rows.
+pub(crate) fn zellij_placed() -> Sending {
+    profiled_both(crate::term::testing::placeholders::ZELLIJ_IN_KITTY).1
+}
+
 /// [`profiled`] with both halves of the profile: the layout half and the
 /// sending half.
 pub(crate) fn profiled_both(answers: &str) -> (Capabilities, Sending) {

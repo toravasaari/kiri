@@ -6,6 +6,7 @@ use std::time::Duration;
 use super::*;
 use crate::present::adapter::{Adapter, Sending};
 use crate::present::chosen::Chosen;
+use crate::present::profile::tests::zellij_placed;
 use crate::session::document::Changed;
 use crate::session::edition::{Edition, Held};
 use crate::session::files::Files;
@@ -657,12 +658,7 @@ fn a_resize_loses_the_images_where_the_terminal_lets_go_of_them_then() {
     // zellij drops the images it stores on a resize: they are lost before
     // the layout that sends them again.
     let mut placed = run(now);
-    let zellij = Sending {
-        stops_storing_images: true,
-        loses_images_on_resize: true,
-        ..Sending::default()
-    };
-    placed.adapter = Chosen::Placed(Placed::new(zellij)).facts();
+    placed.adapter = Chosen::Placed(Placed::new(zellij_placed())).facts();
     let mut state = State::new(SearchCase::Smart);
     with_pager(30, 5, &mut state, placed, now, |pager| {
         step(pager, Msg::Shown(now));
