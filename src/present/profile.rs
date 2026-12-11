@@ -65,9 +65,9 @@ pub(crate) fn profile(
 ) -> (Capabilities, Sending) {
     let name = probe.and_then(|probe| probe.carrier.clone());
     let carrier = pane.map_or_else(Carrier::none, |pane| tmux_carrier(pane, name));
-    // The terminal's name for the facts of blocks: behind tmux the pane's
-    // client, whose own answer is tmux's; else the probe's, else the
-    // environment's.
+    // The terminal's name for the table's facts, those of blocks and those
+    // in `Sending`: behind tmux the pane's client, whose own answer is
+    // tmux's; else the probe's, else the environment's.
     let terminal = match pane {
         Some(pane) => pane.client.clone(),
         None => probe
