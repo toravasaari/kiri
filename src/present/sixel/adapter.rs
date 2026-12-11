@@ -27,7 +27,8 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use crate::present::adapter::{
-    Adapter, Drawing, Facts, FrameSignal, Identity, Inset, Kept, Model, Plan, Prepare, Row, Slices,
+    Adapter, Drawing, Facts, FrameSignal, Identity, Inset, Kept, Model, Plan, Prepare, Row,
+    Sending, Slices,
 };
 use crate::present::cache::Lru;
 use crate::present::cells::{Rgb, clip};
@@ -78,21 +79,22 @@ pub struct Sixel {
 }
 
 impl Sixel {
-    /// The adapter for a terminal with `limits`, which has kept nothing.
+    /// The adapter for a terminal with `limits` and the facts of `sending`,
+    /// which has kept nothing.
     /// With `keep_tiles` it writes the blank cells of a row and keeps its
     /// tiles for the writer to place; without, it writes the tiles over the
     /// cells.
-    pub fn new(limits: &SixelGraphics, keep_tiles: bool) -> Self {
-        Self::sized(limits, SLICES, keep_tiles)
+    pub fn new(limits: &SixelGraphics, keep_tiles: bool, sending: Sending) -> Self {
+        Self::sized(limits, SLICES, keep_tiles, sending)
     }
 
     /// [`Sixel::new`] with a slice cache of `budget` bytes.
-    fn sized(limits: &SixelGraphics, budget: usize, keep_tiles: bool) -> Self {
+    fn sized(limits: &SixelGraphics, budget: usize, keep_tiles: bool, sending: Sending) -> Self {
         Self {
             max_width: limits.max_width,
             registers: limits.registers,
-            erase_keeps_pictures: limits.erase_keeps_pictures,
-            pads_to_bands: limits.pads_to_bands,
+            erase_keeps_pictures: sending.erase_keeps_sixel,
+            pads_to_bands: sending.pads_sixel_to_bands,
             slices: Lru::new(budget),
             slices_budget: budget,
             prepared: Lru::new(PREPARED),

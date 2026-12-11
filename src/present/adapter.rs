@@ -328,10 +328,12 @@ pub enum Drawing {
     Pixels,
 }
 
-/// What only the encoder reads of a run's profile: the sending half, made
-/// with the layout half by `term::detect::profile` and given to the encoder
-/// once. Nothing in it is read by layout or by loads. What both sides read,
-/// such as who plays an animation, is in the layout half alone
+/// What only sending reads of a run's profile: the sending half, made with
+/// the layout half by `term::detect::profile` and given to the encoder
+/// once. Nothing in it is read by layout or by loads. It carries the
+/// terminal's facts that only sending needs, which the adapters read and,
+/// through their facts, the session. What both sides read, such as who
+/// plays an animation, is in the layout half alone
 /// ([`Capabilities::playback`](crate::typeset::caps::Capabilities::playback)),
 /// and the encoder reads it there.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -351,16 +353,24 @@ pub struct Sending {
     /// sent: the level the reader asked for with `KIRI_IMAGE_COMPRESSION`,
     /// or else the default, the same for every medium.
     pub effort: Effort,
+    /// Whether erasing cells leaves the pixels of a sixel under them, as
+    /// zellij does: the writer erases with spaces instead.
+    pub erase_keeps_sixel: bool,
+    /// Whether the terminal grows a sixel to whole bands of six pixels and
+    /// moves the cursor below that height, as zellij does.
+    pub pads_sixel_to_bands: bool,
 }
 
 impl Default for Sending {
-    /// A terminal that plays nothing, the same ids on every run and the
-    /// default effort.
+    /// A terminal that plays nothing, the same ids on every run, the
+    /// default effort, and none of the facts of a terminal the table names.
     fn default() -> Self {
         Self {
             image_run: None,
             print_start: 0,
             effort: Effort::DEFAULT,
+            erase_keeps_sixel: false,
+            pads_sixel_to_bands: false,
         }
     }
 }

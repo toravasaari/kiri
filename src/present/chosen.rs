@@ -8,7 +8,9 @@
 use std::io::{self, Write};
 use std::sync::Arc;
 
-use crate::present::adapter::{Adapter, Facts, Held, Identity, Kept, Plan, Prepare, Row, Slices};
+use crate::present::adapter::{
+    Adapter, Facts, Held, Identity, Kept, Plan, Prepare, Row, Sending, Slices,
+};
 use crate::present::blocks::adapter::Blocks;
 use crate::present::kitty::adapter::Kitty;
 use crate::present::kitty::placed::Placed;
@@ -48,13 +50,13 @@ impl Chosen {
     /// images are placed without placeholders, and kitty's on every other,
     /// also where no image is drawn, so that a terminal holds images unless
     /// it draws sixel.
-    pub fn for_terminal(caps: &Capabilities) -> Self {
+    pub fn for_terminal(caps: &Capabilities, sending: Sending) -> Self {
         match &caps.graphics {
             // Behind a carrier that wraps graphics the tiles are kept back
             // from the cells, for the presenter to place after the frame
             // ([`Adapter::take_kept`]).
             Graphics::Sixel(limits) if caps.draws_sixel() => {
-                Self::Sixel(Sixel::new(limits, caps.carrier.wraps_graphics))
+                Self::Sixel(Sixel::new(limits, caps.carrier.wraps_graphics, sending))
             }
             // Never behind a carrier that wraps graphics: the placements
             // would land at the terminal's cursor, not the pane's.

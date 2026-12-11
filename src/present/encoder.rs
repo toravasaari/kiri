@@ -193,7 +193,7 @@ impl Encoder {
     /// profile at run time, and it has no part of it that the encoder
     /// reads.
     pub fn with(sending: Sending, caps: &Capabilities) -> Self {
-        Self::with_adapter(sending, Chosen::for_terminal(caps))
+        Self::with_adapter(sending, Chosen::for_terminal(caps, sending))
     }
 
     /// [`Encoder::with`] for the adapter `adapter`, whose budget is what

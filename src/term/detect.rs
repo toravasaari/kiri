@@ -438,7 +438,7 @@ pub(crate) fn profile(
         && !caps.sixel_waits_for_cells()
         && caps.fits_blocks()
     {
-        caps = with_blocks(caps, terminal, &carrier);
+        caps = with_blocks(caps, terminal.clone(), &carrier);
     }
     // Nobody plays an animation where no image is drawn, whatever
     // `playback` said of the graphics above.
@@ -453,6 +453,8 @@ pub(crate) fn profile(
         // one image under the same number.
         print_start: tmux::run_id() as u32,
         effort: wanted.effort,
+        erase_keeps_sixel: facts::holds(Fact::EraseKeepsSixel, terminal.as_deref()),
+        pads_sixel_to_bands: facts::holds(Fact::PadsSixelToBands, terminal.as_deref()),
     };
     (caps, sending)
 }
@@ -474,7 +476,6 @@ fn forced_sixel(
     };
     if let Some(probe) = probe {
         sixel.terminal = terminal.clone();
-        name_facts(&mut sixel, terminal.as_deref());
         sixel.max_width = probe.sixel_max_width.unwrap_or(sixel.max_width);
         sixel.registers = probe.sixel_registers.unwrap_or(sixel.registers);
     }
@@ -510,15 +511,6 @@ fn scrolls(terminal: Option<&str>, graphics: &Graphics) -> bool {
         _ => Fact::ScrollsRight,
     };
     facts::holds(fact, terminal)
-}
-
-/// Sets the facts of `sixel` that the table (`typeset::facts`) holds of the
-/// terminal that tells its name and version as `terminal`: whether an erase
-/// keeps the pictures under the cells, and whether a picture is padded to
-/// bands of six pixels.
-fn name_facts(sixel: &mut SixelGraphics, terminal: Option<&str>) {
-    sixel.erase_keeps_pictures = facts::holds(Fact::EraseKeepsSixel, terminal);
-    sixel.pads_to_bands = facts::holds(Fact::PadsSixelToBands, terminal);
 }
 
 /// `caps` with what the environment tells without asking the terminal:
@@ -569,13 +561,11 @@ fn with_probe(mut caps: Capabilities, probe: &answers::Probe, carrier: &Carrier)
     caps.graphics = if probe.image_placeholders {
         kitty(most, Showing::Placeholders)
     } else if probe.sixel {
-        let mut sixel = SixelGraphics {
+        let sixel = SixelGraphics {
             terminal: probe.terminal.clone(),
             max_width: (probe.sixel_max_width).unwrap_or(SixelGraphics::DEFAULT_MAX_WIDTH),
             registers: (probe.sixel_registers).unwrap_or(SixelGraphics::DEFAULT_REGISTERS),
-            ..SixelGraphics::unknown(None)
         };
-        name_facts(&mut sixel, probe.terminal.as_deref());
         Graphics::Sixel(sixel)
     } else if probe.kitty_graphics && probe.placeholders_rejected && !carrier.wraps_graphics {
         // The terminal, as zellij, answers the graphics query and says it

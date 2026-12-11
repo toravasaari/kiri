@@ -15,6 +15,7 @@ use image::ImageFormat;
 use crate::config::{AUTO_DETECT, Choices, Environment, Named, Origin, Passthrough, ThemeSource};
 use crate::diagrams::find::{self, Choice, Search};
 use crate::diagrams::{BuiltIn, Command, LANGUAGES};
+use crate::present::adapter::Sending;
 use crate::present::chosen::Chosen;
 use crate::present::tmux::Pane;
 use crate::term::{CellSize, Detection, Mode};
@@ -285,7 +286,7 @@ fn adapter_text(caps: &Capabilities) -> &'static str {
     if !caps.draws_images() {
         return "none: images show their alt text";
     }
-    match Chosen::for_terminal(caps) {
+    match Chosen::for_terminal(caps, Sending::default()) {
         Chosen::Kitty(_) => "kitty's graphics protocol: the terminal holds each image",
         Chosen::Sixel(_) => "sixel: each row is written with its pixels, and nothing is held",
         Chosen::Placed(_) => {

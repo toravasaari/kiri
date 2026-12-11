@@ -1359,6 +1359,11 @@ const XTERM_WINDOW: WindowSize = WindowSize {
 /// Detection in `mode` of a terminal in a window of `window`, which
 /// gave `answers`, outside tmux.
 fn detected(mode: Mode, answers: &str, window: WindowSize) -> Capabilities {
+    detection_of(mode, answers, window).caps
+}
+
+/// [`detected`] with the whole detection, the sending half too.
+fn detection_of(mode: Mode, answers: &str, window: WindowSize) -> Detection {
     let ask = |_, _| Some(answers.as_bytes().to_vec());
     let env = Environment::default();
     let (passthrough, window) = (Passthrough::Detect, Some(window));
@@ -1373,7 +1378,6 @@ fn detected(mode: Mode, answers: &str, window: WindowSize) -> Capabilities {
         NO_TMUX,
         None,
     )
-    .caps
 }
 
 #[test]
@@ -1967,6 +1971,68 @@ fn profiled(answers: &str) -> Capabilities {
     profile(Capabilities::ansi(80), Some(&probe), None, &wanted).0
 }
 
+/// [`profiled`] with both halves of the profile: the layout half and the
+/// sending half.
+fn profiled_both(answers: &str) -> (Capabilities, Sending) {
+    let probe = answers::interpret(answers.as_bytes());
+    let wanted = Wanted {
+        passthrough: Passthrough::Detect,
+        forced: None,
+        colours: None,
+        effort: Effort::DEFAULT,
+        fallback: true,
+        named: None,
+    };
+    profile(Capabilities::ansi(80), Some(&probe), None, &wanted)
+}
+
+/// The facts of the adapter that the encoder takes for a profile's two
+/// halves.
+fn adapter_facts((caps, sending): (Capabilities, Sending)) -> crate::present::adapter::Facts {
+    crate::present::encoder::Encoder::with(sending, &caps).facts()
+}
+
+#[test]
+fn zellij_under_xterm_gets_a_sixel_adapter_that_erases_with_spaces_and_pads_to_bands() {
+    use crate::term::testing::placeholders::ZELLIJ_IN_XTERM;
+    let facts = adapter_facts(profiled_both(ZELLIJ_IN_XTERM));
+    assert!(facts.erase_keeps_pictures);
+    assert_eq!(facts.rows_moved_by_picture, 2);
+    // The same answers under xterm's name do neither.
+    let xterm = ZELLIJ_IN_XTERM.replace("Zellij(4601)", "XTerm(411)");
+    let facts = adapter_facts(profiled_both(&xterm));
+    assert!(!facts.erase_keeps_pictures);
+    assert_eq!(facts.rows_moved_by_picture, 1);
+}
+
+#[test]
+fn forced_sixel_behind_tmux_in_zellij_with_no_probe_answer_takes_zellij_s_facts() {
+    // `--mode sixel` in tmux, whose client is zellij, when the probe got no
+    // answer: the pane's client names the terminal all the same.
+    let wanted = Wanted {
+        passthrough: Passthrough::Detect,
+        forced: Some(ForcedGraphics::Sixel),
+        colours: None,
+        effort: Effort::DEFAULT,
+        fallback: false,
+        named: None,
+    };
+    let pane = Pane {
+        client: Some("Zellij(4601)".into()),
+        place: Some(crate::typeset::caps::PanePlace { row: 1, column: 1 }),
+        ..Pane::default()
+    };
+    let caps = Capabilities {
+        cell_pixels: Some((10, 20)),
+        ..Capabilities::ansi(80)
+    };
+    let both = profile(caps, None, Some(&pane), &wanted);
+    assert_eq!(both.0.graphics.name(), "sixel");
+    let facts = adapter_facts(both);
+    assert!(facts.erase_keeps_pictures);
+    assert_eq!(facts.rows_moved_by_picture, 2);
+}
+
 #[test]
 fn zellij_under_kitty_and_ghostty_gets_images_placed_with_no_scroll_and_frames_drawn_by_kiri() {
     use crate::term::testing::placeholders::{ZELLIJ_IN_GHOSTTY, ZELLIJ_IN_KITTY};
@@ -2029,18 +2095,12 @@ fn zellij_with_sixel_keeps_pictures_under_erased_cells() {
     use crate::term::testing::placeholders::ZELLIJ_IN_XTERM;
     // zellij under xterm: the device attributes list sixel, and the name
     // is zellij's, which keeps a sixel's pixels when cells are erased.
-    let Graphics::Sixel(sixel) = profiled(ZELLIJ_IN_XTERM).graphics else {
-        panic!("sixel graphics");
-    };
-    assert!(sixel.erase_keeps_pictures);
+    assert!(profiled_both(ZELLIJ_IN_XTERM).1.erase_keeps_sixel);
     // Spaces are written over the erased cells, so no scaled text is drawn.
     assert!(!profiled(ZELLIJ_IN_XTERM).text_sizing);
     // The same answers under another name, as xterm's, do not.
     let xterm = ZELLIJ_IN_XTERM.replace("Zellij(4601)", "XTerm(411)");
-    let Graphics::Sixel(sixel) = profiled(&xterm).graphics else {
-        panic!("sixel graphics");
-    };
-    assert!(!sixel.erase_keeps_pictures);
+    assert!(!profiled_both(&xterm).1.erase_keeps_sixel);
 }
 
 #[test]
@@ -2048,35 +2108,25 @@ fn forced_sixel_on_zellij_keeps_pictures_under_erased_cells() {
     use crate::term::testing::placeholders::ZELLIJ_IN_XTERM;
     // `--mode sixel` on the same answers gives the same sixel facts as
     // the probe does.
-    let caps = detected(Mode::Sixel, ZELLIJ_IN_XTERM, XTERM_WINDOW);
-    let Graphics::Sixel(sixel) = caps.graphics else {
-        panic!("sixel graphics");
-    };
-    assert!(sixel.erase_keeps_pictures);
+    let detection = detection_of(Mode::Sixel, ZELLIJ_IN_XTERM, XTERM_WINDOW);
+    assert_eq!(detection.caps.graphics.name(), "sixel");
+    assert!(detection.sending.erase_keeps_sixel);
 }
 
 #[test]
 fn zellij_with_sixel_pads_a_picture_to_bands() {
     use crate::term::testing::placeholders::ZELLIJ_IN_XTERM;
-    let Graphics::Sixel(sixel) = profiled(ZELLIJ_IN_XTERM).graphics else {
-        panic!("sixel graphics");
-    };
-    assert!(sixel.pads_to_bands);
+    assert!(profiled_both(ZELLIJ_IN_XTERM).1.pads_sixel_to_bands);
     let xterm = ZELLIJ_IN_XTERM.replace("Zellij(4601)", "XTerm(411)");
-    let Graphics::Sixel(sixel) = profiled(&xterm).graphics else {
-        panic!("sixel graphics");
-    };
-    assert!(!sixel.pads_to_bands);
+    assert!(!profiled_both(&xterm).1.pads_sixel_to_bands);
 }
 
 #[test]
 fn forced_sixel_in_zellij_pads_a_picture_to_bands_too() {
     use crate::term::testing::placeholders::ZELLIJ_IN_XTERM;
-    let Graphics::Sixel(sixel) = detected(Mode::Sixel, ZELLIJ_IN_XTERM, XTERM_WINDOW).graphics
-    else {
-        panic!("sixel graphics");
-    };
-    assert!(sixel.pads_to_bands);
+    let detection = detection_of(Mode::Sixel, ZELLIJ_IN_XTERM, XTERM_WINDOW);
+    assert_eq!(detection.caps.graphics.name(), "sixel");
+    assert!(detection.sending.pads_sixel_to_bands);
 }
 
 #[test]

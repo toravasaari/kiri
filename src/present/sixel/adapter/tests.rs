@@ -47,10 +47,9 @@ fn xterm() -> Sixel {
             terminal: Some("XTerm(407)".into()),
             max_width: 1000,
             registers: 256,
-            erase_keeps_pictures: false,
-            pads_to_bands: false,
         },
         false,
+        Sending::default(),
     )
 }
 
@@ -83,18 +82,29 @@ fn written(sixel: &mut Sixel, at: u16, background: Option<Rgb>, asked: &Cell<usi
 }
 
 #[test]
-fn sixel_reports_the_erase_fact_of_its_limits() {
-    let mut limits = SixelGraphics::unknown(Some("Zellij(4601)".into()));
-    limits.erase_keeps_pictures = true;
-    assert!(Sixel::new(&limits, false).facts().erase_keeps_pictures);
+fn sixel_reports_the_erase_fact_it_was_sent_with() {
+    let limits = SixelGraphics::unknown(Some("Zellij(4601)".into()));
+    let sending = Sending {
+        erase_keeps_sixel: true,
+        ..Sending::default()
+    };
+    assert!(
+        Sixel::new(&limits, false, sending)
+            .facts()
+            .erase_keeps_pictures
+    );
     assert!(!xterm().facts().erase_keeps_pictures);
 }
 
 #[test]
 fn a_sixel_that_the_terminal_pads_to_bands_moves_the_cursor_two_rows() {
-    let mut limits = SixelGraphics::unknown(Some("Zellij(4601)".into()));
-    limits.pads_to_bands = true;
-    assert_eq!(Sixel::new(&limits, false).facts().rows_moved_by_picture, 2);
+    let limits = SixelGraphics::unknown(Some("Zellij(4601)".into()));
+    let sending = Sending {
+        pads_sixel_to_bands: true,
+        ..Sending::default()
+    };
+    let sixel = Sixel::new(&limits, false, sending);
+    assert_eq!(sixel.facts().rows_moved_by_picture, 2);
     assert_eq!(xterm().facts().rows_moved_by_picture, 1);
 }
 
@@ -181,10 +191,9 @@ fn a_row_wider_than_the_terminal_takes_is_tiles_side_by_side() {
             terminal: None,
             max_width: 10,
             registers: 256,
-            erase_keeps_pictures: false,
-            pads_to_bands: false,
         },
         false,
+        Sending::default(),
     );
     let out = written(&mut narrow, 2, None, &Cell::new(0));
     let prepared = Prepared::new(&picture(), Options::new());
@@ -339,11 +348,10 @@ fn small(budget: usize) -> Sixel {
             terminal: None,
             max_width: 1000,
             registers: 256,
-            erase_keeps_pictures: false,
-            pads_to_bands: false,
         },
         budget,
         false,
+        Sending::default(),
     )
 }
 
@@ -723,10 +731,9 @@ fn keeping(keep: bool, max_width: u16) -> Sixel {
             terminal: None,
             max_width,
             registers: 256,
-            erase_keeps_pictures: false,
-            pads_to_bands: false,
         },
         keep,
+        Sending::default(),
     )
 }
 
