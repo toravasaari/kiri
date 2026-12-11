@@ -1554,7 +1554,7 @@ mod tests {
     /// One block of each of the 17 kinds: the ten that the test of
     /// `is_centred_in_wrapper` builds, then the rest. An alert is in it
     /// twice, with a title and without one.
-    pub(crate) fn one_of_each_kind() -> Vec<Block> {
+    fn one_of_each_kind() -> Vec<Block> {
         let list = List {
             start: None,
             tight: true,
