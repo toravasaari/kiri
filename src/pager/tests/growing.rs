@@ -70,7 +70,7 @@ fn grown_and_fresh(
 #[test]
 fn a_followed_log_text_and_csv_that_grow_show_what_they_show_opened_afresh() {
     // No budget is set: the fake clock stands still while a layout works,
-    // so the pager's 5 s is never spent: that equals an unlimited budget.
+    // so the pager's 5 s is never spent, which equals an unlimited budget.
     // The keys move the view to a place of their own: the end, the top, a
     // needle in the old part and one in the new.
     let cases = [
@@ -103,7 +103,7 @@ fn a_followed_log_text_and_csv_that_grow_show_what_they_show_opened_afresh() {
 #[test]
 fn a_followed_file_that_changed_before_its_end_is_laid_out_afresh() {
     // No budget is set: the fake clock stands still while a layout works,
-    // so the pager's 5 s is never spent: that equals an unlimited budget.
+    // so the pager's 5 s is never spent, which equals an unlimited budget.
     let before = log(0, 600);
     // The keys show the end, the top, and the place of the change.
     let changed = [

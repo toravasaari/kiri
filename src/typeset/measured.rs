@@ -498,8 +498,8 @@ fn a_layout_taken_back_into_a_measured_block_keeps_the_colours_of_the_whole_one(
 fn the_colouring_budget_is_counted_on_the_clock_it_is_given() {
     // The clock moves on by a second each time it is read. A carry that
     // gives a result reads it twice, so it costs a second, and 3 s allows
-    // three carries. A carry that gives no result reads it once, costs
-    // nothing, and is not counted here.
+    // three carries. A carry that gives no result would read it once and
+    // cost nothing; the six reads at the end show that none happened.
     let document = code_block(Some("rust"), &rust(6000), true);
     let content = Content::Document(&document);
     let inputs = inputs();
