@@ -49,7 +49,8 @@ impl Chosen {
     /// drawn, block characters where blocks are, the placed one where
     /// images are placed without placeholders, and kitty's on every other,
     /// also where no image is drawn, so that a terminal holds images unless
-    /// it draws sixel.
+    /// it draws sixel. The adapters that read the terminal's facts, sixel's
+    /// and the placed one, take them from `sending`.
     pub fn for_terminal(caps: &Capabilities, sending: Sending) -> Self {
         match &caps.graphics {
             // Behind a carrier that wraps graphics the tiles are kept back

@@ -54,7 +54,8 @@ struct SliceKey {
     background: Option<Rgb>,
 }
 
-/// Sixel, with the limits the terminal told.
+/// Sixel, with the limits the terminal told and the facts the table holds of
+/// it.
 #[derive(Debug)]
 pub struct Sixel {
     /// The widest sixel the terminal takes, in pixels.

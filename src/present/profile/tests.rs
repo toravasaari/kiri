@@ -252,17 +252,7 @@ fn behind_tmux_with_sixel_at_the_pane_s_place_the_terminal_does_not_scroll() {
 /// query's round, as detection builds them outside tmux: the profile, with
 /// the playback and the scroll it settles.
 pub(crate) fn profiled(answers: &str) -> Capabilities {
-    let probe = answers::interpret(answers.as_bytes());
-    let wanted = Wanted {
-        run: 0,
-        links_from_tmux: true,
-        forced: None,
-        colours: None,
-        effort: Effort::DEFAULT,
-        fallback: true,
-        named: None,
-    };
-    profile(Capabilities::ansi(80), Some(&probe), None, &wanted).0
+    profiled_both(answers).0
 }
 
 /// [`profiled`] with both halves of the profile: the layout half and the
@@ -411,20 +401,28 @@ fn zellij_with_sixel_keeps_pictures_under_erased_cells() {
     use crate::term::testing::placeholders::ZELLIJ_IN_XTERM;
     // zellij under xterm: the device attributes list sixel, and the name
     // is zellij's, which keeps a sixel's pixels when cells are erased.
-    assert!(profiled_both(ZELLIJ_IN_XTERM).1.erase_keeps_sixel);
+    let (caps, sending) = profiled_both(ZELLIJ_IN_XTERM);
+    assert_eq!(caps.graphics.name(), "sixel");
+    assert!(sending.erase_keeps_sixel);
     // Spaces are written over the erased cells, so no scaled text is drawn.
     assert!(!profiled(ZELLIJ_IN_XTERM).text_sizing);
     // The same answers under another name, as xterm's, do not.
     let xterm = ZELLIJ_IN_XTERM.replace("Zellij(4601)", "XTerm(411)");
-    assert!(!profiled_both(&xterm).1.erase_keeps_sixel);
+    let (caps, sending) = profiled_both(&xterm);
+    assert_eq!(caps.graphics.name(), "sixel");
+    assert!(!sending.erase_keeps_sixel);
 }
 
 #[test]
 fn zellij_with_sixel_pads_a_picture_to_bands() {
     use crate::term::testing::placeholders::ZELLIJ_IN_XTERM;
-    assert!(profiled_both(ZELLIJ_IN_XTERM).1.pads_sixel_to_bands);
+    let (caps, sending) = profiled_both(ZELLIJ_IN_XTERM);
+    assert_eq!(caps.graphics.name(), "sixel");
+    assert!(sending.pads_sixel_to_bands);
     let xterm = ZELLIJ_IN_XTERM.replace("Zellij(4601)", "XTerm(411)");
-    assert!(!profiled_both(&xterm).1.pads_sixel_to_bands);
+    let (caps, sending) = profiled_both(&xterm);
+    assert_eq!(caps.graphics.name(), "sixel");
+    assert!(!sending.pads_sixel_to_bands);
 }
 
 #[test]
