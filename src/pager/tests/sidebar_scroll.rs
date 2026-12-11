@@ -26,7 +26,10 @@ fn ran_resized(source: &str, sizes: &[(u16, u16)], keys: &[&[u8]]) -> Fake {
         .collect();
     let mut inputs = Inputs::new(screen_caps(120));
     let options = Options {
-        sidebar: Visibility::Auto,
+        pager: PagerSettings {
+            sidebar: Visibility::Auto,
+            ..PagerSettings::new(SearchCase::Smart)
+        },
         ..Options::new(SearchCase::Smart)
     };
     run_document(&document, &mut inputs, options, &mut terminal);
@@ -287,7 +290,10 @@ fn ran_files(keys: &[&[u8]]) -> Fake {
     let mut terminal = Fake::new(120, 12, keys);
     let mut inputs = Inputs::new(screen_caps(120));
     let options = Options {
-        sidebar: Visibility::Open,
+        pager: PagerSettings {
+            sidebar: Visibility::Open,
+            ..PagerSettings::new(SearchCase::Smart)
+        },
         ..Options::new(SearchCase::Smart)
     };
     run(

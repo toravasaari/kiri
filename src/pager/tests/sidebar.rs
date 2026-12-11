@@ -16,7 +16,10 @@ pub(super) fn ran(source: &str, columns: u16, visibility: Visibility, keys: &[&[
     let mut terminal = Fake::new(columns, 12, keys);
     let mut inputs = Inputs::new(screen_caps(columns));
     let options = Options {
-        sidebar: visibility,
+        pager: PagerSettings {
+            sidebar: visibility,
+            ..PagerSettings::new(SearchCase::Smart)
+        },
         ..Options::new(SearchCase::Smart)
     };
     run_document(&document, &mut inputs, options, &mut terminal);
@@ -732,7 +735,10 @@ fn ran_previewing(source: &str, keys: &[&[u8]]) -> Fake {
     let mut terminal = Fake::new(120, 12, keys);
     let mut inputs = Inputs::new(screen_caps(120));
     let options = Options {
-        toc_preview: true,
+        pager: PagerSettings {
+            toc_preview: true,
+            ..PagerSettings::new(SearchCase::Smart)
+        },
         ..Options::new(SearchCase::Smart)
     };
     run_document(&document, &mut inputs, options, &mut terminal);
@@ -870,7 +876,10 @@ fn ran_resized_previewing(source: &str, sizes: &[u16], keys: &[&[u8]], toc_previ
     terminal.sizes = sizes.iter().map(|&columns| window(columns, 12)).collect();
     let mut inputs = Inputs::new(screen_caps(120));
     let options = Options {
-        toc_preview,
+        pager: PagerSettings {
+            toc_preview,
+            ..PagerSettings::new(SearchCase::Smart)
+        },
         ..Options::new(SearchCase::Smart)
     };
     run_document(&document, &mut inputs, options, &mut terminal);
@@ -930,8 +939,11 @@ fn with_the_bar_closed_at_the_start_the_preview_still_goes_back_on_esc() {
             let mut terminal = Fake::new(120, 12, keys);
             let mut inputs = Inputs::new(screen_caps(120));
             let options = Options {
-                sidebar: Visibility::Closed,
-                toc_preview: preview,
+                pager: PagerSettings {
+                    sidebar: Visibility::Closed,
+                    toc_preview: preview,
+                    ..PagerSettings::new(SearchCase::Smart)
+                },
                 ..Options::new(SearchCase::Smart)
             };
             run_document(&document, &mut inputs, options, &mut terminal);

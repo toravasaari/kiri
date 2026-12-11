@@ -89,9 +89,12 @@ fn following_on(
         document,
         &mut inputs,
         Options {
+            pager: PagerSettings {
+                follow,
+                jump,
+                ..PagerSettings::new(SearchCase::Smart)
+            },
             files: Some(then),
-            follow,
-            jump,
             ..Options::new(SearchCase::Smart)
         },
         &mut terminal,
@@ -600,7 +603,10 @@ fn following_from_the_start_without_a_file_says_there_is_nothing_to_follow() {
     let mut terminal = Fake::new(60, 6, &[b"j"]);
     let mut inputs = Inputs::new(Capabilities::ansi(80));
     let options = Options {
-        follow: settings::Follow::On,
+        pager: PagerSettings {
+            follow: settings::Follow::On,
+            ..PagerSettings::new(SearchCase::Smart)
+        },
         ..Options::new(SearchCase::Smart)
     };
     let document = numbers(10);
@@ -622,8 +628,11 @@ fn following_waits_a_poll_s_time_for_a_change_to_look_the_same_while_keys_come_f
     let mut inputs = Inputs::new(Capabilities::ansi(80));
     let document = numbers(10);
     let options = Options {
+        pager: PagerSettings {
+            follow: settings::Follow::On,
+            ..PagerSettings::new(SearchCase::Smart)
+        },
         files: Some(&mut then),
-        follow: settings::Follow::On,
         ..Options::new(SearchCase::Smart)
     };
     run_document(&document, &mut inputs, options, &mut terminal);
@@ -645,8 +654,11 @@ fn a_followed_file_is_looked_at_once_a_poll_however_many_keys_come() {
     let mut inputs = Inputs::new(Capabilities::ansi(80));
     let document = numbers(10);
     let options = Options {
+        pager: PagerSettings {
+            follow: settings::Follow::On,
+            ..PagerSettings::new(SearchCase::Smart)
+        },
         files: Some(&mut then),
-        follow: settings::Follow::On,
         ..Options::new(SearchCase::Smart)
     };
     run_document(&document, &mut inputs, options, &mut terminal);
@@ -860,8 +872,11 @@ fn a_reload_in_reading_mode_tints_the_margins_round_the_page_and_not_the_page() 
     caps.width = 160;
     let mut inputs = Inputs::new(caps);
     let options = Options {
+        pager: PagerSettings {
+            follow: settings::Follow::Auto,
+            ..PagerSettings::new(SearchCase::Smart)
+        },
         files: Some(&mut then),
-        follow: settings::Follow::Auto,
         reading: Some(super::reading::reading()),
         ..Options::new(SearchCase::Smart)
     };
@@ -905,8 +920,11 @@ fn the_tint_stays_through_a_round_trip_to_reading_mode_and_back() {
         let mut terminal = Fake::new(60, 21, reads);
         let mut inputs = Inputs::new(drawing_known_colours());
         let options = Options {
+            pager: PagerSettings {
+                follow: settings::Follow::Auto,
+                ..PagerSettings::new(SearchCase::Smart)
+            },
             files: Some(&mut then),
-            follow: settings::Follow::Auto,
             reading: Some(super::reading::reading()),
             ..Options::new(SearchCase::Smart)
         };

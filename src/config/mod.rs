@@ -6,13 +6,15 @@
 //! Everything here takes the environment as a value, so the rules can be
 //! tested without touching the process environment.
 //!
-//! The module is in five files: `registry.rs` (each setting once, and the
+//! The module is in six files: `registry.rs` (each setting once, and the
 //! types and the rule it generates), `environment.rs` (the variables and
 //! the directories), `file.rs` (the configuration file), `resolve.rs`
-//! (which value a setting gets) and `types.rs` (the setting types). The
+//! (which value a setting gets), `owners.rs` (an owner's share of them) and
+//! `types.rs` (the setting types). The
 //! types the pager reads are in `src/session/settings.rs`.
 //!
-//! What a setting does does not belong here: no code that uses the value,
+//! What a setting does does not belong here: no code that uses the value
+//! (`owners.rs` only hands an owner its share),
 //! no I/O of its own (the file and the theme are read through a `Reader`
 //! that the platform gives, and the environment is a value), and no type
 //! that only one feature reads. `Passthrough` stays a setting type here,
@@ -24,6 +26,7 @@
 
 mod environment;
 mod file;
+mod owners;
 mod registry;
 mod resolve;
 mod types;

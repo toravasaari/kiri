@@ -404,8 +404,11 @@ fn following_a_round_trip(follow: settings::Follow, then: &mut Then, polls: usiz
     let mut keys: Vec<&[u8]> = vec![b"d", b"d", b"\t", b"\r", b"", BACKSPACE];
     keys.extend(std::iter::repeat_n(b"".as_slice(), polls));
     let options = Options {
+        pager: PagerSettings {
+            follow,
+            ..PagerSettings::new(SearchCase::Smart)
+        },
         files: Some(then),
-        follow,
         ..Options::new(SearchCase::Smart)
     };
     keyed_with(&base, (&mut ansi(), 8), options, &keys, |_| {})
@@ -480,8 +483,11 @@ fn a_change_seen_before_leaving_the_base_is_seen_again_from_the_start_on_returni
     let base = linked_with("Before");
     let keys: Vec<&[u8]> = vec![b"\t", b"\r", b"", BACKSPACE, b"", b"", b""];
     let options = Options {
+        pager: PagerSettings {
+            follow: settings::Follow::On,
+            ..PagerSettings::new(SearchCase::Smart)
+        },
         files: Some(&mut then),
-        follow: settings::Follow::On,
         ..Options::new(SearchCase::Smart)
     };
     keyed_with(&base, (&mut ansi(), 8), options, &keys, |_| {});

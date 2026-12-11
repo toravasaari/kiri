@@ -18,6 +18,12 @@ use crate::typeset::diagnostic::{Code, Diagnostic};
 /// warning of an earlier change is taken out when a new one is told.
 pub(crate) const SUBJECT: &str = "settings";
 
+/// Whether `warning` is the warning that tells the settings: a configuration
+/// warning about `SUBJECT`, as `told` makes it.
+pub(crate) fn is_told(warning: &Diagnostic) -> bool {
+    warning.code == Code::Config && warning.subject.as_deref() == Some(SUBJECT)
+}
+
 /// What becomes of a change of a setting while kiri runs.
 enum Handling {
     /// It is told, and takes effect when kiri is started again.
@@ -122,6 +128,26 @@ mod tests {
             "settings: width, images, mode, search_case, toc changed; \
              they take effect when kiri is started again"
         );
+    }
+
+    #[test]
+    fn only_the_settings_message_is_told_as_the_settings() {
+        let settings = told(&Checked::Changes(vec![change(
+            "toc",
+            SettingEffect::Restart,
+        )]));
+        assert!(is_told(&settings.unwrap()));
+        let other_subject = Diagnostic {
+            subject: Some("theme".to_owned()),
+            ..Diagnostic::new(Code::Config, "theme changed")
+        };
+        assert!(!is_told(&other_subject));
+        let other_code = Diagnostic {
+            subject: Some(SUBJECT.to_owned()),
+            ..Diagnostic::new(Code::Image, "settings")
+        };
+        assert!(!is_told(&other_code));
+        assert!(!is_told(&Diagnostic::new(Code::Config, "no subject")));
     }
 
     #[test]

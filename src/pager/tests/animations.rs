@@ -137,9 +137,12 @@ fn with_the_setting_at_0_a_file_that_loops_forever_plays_without_end() {
         &document,
         &mut inputs,
         Options {
-            animation: Pacing {
-                plays: 0,
-                ..Pacing::quick()
+            pager: PagerSettings {
+                animation: Pacing {
+                    plays: 0,
+                    ..Pacing::quick()
+                },
+                ..PagerSettings::new(SearchCase::Smart)
             },
             ..Options::new(SearchCase::Smart)
         },
@@ -943,9 +946,12 @@ fn in_ghostty_the_redraws_come_at_the_gaps_when_a_gap_is_not_a_poll() {
         &document,
         &mut inputs,
         Options {
-            animation: Pacing {
-                plays: 0,
-                ..Pacing::quick()
+            pager: PagerSettings {
+                animation: Pacing {
+                    plays: 0,
+                    ..Pacing::quick()
+                },
+                ..PagerSettings::new(SearchCase::Smart)
             },
             ..Options::new(SearchCase::Smart)
         },
@@ -2000,7 +2006,10 @@ fn frames_that_are_ready_at_once_still_show_the_waiting_mark_turning_for_its_min
         &document,
         &mut inputs,
         Options {
-            animation: Pacing::new(3),
+            pager: PagerSettings {
+                animation: Pacing::new(3),
+                ..PagerSettings::new(SearchCase::Smart)
+            },
             ..Options::new(SearchCase::Smart)
         },
         &mut terminal,

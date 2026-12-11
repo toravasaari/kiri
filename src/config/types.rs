@@ -287,6 +287,10 @@ impl Value for ImageMode {
         named_text(text)
     }
 
+    fn shown(&self) -> String {
+        self.name().to_owned()
+    }
+
     fn expected() -> String {
         named_expected::<Self>()
     }
@@ -354,8 +358,16 @@ impl Env {
 /// A value a setting can have, as the command line and the environment
 /// write it in text and as the configuration file writes it.
 pub trait Value: Sized + Clone + PartialEq + 'static {
+    /// The unit of the value's number, such as `MB`, which the doctor's table
+    /// shows after the key; `None` where the value has none.
+    const UNIT: Option<&'static str> = None;
+
     /// The value that `text` is, if it is one.
     fn from_text(text: &str) -> Option<Self>;
+
+    /// The value as `from_text` reads it back, without its unit. The unset
+    /// value of an `Option` is `terminal`, which no flag reads back.
+    fn shown(&self) -> String;
 
     /// What the values are, for the warning about a wrong one: "one of" is
     /// not part of it, as in `always, auto, never, 1 or 0`.
@@ -396,6 +408,10 @@ macro_rules! named_values {
         $(impl Value for $type {
             fn from_text(text: &str) -> Option<Self> {
                 named_text(text)
+            }
+
+            fn shown(&self) -> String {
+                self.name().to_owned()
             }
 
             fn expected() -> String {
@@ -454,6 +470,10 @@ impl Value for bool {
         named_text(text)
     }
 
+    fn shown(&self) -> String {
+        self.name().to_owned()
+    }
+
     fn expected() -> String {
         named_expected::<Self>()
     }
@@ -470,8 +490,17 @@ impl Value for bool {
 /// A setting that may stay unset, such as the width, which is the
 /// terminal's unless given.
 impl<T: Value> Value for Option<T> {
+    const UNIT: Option<&'static str> = T::UNIT;
+
     fn from_text(text: &str) -> Option<Self> {
         T::from_text(text).map(T::or_unset)
+    }
+
+    fn shown(&self) -> String {
+        match self {
+            Some(value) => value.shown(),
+            None => "terminal".to_owned(),
+        }
     }
 
     fn expected() -> String {
@@ -490,6 +519,10 @@ impl Value for u32 {
         text.parse().ok()
     }
 
+    fn shown(&self) -> String {
+        self.to_string()
+    }
+
     fn expected() -> String {
         "a whole number of plays, 0 for no limit".to_owned()
     }
@@ -503,6 +536,10 @@ impl Value for u32 {
 impl Value for u16 {
     fn from_text(text: &str) -> Option<Self> {
         text.parse().ok()
+    }
+
+    fn shown(&self) -> String {
+        self.to_string()
     }
 
     fn expected() -> String {
@@ -523,11 +560,17 @@ impl Value for u16 {
 pub struct Megabytes(pub u64);
 
 impl Value for Megabytes {
+    const UNIT: Option<&'static str> = Some("MB");
+
     fn from_text(text: &str) -> Option<Self> {
         match text.parse() {
             Ok(megabytes @ 1..=100) => Some(Self(megabytes)),
             _ => None,
         }
+    }
+
+    fn shown(&self) -> String {
+        self.0.to_string()
     }
 
     fn expected() -> String {
@@ -561,8 +604,14 @@ impl ImageMemory {
 }
 
 impl Value for ImageMemory {
+    const UNIT: Option<&'static str> = Some("MB");
+
     fn from_text(text: &str) -> Option<Self> {
         text.parse().ok().and_then(Self::of)
+    }
+
+    fn shown(&self) -> String {
+        self.0.to_string()
     }
 
     fn expected() -> String {
@@ -583,8 +632,14 @@ impl Value for ImageMemory {
 pub struct Zoom(pub u16);
 
 impl Value for Zoom {
+    const UNIT: Option<&'static str> = Some("×");
+
     fn from_text(text: &str) -> Option<Self> {
         Self::of(text.parse().ok()?)
+    }
+
+    fn shown(&self) -> String {
+        (f64::from(self.0) / 100.0).to_string()
     }
 
     fn expected() -> String {
@@ -611,8 +666,14 @@ impl Zoom {
 
 /// A time in seconds: a positive number, with a fraction if need be.
 impl Value for Duration {
+    const UNIT: Option<&'static str> = Some("s");
+
     fn from_text(text: &str) -> Option<Self> {
         seconds(text.parse().ok()?)
+    }
+
+    fn shown(&self) -> String {
+        self.as_secs_f64().to_string()
     }
 
     fn expected() -> String {

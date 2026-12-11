@@ -121,6 +121,7 @@ pub(crate) struct Sidebar {
 
 impl Sidebar {
     /// A bar that is `visibility` at the start.
+    #[cfg(test)]
     pub(crate) fn new(visibility: Visibility) -> Self {
         Self {
             visibility,

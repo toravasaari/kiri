@@ -57,14 +57,13 @@ use crate::present::ledger::{DEFAULT_IMAGE_MEMORY_MB, MEGABYTE};
 use crate::present::output::{Page, Writer};
 use crate::present::presenter::Presenter;
 use crate::present::{cell_query, clipboard};
-use crate::session::animation::Pacing;
 use crate::session::deck::Sheet;
 use crate::session::files::Files;
 use crate::session::follow::Turn;
 use crate::session::frame::{Layout, Shown, Status};
 use crate::session::panels;
-use crate::session::settings::{self, FollowJump, SearchCase};
-use crate::session::sidebar::{self, Visibility};
+use crate::session::settings::{PagerSettings, SearchCase};
+use crate::session::sidebar;
 use crate::session::sources::{Reread, SourceId, ViewId};
 use crate::session::state::State;
 use crate::session::step::{Effect, Msg, Pager, Reply, Resized, Run, step};
@@ -123,18 +122,11 @@ pub struct Options<'a> {
     /// The columns the document is laid out in, when the window's are not
     /// to decide.
     pub width: Option<u16>,
-    /// How a search treats case.
-    pub case: SearchCase,
-    /// Whether `B` paints the terminal's background one shade off.
-    pub background_offset: bool,
+    /// What the reader's settings ask of the pager's state.
+    pub pager: PagerSettings,
     /// The files behind the session's sources, which the pager reads again
     /// and looks at; `None` when no source has one.
     pub files: Option<&'a mut dyn SourceFiles>,
-    /// Whether the pager follows the document from the start: reads it
-    /// again whenever it changes.
-    pub follow: settings::Follow,
-    /// Which change following on auto moves the view to.
-    pub jump: FollowJump,
     /// The warnings about the document as first read, which the pager
     /// tells as it does those of a reload.
     pub warnings: Vec<crate::typeset::diagnostic::Diagnostic>,
@@ -144,18 +136,6 @@ pub struct Options<'a> {
     /// What the images of the content shown are, which the pager loads in
     /// the background: nothing is wanted without it.
     pub planner: Option<Planner<'a>>,
-    /// How animated images play: how many times at most, and the least time
-    /// the waiting mark shows.
-    pub animation: Pacing,
-    /// Whether the contents bar shows: `Auto` at the start of a run, and
-    /// what the reader's setting asks for.
-    pub sidebar: Visibility,
-    /// Whether moving the selection in the contents bar moves the document
-    /// to the heading selected, as the reader's `toc_preview` setting asks.
-    pub toc_preview: bool,
-    /// Whether, with several files, a file's name stays on the top row as
-    /// the text scrolls, as the reader's `sticky_header` setting asks.
-    pub sticky_header: bool,
     /// The most bytes of images the terminal may hold, as the encoder's
     /// budget counts them, from the reader's `image_memory` setting.
     pub image_memory: usize,
@@ -197,18 +177,11 @@ impl Options<'_> {
     pub fn new(case: SearchCase) -> Self {
         Options {
             width: None,
-            case,
-            background_offset: true,
+            pager: PagerSettings::new(case),
             files: None,
-            follow: settings::Follow::Off,
-            jump: FollowJump::First,
             warnings: Vec::new(),
             reading: None,
             planner: None,
-            animation: Pacing::quick(),
-            sidebar: Visibility::Auto,
-            toc_preview: false,
-            sticky_header: false,
             image_memory: DEFAULT_IMAGE_MEMORY_MB as usize * MEGABYTE,
             sending: Sending::default(),
             settings: None,
@@ -225,7 +198,7 @@ impl Options<'_> {
 /// when given, is `content` laid out with `inputs` as they are now, used
 /// unless the window calls for another. `session` must have a source for
 /// each file of `content`, or one at least for a document.
-/// A search treats case as `options.case` says.
+/// A search treats case as `options.pager.case` says.
 /// The images the planner wants, and the loads the caller hands over in
 /// `loads`, load there; `q` stops them without waiting for their programs:
 /// the caller waits for them once the pager has left its screen.

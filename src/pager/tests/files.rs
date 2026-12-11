@@ -5,7 +5,10 @@ use crate::typeset::inputs::Headings;
 /// have them; without the setting there is none.
 fn on() -> Options<'static> {
     Options {
-        sticky_header: true,
+        pager: PagerSettings {
+            sticky_header: true,
+            ..PagerSettings::new(SearchCase::Smart)
+        },
         ..Options::new(SearchCase::Smart)
     }
 }
@@ -890,9 +893,13 @@ fn the_bar_marks_the_heading_on_the_first_row_below_the_sticky_row() {
         let mut terminal = Fake::new(120, 12, &keys);
         let mut inputs = Inputs::new(Capabilities::kitty(120));
         inputs.headings = Headings::Plain;
+        let base = on();
         let options = Options {
-            sidebar: Visibility::Auto,
-            ..on()
+            pager: PagerSettings {
+                sidebar: Visibility::Auto,
+                ..base.pager
+            },
+            ..base
         };
         let session = Session::new(shown.iter().map(|file| file.name.as_str()));
         let content = Content::Files(&shown);

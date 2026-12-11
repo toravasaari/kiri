@@ -442,7 +442,10 @@ fn without_the_offset_b_paints_the_terminal_s_very_background() {
     let mut terminal = Fake::new(60, 6, &[b"B"]);
     let mut inputs = Inputs::new(reported_background());
     let options = Options {
-        background_offset: false,
+        pager: PagerSettings {
+            background_offset: false,
+            ..PagerSettings::new(SearchCase::Smart)
+        },
         ..Options::new(SearchCase::Smart)
     };
     run_document(&numbers(3), &mut inputs, options, &mut terminal);

@@ -10,6 +10,7 @@
 //! change of a setting needs while kiri runs, with `SettingChange`, a setting
 //! that differs between two resolutions.
 
+use super::animation::Pacing;
 use super::sidebar::Visibility;
 
 /// When the document is shown in the pager rather than printed.
@@ -152,4 +153,47 @@ pub enum Checked {
     Changes(Vec<SettingChange>),
     /// They could not be resolved: why, as it is told at the start.
     Broken(String),
+}
+
+/// What the reader's settings ask of the pager: the state engine's share of
+/// them, as one value. `State::apply` takes up four of them; the pager's
+/// driver sets `follow`, `animation` and `background_offset`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PagerSettings {
+    /// How a search treats case.
+    pub case: SearchCase,
+    /// Whether the pager follows the document from the start: reads it again
+    /// whenever it changes.
+    pub follow: Follow,
+    /// Which change following on auto moves the view to.
+    pub jump: FollowJump,
+    /// Whether the contents bar shows: `Auto` at the start of a run, and what
+    /// the reader's setting asks for.
+    pub sidebar: Visibility,
+    /// Whether moving the selection in the contents bar moves the document.
+    pub toc_preview: bool,
+    /// Whether, with several files, a file's name stays on the top row.
+    pub sticky_header: bool,
+    /// How animated images play.
+    pub animation: Pacing,
+    /// Whether `B` paints the terminal's background one shade off.
+    pub background_offset: bool,
+}
+
+impl PagerSettings {
+    /// The defaults: searches that treat case as `case` says, the offset on,
+    /// no following, the first change, quick animations, the bar on auto and
+    /// no preview or sticky header.
+    pub fn new(case: SearchCase) -> Self {
+        Self {
+            case,
+            follow: Follow::Off,
+            jump: FollowJump::First,
+            sidebar: Visibility::Auto,
+            toc_preview: false,
+            sticky_header: false,
+            animation: Pacing::quick(),
+            background_offset: true,
+        }
+    }
 }

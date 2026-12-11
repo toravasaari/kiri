@@ -108,13 +108,13 @@ fn settings_tell_where_they_come_from() {
     assert_succeeded(&out);
     let report = text(&out.stdout);
     for row in [
-        "| Mode | ansi | `--mode` |",
-        "| Theme | `~/themes/mine.toml` | `KIRI_THEME=~/themes/mine.toml` |",
-        "| Margins | off | `--no-margins` |",
-        "| Images | off | configuration file |",
-        "| Largest image | 5 MB | `--max-image-size` |",
-        "| Paging | never | `-P` |",
-        "| Width | 72 cells | `--width` |",
+        "| `mode` | ansi | `--mode` |",
+        "| `theme` | `~/themes/mine.toml` | `KIRI_THEME=~/themes/mine.toml` |",
+        "| `margins` | off | `--no-margins` |",
+        "| `images` | off | configuration file |",
+        "| `max_image_size` (MB) | 5 | `--max-image-size` |",
+        "| `paging` | never | `-P` |",
+        "| `width` (cells) | 72 | `--width` |",
         "| Configuration file | `~/.config/kiri/config.toml` | default | read |",
     ] {
         assert!(report.contains(row), "{row}\n{report}");
@@ -130,21 +130,27 @@ fn flags_tell_where_they_come_from() {
     let theme = dir.join("mine.toml");
     let theme = theme.to_str().unwrap();
     for (args, row) in [
-        (&["-I"][..], "| Images | off | `--no-images` |"),
-        (&["--no-images"][..], "| Images | off | `--no-images` |"),
-        (&["--images"][..], "| Images | on | `--images` |"),
-        (&["-M"][..], "| Margins | off | `--no-margins` |"),
-        (&["--light"][..], "| Theme | light paper | `--light` |"),
-        (&["--dark"][..], "| Theme | dark paper | `--dark` |"),
+        (&["-I"][..], "| `images` | off | `--no-images` |"),
+        (&["--no-images"][..], "| `images` | off | `--no-images` |"),
+        (&["--images"][..], "| `images` | on | `--images` |"),
+        (&["-M"][..], "| `margins` | off | `--no-margins` |"),
+        (&["--light"][..], "| `theme` | light paper | `--light` |"),
+        (&["--dark"][..], "| `theme` | dark paper | `--dark` |"),
         (&["--theme", theme][..], "| `--theme` |"),
-        (&["-P"][..], "| Paging | never | `-P` |"),
-        (&["--mode", "plain"][..], "| Mode | plain | `--mode` |"),
-        (&["--mode=auto"][..], "| Mode | auto | `--mode` |"),
-        (&["--diagrams=off"][..], "| Diagrams | off | `--diagrams` |"),
-        (&["--width", "50"][..], "| Width | 50 cells | `--width` |"),
+        (&["-P"][..], "| `paging` | never | `-P` |"),
+        (&["--mode", "plain"][..], "| `mode` | plain | `--mode` |"),
+        (&["--mode=auto"][..], "| `mode` | auto | `--mode` |"),
+        (
+            &["--diagrams=off"][..],
+            "| `diagrams` | off | `--diagrams` |",
+        ),
+        (
+            &["--width", "50"][..],
+            "| `width` (cells) | 50 | `--width` |",
+        ),
         (
             &["--max-image-size", "10"][..],
-            "| Largest image | 10 MB | `--max-image-size` |",
+            "| `max_image_size` (MB) | 10 | `--max-image-size` |",
         ),
     ] {
         let report = piped(&dir, args);
@@ -155,11 +161,11 @@ fn flags_tell_where_they_come_from() {
 #[test]
 fn theme_toml_is_the_theme_only_when_it_exists() {
     let dir = Scratch::new("doctor-theme-toml");
-    let row = "| Theme | built-in | default |";
+    let row = "| `theme` | built-in | default |";
     assert!(piped(&dir, &[]).contains(row));
     write(&dir.join("home/.config/kiri/theme.toml"), "");
     let report = piped(&dir, &[]);
-    let row = "| Theme | `~/.config/kiri/theme.toml` | default |";
+    let row = "| `theme` | `~/.config/kiri/theme.toml` | default |";
     assert!(report.contains(row), "{row}\n{report}");
 }
 
@@ -182,181 +188,181 @@ fn write_config(dir: &Path, content: &str) {
 #[test]
 fn an_environment_variable_shows_its_value() {
     let dir = Scratch::new("doctor-env");
-    let row = "| Images | off | `KIRI_NO_IMAGES=1` |";
+    let row = "| `images` | off | `KIRI_NO_IMAGES=1` |";
     check_row(&dir, &[], &[("KIRI_NO_IMAGES", "1")], row);
 }
 
 #[test]
 fn paging_tells_where_it_comes_from() {
     let dir = Scratch::new("doctor-paging");
-    check_row(&dir, &[], &[], "| Paging | auto | default |");
-    check_row(&dir, &["-p"], &[], "| Paging | always | `-p` |");
-    let row = "| Paging | never | `--paging` |";
+    check_row(&dir, &[], &[], "| `paging` | auto | default |");
+    check_row(&dir, &["-p"], &[], "| `paging` | always | `-p` |");
+    let row = "| `paging` | never | `--paging` |";
     check_row(&dir, &["--paging", "never"], &[], row);
-    let row = "| Paging | always | `KIRI_PAGING=1` |";
+    let row = "| `paging` | always | `KIRI_PAGING=1` |";
     check_row(&dir, &[], &[("KIRI_PAGING", "1")], row);
 }
 
 #[test]
 fn front_matter_tells_where_it_comes_from() {
     let dir = Scratch::new("doctor-front-matter");
-    check_row(&dir, &[], &[], "| Front matter | table | default |");
-    let row = "| Front matter | off | `--front-matter` |";
+    check_row(&dir, &[], &[], "| `front_matter` | table | default |");
+    let row = "| `front_matter` | off | `--front-matter` |";
     check_row(
         &dir,
         &["--front-matter", "off"],
         &[("KIRI_FRONT_MATTER", "code")],
         row,
     );
-    let row = "| Front matter | hide | `KIRI_FRONT_MATTER=hide` |";
+    let row = "| `front_matter` | hide | `KIRI_FRONT_MATTER=hide` |";
     check_row(&dir, &[], &[("KIRI_FRONT_MATTER", "hide")], row);
     write_config(&dir, "front_matter = \"code\"\n");
-    let row = "| Front matter | code | configuration file |";
+    let row = "| `front_matter` | code | configuration file |";
     check_row(&dir, &[], &[], row);
 }
 
 #[test]
 fn headings_tell_where_they_come_from() {
     let dir = Scratch::new("doctor-headings");
-    check_row(&dir, &[], &[], "| Headings | auto | default |");
-    let row = "| Headings | plain | `--headings` |";
+    check_row(&dir, &[], &[], "| `headings` | auto | default |");
+    let row = "| `headings` | plain | `--headings` |";
     check_row(
         &dir,
         &["--headings", "plain"],
         &[("KIRI_HEADINGS", "sized")],
         row,
     );
-    let row = "| Headings | images | `KIRI_HEADINGS=images` |";
+    let row = "| `headings` | images | `KIRI_HEADINGS=images` |";
     check_row(&dir, &[], &[("KIRI_HEADINGS", "images")], row);
     write_config(&dir, "headings = \"sized\"\n");
-    let row = "| Headings | sized | configuration file |";
+    let row = "| `headings` | sized | configuration file |";
     check_row(&dir, &[], &[], row);
 }
 
 #[test]
 fn table_rows_tell_where_they_come_from() {
     let dir = Scratch::new("doctor-table-rows");
-    check_row(&dir, &[], &[], "| Table rows | zebra | default |");
-    let row = "| Table rows | off | `--table-rows` |";
+    check_row(&dir, &[], &[], "| `table_rows` | zebra | default |");
+    let row = "| `table_rows` | off | `--table-rows` |";
     check_row(
         &dir,
         &["--table-rows", "off"],
         &[("KIRI_TABLE_ROWS", "lines")],
         row,
     );
-    let row = "| Table rows | lines | `KIRI_TABLE_ROWS=lines` |";
+    let row = "| `table_rows` | lines | `KIRI_TABLE_ROWS=lines` |";
     check_row(&dir, &[], &[("KIRI_TABLE_ROWS", "lines")], row);
 }
 
 #[test]
 fn diagrams_tell_where_they_come_from() {
     let dir = Scratch::new("doctor-diagrams");
-    check_row(&dir, &[], &[], "| Diagrams | on | default |");
-    let row = "| Diagrams | on | `--diagrams` |";
+    check_row(&dir, &[], &[], "| `diagrams` | on | default |");
+    let row = "| `diagrams` | on | `--diagrams` |";
     check_row(&dir, &["--diagrams", "on"], &[("KIRI_DIAGRAMS", "0")], row);
-    let row = "| Diagrams | off | `KIRI_DIAGRAMS=off` |";
+    let row = "| `diagrams` | off | `KIRI_DIAGRAMS=off` |";
     check_row(&dir, &[], &[("KIRI_DIAGRAMS", "off")], row);
     write_config(&dir, "diagrams = false\n");
-    let row = "| Diagrams | off | configuration file |";
+    let row = "| `diagrams` | off | configuration file |";
     check_row(&dir, &[], &[], row);
 }
 
 #[test]
 fn the_mouse_tells_where_it_comes_from() {
     let dir = Scratch::new("doctor-mouse");
-    check_row(&dir, &[], &[], "| Mouse | on | default |");
-    let row = "| Mouse | off | `--no-mouse` |";
+    check_row(&dir, &[], &[], "| `mouse` | on | default |");
+    let row = "| `mouse` | off | `--no-mouse` |";
     check_row(&dir, &["--no-mouse"], &[("KIRI_MOUSE", "1")], row);
-    let row = "| Mouse | off | `KIRI_MOUSE=off` |";
+    let row = "| `mouse` | off | `KIRI_MOUSE=off` |";
     check_row(&dir, &[], &[("KIRI_MOUSE", "off")], row);
     write_config(&dir, "mouse = false\n");
-    let row = "| Mouse | off | configuration file |";
+    let row = "| `mouse` | off | configuration file |";
     check_row(&dir, &[], &[], row);
-    let row = "| Mouse | on | `--mouse` |";
+    let row = "| `mouse` | on | `--mouse` |";
     check_row(&dir, &["--mouse"], &[], row);
 }
 
 #[test]
 fn reading_tells_where_it_comes_from() {
     let dir = Scratch::new("doctor-reading");
-    check_row(&dir, &[], &[], "| Reading | on | default |");
-    let row = "| Reading | on | `--reading` |";
+    check_row(&dir, &[], &[], "| `reading` | on | default |");
+    let row = "| `reading` | on | `--reading` |";
     check_row(&dir, &["--reading"], &[], row);
-    let row = "| Reading | on | `KIRI_READING=1` |";
+    let row = "| `reading` | on | `KIRI_READING=1` |";
     check_row(&dir, &[], &[("KIRI_READING", "1")], row);
     write_config(&dir, "reading = true\n");
-    let row = "| Reading | on | configuration file |";
+    let row = "| `reading` | on | configuration file |";
     check_row(&dir, &[], &[], row);
-    let row = "| Reading | off | `--no-reading` |";
+    let row = "| `reading` | off | `--no-reading` |";
     check_row(&dir, &["--no-reading"], &[], row);
-    let row = "| Reading | off | `KIRI_READING=0` |";
+    let row = "| `reading` | off | `KIRI_READING=0` |";
     check_row(&dir, &[], &[("KIRI_READING", "0")], row);
     write_config(&dir, "reading = false\n");
-    let row = "| Reading | off | configuration file |";
+    let row = "| `reading` | off | configuration file |";
     check_row(&dir, &[], &[], row);
-    let row = "| Reading | on | `KIRI_READING=1` |";
+    let row = "| `reading` | on | `KIRI_READING=1` |";
     check_row(&dir, &[], &[("KIRI_READING", "1")], row);
 }
 
 #[test]
 fn animation_plays_tells_where_it_comes_from() {
     let dir = Scratch::new("doctor-animation-plays");
-    check_row(&dir, &[], &[], "| Animation plays | 3 | default |");
+    check_row(&dir, &[], &[], "| `animation_plays` | 3 | default |");
     write_config(&dir, "animation_plays = 0\n");
-    let row = "| Animation plays | 0 | configuration file |";
+    let row = "| `animation_plays` | 0 | configuration file |";
     check_row(&dir, &[], &[], row);
 }
 
 #[test]
 fn wide_tells_where_it_comes_from() {
     let dir = Scratch::new("doctor-wide");
-    check_row(&dir, &[], &[], "| Wide | wrap | default |");
-    let row = "| Wide | scroll | `--wide` |";
+    check_row(&dir, &[], &[], "| `wide` | wrap | default |");
+    let row = "| `wide` | scroll | `--wide` |";
     check_row(&dir, &["--wide", "scroll"], &[], row);
-    let row = "| Wide | scroll | `KIRI_WIDE=scroll` |";
+    let row = "| `wide` | scroll | `KIRI_WIDE=scroll` |";
     check_row(&dir, &[], &[("KIRI_WIDE", "scroll")], row);
     write_config(&dir, "wide = \"scroll\"\n");
-    let row = "| Wide | scroll | configuration file |";
+    let row = "| `wide` | scroll | configuration file |";
     check_row(&dir, &[], &[], row);
 }
 
 #[test]
 fn snap_to_rows_tells_where_it_comes_from() {
     let dir = Scratch::new("doctor-snap-to-rows");
-    check_row(&dir, &[], &[], "| Snap to rows | off | default |");
-    let row = "| Snap to rows | on | `KIRI_SNAP_TO_ROWS=1` |";
+    check_row(&dir, &[], &[], "| `snap_to_rows` | off | default |");
+    let row = "| `snap_to_rows` | on | `KIRI_SNAP_TO_ROWS=1` |";
     check_row(&dir, &[], &[("KIRI_SNAP_TO_ROWS", "1")], row);
     write_config(&dir, "snap_to_rows = true\n");
-    let row = "| Snap to rows | on | configuration file |";
+    let row = "| `snap_to_rows` | on | configuration file |";
     check_row(&dir, &[], &[], row);
 }
 
 #[test]
 fn sticky_header_tells_where_it_comes_from() {
     let dir = Scratch::new("doctor-sticky-header");
-    check_row(&dir, &[], &[], "| Sticky header | off | default |");
-    let row = "| Sticky header | on | `KIRI_STICKY_HEADER=1` |";
+    check_row(&dir, &[], &[], "| `sticky_header` | off | default |");
+    let row = "| `sticky_header` | on | `KIRI_STICKY_HEADER=1` |";
     check_row(&dir, &[], &[("KIRI_STICKY_HEADER", "1")], row);
     write_config(&dir, "sticky_header = true\n");
-    let row = "| Sticky header | on | configuration file |";
+    let row = "| `sticky_header` | on | configuration file |";
     check_row(&dir, &[], &[], row);
 }
 
 #[test]
 fn render_errors_tell_where_they_come_from() {
     let dir = Scratch::new("doctor-render-errors");
-    check_row(&dir, &[], &[], "| Render errors | both | default |");
-    let row = "| Render errors | stderr | `--render-errors` |";
+    check_row(&dir, &[], &[], "| `render_errors` | both | default |");
+    let row = "| `render_errors` | stderr | `--render-errors` |";
     check_row(
         &dir,
         &["--render-errors", "stderr"],
         &[("KIRI_RENDER_ERRORS", "inline")],
         row,
     );
-    let row = "| Render errors | inline | `KIRI_RENDER_ERRORS=inline` |";
+    let row = "| `render_errors` | inline | `KIRI_RENDER_ERRORS=inline` |";
     check_row(&dir, &[], &[("KIRI_RENDER_ERRORS", "inline")], row);
     write_config(&dir, "render_errors = \"inline\"\n");
-    let row = "| Render errors | inline | configuration file |";
+    let row = "| `render_errors` | inline | configuration file |";
     check_row(&dir, &[], &[], row);
 }
 
@@ -365,8 +371,8 @@ fn the_diagrams_time_limit_and_panels_tell_where_they_come_from() {
     let dir = Scratch::new("doctor-diagram-settings");
     let report = piped(&dir, &[]);
     for row in [
-        "| Diagram time limit | 20 s | default |",
-        "| Diagram panels | on | default |",
+        "| `diagrams.timeout` (s) | 20 | default |",
+        "| `diagrams.background_panel` | on | default |",
     ] {
         assert!(report.contains(row), "{row}\n{report}");
     }
@@ -376,8 +382,8 @@ fn the_diagrams_time_limit_and_panels_tell_where_they_come_from() {
     );
     let report = piped(&dir, &[]);
     for row in [
-        "| Diagram time limit | 2.5 s | configuration file |",
-        "| Diagram panels | off | configuration file |",
+        "| `diagrams.timeout` (s) | 2.5 | configuration file |",
+        "| `diagrams.background_panel` | off | configuration file |",
     ] {
         assert!(report.contains(row), "{row}\n{report}");
     }
@@ -386,53 +392,53 @@ fn the_diagrams_time_limit_and_panels_tell_where_they_come_from() {
 #[test]
 fn the_search_case_tells_where_it_comes_from() {
     let dir = Scratch::new("doctor-search-case");
-    check_row(&dir, &[], &[], "| Search case | smart | default |");
+    check_row(&dir, &[], &[], "| `search_case` | smart | default |");
     write_config(&dir, "search_case = \"literal\"\n");
-    let row = "| Search case | literal | configuration file |";
+    let row = "| `search_case` | literal | configuration file |";
     check_row(&dir, &[], &[], row);
 }
 
 #[test]
 fn following_tells_where_it_comes_from() {
     let dir = Scratch::new("doctor-follow");
-    check_row(&dir, &[], &[], "| Follow | off | default |");
+    check_row(&dir, &[], &[], "| `follow` | off | default |");
     write_config(&dir, "follow = \"on\"\n");
-    let row = "| Follow | on | configuration file |";
+    let row = "| `follow` | on | configuration file |";
     check_row(&dir, &[], &[], row);
-    check_row(&dir, &["-f"], &[], "| Follow | on | `-f` |");
-    check_row(&dir, &["-F"], &[], "| Follow | off | `-F` |");
-    let row = "| Follow | off | `KIRI_FOLLOW=0` |";
+    check_row(&dir, &["-f"], &[], "| `follow` | on | `-f` |");
+    check_row(&dir, &["-F"], &[], "| `follow` | off | `-F` |");
+    let row = "| `follow` | off | `KIRI_FOLLOW=0` |";
     check_row(&dir, &[], &[("KIRI_FOLLOW", "0")], row);
-    let row = "| Follow | auto | `KIRI_FOLLOW=auto` |";
+    let row = "| `follow` | auto | `KIRI_FOLLOW=auto` |";
     check_row(&dir, &[], &[("KIRI_FOLLOW", "auto")], row);
-    check_row(&dir, &["--fa"], &[], "| Follow | auto | `--fa` |");
-    let row = "| Follow | auto | `--follow` |";
+    check_row(&dir, &["--fa"], &[], "| `follow` | auto | `--fa` |");
+    let row = "| `follow` | auto | `--follow` |";
     check_row(&dir, &["--follow", "auto"], &[], row);
 }
 
 #[test]
 fn the_follow_jump_tells_where_it_comes_from() {
     let dir = Scratch::new("doctor-follow-jump");
-    check_row(&dir, &[], &[], "| Follow jump | first | default |");
+    check_row(&dir, &[], &[], "| `follow_jump` | first | default |");
     write_config(&dir, "follow_jump = \"most\"\n");
-    let row = "| Follow jump | most | configuration file |";
+    let row = "| `follow_jump` | most | configuration file |";
     check_row(&dir, &[], &[], row);
-    let row = "| Follow jump | last | `--follow-jump` |";
+    let row = "| `follow_jump` | last | `--follow-jump` |";
     check_row(&dir, &["--follow-jump", "last"], &[], row);
-    let row = "| Follow jump | last | `KIRI_FOLLOW_JUMP=last` |";
+    let row = "| `follow_jump` | last | `KIRI_FOLLOW_JUMP=last` |";
     check_row(&dir, &[], &[("KIRI_FOLLOW_JUMP", "last")], row);
 }
 
 #[test]
 fn the_initial_load_tells_where_it_comes_from() {
     let dir = Scratch::new("doctor-initial-load");
-    check_row(&dir, &[], &[], "| Initial load | wait | default |");
+    check_row(&dir, &[], &[], "| `initial_load` | wait | default |");
     write_config(&dir, "initial_load = \"background\"\n");
-    let row = "| Initial load | background | configuration file |";
+    let row = "| `initial_load` | background | configuration file |";
     check_row(&dir, &[], &[], row);
-    let row = "| Initial load | wait | `KIRI_INITIAL_LOAD=wait` |";
+    let row = "| `initial_load` | wait | `KIRI_INITIAL_LOAD=wait` |";
     check_row(&dir, &[], &[("KIRI_INITIAL_LOAD", "wait")], row);
-    let row = "| Initial load | background | `--initial-load` |";
+    let row = "| `initial_load` | background | `--initial-load` |";
     check_row(
         &dir,
         &["--initial-load", "background"],
@@ -444,27 +450,27 @@ fn the_initial_load_tells_where_it_comes_from() {
 #[test]
 fn the_colours_setting_tells_where_it_comes_from() {
     let dir = Scratch::new("doctor-colors");
-    check_row(&dir, &[], &[], "| Colours setting | terminal | default |");
-    let row = "| Colours setting | 16 | `KIRI_COLORS=16` |";
+    check_row(&dir, &[], &[], "| `colors` | terminal | default |");
+    let row = "| `colors` | 16 | `KIRI_COLORS=16` |";
     check_row(&dir, &[], &[("KIRI_COLORS", "16")], row);
-    let row = "| Colours setting | 256 | `--colors` |";
+    let row = "| `colors` | 256 | `--colors` |";
     check_row(&dir, &["--colors", "256"], &[("KIRI_COLORS", "16")], row);
-    let row = "| Colours setting | gray | `--colors` |";
+    let row = "| `colors` | gray | `--colors` |";
     check_row(&dir, &["--colors", "grey"], &[], row);
-    let row = "| Colours setting | mono | `KIRI_COLORS=mono` |";
+    let row = "| `colors` | mono | `KIRI_COLORS=mono` |";
     check_row(&dir, &[], &[("KIRI_COLORS", "mono")], row);
 }
 
 #[test]
 fn the_passthrough_tells_where_it_comes_from() {
     let dir = Scratch::new("doctor-passthrough");
-    check_row(&dir, &[], &[], "| Passthrough | detect | default |");
+    check_row(&dir, &[], &[], "| `passthrough` | detect | default |");
     write_config(&dir, "passthrough = \"none\"\n");
-    let row = "| Passthrough | none | configuration file |";
+    let row = "| `passthrough` | none | configuration file |";
     check_row(&dir, &[], &[], row);
-    let row = "| Passthrough | tmux | `KIRI_PASSTHROUGH=tmux` |";
+    let row = "| `passthrough` | tmux | `KIRI_PASSTHROUGH=tmux` |";
     check_row(&dir, &[], &[("KIRI_PASSTHROUGH", "tmux")], row);
-    let row = "| Passthrough | none | `--passthrough` |";
+    let row = "| `passthrough` | none | `--passthrough` |";
     check_row(
         &dir,
         &["--passthrough", "none"],
@@ -483,7 +489,7 @@ fn an_unknown_kiri_paging_is_a_problem_in_the_report() {
     let report = text(&out.stdout);
     let problem = "- `KIRI_PAGING`: `joo` is not always, auto, never, 1 or 0; left out";
     assert!(report.contains(problem), "{report}");
-    assert!(report.contains("| Paging | auto | default |"), "{report}");
+    assert!(report.contains("| `paging` | auto | default |"), "{report}");
 }
 
 #[test]
@@ -524,7 +530,7 @@ fn a_theme_that_does_not_load_is_a_problem_in_the_report() {
     assert!(report.contains("## Problems"), "{report}");
     assert!(report.contains("- `/nonexistent/mine.toml`: "), "{report}");
     assert!(
-        report.contains("| Theme | `/nonexistent/mine.toml` | `--theme` |"),
+        report.contains("| `theme` | `/nonexistent/mine.toml` | `--theme` |"),
         "{report}"
     );
 }
@@ -648,7 +654,7 @@ fn values_with_pipes_backticks_and_control_characters_stay_in_their_cells() {
     let terminal = line("Terminal ");
     assert!(terminal.contains("none, `TERM=x|y`z` "), "{terminal}");
     assert_eq!(terminal.matches('│').count(), 3, "{terminal}");
-    let theme = line("Theme ");
+    let theme = line("│ `theme` ");
     assert!(theme.contains("`KIRI_THEME=a|b``c\\x09d` "), "{theme}");
     assert_eq!(theme.matches('│').count(), 4, "{theme}");
 }
@@ -847,7 +853,10 @@ fn raw_writes_the_markdown_into_a_terminal_too() {
     let output = in_terminal(&dir, &["--raw", "--mode", "kitty"], None);
     assert!(!output.contains('\x1b'), "{output:?}");
     assert!(output.contains("## Terminal"), "{output:?}");
-    assert!(output.contains("| Mode | kitty | `--mode` |"), "{output:?}");
+    assert!(
+        output.contains("| `mode` | kitty | `--mode` |"),
+        "{output:?}"
+    );
     assert!(!output.contains("--raw"), "{output:?}");
 }
 
@@ -1521,7 +1530,7 @@ fn inside_tmux_with_passthrough_none_tmux_is_left_alone() {
     let report = text(&out.stdout);
     assert!(!report.contains("\n| tmux |"), "{report}");
     assert!(
-        report.contains("| Passthrough | none | `--passthrough` |"),
+        report.contains("| `passthrough` | none | `--passthrough` |"),
         "{report}"
     );
 }
@@ -1540,7 +1549,7 @@ fn passthrough_tmux_on_a_pipe_outside_tmux_runs_no_tmux_command() {
     let report = text(&out.stdout);
     assert!(!report.contains("\n| tmux |"), "{report}");
     assert!(
-        report.contains("| Passthrough | tmux | `--passthrough` |"),
+        report.contains("| `passthrough` | tmux | `--passthrough` |"),
         "{report}"
     );
     assert!(
