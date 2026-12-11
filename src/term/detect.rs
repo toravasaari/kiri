@@ -455,6 +455,8 @@ pub(crate) fn profile(
         effort: wanted.effort,
         erase_keeps_sixel: facts::holds(Fact::EraseKeepsSixel, terminal.as_deref()),
         pads_sixel_to_bands: facts::holds(Fact::PadsSixelToBands, terminal.as_deref()),
+        stops_storing_images: facts::holds(Fact::StopsStoringImages, terminal.as_deref()),
+        loses_images_on_resize: facts::holds(Fact::LosesImagesOnResize, terminal.as_deref()),
     };
     (caps, sending)
 }

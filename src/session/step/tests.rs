@@ -657,7 +657,12 @@ fn a_resize_loses_the_images_where_the_terminal_lets_go_of_them_then() {
     // zellij drops the images it stores on a resize: they are lost before
     // the layout that sends them again.
     let mut placed = run(now);
-    placed.adapter = Chosen::Placed(Placed::new()).facts();
+    let zellij = Sending {
+        stops_storing_images: true,
+        loses_images_on_resize: true,
+        ..Sending::default()
+    };
+    placed.adapter = Chosen::Placed(Placed::new(zellij)).facts();
     let mut state = State::new(SearchCase::Smart);
     with_pager(30, 5, &mut state, placed, now, |pager| {
         step(pager, Msg::Shown(now));

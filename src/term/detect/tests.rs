@@ -2034,6 +2034,26 @@ fn forced_sixel_behind_tmux_in_zellij_with_no_probe_answer_takes_zellij_s_facts(
 }
 
 #[test]
+fn zellij_under_kitty_gets_a_placed_adapter_that_stores_a_limit_and_loses_its_images_on_resize() {
+    use crate::present::kitty::placed::STORES;
+    use crate::term::testing::placeholders::ZELLIJ_IN_KITTY;
+    let facts = adapter_facts(profiled_both(ZELLIJ_IN_KITTY));
+    assert_eq!(facts.stores_at_most, Some(STORES));
+    assert!(facts.loses_on_resize);
+}
+
+#[test]
+fn a_placed_terminal_the_table_does_not_name_has_no_store_limit_and_keeps_its_images() {
+    // The same answers under a name the table has no row of these facts
+    // for, as kitty's: nothing is known of its store or of a resize.
+    let answers =
+        crate::term::testing::placeholders::ZELLIJ_IN_KITTY.replace("Zellij(4601)", "foot(1.16.2)");
+    let facts = adapter_facts(profiled_both(&answers));
+    assert_eq!(facts.stores_at_most, None);
+    assert!(!facts.loses_on_resize);
+}
+
+#[test]
 fn zellij_under_kitty_and_ghostty_gets_images_placed_with_no_scroll_and_frames_drawn_by_kiri() {
     use crate::term::testing::placeholders::{ZELLIJ_IN_GHOSTTY, ZELLIJ_IN_KITTY};
     for answers in [ZELLIJ_IN_KITTY, ZELLIJ_IN_GHOSTTY] {

@@ -1164,12 +1164,22 @@ fn holding(parts: u16, frames: usize, caps: &Capabilities) -> (Encoder, Vec<Iden
 /// pixel as the ledger counts it.
 const PART: usize = 20 * 600 * 3;
 
+/// The facts of zellij, which the table names: it stops storing images past a
+/// limit and loses them on a resize.
+fn zellij() -> Sending {
+    Sending {
+        stops_storing_images: true,
+        loses_images_on_resize: true,
+        ..Sending::default()
+    }
+}
+
 /// An encoder on the placed adapter that holds the first `parts` parts of a
 /// page, sent a frame ago, and what it was sent.
 fn holding_placed(parts: u16, caps: &Capabilities) -> (Encoder, Vec<Identity>, Images) {
     let (_, placements) = parts_of_a_page(parts);
     let images = images_of(parts);
-    let mut encoder = Encoder::with_adapter(Sending::default(), Chosen::Placed(Placed::new()));
+    let mut encoder = Encoder::with_adapter(zellij(), Chosen::Placed(Placed::new(zellij())));
     let mut out = Vec::new();
     let ids = (placements.iter())
         .map(|placement| encoder.id(placement, &images, caps, &mut out).unwrap())
@@ -1180,7 +1190,7 @@ fn holding_placed(parts: u16, caps: &Capabilities) -> (Encoder, Vec<Identity>, I
 
 #[test]
 fn the_budget_stays_under_what_the_terminal_stores() {
-    let placed = || Encoder::with_adapter(Sending::default(), Chosen::Placed(Placed::new()));
+    let placed = || Encoder::with_adapter(zellij(), Chosen::Placed(Placed::new(zellij())));
     // From the start, before the pager sets the reader's.
     assert_eq!(placed().budget(), Some(STORES));
     let mut encoder = placed();

@@ -359,6 +359,12 @@ pub struct Sending {
     /// Whether the terminal grows a sixel to whole bands of six pixels and
     /// moves the cursor below that height, as zellij does.
     pub pads_sixel_to_bands: bool,
+    /// Whether the terminal stops storing images past a limit without a
+    /// word, as zellij does past about 251 MB.
+    pub stops_storing_images: bool,
+    /// Whether the terminal lets go of its images on a resize, as zellij
+    /// does.
+    pub loses_images_on_resize: bool,
 }
 
 impl Default for Sending {
@@ -371,6 +377,8 @@ impl Default for Sending {
             effort: Effort::DEFAULT,
             erase_keeps_sixel: false,
             pads_sixel_to_bands: false,
+            stops_storing_images: false,
+            loses_images_on_resize: false,
         }
     }
 }

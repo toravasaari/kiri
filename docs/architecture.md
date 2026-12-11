@@ -416,11 +416,13 @@ that is over the budget alone is kept. kitty and Ghostty keep about 320 MB
 of images for a screen and drop the oldest past that without telling,
 which is why the budget is there. Print mode has no budget, and sixel
 images are not counted. On the placed way the budget is the same setting, but
-never more than 200 MB (`STORES` in `src/present/kitty/placed.rs`): zellij
-stops storing new images without a word past about 251 MB. zellij also lets go
-of every image it stores when the pane is resized or split, so after a resize
-the encoder forgets what it sent, and the page drawn whole sends the images
-again.
+never more than 200 MB (`STORES` in `src/present/kitty/placed.rs`) where the
+table of facts says the terminal stops storing images, as it does of zellij,
+which stops storing new images without a word past about 251 MB. zellij also
+lets go of every image it stores when the pane is resized or split, so after a
+resize the encoder forgets what it sent, and the page drawn whole sends the
+images again; a terminal the table does not name is taken as kitty is, with
+no limit and its images kept.
 
 The presenter (`src/present/presenter.rs`) keeps what the screen shows, so
 a pager frame writes only the rows that changed since the last one, such as

@@ -61,7 +61,7 @@ impl Chosen {
             // Never behind a carrier that wraps graphics: the placements
             // would land at the terminal's cursor, not the pane's.
             Graphics::Kitty(_) if caps.places_images() && !caps.carrier.wraps_graphics => {
-                Self::Placed(Placed::new())
+                Self::Placed(Placed::new(sending))
             }
             Graphics::Blocks(blocks) => Self::Blocks(Blocks::new(blocks, caps)),
             _ => Self::Kitty(Kitty::new(caps)),

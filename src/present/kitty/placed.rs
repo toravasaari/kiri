@@ -15,20 +15,23 @@
 //!
 //! It checks nothing: kitty's check places with `U=1`, which such a
 //! terminal rejects, so it would never be answered. zellij stops storing
-//! new images without a word past about 251 MB, so the adapter's facts say
-//! how much it stores ([`Facts::stores_at_most`]): the encoder's budget
+//! new images without a word past about 251 MB, so where the table of
+//! facts says a terminal does (`StopsStoringImages`), the adapter's facts
+//! say how much it stores ([`Facts::stores_at_most`]): the encoder's budget
 //! stays under it, and the images a frame does not use are deleted with
 //! their data. zellij also lets go of every image it stores when the pane
-//! is resized or split, which the facts say too
+//! is resized or split (`LosesImagesOnResize`), which the facts say too
 //! ([`Facts::loses_on_resize`]): the encoder forgets what it sent, and the
-//! frame drawn whole after the resize sends the images again.
+//! frame drawn whole after the resize sends the images again. A terminal
+//! the table does not name is taken as kitty is: no limit, and its images
+//! kept over a resize.
 
 use std::io::{self, Write};
 use std::ops::Range;
 
 use crate::present::adapter::{
     Adapter, Answer, Cells, Crop, Drawing, Facts, FrameSignal, Held, Identity, Kept, Kind, Model,
-    Outgoing, Placing, Play, Row,
+    Outgoing, Placing, Play, Row, Sending,
 };
 use crate::present::cells::clip;
 use crate::present::cells::{Link, step_past, write_blanks};
@@ -43,6 +46,8 @@ mod tests;
 /// The most bytes of images that zellij stores: past about 251 MB it
 /// draws no new image and says nothing (measured with zellij 0.46.1). The
 /// encoder's budget is soft by what one frame sends, so this is well under.
+/// The table's `StopsStoringImages` row decides where it applies: only for
+/// a terminal it names.
 pub const STORES: usize = 200_000_000;
 
 const _: () = assert!(STORES < 250_000_000);
@@ -51,6 +56,10 @@ const _: () = assert!(STORES < 250_000_000);
 /// image itself.
 #[derive(Debug, Clone, Default)]
 pub struct Placed {
+    /// Whether the terminal stops storing images past [`STORES`].
+    stops_storing: bool,
+    /// Whether the terminal lets go of its images on a resize.
+    loses_on_resize: bool,
     /// The pieces of the row written last, kept back.
     kept: Vec<Kept>,
     /// The number the last band was placed under, which is never used
@@ -62,9 +71,15 @@ pub struct Placed {
 }
 
 impl Placed {
-    /// The adapter, which has kept nothing back.
-    pub fn new() -> Self {
-        Self::default()
+    /// The adapter, which has kept nothing back, for a terminal with the
+    /// facts of `sending`: a terminal the table does not name has no limit
+    /// on what it stores and keeps its images over a resize.
+    pub fn new(sending: Sending) -> Self {
+        Self {
+            stops_storing: sending.stops_storing_images,
+            loses_on_resize: sending.loses_images_on_resize,
+            ..Self::default()
+        }
     }
 }
 
@@ -85,8 +100,8 @@ impl Adapter for Placed {
             rows_moved_by_picture: 0,
             draws_by_row: false,
             redraws_on_focus: false,
-            stores_at_most: Some(STORES),
-            loses_on_resize: true,
+            stores_at_most: self.stops_storing.then_some(STORES),
+            loses_on_resize: self.loses_on_resize,
             erase_keeps_pictures: false,
         }
     }

@@ -1489,7 +1489,10 @@ fn printed_placed_copies(next: &mut u32) -> Vec<String> {
         cell_pixels: Some((10, 20)),
         ..Capabilities::kitty(40)
     };
-    let encoder = Encoder::with_adapter(Sending::default(), Chosen::Placed(Placed::new()));
+    let encoder = Encoder::with_adapter(
+        Sending::default(),
+        Chosen::Placed(Placed::new(Sending::default())),
+    );
     let mut out = Vec::new();
     write_through(
         encoder,

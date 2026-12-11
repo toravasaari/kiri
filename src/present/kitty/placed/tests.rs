@@ -80,7 +80,7 @@ fn text(bytes: &[u8]) -> String {
 /// What each of `rows` writes, and each piece it keeps back: what it
 /// shows, and the bytes that place it as [`NUMBER`] and take it away.
 fn shown(rows: &[Row<'_>]) -> String {
-    let mut placed = Placed::new();
+    let mut placed = Placed::new(Sending::default());
     let mut lines = Vec::new();
     for row in rows {
         let (cells, kept) = written(&mut placed, row);
@@ -110,7 +110,7 @@ fn shown(rows: &[Row<'_>]) -> String {
 
 #[test]
 fn it_holds_images_draws_pixels_over_blank_cells_and_does_not_scroll() {
-    let mut placed = Placed::new();
+    let mut placed = Placed::new(Sending::default());
     let facts = placed.facts();
     assert_eq!(facts.model, Model::Held);
     assert!(placed.holds_images() && placed.held().is_some());
@@ -119,12 +119,30 @@ fn it_holds_images_draws_pixels_over_blank_cells_and_does_not_scroll() {
     assert_eq!(facts.drawing, Drawing::Pixels);
     assert!(facts.rows_moved_by_picture == 0 && !facts.draws_by_row && !facts.redraws_on_focus);
     assert!(!facts.erase_keeps_pictures);
+    // A terminal the table does not name: no limit, and nothing lost.
+    assert_eq!(facts.stores_at_most, None);
+    assert!(!facts.loses_on_resize);
+}
+
+#[test]
+fn where_the_table_names_the_terminal_it_stores_a_limit_and_loses_its_images_on_resize() {
+    let zellij = Sending {
+        stops_storing_images: true,
+        loses_images_on_resize: true,
+        ..Sending::default()
+    };
+    let facts = Placed::new(zellij).facts();
+    assert_eq!(facts.stores_at_most, Some(STORES));
+    assert!(facts.loses_on_resize);
 }
 
 #[test]
 fn a_row_is_blank_cells_and_one_piece_with_the_crop_of_the_row() {
     let (block, images) = (placement(4, 3), Images::new());
-    let (cells, kept) = written(&mut Placed::new(), &row(IMAGE, (&block, &images), 1, 1..4));
+    let (cells, kept) = written(
+        &mut Placed::new(Sending::default()),
+        &row(IMAGE, (&block, &images), 1, 1..4),
+    );
     assert_eq!(cells, b"\x1b7   \x1b8\x1b[3C");
     let crop = Crop {
         image: IMAGE,
@@ -153,7 +171,7 @@ fn a_row_that_reaches_the_last_column_writes_no_step_after_it() {
         last: true,
         ..row(IMAGE, (&block, &images), 0, 0..2)
     };
-    let (cells, kept) = written(&mut Placed::new(), &last);
+    let (cells, kept) = written(&mut Placed::new(Sending::default()), &last);
     assert_eq!(cells, b"\x1b7  \x1b8");
     assert_eq!(kept.len(), 1);
 }
@@ -161,7 +179,7 @@ fn a_row_that_reaches_the_last_column_writes_no_step_after_it() {
 #[test]
 fn the_pieces_of_a_row_are_taken_once() {
     let (block, images) = (placement(2, 1), Images::new());
-    let mut placed = Placed::new();
+    let mut placed = Placed::new(Sending::default());
     let (_, kept) = written(&mut placed, &row(IMAGE, (&block, &images), 0, 0..2));
     assert_eq!(kept.len(), 1);
     assert!(placed.take_kept().is_empty());
@@ -169,7 +187,7 @@ fn the_pieces_of_a_row_are_taken_once() {
 
 #[test]
 fn it_checks_nothing_and_reads_no_answer() {
-    let mut placed = Placed::new();
+    let mut placed = Placed::new(Sending::default());
     let cells = Cells {
         columns: 2,
         rows: 1,
@@ -195,7 +213,7 @@ fn images_are_sent_without_a_placement_and_deleted_with_their_data() {
         kind,
         effort,
     };
-    let mut placed = Placed::new();
+    let mut placed = Placed::new(Sending::default());
     let cells = Cells {
         columns: 2,
         rows: 1,
@@ -231,7 +249,7 @@ fn an_image_sent_or_deleted_is_told_as_unplaced_once_and_a_frame_is_not() {
         kind,
         effort: Effort::new(1),
     };
-    let mut placed = Placed::new();
+    let mut placed = Placed::new(Sending::default());
     assert!(placed.take_unplaced().is_empty());
     let cells = Cells {
         columns: 2,
@@ -250,7 +268,7 @@ fn an_image_sent_or_deleted_is_told_as_unplaced_once_and_a_frame_is_not() {
 #[test]
 fn a_piece_is_placed_and_taken_away_by_its_number_as_graphics_writes_it() {
     let crop = crop(IMAGE, 2, &(1..3), CELL);
-    let mut placed = Placed::new();
+    let mut placed = Placed::new(Sending::default());
     assert_eq!(
         bytes(|out| placed.place_crop(&crop, NUMBER, out)),
         bytes(|out| graphics::place_row(out, &crop, NUMBER))
@@ -263,7 +281,7 @@ fn a_piece_is_placed_and_taken_away_by_its_number_as_graphics_writes_it() {
 
 #[test]
 fn each_band_is_placed_under_a_number_of_its_own_over_the_text() {
-    let mut placed = Placed::new();
+    let mut placed = Placed::new(Sending::default());
     let placing = Placing {
         image: IMAGE,
         down: 3,
@@ -365,6 +383,6 @@ fn a_row_of_a_frame() {
 
 #[test]
 fn the_nudge_is_a_save_and_restore_of_the_cursor_as_kittys_is() {
-    let nudge = bytes(|out| Placed::new().nudge(out));
+    let nudge = bytes(|out| Placed::new(Sending::default()).nudge(out));
     assert_eq!(nudge, b"\x1b7\x1b8");
 }

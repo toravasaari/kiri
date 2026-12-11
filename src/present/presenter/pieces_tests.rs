@@ -268,7 +268,10 @@ pub(super) fn run(items: &[Item], frames: &[Frame]) -> Result<Vec<String>, Strin
     let (images, placements) = pictures();
     let documents = placements.map(|placements| lines(items, &placements));
     let caps = caps();
-    let mut encoder = Encoder::with_adapter(Sending::default(), Chosen::Placed(Placed::new()));
+    let mut encoder = Encoder::with_adapter(
+        Sending::default(),
+        Chosen::Placed(Placed::new(Sending::default())),
+    );
     let mut presenter = Presenter::default();
     let mut screen = Screen::new();
     let mut ids = HashMap::new();
