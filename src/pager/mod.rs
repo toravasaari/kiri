@@ -397,9 +397,9 @@ impl<T: Terminal> Driver<'_, '_, '_, T> {
                 }
                 other => matches!(other, Ended::Idle),
             };
-            let near = layouts::near(shown.top(), rows);
-            let changed = layouts::went_on(&mut laid, idle, content, inputs, near);
-            again = Some(turn_after(changed, &mut ticked, self.tools.terminal.now()));
+            let (terminal, view) = (&*self.tools.terminal, (shown.top(), rows));
+            let changed = layouts::went_on(&mut laid, idle, (content, inputs), view, terminal);
+            again = Some(turn_after(changed, &mut ticked, terminal.now()));
         };
         if closed.quit {
             return Ok(false);
