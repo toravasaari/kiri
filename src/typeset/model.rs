@@ -329,6 +329,21 @@ impl Steps {
     }
 }
 
+/// The text a block has of its own, from [`Block::own`].
+#[derive(Debug, Clone, Copy)]
+pub enum Own<'a> {
+    /// The inlines of a heading, a paragraph or a term.
+    Content(&'a [Inline]),
+    /// The summary of a `<details>`.
+    Summary(&'a [Inline]),
+    /// The code of a code block, shared with the document.
+    Code(&'a Arc<str>),
+    /// The source of an HTML block, or of front matter shown as source.
+    Source(&'a str),
+    /// The title the author wrote on an alert.
+    Title(&'a str),
+}
+
 impl Block {
     /// What this block holds of other blocks. This is the only place that
     /// says which kinds of block hold others, so a new kind does not
@@ -374,16 +389,42 @@ impl Block {
         direct.chain(in_items)
     }
 
+    /// The text a block has of its own, and which kind of text it is: the
+    /// one place that says it, so a new kind does not compile until it is
+    /// decided here. The cells of a table and the leaves of front matter
+    /// that is shown as a map are not here: their grid numbers them.
+    pub fn own(&self) -> Option<Own<'_>> {
+        match self {
+            Self::Heading { content, .. } | Self::Paragraph(content) | Self::Term(content) => {
+                Some(Own::Content(content))
+            }
+            Self::Details { summary, .. } => Some(Own::Summary(summary)),
+            Self::CodeBlock { code, .. } => Some(Own::Code(code)),
+            Self::Html(source) => Some(Own::Source(source)),
+            Self::Alert { title, .. } => title.as_deref().map(Own::Title),
+            Self::FrontMatter(front_matter) => match front_matter_texts(front_matter) {
+                FrontMatterTexts::Source => Some(Own::Source(&front_matter.source)),
+                FrontMatterTexts::None | FrontMatterTexts::Leaves(_) => None,
+            },
+            Self::Table(_)
+            | Self::BlockQuote(_)
+            | Self::Centered(_)
+            | Self::List(_)
+            | Self::DefinitionList(_)
+            | Self::ThematicBreak
+            | Self::Note(_)
+            | Self::Error(_)
+            | Self::ImageFile(_) => None,
+        }
+    }
+
     /// The runs of inlines directly in this block and in the blocks inside
     /// it, in the order they are shown: a paragraph's, a heading's, a
     /// summary's and a table's cells'.
     pub fn inline_runs(&self) -> Vec<&[Inline]> {
-        let own: Vec<&[Inline]> = match self {
-            Self::Heading { content, .. } | Self::Paragraph(content) | Self::Term(content) => {
-                vec![content]
-            }
-            Self::Table(table) => table.parsed_inlines().into_iter().flatten().collect(),
-            Self::Details { summary, .. } => vec![summary],
+        let own: Vec<&[Inline]> = match (self, self.own()) {
+            (_, Some(Own::Content(inlines) | Own::Summary(inlines))) => vec![inlines],
+            (Self::Table(table), _) => table.parsed_inlines().into_iter().flatten().collect(),
             _ => Vec::new(),
         };
         (own.into_iter())

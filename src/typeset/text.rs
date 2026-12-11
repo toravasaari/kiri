@@ -37,7 +37,7 @@ use std::sync::Arc;
 
 use crate::typeset::grid::{self, Cell, Grid, Leaves};
 use crate::typeset::model::{Block, Document, Image, Inline};
-pub use crate::typeset::model::{FrontMatterTexts, front_matter_texts};
+pub use crate::typeset::model::{FrontMatterTexts, Own, front_matter_texts};
 #[cfg(test)]
 use crate::typeset::position::{Pos, Within};
 use crate::typeset::source_rows::SourceRows;
@@ -344,30 +344,25 @@ pub enum Part {
     Title,
 }
 
+impl Own<'_> {
+    /// Which part of its block this text is.
+    pub fn part(&self) -> Part {
+        match self {
+            Own::Content(_) => Part::Content,
+            Own::Summary(_) => Part::Summary,
+            Own::Code(_) | Own::Source(_) => Part::Source,
+            Own::Title(_) => Part::Title,
+        }
+    }
+}
+
 /// The number of the text of `block` that is `part`, or none when the block
 /// has no such text.
 pub fn number(block: &Block, part: Part) -> Option<usize> {
-    let has = match block {
-        Block::Heading { .. } | Block::Paragraph(_) | Block::Term(_) => part == Part::Content,
-        Block::Details { .. } => part == Part::Summary,
-        Block::CodeBlock { .. } | Block::Html(_) => part == Part::Source,
-        Block::Alert { title, .. } => part == Part::Title && title.is_some(),
-        Block::FrontMatter(front_matter) => {
-            part == Part::Source
-                && matches!(front_matter_texts(front_matter), FrontMatterTexts::Source)
-        }
-        // A table's texts are its cells, numbered by its grid.
-        Block::Table(_)
-        | Block::BlockQuote(_)
-        | Block::Centered(_)
-        | Block::List(_)
-        | Block::DefinitionList(_)
-        | Block::ThematicBreak
-        | Block::Note(_)
-        | Block::Error(_)
-        | Block::ImageFile(_) => false,
-    };
-    has.then_some(0)
+    block
+        .own()
+        .is_some_and(|own| own.part() == part)
+        .then_some(0)
 }
 
 /// The texts of `block`. `visit` is called with the number of the text, an
@@ -377,10 +372,6 @@ pub fn pieces_with(
     visit: &mut impl FnMut(usize, &Inline, Range<usize>),
 ) -> Vec<Piece> {
     let mut pieces = Vec::new();
-    // The one text a block has of `part` is where [`number`] says it is.
-    let own = |pieces: &[Piece], part| {
-        debug_assert_eq!(number(block, part), Some(pieces.len()));
-    };
     let mut inlines = |pieces: &mut Vec<Piece>, before, content: &[Inline]| {
         let number = pieces.len();
         let mut text = String::new();
@@ -392,59 +383,34 @@ pub fn pieces_with(
             text: text.into(),
         });
     };
-    match block {
-        Block::Heading { content, .. } | Block::Paragraph(content) | Block::Term(content) => {
-            own(&pieces, Part::Content);
+    // The line break that ends the code or the HTML is not part of it: the
+    // break between blocks is.
+    match block.own() {
+        Some(Own::Content(content) | Own::Summary(content)) => {
             inlines(&mut pieces, Before::Line, content);
         }
-        Block::Details { summary, .. } => {
-            own(&pieces, Part::Summary);
-            inlines(&mut pieces, Before::Line, summary);
-        }
-        Block::Table(table) => {
-            // The cells are the grid's, a row at a time; a cell's own texts,
-            // one for each of its paragraphs, come one below another.
-            let cells = grid::table_grid(table, |number, inlines, _, _| (number, inlines));
-            each_leaf(&cells, &mut |(number, content), before| {
-                debug_assert_eq!(*number, pieces.len());
-                inlines(&mut pieces, before, content);
-            });
-        }
-        // The line break that ends the code or the HTML is not part of it:
-        // the break between blocks is.
-        Block::CodeBlock { code, .. } => {
-            own(&pieces, Part::Source);
-            pieces.push(Piece::shared(code));
-        }
-        Block::Html(source) => {
-            own(&pieces, Part::Source);
-            pieces.push(Piece::line(without_last_break(source)));
-        }
-        Block::Alert {
-            title: Some(title), ..
-        } => {
-            own(&pieces, Part::Title);
-            pieces.push(Piece::line(title.as_str()));
-        }
-        Block::FrontMatter(front_matter) => match front_matter_texts(front_matter) {
-            FrontMatterTexts::None => {}
-            FrontMatterTexts::Leaves(entries) => {
-                leaves_of(&grid::front_matter_grid(entries, &LeafTexts), &mut pieces);
+        Some(Own::Code(code)) => pieces.push(Piece::shared(code)),
+        Some(Own::Source(source)) => pieces.push(Piece::line(without_last_break(source))),
+        Some(Own::Title(title)) => pieces.push(Piece::line(title)),
+        // What a grid numbers: a table's cells, a row at a time, and the
+        // leaves of front matter.
+        None => match block {
+            Block::Table(table) => {
+                // A cell's own texts, one for each of its paragraphs, come
+                // one below another.
+                let cells = grid::table_grid(table, |number, inlines, _, _| (number, inlines));
+                each_leaf(&cells, &mut |(number, content), before| {
+                    debug_assert_eq!(*number, pieces.len());
+                    inlines(&mut pieces, before, content);
+                });
             }
-            FrontMatterTexts::Source => {
-                own(&pieces, Part::Source);
-                pieces.push(Piece::line(without_last_break(&front_matter.source)));
+            Block::FrontMatter(front_matter) => {
+                if let FrontMatterTexts::Leaves(entries) = front_matter_texts(front_matter) {
+                    leaves_of(&grid::front_matter_grid(entries, &LeafTexts), &mut pieces);
+                }
             }
+            _ => {}
         },
-        Block::Alert { title: None, .. }
-        | Block::BlockQuote(_)
-        | Block::Centered(_)
-        | Block::List(_)
-        | Block::DefinitionList(_)
-        | Block::ThematicBreak
-        | Block::Note(_)
-        | Block::Error(_)
-        | Block::ImageFile(_) => {}
     }
     pieces
 }
