@@ -56,7 +56,7 @@ use crate::typeset::model::{Block, Inline, Table};
 use crate::typeset::rendition::{self, PictureState, RenditionKind};
 use crate::typeset::stretch::Tables;
 use crate::typeset::style::{Band, Line, Loading, Origin, Span, Style, push, push_span};
-use crate::typeset::text::{self, Cursor, Part};
+use crate::typeset::text::{self, Cursor};
 use crate::typeset::theme::Look;
 use crate::typeset::walk::Walk;
 use crate::typeset::wrap::{split, wrap};
@@ -620,17 +620,14 @@ impl Layout<'_> {
     fn block(&self, block: &Block, width: usize, context: Context) -> Vec<Line> {
         // What a block lays out of its own text starts text number 0, and a
         // block with none leaves nothing to show of the document.
-        self.text_is(None);
+        let number = text::own_number(block);
+        self.text_is(number);
         match block {
-            Block::FrontMatter(front_matter) => self.front_matter(block, front_matter, width),
+            Block::FrontMatter(front_matter) => self.front_matter(front_matter, width),
             Block::Heading { level, content, .. } => {
-                let number = text::number(block, Part::Content);
-                self.text_is(number);
                 self.heading(*level, content, number, width, context)
             }
             Block::Paragraph(content) => {
-                let number = text::number(block, Part::Content);
-                self.text_is(number);
                 let mut lines = self.paragraph(content, &Style::default(), width);
                 // A lone image drawn as a picture stands in the place of
                 // its alt text, which is the paragraph's.
@@ -648,8 +645,6 @@ impl Layout<'_> {
                 ..
             } => {
                 let language = language.as_deref();
-                let number = text::number(block, Part::Source);
-                self.text_is(number);
                 if let Some(mut lines) = self.diagram(language, code, width) {
                     let length = text::without_last_break(code).len();
                     Self::show_as_picture(&mut lines, number, 0..length);
@@ -660,12 +655,12 @@ impl Layout<'_> {
                 lines
             }
             Block::BlockQuote(blocks) => self.quote(blocks, width, context),
-            Block::Alert { .. } => self.alert(block, width, context),
+            Block::Alert { .. } => self.alert(block, number, width, context),
             Block::List(list) => self.list(list, width, context),
             Block::DefinitionList(list) => self.definition_list(list, width, context),
-            Block::Term(content) => self.term(block, content, width),
+            Block::Term(content) => self.term(content, width),
             Block::Details { summary, blocks } => {
-                let mut lines = self.summary(summary, text::number(block, Part::Summary), width);
+                let mut lines = self.summary(summary, number, width);
                 append_block(
                     &mut lines,
                     self.blocks(blocks, width, context),
@@ -677,7 +672,6 @@ impl Layout<'_> {
             Block::Table(table) => self.table(table, width),
             Block::ThematicBreak => vec![self.rule(width)],
             Block::Html(html) => {
-                let number = text::number(block, Part::Source);
                 let style = self.muted(Style::default());
                 let mut start = 0;
                 let mut lines = Vec::new();

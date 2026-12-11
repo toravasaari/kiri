@@ -4,7 +4,6 @@ use crate::typeset::color::Color;
 use crate::typeset::layout::{Context, Layout};
 use crate::typeset::model::{AlertKind, Block};
 use crate::typeset::style::{Line, Origin, Span, Style, push};
-use crate::typeset::text::{self, Part};
 use crate::typeset::theme::{InlineCode, Look};
 use crate::typeset::wrap::{width as width_of, wrap};
 
@@ -29,7 +28,13 @@ impl Layout<'_> {
     /// A GitHub alert: a bar and a title in the kind's colour over a tint
     /// of it. Without styling, a quote with the title on its first line.
     #[expect(clippy::too_many_lines)]
-    pub(super) fn alert(&self, alert: &Block, width: usize, context: Context) -> Vec<Line> {
+    pub(super) fn alert(
+        &self,
+        alert: &Block,
+        number: Option<usize>,
+        width: usize,
+        context: Context,
+    ) -> Vec<Line> {
         let Block::Alert {
             kind,
             title,
@@ -40,8 +45,8 @@ impl Layout<'_> {
         };
         let kind = *kind;
         // The title the author wrote is the document's, and it is text
-        // number `number`; the name of the kind is the layout's.
-        let written = title.as_deref().zip(text::number(alert, Part::Title));
+        // number 0; the name of the kind is the layout's.
+        let written = title.as_deref().zip(number);
         let title = title.as_deref().unwrap_or(kind.name());
         let titled = |span: Span| match written {
             Some((title, number)) => {

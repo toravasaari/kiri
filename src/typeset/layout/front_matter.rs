@@ -7,20 +7,14 @@ use crate::typeset::layout::table::{self, Content};
 use crate::typeset::layout::{Layout, code};
 use crate::typeset::model::{Block, FrontMatter};
 use crate::typeset::style::{Line, Origin, Spaces, Span, Style};
-use crate::typeset::text::{self, FrontMatterTexts, Part};
+use crate::typeset::text::{self, FrontMatterTexts};
 
 impl Layout<'_> {
-    pub(super) fn front_matter(
-        &self,
-        block: &Block,
-        front_matter: &FrontMatter,
-        width: usize,
-    ) -> Vec<Line> {
+    pub(super) fn front_matter(&self, front_matter: &FrontMatter, width: usize) -> Vec<Line> {
         // Code that is the front matter's source is the text of it when the
         // text is the source; shown as code in place of keys and values it
         // shows none of them.
         let code = || {
-            self.text_is(text::number(block, Part::Source));
             self.code_block(
                 Some(&front_matter.language),
                 &front_matter.source,

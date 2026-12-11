@@ -12,7 +12,6 @@ use crate::typeset::reading::page::{Flow, Look, Shape};
 use crate::typeset::reading::pixels::Pixels;
 use crate::typeset::reading::text::{self, Run};
 use crate::typeset::style::Origins;
-use crate::typeset::text::{Part, number as number_of};
 
 impl Flow<'_> {
     /// Lays a block quote out at `x`: its blocks indented past a bar in the
@@ -37,7 +36,14 @@ impl Flow<'_> {
     /// Lays an alert out: a tint over the room, a bar down its left edge,
     /// the title in the kind's colour after the kind's icon, and the blocks
     /// inside, in the room that is left.
-    pub(super) fn alert(&mut self, block: &Block, x: f32, width: f32, depth: usize) {
+    pub(super) fn alert(
+        &mut self,
+        block: &Block,
+        number: Option<usize>,
+        x: f32,
+        width: f32,
+        depth: usize,
+    ) {
         let Block::Alert {
             kind,
             title,
@@ -72,7 +78,7 @@ impl Flow<'_> {
         };
         // The title the author wrote is the document's; the name of the kind
         // is the layout's.
-        let written = title.as_deref().zip(number_of(block, Part::Title));
+        let written = title.as_deref().zip(number);
         let name = title.as_deref().unwrap_or(kind.name());
         let name = Run {
             from: written.map_or_else(Origins::default, |(title, number)| {
@@ -100,6 +106,8 @@ impl Flow<'_> {
                 pixels,
             },
         );
+        // The child flow starts with its cursor off, so the dispatch's call
+        // does not reach it.
         inner.text_is(written.map(|(_, number)| number));
         inner.y += inner.text(title, inner_x + icon_room);
         inner.y += look.spacing.alert_title_gap * size;
