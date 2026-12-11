@@ -99,6 +99,8 @@ impl Flow<'_> {
                 pixels,
             },
         );
+        // The child flow starts with its cursor off, so the dispatch's call
+        // does not reach it.
         inner.text_is(written.map(|(_, number)| number));
         inner.y += inner.text(title, inner_x + icon_room);
         inner.y += look.spacing.alert_title_gap * size;
