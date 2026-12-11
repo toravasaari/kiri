@@ -329,7 +329,7 @@ pub enum Drawing {
 }
 
 /// What only sending reads of a run's profile: the sending half, made with
-/// the layout half by `term::detect::profile` and given to the encoder
+/// the layout half by `present::profile::profile` and given to the encoder
 /// once. Nothing in it is read by layout or by loads. It carries the
 /// terminal's facts that only sending needs, which the adapters read and,
 /// through their facts, the session. What both sides read, such as who
