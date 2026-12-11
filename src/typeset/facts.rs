@@ -231,9 +231,8 @@ const TABLE: &[Entry] = &[
         fact: Fact::StopsStoringImages,
         terminals: &[Named::any("Zellij(")],
         why: "zellij stops storing new images without a word past about 251 MB \
-              (measured with zellij 0.46.1), so kiri's budget stays under the \
-              measured number, `STORES` in the placed adapter, which this row says \
-              where to apply.",
+              (measured with zellij 0.46.1). kiri stays under it, at `STORES` in \
+              the placed adapter, which this row says where to apply.",
     },
     Entry {
         fact: Fact::LosesImagesOnResize,
