@@ -1209,9 +1209,8 @@ engine uses none of the others, the terminal layer uses the typesetting
 engine, the state engine uses both, and the platform uses all three. A
 mixed module (`images`, `diagrams`, `pager`, `config`, `term`) has code in
 two parts, so its pieces follow this rule one by one. The guard test allows
-no exceptions to the rule today. The crossings that remain inside a mixed
-module, which the test cannot see, are listed under "Exceptions to the
-direction", below.
+no exceptions to the rule today, and none remain inside a mixed module
+that it cannot see.
 
 ### Every module
 
