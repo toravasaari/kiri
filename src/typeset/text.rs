@@ -36,8 +36,8 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use crate::typeset::grid::{self, Cell, Grid, Leaves};
-use crate::typeset::model::{Block, Document, Image, Inline};
-pub use crate::typeset::model::{FrontMatterTexts, Own, front_matter_texts};
+use crate::typeset::model::{Block, Document, Image, Inline, Own};
+pub use crate::typeset::model::{FrontMatterTexts, front_matter_texts};
 #[cfg(test)]
 use crate::typeset::position::{Pos, Within};
 use crate::typeset::source_rows::SourceRows;
@@ -383,12 +383,12 @@ pub fn pieces_with(
             text: text.into(),
         });
     };
-    // The line break that ends the code or the HTML is not part of it: the
-    // break between blocks is.
     match block.own() {
         Some(Own::Content(content) | Own::Summary(content)) => {
             inlines(&mut pieces, Before::Line, content);
         }
+        // The line break that ends the code or the HTML is not part of it:
+        // the break between blocks is.
         Some(Own::Code(code)) => pieces.push(Piece::shared(code)),
         Some(Own::Source(source)) => pieces.push(Piece::line(without_last_break(source))),
         Some(Own::Title(title)) => pieces.push(Piece::line(title)),
