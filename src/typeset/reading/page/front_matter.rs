@@ -2,22 +2,16 @@
 //! source in a code block when it is shown as source.
 
 use crate::typeset::grid::{Leaves, front_matter_grid};
-use crate::typeset::model::{Block, FrontMatter, Inline};
+use crate::typeset::model::{FrontMatter, Inline};
 use crate::typeset::reading::page::{Flow, FrontMatterShown, Leaf};
-use crate::typeset::text::{self, FrontMatterTexts, Part};
+use crate::typeset::text::{self, FrontMatterTexts};
 
 impl Flow<'_> {
     /// Lays front matter out at `x` in `width` pixels: a table of its keys
     /// and values when it has keys, otherwise, or when it is asked for as
     /// code, a code block; an empty one is nothing. It does not use the
     /// area: its cells wrap and it never scrolls.
-    pub(super) fn front_matter(
-        &mut self,
-        block: &Block,
-        front_matter: &FrontMatter,
-        x: f32,
-        width: f32,
-    ) {
+    pub(super) fn front_matter(&mut self, front_matter: &FrontMatter, x: f32, width: f32) {
         let texts = text::front_matter_texts(front_matter);
         if texts == FrontMatterTexts::None {
             return;
@@ -31,7 +25,6 @@ impl Flow<'_> {
             _ => {
                 // The source is the text of front matter that has no keys
                 // and values; shown in place of them, it shows none.
-                self.text_is(text::number(block, Part::Source));
                 self.code(Some(&front_matter.language), &front_matter.source, x, width);
             }
         }

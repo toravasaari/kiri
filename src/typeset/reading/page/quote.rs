@@ -12,7 +12,6 @@ use crate::typeset::reading::page::{Flow, Look, Shape};
 use crate::typeset::reading::pixels::Pixels;
 use crate::typeset::reading::text::{self, Run};
 use crate::typeset::style::Origins;
-use crate::typeset::text::{Part, number as number_of};
 
 impl Flow<'_> {
     /// Lays a block quote out at `x`: its blocks indented past a bar in the
@@ -72,7 +71,7 @@ impl Flow<'_> {
         };
         // The title the author wrote is the document's; the name of the kind
         // is the layout's.
-        let written = title.as_deref().zip(number_of(block, Part::Title));
+        let written = title.as_deref().zip(block.own().map(|_| 0));
         let name = title.as_deref().unwrap_or(kind.name());
         let name = Run {
             from: written.map_or_else(Origins::default, |(title, number)| {

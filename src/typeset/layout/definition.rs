@@ -4,7 +4,6 @@
 use crate::typeset::layout::{Context, Layout};
 use crate::typeset::model::{Block, DefinitionList, Inline};
 use crate::typeset::style::{Line, Span, Style};
-use crate::typeset::text::{self, Part};
 
 /// The columns a definition is indented by: the width of a bullet and its
 /// space, as a list indents its items.
@@ -54,8 +53,7 @@ impl Layout<'_> {
     }
 
     /// A term: its inlines in bold. An empty term draws no line.
-    pub(super) fn term(&self, block: &Block, content: &[Inline], width: usize) -> Vec<Line> {
-        self.text_is(text::number(block, Part::Content));
+    pub(super) fn term(&self, content: &[Inline], width: usize) -> Vec<Line> {
         if content.is_empty() {
             return Vec::new();
         }
