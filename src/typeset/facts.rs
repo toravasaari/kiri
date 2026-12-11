@@ -9,7 +9,7 @@
 //! is not listed behaves as before the fact existed, with one exception: on
 //! the placed path (kitty's graphics protocol for a terminal that rejects
 //! Unicode placeholders), a terminal the table does not name is treated as
-//! kitty is, with no limit on what it stores and its images kept over a
+//! kitty is, with no limit of its own on what it stores and its images kept over a
 //! resize, until it is measured.
 //!
 //! The name is the terminal's answer to the version query, such as
@@ -22,8 +22,8 @@
 //! keeping the pixels of a sixel under them, and a sixel growing to whole
 //! bands of six pixels with the cursor moved below that height, a terminal
 //! that stops storing images past a limit without a word, one that lets go
-//! of its images on a resize, and, one fact for each, the groups of block characters above half blocks and quadrants
-//! that a terminal draws itself: eighths, sextants, wedges and octants
+//! of its images on a resize, and, one fact for each, the groups of block
+//! characters above half blocks and quadrants that a terminal draws itself: eighths, sextants, wedges and octants
 //! (`block_set` puts them together, `block_why` says why).
 //! Callers ask `holds(fact, name)` with the name from the version answer; a
 //! fact about a carrier, such as tmux, is asked of the carrier's name the

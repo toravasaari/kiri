@@ -259,6 +259,15 @@ fn check(
     Ok(())
 }
 
+/// The facts of zellij, which the table names.
+fn zellij() -> Sending {
+    Sending {
+        stops_storing_images: true,
+        loses_images_on_resize: true,
+        ..Sending::default()
+    }
+}
+
 /// What the pager writes for each of `frames` on the document of `items`,
 /// and then as it quits, the last of them: each checked on a screen as
 /// zellij keeps it, the first failure as the error. A frame that shows the
@@ -268,10 +277,7 @@ pub(super) fn run(items: &[Item], frames: &[Frame]) -> Result<Vec<String>, Strin
     let (images, placements) = pictures();
     let documents = placements.map(|placements| lines(items, &placements));
     let caps = caps();
-    let mut encoder = Encoder::with_adapter(
-        Sending::default(),
-        Chosen::Placed(Placed::new(Sending::default())),
-    );
+    let mut encoder = Encoder::with_adapter(zellij(), Chosen::Placed(Placed::new(zellij())));
     let mut presenter = Presenter::default();
     let mut screen = Screen::new();
     let mut ids = HashMap::new();

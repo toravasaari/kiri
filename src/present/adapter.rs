@@ -296,7 +296,8 @@ pub struct Facts {
     /// the terminal stores before it stops taking new ones without a word,
     /// as zellij does: the encoder's budget stays under it. `None` where
     /// the terminal makes room itself, as kitty does by letting the oldest
-    /// go, or holds nothing.
+    /// go, or holds nothing, or where the table does not say it stops
+    /// storing (a placed terminal it does not name).
     pub stores_at_most: Option<usize>,
     /// Whether the terminal lets go of the images it stores when the
     /// window or the pane is resized, as zellij does: the encoder then
