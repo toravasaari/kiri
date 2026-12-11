@@ -1059,6 +1059,7 @@ mod tests {
     use std::hash::{DefaultHasher, Hash, Hasher};
 
     use super::*;
+    use crate::typeset::text;
 
     fn hash_of(document: &Document) -> u64 {
         let mut hasher = DefaultHasher::new();
@@ -1465,5 +1466,141 @@ mod tests {
             value.yaml(),
             "notes:\n  text: |\n    one\n    two\n  folded: one two\n"
         );
+    }
+
+    /// One block of each of the 17 kinds: the ten that the test of
+    /// `is_centred_in_wrapper` builds, then the rest. An alert is in it
+    /// twice, with a title and without one.
+    pub(crate) fn one_of_each_kind() -> Vec<Block> {
+        let list = List {
+            start: None,
+            tight: true,
+            footnotes: false,
+            items: Vec::new(),
+        };
+        vec![
+            paragraph("t"),
+            Block::Heading {
+                level: 2,
+                content: vec![Inline::Text("t".into())],
+                id: None,
+            },
+            Block::CodeBlock {
+                language: None,
+                code: "c".into(),
+                whole_file: false,
+            },
+            Block::List(list),
+            Block::BlockQuote(vec![paragraph("t")]),
+            Block::Centered(vec![paragraph("t")]),
+            Block::Details {
+                summary: vec![Inline::Text("s".into())],
+                blocks: vec![paragraph("t")],
+            },
+            Block::ThematicBreak,
+            Block::Html("<p>".into()),
+            Block::Note("n".into()),
+            Block::FrontMatter(FrontMatter {
+                language: "php".into(),
+                source: "<?php\n".into(),
+                value: None,
+            }),
+            Block::Alert {
+                kind: AlertKind::Note,
+                title: Some("t".into()),
+                blocks: vec![paragraph("t")],
+            },
+            Block::Alert {
+                kind: AlertKind::Tip,
+                title: None,
+                blocks: vec![paragraph("t")],
+            },
+            Block::Table(Table::new(
+                vec![Alignment::Left],
+                vec![vec![Inline::Text("h".into())]],
+                vec![vec![vec![Inline::Text("c".into())]]],
+            )),
+            term("t"),
+            definitions(&[("a", "x")]),
+            Block::Error("e".into()),
+            Block::ImageFile("i.png".into()),
+        ]
+    }
+
+    #[test]
+    fn each_kind_of_block_has_the_part_its_text_is_numbered_by_today() {
+        let blocks = one_of_each_kind();
+        let kinds: std::collections::BTreeSet<&str> = blocks.iter().map(|b| b.kind()).collect();
+        assert_eq!(kinds.len(), 17, "one block of each kind: {kinds:?}");
+        for block in &blocks {
+            let part = match block {
+                Block::Heading { .. } | Block::Paragraph(_) | Block::Term(_) => {
+                    Some(text::Part::Content)
+                }
+                Block::Details { .. } => Some(text::Part::Summary),
+                // The front matter is one shown as its source: its fixture
+                // is not a map.
+                Block::CodeBlock { .. } | Block::Html(_) | Block::FrontMatter(_) => {
+                    Some(text::Part::Source)
+                }
+                Block::Alert { title, .. } => title.as_ref().map(|_| text::Part::Title),
+                Block::BlockQuote(_)
+                | Block::Centered(_)
+                | Block::List(_)
+                | Block::DefinitionList(_)
+                | Block::Table(_)
+                | Block::ThematicBreak
+                | Block::Note(_)
+                | Block::Error(_)
+                | Block::ImageFile(_) => None,
+            };
+            for candidate in [
+                text::Part::Content,
+                text::Part::Summary,
+                text::Part::Source,
+                text::Part::Title,
+            ] {
+                let expected = (part == Some(candidate)).then_some(0);
+                assert_eq!(
+                    text::number(block, candidate),
+                    expected,
+                    "{} and {candidate:?}",
+                    block.kind()
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn inline_runs_of_each_kind_start_with_its_own_content_summary_or_cells() {
+        for block in &one_of_each_kind() {
+            let own: Vec<&[Inline]> = match block {
+                Block::Heading { content, .. }
+                | Block::Paragraph(content)
+                | Block::Term(content) => {
+                    vec![content]
+                }
+                Block::Details { summary, .. } => vec![summary],
+                Block::Table(table) => {
+                    let cells: Vec<&[Inline]> =
+                        table.parsed_inlines().into_iter().flatten().collect();
+                    assert_eq!(
+                        cells,
+                        [
+                            &[Inline::Text("h".into())][..],
+                            &[Inline::Text("c".into())][..]
+                        ],
+                        "the cells of a table"
+                    );
+                    cells
+                }
+                _ => Vec::new(),
+            };
+            let runs = block.inline_runs();
+            assert!(runs.starts_with(&own), "{}: {runs:?}", block.kind());
+            if block.children().next().is_none() {
+                assert_eq!(runs, own, "{}", block.kind());
+            }
+        }
     }
 }
