@@ -362,8 +362,14 @@ impl Own<'_> {
 pub fn number(block: &Block, part: Part) -> Option<usize> {
     block
         .own()
-        .is_some_and(|own| own.part() == part)
-        .then_some(0)
+        .filter(|own| own.part() == part)
+        .and(own_number(block))
+}
+
+/// The number of the text `block` has of its own, or none when it has none:
+/// a block's own text is the first it lays out, number 0.
+pub fn own_number(block: &Block) -> Option<usize> {
+    block.own().map(|_| 0)
 }
 
 /// The texts of `block`. `visit` is called with the number of the text, an

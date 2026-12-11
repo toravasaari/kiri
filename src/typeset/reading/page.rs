@@ -51,7 +51,7 @@ use crate::typeset::reading::paint::{Canvas, TextMark};
 use crate::typeset::reading::pixels::Pixels;
 use crate::typeset::reading::places::ItemAt;
 use crate::typeset::reading::text::{self, Brush, Paragraph, Run};
-use crate::typeset::text::Cursor;
+use crate::typeset::text::{Cursor, own_number};
 use crate::typeset::theme::PixelTable;
 
 use self::list::task;
@@ -1129,9 +1129,9 @@ impl<'a> Flow<'a> {
         let look = *self.look;
         let size = look.size;
         let top = self.y;
-        // The text of a block's own starts at number 0; a block with none
+        // A block's own text starts at number 0; a block with none
         // leaves nothing to show of the document.
-        let number = block.own().map(|_| 0);
+        let number = own_number(block);
         self.text_is(number);
         match block {
             Block::Heading { level, content, .. } => {
@@ -1169,7 +1169,7 @@ impl<'a> Flow<'a> {
                 self.details(summary, number, blocks, x, width, depth);
             }
             Block::FrontMatter(front_matter) => self.front_matter(front_matter, x, width),
-            Block::Alert { .. } => self.alert(block, x, width, depth),
+            Block::Alert { .. } => self.alert(block, number, x, width, depth),
             Block::Centered(blocks) => self.centred(blocks, x, width, depth),
             // Not part of a document, which `lays_out` leaves to the text
             // layout.

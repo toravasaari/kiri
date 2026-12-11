@@ -620,7 +620,7 @@ impl Layout<'_> {
     fn block(&self, block: &Block, width: usize, context: Context) -> Vec<Line> {
         // What a block lays out of its own text starts text number 0, and a
         // block with none leaves nothing to show of the document.
-        let number = block.own().map(|_| 0);
+        let number = text::own_number(block);
         self.text_is(number);
         match block {
             Block::FrontMatter(front_matter) => self.front_matter(front_matter, width),
@@ -655,7 +655,7 @@ impl Layout<'_> {
                 lines
             }
             Block::BlockQuote(blocks) => self.quote(blocks, width, context),
-            Block::Alert { .. } => self.alert(block, width, context),
+            Block::Alert { .. } => self.alert(block, number, width, context),
             Block::List(list) => self.list(list, width, context),
             Block::DefinitionList(list) => self.definition_list(list, width, context),
             Block::Term(content) => self.term(content, width),

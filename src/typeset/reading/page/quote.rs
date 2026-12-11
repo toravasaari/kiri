@@ -36,7 +36,14 @@ impl Flow<'_> {
     /// Lays an alert out: a tint over the room, a bar down its left edge,
     /// the title in the kind's colour after the kind's icon, and the blocks
     /// inside, in the room that is left.
-    pub(super) fn alert(&mut self, block: &Block, x: f32, width: f32, depth: usize) {
+    pub(super) fn alert(
+        &mut self,
+        block: &Block,
+        number: Option<usize>,
+        x: f32,
+        width: f32,
+        depth: usize,
+    ) {
         let Block::Alert {
             kind,
             title,
@@ -71,7 +78,7 @@ impl Flow<'_> {
         };
         // The title the author wrote is the document's; the name of the kind
         // is the layout's.
-        let written = title.as_deref().zip(block.own().map(|_| 0));
+        let written = title.as_deref().zip(number);
         let name = title.as_deref().unwrap_or(kind.name());
         let name = Run {
             from: written.map_or_else(Origins::default, |(title, number)| {
