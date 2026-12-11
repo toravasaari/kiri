@@ -269,6 +269,16 @@ impl Set {
         Set(groups.iter().fold(0, |bits, g| bits | g.bit()))
     }
 
+    /// The groups named `names`.
+    #[cfg(test)]
+    pub(crate) fn named(names: &[&str]) -> Set {
+        let chosen: Vec<_> = Group::ALL
+            .into_iter()
+            .filter(|g| names.contains(&g.name()))
+            .collect();
+        Set::of(&chosen)
+    }
+
     pub fn has(self, group: Group) -> bool {
         self.0 & group.bit() != 0
     }

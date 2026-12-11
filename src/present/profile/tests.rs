@@ -417,7 +417,7 @@ fn zellij_under_gnome_terminal_gets_blocks_of_the_safe_set() {
     let Graphics::Blocks(blocks) = &caps.graphics else {
         panic!("block graphics: {:?}", caps.graphics);
     };
-    assert_eq!(blocks.set, groups(&["half blocks", "quadrants"]));
+    assert_eq!(blocks.set, Set::named(&["half blocks", "quadrants"]));
     assert_eq!(blocks.terminal.as_deref(), Some("Zellij(4601)"));
     assert!(caps.draws_images());
     assert!(!caps.places_images());
@@ -484,16 +484,6 @@ fn graphics_answered_ok_with_the_probe_silent_draws_blocks() {
     };
     assert_eq!(
         blocks.set,
-        groups(&["half blocks", "quadrants", "eighths", "sextants"])
+        Set::named(&["half blocks", "quadrants", "eighths", "sextants"])
     );
-}
-
-/// The groups `names`, as a set.
-pub(crate) fn groups(names: &[&str]) -> Set {
-    let all = crate::typeset::caps::Group::ALL;
-    let chosen: Vec<_> = all
-        .into_iter()
-        .filter(|g| names.contains(&g.name()))
-        .collect();
-    Set::of(&chosen)
 }

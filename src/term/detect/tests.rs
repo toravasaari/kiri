@@ -1,5 +1,5 @@
 use super::*;
-use crate::present::profile::tests::{groups, profiled, with_probe, with_probe_behind};
+use crate::present::profile::tests::{profiled, with_probe, with_probe_behind};
 use crate::term::testing::{XTERM_407_LIMITS, ghostty_1_1_3, size, with_kitty};
 use crate::typeset::caps::{BlockGraphics, Carrier, Graphics, MAX_CELLS, Playback, Set};
 use crate::typeset::color::Color;
@@ -2127,11 +2127,11 @@ fn konsole_and_wezterm_keep_sixel_and_blocks_get_their_sets_when_forced() {
     // Konsole draws no octants, WezTerm no wedges either.
     assert_eq!(
         forced(KONSOLE),
-        groups(&["half blocks", "quadrants", "eighths", "sextants", "wedges"])
+        Set::named(&["half blocks", "quadrants", "eighths", "sextants", "wedges"])
     );
     assert_eq!(
         forced(WEZTERM),
-        groups(&["half blocks", "quadrants", "eighths", "sextants"])
+        Set::named(&["half blocks", "quadrants", "eighths", "sextants"])
     );
 }
 
@@ -2146,7 +2146,7 @@ fn wezterm_that_answers_kitty_s_query_and_draws_nothing_gets_blocks_with_sextant
     };
     assert_eq!(
         blocks.set,
-        groups(&["half blocks", "quadrants", "eighths", "sextants"])
+        Set::named(&["half blocks", "quadrants", "eighths", "sextants"])
     );
     assert!(found.caps.draws_images());
 }
@@ -2157,7 +2157,7 @@ fn alacritty_draws_blocks_with_sextants_and_no_wedges() {
     let blocks = auto_blocks(ALACRITTY, &env).expect("block graphics");
     assert_eq!(
         blocks.set,
-        groups(&["half blocks", "quadrants", "eighths", "sextants"])
+        Set::named(&["half blocks", "quadrants", "eighths", "sextants"])
     );
     assert_eq!(blocks.terminal.as_deref(), Some("Alacritty"));
     assert_eq!(blocks.colours, Depth::True);
@@ -2166,7 +2166,7 @@ fn alacritty_draws_blocks_with_sextants_and_no_wedges() {
 #[test]
 fn a_terminal_not_named_gets_blocks_of_half_blocks_and_quadrants() {
     let env = Environment::default();
-    let safe = groups(&["half blocks", "quadrants"]);
+    let safe = Set::named(&["half blocks", "quadrants"]);
     for answers in [UNKNOWN, "\x1bP>|XTerm(411)\x1b\\\x1b[?64;1;2;6c"] {
         let blocks = auto_blocks(answers, &env).expect("block graphics");
         assert_eq!(blocks.set, safe, "{answers:?}");
@@ -2288,7 +2288,7 @@ fn tmux_in_gnome_terminal_draws_blocks_with_the_set_of_the_client_s_name() {
     let Graphics::Blocks(blocks) = &unnamed.caps.graphics else {
         panic!("block graphics: {:?}", unnamed.caps.graphics);
     };
-    assert_eq!(blocks.set, groups(&["half blocks", "quadrants"]));
+    assert_eq!(blocks.set, Set::named(&["half blocks", "quadrants"]));
 }
 
 #[test]
