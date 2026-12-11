@@ -194,7 +194,8 @@ impl Laid {
     }
 
     /// Whether [`Laid::work`] has something left to do for a view among
-    /// the lines `near`.
+    /// the lines `near`, while the time spent carrying highlighting is
+    /// under `budget`.
     pub fn pending(&self, near: std::ops::Range<usize>, budget: std::time::Duration) -> bool {
         self.progress()
             .is_some_and(|progress| pending(progress, near, budget))
@@ -857,7 +858,8 @@ impl Parts<'_, '_> {
     }
 
     /// The stretch whose highlighting is known and can be taken on to the
-    /// stretch after it, whose is not, if the layout has time left for it.
+    /// stretch after it, whose is not, if the time spent carrying is under
+    /// `budget`.
     fn to_carry(&self, budget: std::time::Duration) -> Option<usize> {
         let run = &self.progress.run;
         if run.colours.spent >= budget {
@@ -873,7 +875,8 @@ impl Parts<'_, '_> {
     }
 
     /// Takes the highlighting on over the stretch numbered `index`, to the
-    /// stretch after it, and holds a guess against it on the way.
+    /// stretch after it, and holds a guess against it on the way. The time
+    /// it takes is measured on the clock `now`.
     fn carry(&mut self, index: usize, now: &dyn Fn() -> std::time::Instant) {
         let part = &self.progress.run.parts[index];
         let (Some(truth), rows) = (part.truth.clone(), part.lines.len()) else {
@@ -994,7 +997,8 @@ pub(crate) fn work(
     None
 }
 
-/// Whether [`work`] has something left to do for a view among `near`.
+/// Whether [`work`] has something left to do for a view among `near`, while
+/// the time spent carrying highlighting is under `budget`.
 pub(crate) fn pending(
     progress: &Progress,
     near: std::ops::Range<usize>,
