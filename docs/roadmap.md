@@ -1070,6 +1070,8 @@ the terminals it is tested in.
 
 Needs G3.6.
 
+- WezTerm's store limit and resize loss measured before it may take the
+  placed path.
 - kitty's graphics protocol in other terminals that speak it: which of
   them have Unicode placeholders, and what the probe finds there.
 - Done for Ghostty: it has the placeholders but no text sizing, so images,
@@ -1462,11 +1464,10 @@ A part that needs one names it, such as "needs G1.3".
 
 #### G1.15 Block types and formats said once
 
-- G1.15.1 The text part of a block kind from one function, asked by both
-  layouts, the text and the image plan.
-- G1.15.2 What else a block kind is, as methods of `Block` beside
-  `children`: whether it can be an image alone, whether reading mode lays
-  it out, its margins. One `match` for each layout stays.
+- G1.15.1 (done) The text part of a block kind from one function, asked
+  by both layouts, the text and the image plan.
+- G1.15.2 (done) Whether reading mode lays a block kind out, as a method
+  of `Block` beside `children`. One `match` for each layout stays.
 - G1.15.3 Input formats as one table. Done at the start of its first
   user, 4.7.1 or 4.12.2.
 - G1.15.4 Grid cells that hold blocks, and spans. Done at the start of
@@ -1632,14 +1633,12 @@ apart from it, so that scrolling does not wait for them.
   a sixel one; iTerm2's protocol (5.1.3) answers it the same way. A rename
   first.
 
-#### G3.6 A terminal's facts asked by the adapter
+#### G3.6 A terminal's facts in the sending half (done)
 
-- The adapter asks the table of facts by the terminal's name, so that a
-  fact only sending needs does not ride in the capabilities. The facts of
-  named terminals outside the table move into it: zellij's store limit and
-  resize loss, xterm's focus redraw.
+- The facts only sending needs travel in `Sending`, asked of the table by
+  `profile`; zellij's store limit and resize loss are rows of the table.
 
-#### G3.7 The terminal layer split
+#### G3.7 The terminal layer split (done)
 
 - `profile` and its helpers out of `src/term/detect.rs` into the terminal
   layer, with the run id and the settings it needs passed in as values.
