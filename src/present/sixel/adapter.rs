@@ -237,6 +237,10 @@ impl Adapter for Sixel {
             // more than a row, so two rows for a cell over five pixels high.
             rows_moved_by_picture: if self.pads_to_bands { 2 } else { 1 },
             draws_by_row: true,
+            // Two jobs: xterm loses its sixels when it gets the focus back,
+            // so they are drawn again; and behind a carrier that knows the
+            // pane's place, the place is asked again (`Run::wants_place`,
+            // `session/step.rs`).
             redraws_on_focus: true,
             stores_at_most: None,
             loses_on_resize: false,
