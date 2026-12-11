@@ -12,10 +12,11 @@
 //! document's text, and neither are the language of a code block, the
 //! marker of a list item or anything else that a layout adds.
 //!
-//! Which texts a block has, and their numbers, are decided here and nowhere
-//! else: a layout asks [`number`] for the text it is laying out, and takes
-//! the number of a table's cell or a front matter's leaf from the grid
-//! ([`grid`]), which numbers them in the order this module lists them.
+//! Which texts a block has is said by `Block::own` in the model, and their
+//! numbers are made here: a layout asks [`number`] for the text it is
+//! laying out, and takes the number of a table's cell or a front matter's
+//! leaf from the grid ([`grid`]), which numbers them in the order this module
+//! lists them.
 //!
 //! Where an inline goes in the text is one walk, `walk`, which takes the
 //! rules of the text it makes: [`flatten`] and [`inline_len`] give the
@@ -25,9 +26,9 @@
 //! walks inlines to find a link or an image.
 //!
 //! The texts of each block are made by `pieces` and `flatten`. Their numbers
-//! are made by `number`, with `Part`, and `front_matter_texts`, which says
-//! which texts front matter has, none for a blank source: both layouts ask
-//! these, and none counts a text by itself. `DocumentText` is the text of the
+//! are made by `number`, which is built on `Block::own` and `Part`; the
+//! texts of front matter, none for a blank source, are `front_matter_texts`
+//! in the model. Both layouts ask these, and none counts a text by itself. `DocumentText` is the text of the
 //! shown documents: the texts by path, every place, `find_each` and
 //! `text(range)`. `places` is the character comparison of a search.
 

@@ -1265,7 +1265,7 @@ the same holds.
 | setting | its entry in `src/config/registry.rs`, which names its key, its effect and its medium |
 | what the pager does when a setting changes while it runs | `src/session/settings_change.rs`, by the effect class of the setting |
 | use of a file, the network or a program | for an image or a drawn diagram, a `Job` (`src/load/jobs.rs`) that `Loads` starts through the `Runner` of `src/load/runner.rs`; no path yet for work whose result is not an image, nor for the trust policy, a `Policy`; until then `src/load/`, `src/frontend/loads.rs`, `src/images/pipeline.rs` or `src/diagrams/external.rs` |
-| block type or input format | the typesetting engine's registry of block types and formats, no path yet (today `src/typeset/model.rs`, `src/typeset/parse/` and `src/typeset/layout/`); in reading mode a module per block type in `src/typeset/reading/page/`, made by reading mode's block modules; the blocks without one yet, such as paragraphs, stay in `page.rs` |
+| block type or input format | the methods of `Block` in `src/typeset/model.rs` (`contents`, `own`, `is_of_document`), with one `match` for each layout in `src/typeset/layout/` and `src/typeset/reading/page/`; an input format in `src/typeset/parse/`; in reading mode a module per block type in `src/typeset/reading/page/`, made by reading mode's block modules; the blocks without one yet, such as paragraphs, stay in `page.rs` |
 | diagram language | `src/typeset/diagrams/`: a file and one entry in `language.rs`; a program that draws it is run by the platform |
 | image format | the decoder in `src/typeset/images/decode.rs` |
 | theme or look setting | `src/typeset/theme/` |
