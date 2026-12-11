@@ -1166,7 +1166,7 @@ impl<'a> Flow<'a> {
                 self.y += self.text(paragraph, x);
             }
             Block::Details { summary, blocks } => {
-                self.details(summary, number, blocks, x, width, depth);
+                self.details(summary, blocks, x, width, depth);
             }
             Block::FrontMatter(front_matter) => self.front_matter(front_matter, x, width),
             Block::Alert { .. } => self.alert(block, number, x, width, depth),
