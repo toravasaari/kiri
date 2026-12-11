@@ -4,8 +4,9 @@ use std::path::Path;
 use std::time::Duration;
 
 use super::*;
-use crate::present::adapter::Adapter;
+use crate::present::adapter::{Adapter, Sending};
 use crate::present::chosen::Chosen;
+use crate::present::profile::tests::zellij_placed;
 use crate::session::document::Changed;
 use crate::session::edition::{Edition, Held};
 use crate::session::files::Files;
@@ -39,7 +40,7 @@ use std::rc::Rc;
 fn run(now: Instant) -> Run {
     Run {
         can_reload: true,
-        adapter: Chosen::for_terminal(&Capabilities::kitty(80)).facts(),
+        adapter: Chosen::for_terminal(&Capabilities::kitty(80), Sending::default()).facts(),
         carrier: Carrier::none(),
         started: now,
         fine_images: true,
@@ -657,7 +658,7 @@ fn a_resize_loses_the_images_where_the_terminal_lets_go_of_them_then() {
     // zellij drops the images it stores on a resize: they are lost before
     // the layout that sends them again.
     let mut placed = run(now);
-    placed.adapter = Chosen::Placed(Placed::new()).facts();
+    placed.adapter = Chosen::Placed(Placed::new(zellij_placed())).facts();
     let mut state = State::new(SearchCase::Smart);
     with_pager(30, 5, &mut state, placed, now, |pager| {
         step(pager, Msg::Shown(now));
@@ -2737,13 +2738,16 @@ fn sixel_behind_tmux_at_the_pane_s_place_asks_for_it_again() {
         ..Capabilities::sixel(80)
     };
     let mut run = run_placed(true, Instant::now());
-    run.adapter = Chosen::for_terminal(&caps).facts();
+    run.adapter = Chosen::for_terminal(&caps, Sending::default()).facts();
     run.carrier = caps.carrier.clone();
     assert!(run.wants_place());
-    run.adapter = Chosen::for_terminal(&Capabilities {
-        carrier: Carrier::tmux_at(2, 1),
-        ..Capabilities::kitty(80)
-    })
+    run.adapter = Chosen::for_terminal(
+        &Capabilities {
+            carrier: Carrier::tmux_at(2, 1),
+            ..Capabilities::kitty(80)
+        },
+        Sending::default(),
+    )
     .facts();
     assert!(!run.wants_place());
 }

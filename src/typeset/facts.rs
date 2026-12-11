@@ -6,7 +6,11 @@
 //! their name, from a measurement or from their source, that no query tells:
 //! each fact has the terminals it holds for and one sentence on why. A
 //! terminal the table does not name gets the general path, so a terminal that
-//! is not listed behaves as before the fact existed.
+//! is not listed behaves as before the fact existed, with one exception: on
+//! the placed path (kitty's graphics protocol for a terminal that rejects
+//! Unicode placeholders), a terminal the table does not name is treated as
+//! kitty is, with no limit of its own on what it stores and its images kept
+//! over a resize, until it is measured.
 //!
 //! The name is the terminal's answer to the version query, such as
 //! `kitty(0.47.1)`, `ghostty 1.1.3-1.fc43` or `XTerm(407)`.
@@ -16,10 +20,11 @@
 //! scrolling right, an image under cells shown late, tmux answering first,
 //! tmux buffering an application's synchronized update itself, erased cells
 //! keeping the pixels of a sixel under them, and a sixel growing to whole
-//! bands of six pixels with the cursor moved below that height, and, one fact
-//! for each, the groups of block characters above half blocks and quadrants
-//! that a terminal draws itself: eighths, sextants, wedges and octants
-//! (`block_set` puts them together, `block_why` says why).
+//! bands of six pixels with the cursor moved below that height, a terminal
+//! that stops storing images past a limit without a word, one that lets go
+//! of its images on a resize, and, one fact for each, the groups of block
+//! characters above half blocks and quadrants that a terminal draws itself:
+//! eighths, sextants, wedges and octants (`block_set` puts them together, `block_why` says why).
 //! Callers ask `holds(fact, name)` with the name from the version answer; a
 //! fact about a carrier, such as tmux, is asked of the carrier's name the
 //! same way, as the carrier is one of the terminals the table names.
@@ -55,6 +60,11 @@ pub enum Fact {
     /// The terminal grows a sixel to whole six-pixel bands and moves the
     /// cursor below that height.
     PadsSixelToBands,
+    /// The terminal stops storing images past a limit, without a word.
+    StopsStoringImages,
+    /// The terminal lets go of every image it stores when its pane is
+    /// resized or split.
+    LosesImagesOnResize,
     /// The terminal draws the eighth blocks (U+2581..U+2587 and so on) itself,
     /// filling the cell.
     DrawsEighths,
@@ -218,6 +228,20 @@ const TABLE: &[Entry] = &[
               only a few bytes of room.",
     },
     Entry {
+        fact: Fact::StopsStoringImages,
+        terminals: &[Named::any("Zellij(")],
+        why: "zellij stops storing new images without a word past about 251 MB \
+              (measured with zellij 0.46.1). kiri stays under it, at `STORES` in \
+              the placed adapter, which this row says where to apply.",
+    },
+    Entry {
+        fact: Fact::LosesImagesOnResize,
+        terminals: &[Named::any("Zellij(")],
+        why: "zellij lets go of every image it stores when the pane is resized \
+              or split, so the images are sent again with the frame drawn whole \
+              after the resize.",
+    },
+    Entry {
         fact: Fact::DrawsEighths,
         terminals: &[
             Named::any("kitty("),
@@ -364,6 +388,8 @@ mod tests {
             BuffersSynchronizedOutput,
             EraseKeepsSixel,
             PadsSixelToBands,
+            StopsStoringImages,
+            LosesImagesOnResize,
             DrawsEighths,
             DrawsSextants,
             DrawsWedges,
@@ -376,7 +402,7 @@ mod tests {
             );
             assert!(why(fact).ends_with('.'), "{fact:?}");
         }
-        assert_eq!(TABLE.len(), 14);
+        assert_eq!(TABLE.len(), 16);
     }
 
     #[test]
@@ -464,6 +490,16 @@ mod tests {
         assert!(!pads("XTerm(411)"));
         assert!(!pads("foot(1.28.0)"));
         assert!(!holds(Fact::PadsSixelToBands, None));
+    }
+
+    #[test]
+    fn zellij_stops_storing_images_and_loses_them_on_a_resize_and_others_do_not() {
+        for fact in [Fact::StopsStoringImages, Fact::LosesImagesOnResize] {
+            assert!(holds(fact, Some("Zellij(4601)")), "{fact:?}");
+            assert!(!holds(fact, Some("kitty(0.47.1)")), "{fact:?}");
+            assert!(!holds(fact, Some("foot(1.28.0)")), "{fact:?}");
+            assert!(!holds(fact, None), "{fact:?}");
+        }
     }
 
     #[test]

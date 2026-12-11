@@ -64,12 +64,17 @@ type Frame<'a> = (&'a [Line], &'a [(usize, usize, &'a str)]);
 /// What presenting each of `frames` writes, in a window of 20 columns, with
 /// `caps`.
 fn frames_of(images: &Images, caps: &Capabilities, frames: &[Frame]) -> Vec<String> {
-    frames_by(
-        Encoder::with(Sending::default(), caps),
-        images,
-        caps,
-        frames,
-    )
+    frames_with(Sending::default(), images, caps, frames)
+}
+
+/// [`frames_of`] for a terminal with the facts of `sending`.
+fn frames_with(
+    sending: Sending,
+    images: &Images,
+    caps: &Capabilities,
+    frames: &[Frame],
+) -> Vec<String> {
+    frames_by(Encoder::with(sending, caps), images, caps, frames)
 }
 
 fn frames_by(
@@ -474,14 +479,23 @@ fn behind_tmux_a_picture_in_an_area_right_of_another_is_placed_from_the_area_s_c
     );
 }
 
+/// [`frames_with`] for a terminal of [`padding`].
+fn frames_with_padding(
+    images: &Images,
+    (caps, sending): &(Capabilities, Sending),
+    frames: &[Frame],
+) -> Vec<String> {
+    frames_with(*sending, images, caps, frames)
+}
+
 /// A sixel terminal that pads a picture to bands of six pixels, as zellij
 /// does: a picture one row high moves the cursor two rows.
-fn padding() -> Capabilities {
-    let mut caps = sixel(1000);
-    if let Graphics::Sixel(limits) = &mut caps.graphics {
-        limits.pads_to_bands = true;
-    }
-    caps
+fn padding() -> (Capabilities, Sending) {
+    let sending = Sending {
+        pads_sixel_to_bands: true,
+        ..Sending::default()
+    };
+    (sixel(1000), sending)
 }
 
 /// `height` lines of text with a picture one row high on row `at`, from 1.
@@ -501,7 +515,7 @@ const NO_REGION: &str = "ESC [r";
 fn a_picture_row_that_would_scroll_the_pane_is_written_inside_a_scroll_region() {
     let (images, placements) = pictures(2, 1, &[("s.png", [200, 0, 0])]);
     let lines = with_picture_at(3, 4, &placements[0]);
-    let frames = frames_of(&images, &padding(), &[(&lines, &[])]);
+    let frames = frames_with_padding(&images, &padding(), &[(&lines, &[])]);
     // The region is set before the move, as setting it homes the cursor,
     // and reset after the row; the rows beside it are written outside.
     let guarded = format!("{REGION}ESC [3;1H{RED_ROW}{NO_REGION}");
@@ -519,7 +533,7 @@ fn a_changed_picture_row_is_guarded_when_it_is_written_alone() {
         with_picture_at(3, 4, &placements[0]),
         with_picture_at(3, 4, &placements[1]),
     );
-    let frames = frames_of(&images, &padding(), &[(&red, &[]), (&blue, &[])]);
+    let frames = frames_with_padding(&images, &padding(), &[(&red, &[]), (&blue, &[])]);
     assert_eq!(frames[1].matches(REGION).count(), 1, "{:?}", frames[1]);
     assert_eq!(frames[1].matches(NO_REGION).count(), 1, "{:?}", frames[1]);
     assert!(
@@ -559,7 +573,7 @@ fn the_region_is_set_where_the_picture_row_and_the_rows_it_moves_pass_the_window
     ];
     for (height, at, guarded) in cases {
         let lines = with_picture_at(at, height, &placements[0]);
-        let frames = frames_of(&images, &padding(), &[(&lines, &[])]);
+        let frames = frames_with_padding(&images, &padding(), &[(&lines, &[])]);
         let count = frames[0].matches(REGION).count();
         assert_eq!(count, usize::from(guarded), "{height} rows, row {at}");
         assert_eq!(frames[0].matches(NO_REGION).count(), count, "{height} {at}");
@@ -583,12 +597,10 @@ fn a_terminal_that_moves_one_row_guards_a_picture_on_the_last_row_only() {
 #[test]
 fn behind_tmux_a_picture_row_is_not_guarded_as_its_tiles_go_by_passthrough() {
     let (images, placements) = pictures(2, 1, &[("s.png", [200, 0, 0])]);
-    let mut caps = tmux_3_8();
-    if let Graphics::Sixel(limits) = &mut caps.graphics {
-        limits.pads_to_bands = true;
-    }
+    let caps = tmux_3_8();
+    let sending = padding().1;
     let lines = with_picture_at(3, 4, &placements[0]);
-    let frames = frames_of(&images, &caps, &[(&lines, &[])]);
+    let frames = frames_with(sending, &images, &caps, &[(&lines, &[])]);
     // The frame's own reset after the update stays; no region is set.
     assert!(!frames[0].contains(REGION), "{:?}", frames[0]);
 }
@@ -596,15 +608,16 @@ fn behind_tmux_a_picture_row_is_not_guarded_as_its_tiles_go_by_passthrough() {
 #[test]
 fn a_changed_picture_row_on_the_last_row_in_zellij_is_erased_by_spaces_and_then_guarded() {
     let (images, placements) = pictures(2, 1, &[("a.png", [200, 0, 0]), ("b.png", [0, 0, 200])]);
-    let mut caps = padding();
-    if let Graphics::Sixel(limits) = &mut caps.graphics {
-        limits.erase_keeps_pictures = true;
-    }
+    let (caps, sending) = padding();
+    let sending = Sending {
+        erase_keeps_sixel: true,
+        ..sending
+    };
     let (red, blue) = (
         with_picture_at(4, 4, &placements[0]),
         with_picture_at(4, 4, &placements[1]),
     );
-    let frames = frames_of(&images, &caps, &[(&red, &[]), (&blue, &[])]);
+    let frames = frames_with(sending, &images, &caps, &[(&red, &[]), (&blue, &[])]);
     // The row is erased with the window's 20 spaces between a saved cursor and its
     // restoring, then the region is set, the
     // cursor moved, the row written and the region reset.

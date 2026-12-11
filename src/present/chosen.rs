@@ -8,7 +8,9 @@
 use std::io::{self, Write};
 use std::sync::Arc;
 
-use crate::present::adapter::{Adapter, Facts, Held, Identity, Kept, Plan, Prepare, Row, Slices};
+use crate::present::adapter::{
+    Adapter, Facts, Held, Identity, Kept, Plan, Prepare, Row, Sending, Slices,
+};
 use crate::present::blocks::adapter::Blocks;
 use crate::present::kitty::adapter::Kitty;
 use crate::present::kitty::placed::Placed;
@@ -47,19 +49,20 @@ impl Chosen {
     /// drawn, block characters where blocks are, the placed one where
     /// images are placed without placeholders, and kitty's on every other,
     /// also where no image is drawn, so that a terminal holds images unless
-    /// it draws sixel.
-    pub fn for_terminal(caps: &Capabilities) -> Self {
+    /// it draws sixel. The adapters that read the terminal's facts, sixel's
+    /// and the placed one, take them from `sending`.
+    pub fn for_terminal(caps: &Capabilities, sending: Sending) -> Self {
         match &caps.graphics {
             // Behind a carrier that wraps graphics the tiles are kept back
             // from the cells, for the presenter to place after the frame
             // ([`Adapter::take_kept`]).
             Graphics::Sixel(limits) if caps.draws_sixel() => {
-                Self::Sixel(Sixel::new(limits, caps.carrier.wraps_graphics))
+                Self::Sixel(Sixel::new(limits, caps.carrier.wraps_graphics, sending))
             }
             // Never behind a carrier that wraps graphics: the placements
             // would land at the terminal's cursor, not the pane's.
             Graphics::Kitty(_) if caps.places_images() && !caps.carrier.wraps_graphics => {
-                Self::Placed(Placed::new())
+                Self::Placed(Placed::new(sending))
             }
             Graphics::Blocks(blocks) => Self::Blocks(Blocks::new(blocks, caps)),
             _ => Self::Kitty(Kitty::new(caps)),

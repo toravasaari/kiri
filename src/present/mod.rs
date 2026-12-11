@@ -28,3 +28,4 @@ pub mod sixel;
 pub mod tmux;
 
 pub(crate) mod answers;
+pub(crate) mod profile;

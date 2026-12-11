@@ -416,11 +416,13 @@ that is over the budget alone is kept. kitty and Ghostty keep about 320 MB
 of images for a screen and drop the oldest past that without telling,
 which is why the budget is there. Print mode has no budget, and sixel
 images are not counted. On the placed way the budget is the same setting, but
-never more than 200 MB (`STORES` in `src/present/kitty/placed.rs`): zellij
-stops storing new images without a word past about 251 MB. zellij also lets go
-of every image it stores when the pane is resized or split, so after a resize
-the encoder forgets what it sent, and the page drawn whole sends the images
-again.
+never more than 200 MB (`STORES` in `src/present/kitty/placed.rs`) where the
+table of facts says the terminal stops storing images, as it does of zellij,
+which stops storing new images without a word past about 251 MB. zellij also
+lets go of every image it stores when the pane is resized or split, so after a
+resize the encoder forgets what it sent, and the page drawn whole sends the
+images again; a terminal the table does not name is taken as kitty is, with
+no limit and its images kept.
 
 The presenter (`src/present/presenter.rs`) keeps what the screen shows, so
 a pager frame writes only the rows that changed since the last one, such as
@@ -875,7 +877,7 @@ environment. kiri asks nothing when it runs in the background of its
 terminal, where raw mode would get it stopped.
 
 **The profile** is what the setup plane makes. `profile` in
-`src/term/detect.rs` is the only place that puts together what the terminal
+`src/present/profile.rs` is the only place that puts together what the terminal
 answered, what carries it (tmux, from `tmux::Pane`) and the settings of the
 run. It is a pair of halves:
 
@@ -885,20 +887,23 @@ run. It is a pair of halves:
   Layout and loads read it. Layout may not ask the terminal layer, so it gets
   plain data.
 - The **sending half** is `Sending` in `src/present/adapter.rs` (the run's
-  tag for its images and the compression effort). The adapter, chosen from
-  the layout half by `src/present/chosen.rs`, has the facts of its sending: its
-  model, how it knows a frame is drawn, its limits, how it draws, and how many
-  bytes of images the terminal stores where it stops taking them past that,
-  which the encoder's budget stays under. The encoder and the writer read
-  them, and so do two
-  readers outside the sending half: the state engine reads `redraws_on_focus`
-  and `loses_on_resize` (`src/session/step.rs`), and the presenter reads
-  `draws_by_row`.
+  tag for its images, the compression effort, and the facts of the terminal
+  that only sending needs, which the table of facts holds by its name: that
+  zellij erases with spaces and pads a sixel to bands of six pixels, stops
+  storing images past a limit and loses them on a resize). The adapter,
+  chosen from the layout half by `src/present/chosen.rs`, has the facts of
+  its sending: its model, how it knows a frame is drawn, its limits, how it
+  draws, and how many bytes of images the terminal stores where it stops
+  taking them past that, which the encoder's budget stays under. The encoder
+  and the writer read them, and so do two readers outside the sending half:
+  the state engine reads `redraws_on_focus` and `loses_on_resize`
+  (`src/session/step.rs`), and the presenter reads `draws_by_row`.
 
 Facts that depend on a terminal's name and version, or a carrier's name, are
 rules in the table `src/typeset/facts.rs`, and `profile` asks the table. The
 table is the one place that says which terminal and which carrier a fact
-holds for; `playback()` in `term/detect.rs` reads it and decides the rest.
+holds for; `playback()` in `src/present/profile.rs` reads it and decides the
+rest.
 A fact about tmux alone is matched by tmux's name, and `tmux 3.8a` counts as
 3.8. Each row says why it holds and whether it was measured.
 
@@ -1204,9 +1209,8 @@ engine uses none of the others, the terminal layer uses the typesetting
 engine, the state engine uses both, and the platform uses all three. A
 mixed module (`images`, `diagrams`, `pager`, `config`, `term`) has code in
 two parts, so its pieces follow this rule one by one. The guard test allows
-no exceptions to the rule today. The crossings that remain inside a mixed
-module, which the test cannot see, are listed under "Exceptions to the
-direction", below.
+no exceptions to the rule today, and none remain inside a mixed module
+that it cannot see.
 
 ### Every module
 
@@ -1235,16 +1239,10 @@ and so does a listed one that no longer reads them. No file of the state
 engine reads the block of a line or takes reading mode's bands or pages
 from the lines; it asks the map.
 
-The test reads files by directory, so it does not see the crossings inside
-a mixed module, which are the pieces of a file such as `term/detect.rs`
-that reach another part. They are in the table below, with the work that
-removes each. The test does not hold them, so this table is the record of
-them.
-
-| Crossing inside a mixed module, not seen by the test | Removed by |
-|---|---|
-| `detect` in `term/detect.rs` (terminal layer) calls `tmux::run_id` (platform) | the terminal layer split, which passes the run id in |
-| `term/detect.rs` (terminal layer) takes `config::Environment` (platform) and `config::Passthrough` (a setting type) | the terminal layer split, which passes the variables and the `Passthrough` value as arguments |
+The test reads files by directory, so it would not see a crossing inside a
+mixed module, the pieces of a file that reach another part. There is none
+now: the profile, which was one, moved to `src/present/profile.rs` with the
+run id and the `Passthrough` value passed in.
 
 ### Where a new thing goes
 

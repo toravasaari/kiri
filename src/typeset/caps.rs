@@ -82,13 +82,6 @@ pub struct SixelGraphics {
     /// The number of colour registers a sixel may use; the terminal's
     /// answer, else [`SixelGraphics::DEFAULT_REGISTERS`].
     pub registers: u16,
-    /// Whether erasing cells leaves the pixels of a sixel under them, as
-    /// zellij does: kiri then writes spaces where it would erase.
-    pub erase_keeps_pictures: bool,
-    /// Whether the terminal grows a sixel to whole bands of six pixels and
-    /// moves the cursor below that height, as zellij does: a picture one
-    /// row high then moves the cursor two rows, not one.
-    pub pads_to_bands: bool,
 }
 
 impl SixelGraphics {
@@ -103,8 +96,6 @@ impl SixelGraphics {
             terminal,
             max_width: Self::DEFAULT_MAX_WIDTH,
             registers: Self::DEFAULT_REGISTERS,
-            erase_keeps_pictures: false,
-            pads_to_bands: false,
         }
     }
 }
@@ -278,6 +269,16 @@ impl Set {
         Set(groups.iter().fold(0, |bits, g| bits | g.bit()))
     }
 
+    /// The groups named `names`.
+    #[cfg(test)]
+    pub(crate) fn named(names: &[&str]) -> Set {
+        let chosen: Vec<_> = Group::ALL
+            .into_iter()
+            .filter(|g| names.contains(&g.name()))
+            .collect();
+        Set::of(&chosen)
+    }
+
     pub fn has(self, group: Group) -> bool {
         self.0 & group.bit() != 0
     }
@@ -341,7 +342,7 @@ pub struct Capabilities {
     /// are placed row by row, as zellij, kiri redraws each frame too, as that
     /// terminal plays nothing. The one
     /// home of the answer, which layout, loads and the encoder all read:
-    /// `term::detect::playback`, which `profile` reaches, sets it from the
+    /// `present::profile::playback`, which `profile` reaches, sets it from the
     /// table of facts and the placed case, and `profile` to `None` where
     /// no image is drawn. Capabilities built by hand must keep to that
     /// too: `playback` is `None` where no image is drawn, and `Redraw`
@@ -366,7 +367,7 @@ pub struct Capabilities {
     /// Whether the terminal may scroll its whole screen for a frame that
     /// is the last one shifted (`CSI n S` and `CSI n T`), instead of kiri
     /// writing every row that moved. Set for the terminals that were
-    /// measured to do it right, by name; see `term::detect`.
+    /// measured to do it right, by name; see `present::profile`.
     pub scroll: bool,
     /// Whether `TERM` is `linux`, the console of the Linux kernel, whose
     /// font has few of the block characters.
@@ -401,7 +402,7 @@ impl From<PanePlace> for PaneView {
 }
 
 /// What sits between kiri and the terminal, with the facts that matter:
-/// plain data, made from what tmux told about the pane (`term::detect`).
+/// plain data, made from what tmux told about the pane (`present::profile`).
 /// It keeps no version of its own; tmux's is in `name`, which the table of
 /// facts matches.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -455,7 +456,7 @@ impl Carrier {
     }
 
     /// tmux, as far as it is known before it is asked: its name and what
-    /// it says about links are set by `term::detect`.
+    /// it says about links are set by `present::profile`.
     pub fn tmux() -> Self {
         Self {
             name: None,

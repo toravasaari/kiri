@@ -1,6 +1,7 @@
 use super::*;
 use crate::present::kitty::graphics;
 use crate::present::kitty::placed::{Placed, STORES};
+use crate::present::profile::tests::zellij_placed;
 use crate::typeset::caps::Effort;
 use crate::typeset::images::ImageKey;
 use crate::typeset::images::Placeholder;
@@ -1169,7 +1170,10 @@ const PART: usize = 20 * 600 * 3;
 fn holding_placed(parts: u16, caps: &Capabilities) -> (Encoder, Vec<Identity>, Images) {
     let (_, placements) = parts_of_a_page(parts);
     let images = images_of(parts);
-    let mut encoder = Encoder::with_adapter(Sending::default(), Chosen::Placed(Placed::new()));
+    let mut encoder = Encoder::with_adapter(
+        zellij_placed(),
+        Chosen::Placed(Placed::new(zellij_placed())),
+    );
     let mut out = Vec::new();
     let ids = (placements.iter())
         .map(|placement| encoder.id(placement, &images, caps, &mut out).unwrap())
@@ -1180,7 +1184,12 @@ fn holding_placed(parts: u16, caps: &Capabilities) -> (Encoder, Vec<Identity>, I
 
 #[test]
 fn the_budget_stays_under_what_the_terminal_stores() {
-    let placed = || Encoder::with_adapter(Sending::default(), Chosen::Placed(Placed::new()));
+    let placed = || {
+        Encoder::with_adapter(
+            zellij_placed(),
+            Chosen::Placed(Placed::new(zellij_placed())),
+        )
+    };
     // From the start, before the pager sets the reader's.
     assert_eq!(placed().budget(), Some(STORES));
     let mut encoder = placed();

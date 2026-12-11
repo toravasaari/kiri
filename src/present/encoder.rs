@@ -188,12 +188,12 @@ impl Encoder {
     }
 
     /// An encoder that has sent nothing, given the half of the profile that
-    /// it sends by, with the adapter of the terminal that `caps` tell.
-    /// Nothing changes either later: only the pager's loop writes the
-    /// profile at run time, and it has no part of it that the encoder
-    /// reads.
+    /// it sends by, with the adapter of the terminal that `caps` tell, made
+    /// with the terminal's facts that `sending` carries. Nothing changes
+    /// either later: only the pager's loop writes the profile at run time,
+    /// and it has no part of it that the encoder reads.
     pub fn with(sending: Sending, caps: &Capabilities) -> Self {
-        Self::with_adapter(sending, Chosen::for_terminal(caps))
+        Self::with_adapter(sending, Chosen::for_terminal(caps, sending))
     }
 
     /// [`Encoder::with`] for the adapter `adapter`, whose budget is what

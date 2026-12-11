@@ -8,12 +8,12 @@ use std::rc::Rc;
 
 use super::*;
 use crate::frontend::sim::screen::Screen;
-use crate::present::adapter::Sending;
 use crate::present::chosen::Chosen;
 use crate::present::encoder::Encoder;
 use crate::present::kitty::graphics::PIECE_Z;
 use crate::present::kitty::placed::Placed;
 use crate::present::output::Page;
+use crate::present::profile::tests::zellij_placed;
 use crate::present::scene::Area;
 use crate::typeset::caps::{Capabilities, Playback};
 use crate::typeset::images::size::{Placement, Shows, Size};
@@ -268,7 +268,10 @@ pub(super) fn run(items: &[Item], frames: &[Frame]) -> Result<Vec<String>, Strin
     let (images, placements) = pictures();
     let documents = placements.map(|placements| lines(items, &placements));
     let caps = caps();
-    let mut encoder = Encoder::with_adapter(Sending::default(), Chosen::Placed(Placed::new()));
+    let mut encoder = Encoder::with_adapter(
+        zellij_placed(),
+        Chosen::Placed(Placed::new(zellij_placed())),
+    );
     let mut presenter = Presenter::default();
     let mut screen = Screen::new();
     let mut ids = HashMap::new();
