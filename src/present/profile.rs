@@ -5,8 +5,8 @@
 //! carries the terminal, and the settings of the run in `Wanted`, and makes
 //! the layout half, the typesetting engine's `Capabilities`, and the sending
 //! half, [`Sending`], which holds what only sending reads, among it the
-//! terminal's facts that the table (`typeset::facts`) holds for the name `profile`
-//! gives it. It does no I/O: the platform (`src/term/detect.rs`) reads the
+//! terminal's facts that the table (`typeset::facts`) holds for the name
+//! `profile` gives it. It does no I/O: the platform (`src/term/detect.rs`) reads the
 //! window, the environment, the probe's reply and the run id, and passes
 //! them in.
 
@@ -25,8 +25,9 @@ use crate::typeset::facts::{self, Fact};
 /// carries it: the settings of the run.
 #[derive(Debug, Clone)]
 pub(crate) struct Wanted {
-    /// Something unique to this run, read once by the platform: it goes
-    /// into the image ids and gives the first number of printed pieces.
+    /// Something unique to this run, read once by the platform: behind
+    /// tmux it goes into the image ids, and it gives the first number of
+    /// printed pieces.
     pub run: u64,
     /// Whether tmux was asked about links (`Passthrough::Detect`) and so
     /// has the last word on them; with `Tmux`, told to be there, it is
@@ -52,8 +53,8 @@ pub(crate) struct Wanted {
 /// carries it, `pane` when it is tmux, put together in one place and in the
 /// one rule of every fact that depends on both, as a pair. The layout half is
 /// `caps` with those facts, which layout and loads read; the sending half is
-/// what only sending reads, with the terminal's facts from the table. `caps` is what the mode and the window made
-/// before the answers. Only here are a terminal and a carrier put together;
+/// what only sending reads, with the terminal's facts from the table. `caps`
+/// is what the mode and the window made before the answers. Only here are a terminal and a carrier put together;
 /// the pager's loop is the only one that writes the profile later, as
 /// `Effect::SetCells` does for the cells.
 pub(crate) fn profile(

@@ -153,6 +153,26 @@ fn graphics_without_placeholders_is_sixel_where_the_terminal_has_it() {
 }
 
 #[test]
+fn the_run_id_gives_the_image_run_behind_tmux_and_the_first_number_of_printed_pieces() {
+    let wanted = Wanted {
+        run: 7,
+        links_from_tmux: true,
+        forced: None,
+        colours: None,
+        effort: Effort::DEFAULT,
+        fallback: false,
+        named: None,
+    };
+    let pane = Pane::default();
+    let (_, behind) = profile(Capabilities::ansi(80), None, Some(&pane), &wanted);
+    assert_eq!(behind.image_run, Some(7));
+    assert_eq!(behind.print_start, 7);
+    let (_, alone) = profile(Capabilities::ansi(80), None, None, &wanted);
+    assert_eq!(alone.image_run, None);
+    assert_eq!(alone.print_start, 7);
+}
+
+#[test]
 fn the_profile_says_nobody_plays_where_no_image_is_drawn() {
     // kitty's graphics without placeholders: blocks are drawn instead, and
     // kiri redraws their frames. Where the output takes no colour, none is

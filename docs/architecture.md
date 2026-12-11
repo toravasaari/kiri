@@ -903,7 +903,7 @@ run. It is a pair of halves:
 Facts that depend on a terminal's name and version, or a carrier's name, are
 rules in the table `src/typeset/facts.rs`, and `profile` asks the table. The
 table is the one place that says which terminal and which carrier a fact
-holds for; `playback()` in `present/profile.rs` reads it and decides the rest.
+holds for; `playback()` in `src/present/profile.rs` reads it and decides the rest.
 A fact about tmux alone is matched by tmux's name, and `tmux 3.8a` counts as
 3.8. Each row says why it holds and whether it was measured.
 

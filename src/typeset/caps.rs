@@ -332,7 +332,7 @@ pub struct Capabilities {
     /// are placed row by row, as zellij, kiri redraws each frame too, as that
     /// terminal plays nothing. The one
     /// home of the answer, which layout, loads and the encoder all read:
-    /// `term::detect::playback`, which `profile` reaches, sets it from the
+    /// `present::profile::playback`, which `profile` reaches, sets it from the
     /// table of facts and the placed case, and `profile` to `None` where
     /// no image is drawn. Capabilities built by hand must keep to that
     /// too: `playback` is `None` where no image is drawn, and `Redraw`
@@ -357,7 +357,7 @@ pub struct Capabilities {
     /// Whether the terminal may scroll its whole screen for a frame that
     /// is the last one shifted (`CSI n S` and `CSI n T`), instead of kiri
     /// writing every row that moved. Set for the terminals that were
-    /// measured to do it right, by name; see `term::detect`.
+    /// measured to do it right, by name; see `present::profile`.
     pub scroll: bool,
     /// Whether `TERM` is `linux`, the console of the Linux kernel, whose
     /// font has few of the block characters.
@@ -392,7 +392,7 @@ impl From<PanePlace> for PaneView {
 }
 
 /// What sits between kiri and the terminal, with the facts that matter:
-/// plain data, made from what tmux told about the pane (`term::detect`).
+/// plain data, made from what tmux told about the pane (`present::profile`).
 /// It keeps no version of its own; tmux's is in `name`, which the table of
 /// facts matches.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -446,7 +446,7 @@ impl Carrier {
     }
 
     /// tmux, as far as it is known before it is asked: its name and what
-    /// it says about links are set by `term::detect`.
+    /// it says about links are set by `present::profile`.
     pub fn tmux() -> Self {
         Self {
             name: None,
