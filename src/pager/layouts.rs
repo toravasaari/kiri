@@ -40,7 +40,7 @@ use crate::session::state::{Backgrounds, NOTHING_TO_FOLLOW, State, Told};
 use crate::session::view::View;
 use crate::typeset::caps::Capabilities;
 use crate::typeset::compare;
-use crate::typeset::driver::{self, Content};
+use crate::typeset::driver::{self, Colouring, Content};
 use crate::typeset::input::Input;
 use crate::typeset::inputs::Inputs;
 use crate::typeset::laid::Laid;
@@ -60,19 +60,29 @@ pub(super) fn near(top: usize, rows: usize) -> std::ops::Range<usize> {
     top.saturating_sub(NEAR)..top.saturating_add(rows + NEAR)
 }
 
+/// The time a layout spends taking the highlighting of a large block on
+/// from its top, in the background.
+pub(super) const COLOUR_BUDGET: std::time::Duration = std::time::Duration::from_secs(5);
+
 /// Goes on with `laid`, the layout of `content` with `inputs`, whose view
-/// is among the lines `near`: when the pager was `idle`, a piece of the
-/// work the layout has left is done, and otherwise the view came to lines
-/// that are only measured, which are laid out. Whether a line changed.
+/// has the line `top` on top in a window of `rows` rows, with the clock of
+/// `terminal`: when the pager was `idle`, a piece of the work the layout
+/// has left is done, and otherwise the view came to lines that are only
+/// measured, which are laid out. Whether a line changed.
 pub(super) fn went_on(
     laid: &mut Laid,
     idle: bool,
-    content: Content,
-    inputs: &Inputs,
-    near: std::ops::Range<usize>,
+    (content, inputs): (Content, &Inputs),
+    (top, rows): (usize, usize),
+    terminal: &impl Terminal,
 ) -> bool {
+    let near = near(top, rows);
+    let colouring = Colouring {
+        budget: COLOUR_BUDGET,
+        now: &|| terminal.now(),
+    };
     match idle {
-        true => laid.work(content, inputs, near),
+        true => laid.work(content, inputs, near, colouring),
         false => laid.show(content, inputs, near),
     }
 }

@@ -55,7 +55,7 @@ pub(super) fn before_wait(
     terminal: &mut impl Terminal,
 ) -> io::Result<Before> {
     let near = layouts::near(top, rows);
-    if !(matches!(effect, Effect::Read) && laid.pending(near)) {
+    if !(matches!(effect, Effect::Read) && laid.pending(near, layouts::COLOUR_BUDGET)) {
         return Ok(Before::Carry);
     }
     let bytes = terminal.read(Duration::ZERO)?;

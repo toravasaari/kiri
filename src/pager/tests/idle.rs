@@ -22,7 +22,10 @@ fn layouts() -> (Laid, Laid) {
 #[test]
 fn a_wait_for_keys_with_work_left_and_no_key_is_idle() {
     let (large, _) = layouts();
-    assert!(large.pending(layouts::near(0, ROWS)), "the layout has work");
+    assert!(
+        large.pending(layouts::near(0, ROWS), layouts::COLOUR_BUDGET),
+        "the layout has work"
+    );
     let mut terminal = Fake::new(80, 24, &[b""]);
     let before = before_wait(&Effect::Read, &large, (0, ROWS), &mut terminal).unwrap();
     assert!(matches!(before, Before::Idle));
@@ -46,7 +49,7 @@ fn a_wait_for_keys_with_work_left_and_a_key_gives_the_key() {
 fn a_wait_with_no_work_left_and_an_effect_that_is_no_wait_are_carried_out() {
     let (large, small) = layouts();
     assert!(
-        !small.pending(layouts::near(0, ROWS)),
+        !small.pending(layouts::near(0, ROWS), layouts::COLOUR_BUDGET),
         "the layout has none"
     );
     let mut terminal = Fake::new(80, 24, &[b"j"]);

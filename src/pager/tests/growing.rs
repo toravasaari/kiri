@@ -6,7 +6,7 @@ use crate::frontend::sim::{Ran, Sim};
 use crate::present::seen::Row;
 use crate::session::settings::{Follow, FollowJump};
 use crate::typeset::caps::Capabilities;
-use crate::typeset::driver::{set_colour_budget, stretches_done};
+use crate::typeset::driver::stretches_done;
 
 /// `count` lines of a log from line `from` on, one in 97 a needle.
 fn log(from: usize, count: usize) -> String {
@@ -69,7 +69,8 @@ fn grown_and_fresh(
 
 #[test]
 fn a_followed_log_text_and_csv_that_grow_show_what_they_show_opened_afresh() {
-    set_colour_budget(Some(std::time::Duration::MAX));
+    // No budget is set: the fake clock stands still while a layout works,
+    // so the pager's 5 s is never spent, which equals an unlimited budget.
     // The keys move the view to a place of their own: the end, the top, a
     // needle in the old part and one in the new.
     let cases = [
@@ -101,7 +102,8 @@ fn a_followed_log_text_and_csv_that_grow_show_what_they_show_opened_afresh() {
 
 #[test]
 fn a_followed_file_that_changed_before_its_end_is_laid_out_afresh() {
-    set_colour_budget(Some(std::time::Duration::MAX));
+    // No budget is set: the fake clock stands still while a layout works,
+    // so the pager's 5 s is never spent, which equals an unlimited budget.
     let before = log(0, 600);
     // The keys show the end, the top, and the place of the change.
     let changed = [
