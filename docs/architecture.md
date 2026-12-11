@@ -890,20 +890,20 @@ run. It is a pair of halves:
   tag for its images, the compression effort, and the facts of the terminal
   that only sending needs, which the table of facts holds by its name: that
   zellij erases with spaces and pads a sixel to bands of six pixels, stops
-  storing images past a limit and loses them on a resize). The adapter, chosen from
-  the layout half by `src/present/chosen.rs`, has the facts of its sending: its
-  model, how it knows a frame is drawn, its limits, how it draws, and how many
-  bytes of images the terminal stores where it stops taking them past that,
-  which the encoder's budget stays under. The encoder and the writer read
-  them, and so do two
-  readers outside the sending half: the state engine reads `redraws_on_focus`
-  and `loses_on_resize` (`src/session/step.rs`), and the presenter reads
-  `draws_by_row`.
+  storing images past a limit and loses them on a resize). The adapter,
+  chosen from the layout half by `src/present/chosen.rs`, has the facts of
+  its sending: its model, how it knows a frame is drawn, its limits, how it
+  draws, and how many bytes of images the terminal stores where it stops
+  taking them past that, which the encoder's budget stays under. The encoder
+  and the writer read them, and so do two readers outside the sending half:
+  the state engine reads `redraws_on_focus` and `loses_on_resize`
+  (`src/session/step.rs`), and the presenter reads `draws_by_row`.
 
 Facts that depend on a terminal's name and version, or a carrier's name, are
 rules in the table `src/typeset/facts.rs`, and `profile` asks the table. The
 table is the one place that says which terminal and which carrier a fact
-holds for; `playback()` in `src/present/profile.rs` reads it and decides the rest.
+holds for; `playback()` in `src/present/profile.rs` reads it and decides the
+rest.
 A fact about tmux alone is matched by tmux's name, and `tmux 3.8a` counts as
 3.8. Each row says why it holds and whether it was measured.
 

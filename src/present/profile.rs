@@ -6,9 +6,9 @@
 //! the layout half, the typesetting engine's `Capabilities`, and the sending
 //! half, [`Sending`], which holds what only sending reads, among it the
 //! terminal's facts that the table (`typeset::facts`) holds for the name
-//! `profile` gives it. It does no I/O: the platform (`src/term/detect.rs`) reads the
-//! window, the environment, the probe's reply and the run id, and passes
-//! them in.
+//! `profile` gives it. It does no I/O: the platform (`src/term/detect.rs`)
+//! reads the window, the environment, the probe's reply and the run id, and
+//! passes them in.
 
 use crate::present::adapter::{Adapter as _, Sending};
 use crate::present::answers;
@@ -54,8 +54,8 @@ pub(crate) struct Wanted {
 /// one rule of every fact that depends on both, as a pair. The layout half is
 /// `caps` with those facts, which layout and loads read; the sending half is
 /// what only sending reads, with the terminal's facts from the table. `caps`
-/// is what the mode and the window made before the answers. Only here are a terminal and a carrier put together;
-/// the pager's loop is the only one that writes the profile later, as
+/// is what the mode and the window made before the answers. Only here are a
+/// terminal and a carrier put together; the pager's loop is the only one that writes the profile later, as
 /// `Effect::SetCells` does for the cells.
 pub(crate) fn profile(
     caps: Capabilities,

@@ -9,8 +9,8 @@
 //! is not listed behaves as before the fact existed, with one exception: on
 //! the placed path (kitty's graphics protocol for a terminal that rejects
 //! Unicode placeholders), a terminal the table does not name is treated as
-//! kitty is, with no limit of its own on what it stores and its images kept over a
-//! resize, until it is measured.
+//! kitty is, with no limit of its own on what it stores and its images kept
+//! over a resize, until it is measured.
 //!
 //! The name is the terminal's answer to the version query, such as
 //! `kitty(0.47.1)`, `ghostty 1.1.3-1.fc43` or `XTerm(407)`.
@@ -23,8 +23,8 @@
 //! bands of six pixels with the cursor moved below that height, a terminal
 //! that stops storing images past a limit without a word, one that lets go
 //! of its images on a resize, and, one fact for each, the groups of block
-//! characters above half blocks and quadrants that a terminal draws itself: eighths, sextants, wedges and octants
-//! (`block_set` puts them together, `block_why` says why).
+//! characters above half blocks and quadrants that a terminal draws itself:
+//! eighths, sextants, wedges and octants (`block_set` puts them together, `block_why` says why).
 //! Callers ask `holds(fact, name)` with the name from the version answer; a
 //! fact about a carrier, such as tmux, is asked of the carrier's name the
 //! same way, as the carrier is one of the terminals the table names.
@@ -238,9 +238,9 @@ const TABLE: &[Entry] = &[
     Entry {
         fact: Fact::LosesImagesOnResize,
         terminals: &[Named::any("Zellij(")],
-        why: "zellij lets go of every image it stores when the pane is resized or \
-              split, so the images are sent again with the frame drawn whole after \
-              the resize.",
+        why: "zellij lets go of every image it stores when the pane is resized \
+              or split, so the images are sent again with the frame drawn whole \
+              after the resize.",
     },
     Entry {
         fact: Fact::DrawsEighths,
