@@ -317,3 +317,9 @@ fn r_in_a_view_opened_from_a_link_reads_that_file_again_alike() {
     let last = screens.last().unwrap().text();
     assert!(last.contains("Row a") && !last.contains("Row 1"), "{last}");
 }
+
+#[test]
+fn the_help_panel_opens_and_closes_alike() {
+    let keys: &[&[u8]] = &[b"?", b"j", b"?", b"q"];
+    Case::new(&numbers_source(30), (60, 8), keys).agree();
+}
