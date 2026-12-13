@@ -595,12 +595,7 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
 
     /// The sheet of the document on top, and its view.
     pub(super) fn top(&self) -> (Sheet, ViewId) {
-        let sheet = self.state.deck.document_sheet();
-        match sheet {
-            Sheet::View(view) => (sheet, view),
-            Sheet::Base => (sheet, self.session.base().id()),
-            Sheet::Help => unreachable!("the sheet of a document is never the help"),
-        }
+        ready::top(&self.state, &self.session)
     }
 
     /// Plans the images the document on top shows, when the mode or the

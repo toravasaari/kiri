@@ -50,6 +50,7 @@ use std::time::{Duration, Instant};
 
 use self::idle::{Again, Before};
 use self::layouts::{Layouts, Views};
+use self::ready::Ready;
 use crate::images::{Arrived, ImageKey, Job, Loads};
 use crate::load::watch::{Reloaded, SourceFiles, Watcher};
 use crate::present::adapter::{Facts, Sending};
@@ -58,7 +59,6 @@ use crate::present::ledger::{DEFAULT_IMAGE_MEMORY_MB, MEGABYTE};
 use crate::present::output::{Page, Writer};
 use crate::present::presenter::Presenter;
 use crate::present::{cell_query, clipboard};
-use crate::session::deck::Sheet;
 use crate::session::follow::Turn;
 use crate::session::settings::{PagerSettings, SearchCase};
 use crate::session::sources::{Reread, SourceId, ViewId};
@@ -298,13 +298,9 @@ impl<T: Terminal> Driver<'_, '_, '_, T> {
         animate::stop_below(stops, &mut writer, source, terminal)?;
         let now = self.tools.terminal.now();
         let session = (&mut self.state, &self.session);
-        let (mut shown, made) = ready::made(
-            session,
-            (view, content),
-            &mut laid,
-            inputs,
-            (rows, place, now),
-        );
+        let at = (rows, place, now);
+        let mut shown = ready::viewed(session, (view, content), &mut laid, inputs, at);
+        let made = Ready::new((&self.state, &self.session), (view, content), inputs);
         let held = |key: &_| inputs.images.get(key).is_some();
         (self.tools.source).want(held, laid.lines(), shown.visible());
         let loading = (self.tools.source.loads.progress())
@@ -351,7 +347,11 @@ impl<T: Terminal> Driver<'_, '_, '_, T> {
         if closed.quit {
             return Ok(false);
         }
-        closed.end.grown = self.reread(sheet, closed.document, (closed.reread, closed.widths));
+        let (views, session) = (&mut self.views, &mut self.session);
+        let reread = (closed.reread, closed.widths);
+        let inputs = &*self.tools.inputs;
+        closed.end.grown =
+            ready::read_again((views, session), sheet, closed.document, reread, inputs);
         let ended = ((&mut self.layouts, &mut self.views), sheet);
         ready::ended(
             ended.0,
@@ -364,34 +364,6 @@ impl<T: Terminal> Driver<'_, '_, '_, T> {
         }
         self.turn(closed.turn);
         Ok(true)
-    }
-
-    /// The reread of the layout that closed came to `document`, if it read
-    /// one, and the file looked as `reread` says, if it was tried at all:
-    /// the source takes the next version, or only the look. With `widths`,
-    /// the long tables of the document, read again or not, are fitted to
-    /// all their rows, as `r` asks. Whether the document only grew at its
-    /// end and its layout can go on, which it does not after `r`.
-    fn reread(
-        &mut self,
-        sheet: Sheet,
-        document: Option<Document>,
-        (reread, widths): (Option<(SourceId, Option<Look>)>, bool),
-    ) -> bool {
-        let mut grown = false;
-        if let Some((source, look)) = reread {
-            match document {
-                Some(document) => {
-                    grown = self.views.read(sheet, document) && !widths;
-                    self.session.reload(source, look);
-                }
-                None => self.session.looked(source, look),
-            }
-        }
-        if widths {
-            self.views.fit(sheet, self.tools.inputs);
-        }
-        grown
     }
 }
 

@@ -15,8 +15,9 @@ use crate::present::output;
 use crate::session::deck::Sheet;
 use crate::session::files::Files;
 use crate::session::frame::{Layout, Shown, Status};
+use crate::session::look::Look;
 use crate::session::settings::{Follow, PagerSettings};
-use crate::session::sources::{Session, Source, ViewId};
+use crate::session::sources::{Session, Source, SourceId, ViewId};
 use crate::session::state::{Backgrounds, NOTHING_TO_FOLLOW, State, Told};
 use crate::session::step::{Effect, Reply};
 use crate::session::view::View;
@@ -165,7 +166,7 @@ fn tintable(inputs: &Inputs) -> bool {
 
 /// What a frame of a layout borrows, besides its lines and its view: the
 /// look of a search's marks, the colours a fade mixes, the status line's
-/// names and what the lines show. Made once for a layout, with its view.
+/// names and what the lines show.
 pub(crate) struct Ready<'a> {
     marks: Marks,
     rgb: Option<Rgb>,
@@ -184,21 +185,20 @@ pub(crate) struct Ready<'a> {
 /// session's `view` shows, ready: its lines are of their heights in a window
 /// of `rows` rows, and the view is the one at `place`, kept in its place,
 /// or a new one, at `now`. The topmost band on the screen is selected before
-/// the first frame, which then shows it so. Gives the view and what a frame
-/// of the layout borrows.
-pub(crate) fn made<'a>(
-    (state, session): (&mut State, &'a Session),
-    (view, content): (ViewId, Content<'a>),
+/// the first frame, which then shows it so. Gives the view.
+pub(crate) fn viewed(
+    (state, session): (&mut State, &Session),
+    (view, content): (ViewId, Content),
     laid: &mut Laid,
     inputs: &Inputs,
     (rows, place, now): (usize, Option<View>, Instant),
-) -> (View, Ready<'a>) {
+) -> View {
     let caps = &inputs.caps;
     let heights = (laid.lines().iter())
         .map(|line| usize::from(output::rows(line, caps)))
         .collect();
     let sized = (heights, (laid.lines(), laid.map()), rows);
-    let (name, sources) = layouts::named(session, view, content);
+    let (_, sources) = layouts::named(session, view, content);
     let files = Files::new(&sources, laid.map(), laid.len());
     let covers = state.covers(&files);
     let shown = state.view_for(place, sized, (tintable(inputs), now), covers);
@@ -208,20 +208,32 @@ pub(crate) fn made<'a>(
     {
         bands_applied(state, laid);
     }
-    let links = caps.hyperlinks || inputs.reading.is_some();
-    let ready = Ready {
-        marks: Marks::new(&inputs.theme, caps),
-        rgb: Rgb::new(&inputs.theme, caps),
-        columns: usize::from(caps.width),
-        shown: Shown::new(content, links),
-        name,
-        sources,
-        path: layouts::path(session, state),
-    };
-    (shown, ready)
+    shown
 }
 
 impl<'a> Ready<'a> {
+    /// What a frame of the layout of `content`, which `view` shows, borrows:
+    /// made again whenever it is wanted, as it changes only with a new
+    /// layout.
+    pub(crate) fn new(
+        (state, session): (&State, &'a Session),
+        (view, content): (ViewId, Content<'a>),
+        inputs: &Inputs,
+    ) -> Self {
+        let caps = &inputs.caps;
+        let (name, sources) = layouts::named(session, view, content);
+        let links = caps.hyperlinks || inputs.reading.is_some();
+        Ready {
+            marks: Marks::new(&inputs.theme, caps),
+            rgb: Rgb::new(&inputs.theme, caps),
+            columns: usize::from(caps.width),
+            shown: Shown::new(content, links),
+            name,
+            sources,
+            path: layouts::path(session, state),
+        }
+    }
+
     /// The status line of `laid` for `inputs`, with `loading` in place of the
     /// name while images load, in a window of `columns` that has a row for it
     /// when `bar`, with a contents bar of `contents` columns.
@@ -311,4 +323,43 @@ pub(crate) fn reply_for(
         Content::Files(_) => None,
     };
     Reply::read(warnings, changes, hashes)
+}
+
+/// The sheet of the document on top of the deck of `state`, and its view.
+pub(crate) fn top(state: &State, session: &Session) -> (Sheet, ViewId) {
+    let sheet = state.deck.document_sheet();
+    match sheet {
+        Sheet::View(view) => (sheet, view),
+        Sheet::Base => (sheet, session.base().id()),
+        Sheet::Help => unreachable!("the sheet of a document is never the help"),
+    }
+}
+
+/// The reread of the layout that closed came to `document`, if it read one,
+/// and the file looked as `look` says, if it was tried at all: the source
+/// takes the next version, or only the look. With `widths`, the long tables
+/// of the document, read again or not, are fitted to all their rows, as `r`
+/// asks. Whether the document only grew at its end and its layout can go on,
+/// which it does not after `r`.
+pub(crate) fn read_again(
+    (views, session): (&mut Views, &mut Session),
+    sheet: Sheet,
+    document: Option<Document>,
+    (reread, widths): (Option<(SourceId, Option<Look>)>, bool),
+    inputs: &Inputs,
+) -> bool {
+    let mut grown = false;
+    if let Some((source, look)) = reread {
+        match document {
+            Some(document) => {
+                grown = views.read(sheet, document) && !widths;
+                session.reload(source, look);
+            }
+            None => session.looked(source, look),
+        }
+    }
+    if widths {
+        views.fit(sheet, inputs);
+    }
+    grown
 }
