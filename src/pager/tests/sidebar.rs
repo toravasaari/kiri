@@ -669,14 +669,13 @@ fn a_bar_longer_than_the_window_follows_the_reader_while_the_focus_is_in_the_doc
 #[test]
 fn the_help_opens_at_the_contents_when_the_bar_has_the_focus() {
     on_both(|| {
-        let document = crate::typeset::parse::parse(SOURCE);
         // The text of the frames, the help being open in one of them.
         let frames = |keys: &[&[u8]]| -> Vec<String> {
-            let mut terminal = Fake::new(120, 24, keys);
-            let mut inputs = Inputs::new(screen_caps(120));
-            let options = Options::new(SearchCase::Smart);
-            run_document(&document, &mut inputs, options, &mut terminal);
-            terminal.seen().iter().map(Seen::text).collect()
+            let mut harness = Harness::new(SOURCE, (120, 24)).caps(screen_caps(120));
+            for keys in keys {
+                harness.keys(keys);
+            }
+            harness.seen().iter().map(Seen::text).collect()
         };
         let helped = |frames: &[String], text: &str| frames.iter().any(|f| f.contains(text));
         let focused = frames(&[b"t", b"?", b"q"]);
@@ -750,8 +749,8 @@ fn enter_on_a_file_entry_goes_to_the_start_of_the_file_and_backspace_returns() {
     });
 }
 
-/// A run of `source` with the contents bar at its start and `toc_preview` on: the
-/// selection of the bar moves the document as the reader moves it.
+/// A run of `source` with the contents bar at its start and `toc_preview` on:
+/// the selection of the bar moves the document as the reader moves it.
 fn ran_previewing(source: &str, keys: &[&[u8]]) -> Screens {
     let pager = PagerSettings {
         toc_preview: true,
