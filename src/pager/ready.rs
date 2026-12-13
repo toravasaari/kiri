@@ -102,7 +102,7 @@ pub(crate) fn inner_turn(
 ) -> Again {
     let changed = layouts::went_on(laid, idle, (content, inputs), (top, rows), now);
     state.extended((laid.map(), laid.lines()));
-    turn_after(changed.is_some(), ticked, now())
+    turn_after(!changed.is_empty(), ticked, now())
 }
 
 /// The first half of making a layout of `content` ready: the state takes

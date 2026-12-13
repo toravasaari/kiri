@@ -68,27 +68,30 @@ pub(super) const COLOUR_BUDGET: std::time::Duration = std::time::Duration::from_
 /// has the line `top` on top in a window of `rows` rows, with the clock
 /// `now`: when the pager was `idle`, a piece of the work the layout
 /// has left is done, and otherwise the view came to lines that are only
-/// measured, which are laid out. The lines that changed, from the first to
-/// the last, if any did: a line among them taller than the window is drawn
-/// at normal size, as it is when the layout is made.
+/// measured, which are laid out. The lines that changed, by stretch, if any
+/// did: a line among them taller than the window is drawn at normal size, as
+/// it is when the layout is made.
 pub(super) fn went_on(
     laid: &mut Laid,
     idle: bool,
     (content, inputs): (Content, &Inputs),
     (top, rows): (usize, usize),
     now: &dyn Fn() -> Instant,
-) -> Option<Range<usize>> {
+) -> Vec<Range<usize>> {
     let near = near(top, rows);
     let colouring = Colouring {
         budget: COLOUR_BUDGET,
         now,
     };
     let changed = match idle {
-        true => laid.work(content, inputs, near, colouring),
+        true => laid
+            .work(content, inputs, near, colouring)
+            .into_iter()
+            .collect(),
         false => laid.show(content, inputs, near),
     };
-    if let Some(lines) = changed.clone() {
-        ready::to_window(laid, lines, &inputs.caps, rows);
+    for lines in &changed {
+        ready::to_window(laid, lines.clone(), &inputs.caps, rows);
     }
     changed
 }
@@ -768,11 +771,35 @@ mod tests {
         let now = std::time::Instant::now;
         let (top, rows) = (1000, 20);
         let laid_now = went_on(&mut laid, false, (content, &inputs), (top, rows), &now);
-        let lines = laid_now.expect("the stretches near the view are laid out");
-        assert!(lines.start <= top && top + rows <= lines.end, "{lines:?}");
-        assert!(lines.end <= laid.len(), "{lines:?}");
+        let first = laid_now
+            .first()
+            .expect("the stretches near the view are laid out");
+        let last = laid_now.last().unwrap();
+        assert!(first.start <= top && top + rows <= last.end, "{laid_now:?}");
+        assert!(last.end <= laid.len(), "{laid_now:?}");
         let again = went_on(&mut laid, false, (content, &inputs), (top, rows), &now);
-        assert_eq!(again, None);
+        assert!(again.is_empty(), "{again:?}");
+    }
+
+    #[test]
+    fn going_on_after_a_jump_says_the_lines_laid_and_not_those_let_go() {
+        let code: String = (0..20_000).map(|n| format!("let x{n} = {n};\n")).collect();
+        let document = Document::new(vec![crate::typeset::model::Block::CodeBlock {
+            language: Some("rust".to_owned()),
+            code: code.into(),
+            whole_file: true,
+        }]);
+        let (content, inputs) = (Content::Document(&document), kitty(60));
+        let mut laid = driver::laid_measured(content, 0, &inputs);
+        let now = std::time::Instant::now;
+        went_on(&mut laid, false, (content, &inputs), (5000, 20), &now);
+        // The jump lets go of the stretch at 5000 and lays out the last.
+        let jumped = went_on(&mut laid, false, (content, &inputs), (19_900, 20), &now);
+        let said: usize = jumped.iter().map(|lines| lines.len()).sum();
+        let (first, last) = (jumped.first().unwrap(), jumped.last().unwrap());
+        assert!(said * 4 < last.end - first.start, "{jumped:?}");
+        // No range is the stretch at 5000 that was let go, or the lines between.
+        assert!(jumped.iter().all(|lines| lines.len() < 1000), "{jumped:?}");
     }
 
     #[test]

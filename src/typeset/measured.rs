@@ -176,9 +176,40 @@ fn a_reader_who_reads_on_meets_the_colours_of_the_whole_layout_and_no_line_moves
         // Asked again for what it has, the layout changes nothing.
         let end = lines - 40..lines;
         part.show(content, &inputs, end.clone());
-        assert!(part.show(content, &inputs, end.clone()).is_none(), "{what}");
+        assert!(
+            part.show(content, &inputs, end.clone()).is_empty(),
+            "{what}"
+        );
         assert!(!part.pending(end, std::time::Duration::ZERO), "{what}");
     }
+}
+
+/// From the first line of the first range to the end of the last.
+fn hull(ranges: &[std::ops::Range<usize>]) -> Option<std::ops::Range<usize>> {
+    let first = ranges.iter().map(|lines| lines.start).min()?;
+    let last = ranges.iter().map(|lines| lines.end).max()?;
+    Some(first..last)
+}
+
+#[test]
+fn a_jump_says_the_stretches_it_laid_and_not_the_lines_between_them() {
+    let document = code_block(Some("rust"), &rust(20_000), true);
+    let content = Content::Document(&document);
+    let (mut part, inputs) = (measured(&document), inputs());
+    let first = part.len() / 4;
+    part.show(content, &inputs, first..first + 40);
+    // The jump to the end lays out the last stretch and lets go of the first.
+    let end = part.len() - 40..part.len();
+    let said = part.show(content, &inputs, end.clone());
+    let all = hull(&said).expect("the stretch at the end is laid out");
+    let said_lines: usize = said.iter().map(|lines| lines.len()).sum();
+    assert!(all.end > end.start, "{said:?}");
+    assert!(
+        said_lines * 4 < all.len(),
+        "{said_lines} lines said of the {} between its first and last: {said:?}",
+        all.len()
+    );
+    assert!(said.iter().all(|lines| lines.len() < 1000), "{said:?}");
 }
 
 #[test]
@@ -192,8 +223,8 @@ fn show_and_work_say_the_lines_they_changed_and_no_others_change() {
         part.lines().to_vec(),
         part.show(content, &inputs, near.clone()),
     );
-    let shown = shown.expect("the stretch is laid out");
     // The lines of the stretch that was wanted are among those said.
+    let shown = hull(&shown).expect("the stretch is laid out");
     assert!(
         shown.start <= near.start && near.end <= shown.end,
         "{shown:?}"
@@ -203,7 +234,7 @@ fn show_and_work_say_the_lines_they_changed_and_no_others_change() {
     assert_eq!(part.lines()[..shown.start], before[..shown.start]);
     assert_eq!(part.lines()[shown.end..], before[shown.end..]);
     // Laid out, there is nothing more to say of it.
-    assert!(part.show(content, &inputs, near.clone()).is_none());
+    assert!(part.show(content, &inputs, near.clone()).is_empty());
     // The work colours lines of the stretch near the view, and says which.
     let before = part.lines().to_vec();
     let budget = std::time::Duration::ZERO;
@@ -221,7 +252,7 @@ fn a_stretch_jumped_to_is_shown_without_colours_at_once_and_coloured_by_the_work
     let (mut part, all) = (measured(&document), whole(&document));
     let middle = all.len() / 2;
     let near = middle..middle + 40;
-    assert!(part.show(content, &inputs(), near.clone()).is_some());
+    assert!(!part.show(content, &inputs(), near.clone()).is_empty());
     // At once: the text, in one colour.
     assert_eq!(
         texts(&part.lines()[near.clone()]),
@@ -344,7 +375,9 @@ fn a_stretch_that_is_jumped_to_has_the_text_of_the_whole_layout() {
         let middle = all.len() / 2;
         assert!(part.lines()[middle].measured.is_some(), "{what}");
         assert!(
-            part.show(content, &inputs(), middle..middle + 40).is_some(),
+            !part
+                .show(content, &inputs(), middle..middle + 40)
+                .is_empty(),
             "{what}"
         );
         let near = middle..middle + 40;
@@ -396,7 +429,7 @@ fn the_map_goes_on_with_the_lines_laid_out_in_the_place_of_measured_ones() {
         let middle = all.len() / 2;
         let near = middle..middle + 40;
         assert!(
-            part.show(content, &inputs(), near.clone()).is_some(),
+            !part.show(content, &inputs(), near.clone()).is_empty(),
             "{what}"
         );
         for line in near {

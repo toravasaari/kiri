@@ -149,21 +149,22 @@ impl Laid {
     /// Lays out the stretches that are only measured and hold a line of
     /// `near`, with `content` and `inputs` of what the layout was begun
     /// with, and lets go of the lines of those far from it. No line moves.
-    /// The lines that changed, from the first to the last, if any did.
+    /// The lines of each stretch that changed, in order; none when nothing
+    /// did.
     pub fn show(
         &mut self,
         content: Content,
         inputs: &Inputs,
         near: std::ops::Range<usize>,
-    ) -> Option<std::ops::Range<usize>> {
-        let (lines, blocks, progress) = self.stepping()?;
+    ) -> Vec<std::ops::Range<usize>> {
+        let Some((lines, blocks, progress)) = self.stepping() else {
+            return Vec::new();
+        };
         let changed = show(progress, content, inputs, blocks, lines, near);
         for lines in &changed {
             self.changed(lines.clone());
         }
-        let first = changed.iter().map(|lines| lines.start).min()?;
-        let last = changed.iter().map(|lines| lines.end).max()?;
-        Some(first..last)
+        changed
     }
 
     /// The lines that are only measured, by stretch, in order.
