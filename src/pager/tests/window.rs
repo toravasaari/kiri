@@ -15,9 +15,9 @@ fn a_width_given_apart_from_the_window_leaves_the_window_its_columns() {
 }
 
 #[test]
-fn without_a_size_the_status_line_is_as_wide_as_the_window_was() {
+fn without_a_size_the_columns_are_those_the_window_last_had() {
     // The window's size was known, then lost: `fit` keeps the columns it
-    // last found, and `--width` does not narrow the status line.
+    // last found, and `--width` does not narrow them.
     let mut caps = Capabilities::ansi(80);
     let mut cell = None;
     fit(&mut caps, Some(window(120, 40)), (Some(40), 0), &mut cell);

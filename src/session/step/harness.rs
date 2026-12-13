@@ -10,9 +10,11 @@
 //! on a document of text, with the window's size changing and the reading mode
 //! turning on and off, and the document being read again or a link opened.
 //! It belongs on the loop, `Fake` and `run`, when it asks about bytes written,
-//! images loaded, animations, time that passes while a reader types, or any
-//! terminal but kitty's: the harness panics on those, and its panic text says
-//! which. `src/pager/tests/harness.rs` holds the cases that show the two agree.
+//! images loaded, animations, or time that passes while a reader types: the
+//! harness has no bytes, loads or typing time, and ignores `Animate`. It
+//! panics on a picture it cannot answer for, as below, on `CheckSettings` and
+//! `SetCells`, and on a file it was not given; its panic text says which.
+//! `src/pager/tests/harness.rs` holds the cases that show the two agree.
 //!
 //! What the harness answers, effect by effect:
 //!

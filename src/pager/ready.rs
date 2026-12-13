@@ -1,5 +1,6 @@
-//! Making a layout ready to show: what is done to the state, the lines and
-//! the view between the document being laid out and its first frame.
+//! Making a layout ready to show and ending it: what is done to the state,
+//! the lines and the view between the document being laid out and its first
+//! frame, and what the effects that end a layout do before the next one.
 //!
 //! The functions here do no I/O, so that the loop and a test that has no
 //! terminal make a layout ready the same way: the loop calls them between
