@@ -48,9 +48,8 @@ use crate::present::encoder::Encoder;
 use crate::present::output;
 use crate::present::seen::Seen;
 use crate::session::deck::Sheet;
-use crate::session::follow::{Left, Turn};
+use crate::session::follow::Turn;
 use crate::session::frame::Frame;
-use crate::session::history::Ahead;
 use crate::session::look::Look;
 use crate::session::settings::{PagerSettings, SearchCase};
 use crate::session::sources::{Session, SourceFile, SourceId, ViewId};
@@ -499,7 +498,7 @@ impl World {
                 self.state.opened(*opening, result);
             }
             Turn::Back(back) => {
-                let ahead = self.ahead_of(back.left);
+                let ahead = ready::ahead_of(&self.session, back.left);
                 self.back_to_view(back.view);
                 self.state.went_back(ahead);
                 self.state.returned(back.place);
@@ -534,23 +533,6 @@ impl World {
         self.views.read(Sheet::View(view), parse(text));
         let _stops = self.state.push_view(view, Vec::new(), self.clock);
         Ok(view)
-    }
-
-    /// The files of the views that going back closes, with where each was
-    /// left, for going forward.
-    fn ahead_of(&self, left: Vec<Left>) -> Vec<Ahead> {
-        let path = |view| {
-            let sources = self.session.sources_of(view);
-            sources.first()?.path().map(Path::to_path_buf)
-        };
-        (left.into_iter())
-            .filter_map(|Left { view, place }| {
-                Some(Ahead {
-                    path: path(view)?,
-                    place,
-                })
-            })
-            .collect()
     }
 
     /// Goes back to `view`, which is on the deck, closing the views over it.

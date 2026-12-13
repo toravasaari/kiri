@@ -6,6 +6,7 @@
 //! its own reads of the terminal, the encoder and the loads.
 
 use std::ops::Range;
+use std::path::Path;
 use std::time::Instant;
 
 use super::idle::{Again, turn_after};
@@ -14,7 +15,9 @@ use super::{animate, fit};
 use crate::present::output;
 use crate::session::deck::Sheet;
 use crate::session::files::Files;
+use crate::session::follow::Left;
 use crate::session::frame::{Layout, Shown, Status};
+use crate::session::history::Ahead;
 use crate::session::look::Look;
 use crate::session::settings::{Follow, PagerSettings};
 use crate::session::sources::{Session, Source, SourceId, ViewId};
@@ -362,6 +365,24 @@ pub(crate) fn read_again(
         views.fit(sheet, inputs);
     }
     grown
+}
+
+/// The files of the views that going back closes, with where each was
+/// left, for going forward, the one that leaves first first. Taken before
+/// the views are closed; a view with no path has nothing to open again.
+pub(crate) fn ahead_of(session: &Session, left: Vec<Left>) -> Vec<Ahead> {
+    let path = |view| {
+        let sources = session.sources_of(view);
+        sources.first()?.path().map(Path::to_path_buf)
+    };
+    (left.into_iter())
+        .filter_map(|Left { view, place }| {
+            Some(Ahead {
+                path: path(view)?,
+                place,
+            })
+        })
+        .collect()
 }
 
 #[cfg(test)]

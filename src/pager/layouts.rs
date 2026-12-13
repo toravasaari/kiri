@@ -33,8 +33,7 @@ use crate::present::encoder::{Command, Encoder};
 use crate::present::presenter::Presenter;
 use crate::session::commands::Topic;
 use crate::session::deck::Sheet;
-use crate::session::follow::{Left, Turn};
-use crate::session::history::Ahead;
+use crate::session::follow::Turn;
 use crate::session::panels::{self, Panel, help};
 use crate::session::sources::{Session, Source, SourceFile, ViewId};
 use crate::session::state::State;
@@ -172,7 +171,7 @@ impl Layouts {
     /// numbers from `first`, for a window with `rows` for them: the layout
     /// kept when it is still good, with its map if it has one, and
     /// otherwise a new one of `content`.
-    pub(crate) fn laid(
+    pub(super) fn laid(
         &mut self,
         sheet: Sheet,
         content: Content,
@@ -218,7 +217,7 @@ impl Layouts {
     /// lines are the same, the panels are let go, and when a setting of
     /// every view changed the layouts of the other views too
     /// ([`Layouts::drop_stale`]).
-    pub(crate) fn end_round(
+    pub(super) fn end_round(
         &mut self,
         sheet: Sheet,
         (caps, laid): (Capabilities, Laid),
@@ -271,7 +270,7 @@ impl Layouts {
     /// layout is made when its round comes, and is kept while its view is
     /// on the deck, though its caps may be out of date: it is only the
     /// terminal's ids it serves then.
-    pub(crate) fn ready(
+    pub(super) fn ready(
         &mut self,
         sheets: impl Iterator<Item = Sheet>,
         views: &mut Views,
@@ -443,7 +442,7 @@ impl<'a> Views<'a> {
     /// long tables were measured to ask for, for the layout of its round. A
     /// long CSV that nothing is kept for, as at its first round, takes what
     /// its parse found of all its rows, and keeps it.
-    pub(crate) fn lend_tables(&mut self, sheet: Sheet, inputs: &mut Inputs) -> Content<'_> {
+    pub(super) fn lend_tables(&mut self, sheet: Sheet, inputs: &mut Inputs) -> Content<'_> {
         let content = self.shows[&sheet].content();
         let kept = self.tables.entry(sheet).or_default();
         driver::scanned(content, inputs, kept);
@@ -453,7 +452,7 @@ impl<'a> Views<'a> {
 
     /// Measures the long tables of the document of `sheet` over all their
     /// rows, with `inputs`, and keeps what they ask for.
-    pub(crate) fn fit(&mut self, sheet: Sheet, inputs: &Inputs) {
+    pub(super) fn fit(&mut self, sheet: Sheet, inputs: &Inputs) {
         let fitted = driver::fitted(self.content(sheet), inputs);
         self.tables.insert(sheet, fitted);
     }
@@ -478,7 +477,7 @@ impl<'a> Views<'a> {
     }
 
     /// The view of `sheet` was at `view` when its round ended.
-    pub(crate) fn left_at(&mut self, sheet: Sheet, view: View) {
+    pub(super) fn left_at(&mut self, sheet: Sheet, view: View) {
         self.places.insert(sheet, view);
     }
 
@@ -637,31 +636,12 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
                 self.state.opened(*opening, result);
             }
             Some(Turn::Back(back)) => {
-                let ahead = self.ahead_of(back.left);
+                let ahead = ready::ahead_of(&self.session, back.left);
                 self.back_to_view(back.view);
                 self.state.went_back(ahead);
                 self.state.returned(back.place);
             }
         }
-    }
-
-    /// The files of the views that going back closes, with where each was
-    /// left, for going forward, the one that leaves first first. Taken
-    /// before the views are closed; a view with no path has nothing to
-    /// open again.
-    fn ahead_of(&self, left: Vec<Left>) -> Vec<Ahead> {
-        let path = |view| {
-            let sources = self.session.sources_of(view);
-            sources.first()?.path().map(Path::to_path_buf)
-        };
-        (left.into_iter())
-            .filter_map(|Left { view, place }| {
-                Some(Ahead {
-                    path: path(view)?,
-                    place,
-                })
-            })
-            .collect()
     }
 
     /// Opens the file at `path`, read as `input`, as a view of its own over
