@@ -116,7 +116,7 @@ enum Keeps {
 /// grown at its end, and whether a setting that every view is laid out by
 /// changed.
 #[derive(Default)]
-pub(super) struct RoundEnd {
+pub(crate) struct RoundEnd {
     pub reuse: bool,
     pub grown: bool,
     pub modes: bool,
@@ -131,7 +131,7 @@ struct Aside {
 /// The layouts the loop keeps: of the document of each view, by its
 /// sheet, and the panels' by theirs.
 #[derive(Default)]
-pub(super) struct Layouts {
+pub(crate) struct Layouts {
     kept: HashMap<Sheet, Kept>,
     panels: HashMap<Sheet, Aside>,
 }
@@ -169,7 +169,7 @@ impl Layouts {
     /// numbers from `first`, for a window with `rows` for them: the layout
     /// kept when it is still good, with its map if it has one, and
     /// otherwise a new one of `content`.
-    pub(super) fn laid(
+    pub(crate) fn laid(
         &mut self,
         sheet: Sheet,
         content: Content,
@@ -215,7 +215,7 @@ impl Layouts {
     /// lines are the same, the panels are let go, and when a setting of
     /// every view changed the layouts of the other views too
     /// ([`Layouts::drop_stale`]).
-    pub(super) fn end_round(
+    pub(crate) fn end_round(
         &mut self,
         sheet: Sheet,
         (caps, laid): (Capabilities, Laid),
@@ -239,7 +239,7 @@ impl Layouts {
 
     /// Forgets the layout of the document of `sheet`: images it waits for
     /// began to load, or its view was closed.
-    pub(super) fn drop_layout(&mut self, sheet: Sheet) {
+    pub(crate) fn drop_layout(&mut self, sheet: Sheet) {
         self.kept.remove(&sheet);
     }
 
@@ -268,7 +268,7 @@ impl Layouts {
     /// layout is made when its round comes, and is kept while its view is
     /// on the deck, though its caps may be out of date: it is only the
     /// terminal's ids it serves then.
-    pub(super) fn ready(
+    pub(crate) fn ready(
         &mut self,
         sheets: impl Iterator<Item = Sheet>,
         views: &mut Views,
@@ -311,7 +311,7 @@ impl Layouts {
     }
 
     /// The panel the deck lists as open, when it is laid out.
-    pub(super) fn open_panel(&self, state: &State) -> Option<&Panel> {
+    pub(crate) fn open_panel(&self, state: &State) -> Option<&Panel> {
         (state.deck.panel()).and_then(|open| self.panel(open.sheet))
     }
 }
@@ -406,7 +406,7 @@ impl Shows<'_> {
 
 /// The document sheets the loop keeps besides their layouts: what each
 /// shows and where its view was.
-pub(super) struct Views<'a> {
+pub(crate) struct Views<'a> {
     shows: HashMap<Sheet, Shows<'a>>,
     /// What the columns of the long tables of each document asked for over
     /// all their rows, when `r` or `:w` measured them: kept through an
@@ -422,7 +422,7 @@ impl<'a> Views<'a> {
     /// The views at the start: the base shows `content`, and keeps
     /// `tables`, what was measured of its long tables for the layout made
     /// before the pager.
-    pub(super) fn starting_with(content: Content<'a>, tables: Tables) -> Self {
+    pub(crate) fn starting_with(content: Content<'a>, tables: Tables) -> Self {
         Views {
             shows: HashMap::from([(Sheet::Base, Shows::Lent(content))]),
             tables: HashMap::from([(Sheet::Base, tables)]),
@@ -432,7 +432,7 @@ impl<'a> Views<'a> {
     }
 
     /// What the document of `sheet` shows.
-    pub(super) fn content(&self, sheet: Sheet) -> Content<'_> {
+    pub(crate) fn content(&self, sheet: Sheet) -> Content<'_> {
         self.shows[&sheet].content()
     }
 
@@ -440,7 +440,7 @@ impl<'a> Views<'a> {
     /// long tables were measured to ask for, for the layout of its round. A
     /// long CSV that nothing is kept for, as at its first round, takes what
     /// its parse found of all its rows, and keeps it.
-    pub(super) fn lend_tables(&mut self, sheet: Sheet, inputs: &mut Inputs) -> Content<'_> {
+    pub(crate) fn lend_tables(&mut self, sheet: Sheet, inputs: &mut Inputs) -> Content<'_> {
         let content = self.shows[&sheet].content();
         let kept = self.tables.entry(sheet).or_default();
         driver::scanned(content, inputs, kept);
@@ -450,7 +450,7 @@ impl<'a> Views<'a> {
 
     /// Measures the long tables of the document of `sheet` over all their
     /// rows, with `inputs`, and keeps what they ask for.
-    pub(super) fn fit(&mut self, sheet: Sheet, inputs: &Inputs) {
+    pub(crate) fn fit(&mut self, sheet: Sheet, inputs: &Inputs) {
         let fitted = driver::fitted(self.content(sheet), inputs);
         self.tables.insert(sheet, fitted);
     }
@@ -459,7 +459,7 @@ impl<'a> Views<'a> {
     /// opens: it shows `document` now. Whether it is the document it showed
     /// grown at its end, and the same before it, byte for byte
     /// ([`compare::grown`]).
-    pub(super) fn read(&mut self, sheet: Sheet, document: Document) -> bool {
+    pub(crate) fn read(&mut self, sheet: Sheet, document: Document) -> bool {
         let grown = match self.shows.get(&sheet).map(Shows::content) {
             Some(Content::Document(old)) => compare::grown(old, &document),
             _ => false,
@@ -470,18 +470,18 @@ impl<'a> Views<'a> {
 
     /// Where the view of `sheet` was when its round ended, taken; `None`
     /// for a sheet that has not had a round.
-    pub(super) fn place_of(&mut self, sheet: Sheet) -> Option<View> {
+    pub(crate) fn place_of(&mut self, sheet: Sheet) -> Option<View> {
         self.places.remove(&sheet)
     }
 
     /// The view of `sheet` was at `view` when its round ended.
-    pub(super) fn left_at(&mut self, sheet: Sheet, view: View) {
+    pub(crate) fn left_at(&mut self, sheet: Sheet, view: View) {
         self.places.insert(sheet, view);
     }
 
     /// The commands that stop the animations of the view that was covered,
     /// once, as the next round sends them.
-    pub(super) fn take_stops(&mut self) -> Vec<Command> {
+    pub(crate) fn take_stops(&mut self) -> Vec<Command> {
         std::mem::take(&mut self.stops)
     }
 

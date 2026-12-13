@@ -1,0 +1,970 @@
+//! `Harness`: the step run on Markdown source, with no terminal and no loop,
+//! for the tests of what a screen shows.
+//!
+//! It makes a layout ready with the functions of `src/pager/ready.rs` that the
+//! loop calls, steps the pager with the messages the loop would give it, and
+//! answers the effects from a queue: a test says what keys come, and reads the
+//! screens, as `Seen`, that the frames meant.
+//!
+//! A pager test belongs here when it asks what the screen shows after keys,
+//! on a document of text, with the window's size changing and the reading mode
+//! turning on and off, and the document being read again or a link opened.
+//! It belongs on the loop, `Fake` and `run`, when it asks about bytes written,
+//! images loaded, animations, time that passes while a reader types, or any
+//! terminal but kitty's: the harness panics on those, and its panic text says
+//! which. `src/pager/tests/harness.rs` holds the cases that show the two agree.
+//!
+//! What the harness answers, effect by effect:
+//!
+//! - The polls get "nothing came": no watch changed, no load came, no band
+//!   moves; the window is the one the test sets with [`Harness::resize`].
+//! - `Draw` keeps what the frame shows. A picture in it is allowed only where
+//!   the frame is told drawn by an answer, kitty's direct mode: the pages and
+//!   bands of reading mode (`ImageKey::Page` and `ImageKey::Band`, the only
+//!   keys it puts in a scene) show as markers. The harness panics on any
+//!   other image key, and on any image where a cursor query tells a frame
+//!   drawn (sixel, blocks, kitty's placed mode), which changes the state.
+//! - The effects that end a layout end it as the loop's `Tools::close` does,
+//!   through the same functions, and a new layout is made ready.
+//! - What only changes what the terminal holds, such as `Check`, `Resend` and
+//!   `Animate`, is ignored.
+//!
+//! Idle work, the colouring of a large code block, happens only at an empty
+//! read, [`Harness::idle`], as `Fake` has it at an empty entry of its queue:
+//! the keys a test queues come first.
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::time::Instant;
+
+use super::{Effect, Msg, Pager, Resized, Run, step};
+use crate::pager::idle::{self, Again};
+use crate::pager::layouts::{Layouts, RoundEnd, Views};
+use crate::pager::ready::{self, Ready};
+use crate::pager::{columns_of, rows_of, run_of};
+use crate::present::adapter::{FrameSignal, Sending};
+use crate::present::encoder::Encoder;
+use crate::present::output;
+use crate::present::seen::Seen;
+use crate::session::deck::Sheet;
+use crate::session::follow::{Left, Turn};
+use crate::session::frame::Frame;
+use crate::session::history::Ahead;
+use crate::session::look::Look;
+use crate::session::settings::{PagerSettings, SearchCase};
+use crate::session::sources::{Session, SourceFile, SourceId, ViewId};
+use crate::session::state::State;
+use crate::session::view::View;
+use crate::term::WindowSize;
+use crate::typeset::caps::Capabilities;
+use crate::typeset::images::ImageKey;
+use crate::typeset::input::Input;
+use crate::typeset::inputs::Inputs;
+use crate::typeset::laid::Laid;
+use crate::typeset::parse::parse;
+use crate::typeset::reading::engine::Reading;
+use crate::typeset::stretch::Tables;
+use crate::typeset::theme::Theme;
+
+/// How the lone document of a run is named.
+const NAME: &str = "notes.md";
+
+/// What the test chose before the run starts.
+struct Setup {
+    source: String,
+    window: WindowSize,
+    inputs: Inputs,
+    other: Option<Reading>,
+    settings: PagerSettings,
+    files: HashMap<PathBuf, String>,
+    reloadable: bool,
+}
+
+/// A run of the pager on a document of Markdown, driven by keys.
+pub(crate) struct Harness {
+    setup: Option<Setup>,
+    world: Option<World>,
+}
+
+impl Harness {
+    /// A run on `source` in a window of `columns` × `rows`, on kitty, with
+    /// the reader's defaults. Nothing is laid out until the test asks for
+    /// something.
+    pub(crate) fn new(source: &str, (columns, rows): (u16, u16)) -> Self {
+        let window = WindowSize {
+            columns,
+            rows,
+            width: 0,
+            height: 0,
+        };
+        Self {
+            setup: Some(Setup {
+                source: source.to_owned(),
+                window,
+                inputs: Inputs::new(Capabilities::kitty(columns)),
+                other: None,
+                settings: PagerSettings::new(SearchCase::Smart),
+                files: HashMap::new(),
+                reloadable: false,
+            }),
+            world: None,
+        }
+    }
+
+    /// As `self`, with the terminal's capabilities `caps`.
+    pub(crate) fn caps(self, caps: Capabilities) -> Self {
+        self.set_up(|setup| setup.inputs.caps = caps)
+    }
+
+    /// As `self`, with `theme`.
+    pub(crate) fn theme(self, theme: Theme) -> Self {
+        self.set_up(|setup| setup.inputs.theme = theme)
+    }
+
+    /// As `self`, with the settings the reader's choices make for the pager.
+    pub(crate) fn settings(self, settings: PagerSettings) -> Self {
+        self.set_up(|setup| setup.settings = settings)
+    }
+
+    /// As `self`, shown in reading mode.
+    pub(crate) fn reading(self, reading: Reading) -> Self {
+        self.set_up(|setup| setup.inputs.reading = Some(reading))
+    }
+
+    /// As `self`, with the reading mode that `M` turns on, when the document
+    /// is shown without it.
+    pub(crate) fn reading_on_m(self, reading: Reading) -> Self {
+        self.set_up(|setup| setup.other = Some(reading))
+    }
+
+    /// As `self`, with a file `path` that a `Turn` may open, holding
+    /// `source`.
+    pub(crate) fn with_file(self, path: &str, source: &str) -> Self {
+        self.set_up(|setup| {
+            setup.files.insert(PathBuf::from(path), source.to_owned());
+        })
+    }
+
+    /// As `self`, with a source to read the document from again, as `r` and
+    /// following need: it gives the source the test last gave to
+    /// [`Harness::edit`], or the one the run began with.
+    pub(crate) fn reloadable(self) -> Self {
+        self.set_up(|setup| setup.reloadable = true)
+    }
+
+    fn set_up(mut self, change: impl FnOnce(&mut Setup)) -> Self {
+        let setup = self
+            .setup
+            .as_mut()
+            .expect("the settings come before the run");
+        change(setup);
+        self
+    }
+
+    /// What the next reload of the document reads, in place of what it read
+    /// before.
+    pub(crate) fn edit(&mut self, source: &str) -> &mut Self {
+        self.world().edited = Some(source.to_owned());
+        self
+    }
+
+    /// The reader's next read gives `bytes`: the step takes them, and the
+    /// effects they lead to are carried out until the pager waits for keys
+    /// again. An empty read is also what lets idle work start; see
+    /// [`Harness::idle`].
+    pub(crate) fn keys(&mut self, bytes: &[u8]) -> &mut Self {
+        let world = self.world();
+        assert!(!world.quit, "the run is over: the pager quit");
+        let ended = world.show(Entry::Keys(bytes.to_vec()));
+        world.settle(ended);
+        self
+    }
+
+    /// An empty read: when the layout has colouring left to do in the
+    /// background, a piece of it is done and the layout is shown again;
+    /// otherwise the wait runs out, as a poll's does.
+    pub(crate) fn idle(&mut self) -> &mut Self {
+        self.keys(b"")
+    }
+
+    /// The window becomes `columns` × `rows`: the pager finds out at its
+    /// next read.
+    pub(crate) fn resize(&mut self, columns: u16, rows: u16) -> &mut Self {
+        let world = self.world();
+        world.pending_window = Some(WindowSize {
+            columns,
+            rows,
+            ..world.window
+        });
+        self
+    }
+
+    /// The screen each frame drawn showed, in order.
+    pub(crate) fn seen(&mut self) -> &[Seen] {
+        &self.world().seen
+    }
+
+    /// The state engine's state as it is.
+    pub(crate) fn state(&mut self) -> &State {
+        &self.world().state
+    }
+
+    /// The kinds of the effects the step gave, in order, with those that
+    /// were ignored too.
+    pub(crate) fn effects(&mut self) -> &[&'static str] {
+        &self.world().effects
+    }
+
+    /// What was put on the clipboard, in order.
+    pub(crate) fn copied(&mut self) -> &[String] {
+        &self.world().copied
+    }
+
+    /// Whether the pager quit.
+    pub(crate) fn quit(&mut self) -> bool {
+        self.world().quit
+    }
+
+    /// The run, started when it is asked for.
+    fn world(&mut self) -> &mut World {
+        if let Some(setup) = self.setup.take() {
+            let mut world = World::start(setup);
+            let ended = world.begin_round();
+            world.settle(ended);
+            self.world = Some(world);
+        }
+        self.world.as_mut().expect("the run started")
+    }
+}
+
+/// How the layout's showing is entered.
+enum Entry {
+    /// A layout just made, or one shown again after work in the layout, as
+    /// `show` is in the loop.
+    Fresh(Option<Again>),
+    /// The pager had waited for keys, and gets `bytes`.
+    Keys(Vec<u8>),
+}
+
+/// How showing a layout ended.
+enum Ended {
+    /// The pager waits for keys.
+    Waiting,
+    /// The view came to lines that are only measured.
+    Measured,
+    /// No key waits and the layout has work to do in the background.
+    Idle,
+    /// An effect ended the layout.
+    Closed(Box<Closed>),
+}
+
+/// How a layout ended.
+struct Closed {
+    quit: bool,
+    end: RoundEnd,
+    document: Option<crate::typeset::model::Document>,
+    reread: Option<(SourceId, Option<Look>)>,
+    turn: Option<Turn>,
+    widths: bool,
+}
+
+/// Everything a run keeps: what the loop's `Driver` and its tools keep,
+/// and what a terminal would hold.
+struct World {
+    // The state engine's and the loop's own.
+    state: State,
+    session: Session,
+    views: Views<'static>,
+    layouts: Layouts,
+    inputs: Inputs,
+    other: Option<Reading>,
+    files: HashMap<PathBuf, String>,
+    source: String,
+    edited: Option<String>,
+    reloadable: bool,
+    facts: crate::present::adapter::Facts,
+    // The window, as the terminal has it and as the pager last found it.
+    window: WindowSize,
+    pending_window: Option<WindowSize>,
+    size: Option<WindowSize>,
+    told_window: bool,
+    window_cell: Option<(u16, u16)>,
+    bar: u16,
+    clock: Instant,
+    started: Instant,
+    // The layout shown.
+    sheet: Sheet,
+    view_id: ViewId,
+    laid_for: Capabilities,
+    laid: Laid,
+    view: Option<View>,
+    rows: usize,
+    has_bar: bool,
+    run: Run,
+    cells: Option<(u16, u16)>,
+    shown: Option<Rc<Frame>>,
+    round_at: Instant,
+    turn_at: Instant,
+    ticked: Instant,
+    quit: bool,
+    // What a test reads.
+    seen: Vec<Seen>,
+    effects: Vec<&'static str>,
+    copied: Vec<String>,
+}
+
+impl World {
+    /// The run as the loop's `Driver::new` sets it up.
+    fn start(setup: Setup) -> Self {
+        let Setup {
+            source,
+            window,
+            mut inputs,
+            other,
+            settings,
+            files,
+            reloadable,
+        } = setup;
+        let now = Instant::now();
+        let mut session = Session::new([NAME]);
+        if reloadable {
+            let (path, input, look) = (NAME.into(), Input::Markdown, None);
+            session.read_from(session.sources()[0].id(), SourceFile { path, input, look });
+        }
+        let base = session.base().id();
+        let reads = session.reread(base).is_some();
+        let state = ready::state_for(
+            &settings,
+            &mut inputs,
+            (other.as_ref(), Vec::new(), reads),
+            now,
+        );
+        let facts = Encoder::with(Sending::default(), &inputs.caps).facts();
+        let mut views = Views::starting_with(
+            crate::typeset::driver::Content::Files(&[]),
+            Tables::default(),
+        );
+        views.read(Sheet::Base, parse(&source));
+        let other = other.filter(|_| inputs.reading.is_none());
+        let run = run_of(facts, reads, now, &inputs);
+        Self {
+            state,
+            session,
+            views,
+            layouts: Layouts::default(),
+            laid_for: inputs.caps.clone(),
+            inputs,
+            other,
+            files,
+            source,
+            edited: None,
+            reloadable,
+            facts,
+            window,
+            pending_window: None,
+            size: Some(window),
+            told_window: false,
+            window_cell: window.cell_pixels(),
+            bar: 0,
+            clock: now,
+            started: now,
+            sheet: Sheet::Base,
+            view_id: base,
+            laid: Laid::default(),
+            view: None,
+            rows: 0,
+            has_bar: false,
+            run,
+            cells: None,
+            shown: None,
+            round_at: now,
+            turn_at: now,
+            ticked: now,
+            quit: false,
+            seen: Vec::new(),
+            effects: Vec::new(),
+            copied: Vec::new(),
+        }
+    }
+
+    /// A round starts as the loop's `Driver::begin` and `Driver::round` do,
+    /// up to the first showing of the layout.
+    fn begin_round(&mut self) -> Ended {
+        let (sheet, view_id) = ready::top(&self.state, &self.session);
+        let content = self.views.content(sheet);
+        let caps = (&mut self.inputs.caps, &mut self.window_cell);
+        let at = (self.size, None);
+        self.bar = ready::window_fitted((&mut self.state, &self.session), content, at, caps);
+        self.laid_for = self.inputs.caps.clone();
+        let (has_bar, rows) = rows_of(&self.inputs.caps);
+        let shown = self.session.view(view_id).map(|shown| shown.document(0));
+        let first = shown.expect("a view on the deck is open");
+        let _stops = self.views.take_stops();
+        let place = self.views.place_of(sheet);
+        let layouts = (&mut self.layouts, &mut self.views);
+        let (content, mut laid) = ready::laid_in(
+            layouts,
+            &self.state,
+            (sheet, first),
+            &mut self.inputs,
+            (rows, &place),
+        );
+        ready::banded((&mut self.state, &self.session), content, &mut laid);
+        let at = (rows, place, self.clock);
+        let state = (&mut self.state, &self.session);
+        let view = ready::viewed(state, (view_id, content), &mut laid, &self.inputs, at);
+        self.cells = self.inputs.caps.cell_pixels;
+        self.run = run_of(self.facts, self.reloadable, self.started, &self.inputs);
+        self.laid = laid;
+        self.view = Some(view);
+        (self.sheet, self.view_id, self.rows, self.has_bar) = (sheet, view_id, rows, has_bar);
+        (self.round_at, self.ticked, self.shown) = (self.clock, self.clock, None);
+        self.show(Entry::Fresh(None))
+    }
+
+    /// Goes on from how a layout's showing ended, until the pager waits for
+    /// keys or quits.
+    fn settle(&mut self, mut ended: Ended) {
+        loop {
+            ended = match ended {
+                Ended::Waiting => return,
+                Ended::Measured | Ended::Idle => {
+                    let idle = matches!(ended, Ended::Idle);
+                    let again = self.inner_turn(idle);
+                    self.show(Entry::Fresh(Some(again)))
+                }
+                Ended::Closed(closed) => {
+                    let closed = *closed;
+                    if closed.quit {
+                        self.quit = true;
+                        return;
+                    }
+                    self.end_round(closed);
+                    self.begin_round()
+                }
+            };
+        }
+    }
+
+    /// The layout's lines are laid out, or a piece of its work is done, and
+    /// the layout is shown again, as the loop's round does.
+    fn inner_turn(&mut self, idle: bool) -> Again {
+        let content = self.views.content(self.sheet);
+        let top = self.view.as_ref().map_or(0, View::top);
+        let clock = self.clock;
+        let ticked = &mut self.ticked;
+        let now = move || clock;
+        let state = &mut self.state;
+        let at = (content, &self.inputs);
+        ready::inner_turn(
+            state,
+            &mut self.laid,
+            idle,
+            at,
+            (top, self.rows),
+            (&now, ticked),
+        )
+    }
+
+    /// The layout ended as `closed` says: what it left is taken in, and the
+    /// layout is kept or let go.
+    fn end_round(&mut self, mut closed: Closed) {
+        let sheet = self.sheet;
+        let (views, session) = (&mut self.views, &mut self.session);
+        let reread = (closed.reread.take(), closed.widths);
+        let document = closed.document.take();
+        closed.end.grown =
+            ready::read_again((views, session), sheet, document, reread, &self.inputs);
+        let laid = std::mem::take(&mut self.laid);
+        let view = self.view.take().expect("a view on the layout");
+        let kept = (self.laid_for.clone(), laid, view);
+        let layouts = (&mut self.layouts, &mut self.views);
+        ready::ended(layouts, sheet, kept, (closed.end, &self.inputs));
+        if std::mem::take(&mut self.told_window) {
+            self.size = Some(self.window);
+        }
+        if let Some(turn) = closed.turn {
+            self.turn(turn);
+        }
+    }
+
+    /// Does the turn a layout ended with, between layouts, as the loop's
+    /// `Driver::turn` does: opens the file a link names over the view on top,
+    /// from the files the test gave, or goes back to a view below.
+    fn turn(&mut self, turn: Turn) {
+        match turn {
+            Turn::Open(opening) => {
+                let result = self.open_view(&opening.path);
+                self.state.opened(*opening, result);
+            }
+            Turn::Back(back) => {
+                let ahead = self.ahead_of(back.left);
+                self.back_to_view(back.view);
+                self.state.went_back(ahead);
+                self.state.returned(back.place);
+            }
+        }
+    }
+
+    /// Opens the file at `path` as a view of its own over the document on
+    /// top.
+    fn open_view(&mut self, path: &Path) -> Result<ViewId, String> {
+        let text = self.files.get(path).unwrap_or_else(|| {
+            panic!(
+                "the harness has no file {}: give it one with with_file(), as it opens only those",
+                path.display()
+            )
+        });
+        let input = Input::Markdown;
+        let file = SourceFile {
+            path: path.to_path_buf(),
+            input,
+            look: None,
+        };
+        let view = self.session.open(path.display().to_string(), file);
+        let id = self
+            .session
+            .sources_of(view)
+            .first()
+            .map(|source| source.id());
+        if let Some(id) = id {
+            self.session.looked(id, None);
+        }
+        self.views.read(Sheet::View(view), parse(text));
+        let _stops = self.state.push_view(view, Vec::new(), self.clock);
+        Ok(view)
+    }
+
+    /// The files of the views that going back closes, with where each was
+    /// left, for going forward.
+    fn ahead_of(&self, left: Vec<Left>) -> Vec<Ahead> {
+        let path = |view| {
+            let sources = self.session.sources_of(view);
+            sources.first()?.path().map(Path::to_path_buf)
+        };
+        (left.into_iter())
+            .filter_map(|Left { view, place }| {
+                Some(Ahead {
+                    path: path(view)?,
+                    place,
+                })
+            })
+            .collect()
+    }
+
+    /// Goes back to `view`, which is on the deck, closing the views over it.
+    fn back_to_view(&mut self, view: ViewId) {
+        for gone in self.state.back_to(view) {
+            let Some(shown) = self.session.view(gone) else {
+                continue;
+            };
+            let number = shown.document(0);
+            self.layouts.drop_layout(Sheet::View(gone));
+            self.inputs.images.forget(number);
+            self.session.close(gone);
+        }
+    }
+}
+
+impl World {
+    /// Shows the layout, as the loop's `show` does, until the pager waits for
+    /// keys or the layout ends: the pager is made again for it, with the
+    /// frame it last drew when it comes back from a wait.
+    fn show(&mut self, entry: Entry) -> Ended {
+        let Self {
+            state,
+            session,
+            views,
+            layouts,
+            inputs,
+            other,
+            laid,
+            view,
+            shown,
+            effects,
+            seen,
+            copied,
+            clock,
+            turn_at,
+            window,
+            told_window,
+            ..
+        } = self;
+        let content = views.content(self.sheet);
+        let made = Ready::new((&*state, &*session), (self.view_id, content), inputs);
+        let at = (columns_of(self.size, &inputs.caps), self.has_bar, self.bar);
+        let status = made.status(None, laid, inputs, at);
+        let mut layout = made.layout(laid, &status, view.as_mut().expect("a view on the layout"));
+        layout.panel = layouts.open_panel(state);
+        let fresh = matches!(entry, Entry::Fresh(None));
+        if fresh {
+            state.lay_out(&layout);
+        }
+        let now = match entry {
+            Entry::Fresh(_) => self.round_at,
+            Entry::Keys(_) => *turn_at,
+        };
+        let mut pager = Pager::new(state, &mut layout, self.run.clone(), self.cells, now);
+        let top = pager.layout.view.top();
+        let (mut first, mut msg) = match entry {
+            Entry::Fresh(again) => fresh_start(&mut pager, again, *clock),
+            Entry::Keys(bytes) => {
+                pager.shown = shown.take();
+                let probing = idle::pending(laid, (top, self.rows));
+                match (probing, bytes.is_empty()) {
+                    // No key waits and there is work to do.
+                    (true, true) => return Ended::Idle,
+                    // The probe of a read that does not wait: it gave keys.
+                    (true, false) => {}
+                    (false, _) => *clock += pager.wait(false),
+                }
+                if let Some(size) = self.pending_window.take() {
+                    *window = size;
+                }
+                (None, Some(Msg::Input(bytes, *clock)))
+            }
+        };
+        let mut answers = Answers {
+            seen,
+            copied,
+            window,
+            told_window,
+            size: self.size,
+            run: &self.run,
+        };
+        loop {
+            let stepped = match first.take() {
+                Some(stepped) => stepped,
+                None => step(&mut pager, msg.take().expect("a message to step with")),
+            };
+            // A layout that ends is not held up by lines that are measured.
+            let ends = stepped.iter().any(Effect::ends);
+            let mut next = None;
+            let mut stepped = stepped.into_iter();
+            while let Some(effect) = stepped.next() {
+                effects.push(name(&effect));
+                if effect.ends() {
+                    let all = std::iter::once(effect).chain(stepped).collect();
+                    let tools = Tools {
+                        inputs: &mut *inputs,
+                        other: &mut *other,
+                        session,
+                        text: self.edited.as_deref().unwrap_or(&self.source),
+                        reloadable: self.reloadable,
+                        view_id: self.view_id,
+                        now: *clock,
+                    };
+                    return Ended::Closed(Box::new(tools.close(&mut pager, all)));
+                }
+                if matches!(effect, Effect::Draw(..))
+                    && !ends
+                    && ready::only_measured(&*pager.layout.view, laid)
+                {
+                    return Ended::Measured;
+                }
+                if matches!(effect, Effect::Read) {
+                    *shown = pager.shown.take();
+                    *turn_at = pager.now();
+                    return Ended::Waiting;
+                }
+                next = answers.answer(effect, &pager, &inputs.caps).or(next);
+            }
+            msg = Some(next.expect("an effect that asks for the next message"));
+        }
+    }
+}
+
+/// How a layout that was just made, or is shown again after work in it,
+/// starts: the effects of the turn the loop's `show` takes first, if it
+/// takes one, and the message it steps with after them.
+fn fresh_start(
+    pager: &mut Pager,
+    again: Option<Again>,
+    now: Instant,
+) -> (Option<Vec<Effect>>, Option<Msg>) {
+    let first = match again {
+        Some(Again::Wait) => Some(vec![Effect::Read]),
+        Some(Again::Tick) => Some(step(pager, Msg::Input(Vec::new(), now))),
+        _ => None,
+    };
+    (first, Some(Msg::Shown(now)))
+}
+
+/// What answers the effects of a layout that do not end it.
+struct Answers<'a> {
+    seen: &'a mut Vec<Seen>,
+    copied: &'a mut Vec<String>,
+    window: &'a mut WindowSize,
+    told_window: &'a mut bool,
+    /// The window's size as the pager last found it.
+    size: Option<WindowSize>,
+    run: &'a Run,
+}
+
+impl Answers<'_> {
+    /// Carries out `effect`, which does not end the layout, and gives the
+    /// message it asks for, if it asks for one.
+    fn answer(&mut self, effect: Effect, pager: &Pager, caps: &Capabilities) -> Option<Msg> {
+        match effect {
+            Effect::PollWatches => Some(Msg::Changed(Vec::new())),
+            Effect::PollLoads => Some(Msg::Loads {
+                came: false,
+                built: Vec::new(),
+                there: Vec::new(),
+            }),
+            Effect::PollWindow => {
+                let window = *self.window;
+                let resized = (Some(window) != self.size).then(|| Resized {
+                    known: true,
+                    tells_cells: window.cell_pixels().is_some(),
+                });
+                *self.told_window |= resized.is_some();
+                Some(Msg::Window {
+                    resized,
+                    bands: false,
+                })
+            }
+            Effect::Draw(frame, _) => {
+                picture_check(&frame, self.run);
+                let scene = frame.scene(pager.layout.view.rows(), pager.layout.window());
+                self.seen
+                    .push(Seen::of(&scene, |line| output::rows(line, caps)));
+                None
+            }
+            Effect::Copy(text) => {
+                self.copied.push(text);
+                None
+            }
+            // What changes only what the terminal holds.
+            Effect::Check
+            | Effect::CheckView(_)
+            | Effect::Answered(..)
+            | Effect::Resend(_)
+            | Effect::Nudge
+            | Effect::Lose
+            | Effect::LoseAway
+            | Effect::Animate(_) => None,
+            Effect::CheckSettings => panic!(
+                "the harness does not answer Effect::CheckSettings: settings that are watched stay on the loop"
+            ),
+            other => unreachable!("{} ends the layout or waits", name(&other)),
+        }
+    }
+}
+
+/// What the loop's `Tools` carry out of the effects that end a layout.
+struct Tools<'a> {
+    inputs: &'a mut Inputs,
+    other: &'a mut Option<Reading>,
+    session: &'a Session,
+    /// What the file the document is read from holds now.
+    text: &'a str,
+    reloadable: bool,
+    view_id: ViewId,
+    now: Instant,
+}
+
+impl Tools<'_> {
+    /// Carries out the effects that end the layout `pager` showed, and those
+    /// that follow what they find out, as the loop's `Tools::close` does.
+    fn close(self, pager: &mut Pager, mut effects: Vec<Effect>) -> Closed {
+        let mut closed = Closed {
+            quit: false,
+            end: RoundEnd::default(),
+            document: None,
+            reread: None,
+            turn: None,
+            widths: false,
+        };
+        loop {
+            let mut onward = None;
+            for effect in effects {
+                match effect {
+                    Effect::Quit => {
+                        closed.quit = true;
+                        return closed;
+                    }
+                    Effect::Relayout { reuse } => {
+                        closed.end.reuse = reuse;
+                        return closed;
+                    }
+                    Effect::Turn(turn) => {
+                        closed.turn = Some(turn);
+                        closed.end.reuse = true;
+                        return closed;
+                    }
+                    Effect::Widths => closed.widths = true,
+                    Effect::Reload => {
+                        onward = Some(self.reload(pager, &mut closed));
+                        break;
+                    }
+                    // What the terminal would be asked or told.
+                    Effect::AskCells | Effect::AskPlace => {}
+                    Effect::SetCells(_) => panic!(
+                        "the harness does not do Effect::SetCells: a terminal's answer about its cells stays on the loop"
+                    ),
+                    effect => {
+                        let mode = ready::set_mode(&effect, self.inputs, self.other);
+                        assert!(
+                            mode,
+                            "{} is not an effect that ends a layout",
+                            name(&effect)
+                        );
+                        closed.end.modes = true;
+                    }
+                }
+            }
+            effects = onward.expect("an effect that ends the layout");
+        }
+    }
+
+    /// Reads the document again, from the source the test gave, and has the
+    /// step take it.
+    fn reload(&self, pager: &mut Pager, closed: &mut Closed) -> Vec<Effect> {
+        assert!(
+            self.reloadable,
+            "the harness has no source to read again: call reloadable() first"
+        );
+        let job = (self.session.reread(self.view_id)).expect("a source to read again");
+        let document = parse(self.text);
+        let content = pager.layout.shown.content;
+        let reply = ready::reply_for(pager.state, content, &document, Vec::new());
+        closed.reread = Some((job.source, None));
+        closed.document = Some(document);
+        step(pager, Msg::Reloaded(reply, self.now))
+    }
+}
+
+/// Panics when `frame` holds a picture the harness cannot answer for.
+fn picture_check(frame: &Frame, run: &Run) {
+    let keys = frame.lines.iter().flat_map(|line| {
+        let embeds = line.spans.iter().filter_map(|span| span.embed.as_ref());
+        (line.image.as_ref().map(|image| &image.placement.key))
+            .into_iter()
+            .chain(embeds.map(|embed| &embed.placement.key))
+    });
+    for key in keys {
+        assert!(
+            run.adapter.signal == FrameSignal::Answer,
+            "the harness does not draw pictures where a cursor query tells a frame drawn, as sixel, blocks and kitty's placed mode do: a test with a picture stays on the loop"
+        );
+        assert!(
+            matches!(key, ImageKey::Page { .. } | ImageKey::Band { .. }),
+            "the harness lets only the pages and bands of reading mode into a frame, and this is {key:?}: a test with other pictures stays on the loop"
+        );
+    }
+}
+
+/// The kind of `effect`, for the list a test reads and for panics.
+fn name(effect: &Effect) -> &'static str {
+    match effect {
+        Effect::Read => "read",
+        Effect::PollWatches => "poll watches",
+        Effect::CheckSettings => "check settings",
+        Effect::PollLoads => "poll loads",
+        Effect::PollWindow => "poll window",
+        Effect::Draw(..) => "draw",
+        Effect::Check => "check",
+        Effect::CheckView(_) => "check view",
+        Effect::Answered(..) => "answered",
+        Effect::Resend(_) => "resend",
+        Effect::Nudge => "nudge",
+        Effect::Lose => "lose",
+        Effect::LoseAway => "lose away",
+        Effect::Copy(_) => "copy",
+        Effect::Animate(_) => "animate",
+        Effect::Quit => "quit",
+        Effect::SetCells(_) => "set cells",
+        Effect::AskCells => "ask cells",
+        Effect::AskPlace => "ask place",
+        Effect::SwapReading => "swap reading",
+        Effect::FlipWide => "flip wide",
+        Effect::SetSnap(_) => "set snap",
+        Effect::SetZoom(_) => "set zoom",
+        Effect::SetBackground(_) => "set background",
+        Effect::Reload => "reload",
+        Effect::Widths => "widths",
+        Effect::Relayout { .. } => "relayout",
+        Effect::Turn(_) => "turn",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `count` lines of Rust, long enough for a large code block.
+    fn rust(count: usize) -> String {
+        (0..count)
+            .map(|n| format!("fn f{n}() {{ let x = {n}; }}\n"))
+            .collect()
+    }
+
+    #[test]
+    fn each_read_of_keys_draws_a_frame_and_q_quits() {
+        let source: String = (1..=30).map(|n| format!("Line {n}\n\n")).collect();
+        let mut harness = Harness::new(&source, (40, 6));
+        assert_eq!(
+            harness.seen().len(),
+            1,
+            "the first frame is drawn at the start"
+        );
+        harness.keys(b"j");
+        assert_eq!(harness.seen().len(), 2);
+        assert!(harness.effects().contains(&"draw"));
+        assert!(!harness.quit());
+        harness.keys(b"q");
+        assert!(harness.quit());
+    }
+
+    #[test]
+    fn enter_on_an_external_link_copies_its_address() {
+        let mut harness = Harness::new("A [first](https://one.example/) link.\n", (40, 6));
+        harness.keys(b"\t").keys(b"\r");
+        assert_eq!(harness.copied(), ["https://one.example/"]);
+    }
+
+    #[test]
+    fn the_help_is_a_panel_the_harness_shows() {
+        let mut harness = Harness::new("Text.\n", (60, 20));
+        harness.keys(b"?");
+        assert!(harness.state().deck.panel().is_some());
+        let help = harness.seen().last().expect("a frame").text();
+        assert!(help.contains("Moving"), "{help}");
+    }
+
+    #[test]
+    fn idle_work_waits_for_an_empty_read() {
+        let source = format!("```rust\n{}```\n", rust(3000));
+        let mut harness = Harness::new(&source, (60, 8));
+        let before = harness.seen().len();
+        // A key comes before the work, as a queued key does on the loop.
+        harness.keys(b"j");
+        assert_eq!(harness.seen().len(), before + 1);
+        harness.idle();
+        let after_idle = harness.seen().len();
+        assert_eq!(after_idle, before + 2, "the work drew the layout again");
+    }
+
+    #[test]
+    #[should_panic(expected = "does not draw pictures where a cursor query")]
+    fn a_picture_where_a_cursor_query_tells_a_frame_drawn_is_refused() {
+        let reading = Reading {
+            pictures: Default::default(),
+            glyphs: Default::default(),
+            fonts: Rc::new(crate::typeset::reading::Fonts::fixture()),
+            wide: crate::typeset::reading::page::Wide::Wrap,
+            snap: false,
+            zoom: 100,
+        };
+        let caps = Capabilities {
+            cell_pixels: Some((10, 20)),
+            ..Capabilities::sixel(80)
+        };
+        Harness::new("Text.\n", (80, 10))
+            .caps(caps)
+            .reading(reading)
+            .seen();
+    }
+}

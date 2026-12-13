@@ -21,7 +21,7 @@ use crate::typeset::laid::Laid;
 /// How a layout is shown again after its lines were laid out or a piece of
 /// its work was done.
 #[derive(Clone, Copy)]
-pub(super) enum Again {
+pub(crate) enum Again {
     /// Its lines changed: it is drawn.
     Drawn,
     /// No line changed, and less than a poll has passed since the pager
@@ -74,7 +74,7 @@ pub(super) fn before_wait(
 /// How a layout is shown again at `now`, after its lines `changed` or did
 /// not: `ticked` is when the pager last took a turn, and is moved on when
 /// it takes one now.
-pub(super) fn turn_after(changed: bool, ticked: &mut Instant, now: Instant) -> Again {
+pub(crate) fn turn_after(changed: bool, ticked: &mut Instant, now: Instant) -> Again {
     let due = now.saturating_duration_since(*ticked) >= crate::session::state::POLL;
     if changed || due {
         *ticked = now;

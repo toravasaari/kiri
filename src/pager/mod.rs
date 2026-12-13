@@ -370,7 +370,7 @@ impl<T: Terminal> Driver<'_, '_, '_, T> {
 /// Whether the window of `caps` has a row for the status line, and the rows
 /// it has for the document: the bottom row is the status line's, unless
 /// the document would have no row left.
-fn rows_of(caps: &Capabilities) -> (bool, usize) {
+pub(crate) fn rows_of(caps: &Capabilities) -> (bool, usize) {
     let window = usize::from(caps.height.unwrap_or(DEFAULT_ROWS));
     let bar = window > 1;
     (bar, if bar { window - 1 } else { window })
@@ -386,7 +386,7 @@ fn page_of(inputs: &Inputs) -> Page {
 
 /// The columns of a window of `size`, or without a size the window's columns
 /// as last found, which the capabilities keep.
-fn columns_of(size: Option<WindowSize>, caps: &Capabilities) -> u16 {
+pub(crate) fn columns_of(size: Option<WindowSize>, caps: &Capabilities) -> u16 {
     size.map_or(caps.window_width, |size| size.columns)
 }
 
@@ -828,9 +828,9 @@ fn carry(
 
 mod animate;
 mod away;
-mod idle;
-mod layouts;
-mod ready;
+pub(crate) mod idle;
+pub(crate) mod layouts;
+pub(crate) mod ready;
 #[cfg(test)]
 mod tests;
 mod watching;
