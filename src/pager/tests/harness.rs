@@ -340,3 +340,11 @@ fn a_list_longer_than_the_rows_has_its_thumb_alike_without_colours() {
     case.caps = Capabilities::plain(120);
     case.agree();
 }
+
+#[test]
+fn the_bar_with_the_focus_is_drawn_in_colours_alike() {
+    let source = "# Notes\n\nIntro text.\n\n## Setup\n\nSetup text.\n\n### Details\n\nMore.\n\n## Usage\n\nUsage text.\n";
+    let mut case = Case::new(source, (120, 12), &[b"t", b"j", b"q"]);
+    case.settings.sidebar = Visibility::Auto;
+    case.agree();
+}
