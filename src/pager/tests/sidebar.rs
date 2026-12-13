@@ -28,7 +28,7 @@ pub(super) fn ran(source: &str, columns: u16, visibility: Visibility, keys: &[&[
 }
 
 /// The screens of a run on the harness, which `ran` gives on the loop.
-pub(super) struct Screens(Vec<Seen>);
+pub(super) struct Screens(pub(super) Vec<Seen>);
 
 impl Screens {
     pub(super) fn seen(&self) -> &[Seen] {

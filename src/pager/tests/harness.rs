@@ -9,7 +9,7 @@
 //! one case here.
 
 use super::reading::{reading, shows_page};
-use super::sidebar::{SOURCE, long_paragraph};
+use super::sidebar::{SOURCE, long_paragraph, many};
 use super::*;
 use crate::session::sidebar::Visibility;
 use crate::session::step::harness::Harness;
@@ -330,5 +330,13 @@ fn a_preview_of_the_bar_moves_the_document_and_enter_and_backspace_alike() {
     let mut case = Case::new(&source, (120, 12), &[b"t", b"jjj", b"\r", b"\x7f", b"q"]);
     case.settings.sidebar = Visibility::Auto;
     case.settings.toc_preview = true;
+    case.agree();
+}
+
+#[test]
+fn a_list_longer_than_the_rows_has_its_thumb_alike_without_colours() {
+    let mut case = Case::new(&many(30), (120, 12), &[b"G", b"q"]);
+    case.settings.sidebar = Visibility::Auto;
+    case.caps = Capabilities::plain(120);
     case.agree();
 }
