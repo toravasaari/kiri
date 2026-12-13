@@ -3,8 +3,8 @@
 //! rows, and the document starts at column 31.
 
 use super::sidebar::{
-    SOURCE, bar_of, click, document_of, edges, first_entry, many, ran, status_of, wheel_down,
-    wheel_up,
+    SOURCE, bar_of, click, document_of, edges, first_entry, many, ran_on_harness, status_of,
+    wheel_down, wheel_up,
 };
 use super::*;
 use crate::session::sidebar::Visibility;
@@ -59,9 +59,9 @@ fn in_reading_mode_ctrl_with_the_wheel_over_the_bar_scrolls_its_list_as_far_as_t
 fn the_wheel_over_the_bar_scrolls_the_bar_and_not_the_document() {
     on_both(|| {
         let source = many(30);
-        let top = ran(&source, 120, Visibility::Auto, &[b"q"]);
+        let top = ran_on_harness(&source, 120, Visibility::Auto, &[b"q"]);
         let wheel = wheel_down(5, 3);
-        let run = ran(&source, 120, Visibility::Auto, &[&wheel, b"q"]);
+        let run = ran_on_harness(&source, 120, Visibility::Auto, &[&wheel, b"q"]);
         let seen = &run.seen()[1];
         // Three rows a notch, as the wheel scrolls the document.
         assert_eq!(first_entry(seen), 3, "{}", bar_of(seen));
@@ -73,9 +73,9 @@ fn the_wheel_over_the_bar_scrolls_the_bar_and_not_the_document() {
 fn the_wheel_over_the_document_scrolls_the_document_as_before_with_the_bar_there() {
     on_both(|| {
         let source = many(30);
-        let top = ran(&source, 120, Visibility::Auto, &[b"q"]);
+        let top = ran_on_harness(&source, 120, Visibility::Auto, &[b"q"]);
         let wheel = wheel_down(60, 3);
-        let run = ran(&source, 120, Visibility::Auto, &[&wheel, b"q"]);
+        let run = ran_on_harness(&source, 120, Visibility::Auto, &[&wheel, b"q"]);
         let seen = &run.seen()[1];
         assert_ne!(document_of(seen), document_of(&top.seen()[0]));
         assert_eq!(first_entry(seen), 0, "{}", bar_of(seen));
@@ -90,7 +90,7 @@ fn the_wheel_over_the_bar_stops_at_its_first_and_last_row() {
         let mut keys: Vec<&[u8]> = vec![&up];
         keys.extend(vec![&down[..]; 20]);
         keys.push(b"q");
-        let run = ran(&source, 120, Visibility::Auto, &keys);
+        let run = ran_on_harness(&source, 120, Visibility::Auto, &keys);
         let screens = run.seen();
         // Up at the top draws nothing new: the first change is the first
         // notch down, to row 3.
@@ -109,8 +109,8 @@ fn the_wheel_over_the_bar_does_not_move_the_selection_or_the_mark() {
         let wheel = wheel_down(5, 3);
         // `t` selects the heading the reader is in, H00; scrolling the bar
         // leaves it, and Enter then jumps to it and not to what is in view.
-        let run = ran(&source, 120, Visibility::Auto, &[b"t", &wheel, b"\r", b"q"]);
-        let top = ran(&source, 120, Visibility::Auto, &[b"q"]);
+        let run = ran_on_harness(&source, 120, Visibility::Auto, &[b"t", &wheel, b"\r", b"q"]);
+        let top = ran_on_harness(&source, 120, Visibility::Auto, &[b"q"]);
         let last = run.seen().last().unwrap();
         assert_eq!(document_of(last), document_of(&top.seen()[0]));
         // The bar did not follow the selection back either: the wheel's
@@ -125,7 +125,7 @@ fn a_move_of_the_document_brings_the_bar_back_to_the_current_heading() {
     on_both(|| {
         let source = many(30);
         let wheel = wheel_down(5, 3);
-        let run = ran(
+        let run = ran_on_harness(
             &source,
             120,
             Visibility::Auto,
@@ -146,14 +146,14 @@ fn a_heading_scrolled_out_of_the_bar_comes_back_when_the_document_moves() {
         let wheel = wheel_down(5, 3);
         let mut keys: Vec<&[u8]> = vec![&wheel; 10];
         keys.extend([&b"G"[..], b"q"]);
-        let run = ran(&source, 120, Visibility::Auto, &keys);
+        let run = ran_on_harness(&source, 120, Visibility::Auto, &keys);
         let screens = run.seen();
         let last = &screens[screens.len() - 1];
         assert!(bar_of(last).contains("H29"), "{}", bar_of(last));
         assert_eq!(first_entry(last), 19, "{}", bar_of(last));
         // And the document's place counts: a jump to the top brings H00 back.
         keys.insert(keys.len() - 1, b"g");
-        let run = ran(&source, 120, Visibility::Auto, &keys);
+        let run = ran_on_harness(&source, 120, Visibility::Auto, &keys);
         let last = run.seen().last().unwrap().clone();
         assert_eq!(first_entry(&last), 0, "{}", bar_of(&last));
     });
@@ -163,9 +163,9 @@ fn a_heading_scrolled_out_of_the_bar_comes_back_when_the_document_moves() {
 fn without_a_bar_the_wheel_scrolls_the_document_wherever_it_is() {
     on_both(|| {
         let source = many(30);
-        let top = ran(&source, 120, Visibility::Closed, &[b"q"]);
+        let top = ran_on_harness(&source, 120, Visibility::Closed, &[b"q"]);
         let wheel = wheel_down(5, 3);
-        let run = ran(&source, 120, Visibility::Closed, &[&wheel, b"q"]);
+        let run = ran_on_harness(&source, 120, Visibility::Closed, &[&wheel, b"q"]);
         assert_ne!(
             run.seen()[1].text(),
             top.seen()[0].text(),
@@ -178,9 +178,9 @@ fn without_a_bar_the_wheel_scrolls_the_document_wherever_it_is() {
 fn the_wheel_on_the_status_line_under_the_bar_scrolls_the_document() {
     on_both(|| {
         let source = many(30);
-        let top = ran(&source, 120, Visibility::Auto, &[b"q"]);
+        let top = ran_on_harness(&source, 120, Visibility::Auto, &[b"q"]);
         let wheel = wheel_down(5, 12);
-        let run = ran(&source, 120, Visibility::Auto, &[&wheel, b"q"]);
+        let run = ran_on_harness(&source, 120, Visibility::Auto, &[&wheel, b"q"]);
         let seen = &run.seen()[1];
         assert_ne!(document_of(seen), document_of(&top.seen()[0]));
         assert_eq!(first_entry(seen), 0, "{}", bar_of(seen));
@@ -194,7 +194,7 @@ fn t_and_the_keys_of_the_bar_bring_the_selection_into_view() {
         let wheel = wheel_down(5, 3);
         // `t` selects the entry the reader is in, which the scroll had put
         // out of view: the bar shows it.
-        let run = ran(
+        let run = ran_on_harness(
             &source,
             120,
             Visibility::Auto,
@@ -204,7 +204,7 @@ fn t_and_the_keys_of_the_bar_bring_the_selection_into_view() {
         assert_eq!(first_entry(&screens[2]), 6, "{}", bar_of(&screens[2]));
         assert_eq!(first_entry(&screens[3]), 0, "{}", bar_of(&screens[3]));
         // And so does a key that moves the selection.
-        let run = ran(
+        let run = ran_on_harness(
             &source,
             120,
             Visibility::Auto,
@@ -232,7 +232,7 @@ fn a_click_on_a_heading_row_of_the_bar_jumps_there() {
         let source = many(30);
         // Row 6 is H05, whose section is far below the first screen.
         let at = click(8, 6);
-        let run = ran(&source, 120, Visibility::Auto, &[&at, b"q"]);
+        let run = ran_on_harness(&source, 120, Visibility::Auto, &[&at, b"q"]);
         let seen = run.seen().last().unwrap();
         assert_eq!(first_line(seen), "H05", "{}", seen.text());
         // The bar marks it, and the status line says nothing of the jump.
@@ -248,7 +248,7 @@ fn a_click_jump_gives_the_focus_back_to_the_document_and_goes_into_the_history()
         let at = click(8, 6);
         // With the focus in the bar, the click jumps and the status line is
         // the document's again; Backspace goes back to the top.
-        let run = ran(&source, 120, Visibility::Auto, &[b"t", &at, b"\x7f", b"q"]);
+        let run = ran_on_harness(&source, 120, Visibility::Auto, &[b"t", &at, b"\x7f", b"q"]);
         let screens = run.seen();
         let jumped = &screens[screens.len() - 2];
         assert_eq!(first_line(jumped), "H05", "{}", jumped.text());
@@ -267,7 +267,7 @@ fn a_click_on_a_row_of_a_scrolled_bar_jumps_to_the_entry_on_that_row() {
     on_both(|| {
         let source = many(30);
         let (wheel, at) = (wheel_down(5, 3), click(8, 2));
-        let run = ran(&source, 120, Visibility::Auto, &[&wheel, &at, b"q"]);
+        let run = ran_on_harness(&source, 120, Visibility::Auto, &[&wheel, &at, b"q"]);
         // Scrolled by one notch, row 2 is H04.
         let seen = run.seen().last().unwrap();
         assert_eq!(first_line(seen), "H04", "{}", seen.text());
@@ -279,16 +279,16 @@ fn a_click_on_the_fold_glyph_folds_and_opens_the_entry_and_keeps_the_focus() {
     on_both(|| {
         // Alpha, its children Beta and Gamma; the glyph is in column 2.
         let at = click(2, 1);
-        let folded = ran(SOURCE, 120, Visibility::Auto, &[&at, b"q"]);
+        let folded = ran_on_harness(SOURCE, 120, Visibility::Auto, &[&at, b"q"]);
         let seen = folded.seen().last().unwrap();
         assert!(!bar_of(seen).contains("Beta"), "{}", bar_of(seen));
         assert!(bar_of(seen).contains('▸'), "{}", bar_of(seen));
         // The document did not move, and a second click opens it again.
         assert!(status_of(seen).starts_with(" kiri "), "{}", status_of(seen));
-        let again = ran(SOURCE, 120, Visibility::Auto, &[&at, &at, b"q"]);
+        let again = ran_on_harness(SOURCE, 120, Visibility::Auto, &[&at, &at, b"q"]);
         assert!(bar_of(again.seen().last().unwrap()).contains("Beta"));
         // With the focus in the bar it stays there.
-        let focused = ran(SOURCE, 120, Visibility::Auto, &[b"t", &at, b"q"]);
+        let focused = ran_on_harness(SOURCE, 120, Visibility::Auto, &[b"t", &at, b"q"]);
         let seen = focused.seen().last().unwrap();
         assert!(!bar_of(seen).contains("Beta"), "{}", bar_of(seen));
         assert!(
@@ -302,12 +302,12 @@ fn a_click_on_the_fold_glyph_folds_and_opens_the_entry_and_keeps_the_focus() {
 #[test]
 fn a_click_on_an_empty_row_or_on_the_border_does_nothing() {
     on_both(|| {
-        let top = ran(SOURCE, 120, Visibility::Auto, &[b"q"]);
+        let top = ran_on_harness(SOURCE, 120, Visibility::Auto, &[b"q"]);
         // SOURCE has three entries: row 8 is empty, and column 30 is the
         // border, on the row of an entry too.
         for (column, row) in [(8, 8), (30, 2), (30, 8)] {
             let at = click(column, row);
-            let run = ran(SOURCE, 120, Visibility::Auto, &[&at, b"q"]);
+            let run = ran_on_harness(SOURCE, 120, Visibility::Auto, &[&at, b"q"]);
             assert_eq!(
                 run.seen().last().unwrap().text(),
                 top.seen()[0].text(),
@@ -346,7 +346,7 @@ pub(super) fn bar_width(seen: &Seen) -> usize {
 fn widths(columns: u16, visibility: Visibility, keys: &[&[u8]]) -> Vec<usize> {
     let mut all: Vec<&[u8]> = keys.to_vec();
     all.push(b"q");
-    let run = ran(&many(30), columns, visibility, &all);
+    let run = ran_on_harness(&many(30), columns, visibility, &all);
     run.seen().iter().map(bar_width).collect()
 }
 
@@ -354,7 +354,7 @@ fn widths(columns: u16, visibility: Visibility, keys: &[&[u8]]) -> Vec<usize> {
 fn the_border_is_drawn_in_the_focus_colour_while_it_is_dragged_and_as_before_after() {
     on_both(|| {
         let (down, up) = (press(30, 3), release(30, 3));
-        let run = ran(&many(30), 120, Visibility::Auto, &[&down, &up, b"q"]);
+        let run = ran_on_harness(&many(30), 120, Visibility::Auto, &[&down, &up, b"q"]);
         let screens = run.seen();
         // The border is the bar's last column, 30, on every row.
         let border = |seen: &Seen| seen.rows[2].cells[29].clone();
@@ -445,7 +445,7 @@ fn a_drag_lays_the_document_out_again_in_what_is_left_and_keeps_the_place() {
         };
         let (down, to, up) = (press(30, 3), drag(60, 3), release(60, 3));
         let keys: &[&[u8]] = &[b"G", &down, &to, &up, b"q"];
-        let run = ran(&source, 140, Visibility::Auto, keys);
+        let run = ran_on_harness(&source, 140, Visibility::Auto, keys);
         let screens = run.seen();
         let widest = (screens.iter())
             .position(|seen| bar_width(seen) == 60)
@@ -468,14 +468,14 @@ const END: &[u8] = b"\x1b[F";
 fn page_down_and_page_up_move_the_selection_by_the_rows_of_the_bar() {
     on_both(|| {
         let source = many(30);
-        let top = ran(&source, 120, Visibility::Auto, &[b"q"]);
+        let top = ran_on_harness(&source, 120, Visibility::Auto, &[b"q"]);
         // The bar has 11 rows: a page down from H00 selects H11, and the
         // document stays where it is until Enter jumps.
-        let run = ran(&source, 120, Visibility::Auto, &[b"t", PAGE_DOWN, b"q"]);
+        let run = ran_on_harness(&source, 120, Visibility::Auto, &[b"t", PAGE_DOWN, b"q"]);
         let seen = run.seen().last().unwrap();
         assert_eq!(document_of(seen), document_of(&top.seen()[0]));
         assert!(bar_of(seen).contains("H11"), "{}", bar_of(seen));
-        let run = ran(
+        let run = ran_on_harness(
             &source,
             120,
             Visibility::Auto,
@@ -484,15 +484,15 @@ fn page_down_and_page_up_move_the_selection_by_the_rows_of_the_bar() {
         assert_eq!(first_line(run.seen().last().unwrap()), "H11");
         // Two pages down and one up.
         let keys: &[&[u8]] = &[b"t", PAGE_DOWN, PAGE_DOWN, PAGE_UP, b"\r", b"q"];
-        let run = ran(&source, 120, Visibility::Auto, keys);
+        let run = ran_on_harness(&source, 120, Visibility::Auto, keys);
         assert_eq!(first_line(run.seen().last().unwrap()), "H11");
         // Past the end it stops at the last entry, and past the start at the first.
         let keys: &[&[u8]] = &[b"t", PAGE_DOWN, PAGE_DOWN, PAGE_DOWN, b"\r", b"q"];
-        let run = ran(&source, 120, Visibility::Auto, keys);
+        let run = ran_on_harness(&source, 120, Visibility::Auto, keys);
         // The end of the document keeps H29 from the top line.
         assert!(document_of(run.seen().last().unwrap()).contains("H29"));
         let keys: &[&[u8]] = &[b"t", PAGE_UP, b"\r", b"q"];
-        let run = ran(&source, 120, Visibility::Auto, keys);
+        let run = ran_on_harness(&source, 120, Visibility::Auto, keys);
         assert_eq!(first_line(run.seen().last().unwrap()), "H00");
     });
 }
@@ -501,12 +501,12 @@ fn page_down_and_page_up_move_the_selection_by_the_rows_of_the_bar() {
 fn home_and_end_select_the_first_and_last_entry_and_the_document_stays() {
     on_both(|| {
         let source = many(30);
-        let top = ran(&source, 120, Visibility::Auto, &[b"q"]);
-        let run = ran(&source, 120, Visibility::Auto, &[b"t", END, b"q"]);
+        let top = ran_on_harness(&source, 120, Visibility::Auto, &[b"q"]);
+        let run = ran_on_harness(&source, 120, Visibility::Auto, &[b"t", END, b"q"]);
         let seen = run.seen().last().unwrap();
         assert_eq!(document_of(seen), document_of(&top.seen()[0]));
         assert!(bar_of(seen).contains("H29"), "{}", bar_of(seen));
-        let run = ran(&source, 120, Visibility::Auto, &[b"t", END, HOME, b"q"]);
+        let run = ran_on_harness(&source, 120, Visibility::Auto, &[b"t", END, HOME, b"q"]);
         let seen = run.seen().last().unwrap();
         assert_eq!(document_of(seen), document_of(&top.seen()[0]));
         assert!(bar_of(seen).contains("H00"), "{}", bar_of(seen));
@@ -517,8 +517,8 @@ fn home_and_end_select_the_first_and_last_entry_and_the_document_stays() {
 fn the_page_keys_scroll_the_document_when_the_bar_has_no_focus() {
     on_both(|| {
         let source = many(30);
-        let top = ran(&source, 120, Visibility::Auto, &[b"q"]);
-        let run = ran(&source, 120, Visibility::Auto, &[PAGE_DOWN, b"q"]);
+        let top = ran_on_harness(&source, 120, Visibility::Auto, &[b"q"]);
+        let run = ran_on_harness(&source, 120, Visibility::Auto, &[PAGE_DOWN, b"q"]);
         let seen = run.seen().last().unwrap();
         assert_ne!(document_of(seen), document_of(&top.seen()[0]));
     });
@@ -547,11 +547,11 @@ fn a_drag_whose_release_the_help_took_does_not_go_on_after_the_help_closes() {
         // (the help takes the release), click outside the help to close it
         // and move with the button held: the width stays.
         let (down, up, out, away) = (press(30, 3), release(30, 3), press(2, 2), drag(50, 3));
-        let keys: &[&[u8]] = &[&down, b"?", &up, &out, &away, b"q"];
+        let keys: &[&[u8]] = &[&down, b"?", &up, &out, &away];
         let widths = widths(120, Visibility::Auto, keys);
         assert!(widths.iter().all(|&width| width == 30), "{widths:?}");
         // A release lost outside the window, then the press that closes it.
-        let keys: &[&[u8]] = &[&down, b"?", &out, &away, b"q"];
+        let keys: &[&[u8]] = &[&down, b"?", &out, &away];
         let widths = self::widths(120, Visibility::Auto, keys);
         assert!(widths.iter().all(|&width| width == 30), "{widths:?}");
     });

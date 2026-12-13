@@ -9,25 +9,7 @@ use crate::session::step::harness::Harness;
 pub(super) const SOURCE: &str =
     "# Alpha\n\nfirst paragraph\n\n## Beta\n\nsecond paragraph\n\n## Gamma\n\nthird\n";
 
-/// The screens of a run of `source` in a window of `columns` × 12 with the
-/// bar `visibility` asks for, the terminal giving `keys`, and `sizes` for
-/// the reads after the first.
-pub(super) fn ran(source: &str, columns: u16, visibility: Visibility, keys: &[&[u8]]) -> Fake {
-    let document = crate::typeset::parse::parse(source);
-    let mut terminal = Fake::new(columns, 12, keys);
-    let mut inputs = Inputs::new(screen_caps(columns));
-    let options = Options {
-        pager: PagerSettings {
-            sidebar: visibility,
-            ..PagerSettings::new(SearchCase::Smart)
-        },
-        ..Options::new(SearchCase::Smart)
-    };
-    run_document(&document, &mut inputs, options, &mut terminal);
-    terminal
-}
-
-/// The screens of a run on the harness, which `ran` gives on the loop.
+/// The frames of a run on the harness, as a list of screens.
 pub(super) struct Screens(pub(super) Vec<Seen>);
 
 impl Screens {
@@ -55,11 +37,11 @@ pub(super) fn run_on_harness(
         }
         harness.keys(keys);
     }
-    let frames = harness.seen().to_vec();
-    Screens(frames)
+    Screens(harness.seen().to_vec())
 }
 
-/// [`ran`] on the harness: the bar `visibility` asks for.
+/// The screens of a run of `source` in a window of `columns` × 12, with the
+/// bar `visibility` asks for and the reads `keys`.
 pub(super) fn ran_on_harness(
     source: &str,
     columns: u16,
@@ -768,7 +750,7 @@ fn enter_on_a_file_entry_goes_to_the_start_of_the_file_and_backspace_returns() {
     });
 }
 
-/// [`ran`] with the contents bar at its start, and `toc_preview` on: the
+/// A run of `source` with the contents bar at its start and `toc_preview` on: the
 /// selection of the bar moves the document as the reader moves it.
 fn ran_previewing(source: &str, keys: &[&[u8]]) -> Screens {
     let pager = PagerSettings {

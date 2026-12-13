@@ -381,3 +381,24 @@ fn a_resize_that_changes_the_rows_of_the_bar_is_found_alike() {
     assert!(terminal.seen().len() > 1, "a case with more than a frame");
     assert_eq!(terminal.seen(), harness.seen());
 }
+
+#[test]
+fn the_wheel_over_the_bar_and_a_drag_of_its_border_are_alike() {
+    use super::sidebar::{wheel_down, wheel_up};
+    use super::sidebar_mouse::{drag, press, release};
+    let source: String = (0..30).map(|n| format!("# H{n:02}\n\nline\n\n")).collect();
+    let mut case = Case::new(
+        &source,
+        (120, 12),
+        &[
+            &wheel_down(5, 3),
+            &wheel_up(5, 3),
+            &press(30, 3),
+            &drag(45, 3),
+            &release(45, 3),
+            b"q",
+        ],
+    );
+    case.settings.sidebar = Visibility::Auto;
+    case.agree();
+}
