@@ -360,7 +360,8 @@ fn a_resize_that_changes_the_rows_of_the_bar_is_found_alike() {
     };
     let document = crate::typeset::parse::parse(&source);
     let mut terminal = Fake::new(120, 12, &keys);
-    terminal.sizes = (0..12)
+    // The window is 8 rows when the 12th `j` is read.
+    terminal.sizes = (0..11)
         .map(|_| window(120, 12))
         .chain([window(120, 8)])
         .collect();
@@ -373,12 +374,24 @@ fn a_resize_that_changes_the_rows_of_the_bar_is_found_alike() {
     let mut harness = Harness::new(&source, (120, 12))
         .caps(screen_caps(120))
         .settings(settings);
-    for keys in &keys[..12] {
+    for keys in &keys[..11] {
         harness.keys(keys);
     }
     harness.resize(120, 8);
+    harness.keys(b"j");
     harness.keys(b"q");
     assert!(terminal.seen().len() > 1, "a case with more than a frame");
+    let rows = |seen: &Seen| seen.rows.len();
+    assert_eq!(
+        rows(terminal.seen().last().unwrap()),
+        8,
+        "the loop is resized"
+    );
+    assert_eq!(
+        rows(harness.seen().last().unwrap()),
+        8,
+        "the harness is resized"
+    );
     assert_eq!(terminal.seen(), harness.seen());
 }
 
