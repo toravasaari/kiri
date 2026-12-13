@@ -188,6 +188,12 @@ fn a_band_selected_and_scrolled_is_shown_again_alike() {
         harness.keys(keys);
     }
     assert!(harness.effects().contains(&"relayout"));
+    // `Seen` does not show a band's offset or selection, so the state says
+    // that the click selected a band and the wheel and the key scrolled it.
+    let bands = &harness.state().document().bands;
+    let (scrolled, selected) = bands.scrolled_and_selected();
+    assert!(selected, "a band is selected");
+    assert!(!scrolled.is_empty(), "a band is scrolled");
 }
 
 #[test]
