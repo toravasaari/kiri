@@ -72,9 +72,12 @@ pub(crate) fn state_for(
 
 /// The lines of `range` in `laid` that are taller than a window of `rows`
 /// rows, on a terminal with `caps`, drawn at normal size: the text sizing
-/// protocol cannot draw part of a line.
+/// protocol cannot draw part of a line. A range that runs past the last
+/// line is cut there.
 pub(crate) fn to_window(laid: &mut Laid, range: Range<usize>, caps: &Capabilities, rows: usize) {
-    let Some(lines) = laid.lines_mut().get_mut(range) else {
+    let lines = laid.lines_mut();
+    let end = range.end.min(lines.len());
+    let Some(lines) = lines.get_mut(range.start..end) else {
         return;
     };
     for line in lines {
@@ -428,5 +431,27 @@ mod tests {
         // A range past the end changes nothing and does not panic.
         to_window(&mut laid, before.len()..before.len() + 5, &caps, 1);
         assert_eq!(heights(&laid, &caps), before);
+    }
+
+    #[test]
+    fn a_range_that_runs_past_the_end_changes_the_lines_inside_it() {
+        let caps = Capabilities {
+            cell_pixels: Some((10, 20)),
+            ..Capabilities::kitty(60)
+        };
+        let document = parse("# One\n\n# Two\n\n# Three\n");
+        let mut laid = driver::laid(Content::Document(&document), &Inputs::new(caps.clone()));
+        let before = heights(&laid, &caps);
+        let tall: Vec<usize> = (0..before.len()).filter(|at| before[*at] > 1).collect();
+        let (first, last) = (tall[0], *tall.last().unwrap());
+        assert!(first < last, "two large headings: {before:?}");
+        // From the last heading to well past the end, in a window of one row.
+        to_window(&mut laid, last..before.len() + 50, &caps, 1);
+        let after = heights(&laid, &caps);
+        assert_eq!(
+            after[last], 1,
+            "the last heading is in the range: {after:?}"
+        );
+        assert_eq!(after[first], before[first], "the first is not: {after:?}");
     }
 }
