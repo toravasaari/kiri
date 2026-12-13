@@ -18,7 +18,8 @@
 //!
 //! `run` takes the `Loads` of the reloads' images from its caller. The
 //! `Driver` lays the document out again and again, keeping its layouts in
-//! `layouts.rs`; `show` and `carry` wait for a message, step the pager and
+//! `layouts.rs` and making each ready to show with the functions of
+//! `ready.rs`, which do no I/O; `show` and `carry` wait for a message, step the pager and
 //! do what its effects say; `Tools::close` does what ends a layout. The I/O
 //! goes through the `SourceFiles` (in `src/load/watch.rs`), `Planner`,
 //! `Loads` and `Terminal` it is given.
@@ -58,9 +59,7 @@ use crate::present::output::{Page, Writer};
 use crate::present::presenter::Presenter;
 use crate::present::{cell_query, clipboard};
 use crate::session::deck::Sheet;
-use crate::session::files::Files;
 use crate::session::follow::Turn;
-use crate::session::frame::{Layout, Shown, Status};
 use crate::session::settings::{PagerSettings, SearchCase};
 use crate::session::sources::{Reread, SourceId, ViewId};
 use crate::session::state::State;
@@ -69,12 +68,10 @@ use crate::session::{loading, look::Look, sources::Session};
 use crate::term::{Screen, WindowSize};
 use crate::typeset::caps::Capabilities;
 use crate::typeset::caps::PaneView;
-use crate::typeset::color::Rgb;
 use crate::typeset::driver::Content;
 use crate::typeset::images::size::cell_size;
 use crate::typeset::inputs::Inputs;
 use crate::typeset::laid::Laid;
-use crate::typeset::layout::layers::Marks;
 use crate::typeset::model::Document;
 use crate::typeset::reading::engine::Reading;
 use crate::typeset::reading::page::Wide;
@@ -280,56 +277,39 @@ impl<T: Terminal> Driver<'_, '_, '_, T> {
         let first = (self.session.view(view)).map(|shown| shown.document(0));
         let first = first.expect("a view on the deck is open");
         let (stops, place) = (self.views.take_stops(), self.views.place_of(sheet));
-        self.layouts
-            .ready(self.state.deck.sheets(), &mut self.views, self.tools.inputs);
-        let content = self.views.lend_tables(sheet, self.tools.inputs);
-        let mut laid = self
-            .layouts
-            .laid(sheet, content, first, self.tools.inputs, (rows, &place));
+        let (layouts, inputs) = (
+            (&mut self.layouts, &mut self.views),
+            &mut *self.tools.inputs,
+        );
+        let (content, mut laid) =
+            ready::laid_in(layouts, &self.state, (sheet, first), inputs, (rows, &place));
         let numbers = first..first + self.session.sources_of(view).len();
         animate::plan(&mut self.tools, &mut self.state, (laid.lines(), numbers));
-        self.state.show(content, &self.session);
+        ready::banded((&mut self.state, &self.session), content, &mut laid);
         let inputs = &mut *self.tools.inputs;
-        // Reading mode's bands scrolled and selected as they were.
-        bands_applied(&self.state, &mut laid);
         // The images the new lines do not place go with their first frame,
         // and those of the views under this one stay as they are.
         let below = self.layouts.below(sheet);
-        let lines = laid.lines();
-        self.tools.encoder.keep_views(lines, &below, &inputs.caps);
+        self.tools
+            .encoder
+            .keep_views(laid.lines(), &below, &inputs.caps);
         let page = page_of(inputs);
         let mut writer = Writer::new(&inputs.images, &inputs.caps, page, &mut self.tools.encoder);
-        animate::stop_below(
-            stops,
-            &mut writer,
-            &mut self.tools.source,
-            self.tools.terminal,
-        )?;
-        let heights: Vec<usize> = lines
-            .iter()
-            .map(|line| usize::from(writer.rows(line)))
-            .collect();
-        let (tintable, now) = (tintable(inputs), self.tools.terminal.now());
-        let sized = (heights, (laid.lines(), laid.map()), rows);
-        let (name, shown_files) = layouts::named(&self.session, view, content);
-        let files = Files::new(&shown_files, laid.map(), laid.len());
-        let covers = self.state.covers(&files);
-        let mut shown = (self.state).view_for(place, sized, (tintable, now), covers);
-        // The topmost band on the screen is selected before the first
-        // frame, which then shows it so.
-        if (self.state.document_mut()).refresh_bands(laid.map(), shown.uncovered()) {
-            bands_applied(&self.state, &mut laid);
-        }
+        let (source, terminal) = (&mut self.tools.source, &mut *self.tools.terminal);
+        animate::stop_below(stops, &mut writer, source, terminal)?;
+        let now = self.tools.terminal.now();
+        let session = (&mut self.state, &self.session);
+        let (mut shown, made) = ready::made(
+            session,
+            (view, content),
+            &mut laid,
+            inputs,
+            (rows, place, now),
+        );
         let held = |key: &_| inputs.images.get(key).is_some();
         (self.tools.source).want(held, laid.lines(), shown.visible());
         let loading = (self.tools.source.loads.progress())
             .map(|(done, total)| format!("[rendering: {done}/{total}]"));
-        let path = layouts::path(&self.session, &self.state);
-        let marks = Marks::new(&inputs.theme, &inputs.caps);
-        let rgb = Rgb::new(&inputs.theme, &inputs.caps);
-        let looks = (&marks, rgb.as_ref(), usize::from(inputs.caps.width));
-        let links = inputs.caps.hyperlinks || inputs.reading.is_some();
-        let shown_in = Shown::new(content, links);
         let job = self.session.reread(view);
         let (facts, started) = (writer.facts(), self.tools.source.started);
         let run = run_of(facts, job.is_some(), started, inputs);
@@ -340,14 +320,10 @@ impl<T: Terminal> Driver<'_, '_, '_, T> {
         // the view are coloured. Nothing else of the round is made anew.
         let (mut again, mut ticked) = (None, now);
         let mut closed = loop {
-            let files = Files::new(&shown_files, laid.map(), laid.len());
-            let named = (files, path.clone());
             let window = (columns_of(self.size, &inputs.caps), bar, self.bar);
-            let status = Status::new(name, loading.clone(), named, inputs, window);
-            let seen = (laid.lines(), laid.map());
-            let mut frame_layout = Layout::new(seen, shown_in, looks, &status, &mut shown);
-            frame_layout.panel =
-                (self.state.deck.panel()).and_then(|open| self.layouts.panel(open.sheet));
+            let status = made.status(loading.clone(), &laid, inputs, window);
+            let mut frame_layout = made.layout(&laid, &status, &mut shown);
+            frame_layout.panel = self.layouts.open_panel(&self.state);
             if again.is_none() {
                 self.state.lay_out(&frame_layout);
             }
@@ -377,11 +353,16 @@ impl<T: Terminal> Driver<'_, '_, '_, T> {
             return Ok(false);
         }
         closed.end.grown = self.reread(sheet, closed.document, (closed.reread, closed.widths));
-        (self.layouts).end_round(sheet, (laid_for, laid), closed.end, self.tools.inputs);
+        let ended = ((&mut self.layouts, &mut self.views), sheet);
+        ready::ended(
+            ended.0,
+            ended.1,
+            (laid_for, laid, shown),
+            (closed.end, self.tools.inputs),
+        );
         if let Some(new) = self.tools.source.window.take() {
             self.size = new;
         }
-        self.views.left_at(sheet, shown);
         self.turn(closed.turn);
         Ok(true)
     }
@@ -450,22 +431,9 @@ pub(crate) fn run_of(adapter: Facts, can_reload: bool, started: Instant, inputs:
     }
 }
 
-/// Whether the terminal of `inputs` can tint the lines of a change.
-fn tintable(inputs: &Inputs) -> bool {
-    Rgb::new(&inputs.theme, &inputs.caps).is_some_and(|rgb| rgb.tinted(None, 0.0).is_some())
-        && inputs.caps.styling
-        && inputs.caps.truecolor()
-}
-
 /// Runs `change` on the reading mode in use and on the one set aside.
 fn in_both(pair: [&mut Option<Reading>; 2], change: impl FnMut(&mut Reading)) {
     pair.into_iter().flatten().for_each(change);
-}
-
-/// Reading mode's bands of `laid` scrolled and selected as `state` has them.
-fn bands_applied(state: &State, laid: &mut Laid) {
-    let (lines, map) = laid.parts_mut();
-    state.document().apply_bands(lines, map);
 }
 
 impl<T: Terminal> Tools<'_, '_, '_, T> {

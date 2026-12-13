@@ -309,6 +309,11 @@ impl Layouts {
     pub(super) fn panel(&self, sheet: Sheet) -> Option<&Panel> {
         self.panels.get(&sheet).map(|aside| &aside.panel)
     }
+
+    /// The panel the deck lists as open, when it is laid out.
+    pub(super) fn open_panel(&self, state: &State) -> Option<&Panel> {
+        (state.deck.panel()).and_then(|open| self.panel(open.sheet))
+    }
 }
 
 /// The line where each topic of the help starts: its heading, the one

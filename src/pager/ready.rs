@@ -9,19 +9,24 @@ use std::ops::Range;
 use std::time::Instant;
 
 use super::idle::{Again, turn_after};
-use super::layouts;
+use super::layouts::{self, Layouts, RoundEnd, Views};
 use super::{animate, fit};
 use crate::present::output;
+use crate::session::deck::Sheet;
+use crate::session::files::Files;
+use crate::session::frame::{Layout, Shown, Status};
 use crate::session::settings::{Follow, PagerSettings};
-use crate::session::sources::Session;
+use crate::session::sources::{Session, Source, ViewId};
 use crate::session::state::{Backgrounds, NOTHING_TO_FOLLOW, State, Told};
 use crate::session::view::View;
 use crate::term::WindowSize;
 use crate::typeset::caps::Capabilities;
+use crate::typeset::color::Rgb;
 use crate::typeset::diagnostic::Diagnostic;
 use crate::typeset::driver::Content;
 use crate::typeset::inputs::Inputs;
 use crate::typeset::laid::Laid;
+use crate::typeset::layout::layers::Marks;
 use crate::typeset::reading::DEFAULT_ZOOM;
 use crate::typeset::reading::engine::Reading;
 
@@ -115,4 +120,146 @@ pub(crate) fn window_fitted(
     let bar = size.map_or(0, |size| state.bar_columns(size.columns));
     fit(caps, size, (width, bar), window_cell);
     bar
+}
+
+/// The layout of the document of `sheet`, whose images' keys carry the
+/// numbers from `first`, for a window of `rows` rows with the view at
+/// `place`: the layouts are made ready, the long tables get what they were
+/// measured to ask for, and the layout is the one kept when it is still good
+/// and a new one otherwise. Gives what the document shows, and the layout.
+pub(crate) fn laid_in<'v>(
+    (layouts, views): (&mut Layouts, &'v mut Views<'_>),
+    state: &State,
+    (sheet, first): (Sheet, usize),
+    inputs: &mut Inputs,
+    (rows, place): (usize, &Option<View>),
+) -> (Content<'v>, Laid) {
+    layouts.ready(state.deck.sheets(), views, inputs);
+    let content = views.lend_tables(sheet, inputs);
+    let laid = layouts.laid(sheet, content, first, inputs, (rows, place));
+    (content, laid)
+}
+
+/// Reading mode's bands of `laid` scrolled and selected as `state` has them.
+pub(crate) fn bands_applied(state: &State, laid: &mut Laid) {
+    let (lines, map) = laid.parts_mut();
+    state.document().apply_bands(lines, map);
+}
+
+/// The state takes the edition of the new `laid` of `content`, and the
+/// bands of reading mode are scrolled and selected as they were.
+pub(crate) fn banded((state, session): (&mut State, &Session), content: Content, laid: &mut Laid) {
+    state.show(content, session);
+    bands_applied(state, laid);
+}
+
+/// Whether the terminal of `inputs` can tint the lines of a change.
+fn tintable(inputs: &Inputs) -> bool {
+    Rgb::new(&inputs.theme, &inputs.caps).is_some_and(|rgb| rgb.tinted(None, 0.0).is_some())
+        && inputs.caps.styling
+        && inputs.caps.truecolor()
+}
+
+/// What a frame of a layout borrows, besides its lines and its view: the
+/// look of a search's marks, the colours a fade mixes, the status line's
+/// names and what the lines show. Made once for a layout, with its view.
+pub(crate) struct Ready<'a> {
+    marks: Marks,
+    rgb: Option<Rgb>,
+    /// The cells of the text area.
+    columns: usize,
+    shown: Shown<'a>,
+    /// What a lone document is called.
+    name: &'a str,
+    /// The files shown, each named after itself.
+    sources: Vec<&'a Source>,
+    /// The names of the views on the deck.
+    path: Vec<&'a str>,
+}
+
+/// The second half of making the layout `laid` of `content`, which the
+/// session's `view` shows, ready: its lines are of their heights in a window
+/// of `rows` rows, and the view is the one at `place`, kept in its place,
+/// or a new one, at `now`. The topmost band on the screen is selected before
+/// the first frame, which then shows it so. Gives the view and what a frame
+/// of the layout borrows.
+pub(crate) fn made<'a>(
+    (state, session): (&mut State, &'a Session),
+    (view, content): (ViewId, Content<'a>),
+    laid: &mut Laid,
+    inputs: &Inputs,
+    (rows, place, now): (usize, Option<View>, Instant),
+) -> (View, Ready<'a>) {
+    let caps = &inputs.caps;
+    let heights = (laid.lines().iter())
+        .map(|line| usize::from(output::rows(line, caps)))
+        .collect();
+    let sized = (heights, (laid.lines(), laid.map()), rows);
+    let (name, sources) = layouts::named(session, view, content);
+    let files = Files::new(&sources, laid.map(), laid.len());
+    let covers = state.covers(&files);
+    let shown = state.view_for(place, sized, (tintable(inputs), now), covers);
+    if state
+        .document_mut()
+        .refresh_bands(laid.map(), shown.uncovered())
+    {
+        bands_applied(state, laid);
+    }
+    let links = caps.hyperlinks || inputs.reading.is_some();
+    let ready = Ready {
+        marks: Marks::new(&inputs.theme, caps),
+        rgb: Rgb::new(&inputs.theme, caps),
+        columns: usize::from(caps.width),
+        shown: Shown::new(content, links),
+        name,
+        sources,
+        path: layouts::path(session, state),
+    };
+    (shown, ready)
+}
+
+impl<'a> Ready<'a> {
+    /// The status line of `laid` for `inputs`, with `loading` in place of the
+    /// name while images load, in a window of `columns` that has a row for it
+    /// when `bar`, with a contents bar of `contents` columns.
+    pub(crate) fn status<'s>(
+        &'s self,
+        loading: Option<String>,
+        laid: &'s Laid,
+        inputs: &Inputs,
+        window: (u16, bool, u16),
+    ) -> Status<'s> {
+        let files = Files::new(&self.sources, laid.map(), laid.len());
+        Status::new(
+            self.name,
+            loading,
+            (files, self.path.clone()),
+            inputs,
+            window,
+        )
+    }
+
+    /// The layout a frame is made of: `laid`, `view` and `status`, the
+    /// help's `panel` when the deck lists it.
+    pub(crate) fn layout<'s>(
+        &'s self,
+        laid: &'s Laid,
+        status: &'s Status<'s>,
+        view: &'s mut View,
+    ) -> Layout<'s> {
+        let looks = (&self.marks, self.rgb.as_ref(), self.columns);
+        Layout::new((laid.lines(), laid.map()), self.shown, looks, status, view)
+    }
+}
+
+/// The layout of the round that ended, `laid` for `caps`, is kept or let go
+/// as `end` says, and the view of it, `shown`, is kept to come back to.
+pub(crate) fn ended(
+    (layouts, views): (&mut Layouts, &mut Views),
+    sheet: Sheet,
+    (caps, laid, shown): (Capabilities, Laid, View),
+    (end, inputs): (RoundEnd, &Inputs),
+) {
+    layouts.end_round(sheet, (caps, laid), end, inputs);
+    views.left_at(sheet, shown);
 }
