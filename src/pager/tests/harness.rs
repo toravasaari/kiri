@@ -323,3 +323,12 @@ fn the_help_panel_opens_and_closes_alike() {
     let keys: &[&[u8]] = &[b"?", b"j", b"?", b"q"];
     Case::new(&numbers_source(30), (60, 8), keys).agree();
 }
+
+#[test]
+fn a_preview_of_the_bar_moves_the_document_and_enter_and_backspace_alike() {
+    let source: String = (1..=30).map(|n| format!("# H{n:02}\n\nline\n\n")).collect();
+    let mut case = Case::new(&source, (120, 12), &[b"t", b"jjj", b"\r", b"\x7f", b"q"]);
+    case.settings.sidebar = Visibility::Auto;
+    case.settings.toc_preview = true;
+    case.agree();
+}
