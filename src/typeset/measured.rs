@@ -192,7 +192,7 @@ fn hull(ranges: &[std::ops::Range<usize>]) -> Option<std::ops::Range<usize>> {
 }
 
 #[test]
-fn a_jump_says_the_stretches_it_laid_and_not_the_lines_between_them() {
+fn a_jump_says_each_stretch_it_changed_and_not_the_lines_between_them() {
     let document = code_block(Some("rust"), &rust(20_000), true);
     let content = Content::Document(&document);
     let (mut part, inputs) = (measured(&document), inputs());

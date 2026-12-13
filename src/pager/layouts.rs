@@ -762,7 +762,7 @@ mod tests {
     }
 
     #[test]
-    fn going_on_after_a_jump_says_the_lines_laid_and_not_those_let_go() {
+    fn going_on_after_a_jump_says_each_stretch_it_changed_and_not_the_lines_between() {
         let code: String = (0..20_000).map(|n| format!("let x{n} = {n};\n")).collect();
         let document = Document::new(vec![crate::typeset::model::Block::CodeBlock {
             language: Some("rust".to_owned()),
@@ -773,13 +773,20 @@ mod tests {
         let mut laid = driver::laid_measured(content, 0, &inputs);
         let now = std::time::Instant::now;
         went_on(&mut laid, false, (content, &inputs), (5000, 20), &now);
-        // The jump lets go of the stretch at 5000 and lays out the last.
+        // The jump lets go of the stretch at 5000, which is a change that
+        // is said, and lays out the last.
         let jumped = went_on(&mut laid, false, (content, &inputs), (19_900, 20), &now);
         let said: usize = jumped.iter().map(|lines| lines.len()).sum();
         let (first, last) = (jumped.first().unwrap(), jumped.last().unwrap());
         assert!(said * 4 < last.end - first.start, "{jumped:?}");
-        // No range is the stretch at 5000 that was let go, or the lines between.
+        // Each range is one stretch; none is the lines between the two.
         assert!(jumped.iter().all(|lines| lines.len() < 1000), "{jumped:?}");
+        assert!(
+            jumped
+                .iter()
+                .all(|lines| lines.end <= 6000 || 19_000 <= lines.start),
+            "{jumped:?}"
+        );
     }
 
     #[test]
