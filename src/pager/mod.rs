@@ -19,9 +19,9 @@
 //! `run` takes the `Loads` of the reloads' images from its caller. The
 //! `Driver` lays the document out again and again, keeping its layouts in
 //! `layouts.rs` and making each ready to show with the functions of
-//! `ready.rs`, which do no I/O; `show` and `carry` wait for a message, step the pager and
-//! do what its effects say; `Tools::close` does what ends a layout. The I/O
-//! goes through the `SourceFiles` (in `src/load/watch.rs`), `Planner`,
+//! `ready.rs`, which do no I/O; `show` and `carry` wait for a message, step
+//! the pager and do what its effects say; `Tools::close` does what ends a
+//! layout. The I/O goes through the `SourceFiles` (in `src/load/watch.rs`), `Planner`,
 //! `Loads` and `Terminal` it is given.
 //!
 //! `Origin::plan` asks the frontend's planner for the jobs of the images
