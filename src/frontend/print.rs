@@ -146,10 +146,7 @@ fn print_drawn(
     out: &mut impl Write,
 ) -> io::Result<()> {
     let key = ImageKey::from(name).in_document(number);
-    let page = Page {
-        background: inputs.theme.background,
-        foreground: inputs.theme.foreground,
-    };
+    let page = Page::of(&inputs.theme);
     match inputs.images.remove(&key) {
         Some(Ok(image)) => print_alone(image, page, inputs, held, out),
         _ => Ok(()),

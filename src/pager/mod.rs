@@ -292,7 +292,7 @@ impl<T: Terminal> Driver<'_, '_, '_, T> {
         self.tools
             .encoder
             .keep_views(laid.lines(), &below, &inputs.caps);
-        let page = page_of(inputs);
+        let page = Page::of(&inputs.theme);
         let mut writer = Writer::new(&inputs.images, &inputs.caps, page, &mut self.tools.encoder);
         let (source, terminal) = (&mut self.tools.source, &mut *self.tools.terminal);
         animate::stop_below(stops, &mut writer, source, terminal)?;
@@ -374,14 +374,6 @@ pub(crate) fn rows_of(caps: &Capabilities) -> (bool, usize) {
     let window = usize::from(caps.height.unwrap_or(DEFAULT_ROWS));
     let bar = window > 1;
     (bar, if bar { window - 1 } else { window })
-}
-
-/// The page `inputs` draw on: the theme's colours.
-fn page_of(inputs: &Inputs) -> Page {
-    Page {
-        background: inputs.theme.background,
-        foreground: inputs.theme.foreground,
-    }
 }
 
 /// The columns of a window of `size`, or without a size the window's columns
