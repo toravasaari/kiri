@@ -18,7 +18,7 @@ use crate::session::frame::{Layout, Shown, Status};
 use crate::session::settings::{Follow, PagerSettings};
 use crate::session::sources::{Session, Source, ViewId};
 use crate::session::state::{Backgrounds, NOTHING_TO_FOLLOW, State, Told};
-use crate::session::step::Effect;
+use crate::session::step::{Effect, Reply};
 use crate::session::view::View;
 use crate::term::WindowSize;
 use crate::typeset::caps::Capabilities;
@@ -28,6 +28,7 @@ use crate::typeset::driver::Content;
 use crate::typeset::inputs::Inputs;
 use crate::typeset::laid::Laid;
 use crate::typeset::layout::layers::Marks;
+use crate::typeset::model::Document;
 use crate::typeset::reading::DEFAULT_ZOOM;
 use crate::typeset::reading::engine::Reading;
 use crate::typeset::reading::page::Wide;
@@ -292,4 +293,22 @@ pub(crate) fn set_mode(effect: &Effect, inputs: &mut Inputs, other: &mut Option<
         _ => return false,
     }
     true
+}
+
+/// What reading the document again came to when it was read, as the step
+/// takes it: the `warnings` about the `new` document, how it differs from
+/// `old`, the content that was shown, when that is a document, and its
+/// hashes, made once. `state` has the hashes of the old one.
+pub(crate) fn reply_for(
+    state: &State,
+    old: Content,
+    new: &Document,
+    warnings: Vec<Diagnostic>,
+) -> Reply {
+    let hashes = vec![new.hashes()];
+    let changes = match old {
+        Content::Document(old) => Some(state.document().compared(old, new, &hashes[0])),
+        Content::Files(_) => None,
+    };
+    Reply::read(warnings, changes, hashes)
 }

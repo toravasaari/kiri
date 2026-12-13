@@ -554,14 +554,20 @@ impl<T: Terminal> Tools<'_, '_, '_, T> {
         };
         self.source
             .plan(planned, pager.state.document().view, inputs);
-        let hashes = vec![document.hashes()];
-        let mut changes = None;
-        if let Content::Document(old) = pager.layout.shown.content {
-            let comparison = pager.state.document().compared(old, &document, &hashes[0]);
+        let content = pager.layout.shown.content;
+        let reply = ready::reply_for(pager.state, content, &document, warnings);
+        if let (
+            Content::Document(old),
+            Reply::Read {
+                changes: Some(changes),
+                ..
+            },
+        ) = (content, &reply)
+        {
             let left = loading::Reloaded {
                 old,
                 new: &document,
-                changes: &comparison,
+                changes,
                 before: &before,
                 replaced: &replaced,
                 images: &inputs.images,
@@ -582,10 +588,9 @@ impl<T: Terminal> Tools<'_, '_, '_, T> {
             for (key, placeholder) in left.placeholders(keys) {
                 inputs.images.wait(key, placeholder);
             }
-            changes = Some(comparison);
         }
         closed.document = Some(document);
-        (Reply::read(warnings, changes, hashes), now)
+        (reply, now)
     }
 }
 
