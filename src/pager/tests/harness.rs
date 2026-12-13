@@ -348,3 +348,36 @@ fn the_bar_with_the_focus_is_drawn_in_colours_alike() {
     case.settings.sidebar = Visibility::Auto;
     case.agree();
 }
+
+#[test]
+fn a_resize_that_changes_the_rows_of_the_bar_is_found_alike() {
+    let source: String = (0..30).map(|n| format!("# H{n:02}\n\nline\n\n")).collect();
+    let mut keys: Vec<&[u8]> = vec![&b"j"[..]; 12];
+    keys.push(b"q");
+    let settings = PagerSettings {
+        sidebar: Visibility::Auto,
+        ..PagerSettings::new(SearchCase::Smart)
+    };
+    let document = crate::typeset::parse::parse(&source);
+    let mut terminal = Fake::new(120, 12, &keys);
+    terminal.sizes = (0..12)
+        .map(|_| window(120, 12))
+        .chain([window(120, 8)])
+        .collect();
+    let mut inputs = Inputs::new(screen_caps(120));
+    let options = Options {
+        pager: settings,
+        ..Options::new(SearchCase::Smart)
+    };
+    run_document(&document, &mut inputs, options, &mut terminal);
+    let mut harness = Harness::new(&source, (120, 12))
+        .caps(screen_caps(120))
+        .settings(settings);
+    for keys in &keys[..12] {
+        harness.keys(keys);
+    }
+    harness.resize(120, 8);
+    harness.keys(b"q");
+    assert!(terminal.seen().len() > 1, "a case with more than a frame");
+    assert_eq!(terminal.seen(), harness.seen());
+}
