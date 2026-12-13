@@ -363,3 +363,46 @@ pub(crate) fn read_again(
     }
     grown
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::typeset::driver;
+    use crate::typeset::parse::parse;
+
+    /// The rows each line of `laid` takes on a terminal with `caps`.
+    fn heights(laid: &Laid, caps: &Capabilities) -> Vec<u8> {
+        laid.lines()
+            .iter()
+            .map(|line| output::rows(line, caps))
+            .collect()
+    }
+
+    #[test]
+    fn lines_in_the_range_taller_than_the_window_are_drawn_at_normal_size_and_others_stay() {
+        let caps = Capabilities {
+            cell_pixels: Some((10, 20)),
+            ..Capabilities::kitty(60)
+        };
+        let document = parse("# One\n\n# Two\n\n# Three\n");
+        let mut laid = driver::laid(Content::Document(&document), &Inputs::new(caps.clone()));
+        let before = heights(&laid, &caps);
+        let tall: Vec<usize> = (0..before.len()).filter(|at| before[*at] > 1).collect();
+        assert!(tall.len() >= 3, "three large headings: {before:?}");
+        let middle = tall[1];
+        // Only the second heading is in the range, in a window of one row.
+        to_window(&mut laid, middle..middle + 1, &caps, 1);
+        let after = heights(&laid, &caps);
+        assert_eq!(after[middle], 1, "{after:?}");
+        for at in tall.iter().filter(|at| **at != middle) {
+            assert_eq!(after[*at], before[*at], "line {at} is outside the range");
+        }
+        // A window that holds the line leaves it as it is.
+        let mut laid = driver::laid(Content::Document(&document), &Inputs::new(caps.clone()));
+        to_window(&mut laid, 0..before.len(), &caps, 4);
+        assert_eq!(heights(&laid, &caps), before);
+        // A range past the end changes nothing and does not panic.
+        to_window(&mut laid, before.len()..before.len() + 5, &caps, 1);
+        assert_eq!(heights(&laid, &caps), before);
+    }
+}
