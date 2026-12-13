@@ -176,9 +176,42 @@ fn a_reader_who_reads_on_meets_the_colours_of_the_whole_layout_and_no_line_moves
         // Asked again for what it has, the layout changes nothing.
         let end = lines - 40..lines;
         part.show(content, &inputs, end.clone());
-        assert!(!part.show(content, &inputs, end.clone()), "{what}");
+        assert!(part.show(content, &inputs, end.clone()).is_none(), "{what}");
         assert!(!part.pending(end, std::time::Duration::ZERO), "{what}");
     }
+}
+
+#[test]
+fn show_and_work_say_the_lines_they_changed_and_no_others_change() {
+    let document = code_block(Some("rust"), &rust(2700), true);
+    let content = Content::Document(&document);
+    let (mut part, inputs) = (measured(&document), inputs());
+    let middle = part.len() / 2;
+    let near = middle..middle + 40;
+    let (before, shown) = (
+        part.lines().to_vec(),
+        part.show(content, &inputs, near.clone()),
+    );
+    let shown = shown.expect("the stretch is laid out");
+    // The lines of the stretch that was wanted are among those said.
+    assert!(
+        shown.start <= near.start && near.end <= shown.end,
+        "{shown:?}"
+    );
+    assert!(shown.end <= part.len(), "{shown:?}");
+    // The others are as they were.
+    assert_eq!(part.lines()[..shown.start], before[..shown.start]);
+    assert_eq!(part.lines()[shown.end..], before[shown.end..]);
+    // Laid out, there is nothing more to say of it.
+    assert!(part.show(content, &inputs, near.clone()).is_none());
+    // The work colours lines of the stretch near the view, and says which.
+    let before = part.lines().to_vec();
+    let budget = std::time::Duration::ZERO;
+    let worked = part.work(content, &inputs, near.clone(), colouring(budget));
+    let worked = worked.expect("the stretch has colouring to do");
+    assert!(!worked.is_empty() && worked.end <= part.len(), "{worked:?}");
+    assert_eq!(part.lines()[..worked.start], before[..worked.start]);
+    assert_eq!(part.lines()[worked.end..], before[worked.end..]);
 }
 
 #[test]
@@ -188,7 +221,7 @@ fn a_stretch_jumped_to_is_shown_without_colours_at_once_and_coloured_by_the_work
     let (mut part, all) = (measured(&document), whole(&document));
     let middle = all.len() / 2;
     let near = middle..middle + 40;
-    assert!(part.show(content, &inputs(), near.clone()));
+    assert!(part.show(content, &inputs(), near.clone()).is_some());
     // At once: the text, in one colour.
     assert_eq!(
         texts(&part.lines()[near.clone()]),
@@ -310,7 +343,10 @@ fn a_stretch_that_is_jumped_to_has_the_text_of_the_whole_layout() {
         let (mut part, all) = (measured(&document), whole(&document));
         let middle = all.len() / 2;
         assert!(part.lines()[middle].measured.is_some(), "{what}");
-        assert!(part.show(content, &inputs(), middle..middle + 40), "{what}");
+        assert!(
+            part.show(content, &inputs(), middle..middle + 40).is_some(),
+            "{what}"
+        );
         let near = middle..middle + 40;
         assert_eq!(
             texts(&part.lines()[near.clone()]),
@@ -359,7 +395,10 @@ fn the_map_goes_on_with_the_lines_laid_out_in_the_place_of_measured_ones() {
         part.map();
         let middle = all.len() / 2;
         let near = middle..middle + 40;
-        assert!(part.show(content, &inputs(), near.clone()), "{what}");
+        assert!(
+            part.show(content, &inputs(), near.clone()).is_some(),
+            "{what}"
+        );
         for line in near {
             assert_eq!(part.first_on(line), all.first_on(line), "{what}: {line}");
             let Some(range) = all.span_of(line..line + 1) else {
@@ -520,7 +559,10 @@ fn the_colouring_budget_is_counted_on_the_clock_it_is_given() {
     let mut carries = 0;
     let mut pieces = 0;
     while part.pending(near.clone(), budget) {
-        if !part.work(content, &inputs, near.clone(), colouring) {
+        if part
+            .work(content, &inputs, near.clone(), colouring)
+            .is_none()
+        {
             carries += 1;
         }
         pieces += 1;

@@ -22,6 +22,7 @@
 //! opens a view, and Backspace goes back to one below.
 
 use std::collections::HashMap;
+use std::ops::Range;
 use std::path::Path;
 use std::time::Instant;
 
@@ -67,23 +68,29 @@ pub(super) const COLOUR_BUDGET: std::time::Duration = std::time::Duration::from_
 /// has the line `top` on top in a window of `rows` rows, with the clock
 /// `now`: when the pager was `idle`, a piece of the work the layout
 /// has left is done, and otherwise the view came to lines that are only
-/// measured, which are laid out. Whether a line changed.
+/// measured, which are laid out. The lines that changed, from the first to
+/// the last, if any did: a line among them taller than the window is drawn
+/// at normal size, as it is when the layout is made.
 pub(super) fn went_on(
     laid: &mut Laid,
     idle: bool,
     (content, inputs): (Content, &Inputs),
     (top, rows): (usize, usize),
     now: &dyn Fn() -> Instant,
-) -> bool {
+) -> Option<Range<usize>> {
     let near = near(top, rows);
     let colouring = Colouring {
         budget: COLOUR_BUDGET,
         now,
     };
-    match idle {
+    let changed = match idle {
         true => laid.work(content, inputs, near, colouring),
         false => laid.show(content, inputs, near),
+    };
+    if let Some(lines) = changed.clone() {
+        ready::to_window(laid, lines, &inputs.caps, rows);
     }
+    changed
 }
 
 /// A layout that is still good: the caps it is for and what it is laid
@@ -750,6 +757,26 @@ mod tests {
     fn help_lines(layouts: &Layouts) -> &[Line] {
         let panel = layouts.panel(Sheet::Help);
         &panel.expect("the help is laid out").lines
+    }
+
+    #[test]
+    fn going_on_says_which_lines_it_laid_and_none_when_there_is_nothing_to_do() {
+        let code: String = (0..2000).map(|n| format!("let x{n} = {n};\n")).collect();
+        let document = Document::new(vec![crate::typeset::model::Block::CodeBlock {
+            language: Some("rust".to_owned()),
+            code: code.into(),
+            whole_file: true,
+        }]);
+        let (content, inputs) = (Content::Document(&document), kitty(60));
+        let mut laid = driver::laid_measured(content, 0, &inputs);
+        let now = std::time::Instant::now;
+        let (top, rows) = (1000, 20);
+        let laid_now = went_on(&mut laid, false, (content, &inputs), (top, rows), &now);
+        let lines = laid_now.expect("the stretches near the view are laid out");
+        assert!(lines.start <= top && top + rows <= lines.end, "{lines:?}");
+        assert!(lines.end <= laid.len(), "{lines:?}");
+        let again = went_on(&mut laid, false, (content, &inputs), (top, rows), &now);
+        assert_eq!(again, None);
     }
 
     #[test]

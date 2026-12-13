@@ -149,21 +149,21 @@ impl Laid {
     /// Lays out the stretches that are only measured and hold a line of
     /// `near`, with `content` and `inputs` of what the layout was begun
     /// with, and lets go of the lines of those far from it. No line moves.
-    /// Whether a line changed.
+    /// The lines that changed, from the first to the last, if any did.
     pub fn show(
         &mut self,
         content: Content,
         inputs: &Inputs,
         near: std::ops::Range<usize>,
-    ) -> bool {
-        let Some((lines, blocks, progress)) = self.stepping() else {
-            return false;
-        };
+    ) -> Option<std::ops::Range<usize>> {
+        let (lines, blocks, progress) = self.stepping()?;
         let changed = show(progress, content, inputs, blocks, lines, near);
         for lines in &changed {
             self.changed(lines.clone());
         }
-        !changed.is_empty()
+        let first = changed.iter().map(|lines| lines.start).min()?;
+        let last = changed.iter().map(|lines| lines.end).max()?;
+        Some(first..last)
     }
 
     /// The lines that are only measured, by stretch, in order.
@@ -175,22 +175,21 @@ impl Laid {
     /// that measures, for a view among the lines `near`: it colours the
     /// stretches near the view, lays out those a little past it, and takes
     /// the highlighting of a large block on from its top while it has time
-    /// left for that. No line moves. Whether a line changed.
+    /// left for that. No line moves. The lines that changed, from the first
+    /// to the last, if any did.
     pub fn work(
         &mut self,
         content: Content,
         inputs: &Inputs,
         near: std::ops::Range<usize>,
         colouring: Colouring,
-    ) -> bool {
-        let Some((lines, blocks, progress)) = self.stepping() else {
-            return false;
-        };
+    ) -> Option<std::ops::Range<usize>> {
+        let (lines, blocks, progress) = self.stepping()?;
         let changed = work(progress, content, inputs, blocks, lines, near, colouring);
         if let Some(lines) = &changed {
             self.changed(lines.clone());
         }
-        changed.is_some()
+        changed
     }
 
     /// Whether [`Laid::work`] has something left to do for a view among
