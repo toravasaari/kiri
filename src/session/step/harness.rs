@@ -645,7 +645,7 @@ impl World {
             let mut next = None;
             let mut stepped = stepped.into_iter();
             while let Some(effect) = stepped.next() {
-                effects.push(name(&effect));
+                effects.push(effect.kind());
                 if effect.ends() {
                     let all = std::iter::once(effect).chain(stepped).collect();
                     let tools = Tools {
@@ -749,7 +749,7 @@ impl Answers<'_> {
             Effect::CheckSettings => panic!(
                 "the harness does not answer Effect::CheckSettings: settings that are watched stay on the loop"
             ),
-            other => unreachable!("{} ends the layout or waits", name(&other)),
+            other => unreachable!("{} ends the layout or waits", other.kind()),
         }
     }
 }
@@ -809,7 +809,7 @@ impl Tools<'_> {
                         assert!(
                             mode,
                             "{} is not an effect that ends a layout",
-                            name(&effect)
+                            effect.kind()
                         );
                         closed.end.modes = true;
                     }
@@ -851,40 +851,6 @@ fn picture_check(frame: &Frame, run: &Run) {
             matches!(key, ImageKey::Page { .. } | ImageKey::Band { .. }),
             "the harness lets only the pages and bands of reading mode into a frame, and this is {key:?}: a test with other pictures stays on the loop"
         );
-    }
-}
-
-/// The kind of `effect`, for the list a test reads and for panics.
-fn name(effect: &Effect) -> &'static str {
-    match effect {
-        Effect::Read => "read",
-        Effect::PollWatches => "poll watches",
-        Effect::CheckSettings => "check settings",
-        Effect::PollLoads => "poll loads",
-        Effect::PollWindow => "poll window",
-        Effect::Draw(..) => "draw",
-        Effect::Check => "check",
-        Effect::CheckView(_) => "check view",
-        Effect::Answered(..) => "answered",
-        Effect::Resend(_) => "resend",
-        Effect::Nudge => "nudge",
-        Effect::Lose => "lose",
-        Effect::LoseAway => "lose away",
-        Effect::Copy(_) => "copy",
-        Effect::Animate(_) => "animate",
-        Effect::Quit => "quit",
-        Effect::SetCells(_) => "set cells",
-        Effect::AskCells => "ask cells",
-        Effect::AskPlace => "ask place",
-        Effect::SwapReading => "swap reading",
-        Effect::FlipWide => "flip wide",
-        Effect::SetSnap(_) => "set snap",
-        Effect::SetZoom(_) => "set zoom",
-        Effect::SetBackground(_) => "set background",
-        Effect::Reload => "reload",
-        Effect::Widths => "widths",
-        Effect::Relayout { .. } => "relayout",
-        Effect::Turn(_) => "turn",
     }
 }
 

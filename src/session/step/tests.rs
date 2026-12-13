@@ -192,36 +192,10 @@ fn kinds(effects: &[Effect]) -> Vec<&'static str> {
     effects
         .iter()
         .map(|effect| match effect {
-            Effect::Read => "read",
-            Effect::PollWatches => "poll watches",
-            Effect::CheckSettings => "check settings",
-            Effect::PollLoads => "poll loads",
-            Effect::PollWindow => "poll window",
-            Effect::Draw(..) => "draw",
-            Effect::Check => "check",
-            Effect::CheckView(_) => "check view",
-            Effect::Answered(..) => "answered",
-            Effect::Resend(_) => "resend",
-            Effect::Nudge => "nudge",
-            Effect::Lose => "lose",
-            Effect::LoseAway => "lose away",
-            Effect::Copy(_) => "copy",
-            Effect::Animate(_) => "animate",
-            Effect::Quit => "quit",
-            Effect::SetCells(_) => "set cells",
-            Effect::AskCells => "ask cells",
-            Effect::AskPlace => "ask place",
-            Effect::SwapReading => "swap reading",
-            Effect::FlipWide => "flip wide",
-            Effect::SetSnap(_) => "set snap",
-            Effect::SetZoom(_) => "set zoom",
-            Effect::SetBackground(_) => "set background",
-            Effect::Reload => "reload",
-            Effect::Widths => "widths",
-            Effect::Relayout { reuse: false } => "relayout",
             Effect::Relayout { reuse: true } => "relayout, same lines",
             Effect::Turn(Turn::Open(_)) => "turn: open",
             Effect::Turn(Turn::Back(_)) => "turn: back",
+            other => other.kind(),
         })
         .collect()
 }
