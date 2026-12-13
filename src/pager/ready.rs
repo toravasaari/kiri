@@ -18,6 +18,7 @@ use crate::session::frame::{Layout, Shown, Status};
 use crate::session::settings::{Follow, PagerSettings};
 use crate::session::sources::{Session, Source, ViewId};
 use crate::session::state::{Backgrounds, NOTHING_TO_FOLLOW, State, Told};
+use crate::session::step::Effect;
 use crate::session::view::View;
 use crate::term::WindowSize;
 use crate::typeset::caps::Capabilities;
@@ -29,6 +30,7 @@ use crate::typeset::laid::Laid;
 use crate::typeset::layout::layers::Marks;
 use crate::typeset::reading::DEFAULT_ZOOM;
 use crate::typeset::reading::engine::Reading;
+use crate::typeset::reading::page::Wide;
 
 /// The state a run starts with, for `settings` and `inputs`: animation, the
 /// background and reading mode's snap and zoom as they are, `warnings` told
@@ -262,4 +264,32 @@ pub(crate) fn ended(
 ) {
     layouts.end_round(sheet, (caps, laid), end, inputs);
     views.left_at(sheet, shown);
+}
+
+/// Runs `change` on the reading mode in use and on the one set aside.
+fn in_both(pair: [&mut Option<Reading>; 2], change: impl FnMut(&mut Reading)) {
+    pair.into_iter().flatten().for_each(change);
+}
+
+/// Carries out `effect` when it changes the reading mode or the background,
+/// which every layout is laid out by, on `inputs` and on `other`, the
+/// reading mode that `M` turns to. Whether it did.
+pub(crate) fn set_mode(effect: &Effect, inputs: &mut Inputs, other: &mut Option<Reading>) -> bool {
+    match effect {
+        // Laid out again with wide blocks the other way, in reading mode as
+        // it is and as `M` would turn it on.
+        Effect::FlipWide => in_both([&mut inputs.reading, other], |reading| {
+            reading.wide = match reading.wide {
+                Wide::Wrap => Wide::Scroll,
+                Wide::Scroll => Wide::Wrap,
+            };
+        }),
+        // Laid out again with headings on rows or off, in both modes.
+        Effect::SetSnap(snap) => in_both([&mut inputs.reading, other], |r| r.snap = *snap),
+        Effect::SetZoom(zoom) => in_both([&mut inputs.reading, other], |r| r.zoom = *zoom),
+        Effect::SwapReading => std::mem::swap(&mut inputs.reading, other),
+        Effect::SetBackground(background) => inputs.theme.background = *background,
+        _ => return false,
+    }
+    true
 }

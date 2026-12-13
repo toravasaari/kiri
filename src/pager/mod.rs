@@ -74,7 +74,6 @@ use crate::typeset::inputs::Inputs;
 use crate::typeset::laid::Laid;
 use crate::typeset::model::Document;
 use crate::typeset::reading::engine::Reading;
-use crate::typeset::reading::page::Wide;
 use crate::typeset::style::Line;
 
 /// The terminal the pager shows a document on.
@@ -431,11 +430,6 @@ pub(crate) fn run_of(adapter: Facts, can_reload: bool, started: Instant, inputs:
     }
 }
 
-/// Runs `change` on the reading mode in use and on the one set aside.
-fn in_both(pair: [&mut Option<Reading>; 2], change: impl FnMut(&mut Reading)) {
-    pair.into_iter().flatten().for_each(change);
-}
-
 impl<T: Terminal> Tools<'_, '_, '_, T> {
     /// Carries out the effects that end the layout `pager` showed, and
     /// those that follow what they find out; `job` is what the session has
@@ -480,16 +474,11 @@ impl<T: Terminal> Tools<'_, '_, '_, T> {
                         break;
                     }
                     effect => {
-                        let mode = matches!(
-                            effect,
-                            Effect::SwapReading
-                                | Effect::FlipWide
-                                | Effect::SetSnap(_)
-                                | Effect::SetZoom(_)
-                                | Effect::SetBackground(_)
-                        );
+                        let mode = ready::set_mode(&effect, self.inputs, &mut self.other);
                         closed.end.modes |= mode;
-                        self.close_with(effect)?;
+                        if !mode {
+                            self.close_with(effect)?;
+                        }
                     }
                 }
             }
@@ -515,23 +504,6 @@ impl<T: Terminal> Tools<'_, '_, '_, T> {
                     found.map(|view| view.place).or(inputs.caps.carrier.place);
                 self.source.hidden = found.map_or(self.source.hidden, |view| view.hidden);
             }
-            // Laid out again with wide blocks the other way, in reading
-            // mode as it is and as `M` would turn it on.
-            Effect::FlipWide => in_both([&mut inputs.reading, &mut self.other], |reading| {
-                reading.wide = match reading.wide {
-                    Wide::Wrap => Wide::Scroll,
-                    Wide::Scroll => Wide::Wrap,
-                };
-            }),
-            // Laid out again with headings on rows or off, in both modes.
-            Effect::SetSnap(snap) => {
-                in_both([&mut inputs.reading, &mut self.other], |r| r.snap = snap)
-            }
-            Effect::SetZoom(zoom) => {
-                in_both([&mut inputs.reading, &mut self.other], |r| r.zoom = zoom)
-            }
-            Effect::SwapReading => std::mem::swap(&mut inputs.reading, &mut self.other),
-            Effect::SetBackground(background) => inputs.theme.background = background,
             _ => unreachable!("an effect that is not one of those that end a layout"),
         }
         Ok(())
