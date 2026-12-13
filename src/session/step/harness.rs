@@ -282,7 +282,6 @@ struct World {
     files: HashMap<PathBuf, String>,
     source: String,
     edited: Option<String>,
-    reloadable: bool,
     facts: crate::present::adapter::Facts,
     // The window, as the terminal has it and as the pager last found it.
     window: WindowSize,
@@ -359,7 +358,6 @@ impl World {
             files,
             source,
             edited: None,
-            reloadable,
             facts,
             window,
             pending_window: None,
@@ -415,7 +413,9 @@ impl World {
         let state = (&mut self.state, &self.session);
         let view = ready::viewed(state, (view_id, content), &mut laid, &self.inputs, at);
         self.cells = self.inputs.caps.cell_pixels;
-        self.run = run_of(self.facts, self.reloadable, self.started, &self.inputs);
+        // As the loop has it, a view can be read again when it has a file.
+        let reads = self.session.reread(view_id).is_some();
+        self.run = run_of(self.facts, reads, self.started, &self.inputs);
         self.laid = laid;
         self.view = Some(view);
         (self.sheet, self.view_id, self.rows, self.has_bar) = (sheet, view_id, rows, has_bar);
@@ -568,10 +568,23 @@ impl World {
 }
 
 impl World {
+    /// What reading the view on top again reads: the file a test gave for a
+    /// view opened from a link, and for the document the source it began
+    /// with, or the last one given to [`Harness::edit`].
+    fn text_to_reload(&self) -> String {
+        let opened = (self.sheet != Sheet::Base)
+            .then(|| self.session.reread(self.view_id))
+            .flatten()
+            .and_then(|job| self.files.get(&job.path));
+        let base = self.edited.as_deref().unwrap_or(&self.source);
+        opened.map_or(base, String::as_str).to_owned()
+    }
+
     /// Shows the layout, as the loop's `show` does, until the pager waits for
     /// keys or the layout ends: the pager is made again for it, with the
     /// frame it last drew when it comes back from a wait.
     fn show(&mut self, entry: Entry) -> Ended {
+        let text = self.text_to_reload();
         let Self {
             state,
             session,
@@ -650,8 +663,7 @@ impl World {
                         inputs: &mut *inputs,
                         other: &mut *other,
                         session,
-                        text: self.edited.as_deref().unwrap_or(&self.source),
-                        reloadable: self.reloadable,
+                        text: &text,
                         view_id: self.view_id,
                         now: *clock,
                     };
@@ -760,7 +772,6 @@ struct Tools<'a> {
     session: &'a Session,
     /// What the file the document is read from holds now.
     text: &'a str,
-    reloadable: bool,
     view_id: ViewId,
     now: Instant,
 }
@@ -822,11 +833,9 @@ impl Tools<'_> {
     /// Reads the document again, from the source the test gave, and has the
     /// step take it.
     fn reload(&self, pager: &mut Pager, closed: &mut Closed) -> Vec<Effect> {
-        assert!(
-            self.reloadable,
-            "the harness has no source to read again: call reloadable() first"
+        let job = (self.session.reread(self.view_id)).expect(
+            "the harness has no source to read again: call reloadable() for the document, or open the view from a file",
         );
-        let job = (self.session.reread(self.view_id)).expect("a source to read again");
         let document = parse(self.text);
         let content = pager.layout.shown.content;
         let reply = ready::reply_for(pager.state, content, &document, Vec::new());

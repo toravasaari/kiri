@@ -296,3 +296,18 @@ fn a_link_to_a_file_opens_a_view_and_backspace_goes_back_alike() {
     let last = screens.last().unwrap().text();
     assert!(last.contains("go") && !last.contains("Row a"), "{last}");
 }
+
+#[test]
+fn r_in_a_view_opened_from_a_link_reads_that_file_again_alike() {
+    let base = "[go](docs/other.md)\n\nRow 1\n\nRow 2\n\nRow 3\n";
+    let other = "# Other\n\nRow a\n\nRow b\n";
+    let document = || Reloaded::Document(crate::typeset::parse::parse(other));
+    let mut then = Then::new([document()]).opening([document()]);
+    // The base has no file of its own to read again; the opened view has.
+    let keys: &[&[u8]] = &[b"\t", b"\r", b"r", b"", b"", b"", b"q"];
+    let screens = same_with_files(base, keys, &mut then, |harness| {
+        harness.with_file("docs/other.md", other)
+    });
+    let last = screens.last().unwrap().text();
+    assert!(last.contains("Row a") && !last.contains("Row 1"), "{last}");
+}
