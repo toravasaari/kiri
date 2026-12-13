@@ -424,7 +424,7 @@ The interactive pager: the document on a screen of its own, scrolled with keys. 
 | [`away.rs`](../src/pager/away.rs) | The pager's side of a pane that tmux hid: the loop tells the encoder's ledger, which knows what may be lost meanwhile, and draws again when something was. |
 | [`idle.rs`](../src/pager/idle.rs) | The idle work of a layout: what the loop does while no key waits. |
 | [`layouts.rs`](../src/pager/layouts.rs) | What the loop keeps by the sheet of the deck: the layouts, and for each view what it shows and where its view was. |
-| [`ready.rs`](../src/pager/ready.rs) | Making a layout ready to show and ending it: what is done to the state, the lines and the view between the document being laid out and its first frame, and what the effects that end a layout do before the next one. |
+| [`ready.rs`](../src/pager/ready.rs) | Making a layout ready to show, and what the effects that end it do before the next one. |
 | [`watching.rs`](../src/pager/watching.rs) | The pager's side of what the session watches: the loop looks at the watched files and tells the step what it found. |
 
 ### [`src/term/`](../src/term/mod.rs)
