@@ -47,11 +47,11 @@ use std::ops::Range;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use self::idle::{Again, Before, turn_after};
+use self::idle::{Again, Before};
 use self::layouts::{Layouts, Views};
 use crate::images::{Arrived, ImageKey, Job, Loads};
 use crate::load::watch::{Reloaded, SourceFiles, Watcher};
-use crate::present::adapter::Sending;
+use crate::present::adapter::{Facts, Sending};
 use crate::present::encoder::Encoder;
 use crate::present::ledger::{DEFAULT_IMAGE_MEMORY_MB, MEGABYTE};
 use crate::present::output::{Page, Writer};
@@ -61,13 +61,11 @@ use crate::session::deck::Sheet;
 use crate::session::files::Files;
 use crate::session::follow::Turn;
 use crate::session::frame::{Layout, Shown, Status};
-use crate::session::panels;
 use crate::session::settings::{PagerSettings, SearchCase};
-use crate::session::sidebar;
 use crate::session::sources::{Reread, SourceId, ViewId};
 use crate::session::state::State;
 use crate::session::step::{Effect, Msg, Pager, Reply, Resized, Run, step};
-use crate::session::{loading, look::Look, sources::Session, status};
+use crate::session::{loading, look::Look, sources::Session};
 use crate::term::{Screen, WindowSize};
 use crate::typeset::caps::Capabilities;
 use crate::typeset::caps::PaneView;
@@ -80,7 +78,7 @@ use crate::typeset::layout::layers::Marks;
 use crate::typeset::model::Document;
 use crate::typeset::reading::engine::Reading;
 use crate::typeset::reading::page::Wide;
-use crate::typeset::style::{self, Line, Style};
+use crate::typeset::style::Line;
 
 /// The terminal the pager shows a document on.
 pub trait Terminal: Write {
@@ -279,8 +277,8 @@ impl<T: Terminal> Driver<'_, '_, '_, T> {
     fn round(&mut self) -> io::Result<bool> {
         let (sheet, view, laid_for) = self.begin();
         let (bar, rows) = rows_of(&self.tools.inputs.caps);
-        let shown = self.session.view(view);
-        let first = shown.expect("a view on the deck is open").document(0);
+        let first = (self.session.view(view)).map(|shown| shown.document(0));
+        let first = first.expect("a view on the deck is open");
         let (stops, place) = (self.views.take_stops(), self.views.place_of(sheet));
         self.layouts
             .ready(self.state.deck.sheets(), &mut self.views, self.tools.inputs);
@@ -299,10 +297,7 @@ impl<T: Terminal> Driver<'_, '_, '_, T> {
         let below = self.layouts.below(sheet);
         let lines = laid.lines();
         self.tools.encoder.keep_views(lines, &below, &inputs.caps);
-        let page = Page {
-            background: inputs.theme.background,
-            foreground: inputs.theme.foreground,
-        };
+        let page = page_of(inputs);
         let mut writer = Writer::new(&inputs.images, &inputs.caps, page, &mut self.tools.encoder);
         animate::stop_below(
             stops,
@@ -336,7 +331,8 @@ impl<T: Terminal> Driver<'_, '_, '_, T> {
         let links = inputs.caps.hyperlinks || inputs.reading.is_some();
         let shown_in = Shown::new(content, links);
         let job = self.session.reread(view);
-        let run = run_of(&writer, job.is_some(), self.tools.source.started, inputs);
+        let (facts, started) = (writer.facts(), self.tools.source.started);
+        let run = run_of(facts, job.is_some(), started, inputs);
         let cells = inputs.caps.cell_pixels;
         // The layout is shown until it ends. When its view comes to lines
         // that are only measured, those are laid out, as many, and it is
@@ -346,15 +342,14 @@ impl<T: Terminal> Driver<'_, '_, '_, T> {
         let mut closed = loop {
             let files = Files::new(&shown_files, laid.map(), laid.len());
             let named = (files, path.clone());
-            let window = (self.size, bar, self.bar);
-            let status = status_for(name, loading.clone(), named, inputs, window);
+            let window = (columns_of(self.size, &inputs.caps), bar, self.bar);
+            let status = Status::new(name, loading.clone(), named, inputs, window);
             let seen = (laid.lines(), laid.map());
             let mut frame_layout = Layout::new(seen, shown_in, looks, &status, &mut shown);
             frame_layout.panel =
                 (self.state.deck.panel()).and_then(|open| self.layouts.panel(open.sheet));
-            match again {
-                None => self.state.lay_out(&frame_layout),
-                Some(_) => self.state.extended((laid.map(), laid.lines())),
+            if again.is_none() {
+                self.state.lay_out(&frame_layout);
             }
             let mut pager = Pager::new(&mut self.state, &mut frame_layout, run.clone(), cells, now);
             let ended = show(
@@ -370,9 +365,13 @@ impl<T: Terminal> Driver<'_, '_, '_, T> {
                 }
                 other => matches!(other, Ended::Idle),
             };
-            let (terminal, view) = (&*self.tools.terminal, (shown.top(), rows));
-            let changed = layouts::went_on(&mut laid, idle, (content, inputs), view, terminal);
-            again = Some(turn_after(changed, &mut ticked, terminal.now()));
+            let terminal = &*self.tools.terminal;
+            let clock = (&(|| terminal.now()) as &dyn Fn() -> Instant, &mut ticked);
+            let view = (shown.top(), rows);
+            let (state, laid_in) = (&mut self.state, (content, &*inputs));
+            again = Some(ready::inner_turn(
+                state, &mut laid, idle, laid_in, view, clock,
+            ));
         };
         if closed.quit {
             return Ok(false);
@@ -425,12 +424,26 @@ fn rows_of(caps: &Capabilities) -> (bool, usize) {
     (bar, if bar { window - 1 } else { window })
 }
 
+/// The page `inputs` draw on: the theme's colours.
+fn page_of(inputs: &Inputs) -> Page {
+    Page {
+        background: inputs.theme.background,
+        foreground: inputs.theme.foreground,
+    }
+}
+
+/// The columns of a window of `size`, or without a size the window's columns
+/// as last found, which the capabilities keep.
+fn columns_of(size: Option<WindowSize>, caps: &Capabilities) -> u16 {
+    size.map_or(caps.window_width, |size| size.columns)
+}
+
 /// How the pager runs: whether it `can_reload`, when it `started`, and what
-/// `writer` and `inputs` say of the terminal.
-fn run_of(writer: &Writer, can_reload: bool, started: Instant, inputs: &Inputs) -> Run {
+/// the encoder's `adapter` facts and `inputs` say of the terminal.
+pub(crate) fn run_of(adapter: Facts, can_reload: bool, started: Instant, inputs: &Inputs) -> Run {
     Run {
         can_reload,
-        adapter: writer.facts(),
+        adapter,
         carrier: inputs.caps.carrier.clone(),
         started,
         fine_images: inputs.caps.draws_fine_images(),
@@ -636,46 +649,6 @@ impl<T: Terminal> Tools<'_, '_, '_, T> {
     }
 }
 
-/// The status line and the panels' look for `inputs`, in a window of `size`
-/// that has a row for the status line when `bar` and a contents bar of
-/// `contents` columns, calling a lone document
-/// `name`; `loading` stands in place of the name while images load.
-fn status_for<'a>(
-    name: &'a str,
-    loading: Option<String>,
-    (files, path): (Files<'a>, Vec<&'a str>),
-    inputs: &Inputs,
-    (size, bar, contents): (Option<WindowSize>, bool, u16),
-) -> Status<'a> {
-    let panel = Style {
-        fg: inputs.theme.foreground,
-        bg: inputs.theme.background,
-        ..Style::default()
-    };
-    let styles = status::Styles::new(&inputs.theme, &inputs.caps);
-    let muted = style::muted(&inputs.theme, panel.clone());
-    Status {
-        name,
-        loading,
-        files,
-        path,
-        contents,
-        rows: sidebar::Looks::new(&inputs.theme, &inputs.caps, &panel, &muted, &styles.badge),
-        styles,
-        // Without a size, the window's columns as last found, which the caps keep.
-        width: size.map_or(inputs.caps.window_width, |size| size.columns),
-        bar,
-        muted,
-        scrollbar: panels::scrollbar(&inputs.theme, &inputs.caps),
-        red: Style {
-            fg: inputs.theme.error,
-            ..panel.clone()
-        },
-        panel,
-        reading: inputs.reading.is_some(),
-    }
-}
-
 /// The rows of a window whose size the terminal does not tell.
 const DEFAULT_ROWS: u16 = 24;
 
@@ -795,7 +768,6 @@ fn show(
     (size, (laid, rows), again): (Option<WindowSize>, (&Laid, usize), Option<Again>),
     (source, session): (&mut Origin, &Session),
 ) -> io::Result<Ended> {
-    let measured = laid.measured();
     // After a piece of work that changed no line, the wait for keys goes
     // on where it was: no time has passed for the pager, so that keys that
     // come in pieces are not taken for whole ones.
@@ -823,17 +795,16 @@ fn show(
             // A view that has come to lines that are only measured is not
             // drawn: they are laid out first. What the step asked of the
             // animations is still done.
-            if matches!(effect, Effect::Draw(..)) && !ends {
-                let visible = pager.layout.view.visible();
-                let first = measured.partition_point(|lines| lines.end <= visible.start);
-                if (measured.get(first)).is_some_and(|lines| lines.start < visible.end) {
-                    for effect in effects {
-                        if let Effect::Animate(commands) = effect {
-                            animate::carry(&commands, pager, writer, source, terminal)?;
-                        }
+            if matches!(effect, Effect::Draw(..))
+                && !ends
+                && ready::only_measured(pager.layout.view, laid)
+            {
+                for effect in effects {
+                    if let Effect::Animate(commands) = effect {
+                        animate::carry(&commands, pager, writer, source, terminal)?;
                     }
-                    return Ok(Ended::Measured);
                 }
+                return Ok(Ended::Measured);
             }
             // Before a wait for keys, the layout does what it has left to
             // do, a piece at a time, as long as no key waits.
@@ -942,6 +913,7 @@ mod animate;
 mod away;
 mod idle;
 mod layouts;
+mod ready;
 #[cfg(test)]
 mod tests;
 mod watching;

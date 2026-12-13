@@ -45,6 +45,13 @@ pub(super) enum Before {
     Keys(Msg),
 }
 
+/// Whether `laid`, the layout of the view whose top line is `top` in a
+/// window of `rows` rows, has colouring left to do in the background: the
+/// work that [`layouts::went_on`] does when the layout is idle.
+pub(crate) fn pending(laid: &Laid, (top, rows): (usize, usize)) -> bool {
+    laid.pending(layouts::near(top, rows), layouts::COLOUR_BUDGET)
+}
+
 /// Before the wait for keys that `effect` asks for, the layout does what it
 /// has left to do, a piece at a time, as long as no key waits. `laid` is the
 /// layout of the view whose top line is `top`, in a window of `rows` rows.
@@ -54,8 +61,7 @@ pub(super) fn before_wait(
     (top, rows): (usize, usize),
     terminal: &mut impl Terminal,
 ) -> io::Result<Before> {
-    let near = layouts::near(top, rows);
-    if !(matches!(effect, Effect::Read) && laid.pending(near, layouts::COLOUR_BUDGET)) {
+    if !(matches!(effect, Effect::Read) && pending(laid, (top, rows))) {
         return Ok(Before::Carry);
     }
     let bytes = terminal.read(Duration::ZERO)?;

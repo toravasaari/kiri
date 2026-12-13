@@ -24,9 +24,10 @@ use crate::session::view::View;
 use crate::session::{status, warnings};
 use crate::typeset::color::{Color, Rgb};
 use crate::typeset::driver::Content;
+use crate::typeset::inputs::Inputs;
 use crate::typeset::layout::layers::Marks;
 use crate::typeset::locate::Map;
-use crate::typeset::style::{Line, Span, Style};
+use crate::typeset::style::{self, Line, Span, Style};
 use crate::typeset::wrap;
 
 /// What the status line and the help panel show and how, apart from the
@@ -64,6 +65,47 @@ pub(crate) struct Status<'a> {
     pub(crate) red: Style,
     /// Whether the document is shown in reading mode.
     pub(crate) reading: bool,
+}
+
+impl<'a> Status<'a> {
+    /// The status line and the panels' look for `inputs`, in a window of
+    /// `width` columns that has a row for the status line when `bar`, and
+    /// a contents bar of `contents` columns, calling a lone document
+    /// `name`; `loading` stands in place of the name while images load.
+    pub(crate) fn new(
+        name: &'a str,
+        loading: Option<String>,
+        (files, path): (Files<'a>, Vec<&'a str>),
+        inputs: &Inputs,
+        (width, bar, contents): (u16, bool, u16),
+    ) -> Self {
+        let panel = Style {
+            fg: inputs.theme.foreground,
+            bg: inputs.theme.background,
+            ..Style::default()
+        };
+        let styles = status::Styles::new(&inputs.theme, &inputs.caps);
+        let muted = style::muted(&inputs.theme, panel.clone());
+        Status {
+            name,
+            loading,
+            files,
+            path,
+            contents,
+            rows: sidebar::Looks::new(&inputs.theme, &inputs.caps, &panel, &muted, &styles.badge),
+            styles,
+            width,
+            bar,
+            muted,
+            scrollbar: panels::scrollbar(&inputs.theme, &inputs.caps),
+            red: Style {
+                fg: inputs.theme.error,
+                ..panel.clone()
+            },
+            panel,
+            reading: inputs.reading.is_some(),
+        }
+    }
 }
 
 impl Status<'_> {

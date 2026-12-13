@@ -23,11 +23,7 @@ fn without_a_size_the_status_line_is_as_wide_as_the_window_was() {
     fit(&mut caps, Some(window(120, 40)), (Some(40), 0), &mut cell);
     fit(&mut caps, None, (Some(40), 0), &mut cell);
     let inputs = Inputs::new(caps);
-    let blocks = crate::typeset::block::Blocks::default();
-    let map = crate::typeset::locate::Map::new(&[], &blocks);
-    let files = Files::new(&[], &map, 0);
-    let status = status_for("doc", None, (files, Vec::new()), &inputs, (None, true, 0));
-    assert_eq!(status.width, 120);
+    assert_eq!(columns_of(None, &inputs.caps), 120);
 }
 
 #[test]

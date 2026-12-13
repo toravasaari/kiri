@@ -7,6 +7,7 @@ use super::sidebar::{bar_of, click, document_of, first_entry, many, ran};
 use super::sidebar_mouse::{bar_width, drag, press, release};
 use super::*;
 use crate::session::sidebar::Visibility;
+use crate::typeset::style::Style;
 
 /// The cell of the scroll bar's column in each row of the bar on `seen`.
 fn cells(seen: &Seen) -> Vec<String> {

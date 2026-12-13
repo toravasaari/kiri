@@ -23,8 +23,9 @@
 
 use std::collections::HashMap;
 use std::path::Path;
+use std::time::Instant;
 
-use super::{Driver, Options, Origin, Planned, Terminal, Tools, animate, cell_size, fit, loading};
+use super::{Driver, Options, Origin, Planned, Terminal, Tools, cell_size, fit, loading, ready};
 use crate::images::{Arrived, Loads, Placeholder};
 use crate::load::watch::{Reloaded, Watcher};
 use crate::present::encoder::{Command, Encoder};
@@ -34,9 +35,8 @@ use crate::session::deck::Sheet;
 use crate::session::follow::{Left, Turn};
 use crate::session::history::Ahead;
 use crate::session::panels::{self, Panel, help};
-use crate::session::settings;
 use crate::session::sources::{Session, Source, SourceFile, ViewId};
-use crate::session::state::{Backgrounds, NOTHING_TO_FOLLOW, State, Told};
+use crate::session::state::State;
 use crate::session::view::View;
 use crate::typeset::caps::Capabilities;
 use crate::typeset::compare;
@@ -45,7 +45,6 @@ use crate::typeset::input::Input;
 use crate::typeset::inputs::Inputs;
 use crate::typeset::laid::Laid;
 use crate::typeset::model::Document;
-use crate::typeset::reading::DEFAULT_ZOOM;
 use crate::typeset::stretch::Tables;
 use crate::typeset::style::{Line, text};
 
@@ -65,8 +64,8 @@ pub(super) fn near(top: usize, rows: usize) -> std::ops::Range<usize> {
 pub(super) const COLOUR_BUDGET: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// Goes on with `laid`, the layout of `content` with `inputs`, whose view
-/// has the line `top` on top in a window of `rows` rows, with the clock of
-/// `terminal`: when the pager was `idle`, a piece of the work the layout
+/// has the line `top` on top in a window of `rows` rows, with the clock
+/// `now`: when the pager was `idle`, a piece of the work the layout
 /// has left is done, and otherwise the view came to lines that are only
 /// measured, which are laid out. Whether a line changed.
 pub(super) fn went_on(
@@ -74,12 +73,12 @@ pub(super) fn went_on(
     idle: bool,
     (content, inputs): (Content, &Inputs),
     (top, rows): (usize, usize),
-    terminal: &impl Terminal,
+    now: &dyn Fn() -> Instant,
 ) -> bool {
     let near = near(top, rows);
     let colouring = Colouring {
         budget: COLOUR_BUDGET,
-        now: &|| terminal.now(),
+        now,
     };
     match idle {
         true => laid.work(content, inputs, near, colouring),
@@ -188,13 +187,9 @@ impl Layouts {
         // The stretches of a large block near the view get their lines;
         // the others are only measured.
         laid.show(content, inputs, near(top, rows));
-        // The text sizing protocol cannot draw part of a line, so a line
-        // taller than the window is drawn at normal size.
-        for line in laid.lines_mut() {
-            if usize::from(crate::present::output::rows(line, &inputs.caps)) > rows {
-                line.to_normal_size();
-            }
-        }
+        // A line taller than the window is drawn at normal size.
+        let all = 0..laid.len();
+        ready::to_window(&mut laid, all, &inputs.caps, rows);
         laid
     }
 
@@ -500,9 +495,6 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
         loads: &'l mut Loads,
         terminal: &'a mut T,
     ) -> Self {
-        // The pager's cell layout shows every row of a long table, in
-        // stretches, as the layout made before it does.
-        inputs.tables.get_or_insert_with(Default::default);
         let base = session.base().id();
         let scrolls = inputs.caps.scroll;
         session.assert_fits(base, content);
@@ -522,20 +514,9 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
             session.reread(base).is_none() || files.is_some(),
             "a session with a file to read comes with a way to read it"
         );
-        let mut state = State::with(&pager);
-        animate::begin(&mut state, pager.animation, &inputs.caps);
-        let (theme, reported) = (inputs.theme.background, inputs.caps.background);
-        state.background = Backgrounds::new(theme, reported, pager.background_offset);
-        state.snap =
-            (inputs.reading.as_ref().or(reading.as_ref())).is_some_and(|reading| reading.snap);
-        state.zoom =
-            (inputs.reading.as_ref().or(reading.as_ref())).map_or(DEFAULT_ZOOM, |r| r.zoom);
-        state.document_mut().warn(warnings, terminal.now());
-        if session.reread(base).is_some() {
-            state.follow.mode = pager.follow;
-        } else if pager.follow != settings::Follow::Off {
-            state.told = Some(Told::new(NOTHING_TO_FOLLOW));
-        }
+        let reads = session.reread(base).is_some();
+        let setup = (reading.as_ref(), warnings, reads);
+        let state = ready::state_for(&pager, inputs, setup, terminal.now());
         let size = terminal.size();
         let mut encoder = Encoder::with(sending, &inputs.caps);
         encoder.set_budget(Some(image_memory));

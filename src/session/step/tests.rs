@@ -17,7 +17,6 @@ use crate::session::look::{Change, Look};
 use crate::session::settings::{self, SearchCase};
 use crate::session::sources::{Session, SourceFile, ViewId, Watched};
 use crate::session::state::{NUDGE, REST};
-use crate::session::status;
 use crate::session::view::{Anchor, View};
 use crate::typeset::block::Blocks;
 use crate::typeset::caps::{Capabilities, PanePlace};
@@ -32,7 +31,6 @@ use crate::typeset::reading::Fonts;
 use crate::typeset::reading::engine::Reading;
 use crate::typeset::reading::page::Wide;
 use crate::typeset::style::{Line, Span, Style};
-use crate::typeset::theme::Theme;
 use std::rc::Rc;
 
 /// What a run is like when a test does not say: kitty's adapter, and
@@ -153,26 +151,26 @@ fn with_shown_in(
     (state, run, now): (&mut State, Run, Instant),
     test: impl FnOnce(&mut Pager),
 ) {
-    let theme = Theme::default();
-    let caps = Capabilities::kitty(60);
-    let marks = Marks::new(&theme, &caps);
-    let rgb = Rgb::new(&theme, &caps);
-    let status = Status {
-        name: "notes.md",
-        loading: None,
-        files: Files::new(&[], map, lines.len()),
-        path: Vec::new(),
-        contents: state.bar_columns(60),
-        rows: Default::default(),
-        styles: status::Styles::new(&theme, &caps),
-        width: 60,
-        bar: true,
-        panel: Style::default(),
-        muted: Style::default(),
-        scrollbar: Style::default(),
-        red: Style::default(),
-        reading,
-    };
+    let mut inputs = Inputs::new(Capabilities::kitty(60));
+    inputs.reading = reading.then(|| Reading {
+        pictures: Default::default(),
+        glyphs: Default::default(),
+        fonts: Rc::new(Fonts::fixture()),
+        wide: Wide::Scroll,
+        snap: false,
+        zoom: 100,
+    });
+    let marks = Marks::new(&inputs.theme, &inputs.caps);
+    let rgb = Rgb::new(&inputs.theme, &inputs.caps);
+    let files = Files::new(&[], map, lines.len());
+    let contents = state.bar_columns(60);
+    let status = Status::new(
+        "notes.md",
+        None,
+        (files, Vec::new()),
+        &inputs,
+        (60, true, contents),
+    );
     let mut view = View::new(vec![1; lines.len()], rows);
     let mut layout = Layout {
         lines,
