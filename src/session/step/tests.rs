@@ -153,12 +153,8 @@ fn with_shown_in(
 ) {
     let mut inputs = Inputs::new(Capabilities::kitty(60));
     inputs.reading = reading.then(|| Reading {
-        pictures: Default::default(),
-        glyphs: Default::default(),
-        fonts: Rc::new(Fonts::fixture()),
         wide: Wide::Scroll,
-        snap: false,
-        zoom: 100,
+        ..Reading::fixture()
     });
     let marks = Marks::new(&inputs.theme, &inputs.caps);
     let rgb = Rgb::new(&inputs.theme, &inputs.caps);

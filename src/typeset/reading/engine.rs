@@ -71,6 +71,22 @@ pub struct Reading {
     pub glyphs: Rc<RefCell<GlyphCache>>,
 }
 
+impl Reading {
+    /// The reading mode of the tests: no pictures, the fixture fonts, wide
+    /// blocks wrapped, and the zoom at 100 %.
+    #[cfg(test)]
+    pub(crate) fn fixture() -> Self {
+        Self {
+            fonts: Rc::new(Fonts::fixture()),
+            wide: Wide::Wrap,
+            snap: false,
+            zoom: 100,
+            pictures: Default::default(),
+            glyphs: Default::default(),
+        }
+    }
+}
+
 /// Images scaled to the size a layout shows them at, kept from one layout
 /// to the next so that a layout does not scale every picture again. Only
 /// what the last layout used stays.

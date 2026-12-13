@@ -1,10 +1,7 @@
 //! `M`, which turns reading mode on and off.
 
-use std::rc::Rc;
-
 use super::*;
 use crate::typeset::caps::Depth;
-use crate::typeset::reading::Fonts;
 use crate::typeset::reading::engine::Reading;
 
 /// The terminal the test is on: kitty's, or sixel's under [`on_both`].
@@ -16,14 +13,7 @@ fn screen() -> Capabilities {
 }
 
 pub(super) fn reading() -> Reading {
-    Reading {
-        pictures: Default::default(),
-        glyphs: Default::default(),
-        fonts: Rc::new(Fonts::fixture()),
-        wide: crate::typeset::reading::page::Wide::Wrap,
-        snap: false,
-        zoom: 100,
-    }
+    Reading::fixture()
 }
 
 /// Inputs for reading mode on a terminal with `caps`.

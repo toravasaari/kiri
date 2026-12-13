@@ -13,6 +13,7 @@ use super::sidebar::{SOURCE, long_paragraph, many};
 use super::*;
 use crate::session::sidebar::Visibility;
 use crate::session::step::harness::Harness;
+use crate::testing::rust;
 use crate::typeset::reading::page::Wide;
 use crate::typeset::theme::Theme;
 
@@ -145,13 +146,6 @@ fn a_resize_that_closes_the_bar_is_found_alike() {
         assert_eq!(on_the_loop.len(), harness.seen().len());
         assert_eq!(on_the_loop, harness.seen());
     });
-}
-
-/// `count` lines of Rust, long enough for a large code block.
-fn rust(count: usize) -> String {
-    (0..count)
-        .map(|n| format!("fn f{n}() {{ let x = {n}; }}\n"))
-        .collect()
 }
 
 #[test]

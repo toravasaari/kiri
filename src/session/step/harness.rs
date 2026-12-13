@@ -857,13 +857,7 @@ fn picture_check(frame: &Frame, run: &Run) {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// `count` lines of Rust, long enough for a large code block.
-    fn rust(count: usize) -> String {
-        (0..count)
-            .map(|n| format!("fn f{n}() {{ let x = {n}; }}\n"))
-            .collect()
-    }
+    use crate::testing::rust;
 
     #[test]
     fn each_read_of_keys_draws_a_frame_and_q_quits() {
@@ -914,14 +908,7 @@ mod tests {
     #[test]
     #[should_panic(expected = "does not draw pictures where a cursor query")]
     fn a_picture_where_a_cursor_query_tells_a_frame_drawn_is_refused() {
-        let reading = Reading {
-            pictures: Default::default(),
-            glyphs: Default::default(),
-            fonts: Rc::new(crate::typeset::reading::Fonts::fixture()),
-            wide: crate::typeset::reading::page::Wide::Wrap,
-            snap: false,
-            zoom: 100,
-        };
+        let reading = Reading::fixture();
         let caps = Capabilities {
             cell_pixels: Some((10, 20)),
             ..Capabilities::sixel(80)
