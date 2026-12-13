@@ -21,11 +21,14 @@
 //! - The polls get "nothing came": no watch changed, no load came, no band
 //!   moves; the window is the one the test sets with [`Harness::resize`].
 //! - `Draw` keeps what the frame shows. A picture in it is allowed only where
-//!   the frame is told drawn by an answer, kitty's direct mode: the pages and
-//!   bands of reading mode (`ImageKey::Page` and `ImageKey::Band`, the only
-//!   keys it puts in a scene) show as markers. The harness panics on any
-//!   other image key, and on any image where a cursor query tells a frame
-//!   drawn (sixel, blocks, kitty's placed mode), which changes the state.
+//!   the frame is told drawn by an answer, kitty's direct mode, and only the
+//!   pages and bands of reading mode (`ImageKey::Page`, `ImageKey::Band`),
+//!   which show as markers. The harness panics on any other image key, such as
+//!   the formulas, diagrams (`ImageKey::diagram`) and image files
+//!   (`ImageKey::from(url)`) that reading mode also puts in a scene, and on
+//!   any picture where a cursor query tells a frame drawn (sixel, blocks,
+//!   kitty's placed mode), which changes the state. Those tests stay on the
+//!   loop.
 //! - The effects that end a layout end it as the loop's `Tools::close` does,
 //!   through the same functions, and a new layout is made ready.
 //! - What only changes what the terminal holds, such as `Check`, `Resend` and
@@ -556,12 +559,14 @@ impl World {
     /// view opened from a link, and for the document the source it began
     /// with, or the last one given to [`Harness::edit`].
     fn text_to_reload(&self) -> String {
-        let opened = (self.sheet != Sheet::Base)
-            .then(|| self.session.reread(self.view_id))
-            .flatten()
-            .and_then(|job| self.files.get(&job.path));
-        let base = self.edited.as_deref().unwrap_or(&self.source);
-        opened.map_or(base, String::as_str).to_owned()
+        if self.sheet == Sheet::Base {
+            return (self.edited.as_deref().unwrap_or(&self.source)).to_owned();
+        }
+        let job = self.session.reread(self.view_id);
+        let path = job.map(|job| job.path);
+        let file = path.as_ref().and_then(|path| self.files.get(path));
+        file.expect("the view's file is one given with with_file(), as a view opens only those")
+            .clone()
     }
 
     /// Shows the layout, as the loop's `show` does, until the pager waits for
