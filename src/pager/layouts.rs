@@ -26,7 +26,7 @@ use std::ops::Range;
 use std::path::Path;
 use std::time::Instant;
 
-use super::{Driver, Options, Origin, Planned, Terminal, Tools, cell_size, fit, loading, ready};
+use super::{Driver, Options, Origin, Planned, Terminal, Tools, cell_size, loading, ready};
 use crate::images::{Arrived, Loads, Placeholder};
 use crate::load::watch::{Reloaded, Watcher};
 use crate::present::encoder::{Command, Encoder};
@@ -575,18 +575,14 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
             self.tools.inputs.images.came(key, image);
         }
         let (sheet, view) = self.top();
-        // Whether the bar shows depends on the headings of the document,
-        // which the edition has: it is taken before the layout, which is as
-        // wide as the window leaves it.
         let content = self.views.content(sheet);
-        self.state.show(content, &self.session);
-        self.bar = (self.size).map_or(0, |size| self.state.bar_columns(size.columns));
-        let caps = &mut self.tools.inputs.caps;
-        fit(
+        let (size, width) = (self.size, self.width);
+        let caps = (&mut self.tools.inputs.caps, &mut self.window_cell);
+        self.bar = ready::window_fitted(
+            (&mut self.state, &self.session),
+            content,
+            (size, width),
             caps,
-            self.size,
-            (self.width, self.bar),
-            &mut self.window_cell,
         );
         self.plan(sheet, view);
         (sheet, view, self.tools.inputs.caps.clone())

@@ -8,13 +8,15 @@
 use std::ops::Range;
 use std::time::Instant;
 
-use super::animate;
 use super::idle::{Again, turn_after};
 use super::layouts;
+use super::{animate, fit};
 use crate::present::output;
 use crate::session::settings::{Follow, PagerSettings};
+use crate::session::sources::Session;
 use crate::session::state::{Backgrounds, NOTHING_TO_FOLLOW, State, Told};
 use crate::session::view::View;
+use crate::term::WindowSize;
 use crate::typeset::caps::Capabilities;
 use crate::typeset::diagnostic::Diagnostic;
 use crate::typeset::driver::Content;
@@ -92,4 +94,25 @@ pub(crate) fn inner_turn(
     let changed = layouts::went_on(laid, idle, (content, inputs), (top, rows), now);
     state.extended((laid.map(), laid.lines()));
     turn_after(changed.is_some(), ticked, now())
+}
+
+/// The first half of making a layout of `content` ready: the state takes
+/// the edition of it, and the capabilities `caps` are fitted to a window of
+/// `size`, with the layout `width` columns wide when it is given, and the
+/// columns of the contents bar, which the edition's headings decide, left
+/// out. Gives the bar's columns. `window_cell` is the cells the window told
+/// before.
+pub(crate) fn window_fitted(
+    (state, session): (&mut State, &Session),
+    content: Content,
+    (size, width): (Option<WindowSize>, Option<u16>),
+    (caps, window_cell): (&mut Capabilities, &mut Option<(u16, u16)>),
+) -> u16 {
+    // Whether the bar shows depends on the headings of the document, which
+    // the edition has: it is taken before the layout, which is as wide as
+    // the window leaves it.
+    state.show(content, session);
+    let bar = size.map_or(0, |size| state.bar_columns(size.columns));
+    fit(caps, size, (width, bar), window_cell);
+    bar
 }
