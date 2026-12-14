@@ -27,7 +27,7 @@ use crate::typeset::driver::{
 use crate::typeset::inputs::Inputs;
 use crate::typeset::layout::with_cells;
 use crate::typeset::locate::page::PageRecord;
-use crate::typeset::progress::{Checkpoint, Progress};
+use crate::typeset::progress::{Checkpoint, Progress, pages_gone};
 use crate::typeset::reading::engine;
 use crate::typeset::reading::pen::Pixels;
 use crate::typeset::style::Line;
@@ -309,7 +309,11 @@ impl Parts<'_, '_> {
     /// lets go of the page it is. Whether its lines changed.
     fn let_go(&mut self, index: usize) -> bool {
         if let Kind::Page { .. } = self.progress.run.parts[index].kind {
-            return let_page_go(&mut self.progress.run.parts[index], self.lines).is_some();
+            let gone = let_page_go(&mut self.progress.run.parts[index], self.lines);
+            if let Some(rows) = &gone {
+                pages_gone(self.inputs, std::slice::from_ref(rows));
+            }
+            return gone.is_some();
         }
         let part = &self.progress.run.parts[index];
         let (range, start, from) = (part.lines.clone(), part.from.lines, part.from.pen.clone());

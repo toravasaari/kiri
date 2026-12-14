@@ -697,7 +697,7 @@ fn a_picture_is_scaled_once_for_layouts_that_show_it_alike() {
 }
 
 #[test]
-fn a_picture_on_an_early_page_stays_in_the_cache_while_the_layout_goes_on_and_after() {
+fn a_picture_on_an_early_page_goes_from_the_cache_when_the_page_is_let_go() {
     let mut inputs = inputs(kitty(80));
     inputs
         .images
@@ -708,7 +708,8 @@ fn a_picture_on_an_early_page_stays_in_the_cache_while_the_layout_goes_on_and_af
     let mut laid = driver::begun_measured(driver::Content::Document(&document), 0, &inputs);
     let mut pages = 0;
     // A page at a time, without keeping the first near the view: it is let go
-    // once the layout is a page or two beyond it.
+    // once the layout is a page or two beyond it, and its picture with it.
+    let mut held = Vec::new();
     while !laid.is_whole() {
         laid.extend(
             driver::Content::Document(&document),
@@ -716,17 +717,17 @@ fn a_picture_on_an_early_page_stays_in_the_cache_while_the_layout_goes_on_and_af
             pages * 3000 + 1,
         );
         pages += 1;
-        assert_eq!(
-            cache.borrow().len(),
-            1,
-            "the picture stays after page {pages}"
-        );
+        held.push(cache.borrow().len());
     }
     assert!(pages > 2, "the document is some pages");
-    // The layout ended: the cache keeps what it showed, the picture of the
-    // first page, which was scaled once.
-    assert_eq!(cache.borrow().len(), 1);
-    assert_eq!(cache.borrow().scaled(), 1);
+    assert_eq!(held[0], 1, "the picture is held while its page is laid out");
+    assert_eq!(held.last(), Some(&0), "and goes with the page: {held:?}");
+    assert_eq!(cache.borrow().len(), 0);
+    assert_eq!(
+        cache.borrow().scaled(),
+        1,
+        "scaled once, as it was used once"
+    );
 }
 
 #[test]

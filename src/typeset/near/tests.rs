@@ -557,3 +557,42 @@ fn a_page_laid_let_go_and_laid_again_is_the_same_page_with_its_band_and_its_mark
         "the marks"
     );
 }
+
+#[test]
+fn a_page_let_go_drops_its_pictures_from_the_cache_and_laid_again_gets_them_back() {
+    let text: String = (0..6000)
+        .map(|n| format!("Paragraph {n} of a long document, with words to wrap.\n\n"))
+        .collect();
+    let document = parse(&format!("![a](a.png)\n\n{text}"));
+    let mut inputs = inputs(true);
+    inputs.images.insert(
+        "a.png",
+        Ok(crate::images::Source::Raster(image::RgbaImage::from_pixel(
+            40,
+            20,
+            image::Rgba([255, 0, 0, 255]),
+        ))),
+    );
+    let content = Content::Document(&document);
+    let cache = Rc::clone(&inputs.reading.as_ref().unwrap().pictures);
+    let first = engine::pages(driver::laid(content, &inputs).lines())[0]
+        .lines
+        .clone();
+    *cache.borrow_mut() = Default::default();
+    let mut laid = letting_go(&document, &inputs, usize::MAX);
+    assert!(
+        stands_in(&laid.lines()[first.start]),
+        "the first page is let go"
+    );
+    assert_eq!(cache.borrow().len(), 0, "its picture is not held");
+    assert_eq!(cache.borrow().scaled(), 1);
+    // Near the view it is laid out again, and gets its picture back.
+    laid.show(content, &inputs, first.start..first.start + 10);
+    assert_eq!(cache.borrow().len(), 1, "the picture is back");
+    assert_eq!(cache.borrow().scaled(), 2);
+    // Far from the view, it is let go once more, and the picture with it.
+    let end = laid.len();
+    laid.show(content, &inputs, end - 10..end);
+    assert!(stands_in(&laid.lines()[first.start]));
+    assert_eq!(cache.borrow().len(), 0);
+}
