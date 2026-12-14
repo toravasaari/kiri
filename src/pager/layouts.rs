@@ -22,21 +22,21 @@
 //! opens a view, and Backspace goes back to one below.
 
 use std::collections::HashMap;
+use std::ops::Range;
 use std::path::Path;
+use std::time::Instant;
 
-use super::{Driver, Options, Origin, Planned, Terminal, Tools, animate, cell_size, fit, loading};
+use super::{Driver, Options, Origin, Planned, Terminal, Tools, cell_size, loading, ready};
 use crate::images::{Arrived, Loads, Placeholder};
 use crate::load::watch::{Reloaded, Watcher};
 use crate::present::encoder::{Command, Encoder};
 use crate::present::presenter::Presenter;
 use crate::session::commands::Topic;
 use crate::session::deck::Sheet;
-use crate::session::follow::{Left, Turn};
-use crate::session::history::Ahead;
+use crate::session::follow::Turn;
 use crate::session::panels::{self, Panel, help};
-use crate::session::settings;
 use crate::session::sources::{Session, Source, SourceFile, ViewId};
-use crate::session::state::{Backgrounds, NOTHING_TO_FOLLOW, State, Told};
+use crate::session::state::State;
 use crate::session::view::View;
 use crate::typeset::caps::Capabilities;
 use crate::typeset::compare;
@@ -45,7 +45,6 @@ use crate::typeset::input::Input;
 use crate::typeset::inputs::Inputs;
 use crate::typeset::laid::Laid;
 use crate::typeset::model::Document;
-use crate::typeset::reading::DEFAULT_ZOOM;
 use crate::typeset::stretch::Tables;
 use crate::typeset::style::{Line, text};
 
@@ -65,26 +64,35 @@ pub(super) fn near(top: usize, rows: usize) -> std::ops::Range<usize> {
 pub(super) const COLOUR_BUDGET: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// Goes on with `laid`, the layout of `content` with `inputs`, whose view
-/// has the line `top` on top in a window of `rows` rows, with the clock of
-/// `terminal`: when the pager was `idle`, a piece of the work the layout
+/// has the line `top` on top in a window of `rows` rows, with the clock
+/// `now`: when the pager was `idle`, a piece of the work the layout
 /// has left is done, and otherwise the view came to lines that are only
-/// measured, which are laid out. Whether a line changed.
+/// measured, which are laid out. The lines that changed, by stretch, if any
+/// did: a line among them taller than the window is drawn at normal size, as
+/// it is when the layout is made.
 pub(super) fn went_on(
     laid: &mut Laid,
     idle: bool,
     (content, inputs): (Content, &Inputs),
     (top, rows): (usize, usize),
-    terminal: &impl Terminal,
-) -> bool {
+    now: &dyn Fn() -> Instant,
+) -> Vec<Range<usize>> {
     let near = near(top, rows);
     let colouring = Colouring {
         budget: COLOUR_BUDGET,
-        now: &|| terminal.now(),
+        now,
     };
-    match idle {
-        true => laid.work(content, inputs, near, colouring),
+    let changed = match idle {
+        true => laid
+            .work(content, inputs, near, colouring)
+            .into_iter()
+            .collect(),
         false => laid.show(content, inputs, near),
+    };
+    for lines in &changed {
+        ready::to_window(laid, lines.clone(), &inputs.caps, rows);
     }
+    changed
 }
 
 /// A layout that is still good: the caps it is for and what it is laid
@@ -110,7 +118,7 @@ enum Keeps {
 /// grown at its end, and whether a setting that every view is laid out by
 /// changed.
 #[derive(Default)]
-pub(super) struct RoundEnd {
+pub(crate) struct RoundEnd {
     pub reuse: bool,
     pub grown: bool,
     pub modes: bool,
@@ -125,7 +133,7 @@ struct Aside {
 /// The layouts the loop keeps: of the document of each view, by its
 /// sheet, and the panels' by theirs.
 #[derive(Default)]
-pub(super) struct Layouts {
+pub(crate) struct Layouts {
     kept: HashMap<Sheet, Kept>,
     panels: HashMap<Sheet, Aside>,
 }
@@ -188,13 +196,9 @@ impl Layouts {
         // The stretches of a large block near the view get their lines;
         // the others are only measured.
         laid.show(content, inputs, near(top, rows));
-        // The text sizing protocol cannot draw part of a line, so a line
-        // taller than the window is drawn at normal size.
-        for line in laid.lines_mut() {
-            if usize::from(crate::present::output::rows(line, &inputs.caps)) > rows {
-                line.to_normal_size();
-            }
-        }
+        // A line taller than the window is drawn at normal size.
+        let all = 0..laid.len();
+        ready::to_window(&mut laid, all, &inputs.caps, rows);
         laid
     }
 
@@ -237,7 +241,7 @@ impl Layouts {
 
     /// Forgets the layout of the document of `sheet`: images it waits for
     /// began to load, or its view was closed.
-    pub(super) fn drop_layout(&mut self, sheet: Sheet) {
+    pub(crate) fn drop_layout(&mut self, sheet: Sheet) {
         self.kept.remove(&sheet);
     }
 
@@ -306,6 +310,11 @@ impl Layouts {
     /// The panel `sheet` is, when it is laid out.
     pub(super) fn panel(&self, sheet: Sheet) -> Option<&Panel> {
         self.panels.get(&sheet).map(|aside| &aside.panel)
+    }
+
+    /// The panel the deck lists as open, when it is laid out.
+    pub(crate) fn open_panel(&self, state: &State) -> Option<&Panel> {
+        (state.deck.panel()).and_then(|open| self.panel(open.sheet))
     }
 }
 
@@ -399,7 +408,7 @@ impl Shows<'_> {
 
 /// The document sheets the loop keeps besides their layouts: what each
 /// shows and where its view was.
-pub(super) struct Views<'a> {
+pub(crate) struct Views<'a> {
     shows: HashMap<Sheet, Shows<'a>>,
     /// What the columns of the long tables of each document asked for over
     /// all their rows, when `r` or `:w` measured them: kept through an
@@ -415,7 +424,7 @@ impl<'a> Views<'a> {
     /// The views at the start: the base shows `content`, and keeps
     /// `tables`, what was measured of its long tables for the layout made
     /// before the pager.
-    pub(super) fn starting_with(content: Content<'a>, tables: Tables) -> Self {
+    pub(crate) fn starting_with(content: Content<'a>, tables: Tables) -> Self {
         Views {
             shows: HashMap::from([(Sheet::Base, Shows::Lent(content))]),
             tables: HashMap::from([(Sheet::Base, tables)]),
@@ -425,7 +434,7 @@ impl<'a> Views<'a> {
     }
 
     /// What the document of `sheet` shows.
-    pub(super) fn content(&self, sheet: Sheet) -> Content<'_> {
+    pub(crate) fn content(&self, sheet: Sheet) -> Content<'_> {
         self.shows[&sheet].content()
     }
 
@@ -452,7 +461,7 @@ impl<'a> Views<'a> {
     /// opens: it shows `document` now. Whether it is the document it showed
     /// grown at its end, and the same before it, byte for byte
     /// ([`compare::grown`]).
-    pub(super) fn read(&mut self, sheet: Sheet, document: Document) -> bool {
+    pub(crate) fn read(&mut self, sheet: Sheet, document: Document) -> bool {
         let grown = match self.shows.get(&sheet).map(Shows::content) {
             Some(Content::Document(old)) => compare::grown(old, &document),
             _ => false,
@@ -463,7 +472,7 @@ impl<'a> Views<'a> {
 
     /// Where the view of `sheet` was when its round ended, taken; `None`
     /// for a sheet that has not had a round.
-    pub(super) fn place_of(&mut self, sheet: Sheet) -> Option<View> {
+    pub(crate) fn place_of(&mut self, sheet: Sheet) -> Option<View> {
         self.places.remove(&sheet)
     }
 
@@ -474,7 +483,7 @@ impl<'a> Views<'a> {
 
     /// The commands that stop the animations of the view that was covered,
     /// once, as the next round sends them.
-    pub(super) fn take_stops(&mut self) -> Vec<Command> {
+    pub(crate) fn take_stops(&mut self) -> Vec<Command> {
         std::mem::take(&mut self.stops)
     }
 
@@ -500,9 +509,6 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
         loads: &'l mut Loads,
         terminal: &'a mut T,
     ) -> Self {
-        // The pager's cell layout shows every row of a long table, in
-        // stretches, as the layout made before it does.
-        inputs.tables.get_or_insert_with(Default::default);
         let base = session.base().id();
         let scrolls = inputs.caps.scroll;
         session.assert_fits(base, content);
@@ -522,20 +528,9 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
             session.reread(base).is_none() || files.is_some(),
             "a session with a file to read comes with a way to read it"
         );
-        let mut state = State::with(&pager);
-        animate::begin(&mut state, pager.animation, &inputs.caps);
-        let (theme, reported) = (inputs.theme.background, inputs.caps.background);
-        state.background = Backgrounds::new(theme, reported, pager.background_offset);
-        state.snap =
-            (inputs.reading.as_ref().or(reading.as_ref())).is_some_and(|reading| reading.snap);
-        state.zoom =
-            (inputs.reading.as_ref().or(reading.as_ref())).map_or(DEFAULT_ZOOM, |r| r.zoom);
-        state.document_mut().warn(warnings, terminal.now());
-        if session.reread(base).is_some() {
-            state.follow.mode = pager.follow;
-        } else if pager.follow != settings::Follow::Off {
-            state.told = Some(Told::new(NOTHING_TO_FOLLOW));
-        }
+        let reads = session.reread(base).is_some();
+        let setup = (reading.as_ref(), warnings, reads);
+        let state = ready::state_for(&pager, inputs, setup, terminal.now());
         let size = terminal.size();
         let mut encoder = Encoder::with(sending, &inputs.caps);
         encoder.set_budget(Some(image_memory));
@@ -587,18 +582,14 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
             self.tools.inputs.images.came(key, image);
         }
         let (sheet, view) = self.top();
-        // Whether the bar shows depends on the headings of the document,
-        // which the edition has: it is taken before the layout, which is as
-        // wide as the window leaves it.
         let content = self.views.content(sheet);
-        self.state.show(content, &self.session);
-        self.bar = (self.size).map_or(0, |size| self.state.bar_columns(size.columns));
-        let caps = &mut self.tools.inputs.caps;
-        fit(
+        let (size, width) = (self.size, self.width);
+        let caps = (&mut self.tools.inputs.caps, &mut self.window_cell);
+        self.bar = ready::window_fitted(
+            (&mut self.state, &self.session),
+            content,
+            (size, width),
             caps,
-            self.size,
-            (self.width, self.bar),
-            &mut self.window_cell,
         );
         self.plan(sheet, view);
         (sheet, view, self.tools.inputs.caps.clone())
@@ -606,12 +597,7 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
 
     /// The sheet of the document on top, and its view.
     pub(super) fn top(&self) -> (Sheet, ViewId) {
-        let sheet = self.state.deck.document_sheet();
-        match sheet {
-            Sheet::View(view) => (sheet, view),
-            Sheet::Base => (sheet, self.session.base().id()),
-            Sheet::Help => unreachable!("the sheet of a document is never the help"),
-        }
+        ready::top(&self.state, &self.session)
     }
 
     /// Plans the images the document on top shows, when the mode or the
@@ -650,31 +636,12 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
                 self.state.opened(*opening, result);
             }
             Some(Turn::Back(back)) => {
-                let ahead = self.ahead_of(back.left);
+                let ahead = ready::ahead_of(&self.session, back.left);
                 self.back_to_view(back.view);
                 self.state.went_back(ahead);
                 self.state.returned(back.place);
             }
         }
-    }
-
-    /// The files of the views that going back closes, with where each was
-    /// left, for going forward, the one that leaves first first. Taken
-    /// before the views are closed; a view with no path has nothing to
-    /// open again.
-    fn ahead_of(&self, left: Vec<Left>) -> Vec<Ahead> {
-        let path = |view| {
-            let sources = self.session.sources_of(view);
-            sources.first()?.path().map(Path::to_path_buf)
-        };
-        (left.into_iter())
-            .filter_map(|Left { view, place }| {
-                Some(Ahead {
-                    path: path(view)?,
-                    place,
-                })
-            })
-            .collect()
     }
 
     /// Opens the file at `path`, read as `input`, as a view of its own over
@@ -769,6 +736,57 @@ mod tests {
     fn help_lines(layouts: &Layouts) -> &[Line] {
         let panel = layouts.panel(Sheet::Help);
         &panel.expect("the help is laid out").lines
+    }
+
+    #[test]
+    fn going_on_says_which_lines_it_laid_and_none_when_there_is_nothing_to_do() {
+        let code: String = (0..2000).map(|n| format!("let x{n} = {n};\n")).collect();
+        let document = Document::new(vec![crate::typeset::model::Block::CodeBlock {
+            language: Some("rust".to_owned()),
+            code: code.into(),
+            whole_file: true,
+        }]);
+        let (content, inputs) = (Content::Document(&document), kitty(60));
+        let mut laid = driver::laid_measured(content, 0, &inputs);
+        let now = std::time::Instant::now;
+        let (top, rows) = (1000, 20);
+        let laid_now = went_on(&mut laid, false, (content, &inputs), (top, rows), &now);
+        let first = laid_now
+            .first()
+            .expect("the stretches near the view are laid out");
+        let last = laid_now.last().unwrap();
+        assert!(first.start <= top && top + rows <= last.end, "{laid_now:?}");
+        assert!(last.end <= laid.len(), "{laid_now:?}");
+        let again = went_on(&mut laid, false, (content, &inputs), (top, rows), &now);
+        assert!(again.is_empty(), "{again:?}");
+    }
+
+    #[test]
+    fn going_on_after_a_jump_says_each_stretch_it_changed_and_not_the_lines_between() {
+        let code: String = (0..20_000).map(|n| format!("let x{n} = {n};\n")).collect();
+        let document = Document::new(vec![crate::typeset::model::Block::CodeBlock {
+            language: Some("rust".to_owned()),
+            code: code.into(),
+            whole_file: true,
+        }]);
+        let (content, inputs) = (Content::Document(&document), kitty(60));
+        let mut laid = driver::laid_measured(content, 0, &inputs);
+        let now = std::time::Instant::now;
+        went_on(&mut laid, false, (content, &inputs), (5000, 20), &now);
+        // The jump lets go of the stretch at 5000, which is a change that
+        // is said, and lays out the last.
+        let jumped = went_on(&mut laid, false, (content, &inputs), (19_900, 20), &now);
+        let said: usize = jumped.iter().map(|lines| lines.len()).sum();
+        let (first, last) = (jumped.first().unwrap(), jumped.last().unwrap());
+        assert!(said * 4 < last.end - first.start, "{jumped:?}");
+        // Each range is one stretch; none is the lines between the two.
+        assert!(jumped.iter().all(|lines| lines.len() < 1000), "{jumped:?}");
+        assert!(
+            jumped
+                .iter()
+                .all(|lines| lines.end <= 6000 || 19_000 <= lines.start),
+            "{jumped:?}"
+        );
     }
 
     #[test]

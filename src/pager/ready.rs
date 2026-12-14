@@ -1,0 +1,457 @@
+//! Making a layout ready to show, and what the effects that end it do before
+//! the next one.
+//!
+//! What is done to the state, the lines and the view between the document
+//! being laid out and its first frame is here too.
+//!
+//! The functions here do no I/O, so that the loop and a test that has no
+//! terminal make a layout ready the same way: the loop calls them between
+//! its own reads of the terminal, the encoder and the loads.
+
+use std::ops::Range;
+use std::path::Path;
+use std::time::Instant;
+
+use super::idle::{Again, turn_after};
+use super::layouts::{self, Layouts, RoundEnd, Views};
+use super::{animate, fit};
+use crate::present::output;
+use crate::session::deck::Sheet;
+use crate::session::files::Files;
+use crate::session::follow::Left;
+use crate::session::frame::{Layout, Shown, Status};
+use crate::session::history::Ahead;
+use crate::session::look::Look;
+use crate::session::settings::{Follow, PagerSettings};
+use crate::session::sources::{Session, Source, SourceId, ViewId};
+use crate::session::state::{Backgrounds, NOTHING_TO_FOLLOW, State, Told};
+use crate::session::step::{Effect, Reply};
+use crate::session::view::View;
+use crate::term::WindowSize;
+use crate::typeset::caps::Capabilities;
+use crate::typeset::color::Rgb;
+use crate::typeset::diagnostic::Diagnostic;
+use crate::typeset::driver::Content;
+use crate::typeset::inputs::Inputs;
+use crate::typeset::laid::Laid;
+use crate::typeset::layout::layers::Marks;
+use crate::typeset::model::Document;
+use crate::typeset::reading::DEFAULT_ZOOM;
+use crate::typeset::reading::engine::Reading;
+use crate::typeset::reading::page::Wide;
+
+/// The state a run starts with, for `settings` and `inputs`: animation, the
+/// background and reading mode's snap and zoom as they are, `warnings` told
+/// at `now`, and following when `reads`, that is when the document has a
+/// file to read again. `reading` is the reading mode that `M` turns on, when
+/// `inputs` have none. The cell layout of the pager shows every row of a
+/// long table, in stretches, as the layout made before it does, so `inputs`
+/// get tables to keep what is measured of them.
+pub(crate) fn state_for(
+    settings: &PagerSettings,
+    inputs: &mut Inputs,
+    (reading, warnings, reads): (Option<&Reading>, Vec<Diagnostic>, bool),
+    now: Instant,
+) -> State {
+    inputs.tables.get_or_insert_with(Default::default);
+    let mut state = State::with(settings);
+    animate::begin(&mut state, settings.animation, &inputs.caps);
+    let (theme, reported) = (inputs.theme.background, inputs.caps.background);
+    state.background = Backgrounds::new(theme, reported, settings.background_offset);
+    let reading = inputs.reading.as_ref().or(reading);
+    state.snap = reading.is_some_and(|reading| reading.snap);
+    state.zoom = reading.map_or(DEFAULT_ZOOM, |reading| reading.zoom);
+    state.document_mut().warn(warnings, now);
+    if reads {
+        state.follow.mode = settings.follow;
+    } else if settings.follow != Follow::Off {
+        state.told = Some(Told::new(NOTHING_TO_FOLLOW));
+    }
+    state
+}
+
+/// The lines of `range` in `laid` that are taller than a window of `rows`
+/// rows, on a terminal with `caps`, drawn at normal size: the text sizing
+/// protocol cannot draw part of a line. A range that runs past the last
+/// line is cut there.
+pub(crate) fn to_window(laid: &mut Laid, range: Range<usize>, caps: &Capabilities, rows: usize) {
+    let lines = laid.lines_mut();
+    let end = range.end.min(lines.len());
+    let Some(lines) = lines.get_mut(range.start..end) else {
+        return;
+    };
+    for line in lines {
+        if usize::from(output::rows(line, caps)) > rows {
+            line.to_normal_size();
+        }
+    }
+}
+
+/// Whether the view comes to lines of `laid` that are only measured: those
+/// are laid out before the view is drawn.
+pub(crate) fn only_measured(view: &View, laid: &Laid) -> bool {
+    let (visible, measured) = (view.visible(), laid.measured());
+    let first = measured.partition_point(|lines| lines.end <= visible.start);
+    (measured.get(first)).is_some_and(|lines| lines.start < visible.end)
+}
+
+/// What a layout does when its view came to lines that are only measured,
+/// or, when `idle`, when no key waits and it has work left in the
+/// background: the lines are laid out or a piece of the work is done for the
+/// view whose top line is `top`, in a window of `rows` rows, and the state
+/// takes the lines that came. `now` is the clock, and `ticked` when the
+/// pager last took a turn. How the layout is shown again.
+pub(crate) fn inner_turn(
+    state: &mut State,
+    laid: &mut Laid,
+    idle: bool,
+    (content, inputs): (Content, &Inputs),
+    (top, rows): (usize, usize),
+    (now, ticked): (&dyn Fn() -> Instant, &mut Instant),
+) -> Again {
+    let changed = layouts::went_on(laid, idle, (content, inputs), (top, rows), now);
+    state.extended((laid.map(), laid.lines()));
+    turn_after(!changed.is_empty(), ticked, now())
+}
+
+/// The first half of making a layout of `content` ready: the state takes
+/// the edition of it, and the capabilities `caps` are fitted to a window of
+/// `size`, with the layout `width` columns wide when it is given, and the
+/// columns of the contents bar, which the edition's headings decide, left
+/// out. Gives the bar's columns. `window_cell` is the cells the window told
+/// before.
+pub(crate) fn window_fitted(
+    (state, session): (&mut State, &Session),
+    content: Content,
+    (size, width): (Option<WindowSize>, Option<u16>),
+    (caps, window_cell): (&mut Capabilities, &mut Option<(u16, u16)>),
+) -> u16 {
+    // Whether the bar shows depends on the headings of the document, which
+    // the edition has: it is taken before the layout, which is as wide as
+    // the window leaves it.
+    state.show(content, session);
+    let bar = size.map_or(0, |size| state.bar_columns(size.columns));
+    fit(caps, size, (width, bar), window_cell);
+    bar
+}
+
+/// The layout of the document of `sheet`, whose images' keys carry the
+/// numbers from `first`, for a window of `rows` rows with the view at
+/// `place`: the layouts are made ready, the long tables get what they were
+/// measured to ask for, and the layout is the one kept when it is still good
+/// and a new one otherwise. Gives what the document shows, and the layout.
+pub(crate) fn laid_in<'v>(
+    (layouts, views): (&mut Layouts, &'v mut Views<'_>),
+    state: &State,
+    (sheet, first): (Sheet, usize),
+    inputs: &mut Inputs,
+    (rows, place): (usize, &Option<View>),
+) -> (Content<'v>, Laid) {
+    layouts.ready(state.deck.sheets(), views, inputs);
+    let content = views.lend_tables(sheet, inputs);
+    let laid = layouts.laid(sheet, content, first, inputs, (rows, place));
+    (content, laid)
+}
+
+/// Reading mode's bands of `laid` scrolled and selected as `state` has them.
+pub(crate) fn bands_applied(state: &State, laid: &mut Laid) {
+    let (lines, map) = laid.parts_mut();
+    state.document().apply_bands(lines, map);
+}
+
+/// The state takes the edition of the new `laid` of `content`, and the
+/// bands of reading mode are scrolled and selected as they were.
+pub(crate) fn banded((state, session): (&mut State, &Session), content: Content, laid: &mut Laid) {
+    state.show(content, session);
+    bands_applied(state, laid);
+}
+
+/// Whether the terminal of `inputs` can tint the lines of a change.
+fn tintable(inputs: &Inputs) -> bool {
+    Rgb::new(&inputs.theme, &inputs.caps).is_some_and(|rgb| rgb.tinted(None, 0.0).is_some())
+        && inputs.caps.styling
+        && inputs.caps.truecolor()
+}
+
+/// What a frame of a layout borrows, besides its lines and its view: the
+/// look of a search's marks, the colours a fade mixes, the status line's
+/// names and what the lines show.
+pub(crate) struct Ready<'a> {
+    marks: Marks,
+    rgb: Option<Rgb>,
+    /// The cells of the text area.
+    columns: usize,
+    shown: Shown<'a>,
+    /// What a lone document is called.
+    name: &'a str,
+    /// The files shown, each named after itself.
+    sources: Vec<&'a Source>,
+    /// The names of the views on the deck.
+    path: Vec<&'a str>,
+}
+
+/// The second half of making the layout `laid` of `content`, which the
+/// session's `view` shows, ready: its lines are of their heights in a window
+/// of `rows` rows, and the view is the one at `place`, kept in its place,
+/// or a new one, at `now`. The topmost band on the screen is selected before
+/// the first frame, which then shows it so. Gives the view.
+pub(crate) fn viewed(
+    (state, session): (&mut State, &Session),
+    (view, content): (ViewId, Content),
+    laid: &mut Laid,
+    inputs: &Inputs,
+    (rows, place, now): (usize, Option<View>, Instant),
+) -> View {
+    let caps = &inputs.caps;
+    let heights = (laid.lines().iter())
+        .map(|line| usize::from(output::rows(line, caps)))
+        .collect();
+    let sized = (heights, (laid.lines(), laid.map()), rows);
+    let (_, sources) = layouts::named(session, view, content);
+    let files = Files::new(&sources, laid.map(), laid.len());
+    let covers = state.covers(&files);
+    let shown = state.view_for(place, sized, (tintable(inputs), now), covers);
+    if state
+        .document_mut()
+        .refresh_bands(laid.map(), shown.uncovered())
+    {
+        bands_applied(state, laid);
+    }
+    shown
+}
+
+impl<'a> Ready<'a> {
+    /// What a frame of the layout of `content`, which `view` shows, borrows:
+    /// made again whenever it is wanted, as it changes only with a new
+    /// layout.
+    pub(crate) fn new(
+        (state, session): (&State, &'a Session),
+        (view, content): (ViewId, Content<'a>),
+        inputs: &Inputs,
+    ) -> Self {
+        let caps = &inputs.caps;
+        let (name, sources) = layouts::named(session, view, content);
+        let links = caps.hyperlinks || inputs.reading.is_some();
+        Ready {
+            marks: Marks::new(&inputs.theme, caps),
+            rgb: Rgb::new(&inputs.theme, caps),
+            columns: usize::from(caps.width),
+            shown: Shown::new(content, links),
+            name,
+            sources,
+            path: layouts::path(session, state),
+        }
+    }
+
+    /// The status line of `laid` for `inputs`, with `loading` in place of the
+    /// name while images load, in a window of `columns` that has a row for it
+    /// when `bar`, with a contents bar of `contents` columns.
+    pub(crate) fn status<'s>(
+        &'s self,
+        loading: Option<String>,
+        laid: &'s Laid,
+        inputs: &Inputs,
+        window: (u16, bool, u16),
+    ) -> Status<'s> {
+        let files = Files::new(&self.sources, laid.map(), laid.len());
+        Status::new(
+            self.name,
+            loading,
+            (files, self.path.clone()),
+            inputs,
+            window,
+        )
+    }
+
+    /// The layout a frame is made of: `laid`, `view` and `status`, the
+    /// help's `panel` when the deck lists it.
+    pub(crate) fn layout<'s>(
+        &'s self,
+        laid: &'s Laid,
+        status: &'s Status<'s>,
+        view: &'s mut View,
+    ) -> Layout<'s> {
+        let looks = (&self.marks, self.rgb.as_ref(), self.columns);
+        Layout::new((laid.lines(), laid.map()), self.shown, looks, status, view)
+    }
+}
+
+/// The layout of the round that ended, `laid` for `caps`, is kept or let go
+/// as `end` says, and the view of it, `shown`, is kept to come back to.
+pub(crate) fn ended(
+    (layouts, views): (&mut Layouts, &mut Views),
+    sheet: Sheet,
+    (caps, laid, shown): (Capabilities, Laid, View),
+    (end, inputs): (RoundEnd, &Inputs),
+) {
+    layouts.end_round(sheet, (caps, laid), end, inputs);
+    views.left_at(sheet, shown);
+}
+
+/// Runs `change` on the reading mode in use and on the one set aside.
+fn in_both(pair: [&mut Option<Reading>; 2], change: impl FnMut(&mut Reading)) {
+    pair.into_iter().flatten().for_each(change);
+}
+
+/// Carries out `effect` when it changes the reading mode or the background,
+/// which every layout is laid out by, on `inputs` and on `other`, the
+/// reading mode that `M` turns to. Whether it did.
+pub(crate) fn set_mode(effect: &Effect, inputs: &mut Inputs, other: &mut Option<Reading>) -> bool {
+    match effect {
+        // Laid out again with wide blocks the other way, in reading mode as
+        // it is and as `M` would turn it on.
+        Effect::FlipWide => in_both([&mut inputs.reading, other], |reading| {
+            reading.wide = match reading.wide {
+                Wide::Wrap => Wide::Scroll,
+                Wide::Scroll => Wide::Wrap,
+            };
+        }),
+        // Laid out again with headings on rows or off, in both modes.
+        Effect::SetSnap(snap) => in_both([&mut inputs.reading, other], |r| r.snap = *snap),
+        Effect::SetZoom(zoom) => in_both([&mut inputs.reading, other], |r| r.zoom = *zoom),
+        Effect::SwapReading => std::mem::swap(&mut inputs.reading, other),
+        Effect::SetBackground(background) => inputs.theme.background = *background,
+        _ => return false,
+    }
+    true
+}
+
+/// What reading the document again came to when it was read, as the step
+/// takes it: the `warnings` about the `new` document, how it differs from
+/// `old`, the content that was shown, when that is a document, and its
+/// hashes, made once. `state` has the hashes of the old one.
+pub(crate) fn reply_for(
+    state: &State,
+    old: Content,
+    new: &Document,
+    warnings: Vec<Diagnostic>,
+) -> Reply {
+    let hashes = vec![new.hashes()];
+    let changes = match old {
+        Content::Document(old) => Some(state.document().compared(old, new, &hashes[0])),
+        Content::Files(_) => None,
+    };
+    Reply::read(warnings, changes, hashes)
+}
+
+/// The sheet of the document on top of the deck of `state`, and its view.
+pub(crate) fn top(state: &State, session: &Session) -> (Sheet, ViewId) {
+    let sheet = state.deck.document_sheet();
+    match sheet {
+        Sheet::View(view) => (sheet, view),
+        Sheet::Base => (sheet, session.base().id()),
+        Sheet::Help => unreachable!("the sheet of a document is never the help"),
+    }
+}
+
+/// The reread of the layout that closed came to `document`, if it read one,
+/// and the file looked as `look` says, if it was tried at all: the source
+/// takes the next version, or only the look. With `widths`, the long tables
+/// of the document, read again or not, are fitted to all their rows, as `r`
+/// asks. Whether the document only grew at its end and its layout can go on,
+/// which it does not after `r`.
+pub(crate) fn read_again(
+    (views, session): (&mut Views, &mut Session),
+    sheet: Sheet,
+    document: Option<Document>,
+    (reread, widths): (Option<(SourceId, Option<Look>)>, bool),
+    inputs: &Inputs,
+) -> bool {
+    let mut grown = false;
+    if let Some((source, look)) = reread {
+        match document {
+            Some(document) => {
+                grown = views.read(sheet, document) && !widths;
+                session.reload(source, look);
+            }
+            None => session.looked(source, look),
+        }
+    }
+    if widths {
+        views.fit(sheet, inputs);
+    }
+    grown
+}
+
+/// The files of the views that going back closes, with where each was
+/// left, for going forward, the one that leaves first first. Taken before
+/// the views are closed; a view with no path has nothing to open again.
+pub(crate) fn ahead_of(session: &Session, left: Vec<Left>) -> Vec<Ahead> {
+    let path = |view| {
+        let sources = session.sources_of(view);
+        sources.first()?.path().map(Path::to_path_buf)
+    };
+    (left.into_iter())
+        .filter_map(|Left { view, place }| {
+            Some(Ahead {
+                path: path(view)?,
+                place,
+            })
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::typeset::driver;
+    use crate::typeset::parse::parse;
+
+    /// The rows each line of `laid` takes on a terminal with `caps`.
+    fn heights(laid: &Laid, caps: &Capabilities) -> Vec<u8> {
+        laid.lines()
+            .iter()
+            .map(|line| output::rows(line, caps))
+            .collect()
+    }
+
+    #[test]
+    fn lines_in_the_range_taller_than_the_window_are_drawn_at_normal_size_and_others_stay() {
+        let caps = Capabilities {
+            cell_pixels: Some((10, 20)),
+            ..Capabilities::kitty(60)
+        };
+        let document = parse("# One\n\n# Two\n\n# Three\n");
+        let mut laid = driver::laid(Content::Document(&document), &Inputs::new(caps.clone()));
+        let before = heights(&laid, &caps);
+        let tall: Vec<usize> = (0..before.len()).filter(|at| before[*at] > 1).collect();
+        assert!(tall.len() >= 3, "three large headings: {before:?}");
+        let middle = tall[1];
+        // Only the second heading is in the range, in a window of one row.
+        to_window(&mut laid, middle..middle + 1, &caps, 1);
+        let after = heights(&laid, &caps);
+        assert_eq!(after[middle], 1, "{after:?}");
+        for at in tall.iter().filter(|at| **at != middle) {
+            assert_eq!(after[*at], before[*at], "line {at} is outside the range");
+        }
+        // A window that holds the line leaves it as it is.
+        let mut laid = driver::laid(Content::Document(&document), &Inputs::new(caps.clone()));
+        to_window(&mut laid, 0..before.len(), &caps, 4);
+        assert_eq!(heights(&laid, &caps), before);
+        // A range past the end changes nothing and does not panic.
+        to_window(&mut laid, before.len()..before.len() + 5, &caps, 1);
+        assert_eq!(heights(&laid, &caps), before);
+    }
+
+    #[test]
+    fn a_range_that_runs_past_the_end_changes_the_lines_inside_it() {
+        let caps = Capabilities {
+            cell_pixels: Some((10, 20)),
+            ..Capabilities::kitty(60)
+        };
+        let document = parse("# One\n\n# Two\n\n# Three\n");
+        let mut laid = driver::laid(Content::Document(&document), &Inputs::new(caps.clone()));
+        let before = heights(&laid, &caps);
+        let tall: Vec<usize> = (0..before.len()).filter(|at| before[*at] > 1).collect();
+        let (first, last) = (tall[0], *tall.last().unwrap());
+        assert!(first < last, "two large headings: {before:?}");
+        // From the last heading to well past the end, in a window of one row.
+        to_window(&mut laid, last..before.len() + 50, &caps, 1);
+        let after = heights(&laid, &caps);
+        assert_eq!(
+            after[last], 1,
+            "the last heading is in the range: {after:?}"
+        );
+        assert_eq!(after[first], before[first], "the first is not: {after:?}");
+    }
+}

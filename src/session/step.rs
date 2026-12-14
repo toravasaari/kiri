@@ -307,6 +307,42 @@ impl Effect {
                 | Self::Turn(_)
         )
     }
+
+    /// The kind of the effect, for the lists that tests compare and for
+    /// panics: `Relayout` and `Turn` are one kind each.
+    #[cfg(test)]
+    pub(crate) fn kind(&self) -> &'static str {
+        match self {
+            Effect::Read => "read",
+            Effect::PollWatches => "poll watches",
+            Effect::CheckSettings => "check settings",
+            Effect::PollLoads => "poll loads",
+            Effect::PollWindow => "poll window",
+            Effect::Draw(..) => "draw",
+            Effect::Check => "check",
+            Effect::CheckView(_) => "check view",
+            Effect::Answered(..) => "answered",
+            Effect::Resend(_) => "resend",
+            Effect::Nudge => "nudge",
+            Effect::Lose => "lose",
+            Effect::LoseAway => "lose away",
+            Effect::Copy(_) => "copy",
+            Effect::Animate(_) => "animate",
+            Effect::Quit => "quit",
+            Effect::SetCells(_) => "set cells",
+            Effect::AskCells => "ask cells",
+            Effect::AskPlace => "ask place",
+            Effect::SwapReading => "swap reading",
+            Effect::FlipWide => "flip wide",
+            Effect::SetSnap(_) => "set snap",
+            Effect::SetZoom(_) => "set zoom",
+            Effect::SetBackground(_) => "set background",
+            Effect::Reload => "reload",
+            Effect::Widths => "widths",
+            Effect::Relayout { .. } => "relayout",
+            Effect::Turn(_) => "turn",
+        }
+    }
 }
 
 /// Takes `msg` in `pager`, and says what is to be done.
@@ -864,5 +900,7 @@ fn report(pager: &mut Pager, key: Key, effects: &mut Vec<Effect>) -> bool {
     true
 }
 
+#[cfg(test)]
+pub(crate) mod harness;
 #[cfg(test)]
 mod tests;

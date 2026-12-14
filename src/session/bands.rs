@@ -78,6 +78,21 @@ impl Bands {
         self.held = Some(Held::new(edition, scrolled));
     }
 
+    /// For tests: the offsets that are not zero, and whether a band is
+    /// selected, whatever version they are of.
+    #[cfg(test)]
+    pub(crate) fn scrolled_and_selected(&self) -> (Vec<u32>, bool) {
+        let Some(held) = &self.held else {
+            return (Vec::new(), false);
+        };
+        let scrolled = held.value();
+        let offsets = (scrolled.offsets.iter())
+            .map(|(_, offset)| *offset)
+            .filter(|offset| *offset > 0)
+            .collect();
+        (offsets, scrolled.selected.is_some())
+    }
+
     /// Moves the bands to the version `edition` is of, by `moves`.
     pub(crate) fn align(&mut self, moves: &Moves, edition: &Edition) {
         self.held = self.held.take().and_then(|held| held.align(moves, edition));

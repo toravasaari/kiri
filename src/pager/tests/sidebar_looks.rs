@@ -2,7 +2,9 @@
 //! snapshots, for the default theme with and without the focus, a theme
 //! with keys of its own and a terminal without colours.
 
+use super::sidebar::Screens;
 use super::*;
+use crate::session::step::harness::Harness;
 use crate::typeset::caps::Capabilities;
 use crate::typeset::style::Style;
 use crate::typeset::theme::Theme;
@@ -19,20 +21,14 @@ fn colored() -> Capabilities {
     caps
 }
 
-/// The screens of a run of `SOURCE` in a window of 120 columns in `caps`,
-/// with `theme`, and the terminal giving `keys`.
-fn ran_in(caps: Capabilities, theme: Theme, keys: &[&[u8]]) -> Fake {
-    let document = crate::typeset::parse::parse(SOURCE);
-    let mut terminal = Fake::new(120, 12, keys);
-    let mut inputs = Inputs::new(caps);
-    inputs.theme = theme;
-    run_document(
-        &document,
-        &mut inputs,
-        Options::new(SearchCase::Smart),
-        &mut terminal,
-    );
-    terminal
+/// The screens of a run of `SOURCE` on the harness in a window of 120
+/// columns in `caps`, with `theme`, and the reads `keys`.
+fn ran_in(caps: Capabilities, theme: Theme, keys: &[&[u8]]) -> Screens {
+    let mut harness = Harness::new(SOURCE, (120, 12)).caps(caps).theme(theme);
+    for keys in keys {
+        harness.keys(keys);
+    }
+    Screens(harness.seen().to_vec())
 }
 
 /// A colour as `#rrggbb`, or the palette's number.

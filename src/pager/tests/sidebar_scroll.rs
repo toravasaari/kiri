@@ -4,10 +4,12 @@
 //! headings, `H00` to `H29`.
 
 use super::sidebar::{
-    bar_of, click, document_of, edges, first_entry, long_paragraph, many, ran, wheel_down, wheel_up,
+    Screens, bar_of, click, document_of, edges, first_entry, long_paragraph, many, ran_on_harness,
+    wheel_down, wheel_up,
 };
 use super::*;
 use crate::session::sidebar::Visibility;
+use crate::session::step::harness::Harness;
 
 /// The row of the bar, from 1, with the entry the reader is in, if the bar
 /// shows it.
@@ -15,25 +17,23 @@ fn mark_row(seen: &Seen) -> Option<usize> {
     edges(seen).first().copied()
 }
 
-/// The screens of a run of `source` that starts at 120 × 12 and is resized
-/// to each of `sizes` after the reads, `keys` being read.
-fn ran_resized(source: &str, sizes: &[(u16, u16)], keys: &[&[u8]]) -> Fake {
-    let document = crate::typeset::parse::parse(source);
-    let mut terminal = Fake::new(120, 12, keys);
-    terminal.sizes = sizes
-        .iter()
-        .map(|&(columns, rows)| window(columns, rows))
-        .collect();
-    let mut inputs = Inputs::new(screen_caps(120));
-    let options = Options {
-        pager: PagerSettings {
-            sidebar: Visibility::Auto,
-            ..PagerSettings::new(SearchCase::Smart)
-        },
-        ..Options::new(SearchCase::Smart)
+/// The screens of a run of `source` on the harness that starts at 120 × 12
+/// and is resized to each of `sizes` before the reads, `keys` being read.
+fn ran_resized(source: &str, sizes: &[(u16, u16)], keys: &[&[u8]]) -> Screens {
+    let settings = PagerSettings {
+        sidebar: Visibility::Auto,
+        ..PagerSettings::new(SearchCase::Smart)
     };
-    run_document(&document, &mut inputs, options, &mut terminal);
-    terminal
+    let mut harness = Harness::new(source, (120, 12))
+        .caps(screen_caps(120))
+        .settings(settings);
+    for (n, keys) in keys.iter().enumerate() {
+        if let Some(&(columns, rows)) = sizes.get(n) {
+            harness.resize(columns, rows);
+        }
+        harness.keys(keys);
+    }
+    Screens(harness.seen().to_vec())
 }
 
 #[test]
@@ -42,7 +42,7 @@ fn a_scroll_of_the_document_moves_the_bar_only_when_the_mark_would_leave_it() {
         let source = many(30);
         let mut keys: Vec<&[u8]> = vec![&b"j"[..]; 70];
         keys.push(b"q");
-        let run = ran(&source, 120, Visibility::Auto, &keys);
+        let run = ran_on_harness(&source, 120, Visibility::Auto, &keys);
         let mut started = false;
         for seen in run.seen() {
             let row = mark_row(seen).unwrap_or_else(|| panic!("a mark in\n{}", bar_of(seen)));
@@ -67,7 +67,7 @@ fn going_back_up_the_document_leaves_the_bar_until_the_mark_reaches_its_first_ro
         let mut keys: Vec<&[u8]> = vec![&b"j"[..]; 70];
         keys.extend(vec![&b"k"[..]; 70]);
         keys.push(b"q");
-        let run = ran(&source, 120, Visibility::Auto, &keys);
+        let run = ran_on_harness(&source, 120, Visibility::Auto, &keys);
         let screens = &run.seen()[70..];
         let down = first_entry(&screens[0]);
         assert!(down > 0);
@@ -94,12 +94,12 @@ fn a_click_on_a_heading_in_view_leaves_the_bar_where_it_is() {
         let source = many(30);
         // At the top: the click on row 8 (H07) does not centre H07.
         let at = click(5, 8);
-        let run = ran(&source, 120, Visibility::Auto, &[&at, b"q"]);
+        let run = ran_on_harness(&source, 120, Visibility::Auto, &[&at, b"q"]);
         let seen = &run.seen()[1];
         assert_eq!(first_entry(seen), 0, "{}", bar_of(seen));
         assert_eq!(mark_row(seen), Some(8), "{}", bar_of(seen));
         // At the end, with the last 11 listed: the click on row 5 (H23).
-        let run = ran(&source, 120, Visibility::Auto, &[b"G", &click(5, 5), b"q"]);
+        let run = ran_on_harness(&source, 120, Visibility::Auto, &[b"G", &click(5, 5), b"q"]);
         let seen = run.seen().last().unwrap();
         assert_eq!(first_entry(seen), 19, "{}", bar_of(seen));
         assert_eq!(mark_row(seen), Some(5), "{}", bar_of(seen));
@@ -117,7 +117,7 @@ fn enter_on_a_heading_in_view_leaves_the_bar_where_it_is() {
         let mut keys: Vec<&[u8]> = vec![b"t"];
         keys.extend(vec![&b"j"[..]; 9]);
         keys.extend([&wheel[..], b"\r", b"q"]);
-        let run = ran(&source, 120, Visibility::Auto, &keys);
+        let run = ran_on_harness(&source, 120, Visibility::Auto, &keys);
         let seen = run.seen().last().unwrap();
         assert_eq!(first_entry(seen), 7, "{}", bar_of(seen));
         assert_eq!(mark_row(seen), Some(3), "{}", bar_of(seen));
@@ -131,7 +131,7 @@ fn a_jump_to_a_heading_below_the_bar_brings_it_to_the_last_row_and_one_above_to_
         // Backspace after a click returns to the place before it, which has
         // the bar's heading above or below the rows it shows.
         let at = click(5, 11);
-        let run = ran(&source, 120, Visibility::Auto, &[&at, b"G", b"\x7f", b"q"]);
+        let run = ran_on_harness(&source, 120, Visibility::Auto, &[&at, b"G", b"\x7f", b"q"]);
         let screens = run.seen();
         // The click on H10 leaves the bar at the top; `G` brings H29 to the
         // last row, the list at 19; Backspace goes back to before the click,
@@ -156,7 +156,7 @@ fn a_jump_to_a_heading_below_the_bar_brings_it_to_the_last_row_by_the_least() {
         // `G` takes H29 to the last row, the list moving the least.
         let mut keys: Vec<&[u8]> = vec![&b"j"[..]; 8];
         keys.extend([&b"G"[..], b"q"]);
-        let run = ran(&source, 120, Visibility::Auto, &keys);
+        let run = ran_on_harness(&source, 120, Visibility::Auto, &keys);
         let last = run.seen().last().unwrap();
         assert_eq!(
             (first_entry(last), mark_row(last)),
@@ -176,7 +176,7 @@ fn the_wheel_leaves_the_mark_out_of_view_and_the_next_scroll_of_the_document_bri
         let mut keys: Vec<&[u8]> = vec![&b"j"[..]; 40];
         keys.extend(vec![&wheel[..]; 6]);
         keys.extend([&b"j"[..], b"q"]);
-        let run = ran(&source, 120, Visibility::Auto, &keys);
+        let run = ran_on_harness(&source, 120, Visibility::Auto, &keys);
         let screens = run.seen();
         let n = screens.len();
         // Six notches down: 18 rows from the top; the mark is above the rows
@@ -199,7 +199,7 @@ fn a_resize_that_changes_the_rows_keeps_the_first_row_and_the_mark_in_view() {
         let mut keys: Vec<&[u8]> = vec![&b"j"[..]; 70];
         keys.push(b"q");
         // Before the resize: the mark on the last of the bar's 11 rows.
-        let before = ran(&source, 120, Visibility::Auto, &keys);
+        let before = ran_on_harness(&source, 120, Visibility::Auto, &keys);
         let seen = before.seen().last().unwrap();
         let (first, row) = (first_entry(seen), mark_row(seen).unwrap());
         assert_eq!(row, 11);
@@ -234,7 +234,7 @@ fn a_jump_that_leaves_the_view_where_it_is_brings_the_mark_back_into_the_bar() {
         let mut keys: Vec<&[u8]> = vec![b"G"];
         keys.extend(vec![&up[..]; 4]);
         keys.extend([&b"\t"[..], b"\r", b"q"]);
-        let run = ran(&source, 120, Visibility::Auto, &keys);
+        let run = ran_on_harness(&source, 120, Visibility::Auto, &keys);
         let screens = run.seen();
         // Before the jump the wheel left the mark out of view, at H07.
         let free = &screens[screens.len() - 3];

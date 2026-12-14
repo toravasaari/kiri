@@ -4,26 +4,55 @@
 
 use super::*;
 use crate::session::sidebar::Visibility;
+use crate::session::step::harness::Harness;
 
 pub(super) const SOURCE: &str =
     "# Alpha\n\nfirst paragraph\n\n## Beta\n\nsecond paragraph\n\n## Gamma\n\nthird\n";
 
-/// The screens of a run of `source` in a window of `columns` × 12 with the
-/// bar `visibility` asks for, the terminal giving `keys`, and `sizes` for
-/// the reads after the first.
-pub(super) fn ran(source: &str, columns: u16, visibility: Visibility, keys: &[&[u8]]) -> Fake {
-    let document = crate::typeset::parse::parse(source);
-    let mut terminal = Fake::new(columns, 12, keys);
-    let mut inputs = Inputs::new(screen_caps(columns));
-    let options = Options {
-        pager: PagerSettings {
-            sidebar: visibility,
-            ..PagerSettings::new(SearchCase::Smart)
-        },
-        ..Options::new(SearchCase::Smart)
+/// The frames of a run on the harness, as a list of screens.
+pub(super) struct Screens(pub(super) Vec<Seen>);
+
+impl Screens {
+    pub(super) fn seen(&self) -> &[Seen] {
+        &self.0
+    }
+}
+
+/// The screens of a run of `source` on the harness in a window of `columns`
+/// × 12, with the settings `pager`, the reads `keys`, and before read `n` the
+/// window `sizes[n]` when there is one, as the loop's `Fake` gives its sizes.
+pub(super) fn run_on_harness(
+    source: &str,
+    columns: u16,
+    pager: PagerSettings,
+    keys: &[&[u8]],
+    sizes: &[u16],
+) -> Screens {
+    let mut harness = Harness::new(source, (columns, 12))
+        .caps(screen_caps(columns))
+        .settings(pager);
+    for (n, keys) in keys.iter().enumerate() {
+        if let Some(&size) = sizes.get(n) {
+            harness.resize(size, 12);
+        }
+        harness.keys(keys);
+    }
+    Screens(harness.seen().to_vec())
+}
+
+/// The screens of a run of `source` in a window of `columns` × 12, with the
+/// bar `visibility` asks for and the reads `keys`.
+pub(super) fn ran_on_harness(
+    source: &str,
+    columns: u16,
+    visibility: Visibility,
+    keys: &[&[u8]],
+) -> Screens {
+    let pager = PagerSettings {
+        sidebar: visibility,
+        ..PagerSettings::new(SearchCase::Smart)
     };
-    run_document(&document, &mut inputs, options, &mut terminal);
-    terminal
+    run_on_harness(source, columns, pager, keys, &[])
 }
 
 /// The column, counted from 0, where `needle` starts in the first row of
@@ -53,7 +82,7 @@ pub(super) fn first_entry(seen: &Seen) -> usize {
 #[test]
 fn a_window_of_120_columns_shows_the_bar_beside_the_document() {
     on_both(|| {
-        let terminal = ran(SOURCE, 120, Visibility::Auto, &[b"q"]);
+        let terminal = ran_on_harness(SOURCE, 120, Visibility::Auto, &[b"q"]);
         let seen = &terminal.seen()[0];
         // The bar: Alpha has children, so it has a fold glyph; the entries
         // are at the left, in the first 30 columns.
@@ -69,7 +98,7 @@ fn a_window_of_120_columns_shows_the_bar_beside_the_document() {
 #[test]
 fn a_window_of_100_columns_shows_no_bar() {
     on_both(|| {
-        let terminal = ran(SOURCE, 100, Visibility::Auto, &[b"q"]);
+        let terminal = ran_on_harness(SOURCE, 100, Visibility::Auto, &[b"q"]);
         let seen = &terminal.seen()[0];
         assert_eq!(column_of(seen, "▾"), None, "{}", seen.text());
         assert!(column_of(seen, "first paragraph").is_some_and(|c| c < 10));
@@ -79,7 +108,7 @@ fn a_window_of_100_columns_shows_no_bar() {
 #[test]
 fn a_closed_bar_is_not_shown_in_a_wide_window() {
     on_both(|| {
-        let terminal = ran(SOURCE, 140, Visibility::Closed, &[b"q"]);
+        let terminal = ran_on_harness(SOURCE, 140, Visibility::Closed, &[b"q"]);
         let seen = &terminal.seen()[0];
         assert_eq!(column_of(seen, "▾"), None, "{}", seen.text());
         assert!(column_of(seen, "first paragraph").is_some_and(|c| c < 10));
@@ -89,7 +118,7 @@ fn a_closed_bar_is_not_shown_in_a_wide_window() {
 #[test]
 fn a_document_without_headings_has_no_bar_in_a_wide_window() {
     on_both(|| {
-        let terminal = ran("just text\n\nmore text\n", 140, Visibility::Auto, &[b"q"]);
+        let terminal = ran_on_harness("just text\n\nmore text\n", 140, Visibility::Auto, &[b"q"]);
         let seen = &terminal.seen()[0];
         assert!(column_of(seen, "just text").is_some_and(|c| c < 10));
     });
@@ -109,7 +138,7 @@ fn the_layout_is_the_window_less_the_bar_open_and_the_window_when_closed_or_narr
         // of 120 leaves beside the bar do not.
         let source = format!("# Top\n\n## Sub\n\n{}\n", long_paragraph(19));
         let rows_of_paragraph = |columns: u16, visibility: Visibility| {
-            let terminal = ran(&source, columns, visibility, &[b"q"]);
+            let terminal = ran_on_harness(&source, columns, visibility, &[b"q"]);
             let seen = &terminal.seen()[0];
             (seen.rows.iter())
                 .filter(|row| row.find("w0").is_some())
@@ -133,20 +162,17 @@ fn the_place_is_kept_when_a_resize_opens_the_bar() {
         let source: String = std::iter::once("# Top\n\n## Sub\n\n".to_owned())
             .chain((1..=40).map(|n| format!("Paragraph {n}.\n\n")))
             .collect();
-        let document = crate::typeset::parse::parse(&source);
         // Down 10 lines at 100 columns, then a window of 120, which opens
         // the bar and narrows the layout.
         let keys: &[&[u8]] = &[b"", b"jjjjjjjjjj", b"", b""];
-        let mut terminal = Fake::new(100, 12, keys);
-        terminal.sizes = [window(100, 12), window(100, 12), window(120, 12)].into();
-        let mut inputs = Inputs::new(screen_caps(100));
-        run_document(
-            &document,
-            &mut inputs,
-            Options::new(SearchCase::Smart),
-            &mut terminal,
+        let screens = run_on_harness(
+            &source,
+            100,
+            PagerSettings::new(SearchCase::Smart),
+            keys,
+            &[100, 100, 120],
         );
-        let screens = terminal.seen();
+        let screens = screens.seen();
         let opened = (screens
             .iter()
             .position(|seen| column_of(seen, "▾").is_some()))
@@ -174,7 +200,7 @@ fn the_pager_shows_the_bar_beside_a_short_document() {
     // Headings of three levels, none folded, the view at the top: the
     // first heading is the one the reader is in.
     let source = "# Notes\n\nIntro text.\n\n## Setup\n\nSetup text.\n\n### Details\n\nMore.\n\n## Usage\n\nUsage text.\n";
-    let terminal = ran(source, 120, Visibility::Auto, &[b"q"]);
+    let terminal = ran_on_harness(source, 120, Visibility::Auto, &[b"q"]);
     insta::assert_snapshot!(terminal.seen()[0].text());
 }
 
@@ -187,7 +213,7 @@ fn the_mark_of_the_bar_follows_the_view() {
                 format!("# S{n}\n\n{text}")
             })
             .collect();
-        let terminal = ran(&source, 120, Visibility::Auto, &[b"G", b"q"]);
+        let terminal = ran_on_harness(&source, 120, Visibility::Auto, &[b"G", b"q"]);
         let screens = terminal.seen();
         let (first, last) = (&screens[0], screens.last().unwrap());
         // Entry `n` is on row `n` of the bar, and the one the reader is in
@@ -226,7 +252,7 @@ pub(super) fn click(column: usize, row: usize) -> Vec<u8> {
 fn a_click_on_a_link_beside_the_bar_follows_it_and_a_click_on_the_bar_does_nothing() {
     on_both(|| {
         let source = linked();
-        let first = ran(&source, 120, Visibility::Auto, &[b"q"]);
+        let first = ran_on_harness(&source, 120, Visibility::Auto, &[b"q"]);
         let seen = &first.seen()[0];
         let row = (seen.rows.iter())
             .position(|row| row.find("go to gamma").is_some())
@@ -235,13 +261,13 @@ fn a_click_on_a_link_beside_the_bar_follows_it_and_a_click_on_the_bar_does_nothi
         assert!(column >= 30, "the link is beside the bar: {column}");
         // On the link, in the document's own area: it jumps to `Gamma`.
         let on_link = click(column + 3, row + 1);
-        let jumped = ran(&source, 120, Visibility::Auto, &[&on_link, b"q"]);
+        let jumped = ran_on_harness(&source, 120, Visibility::Auto, &[&on_link, b"q"]);
         let last = jumped.seen().last().unwrap();
         assert!(last.text().contains("The end."), "{}", last.text());
         assert!(!last.text().contains("go to gamma"), "{}", last.text());
         // On the bar, on the same row: nothing happens.
         let on_bar = click(5, row + 1);
-        let still = ran(&source, 120, Visibility::Auto, &[&on_bar, b"q"]);
+        let still = ran_on_harness(&source, 120, Visibility::Auto, &[&on_bar, b"q"]);
         let last = still.seen().last().unwrap();
         assert!(last.text().contains("go to gamma"), "{}", last.text());
         assert!(!last.text().contains("The end."), "{}", last.text());
@@ -249,36 +275,32 @@ fn a_click_on_a_link_beside_the_bar_follows_it_and_a_click_on_the_bar_does_nothi
 }
 
 /// The screens of a run of `source` that starts at `columns` and is
-/// resized to each of `sizes` after the reads, with `visibility` and `keys`.
-fn ran_resized(source: &str, columns: u16, sizes: &[u16], keys: &[&[u8]]) -> Fake {
-    let document = crate::typeset::parse::parse(source);
-    let mut terminal = Fake::new(columns, 12, keys);
-    terminal.sizes = sizes.iter().map(|&columns| window(columns, 12)).collect();
-    let mut inputs = Inputs::new(screen_caps(columns));
-    run_document(
-        &document,
-        &mut inputs,
-        Options::new(SearchCase::Smart),
-        &mut terminal,
-    );
-    terminal
+/// resized to each of `sizes` before the reads, with `keys`.
+fn ran_resized(source: &str, columns: u16, sizes: &[u16], keys: &[&[u8]]) -> Screens {
+    run_on_harness(
+        source,
+        columns,
+        PagerSettings::new(SearchCase::Smart),
+        keys,
+        sizes,
+    )
 }
 
 /// Whether the last screen of `terminal` shows the bar.
-fn bar_shown(terminal: &Fake) -> bool {
+fn bar_shown(terminal: &Screens) -> bool {
     column_of(terminal.seen().last().unwrap(), "▾").is_some()
 }
 
 #[test]
 fn capital_t_closes_the_bar_of_a_wide_window_and_opens_it_again() {
     on_both(|| {
-        let closed = ran(SOURCE, 120, Visibility::Auto, &[b"T", b"q"]);
+        let closed = ran_on_harness(SOURCE, 120, Visibility::Auto, &[b"T", b"q"]);
         assert!(
             !bar_shown(&closed),
             "{}",
             closed.seen().last().unwrap().text()
         );
-        let again = ran(SOURCE, 120, Visibility::Auto, &[b"T", b"T", b"q"]);
+        let again = ran_on_harness(SOURCE, 120, Visibility::Auto, &[b"T", b"T", b"q"]);
         assert!(bar_shown(&again));
     });
 }
@@ -287,7 +309,7 @@ fn capital_t_closes_the_bar_of_a_wide_window_and_opens_it_again() {
 fn capital_t_and_small_t_open_the_bar_of_a_narrow_window() {
     on_both(|| {
         for key in [b"T", b"t"] {
-            let terminal = ran(SOURCE, 100, Visibility::Auto, &[key, b"q"]);
+            let terminal = ran_on_harness(SOURCE, 100, Visibility::Auto, &[key, b"q"]);
             let seen = terminal.seen().last().unwrap();
             assert!(bar_shown(&terminal), "{key:?}: {}", seen.text());
             // The document is right of the bar.
@@ -301,11 +323,11 @@ fn capital_t_and_small_t_open_the_bar_of_a_narrow_window() {
 fn a_bar_opened_by_hand_needs_40_columns_for_the_document_and_otherwise_the_status_line_says_why() {
     on_both(|| {
         // 59 columns: a bar of 19 leaves 40.
-        let fits = ran(SOURCE, 59, Visibility::Auto, &[b"T", b"q"]);
+        let fits = ran_on_harness(SOURCE, 59, Visibility::Auto, &[b"T", b"q"]);
         assert!(bar_shown(&fits), "{}", fits.seen().last().unwrap().text());
         // 58 columns: it would leave 39.
         for key in [b"T", b"t"] {
-            let terminal = ran(SOURCE, 58, Visibility::Auto, &[key, b"q"]);
+            let terminal = ran_on_harness(SOURCE, 58, Visibility::Auto, &[key, b"q"]);
             let seen = terminal.seen().last().unwrap();
             assert!(!bar_shown(&terminal), "{}", seen.text());
             assert!(
@@ -369,8 +391,8 @@ pub(super) fn document_of(seen: &Seen) -> String {
 fn with_the_focus_in_the_bar_the_keys_of_the_bar_do_not_scroll_the_document() {
     on_both(|| {
         let source = linked();
-        let top = ran(&source, 120, Visibility::Auto, &[b"q"]);
-        let keyed = ran(&source, 120, Visibility::Auto, &[b"t", b"jjk", b"q"]);
+        let top = ran_on_harness(&source, 120, Visibility::Auto, &[b"q"]);
+        let keyed = ran_on_harness(&source, 120, Visibility::Auto, &[b"t", b"jjk", b"q"]);
         let screens = keyed.seen();
         assert_eq!(
             document_of(screens.last().unwrap()),
@@ -379,7 +401,7 @@ fn with_the_focus_in_the_bar_the_keys_of_the_bar_do_not_scroll_the_document() {
             screens.last().unwrap().text()
         );
         // With the focus in the document the same keys scroll it.
-        let scrolled = ran(&source, 120, Visibility::Auto, &[b"jjk", b"q"]);
+        let scrolled = ran_on_harness(&source, 120, Visibility::Auto, &[b"jjk", b"q"]);
         assert_ne!(
             document_of(scrolled.seen().last().unwrap()),
             document_of(&top.seen()[0])
@@ -391,9 +413,9 @@ fn with_the_focus_in_the_bar_the_keys_of_the_bar_do_not_scroll_the_document() {
 fn after_zero_the_keys_are_the_documents_again_and_the_bar_stays() {
     on_both(|| {
         let source = linked();
-        let top = ran(&source, 120, Visibility::Auto, &[b"q"]);
+        let top = ran_on_harness(&source, 120, Visibility::Auto, &[b"q"]);
         for back in [&b"0"[..], b"\x1b"] {
-            let keyed = ran(
+            let keyed = ran_on_harness(
                 &source,
                 120,
                 Visibility::Auto,
@@ -413,15 +435,15 @@ fn after_zero_the_keys_are_the_documents_again_and_the_bar_stays() {
 #[test]
 fn left_folds_the_entry_in_the_bar_and_right_opens_it_again() {
     on_both(|| {
-        let folded = ran(SOURCE, 120, Visibility::Auto, &[b"t", b"h", b"q"]);
+        let folded = ran_on_harness(SOURCE, 120, Visibility::Auto, &[b"t", b"h", b"q"]);
         let bar = bar_of(folded.seen().last().unwrap());
         assert!(bar.contains('▸'), "{bar}");
         assert!(!bar.contains("Beta"), "{bar}");
-        let opened = ran(SOURCE, 120, Visibility::Auto, &[b"t", b"h", b"l", b"q"]);
+        let opened = ran_on_harness(SOURCE, 120, Visibility::Auto, &[b"t", b"h", b"l", b"q"]);
         let bar = bar_of(opened.seen().last().unwrap());
         assert!(bar.contains('▾') && bar.contains("Beta"), "{bar}");
         // The arrows do the same.
-        let arrows = ran(SOURCE, 120, Visibility::Auto, &[b"t", b"\x1b[D", b"q"]);
+        let arrows = ran_on_harness(SOURCE, 120, Visibility::Auto, &[b"t", b"\x1b[D", b"q"]);
         assert!(bar_of(arrows.seen().last().unwrap()).contains('▸'));
     });
 }
@@ -437,16 +459,16 @@ pub(super) fn many(count: usize) -> String {
 fn a_bar_longer_than_the_window_scrolls_to_keep_the_selection_in_view() {
     on_both(|| {
         let source = many(30);
-        let last = ran(&source, 120, Visibility::Auto, &[b"t", b"G", b"q"]);
+        let last = ran_on_harness(&source, 120, Visibility::Auto, &[b"t", b"G", b"q"]);
         let bar = bar_of(last.seen().last().unwrap());
         assert!(bar.contains("H29") && !bar.contains("H00"), "{bar}");
-        let first = ran(&source, 120, Visibility::Auto, &[b"t", b"G", b"g", b"q"]);
+        let first = ran_on_harness(&source, 120, Visibility::Auto, &[b"t", b"G", b"g", b"q"]);
         assert!(bar_of(first.seen().last().unwrap()).contains("H00"));
         // Down by down, the selection never leaves the window.
         let mut downs: Vec<&[u8]> = vec![b"t"];
         downs.extend(vec![&b"j"[..]; 20]);
         downs.push(b"q");
-        let moved = ran(&source, 120, Visibility::Auto, &downs);
+        let moved = ran_on_harness(&source, 120, Visibility::Auto, &downs);
         let bar = bar_of(moved.seen().last().unwrap());
         assert!(bar.contains("H20"), "{bar}");
     });
@@ -456,8 +478,8 @@ fn a_bar_longer_than_the_window_scrolls_to_keep_the_selection_in_view() {
 fn keys_that_are_not_the_bars_go_to_the_document_while_the_bar_has_the_focus() {
     on_both(|| {
         let source = linked();
-        let top = ran(&source, 120, Visibility::Auto, &[b"q"]);
-        let paged = ran(&source, 120, Visibility::Auto, &[b"t", b" ", b"q"]);
+        let top = ran_on_harness(&source, 120, Visibility::Auto, &[b"q"]);
+        let paged = ran_on_harness(&source, 120, Visibility::Auto, &[b"t", b" ", b"q"]);
         assert_ne!(
             document_of(paged.seen().last().unwrap()),
             document_of(&top.seen()[0])
@@ -472,7 +494,7 @@ fn the_selection_in_the_bar_shows_apart_from_the_entry_the_reader_is_in() {
             .map(|n| format!("# S{n}\n\nText {n}.\n\n"))
             .collect();
         let style = |seen: &Seen, n: u16| seen.style_in(n, &format!("S{n}")).cloned().unwrap();
-        let screens = ran(&source, 120, Visibility::Auto, &[b"t", b"jj", b"q"]);
+        let screens = ran_on_harness(&source, 120, Visibility::Auto, &[b"t", b"jj", b"q"]);
         let (before, focused) = (&screens.seen()[0], screens.seen().last().unwrap());
         // Unfocused, the first entry is the one the reader is in, with the
         // edge; focused, the third is selected, in reverse, and the first
@@ -513,7 +535,7 @@ const BACKSPACE: &[u8] = b"\x7f";
 fn enter_in_the_bar_goes_to_the_heading_and_gives_the_focus_back() {
     on_both(|| {
         let source = linked();
-        let jumped = ran(&source, 120, Visibility::Auto, &[b"t", b"G", b"\r", b"q"]);
+        let jumped = ran_on_harness(&source, 120, Visibility::Auto, &[b"t", b"G", b"\r", b"q"]);
         let last = jumped.seen().last().unwrap();
         assert!(document_of(last).contains("The end."), "{}", last.text());
         assert!(
@@ -522,7 +544,7 @@ fn enter_in_the_bar_goes_to_the_heading_and_gives_the_focus_back() {
             last.text()
         );
         // The focus is the document's: `k` scrolls it, the bar keeps its selection.
-        let up = ran(
+        let up = ran_on_harness(
             &source,
             120,
             Visibility::Auto,
@@ -540,9 +562,9 @@ fn enter_in_the_bar_goes_to_the_heading_and_gives_the_focus_back() {
 fn backspace_after_a_jump_from_the_bar_returns_to_where_it_was() {
     on_both(|| {
         let source = linked();
-        let top = ran(&source, 120, Visibility::Auto, &[b"q"]);
+        let top = ran_on_harness(&source, 120, Visibility::Auto, &[b"q"]);
         let keys: &[&[u8]] = &[b"t", b"G", b"\r", BACKSPACE, b"q"];
-        let back = ran(&source, 120, Visibility::Auto, keys);
+        let back = ran_on_harness(&source, 120, Visibility::Auto, keys);
         assert_eq!(
             document_of(back.seen().last().unwrap()),
             document_of(&top.seen()[0]),
@@ -563,10 +585,10 @@ fn the_target_of_a_jump_is_the_current_heading_and_the_mark_follows_the_view_aft
             .collect();
         let names = ["S1", "S2", "S3", "S4", "S5", "S6"];
         // Down to the fourth entry and Enter.
-        let jumped = ran(&source, 120, Visibility::Auto, &[b"t", b"jjj", b"\r", b"q"]);
+        let jumped = ran_on_harness(&source, 120, Visibility::Auto, &[b"t", b"jjj", b"\r", b"q"]);
         assert_eq!(marked(jumped.seen().last().unwrap(), &names), ["S4"]);
         // Scrolling up moves the mark as the view moves.
-        let scrolled = ran(
+        let scrolled = ran_on_harness(
             &source,
             120,
             Visibility::Auto,
@@ -584,9 +606,9 @@ fn at_the_end_of_the_document_the_last_heading_on_the_screen_is_the_current_one(
         // with a line of its own.
         let source = ending(40, "## Bbb\n\nOne line.\n");
         let names = ["Aaa", "Bbb"];
-        let top = ran(&source, 120, Visibility::Auto, &[b"q"]);
+        let top = ran_on_harness(&source, 120, Visibility::Auto, &[b"q"]);
         assert_eq!(marked(&top.seen()[0], &names), ["Aaa"]);
-        let end = ran(&source, 120, Visibility::Auto, &[b"G", b"q"]);
+        let end = ran_on_harness(&source, 120, Visibility::Auto, &[b"G", b"q"]);
         let seen = end.seen().last().unwrap();
         assert_eq!(marked(seen, &names), ["Bbb"], "{}", seen.text());
     });
@@ -600,9 +622,9 @@ fn a_jump_can_choose_the_second_to_last_heading_of_a_dense_ending() {
         // until the view moves.
         let source = ending(40, "## B\n\nb\n\n## C\n\nc\n");
         let names = ["Aaa", "B", "C"];
-        let end = ran(&source, 120, Visibility::Auto, &[b"G", b"q"]);
+        let end = ran_on_harness(&source, 120, Visibility::Auto, &[b"G", b"q"]);
         assert_eq!(marked(end.seen().last().unwrap(), &names), ["C"]);
-        let jumped = ran(
+        let jumped = ran_on_harness(
             &source,
             120,
             Visibility::Auto,
@@ -622,7 +644,7 @@ fn a_bar_longer_than_the_window_follows_the_reader_while_the_focus_is_in_the_doc
         // is always in the bar's window, and the bar moves down with it.
         let mut keys: Vec<&[u8]> = vec![&b" "[..]; 12];
         keys.push(b"q");
-        let run = ran(&source, 120, Visibility::Auto, &keys);
+        let run = ran_on_harness(&source, 120, Visibility::Auto, &keys);
         let mut lowest = 0;
         for seen in run.seen() {
             let bar = bar_of(seen);
@@ -647,14 +669,13 @@ fn a_bar_longer_than_the_window_follows_the_reader_while_the_focus_is_in_the_doc
 #[test]
 fn the_help_opens_at_the_contents_when_the_bar_has_the_focus() {
     on_both(|| {
-        let document = crate::typeset::parse::parse(SOURCE);
         // The text of the frames, the help being open in one of them.
         let frames = |keys: &[&[u8]]| -> Vec<String> {
-            let mut terminal = Fake::new(120, 24, keys);
-            let mut inputs = Inputs::new(screen_caps(120));
-            let options = Options::new(SearchCase::Smart);
-            run_document(&document, &mut inputs, options, &mut terminal);
-            terminal.seen().iter().map(Seen::text).collect()
+            let mut harness = Harness::new(SOURCE, (120, 24)).caps(screen_caps(120));
+            for keys in keys {
+                harness.keys(keys);
+            }
+            harness.seen().iter().map(Seen::text).collect()
         };
         let helped = |frames: &[String], text: &str| frames.iter().any(|f| f.contains(text));
         let focused = frames(&[b"t", b"?", b"q"]);
@@ -670,7 +691,7 @@ fn enter_after_t_at_the_end_goes_to_the_heading_the_mark_shows() {
     on_both(|| {
         let source = ending(40, "## Bbb\n\nOne line.\n");
         let keys: &[&[u8]] = &[b"G", b"t", b"\r", b"q"];
-        let terminal = ran(&source, 120, Visibility::Auto, keys);
+        let terminal = ran_on_harness(&source, 120, Visibility::Auto, keys);
         let seen = terminal.seen().last().unwrap();
         // `Bbb` is the mark at the end, so Enter stays there: the first
         // paragraph is not on the screen.
@@ -728,21 +749,14 @@ fn enter_on_a_file_entry_goes_to_the_start_of_the_file_and_backspace_returns() {
     });
 }
 
-/// [`ran`] with the contents bar at its start, and `toc_preview` on: the
-/// selection of the bar moves the document as the reader moves it.
-fn ran_previewing(source: &str, keys: &[&[u8]]) -> Fake {
-    let document = crate::typeset::parse::parse(source);
-    let mut terminal = Fake::new(120, 12, keys);
-    let mut inputs = Inputs::new(screen_caps(120));
-    let options = Options {
-        pager: PagerSettings {
-            toc_preview: true,
-            ..PagerSettings::new(SearchCase::Smart)
-        },
-        ..Options::new(SearchCase::Smart)
+/// A run of `source` with the contents bar at its start and `toc_preview` on:
+/// the selection of the bar moves the document as the reader moves it.
+fn ran_previewing(source: &str, keys: &[&[u8]]) -> Screens {
+    let pager = PagerSettings {
+        toc_preview: true,
+        ..PagerSettings::new(SearchCase::Smart)
     };
-    run_document(&document, &mut inputs, options, &mut terminal);
-    terminal
+    run_on_harness(source, 120, pager, keys, &[])
 }
 
 /// The first line of the document on `seen`, without the bar's columns.
@@ -772,8 +786,8 @@ fn with_the_preview_a_moved_selection_scrolls_the_document_to_its_heading() {
 fn without_the_preview_a_moved_selection_does_not_scroll_the_document() {
     on_both(|| {
         let source = many(30);
-        let top = ran(&source, 120, Visibility::Auto, &[b"q"]);
-        let moved = ran(&source, 120, Visibility::Auto, &[b"t", b"G", b"q"]);
+        let top = ran_on_harness(&source, 120, Visibility::Auto, &[b"q"]);
+        let moved = ran_on_harness(&source, 120, Visibility::Auto, &[b"t", b"G", b"q"]);
         assert_eq!(
             document_of(moved.seen().last().unwrap()),
             document_of(&top.seen()[0]),
@@ -788,7 +802,7 @@ fn esc_puts_the_document_back_where_it_was_when_the_focus_came_to_the_bar() {
     on_both(|| {
         let source = many(30);
         // Scrolled three lines by the document's own keys, then the focus.
-        let before = ran(&source, 120, Visibility::Auto, &[b"jjj", b"q"]);
+        let before = ran_on_harness(&source, 120, Visibility::Auto, &[b"jjj", b"q"]);
         let back = ran_previewing(&source, &[b"jjj", b"t", b"G", b"\x1b", b"", b"q"]);
         let last = back.seen().last().unwrap();
         let moved = ran_previewing(&source, &[b"jjj", b"t", b"G", b"q"]);
@@ -810,8 +824,8 @@ fn esc_puts_the_document_back_where_it_was_when_the_focus_came_to_the_bar() {
 fn enter_keeps_the_place_it_reached_and_backspace_goes_back_to_before_the_visit() {
     on_both(|| {
         let source = many(30);
-        let before = ran(&source, 120, Visibility::Auto, &[b"jjj", b"q"]);
-        let plain = ran(
+        let before = ran_on_harness(&source, 120, Visibility::Auto, &[b"jjj", b"q"]);
+        let plain = ran_on_harness(
             &source,
             120,
             Visibility::Auto,
@@ -855,7 +869,7 @@ fn folding_in_the_bar_does_not_scroll_the_document_when_previewing() {
 fn zero_and_capital_t_also_put_the_place_back_when_previewing() {
     on_both(|| {
         let source = many(30);
-        let before = ran(&source, 120, Visibility::Auto, &[b"jjj", b"q"]);
+        let before = ran_on_harness(&source, 120, Visibility::Auto, &[b"jjj", b"q"]);
         let before = document_of(before.seen().last().unwrap());
         // `0` gives the focus back and the bar stays as it is.
         let zero = ran_previewing(&source, &[b"jjj", b"t", b"G", b"0", b"q"]);
@@ -870,20 +884,17 @@ fn zero_and_capital_t_also_put_the_place_back_when_previewing() {
 }
 
 /// [`ran_resized`] with `toc_preview` on or off.
-fn ran_resized_previewing(source: &str, sizes: &[u16], keys: &[&[u8]], toc_preview: bool) -> Fake {
-    let document = crate::typeset::parse::parse(source);
-    let mut terminal = Fake::new(120, 12, keys);
-    terminal.sizes = sizes.iter().map(|&columns| window(columns, 12)).collect();
-    let mut inputs = Inputs::new(screen_caps(120));
-    let options = Options {
-        pager: PagerSettings {
-            toc_preview,
-            ..PagerSettings::new(SearchCase::Smart)
-        },
-        ..Options::new(SearchCase::Smart)
+fn ran_resized_previewing(
+    source: &str,
+    sizes: &[u16],
+    keys: &[&[u8]],
+    toc_preview: bool,
+) -> Screens {
+    let pager = PagerSettings {
+        toc_preview,
+        ..PagerSettings::new(SearchCase::Smart)
     };
-    run_document(&document, &mut inputs, options, &mut terminal);
-    terminal
+    run_on_harness(source, 120, pager, keys, sizes)
 }
 
 #[test]
@@ -935,19 +946,12 @@ fn with_the_bar_closed_at_the_start_the_preview_still_goes_back_on_esc() {
     on_both(|| {
         let source = many(30);
         let ran = |keys: &[&[u8]], preview: bool| {
-            let document = crate::typeset::parse::parse(&source);
-            let mut terminal = Fake::new(120, 12, keys);
-            let mut inputs = Inputs::new(screen_caps(120));
-            let options = Options {
-                pager: PagerSettings {
-                    sidebar: Visibility::Closed,
-                    toc_preview: preview,
-                    ..PagerSettings::new(SearchCase::Smart)
-                },
-                ..Options::new(SearchCase::Smart)
+            let pager = PagerSettings {
+                sidebar: Visibility::Closed,
+                toc_preview: preview,
+                ..PagerSettings::new(SearchCase::Smart)
             };
-            run_document(&document, &mut inputs, options, &mut terminal);
-            terminal
+            run_on_harness(&source, 120, pager, keys, &[])
         };
         // `T` opens the bar without the focus, as `t` does with it.
         let opened = ran(&[b"jjj", b"T", b"q"], false);
@@ -965,7 +969,7 @@ fn with_the_bar_closed_at_the_start_the_preview_still_goes_back_on_esc() {
 fn esc_after_a_document_key_in_the_bar_goes_back_to_where_the_focus_came() {
     on_both(|| {
         let source = many(30);
-        let top = ran(&source, 120, Visibility::Auto, &[b"q"]);
+        let top = ran_on_harness(&source, 120, Visibility::Auto, &[b"q"]);
         // Space scrolls the document with the focus still in the bar; Esc
         // then puts the place from before the focus back, over the scroll.
         let scrolled = ran_previewing(&source, &[b"t", b" ", b"q"]);
@@ -991,7 +995,7 @@ pub(super) fn status_of(seen: &Seen) -> String {
 #[test]
 fn with_the_focus_in_the_bar_the_status_line_names_the_keys_of_the_bar() {
     on_both(|| {
-        let terminal = ran(SOURCE, 120, Visibility::Auto, &[b"t", b"0", b"q"]);
+        let terminal = ran_on_harness(SOURCE, 120, Visibility::Auto, &[b"t", b"0", b"q"]);
         let screens = terminal.seen();
         let (before, focused, after) = (&screens[0], &screens[1], &screens[2]);
         assert!(
@@ -1021,7 +1025,7 @@ fn with_the_focus_in_the_bar_the_status_line_names_the_keys_of_the_bar() {
 #[test]
 fn the_first_frame_after_t_differs_from_the_unfocused_one_also_on_the_current_heading() {
     on_both(|| {
-        let terminal = ran(SOURCE, 120, Visibility::Auto, &[b"t", b"q"]);
+        let terminal = ran_on_harness(SOURCE, 120, Visibility::Auto, &[b"t", b"q"]);
         let (before, focused) = (&terminal.seen()[0], &terminal.seen()[1]);
         // The selection is the heading the reader is in, which has the
         // edge before and after; the rest of the bar tells the focus: the
@@ -1047,7 +1051,7 @@ fn the_first_frame_after_t_differs_from_the_unfocused_one_also_on_the_current_he
 fn a_window_too_narrow_for_the_bar_keeps_its_status_line_whatever_is_pressed() {
     on_both(|| {
         // 50 columns leave the document under 40 with a bar: `t` shows none.
-        let terminal = ran(SOURCE, 50, Visibility::Auto, &[b"t", b"0", b"q"]);
+        let terminal = ran_on_harness(SOURCE, 50, Visibility::Auto, &[b"t", b"0", b"q"]);
         for seen in terminal.seen() {
             let line = status_of(seen);
             assert!(line.starts_with(" kiri "), "{line}");

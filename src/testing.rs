@@ -132,6 +132,13 @@ pub(crate) fn growth(run: impl Fn(&str), make: impl Fn(usize) -> String, n: usiz
     least(&large) / least(&small).max(1e-3)
 }
 
+/// `count` lines of Rust, long enough for a large code block.
+pub(crate) fn rust(count: usize) -> String {
+    (0..count)
+        .map(|n| format!("fn f{n}() {{ let x = {n}; }}\n"))
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::Scratch;
