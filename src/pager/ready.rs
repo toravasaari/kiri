@@ -118,8 +118,9 @@ pub(crate) fn inner_turn(
         state.extended((laid.map(), laid.lines()));
     }
     // The animations among the lines that came, and those of a page laid out
-    // again, are known as those laid before are: the layout is scanned once,
-    // at its start. A page laid and let go in the same turn was never in
+    // again, are known as those laid before are: `animate::plan` scans the
+    // lines there are at a round's start, and this scans the ones laid
+    // since, each turn. A page laid and let go in the same turn was never in
     // view, and is scanned when it is laid again, near the view.
     if inputs.caps.playback != Playback::None {
         let came = (laid.len() > before).then_some(before..laid.len());

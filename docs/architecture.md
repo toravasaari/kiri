@@ -699,9 +699,11 @@ Those places are in the history (`src/session/history.rs`), each the
 view's own `Anchor` and the view it is of, moved over a reload by `Align`. Enter
 on any other link copies its URL with OSC 52 (`src/present/clipboard.rs`),
 wrapped in tmux's passthrough where the images are.
-`Reading` also holds a cache of the pictures scaled for the last layout,
-by image, its pixels and size, so that a layout scales only what is new
-and lets go of what it did not show. It holds, too, a cache of the glyphs
+`Reading` also holds a cache of the pictures scaled for the layout, by
+image, its pixels and size, so that a layout scales only what is new. It
+holds what the pages laid out use; a page let go as the layout goes on
+frees what no other page uses, and the end of the layout lets go of the
+rest. It holds, too, a cache of the glyphs
 drawn (`src/typeset/reading/glyph_cache.rs`): the coverage of each
 monochrome glyph by font, glyph, size, slant, variation and place rounded
 to a sixteenth of a pixel, which every part drawn lays on its canvas in the

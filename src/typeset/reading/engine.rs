@@ -125,7 +125,7 @@ impl PictureCache {
     }
 
     /// Begins a layout: no page is laid out yet. What the last layout held
-    /// stays until this one ends.
+    /// stays until this one ends. The records are the cache's, not a layout's.
     pub fn begin(&mut self) {
         self.pending.clear();
         self.pages.clear();
