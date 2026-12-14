@@ -125,6 +125,15 @@ mod tests {
     }
 
     #[test]
+    fn a_warning_that_is_not_about_front_matter_has_no_range() {
+        let (_, warnings) = parse_with_options("-# Detail\n", &ParseOptions::default(), &wider());
+        let [warning] = warnings.as_slice() else {
+            panic!("one warning wanted: {warnings:?}");
+        };
+        assert_eq!(warning.range, None, "{warning:?}");
+    }
+
+    #[test]
     fn the_pager_line_gives_the_line_in_front_and_not_in_the_text() {
         let (_, warnings) = parse_with_options("-# Detail\n", &ParseOptions::default(), &wider());
         let warning: &Diagnostic = &warnings[0];

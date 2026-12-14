@@ -567,15 +567,6 @@ mod tests {
     }
 
     #[test]
-    fn a_warning_that_is_not_about_front_matter_has_no_range() {
-        let warned = warnings_of("<custom-element>\n");
-        assert!(
-            warned.iter().all(|warning| warning.range.is_none()),
-            "{warned:?}"
-        );
-    }
-
-    #[test]
     fn parse_reads_each_input_with_its_own_parser() {
         let parse = |input: Input, source: &str| {
             let options = ParseOptions::default();
