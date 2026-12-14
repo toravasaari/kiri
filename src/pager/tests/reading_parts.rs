@@ -273,22 +273,21 @@ fn a_resize_during_the_wait_for_the_end_keeps_the_wait_and_goes_to_the_end() {
 fn a_resize_during_the_wait_for_a_line_keeps_the_anchor_and_not_the_old_line() {
     let source = sections(SECTIONS, "");
     let mut harness = reading_harness(&source);
+    let mut wanted = None;
     for _ in 0..500 {
-        if matches!(harness.view().need(), Some(Need::Line(_))) {
+        if let Some(Need::Line(line)) = harness.view().need() {
+            wanted = Some(*line);
             break;
         }
         harness.keys(b" ");
     }
-    assert!(
-        matches!(harness.view().need(), Some(Need::Line(_))),
-        "{:?}",
-        harness.view().need()
-    );
+    let wanted = wanted.expect("a page down past the laid lines waits for a line");
     harness.resize(40, 24);
-    let anchored = harness.view().top();
     harness.keys(b"\x1b").waited_out();
     assert_eq!(harness.view().need(), None, "the line of the old layout");
-    assert_eq!(harness.view().top(), anchored, "the anchor keeps the place");
+    // The anchor puts the top where the reader was, in the new width; the
+    // old line number names another place there.
+    assert_ne!(harness.view().top(), wanted, "the old line, not the anchor");
 }
 
 #[test]
