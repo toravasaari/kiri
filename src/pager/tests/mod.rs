@@ -35,6 +35,7 @@ mod opening;
 mod placed;
 mod placement;
 mod reading;
+mod reading_parts;
 mod reload;
 mod screen;
 mod scrolling;
