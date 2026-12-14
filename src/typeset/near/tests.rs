@@ -357,7 +357,11 @@ fn a_page_laid_again_is_one_call_to_the_layout_of_pages() {
     assert!(laid.lines()[first.clone()].iter().all(stands_in));
     let before = calls();
     let changed = laid.show(content, &inputs, 0..10);
-    assert_eq!(changed, [first.clone()], "the first page is laid out again");
+    assert_eq!(
+        changed,
+        std::slice::from_ref(&first),
+        "the first page is laid out again"
+    );
     assert_eq!(calls() - before, 1, "a window that holds the page, at once");
     // A page that took a window as large as the one before it, as the pages
     // after the first do, is laid again in one call as well.

@@ -207,6 +207,37 @@ fn m_turns_reading_mode_on_and_off_alike() {
     assert!(screens.iter().any(shows_page), "a frame in reading mode");
 }
 
+#[test]
+fn a_reading_layout_that_is_not_whole_is_scrolled_and_toggled_alike() {
+    // Pages: the first frame lays only the first, and `G`, a page down at
+    // the frontier and `M` each go past what is laid out.
+    let source: String = (1..=2500)
+        .map(|n| format!("Paragraph {n} of a long document, with words to wrap.\n\n"))
+        .collect();
+    let mut case = Case::new(
+        &source,
+        (80, 24),
+        &[b"j", b"\x06", b"G", b"gg", b"\x06", b"M", b"G", b"M", b"q"],
+    );
+    case.caps = Capabilities {
+        cell_pixels: Some((10, 20)),
+        ..Capabilities::kitty(80)
+    };
+    case.reading = Some(reading());
+    case.other = Some(reading());
+    assert!(
+        !case.harness().laid().is_whole(),
+        "the first frame leaves pages to lay"
+    );
+    case.agree();
+    let screens = case.on_the_harness();
+    assert!(screens.iter().any(shows_page), "a frame in reading mode");
+    assert!(
+        screens.iter().any(|seen| seen.text().contains("100%")),
+        "a frame at the end"
+    );
+}
+
 /// The source of `count` paragraphs, `Line 1` and on.
 fn numbers_source(count: usize) -> String {
     (1..=count).map(|n| format!("Line {n}\n\n")).collect()

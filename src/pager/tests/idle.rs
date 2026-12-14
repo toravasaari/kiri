@@ -60,3 +60,65 @@ fn a_wait_with_no_work_left_and_an_effect_that_is_no_wait_are_carried_out() {
     // Neither read the terminal, so the key is still there.
     assert!(terminal.waits.is_empty());
 }
+
+/// The source of a reading layout of `count` paragraphs.
+fn paragraphs(count: usize) -> String {
+    (0..count)
+        .map(|n| format!("Paragraph {n} of a long document, with words to wrap.\n\n"))
+        .collect()
+}
+
+/// Inputs for reading mode on kitty.
+fn reading_inputs() -> Inputs {
+    let caps = Capabilities {
+        cell_pixels: Some((10, 20)),
+        ..Capabilities::kitty(80)
+    };
+    Inputs {
+        reading: Some(super::reading::reading()),
+        ..Inputs::new(caps)
+    }
+}
+
+#[test]
+fn a_reading_layout_that_is_not_whole_is_idle_work_and_a_whole_one_is_not() {
+    let inputs = reading_inputs();
+    let document = crate::typeset::parse::parse(&paragraphs(9000));
+    let mut laid = crate::typeset::driver::begun_measured(Content::Document(&document), 0, &inputs);
+    assert!(!laid.is_whole());
+    assert!(crate::pager::idle::pending(&laid, (0, ROWS)));
+    let mut terminal = Fake::new(80, 24, &[b""]);
+    let before = before_wait(&Effect::Read, &laid, (0, ROWS), &mut terminal).unwrap();
+    assert!(matches!(before, Before::Idle), "no key waits: idle");
+    let mut terminal = Fake::new(80, 24, &[b"j"]);
+    let before = before_wait(&Effect::Read, &laid, (0, ROWS), &mut terminal).unwrap();
+    assert!(matches!(before, Before::Keys(_)), "a key comes first");
+    // Laid out whole, with the first page back near the view, the layout
+    // has nothing left for the idle time.
+    laid.extend(Content::Document(&document), &inputs, usize::MAX);
+    assert!(laid.is_whole());
+    laid.show(Content::Document(&document), &inputs, extend::near(0, ROWS));
+    assert!(!crate::pager::idle::pending(&laid, (0, ROWS)));
+    let mut terminal = Fake::new(80, 24, &[b"j"]);
+    let done = before_wait(&Effect::Read, &laid, (0, ROWS), &mut terminal).unwrap();
+    assert!(matches!(done, Before::Carry));
+}
+
+#[test]
+fn the_loop_lays_a_long_reading_document_out_in_the_idle_time_and_then_waits() {
+    let document = crate::typeset::parse::parse(&paragraphs(9000));
+    let idle = 6;
+    let mut keys: Vec<&[u8]> = vec![&b""[..]; idle];
+    keys.extend([&b"G"[..], b"q"]);
+    let mut terminal = Fake::new(80, 24, &keys);
+    let mut inputs = reading_inputs();
+    let options = Options {
+        reading: Some(super::reading::reading()),
+        ..Options::new(SearchCase::Smart)
+    };
+    run_document(&document, &mut inputs, options, &mut terminal);
+    let idle_reads = terminal.waits.iter().filter(|wait| wait.is_zero()).count();
+    eprintln!("waits {:?}", terminal.waits);
+    assert!(idle_reads > 0, "the layout is laid out while no key waits");
+    assert!(idle_reads < idle, "and it ends: the layout is whole");
+}
