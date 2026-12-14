@@ -83,7 +83,7 @@ pub struct Cli {
     #[arg(long)]
     pub raw: bool,
 
-    #[arg(help = "What the file is, such as markdown, csv or png", long_help = format_help(), long, value_parser = format)]
+    #[arg(help = FORMAT_SUMMARY, long_help = format_help(), long, value_parser = format)]
     pub format: Option<Input>,
 
     #[arg(help = help_text("--width"), long_help = long_help_text("--width"), long, value_parser = text::<u16>)]
@@ -265,6 +265,10 @@ fn format(value: &str) -> Result<Input, String> {
 /// as help and errors say them.
 const IMAGE_FORMATS: &str = "an image format such as svg, png or jpg";
 
+/// The summary of `--format`, as the short help and the first line of the
+/// long help say it.
+const FORMAT_SUMMARY: &str = "What the file is, such as markdown, csv or png";
+
 /// The `--format` names that help and errors list, comma-separated.
 fn format_names() -> String {
     let names: Vec<&str> = kiri::typeset::input::listed()
@@ -284,7 +288,7 @@ fn format_help() -> &'static str {
             })
             .collect();
         format!(
-            "What the file is, such as markdown, csv or png\n\n\
+            "{FORMAT_SUMMARY}\n\n\
              The formats are {}, or {IMAGE_FORMATS}. By default its extension and \
              content tell.",
             names.join(", ")
