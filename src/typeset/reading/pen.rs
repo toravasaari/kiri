@@ -279,6 +279,64 @@ impl<'a, 'd> Pixels<'a, 'd> {
             self.see_one();
         }
     }
+
+    /// Lays the pieces held out as pages, as [`Pen::cut`] says, and tells
+    /// `stack` the rows of each page when `note`.
+    fn cut_pages(&mut self, stack: &mut Stack, until: usize, note: bool) -> bool {
+        let mut window = self.window;
+        while stack.len() < until && (!self.held.is_empty() || self.unseen > 0) {
+            self.see(window);
+            let given = self.held.len().min(window);
+            let page = {
+                // Each block and the blocks inside it have their numbers in
+                // the table before the page is laid out.
+                let ids: Vec<Ids> = (self.held.iter().take(given))
+                    .map(|held| {
+                        let ids = Ids::new(&held.block, |inside| {
+                            self.cells.number(&[&held.path[..], inside].concat())
+                        });
+                        match held.centred {
+                            true => ids.in_wrapper(),
+                            false => ids,
+                        }
+                    })
+                    .collect();
+                let blocks: Vec<_> = (self.held.iter().take(given)).map(Held::laid).collect();
+                // Reading mode sets its own width: the theme's widest text is
+                // for text in the terminal's font.
+                let inputs = self.cells.page_inputs();
+                let mut setting = Setting::new(&inputs, self.area);
+                setting.margin = self.margin;
+                #[cfg(test)]
+                HANDED.with(|handed| handed.set(handed.get() + blocks.len()));
+                engine::lines(&blocks, &ids, self.reading, &setting)
+            };
+            // A page that takes all it was given may take more.
+            if page.taken >= given && (self.held.len() > given || self.unseen > 0) {
+                window = window.saturating_mul(2);
+                continue;
+            }
+            // The next page is about as long as this one.
+            window = WINDOW.max(2 * page.taken);
+            self.window = window;
+            let rows = page.lines.len();
+            match self.joined {
+                false => stack.push(page.lines),
+                true => stack.join(page.lines),
+            }
+            if note {
+                stack.pages.push(stack.len() - rows..stack.len());
+            }
+            self.joined = true;
+            self.margin = page.margin;
+            self.held.drain(..page.taken);
+        }
+        let done = self.held.is_empty() && self.unseen == 0;
+        if done {
+            (self.margin, self.joined) = (None, false);
+        }
+        done
+    }
 }
 
 impl<'d> Pen<'d> for Pixels<'_, 'd> {
@@ -324,55 +382,13 @@ impl<'d> Pen<'d> for Pixels<'_, 'd> {
     /// held, with the margin and whether a page is laid, to go on. A page
     /// is laid out of as many blocks as it takes, not of the whole run.
     fn cut(&mut self, stack: &mut Stack, until: usize) -> bool {
-        let mut window = self.window;
-        while stack.len() < until && (!self.held.is_empty() || self.unseen > 0) {
-            self.see(window);
-            let given = self.held.len().min(window);
-            let page = {
-                // Each block and the blocks inside it have their numbers in
-                // the table before the page is laid out.
-                let ids: Vec<Ids> = (self.held.iter().take(given))
-                    .map(|held| {
-                        let ids = Ids::new(&held.block, |inside| {
-                            self.cells.number(&[&held.path[..], inside].concat())
-                        });
-                        match held.centred {
-                            true => ids.in_wrapper(),
-                            false => ids,
-                        }
-                    })
-                    .collect();
-                let blocks: Vec<_> = (self.held.iter().take(given)).map(Held::laid).collect();
-                // Reading mode sets its own width: the theme's widest text is
-                // for text in the terminal's font.
-                let inputs = self.cells.page_inputs();
-                let mut setting = Setting::new(&inputs, self.area);
-                setting.margin = self.margin;
-                #[cfg(test)]
-                HANDED.with(|handed| handed.set(handed.get() + blocks.len()));
-                engine::lines(&blocks, &ids, self.reading, &setting)
-            };
-            // A page that takes all it was given may take more.
-            if page.taken >= given && (self.held.len() > given || self.unseen > 0) {
-                window = window.saturating_mul(2);
-                continue;
-            }
-            // The next page is about as long as this one.
-            window = WINDOW.max(2 * page.taken);
-            self.window = window;
-            match self.joined {
-                false => stack.push(page.lines),
-                true => stack.join(page.lines),
-            }
-            self.joined = true;
-            self.margin = page.margin;
-            self.held.drain(..page.taken);
-        }
-        let done = self.held.is_empty() && self.unseen == 0;
-        if done {
-            (self.margin, self.joined) = (None, false);
-        }
-        done
+        self.cut_pages(stack, until, false)
+    }
+
+    /// [`Pixels::cut`], which tells the stack of each page it lays out, so
+    /// that the steps can let it go.
+    fn cut_measured(&mut self, stack: &mut Stack, until: usize) -> bool {
+        self.cut_pages(stack, until, true)
     }
 
     fn save(&self) -> Saved {

@@ -96,7 +96,12 @@ impl Laid {
         let Some((lines, blocks, progress)) = self.stepping() else {
             return true;
         };
-        advance(progress, content, inputs, blocks, lines, until);
+        let before = lines.len();
+        let gone = advance(progress, content, inputs, blocks, lines, until);
+        // The map has the pages it was made of laid out.
+        for rows in gone.into_iter().filter(|rows| rows.start < before) {
+            self.changed(rows);
+        }
         self.went_on();
         self.is_whole()
     }
@@ -348,6 +353,9 @@ pub(crate) struct Stack {
     pub(super) before: bool,
     /// The lines of the layout before these.
     pub(super) base: usize,
+    /// The pages of reading mode a cut that measures stacked, by their rows
+    /// in the layout, for the steps to take.
+    pub(super) pages: Vec<std::ops::Range<usize>>,
 }
 
 impl Stack {
@@ -358,6 +366,7 @@ impl Stack {
             lines: Vec::new(),
             before,
             base,
+            pages: Vec::new(),
         }
     }
 

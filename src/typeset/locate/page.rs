@@ -189,6 +189,20 @@ impl PageRecord {
     }
 }
 
+/// The rows of a page of reading mode among the lines `range` of `lines`,
+/// laid out or let go: from the first that is a page's to the end of
+/// `range`, which is where the page ends. `None` when none is a page's.
+pub fn page_rows(lines: &[Line], range: Range<usize>) -> Option<Range<usize>> {
+    let of_page = |line: &Line| {
+        line.image
+            .as_ref()
+            .is_some_and(|image| image.page.is_some())
+            || matches!(line.measured.as_deref(), Some(Measured::Page(_)))
+    };
+    let first = (range.clone()).find(|&at| lines.get(at).is_some_and(of_page))?;
+    Some(first..range.end)
+}
+
 /// `range` in the 32 bits a record keeps it in.
 fn small(range: Range<usize>) -> Range<u32> {
     let small = |at: usize| u32::try_from(at).unwrap_or(u32::MAX);
