@@ -41,7 +41,7 @@ use crate::typeset::wrap::width;
 /// Where a layout in steps is, owned: what [`advance`] needs to go on from
 /// it, and a restart goes back to.
 #[derive(Debug, Clone)]
-pub(crate) struct Checkpoint {
+pub(super) struct Checkpoint {
     /// The file it is in, counted from the first shown.
     pub(super) file: usize,
     /// Whether the file has begun, which is when the blank line between it
@@ -251,7 +251,7 @@ const KEPT_EVERY: usize = 512;
 /// Lays out `content`, which is what `progress` was begun with, from where
 /// the layout stopped, until `lines` has `until` lines or it is whole, with
 /// `inputs` and the blocks in `blocks`.
-pub(crate) fn advance(
+pub(super) fn advance(
     progress: &mut Progress,
     content: Content,
     inputs: &Inputs,
