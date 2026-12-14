@@ -633,7 +633,7 @@ pub(super) fn first_layout(
         return driver::laid_measured(content, 0, inputs);
     }
     let until = match (paging, height) {
-        (Paging::Auto, Some(height)) => usize::from(height) + 1,
+        (Paging::Auto, Some(height)) => plan::deciding_lines(height),
         _ => 1,
     };
     let mut laid = driver::begun_measured(content, 0, inputs);
