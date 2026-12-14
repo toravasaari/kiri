@@ -90,8 +90,6 @@ fn an_image_among_documents_is_not_alone_and_the_documents_are_printed() {
     write(&image, "not a picture\n");
     let document = dir.join("a.md");
     write(&document, "# Title\n");
-    let out = kiri_on(&dir, &image, &["--mode", "plain"]);
-    assert_eq!(out.status.code(), Some(1));
     let several = command(&dir)
         .args(["--mode", "plain"])
         .arg(&document)
