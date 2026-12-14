@@ -118,7 +118,77 @@ fn the_loop_lays_a_long_reading_document_out_in_the_idle_time_and_then_waits() {
     };
     run_document(&document, &mut inputs, options, &mut terminal);
     let idle_reads = terminal.waits.iter().filter(|wait| wait.is_zero()).count();
-    eprintln!("waits {:?}", terminal.waits);
     assert!(idle_reads > 0, "the layout is laid out while no key waits");
     assert!(idle_reads < idle, "and it ends: the layout is whole");
+}
+
+#[test]
+fn what_an_image_on_a_late_page_left_is_told_when_the_layout_is_whole() {
+    use crate::images::Source;
+    use crate::typeset::images::animation::{Animation, Frame, Plays};
+    // An animation over the frame budget on a page that the first frame does
+    // not lay out: it is left on its first frame, which the status line warns
+    // of once the layout has laid its page out, in the idle time.
+    let text = paragraphs(6000);
+    let document = crate::typeset::parse::parse(&format!("{text}![wide](wide.gif)\n\n{text}"));
+    let frame = Frame {
+        image: image::RgbaImage::from_pixel(300, 180, image::Rgba([255, 0, 0, 255])),
+        gap: Duration::from_millis(100),
+    };
+    let animation = Animation {
+        frames: vec![frame; 80],
+        plays: Plays::Forever,
+        over_budget: false,
+    };
+    let mut inputs = reading_inputs();
+    inputs.caps.cell_pixels = Some((32, 64));
+    inputs.images.insert(
+        "wide.gif",
+        Ok(Source::Animated(std::sync::Arc::new(animation))),
+    );
+    let options = Options {
+        reading: Some(super::reading::reading()),
+        ..Options::new(SearchCase::Smart)
+    };
+    // Reads with no key until the layout is whole, then the last frame.
+    let mut keys: Vec<&[u8]> = vec![&b""[..]; 40];
+    keys.push(b"q");
+    let mut terminal = Fake::new(80, 24, &keys);
+    run_document(&document, &mut inputs, options, &mut terminal);
+    let frames = terminal.frames();
+    assert!(
+        !frames[0].contains('⚠'),
+        "the first frame cannot know of the late page"
+    );
+    let last = frames.last().unwrap();
+    assert!(last.contains('⚠'), "the warning is told: {last}");
+}
+
+#[test]
+fn a_picture_of_the_first_page_is_held_while_the_loop_lays_the_rest_out_and_when_it_ends() {
+    use crate::images::Source;
+    let text = paragraphs(6000);
+    let document = crate::typeset::parse::parse(&format!("![a](a.png)\n\n{text}"));
+    let mut inputs = reading_inputs();
+    inputs.images.insert(
+        "a.png",
+        Ok(Source::Raster(image::RgbaImage::from_pixel(
+            40,
+            20,
+            image::Rgba([255, 0, 0, 255]),
+        ))),
+    );
+    let options = Options {
+        reading: Some(super::reading::reading()),
+        ..Options::new(SearchCase::Smart)
+    };
+    let mut keys: Vec<&[u8]> = vec![&b""[..]; 40];
+    keys.push(b"q");
+    let mut terminal = Fake::new(80, 24, &keys);
+    run_document(&document, &mut inputs, options, &mut terminal);
+    // The pages after the first let it go if it were not kept: the layout
+    // ended with the picture scaled once and still held.
+    let cache = inputs.reading.as_ref().unwrap().pictures.borrow();
+    assert_eq!(cache.scaled(), 1, "scaled once, not again for a later page");
+    assert_eq!(cache.len(), 1, "held when the layout is whole");
 }
