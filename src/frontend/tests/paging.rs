@@ -219,7 +219,7 @@ fn a_front_matter_warning_is_in_the_pager_for_a_file_alone_but_not_among_several
 
 /// An SVG image file `width` by `height` pixels, which kiri shows as an
 /// image on its own.
-fn svg(width: u32, height: u32) -> String {
+pub(super) fn svg(width: u32, height: u32) -> String {
     format!(
         "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{width}\" height=\"{height}\">\
          <rect width=\"{width}\" height=\"{height}\" fill=\"red\"/></svg>"
