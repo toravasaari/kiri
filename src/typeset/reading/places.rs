@@ -271,17 +271,24 @@ impl Parts {
         self.page.bands.iter().map(|band| band.top).collect()
     }
 
+    /// The item `item` names, and the pixels from the page's top to the top
+    /// of what it is in: none for the page's own items, the band's top for an
+    /// item of a band. `None` when the page has no such item.
+    fn item_with_top(&self, item: ItemRef) -> Option<(&Item, f32)> {
+        match item.band {
+            None => Some((self.page.items.get(item.index)?, 0.0)),
+            Some(band) => {
+                let band = self.page.bands.get(band)?;
+                Some((band.items.get(item.index)?, band.top))
+            }
+        }
+    }
+
     /// The rows of the page that the bytes `bytes` of the text `item` are on,
     /// and for a text in a band, the pixels of the band's content across
     /// them; none when they are on no line.
     pub fn rows_of(&self, item: ItemRef, bytes: Range<usize>) -> Option<Rows> {
-        let (laid, top) = match item.band {
-            None => (self.page.items.get(item.index)?, 0.0),
-            Some(band) => {
-                let band = self.page.bands.get(band)?;
-                (band.items.get(item.index)?, band.top)
-            }
-        };
+        let (laid, top) = self.item_with_top(item)?;
         let Shape::Text {
             paragraph, x, y, ..
         } = &laid.shape
@@ -324,14 +331,10 @@ impl Parts {
     /// page, which are every row it touches, as [`Parts::rows_of`] has them.
     /// None for an item that is no text.
     pub fn text_lines(&self, item: ItemRef) -> Vec<(Range<usize>, Range<usize>)> {
-        let (laid, top) = match item.band {
-            None => (self.page.items.get(item.index), 0.0),
-            Some(band) => match self.page.bands.get(band) {
-                Some(band) => (band.items.get(item.index), band.top),
-                None => (None, 0.0),
-            },
+        let Some((laid, top)) = self.item_with_top(item) else {
+            return Vec::new();
         };
-        let Some(Shape::Text { paragraph, y, .. }) = laid.map(|laid| &laid.shape) else {
+        let Shape::Text { paragraph, y, .. } = &laid.shape else {
             return Vec::new();
         };
         let all = 0..paragraph.text().len();
