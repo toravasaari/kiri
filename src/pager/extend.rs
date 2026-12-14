@@ -16,10 +16,12 @@ use std::time::Instant;
 use super::ready;
 use crate::present::output;
 use crate::session::reveal;
+use crate::session::reveal::Show;
 use crate::session::view::{Anchor, Need, View};
 use crate::typeset::driver::{Colouring, Content};
 use crate::typeset::inputs::Inputs;
 use crate::typeset::laid::Laid;
+use crate::typeset::position::Pos;
 
 /// How many lines above and below the view the stretches of a large block
 /// are laid out, when a layout is made or its view has come to lines that
@@ -46,26 +48,36 @@ const PIECE_TIME: std::time::Duration = std::time::Duration::from_millis(30);
 pub(super) const COLOUR_BUDGET: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// The budget of one piece of work: pages are laid out one at a time while
-/// it has some of it left, and the first is always laid out.
+/// it has some of it left, and the first is always laid out. A piece with no
+/// clock has no limit: it goes on until what was wanted is there.
 struct Piece<'c> {
-    now: &'c dyn Fn() -> Instant,
-    start: Instant,
+    clock: Option<(&'c dyn Fn() -> Instant, Instant)>,
     pages: usize,
 }
 
 impl<'c> Piece<'c> {
+    /// A piece that is spent by [`PIECE_PAGES`] and [`PIECE_TIME`] on `now`.
     fn new(now: &'c dyn Fn() -> Instant) -> Self {
         Piece {
-            start: now(),
-            now,
+            clock: Some((now, now())),
+            pages: 0,
+        }
+    }
+
+    /// A piece that is never spent.
+    fn unlimited() -> Self {
+        Piece {
+            clock: None,
             pages: 0,
         }
     }
 
     fn spent(&self) -> bool {
+        let Some((now, start)) = self.clock else {
+            return false;
+        };
         self.pages > 0
-            && (self.pages >= PIECE_PAGES
-                || (self.now)().saturating_duration_since(self.start) >= PIECE_TIME)
+            && (self.pages >= PIECE_PAGES || now().saturating_duration_since(start) >= PIECE_TIME)
     }
 
     /// Lays pages out until `done` says what was wanted is there, the layout
@@ -138,14 +150,17 @@ pub(super) fn went_on(
     let caps = &inputs.caps;
     let heights = (laid.lines()[before..].iter()).map(|line| usize::from(output::rows(line, caps)));
     let place = match view.need() {
-        Some(need @ (Need::Place(_) | Need::Reveal(..))) => Some(need.clone()),
+        Some(Need::Place(pos)) => Some((pos.clone(), None)),
+        Some(Need::Reveal(range, show)) => {
+            Some((range.start.clone(), Some((range.clone(), *show))))
+        }
         _ => None,
     };
     view.grown(heights, laid.is_whole());
     // The place the view waited for, which the lines may hold now, with a
     // window of lines past it: a piece of work may have laid out less.
-    if let Some(need) = place {
-        arrived(laid, view, &need, rows);
+    if let Some((start, range)) = &place {
+        arrived(laid, view, (start, range.as_ref()), rows);
     }
     if waited && view.need().is_none() {
         changed.push(view.visible());
@@ -173,12 +188,12 @@ pub(crate) fn laying_out(laid: &Laid, content: Content) -> String {
 /// Brings the view to the place or range it waited for, as the jump that set
 /// it would have, when the lines show it with a window of lines past it, or
 /// the layout is whole.
-fn arrived(laid: &Laid, view: &mut View, need: &Need, rows: usize) {
-    let (start, range) = match need {
-        Need::Place(pos) => (pos, None),
-        Need::Reveal(range, show) => (&range.start, Some((range, *show))),
-        _ => return,
-    };
+fn arrived(
+    laid: &Laid,
+    view: &mut View,
+    (start, range): (&Pos, Option<&(Range<Pos>, Show)>),
+    rows: usize,
+) {
     let Some(line) = laid.map().line_of(start) else {
         return;
     };
@@ -189,7 +204,7 @@ fn arrived(laid: &Laid, view: &mut View, need: &Need, rows: usize) {
         None => view.go_to(line),
         Some((range, show)) => {
             match laid.map().drawn_rows(laid.lines(), range) {
-                Ok((_, lines)) => reveal::bring(view, show, lines, laid.len()),
+                Ok((_, lines)) => reveal::bring(view, *show, lines, laid.len()),
                 Err(_) => view.go_to(line),
             }
             view.settled();
@@ -239,62 +254,23 @@ pub(super) fn first_frame(
 
 /// Lays `laid` out as far as `need` asks, a window of lines past it when it
 /// is a line or a place: the whole of what is left for the end; a page at a
-/// time until a line shows the place, or the layout is whole. With a clock in
-/// `piece` it lays out one piece of that, which is what the budget allows,
+/// time until a line shows the place, or the layout is whole. With a `clock`
+/// it lays out one piece of that, which is what the budget allows,
 /// and the need stays until a piece reaches it; without, all at once.
 pub(super) fn reach(
     laid: &mut Laid,
     (content, inputs): (Content, &Inputs),
     need: &Need,
     rows: usize,
-    piece: Option<&dyn Fn() -> Instant>,
+    clock: Option<&dyn Fn() -> Instant>,
 ) {
-    // A range is reached when its start is.
-    let place;
-    let need = match need {
-        Need::Reveal(range, _) => {
-            place = Need::Place(range.start.clone());
-            &place
-        }
-        need => need,
-    };
-    if let Some(now) = piece {
-        return reach_piece(laid, (content, inputs), need, rows, Piece::new(now));
-    }
+    let at = (content, inputs);
+    let mut piece = clock.map_or_else(Piece::unlimited, Piece::new);
     match need {
-        Need::End => {
+        // Without a limit the end is one call, not a page at a time.
+        Need::End if clock.is_none() => {
             laid.extend(content, inputs, usize::MAX);
         }
-        Need::Line(line) => {
-            laid.extend(content, inputs, line.saturating_add(rows + NEAR));
-        }
-        Need::Reveal(..) => {}
-        Need::Place(pos) => {
-            let line = loop {
-                if let Some(line) = laid.map().line_of(pos) {
-                    break Some(line);
-                }
-                if laid.extend(content, inputs, laid.len() + 1) {
-                    break laid.map().line_of(pos);
-                }
-            };
-            if let Some(line) = line {
-                laid.keeps_near(near(line, rows));
-                laid.extend(content, inputs, line.saturating_add(rows + NEAR));
-            }
-        }
-    }
-}
-
-/// [`reach`] for one piece of work.
-fn reach_piece(
-    laid: &mut Laid,
-    at: (Content, &Inputs),
-    need: &Need,
-    rows: usize,
-    mut piece: Piece,
-) {
-    match need {
         Need::End => {
             piece.lay(laid, at, |_| false);
         }
@@ -302,19 +278,24 @@ fn reach_piece(
             let until = line.saturating_add(rows + NEAR);
             piece.lay(laid, at, |laid| laid.len() >= until);
         }
-        Need::Reveal(..) => {}
-        Need::Place(pos) => {
-            if !piece.lay(laid, at, |laid| laid.map().line_of(pos).is_some()) {
-                return;
-            }
-            let Some(line) = laid.map().line_of(pos) else {
-                return;
-            };
-            laid.keeps_near(near(line, rows));
-            let until = line.saturating_add(rows + NEAR);
-            piece.lay(laid, at, |laid| laid.len() >= until);
-        }
+        Need::Place(pos) => reach_place(laid, at, pos, rows, piece),
+        // A range is reached when its start is.
+        Need::Reveal(range, _) => reach_place(laid, at, &range.start, rows, piece),
     }
+}
+
+/// Lays `laid` out until a line shows `pos`, and a window of lines past it
+/// with the pages that hold the lines near it kept, as far as `piece` allows.
+fn reach_place(laid: &mut Laid, at: (Content, &Inputs), pos: &Pos, rows: usize, mut piece: Piece) {
+    if !piece.lay(laid, at, |laid| laid.map().line_of(pos).is_some()) {
+        return;
+    }
+    let Some(line) = laid.map().line_of(pos) else {
+        return;
+    };
+    laid.keeps_near(near(line, rows));
+    let until = line.saturating_add(rows + NEAR);
+    piece.lay(laid, at, |laid| laid.len() >= until);
 }
 
 #[cfg(test)]
