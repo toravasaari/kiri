@@ -14,7 +14,7 @@ use std::time::Instant;
 
 use super::idle::{Again, turn_after};
 use super::layouts::{self, Layouts, RoundEnd, Views};
-use super::{animate, fit};
+use super::{animate, extend, fit};
 use crate::present::output;
 use crate::session::deck::Sheet;
 use crate::session::files::Files;
@@ -109,7 +109,7 @@ pub(crate) fn inner_turn(
     (top, rows): (usize, usize),
     (now, ticked): (&dyn Fn() -> Instant, &mut Instant),
 ) -> Again {
-    let changed = layouts::went_on(laid, idle, (content, inputs), (top, rows), now);
+    let changed = extend::went_on(laid, idle, (content, inputs), (top, rows), now);
     state.extended((laid.map(), laid.lines()));
     turn_after(!changed.is_empty(), ticked, now())
 }

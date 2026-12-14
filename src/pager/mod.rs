@@ -820,6 +820,7 @@ fn carry(
 
 mod animate;
 mod away;
+pub(crate) mod extend;
 pub(crate) mod idle;
 pub(crate) mod layouts;
 pub(crate) mod ready;
