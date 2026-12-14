@@ -1895,7 +1895,7 @@ that needs it, not on its own.
 - G7.6.3 (done) One map of the areas for drawing and the mouse; focus apart from
   the stack of panels.
 
-#### G7.7 Tests between the step and the loop
+#### G7.7 Tests between the step and the loop (done)
 
 - A harness that lays a document out, steps keys, lays out again when the
   step asks for it, and gives the rows of the frame, without a terminal's
