@@ -175,7 +175,7 @@ fn phrase(language: &Language) -> &'static str {
 
 /// The formats named in kiri's own table. The diagram languages are rows
 /// too, from `rows`.
-static NAMED: &[Row] = &[
+static INPUT_NAMES: &[Row] = &[
     Row {
         name: "markdown",
         aliases: &["md"],
@@ -248,7 +248,7 @@ fn rows() -> impl Iterator<Item = Row> {
     let internal = INTERNAL
         .iter()
         .map(|language| diagram(language, Help::Hidden));
-    NAMED.iter().copied().chain(languages).chain(internal)
+    INPUT_NAMES.iter().copied().chain(languages).chain(internal)
 }
 
 /// The `--format` names that help and errors list, in the table's order,
