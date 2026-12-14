@@ -366,6 +366,10 @@ pub(crate) trait Pen<'d> {
     fn carry(&mut self, _piece: Piece<'d>, _rows: usize) -> (usize, usize) {
         (0, 0)
     }
+    /// Has the next page the pen lays out handed `window` blocks at first,
+    /// as many as a page of the same blocks took before. A pen that lays out
+    /// no pages ignores it.
+    fn start_with(&mut self, _window: usize) {}
     /// What the pen keeps from one piece to the next.
     fn save(&self) -> Saved;
     /// Puts the pen where `saved` was, in the file `walk` is of.
@@ -385,6 +389,9 @@ pub(crate) struct Stack {
     /// The pages of reading mode a cut that measures stacked, by their rows
     /// in the layout, for the steps to take.
     pub(super) pages: Vec<std::ops::Range<usize>>,
+    /// The window of blocks each of those pages was laid out with, in one
+    /// call, which lays it out again in one.
+    pub(super) windows: Vec<usize>,
 }
 
 impl Stack {
@@ -396,6 +403,7 @@ impl Stack {
             before,
             base,
             pages: Vec::new(),
+            windows: Vec::new(),
         }
     }
 

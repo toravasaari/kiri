@@ -65,6 +65,9 @@ pub(super) enum Kind {
     /// lays out again; while it is let go, the record of it.
     Page {
         rows: usize,
+        /// The blocks the pen handed the layout of pages when it laid the
+        /// page out in the call that made it, to lay it out again in one.
+        window: usize,
         record: Option<Rc<PageRecord>>,
     },
 }
@@ -108,7 +111,7 @@ impl Part {
 /// carry stay on them, settled as they were. The rows, when it was a page
 /// laid out; nothing changes for one that is not.
 pub(super) fn let_page_go(part: &mut Part, lines: &mut [Line]) -> Option<std::ops::Range<usize>> {
-    let Kind::Page { rows, record } = &mut part.kind else {
+    let Kind::Page { rows, record, .. } = &mut part.kind else {
         return None;
     };
     let page = part.lines.end - *rows..part.lines.end;
@@ -262,8 +265,13 @@ impl Parts<'_, '_> {
         let part = &self.progress.run.parts[index];
         let (range, start) = (part.lines.clone(), part.from.lines);
         let (before, from) = (part.from.before, part.from.pen.clone());
+        let window = match part.kind {
+            Kind::Page { window, .. } => window,
+            Kind::Stretch(_) => 0,
+        };
         let made = self.with_pen(index, &from, |pen, _| {
             let mut stack = Stack::after(start, before);
+            pen.start_with(window);
             pen.cut(&mut stack, range.end);
             Some(stack.lines)
         });

@@ -150,6 +150,19 @@ pub(crate) fn handed() -> usize {
     HANDED.with(std::cell::Cell::get)
 }
 
+#[cfg(test)]
+thread_local! {
+    /// How many times the layout of pages was called on this thread.
+    static CALLS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// How many times the layout of pages was called on this thread, each time
+/// a window of blocks was handed to it.
+#[cfg(test)]
+pub(crate) fn calls() -> usize {
+    CALLS.with(std::cell::Cell::get)
+}
+
 /// The pen of reading mode, with the cell layout's pen for what it does not
 /// lay out.
 pub(crate) struct Pixels<'a, 'd> {
@@ -308,7 +321,10 @@ impl<'a, 'd> Pixels<'a, 'd> {
                 let mut setting = Setting::new(&inputs, self.area);
                 setting.margin = self.margin;
                 #[cfg(test)]
-                HANDED.with(|handed| handed.set(handed.get() + blocks.len()));
+                {
+                    HANDED.with(|handed| handed.set(handed.get() + blocks.len()));
+                    CALLS.with(|calls| calls.set(calls.get() + 1));
+                }
                 engine::lines(&blocks, &ids, self.reading, &setting)
             };
             // A page that takes all it was given may take more.
@@ -316,6 +332,7 @@ impl<'a, 'd> Pixels<'a, 'd> {
                 window = window.saturating_mul(2);
                 continue;
             }
+            let used = window;
             // The next page is about as long as this one.
             window = WINDOW.max(2 * page.taken);
             self.window = window;
@@ -326,6 +343,7 @@ impl<'a, 'd> Pixels<'a, 'd> {
             }
             if note {
                 stack.pages.push(stack.len() - rows..stack.len());
+                stack.windows.push(used);
             }
             self.joined = true;
             self.margin = page.margin;
@@ -389,6 +407,10 @@ impl<'d> Pen<'d> for Pixels<'_, 'd> {
     /// that the steps can let it go.
     fn cut_measured(&mut self, stack: &mut Stack, until: usize) -> bool {
         self.cut_pages(stack, until, true)
+    }
+
+    fn start_with(&mut self, window: usize) {
+        self.window = window.max(WINDOW);
     }
 
     fn save(&self) -> Saved {

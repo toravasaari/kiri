@@ -562,11 +562,12 @@ fn cut<'d>(pen: &mut impl Pen<'d>, stack: &mut Stack, until: usize, measure: boo
 /// lines are settled. The stack is told of no page any more.
 fn note_pages(run: &mut Run, stack: &mut Stack, start: &Checkpoint, pages: bool) {
     let laid = std::mem::take(&mut stack.pages);
+    let windows = std::mem::take(&mut stack.windows);
     if !pages {
         return;
     }
     debug_assert!(laid.len() <= 1, "a cut of the steps lays one page");
-    for page in laid {
+    for (page, window) in laid.into_iter().zip(windows) {
         let newest = (run.parts.iter())
             .rposition(|part| part.last && matches!(part.kind, Kind::Page { .. }));
         if let Some(newest) = newest {
@@ -580,6 +581,7 @@ fn note_pages(run: &mut Run, stack: &mut Stack, start: &Checkpoint, pages: bool)
             laid: true,
             kind: Kind::Page {
                 rows: page.len(),
+                window,
                 record: None,
             },
         });
