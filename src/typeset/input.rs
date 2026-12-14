@@ -288,7 +288,7 @@ pub fn detect(path: &Path, head: &[u8]) -> Input {
     let extension = path.extension().and_then(OsStr::to_str);
     // Each extension leads to one format, so the order of rows does not
     // matter; `each_name_and_extension_leads_to_one_format` checks that.
-    if let Some(row) = extension.and_then(|e| rows().find(|row| row.has_extension(e))) {
+    if let Some(row) = extension.and_then(by_extension) {
         row.input
     } else if !looks_like_text(head) && image::guess_format(head).is_ok() {
         Input::Image(Format::Detect)
@@ -397,14 +397,17 @@ fn is_diff(source: &str) -> bool {
     )
 }
 
+/// The row whose files have the extension `extension`.
+fn by_extension(extension: &str) -> Option<Row> {
+    rows().find(|row| row.has_extension(extension))
+}
+
 /// The diagram language whose files have the extension `extension`.
 fn diagram_file(extension: &str) -> Option<&'static str> {
-    rows()
-        .find(|row| row.has_extension(extension))
-        .and_then(|row| match row.input {
-            Input::Diagram(language) => Some(language),
-            _ => None,
-        })
+    by_extension(extension).and_then(|row| match row.input {
+        Input::Diagram(language) => Some(language),
+        _ => None,
+    })
 }
 
 /// Whether `head`, the start of a file, is text: UTF-8, perhaps cut inside
