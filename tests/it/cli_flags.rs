@@ -1,0 +1,103 @@
+//! The kinds of file given alone, end to end: what the plain, text and
+//! images flags of a run decide for each kind, as they are today. The flags
+//! are computed from the files in `route.rs`; these pins are how a change to
+//! them shows.
+
+use crate::common::{Scratch, command, kiri_on, text, write};
+
+/// A reading-mode message, which kiri tells on standard error.
+const READING: &str = "reading mode needs pictures fine enough for text";
+
+/// Runs kiri on `path` in plain mode with reading mode asked for by the
+/// environment, which a run is not named for.
+fn plain_read(dir: &Scratch, path: &std::path::Path) -> std::process::Output {
+    command(dir)
+        .env("KIRI_READING", "1")
+        .args(["--mode", "plain"])
+        .arg(path)
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn reading_mode_is_told_for_a_document_or_a_table_alone_only() {
+    let dir = Scratch::new("flags-reading-told");
+    let files = [
+        ("a.md", "# Title\n"),
+        ("t.csv", "a,b\n1,2\n"),
+        ("t.txt", "hello\n"),
+        ("f.mmd", "flowchart TD\n"),
+    ];
+    for (name, source) in files {
+        let path = dir.join(name);
+        write(&path, source);
+        let out = plain_read(&dir, &path);
+        assert!(out.status.success(), "{name}: {}", text(&out.stderr));
+        let told = text(&out.stderr).contains(READING);
+        // A document and a table are told; text and a diagram, shown as they
+        // are, are not.
+        let expected = matches!(name, "a.md" | "t.csv");
+        assert_eq!(told, expected, "{name}: {}", text(&out.stderr));
+    }
+}
+
+#[test]
+fn each_kind_alone_is_printed_as_it_is_today() {
+    let dir = Scratch::new("flags-kinds-alone");
+    let cases = [
+        ("t.txt", "hello\n", "hello\n"),
+        ("f.mmd", "flowchart TD\n", "flowchart TD\n"),
+    ];
+    for (name, source, shown) in cases {
+        let path = dir.join(name);
+        write(&path, source);
+        let out = kiri_on(&dir, &path, &["--mode", "plain"]);
+        assert!(out.status.success(), "{name}: {}", text(&out.stderr));
+        assert_eq!(text(&out.stdout), shown, "{name}");
+    }
+    // A table is drawn as a table, with its rules.
+    let table = dir.join("t.csv");
+    write(&table, "a,b\n1,2\n");
+    let out = kiri_on(&dir, &table, &["--mode", "plain"]);
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    let drawn = text(&out.stdout);
+    assert!(drawn.contains("│ a │ b │"), "{drawn:?}");
+}
+
+#[test]
+fn an_image_alone_that_cannot_be_shown_fails_with_its_error_only() {
+    let dir = Scratch::new("flags-image-alone");
+    let image = dir.join("broken.png");
+    write(&image, "not a picture\n");
+    let out = kiri_on(&dir, &image, &["--mode", "plain"]);
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(text(&out.stdout), "", "a picture alone prints nothing else");
+    assert!(
+        text(&out.stderr).contains("broken.png: the terminal cannot show images"),
+        "{}",
+        text(&out.stderr)
+    );
+}
+
+#[test]
+fn an_image_among_documents_is_not_alone_and_the_documents_are_printed() {
+    let dir = Scratch::new("flags-image-among");
+    let image = dir.join("broken.png");
+    write(&image, "not a picture\n");
+    let document = dir.join("a.md");
+    write(&document, "# Title\n");
+    let out = kiri_on(&dir, &image, &["--mode", "plain"]);
+    assert_eq!(out.status.code(), Some(1));
+    let several = command(&dir)
+        .args(["--mode", "plain"])
+        .arg(&document)
+        .arg(&image)
+        .output()
+        .unwrap();
+    assert_eq!(several.status.code(), Some(1));
+    assert!(
+        text(&several.stdout).contains("Title"),
+        "{}",
+        text(&several.stdout)
+    );
+}
