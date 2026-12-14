@@ -44,10 +44,10 @@ impl Input {
     /// that names `path`. A warning about the front matter, and one about
     /// each kind of Markdown element that is left out, goes to `warn`.
     ///
-    /// This is the pure step: a format that a program draws first runs
-    /// through the work runner, which hands its result to this. Whether
-    /// plain output gets the source as it is, not a document, is for the
-    /// caller to ask.
+    /// This is the pure step: a format that a program draws first (none
+    /// yet) would run through the work runner before this. Whether plain
+    /// output gets the source as it is, not a document, is for the caller
+    /// to ask.
     pub fn parse(
         self,
         source: &str,
