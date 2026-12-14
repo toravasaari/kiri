@@ -455,20 +455,13 @@ impl World {
     /// the layout is shown again, as the loop's round does.
     fn inner_turn(&mut self, idle: bool) -> Again {
         let content = self.views.content(self.sheet);
-        let top = self.view.as_ref().map_or(0, View::top);
         let clock = self.clock;
         let ticked = &mut self.ticked;
         let now = move || clock;
         let state = &mut self.state;
         let at = (content, &self.inputs);
-        ready::inner_turn(
-            state,
-            &mut self.laid,
-            idle,
-            at,
-            (top, self.rows),
-            (&now, ticked),
-        )
+        let view = self.view.as_mut().expect("a view on the layout");
+        ready::inner_turn(state, (&mut self.laid, view), idle, at, (&now, ticked))
     }
 
     /// The layout ended as `closed` says: what it left is taken in, and the
@@ -660,7 +653,7 @@ impl World {
                 }
                 if matches!(effect, Effect::Draw(..))
                     && !ends
-                    && ready::only_measured(&*pager.layout.view, laid)
+                    && ready::needs_laying(&*pager.layout.view, laid)
                 {
                     return Ended::Measured;
                 }

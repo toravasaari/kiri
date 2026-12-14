@@ -87,29 +87,32 @@ pub(crate) fn to_window(laid: &mut Laid, range: Range<usize>, caps: &Capabilitie
     }
 }
 
-/// Whether the view comes to lines of `laid` that are only measured: those
-/// are laid out before the view is drawn.
-pub(crate) fn only_measured(view: &View, laid: &Laid) -> bool {
+/// Whether the view comes to lines of `laid` that are only measured, or waits
+/// for lines that are not laid yet: those are laid out before the view is
+/// drawn.
+pub(crate) fn needs_laying(view: &View, laid: &Laid) -> bool {
+    if view.need().is_some() {
+        return true;
+    }
     let (visible, measured) = (view.visible(), laid.measured());
     let first = measured.partition_point(|lines| lines.end <= visible.start);
     (measured.get(first)).is_some_and(|lines| lines.start < visible.end)
 }
 
-/// What a layout does when its view came to lines that are only measured,
-/// or, when `idle`, when no key waits and it has work left in the
-/// background: the lines are laid out or a piece of the work is done for the
-/// view whose top line is `top`, in a window of `rows` rows, and the state
-/// takes the lines that came. `now` is the clock, and `ticked` when the
-/// pager last took a turn. How the layout is shown again.
+/// What a layout does when its view came to lines that are only measured or
+/// waits for lines that are not laid, or, when `idle`, when no key waits and
+/// it has work left in the background: the lines are laid out or a piece of
+/// the work is done for `view`, which takes the rows of the lines that came,
+/// and the state takes the lines too. `now` is the clock, and `ticked` when
+/// the pager last took a turn. How the layout is shown again.
 pub(crate) fn inner_turn(
     state: &mut State,
-    laid: &mut Laid,
+    (laid, view): (&mut Laid, &mut View),
     idle: bool,
     (content, inputs): (Content, &Inputs),
-    (top, rows): (usize, usize),
     (now, ticked): (&dyn Fn() -> Instant, &mut Instant),
 ) -> Again {
-    let changed = extend::went_on(laid, idle, (content, inputs), (top, rows), now);
+    let changed = extend::went_on(laid, idle, (content, inputs), view, now);
     state.extended((laid.map(), laid.lines()));
     turn_after(!changed.is_empty(), ticked, now())
 }
@@ -206,7 +209,7 @@ pub(crate) fn viewed(
     let heights = (laid.lines().iter())
         .map(|line| usize::from(output::rows(line, caps)))
         .collect();
-    let sized = (heights, (laid.lines(), laid.map()), rows);
+    let sized = (heights, (laid.lines(), laid.map()), (rows, laid.is_whole()));
     let (_, sources) = layouts::named(session, view, content);
     let files = Files::new(&sources, laid.map(), laid.len());
     let covers = state.covers(&files);

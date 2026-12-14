@@ -338,11 +338,9 @@ impl<T: Terminal> Driver<'_, '_, '_, T> {
             };
             let terminal = &*self.tools.terminal;
             let clock = (&(|| terminal.now()) as &dyn Fn() -> Instant, &mut ticked);
-            let view = (shown.top(), rows);
             let (state, laid_in) = (&mut self.state, (content, &*inputs));
-            again = Some(ready::inner_turn(
-                state, &mut laid, idle, laid_in, view, clock,
-            ));
+            let lines = (&mut laid, &mut shown);
+            again = Some(ready::inner_turn(state, lines, idle, laid_in, clock));
         };
         if closed.quit {
             return Ok(false);
@@ -706,7 +704,7 @@ fn show(
             // animations is still done.
             if matches!(effect, Effect::Draw(..))
                 && !ends
-                && ready::only_measured(pager.layout.view, laid)
+                && ready::needs_laying(pager.layout.view, laid)
             {
                 for effect in effects {
                     if let Effect::Animate(commands) = effect {

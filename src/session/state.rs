@@ -204,7 +204,7 @@ impl Backgrounds {
 
 /// A layout as the view is made for it: the heights of its lines, the lines
 /// and their map, and the window's rows.
-pub(crate) type Laid<'a> = (Vec<usize>, (&'a [Line], &'a Map), usize);
+pub(crate) type Laid<'a> = (Vec<usize>, (&'a [Line], &'a Map), (usize, bool));
 
 /// Where the focus is, as the terminal tells with focus reporting: under
 /// tmux, whether the pane is in the window shown.
@@ -407,7 +407,8 @@ impl State {
     }
 
     /// The view of a new layout, of lines with these `heights` and this
-    /// map, in a window of `rows`: `view` as it was, kept in its place,
+    /// map, in a window of `rows`, and whether the layout is `whole` or goes
+    /// on: `view` as it was, kept in its place,
     /// or a new one when there was none. After a reload the view stays on
     /// the block it was on, and following on auto moves on from there to a
     /// change, whose lines are tinted at `now` when the colours allow it.
@@ -415,13 +416,15 @@ impl State {
     pub(crate) fn view_for(
         &mut self,
         view: Option<View>,
-        (heights, (lines, map), rows): Laid,
+        (heights, (lines, map), (rows, whole)): Laid,
         (tintable, now): (bool, Instant),
         covers: Vec<Range<usize>>,
     ) -> View {
         let doc = doc!(self);
         let Some(old) = view else {
-            return View::new(heights, rows).covering(covers);
+            let mut view = View::new(heights, rows).covering(covers);
+            view.set_whole(whole);
+            return view;
         };
         // Lines made again for the same content keep a blank top line as it
         // is; otherwise it goes to the start of the next block.
@@ -432,6 +435,7 @@ impl State {
         // Without an anchor, as in a step test that did not lay the
         // document out through the pager, the top line stays the same line.
         let mut view = View::at(heights.clone(), rows, old.top()).covering(covers);
+        view.set_whole(whole);
         if let Some(anchor) = anchor {
             view.restore(&anchor, map, exact);
         }
