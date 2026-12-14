@@ -72,6 +72,8 @@ impl Aligned for Anchor {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct View {
     heights: Vec<usize>,
+    /// The rows of all of `heights`, kept as lines are added.
+    total: usize,
     rows: usize,
     top: usize,
     /// The lines that have a sticky row over them while one of them is the
@@ -91,13 +93,23 @@ impl View {
     /// `top` as the top line, or the last page when `top` is further down.
     pub fn at(heights: Vec<usize>, rows: usize, top: usize) -> Self {
         let mut view = Self {
-            heights,
+            heights: Vec::new(),
+            total: 0,
             rows,
             top,
             covers: Vec::new(),
         };
+        view.extend(heights);
         view.top = top.min(view.last_top());
         view
+    }
+
+    /// Adds lines of `heights` rows each after the lines the view has.
+    pub fn extend(&mut self, heights: impl IntoIterator<Item = usize>) {
+        for height in heights {
+            self.heights.push(height);
+            self.total += height;
+        }
     }
 
     /// The first line shown.
@@ -145,9 +157,8 @@ impl View {
 
     /// How far down the document the view is.
     pub fn position(&self) -> Position {
-        let total: usize = self.heights.iter().sum();
         let down: usize = self.heights[..self.visible().end].iter().sum();
-        let percent = (down * 100).checked_div(total).unwrap_or(100);
+        let percent = (down * 100).checked_div(self.total).unwrap_or(100);
         Position {
             percent: u8::try_from(percent).unwrap_or(100),
         }
@@ -261,7 +272,7 @@ impl View {
     /// the document fits in the window above [`BOTTOM_MARGIN`] empty rows.
     /// A document that fits in the window has no other page.
     fn last_top(&self) -> usize {
-        if self.heights.iter().sum::<usize>() <= self.rows {
+        if self.total <= self.rows {
             return 0;
         }
         let room = self.rows.saturating_sub(BOTTOM_MARGIN);

@@ -872,3 +872,19 @@ fn the_anchor_of_the_end_is_the_end_unless_the_lines_are_made_again() {
     again.restore(&Anchor::End, &map, false);
     assert_eq!(again.top(), view.top());
 }
+
+#[test]
+fn extending_a_view_gives_the_view_of_all_its_lines_built_at_once() {
+    let heights: Vec<usize> = (0..40).map(|line| 1 + line % 3).collect();
+    let mut grown = View::new(heights[..10].to_vec(), 8);
+    grown.extend(heights[10..25].iter().copied());
+    grown.extend(heights[25..].iter().copied());
+    let whole = View::new(heights.clone(), 8);
+    assert_eq!(grown, whole);
+    assert_eq!(grown.position(), whole.position());
+    let mut scrolled = grown.clone();
+    scrolled.scroll(Motion::End);
+    let mut built = whole.clone();
+    built.scroll(Motion::End);
+    assert_eq!(scrolled.visible(), built.visible());
+}
