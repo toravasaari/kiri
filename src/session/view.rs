@@ -13,6 +13,7 @@
 use std::ops::Range;
 
 use crate::session::edition::{Aligned, Moves};
+use crate::session::reveal::Show;
 use crate::typeset::locate::Map;
 use crate::typeset::position::Pos;
 
@@ -44,8 +45,23 @@ pub struct Position {
 pub enum Need {
     /// The end of the document.
     End,
-    /// A place that no laid line shows.
+    /// The line a motion or a jump past the laid lines wanted for its top:
+    /// the next page of a page down, or the line a jump named.
+    Line(usize),
+    /// A place that no laid line shows, which the view comes back to.
     Place(Pos),
+    /// A range that no laid line shows, which a jump brings into view as
+    /// `Show` says once the layout has laid its lines out.
+    Reveal(Range<Pos>, Show),
+}
+
+/// What a motion that wants the top at `line` waits for: the end of the
+/// document when it asked for as far as it goes, the line otherwise.
+fn wanted(line: usize) -> Need {
+    match line {
+        usize::MAX => Need::End,
+        line => Need::Line(line),
+    }
 }
 
 /// Where a view is in the document, as a place and not a line, so that it
@@ -138,9 +154,43 @@ impl View {
         }
     }
 
+    /// Adds lines of `heights` rows each, for a layout that went on, which
+    /// is `whole` now or not. A motion that waited for lines goes where it
+    /// wanted when they are laid: the next page of a page down once a window
+    /// of lines is there, the last page for `G` once the layout is whole.
+    pub fn grown(&mut self, heights: impl IntoIterator<Item = usize>, whole: bool) {
+        self.extend(heights);
+        self.whole = whole;
+        let laid = self.heights.len();
+        self.need = match self.need.take() {
+            Some(Need::End) if whole => {
+                self.top = self.last_top();
+                None
+            }
+            Some(Need::Line(line)) if whole || line.saturating_add(self.rows) <= laid => {
+                self.top = line.min(self.last_top());
+                None
+            }
+            _ if whole => None,
+            need => need,
+        };
+    }
+
+    /// Waits for the layout to lay out the range `range`, which no line shows
+    /// yet, when the view is not whole: a jump to it that the lines cannot
+    /// make yet, which brings it into view as `show` says when it can.
+    pub fn wait_for(&mut self, range: Range<Pos>, show: Show) {
+        self.wish(Need::Reveal(range, show));
+    }
+
     /// What the view waits for, while it is not whole.
     pub fn need(&self) -> Option<&Need> {
         self.need.as_ref()
+    }
+
+    /// Forgets what the view waits for: it came where it wanted.
+    pub fn settled(&mut self) {
+        self.need = None;
     }
 
     /// Keeps `need` as what the view waits for, when it is not whole.
@@ -150,20 +200,20 @@ impl View {
         }
     }
 
-    /// Keeps the end as the need when `line` is past the laid lines, and
-    /// forgets the need otherwise: it is the last one asked.
+    /// Keeps `line` as the need when it is past the laid lines, and forgets
+    /// the need otherwise: it is the last one asked.
     fn wish_line(&mut self, line: usize) {
         match line >= self.heights.len() {
-            true => self.wish(Need::End),
+            true => self.wish(wanted(line)),
             false => self.need = None,
         }
     }
 
-    /// Keeps the end as the need when a motion wants a top below the last
-    /// page of the laid lines, and forgets the need otherwise.
+    /// Keeps `top` as the need when a motion wants a top below the last page
+    /// of the laid lines, and forgets the need otherwise.
     fn wish_top(&mut self, top: usize) {
         match top > self.last_top() {
-            true => self.wish(Need::End),
+            true => self.wish(wanted(top)),
             false => self.need = None,
         }
     }

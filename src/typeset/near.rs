@@ -32,6 +32,7 @@ use crate::typeset::reading::engine;
 use crate::typeset::reading::pen::Pixels;
 use crate::typeset::style::Line;
 use crate::typeset::walk::Walk;
+use std::ops::Range;
 use std::rc::Rc;
 
 /// A part of a layout that measures: its lines are laid out, or only
@@ -64,6 +65,9 @@ pub(super) enum Kind {
     /// lays out again; while it is let go, the record of it.
     Page {
         rows: usize,
+        /// The blocks the pen handed the layout of pages when it laid the
+        /// page out in the call that made it, to lay it out again in one.
+        window: usize,
         record: Option<Rc<PageRecord>>,
     },
 }
@@ -107,7 +111,7 @@ impl Part {
 /// carry stay on them, settled as they were. The rows, when it was a page
 /// laid out; nothing changes for one that is not.
 pub(super) fn let_page_go(part: &mut Part, lines: &mut [Line]) -> Option<std::ops::Range<usize>> {
-    let Kind::Page { rows, record } = &mut part.kind else {
+    let Kind::Page { rows, record, .. } = &mut part.kind else {
         return None;
     };
     let page = part.lines.end - *rows..part.lines.end;
@@ -261,8 +265,13 @@ impl Parts<'_, '_> {
         let part = &self.progress.run.parts[index];
         let (range, start) = (part.lines.clone(), part.from.lines);
         let (before, from) = (part.from.before, part.from.pen.clone());
+        let window = match part.kind {
+            Kind::Page { window, .. } => window,
+            Kind::Stretch(_) => 0,
+        };
         let made = self.with_pen(index, &from, |pen, _| {
             let mut stack = Stack::after(start, before);
+            pen.start_with(window);
             pen.cut(&mut stack, range.end);
             Some(stack.lines)
         });
@@ -399,6 +408,13 @@ impl Parts<'_, '_> {
 /// out while any of its rows is this near, so the page that holds the view
 /// stays, and the pages on each side while they are close.
 const KEPT_NEAR: usize = 2048;
+
+/// Whether a part of `lines` stays laid out for a view near the lines
+/// `near`: when any of its rows is within [`KEPT_NEAR`] of them.
+pub(super) fn keeps(lines: &Range<usize>, near: &Range<usize>) -> bool {
+    let far = near.start.saturating_sub(KEPT_NEAR)..near.end.saturating_add(KEPT_NEAR);
+    lines.start < far.end && far.start < lines.end
+}
 
 /// How many lines past the lines that are wanted the stretches are laid
 /// out in the background, so that a reader who reads on meets them laid

@@ -20,7 +20,7 @@ use crate::typeset::style::Line;
 /// How a range is brought into view: by the rules of the view for what it
 /// shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Show {
+pub enum Show {
     /// Its first line at the top, unless it is in view already: a search
     /// match (`View::reveal`).
     Line,
@@ -64,6 +64,18 @@ impl Seen<'_> {
     }
 }
 
+/// Brings the lines `lines` of a layout of `count` lines into `view` as
+/// `show` says.
+pub(crate) fn bring(view: &mut View, show: Show, lines: Range<usize>, count: usize) {
+    let first = lines.start.min(count.saturating_sub(1));
+    match show {
+        Show::Line => view.reveal(first),
+        Show::Top => view.show_at_top(first),
+        Show::Whole => view.show_whole(lines),
+        Show::Change => view.show_change(lines),
+    }
+}
+
 /// Brings `range` into `view` as `show` says, and scrolls the band that
 /// shows it, when it is in one, to it. Whether a band was scrolled or
 /// selected, or why `range` is not shown, and then the view stays.
@@ -74,18 +86,32 @@ pub(crate) fn reveal(
     view: &mut View,
     (bands, edition): (&mut Bands, &Edition),
 ) -> Result<bool, Hidden> {
-    let (parts, lines) = at.shown(range)?;
-    match show {
-        Show::Line => view.reveal(lines.start.min(at.lines.len().saturating_sub(1))),
-        Show::Top => view.show_at_top(lines.start.min(at.lines.len().saturating_sub(1))),
-        Show::Whole => view.show_whole(lines.clone()),
-        Show::Change => {
-            view.show_change(lines);
-            return Ok(false);
+    let (parts, lines) = match at.shown(range) {
+        Ok(shown) => shown,
+        // A view that is not whole waits for the layout to reach the place,
+        // and the band that shows it is scrolled to it then.
+        Err(Hidden::NotLaidOut) => {
+            view.wait_for(range.clone(), show);
+            if show != Show::Change {
+                bands.wait_to_show(range);
+            }
+            return Err(Hidden::NotLaidOut);
         }
+        Err(why) => return Err(why),
+    };
+    if show == Show::Change {
+        view.show_change(lines);
+        return Ok(false);
     }
+    bring(view, show, lines.clone(), at.lines.len());
     // A range in a band scrolls the band to it, and selects it.
     let band = parts.iter().find_map(|part| part.band.as_ref());
+    // A page that is let go knows no band's pixels: the band is scrolled to
+    // the range when the page is laid out.
+    let stands_in = (at.lines.get(lines.start)).is_some_and(|line| line.measured.is_some());
+    if band.is_none() && stands_in && show != Show::Change {
+        bands.wait_to_show(range);
+    }
     let scrolled =
         band.and_then(|across| bands.reveal(edition, at.map, lines.start, across.pixels.clone()));
     Ok(scrolled == Some(true))

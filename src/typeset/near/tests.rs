@@ -73,6 +73,7 @@ fn the_pen_a_part_is_laid_with_is_the_pen_of_the_layouts_engine() {
             laid: true,
             kind: Kind::Page {
                 rows: end - from.lines,
+                window: 0,
                 record: None,
             },
         });
@@ -113,7 +114,11 @@ fn first_page(laid: &mut Laid) -> (std::ops::Range<usize>, Vec<Line>) {
         from: first.clone(),
         last: false,
         laid: true,
-        kind: Kind::Page { rows, record: None },
+        kind: Kind::Page {
+            rows,
+            window: 0,
+            record: None,
+        },
     });
     let page = lines[range.clone()].to_vec();
     (range, page)
@@ -297,6 +302,73 @@ fn a_reading_layout_that_measures_lets_go_of_its_pages_but_the_newest() {
         "every page but the newest is let go"
     );
     assert!(!let_go(last), "the newest is laid out");
+}
+
+#[test]
+fn a_reading_layout_gone_on_with_a_near_range_keeps_the_page_that_holds_it_laid() {
+    let document = longer();
+    let inputs = inputs(true);
+    let content = Content::Document(&document);
+    let whole = driver::laid(content, &inputs);
+    let pages = engine::pages(whole.lines());
+    // A view in the last rows of the first page: its near lines reach into
+    // the second.
+    let first = pages[0].lines.clone();
+    let near = first.end - 100..first.end + 200;
+    let gone_to_the_second = |near: Option<std::ops::Range<usize>>| {
+        let mut laid = Laid::begin_measured(content, 0, &inputs);
+        if let Some(near) = near {
+            laid.keeps_near(near);
+        }
+        laid.extend(content, &inputs, first.end + 1);
+        assert!(!laid.is_whole(), "more pages are to come");
+        laid
+    };
+    let without = gone_to_the_second(None);
+    assert!(
+        without.lines()[first.clone()].iter().all(stands_in),
+        "the first page is let go when the second is made"
+    );
+    let with = gone_to_the_second(Some(near));
+    assert!(
+        !with.lines()[first.clone()].iter().any(stands_in),
+        "the first page stays laid out: the view is near its end"
+    );
+    // The pages far from the view are let go as they are made.
+    let mut laid = Laid::begin_measured(content, 0, &inputs);
+    laid.keeps_near(0..100);
+    laid.extend(content, &inputs, pages[2].lines.end);
+    let second = pages[1].lines.clone();
+    assert!(
+        laid.lines()[second].iter().all(stands_in),
+        "far from 0..100"
+    );
+}
+
+#[test]
+fn a_page_laid_again_is_one_call_to_the_layout_of_pages() {
+    use crate::typeset::reading::pen::calls;
+    let document = longer();
+    let inputs = inputs(true);
+    let content = Content::Document(&document);
+    let pages = engine::pages(driver::laid(content, &inputs).lines());
+    let mut laid = driver::laid_measured(content, 0, &inputs);
+    let first = pages[0].lines.clone();
+    assert!(laid.lines()[first.clone()].iter().all(stands_in));
+    let before = calls();
+    let changed = laid.show(content, &inputs, 0..10);
+    assert_eq!(
+        changed,
+        std::slice::from_ref(&first),
+        "the first page is laid out again"
+    );
+    assert_eq!(calls() - before, 1, "a window that holds the page, at once");
+    // A page that took a window as large as the one before it, as the pages
+    // after the first do, is laid again in one call as well.
+    let second = pages[1].lines.clone();
+    let before = calls();
+    laid.show(content, &inputs, second.start..second.start + 10);
+    assert_eq!(calls() - before, 1);
 }
 
 #[test]

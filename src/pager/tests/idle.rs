@@ -23,7 +23,7 @@ fn layouts() -> (Laid, Laid) {
 fn a_wait_for_keys_with_work_left_and_no_key_is_idle() {
     let (large, _) = layouts();
     assert!(
-        large.pending(layouts::near(0, ROWS), layouts::COLOUR_BUDGET),
+        large.pending(extend::near(0, ROWS), extend::COLOUR_BUDGET),
         "the layout has work"
     );
     let mut terminal = Fake::new(80, 24, &[b""]);
@@ -49,7 +49,7 @@ fn a_wait_for_keys_with_work_left_and_a_key_gives_the_key() {
 fn a_wait_with_no_work_left_and_an_effect_that_is_no_wait_are_carried_out() {
     let (large, small) = layouts();
     assert!(
-        !small.pending(layouts::near(0, ROWS), layouts::COLOUR_BUDGET),
+        !small.pending(extend::near(0, ROWS), extend::COLOUR_BUDGET),
         "the layout has none"
     );
     let mut terminal = Fake::new(80, 24, &[b"j"]);
@@ -59,4 +59,173 @@ fn a_wait_with_no_work_left_and_an_effect_that_is_no_wait_are_carried_out() {
     assert!(matches!(other, Before::Carry));
     // Neither read the terminal, so the key is still there.
     assert!(terminal.waits.is_empty());
+}
+
+/// The source of a reading layout of `count` paragraphs.
+fn paragraphs(count: usize) -> String {
+    (0..count)
+        .map(|n| format!("Paragraph {n} of a long document, with words to wrap.\n\n"))
+        .collect()
+}
+
+/// Inputs for reading mode on kitty.
+fn reading_inputs() -> Inputs {
+    let caps = Capabilities {
+        cell_pixels: Some((10, 20)),
+        ..Capabilities::kitty(80)
+    };
+    Inputs {
+        reading: Some(super::reading::reading()),
+        ..Inputs::new(caps)
+    }
+}
+
+#[test]
+fn a_reading_layout_that_is_not_whole_is_idle_work_and_a_whole_one_is_not() {
+    let inputs = reading_inputs();
+    let document = crate::typeset::parse::parse(&paragraphs(9000));
+    let mut laid = crate::typeset::driver::begun_measured(Content::Document(&document), 0, &inputs);
+    assert!(!laid.is_whole());
+    assert!(crate::pager::idle::pending(&laid, (0, ROWS)));
+    let mut terminal = Fake::new(80, 24, &[b""]);
+    let before = before_wait(&Effect::Read, &laid, (0, ROWS), &mut terminal).unwrap();
+    assert!(matches!(before, Before::Idle), "no key waits: idle");
+    let mut terminal = Fake::new(80, 24, &[b"j"]);
+    let before = before_wait(&Effect::Read, &laid, (0, ROWS), &mut terminal).unwrap();
+    assert!(matches!(before, Before::Keys(_)), "a key comes first");
+    // Laid out whole, with the first page back near the view, the layout
+    // has nothing left for the idle time.
+    laid.extend(Content::Document(&document), &inputs, usize::MAX);
+    assert!(laid.is_whole());
+    laid.show(Content::Document(&document), &inputs, extend::near(0, ROWS));
+    assert!(!crate::pager::idle::pending(&laid, (0, ROWS)));
+    let mut terminal = Fake::new(80, 24, &[b"j"]);
+    let done = before_wait(&Effect::Read, &laid, (0, ROWS), &mut terminal).unwrap();
+    assert!(matches!(done, Before::Carry));
+}
+
+#[test]
+fn the_loop_lays_a_long_reading_document_out_in_the_idle_time_and_then_waits() {
+    let document = crate::typeset::parse::parse(&paragraphs(9000));
+    let idle = 6;
+    let mut keys: Vec<&[u8]> = vec![&b""[..]; idle];
+    keys.extend([&b"G"[..], b"q"]);
+    let mut terminal = Fake::new(80, 24, &keys);
+    let mut inputs = reading_inputs();
+    let options = Options {
+        reading: Some(super::reading::reading()),
+        ..Options::new(SearchCase::Smart)
+    };
+    run_document(&document, &mut inputs, options, &mut terminal);
+    let idle_reads = terminal.waits.iter().filter(|wait| wait.is_zero()).count();
+    assert!(idle_reads > 0, "the layout is laid out while no key waits");
+    assert!(idle_reads < idle, "and it ends: the layout is whole");
+}
+
+#[test]
+fn what_an_image_on_a_late_page_left_is_told_when_the_layout_is_whole() {
+    use crate::images::Source;
+    use crate::typeset::images::animation::{Animation, Frame, Plays};
+    // An animation over the frame budget on a page that the first frame does
+    // not lay out: it is left on its first frame, which the status line warns
+    // of once the layout has laid its page out, in the idle time.
+    let text = paragraphs(6000);
+    let document = crate::typeset::parse::parse(&format!("{text}![wide](wide.gif)\n\n{text}"));
+    let frame = Frame {
+        image: image::RgbaImage::from_pixel(300, 180, image::Rgba([255, 0, 0, 255])),
+        gap: Duration::from_millis(100),
+    };
+    let animation = Animation {
+        frames: vec![frame; 80],
+        plays: Plays::Forever,
+        over_budget: false,
+    };
+    let mut inputs = reading_inputs();
+    inputs.caps.cell_pixels = Some((32, 64));
+    inputs.images.insert(
+        "wide.gif",
+        Ok(Source::Animated(std::sync::Arc::new(animation))),
+    );
+    let options = Options {
+        reading: Some(super::reading::reading()),
+        ..Options::new(SearchCase::Smart)
+    };
+    // Reads with no key until the layout is whole, then the last frame.
+    let mut keys: Vec<&[u8]> = vec![&b""[..]; 40];
+    keys.push(b"q");
+    let mut terminal = Fake::new(80, 24, &keys);
+    run_document(&document, &mut inputs, options, &mut terminal);
+    let frames = terminal.frames();
+    assert!(
+        !frames[0].contains('⚠'),
+        "the first frame cannot know of the late page"
+    );
+    let last = frames.last().unwrap();
+    assert!(last.contains('⚠'), "the warning is told: {last}");
+}
+
+#[test]
+fn a_picture_of_the_first_page_is_held_while_the_loop_lays_the_rest_out_and_when_it_ends() {
+    use crate::images::Source;
+    let text = paragraphs(6000);
+    let document = crate::typeset::parse::parse(&format!("![a](a.png)\n\n{text}"));
+    let mut inputs = reading_inputs();
+    inputs.images.insert(
+        "a.png",
+        Ok(Source::Raster(image::RgbaImage::from_pixel(
+            40,
+            20,
+            image::Rgba([255, 0, 0, 255]),
+        ))),
+    );
+    let options = Options {
+        reading: Some(super::reading::reading()),
+        ..Options::new(SearchCase::Smart)
+    };
+    let mut keys: Vec<&[u8]> = vec![&b""[..]; 40];
+    keys.push(b"q");
+    let mut terminal = Fake::new(80, 24, &keys);
+    run_document(&document, &mut inputs, options, &mut terminal);
+    // The pages after the first let it go if it were not kept: the layout
+    // ended with the picture scaled once and still held.
+    let cache = inputs.reading.as_ref().unwrap().pictures.borrow();
+    assert_eq!(cache.scaled(), 1, "scaled once, not again for a later page");
+    assert_eq!(cache.len(), 1, "held when the layout is whole");
+}
+
+/// A run of `document` in reading mode in a window of 80 × 24, with `keys`
+/// read in turn: the frames it drew, and how many blocks it handed to the
+/// layout of pages.
+fn reading_run(document: &Document, keys: &[&[u8]]) -> (Vec<String>, usize) {
+    let mut inputs = reading_inputs();
+    let options = Options {
+        reading: Some(super::reading::reading()),
+        ..Options::new(SearchCase::Smart)
+    };
+    let mut terminal = Fake::new(80, 24, keys);
+    let before = crate::typeset::reading::pen::handed();
+    run_document(document, &mut inputs, options, &mut terminal);
+    let handed = crate::typeset::reading::pen::handed() - before;
+    (terminal.frames(), handed)
+}
+
+#[test]
+fn a_g_that_waits_for_the_layout_is_read_between_pieces_and_q_ends_it_early() {
+    // Some 12 pages: `G` waits for all of them.
+    let document = crate::typeset::parse::parse(&paragraphs(18_000));
+    let mut whole: Vec<&[u8]> = vec![b"G"];
+    whole.extend(vec![&b""[..]; 30]);
+    whole.push(b"q");
+    let (_, all) = reading_run(&document, &whole);
+    // The same with a `q` after the first piece the wait does.
+    let (frames, handed) = reading_run(&document, &[b"G", b"", b"q"]);
+    assert!(
+        handed * 2 < all,
+        "q read between pieces: {handed} blocks handed, the whole layout takes {all}"
+    );
+    // A frame was drawn while it waited, and said that the layout goes on.
+    assert!(
+        (frames.iter()).any(|frame| frame.contains("laying out")),
+        "a frame during the wait: {frames:?}"
+    );
 }

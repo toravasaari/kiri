@@ -27,13 +27,15 @@
 //! go: the steps note each page the pen lays out as a part, keep the newest
 //! laid out, and let go of the one before it once its lines are settled.
 
+use std::ops::Range;
+
 use crate::typeset::block::Blocks;
 use crate::typeset::driver::{
     Basis, Content, Engine, Pen, Piece, Saved, Stack, Unit, end, stretch_done, units,
 };
 use crate::typeset::inputs::Inputs;
 use crate::typeset::layout::{Derived, with_cells};
-use crate::typeset::near::{Highlight, Kind, Part, let_page_go};
+use crate::typeset::near::{Highlight, Kind, Part, keeps, let_page_go};
 use crate::typeset::position::Pos;
 use crate::typeset::reading::pen::Pixels;
 use crate::typeset::style::{Line, Loading};
@@ -150,6 +152,9 @@ pub(crate) struct Progress {
     /// Whether, when it measures, the pages of reading mode it lays out are
     /// let go but the newest, until [`Laid::show`] lays them out again.
     pub(super) pages: bool,
+    /// The lines the view is near, as far as it is known while the layout
+    /// is laid out: a page near them is not let go as the next page is made.
+    pub(super) near: Option<std::ops::Range<usize>>,
     pub(super) run: Run,
 }
 
@@ -165,6 +170,7 @@ impl Progress {
             size,
             measure: false,
             pages: false,
+            near: None,
             run: Run {
                 now: Checkpoint::of_file(0, 0),
                 saved: Vec::new(),
@@ -189,6 +195,12 @@ impl Progress {
     /// it measures, from the next step on.
     pub(super) fn lets_pages_go(&mut self) {
         self.pages = true;
+    }
+
+    /// Keeps the pages of reading mode that are near the lines `near` laid
+    /// out as the layout goes on, where it lets go of the pages it lays out.
+    pub(super) fn keeps_near(&mut self, near: std::ops::Range<usize>) {
+        self.near = Some(near);
     }
 
     /// The number of the first file.
@@ -301,7 +313,12 @@ pub(super) fn advance(
         let walk = Walk::new(unit.header, &unit.document.blocks, progress.size);
         let numbers = (unit.number, unit.keys);
         let run = &mut progress.run;
-        let to = (until, progress.measure, progress.pages);
+        let to = (
+            until,
+            progress.measure,
+            progress.pages,
+            progress.near.clone(),
+        );
         let finished =
             with_cells(
                 inputs,
@@ -411,7 +428,7 @@ fn step<'d>(
     walk: &Walk<'d>,
     run: &mut Run,
     lines: &mut Vec<Line>,
-    (until, measure, pages): (usize, bool, bool),
+    (until, measure, pages, near): (usize, bool, bool, Option<std::ops::Range<usize>>),
 ) -> bool {
     let from = run.now.clone();
     pen.restore(&from.pen, walk);
@@ -424,7 +441,7 @@ fn step<'d>(
         stack.base = lines.len();
         settle(lines, &mut settled, false);
         if pages {
-            let_behind_go(run, lines, settled);
+            let_behind_go(run, lines, settled, near.as_ref());
         }
         // A step does not stop with the band of its last line waiting for
         // the line below it: the lines it leaves are those of the whole
@@ -494,7 +511,7 @@ fn step<'d>(
     lines.append(&mut stack.lines);
     settle(lines, &mut settled, finished);
     if pages {
-        let_behind_go(run, lines, settled);
+        let_behind_go(run, lines, settled, near.as_ref());
     }
     let tail = lines.get(settled).and_then(|line| line.loading.clone());
     run.now = Checkpoint {
@@ -545,11 +562,12 @@ fn cut<'d>(pen: &mut impl Pen<'d>, stack: &mut Stack, until: usize, measure: boo
 /// lines are settled. The stack is told of no page any more.
 fn note_pages(run: &mut Run, stack: &mut Stack, start: &Checkpoint, pages: bool) {
     let laid = std::mem::take(&mut stack.pages);
+    let windows = std::mem::take(&mut stack.windows);
     if !pages {
         return;
     }
     debug_assert!(laid.len() <= 1, "a cut of the steps lays one page");
-    for page in laid {
+    for (page, window) in laid.into_iter().zip(windows) {
         let newest = (run.parts.iter())
             .rposition(|part| part.last && matches!(part.kind, Kind::Page { .. }));
         if let Some(newest) = newest {
@@ -563,6 +581,7 @@ fn note_pages(run: &mut Run, stack: &mut Stack, start: &Checkpoint, pages: bool)
             laid: true,
             kind: Kind::Page {
                 rows: page.len(),
+                window,
                 record: None,
             },
         });
@@ -571,13 +590,16 @@ fn note_pages(run: &mut Run, stack: &mut Stack, start: &Checkpoint, pages: bool)
 
 /// Lets go of the pages of `run` behind the newest whose lines are among the
 /// first `settled` of `lines`, which are settled: the band of a page's last
-/// line may wait for the line below it.
-fn let_behind_go(run: &mut Run, lines: &mut [Line], settled: usize) {
+/// line may wait for the line below it. A page near the lines `near`, where
+/// the view is, stays laid out: `show` lets it go when the view is away.
+fn let_behind_go(run: &mut Run, lines: &mut [Line], settled: usize, near: Option<&Range<usize>>) {
     let mut waiting = Vec::new();
     for index in std::mem::take(&mut run.behind) {
         let part = &mut run.parts[index];
         if part.lines.end > settled {
             waiting.push(index);
+        } else if near.is_some_and(|near| keeps(&part.lines, near)) {
+            continue;
         } else if let Some(rows) = let_page_go(part, lines) {
             run.gone.push(rows);
         }
