@@ -9,6 +9,7 @@ use crate::session::step::harness::Harness;
 use crate::session::view::Need;
 use crate::typeset::parse::parse;
 use crate::typeset::position::Pos;
+use crate::typeset::reading::engine::Reading;
 use crate::typeset::reading::pen::handed;
 
 /// The window of these tests: wide enough for reading mode's text, 24 rows.
@@ -297,4 +298,76 @@ fn a_reload_at_a_place_past_the_frontier_keeps_the_place() {
     );
     assert_eq!(harness.view().top(), top, "the same lines");
     assert!(!harness.laid().is_whole());
+}
+
+/// `count` sections, each with a heading, a paragraph and a code block too
+/// wide for the area, which is a band in reading mode when wide blocks
+/// scroll, with the word `needle{n}x` far to its right.
+fn banded(count: usize) -> String {
+    let wide = "x".repeat(160);
+    (0..count)
+        .map(|n| {
+            format!(
+                "## Section {n}\n\nParagraph m{n}z of section {n}.\n\n```\n{wide} needle{n}x\n```\n\n"
+            )
+        })
+        .collect()
+}
+
+/// The harness on `banded` sections in reading mode where wide blocks
+/// scroll sideways.
+fn banded_harness() -> Harness {
+    let wide = Reading {
+        wide: crate::typeset::reading::page::Wide::Scroll,
+        ..reading()
+    };
+    let mut harness = Harness::new(&banded(900), WINDOW)
+        .caps(kitty())
+        .reading(wide);
+    harness.seen();
+    harness
+}
+
+/// How far the band that shows the line of `pos` is scrolled on the lines of
+/// the layout, and whether it is selected.
+fn band_at(harness: &mut Harness, pos: &Pos) -> (u32, bool) {
+    let line = line_of(harness, pos);
+    let laid = harness.laid();
+    let band = laid
+        .map()
+        .bands()
+        .iter()
+        .find(|band| band.lines.contains(&line));
+    band.expect("a band shows the line").scrolled(laid.lines())
+}
+
+#[test]
+fn a_jump_to_a_match_in_a_band_on_a_page_past_the_frontier_scrolls_the_band_to_it() {
+    let mut harness = banded_harness();
+    assert!(!harness.laid().is_whole());
+    harness.keys(b"/").keys(b"needle700x").keys(b"\r");
+    let code = Pos::block(0, &[3 * 700 + 2]);
+    let (offset, selected) = band_at(&mut harness, &code);
+    assert!(
+        offset > 0 && selected,
+        "the band shows the match: {offset} {selected}"
+    );
+    // The session has the same band state as the lines.
+    let (offsets, selected) = harness.state().document().bands.scrolled_and_selected();
+    assert_eq!((offsets, selected), (vec![offset], true));
+}
+
+#[test]
+fn a_band_scrolled_on_a_page_that_was_let_go_is_scrolled_again_when_the_page_is_laid_out() {
+    let mut harness = banded_harness();
+    harness.keys(b"/").keys(b"needle700x").keys(b"\r");
+    let code = Pos::block(0, &[3 * 700 + 2]);
+    let (offset, _) = band_at(&mut harness, &code);
+    assert!(offset > 0);
+    // The end of the document lets the page go, a jump to its paragraph,
+    // which is no part of the band, lays it out again.
+    harness.keys(b"G");
+    harness.keys(b"/").keys(b"m700z").keys(b"\r");
+    let (again, _) = band_at(&mut harness, &code);
+    assert_eq!(again, offset, "the band is as the session has it");
 }
