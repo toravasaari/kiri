@@ -613,9 +613,17 @@ fn a_search_over_reading_pages_let_go_finds_each_match_on_the_line_the_page_has_
     let text = text_of(content);
     let whole = crate::typeset::driver::laid(content, &inputs);
     let laid = crate::typeset::driver::laid_measured(content, 0, &inputs);
+    let stand_ins = (laid.lines().iter())
+        .filter(|line| {
+            matches!(
+                line.measured.as_deref(),
+                Some(crate::typeset::style::Measured::Page(_))
+            )
+        })
+        .count();
     assert!(
-        (laid.lines().iter()).any(|line| line.measured.is_some()),
-        "pages are let go"
+        stand_ins > 100,
+        "pages are let go: {stand_ins} stand-in lines"
     );
     let search = |laid: &crate::typeset::laid::Laid| {
         Search::new(
