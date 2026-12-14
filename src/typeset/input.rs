@@ -273,7 +273,9 @@ impl Row {
 /// whatever it holds.
 pub fn is_markdown(path: &Path) -> bool {
     let extension = path.extension().and_then(OsStr::to_str);
-    extension.is_some_and(|e| MARKDOWN.iter().any(|n| e.eq_ignore_ascii_case(n)))
+    extension
+        .and_then(by_extension)
+        .is_some_and(|row| row.input == Input::Markdown)
 }
 
 /// What the file at `path`, which starts with `head`, is. Only a Markdown
