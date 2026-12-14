@@ -888,3 +888,137 @@ fn extending_a_view_gives_the_view_of_all_its_lines_built_at_once() {
     built.scroll(Motion::End);
     assert_eq!(scrolled.visible(), built.visible());
 }
+
+/// A view of `count` lines one row high in `rows` rows, whose layout is
+/// not whole: the lines are the first part of a document.
+fn partial(count: usize, rows: usize) -> View {
+    let mut view = plain(count, rows);
+    view.set_whole(false);
+    view
+}
+
+#[test]
+fn a_view_of_a_layout_that_is_not_whole_is_never_at_the_end() {
+    let mut view = partial(10, 4);
+    view.scroll(Motion::End);
+    assert_eq!(view.top(), 8, "the last laid page");
+    assert!(!view.at_end());
+    view.set_whole(true);
+    assert!(view.at_end());
+}
+
+#[test]
+fn a_view_of_a_layout_that_is_not_whole_anchors_at_a_place_not_at_the_end() {
+    let (stream, map) = laid(SOURCE, false, 40);
+    let mut view = View::new(vec![1; stream.lines.len()], 5);
+    view.set_whole(false);
+    view.scroll(Motion::End);
+    assert!(
+        matches!(view.anchor(&map, false), Anchor::At { .. }),
+        "{:?}",
+        view.anchor(&map, false)
+    );
+    view.set_whole(true);
+    assert_eq!(view.anchor(&map, false), Anchor::End);
+}
+
+#[test]
+fn the_percent_of_a_view_that_is_not_whole_is_at_most_99() {
+    let mut view = partial(10, 4);
+    view.scroll(Motion::End);
+    assert_eq!(view.position().percent, 99);
+    view.set_whole(true);
+    assert_eq!(view.position().percent, 100);
+    // A short layout that is not whole is no more than 99 either.
+    assert_eq!(partial(3, 4).position().percent, 99);
+    // Below 99 the percent is what it is.
+    assert_eq!(partial(40, 10).position().percent, 25);
+}
+
+#[test]
+fn the_end_motion_of_a_view_that_is_not_whole_is_kept_as_the_need() {
+    let mut view = partial(10, 4);
+    assert_eq!(view.need(), None);
+    view.scroll(Motion::End);
+    assert_eq!(view.need(), Some(&Need::End));
+    // Lines laid already are no need.
+    let mut view = partial(10, 4);
+    view.scroll(Motion::Down(2));
+    assert_eq!(view.need(), None);
+}
+
+#[test]
+fn a_page_down_past_the_laid_lines_is_kept_as_the_need() {
+    let mut view = partial(10, 4);
+    view.scroll(Motion::PageDown);
+    view.scroll(Motion::PageDown);
+    assert_eq!((view.top(), view.need()), (8, None), "the lines laid");
+    view.scroll(Motion::PageDown);
+    assert_eq!(view.top(), 8, "as far as the lines go");
+    assert_eq!(view.need(), Some(&Need::End));
+}
+
+#[test]
+fn a_jump_past_the_laid_lines_is_kept_as_the_need() {
+    let mut view = partial(10, 4);
+    view.go_to(12);
+    assert_eq!(view.top(), 8, "as far as the lines go");
+    assert_eq!(view.need(), Some(&Need::End));
+    let mut view = partial(10, 4);
+    view.go_to(3);
+    assert_eq!(view.need(), None);
+    let mut view = partial(10, 4);
+    view.reveal(15);
+    assert_eq!(view.need(), Some(&Need::End));
+    let mut view = partial(10, 4);
+    view.show_at_top(15);
+    assert_eq!(view.need(), Some(&Need::End));
+    let mut view = partial(10, 4);
+    view.show_whole(8..12);
+    assert_eq!(view.need(), Some(&Need::End));
+    let mut view = partial(10, 4);
+    view.show_change(12..12);
+    assert_eq!(view.need(), Some(&Need::End));
+}
+
+#[test]
+fn a_place_no_laid_line_shows_is_kept_as_the_need_in_the_place_itself() {
+    let (stream, map) = laid(SOURCE, false, 40);
+    let place = Pos::end(0, &[99]);
+    let anchor = Anchor::At {
+        pos: place.clone(),
+        lines: 0,
+    };
+    let mut view = View::new(vec![1; stream.lines.len()], 5);
+    view.set_whole(false);
+    view.restore(&anchor, &map, false);
+    assert_eq!(view.need(), Some(&Need::Place(place)));
+    assert_eq!(view.visible().end, stream.lines.len(), "the last laid page");
+    // The end of the document is the need of an end anchor.
+    let mut view = View::new(vec![1; stream.lines.len()], 5);
+    view.set_whole(false);
+    view.restore(&Anchor::End, &map, false);
+    assert_eq!(view.need(), Some(&Need::End));
+}
+
+#[test]
+fn a_motion_past_the_laid_lines_of_a_whole_view_is_no_need() {
+    let mut view = plain(10, 4);
+    view.go_to(9);
+    view.scroll(Motion::End);
+    assert_eq!(view.need(), None);
+}
+
+#[test]
+fn growing_a_view_that_is_not_whole_keeps_its_place_and_the_need_until_it_is_whole() {
+    let mut view = partial(10, 4);
+    view.scroll(Motion::End);
+    view.extend(vec![1; 30]);
+    assert_eq!(view.need(), Some(&Need::End));
+    assert_eq!(view.top(), 8, "the place stays");
+    view.set_whole(true);
+    assert_eq!(view.need(), None);
+    view.scroll(Motion::End);
+    assert_eq!(view.top(), 38);
+    assert!(view.at_end());
+}

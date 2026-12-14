@@ -38,6 +38,16 @@ pub struct Position {
     pub percent: u8,
 }
 
+/// What a view that is not whole waits for: a motion or a jump past the
+/// lines laid so far is kept here until the layout reaches it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Need {
+    /// The end of the document.
+    End,
+    /// A place that no laid line shows.
+    Place(Pos),
+}
+
 /// Where a view is in the document, as a place and not a line, so that it
 /// is the same place in another layout or version of the document.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -76,6 +86,11 @@ pub struct View {
     total: usize,
     rows: usize,
     top: usize,
+    /// Whether `heights` is every line of the document; `false` while the
+    /// layout is still growing.
+    whole: bool,
+    /// What the view waits for while it is not whole, the last one asked.
+    need: Option<Need>,
     /// The lines that have a sticky row over them while one of them is the
     /// top line: what of the stream is past a file's first name row. Empty
     /// for a lone document and where print mode has no view.
@@ -97,6 +112,8 @@ impl View {
             total: 0,
             rows,
             top,
+            whole: true,
+            need: None,
             covers: Vec::new(),
         };
         view.extend(heights);
@@ -109,6 +126,34 @@ impl View {
         for height in heights {
             self.heights.push(height);
             self.total += height;
+        }
+    }
+
+    /// Tells whether the lines are every line of the document. A view that
+    /// is not whole keeps what it is asked past its lines as its need.
+    pub fn set_whole(&mut self, whole: bool) {
+        self.whole = whole;
+        if whole {
+            self.need = None;
+        }
+    }
+
+    /// What the view waits for, while it is not whole.
+    pub fn need(&self) -> Option<&Need> {
+        self.need.as_ref()
+    }
+
+    /// Keeps `need` as what the view waits for, when it is not whole.
+    fn wish(&mut self, need: Need) {
+        if !self.whole {
+            self.need = Some(need);
+        }
+    }
+
+    /// Keeps the end as the need when `line` is past the laid lines.
+    fn wish_line(&mut self, line: usize) {
+        if line >= self.heights.len() {
+            self.wish(Need::End);
         }
     }
 
@@ -159,8 +204,13 @@ impl View {
     pub fn position(&self) -> Position {
         let down: usize = self.heights[..self.visible().end].iter().sum();
         let percent = (down * 100).checked_div(self.total).unwrap_or(100);
+        // The lines laid are not all of them: the rest is still to come.
+        let percent = u8::try_from(percent).unwrap_or(100);
         Position {
-            percent: u8::try_from(percent).unwrap_or(100),
+            percent: match self.whole {
+                true => percent,
+                false => percent.min(99),
+            },
         }
     }
 
@@ -168,7 +218,7 @@ impl View {
     /// than the window: the last page, which is no more than where it is
     /// when the document fits.
     pub fn at_end(&self) -> bool {
-        self.top > 0 && self.top >= self.last_top()
+        self.whole && self.top > 0 && self.top >= self.last_top()
     }
 
     /// The window's rows.
@@ -231,7 +281,7 @@ impl View {
         if self.top == 0 {
             return Anchor::Start;
         }
-        if self.top == self.last_top() && !exact {
+        if self.top == self.last_top() && !exact && self.whole {
             return Anchor::End;
         }
         // The first place at or below the top, or else the last above it.
@@ -256,13 +306,23 @@ impl View {
     pub(crate) fn restore(&mut self, anchor: &Anchor, map: &Map, exact: bool) {
         let top = match anchor {
             Anchor::Start => 0,
-            Anchor::End => usize::MAX,
+            Anchor::End => {
+                self.wish(Need::End);
+                usize::MAX
+            }
             Anchor::At { pos, lines } => match map.line_of(pos) {
-                Some(line) => line.saturating_add_signed(match exact {
-                    true => *lines,
-                    false => (*lines).max(0),
-                }),
-                None => usize::MAX,
+                Some(line) => {
+                    let top = line.saturating_add_signed(match exact {
+                        true => *lines,
+                        false => (*lines).max(0),
+                    });
+                    self.wish_line(top);
+                    top
+                }
+                None => {
+                    self.wish(Need::Place(pos.clone()));
+                    usize::MAX
+                }
             },
         };
         self.top = top.min(self.last_top());
@@ -334,12 +394,14 @@ impl View {
             Motion::Start => 0,
             Motion::End => usize::MAX,
         };
+        self.wish_line(top);
         self.top = top.min(self.last_top());
     }
 
     /// Puts `line` at the top of the view, or as near it as the last page
     /// lets it come.
     pub fn go_to(&mut self, line: usize) {
+        self.wish_line(line);
         self.top = line.min(self.last_top());
     }
 
@@ -347,6 +409,7 @@ impl View {
     /// top line, or the last page shows it.
     pub fn reveal(&mut self, line: usize) {
         if !self.uncovered().contains(&line) {
+            self.wish_line(line);
             self.top = self.below_cover(line).min(self.last_top());
         }
     }
@@ -356,6 +419,7 @@ impl View {
     /// that is jumped to. A file jump goes to the file's first line, as
     /// `go_to`.
     pub fn show_at_top(&mut self, line: usize) {
+        self.wish_line(line);
         self.top = self.below_cover(line).min(self.last_top());
     }
 
@@ -371,7 +435,11 @@ impl View {
     ///   first line goes to the top, below the sticky row, unless the top
     ///   is inside them already, as when the reader scrolled into them.
     pub fn show_whole(&mut self, lines: Range<usize>) {
-        if lines.is_empty() || lines.end > self.heights.len() {
+        if lines.is_empty() {
+            return;
+        }
+        if lines.end > self.heights.len() {
+            self.wish_line(lines.end - 1);
             return;
         }
         let height: usize = self.heights[lines.clone()].iter().sum();
@@ -431,6 +499,11 @@ impl View {
     /// rows of the lines before it, at most a quarter of the window's rows;
     /// or as near the top as the last page lets it come.
     pub fn show_change(&mut self, lines: Range<usize>) {
+        // A change past the laid lines cannot be shown yet: the view waits.
+        if lines.start > self.heights.len() {
+            self.wish_line(lines.start);
+            return;
+        }
         let visible = self.uncovered();
         let shown = match lines.is_empty() {
             true => visible.start <= lines.start && lines.start <= visible.end,
@@ -452,6 +525,7 @@ impl View {
                 used <= above
             })
             .count();
+        self.wish_line(lines.start);
         self.top = (lines.start - fitting).min(self.last_top());
     }
 }
