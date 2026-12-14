@@ -83,6 +83,10 @@ pub(crate) fn surely_paged(
             .platform
             .window()
             .and_then(|window| window.height_in_rows());
+        // Without a window height `auto` pages nothing, whatever the rows.
+        if height.is_none() {
+            return plan::Measured { rows: 0, height };
+        }
         // Only whether the rows pass the window's height decides, which the
         // layout up to the window tells as the whole layout would.
         let laid = super::pager::first_layout(content, inputs, (Paging::Auto, height), false);
