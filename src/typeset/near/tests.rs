@@ -310,3 +310,178 @@ fn a_reading_layout_that_measures_is_as_tall_as_the_whole_one() {
     assert_eq!(laid.len(), whole.len());
     assert_eq!(laid.height(&inputs.caps), whole.height(&inputs.caps));
 }
+
+/// Sections over several pages of reading mode, each with a heading, a
+/// paragraph, a code block too wide for the area, which is a band, a
+/// picture drawn and one still loading: the document, and inputs that lay
+/// it out, wide blocks in bands.
+fn sections() -> (crate::typeset::model::Document, Inputs) {
+    use crate::typeset::images::{ImageKey, Placeholder, Source};
+    let source: String = (0..800)
+        .map(|n| {
+            format!(
+                "## Section {n}\n\nA paragraph of section {n}, long enough to wrap over two \
+                 lines of the page.\n\n```\nlet wide = \"{}\"; // needle {n}\n```\n\n\
+                 ![picture {n}](p.png)\n\n![loading {n}](q.png)\n\n",
+                "x".repeat(90)
+            )
+        })
+        .collect();
+    let mut inputs = inputs(true);
+    if let Some(reading) = &mut inputs.reading {
+        reading.wide = Wide::Scroll;
+    }
+    let pixels = || Source::Raster(::image::RgbaImage::new(20, 20));
+    let key = inputs.drawn(ImageKey::from("p.png"));
+    inputs.images.insert(key, Ok(pixels()));
+    let key = inputs.drawn(ImageKey::from("q.png"));
+    inputs.images.wait(key, Placeholder::Dimmed(pixels()));
+    (parse(&source), inputs)
+}
+
+/// The id of the page that the first of `lines` is a row of.
+fn page_id(lines: &[Line]) -> Option<u64> {
+    let image = lines.iter().find_map(|line| line.image.as_ref())?;
+    image.page.as_ref().map(|parts| parts.id)
+}
+
+/// What the map of `laid` answers of the headings of `document`, the
+/// starts of its pieces, and the line of each block, which is a point for
+/// the rows of a block that show no text, as a picture's.
+fn map_answers(laid: &Laid, document: &crate::typeset::model::Document) -> Vec<String> {
+    let targets = crate::typeset::targets::targets([document]);
+    let mut said: Vec<String> = (targets.named.iter())
+        .map(|named| {
+            format!(
+                "{:?}: {:?}",
+                named.range,
+                laid.map().line_of(&named.range.start)
+            )
+        })
+        .collect();
+    let blocks = laid.blocks();
+    for info in blocks.ids().map(|id| blocks.get(id).clone()) {
+        let at = crate::typeset::position::Pos::block(info.file(), info.path());
+        said.push(format!(
+            "{info:?}: {:?} {:?}",
+            laid.start(&info),
+            laid.line_of(&at)
+        ));
+    }
+    said
+}
+
+/// The rows of the page `rows` of `laid` with the matches of `term` in
+/// `document` over them, as a search shows them.
+fn marked(
+    laid: &Laid,
+    rows: std::ops::Range<usize>,
+    document: &crate::typeset::model::Document,
+    term: &str,
+) -> Vec<Line> {
+    use crate::typeset::layers::{Highlight, Paint};
+    let texts = crate::typeset::text::DocumentText::new([document]);
+    let highlights: Vec<Highlight> = (texts.find(term, false).into_iter())
+        .map(|range| Highlight {
+            range,
+            paint: Paint::Match {
+                current: false,
+                fade: None,
+            },
+            z: 2,
+        })
+        .collect();
+    let highlights: Vec<&Highlight> = highlights.iter().collect();
+    let mut lines = laid.lines()[rows].to_vec();
+    crate::typeset::reading::layers::paint(&mut lines, laid.map(), &highlights);
+    lines
+}
+
+#[test]
+fn a_page_laid_let_go_and_laid_again_is_the_same_page_with_its_band_and_its_marks() {
+    let (document, inputs) = sections();
+    let content = Content::Document(&document);
+    let whole = driver::laid(content, &inputs);
+    let mut laid = driver::laid_measured(content, 0, &inputs);
+    let pages = engine::pages(whole.lines());
+    assert!(pages.len() >= 3, "{} pages", pages.len());
+    let page = pages[1].lines.clone();
+    let near = page.start + 100..page.start + 150;
+    let loading =
+        |lines: &[Line]| -> Vec<_> { lines.iter().map(|line| line.loading.clone()).collect() };
+    // Let go at first: the lines stand in for its rows, with the bands of
+    // the pictures loading settled where the page had them.
+    assert!(laid.lines()[page.clone()].iter().all(stands_in));
+    assert_eq!(
+        loading(&laid.lines()[page.clone()]),
+        loading(&whole.lines()[page.clone()])
+    );
+    assert!(
+        loading(&whole.lines()[page.clone()])
+            .iter()
+            .any(Option::is_some),
+        "bands of pictures loading"
+    );
+    // Laid out near the view: its own rows and its id, which the terminal
+    // keeps its images under.
+    laid.show(content, &inputs, near.clone());
+    assert!(
+        laid.lines()[page.clone()] == whole.lines()[page.clone()],
+        "its rows"
+    );
+    assert_eq!(
+        page_id(&laid.lines()[page.clone()]),
+        page_id(&whole.lines()[page.clone()])
+    );
+    // A band on it scrolled and selected, as the pager does it.
+    let band = (laid.bands().iter())
+        .find(|band| page.contains(&band.lines.start))
+        .expect("a band on the page")
+        .clone();
+    let step = band.step();
+    {
+        let (lines, _) = laid.parts_mut();
+        engine::set_band(&mut lines[band.lines.clone()], step, true);
+    }
+    let rows = laid.lines()[page.clone()].to_vec();
+    let answers = map_answers(&laid, &document);
+    let marks = marked(&laid, page.clone(), &document, "needle");
+    assert!(marks != rows, "the search marks the page");
+    // Let go far from the view: the map answers as it did, and the band is
+    // scrolled and selected as it was.
+    let end = laid.len();
+    laid.show(content, &inputs, end - 10..end);
+    assert!(laid.lines()[page.clone()].iter().all(stands_in), "let go");
+    assert_eq!(
+        map_answers(&laid, &document),
+        answers,
+        "the map, the page let go"
+    );
+    let kept = laid
+        .bands()
+        .iter()
+        .find(|kept| kept.lines == band.lines)
+        .expect("its band");
+    assert_eq!(kept.scrolled(laid.lines()), (step, true));
+    assert_eq!(
+        (kept.most(), kept.visible(), kept.step()),
+        (band.most(), band.visible(), step)
+    );
+    // Laid out again: the same rows, its band as it was, the same answers
+    // and the search's marks back.
+    laid.show(content, &inputs, near);
+    assert!(
+        laid.lines()[page.clone()] == rows[..],
+        "the same rows, the band scrolled"
+    );
+    assert_eq!(page_id(&laid.lines()[page.clone()]), page_id(&rows));
+    assert_eq!(
+        map_answers(&laid, &document),
+        answers,
+        "the map, laid out again"
+    );
+    assert!(
+        marked(&laid, page, &document, "needle") == marks,
+        "the marks"
+    );
+}

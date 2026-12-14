@@ -595,3 +595,56 @@ fn the_matches_on_a_line_tell_the_current_one() {
     assert_eq!(on(&search, &stream, 0), [(0..4, false)]);
     assert_eq!(on(&search, &stream, 1), []);
 }
+
+#[test]
+fn a_search_over_reading_pages_let_go_finds_each_match_on_the_line_the_page_has_it() {
+    let source: String = (0..1500)
+        .map(|n| {
+            format!(
+                "## Section {n}\n\nA paragraph of section {n} with a needle, long enough to \
+                 wrap over two lines.\n\n```\nlet wide = \"{}\"; // needle {n}\n```\n\n",
+                "x".repeat(90)
+            )
+        })
+        .collect();
+    let document = parse(&source);
+    let content = Content::Document(&document);
+    let inputs = inputs(Engine::Reading(60, Wide::Scroll));
+    let text = text_of(content);
+    let whole = crate::typeset::driver::laid(content, &inputs);
+    let laid = crate::typeset::driver::laid_measured(content, 0, &inputs);
+    assert!(
+        (laid.lines().iter()).any(|line| line.measured.is_some()),
+        "pages are let go"
+    );
+    let search = |laid: &crate::typeset::laid::Laid| {
+        Search::new(
+            (laid.map(), laid.lines()),
+            &text,
+            "needle",
+            SearchCase::Smart,
+            0,
+        )
+    };
+    let (own, let_go) = (search(&whole), search(&laid));
+    // Each match is on the line the page has it on, and in the same order;
+    // where in a band a match is, the page that is let go does not say.
+    let lines = |search: &Search| -> Vec<_> {
+        (search.matches().into_iter())
+            .map(|found| (found.range, found.line))
+            .collect()
+    };
+    assert_eq!(lines(&let_go), lines(&own));
+    assert!(own.matches().len() > 2000, "{}", own.matches().len());
+    let in_bands = |search: &Search| {
+        search
+            .matches()
+            .iter()
+            .filter(|found| found.band.is_some())
+            .count()
+    };
+    assert!(
+        in_bands(&let_go) < in_bands(&own),
+        "the bands of the pages let go"
+    );
+}
