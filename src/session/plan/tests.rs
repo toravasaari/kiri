@@ -405,13 +405,6 @@ fn the_settings_warnings_are_left_out_only_for_an_image_alone_that_is_printed() 
 }
 
 #[test]
-fn images_and_diagrams_are_shown_on_their_own() {
-    assert!(shown_alone(Input::Diagram("mermaid")));
-    assert!(!shown_alone(Input::Markdown));
-    assert!(!shown_alone(Input::Text));
-}
-
-#[test]
 fn a_file_or_standard_input_is_alone_and_several_files_are_not() {
     assert!(Route::One.is_alone());
     assert!(Route::Stdin.is_alone());

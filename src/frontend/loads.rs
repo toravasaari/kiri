@@ -51,7 +51,7 @@ use crate::typeset::inputs::Inputs;
 use crate::typeset::model::Document;
 
 use super::adjusted::Adjusted;
-use super::open::document;
+use super::open::parse_options;
 use super::route::Context;
 use super::{Failure, Platform};
 
@@ -582,20 +582,13 @@ impl PlatformFiles<'_> {
         let mut warnings = Vec::new();
         let warn = |warning| warnings.push(warning);
         // A CSV that only grew at its end is parsed on from the rows it had.
-        let grown = match (input, shown) {
-            (Input::Table(separator), Some(shown)) => {
-                crate::typeset::parse::csv::parse_grown(shown, &source, separator)
-            }
-            _ => None,
-        };
-        let read_as = match grown {
-            Some(Ok(document)) => Ok(Some(document)),
-            Some(Err(error)) => Err(format!("{}: {error}", path.display())),
-            None => document(input, &source, path, self.settings, caps, warn),
-        };
+        let grown = shown.and_then(|shown| input.parse_grown(shown, &source, path));
+        let read_as = grown.unwrap_or_else(|| {
+            let (options, style) = parse_options(self.settings);
+            input.parse(&source, path, &options, style, warn)
+        });
         let document = match read_as {
-            Ok(Some(document)) => document,
-            Ok(None) => return (read, Reloaded::Failed("cannot be shown".to_owned())),
+            Ok(document) => document,
             Err(error) => return (read, Reloaded::Failed(without_path(error, path))),
         };
         if crate::session::loading::images_wanted(self.settings.images, caps) {
