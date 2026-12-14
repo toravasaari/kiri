@@ -5,6 +5,8 @@
 //! prints the document, prints it, and one row less pages it.
 
 use super::on_kitty;
+use super::paging::svg;
+use super::paragraphs;
 use crate::frontend::sim::Sim;
 use crate::session::settings::Paging;
 
@@ -44,9 +46,6 @@ fn fewest_rows_that_print(markdown: &str, rows: [u16; 2]) {
         assert!(in_window(rows - 1), "{engine:?} pages in {} rows", rows - 1);
     }
 }
-
-use super::paging::svg;
-use super::paragraphs;
 
 #[test]
 fn paragraphs_are_paged_exactly_when_their_rows_are_longer_than_the_window() {

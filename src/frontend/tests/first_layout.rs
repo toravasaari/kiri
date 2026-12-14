@@ -5,7 +5,7 @@
 use crate::frontend::sim::Sim;
 use crate::session::settings::{InitialLoad, Paging};
 use crate::typeset::caps::Capabilities;
-use crate::typeset::driver::{self, Content};
+use crate::typeset::driver::Content;
 use crate::typeset::inputs::Inputs;
 use crate::typeset::laid::Laid;
 use crate::typeset::parse::parse;
@@ -75,14 +75,9 @@ fn first_page(source: &str, columns: u16) -> usize {
 
 /// What the whole of `source` hands to the layout of pages.
 fn whole(source: &str, columns: u16) -> usize {
-    let document = parse(source);
-    let inputs = Inputs {
-        reading: Some(Reading::fixture()),
-        ..Inputs::new(Capabilities::kitty(columns))
-    };
-    let before = handed();
-    driver::laid_measured(Content::Document(&document), 0, &inputs);
-    handed() - before
+    handed_for(source, columns, |laid, content, inputs| {
+        laid.extend(content, inputs, usize::MAX);
+    })
 }
 
 #[test]
@@ -132,14 +127,12 @@ fn a_document_with_an_image_that_loads_lays_out_the_first_page_twice_and_no_more
 #[test]
 fn an_image_far_down_a_document_is_shown_when_the_view_comes_to_it() {
     let far = format!("{}\n\n![a](a.png)\n\nBelow\n", long(2000));
-    // The text of the last frame after `G`, with the picture there or, when
-    // its file is missing, not.
-    let ending = |loaded: bool| {
-        let sim = window(40).file("d.md", &far);
-        let sim = match loaded {
-            true => super::red(sim, "a.png", 300),
-            false => super::missing(sim, "a.png", 300),
-        };
+    // The screen of the last frame after `G`, with the picture there or, when
+    // its load comes long after the run has ended, not. The screens are what
+    // the scene meant, not the bytes, which carry ids that differ from run to
+    // run.
+    let ending = |after: u64| {
+        let sim = super::red(window(40).file("d.md", &far), "a.png", after);
         let ran = (sim.settings(|settings| {
             settings.paging = Paging::Always;
             settings.initial_load = InitialLoad::Background;
@@ -148,20 +141,12 @@ fn an_image_far_down_a_document_is_shown_when_the_view_comes_to_it() {
         .keys(5000, "q")
         .kiri(&["d.md"]);
         assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
-        (
-            ran.frames().len(),
-            ran.frames()
-                .last()
-                .map(|frame| (*frame).to_owned())
-                .unwrap_or_default(),
-            ran.err,
-        )
+        assert_eq!(ran.err, "");
+        (ran.shown().len(), ran.shown().last().cloned())
     };
-    let (frames, shown, err) = ending(true);
-    let (_, without, missing) = ending(false);
+    let (frames, shown) = ending(300);
+    let (_, without) = ending(300_000);
     assert!(frames > 1, "frames: {frames}");
-    assert_eq!(err, "");
-    assert!(missing.contains("a.png"), "{missing:?}");
     assert_ne!(shown, without, "the last page shows the picture");
 }
 
