@@ -1064,7 +1064,7 @@ fn help_names_the_mermaid_format() {
     let out = crate::common::command(&dir).arg("--help").output().unwrap();
     let help = words(&text(&out.stdout));
     assert!(
-        help.contains("image, mermaid (a diagram shown on its own), math (a diagram"),
+        help.contains("image, mermaid (a diagram shown on its own), math (a formula"),
         "{help}"
     );
 }

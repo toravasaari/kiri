@@ -162,6 +162,17 @@ enum Help {
 /// The phrase of a diagram language in the help.
 const DIAGRAM: &str = "a diagram shown on its own";
 
+/// The phrase of a formula in the help: a language whose noun is `formula`.
+const FORMULA: &str = "a formula shown on its own";
+
+/// The help phrase of a diagram language, as its noun tells it.
+fn phrase(language: &Language) -> &'static str {
+    match language.noun {
+        Some("formula") => FORMULA,
+        _ => DIAGRAM,
+    }
+}
+
 /// The formats named in kiri's own table. The diagram languages are rows
 /// too, from `rows`.
 static NAMED: &[Row] = &[
@@ -233,7 +244,7 @@ fn diagram(language: &'static Language, help: Help) -> Row {
 fn rows() -> impl Iterator<Item = Row> {
     let languages = LANGUAGES
         .iter()
-        .map(|language| diagram(language, Help::Phrase(DIAGRAM)));
+        .map(|language| diagram(language, Help::Phrase(phrase(language))));
     let internal = INTERNAL
         .iter()
         .map(|language| diagram(language, Help::Hidden));

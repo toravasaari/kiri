@@ -487,7 +487,7 @@ mod tests {
             .find(|arg| arg.get_id() == "format")
             .expect("a --format argument");
         let help = arg.get_long_help().expect("a long help").to_string();
-        assert!(help.contains("math (a diagram shown on its own)"), "{help}");
+        assert!(help.contains("math (a formula shown on its own)"), "{help}");
     }
 
     #[test]
