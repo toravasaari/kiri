@@ -33,6 +33,9 @@
 //! place of its rows, and a record of what they showed (`locate/page.rs`).
 //! The map answers for them from the record as for the page's rows, to the
 //! row, but for where in a band a range is, which needs the page itself.
+//! `Map::relay_page` takes a page back the other way, laid out again or let
+//! go, without making the map again: a page is named by its first row, and
+//! its bands keep their numbers.
 
 use std::cell::OnceCell;
 use std::collections::BTreeMap;
@@ -81,6 +84,8 @@ pub struct Map {
     shown_on: Vec<LinePlaces>,
     /// The bands of reading mode, in the order of the lines.
     bands: Vec<Band>,
+    /// How many numbers the bands were given: the next band gets this one.
+    band_ids: usize,
     /// The stretches that are only measured, in the order of the lines:
     /// they answer for the smallest and the greatest place of their lines.
     measured: Vec<Stretch>,
@@ -197,7 +202,7 @@ fn row_starts(shown: &Shown, pages: &[Page]) -> Vec<(usize, Pos)> {
     let At::Item { page, item } = &shown.at else {
         return Vec::new();
     };
-    let (Some(page), false) = (pages.get(*page), shown.origin.picture) else {
+    let (Some(page), false) = (page_at(pages, *page), shown.origin.picture) else {
         return Vec::new();
     };
     let origin = &shown.origin;
@@ -222,6 +227,9 @@ pub struct Band {
     /// The lines that show it.
     pub lines: Range<usize>,
     block: Option<BlockInfo>,
+    /// The number of its page's that it has, which no other band of the
+    /// layout has, and a page that is let go and laid out again gives back.
+    id: usize,
     of: BandOf,
 }
 
@@ -321,7 +329,8 @@ enum At {
     /// On lines of the cell layout that are only measured, of this
     /// stretch: the lines of `rows`, which hold nothing of the text.
     Measured(Rc<Measured>),
-    /// In this text of this page of reading mode.
+    /// In this text of the page of reading mode whose first row is the line
+    /// `page`.
     Item { page: usize, item: ItemRef },
     /// In the text numbered `text` of the record of a page of reading mode
     /// that is let go, whose first row is the line `page`: a text, or a
@@ -331,9 +340,10 @@ enum At {
         record: Rc<PageRecord>,
         text: usize,
     },
-    /// In a picture of a page of reading mode, on these lines. `hole` is
-    /// what its pixels carry when it is a hole for an animation: the id and
-    /// the size, which tell which animation.
+    /// In a picture of the page of reading mode whose first row is the line
+    /// `page`, on these lines. `hole` is what its pixels carry when it is a
+    /// hole for an animation: the id and the size, which tell which
+    /// animation.
     Drawn {
         page: usize,
         rows: Range<usize>,
@@ -400,6 +410,7 @@ impl Map {
             rows: 0,
             shown_on: Vec::new(),
             bands: Vec::new(),
+            band_ids: 0,
             measured: Vec::new(),
             laid_to: None,
             tails: OnceCell::new(),
@@ -445,32 +456,7 @@ impl Map {
                 (self.starts.entry(self.blocks.get(piece).clone())).or_insert(index);
             }
         }
-        self.add_pages(lines, from);
-        let blocks = &self.blocks;
-        let new_bands = engine::bands(&lines[from..]).into_iter().map(|band| {
-            let inner = band.parts.band_block(band.band);
-            let block = inner.or_else(|| lines.get(from + band.lines.start)?.block);
-            Band {
-                lines: from + band.lines.start..from + band.lines.end,
-                block: block.map(|block| blocks.get(block).clone()),
-                of: BandOf::Page {
-                    parts: band.parts,
-                    band: band.band,
-                },
-            }
-        });
-        let kept = (kept_pages(lines, from).into_iter()).flat_map(|(first, record)| {
-            (record.bands().iter())
-                .map(|kept| Band {
-                    lines: first + kept.rows.start..first + kept.rows.end,
-                    block: kept.block.map(|block| blocks.get(block).clone()),
-                    of: BandOf::Kept(kept.clone()),
-                })
-                .collect::<Vec<_>>()
-        });
-        let mut new_bands: Vec<Band> = new_bands.chain(kept).collect();
-        new_bands.sort_by_key(|band| band.lines.start);
-        self.bands.extend(new_bands);
+        self.add_pages(lines, from..lines.len(), Vec::new());
         self.rows = lines.len();
         self.add_lines(lines, from..lines.len(), added);
     }
@@ -503,6 +489,48 @@ impl Map {
         self.measured.retain(|stretch| !inside(&stretch.rows));
         let added = (self.texts.len(), self.points.len());
         self.add_lines(lines, changed, added);
+    }
+
+    /// Takes the lines `rows` of `lines` again, which are a page of reading
+    /// mode in the place of the one the map had there, as many lines: the
+    /// page laid out where the lines stood in for it, or the lines that
+    /// stand in for it where it was laid out. What the map had of the page
+    /// is let go, and what the new lines show is added, its bands with the
+    /// numbers the page's had. A block starts on the same line either way.
+    pub fn relay_page(&mut self, lines: &[Line], rows: Range<usize>) {
+        let first = rows.start;
+        let of_page = |at: &At| match at {
+            At::Item { page, .. } | At::Drawn { page, .. } | At::Kept { page, .. } => {
+                *page == first
+            }
+            _ => false,
+        };
+        self.texts.retain(|shown| !of_page(&shown.at));
+        self.points.retain(|(_, line)| !rows.contains(line));
+        self.measured.retain(|stretch| stretch.rows.start != first);
+        let ids = (self.bands.iter())
+            .filter(|band| rows.contains(&band.lines.start))
+            .map(|band| band.id)
+            .collect();
+        self.bands.retain(|band| !rows.contains(&band.lines.start));
+        self.pages.retain(|page| page.rows.start != first);
+        let added = (self.texts.len(), self.points.len());
+        self.add_pages(lines, rows.clone(), ids);
+        let fresh = line_places(
+            &self.texts[added.0..],
+            &self.points[added.1..],
+            &self.pages,
+            &rows,
+        );
+        let from = self
+            .shown_on
+            .partition_point(|entry| entry.line < rows.start);
+        let until = self.shown_on.partition_point(|entry| entry.line < rows.end);
+        self.shown_on.splice(from..until, fresh);
+        self.texts
+            .sort_by(|a, b| a.lo.cmp(&b.lo).then(a.hi.cmp(&b.hi)));
+        self.points.sort_by(|a, b| a.0.cmp(&b.0));
+        self.tails.take();
     }
 
     /// Adds what the lines `new` of `lines` show, which are of the cell
@@ -647,20 +675,19 @@ impl Map {
         });
     }
 
-    /// The pages of reading mode among `lines` from the line `from` on, laid
-    /// out or let go: what they show of texts, and the rows that show no
-    /// text.
-    fn add_pages(&mut self, lines: &[Line], from: usize) {
-        let mut bands: usize = self.pages.iter().map(|page| page.ids.len()).sum();
-        for page in engine::pages(&lines[from..]) {
-            let number = self.pages.len();
-            let rows = from + page.lines.start..from + page.lines.end;
+    /// The pages of reading mode among the lines `rows` of `lines`, laid out
+    /// or let go: what they show of texts, the rows that show no text, and
+    /// their bands. The bands are numbered `reuse`, as many as there are of
+    /// them, and the rest from the numbers no band has had.
+    fn add_pages(&mut self, lines: &[Line], rows: Range<usize>, reuse: Vec<usize>) {
+        let mut reuse = reuse.into_iter();
+        let mut bands = Vec::new();
+        for page in engine::pages(&lines[rows.clone()]) {
+            let first = rows.start + page.lines.start;
+            let rows = first..rows.start + page.lines.end;
             let parts = page.parts;
-            let ids = (0..parts.band_tops().len())
-                .map(|_| {
-                    bands += 1;
-                    bands - 1
-                })
+            let ids: Vec<usize> = (0..parts.band_tops().len())
+                .map(|_| self.band_id(&mut reuse))
                 .collect();
             let mut with_text = std::collections::BTreeSet::new();
             for seen in parts.seen() {
@@ -675,18 +702,15 @@ impl Map {
                         let bytes = shown.start as usize..shown.end as usize;
                         let found = parts.rows_of(item, bytes);
                         let found = found.map_or(0..0, |found| on_page(found.rows));
-                        (At::Item { page: number, item }, found)
+                        (At::Item { page: first, item }, found)
                     }
                     None => {
                         let found = seen.rows.clone().map_or(0..0, on_page);
-                        let hole = seen.hole;
-                        let centre = seen.centre;
-                        let page = number;
                         let drawn = At::Drawn {
-                            page,
+                            page: first,
                             rows: found.clone(),
-                            hole,
-                            centre,
+                            hole: seen.hole,
+                            centre: seen.centre,
                         };
                         (drawn, found)
                     }
@@ -706,11 +730,57 @@ impl Map {
                     self.points.push((at, index));
                 }
             }
-            self.pages.push(Page { rows, parts, ids });
+            for band in engine::bands(&lines[rows.clone()]) {
+                let inner = band.parts.band_block(band.band);
+                let block = inner.or_else(|| lines.get(first + band.lines.start)?.block);
+                bands.push(Band {
+                    lines: first + band.lines.start..first + band.lines.end,
+                    block: block.map(|block| self.blocks.get(block).clone()),
+                    id: ids.get(band.band as usize).copied().unwrap_or(usize::MAX),
+                    of: BandOf::Page {
+                        parts: band.parts,
+                        band: band.band,
+                    },
+                });
+            }
+            let at = self.pages.partition_point(|page| page.rows.start < first);
+            self.pages.insert(at, Page { rows, parts, ids });
         }
-        for (first, record) in kept_pages(lines, from) {
+        for (first, record) in kept_pages(lines, rows) {
             self.add_kept(first, &record);
+            for kept in record.bands() {
+                bands.push(Band {
+                    lines: first + kept.rows.start..first + kept.rows.end,
+                    block: kept.block.map(|block| self.blocks.get(block).clone()),
+                    id: self.band_id(&mut reuse),
+                    of: BandOf::Kept(kept.clone()),
+                });
+            }
         }
+        bands.sort_by_key(|band| band.lines.start);
+        let start = bands.first().map_or(0, |band| band.lines.start);
+        let at = self.bands.partition_point(|band| band.lines.start < start);
+        self.bands.splice(at..at, bands);
+    }
+
+    /// A number for a band: the next of `reuse`, or one that no band has had.
+    fn band_id(&mut self, reuse: &mut impl Iterator<Item = usize>) -> usize {
+        reuse.next().unwrap_or_else(|| {
+            self.band_ids += 1;
+            self.band_ids - 1
+        })
+    }
+
+    /// The page whose first row is the line `first`.
+    fn page(&self, first: usize) -> Option<&Page> {
+        page_at(&self.pages, first)
+    }
+
+    /// Whether the page whose first row is the line `first` is the one of
+    /// `parts`.
+    fn page_of(&self, first: usize, parts: &Rc<Parts>) -> bool {
+        self.page(first)
+            .is_some_and(|page| Rc::ptr_eq(&page.parts, parts))
     }
 
     /// Adds what the record `record` says of a page that is let go, whose
@@ -814,7 +884,9 @@ impl Map {
                 }),
                 At::Item { page, item } if !picture => {
                     let bytes = Self::shown_bytes(shown, range);
-                    let page = &self.pages[*page];
+                    let Some(page) = self.page(*page) else {
+                        continue;
+                    };
                     let Some(found) = page.parts.rows_of(*item, bytes) else {
                         continue;
                     };
@@ -1202,8 +1274,10 @@ impl Map {
                 At::Item { .. } if best.is_some_and(|best| shown.rows.start >= best) => continue,
                 At::Item { page, item } if !shown.origin.picture => {
                     let bytes = Self::shown_bytes(shown, &(pos.clone()..shown.hi.clone()));
-                    let page = &self.pages[*page];
-                    (page.parts.rows_of(*item, bytes)).map_or(shown.rows.start, |found| {
+                    let page = self.page(*page);
+                    let found =
+                        page.and_then(|page| Some((page, page.parts.rows_of(*item, bytes)?)));
+                    found.map_or(shown.rows.start, |(page, found)| {
                         (page.rows.start + found.rows.start).clamp(shown.rows.start, page.rows.end)
                     })
                 }
@@ -1273,7 +1347,7 @@ impl Map {
         let mut found: Vec<Spot> = Vec::new();
         for shown in self.overlapping(range) {
             match &shown.at {
-                At::Item { page, item } if Rc::ptr_eq(&self.pages[*page].parts, parts) => {
+                At::Item { page, item } if self.page_of(*page, parts) => {
                     let bytes = Self::shown_bytes(shown, range);
                     let item = *item;
                     match found.last_mut() {
@@ -1288,9 +1362,7 @@ impl Map {
                     page,
                     centre: Some(centre),
                     ..
-                } if Rc::ptr_eq(&self.pages[*page].parts, parts) => {
-                    found.push(Spot::Picture(*centre))
-                }
+                } if self.page_of(*page, parts) => found.push(Spot::Picture(*centre)),
                 _ => {}
             }
         }
@@ -1424,6 +1496,13 @@ fn byte_at(span: &Span, cells: usize) -> Option<usize> {
     None
 }
 
+/// The page among `pages`, which are in the order of their rows, whose first
+/// row is the line `first`.
+fn page_at(pages: &[Page], first: usize) -> Option<&Page> {
+    let at = pages.partition_point(|page| page.rows.start < first);
+    pages.get(at).filter(|page| page.rows.start == first)
+}
+
 /// Whether `shown`, the text numbered `text` of the page `record` is of,
 /// is shown on its lines as the page's own would be: a text that is no
 /// picture, or with `drawn`, a picture.
@@ -1434,12 +1513,12 @@ fn kept_shown(shown: &Shown, record: &PageRecord, text: usize, drawn: bool) -> b
     }
 }
 
-/// The pages that are let go among `lines` from the line `from` on, each
-/// its first line and its record.
-fn kept_pages(lines: &[Line], from: usize) -> Vec<(usize, Rc<PageRecord>)> {
+/// The pages that are let go among the lines `rows` of `lines`, each its
+/// first line and its record.
+fn kept_pages(lines: &[Line], rows: Range<usize>) -> Vec<(usize, Rc<PageRecord>)> {
     let mut found = Vec::new();
     let mut last: Option<&Rc<Measured>> = None;
-    for (index, line) in lines.iter().enumerate().skip(from) {
+    for (index, line) in lines.iter().enumerate().take(rows.end).skip(rows.start) {
         let Some(measured) = &line.measured else {
             last = None;
             continue;

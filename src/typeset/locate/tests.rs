@@ -1309,3 +1309,113 @@ fn a_map_over_the_lines_that_stand_in_for_pages_answers_as_over_the_pages() {
         "{pages} {ranges} {headings}"
     );
 }
+
+/// Sections over several pages of reading mode, each with a heading, a
+/// paragraph, a code block too wide for the area, which is a band, and an
+/// image; laid out with `p.png` drawn.
+fn sections() -> (Document, Stream) {
+    let source: String = (0..800)
+        .map(|n| {
+            format!(
+                "## Section {n}\n\nA paragraph of section {n}, long enough to wrap over two \
+                 lines of the page.\n\n```\nlet wide = \"{}\"; // needle {n}\n```\n\n\
+                 ![picture {n}](p.png)\n\n",
+                "x".repeat(90)
+            )
+        })
+        .collect();
+    let document = parse(&source);
+    let mut with = inputs(Engine::Reading(60, Wide::Scroll), FrontMatterStyle::Table);
+    with_picture(&mut with);
+    let stream = content(Content::Document(&document), &with);
+    (document, stream)
+}
+
+/// What `map` answers over `lines`, as text to compare: the starts, the
+/// points, the bands, the measured stretches, the first place of each line,
+/// where each sample of `texts` is and the line of its ends, and the places
+/// of windows of lines.
+fn answers(map: &Map, lines: &[Line], texts: &DocumentText) -> Vec<String> {
+    let mut points = map.points.clone();
+    points.sort();
+    let bands: Vec<_> = (map.bands().iter())
+        .map(|band| band_of(band, lines))
+        .collect();
+    let measured: Vec<_> = (map.measured.iter())
+        .map(|kept| (kept.rows.clone(), kept.lo.clone(), kept.hi.clone()))
+        .collect();
+    let mut said = vec![
+        format!("{:?}", map.starts),
+        format!("{points:?}"),
+        format!("{bands:?}"),
+        format!("{measured:?}"),
+    ];
+    said.extend((0..lines.len()).map(|line| format!("{line}: {:?}", map.first_on(line))));
+    for range in samples(texts) {
+        let (start, end) = (map.line_of(&range.start), map.line_of(&range.end));
+        let (found, drawn) = (map.locate(lines, &range), map.drawn(lines, &range));
+        said.push(format!("{range:?}: {found:?} {drawn:?} {start:?} {end:?}"));
+    }
+    for top in (0..lines.len()).step_by(40) {
+        said.push(format!("{top}: {:?}", map.span_of(top..top + 50)));
+    }
+    said
+}
+
+/// The numbers of the bands of `map`, and of the bands of each page laid
+/// out, by its first row.
+fn band_ids(map: &Map) -> (Vec<usize>, Vec<(usize, Vec<usize>)>) {
+    let bands = map.bands().iter().map(|band| band.id).collect();
+    let pages = (map.pages.iter())
+        .map(|page| (page.rows.start, page.ids.clone()))
+        .collect();
+    (bands, pages)
+}
+
+#[test]
+fn a_page_let_go_and_laid_out_again_gives_the_map_its_answers_and_band_numbers_back() {
+    let (document, stream) = sections();
+    let texts = DocumentText::new([&document]);
+    let pages = engine::pages(&stream.lines);
+    assert!(pages.len() >= 3, "{} pages", pages.len());
+    let mut map = Map::new(&stream.lines, &stream.blocks);
+    let (before, ids) = (answers(&map, &stream.lines, &texts), band_ids(&map));
+    assert!(ids.0.len() > 300, "{} bands", ids.0.len());
+    let mut gone = stream.lines.clone();
+    for page in [&pages[1], &pages[0], &pages[pages.len() - 1]] {
+        let rows = &stream.lines[page.lines.clone()];
+        let record = Rc::new(PageRecord::of(rows).expect("a page"));
+        gone.splice(page.lines.clone(), PageRecord::stand_ins(record, rows));
+        map.relay_page(&gone, page.lines.clone());
+        // The map is the one made of the lines as they are now, and no two
+        // bands have one number.
+        let fresh = Map::new(&gone, &stream.blocks);
+        let what = format!("page at {:?} let go", page.lines);
+        assert!(
+            answers(&map, &gone, &texts) == answers(&fresh, &gone, &texts),
+            "{what}"
+        );
+        let mut numbers = band_ids(&map).0;
+        numbers.sort_unstable();
+        numbers.dedup();
+        assert_eq!(numbers.len(), map.bands().len(), "{what}");
+        assert!(
+            !map.pages.iter().any(|kept| kept.rows == page.lines),
+            "{what}"
+        );
+    }
+    // Laid out again, one at a time, the pages give back what they had.
+    for page in &pages {
+        gone.splice(
+            page.lines.clone(),
+            stream.lines[page.lines.clone()].to_vec(),
+        );
+        map.relay_page(&gone, page.lines.clone());
+    }
+    assert!(gone == stream.lines);
+    assert!(
+        answers(&map, &stream.lines, &texts) == before,
+        "the answers"
+    );
+    assert_eq!(band_ids(&map), ids, "the band numbers");
+}
