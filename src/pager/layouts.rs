@@ -24,7 +24,7 @@
 use std::collections::HashMap;
 use std::path::Path;
 
-use super::extend::near;
+use super::extend::{self, near};
 use super::{Driver, Options, Origin, Planned, Terminal, Tools, cell_size, loading, ready};
 use crate::images::{Arrived, Loads, Placeholder};
 use crate::load::watch::{Reloaded, Watcher};
@@ -36,7 +36,7 @@ use crate::session::follow::Turn;
 use crate::session::panels::{self, Panel, help};
 use crate::session::sources::{Session, Source, SourceFile, ViewId};
 use crate::session::state::State;
-use crate::session::view::View;
+use crate::session::view::{Anchor, View};
 use crate::typeset::caps::Capabilities;
 use crate::typeset::compare;
 use crate::typeset::driver::{self, Content};
@@ -122,17 +122,20 @@ impl Layouts {
     /// The lines of the document of `sheet`, whose images' keys carry the
     /// numbers from `first`, for a window with `rows` for them: the layout
     /// kept when it is still good, with its map if it has one, and
-    /// otherwise a new one of `content`.
+    /// otherwise a new one of `content`. The view was at `place`, and at
+    /// `anchor` when a new layout is to put it there: the layout is laid out
+    /// as far as the first frame needs, and no further if it goes on while
+    /// it is shown.
     pub(super) fn laid(
         &mut self,
         sheet: Sheet,
         content: Content,
         first: usize,
         inputs: &Inputs,
-        (rows, place): (usize, &Option<View>),
+        (rows, place, anchor): (usize, &Option<View>, Option<&Anchor>),
     ) -> Laid {
         let top = place.as_ref().map_or(0, View::top);
-        let mut laid = match self.kept.remove(&sheet) {
+        let kept = match self.kept.remove(&sheet) {
             Some(kept) if lays_out_alike(&kept.caps, &inputs.caps) => match kept.keeps {
                 Keeps::Same => Some(kept.laid),
                 // A document that grew at its end is laid out on from the
@@ -143,8 +146,12 @@ impl Layouts {
                 }
             },
             _ => None,
-        }
-        .unwrap_or_else(|| driver::laid_measured(content, first, inputs));
+        };
+        // Where a layout that is new is to put the view, which a kept one
+        // has in the lines it has.
+        let anchor = anchor.filter(|_| kept.is_none());
+        let mut laid = kept.unwrap_or_else(|| driver::begun_measured(content, first, inputs));
+        let top = extend::first_frame(&mut laid, (content, inputs), (top, rows), anchor);
         // The stretches of a large block near the view get their lines;
         // the others are only measured.
         laid.show(content, inputs, near(top, rows));
@@ -866,7 +873,13 @@ mod tests {
         let mut layouts = Layouts::starting(Some(laid), &before.caps);
         // Kept, the layout is taken whatever the content says now: the
         // lines of the first document come back.
-        let shown = layouts.laid(Sheet::Base, Content::Document(&two), 0, &after, (10, &None));
+        let shown = layouts.laid(
+            Sheet::Base,
+            Content::Document(&two),
+            0,
+            &after,
+            (10, &None, None),
+        );
         assert_eq!(shown.len(), 1);
     }
 

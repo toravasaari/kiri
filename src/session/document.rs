@@ -124,6 +124,15 @@ pub(crate) struct Next {
     pub(crate) current: Option<Held<Range<Pos>>>,
 }
 
+impl Next {
+    /// Where the view was, as the new layout is to reach it, in the version
+    /// the document was then, which is the best guess when it was read
+    /// again.
+    pub(crate) fn place(&self) -> Option<&Anchor> {
+        self.anchor.as_ref().map(Held::value)
+    }
+}
+
 /// The change auto-follow moved the view to.
 #[derive(Debug, Clone)]
 pub(crate) struct Changed {

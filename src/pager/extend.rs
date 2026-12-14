@@ -13,7 +13,7 @@ use std::time::Instant;
 
 use super::ready;
 use crate::present::output;
-use crate::session::view::{Need, View};
+use crate::session::view::{Anchor, Need, View};
 use crate::typeset::driver::{Colouring, Content};
 use crate::typeset::inputs::Inputs;
 use crate::typeset::laid::Laid;
@@ -57,16 +57,17 @@ pub(super) fn went_on(
     };
     let mut changed: Vec<Range<usize>> = match idle {
         true => laid
-            .work(content, inputs, near, colouring)
+            .work(content, inputs, near.clone(), colouring)
             .into_iter()
             .collect(),
-        false => laid.show(content, inputs, near),
+        false => laid.show(content, inputs, near.clone()),
     };
     for lines in &changed {
         ready::to_window(laid, lines.clone(), &inputs.caps, rows);
     }
     let before = laid.len();
     let waited = view.need().is_some();
+    laid.keeps_near(near.clone());
     match view.need().cloned() {
         Some(need) => reach(laid, (content, inputs), &need, rows),
         // A piece at a time, so that a key that comes is read between two.
@@ -89,6 +90,40 @@ pub(super) fn went_on(
         changed.push(view.visible());
     }
     changed
+}
+
+/// Lays `laid`, which was just made or kept, out as far as the first frame
+/// of a view needs, in a window of `rows` rows: the view's top line `top`
+/// and a window of lines past it, or, for a layout that is new and replaces
+/// one whose view was at `anchor`, as far as that place or the end of the
+/// document, as the relayout then restores the view there. A layout that is
+/// whole is left as it is. The pages that hold the lines near the view are
+/// laid out once, not let go and laid again. Gives the line the view's top
+/// is at, which the lines near the view are those around.
+pub(super) fn first_frame(
+    laid: &mut Laid,
+    (content, inputs): (Content, &Inputs),
+    (top, rows): (usize, usize),
+    anchor: Option<&Anchor>,
+) -> usize {
+    if laid.is_whole() {
+        return top;
+    }
+    let top = match anchor {
+        None => top,
+        Some(Anchor::Start) => 0,
+        Some(Anchor::End) => {
+            reach(laid, (content, inputs), &Need::End, rows);
+            laid.len().saturating_sub(rows)
+        }
+        Some(Anchor::At { pos, lines }) => {
+            reach(laid, (content, inputs), &Need::Place(pos.clone()), rows);
+            (laid.map().line_of(pos)).map_or(top, |line| line.saturating_add_signed(*lines))
+        }
+    };
+    laid.keeps_near(near(top, rows));
+    laid.extend(content, inputs, top.saturating_add(rows + NEAR));
+    top
 }
 
 /// Lays `laid` out as far as `need` asks, a window of lines past it when it
@@ -118,6 +153,7 @@ pub(super) fn reach(
                 }
             };
             if let Some(line) = line {
+                laid.keeps_near(near(line, rows));
                 laid.extend(content, inputs, line.saturating_add(rows + NEAR));
             }
         }
@@ -350,5 +386,112 @@ mod tests {
         }
         assert!(pieces >= 2, "a piece is a page: {pieces}");
         assert_eq!(shown, view(&laid, &inputs, top, 20));
+    }
+
+    use crate::typeset::reading::engine;
+    use crate::typeset::reading::pen::handed;
+
+    /// A layout of `document` in reading mode that nothing is laid out of.
+    fn begun(document: &Document, inputs: &Inputs) -> Laid {
+        Laid::begin_measured(Content::Document(document), 0, inputs)
+    }
+
+    /// How many lines of `laid` stand in the place of a page that is let go.
+    fn stand_ins(laid: &Laid) -> usize {
+        let stands_in = |line: &&crate::typeset::style::Line| {
+            matches!(
+                line.measured.as_deref(),
+                Some(crate::typeset::style::Measured::Page(_))
+            )
+        };
+        laid.lines().iter().filter(stands_in).count()
+    }
+
+    #[test]
+    fn the_first_frame_of_a_view_at_the_start_lays_out_the_first_page_and_no_more() {
+        let (document, inputs) = (long(9000), reading_inputs());
+        let mut laid = begun(&document, &inputs);
+        let content = Content::Document(&document);
+        for anchor in [None, Some(Anchor::Start)] {
+            let top = first_frame(&mut laid, (content, &inputs), (0, 20), anchor.as_ref());
+            assert_eq!(top, 0);
+            assert!(!laid.is_whole() && !laid.is_empty());
+            assert!(laid.len() < 4000, "a page: {} lines", laid.len());
+            assert_eq!(stand_ins(&laid), 0, "the page is laid out");
+        }
+    }
+
+    #[test]
+    fn the_first_frame_of_a_view_that_was_at_the_end_lays_out_the_whole_layout() {
+        let (document, inputs) = (long(5000), reading_inputs());
+        let mut laid = begun(&document, &inputs);
+        let content = Content::Document(&document);
+        let top = first_frame(&mut laid, (content, &inputs), (0, 20), Some(&Anchor::End));
+        assert!(laid.is_whole());
+        assert_eq!(top, laid.len() - 20);
+    }
+
+    #[test]
+    fn the_first_frame_of_a_view_that_was_at_a_place_lays_out_the_pages_down_to_it() {
+        let (document, inputs) = (long(9000), reading_inputs());
+        let content = Content::Document(&document);
+        let whole = driver::laid(content, &inputs);
+        let place = Pos::block(0, &[5000]);
+        let line = whole.map().line_of(&place).unwrap();
+        let mut laid = begun(&document, &inputs);
+        let anchor = Anchor::At {
+            pos: place,
+            lines: 2,
+        };
+        let top = first_frame(&mut laid, (content, &inputs), (0, 20), Some(&anchor));
+        assert_eq!(top, line + 2);
+        assert!(
+            !laid.is_whole() && laid.len() > top + 20,
+            "{} lines",
+            laid.len()
+        );
+        // The page that holds the view is laid out, those above it stand in.
+        let pages = engine::pages(laid.lines());
+        let holds = pages.iter().find(|page| page.lines.contains(&top)).unwrap();
+        assert!(
+            laid.lines()[holds.lines.clone()]
+                .iter()
+                .all(|l| l.measured.is_none())
+        );
+        assert!(stand_ins(&laid) > 0, "the pages above are let go");
+    }
+
+    #[test]
+    fn a_first_frame_whose_near_range_crosses_the_end_of_a_page_lays_each_page_once() {
+        let (document, inputs) = (long(9000), reading_inputs());
+        let content = Content::Document(&document);
+        let whole = driver::laid(content, &inputs);
+        let pages = engine::pages(whole.lines());
+        // A view a few rows above the end of the third page: the second
+        // window of lines it is near is the fourth page.
+        let line = pages[2].lines.end - 10;
+        let place = whole.map().first_on(line).unwrap().clone();
+        let anchor = Anchor::At {
+            pos: place,
+            lines: 0,
+        };
+        // The pages the view is near, laid out each once, one after the other.
+        let before = handed();
+        let mut reference = Laid::begin(content, 0, &inputs);
+        reference.extend(content, &inputs, line + 20 + NEAR);
+        let once = handed() - before;
+        let pages_laid = engine::pages(reference.lines()).len();
+        assert_eq!(pages_laid, 4, "the view is near the fourth page");
+        let before = handed();
+        let mut laid = begun(&document, &inputs);
+        let top = first_frame(&mut laid, (content, &inputs), (0, 20), Some(&anchor));
+        laid.show(content, &inputs, near(top, 20));
+        let given = handed() - before;
+        assert_eq!(given, once, "a page laid twice hands blocks twice");
+        // The third page and the fourth are laid out; the pages above stand in.
+        assert_eq!(
+            stand_ins(&laid),
+            pages[0].lines.len() + pages[1].lines.len()
+        );
     }
 }

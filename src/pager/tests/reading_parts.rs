@@ -44,7 +44,6 @@ fn first_page_costs(source: &str) -> usize {
 }
 
 #[test]
-#[ignore = "fails until the first frame of reading mode lays out only the first page (G1.16.4 step 5)"]
 fn the_first_frame_of_a_long_document_hands_only_the_first_window_of_blocks_to_the_page_layout() {
     let source = long(9000);
     let page = first_page_costs(&source);

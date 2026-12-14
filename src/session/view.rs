@@ -172,6 +172,13 @@ impl View {
         };
     }
 
+    /// Waits for the layout to lay out the place `pos`, which no line shows
+    /// yet, when the view is not whole: a jump to it that the lines cannot
+    /// make yet.
+    pub fn wait_for(&mut self, pos: Pos) {
+        self.wish(Need::Place(pos));
+    }
+
     /// What the view waits for, while it is not whole.
     pub fn need(&self) -> Option<&Need> {
         self.need.as_ref()

@@ -152,7 +152,8 @@ pub(crate) fn laid_in<'v>(
 ) -> (Content<'v>, Laid) {
     layouts.ready(state.deck.sheets(), views, inputs);
     let content = views.lend_tables(sheet, inputs);
-    let laid = layouts.laid(sheet, content, first, inputs, (rows, place));
+    let anchor = state.document().next.place();
+    let laid = layouts.laid(sheet, content, first, inputs, (rows, place, anchor));
     (content, laid)
 }
 
