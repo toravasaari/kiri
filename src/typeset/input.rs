@@ -605,15 +605,16 @@ mod tests {
                 assert_eq!(detect(Path::new(&path), b""), row.input, "{path}");
             }
         }
-        // No raster image format takes a name or an extension of a row.
-        for extension in [
-            "png", "jpg", "jpeg", "gif", "webp", "bmp", "tga", "tif", "ppm",
-        ] {
-            if ImageFormat::from_extension(extension).is_some() {
+        // No raster image format takes a name, an alias or an extension of a
+        // row: every format `image` knows is checked.
+        for row in &rows {
+            let strings = std::iter::once(row.name)
+                .chain(row.aliases.iter().copied())
+                .chain(row.extensions.iter().copied());
+            for string in strings {
                 assert!(
-                    rows.iter()
-                        .all(|row| !row.takes(extension) && !row.has_extension(extension)),
-                    "{extension}"
+                    ImageFormat::from_extension(string).is_none(),
+                    "{string} is a raster image format"
                 );
             }
         }
