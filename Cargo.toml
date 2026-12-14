@@ -64,7 +64,7 @@ mermaid = ["dep:merman", "dep:merman-markup"]
 
 [dependencies]
 base64 = "0.23.1"
-color_quant = "1.1.0"
+color_quant = "2.0.0"
 clap = { version = "4.6.8", features = ["derive", "wrap_help"] }
 clap_complete = "4.6.12"
 clap_complete_nushell = "4.6.3"
