@@ -251,6 +251,40 @@ fn a_resize_at_a_place_past_the_frontier_lays_out_the_pages_down_to_it() {
 }
 
 #[test]
+fn a_resize_during_the_wait_for_a_jump_keeps_the_jump_and_lays_out_to_the_match() {
+    let source = sections(SECTIONS, "");
+    let mut harness = reading_harness(&source);
+    // Enter starts the wait: the layout reaches the match a piece at a time.
+    harness.keys(b"/").keys(b"m900z").keys(b"\r");
+    assert!(
+        matches!(harness.view().need(), Some(Need::Reveal(..))),
+        "the jump waits: {:?}",
+        harness.view().need()
+    );
+    harness.resize(40, 24);
+    harness.keys(b"\x1b").waited_out();
+    let place = Pos::block(0, &[2 * 900 + 1]);
+    let line = line_of(&mut harness, &place);
+    assert!(
+        harness.view().visible().contains(&line),
+        "{line} {:?}",
+        harness.view().visible()
+    );
+}
+
+#[test]
+fn a_resize_during_the_wait_for_the_end_keeps_the_wait_and_goes_to_the_end() {
+    let source = sections(SECTIONS, "");
+    let mut harness = reading_harness(&source);
+    harness.keys(b"G");
+    assert_eq!(harness.view().need(), Some(&Need::End), "G waits");
+    harness.resize(40, 24);
+    harness.keys(b"\x1b").waited_out();
+    assert!(harness.laid().is_whole(), "the layout reached the end");
+    assert!(harness.view().at_end(), "the view is at the end");
+}
+
+#[test]
 fn m_at_a_place_past_the_frontier_lays_out_the_new_layout_down_to_it_and_back() {
     let source = sections(SECTIONS, "");
     let mut harness = Harness::new(&source, WINDOW)

@@ -421,6 +421,9 @@ impl State {
         covers: Vec<Range<usize>>,
     ) -> View {
         let doc = doc!(self);
+        let need = (doc.edition.as_ref())
+            .zip(doc.next.need.take())
+            .and_then(|(edition, held)| held.get(edition).cloned());
         let Some(old) = view else {
             let mut view = View::new(heights, rows).covering(covers);
             view.set_whole(whole);
@@ -438,6 +441,11 @@ impl State {
         view.set_whole(whole);
         if let Some(anchor) = anchor {
             view.restore(&anchor, map, exact);
+        }
+        // A jump the layout was still reaching goes on in the new one: it
+        // names a place, which the old lines do not say.
+        if let Some(need) = need {
+            view.carry(need);
         }
         let Some(changes) = doc.next.changes.take() else {
             return view;
@@ -1774,11 +1782,13 @@ impl State {
         let Next {
             anchor,
             current,
+            need,
             keep_top: _,
             changes: _,
             hashes: _,
         } = &mut doc.next;
         *anchor = anchor.take().and_then(|held| held.align(moves, edition));
+        *need = need.take().and_then(|held| held.align(moves, edition));
         let Links { selected } = &mut doc.links;
         *selected = selected.take().and_then(|held| held.align(moves, edition));
         self.history.align(edition.view(), moves, edition);

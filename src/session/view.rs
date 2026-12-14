@@ -55,6 +55,19 @@ pub enum Need {
     Reveal(Range<Pos>, Show),
 }
 
+impl Aligned for Need {
+    /// A need that names a place goes with the place; a line is of one
+    /// layout, so the need of a line is gone in the next.
+    fn aligned(&self, moves: &Moves) -> Option<Self> {
+        match self {
+            Self::End => Some(Self::End),
+            Self::Line(_) => None,
+            Self::Place(pos) => Some(Self::Place(moves.pos(pos)?)),
+            Self::Reveal(range, show) => Some(Self::Reveal(moves.range(range)?, *show)),
+        }
+    }
+}
+
 /// What a motion that wants the top at `line` waits for: the end of the
 /// document when it asked for as far as it goes, the line otherwise.
 fn wanted(line: usize) -> Need {
@@ -186,6 +199,12 @@ impl View {
     /// What the view waits for, while it is not whole.
     pub fn need(&self) -> Option<&Need> {
         self.need.as_ref()
+    }
+
+    /// Waits for `need`, which a layout before this one waited for, when the
+    /// view is not whole: the places it names are the same in this layout.
+    pub(crate) fn carry(&mut self, need: Need) {
+        self.wish(need);
     }
 
     /// Forgets what the view waits for: it came where it wanted.

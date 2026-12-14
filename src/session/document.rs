@@ -23,7 +23,7 @@ use crate::session::reveal::Seen;
 use crate::session::search::Search;
 use crate::session::settings_change;
 use crate::session::sources::ViewId;
-use crate::session::view::Anchor;
+use crate::session::view::{Anchor, Need};
 use crate::typeset::color::Rgb;
 use crate::typeset::compare::{self, Comparison};
 use crate::typeset::diagnostic::{Code, Diagnostic};
@@ -122,6 +122,9 @@ pub(crate) struct Next {
     /// The range of the search's current match then, until the search is
     /// made again.
     pub(crate) current: Option<Held<Range<Pos>>>,
+    /// What the view waited for then, a place or the end and not a line,
+    /// until the view of the new layout waits for it.
+    pub(crate) need: Option<Held<Need>>,
 }
 
 impl Next {
@@ -239,6 +242,7 @@ impl DocumentState {
             edition,
             layout.view.anchor(layout.map, self.next.keep_top),
         ));
+        self.next.need = (layout.view.need().cloned()).map(|need| Held::new(edition, need));
         // The search finds its matches again in a layout of the same
         // version, and only a new version needs its current match kept.
         if reload {
@@ -583,6 +587,7 @@ mod tests {
         let next = &document.next;
         assert!(!next.keep_top && next.changes.is_none() && next.hashes.is_none());
         assert!(next.anchor.is_none() && next.current.is_none());
+        assert!(next.need.is_none());
         assert!(document.deferred.is_empty());
         // What `State::new` started these with on the base branch: nothing
         // set, and the animator of the quick pacing.
