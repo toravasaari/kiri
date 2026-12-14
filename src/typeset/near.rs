@@ -10,7 +10,10 @@
 //! stretch has as many lines either way.
 //!
 //! A stretch is a `Part`, with the checkpoint at its start, which `Parts`
-//! lays it out again from.
+//! lays it out again from, by the piece of the walk that is the stretch. A
+//! part with no highlighting is not a piece of the walk, as a page of reading
+//! mode is not: it is laid out again by the pen's `cut` from the pen's state
+//! at its start, and let go by `cut_measured`.
 
 use crate::typeset::block::Blocks;
 use crate::typeset::driver::{
@@ -135,7 +138,10 @@ impl Parts<'_, '_> {
     /// lines are not as many as were measured is laid out without colours,
     /// which is how it was measured.
     fn lay(&mut self, index: usize, basis: Basis) {
-        self.lay_as(index, basis, basis);
+        match self.progress.run.parts[index].highlight {
+            Some(_) => self.lay_as(index, basis, basis),
+            None => self.relay(index, false),
+        }
     }
 
     /// [`Parts::lay`], noting the stretch as highlighted as `noted` says:
@@ -163,18 +169,7 @@ impl Parts<'_, '_> {
             return self.lay_as(index, Basis::Plain, noted);
         }
         debug_assert_eq!(laid.len(), range.len(), "a stretch has the lines measured");
-        let block = self.lines[range.start].block;
-        let mut laid = laid.into_iter();
-        for line in &mut self.lines[range] {
-            // The bands of the last stretch are settled where they are.
-            let loading = line.loading.take();
-            *line = laid.next().unwrap_or_else(|| Line {
-                block,
-                inner: block,
-                ..Line::blank()
-            });
-            line.loading = loading;
-        }
+        self.replace(range, laid);
         self.note(index, noted);
         let parts = &mut self.progress.run.parts;
         let (end, last) = (parts[index].lines.end, parts[index].last);
@@ -189,6 +184,46 @@ impl Parts<'_, '_> {
         }
     }
 
+    /// Puts `laid` in the place of the lines `range`, as many. The bands that
+    /// are settled stay where they are.
+    fn replace(&mut self, range: std::ops::Range<usize>, laid: Vec<Line>) {
+        let block = self.lines[range.start].block;
+        let mut laid = laid.into_iter();
+        for line in &mut self.lines[range] {
+            let loading = line.loading.take();
+            *line = laid.next().unwrap_or_else(|| Line {
+                block,
+                inner: block,
+                ..Line::blank()
+            });
+            line.loading = loading;
+        }
+    }
+
+    /// Lays the part numbered `index`, which no piece of the walk stands for,
+    /// out again in the place of its lines, as many, or has them only measured
+    /// again when `measured`: the pen is put where the part's checkpoint has
+    /// it, and cut, by `cut` or by `cut_measured`, as far as the part's end.
+    fn relay(&mut self, index: usize, measured: bool) {
+        let part = &self.progress.run.parts[index];
+        let (range, start) = (part.lines.clone(), part.from.lines);
+        let (before, from) = (part.from.before, part.from.pen.clone());
+        let made = self.with_pen(index, &from, |pen, _| {
+            let mut stack = Stack::after(start, before);
+            match measured {
+                true => pen.cut_measured(&mut stack, range.end),
+                false => pen.cut(&mut stack, range.end),
+            };
+            Some(stack.lines)
+        });
+        let Some(made) = made else {
+            return;
+        };
+        debug_assert_eq!(made.len(), range.len(), "a part is made the same");
+        self.replace(range, made);
+        self.progress.run.parts[index].laid = !measured;
+    }
+
     /// Notes the stretch numbered `index` as laid out, and as highlighted as
     /// `noted` says.
     fn note(&mut self, index: usize, noted: Basis) {
@@ -201,6 +236,9 @@ impl Parts<'_, '_> {
 
     /// Has the lines of the stretch numbered `index` only measured again.
     fn let_go(&mut self, index: usize) {
+        if self.progress.run.parts[index].highlight.is_none() {
+            return self.relay(index, true);
+        }
         let part = &self.progress.run.parts[index];
         let (range, start, from) = (part.lines.clone(), part.from.lines, part.from.pen.clone());
         stretch_done();

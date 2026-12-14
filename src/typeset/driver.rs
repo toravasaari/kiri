@@ -301,6 +301,14 @@ pub(crate) trait Pen<'d> {
     fn cuts(&self, _block: &Block) -> bool {
         false
     }
+    /// [`Pen::cut`] for a layout that measures: what the pen lays out as
+    /// it cuts it may stack as lines that only stand in the place of the
+    /// laid ones, as many, and [`Laid::show`] lays them out when they are
+    /// wanted. The default is `cut`: a pen that has nothing to measure lays
+    /// out.
+    fn cut_measured(&mut self, stack: &mut Stack, until: usize) -> bool {
+        self.cut(stack, until)
+    }
     /// Whether the pen can measure a stretch of a code block or of a table:
     /// stack lines that stand in the place of its lines, as many, without
     /// laying it out.

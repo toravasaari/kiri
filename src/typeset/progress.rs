@@ -413,7 +413,7 @@ fn step<'d>(
                 (lines, &stack, settled),
                 pen.pending(),
             );
-            if pen.cut(&mut stack, one_more) {
+            if cut(&mut pen, &mut stack, one_more, measure) {
                 finished = true;
                 break;
             }
@@ -428,7 +428,7 @@ fn step<'d>(
                 (lines, &stack, settled),
                 pen.pending(),
             );
-            if !pen.cut(&mut stack, one_more) || !stack.lines.is_empty() {
+            if !cut(&mut pen, &mut stack, one_more, measure) || !stack.lines.is_empty() {
                 continue;
             }
         }
@@ -478,6 +478,15 @@ fn step<'d>(
         pen: pen.save(),
     };
     finished
+}
+
+/// Cuts `pen`'s flow, as [`Pen::cut`] says, or as [`Pen::cut_measured`] says
+/// in a layout that `measure`s.
+fn cut<'d>(pen: &mut impl Pen<'d>, stack: &mut Stack, until: usize, measure: bool) -> bool {
+    match measure {
+        true => pen.cut_measured(stack, until),
+        false => pen.cut(stack, until),
+    }
 }
 
 /// Stacks `piece`, a stretch of a code block after its first, in a layout
@@ -556,3 +565,6 @@ fn settle(lines: &mut [Line], settled: &mut usize, end: bool) {
     }
     *settled = index;
 }
+
+#[cfg(test)]
+mod tests;
