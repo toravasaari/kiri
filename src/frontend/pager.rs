@@ -471,6 +471,9 @@ pub(super) fn page_files(
         }
         settled
     };
+    // Without a file to read, there is nothing to settle, and the layout
+    // before the pager opens may stop at the window.
+    let settle = (!deferred.is_empty()).then_some(settle);
     let opening = (opening, start, settle);
     if let Some(result) = page(show, content, session, inputs, options, opening) {
         // What the pager would have hidden.
@@ -611,13 +614,40 @@ fn repaired(
     Some(files)
 }
 
+/// The layout of `content` that decides the paging, and that the pager goes
+/// on from. When `whole`, which is when image files are to be read before
+/// the screen opens, it is the whole layout. Otherwise reading mode lays out
+/// only what the decision needs: with `Auto` a window of `height` rows and
+/// one line more, as every line takes a row, and with `Always` the first
+/// piece. The cell layout is whole as it is begun. A layout that is not
+/// whole is longer than the window, so its height decides the paging as the
+/// whole layout's would.
+pub(super) fn first_layout(
+    content: crate::typeset::driver::Content,
+    inputs: &Inputs,
+    (paging, height): (Paging, Option<u16>),
+    whole: bool,
+) -> crate::typeset::laid::Laid {
+    use crate::typeset::driver;
+    if whole {
+        return driver::laid_measured(content, 0, inputs);
+    }
+    let until = match (paging, height) {
+        (Paging::Auto, Some(height)) => usize::from(height) + 1,
+        _ => 1,
+    };
+    let mut laid = driver::begun_measured(content, 0, inputs);
+    laid.extend(content, inputs, until);
+    laid
+}
+
 /// Shows `content`, whose files are the sources of `session`, in the pager
 /// when the paging of `show` asks for it and the output is a terminal
 /// that takes escape sequences, with the mouse taken if they say so; `None`
-/// when it is to be printed instead. When it opens, `settle` reads the
-/// image files that were only measured, once the screen is known to open
-/// and before it catches the signals; it does not run when the files are
-/// printed.
+/// when it is to be printed instead. When it opens, `settle`, which is there
+/// when there are image files that were only measured, reads them once the
+/// screen is known to open and before it catches the signals; it does not
+/// run when the files are printed.
 /// `options` tell the pager how a search treats case and where `r` gets
 /// the document again from, if anywhere. The pager catches Ctrl-C itself;
 /// of `opening`, `caught` runs once its screen catches the signals, and
@@ -632,7 +662,7 @@ fn page(
     (caught, start, settle): (
         impl FnOnce(),
         impl FnOnce(&mut Loads),
-        impl FnOnce(&mut Inputs) -> Settled,
+        Option<impl FnOnce(&mut Inputs) -> Settled>,
     ),
 ) -> Option<io::Result<()>> {
     let Show {
@@ -647,17 +677,22 @@ fn page(
     if !terminal || paging == Paging::Never {
         return None;
     }
+    let height = platform.window().and_then(|window| window.height_in_rows());
+    // With `Auto` a window of unknown height pages nothing, whatever the
+    // rows, so there is no need to lay anything out.
+    if paging == Paging::Auto && height.is_none() {
+        return None;
+    }
     // The pager's cell layout shows every row of a long table, in
     // stretches, and its first layout is this one, which decides the paging;
     // printed, a large table is capped, as `tables` left unset has it.
     let mut tables = Default::default();
     crate::typeset::driver::scanned(content, inputs, &mut tables);
     inputs.tables = Some(tables);
-    let laid = crate::typeset::driver::laid_measured(content, 0, inputs);
+    let laid = first_layout(content, inputs, (paging, height), settle.is_some());
     // Kept for the pager, whose first round takes them as they are.
     let tables = inputs.tables.take();
     let rows = laid.height(&inputs.caps);
-    let height = platform.window().and_then(|window| window.height_in_rows());
     if !plan::pages(paging, terminal, rows, height) {
         return None;
     }
@@ -676,7 +711,9 @@ fn page(
     let hooks = inputs.caps.sixel_through_carrier();
     let screen = platform.screen(
         (
-            Box::new(|| settled = Some(settle(inputs))),
+            Box::new(|| {
+                settled = Some(settle.map_or_else(Settled::default, |settle| settle(inputs)))
+            }),
             Box::new(caught),
         ),
         wraps_graphics,

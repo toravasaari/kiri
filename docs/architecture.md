@@ -383,8 +383,9 @@ still shown, as it does before the pager opens for images loaded first.
 
 With `initial_load = "background"`, the initial load goes the same way when
 the pager surely opens. With paging on `auto`, `src/frontend/loads.rs` tells
-that by laying the documents out with a box of three rows,
-`Placeholder::Rows`, for each image not loaded yet; a document that fits
+that by laying the documents out, as far as the window is high, with a box
+of three rows, `Placeholder::Rows`, for each image not loaded yet; a document
+that fits
 loads its images first, as with `wait`. Otherwise it opens the screen and
 then starts every image of the documents loading in the pager's `Loads`,
 each shown as a new image of a reload is; the image and diagram files
@@ -586,8 +587,13 @@ scrolled as they were. The pager does not wait for the whole layout of a long
 document: it lays out the page at the view and a little beyond, goes on in the
 idle time while no key waits, and lays out as far as a motion, a jump or a
 resize needs (`src/pager/extend.rs`); the view grows with the lines
-(`src/session/view.rs`). A `G` or a jump to a place not laid out yet waits for
-the layout a few pages at a time: between two pieces the terminal is read, so
+(`src/session/view.rs`). In reading mode the layout made before the screen
+opens, which decides whether the document is paged, stops as soon as it is
+longer than the window, and the pager goes on from it
+(`src/frontend/pager.rs`); image files that are only measured keep the whole
+layout, as they are read when the screen opens. A `G` or a jump to a place
+not laid out yet waits for the layout a few pages at a time: between two
+pieces the terminal is read, so
 that `q` and Ctrl-C end the wait, and the layout is drawn with
 `[laying out: 40%]` in place of the name; the jump is placed as it would be if
 the place were laid out.
