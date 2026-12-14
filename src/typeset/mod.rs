@@ -28,6 +28,7 @@ pub mod locate;
 #[cfg(test)]
 mod measured;
 pub mod model;
+pub(crate) mod near;
 #[cfg(test)]
 mod parity;
 pub mod parse;

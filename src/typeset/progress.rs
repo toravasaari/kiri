@@ -27,10 +27,11 @@
 
 use crate::typeset::block::Blocks;
 use crate::typeset::driver::{
-    Basis, Content, Engine, Part, Pen, Piece, Saved, Stack, Unit, end, stretch_done, units,
+    Basis, Content, Engine, Pen, Piece, Saved, Stack, Unit, end, stretch_done, units,
 };
 use crate::typeset::inputs::Inputs;
 use crate::typeset::layout::{Derived, with_cells};
+use crate::typeset::near::Part;
 use crate::typeset::position::Pos;
 use crate::typeset::reading::pen::Pixels;
 use crate::typeset::style::{Line, Loading};
