@@ -9,16 +9,9 @@ use crate::typeset::reading::page::Wide;
 use crate::typeset::style::Measured;
 use std::rc::Rc;
 
-fn kitty(width: u16) -> Capabilities {
-    Capabilities {
-        cell_pixels: Some((10, 20)),
-        ..Capabilities::kitty(width)
-    }
-}
-
 /// Reading mode's inputs, or the cell layout's.
 fn inputs(reading: bool) -> Inputs {
-    let mut inputs = Inputs::new(kitty(60));
+    let mut inputs = Inputs::new(Capabilities::kitty_with_cells(60));
     if reading {
         inputs.reading = Some(Reading {
             pictures: Default::default(),

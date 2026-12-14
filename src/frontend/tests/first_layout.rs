@@ -4,6 +4,7 @@
 
 use crate::frontend::sim::Sim;
 use crate::session::settings::{InitialLoad, Paging};
+use crate::testing::long;
 use crate::typeset::caps::Capabilities;
 use crate::typeset::driver::Content;
 use crate::typeset::inputs::Inputs;
@@ -11,13 +12,6 @@ use crate::typeset::laid::Laid;
 use crate::typeset::parse::parse;
 use crate::typeset::reading::engine::Reading;
 use crate::typeset::reading::pen::handed;
-
-/// `count` paragraphs, a few rows each in a window of 40 columns.
-fn long(count: usize) -> String {
-    (0..count)
-        .map(|n| format!("Paragraph {n} of a long document, with words to wrap.\n\n"))
-        .collect()
-}
 
 /// `count` sections, each a heading and a paragraph, which give the document
 /// a contents bar in a wide window.

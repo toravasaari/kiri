@@ -21,6 +21,7 @@ mod commands;
 mod files;
 mod following;
 mod forward;
+mod going_on;
 mod growing;
 mod harness;
 mod help_mouse;

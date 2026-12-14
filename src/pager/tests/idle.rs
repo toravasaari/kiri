@@ -1,8 +1,10 @@
 //! The hook before a wait for keys: what `before_wait` makes of a layout
 //! that has work left, and of one that has none.
 
+use super::reading::reading_on;
 use super::*;
 use crate::pager::idle::{Before, before_wait};
+use crate::testing::long;
 use crate::typeset::driver::{Content, laid_measured};
 use crate::typeset::parse::file;
 
@@ -61,29 +63,10 @@ fn a_wait_with_no_work_left_and_an_effect_that_is_no_wait_are_carried_out() {
     assert!(terminal.waits.is_empty());
 }
 
-/// The source of a reading layout of `count` paragraphs.
-fn paragraphs(count: usize) -> String {
-    (0..count)
-        .map(|n| format!("Paragraph {n} of a long document, with words to wrap.\n\n"))
-        .collect()
-}
-
-/// Inputs for reading mode on kitty.
-fn reading_inputs() -> Inputs {
-    let caps = Capabilities {
-        cell_pixels: Some((10, 20)),
-        ..Capabilities::kitty(80)
-    };
-    Inputs {
-        reading: Some(super::reading::reading()),
-        ..Inputs::new(caps)
-    }
-}
-
 #[test]
 fn a_reading_layout_that_is_not_whole_is_idle_work_and_a_whole_one_is_not() {
-    let inputs = reading_inputs();
-    let document = crate::typeset::parse::parse(&paragraphs(9000));
+    let inputs = reading_on(Capabilities::kitty_with_cells(80));
+    let document = crate::typeset::parse::parse(&long(9000));
     let mut laid = crate::typeset::driver::begun_measured(Content::Document(&document), 0, &inputs);
     assert!(!laid.is_whole());
     assert!(crate::pager::idle::pending(&laid, (0, ROWS)));
@@ -106,12 +89,12 @@ fn a_reading_layout_that_is_not_whole_is_idle_work_and_a_whole_one_is_not() {
 
 #[test]
 fn the_loop_lays_a_long_reading_document_out_in_the_idle_time_and_then_waits() {
-    let document = crate::typeset::parse::parse(&paragraphs(9000));
+    let document = crate::typeset::parse::parse(&long(9000));
     let idle = 6;
     let mut keys: Vec<&[u8]> = vec![&b""[..]; idle];
     keys.extend([&b"G"[..], b"q"]);
     let mut terminal = Fake::new(80, 24, &keys);
-    let mut inputs = reading_inputs();
+    let mut inputs = reading_on(Capabilities::kitty_with_cells(80));
     let options = Options {
         reading: Some(super::reading::reading()),
         ..Options::new(SearchCase::Smart)
@@ -129,7 +112,7 @@ fn what_an_image_on_a_late_page_left_is_told_when_the_layout_is_whole() {
     // An animation over the frame budget on a page that the first frame does
     // not lay out: it is left on its first frame, which the status line warns
     // of once the layout has laid its page out, in the idle time.
-    let text = paragraphs(6000);
+    let text = long(6000);
     let document = crate::typeset::parse::parse(&format!("{text}![wide](wide.gif)\n\n{text}"));
     let frame = Frame {
         image: image::RgbaImage::from_pixel(300, 180, image::Rgba([255, 0, 0, 255])),
@@ -140,7 +123,7 @@ fn what_an_image_on_a_late_page_left_is_told_when_the_layout_is_whole() {
         plays: Plays::Forever,
         over_budget: false,
     };
-    let mut inputs = reading_inputs();
+    let mut inputs = reading_on(Capabilities::kitty_with_cells(80));
     inputs.caps.cell_pixels = Some((32, 64));
     inputs.images.insert(
         "wide.gif",
@@ -167,9 +150,9 @@ fn what_an_image_on_a_late_page_left_is_told_when_the_layout_is_whole() {
 #[test]
 fn a_picture_of_the_first_page_is_held_while_the_loop_lays_the_rest_out_and_when_it_ends() {
     use crate::images::Source;
-    let text = paragraphs(6000);
+    let text = long(6000);
     let document = crate::typeset::parse::parse(&format!("![a](a.png)\n\n{text}"));
-    let mut inputs = reading_inputs();
+    let mut inputs = reading_on(Capabilities::kitty_with_cells(80));
     inputs.images.insert(
         "a.png",
         Ok(Source::Raster(image::RgbaImage::from_pixel(
@@ -197,7 +180,7 @@ fn a_picture_of_the_first_page_is_held_while_the_loop_lays_the_rest_out_and_when
 /// read in turn: the frames it drew, and how many blocks it handed to the
 /// layout of pages.
 fn reading_run(document: &Document, keys: &[&[u8]]) -> (Vec<String>, usize) {
-    let mut inputs = reading_inputs();
+    let mut inputs = reading_on(Capabilities::kitty_with_cells(80));
     let options = Options {
         reading: Some(super::reading::reading()),
         ..Options::new(SearchCase::Smart)
@@ -212,7 +195,7 @@ fn reading_run(document: &Document, keys: &[&[u8]]) -> (Vec<String>, usize) {
 #[test]
 fn a_g_that_waits_for_the_layout_is_read_between_pieces_and_q_ends_it_early() {
     // Some 12 pages: `G` waits for all of them.
-    let document = crate::typeset::parse::parse(&paragraphs(18_000));
+    let document = crate::typeset::parse::parse(&long(18_000));
     let mut whole: Vec<&[u8]> = vec![b"G"];
     whole.extend(vec![&b""[..]; 30]);
     whole.push(b"q");
@@ -233,9 +216,9 @@ fn a_g_that_waits_for_the_layout_is_read_between_pieces_and_q_ends_it_early() {
 /// The animated image `anim.gif` of three frames, in the inputs, below
 /// `paragraphs_before` paragraphs, for reading mode.
 fn animation_far_down(paragraphs_before: usize) -> (Document, Inputs) {
-    let text = paragraphs(paragraphs_before);
+    let text = long(paragraphs_before);
     let document = crate::typeset::parse::parse(&format!("{text}![anim](anim.gif)\n"));
-    let mut inputs = reading_inputs();
+    let mut inputs = reading_on(Capabilities::kitty_with_cells(80));
     inputs.images.insert(
         "anim.gif",
         Ok(super::animations::clip(
@@ -287,8 +270,8 @@ fn an_animation_on_a_page_the_idle_time_laid_is_known_when_the_view_comes_to_it(
 
 #[test]
 fn an_animation_on_a_page_let_go_and_laid_again_is_still_known_and_starts() {
-    let before = paragraphs(4000);
-    let after = paragraphs(9000);
+    let before = long(4000);
+    let after = long(9000);
     let document =
         crate::typeset::parse::parse(&format!("{before}![anim](anim.gif)\n\nMARK\n\n{after}"));
     let (_, inputs) = animation_far_down(0);

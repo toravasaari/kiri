@@ -7,6 +7,7 @@ use super::*;
 use crate::session::sidebar::Visibility;
 use crate::session::step::harness::Harness;
 use crate::session::view::Need;
+use crate::testing::long;
 use crate::typeset::parse::parse;
 use crate::typeset::position::Pos;
 use crate::typeset::reading::engine::Reading;
@@ -15,30 +16,14 @@ use crate::typeset::reading::pen::handed;
 /// The window of these tests: wide enough for reading mode's text, 24 rows.
 const WINDOW: (u16, u16) = (80, 24);
 
-/// Kitty with the cells reading mode needs.
-fn kitty() -> Capabilities {
-    Capabilities {
-        cell_pixels: Some((10, 20)),
-        ..Capabilities::kitty(WINDOW.0)
-    }
-}
-
-/// `count` paragraphs, a few rows each, so that a document of some thousands
-/// is many pages (a page ends after 3000 rows).
-fn long(count: usize) -> String {
-    (0..count)
-        .map(|n| format!("Paragraph {n} of a long document, with words to wrap.\n\n"))
-        .collect()
-}
-
 /// How many blocks laying out the first page of `source` hands to the layout
 /// of pages, as the layout in steps does it.
 fn first_page_costs(source: &str) -> usize {
     let document = parse(source);
     let inputs = Inputs {
         reading: Some(reading()),
-        caps: kitty(),
-        ..Inputs::new(kitty())
+        caps: Capabilities::kitty_with_cells(WINDOW.0),
+        ..Inputs::new(Capabilities::kitty_with_cells(WINDOW.0))
     };
     let before = handed();
     let mut laid = Laid::begin_measured(Content::Document(&document), 0, &inputs);
@@ -54,7 +39,7 @@ fn the_first_frame_of_a_long_document_hands_only_the_first_window_of_blocks_to_t
     assert!(page > 0, "the first page hands blocks");
     let before = handed();
     let mut harness = Harness::new(&source, WINDOW)
-        .caps(kitty())
+        .caps(Capabilities::kitty_with_cells(WINDOW.0))
         .reading(reading());
     assert_eq!(harness.seen().len(), 1, "the first frame is drawn");
     let given = handed() - before;
@@ -88,7 +73,7 @@ fn heading(n: usize, blocks: usize) -> Pos {
 /// The harness on `source` in reading mode, the first frame drawn.
 fn reading_harness(source: &str) -> Harness {
     let mut harness = Harness::new(source, WINDOW)
-        .caps(kitty())
+        .caps(Capabilities::kitty_with_cells(WINDOW.0))
         .reading(reading());
     harness.seen();
     harness
@@ -288,7 +273,7 @@ fn a_resize_during_the_wait_for_the_end_keeps_the_wait_and_goes_to_the_end() {
 fn m_at_a_place_past_the_frontier_lays_out_the_new_layout_down_to_it_and_back() {
     let source = sections(SECTIONS, "");
     let mut harness = Harness::new(&source, WINDOW)
-        .caps(kitty())
+        .caps(Capabilities::kitty_with_cells(WINDOW.0))
         .reading_on_m(reading());
     harness.seen();
     assert!(harness.laid().is_whole(), "the text layout is whole");
@@ -315,7 +300,7 @@ fn m_at_a_place_past_the_frontier_lays_out_the_new_layout_down_to_it_and_back() 
 fn a_reload_at_a_place_past_the_frontier_keeps_the_place() {
     let source = sections(SECTIONS, "");
     let mut harness = Harness::new(&source, WINDOW)
-        .caps(kitty())
+        .caps(Capabilities::kitty_with_cells(WINDOW.0))
         .reading(reading())
         .reloadable();
     harness.seen();
@@ -356,7 +341,7 @@ fn banded_harness() -> Harness {
         ..reading()
     };
     let mut harness = Harness::new(&banded(900), WINDOW)
-        .caps(kitty())
+        .caps(Capabilities::kitty_with_cells(WINDOW.0))
         .reading(wide);
     harness.seen();
     harness
