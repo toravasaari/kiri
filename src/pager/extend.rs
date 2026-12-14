@@ -93,8 +93,8 @@ impl<'c> Piece<'c> {
 /// shows its lines, with the clock `now`: when the pager was `idle`, a
 /// piece of the work the layout has left is done, and otherwise the view
 /// came to lines that are only measured or waits for lines that are not
-/// laid, which are laid out. The lines that came go to the view as rows,
-/// which then goes where it waited to go. The lines that changed, by
+/// laid: a piece of them is laid out, and the view goes where it waited to
+/// go once they are there. The lines that came go to the view as rows. The lines that changed, by
 /// stretch, if any did, and the lines the view shows if it moved: a line
 /// among them taller than the window is drawn at normal size, as it is when
 /// the layout is made.

@@ -65,7 +65,7 @@ impl Seen<'_> {
 }
 
 /// Brings the lines `lines` of a layout of `count` lines into `view` as
-/// `show` says, which is not [`Show::Change`], whose view does it itself.
+/// `show` says.
 pub(crate) fn bring(view: &mut View, show: Show, lines: Range<usize>, count: usize) {
     let first = lines.start.min(count.saturating_sub(1));
     match show {
