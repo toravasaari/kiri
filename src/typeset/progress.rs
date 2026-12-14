@@ -163,6 +163,9 @@ impl Progress {
     /// the images of the first carrying `first`, and a code block of more
     /// than `size` lines cut in stretches of `size` lines.
     pub(super) fn begin(inputs: &Inputs, (first, at): (usize, usize), size: usize) -> Self {
+        if let Some(reading) = &inputs.reading {
+            reading.pictures.borrow_mut().begin();
+        }
         Self {
             derived: Derived::new(inputs),
             first,
@@ -346,7 +349,17 @@ pub(super) fn advance(
     } else if !run.done {
         run.frontier = frontier(&shown, &run.now);
     }
-    std::mem::take(&mut run.gone)
+    let gone = std::mem::take(&mut run.gone);
+    pages_gone(inputs, &gone);
+    gone
+}
+
+/// Lets go of the pictures of the pages whose rows are `gone`.
+pub(super) fn pages_gone(inputs: &Inputs, gone: &[Range<usize>]) {
+    if let Some(reading) = &inputs.reading {
+        let mut pictures = reading.pictures.borrow_mut();
+        gone.iter().for_each(|rows| pictures.page_gone(rows.start));
+    }
 }
 
 /// Where what is not laid out starts in the document, for the checkpoint

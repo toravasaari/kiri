@@ -762,6 +762,21 @@ fn new_clips_replace_the_old_and_forgotten_ones_go() {
     assert!(!animator.knows(&key("a.gif")));
 }
 
+#[test]
+fn more_clips_are_known_besides_the_old_and_a_known_one_keeps_its_state() {
+    let (mut animator, t0) = known(3, Plays::Forever);
+    play(&mut animator, &key("a.gif"), t0);
+    animator.know_more(vec![
+        (key("a.gif"), clip("a.gif", times(1))),
+        (key("later.gif"), clip("later.gif", Plays::Forever)),
+    ]);
+    // Neither the one playing nor what was known is lost, and the new one
+    // comes after.
+    assert_eq!(animator.playing(), Some(&key("a.gif")));
+    assert!(animator.knows(&key("later.gif")));
+    assert_eq!(animator.keys().last(), Some(&key("later.gif")));
+}
+
 fn reading_page(text: &str, pictures: &[(&str, usize)]) -> (Vec<Line>, Images) {
     reading_page_of(text, pictures, 200)
 }

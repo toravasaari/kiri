@@ -196,6 +196,20 @@ struct Entry {
     whole: bool,
 }
 
+impl Entry {
+    /// An animation that is known and not yet played.
+    fn new(clip: Clip) -> Self {
+        Entry {
+            clip,
+            phase: Phase::Stopped,
+            unable: false,
+            ready: false,
+            have: 0,
+            whole: false,
+        }
+    }
+}
+
 /// The state of every animation of the document: none plays by itself, and
 /// one plays at a time.
 #[derive(Debug)]
@@ -361,14 +375,7 @@ impl Animator {
             }
             let entry = match self.entries.remove(&key) {
                 Some(entry) if entry.clip == clip => entry,
-                _ => Entry {
-                    clip,
-                    phase: Phase::Stopped,
-                    unable: false,
-                    ready: false,
-                    have: 0,
-                    whole: false,
-                },
+                _ => Entry::new(clip),
             };
             order.push(key.clone());
             entries.insert(key, entry);
@@ -379,6 +386,26 @@ impl Animator {
             .last
             .take()
             .filter(|key| self.entries.contains_key(key));
+    }
+
+    /// The animations of lines the layout has laid out since, which are
+    /// known besides those known before. One known already keeps its entry,
+    /// its clip and its state, as the clip of a key does not change within a
+    /// layout.
+    pub fn know_more(&mut self, scan: impl Into<Scan>) {
+        let Scan { clips, members } = scan.into();
+        for (key, clip) in clips {
+            if self.entries.contains_key(&key) {
+                continue;
+            }
+            self.order.push(key.clone());
+            self.entries.insert(key, Entry::new(clip));
+        }
+        for member in members {
+            if !self.members.contains(&member) {
+                self.members.push(member);
+            }
+        }
     }
 
     /// The animations of the layout, in their order.

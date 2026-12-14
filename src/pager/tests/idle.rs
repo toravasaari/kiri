@@ -229,3 +229,77 @@ fn a_g_that_waits_for_the_layout_is_read_between_pieces_and_q_ends_it_early() {
         "a frame during the wait: {frames:?}"
     );
 }
+
+/// The animated image `anim.gif` of three frames, in the inputs, below
+/// `paragraphs_before` paragraphs, for reading mode.
+fn animation_far_down(paragraphs_before: usize) -> (Document, Inputs) {
+    let text = paragraphs(paragraphs_before);
+    let document = crate::typeset::parse::parse(&format!("{text}![anim](anim.gif)\n"));
+    let mut inputs = reading_inputs();
+    inputs.images.insert(
+        "anim.gif",
+        Ok(super::animations::clip(
+            Duration::from_secs(1),
+            crate::typeset::images::animation::Plays::Forever,
+        )),
+    );
+    (document, inputs)
+}
+
+/// What a run of `document` in reading mode writes when `keys` come.
+fn written(document: &Document, mut inputs: Inputs, keys: &[&[u8]]) -> String {
+    let options = Options {
+        reading: Some(super::reading::reading()),
+        ..Options::new(SearchCase::Smart)
+    };
+    let mut terminal = Fake::new(80, 24, keys);
+    run_document(document, &mut inputs, options, &mut terminal);
+    String::from_utf8(terminal.out.clone()).unwrap()
+}
+
+#[test]
+fn an_animation_on_a_page_past_the_first_window_starts_once_the_page_is_laid() {
+    let (document, inputs) = animation_far_down(6000);
+    // `G` waits for the layout to reach the end, where the image is; `p`
+    // starts the first animation on the screen.
+    let mut keys: Vec<&[u8]> = vec![b"G"];
+    keys.extend(vec![&b""[..]; 30]);
+    keys.extend([&b"p"[..], b"", b"q"]);
+    let out = written(&document, inputs, &keys);
+    // Started: its frames are sent, with the first one's gap.
+    assert_eq!(out.matches("\x1b_Ga=f,").count(), 2, "frames sent: {out:?}");
+    assert!(out.contains(",r=1,z=1000\x1b\\"), "{out:?}");
+}
+
+#[test]
+fn an_animation_on_a_page_the_idle_time_laid_is_known_when_the_view_comes_to_it() {
+    let (document, inputs) = animation_far_down(6000);
+    // The idle turns lay the document out before any key; the page of the
+    // image is not laid again by `show` when `G` comes, so only the scan of
+    // the lines that came knows its animation.
+    let mut keys: Vec<&[u8]> = vec![&b""[..]; 400];
+    keys.push(b"G");
+    keys.extend(vec![&b""[..]; 30]);
+    keys.extend([&b"p"[..], b"", b"q"]);
+    let out = written(&document, inputs, &keys);
+    assert_eq!(out.matches("\x1b_Ga=f,").count(), 2, "frames sent: {out:?}");
+}
+
+#[test]
+fn an_animation_on_a_page_let_go_and_laid_again_is_still_known_and_starts() {
+    let before = paragraphs(4000);
+    let after = paragraphs(9000);
+    let document =
+        crate::typeset::parse::parse(&format!("{before}![anim](anim.gif)\n\nMARK\n\n{after}"));
+    let (_, inputs) = animation_far_down(0);
+    // `G` takes the view to the end, far from the page of the image, which
+    // is let go; the search brings it back (the image is above the match,
+    // so the view goes up a little), and `p` starts the animation.
+    let mut keys: Vec<&[u8]> = vec![b"G"];
+    keys.extend(vec![&b""[..]; 60]);
+    keys.extend([&b"/MARK\r"[..], b"", b""]);
+    keys.extend(vec![&b"k"[..]; 12]);
+    keys.extend([&b"p"[..], b"", b"q"]);
+    let out = written(&document, inputs, &keys);
+    assert_eq!(out.matches("\x1b_Ga=f,").count(), 2, "frames sent: {out:?}");
+}
