@@ -273,7 +273,7 @@ impl Progress {
         {
             last.loading = Some(tail.clone());
         }
-        run.frontier = frontier(&shown, &now);
+        run.frontier = frontier_after(&shown, &now);
         run.now = now;
         run.done = false;
     }
@@ -347,7 +347,7 @@ pub(super) fn advance(
         let from = progress.first + progress.at;
         end(inputs, from..from + shown.len());
     } else if !run.done {
-        run.frontier = frontier(&shown, &run.now);
+        run.frontier = frontier_after(&shown, &run.now);
     }
     let gone = std::mem::take(&mut run.gone);
     pages_gone(inputs, &gone);
@@ -365,7 +365,7 @@ pub(super) fn pages_gone(inputs: &Inputs, gone: &[Range<usize>]) {
 /// Where what is not laid out starts in the document, for the checkpoint
 /// `now`, which is not the last: the first block reading mode holds, or the
 /// piece the walk gives next, or the start of the next file.
-fn frontier(shown: &[Unit], now: &Checkpoint) -> Option<Pos> {
+fn frontier_after(shown: &[Unit], now: &Checkpoint) -> Option<Pos> {
     let unit = shown.get(now.file)?;
     let walk = Walk::new(unit.header, &unit.document.blocks, usize::MAX);
     if let Some((first, _)) = &now.pen.held {
