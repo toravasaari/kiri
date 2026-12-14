@@ -31,7 +31,7 @@ use crate::typeset::driver::{
 };
 use crate::typeset::inputs::Inputs;
 use crate::typeset::layout::{Derived, with_cells};
-use crate::typeset::near::Part;
+use crate::typeset::near::{Highlight, Part};
 use crate::typeset::position::Pos;
 use crate::typeset::reading::pen::Pixels;
 use crate::typeset::style::{Line, Loading};
@@ -224,7 +224,8 @@ impl Progress {
         // it goes on from what is known of the stretch that starts there.
         let known = (run.parts.get(kept))
             .filter(|part| part.from.lines == now.lines)
-            .map(|part| part.truth.clone());
+            .and_then(|part| part.highlight.as_ref())
+            .map(|highlight| highlight.truth.clone());
         match known {
             Some(Some(truth)) => (now.pen, run.truth) = (truth, true),
             Some(None) => run.truth = false,
@@ -513,8 +514,7 @@ fn part<'d>(
         from: start,
         last,
         laid: last,
-        basis,
-        truth,
+        highlight: Some(Highlight { basis, truth }),
     });
 }
 

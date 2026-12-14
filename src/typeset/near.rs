@@ -14,16 +14,19 @@
 
 use crate::typeset::block::Blocks;
 use crate::typeset::driver::{
-    Basis, Colouring, Content, Pen, Piece, Saved, Stack, stretch_done, units,
+    Basis, Colouring, Content, Engine, Pen, Piece, Saved, Stack, stretch_done, units,
 };
 use crate::typeset::inputs::Inputs;
-use crate::typeset::layout::{Cells, with_cells};
+use crate::typeset::layout::with_cells;
 use crate::typeset::progress::{Checkpoint, Progress};
+use crate::typeset::reading::pen::Pixels;
 use crate::typeset::style::Line;
 use crate::typeset::walk::Walk;
 
-/// A stretch of a code block after its first, in a layout that measures:
-/// its lines are laid out, or only measured, as many.
+/// A part of a layout that measures: its lines are laid out, or only
+/// measured, as many. What any pen's part has is its lines and whether they
+/// are laid out; a stretch of a code block after its first also has the
+/// highlighting.
 #[derive(Debug)]
 pub(super) struct Part {
     /// Its lines in the layout.
@@ -34,12 +37,36 @@ pub(super) struct Part {
     pub(super) last: bool,
     /// Whether its lines are laid out.
     pub(super) laid: bool,
+    /// How a stretch of a code block is highlighted, and what it needs of
+    /// what is before it. A part with none is not a piece of the walk: it
+    /// is laid out again by the pen's `cut` from the pen's state at its start,
+    /// as a page of reading mode is.
+    pub(super) highlight: Option<Highlight>,
+}
+
+/// The highlighting of a stretch of a code block after its first.
+#[derive(Debug)]
+pub(super) struct Highlight {
     /// How its lines are highlighted, when they are laid out.
     pub(super) basis: Basis,
     /// The pen at its start with the highlighting where the code before it
     /// puts it, when that is known. A block that is not highlighted always
     /// knows.
     pub(super) truth: Option<Saved>,
+}
+
+impl Part {
+    /// The pen at its start with the highlighting where the code before it
+    /// puts it, when it has highlighting and that is known.
+    pub(super) fn truth(&self) -> Option<&Saved> {
+        self.highlight.as_ref()?.truth.as_ref()
+    }
+
+    /// Whether it is only measured, or laid out with less colour than `best`.
+    fn wants(&self, best: Basis) -> bool {
+        let basis = self.highlight.as_ref().map(|highlight| highlight.basis);
+        !self.laid || basis.is_some_and(|basis| basis < best)
+    }
 }
 
 /// What lays the stretches of a layout that measures out and lets them go:
@@ -53,13 +80,13 @@ struct Parts<'a, 'c> {
 }
 
 impl Parts<'_, '_> {
-    /// Runs `with` with the pen where `from` puts it, at the piece that the
-    /// stretch numbered `index` is.
+    /// Runs `with` with the pen of the layout's engine, whichever it is, where
+    /// `from` puts it, and the walk of the part's file.
     fn with_pen<T>(
         &mut self,
         index: usize,
         from: &Saved,
-        with: impl FnOnce(&mut Cells, Piece) -> T,
+        with: impl for<'d> FnOnce(&mut dyn Pen<'d>, &Walk<'d>) -> Option<T>,
     ) -> Option<T> {
         let progress = &*self.progress;
         let part = &progress.run.parts[index];
@@ -67,17 +94,40 @@ impl Parts<'_, '_> {
         let unit = shown.get(part.from.file)?;
         let walk = Walk::new(unit.header, &unit.document.blocks, progress.size);
         let numbers = (unit.number, unit.keys);
+        let inputs = self.inputs;
         with_cells(
-            self.inputs,
+            inputs,
             &progress.derived,
             numbers,
             self.blocks,
-            |mut pen| {
-                Pen::restore(&mut pen, from, &walk);
-                let (piece, _) = walk.next(&part.from.place, |block| pen.cuts(block))?;
-                Some(with(&mut pen, piece))
+            |cells| match Engine::of(inputs) {
+                Engine::Cells => {
+                    let mut pen = cells;
+                    Pen::restore(&mut pen, from, &walk);
+                    with(&mut pen, &walk)
+                }
+                Engine::Pixels(reading) => {
+                    let mut pen = Pixels::new(cells, reading);
+                    Pen::restore(&mut pen, from, &walk);
+                    with(&mut pen, &walk)
+                }
             },
         )
+    }
+
+    /// Runs `with` with the pen where `from` puts it, at the piece that the
+    /// stretch numbered `index` is.
+    fn with_piece<T>(
+        &mut self,
+        index: usize,
+        from: &Saved,
+        with: impl for<'d> FnOnce(&mut dyn Pen<'d>, Piece<'d>) -> T,
+    ) -> Option<T> {
+        let place = self.progress.run.parts[index].from.place.clone();
+        self.with_pen(index, from, |pen, walk| {
+            let (piece, _) = walk.next(&place, |block| pen.cuts(block))?;
+            Some(with(pen, piece))
+        })
     }
 
     /// Lays the stretch numbered `index` out, highlighted as `basis` says,
@@ -93,21 +143,20 @@ impl Parts<'_, '_> {
     /// not asked for again.
     fn lay_as(&mut self, index: usize, basis: Basis, noted: Basis) {
         let part = &self.progress.run.parts[index];
-        let from = match (basis, &part.truth) {
+        let from = match (basis, part.truth()) {
             (Basis::True, Some(truth)) => truth.clone(),
             _ => part.from.pen.clone(),
         };
         let (range, start) = (part.lines.clone(), part.from.lines);
         stretch_done();
-        let laid = self.with_pen(index, &from, |pen, piece| {
+        let laid = self.with_piece(index, &from, |pen, piece| {
             Pen::colour(pen, basis);
             let mut stack = Stack::after(start, true);
             Pen::piece(pen, piece, &mut stack);
             (stack.lines, Pen::save(pen))
         });
         let Some((laid, after)) = laid else {
-            let part = &mut self.progress.run.parts[index];
-            (part.laid, part.basis) = (true, noted);
+            self.note(index, noted);
             return;
         };
         if laid.len() != range.len() && basis != Basis::Plain {
@@ -126,16 +175,27 @@ impl Parts<'_, '_> {
             });
             line.loading = loading;
         }
+        self.note(index, noted);
         let parts = &mut self.progress.run.parts;
-        (parts[index].laid, parts[index].basis) = (true, noted);
         let (end, last) = (parts[index].lines.end, parts[index].last);
         if basis == Basis::True
             && !last
             && let Some(next) = parts.get_mut(index + 1)
             && next.from.lines == end
-            && next.truth.is_none()
+            && let Some(highlight) = &mut next.highlight
+            && highlight.truth.is_none()
         {
-            next.truth = Some(after);
+            highlight.truth = Some(after);
+        }
+    }
+
+    /// Notes the stretch numbered `index` as laid out, and as highlighted as
+    /// `noted` says.
+    fn note(&mut self, index: usize, noted: Basis) {
+        let part = &mut self.progress.run.parts[index];
+        part.laid = true;
+        if let Some(highlight) = &mut part.highlight {
+            highlight.basis = noted;
         }
     }
 
@@ -144,7 +204,7 @@ impl Parts<'_, '_> {
         let part = &self.progress.run.parts[index];
         let (range, start, from) = (part.lines.clone(), part.from.lines, part.from.pen.clone());
         stretch_done();
-        let measured = self.with_pen(index, &from, |pen, piece| {
+        let measured = self.with_piece(index, &from, |pen, piece| {
             let mut stack = Stack::after(start, true);
             Pen::measure(pen, piece, &mut stack);
             stack.lines
@@ -168,7 +228,7 @@ impl Parts<'_, '_> {
     /// in this layout, and otherwise not at all.
     fn best(&self, index: usize) -> Basis {
         let run = &self.progress.run;
-        match (&run.parts[index].truth, run.colours.guesses()) {
+        match (run.parts[index].truth(), run.colours.guesses()) {
             (Some(_), _) => Basis::True,
             (None, true) => Basis::Guess,
             (None, false) => Basis::Plain,
@@ -185,9 +245,9 @@ impl Parts<'_, '_> {
         }
         (run.colours.next..run.parts.len().saturating_sub(1)).find(|&index| {
             let (part, next) = (&run.parts[index], &run.parts[index + 1]);
-            part.truth.is_some()
+            part.truth().is_some()
                 && !part.last
-                && next.truth.is_none()
+                && next.truth().is_none()
                 && next.from.lines == part.lines.end
         })
     }
@@ -197,11 +257,11 @@ impl Parts<'_, '_> {
     /// it takes is measured on the clock `now`.
     fn carry(&mut self, index: usize, now: &dyn Fn() -> std::time::Instant) {
         let part = &self.progress.run.parts[index];
-        let (Some(truth), rows) = (part.truth.clone(), part.lines.len()) else {
+        let (Some(truth), rows) = (part.truth().cloned(), part.lines.len()) else {
             return;
         };
         let started = now();
-        let carried = self.with_pen(index, &truth, |pen, piece| {
+        let carried = self.with_piece(index, &truth, |pen, piece| {
             let compared = Pen::carry(pen, piece, rows);
             (compared, Pen::save(pen))
         });
@@ -213,7 +273,9 @@ impl Parts<'_, '_> {
         run.colours.spent += now().duration_since(started);
         run.colours.lines += lines;
         run.colours.equal += equal;
-        run.parts[index + 1].truth = Some(after);
+        if let Some(highlight) = &mut run.parts[index + 1].highlight {
+            highlight.truth = Some(after);
+        }
     }
 
     /// The stretch that holds a line of `near` and is laid out with less
@@ -225,7 +287,7 @@ impl Parts<'_, '_> {
             .take_while(|&index| parts[index].lines.start < near.end)
             .find_map(|index| {
                 let best = self.best(index);
-                (!parts[index].laid || parts[index].basis < best).then_some((index, best))
+                parts[index].wants(best).then_some((index, best))
             })
     }
 }
@@ -330,17 +392,17 @@ pub(super) fn pending(
     let near = run.parts[from..]
         .iter()
         .take_while(|part| part.lines.start < ahead.end);
-    let best = |part: &Part| match (&part.truth, run.colours.guesses()) {
+    let best = |part: &Part| match (part.truth(), run.colours.guesses()) {
         (Some(_), _) => Basis::True,
         (None, true) => Basis::Guess,
         (None, false) => Basis::Plain,
     };
-    let mut to_colour = near.filter(|part| !part.laid || part.basis < best(part));
+    let mut to_colour = near.filter(|part| part.wants(best(part)));
     let carries = run.colours.spent < budget
         && (run.parts[run.colours.next.min(run.parts.len())..].windows(2)).any(|pair| {
-            pair[0].truth.is_some()
+            pair[0].truth().is_some()
                 && !pair[0].last
-                && pair[1].truth.is_none()
+                && pair[1].truth().is_none()
                 && pair[1].from.lines == pair[0].lines.end
         });
     to_colour.next().is_some() || carries
@@ -351,3 +413,6 @@ pub(super) fn measured(progress: &Progress) -> Vec<std::ops::Range<usize>> {
     let parts = progress.run.parts.iter().filter(|part| !part.laid);
     parts.map(|part| part.lines.clone()).collect()
 }
+
+#[cfg(test)]
+mod tests;
