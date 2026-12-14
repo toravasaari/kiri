@@ -278,6 +278,53 @@ mod tests {
         assert_eq!(format(""), None);
     }
 
+    #[test]
+    fn format_takes_every_name_it_takes_in_any_case() {
+        let names = [
+            ("markdown", Input::Markdown),
+            ("MD", Input::Markdown),
+            ("text", Input::Text),
+            ("Txt", Input::Text),
+            ("csv", Input::Table(Separator::Comma)),
+            ("Csv", Input::Table(Separator::Comma)),
+            ("tsv", Input::Table(Separator::Tab)),
+            ("TAB", Input::Table(Separator::Tab)),
+            ("mermaid", Input::Diagram("mermaid")),
+            ("MERMAID", Input::Diagram("mermaid")),
+            ("mmd", Input::Diagram("mermaid")),
+            ("math", Input::Diagram("math")),
+            ("MATH", Input::Diagram("math")),
+            ("math-inline", Input::Diagram("math-inline")),
+            ("image", Input::Image(Format::Detect)),
+            ("svg", Input::Image(Format::Svg)),
+            ("svgz", Input::Image(Format::Svg)),
+            ("png", Input::Image(Format::Raster(ImageFormat::Png))),
+            ("jpg", Input::Image(Format::Raster(ImageFormat::Jpeg))),
+            ("jpeg", Input::Image(Format::Raster(ImageFormat::Jpeg))),
+            ("TGA", Input::Image(Format::Raster(ImageFormat::Tga))),
+        ];
+        for (name, input) in names {
+            assert_eq!(format(name), Some(input), "{name}");
+        }
+    }
+
+    #[test]
+    fn format_refuses_what_it_does_not_take() {
+        // `mdown` and `mkd` are Markdown extensions, which `--format` never took.
+        for name in [
+            "",
+            "docx",
+            "tex",
+            "mdown",
+            "mkd",
+            "mkdn",
+            "mdwn",
+            "math inline",
+        ] {
+            assert_eq!(format(name), None, "{name:?}");
+        }
+    }
+
     fn language_of(name: &str, source: &str) -> Option<String> {
         language(Path::new(name), source)
     }

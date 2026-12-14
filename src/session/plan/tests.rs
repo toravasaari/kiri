@@ -1,5 +1,9 @@
+use image::ImageFormat;
+
 use super::*;
 use crate::typeset::caps::{Graphics, KittyGraphics};
+use crate::typeset::images::Format;
+use crate::typeset::parse::csv::Separator;
 
 fn ghostty() -> Capabilities {
     let mut caps = Capabilities::kitty(80);
@@ -407,7 +411,12 @@ fn the_settings_warnings_are_left_out_only_for_an_image_alone_that_is_printed() 
 #[test]
 fn images_and_diagrams_are_shown_on_their_own() {
     assert!(shown_alone(Input::Diagram("mermaid")));
+    assert!(shown_alone(Input::Diagram("math")));
+    assert!(shown_alone(Input::Image(Format::Svg)));
+    assert!(shown_alone(Input::Image(Format::Detect)));
+    assert!(shown_alone(Input::Image(Format::Raster(ImageFormat::Png))));
     assert!(!shown_alone(Input::Markdown));
+    assert!(!shown_alone(Input::Table(Separator::Comma)));
     assert!(!shown_alone(Input::Text));
 }
 
