@@ -112,8 +112,8 @@ impl Input {
     }
 
     /// Whether a document of this input loads its images: all but text,
-    /// which is shown as it is. An image and a diagram are their own images,
-    /// so they answer yes as well.
+    /// which is shown as it is. Only a document is asked; an image or a
+    /// diagram is not shown as one, so its answer is not read today.
     pub fn loads_images(self) -> bool {
         self != Input::Text
     }
@@ -552,6 +552,8 @@ mod tests {
     fn only_text_is_not_given_images_and_only_tables_and_text_are_plain() {
         assert!(Input::Markdown.loads_images());
         assert!(Input::Table(Separator::Tab).loads_images());
+        // An image and a diagram are not shown as documents, so their answer
+        // is not read today; it is pinned only so that a change shows.
         assert!(Input::Image(Format::Svg).loads_images());
         assert!(Input::Diagram("mermaid").loads_images());
         assert!(!Input::Text.loads_images());
