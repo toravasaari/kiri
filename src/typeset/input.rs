@@ -104,7 +104,9 @@ impl Input {
     }
 
     /// Whether a file of this input can be read again when it changes: a
-    /// document, a table or text, but not what is shown alone.
+    /// document, a table or text, but not what is shown alone. The answer is
+    /// separate from `shown_alone` because a later format, a PDF, is shown
+    /// alone and yet read again, so the two answers will then differ.
     pub fn reloads(self) -> bool {
         !self.shown_alone()
     }
