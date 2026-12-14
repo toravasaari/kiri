@@ -13,6 +13,7 @@ use std::time::Instant;
 
 use super::ready;
 use crate::present::output;
+use crate::session::reveal;
 use crate::session::view::{Anchor, Need, View};
 use crate::typeset::driver::{Colouring, Content};
 use crate::typeset::inputs::Inputs;
@@ -29,9 +30,62 @@ pub(super) fn near(top: usize, rows: usize) -> Range<usize> {
     top.saturating_sub(NEAR)..top.saturating_add(rows + NEAR)
 }
 
+/// How many pages of reading mode a layout lays out in one piece of work, at
+/// most, between two reads of the terminal.
+const PIECE_PAGES: usize = 4;
+
+/// How long a piece of work goes on once it has laid a page out: a page is
+/// laid out at least, and another while this much time has not passed, so
+/// that a keypress waits for one piece and not for a whole layout.
+const PIECE_TIME: std::time::Duration = std::time::Duration::from_millis(30);
+
 /// The time a layout spends taking the highlighting of a large block on
 /// from its top, in the background.
 pub(super) const COLOUR_BUDGET: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// The budget of one piece of work: pages are laid out one at a time while
+/// it has some of it left, and the first is always laid out.
+struct Piece<'c> {
+    now: &'c dyn Fn() -> Instant,
+    start: Instant,
+    pages: usize,
+}
+
+impl<'c> Piece<'c> {
+    fn new(now: &'c dyn Fn() -> Instant) -> Self {
+        Piece {
+            start: now(),
+            now,
+            pages: 0,
+        }
+    }
+
+    fn spent(&self) -> bool {
+        self.pages > 0
+            && (self.pages >= PIECE_PAGES
+                || (self.now)().saturating_duration_since(self.start) >= PIECE_TIME)
+    }
+
+    /// Lays pages out until `done` says what was wanted is there, the layout
+    /// is whole or the piece is spent. Whether `done` was reached.
+    fn lay(
+        &mut self,
+        laid: &mut Laid,
+        (content, inputs): (Content, &Inputs),
+        done: impl Fn(&Laid) -> bool,
+    ) -> bool {
+        loop {
+            if done(laid) {
+                return true;
+            }
+            if laid.is_whole() || self.spent() {
+                return false;
+            }
+            laid.extend(content, inputs, laid.len() + 1);
+            self.pages += 1;
+        }
+    }
+}
 
 /// Goes on with `laid`, the layout of `content` with `inputs`, whose `view`
 /// shows its lines, with the clock `now`: when the pager was `idle`, a
@@ -68,11 +122,12 @@ pub(super) fn went_on(
     let before = laid.len();
     let waited = view.need().is_some();
     laid.keeps_near(near.clone());
+    // A piece at a time, so that a key that comes is read between two, and
+    // a frame can tell that the layout goes on.
     match view.need().cloned() {
-        Some(need) => reach(laid, (content, inputs), &need, rows),
-        // A piece at a time, so that a key that comes is read between two.
+        Some(need) => reach(laid, (content, inputs), &need, rows, Some(now)),
         None if idle && !laid.is_whole() => {
-            laid.extend(content, inputs, before + 1);
+            Piece::new(now).lay(laid, (content, inputs), |_| false);
         }
         None => {}
     }
@@ -81,18 +136,63 @@ pub(super) fn went_on(
     let caps = &inputs.caps;
     let heights = (laid.lines()[before..].iter()).map(|line| usize::from(output::rows(line, caps)));
     let place = match view.need() {
-        Some(Need::Place(pos)) => Some(pos.clone()),
+        Some(need @ (Need::Place(_) | Need::Reveal(..))) => Some(need.clone()),
         _ => None,
     };
     view.grown(heights, laid.is_whole());
-    // The place the view waited for, which the last lines may have held.
-    if let Some(line) = place.and_then(|pos| laid.map().line_of(&pos)) {
-        view.go_to(line);
+    // The place the view waited for, which the lines may hold now, with a
+    // window of lines past it: a piece of work may have laid out less.
+    if let Some(need) = place {
+        arrived(laid, view, &need, rows);
     }
     if waited && view.need().is_none() {
         changed.push(view.visible());
     }
     changed
+}
+
+/// What the status line says while the view waits for the layout: how far
+/// through the document it is, when that is known.
+pub(crate) fn laying_out(laid: &Laid, content: Content) -> String {
+    let frontier = laid.progress().and_then(|progress| progress.frontier());
+    let share = frontier.and_then(|pos| {
+        let (at, of) = match content {
+            Content::Document(document) => (*pos.path.first()?, document.blocks.len()),
+            Content::Files(files) => (pos.file, files.len()),
+        };
+        (at * 100).checked_div(of)
+    });
+    match share {
+        Some(percent) => format!("[laying out: {percent}%]"),
+        None => "[laying out…]".to_owned(),
+    }
+}
+
+/// Brings the view to the place or range it waited for, as the jump that set
+/// it would have, when the lines show it with a window of lines past it, or
+/// the layout is whole.
+fn arrived(laid: &Laid, view: &mut View, need: &Need, rows: usize) {
+    let (start, range) = match need {
+        Need::Place(pos) => (pos, None),
+        Need::Reveal(range, show) => (&range.start, Some((range, *show))),
+        _ => return,
+    };
+    let Some(line) = laid.map().line_of(start) else {
+        return;
+    };
+    if !laid.is_whole() && laid.len() < line.saturating_add(rows + NEAR) {
+        return;
+    }
+    match range {
+        None => view.go_to(line),
+        Some((range, show)) => {
+            match laid.map().drawn_rows(laid.lines(), range) {
+                Ok((_, lines)) => reveal::bring(view, show, lines, laid.len()),
+                Err(_) => view.go_to(line),
+            }
+            view.settled();
+        }
+    }
 }
 
 /// Lays `laid`, which was just made or kept, out as far as the first frame
@@ -116,11 +216,17 @@ pub(super) fn first_frame(
         None => top,
         Some(Anchor::Start) => 0,
         Some(Anchor::End) => {
-            reach(laid, (content, inputs), &Need::End, rows);
+            reach(laid, (content, inputs), &Need::End, rows, None);
             laid.len().saturating_sub(rows)
         }
         Some(Anchor::At { pos, lines }) => {
-            reach(laid, (content, inputs), &Need::Place(pos.clone()), rows);
+            reach(
+                laid,
+                (content, inputs),
+                &Need::Place(pos.clone()),
+                rows,
+                None,
+            );
             (laid.map().line_of(pos)).map_or(top, |line| line.saturating_add_signed(*lines))
         }
     };
@@ -130,15 +236,29 @@ pub(super) fn first_frame(
 }
 
 /// Lays `laid` out as far as `need` asks, a window of lines past it when it
-/// is a line or a place: the whole of what is left for the end, which is
-/// done at once; a page at a time until a line shows the place, or the
-/// layout is whole.
+/// is a line or a place: the whole of what is left for the end; a page at a
+/// time until a line shows the place, or the layout is whole. With a clock in
+/// `piece` it lays out one piece of that, which is what the budget allows,
+/// and the need stays until a piece reaches it; without, all at once.
 pub(super) fn reach(
     laid: &mut Laid,
     (content, inputs): (Content, &Inputs),
     need: &Need,
     rows: usize,
+    piece: Option<&dyn Fn() -> Instant>,
 ) {
+    // A range is reached when its start is.
+    let place;
+    let need = match need {
+        Need::Reveal(range, _) => {
+            place = Need::Place(range.start.clone());
+            &place
+        }
+        need => need,
+    };
+    if let Some(now) = piece {
+        return reach_piece(laid, (content, inputs), need, rows, Piece::new(now));
+    }
     match need {
         Need::End => {
             laid.extend(content, inputs, usize::MAX);
@@ -146,6 +266,7 @@ pub(super) fn reach(
         Need::Line(line) => {
             laid.extend(content, inputs, line.saturating_add(rows + NEAR));
         }
+        Need::Reveal(..) => {}
         Need::Place(pos) => {
             let line = loop {
                 if let Some(line) = laid.map().line_of(pos) {
@@ -159,6 +280,37 @@ pub(super) fn reach(
                 laid.keeps_near(near(line, rows));
                 laid.extend(content, inputs, line.saturating_add(rows + NEAR));
             }
+        }
+    }
+}
+
+/// [`reach`] for one piece of work.
+fn reach_piece(
+    laid: &mut Laid,
+    at: (Content, &Inputs),
+    need: &Need,
+    rows: usize,
+    mut piece: Piece,
+) {
+    match need {
+        Need::End => {
+            piece.lay(laid, at, |_| false);
+        }
+        Need::Line(line) => {
+            let until = line.saturating_add(rows + NEAR);
+            piece.lay(laid, at, |laid| laid.len() >= until);
+        }
+        Need::Reveal(..) => {}
+        Need::Place(pos) => {
+            if !piece.lay(laid, at, |laid| laid.map().line_of(pos).is_some()) {
+                return;
+            }
+            let Some(line) = laid.map().line_of(pos) else {
+                return;
+            };
+            laid.keeps_near(near(line, rows));
+            let until = line.saturating_add(rows + NEAR);
+            piece.lay(laid, at, |laid| laid.len() >= until);
         }
     }
 }
@@ -273,6 +425,52 @@ mod tests {
         (laid, shown)
     }
 
+    /// Goes on with `laid` piece after piece, as the loop does between two
+    /// reads of the terminal, until `shown` has what it waited for. The
+    /// lines that changed, and how many pieces it took.
+    fn went_on_until_settled(
+        laid: &mut Laid,
+        (content, inputs): (Content, &Inputs),
+        shown: &mut View,
+    ) -> (Vec<Range<usize>>, usize) {
+        let (mut changed, mut pieces) = (Vec::new(), 0);
+        while shown.need().is_some() {
+            pieces += 1;
+            assert!(pieces < 1000, "the wait does not end");
+            changed.extend(went_on(
+                laid,
+                false,
+                (content, inputs),
+                shown,
+                &Instant::now,
+            ));
+        }
+        (changed, pieces)
+    }
+
+    #[test]
+    fn a_wait_for_the_layout_is_done_in_pieces_of_a_few_pages_that_keep_the_need() {
+        let (document, inputs) = (long(9000), reading_inputs());
+        let (mut laid, mut shown) = first_page(&document, &inputs);
+        let first = laid.len();
+        shown.scroll(Motion::End);
+        let content = Content::Document(&document);
+        went_on(
+            &mut laid,
+            false,
+            (content, &inputs),
+            &mut shown,
+            &Instant::now,
+        );
+        assert!(laid.len() > first, "a piece laid pages out");
+        assert!(!laid.is_whole(), "and not all of them");
+        assert_eq!(shown.need(), Some(&Need::End), "the view still waits");
+        // The next pieces take it to the end.
+        let (_, pieces) = went_on_until_settled(&mut laid, (content, &inputs), &mut shown);
+        assert!(pieces >= 1 && laid.is_whole(), "{pieces}");
+        assert!(shown.at_end());
+    }
+
     #[test]
     fn a_view_that_waits_for_the_end_gets_the_rest_of_the_layout_and_the_last_page() {
         let (document, inputs) = (long(5000), reading_inputs());
@@ -281,9 +479,7 @@ mod tests {
         shown.scroll(Motion::End);
         assert_eq!(shown.need(), Some(&Need::End));
         let content = Content::Document(&document);
-        let changed = went_on(&mut laid, false, (content, &inputs), &mut shown, &|| {
-            Instant::now()
-        });
+        let (changed, _) = went_on_until_settled(&mut laid, (content, &inputs), &mut shown);
         assert!(
             laid.is_whole() && laid.len() > first,
             "{first} {}",
@@ -316,9 +512,7 @@ mod tests {
         };
         assert!(wanted >= first, "{wanted} is past the {first} lines laid");
         let content = Content::Document(&document);
-        went_on(&mut laid, false, (content, &inputs), &mut shown, &|| {
-            Instant::now()
-        });
+        went_on_until_settled(&mut laid, (content, &inputs), &mut shown);
         assert!(!laid.is_whole(), "not the whole layout");
         assert!(
             laid.len() > first && laid.len() < 3 * first,
@@ -343,9 +537,7 @@ mod tests {
         shown.restore(&anchor, laid.map(), false);
         assert_eq!(shown.need(), Some(&Need::Place(place.clone())));
         let content = Content::Document(&document);
-        went_on(&mut laid, false, (content, &inputs), &mut shown, &|| {
-            Instant::now()
-        });
+        went_on_until_settled(&mut laid, (content, &inputs), &mut shown);
         let line = laid.map().line_of(&place).expect("the place is laid out");
         assert!(
             laid.len() > first && !laid.is_whole(),

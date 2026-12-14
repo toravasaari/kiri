@@ -87,13 +87,10 @@ pub(crate) fn to_window(laid: &mut Laid, range: Range<usize>, caps: &Capabilitie
     }
 }
 
-/// Whether the view comes to lines of `laid` that are only measured, or waits
-/// for lines that are not laid yet: those are laid out before the view is
-/// drawn.
+/// Whether the view comes to lines of `laid` that are only measured: those
+/// are laid out before the view is drawn. A view that waits for lines that
+/// are not laid yet is drawn as it is, with a note that the layout goes on.
 pub(crate) fn needs_laying(view: &View, laid: &Laid) -> bool {
-    if view.need().is_some() {
-        return true;
-    }
     let (visible, measured) = (view.visible(), laid.measured());
     let first = measured.partition_point(|lines| lines.end <= visible.start);
     (measured.get(first)).is_some_and(|lines| lines.start < visible.end)
@@ -112,13 +109,20 @@ pub(crate) fn inner_turn(
     (content, inputs): (Content, &Inputs),
     (now, ticked): (&dyn Fn() -> Instant, &mut Instant),
 ) -> Again {
+    let before = laid.len();
     let changed = extend::went_on(laid, idle, (content, inputs), view, now);
-    state.extended((laid.map(), laid.lines()));
+    // The state has the lines that came and those that changed; a turn that
+    // did neither has nothing for it.
+    if laid.len() != before || !changed.is_empty() {
+        state.extended((laid.map(), laid.lines()));
+    }
     // A page laid out again has its bands as the session has them.
     if !changed.is_empty() {
         bands_applied(state, laid);
     }
-    turn_after(!changed.is_empty(), ticked, now())
+    // A view that waits for the layout is drawn after each piece of it, to
+    // show that the layout goes on.
+    turn_after(!changed.is_empty() || view.need().is_some(), ticked, now())
 }
 
 /// The first half of making a layout of `content` ready: the state takes

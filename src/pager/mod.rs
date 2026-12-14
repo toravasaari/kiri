@@ -321,7 +321,12 @@ impl<T: Terminal> Driver<'_, '_, '_, T> {
         let mut lines_were_whole = laid.is_whole();
         let mut closed = loop {
             let window = (columns_of(self.size, &inputs.caps), bar, self.bar);
-            let status = made.status(loading.clone(), &laid, inputs, window);
+            // While the view waits for the layout, the status line says so.
+            let loading = match shown.need() {
+                Some(_) => Some(extend::laying_out(&laid, content)),
+                None => loading.clone(),
+            };
+            let status = made.status(loading, &laid, inputs, window);
             let mut frame_layout = made.layout(&laid, &status, &mut shown);
             frame_layout.panel = self.layouts.open_panel(&self.state);
             if again.is_none() {

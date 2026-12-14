@@ -1126,3 +1126,21 @@ fn a_view_that_grew_whole_goes_as_far_as_the_lines_go_for_a_line_that_is_not_the
     view.grown(vec![1; 10], true);
     assert_eq!((view.top(), view.need()), (18, None), "the last page");
 }
+
+#[test]
+fn a_range_waited_for_is_kept_with_how_it_is_shown_until_the_layout_is_whole() {
+    use crate::session::reveal::Show;
+    let range = Pos::block(0, &[7])..Pos::end(0, &[7]);
+    let mut view = partial(10, 4);
+    view.wait_for(range.clone(), Show::Whole);
+    assert_eq!(view.need(), Some(&Need::Reveal(range.clone(), Show::Whole)));
+    // Lines that come do not end the wait: the caller does, when it shows.
+    view.grown([1, 1], false);
+    assert_eq!(view.need(), Some(&Need::Reveal(range, Show::Whole)));
+    view.grown([1], true);
+    assert_eq!(view.need(), None, "the layout is whole");
+    let mut view = partial(10, 4);
+    view.wait_for(Pos::block(0, &[7])..Pos::end(0, &[7]), Show::Line);
+    view.settled();
+    assert_eq!(view.need(), None);
+}

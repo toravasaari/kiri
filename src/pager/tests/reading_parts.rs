@@ -110,7 +110,7 @@ fn the_percent_of_a_layout_that_is_not_whole_is_under_100_and_g_makes_it_100() {
     assert!(!harness.laid().is_whole(), "the first frame is a page");
     assert!(harness.view().position().percent <= 99);
     assert!(!harness.view().at_end());
-    harness.keys(b"G");
+    harness.keys(b"G").waited_out();
     assert!(
         harness.laid().is_whole(),
         "G waits for the layout to reach the end"
@@ -126,7 +126,7 @@ fn g_at_the_frontier_goes_to_the_end_of_the_document_and_g_back_to_the_start() {
     let source = sections(SECTIONS, "");
     let mut harness = reading_harness(&source);
     let first = harness.laid().len();
-    harness.keys(b"G");
+    harness.keys(b"G").waited_out();
     let whole = harness.laid().len();
     assert!(whole > 2 * first, "{first} {whole}");
     let (top, rows) = (harness.view().top(), harness.view().rows());
@@ -153,7 +153,7 @@ fn a_page_down_at_the_frontier_lays_out_the_next_page_and_shows_it() {
             Some(Need::Line(line)) => Some(*line),
             _ => None,
         };
-        harness.keys(b" ");
+        harness.keys(b" ").waited_out();
         presses += 1;
         assert!(presses < 600, "the layout never went on");
         if let Some(line) = wanted {
@@ -170,7 +170,7 @@ fn a_search_jump_to_a_match_past_the_frontier_waits_for_the_layout_and_shows_it(
     let source = sections(SECTIONS, "");
     let mut harness = reading_harness(&source);
     let first = harness.laid().len();
-    harness.keys(b"/").keys(b"m900z").keys(b"\r");
+    harness.keys(b"/").keys(b"m900z").keys(b"\r").waited_out();
     let line = line_of(&mut harness, &Pos::block(0, &[2 * 900 + 1]));
     assert!(line > first, "the match is past the first page");
     assert!(
@@ -189,7 +189,7 @@ fn a_search_jump_to_a_match_past_the_frontier_waits_for_the_layout_and_shows_it(
 fn a_link_to_a_heading_past_the_frontier_goes_there_and_backspace_comes_back() {
     let source = sections(SECTIONS, "[far](#section-1000)\n\n");
     let mut harness = reading_harness(&source);
-    harness.keys(b"\t").keys(b"\r");
+    harness.keys(b"\t").keys(b"\r").waited_out();
     let line = line_of(&mut harness, &heading(1000, 1));
     assert_eq!(harness.view().top(), line, "the heading is on the top line");
     assert!(!harness.laid().is_whole());
@@ -218,7 +218,7 @@ fn the_contents_bar_goes_to_a_heading_past_the_frontier() {
     let first = harness.laid().len();
     // The bar takes the keys, `G` selects its last entry, and Enter goes
     // there.
-    harness.keys(b"t").keys(b"G").keys(b"\r");
+    harness.keys(b"t").keys(b"G").keys(b"\r").waited_out();
     let line = line_of(&mut harness, &heading(SECTIONS - 1, 0));
     assert!(line > first, "the last heading is past the first page");
     assert!(
@@ -232,7 +232,7 @@ fn the_contents_bar_goes_to_a_heading_past_the_frontier() {
 fn a_resize_at_a_place_past_the_frontier_lays_out_the_pages_down_to_it() {
     let source = sections(SECTIONS, "");
     let mut harness = reading_harness(&source);
-    harness.keys(b"/").keys(b"m900z").keys(b"\r");
+    harness.keys(b"/").keys(b"m900z").keys(b"\r").waited_out();
     let place = Pos::block(0, &[2 * 900 + 1]);
     let before = line_of(&mut harness, &place);
     harness.resize(40, 24);
@@ -258,7 +258,7 @@ fn m_at_a_place_past_the_frontier_lays_out_the_new_layout_down_to_it_and_back() 
         .reading_on_m(reading());
     harness.seen();
     assert!(harness.laid().is_whole(), "the text layout is whole");
-    harness.keys(b"/").keys(b"m900z").keys(b"\r");
+    harness.keys(b"/").keys(b"m900z").keys(b"\r").waited_out();
     let place = Pos::block(0, &[2 * 900 + 1]);
     harness.keys(b"M");
     let line = line_of(&mut harness, &place);
@@ -285,7 +285,7 @@ fn a_reload_at_a_place_past_the_frontier_keeps_the_place() {
         .reading(reading())
         .reloadable();
     harness.seen();
-    harness.keys(b"/").keys(b"m900z").keys(b"\r");
+    harness.keys(b"/").keys(b"m900z").keys(b"\r").waited_out();
     let place = Pos::block(0, &[2 * 900 + 1]);
     let top = harness.view().top();
     harness.edit(&format!("{source}\nThe end, one more.\n"));
@@ -345,7 +345,11 @@ fn band_at(harness: &mut Harness, pos: &Pos) -> (u32, bool) {
 fn a_jump_to_a_match_in_a_band_on_a_page_past_the_frontier_scrolls_the_band_to_it() {
     let mut harness = banded_harness();
     assert!(!harness.laid().is_whole());
-    harness.keys(b"/").keys(b"needle700x").keys(b"\r");
+    harness
+        .keys(b"/")
+        .keys(b"needle700x")
+        .keys(b"\r")
+        .waited_out();
     let code = Pos::block(0, &[3 * 700 + 2]);
     let (offset, selected) = band_at(&mut harness, &code);
     assert!(
@@ -360,14 +364,50 @@ fn a_jump_to_a_match_in_a_band_on_a_page_past_the_frontier_scrolls_the_band_to_i
 #[test]
 fn a_band_scrolled_on_a_page_that_was_let_go_is_scrolled_again_when_the_page_is_laid_out() {
     let mut harness = banded_harness();
-    harness.keys(b"/").keys(b"needle700x").keys(b"\r");
+    harness
+        .keys(b"/")
+        .keys(b"needle700x")
+        .keys(b"\r")
+        .waited_out();
     let code = Pos::block(0, &[3 * 700 + 2]);
     let (offset, _) = band_at(&mut harness, &code);
     assert!(offset > 0);
     // The end of the document lets the page go, a jump to its paragraph,
     // which is no part of the band, lays it out again.
-    harness.keys(b"G");
-    harness.keys(b"/").keys(b"m700z").keys(b"\r");
+    harness.keys(b"G").waited_out();
+    harness.keys(b"/").keys(b"m700z").keys(b"\r").waited_out();
     let (again, _) = band_at(&mut harness, &code);
     assert_eq!(again, offset, "the band is as the session has it");
+}
+
+/// `sections` with a link in the paragraph of section 1000, which is on a page
+/// the first frame does not lay out.
+fn linked() -> String {
+    let body = sections(SECTIONS, "");
+    body.replace(
+        "Paragraph m1000z of section 1000,",
+        "Paragraph m1000z [far](https://far.example/) of section 1000,",
+    )
+}
+
+#[test]
+fn a_jump_past_the_frontier_is_placed_as_it_is_when_the_place_is_laid_out() {
+    // Shift+Tab goes to the last link, which no laid line shows yet: it is
+    // shown whole, in the middle of the window, as one that is laid out.
+    let mut far = reading_harness(&linked());
+    far.keys(b"\x1b[Z").waited_out();
+    assert!(!far.laid().is_whole(), "the layout stops past the link");
+    // The same on a layout that is whole.
+    let mut near = reading_harness(&linked());
+    near.keys(b"G").waited_out().keys(b"g");
+    assert!(near.laid().is_whole());
+    near.keys(b"\x1b[Z");
+    let link = Pos::block(0, &[2 * 1000 + 1]);
+    let (far_line, near_line) = (line_of(&mut far, &link), line_of(&mut near, &link));
+    assert_eq!(far_line, near_line, "the same lines");
+    assert!(
+        near.view().top() < near_line,
+        "a place of its own in the window"
+    );
+    assert_eq!(far.view().top(), near.view().top(), "placed alike");
 }

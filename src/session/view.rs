@@ -13,6 +13,7 @@
 use std::ops::Range;
 
 use crate::session::edition::{Aligned, Moves};
+use crate::session::reveal::Show;
 use crate::typeset::locate::Map;
 use crate::typeset::position::Pos;
 
@@ -47,8 +48,11 @@ pub enum Need {
     /// The line a motion or a jump past the laid lines wanted for its top:
     /// the next page of a page down, or the line a jump named.
     Line(usize),
-    /// A place that no laid line shows.
+    /// A place that no laid line shows, which the view comes back to.
     Place(Pos),
+    /// A range that no laid line shows, which a jump brings into view as
+    /// `Show` says once the layout has laid its lines out.
+    Reveal(Range<Pos>, Show),
 }
 
 /// What a motion that wants the top at `line` waits for: the end of the
@@ -172,16 +176,21 @@ impl View {
         };
     }
 
-    /// Waits for the layout to lay out the place `pos`, which no line shows
+    /// Waits for the layout to lay out the range `range`, which no line shows
     /// yet, when the view is not whole: a jump to it that the lines cannot
-    /// make yet.
-    pub fn wait_for(&mut self, pos: Pos) {
-        self.wish(Need::Place(pos));
+    /// make yet, which brings it into view as `show` says when it can.
+    pub fn wait_for(&mut self, range: Range<Pos>, show: Show) {
+        self.wish(Need::Reveal(range, show));
     }
 
     /// What the view waits for, while it is not whole.
     pub fn need(&self) -> Option<&Need> {
         self.need.as_ref()
+    }
+
+    /// Forgets what the view waits for: it came where it wanted.
+    pub fn settled(&mut self) {
+        self.need = None;
     }
 
     /// Keeps `need` as what the view waits for, when it is not whole.

@@ -192,6 +192,19 @@ impl Harness {
         self.keys(b"")
     }
 
+    /// Empty reads until the view has what it waited for: the reader of a
+    /// `G` or a jump past the laid lines who presses nothing while the layout
+    /// goes on, a piece at a time.
+    pub(crate) fn waited_out(&mut self) -> &mut Self {
+        for _ in 0..100_000 {
+            if self.view().need().is_none() {
+                return self;
+            }
+            self.idle();
+        }
+        panic!("the view still waits for the layout");
+    }
+
     /// The window becomes `columns` × `rows`: the pager finds out at its
     /// next read.
     pub(crate) fn resize(&mut self, columns: u16, rows: u16) -> &mut Self {
@@ -599,7 +612,8 @@ impl World {
         let content = views.content(self.sheet);
         let made = Ready::new((&*state, &*session), (self.view_id, content), inputs);
         let at = (columns_of(self.size, &inputs.caps), self.has_bar, self.bar);
-        let status = made.status(None, laid, inputs, at);
+        let waiting = laying_note(&entry, view.as_ref(), (laid, content));
+        let status = made.status(waiting, laid, inputs, at);
         let mut layout = made.layout(laid, &status, view.as_mut().expect("a view on the layout"));
         layout.panel = layouts.open_panel(state);
         let fresh = matches!(entry, Entry::Fresh(None));
@@ -677,6 +691,19 @@ impl World {
             msg = Some(next.expect("an effect that asks for the next message"));
         }
     }
+}
+
+/// What the status line says while the view waits for the layout. As the
+/// loop has it, the status is made when the layout is shown again after a
+/// piece of work, and not between two keys of one turn.
+fn laying_note(
+    entry: &Entry,
+    view: Option<&View>,
+    (laid, content): (&Laid, crate::typeset::driver::Content),
+) -> Option<String> {
+    let waiting = view.is_some_and(|view| view.need().is_some());
+    (waiting && matches!(entry, Entry::Fresh(Some(_))))
+        .then(|| crate::pager::extend::laying_out(laid, content))
 }
 
 /// How a layout that was just made, or is shown again after work in it,

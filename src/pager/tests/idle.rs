@@ -192,3 +192,40 @@ fn a_picture_of_the_first_page_is_held_while_the_loop_lays_the_rest_out_and_when
     assert_eq!(cache.scaled(), 1, "scaled once, not again for a later page");
     assert_eq!(cache.len(), 1, "held when the layout is whole");
 }
+
+/// A run of `document` in reading mode in a window of 80 × 24, with `keys`
+/// read in turn: the frames it drew, and how many blocks it handed to the
+/// layout of pages.
+fn reading_run(document: &Document, keys: &[&[u8]]) -> (Vec<String>, usize) {
+    let mut inputs = reading_inputs();
+    let options = Options {
+        reading: Some(super::reading::reading()),
+        ..Options::new(SearchCase::Smart)
+    };
+    let mut terminal = Fake::new(80, 24, keys);
+    let before = crate::typeset::reading::pen::handed();
+    run_document(document, &mut inputs, options, &mut terminal);
+    let handed = crate::typeset::reading::pen::handed() - before;
+    (terminal.frames(), handed)
+}
+
+#[test]
+fn a_g_that_waits_for_the_layout_is_read_between_pieces_and_q_ends_it_early() {
+    // Some 12 pages: `G` waits for all of them.
+    let document = crate::typeset::parse::parse(&paragraphs(18_000));
+    let mut whole: Vec<&[u8]> = vec![b"G"];
+    whole.extend(vec![&b""[..]; 30]);
+    whole.push(b"q");
+    let (_, all) = reading_run(&document, &whole);
+    // The same with a `q` after the first piece the wait does.
+    let (frames, handed) = reading_run(&document, &[b"G", b"", b"q"]);
+    assert!(
+        handed * 2 < all,
+        "q read between pieces: {handed} blocks handed, the whole layout takes {all}"
+    );
+    // A frame was drawn while it waited, and said that the layout goes on.
+    assert!(
+        (frames.iter()).any(|frame| frame.contains("laying out")),
+        "a frame during the wait: {frames:?}"
+    );
+}
