@@ -116,6 +116,12 @@ Document model to styled lines of a fixed width. Tests: `summary.rs`, `tests.rs`
 |---|---|
 | [`languages.rs`](../src/typeset/layout/highlight/languages.rs) | The names a fence may give a language, and the grammar each one gets. Tests: `tests.rs`. |
 
+### `src/typeset/locate/`
+
+| File | What it does |
+|---|---|
+| [`page.rs`](../src/typeset/locate/page.rs) | What is kept of a page of reading mode that is let go far from the view: a record of what its rows show, and the lines that stand in their place. Tests: `tests.rs`. |
+
 ### [`src/typeset/parse/`](../src/typeset/parse/mod.rs)
 
 Markdown source to document model, through comrak's syntax tree. Tests: `inline_places.rs`, `tests.rs`.

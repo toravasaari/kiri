@@ -1299,5 +1299,7 @@ fn byte_at(span: &Span, cells: usize) -> Option<usize> {
     None
 }
 
+pub mod page;
+
 #[cfg(test)]
 mod tests;
