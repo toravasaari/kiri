@@ -327,7 +327,7 @@ fn an_image_alone_printed_after_the_pager_did_not_open_has_no_page_of_a_paper_th
 }
 
 /// A PNG image file `width` by `height` pixels.
-fn png(width: u32, height: u32) -> Vec<u8> {
+pub(super) fn png(width: u32, height: u32) -> Vec<u8> {
     let image = image::RgbaImage::new(width, height);
     let mut bytes = std::io::Cursor::new(Vec::new());
     (image.write_to(&mut bytes, image::ImageFormat::Png)).expect("a PNG encodes");

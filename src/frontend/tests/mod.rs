@@ -13,6 +13,7 @@ mod adjusted;
 mod animations;
 mod close;
 mod config_watch;
+mod first_layout;
 mod follow;
 mod images_followed;
 mod loads;
