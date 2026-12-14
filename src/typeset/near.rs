@@ -1,5 +1,5 @@
 //! What a layout in steps lays out near the view and lets go of far from it:
-//! the stretches of a large block that are only measured until they are wanted.
+//! the stretches of a large block and the pages of reading mode.
 //!
 //! A layout that measures gives the stretches of a large code block after its
 //! first only lines of the right height, which stand in the place of the

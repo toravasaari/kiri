@@ -178,12 +178,11 @@ fn a_part_that_cut_laid_is_let_go_far_from_the_view_and_laid_again_near_it() {
     assert!(lines[range] == page[..], "the page's own lines");
 }
 
-/// A reading layout of `document` that measures and lets pages go, laid out
+/// A reading layout of `document` that measures, and so lets pages go, laid out
 /// in steps of `step` lines, with its map made after the first step.
 fn letting_go(document: &crate::typeset::model::Document, inputs: &Inputs, step: usize) -> Laid {
     let content = Content::Document(document);
     let mut laid = Laid::begin_measured(content, 0, inputs);
-    laid.stepping().unwrap().2.lets_pages_go();
     laid.extend(content, inputs, step);
     laid.map();
     while !laid.extend(content, inputs, laid.len().saturating_add(step)) {}
@@ -281,4 +280,33 @@ fn a_page_let_go_is_laid_out_again_near_the_view_as_the_whole_layout_has_it() {
         laid.lines()[last.clone()] == whole.lines()[last],
         "the newest page"
     );
+}
+
+#[test]
+fn a_reading_layout_that_measures_lets_go_of_its_pages_but_the_newest() {
+    let document = longer();
+    let inputs = inputs(true);
+    let content = Content::Document(&document);
+    let whole = driver::laid(content, &inputs);
+    let laid = driver::laid_measured(content, 0, &inputs);
+    let pages = engine::pages(whole.lines());
+    let (last, before) = pages.split_last().unwrap();
+    let let_go = |page: &engine::PageRows| laid.lines()[page.lines.clone()].iter().all(stands_in);
+    assert!(
+        before.iter().all(let_go),
+        "every page but the newest is let go"
+    );
+    assert!(!let_go(last), "the newest is laid out");
+}
+
+#[test]
+fn a_reading_layout_that_measures_is_as_tall_as_the_whole_one() {
+    // What the paging decision and the pager's first layout read of it.
+    let document = longer();
+    let inputs = inputs(true);
+    let content = Content::Document(&document);
+    let whole = driver::laid(content, &inputs);
+    let laid = driver::laid_measured(content, 0, &inputs);
+    assert_eq!(laid.len(), whole.len());
+    assert_eq!(laid.height(&inputs.caps), whole.height(&inputs.caps));
 }

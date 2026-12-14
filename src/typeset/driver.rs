@@ -109,11 +109,14 @@ impl Laid {
     /// A layout of `content` that nothing is laid out of yet, like
     /// [`Laid::begin`], that only measures the stretches between the first
     /// and the last of a large code block: they get their lines, each
-    /// empty, and [`Laid::show`] lays out the ones that are wanted.
+    /// empty, and [`Laid::show`] lays out the ones that are wanted. In
+    /// reading mode it lets go of the pages it lays out but the newest, and
+    /// `show` lays out again the ones that are wanted.
     pub fn begin_measured(content: Content, first: usize, inputs: &Inputs) -> Self {
         let mut laid = begin(content, (first, 0), inputs, stretch::LINES);
         if let Some((_, _, progress)) = laid.stepping() {
             progress.measures();
+            progress.lets_pages_go();
         }
         laid
     }

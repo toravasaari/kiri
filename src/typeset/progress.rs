@@ -187,7 +187,6 @@ impl Progress {
 
     /// Lets go of the pages of reading mode it lays out but the newest, when
     /// it measures, from the next step on.
-    #[cfg(test)]
     pub(super) fn lets_pages_go(&mut self) {
         self.pages = true;
     }
