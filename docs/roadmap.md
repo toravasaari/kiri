@@ -513,6 +513,8 @@ Needs G1.11.2, and G1.16 in reading mode.
   a phrase broken over two lines.
 - The position may be unknown until the end of the file has been read, as
   in `less`.
+- A jump to the end (`G`, End) goes straight there, without laying out the
+  lines between. Needs G1.16.
 - (done in the pager) With this in place, the cell limit for CSV and TSV goes
   or grows.
 - (done) A followed log, text file or CSV that grows is laid out on from its
