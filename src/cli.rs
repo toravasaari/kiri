@@ -257,13 +257,13 @@ pub fn completions(
 
 /// The `--format` value.
 fn format(value: &str) -> Result<Input, String> {
-    kiri::typeset::input::format(value).ok_or_else(|| {
-        format!(
-            "give {}, or an image format such as svg, png or jpg",
-            format_names()
-        )
-    })
+    kiri::typeset::input::format(value)
+        .ok_or_else(|| format!("give {}, or {IMAGE_FORMATS}", format_names()))
 }
+
+/// The image formats that `--format` takes beyond the names of the table,
+/// as help and errors say them.
+const IMAGE_FORMATS: &str = "an image format such as svg, png or jpg";
 
 /// The `--format` names that help and errors list, comma-separated.
 fn format_names() -> String {
@@ -285,8 +285,8 @@ fn format_help() -> &'static str {
             .collect();
         format!(
             "What the file is, such as markdown, csv or png\n\n\
-             The formats are {}, or an image format such as svg, png or jpg. \
-             By default its extension and content tell.",
+             The formats are {}, or {IMAGE_FORMATS}. By default its extension and \
+             content tell.",
             names.join(", ")
         )
     });
