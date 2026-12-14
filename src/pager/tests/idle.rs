@@ -231,7 +231,7 @@ fn a_g_that_waits_for_the_layout_is_read_between_pieces_and_q_ends_it_early() {
 }
 
 /// The animated image `anim.gif` of three frames, in the inputs, below
-/// `pages` paragraphs, for reading mode.
+/// `paragraphs_before` paragraphs, for reading mode.
 fn animation_far_down(paragraphs_before: usize) -> (Document, Inputs) {
     let text = paragraphs(paragraphs_before);
     let document = crate::typeset::parse::parse(&format!("{text}![anim](anim.gif)\n"));
@@ -269,6 +269,20 @@ fn an_animation_on_a_page_past_the_first_window_starts_once_the_page_is_laid() {
     // Started: its frames are sent, with the first one's gap.
     assert_eq!(out.matches("\x1b_Ga=f,").count(), 2, "frames sent: {out:?}");
     assert!(out.contains(",r=1,z=1000\x1b\\"), "{out:?}");
+}
+
+#[test]
+fn an_animation_on_a_page_the_idle_time_laid_is_known_when_the_view_comes_to_it() {
+    let (document, inputs) = animation_far_down(6000);
+    // The idle turns lay the document out before any key; the page of the
+    // image is not laid again by `show` when `G` comes, so only the scan of
+    // the lines that came knows its animation.
+    let mut keys: Vec<&[u8]> = vec![&b""[..]; 400];
+    keys.push(b"G");
+    keys.extend(vec![&b""[..]; 30]);
+    keys.extend([&b"p"[..], b"", b"q"]);
+    let out = written(&document, inputs, &keys);
+    assert_eq!(out.matches("\x1b_Ga=f,").count(), 2, "frames sent: {out:?}");
 }
 
 #[test]
