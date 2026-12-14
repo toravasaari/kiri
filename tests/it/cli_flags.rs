@@ -10,8 +10,8 @@ use crate::common::{Scratch, command, kiri_on, sent, text, write};
 /// A reading-mode message, which kiri tells on standard error.
 const READING: &str = "reading mode needs pictures fine enough for text";
 
-/// Runs kiri on `path` in plain mode with reading mode asked for by the
-/// environment, which a run is not named for.
+/// Runs kiri on `path` in plain mode with reading mode named by the
+/// environment (`KIRI_READING=1`).
 fn plain_read(dir: &Scratch, path: &std::path::Path) -> std::process::Output {
     command(dir)
         .env("KIRI_READING", "1")
