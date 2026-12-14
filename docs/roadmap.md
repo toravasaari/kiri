@@ -1900,6 +1900,8 @@ that needs it, not on its own.
 - A harness that lays a document out, steps keys, lays out again when the
   step asks for it, and gives the rows of the frame, without a terminal's
   bytes. A look first at how much of the loop it needs.
+- The other pager tests stay on the loop until a test can read the top
+  line and the status row from the harness's screens.
 
 #### G7.8 Panels and chrome
 
@@ -1908,8 +1910,8 @@ that needs it, not on its own.
 - G7.8.2 A panel for more than the help.
 - G7.8.3 The contents bar as one model in the state, and one scroll bar
   for the bar and the panel.
-- G7.8.4 The status line and the warning line as areas of the map, so
-  that a click on them is found as a click on the bar is.
+- G7.8.4 The status line as an area of the map, so that a click on it
+  is found as a click on the bar is.
 
 ## Uncategorized (extras)
 
