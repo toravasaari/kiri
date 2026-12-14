@@ -270,6 +270,68 @@ fn a_resize_during_the_wait_for_the_end_keeps_the_wait_and_goes_to_the_end() {
 }
 
 #[test]
+fn a_resize_during_the_wait_for_a_line_keeps_the_anchor_and_not_the_old_line() {
+    let source = sections(SECTIONS, "");
+    let mut harness = reading_harness(&source);
+    for _ in 0..500 {
+        if matches!(harness.view().need(), Some(Need::Line(_))) {
+            break;
+        }
+        harness.keys(b" ");
+    }
+    assert!(
+        matches!(harness.view().need(), Some(Need::Line(_))),
+        "{:?}",
+        harness.view().need()
+    );
+    harness.resize(40, 24);
+    let anchored = harness.view().top();
+    harness.keys(b"\x1b").waited_out();
+    assert_eq!(harness.view().need(), None, "the line of the old layout");
+    assert_eq!(harness.view().top(), anchored, "the anchor keeps the place");
+}
+
+#[test]
+fn a_reload_during_the_wait_for_a_jump_keeps_the_jump_when_its_place_is_still_there() {
+    let source = sections(SECTIONS, "");
+    let mut harness = Harness::new(&source, WINDOW)
+        .caps(Capabilities::kitty_with_cells(WINDOW.0))
+        .reading(reading())
+        .reloadable();
+    harness.seen();
+    harness.keys(b"/").keys(b"m900z").keys(b"\r");
+    assert!(
+        matches!(harness.view().need(), Some(Need::Reveal(..))),
+        "{:?}",
+        harness.view().need()
+    );
+    // A paragraph before the place moves it one block on.
+    harness.edit(&format!("A new first paragraph.\n\n{source}"));
+    harness.keys(b"r").waited_out();
+    let place = Pos::block(0, &[2 * 900 + 2]);
+    let line = line_of(&mut harness, &place);
+    assert!(
+        harness.view().visible().contains(&line),
+        "{line} {:?}",
+        harness.view().visible()
+    );
+}
+
+#[test]
+fn a_reload_during_the_wait_for_a_jump_drops_it_when_the_place_is_gone() {
+    let source = sections(SECTIONS, "");
+    let mut harness = Harness::new(&source, WINDOW)
+        .caps(Capabilities::kitty_with_cells(WINDOW.0))
+        .reading(reading())
+        .reloadable();
+    harness.seen();
+    harness.keys(b"/").keys(b"m900z").keys(b"\r");
+    harness.edit(&sections(100, ""));
+    harness.keys(b"r").waited_out();
+    assert_eq!(harness.view().need(), None, "no place to wait for");
+}
+
+#[test]
 fn m_at_a_place_past_the_frontier_lays_out_the_new_layout_down_to_it_and_back() {
     let source = sections(SECTIONS, "");
     let mut harness = Harness::new(&source, WINDOW)

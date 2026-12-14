@@ -242,7 +242,11 @@ impl DocumentState {
             edition,
             layout.view.anchor(layout.map, self.next.keep_top),
         ));
-        self.next.need = (layout.view.need().cloned()).map(|need| Held::new(edition, need));
+        // A line of the old layout names no place in the new one: the anchor
+        // keeps the top, and the other needs name places.
+        self.next.need = (layout.view.need().cloned())
+            .filter(|need| !matches!(need, Need::Line(_)))
+            .map(|need| Held::new(edition, need));
         // The search finds its matches again in a layout of the same
         // version, and only a new version needs its current match kept.
         if reload {
