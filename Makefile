@@ -102,6 +102,8 @@ NEXTEST = python3 scripts/slow-tests.py
 # container) in two runs in a row goes on this list by itself, first in it,
 # through $(NEXTEST); commit the change.
 SLOW_TESTS = \
+	typeset::locate::tests::a_map_over_the_lines_that_stand_in_for_pages_answers_as_over_the_pages \
+	typeset::locate::tests::a_page_let_go_and_laid_out_again_gives_the_map_its_answers_and_band_numbers_back \
 	typeset::measured::tables::props::a_long_csv_is_measured_as_it_is_laid_out \
 	typeset::reading::engine::tests::a_page_of_more_than_65_535_rows_is_not_cut_off \
 	typeset::measured::a_reader_who_reads_on_meets_the_colours_of_the_whole_layout_and_no_line_moves \
