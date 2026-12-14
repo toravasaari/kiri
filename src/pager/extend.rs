@@ -6,7 +6,9 @@
 //! let go, and the lines near the view are laid out as the view comes to
 //! them. When the layout is idle, a piece of the work it has left is done,
 //! and a line taller than the window is drawn at normal size, as it is when
-//! the layout is made.
+//! the layout is made. A view that waits for lines that are not laid is
+//! served a piece at a time too (a few pages, [`PIECE_PAGES`], or what takes
+//! [`PIECE_TIME`]): the loop reads the terminal and draws between two pieces.
 
 use std::ops::Range;
 use std::time::Instant;

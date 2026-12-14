@@ -586,7 +586,11 @@ scrolled as they were. The pager does not wait for the whole layout of a long
 document: it lays out the page at the view and a little beyond, goes on in the
 idle time while no key waits, and lays out as far as a motion, a jump or a
 resize needs (`src/pager/extend.rs`); the view grows with the lines
-(`src/session/view.rs`), and a jump to a place not laid out yet waits for it.
+(`src/session/view.rs`). A `G` or a jump to a place not laid out yet waits for
+the layout a few pages at a time: between two pieces the terminal is read, so
+that `q` and Ctrl-C end the wait, and the layout is drawn with
+`[laying out: 40%]` in place of the name; the jump is placed as it would be if
+the place were laid out.
 Images, diagrams and formulas are in the page at their natural
 size in CSS pixels, shrunk to the column, a formula in the middle of it;
 the page gets them through `Pictures`, which `src/typeset/reading/engine.rs`
