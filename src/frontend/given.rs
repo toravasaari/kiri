@@ -15,7 +15,6 @@ use std::path::PathBuf;
 use crate::config::Settings;
 use crate::images::{Format, ImageError, ImageKey, Images, Part, Source};
 use crate::session::look::Look;
-use crate::session::plan;
 use crate::typeset::caps::Capabilities;
 use crate::typeset::diagnostic::{Code, Diagnostic};
 use crate::typeset::images::size::Unit;
@@ -36,7 +35,7 @@ pub(super) fn given_from(run: &Run, opened: Opened) -> Option<Given> {
         (lone && opened.reloadable(run.context.platform)).then_some((opened.input, opened.look));
     // A pipe given by its path is read to its end already, so the images
     // of a document alone from one are relative to the current directory.
-    let alone = plan::shown_alone(opened.input);
+    let alone = opened.input.shown_alone();
     let platform = run.context.platform;
     let file = (opened.file).filter(|file| alone || !lone || platform.is_file(file));
     let name = opened.path.display().to_string();
@@ -66,7 +65,7 @@ pub(super) fn given_from(run: &Run, opened: Opened) -> Option<Given> {
                         },
                         _ => Shown::Document {
                             document,
-                            images: input != Input::Text,
+                            images: input.loads_images(),
                         },
                     },
                     Err(error) => Shown::Failed(error),

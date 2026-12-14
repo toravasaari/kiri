@@ -14,7 +14,6 @@ use std::path::{Path, PathBuf};
 use crate::config::Settings;
 use crate::images::Format;
 use crate::session::look::Look;
-use crate::session::plan;
 use crate::typeset::input::Input;
 use crate::typeset::inputs::FrontMatterStyle;
 use crate::typeset::parse::ParseOptions;
@@ -42,8 +41,7 @@ impl Opened {
     /// Whether it is a document read from a regular file, which can be read
     /// again: not an image or a diagram, nor a pipe given by its path.
     pub(super) fn reloadable(&self, platform: &dyn Platform) -> bool {
-        !plan::shown_alone(self.input)
-            && (self.file.as_deref()).is_some_and(|file| platform.is_file(file))
+        self.input.reloads() && (self.file.as_deref()).is_some_and(|file| platform.is_file(file))
     }
 }
 

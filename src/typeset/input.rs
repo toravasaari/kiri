@@ -93,6 +93,33 @@ impl Input {
     }
 }
 
+impl Input {
+    /// Whether a file of this input is shown on its own, as an image is: an
+    /// image or a diagram, which nobody reads again.
+    pub fn shown_alone(self) -> bool {
+        matches!(self, Input::Image(_) | Input::Diagram(_))
+    }
+
+    /// Whether a file of this input can be read again when it changes: a
+    /// document, a table or text, but not what is shown alone.
+    pub fn reloads(self) -> bool {
+        !self.shown_alone()
+    }
+
+    /// Whether a document of this input loads its images: all but text,
+    /// which is shown as it is. An image and a diagram are their own images,
+    /// so they answer yes as well.
+    pub fn loads_images(self) -> bool {
+        self != Input::Text
+    }
+
+    /// Whether this input is shown as plain text: a table, or text as it is,
+    /// rather than a document.
+    pub fn is_plain(self) -> bool {
+        matches!(self, Input::Text | Input::Table(_))
+    }
+}
+
 /// Extensions of Markdown files, which are Markdown whatever they hold.
 const MARKDOWN: &[&str] = &["md", "markdown", "mdown", "mkd", "mkdn", "mdwn"];
 
@@ -492,6 +519,42 @@ mod tests {
             "math inline",
         ] {
             assert_eq!(format(name), None, "{name:?}");
+        }
+    }
+
+    #[test]
+    fn images_and_diagrams_are_shown_on_their_own() {
+        for input in [
+            Input::Diagram("mermaid"),
+            Input::Diagram("math"),
+            Input::Image(Format::Svg),
+            Input::Image(Format::Detect),
+            Input::Image(Format::Raster(ImageFormat::Png)),
+        ] {
+            assert!(input.shown_alone(), "{input:?}");
+            assert!(!input.reloads(), "{input:?}");
+        }
+        for input in [Input::Markdown, Input::Table(Separator::Comma), Input::Text] {
+            assert!(!input.shown_alone(), "{input:?}");
+            assert!(input.reloads(), "{input:?}");
+        }
+    }
+
+    #[test]
+    fn only_text_is_not_given_images_and_only_tables_and_text_are_plain() {
+        assert!(Input::Markdown.loads_images());
+        assert!(Input::Table(Separator::Tab).loads_images());
+        assert!(Input::Image(Format::Svg).loads_images());
+        assert!(Input::Diagram("mermaid").loads_images());
+        assert!(!Input::Text.loads_images());
+        assert!(Input::Text.is_plain());
+        assert!(Input::Table(Separator::Comma).is_plain());
+        for input in [
+            Input::Markdown,
+            Input::Diagram("mermaid"),
+            Input::Image(Format::Detect),
+        ] {
+            assert!(!input.is_plain(), "{input:?}");
         }
     }
 
