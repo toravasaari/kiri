@@ -74,7 +74,19 @@ pub(crate) fn reveal(
     view: &mut View,
     (bands, edition): (&mut Bands, &Edition),
 ) -> Result<bool, Hidden> {
-    let (parts, lines) = at.shown(range)?;
+    let (parts, lines) = match at.shown(range) {
+        Ok(shown) => shown,
+        // A view that is not whole waits for the layout to reach the place,
+        // and the band that shows it is scrolled to it then.
+        Err(Hidden::NotLaidOut) => {
+            view.wait_for(range.start.clone());
+            if show != Show::Change {
+                bands.wait_to_show(range);
+            }
+            return Err(Hidden::NotLaidOut);
+        }
+        Err(why) => return Err(why),
+    };
     match show {
         Show::Line => view.reveal(lines.start.min(at.lines.len().saturating_sub(1))),
         Show::Top => view.show_at_top(lines.start.min(at.lines.len().saturating_sub(1))),
@@ -86,6 +98,12 @@ pub(crate) fn reveal(
     }
     // A range in a band scrolls the band to it, and selects it.
     let band = parts.iter().find_map(|part| part.band.as_ref());
+    // A page that is let go knows no band's pixels: the band is scrolled to
+    // the range when the page is laid out.
+    let stands_in = (at.lines.get(lines.start)).is_some_and(|line| line.measured.is_some());
+    if band.is_none() && stands_in && show != Show::Change {
+        bands.wait_to_show(range);
+    }
     let scrolled =
         band.and_then(|across| bands.reveal(edition, at.map, lines.start, across.pixels.clone()));
     Ok(scrolled == Some(true))

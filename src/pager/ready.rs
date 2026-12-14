@@ -114,6 +114,10 @@ pub(crate) fn inner_turn(
 ) -> Again {
     let changed = extend::went_on(laid, idle, (content, inputs), view, now);
     state.extended((laid.map(), laid.lines()));
+    // A page laid out again has its bands as the session has them.
+    if !changed.is_empty() {
+        bands_applied(state, laid);
+    }
     turn_after(!changed.is_empty(), ticked, now())
 }
 

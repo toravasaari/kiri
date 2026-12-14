@@ -802,7 +802,10 @@ impl State {
                 doc.bands_moved |= scrolled;
                 Ok(())
             }
-            // No kind of `Hidden` reaches this today: a named range is
+            // A layout that is not whole goes on to the place, and the view
+            // with it.
+            Err(Hidden::NotLaidOut) => Ok(()),
+            // No other kind of `Hidden` reaches this today: a named range is
             // a heading or an HTML block, whole, a heading inside an HTML
             // block, or an empty place in a text, and the lines show
             // those also when a heading is drawn as an image
@@ -1724,6 +1727,13 @@ impl State {
         });
         if let Some(search) = &mut doc.search {
             search.extend(shown);
+        }
+        // A jump to a range that was not laid out, or on a page that was let
+        // go, scrolls its band to it now that it is.
+        if let Some(edition) = &doc.edition
+            && doc.bands.show_waiting(edition, shown)
+        {
+            doc.bands_moved = true;
         }
     }
 

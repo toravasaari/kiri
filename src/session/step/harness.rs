@@ -214,6 +214,16 @@ impl Harness {
         &self.world().state
     }
 
+    /// The layout as it is: how much of the document is laid out.
+    pub(crate) fn laid(&mut self) -> &Laid {
+        &self.world().laid
+    }
+
+    /// The view of the layout as it is.
+    pub(crate) fn view(&mut self) -> &View {
+        self.world().view.as_ref().expect("a view on the layout")
+    }
+
     /// The kinds of the effects the step gave, in order, with those that
     /// were ignored too.
     pub(crate) fn effects(&mut self) -> &[&'static str] {

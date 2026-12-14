@@ -80,10 +80,13 @@ pub(super) fn went_on(
     ready::to_window(laid, before..laid.len(), &inputs.caps, rows);
     let caps = &inputs.caps;
     let heights = (laid.lines()[before..].iter()).map(|line| usize::from(output::rows(line, caps)));
+    let place = match view.need() {
+        Some(Need::Place(pos)) => Some(pos.clone()),
+        _ => None,
+    };
     view.grown(heights, laid.is_whole());
-    if let Some(Need::Place(pos)) = view.need()
-        && let Some(line) = laid.map().line_of(pos)
-    {
+    // The place the view waited for, which the last lines may have held.
+    if let Some(line) = place.and_then(|pos| laid.map().line_of(&pos)) {
         view.go_to(line);
     }
     if waited && view.need().is_none() {
