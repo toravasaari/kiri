@@ -28,6 +28,11 @@
 //! with its lines and its block. `line_bytes` and `page_spots` say what of a
 //! line's text or a page shows a range, which the painters need. Pixels and
 //! columns stay here and in `reading/places.rs`.
+//!
+//! A page of reading mode that is let go has lines that only stand in the
+//! place of its rows, and a record of what they showed (`locate/page.rs`).
+//! The map answers for them from the record as for the page's rows, to the
+//! row, but for where in a band a range is, which needs the page itself.
 
 use std::cell::OnceCell;
 use std::collections::BTreeMap;
@@ -39,6 +44,7 @@ use unicode_width::UnicodeWidthStr;
 
 use crate::typeset::block::{BlockInfo, Blocks, Header};
 use crate::typeset::images::ImageKey;
+use crate::typeset::locate::page::{BandRecord, PageRecord};
 use crate::typeset::position::Pos;
 use crate::typeset::reading::animated;
 use crate::typeset::reading::engine::{self, Parts};
@@ -148,7 +154,7 @@ fn line_places(
         }),
     };
     for shown in texts {
-        if matches!(shown.at, At::Measured(_)) {
+        if matches!(shown.at, At::Measured(_) | At::Kept { .. }) {
             continue;
         }
         let starts = row_starts(shown, pages);
@@ -216,8 +222,15 @@ pub struct Band {
     /// The lines that show it.
     pub lines: Range<usize>,
     block: Option<BlockInfo>,
-    parts: Rc<Parts>,
-    band: u32,
+    of: BandOf,
+}
+
+/// What a band is drawn from: the page it is a band of, or, for a page
+/// that is let go, the record of it.
+#[derive(Debug, Clone)]
+enum BandOf {
+    Page { parts: Rc<Parts>, band: u32 },
+    Kept(BandRecord),
 }
 
 impl Band {
@@ -230,22 +243,35 @@ impl Band {
 
     /// How far it scrolls at most, in pixels.
     pub fn most(&self) -> u32 {
-        self.parts.band_most(self.band)
+        match &self.of {
+            BandOf::Page { parts, band } => parts.band_most(*band),
+            BandOf::Kept(kept) => kept.most,
+        }
     }
 
     /// The width it shows at a time, in pixels.
     pub fn visible(&self) -> u32 {
-        self.parts.band_visible(self.band)
+        match &self.of {
+            BandOf::Page { parts, band } => parts.band_visible(*band),
+            BandOf::Kept(kept) => kept.visible,
+        }
     }
 
     /// How far a key that steps by a little scrolls it, in pixels.
     pub fn step(&self) -> u32 {
-        self.parts.step()
+        match &self.of {
+            BandOf::Page { parts, .. } => parts.step(),
+            BandOf::Kept(kept) => kept.step,
+        }
     }
 
     /// How far it is scrolled on `lines`, the lines the map was made of as
-    /// they are now, and whether it is selected.
+    /// they are now, and whether it is selected; on a page that is let go,
+    /// as it was when the page was.
     pub fn scrolled(&self, lines: &[Line]) -> (u32, bool) {
+        if let BandOf::Kept(kept) = &self.of {
+            return (kept.offset, kept.selected);
+        }
         let rows = lines.get(self.lines.clone()).unwrap_or_default();
         (engine::bands(rows).first()).map_or((0, false), |band| (band.offset, band.selected))
     }
@@ -297,6 +323,14 @@ enum At {
     Measured(Rc<Measured>),
     /// In this text of this page of reading mode.
     Item { page: usize, item: ItemRef },
+    /// In the text numbered `text` of the record of a page of reading mode
+    /// that is let go, whose first row is the line `page`: a text, or a
+    /// picture when the record has no lines for it.
+    Kept {
+        page: usize,
+        record: Rc<PageRecord>,
+        text: usize,
+    },
     /// In a picture of a page of reading mode, on these lines. `hole` is
     /// what its pixels carry when it is a hole for an animation: the id and
     /// the size, which tell which animation.
@@ -419,10 +453,23 @@ impl Map {
             Band {
                 lines: from + band.lines.start..from + band.lines.end,
                 block: block.map(|block| blocks.get(block).clone()),
-                parts: band.parts,
-                band: band.band,
+                of: BandOf::Page {
+                    parts: band.parts,
+                    band: band.band,
+                },
             }
         });
+        let kept = (kept_pages(lines, from).into_iter()).flat_map(|(first, record)| {
+            (record.bands().iter())
+                .map(|kept| Band {
+                    lines: first + kept.rows.start..first + kept.rows.end,
+                    block: kept.block.map(|block| blocks.get(block).clone()),
+                    of: BandOf::Kept(kept.clone()),
+                })
+                .collect::<Vec<_>>()
+        });
+        let mut new_bands: Vec<Band> = new_bands.chain(kept).collect();
+        new_bands.sort_by_key(|band| band.lines.start);
         self.bands.extend(new_bands);
         self.rows = lines.len();
         self.add_lines(lines, from..lines.len(), added);
@@ -600,8 +647,9 @@ impl Map {
         });
     }
 
-    /// The pages of reading mode among `lines` from the line `from` on: what
-    /// they show of texts, and the rows that show no text.
+    /// The pages of reading mode among `lines` from the line `from` on, laid
+    /// out or let go: what they show of texts, and the rows that show no
+    /// text.
     fn add_pages(&mut self, lines: &[Line], from: usize) {
         let mut bands: usize = self.pages.iter().map(|page| page.ids.len()).sum();
         for page in engine::pages(&lines[from..]) {
@@ -659,6 +707,58 @@ impl Map {
                 }
             }
             self.pages.push(Page { rows, parts, ids });
+        }
+        for (first, record) in kept_pages(lines, from) {
+            self.add_kept(first, &record);
+        }
+    }
+
+    /// Adds what the record `record` says of a page that is let go, whose
+    /// first row is the line `first`: its texts and pictures on their rows,
+    /// the rows that show no text, and the page as a stretch that is only
+    /// measured, which answers for the smallest and the greatest place of
+    /// its lines. Its bands are added with the others.
+    fn add_kept(&mut self, first: usize, record: &Rc<PageRecord>) {
+        let end = first + record.rows();
+        let mut bounds: Option<(Pos, Pos)> = None;
+        let mut widen = |lo: &Pos, hi: &Pos| match &mut bounds {
+            Some((low, high)) => {
+                if lo < low {
+                    *low = lo.clone();
+                }
+                if hi > high {
+                    *high = hi.clone();
+                }
+            }
+            None => bounds = Some((lo.clone(), hi.clone())),
+        };
+        for (number, text) in record.texts.iter().enumerate() {
+            let info = self.blocks.get(text.block).clone();
+            let rows = (text.rows.clone())
+                .map_or(0..0, |rows| first + rows.start..(first + rows.end).min(end));
+            let at = At::Kept {
+                page: first,
+                record: Rc::clone(record),
+                text: number,
+            };
+            Self::add_text(&mut self.texts, &info, &text.origin, at, rows);
+            let added = &self.texts[self.texts.len() - 1];
+            widen(&added.lo, &added.hi);
+        }
+        for (block, row) in &record.points {
+            let info = self.blocks.get(*block);
+            let at = Pos::block(info.file(), info.path());
+            widen(&at, &at);
+            self.points.push((at, first + row));
+        }
+        if let Some((lo, hi)) = bounds {
+            let stretch = Stretch {
+                rows: first..end,
+                lo,
+                hi,
+            };
+            let at = (self.measured).partition_point(|kept| kept.rows.start < first);
+            self.measured.insert(at, stretch);
         }
     }
 
@@ -722,6 +822,20 @@ impl Map {
                         ..(page.rows.start + found.rows.end).min(page.rows.end);
                     let band = found.band.map(|(band, pixels)| (page.ids[band], pixels));
                     hits.push(Hit { rows, band });
+                }
+                At::Kept { page, record, text } if kept_shown(shown, record, *text, drawn) => {
+                    let rows = match record.is_text(*text) {
+                        false => shown.rows.clone(),
+                        true => {
+                            let bytes = Self::shown_bytes(shown, range);
+                            let Some(found) = record.text_rows(*text, bytes) else {
+                                continue;
+                            };
+                            let end = page + record.rows();
+                            page + found.start..(page + found.end).min(end)
+                        }
+                    };
+                    hits.push(Hit { rows, band: None });
                 }
                 _ => pictures = true,
             }
@@ -1006,7 +1120,10 @@ impl Map {
                 } => (candidates.iter())
                     .find(|key| animated::hole_id(key, *size) == *id)
                     .cloned(),
-                At::Drawn { hole: None, .. } | At::Item { .. } | At::Measured(_) => None,
+                At::Drawn { hole: None, .. }
+                | At::Item { .. }
+                | At::Measured(_)
+                | At::Kept { .. } => None,
             };
             if key.is_some() {
                 return key;
@@ -1088,6 +1205,14 @@ impl Map {
                     let page = &self.pages[*page];
                     (page.parts.rows_of(*item, bytes)).map_or(shown.rows.start, |found| {
                         (page.rows.start + found.rows.start).clamp(shown.rows.start, page.rows.end)
+                    })
+                }
+                At::Kept { .. } if best.is_some_and(|best| shown.rows.start >= best) => continue,
+                At::Kept { page, record, text } if record.is_text(*text) => {
+                    let bytes = Self::shown_bytes(shown, &(pos.clone()..shown.hi.clone()));
+                    let end = page + record.rows();
+                    (record.text_rows(*text, bytes)).map_or(shown.rows.start, |found| {
+                        (page + found.start).clamp(shown.rows.start, end)
                     })
                 }
                 _ => shown.rows.start,
@@ -1297,6 +1422,36 @@ fn byte_at(span: &Span, cells: usize) -> Option<usize> {
         left -= width;
     }
     None
+}
+
+/// Whether `shown`, the text numbered `text` of the page `record` is of,
+/// is shown on its lines as the page's own would be: a text that is no
+/// picture, or with `drawn`, a picture.
+fn kept_shown(shown: &Shown, record: &PageRecord, text: usize, drawn: bool) -> bool {
+    match record.is_text(text) {
+        true => !shown.origin.picture,
+        false => drawn,
+    }
+}
+
+/// The pages that are let go among `lines` from the line `from` on, each
+/// its first line and its record.
+fn kept_pages(lines: &[Line], from: usize) -> Vec<(usize, Rc<PageRecord>)> {
+    let mut found = Vec::new();
+    let mut last: Option<&Rc<Measured>> = None;
+    for (index, line) in lines.iter().enumerate().skip(from) {
+        let Some(measured) = &line.measured else {
+            last = None;
+            continue;
+        };
+        if let Measured::Page(record) = &**measured
+            && last.is_none_or(|last| !Rc::ptr_eq(last, measured))
+        {
+            found.push((index, Rc::clone(record)));
+        }
+        last = Some(measured);
+    }
+    found
 }
 
 pub mod page;

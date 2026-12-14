@@ -159,6 +159,14 @@ impl PageRecord {
             .collect()
     }
 
+    /// Whether the text numbered `text` is a text of the page, which has
+    /// lines, and not a picture.
+    pub fn is_text(&self, text: usize) -> bool {
+        self.texts
+            .get(text)
+            .is_some_and(|text| text.lines.is_some())
+    }
+
     /// The rows, from the top of the page, that the bytes `bytes` of the
     /// page's text that the text numbered `text` is of are on: every row of
     /// the lines that show them, or of the line they are in when they are

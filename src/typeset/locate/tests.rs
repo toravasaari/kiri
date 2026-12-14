@@ -2,6 +2,7 @@ use super::*;
 use crate::typeset::caps::Capabilities;
 use crate::typeset::driver::{Content, Stream, content};
 use crate::typeset::inputs::{FrontMatterStyle, Inputs};
+use crate::typeset::locate::page::PageRecord;
 use crate::typeset::model::Document;
 use crate::typeset::parse::parse;
 use crate::typeset::position::Within;
@@ -1201,4 +1202,110 @@ fn a_centred_wrapper_is_found_by_its_own_path_in_both_engines() {
     }
     assert_eq!(tables[0], tables[1]);
     assert!(tables[0].contains(&vec![1]), "{:?}", tables[0]);
+}
+
+/// `lines` with every page of reading mode let go: its rows are the lines
+/// that stand in their place.
+fn pages_let_go(lines: &[Line]) -> Vec<Line> {
+    let mut gone = lines.to_vec();
+    for page in engine::pages(lines) {
+        let rows = &lines[page.lines.clone()];
+        let record = Rc::new(PageRecord::of(rows).expect("a page"));
+        gone.splice(page.lines, PageRecord::stand_ins(record, rows));
+    }
+    gone
+}
+
+/// The parts of `found` without where they are in a band, which a page
+/// that is let go does not say.
+fn unbanded(found: Result<Vec<Part>, Hidden>) -> Result<Vec<Part>, Hidden> {
+    found.map(|parts| {
+        (parts.into_iter())
+            .map(|part| Part { band: None, ..part })
+            .collect()
+    })
+}
+
+/// A band as the session reads it: its lines, its block, the three numbers
+/// it scrolls by, and how it is scrolled.
+fn band_of(
+    band: &Band,
+    lines: &[Line],
+) -> (Range<usize>, Option<BlockInfo>, [u32; 3], (u32, bool)) {
+    let numbers = [band.most(), band.visible(), band.step()];
+    let block = band.block().cloned();
+    (band.lines.clone(), block, numbers, band.scrolled(lines))
+}
+
+#[test]
+fn a_map_over_the_lines_that_stand_in_for_pages_answers_as_over_the_pages() {
+    let (mut pages, mut ranges, mut headings) = (0, 0, 0);
+    for path in crate::testing::documents() {
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        let document = parse(&std::fs::read_to_string(&path).unwrap());
+        let texts = DocumentText::new([&document]);
+        let targets = crate::typeset::targets::targets([&document]);
+        let contents = crate::typeset::contents::contents([(None, &document)], &targets);
+        for engine in [
+            Engine::Reading(200, Wide::Scroll),
+            Engine::Reading(60, Wide::Scroll),
+            Engine::Reading(60, Wide::Wrap),
+        ] {
+            for style in STYLES {
+                let what = format!("{name} {engine:?} {style:?}");
+                let stream = content(Content::Document(&document), &inputs(engine, style));
+                let map = Map::new(&stream.lines, &stream.blocks);
+                let gone = pages_let_go(&stream.lines);
+                pages += engine::pages(&stream.lines).len();
+                let kept = Map::new(&gone, &stream.blocks);
+                assert_eq!(kept.starts, map.starts, "{what}: the starts");
+                let mut points = (map.points.clone(), kept.points.clone());
+                points.0.sort();
+                points.1.sort();
+                assert_eq!(points.1, points.0, "{what}: the points");
+                let bands = |map: &Map, lines: &[Line]| -> Vec<_> {
+                    (map.bands().iter())
+                        .map(|band| band_of(band, lines))
+                        .collect()
+                };
+                let own = bands(&map, &stream.lines);
+                assert_eq!(bands(&kept, &gone), own, "{what}: the bands");
+                for range in samples(&texts) {
+                    let at = format!("{what}: {range:?}");
+                    let locate = (
+                        map.locate(&stream.lines, &range),
+                        kept.locate(&gone, &range),
+                    );
+                    assert_eq!(locate.1, unbanded(locate.0), "{at}: locate");
+                    let drawn = (map.drawn(&stream.lines, &range), kept.drawn(&gone, &range));
+                    assert_eq!(drawn.1, unbanded(drawn.0), "{at}: drawn");
+                    for pos in [&range.start, &range.end] {
+                        assert_eq!(kept.line_of(pos), map.line_of(pos), "{at}: line of {pos:?}");
+                    }
+                    ranges += 1;
+                }
+                // A jump to a heading, by the contents bar or an `#anchor`,
+                // and the heading the reader is in.
+                for named in &targets.named {
+                    let at = format!("{what}: {:?}", named.range);
+                    let rows = |map: &Map, lines: &[Line]| {
+                        map.drawn_rows(lines, &named.range)
+                            .map(|(parts, rows)| (unbanded(Ok(parts)), rows))
+                    };
+                    assert_eq!(rows(&kept, &gone), rows(&map, &stream.lines), "{at}");
+                    let line = map.line_of(&named.range.start);
+                    assert_eq!(kept.line_of(&named.range.start), line, "{at}");
+                    headings += 1;
+                }
+                for top in 0..stream.lines.len() {
+                    let current = contents.current(&map, top);
+                    assert_eq!(contents.current(&kept, top), current, "{what}: top {top}");
+                }
+            }
+        }
+    }
+    assert!(
+        pages > 100 && ranges > 10_000 && headings > 500,
+        "{pages} {ranges} {headings}"
+    );
 }
