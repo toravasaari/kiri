@@ -839,3 +839,36 @@ fn a_target_after_a_tall_line_is_not_left_under_the_sticky_row() {
     view.show_whole(6..15);
     assert!(view.uncovered().contains(&6), "{view:?}");
 }
+
+#[test]
+fn the_end_motion_and_the_page_keys_at_the_end_stay_as_they_are() {
+    // `G` is the end: the last page, 100 percent, at the end.
+    let mut view = plain(40, 10);
+    view.scroll(Motion::End);
+    assert_eq!(
+        (view.top(), view.position().percent, view.at_end()),
+        (32, 100, true)
+    );
+    // Paging or moving down at the end stays on the last page.
+    view.scroll(Motion::PageDown);
+    view.scroll(Motion::Down(3));
+    assert_eq!(view.top(), 32);
+    // A page up from there is ten lines up, and the share is 80 percent.
+    view.scroll(Motion::PageUp);
+    assert_eq!(view.top(), 22);
+    assert_eq!(view.position().percent, 80);
+    assert!(!view.at_end());
+}
+
+#[test]
+fn the_anchor_of_the_end_is_the_end_unless_the_lines_are_made_again() {
+    let (stream, map) = laid(SOURCE, false, 40);
+    let mut view = View::new(vec![1; stream.lines.len()], 5);
+    view.scroll(Motion::End);
+    assert_eq!(view.anchor(&map, false), Anchor::End);
+    assert!(matches!(view.anchor(&map, true), Anchor::At { .. }));
+    // Restoring the end puts the view on the last page of any lines.
+    let mut again = View::new(vec![1; stream.lines.len()], 5);
+    again.restore(&Anchor::End, &map, false);
+    assert_eq!(again.top(), view.top());
+}
