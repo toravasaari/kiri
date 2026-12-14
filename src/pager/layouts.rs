@@ -713,10 +713,7 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
 
 #[cfg(test)]
 mod tests {
-    use std::rc::Rc;
-
     use super::*;
-    use crate::typeset::reading::Fonts;
     use crate::typeset::reading::engine::Reading;
     use crate::typeset::reading::page::Wide;
     use crate::typeset::size::TextSize;
@@ -823,12 +820,8 @@ mod tests {
         let mut inputs = kitty(100);
         inputs.caps.text_sizing = true;
         inputs.reading = Some(Reading {
-            pictures: Default::default(),
-            glyphs: Default::default(),
-            fonts: Rc::new(Fonts::fixture()),
             wide: Wide::Scroll,
-            snap: false,
-            zoom: 100,
+            ..Reading::fixture()
         });
         let mut layouts = Layouts::default();
         layouts.ready(

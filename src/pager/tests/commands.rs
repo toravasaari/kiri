@@ -2,10 +2,7 @@
 //! which way the sideways keys scroll. They hold the pager's answers
 //! the same while keys and commands are data.
 
-use std::rc::Rc;
-
 use super::*;
-use crate::typeset::reading::Fonts;
 use crate::typeset::reading::engine::Reading;
 
 fn kitty() -> Capabilities {
@@ -114,12 +111,8 @@ fn band_frames(reads: &[&[u8]]) -> Vec<String> {
     let mut terminal = Fake::new(80, 10, reads);
     let mut inputs = Inputs {
         reading: Some(Reading {
-            pictures: Default::default(),
-            glyphs: Default::default(),
-            fonts: Rc::new(Fonts::fixture()),
             wide: crate::typeset::reading::page::Wide::Scroll,
-            snap: false,
-            zoom: 100,
+            ..Reading::fixture()
         }),
         ..Inputs::new(kitty())
     };
