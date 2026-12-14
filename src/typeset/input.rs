@@ -1,20 +1,29 @@
-//! What a file given on the command line is: a Markdown document, a CSV or TSV
-//! table, an image or diagram to show on its own, or other text to show as it
-//! is.
+//! The table of input formats: what a file given on the command line is, and
+//! how it is parsed. The kinds are a Markdown document, a CSV or TSV table, an
+//! image or diagram to show on its own, and other text to show as it is.
 
 use std::ffi::OsStr;
 use std::path::Path;
 
 use image::ImageFormat;
 
+use crate::typeset::diagnostic::Diagnostic;
+use crate::typeset::diagrams::language::{INTERNAL, LANGUAGES, Language, is_named};
 use crate::typeset::images::Format;
+use crate::typeset::inputs::{FrontMatterStyle, front_matter_error};
 use crate::typeset::layout::highlight;
+use crate::typeset::model::Document;
 use crate::typeset::parse::csv::Separator;
+use crate::typeset::parse::{self, ParseOptions};
+use crate::typeset::position::Pos;
 
 /// How many bytes from the start of a file `detect` looks at.
 pub const HEAD: usize = 64;
 
-/// What kiri shows a file as.
+/// What kiri shows a file as: a format with its own renderer, or `Text`,
+/// which is a way of showing a file as it is, not a format. Any text file can
+/// take it with `--format text`, where a format is what its extension or
+/// content says it is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Input {
     Markdown,
@@ -29,14 +38,254 @@ pub enum Input {
     Text,
 }
 
+impl Input {
+    /// The document that `source`, from the file at `path`, is as this
+    /// input: a table, a diagram's source, text with its highlighting, or
+    /// Markdown read with `options`, whose front matter is shown in `style`,
+    /// `None` when it is not recognised. An image is not text and is read as
+    /// Markdown, but is never given. Only a table can fail, with a message
+    /// that names `path`. A warning about the front matter, and one about
+    /// each kind of Markdown element that is left out, goes to `warn`.
+    ///
+    /// This is the pure step: a format that a program draws first (none
+    /// yet) would run through the work runner before this. Whether plain
+    /// output gets the source as it is, not a document, is for the caller
+    /// to ask.
+    pub fn parse(
+        self,
+        source: &str,
+        path: &Path,
+        options: &ParseOptions,
+        style: Option<FrontMatterStyle>,
+        mut warn: impl FnMut(Diagnostic),
+    ) -> Result<Document, String> {
+        Ok(match self {
+            Input::Table(separator) => parse::csv::parse(source, separator)
+                .map_err(|error| format!("{}: {error}", path.display()))?,
+            Input::Diagram(language) => parse::code(source, Some(language)),
+            Input::Text => parse::file(source, language(path, source).as_deref()),
+            Input::Markdown | Input::Image(_) => {
+                let (document, left_out) = parse::parse_with_warnings(source, options);
+                let error = style.and_then(|style| front_matter_error(&document, style));
+                if let Some(error) = error {
+                    // The front matter is the first block of the document,
+                    // which is file 0 until the pager tells it among several.
+                    warn(Diagnostic::from(error).at(Pos::block(0, &[0])..Pos::end(0, &[0])));
+                }
+                left_out.into_iter().for_each(warn);
+                document
+            }
+        })
+    }
+
+    /// The document of a table that only grew: when this is a table, and
+    /// `source` goes on from the rows of `shown`, `shown`'s rows are kept
+    /// and the parse goes on after them, as `parse` would give it. `None`
+    /// when the whole of `source` is to be parsed.
+    pub fn parse_grown(
+        self,
+        shown: &Document,
+        source: &str,
+        path: &Path,
+    ) -> Option<Result<Document, String>> {
+        let Input::Table(separator) = self else {
+            return None;
+        };
+        parse::csv::parse_grown(shown, source, separator)
+            .map(|grown| grown.map_err(|error| format!("{}: {error}", path.display())))
+    }
+}
+
+impl Input {
+    /// Whether a file of this input is shown on its own, as an image is: an
+    /// image or a diagram, which nobody reads again.
+    pub fn shown_alone(self) -> bool {
+        matches!(self, Input::Image(_) | Input::Diagram(_))
+    }
+
+    /// Whether a file of this input can be read again when it changes: a
+    /// document, a table or text, but not what is shown alone. The answer is
+    /// separate from `shown_alone` because a later format, a PDF, is shown
+    /// alone and yet read again, so the two answers will then differ.
+    pub fn reloads(self) -> bool {
+        !self.shown_alone()
+    }
+
+    /// Whether a document of this input loads its images: all but text,
+    /// which is shown as it is. Only a document is asked; an image or a
+    /// diagram is not shown as one, so its answer is not read today.
+    pub fn loads_images(self) -> bool {
+        self != Input::Text
+    }
+
+    /// Whether this input is shown as plain text: a table, or text as it is,
+    /// rather than a document.
+    pub fn is_plain(self) -> bool {
+        matches!(self, Input::Text | Input::Table(_))
+    }
+}
+
 /// Extensions of Markdown files, which are Markdown whatever they hold.
 const MARKDOWN: &[&str] = &["md", "markdown", "mdown", "mkd", "mkdn", "mdwn"];
+
+/// A format that a name or an extension makes certain: what `--format`
+/// calls it and which files it is. Raster image formats are not rows; they
+/// come from `image`, after the content checks.
+#[derive(Clone, Copy)]
+struct Row {
+    /// The `--format` name, which the help shows first.
+    name: &'static str,
+    /// Other `--format` names.
+    aliases: &'static [&'static str],
+    /// The extensions of its files, in lower case.
+    extensions: &'static [&'static str],
+    /// Whether its extensions are `--format` names too, as `mmd` is for
+    /// Mermaid, which `--format` has always taken. `mdown` is only an
+    /// extension, and `--format` never took it.
+    extensions_are_names: bool,
+    input: Input,
+    help: Help,
+}
+
+/// Whether and how help and errors list a row.
+#[derive(Clone, Copy)]
+enum Help {
+    /// Not listed: a format the prose of the help covers, or one no code
+    /// block is meant to name.
+    Hidden,
+    /// Listed by its name.
+    Name,
+    /// Listed by its name, with this phrase after it in brackets.
+    Phrase(&'static str),
+}
+
+/// The phrase of a diagram language in the help.
+const DIAGRAM: &str = "a diagram shown on its own";
+
+/// The phrase of a formula in the help: a language whose noun is `formula`.
+const FORMULA: &str = "a formula shown on its own";
+
+/// The help phrase of a diagram language, as its noun tells it.
+fn phrase(language: &Language) -> &'static str {
+    match language.noun {
+        Some("formula") => FORMULA,
+        _ => DIAGRAM,
+    }
+}
+
+/// The formats named in kiri's own table. The diagram languages are rows
+/// too, from `rows`.
+static INPUT_NAMES: &[Row] = &[
+    Row {
+        name: "markdown",
+        aliases: &["md"],
+        extensions: MARKDOWN,
+        extensions_are_names: false,
+        input: Input::Markdown,
+        help: Help::Name,
+    },
+    Row {
+        name: "csv",
+        aliases: &[],
+        extensions: &["csv"],
+        extensions_are_names: false,
+        input: Input::Table(Separator::Comma),
+        help: Help::Name,
+    },
+    Row {
+        name: "tsv",
+        aliases: &["tab"],
+        extensions: &["tsv", "tab"],
+        extensions_are_names: false,
+        input: Input::Table(Separator::Tab),
+        help: Help::Name,
+    },
+    Row {
+        name: "text",
+        aliases: &["txt"],
+        extensions: &[],
+        extensions_are_names: false,
+        input: Input::Text,
+        help: Help::Phrase("the file as it is, without rendering it"),
+    },
+    Row {
+        name: "image",
+        aliases: &[],
+        extensions: &[],
+        extensions_are_names: false,
+        input: Input::Image(Format::Detect),
+        help: Help::Name,
+    },
+    Row {
+        name: "svg",
+        aliases: &["svgz"],
+        extensions: &["svg", "svgz"],
+        extensions_are_names: false,
+        input: Input::Image(Format::Svg),
+        help: Help::Hidden,
+    },
+];
+
+/// A diagram language as a row: the same names and extensions, and the
+/// `Diagram` input.
+fn diagram(language: &'static Language, help: Help) -> Row {
+    Row {
+        name: language.name,
+        aliases: language.aliases,
+        extensions: language.file_extensions,
+        extensions_are_names: true,
+        input: Input::Diagram(language.name),
+        help,
+    }
+}
+
+/// Every row: the named formats, then the diagram languages, then the
+/// internal ones, which `--format` takes but no code block is meant to name.
+fn rows() -> impl Iterator<Item = Row> {
+    let languages = LANGUAGES
+        .iter()
+        .map(|language| diagram(language, Help::Phrase(phrase(language))));
+    let internal = INTERNAL
+        .iter()
+        .map(|language| diagram(language, Help::Hidden));
+    INPUT_NAMES.iter().copied().chain(languages).chain(internal)
+}
+
+/// The `--format` names that help and errors list, in the table's order,
+/// each with its phrase where it has one.
+pub fn listed() -> impl Iterator<Item = (&'static str, Option<&'static str>)> {
+    rows().filter_map(|row| match row.help {
+        Help::Hidden => None,
+        Help::Name => Some((row.name, None)),
+        Help::Phrase(phrase) => Some((row.name, Some(phrase))),
+    })
+}
+
+impl Row {
+    /// Whether `name` is one of the `--format` names of this row, in any
+    /// case.
+    fn takes(self, name: &str) -> bool {
+        is_named(name, self.name, self.aliases)
+            || (self.extensions_are_names
+                && self.extensions.iter().any(|e| name.eq_ignore_ascii_case(e)))
+    }
+
+    /// Whether `extension` is one of the extensions of this row, in any
+    /// case.
+    fn has_extension(self, extension: &str) -> bool {
+        self.extensions
+            .iter()
+            .any(|e| extension.eq_ignore_ascii_case(e))
+    }
+}
 
 /// Whether `path` has a Markdown extension: what makes a file Markdown
 /// whatever it holds.
 pub fn is_markdown(path: &Path) -> bool {
     let extension = path.extension().and_then(OsStr::to_str);
-    extension.is_some_and(|e| MARKDOWN.iter().any(|n| e.eq_ignore_ascii_case(n)))
+    extension
+        .and_then(by_extension)
+        .is_some_and(|row| row.input == Input::Markdown)
 }
 
 /// What the file at `path`, which starts with `head`, is. Only a Markdown
@@ -54,16 +303,10 @@ pub fn is_markdown(path: &Path) -> bool {
 /// text.
 pub fn detect(path: &Path, head: &[u8]) -> Input {
     let extension = path.extension().and_then(OsStr::to_str);
-    let is =
-        |names: &[&str]| extension.is_some_and(|e| names.iter().any(|n| e.eq_ignore_ascii_case(n)));
-    if is(MARKDOWN) {
-        Input::Markdown
-    } else if let Some(table) = extension.and_then(table) {
-        table
-    } else if let Some(language) = extension.and_then(diagram_file) {
-        Input::Diagram(language)
-    } else if is(&["svg", "svgz"]) {
-        Input::Image(Format::Svg)
+    // Each extension leads to one format, so the order of rows does not
+    // matter; `each_name_and_extension_leads_to_one_format` checks that.
+    if let Some(row) = extension.and_then(by_extension) {
+        row.input
     } else if !looks_like_text(head) && image::guess_format(head).is_ok() {
         Input::Image(Format::Detect)
     } else if let Some(format) = extension.and_then(ImageFormat::from_extension) {
@@ -75,25 +318,12 @@ pub fn detect(path: &Path, head: &[u8]) -> Input {
     }
 }
 
-/// The input `name` asks for, as `--format` takes it: `markdown`, `csv`,
-/// `tsv`, a diagram language such as `mermaid` or its extension, `mmd`,
-/// `text` or `txt` for any text as it is, `image` for an image in
-/// whatever format its content tells, or an image format by its usual
-/// extension, such as `svg` or `png`. Any case goes.
+/// The input `name` asks for, as `--format` takes it: a name of a row of
+/// the table, such as `markdown`, `csv`, `mermaid` or `image`, in any case,
+/// or an image format by its usual extension, such as `svg` or `png`.
 pub fn format(name: &str) -> Option<Input> {
-    let is = |names: &[&str]| names.iter().any(|n| name.eq_ignore_ascii_case(n));
-    if is(&["markdown", "md"]) {
-        Some(Input::Markdown)
-    } else if is(&["text", "txt"]) {
-        Some(Input::Text)
-    } else if let Some(table) = table(name) {
-        Some(table)
-    } else if let Some(language) = diagram_file(name).or_else(|| diagram_language(name)) {
-        Some(Input::Diagram(language))
-    } else if is(&["image"]) {
-        Some(Input::Image(Format::Detect))
-    } else if is(&["svg", "svgz"]) {
-        Some(Input::Image(Format::Svg))
+    if let Some(row) = rows().find(|row| row.takes(name)) {
+        Some(row.input)
     } else {
         ImageFormat::from_extension(name).map(|format| Input::Image(Format::Raster(format)))
     }
@@ -184,30 +414,17 @@ fn is_diff(source: &str) -> bool {
     )
 }
 
-/// The diagram language whose files have the extension `name`, which is
-/// also how `--format` names them.
-fn diagram_file(name: &str) -> Option<&'static str> {
-    (crate::typeset::diagrams::language::LANGUAGES.iter())
-        .find(|language| (language.file_extensions.iter()).any(|e| name.eq_ignore_ascii_case(e)))
-        .map(|language| language.name)
+/// The row whose files have the extension `extension`.
+fn by_extension(extension: &str) -> Option<Row> {
+    rows().find(|row| row.has_extension(extension))
 }
 
-/// The diagram language `name` names, as a code block does, for
-/// `--format`.
-fn diagram_language(name: &str) -> Option<&'static str> {
-    crate::typeset::diagrams::language::language(name).map(|language| language.name)
-}
-
-/// The table `name`, an extension or a `--format` value, names: `csv` is
-/// comma-separated, `tsv` and `tab` tab-separated.
-fn table(name: &str) -> Option<Input> {
-    if name.eq_ignore_ascii_case("csv") {
-        Some(Input::Table(Separator::Comma))
-    } else if name.eq_ignore_ascii_case("tsv") || name.eq_ignore_ascii_case("tab") {
-        Some(Input::Table(Separator::Tab))
-    } else {
-        None
-    }
+/// The diagram language whose files have the extension `extension`.
+fn diagram_file(extension: &str) -> Option<&'static str> {
+    by_extension(extension).and_then(|row| match row.input {
+        Input::Diagram(language) => Some(language),
+        _ => None,
+    })
 }
 
 /// Whether `head`, the start of a file, is text: UTF-8, perhaps cut inside
@@ -276,6 +493,209 @@ mod tests {
         assert_eq!(format("TXT"), Some(Input::Text));
         assert_eq!(format("docx"), None);
         assert_eq!(format(""), None);
+    }
+
+    #[test]
+    fn format_takes_every_name_it_takes_in_any_case() {
+        let names = [
+            ("markdown", Input::Markdown),
+            ("MD", Input::Markdown),
+            ("text", Input::Text),
+            ("Txt", Input::Text),
+            ("csv", Input::Table(Separator::Comma)),
+            ("Csv", Input::Table(Separator::Comma)),
+            ("tsv", Input::Table(Separator::Tab)),
+            ("TAB", Input::Table(Separator::Tab)),
+            ("mermaid", Input::Diagram("mermaid")),
+            ("MERMAID", Input::Diagram("mermaid")),
+            ("mmd", Input::Diagram("mermaid")),
+            ("math", Input::Diagram("math")),
+            ("MATH", Input::Diagram("math")),
+            ("math-inline", Input::Diagram("math-inline")),
+            ("image", Input::Image(Format::Detect)),
+            ("svg", Input::Image(Format::Svg)),
+            ("svgz", Input::Image(Format::Svg)),
+            ("png", Input::Image(Format::Raster(ImageFormat::Png))),
+            ("jpg", Input::Image(Format::Raster(ImageFormat::Jpeg))),
+            ("jpeg", Input::Image(Format::Raster(ImageFormat::Jpeg))),
+            ("TGA", Input::Image(Format::Raster(ImageFormat::Tga))),
+        ];
+        for (name, input) in names {
+            assert_eq!(format(name), Some(input), "{name}");
+        }
+    }
+
+    #[test]
+    fn format_refuses_what_it_does_not_take() {
+        // `mdown` and `mkd` are Markdown extensions, which `--format` never took.
+        for name in [
+            "",
+            "docx",
+            "tex",
+            "mdown",
+            "mkd",
+            "mkdn",
+            "mdwn",
+            "math inline",
+        ] {
+            assert_eq!(format(name), None, "{name:?}");
+        }
+    }
+
+    #[test]
+    fn images_and_diagrams_are_shown_on_their_own() {
+        for input in [
+            Input::Diagram("mermaid"),
+            Input::Diagram("math"),
+            Input::Image(Format::Svg),
+            Input::Image(Format::Detect),
+            Input::Image(Format::Raster(ImageFormat::Png)),
+        ] {
+            assert!(input.shown_alone(), "{input:?}");
+            assert!(!input.reloads(), "{input:?}");
+        }
+        for input in [Input::Markdown, Input::Table(Separator::Comma), Input::Text] {
+            assert!(!input.shown_alone(), "{input:?}");
+            assert!(input.reloads(), "{input:?}");
+        }
+    }
+
+    #[test]
+    fn only_text_is_not_given_images_and_only_tables_and_text_are_plain() {
+        assert!(Input::Markdown.loads_images());
+        assert!(Input::Table(Separator::Tab).loads_images());
+        // An image and a diagram are not shown as documents, so their answer
+        // is not read today; it is pinned only so that a change shows.
+        assert!(Input::Image(Format::Svg).loads_images());
+        assert!(Input::Diagram("mermaid").loads_images());
+        assert!(!Input::Text.loads_images());
+        assert!(Input::Text.is_plain());
+        assert!(Input::Table(Separator::Comma).is_plain());
+        for input in [
+            Input::Markdown,
+            Input::Diagram("mermaid"),
+            Input::Image(Format::Detect),
+        ] {
+            assert!(!input.is_plain(), "{input:?}");
+        }
+    }
+
+    #[test]
+    fn each_name_and_extension_leads_to_one_format() {
+        let rows: Vec<Row> = rows().collect();
+        for row in &rows {
+            let strings = std::iter::once(row.name)
+                .chain(row.aliases.iter().copied())
+                .chain(row.extensions.iter().copied());
+            for string in strings {
+                let inputs: Vec<Input> = (rows.iter())
+                    .filter(|other| other.takes(string) || other.has_extension(string))
+                    .map(|other| other.input)
+                    .collect();
+                assert!(
+                    inputs.iter().all(|input| *input == row.input),
+                    "{string} leads to {inputs:?}"
+                );
+            }
+            for name in std::iter::once(row.name).chain(row.aliases.iter().copied()) {
+                assert_eq!(format(name), Some(row.input), "{name}");
+            }
+            for extension in row.extensions {
+                let path = format!("a.{extension}");
+                assert_eq!(detect(Path::new(&path), b""), row.input, "{path}");
+            }
+        }
+        // No raster image format takes a name, an alias or an extension of a
+        // row: every format `image` knows is checked.
+        for row in &rows {
+            let strings = std::iter::once(row.name)
+                .chain(row.aliases.iter().copied())
+                .chain(row.extensions.iter().copied());
+            for string in strings {
+                assert!(
+                    ImageFormat::from_extension(string).is_none(),
+                    "{string} is a raster image format"
+                );
+            }
+        }
+    }
+
+    /// The warnings that parsing `source` as Markdown gives.
+    fn warnings_of(source: &str) -> Vec<Diagnostic> {
+        let mut warned = Vec::new();
+        let style = Some(FrontMatterStyle::Table);
+        Input::Markdown
+            .parse(
+                source,
+                Path::new("a.md"),
+                &ParseOptions::default(),
+                style,
+                |warning| warned.push(warning),
+            )
+            .unwrap();
+        warned
+    }
+
+    #[test]
+    fn front_matter_that_does_not_parse_is_warned_of_at_its_block() {
+        use crate::typeset::diagnostic::Code;
+        let warned = warnings_of(include_str!("../../tests/fixtures/front-matter-invalid.md"));
+        let [warning] = warned.as_slice() else {
+            panic!("one warning wanted: {warned:?}");
+        };
+        assert_eq!(warning.code, Code::FrontMatter);
+        assert_eq!(
+            warning.range,
+            Some(Pos::block(0, &[0])..Pos::end(0, &[0])),
+            "{warning:?}"
+        );
+    }
+
+    #[test]
+    fn parse_reads_each_input_with_its_own_parser() {
+        let parse = |input: Input, source: &str| {
+            let options = ParseOptions::default();
+            input.parse(source, Path::new("a"), &options, None, |_| {})
+        };
+        let table = parse(Input::Table(Separator::Comma), "a,b\n1,2\n").unwrap();
+        assert!(matches!(
+            table.blocks.as_slice(),
+            [crate::typeset::model::Block::Table(_)]
+        ));
+        let diagram = parse(Input::Diagram("mermaid"), "flowchart TD\n").unwrap();
+        assert_eq!(diagram, parse::code("flowchart TD\n", Some("mermaid")));
+        let text = parse(Input::Text, "# Title\n").unwrap();
+        assert_eq!(text, parse::file("# Title\n", None));
+        let markdown = parse(Input::Markdown, "# Title\n").unwrap();
+        assert_eq!(markdown, parse::parse("# Title\n"));
+    }
+
+    #[test]
+    fn a_table_that_does_not_parse_names_its_path() {
+        let options = ParseOptions::default();
+        let source = ",".repeat(parse::csv::MAX_CELLS + 1);
+        let error = Input::Table(Separator::Comma)
+            .parse(&source, Path::new("dir/a.csv"), &options, None, |_| {})
+            .expect_err("a row too wide");
+        assert!(error.starts_with("dir/a.csv: "), "{error}");
+    }
+
+    #[test]
+    fn only_a_table_is_parsed_on_from_the_rows_it_had() {
+        let separator = Separator::Comma;
+        let options = ParseOptions::default();
+        let old = Input::Table(separator)
+            .parse("a,b\n1,2\n", Path::new("a.csv"), &options, None, |_| {})
+            .unwrap();
+        let more = "a,b\n1,2\n3,4\n";
+        let grown = Input::Table(separator).parse_grown(&old, more, Path::new("a.csv"));
+        let whole = Input::Table(separator).parse(more, Path::new("a.csv"), &options, None, |_| {});
+        assert_eq!(grown.expect("it grew").unwrap(), whole.unwrap());
+        assert!(
+            Input::Markdown
+                .parse_grown(&old, more, Path::new("a.md"))
+                .is_none()
+        );
     }
 
     fn language_of(name: &str, source: &str) -> Option<String> {

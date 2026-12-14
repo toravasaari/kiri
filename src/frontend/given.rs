@@ -15,7 +15,6 @@ use std::path::PathBuf;
 use crate::config::Settings;
 use crate::images::{Format, ImageError, ImageKey, Images, Part, Source};
 use crate::session::look::Look;
-use crate::session::plan;
 use crate::typeset::caps::Capabilities;
 use crate::typeset::diagnostic::{Code, Diagnostic};
 use crate::typeset::images::size::Unit;
@@ -24,7 +23,7 @@ use crate::typeset::model::{Block, Document};
 
 use super::adjusted::Adjusted;
 use super::loads::{Guard, load_parts, measure_image_file, part, read_image_file};
-use super::open::{Content, Opened, document, image_reader};
+use super::open::{Content, Opened, image_reader, parse_options};
 use super::route::{Context, Run};
 use super::{Failure, tell};
 
@@ -36,7 +35,7 @@ pub(super) fn given_from(run: &Run, opened: Opened) -> Option<Given> {
         (lone && opened.reloadable(run.context.platform)).then_some((opened.input, opened.look));
     // A pipe given by its path is read to its end already, so the images
     // of a document alone from one are relative to the current directory.
-    let alone = plan::shown_alone(opened.input);
+    let alone = opened.input.shown_alone();
     let platform = run.context.platform;
     let file = (opened.file).filter(|file| alone || !lone || platform.is_file(file));
     let name = opened.path.display().to_string();
@@ -53,20 +52,25 @@ pub(super) fn given_from(run: &Run, opened: Opened) -> Option<Given> {
         // The configuration file's error tells why.
         Content::Text(_) if !run.documents => return None,
         Content::Text(source) => match opened.input {
-            Input::Diagram(_) if !caps.styling => Shown::AsIs(source),
-            Input::Diagram(language) => Shown::Diagram {
-                document: crate::typeset::parse::code(&source, Some(language)),
-                language,
-                source,
-            },
-            input => match document(input, &source, &opened.path, settings, caps, warn) {
-                Ok(Some(document)) => Shown::Document {
-                    document,
-                    images: input != Input::Text,
-                },
-                Ok(None) => Shown::AsIs(source),
-                Err(error) => Shown::Failed(error),
-            },
+            // Plain output gets the source as it is, as from cat.
+            Input::Diagram(_) | Input::Text if !caps.styling => Shown::AsIs(source),
+            input => {
+                let (options, style) = parse_options(settings);
+                match input.parse(&source, &opened.path, &options, style, warn) {
+                    Ok(document) => match input {
+                        Input::Diagram(language) => Shown::Diagram {
+                            document,
+                            language,
+                            source,
+                        },
+                        _ => Shown::Document {
+                            document,
+                            images: input.loads_images(),
+                        },
+                    },
+                    Err(error) => Shown::Failed(error),
+                }
+            }
         },
     };
     Some(Given {

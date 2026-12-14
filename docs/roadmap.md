@@ -1470,8 +1470,7 @@ A part that needs one names it, such as "needs G1.3".
   by both layouts, the text and the image plan.
 - G1.15.2 (done) Whether reading mode lays a block kind out, as a method
   of `Block` beside `children`. One `match` for each layout stays.
-- G1.15.3 Input formats as one table. Done at the start of its first
-  user, 4.7.1 or 4.12.2.
+- G1.15.3 (done) Input formats as one table.
 - G1.15.4 Grid cells that hold blocks, and spans. Done at the start of
   its first user: 4.10.2.8, 4.10.2.9 or images in table cells (4.12.4).
 

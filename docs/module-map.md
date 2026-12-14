@@ -22,7 +22,7 @@ The typesetting engine: the document model, parsing, themes, the look, both layo
 | [`facts.rs`](../src/typeset/facts.rs) | What kiri knows of particular terminals by their name, in one table beside the capabilities. |
 | [`fonts.rs`](../src/typeset/fonts.rs) | The one font database that text is drawn with, in SVG images and in reading mode, and the lists of the families kiri falls back to. |
 | [`grid.rs`](../src/typeset/grid.rs) | Rows of cells, as a table or a front matter's map has them, built from the document model for both layouts. |
-| [`input.rs`](../src/typeset/input.rs) | What a file given on the command line is: a Markdown document, a CSV or TSV table, an image or diagram to show on its own, or other text to show as it is. |
+| [`input.rs`](../src/typeset/input.rs) | The table of input formats: what a file given on the command line is, and how it is parsed. |
 | [`inputs.rs`](../src/typeset/inputs.rs) | `Inputs`: the options that a layout takes besides the document, such as the images, the capabilities and the theme. Tests: `tests.rs`. |
 | [`laid.rs`](../src/typeset/laid.rs) | `Laid`, a layout and the questions that are asked of it. Tests: `tests.rs`. |
 | [`layers.rs`](../src/typeset/layers.rs) | Highlights over the lines of a layout: what the state engine wants shown on a range of the document, and how both layouts paint it. |
@@ -388,7 +388,7 @@ The frontends: what shows the files that kiri is given, in the pager or printed.
 | [`adjusted.rs`](../src/frontend/adjusted.rs) | The settings that the route adjusts for its files, which are not what the files are shown with: `paging`, `diagrams` and `reading`. |
 | [`given.rs`](../src/frontend/given.rs) | A file among several, ready to show: what it is shown as (`Shown`), what is told after it (`Drawn`), and the loading of the images of the documents among them. |
 | [`loads.rs`](../src/frontend/loads.rs) | The frontends' loading of a document's images and diagrams, and the reloading of its file for the pager. Tests: `tests.rs`. |
-| [`open.rs`](../src/frontend/open.rs) | Opening a file at a path, the README of a directory or standard input, and choosing the parser for a text file's input format. |
+| [`open.rs`](../src/frontend/open.rs) | Opening a file at a path, the README of a directory or standard input. |
 | [`pager.rs`](../src/frontend/pager.rs) | Showing the files in the pager as one stream. |
 | [`print.rs`](../src/frontend/print.rs) | Printing the files, for output that is not a terminal's pager. |
 | [`resolve.rs`](../src/frontend/resolve.rs) | How the frontends resolve the settings: through the platform, which reads the configuration file and the theme, at the start and again when the file changes. |

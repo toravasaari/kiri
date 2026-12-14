@@ -11,6 +11,7 @@ mod cli_diagrams;
 mod cli_doctor;
 mod cli_document;
 mod cli_files;
+mod cli_flags;
 mod cli_formulas;
 mod cli_images;
 mod cli_list;

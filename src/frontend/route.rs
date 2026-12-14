@@ -135,7 +135,7 @@ pub(super) fn show_resolved(
         images_only: shown().all(|file| matches!(file.content, Content::Image { .. })),
         reloadable: shown().any(|file| file.reloadable(platform)),
         text: shown().any(|file| file.input == Input::Text),
-        plain: shown().all(|file| matches!(file.input, Input::Text | Input::Table(_))),
+        plain: shown().all(|file| file.input.is_plain()),
     };
     let Resolved {
         warnings,

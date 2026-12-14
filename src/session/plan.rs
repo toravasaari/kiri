@@ -9,7 +9,6 @@ use std::path::{Path, PathBuf};
 use crate::session::settings::{Follow, ImageMode, InitialLoad, Paging};
 use crate::typeset::caps::{BlockGraphics, Capabilities, Graphics, Playback};
 use crate::typeset::diagnostic::{Code, Diagnostic};
-use crate::typeset::input::Input;
 use crate::typeset::reading::engine::Reading;
 use crate::typeset::reading::page::Wide;
 use crate::typeset::theme::Paper;
@@ -264,12 +263,6 @@ pub fn route(paths: &[PathBuf], stdin_is_terminal: bool) -> Route {
         paths if paths.iter().filter(|path| *path == stdin).count() > 1 => Route::RepeatedStdin,
         _ => Route::Several,
     }
-}
-
-/// Whether a file of `input` is shown on its own, as an image is: an image
-/// or a diagram, which nobody reads again.
-pub fn shown_alone(input: Input) -> bool {
-    matches!(input, Input::Image(_) | Input::Diagram(_))
 }
 
 impl Route {
