@@ -112,10 +112,17 @@ pub static INTERNAL: &[Language] = &[math::MATH_INLINE];
 /// The language that a code block's info string `name` names, in any
 /// case, by its name or an alias.
 pub fn language(name: &str) -> Option<&'static Language> {
-    LANGUAGES.iter().chain(INTERNAL).find(|language| {
-        let is = |other: &str| name.eq_ignore_ascii_case(other);
-        is(language.name) || language.aliases.iter().any(|alias| is(alias))
-    })
+    LANGUAGES
+        .iter()
+        .chain(INTERNAL)
+        .find(|language| is_named(name, language.name, language.aliases))
+}
+
+/// Whether `name`, in any case, is `primary` or one of `aliases`: the test
+/// a name is matched by, for a language and for a row of formats alike.
+pub fn is_named(name: &str, primary: &str, aliases: &[&str]) -> bool {
+    let is = |other: &str| name.eq_ignore_ascii_case(other);
+    is(primary) || aliases.iter().any(|&alias| is(alias))
 }
 
 /// The first line of `source` with something on it, for a language

@@ -8,7 +8,7 @@ use std::path::Path;
 use image::ImageFormat;
 
 use crate::typeset::diagnostic::Diagnostic;
-use crate::typeset::diagrams::language::{INTERNAL, LANGUAGES, Language};
+use crate::typeset::diagrams::language::{INTERNAL, LANGUAGES, Language, is_named};
 use crate::typeset::images::Format;
 use crate::typeset::inputs::{FrontMatterStyle, front_matter_error};
 use crate::typeset::layout::highlight;
@@ -254,10 +254,9 @@ impl Row {
     /// Whether `name` is one of the `--format` names of this row, in any
     /// case.
     fn takes(self, name: &str) -> bool {
-        let is = |other: &str| name.eq_ignore_ascii_case(other);
-        is(self.name)
-            || self.aliases.iter().any(|&alias| is(alias))
-            || (self.extensions_are_names && self.extensions.iter().any(|&e| is(e)))
+        is_named(name, self.name, self.aliases)
+            || (self.extensions_are_names
+                && self.extensions.iter().any(|e| name.eq_ignore_ascii_case(e)))
     }
 
     /// Whether `extension` is one of the extensions of this row, in any
