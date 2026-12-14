@@ -105,6 +105,14 @@ impl Part {
     }
 }
 
+/// Puts `new` in the place of `line`, which keeps the bands of the images it
+/// has loading: those are settled as they were.
+fn put_in_place(line: &mut Line, new: Line) {
+    let loading = line.loading.take();
+    *line = new;
+    line.loading = loading;
+}
+
 /// Lets go of the page that `part` is, among `lines`: its rows give way to
 /// lines that stand in their place, with the record of what they showed and
 /// how its bands are scrolled. The bands of images loading that the rows
@@ -118,9 +126,7 @@ pub(super) fn let_page_go(part: &mut Part, lines: &mut [Line]) -> Option<std::op
     let made = Rc::new(PageRecord::of(&lines[page.clone()])?);
     let stand_ins = PageRecord::stand_ins(Rc::clone(&made), &lines[page.clone()]);
     for (line, stand_in) in lines[page.clone()].iter_mut().zip(stand_ins) {
-        let loading = line.loading.take();
-        *line = stand_in;
-        line.loading = loading;
+        put_in_place(line, stand_in);
     }
     *record = Some(made);
     part.laid = false;
@@ -245,13 +251,12 @@ impl Parts<'_, '_> {
         let block = self.lines[range.start].block;
         let mut laid = laid.into_iter();
         for line in &mut self.lines[range] {
-            let loading = line.loading.take();
-            *line = laid.next().unwrap_or_else(|| Line {
+            let new = laid.next().unwrap_or_else(|| Line {
                 block,
                 inner: block,
                 ..Line::blank()
             });
-            line.loading = loading;
+            put_in_place(line, new);
         }
     }
 
