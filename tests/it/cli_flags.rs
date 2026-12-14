@@ -1,9 +1,11 @@
 //! The kinds of file given alone, end to end: what the plain, text and
 //! images flags of a run decide for each kind, as they are today. The flags
 //! are computed from the files in `route.rs`; these pins are how a change to
-//! them shows.
+//! them shows. Not pinned here: the `text` flag and `reloadable`, whose
+//! effects are not in plain output (`reloadable` is the pager's paging on
+//! `--follow`).
 
-use crate::common::{Scratch, command, kiri_on, text, write};
+use crate::common::{Scratch, command, kiri_on, sent, text, write};
 
 /// A reading-mode message, which kiri tells on standard error.
 const READING: &str = "reading mode needs pictures fine enough for text";
@@ -99,5 +101,45 @@ fn an_image_among_documents_is_not_alone_and_the_documents_are_printed() {
         text(&several.stdout).contains("Title"),
         "{}",
         text(&several.stdout)
+    );
+}
+
+#[test]
+fn the_images_flag_loads_a_documents_pictures_and_leaves_text_as_it_is() {
+    let dir = Scratch::new("flags-images");
+    std::fs::copy(
+        crate::common::fixtures().join("images/icon.png"),
+        dir.join("a.png"),
+    )
+    .unwrap();
+    let line = "![x](a.png)\n";
+    let document = dir.join("a.md");
+    write(&document, line);
+    let plain_text = dir.join("t.txt");
+    write(&plain_text, line);
+    // In kitty mode a picture is sent to the terminal; text is not.
+    let out = kiri_on(&dir, &document, &["--mode", "kitty"]);
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    assert!(!sent(&text(&out.stdout)).is_empty(), "a document's picture");
+    let out = kiri_on(&dir, &plain_text, &["--mode", "kitty"]);
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    assert!(sent(&text(&out.stdout)).is_empty(), "text sends no picture");
+    assert!(
+        text(&out.stdout).contains(line.trim_end()),
+        "{}",
+        text(&out.stdout)
+    );
+    // In plain mode the document says there is a picture, the text does not.
+    let out = kiri_on(&dir, &document, &["--mode", "plain"]);
+    assert!(
+        text(&out.stdout).contains("[image: x]"),
+        "{}",
+        text(&out.stdout)
+    );
+    let out = kiri_on(&dir, &plain_text, &["--mode", "plain"]);
+    assert!(
+        text(&out.stdout).contains(line.trim_end()),
+        "{}",
+        text(&out.stdout)
     );
 }
