@@ -1,14 +1,11 @@
 //! The driver of the layout: it walks what is to be laid out, one document or
 //! several files, and gives back the lines and the table of their blocks.
 //!
-//! A layout is made in steps. [`begin`] numbers the blocks and lays nothing
-//! out, [`advance`] lays out the next pieces from where the layout stopped
-//! and stops again, and what the next step needs of the pen and the walk is
-//! kept in a [`Checkpoint`] that owns it. The steps' stops are between two
-//! pieces, between two stretches of a code block and between two pages of
-//! reading mode; a layout laid out to its end in one step is the one the
-//! steps give. Some checkpoints are kept, so that a layout can go back to
-//! one and be laid out from there again, as when an image arrives.
+//! A layout is made in steps, which `progress.rs` takes: [`begin`] numbers the
+//! blocks and lays nothing out, and `Laid::extend` lays out the next pieces
+//! from where the layout stopped. What this file keeps is what the steps are
+//! made of: the pieces and the `Pen` of each engine, the stack of lines, and
+//! what lays out the stretches that a layout only measures.
 //!
 //! The layout of the blocks themselves is the cell layout engine's
 //! (`src/typeset/layout/`) or reading mode's (`src/typeset/reading/`).
@@ -24,28 +21,14 @@
 //! let go. `Laid::extend(until)` goes on until there are `until` lines, and
 //! `driver::laid` lays out to the end in one step.
 //!
-//! What the next step needs is a `Checkpoint`: the place of the walk, the pen's
-//! state, whether the file's stack has something before, and the band of the
-//! last line, which waits for the line that may come below it. The pen's state
-//! is, for the cell layout, its reserved rows, its text cursor and the open
-//! code block with its highlighter's state, and for reading mode, its held run
-//! (kept as the place of its first block and how many follow), the margin and
-//! whether a page of the run is laid. Checkpoints are kept at the start of
-//! every stretch of a code block, before every page of a run of reading mode,
-//! and about every 512 lines. `Laid::restart(line)` goes back to the last one
-//! at or before a line, so that a layout that reads an image that arrives is
-//! laid out again from its stretch, not from the top.
-//!
 //! The table of blocks is filled before anything is laid out, by a walk of each
 //! document's blocks, and the pens look their blocks up in it, so a block's
 //! number does not depend on how far the layout has gone.
 //!
 //! The methods of `Laid` that lay out (`begin`, `extend`, `begin_measured`,
-//! `show`, `work`, `grow`, `measured` and `pending`) are written in this file,
-//! although they belong to `Laid` in `laid.rs`: they read and change the
-//! private fields of `Progress` and `Run`, which stay private to this file.
-//! Moving them takes either widening those fields or moving the stepping
-//! machinery (`Progress`, `Run`, `Checkpoint` and `advance`) out of this file.
+//! `show`, `work`, `grow`, `measured` and `pending`) are written in this file
+//! and call into `progress.rs`; those that lay out stretches only measured
+//! are `show`, `work` and `pending`, which are in this file for now.
 
 use crate::typeset::block::Blocks;
 use crate::typeset::inputs::Inputs;
@@ -53,13 +36,11 @@ use crate::typeset::laid::Laid;
 use crate::typeset::layout::table::Wants;
 use crate::typeset::layout::{Cells, CellsSaved, Derived, texts_hidden, with_cells};
 use crate::typeset::model::{Block, Document, File, Inline, Table};
-use crate::typeset::position::Pos;
+use crate::typeset::progress::{Checkpoint, Progress, advance};
 use crate::typeset::reading::engine::Reading;
-use crate::typeset::reading::pen::Pixels;
 use crate::typeset::stretch::{self, Stretch};
-use crate::typeset::style::{Line, Loading};
+use crate::typeset::style::Line;
 use crate::typeset::walk::{Place, Walk};
-use crate::typeset::wrap::width;
 
 /// `document` laid out, without the table of its blocks, as [`file`] has
 /// it.
@@ -93,22 +74,7 @@ pub(crate) fn begin(
     inputs: &Inputs,
     size: usize,
 ) -> Laid {
-    let progress = Progress {
-        derived: Derived::new(inputs),
-        first,
-        at,
-        size,
-        measure: false,
-        run: Run {
-            now: Checkpoint::of_file(0, 0),
-            saved: Vec::new(),
-            frontier: None,
-            done: false,
-            parts: Vec::new(),
-            truth: true,
-            colours: Colours::default(),
-        },
-    };
+    let progress = Progress::begin(inputs, (first, at), size);
     Laid::stepped(table(content, at, inputs), progress)
 }
 
@@ -141,7 +107,7 @@ impl Laid {
     pub fn begin_measured(content: Content, first: usize, inputs: &Inputs) -> Self {
         let mut laid = begin(content, (first, 0), inputs, stretch::LINES);
         if let Some((_, _, progress)) = laid.stepping() {
-            progress.measure = true;
+            progress.measures();
         }
         laid
     }
@@ -216,13 +182,11 @@ impl Laid {
             return false;
         };
         let cells = matches!(Engine::of(inputs), Engine::Cells);
-        if !cells || !progress.run.done || table(content, progress.at, inputs) != *blocks {
+        let whole = progress.is_done() && table(content, progress.first_file(), inputs) == *blocks;
+        if !cells || !whole {
             return false;
         }
-        // The checkpoint at the start of the last stretch of the block.
-        let last = (progress.run.saved.iter())
-            .rfind(|saved| saved.file == 0 && saved.started && saved.place.is_at(&[0]));
-        let Some(line) = last.map(|saved| saved.lines) else {
+        let Some(line) = progress.last_stretch() else {
             return false;
         };
         self.go_back(content, line);
@@ -274,7 +238,7 @@ pub(crate) enum Shape<'a> {
 impl Shape<'_> {
     /// Whether the piece is the first and whether the last of the parts of a
     /// large block, when it is one of them.
-    fn ends(&self) -> Option<(bool, bool)> {
+    pub(super) fn ends(&self) -> Option<(bool, bool)> {
         match self {
             Shape::Stretch(stretch) => Some((stretch.first, stretch.last)),
             Shape::Rows(rows) => Some((rows.first, rows.last)),
@@ -369,18 +333,18 @@ pub(crate) trait Pen<'d> {
 #[derive(Default)]
 pub(crate) struct Stack {
     /// The lines of the pieces since the stack was last emptied.
-    lines: Vec<Line>,
+    pub(super) lines: Vec<Line>,
     /// Whether something came before, as a piece's lines are set off by a
     /// blank line from it.
-    before: bool,
+    pub(super) before: bool,
     /// The lines of the layout before these.
-    base: usize,
+    pub(super) base: usize,
 }
 
 impl Stack {
     /// A stack on `base` lines of the layout, with something before it if
     /// `before`.
-    fn after(base: usize, before: bool) -> Self {
+    pub(super) fn after(base: usize, before: bool) -> Self {
         Self {
             lines: Vec::new(),
             before,
@@ -421,7 +385,7 @@ impl Stack {
 
 /// The engine that a layout is made in.
 #[derive(Clone, Copy)]
-enum Engine<'a> {
+pub(super) enum Engine<'a> {
     Cells,
     Pixels(&'a Reading),
 }
@@ -429,7 +393,7 @@ enum Engine<'a> {
 impl<'a> Engine<'a> {
     /// Reading mode where the terminal draws images, which its text is;
     /// the cell layout otherwise.
-    fn of(inputs: &'a Inputs) -> Self {
+    pub(super) fn of(inputs: &'a Inputs) -> Self {
         match &inputs.reading {
             Some(reading) if inputs.caps.draws_fine_images() => Engine::Pixels(reading),
             _ => Engine::Cells,
@@ -437,84 +401,24 @@ impl<'a> Engine<'a> {
     }
 }
 
-/// Where a layout in steps is, owned: what [`advance`] needs to go on from
-/// it, and a restart goes back to.
-#[derive(Debug, Clone)]
-pub(crate) struct Checkpoint {
-    /// The file it is in, counted from the first shown.
-    file: usize,
-    /// Whether the file has begun, which is when the blank line between it
-    /// and the file before is laid.
-    started: bool,
-    /// The piece the walk gives next.
-    place: Place,
-    /// The lines laid out before it.
-    lines: usize,
-    /// Whether the file's stack has something in it.
-    before: bool,
-    /// How many of the lines have their bands settled: all but, perhaps, the
-    /// last, which waits for the line that may come below it.
-    settled: usize,
-    /// The band of the last line, as it was before it was settled, when it
-    /// is not yet.
-    tail: Option<Box<Loading>>,
-    pen: Saved,
-}
-
-impl Checkpoint {
-    /// The start of the file numbered `file`, `lines` lines in.
-    fn of_file(file: usize, lines: usize) -> Self {
-        Self {
-            file,
-            started: false,
-            place: Place::start(false),
-            lines,
-            before: false,
-            settled: lines,
-            tail: None,
-            pen: Saved::default(),
-        }
-    }
-}
-
-/// The checkpoints of a layout in steps: where it is, and where it can go
-/// back to.
-#[derive(Debug)]
-struct Run {
-    now: Checkpoint,
-    /// Earlier checkpoints, by the lines before them.
-    saved: Vec<Checkpoint>,
-    /// What is not laid out yet starts at this place of the document, when
-    /// something is not.
-    frontier: Option<Pos>,
-    done: bool,
-    /// The stretches after the first of the code blocks laid out in
-    /// stretches, in the order of the lines, when the layout measures.
-    parts: Vec<Part>,
-    /// Whether the highlighting of the pen is where the whole code before
-    /// it puts it: not after a stretch that was only measured.
-    truth: bool,
-    colours: Colours,
-}
-
 /// A stretch of a code block after its first, in a layout that measures:
 /// its lines are laid out, or only measured, as many.
 #[derive(Debug)]
-struct Part {
+pub(super) struct Part {
     /// Its lines in the layout.
-    lines: std::ops::Range<usize>,
+    pub(super) lines: std::ops::Range<usize>,
     /// The layout at its start, with the pen as it was then.
-    from: Checkpoint,
+    pub(super) from: Checkpoint,
     /// Whether it is the last of its block, which is always laid out.
-    last: bool,
+    pub(super) last: bool,
     /// Whether its lines are laid out.
-    laid: bool,
+    pub(super) laid: bool,
     /// How its lines are highlighted, when they are laid out.
-    basis: Basis,
+    pub(super) basis: Basis,
     /// The pen at its start with the highlighting where the code before it
     /// puts it, when that is known. A block that is not highlighted always
     /// knows.
-    truth: Option<Saved>,
+    pub(super) truth: Option<Saved>,
 }
 
 /// How the lines of a stretch of a code block are highlighted.
@@ -527,35 +431,6 @@ pub(crate) enum Basis {
     /// From where the code before the stretch puts the highlighting.
     True,
 }
-
-/// How far the highlighting of the stretches that are only measured is
-/// known, and how well a guess does in this layout.
-#[derive(Debug, Default)]
-struct Colours {
-    /// The time spent taking the highlighting on from the top.
-    spent: std::time::Duration,
-    /// The lines of code a guess was held against the highlighting from
-    /// the top, and how many of them it coloured the same.
-    lines: usize,
-    equal: usize,
-    /// No stretch before this one has its highlighting to take on.
-    next: usize,
-}
-
-impl Colours {
-    /// Whether a stretch whose highlighting is not known is highlighted
-    /// from a guess: when enough lines were compared and nearly all of them
-    /// were the same.
-    fn guesses(&self) -> bool {
-        self.lines >= GUESS_LINES && self.equal * 100 >= self.lines * GUESS_PERCENT
-    }
-}
-
-/// The lines a guess is held against the highlighting from the top before
-/// guesses are used, and the share of them, in percent, that must be the
-/// same.
-const GUESS_LINES: usize = 1000;
-const GUESS_PERCENT: usize = 99;
 
 /// What a layout is given to take the highlighting of a large block on
 /// from its top in the background: the time it may spend on that in all,
@@ -581,147 +456,9 @@ pub(crate) fn stretches_done() -> usize {
 }
 
 /// Counts a stretch laid out or measured, in the tests.
-fn stretch_done() {
+pub(super) fn stretch_done() {
     #[cfg(test)]
     STRETCHES.with(|done| done.set(done.get() + 1));
-}
-
-/// What a layout in steps keeps between its steps besides its lines.
-#[derive(Debug)]
-pub(crate) struct Progress {
-    derived: Derived,
-    /// The number the keys of the first document's images carry.
-    first: usize,
-    /// The number of the first file.
-    at: usize,
-    /// The source lines of a stretch of a code block.
-    size: usize,
-    /// Whether the stretches between the first and the last of a code
-    /// block are only measured, until [`Laid::show`] lays them out.
-    measure: bool,
-    run: Run,
-}
-
-impl Progress {
-    /// Whether the layout is whole.
-    pub(crate) fn is_done(&self) -> bool {
-        self.run.done
-    }
-
-    /// The first place of the document that is not laid out, `None` when
-    /// all is.
-    pub(crate) fn frontier(&self) -> Option<&Pos> {
-        self.run.frontier.as_ref()
-    }
-
-    /// Takes the layout back to the last checkpoint at or before `line`:
-    /// `lines`, the lines laid out so far, lose those after it. The first
-    /// checkpoint is the start of the first file.
-    pub(crate) fn restart(&mut self, lines: &mut Vec<Line>, content: Content, line: usize) {
-        let shown = units(content, self.first, self.at);
-        let run = &mut self.run;
-        let at = run.saved.iter().rposition(|saved| saved.lines <= line);
-        let mut now = match at {
-            Some(at) => {
-                run.saved.truncate(at + 1);
-                run.saved[at].clone()
-            }
-            None => Checkpoint::of_file(0, 0),
-        };
-        lines.truncate(now.lines);
-        // The stretches from there on are measured again; the highlighting
-        // is known there if it was at the stretch that started there.
-        let kept = run
-            .parts
-            .partition_point(|part| part.from.lines < now.lines);
-        // The pen of a checkpoint inside a measured block has the
-        // highlighting of the last stretch that was laid out, not its own:
-        // it goes on from what is known of the stretch that starts there.
-        let known = (run.parts.get(kept))
-            .filter(|part| part.from.lines == now.lines)
-            .map(|part| part.truth.clone());
-        match known {
-            Some(Some(truth)) => (now.pen, run.truth) = (truth, true),
-            Some(None) => run.truth = false,
-            None => run.truth = true,
-        }
-        run.parts.truncate(kept);
-        run.colours.next = run.colours.next.min(kept);
-        if let Some(tail) = &now.tail
-            && let Some(last) = lines.last_mut()
-        {
-            last.loading = Some(tail.clone());
-        }
-        run.frontier = frontier(&shown, &now);
-        run.now = now;
-        run.done = false;
-    }
-}
-
-/// How many lines the layout lays out between two checkpoints it keeps, at
-/// least, and the start of every stretch of a code block is one.
-const KEPT_EVERY: usize = 512;
-
-/// Lays out `content`, which is what `progress` was begun with, from where
-/// the layout stopped, until `lines` has `until` lines or it is whole, with
-/// `inputs` and the blocks in `blocks`.
-pub(crate) fn advance(
-    progress: &mut Progress,
-    content: Content,
-    inputs: &Inputs,
-    blocks: &mut Blocks,
-    lines: &mut Vec<Line>,
-    until: usize,
-) {
-    let shown = units(content, progress.first, progress.at);
-    while !progress.run.done && lines.len() < until {
-        let Some(unit) = shown.get(progress.run.now.file) else {
-            break;
-        };
-        if !progress.run.now.started {
-            // The start of a file is a checkpoint to go back to.
-            let start = progress.run.now.clone();
-            keep(&mut progress.run, start);
-            let now = &mut progress.run.now;
-            if now.file > 0 {
-                lines.push(Line::blank());
-                now.lines += 1;
-                now.settled = now.lines;
-            }
-            now.started = true;
-            now.place = Place::start(unit.header.is_some());
-        }
-        let walk = Walk::new(unit.header, &unit.document.blocks, progress.size);
-        let numbers = (unit.number, unit.keys);
-        let run = &mut progress.run;
-        let to = (until, progress.measure);
-        let finished =
-            with_cells(
-                inputs,
-                &progress.derived,
-                numbers,
-                blocks,
-                |cells| match Engine::of(inputs) {
-                    Engine::Cells => step(cells, &walk, run, lines, to),
-                    Engine::Pixels(reading) => {
-                        step(Pixels::new(cells, reading), &walk, run, lines, to)
-                    }
-                },
-            );
-        if finished {
-            let next = run.now.file + 1;
-            run.now = Checkpoint::of_file(next, lines.len());
-        }
-    }
-    let run = &mut progress.run;
-    if run.now.file >= shown.len() && !run.done {
-        run.done = true;
-        run.frontier = None;
-        let from = progress.first + progress.at;
-        end(inputs, from..from + shown.len());
-    } else if !run.done {
-        run.frontier = frontier(&shown, &run.now);
-    }
 }
 
 /// What lays the stretches of a layout that measures out and lets them go:
@@ -1034,254 +771,6 @@ pub(crate) fn measured(progress: &Progress) -> Vec<std::ops::Range<usize>> {
     parts.map(|part| part.lines.clone()).collect()
 }
 
-/// Where what is not laid out starts in the document, for the checkpoint
-/// `now`, which is not the last: the first block reading mode holds, or the
-/// piece the walk gives next, or the start of the next file.
-fn frontier(shown: &[Unit], now: &Checkpoint) -> Option<Pos> {
-    let unit = shown.get(now.file)?;
-    let walk = Walk::new(unit.header, &unit.document.blocks, usize::MAX);
-    if let Some((first, _)) = &now.pen.held {
-        return walk.pos(first, unit.number);
-    }
-    let at = match now.started {
-        true => now.place.clone(),
-        false => Place::start(unit.header.is_some()),
-    };
-    // A file whose last piece is laid is not done until the walk is asked
-    // for another, so what is not laid is the start of the next file.
-    walk.pos(&at, unit.number).or_else(|| {
-        (shown[now.file + 1..].iter()).find_map(|next| match next.header {
-            Some(_) => Some(Pos::block(next.number, &[])),
-            None => (!next.document.blocks.is_empty()).then(|| Pos::block(next.number, &[0])),
-        })
-    })
-}
-
-/// Keeps the checkpoint `at`, unless the last kept one is the same place.
-fn keep(run: &mut Run, at: Checkpoint) {
-    let same = run.saved.last().is_some_and(|last| {
-        (last.file, last.started, last.lines) == (at.file, at.started, at.lines)
-            && last.place == at.place
-    });
-    if !same {
-        run.saved.push(at);
-    }
-}
-
-/// Keeps the checkpoint of `pen` at `at` in the file `file`, when `stretch`
-/// says a stretch starts here or a page is about to be laid out, or `lines`
-/// has grown by `KEPT_EVERY` since the last one kept.
-fn kept<'d>(
-    run: &mut Run,
-    pen: &impl Pen<'d>,
-    (file, at): (usize, &Place),
-    (lines, stack, settled): (&[Line], &Stack, usize),
-    stretch: bool,
-) {
-    let far = (run.saved.last()).is_none_or(|last| lines.len() >= last.lines + KEPT_EVERY);
-    if far || stretch {
-        let tail = lines.get(settled).and_then(|line| line.loading.clone());
-        let checkpoint = Checkpoint {
-            file,
-            started: true,
-            place: at.clone(),
-            lines: lines.len(),
-            before: stack.before,
-            settled,
-            tail,
-            pen: pen.save(),
-        };
-        keep(run, checkpoint);
-    }
-}
-
-/// Lays out the file `walk` is of with `pen`, from the checkpoint `run` is
-/// at, until `lines` has `until` lines. Whether the file is whole. `run` is
-/// at where it stopped.
-fn step<'d>(
-    mut pen: impl Pen<'d>,
-    walk: &Walk<'d>,
-    run: &mut Run,
-    lines: &mut Vec<Line>,
-    (until, measure): (usize, bool),
-) -> bool {
-    let from = run.now.clone();
-    pen.restore(&from.pen, walk);
-    let mut stack = Stack::after(lines.len(), from.before);
-    let (mut at, mut settled) = (from.place, from.settled);
-    let mut finished = false;
-    loop {
-        lines.append(&mut stack.lines);
-        stack.base = lines.len();
-        settle(lines, &mut settled, false);
-        // A step does not stop with the band of its last line waiting for
-        // the line below it: the lines it leaves are those of the whole
-        // layout. It lays out one more piece instead.
-        let waiting = settled < lines.len();
-        if lines.len() >= until && !waiting {
-            break;
-        }
-        let want = if waiting {
-            until.max(lines.len() + 1)
-        } else {
-            until
-        };
-        // A run that reading mode holds is laid out a page at a time, with a
-        // checkpoint before each page.
-        let one_more = want.min(lines.len() + 1);
-        let Some((piece, next)) = walk.next(&at, |block| pen.cuts(block)) else {
-            kept(
-                run,
-                &pen,
-                (from.file, &at),
-                (lines, &stack, settled),
-                pen.pending(),
-            );
-            if pen.cut(&mut stack, one_more) {
-                finished = true;
-                break;
-            }
-            continue;
-        };
-        if !pen.holds(&piece) {
-            // What the cut lays out is stacked before the piece is.
-            kept(
-                run,
-                &pen,
-                (from.file, &at),
-                (lines, &stack, settled),
-                pen.pending(),
-            );
-            if !pen.cut(&mut stack, one_more) || !stack.lines.is_empty() {
-                continue;
-            }
-        }
-        kept(
-            run,
-            &pen,
-            (from.file, &at),
-            (lines, &stack, settled),
-            piece.shape.ends().is_some(),
-        );
-        if piece.shape.ends().is_some() {
-            stretch_done();
-        }
-        match piece.shape.ends() {
-            Some((first, _)) if measure && pen.measures() && !first => {
-                let start = Checkpoint {
-                    file: from.file,
-                    started: true,
-                    place: at.clone(),
-                    lines: lines.len(),
-                    before: stack.before,
-                    settled,
-                    tail: None,
-                    pen: pen.save(),
-                };
-                part(&mut pen, run, piece, start, &mut stack);
-            }
-            Some((first, _)) => {
-                run.truth = first;
-                pen.piece(piece, &mut stack);
-            }
-            None => pen.piece(piece, &mut stack),
-        }
-        at = next;
-    }
-    lines.append(&mut stack.lines);
-    settle(lines, &mut settled, finished);
-    let tail = lines.get(settled).and_then(|line| line.loading.clone());
-    run.now = Checkpoint {
-        file: from.file,
-        started: true,
-        place: at,
-        lines: lines.len(),
-        before: stack.before,
-        settled,
-        tail,
-        pen: pen.save(),
-    };
-    finished
-}
-
-/// Stacks `piece`, a stretch of a code block after its first, in a layout
-/// that measures, and notes it in `run`: it is only measured, unless it is
-/// the last of its block, which is laid out, without colours when what is
-/// before it was only measured. `start` is the layout at its start.
-fn part<'d>(
-    pen: &mut impl Pen<'d>,
-    run: &mut Run,
-    piece: Piece<'d>,
-    start: Checkpoint,
-    stack: &mut Stack,
-) {
-    let Some((_, last)) = piece.shape.ends() else {
-        return pen.piece(piece, stack);
-    };
-    // A block that is not highlighted has nothing to know.
-    let known = run.truth || !start.pen.cells.highlighted();
-    let truth = known.then(|| start.pen.clone());
-    let basis = match known {
-        true => Basis::True,
-        false => Basis::Plain,
-    };
-    if last {
-        pen.colour(basis);
-    }
-    match last {
-        true => pen.piece(piece, stack),
-        false => pen.measure(piece, stack),
-    }
-    run.truth = false;
-    run.parts.push(Part {
-        lines: start.lines..stack.len(),
-        from: start,
-        last,
-        laid: last,
-        basis,
-        truth,
-    });
-}
-
-/// Puts each band in `lines` from `settled` on where it is drawn: on the
-/// blank line after its block when there is one, a little below its top, so
-/// that the band takes no row and nothing moves when the image comes;
-/// otherwise over the bottom of the block's last line. It starts where the
-/// block's text or image does. The last line's band waits for the line that
-/// may come below it, unless `end`: then none does. `settled` is how many
-/// lines are done.
-fn settle(lines: &mut [Line], settled: &mut usize, end: bool) {
-    let mut index = *settled;
-    while index < lines.len() {
-        if lines[index].loading.is_none() {
-            index += 1;
-            continue;
-        }
-        if index + 1 == lines.len() && !end {
-            break;
-        }
-        let Some(mut loading) = lines[index].loading.take() else {
-            continue;
-        };
-        let line = &lines[index];
-        let mut indent = width(&line.lead);
-        if line.image.is_some() {
-            indent += width(&line.spans);
-        }
-        let blank = (lines.get(index + 1)).is_some_and(|below| {
-            below.is_blank() && below.lead.is_empty() && below.block.is_none()
-        });
-        let at = if blank { index + 1 } else { index };
-        loading.above += usize::from(blank);
-        if let Some(band) = &mut loading.band {
-            (band.indent, band.low) = (indent + band.indent, !blank);
-        }
-        lines[at].loading = Some(loading);
-        index = at + 1;
-    }
-    *settled = index;
-}
-
 /// What is laid out: one document, or several files one after another.
 #[derive(Debug, Clone, Copy)]
 pub enum Content<'a> {
@@ -1407,19 +896,19 @@ fn fit_blocks(
 
 /// One file of a layout, or the lone document: what the driver lays out and
 /// how its blocks and images are numbered.
-struct Unit<'a> {
+pub(super) struct Unit<'a> {
     /// The name that a header shows, when files are shown together.
-    header: Option<&'a str>,
-    document: &'a Document,
+    pub(super) header: Option<&'a str>,
+    pub(super) document: &'a Document,
     /// The number of its blocks' file.
-    number: usize,
+    pub(super) number: usize,
     /// The number the keys of its images carry.
-    keys: usize,
+    pub(super) keys: usize,
 }
 
 /// The files of `content`, the first numbered `at` and the keys of their
 /// images `first` and on from it; a lone document is file 0 and has `first`.
-fn units(content: Content<'_>, first: usize, at: usize) -> Vec<Unit<'_>> {
+pub(super) fn units(content: Content<'_>, first: usize, at: usize) -> Vec<Unit<'_>> {
     match content {
         Content::Document(document) => vec![Unit {
             header: None,
@@ -1488,7 +977,7 @@ fn hide_front_matter(
 
 /// Ends a layout: the pictures of reading mode that it did not show are
 /// let go.
-fn end(inputs: &Inputs, documents: std::ops::Range<usize>) {
+pub(super) fn end(inputs: &Inputs, documents: std::ops::Range<usize>) {
     inputs.images.end_notes(documents);
     if let Some(reading) = &inputs.reading {
         reading.pictures.borrow_mut().finish();

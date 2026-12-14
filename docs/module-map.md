@@ -30,6 +30,7 @@ The typesetting engine: the document model, parsing, themes, the look, both layo
 | [`locate.rs`](../src/typeset/locate.rs) | Where a stretch of the document is shown, and what is at a cell of the screen. Tests: `tests.rs`. |
 | [`model.rs`](../src/typeset/model.rs) | Document model shared by all input formats and backends. |
 | [`position.rs`](../src/typeset/position.rs) | A place in a document: which file, which block, and where in the block. |
+| [`progress.rs`](../src/typeset/progress.rs) | A layout made in steps: what it keeps between two steps, and the steps that lay out the next pieces from where it stopped. |
 | [`rendition.rs`](../src/typeset/rendition.rs) | The renditions of an embed: the ways it can be shown, in the order it prefers them, which of them a terminal shows, and the choice between them. |
 | [`size.rs`](../src/typeset/size.rs) | Text sizes: the values the theme and the renderers share, as kitty's text sizing protocol takes them. Tests: `props.rs`, `tests.rs`. |
 | [`source_rows.rs`](../src/typeset/source_rows.rs) | `SourceRows`: the rows of a CSV or TSV file as a table of the document model holds them, with the source held once and where each row starts. |

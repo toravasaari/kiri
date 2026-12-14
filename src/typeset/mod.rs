@@ -32,6 +32,7 @@ pub mod model;
 mod parity;
 pub mod parse;
 pub mod position;
+pub(crate) mod progress;
 pub mod reading;
 pub(crate) mod rendition;
 pub mod size;

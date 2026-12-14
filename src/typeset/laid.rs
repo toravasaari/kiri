@@ -49,7 +49,7 @@ use std::rc::Rc;
 use crate::typeset::block::Blocks;
 use crate::typeset::caps::Capabilities;
 use crate::typeset::diagrams::renderer::Renderer;
-use crate::typeset::driver::{Content, Progress, Stream};
+use crate::typeset::driver::{Content, Stream};
 use crate::typeset::images::ImageKey;
 use crate::typeset::images::options::{Looks, Part as ImagePart};
 use crate::typeset::images::plan::{self, Outcome, Wanted};
@@ -58,6 +58,7 @@ use crate::typeset::images::store::Images;
 use crate::typeset::locate::Spot;
 use crate::typeset::locate::{Band, Hidden, Map, Part};
 use crate::typeset::position::Pos;
+use crate::typeset::progress::Progress;
 #[cfg(test)]
 use crate::typeset::reading::engine::Parts;
 use crate::typeset::style::Line;
