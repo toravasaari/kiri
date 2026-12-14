@@ -659,6 +659,16 @@ impl Capabilities {
         }
     }
 
+    /// Everything kitty supports, with the cell size that reading mode
+    /// needs, for tests.
+    #[cfg(test)]
+    pub(crate) fn kitty_with_cells(width: u16) -> Self {
+        Self {
+            cell_pixels: Some((10, 20)),
+            ..Self::kitty(width)
+        }
+    }
+
     /// Everything kitty supports.
     pub fn kitty(width: u16) -> Self {
         Self {

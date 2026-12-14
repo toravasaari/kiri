@@ -7,6 +7,7 @@ use super::*;
 use crate::session::sidebar::Visibility;
 use crate::session::step::harness::Harness;
 use crate::session::view::Need;
+use crate::testing::long;
 use crate::typeset::parse::parse;
 use crate::typeset::position::Pos;
 use crate::typeset::reading::engine::Reading;
@@ -15,30 +16,14 @@ use crate::typeset::reading::pen::handed;
 /// The window of these tests: wide enough for reading mode's text, 24 rows.
 const WINDOW: (u16, u16) = (80, 24);
 
-/// Kitty with the cells reading mode needs.
-fn kitty() -> Capabilities {
-    Capabilities {
-        cell_pixels: Some((10, 20)),
-        ..Capabilities::kitty(WINDOW.0)
-    }
-}
-
-/// `count` paragraphs, a few rows each, so that a document of some thousands
-/// is many pages (a page ends after 3000 rows).
-fn long(count: usize) -> String {
-    (0..count)
-        .map(|n| format!("Paragraph {n} of a long document, with words to wrap.\n\n"))
-        .collect()
-}
-
 /// How many blocks laying out the first page of `source` hands to the layout
 /// of pages, as the layout in steps does it.
 fn first_page_costs(source: &str) -> usize {
     let document = parse(source);
     let inputs = Inputs {
         reading: Some(reading()),
-        caps: kitty(),
-        ..Inputs::new(kitty())
+        caps: Capabilities::kitty_with_cells(WINDOW.0),
+        ..Inputs::new(Capabilities::kitty_with_cells(WINDOW.0))
     };
     let before = handed();
     let mut laid = Laid::begin_measured(Content::Document(&document), 0, &inputs);
@@ -54,7 +39,7 @@ fn the_first_frame_of_a_long_document_hands_only_the_first_window_of_blocks_to_t
     assert!(page > 0, "the first page hands blocks");
     let before = handed();
     let mut harness = Harness::new(&source, WINDOW)
-        .caps(kitty())
+        .caps(Capabilities::kitty_with_cells(WINDOW.0))
         .reading(reading());
     assert_eq!(harness.seen().len(), 1, "the first frame is drawn");
     let given = handed() - before;
@@ -88,7 +73,7 @@ fn heading(n: usize, blocks: usize) -> Pos {
 /// The harness on `source` in reading mode, the first frame drawn.
 fn reading_harness(source: &str) -> Harness {
     let mut harness = Harness::new(source, WINDOW)
-        .caps(kitty())
+        .caps(Capabilities::kitty_with_cells(WINDOW.0))
         .reading(reading());
     harness.seen();
     harness
@@ -251,10 +236,105 @@ fn a_resize_at_a_place_past_the_frontier_lays_out_the_pages_down_to_it() {
 }
 
 #[test]
+fn a_resize_during_the_wait_for_a_jump_keeps_the_jump_and_lays_out_to_the_match() {
+    let source = sections(SECTIONS, "");
+    let mut harness = reading_harness(&source);
+    // Enter starts the wait: the layout reaches the match a piece at a time.
+    harness.keys(b"/").keys(b"m900z").keys(b"\r");
+    assert!(
+        matches!(harness.view().need(), Some(Need::Reveal(..))),
+        "the jump waits: {:?}",
+        harness.view().need()
+    );
+    harness.resize(40, 24);
+    harness.keys(b"\x1b").waited_out();
+    let place = Pos::block(0, &[2 * 900 + 1]);
+    let line = line_of(&mut harness, &place);
+    assert!(
+        harness.view().visible().contains(&line),
+        "{line} {:?}",
+        harness.view().visible()
+    );
+}
+
+#[test]
+fn a_resize_during_the_wait_for_the_end_keeps_the_wait_and_goes_to_the_end() {
+    let source = sections(SECTIONS, "");
+    let mut harness = reading_harness(&source);
+    harness.keys(b"G");
+    assert_eq!(harness.view().need(), Some(&Need::End), "G waits");
+    harness.resize(40, 24);
+    harness.keys(b"\x1b").waited_out();
+    assert!(harness.laid().is_whole(), "the layout reached the end");
+    assert!(harness.view().at_end(), "the view is at the end");
+}
+
+#[test]
+fn a_resize_during_the_wait_for_a_line_keeps_the_anchor_and_not_the_old_line() {
+    let source = sections(SECTIONS, "");
+    let mut harness = reading_harness(&source);
+    let mut wanted = None;
+    for _ in 0..500 {
+        if let Some(Need::Line(line)) = harness.view().need() {
+            wanted = Some(*line);
+            break;
+        }
+        harness.keys(b" ");
+    }
+    let wanted = wanted.expect("a page down past the laid lines waits for a line");
+    harness.resize(40, 24);
+    harness.keys(b"\x1b").waited_out();
+    assert_eq!(harness.view().need(), None, "the line of the old layout");
+    // The anchor puts the top where the reader was, in the new width; the
+    // old line number names another place there.
+    assert_ne!(harness.view().top(), wanted, "the old line, not the anchor");
+}
+
+#[test]
+fn a_reload_during_the_wait_for_a_jump_keeps_the_jump_when_its_place_is_still_there() {
+    let source = sections(SECTIONS, "");
+    let mut harness = Harness::new(&source, WINDOW)
+        .caps(Capabilities::kitty_with_cells(WINDOW.0))
+        .reading(reading())
+        .reloadable();
+    harness.seen();
+    harness.keys(b"/").keys(b"m900z").keys(b"\r");
+    assert!(
+        matches!(harness.view().need(), Some(Need::Reveal(..))),
+        "{:?}",
+        harness.view().need()
+    );
+    // A paragraph before the place moves it one block on.
+    harness.edit(&format!("A new first paragraph.\n\n{source}"));
+    harness.keys(b"r").waited_out();
+    let place = Pos::block(0, &[2 * 900 + 2]);
+    let line = line_of(&mut harness, &place);
+    assert!(
+        harness.view().visible().contains(&line),
+        "{line} {:?}",
+        harness.view().visible()
+    );
+}
+
+#[test]
+fn a_reload_during_the_wait_for_a_jump_drops_it_when_the_place_is_gone() {
+    let source = sections(SECTIONS, "");
+    let mut harness = Harness::new(&source, WINDOW)
+        .caps(Capabilities::kitty_with_cells(WINDOW.0))
+        .reading(reading())
+        .reloadable();
+    harness.seen();
+    harness.keys(b"/").keys(b"m900z").keys(b"\r");
+    harness.edit(&sections(100, ""));
+    harness.keys(b"r").waited_out();
+    assert_eq!(harness.view().need(), None, "no place to wait for");
+}
+
+#[test]
 fn m_at_a_place_past_the_frontier_lays_out_the_new_layout_down_to_it_and_back() {
     let source = sections(SECTIONS, "");
     let mut harness = Harness::new(&source, WINDOW)
-        .caps(kitty())
+        .caps(Capabilities::kitty_with_cells(WINDOW.0))
         .reading_on_m(reading());
     harness.seen();
     assert!(harness.laid().is_whole(), "the text layout is whole");
@@ -281,7 +361,7 @@ fn m_at_a_place_past_the_frontier_lays_out_the_new_layout_down_to_it_and_back() 
 fn a_reload_at_a_place_past_the_frontier_keeps_the_place() {
     let source = sections(SECTIONS, "");
     let mut harness = Harness::new(&source, WINDOW)
-        .caps(kitty())
+        .caps(Capabilities::kitty_with_cells(WINDOW.0))
         .reading(reading())
         .reloadable();
     harness.seen();
@@ -322,7 +402,7 @@ fn banded_harness() -> Harness {
         ..reading()
     };
     let mut harness = Harness::new(&banded(900), WINDOW)
-        .caps(kitty())
+        .caps(Capabilities::kitty_with_cells(WINDOW.0))
         .reading(wide);
     harness.seen();
     harness

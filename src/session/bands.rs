@@ -56,7 +56,10 @@ pub(crate) struct Bands {
     held: Option<Held<Scrolled>>,
     /// A range that was brought into view while the lines that show it were
     /// not laid out, or were of a page that was let go: the band it is in is
-    /// scrolled to it when they are.
+    /// scrolled to it when they are. The view's `Need::Reveal` holds the same
+    /// range and is not this: the view's is settled once the lines that
+    /// stand in for a page are past it, and this one only when the page
+    /// itself is laid out, so each is cleared at its own time.
     waiting: Option<Range<Pos>>,
 }
 
