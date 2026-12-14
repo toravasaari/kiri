@@ -259,6 +259,9 @@ pub fn is_markdown(path: &Path) -> bool {
 /// text.
 pub fn detect(path: &Path, head: &[u8]) -> Input {
     let extension = path.extension().and_then(OsStr::to_str);
+    // The first row with the extension is the only one: the rows' extensions
+    // are disjoint, which `each_name_and_extension_leads_to_one_format`
+    // checks, so their order does not matter.
     if let Some(row) = extension.and_then(|e| rows().find(|row| row.has_extension(e))) {
         row.input
     } else if !looks_like_text(head) && image::guess_format(head).is_ok() {
