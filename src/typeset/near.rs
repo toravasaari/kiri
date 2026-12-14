@@ -32,6 +32,7 @@ use crate::typeset::reading::engine;
 use crate::typeset::reading::pen::Pixels;
 use crate::typeset::style::Line;
 use crate::typeset::walk::Walk;
+use std::ops::Range;
 use std::rc::Rc;
 
 /// A part of a layout that measures: its lines are laid out, or only
@@ -399,6 +400,13 @@ impl Parts<'_, '_> {
 /// out while any of its rows is this near, so the page that holds the view
 /// stays, and the pages on each side while they are close.
 const KEPT_NEAR: usize = 2048;
+
+/// Whether a part of `lines` stays laid out for a view near the lines
+/// `near`: when any of its rows is within [`KEPT_NEAR`] of them.
+pub(super) fn keeps(lines: &Range<usize>, near: &Range<usize>) -> bool {
+    let far = near.start.saturating_sub(KEPT_NEAR)..near.end.saturating_add(KEPT_NEAR);
+    lines.start < far.end && far.start < lines.end
+}
 
 /// How many lines past the lines that are wanted the stretches are laid
 /// out in the background, so that a reader who reads on meets them laid

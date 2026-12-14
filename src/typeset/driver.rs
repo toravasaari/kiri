@@ -121,6 +121,16 @@ impl Laid {
         laid
     }
 
+    /// Has the pages of reading mode that are near the lines `near`, where
+    /// the view is, kept laid out as the layout goes on, and not let go as
+    /// the next page is made, for the steps that follow: a view that is
+    /// near the end of a page needs it and the page after.
+    pub fn keeps_near(&mut self, near: std::ops::Range<usize>) {
+        if let Some((_, _, progress)) = self.stepping() {
+            progress.keeps_near(near);
+        }
+    }
+
     /// Lays out the stretches that are only measured and hold a line of
     /// `near`, with `content` and `inputs` of what the layout was begun
     /// with, and lets go of the lines of those far from it. No line moves.
@@ -212,6 +222,17 @@ pub fn laid_measured(content: Content, first: usize, inputs: &Inputs) -> Laid {
     laid
 }
 
+/// [`laid_measured`] for a layout that goes on while it is shown: reading
+/// mode's is only begun, to be laid out a page at a time as the view and the
+/// idle time ask, and the cell layout's, which measures what is far from the
+/// view, is laid out whole.
+pub fn begun_measured(content: Content, first: usize, inputs: &Inputs) -> Laid {
+    match Engine::of(inputs) {
+        Engine::Pixels(_) => Laid::begin_measured(content, first, inputs),
+        Engine::Cells => laid_measured(content, first, inputs),
+    }
+}
+
 /// What a piece is: a block, or a part of one that the engines treat as a
 /// block of its own.
 #[derive(Clone, Copy)]
@@ -283,6 +304,11 @@ pub(crate) struct Saved {
     /// Whether a page of the run held was laid out, and the next page joins
     /// it.
     pub joined: bool,
+    /// How many blocks reading mode hands the layout of the next page at
+    /// first: about twice as many as the page before it took, so that a
+    /// page laid one step after another is laid in one call as one laid in
+    /// a single step is. None, as 0, is the first window.
+    pub window: usize,
 }
 
 /// An engine's pen: what lays the pieces out in cells or in pixels, and

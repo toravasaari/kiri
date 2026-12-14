@@ -401,6 +401,7 @@ impl<'d> Pen<'d> for Pixels<'_, 'd> {
             held: first.map(|first| (first, self.held.len() + self.unseen)),
             margin: self.margin,
             joined: self.joined,
+            window: self.window,
         }
     }
 
@@ -413,6 +414,7 @@ impl<'d> Pen<'d> for Pixels<'_, 'd> {
             None => (None, 0),
         };
         (self.margin, self.joined) = (saved.margin, saved.joined);
+        self.window = saved.window.max(WINDOW);
     }
 }
 

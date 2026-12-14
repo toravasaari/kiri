@@ -300,6 +300,47 @@ fn a_reading_layout_that_measures_lets_go_of_its_pages_but_the_newest() {
 }
 
 #[test]
+fn a_reading_layout_gone_on_with_a_near_range_keeps_the_page_that_holds_it_laid() {
+    let document = longer();
+    let inputs = inputs(true);
+    let content = Content::Document(&document);
+    let whole = driver::laid(content, &inputs);
+    let pages = engine::pages(whole.lines());
+    // A view in the last rows of the first page: its near lines reach into
+    // the second.
+    let first = pages[0].lines.clone();
+    let near = first.end - 100..first.end + 200;
+    let gone_to_the_second = |near: Option<std::ops::Range<usize>>| {
+        let mut laid = Laid::begin_measured(content, 0, &inputs);
+        if let Some(near) = near {
+            laid.keeps_near(near);
+        }
+        laid.extend(content, &inputs, first.end + 1);
+        assert!(!laid.is_whole(), "more pages are to come");
+        laid
+    };
+    let without = gone_to_the_second(None);
+    assert!(
+        without.lines()[first.clone()].iter().all(stands_in),
+        "the first page is let go when the second is made"
+    );
+    let with = gone_to_the_second(Some(near));
+    assert!(
+        !with.lines()[first.clone()].iter().any(stands_in),
+        "the first page stays laid out: the view is near its end"
+    );
+    // The pages far from the view are let go as they are made.
+    let mut laid = Laid::begin_measured(content, 0, &inputs);
+    laid.keeps_near(0..100);
+    laid.extend(content, &inputs, pages[2].lines.end);
+    let second = pages[1].lines.clone();
+    assert!(
+        laid.lines()[second].iter().all(stands_in),
+        "far from 0..100"
+    );
+}
+
+#[test]
 fn a_reading_layout_that_measures_is_as_tall_as_the_whole_one() {
     // What the paging decision and the pager's first layout read of it.
     let document = longer();

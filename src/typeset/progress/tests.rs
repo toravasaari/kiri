@@ -51,7 +51,7 @@ fn cuts(measure: bool) -> (usize, usize) {
         &walk,
         &mut run,
         &mut lines,
-        (usize::MAX, measure, false),
+        (usize::MAX, measure, false, None),
     );
     assert!(finished);
     assert_eq!(lines.len(), 3, "two paragraphs and the blank line between");
