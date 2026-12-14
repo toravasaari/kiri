@@ -22,7 +22,7 @@ fn plain_read(dir: &Scratch, path: &std::path::Path) -> std::process::Output {
 }
 
 #[test]
-fn reading_mode_is_told_for_a_document_or_a_table_alone_only() {
+fn the_reading_message_in_plain_mode_is_told_for_a_document_or_a_table_alone() {
     let dir = Scratch::new("flags-reading-told");
     let files = [
         ("a.md", "# Title\n"),
@@ -141,5 +141,38 @@ fn the_images_flag_loads_a_documents_pictures_and_leaves_text_as_it_is() {
         text(&out.stdout).contains(line.trim_end()),
         "{}",
         text(&out.stdout)
+    );
+}
+
+#[test]
+fn plain_reading_mode_is_on_for_a_document_or_a_table_alone_and_named_by_a_flag() {
+    let dir = Scratch::new("flags-plain-reading");
+    let document = dir.join("a.md");
+    write(&document, "# Title\n");
+    let table = dir.join("t.csv");
+    write(&table, "a,b\n1,2\n");
+    // Kitty mode, with the environment not naming reading mode: a document
+    // alone is read and sends its picture, a table alone is not read.
+    let run = |path: &std::path::Path, extra: &[&str]| {
+        command(&dir)
+            .env_remove("KIRI_READING")
+            .args(["--mode", "kitty"])
+            .args(extra)
+            .arg(path)
+            .output()
+            .unwrap()
+    };
+    let out = run(&document, &[]);
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    assert!(!sent(&text(&out.stdout)).is_empty(), "a document alone");
+    let out = run(&table, &[]);
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    assert!(sent(&text(&out.stdout)).is_empty(), "a table alone");
+    // Named by a flag, the table is read and sends its picture.
+    let out = run(&table, &["--reading"]);
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    assert!(
+        !sent(&text(&out.stdout)).is_empty(),
+        "a table named by --reading"
     );
 }
