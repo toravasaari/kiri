@@ -11,6 +11,7 @@ use crate::typeset::caps::Capabilities;
 use crate::typeset::color::{Color, Underline};
 use crate::typeset::images::ImageKey;
 use crate::typeset::images::size::{Fit, Placement};
+use crate::typeset::locate::page::PageRecord;
 use crate::typeset::reading::engine::Parts;
 use crate::typeset::size::TextSize;
 use crate::typeset::theme::Theme;
@@ -540,6 +541,9 @@ pub enum Measured {
         /// stretch, and the line after the last.
         lines: Vec<u32>,
     },
+    /// The rows of a page of reading mode that is let go: what the map and
+    /// the layout keep of it while its lines only stand in its place.
+    Page(Rc<PageRecord>),
 }
 
 impl Measured {
@@ -548,6 +552,7 @@ impl Measured {
         match self {
             Measured::Code { starts, .. } => starts.len(),
             Measured::Rows { lines, .. } => lines.last().map_or(0, |&last| last as usize),
+            Measured::Page(record) => record.rows(),
         }
     }
 
@@ -563,6 +568,9 @@ impl Measured {
                 let (first, after) = (*texts.first()?, *texts.last()?);
                 (first < after).then_some(((first, 0), (after, 0)))
             }
+            // A page shows many blocks; the map has what it shows from the
+            // page's record.
+            Measured::Page(_) => None,
         }
     }
 
@@ -595,6 +603,8 @@ impl Measured {
                 let line = |row: usize| lines.get(row).map_or(0, |&line| line as usize);
                 line(first)..line(last + 1)
             }
+            // It has no bounds, and the map asks its record instead.
+            Measured::Page(record) => 0..record.rows(),
         }
     }
 }

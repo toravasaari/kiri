@@ -14,7 +14,7 @@ use crate::typeset::style::Line;
 
 /// The block a laid-out line comes from: a number in the [`Blocks`] table
 /// of the layout it belongs to. It means nothing in another layout.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct BlockId(u32);
 
 /// What is known of one block. Blocks are ordered as they come in the

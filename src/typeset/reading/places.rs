@@ -319,6 +319,31 @@ impl Parts {
         })
     }
 
+    /// The lines of the text `item`, in order: each the bytes of the text it
+    /// shows and the rows of the page it is on, counted from the top of the
+    /// page, which are every row it touches, as [`Parts::rows_of`] has them.
+    /// None for an item that is no text.
+    pub fn text_lines(&self, item: ItemRef) -> Vec<(Range<usize>, Range<usize>)> {
+        let (laid, top) = match item.band {
+            None => (self.page.items.get(item.index), 0.0),
+            Some(band) => match self.page.bands.get(band) {
+                Some(band) => (band.items.get(item.index), band.top),
+                None => (None, 0.0),
+            },
+        };
+        let Some(Shape::Text { paragraph, y, .. }) = laid.map(|laid| &laid.shape) else {
+            return Vec::new();
+        };
+        let all = 0..paragraph.text().len();
+        (paragraph.lines_in(&all).into_iter())
+            .filter_map(|(line, bytes)| {
+                let laid = paragraph.line(line)?;
+                let pixels = top + y + laid.top;
+                Some((bytes, self.rows_between(pixels, pixels + laid.height)))
+            })
+            .collect()
+    }
+
     /// Where the text of `item` that `bytes` are goes on each row of the
     /// page: for each row that a line of it touches, in the order of the
     /// rows, the first byte of `bytes` that the first of those lines shows.

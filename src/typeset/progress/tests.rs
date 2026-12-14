@@ -46,7 +46,13 @@ fn cuts(measure: bool) -> (usize, usize) {
         measured: measured.clone(),
     };
     let mut lines = Vec::new();
-    let finished = step(pen, &walk, &mut run, &mut lines, (usize::MAX, measure));
+    let finished = step(
+        pen,
+        &walk,
+        &mut run,
+        &mut lines,
+        (usize::MAX, measure, false),
+    );
     assert!(finished);
     assert_eq!(lines.len(), 3, "two paragraphs and the blank line between");
     (cut.get(), measured.get())

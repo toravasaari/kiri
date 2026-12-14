@@ -23,7 +23,9 @@
 //!
 //! The pieces are the driver's (`driver.rs`), who also owns the pens' trait;
 //! the stretches that a layout only measures, and lays out near the view, are
-//! `near.rs`'s.
+//! `near.rs`'s. So are the pages of reading mode in a layout that lets them
+//! go: the steps note each page the pen lays out as a part, keep the newest
+//! laid out, and let go of the one before it once its lines are settled.
 
 use crate::typeset::block::Blocks;
 use crate::typeset::driver::{
@@ -31,7 +33,7 @@ use crate::typeset::driver::{
 };
 use crate::typeset::inputs::Inputs;
 use crate::typeset::layout::{Derived, with_cells};
-use crate::typeset::near::{Highlight, Part};
+use crate::typeset::near::{Highlight, Kind, Part, let_page_go};
 use crate::typeset::position::Pos;
 use crate::typeset::reading::pen::Pixels;
 use crate::typeset::style::{Line, Loading};
@@ -92,6 +94,11 @@ pub(super) struct Run {
     /// The stretches after the first of the code blocks laid out in
     /// stretches, in the order of the lines, when the layout measures.
     pub(super) parts: Vec<Part>,
+    /// The pages made before the newest, by their number among `parts`,
+    /// which are let go when their lines are settled.
+    pub(super) behind: Vec<usize>,
+    /// The rows of the pages let go since [`advance`] last gave them.
+    pub(super) gone: Vec<std::ops::Range<usize>>,
     /// Whether the highlighting of the pen is where the whole code before
     /// it puts it: not after a stretch that was only measured.
     pub(super) truth: bool,
@@ -140,6 +147,9 @@ pub(crate) struct Progress {
     /// Whether the stretches between the first and the last of a code
     /// block are only measured, until [`Laid::show`] lays them out.
     pub(super) measure: bool,
+    /// Whether, when it measures, the pages of reading mode it lays out are
+    /// let go but the newest, until [`Laid::show`] lays them out again.
+    pub(super) pages: bool,
     pub(super) run: Run,
 }
 
@@ -154,12 +164,15 @@ impl Progress {
             at,
             size,
             measure: false,
+            pages: false,
             run: Run {
                 now: Checkpoint::of_file(0, 0),
                 saved: Vec::new(),
                 frontier: None,
                 done: false,
                 parts: Vec::new(),
+                behind: Vec::new(),
+                gone: Vec::new(),
                 truth: true,
                 colours: Colours::default(),
             },
@@ -170,6 +183,12 @@ impl Progress {
     /// only measured, from the next step on.
     pub(super) fn measures(&mut self) {
         self.measure = true;
+    }
+
+    /// Lets go of the pages of reading mode it lays out but the newest, when
+    /// it measures, from the next step on.
+    pub(super) fn lets_pages_go(&mut self) {
+        self.pages = true;
     }
 
     /// The number of the first file.
@@ -224,7 +243,7 @@ impl Progress {
         // it goes on from what is known of the stretch that starts there.
         let known = (run.parts.get(kept))
             .filter(|part| part.from.lines == now.lines)
-            .and_then(|part| part.highlight.as_ref())
+            .and_then(Part::highlight)
             .map(|highlight| highlight.truth.clone());
         match known {
             Some(Some(truth)) => (now.pen, run.truth) = (truth, true),
@@ -232,6 +251,7 @@ impl Progress {
             None => run.truth = true,
         }
         run.parts.truncate(kept);
+        run.behind.retain(|&behind| behind < kept);
         run.colours.next = run.colours.next.min(kept);
         if let Some(tail) = &now.tail
             && let Some(last) = lines.last_mut()
@@ -250,7 +270,8 @@ const KEPT_EVERY: usize = 512;
 
 /// Lays out `content`, which is what `progress` was begun with, from where
 /// the layout stopped, until `lines` has `until` lines or it is whole, with
-/// `inputs` and the blocks in `blocks`.
+/// `inputs` and the blocks in `blocks`. The rows of the pages it let go, in
+/// order: those that were laid out before it began are among them.
 pub(super) fn advance(
     progress: &mut Progress,
     content: Content,
@@ -258,7 +279,7 @@ pub(super) fn advance(
     blocks: &mut Blocks,
     lines: &mut Vec<Line>,
     until: usize,
-) {
+) -> Vec<std::ops::Range<usize>> {
     let shown = units(content, progress.first, progress.at);
     while !progress.run.done && lines.len() < until {
         let Some(unit) = shown.get(progress.run.now.file) else {
@@ -280,7 +301,7 @@ pub(super) fn advance(
         let walk = Walk::new(unit.header, &unit.document.blocks, progress.size);
         let numbers = (unit.number, unit.keys);
         let run = &mut progress.run;
-        let to = (until, progress.measure);
+        let to = (until, progress.measure, progress.pages);
         let finished =
             with_cells(
                 inputs,
@@ -308,6 +329,7 @@ pub(super) fn advance(
     } else if !run.done {
         run.frontier = frontier(&shown, &run.now);
     }
+    std::mem::take(&mut run.gone)
 }
 
 /// Where what is not laid out starts in the document, for the checkpoint
@@ -356,40 +378,54 @@ fn kept<'d>(
 ) {
     let far = (run.saved.last()).is_none_or(|last| lines.len() >= last.lines + KEPT_EVERY);
     if far || stretch {
-        let tail = lines.get(settled).and_then(|line| line.loading.clone());
-        let checkpoint = Checkpoint {
-            file,
-            started: true,
-            place: at.clone(),
-            lines: lines.len(),
-            before: stack.before,
-            settled,
-            tail,
-            pen: pen.save(),
-        };
-        keep(run, checkpoint);
+        keep(run, checkpoint(pen, (file, at), (lines, stack, settled)));
+    }
+}
+
+/// The checkpoint of `pen` at `at` in the file `file`, after `lines`, with
+/// `stack` empty and `settled` lines settled.
+fn checkpoint<'d>(
+    pen: &impl Pen<'d>,
+    (file, at): (usize, &Place),
+    (lines, stack, settled): (&[Line], &Stack, usize),
+) -> Checkpoint {
+    Checkpoint {
+        file,
+        started: true,
+        place: at.clone(),
+        lines: lines.len(),
+        before: stack.before,
+        settled,
+        tail: lines.get(settled).and_then(|line| line.loading.clone()),
+        pen: pen.save(),
     }
 }
 
 /// Lays out the file `walk` is of with `pen`, from the checkpoint `run` is
 /// at, until `lines` has `until` lines. Whether the file is whole. `run` is
-/// at where it stopped.
+/// at where it stopped. When it `measure`s and lets `pages` go, each page
+/// the pen lays out is a part, and the pages before the newest are let go
+/// once their lines are settled.
 fn step<'d>(
     mut pen: impl Pen<'d>,
     walk: &Walk<'d>,
     run: &mut Run,
     lines: &mut Vec<Line>,
-    (until, measure): (usize, bool),
+    (until, measure, pages): (usize, bool, bool),
 ) -> bool {
     let from = run.now.clone();
     pen.restore(&from.pen, walk);
     let mut stack = Stack::after(lines.len(), from.before);
     let (mut at, mut settled) = (from.place, from.settled);
     let mut finished = false;
+    let pages = measure && pages;
     loop {
         lines.append(&mut stack.lines);
         stack.base = lines.len();
         settle(lines, &mut settled, false);
+        if pages {
+            let_behind_go(run, lines, settled);
+        }
         // A step does not stop with the band of its last line waiting for
         // the line below it: the lines it leaves are those of the whole
         // layout. It lays out one more piece instead.
@@ -405,15 +441,10 @@ fn step<'d>(
         // A run that reading mode holds is laid out a page at a time, with a
         // checkpoint before each page.
         let one_more = want.min(lines.len() + 1);
+        let place = (from.file, &at);
         let Some((piece, next)) = walk.next(&at, |block| pen.cuts(block)) else {
-            kept(
-                run,
-                &pen,
-                (from.file, &at),
-                (lines, &stack, settled),
-                pen.pending(),
-            );
-            if cut(&mut pen, &mut stack, one_more, measure) {
+            let at = (&lines[..], settled, one_more);
+            if cut_kept(&mut pen, run, (place, at), &mut stack, (measure, pages)) {
                 finished = true;
                 break;
             }
@@ -421,14 +452,10 @@ fn step<'d>(
         };
         if !pen.holds(&piece) {
             // What the cut lays out is stacked before the piece is.
-            kept(
-                run,
-                &pen,
-                (from.file, &at),
-                (lines, &stack, settled),
-                pen.pending(),
-            );
-            if !cut(&mut pen, &mut stack, one_more, measure) || !stack.lines.is_empty() {
+            let at = (&lines[..], settled, one_more);
+            if !cut_kept(&mut pen, run, (place, at), &mut stack, (measure, pages))
+                || !stack.lines.is_empty()
+            {
                 continue;
             }
         }
@@ -466,6 +493,9 @@ fn step<'d>(
     }
     lines.append(&mut stack.lines);
     settle(lines, &mut settled, finished);
+    if pages {
+        let_behind_go(run, lines, settled);
+    }
     let tail = lines.get(settled).and_then(|line| line.loading.clone());
     run.now = Checkpoint {
         file: from.file,
@@ -480,6 +510,26 @@ fn step<'d>(
     finished
 }
 
+/// Keeps the checkpoint before a cut, at the place `place` after `lines` of
+/// which `settled` are settled, as [`kept`] does when the pen holds pieces,
+/// and cuts `pen`'s flow into `stack` until it has `until` lines, as [`cut`]
+/// does: the pages it lays out are noted in `run` when the layout lets
+/// `pages` go. Whether the pen holds nothing now.
+fn cut_kept<'d>(
+    pen: &mut impl Pen<'d>,
+    run: &mut Run,
+    (place, (lines, settled, until)): ((usize, &Place), (&[Line], usize, usize)),
+    stack: &mut Stack,
+    (measure, pages): (bool, bool),
+) -> bool {
+    let pending = pen.pending();
+    kept(run, pen, place, (lines, stack, settled), pending);
+    let start = checkpoint(pen, place, (lines, stack, settled));
+    let done = cut(pen, stack, until, measure);
+    note_pages(run, stack, &start, pages);
+    done
+}
+
 /// Cuts `pen`'s flow, as [`Pen::cut`] says, or as [`Pen::cut_measured`] says
 /// in a layout that `measure`s.
 fn cut<'d>(pen: &mut impl Pen<'d>, stack: &mut Stack, until: usize, measure: bool) -> bool {
@@ -487,6 +537,52 @@ fn cut<'d>(pen: &mut impl Pen<'d>, stack: &mut Stack, until: usize, measure: boo
         true => pen.cut_measured(stack, until),
         false => pen.cut(stack, until),
     }
+}
+
+/// Notes the pages that `stack` says the pen laid out, from the layout at
+/// `start`, as parts of `run`, when the layout lets `pages` go: the newest
+/// stays laid out, and the one that was newest before it is let go when its
+/// lines are settled. The stack is told of no page any more.
+fn note_pages(run: &mut Run, stack: &mut Stack, start: &Checkpoint, pages: bool) {
+    let laid = std::mem::take(&mut stack.pages);
+    if !pages {
+        return;
+    }
+    debug_assert!(laid.len() <= 1, "a cut of the steps lays one page");
+    for page in laid {
+        let newest = (run.parts.iter())
+            .rposition(|part| part.last && matches!(part.kind, Kind::Page { .. }));
+        if let Some(newest) = newest {
+            run.parts[newest].last = false;
+            run.behind.push(newest);
+        }
+        run.parts.push(Part {
+            lines: start.lines..page.end,
+            from: start.clone(),
+            last: true,
+            laid: true,
+            kind: Kind::Page {
+                rows: page.len(),
+                record: None,
+            },
+        });
+    }
+}
+
+/// Lets go of the pages of `run` behind the newest whose lines are among the
+/// first `settled` of `lines`, which are settled: the band of a page's last
+/// line may wait for the line below it.
+fn let_behind_go(run: &mut Run, lines: &mut [Line], settled: usize) {
+    let mut waiting = Vec::new();
+    for index in std::mem::take(&mut run.behind) {
+        let part = &mut run.parts[index];
+        if part.lines.end > settled {
+            waiting.push(index);
+        } else if let Some(rows) = let_page_go(part, lines) {
+            run.gone.push(rows);
+        }
+    }
+    run.behind = waiting;
 }
 
 /// Stacks `piece`, a stretch of a code block after its first, in a layout
@@ -523,7 +619,7 @@ fn part<'d>(
         from: start,
         last,
         laid: last,
-        highlight: Some(Highlight { basis, truth }),
+        kind: Kind::Stretch(Box::new(Highlight { basis, truth })),
     });
 }
 

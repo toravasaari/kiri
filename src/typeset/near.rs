@@ -1,5 +1,5 @@
 //! What a layout in steps lays out near the view and lets go of far from it:
-//! the stretches of a large block that are only measured until they are wanted.
+//! the stretches of a large block and the pages of reading mode.
 //!
 //! A layout that measures gives the stretches of a large code block after its
 //! first only lines of the right height, which stand in the place of the
@@ -11,9 +11,14 @@
 //!
 //! A stretch is a `Part`, with the checkpoint at its start, which `Parts`
 //! lays it out again from, by the piece of the walk that is the stretch. A
-//! part with no highlighting is not a piece of the walk, as a page of reading
-//! mode is not: it is laid out again by the pen's `cut` from the pen's state
-//! at its start, and let go by `cut_measured`.
+//! page of reading mode is a part too, of another kind: it is no piece of the
+//! walk, and is laid out again by the pen's `cut` from the pen's state at its
+//! start. A page that is let go gives its rows up for lines that stand in
+//! their place, with a record of what they showed (`locate/page.rs`), which
+//! also keeps how far its bands were scrolled, to show them so again.
+//!
+//! The last stretch of a block is always laid out, and so is the newest page
+//! a layout made, whose last line's band may still wait for the line below.
 
 use crate::typeset::block::Blocks;
 use crate::typeset::driver::{
@@ -21,30 +26,46 @@ use crate::typeset::driver::{
 };
 use crate::typeset::inputs::Inputs;
 use crate::typeset::layout::with_cells;
+use crate::typeset::locate::page::PageRecord;
 use crate::typeset::progress::{Checkpoint, Progress};
+use crate::typeset::reading::engine;
 use crate::typeset::reading::pen::Pixels;
 use crate::typeset::style::Line;
 use crate::typeset::walk::Walk;
+use std::rc::Rc;
 
 /// A part of a layout that measures: its lines are laid out, or only
 /// measured, as many. What any pen's part has is its lines and whether they
 /// are laid out; a stretch of a code block after its first also has the
-/// highlighting.
+/// highlighting, and a page of reading mode the record of it while it is let
+/// go.
 #[derive(Debug)]
 pub(super) struct Part {
-    /// Its lines in the layout.
+    /// Its lines in the layout: for a page, the blank line before it too,
+    /// when the stack set it off with one.
     pub(super) lines: std::ops::Range<usize>,
     /// The layout at its start, with the pen as it was then.
     pub(super) from: Checkpoint,
-    /// Whether it is the last of its block, which is always laid out.
+    /// Whether it is the last of its block, or the newest page made, which
+    /// is always laid out.
     pub(super) last: bool,
     /// Whether its lines are laid out.
     pub(super) laid: bool,
-    /// How a stretch of a code block is highlighted, and what it needs of
-    /// what is before it. A part with none is not a piece of the walk: it
-    /// is laid out again by the pen's `cut` from the pen's state at its start,
-    /// as a page of reading mode is.
-    pub(super) highlight: Option<Highlight>,
+    pub(super) kind: Kind,
+}
+
+/// What a part is, and what it needs besides its lines.
+#[derive(Debug)]
+pub(super) enum Kind {
+    /// A stretch of a code block after its first, a piece of the walk, with
+    /// how it is highlighted and what it needs of what is before it.
+    Stretch(Box<Highlight>),
+    /// A page of reading mode, its last `rows` lines, which the pen's `cut`
+    /// lays out again; while it is let go, the record of it.
+    Page {
+        rows: usize,
+        record: Option<Rc<PageRecord>>,
+    },
 }
 
 /// The highlighting of a stretch of a code block after its first.
@@ -62,14 +83,44 @@ impl Part {
     /// The pen at its start with the highlighting where the code before it
     /// puts it, when it has highlighting and that is known.
     pub(super) fn truth(&self) -> Option<&Saved> {
-        self.highlight.as_ref()?.truth.as_ref()
+        self.highlight()?.truth.as_ref()
+    }
+
+    /// How a stretch of a code block is highlighted; `None` for a page.
+    pub(super) fn highlight(&self) -> Option<&Highlight> {
+        match &self.kind {
+            Kind::Stretch(highlight) => Some(highlight.as_ref()),
+            Kind::Page { .. } => None,
+        }
     }
 
     /// Whether it is only measured, or laid out with less colour than `best`.
     fn wants(&self, best: Basis) -> bool {
-        let basis = self.highlight.as_ref().map(|highlight| highlight.basis);
+        let basis = self.highlight().map(|highlight| highlight.basis);
         !self.laid || basis.is_some_and(|basis| basis < best)
     }
+}
+
+/// Lets go of the page that `part` is, among `lines`: its rows give way to
+/// lines that stand in their place, with the record of what they showed and
+/// how its bands are scrolled. The bands of images loading that the rows
+/// carry stay on them, settled as they were. The rows, when it was a page
+/// laid out; nothing changes for one that is not.
+pub(super) fn let_page_go(part: &mut Part, lines: &mut [Line]) -> Option<std::ops::Range<usize>> {
+    let Kind::Page { rows, record } = &mut part.kind else {
+        return None;
+    };
+    let page = part.lines.end - *rows..part.lines.end;
+    let made = Rc::new(PageRecord::of(&lines[page.clone()])?);
+    let stand_ins = PageRecord::stand_ins(Rc::clone(&made), &lines[page.clone()]);
+    for (line, stand_in) in lines[page.clone()].iter_mut().zip(stand_ins) {
+        let loading = line.loading.take();
+        *line = stand_in;
+        line.loading = loading;
+    }
+    *record = Some(made);
+    part.laid = false;
+    Some(page)
 }
 
 /// What lays the stretches of a layout that measures out and lets them go:
@@ -138,9 +189,9 @@ impl Parts<'_, '_> {
     /// lines are not as many as were measured is laid out without colours,
     /// which is how it was measured.
     fn lay(&mut self, index: usize, basis: Basis) {
-        match self.progress.run.parts[index].highlight {
-            Some(_) => self.lay_as(index, basis, basis),
-            None => self.relay(index, false),
+        match self.progress.run.parts[index].kind {
+            Kind::Stretch(_) => self.lay_as(index, basis, basis),
+            Kind::Page { .. } => self.relay(index),
         }
     }
 
@@ -177,7 +228,7 @@ impl Parts<'_, '_> {
             && !last
             && let Some(next) = parts.get_mut(index + 1)
             && next.from.lines == end
-            && let Some(highlight) = &mut next.highlight
+            && let Kind::Stretch(highlight) = &mut next.kind
             && highlight.truth.is_none()
         {
             highlight.truth = Some(after);
@@ -200,28 +251,39 @@ impl Parts<'_, '_> {
         }
     }
 
-    /// Lays the part numbered `index`, which no piece of the walk stands for,
-    /// out again in the place of its lines, as many, or has them only measured
-    /// again when `measured`: the pen is put where the part's checkpoint has
-    /// it, and cut, by `cut` or by `cut_measured`, as far as the part's end.
-    fn relay(&mut self, index: usize, measured: bool) {
+    /// Lays the page numbered `index`, which no piece of the walk stands for,
+    /// out again in the place of its lines, as many: the pen is put where the
+    /// part's checkpoint has it, and cut as far as the part's end. Its bands
+    /// are scrolled and selected as they were when it was let go. A page
+    /// that cannot be laid out is noted as laid all the same, as a stretch
+    /// is, so that it is not asked for again.
+    fn relay(&mut self, index: usize) {
         let part = &self.progress.run.parts[index];
         let (range, start) = (part.lines.clone(), part.from.lines);
         let (before, from) = (part.from.before, part.from.pen.clone());
         let made = self.with_pen(index, &from, |pen, _| {
             let mut stack = Stack::after(start, before);
-            match measured {
-                true => pen.cut_measured(&mut stack, range.end),
-                false => pen.cut(&mut stack, range.end),
-            };
+            pen.cut(&mut stack, range.end);
             Some(stack.lines)
         });
-        let Some(made) = made else {
+        let part = &mut self.progress.run.parts[index];
+        part.laid = true;
+        let Some(mut made) = made else {
             return;
         };
         debug_assert_eq!(made.len(), range.len(), "a part is made the same");
+        if let Kind::Page { record, .. } = &mut part.kind
+            && let Some(record) = record.take()
+        {
+            let first = made.len().saturating_sub(record.rows());
+            for band in record.bands() {
+                let rows = first + band.rows.start..(first + band.rows.end).min(made.len());
+                if (band.offset, band.selected) != (0, false) {
+                    engine::set_band(&mut made[rows], band.offset, band.selected);
+                }
+            }
+        }
         self.replace(range, made);
-        self.progress.run.parts[index].laid = !measured;
     }
 
     /// Notes the stretch numbered `index` as laid out, and as highlighted as
@@ -229,15 +291,16 @@ impl Parts<'_, '_> {
     fn note(&mut self, index: usize, noted: Basis) {
         let part = &mut self.progress.run.parts[index];
         part.laid = true;
-        if let Some(highlight) = &mut part.highlight {
+        if let Kind::Stretch(highlight) = &mut part.kind {
             highlight.basis = noted;
         }
     }
 
-    /// Has the lines of the stretch numbered `index` only measured again.
-    fn let_go(&mut self, index: usize) {
-        if self.progress.run.parts[index].highlight.is_none() {
-            return self.relay(index, true);
+    /// Has the lines of the stretch numbered `index` only measured again, or
+    /// lets go of the page it is. Whether its lines changed.
+    fn let_go(&mut self, index: usize) -> bool {
+        if let Kind::Page { .. } = self.progress.run.parts[index].kind {
+            return let_page_go(&mut self.progress.run.parts[index], self.lines).is_some();
         }
         let part = &self.progress.run.parts[index];
         let (range, start, from) = (part.lines.clone(), part.from.lines, part.from.pen.clone());
@@ -248,7 +311,7 @@ impl Parts<'_, '_> {
             stack.lines
         });
         let Some(measured) = measured else {
-            return;
+            return false;
         };
         debug_assert_eq!(
             measured.len(),
@@ -259,6 +322,7 @@ impl Parts<'_, '_> {
             *line = measured;
         }
         self.progress.run.parts[index].laid = false;
+        true
     }
 
     /// How the stretch numbered `index` is best highlighted now: from what
@@ -311,7 +375,7 @@ impl Parts<'_, '_> {
         run.colours.spent += now().duration_since(started);
         run.colours.lines += lines;
         run.colours.equal += equal;
-        if let Some(highlight) = &mut run.parts[index + 1].highlight {
+        if let Kind::Stretch(highlight) = &mut run.parts[index + 1].kind {
             highlight.truth = Some(after);
         }
     }
@@ -331,7 +395,9 @@ impl Parts<'_, '_> {
 }
 
 /// How many lines from the lines that are wanted a stretch that is laid out
-/// stays so, before its lines are only measured again.
+/// stays so, before its lines are only measured again. A page stays laid
+/// out while any of its rows is this near, so the page that holds the view
+/// stays, and the pages on each side while they are close.
 const KEPT_NEAR: usize = 2048;
 
 /// How many lines past the lines that are wanted the stretches are laid
@@ -341,9 +407,10 @@ const AHEAD: usize = 256;
 
 /// Lays out the stretches of `lines` that are only measured and hold a line
 /// of `near`, without colours when they are highlighted, which takes no
-/// time: [`work`] colours them. The stretches far from `near` are only
-/// measured again. No line moves: a stretch has as many lines either way.
-/// The lines that changed, by stretch.
+/// time: [`work`] colours them, and the pages of reading mode let go that
+/// hold one. The stretches far from `near` are only measured again, and the
+/// pages far from it let go. No line moves: a stretch or a page has as many
+/// lines either way. The lines that changed, by stretch or page.
 pub(super) fn show(
     progress: &mut Progress,
     content: Content,
@@ -374,8 +441,7 @@ pub(super) fn show(
             };
             parts.lay(index, basis);
             changed.push(range);
-        } else if part.laid && !part.last && !holds(&far) {
-            parts.let_go(index);
+        } else if part.laid && !part.last && !holds(&far) && parts.let_go(index) {
             changed.push(range);
         }
     }
