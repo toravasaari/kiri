@@ -8,6 +8,7 @@
 
 use std::io::Write;
 use std::path::PathBuf;
+use std::sync::LazyLock;
 use std::time::Duration;
 
 use clap::builder::{PossibleValue, PossibleValuesParser, TypedValueParser};
@@ -82,13 +83,7 @@ pub struct Cli {
     #[arg(long)]
     pub raw: bool,
 
-    /// What the file is, such as markdown, csv or png
-    ///
-    /// The formats are markdown, csv, tsv, mermaid (a diagram shown on its
-    /// own), text (the file as it is, without rendering it), image, or an
-    /// image format such as svg, png or jpg. By default its extension and
-    /// content tell.
-    #[arg(long, value_parser = format)]
+    #[arg(help = "What the file is, such as markdown, csv or png", long_help = format_help(), long, value_parser = format)]
     pub format: Option<Input>,
 
     #[arg(help = help_text("--width"), long_help = long_help_text("--width"), long, value_parser = text::<u16>)]
@@ -263,10 +258,39 @@ pub fn completions(
 /// The `--format` value.
 fn format(value: &str) -> Result<Input, String> {
     kiri::typeset::input::format(value).ok_or_else(|| {
-        "give markdown, csv, tsv, mermaid, text, image, or an image format such as svg, png \
-         or jpg"
-            .to_owned()
+        format!(
+            "give {}, or an image format such as svg, png or jpg",
+            format_names()
+        )
     })
+}
+
+/// The `--format` names that help and errors list, comma-separated.
+fn format_names() -> String {
+    let names: Vec<&str> = kiri::typeset::input::listed()
+        .map(|(name, _)| name)
+        .collect();
+    names.join(", ")
+}
+
+/// The long help of `--format`: its summary, then the names with their
+/// phrases, which come from the table of formats.
+fn format_help() -> &'static str {
+    static HELP: LazyLock<String> = LazyLock::new(|| {
+        let names: Vec<String> = kiri::typeset::input::listed()
+            .map(|(name, phrase)| match phrase {
+                Some(phrase) => format!("{name} ({phrase})"),
+                None => name.to_owned(),
+            })
+            .collect();
+        format!(
+            "What the file is, such as markdown, csv or png\n\n\
+             The formats are {}, or an image format such as svg, png or jpg. \
+             By default its extension and content tell.",
+            names.join(", ")
+        )
+    });
+    &HELP
 }
 
 /// A parser for the values of `T`, by their names.
@@ -452,6 +476,18 @@ mod tests {
     fn format_names_the_input_the_file_is() {
         let cli = parse(&["--format", "mermaid", "-"]).expect("valid arguments");
         assert_eq!(cli.format, Some(Input::Diagram("mermaid")));
+    }
+
+    #[test]
+    fn format_help_lists_the_diagram_formats_from_the_table() {
+        use clap::CommandFactory;
+        let command = Cli::command();
+        let arg = command
+            .get_arguments()
+            .find(|arg| arg.get_id() == "format")
+            .expect("a --format argument");
+        let help = arg.get_long_help().expect("a long help").to_string();
+        assert!(help.contains("math (a diagram shown on its own)"), "{help}");
     }
 
     #[test]

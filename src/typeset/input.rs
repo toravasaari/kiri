@@ -7,7 +7,7 @@ use std::path::Path;
 
 use image::ImageFormat;
 
-use crate::typeset::diagrams::language::{INTERNAL, LANGUAGES};
+use crate::typeset::diagrams::language::{INTERNAL, LANGUAGES, Language};
 use crate::typeset::images::Format;
 use crate::typeset::layout::highlight;
 use crate::typeset::parse::csv::Separator;
@@ -49,7 +49,23 @@ struct Row {
     /// extension, and `--format` never took it.
     extensions_are_names: bool,
     input: Input,
+    help: Help,
 }
+
+/// Whether and how help and errors list a row.
+#[derive(Clone, Copy)]
+enum Help {
+    /// Not listed: a format the prose of the help covers, or one no code
+    /// block is meant to name.
+    Hidden,
+    /// Listed by its name.
+    Name,
+    /// Listed by its name, with this phrase after it in brackets.
+    Phrase(&'static str),
+}
+
+/// The phrase of a diagram language in the help.
+const DIAGRAM: &str = "a diagram shown on its own";
 
 /// The formats named in kiri's own table. The diagram languages are rows
 /// too, from `rows`.
@@ -60,6 +76,7 @@ static NAMED: &[Row] = &[
         extensions: MARKDOWN,
         extensions_are_names: false,
         input: Input::Markdown,
+        help: Help::Name,
     },
     Row {
         name: "csv",
@@ -67,6 +84,7 @@ static NAMED: &[Row] = &[
         extensions: &["csv"],
         extensions_are_names: false,
         input: Input::Table(Separator::Comma),
+        help: Help::Name,
     },
     Row {
         name: "tsv",
@@ -74,6 +92,7 @@ static NAMED: &[Row] = &[
         extensions: &["tsv", "tab"],
         extensions_are_names: false,
         input: Input::Table(Separator::Tab),
+        help: Help::Name,
     },
     Row {
         name: "text",
@@ -81,6 +100,7 @@ static NAMED: &[Row] = &[
         extensions: &[],
         extensions_are_names: false,
         input: Input::Text,
+        help: Help::Phrase("the file as it is, without rendering it"),
     },
     Row {
         name: "image",
@@ -88,6 +108,7 @@ static NAMED: &[Row] = &[
         extensions: &[],
         extensions_are_names: false,
         input: Input::Image(Format::Detect),
+        help: Help::Name,
     },
     Row {
         name: "svg",
@@ -95,20 +116,43 @@ static NAMED: &[Row] = &[
         extensions: &["svg", "svgz"],
         extensions_are_names: false,
         input: Input::Image(Format::Svg),
+        help: Help::Hidden,
     },
 ];
 
-/// Every row: the named formats, then the diagram languages, then the
-/// internal ones, which `--format` takes but no code block is meant to name.
-fn rows() -> impl Iterator<Item = Row> {
-    let diagrams = (LANGUAGES.iter().chain(INTERNAL.iter())).map(|language| Row {
+/// A diagram language as a row: the same names and extensions, and the
+/// `Diagram` input.
+fn diagram(language: &'static Language, help: Help) -> Row {
+    Row {
         name: language.name,
         aliases: language.aliases,
         extensions: language.file_extensions,
         extensions_are_names: true,
         input: Input::Diagram(language.name),
-    });
-    NAMED.iter().copied().chain(diagrams)
+        help,
+    }
+}
+
+/// Every row: the named formats, then the diagram languages, then the
+/// internal ones, which `--format` takes but no code block is meant to name.
+fn rows() -> impl Iterator<Item = Row> {
+    let languages = LANGUAGES
+        .iter()
+        .map(|language| diagram(language, Help::Phrase(DIAGRAM)));
+    let internal = INTERNAL
+        .iter()
+        .map(|language| diagram(language, Help::Hidden));
+    NAMED.iter().copied().chain(languages).chain(internal)
+}
+
+/// The `--format` names that help and errors list, in the table's order,
+/// each with its phrase where it has one.
+pub fn listed() -> impl Iterator<Item = (&'static str, Option<&'static str>)> {
+    rows().filter_map(|row| match row.help {
+        Help::Hidden => None,
+        Help::Name => Some((row.name, None)),
+        Help::Phrase(phrase) => Some((row.name, Some(phrase))),
+    })
 }
 
 impl Row {

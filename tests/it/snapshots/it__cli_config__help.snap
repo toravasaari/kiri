@@ -44,9 +44,9 @@ Options:
       --format <FORMAT>
           What the file is, such as markdown, csv or png
           
-          The formats are markdown, csv, tsv, mermaid (a diagram shown on its own), text (the file
-          as it is, without rendering it), image, or an image format such as svg, png or jpg. By
-          default its extension and content tell.
+          The formats are markdown, csv, tsv, text (the file as it is, without rendering it), image,
+          mermaid (a diagram shown on its own), math (a diagram shown on its own), or an image
+          format such as svg, png or jpg. By default its extension and content tell.
 
       --width <WIDTH>
           Width in cells; defaults to the terminal width
