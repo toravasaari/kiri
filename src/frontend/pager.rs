@@ -622,7 +622,7 @@ fn repaired(
 /// piece. The cell layout is whole as it is begun. A layout that is not
 /// whole is longer than the window, so its height decides the paging as the
 /// whole layout's would.
-fn first_layout(
+pub(super) fn first_layout(
     content: crate::typeset::driver::Content,
     inputs: &Inputs,
     (paging, height): (Paging, Option<u16>),

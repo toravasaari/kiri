@@ -91,13 +91,12 @@ fn the_first_frame_of_a_long_document_lays_out_its_first_page_once() {
     let sim = || window(40).file("d.md", &source);
     let page = first_page(&source, 40);
     assert_eq!(handed_by(sim(), Paging::Always), page, "paging always");
-    // With auto, the images of a document are planned by the whole layout
-    // of the document once (`surely_paged`), and then comes the first page.
+    // With auto, the first page is laid out to tell whether the images load
+    // first (`surely_paged`), and again for the pager, which keeps that one.
     let given = handed_by(sim(), Paging::Auto);
     assert!(
-        given <= whole(&source, 40) + page,
-        "paging auto: {given} blocks handed, the whole is {}, the first page {page}",
-        whole(&source, 40)
+        given <= 2 * page,
+        "paging auto: {given} blocks handed, the first page {page}"
     );
 }
 
@@ -171,8 +170,7 @@ fn a_list_of_image_files_keeps_its_whole_first_layout() {
     // With auto the image files among several are only measured until the
     // screen opens, which then reads them: what they make of the layout is
     // known only after, so the layout made before is the whole one, and
-    // the pager keeps it. (The whole layout is made once more to plan the
-    // images, `surely_paged`, as for any document.)
+    // the pager keeps it.
     let source = long(9000);
     let sim = window(40)
         .file("d.md", &source)
@@ -185,7 +183,7 @@ fn a_list_of_image_files_keeps_its_whole_first_layout() {
     let given = handed() - before;
     let whole = whole(&source, 40);
     assert!(
-        given >= whole + whole / 2,
+        given >= whole,
         "{given} blocks handed, the whole document takes {whole}"
     );
 }

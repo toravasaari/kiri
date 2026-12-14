@@ -383,8 +383,8 @@ still shown, as it does before the pager opens for images loaded first.
 
 With `initial_load = "background"`, the initial load goes the same way when
 the pager surely opens. With paging on `auto`, `src/frontend/loads.rs` tells
-that by laying the documents out with a box of three rows,
-`Placeholder::Rows`, for each image not loaded yet; a document that fits
+that by laying the documents out, as far as the window is high, with a box
+of three rows, `Placeholder::Rows`, for each image not loaded yet; a document that fits
 loads its images first, as with `wait`. Otherwise it opens the screen and
 then starts every image of the documents loading in the pager's `Loads`,
 each shown as a new image of a reload is; the image and diagram files

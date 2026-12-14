@@ -40,6 +40,7 @@ use crate::load::watch::{Reloaded, SourceFiles};
 use crate::session::loading::Need;
 use crate::session::look::Look;
 use crate::session::plan;
+use crate::session::settings::Paging;
 use crate::session::sources::Reread;
 use crate::term::progress::{DELAY, Step, until_over};
 use crate::term::{Interrupt, WaitKeys};
@@ -62,9 +63,9 @@ pub(crate) const ROWS_UNLOADED: u16 = 3;
 /// Whether `content`, whose `parts` are to load their images in the
 /// background, surely goes to the pager with `settings`: always with
 /// paging `always`; with paging on `auto`, when it is longer than the
-/// window laid out with `inputs` and each image of `parts` counted at
-/// [`ROWS_UNLOADED`] rows, which then stand in for them in `inputs`
-/// until they start loading.
+/// window, laid out with `inputs` as far as the window and each image of
+/// `parts` counted at [`ROWS_UNLOADED`] rows, which then stand in for them
+/// in `inputs` until they start loading.
 pub(crate) fn surely_paged(
     context: &Context,
     content: crate::typeset::driver::Content,
@@ -78,11 +79,14 @@ pub(crate) fn surely_paged(
         for key in crate::images::planned_keys(parts, &loading) {
             inputs.images.wait(key, Placeholder::Rows(ROWS_UNLOADED));
         }
-        let rows = crate::typeset::driver::laid_measured(content, 0, inputs).height(&inputs.caps);
         let height = context
             .platform
             .window()
             .and_then(|window| window.height_in_rows());
+        // Only whether the rows pass the window's height decides, which the
+        // layout up to the window tells as the whole layout would.
+        let laid = super::pager::first_layout(content, inputs, (Paging::Auto, height), false);
+        let rows = laid.height(&inputs.caps);
         plan::Measured { rows, height }
     });
     if !longer {
