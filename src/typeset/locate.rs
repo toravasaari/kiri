@@ -578,9 +578,7 @@ impl Map {
                         lo: at_place(lo),
                         hi: at_place(hi),
                     };
-                    let at = (self.measured)
-                        .partition_point(|kept| kept.rows.start < stretch.rows.start);
-                    self.measured.insert(at, stretch);
+                    Self::insert_stretch(&mut self.measured, stretch);
                 }
                 continue;
             }
@@ -746,7 +744,7 @@ impl Map {
             let at = self.pages.partition_point(|page| page.rows.start < first);
             self.pages.insert(at, Page { rows, parts, ids });
         }
-        for (first, record) in kept_pages(lines, rows) {
+        for (first, record) in page::kept_pages(lines, rows) {
             self.add_kept(first, &record);
             for kept in record.bands() {
                 bands.push(Band {
@@ -827,9 +825,15 @@ impl Map {
                 lo,
                 hi,
             };
-            let at = (self.measured).partition_point(|kept| kept.rows.start < first);
-            self.measured.insert(at, stretch);
+            Self::insert_stretch(&mut self.measured, stretch);
         }
+    }
+
+    /// Adds `stretch` to `measured`, the stretches that are only measured,
+    /// which are in the order of their lines.
+    fn insert_stretch(measured: &mut Vec<Stretch>, stretch: Stretch) {
+        let at = measured.partition_point(|kept| kept.rows.start < stretch.rows.start);
+        measured.insert(at, stretch);
     }
 
     /// The lines that show `range`, by piece, or why it is not shown. A range
@@ -895,7 +899,9 @@ impl Map {
                     let band = found.band.map(|(band, pixels)| (page.ids[band], pixels));
                     hits.push(Hit { rows, band });
                 }
-                At::Kept { page, record, text } if kept_shown(shown, record, *text, drawn) => {
+                At::Kept { page, record, text }
+                    if page::kept_shown(&shown.origin, record, *text, drawn) =>
+                {
                     let rows = match record.is_text(*text) {
                         false => shown.rows.clone(),
                         true => {
@@ -1501,36 +1507,6 @@ fn byte_at(span: &Span, cells: usize) -> Option<usize> {
 fn page_at(pages: &[Page], first: usize) -> Option<&Page> {
     let at = pages.partition_point(|page| page.rows.start < first);
     pages.get(at).filter(|page| page.rows.start == first)
-}
-
-/// Whether `shown`, the text numbered `text` of the page `record` is of,
-/// is shown on its lines as the page's own would be: a text that is no
-/// picture, or with `drawn`, a picture.
-fn kept_shown(shown: &Shown, record: &PageRecord, text: usize, drawn: bool) -> bool {
-    match record.is_text(text) {
-        true => !shown.origin.picture,
-        false => drawn,
-    }
-}
-
-/// The pages that are let go among the lines `rows` of `lines`, each its
-/// first line and its record.
-fn kept_pages(lines: &[Line], rows: Range<usize>) -> Vec<(usize, Rc<PageRecord>)> {
-    let mut found = Vec::new();
-    let mut last: Option<&Rc<Measured>> = None;
-    for (index, line) in lines.iter().enumerate().take(rows.end).skip(rows.start) {
-        let Some(measured) = &line.measured else {
-            last = None;
-            continue;
-        };
-        if let Measured::Page(record) = &**measured
-            && last.is_none_or(|last| !Rc::ptr_eq(last, measured))
-        {
-            found.push((index, Rc::clone(record)));
-        }
-        last = Some(measured);
-    }
-    found
 }
 
 pub mod page;

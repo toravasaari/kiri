@@ -74,7 +74,11 @@ pub struct BandRecord {
 
 impl PageRecord {
     /// The record of the page whose rows are `lines`, all of them: `None`
-    /// when they are not the rows of one page.
+    /// when they are not the rows of one page. It walks the page as
+    /// `Map::add_pages` does for a page that is laid out, and the two are
+    /// not one walk on purpose: the record must not hold the page's
+    /// `Rc<Parts>`, or the page would not be let go, so it copies the rows
+    /// and bytes it needs and keeps nothing that points back to the parts.
     pub fn of(lines: &[Line]) -> Option<Self> {
         let [page] = &engine::pages(lines)[..] else {
             return None;
@@ -207,6 +211,36 @@ pub fn page_rows(lines: &[Line], range: Range<usize>) -> Option<Range<usize>> {
 fn small(range: Range<usize>) -> Range<u32> {
     let small = |at: usize| u32::try_from(at).unwrap_or(u32::MAX);
     small(range.start)..small(range.end)
+}
+
+/// Whether the text numbered `text` of the page `record` is shown on its
+/// lines as the page's own would be, by what it is shown as, `origin`: a text
+/// that is no picture, or with `drawn`, a picture.
+pub(super) fn kept_shown(origin: &Origin, record: &PageRecord, text: usize, drawn: bool) -> bool {
+    match record.is_text(text) {
+        true => !origin.picture,
+        false => drawn,
+    }
+}
+
+/// The pages that are let go among the lines `rows` of `lines`, each its
+/// first line and its record.
+pub(super) fn kept_pages(lines: &[Line], rows: Range<usize>) -> Vec<(usize, Rc<PageRecord>)> {
+    let mut found = Vec::new();
+    let mut last: Option<&Rc<Measured>> = None;
+    for (index, line) in lines.iter().enumerate().take(rows.end).skip(rows.start) {
+        let Some(measured) = &line.measured else {
+            last = None;
+            continue;
+        };
+        if let Measured::Page(record) = &**measured
+            && last.is_none_or(|last| !Rc::ptr_eq(last, measured))
+        {
+            found.push((index, Rc::clone(record)));
+        }
+        last = Some(measured);
+    }
+    found
 }
 
 #[cfg(test)]
