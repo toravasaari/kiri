@@ -381,6 +381,34 @@ impl Animator {
             .filter(|key| self.entries.contains_key(key));
     }
 
+    /// The animations of lines the layout has laid out since, which are
+    /// known besides those known before. One known already keeps its state.
+    pub fn know_more(&mut self, scan: impl Into<Scan>) {
+        let Scan { clips, members } = scan.into();
+        for (key, clip) in clips {
+            if self.entries.contains_key(&key) {
+                continue;
+            }
+            self.order.push(key.clone());
+            self.entries.insert(
+                key,
+                Entry {
+                    clip,
+                    phase: Phase::Stopped,
+                    unable: false,
+                    ready: false,
+                    have: 0,
+                    whole: false,
+                },
+            );
+        }
+        for member in members {
+            if !self.members.contains(&member) {
+                self.members.push(member);
+            }
+        }
+    }
+
     /// The animations of the layout, in their order.
     pub fn keys(&self) -> Vec<ImageKey> {
         self.order.clone()

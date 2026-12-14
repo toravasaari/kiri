@@ -16,6 +16,7 @@ use super::idle::{Again, turn_after};
 use super::layouts::{self, Layouts, RoundEnd, Views};
 use super::{animate, extend, fit};
 use crate::present::output;
+use crate::session::animation;
 use crate::session::deck::Sheet;
 use crate::session::files::Files;
 use crate::session::follow::Left;
@@ -28,7 +29,7 @@ use crate::session::state::{Backgrounds, NOTHING_TO_FOLLOW, State, Told};
 use crate::session::step::{Effect, Reply};
 use crate::session::view::View;
 use crate::term::WindowSize;
-use crate::typeset::caps::Capabilities;
+use crate::typeset::caps::{Capabilities, Playback};
 use crate::typeset::color::Rgb;
 use crate::typeset::diagnostic::Diagnostic;
 use crate::typeset::driver::Content;
@@ -115,6 +116,17 @@ pub(crate) fn inner_turn(
     // did neither has nothing for it.
     if laid.len() != before || !changed.is_empty() {
         state.extended((laid.map(), laid.lines()));
+    }
+    // The animations among the lines that came, and those of a page laid out
+    // again, are known as those laid before are: the layout is scanned once,
+    // at its start. A page laid and let go in the same turn was never in
+    // view, and is scanned when it is laid again, near the view.
+    if inputs.caps.playback != Playback::None {
+        let came = (laid.len() > before).then_some(before..laid.len());
+        for lines in came.iter().chain(&changed) {
+            let clips = animation::clips(&laid.lines()[lines.clone()], &inputs.images);
+            state.document_mut().animation.know_more(clips);
+        }
     }
     // A page laid out again has its bands as the session has them.
     if !changed.is_empty() {
