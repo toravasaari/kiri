@@ -1,9 +1,11 @@
 //! The kinds of file given alone, end to end: what the plain, text and
 //! images flags of a run decide for each kind, as they are today. The flags
 //! are computed from the files in `route.rs`; these pins are how a change to
-//! them shows. Not pinned here: the `text` flag and `reloadable`, whose
-//! effects are not in plain output (`reloadable` is the pager's paging on
-//! `--follow`).
+//! them shows. Of the images flag only the document side is pinned: a
+//! document's pictures are loaded, and text's answer is not observable from
+//! outside. Not pinned here: the `text` flag, whose effect is not in plain or
+//! kitty output, and `reloadable`, whose effect is the pager's paging on
+//! `--follow`.
 
 use crate::common::{Scratch, command, kiri_on, sent, text, write};
 
