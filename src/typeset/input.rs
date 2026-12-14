@@ -1,6 +1,6 @@
-//! The table of input formats, which says what a file given on the command line
-//! is and parses it: a Markdown document, a CSV or TSV table, an image or
-//! diagram to show on its own, or other text to show as it is.
+//! The table of input formats: what a file given on the command line is, and
+//! how it is parsed. The kinds are a Markdown document, a CSV or TSV table, an
+//! image or diagram to show on its own, and other text to show as it is.
 
 use std::ffi::OsStr;
 use std::path::Path;
