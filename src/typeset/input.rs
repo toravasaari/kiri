@@ -20,7 +20,10 @@ use crate::typeset::position::Pos;
 /// How many bytes from the start of a file `detect` looks at.
 pub const HEAD: usize = 64;
 
-/// What kiri shows a file as.
+/// What kiri shows a file as: a format with its own renderer, or `Text`,
+/// which is a way of showing a file as it is, not a format. Any text file can
+/// take it with `--format text`, where a format is what its extension or
+/// content says it is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Input {
     Markdown,
