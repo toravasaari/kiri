@@ -150,10 +150,21 @@ impl View {
         }
     }
 
-    /// Keeps the end as the need when `line` is past the laid lines.
+    /// Keeps the end as the need when `line` is past the laid lines, and
+    /// forgets the need otherwise: it is the last one asked.
     fn wish_line(&mut self, line: usize) {
-        if line >= self.heights.len() {
-            self.wish(Need::End);
+        match line >= self.heights.len() {
+            true => self.wish(Need::End),
+            false => self.need = None,
+        }
+    }
+
+    /// Keeps the end as the need when a motion wants a top below the last
+    /// page of the laid lines, and forgets the need otherwise.
+    fn wish_top(&mut self, top: usize) {
+        match top > self.last_top() {
+            true => self.wish(Need::End),
+            false => self.need = None,
         }
     }
 
@@ -305,7 +316,10 @@ impl View {
     /// as at the end of the document, puts the view on the last page.
     pub(crate) fn restore(&mut self, anchor: &Anchor, map: &Map, exact: bool) {
         let top = match anchor {
-            Anchor::Start => 0,
+            Anchor::Start => {
+                self.need = None;
+                0
+            }
             Anchor::End => {
                 self.wish(Need::End);
                 usize::MAX
@@ -394,7 +408,7 @@ impl View {
             Motion::Start => 0,
             Motion::End => usize::MAX,
         };
-        self.wish_line(top);
+        self.wish_top(top);
         self.top = top.min(self.last_top());
     }
 

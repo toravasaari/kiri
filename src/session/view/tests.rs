@@ -1022,3 +1022,64 @@ fn growing_a_view_that_is_not_whole_keeps_its_place_and_the_need_until_it_is_who
     assert_eq!(view.top(), 38);
     assert!(view.at_end());
 }
+
+#[test]
+fn a_motion_that_stops_at_the_last_laid_page_is_kept_as_the_need() {
+    for motion in [Motion::Down(1), Motion::HalfPageDown, Motion::PageDown] {
+        let mut view = partial(10, 4);
+        view.scroll(Motion::Down(8));
+        assert_eq!((view.top(), view.need()), (8, None), "the last laid page");
+        view.scroll(motion);
+        assert_eq!(view.top(), 8, "{motion:?}: as far as the lines go");
+        assert_eq!(view.need(), Some(&Need::End), "{motion:?}");
+    }
+    // One line before the last page is no need.
+    let mut view = partial(10, 4);
+    view.scroll(Motion::Down(7));
+    view.scroll(Motion::Down(1));
+    assert_eq!(view.need(), None);
+}
+
+#[test]
+fn a_motion_that_lands_in_the_laid_lines_forgets_the_need() {
+    let mut view = partial(10, 4);
+    view.scroll(Motion::End);
+    assert_eq!(view.need(), Some(&Need::End));
+    view.scroll(Motion::Start);
+    assert_eq!(view.need(), None, "G and then g");
+    view.scroll(Motion::End);
+    view.scroll(Motion::Up(1));
+    assert_eq!(view.need(), None, "up from the last page");
+    view.scroll(Motion::End);
+    view.go_to(3);
+    assert_eq!(view.need(), None, "a jump");
+    view.scroll(Motion::End);
+    let (_, map) = laid(SOURCE, false, 40);
+    view.restore(&Anchor::Start, &map, false);
+    assert_eq!(view.need(), None, "back to the start");
+}
+
+#[test]
+fn a_restored_place_whose_offset_is_past_the_laid_lines_is_kept_as_the_need() {
+    let (stream, map) = laid(SOURCE, false, 40);
+    let mut view = View::new(vec![1; stream.lines.len()], 5);
+    view.set_whole(false);
+    view.scroll(Motion::Down(3));
+    let place = view.anchor(&map, false);
+    let Anchor::At { pos, .. } = place else {
+        panic!("{place:?}");
+    };
+    // The place is laid, its offset reaches past the last laid line.
+    let past = stream.lines.len() as isize;
+    view.restore(
+        &Anchor::At {
+            pos: pos.clone(),
+            lines: past,
+        },
+        &map,
+        true,
+    );
+    assert_eq!(view.need(), Some(&Need::End));
+    view.restore(&Anchor::At { pos, lines: 0 }, &map, true);
+    assert_eq!(view.need(), None);
+}
