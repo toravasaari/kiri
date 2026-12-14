@@ -102,6 +102,7 @@ NEXTEST = python3 scripts/slow-tests.py
 # container) in two runs in a row goes on this list by itself, first in it,
 # through $(NEXTEST); commit the change.
 SLOW_TESTS = \
+	pager::tests::idle::a_g_that_waits_for_the_layout_is_read_between_pieces_and_q_ends_it_early \
 	typeset::locate::tests::a_map_over_the_lines_that_stand_in_for_pages_answers_as_over_the_pages \
 	typeset::locate::tests::a_page_let_go_and_laid_out_again_gives_the_map_its_answers_and_band_numbers_back \
 	typeset::measured::tables::props::a_long_csv_is_measured_as_it_is_laid_out \
