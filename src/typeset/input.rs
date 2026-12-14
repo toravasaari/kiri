@@ -7,6 +7,7 @@ use std::path::Path;
 
 use image::ImageFormat;
 
+use crate::typeset::diagrams::language::{INTERNAL, LANGUAGES};
 use crate::typeset::images::Format;
 use crate::typeset::layout::highlight;
 use crate::typeset::parse::csv::Separator;
@@ -32,6 +33,103 @@ pub enum Input {
 /// Extensions of Markdown files, which are Markdown whatever they hold.
 const MARKDOWN: &[&str] = &["md", "markdown", "mdown", "mkd", "mkdn", "mdwn"];
 
+/// A format that a name or an extension makes certain: what `--format`
+/// calls it and which files it is. Raster image formats are not rows; they
+/// come from `image`, after the content checks.
+#[derive(Clone, Copy)]
+struct Row {
+    /// The `--format` name, which the help shows first.
+    name: &'static str,
+    /// Other `--format` names.
+    aliases: &'static [&'static str],
+    /// The extensions of its files, in lower case.
+    extensions: &'static [&'static str],
+    /// Whether its extensions are `--format` names too, as `mmd` is for
+    /// Mermaid, which `--format` has always taken. `mdown` is only an
+    /// extension, and `--format` never took it.
+    extensions_are_names: bool,
+    input: Input,
+}
+
+/// The formats named in kiri's own table. The diagram languages are rows
+/// too, from `rows`.
+static NAMED: &[Row] = &[
+    Row {
+        name: "markdown",
+        aliases: &["md"],
+        extensions: MARKDOWN,
+        extensions_are_names: false,
+        input: Input::Markdown,
+    },
+    Row {
+        name: "csv",
+        aliases: &[],
+        extensions: &["csv"],
+        extensions_are_names: false,
+        input: Input::Table(Separator::Comma),
+    },
+    Row {
+        name: "tsv",
+        aliases: &["tab"],
+        extensions: &["tsv", "tab"],
+        extensions_are_names: false,
+        input: Input::Table(Separator::Tab),
+    },
+    Row {
+        name: "text",
+        aliases: &["txt"],
+        extensions: &[],
+        extensions_are_names: false,
+        input: Input::Text,
+    },
+    Row {
+        name: "image",
+        aliases: &[],
+        extensions: &[],
+        extensions_are_names: false,
+        input: Input::Image(Format::Detect),
+    },
+    Row {
+        name: "svg",
+        aliases: &["svgz"],
+        extensions: &["svg", "svgz"],
+        extensions_are_names: false,
+        input: Input::Image(Format::Svg),
+    },
+];
+
+/// Every row: the named formats, then the diagram languages, then the
+/// internal ones, which `--format` takes but no code block is meant to name.
+fn rows() -> impl Iterator<Item = Row> {
+    let diagrams = (LANGUAGES.iter().chain(INTERNAL.iter())).map(|language| Row {
+        name: language.name,
+        aliases: language.aliases,
+        extensions: language.file_extensions,
+        extensions_are_names: true,
+        input: Input::Diagram(language.name),
+    });
+    NAMED.iter().copied().chain(diagrams)
+}
+
+impl Row {
+    /// Whether `name` is one of the `--format` names of this row, in any
+    /// case.
+    fn takes(self, name: &str) -> bool {
+        let is = |other: &str| name.eq_ignore_ascii_case(other);
+        is(self.name)
+            || self.aliases.iter().any(|&alias| is(alias))
+            || (self.extensions_are_names && self.extensions.iter().any(|&e| is(e)))
+    }
+
+    /// Whether `extension` is one of the extensions of this row, in any
+    /// case.
+    fn has_extension(self, extension: &str) -> bool {
+        self.extensions
+            .iter()
+            .any(|e| extension.eq_ignore_ascii_case(e))
+    }
+}
+
 /// Whether `path` has a Markdown extension: what makes a file Markdown
 /// whatever it holds.
 pub fn is_markdown(path: &Path) -> bool {
@@ -54,16 +152,8 @@ pub fn is_markdown(path: &Path) -> bool {
 /// text.
 pub fn detect(path: &Path, head: &[u8]) -> Input {
     let extension = path.extension().and_then(OsStr::to_str);
-    let is =
-        |names: &[&str]| extension.is_some_and(|e| names.iter().any(|n| e.eq_ignore_ascii_case(n)));
-    if is(MARKDOWN) {
-        Input::Markdown
-    } else if let Some(table) = extension.and_then(table) {
-        table
-    } else if let Some(language) = extension.and_then(diagram_file) {
-        Input::Diagram(language)
-    } else if is(&["svg", "svgz"]) {
-        Input::Image(Format::Svg)
+    if let Some(row) = extension.and_then(|e| rows().find(|row| row.has_extension(e))) {
+        row.input
     } else if !looks_like_text(head) && image::guess_format(head).is_ok() {
         Input::Image(Format::Detect)
     } else if let Some(format) = extension.and_then(ImageFormat::from_extension) {
@@ -75,25 +165,12 @@ pub fn detect(path: &Path, head: &[u8]) -> Input {
     }
 }
 
-/// The input `name` asks for, as `--format` takes it: `markdown`, `csv`,
-/// `tsv`, a diagram language such as `mermaid` or its extension, `mmd`,
-/// `text` or `txt` for any text as it is, `image` for an image in
-/// whatever format its content tells, or an image format by its usual
-/// extension, such as `svg` or `png`. Any case goes.
+/// The input `name` asks for, as `--format` takes it: a name of a row of
+/// the table, such as `markdown`, `csv`, `mermaid` or `image`, in any case,
+/// or an image format by its usual extension, such as `svg` or `png`.
 pub fn format(name: &str) -> Option<Input> {
-    let is = |names: &[&str]| names.iter().any(|n| name.eq_ignore_ascii_case(n));
-    if is(&["markdown", "md"]) {
-        Some(Input::Markdown)
-    } else if is(&["text", "txt"]) {
-        Some(Input::Text)
-    } else if let Some(table) = table(name) {
-        Some(table)
-    } else if let Some(language) = diagram_file(name).or_else(|| diagram_language(name)) {
-        Some(Input::Diagram(language))
-    } else if is(&["image"]) {
-        Some(Input::Image(Format::Detect))
-    } else if is(&["svg", "svgz"]) {
-        Some(Input::Image(Format::Svg))
+    if let Some(row) = rows().find(|row| row.takes(name)) {
+        Some(row.input)
     } else {
         ImageFormat::from_extension(name).map(|format| Input::Image(Format::Raster(format)))
     }
@@ -184,30 +261,14 @@ fn is_diff(source: &str) -> bool {
     )
 }
 
-/// The diagram language whose files have the extension `name`, which is
-/// also how `--format` names them.
-fn diagram_file(name: &str) -> Option<&'static str> {
-    (crate::typeset::diagrams::language::LANGUAGES.iter())
-        .find(|language| (language.file_extensions.iter()).any(|e| name.eq_ignore_ascii_case(e)))
-        .map(|language| language.name)
-}
-
-/// The diagram language `name` names, as a code block does, for
-/// `--format`.
-fn diagram_language(name: &str) -> Option<&'static str> {
-    crate::typeset::diagrams::language::language(name).map(|language| language.name)
-}
-
-/// The table `name`, an extension or a `--format` value, names: `csv` is
-/// comma-separated, `tsv` and `tab` tab-separated.
-fn table(name: &str) -> Option<Input> {
-    if name.eq_ignore_ascii_case("csv") {
-        Some(Input::Table(Separator::Comma))
-    } else if name.eq_ignore_ascii_case("tsv") || name.eq_ignore_ascii_case("tab") {
-        Some(Input::Table(Separator::Tab))
-    } else {
-        None
-    }
+/// The diagram language whose files have the extension `extension`.
+fn diagram_file(extension: &str) -> Option<&'static str> {
+    rows()
+        .find(|row| row.has_extension(extension))
+        .and_then(|row| match row.input {
+            Input::Diagram(language) => Some(language),
+            _ => None,
+        })
 }
 
 /// Whether `head`, the start of a file, is text: UTF-8, perhaps cut inside
@@ -322,6 +383,45 @@ mod tests {
             "math inline",
         ] {
             assert_eq!(format(name), None, "{name:?}");
+        }
+    }
+
+    #[test]
+    fn each_name_and_extension_leads_to_one_format() {
+        let rows: Vec<Row> = rows().collect();
+        for row in &rows {
+            let strings = std::iter::once(row.name)
+                .chain(row.aliases.iter().copied())
+                .chain(row.extensions.iter().copied());
+            for string in strings {
+                let inputs: Vec<Input> = (rows.iter())
+                    .filter(|other| other.takes(string) || other.has_extension(string))
+                    .map(|other| other.input)
+                    .collect();
+                assert!(
+                    inputs.iter().all(|input| *input == row.input),
+                    "{string} leads to {inputs:?}"
+                );
+            }
+            for name in std::iter::once(row.name).chain(row.aliases.iter().copied()) {
+                assert_eq!(format(name), Some(row.input), "{name}");
+            }
+            for extension in row.extensions {
+                let path = format!("a.{extension}");
+                assert_eq!(detect(Path::new(&path), b""), row.input, "{path}");
+            }
+        }
+        // No raster image format takes a name or an extension of a row.
+        for extension in [
+            "png", "jpg", "jpeg", "gif", "webp", "bmp", "tga", "tif", "ppm",
+        ] {
+            if ImageFormat::from_extension(extension).is_some() {
+                assert!(
+                    rows.iter()
+                        .all(|row| !row.takes(extension) && !row.has_extension(extension)),
+                    "{extension}"
+                );
+            }
         }
     }
 

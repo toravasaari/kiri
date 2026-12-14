@@ -107,7 +107,7 @@ pub static LANGUAGES: &[Language] = &[mermaid::MERMAID, math::MATH];
 
 /// The languages kiri draws for itself, which no code block is meant to
 /// name and no setting or program applies to.
-static INTERNAL: &[Language] = &[math::MATH_INLINE];
+pub static INTERNAL: &[Language] = &[math::MATH_INLINE];
 
 /// The language that a code block's info string `name` names, in any
 /// case, by its name or an alias.
