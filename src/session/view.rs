@@ -44,8 +44,20 @@ pub struct Position {
 pub enum Need {
     /// The end of the document.
     End,
+    /// The line a motion or a jump past the laid lines wanted for its top:
+    /// the next page of a page down, or the line a jump named.
+    Line(usize),
     /// A place that no laid line shows.
     Place(Pos),
+}
+
+/// What a motion that wants the top at `line` waits for: the end of the
+/// document when it asked for as far as it goes, the line otherwise.
+fn wanted(line: usize) -> Need {
+    match line {
+        usize::MAX => Need::End,
+        line => Need::Line(line),
+    }
 }
 
 /// Where a view is in the document, as a place and not a line, so that it
@@ -138,6 +150,28 @@ impl View {
         }
     }
 
+    /// Adds lines of `heights` rows each, for a layout that went on, which
+    /// is `whole` now or not. A motion that waited for lines goes where it
+    /// wanted when they are laid: the next page of a page down once a window
+    /// of lines is there, the last page for `G` once the layout is whole.
+    pub fn grown(&mut self, heights: impl IntoIterator<Item = usize>, whole: bool) {
+        self.extend(heights);
+        self.whole = whole;
+        let laid = self.heights.len();
+        self.need = match self.need.take() {
+            Some(Need::End) if whole => {
+                self.top = self.last_top();
+                None
+            }
+            Some(Need::Line(line)) if whole || line.saturating_add(self.rows) <= laid => {
+                self.top = line.min(self.last_top());
+                None
+            }
+            _ if whole => None,
+            need => need,
+        };
+    }
+
     /// What the view waits for, while it is not whole.
     pub fn need(&self) -> Option<&Need> {
         self.need.as_ref()
@@ -150,20 +184,20 @@ impl View {
         }
     }
 
-    /// Keeps the end as the need when `line` is past the laid lines, and
-    /// forgets the need otherwise: it is the last one asked.
+    /// Keeps `line` as the need when it is past the laid lines, and forgets
+    /// the need otherwise: it is the last one asked.
     fn wish_line(&mut self, line: usize) {
         match line >= self.heights.len() {
-            true => self.wish(Need::End),
+            true => self.wish(wanted(line)),
             false => self.need = None,
         }
     }
 
-    /// Keeps the end as the need when a motion wants a top below the last
-    /// page of the laid lines, and forgets the need otherwise.
+    /// Keeps `top` as the need when a motion wants a top below the last page
+    /// of the laid lines, and forgets the need otherwise.
     fn wish_top(&mut self, top: usize) {
         match top > self.last_top() {
-            true => self.wish(Need::End),
+            true => self.wish(wanted(top)),
             false => self.need = None,
         }
     }
