@@ -1,9 +1,8 @@
-//! Opening a file at a path, the README of a directory or standard input, and
-//! choosing the parser for a text file's input format. What is opened is read
-//! far enough to tell what it is.
+//! Opening a file at a path, the README of a directory or standard input.
+//! What is opened is read far enough to tell what it is.
 //!
 //! `Opened` is what an open gives: the file read far enough to tell what it
-//! is. `document` chooses the parser for the input format.
+//! is. `parse_options` gives the options a text file is parsed with.
 //!
 //! What does not belong here is what the file is shown as, which `given.rs`
 //! decides, nor the guess of its format from its bytes
@@ -16,11 +15,9 @@ use crate::config::Settings;
 use crate::images::Format;
 use crate::session::look::Look;
 use crate::session::plan;
-use crate::typeset::caps::Capabilities;
-use crate::typeset::diagnostic::Diagnostic;
 use crate::typeset::input::Input;
-use crate::typeset::model::Document;
-use crate::typeset::position::Pos;
+use crate::typeset::inputs::FrontMatterStyle;
+use crate::typeset::parse::ParseOptions;
 
 use super::Platform;
 
@@ -159,46 +156,17 @@ pub(super) fn image_reader(
     })
 }
 
-/// The document that `source`, from the file at `path`, is as `input`,
-/// anything but a diagram or an image, for `settings` and `caps`; `None`
-/// for text that plain output gets as it is, as from cat. A warning
-/// about its front matter, and one about each kind of Markdown element
-/// that is left out, goes to `warn`.
-pub(super) fn document(
-    input: Input,
-    source: &str,
-    path: &Path,
-    settings: &Settings,
-    caps: &Capabilities,
-    mut warn: impl FnMut(Diagnostic),
-) -> Result<Option<Document>, String> {
-    Ok(Some(match input {
-        Input::Table(separator) => crate::typeset::parse::csv::parse(source, separator)
-            .map_err(|error| format!("{}: {error}", path.display()))?,
-        Input::Text if !caps.styling => return Ok(None),
-        Input::Text => crate::typeset::parse::file(
-            source,
-            crate::typeset::input::language(path, source).as_deref(),
-        ),
-        _ => {
-            let style = settings.front_matter.style();
-            let options = crate::typeset::parse::ParseOptions {
-                front_matter: style.is_some(),
-                html: settings.markdown_html,
-                html_tags: settings.markdown_html_tags,
-            };
-            let (document, left_out) = crate::typeset::parse::parse_with_warnings(source, &options);
-            let error = style
-                .and_then(|style| crate::typeset::inputs::front_matter_error(&document, style));
-            if let Some(error) = error {
-                // The front matter is the first block of the document, which
-                // is file 0 until the pager tells it among several.
-                warn(Diagnostic::from(error).at(Pos::block(0, &[0])..Pos::end(0, &[0])));
-            }
-            left_out.into_iter().for_each(warn);
-            document
-        }
-    }))
+/// The options for reading Markdown that `settings` give, and the style in
+/// which its front matter is shown, `None` when it is not recognised. Open
+/// and reload both read with these.
+pub(super) fn parse_options(settings: &Settings) -> (ParseOptions, Option<FrontMatterStyle>) {
+    let style = settings.front_matter.style();
+    let options = ParseOptions {
+        front_matter: style.is_some(),
+        html: settings.markdown_html,
+        html_tags: settings.markdown_html_tags,
+    };
+    (options, style)
 }
 
 /// The README the directory `dir` shows: `README.md`, or else `README`.

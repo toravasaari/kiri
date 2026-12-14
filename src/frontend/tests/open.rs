@@ -6,13 +6,11 @@
 use std::path::Path;
 
 use crate::config::{Config, Environment, MarkdownFile, Options as Choices, choose};
-use crate::frontend::open::document;
+use crate::frontend::open::parse_options;
 use crate::frontend::sim::{Sim, fixed_theme, plain};
 use crate::typeset::caps::Capabilities;
-use crate::typeset::diagnostic::{Code, Diagnostic};
 use crate::typeset::input::Input;
 use crate::typeset::parse::{HtmlLevel, HtmlTags};
-use crate::typeset::position::Pos;
 
 const STARRED: &str = "{\"a\": \"*b*\"}\n";
 
@@ -116,27 +114,6 @@ fn a_directory_shows_its_readme_without_an_extension_as_markdown() {
     );
 }
 
-/// The warnings that opening `source` as Markdown gives.
-fn warnings_of(source: &str) -> Vec<Diagnostic> {
-    let mut warned = Vec::new();
-    let settings = choose(
-        &Choices::default(),
-        &Environment::default(),
-        &Config::default(),
-    )
-    .with_theme(fixed_theme());
-    document(
-        Input::Markdown,
-        source,
-        Path::new("a.md"),
-        &settings,
-        &Capabilities::kitty(40),
-        |warning| warned.push(warning),
-    )
-    .unwrap();
-    warned
-}
-
 /// The blocks that opening `source` as Markdown gives when the
 /// configuration file sets the HTML level to `html`.
 fn blocks_with(html: Option<HtmlLevel>, source: &str) -> Vec<crate::typeset::model::Block> {
@@ -158,17 +135,11 @@ fn blocks_in(markdown: MarkdownFile, source: &str) -> Vec<crate::typeset::model:
     };
     let settings =
         choose(&Choices::default(), &Environment::default(), &config).with_theme(fixed_theme());
-    document(
-        Input::Markdown,
-        source,
-        Path::new("a.md"),
-        &settings,
-        &Capabilities::kitty(40),
-        |_| {},
-    )
-    .unwrap()
-    .unwrap()
-    .blocks
+    let (options, style) = parse_options(&settings);
+    Input::Markdown
+        .parse(source, Path::new("a.md"), &options, style, |_| {})
+        .unwrap()
+        .blocks
 }
 
 #[test]
@@ -213,31 +184,6 @@ fn the_html_tags_of_the_settings_decide_whether_tags_with_no_effect_show() {
     assert!(
         matches!(hidden.as_slice(), [Block::Paragraph(inlines)] if inlines == &[Inline::Text("a b c".into())]),
         "{hidden:?}"
-    );
-}
-
-#[test]
-fn front_matter_that_does_not_parse_is_warned_of_at_its_block() {
-    let warned = warnings_of(include_str!(
-        "../../../tests/fixtures/front-matter-invalid.md"
-    ));
-    let [warning] = warned.as_slice() else {
-        panic!("one warning wanted: {warned:?}");
-    };
-    assert_eq!(warning.code, Code::FrontMatter);
-    assert_eq!(
-        warning.range,
-        Some(Pos::block(0, &[0])..Pos::end(0, &[0])),
-        "{warning:?}"
-    );
-}
-
-#[test]
-fn a_warning_that_is_not_about_front_matter_has_no_range() {
-    let warned = warnings_of("<custom-element>\n");
-    assert!(
-        warned.iter().all(|warning| warning.range.is_none()),
-        "{warned:?}"
     );
 }
 

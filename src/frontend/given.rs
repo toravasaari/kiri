@@ -24,7 +24,7 @@ use crate::typeset::model::{Block, Document};
 
 use super::adjusted::Adjusted;
 use super::loads::{Guard, load_parts, measure_image_file, part, read_image_file};
-use super::open::{Content, Opened, document, image_reader};
+use super::open::{Content, Opened, image_reader, parse_options};
 use super::route::{Context, Run};
 use super::{Failure, tell};
 
@@ -53,20 +53,25 @@ pub(super) fn given_from(run: &Run, opened: Opened) -> Option<Given> {
         // The configuration file's error tells why.
         Content::Text(_) if !run.documents => return None,
         Content::Text(source) => match opened.input {
-            Input::Diagram(_) if !caps.styling => Shown::AsIs(source),
-            Input::Diagram(language) => Shown::Diagram {
-                document: crate::typeset::parse::code(&source, Some(language)),
-                language,
-                source,
-            },
-            input => match document(input, &source, &opened.path, settings, caps, warn) {
-                Ok(Some(document)) => Shown::Document {
-                    document,
-                    images: input != Input::Text,
-                },
-                Ok(None) => Shown::AsIs(source),
-                Err(error) => Shown::Failed(error),
-            },
+            // Plain output gets the source as it is, as from cat.
+            Input::Diagram(_) | Input::Text if !caps.styling => Shown::AsIs(source),
+            input => {
+                let (options, style) = parse_options(settings);
+                match input.parse(&source, &opened.path, &options, style, warn) {
+                    Ok(document) => match input {
+                        Input::Diagram(language) => Shown::Diagram {
+                            document,
+                            language,
+                            source,
+                        },
+                        _ => Shown::Document {
+                            document,
+                            images: input != Input::Text,
+                        },
+                    },
+                    Err(error) => Shown::Failed(error),
+                }
+            }
         },
     };
     Some(Given {

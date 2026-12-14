@@ -7,10 +7,15 @@ use std::path::Path;
 
 use image::ImageFormat;
 
+use crate::typeset::diagnostic::Diagnostic;
 use crate::typeset::diagrams::language::{INTERNAL, LANGUAGES, Language};
 use crate::typeset::images::Format;
+use crate::typeset::inputs::{FrontMatterStyle, front_matter_error};
 use crate::typeset::layout::highlight;
+use crate::typeset::model::Document;
 use crate::typeset::parse::csv::Separator;
+use crate::typeset::parse::{self, ParseOptions};
+use crate::typeset::position::Pos;
 
 /// How many bytes from the start of a file `detect` looks at.
 pub const HEAD: usize = 64;
@@ -28,6 +33,64 @@ pub enum Input {
     /// Text that is not Markdown, shown as it is: highlighted when kiri
     /// knows its language, as `language` tells.
     Text,
+}
+
+impl Input {
+    /// The document that `source`, from the file at `path`, is as this
+    /// input: a table, a diagram's source, text with its highlighting, or
+    /// Markdown read with `options`, whose front matter is shown in `style`,
+    /// `None` when it is not recognised. An image is not text and is read as
+    /// Markdown, but is never given. Only a table can fail, with a message
+    /// that names `path`. A warning about the front matter, and one about
+    /// each kind of Markdown element that is left out, goes to `warn`.
+    ///
+    /// This is the pure step: a format that a program draws first runs
+    /// through the work runner, which hands its result to this. Whether
+    /// plain output gets the source as it is, not a document, is for the
+    /// caller to ask.
+    pub fn parse(
+        self,
+        source: &str,
+        path: &Path,
+        options: &ParseOptions,
+        style: Option<FrontMatterStyle>,
+        mut warn: impl FnMut(Diagnostic),
+    ) -> Result<Document, String> {
+        Ok(match self {
+            Input::Table(separator) => parse::csv::parse(source, separator)
+                .map_err(|error| format!("{}: {error}", path.display()))?,
+            Input::Diagram(language) => parse::code(source, Some(language)),
+            Input::Text => parse::file(source, language(path, source).as_deref()),
+            Input::Markdown | Input::Image(_) => {
+                let (document, left_out) = parse::parse_with_warnings(source, options);
+                let error = style.and_then(|style| front_matter_error(&document, style));
+                if let Some(error) = error {
+                    // The front matter is the first block of the document,
+                    // which is file 0 until the pager tells it among several.
+                    warn(Diagnostic::from(error).at(Pos::block(0, &[0])..Pos::end(0, &[0])));
+                }
+                left_out.into_iter().for_each(warn);
+                document
+            }
+        })
+    }
+
+    /// The document of a table that only grew: when this is a table, and
+    /// `source` goes on from the rows of `shown`, `shown`'s rows are kept
+    /// and the parse goes on after them, as `parse` would give it. `None`
+    /// when the whole of `source` is to be parsed.
+    pub fn parse_grown(
+        self,
+        shown: &Document,
+        source: &str,
+        path: &Path,
+    ) -> Option<Result<Document, String>> {
+        let Input::Table(separator) = self else {
+            return None;
+        };
+        parse::csv::parse_grown(shown, source, separator)
+            .map(|grown| grown.map_err(|error| format!("{}: {error}", path.display())))
+    }
 }
 
 /// Extensions of Markdown files, which are Markdown whatever they hold.
@@ -467,6 +530,93 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// The warnings that parsing `source` as Markdown gives.
+    fn warnings_of(source: &str) -> Vec<Diagnostic> {
+        let mut warned = Vec::new();
+        let style = Some(FrontMatterStyle::Table);
+        Input::Markdown
+            .parse(
+                source,
+                Path::new("a.md"),
+                &ParseOptions::default(),
+                style,
+                |warning| warned.push(warning),
+            )
+            .unwrap();
+        warned
+    }
+
+    #[test]
+    fn front_matter_that_does_not_parse_is_warned_of_at_its_block() {
+        use crate::typeset::diagnostic::Code;
+        let warned = warnings_of(include_str!("../../tests/fixtures/front-matter-invalid.md"));
+        let [warning] = warned.as_slice() else {
+            panic!("one warning wanted: {warned:?}");
+        };
+        assert_eq!(warning.code, Code::FrontMatter);
+        assert_eq!(
+            warning.range,
+            Some(Pos::block(0, &[0])..Pos::end(0, &[0])),
+            "{warning:?}"
+        );
+    }
+
+    #[test]
+    fn a_warning_that_is_not_about_front_matter_has_no_range() {
+        let warned = warnings_of("<custom-element>\n");
+        assert!(
+            warned.iter().all(|warning| warning.range.is_none()),
+            "{warned:?}"
+        );
+    }
+
+    #[test]
+    fn parse_reads_each_input_with_its_own_parser() {
+        let parse = |input: Input, source: &str| {
+            let options = ParseOptions::default();
+            input.parse(source, Path::new("a"), &options, None, |_| {})
+        };
+        let table = parse(Input::Table(Separator::Comma), "a,b\n1,2\n").unwrap();
+        assert!(matches!(
+            table.blocks.as_slice(),
+            [crate::typeset::model::Block::Table(_)]
+        ));
+        let diagram = parse(Input::Diagram("mermaid"), "flowchart TD\n").unwrap();
+        assert_eq!(diagram, parse::code("flowchart TD\n", Some("mermaid")));
+        let text = parse(Input::Text, "# Title\n").unwrap();
+        assert_eq!(text, parse::file("# Title\n", None));
+        let markdown = parse(Input::Markdown, "# Title\n").unwrap();
+        assert_eq!(markdown, parse::parse("# Title\n"));
+    }
+
+    #[test]
+    fn a_table_that_does_not_parse_names_its_path() {
+        let options = ParseOptions::default();
+        let source = ",".repeat(parse::csv::MAX_CELLS + 1);
+        let error = Input::Table(Separator::Comma)
+            .parse(&source, Path::new("dir/a.csv"), &options, None, |_| {})
+            .expect_err("a row too wide");
+        assert!(error.starts_with("dir/a.csv: "), "{error}");
+    }
+
+    #[test]
+    fn only_a_table_is_parsed_on_from_the_rows_it_had() {
+        let separator = Separator::Comma;
+        let options = ParseOptions::default();
+        let old = Input::Table(separator)
+            .parse("a,b\n1,2\n", Path::new("a.csv"), &options, None, |_| {})
+            .unwrap();
+        let more = "a,b\n1,2\n3,4\n";
+        let grown = Input::Table(separator).parse_grown(&old, more, Path::new("a.csv"));
+        let whole = Input::Table(separator).parse(more, Path::new("a.csv"), &options, None, |_| {});
+        assert_eq!(grown.expect("it grew").unwrap(), whole.unwrap());
+        assert!(
+            Input::Markdown
+                .parse_grown(&old, more, Path::new("a.md"))
+                .is_none()
+        );
     }
 
     fn language_of(name: &str, source: &str) -> Option<String> {
