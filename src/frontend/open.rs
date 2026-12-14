@@ -2,7 +2,7 @@
 //! What is opened is read far enough to tell what it is.
 //!
 //! `Opened` is what an open gives: the file read far enough to tell what it
-//! is. `parse_options` gives the options a text file is parsed with.
+//! is. `parse_options` gives the options Markdown is read with.
 //!
 //! What does not belong here is what the file is shown as, which `given.rs`
 //! decides, nor the guess of its format from its bytes
