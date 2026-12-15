@@ -207,8 +207,8 @@ fn tintable(inputs: &Inputs) -> bool {
 }
 
 /// What a frame of a layout borrows, besides its lines and its view: the
-/// look of a search's marks, the colours a fade mixes, the status line's
-/// names and what the lines show.
+/// look of a search's marks, the colours a fade mixes, the chrome's looks,
+/// the status line's names and what the lines show.
 pub(crate) struct Ready<'a> {
     marks: Marks,
     rgb: Option<Rgb>,
@@ -279,7 +279,7 @@ impl<'a> Ready<'a> {
         }
     }
 
-    /// The status line of `laid` for `inputs`, with `loading` in place of the
+    /// The status line of `laid`, in the reading mode of `inputs`, with `loading` in place of the
     /// name while images load, in a window of `columns` that has a row for it
     /// when `bar`, with a contents bar of `contents` columns.
     pub(crate) fn status<'s>(

@@ -34,7 +34,7 @@ use crate::typeset::wrap;
 /// panels, made once from the inputs of a round and shared by the frames
 /// of its turns.
 pub(crate) struct Chrome {
-    /// The help panel's style, and that of its notes.
+    /// The help panel's style.
     pub(crate) panel: Style,
     /// The style of the panel's notes.
     pub(crate) muted: Style,
