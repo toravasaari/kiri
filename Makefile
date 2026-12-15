@@ -102,6 +102,8 @@ NEXTEST = python3 scripts/slow-tests.py
 # container) in two runs in a row goes on this list by itself, first in it,
 # through $(NEXTEST); commit the change.
 SLOW_TESTS = \
+	pager::tests::image_budget::an_animation_let_go_of_is_read_again_and_plays_when_started \
+	pager::tests::image_budget::in_reading_mode_the_photos_on_the_parts_in_view_are_held_past_a_small_budget \
 	pager::tests::long_blocks::the_laying_out_note_of_a_one_block_document_is_the_place_in_the_block \
 	pager::tests::reading_parts::the_percent_while_a_layout_goes_on_to_a_place_is_the_place_in_the_document \
 	pager::tests::reading_parts::the_status_line_shows_the_rows_percent_when_the_work_makes_the_layout_whole \
