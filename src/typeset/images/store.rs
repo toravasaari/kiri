@@ -339,6 +339,16 @@ impl Images {
             .sum()
     }
 
+    /// The bytes the picture `key` takes when it is held: its pixels, or
+    /// those it had before they were let go of, or those its measure says
+    /// it will take; none for one that has not come.
+    pub fn bytes_of(&self, key: &ImageKey) -> u64 {
+        match self.get(key) {
+            Some(Ok(source)) => source.bytes(),
+            _ => self.evicted_bytes(key).unwrap_or(0),
+        }
+    }
+
     /// Notes that a frame was drawn that shows the pictures `keys`: the use
     /// clock moves on by one, and each of them was last shown now. It takes
     /// `&self`, as the writer of the frame holds the store.

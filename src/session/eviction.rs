@@ -72,7 +72,7 @@ impl Note {
             for key in pictures(&found).into_iter().filter(|key| seen.insert(*key)) {
                 placed.push((key.clone(), found.in_view()));
                 if !found.in_view() {
-                    bytes = bytes.saturating_add(bytes_of(images, key));
+                    bytes = bytes.saturating_add(images.bytes_of(key));
                     stop |= bytes > budget || (goes.contains(key) && not_sized(images, key));
                 }
             }
@@ -146,16 +146,6 @@ pub fn in_view(lines: &[Line], visible: Range<usize>) -> Vec<&ImageKey> {
         .collect()
 }
 
-/// The bytes the picture `key` takes in `images` when it is held: its
-/// pixels, or those it had before they were let go of, or those its
-/// measure says it will take; none for one that has not come.
-fn bytes_of(images: &Images, key: &ImageKey) -> u64 {
-    match images.get(key) {
-        Some(Ok(source)) => source.bytes(),
-        _ => images.evicted_bytes(key).unwrap_or(0),
-    }
-}
-
 /// The pictures that are not let go of, and are read again when they were,
 /// with `budget` bytes for the pictures held: those `top`'s note had in
 /// view, always; then `return_screen`, the pictures the view under it
@@ -177,13 +167,13 @@ pub fn protected(
     let mut bytes = 0u64;
     for key in top.into_iter().flat_map(Note::in_view) {
         if set.insert(key.clone()) {
-            bytes = bytes.saturating_add(bytes_of(images, key));
+            bytes = bytes.saturating_add(images.bytes_of(key));
         }
     }
     // A return-screen picture that does not fit is skipped: it must not take
     // the protection of the top's near pictures, which a larger one stops.
     for key in return_screen {
-        let more = bytes.saturating_add(bytes_of(images, key));
+        let more = bytes.saturating_add(images.bytes_of(key));
         if !set.contains(key) && more <= budget {
             set.insert(key.clone());
             bytes = more;
@@ -198,7 +188,7 @@ pub fn protected(
         if may_go.contains(key) && not_sized(images, key) {
             break;
         }
-        let more = bytes.saturating_add(bytes_of(images, key));
+        let more = bytes.saturating_add(images.bytes_of(key));
         if more > budget {
             break;
         }
@@ -291,7 +281,7 @@ pub fn evictions(images: &Images, budget: u64, deck: &[Option<&Note>]) -> Vec<Im
                 })
             });
         for key in budget::over(total, budget, candidates.collect()) {
-            total = total.saturating_sub(bytes_of(images, key));
+            total = total.saturating_sub(images.bytes_of(key));
             gone.push(key.clone());
         }
     }
