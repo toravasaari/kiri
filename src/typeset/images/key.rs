@@ -278,4 +278,110 @@ mod tests {
         let formula = ImageKey::rendered(INLINE_FORMULA, "x\n");
         assert_eq!(formula.to_string(), "inline formula");
     }
+
+    #[test]
+    fn every_kind_says_what_it_is() {
+        assert_eq!(ImageKey::from("fern.png").to_string(), "fern.png");
+        assert_eq!(
+            ImageKey::heading(2, "A b", (10, 20)).to_string(),
+            "heading \"A b\""
+        );
+        let part = ImageKey::Page {
+            document: 0,
+            page: 7,
+            slice: 2,
+            overlay: 0,
+        };
+        assert_eq!(part.to_string(), "part 2 of a page of text");
+        let band = ImageKey::Band {
+            document: 0,
+            page: 7,
+            band: 1,
+            slice: 0,
+            offset: 0,
+            selected: false,
+            overlay: 0,
+        };
+        assert_eq!(band.to_string(), "band 1 of a page of text");
+    }
+
+    #[test]
+    fn in_document_moves_each_kind_to_the_given_document() {
+        let url = ImageKey::from("fern.png").in_document(3);
+        assert_eq!(
+            url,
+            ImageKey::Url {
+                document: 3,
+                url: "fern.png".to_owned(),
+            }
+        );
+        assert_eq!(url.document(), 3);
+        let diagram = ImageKey::diagram("mermaid", "a", 9, 0).in_document(3);
+        assert_eq!(diagram.document(), 3);
+        assert_eq!(diagram, ImageKey::diagram("mermaid", "a", 9, 3));
+        let heading = ImageKey::heading(1, "x", (10, 20)).in_document(3);
+        assert_eq!(heading.document(), 3);
+    }
+
+    #[test]
+    fn a_part_and_a_band_keep_the_document_they_are_built_for() {
+        let part = ImageKey::Page {
+            document: 5,
+            page: 7,
+            slice: 2,
+            overlay: 0,
+        };
+        assert_eq!(part.document(), 5);
+        let band = ImageKey::Band {
+            document: 5,
+            page: 7,
+            band: 1,
+            slice: 0,
+            offset: 0,
+            selected: false,
+            overlay: 0,
+        };
+        assert_eq!(band.document(), 5);
+    }
+
+    #[test]
+    fn without_overlay_clears_a_part_and_keeps_a_band_as_it_is() {
+        let part = ImageKey::Page {
+            document: 1,
+            page: 7,
+            slice: 2,
+            overlay: 99,
+        };
+        assert_eq!(
+            part.without_overlay(),
+            ImageKey::Page {
+                document: 1,
+                page: 7,
+                slice: 2,
+                overlay: 0,
+            }
+        );
+        let band = ImageKey::Band {
+            document: 1,
+            page: 7,
+            band: 1,
+            slice: 0,
+            offset: 4,
+            selected: true,
+            overlay: 99,
+        };
+        assert_eq!(band.without_overlay(), band);
+        let url = ImageKey::from("fern.png");
+        assert_eq!(url.without_overlay(), url);
+    }
+
+    #[test]
+    fn with_look_changes_a_diagram_and_leaves_a_url_as_it_was() {
+        let url = ImageKey::from("fern.png");
+        assert_eq!(url.clone().with_look(5), url);
+        assert_eq!(
+            ImageKey::diagram("mermaid", "a", 0, 0).with_look(5),
+            ImageKey::diagram("mermaid", "a", 5, 0)
+        );
+    }
 }

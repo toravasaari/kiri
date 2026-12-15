@@ -3004,3 +3004,49 @@ fn no_signal_on_sixel_or_for_a_frame_without_an_animation() {
     encoder.id(&placement, &images, &caps, &mut out).unwrap();
     assert!(!encoder.take_redrew(), "a still image");
 }
+
+#[test]
+fn a_reading_key_whose_page_is_not_in_pages_has_no_pixels() {
+    use crate::typeset::images::size::Size;
+    let images = Images::new();
+    let (pages, overlays): (Pages, Overlays) = (HashMap::new(), HashMap::new());
+    let size = Size {
+        width: 20,
+        height: 20,
+        columns: 2,
+        rows: 1,
+    };
+    let keys = [
+        ImageKey::Page {
+            document: 0,
+            page: 9,
+            slice: 0,
+            overlay: 0,
+        },
+        ImageKey::Band {
+            document: 0,
+            page: 9,
+            band: 0,
+            slice: 0,
+            offset: 0,
+            selected: false,
+            overlay: 0,
+        },
+    ];
+    for key in keys {
+        let placement = Placement::block(key.clone(), size, Shows::Image);
+        let err = Scaled::new(
+            &placement,
+            &images,
+            (&pages, &overlays),
+            (10, 20),
+            None,
+            None,
+            &HashMap::new(),
+        )
+        .err()
+        .expect("a key with no pixels");
+        assert_eq!(err.kind(), io::ErrorKind::InvalidInput);
+        assert_eq!(err.to_string(), format!("no pixels for image {key}"));
+    }
+}
