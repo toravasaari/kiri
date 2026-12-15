@@ -246,6 +246,25 @@ fn a_note_is_kept_once_for_each_image_and_size_and_goes_with_a_new_image() {
 }
 
 #[test]
+fn evicting_an_animation_notes_the_bytes_of_all_its_frames() {
+    use crate::typeset::images::animation::{Animation, Frame, Plays};
+    let frame = Frame {
+        image: RgbaImage::new(10, 10),
+        gap: std::time::Duration::ZERO,
+    };
+    let animation = Source::Animated(std::sync::Arc::new(Animation {
+        frames: vec![frame; 3],
+        plays: Plays::Forever,
+        over_budget: false,
+    }));
+    let mut images = Images::new();
+    let key = ImageKey::from("three.gif");
+    images.insert(key.clone(), Ok(animation));
+    assert_eq!(images.evict(&key), Some(3 * 400));
+    assert_eq!(images.evicted_bytes(&key), Some(3 * 400));
+}
+
+#[test]
 fn an_animation_over_the_budget_is_warned_of() {
     use crate::typeset::images::animation::{Animation, Frame, Plays};
     let frame = Frame {
