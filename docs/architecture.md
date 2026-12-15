@@ -1241,8 +1241,9 @@ outside those four directories.
   which wire the parts together.
 
 Each part uses only the parts above it in this list: the base uses none,
-the typesetting engine uses only the base, the terminal layer uses the typesetting
-engine, the state engine uses both, and the platform uses all four. A
+the typesetting engine uses only the base, the terminal layer uses the base and
+the typesetting engine, the state engine uses those two and the terminal layer,
+and the platform uses all four. A
 mixed module (`images`, `diagrams`, `pager`, `config`, `term`) has code in
 two parts, so its pieces follow this rule one by one. The guard test allows
 no exceptions to the rule today, and none remain inside a mixed module

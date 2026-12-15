@@ -1,7 +1,7 @@
 //! The rule that picks what to let go of when a budget of bytes is over: the least recently used first.
 //!
-//! The terminal layer's ledger of what the terminal holds and the store of
-//! decoded pictures are its two users. Each keeps its own budget and its own
+//! The terminal layer's ledger of what the terminal holds is its user, and
+//! the store of decoded pictures will be the second. Each keeps its own budget and its own
 //! filters (what is in view, what nothing holds), and passes in the
 //! candidates that are left; the rule only sorts and counts.
 

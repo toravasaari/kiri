@@ -15,7 +15,7 @@ import re
 import sys
 from pathlib import Path
 
-# The parts, in the order of docs/architecture.md, "The four parts". The three
+# The parts, in the order of docs/architecture.md, "The five parts". The four
 # first are directories of src/; the platform is everything else.
 # Also in tests/it/guard_direction.rs (PARTS), which the tests compare.
 PARTS = ["base", "typeset", "present", "session", "platform"]
