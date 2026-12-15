@@ -264,6 +264,25 @@ impl Parts {
         seen
     }
 
+    /// The rows of each text that `seen`, which is [`Parts::seen`], says the
+    /// page shows, in its order: [`Parts::rows_of`] of the bytes it shows,
+    /// `None` for a picture and for a text on no line. They are found the
+    /// first time and kept with the page, so that what the map reads of the
+    /// page and the record of it that is kept when it is let go share them.
+    pub fn seen_rows(&self, seen: &[Seen]) -> &[Option<Rows>] {
+        let rows = self.seen_rows.get_or_init(|| {
+            (seen.iter())
+                .map(|seen| {
+                    let item = seen.item.filter(|_| !seen.origin.picture)?;
+                    let shown = &seen.origin.shown;
+                    self.rows_of(item, shown.start as usize..shown.end as usize)
+                })
+                .collect()
+        });
+        debug_assert_eq!(rows.len(), seen.len(), "`seen` is what the page shows");
+        rows
+    }
+
     /// The rows of the page that the pixels from `from` down to `to` are
     /// on, counted from the top of the page: every row they touch, and at
     /// least one.

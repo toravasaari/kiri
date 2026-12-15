@@ -6,6 +6,7 @@ use crate::typeset::parse::parse;
 use crate::typeset::reading::Fonts;
 use crate::typeset::reading::engine::Reading;
 use crate::typeset::reading::page::Wide;
+use crate::typeset::reading::text::boxes_run;
 use crate::typeset::style::Measured;
 use std::rc::Rc;
 
@@ -238,6 +239,28 @@ fn a_layout_that_lets_pages_go_keeps_the_newest_and_the_others_stand_in_as_many(
             "line {line}"
         );
     }
+}
+
+#[test]
+fn a_page_that_is_let_go_has_its_rows_found_once_for_the_map_and_its_record() {
+    let document = longer();
+    let inputs = inputs(true);
+    let whole = driver::laid(Content::Document(&document), &inputs);
+    // What the map of all the pages laid out finds, each page once.
+    let before = boxes_run();
+    crate::typeset::locate::Map::new(whole.lines(), whole.blocks());
+    let once = boxes_run() - before;
+    assert!(once > 100, "{once}");
+    // The layout that lets each page go as the next comes makes the map of
+    // it and the record of the page that is let go.
+    let before = boxes_run();
+    let laid = letting_go(&document, &inputs, 1);
+    assert!(laid.lines().iter().filter(|line| stands_in(line)).count() > 100);
+    assert_eq!(
+        boxes_run() - before,
+        once,
+        "each page's rows are found once"
+    );
 }
 
 #[test]

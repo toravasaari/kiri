@@ -97,16 +97,16 @@ impl PageRecord {
         // The lines of each text are the same for every part of it that is
         // seen: a long code block has thousands of parts and as many lines.
         let mut line_rows = std::collections::HashMap::new();
-        let texts = (parts.seen().into_iter())
-            .map(|seen| {
+        let seen = parts.seen();
+        let rows_of = parts.seen_rows(&seen);
+        let texts = (seen.into_iter().zip(rows_of))
+            .map(|(seen, found)| {
                 if !seen.origin.picture {
                     with_text.insert(seen.block);
                 }
                 let (rows, lines) = match seen.item.filter(|_| !seen.origin.picture) {
                     Some(item) => {
-                        let shown = &seen.origin.shown;
-                        let bytes = shown.start as usize..shown.end as usize;
-                        let rows = parts.rows_of(item, bytes).map(|found| found.rows);
+                        let rows = found.as_ref().map(|found| found.rows.clone());
                         let lines = line_rows.entry(item).or_insert_with(|| {
                             let lines = (parts.text_lines(item).into_iter())
                                 .map(|(bytes, rows)| (small(bytes), small(rows)))

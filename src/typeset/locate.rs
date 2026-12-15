@@ -697,7 +697,9 @@ impl Map {
                 .map(|_| self.band_id(&mut reuse))
                 .collect();
             let mut with_text = std::collections::BTreeSet::new();
-            for seen in parts.seen() {
+            let seen = parts.seen();
+            let rows_of = parts.seen_rows(&seen);
+            for (seen, found) in seen.iter().zip(rows_of) {
                 let info = self.blocks.get(seen.block).clone();
                 let on_page = |found: Range<usize>| {
                     let start = rows.start;
@@ -705,10 +707,8 @@ impl Map {
                 };
                 let (at, found) = match seen.item.filter(|_| !seen.origin.picture) {
                     Some(item) => {
-                        let shown = seen.origin.shown.clone();
-                        let bytes = shown.start as usize..shown.end as usize;
-                        let found = parts.rows_of(item, bytes);
-                        let found = found.map_or(0..0, |found| on_page(found.rows));
+                        let found = found.as_ref();
+                        let found = found.map_or(0..0, |found| on_page(found.rows.clone()));
                         (At::Item { page: first, item }, found)
                     }
                     None => {

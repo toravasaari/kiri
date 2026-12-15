@@ -217,6 +217,9 @@ pub struct Parts {
     pub(super) link_rows: places::LinkRows,
     /// The glyphs of every page drawn, which the parts draw through.
     pub(super) glyphs: Rc<RefCell<GlyphCache>>,
+    /// The rows of each text [`Parts::seen`] says, found the first time they
+    /// are asked for ([`Parts::seen_rows`]).
+    pub(super) seen_rows: std::cell::OnceCell<Vec<Option<places::Rows>>>,
 }
 
 /// A link over some cells of a row of a page: the columns of the page's
@@ -581,6 +584,7 @@ pub fn lines(blocks: &[impl Laid], ids: &[Ids], reading: &Reading, setting: &Set
         ids: ids.to_vec(),
         link_rows,
         glyphs: Rc::clone(&reading.glyphs),
+        seen_rows: std::cell::OnceCell::new(),
     });
     super::animated::note_stills(&parts, images);
     let lead = Span::new(&" ".repeat(usize::from(left)), Style::default());
