@@ -102,6 +102,11 @@ NEXTEST = python3 scripts/slow-tests.py
 # container) in two runs in a row goes on this list by itself, first in it,
 # through $(NEXTEST); commit the change.
 SLOW_TESTS = \
+	pager::tests::long_blocks::the_laying_out_note_of_a_one_block_document_is_the_place_in_the_block \
+	pager::tests::reading_parts::the_percent_while_a_layout_goes_on_to_a_place_is_the_place_in_the_document \
+	pager::tests::reading_parts::the_status_line_shows_the_rows_percent_when_the_work_makes_the_layout_whole \
+	typeset::near::tests::a_stretch_of_a_long_block_laid_let_go_and_laid_again_is_the_same_page \
+	typeset::reading::pen::tests::a_long_text_has_the_colours_of_its_highlighting_too \
 	pager::tests::reading_parts::the_percent_to_a_place_is_the_same_when_a_note_is_defined_at_the_top \
 	pager::tests::long_blocks::the_percent_of_a_long_block_laid_to_a_place_is_the_place_in_the_document \
 	pager::tests::long_blocks::a_search_in_a_long_code_block_goes_to_each_match_and_shows_it \
