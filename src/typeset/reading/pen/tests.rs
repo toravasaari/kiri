@@ -317,3 +317,21 @@ fn the_first_frame_of_a_long_code_block_lays_out_a_window_of_stretches_and_no_mo
     // brings it past the row asked for.
     assert!(laid.len() < 4_000, "{} rows are laid out", laid.len());
 }
+
+/// A paragraph of many lines is not a code block, and the pen does not cut
+/// it: it is one page, as it was. A text file is a code block of its own
+/// (see `text`), and a Markdown paragraph of thousands of lines without a
+/// blank one is rare.
+#[test]
+fn a_paragraph_of_twenty_thousand_lines_is_still_laid_out_whole() {
+    let source: String = (0..20_000)
+        .map(|n| format!("line {n} of one paragraph, with some words in it to wrap around\n"))
+        .collect();
+    let document = parse::parse(&source);
+    let inputs = inputs(Wide::Wrap);
+    let content = Content::Document(&document);
+    let mut laid = crate::typeset::laid::Laid::begin_measured(content, 0, &inputs);
+    laid.extend(content, &inputs, 1);
+    assert!(laid.is_whole());
+    assert_eq!(laid.len(), 19_599);
+}
