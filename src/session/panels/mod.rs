@@ -183,8 +183,9 @@ pub(crate) enum Scroll {
 pub(crate) struct PanelScroll {
     pub(crate) scroll: Scroll,
     /// The half rows between the bar's start and the place that was
-    /// pressed, while the bar is dragged.
-    grip: Option<usize>,
+    /// pressed, while the bar is dragged: negative where the bar starts in the
+    /// lower half of the pressed cell.
+    grip: Option<isize>,
 }
 
 /// What a press of the left button did to a panel.
@@ -225,8 +226,7 @@ impl PanelScroll {
         match scrollbar::press(thumb, row - first) {
             Grabbed::Page { down: false } => self.scroll(Motion::PageUp, shape.total, rows),
             Grabbed::Page { down: true } => self.scroll(Motion::PageDown, shape.total, rows),
-            // The grip saturates at the thumb's top for now.
-            Grabbed::Grip(grip) => self.grip = Some(usize::try_from(grip).unwrap_or(0)),
+            Grabbed::Grip(grip) => self.grip = Some(grip),
         }
         Pressed::Inside
     }
@@ -238,7 +238,7 @@ impl PanelScroll {
             return;
         };
         let half = 2 * row.saturating_sub(shape.first_row());
-        self.scroll = Scroll::Line(shape.line_at(half.saturating_sub(grip)));
+        self.scroll = Scroll::Line(shape.line_at(scrollbar::start_of(half, grip)));
     }
 
     /// The button let go: the bar is let go too.
