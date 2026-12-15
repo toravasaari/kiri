@@ -1494,3 +1494,20 @@ fn the_share_of_a_place_in_several_files_counts_the_files_before_it() {
     assert_eq!(content.share_at(&Pos::block(0, &[0])), Some(0));
     assert_eq!(content.share_at(&Pos::block(2, &[0])), None);
 }
+
+#[test]
+fn the_size_of_the_source_is_the_whole_source_when_a_note_defined_early_comes_last() {
+    // The footnotes list is the last block, and its one note is defined at
+    // the top: the last place in path order is not the end of the source.
+    let source = format!("x[^1]\n\n[^1]: note\n\n{}", "a paragraph\n\n".repeat(1000));
+    let document = parse(&source);
+    let content = Content::Document(&document);
+    let last = document.blocks.len() - 1;
+    let share = |block: usize| content.share_at(&Pos::block(0, &[block]));
+    assert_eq!(share(0), Some(0));
+    // The paragraph in the middle of the document is about half way down.
+    let middle = share(500).unwrap();
+    assert!((45..=55).contains(&middle), "the middle: {middle}");
+    let near = share(last - 3).unwrap();
+    assert!(near > 90, "near the end: {near}");
+}

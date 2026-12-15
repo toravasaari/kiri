@@ -135,10 +135,11 @@ impl SourceMap {
         self.get(path).map(|place| place.line)
     }
 
-    /// How many bytes of the source the blocks reach: the end of the last
-    /// block that has a place. `None` when no block has one.
+    /// How many bytes of the source the blocks reach: the largest end of
+    /// any block's place, as the last block in path order, the footnotes
+    /// list, may end early. `None` when no block has a place.
     pub fn source_size(&self) -> Option<usize> {
-        self.0.last_key_value().map(|(_, place)| place.bytes.end)
+        self.0.values().map(|place| place.bytes.end).max()
     }
 
     /// The byte of the source that the block at `path` starts at, or that
