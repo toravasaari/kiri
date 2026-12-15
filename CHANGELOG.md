@@ -15,6 +15,8 @@ kiri stays at 0.x until its command line settles.
 ### Changed
 
 - `kiri --doctor` lists every setting by its key in the configuration file.
+- Reading mode opens a long document at once, with its first page, and takes
+  much less memory.
 
 ### Fixed
 
