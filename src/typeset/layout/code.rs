@@ -552,6 +552,27 @@ pub(super) fn on_background(line: Vec<Span>, background: Option<Color>) -> Vec<S
         .collect()
 }
 
+/// The first column of the next tab stop after `column`: stops are four
+/// columns apart.
+fn tab_stop(column: usize) -> usize {
+    column + 4 - column % 4
+}
+
+/// How many columns `line` takes when its tabs are spread to stops of four
+/// and each run of text between them is as wide as the width of the string
+/// says, a wide character or a sequence that makes one counting as two:
+/// `expand_tabs` shows it that wide.
+pub(crate) fn columns(line: &str) -> usize {
+    let mut column = 0;
+    for (n, part) in line.split('\t').enumerate() {
+        if n > 0 {
+            column = tab_stop(column);
+        }
+        column += part.width();
+    }
+    column
+}
+
 pub(crate) fn expand_tabs(line: &str) -> String {
     expand_tabs_with(line).0
 }
@@ -562,10 +583,16 @@ pub(crate) fn expand_tabs(line: &str) -> String {
 fn expand_tabs_with(line: &str) -> (String, Vec<Origin>) {
     let mut out = String::new();
     let mut origins: Vec<Origin> = Vec::new();
+    // The columns up to the text since the last tab, and where it starts:
+    // as `columns` counts them.
+    let (mut column, mut part) = (0, 0);
     for (at, c) in line.char_indices() {
         let start = out.len();
         if c == '\t' {
-            let spaces = 4 - out.width() % 4;
+            column += line[part..at].width();
+            let spaces = tab_stop(column) - column;
+            column += spaces;
+            part = at + 1;
             out.push_str(&" ".repeat(spaces));
         } else {
             out.push(c);
@@ -691,5 +718,22 @@ mod tests {
         let palette = Some(Color::Palette(7));
         assert_eq!(halfway(palette, Some(page)), palette);
         assert_eq!(halfway(None, Some(page)), None);
+    }
+
+    #[test]
+    fn the_columns_of_a_line_are_the_width_of_the_line_with_its_tabs_spread() {
+        let lines = [
+            "plain",
+            "\tone\ttwo\t\tx",
+            "漢字\tx",
+            "e\u{301}\tx",
+            // A sequence that is one wide glyph, then a tab.
+            "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}\tx",
+            "\u{2764}\u{FE0F}\tx",
+            "a\u{2764}\u{FE0F}\t\u{2764}\u{FE0F}\tx",
+        ];
+        for line in lines {
+            assert_eq!(columns(line), expand_tabs(line).width(), "{line:?}");
+        }
     }
 }

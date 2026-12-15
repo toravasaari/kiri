@@ -4,10 +4,8 @@
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 
-use unicode_width::UnicodeWidthChar;
-
-use crate::typeset::layout::code_rows;
 use crate::typeset::layout::highlight;
+use crate::typeset::layout::{code_rows, columns};
 use crate::typeset::reading::page::{
     BAR_ROOM, Band, FITS, Flow, Label, Picture, Shape, UNBOUNDED, Wide, push_with,
 };
@@ -404,15 +402,7 @@ impl Flow<'_> {
             UNBOUNDED,
         );
         let advance = probe.content_widths().1 / PROBE as f32;
-        let widest = (code.split('\n'))
-            .map(|line| {
-                line.chars().fold(0, |columns, c| match c {
-                    '\t' => columns + 4 - columns % 4,
-                    c => columns + c.width().unwrap_or(0),
-                })
-            })
-            .max()
-            .unwrap_or(0);
+        let widest = (code.split('\n')).map(columns).max().unwrap_or(0);
         widest as f32 * advance
     }
 

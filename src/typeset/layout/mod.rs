@@ -36,7 +36,7 @@ pub(crate) mod rows;
 pub(crate) mod summary;
 
 pub use code::CodeColors;
-pub(crate) use code::{code_rows, expand_tabs};
+pub(crate) use code::{code_rows, columns, expand_tabs};
 pub(crate) use front_matter::texts_hidden;
 
 use std::cell::{Cell, RefCell};
