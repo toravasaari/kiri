@@ -30,6 +30,50 @@ use crate::typeset::locate::Map;
 use crate::typeset::style::{self, Line, Span, Style};
 use crate::typeset::wrap;
 
+/// The look of the chrome: the status line, the contents bar and the
+/// panels, made once from the inputs of a round and shared by the frames
+/// of its turns.
+pub(crate) struct Chrome {
+    /// The help panel's style.
+    pub(crate) panel: Style,
+    /// The style of the panel's notes.
+    pub(crate) muted: Style,
+    /// The look of the status line's parts.
+    pub(crate) styles: status::Styles,
+    /// The look of the contents bar's rows.
+    pub(crate) rows: sidebar::Looks,
+    /// The bar of a panel that scrolls: the track as its background, the
+    /// bar as its foreground, for the cells of whole and half blocks.
+    pub(crate) scrollbar: Style,
+    /// The style of the warning line: the theme's error colour on the
+    /// page.
+    pub(crate) red: Style,
+}
+
+impl Chrome {
+    /// The look of the chrome for `inputs`.
+    pub(crate) fn new(inputs: &Inputs) -> Self {
+        let panel = Style {
+            fg: inputs.theme.foreground,
+            bg: inputs.theme.background,
+            ..Style::default()
+        };
+        let styles = status::Styles::new(&inputs.theme, &inputs.caps);
+        let muted = style::muted(&inputs.theme, panel.clone());
+        Chrome {
+            rows: sidebar::Looks::new(&inputs.theme, &inputs.caps, &panel, &muted, &styles.badge),
+            muted,
+            styles,
+            scrollbar: panels::scrollbar(&inputs.theme, &inputs.caps),
+            red: Style {
+                fg: inputs.theme.error,
+                ..panel.clone()
+            },
+            panel,
+        }
+    }
+}
+
 /// What the status line and the help panel show and how, apart from the
 /// position.
 pub(crate) struct Status<'a> {
@@ -46,64 +90,41 @@ pub(crate) struct Status<'a> {
     /// The columns of the contents bar at the window's left; none when it
     /// is not shown.
     pub(crate) contents: u16,
-    /// The look of the bar's rows.
-    pub(crate) rows: sidebar::Looks,
-    pub(crate) styles: status::Styles,
     /// The window's columns.
     pub(crate) width: u16,
     /// Whether the window has a row for the status line besides the
     /// document's.
     pub(crate) bar: bool,
-    /// The help panel's style, and that of its notes.
-    pub(crate) panel: Style,
-    pub(crate) muted: Style,
-    /// The bar of a panel that scrolls: the track as its background, the
-    /// bar as its foreground, for the cells of whole and half blocks.
-    pub(crate) scrollbar: Style,
-    /// The style of the warning line: the theme's error colour on the
-    /// page.
-    pub(crate) red: Style,
+    /// The looks of the chrome.
+    pub(crate) chrome: &'a Chrome,
     /// Whether the document is shown in reading mode.
     pub(crate) reading: bool,
 }
 
 impl<'a> Status<'a> {
-    /// The status line and the panels' look for `inputs`, in a window of
+    /// The status line and the panels' look from `chrome`, in a window of
     /// `width` columns that has a row for the status line when `bar`, and
     /// a contents bar of `contents` columns, calling a lone document
     /// `name`; `loading` stands in place of the name while images load.
+    /// `reading` says whether the document is shown in reading mode.
     pub(crate) fn new(
         name: &'a str,
         loading: Option<String>,
         (files, path): (Files<'a>, Vec<&'a str>),
-        inputs: &Inputs,
+        chrome: &'a Chrome,
+        reading: bool,
         (width, bar, contents): (u16, bool, u16),
     ) -> Self {
-        let panel = Style {
-            fg: inputs.theme.foreground,
-            bg: inputs.theme.background,
-            ..Style::default()
-        };
-        let styles = status::Styles::new(&inputs.theme, &inputs.caps);
-        let muted = style::muted(&inputs.theme, panel.clone());
         Status {
             name,
             loading,
             files,
             path,
             contents,
-            rows: sidebar::Looks::new(&inputs.theme, &inputs.caps, &panel, &muted, &styles.badge),
-            styles,
             width,
             bar,
-            muted,
-            scrollbar: panels::scrollbar(&inputs.theme, &inputs.caps),
-            red: Style {
-                fg: inputs.theme.error,
-                ..panel.clone()
-            },
-            panel,
-            reading: inputs.reading.is_some(),
+            chrome,
+            reading,
         }
     }
 }
@@ -128,22 +149,26 @@ impl Status<'_> {
         }
         let width = usize::from(self.width);
         match state.deck.status_line() {
-            StatusLine::Prompt(term) => {
-                (status::prompt('/', term, width, &self.styles), Vec::new())
-            }
-            StatusLine::Colon => (status::prompt(':', "", width, &self.styles), Vec::new()),
+            StatusLine::Prompt(term) => (
+                status::prompt('/', term, width, &self.chrome.styles),
+                Vec::new(),
+            ),
+            StatusLine::Colon => (
+                status::prompt(':', "", width, &self.chrome.styles),
+                Vec::new(),
+            ),
             // While the contents bar, when the window shows one, has the focus,
             // the line names its keys.
             StatusLine::Document if self.contents > 0 && state.selected_entry().is_some() => {
                 let found = state.found(None, None);
-                let spans = status::contents(position, found, width, &self.styles);
+                let spans = status::contents(position, found, width, &self.chrome.styles);
                 (spans, Vec::new())
             }
             StatusLine::Document => {
                 let flash = fade
                     .filter(|_| state.document().jumped.is_some_and(|jump| jump.around))
-                    .map(|fade| self.styles.number(fade));
-                let fading = out.and_then(|out| self.styles.fading(out));
+                    .map(|fade| self.chrome.styles.number(fade));
+                let fading = out.and_then(|out| self.chrome.styles.fading(out));
                 let found = state.found(flash, fading);
                 let count = state.document().warnings.len() + state.document().notes.len();
                 let file = state.document().file(&self.files, view.top());
@@ -165,7 +190,7 @@ impl Status<'_> {
                     reading: self.reading,
                     warnings: (count > 0).then(|| status::Warned {
                         count,
-                        flash: counted.map(|fade| self.styles.number(fade)),
+                        flash: counted.map(|fade| self.chrome.styles.number(fade)),
                     }),
                     pill: state.document().animation.pill_drawn(now),
                     // The picture Tab selected, also when it is the one the
@@ -177,7 +202,7 @@ impl Status<'_> {
                             name: name.clone(),
                             style: Style {
                                 fg: Some(frame),
-                                ..self.styles.bar.clone()
+                                ..self.chrome.styles.bar.clone()
                             },
                             url: false,
                         }),
@@ -187,13 +212,21 @@ impl Status<'_> {
                         // to say what it is; else its address.
                         Some(Kind::Link { url, title, .. }) => Some(status::Selected {
                             name: title.as_ref().unwrap_or(url).clone(),
-                            style: self.styles.link.clone(),
+                            style: self.chrome.styles.link.clone(),
                             url: title.is_none(),
                         }),
                         None => None,
                     },
                 };
-                status::spans_named(name, place, position, tags, found, width, &self.styles)
+                status::spans_named(
+                    name,
+                    place,
+                    position,
+                    tags,
+                    found,
+                    width,
+                    &self.chrome.styles,
+                )
             }
         }
     }
@@ -217,17 +250,17 @@ impl Status<'_> {
         // The rest of the text, mixed towards the page; the muted style
         // where the colours are not known.
         let mixed = rgb.and_then(|rgb| {
-            let (text, page) = rgb.colors(&self.panel)?;
+            let (text, page) = rgb.colors(&self.chrome.panel)?;
             text.mix(page, 0.4)
         });
         let dim = match mixed {
             Some(color) => Style {
                 fg: Some(color),
-                ..self.panel.clone()
+                ..self.chrome.panel.clone()
             },
-            None => self.muted.clone(),
+            None => self.chrome.muted.clone(),
         };
-        let (mut red, mut dim) = (self.red.clone(), dim);
+        let (mut red, mut dim) = (self.chrome.red.clone(), dim);
         if let Some(faded) = now.saturating_duration_since(at).checked_sub(WARNING_STAY) {
             let fade = Fade {
                 elapsed: faded,
@@ -645,14 +678,17 @@ impl Layout<'_> {
         let current = state.current_entry(contents, self.map, self.view);
         let size = (columns, self.view.rows());
         // While the border is dragged it is drawn in the focus's colour.
-        let dragged = state.sidebar.dragging.then(|| self.status.rows.dragged());
+        let dragged = state
+            .sidebar
+            .dragging
+            .then(|| self.status.chrome.rows.dragged());
         sidebar::rows(
             contents,
             (&state.folds, &edition.names),
             (current, state.selected_entry()),
             size,
             (
-                dragged.as_ref().unwrap_or(&self.status.rows),
+                dragged.as_ref().unwrap_or(&self.status.chrome.rows),
                 state.document().bar_first,
             ),
         )
@@ -674,7 +710,7 @@ impl Layout<'_> {
             return Vec::new();
         };
         let status = self.status;
-        let styles = (&status.panel, &status.scrollbar);
+        let styles = (&status.chrome.panel, &status.chrome.scrollbar);
         framed(&panel.lines, open.scroll.top(), open.title, styles, &shape)
     }
 
@@ -690,7 +726,7 @@ impl Layout<'_> {
             || state.document().changed.is_some() && self.rgb.is_some()
             || self.status.bar
                 && (state.fade_out(now, self.rgb))
-                    .and_then(|out| self.status.styles.fading(out))
+                    .and_then(|out| self.status.chrome.styles.fading(out))
                     .is_some()
     }
 }
@@ -698,6 +734,23 @@ impl Layout<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The chrome of a theme whose background is `background`.
+    fn chrome_on(background: Option<Color>) -> Chrome {
+        let mut inputs = Inputs::new(crate::typeset::caps::Capabilities::kitty(60));
+        inputs.theme.foreground = Some(Color::Rgb(220, 220, 220));
+        inputs.theme.background = background;
+        Chrome::new(&inputs)
+    }
+
+    #[test]
+    fn a_new_background_changes_the_panel_the_scrollbar_and_the_bar_rows() {
+        let dark = chrome_on(Some(Color::Rgb(30, 30, 46)));
+        let light = chrome_on(Some(Color::Rgb(250, 250, 240)));
+        assert_ne!(dark.panel.bg, light.panel.bg);
+        assert_ne!(dark.scrollbar, light.scrollbar);
+        assert_ne!(dark.rows, light.rows);
+    }
 
     fn placed(row: usize, column: usize, text: &str) -> Placed {
         Placed {

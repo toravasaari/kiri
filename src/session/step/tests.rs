@@ -11,7 +11,7 @@ use crate::session::document::Changed;
 use crate::session::edition::{Edition, Held};
 use crate::session::files::Files;
 use crate::session::follow::{Opening, Return};
-use crate::session::frame::{Layout, Shown, Status};
+use crate::session::frame::{Chrome, Layout, Shown, Status};
 use crate::session::history::{Ahead, Back};
 use crate::session::look::{Change, Look};
 use crate::session::settings::{self, SearchCase};
@@ -160,11 +160,13 @@ fn with_shown_in(
     let rgb = Rgb::new(&inputs.theme, &inputs.caps);
     let files = Files::new(&[], map, lines.len());
     let contents = state.bar_columns(60);
+    let chrome = Chrome::new(&inputs);
     let status = Status::new(
         "notes.md",
         None,
         (files, Vec::new()),
-        &inputs,
+        &chrome,
+        inputs.reading.is_some(),
         (60, true, contents),
     );
     let mut view = View::new(vec![1; lines.len()], rows);
