@@ -405,6 +405,7 @@ mod tests {
         assert_eq!(turned.size, decoded.size());
     }
 
+    #[cfg(feature = "full")]
     #[test]
     fn a_measured_tga_is_measured_in_the_format_its_name_gives() {
         // A TGA has no signature: only its name tells it.
