@@ -123,8 +123,7 @@ impl Images {
         }
         // A hash of the new image is made when it is asked for.
         self.notes.get_mut().retain(|((at, _), _)| at.0 != key);
-        self.prints.get_mut().remove(&key);
-        self.opaques.get_mut().remove(&key);
+        self.forget_derived(&key);
         self.by_key.insert(key, image);
     }
 
@@ -219,9 +218,15 @@ impl Images {
         self.evicted.remove(key);
         self.order.retain(|loaded| loaded != key);
         self.late.remove(key);
+        self.forget_derived(key);
+        self.by_key.remove(key)
+    }
+
+    /// Lets go of what the layout derived from the pixels under `key`: their
+    /// hash and their opaque rows.
+    fn forget_derived(&mut self, key: &ImageKey) {
         self.prints.get_mut().remove(key);
         self.opaques.get_mut().remove(key);
-        self.by_key.remove(key)
     }
 
     /// Lets go of the pixels of the image under `key`, to hold fewer bytes,
@@ -241,8 +246,7 @@ impl Images {
         let source = self.by_key.get(key)?.as_ref().ok()?;
         let (bytes, extent) = (source.bytes(), (source.size(), source.unit()));
         self.by_key.remove(key);
-        self.prints.get_mut().remove(key);
-        self.opaques.get_mut().remove(key);
+        self.forget_derived(key);
         self.note_without_pixels(key, extent, bytes);
         Some(bytes)
     }
