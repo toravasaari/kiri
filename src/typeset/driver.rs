@@ -511,24 +511,30 @@ pub enum Content<'a> {
 impl Content<'_> {
     /// How far into the source `pos` is, in percent of its bytes, the files
     /// of several one after another; `None` when the places of the blocks
-    /// are not known. Where the layout is only laid to a place, this is how
-    /// far down the document that place is: the lines laid say only how far
-    /// down what is laid.
+    /// are not known. A file without places, such as an image, counts as no
+    /// bytes, and a place in it is at its start; when no file has places,
+    /// there is no share. Where the layout is only laid to a place, this is
+    /// how far down the document that place is: the lines laid say only how
+    /// far down what is laid.
     pub fn share_at(&self, pos: &Pos) -> Option<u8> {
         let documents: Vec<&Document> = match self {
             Content::Document(document) => vec![document],
             Content::Files(files) => files.iter().map(|file| &file.document).collect(),
         };
         let sizes = (documents.iter())
-            .map(|document| document.places.source_size())
-            .collect::<Option<Vec<_>>>()?;
+            .map(|document| document.places.source_size().unwrap_or(0))
+            .collect::<Vec<_>>();
         // The end of a block is as far in as its place goes.
         let offset = match pos.within {
             Within::Text { offset, .. } => offset,
             Within::End => usize::MAX,
             Within::Block => 0,
         };
-        let inside = documents.get(pos.file)?.places.byte_at(&pos.path, offset)?;
+        let inside = documents
+            .get(pos.file)?
+            .places
+            .byte_at(&pos.path, offset)
+            .unwrap_or(0);
         let down = sizes[..pos.file].iter().sum::<usize>() + inside;
         let percent = (down * 100).checked_div(sizes.iter().sum())?;
         Some(u8::try_from(percent.min(100)).unwrap_or(100))

@@ -1496,6 +1496,30 @@ fn the_share_of_a_place_in_several_files_counts_the_files_before_it() {
 }
 
 #[test]
+fn a_file_without_places_counts_as_no_bytes_in_the_share_of_several() {
+    // An image file or a diagram has blocks, but no place in a source.
+    let bare = File {
+        name: "picture.png".to_owned(),
+        document: Document::new(vec![Block::Paragraph(Vec::new())]),
+    };
+    let files = [bare.clone(), file_of("b", &"b".repeat(100))];
+    let content = Content::Files(&files);
+    assert_eq!(content.share_at(&Pos::block(1, &[0])), Some(0));
+    let files = [
+        file_of("a", &"a".repeat(100)),
+        bare.clone(),
+        file_of("b", &"b".repeat(100)),
+    ];
+    let content = Content::Files(&files);
+    assert_eq!(content.share_at(&Pos::block(2, &[0])), Some(50));
+    // The place of a file without places has no share of its own, and
+    // when all the files lack places, nothing has one.
+    assert_eq!(content.share_at(&Pos::block(1, &[0])), Some(50));
+    let files = [bare.clone(), bare];
+    assert_eq!(Content::Files(&files).share_at(&Pos::block(1, &[0])), None);
+}
+
+#[test]
 fn the_size_of_the_source_is_the_whole_source_when_a_note_defined_early_comes_last() {
     // The footnotes list is the last block, and its one note is defined at
     // the top: the last place in path order is not the end of the source.
