@@ -378,8 +378,7 @@ fn with_a_small_budget_no_photo_loads_twice_while_the_view_stays_still() {
     let mut photos = Photos::new(photos(24, None), SMALL, keys.clone());
     photos.budget = Some(16 * MEGABYTE as u64);
     let run = photos.run(always);
-    let held = run.held.last().copied().expect("a frame");
-    assert!(held <= 16 * MEGABYTE as u64, "{held} bytes held at the end");
+    within(&run, 16 * MEGABYTE as u64, bytes_of(SMALL));
     // The view moves at the reads that give a key, and stays still between
     // them: what starts while it is still starts once.
     let moves = |read: usize| keys[..read].iter().filter(|keys| !keys.is_empty()).count();
@@ -712,9 +711,10 @@ fn a_jump_to_the_end_of_24_large_photos_decodes_the_photos_there_and_none_betwee
 fn a_picture_with_more_in_its_frames_than_the_budget_is_decoded_once_and_stays_let_go_of() {
     // The measure counts the animation at one frame, 6.4 MB, which fits a
     // budget of 16 MB; its three frames take 19.2 MB, which do not. The view
-    // moves down three pages, so that it is near and then not in view; once decoded,
-    // its note keeps the real bytes, and it is let go of and not read again
-    // for as long as the view stays.
+    // moves down three pages, so that it is near and then not in view. It is
+    // decoded once and then let go of, and not read again for as long as the
+    // view stays. (That its note keeps all three frames' bytes is pinned in
+    // the store's tests.)
     let mut keys: Vec<&[u8]> = vec![b"", b""];
     for _ in 0..3 {
         keys.extend([b" ".as_slice(), b"", b""]);

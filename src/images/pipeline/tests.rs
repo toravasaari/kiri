@@ -1208,7 +1208,7 @@ fn a_reload_keeps_the_notes_of_unchanged_files_and_measures_only_the_changed_one
     );
     let order: Vec<_> = images.iter().map(|(key, _)| key.clone()).collect();
     assert!(order.is_empty(), "no pixels are held: {order:?}");
-    // The unchanged file keeps its rows: its note, and in the same order.
+    // The unchanged file keeps its rows: its note.
     assert!(images.is_evicted(&b));
     assert_eq!(
         images.extent(&b),
