@@ -139,6 +139,20 @@ pub(crate) fn rust(count: usize) -> String {
         .collect()
 }
 
+/// Eight lines of Rust in which a block comment and a string go on over
+/// several lines, so that the colours of a line depend on the lines before
+/// it. Tests that cut a block of them where they like repeat the unit.
+pub(crate) const RUST_OVER_LINES: [&str; 8] = [
+    "/* a comment that",
+    "   goes on for",
+    "   three lines */",
+    "fn f() -> &'static str {",
+    "    let s = \"a string that",
+    "goes on\";",
+    "\ts",
+    "}",
+];
+
 /// `count` paragraphs, a few rows each, so that a document of some thousands
 /// is many pages of reading mode (a page ends after 3000 rows).
 pub(crate) fn long(count: usize) -> String {

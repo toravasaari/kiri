@@ -2,13 +2,11 @@
 //! sees and finds in it, whether it is laid out whole or a stretch at a
 //! time.
 
-use super::reading::reading;
+use super::reading::{WINDOW, band_at, reading, reading_harness};
 use super::*;
 use crate::session::step::harness::Harness;
+use crate::testing::RUST_OVER_LINES;
 use crate::typeset::position::Pos;
-
-/// The window of these tests: wide enough for reading mode's text, 24 rows.
-const WINDOW: (u16, u16) = (80, 24);
 
 /// How many lines the block of these tests has, and of the shorter one that
 /// is enough, with a stretch or two before the line looked at, where the
@@ -20,20 +18,10 @@ const SHORT: usize = 8_000;
 /// string over two, in each nine, and in the last of the nine a word of its
 /// own, `m{n}z`, to look for.
 fn code(lines: usize) -> String {
-    let unit = [
-        "/* a comment that",
-        "   goes on for",
-        "   three lines */",
-        "fn f() -> &'static str {",
-        "    let s = \"a string that",
-        "goes on\";",
-        "\ts",
-        "}",
-    ];
     (0..lines)
         .map(|n| match n % 9 {
             8 => format!("// ends here: m{n}z\n"),
-            at => format!("{}\n", unit[at]),
+            at => format!("{}\n", RUST_OVER_LINES[at]),
         })
         .collect()
 }
@@ -45,15 +33,6 @@ fn document(code: &str) -> String {
 
 fn byte_of(code: &str, line: usize) -> usize {
     code.split_inclusive('\n').take(line).map(str::len).sum()
-}
-
-/// The harness on `source` in reading mode, the first frame drawn.
-fn reading_harness(source: &str) -> Harness {
-    let mut harness = Harness::new(source, WINDOW)
-        .caps(Capabilities::kitty_with_cells(WINDOW.0))
-        .reading(reading());
-    harness.seen();
-    harness
 }
 
 #[test]
@@ -79,15 +58,6 @@ fn a_search_in_a_long_code_block_goes_to_each_match_and_shows_it() {
         let screen = harness.seen().last().unwrap().text();
         assert!(screen.contains("1/1"), "{word}: {screen}");
     }
-}
-
-/// How far the band that shows the line of `pos` is scrolled, as the lines
-/// of the layout have it, and whether it is selected.
-fn band_at(harness: &mut Harness, pos: &Pos) -> (u32, bool) {
-    let line = harness.laid().map().line_of(pos).expect("a line shows it");
-    let laid = harness.laid();
-    let band = (laid.map().bands().iter()).find(|band| band.lines.contains(&line));
-    band.expect("a band shows the line").scrolled(laid.lines())
 }
 
 /// The code with a line much wider than the window, in `WIDE`.

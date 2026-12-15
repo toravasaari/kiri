@@ -2,7 +2,7 @@
 //! document hands the layout of pages only what the view needs, and the rest
 //! is laid out near the view, in idle time and on the way to a place.
 
-use super::reading::reading;
+use super::reading::{WINDOW, band_at, line_of, reading, reading_harness};
 use super::*;
 use crate::session::sidebar::Visibility;
 use crate::session::step::harness::Harness;
@@ -12,9 +12,6 @@ use crate::typeset::parse::parse;
 use crate::typeset::position::Pos;
 use crate::typeset::reading::engine::Reading;
 use crate::typeset::reading::pen::handed;
-
-/// The window of these tests: wide enough for reading mode's text, 24 rows.
-const WINDOW: (u16, u16) = (80, 24);
 
 /// How many blocks laying out the first page of `source` hands to the layout
 /// of pages, as the layout in steps does it.
@@ -68,24 +65,6 @@ fn sections(count: usize, top: &str) -> String {
 /// them in `top` as `blocks` blocks.
 fn heading(n: usize, blocks: usize) -> Pos {
     Pos::block(0, &[blocks + 2 * n])
-}
-
-/// The harness on `source` in reading mode, the first frame drawn.
-fn reading_harness(source: &str) -> Harness {
-    let mut harness = Harness::new(source, WINDOW)
-        .caps(Capabilities::kitty_with_cells(WINDOW.0))
-        .reading(reading());
-    harness.seen();
-    harness
-}
-
-/// The line of the layout `harness` has where `pos` is shown.
-fn line_of(harness: &mut Harness, pos: &Pos) -> usize {
-    harness
-        .laid()
-        .map()
-        .line_of(pos)
-        .expect("a line shows the place")
 }
 
 #[test]
@@ -406,19 +385,6 @@ fn banded_harness() -> Harness {
         .reading(wide);
     harness.seen();
     harness
-}
-
-/// How far the band that shows the line of `pos` is scrolled on the lines of
-/// the layout, and whether it is selected.
-fn band_at(harness: &mut Harness, pos: &Pos) -> (u32, bool) {
-    let line = line_of(harness, pos);
-    let laid = harness.laid();
-    let band = laid
-        .map()
-        .bands()
-        .iter()
-        .find(|band| band.lines.contains(&line));
-    band.expect("a band shows the line").scrolled(laid.lines())
 }
 
 #[test]

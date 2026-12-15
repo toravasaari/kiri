@@ -1,7 +1,9 @@
 //! `M`, which turns reading mode on and off.
 
 use super::*;
+use crate::session::step::harness::Harness;
 use crate::typeset::caps::Depth;
+use crate::typeset::position::Pos;
 use crate::typeset::reading::engine::Reading;
 
 /// The terminal the test is on: kitty's, or sixel's under [`on_both`].
@@ -40,6 +42,37 @@ fn ran(document: &Document, caps: Capabilities, keys: &[&[u8]]) -> Fake {
 /// Whether `seen` shows a page of reading mode.
 pub(super) fn shows_page(seen: &Seen) -> bool {
     seen.text().contains("⟦page")
+}
+
+/// The window of the tests of reading mode's pages: wide enough for its
+/// text, 24 rows.
+pub(super) const WINDOW: (u16, u16) = (80, 24);
+
+/// The harness on `source` in reading mode, the first frame drawn.
+pub(super) fn reading_harness(source: &str) -> Harness {
+    let mut harness = Harness::new(source, WINDOW)
+        .caps(Capabilities::kitty_with_cells(WINDOW.0))
+        .reading(reading());
+    harness.seen();
+    harness
+}
+
+/// The line of the layout `harness` has where `pos` is shown.
+pub(super) fn line_of(harness: &mut Harness, pos: &Pos) -> usize {
+    harness
+        .laid()
+        .map()
+        .line_of(pos)
+        .expect("a line shows the place")
+}
+
+/// How far the band that shows the line of `pos` is scrolled on the lines of
+/// the layout, and whether it is selected.
+pub(super) fn band_at(harness: &mut Harness, pos: &Pos) -> (u32, bool) {
+    let line = line_of(harness, pos);
+    let laid = harness.laid();
+    let band = (laid.map().bands().iter()).find(|band| band.lines.contains(&line));
+    band.expect("a band shows the line").scrolled(laid.lines())
 }
 
 /// How many bands of rows `seen` shows: the first rows of them.

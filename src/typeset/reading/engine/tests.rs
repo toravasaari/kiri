@@ -1792,17 +1792,9 @@ fn a_document_with_snapping_headings_is_within_a_row_a_cut_of_one_page() {
 /// Rust in which a comment and a string go on over several lines, so that
 /// the colours of a line depend on the lines before it.
 fn rust_over_lines(count: usize) -> String {
-    let unit = [
-        "/* a comment that",
-        "   goes on for",
-        "   three lines */",
-        "fn f() -> &'static str {",
-        "    let s = \"a string that",
-        "goes on\";",
-        "\ts",
-        "}",
-    ];
-    (0..count).map(|n| format!("{}\n", unit[n % 8])).collect()
+    (0..count)
+        .map(|n| format!("{}\n", crate::testing::RUST_OVER_LINES[n % 8]))
+        .collect()
 }
 
 #[test]

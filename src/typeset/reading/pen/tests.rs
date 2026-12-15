@@ -1,4 +1,5 @@
 use super::*;
+use crate::testing::RUST_OVER_LINES;
 use crate::typeset::model::Inline;
 
 #[test]
@@ -42,17 +43,8 @@ const THEME: &str = "base16-ocean.dark";
 /// lines come and go, so that the state of the highlighting at a line
 /// depends on the lines before it, wherever a cut falls.
 fn rust(count: usize) -> String {
-    let unit = [
-        "/* a comment that",
-        "   goes on for",
-        "   three lines */",
-        "fn f() -> &'static str {",
-        "    let s = \"a string that",
-        "goes on\";",
-        "\ts",
-        "}",
-        "",
-    ];
+    // The unit of eight lines and an empty one.
+    let unit: Vec<&str> = RUST_OVER_LINES.into_iter().chain([""]).collect();
     (0..count)
         .map(|n| match n {
             // A line wider than the area, which makes the block a band.
