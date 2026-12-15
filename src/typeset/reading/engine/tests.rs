@@ -1884,6 +1884,41 @@ fn an_evicted_picture_takes_the_rows_it_took_when_it_was_held() {
 }
 
 #[test]
+fn a_part_of_a_page_tells_the_pictures_drawn_on_its_rows() {
+    let mut inputs = inputs(kitty(80));
+    let (a, b) = (inputs.drawn("a.png"), inputs.drawn("b.png"));
+    // Each picture is 15 rows high; forty lines of text keep them parts
+    // apart.
+    inputs
+        .images
+        .insert(a.clone(), Ok(raster(400, 300, [255, 0, 0])));
+    inputs
+        .images
+        .insert(b.clone(), Ok(raster(400, 300, [0, 0, 255])));
+    let text: Vec<String> = (1..=40).map(|n| format!("Line {n}.")).collect();
+    let source = format!("![a](a.png)\n\n{}\n\n![b](b.png)\n", text.join("\n\n"));
+    let lines = driver::layout(&parse(&source), &inputs);
+    let row = |at: usize| lines[at].image.as_deref().expect("a page's row");
+    let pictures = |at: usize, rows: std::ops::Range<u16>| {
+        let row = row(at);
+        let parts = row.page.as_ref().expect("a page");
+        (parts.pictures_in(&row.placement.key, rows))
+            .cloned()
+            .collect::<Vec<_>>()
+    };
+    // The first part, whole and row by row.
+    assert_eq!(pictures(0, 0..30), std::slice::from_ref(&a));
+    assert_eq!(pictures(0, 0..1), std::slice::from_ref(&a));
+    assert_eq!(pictures(20, 20..21), []);
+    // The last part has the second picture, at its end.
+    let last = lines.len() - 1;
+    let rows = row(last).placement.size.rows;
+    assert_eq!(pictures(last, 0..rows), std::slice::from_ref(&b));
+    assert_eq!(pictures(last, rows - 1..rows), [b]);
+    assert!(!pictures(last, 0..rows).contains(&a));
+}
+
+#[test]
 fn a_page_with_an_evicted_picture_tells_it_as_it_tells_one_that_loads() {
     let mut inputs = inputs(kitty(80));
     let key = inputs.drawn("a.png");
