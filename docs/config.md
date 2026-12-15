@@ -296,8 +296,9 @@ their alt text:
 
 The pager keeps the images it has sent to the terminal within a budget.
 Past it, it lets go of the images far from the view, before the terminal
-drops the oldest ones without telling: kitty and Ghostty keep about 320 MB
-of images for a screen. The budget is whole megabytes of 1 000 000 bytes,
+drops images without telling: kitty and Ghostty keep about 320 MB of
+images for a screen, and past that kitty drops at once every image it is
+not showing. The budget is whole megabytes of 1 000 000 bytes,
 from 16 to 4000. The first of these that is given decides:
 
 1. `--image-memory 256`
