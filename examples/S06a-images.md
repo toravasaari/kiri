@@ -387,10 +387,12 @@ kiri keeps the pictures it has decoded within a budget, 256 MB unless
 Each of the eight photos below is 4845 × 2980 pixels, 58 MB decoded, so all
 eight are 462 MB, more than the budget; they are spelled with different
 paths, so that kiri takes them for eight pictures. Scroll down through them
-and back up in the pager: the photos in view are always there, and those far
-from the view are let go of, which you see only as a short wait when one
-comes back, with a loading band in its place and no jump of the text. kiri's
-memory, in a task monitor, stays well under what eight photos would take.
+and back up in the pager: the pager opens before the photos are read, each a
+box of its size with a loading band, and a photo comes in once the view is
+near it. The photos in view are always there, and those far from the view are
+let go of, which you see only as a short wait when one comes back, with no jump
+of the text. kiri's memory, in a task monitor, stays well under what eight
+photos would take, also while it opens.
 
 ![Photo 1 of 8](../tests/fixtures/images/../images/photo-large.jpg)
 
