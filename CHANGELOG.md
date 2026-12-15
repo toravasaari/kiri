@@ -17,6 +17,8 @@ kiri stays at 0.x until its command line settles.
 - `kiri --doctor` lists every setting by its key in the configuration file.
 - Reading mode opens a long document at once, with its first page, and takes
   much less memory.
+- A very long code block or text file opens at once in reading mode too, and
+  its percentage shows where you are while the rest is laid out.
 
 ### Fixed
 
