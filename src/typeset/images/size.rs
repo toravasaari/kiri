@@ -16,7 +16,7 @@ use std::ops::Range;
 
 use crate::typeset::caps::Capabilities;
 use crate::typeset::color::Color;
-use crate::typeset::images::{ImageKey, Source};
+use crate::typeset::images::{ImageKey, PlacedKey, Source};
 use crate::typeset::model::Length;
 
 /// The cell size assumed when the terminal does not report one.
@@ -416,8 +416,9 @@ pub fn fit_formula(
 /// An image shown as a block: which one, and at what size.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Placement {
-    /// Which image, the key into `Images`.
-    pub key: ImageKey,
+    /// Which image: an image in `Images`, or a part of a page of reading
+    /// mode.
+    pub key: PlacedKey,
     pub size: Size,
     /// The image itself, or what stands in for it while it loads.
     pub shows: Shows,
@@ -445,9 +446,9 @@ pub struct Frame {
 impl Placement {
     /// The placement of an image shown as a block, at the corner of its
     /// cells.
-    pub fn block(key: ImageKey, size: Size, shows: Shows) -> Self {
+    pub fn block(key: impl Into<PlacedKey>, size: Size, shows: Shows) -> Self {
         Placement {
-            key,
+            key: key.into(),
             size,
             shows,
             at: (0, 0),

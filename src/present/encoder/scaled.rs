@@ -21,7 +21,7 @@ use crate::typeset::caps::{Capabilities, Effort};
 use crate::typeset::images::build::framed;
 use crate::typeset::images::marks::{self, State};
 use crate::typeset::images::size::{Placement, Shows};
-use crate::typeset::images::{ImageKey, Images, Placeholder, Source};
+use crate::typeset::images::{ImageKey, Images, Placeholder, ReadingKey, Source};
 use crate::typeset::loading;
 use crate::typeset::reading::animated::Pic;
 
@@ -51,13 +51,13 @@ impl Scaled {
         let key = &placement.key;
         let size = placement.size;
         let mut outlined = false;
-        let drawn = match *key {
-            ImageKey::Page {
+        let drawn = match key.reading() {
+            Some(&ReadingKey::Page {
                 page,
                 slice,
                 overlay,
                 ..
-            } => (pages.get(&page)).map(|parts| {
+            }) => (pages.get(&page)).map(|parts| {
                 let overlay = overlays.get(&(page, overlay)).map(Rc::as_ref);
                 // A part with animated pictures has each in the state it is in:
                 // the first frame with a play button, its last with a replay
@@ -77,7 +77,7 @@ impl Scaled {
                     }
                 }
             }),
-            ImageKey::Band {
+            Some(&ReadingKey::Band {
                 page,
                 band,
                 slice,
@@ -85,13 +85,16 @@ impl Scaled {
                 selected,
                 overlay,
                 ..
-            } => (pages.get(&page)).map(|parts| {
+            }) => (pages.get(&page)).map(|parts| {
                 let over = overlays.get(&(page, overlay)).map(Rc::as_ref);
                 parts.draw_band(band, slice, offset, selected, over)
             }),
-            _ => None,
+            None => None,
         };
-        let pixels = match (placement.shows, images.get(key), images.placeholder(key)) {
+        let image = key.image();
+        let loaded = image.and_then(|key| images.get(key));
+        let standing_in = image.and_then(|key| images.placeholder(key));
+        let pixels = match (placement.shows, loaded, standing_in) {
             _ if let Some(pixels) = drawn => pixels,
             (Shows::Image, Some(Ok(source)), _) => fit(source, size, placement.at, cell),
             (Shows::Placeholder, _, Some(Placeholder::Dimmed(old))) => {
@@ -107,9 +110,11 @@ impl Scaled {
         let mut pixels = pixels;
         // A picture that is an animation shows the frame of its state, and
         // the mark over it.
-        if let (Shows::Image, Some(Ok(Source::Animated(animation))), Some(state)) =
-            (placement.shows, images.get(key), marks.get(key))
-        {
+        if let (Shows::Image, Some(Ok(Source::Animated(animation))), Some(state)) = (
+            placement.shows,
+            loaded,
+            image.and_then(|key| marks.get(key)),
+        ) {
             let (width, height) = (size.width, size.height);
             let big = marks::is_big(width, height);
             let (index, mark) = marks::drawn(*state, animation.frames.len(), big);

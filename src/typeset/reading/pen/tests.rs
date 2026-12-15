@@ -23,7 +23,7 @@ fn a_held_block_that_a_wrapper_centres_is_laid_out_without_a_copy() {
 use crate::typeset::caps::Capabilities;
 use crate::typeset::color::Color;
 use crate::typeset::driver::{self, Content};
-use crate::typeset::images::ImageKey;
+use crate::typeset::images::ReadingKey;
 use crate::typeset::inputs::Inputs;
 use crate::typeset::parse;
 use crate::typeset::position::Pos;
@@ -162,7 +162,7 @@ fn shape(laid: &crate::typeset::laid::Laid) -> (usize, usize, u32) {
     let lines = laid.lines();
     let banded = lines
         .iter()
-        .filter(|line| matches!(line.image.as_deref(), Some(ImageRow { placement, .. }) if matches!(placement.key, ImageKey::Band { .. })))
+        .filter(|line| matches!(line.image.as_deref(), Some(ImageRow { placement, .. }) if matches!(placement.key.reading(), Some(ReadingKey::Band { .. }))))
         .count();
     let most = crate::typeset::reading::engine::bands(lines)
         .first()
