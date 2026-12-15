@@ -3,7 +3,7 @@
 //! them than the budget, or than the pictures in view when those alone are
 //! more, and the photos come again near the view.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use super::opening::{BACKSPACE, opens};
@@ -41,6 +41,8 @@ struct Camera {
     brings: Rc<dyn Fn(usize) -> bool>,
     starts: Rc<RefCell<Vec<(usize, ImageKey)>>>,
     stopped: Rc<RefCell<Vec<(usize, ImageKey)>>>,
+    /// Whether the first photo comes as an animation of three frames.
+    clip: Cell<bool>,
     /// The loads started and not come.
     running: Rc<RefCell<Vec<(ImageKey, Arrival)>>>,
 }
@@ -54,6 +56,7 @@ impl Camera {
             starts: Rc::default(),
             stopped: Rc::default(),
             running: Rc::default(),
+            clip: Cell::new(false),
         }
     }
 
@@ -73,9 +76,24 @@ impl Camera {
             *running = going;
             return;
         }
-        for (_, arrival) in going {
+        for (key, arrival) in going {
             let (width, height) = self.size;
             let pixels = image::RgbaImage::from_pixel(width, height, image::Rgba([90; 4]));
+            if self.clip.get() && key.to_string() == "p01.png" {
+                let frame = crate::typeset::images::animation::Frame {
+                    image: pixels,
+                    gap: std::time::Duration::from_millis(100),
+                };
+                let clip = crate::typeset::images::animation::Animation {
+                    frames: vec![frame; 3],
+                    plays: crate::typeset::images::animation::Plays::Forever,
+                    over_budget: false,
+                };
+                arrival.come(Ok(crate::images::Source::Animated(std::sync::Arc::new(
+                    clip,
+                ))));
+                continue;
+            }
             arrival.come(Ok(crate::images::Source::Raster(pixels)));
         }
     }
@@ -113,6 +131,8 @@ struct Photos<'a> {
     /// Whether every photo was decoded before the pager opened, as kiri's
     /// wait for a document's images leaves them.
     held: bool,
+    /// Whether the first photo is an animation.
+    clip: bool,
 }
 
 impl<'a> Photos<'a> {
@@ -127,6 +147,7 @@ impl<'a> Photos<'a> {
             sixel: false,
             opens: None,
             held: false,
+            clip: false,
         }
     }
 
@@ -134,6 +155,7 @@ impl<'a> Photos<'a> {
     /// with the loads that start coming at the reads that `brings` says.
     fn run(self, brings: impl Fn(usize) -> bool + 'static) -> Run {
         let camera = Camera::new(self.size, brings);
+        camera.clip.set(self.clip);
         let mut terminal = Fake::new(80, 24, &self.keys);
         terminal.sizes.extend(self.sizes);
         let developing = camera.clone();
@@ -198,6 +220,7 @@ impl<'a> Photos<'a> {
             reads: terminal.held.iter().map(|(reads, _)| *reads).collect(),
             starts: camera.starts.borrow().clone(),
             stopped: camera.stopped.borrow().clone(),
+            out: String::from_utf8_lossy(&terminal.out).into_owned(),
         }
     }
 }
@@ -217,6 +240,8 @@ struct Run {
     reads: Vec<usize>,
     starts: Vec<(usize, ImageKey)>,
     stopped: Vec<(usize, ImageKey)>,
+    /// All that was written.
+    out: String,
 }
 
 impl Run {
@@ -371,6 +396,7 @@ fn photos_decoded_before_the_pager_opened_are_let_go_of_past_the_budget() {
         reads: run.reads[1..].to_vec(),
         starts: run.starts.clone(),
         stopped: run.stopped.clone(),
+        out: String::new(),
     };
     within(&after, 16 * MEGABYTE as u64, bytes_of(SMALL));
 }
@@ -533,4 +559,43 @@ fn in_reading_mode_the_photos_on_the_parts_in_view_are_held_past_a_small_budget(
         run.held
     );
     assert!(run.starts.len() > 24, "{} loads", run.starts.len());
+}
+
+/// A run of the photos whose first is an animation of three frames of 6.4
+/// MB, over the budget of 16 MB alone: started, scrolled away from to the
+/// end, so that it is let go of, and back, where it is started again when
+/// `again`.
+fn clip_run(again: bool) -> Run {
+    let start: [&[u8]; 2] = if again { [b"\t", b"p"] } else { [b"", b""] };
+    let mut keys: Vec<&[u8]> = vec![b"", b"", b"\t", b"p", b"", b"", b"G", b"", b"", b"", b"g"];
+    keys.extend([b"".as_slice(), b""]);
+    keys.extend(start);
+    keys.extend([b"".as_slice(), b"", b"q"]);
+    let mut photos = Photos::new(photos(24, None), SMALL, keys);
+    photos.budget = Some(16 * MEGABYTE as u64);
+    photos.clip = true;
+    photos.run(always)
+}
+
+#[test]
+fn an_animation_let_go_of_is_read_again_and_plays_when_started() {
+    // The encoder's `Frames` may hold the `Arc` of an animation that plays,
+    // so the bytes of one let go of are not freed until it stops; the store
+    // counts them gone all the same. Nothing panics, and the animation that
+    // was let go of is read again and sends its frames again when started.
+    let (still, started) = (clip_run(false), clip_run(true));
+    for run in [&still, &started] {
+        let loads = run
+            .starts
+            .iter()
+            .filter(|(_, key)| key.to_string() == "p01.png");
+        assert!(loads.count() >= 2, "it reads again: {:?}", run.starts);
+    }
+    let frames = |run: &Run| run.out.matches("a=f").count();
+    assert!(
+        frames(&started) > frames(&still),
+        "{} frames sent with the second start, {} without",
+        frames(&started),
+        frames(&still)
+    );
 }
