@@ -377,7 +377,7 @@ pub(crate) fn top(state: &State, session: &Session) -> (Sheet, ViewId) {
     match sheet {
         Sheet::View(view) => (sheet, view),
         Sheet::Base => (sheet, session.base().id()),
-        Sheet::Help => unreachable!("the sheet of a document is never the help"),
+        Sheet::Panel(_) => unreachable!("the sheet of a document is never a panel"),
     }
 }
 

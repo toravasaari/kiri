@@ -16,7 +16,7 @@ use crate::session::animation::{self, Animator, Pacing, Pause};
 use crate::session::areas::{self, Areas, Role, Route};
 use crate::session::commands::Topic;
 use crate::session::commands::{self, Action};
-use crate::session::deck::{Card, Deck, Routed, Sheet};
+use crate::session::deck::{Card, Deck, Routed};
 use crate::session::document::{Changed, DocumentState, Jump, Next, Preview, Went};
 use crate::session::edition::{self, Edition, Held, Moves};
 use crate::session::fade::{
@@ -26,7 +26,7 @@ use crate::session::follow::{self, Left, Opening, Return, Turn};
 use crate::session::frame::Layout;
 use crate::session::history::{Ahead, Back, History};
 use crate::session::links::{Kind, Links};
-use crate::session::panels::{Help, Pressed};
+use crate::session::panels::Pressed;
 use crate::session::polls::Polls;
 use crate::session::prompt::Prompt;
 use crate::session::reveal::{Seen, Show, reveal};
@@ -621,8 +621,7 @@ impl State {
             Some(Action::Help | Action::Search) if !layout.status.bar => {}
             // The document stays where it is while the help is laid out.
             Some(Action::Help) => {
-                self.deck
-                    .open(Card::Help(Help::at(self.help_topic(layout))));
+                self.deck.open(Card::help(self.help_topic(layout)));
                 doc!(self).next.keep_top = true;
                 return vec![Effect::Relayout { reuse: true }];
             }
@@ -985,13 +984,7 @@ impl State {
     /// is of it.
     fn leaving(&self, target: ViewId, passed: &[Back], layout: &Layout) -> Vec<Left> {
         let base = self.base.view;
-        let views: Vec<ViewId> = (self.deck.sheets())
-            .filter_map(|sheet| match sheet {
-                Sheet::Base => Some(base),
-                Sheet::View(view) => Some(view),
-                Sheet::Help => None,
-            })
-            .collect();
+        let views: Vec<ViewId> = self.deck.views(base).collect();
         let Some(at) = views.iter().position(|&view| view == target) else {
             return Vec::new();
         };
@@ -1144,13 +1137,7 @@ impl State {
         now: Instant,
     ) -> Option<Vec<Effect>> {
         let base = self.base.view;
-        let views: Vec<ViewId> = (self.deck.sheets())
-            .filter_map(|sheet| match sheet {
-                Sheet::Base => Some(base),
-                Sheet::View(view) => Some(view),
-                Sheet::Help => None,
-            })
-            .collect();
+        let views: Vec<ViewId> = self.deck.views(base).collect();
         // What is drawn tells the names, whatever it left out for room.
         let names = layout.frame(self, now).path;
         let column = usize::from(column);

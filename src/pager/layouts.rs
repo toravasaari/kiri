@@ -30,10 +30,9 @@ use crate::images::{Arrived, Loads, Placeholder};
 use crate::load::watch::{Reloaded, Watcher};
 use crate::present::encoder::{Command, Encoder};
 use crate::present::presenter::Presenter;
-use crate::session::commands::Topic;
 use crate::session::deck::Sheet;
 use crate::session::follow::Turn;
-use crate::session::panels::{self, Panel, help};
+use crate::session::panels::{self, Panel};
 use crate::session::sources::{Session, Source, SourceFile, ViewId};
 use crate::session::state::State;
 use crate::session::view::{Anchor, View};
@@ -45,7 +44,7 @@ use crate::typeset::inputs::Inputs;
 use crate::typeset::laid::Laid;
 use crate::typeset::model::Document;
 use crate::typeset::stretch::Tables;
-use crate::typeset::style::{Line, text};
+use crate::typeset::style::Line;
 
 /// A layout that is still good: the caps it is for and what it is laid
 /// out as, whose map, once it was shown, stays good with the lines.
@@ -245,22 +244,11 @@ impl Layouts {
             {
                 continue;
             }
-            // Fitted to the window: `--width` sets the text column, and the
-            // help is a panel over the window.
-            let width = panels::width(usize::from(inputs.caps.window_width), help::fit());
-            let width = u16::try_from(width).unwrap_or(u16::MAX);
-            let panel = match sheet {
+            let kind = match sheet {
                 Sheet::Base | Sheet::View(_) => continue,
-                Sheet::Help => {
-                    let look = help::Look::new(&inputs.theme, &inputs.caps);
-                    let lines = help::lines(usize::from(width), &look);
-                    Panel {
-                        topics: topics(&lines),
-                        width: usize::from(width),
-                        lines,
-                    }
-                }
+                Sheet::Panel(kind) => kind,
             };
+            let panel = panels::lines(kind, inputs.caps.window_width, &inputs.theme, &inputs.caps);
             let caps = inputs.caps.clone();
             self.panels.insert(sheet, Aside { caps, panel });
         }
@@ -275,30 +263,6 @@ impl Layouts {
     pub(crate) fn open_panel(&self, state: &State) -> Option<&Panel> {
         (state.deck.panel()).and_then(|open| self.panel(open.sheet))
     }
-}
-
-/// The line where each topic of the help starts: its heading, the one
-/// line of text that is the heading and nothing else (the rows of
-/// commands begin with their keys).
-fn topics(lines: &[Line]) -> Vec<(Topic, usize)> {
-    let at = |heading: &str| {
-        lines
-            .iter()
-            .position(|line| text(&line.spans).trim() == heading)
-    };
-    let found = help::TOPICS
-        .iter()
-        .map(|&(topic, heading)| (topic, at(heading)));
-    // The first heading has only the blank row that opens the help above
-    // it: the help opens on that row, as it opens at its top.
-    found
-        .map(|(topic, line)| {
-            (
-                topic,
-                line.map_or(0, |line| line.saturating_sub(usize::from(line == 1))),
-            )
-        })
-        .collect()
 }
 
 /// What the status line names for `content`, which `view` shows: a lone
@@ -321,11 +285,7 @@ pub(super) fn named<'s>(
 /// base alone. The base is named by the file the link was followed in.
 pub(super) fn path<'s>(session: &'s Session, state: &State) -> Vec<&'s str> {
     let base = session.base().id();
-    let views = state.deck.sheets().filter_map(|sheet| match sheet {
-        Sheet::Base => Some(base),
-        Sheet::View(view) => Some(view),
-        Sheet::Help => None,
-    });
+    let views = state.deck.views(base);
     let source = |view| {
         let sources = session.sources_of(view);
         let file = if view == base {
@@ -673,10 +633,13 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::session::commands::Topic;
+    use crate::session::panels::{PanelKind, help};
     use crate::typeset::reading::engine::Reading;
     use crate::typeset::reading::page::Wide;
     use crate::typeset::size::TextSize;
     use crate::typeset::style::Span;
+    use crate::typeset::style::text;
 
     fn kitty(width: u16) -> Inputs {
         Inputs::new(Capabilities {
@@ -690,7 +653,7 @@ mod tests {
     }
 
     fn help_lines(layouts: &Layouts) -> &[Line] {
-        let panel = layouts.panel(Sheet::Help);
+        let panel = layouts.panel(Sheet::Panel(PanelKind::Help));
         &panel.expect("the help is laid out").lines
     }
 
@@ -733,7 +696,7 @@ mod tests {
         });
         let mut layouts = Layouts::default();
         layouts.ready(
-            [Sheet::Base, Sheet::Help].into_iter(),
+            [Sheet::Base, Sheet::Panel(PanelKind::Help)].into_iter(),
             &mut views(),
             &inputs,
         );
@@ -760,8 +723,12 @@ mod tests {
     #[test]
     fn each_topic_starts_at_its_heading() {
         let mut layouts = Layouts::default();
-        layouts.ready([Sheet::Help].into_iter(), &mut views(), &kitty(80));
-        let panel = layouts.panel(Sheet::Help).unwrap();
+        layouts.ready(
+            [Sheet::Panel(PanelKind::Help)].into_iter(),
+            &mut views(),
+            &kitty(80),
+        );
+        let panel = layouts.panel(Sheet::Panel(PanelKind::Help)).unwrap();
         let mut at = 0;
         for (topic, heading) in help::TOPICS {
             let line = panel.line_of(topic);
@@ -777,11 +744,18 @@ mod tests {
     #[test]
     fn the_panel_is_as_wide_as_the_window_allows() {
         let mut layouts = Layouts::default();
-        layouts.ready([Sheet::Help].into_iter(), &mut views(), &kitty(30));
+        layouts.ready(
+            [Sheet::Panel(PanelKind::Help)].into_iter(),
+            &mut views(),
+            &kitty(30),
+        );
         for line in help_lines(&layouts) {
             assert!(crate::typeset::wrap::width(&line.spans) <= 25, "{line:?}");
         }
-        assert_eq!(layouts.panel(Sheet::Help).unwrap().width, 25);
+        assert_eq!(
+            layouts.panel(Sheet::Panel(PanelKind::Help)).unwrap().width,
+            25
+        );
     }
 
     #[test]
@@ -791,8 +765,15 @@ mod tests {
         let mut inputs = kitty(40);
         inputs.caps.window_width = 120;
         let mut layouts = Layouts::default();
-        layouts.ready([Sheet::Help].into_iter(), &mut views(), &inputs);
-        assert_eq!(layouts.panel(Sheet::Help).unwrap().width, help::fit());
+        layouts.ready(
+            [Sheet::Panel(PanelKind::Help)].into_iter(),
+            &mut views(),
+            &inputs,
+        );
+        assert_eq!(
+            layouts.panel(Sheet::Panel(PanelKind::Help)).unwrap().width,
+            help::fit()
+        );
     }
 
     #[test]
@@ -800,13 +781,13 @@ mod tests {
         let inputs = kitty(80);
         let mut layouts = Layouts::default();
         layouts.ready(
-            [Sheet::Base, Sheet::Help].into_iter(),
+            [Sheet::Base, Sheet::Panel(PanelKind::Help)].into_iter(),
             &mut views(),
             &inputs,
         );
-        assert!(layouts.panel(Sheet::Help).is_some());
+        assert!(layouts.panel(Sheet::Panel(PanelKind::Help)).is_some());
         layouts.ready([Sheet::Base].into_iter(), &mut views(), &inputs);
-        assert!(layouts.panel(Sheet::Help).is_none());
+        assert!(layouts.panel(Sheet::Panel(PanelKind::Help)).is_none());
     }
 
     #[test]
@@ -814,12 +795,12 @@ mod tests {
         let inputs = kitty(80);
         let mut layouts = Layouts::starting(Some(Laid::default()), &inputs.caps);
         layouts.ready(
-            [Sheet::Base, Sheet::Help].into_iter(),
+            [Sheet::Base, Sheet::Panel(PanelKind::Help)].into_iter(),
             &mut views(),
             &inputs,
         );
         layouts.drop_stale(false);
-        assert!(layouts.panel(Sheet::Help).is_none());
+        assert!(layouts.panel(Sheet::Panel(PanelKind::Help)).is_none());
         assert!(layouts.kept.contains_key(&Sheet::Base));
         layouts.ready([Sheet::Base].into_iter(), &mut views(), &inputs);
         assert!(layouts.kept.contains_key(&Sheet::Base));
@@ -843,12 +824,16 @@ mod tests {
         let (before, after) = (placed(1), placed(5));
         let mut layouts = Layouts::starting(Some(Laid::default()), &before.caps);
         layouts.ready(
-            [Sheet::Base, Sheet::Help].into_iter(),
+            [Sheet::Base, Sheet::Panel(PanelKind::Help)].into_iter(),
             &mut views(),
             &before,
         );
-        layouts.ready([Sheet::Base, Sheet::Help].into_iter(), &mut views(), &after);
-        let aside = &layouts.panels[&Sheet::Help];
+        layouts.ready(
+            [Sheet::Base, Sheet::Panel(PanelKind::Help)].into_iter(),
+            &mut views(),
+            &after,
+        );
+        let aside = &layouts.panels[&Sheet::Panel(PanelKind::Help)];
         assert_eq!(aside.caps.carrier.place, before.caps.carrier.place);
         let kept = &layouts.kept[&Sheet::Base];
         assert!(lays_out_alike(&kept.caps, &after.caps));
@@ -886,12 +871,24 @@ mod tests {
     #[test]
     fn a_change_of_caps_lays_the_help_out_anew() {
         let mut layouts = Layouts::default();
-        layouts.ready([Sheet::Help].into_iter(), &mut views(), &kitty(80));
+        layouts.ready(
+            [Sheet::Panel(PanelKind::Help)].into_iter(),
+            &mut views(),
+            &kitty(80),
+        );
         let wide = help_lines(&layouts)[0].spans.clone();
         // The same caps keep the layout; another width makes a new one.
-        layouts.ready([Sheet::Help].into_iter(), &mut views(), &kitty(80));
+        layouts.ready(
+            [Sheet::Panel(PanelKind::Help)].into_iter(),
+            &mut views(),
+            &kitty(80),
+        );
         assert_eq!(help_lines(&layouts)[0].spans, wide);
-        layouts.ready([Sheet::Help].into_iter(), &mut views(), &kitty(20));
+        layouts.ready(
+            [Sheet::Panel(PanelKind::Help)].into_iter(),
+            &mut views(),
+            &kitty(20),
+        );
         let rows = |lines: &[Line]| {
             let width = |line: &Line| crate::typeset::wrap::width(&line.spans);
             lines.iter().map(width).max().unwrap_or(0)
