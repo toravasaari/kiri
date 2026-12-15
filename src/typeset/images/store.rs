@@ -401,9 +401,10 @@ impl Images {
         self.by_key.is_empty()
     }
 
-    /// Every key and its outcome, in the order they were first inserted.
+    /// Every key and its outcome, in the order they were first inserted;
+    /// an evicted key has none.
     pub fn iter(&self) -> impl Iterator<Item = (&ImageKey, &Result<Source, ImageError>)> {
-        (self.order.iter()).map(|key| (key, &self.by_key[key]))
+        (self.order.iter()).filter_map(|key| Some((key, self.by_key.get(key)?)))
     }
 
     /// Takes `key` as loading, with `placeholder` in its place until it
@@ -563,6 +564,17 @@ mod tests {
         assert!(images.get(&a).is_some() && !images.is_evicted(&a));
         assert_eq!(images.evict(&b), None);
         assert_eq!(images.evict(&ImageKey::from("never.png")), None);
+    }
+
+    #[test]
+    fn iterating_gives_the_images_that_are_held_and_skips_the_evicted_ones() {
+        let mut images = Images::new();
+        let (a, b) = (ImageKey::from("a.png"), ImageKey::from("b.png"));
+        images.insert(a.clone(), raster(4, 4));
+        images.insert(b.clone(), raster(4, 4));
+        images.evict(&a);
+        let keys: Vec<&ImageKey> = images.iter().map(|(key, _)| key).collect();
+        assert_eq!(keys, [&b]);
     }
 
     #[test]
