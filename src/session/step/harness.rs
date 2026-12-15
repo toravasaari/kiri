@@ -22,7 +22,7 @@
 //!   moves; the window is the one the test sets with [`Harness::resize`].
 //! - `Draw` keeps what the frame shows. A picture in it is allowed only where
 //!   the frame is told drawn by an answer, kitty's direct mode, and only the
-//!   pages and bands of reading mode (`ImageKey::Page`, `ImageKey::Band`),
+//!   pages and bands of reading mode (`ReadingKey::Page`, `ReadingKey::Band`),
 //!   which show as markers. The harness panics on any other image key, such as
 //!   the formulas, diagrams (`ImageKey::diagram`) and image files
 //!   (`ImageKey::from(url)`) that reading mode also puts in a scene, and on
@@ -62,7 +62,7 @@ use crate::session::state::State;
 use crate::session::view::View;
 use crate::term::WindowSize;
 use crate::typeset::caps::Capabilities;
-use crate::typeset::images::ImageKey;
+use crate::typeset::images::PlacedKey;
 use crate::typeset::input::Input;
 use crate::typeset::inputs::Inputs;
 use crate::typeset::laid::Laid;
@@ -884,7 +884,7 @@ fn picture_check(frame: &Frame, run: &Run) {
             "the harness does not draw pictures where a cursor query tells a frame drawn, as sixel, blocks and kitty's placed mode do: a test with a picture stays on the loop"
         );
         assert!(
-            matches!(key, ImageKey::Page { .. } | ImageKey::Band { .. }),
+            matches!(key, PlacedKey::Reading(_)),
             "the harness lets only the pages and bands of reading mode into a frame, and this is {key:?}: a test with other pictures stays on the loop"
         );
     }

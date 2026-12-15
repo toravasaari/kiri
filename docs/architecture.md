@@ -749,6 +749,8 @@ the panel and the fonts of its text, so that a diagram drawn for a dark page is 
 asks for), with the number of the document it is in, so that documents shown
 together keep their own images, and `src/typeset/images/plan.rs` collects the
 code blocks whose language a renderer draws besides the lone images.
+A placement names an image key or a part of a page of reading mode
+(`ReadingKey`), which never enters `Images`.
 Each diagram is a job of its own (`src/load/jobs.rs`) in the queue of `src/load/runner.rs`, drawn by
 its renderer, then `src/typeset/images/drawn.rs` decodes each image it gets
 back by its content, as it decodes an image file, so sizing, the width limit and redrawing

@@ -87,7 +87,7 @@ The pure parts of loading images, with the store of what was loaded.
 | [`drawn.rs`](../src/typeset/images/drawn.rs) | Diagrams made into images as their renderer drew them. Tests: `tests.rs`. |
 | [`error.rs`](../src/typeset/images/error.rs) | `ImageError`: why an image could not be loaded, in words for a warning. |
 | [`heading.rs`](../src/typeset/images/heading.rs) | Headings drawn as images of their text, for a terminal that draws images but cannot draw large text. Tests: `tests.rs`. |
-| [`key.rs`](../src/typeset/images/key.rs) | `ImageKey`: what an image is made from, the key into `Images`. |
+| [`key.rs`](../src/typeset/images/key.rs) | `ImageKey`, `ReadingKey` and `PlacedKey`: the key into `Images`, the key of a part of a reading mode page, and the key of what a placement shows. |
 | [`marks.rs`](../src/typeset/images/marks.rs) | The marks drawn into an animated picture: a play button over its first frame when stopped, and a replay icon in the corner of its last frame once it has played. Tests: `tests.rs`. |
 | [`options.rs`](../src/typeset/images/options.rs) | How the images of a document are loaded, and its diagrams drawn, and the documents shown together whose images are loaded with each other's. |
 | [`plan.rs`](../src/typeset/images/plan.rs) | The plan of which images a document wants: its lone images, the code blocks a renderer draws, and, when asked for, headings and images in text. Tests: `tests.rs`. |

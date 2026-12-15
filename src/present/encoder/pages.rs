@@ -13,7 +13,7 @@ use std::time::Duration;
 use super::{BAND, Encoder, held_of};
 use crate::present::adapter::{Cells, Identity, Kind, Outgoing};
 use crate::typeset::caps::Effort;
-use crate::typeset::images::ImageKey;
+use crate::typeset::images::{PlacedKey, ReadingKey};
 use crate::typeset::loading::{self, Ink};
 use crate::typeset::reading::engine::Parts;
 use crate::typeset::reading::page::Overlay;
@@ -21,17 +21,20 @@ use crate::typeset::reading::page::Overlay;
 impl Encoder {
     /// Takes `parts` as the page that draws the parts of reading mode's
     /// text that `key` names, for [`Encoder::id`] to send.
-    pub fn page(&mut self, key: &ImageKey, parts: &Rc<Parts>, overlay: Option<&Rc<Overlay>>) {
-        if let ImageKey::Page { page, .. } | ImageKey::Band { page, .. } = key {
-            self.pages.entry(*page).or_insert_with(|| Rc::clone(parts));
-        }
+    pub fn page(&mut self, key: &PlacedKey, parts: &Rc<Parts>, overlay: Option<&Rc<Overlay>>) {
+        let Some(key) = key.reading() else {
+            return;
+        };
+        self.pages
+            .entry(key.page())
+            .or_insert_with(|| Rc::clone(parts));
         if let (
-            ImageKey::Page {
+            ReadingKey::Page {
                 page,
                 overlay: hash,
                 ..
             }
-            | ImageKey::Band {
+            | ReadingKey::Band {
                 page,
                 overlay: hash,
                 ..

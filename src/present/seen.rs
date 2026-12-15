@@ -12,8 +12,8 @@
 use unicode_width::UnicodeWidthChar;
 
 use crate::present::scene::{Scene, Surface, flatten};
-use crate::typeset::images::ImageKey;
 use crate::typeset::images::size::{Placement, Shows};
+use crate::typeset::images::{ImageKey, PlacedKey, ReadingKey};
 use crate::typeset::size::TextSize;
 use crate::typeset::style::{Embed, Line, Span, Style};
 use crate::typeset::wrap::width;
@@ -325,18 +325,20 @@ fn marker(placement: &Placement, row: u16) -> String {
 }
 
 /// A short name of an image, as a test would write it.
-fn name_of(key: &ImageKey) -> String {
+fn name_of(key: &PlacedKey) -> String {
     match key {
-        ImageKey::Url { url, .. } => {
+        PlacedKey::Image(ImageKey::Url { url, .. }) => {
             let file = url.rsplit('/').next().unwrap_or(url);
             file.rsplit_once('.')
                 .map_or(file, |(stem, _)| stem)
                 .to_owned()
         }
-        ImageKey::Rendered { language, .. } => language.clone(),
-        ImageKey::Heading { level, .. } => format!("h{level}"),
-        ImageKey::Page { slice, .. } => format!("page{slice}"),
-        ImageKey::Band { band, slice, .. } => format!("band{band}.{slice}"),
+        PlacedKey::Image(ImageKey::Rendered { language, .. }) => language.clone(),
+        PlacedKey::Image(ImageKey::Heading { level, .. }) => format!("h{level}"),
+        PlacedKey::Reading(ReadingKey::Page { slice, .. }) => format!("page{slice}"),
+        PlacedKey::Reading(ReadingKey::Band { band, slice, .. }) => {
+            format!("band{band}.{slice}")
+        }
     }
 }
 

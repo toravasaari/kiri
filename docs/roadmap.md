@@ -837,7 +837,8 @@ pictures is there from the start.
 ##### 4.12.2.1 PDF pages on the command line
 
 - `kiri file.pdf` shows the first page, drawn by kiri in the default build,
-  on a grey ground around the page.
+  on the terminal's background colour around the page. An encrypted or a
+  damaged file gives an error message.
 
 ##### 4.12.2.2 PDF through an external program
 
@@ -866,6 +867,11 @@ Needs G6.12.
 ##### 4.12.2.7 A PDF in a document
 
 - `![](figure.pdf)` in a document shows its first page as a picture.
+
+##### 4.12.2.8 A password for an encrypted PDF
+
+- An encrypted PDF asks for its password. Until this part, it gives the
+  error of 4.12.2.1.
 
 #### 4.12.3 Several images
 
@@ -1559,7 +1565,7 @@ Needs G2.6.2.
 
 - G2.6.1 (done) An image block as an embed that offers more than one
   rendition, with every snapshot byte for byte the same.
-- G2.6.2 Image keys become rendition keys.
+- G2.6.2 (done) Image keys apart from the keys of reading mode's pages.
 - G2.6.3 Mermaid as an embed.
 - G2.6.4 (done) Embeds in a line: images and formulas inside text.
 

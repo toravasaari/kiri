@@ -2,7 +2,7 @@ use super::*;
 use crate::present::output;
 use crate::typeset::driver;
 use crate::typeset::images::size::cell_size;
-use crate::typeset::images::{ImageError, Images, Placeholder, Source};
+use crate::typeset::images::{ImageError, Images, PlacedKey, Placeholder, ReadingKey, Source};
 use crate::typeset::inputs::{Inputs, RenderErrors};
 use crate::typeset::layout::{CodeColors, PageInputs};
 use crate::typeset::model::{AlertKind, Block};
@@ -63,8 +63,8 @@ fn shown(lines: &[Line]) -> Vec<String> {
                 ..
             }) => {
                 let (kind, slice) = match placement.key {
-                    ImageKey::Page { slice, .. } => ("page", slice),
-                    ImageKey::Band { band, .. } => ("band", band),
+                    PlacedKey::Reading(ReadingKey::Page { slice, .. }) => ("page", slice),
+                    PlacedKey::Reading(ReadingKey::Band { band, .. }) => ("band", band),
                     _ => panic!("a page's key: {placement:?}"),
                 };
                 let lead: String = line.lead.iter().map(|span| span.text.as_str()).collect();
@@ -126,7 +126,7 @@ fn page_in(fonts: crate::typeset::fonts::Fonts) -> u64 {
     let lines = driver::layout(&parse(DOCUMENT), &inputs);
     (lines.iter())
         .find_map(|line| match line.image.as_deref()?.placement.key {
-            ImageKey::Page { page, .. } => Some(page),
+            PlacedKey::Reading(ReadingKey::Page { page, .. }) => Some(page),
             _ => None,
         })
         .expect("a page of the document")
@@ -187,7 +187,12 @@ fn a_band_taller_than_the_placeholder_limit_is_cut_into_slices_of_30_rows() {
     let lines = driver::layout(&document, &inputs);
     let rows: Vec<&ImageRow> = (lines.iter())
         .filter_map(|line| line.image.as_deref())
-        .filter(|row| matches!(row.placement.key, ImageKey::Band { .. }))
+        .filter(|row| {
+            matches!(
+                row.placement.key,
+                PlacedKey::Reading(ReadingKey::Band { .. })
+            )
+        })
         .collect();
     // Every row of the band is a band row, as there are lines of code
     // at 29 pixels each, in rows of 20, and a scroll bar.
@@ -201,7 +206,9 @@ fn a_band_taller_than_the_placeholder_limit_is_cut_into_slices_of_30_rows() {
     assert!(rows.iter().all(|row| row.row < row.placement.size.rows));
     let mut slices: Vec<(u32, u16)> = (rows.iter())
         .filter_map(|row| match row.placement.key {
-            ImageKey::Band { slice, .. } => Some((slice, row.placement.size.rows)),
+            PlacedKey::Reading(ReadingKey::Band { slice, .. }) => {
+                Some((slice, row.placement.size.rows))
+            }
             _ => None,
         })
         .collect();
@@ -209,7 +216,7 @@ fn a_band_taller_than_the_placeholder_limit_is_cut_into_slices_of_30_rows() {
     // The pixels of each slice are as many as its placement covers.
     let mut drawn = Vec::new();
     for row in &rows {
-        let ImageKey::Band { band, slice, .. } = row.placement.key else {
+        let PlacedKey::Reading(ReadingKey::Band { band, slice, .. }) = row.placement.key else {
             continue;
         };
         if std::mem::replace(&mut drawn, vec![slice]) == [slice] {
@@ -264,7 +271,7 @@ fn every_layout_of_a_reading_draws_its_parts_through_the_same_glyphs() {
 
 fn page_id(lines: &[Line]) -> u64 {
     match lines[0].image.as_ref().expect("a row").placement.key {
-        ImageKey::Page { page, .. } => page,
+        PlacedKey::Reading(ReadingKey::Page { page, .. }) => page,
         ref key => panic!("a page's key: {key:?}"),
     }
 }
@@ -987,8 +994,12 @@ fn a_part_of_text_is_as_wide_as_its_text_and_draws_what_it_covers() {
 /// widths of the placements.
 fn widths(lines: &[Line]) -> (Vec<u16>, Vec<u16>) {
     let rows = lines.iter().filter_map(|line| line.image.as_deref());
-    let (bands, pages): (Vec<_>, Vec<_>) =
-        (rows).partition(|row| matches!(row.placement.key, ImageKey::Band { .. }));
+    let (bands, pages): (Vec<_>, Vec<_>) = (rows).partition(|row| {
+        matches!(
+            row.placement.key,
+            PlacedKey::Reading(ReadingKey::Band { .. })
+        )
+    });
     let columns =
         |rows: Vec<&ImageRow>| rows.iter().map(|row| row.placement.size.columns).collect();
     (columns(pages), columns(bands))
@@ -1284,7 +1295,7 @@ fn the_same_text_at_the_same_size_is_the_same_page() {
     let id = |width| {
         let lines = driver::layout(&parse(DOCUMENT), &inputs(kitty(width)));
         match &lines[0].image.as_ref().expect("a page's row").placement.key {
-            ImageKey::Page { page, .. } => *page,
+            PlacedKey::Reading(ReadingKey::Page { page, .. }) => *page,
             key => panic!("a page's key: {key:?}"),
         }
     };
@@ -1361,7 +1372,7 @@ fn the_code_theme_is_in_a_band_s_key() {
         let lines = code_lines_in(theme, Wide::Scroll);
         (lines.iter())
             .find_map(|line| match line.image.as_ref()?.placement.key {
-                ImageKey::Band { page, .. } => Some(page),
+                PlacedKey::Reading(ReadingKey::Band { page, .. }) => Some(page),
                 _ => None,
             })
             .expect("a band")
@@ -1642,7 +1653,7 @@ fn an_edit_in_the_last_block_of_a_long_run_leaves_the_first_page_s_keys_alone() 
         assert!(pages.len() >= 3, "{} pages", pages.len());
         let first = pages[0].lines.clone();
         let last = pages[pages.len() - 1].lines.clone();
-        let keys = |rows: std::ops::Range<usize>| -> Vec<ImageKey> {
+        let keys = |rows: std::ops::Range<usize>| -> Vec<PlacedKey> {
             (lines[rows].iter())
                 .map(|line| {
                     line.image
@@ -1902,9 +1913,8 @@ fn a_part_of_a_page_tells_the_pictures_drawn_on_its_rows() {
     let pictures = |at: usize, rows: std::ops::Range<u16>| {
         let row = row(at);
         let parts = row.page.as_ref().expect("a page");
-        (parts.pictures_in(&row.placement.key, rows))
-            .cloned()
-            .collect::<Vec<_>>()
+        let key = row.placement.key.reading().expect("a part of a page");
+        (parts.pictures_in(key, rows)).cloned().collect::<Vec<_>>()
     };
     // The first part, whole and row by row.
     assert_eq!(pictures(0, 0..30), std::slice::from_ref(&a));

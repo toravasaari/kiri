@@ -29,7 +29,7 @@ use crate::typeset::images::animation::{Animation, Plays};
 use crate::typeset::images::build::Signature;
 use crate::typeset::images::marks::State;
 use crate::typeset::images::size::{Placement, Shows, Size, cell_size};
-use crate::typeset::images::{ImageKey, Images, Source};
+use crate::typeset::images::{ImageKey, Images, PlacedKey, ReadingKey, Source};
 use crate::typeset::placements::walk;
 use crate::typeset::reading::animated::{Pic, Rect};
 use crate::typeset::reading::engine::Parts;
@@ -346,7 +346,7 @@ impl Encoder {
         // for what kiri plays, the image of the current frame. One that is
         // stopped or has ended is a still image with its mark.
         let playing = self.playing_now(placement, images);
-        let page = matches!(placement.key, ImageKey::Page { .. });
+        let page = placement.key.is_page();
         match (playing, caps.playback) {
             // In a part of a page the picture is an image of its own, the
             // size of the cells it lies on, over the part, which stands as it
@@ -389,7 +389,7 @@ impl Encoder {
     /// Where `picture` lies in the part of a page `placement` shows, spread
     /// out to whole cells; `None` when nothing of it is drawn there.
     fn rect_of(&self, placement: &Placement, picture: &ImageKey, images: &Images) -> Option<Rect> {
-        let ImageKey::Page { page, slice, .. } = placement.key else {
+        let Some(&ReadingKey::Page { page, slice, .. }) = placement.key.reading() else {
             return None;
         };
         let parts = self.pages.get(&page)?;
@@ -423,17 +423,17 @@ impl Encoder {
         if marks.is_empty() || placement.shows != Shows::Image {
             return Vec::new();
         }
-        let keys = match placement.key {
-            ImageKey::Page { page, slice, .. } => {
-                let Some(parts) = self.pages.get(&page) else {
+        let keys = match &placement.key {
+            PlacedKey::Reading(ReadingKey::Page { page, slice, .. }) => {
+                let Some(parts) = self.pages.get(page) else {
                     return Vec::new();
                 };
                 let pictures = parts.animated(images);
-                let here = parts.in_part(slice, &pictures);
+                let here = parts.in_part(*slice, &pictures);
                 here.into_iter().map(|(pic, _)| pic.key).collect()
             }
-            ImageKey::Band { .. } => Vec::new(),
-            _ => vec![placement.key.clone()],
+            PlacedKey::Reading(ReadingKey::Band { .. }) => Vec::new(),
+            PlacedKey::Image(key) => vec![key.clone()],
         };
         (keys.into_iter())
             .filter_map(|key| Some((key.clone(), *marks.get(&key)?)))
@@ -645,10 +645,7 @@ impl Encoder {
             .map(|band| band.columns)
             .collect();
         let pages: HashSet<u64> = (placed.iter())
-            .filter_map(|placement| match placement.key {
-                ImageKey::Page { page, .. } | ImageKey::Band { page, .. } => Some(page),
-                _ => None,
-            })
+            .filter_map(|placement| placement.key.reading().map(ReadingKey::page))
             .collect();
         self.pages.retain(|page, _| pages.contains(page));
         self.built
@@ -748,7 +745,7 @@ fn still_marks_of(
     placement: &Placement,
 ) -> HashMap<ImageKey, State> {
     // `Playing` implies playback `Terminal` or `Redraw`.
-    let page = matches!(placement.key, ImageKey::Page { .. });
+    let page = placement.key.is_page();
     (marks.iter())
         .map(|(key, state)| match (page, state) {
             (true, State::Playing) => (key.clone(), State::Stopped),

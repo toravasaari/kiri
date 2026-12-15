@@ -24,7 +24,7 @@ use std::ops::Range;
 
 use crate::base::budget::{self, Candidate};
 use crate::session::loading::{self, Need};
-use crate::typeset::images::{ImageKey, Images};
+use crate::typeset::images::{ImageKey, Images, PlacedKey};
 use crate::typeset::placements::{self, Placed};
 use crate::typeset::style::Line;
 
@@ -87,10 +87,15 @@ impl Note {
 /// The pictures that `placed` shows: its own image, or for a part of a
 /// reading page the pictures drawn on the rows it places.
 fn pictures<'a>(placed: &Placed<'a>) -> Vec<&'a ImageKey> {
-    let key = &placed.placement.key;
-    match placed.row.and_then(|row| row.page.as_deref()) {
-        Some(parts) => (parts.pictures_in(key, 0..placed.placement.size.rows)).collect(),
-        None => vec![key],
+    match (
+        &placed.placement.key,
+        placed.row.and_then(|row| row.page.as_deref()),
+    ) {
+        (PlacedKey::Reading(key), Some(parts)) => {
+            (parts.pictures_in(key, 0..placed.placement.size.rows)).collect()
+        }
+        (PlacedKey::Image(key), _) => vec![key],
+        (PlacedKey::Reading(_), None) => Vec::new(),
     }
 }
 

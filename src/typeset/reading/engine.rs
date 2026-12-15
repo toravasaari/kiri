@@ -29,8 +29,8 @@ use image::RgbaImage;
 
 use crate::typeset::caps::Capabilities;
 use crate::typeset::color::Color;
-use crate::typeset::images::ImageKey;
 use crate::typeset::images::size::{Placement, Shows, Size};
+use crate::typeset::images::{ImageKey, PlacedKey, ReadingKey};
 use crate::typeset::layout::expand_tabs;
 use crate::typeset::layout::{self, highlight};
 use crate::typeset::reading::Fonts;
@@ -402,19 +402,19 @@ pub fn set_overlay(lines: &mut [Line], overlay: Option<&Rc<Overlay>>) {
                 (Some(overlay), Some(parts)) => overlay.hash_over(covered(parts, band, slice)),
                 _ => 0,
             };
-        let key = match image.placement.key {
-            ImageKey::Page {
+        let key = match image.placement.key.reading() {
+            Some(&ReadingKey::Page {
                 document,
                 page,
                 slice,
                 ..
-            } => ImageKey::Page {
+            }) => ReadingKey::Page {
                 document,
                 page,
                 slice,
                 overlay: hash_of(image.page.as_ref(), None, slice),
             },
-            ImageKey::Band {
+            Some(&ReadingKey::Band {
                 document,
                 page,
                 band,
@@ -422,7 +422,7 @@ pub fn set_overlay(lines: &mut [Line], overlay: Option<&Rc<Overlay>>) {
                 offset,
                 selected,
                 ..
-            } => ImageKey::Band {
+            }) => ReadingKey::Band {
                 document,
                 page,
                 band,
@@ -431,12 +431,14 @@ pub fn set_overlay(lines: &mut [Line], overlay: Option<&Rc<Overlay>>) {
                 selected,
                 overlay: hash_of(image.page.as_ref(), Some(band), slice),
             },
-            _ => continue,
+            None => continue,
         };
         let drawn = matches!(
             key,
-            ImageKey::Page { overlay: hash, .. } | ImageKey::Band { overlay: hash, .. } if hash != 0
+            ReadingKey::Page { overlay: hash, .. } | ReadingKey::Band { overlay: hash, .. }
+                if hash != 0
         );
+        let key = PlacedKey::Reading(key);
         if key != image.placement.key {
             image.placement = Rc::new(Placement {
                 key,
@@ -612,7 +614,7 @@ pub fn lines(blocks: &[impl Laid], ids: &[Ids], reading: &Reading, setting: &Set
                 let (into, count) = (row - band_rows.start, band_rows.len() as u16);
                 let slice = into / PART_ROWS;
                 let slice_rows = (count - slice * PART_ROWS).min(PART_ROWS);
-                let key = ImageKey::Band {
+                let key = ReadingKey::Band {
                     document,
                     page: parts.id,
                     band: *band,
@@ -631,7 +633,7 @@ pub fn lines(blocks: &[impl Laid], ids: &[Ids], reading: &Reading, setting: &Set
             None => {
                 let part = row / PART_ROWS;
                 let part_rows = (rows - part * PART_ROWS).min(PART_ROWS);
-                let key = ImageKey::Page {
+                let key = ReadingKey::Page {
                     document,
                     page: parts.id,
                     slice: u32::from(part),
@@ -701,13 +703,13 @@ pub fn bands(lines: &[Line]) -> Vec<BandRows> {
         else {
             continue;
         };
-        let ImageKey::Band {
+        let Some(&ReadingKey::Band {
             page,
             band,
             offset,
             selected,
             ..
-        } = placement.key
+        }) = placement.key.reading()
         else {
             continue;
         };
@@ -734,17 +736,17 @@ pub fn set_band(lines: &mut [Line], offset: u32, selected: bool) {
         let Some(image) = &mut line.image else {
             continue;
         };
-        if let ImageKey::Band {
+        if let Some(&ReadingKey::Band {
             document,
             page,
             band,
             slice,
             overlay,
             ..
-        } = image.placement.key
+        }) = image.placement.key.reading()
         {
             image.placement = Rc::new(Placement {
-                key: ImageKey::Band {
+                key: ReadingKey::Band {
                     document,
                     page,
                     band,
@@ -752,7 +754,8 @@ pub fn set_band(lines: &mut [Line], offset: u32, selected: bool) {
                     offset,
                     selected,
                     overlay,
-                },
+                }
+                .into(),
                 ..(*image.placement).clone()
             });
             // The links in the band are where it shows them now.

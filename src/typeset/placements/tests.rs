@@ -1,8 +1,8 @@
 use std::rc::Rc;
 
 use super::*;
-use crate::typeset::images::ImageKey;
 use crate::typeset::images::size::{Shows, Size};
+use crate::typeset::images::{ImageKey, PlacedKey};
 
 fn placement(name: &str) -> Rc<Placement> {
     let size = Size {
@@ -28,7 +28,7 @@ fn keys(found: &[Placed<'_>]) -> Vec<String> {
 fn named(names: &[&str]) -> Vec<String> {
     names
         .iter()
-        .map(|name| format!("{:?}", ImageKey::from(*name)))
+        .map(|name| format!("{:?}", PlacedKey::from(ImageKey::from(*name))))
         .collect()
 }
 

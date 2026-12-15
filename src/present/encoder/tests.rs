@@ -3,10 +3,10 @@ use crate::present::kitty::graphics;
 use crate::present::kitty::placed::{Placed, STORES};
 use crate::present::profile::tests::zellij_placed;
 use crate::typeset::caps::Effort;
-use crate::typeset::images::ImageKey;
 use crate::typeset::images::Placeholder;
 use crate::typeset::images::animation::{Animation, Frame as AnimFrame, Plays};
 use crate::typeset::images::size::Frame;
+use crate::typeset::images::{ImageKey, PlacedKey, ReadingKey};
 use crate::typeset::loading::Ink;
 use std::sync::Arc;
 use std::time::Duration;
@@ -67,12 +67,12 @@ fn the_overlays_of_frames_gone_by_are_dropped() {
     let lines = crate::typeset::driver::layout(&crate::typeset::parse::parse("Text.\n"), &inputs);
     let image = lines[0].image.as_ref().expect("a page");
     let parts = Rc::clone(image.page.as_ref().expect("its parts"));
-    let ImageKey::Page {
+    let Some(&ReadingKey::Page {
         document,
         page,
         slice,
         ..
-    } = image.placement.key
+    }) = image.placement.key.reading()
     else {
         panic!("a page's key");
     };
@@ -91,13 +91,13 @@ fn the_overlays_of_frames_gone_by_are_dropped() {
             rows: Vec::new(),
             link_rows: None,
         });
-        let key = ImageKey::Page {
+        let key = ReadingKey::Page {
             document,
             page,
             slice,
             overlay: hash,
         };
-        encoder.page(&key, &parts, Some(&overlay));
+        encoder.page(&key.into(), &parts, Some(&overlay));
         assert!(
             encoder.overlays.len() <= 2,
             "{} after {hash}",
@@ -128,12 +128,12 @@ fn two_pages_with_the_same_hash_have_their_own_overlays() {
         let lines = crate::typeset::driver::layout(&crate::typeset::parse::parse(source), &inputs);
         let image = lines[0].image.as_ref().expect("a page");
         let parts = Rc::clone(image.page.as_ref().expect("parts"));
-        let ImageKey::Page {
+        let Some(&ReadingKey::Page {
             document,
             page,
             slice,
             ..
-        } = image.placement.key
+        }) = image.placement.key.reading()
         else {
             panic!("a page's key");
         };
@@ -159,14 +159,14 @@ fn two_pages_with_the_same_hash_have_their_own_overlays() {
     let mut encoder = Encoder::default();
     // The same hash on two pages, as the same marks in a part of each
     // give.
-    let key = |page| ImageKey::Page {
+    let key = |page| ReadingKey::Page {
         document,
         page,
         slice,
         overlay: 77,
     };
-    encoder.page(&key(page_a), &parts_a, Some(&a));
-    encoder.page(&key(page_b), &parts_b, Some(&b));
+    encoder.page(&key(page_a).into(), &parts_a, Some(&a));
+    encoder.page(&key(page_b).into(), &parts_b, Some(&b));
     assert_eq!(
         encoder.overlay_of(page_a, 77).map(|o| o.link),
         Some(Some(1))
@@ -1169,9 +1169,9 @@ fn a_walk_gives_a_part_of_30_lines_once_nearest_first_with_the_id_held() {
     // The view is the last lines of the second part and the first of the third.
     let seen = encoder.walk(&lines, 55..65, &images, &caps);
     let keys: Vec<_> = seen.iter().map(|seen| seen.placement.key.clone()).collect();
-    let want: Vec<ImageKey> = [1, 2, 0, 3]
+    let want: Vec<PlacedKey> = [1, 2, 0, 3]
         .iter()
-        .map(|n| ImageKey::from(format!("part{n}.png").as_str()))
+        .map(|n| ImageKey::from(format!("part{n}.png").as_str()).into())
         .collect();
     assert_eq!(keys, want);
     let in_view: Vec<bool> = seen.iter().map(|seen| seen.in_view).collect();
@@ -1207,7 +1207,8 @@ fn a_walk_puts_the_placement_that_comes_first_in_the_lines_first_at_an_equal_dis
         .into_iter()
         .map(|(key, _)| key)
         .collect();
-    let want = ["in.png", "above.png", "below.png"].map(|n| format!("{:?}", ImageKey::from(n)));
+    let want = ["in.png", "above.png", "below.png"]
+        .map(|n| format!("{:?}", PlacedKey::from(ImageKey::from(n))));
     assert_eq!(keys, want);
 }
 
@@ -1227,7 +1228,8 @@ fn a_walk_gives_a_placement_once_at_the_distance_of_its_nearest_line() {
     ];
     let walk = walked(&lines, 2..3);
     let keys: Vec<_> = walk.iter().map(|(key, _)| key.clone()).collect();
-    let want = ["v.png", "p.png", "q.png"].map(|n| format!("{:?}", ImageKey::from(n)));
+    let want =
+        ["v.png", "p.png", "q.png"].map(|n| format!("{:?}", PlacedKey::from(ImageKey::from(n))));
     assert_eq!(keys, want);
     assert_eq!(
         walk.iter().map(|(_, view)| *view).collect::<Vec<_>>(),
@@ -3063,4 +3065,53 @@ fn no_signal_on_sixel_or_for_a_frame_without_an_animation() {
     let placement = placed("b.png", 2, 1, Shows::Image);
     encoder.id(&placement, &images, &caps, &mut out).unwrap();
     assert!(!encoder.take_redrew(), "a still image");
+}
+
+#[test]
+fn a_key_with_no_pixels_is_an_error_that_says_so() {
+    use crate::typeset::images::size::Size;
+    let images = Images::new();
+    let (pages, overlays): (Pages, Overlays) = (HashMap::new(), HashMap::new());
+    let size = Size {
+        width: 20,
+        height: 20,
+        columns: 2,
+        rows: 1,
+    };
+    let keys = [
+        PlacedKey::from(ReadingKey::Page {
+            document: 0,
+            page: 9,
+            slice: 0,
+            overlay: 0,
+        }),
+        PlacedKey::from(ReadingKey::Band {
+            document: 0,
+            page: 9,
+            band: 0,
+            slice: 0,
+            offset: 0,
+            selected: false,
+            overlay: 0,
+        }),
+        // Not a reading key: no arm of `Scaled::new` draws it, and nothing
+        // in `Images` holds it, so it reaches the same error.
+        ImageKey::from("missing.png").into(),
+    ];
+    for key in keys {
+        let placement = Placement::block(key.clone(), size, Shows::Image);
+        let err = Scaled::new(
+            &placement,
+            &images,
+            (&pages, &overlays),
+            (10, 20),
+            None,
+            None,
+            &HashMap::new(),
+        )
+        .err()
+        .expect("a key with no pixels");
+        assert_eq!(err.kind(), io::ErrorKind::InvalidInput);
+        assert_eq!(err.to_string(), format!("no pixels for image {key}"));
+    }
 }

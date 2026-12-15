@@ -27,7 +27,7 @@
 //! destructuring, `let Line { spans, block, .. } = line`, which reads the
 //! fields without their names after a dot, nor `bands(` called by another
 //! path, as after `use …::engine::bands` or with the module renamed, nor
-//! the image of a line read for its band (`line.image`, `ImageKey::Band`);
+//! the image of a line read for its band (`line.image`, `ReadingKey::Band`);
 //! no file does that now.
 
 use std::collections::BTreeSet;

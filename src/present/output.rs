@@ -754,7 +754,10 @@ impl Writer<'_> {
     /// of and that nothing stands in for, so there is nothing to draw: a
     /// terminal that holds no copy is not sent one, and the row is blank.
     fn is_evicted_box(&self, placement: &Placement) -> bool {
-        let (images, key) = (self.images, &placement.key);
+        let Some(key) = placement.key.image() else {
+            return false;
+        };
+        let images = self.images;
         placement.shows == Shows::Placeholder
             && images.evicted_size(key).is_some()
             && !matches!(images.placeholder(key), Some(Placeholder::Dimmed(_)))
