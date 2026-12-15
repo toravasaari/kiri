@@ -33,7 +33,7 @@ use crate::session::reveal::{Seen, Show, reveal};
 use crate::session::search::Search;
 use crate::session::settings;
 use crate::session::settings::{FollowJump, PagerSettings, SearchCase};
-use crate::session::sidebar::{self, BarKey, Chosen, Sidebar};
+use crate::session::sidebar::Sidebar;
 use crate::session::sources::{Session, ViewId};
 use crate::session::step::{Effect, Run};
 use crate::session::view::{Anchor, Motion, View};
@@ -1298,39 +1298,6 @@ impl State {
             },
             Route::Document => Ok(Routed::Document),
         }
-    }
-
-    /// Gives `key` to the area that has the focus, which is the contents
-    /// bar, when no card of the deck took it: the effects it asks for, or
-    /// `None` when the key is not one of the area's, or the bar is not
-    /// shown, so that the focus is the document's.
-    fn area_key(&mut self, role: Role, key: Key, layout: &mut Layout) -> Option<Vec<Effect>> {
-        if role != Role::Contents || layout.status.contents == 0 {
-            // A resize hid the bar under a preview: the place comes back.
-            if role == Role::Contents {
-                self.restore_place(layout);
-            }
-            self.key_area = Role::Document;
-            return None;
-        }
-        let key = BarKey::of(key)?;
-        // The selection comes into view, wherever the wheel took the list.
-        doc!(self).bar.clear_free_scroll();
-        let doc = self.deck.document().unwrap_or(&self.base);
-        let edition = doc.edition.as_ref()?;
-        let selected = self.sidebar.selected.unwrap_or_default();
-        let folds = (&mut self.sidebar.folds, &edition.names[..]);
-        match sidebar::press(key, selected, &edition.contents, folds, layout.view.rows()) {
-            Chosen::Selected(at) => {
-                let moved = self.sidebar.selected != Some(at);
-                self.sidebar.selected = Some(at);
-                if moved && self.sidebar.preview {
-                    self.preview_entry(at, layout);
-                }
-            }
-            Chosen::Jump(at) => self.reach_entry(at, layout),
-        }
-        Some(Vec::new())
     }
 
     /// Answers `B`: the page's background colour on or off, when the

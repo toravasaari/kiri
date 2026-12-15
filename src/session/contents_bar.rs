@@ -1,5 +1,6 @@
-//! The contents bar's side of the state: what its entries do, the place that
-//! its selection previews and goes back to, and its scrolling and dragging.
+//! The contents bar's side of the state: its keys, what its entries do, the
+//! place that its selection previews and goes back to, and its scrolling and
+//! dragging.
 
 use crate::session::state::{State, Told};
 
@@ -9,7 +10,7 @@ use crate::session::commands::{self, Action};
 use crate::session::edition::Held;
 use crate::session::frame::Layout;
 use crate::session::panels::scrollbar::{self, Grabbed};
-use crate::session::sidebar::{self, Clicked, Visibility};
+use crate::session::sidebar::{self, BarKey, Chosen, Clicked, Visibility};
 use crate::session::step::Effect;
 use crate::session::view::View;
 use crate::typeset::contents::Contents;
@@ -130,6 +131,44 @@ impl State {
         (self.key_area == Role::Contents)
             .then_some(self.sidebar.selected)
             .flatten()
+    }
+
+    /// Gives `key` to the area that has the focus, which is the contents
+    /// bar, when no card of the deck took it: the effects it asks for, or
+    /// `None` when the key is not one of the area's, or the bar is not
+    /// shown, so that the focus is the document's.
+    pub(super) fn area_key(
+        &mut self,
+        role: Role,
+        key: Key,
+        layout: &mut Layout,
+    ) -> Option<Vec<Effect>> {
+        if role != Role::Contents || layout.status.contents == 0 {
+            // A resize hid the bar under a preview: the place comes back.
+            if role == Role::Contents {
+                self.restore_place(layout);
+            }
+            self.key_area = Role::Document;
+            return None;
+        }
+        let key = BarKey::of(key)?;
+        // The selection comes into view, wherever the wheel took the list.
+        doc!(self).bar.clear_free_scroll();
+        let doc = self.deck.document().unwrap_or(&self.base);
+        let edition = doc.edition.as_ref()?;
+        let selected = self.sidebar.selected.unwrap_or_default();
+        let folds = (&mut self.sidebar.folds, &edition.names[..]);
+        match sidebar::press(key, selected, &edition.contents, folds, layout.view.rows()) {
+            Chosen::Selected(at) => {
+                let moved = self.sidebar.selected != Some(at);
+                self.sidebar.selected = Some(at);
+                if moved && self.sidebar.preview {
+                    self.preview_entry(at, layout);
+                }
+            }
+            Chosen::Jump(at) => self.reach_entry(at, layout),
+        }
+        Some(Vec::new())
     }
 
     /// Answers `T`, `t` and `0`, the keys of the contents bar that the
