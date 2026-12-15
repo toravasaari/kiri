@@ -692,7 +692,7 @@ impl Layout<'_> {
             .then(|| self.status.chrome.rows.dragged());
         sidebar::rows(
             contents,
-            (&state.folds, &edition.names),
+            (&state.sidebar.folds, &edition.names),
             (current, state.selected_entry()),
             size,
             (

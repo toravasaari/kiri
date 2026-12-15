@@ -33,7 +33,7 @@ use crate::session::reveal::{Seen, Show, reveal};
 use crate::session::search::Search;
 use crate::session::settings;
 use crate::session::settings::{FollowJump, PagerSettings, SearchCase};
-use crate::session::sidebar::{self, BarKey, Chosen, Folds, Sidebar};
+use crate::session::sidebar::{self, BarKey, Chosen, Sidebar};
 use crate::session::sources::{Session, ViewId};
 use crate::session::step::{Effect, Run};
 use crate::session::view::{Anchor, Motion, View};
@@ -113,7 +113,6 @@ pub(crate) struct State {
     /// Whether the contents bar shows, and which of its entries are folded:
     /// kept for the session, by the file's name and the heading's id.
     pub(crate) sidebar: Sidebar,
-    pub(crate) folds: Folds,
     /// The keys read, with what a read cut off waiting for the rest,
     /// also when a layout ends between the two reads.
     pub(crate) decoder: Decoder,
@@ -308,7 +307,6 @@ impl State {
             focus: Focus::Unknown,
             key_area: Role::Document,
             sidebar: Sidebar::default(),
-            folds: Folds::default(),
             decoder: Decoder::default(),
             cell: None,
             place: false,
@@ -1321,7 +1319,7 @@ impl State {
         let doc = self.deck.document().unwrap_or(&self.base);
         let edition = doc.edition.as_ref()?;
         let selected = self.sidebar.selected.unwrap_or_default();
-        let folds = (&mut self.folds, &edition.names[..]);
+        let folds = (&mut self.sidebar.folds, &edition.names[..]);
         match sidebar::press(key, selected, &edition.contents, folds, layout.view.rows()) {
             Chosen::Selected(at) => {
                 let moved = self.sidebar.selected != Some(at);
@@ -1758,7 +1756,7 @@ impl State {
         if let Some(moves) = moves {
             self.realign(&moves, &new);
         }
-        self.folds.keep(&new.names, &new.contents);
+        self.sidebar.folds.keep(&new.names, &new.contents);
         doc!(self).edition = Some(new);
     }
 

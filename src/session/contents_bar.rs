@@ -228,7 +228,7 @@ impl State {
     pub(super) fn bar_top(&self) -> Option<(usize, usize)> {
         let doc = self.document();
         let edition = doc.edition.as_ref()?;
-        let listed = sidebar::listed(&edition.contents, (&self.folds, &edition.names));
+        let listed = sidebar::listed(&edition.contents, (&self.sidebar.folds, &edition.names));
         Some((doc.bar_first, listed.len()))
     }
 
@@ -247,7 +247,7 @@ impl State {
             .filter(|scrolled| scrolled.top == top)
             .map(|scrolled| scrolled.first);
         let current = self.current_entry(&edition.contents, layout.map, &*layout.view);
-        let listed = sidebar::listed(&edition.contents, (&self.folds, &edition.names));
+        let listed = sidebar::listed(&edition.contents, (&self.sidebar.folds, &edition.names));
         let first = sidebar::settle(
             &listed,
             (current, self.selected_entry()),
@@ -361,7 +361,7 @@ impl State {
         }
         let at = (under.column, under.row);
         let clicked = (self.document().edition.as_ref()).and_then(|edition| {
-            let folds = (&self.folds, &edition.names[..]);
+            let folds = (&self.sidebar.folds, &edition.names[..]);
             sidebar::hit(&edition.contents, folds, first, (columns, at.0, at.1))
         });
         match clicked {
@@ -379,8 +379,8 @@ impl State {
                     )
                 });
                 if let Some((name, entry)) = entry {
-                    let folded = self.folds.is_folded(&name, &entry);
-                    self.folds.fold(&name, &entry, !folded);
+                    let folded = self.sidebar.folds.is_folded(&name, &entry);
+                    self.sidebar.folds.fold(&name, &entry, !folded);
                 }
             }
             None => {}

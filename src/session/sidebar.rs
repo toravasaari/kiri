@@ -15,7 +15,7 @@
 //! dragged the border to.
 //!
 //! `Folds` says which entries are folded, by the file's name as the session's
-//! sources have it and the heading's id. It is kept in `State` for the
+//! sources have it and the heading's id. It is a field of `Sidebar`, kept for the
 //! session, so a file opened again keeps its folds, and pruned for the files of
 //! an edition that is made again.
 //!
@@ -102,6 +102,8 @@ pub enum Visibility {
 #[derive(Debug, Default)]
 pub(crate) struct Sidebar {
     pub(crate) visibility: Visibility,
+    /// Which entries are folded, for the session.
+    pub(crate) folds: Folds,
     pub(crate) selected: Option<usize>,
     /// Whether moving the selection moves the document to the heading.
     pub(crate) preview: bool,
@@ -126,6 +128,7 @@ impl Sidebar {
     pub(crate) fn new(visibility: Visibility) -> Self {
         Self {
             visibility,
+            folds: Folds::default(),
             selected: None,
             preview: false,
             dragged: None,
