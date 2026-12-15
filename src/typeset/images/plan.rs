@@ -36,15 +36,7 @@ pub(crate) fn plan<'p>(
     let headings = looks.headings.map(|look| look.cell);
     let mut wanted = Vec::new();
     for (index, part) in parts.iter().enumerate() {
-        let mut blocks = Vec::new();
-        let inline = part.inline_images;
-        collect_blocks(
-            &part.document.blocks,
-            (&part.document.places, &mut Vec::new()),
-            renderer,
-            (headings, inline),
-            &mut blocks,
-        );
+        let blocks = wanted_by(part, renderer, headings, part.inline_images);
         wanted.extend(blocks.into_iter().map(|image| (index, image)));
     }
     let key =
@@ -59,6 +51,26 @@ pub(crate) fn plan<'p>(
         })
         .collect();
     (wanted, have)
+}
+
+/// The images `part` wants, with its images in text counted as wanted when
+/// `inline`, and its headings as `headings` says.
+fn wanted_by<'p>(
+    part: &Part<'p>,
+    renderer: &dyn Renderer,
+    headings: Option<(u16, u16)>,
+    inline: bool,
+) -> Vec<Wanted<'p>> {
+    let mut wanted = Vec::new();
+    let places = (&part.document.places, &mut Vec::new());
+    collect_blocks(
+        &part.document.blocks,
+        places,
+        renderer,
+        (headings, inline),
+        &mut wanted,
+    );
+    wanted
 }
 
 /// The keys of the images `parts` want, as `plan` finds them, each once, in
@@ -85,12 +97,8 @@ pub(crate) fn inline_keys(
     for part in parts.iter().filter(|part| part.inline_images) {
         let headings = looks.headings.map(|look| look.cell);
         let walk = |inline: bool| {
-            let mut wanted = Vec::new();
-            let places = (&part.document.places, &mut Vec::new());
-            let blocks = &part.document.blocks;
-            collect_blocks(blocks, places, renderer, (headings, inline), &mut wanted);
             let mut counts: std::collections::HashMap<ImageKey, usize> = Default::default();
-            for image in wanted {
+            for image in wanted_by(part, renderer, headings, inline) {
                 let key = image.key(looks).in_document(part.number);
                 *counts.entry(key).or_default() += 1;
             }
