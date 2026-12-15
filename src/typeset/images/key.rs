@@ -165,13 +165,6 @@ impl ReadingKey {
             },
         }
     }
-
-    /// The number of the document the part or band belongs to.
-    pub fn document(&self) -> usize {
-        match *self {
-            ReadingKey::Page { document, .. } | ReadingKey::Band { document, .. } => document,
-        }
-    }
 }
 
 impl fmt::Display for ReadingKey {
@@ -475,7 +468,15 @@ mod tests {
             slice: 2,
             overlay: 0,
         };
-        assert_eq!(part.document(), 5);
+        assert_eq!(
+            part,
+            ReadingKey::Page {
+                document: 5,
+                page: 7,
+                slice: 2,
+                overlay: 0,
+            }
+        );
         let band = ReadingKey::Band {
             document: 5,
             page: 7,
@@ -485,7 +486,87 @@ mod tests {
             selected: false,
             overlay: 0,
         };
-        assert_eq!(band.document(), 5);
+        assert_eq!(
+            band,
+            ReadingKey::Band {
+                document: 5,
+                page: 7,
+                band: 1,
+                slice: 0,
+                offset: 0,
+                selected: false,
+                overlay: 0,
+            }
+        );
+    }
+
+    #[test]
+    fn a_placed_key_says_whether_it_is_an_image_or_a_reading_key() {
+        let url = PlacedKey::from(ImageKey::from("fern.png"));
+        let part = PlacedKey::from(ReadingKey::Page {
+            document: 0,
+            page: 7,
+            slice: 2,
+            overlay: 0,
+        });
+        let band = PlacedKey::from(ReadingKey::Band {
+            document: 0,
+            page: 7,
+            band: 1,
+            slice: 0,
+            offset: 0,
+            selected: false,
+            overlay: 0,
+        });
+        assert_eq!(url.image(), Some(&ImageKey::from("fern.png")));
+        assert_eq!(url.reading(), None);
+        assert_eq!(part.image(), None);
+        assert!(part.reading().is_some());
+        assert_eq!(band.image(), None);
+        assert!(band.reading().is_some());
+    }
+
+    #[test]
+    fn only_a_part_of_a_page_is_a_page() {
+        let part = PlacedKey::from(ReadingKey::Page {
+            document: 0,
+            page: 7,
+            slice: 2,
+            overlay: 0,
+        });
+        let band = PlacedKey::from(ReadingKey::Band {
+            document: 0,
+            page: 7,
+            band: 1,
+            slice: 0,
+            offset: 0,
+            selected: false,
+            overlay: 0,
+        });
+        assert!(part.is_page());
+        assert!(!band.is_page());
+        assert!(!PlacedKey::from(ImageKey::from("fern.png")).is_page());
+    }
+
+    #[test]
+    fn a_reading_key_gives_the_page_of_a_part_and_of_a_band() {
+        let part = ReadingKey::Page {
+            document: 0,
+            page: 7,
+            slice: 2,
+            overlay: 0,
+        };
+        let band = ReadingKey::Band {
+            document: 0,
+            page: 9,
+            band: 1,
+            slice: 0,
+            offset: 0,
+            selected: false,
+            overlay: 0,
+        };
+        assert_eq!(part.page(), 7);
+        assert_eq!(band.page(), 9);
     }
 
     #[test]

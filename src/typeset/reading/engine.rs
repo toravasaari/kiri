@@ -435,7 +435,8 @@ pub fn set_overlay(lines: &mut [Line], overlay: Option<&Rc<Overlay>>) {
         };
         let drawn = matches!(
             key,
-            ReadingKey::Page { overlay: hash, .. } | ReadingKey::Band { overlay: hash, .. } if hash != 0
+            ReadingKey::Page { overlay: hash, .. } | ReadingKey::Band { overlay: hash, .. }
+                if hash != 0
         );
         let key = PlacedKey::Reading(key);
         if key != image.placement.key {
