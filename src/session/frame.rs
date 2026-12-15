@@ -735,6 +735,23 @@ impl Layout<'_> {
 mod tests {
     use super::*;
 
+    /// The chrome of a theme whose background is `background`.
+    fn chrome_on(background: Option<Color>) -> Chrome {
+        let mut inputs = Inputs::new(crate::typeset::caps::Capabilities::kitty(60));
+        inputs.theme.foreground = Some(Color::Rgb(220, 220, 220));
+        inputs.theme.background = background;
+        Chrome::new(&inputs)
+    }
+
+    #[test]
+    fn a_new_background_changes_the_panel_the_scrollbar_and_the_bar_rows() {
+        let dark = chrome_on(Some(Color::Rgb(30, 30, 46)));
+        let light = chrome_on(Some(Color::Rgb(250, 250, 240)));
+        assert_ne!(dark.panel.bg, light.panel.bg);
+        assert_ne!(dark.scrollbar, light.scrollbar);
+        assert_ne!(dark.rows, light.rows);
+    }
+
     fn placed(row: usize, column: usize, text: &str) -> Placed {
         Placed {
             row,
