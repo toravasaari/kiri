@@ -72,9 +72,10 @@ impl Loaded {
 
 impl Loaded {
     /// Records what came for `key` in `images`: pixels and a failure as
-    /// [`Images::insert`] does, or, for a size, [`Images::sized`], which
-    /// sets no mark of a late arrival: only `late` pixels or a failure do,
-    /// as [`Images::came`] says.
+    /// [`Images::insert`] does, or as [`Images::came`] does when `late` (the
+    /// load came after the layout that showed its box, so the picture is
+    /// marked as arrived late); for a size, [`Images::sized`], which sets no
+    /// such mark: only late pixels or a failure do.
     pub fn record(
         images: &mut Images,
         key: ImageKey,
@@ -99,12 +100,6 @@ impl Loaded {
                 "the picture was measured, not decoded".to_owned(),
             )),
         }
-    }
-}
-
-impl From<Source> for Loaded {
-    fn from(source: Source) -> Self {
-        Loaded::Pixels(source)
     }
 }
 
@@ -311,6 +306,7 @@ pub(super) fn crashed(what: &What, panic: &(dyn Any + Send)) -> ImageError {
 mod tests {
     use super::*;
     use crate::load::testing::context;
+    use crate::typeset::images::decode::pixel_bytes;
 
     #[test]
     fn a_formula_loaded_in_the_background_is_in_the_text_colour() {
@@ -476,7 +472,7 @@ mod tests {
         let root = crate::load::tests::fixtures().join("images");
         let mut found = Vec::new();
         files(&root, &mut found);
-        let mut checked = 0;
+        let (mut checked, mut animations) = (0, 0);
         for path in found {
             let name = path
                 .strip_prefix(&root)
@@ -487,49 +483,51 @@ mod tests {
                 continue;
             }
             let (decode, measure) = (Job::image(&name, &root), twin_of(&name));
-            match (run(&decode), run(&measure)) {
-                (Ok(Loaded::Pixels(source)), Ok(Loaded::Size(size))) => {
-                    assert_eq!(size.size, source.size(), "{name}");
-                    assert_eq!(size.unit, source.unit(), "{name}");
+            // The frontend decodes an animation with all its frames; the
+            // measure is the same either way.
+            let mut animated = Job::image(&name, &root);
+            let mut with_frames = context(crate::diagrams::NoRenderer);
+            with_frames.animated = true;
+            animated.context = Arc::new(with_frames);
+            match (run(&decode), run(&animated), run(&measure)) {
+                (Ok(Loaded::Pixels(still)), Ok(Loaded::Pixels(source)), Ok(Loaded::Size(size))) => {
+                    for decoded in [&still, &source] {
+                        assert_eq!(size.size, decoded.size(), "{name}");
+                        assert_eq!(size.unit, decoded.unit(), "{name}");
+                    }
                     match &source {
                         Source::Raster(_) => assert_eq!(size.bytes, source.bytes(), "{name}"),
                         Source::Svg(_) => assert_eq!(size.bytes, source.bytes(), "{name}"),
+                        Source::Animated(_) => {
+                            animations += 1;
+                            assert_eq!(size.bytes, pixel_bytes(size.size), "{name}");
+                            assert!(size.bytes <= source.bytes(), "{name}");
+                        }
                         _ => assert!(size.bytes <= source.bytes(), "{name}"),
                     }
                     checked += 1;
                 }
-                (Err(_), Err(_)) => {}
+                (Err(_), _, Err(_)) | (Ok(_), Err(_), Err(_)) => {}
                 // A good header over a body that fails.
-                (Err(_), Ok(_)) => {
+                (Err(_), _, Ok(_)) | (Ok(_), Err(_), Ok(_)) => {
                     let corpus = name.starts_with("wuffs/") || name.starts_with("image-rs/");
                     let broken = corpus || name.contains("truncated");
                     assert!(broken, "{name} does not decode but measures");
                 }
-                (Ok(_), Err(error)) => panic!("{name} decodes but fails to measure: {error}"),
+                (Ok(_), Ok(_), Err(error)) => {
+                    panic!("{name} decodes but fails to measure: {error}")
+                }
                 other => panic!("{name}: {other:?}"),
             }
         }
         assert!(checked > 60, "{checked} files checked");
+        assert!(animations >= 5, "{animations} animations checked");
     }
 
     /// `bytes` as base64.
     fn base64(bytes: &[u8]) -> String {
-        const DIGITS: &[u8; 64] =
-            b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-        let mut out = String::new();
-        for chunk in bytes.chunks(3) {
-            let n = (u32::from(chunk[0]) << 16)
-                | (u32::from(*chunk.get(1).unwrap_or(&0)) << 8)
-                | u32::from(*chunk.get(2).unwrap_or(&0));
-            for i in 0..4 {
-                if i <= chunk.len() {
-                    out.push(DIGITS[(n >> (18 - 6 * i) & 63) as usize] as char);
-                } else {
-                    out.push('=');
-                }
-            }
-        }
-        out
+        use base64::Engine;
+        base64::engine::general_purpose::STANDARD.encode(bytes)
     }
 
     #[test]
