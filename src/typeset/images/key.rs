@@ -320,7 +320,52 @@ mod tests {
         assert_eq!(diagram.document(), 3);
         assert_eq!(diagram, ImageKey::diagram("mermaid", "a", 9, 3));
         let heading = ImageKey::heading(1, "x", (10, 20)).in_document(3);
-        assert_eq!(heading.document(), 3);
+        assert_eq!(
+            heading,
+            ImageKey::Heading {
+                document: 3,
+                level: 1,
+                words: plain_words("x"),
+                cell: (10, 20),
+                look: 0,
+            }
+        );
+        let part = ImageKey::Page {
+            document: 1,
+            page: 7,
+            slice: 2,
+            overlay: 5,
+        };
+        assert_eq!(
+            part.in_document(9),
+            ImageKey::Page {
+                document: 9,
+                page: 7,
+                slice: 2,
+                overlay: 5,
+            }
+        );
+        let band = ImageKey::Band {
+            document: 1,
+            page: 7,
+            band: 3,
+            slice: 4,
+            offset: 6,
+            selected: true,
+            overlay: 5,
+        };
+        assert_eq!(
+            band.in_document(9),
+            ImageKey::Band {
+                document: 9,
+                page: 7,
+                band: 3,
+                slice: 4,
+                offset: 6,
+                selected: true,
+                overlay: 5,
+            }
+        );
     }
 
     #[test]
@@ -376,9 +421,26 @@ mod tests {
     }
 
     #[test]
-    fn with_look_changes_a_diagram_and_leaves_a_url_as_it_was() {
+    fn with_look_changes_a_diagram_and_leaves_the_other_kinds_as_they_were() {
         let url = ImageKey::from("fern.png");
         assert_eq!(url.clone().with_look(5), url);
+        let part = ImageKey::Page {
+            document: 1,
+            page: 7,
+            slice: 2,
+            overlay: 5,
+        };
+        assert_eq!(part.clone().with_look(5), part);
+        let band = ImageKey::Band {
+            document: 1,
+            page: 7,
+            band: 3,
+            slice: 4,
+            offset: 6,
+            selected: true,
+            overlay: 5,
+        };
+        assert_eq!(band.clone().with_look(5), band);
         assert_eq!(
             ImageKey::diagram("mermaid", "a", 0, 0).with_look(5),
             ImageKey::diagram("mermaid", "a", 5, 0)

@@ -3006,7 +3006,7 @@ fn no_signal_on_sixel_or_for_a_frame_without_an_animation() {
 }
 
 #[test]
-fn a_reading_key_whose_page_is_not_in_pages_has_no_pixels() {
+fn a_key_with_no_pixels_is_an_error_that_says_so() {
     use crate::typeset::images::size::Size;
     let images = Images::new();
     let (pages, overlays): (Pages, Overlays) = (HashMap::new(), HashMap::new());
@@ -3032,6 +3032,9 @@ fn a_reading_key_whose_page_is_not_in_pages_has_no_pixels() {
             selected: false,
             overlay: 0,
         },
+        // Not a reading key: no arm of `Scaled::new` draws it, and nothing
+        // in `Images` holds it, so it reaches the same error.
+        ImageKey::from("missing.png"),
     ];
     for key in keys {
         let placement = Placement::block(key.clone(), size, Shows::Image);
