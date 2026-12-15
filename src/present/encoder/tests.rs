@@ -1183,6 +1183,66 @@ fn a_walk_gives_a_part_of_30_lines_once_nearest_first_with_the_id_held() {
     assert!(seen.iter().all(|seen| seen.row.is_some()));
 }
 
+/// The keys of the placements a walk over `lines` gives, with whether each
+/// is in view, for the view `visible`.
+fn walked(lines: &[Line], visible: std::ops::Range<usize>) -> Vec<(String, bool)> {
+    let seen = Encoder::new().walk(lines, visible, &Images::new(), &caps());
+    let name = |seen: &Seen| format!("{:?}", seen.placement.key);
+    seen.iter().map(|seen| (name(seen), seen.in_view)).collect()
+}
+
+fn image_line(name: &str) -> Line {
+    Line::image(Rc::new(placed(name, 2, 1, Shows::Image)), 0)
+}
+
+#[test]
+fn a_walk_puts_the_placement_that_comes_first_in_the_lines_first_at_an_equal_distance() {
+    // The view is the middle line; the lines next to it are one line away.
+    let lines = vec![
+        image_line("above.png"),
+        image_line("in.png"),
+        image_line("below.png"),
+    ];
+    let keys: Vec<_> = walked(&lines, 1..2)
+        .into_iter()
+        .map(|(key, _)| key)
+        .collect();
+    let want = ["in.png", "above.png", "below.png"].map(|n| format!("{:?}", ImageKey::from(n)));
+    assert_eq!(keys, want);
+}
+
+#[test]
+fn a_walk_gives_a_placement_once_at_the_distance_of_its_nearest_line() {
+    let (p, q, v) = (
+        Rc::new(placed("p.png", 2, 1, Shows::Image)),
+        Rc::new(placed("q.png", 2, 1, Shows::Image)),
+        Rc::new(placed("v.png", 2, 1, Shows::Image)),
+    );
+    // p is 2 lines above the view and 1 below it; q is 1 above.
+    let lines = vec![
+        Line::image(p.clone(), 0),
+        Line::image(q, 0),
+        Line::image(v, 0),
+        Line::image(p, 0),
+    ];
+    let walk = walked(&lines, 2..3);
+    let keys: Vec<_> = walk.iter().map(|(key, _)| key.clone()).collect();
+    let want = ["v.png", "p.png", "q.png"].map(|n| format!("{:?}", ImageKey::from(n)));
+    assert_eq!(keys, want);
+    assert_eq!(
+        walk.iter().map(|(_, view)| *view).collect::<Vec<_>>(),
+        [true, false, false]
+    );
+}
+
+#[test]
+fn a_walk_gives_the_placement_of_an_embed_with_no_row() {
+    let lines = vec![embedding(&placed("e.png", 2, 1, Shows::Image))];
+    let seen = Encoder::new().walk(&lines, 0..1, &Images::new(), &caps());
+    assert_eq!(seen.len(), 1);
+    assert!(seen[0].in_view && seen[0].row.is_none());
+}
+
 /// An encoder that holds the first `parts` parts of a page, sent
 /// `frames` frames ago, and what it was sent.
 fn holding(parts: u16, frames: usize, caps: &Capabilities) -> (Encoder, Vec<Identity>, Images) {
