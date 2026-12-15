@@ -221,6 +221,18 @@ pub(super) fn load(job: &Job, stop: &AtomicBool) -> (Result<Loaded, ImageError>,
     (compute(context, &job.compute, fetched, stop), look)
 }
 
+/// The bytes and the format name of what a job that `verb`s an image
+/// fetched; such a job always fetches.
+fn fetched_bytes<'a>(
+    fetched: &'a Option<Fetched>,
+    verb: &str,
+) -> (&'a [u8], Option<image::ImageFormat>) {
+    let Some(fetched) = fetched else {
+        unreachable!("a job that {verb} fetches what it {verb}");
+    };
+    (&fetched.bytes, fetched.named)
+}
+
 /// The image `what` names, computed as `context` says from what was
 /// `fetched`, until `stop` is set.
 pub(super) fn compute(
@@ -232,18 +244,12 @@ pub(super) fn compute(
     let fonts = &*context.fonts;
     match what {
         What::Decode => {
-            let Some(fetched) = fetched else {
-                unreachable!("a job that decodes fetches what it decodes");
-            };
-            let (bytes, named) = (&fetched.bytes, fetched.named);
+            let (bytes, named) = fetched_bytes(&fetched, "decodes");
             decode_named_as(bytes, named, context.max_file_size, fonts, context.animated)
                 .map(Loaded::Pixels)
         }
         What::Measure => {
-            let Some(fetched) = fetched else {
-                unreachable!("a job that measures fetches what it measures");
-            };
-            let (bytes, named) = (&fetched.bytes, fetched.named);
+            let (bytes, named) = fetched_bytes(&fetched, "measures");
             measure_named(bytes, named, context.max_file_size, fonts).map(Loaded::Size)
         }
         What::Diagram {

@@ -280,14 +280,12 @@ pub fn read_size_as(
     match format {
         Format::Detect => measure_named(&bytes, None, max_file_size, fonts)
             .map(|measured| (measured.size, measured.unit)),
-        Format::Svg => {
-            let svg = decode_svg(&bytes, max_file_size, fonts)?;
-            Ok((svg.size, Unit::Css))
-        }
-        Format::Raster(format) => {
-            let size = kiri_tr_image_utils::dimensions_as(&bytes, format, MAX_PIXELS);
-            size_result(size).map(|size| (size, Unit::Pixel))
-        }
+        Format::Svg => measured_svg(&bytes, max_file_size, fonts)
+            .map(|measured| (measured.size, measured.unit)),
+        Format::Raster(format) => decoded(kiri_tr_image_utils::dimensions_as(
+            &bytes, format, MAX_PIXELS,
+        ))
+        .map(|size| (size, Unit::Pixel)),
     }
 }
 
@@ -304,15 +302,10 @@ pub(crate) fn measure_named(
     fonts: &Fonts,
 ) -> Result<Measured, ImageError> {
     if looks_like_svg(bytes) {
-        let svg = decode_svg(bytes, max_size, fonts)?;
-        return Ok(Measured {
-            size: svg.size,
-            unit: Unit::Css,
-            bytes: svg.file_bytes(),
-        });
+        return measured_svg(bytes, max_size, fonts);
     }
     let fallback = named.filter(|&format| format == ImageFormat::Tga);
-    let size = size_result(kiri_tr_image_utils::dimensions(bytes, fallback, MAX_PIXELS))?;
+    let size = decoded(kiri_tr_image_utils::dimensions(bytes, fallback, MAX_PIXELS))?;
     Ok(Measured {
         size,
         unit: Unit::Pixel,
@@ -320,14 +313,14 @@ pub(crate) fn measure_named(
     })
 }
 
-/// The size `kiri_tr_image_utils` read, or why it gave none.
-fn size_result(result: Result<(u32, u32), DecodeError>) -> Result<(u32, u32), ImageError> {
-    match result {
-        Ok(size) => Ok(size),
-        Err(DecodeError::UnknownFormat) => Err(ImageError::UnknownFormat),
-        Err(DecodeError::TooLarge { width, height }) => Err(ImageError::TooLarge { width, height }),
-        Err(DecodeError::Image(error)) => Err(from_image_error(error)),
-    }
+/// The [`Measured`] of the SVG in `bytes`, which is parsed for it.
+fn measured_svg(bytes: &[u8], max_size: u64, fonts: &Fonts) -> Result<Measured, ImageError> {
+    let svg = decode_svg(bytes, max_size, fonts)?;
+    Ok(Measured {
+        size: svg.size,
+        unit: Unit::Css,
+        bytes: svg.file_bytes(),
+    })
 }
 
 /// Decodes an image file's bytes, whatever the format, and turns it upright
@@ -414,10 +407,11 @@ pub(super) fn decode_raster(
     ))
 }
 
-/// The image `kiri_tr_image_utils` decoded, or why it gave none.
-fn decoded(result: Result<RgbaImage, DecodeError>) -> Result<RgbaImage, ImageError> {
+/// What `kiri_tr_image_utils` gave (the image decoded, or its size), or why
+/// it gave none.
+fn decoded<T>(result: Result<T, DecodeError>) -> Result<T, ImageError> {
     match result {
-        Ok(image) => Ok(image),
+        Ok(value) => Ok(value),
         Err(DecodeError::UnknownFormat) => Err(ImageError::UnknownFormat),
         Err(DecodeError::TooLarge { width, height }) => Err(ImageError::TooLarge { width, height }),
         Err(DecodeError::Image(error)) => Err(from_image_error(error)),
