@@ -89,16 +89,28 @@ pub fn dimensions_as(
     reader_dimensions(reader, max_pixels)
 }
 
-fn reader_dimensions(
+/// What both the size and the decode start with: the decoder of `reader`,
+/// the size the file says, and its orientation, with the pixel limit
+/// checked.
+fn opened(
     reader: ImageReader<Cursor<&[u8]>>,
     max_pixels: u64,
-) -> Result<(u32, u32), DecodeError> {
+) -> Result<(impl ImageDecoder + use<'_>, (u32, u32), Orientation), DecodeError> {
     let mut decoder = reader.into_decoder().map_err(DecodeError::Image)?;
     let (width, height) = decoder.dimensions();
     if u64::from(width) * u64::from(height) > max_pixels {
         return Err(DecodeError::TooLarge { width, height });
     }
+    // Broken EXIF data does not make the picture unusable.
     let orientation = decoder.orientation().unwrap_or(Orientation::NoTransforms);
+    Ok((decoder, (width, height), orientation))
+}
+
+fn reader_dimensions(
+    reader: ImageReader<Cursor<&[u8]>>,
+    max_pixels: u64,
+) -> Result<(u32, u32), DecodeError> {
+    let (_, (width, height), orientation) = opened(reader, max_pixels)?;
     Ok(match orientation {
         Orientation::Rotate90
         | Orientation::Rotate270
@@ -116,13 +128,7 @@ fn decode_reader(
     let mut limits = Limits::default();
     limits.max_alloc = Some(max_alloc);
     reader.limits(limits);
-    let mut decoder = reader.into_decoder().map_err(DecodeError::Image)?;
-    let (width, height) = decoder.dimensions();
-    if u64::from(width) * u64::from(height) > max_pixels {
-        return Err(DecodeError::TooLarge { width, height });
-    }
-    // Broken EXIF data does not make the picture unusable.
-    let orientation = decoder.orientation().unwrap_or(Orientation::NoTransforms);
+    let (decoder, (width, height), orientation) = opened(reader, max_pixels)?;
     let mut image = DynamicImage::from_decoder(decoder).map_err(|error| match error {
         ImageError::Limits(_) => DecodeError::TooLarge { width, height },
         error => DecodeError::Image(error),
