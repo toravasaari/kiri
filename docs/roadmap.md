@@ -507,8 +507,8 @@ Needs G1.11.2, and G1.16 in reading mode.
   and takes little memory: only the source and where each line starts are
   kept, and the lines near the view are laid out when they are shown.
   Today every line is laid out up front: about 3 KB a table cell or a
-  line of text, and 3.9 GB for a Markdown file of a million lines (8.7 GB
-  in reading mode).
+  line of text, and 3.9 GB for a Markdown file of a million lines (2.4 GB
+  in reading mode, once settled).
 - (done) Search over the source rather than the laid-out lines, which also finds
   a phrase broken over two lines.
 - The position may be unknown until the end of the file has been read, as
@@ -1503,10 +1503,11 @@ A part that needs one names it, such as "needs G1.3".
 - G1.15.4 Grid cells that hold blocks, and spans. Done at the start of
   its first user: 4.10.2.8, 4.10.2.9 or images in table cells (4.12.4).
 
-#### G1.16 A part at a time in reading mode
+#### G1.16 A part at a time in reading mode (done)
 
 - Reading mode lays out only near the view, as the cell layout does for
   code blocks and long tables. A look first at what it lays out today.
+- Long tables are laid out whole, with their cap, until a part of their own.
 
 #### G1.17 Inlines said once (done)
 
@@ -2036,6 +2037,12 @@ go.
   is not measured; they could be left out of the automatic choice.
 - Keys that scroll a band in reading mode to its left or right edge, for a
   long line such as a log's.
+- Reading mode while it lays out to a deep place, as `M` from text mode at
+  90 % of a log of 100,000 lines does: the old frame stays and `q` is read
+  only after the first frame (13 s), so the program looks frozen. A note
+  while it waits and a `q` that ends the wait; and a first frame before
+  every stretch above the view is laid, as the cost of a deep place is
+  every stretch above it.
 - Long code blocks in reading mode: the number of lines in a stretch
   chosen so that the gap where two stretches meet is under a pixel.
 
