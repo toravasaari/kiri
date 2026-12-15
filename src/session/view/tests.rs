@@ -1158,3 +1158,63 @@ fn a_range_waited_for_is_kept_with_how_it_is_shown_until_the_layout_is_whole() {
     view.settled();
     assert_eq!(view.need(), None);
 }
+
+/// The lines of `source` with a picture `a.png` of 400 × 300 pixels that is
+/// held, or evicted, and the map of them.
+fn laid_with_picture(
+    source: &str,
+    reading: bool,
+    evicted: bool,
+) -> (crate::typeset::driver::Stream, Map) {
+    use crate::typeset::caps::Capabilities;
+    use crate::typeset::driver::{Content, content};
+    use crate::typeset::images::Source;
+    use crate::typeset::inputs::Inputs;
+    let caps = Capabilities {
+        cell_pixels: Some((10, 20)),
+        ..Capabilities::kitty(40)
+    };
+    let mut inputs = Inputs::new(caps);
+    if reading {
+        inputs.reading = Some(crate::typeset::reading::engine::Reading {
+            pictures: Default::default(),
+            glyphs: Default::default(),
+            fonts: std::rc::Rc::new(crate::typeset::reading::Fonts::fixture()),
+            wide: crate::typeset::reading::page::Wide::Wrap,
+            snap: false,
+            zoom: 100,
+        });
+    }
+    let key = inputs.drawn("a.png");
+    let pixels = ::image::RgbaImage::new(400, 300);
+    inputs
+        .images
+        .insert(key.clone(), Ok(Source::Raster(pixels)));
+    if evicted {
+        assert!(inputs.images.evict(&key).is_some());
+    }
+    let document = crate::typeset::parse::parse(source);
+    let stream = content(Content::Document(&document), &inputs);
+    let map = Map::new(&stream.lines, &stream.blocks);
+    (stream, map)
+}
+
+#[test]
+fn the_view_stays_where_it_was_when_a_picture_in_the_lines_is_evicted() {
+    let source = "# Title\n\nAbove the picture.\n\n![a](a.png)\n\nBelow it.\n\nMore.\n\nLast.\n";
+    for reading in [false, true] {
+        let (held, held_map) = laid_with_picture(source, reading, false);
+        let (gone, gone_map) = laid_with_picture(source, reading, true);
+        // The same rows, so the same heights and the same places.
+        assert_eq!(gone.lines.len(), held.lines.len(), "reading {reading}");
+        let heights = vec![1; held.lines.len()];
+        for top in 0..heights.len() {
+            let mut view = View::new(heights.clone(), 5);
+            view.go_to(top);
+            let anchor = view.anchor(&held_map, true);
+            let mut again = View::new(heights.clone(), 5);
+            again.restore(&anchor, &gone_map, true);
+            assert_eq!(again.top(), view.top(), "reading {reading} top {top}");
+        }
+    }
+}

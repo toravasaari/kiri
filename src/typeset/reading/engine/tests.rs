@@ -1831,3 +1831,73 @@ fn highlighting_that_goes_on_from_where_the_lines_before_left_it_is_the_whole_te
     };
     assert_eq!(plain.lines_from(Some("rust"), &code, None).1, None);
 }
+
+/// What the lines of `source` take, for comparing two layouts: how many
+/// lines, and the page's parts they show.
+fn page_rows(source: &str, inputs: &Inputs) -> Vec<(u16, u16)> {
+    let lines = driver::layout(&parse(source), inputs);
+    (lines.iter())
+        .map(|line| {
+            let size = line.image.as_ref().expect("a page's row").placement.size;
+            (size.columns, size.rows)
+        })
+        .collect()
+}
+
+#[test]
+fn an_evicted_picture_takes_the_rows_it_took_when_it_was_held() {
+    let sources = [
+        "Above\n\n![a](a.png)\n\nBelow\n",
+        "Above\n\n<img src=\"a.png\" width=\"120\">\n\nBelow\n",
+        "Above\n\n<img src=\"a.png\" height=\"60\">\n\nBelow\n",
+    ];
+    for source in sources {
+        // The window is resized between two of the layouts.
+        for columns in [80, 40] {
+            let mut inputs = inputs(kitty(columns));
+            let key = inputs.drawn("a.png");
+            inputs
+                .images
+                .insert(key.clone(), Ok(raster(400, 300, [255, 0, 0])));
+            let before = page_rows(source, &inputs);
+            let held = first_part(&driver::layout(&parse(source), &inputs));
+            assert!(inputs.images.evict(&key).is_some());
+            let lines = driver::layout(&parse(source), &inputs);
+            assert_eq!(page_rows(source, &inputs), before, "{source} at {columns}");
+            // Nothing of the picture is drawn: a box takes its place, with
+            // the band that says it comes.
+            let evicted = first_part(&lines);
+            assert_eq!(evicted.dimensions(), held.dimensions());
+            assert!(lines.iter().any(|line| line.loading.is_some()), "{source}");
+            assert!(held.pixels().any(|p| p.0[..3] == [255, 0, 0]), "held red");
+            assert!(!evicted.pixels().any(|p| p.0[..3] == [255, 0, 0]));
+        }
+    }
+}
+
+#[test]
+fn a_page_with_an_evicted_picture_tells_it_as_it_tells_one_that_loads() {
+    let mut inputs = inputs(kitty(80));
+    let key = inputs.drawn("a.png");
+    inputs
+        .images
+        .insert(key.clone(), Ok(raster(400, 300, [0, 255, 0])));
+    inputs.images.evict(&key);
+    let lines = driver::layout(&parse("![a](a.png)\n"), &inputs);
+    let bands: Vec<_> = lines.iter().filter_map(|l| l.loading.as_deref()).collect();
+    assert_eq!(bands.len(), 1);
+    assert_eq!(bands[0].key, key);
+    // A frame of it is drawn from the page without a fault.
+    let mut out = Vec::new();
+    let sending = crate::present::adapter::Sending::default();
+    let page = output::Page::of(&inputs.theme);
+    let wrote = output::write(
+        &lines,
+        &inputs.images,
+        &inputs.caps,
+        &sending,
+        page,
+        &mut out,
+    );
+    assert!(wrote.is_ok(), "{:?}", wrote.err());
+}

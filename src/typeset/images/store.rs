@@ -36,6 +36,9 @@ pub struct Images {
     /// The natural size of image files that are not decoded, which the
     /// layout sizes them by, until the image itself is inserted.
     extents: HashMap<ImageKey, ((u32, u32), Unit)>,
+    /// The keys whose pixels were let go of by [`Images::evict`], each with
+    /// the bytes it held; their natural size is in `extents`.
+    evicted: HashMap<ImageKey, u64>,
     /// The keys of the images the documents show, in their order, as a
     /// load in the background last found them.
     pub(crate) shown: Vec<ImageKey>,
@@ -107,9 +110,11 @@ impl Images {
     pub fn insert(&mut self, key: impl Into<ImageKey>, image: Result<Source, ImageError>) {
         let key = key.into();
         self.extents.remove(&key);
+        // An evicted key is in `order` still.
+        let evicted = self.evicted.remove(&key).is_some();
         self.loading.remove(&key);
         self.late.remove(&key);
-        if !self.by_key.contains_key(&key) {
+        if !evicted && !self.by_key.contains_key(&key) {
             self.order.push(key.clone());
         }
         // A hash of the new image is made when it is asked for.
@@ -207,11 +212,54 @@ impl Images {
     /// Takes the outcome for `key` out, as for an image shown on its own;
     /// `None` when it was never loaded.
     pub fn remove(&mut self, key: &ImageKey) -> Option<Result<Source, ImageError>> {
+        self.evicted.remove(key);
         self.order.retain(|loaded| loaded != key);
         self.late.remove(key);
         self.prints.get_mut().remove(key);
         self.opaques.get_mut().remove(key);
         self.by_key.remove(key)
+    }
+
+    /// Lets go of the pixels of the image under `key`, to hold fewer bytes,
+    /// and notes that it did, with the bytes it held, which it returns;
+    /// `None` when there are no pixels under `key`, because it never came,
+    /// failed or is evicted already.
+    ///
+    /// What stays is what lays the picture out and tells it again: its
+    /// natural size and unit (the extent, as for an image file not decoded
+    /// yet), its place in the document's order, and its `late` mark. That
+    /// mark means that nobody was told of the outcome yet, and only a failure
+    /// is told, so it is moot for a picture that came and is read again:
+    /// [`Images::insert`] clears it, as it clears the note of the eviction
+    /// and the extent. [`Images::remove`] would drop the order and the mark,
+    /// and a picture put back would then come last in the order.
+    pub fn evict(&mut self, key: &ImageKey) -> Option<u64> {
+        let source = self.by_key.get(key)?.as_ref().ok()?;
+        let (bytes, extent) = (source.bytes(), (source.size(), source.unit()));
+        self.by_key.remove(key);
+        self.prints.get_mut().remove(key);
+        self.opaques.get_mut().remove(key);
+        self.extents.insert(key.clone(), extent);
+        self.evicted.insert(key.clone(), bytes);
+        Some(bytes)
+    }
+
+    /// Whether the pixels of `key` were let go of, and have not come again.
+    pub fn is_evicted(&self, key: &ImageKey) -> bool {
+        self.evicted.contains_key(key)
+    }
+
+    /// The natural size of the picture `key` if its pixels were let go of,
+    /// which a box stands in for it by.
+    pub fn evicted_size(&self, key: &ImageKey) -> Option<(u32, u32)> {
+        let (natural, _) = self.extent(key)?;
+        self.is_evicted(key).then_some(natural)
+    }
+
+    /// The bytes the pixels of `key` held before [`Images::evict`] let go of
+    /// them.
+    pub fn evicted_bytes(&self, key: &ImageKey) -> Option<u64> {
+        self.evicted.get(key).copied()
     }
 
     /// The rows of the image under `key` that are not transparent (alpha
@@ -244,6 +292,9 @@ impl Images {
     pub fn take_besides(&mut self, numbers: &[usize]) -> Images {
         let other = |key: &ImageKey| !numbers.contains(&key.document());
         let mut taken = Images::new();
+        // `remove` forgets that a key was evicted, so the notes go first.
+        let evicted = std::mem::take(&mut self.evicted);
+        (taken.evicted, self.evicted) = evicted.into_iter().partition(|(key, _)| other(key));
         for key in self
             .order
             .iter()
@@ -254,6 +305,9 @@ impl Images {
             let late = self.late.contains(&key);
             if let Some(image) = self.remove(&key) {
                 taken.insert(key.clone(), image);
+            } else if taken.evicted.contains_key(&key) {
+                // No pixels, but its place in the order goes with it.
+                taken.order.push(key.clone());
             }
             if late {
                 taken.late.insert(key);
@@ -287,6 +341,7 @@ impl Images {
         self.loading.retain(|key, _| !there(key));
         self.late.retain(|key| !there(key));
         self.extents.retain(|key, _| !there(key));
+        self.evicted.retain(|key, _| !there(key));
         self.shown.retain(|key| !there(key));
         self.alts.get_mut().retain(|key, _| !there(key));
         self.notes.get_mut().retain(|(note, _)| !there(&note.0.0));
@@ -298,7 +353,16 @@ impl Images {
         self.shown.append(&mut taken.shown);
         let extents = std::mem::take(&mut taken.extents);
         let late = std::mem::take(&mut taken.late);
+        let evicted = std::mem::take(&mut taken.evicted);
+        // The keys that have no pixels are in no outcome for `extend` to put
+        // back: they come after the others, in their order.
+        let order = (taken.order.iter())
+            .filter(|key| evicted.contains_key(*key))
+            .cloned()
+            .collect::<Vec<_>>();
         self.extend(taken);
+        self.order.extend(order);
+        self.evicted.extend(evicted);
         // Putting an image back drops its extent, so the extents come
         // after it: they are kept whether the key has an outcome or not.
         self.extents.extend(extents);
@@ -470,6 +534,91 @@ mod tests {
         assert_eq!(images.alt(&key(0)).as_deref(), Some("alt"));
         assert_eq!(images.shown, [key(0)]);
         assert_eq!(images.iter().count(), 1);
+    }
+
+    fn raster(width: u32, height: u32) -> Result<Source, ImageError> {
+        Ok(Source::Raster(RgbaImage::new(width, height)))
+    }
+
+    #[test]
+    fn an_evicted_image_lets_go_of_its_pixels_and_keeps_its_size_its_place_and_its_late_mark() {
+        let mut images = Images::new();
+        let (a, b) = (ImageKey::from("a.png"), ImageKey::from("b.png"));
+        images.insert(a.clone(), raster(40, 30));
+        images.came(b.clone(), raster(10, 10));
+        // What the layout asked of it is let go with the pixels.
+        assert!(images.print(&b).is_some() && images.opaque(&b).is_some());
+        assert_eq!(images.evict(&b), Some(10 * 10 * 4));
+        assert!(images.get(&b).is_none());
+        assert!(images.is_evicted(&b));
+        assert_eq!(images.evicted_bytes(&b), Some(400));
+        assert_eq!(images.extent(&b), Some(((10, 10), Unit::Pixel)));
+        assert!(images.print(&b).is_none());
+        assert!(images.opaque(&b).is_none());
+        // `order` and `late` stay: `remove` would have dropped both.
+        assert!(images.late.contains(&b));
+        assert_eq!(images.order, [a.clone(), b.clone()]);
+        assert_eq!(images.len(), 1);
+        // The other is not touched, and a key cannot be evicted twice.
+        assert!(images.get(&a).is_some() && !images.is_evicted(&a));
+        assert_eq!(images.evict(&b), None);
+        assert_eq!(images.evict(&ImageKey::from("never.png")), None);
+    }
+
+    #[test]
+    fn an_image_that_failed_has_no_pixels_to_evict() {
+        let mut images = Images::new();
+        let key = ImageKey::from("a.png");
+        images.insert(key.clone(), Err(ImageError::Remote));
+        assert_eq!(images.evict(&key), None);
+        assert!(!images.is_evicted(&key));
+        assert!(matches!(images.get(&key), Some(Err(_))));
+    }
+
+    #[test]
+    fn an_image_read_again_is_not_evicted_and_has_no_stale_size() {
+        let mut images = Images::new();
+        let key = ImageKey::from("a.png");
+        images.insert(key.clone(), raster(40, 30));
+        images.evict(&key);
+        // The file changed and came again, at another size.
+        images.came(key.clone(), raster(8, 6));
+        assert!(!images.is_evicted(&key));
+        assert_eq!(images.evicted_bytes(&key), None);
+        assert_eq!(images.extent(&key), None);
+        assert_eq!(images.order, std::slice::from_ref(&key));
+    }
+
+    #[test]
+    fn what_is_held_of_a_document_is_forgotten_and_taken_with_its_evicted_keys() {
+        let mut images = Images::new();
+        let key = |document: usize| ImageKey::from("a.png").in_document(document);
+        for document in [0, 3] {
+            images.insert(key(document), raster(4, 4));
+            images.evict(&key(document));
+        }
+        let taken = images.take_besides(&[0]);
+        assert!(images.is_evicted(&key(0)) && !images.is_evicted(&key(3)));
+        assert!(taken.is_evicted(&key(3)) && !taken.is_evicted(&key(0)));
+        assert_eq!(taken.order, [key(3)]);
+        assert_eq!(taken.extent(&key(3)), Some(((4, 4), Unit::Pixel)));
+        images.restore(taken);
+        assert_eq!(images.order, [key(0), key(3)]);
+        assert!(images.is_evicted(&key(3)));
+        assert_eq!(images.extent(&key(3)), Some(((4, 4), Unit::Pixel)));
+        images.forget(3);
+        assert!(!images.is_evicted(&key(3)));
+        assert!(images.is_evicted(&key(0)));
+    }
+
+    #[test]
+    fn removing_an_image_forgets_that_it_was_evicted() {
+        let mut images = Images::new();
+        let key = ImageKey::from("a.png");
+        images.insert(key.clone(), raster(4, 4));
+        images.evict(&key);
+        images.remove(&key);
+        assert!(!images.is_evicted(&key));
     }
 
     #[test]

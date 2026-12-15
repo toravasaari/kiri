@@ -83,6 +83,13 @@ impl Gallery<'_> {
                 Some(pixels) => ready(pixels, key),
                 None => Picture::None,
             },
+            // Its pixels were let go of: a box as large as the picture was.
+            (_, _) if let Some(natural) = self.images.evicted_size(&key) => {
+                match sizes::pixel_size(natural, wanted, css, room) {
+                    Some((width, height)) => Picture::Loading { width, height, key },
+                    None => Picture::None,
+                }
+            }
             (_, Some(&Placeholder::Rows(rows))) => Picture::Loading {
                 width: u32::from(self.cell.0),
                 height: u32::from(rows) * u32::from(self.cell.1),

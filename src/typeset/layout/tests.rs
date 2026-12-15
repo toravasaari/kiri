@@ -1179,3 +1179,130 @@ fn formulas_are_drawn_on_kitty_and_sixel_and_are_text_without_images() {
         "{lines:?}"
     );
 }
+
+/// What the lines of `source` take, for comparing two layouts: for each
+/// line its text, and the columns and rows of the image it shows a row of.
+/// A line's text and the columns, rows and row of the image it shows.
+type Taken = (String, Option<(u16, u16, u16)>);
+
+fn extent_of(source: &str, inputs: &Inputs) -> Vec<Taken> {
+    let lines = layout(&parse(source), inputs);
+    (lines.iter())
+        .map(|line| {
+            let image = line.image.as_ref().map(|row| {
+                let size = row.placement.size;
+                (size.columns, size.rows, row.row)
+            });
+            (text(&line.spans).trim_end().to_owned(), image)
+        })
+        .collect()
+}
+
+fn with_picture(columns: u16, width: u32, height: u32) -> (Inputs, ImageKey) {
+    let mut inputs = Inputs::new(Capabilities {
+        cell_pixels: Some((10, 20)),
+        ..Capabilities::kitty(columns)
+    });
+    let key = inputs.drawn("a.png");
+    inputs.images.insert(key.clone(), Ok(pixels(width, height)));
+    (inputs, key)
+}
+
+#[test]
+fn an_evicted_picture_is_laid_out_in_the_rows_it_had_when_it_was_held() {
+    let sources = [
+        "Above\n\n![a](a.png)\n\nBelow\n",
+        "<img src=\"a.png\" width=\"80\">\n",
+        "<img src=\"a.png\" height=\"40\">\n",
+        "<img src=\"a.png\" width=\"200\" height=\"40\">\n",
+    ];
+    for source in sources {
+        // The window is resized between two of the layouts.
+        for columns in [60, 30] {
+            let (mut inputs, key) = with_picture(columns, 400, 300);
+            let before = extent_of(source, &inputs);
+            assert!(before.iter().any(|(_, image)| image.is_some()), "{source}");
+            assert!(inputs.images.evict(&key).is_some());
+            assert_eq!(extent_of(source, &inputs), before, "{source} at {columns}");
+        }
+    }
+}
+
+#[test]
+fn an_evicted_picture_is_a_box_that_shows_nothing_with_a_band_on_its_last_row() {
+    let (mut inputs, key) = with_picture(60, 400, 300);
+    let held = layout(&parse("![a](a.png)\n"), &inputs);
+    assert!(held.iter().all(|line| line.loading.is_none()));
+    inputs.images.evict(&key);
+    let lines = layout(&parse("![a](a.png)\n"), &inputs);
+    let shows: Vec<_> = (lines.iter())
+        .filter_map(|line| line.image.as_ref().map(|row| row.placement.shows))
+        .collect();
+    assert!(!shows.is_empty());
+    assert!(shows.iter().all(|shows| *shows == Shows::Placeholder));
+    let band = lines.iter().position(|line| line.loading.is_some());
+    assert_eq!(band, Some(lines.len() - 1));
+}
+
+#[test]
+fn an_evicted_picture_that_loads_again_keeps_its_rows() {
+    let (mut inputs, key) = with_picture(60, 400, 300);
+    let before = extent_of("![a](a.png)\n", &inputs);
+    inputs.images.evict(&key);
+    // The load starts with nothing to show in its place.
+    inputs.images.wait(key, Placeholder::Rows(3));
+    let lines = extent_of("![a](a.png)\n", &inputs);
+    assert_eq!(lines, before);
+}
+
+#[test]
+fn a_frame_with_an_evicted_picture_in_view_and_none_in_the_terminal_draws() {
+    let sources = ["![a](a.png)\n", "Above\n\n![a](a.png)\n\nBelow\n"];
+    let sixel = Capabilities {
+        cell_pixels: Some((10, 20)),
+        ..Capabilities::sixel(60)
+    };
+    let blocks = Capabilities {
+        cell_pixels: Some((10, 20)),
+        ..Capabilities::ansi(60)
+    };
+    let kitty = Capabilities {
+        cell_pixels: Some((10, 20)),
+        ..Capabilities::kitty(60)
+    };
+    for source in sources {
+        for caps in [kitty.clone(), sixel.clone(), blocks.clone()] {
+            let mut inputs = Inputs::new(caps);
+            let key = inputs.drawn("a.png");
+            inputs.images.insert(key.clone(), Ok(pixels(400, 300)));
+            let document = parse(source);
+            let draw = |inputs: &Inputs| {
+                let sending = crate::present::adapter::Sending::default();
+                let mut out = Vec::new();
+                let drawn = crate::present::render::render(&document, inputs, &sending, &mut out);
+                (
+                    drawn.map(|_| ()),
+                    String::from_utf8_lossy(&out).into_owned(),
+                )
+            };
+            let (held, held_out) = draw(&inputs);
+            assert!(held.is_ok());
+            inputs.images.evict(&key);
+            let shown = layout(&document, &inputs)
+                .iter()
+                .any(|line| line.image.is_some());
+            let (drawn, out) = draw(&inputs);
+            assert!(drawn.is_ok(), "{source}: {:?}", drawn.err());
+            // Where images are drawn at all, the box is there and sends no
+            // pixels: the terminal holds no copy and gets none.
+            if inputs.caps.draws_images() {
+                assert!(shown, "{source}: no box for the evicted picture");
+                // The picture's pixels, 400 × 300 (kitty) or its sixel; the loading band
+                // of the box is sent as an image of its own.
+                let sends = |out: &str| out.contains(",v=300,") || out.contains("\"1;1;400;");
+                assert!(sends(&held_out), "the held picture is drawn: {held_out:?}");
+                assert!(!sends(&out), "{out:?}");
+            }
+        }
+    }
+}

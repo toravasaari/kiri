@@ -27,8 +27,8 @@ use crate::typeset::caps::{Capabilities, Carrier, Effort};
 use crate::typeset::color::{Color, Underline};
 use crate::typeset::images::build::{FramesJob, Signature};
 use crate::typeset::images::marks::State;
-use crate::typeset::images::size::{Placement, cell_size};
-use crate::typeset::images::{ImageKey, Images};
+use crate::typeset::images::size::{Placement, Shows, cell_size};
+use crate::typeset::images::{ImageKey, Images, Placeholder};
 use crate::typeset::loading::{BAND_HEIGHT, Ink};
 use crate::typeset::size::TextSize;
 use crate::typeset::style::{Embed, ImageRow, Line, Span, Style};
@@ -620,8 +620,10 @@ impl<'a> Writer<'a> {
             self.write_band(band, out)?;
         }
         let image = match &line.image {
-            Some(image) => Some((image, self.draw_image(image)?)),
-            None => None,
+            Some(image) if !self.is_evicted_box(&image.placement) => {
+                Some((image, self.draw_image(image)?))
+            }
+            _ => None,
         };
         let (background, foreground, dim) = (self.background, self.foreground, self.dim);
         let paint = |style: &Style| Style {
@@ -675,6 +677,8 @@ impl<'a> Writer<'a> {
             if let Some((image, drawn)) = image.filter(|_| !reaches_last) {
                 reaches_last =
                     self.write_image_row(line, image, drawn, &paint, &mut current, out)?;
+            } else if let Some(image) = line.image.as_ref().filter(|_| !reaches_last) {
+                self.write_blank_box(image, &paint, &mut current, out)?;
             }
         } else if line.spans.iter().any(|span| span.embed.is_some()) {
             let reach = background.is_some() || !line.trail.is_empty();
@@ -741,6 +745,35 @@ impl Writer<'_> {
 }
 
 impl Writer<'_> {
+    /// Whether `placement` is the box of a picture whose pixels were let go
+    /// of and that nothing stands in for, so there is nothing to draw: a
+    /// terminal that holds no copy is not sent one, and the row is blank.
+    fn is_evicted_box(&self, placement: &Placement) -> bool {
+        let (images, key) = (self.images, &placement.key);
+        placement.shows == Shows::Placeholder
+            && images.evicted_size(key).is_some()
+            && !matches!(images.placeholder(key), Some(Placeholder::Dimmed(_)))
+    }
+
+    /// Writes the cells of `image`, a row of an evicted picture's box, blank
+    /// in the row's background.
+    fn write_blank_box(
+        &self,
+        image: &ImageRow,
+        paint: &impl Fn(&Style) -> Style,
+        current: &mut Style,
+        out: &mut impl Write,
+    ) -> io::Result<()> {
+        let style = paint(&Style {
+            bg: image.background,
+            ..Style::default()
+        });
+        transition(current, &style, self.caps, out)?;
+        write!(out, "{}", " ".repeat(image.columns.len()))?;
+        *current = style;
+        Ok(())
+    }
+
     /// Gets what `image`, one row of an image shown as a block, is drawn
     /// with: its identity, with the image in the row's sends where the
     /// terminal holds images and does not hold it yet.

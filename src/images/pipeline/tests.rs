@@ -1089,3 +1089,52 @@ fn the_queue_keeps_an_animation_s_frames_only_when_the_terminal_plays_them() {
     // Behind tmux, printing, or without graphics.
     assert!(!keeps_frames(None));
 }
+
+#[test]
+fn a_reload_of_a_changed_file_clears_the_size_noted_for_its_evicted_picture() {
+    let scratch = Scratch::new("pipeline-evicted");
+    write_png(&scratch.join("a.png"), 4, 2, 1000);
+    write_png(&scratch.join("b.png"), 8, 8, 1000);
+    let settings = settings(&["/bin/false"]);
+    let env = Environment::default();
+    let loading = bare_loading(&env, &settings);
+    let document = crate::typeset::parse::parse("![x](a.png)\n");
+    let other = crate::typeset::parse::parse("![y](b.png)\n");
+    let parts = alone(&document, &scratch);
+    let other_part = [Part {
+        number: 3,
+        ..alone(&other, &scratch)[0]
+    }];
+    let mut stamps = Stamps::of(&parts, &disk);
+    let mut images = loaded(&parts, &loading);
+    images.extend(loaded(&other_part, &loading));
+    let (a, b) = (
+        ImageKey::from("a.png"),
+        ImageKey::from("b.png").in_document(3),
+    );
+    assert!(images.evict(&a).is_some() && images.evict(&b).is_some());
+    assert_eq!(
+        images.extent(&a),
+        Some(((4, 2), crate::typeset::images::size::Unit::Pixel))
+    );
+
+    // The file changed while its pixels were let go of: no size of the old
+    // file stays, and the picture is not evicted but to be loaded.
+    write_png(&scratch.join("a.png"), 6, 3, 2000);
+    let mut loads = Loads::new();
+    reconciled(&parts, &loading, &mut images, &mut stamps, &mut loads);
+    assert!(!images.is_evicted(&a));
+    assert_eq!(images.extent(&a), None);
+    assert!(images.get(&a).is_none());
+    let came = until(&mut loads, &"a.png".into());
+    assert!(
+        matches!(&came[..], [Arrived { image: Ok(image), .. }] if image.size() == (6, 3)),
+        "{came:?}"
+    );
+    // The other document's evicted picture is as it was.
+    assert!(images.is_evicted(&b));
+    assert_eq!(
+        images.extent(&b),
+        Some(((8, 8), crate::typeset::images::size::Unit::Pixel))
+    );
+}
