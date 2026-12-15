@@ -524,3 +524,62 @@ fn reads_the_size_of_a_png_from_its_header() {
     not_ihdr[12..16].copy_from_slice(b"IDAT");
     assert_eq!(png_size(&not_ihdr), None);
 }
+
+#[test]
+fn a_raster_image_holds_four_bytes_a_pixel() {
+    let image = raster("icon.png");
+    let (width, height) = image.dimensions();
+    let source = Source::Raster(image);
+    assert_eq!(source.bytes(), u64::from(width) * u64::from(height) * 4);
+}
+
+#[test]
+fn dense_and_text_images_hold_their_pixels_not_their_css_size() {
+    let dense = Source::Dense {
+        image: RgbaImage::new(20, 10),
+        css: (10, 5),
+    };
+    assert_eq!(dense.bytes(), 20 * 10 * 4);
+    let text = Source::Text {
+        image: RgbaImage::new(7, 3),
+        breaks: vec![],
+        ends: vec![],
+    };
+    assert_eq!(text.bytes(), 7 * 3 * 4);
+}
+
+#[test]
+fn an_image_over_four_gigabytes_does_not_overflow() {
+    assert_eq!(pixel_bytes((65_536, 65_536)), 1 << 34);
+}
+
+#[test]
+fn an_animation_holds_every_frame_it_kept() {
+    let bytes = std::fs::read(fixtures().join("images/animated.gif")).unwrap();
+    let source = decode_named_with(
+        &bytes,
+        None,
+        DEFAULT_MAX_FILE_SIZE,
+        &Fonts::none(),
+        Some(FRAME_BUDGET),
+    );
+    let Ok(Source::Animated(animation)) = source else {
+        panic!("animated.gif is not an animation");
+    };
+    let frames = animation.frames.len() as u64;
+    assert!(frames > 1);
+    assert_eq!(
+        Source::Animated(animation.clone()).bytes(),
+        frames * pixel_bytes(animation.first().dimensions())
+    );
+}
+
+#[test]
+fn an_svg_counts_the_bytes_of_its_file() {
+    let bytes = std::fs::read(fixtures().join("images/airfoil-forces.svg")).unwrap();
+    let Ok(source) = fixture("airfoil-forces.svg") else {
+        panic!("airfoil-forces.svg does not load");
+    };
+    assert!(matches!(source, Source::Svg(_)));
+    assert_eq!(source.bytes(), bytes.len() as u64);
+}

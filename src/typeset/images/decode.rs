@@ -82,6 +82,12 @@ pub enum Source {
     },
 }
 
+/// The bytes the pixels of an RGBA image of `size` (width, height) take:
+/// four a pixel, in `u64`, so that a large image does not overflow.
+pub(crate) fn pixel_bytes((width, height): (u32, u32)) -> u64 {
+    u64::from(width) * u64::from(height) * 4
+}
+
 impl Source {
     /// Width and height in pixels; for an SVG or a dense image, in CSS
     /// pixels.
@@ -91,6 +97,25 @@ impl Source {
             Source::Animated(animation) => animation.first().dimensions(),
             Source::Svg(svg) => svg.size,
             Source::Dense { css, .. } => *css,
+        }
+    }
+
+    /// The bytes this image holds in memory, as far as kiri can count them:
+    /// the pixels of a raster, dense or text image, the pixels of every
+    /// frame kept of an animation, and for an SVG the size of its file (the
+    /// parsed tree is not measured, and a vector drawing is small beside a
+    /// photo).
+    pub fn bytes(&self) -> u64 {
+        match self {
+            Source::Raster(image) | Source::Dense { image, .. } | Source::Text { image, .. } => {
+                pixel_bytes(image.dimensions())
+            }
+            Source::Animated(animation) => animation
+                .frames
+                .iter()
+                .map(|frame| pixel_bytes(frame.image.dimensions()))
+                .sum(),
+            Source::Svg(svg) => svg.file_bytes(),
         }
     }
 
