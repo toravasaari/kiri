@@ -10,7 +10,7 @@
 //! a time, which the walk cuts it into ([`stretch_lines`]).
 //!
 //! The pen also owns `Area`, where reading mode sets its stream in a window,
-//! and `Setting`, what a page needs besides its blocks ([`Setting`]). Tests: `tests.rs`.
+//! and `Setting`, what a page needs besides its blocks ([`Setting`]).
 
 use std::borrow::Cow;
 use std::collections::VecDeque;
