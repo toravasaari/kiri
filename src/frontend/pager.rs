@@ -36,8 +36,9 @@ use crate::typeset::style::Line;
 
 use super::given::{Given, Shown, image_file};
 use super::loads::{
-    Guard, PlatformFiles, ROWS_UNLOADED, close_programs, finish_loading, load_parts, loading, part,
-    planned_parts, read_image_file, surely_paged, wait_or_skip, waiting, without_path,
+    Guard, PlatformFiles, ROWS_UNLOADED, close_programs, decode_noted, finish_loading, load_parts,
+    loading, part, planned_parts, read_image_file, surely_paged, wait_or_skip, waiting,
+    without_path,
 };
 use super::open::image_reader;
 use super::print::{Held, print_alone};
@@ -510,6 +511,19 @@ pub(super) fn page_files(
         }
         (true, None) => vec![Vec::new(); files.len()],
     };
+    // After a wait, the pictures that may be let go of came as their sizes,
+    // which the pager would have decoded: printed, they are decoded now.
+    let mut images_told = images_told;
+    if inputs.images.has_evicted() {
+        let parts = parts_of();
+        let choices = (settings, adjusted, &inputs.caps);
+        let noted = decode_noted(context, &parts, choices, &mut guard, &inputs.images)?;
+        let told = told_files(&noted, &parts, &files, show);
+        for (all, more) in images_told.iter_mut().zip(told) {
+            all.extend(more);
+        }
+        inputs.images.extend(noted);
+    }
     plan::printing(inputs.reading.as_mut());
     // Printed, an animation shows its first frame, so the image files read
     // as they are printed are decoded as that alone; the output is the same

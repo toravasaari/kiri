@@ -61,6 +61,9 @@ pub(crate) struct Sim {
     /// The loads that kiri's route starts: for each url, what each load
     /// comes to, and after how long.
     pub(super) loads: Vec<(String, Duration, Result<Source, ImageError>)>,
+    /// How long the measures of the images of these urls take; the others
+    /// come at once.
+    pub(super) measures: Vec<(String, Duration)>,
     /// Whether standard error is a terminal, which shows the progress line.
     pub(super) stderr_terminal: bool,
     /// What standard input holds, when it is not a terminal.
@@ -115,6 +118,7 @@ impl Sim {
             reading: false,
             inline: Vec::new(),
             loads: Vec::new(),
+            measures: Vec::new(),
             stderr_terminal: false,
             stdin: None,
             piped: false,
@@ -259,6 +263,13 @@ impl Sim {
         image: Result<Source, ImageError>,
     ) -> Self {
         self.loads.push((url.to_owned(), after, image));
+        self
+    }
+
+    /// Has each measure of the image at `url` come `after` it started,
+    /// rather than at once.
+    pub(crate) fn measures(mut self, url: &str, after: Duration) -> Self {
+        self.measures.push((url.to_owned(), after));
         self
     }
 
@@ -460,6 +471,7 @@ impl Sim {
             disk,
             mut script,
             loads,
+            measures,
             stderr_terminal,
             stdin,
             piped,
@@ -480,6 +492,9 @@ impl Sim {
         world.answer_as(answering, mangled);
         for (url, after, image) in loads {
             world.will_load(&url, after, image);
+        }
+        for (url, after) in measures {
+            world.will_measure(&url, after);
         }
         let terminal = SimTerminal::new(Rc::clone(&world), script);
         let platform = SimPlatform {
@@ -566,6 +581,7 @@ impl Sim {
                 && self.changes.is_empty()
                 && self.settings_failure.is_none()
                 && self.loads.is_empty()
+                && self.measures.is_empty()
                 && !self.stderr_terminal,
             ".stdin, .piped, .no_keys and .settings are for Sim::kiri, as are \
              .loads and .stderr_terminal: run has its own terminal and settings"

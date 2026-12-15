@@ -173,7 +173,10 @@ pub fn jobs(parts: &[Part<'_>], loading: &Loading) -> Vec<Job> {
 /// Starts loading every image of `parts` in the background in `loads`,
 /// as a reload loads a new one, for the documents shown first: each has
 /// nothing that tells its size standing in for it in `images` until it
-/// comes. What else `images` holds, such as the images of the files
+/// comes. A picture that the pager may let go of is only measured
+/// ([`Job::measuring`]): it comes as its size, and the pager decodes it
+/// when the view comes near it; diagrams, headings and pictures in text
+/// load whole. What else `images` holds, such as the images of the files
 /// shown with `parts`, stays.
 ///
 /// The signals are not caught, as for [`reload_in_background`].
@@ -188,7 +191,8 @@ pub fn load_in_background(
         images.wait(job.key.clone(), Placeholder::Unsized);
         images.shown.push(job.key.clone());
     }
-    loads.reconcile(loads.adding(jobs.into_iter().map(Entry::Again).collect()));
+    let jobs = jobs.into_iter().map(|job| job.measuring().unwrap_or(job));
+    loads.reconcile(loads.adding(jobs.map(Entry::Again).collect()));
 }
 
 /// The keys of the images of `parts` that [`load_in_background`] would

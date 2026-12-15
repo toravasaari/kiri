@@ -147,6 +147,9 @@ pub(super) struct World {
     pub(super) coming: RefCell<Vec<Coming>>,
     /// What each load that starts comes to, as the script says.
     pub(super) loading: RefCell<Script>,
+    /// How long the measures of some images take, by their keys; the others
+    /// come at once.
+    pub(super) measuring: RefCell<HashMap<ImageKey, Duration>>,
     /// What was written to the terminal and to standard error, in order:
     /// the screen and standard output are one stream, as they are on a
     /// terminal.
@@ -207,6 +210,7 @@ impl World {
             disk: RefCell::new(disk),
             coming: RefCell::new(Vec::new()),
             loading: RefCell::new(Script::new()),
+            measuring: RefCell::new(HashMap::new()),
             log: Arc::default(),
             seen: RefCell::new(Vec::new()),
             opened: RefCell::new(Vec::new()),
@@ -234,6 +238,13 @@ impl World {
     pub(super) fn will_load(&self, url: &str, after: Duration, image: Result<Source, ImageError>) {
         let key = ImageKey::from(url);
         (self.loading.borrow_mut().entry(key).or_default()).push_back((after, image));
+    }
+
+    /// Has each measure of the image at `url` come `after` it started.
+    pub(super) fn will_measure(&self, url: &str, after: Duration) {
+        self.measuring
+            .borrow_mut()
+            .insert(ImageKey::from(url), after);
     }
 
     /// The terminal answers queries for the cursor's position after
@@ -319,7 +330,8 @@ pub(super) type Script = HashMap<ImageKey, VecDeque<(Duration, Result<Source, Im
 
 /// Runs the loads as the script says: each comes on the virtual clock, in
 /// [`World::coming`], and one the script says nothing of never comes. A
-/// measure comes at once, and takes a load of the script only when it fails. The
+/// measure comes at once unless `will_measure` says otherwise, and takes a
+/// load of the script only when it fails. The
 /// script is by the url of an image, whatever the document it is in.
 pub(super) struct SimRunner {
     pub(super) world: Rc<World>,
@@ -341,16 +353,16 @@ impl Runner for SimRunner {
             let key = queued.key().clone().in_document(0);
             let mut loading = self.world.loading.borrow_mut();
             let script = loading.get_mut(&key);
-            // A measure comes at once as what the next load the script has
-            // for the image would give: its size, leaving that load for the
-            // decode that follows, or its failure, taking it, as no decode
-            // follows a failure.
+            // A measure comes at once, or as late as `will_measure` said, as
+            // what the next load the script has for the image would give:
+            // its size, leaving that load for the decode that follows, or
+            // its failure, taking it, as no decode follows a failure.
+            let measuring = self.world.measuring.borrow().get(&key).copied();
+            let measure = measuring.unwrap_or(Duration::ZERO);
             let next = match (queued.measures(), script) {
                 (true, Some(script)) => match script.front() {
-                    Some((_, Ok(source))) => Some((Duration::ZERO, Ok(source.clone()))),
-                    Some(_) => script
-                        .pop_front()
-                        .map(|(_, failed)| (Duration::ZERO, failed)),
+                    Some((_, Ok(source))) => Some((measure, Ok(source.clone()))),
+                    Some(_) => script.pop_front().map(|(_, failed)| (measure, failed)),
                     None => None,
                 },
                 (_, script) => script.and_then(VecDeque::pop_front),

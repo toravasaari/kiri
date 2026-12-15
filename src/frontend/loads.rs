@@ -380,8 +380,34 @@ pub(crate) fn load_parts(
     caps: &Capabilities,
     guard: &mut Guard,
 ) -> Result<Images, Failure> {
+    load_parts_of(context, parts, (settings, adjusted, caps), guard, |_| true)
+}
+
+/// [`load_parts`] for the pictures of `parts` that `noted` has only the
+/// size of, as the wait before the pager leaves the pictures that may be
+/// let go of: a document printed after it gets their pixels.
+pub(crate) fn decode_noted(
+    context: &Context,
+    parts: &[Part],
+    (settings, adjusted, caps): (&Settings, Adjusted, &Capabilities),
+    guard: &mut Guard,
+    noted: &Images,
+) -> Result<Images, Failure> {
+    let only = |key: &ImageKey| noted.is_evicted(key);
+    load_parts_of(context, parts, (settings, adjusted, caps), guard, only)
+}
+
+/// [`load_parts`] for the images of `parts` whose keys are `wanted`.
+fn load_parts_of(
+    context: &Context,
+    parts: &[Part],
+    (settings, adjusted, caps): (&Settings, Adjusted, &Capabilities),
+    guard: &mut Guard,
+    wanted: impl Fn(&ImageKey) -> bool,
+) -> Result<Images, Failure> {
     let loading = loading(context, settings, adjusted, caps);
-    let jobs = crate::images::jobs(parts, &loading);
+    let mut jobs = crate::images::jobs(parts, &loading);
+    jobs.retain(|job| wanted(&job.key));
     if jobs.is_empty() {
         return Ok(Images::new());
     }

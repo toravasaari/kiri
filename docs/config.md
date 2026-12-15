@@ -346,9 +346,8 @@ What it counts and what it does not:
   with its pages. kiri's memory is therefore more than the budget by
   these, and by the pictures being read, which take their size for a
   moment.
-- A document's pictures that were read before the pager opened, as when it
-  waits for them, are all held for the first screen; the budget takes hold
-  from the next frame on.
+- A picture is read when the view comes near it: before the pager opens,
+  the wait only measures it, so that its box has the right size.
 - A picture that comes back takes a moment, and while it does the picture's
   place shows as a loading band; the `[rendering: n/m]` in the status line
   is counted once for each layout, so it does not show one that started
@@ -537,7 +536,10 @@ not known as RGB, or without 24-bit colour, there is no highlight.
 
 When the pager surely opens, the first of these that is given decides
 whether it waits for the document's images and diagrams before it shows
-the document, or shows the text at once and each image as it comes:
+the document, or shows the text at once and each image as it comes. The
+wait reads only the size of a picture from a file or a `data:` URL, so
+that its box has its rows: the picture comes once the pager is open and
+the view is near it (see [Image budget](#image-budget)).
 
 1. `--initial-load wait|background`
 2. `KIRI_INITIAL_LOAD`: `wait` or `background`; an empty value counts as

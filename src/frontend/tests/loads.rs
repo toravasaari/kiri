@@ -224,6 +224,24 @@ fn counted(top: usize, url: &str) -> String {
 }
 
 #[test]
+fn a_document_waited_for_and_then_printed_has_its_pictures_decoded() {
+    // 13 rows in a window of 12 with the picture counted at three: the pager
+    // surely opens, so the wait only measures the picture, which the pager
+    // would decode. It is of one row, so the document is printed after all,
+    // and the picture is decoded for it.
+    let sim = on_kitty(12).file("counted.md", &counted(3, "a.png"));
+    let ran = red(sim.stderr_terminal(), "a.png", 300).kiri(&["counted.md"]);
+    assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
+    assert!(ran.frames().is_empty(), "paged: {:?}", ran.out);
+    assert_eq!(ran.out.matches("\x1b_Ga=T,").count(), 1, "{:?}", ran.out);
+    assert!(
+        !ran.out.contains("\x1b_Ga=t,"),
+        "a loading band: {:?}",
+        ran.out
+    );
+}
+
+#[test]
 fn paging_on_auto_loads_in_the_background_what_is_longer_than_the_window_with_three_rows_an_image()
 {
     let background = |sim: Sim| {

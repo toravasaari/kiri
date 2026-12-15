@@ -875,7 +875,10 @@ is a terminal, the wait loads in the background instead, while
 `src/term/keys.rs` reads keys with the terminal in a mode that keeps
 Ctrl-C a signal; Space or Enter hands the loads still under way to the
 pager, and the mode, with any key typed meanwhile, is gone before the
-pager or the shell takes the terminal.
+pager or the shell takes the terminal. That wait only measures a picture
+the pager may let go of (`load_in_background`), which the pager decodes
+when the view comes near it; should the document be printed after all, the
+pictures only measured are decoded then (`decode_noted`).
 
 The programs run in process groups of their own, which Ctrl-C from the
 terminal does not reach, nor a signal sent to kiri alone. So one value,

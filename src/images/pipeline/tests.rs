@@ -1013,6 +1013,34 @@ fn the_images_planned_for_paging_are_those_loading_in_the_background_waits_for()
 }
 
 #[test]
+fn loading_before_the_pager_measures_a_picture_that_may_go_and_draws_the_rest() {
+    // A heading, an image file and a diagram: the image is only measured,
+    // as the pager decodes it when the view comes near it.
+    let scratch = Scratch::new("pipeline-measures-first");
+    write_png(&scratch.join("a.png"), 4, 2, 1000);
+    let settings = settings(&["/bin/false"]);
+    let env = Environment::default();
+    let loading = Loading {
+        headings: Some(heading_look()),
+        ..plain_loading(&env, &settings)
+    };
+    let document = crate::typeset::parse::parse(MEASURED);
+    let parts = alone(&document, &scratch);
+    let runner = crate::load::testing::Expecting::default();
+    let mut loads = Loads::with(Box::new(runner.clone()));
+    load_in_background(&parts, &loading, &mut Images::new(), &mut loads);
+    let started: Vec<(bool, bool)> = (runner.0.borrow().iter())
+        .map(|(key, arrival)| (*key == ImageKey::from("a.png"), arrival.measures()))
+        .collect();
+    assert_eq!(started.len(), 3, "{started:?}");
+    for (picture, measures) in started {
+        assert_eq!(measures, picture, "only the picture is measured");
+    }
+    // The measure is a load as the others are: the wait goes on for it.
+    assert_eq!(loads.progress(), Some((0, 3)));
+}
+
+#[test]
 fn a_reload_carries_on_a_load_under_way_of_an_image_it_holds() {
     let scratch = Scratch::new("pipeline-reload-held");
     write_png(&scratch.join("a.png"), 4, 2, 1000);
