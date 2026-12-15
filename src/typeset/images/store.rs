@@ -11,7 +11,7 @@ use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
 use crate::typeset::diagnostic::{Code, Diagnostic};
-use crate::typeset::images::decode::{Source, opaque_rows};
+use crate::typeset::images::decode::{Measured, Source, opaque_rows};
 use crate::typeset::images::error::ImageError;
 use crate::typeset::images::key::ImageKey;
 use crate::typeset::images::size::Unit;
@@ -242,9 +242,41 @@ impl Images {
         self.by_key.remove(key);
         self.prints.get_mut().remove(key);
         self.opaques.get_mut().remove(key);
+        self.note_without_pixels(key, extent, bytes);
+        Some(bytes)
+    }
+
+    /// Notes that an image that has no outcome of its own holds no pixels
+    /// now, but is `bytes` of them once it has: its natural size and unit
+    /// are its extent, which lays it out as a box of its rows, and the
+    /// bytes are those the budget counts when it is read. It is
+    /// [`Images::evict`]'s state, reached by a measure instead of a decode.
+    fn note_without_pixels(&mut self, key: &ImageKey, extent: ((u32, u32), Unit), bytes: u64) {
         self.extents.insert(key.clone(), extent);
         self.evicted.insert(key.clone(), bytes);
-        Some(bytes)
+    }
+
+    /// Notes that the image `key`, which was never read, measures `measured`
+    /// without its pixels: it is then as an image whose pixels were let go of
+    /// ([`Images::is_evicted`]), with a box of its size and the bytes it
+    /// will take, and the pager reads it when it is wanted near the view.
+    ///
+    /// It keeps what [`Images::insert`] does for a key that is new: the key
+    /// is put in the document's order, which an evicted key is in already,
+    /// and the placeholder that stood in for it while its size was not known
+    /// is taken away. It sets no `late` mark: nothing is told of a size, and
+    /// a failure is not one. It does nothing for a key that has an outcome
+    /// already, which is not made less by a size.
+    pub fn sized(&mut self, key: ImageKey, measured: Measured) {
+        if self.by_key.contains_key(&key) {
+            return;
+        }
+        if !self.evicted.contains_key(&key) {
+            self.order.push(key.clone());
+        }
+        self.loading.remove(&key);
+        let extent = (measured.size, measured.unit);
+        self.note_without_pixels(&key, extent, measured.bytes);
     }
 
     /// Whether the pixels of `key` were let go of, and have not come again.
@@ -979,5 +1011,73 @@ mod tests {
                 "an image URL is empty",
             ]
         );
+    }
+
+    fn measured(size: (u32, u32), bytes: u64) -> Measured {
+        Measured {
+            size,
+            unit: Unit::Pixel,
+            bytes,
+        }
+    }
+
+    #[test]
+    fn a_sized_key_is_as_one_whose_pixels_were_let_go_of() {
+        let mut images = Images::new();
+        let a = ImageKey::from("a.png");
+        images.wait(a.clone(), Placeholder::Unsized);
+        images.sized(a.clone(), measured((40, 30), 4800));
+        assert!(images.get(&a).is_none());
+        assert!(images.is_evicted(&a));
+        assert!(images.has_evicted());
+        assert_eq!(images.evicted_size(&a), Some((40, 30)));
+        assert_eq!(images.evicted_bytes(&a), Some(4800));
+        assert_eq!(images.extent(&a), Some(((40, 30), Unit::Pixel)));
+        // It holds no bytes of pixels, and it is a picture of the store.
+        assert_eq!(images.held_bytes(), 0);
+        assert!(!images.is_empty());
+        // The size is no outcome to tell of: no late mark, and the
+        // placeholder of a size not yet known is gone.
+        assert!(images.late.is_empty());
+        assert!(images.placeholder(&a).is_none());
+        assert!(images.late_warnings(true).is_empty());
+    }
+
+    #[test]
+    fn a_sized_key_comes_once_in_the_order_whether_or_not_its_pixels_come_after() {
+        let mut images = Images::new();
+        let (a, b, c) = (
+            ImageKey::from("a.png"),
+            ImageKey::from("b.png"),
+            ImageKey::from("c.png"),
+        );
+        images.insert(a.clone(), raster(2, 2));
+        images.sized(b.clone(), measured((9, 9), 324));
+        images.sized(b.clone(), measured((9, 9), 324));
+        images.insert(c.clone(), raster(2, 2));
+        // The pixels of the sized key come at last, in the order it had.
+        images.came(b.clone(), Ok(Source::Raster(RgbaImage::new(9, 9))));
+        let keys: Vec<_> = images.iter().map(|(key, _)| key.clone()).collect();
+        assert_eq!(keys, [a, b.clone(), c]);
+        assert_eq!(images.order.iter().filter(|key| **key == b).count(), 1);
+        // Reading it brings the note away, as it does for an evicted key.
+        assert!(!images.is_evicted(&b));
+        assert_eq!(images.extent(&b), None);
+    }
+
+    #[test]
+    fn a_size_does_not_replace_an_outcome_and_an_evicted_key_gets_the_new_note() {
+        let mut images = Images::new();
+        let a = ImageKey::from("a.png");
+        images.insert(a.clone(), raster(2, 2));
+        images.sized(a.clone(), measured((9, 9), 324));
+        assert!(images.get(&a).is_some() && !images.is_evicted(&a));
+        // A key that was let go of and is measured again, as when its file
+        // changed, has the new size and bytes, and is in the order once.
+        images.evict(&a);
+        images.sized(a.clone(), measured((5, 5), 100));
+        assert_eq!(images.evicted_size(&a), Some((5, 5)));
+        assert_eq!(images.evicted_bytes(&a), Some(100));
+        assert_eq!(images.order.iter().filter(|key| **key == a).count(), 1);
     }
 }
