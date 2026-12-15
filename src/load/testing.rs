@@ -173,6 +173,11 @@ impl Queued {
         }
     }
 
+    /// Whether the job measures its picture rather than decoding it.
+    pub(crate) fn measures(&self) -> bool {
+        self.job.measures()
+    }
+
     /// The load as a test's script brings it, to come on `done`.
     pub(crate) fn arrival(&self, done: &Sender<Done>) -> Arrival {
         Arrival {

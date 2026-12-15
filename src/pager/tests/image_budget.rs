@@ -32,14 +32,16 @@ fn photos(count: usize, link: Option<&str>) -> Document {
 }
 
 /// The loads of a run: each load that started comes at a read that
-/// `brings` says, as a photo of `size` pixels; each start is counted with
-/// the read it was seen at, and each load stopped before it came.
+/// `brings` says, as a photo of `size` pixels, or its size for a measure;
+/// each start is counted with the read it was seen at, the decodes apart
+/// from the measures, and each load stopped before it came.
 #[derive(Clone)]
 struct Camera {
     size: (u32, u32),
     runner: Expecting,
     brings: Rc<dyn Fn(usize) -> bool>,
     starts: Rc<RefCell<Vec<(usize, ImageKey)>>>,
+    measures: Rc<RefCell<Vec<(usize, ImageKey)>>>,
     stopped: Rc<RefCell<Vec<(usize, ImageKey)>>>,
     /// Whether the first photo comes as an animation of three frames.
     clip: Cell<bool>,
@@ -54,6 +56,7 @@ impl Camera {
             runner: Expecting::default(),
             brings: Rc::new(brings),
             starts: Rc::default(),
+            measures: Rc::default(),
             stopped: Rc::default(),
             running: Rc::default(),
             clip: Cell::new(false),
@@ -65,7 +68,11 @@ impl Camera {
     fn develop(&self, read: usize) {
         let mut running = self.running.borrow_mut();
         for (key, arrival) in self.runner.0.borrow_mut().drain(..) {
-            self.starts.borrow_mut().push((read, key.clone()));
+            let starts = match arrival.measures() {
+                true => &self.measures,
+                false => &self.starts,
+            };
+            starts.borrow_mut().push((read, key.clone()));
             running.push((key, arrival));
         }
         let (stopped, going): (Vec<_>, Vec<_>) =
@@ -219,6 +226,7 @@ impl<'a> Photos<'a> {
             held: terminal.held.iter().map(|(_, held)| *held).collect(),
             reads: terminal.held.iter().map(|(reads, _)| *reads).collect(),
             starts: camera.starts.borrow().clone(),
+            measures: camera.measures.borrow().clone(),
             stopped: camera.stopped.borrow().clone(),
             out: String::from_utf8_lossy(&terminal.out).into_owned(),
         }
@@ -238,7 +246,10 @@ struct Run {
     held: Vec<u64>,
     /// How many reads there had been before each frame.
     reads: Vec<usize>,
+    /// The decodes started.
     starts: Vec<(usize, ImageKey)>,
+    /// The measures started.
+    measures: Vec<(usize, ImageKey)>,
     stopped: Vec<(usize, ImageKey)>,
     /// All that was written.
     out: String,
@@ -252,6 +263,20 @@ impl Run {
             .map(|(_, key)| (key.document(), key.to_string()))
             .collect()
     }
+}
+
+/// Asserts that each of the `count` photos of `run` was measured once and
+/// decoded at least once.
+fn measured_once_and_all_decoded(run: &Run, count: usize) {
+    let measured: std::collections::HashSet<_> = run.measures.iter().map(|(_, key)| key).collect();
+    assert_eq!(
+        (run.measures.len(), measured.len()),
+        (count, count),
+        "{:?}",
+        run.measures
+    );
+    let decoded: std::collections::HashSet<_> = run.starts.iter().map(|(_, key)| key).collect();
+    assert_eq!(decoded.len(), count, "{:?}", run.starts);
 }
 
 /// The photos `seen` shows, each once, by the stem of their file, with
@@ -313,9 +338,9 @@ fn stepping(step: &[u8], steps: usize) -> Vec<&[u8]> {
 fn scrolling_through_24_large_photos_holds_no_more_than_the_budget() {
     let run = Photos::new(photos(24, None), PHOTO, stepping(b" ", 30)).run(always);
     within(&run, BUDGET, bytes_of(PHOTO));
-    // The photos come again as the view reaches them: each was read when
-    // the document opened, and most again on the way down.
-    assert!(run.starts.len() > 24 + 12, "{} loads", run.starts.len());
+    // Each photo is measured when the document opens, and decoded as the
+    // view comes near it.
+    measured_once_and_all_decoded(&run, 24);
 }
 
 #[test]
@@ -365,8 +390,8 @@ fn with_a_small_budget_no_photo_loads_twice_while_the_view_stays_still() {
             run.starts
         );
     }
-    // The photos came again on the way down, and the last is drawn.
-    assert!(run.starts.len() > 24 + 12, "{} loads", run.starts.len());
+    // The photos came on the way down, and the last is drawn.
+    measured_once_and_all_decoded(&run, 24);
     let last = run.seen.last().expect("a frame");
     assert!(
         shown(last)
@@ -395,6 +420,7 @@ fn photos_decoded_before_the_pager_opened_are_let_go_of_past_the_budget() {
         held: run.held[1..].to_vec(),
         reads: run.reads[1..].to_vec(),
         starts: run.starts.clone(),
+        measures: run.measures.clone(),
         stopped: run.stopped.clone(),
         out: String::new(),
     };
@@ -408,8 +434,10 @@ fn the_loads_of_what_is_wanted_carry_on_until_they_come_and_stop_when_not_wanted
     let keys: Vec<&[u8]> = vec![b"", b"", b"G", b"", b"", b"", b"g", b"", b"", b"q"];
     let mut photos = Photos::new(photos(24, None), SMALL, keys);
     photos.budget = Some(16 * MEGABYTE as u64);
-    // The loads come at the second read only: those started after it run on.
-    let run = photos.run(|read| read == 1);
+    // The loads come at the second and third reads only, the measures and
+    // then the decodes of the photos at the top: those started after them
+    // run on.
+    let run = photos.run(|read| read == 1 || read == 2);
     let jumped = run.started_in(3..4);
     assert!(!jumped.is_empty(), "the end loads again: {:?}", run.starts);
     assert!(
@@ -558,7 +586,7 @@ fn in_reading_mode_the_photos_on_the_parts_in_view_are_held_past_a_small_budget(
         "{:?}",
         run.held
     );
-    assert!(run.starts.len() > 24, "{} loads", run.starts.len());
+    measured_once_and_all_decoded(&run, 24);
 }
 
 /// A run of the photos whose first is an animation of three frames of 6.4
@@ -597,5 +625,24 @@ fn an_animation_let_go_of_is_read_again_and_plays_when_started() {
         "{} frames sent with the second start, {} without",
         frames(&started),
         frames(&still)
+    );
+}
+
+#[test]
+fn the_status_line_counts_the_photos_rendering_and_not_the_measures() {
+    // The measures come at the second read; the decodes after them never.
+    let keys: Vec<&[u8]> = vec![b"", b"", b"", b"q"];
+    let run = Photos::new(photos(24, None), SMALL, keys).run(|read| read == 1);
+    let status = |seen: &Seen| (seen.text().lines().last().unwrap_or_default()).to_owned();
+    // While only the measures run, nothing renders.
+    let first = status(&run.seen[0]);
+    assert!(!first.contains("[rendering"), "{first:?}");
+    // Then the photos that fit the budget near the view decode.
+    let decodes = run.starts.len();
+    assert!(decodes > 0, "{:?}", run.starts);
+    let last = status(run.seen.last().expect("a frame"));
+    assert!(
+        last.contains(&format!("[rendering: 0/{decodes}]")),
+        "{last:?}"
     );
 }

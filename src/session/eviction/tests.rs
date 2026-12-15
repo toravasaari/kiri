@@ -239,12 +239,13 @@ fn a_picture_let_go_of_and_not_protected_is_left_out_of_what_is_wanted() {
     images.evict(&key("back"));
     let planned = keys(&["a", "gone", "back", "new"]);
     let planned: Vec<&ImageKey> = planned.iter().collect();
-    let wanted = wanted(&planned, &keys(&["new"]), &images, || {
+    let may_go = [true; 4];
+    let wanted = wanted(&planned, &may_go, &keys(&["new"]), &images, || {
         keys(&["back"]).into_iter().collect()
     });
     assert_eq!(
         wanted,
-        [(3, Need::Missing), (0, Need::Kept), (2, Need::Missing)]
+        [(3, Need::Measure), (0, Need::Kept), (2, Need::Missing)]
     );
 }
 
@@ -253,7 +254,7 @@ fn with_nothing_let_go_of_what_is_wanted_walks_no_lines() {
     let images = holding(&[("a", 1)]);
     let planned = keys(&["a", "new"]);
     let planned: Vec<&ImageKey> = planned.iter().collect();
-    let wanted = wanted(&planned, &[], &images, || {
+    let wanted = wanted(&planned, &[false; 2], &[], &images, || {
         panic!("the protected set is made only when a picture was let go of")
     });
     assert_eq!(wanted, [(0, Need::Kept), (1, Need::Missing)]);
@@ -283,4 +284,73 @@ fn a_return_screen_picture_that_does_not_fit_leaves_the_near_ones_protected() {
     let top = note(&["v", "n"], &["v"], &["v", "n"]);
     let protected = protected(&images, 100, Some(&top), &keys(&["r"]));
     assert_eq!(protected, keys(&["v", "n"]).into_iter().collect());
+}
+
+/// A store holding `held` as [`holding`] does, with `sized` measured as
+/// pictures of that many pixels and never read.
+fn holding_and_sized(held: &[(&str, u32)], sized: &[(&str, u32)]) -> Images {
+    let mut images = holding(held);
+    for &(name, pixels) in sized {
+        let measured = crate::typeset::images::Measured {
+            size: (pixels, 1),
+            unit: crate::typeset::images::size::Unit::Pixel,
+            bytes: u64::from(pixels) * 4,
+        };
+        images.sized(key(name), measured);
+    }
+    images
+}
+
+#[test]
+fn a_picture_that_may_go_is_measured_first_and_one_that_may_not_is_decoded() {
+    let images = Images::new();
+    let planned = keys(&["photo", "diagram"]);
+    let planned: Vec<&ImageKey> = planned.iter().collect();
+    let wanted = wanted(&planned, &[true, false], &[], &images, || {
+        panic!("nothing was let go of")
+    });
+    assert_eq!(wanted, [(0, Need::Measure), (1, Need::Missing)]);
+}
+
+#[test]
+fn a_picture_held_or_noted_is_never_measured() {
+    // `held` has pixels; `near` and `far` were measured, `near` is
+    // protected; `failed` failed; `new` has nothing.
+    let mut images = holding_and_sized(&[("held", 1)], &[("near", 1), ("far", 1)]);
+    images.insert(key("failed"), Err(crate::images::ImageError::UnknownFormat));
+    let planned = keys(&["held", "near", "far", "failed", "new"]);
+    let planned: Vec<&ImageKey> = planned.iter().collect();
+    let wanted = wanted(&planned, &[true; 5], &[], &images, || {
+        keys(&["near"]).into_iter().collect()
+    });
+    assert_eq!(
+        wanted,
+        [
+            (0, Need::Kept),
+            (1, Need::Missing),
+            (3, Need::Kept),
+            (4, Need::Measure)
+        ]
+    );
+}
+
+#[test]
+fn a_picture_that_may_go_and_has_no_size_yet_stops_the_walk_outwards() {
+    // `unsized` is not measured yet: what it will take is not known, so the
+    // set keeps to what is, and `small` past it is not protected.
+    let images = holding(&[("a", 10), ("small", 10)]);
+    let top = note(
+        &["a", "unsized", "small"],
+        &["a"],
+        &["a", "unsized", "small"],
+    );
+    let protected = protected(&images, 1000, Some(&top), &[]);
+    assert_eq!(protected, keys(&["a"]).into_iter().collect());
+    // One that may not go, as a diagram that has not come, counts nothing.
+    let top = note(&["a", "diagram", "small"], &["a"], &["a", "small"]);
+    let protected = super::protected(&images, 1000, Some(&top), &[]);
+    assert_eq!(
+        protected,
+        keys(&["a", "diagram", "small"]).into_iter().collect()
+    );
 }

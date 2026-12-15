@@ -318,7 +318,8 @@ pub(super) struct Coming {
 pub(super) type Script = HashMap<ImageKey, VecDeque<(Duration, Result<Source, ImageError>)>>;
 
 /// Runs the loads as the script says: each comes on the virtual clock, in
-/// [`World::coming`], and one the script says nothing of never comes. The
+/// [`World::coming`], and one the script says nothing of never comes. A
+/// measure comes at once, and takes a load of the script only when it fails. The
 /// script is by the url of an image, whatever the document it is in.
 pub(super) struct SimRunner {
     pub(super) world: Rc<World>,
@@ -338,8 +339,23 @@ impl Runner for SimRunner {
                 self.world.fetched.borrow_mut().push(fetched);
             }
             let key = queued.key().clone().in_document(0);
-            let next =
-                (self.world.loading.borrow_mut().get_mut(&key)).and_then(VecDeque::pop_front);
+            let mut loading = self.world.loading.borrow_mut();
+            let script = loading.get_mut(&key);
+            // A measure comes at once as what the next load the script has
+            // for the image would give: its size, leaving that load for the
+            // decode that follows, or its failure, taking it, as no decode
+            // follows a failure.
+            let next = match (queued.measures(), script) {
+                (true, Some(script)) => match script.front() {
+                    Some((_, Ok(source))) => Some((Duration::ZERO, Ok(source.clone()))),
+                    Some(_) => script
+                        .pop_front()
+                        .map(|(_, failed)| (Duration::ZERO, failed)),
+                    None => None,
+                },
+                (_, script) => script.and_then(VecDeque::pop_front),
+            };
+            drop(loading);
             let Some((after, image)) = next else {
                 continue;
             };

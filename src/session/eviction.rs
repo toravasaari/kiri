@@ -10,7 +10,9 @@
 //! first, by the rule the terminal's ledger keeps to as well
 //! (`src/base/budget.rs`). The pager asks the loads for what it wants with
 //! the same set ([`wanted`]), so that a picture is not let go of and asked
-//! for again in one round.
+//! for again in one round. A picture that may go and was never read is
+//! measured first: it then has its size and no pixels, as one let go of
+//! has, and is decoded once it is protected.
 //!
 //! A view's pictures and their order come from the walk of its lines
 //! (`src/typeset/placements.rs`), a part of a reading page giving the
@@ -114,8 +116,8 @@ pub fn in_view(lines: &[Line], visible: Range<usize>) -> Vec<&ImageKey> {
 }
 
 /// The bytes the picture `key` takes in `images` when it is held: its
-/// pixels, or those it had before they were let go of; none for one that
-/// has not come.
+/// pixels, or those it had before they were let go of, or those its
+/// measure says it will take; none for one that has not come.
 fn bytes_of(images: &Images, key: &ImageKey) -> u64 {
     match images.get(key) {
         Some(Ok(source)) => source.bytes(),
@@ -130,8 +132,10 @@ fn bytes_of(images: &Images, key: &ImageKey) -> u64 {
 /// first, while they fit. A large picture of the top stops the walk
 /// outwards, though a smaller one farther out would fit: the set is then the
 /// pictures nearest the view, which is simple to say and keeps no gap. A
-/// return-screen picture that does not fit is only left out. Without a note of
-/// the top, as in a view's first round, the return screen alone.
+/// picture of the top that may go and has no size yet stops it too, as what
+/// it will take is not known. A return-screen picture that does not fit is
+/// only left out. Without a note of the top, as in a view's first round, the
+/// return screen alone.
 pub fn protected(
     images: &Images,
     budget: u64,
@@ -154,10 +158,14 @@ pub fn protected(
             bytes = more;
         }
     }
+    let may_go: HashSet<&ImageKey> = top.into_iter().flat_map(|top| &top.may_go).collect();
     let near = top.into_iter().flat_map(|top| &top.placed);
     for key in near.filter(|(_, in_view)| !in_view).map(|(key, _)| key) {
         if set.contains(key) {
             continue;
+        }
+        if may_go.contains(key) && not_sized(images, key) {
+            break;
         }
         let more = bytes.saturating_add(bytes_of(images, key));
         if more > budget {
@@ -167,6 +175,12 @@ pub fn protected(
         bytes = more;
     }
     set
+}
+
+/// Whether `images` has neither an outcome nor a size for `key`: a picture
+/// that has not come and was not measured.
+fn not_sized(images: &Images, key: &ImageKey) -> bool {
+    images.get(key).is_none() && !images.is_evicted(key)
 }
 
 /// Whether the pager counts `key` as held, so that it starts no load of
@@ -179,11 +193,15 @@ pub fn held(images: &Images, protected: &HashSet<ImageKey>, key: &ImageKey) -> b
 /// The images of `planned` to load, as [`loading::wanted`] gives them with
 /// the rule of [`held`], `first` first, but without the pictures let go of
 /// that are not protected: a load of one of those that is under way stops,
-/// as the loads stop what they are not told. `protected` makes the set; it
-/// is called only when some picture was let go of, so that otherwise, which
-/// is most of the time, no line is walked.
+/// as the loads stop what they are not told. A picture that may go
+/// (`may_go[at]` for `planned[at]`) and that `images` has no outcome and no
+/// size for is measured first ([`Need::Measure`]): it is decoded once it is
+/// protected, as one let go of is. `protected` makes the set; it is called
+/// only when some picture was let go of or measured, so that otherwise no
+/// line is walked.
 pub fn wanted(
     planned: &[&ImageKey],
+    may_go: &[bool],
     first: &[ImageKey],
     images: &Images,
     protected: impl FnOnce() -> HashSet<ImageKey>,
@@ -196,6 +214,11 @@ pub fn wanted(
     let mut wanted = loading::wanted(planned.iter().copied(), first, held);
     let gone = |key: &ImageKey| images.is_evicted(key) && !protected.contains(key);
     wanted.retain(|&(at, _)| !gone(planned[at]));
+    for (at, need) in &mut wanted {
+        if *need == Need::Missing && may_go[*at] && !images.is_evicted(planned[*at]) {
+            *need = Need::Measure;
+        }
+    }
     wanted
 }
 

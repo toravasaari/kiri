@@ -443,7 +443,10 @@ keeps its size, so it is laid out as a box of the same rows, and the
 layouts kept with its pixels are dropped; it is read again when it is
 protected again, also while the view scrolls. Only image files decoded go:
 not diagrams, headings, an image file given as an argument, nor a picture
-shown in the middle of text.
+shown in the middle of text. Such a picture that was never read is measured
+first, by a load that reads its size with no pixel decoded: it then lays
+out as one let go of, and is decoded only once it is protected. The status
+line's `[rendering: n/m]` counts the decodes, not the measures.
 
 The presenter (`src/present/presenter.rs`) keeps what the screen shows, so
 a pager frame writes only the rows that changed since the last one, such as

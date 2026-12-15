@@ -315,7 +315,7 @@ impl<T: Terminal> Driver<'_, '_, '_, T> {
         let mut shown = ready::viewed(session, (view, content), &mut laid, inputs, at);
         let made = Ready::new((&self.state, &self.session), (view, content), inputs);
         (self.tools.source).want(&inputs.images, laid.lines(), shown.visible());
-        let loading = (self.tools.source.loads.progress())
+        let loading = (self.tools.source.loads.rendering())
             .map(|(done, total)| format!("[rendering: {done}/{total}]"));
         let job = self.session.reread(view);
         let (facts, started) = (writer.facts(), self.tools.source.started);
@@ -672,7 +672,8 @@ impl Origin<'_, '_> {
             let note = note.get_or_insert_with(|| Note::of(lines, visible.clone(), may_go()));
             eviction::protected(images, budget, Some(note), back)
         };
-        let wanted = eviction::wanted(&keys, &first, images, protected);
+        let may_go: Vec<bool> = self.planned.iter().map(Job::may_go).collect();
+        let wanted = eviction::wanted(&keys, &may_go, &first, images, protected);
         self.loads.want(&self.planned, wanted);
         self.wanted_at = Some(visible);
     }

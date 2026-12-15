@@ -26,14 +26,23 @@ fn text_first(ran: &Ran, loading: &str) {
     assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
     let (frames, texts) = (ran.frames(), ran.texts());
     assert!(texts[0].contains("Above"), "{texts:?}");
-    assert!(texts[0].contains(loading), "{texts:?}");
     // The band that stands for the picture is sent, and not the picture.
     assert!(frames[0].contains("\x1b_Ga=t,"), "{frames:?}");
     assert!(!sent(frames[0]), "{frames:?}");
     let at = frames.iter().position(|frame| sent(frame));
-    let drawn = &texts[at.expect("the picture is sent")];
+    let at = at.expect("the picture is sent");
+    // Once it is measured, it renders.
+    assert!(rendering(&texts[..at], loading), "{texts:?}");
+    let drawn = &texts[at];
     assert!(!drawn.contains("[rendering"), "{texts:?}");
     assert!(drawn.contains(" doc.md "), "{texts:?}");
+}
+
+/// Whether one of `texts` has `loading` in its status line: the count of
+/// the pictures that render shows once they are measured, which a frame
+/// or two after the first is.
+fn rendering(texts: &[String], loading: &str) -> bool {
+    texts.iter().any(|text| text.contains(loading))
 }
 
 #[test]
@@ -64,7 +73,7 @@ fn an_initial_load_from_standard_input_goes_in_the_background_with_p() {
     let frames = ran.frames();
     assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
     assert!(ran.texts()[0].contains("Above"), "{frames:?}");
-    assert!(ran.texts()[0].contains("[rendering: 0/1]"), "{frames:?}");
+    assert!(rendering(&ran.texts(), "[rendering: 0/1]"), "{frames:?}");
     assert!(!sent(frames[0]), "{frames:?}");
     let drawn = frames.iter().find(|frame| sent(frame));
     assert!(!crate::frontend::sim::plain(drawn.unwrap()).contains("[rendering"));
@@ -109,8 +118,8 @@ fn an_initial_load_in_the_background_tells_a_failed_image_after_the_pager() {
         .kiri(&["doc.md"]);
     assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
     let texts = ran.texts();
-    assert!(texts[0].contains("[rendering: 0/1]"), "{texts:?}");
-    assert!(!texts.last().unwrap().contains("[rendering"), "{texts:?}");
+    // The picture fails to be measured: it never renders.
+    assert!(!rendering(&texts, "[rendering"), "{texts:?}");
     // Where the pager's screen would hide it, it is told once the screen
     // is left.
     assert_eq!(ran.told_before_the_pager_left(), "");
@@ -155,7 +164,7 @@ fn several_files_load_their_images_in_the_background_too() {
     assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
     let (frames, texts) = (ran.frames(), ran.texts());
     assert!(texts[0].contains("Above"), "{texts:?}");
-    assert!(texts[0].contains("[rendering: 0/2]"), "{texts:?}");
+    assert!(rendering(&texts, "[rendering: 0/1]"), "{texts:?}");
     assert!(!sent(frames[0]), "{frames:?}");
     assert!(frames.iter().any(|frame| sent(frame)), "{frames:?}");
     // Under the file's name, as waiting tells it before the pager opens.
@@ -234,7 +243,7 @@ fn paging_on_auto_loads_in_the_background_what_is_longer_than_the_window_with_th
         ran.out
     );
     assert!(
-        ran.texts()[0].contains("[rendering: 0/1]"),
+        rendering(&ran.texts(), "[rendering: 0/1]"),
         "{:?}",
         ran.texts()
     );
@@ -261,7 +270,7 @@ fn paging_on_auto_loads_in_the_background_what_is_longer_than_the_window_with_th
         ran.out
     );
     assert!(
-        ran.texts()[0].contains("[rendering: 0/2]"),
+        rendering(&ran.texts(), "[rendering: 0/2]"),
         "{:?}",
         ran.texts()
     );

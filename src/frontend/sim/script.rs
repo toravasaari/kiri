@@ -629,15 +629,7 @@ impl Sim {
                 snap: false,
                 zoom: 100,
             }),
-            // What a reload brings, and the pictures in text that reading
-            // mode shows, are what the document wants.
-            planner: Some(Box::new(move |_, _, reading| {
-                let brought = (reloads.get() > 0).then_some(&brought);
-                let inline = reading.then_some(&inline_keys);
-                (brought.into_iter().chain(inline).flatten())
-                    .map(|key| Job::file(key))
-                    .collect()
-            })),
+            planner: Some(planner(reloads, brought, inline_keys)),
             ..Options::new(SearchCase::Smart)
         };
         // A lone file gets its path from `read_from`. `came_from`, which
@@ -670,4 +662,25 @@ impl Sim {
         close(&platform, screen, &mut loads);
         world.ran(asked.get(), None)
     }
+}
+
+/// The planner of a run: what a reload brings, once `reloads` counts one,
+/// and the pictures in text that reading mode shows, `inline`, are what the
+/// document wants. The pictures in text are drawn in it, as the real
+/// planner says of them, so that they are never let go of.
+fn planner<'a>(
+    reloads: Rc<Cell<usize>>,
+    brought: Vec<String>,
+    inline: Vec<String>,
+) -> crate::pager::Planner<'a> {
+    Box::new(move |_, _, reading| {
+        let brought = (reloads.get() > 0).then_some(&brought);
+        let brought = brought.into_iter().flatten().map(|key| Job::file(key));
+        let inline = reading.then_some(&inline).into_iter().flatten();
+        let inline = inline.map(|key| Job {
+            in_text: true,
+            ..Job::file(key)
+        });
+        brought.chain(inline).collect()
+    })
 }
