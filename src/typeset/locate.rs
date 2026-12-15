@@ -231,9 +231,6 @@ pub struct Band {
     /// layout has, and a page that is let go and laid out again gives back.
     id: usize,
     of: BandOf,
-    /// Whether it goes on from the band before it: a stretch of a block cut
-    /// in stretches after its first, which scrolls with the ones before it.
-    continues: bool,
 }
 
 /// What a band is drawn from: the page it is a band of, or, for a page
@@ -252,9 +249,13 @@ impl Band {
         self.block.as_ref()
     }
 
-    /// Whether it goes on from the band before it, and scrolls with it.
+    /// Whether it goes on from the band before it, and scrolls with it: a
+    /// stretch of a block cut in stretches, after its first.
     pub fn continues(&self) -> bool {
-        self.continues
+        match &self.of {
+            BandOf::Page { parts, band } => parts.band_continues(*band),
+            BandOf::Kept(kept) => kept.continues,
+        }
     }
 
     /// How far it scrolls at most, in pixels.
@@ -743,7 +744,6 @@ impl Map {
                     lines: first + band.lines.start..first + band.lines.end,
                     block: block.map(|block| self.blocks.get(block).clone()),
                     id: ids.get(band.band as usize).copied().unwrap_or(usize::MAX),
-                    continues: band.parts.band_continues(band.band),
                     of: BandOf::Page {
                         parts: band.parts,
                         band: band.band,
@@ -760,7 +760,6 @@ impl Map {
                     lines: first + kept.rows.start..first + kept.rows.end,
                     block: kept.block.map(|block| self.blocks.get(block).clone()),
                     id: self.band_id(&mut reuse),
-                    continues: kept.continues,
                     of: BandOf::Kept(kept.clone()),
                 });
             }
