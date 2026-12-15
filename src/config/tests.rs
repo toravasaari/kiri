@@ -2081,100 +2081,97 @@ fn the_largest_image_comes_from_the_variable_or_the_file_within_1_to_100() {
     );
 }
 
-#[test]
-fn the_image_memory_comes_from_the_flag_the_variable_or_the_file_within_16_to_4000() {
-    let memory =
-        |text: &str, env: &[(&str, &str)], options| chosen(text, env, options).image_memory;
+/// How a setting of megabytes (`ImageMemory<BUDGET>`) is told, to check
+/// `image_memory` and `image_budget` by one function.
+struct MemorySetting<const BUDGET: bool> {
+    name: &'static str,
+    variable: &'static str,
+    flag: &'static str,
+    /// The default, a value for the file and the variable, and the flag's.
+    values: [u64; 4],
+    get: fn(&Choices) -> Setting<ImageMemory<BUDGET>>,
+    flagged: fn(Option<Setting<ImageMemory<BUDGET>>>) -> Options,
+}
+
+fn check_a_memory_setting<const BUDGET: bool>(setting: MemorySetting<BUDGET>) {
+    let MemorySetting {
+        name,
+        variable,
+        flag: flag_name,
+        values: [default, file_value, env_value, flag_value],
+        get,
+        flagged,
+    } = setting;
+    let memory = |text: &str, env: &[(&str, &str)], options| get(&chosen(text, env, options));
+    let file = format!("{name} = {file_value}\n");
     assert_eq!(
         memory("", &[], Options::default()),
-        Setting::new(ImageMemory(128), Origin::Default)
+        Setting::new(ImageMemory(default), Origin::Default)
     );
     assert_eq!(
-        memory("image_memory = 256\n", &[], Options::default()),
-        Setting::new(ImageMemory(256), Origin::File)
+        memory(&file, &[], Options::default()),
+        Setting::new(ImageMemory(file_value), Origin::File)
     );
-    let env = [("KIRI_IMAGE_MEMORY", "512")];
+    let env_text = env_value.to_string();
+    let env = [(variable, env_text.as_str())];
     assert_eq!(
-        memory("image_memory = 256\n", &env, Options::default()),
-        Setting::new(ImageMemory(512), Origin::Environment("KIRI_IMAGE_MEMORY"))
+        memory(&file, &env, Options::default()),
+        Setting::new(ImageMemory(env_value), Origin::Environment(variable))
     );
-    let flagged = Options {
-        image_memory: flag(ImageMemory(64), "--image-memory"),
-        ..Options::default()
-    };
+    let options = flagged(flag(ImageMemory(flag_value), flag_name));
     assert_eq!(
-        memory("image_memory = 256\n", &env, flagged),
-        Setting::new(ImageMemory(64), Origin::Flag("--image-memory"))
+        memory(&file, &env, options),
+        Setting::new(ImageMemory(flag_value), Origin::Flag(flag_name))
     );
     for megabytes in [16, 4000] {
-        let file = format!("image_memory = {megabytes}\n");
-        assert_eq!(
-            memory(&file, &[], Options::default()).value,
-            ImageMemory(megabytes),
-            "{megabytes}"
-        );
+        let text = format!("{name} = {megabytes}\n");
+        let value = memory(&text, &[], Options::default()).value;
+        assert_eq!(value, ImageMemory(megabytes), "{megabytes}");
     }
-    let wrong = chosen("", &[("KIRI_IMAGE_MEMORY", "15")], Options::default());
-    assert_eq!(wrong.image_memory.origin, Origin::Default);
-    let warning = "KIRI_IMAGE_MEMORY: `15` is not a whole number of MB from 16 to 4000; left out";
+    let wrong = chosen("", &[(variable, "15")], Options::default());
+    assert_eq!(get(&wrong).origin, Origin::Default);
+    let warning = format!("{variable}: `15` is not a whole number of MB from 16 to 4000; left out");
     assert_eq!(texts(&wrong.warnings), [warning]);
     for wrong in ["15", "4001", "0", "-1", "1.5", "\"big\""] {
-        let error = parse(
-            &format!("image_memory = {wrong}\n"),
-            Path::new("/c"),
-            &Environment::default(),
-        );
-        let error = error.unwrap_err();
+        let text = format!("{name} = {wrong}\n");
+        let error = parse(&text, Path::new("/c"), &Environment::default()).unwrap_err();
         assert!(
-            error.contains("image_memory: give a whole number of MB from 16 to 4000"),
+            error.contains(&format!(
+                "{name}: give a whole number of MB from 16 to 4000"
+            )),
             "{wrong}: {error}"
         );
     }
 }
 
 #[test]
-fn the_image_budget_comes_from_the_flag_the_variable_or_the_file_within_16_to_4000() {
-    let budget =
-        |text: &str, env: &[(&str, &str)], options| chosen(text, env, options).image_budget;
-    assert_eq!(
-        budget("", &[], Options::default()),
-        Setting::new(ImageMemory::<true>(256), Origin::Default)
-    );
-    assert_eq!(
-        budget("image_budget = 512\n", &[], Options::default()),
-        Setting::new(ImageMemory::<true>(512), Origin::File)
-    );
-    let env = [("KIRI_IMAGE_BUDGET", "1000")];
-    assert_eq!(
-        budget("image_budget = 512\n", &env, Options::default()),
-        Setting::new(
-            ImageMemory::<true>(1000),
-            Origin::Environment("KIRI_IMAGE_BUDGET")
-        )
-    );
-    let flagged = Options {
-        image_budget: flag(ImageMemory::<true>(64), "--image-budget"),
-        ..Options::default()
-    };
-    assert_eq!(
-        budget("image_budget = 512\n", &env, flagged),
-        Setting::new(ImageMemory::<true>(64), Origin::Flag("--image-budget"))
-    );
-    // It is a setting of its own: the terminal's memory is left as it is.
+fn the_image_memory_and_budget_come_from_the_flag_the_variable_or_the_file_within_16_to_4000() {
+    check_a_memory_setting(MemorySetting {
+        name: "image_memory",
+        variable: "KIRI_IMAGE_MEMORY",
+        flag: "--image-memory",
+        values: [128, 256, 512, 64],
+        get: |choices| choices.image_memory.clone(),
+        flagged: |image_memory| Options {
+            image_memory,
+            ..Options::default()
+        },
+    });
+    check_a_memory_setting(MemorySetting {
+        name: "image_budget",
+        variable: "KIRI_IMAGE_BUDGET",
+        flag: "--image-budget",
+        values: [256, 512, 1000, 64],
+        get: |choices| choices.image_budget.clone(),
+        flagged: |image_budget| Options {
+            image_budget,
+            ..Options::default()
+        },
+    });
+    // The budget is a setting of its own: the terminal's memory is left as
+    // it is.
     let both = chosen("image_budget = 512\n", &[], Options::default());
     assert_eq!(both.image_memory.value, ImageMemory(128));
-    for wrong in ["15", "4001", "0", "-1", "1.5", "\"big\""] {
-        let file = format!("image_budget = {wrong}\n");
-        let error = parse(&file, Path::new("/c"), &Environment::default()).unwrap_err();
-        assert!(
-            error.contains("image_budget: give a whole number of MB from 16 to 4000"),
-            "{wrong}: {error}"
-        );
-    }
-    let wrong = chosen("", &[("KIRI_IMAGE_BUDGET", "15")], Options::default());
-    assert_eq!(wrong.image_budget.origin, Origin::Default);
-    let warning = "KIRI_IMAGE_BUDGET: `15` is not a whole number of MB from 16 to 4000; left out";
-    assert_eq!(texts(&wrong.warnings), [warning]);
 }
 
 #[test]

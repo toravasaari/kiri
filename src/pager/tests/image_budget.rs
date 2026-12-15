@@ -10,6 +10,7 @@ use super::opening::{BACKSPACE, opens};
 use super::*;
 use crate::images::Job;
 use crate::load::testing::{Arrival, Expecting};
+use crate::present::ledger::MEGABYTE;
 
 /// A photo of a phone's camera: 57.8 MB decoded, so that 24 of them take
 /// about 1.39 GB.

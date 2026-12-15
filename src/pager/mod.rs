@@ -43,6 +43,7 @@
 //! resize, a load or a reload's result asks for, are in
 //! `src/session/step.rs`.
 
+use std::collections::HashSet;
 use std::io::{self, Write};
 use std::ops::Range;
 use std::path::Path;
@@ -51,11 +52,12 @@ use std::time::{Duration, Instant};
 use self::idle::{Again, Before};
 use self::layouts::{Layouts, Views};
 use self::ready::Ready;
+use crate::config::ImageMemory;
 use crate::images::{Arrived, ImageKey, Job, Loads};
 use crate::load::watch::{Reloaded, SourceFiles, Watcher};
 use crate::present::adapter::{Facts, Sending};
 use crate::present::encoder::Encoder;
-use crate::present::ledger::{DEFAULT_IMAGE_BUDGET_MB, DEFAULT_IMAGE_MEMORY_MB, MEGABYTE};
+use crate::present::ledger::{DEFAULT_IMAGE_BUDGET_MB, DEFAULT_IMAGE_MEMORY_MB};
 use crate::present::output::{Page, Writer};
 use crate::present::presenter::Presenter;
 use crate::present::{cell_query, clipboard};
@@ -184,8 +186,8 @@ impl Options<'_> {
             warnings: Vec::new(),
             reading: None,
             planner: None,
-            image_memory: DEFAULT_IMAGE_MEMORY_MB as usize * MEGABYTE,
-            image_budget: DEFAULT_IMAGE_BUDGET_MB as usize * MEGABYTE,
+            image_memory: ImageMemory::<false>(DEFAULT_IMAGE_MEMORY_MB).bytes(),
+            image_budget: ImageMemory::<true>(DEFAULT_IMAGE_BUDGET_MB).bytes(),
             sending: Sending::default(),
             settings: None,
             place: None,
@@ -667,13 +669,16 @@ impl Origin<'_, '_> {
         let keys: Vec<&ImageKey> = self.planned.iter().map(|job| &job.key).collect();
         let first = loading::nearest(lines, visible.clone());
         let (budget, back) = (self.budget, &self.return_screen);
-        let may_go = || self.may_go();
+        // The pictures that may go, made once: as keys for the note, and as
+        // a flag for each planned picture for `wanted`.
+        let may_go = self.may_go();
+        let set: HashSet<&ImageKey> = may_go.iter().collect();
+        let goes: Vec<bool> = keys.iter().map(|key| set.contains(key)).collect();
         let protected = || {
-            let made = || Note::of(lines, visible.clone(), may_go(), (images, budget));
+            let made = || Note::of(lines, visible.clone(), may_go.clone(), (images, budget));
             let note = note.get_or_insert_with(made);
             eviction::protected(images, budget, Some(note), back)
         };
-        let goes: Vec<bool> = self.planned.iter().map(Job::may_go).collect();
         let wanted = eviction::wanted(&keys, &goes, &first, images, protected);
         self.loads.want(&self.planned, wanted);
         self.wanted_at = Some(visible);

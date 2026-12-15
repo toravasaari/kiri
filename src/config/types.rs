@@ -603,9 +603,12 @@ impl<const BUDGET: bool> ImageMemory<BUDGET> {
         "image_memory"
     };
 
+    /// The least and the most megabytes the setting takes.
+    const RANGE: std::ops::RangeInclusive<u64> = 16..=4000;
+
     /// The value of `megabytes`, when it is within the range.
     fn of(megabytes: u64) -> Option<Self> {
-        (16..=4000).contains(&megabytes).then_some(Self(megabytes))
+        Self::RANGE.contains(&megabytes).then_some(Self(megabytes))
     }
 
     /// The size in bytes, as the pager gives the encoder it makes, or keeps
@@ -629,7 +632,12 @@ impl<const BUDGET: bool> Value for ImageMemory<BUDGET> {
     }
 
     fn expected() -> String {
-        "a whole number of MB from 16 to 4000".to_owned()
+        let range = Self::RANGE;
+        format!(
+            "a whole number of MB from {} to {}",
+            range.start(),
+            range.end()
+        )
     }
 
     fn from_file<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
