@@ -83,7 +83,7 @@ fn the_area_of_a_role_is_found() {
 
 #[test]
 fn the_map_of_a_window_is_the_document_over_all_of_it() {
-    let map = Areas::of((80, 24), 0);
+    let map = Areas::of((80, 24), Docks::default());
     assert_eq!(
         map,
         Areas::new(vec![Region {
@@ -103,7 +103,13 @@ fn the_map_of_a_window_is_the_document_over_all_of_it() {
 
 #[test]
 fn the_map_of_a_window_with_a_bar_is_the_bar_and_the_document_in_the_rest() {
-    let map = Areas::of((120, 24), 30);
+    let map = Areas::of(
+        (120, 24),
+        Docks {
+            contents: 30,
+            status: false,
+        },
+    );
     assert_eq!(
         map,
         Areas::new(vec![
@@ -131,6 +137,81 @@ fn the_map_of_a_window_with_a_bar_is_the_bar_and_the_document_in_the_rest() {
     assert_eq!(under(30), Some((Role::Contents, 30)));
     assert_eq!(under(31), Some((Role::Document, 1)));
     assert_eq!(under(120), Some((Role::Document, 90)));
+}
+
+#[test]
+fn the_status_row_is_the_last_area_across_the_bar_and_the_document_stops_above_it() {
+    let map = Areas::of(
+        (120, 24),
+        Docks {
+            contents: 30,
+            status: true,
+        },
+    );
+    let under = |column, row| map.under(column, row).map(|under| (under.role, under.row));
+    assert_eq!(under(5, 23), Some((Role::Contents, 23)));
+    assert_eq!(under(5, 24), Some((Role::Status, 1)));
+    assert_eq!(under(30, 24), Some((Role::Status, 1)));
+    assert_eq!(under(60, 23), Some((Role::Document, 23)));
+    assert_eq!(under(60, 24), Some((Role::Status, 1)));
+    assert_eq!(map.area(Role::Document).map(|area| area.rows), Some(23));
+    assert_eq!(map.area(Role::Contents).map(|area| area.rows), Some(23));
+    let status = map.area(Role::Status).unwrap();
+    assert_eq!((status.row, status.rows, status.columns), (24, 1, 120));
+}
+
+#[test]
+fn the_lines_are_painted_down_to_the_status_row_and_the_pointers_areas_stop_above_it() {
+    let docks = Docks {
+        contents: 30,
+        status: true,
+    };
+    let map = Areas::of((120, 24), docks);
+    for role in [Role::Document, Role::Contents] {
+        assert_eq!(map.painted(role).map(|area| area.rows), Some(24));
+    }
+    let bare = Areas::of(
+        (120, 24),
+        Docks {
+            status: false,
+            ..docks
+        },
+    );
+    assert_eq!(bare.painted(Role::Document), bare.area(Role::Document));
+    assert_eq!(
+        map.painted(Role::Status),
+        Some(map.area(Role::Status).unwrap())
+    );
+}
+
+#[test]
+fn a_window_with_a_status_row_and_no_bar_has_the_document_above_it() {
+    let map = Areas::of(
+        (80, 24),
+        Docks {
+            contents: 0,
+            status: true,
+        },
+    );
+    assert_eq!(map.area(Role::Contents), None);
+    assert_eq!(map.area(Role::Document).map(|area| area.rows), Some(23));
+    assert_eq!(map.under(1, 24).map(|under| under.role), Some(Role::Status));
+}
+
+#[test]
+fn a_window_with_no_status_row_has_no_status_area_and_the_bar_keeps_its_last_row() {
+    let map = Areas::of(
+        (120, 24),
+        Docks {
+            contents: 30,
+            status: false,
+        },
+    );
+    assert_eq!(map.area(Role::Status), None);
+    assert_eq!(
+        map.under(5, 24).map(|under| under.role),
+        Some(Role::Contents)
+    );
 }
 
 #[test]

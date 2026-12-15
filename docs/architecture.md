@@ -452,17 +452,17 @@ there is written, and a bar on a row no area has is written in every frame
 (and is not erased when it goes). A scene with more than one area, or with
 one that is not the whole window, is not written as a scroll. One area over
 the whole window is written as before. Which areas the window has is told by
-one map in `src/session/areas.rs`, a function of the window's size and the
-bar's width, which the session's state decides, that drawing and the mouse
+one map in `src/session/areas.rs`, a function of the window's size, the
+bar's width and whether the last row is the status line's, which the session's state decides, that drawing and the mouse
 both ask: the document over the whole window, or, when the contents bar
 shows, the bar's columns (30, or a third of a narrower window, or what the
-reader dragged it to) at the left and the document in the rest. The reader
+reader dragged it to) at the left and the document in the rest; the status line's row, when the window has one, is an area of its own across the bar's columns too. The reader
 can drag the bar's width, between 16 columns and half the window, with 40
 columns left for the document. The document is laid out as wide as its area
 (the window less the bar, and no wider than `--width`), so opening or closing
 the bar is a new layout, as a window's resize is, and the place is kept with an
 `Anchor`. A click, the wheel and the sideways wheel go to the area under the
-pointer: over the contents bar the wheel scrolls its list, and anywhere else
+pointer: over the contents bar the wheel scrolls its list, on the status line's row a click is the status line's, and anywhere else
 it is the document's, which gets the column in its own area; the help's frame
 is answered first, by `panel_pointer`.
 

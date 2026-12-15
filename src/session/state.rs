@@ -1435,7 +1435,7 @@ impl State {
         now: Instant,
         layout: &mut Layout,
     ) -> Result<Vec<Effect>, Action> {
-        let areas = Areas::of(layout.window(), layout.status.contents);
+        let areas = Areas::of(layout.window(), layout.status.docks());
         self.pointed_in(&areas, action, now, layout)
     }
 
@@ -1448,12 +1448,21 @@ impl State {
         layout: &mut Layout,
     ) -> Result<Vec<Effect>, Action> {
         let through = self.deck.lets_pointer_through();
+        // The area under the pointer answers; the document gets the
+        // column and the row in its own area.
+        let mut under = match action {
+            Action::Click { column, row }
+            | Action::Scroll { column, row, .. }
+            | Action::Wheel { column, row, .. } => {
+                areas.under(usize::from(column), usize::from(row))
+            }
+            _ => None,
+        };
+        let on_status = under.is_some_and(|under| under.role == Role::Status);
         // A click on a name of the path of views goes back to that view;
         // any other click on the status line, where the pill is, goes to
         // its picture.
-        let on_status = layout.status.bar
-            && matches!(action, Action::Click { row, .. } if usize::from(row) == layout.view.rows() + 1);
-        if on_status && through {
+        if on_status && through && matches!(action, Action::Click { .. }) {
             if let Action::Click { column, .. } = action
                 && let Some(effects) = self.click_path(column, layout, now)
             {
@@ -1462,16 +1471,16 @@ impl State {
             self.go_to_pill(layout);
             return Ok(Vec::new());
         }
-        // The area under the pointer answers; the document gets the
-        // column and the row in its own area.
-        let under = match action {
-            Action::Click { column, row }
-            | Action::Scroll { column, row, .. }
-            | Action::Wheel { column, row, .. } => {
-                areas.under(usize::from(column), usize::from(row))
-            }
-            _ => None,
-        };
+        // The sideways wheel on the status row beside the bar is the
+        // document's, as it is on any row of it; over the bar's columns it
+        // does nothing.
+        let bar = areas.area(Role::Contents).map_or(0, |area| area.columns);
+        if let Action::Wheel { column, .. } = action
+            && on_status
+            && usize::from(column) > bar
+        {
+            under = None;
+        }
         if let Action::Scroll {
             down, ctrl, row, ..
         } = action
