@@ -49,6 +49,7 @@ mod sidebar_scroll;
 mod sidebar_scrollbar;
 mod sidebar_view;
 mod simulated;
+mod status_row;
 mod stretches;
 mod view;
 mod views;
