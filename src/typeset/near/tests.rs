@@ -591,7 +591,9 @@ fn a_page_let_go_drops_its_pictures_from_the_cache_and_laid_again_gets_them_back
 }
 
 /// A code block of many more lines than a page takes, between two
-/// paragraphs: reading mode lays it out a stretch at a time.
+/// paragraphs: reading mode lays it out a stretch at a time. It has no
+/// language, so that the test does not wait for the highlighting, which the
+/// pen's tests take care of.
 fn block_of_stretches() -> (crate::typeset::model::Document, Inputs) {
     let code: String = (0..9_000)
         .map(|n| match n {
@@ -600,7 +602,7 @@ fn block_of_stretches() -> (crate::typeset::model::Document, Inputs) {
             _ => format!("let v{n} = \"text {n}\"; /* a comment {n} */\n"),
         })
         .collect();
-    let source = format!("# Before\n\nA paragraph.\n\n```rust\n{code}```\n\nAfter it.\n");
+    let source = format!("# Before\n\nA paragraph.\n\n```\n{code}```\n\nAfter it.\n");
     let mut inputs = inputs(true);
     if let Some(reading) = &mut inputs.reading {
         reading.wide = Wide::Scroll;

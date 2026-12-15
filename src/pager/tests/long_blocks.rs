@@ -10,13 +10,16 @@ use crate::typeset::position::Pos;
 /// The window of these tests: wide enough for reading mode's text, 24 rows.
 const WINDOW: (u16, u16) = (80, 24);
 
-/// How many lines the block of these tests has.
+/// How many lines the block of these tests has, and of the shorter one that
+/// is enough, with a stretch or two before the line looked at, where the
+/// test is of what a window or a zoom does.
 const LINES: usize = 20_000;
+const SHORT: usize = 8_000;
 
 /// The lines of the block: a comment that goes on over three lines and a
 /// string over two, in each nine, and in the last of the nine a word of its
 /// own, `m{n}z`, to look for.
-fn code() -> String {
+fn code(lines: usize) -> String {
     let unit = [
         "/* a comment that",
         "   goes on for",
@@ -27,7 +30,7 @@ fn code() -> String {
         "\ts",
         "}",
     ];
-    (0..LINES)
+    (0..lines)
         .map(|n| match n % 9 {
             8 => format!("// ends here: m{n}z\n"),
             at => format!("{}\n", unit[at]),
@@ -55,7 +58,7 @@ fn reading_harness(source: &str) -> Harness {
 
 #[test]
 fn a_search_in_a_long_code_block_goes_to_each_match_and_shows_it() {
-    let code = code();
+    let code = code(LINES);
     let mut harness = reading_harness(&document(&code));
     // Lines near where a cut of a thousand lines or so may fall, and far
     // from the top and from the end.
@@ -91,7 +94,7 @@ fn band_at(harness: &mut Harness, pos: &Pos) -> (u32, bool) {
 const WIDE: usize = 12_347;
 
 fn banded_code() -> String {
-    let mut lines: Vec<String> = code().lines().map(str::to_owned).collect();
+    let mut lines: Vec<String> = code(LINES).lines().map(str::to_owned).collect();
     lines[WIDE] = format!("// {} tail12347x", "wide ".repeat(60));
     lines.iter().map(|line| format!("{line}\n")).collect()
 }
@@ -159,32 +162,32 @@ fn shows(harness: &mut Harness, code: &str, line: usize) -> bool {
 
 #[test]
 fn the_view_in_a_long_block_stays_at_its_line_when_the_window_changes() {
-    let code = code();
+    let code = code(SHORT);
     let mut harness = reading_harness(&document(&code));
-    harness.keys(b"/").keys(b"m12338z").keys(b"\r").waited_out();
-    assert!(shows(&mut harness, &code, 12_338), "found");
+    harness.keys(b"/").keys(b"m7010z").keys(b"\r").waited_out();
+    assert!(shows(&mut harness, &code, 7_010), "found");
     harness.resize(100, 30).idle();
     harness.waited_out();
-    assert!(shows(&mut harness, &code, 12_338), "after the resize");
+    assert!(shows(&mut harness, &code, 7_010), "after the resize");
 }
 
 #[test]
 fn the_view_in_a_long_block_stays_at_its_line_when_the_zoom_changes() {
-    let code = code();
+    let code = code(SHORT);
     let mut harness = reading_harness(&document(&code));
-    harness.keys(b"/").keys(b"m12338z").keys(b"\r").waited_out();
+    harness.keys(b"/").keys(b"m7010z").keys(b"\r").waited_out();
     harness.keys(b"z").waited_out();
-    assert!(shows(&mut harness, &code, 12_338), "zoomed in");
+    assert!(shows(&mut harness, &code, 7_010), "zoomed in");
     harness.keys(b"Z").waited_out().keys(b"Z").waited_out();
-    assert!(shows(&mut harness, &code, 12_338), "zoomed out");
+    assert!(shows(&mut harness, &code, 7_010), "zoomed out");
 }
 
 #[test]
 fn the_view_in_a_long_block_is_where_it_was_after_text_mode_and_back() {
-    let code = code();
+    let code = code(SHORT);
     let mut harness = reading_harness(&document(&code));
-    harness.keys(b"/").keys(b"m12338z").keys(b"\r").waited_out();
+    harness.keys(b"/").keys(b"m7010z").keys(b"\r").waited_out();
     harness.keys(b"M").waited_out();
     harness.keys(b"M").waited_out();
-    assert!(shows(&mut harness, &code, 12_338), "back in reading mode");
+    assert!(shows(&mut harness, &code, 7_010), "back in reading mode");
 }
