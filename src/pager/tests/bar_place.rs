@@ -279,3 +279,17 @@ fn the_focus_and_a_key_of_the_bar_end_the_readers_scroll_of_the_list() {
         assert_eq!((place.first, place.scrolled), (0, None));
     });
 }
+
+#[test]
+fn going_back_in_a_view_ends_the_readers_scroll_of_the_list() {
+    on_both(|| {
+        let source = format!("[to the end](#h29)\n\n{}", many(30));
+        let mut harness = harness(&source, false, &[]);
+        harness.keys(&wheel_down(5, 3));
+        assert!(place_of(&mut harness).scrolled.is_some());
+        // Tab selects the link, Enter jumps to the heading, Backspace comes
+        // back to where the view was.
+        harness.keys(b"\t").keys(b"\r").keys(b"\x7f");
+        assert_eq!(place_of(&mut harness).scrolled, None);
+    });
+}

@@ -47,9 +47,9 @@
 //! move the selection among the entries listed, by one or by a page, fold or
 //! open one, and say when Enter asks for a jump. `State` does the jump and
 //! keeps the heading as the current one until the view moves, in
-//! `DocumentState::reached`. With `toc_preview` a move of the selection moves
+//! `BarPlace::reached`. With `toc_preview` a move of the selection moves
 //! the view too, without a place in the history (`State::preview_entry`), and
-//! `DocumentState::preview` keeps the place the focus came with, which Esc goes
+//! `BarPlace::before` keeps the place the focus came with, which Esc goes
 //! back to.
 //!
 //! The module makes no entries (`typeset/contents.rs` does) and writes no
