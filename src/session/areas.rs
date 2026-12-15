@@ -28,8 +28,9 @@
 //! a click chooses an entry or a fold glyph, a press on its scroll bar pages
 //! the list or takes hold of the thumb, and a press on the border starts the
 //! drag of its width. On the status line's row, over the bar's columns too, a
-//! click is the status line's (a name of the path, or the pill), and the
-//! wheel goes to the document.
+//! click is the status line's (a name of the path, or the pill), the
+//! vertical wheel goes to the document, and so does the sideways wheel beside
+//! the bar; over the bar's columns that one does nothing.
 
 use crate::present::keys::Key;
 use crate::present::scene::Area;
@@ -89,8 +90,7 @@ impl Areas {
 
     /// The areas of a window of `window` columns and rows with `docks`: the
     /// status line's row at the bottom when it has one, the contents bar
-    /// at the left above it, and the document in the rest. The status row
-    /// is the last area, so that it is the one found first.
+    /// at the left above it, and the document in the rest.
     pub(crate) fn of(window: (u16, u16), docks: Docks) -> Self {
         let whole = Area::window(window);
         let status = docks.status && whole.rows > 0;

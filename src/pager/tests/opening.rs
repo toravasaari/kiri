@@ -812,6 +812,15 @@ fn a_click_on_the_first_name_goes_back_to_it_where_backspace_repeated_does() {
 }
 
 #[test]
+fn a_click_on_a_name_of_the_status_line_does_nothing_while_the_help_is_open() {
+    let name = click(10, 8);
+    let (views, _) = after_two(&[b"?", &name]);
+    // The click is outside the help's frame, which closes: no view is left.
+    assert_eq!(views.len(), 3, "{views:?}");
+    assert!(views.iter().all(|sheet| !matches!(sheet, Sheet::Panel(_))));
+}
+
+#[test]
 fn a_click_on_a_name_in_the_middle_goes_back_to_that_view() {
     let (by_keys, keyed) = after_two(&[BACKSPACE]);
     // `other.md` is on columns 19 to 26.

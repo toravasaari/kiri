@@ -1474,9 +1474,10 @@ impl State {
         // The sideways wheel on the status row beside the bar is the
         // document's, as it is on any row of it; over the bar's columns it
         // does nothing.
+        let bar = areas.area(Role::Contents).map_or(0, |area| area.columns);
         if let Action::Wheel { column, .. } = action
             && on_status
-            && usize::from(column) > usize::from(layout.status.contents)
+            && usize::from(column) > bar
         {
             under = None;
         }

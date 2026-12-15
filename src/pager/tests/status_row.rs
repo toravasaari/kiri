@@ -40,18 +40,9 @@ fn document(seen: &Seen) -> String {
 }
 
 #[test]
-fn a_click_on_the_status_row_over_the_bars_columns_is_not_a_click_on_the_bar() {
-    let (screens, focus) = ran(&many(30), 12, &[&click(5, STATUS)]);
-    assert_eq!(focus, Role::Document);
-    let (before, after) = (&screens[0], screens.last().unwrap());
-    assert_eq!(status_of(after), status_of(before));
-    assert!(
-        status_of(after).starts_with(" kiri "),
-        "{}",
-        status_of(after)
-    );
-    assert_eq!(after.text(), before.text());
-    // The border's column on that row does not take hold of the border.
+fn a_press_on_the_borders_column_of_the_status_row_does_not_take_hold_of_the_border() {
+    // The click on a name of the path over the bar's columns is pinned in
+    // `opening.rs`; here the status row is not the bar's.
     let press = format!("\x1b[<0;30;{STATUS}M").into_bytes();
     let mut harness = Harness::new(&many(30), (120, 12))
         .caps(screen_caps(120))
@@ -61,10 +52,11 @@ fn a_click_on_the_status_row_over_the_bars_columns_is_not_a_click_on_the_bar() {
         });
     harness.keys(&press);
     assert!(!harness.state().sidebar.dragging);
+    assert_eq!(harness.state().key_area, Role::Document);
 }
 
 #[test]
-fn a_click_on_the_last_row_of_a_window_with_no_status_row_goes_to_the_bar() {
+fn on_the_last_row_of_a_window_with_no_status_row_the_bar_has_the_press_and_the_wheel() {
     // A window of one row has no row for the status line: the bar has it
     // all, and a click in its columns chooses an entry.
     // A press on the border takes hold of it, as it does on any row.
@@ -77,6 +69,10 @@ fn a_click_on_the_last_row_of_a_window_with_no_status_row_goes_to_the_bar() {
         .settings(pager);
     harness.keys(b"\x1b[<0;30;1M");
     assert!(harness.state().sidebar.dragging);
+    // The wheel over the bar's columns on that row scrolls the bar's list.
+    harness.keys(b"\x1b[<0;30;1m");
+    harness.keys(&wheel_down(5, 1));
+    assert!(harness.state().document().scrolled.is_some());
 }
 
 #[test]
