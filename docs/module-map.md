@@ -2,6 +2,16 @@
 
 This page is made from the `//!` documents of `src/` by `scripts/module-map.py`. Do not edit it: change the document of the file and run `make module-map`. A file that is only test code has no row; it is named as "Tests:" on the row of the file that declares it.
 
+## The base
+
+### [`src/base/`](../src/base/mod.rs)
+
+Pieces of code about nothing of kiri's own, which every part may use: they use no part and do no I/O.
+
+| File | What it does |
+|---|---|
+| [`budget.rs`](../src/base/budget.rs) | The rule that picks what to let go of when a budget of bytes is over: the least recently used first. Tests: `tests.rs`. |
+
 ## The typesetting engine
 
 ### [`src/typeset/`](../src/typeset/mod.rs)

@@ -1208,15 +1208,19 @@ when the probe finds kitty's protocols or `--mode kitty` asks for them.
 
 ## Modules
 
-kiri is one crate. Its code is in four parts, and every part is a module
+kiri is one crate. Its code is in five parts, and every part is a module
 of the crate, not a crate of its own. Each of the three engine parts is
 one top-level module, `src/typeset/`, `src/present/` and `src/session/`,
 whose public surface is exported from its root and whose inside is
-private. The fourth part, the platform, is `src/main.rs`, the frontends in
-`src/frontend/` and the rest of `src/` outside those three directories.
+private. Below them is the base, `src/base/`, and above them the platform,
+`src/main.rs`, the frontends in `src/frontend/` and the rest of `src/`
+outside those four directories.
 
-### The four parts
+### The five parts
 
+- **The base, `src/base/`:** pieces of code about nothing of kiri's own,
+  such as the rule that picks what a cache lets go of. It uses no other
+  part and does no I/O, and every part may use it.
 - **The typesetting engine, `src/typeset/`:** pure given its resources;
   the fonts, for one, are passed in. It owns the document model, parsing
   and the input formats, the themes and the look, both layout engines (the
@@ -1236,9 +1240,9 @@ private. The fourth part, the platform, is `src/main.rs`, the frontends in
   terminal. `main.rs` reads the command line and starts the frontends,
   which wire the parts together.
 
-Each part uses only the parts above it in this list: the typesetting
-engine uses none of the others, the terminal layer uses the typesetting
-engine, the state engine uses both, and the platform uses all three. A
+Each part uses only the parts above it in this list: the base uses none,
+the typesetting engine uses only the base, the terminal layer uses the typesetting
+engine, the state engine uses both, and the platform uses all four. A
 mixed module (`images`, `diagrams`, `pager`, `config`, `term`) has code in
 two parts, so its pieces follow this rule one by one. The guard test allows
 no exceptions to the rule today, and none remain inside a mixed module
@@ -1317,8 +1321,8 @@ the same holds.
 | the headings of a document as a list, or the heading a line is under | `src/typeset/contents.rs`, made from `targets.named`, never by parsing again; the level and text come from the block at the place, and for a heading in a block of HTML from `Named::inner`, which `targets()` reads |
 | something to search or select in a document, such as its text, its links or its embeds | `src/typeset/text.rs`, or `src/typeset/targets.rs` for links and embeds, asked of the model and not of a layout |
 | terminal feature | the I/O in `src/term/`, the bytes in the terminal layer (`src/present/`), and kitty's own sequences in `src/present/kitty/`; what concerns how images are shown is a fact or an operation of the contract in `src/present/adapter.rs`, not a branch on the terminal's name |
-| piece of code that a second module needs | a module of its own, named for what it does, in the lowest part that every user may use ("The four parts", above); it moves there when the second user comes, never before. Not a `utils`, `common` or `helpers` module: its first sentence in the module map could not say what it is for |
-| piece of code about nothing of kiri's own, such as a cache that drops the least used entry | `src/base/`, below the typesetting engine: every part may use it, it uses no part and does no I/O, and each file holds one such piece; no path yet, the first piece creates the folder and puts it first in the direction guard's list of parts |
+| piece of code that a second module needs | a module of its own, named for what it does, in the lowest part that every user may use ("The five parts", above); it moves there when the second user comes, never before. Not a `utils`, `common` or `helpers` module: its first sentence in the module map could not say what it is for |
+| piece of code about nothing of kiri's own, such as a cache that drops the least used entry | `src/base/`, below the typesetting engine: every part may use it, it uses no part and does no I/O, and each file holds one such piece; the folder is made, with `budget.rs`, the rule that picks what a budget of bytes lets go of |
 
 ### What `main.rs` is
 

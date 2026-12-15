@@ -18,6 +18,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use crate::base::budget::{self, Candidate};
 use crate::present::adapter::{Cells, Identity};
 use crate::typeset::images::ImageKey;
 use crate::typeset::images::size::Placement;
@@ -159,30 +160,27 @@ impl Ledger {
     /// still or frame holds. What waits to be deleted is not counted.
     pub(crate) fn over(&self, budget: usize, extra: usize, marks: &Kept) -> Vec<Identity> {
         let waiting = |id: &Identity| self.unused.contains(id);
-        let mut total = extra
+        let total = extra
             + (self.images.iter())
                 .filter(|(id, _)| !waiting(id))
                 .map(|(_, weight)| weight.bytes)
                 .sum::<usize>();
-        let mut candidates: Vec<(bool, u64, u32, Identity)> = (self.images.keys().copied())
+        let candidates = (self.images.keys().copied())
             .filter_map(|id| {
                 let used = self.used(id)?;
                 // The frame before this one has its images on the screen.
                 let last = used + 1 >= self.now;
                 let free = !waiting(&id) && !marks.view.contains(&id) && !last;
-                (free && self.holds(id)).then(|| (marks.near.contains(&id), used, id.value(), id))
+                (free && self.holds(id)).then(|| Candidate {
+                    key: id,
+                    bytes: self.images[&id].bytes as u64,
+                    used,
+                    near: marks.near.contains(&id),
+                    tie: id.value(),
+                })
             })
             .collect();
-        candidates.sort_by_key(|&(near, used, value, _)| (near, used, value));
-        let mut ids = Vec::new();
-        for (_, _, _, id) in candidates {
-            if total <= budget {
-                break;
-            }
-            total -= self.images[&id].bytes;
-            ids.push(id);
-        }
-        ids
+        budget::over(total as u64, budget as u64, candidates)
     }
 
     /// Lets go of `ids`: no still or frame holds them any more, and they

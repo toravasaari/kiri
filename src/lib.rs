@@ -2,9 +2,11 @@
 //!
 //! The library declares the three parts, the typesetting engine
 //! (`typeset`), the terminal layer (`present`) and the state engine
-//! (`session`), and the platform's modules around them. Each part's root
+//! (`session`), the base below them (`base`), and the platform's modules
+//! around them. Each part's root
 //! exports its public surface.
 
+pub mod base;
 pub mod config;
 pub mod diagrams;
 pub mod doctor;

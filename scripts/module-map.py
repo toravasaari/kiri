@@ -18,11 +18,12 @@ from pathlib import Path
 # The parts, in the order of docs/architecture.md, "The four parts". The three
 # first are directories of src/; the platform is everything else.
 # Also in tests/it/guard_direction.rs (PARTS), which the tests compare.
-PARTS = ["typeset", "present", "session", "platform"]
+PARTS = ["base", "typeset", "present", "session", "platform"]
 LIMIT = 160  # the longest first sentence, in characters, that `--check` accepts
 # A rustdoc link such as [`Laid`]: a backticked name in brackets, no `(` after.
 INTRA_DOC_LINK = re.compile(r"\[`[^`]+`\](?!\()")
 TITLES = {
+    "base": "The base",
     "typeset": "The typesetting engine",
     "present": "The terminal layer",
     "session": "The state engine",
@@ -78,7 +79,7 @@ def production_files(src: Path):
 
 
 def part_of(relative: Path) -> str:
-    if len(relative.parts) > 1 and relative.parts[0] in PARTS[:3]:
+    if len(relative.parts) > 1 and relative.parts[0] in PARTS[:4]:
         return relative.parts[0]
     return "platform"
 
