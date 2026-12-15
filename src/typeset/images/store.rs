@@ -398,8 +398,10 @@ impl Images {
         self.by_key.len()
     }
 
+    /// Whether no image was loaded: one whose pixels were let go of was,
+    /// and counts, as its box is laid out and it may load again.
     pub fn is_empty(&self) -> bool {
-        self.by_key.is_empty()
+        self.by_key.is_empty() && self.evicted.is_empty()
     }
 
     /// Every key and its outcome, in the order they were first inserted;
@@ -565,6 +567,18 @@ mod tests {
         assert!(images.get(&a).is_some() && !images.is_evicted(&a));
         assert_eq!(images.evict(&b), None);
         assert_eq!(images.evict(&ImageKey::from("never.png")), None);
+    }
+
+    #[test]
+    fn a_store_whose_only_image_was_evicted_is_not_empty() {
+        let mut images = Images::new();
+        let a = ImageKey::from("a.png");
+        images.insert(a.clone(), raster(4, 4));
+        images.evict(&a);
+        // The layout reads an empty store as one with no images at all.
+        assert!(!images.is_empty());
+        images.forget(0);
+        assert!(images.is_empty());
     }
 
     #[test]
