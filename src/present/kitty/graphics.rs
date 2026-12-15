@@ -25,6 +25,7 @@ use flate2::write::ZlibEncoder;
 use crate::present::adapter::{Cells, Crop, Identity, Play};
 use crate::present::cells::{Link, write_runs};
 use crate::typeset::caps::{self, Effort};
+use crate::typeset::images::decode::pixel_bytes;
 
 /// The start of every sequence of the protocol, an APC with `G`: `ESC _ G`.
 /// It ends with ST, `ESC \`.
@@ -287,7 +288,7 @@ pub fn place_numbered(
 /// `pixels`, checked against their size, compressed as `effort` says and in
 /// base64: as RGB when `rgb`, without their alpha, and otherwise as they are.
 fn compressed(pixels: &Pixels, rgb: bool, effort: Effort) -> io::Result<Vec<u8>> {
-    let expected = u64::from(pixels.width) * u64::from(pixels.height) * 4;
+    let expected = pixel_bytes((pixels.width, pixels.height));
     if pixels.rgba.len() as u64 != expected {
         return Err(invalid("pixel data does not match the image size"));
     }
