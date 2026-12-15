@@ -1446,11 +1446,8 @@ impl State {
         {
             under = None;
         }
-        if let Action::Scroll {
-            down, ctrl, row, ..
-        } = action
-        {
-            return self.wheeled((down, ctrl), row, (under, through), layout);
+        if let Action::Scroll { down, ctrl, .. } = action {
+            return self.wheeled((down, ctrl), (under, through), layout);
         }
         let moved = match action {
             _ if !through => false,
@@ -1562,7 +1559,7 @@ impl State {
         layout.view.line_at(usize::from(row).checked_sub(1)?)
     }
 
-    /// A notch of the wheel, down or up, with Ctrl held or not, at `row`,
+    /// A notch of the wheel, down or up, with Ctrl held or not,
     /// with `under` the area under the pointer and `through` whether no
     /// card holds it: over the contents bar it scrolls the bar's list,
     /// with Ctrl or without; anywhere else it is the document's move, as
@@ -1571,13 +1568,10 @@ impl State {
     fn wheeled(
         &mut self,
         (down, ctrl): (bool, bool),
-        row: u16,
         (under, through): (Option<areas::Under>, bool),
         layout: &Layout,
     ) -> Result<Vec<Effect>, Action> {
-        let in_bar = through
-            && usize::from(row) <= layout.view.rows()
-            && under.is_some_and(|under| under.role == Role::Contents);
+        let in_bar = through && under.is_some_and(|under| under.role == Role::Contents);
         if !in_bar {
             if ctrl && layout.status.reading {
                 return Err(Action::Zoom { larger: !down });

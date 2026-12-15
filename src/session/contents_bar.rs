@@ -360,10 +360,11 @@ impl State {
         let columns = usize::from(layout.status.contents);
         // The scroll bar's column is the one before the border's.
         let rows = layout.view.rows();
-        let has_bar = sidebar::thumb(listed, rows, first).is_some();
-        if has_bar && columns > 2 && under.column == columns - 1 {
-            let pressed = sidebar::thumb(listed, rows, first)
-                .and_then(|thumb| scrollbar::press_at(thumb, under.row, (1, rows)));
+        if let Some(thumb) = sidebar::thumb(listed, rows, first)
+            && columns > 2
+            && under.column == columns - 1
+        {
+            let pressed = scrollbar::press_at(thumb, under.row, (1, rows));
             match pressed {
                 Some(Grabbed::Page { down }) => {
                     let to = match down {
