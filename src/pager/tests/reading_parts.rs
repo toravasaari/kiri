@@ -471,3 +471,18 @@ fn the_percent_while_a_layout_goes_on_to_a_place_is_the_place_in_the_document() 
         "every percent shown is about a tenth: {shown:?}"
     );
 }
+
+#[test]
+fn the_percent_to_a_place_is_the_same_when_a_note_is_defined_at_the_top() {
+    // The footnotes list ends at the note, which is defined first: it must
+    // not make the source look short, and every place 99 %.
+    let source = sections(2 * SECTIONS, "x[^1]\n\n[^1]: note\n\n");
+    let mut harness = Harness::new(&source, WINDOW)
+        .caps(Capabilities::kitty_with_cells(WINDOW.0))
+        .reading_on_m(reading());
+    let shown = percents_after_m(&mut harness, "m300z");
+    assert!(
+        shown.iter().all(|percent| (7..=13).contains(percent)),
+        "every percent shown is about a tenth: {shown:?}"
+    );
+}
