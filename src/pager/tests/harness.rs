@@ -418,6 +418,46 @@ fn the_help_panel_opens_and_closes_alike() {
     Case::new(&numbers_source(30), (60, 8), keys).agree();
 }
 
+/// The help panel in a window of 60 × 24: its frame is from column 5 to 56,
+/// and its bar is in column 55.
+fn help_case(keys: &[&[u8]]) -> Case {
+    Case::new(&numbers_source(30), (60, 24), keys)
+}
+
+#[test]
+fn the_wheel_scrolls_the_help_down_and_up_alike() {
+    let (down, up): (&[u8], &[u8]) = (b"\x1b[<65;10;10M", b"\x1b[<64;10;10M");
+    help_case(&[b"?", down, down, up]).agree();
+}
+
+#[test]
+fn a_wheel_outside_the_help_is_alike() {
+    let outside: &[u8] = b"\x1b[<65;2;10M";
+    help_case(&[b"?", outside, b"q"]).agree();
+}
+
+#[test]
+fn a_click_on_the_help_bar_is_alike() {
+    let track: &[u8] = b"\x1b[<0;55;20M\x1b[<0;55;20m";
+    let press: &[u8] = b"\x1b[<0;55;2M";
+    let (drag, release): (&[u8], &[u8]) = (b"\x1b[<32;55;12M", b"\x1b[<0;55;12m");
+    help_case(&[b"?", track, press, drag, release]).agree();
+}
+
+#[test]
+fn escape_closes_the_help_alike() {
+    // A lone Escape waits for an empty read, as `commands.rs` has it.
+    let screens = help_case(&[b"?", b"\x1b", b""]);
+    screens.agree();
+    let on_the_harness = screens.on_the_harness();
+    assert!(
+        on_the_harness
+            .iter()
+            .any(|seen| seen.text().contains(" Help "))
+    );
+    assert!(!on_the_harness.last().unwrap().text().contains(" Help "));
+}
+
 #[test]
 fn a_preview_of_the_bar_moves_the_document_and_enter_and_backspace_alike() {
     let source: String = (1..=30).map(|n| format!("# H{n:02}\n\nline\n\n")).collect();
