@@ -130,6 +130,8 @@ SLOW_TESTS = \
 	pager::tests::image_budget::jumping_between_the_two_ends_of_24_large_photos_holds_no_more_than_the_budget \
 	pager::tests::image_budget::a_second_document_of_photos_over_the_first_holds_no_more_than_the_budget \
 	pager::tests::image_budget::going_back_draws_the_return_screen_without_a_load \
+	pager::tests::image_budget::opening_24_large_photos_decodes_only_the_protected_ones \
+	pager::tests::image_budget::a_jump_to_the_end_of_24_large_photos_decodes_the_photos_there_and_none_between \
 	pager::tests::idle::what_an_image_on_a_late_page_left_is_told_when_the_layout_is_whole \
 	pager::tests::reading_parts::m_at_a_place_past_the_frontier_lays_out_the_new_layout_down_to_it_and_back \
 	session::files::tests::the_file_of_a_line_is_that_of_the_nearest_line_above_it_with_a_block \
