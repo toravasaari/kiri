@@ -1788,3 +1788,46 @@ fn a_document_with_snapping_headings_is_within_a_row_a_cut_of_one_page() {
         pages.len()
     );
 }
+
+/// Rust in which a comment and a string go on over several lines, so that
+/// the colours of a line depend on the lines before it.
+fn rust_over_lines(count: usize) -> String {
+    (0..count)
+        .map(|n| format!("{}\n", crate::testing::RUST_OVER_LINES[n % 8]))
+        .collect()
+}
+
+#[test]
+fn highlighting_that_goes_on_from_where_the_lines_before_left_it_is_the_whole_texts() {
+    let caps = kitty(80);
+    let highlight = Syntect {
+        theme: Some("base16-ocean.dark"),
+        caps: &caps,
+    };
+    let code = rust_over_lines(1000);
+    let whole = highlight.lines(Some("rust"), &code);
+    assert_eq!(whole.len(), 1000);
+    // Cut anywhere, a text is the same coloured in stretches, each from the
+    // state the one before it left.
+    for size in [1, 3, 7, 128, 999] {
+        let lines: Vec<&str> = code.split_inclusive('\n').collect();
+        let (mut state, mut chained) = (None, Vec::new());
+        for stretch in lines.chunks(size) {
+            let (coloured, after) =
+                highlight.lines_from(Some("rust"), &stretch.concat(), state.as_ref());
+            assert!(after.is_some(), "a highlighted text has a state");
+            (state, chained) = (after, [chained, coloured].concat());
+        }
+        assert_eq!(chained, whole, "stretches of {size} lines");
+    }
+    // The state is not the same at every line, or the check says nothing.
+    let (_, first) = highlight.lines_from(Some("rust"), "/* one\n", None);
+    let (_, second) = highlight.lines_from(Some("rust"), "two\n", None);
+    assert_ne!(first, second);
+    // Without a theme the code has no colours and no state to keep.
+    let plain = Syntect {
+        theme: None,
+        caps: &caps,
+    };
+    assert_eq!(plain.lines_from(Some("rust"), &code, None).1, None);
+}

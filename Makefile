@@ -102,6 +102,14 @@ NEXTEST = python3 scripts/slow-tests.py
 # container) in two runs in a row goes on this list by itself, first in it,
 # through $(NEXTEST); commit the change.
 SLOW_TESTS = \
+	pager::tests::long_blocks::the_percent_of_a_long_block_laid_to_a_place_is_the_place_in_the_document \
+	pager::tests::long_blocks::a_search_in_a_long_code_block_goes_to_each_match_and_shows_it \
+	pager::tests::long_blocks::a_long_block_is_one_band_that_scrolls_sideways_across_its_stretches \
+	pager::tests::long_blocks::the_view_in_a_long_block_stays_at_its_line_when_the_zoom_changes \
+	typeset::reading::pen::tests::a_long_code_block_has_its_rows_its_band_and_the_places_of_its_lines \
+	typeset::reading::pen::tests::a_long_code_block_has_the_colours_of_one_highlighter_fed_all_of_its_lines \
+	typeset::reading::pen::tests::a_long_text_has_its_rows_its_band_and_the_places_of_its_lines \
+	typeset::reading::pen::tests::the_gap_where_two_stretches_of_code_meet_is_less_than_a_row \
 	frontend::tests::first_layout::a_list_of_image_files_keeps_its_whole_first_layout \
 	frontend::tests::first_layout::an_image_far_down_a_document_is_shown_when_the_view_comes_to_it \
 	guard_global_state::no_code_keeps_global_mutable_state \

@@ -129,6 +129,14 @@ A line longer than the area wraps at the area's edge:
 This line is long enough to be wider than the area in a window of usual width, so that it wraps at the right edge of the area and goes on below, to findme.
 ```
 
+A file of more than about 3,000 lines, such as
+`src/typeset/parse/html/tests/rows.rs`, is shown a stretch at a time, and
+looks as a short one does. Open it and press `G`: the first screen comes at
+once, the colours are the same on both sides of the places where the
+stretches meet (about every three thousand lines), a line is not doubled or
+dropped there, and with `--wide scroll` the file is one band with one scroll
+bar, under its last line. Searching for a word near the end goes to it.
+
 ## Tables
 
 A table has a bold header, thin borders and every second body row shaded.

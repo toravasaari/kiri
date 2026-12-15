@@ -31,6 +31,7 @@ mod images;
 mod layers;
 mod links;
 mod loading;
+mod long_blocks;
 mod measure;
 mod opening;
 mod placed;

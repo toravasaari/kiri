@@ -37,6 +37,7 @@ use crate::typeset::layout::table::Wants;
 use crate::typeset::layout::{Cells, CellsSaved, Derived, texts_hidden, with_cells};
 use crate::typeset::model::{Block, Document, File, Inline, Table};
 use crate::typeset::near::{measured, pending, show, work};
+use crate::typeset::position::{Pos, Within};
 use crate::typeset::progress::{Progress, advance};
 use crate::typeset::reading::engine::Reading;
 use crate::typeset::stretch::{self, Stretch};
@@ -309,6 +310,10 @@ pub(crate) struct Saved {
     /// page laid one step after another is laid in one call as one laid in
     /// a single step is. None, as 0, is the first window.
     pub window: usize,
+    /// What the next page of reading mode goes on with when the page before
+    /// ended inside a code block cut in stretches: where its highlighting is,
+    /// and how wide the block is.
+    pub open: Option<crate::typeset::reading::page::Open>,
 }
 
 /// An engine's pen: what lays the pieces out in cells or in pixels, and
@@ -501,6 +506,39 @@ pub(super) fn stretch_done() {
 pub enum Content<'a> {
     Document(&'a Document),
     Files(&'a [File]),
+}
+
+impl Content<'_> {
+    /// How far into the source `pos` is, in percent of its bytes, the files
+    /// of several one after another; `None` when the places of the blocks
+    /// are not known. A file without places, such as an image, counts as no
+    /// bytes, and a place in it is at its start; when no file has places,
+    /// there is no share. Where the layout is only laid to a place, this is
+    /// how far down the document that place is: the lines laid say only how
+    /// far down what is laid.
+    pub fn share_at(&self, pos: &Pos) -> Option<u8> {
+        let documents: Vec<&Document> = match self {
+            Content::Document(document) => vec![document],
+            Content::Files(files) => files.iter().map(|file| &file.document).collect(),
+        };
+        let sizes = (documents.iter())
+            .map(|document| document.places.source_size().unwrap_or(0))
+            .collect::<Vec<_>>();
+        // The end of a block is as far in as its place goes.
+        let offset = match pos.within {
+            Within::Text { offset, .. } => offset,
+            Within::End => usize::MAX,
+            Within::Block => 0,
+        };
+        let inside = documents
+            .get(pos.file)?
+            .places
+            .byte_at(&pos.path, offset)
+            .unwrap_or(0);
+        let down = sizes[..pos.file].iter().sum::<usize>() + inside;
+        let percent = (down * 100).checked_div(sizes.iter().sum())?;
+        Some(u8::try_from(percent.min(100)).unwrap_or(100))
+    }
 }
 
 /// `content` laid out with `inputs`.

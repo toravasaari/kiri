@@ -286,3 +286,41 @@ fn an_animation_on_a_page_let_go_and_laid_again_is_still_known_and_starts() {
     let out = written(&document, inputs, &keys);
     assert_eq!(out.matches("\x1b_Ga=f,").count(), 2, "frames sent: {out:?}");
 }
+
+/// The note `laying_out` gives for `content` laid out to about `lines` lines,
+/// and the top-level block the layout is at.
+fn laying_note_at(content: Content, lines: usize) -> (String, usize) {
+    let inputs = Inputs::new(Capabilities::kitty(80));
+    let mut laid = Laid::begin(content, 0, &inputs);
+    laid.extend(content, &inputs, lines);
+    assert!(!laid.is_whole(), "the layout is not whole");
+    let frontier = laid.progress().and_then(|progress| progress.frontier());
+    let block = frontier.and_then(|pos| pos.path.first().copied());
+    (extend::laying_out(&laid, content), block.unwrap())
+}
+
+#[test]
+fn the_laying_out_note_is_the_share_of_the_source_and_without_places_that_of_the_blocks() {
+    // A long paragraph first: by blocks the layout is at one block of 100,
+    // by bytes it is some way in.
+    let source = format!(
+        "{}\n\n{}",
+        "word ".repeat(2000),
+        "a paragraph\n\n".repeat(99)
+    );
+    let parsed = crate::typeset::parse::parse(&source);
+    let (note, block) = laying_note_at(Content::Document(&parsed), 200);
+    let place = parsed.places.byte_at(&[block], 0).unwrap();
+    let share = place * 100 / parsed.places.source_size().unwrap();
+    assert_eq!(note, format!("[laying out: {share}%]"));
+    assert!(
+        share > block,
+        "the share by bytes is not that by blocks: {note}"
+    );
+    // The same blocks that do not know where they were written: the share
+    // of the blocks before the frontier, as before.
+    let bare = Document::new(parsed.blocks.clone());
+    let (note, block) = laying_note_at(Content::Document(&bare), 200);
+    let share = block * 100 / bare.blocks.len();
+    assert_eq!(note, format!("[laying out: {share}%]"));
+}

@@ -217,6 +217,9 @@ pub struct Parts {
     pub(super) link_rows: places::LinkRows,
     /// The glyphs of every page drawn, which the parts draw through.
     pub(super) glyphs: Rc<RefCell<GlyphCache>>,
+    /// The rows of each text [`Parts::seen`] says, found the first time they
+    /// are asked for ([`Parts::seen_rows`]).
+    pub(super) seen_rows: std::cell::OnceCell<Vec<Option<places::Rows>>>,
 }
 
 /// A link over some cells of a row of a page: the columns of the page's
@@ -486,6 +489,9 @@ pub struct Cut {
     /// The bottom margin of the last of them, which the next page starts
     /// with.
     pub margin: Option<f32>,
+    /// What the next page goes on with when the last of the blocks is a
+    /// code block that is cut in stretches and has more.
+    pub open: Option<page::Open>,
 }
 
 /// The lines that show `blocks`, which reading mode lays out, marked with
@@ -518,15 +524,17 @@ pub fn lines(blocks: &[impl Laid], ids: &[Ids], reading: &Reading, setting: &Set
         keys: RefCell::new(Vec::new()),
         reading,
     };
-    let mut page = page::lay_out(
+    let mut page = page::lay_out_from(
         blocks,
         look,
         &reading.fonts,
         (&highlight, &gallery),
         Frame::of(setting, reading.wide, reading.snap),
+        setting.open.clone(),
     );
     // The page shows the blocks it took, and nothing it did not.
     let (taken, margin) = (page.blocks.len(), page.margin);
+    let open = page.open.take();
     let (blocks, ids) = (&blocks[..taken], &ids[..taken.min(ids.len())]);
     super::animated::show_first_frames(&mut page, images);
     let rows = ((page.height / cell_height).ceil() as u16).max(1);
@@ -554,6 +562,13 @@ pub fn lines(blocks: &[impl Laid], ids: &[Ids], reading: &Reading, setting: &Set
         .hash(&mut hasher);
     page.pictures.hash(&mut hasher);
     setting.margin.map(f32::to_bits).hash(&mut hasher);
+    // A stretch of a code block is its text, what is before it, which its
+    // colours come from, and how wide the block is, which its box has from.
+    // A page may hold the end of one block and the start of another, and
+    // then covers both.
+    for open in [setting.open.as_ref(), open.as_ref()].into_iter().flatten() {
+        (open.before, open.natural.to_bits()).hash(&mut hasher);
+    }
     let loading = page.loading.clone();
     let writer = one.background.filter(|_| caps.color);
     let part_columns = page.part_columns((cell, columns, rows), writer, &caps.palette);
@@ -569,6 +584,7 @@ pub fn lines(blocks: &[impl Laid], ids: &[Ids], reading: &Reading, setting: &Set
         ids: ids.to_vec(),
         link_rows,
         glyphs: Rc::clone(&reading.glyphs),
+        seen_rows: std::cell::OnceCell::new(),
     });
     super::animated::note_stills(&parts, images);
     let lead = Span::new(&" ".repeat(usize::from(left)), Style::default());
@@ -657,6 +673,7 @@ pub fn lines(blocks: &[impl Laid], ids: &[Ids], reading: &Reading, setting: &Set
         lines,
         taken,
         margin,
+        open,
     }
 }
 
@@ -758,13 +775,25 @@ struct Syntect<'a> {
 
 impl Highlight for Syntect<'_> {
     fn lines(&self, language: Option<&str>, code: &str) -> Vec<Vec<Run>> {
+        self.lines_from(language, code, None).0
+    }
+
+    fn lines_from(
+        &self,
+        language: Option<&str>,
+        code: &str,
+        from: Option<&highlight::Saved>,
+    ) -> (Vec<Vec<Run>>, Option<highlight::Saved>) {
         let code: String = code.lines().map(|line| expand_tabs(line) + "\n").collect();
-        let highlighted =
-            (self.theme).and_then(|theme| highlight::highlight(&code, language, theme));
-        let Some(highlighted) = highlighted else {
-            return Plain.lines(language, &code);
+        let highlighter =
+            (self.theme).and_then(|theme| highlight::Highlighter::new(language, theme));
+        let Some(mut highlighter) = highlighter else {
+            return (Plain.lines(language, &code), None);
         };
-        (highlighted.lines.into_iter())
+        if let Some(saved) = from {
+            highlighter.restore(saved);
+        }
+        let lines = (highlighter.feed(&code).into_iter())
             .map(|spans| {
                 (spans.into_iter())
                     .map(|span| Run {
@@ -775,7 +804,8 @@ impl Highlight for Syntect<'_> {
                     })
                     .collect()
             })
-            .collect()
+            .collect();
+        (lines, Some(highlighter.save()))
     }
 }
 

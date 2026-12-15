@@ -2078,10 +2078,12 @@ fn piece_tops(markdown: &str, snap: bool, row: f32) -> Vec<f32> {
             Block::Centered(inside) => pieces.extend(inside.iter().map(|block| Piece {
                 block,
                 centred: block.is_centred_in_wrapper(),
+                stretch: None,
             })),
             block => pieces.push(Piece {
                 block,
                 centred: false,
+                stretch: None,
             }),
         }
     }

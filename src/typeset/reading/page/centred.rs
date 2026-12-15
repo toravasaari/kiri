@@ -9,10 +9,10 @@
 //! page, a quote and a `<details>` as well, is here: it takes whether to
 //! centre, and `Block::is_centred_in_wrapper` tells which blocks are.
 
-use std::hash::Hash;
+use std::hash::{Hash, Hasher};
 
 use crate::typeset::model::Block;
-use crate::typeset::reading::page::{Flow, Look, block_margins};
+use crate::typeset::reading::page::{Flow, Look, Slice, block_margins};
 use crate::typeset::reading::text::Align;
 
 /// A block that a page lays out, and whether a centred wrapper centres it:
@@ -21,6 +21,11 @@ use crate::typeset::reading::text::Align;
 pub trait Laid: Hash {
     fn block(&self) -> &Block;
     fn centred(&self) -> bool;
+    /// The part of its code that it shows, when it is a stretch of a code
+    /// block that is cut: the block is then the whole block.
+    fn stretch(&self) -> Option<Slice> {
+        None
+    }
 }
 
 impl Laid for &Block {
@@ -33,11 +38,29 @@ impl Laid for &Block {
     }
 }
 
-/// A block of a page, centred or not, as reading mode's pen holds it.
-#[derive(Debug, Clone, Copy, Hash)]
+/// A block of a page, centred or not, as reading mode's pen holds it, or a
+/// stretch of a code block that is cut.
+#[derive(Debug, Clone, Copy)]
 pub struct Piece<'a> {
     pub block: &'a Block,
     pub centred: bool,
+    pub stretch: Option<Slice>,
+}
+
+impl Hash for Piece<'_> {
+    /// A block by what it is, as it always was; a stretch by its code and
+    /// where it is, not by the whole block, which a long one would hash
+    /// again for each of its stretches.
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        let (Some(slice), Block::CodeBlock { language, code, .. }) = (self.stretch, self.block)
+        else {
+            self.block.hash(state);
+            return self.centred.hash(state);
+        };
+        language.hash(state);
+        code[slice.start..slice.end].hash(state);
+        (slice.start, slice.first, slice.last, self.centred).hash(state);
+    }
 }
 
 impl Laid for Piece<'_> {
@@ -47,6 +70,10 @@ impl Laid for Piece<'_> {
 
     fn centred(&self) -> bool {
         self.centred
+    }
+
+    fn stretch(&self) -> Option<Slice> {
+        self.stretch
     }
 }
 
@@ -94,7 +121,10 @@ impl Flow<'_> {
     pub(super) fn laid(&mut self, laid: &impl Laid, width: f32) {
         let block = laid.block();
         if !laid.centred() {
-            return self.block(block, 0.0, width, 0);
+            self.slice = laid.stretch();
+            self.block(block, 0.0, width, 0);
+            self.slice = None;
+            return;
         }
         let top = self.y;
         self.text_is(None);

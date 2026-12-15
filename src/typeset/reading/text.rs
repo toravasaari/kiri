@@ -18,6 +18,19 @@ use crate::typeset::reading::fonts::Fonts;
 use crate::typeset::reading::pixels::Pixels;
 use crate::typeset::style::{Origin, Origins};
 
+#[cfg(test)]
+thread_local! {
+    /// How many times the boxes of a range of a text were found on this
+    /// thread, which the tests of the cost of a page's rows count.
+    static BOXES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// How many times the boxes of a range of a text were found on this thread.
+#[cfg(test)]
+pub(crate) fn boxes_run() -> usize {
+    BOXES.with(std::cell::Cell::get)
+}
+
 /// The colour of a piece of text, as RGB.
 pub type Brush = [u8; 3];
 
@@ -710,6 +723,8 @@ impl Paragraph {
 
     /// The parts of lines that the text in `range` covers.
     pub fn boxes(&self, range: Range<usize>) -> Vec<RangeBox> {
+        #[cfg(test)]
+        BOXES.with(|run| run.set(run.get() + 1));
         let mut boxes = Vec::new();
         for (number, piece) in self.pieces.iter().enumerate() {
             let layout = &piece.layout;

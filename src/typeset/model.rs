@@ -135,6 +135,33 @@ impl SourceMap {
         self.get(path).map(|place| place.line)
     }
 
+    /// How many bytes of the source the blocks reach: the largest end of
+    /// any block's place, as the last block in path order, the footnotes
+    /// list, may end early. `None` when no block has a place.
+    pub fn source_size(&self) -> Option<usize> {
+        self.0.values().map(|place| place.bytes.end).max()
+    }
+
+    /// The byte of the source that the block at `path` starts at, or that
+    /// the nearest block above it does when it has no place of its own;
+    /// `offset` bytes further in, but not past where the place ends. The
+    /// start of the source for a path with none, such as a file's header.
+    pub fn byte_at(&self, path: &[usize], offset: usize) -> Option<usize> {
+        let place = (1..=path.len())
+            .rev()
+            .find_map(|steps| self.0.get(&path[..steps]));
+        match place {
+            Some(place) => Some(
+                place
+                    .bytes
+                    .start
+                    .saturating_add(offset)
+                    .min(place.bytes.end),
+            ),
+            None => (!self.0.is_empty()).then_some(0),
+        }
+    }
+
     /// The paths that have a place, in order.
     #[cfg(test)]
     pub(crate) fn paths(&self) -> impl Iterator<Item = &Vec<usize>> {

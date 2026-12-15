@@ -1,7 +1,9 @@
 //! `M`, which turns reading mode on and off.
 
 use super::*;
+use crate::session::step::harness::Harness;
 use crate::typeset::caps::Depth;
+use crate::typeset::position::Pos;
 use crate::typeset::reading::engine::Reading;
 
 /// The terminal the test is on: kitty's, or sixel's under [`on_both`].
@@ -40,6 +42,81 @@ fn ran(document: &Document, caps: Capabilities, keys: &[&[u8]]) -> Fake {
 /// Whether `seen` shows a page of reading mode.
 pub(super) fn shows_page(seen: &Seen) -> bool {
     seen.text().contains("⟦page")
+}
+
+/// The window of the tests of reading mode's pages: wide enough for its
+/// text, 24 rows.
+pub(super) const WINDOW: (u16, u16) = (80, 24);
+
+/// The harness on `source` in reading mode, the first frame drawn.
+pub(super) fn reading_harness(source: &str) -> Harness {
+    let mut harness = Harness::new(source, WINDOW)
+        .caps(Capabilities::kitty_with_cells(WINDOW.0))
+        .reading(reading());
+    harness.seen();
+    harness
+}
+
+/// The percent that the status line of `screen` shows: the number before
+/// the last `%` on its last row that has one.
+pub(super) fn percent_of(screen: &str) -> usize {
+    let row = (screen.lines().rfind(|row| row.contains('%'))).expect("a status line");
+    let before = &row[..row.rfind('%').unwrap()];
+    let digits = before.trim_end_matches(|c: char| c.is_ascii_digit());
+    before[digits.len()..]
+        .parse()
+        .unwrap_or_else(|_| panic!("a number before the %: {row}"))
+}
+
+/// The percents the status line shows after `M` turns reading mode on at the
+/// match of `word`, which `harness`, with reading mode for `M`, found first
+/// in text: the frame of the layout that was laid out to the place, and one
+/// drawn after each piece of the work the layout does in the background
+/// until it is whole. In text the match is about a tenth of the way down.
+pub(super) fn percents_after_m(harness: &mut Harness, word: &str) -> Vec<usize> {
+    harness.seen();
+    harness
+        .keys(b"/")
+        .keys(word.as_bytes())
+        .keys(b"\r")
+        .waited_out();
+    let text = percent_of(&harness.seen().last().unwrap().text());
+    assert!((7..=13).contains(&text), "in text: {text}");
+    let before = harness.seen().len();
+    harness.keys(b"M").waited_out();
+    assert!(
+        !harness.laid().is_whole(),
+        "reading mode lays out to the place"
+    );
+    let mut shown: Vec<usize> = (harness.seen()[before..].iter())
+        .map(|seen| percent_of(&seen.text()))
+        .collect();
+    // A key draws the frame between two pieces of the work, to look at the
+    // status line then.
+    while !harness.laid().is_whole() {
+        harness.idle().keys(b"j");
+        shown.push(percent_of(&harness.seen().last().unwrap().text()));
+        harness.keys(b"k");
+    }
+    shown
+}
+
+/// The line of the layout `harness` has where `pos` is shown.
+pub(super) fn line_of(harness: &mut Harness, pos: &Pos) -> usize {
+    harness
+        .laid()
+        .map()
+        .line_of(pos)
+        .expect("a line shows the place")
+}
+
+/// How far the band that shows the line of `pos` is scrolled on the lines of
+/// the layout, and whether it is selected.
+pub(super) fn band_at(harness: &mut Harness, pos: &Pos) -> (u32, bool) {
+    let line = line_of(harness, pos);
+    let laid = harness.laid();
+    let band = (laid.map().bands().iter()).find(|band| band.lines.contains(&line));
+    band.expect("a band shows the line").scrolled(laid.lines())
 }
 
 /// How many bands of rows `seen` shows: the first rows of them.

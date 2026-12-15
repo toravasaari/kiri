@@ -10,6 +10,7 @@ use crate::typeset::position::Pos;
 use crate::typeset::reading::Fonts;
 use crate::typeset::reading::engine::Reading;
 use crate::typeset::reading::page::Wide;
+use crate::typeset::reading::text::boxes_run;
 
 /// Reading mode's inputs in a window 60 cells wide, wide blocks in bands,
 /// with `p.png` drawn 20 × 20 pixels.
@@ -144,7 +145,7 @@ fn the_record_says_the_rows_of_each_line_of_a_text_as_its_page_does() {
         };
         // Each line, its first character and its last, and the bytes from
         // the first line's start to each line's end.
-        for (bytes, _) in lines {
+        for (bytes, _) in lines.iter() {
             let (start, end) = (bytes.start as usize, bytes.end as usize);
             let first = lines[0].0.start as usize;
             for asked_for in [start..end, start..start + 1, end - 1..end, first..end] {
@@ -160,6 +161,29 @@ fn the_record_says_the_rows_of_each_line_of_a_text_as_its_page_does() {
         }
     }
     assert!(asked > 20, "{asked}");
+}
+
+#[test]
+fn the_record_of_a_page_finds_no_rows_the_map_of_it_has_found() {
+    let stream = laid();
+    let before = boxes_run();
+    let map = Map::new(&stream.lines, &stream.blocks);
+    let map_found = boxes_run() - before;
+    assert!(
+        map_found > 5,
+        "the map asks for the rows of texts: {map_found}"
+    );
+    let record = PageRecord::of(&stream.lines).expect("one page");
+    assert_eq!(
+        boxes_run() - before,
+        map_found,
+        "the record asked again for the rows the map had"
+    );
+    assert_eq!(
+        texts_said(&record, &stream.blocks),
+        texts_of(&map),
+        "and says what the map does"
+    );
 }
 
 #[test]

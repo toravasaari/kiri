@@ -9,9 +9,11 @@
 //!
 //! `LineIndex` keeps where the lines of a text start, found by a scan that
 //! carries on where it stopped. `Stretches` hands a code block's lines over in
-//! ranges of `LINES` (128) whole lines, and goes on from the place of any
-//! stretch. A stretch keeps its block's one entry in the table of blocks, and
-//! the cell layout's pen lays it out with the highlighter's state from the
+//! ranges of whole lines, and goes on from the place of any stretch. The size
+//! is `LINES` (128) for the cell layout; reading mode's is that of a page,
+//! about 3,000 lines (`stretch_lines` in `reading/pen.rs`, set by
+//! `Progress::begin`). A stretch keeps its block's one entry in the table of
+//! blocks, and its pen lays it out with the highlighter's state from the
 //! stretch before.
 //!
 //! A table of more rows than a stretch is cut too, in the pager's cell layout
@@ -25,8 +27,9 @@ use std::ops::Range;
 use crate::typeset::layout::table::Wants;
 use crate::typeset::model::{Block, Table};
 
-/// The number of source lines in a stretch. A block of this many lines or
-/// fewer is not cut.
+/// The number of source lines in a stretch of the cell layout. A block of
+/// this many lines or fewer is not cut. Reading mode's stretches are those of
+/// a page, `stretch_lines` (`reading/pen.rs`) lines.
 pub const LINES: usize = 128;
 
 /// How many cells of a table's rows a stretch of `size` rows holds at most,
@@ -162,8 +165,9 @@ pub(crate) struct Stretch<'d> {
     pub block: &'d Block,
     /// Its lines, with their line breaks.
     pub code: &'d str,
-    /// The bytes of the block before it.
+    /// The bytes of the block before it, and the lines of it.
     pub offset: usize,
+    pub line: usize,
     pub first: bool,
     pub last: bool,
 }
@@ -249,6 +253,7 @@ impl<'d> Iterator for Stretches<'d> {
             block: self.block,
             code: &self.code[start..end],
             offset: start,
+            line: at.line,
             first: at.line == 0,
             last: self.next.is_none(),
         })

@@ -37,6 +37,9 @@ pub struct PageRecord {
     bands: Vec<BandRecord>,
 }
 
+/// A line of a text of a page: the bytes it shows and its rows.
+type TextLine = (Range<u32>, Range<u32>);
+
 /// Some bytes of a text, or a picture, that a page shows.
 #[derive(Debug, PartialEq, Eq)]
 pub(super) struct Text {
@@ -47,7 +50,7 @@ pub(super) struct Text {
     pub(super) rows: Option<Range<usize>>,
     /// For a text, not a picture: its lines, each the bytes of the page's
     /// text it shows and its rows from the top of the page.
-    pub(super) lines: Option<Vec<(Range<u32>, Range<u32>)>>,
+    pub(super) lines: Option<Rc<Vec<TextLine>>>,
 }
 
 /// A band of a page that is let go: a code block or a table that scrolls
@@ -70,6 +73,9 @@ pub struct BandRecord {
     /// was let go.
     pub offset: u32,
     pub selected: bool,
+    /// Whether it goes on from the band before it, as a stretch of a code
+    /// block after its first does.
+    pub continues: bool,
 }
 
 impl PageRecord {
@@ -88,20 +94,26 @@ impl PageRecord {
         }
         let parts = &page.parts;
         let mut with_text = HashSet::new();
-        let texts = (parts.seen().into_iter())
-            .map(|seen| {
+        // The lines of each text are the same for every part of it that is
+        // seen: a long code block has thousands of parts and as many lines.
+        let mut line_rows = std::collections::HashMap::new();
+        let seen = parts.seen();
+        let rows_of = parts.seen_rows(&seen);
+        let texts = (seen.into_iter().zip(rows_of))
+            .map(|(seen, found)| {
                 if !seen.origin.picture {
                     with_text.insert(seen.block);
                 }
                 let (rows, lines) = match seen.item.filter(|_| !seen.origin.picture) {
                     Some(item) => {
-                        let shown = &seen.origin.shown;
-                        let bytes = shown.start as usize..shown.end as usize;
-                        let rows = parts.rows_of(item, bytes).map(|found| found.rows);
-                        let lines = (parts.text_lines(item).into_iter())
-                            .map(|(bytes, rows)| (small(bytes), small(rows)))
-                            .collect();
-                        (rows, Some(lines))
+                        let rows = found.as_ref().map(|found| found.rows.clone());
+                        let lines = line_rows.entry(item).or_insert_with(|| {
+                            let lines = (parts.text_lines(item).into_iter())
+                                .map(|(bytes, rows)| (small(bytes), small(rows)))
+                                .collect::<Vec<_>>();
+                            Rc::new(lines)
+                        });
+                        (rows, Some(Rc::clone(lines)))
                     }
                     None => (seen.rows.clone(), None),
                 };
@@ -127,6 +139,7 @@ impl PageRecord {
                 step: band.parts.step(),
                 offset: band.offset,
                 selected: band.selected,
+                continues: band.parts.band_continues(band.band),
                 rows: band.lines,
             })
             .collect();
@@ -176,7 +189,7 @@ impl PageRecord {
     /// the lines that show them, or of the line they are in when they are
     /// none. `None` when no line shows them, or the text is a picture.
     pub fn text_rows(&self, text: usize, bytes: Range<usize>) -> Option<Range<usize>> {
-        let lines = self.texts.get(text)?.lines.as_ref()?;
+        let lines: &[_] = self.texts.get(text)?.lines.as_ref()?;
         let (start, end) = (bytes.start as u64, bytes.end as u64);
         let first = lines.partition_point(|(shown, _)| u64::from(shown.end) <= start);
         let found = (lines[first..].iter()).take_while(|(shown, _)| match start < end {

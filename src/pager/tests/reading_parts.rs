@@ -2,7 +2,9 @@
 //! document hands the layout of pages only what the view needs, and the rest
 //! is laid out near the view, in idle time and on the way to a place.
 
-use super::reading::reading;
+use super::reading::{
+    WINDOW, band_at, line_of, percent_of, percents_after_m, reading, reading_harness,
+};
 use super::*;
 use crate::session::sidebar::Visibility;
 use crate::session::step::harness::Harness;
@@ -12,9 +14,6 @@ use crate::typeset::parse::parse;
 use crate::typeset::position::Pos;
 use crate::typeset::reading::engine::Reading;
 use crate::typeset::reading::pen::handed;
-
-/// The window of these tests: wide enough for reading mode's text, 24 rows.
-const WINDOW: (u16, u16) = (80, 24);
 
 /// How many blocks laying out the first page of `source` hands to the layout
 /// of pages, as the layout in steps does it.
@@ -68,24 +67,6 @@ fn sections(count: usize, top: &str) -> String {
 /// them in `top` as `blocks` blocks.
 fn heading(n: usize, blocks: usize) -> Pos {
     Pos::block(0, &[blocks + 2 * n])
-}
-
-/// The harness on `source` in reading mode, the first frame drawn.
-fn reading_harness(source: &str) -> Harness {
-    let mut harness = Harness::new(source, WINDOW)
-        .caps(Capabilities::kitty_with_cells(WINDOW.0))
-        .reading(reading());
-    harness.seen();
-    harness
-}
-
-/// The line of the layout `harness` has where `pos` is shown.
-fn line_of(harness: &mut Harness, pos: &Pos) -> usize {
-    harness
-        .laid()
-        .map()
-        .line_of(pos)
-        .expect("a line shows the place")
 }
 
 #[test]
@@ -408,19 +389,6 @@ fn banded_harness() -> Harness {
     harness
 }
 
-/// How far the band that shows the line of `pos` is scrolled on the lines of
-/// the layout, and whether it is selected.
-fn band_at(harness: &mut Harness, pos: &Pos) -> (u32, bool) {
-    let line = line_of(harness, pos);
-    let laid = harness.laid();
-    let band = laid
-        .map()
-        .bands()
-        .iter()
-        .find(|band| band.lines.contains(&line));
-    band.expect("a band shows the line").scrolled(laid.lines())
-}
-
 #[test]
 fn a_jump_to_a_match_in_a_band_on_a_page_past_the_frontier_scrolls_the_band_to_it() {
     let mut harness = banded_harness();
@@ -490,4 +458,60 @@ fn a_jump_past_the_frontier_is_placed_as_it_is_when_the_place_is_laid_out() {
         "a place of its own in the window"
     );
     assert_eq!(far.view().top(), near.view().top(), "placed alike");
+}
+
+#[test]
+fn the_percent_while_a_layout_goes_on_to_a_place_is_the_place_in_the_document() {
+    let source = sections(2 * SECTIONS, "");
+    let mut harness = Harness::new(&source, WINDOW)
+        .caps(Capabilities::kitty_with_cells(WINDOW.0))
+        .reading_on_m(reading());
+    let shown = percents_after_m(&mut harness, "m300z");
+    assert!(shown.len() > 2, "frames were drawn on the way: {shown:?}");
+    assert!(
+        shown.iter().all(|percent| (7..=13).contains(percent)),
+        "every percent shown is about a tenth: {shown:?}"
+    );
+}
+
+#[test]
+fn the_percent_to_a_place_is_the_same_when_a_note_is_defined_at_the_top() {
+    // The footnotes list ends at the note, which is defined first: it must
+    // not make the source look short, and every place 99 %.
+    let source = sections(2 * SECTIONS, "x[^1]\n\n[^1]: note\n\n");
+    let mut harness = Harness::new(&source, WINDOW)
+        .caps(Capabilities::kitty_with_cells(WINDOW.0))
+        .reading_on_m(reading());
+    let shown = percents_after_m(&mut harness, "m300z");
+    assert!(
+        shown.iter().all(|percent| (7..=13).contains(percent)),
+        "every percent shown is about a tenth: {shown:?}"
+    );
+}
+
+#[test]
+fn the_status_line_shows_the_rows_percent_when_the_work_makes_the_layout_whole() {
+    // The match is at a tenth of the bytes, but the short lines after it
+    // are many rows, so the share of the bytes and of the rows differ.
+    let source = format!(
+        "{}{}",
+        sections(300, ""),
+        "a\n\n".repeat(20_000) + &sections(1200, "")
+    );
+    let mut harness = Harness::new(&source, WINDOW)
+        .caps(Capabilities::kitty_with_cells(WINDOW.0))
+        .reading_on_m(reading());
+    harness.seen();
+    harness.keys(b"/").keys(b"m100z").keys(b"\r").waited_out();
+    harness.keys(b"M").waited_out();
+    assert!(!harness.laid().is_whole(), "laid to the place");
+    // Nothing but the work: no key is pressed until the layout is whole.
+    while !harness.laid().is_whole() {
+        harness.idle();
+    }
+    let drawn = percent_of(&harness.seen().last().unwrap().text());
+    // A key draws the frame again, with the rows' percent.
+    harness.keys(b"j").keys(b"k");
+    let rows = percent_of(&harness.seen().last().unwrap().text());
+    assert_eq!(drawn, rows, "the last frame drawn on the way");
 }

@@ -111,6 +111,7 @@ pub(crate) fn inner_turn(
     (now, ticked): (&dyn Fn() -> Instant, &mut Instant),
 ) -> Again {
     let before = laid.len();
+    let was_whole = laid.is_whole();
     let changed = extend::went_on(laid, idle, (content, inputs), view, now);
     // The state has the lines that came and those that changed; a turn that
     // did neither has nothing for it.
@@ -134,8 +135,15 @@ pub(crate) fn inner_turn(
         bands_applied(state, laid);
     }
     // A view that waits for the layout is drawn after each piece of it, to
-    // show that the layout goes on.
-    turn_after(!changed.is_empty() || view.need().is_some(), ticked, now())
+    // show that the layout goes on. A layout that became whole is drawn too:
+    // the status line counts by its rows from then on, not by the bytes of
+    // the source.
+    let whole_now = !was_whole && laid.is_whole();
+    turn_after(
+        !changed.is_empty() || view.need().is_some() || whole_now,
+        ticked,
+        now(),
+    )
 }
 
 /// The first half of making a layout of `content` ready: the state takes

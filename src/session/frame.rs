@@ -20,7 +20,7 @@ use crate::session::reveal::Seen;
 use crate::session::sidebar;
 use crate::session::state::State;
 use crate::session::status::path::Named;
-use crate::session::view::View;
+use crate::session::view::{Position, View};
 use crate::session::{status, warnings};
 use crate::typeset::color::{Color, Rgb};
 use crate::typeset::driver::Content;
@@ -117,7 +117,7 @@ impl Status<'_> {
     /// while `counted` is a fade.
     pub(crate) fn spans(
         &self,
-        view: &View,
+        (view, position): (&View, Position),
         state: &State,
         (fade, out, counted): (Option<Fade>, Option<Fade>, Option<Fade>),
         (selected, frame): (Option<&Kind>, Color),
@@ -136,7 +136,7 @@ impl Status<'_> {
             // the line names its keys.
             StatusLine::Document if self.contents > 0 && state.selected_entry().is_some() => {
                 let found = state.found(None, None);
-                let spans = status::contents(view.position(), found, width, &self.styles);
+                let spans = status::contents(position, found, width, &self.styles);
                 (spans, Vec::new())
             }
             StatusLine::Document => {
@@ -151,7 +151,6 @@ impl Status<'_> {
                 let name = self.loading.as_deref().unwrap_or(name);
                 let place = (file.filter(|_| self.files.several()))
                     .map(|file| (file + 1, self.files.count()));
-                let position = view.position();
                 // The path of the views; while images load, that is told in
                 // the name's place.
                 let (name, trail) = match self.path.split_last() {
@@ -538,6 +537,17 @@ impl Layout<'_> {
         (self.status.width, u16::try_from(rows).unwrap_or(u16::MAX))
     }
 
+    /// How far down the document the view is: by the rows laid, as long as
+    /// that is the document, and by the bytes of its source while the layout
+    /// is only laid so far.
+    fn position(&self) -> Position {
+        let at = self.view.bottom();
+        let share = (at..self.lines.len().min(at + self.view.rows()))
+            .find_map(|line| self.map.first_on(line))
+            .and_then(|pos| self.shown.content.share_at(pos));
+        self.view.position_by(share)
+    }
+
     /// What the screen shows in `state` at `now`.
     pub(crate) fn frame(&self, state: &State, now: Instant) -> Frame {
         let visible = self.view.visible();
@@ -545,7 +555,7 @@ impl Layout<'_> {
         let out = state.fade_out(now, self.rgb);
         let link = state.document().link_on_screen(self);
         let (status, path) = self.status.spans(
-            self.view,
+            (self.view, self.position()),
             state,
             (fade, out, state.document().count_fade(now, self.rgb)),
             // A selected picture is told by its name, not as a link.
