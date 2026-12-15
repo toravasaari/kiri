@@ -191,3 +191,26 @@ fn the_view_in_a_long_block_is_where_it_was_after_text_mode_and_back() {
     harness.keys(b"M").waited_out();
     assert!(shows(&mut harness, &code, 7_010), "back in reading mode");
 }
+
+#[test]
+fn the_view_in_a_long_block_is_where_it_was_after_a_file_is_opened_and_left() {
+    // A link just under the block, in the window with a line in the
+    // block's last stretch: Tab selects it, Enter opens its file over the
+    // view, and Backspace goes back.
+    let code = code(7_015);
+    let source = format!("{}\n[go](docs/other.md)\n", document(&code));
+    let mut harness = Harness::new(&source, WINDOW)
+        .caps(Capabilities::kitty_with_cells(WINDOW.0))
+        .reading(reading())
+        .with_file("docs/other.md", "# Other\n\nRow a\n");
+    harness.seen();
+    harness.keys(b"/").keys(b"m7010z").keys(b"\r").waited_out();
+    assert!(shows(&mut harness, &code, 7_010), "found");
+    harness.keys(b"\t").waited_out();
+    harness.keys(b"\r").waited_out();
+    let opened = harness.seen().last().unwrap().text();
+    // In reading mode the text is pictures: the status line names the file.
+    assert!(opened.contains("› other.md"), "the file shows: {opened}");
+    harness.keys(b"\x7f").waited_out();
+    assert!(shows(&mut harness, &code, 7_010), "back in the block");
+}
