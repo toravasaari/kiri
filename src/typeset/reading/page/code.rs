@@ -60,7 +60,61 @@ impl Open {
     }
 }
 
+/// How the lines of a code block are set, whole or in stretches: the look of
+/// its text, its padding, the room it has and the width of its lines.
+struct CodeSet {
+    style: text::Look,
+    padding: f32,
+    room: f32,
+    scroll: bool,
+    line_width: f32,
+}
+
+impl CodeSet {
+    /// Whether a block whose longest line is `natural` pixels wide is a band
+    /// that scrolls sideways, and how wide its box is, which a band has all
+    /// of the line's width and another block as much as its lines ask for.
+    fn frame(&self, natural: f32, width: f32) -> (bool, f32) {
+        // A line that reaches the area's edge to within rounding fits.
+        let box_width = natural + 2.0 * self.padding;
+        let banded = self.scroll && box_width > self.room + FITS;
+        match banded {
+            true => (true, box_width),
+            false => (false, box_width.clamp(width, self.room)),
+        }
+    }
+}
+
 impl Flow<'_> {
+    /// How a code block at `x`, at least `width` pixels wide, is set.
+    fn code_set(&self, x: f32, width: f32) -> CodeSet {
+        let look = self.look;
+        let size = look.size;
+        let padding = look.spacing.code_padding * size;
+        let room = (self.area - x).max(width);
+        let scroll = self.wide == Wide::Scroll;
+        CodeSet {
+            style: text::Look {
+                size: size * text::CODE_SIZE,
+                line_height: look.spacing.code_line_height,
+                color: look.code_text,
+                mono: true,
+                wrap: text::Wrap::Anywhere,
+                ..text::Look::PLAIN
+            },
+            padding,
+            room,
+            scroll,
+            // Scrolling, the lines stay whole; wrapping, they break at the
+            // area's edge.
+            line_width: if scroll {
+                UNBOUNDED
+            } else {
+                room - 2.0 * padding
+            },
+        }
+    }
+
     /// Lays a code block out, as the picture of a diagram or formula it is
     /// drawn as, centred as the diagram's language says, or as code with
     /// why it could not be drawn below it.
@@ -110,33 +164,12 @@ impl Flow<'_> {
     pub(super) fn code(&mut self, language: Option<&str>, code: &str, x: f32, width: f32) {
         let look = *self.look;
         let size = look.size;
-        let padding = look.spacing.code_padding * size;
-        let style = text::Look {
-            size: size * text::CODE_SIZE,
-            line_height: look.spacing.code_line_height,
-            color: look.code_text,
-            mono: true,
-            wrap: text::Wrap::Anywhere,
-            ..text::Look::PLAIN
-        };
+        let set = self.code_set(x, width);
+        let padding = set.padding;
         let runs = self.code_runs(language, code, 0, None).0;
-        let room = (self.area - x).max(width);
-        // Scrolling, the lines stay whole; wrapping, they break at the
-        // area's edge.
-        let scroll = self.wide == Wide::Scroll;
-        let line_width = if scroll {
-            UNBOUNDED
-        } else {
-            room - 2.0 * padding
-        };
-        let paragraph = text::lay_out(self.fonts, &runs, &style, line_width);
+        let paragraph = text::lay_out(self.fonts, &runs, &set.style, set.line_width);
         let (_, natural) = paragraph.content_widths();
-        // A line that reaches the area's edge to within rounding fits.
-        let banded = scroll && natural + 2.0 * padding > room + FITS;
-        let block_width = match banded {
-            true => natural + 2.0 * padding,
-            false => (natural + 2.0 * padding).clamp(width, room),
-        };
+        let (banded, block_width) = set.frame(natural, width);
         let draw = move |flow: &mut Self| {
             let height = paragraph.height() + 2.0 * padding;
             let top = flow.y;
@@ -189,15 +222,7 @@ impl Flow<'_> {
     ) {
         let look = *self.look;
         let size = look.size;
-        let padding = look.spacing.code_padding * size;
-        let style = text::Look {
-            size: size * text::CODE_SIZE,
-            line_height: look.spacing.code_line_height,
-            color: look.code_text,
-            mono: true,
-            wrap: text::Wrap::Anywhere,
-            ..text::Look::PLAIN
-        };
+        let set = self.code_set(x, width);
         let Slice {
             start,
             end,
@@ -210,21 +235,11 @@ impl Flow<'_> {
         let (runs, after) = self.code_runs(language, stretch, start, from);
         let natural = match &open {
             Some(open) => open.natural,
-            None => self.natural_width(code, &style),
+            None => self.natural_width(code, &set.style),
         };
-        let room = (self.area - x).max(width);
-        let scroll = self.wide == Wide::Scroll;
-        let line_width = if scroll {
-            UNBOUNDED
-        } else {
-            room - 2.0 * padding
-        };
-        let paragraph = text::lay_out(self.fonts, &runs, &style, line_width);
-        let banded = scroll && natural + 2.0 * padding > room + FITS;
-        let block_width = match banded {
-            true => natural + 2.0 * padding,
-            false => (natural + 2.0 * padding).clamp(width, room),
-        };
+        let paragraph = text::lay_out(self.fonts, &runs, &set.style, set.line_width);
+        let (banded, block_width) = set.frame(natural, width);
+        let padding = set.padding;
         self.open = (!last).then(|| Open::after(open.as_ref(), stretch, after, natural));
         let (above, below) = (
             if first { padding } else { 0.0 },
