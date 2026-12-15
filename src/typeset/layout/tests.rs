@@ -1217,13 +1217,18 @@ fn an_evicted_picture_is_laid_out_in_the_rows_it_had_when_it_was_held() {
         "<img src=\"a.png\" width=\"200\" height=\"40\">\n",
     ];
     for source in sources {
-        // The window is resized between two of the layouts.
-        for columns in [60, 30] {
-            let (mut inputs, key) = with_picture(columns, 400, 300);
-            let before = extent_of(source, &inputs);
-            assert!(before.iter().any(|(_, image)| image.is_some()), "{source}");
+        // The picture is laid out held at `from` columns, then evicted and
+        // laid out at `to` (the window was resized in between); the rows
+        // are those of the picture held at `to`.
+        for (from, to) in [(60, 60), (60, 30), (30, 60)] {
+            let (held, _) = with_picture(to, 400, 300);
+            let want = extent_of(source, &held);
+            assert!(want.iter().any(|(_, image)| image.is_some()), "{source}");
+            let (mut inputs, key) = with_picture(from, 400, 300);
+            extent_of(source, &inputs);
             assert!(inputs.images.evict(&key).is_some());
-            assert_eq!(extent_of(source, &inputs), before, "{source} at {columns}");
+            inputs.caps = held.caps.clone();
+            assert_eq!(extent_of(source, &inputs), want, "{source}: {from} to {to}");
         }
     }
 }

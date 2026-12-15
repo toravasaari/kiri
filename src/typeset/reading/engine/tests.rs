@@ -1852,18 +1852,26 @@ fn an_evicted_picture_takes_the_rows_it_took_when_it_was_held() {
         "Above\n\n<img src=\"a.png\" height=\"60\">\n\nBelow\n",
     ];
     for source in sources {
-        // The window is resized between two of the layouts.
-        for columns in [80, 40] {
-            let mut inputs = inputs(kitty(columns));
-            let key = inputs.drawn("a.png");
-            inputs
-                .images
-                .insert(key.clone(), Ok(raster(400, 300, [255, 0, 0])));
-            let before = page_rows(source, &inputs);
-            let held = first_part(&driver::layout(&parse(source), &inputs));
+        // The picture is laid out held at `from` columns, then evicted and
+        // laid out at `to` (the window was resized in between); the rows
+        // are those of the picture held at `to`.
+        for (from, to) in [(80, 80), (80, 40), (40, 80)] {
+            let with_red = |columns| {
+                let mut inputs = inputs(kitty(columns));
+                let key = inputs.drawn("a.png");
+                let red = raster(400, 300, [255, 0, 0]);
+                inputs.images.insert(key.clone(), Ok(red));
+                (inputs, key)
+            };
+            let (held_inputs, _) = with_red(to);
+            let want = page_rows(source, &held_inputs);
+            let held = first_part(&driver::layout(&parse(source), &held_inputs));
+            let (mut inputs, key) = with_red(from);
+            page_rows(source, &inputs);
             assert!(inputs.images.evict(&key).is_some());
+            inputs.caps = kitty(to);
             let lines = driver::layout(&parse(source), &inputs);
-            assert_eq!(page_rows(source, &inputs), before, "{source} at {columns}");
+            assert_eq!(page_rows(source, &inputs), want, "{source}: {from} to {to}");
             // Nothing of the picture is drawn: a box takes its place, with
             // the band that says it comes.
             let evicted = first_part(&lines);
