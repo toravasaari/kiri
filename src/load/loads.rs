@@ -59,6 +59,10 @@ pub struct Loads {
     /// How many loads of each kind have come since none of that kind was
     /// loading, and of how many ([`Kind`]).
     tallies: [Tally; 2],
+    /// How many loads of any kind have come since none was loading, and of
+    /// how many: what [`Loads::progress`] says, which never goes back while
+    /// a load runs.
+    overall: Tally,
     /// What [`Loads::wait_by`] took from the channel, for [`Loads::poll`].
     pending: Vec<Done>,
     /// The builds of the frames of animated pictures.
@@ -182,6 +186,7 @@ impl Loads {
             next: 0,
             runner,
             tallies: [Tally::default(); 2],
+            overall: Tally::default(),
             pending: Vec::new(),
             builds: Builds::default(),
         }
@@ -251,11 +256,10 @@ impl Loads {
     }
 
     /// How many loads have come, of how many, the measures with the rest,
-    /// each kind counted since none of it was loading; `None` once nothing
-    /// is. The wait before the pager ends with it.
+    /// counted since nothing was loading; `None` once nothing is. The wait before the pager ends with it.
     pub fn progress(&self) -> Option<(usize, usize)> {
-        let [a, b] = self.tallies;
-        (!self.running.is_empty()).then_some((a.done + b.done, a.total + b.total))
+        let Tally { done, total } = self.overall;
+        (!self.running.is_empty()).then_some((done, total))
     }
 
     /// How many images that render have come since none was rendering, and
@@ -270,15 +274,21 @@ impl Loads {
     /// Counts the start of a load of `kind`.
     fn started(&mut self, kind: Kind) {
         self.tallies[kind.at()].total += 1;
+        self.overall.total += 1;
     }
 
     /// Counts a load of `kind` stopped before it came.
     fn dropped(&mut self, kind: Kind) {
         self.tallies[kind.at()].total -= 1;
+        self.overall.total -= 1;
     }
 
-    /// Counts each kind from nothing again when none of it is loading.
+    /// Counts each kind from nothing again when none of it is loading, and
+    /// all of them when nothing is.
     fn settle(&mut self) {
+        if self.running.is_empty() {
+            self.overall = Tally::default();
+        }
         for kind in [Kind::Measure, Kind::Render] {
             if !self.running.values().any(|run| run.kind == kind) {
                 self.tallies[kind.at()] = Tally::default();
@@ -401,6 +411,7 @@ impl Loads {
                     .remove(&done.key)
                     .expect("the load is under way");
                 self.tallies[run.kind.at()].done += 1;
+                self.overall.done += 1;
                 let Done {
                     key, image, look, ..
                 } = done;

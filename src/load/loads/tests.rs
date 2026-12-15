@@ -1028,13 +1028,33 @@ fn the_measures_count_while_they_run_but_not_among_the_images_rendering() {
     let (_, d) = runner.take();
     d.come(square());
     assert_eq!(loads.poll().len(), 1);
-    // A measure still runs: the wait would go on, the status line counts
-    // nothing rendering, and the decode's count is left behind.
-    assert_eq!(loads.progress(), Some((1, 2)));
+    // A measure still runs: the wait would go on, and the status line counts
+    // nothing rendering. The wait's count does not go back.
+    assert_eq!(loads.progress(), Some((2, 3)));
     assert_eq!(loads.rendering(), None);
-    // A decode that starts now is counted from nothing.
+    // A decode that starts now is counted from nothing by the status line,
+    // and adds to the wait's count.
     let more = [Job::file("m2.png"), Job::file("e.png")];
     loads.want(&more, vec![(0, Need::Measure), (1, Need::Missing)]);
     assert_eq!(loads.rendering(), Some((0, 1)));
-    assert_eq!(loads.progress(), Some((1, 3)));
+    assert_eq!(loads.progress(), Some((2, 4)));
+}
+
+#[test]
+fn the_progress_of_the_wait_never_goes_back_while_a_load_runs() {
+    let runner = crate::load::testing::Expecting::default();
+    let mut loads = Loads::with(Box::new(runner.clone()));
+    let jobs = [Job::file("m1.png"), Job::file("m2.png"), Job::file("d.png")];
+    loads.want(
+        &jobs,
+        vec![(0, Need::Measure), (1, Need::Measure), (2, Need::Missing)],
+    );
+    let (_, m1) = runner.take();
+    let (_, m2) = runner.take();
+    let (_, _d) = runner.take();
+    m1.come(square());
+    m2.come(square());
+    assert_eq!(loads.poll().len(), 2);
+    // Both measures came; the decode runs: 2 of 3, not 0 of 1.
+    assert_eq!(loads.progress(), Some((2, 3)));
 }
