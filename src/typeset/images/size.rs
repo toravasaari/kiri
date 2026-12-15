@@ -416,7 +416,8 @@ pub fn fit_formula(
 /// An image shown as a block: which one, and at what size.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Placement {
-    /// Which image, the key into `Images`.
+    /// Which image: an image in `Images`, or a part of a page of reading
+    /// mode.
     pub key: PlacedKey,
     pub size: Size,
     /// The image itself, or what stands in for it while it loads.
