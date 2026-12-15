@@ -271,7 +271,8 @@ pub fn evictions(images: &Images, budget: u64, deck: &[Option<&Note>]) -> Vec<Im
         let candidates = (note.last_first().into_iter().enumerate())
             .filter(|(_, key)| !protected.contains(*key))
             .filter_map(|(tie, key)| {
-                let bytes = images.get(key)?.as_ref().ok()?.bytes();
+                images.get(key)?.as_ref().ok()?;
+                let bytes = images.bytes_of(key);
                 Some(Candidate {
                     key,
                     bytes,

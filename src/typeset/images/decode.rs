@@ -235,7 +235,7 @@ pub fn read_image_as(
     match format {
         Format::Detect => decode_named_as(&bytes, None, max_file_size, fonts, animated),
         Format::Svg => decode_svg(&bytes, max_file_size, fonts).map(Source::Svg),
-        Format::Raster(format) => decoded(kiri_tr_image_utils::decode_rgba8_as(
+        Format::Raster(format) => converted(kiri_tr_image_utils::decode_rgba8_as(
             &bytes, format, MAX_PIXELS, MAX_ALLOC,
         ))
         .map(Source::Raster),
@@ -282,7 +282,7 @@ pub fn read_size_as(
             .map(|measured| (measured.size, measured.unit)),
         Format::Svg => measured_svg(&bytes, max_file_size, fonts)
             .map(|measured| (measured.size, measured.unit)),
-        Format::Raster(format) => decoded(kiri_tr_image_utils::dimensions_as(
+        Format::Raster(format) => converted(kiri_tr_image_utils::dimensions_as(
             &bytes, format, MAX_PIXELS,
         ))
         .map(|size| (size, Unit::Pixel)),
@@ -305,7 +305,7 @@ pub(crate) fn measure_named(
         return measured_svg(bytes, max_size, fonts);
     }
     let fallback = named.filter(|&format| format == ImageFormat::Tga);
-    let size = decoded(kiri_tr_image_utils::dimensions(bytes, fallback, MAX_PIXELS))?;
+    let size = converted(kiri_tr_image_utils::dimensions(bytes, fallback, MAX_PIXELS))?;
     Ok(Measured {
         size,
         unit: Unit::Pixel,
@@ -402,14 +402,14 @@ pub(super) fn decode_raster(
     // Only TGA has no signature; for other formats a wrong name must not
     // turn data that is no image into a broken image.
     let fallback = named.filter(|&format| format == ImageFormat::Tga);
-    decoded(kiri_tr_image_utils::decode_rgba8(
+    converted(kiri_tr_image_utils::decode_rgba8(
         bytes, fallback, MAX_PIXELS, MAX_ALLOC,
     ))
 }
 
 /// What `kiri_tr_image_utils` gave (the image decoded, or its size), or why
 /// it gave none.
-fn decoded<T>(result: Result<T, DecodeError>) -> Result<T, ImageError> {
+fn converted<T>(result: Result<T, DecodeError>) -> Result<T, ImageError> {
     match result {
         Ok(value) => Ok(value),
         Err(DecodeError::UnknownFormat) => Err(ImageError::UnknownFormat),
