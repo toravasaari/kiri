@@ -736,8 +736,9 @@ fn bar_cell(
     (start, size): (usize, usize),
     (outside, scrollbar, plain): (&Style, &Style, bool),
 ) -> Span {
+    let inset = inset(rows);
     let of = |at: usize| {
-        let free = rows >= INSET_MIN_ROWS && (at == 0 || at == 2 * rows - 1);
+        let free = at < inset || at >= 2 * rows - inset;
         scrollbar::half(at, (start, size), free)
     };
     let colour = |half: Half| match half {
