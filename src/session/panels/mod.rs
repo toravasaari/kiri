@@ -9,8 +9,9 @@
 //! and where each topic starts. `PanelScroll` is a panel card's scroll,
 //! which opens at a topic and stops at the ends, and the press, drag and release of the
 //! left button on its bar. `Shape` says where the frame is in the window,
-//! which the drawing and the mouse both ask. `scrollbar` and `bar_cell` give
-//! the bar's colours and its cells in half rows, `width` and `visible_rows`
+//! which the drawing and the mouse both ask. `scrollbar` is the bar's
+//! arithmetic in half rows (the thumb, a press, a drag), its cells and its
+//! colours, which the contents bar shares; `width` and `visible_rows` give
 //! the text's width and the rows inside the frame, and `Placed` is spans
 //! to write at a place in the window.
 

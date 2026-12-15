@@ -112,7 +112,8 @@ pub(crate) struct Sidebar {
     /// Whether the reader holds the left button down on the border.
     pub(crate) dragging: bool,
     /// Where on the scroll bar's thumb the reader holds it, in half rows
-    /// from its top, while the left button is down on it.
+    /// from its top, while the left button is down on it; negative where the
+    /// thumb starts in the lower half of the pressed cell.
     pub(crate) grip: Option<isize>,
     /// The bar's row, from 1, where the pointer was last while the thumb
     /// was held: the list moves only when the pointer changes it.
@@ -714,8 +715,8 @@ pub(crate) fn thumb(listed: usize, rows: usize, first: usize) -> Option<(usize, 
 /// top and at its bottom.
 const INSET_MIN_ROWS: usize = 3;
 
-/// The rows' worth of free half rows at each end of a bar of `rows` rows:
-/// one from three rows on, else none.
+/// The free half rows at each end of a bar of `rows` rows: one from three
+/// rows on, else none.
 pub(crate) fn inset(rows: usize) -> usize {
     usize::from(rows >= INSET_MIN_ROWS)
 }

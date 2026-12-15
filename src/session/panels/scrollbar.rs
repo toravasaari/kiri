@@ -3,7 +3,7 @@
 //! colours.
 //!
 //! A bar is counted in half rows: a cell has an upper and a lower half. The
-//! thumb is `(start, size)` half rows; `inset` half-rows-pairs are left free
+//! thumb is `(start, size)` half rows; `inset` half rows are left free
 //! at each end of the bar (none for the help's bar, one for the contents
 //! bar from three rows on), so the thumb has `2 * shown - 2 * inset` half
 //! rows to move in. [`thumb`] says where it is for a top line, [`top_at`] is
@@ -42,8 +42,8 @@ pub(crate) fn style(theme: &Theme, caps: &Capabilities) -> Style {
 
 /// The thumb of `shown` lines out of `total`, with the top at line `at`, in
 /// half rows: where it starts, counted from the bar's first half row, and
-/// how long it is, at least two halves. `inset` rows' worth of halves are
-/// free at each end, and the thumb starts after the first.
+/// how long it is, at least two halves. `inset` half rows are free at each
+/// end, and the thumb starts after the first.
 pub(crate) fn thumb(total: usize, shown: usize, at: usize, inset: usize) -> (usize, usize) {
     let halves = (2 * shown).saturating_sub(2 * inset);
     let lines = total.saturating_sub(shown).max(1);

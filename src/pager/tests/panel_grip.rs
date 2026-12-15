@@ -47,6 +47,13 @@ fn a_press_on_a_thumb_that_starts_in_the_lower_half_of_its_cell_and_a_drag_on_th
         "the help moved on a drag that did not leave the cell: {:?}",
         seen.last().map(Seen::text)
     );
+    // The press did take hold of the thumb: a drag a row further moves it.
+    harness.keys(format!("\x1b[<0;{BAR};{row}M").as_bytes());
+    harness.keys(format!("\x1b[<32;{BAR};{}M", row + 1).as_bytes());
+    assert!(
+        harness.seen().len() > before,
+        "the drag to the next row did not move the help"
+    );
 }
 
 fn numbers_source(count: usize) -> String {

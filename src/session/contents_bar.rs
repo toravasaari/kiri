@@ -337,7 +337,10 @@ impl State {
         let rows = layout.view.rows();
         let has_bar = sidebar::thumb(listed, rows, first).is_some();
         if has_bar && columns > 2 && under.column == columns - 1 {
-            let pressed = (under.row.checked_sub(1).filter(|&row| row < rows))
+            let pressed = under
+                .row
+                .checked_sub(1)
+                .filter(|&row| row < rows)
                 .zip(sidebar::thumb(listed, rows, first))
                 .map(|(row, thumb)| scrollbar::press(thumb, row));
             match pressed {
