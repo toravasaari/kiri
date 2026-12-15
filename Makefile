@@ -120,6 +120,10 @@ SLOW_TESTS = \
 	pager::tests::harness::a_reading_layout_that_is_not_whole_is_resized_and_read_again_alike \
 	pager::tests::harness::a_reading_layout_that_is_not_whole_is_scrolled_and_toggled_alike \
 	pager::tests::idle::an_animation_on_a_page_let_go_and_laid_again_is_still_known_and_starts \
+	pager::tests::image_budget::scrolling_through_24_large_photos_holds_no_more_than_the_budget \
+	pager::tests::image_budget::jumping_between_the_two_ends_of_24_large_photos_holds_no_more_than_the_budget \
+	pager::tests::image_budget::a_second_document_of_photos_over_the_first_holds_no_more_than_the_budget \
+	pager::tests::image_budget::going_back_draws_the_return_screen_without_a_load \
 	pager::tests::idle::what_an_image_on_a_late_page_left_is_told_when_the_layout_is_whole \
 	pager::tests::reading_parts::m_at_a_place_past_the_frontier_lays_out_the_new_layout_down_to_it_and_back \
 	session::files::tests::the_file_of_a_line_is_that_of_the_nearest_line_above_it_with_a_block \
