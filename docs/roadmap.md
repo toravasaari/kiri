@@ -2515,6 +2515,16 @@ that moment. A view opened later, such as a link followed, starts with
 the warnings of its own document only, so the message is not there
 while that view is on top. Read in the code, not seen in a terminal.
 
+#### B54 The share of a document at its footnotes is 0 %
+
+In reading mode, while the layout is laid only to a place, the percent and
+the `[laying out]` note count the place's bytes of the source. The
+footnotes list is read from one piece that starts at the first note's
+definition, so a note defined near the top puts the last blocks at 0 %.
+The same holds for other blocks read from a larger piece (an HTML block,
+a paragraph that display math splits), by at most one piece. Seen in a
+test of `Content::share_at`, not on the screen.
+
 ### Upstream bugs
 
 Bugs in projects kiri uses. kiri works around most of them until they
