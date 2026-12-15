@@ -16,6 +16,7 @@ use crate::typeset::input::Input;
 use crate::typeset::model::{Document, File};
 
 mod animations;
+mod bar_place;
 mod budget;
 mod commands;
 mod files;
@@ -34,6 +35,7 @@ mod loading;
 mod long_blocks;
 mod measure;
 mod opening;
+mod panel_grip;
 mod placed;
 mod placement;
 mod reading;

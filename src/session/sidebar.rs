@@ -15,9 +15,9 @@
 //! dragged the border to.
 //!
 //! `Folds` says which entries are folded, by the file's name as the session's
-//! sources have it and the heading's id. It is kept in `State` for the
-//! session, so a file opened again keeps its folds, and pruned for the files of
-//! an edition that is made again.
+//! sources have it and the heading's id. It is a field of `Sidebar`, kept for
+//! the session, so a file opened again keeps its folds, and pruned for the files
+//! of an edition that is made again.
 //!
 //! `rows` makes the bar's lines for an area: one for each entry that is listed
 //! (`listed` gives the list's rows, an entry or `None` for a gap, the blank row
@@ -29,13 +29,13 @@
 //! is marked, or, with an entry selected (the bar has the focus), the selection
 //! is in reverse video and the reader's entry in a quiet look.
 //!
-//! The list's first row is kept in `DocumentState::bar_first` and settled
-//! before each frame (`State::settle_bar`, `sidebar::settle`). It moves only as
-//! far as the entry the reader is in needs, the reader's own scroll
-//! (`DocumentState::scrolled`) is kept until the document moves, and an entry
+//! The list's first row is kept in `DocumentState::bar` (`BarPlace::first`) and
+//! settled before each frame (`State::settle_bar`, `sidebar::settle`). It moves
+//! only as far as the entry the reader is in needs, the reader's own scroll
+//! (`BarPlace::scrolled`) is kept until the document moves, and an entry
 //! selected is kept in the middle. A list longer than the rows has a scroll bar
 //! in the column before the border, with the help's thumb
-//! (`panels::half_thumb`).
+//! (`panels::scrollbar::thumb`).
 //!
 //! In colours the bar has an edge cell on the entry the reader is in and a
 //! border column at its right, and `Looks` holds the style of each kind of row.
@@ -47,9 +47,9 @@
 //! move the selection among the entries listed, by one or by a page, fold or
 //! open one, and say when Enter asks for a jump. `State` does the jump and
 //! keeps the heading as the current one until the view moves, in
-//! `DocumentState::reached`. With `toc_preview` a move of the selection moves
+//! `BarPlace::reached`. With `toc_preview` a move of the selection moves
 //! the view too, without a place in the history (`State::preview_entry`), and
-//! `DocumentState::preview` keeps the place the focus came with, which Esc goes
+//! `BarPlace::before` keeps the place the focus came with, which Esc goes
 //! back to.
 //!
 //! The module makes no entries (`typeset/contents.rs` does) and writes no
@@ -60,7 +60,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use unicode_width::UnicodeWidthStr;
 
 use crate::present::keys::Key;
-use crate::session::panels;
+use crate::session::panels::scrollbar::{self, Half};
 use crate::session::status;
 use crate::typeset::caps::Capabilities;
 use crate::typeset::color::{Color, Underline};
@@ -102,6 +102,8 @@ pub enum Visibility {
 #[derive(Debug, Default)]
 pub(crate) struct Sidebar {
     pub(crate) visibility: Visibility,
+    /// Which entries are folded, for the session.
+    pub(crate) folds: Folds,
     pub(crate) selected: Option<usize>,
     /// Whether moving the selection moves the document to the heading.
     pub(crate) preview: bool,
@@ -112,7 +114,8 @@ pub(crate) struct Sidebar {
     /// Whether the reader holds the left button down on the border.
     pub(crate) dragging: bool,
     /// Where on the scroll bar's thumb the reader holds it, in half rows
-    /// from its top, while the left button is down on it.
+    /// from its top, while the left button is down on it; negative where the
+    /// thumb starts in the lower half of the pressed cell.
     pub(crate) grip: Option<isize>,
     /// The bar's row, from 1, where the pointer was last while the thumb
     /// was held: the list moves only when the pointer changes it.
@@ -125,6 +128,7 @@ impl Sidebar {
     pub(crate) fn new(visibility: Visibility) -> Self {
         Self {
             visibility,
+            folds: Folds::default(),
             selected: None,
             preview: false,
             dragged: None,
@@ -707,29 +711,17 @@ fn indent(entry: &Entry, shift: usize) -> usize {
 /// rows whose first row is `first`: where it starts and how long it is, in
 /// half rows, as the help's is; none when the list fits.
 pub(crate) fn thumb(listed: usize, rows: usize, first: usize) -> Option<(usize, usize)> {
-    (listed > rows && rows > 0).then(|| match rows >= INSET_MIN_ROWS {
-        true => {
-            let (start, size) = inner_thumb(listed, rows, first);
-            (start + 1, size)
-        }
-        false => panels::half_thumb(listed, rows, first),
-    })
+    (listed > rows && rows > 0).then(|| scrollbar::thumb(listed, rows, first, inset(rows)))
 }
 
 /// The fewest rows with which the scroll bar leaves half a row free at its
 /// top and at its bottom.
 const INSET_MIN_ROWS: usize = 3;
 
-/// The thumb in the half rows between the free half row at the top and the
-/// one at the bottom, `2 * rows - 2` of them, as [`panels::half_thumb`]
-/// works it out for all `2 * rows`: where it starts and how long it is,
-/// at least two halves.
-fn inner_thumb(listed: usize, rows: usize, first: usize) -> (usize, usize) {
-    let halves = 2 * rows - 2;
-    let lines = listed.saturating_sub(rows).max(1);
-    let size = ((halves * rows * 2 + listed) / (2 * listed.max(1))).clamp(2, halves.max(2));
-    let room = halves.saturating_sub(size);
-    (((room * first.min(lines)) * 2 + lines) / (2 * lines), size)
+/// The free half rows at each end of a bar of `rows` rows: one from three
+/// rows on, else none.
+pub(crate) fn inset(rows: usize) -> usize {
+    usize::from(rows >= INSET_MIN_ROWS)
 }
 
 /// The cell of the scroll bar in row `row` of `rows`, counted from 0, for a
@@ -744,19 +736,9 @@ fn bar_cell(
     (start, size): (usize, usize),
     (outside, scrollbar, plain): (&Style, &Style, bool),
 ) -> Span {
-    #[derive(Clone, Copy, PartialEq)]
-    enum Half {
-        Outside,
-        Track,
-        Thumb,
-    }
-    let of = |half: usize| {
-        let free = rows >= INSET_MIN_ROWS && (half == 0 || half == 2 * rows - 1);
-        match (free, (start..start + size).contains(&half)) {
-            (true, _) => Half::Outside,
-            (false, true) => Half::Thumb,
-            (false, false) => Half::Track,
-        }
+    let of = |at: usize| {
+        let free = rows >= INSET_MIN_ROWS && (at == 0 || at == 2 * rows - 1);
+        scrollbar::half(at, (start, size), free)
     };
     let colour = |half: Half| match half {
         Half::Thumb => scrollbar.fg,
@@ -766,7 +748,7 @@ fn bar_cell(
     let (upper, lower) = (of(2 * row), of(2 * row + 1));
     // Without colours only the thumb is drawn, as the help's bar does.
     if plain {
-        return Span::new(panels::bar_cell(row, (start, size)), Style::default());
+        return Span::new(scrollbar::bar_cell(row, (start, size)), Style::default());
     }
     let style = |fg, bg| Style {
         fg,
@@ -782,52 +764,6 @@ fn bar_cell(
         (above, below) if above == below => Span::new("█", style(colour(above), colour(above))),
         (above, below) => Span::new("▀", style(colour(above), colour(below))),
     }
-}
-
-/// What a press on the scroll bar's column asked for.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Grabbed {
-    /// A page up or down, towards the press, on the track.
-    Page { down: bool },
-    /// The thumb taken hold of, this many half rows from its top.
-    Grip(isize),
-}
-
-/// What a press on `row` of the scroll bar, from 1 in the bar, does, when
-/// the bar's `rows` show the listed rows from `first` of `listed`.
-pub(crate) fn press_thumb(
-    (listed, rows, first): (usize, usize, usize),
-    row: usize,
-) -> Option<Grabbed> {
-    let (start, size) = thumb(listed, rows, first)?;
-    let row = row.checked_sub(1).filter(|&row| row < rows)?;
-    let (upper, lower) = (2 * row, 2 * row + 1);
-    Some(if lower < start {
-        Grabbed::Page { down: false }
-    } else if upper >= start + size {
-        Grabbed::Page { down: true }
-    } else {
-        // Negative where the thumb starts in the lower half of the pressed cell.
-        Grabbed::Grip(upper as isize - start as isize)
-    })
-}
-
-/// The listed row at the top of the bar when the thumb, held `grip` half
-/// rows from its top, is dragged to `row` of the bar, from 1: the other
-/// way round from [`thumb`].
-pub(crate) fn dragged_to((listed, rows): (usize, usize), grip: isize, row: usize) -> usize {
-    let half = 2 * row.saturating_sub(1);
-    let start = usize::try_from(half as isize - grip).unwrap_or(0);
-    if rows < INSET_MIN_ROWS {
-        return panels::top_at(listed, rows, start);
-    }
-    // The other way round from `inner_thumb`: its halves start after the
-    // free half row at the top.
-    let (_, size) = inner_thumb(listed, rows, 0);
-    let room = (2 * rows - 2).saturating_sub(size).max(1);
-    let lines = listed.saturating_sub(rows);
-    let at = (start.saturating_sub(1).min(room) * lines + room / 2) / room;
-    at.min(lines)
 }
 
 /// What a click on a cell of the bar chose.

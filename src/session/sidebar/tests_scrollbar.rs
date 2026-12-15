@@ -4,6 +4,22 @@
 //! on, so `2 * rows - 2` half rows are the thumb's.
 
 use super::*;
+use crate::session::panels::scrollbar::Grabbed;
+
+/// What a press on `row` of the bar, from 1, does, as the contents bar
+/// asks the shared rule.
+fn press_thumb((listed, rows, first): (usize, usize, usize), row: usize) -> Option<Grabbed> {
+    let thumb = thumb(listed, rows, first)?;
+    let row = row.checked_sub(1).filter(|&row| row < rows)?;
+    Some(scrollbar::press(thumb, row))
+}
+
+/// The list's first row when the thumb, held `grip` half rows from its top,
+/// is dragged to `row` of the bar, from 1.
+fn dragged_to((listed, rows): (usize, usize), grip: isize, row: usize) -> usize {
+    let start = scrollbar::start_of(2 * row.saturating_sub(1), grip);
+    scrollbar::top_at(listed, rows, start, inset(rows))
+}
 
 /// Bars of 1 to 40 rows and lists from one row longer than the bar to
 /// 200 rows, as `(listed, rows)`.

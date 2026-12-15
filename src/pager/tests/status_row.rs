@@ -72,7 +72,7 @@ fn on_the_last_row_of_a_window_with_no_status_row_the_bar_has_the_press_and_the_
     // The wheel over the bar's columns on that row scrolls the bar's list.
     harness.keys(b"\x1b[<0;30;1m");
     harness.keys(&wheel_down(5, 1));
-    assert!(harness.state().document().scrolled.is_some());
+    assert!(harness.state().document().bar.scrolled.is_some());
 }
 
 #[test]

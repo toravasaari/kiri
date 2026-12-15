@@ -9,19 +9,21 @@
 //! and where each topic starts. `PanelScroll` is a panel card's scroll,
 //! which opens at a topic and stops at the ends, and the press, drag and release of the
 //! left button on its bar. `Shape` says where the frame is in the window,
-//! which the drawing and the mouse both ask. `scrollbar` and `bar_cell` give
-//! the bar's colours and its cells in half rows, `width` and `visible_rows`
+//! which the drawing and the mouse both ask. `scrollbar` is the bar's
+//! arithmetic in half rows (the thumb, a press, a drag), its cells and its
+//! colours, which the contents bar shares; `width` and `visible_rows` give
 //! the text's width and the rows inside the frame, and `Placed` is spans
 //! to write at a place in the window.
 
 pub(crate) mod help;
+pub(crate) mod scrollbar;
 
 use crate::session::commands::Topic;
 use crate::session::view::Motion;
 use crate::typeset::caps::Capabilities;
-use crate::typeset::color::{Color, Rgb};
-use crate::typeset::style::{Line, Span, Style};
+use crate::typeset::style::{Line, Span};
 use crate::typeset::theme::Theme;
+use scrollbar::Grabbed;
 
 /// What a panel is. The help is the one there is; a later kind adds a
 /// variant here and its own key answer in `deck.rs`.
@@ -151,68 +153,13 @@ impl Shape {
     /// long it is, in half rows, or none when everything shows.
     pub(crate) fn thumb(&self, at: usize) -> Option<(usize, usize)> {
         self.has_bar()
-            .then(|| half_thumb(self.total, self.shown, at))
+            .then(|| scrollbar::thumb(self.total, self.shown, at, 0))
     }
 
     /// The line at the top when the bar's first half row is at `half`:
     /// the other way round from [`Shape::thumb`], for dragging.
     pub(crate) fn line_at(&self, half: usize) -> usize {
-        top_at(self.total, self.shown, half)
-    }
-}
-
-/// The line at the top of `shown` lines out of `total` when the bar's first
-/// half row is at `half`: the other way round from [`half_thumb`].
-pub(crate) fn top_at(total: usize, shown: usize, half: usize) -> usize {
-    let (_, size) = half_thumb(total, shown, 0);
-    let room = (2 * shown).saturating_sub(size).max(1);
-    let lines = total.saturating_sub(shown);
-    let at = (half.min(room) * lines + room / 2) / room;
-    at.min(lines)
-}
-
-/// The bar of `shown` lines out of `total`, with the top at line `at`, in
-/// half rows: where it starts, and how long it is, at least two halves.
-pub(crate) fn half_thumb(total: usize, shown: usize, at: usize) -> (usize, usize) {
-    let halves = 2 * shown;
-    let lines = total.saturating_sub(shown).max(1);
-    let size = ((halves * shown * 2 + total) / (2 * total.max(1))).clamp(2, halves.max(2));
-    let room = halves.saturating_sub(size);
-    (((room * at.min(lines)) * 2 + lines) / (2 * lines), size)
-}
-
-/// How much of the way from the page's colour to the text's the bar's
-/// track and the bar are.
-pub(crate) const TRACK: f32 = 0.14;
-pub(crate) const THUMB: f32 = 0.45;
-
-/// The style of the bar's cells under `theme`: the track as the
-/// background, a little lighter than the page where the page is dark, and
-/// darker where it is light, and the bar as the foreground, further the
-/// same way. Where neither the theme nor the terminal gave the page's colours,
-/// the palette's greys.
-pub(crate) fn scrollbar(theme: &Theme, caps: &Capabilities) -> Style {
-    let page = Rgb::new(theme, caps).and_then(|rgb| rgb.page());
-    let mixed =
-        page.and_then(|(text, page)| Some((page.mix(text, TRACK)?, page.mix(text, THUMB)?)));
-    let (track, thumb) = mixed.unwrap_or((Color::Palette(237), Color::Palette(250)));
-    Style {
-        fg: Some(thumb),
-        bg: Some(track),
-        ..Style::default()
-    }
-}
-
-/// The cell of the bar in the row `row` of the frame's lines, counted
-/// from 0: a full block, the upper or the lower half of one, or none,
-/// for a bar that is `thumb` half rows.
-pub(crate) fn bar_cell(row: usize, (start, size): (usize, usize)) -> &'static str {
-    let inside = |half: usize| (start..start + size).contains(&half);
-    match (inside(2 * row), inside(2 * row + 1)) {
-        (true, true) => "█",
-        (true, false) => "▀",
-        (false, true) => "▄",
-        (false, false) => " ",
+        scrollbar::top_at(self.total, self.shown, half, 0)
     }
 }
 
@@ -237,8 +184,9 @@ pub(crate) enum Scroll {
 pub(crate) struct PanelScroll {
     pub(crate) scroll: Scroll,
     /// The half rows between the bar's start and the place that was
-    /// pressed, while the bar is dragged.
-    grip: Option<usize>,
+    /// pressed, while the bar is dragged: negative where the bar starts in the
+    /// lower half of the pressed cell.
+    grip: Option<isize>,
 }
 
 /// What a press of the left button did to a panel.
@@ -275,15 +223,11 @@ impl PanelScroll {
         let Some(thumb) = shape.thumb(self.top()).filter(|_| on_track) else {
             return Pressed::Inside;
         };
-        let (start, size) = thumb;
-        let (upper, lower) = (2 * (row - first), 2 * (row - first) + 1);
         let rows = shape.window.1;
-        if lower < start {
-            self.scroll(Motion::PageUp, shape.total, rows);
-        } else if upper >= start + size {
-            self.scroll(Motion::PageDown, shape.total, rows);
-        } else {
-            self.grip = Some(upper.saturating_sub(start));
+        match scrollbar::press(thumb, row - first) {
+            Grabbed::Page { down: false } => self.scroll(Motion::PageUp, shape.total, rows),
+            Grabbed::Page { down: true } => self.scroll(Motion::PageDown, shape.total, rows),
+            Grabbed::Grip(grip) => self.grip = Some(grip),
         }
         Pressed::Inside
     }
@@ -295,7 +239,7 @@ impl PanelScroll {
             return;
         };
         let half = 2 * row.saturating_sub(shape.first_row());
-        self.scroll = Scroll::Line(shape.line_at(half.saturating_sub(grip)));
+        self.scroll = Scroll::Line(shape.line_at(scrollbar::start_of(half, grip)));
     }
 
     /// The button let go: the bar is let go too.
@@ -436,67 +380,14 @@ mod tests {
         assert_eq!(shape.thumb(22), Some((12, 4)));
         // The cells of the first rows at the top, a half row down, and the
         // end.
-        let cells = |thumb| (0..8).map(|row| bar_cell(row, thumb)).collect::<String>();
+        let cells = |thumb| {
+            (0..8)
+                .map(|row| scrollbar::bar_cell(row, thumb))
+                .collect::<String>()
+        };
         assert_eq!(cells((0, 4)), "██      ");
         assert_eq!(cells((1, 4)), "▄█▀     ");
         assert_eq!(cells((12, 4)), "      ██");
-    }
-
-    #[test]
-    fn the_bar_is_lighter_than_the_track_which_is_a_little_off_the_page() {
-        let theme = Theme {
-            foreground: Some(Color::Rgb(200, 200, 200)),
-            background: Some(Color::Rgb(0, 0, 0)),
-            ..Theme::default()
-        };
-        let bar = scrollbar(&theme, &Capabilities::ansi(80));
-        assert_eq!(bar.bg, Some(Color::Rgb(28, 28, 28)));
-        assert_eq!(bar.fg, Some(Color::Rgb(90, 90, 90)));
-        // On a light page the same moves the other way.
-        let light = Theme {
-            foreground: Some(Color::Rgb(0, 0, 0)),
-            background: Some(Color::Rgb(255, 255, 255)),
-            ..Theme::default()
-        };
-        let bar = scrollbar(&light, &Capabilities::ansi(80));
-        assert_eq!(bar.bg, Some(Color::Rgb(219, 219, 219)));
-        assert_eq!(bar.fg, Some(Color::Rgb(140, 140, 140)));
-        // With no colours of its own, a theme has the palette's.
-        let none = Theme {
-            foreground: None,
-            background: None,
-            ..Theme::default()
-        };
-        assert_eq!(
-            scrollbar(&none, &Capabilities::ansi(80)).bg,
-            Some(Color::Palette(237))
-        );
-    }
-
-    fn probed(fg: u8, bg: u8) -> Capabilities {
-        Capabilities {
-            foreground: Some(Color::Rgb(fg, fg, fg)),
-            background: Some(Color::Rgb(bg, bg, bg)),
-            ..Capabilities::ansi(80)
-        }
-    }
-
-    #[test]
-    fn the_built_in_theme_gets_a_bar_for_the_page_the_terminal_told() {
-        let theme = Theme::default();
-        let dark = scrollbar(&theme, &probed(200, 0));
-        assert_eq!(dark.bg, Some(Color::Rgb(28, 28, 28)));
-        assert_eq!(dark.fg, Some(Color::Rgb(90, 90, 90)));
-        let light = scrollbar(&theme, &probed(0, 255));
-        assert_eq!(light.bg, Some(Color::Rgb(219, 219, 219)));
-        assert_eq!(light.fg, Some(Color::Rgb(140, 140, 140)));
-        // The theme's own colours come before the terminal's.
-        let own = Theme {
-            foreground: Some(Color::Rgb(0, 0, 0)),
-            background: Some(Color::Rgb(255, 255, 255)),
-            ..Theme::default()
-        };
-        assert_eq!(scrollbar(&own, &probed(200, 0)).bg, light.bg);
     }
 
     #[test]

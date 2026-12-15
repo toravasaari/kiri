@@ -13,7 +13,7 @@ use std::time::Instant;
 
 use crate::session::animation::Animator;
 use crate::session::bands;
-use crate::session::edition::{self, Edition, Held};
+use crate::session::edition::{self, Edition, Held, Moves};
 use crate::session::fade::{Fade, HIGHLIGHT_FADE, HIGHLIGHT_SHARE, HIGHLIGHT_STAY};
 use crate::session::files::Files;
 use crate::session::frame::{Layout, Shown};
@@ -60,19 +60,10 @@ pub(crate) struct DocumentState {
     pub(crate) jumped: Option<Jump>,
     /// The last move to a file, while the view stays where it took it.
     pub(crate) went: Option<Went>,
-    /// The last jump to a heading from the contents bar, while the view
-    /// stays where it took it.
-    pub(crate) reached: Option<Reached>,
-    /// The view before the bar's selection moved it, while the bar has the
-    /// focus and the preview is on.
-    pub(crate) preview: Option<Preview>,
-    /// Where the reader scrolled the contents bar's list with the wheel,
-    /// while the view stays where it was then.
-    pub(crate) scrolled: Option<Scrolled>,
-    /// The listed row, from 0, at the top of the contents bar, as the last
-    /// frame had it: the bar moves from here by the least that an event
-    /// needs, and the wheel moves it freely.
-    pub(crate) bar_first: usize,
+    /// The contents bar's place in the view: where its list starts, where
+    /// the reader scrolled it, the heading the last jump from it reached
+    /// and the view its focus keeps for Escape.
+    pub(crate) bar: BarPlace,
     /// The lines of the change auto-follow went to, while they are
     /// tinted.
     pub(crate) changed: Option<Changed>,
@@ -192,6 +183,143 @@ pub(crate) struct Preview {
     pub(crate) link: Option<Held<Range<Pos>>>,
 }
 
+/// The contents bar's place in a view, which each view has of its own: where
+/// its list starts, where the reader scrolled it, the heading the last jump
+/// from it reached and the view that its focus keeps for Escape. What the
+/// bar shows of the session, such as the folds and the selection, is
+/// [`Sidebar`](crate::session::sidebar::Sidebar)'s.
+///
+/// The parts are read through the fields and written through the methods,
+/// so that what a move of the view, a jump or a reload does to the bar's place
+/// is said in one place.
+#[derive(Debug, Default)]
+pub(crate) struct BarPlace {
+    /// The listed row, from 0, at the top of the contents bar, as the last
+    /// frame had it: the bar moves from here by the least that an event
+    /// needs, and the wheel moves it freely.
+    pub(crate) first: usize,
+    /// Where the reader scrolled the contents bar's list with the wheel,
+    /// while the view stays where it was then.
+    pub(crate) scrolled: Option<Scrolled>,
+    /// The last jump to a heading from the contents bar, while the view
+    /// stays where it took it.
+    pub(crate) reached: Option<Reached>,
+    /// The view before the bar's selection moved it, while the bar has the
+    /// focus and the preview is on; the jump it keeps is the one `reached`
+    /// had then.
+    pub(crate) before: Option<Preview>,
+}
+
+/// What the view had before the bar's selection moved it, but the jump:
+/// [`BarPlace::restore_view`] puts that back itself.
+pub(crate) struct Restored {
+    /// Where the view was.
+    pub(crate) anchor: Anchor,
+    /// The last move to a file, as it was.
+    pub(crate) went: Option<Went>,
+    /// The link that was selected.
+    pub(crate) link: Option<Held<Range<Pos>>>,
+}
+
+impl BarPlace {
+    /// Settles the first listed row at the top of the bar at `first`.
+    pub(crate) fn settle(&mut self, first: usize) {
+        self.first = first;
+    }
+
+    /// Ends the reader's own scroll of the list: the bar shows the heading
+    /// the reader is in again.
+    pub(crate) fn clear_free_scroll(&mut self) {
+        self.scrolled = None;
+    }
+
+    /// Puts the list at the row `first` as the reader's own scroll, while
+    /// the view's top stays on the line `top`.
+    pub(crate) fn scroll_free(&mut self, first: usize, top: usize) {
+        self.scrolled = Some(Scrolled { first, top });
+    }
+
+    /// Notes that a new layout has the view's top on the line `top`: that is
+    /// not a scroll of the document, so the reader's own scroll of the list
+    /// goes on.
+    pub(crate) fn note_view_top(&mut self, top: usize) {
+        if let Some(scrolled) = &mut self.scrolled {
+            scrolled.top = top;
+        }
+    }
+
+    /// Forgets what the view's move from the line it was on, to `top`, ends:
+    /// the last jump, which makes the heading it reached the current one
+    /// while the view stays, and the reader's scroll of the list.
+    pub(crate) fn moved(&mut self, top: usize) {
+        self.reached = self.reached.filter(|reached| reached.top == top);
+        self.scrolled = self.scrolled.filter(|scrolled| scrolled.top == top);
+    }
+
+    /// Notes a jump to the heading `entry`, which left the view's top on the
+    /// line `top`.
+    pub(crate) fn reach(&mut self, entry: usize, top: usize) {
+        self.reached = Some(Reached { entry, top });
+    }
+
+    /// The last jump, while the view's top is still on the line `top` it
+    /// left it on.
+    pub(crate) fn reached_at(&self, top: usize) -> Option<Reached> {
+        self.reached.filter(|reached| reached.top == top)
+    }
+
+    /// Keeps the view as the focus comes to the bar: its `place`, the last
+    /// move to a file, `went`, and the selected `link`, with the last jump
+    /// the bar has now.
+    pub(crate) fn save_view(
+        &mut self,
+        place: Held<Anchor>,
+        went: Option<Went>,
+        link: Option<Held<Range<Pos>>>,
+    ) {
+        self.before = Some(Preview {
+            place,
+            reached: self.reached,
+            went,
+            link,
+        });
+    }
+
+    /// Takes the kept view back, and with it the last jump that it kept,
+    /// which is the last jump again. Gives the rest to put back, as it is
+    /// in the version of `edition`; gives `None` when no view is kept, or
+    /// its place is gone, and then what was kept is dropped and the last
+    /// jump stays as it is.
+    pub(crate) fn restore_view(&mut self, edition: &Edition) -> Option<Restored> {
+        let before = self.before.take()?;
+        let anchor = before.place.get(edition)?.clone();
+        self.reached = before.reached;
+        Some(Restored {
+            anchor,
+            went: before.went,
+            link: before.link,
+        })
+    }
+
+    /// Moves what is kept with its version to `edition` by `moves`: the last
+    /// jump is forgotten, since an index of the old contents names another
+    /// entry in the new; the kept view is moved, knowing no jump and no move
+    /// to a file, and is gone when its place cannot be. Where the list starts
+    /// and the reader's scroll of it stay as they are.
+    pub(crate) fn realigned(&mut self, moves: &Moves, edition: &Edition) {
+        self.reached = None;
+        self.before = self.before.take().and_then(|before| {
+            let place = before.place.align(moves, edition)?;
+            Some(Preview {
+                place,
+                reached: None,
+                went: None,
+                link: before.link.and_then(|link| link.align(moves, edition)),
+            })
+        });
+    }
+}
+
 /// A jump to a search match.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Jump {
@@ -213,10 +341,7 @@ impl DocumentState {
             shown: false,
             jumped: None,
             went: None,
-            reached: None,
-            scrolled: None,
-            bar_first: 0,
-            preview: None,
+            bar: BarPlace::default(),
             changed: None,
             warnings: Vec::new(),
             notes: Vec::new(),
@@ -439,8 +564,7 @@ impl DocumentState {
     /// line `top`, has moved from where the move took it.
     pub(crate) fn moved(&mut self, top: usize) {
         self.went = self.went.filter(|went| went.top == top);
-        self.reached = self.reached.filter(|reached| reached.top == top);
-        self.scrolled = self.scrolled.filter(|scrolled| scrolled.top == top);
+        self.bar.moved(top);
     }
 
     /// The stops of the layout, in the order of the document: the links
