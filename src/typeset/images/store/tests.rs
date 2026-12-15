@@ -262,6 +262,7 @@ fn evicting_an_animation_notes_the_bytes_of_all_its_frames() {
     images.insert(key.clone(), Ok(animation));
     assert_eq!(images.evict(&key), Some(3 * 400));
     assert_eq!(images.evicted_bytes(&key), Some(3 * 400));
+    assert_eq!(images.bytes_of(&key), 3 * 400);
 }
 
 #[test]
