@@ -352,6 +352,12 @@ What it counts and what it does not:
   than the window until its pictures are counted) is read whole before kiri
   decides: its pictures are all decoded then, held for the first screen, and
   let go of past the budget once the pager is open.
+- The file of a picture is read twice: once for its size, and again when the
+  picture is read for the view. Reading only the size of a picture reads its
+  whole file but decodes nothing, so it holds no pixels.
+- Until it is read, an animation counts as one frame, so a long one takes
+  more than the budget says for as long as it is held; once it is read, the
+  count is exact.
 - A picture that comes back takes a moment, and while it does the picture's
   place shows as a loading band; the `[rendering: n/m]` in the status line
   is counted once for each layout, so it does not show one that started
@@ -540,10 +546,13 @@ not known as RGB, or without 24-bit colour, there is no highlight.
 
 When the pager surely opens, the first of these that is given decides
 whether it waits for the document's images and diagrams before it shows
-the document, or shows the text at once and each image as it comes. The
-wait reads only the size of a picture from a file or a `data:` URL, so
-that its box has its rows: the picture comes once the pager is open and
-the view is near it (see [Image budget](#image-budget)).
+the document, or shows the text at once and each image as it comes. With
+`wait` it waits for the sizes of the pictures, for the diagrams and the
+headings, and for the pictures in the middle of a line of text. It reads
+only the size of a picture from a file or a `data:` URL, so that its box
+has its rows: the picture comes once the pager is open and the view is
+near it (see [Image budget](#image-budget)), a moment after the first
+screen is shown.
 
 1. `--initial-load wait|background`
 2. `KIRI_INITIAL_LOAD`: `wait` or `background`; an empty value counts as
@@ -555,7 +564,8 @@ With `background`, each image and diagram shows as it does without its
 image until it comes, a diagram as its code and an image as its alt
 text, with a thin moving band below it, and the status line says
 `[rendering: 1/3]` in place of the name meanwhile, as after a
-[reload](#follow). The view keeps its top line as the images come, so
+[reload](#follow); it counts the pictures being read, not the sizes
+being measured, so it says nothing while only sizes are read. The view keeps its top line as the images come, so
 the text below an image moves down when it arrives; that is why `wait`
 is the default. The warnings about images and diagrams that failed, which
 `wait` writes on standard error before the pager opens, come once the
