@@ -1302,7 +1302,7 @@ the same holds.
 | warning | a `Diagnostic` in `src/typeset/diagnostic.rs`, with a code of its own: where it came from, its kind and its text; one about an image or diagram is made in `src/typeset/images/warnings.rs` |
 | highlight, or anything else that changes from frame to frame | a `Highlight` (`src/typeset/layers.rs`): a range of the document, what it means and a `z`, which the state engine puts in the list that `stack` makes in `src/session/layers.rs` and the engines paint (`src/typeset/layout/layers.rs`, `src/typeset/reading/layers.rs`); nothing new in `marked` |
 | bringing something into view | `reveal` in `src/session/reveal.rs`, with a `Show` for how it is to be shown |
-| state that each view has of its own, such as its search, selected link or edition | a field of `DocumentState` in `src/session/document.rs`; what the views share stays in `State` |
+| state that each view has of its own, such as its search, selected link, edition or the contents bar's place | a field of `DocumentState` in `src/session/document.rs` (`BarPlace` for the bar's); what the views share stays in `State` |
 | state that has to survive a reload | a place that `Align` (`src/typeset/align.rs`) aligns, kept with its version in a `Held` (`src/session/edition.rs`), and moved in `State::realign` |
 | panel, such as help or a file list | a `PanelKind` variant in `src/session/panels/mod.rs`, with its title, its width and its text in `panels::lines` (the help's is `panels/help.rs`), and its key answer in `src/session/deck.rs`; the loop lays it out through `panels::lines` in `src/pager/layouts.rs` |
 | feature of the pager | a file of its own in `src/session/`, never a new branch in `src/pager/mod.rs` |

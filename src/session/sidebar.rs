@@ -15,9 +15,9 @@
 //! dragged the border to.
 //!
 //! `Folds` says which entries are folded, by the file's name as the session's
-//! sources have it and the heading's id. It is a field of `Sidebar`, kept for the
-//! session, so a file opened again keeps its folds, and pruned for the files of
-//! an edition that is made again.
+//! sources have it and the heading's id. It is a field of `Sidebar`, kept for
+//! the session, so a file opened again keeps its folds, and pruned for the files
+//! of an edition that is made again.
 //!
 //! `rows` makes the bar's lines for an area: one for each entry that is listed
 //! (`listed` gives the list's rows, an entry or `None` for a gap, the blank row
@@ -29,10 +29,10 @@
 //! is marked, or, with an entry selected (the bar has the focus), the selection
 //! is in reverse video and the reader's entry in a quiet look.
 //!
-//! The list's first row is kept in `DocumentState::bar_first` and settled
-//! before each frame (`State::settle_bar`, `sidebar::settle`). It moves only as
-//! far as the entry the reader is in needs, the reader's own scroll
-//! (`DocumentState::scrolled`) is kept until the document moves, and an entry
+//! The list's first row is kept in `DocumentState::bar` (`BarPlace::first`) and
+//! settled before each frame (`State::settle_bar`, `sidebar::settle`). It moves
+//! only as far as the entry the reader is in needs, the reader's own scroll
+//! (`BarPlace::scrolled`) is kept until the document moves, and an entry
 //! selected is kept in the middle. A list longer than the rows has a scroll bar
 //! in the column before the border, with the help's thumb
 //! (`panels::scrollbar::thumb`).
