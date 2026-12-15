@@ -11,6 +11,9 @@ kiri stays at 0.x until its command line settles.
 
 - An installer, `install.sh`, attached to each release: it checks the
   archive and puts `kiri` in `~/.local/bin`.
+- A budget for the decoded pictures the pager keeps in memory: a document of
+  many large photos no longer holds them all at once, and the photos you
+  scroll back to are read again.
 
 ### Changed
 
