@@ -1,8 +1,9 @@
 //! The walk over laid lines that gives each image placed once, in view first and then by distance.
 //!
 //! The terminal layer asks it which images the terminal may hold, and the
-//! state engine will ask which pictures to keep, so that there is one
-//! ordering of what is near the view and not two.
+//! state engine which decoded pictures the pager keeps
+//! (`src/session/eviction.rs`), so that there is one ordering of what is
+//! near the view and not two.
 
 use std::collections::HashMap;
 use std::ops::Range;

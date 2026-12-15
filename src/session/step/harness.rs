@@ -500,7 +500,13 @@ impl World {
         let view = self.view.take().expect("a view on the layout");
         let kept = (self.laid_for.clone(), laid, view);
         let layouts = (&mut self.layouts, &mut self.views);
-        ready::ended(layouts, sheet, kept, (closed.end, &self.inputs));
+        // The harness loads no pictures, so none may go.
+        ready::ended(
+            layouts,
+            (sheet, Vec::new()),
+            kept,
+            (closed.end, &self.inputs),
+        );
         if std::mem::take(&mut self.told_window) {
             self.size = Some(self.window);
         }

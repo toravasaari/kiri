@@ -34,6 +34,11 @@ pub const MEGABYTE: usize = 1_000_000;
 /// for a screen, so two windows at this size fit under it and three do not.
 pub const DEFAULT_IMAGE_MEMORY_MB: u64 = 128;
 
+/// The megabytes of decoded pictures the pager keeps in kiri's own memory,
+/// past which it lets go of those far from the view: a budget of its own,
+/// beside the terminal's, which counts what was sent.
+pub const DEFAULT_IMAGE_BUDGET_MB: u64 = 256;
+
 /// The frame number under which an image sent with a picture's frames is
 /// held, such as the inset of a picture in a part of a page, as opposed to
 /// one frame that kiri plays.

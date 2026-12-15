@@ -1,0 +1,479 @@
+//! The budget of decoded pictures: a document of large photos, scrolled
+//! through, jumped about in or covered by a second one, holds no more of
+//! them than the budget, or than the pictures in view when those alone are
+//! more, and the photos come again near the view.
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use super::opening::{BACKSPACE, opens};
+use super::*;
+use crate::images::Job;
+use crate::load::testing::{Arrival, Expecting};
+
+/// A photo of a phone's camera: 57.8 MB decoded, so that 24 of them take
+/// about 1.39 GB.
+const PHOTO: (u32, u32) = (4845, 2980);
+
+/// A smaller photo, 6.4 MB decoded: two fit a budget of 16 MB.
+const SMALL: (u32, u32) = (1600, 1000);
+
+/// The budget of decoded pictures when nothing sets it, in bytes.
+const BUDGET: u64 = 256 * MEGABYTE as u64;
+
+/// A document of `count` photos, `p01.png` on, each after a line of text,
+/// with a link to `link` at its top when it is given.
+fn photos(count: usize, link: Option<&str>) -> Document {
+    let mut source = link.map_or(String::new(), |link| format!("[more]({link})\n\n"));
+    for n in 1..=count {
+        source.push_str(&format!("Photo {n}\n\n![photo {n}](p{n:02}.png)\n\n"));
+    }
+    crate::typeset::parse::parse(&source)
+}
+
+/// The loads of a run: each load that started comes at a read that
+/// `brings` says, as a photo of `size` pixels; each start is counted with
+/// the read it was seen at, and each load stopped before it came.
+#[derive(Clone)]
+struct Camera {
+    size: (u32, u32),
+    runner: Expecting,
+    brings: Rc<dyn Fn(usize) -> bool>,
+    starts: Rc<RefCell<Vec<(usize, ImageKey)>>>,
+    stopped: Rc<RefCell<Vec<(usize, ImageKey)>>>,
+    /// The loads started and not come.
+    running: Rc<RefCell<Vec<(ImageKey, Arrival)>>>,
+}
+
+impl Camera {
+    fn new(size: (u32, u32), brings: impl Fn(usize) -> bool + 'static) -> Self {
+        Camera {
+            size,
+            runner: Expecting::default(),
+            brings: Rc::new(brings),
+            starts: Rc::default(),
+            stopped: Rc::default(),
+            running: Rc::default(),
+        }
+    }
+
+    /// At the read numbered `read`: notes the loads that started and those
+    /// that were stopped, and brings those running when it is to.
+    fn develop(&self, read: usize) {
+        let mut running = self.running.borrow_mut();
+        for (key, arrival) in self.runner.0.borrow_mut().drain(..) {
+            self.starts.borrow_mut().push((read, key.clone()));
+            running.push((key, arrival));
+        }
+        let (stopped, going): (Vec<_>, Vec<_>) =
+            (running.drain(..)).partition(|(_, a)| a.stopped());
+        let stopped = stopped.into_iter().map(|(key, _)| (read, key));
+        self.stopped.borrow_mut().extend(stopped);
+        if !(self.brings)(read) {
+            *running = going;
+            return;
+        }
+        for (_, arrival) in going {
+            let (width, height) = self.size;
+            let pixels = image::RgbaImage::from_pixel(width, height, image::Rgba([90; 4]));
+            arrival.come(Ok(crate::images::Source::Raster(pixels)));
+        }
+    }
+}
+
+/// The planner of a run: the photos each document shows, as files to
+/// decode, keyed with the number of the document.
+fn planner<'a>() -> Planner<'a> {
+    Box::new(|planned, _, _| match planned.content {
+        Content::Document(document) => (crate::typeset::images::plan::shown_urls(document)
+            .into_iter())
+        .map(|url| Job {
+            key: ImageKey::from(url).in_document(planned.first),
+            ..Job::image(url, Path::new("/photos"))
+        })
+        .collect(),
+        Content::Files(_) => Vec::new(),
+    })
+}
+
+/// A run of a document of photos.
+struct Photos<'a> {
+    base: Document,
+    size: (u32, u32),
+    /// The bytes of decoded pictures to keep, when not the default.
+    budget: Option<u64>,
+    keys: Vec<&'a [u8]>,
+    /// The window's sizes after the reads, one a read, as `Fake` has them.
+    sizes: Vec<WindowSize>,
+    reading: bool,
+    /// Whether the terminal draws sixels, not kitty's placements.
+    sixel: bool,
+    /// What a link opens.
+    opens: Option<Document>,
+}
+
+impl<'a> Photos<'a> {
+    fn new(base: Document, size: (u32, u32), keys: Vec<&'a [u8]>) -> Self {
+        Photos {
+            base,
+            size,
+            budget: None,
+            keys,
+            sizes: Vec::new(),
+            reading: false,
+            sixel: false,
+            opens: None,
+        }
+    }
+
+    /// Runs it in a window of 80 × 24 cells of 10 × 20 pixels on kitty,
+    /// with the loads that start coming at the reads that `brings` says.
+    fn run(self, brings: impl Fn(usize) -> bool + 'static) -> Run {
+        let camera = Camera::new(self.size, brings);
+        let mut terminal = Fake::new(80, 24, &self.keys);
+        terminal.sizes.extend(self.sizes);
+        let developing = camera.clone();
+        terminal.hook = Some(Box::new(move |read| developing.develop(read)));
+        let mut inputs = Inputs::new(Capabilities {
+            cell_pixels: Some((10, 20)),
+            ..Capabilities::kitty(80)
+        });
+        if self.sixel {
+            inputs.caps = Capabilities {
+                cell_pixels: Some((10, 20)),
+                hyperlinks: true,
+                background: Some(crate::typeset::color::Color::Rgb(16, 16, 16)),
+                ..Capabilities::sixel(80)
+            };
+        }
+        if self.reading {
+            inputs.reading = Some(crate::typeset::reading::engine::Reading::fixture());
+        }
+        // Each photo counts three rows until it starts loading, as the
+        // frontend has it.
+        for url in crate::typeset::images::plan::shown_urls(&self.base) {
+            let rows = crate::images::Placeholder::Rows(3);
+            inputs.images.wait(ImageKey::from(url), rows);
+        }
+        let mut then = opens(self.opens);
+        let options = Options {
+            files: Some(&mut then),
+            planner: Some(planner()),
+            ..Options::new(SearchCase::Smart)
+        };
+        let options = match self.budget {
+            Some(budget) => Options {
+                image_budget: usize::try_from(budget).expect("a budget in memory"),
+                ..options
+            },
+            None => options,
+        };
+        let mut loads = Loads::with(Box::new(camera.runner.clone()));
+        let session = session_for(&options);
+        let mut driver = Driver::new(
+            Content::Document(&self.base),
+            None,
+            session,
+            &mut inputs,
+            options,
+            &mut loads,
+            &mut terminal,
+        );
+        while driver.round().unwrap() {}
+        drop(driver);
+        loads.halt();
+        Run {
+            seen: terminal.seen().to_vec(),
+            held: terminal.held.iter().map(|(_, held)| *held).collect(),
+            reads: terminal.held.iter().map(|(reads, _)| *reads).collect(),
+            starts: camera.starts.borrow().clone(),
+            stopped: camera.stopped.borrow().clone(),
+        }
+    }
+}
+
+/// Every read brings the loads that started.
+fn always(_: usize) -> bool {
+    true
+}
+
+/// What a run shows and holds: the screen and the bytes of pictures held
+/// after each frame, and the loads started and stopped, with the reads they
+/// were seen at.
+struct Run {
+    seen: Vec<Seen>,
+    held: Vec<u64>,
+    /// How many reads there had been before each frame.
+    reads: Vec<usize>,
+    starts: Vec<(usize, ImageKey)>,
+    stopped: Vec<(usize, ImageKey)>,
+}
+
+impl Run {
+    /// The loads seen started at the reads `reads`, with their documents.
+    fn started_in(&self, reads: Range<usize>) -> Vec<(usize, String)> {
+        (self.starts.iter())
+            .filter(|(at, _)| reads.contains(at))
+            .map(|(_, key)| (key.document(), key.to_string()))
+            .collect()
+    }
+}
+
+/// The photos `seen` shows, each once, by the stem of their file, with
+/// whether each is drawn or a box stands in for it.
+fn shown(seen: &Seen) -> Vec<(String, bool)> {
+    let text = seen.text();
+    let mut found: Vec<(String, bool)> = (text.split('⟦').skip(1))
+        .filter_map(|marker| {
+            let marker = marker.split('⟧').next()?;
+            let name = marker.split(' ').next()?;
+            name.starts_with('p')
+                .then(|| (name.to_owned(), !marker.ends_with("dimmed")))
+        })
+        .collect();
+    found.sort();
+    found.dedup_by(|one, other| one.0 == other.0);
+    found
+}
+
+/// The photos `seen` shows, each once.
+fn in_view(seen: &Seen) -> Vec<String> {
+    shown(seen).into_iter().map(|(name, _)| name).collect()
+}
+
+/// Asserts that after each frame of `run` the store held at most `budget`
+/// bytes, or the bytes of the photos of `photo` bytes in view when those
+/// alone are more.
+fn within(run: &Run, budget: u64, photo: u64) {
+    assert_eq!(run.held.len(), run.seen.len(), "a reading a frame");
+    assert!(!run.held.is_empty(), "frames were drawn");
+    for (frame, (held, seen)) in run.held.iter().zip(&run.seen).enumerate() {
+        let shown = in_view(seen).len() as u64 * photo;
+        assert!(
+            *held <= budget.max(shown),
+            "frame {frame}: {held} bytes held, over the budget of {budget} and the {shown} \
+             of the photos in view {:?}",
+            in_view(seen)
+        );
+    }
+}
+
+/// The bytes of a photo of `size` pixels.
+fn bytes_of((width, height): (u32, u32)) -> u64 {
+    u64::from(width) * u64::from(height) * 4
+}
+
+/// `step` `steps` times, with two reads after each for the loads to come,
+/// after two reads at the start, and then `q`.
+fn stepping(step: &[u8], steps: usize) -> Vec<&[u8]> {
+    let mut keys: Vec<&[u8]> = vec![b"", b""];
+    for _ in 0..steps {
+        keys.extend([step, b"", b""]);
+    }
+    keys.push(b"q");
+    keys
+}
+
+#[test]
+fn scrolling_through_24_large_photos_holds_no_more_than_the_budget() {
+    let run = Photos::new(photos(24, None), PHOTO, stepping(b" ", 30)).run(always);
+    within(&run, BUDGET, bytes_of(PHOTO));
+    // The photos come again as the view reaches them: each was read when
+    // the document opened, and most again on the way down.
+    assert!(run.starts.len() > 24 + 12, "{} loads", run.starts.len());
+}
+
+#[test]
+fn jumping_between_the_two_ends_of_24_large_photos_holds_no_more_than_the_budget() {
+    let mut keys: Vec<&[u8]> = vec![b"", b""];
+    for _ in 0..3 {
+        keys.extend([b"G".as_slice(), b"", b"", b"g", b"", b""]);
+    }
+    keys.push(b"q");
+    let run = Photos::new(photos(24, None), PHOTO, keys).run(always);
+    within(&run, BUDGET, bytes_of(PHOTO));
+    // Each end is drawn whole once its photos came.
+    let last = run.seen.last().expect("a frame");
+    assert!(
+        shown(last).iter().all(|(_, drawn)| *drawn),
+        "{:?}",
+        shown(last)
+    );
+}
+
+#[test]
+fn a_second_document_of_photos_over_the_first_holds_no_more_than_the_budget() {
+    let mut keys: Vec<&[u8]> = vec![b"", b"", b" ", b"", b"", b"g", b"\t", b"\r", b"", b""];
+    keys.extend([b" ".as_slice(), b"", b"", b" ", b"", b""]);
+    keys.extend([BACKSPACE, b"", b"", b" ", b"", b"", b"q"]);
+    let mut photos = Photos::new(photos(24, Some("more.md")), PHOTO, keys);
+    photos.opens = Some(self::photos(24, None));
+    let run = photos.run(always);
+    within(&run, BUDGET, bytes_of(PHOTO));
+}
+
+#[test]
+fn with_a_small_budget_no_photo_loads_twice_while_the_view_stays_still() {
+    let keys = stepping(b"d", 60);
+    let mut photos = Photos::new(photos(24, None), SMALL, keys.clone());
+    photos.budget = Some(16 * MEGABYTE as u64);
+    let run = photos.run(always);
+    within(&run, 16 * MEGABYTE as u64, bytes_of(SMALL));
+    // The view moves at the reads that give a key, and stays still between
+    // them: what starts while it is still starts once.
+    let moves = |read: usize| keys[..read].iter().filter(|keys| !keys.is_empty()).count();
+    let mut seen = std::collections::HashSet::new();
+    for (read, key) in &run.starts {
+        assert!(
+            seen.insert((moves(*read), key.clone())),
+            "{key} loaded twice while the view stayed still, at read {read}: {:?}",
+            run.starts
+        );
+    }
+    // The photos came again on the way down, and the last is drawn.
+    assert!(run.starts.len() > 24 + 12, "{} loads", run.starts.len());
+    let last = run.seen.last().expect("a frame");
+    assert!(
+        shown(last)
+            .iter()
+            .any(|(name, drawn)| name == "p24" && *drawn),
+        "{:?}",
+        shown(last)
+    );
+}
+
+#[test]
+fn the_loads_of_what_is_wanted_carry_on_until_they_come_and_stop_when_not_wanted() {
+    // A budget of 16 MB holds two photos: those at the end, let go of when
+    // the document opened, load again when the view jumps there.
+    let keys: Vec<&[u8]> = vec![b"", b"", b"G", b"", b"", b"", b"g", b"", b"", b"q"];
+    let mut photos = Photos::new(photos(24, None), SMALL, keys);
+    photos.budget = Some(16 * MEGABYTE as u64);
+    // The loads come at the second read only: those started after it run on.
+    let run = photos.run(|read| read == 1);
+    let jumped = run.started_in(3..4);
+    assert!(!jumped.is_empty(), "the end loads again: {:?}", run.starts);
+    assert!(
+        jumped.iter().all(|(_, key)| key.as_str() >= "p20"),
+        "{jumped:?}"
+    );
+    // While the view stays at the end the poll keeps them: none starts
+    // again, and none stops.
+    assert_eq!(run.started_in(4..7), [], "{:?}", run.starts);
+    let stopped_early: Vec<_> = (run.stopped.iter()).filter(|(at, _)| *at < 7).collect();
+    assert_eq!(stopped_early, [] as [&(usize, ImageKey); 0]);
+    // Back at the top, they are no longer wanted, and stop.
+    let stopped: Vec<String> = (run.stopped.iter())
+        .filter(|(at, _)| *at >= 7)
+        .map(|(_, key)| key.to_string())
+        .collect();
+    let mut wanted: Vec<String> = jumped.into_iter().map(|(_, key)| key).collect();
+    wanted.sort();
+    let mut stopped = stopped;
+    stopped.sort();
+    assert_eq!(stopped, wanted);
+}
+
+/// A run that opens a second document of photos over the first from its
+/// fourth photo, pages down in it, and goes back, on kitty or `sixel`:
+/// with `resize`, the window is narrower from the second page down on.
+/// Gives the run, and the numbers of the reads that open and go back.
+fn covered(sixel: bool, resize: bool) -> (Run, (usize, usize)) {
+    let mut keys: Vec<&[u8]> = vec![b"", b""];
+    // To the fourth photo, whose link is the one in view.
+    keys.extend([b"/four\r".as_slice(), b"", b"", b"\t"]);
+    let open = keys.len();
+    keys.extend([b"\r".as_slice(), b"", b"", b" ", b"", b"", b" ", b"", b""]);
+    let back = keys.len();
+    // Down at once after going back, before any photo can come: the lines
+    // there are those of the layout kept while the view was covered.
+    keys.extend([BACKSPACE, b" ", b"", b"", b"q"]);
+    let mut source = String::new();
+    for n in 1..=12 {
+        let link = if n == 4 { " [four](more.md)" } else { "" };
+        source.push_str(&format!("Photo {n}{link}\n\n![photo {n}](p{n:02}.png)\n\n"));
+    }
+    let mut photos = Photos::new(crate::typeset::parse::parse(&source), PHOTO, keys);
+    photos.opens = Some(self::photos(12, None));
+    photos.sixel = sixel;
+    if resize {
+        photos.sizes = vec![window(80, 24); back - 3];
+        photos.sizes.extend(vec![window(60, 24); 8]);
+    }
+    // Nothing comes once the view is back: what shows then was held.
+    (photos.run(move |read| read < back), (open, back))
+}
+
+#[test]
+fn going_back_draws_the_return_screen_without_a_load() {
+    for (sixel, resize) in [(true, false), (false, true)] {
+        let case = format!("sixel {sixel}, resize {resize}");
+        let (run, (open, back)) = covered(sixel, resize);
+        within(&run, BUDGET, bytes_of(PHOTO));
+        // The second document's photos pushed the first's out but for the
+        // screen it showed when the link was followed.
+        let frame_after = |read: usize| {
+            (run.reads.iter())
+                .position(|reads| *reads > read)
+                .expect("a frame after the read")
+        };
+        let left = &run.seen[frame_after(open) - 1];
+        let returned = &run.seen[frame_after(back)];
+        assert!(
+            !in_view(left).is_empty(),
+            "{case}: photos in view when leaving"
+        );
+        assert_eq!(in_view(returned), in_view(left), "{case}");
+        assert!(
+            shown(returned).iter().all(|(_, drawn)| *drawn),
+            "{case}: {:?}",
+            shown(returned)
+        );
+        // A photo let go of while the view was covered is a box when it
+        // comes into view, as the layout kept meanwhile was let go of; the
+        // terminal does not draw it from a copy it kept.
+        let down = shown(&run.seen[frame_after(back + 1)]);
+        let gone: Vec<_> = (down.iter())
+            .filter(|(name, _)| !in_view(left).contains(name))
+            .collect();
+        assert!(!gone.is_empty(), "{case}: {down:?}");
+        assert!(gone.iter().all(|(_, drawn)| !drawn), "{case}: {down:?}");
+        let loaded_again: Vec<_> = (run.started_in(back..usize::MAX).into_iter())
+            .filter(|(document, key)| {
+                *document == 0
+                    && in_view(left)
+                        .iter()
+                        .any(|name| key.starts_with(name.as_str()))
+            })
+            .collect();
+        assert_eq!(loaded_again, [], "{case}");
+        // The base's other photos were let go of meanwhile.
+        let held = (run.reads.iter().zip(&run.held))
+            .filter(|(reads, _)| **reads > open && **reads <= back)
+            .map(|(_, held)| *held);
+        assert!(
+            held.max().is_some_and(|held| held > 3 * bytes_of(PHOTO)),
+            "{case}"
+        );
+    }
+}
+
+#[test]
+fn a_page_laid_out_again_in_the_round_loads_its_picture_let_go_of() {
+    // Reading mode lays out only the pages near the view: at the end, those
+    // at the top are let go of, and laid out again in the same round when
+    // the view comes back to them.
+    let keys: Vec<&[u8]> = vec![b"", b"", b"G", b"", b"", b"g", b"", b"", b"q"];
+    let mut photos = Photos::new(photos(24, None), SMALL, keys);
+    photos.budget = Some(16 * MEGABYTE as u64);
+    photos.reading = true;
+    // Nothing comes after the jump to the end, so no round ends there: the
+    // first photo loads again within the round.
+    let run = photos.run(|read| read <= 3);
+    let back: Vec<_> = run
+        .started_in(6..9)
+        .into_iter()
+        .map(|(_, key)| key)
+        .collect();
+    assert!(back.contains(&"p01.png".to_owned()), "{:?}", run.starts);
+}

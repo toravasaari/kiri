@@ -427,6 +427,21 @@ resize the encoder forgets what it sent, and the page drawn whole sends the
 images again; a terminal the table does not name is taken as kitty is, with
 no limit and its images kept.
 
+kiri has a budget of its own for the pictures it holds decoded, 256 MB, apart
+from the terminal's. At the end of each round a view is on top, it notes the
+pictures its lines place, nearest the view first, by the same walk as the
+encoder (`src/typeset/placements.rs`); at the start of the next round, when
+the store holds more than the budget, the pager lets go of the pixels of
+those the notes do not protect (`src/session/eviction.rs`): the pictures in
+view are always kept, then the screen the view under the top shows when one
+goes back to it, then the nearest while they fit. Those of covered views go
+first, then the top's, each shown longest ago first. A picture let go of
+keeps its size, so it is laid out as a box of the same rows, and the
+layouts kept with its pixels are dropped; it is read again when it is
+protected again, also while the view scrolls. Only image files decoded go:
+not diagrams, headings, an image file given as an argument, nor a picture
+shown in the middle of text.
+
 The presenter (`src/present/presenter.rs`) keeps what the screen shows, so
 a pager frame writes only the rows that changed since the last one, such as
 the status line after a key or the picture of one animation. A line taller

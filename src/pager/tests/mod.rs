@@ -27,6 +27,7 @@ mod harness;
 mod help_mouse;
 mod help_shade;
 mod idle;
+mod image_budget;
 mod images;
 mod layers;
 mod links;
@@ -155,6 +156,9 @@ struct Fake {
     flushed: Option<Box<dyn FnMut()>>,
     /// What each frame showed, as the scene meant it.
     seen: Vec<Seen>,
+    /// The bytes of decoded pictures the store held after each frame, with
+    /// how many reads there had been.
+    held: Vec<(usize, u64)>,
     /// The reads, counting from 0, after which tmux's hook signals; each is
     /// told once by [`Terminal::moved`].
     moves: VecDeque<usize>,
@@ -176,6 +180,7 @@ impl Fake {
             hook: None,
             flushed: None,
             seen: Vec::new(),
+            held: Vec::new(),
             moves: VecDeque::new(),
             signalled: Default::default(),
         }
@@ -328,6 +333,10 @@ impl Terminal for Fake {
 
     fn drew(&mut self, scene: &Scene<'_>, rows: &dyn Fn(&Line) -> u8) {
         self.seen.push(Seen::of(scene, rows));
+    }
+
+    fn holds(&mut self, images: &Images) {
+        self.held.push((self.waits.len(), images.held_bytes()));
     }
 }
 

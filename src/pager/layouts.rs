@@ -21,7 +21,7 @@
 //! `Effect::Turn`: Enter on a link to a Markdown file that is not shown
 //! opens a view, and Backspace goes back to one below.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 use super::extend::{self, near};
@@ -32,6 +32,7 @@ use crate::present::encoder::{Command, Encoder};
 use crate::present::presenter::Presenter;
 use crate::session::commands::Topic;
 use crate::session::deck::Sheet;
+use crate::session::eviction::{self, Note};
 use crate::session::follow::Turn;
 use crate::session::panels::{self, Panel, help};
 use crate::session::sources::{Session, Source, SourceFile, ViewId};
@@ -374,6 +375,10 @@ pub(crate) struct Views<'a> {
     /// automatic reload, which does not measure them again.
     tables: HashMap<Sheet, Tables>,
     places: HashMap<Sheet, View>,
+    /// What each view noted of its pictures when its last round on top
+    /// ended, which the pictures let go of at the start of a round are
+    /// chosen by: of its own, so that `place_of` taking the place leaves it.
+    notes: HashMap<Sheet, Note>,
     /// The commands that stop the animations of a view that was covered,
     /// sent once the next layout has a writer.
     stops: Vec<Command>,
@@ -388,6 +393,7 @@ impl<'a> Views<'a> {
             shows: HashMap::from([(Sheet::Base, Shows::Lent(content))]),
             tables: HashMap::from([(Sheet::Base, tables)]),
             places: HashMap::new(),
+            notes: HashMap::new(),
             stops: Vec::new(),
         }
     }
@@ -440,6 +446,12 @@ impl<'a> Views<'a> {
         self.places.insert(sheet, view);
     }
 
+    /// The view of `sheet` noted `note` of its pictures when its round
+    /// ended, in place of what it noted before.
+    pub(super) fn noted(&mut self, sheet: Sheet, note: Note) {
+        self.notes.insert(sheet, note);
+    }
+
     /// The commands that stop the animations of the view that was covered,
     /// once, as the next round sends them.
     pub(crate) fn take_stops(&mut self) -> Vec<Command> {
@@ -450,6 +462,7 @@ impl<'a> Views<'a> {
     fn retain(&mut self, listed: &[Sheet]) {
         self.shows.retain(|sheet, _| listed.contains(sheet));
         self.places.retain(|sheet, _| listed.contains(sheet));
+        self.notes.retain(|sheet, _| listed.contains(sheet));
         self.tables.retain(|sheet, _| listed.contains(sheet));
     }
 }
@@ -479,6 +492,7 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
             reading,
             planner,
             image_memory,
+            image_budget,
             sending,
             settings,
             place,
@@ -521,6 +535,9 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
                     hidden: false,
                     planned: Vec::new(),
                     planned_for: None,
+                    budget: image_budget as u64,
+                    return_screen: Vec::new(),
+                    wanted_at: None,
                 },
                 // What the terminal holds of the images, kept from one layout
                 // to the next, within the budget.
@@ -540,6 +557,7 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
         for Arrived { key, image, .. } in self.tools.source.arrived.drain(..) {
             self.tools.inputs.images.came(key, image);
         }
+        self.evict();
         let (sheet, view) = self.top();
         let content = self.views.content(sheet);
         let (size, width) = (self.size, self.width);
@@ -552,6 +570,39 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
         );
         self.plan(sheet, view);
         (sheet, view, self.tools.inputs.caps.clone())
+    }
+
+    /// Lets go of the pictures past the budget, as the views noted them at
+    /// the end of their last rounds on top ([`eviction::evictions`]), and
+    /// of the kept layouts whose lines place one, so that those are laid out
+    /// anew with a box in its place. The return screen of the view under the
+    /// top is told to the loads, which keep it with the rest of what is
+    /// protected.
+    fn evict(&mut self) {
+        let deck: Vec<Sheet> = (self.state.deck.sheets())
+            .filter(|sheet| !matches!(sheet, Sheet::Help))
+            .collect();
+        let notes: Vec<Option<&Note>> = deck
+            .iter()
+            .map(|sheet| self.views.notes.get(sheet))
+            .collect();
+        let under = notes.len().checked_sub(2).and_then(|under| notes[under]);
+        self.tools.source.return_screen =
+            under.map_or(Vec::new(), |note| note.in_view().cloned().collect());
+        let (images, budget) = (&mut self.tools.inputs.images, self.tools.source.budget);
+        let gone = eviction::evictions(images, budget, &notes);
+        if gone.is_empty() {
+            return;
+        }
+        for key in &gone {
+            images.evict(key);
+        }
+        let gone: HashSet<_> = gone.into_iter().collect();
+        for (sheet, note) in &self.views.notes {
+            if note.places(&gone) {
+                self.layouts.drop_layout(*sheet);
+            }
+        }
     }
 
     /// The sheet of the document on top, and its view.

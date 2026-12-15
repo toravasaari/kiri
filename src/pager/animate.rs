@@ -26,6 +26,7 @@ use crate::present::encoder::{Command, Near};
 use crate::present::output::Writer;
 use crate::present::presenter::Presenter;
 use crate::session::animation::{self, ANSWER_WAIT, Pacing};
+use crate::session::eviction;
 use crate::session::frame::Frame;
 use crate::session::state::State;
 use crate::session::step::{Msg, Pager};
@@ -227,7 +228,11 @@ pub(super) fn draw(
         visible: shifted,
         drawn: &frame.lines,
     }]);
+    // The pictures in view were shown now, which the budget of decoded
+    // pictures lets go of last.
+    writer.images().touch(eviction::in_view(lines, visible));
     out.drew(&scene, &|line| writer.rows(line));
+    out.holds(writer.images());
     presenter.view_at(pager.layout.view.top(), pager.layout.lines, |line| {
         writer.rows(line)
     });

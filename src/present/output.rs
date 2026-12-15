@@ -365,6 +365,11 @@ impl<'a> Writer<'a> {
         }
     }
 
+    /// The pictures it draws from.
+    pub fn images(&self) -> &'a Images {
+        self.images
+    }
+
     /// The rows written from now on are in an area that ends at `edge`; with
     /// `None` they are on the whole window, as they are at first.
     pub fn edge(&mut self, edge: Option<Edge>) {
