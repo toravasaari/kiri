@@ -936,6 +936,20 @@ fn the_percent_of_a_view_that_is_not_whole_is_at_most_99() {
 }
 
 #[test]
+fn the_percent_of_a_view_that_is_not_whole_is_the_share_it_is_given() {
+    let mut view = partial(40, 10);
+    view.scroll(Motion::PageDown);
+    // The rows laid say 50: they are not the document.
+    assert_eq!(view.position().percent, 50);
+    assert_eq!(view.position_by(Some(12)).percent, 12);
+    assert_eq!(view.position_by(Some(100)).percent, 99);
+    assert_eq!(view.position_by(None).percent, 50);
+    // A whole layout counts its rows.
+    view.set_whole(true);
+    assert_eq!(view.position_by(Some(12)).percent, 50);
+}
+
+#[test]
 fn the_end_motion_of_a_view_that_is_not_whole_is_kept_as_the_need() {
     let mut view = partial(10, 4);
     assert_eq!(view.need(), None);

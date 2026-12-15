@@ -2,7 +2,7 @@
 //! sees and finds in it, whether it is laid out whole or a stretch at a
 //! time.
 
-use super::reading::{WINDOW, band_at, reading, reading_harness};
+use super::reading::{WINDOW, band_at, percents_after_m, reading, reading_harness};
 use super::*;
 use crate::session::step::harness::Harness;
 use crate::testing::RUST_OVER_LINES;
@@ -183,4 +183,19 @@ fn the_view_in_a_long_block_is_where_it_was_after_a_file_is_opened_and_left() {
     assert!(opened.contains("› other.md"), "the file shows: {opened}");
     harness.keys(b"\x7f").waited_out();
     assert!(shows(&mut harness, &code, 7_010), "back in the block");
+}
+
+#[test]
+fn the_percent_of_a_long_block_laid_to_a_place_is_the_place_in_the_document() {
+    // The line 1997 is a tenth of the way down.
+    let source = document(&code(LINES));
+    let mut harness = Harness::new(&source, WINDOW)
+        .caps(Capabilities::kitty_with_cells(WINDOW.0))
+        .reading_on_m(reading());
+    let shown = percents_after_m(&mut harness, "m1997z");
+    assert!(shown.len() > 1, "frames were drawn on the way: {shown:?}");
+    assert!(
+        shown.iter().all(|percent| (7..=13).contains(percent)),
+        "every percent shown is about a tenth: {shown:?}"
+    );
 }

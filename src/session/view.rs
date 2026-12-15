@@ -280,6 +280,27 @@ impl View {
         }
     }
 
+    /// The first line below the view, or the last line when the view is at
+    /// the end of the lines: where [`View::position`] counts the rows down
+    /// to.
+    pub fn bottom(&self) -> usize {
+        self.visible().end.min(self.heights.len().saturating_sub(1))
+    }
+
+    /// [`View::position`], where `share` says how far down the document
+    /// the view's bottom is, in percent, when the lines do not: while the
+    /// layout is not whole the rows laid are not the document's, and their
+    /// percent falls as the layout goes on, while the place in the
+    /// document stays. A whole layout is as `position` says.
+    pub fn position_by(&self, share: Option<u8>) -> Position {
+        match (self.whole, share) {
+            (false, Some(percent)) => Position {
+                percent: percent.min(99),
+            },
+            _ => self.position(),
+        }
+    }
+
     /// How far down the document the view is.
     pub fn position(&self) -> Position {
         let down: usize = self.heights[..self.visible().end].iter().sum();

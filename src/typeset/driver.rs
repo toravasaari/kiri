@@ -37,6 +37,7 @@ use crate::typeset::layout::table::Wants;
 use crate::typeset::layout::{Cells, CellsSaved, Derived, texts_hidden, with_cells};
 use crate::typeset::model::{Block, Document, File, Inline, Table};
 use crate::typeset::near::{measured, pending, show, work};
+use crate::typeset::position::{Pos, Within};
 use crate::typeset::progress::{Progress, advance};
 use crate::typeset::reading::engine::Reading;
 use crate::typeset::stretch::{self, Stretch};
@@ -505,6 +506,31 @@ pub(super) fn stretch_done() {
 pub enum Content<'a> {
     Document(&'a Document),
     Files(&'a [File]),
+}
+
+impl Content<'_> {
+    /// How far into the source `pos` is, in percent of its bytes, the files
+    /// of several one after another; `None` when the places of the blocks
+    /// are not known. Where the layout is only laid to a place, this is how
+    /// far down the document that place is: the lines laid say only how far
+    /// down what is laid.
+    pub fn share_at(&self, pos: &Pos) -> Option<u8> {
+        let documents: Vec<&Document> = match self {
+            Content::Document(document) => vec![document],
+            Content::Files(files) => files.iter().map(|file| &file.document).collect(),
+        };
+        let sizes = (documents.iter())
+            .map(|document| document.places.source_size())
+            .collect::<Option<Vec<_>>>()?;
+        let offset = match pos.within {
+            Within::Text { offset, .. } => offset,
+            _ => 0,
+        };
+        let inside = documents.get(pos.file)?.places.byte_at(&pos.path, offset)?;
+        let down = sizes[..pos.file].iter().sum::<usize>() + inside;
+        let percent = (down * 100).checked_div(sizes.iter().sum())?;
+        Some(u8::try_from(percent.min(100)).unwrap_or(100))
+    }
 }
 
 /// `content` laid out with `inputs`.

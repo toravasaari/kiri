@@ -2,7 +2,7 @@
 //! document hands the layout of pages only what the view needs, and the rest
 //! is laid out near the view, in idle time and on the way to a place.
 
-use super::reading::{WINDOW, band_at, line_of, reading, reading_harness};
+use super::reading::{WINDOW, band_at, line_of, percents_after_m, reading, reading_harness};
 use super::*;
 use crate::session::sidebar::Visibility;
 use crate::session::step::harness::Harness;
@@ -456,4 +456,18 @@ fn a_jump_past_the_frontier_is_placed_as_it_is_when_the_place_is_laid_out() {
         "a place of its own in the window"
     );
     assert_eq!(far.view().top(), near.view().top(), "placed alike");
+}
+
+#[test]
+fn the_percent_while_a_layout_goes_on_to_a_place_is_the_place_in_the_document() {
+    let source = sections(2 * SECTIONS, "");
+    let mut harness = Harness::new(&source, WINDOW)
+        .caps(Capabilities::kitty_with_cells(WINDOW.0))
+        .reading_on_m(reading());
+    let shown = percents_after_m(&mut harness, "m300z");
+    assert!(shown.len() > 2, "frames were drawn on the way: {shown:?}");
+    assert!(
+        shown.iter().all(|percent| (7..=13).contains(percent)),
+        "every percent shown is about a tenth: {shown:?}"
+    );
 }

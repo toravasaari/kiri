@@ -1,7 +1,8 @@
 use super::*;
 use crate::typeset::caps::Capabilities;
-use crate::typeset::model::Block;
+use crate::typeset::model::{Block, Document};
 use crate::typeset::parse::parse;
+use crate::typeset::position::Pos;
 use crate::typeset::style::text;
 use std::rc::Rc;
 
@@ -1455,4 +1456,41 @@ fn a_page_that_starts_inside_a_details_is_restarted_as_it_is_laid_out_whole() {
         }
     }
     assert!(nested_starts > 0, "no page started inside a <details>");
+}
+
+#[test]
+fn the_share_of_a_place_is_its_byte_over_the_bytes_of_the_source() {
+    let source = "# One\n\nfirst paragraph\n\n# Two\n\nsecond paragraph\n";
+    let document = parse(source);
+    let content = Content::Document(&document);
+    let at = |block: usize| content.share_at(&Pos::block(0, &[block])).unwrap();
+    assert_eq!(at(0), 0);
+    assert_eq!(
+        usize::from(at(2)),
+        "# One\n\nfirst paragraph\n\n".len() * 100 / (source.len() - 1)
+    );
+    assert!(at(1) < at(2) && at(2) < at(3));
+    // A byte of a text counts from the start of its block, and an end
+    // place in a code block is the end of the source.
+    let code = crate::typeset::parse::file("0123456789\n0123456789\n", None);
+    let content = Content::Document(&code);
+    assert_eq!(content.share_at(&Pos::text(0, &[0], 0, 11)), Some(50));
+    // A document that has no places has no share.
+    let bare = Document::new(vec![Block::Paragraph(Vec::new())]);
+    assert_eq!(
+        Content::Document(&bare).share_at(&Pos::block(0, &[0])),
+        None
+    );
+}
+
+#[test]
+fn the_share_of_a_place_in_several_files_counts_the_files_before_it() {
+    let files = [
+        file_of("a", &"a".repeat(100)),
+        file_of("b", &"b".repeat(100)),
+    ];
+    let content = Content::Files(&files);
+    assert_eq!(content.share_at(&Pos::block(1, &[0])), Some(50));
+    assert_eq!(content.share_at(&Pos::block(0, &[0])), Some(0));
+    assert_eq!(content.share_at(&Pos::block(2, &[0])), None);
 }
