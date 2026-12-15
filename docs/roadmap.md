@@ -2034,6 +2034,10 @@ go.
   mode.
 - Block pictures in `TERM=dumb` and `vt*` terminals: what their fonts draw
   is not measured; they could be left out of the automatic choice.
+- Keys that scroll a band in reading mode to its left or right edge, for a
+  long line such as a log's.
+- Long code blocks in reading mode: the number of lines in a stretch
+  chosen so that the gap where two stretches meet is under a pixel.
 
 ## Bugs
 
