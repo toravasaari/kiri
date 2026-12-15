@@ -2363,7 +2363,9 @@ It reloads only after the writing pauses.
 
 #### B32 The built-in Mermaid renderer has no time limit and cannot be stopped
 
-A diagram of about 340 nodes fails with the renderer's own message.
+A diagram of about 340 nodes fails with the renderer's own message. Fix:
+a deadline on merman's `OperationControl` and its `Constrained` resource
+profile; a diagram past either stays code.
 
 #### B33 A raw HTML block is not wrapped (fixed)
 
