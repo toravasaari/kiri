@@ -521,7 +521,6 @@ pub fn lines(blocks: &[impl Laid], ids: &[Ids], reading: &Reading, setting: &Set
         diagrams,
         cell,
         inline_errors,
-        keys: RefCell::new(Vec::new()),
         reading,
     };
     let mut page = page::lay_out_from(
@@ -652,11 +651,10 @@ pub fn lines(blocks: &[impl Laid], ids: &[Ids], reading: &Reading, setting: &Set
     }
     // Over the bottom row of each picture still loading, a band that says
     // so, from where the picture starts.
-    let keys = gallery.keys.into_inner();
-    for loading in loading {
-        let (Some(key), true) = (keys.get(loading.tag), !lines.is_empty()) else {
+    for loading in loading.iter().filter(|loading| loading.loading) {
+        if lines.is_empty() {
             continue;
-        };
+        }
         let first = ((loading.rows.start / cell_height).floor() as usize).min(lines.len() - 1);
         let last = (((loading.rows.end / cell_height).ceil() as usize).saturating_sub(1))
             .clamp(first, lines.len() - 1);
@@ -667,7 +665,8 @@ pub fn lines(blocks: &[impl Laid], ids: &[Ids], reading: &Reading, setting: &Set
             indent,
             low: true,
         };
-        lines[last].loading = Some(layout::loading(caps, key.clone(), last - first, band).into());
+        lines[last].loading =
+            Some(layout::loading(caps, loading.key.clone(), last - first, band).into());
     }
     Cut {
         lines,

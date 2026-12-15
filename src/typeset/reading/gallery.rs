@@ -1,7 +1,6 @@
 //! The pictures of a page in reading mode, found in the images that were
 //! loaded for the document.
 
-use std::cell::RefCell;
 use std::rc::Rc;
 
 use image::RgbaImage;
@@ -27,8 +26,6 @@ pub(super) struct Gallery<'a> {
     pub(super) cell: (u16, u16),
     /// Whether a diagram that could not be drawn tells why below its code.
     pub(super) inline_errors: bool,
-    /// The keys of the pictures that are loading, which their tags number.
-    pub(super) keys: RefCell<Vec<ImageKey>>,
     /// The reading mode this lays out for: its zoom sizes the pictures, and
     /// the pictures of the last layout, which this one takes from, are in
     /// it.
@@ -50,11 +47,6 @@ impl Gallery<'_> {
             f64::from(room.0),
             f64::from(room.1).min(f64::from(MAX_ROWS) * f64::from(self.cell.1)),
         );
-        let tag = || {
-            let mut keys = self.keys.borrow_mut();
-            keys.push(key.clone());
-            keys.len() - 1
-        };
         let drawn = |source: &Source, dimmed: bool| {
             let size = sizes::pixel_size(source.size(), wanted, css, room)?;
             let mut pixels = source.render(size.0, size.1);
@@ -76,7 +68,8 @@ impl Gallery<'_> {
                 Picture::Ready {
                     pixels,
                     id,
-                    loading: None,
+                    key: Some(key),
+                    loading: false,
                     depth: 0.0,
                 }
             }
@@ -87,26 +80,28 @@ impl Gallery<'_> {
             }
             (Some(Err(_)), _) => Picture::None,
             (_, Some(Placeholder::Dimmed(old))) => match drawn(old, true) {
-                Some(pixels) => ready(pixels, Some(tag())),
+                Some(pixels) => ready(pixels, key),
                 None => Picture::None,
             },
             (_, Some(&Placeholder::Rows(rows))) => Picture::Loading {
                 width: u32::from(self.cell.0),
                 height: u32::from(rows) * u32::from(self.cell.1),
-                tag: tag(),
+                key,
             },
             _ => Picture::None,
         }
     }
 }
 
-/// `pixels` as a picture, with an id from what they are.
-fn ready(pixels: RgbaImage, loading: Option<usize>) -> Picture {
+/// `pixels` as the stand-in of the picture `key`, with an id from what they
+/// are.
+fn ready(pixels: RgbaImage, key: ImageKey) -> Picture {
     let (pixels, id) = Pixels::with_id(pixels);
     Picture::Ready {
         pixels: Rc::new(pixels),
         id,
-        loading,
+        key: Some(key),
+        loading: true,
         depth: 0.0,
     }
 }
@@ -119,6 +114,7 @@ impl Pictures for Gallery<'_> {
             Picture::Ready {
                 pixels,
                 id,
+                key,
                 loading,
                 ..
             } => {
@@ -129,6 +125,7 @@ impl Pictures for Gallery<'_> {
                 Picture::Ready {
                     pixels,
                     id,
+                    key,
                     loading,
                     depth,
                 }

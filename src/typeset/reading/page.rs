@@ -46,6 +46,7 @@ use std::rc::Rc;
 use image::RgbaImage;
 
 use crate::typeset::grid;
+use crate::typeset::images::ImageKey;
 use crate::typeset::model::{AlertKind, Block, Image, Inline};
 use crate::typeset::reading::fonts::Fonts;
 use crate::typeset::reading::glyph_cache::GlyphCache;
@@ -199,19 +200,24 @@ pub enum Picture {
     /// diagram the code.
     None,
     /// Its pixels, at the size they are shown at, and an id of what they
-    /// are, so that the same page of other pixels is another page. Set
-    /// when what shows is a stand-in while the real one loads.
+    /// are, so that the same page of other pixels is another page. `key`
+    /// is the image's, and `loading` is set when what shows is a stand-in
+    /// while the real one loads.
     Ready {
         pixels: Rc<Pixels>,
         id: u64,
-        loading: Option<usize>,
+        key: Option<ImageKey>,
+        loading: bool,
         /// How many of its pixels are below the baseline it stands on in
         /// a line of text; none unless it is a formula in one.
         depth: f32,
     },
-    /// Not here yet: room for it, and a tag for the pictures to find it
-    /// by.
-    Loading { width: u32, height: u32, tag: usize },
+    /// Not here yet: room for it, and its key.
+    Loading {
+        width: u32,
+        height: u32,
+        key: ImageKey,
+    },
     /// A diagram that could not be drawn: the message to show below its
     /// code, if any.
     Failed(Option<String>),
@@ -356,7 +362,7 @@ pub struct Page {
     pub blocks: Vec<Placed>,
     /// The code blocks and tables that scroll, in order.
     pub bands: Vec<Band>,
-    /// The pictures not loaded yet, or standing in for ones loading.
+    /// Every picture drawn that has a key, loaded or not.
     pub loading: Vec<Loading>,
     /// The ids of the pictures on the page, in order, which are part of
     /// what the page shows.
@@ -588,14 +594,17 @@ impl Page {
     }
 }
 
-/// A picture that is loading: where it is and the tag its `Pictures` gave.
+/// A picture drawn on the page: where it is and its key, and whether it is
+/// still loading (the record keeps its name from when only those had one).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Loading {
     /// The pixels it covers, from the top of the page.
     pub rows: Range<f32>,
     pub x: f32,
     pub width: f32,
-    pub tag: usize,
+    pub key: ImageKey,
+    /// Whether it still loads: it is a stand-in or room for what will be.
+    pub loading: bool,
 }
 
 /// Something drawn on the page, with the pixels it may reach.

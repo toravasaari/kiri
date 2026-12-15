@@ -1,4 +1,5 @@
 use super::*;
+use crate::typeset::images::ImageKey;
 use crate::typeset::model::{AlertKind, Alignment, Document, List, ListItem, Table};
 use crate::typeset::parse::parse;
 use crate::typeset::reading::text::Script;
@@ -1713,7 +1714,8 @@ fn solid(width: u32, height: u32, colour: [u8; 3], id: u64) -> Picture {
     Picture::Ready {
         pixels: Rc::new(Pixels::new(pixels)),
         id,
-        loading: None,
+        key: None,
+        loading: false,
         depth: 0.0,
     }
 }
@@ -1783,7 +1785,7 @@ fn a_picture_still_loading_keeps_its_room_and_says_where_it_is() {
         image: |_| Picture::Loading {
             width: 10,
             height: 60,
-            tag: 3,
+            key: ImageKey::from("x.png"),
         },
         ..NOTHING
     };
@@ -1795,10 +1797,38 @@ fn a_picture_still_loading_keeps_its_room_and_says_where_it_is() {
             rows: 0.0..60.0,
             x: 0.0,
             width: 10.0,
-            tag: 3
+            key: ImageKey::from("x.png"),
+            loading: true,
         }]
     );
     assert!(pictures(&page).is_empty());
+}
+
+#[test]
+fn a_picture_held_says_its_key_and_rows_as_one_still_loading_does() {
+    let given = Given {
+        image: |image| match solid(40, 30, [0, 0, 255], 9) {
+            Picture::Ready { pixels, id, .. } => Picture::Ready {
+                pixels,
+                id,
+                key: Some(ImageKey::from(image.url.as_str())),
+                loading: false,
+                depth: 0.0,
+            },
+            other => other,
+        },
+        ..NOTHING
+    };
+    let page = with_pictures("Before.\n\n![alt](held.png)\n\nAfter.\n", &given);
+    assert_eq!(page.loading.len(), 1);
+    let held = &page.loading[0];
+    assert_eq!(held.key, ImageKey::from("held.png"));
+    assert!(!held.loading);
+    assert_eq!(held.rows.end - held.rows.start, 30.0);
+    assert!(held.rows.start > 0.0, "the picture is below the first line");
+    assert_eq!((held.x, held.width), (0.0, 40.0));
+    // The page draws it as it did: one picture item over the same rows.
+    assert_eq!(pictures(&page).len(), 1);
 }
 
 #[test]
@@ -1808,7 +1838,8 @@ fn the_old_image_stands_in_while_a_new_one_loads() {
             Picture::Ready { pixels, id, .. } => Picture::Ready {
                 pixels,
                 id,
-                loading: Some(5),
+                key: Some(ImageKey::from("x.png")),
+                loading: true,
                 depth: 0.0,
             },
             other => other,
@@ -1818,7 +1849,8 @@ fn the_old_image_stands_in_while_a_new_one_loads() {
     let page = with_pictures("![alt](x.png)\n", &given);
     assert_eq!(pictures(&page), [(0.0, 0.0, 40, 30)]);
     assert_eq!(page.loading.len(), 1);
-    assert_eq!(page.loading[0].tag, 5);
+    assert_eq!(page.loading[0].key, ImageKey::from("x.png"));
+    assert!(page.loading[0].loading);
     assert_eq!((page.loading[0].x, page.loading[0].width), (0.0, 40.0));
 }
 

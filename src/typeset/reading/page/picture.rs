@@ -20,20 +20,21 @@ impl Flow<'_> {
         centred: bool,
     ) -> bool {
         let mut reserved = 0.0;
-        let (pixels, loading, height) = match picture {
+        let (pixels, key, loading, height) = match picture {
             Picture::Ready {
                 pixels,
                 id,
+                key,
                 loading,
                 ..
             } => {
                 self.ids.push(id);
                 let height = pixels.height() as f32;
-                (Some((pixels, id)), loading, height)
+                (Some((pixels, id)), key, loading, height)
             }
-            Picture::Loading { width, height, tag } => {
+            Picture::Loading { width, height, key } => {
                 reserved = width as f32;
-                (None, Some(tag), height as f32)
+                (None, Some(key), true, height as f32)
             }
             Picture::None | Picture::Failed(_) => return false,
         };
@@ -68,12 +69,13 @@ impl Flow<'_> {
                 },
             );
         }
-        if let Some(tag) = loading {
+        if let Some(key) = key {
             self.loading.push(Loading {
                 rows: top..top + height,
                 x: left,
                 width: picture_width,
-                tag,
+                key,
+                loading,
             });
         }
         self.y += height;
