@@ -1,12 +1,12 @@
 //! A panel as a document: its look, its frame and its scroll.
 //!
-//! A panel is text that the loop lays out like any document, at the width
-//! [`width`] gives, and that the state engine draws in a frame over the
-//! middle of the screen, from the line its [`Scroll`] is at. The help is
-//! the one there is.
+//! A panel is text that the loop makes with [`lines`] for its [`PanelKind`],
+//! at the width [`width`] gives, and that the state engine draws in a frame
+//! over the middle of the screen, from the line its [`Scroll`] is at. The
+//! help is the one kind there is.
 //!
-//! `Panel` holds the lines the loop laid out, the width they were laid out in
-//! and where each topic starts. `Help` is the help card's scroll, which opens
+//! `Panel` holds the lines `lines` made, the width they were laid out in
+//! and where each topic starts. `PanelScroll` is a panel card's scroll, which opens
 //! at a topic and stops at the ends, and the press, drag and release of the
 //! left button on its bar. `Shape` says where the frame is in the window,
 //! which the drawing and the mouse both ask. `scrollbar` and `bar_cell` give
@@ -22,6 +22,50 @@ use crate::typeset::caps::Capabilities;
 use crate::typeset::color::{Color, Rgb};
 use crate::typeset::style::{Line, Span, Style};
 use crate::typeset::theme::Theme;
+
+/// What a panel is. The help is the one there is; a later kind adds a
+/// variant here and its own key answer in `deck.rs`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum PanelKind {
+    /// The help: the commands by topic.
+    Help,
+}
+
+impl PanelKind {
+    /// The title in the top edge of the panel's frame.
+    pub(crate) fn title(self) -> &'static str {
+        match self {
+            PanelKind::Help => help::TITLE,
+        }
+    }
+
+    /// The width the panel's text is fitted to, before the window limits it.
+    pub(crate) fn fit(self) -> usize {
+        match self {
+            PanelKind::Help => help::fit(),
+        }
+    }
+}
+
+/// The text of the panel `kind` for a window of `window` columns, made in the
+/// look the theme and the capabilities give it, with where each topic
+/// starts. The loop lays it out as a panel does, at the width it says.
+pub(crate) fn lines(kind: PanelKind, window: u16, theme: &Theme, caps: &Capabilities) -> Panel {
+    // Fitted to the window: `--width` sets the text column, and a panel is
+    // laid over the window.
+    let width = width(usize::from(window), kind.fit());
+    match kind {
+        PanelKind::Help => {
+            let look = help::Look::new(theme, caps);
+            let (lines, topics) = help::made(width, &look);
+            Panel {
+                topics,
+                width,
+                lines,
+            }
+        }
+    }
+}
 
 /// Spans to write at a place in the window.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -187,10 +231,10 @@ pub(crate) enum Scroll {
     Line(usize),
 }
 
-/// The help panel on the deck: where it is scrolled to, and the bar's
-/// grip while the left button holds it.
+/// A panel on the deck: where it is scrolled to, and the bar's grip while
+/// the left button holds it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct Help {
+pub(crate) struct PanelScroll {
     pub(crate) scroll: Scroll,
     /// The half rows between the bar's start and the place that was
     /// pressed, while the bar is dragged.
@@ -207,8 +251,8 @@ pub(crate) enum Pressed {
     Inside,
 }
 
-impl Help {
-    /// A help that opens at the heading of `topic`.
+impl PanelScroll {
+    /// A panel that opens at the heading of `topic`.
     pub(crate) fn at(topic: Topic) -> Self {
         Self {
             scroll: Scroll::Topic(topic),
@@ -303,8 +347,7 @@ fn last_top(lines: usize, rows: usize) -> usize {
 }
 
 /// A panel laid out: its lines, and the line each topic of it starts at.
-/// The loop makes it, since what a laid-out line shows is for the layout
-/// to say.
+/// `lines` makes it.
 #[derive(Debug)]
 pub(crate) struct Panel {
     pub(crate) lines: Vec<Line>,
@@ -330,6 +373,18 @@ impl Panel {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_help_is_made_at_the_width_the_window_allows_with_its_topics() {
+        let caps = Capabilities::kitty(80);
+        let panel = lines(PanelKind::Help, 80, &Theme::default(), &caps);
+        assert_eq!(panel.width, width(80, PanelKind::Help.fit()));
+        assert!(panel.len() > 20);
+        assert_eq!(panel.topics.len(), help::TOPICS.len());
+        assert_eq!(PanelKind::Help.title(), help::TITLE);
+        let narrow = lines(PanelKind::Help, 30, &Theme::default(), &caps);
+        assert_eq!(narrow.width, width(30, PanelKind::Help.fit()));
+    }
 
     fn panel(lines: usize) -> Panel {
         let topics = vec![(Topic::Searching, 4), (Topic::Help, lines - 2)];
@@ -467,7 +522,7 @@ mod tests {
 
     #[test]
     fn scrolling_stops_at_both_ends() {
-        let mut help = Help::at(Topic::Moving);
+        let mut help = PanelScroll::at(Topic::Moving);
         help.scroll(Motion::Up(5), 20, 10);
         assert_eq!(help.top(), 0);
         help.scroll(Motion::Down(5), 20, 10);
@@ -491,16 +546,16 @@ mod tests {
     #[test]
     fn a_topic_resolves_to_its_heading_line() {
         let panel = panel(40);
-        let mut help = Help::at(Topic::Searching);
+        let mut help = PanelScroll::at(Topic::Searching);
         assert_eq!(help.top(), 0);
         help.resolve(&panel, 16);
         assert_eq!(help.scroll, Scroll::Line(4));
         // A topic the panel does not have is its top.
-        let mut help = Help::at(Topic::Links);
+        let mut help = PanelScroll::at(Topic::Links);
         help.resolve(&panel, 16);
         assert_eq!(help.scroll, Scroll::Line(0));
         // The last page lets no further: the heading is not on top.
-        let mut help = Help::at(Topic::Help);
+        let mut help = PanelScroll::at(Topic::Help);
         help.resolve(&panel, 12);
         assert_eq!(help.top(), 30);
         // A larger window has a smaller last top, which pulls the line back.
