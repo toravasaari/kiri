@@ -545,7 +545,8 @@ pub fn lines(blocks: &[impl Laid], ids: &[Ids], reading: &Reading, setting: &Set
     // code theme (its tokens' colours can differ where the block's do not),
     // the sizes, whether wide blocks wrap or scroll, whether headings
     // snap to rows, the margin the page goes on with, the pictures, by
-    // their pixels, and the fonts by their fingerprint, once the text was
+    // their pixels, or by the room they take while they load, and the
+    // fonts by their fingerprint, once the text was
     // laid out in them: a page without text does not scan the fonts. An
     // input to the pixels that is not here yet goes in here too.
     let mut hasher = DefaultHasher::new();
@@ -562,6 +563,11 @@ pub fn lines(blocks: &[impl Laid], ids: &[Ids], reading: &Reading, setting: &Set
     )
         .hash(&mut hasher);
     page.pictures.hash(&mut hasher);
+    for loading in page.loading.iter().filter(|loading| loading.loading) {
+        let (rows, x, width) = (&loading.rows, loading.x, loading.width);
+        let room = [rows.start, rows.end, x, width].map(f32::to_bits);
+        (&loading.key, room).hash(&mut hasher);
+    }
     setting.margin.map(f32::to_bits).hash(&mut hasher);
     // A stretch of a code block is its text, what is before it, which its
     // colours come from, and how wide the block is, which its box has from.

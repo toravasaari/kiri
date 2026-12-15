@@ -1954,3 +1954,28 @@ fn a_page_with_an_evicted_picture_tells_it_as_it_tells_one_that_loads() {
     );
     assert!(wrote.is_ok(), "{:?}", wrote.err());
 }
+
+#[test]
+fn a_page_whose_picture_is_measured_is_another_page_than_one_without_it() {
+    // A picture not come shows its alt text; once measured it takes the
+    // room of its size, still loading. The pixels differ, so the ids must:
+    // the terminal keeps an image it holds under the same id.
+    let mut inputs = inputs(kitty(80));
+    let key = inputs.drawn("a.png");
+    let document = parse("Text.\n\n![a](a.png)\n\nMore text.\n");
+    inputs.images.wait(key.clone(), Placeholder::Unsized);
+    let waiting = driver::layout(&document, &inputs);
+    let measured = crate::typeset::images::Measured {
+        size: (400, 300),
+        unit: crate::typeset::images::size::Unit::Pixel,
+        bytes: 400 * 300 * 4,
+    };
+    inputs.images.sized(key, measured);
+    let sized = driver::layout(&document, &inputs);
+    assert_ne!(
+        waiting.len(),
+        sized.len(),
+        "the measured picture takes rows"
+    );
+    assert_ne!(page_id(&waiting), page_id(&sized));
+}
