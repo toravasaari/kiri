@@ -676,8 +676,9 @@ impl Origin<'_, '_> {
         }
         if self.weighed_at.as_ref() != Some(&visible) {
             self.weighed_at = Some(visible.clone());
-            let may_go = self.may_go();
-            let top = || Note::of(lines, visible, may_go);
+            // The keys are cloned in the closure, which `lets_go` calls only
+            // when the store is over the budget.
+            let top = || Note::of(lines, visible, self.may_go());
             self.lets_go = eviction::lets_go(images, self.budget, top, &self.return_screen);
         }
     }
