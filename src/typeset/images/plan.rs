@@ -70,6 +70,46 @@ pub(crate) fn keys(parts: &[Part<'_>], renderer: &dyn Renderer, looks: &Looks) -
         .collect()
 }
 
+/// The keys among those `parts` want that are shown in the middle of text
+/// somewhere in their documents, even when the same key is also an image
+/// block of its own (a URL can be both): such a picture is drawn into its
+/// line from its pixels and its opaque rows, so a picture that is let go
+/// of would fall back to its alt text, and it is never to be evicted. Only a
+/// part that wants images in text has any. Only the tests call it: the
+/// choice of what to evict will, and takes the `cfg(test)` off.
+#[cfg(test)]
+pub(crate) fn inline_keys(
+    parts: &[Part<'_>],
+    renderer: &dyn Renderer,
+    looks: &Looks,
+) -> HashSet<ImageKey> {
+    let mut found = HashSet::new();
+    for part in parts.iter().filter(|part| part.inline_images) {
+        let headings = looks.headings.map(|look| look.cell);
+        let walk = |inline: bool| {
+            let mut wanted = Vec::new();
+            let places = (&part.document.places, &mut Vec::new());
+            let blocks = &part.document.blocks;
+            collect_blocks(blocks, places, renderer, (headings, inline), &mut wanted);
+            let mut counts: std::collections::HashMap<ImageKey, usize> = Default::default();
+            for image in wanted {
+                let key = image.key(looks).in_document(part.number);
+                *counts.entry(key).or_default() += 1;
+            }
+            counts
+        };
+        // What is wanted with the images in text, but not as often without
+        // them, is wanted in text.
+        let without = walk(false);
+        for (key, count) in walk(true) {
+            if count > without.get(&key).copied().unwrap_or(0) {
+                found.insert(key);
+            }
+        }
+    }
+    found
+}
+
 /// The URLs of the images `document` shows as image blocks and those in
 /// the middle of text, whichever of them the layout in use draws.
 pub(crate) fn shown_urls(document: &Document) -> Vec<&str> {
