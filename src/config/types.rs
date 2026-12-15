@@ -584,18 +584,32 @@ impl Value for Megabytes {
     }
 }
 
-/// The most image bytes the pager keeps in the terminal, in whole megabytes
-/// of 1 000 000 bytes, from 16 to 4000.
+/// A number of megabytes of 1 000 000 bytes of images the pager keeps, from
+/// 16 to 4000: `image_memory`, what it keeps in the terminal, or with
+/// `BUDGET`, `image_budget`, the decoded pictures it keeps in its own memory
+/// ([`ImageBudget`]). The two differ in the name an error gives.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ImageMemory(pub u64);
+pub struct ImageMemory<const BUDGET: bool = false>(pub u64);
 
-impl ImageMemory {
+/// The most decoded pictures the pager keeps in its own memory, in
+/// megabytes: the setting `image_budget`.
+pub type ImageBudget = ImageMemory<true>;
+
+impl<const BUDGET: bool> ImageMemory<BUDGET> {
+    /// The setting's name, as an error gives it.
+    const KEY: &'static str = if BUDGET {
+        "image_budget"
+    } else {
+        "image_memory"
+    };
+
     /// The value of `megabytes`, when it is within the range.
     fn of(megabytes: u64) -> Option<Self> {
         (16..=4000).contains(&megabytes).then_some(Self(megabytes))
     }
 
-    /// The budget in bytes, as the pager gives the encoder it makes.
+    /// The size in bytes, as the pager gives the encoder it makes, or keeps
+    /// its pictures within.
     pub fn bytes(self) -> usize {
         usize::try_from(self.0)
             .unwrap_or(usize::MAX)
@@ -603,7 +617,7 @@ impl ImageMemory {
     }
 }
 
-impl Value for ImageMemory {
+impl<const BUDGET: bool> Value for ImageMemory<BUDGET> {
     const UNIT: Option<&'static str> = Some("MB");
 
     fn from_text(text: &str) -> Option<Self> {
@@ -622,7 +636,7 @@ impl Value for ImageMemory {
         // Whatever the file gives that is no whole number in the range, a
         // negative one among them, is named, not the parser's error.
         let memory = u64::deserialize(deserializer).ok().and_then(Self::of);
-        memory.ok_or_else(|| de::Error::custom(format!("image_memory: give {}", Self::expected())))
+        memory.ok_or_else(|| de::Error::custom(format!("{}: give {}", Self::KEY, Self::expected())))
     }
 }
 

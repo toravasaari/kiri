@@ -16,6 +16,7 @@ These are the options kiri takes on the command line.
 | `--images` | Show images, whatever the environment and configuration say; also behind tmux with sixel when kiri has no keys to read, where `images = "auto"` prints alt text |
 | `--max-image-size MB` | Largest image file to read: 10 MB unless set, at most 100; see [Largest image](config.md#largest-image) |
 | `--image-memory MB` | Most image memory the pager keeps in the terminal: 128 MB unless set, from 16 to 4000; printing has no budget; see [Image memory](config.md#image-memory) |
+| `--image-budget MB` | Most decoded pictures the pager keeps in kiri's memory: 256 MB unless set, from 16 to 4000; the pictures on the screen are always kept; printing has no budget; see [Image budget](config.md#image-budget) |
 | `--paging always\|auto\|never` | When to show the document in the pager; `auto` unless set; with `auto`, a document longer than the window, and every document behind tmux with sixel |
 | `-p`, `-P` | The pager always (`--paging always`) or never (`--paging never`) |
 | `--follow on\|off\|auto` | Follow a lone file in the pager: read it again whenever it changes, with the view kept where it is (`on`) or moved to a change (`auto`); pages the file unless paging is `never`; `off` unless set |

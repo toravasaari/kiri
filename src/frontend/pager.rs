@@ -407,6 +407,7 @@ pub(super) fn page_files(
             ..settings.pager()
         },
         image_memory: settings.image_memory.bytes(),
+        image_budget: settings.image_budget.bytes(),
         sending: *sending,
         warnings: (warned_of.into_iter()).chain(reading_warning).collect(),
         files: source_files

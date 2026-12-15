@@ -2133,10 +2133,55 @@ fn the_image_memory_comes_from_the_flag_the_variable_or_the_file_within_16_to_40
 }
 
 #[test]
+fn the_image_budget_comes_from_the_flag_the_variable_or_the_file_within_16_to_4000() {
+    let budget =
+        |text: &str, env: &[(&str, &str)], options| chosen(text, env, options).image_budget;
+    assert_eq!(
+        budget("", &[], Options::default()),
+        Setting::new(ImageMemory::<true>(256), Origin::Default)
+    );
+    assert_eq!(
+        budget("image_budget = 512\n", &[], Options::default()),
+        Setting::new(ImageMemory::<true>(512), Origin::File)
+    );
+    let env = [("KIRI_IMAGE_BUDGET", "1000")];
+    assert_eq!(
+        budget("image_budget = 512\n", &env, Options::default()),
+        Setting::new(
+            ImageMemory::<true>(1000),
+            Origin::Environment("KIRI_IMAGE_BUDGET")
+        )
+    );
+    let flagged = Options {
+        image_budget: flag(ImageMemory::<true>(64), "--image-budget"),
+        ..Options::default()
+    };
+    assert_eq!(
+        budget("image_budget = 512\n", &env, flagged),
+        Setting::new(ImageMemory::<true>(64), Origin::Flag("--image-budget"))
+    );
+    // It is a setting of its own: the terminal's memory is left as it is.
+    let both = chosen("image_budget = 512\n", &[], Options::default());
+    assert_eq!(both.image_memory.value, ImageMemory(128));
+    for wrong in ["15", "4001", "0", "-1", "1.5", "\"big\""] {
+        let file = format!("image_budget = {wrong}\n");
+        let error = parse(&file, Path::new("/c"), &Environment::default()).unwrap_err();
+        assert!(
+            error.contains("image_budget: give a whole number of MB from 16 to 4000"),
+            "{wrong}: {error}"
+        );
+    }
+    let wrong = chosen("", &[("KIRI_IMAGE_BUDGET", "15")], Options::default());
+    assert_eq!(wrong.image_budget.origin, Origin::Default);
+    let warning = "KIRI_IMAGE_BUDGET: `15` is not a whole number of MB from 16 to 4000; left out";
+    assert_eq!(texts(&wrong.warnings), [warning]);
+}
+
+#[test]
 fn the_image_memory_is_its_megabytes_of_a_million_bytes() {
-    assert_eq!(ImageMemory(16).bytes(), 16_000_000);
-    assert_eq!(ImageMemory(128).bytes(), 128_000_000);
-    assert_eq!(ImageMemory(4000).bytes(), 4_000_000_000);
+    assert_eq!(ImageMemory::<false>(16).bytes(), 16_000_000);
+    assert_eq!(ImageMemory::<false>(128).bytes(), 128_000_000);
+    assert_eq!(ImageMemory::<false>(4000).bytes(), 4_000_000_000);
 }
 
 #[test]
@@ -2943,7 +2988,11 @@ fn a_value_is_shown_as_from_text_reads_it_back() {
     reads_back(&[1_u16, 80, u16::MAX]);
     reads_back(&[Some(80_u16), Some(1)]);
     reads_back(&[Megabytes(1), Megabytes(10), Megabytes(100)]);
-    reads_back(&[ImageMemory(16), ImageMemory(128), ImageMemory(4000)]);
+    reads_back(&[
+        ImageMemory::<false>(16),
+        ImageMemory::<false>(128),
+        ImageMemory::<false>(4000),
+    ]);
     reads_back(&[Zoom(50), Zoom(100), Zoom(105), Zoom(200)]);
     reads_back(&[Duration::from_secs(20), Duration::from_millis(2500)]);
     assert_eq!(Zoom(105).shown(), "1.05");
@@ -2973,6 +3022,7 @@ fn the_rows_of_the_default_choices_are_the_doctor_values() {
         ("width", "terminal", None),
         ("max_image_size", "10", Some("MB")),
         ("image_memory", "128", Some("MB")),
+        ("image_budget", "256", Some("MB")),
         ("margins", "on", None),
         ("images", "auto", None),
         ("paging", "auto", None),

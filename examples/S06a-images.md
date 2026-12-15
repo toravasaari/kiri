@@ -380,6 +380,50 @@ each on stderr:
 
 ![Remote image](https://example.com/image.png)
 
+## Many large photos
+
+kiri keeps the pictures it has decoded within a budget, 256 MB unless
+`image_budget` says otherwise (see [Image budget](../docs/config.md#image-budget)).
+Each of the eight photos below is 4845 × 2980 pixels, 58 MB decoded, so all
+eight are 462 MB, more than the budget; they are spelled with different
+paths, so that kiri takes them for eight pictures. Scroll down through them
+and back up in the pager: the photos in view are always there, and those far
+from the view are let go of, which you see only as a short wait when one
+comes back, with a loading band in its place and no jump of the text. kiri's
+memory, in a task monitor, stays well under what eight photos would take.
+
+![Photo 1 of 8](../tests/fixtures/images/../images/photo-large.jpg)
+
+Photo 1 of 8.
+
+![Photo 2 of 8](../tests/fixtures/images/../images/../images/photo-large.jpg)
+
+Photo 2 of 8.
+
+![Photo 3 of 8](../tests/fixtures/images/../images/../images/../images/photo-large.jpg)
+
+Photo 3 of 8.
+
+![Photo 4 of 8](../tests/fixtures/images/../images/../images/../images/../images/photo-large.jpg)
+
+Photo 4 of 8.
+
+![Photo 5 of 8](../tests/fixtures/images/../images/../images/../images/../images/../images/photo-large.jpg)
+
+Photo 5 of 8.
+
+![Photo 6 of 8](../tests/fixtures/images/../images/../images/../images/../images/../images/../images/photo-large.jpg)
+
+Photo 6 of 8.
+
+![Photo 7 of 8](../tests/fixtures/images/../images/../images/../images/../images/../images/../images/../images/photo-large.jpg)
+
+Photo 7 of 8.
+
+![Photo 8 of 8](../tests/fixtures/images/../images/../images/../images/../images/../images/../images/../images/../images/photo-large.jpg)
+
+Photo 8 of 8.
+
 ## In reading mode
 
 In reading mode, which is the default, an image is in the page at its

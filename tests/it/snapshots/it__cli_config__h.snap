@@ -63,6 +63,8 @@ Options:
                                 [possible values: wrap, scroll]
       --max-image-size <MB>     Largest image file to read, in megabytes [default: 10]
       --image-memory <MB>       Image memory the pager keeps in the terminal, in MB [default: 128]
+      --image-budget <MB>       Decoded pictures the pager keeps in kiri's memory, in MB [default:
+                                256]
       --zoom <FACTOR>           Size of text and pictures in reading mode [default: 1]
   -h, --help                    Print help (see more with '--help')
   -V, --version                 Print version

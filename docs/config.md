@@ -45,6 +45,10 @@ max_image_size = 10
 # from 16 to 4000; see Image memory below.
 image_memory = 128
 
+# The most decoded pictures the pager keeps in kiri's own memory, in whole
+# megabytes, from 16 to 4000; see Image budget below.
+image_budget = 256
+
 # false shows every image as its alt text, without reading it; true shows
 # them wherever the terminal draws them; "auto", the default, is true except
 # where kiri has no keys to read behind tmux with sixel (see Images below).
@@ -298,8 +302,9 @@ The pager keeps the images it has sent to the terminal within a budget.
 Past it, it lets go of the images far from the view, before the terminal
 drops images without telling: kitty and Ghostty keep about 320 MB of
 images for a screen, and past that kitty drops at once every image it is
-not showing. The budget is whole megabytes of 1 000 000 bytes,
-from 16 to 4000. The first of these that is given decides:
+not showing. The pictures on the screen are always kept, even when they
+alone take more than the budget. The budget is whole megabytes of 1 000 000
+bytes, from 16 to 4000. The first of these that is given decides:
 
 1. `--image-memory 256`
 2. `KIRI_IMAGE_MEMORY`, such as `KIRI_IMAGE_MEMORY=256`; an empty value
@@ -310,6 +315,46 @@ from 16 to 4000. The first of these that is given decides:
 Several kiri in one kitty or Ghostty under tmux share its 320 MB, so three
 at the default are over it; two are not. Printing has no budget: what kiri
 prints stays in the terminal's scrollback, which kiri does not manage.
+The images kiri holds in its own memory have a budget of their own, [Image
+budget](#image-budget).
+
+## Image budget
+
+The pager keeps the decoded pictures of the documents it shows within a
+budget of its own, apart from [Image memory](#image-memory), which is the
+terminal's. The pictures on the screen are always kept, even when they
+alone take more. Past the budget the pager lets go of the others, those
+shown longest ago first, and reads them again when they come near; a
+picture let go of keeps its place in the text as a box of the same size. A
+picture counts once it is read; reading it takes more for a moment. The
+budget is whole megabytes of 1 000 000 bytes, from 16 to 4000. The first of
+these that is given decides:
+
+1. `--image-budget 512`
+2. `KIRI_IMAGE_BUDGET`, such as `KIRI_IMAGE_BUDGET=512`; an empty value
+   counts as unset, and any other value is left out with a warning
+3. `image_budget` in the configuration file, such as `image_budget = 512`
+4. 256
+
+What it counts and what it does not:
+
+- It counts decoded pictures: image files and `data:` URLs read for the
+  pager. Diagrams, headings and pictures in the middle of a line of text
+  are small and stay; so does an image file given as an argument.
+- It does not count the terminal's copies of the pictures
+  ([Image memory](#image-memory)), nor the scaled copies reading mode keeps
+  with its pages. kiri's memory is therefore more than the budget by
+  these, and by the pictures being read, which take their size for a
+  moment.
+- A document's pictures that were read before the pager opened, as when it
+  waits for them, are all held for the first screen; the budget takes hold
+  from the next frame on.
+- A picture that comes back takes a moment, and while it does the picture's
+  place shows as a loading band; the `[rendering: n/m]` in the status line
+  is counted once for each layout, so it does not show one that started
+  while the view scrolled.
+
+Printing has no budget.
 
 ## Theme
 
@@ -1081,6 +1126,7 @@ html_tags = "hide"
 | `KIRI_MARGINS` | Whether the theme keeps its margins; see [Margins](#margins) |
 | `KIRI_MAX_IMAGE_SIZE` | The largest image file to read, in MB; see [Largest image](#largest-image) |
 | `KIRI_IMAGE_MEMORY` | The most image memory the pager keeps in the terminal, in MB; see [Image memory](#image-memory) |
+| `KIRI_IMAGE_BUDGET` | The most decoded pictures the pager keeps in kiri's memory, in MB; see [Image budget](#image-budget) |
 | `KIRI_IMAGE_COMPRESSION` | The zlib level, 0 to 9, for the images kiri sends through kitty's graphics protocol, instead of the default, 2, which is the same on this machine, behind tmux and over ssh; 0 does not compress them. A higher level takes longer and sends fewer bytes. Only the variable sets it, with no flag or key in the file; a value that is not 0 to 9 is ignored |
 | `KIRI_DIAGRAM_TIMEOUT` | How long a program may take to draw one diagram; see [Diagrams](#diagrams) |
 | `KIRI_DIAGRAM_BACKGROUND_PANEL` | Whether a diagram in the other page's colours lies on a panel; see [Diagrams](#diagrams) |
