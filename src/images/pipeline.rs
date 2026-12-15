@@ -156,6 +156,7 @@ pub fn jobs(parts: &[Part<'_>], loading: &Loading) -> Vec<Job> {
     let looks = loading.looks();
     let (wanted, _) = Laid::needs(parts, renderer, &looks, None);
     let programs = programs(&wanted, renderers.as_ref());
+    let in_text = crate::typeset::images::plan::inline_keys(parts, renderer, &looks);
     let context = Arc::new(context(loading, renderers));
     let jobs = wanted
         .into_iter()
@@ -163,7 +164,8 @@ pub fn jobs(parts: &[Part<'_>], loading: &Loading) -> Vec<Job> {
         .map(|((index, image), program)| {
             let part = &parts[index];
             let key = image.key(&looks).in_document(part.number);
-            job(part, key, image, program, &context, loading)
+            let in_text = in_text.contains(&key);
+            job(part, (key, in_text), image, program, &context, loading)
         });
     jobs.collect()
 }
@@ -225,10 +227,11 @@ fn programs(wanted: &[(usize, Wanted<'_>)], renderers: Option<&Renderers>) -> Ve
 
 /// The job that loads `image` of `part`, keyed `key`, in the background,
 /// as `context` says, with a heading drawn as `loading` says. `program`
-/// tells whether a program outside kiri draws it.
+/// tells whether a program outside kiri draws it, and `in_text` whether
+/// the image is shown in the middle of text.
 fn job(
     part: &Part<'_>,
-    key: ImageKey,
+    (key, in_text): (ImageKey, bool),
     image: Wanted<'_>,
     program: bool,
     context: &Arc<Context>,
@@ -273,6 +276,7 @@ fn job(
         fetch,
         compute,
         program,
+        in_text,
         context,
     }
 }

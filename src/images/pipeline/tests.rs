@@ -1138,3 +1138,47 @@ fn a_reload_of_a_changed_file_clears_the_size_noted_for_its_evicted_picture() {
         Some(((8, 8), crate::typeset::images::size::Unit::Pixel))
     );
 }
+
+#[test]
+fn only_an_image_file_shown_nowhere_in_text_may_have_its_pixels_let_go_of() {
+    let settings = settings(&["/bin/false"]);
+    let env = Environment::default();
+    let loading = Loading {
+        headings: Some(heading_look()),
+        ..plain_loading(&env, &settings)
+    };
+    // `b.png` is a block of its own and in a line of text too.
+    let source = "# Title\n\n![alone](f.png)\n\n![b](b.png)\n\nText ![a](a.png) and \
+                  ![b](b.png).\n\n```mermaid\ngraph TD; A-->B\n```\n";
+    let document = crate::typeset::parse::parse(source);
+    let mut parts = alone(&document, Path::new("."));
+    let may_go = |parts: &[Part]| -> Vec<(String, bool)> {
+        (jobs(parts, &loading).iter())
+            .map(|job| (job.key.to_string(), job.may_go()))
+            .collect()
+    };
+    let named = |found: Vec<(String, bool)>| -> Vec<(String, bool)> {
+        (found.into_iter())
+            .filter(|(key, _)| key.ends_with(".png"))
+            .collect()
+    };
+    assert_eq!(
+        named(may_go(&parts)),
+        [("f.png".to_owned(), true), ("b.png".to_owned(), true)]
+    );
+    parts[0].inline_images = true;
+    assert_eq!(
+        named(may_go(&parts)),
+        [
+            ("f.png".to_owned(), true),
+            ("b.png".to_owned(), false),
+            ("a.png".to_owned(), false)
+        ]
+    );
+    // The heading and the diagram never go.
+    let others: Vec<bool> = (jobs(&parts, &loading).iter())
+        .filter(|job| !job.key.to_string().ends_with(".png"))
+        .map(crate::images::Job::may_go)
+        .collect();
+    assert_eq!(others, [false, false]);
+}

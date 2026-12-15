@@ -75,9 +75,7 @@ pub(crate) fn keys(parts: &[Part<'_>], renderer: &dyn Renderer, looks: &Looks) -
 /// block of its own (a URL can be both): such a picture is drawn into its
 /// line from its pixels and its opaque rows, so a picture that is let go
 /// of would fall back to its alt text, and it is never to be evicted. Only a
-/// part that wants images in text has any. Only the tests call it: the
-/// choice of what to evict will, and takes the `cfg(test)` off.
-#[cfg(test)]
+/// part that wants images in text has any.
 pub(crate) fn inline_keys(
     parts: &[Part<'_>],
     renderer: &dyn Renderer,

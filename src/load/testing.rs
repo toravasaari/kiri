@@ -33,6 +33,7 @@ impl Job {
             fetch: None,
             compute: What::Decode,
             program: false,
+            in_text: false,
             context: Arc::new(context(crate::diagrams::NoRenderer)),
         }
     }
@@ -47,6 +48,7 @@ impl Job {
             }),
             compute: What::Decode,
             program: false,
+            in_text: false,
             context: Arc::new(context(crate::diagrams::NoRenderer)),
         }
     }
@@ -126,6 +128,7 @@ pub(super) fn diagram(source: &str, program: bool, context: &Arc<Context>) -> Jo
             by_line: true,
         },
         program,
+        in_text: false,
         context: Arc::clone(context),
     }
 }
@@ -262,6 +265,7 @@ impl Loads {
                 by_line: true,
             },
             program: true,
+            in_text: false,
             context: Arc::new(context(Slow(ending))),
         };
         self.reconcile(self.adding(vec![Wanted::Again(job)]));

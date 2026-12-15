@@ -75,6 +75,9 @@ pub struct Job {
     pub(crate) compute: What,
     /// Whether a program outside kiri draws it (a program place).
     pub(crate) program: bool,
+    /// Whether its image is shown in the middle of text somewhere in its
+    /// document, where it is drawn from its pixels.
+    pub(crate) in_text: bool,
     pub(crate) context: Arc<Context>,
 }
 
@@ -82,6 +85,17 @@ impl Job {
     /// Whether it draws a code block as a diagram.
     pub fn draws_diagram(&self) -> bool {
         matches!(self.compute, What::Diagram { .. })
+    }
+
+    /// Whether the pager may let go of the pixels of its image, to keep to
+    /// the budget of decoded pictures, and load it again: an image file or
+    /// `data:` URL that is decoded, shown nowhere in the middle of text.
+    /// Diagrams and headings are not, nor an image in text, which would
+    /// fall back to its alt text.
+    pub fn may_go(&self) -> bool {
+        matches!(self.fetch, Some(Fetch::Url { .. }))
+            && matches!(self.compute, What::Decode)
+            && !self.in_text
     }
 }
 
@@ -92,6 +106,7 @@ impl std::fmt::Debug for Job {
             .field("fetch", &self.fetch)
             .field("compute", &self.compute)
             .field("program", &self.program)
+            .field("in_text", &self.in_text)
             .finish_non_exhaustive()
     }
 }

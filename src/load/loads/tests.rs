@@ -747,6 +747,7 @@ fn a_load_that_panics_gives_its_program_s_place_back() {
             by_line: true,
         },
         program: true,
+        in_text: false,
         context: Arc::new(context(Panicking(Arc::clone(&started)))),
     };
     start(&mut loads, vec![job]);
@@ -794,6 +795,7 @@ fn a_load_that_panics_fails_and_the_others_still_load() {
             by_line: true,
         },
         program: false,
+        in_text: false,
         context: Arc::clone(&context),
     };
     // One thread, as no program draws: the second job waits for it.
