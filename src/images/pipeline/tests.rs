@@ -1182,6 +1182,78 @@ fn a_reload_of_a_changed_file_clears_the_size_noted_for_its_evicted_picture() {
 }
 
 #[test]
+fn a_reload_keeps_the_notes_of_unchanged_files_and_measures_only_the_changed_one() {
+    let scratch = Scratch::new("pipeline-notes");
+    write_png(&scratch.join("a.png"), 100, 100, 1000);
+    write_png(&scratch.join("b.png"), 100, 100, 1000);
+    let settings = settings(&["/bin/false"]);
+    let env = Environment::default();
+    let loading = bare_loading(&env, &settings);
+    let document = crate::typeset::parse::parse("![x](a.png)\n\n![y](b.png)\n");
+    let parts = alone(&document, &scratch);
+    let mut stamps = Stamps::of(&parts, &disk);
+    let mut images = loaded(&parts, &loading);
+    let (a, b) = (ImageKey::from("a.png"), ImageKey::from("b.png"));
+    assert!(images.evict(&a).is_some() && images.evict(&b).is_some());
+    // The file `a.png` grows; `b.png` is as it was.
+    write_png(&scratch.join("a.png"), 200, 100, 2000);
+    let mut loads = Loads::new();
+    reload_in_background(
+        &parts,
+        &loading,
+        &mut images,
+        &mut stamps,
+        &disk,
+        &mut loads,
+    );
+    let order: Vec<_> = images.iter().map(|(key, _)| key.clone()).collect();
+    assert!(order.is_empty(), "no pixels are held: {order:?}");
+    // The unchanged file keeps its rows: its note, and in the same order.
+    assert!(images.is_evicted(&b));
+    assert_eq!(
+        images.extent(&b),
+        Some(((100, 100), crate::typeset::images::size::Unit::Pixel))
+    );
+    assert_eq!(images.evicted_bytes(&b), Some(40000));
+    assert!(!images.is_evicted(&a) && images.extent(&a).is_none());
+    // The pager asks for what it has no note of, measured, and for nothing
+    // that it has a note of and does not protect.
+    let jobs = jobs(&parts, &loading);
+    let keys: Vec<&ImageKey> = jobs.iter().map(|job| &job.key).collect();
+    let may_go: Vec<bool> = jobs.iter().map(|job| job.may_go()).collect();
+    let wanted = crate::session::eviction::wanted(
+        &keys,
+        &may_go,
+        &[],
+        &images,
+        std::collections::HashSet::new,
+    );
+    assert_eq!(wanted, [(0, Need::Measure)]);
+    loads.want(&jobs, wanted);
+    assert_eq!(loads.keys().collect::<Vec<_>>(), [&a]);
+    // Only the size of the changed file comes, and notes the new rows.
+    let came = until(&mut loads, &a);
+    let [
+        Arrived {
+            image: Ok(Loaded::Size(measured)),
+            ..
+        },
+    ] = &came[..]
+    else {
+        panic!("a size was to come: {came:?}");
+    };
+    assert_eq!(measured.size, (200, 100));
+    Loaded::record(&mut images, a.clone(), Ok(Loaded::Size(*measured)), true);
+    assert_eq!(
+        images.extent(&a),
+        Some(((200, 100), crate::typeset::images::size::Unit::Pixel))
+    );
+    assert!(images.get(&a).is_none());
+    let order: Vec<_> = images.size_notes(&[0]).into_keys().collect();
+    assert_eq!(order.len(), 2, "{order:?}");
+}
+
+#[test]
 fn only_an_image_file_shown_nowhere_in_text_may_have_its_pixels_let_go_of() {
     let settings = settings(&["/bin/false"]);
     let env = Environment::default();

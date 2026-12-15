@@ -90,8 +90,11 @@ impl Loading<'_> {
 /// file changed again stops here, so that it starts anew there; the other
 /// loads under way are left to the caller to keep or stop. What `images`
 /// held that the documents no longer show, or that loads anew, is set aside
-/// in it for [`Images::take_replaced`]. Of the
-/// documents with numbers other than those of `parts`, the outcomes and
+/// in it for [`Images::take_replaced`]. The pictures of `parts` that hold
+/// no pixels, let go of or only measured, keep their notes of size and bytes
+/// when their files did not change, so that a reload lays them out as it
+/// did and measures only the changed ones. Of the documents with numbers
+/// other than those of `parts`, the outcomes and
 /// their order, the late marks, the extents, the alt texts and the shown
 /// keys are kept, as [`Images::take_besides`] has it; what stands in for
 /// their images that are still loading is not, so the loop plans those
@@ -117,11 +120,19 @@ pub fn reload_in_background(
     // Whether a failure came in the background stays with what is kept.
     let late = std::mem::take(&mut images.late);
     let looks = loading.looks();
+    // The notes of the pictures with no pixels, taken before `needs` clears
+    // them: `refresh` has taken those of the files that changed, so what is
+    // left is of unchanged files, which keep their rows and are not
+    // measured again.
+    let mut notes = images.size_notes(&numbers);
     let (wanted, have) = Laid::needs(parts, renderer, &looks, Some(images));
     let mut kept = Images::new();
     for ((index, image), have) in wanted.into_iter().zip(have) {
         let key = image.key(&looks).in_document(parts[index].number);
         let Some(have) = have else {
+            if let Some(measured) = notes.remove(&key) {
+                kept.sized(key, measured);
+            }
             continue;
         };
         match late.contains(&key) {

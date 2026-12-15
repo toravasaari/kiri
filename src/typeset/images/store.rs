@@ -280,6 +280,26 @@ impl Images {
         self.note_without_pixels(&key, extent, measured.bytes);
     }
 
+    /// The notes of the keys of the documents `numbers` that hold no pixels
+    /// ([`Images::is_evicted`]): what [`Images::sized`] takes to note them
+    /// again, as a reload that carries them over does.
+    pub fn size_notes(&self, numbers: &[usize]) -> HashMap<ImageKey, Measured> {
+        (self.evicted.iter())
+            .filter(|(key, _)| numbers.contains(&key.document()))
+            .filter_map(|(key, bytes)| {
+                let (size, unit) = self.extents.get(key).copied()?;
+                Some((
+                    key.clone(),
+                    Measured {
+                        size,
+                        unit,
+                        bytes: *bytes,
+                    },
+                ))
+            })
+            .collect()
+    }
+
     /// Whether `key` holds no pixels and has a note of its size: they were
     /// let go of and have not come again, or it was only measured
     /// ([`Images::sized`]) and has never come.
