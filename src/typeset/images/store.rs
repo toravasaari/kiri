@@ -354,14 +354,15 @@ impl Images {
         let extents = std::mem::take(&mut taken.extents);
         let late = std::mem::take(&mut taken.late);
         let evicted = std::mem::take(&mut taken.evicted);
-        // The keys that have no pixels are in no outcome for `extend` to put
-        // back: they come after the others, in their order.
-        let order = (taken.order.iter())
-            .filter(|key| evicted.contains_key(*key))
-            .cloned()
-            .collect::<Vec<_>>();
-        self.extend(taken);
-        self.order.extend(order);
+        // One walk in the order taken: an outcome goes in as `extend` puts
+        // it, and a key with no pixels has its place only.
+        for key in std::mem::take(&mut taken.order) {
+            match taken.by_key.remove(&key) {
+                Some(image) => self.insert(key, image),
+                None if evicted.contains_key(&key) => self.order.push(key),
+                None => {}
+            }
+        }
         self.evicted.extend(evicted);
         // Putting an image back drops its extent, so the extents come
         // after it: they are kept whether the key has an outcome or not.
@@ -575,6 +576,21 @@ mod tests {
         images.evict(&a);
         let keys: Vec<&ImageKey> = images.iter().map(|(key, _)| key).collect();
         assert_eq!(keys, [&b]);
+    }
+
+    #[test]
+    fn restoring_keeps_the_place_of_an_evicted_key_among_the_loaded_ones() {
+        let mut images = Images::new();
+        let key = |name: &str| ImageKey::from(name).in_document(3);
+        for name in ["a.png", "b.png", "c.png"] {
+            images.insert(key(name), raster(4, 4));
+        }
+        images.evict(&key("b.png"));
+        let taken = images.take_besides(&[0]);
+        assert_eq!(taken.order, [key("a.png"), key("b.png"), key("c.png")]);
+        images.restore(taken);
+        assert_eq!(images.order, [key("a.png"), key("b.png"), key("c.png")]);
+        assert!(images.is_evicted(&key("b.png")));
     }
 
     #[test]
