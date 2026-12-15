@@ -510,3 +510,27 @@ fn a_page_laid_out_again_in_the_round_loads_its_picture_let_go_of() {
         .collect();
     assert!(back.contains(&"p01.png".to_owned()), "{:?}", run.starts);
 }
+
+#[test]
+fn in_reading_mode_the_photos_on_the_parts_in_view_are_held_past_a_small_budget() {
+    // A part of a page is 30 rows, and every picture on a part in view is
+    // protected (the ledger `protected-set-coarse`). With these photos four
+    // fit on the parts in view, two more than the budget of 16 MB holds, and
+    // no more than that are held after any frame; and the budget is kept to
+    // whenever fewer are on them.
+    let budget = 16 * MEGABYTE as u64;
+    let mut photos = Photos::new(photos(24, None), SMALL, stepping(b"d", 60));
+    photos.budget = Some(budget);
+    photos.reading = true;
+    let run = photos.run(always);
+    let most = 4 * bytes_of(SMALL);
+    assert!(run.held.iter().all(|held| *held <= most), "{:?}", run.held);
+    assert!(run.held.iter().any(|held| *held > budget), "{:?}", run.held);
+    // The pictures come again and go again: the store is not simply full.
+    assert!(
+        run.held.iter().any(|held| *held <= budget),
+        "{:?}",
+        run.held
+    );
+    assert!(run.starts.len() > 24, "{} loads", run.starts.len());
+}
