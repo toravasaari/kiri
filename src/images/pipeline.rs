@@ -128,7 +128,7 @@ pub fn reload_in_background(
     let (wanted, have) = Laid::needs(parts, renderer, &looks, Some(images));
     let mut kept = Images::new();
     for ((index, image), have) in wanted.into_iter().zip(have) {
-        let key = image.key(&looks).in_document(parts[index].number);
+        let key = image.key_in(&looks, parts[index].number);
         let Some(have) = have else {
             if let Some(measured) = notes.remove(&key) {
                 kept.sized(key, measured);
@@ -174,7 +174,7 @@ pub fn jobs(parts: &[Part<'_>], loading: &Loading) -> Vec<Job> {
         .zip(programs)
         .map(|((index, image), program)| {
             let part = &parts[index];
-            let key = image.key(&looks).in_document(part.number);
+            let key = image.key_in(&looks, part.number);
             let in_text = in_text.contains(&key);
             job(part, (key, in_text), image, program, &context, loading)
         });

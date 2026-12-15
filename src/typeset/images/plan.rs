@@ -39,8 +39,7 @@ pub(crate) fn plan<'p>(
         let blocks = wanted_by(part, renderer, headings, part.inline_images);
         wanted.extend(blocks.into_iter().map(|image| (index, image)));
     }
-    let key =
-        |&(index, ref image): &(usize, Wanted)| image.key(looks).in_document(parts[index].number);
+    let key = |&(index, ref image): &(usize, Wanted)| image.key_in(looks, parts[index].number);
     let mut keys = HashSet::new();
     wanted.retain(|image| keys.insert(key(image)));
     let have = (wanted.iter())
@@ -78,7 +77,7 @@ fn wanted_by<'p>(
 pub(crate) fn keys(parts: &[Part<'_>], renderer: &dyn Renderer, looks: &Looks) -> Vec<ImageKey> {
     let (wanted, _) = plan(parts, renderer, looks, None);
     (wanted.iter())
-        .map(|(index, image)| image.key(looks).in_document(parts[*index].number))
+        .map(|(index, image)| image.key_in(looks, parts[*index].number))
         .collect()
 }
 
@@ -99,7 +98,7 @@ pub(crate) fn inline_keys(
         let walk = |inline: bool| {
             let mut counts: std::collections::HashMap<ImageKey, usize> = Default::default();
             for image in wanted_by(part, renderer, headings, inline) {
-                let key = image.key(looks).in_document(part.number);
+                let key = image.key_in(looks, part.number);
                 *counts.entry(key).or_default() += 1;
             }
             counts
@@ -156,6 +155,11 @@ pub(crate) enum Wanted<'a> {
 }
 
 impl Wanted<'_> {
+    /// [`Self::key`], of the image in the document numbered `number`.
+    pub(crate) fn key_in(&self, looks: &Looks, number: usize) -> ImageKey {
+        self.key(looks).in_document(number)
+    }
+
     pub(crate) fn key(&self, looks: &Looks) -> ImageKey {
         match *self {
             Wanted::Url(url) => ImageKey::from(url),
