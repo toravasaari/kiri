@@ -10,7 +10,7 @@ use unicode_width::UnicodeWidthStr;
 
 use crate::present::scene::{Area, Scene, Surface};
 use crate::session::animation;
-use crate::session::areas::{Areas, Role};
+use crate::session::areas::{Areas, Docks, Role};
 use crate::session::deck::StatusLine;
 use crate::session::fade::{Fade, WARNING_STAY};
 use crate::session::files::Files;
@@ -130,6 +130,14 @@ impl<'a> Status<'a> {
 }
 
 impl Status<'_> {
+    /// What is docked in the window: the bar's columns and the status row.
+    pub(crate) fn docks(&self) -> Docks {
+        Docks {
+            contents: self.contents,
+            status: self.bar,
+        }
+    }
+
     /// The status line for `view` in `state`, with the match number faded
     /// by `fade` after the search went around an end and a message faded
     /// out by `out`: the prompt while it is open.
@@ -514,14 +522,14 @@ impl Frame {
     /// `rows` when it is not empty; the warning line; the panel's rows.
     pub(crate) fn scene(&self, rows: usize, window: (u16, u16)) -> Scene<'_> {
         let mut surfaces = Vec::new();
-        if let Some(area) = self.areas.area(Role::Document) {
+        if let Some(area) = self.areas.painted(Role::Document) {
             surfaces.push(Surface::Lines {
                 area,
                 lines: &self.lines,
                 dim: !self.panel.is_empty(),
             });
         }
-        if let Some(area) = self.areas.area(Role::Contents) {
+        if let Some(area) = self.areas.painted(Role::Contents) {
             surfaces.push(Surface::Lines {
                 area,
                 lines: &self.bar,
@@ -661,7 +669,7 @@ impl Layout<'_> {
             shade: shade_round(&panel, self.view.rows(), usize::from(self.status.width)),
             panel,
             notice: self.status.notice(self.view, state, now, self.rgb),
-            areas: Areas::of(self.window(), self.status.contents),
+            areas: Areas::of(self.window(), self.status.docks()),
             bar: self.bar_rows(state),
         }
     }
@@ -772,7 +780,13 @@ mod tests {
             panel,
             notice,
             shade: Vec::new(),
-            areas: Areas::of(window, 0),
+            areas: Areas::of(
+                window,
+                Docks {
+                    contents: 0,
+                    status: !status.is_empty(),
+                },
+            ),
             bar: Vec::new(),
         }
     }
