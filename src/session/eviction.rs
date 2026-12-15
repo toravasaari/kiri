@@ -122,9 +122,10 @@ fn bytes_of(images: &Images, key: &ImageKey) -> u64 {
 /// with `budget` bytes for the pictures held: those `top`'s note had in
 /// view, always; then `return_screen`, the pictures the view under it
 /// showed, while they fit the budget; then `top`'s other pictures, nearest
-/// first, while they fit. A large picture stops the walk outwards, though a
-/// smaller one farther out would fit: the set is then the pictures nearest
-/// the view, which is simple to say and keeps no gap. Without a note of
+/// first, while they fit. A large picture of the top stops the walk
+/// outwards, though a smaller one farther out would fit: the set is then the
+/// pictures nearest the view, which is simple to say and keeps no gap. A
+/// return-screen picture that does not fit is only left out. Without a note of
 /// the top, as in a view's first round, the return screen alone.
 pub fn protected(
     images: &Images,
@@ -139,9 +140,17 @@ pub fn protected(
             bytes = bytes.saturating_add(bytes_of(images, key));
         }
     }
+    // A return-screen picture that does not fit is skipped: it must not take
+    // the protection of the top's near pictures, which a larger one stops.
+    for key in return_screen {
+        let more = bytes.saturating_add(bytes_of(images, key));
+        if !set.contains(key) && more <= budget {
+            set.insert(key.clone());
+            bytes = more;
+        }
+    }
     let near = top.into_iter().flat_map(|top| &top.placed);
-    let near = near.filter(|(_, in_view)| !in_view).map(|(key, _)| key);
-    for key in return_screen.iter().chain(near) {
+    for key in near.filter(|(_, in_view)| !in_view).map(|(key, _)| key) {
         if set.contains(key) {
             continue;
         }

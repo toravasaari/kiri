@@ -274,3 +274,13 @@ fn a_round_would_let_go_only_of_the_tops_pictures_past_the_budget() {
     let alone = || note(&["a"], &["a"], &["a"]);
     assert!(!lets_go(&images, 100, alone, &[]));
 }
+
+#[test]
+fn a_return_screen_picture_that_does_not_fit_leaves_the_near_ones_protected() {
+    // 4, 200 and 20 bytes: the return screen's picture is too large for a
+    // budget of 100, and the top's near picture still fits.
+    let images = holding(&[("v", 1), ("r", 50), ("n", 5)]);
+    let top = note(&["v", "n"], &["v"], &["v", "n"]);
+    let protected = protected(&images, 100, Some(&top), &keys(&["r"]));
+    assert_eq!(protected, keys(&["v", "n"]).into_iter().collect());
+}
