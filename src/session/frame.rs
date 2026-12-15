@@ -697,7 +697,7 @@ impl Layout<'_> {
             size,
             (
                 dragged.as_ref().unwrap_or(&self.status.chrome.rows),
-                state.document().bar_first,
+                state.document().bar.first,
             ),
         )
     }

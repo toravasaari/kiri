@@ -31,10 +31,10 @@ fn place_of(harness: &mut Harness) -> Place {
         reached.map(|reached| (reached.entry, reached.top))
     };
     Place {
-        first: doc.bar_first,
-        scrolled: doc.scrolled.map(|scrolled| (scrolled.first, scrolled.top)),
-        reached: reached(&doc.reached),
-        kept: doc.preview.as_ref().map(|kept| reached(&kept.reached)),
+        first: doc.bar.first,
+        scrolled: (doc.bar.scrolled).map(|scrolled| (scrolled.first, scrolled.top)),
+        reached: reached(&doc.bar.reached),
+        kept: doc.bar.before.as_ref().map(|kept| reached(&kept.reached)),
     }
 }
 

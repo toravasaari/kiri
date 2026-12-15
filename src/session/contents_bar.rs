@@ -6,7 +6,6 @@ use crate::session::state::{State, Told};
 use crate::present::keys::Key;
 use crate::session::areas::{self, Role};
 use crate::session::commands::{self, Action};
-use crate::session::document::{Preview, Reached, Scrolled};
 use crate::session::edition::Held;
 use crate::session::frame::Layout;
 use crate::session::panels::scrollbar::{self, Grabbed};
@@ -48,7 +47,7 @@ impl State {
         self.go_to_target((file, id.as_deref()), from, layout);
         if self.told.is_none() {
             let top = layout.view.top();
-            doc!(self).reached = Some(Reached { entry: at, top });
+            doc!(self).bar.reach(at, top);
         }
     }
 
@@ -66,10 +65,7 @@ impl State {
         };
         let (file, id) = (entry.file, entry.id.clone());
         if self.move_to((file, id.as_deref()), layout).is_ok() {
-            doc!(self).reached = Some(Reached {
-                entry: at,
-                top: layout.view.top(),
-            });
+            doc!(self).bar.reach(at, layout.view.top());
         }
     }
 
@@ -84,12 +80,8 @@ impl State {
             return;
         };
         let place = Held::new(edition, layout.view.anchor(layout.map, false));
-        doc.preview = Some(Preview {
-            place,
-            reached: doc.reached,
-            went: doc.went,
-            link: doc.links.selected.clone(),
-        });
+        let (went, link) = (doc.went, doc.links.selected.clone());
+        doc.bar.save_view(place, went, link);
     }
 
     /// Puts the view back where the focus came to the contents bar, when the
@@ -97,17 +89,15 @@ impl State {
     /// bar without a jump do this; Enter starts from it.
     pub(super) fn restore_place(&mut self, layout: &mut Layout) {
         let doc = doc!(self);
-        let Some(preview) = doc.preview.take() else {
+        let Some(edition) = &doc.edition else {
             return;
         };
-        let Some(anchor) = (doc.edition.as_ref()).and_then(|edition| preview.place.get(edition))
-        else {
+        let Some(restored) = doc.bar.restore_view(edition) else {
             return;
         };
-        layout.view.restore(anchor, layout.map, false);
-        doc.went = preview.went;
-        doc.reached = preview.reached;
-        doc.links.selected = preview.link;
+        layout.view.restore(&restored.anchor, layout.map, false);
+        doc.went = restored.went;
+        doc.links.selected = restored.link;
     }
 
     /// The entry of the contents the reader is in, with `map` and the
@@ -122,7 +112,7 @@ impl State {
         view: &View,
     ) -> Option<usize> {
         let top = view.top();
-        let reached = self.document().reached.filter(|reached| reached.top == top);
+        let reached = self.document().bar.reached_at(top);
         if let Some(reached) = reached.filter(|reached| reached.entry < contents.entries().len()) {
             return Some(reached.entry);
         }
@@ -185,7 +175,7 @@ impl State {
                 self.keep_place(layout);
             }
             self.key_area = Role::Contents;
-            doc!(self).scrolled = None;
+            doc!(self).bar.clear_free_scroll();
             // The selection starts at the entry the bar marks.
             let current = (self.document().edition.as_ref()).and_then(|edition| {
                 self.current_entry(&edition.contents, layout.map, &*layout.view)
@@ -229,7 +219,7 @@ impl State {
         let doc = self.document();
         let edition = doc.edition.as_ref()?;
         let listed = sidebar::listed(&edition.contents, (&self.sidebar.folds, &edition.names));
-        Some((doc.bar_first, listed.len()))
+        Some((doc.bar.first, listed.len()))
     }
 
     /// Settles where the contents bar's list starts for the layout `layout`,
@@ -243,6 +233,7 @@ impl State {
         };
         let top = layout.view.top();
         let free = doc
+            .bar
             .scrolled
             .filter(|scrolled| scrolled.top == top)
             .map(|scrolled| scrolled.first);
@@ -252,9 +243,9 @@ impl State {
             &listed,
             (current, self.selected_entry()),
             layout.view.rows(),
-            (free, doc.bar_first),
+            (free, doc.bar.first),
         );
-        doc!(self).bar_first = first;
+        doc!(self).bar.settle(first);
     }
 
     /// The pointer moved with the button held, or the button let go, for
@@ -316,7 +307,7 @@ impl State {
         };
         let first = first.min(listed.saturating_sub(layout.view.rows()));
         let top = layout.view.top();
-        doc!(self).scrolled = Some(Scrolled { first, top });
+        doc!(self).bar.scroll_free(first, top);
     }
 
     /// A click on the contents bar at the cell `under` in its own count:
@@ -366,7 +357,7 @@ impl State {
         });
         match clicked {
             Some(Clicked::Entry(at)) => {
-                doc!(self).scrolled = None;
+                doc!(self).bar.clear_free_scroll();
                 self.reach_entry(at, layout);
             }
             Some(Clicked::Fold(at)) => {

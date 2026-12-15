@@ -17,7 +17,7 @@ use crate::session::areas::{self, Areas, Role, Route};
 use crate::session::commands::Topic;
 use crate::session::commands::{self, Action};
 use crate::session::deck::{Card, Deck, Routed};
-use crate::session::document::{Changed, DocumentState, Jump, Next, Preview, Went};
+use crate::session::document::{Changed, DocumentState, Jump, Next, Went};
 use crate::session::edition::{self, Edition, Held, Moves};
 use crate::session::fade::{
     FADE, FADE_OUT, Fade, HIGHLIGHT_FADE, HIGHLIGHT_STAY, STAY, WARNING_STAY,
@@ -737,7 +737,7 @@ impl State {
         match self.move_to((file, id), layout) {
             // A jump ends the reader's own scroll of the bar, also when the
             // view stays on the same line.
-            Ok(()) => doc!(self).scrolled = None,
+            Ok(()) => doc!(self).bar.clear_free_scroll(),
             Err(Missing::Named) => {
                 let several = layout.status.files.several();
                 let id = id.unwrap_or_default();
@@ -1017,7 +1017,7 @@ impl State {
             Some(anchor) => {
                 layout.view.restore(anchor, layout.map, false);
                 doc.went = None;
-                doc.scrolled = None;
+                doc.bar.clear_free_scroll();
             }
             None => self.told = Some(Told::new("nothing to go back to")),
         }
@@ -1315,7 +1315,7 @@ impl State {
         }
         let key = BarKey::of(key)?;
         // The selection comes into view, wherever the wheel took the list.
-        doc!(self).scrolled = None;
+        doc!(self).bar.clear_free_scroll();
         let doc = self.deck.document().unwrap_or(&self.base);
         let edition = doc.edition.as_ref()?;
         let selected = self.sidebar.selected.unwrap_or_default();
@@ -1697,9 +1697,7 @@ impl State {
         }
         // A new layout is not a scroll of the document: the reader's own
         // scroll of the bar goes on.
-        if let Some(scrolled) = &mut doc.scrolled {
-            scrolled.top = top;
-        }
+        doc.bar.note_view_top(top);
         // The change is a range of the document: its lines are those this
         // layout shows it on, if it shows it at all.
         doc.keep_change(layout.seen());
@@ -1788,17 +1786,7 @@ impl State {
         self.history.align(edition.view(), moves, edition);
         *current = current.take().and_then(|held| held.align(moves, edition));
         doc.bands.align(moves, edition);
-        // An index of the old contents names another entry in the new.
-        doc.reached = None;
-        doc.preview = doc.preview.take().and_then(|preview| {
-            let place = preview.place.align(moves, edition)?;
-            Some(Preview {
-                place,
-                reached: None,
-                went: None,
-                link: preview.link.and_then(|link| link.align(moves, edition)),
-            })
-        });
+        doc.bar.realigned(moves, edition);
     }
 
     /// Moves the last search to another match by `step` at `now`, and
