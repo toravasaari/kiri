@@ -30,9 +30,10 @@ use std::time::{Duration, Instant};
 
 #[cfg(test)]
 use crate::diagrams::{Renderer, Request};
-use crate::images::{ImageError, ImageKey, Source};
+use crate::images::{ImageError, ImageKey};
 use crate::load::builds::{Builds, Delivery, Finished, Fresh};
 pub use crate::load::jobs::Job;
+pub use crate::load::jobs::Loaded;
 use crate::load::runner::{Done, Queued, Runner, Threads};
 #[cfg(test)]
 use crate::load::testing::Arrival;
@@ -77,7 +78,7 @@ struct Running {
 #[derive(Debug)]
 pub struct Arrived {
     pub key: ImageKey,
-    pub image: Result<Source, ImageError>,
+    pub image: Result<Loaded, ImageError>,
     /// How its file looked when it was read; `None` for what reads no
     /// file. Nothing reads it yet: a later step compares it.
     #[cfg_attr(

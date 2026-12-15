@@ -1,4 +1,5 @@
 use super::*;
+use crate::images::{Images, Source};
 use crate::load::jobs::What;
 use crate::load::testing::{Gated, context, diagram, diagrams};
 
@@ -372,13 +373,13 @@ fn a_result_of_a_load_the_runner_ran_comes_only_while_the_load_is_wanted() {
     assert!(!new.stop.load(Ordering::SeqCst));
     assert_ne!(old.id, new.id);
     let done = recorder.done.lock().unwrap().clone().expect("a sender");
-    let send = |queued: &Queued, image| {
+    let send = |queued: &Queued, image: Result<Source, ImageError>| {
         let key = queued.job.key.clone();
         let id = queued.id;
         done.send(Done {
             id,
             key,
-            image,
+            image: image.map(Loaded::Pixels),
             look: None,
         })
         .unwrap();
@@ -879,4 +880,67 @@ fn the_result_of_a_load_that_was_stopped_wakes_the_wait_and_poll_drops_it() {
     assert!(loads.wait_by(Instant::now() + Duration::from_secs(10)));
     assert!(loads.poll().is_empty());
     assert!(loads.is_empty());
+}
+
+#[test]
+fn a_measuring_job_comes_as_a_size_and_a_failed_one_as_the_failure_a_decode_gives() {
+    let base = crate::load::tests::fixtures().join("images");
+    let twin = |url: &str| Job::image(url, &base).measuring().expect("it may go");
+    let mut loads = Loads::new();
+    loads.reconcile(vec![
+        Wanted::Missing(twin("pattern.png")),
+        Wanted::Missing(twin("not-an-image.png")),
+    ]);
+    // A measure is a load like another: it counts while it runs.
+    assert_eq!(loads.progress(), Some((0, 2)));
+    let arrived = arrivals(&mut loads, 2);
+    let by = |key: &str| arrived.iter().find(|came| came.key == ImageKey::from(key));
+    let Some(Arrived {
+        image: Ok(Loaded::Size(size)),
+        ..
+    }) = by("pattern.png")
+    else {
+        panic!("a size: {arrived:?}");
+    };
+    assert_eq!((size.size, size.bytes), ((320, 240), 320 * 240 * 4));
+    assert!(
+        matches!(by("not-an-image.png"), Some(Arrived { image: Err(_), .. })),
+        "{arrived:?}"
+    );
+    assert!(loads.is_empty());
+}
+
+#[test]
+fn what_came_as_a_size_goes_into_the_store_as_a_note_and_not_as_a_late_outcome() {
+    let mut images = Images::new();
+    let (size, pixels, failed) = (
+        ImageKey::from("size.png"),
+        ImageKey::from("pixels.png"),
+        ImageKey::from("failed.png"),
+    );
+    let measured = crate::images::decode::Measured {
+        size: (8, 6),
+        unit: crate::typeset::images::size::Unit::Pixel,
+        bytes: 192,
+    };
+    Loaded::record(&mut images, size.clone(), Ok(Loaded::Size(measured)), true);
+    Loaded::record(
+        &mut images,
+        pixels.clone(),
+        square().map(Loaded::Pixels),
+        true,
+    );
+    Loaded::record(
+        &mut images,
+        failed.clone(),
+        Err(ImageError::UnknownFormat),
+        true,
+    );
+    assert!(images.is_evicted(&size) && images.get(&size).is_none());
+    assert_eq!(images.evicted_size(&size), Some((8, 6)));
+    assert!(images.get(&pixels).is_some_and(|image| image.is_ok()));
+    assert!(images.get(&failed).is_some_and(|image| image.is_err()));
+    // Pixels and a failure that came late are told of; a size is not.
+    assert!(images.late.contains(&pixels) && images.late.contains(&failed));
+    assert!(!images.late.contains(&size));
 }

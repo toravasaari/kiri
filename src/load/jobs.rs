@@ -3,7 +3,8 @@
 //! a thread of its own can run it; the runner (`runner.rs`) decides where.
 //!
 //! A `Job` is the key of an image, what is fetched first (`Fetch`) and what
-//! is computed from it (`What`: decode, draw a diagram or draw a heading),
+//! is computed from it (`What`: decode, measure, draw a diagram or draw a
+//! heading),
 //! with the `Context` that the jobs of one call share. `load` fetches and
 //! computes a job, and `crashed` tells why a load that panicked failed.
 
@@ -19,8 +20,9 @@ use crate::images::{
 use crate::load::url::{Fetched, fetch_url};
 use crate::session::look::Look;
 use crate::typeset::fonts::Fonts;
-use crate::typeset::images::decode::decode_named_as;
+use crate::typeset::images::decode::{decode_named_as, measure_named};
 use crate::typeset::images::drawn::finish_diagram;
+use crate::typeset::images::{Images, Measured};
 use crate::typeset::theme::Paper;
 
 /// What is read before an image is computed, as owned data, so that a
@@ -40,12 +42,81 @@ impl Fetch {
     }
 }
 
+/// What a load comes to: the pixels of an image, or only its size, when its
+/// pixels were not decoded ([`What::Measure`]).
+#[derive(Debug, Clone)]
+pub enum Loaded {
+    Pixels(Source),
+    Size(Measured),
+}
+
+impl Loaded {
+    /// The pixels, when it has them.
+    #[cfg(test)]
+    pub fn pixels(self) -> Option<Source> {
+        match self {
+            Loaded::Pixels(source) => Some(source),
+            Loaded::Size(_) => None,
+        }
+    }
+
+    /// The width and height of the image, in the unit it comes in.
+    #[cfg(test)]
+    pub fn size(&self) -> (u32, u32) {
+        match self {
+            Loaded::Pixels(source) => source.size(),
+            Loaded::Size(measured) => measured.size,
+        }
+    }
+}
+
+impl Loaded {
+    /// Records what came for `key` in `images`: pixels and a failure as
+    /// [`Images::insert`] does, or, for a size, [`Images::sized`], which
+    /// sets no mark of a late arrival: only `late` pixels or a failure do,
+    /// as [`Images::came`] says.
+    pub fn record(
+        images: &mut Images,
+        key: ImageKey,
+        image: Result<Loaded, ImageError>,
+        late: bool,
+    ) {
+        match (image, late) {
+            (Ok(Loaded::Size(measured)), _) => images.sized(key, measured),
+            (Ok(Loaded::Pixels(source)), true) => images.came(key, Ok(source)),
+            (Ok(Loaded::Pixels(source)), false) => images.insert(key, Ok(source)),
+            (Err(error), true) => images.came(key, Err(error)),
+            (Err(error), false) => images.insert(key, Err(error)),
+        }
+    }
+
+    /// The pixels that came, or why there are none. A load that measures
+    /// is not asked for where the pixels are wanted: printing decodes.
+    pub fn into_pixels(image: Result<Loaded, ImageError>) -> Result<Source, ImageError> {
+        match image? {
+            Loaded::Pixels(source) => Ok(source),
+            Loaded::Size(_) => Err(ImageError::Corrupt(
+                "the picture was measured, not decoded".to_owned(),
+            )),
+        }
+    }
+}
+
+impl From<Source> for Loaded {
+    fn from(source: Source) -> Self {
+        Loaded::Pixels(source)
+    }
+}
+
 /// An image to compute from what was fetched, as owned data, so that a
 /// thread of its own can compute it.
 #[derive(Debug, Clone)]
 pub(crate) enum What {
     /// The image that the bytes fetched hold.
     Decode,
+    /// The size of the image that the bytes fetched hold, read from the
+    /// bytes with no pixel decoded, and the bytes it will take once it is.
+    Measure,
     /// A code block drawn as a diagram, as `Wanted::Diagram` is, named in a
     /// warning by its line or not.
     Diagram {
@@ -97,6 +168,16 @@ impl Job {
             && matches!(self.compute, What::Decode)
             && !self.in_text
     }
+
+    /// The job that measures its image instead of decoding it, when it may
+    /// be let go of; `None` for any other. The one place a job becomes its
+    /// measuring twin.
+    pub fn measuring(&self) -> Option<Job> {
+        self.may_go().then(|| Job {
+            compute: What::Measure,
+            ..self.clone()
+        })
+    }
 }
 
 impl std::fmt::Debug for Job {
@@ -129,7 +210,7 @@ pub(crate) struct Context {
 
 /// The image that `job` is: what it fetches read, and then computed as its
 /// context says until `stop` is set; and how the file read looked.
-pub(super) fn load(job: &Job, stop: &AtomicBool) -> (Result<Source, ImageError>, Option<Look>) {
+pub(super) fn load(job: &Job, stop: &AtomicBool) -> (Result<Loaded, ImageError>, Option<Look>) {
     let context = &job.context;
     let fetched = match (job.fetch.as_ref()).map(|fetch| fetch.run(context.max_file_size)) {
         Some(Err(error)) => return (Err(error), None),
@@ -147,7 +228,7 @@ pub(super) fn compute(
     what: &What,
     fetched: Option<Fetched>,
     stop: &AtomicBool,
-) -> Result<Source, ImageError> {
+) -> Result<Loaded, ImageError> {
     let fonts = &*context.fonts;
     match what {
         What::Decode => {
@@ -156,6 +237,14 @@ pub(super) fn compute(
             };
             let (bytes, named) = (&fetched.bytes, fetched.named);
             decode_named_as(bytes, named, context.max_file_size, fonts, context.animated)
+                .map(Loaded::Pixels)
+        }
+        What::Measure => {
+            let Some(fetched) = fetched else {
+                unreachable!("a job that measures fetches what it measures");
+            };
+            let (bytes, named) = (&fetched.bytes, fetched.named);
+            measure_named(bytes, named, context.max_file_size, fonts).map(Loaded::Size)
         }
         What::Diagram {
             language,
@@ -179,9 +268,11 @@ pub(super) fn compute(
                 headings: None,
             };
             let max = context.max_file_size;
-            finish_diagram(language, source, *line, drawn, max, fonts, &options)
+            finish_diagram(language, source, *line, drawn, max, fonts, &options).map(Loaded::Pixels)
         }
-        What::Heading { words, look, cell } => draw_heading(words, look, *cell, fonts),
+        What::Heading { words, look, cell } => {
+            draw_heading(words, look, *cell, fonts).map(Loaded::Pixels)
+        }
     }
 }
 
@@ -205,7 +296,9 @@ pub(super) fn crashed(what: &What, panic: &(dyn Any + Send)) -> ImageError {
             name: crate::diagrams::name(language, source, *line, *by_line),
             reason: with("the renderer crashed").into(),
         },
-        What::Decode | What::Heading { .. } => ImageError::Corrupt(with("the decoder crashed")),
+        What::Decode | What::Measure | What::Heading { .. } => {
+            ImageError::Corrupt(with("the decoder crashed"))
+        }
     }
 }
 
@@ -225,8 +318,213 @@ mod tests {
             by_line: true,
         };
         let loaded = compute(&context, &what, None, &AtomicBool::new(false));
-        let image = loaded.unwrap().render(8, 8);
+        let image = loaded.unwrap().pixels().unwrap().render(8, 8);
         assert_eq!(image.get_pixel(4, 4).0, [0x12, 0x34, 0x56, 255]);
+    }
+
+    /// What `job` comes to, without a stop.
+    fn run(job: &Job) -> Result<Loaded, ImageError> {
+        load(job, &AtomicBool::new(false)).0
+    }
+
+    fn data_job(url: &str) -> Job {
+        Job::image(url, std::path::Path::new("/nonexistent"))
+    }
+
+    /// A job that measures the image file `name` of the fixtures.
+    fn twin_of(name: &str) -> Job {
+        let base = crate::load::tests::fixtures().join("images");
+        Job::image(name, &base).measuring().expect("it may go")
+    }
+
+    fn measured(loaded: Result<Loaded, ImageError>) -> Measured {
+        match loaded {
+            Ok(Loaded::Size(measured)) => measured,
+            other => panic!("not a size: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_job_that_may_go_has_a_measuring_twin_and_no_other_has() {
+        let image = Job::file("a.png");
+        let twin = image.measuring().expect("a twin");
+        assert!(matches!(twin.compute, What::Measure));
+        assert_eq!((&twin.key, twin.in_text), (&image.key, image.in_text));
+        assert!(matches!(twin.fetch, Some(Fetch::Url { .. })));
+        // An image in text, a diagram and a heading load as they do.
+        let in_text = Job {
+            in_text: true,
+            ..image.clone()
+        };
+        assert!(in_text.measuring().is_none());
+        let named = Job::named("heading");
+        assert!(named.measuring().is_none());
+    }
+
+    #[test]
+    fn a_measured_file_is_its_size_with_the_bytes_it_will_take_and_no_pixels() {
+        let size = measured(run(&twin_of("pattern.png")));
+        assert_eq!(size.size, (320, 240));
+        assert_eq!(size.unit, crate::typeset::images::size::Unit::Pixel);
+        assert_eq!(size.bytes, 320 * 240 * 4);
+    }
+
+    #[test]
+    fn a_measured_svg_is_its_css_size_and_the_bytes_of_its_file() {
+        let size = measured(run(&twin_of("pattern.svg")));
+        let Ok(Loaded::Pixels(Source::Svg(svg))) = run(&Job::image(
+            "pattern.svg",
+            &crate::load::tests::fixtures().join("images"),
+        )) else {
+            panic!("an SVG");
+        };
+        assert_eq!(size.size, svg.size);
+        assert_eq!(size.unit, crate::typeset::images::size::Unit::Css);
+        assert_eq!(size.bytes, svg.file_bytes());
+    }
+
+    #[test]
+    fn a_measured_jpeg_with_an_exif_rotation_has_the_size_turned() {
+        // The files exif-1 to exif-8 show the same picture, stored turned
+        // as their orientations say: exif-6 is stored tall (399 × 600) and
+        // measured upright, as exif-1 is stored.
+        let turned = measured(run(&twin_of("exif-6.jpg")));
+        let straight = measured(run(&twin_of("exif-1.jpg")));
+        assert_eq!(turned.size, straight.size);
+        assert_eq!(turned.size, (600, 399));
+        let Ok(Loaded::Pixels(decoded)) = run(&Job::image(
+            "exif-6.jpg",
+            &crate::load::tests::fixtures().join("images"),
+        )) else {
+            panic!("a JPEG");
+        };
+        assert_eq!(turned.size, decoded.size());
+    }
+
+    #[test]
+    fn a_measured_tga_is_measured_in_the_format_its_name_gives() {
+        // A TGA has no signature: only its name tells it.
+        let size = measured(run(&twin_of("pattern.tga")));
+        assert_eq!(size.size, (320, 240));
+    }
+
+    #[test]
+    fn a_data_url_is_measured() {
+        let bytes = std::fs::read(crate::load::tests::fixtures().join("images/pattern.png"));
+        let url = format!("data:image/png;base64,{}", base64(&bytes.unwrap()));
+        let twin = data_job(&url).measuring().expect("it may go");
+        assert_eq!(measured(run(&twin)).size, (320, 240));
+    }
+
+    /// A JPEG named as another format decodes by its bytes, and measures as
+    /// well: a wrong name does not turn it into a picture shown by its alt
+    /// text.
+    #[test]
+    fn a_jpeg_named_png_or_given_as_a_png_data_url_is_measured_as_the_jpeg_it_is() {
+        let dir = crate::load::tests::fixtures().join("images");
+        let jpeg = std::fs::read(dir.join("exif-1.jpg")).unwrap();
+        let wanted = measured(run(&twin_of("exif-1.jpg"))).size;
+        // By a name that says PNG.
+        let scratch = crate::testing::Scratch::new("misnamed-jpeg");
+        std::fs::write(scratch.join("photo.png"), &jpeg).unwrap();
+        let named = Job::image("photo.png", &scratch).measuring().unwrap();
+        assert!(run(&Job::image("photo.png", &scratch)).is_ok());
+        assert_eq!(measured(run(&named)).size, wanted);
+        // By a media type that says PNG.
+        let url = format!("data:image/png;base64,{}", base64(&jpeg));
+        assert!(run(&data_job(&url)).is_ok());
+        let twin = data_job(&url).measuring().unwrap();
+        assert_eq!(measured(run(&twin)).size, wanted);
+    }
+
+    #[test]
+    fn a_file_that_is_no_image_fails_to_measure_as_it_fails_to_decode() {
+        let decoded = run(&Job::image(
+            "not-an-image.png",
+            &crate::load::tests::fixtures().join("images"),
+        ));
+        let measuring = run(&twin_of("not-an-image.png"));
+        assert_eq!(
+            measuring.unwrap_err().to_string(),
+            decoded.unwrap_err().to_string()
+        );
+        // A file that is not there fails the same, too.
+        let missing = run(&twin_of("no-such-file.png")).unwrap_err();
+        assert!(matches!(missing, ImageError::Missing(_)), "{missing:?}");
+    }
+
+    /// Every file under the fixtures that decodes measures to the size and
+    /// the unit of its decode, and to the bytes of one frame's pixels or
+    /// less than those of its frames, or of its file for an SVG.
+    #[test]
+    fn what_a_fixture_measures_is_what_it_decodes_to() {
+        fn files(dir: &std::path::Path, found: &mut Vec<std::path::PathBuf>) {
+            for entry in std::fs::read_dir(dir).unwrap().map(Result::unwrap) {
+                let path = entry.path();
+                if path.is_dir() {
+                    files(&path, found);
+                } else {
+                    found.push(path);
+                }
+            }
+        }
+        let root = crate::load::tests::fixtures().join("images");
+        let mut found = Vec::new();
+        files(&root, &mut found);
+        let mut checked = 0;
+        for path in found {
+            let name = path
+                .strip_prefix(&root)
+                .unwrap()
+                .to_string_lossy()
+                .into_owned();
+            if name.ends_with(".md") || name.ends_with(".sh") || name.ends_with(".txt") {
+                continue;
+            }
+            let (decode, measure) = (Job::image(&name, &root), twin_of(&name));
+            match (run(&decode), run(&measure)) {
+                (Ok(Loaded::Pixels(source)), Ok(Loaded::Size(size))) => {
+                    assert_eq!(size.size, source.size(), "{name}");
+                    assert_eq!(size.unit, source.unit(), "{name}");
+                    match &source {
+                        Source::Raster(_) => assert_eq!(size.bytes, source.bytes(), "{name}"),
+                        Source::Svg(_) => assert_eq!(size.bytes, source.bytes(), "{name}"),
+                        _ => assert!(size.bytes <= source.bytes(), "{name}"),
+                    }
+                    checked += 1;
+                }
+                (Err(_), Err(_)) => {}
+                // A good header over a body that fails.
+                (Err(_), Ok(_)) => {
+                    let corpus = name.starts_with("wuffs/") || name.starts_with("image-rs/");
+                    let broken = corpus || name.contains("truncated");
+                    assert!(broken, "{name} does not decode but measures");
+                }
+                (Ok(_), Err(error)) => panic!("{name} decodes but fails to measure: {error}"),
+                other => panic!("{name}: {other:?}"),
+            }
+        }
+        assert!(checked > 60, "{checked} files checked");
+    }
+
+    /// `bytes` as base64.
+    fn base64(bytes: &[u8]) -> String {
+        const DIGITS: &[u8; 64] =
+            b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        let mut out = String::new();
+        for chunk in bytes.chunks(3) {
+            let n = (u32::from(chunk[0]) << 16)
+                | (u32::from(*chunk.get(1).unwrap_or(&0)) << 8)
+                | u32::from(*chunk.get(2).unwrap_or(&0));
+            for i in 0..4 {
+                if i <= chunk.len() {
+                    out.push(DIGITS[(n >> (18 - 6 * i) & 63) as usize] as char);
+                } else {
+                    out.push('=');
+                }
+            }
+        }
+        out
     }
 
     #[test]

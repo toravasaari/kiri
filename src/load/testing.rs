@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use crate::diagrams::{FormulaColors, Renderer, Request};
 use crate::images::{ImageError, ImageKey, Source};
-use crate::load::jobs::{Context, Fetch, Job, What};
+use crate::load::jobs::{Context, Fetch, Job, Loaded, What};
 use crate::load::loads::{Loads, STOPPING, Wanted};
 use crate::load::runner::{Done, Held, Queued, Runner, Threads};
 use crate::typeset::fonts::Fonts;
@@ -199,6 +199,11 @@ impl Arrival {
 
     /// The image comes as `image`.
     pub(crate) fn come(self, image: Result<Source, ImageError>) {
+        self.come_as(image.map(Loaded::Pixels));
+    }
+
+    /// The load comes to `image`: pixels, or a size.
+    pub(crate) fn come_as(self, image: Result<Loaded, ImageError>) {
         let done = Done {
             id: self.id,
             key: self.key,

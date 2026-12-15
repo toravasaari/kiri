@@ -17,8 +17,8 @@ use std::sync::mpsc::Sender;
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
-use crate::images::{ImageError, ImageKey, Source};
-use crate::load::jobs::{Job, crashed, load};
+use crate::images::{ImageError, ImageKey};
+use crate::load::jobs::{Job, Loaded, crashed, load};
 use crate::load::lane::{Lane, THREADS, Task};
 use crate::load::order::{Order, rank, take_first};
 use crate::load::threads::{spawn_thread, start_threads};
@@ -29,7 +29,7 @@ use crate::session::look::Look;
 pub(crate) struct Done {
     pub(super) id: u64,
     pub(super) key: ImageKey,
-    pub(super) image: Result<Source, ImageError>,
+    pub(super) image: Result<Loaded, ImageError>,
     /// How the file it was read from looked then, if one was read.
     pub(super) look: Option<Look>,
 }

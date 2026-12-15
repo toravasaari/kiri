@@ -26,7 +26,7 @@ use std::path::Path;
 
 use super::extend::{self, near};
 use super::{Driver, Options, Origin, Planned, Terminal, Tools, cell_size, loading, ready};
-use crate::images::{Arrived, Loads, Placeholder};
+use crate::images::{Arrived, Loaded, Loads, Placeholder};
 use crate::load::watch::{Reloaded, Watcher};
 use crate::present::encoder::{Command, Encoder};
 use crate::present::presenter::Presenter;
@@ -557,7 +557,7 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
     pub(super) fn begin(&mut self) -> (Sheet, ViewId, Capabilities) {
         // Nothing uses the images yet, so the ones that came go in now.
         for Arrived { key, image, .. } in self.tools.source.arrived.drain(..) {
-            self.tools.inputs.images.came(key, image);
+            Loaded::record(&mut self.tools.inputs.images, key, image, true);
         }
         self.evict();
         let (sheet, view) = self.top();

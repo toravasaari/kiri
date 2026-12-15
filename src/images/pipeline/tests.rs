@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use super::*;
-use crate::images::{Arrived, ImageError, Source};
+use crate::images::{Arrived, ImageError, Loaded, Source};
 use crate::session::loading::Need;
 use crate::session::look::Look;
 use crate::testing::Scratch;
@@ -56,7 +56,7 @@ fn loaded(parts: &[Part<'_>], loading: &Loading) -> Images {
     while !loads.is_empty() {
         loads.wait_by(std::time::Instant::now() + std::time::Duration::from_secs(1));
         for Arrived { key, image, .. } in loads.poll() {
-            came.insert(key, image);
+            came.insert(key, Loaded::into_pixels(image));
         }
     }
     let mut images = Images::new();
@@ -338,7 +338,14 @@ fn a_reload_after_reading_mode_came_on_keeps_an_image_in_the_text_whose_file_did
     let came = until(&mut loads, &"a.png".into());
     images.came(
         "a.png".into(),
-        Ok(came.into_iter().next().unwrap().image.unwrap()),
+        Ok(came
+            .into_iter()
+            .next()
+            .unwrap()
+            .image
+            .unwrap()
+            .pixels()
+            .unwrap()),
     );
 
     // `r` in reading mode: the file is as it was, so nothing loads again.
@@ -561,7 +568,7 @@ fn a_reload_in_the_background_keeps_what_it_has_and_loads_the_rest() {
         matches!(
             came[..],
             [Arrived {
-                image: Ok(Source::Svg(_)),
+                image: Ok(Loaded::Pixels(Source::Svg(_))),
                 ..
             }]
         ),
@@ -739,7 +746,14 @@ fn the_inline_pictures_load_when_asked_for_and_only_those_that_are_missing() {
     // Asked again, while it is loading or held, it starts nothing.
     images.came(
         "a.png".into(),
-        Ok(came.into_iter().next().unwrap().image.unwrap()),
+        Ok(came
+            .into_iter()
+            .next()
+            .unwrap()
+            .image
+            .unwrap()
+            .pixels()
+            .unwrap()),
     );
     want(&parts, &loading, &images, &mut loads);
     assert!(loads.is_empty());
