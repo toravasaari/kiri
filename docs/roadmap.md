@@ -1559,7 +1559,7 @@ Needs G2.6.2.
 
 - G2.6.1 (done) An image block as an embed that offers more than one
   rendition, with every snapshot byte for byte the same.
-- G2.6.2 Image keys become rendition keys.
+- G2.6.2 Image keys apart from the keys of reading mode's pages.
 - G2.6.3 Mermaid as an embed.
 - G2.6.4 (done) Embeds in a line: images and formulas inside text.
 
