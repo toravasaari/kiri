@@ -102,6 +102,33 @@ NEXTEST = python3 scripts/slow-tests.py
 # container) in two runs in a row goes on this list by itself, first in it,
 # through $(NEXTEST); commit the change.
 SLOW_TESTS = \
+	frontend::tests::first_layout::a_list_of_image_files_keeps_its_whole_first_layout \
+	frontend::tests::first_layout::an_image_far_down_a_document_is_shown_when_the_view_comes_to_it \
+	guard_global_state::no_code_keeps_global_mutable_state \
+	guard_laid::nothing_outside_the_typesetting_engine_names_stream_or_makes_a_map \
+	guard_lines::no_file_of_the_state_engine_finds_places_in_the_lines \
+	pager::tests::going_on::a_first_frame_whose_near_range_crosses_the_end_of_a_page_lays_each_page_once \
+	pager::tests::going_on::the_first_frame_of_a_view_that_was_at_a_place_lays_out_the_pages_down_to_it \
+	pager::tests::harness::a_reading_layout_that_is_not_whole_is_resized_and_read_again_alike \
+	pager::tests::harness::a_reading_layout_that_is_not_whole_is_scrolled_and_toggled_alike \
+	pager::tests::idle::an_animation_on_a_page_let_go_and_laid_again_is_still_known_and_starts \
+	pager::tests::idle::what_an_image_on_a_late_page_left_is_told_when_the_layout_is_whole \
+	pager::tests::reading_parts::m_at_a_place_past_the_frontier_lays_out_the_new_layout_down_to_it_and_back \
+	session::files::tests::the_file_of_a_line_is_that_of_the_nearest_line_above_it_with_a_block \
+	session::search::tests::a_search_over_reading_pages_let_go_finds_each_match_on_the_line_the_page_has_it \
+	session::unlaid::a_change_in_a_part_not_laid_out_is_kept_where_the_whole_layout_has_it \
+	typeset::driver::tests::a_highlighted_block_in_stretches_is_the_block_whole \
+	typeset::driver::tests::the_table_is_the_header_and_the_blocks_of_the_document_in_both_engines \
+	typeset::measured::grown::a_file_of_code_grown_inside_a_comment_and_a_string_is_laid_out_as_afresh \
+	typeset::near::tests::a_page_laid_again_is_one_call_to_the_layout_of_pages \
+	typeset::near::tests::a_page_let_go_drops_its_pictures_from_the_cache_and_laid_again_gets_them_back \
+	typeset::near::tests::a_page_let_go_is_laid_out_again_near_the_view_as_the_whole_layout_has_it \
+	typeset::near::tests::a_reading_layout_gone_on_with_a_near_range_keeps_the_page_that_holds_it_laid \
+	typeset::parse::html::tests::table::centring_divs_one_in_another_cut_by_blank_lines_are_read_in_linear_time \
+	typeset::reading::page::tests::a_table_of_single_words_over_the_room_by_a_hair_is_no_band \
+	pager::tests::idle::a_g_that_waits_for_the_layout_is_read_between_pieces_and_q_ends_it_early \
+	typeset::locate::tests::a_map_over_the_lines_that_stand_in_for_pages_answers_as_over_the_pages \
+	typeset::locate::tests::a_page_let_go_and_laid_out_again_gives_the_map_its_answers_and_band_numbers_back \
 	typeset::measured::tables::props::a_long_csv_is_measured_as_it_is_laid_out \
 	typeset::reading::engine::tests::a_page_of_more_than_65_535_rows_is_not_cut_off \
 	typeset::measured::a_reader_who_reads_on_meets_the_colours_of_the_whole_layout_and_no_line_moves \

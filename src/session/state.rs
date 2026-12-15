@@ -204,7 +204,7 @@ impl Backgrounds {
 
 /// A layout as the view is made for it: the heights of its lines, the lines
 /// and their map, and the window's rows.
-pub(crate) type Laid<'a> = (Vec<usize>, (&'a [Line], &'a Map), usize);
+pub(crate) type Laid<'a> = (Vec<usize>, (&'a [Line], &'a Map), (usize, bool));
 
 /// Where the focus is, as the terminal tells with focus reporting: under
 /// tmux, whether the pane is in the window shown.
@@ -407,7 +407,8 @@ impl State {
     }
 
     /// The view of a new layout, of lines with these `heights` and this
-    /// map, in a window of `rows`: `view` as it was, kept in its place,
+    /// map, in a window of `rows`, and whether the layout is `whole` or goes
+    /// on: `view` as it was, kept in its place,
     /// or a new one when there was none. After a reload the view stays on
     /// the block it was on, and following on auto moves on from there to a
     /// change, whose lines are tinted at `now` when the colours allow it.
@@ -415,13 +416,18 @@ impl State {
     pub(crate) fn view_for(
         &mut self,
         view: Option<View>,
-        (heights, (lines, map), rows): Laid,
+        (heights, (lines, map), (rows, whole)): Laid,
         (tintable, now): (bool, Instant),
         covers: Vec<Range<usize>>,
     ) -> View {
         let doc = doc!(self);
+        let need = (doc.edition.as_ref())
+            .zip(doc.next.need.take())
+            .and_then(|(edition, held)| held.get(edition).cloned());
         let Some(old) = view else {
-            return View::new(heights, rows).covering(covers);
+            let mut view = View::new(heights, rows).covering(covers);
+            view.set_whole(whole);
+            return view;
         };
         // Lines made again for the same content keep a blank top line as it
         // is; otherwise it goes to the start of the next block.
@@ -432,8 +438,14 @@ impl State {
         // Without an anchor, as in a step test that did not lay the
         // document out through the pager, the top line stays the same line.
         let mut view = View::at(heights.clone(), rows, old.top()).covering(covers);
+        view.set_whole(whole);
         if let Some(anchor) = anchor {
             view.restore(&anchor, map, exact);
+        }
+        // A jump the layout was still reaching goes on in the new one: it
+        // names a place, which the old lines do not say.
+        if let Some(need) = need {
+            view.carry(need);
         }
         let Some(changes) = doc.next.changes.take() else {
             return view;
@@ -798,7 +810,10 @@ impl State {
                 doc.bands_moved |= scrolled;
                 Ok(())
             }
-            // No kind of `Hidden` reaches this today: a named range is
+            // A layout that is not whole goes on to the place, and the view
+            // with it.
+            Err(Hidden::NotLaidOut) => Ok(()),
+            // No other kind of `Hidden` reaches this today: a named range is
             // a heading or an HTML block, whole, a heading inside an HTML
             // block, or an empty place in a text, and the lines show
             // those also when a heading is drawn as an image
@@ -1721,6 +1736,13 @@ impl State {
         if let Some(search) = &mut doc.search {
             search.extend(shown);
         }
+        // A jump to a range that was not laid out, or on a page that was let
+        // go, scrolls its band to it now that it is.
+        if let Some(edition) = &doc.edition
+            && doc.bands.show_waiting(edition, shown)
+        {
+            doc.bands_moved = true;
+        }
     }
 
     /// Takes the edition of `content` at the versions `session` has now,
@@ -1760,11 +1782,13 @@ impl State {
         let Next {
             anchor,
             current,
+            need,
             keep_top: _,
             changes: _,
             hashes: _,
         } = &mut doc.next;
         *anchor = anchor.take().and_then(|held| held.align(moves, edition));
+        *need = need.take().and_then(|held| held.align(moves, edition));
         let Links { selected } = &mut doc.links;
         *selected = selected.take().and_then(|held| held.align(moves, edition));
         self.history.align(edition.view(), moves, edition);

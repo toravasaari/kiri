@@ -14,8 +14,9 @@ use std::time::Instant;
 
 use super::idle::{Again, turn_after};
 use super::layouts::{self, Layouts, RoundEnd, Views};
-use super::{animate, fit};
+use super::{animate, extend, fit};
 use crate::present::output;
+use crate::session::animation;
 use crate::session::deck::Sheet;
 use crate::session::files::Files;
 use crate::session::follow::Left;
@@ -28,7 +29,7 @@ use crate::session::state::{Backgrounds, NOTHING_TO_FOLLOW, State, Told};
 use crate::session::step::{Effect, Reply};
 use crate::session::view::View;
 use crate::term::WindowSize;
-use crate::typeset::caps::Capabilities;
+use crate::typeset::caps::{Capabilities, Playback};
 use crate::typeset::color::Rgb;
 use crate::typeset::diagnostic::Diagnostic;
 use crate::typeset::driver::Content;
@@ -88,30 +89,53 @@ pub(crate) fn to_window(laid: &mut Laid, range: Range<usize>, caps: &Capabilitie
 }
 
 /// Whether the view comes to lines of `laid` that are only measured: those
-/// are laid out before the view is drawn.
-pub(crate) fn only_measured(view: &View, laid: &Laid) -> bool {
+/// are laid out before the view is drawn. A view that waits for lines that
+/// are not laid yet is drawn as it is, with a note that the layout goes on.
+pub(crate) fn needs_laying(view: &View, laid: &Laid) -> bool {
     let (visible, measured) = (view.visible(), laid.measured());
     let first = measured.partition_point(|lines| lines.end <= visible.start);
     (measured.get(first)).is_some_and(|lines| lines.start < visible.end)
 }
 
-/// What a layout does when its view came to lines that are only measured,
-/// or, when `idle`, when no key waits and it has work left in the
-/// background: the lines are laid out or a piece of the work is done for the
-/// view whose top line is `top`, in a window of `rows` rows, and the state
-/// takes the lines that came. `now` is the clock, and `ticked` when the
-/// pager last took a turn. How the layout is shown again.
+/// What a layout does when its view came to lines that are only measured or
+/// waits for lines that are not laid, or, when `idle`, when no key waits and
+/// it has work left in the background: the lines are laid out or a piece of
+/// the work is done for `view`, which takes the rows of the lines that came,
+/// and the state takes the lines too. `now` is the clock, and `ticked` when
+/// the pager last took a turn. How the layout is shown again.
 pub(crate) fn inner_turn(
     state: &mut State,
-    laid: &mut Laid,
+    (laid, view): (&mut Laid, &mut View),
     idle: bool,
     (content, inputs): (Content, &Inputs),
-    (top, rows): (usize, usize),
     (now, ticked): (&dyn Fn() -> Instant, &mut Instant),
 ) -> Again {
-    let changed = layouts::went_on(laid, idle, (content, inputs), (top, rows), now);
-    state.extended((laid.map(), laid.lines()));
-    turn_after(!changed.is_empty(), ticked, now())
+    let before = laid.len();
+    let changed = extend::went_on(laid, idle, (content, inputs), view, now);
+    // The state has the lines that came and those that changed; a turn that
+    // did neither has nothing for it.
+    if laid.len() != before || !changed.is_empty() {
+        state.extended((laid.map(), laid.lines()));
+    }
+    // The animations among the lines that came, and those of a page laid out
+    // again, are known as those laid before are: `animate::plan` scans the
+    // lines there are at a round's start, and this scans the ones laid
+    // since, each turn. A page laid and let go in the same turn was never in
+    // view, and is scanned when it is laid again, near the view.
+    if inputs.caps.playback != Playback::None {
+        let came = (laid.len() > before).then_some(before..laid.len());
+        for lines in came.iter().chain(&changed) {
+            let clips = animation::clips(&laid.lines()[lines.clone()], &inputs.images);
+            state.document_mut().animation.know_more(clips);
+        }
+    }
+    // A page laid out again has its bands as the session has them.
+    if !changed.is_empty() {
+        bands_applied(state, laid);
+    }
+    // A view that waits for the layout is drawn after each piece of it, to
+    // show that the layout goes on.
+    turn_after(!changed.is_empty() || view.need().is_some(), ticked, now())
 }
 
 /// The first half of making a layout of `content` ready: the state takes
@@ -149,7 +173,8 @@ pub(crate) fn laid_in<'v>(
 ) -> (Content<'v>, Laid) {
     layouts.ready(state.deck.sheets(), views, inputs);
     let content = views.lend_tables(sheet, inputs);
-    let laid = layouts.laid(sheet, content, first, inputs, (rows, place));
+    let anchor = state.document().next.place();
+    let laid = layouts.laid(sheet, content, first, inputs, (rows, place, anchor));
     (content, laid)
 }
 
@@ -206,7 +231,7 @@ pub(crate) fn viewed(
     let heights = (laid.lines().iter())
         .map(|line| usize::from(output::rows(line, caps)))
         .collect();
-    let sized = (heights, (laid.lines(), laid.map()), rows);
+    let sized = (heights, (laid.lines(), laid.map()), (rows, laid.is_whole()));
     let (_, sources) = layouts::named(session, view, content);
     let files = Files::new(&sources, laid.map(), laid.len());
     let covers = state.covers(&files);

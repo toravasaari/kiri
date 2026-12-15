@@ -49,15 +49,17 @@ use std::rc::Rc;
 use crate::typeset::block::Blocks;
 use crate::typeset::caps::Capabilities;
 use crate::typeset::diagrams::renderer::Renderer;
-use crate::typeset::driver::{Content, Progress, Stream};
+use crate::typeset::driver::{Content, Stream};
 use crate::typeset::images::ImageKey;
 use crate::typeset::images::options::{Looks, Part as ImagePart};
 use crate::typeset::images::plan::{self, Outcome, Wanted};
 use crate::typeset::images::store::Images;
 #[cfg(test)]
 use crate::typeset::locate::Spot;
+use crate::typeset::locate::page::page_rows;
 use crate::typeset::locate::{Band, Hidden, Map, Part};
 use crate::typeset::position::Pos;
+use crate::typeset::progress::Progress;
 #[cfg(test)]
 use crate::typeset::reading::engine::Parts;
 use crate::typeset::style::Line;
@@ -141,10 +143,14 @@ impl Laid {
     }
 
     /// Notes that the lines `changed` were laid out in the place of others,
-    /// as many: the map, if it was made, takes the new ones.
+    /// as many: the map, if it was made, takes the new ones, a page of
+    /// reading mode, laid out again or let go, as a page.
     pub(crate) fn changed(&mut self, changed: Range<usize>) {
         if let Some(map) = self.map.get_mut() {
-            map.relay(&self.lines, changed);
+            match page_rows(&self.lines, changed.clone()) {
+                Some(rows) => map.relay_page(&self.lines, rows),
+                None => map.relay(&self.lines, changed),
+            }
         }
     }
 

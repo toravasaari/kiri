@@ -6,7 +6,8 @@ use std::ops::Range;
 
 use crate::session::edition::{Aligned, Edition, Held, Moves};
 use crate::typeset::block::BlockInfo;
-use crate::typeset::locate::{Band, Map};
+use crate::typeset::locate::{Band, Hidden, Map};
+use crate::typeset::position::Pos;
 use crate::typeset::reading::engine;
 use crate::typeset::style::Line;
 
@@ -53,6 +54,13 @@ impl Aligned for Scrolled {
 #[derive(Debug, Default)]
 pub(crate) struct Bands {
     held: Option<Held<Scrolled>>,
+    /// A range that was brought into view while the lines that show it were
+    /// not laid out, or were of a page that was let go: the band it is in is
+    /// scrolled to it when they are. The view's `Need::Reveal` holds the same
+    /// range and is not this: the view's is settled once the lines that
+    /// stand in for a page are past it, and this one only when the page
+    /// itself is laid out, so each is cleared at its own time.
+    waiting: Option<Range<Pos>>,
 }
 
 /// Which way, and how far, a key scrolls.
@@ -91,6 +99,47 @@ impl Bands {
             .filter(|offset| *offset > 0)
             .collect();
         (offsets, scrolled.selected.is_some())
+    }
+
+    /// Waits for the lines that show `range` to be laid out, to scroll the
+    /// band that shows it to it then.
+    pub(crate) fn wait_to_show(&mut self, range: &Range<Pos>) {
+        self.waiting = Some(range.clone());
+    }
+
+    /// Scrolls the band that shows the range that waited for its lines, now
+    /// that `map` of `lines` has them: whether that changed a band. A range
+    /// that is still on lines that stand in for a page, or not laid out,
+    /// goes on waiting, and one that has no band is not waited for any more.
+    pub(crate) fn show_waiting(
+        &mut self,
+        edition: &Edition,
+        (map, lines): (&Map, &[Line]),
+    ) -> bool {
+        let Some(range) = self.waiting.take() else {
+            return false;
+        };
+        match map.drawn_rows(lines, &range) {
+            Ok((parts, rows)) => {
+                let band = parts.iter().find_map(|part| part.band.as_ref());
+                if let Some(across) = band {
+                    return self.reveal(edition, map, rows.start, across.pixels.clone())
+                        == Some(true);
+                }
+                if lines
+                    .get(rows.start)
+                    .is_some_and(|line| line.measured.is_some())
+                {
+                    self.waiting = Some(range);
+                }
+                false
+            }
+            Err(Hidden::NotLaidOut) => {
+                self.waiting = Some(range);
+                false
+            }
+            Err(_) => false,
+        }
     }
 
     /// Moves the bands to the version `edition` is of, by `moves`.

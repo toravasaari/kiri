@@ -75,13 +75,23 @@ pub(super) fn plan<T: super::Terminal>(
         _ => animation::clips(lines, &inputs.images),
     };
     state.document_mut().animation.know(clips);
-    // What the last layout left on its first frame, told like any image
-    // warning, in place of what the layout before said.
-    let notes = inputs.images.notes_in(numbers);
+    let now = tools.terminal.now();
+    told(&tools.inputs.images, state, numbers, now);
+}
+
+/// What the layout left on its first frame, told like any image warning, in
+/// place of what the layout before said: for the documents numbered
+/// `numbers`. A layout that goes on while it is shown has all it leaves
+/// only when it is whole.
+pub(super) fn told(
+    images: &crate::images::Images,
+    state: &mut State,
+    numbers: std::ops::Range<usize>,
+    now: std::time::Instant,
+) {
+    let notes = images.notes_in(numbers);
     let notes = notes.into_iter().map(|(_, note)| note);
-    state
-        .document_mut()
-        .note(notes.collect(), tools.terminal.now());
+    state.document_mut().note(notes.collect(), now);
 }
 
 /// Carries out `commands`: tells the terminal what they say, and flushes;

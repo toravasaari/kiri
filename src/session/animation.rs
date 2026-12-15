@@ -196,6 +196,20 @@ struct Entry {
     whole: bool,
 }
 
+impl Entry {
+    /// An animation that is known and not yet played.
+    fn new(clip: Clip) -> Self {
+        Entry {
+            clip,
+            phase: Phase::Stopped,
+            unable: false,
+            ready: false,
+            have: 0,
+            whole: false,
+        }
+    }
+}
+
 /// The state of every animation of the document: none plays by itself, and
 /// one plays at a time.
 #[derive(Debug)]
@@ -351,34 +365,45 @@ impl Animator {
     /// The animations the layout shows, replacing those known before. One
     /// that is known again as it was keeps its state.
     pub fn know(&mut self, scan: impl Into<Scan>) {
-        let Scan { clips, members } = scan.into();
-        self.members = members;
-        let mut entries = HashMap::new();
-        let mut order = Vec::new();
-        for (key, clip) in clips {
-            if entries.contains_key(&key) {
-                continue;
-            }
-            let entry = match self.entries.remove(&key) {
-                Some(entry) if entry.clip == clip => entry,
-                _ => Entry {
-                    clip,
-                    phase: Phase::Stopped,
-                    unable: false,
-                    ready: false,
-                    have: 0,
-                    whole: false,
-                },
-            };
-            order.push(key.clone());
-            entries.insert(key, entry);
-        }
-        self.order = order;
-        self.entries = entries;
+        let before = std::mem::take(&mut self.entries);
+        self.order.clear();
+        self.members.clear();
+        self.learn(scan.into(), before);
         self.last = self
             .last
             .take()
             .filter(|key| self.entries.contains_key(key));
+    }
+
+    /// The animations of lines the layout has laid out since, which are
+    /// known besides those known before. One known already keeps its entry,
+    /// its clip and its state, as the clip of a key does not change within a
+    /// layout.
+    pub fn know_more(&mut self, scan: impl Into<Scan>) {
+        self.learn(scan.into(), HashMap::new());
+    }
+
+    /// Adds the animations of `scan` to those known, each once: a key known
+    /// already keeps its entry, and `before`, the entries of the layout
+    /// before, gives its state to a key whose clip is as it was.
+    fn learn(&mut self, scan: Scan, mut before: HashMap<ImageKey, Entry>) {
+        let Scan { clips, members } = scan;
+        for (key, clip) in clips {
+            if self.entries.contains_key(&key) {
+                continue;
+            }
+            let entry = match before.remove(&key) {
+                Some(entry) if entry.clip == clip => entry,
+                _ => Entry::new(clip),
+            };
+            self.order.push(key.clone());
+            self.entries.insert(key, entry);
+        }
+        for member in members {
+            if !self.members.contains(&member) {
+                self.members.push(member);
+            }
+        }
     }
 
     /// The animations of the layout, in their order.

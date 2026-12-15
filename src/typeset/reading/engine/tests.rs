@@ -697,6 +697,40 @@ fn a_picture_is_scaled_once_for_layouts_that_show_it_alike() {
 }
 
 #[test]
+fn a_picture_on_an_early_page_goes_from_the_cache_when_the_page_is_let_go() {
+    let mut inputs = inputs(kitty(80));
+    inputs
+        .images
+        .insert("a.png", Ok(raster(40, 20, [255, 0, 0])));
+    let text = "A paragraph of a long document, with words to wrap.\n\n".repeat(9000);
+    let document = parse(&format!("![a](a.png)\n\n{text}"));
+    let cache = cache(&inputs);
+    let mut laid = driver::begun_measured(driver::Content::Document(&document), 0, &inputs);
+    let mut pages = 0;
+    // A page at a time, without keeping the first near the view: it is let go
+    // once the layout is a page or two beyond it, and its picture with it.
+    let mut held = Vec::new();
+    while !laid.is_whole() {
+        laid.extend(
+            driver::Content::Document(&document),
+            &inputs,
+            pages * 3000 + 1,
+        );
+        pages += 1;
+        held.push(cache.borrow().len());
+    }
+    assert!(pages > 2, "the document is some pages");
+    assert_eq!(held[0], 1, "the picture is held while its page is laid out");
+    assert_eq!(held.last(), Some(&0), "and goes with the page: {held:?}");
+    assert_eq!(cache.borrow().len(), 0);
+    assert_eq!(
+        cache.borrow().scaled(),
+        1,
+        "scaled once, as it was used once"
+    );
+}
+
+#[test]
 fn printing_files_one_by_one_holds_the_pictures_of_the_last_only() {
     let mut inputs = inputs(kitty(80));
     let cache = cache(&inputs);

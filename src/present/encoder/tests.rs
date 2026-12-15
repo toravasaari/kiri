@@ -178,6 +178,44 @@ fn two_pages_with_the_same_hash_have_their_own_overlays() {
 }
 
 #[test]
+fn a_page_let_go_far_from_the_view_is_not_held_by_the_encoder() {
+    use crate::typeset::inputs::Inputs;
+    let inputs = Inputs {
+        reading: Some(crate::typeset::reading::engine::Reading {
+            pictures: Default::default(),
+            glyphs: Default::default(),
+            fonts: Rc::new(crate::typeset::reading::Fonts::fixture()),
+            wide: crate::typeset::reading::page::Wide::Wrap,
+            snap: false,
+            zoom: 100,
+        }),
+        ..Inputs::new(Capabilities {
+            cell_pixels: Some((10, 20)),
+            ..Capabilities::kitty(80)
+        })
+    };
+    let page_of = |source: &str| {
+        let lines = crate::typeset::driver::layout(&crate::typeset::parse::parse(source), &inputs);
+        let image = lines[0].image.as_ref().expect("a page");
+        (Rc::clone(image.page.as_ref().expect("parts")), lines)
+    };
+    let (parts_a, lines_a) = page_of("Page A.\n");
+    let (parts_b, lines_b) = page_of("Page B.\n");
+    let key_of = |lines: &[Line]| lines[0].image.as_ref().unwrap().placement.key.clone();
+    let (key_a, key_b) = (key_of(&lines_a), key_of(&lines_b));
+    let mut encoder = Encoder::default();
+    encoder.page(&key_a, &parts_a, None);
+    encoder.page(&key_b, &parts_b, None);
+    assert_eq!(encoder.pages.len(), 2);
+    // Page B was let go: its rows are blank stand-ins, which place nothing.
+    let stand_ins = vec![Line::blank(); lines_b.len()];
+    let layout: Vec<Line> = lines_a.iter().cloned().chain(stand_ins).collect();
+    encoder.keep_views(&layout, &[], &caps());
+    assert_eq!(encoder.pages.len(), 1, "only the page placed stays");
+    assert!(Rc::ptr_eq(encoder.pages.values().next().unwrap(), &parts_a));
+}
+
+#[test]
 fn a_placeholder_is_the_old_image_dimmed() {
     let mut images = Images::new();
     let red = RgbaImage::from_pixel(20, 20, image::Rgba([255, 0, 0, 200]));

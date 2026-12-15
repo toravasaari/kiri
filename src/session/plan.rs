@@ -13,6 +13,13 @@ use crate::typeset::reading::engine::Reading;
 use crate::typeset::reading::page::Wide;
 use crate::typeset::theme::Paper;
 
+/// How many lines of a document decide whether `Auto` pages it in a window
+/// of `height` rows: one more than the window holds, as every line takes a
+/// row. A document that has that many lines is paged.
+pub fn deciding_lines(height: u16) -> usize {
+    usize::from(height) + 1
+}
+
 /// Whether a document of `rows` rows is paged: never when the output is not
 /// a terminal, and with `Auto` only when it is longer than the window's
 /// `height`, when that is known.
@@ -20,7 +27,7 @@ pub fn pages(paging: Paging, terminal: bool, rows: usize, height: Option<u16>) -
     match paging {
         _ if !terminal => false,
         Paging::Always => true,
-        Paging::Auto => height.is_some_and(|height| rows > usize::from(height)),
+        Paging::Auto => height.is_some_and(|height| rows >= deciding_lines(height)),
         Paging::Never => false,
     }
 }

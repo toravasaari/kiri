@@ -207,6 +207,106 @@ fn m_turns_reading_mode_on_and_off_alike() {
     assert!(screens.iter().any(shows_page), "a frame in reading mode");
 }
 
+#[test]
+fn a_reading_layout_that_is_not_whole_is_scrolled_and_toggled_alike() {
+    // Pages: the first frame lays only the first, and `G`, a page down at
+    // the frontier and `M` each go past what is laid out.
+    let source: String = (1..=2500)
+        .map(|n| format!("Paragraph {n} of a long document, with words to wrap.\n\n"))
+        .collect();
+    let mut case = Case::new(
+        &source,
+        (80, 24),
+        &[b"j", b"\x06", b"G", b"gg", b"\x06", b"M", b"G", b"M", b"q"],
+    );
+    case.caps = Capabilities {
+        cell_pixels: Some((10, 20)),
+        ..Capabilities::kitty(80)
+    };
+    case.reading = Some(reading());
+    case.other = Some(reading());
+    assert!(
+        !case.harness().laid().is_whole(),
+        "the first frame leaves pages to lay"
+    );
+    case.agree();
+    let screens = case.on_the_harness();
+    assert!(screens.iter().any(shows_page), "a frame in reading mode");
+    assert!(
+        screens.iter().any(|seen| seen.text().contains("100%")),
+        "a frame at the end"
+    );
+}
+
+#[test]
+fn a_reading_layout_that_is_not_whole_is_resized_and_read_again_alike() {
+    let paragraphs = |first: &str| -> String {
+        (1..=2500)
+            .map(|n| match n {
+                1 => format!("{first} of a long document, with words to wrap.\n\n"),
+                n => format!("Paragraph {n} of a long document, with words to wrap.\n\n"),
+            })
+            .collect()
+    };
+    let (before, after) = (paragraphs("Paragraph 1"), paragraphs("Edited"));
+    let caps = Capabilities {
+        cell_pixels: Some((10, 20)),
+        ..Capabilities::kitty(80)
+    };
+    // `G` goes past the lines laid out, the window gets narrower, and `r`
+    // reads the document again, which is laid out from its first page.
+    let on_the_loop = {
+        let mut then = Then::new([Reloaded::Document(crate::typeset::parse::parse(&after))]);
+        let document = crate::typeset::parse::parse(&before);
+        let keys: &[&[u8]] = &[b"G", b"", b"r", b"", b"", b"q"];
+        let mut terminal = Fake::new(80, 24, keys);
+        terminal.sizes.extend([window(80, 24), window(60, 24)]);
+        let mut inputs = Inputs {
+            reading: Some(reading()),
+            ..Inputs::new(caps.clone())
+        };
+        let options = Options {
+            files: Some(&mut then),
+            ..Options::new(SearchCase::Smart)
+        };
+        run_document(&document, &mut inputs, options, &mut terminal);
+        terminal.seen().to_vec()
+    };
+    let mut harness = Harness::new(&before, (80, 24))
+        .caps(caps)
+        .reading(reading())
+        .reloadable();
+    harness.edit(&after);
+    harness.keys(b"G");
+    harness.resize(60, 24);
+    for keys in [&b""[..], b"r", b"", b"", b"q"] {
+        harness.keys(keys);
+    }
+    let on_the_harness = harness.seen().to_vec();
+    assert_eq!(
+        on_the_loop.len(),
+        on_the_harness.len(),
+        "frames: the loop {:?}, the harness {:?}",
+        on_the_loop.iter().map(Seen::text).collect::<Vec<_>>(),
+        on_the_harness.iter().map(Seen::text).collect::<Vec<_>>()
+    );
+    for (frame, (one, other)) in on_the_loop.iter().zip(&on_the_harness).enumerate() {
+        assert_eq!(
+            one,
+            other,
+            "frame {frame}: the loop\n{}\nthe harness\n{}",
+            one.text(),
+            other.text()
+        );
+    }
+    assert!(on_the_harness.len() >= 5, "a frame for each step");
+    assert!(
+        on_the_harness.iter().all(shows_page),
+        "pages of reading mode"
+    );
+    assert_ne!(on_the_harness[0], on_the_harness[3], "the document moved");
+}
+
 /// The source of `count` paragraphs, `Line 1` and on.
 fn numbers_source(count: usize) -> String {
     (1..=count).map(|n| format!("Line {n}\n\n")).collect()

@@ -29,7 +29,9 @@ The typesetting engine: the document model, parsing, themes, the look, both layo
 | [`loading.rs`](../src/typeset/loading.rs) | The pixels of what stands in for an image while it loads: the image the block showed before, dimmed, and a thin moving band below it. |
 | [`locate.rs`](../src/typeset/locate.rs) | Where a stretch of the document is shown, and what is at a cell of the screen. Tests: `tests.rs`. |
 | [`model.rs`](../src/typeset/model.rs) | Document model shared by all input formats and backends. |
+| [`near.rs`](../src/typeset/near.rs) | What a layout in steps lays out near the view and lets go of far from it: the stretches of a large block and the pages of reading mode. Tests: `tests.rs`. |
 | [`position.rs`](../src/typeset/position.rs) | A place in a document: which file, which block, and where in the block. |
+| [`progress.rs`](../src/typeset/progress.rs) | A layout made in steps: what it keeps between two steps, and the steps that lay out the next pieces from where it stopped. Tests: `tests.rs`. |
 | [`rendition.rs`](../src/typeset/rendition.rs) | The renditions of an embed: the ways it can be shown, in the order it prefers them, which of them a terminal shows, and the choice between them. |
 | [`size.rs`](../src/typeset/size.rs) | Text sizes: the values the theme and the renderers share, as kitty's text sizing protocol takes them. Tests: `props.rs`, `tests.rs`. |
 | [`source_rows.rs`](../src/typeset/source_rows.rs) | `SourceRows`: the rows of a CSV or TSV file as a table of the document model holds them, with the source held once and where each row starts. |
@@ -113,6 +115,12 @@ Document model to styled lines of a fixed width. Tests: `summary.rs`, `tests.rs`
 | File | What it does |
 |---|---|
 | [`languages.rs`](../src/typeset/layout/highlight/languages.rs) | The names a fence may give a language, and the grammar each one gets. Tests: `tests.rs`. |
+
+### `src/typeset/locate/`
+
+| File | What it does |
+|---|---|
+| [`page.rs`](../src/typeset/locate/page.rs) | What is kept of a page of reading mode that is let go far from the view: a record of what its rows show, and the lines that stand in their place. Tests: `tests.rs`. |
 
 ### [`src/typeset/parse/`](../src/typeset/parse/mod.rs)
 
@@ -422,6 +430,7 @@ The interactive pager: the document on a screen of its own, scrolled with keys. 
 |---|---|
 | [`animate.rs`](../src/pager/animate.rs) | The pager's side of animated images: what the loop does with the animations the state engine decided on (`src/session/animation.rs`). |
 | [`away.rs`](../src/pager/away.rs) | The pager's side of a pane that tmux hid: the loop tells the encoder's ledger, which knows what may be lost meanwhile, and draws again when something was. |
+| [`extend.rs`](../src/pager/extend.rs) | How a layout goes on after it was made: near the view, in idle time, and to a place. |
 | [`idle.rs`](../src/pager/idle.rs) | The idle work of a layout: what the loop does while no key waits. |
 | [`layouts.rs`](../src/pager/layouts.rs) | What the loop keeps by the sheet of the deck: the layouts, and for each view what it shows and where its view was. |
 | [`ready.rs`](../src/pager/ready.rs) | Making a layout ready to show, and what the effects that end it do before the next one. |

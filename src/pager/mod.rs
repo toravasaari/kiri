@@ -283,7 +283,11 @@ impl<T: Terminal> Driver<'_, '_, '_, T> {
         let (content, mut laid) =
             ready::laid_in(layouts, &self.state, (sheet, first), inputs, (rows, &place));
         let numbers = first..first + self.session.sources_of(view).len();
-        animate::plan(&mut self.tools, &mut self.state, (laid.lines(), numbers));
+        animate::plan(
+            &mut self.tools,
+            &mut self.state,
+            (laid.lines(), numbers.clone()),
+        );
         ready::banded((&mut self.state, &self.session), content, &mut laid);
         let inputs = &mut *self.tools.inputs;
         // The images the new lines do not place go with their first frame,
@@ -314,9 +318,15 @@ impl<T: Terminal> Driver<'_, '_, '_, T> {
         // shown again as it is; and while no key waits, the stretches near
         // the view are coloured. Nothing else of the round is made anew.
         let (mut again, mut ticked) = (None, now);
+        let mut lines_were_whole = laid.is_whole();
         let mut closed = loop {
             let window = (columns_of(self.size, &inputs.caps), bar, self.bar);
-            let status = made.status(loading.clone(), &laid, inputs, window);
+            // While the view waits for the layout, the status line says so.
+            let loading = match shown.need() {
+                Some(_) => Some(extend::laying_out(&laid, content)),
+                None => loading.clone(),
+            };
+            let status = made.status(loading, &laid, inputs, window);
             let mut frame_layout = made.layout(&laid, &status, &mut shown);
             frame_layout.panel = self.layouts.open_panel(&self.state);
             if again.is_none() {
@@ -338,11 +348,15 @@ impl<T: Terminal> Driver<'_, '_, '_, T> {
             };
             let terminal = &*self.tools.terminal;
             let clock = (&(|| terminal.now()) as &dyn Fn() -> Instant, &mut ticked);
-            let view = (shown.top(), rows);
             let (state, laid_in) = (&mut self.state, (content, &*inputs));
-            again = Some(ready::inner_turn(
-                state, &mut laid, idle, laid_in, view, clock,
-            ));
+            let (lines, was_whole) = ((&mut laid, &mut shown), lines_were_whole);
+            again = Some(ready::inner_turn(state, lines, idle, laid_in, clock));
+            // What the images left is known when the layout is whole.
+            if !was_whole && laid.is_whole() {
+                let images = &inputs.images;
+                animate::told(images, &mut self.state, numbers.clone(), terminal.now());
+            }
+            lines_were_whole = laid.is_whole();
         };
         if closed.quit {
             return Ok(false);
@@ -706,7 +720,7 @@ fn show(
             // animations is still done.
             if matches!(effect, Effect::Draw(..))
                 && !ends
-                && ready::only_measured(pager.layout.view, laid)
+                && ready::needs_laying(pager.layout.view, laid)
             {
                 for effect in effects {
                     if let Effect::Animate(commands) = effect {
@@ -820,6 +834,7 @@ fn carry(
 
 mod animate;
 mod away;
+pub(crate) mod extend;
 pub(crate) mod idle;
 pub(crate) mod layouts;
 pub(crate) mod ready;

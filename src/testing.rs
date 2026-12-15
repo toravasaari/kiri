@@ -139,6 +139,14 @@ pub(crate) fn rust(count: usize) -> String {
         .collect()
 }
 
+/// `count` paragraphs, a few rows each, so that a document of some thousands
+/// is many pages of reading mode (a page ends after 3000 rows).
+pub(crate) fn long(count: usize) -> String {
+    (0..count)
+        .map(|n| format!("Paragraph {n} of a long document, with words to wrap.\n\n"))
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::Scratch;

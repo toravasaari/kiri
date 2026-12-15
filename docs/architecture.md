@@ -383,8 +383,9 @@ still shown, as it does before the pager opens for images loaded first.
 
 With `initial_load = "background"`, the initial load goes the same way when
 the pager surely opens. With paging on `auto`, `src/frontend/loads.rs` tells
-that by laying the documents out with a box of three rows,
-`Placeholder::Rows`, for each image not loaded yet; a document that fits
+that by laying the documents out, as far as the window is high, with a box
+of three rows, `Placeholder::Rows`, for each image not loaded yet; a document
+that fits
 loads its images first, as with `wait`. Otherwise it opens the screen and
 then starts every image of the documents loading in the pager's `Loads`,
 each shown as a new image of a reload is; the image and diagram files
@@ -579,6 +580,25 @@ band keeps the page's width, and so does a part that a table as wide as the
 page reaches. Where the page is drawn opaque, a part narrows only if the
 writer paints the page's colour exactly, or a seam would show. The rows keep
 their blocks, so the pager keeps its place across a resize.
+In the pager a page far from the view is let go: its rows give way to blank
+lines that stand in their place, as many, and share a record of what they
+showed (`src/typeset/locate/page.rs`), which the map answers from to the row.
+A page near the view is laid out again from the checkpoint before it, as a
+stretch of a large block is (`src/typeset/near.rs`), and its bands come back
+scrolled as they were. The pager does not wait for the whole layout of a long
+document: it lays out the page at the view and a little beyond, goes on in the
+idle time while no key waits, and lays out as far as a motion, a jump or a
+resize needs (`src/pager/extend.rs`); the view grows with the lines
+(`src/session/view.rs`). In reading mode the layout made before the screen
+opens, which decides whether the document is paged, stops as soon as it is
+longer than the window, and the pager goes on from it
+(`src/frontend/pager.rs`); image files that are only measured keep the whole
+layout, as they are read when the screen opens. A `G` or a jump to a place
+not laid out yet waits for the layout a few pages at a time: between two
+pieces the terminal is read, so
+that `q` and Ctrl-C end the wait, and the layout is drawn with
+`[laying out: 40%]` in place of the name; the jump is placed as it would be if
+the place were laid out.
 Images, diagrams and formulas are in the page at their natural
 size in CSS pixels, shrunk to the column, a formula in the middle of it;
 the page gets them through `Pictures`, which `src/typeset/reading/engine.rs`
@@ -681,9 +701,11 @@ Those places are in the history (`src/session/history.rs`), each the
 view's own `Anchor` and the view it is of, moved over a reload by `Align`. Enter
 on any other link copies its URL with OSC 52 (`src/present/clipboard.rs`),
 wrapped in tmux's passthrough where the images are.
-`Reading` also holds a cache of the pictures scaled for the last layout,
-by image, its pixels and size, so that a layout scales only what is new
-and lets go of what it did not show. It holds, too, a cache of the glyphs
+`Reading` also holds a cache of the pictures scaled for the layout, by
+image, its pixels and size, so that a layout scales only what is new. It
+holds what the pages laid out use; a page let go as the layout goes on
+frees what no other page uses, and the end of the layout lets go of the
+rest. It holds, too, a cache of the glyphs
 drawn (`src/typeset/reading/glyph_cache.rs`): the coverage of each
 monochrome glyph by font, glyph, size, slant, variation and place rounded
 to a sixteenth of a pixel, which every part drawn lays on its canvas in the
