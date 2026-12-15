@@ -206,7 +206,7 @@ pub enum Picture {
     Ready {
         pixels: Rc<Pixels>,
         id: u64,
-        key: Option<ImageKey>,
+        key: ImageKey,
         loading: bool,
         /// How many of its pixels are below the baseline it stands on in
         /// a line of text; none unless it is a formula in one.

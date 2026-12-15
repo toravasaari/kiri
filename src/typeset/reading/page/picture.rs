@@ -34,7 +34,7 @@ impl Flow<'_> {
             }
             Picture::Loading { width, height, key } => {
                 reserved = width as f32;
-                (None, Some(key), true, height as f32)
+                (None, key, true, height as f32)
             }
             Picture::None | Picture::Failed(_) => return false,
         };
@@ -69,15 +69,13 @@ impl Flow<'_> {
                 },
             );
         }
-        if let Some(key) = key {
-            self.loading.push(Loading {
-                rows: top..top + height,
-                x: left,
-                width: picture_width,
-                key,
-                loading,
-            });
-        }
+        self.loading.push(Loading {
+            rows: top..top + height,
+            x: left,
+            width: picture_width,
+            key,
+            loading,
+        });
         self.y += height;
         true
     }

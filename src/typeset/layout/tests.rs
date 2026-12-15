@@ -1180,9 +1180,8 @@ fn formulas_are_drawn_on_kitty_and_sixel_and_are_text_without_images() {
     );
 }
 
-/// What the lines of `source` take, for comparing two layouts: for each
-/// line its text, and the columns and rows of the image it shows a row of.
-/// A line's text and the columns, rows and row of the image it shows.
+/// What a line takes, for comparing two layouts: its text, and the columns,
+/// rows and row of the image it shows a row of.
 type Taken = (String, Option<(u16, u16, u16)>);
 
 fn extent_of(source: &str, inputs: &Inputs) -> Vec<Taken> {

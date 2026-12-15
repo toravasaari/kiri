@@ -1714,7 +1714,7 @@ fn solid(width: u32, height: u32, colour: [u8; 3], id: u64) -> Picture {
     Picture::Ready {
         pixels: Rc::new(Pixels::new(pixels)),
         id,
-        key: None,
+        key: ImageKey::from("solid.png"),
         loading: false,
         depth: 0.0,
     }
@@ -1811,7 +1811,7 @@ fn a_picture_held_says_its_key_and_rows_as_one_still_loading_does() {
             Picture::Ready { pixels, id, .. } => Picture::Ready {
                 pixels,
                 id,
-                key: Some(ImageKey::from(image.url.as_str())),
+                key: ImageKey::from(image.url.as_str()),
                 loading: false,
                 depth: 0.0,
             },
@@ -1832,13 +1832,59 @@ fn a_picture_held_says_its_key_and_rows_as_one_still_loading_does() {
 }
 
 #[test]
+fn a_page_with_two_pictures_records_each_with_its_own_key_and_rows() {
+    let given = Given {
+        image: |image| match solid(40, 30, [0, 0, 255], 9) {
+            Picture::Ready { pixels, id, .. } if image.url == "second.png" => Picture::Ready {
+                pixels,
+                id,
+                key: ImageKey::from("second.png"),
+                loading: true,
+                depth: 0.0,
+            },
+            Picture::Ready { pixels, id, .. } => Picture::Ready {
+                pixels,
+                id,
+                key: ImageKey::from("first.png"),
+                loading: false,
+                depth: 0.0,
+            },
+            other => other,
+        },
+        ..NOTHING
+    };
+    let page = with_pictures("![a](first.png)\n\nText.\n\n![b](second.png)\n", &given);
+    let keys: Vec<_> = page
+        .loading
+        .iter()
+        .map(|l| (l.key.clone(), l.loading))
+        .collect();
+    assert_eq!(
+        keys,
+        [
+            (ImageKey::from("first.png"), false),
+            (ImageKey::from("second.png"), true)
+        ]
+    );
+    // The rows tell where each is on the page, so that a view that shows
+    // some rows of the page can tell which picture it shows.
+    let (first, second) = (&page.loading[0].rows, &page.loading[1].rows);
+    assert!(first.end <= second.start, "{first:?} {second:?}");
+    let shows = |rows: &std::ops::Range<f32>, view: std::ops::Range<f32>| {
+        rows.start < view.end && view.start < rows.end
+    };
+    let view = second.start..second.start + 10.0;
+    assert!(shows(second, view.clone()) && !shows(first, view));
+}
+
+#[test]
 fn the_old_image_stands_in_while_a_new_one_loads() {
     let given = Given {
         image: |_| match solid(40, 30, [0, 0, 255], 9) {
             Picture::Ready { pixels, id, .. } => Picture::Ready {
                 pixels,
                 id,
-                key: Some(ImageKey::from("x.png")),
+                key: ImageKey::from("x.png"),
                 loading: true,
                 depth: 0.0,
             },

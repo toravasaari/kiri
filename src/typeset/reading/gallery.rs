@@ -68,7 +68,7 @@ impl Gallery<'_> {
                 Picture::Ready {
                     pixels,
                     id,
-                    key: Some(key),
+                    key,
                     loading: false,
                     depth: 0.0,
                 }
@@ -107,7 +107,7 @@ fn ready(pixels: RgbaImage, key: ImageKey) -> Picture {
     Picture::Ready {
         pixels: Rc::new(pixels),
         id,
-        key: Some(key),
+        key,
         loading: true,
         depth: 0.0,
     }
