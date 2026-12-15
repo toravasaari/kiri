@@ -51,15 +51,7 @@ pub fn walk<'a>(lines: &'a [Line], visible: Range<usize>) -> Vec<Placed<'a>> {
         } else {
             0
         };
-        let row = line.image.as_deref();
-        let embeds = line.spans.iter().filter_map(|span| span.embed.as_ref());
-        let row_placement = row.map(|row| (row.placement.as_ref(), row));
-        let embeds = embeds.map(|embed| (embed.placement.as_ref(), None));
-        for (placement, row) in row_placement
-            .map(|(p, r)| (p, Some(r)))
-            .into_iter()
-            .chain(embeds)
-        {
+        for (placement, row) in placed_on(line) {
             let entry = nearest.entry(placement).or_insert_with(|| {
                 order.push((placement, row));
                 (distance, order.len() - 1)
