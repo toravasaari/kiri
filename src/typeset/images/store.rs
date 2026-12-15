@@ -54,6 +54,9 @@ pub struct Images {
     /// The alt text each image was shown with, first come first kept, as
     /// the layouts say it.
     alts: std::cell::RefCell<HashMap<ImageKey, String>>,
+    /// The use clock: the frames drawn so far, and the last of them that
+    /// showed each picture ([`Images::touch`]).
+    used: std::cell::RefCell<(u64, HashMap<ImageKey, u64>)>,
 }
 
 /// A note of the layout: the image and the size it is shown at, and what it
@@ -262,6 +265,38 @@ impl Images {
         self.evicted.get(key).copied()
     }
 
+    /// Whether the pixels of any image were let go of and have not come
+    /// again.
+    pub fn has_evicted(&self) -> bool {
+        !self.evicted.is_empty()
+    }
+
+    /// The bytes of the pixels held, of every image loaded
+    /// ([`Source::bytes`]).
+    pub fn held_bytes(&self) -> u64 {
+        (self.by_key.values())
+            .filter_map(|image| image.as_ref().ok())
+            .map(Source::bytes)
+            .sum()
+    }
+
+    /// Notes that a frame was drawn that shows the pictures `keys`: the use
+    /// clock moves on by one, and each of them was last shown now. It takes
+    /// `&self`, as the writer of the frame holds the store.
+    pub fn touch<'k>(&self, keys: impl IntoIterator<Item = &'k ImageKey>) {
+        let (clock, used) = &mut *self.used.borrow_mut();
+        *clock += 1;
+        for key in keys {
+            used.insert(key.clone(), *clock);
+        }
+    }
+
+    /// The frame that last showed the picture `key`, by the use clock: a
+    /// smaller number is longer ago, and 0 is never.
+    pub fn used(&self, key: &ImageKey) -> u64 {
+        self.used.borrow().1.get(key).copied().unwrap_or(0)
+    }
+
     /// The rows of the image under `key` that are not transparent (alpha
     /// above 8), as fractions of its height: `0.0..1.0` for an image that
     /// is wholly transparent. `None` when the key holds no image. An SVG
@@ -287,8 +322,8 @@ impl Images {
 
     /// Takes out what is held of the documents whose numbers are not
     /// `numbers`: their outcomes in their order, the late marks, the
-    /// extents, the alt texts and the shown keys. [`Images::restore`]
-    /// puts them back.
+    /// extents, the alt texts, the shown keys and when each was last shown,
+    /// with the use clock. [`Images::restore`] puts them back.
     pub fn take_besides(&mut self, numbers: &[usize]) -> Images {
         let other = |key: &ImageKey| !numbers.contains(&key.document());
         let mut taken = Images::new();
@@ -320,6 +355,9 @@ impl Images {
         (*taken.alts.get_mut(), *self.alts.get_mut()) = (theirs, mine);
         let shown = std::mem::take(&mut self.shown);
         (taken.shown, self.shown) = shown.into_iter().partition(other);
+        let (clock, used) = std::mem::take(self.used.get_mut());
+        let (theirs, mine) = used.into_iter().partition(|(key, _)| other(key));
+        (*taken.used.get_mut(), *self.used.get_mut()) = ((clock, theirs), (clock, mine));
         taken
     }
 
@@ -344,12 +382,18 @@ impl Images {
         self.evicted.retain(|key, _| !there(key));
         self.shown.retain(|key| !there(key));
         self.alts.get_mut().retain(|key, _| !there(key));
+        self.used.get_mut().1.retain(|key, _| !there(key));
         self.notes.get_mut().retain(|(note, _)| !there(&note.0.0));
     }
 
     /// Puts back what [`Images::take_besides`] took, after what is held.
     pub fn restore(&mut self, mut taken: Images) {
         self.alts.get_mut().extend(taken.alts.get_mut().drain());
+        // The clock goes on from the later of the two.
+        let (clock, used) = std::mem::take(taken.used.get_mut());
+        let mine = self.used.get_mut();
+        mine.0 = mine.0.max(clock);
+        mine.1.extend(used);
         self.shown.append(&mut taken.shown);
         let extents = std::mem::take(&mut taken.extents);
         let late = std::mem::take(&mut taken.late);
@@ -567,6 +611,50 @@ mod tests {
         assert!(images.get(&a).is_some() && !images.is_evicted(&a));
         assert_eq!(images.evict(&b), None);
         assert_eq!(images.evict(&ImageKey::from("never.png")), None);
+    }
+
+    #[test]
+    fn the_bytes_held_are_those_of_the_pixels_loaded_and_not_of_those_let_go_of() {
+        let mut images = Images::new();
+        let (a, b) = (ImageKey::from("a.png"), ImageKey::from("b.png"));
+        assert_eq!(images.held_bytes(), 0);
+        images.insert(a.clone(), raster(10, 10));
+        images.insert(b.clone(), raster(20, 10));
+        images.insert("failed.png", Err(ImageError::Remote));
+        assert_eq!(images.held_bytes(), 400 + 800);
+        assert!(!images.has_evicted());
+        images.evict(&b);
+        assert_eq!(images.held_bytes(), 400);
+        assert!(images.has_evicted());
+        images.insert(b, raster(20, 10));
+        assert!(!images.has_evicted());
+    }
+
+    #[test]
+    fn the_use_clock_tells_which_picture_was_shown_longest_ago() {
+        let mut images = Images::new();
+        let key = |name: &str, document: usize| ImageKey::from(name).in_document(document);
+        let (a, b, c) = (key("a.png", 0), key("b.png", 0), key("c.png", 3));
+        assert_eq!(images.used(&a), 0, "never shown");
+        images.touch([&a, &c]);
+        images.touch([&b]);
+        images.touch([&c]);
+        assert!(images.used(&a) < images.used(&b) && images.used(&b) < images.used(&c));
+        assert_eq!(images.used(&key("d.png", 0)), 0);
+        // What is set aside of another document keeps its uses, and the
+        // clock goes on from where it was.
+        let (b_used, c_used) = (images.used(&b), images.used(&c));
+        let taken = images.take_besides(&[0]);
+        assert_eq!(images.used(&c), 0);
+        let mut kept = Images::new();
+        kept.restore(taken);
+        assert_eq!(kept.used(&c), c_used);
+        kept.touch([&a]);
+        assert!(kept.used(&a) > c_used);
+        assert!(b_used < c_used);
+        // A document closed forgets its uses.
+        kept.forget(3);
+        assert_eq!(kept.used(&c), 0);
     }
 
     #[test]
