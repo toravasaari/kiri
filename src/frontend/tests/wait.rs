@@ -240,6 +240,32 @@ fn sighup_as_the_wait_opens_its_reader() {
     );
 }
 
+/// Run on its own by [`ctrl_c_while_the_wait_measures_a_picture_ends_kiri`]:
+/// Ctrl-C, a SIGINT while the wait reads Space and Enter, arrives as the
+/// wait opens its reader, while the picture's measure runs.
+#[test]
+#[ignore = "run in a process of its own"]
+fn sigint_while_the_wait_measures() {
+    let sim = paged(on_kitty(12), InitialLoad::Wait).stderr_terminal();
+    let sim = slow(sim.file("doc.md", &pictured("a.png")));
+    let ran = (sim.raising(signal_hook::consts::SIGINT, Raise::Open))
+        .keys(3000, "q")
+        .kiri(&["doc.md"]);
+    assert!(
+        matches!(ran.result, Some(Err(Failure::Signal(2)))),
+        "{:?}",
+        ran.result
+    );
+    // The pager never opened, and the picture's file was read once.
+    assert!(!ran.out.contains("\x1b[?2026h"), "{:?}", ran.out);
+    assert_eq!(ran.fetched.len(), 1, "{:?}", ran.fetched);
+}
+
+#[test]
+fn ctrl_c_while_the_wait_measures_a_picture_ends_kiri() {
+    passes_alone("sigint_while_the_wait_measures");
+}
+
 // B19: the signals were caught only after the reader opened, so a signal
 // in between ended kiri with the terminal left without echo.
 #[test]
