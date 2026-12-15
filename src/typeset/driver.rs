@@ -522,9 +522,11 @@ impl Content<'_> {
         let sizes = (documents.iter())
             .map(|document| document.places.source_size())
             .collect::<Option<Vec<_>>>()?;
+        // The end of a block is as far in as its place goes.
         let offset = match pos.within {
             Within::Text { offset, .. } => offset,
-            _ => 0,
+            Within::End => usize::MAX,
+            Within::Block => 0,
         };
         let inside = documents.get(pos.file)?.places.byte_at(&pos.path, offset)?;
         let down = sizes[..pos.file].iter().sum::<usize>() + inside;

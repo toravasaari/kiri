@@ -1511,3 +1511,13 @@ fn the_size_of_the_source_is_the_whole_source_when_a_note_defined_early_comes_la
     let near = share(last - 3).unwrap();
     assert!(near > 90, "near the end: {near}");
 }
+
+#[test]
+fn the_share_of_the_end_of_a_block_is_the_end_of_its_bytes() {
+    let source = "0123456789\n0123456789\n";
+    let code = crate::typeset::parse::file(source, None);
+    let content = Content::Document(&code);
+    assert_eq!(content.share_at(&Pos::end(0, &[0])), Some(100));
+    // Before the end, the start of the block is not the end.
+    assert_eq!(content.share_at(&Pos::block(0, &[0])), Some(0));
+}
