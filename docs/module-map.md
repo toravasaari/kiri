@@ -332,6 +332,7 @@ A panel as a document: its look, its frame and its scroll.
 | File | What it does |
 |---|---|
 | [`help.rs`](../src/session/panels/help.rs) | The help as rows of keys and what they do, made from the command table by topic. |
+| [`scrollbar.rs`](../src/session/panels/scrollbar.rs) | One scroll bar's arithmetic and the sorting of its half rows, which the help's bar and the contents bar both use, each with its own glyphs and colours. |
 
 ### `src/session/sidebar/`
 

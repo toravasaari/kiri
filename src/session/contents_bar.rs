@@ -9,7 +9,8 @@ use crate::session::commands::{self, Action};
 use crate::session::document::{Preview, Reached, Scrolled};
 use crate::session::edition::Held;
 use crate::session::frame::Layout;
-use crate::session::sidebar::{self, Clicked, Grabbed, Visibility};
+use crate::session::panels::scrollbar::{self, Grabbed};
+use crate::session::sidebar::{self, Clicked, Visibility};
 use crate::session::step::Effect;
 use crate::session::view::View;
 use crate::typeset::contents::Contents;
@@ -278,8 +279,10 @@ impl State {
                     if std::mem::replace(&mut self.sidebar.grip_row, row) == row {
                         return Vec::new();
                     }
-                    let shown = (listed, layout.view.rows());
-                    let first = sidebar::dragged_to(shown, grip, row);
+                    let rows = layout.view.rows();
+                    let half = 2 * row.saturating_sub(1);
+                    let start = scrollbar::start_of(half, grip);
+                    let first = scrollbar::top_at(listed, rows, start, sidebar::inset(rows));
                     self.free_scroll(first, layout);
                 }
             }
@@ -334,7 +337,10 @@ impl State {
         let rows = layout.view.rows();
         let has_bar = sidebar::thumb(listed, rows, first).is_some();
         if has_bar && columns > 2 && under.column == columns - 1 {
-            match sidebar::press_thumb((listed, rows, first), under.row) {
+            let pressed = (under.row.checked_sub(1).filter(|&row| row < rows))
+                .zip(sidebar::thumb(listed, rows, first))
+                .map(|(row, thumb)| scrollbar::press(thumb, row));
+            match pressed {
                 Some(Grabbed::Page { down }) => {
                     let to = match down {
                         true => first + rows,

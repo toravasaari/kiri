@@ -64,7 +64,7 @@ impl Chrome {
             rows: sidebar::Looks::new(&inputs.theme, &inputs.caps, &panel, &muted, &styles.badge),
             muted,
             styles,
-            scrollbar: panels::scrollbar(&inputs.theme, &inputs.caps),
+            scrollbar: panels::scrollbar::style(&inputs.theme, &inputs.caps),
             red: Style {
                 fg: inputs.theme.error,
                 ..panel.clone()
@@ -418,7 +418,7 @@ fn framed(
         match thumb {
             Some(thumb) => {
                 row.push(span(" ", style));
-                row.push(span(panels::bar_cell(at, thumb), scrollbar));
+                row.push(span(panels::scrollbar::bar_cell(at, thumb), scrollbar));
                 row.push(span("│", style));
             }
             None => row.push(span(" │", style)),
