@@ -242,6 +242,18 @@ pub fn read_image_as(
     }
 }
 
+/// What an image is before it is decoded: the size, the unit, and the bytes
+/// its decoded form takes in memory ([`Source::bytes`] counts them for what
+/// is decoded). The bytes of a raster are those of one frame's pixels, so
+/// those of an animation with more frames are more once it is decoded; those
+/// of an SVG are its file's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Measured {
+    pub size: (u32, u32),
+    pub unit: Unit,
+    pub bytes: u64,
+}
+
 /// What [`read_image_as`] reads from the file, with no pixel decoded: the
 /// natural size of the image, as [`Source::size`] gives it, and the unit
 /// of that size. Raster images give it from their headers, turned upright
@@ -265,18 +277,56 @@ pub fn read_size_as(
             path: path.to_owned(),
             limit: max_file_size,
         })?;
-    let svg = |bytes: &[u8]| Ok((decode_svg(bytes, max_file_size, fonts)?.size, Unit::Css));
-    let raster = |format| match kiri_tr_image_utils::dimensions(&bytes, format, MAX_PIXELS) {
-        Ok(size) => Ok((size, Unit::Pixel)),
+    match format {
+        Format::Detect => measure_named(&bytes, None, max_file_size, fonts)
+            .map(|measured| (measured.size, measured.unit)),
+        Format::Svg => {
+            let svg = decode_svg(&bytes, max_file_size, fonts)?;
+            Ok((svg.size, Unit::Css))
+        }
+        Format::Raster(format) => {
+            let size = kiri_tr_image_utils::dimensions_as(&bytes, format, MAX_PIXELS);
+            size_result(size).map(|size| (size, Unit::Pixel))
+        }
+    }
+}
+
+/// What the image in `bytes` is before it is decoded ([`Measured`]), found
+/// as [`decode_named_as`] finds its format: an SVG by its look, any other
+/// by its bytes, and `named` only for TGA, which has no signature. So an
+/// image with a wrong name, a JPEG called `.png`, measures as the JPEG it
+/// is, as it decodes. No pixel is decoded. An SVG is parsed, for its size
+/// and for the size of its file as bytes.
+pub(crate) fn measure_named(
+    bytes: &[u8],
+    named: Option<ImageFormat>,
+    max_size: u64,
+    fonts: &Fonts,
+) -> Result<Measured, ImageError> {
+    if looks_like_svg(bytes) {
+        let svg = decode_svg(bytes, max_size, fonts)?;
+        return Ok(Measured {
+            size: svg.size,
+            unit: Unit::Css,
+            bytes: svg.file_bytes(),
+        });
+    }
+    let fallback = named.filter(|&format| format == ImageFormat::Tga);
+    let size = size_result(kiri_tr_image_utils::dimensions(bytes, fallback, MAX_PIXELS))?;
+    Ok(Measured {
+        size,
+        unit: Unit::Pixel,
+        bytes: pixel_bytes(size),
+    })
+}
+
+/// The size `kiri_tr_image_utils` read, or why it gave none.
+fn size_result(result: Result<(u32, u32), DecodeError>) -> Result<(u32, u32), ImageError> {
+    match result {
+        Ok(size) => Ok(size),
         Err(DecodeError::UnknownFormat) => Err(ImageError::UnknownFormat),
         Err(DecodeError::TooLarge { width, height }) => Err(ImageError::TooLarge { width, height }),
         Err(DecodeError::Image(error)) => Err(from_image_error(error)),
-    };
-    match format {
-        Format::Svg => svg(&bytes),
-        Format::Detect if looks_like_svg(&bytes) => svg(&bytes),
-        Format::Detect => raster(None),
-        Format::Raster(format) => raster(Some(format)),
     }
 }
 
