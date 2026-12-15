@@ -828,9 +828,8 @@ scale, built once for all of these:
 
 #### 4.12.2 PDF
 
-Needs G1.15.3, G2.6.2, G2.8 and G6.12, the last for the minimal build's
-program. G2.8 comes first, so that the limit on pictures is there from the
-start.
+Needs G1.15.3, G2.6.2 and G2.8. G2.8 comes first, so that the limit on
+pictures is there from the start.
 
 - PDF documents shown as images, as a quick look that saves opening a
   PDF reader rather than a replacement for one. Its parts are below.
