@@ -20,7 +20,7 @@ use crate::session::animation;
 use crate::session::deck::Sheet;
 use crate::session::files::Files;
 use crate::session::follow::Left;
-use crate::session::frame::{Layout, Shown, Status};
+use crate::session::frame::{Chrome, Layout, Shown, Status};
 use crate::session::history::Ahead;
 use crate::session::look::Look;
 use crate::session::settings::{Follow, PagerSettings};
@@ -221,6 +221,8 @@ pub(crate) struct Ready<'a> {
     sources: Vec<&'a Source>,
     /// The names of the views on the deck.
     path: Vec<&'a str>,
+    /// The look of the status line, the contents bar and the panels.
+    chrome: Chrome,
 }
 
 /// The second half of making the layout `laid` of `content`, which the
@@ -273,6 +275,7 @@ impl<'a> Ready<'a> {
             name,
             sources,
             path: layouts::path(session, state),
+            chrome: Chrome::new(inputs),
         }
     }
 
@@ -291,7 +294,8 @@ impl<'a> Ready<'a> {
             self.name,
             loading,
             (files, self.path.clone()),
-            inputs,
+            &self.chrome,
+            inputs.reading.is_some(),
             window,
         )
     }
