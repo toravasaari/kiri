@@ -109,7 +109,7 @@ impl Encoder {
             return None;
         }
         let (_, index) = self.playing_picture(placement, images, caps)?;
-        let page = matches!(placement.key, ImageKey::Page { .. });
+        let page = placement.key.is_page();
         if page && !inset.is_some_and(|inset| inset.rows.contains(&row)) {
             return None;
         }
@@ -126,9 +126,10 @@ impl Encoder {
         images: &Images,
         caps: &Capabilities,
     ) -> Option<(ImageKey, usize)> {
-        match placement.key {
-            ImageKey::Page { .. } => None,
-            _ => self.playing_picture(placement, images, caps),
+        if placement.key.is_page() {
+            None
+        } else {
+            self.playing_picture(placement, images, caps)
         }
     }
 
@@ -171,7 +172,7 @@ impl Encoder {
         caps: &Capabilities,
     ) -> io::Result<(Identity, Option<Inset>)> {
         let id = self.inline_id(placement, images, caps)?;
-        let page = matches!(placement.key, ImageKey::Page { .. });
+        let page = placement.key.is_page();
         let playing = self.playing_picture(placement, images, caps);
         let Some((picture, index)) = playing.filter(|_| page) else {
             return Ok((id, None));
@@ -355,7 +356,7 @@ impl Encoder {
     /// picture's frames are an inset, only the colour under the cells is
     /// noted: the inset's rows are the picture's own.
     fn note_row(&mut self, row: &Row<'_>) {
-        if matches!(row.placement.key, ImageKey::Page { .. }) {
+        if row.placement.key.is_page() {
             match self.part_backgrounds.get_mut(row.placement) {
                 Some(noted) => *noted = row.background,
                 None => {

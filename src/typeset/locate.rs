@@ -46,7 +46,7 @@ use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
 use crate::typeset::block::{BlockInfo, Blocks, Header};
-use crate::typeset::images::ImageKey;
+use crate::typeset::images::{ImageKey, PlacedKey, ReadingKey};
 use crate::typeset::locate::page::{BandRecord, PageRecord};
 use crate::typeset::position::Pos;
 use crate::typeset::reading::animated;
@@ -1098,7 +1098,7 @@ impl Map {
         let parts = image.page.as_ref()?;
         let page = self.pages.iter().find(|page| page.rows.contains(&line))?;
         let offset = match image.placement.key {
-            ImageKey::Band { offset, .. } => offset,
+            PlacedKey::Reading(ReadingKey::Band { offset, .. }) => offset,
             _ => 0,
         };
         Some((parts, u16::try_from(line - page.rows.start).ok()?, offset))
@@ -1194,12 +1194,12 @@ impl Map {
                         let here = start;
                         start += span.text.len();
                         let embed = span.embed.as_ref().filter(|_| here == *at)?;
-                        Some(embed.placement.key.clone())
+                        embed.placement.key.image().cloned()
                     })
                 }
                 At::Row(line) => {
                     let row = lines.get(*line)?.image.as_ref();
-                    row.map(|row| row.placement.key.clone())
+                    row.and_then(|row| row.placement.key.image().cloned())
                 }
                 At::Drawn {
                     hole: Some((id, size)),
@@ -1228,7 +1228,7 @@ impl Map {
                 .image
                 .as_ref()
                 .filter(|row| row.page.is_none());
-            row.map(|row| row.placement.key.clone())
+            row.and_then(|row| row.placement.key.image().cloned())
         })
     }
 
