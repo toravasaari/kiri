@@ -2,7 +2,9 @@
 //! document hands the layout of pages only what the view needs, and the rest
 //! is laid out near the view, in idle time and on the way to a place.
 
-use super::reading::{WINDOW, band_at, line_of, percents_after_m, reading, reading_harness};
+use super::reading::{
+    WINDOW, band_at, line_of, percent_of, percents_after_m, reading, reading_harness,
+};
 use super::*;
 use crate::session::sidebar::Visibility;
 use crate::session::step::harness::Harness;
@@ -485,4 +487,31 @@ fn the_percent_to_a_place_is_the_same_when_a_note_is_defined_at_the_top() {
         shown.iter().all(|percent| (7..=13).contains(percent)),
         "every percent shown is about a tenth: {shown:?}"
     );
+}
+
+#[test]
+fn the_status_line_shows_the_rows_percent_when_the_work_makes_the_layout_whole() {
+    // The match is at a tenth of the bytes, but the short lines after it
+    // are many rows, so the share of the bytes and of the rows differ.
+    let source = format!(
+        "{}{}",
+        sections(300, ""),
+        "a\n\n".repeat(20_000) + &sections(1200, "")
+    );
+    let mut harness = Harness::new(&source, WINDOW)
+        .caps(Capabilities::kitty_with_cells(WINDOW.0))
+        .reading_on_m(reading());
+    harness.seen();
+    harness.keys(b"/").keys(b"m100z").keys(b"\r").waited_out();
+    harness.keys(b"M").waited_out();
+    assert!(!harness.laid().is_whole(), "laid to the place");
+    // Nothing but the work: no key is pressed until the layout is whole.
+    while !harness.laid().is_whole() {
+        harness.idle();
+    }
+    let drawn = percent_of(&harness.seen().last().unwrap().text());
+    // A key draws the frame again, with the rows' percent.
+    harness.keys(b"j").keys(b"k");
+    let rows = percent_of(&harness.seen().last().unwrap().text());
+    assert_eq!(drawn, rows, "the last frame drawn on the way");
 }
