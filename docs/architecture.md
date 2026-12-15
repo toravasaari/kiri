@@ -571,15 +571,15 @@ that one left (`Open` in `src/typeset/reading/page/code.rs`). The stretches
 are one band of one width, found by counting the columns of the lines
 without shaping them, and one scroll bar, on the last. Other blocks, and a
 code block in a list or a quote, are still laid out whole. The next page
-starts with the margin the last one ended with and the stack adds no blank
-row between them, so the gap is the one inside a page, plus the rounding of
-the page above to whole rows, under a row. `src/typeset/reading/engine.rs` turns what the pen holds into a
-page: its rows are
-image rows, as a large image's are, of parts 30 rows tall that the encoder
-draws when a line first shows them, so the pager draws only the parts in
-view. A part is only as wide as what it draws, plus a font size, so a short
-paragraph is a few cells wide and not the whole page (`page/reach.rs`). The
-cells right of a narrower part are the page's background where the theme
+starts with the margin the last one ended with and the stack adds no blank row
+between them, so the gap is the one inside a page, plus the rounding of the
+page above to whole rows, under a row. `src/typeset/reading/engine.rs` turns
+what the pen holds into a page: its rows are image rows, as a large image's
+are, of parts 30 rows tall that the encoder draws when a line first shows
+them, so the pager draws only the parts in view. A part is only as wide as
+what it draws, plus a font size, so a short paragraph is a few cells wide and
+not the whole page (`page/reach.rs`). The cells right of a narrower part are
+the page's background where the theme
 has one, and the terminal's own where it has none. Under a tint, the gap up
 to the page's edge stays plain and only the margin beyond it is tinted. A
 band keeps the page's width, and so does a part that a table as wide as the
