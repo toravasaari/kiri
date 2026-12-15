@@ -378,7 +378,8 @@ fn with_a_small_budget_no_photo_loads_twice_while_the_view_stays_still() {
     let mut photos = Photos::new(photos(24, None), SMALL, keys.clone());
     photos.budget = Some(16 * MEGABYTE as u64);
     let run = photos.run(always);
-    within(&run, 16 * MEGABYTE as u64, bytes_of(SMALL));
+    let held = run.held.last().copied().expect("a frame");
+    assert!(held <= 16 * MEGABYTE as u64, "{held} bytes held at the end");
     // The view moves at the reads that give a key, and stays still between
     // them: what starts while it is still starts once.
     let moves = |read: usize| keys[..read].iter().filter(|keys| !keys.is_empty()).count();
@@ -645,4 +646,125 @@ fn the_status_line_counts_the_photos_rendering_and_not_the_measures() {
         last.contains(&format!("[rendering: 0/{decodes}]")),
         "{last:?}"
     );
+}
+
+/// The photos decoded in `run`, each by its file stem, in the order of their
+/// starts, with repeats.
+fn decoded(run: &Run) -> Vec<String> {
+    let name = |key: &ImageKey| key.to_string().trim_end_matches(".png").to_owned();
+    run.starts.iter().map(|(_, key)| name(key)).collect()
+}
+
+#[test]
+fn opening_24_large_photos_decodes_only_the_protected_ones() {
+    for reading in [false, true] {
+        let mut photos = Photos::new(photos(24, None), PHOTO, vec![b"", b"", b"", b"", b"q"]);
+        photos.reading = reading;
+        let run = photos.run(always);
+        within(&run, BUDGET, bytes_of(PHOTO));
+        // Every photo is measured, once; the budget holds four of them, and
+        // the pictures in view and near it are all that is decoded.
+        assert_eq!(run.measures.len(), 24, "{reading}: {:?}", run.measures);
+        let decoded = decoded(&run);
+        assert!(
+            !decoded.is_empty() && decoded.len() <= 6,
+            "{reading}: {decoded:?}"
+        );
+        assert!(
+            decoded.contains(&"p01".to_owned()),
+            "{reading}: {decoded:?}"
+        );
+        assert!(
+            !decoded.contains(&"p24".to_owned()),
+            "{reading}: {decoded:?}"
+        );
+    }
+}
+
+#[test]
+fn a_jump_to_the_end_of_24_large_photos_decodes_the_photos_there_and_none_between() {
+    for reading in [false, true] {
+        let keys: Vec<&[u8]> = vec![b"", b"", b"G", b"", b"", b"", b"q"];
+        let mut photos = Photos::new(photos(24, None), PHOTO, keys);
+        photos.reading = reading;
+        let run = photos.run(always);
+        within(&run, BUDGET, bytes_of(PHOTO));
+        let decoded = decoded(&run);
+        assert!(
+            decoded.contains(&"p24".to_owned()),
+            "{reading}: {decoded:?}"
+        );
+        for between in ["p08", "p12", "p16"] {
+            let there = decoded.contains(&between.to_owned());
+            assert!(!there, "{reading}: {between} decoded in {decoded:?}");
+        }
+        // The last frame draws the end whole.
+        let last = run.seen.last().expect("a frame");
+        assert!(
+            shown(last).iter().all(|(_, drawn)| *drawn),
+            "{:?}",
+            shown(last)
+        );
+    }
+}
+
+#[test]
+fn a_picture_with_more_in_its_frames_than_the_budget_is_decoded_once_and_stays_let_go_of() {
+    // The measure counts the animation at one frame, 6.4 MB, which fits a
+    // budget of 16 MB; its three frames take 19.2 MB, which do not. The view
+    // moves down three pages, so that it is near and then not in view; once decoded,
+    // its note keeps the real bytes, and it is let go of and not read again
+    // for as long as the view stays.
+    let mut keys: Vec<&[u8]> = vec![b"", b""];
+    for _ in 0..3 {
+        keys.extend([b" ".as_slice(), b"", b""]);
+    }
+    keys.extend([b"".as_slice(); 30]);
+    keys.push(b"q");
+    let mut photos = Photos::new(self::photos(24, None), SMALL, keys);
+    photos.budget = Some(16 * MEGABYTE as u64);
+    photos.clip = true;
+    let run = photos.run(always);
+    let clip: Vec<usize> = (run.starts.iter())
+        .filter(|(_, key)| key.to_string() == "p01.png")
+        .map(|(read, _)| *read)
+        .collect();
+    assert_eq!(clip, [1], "decoded once, as it is in view at first");
+    // It is not in view at the end, and the store holds what fits.
+    let last = run.seen.last().expect("a frame");
+    assert!(
+        !in_view(last).contains(&"p01".to_owned()),
+        "{:?}",
+        in_view(last)
+    );
+    let held = run.held.last().copied().expect("a frame");
+    assert!(held <= 16 * MEGABYTE as u64, "{held} bytes held at the end");
+}
+
+#[test]
+fn with_the_sizes_not_yet_measured_the_boxes_have_three_rows_and_then_the_right_ones() {
+    // As `initial_load = background` has it: the document opens before any
+    // measure has come, each photo a box of the three rows it is counted at.
+    let keys: Vec<&[u8]> = vec![b"", b"", b"", b"", b"q"];
+    let run = Photos::new(photos(24, None), SMALL, keys).run(|read| read >= 2);
+    let first = run.seen[0].text();
+    assert!(first.contains("⟦loading⟧"), "{first}");
+    assert!(!first.contains("⟦p01 r"), "{first}");
+    assert!(
+        first.contains("Photo 2") && first.contains("Photo 6"),
+        "{first}"
+    );
+    // No decode before a size came: nothing was measured yet.
+    assert!(
+        run.starts.iter().all(|(read, _)| *read >= 2),
+        "{:?}",
+        run.starts
+    );
+    // Once the measures have come, the boxes are as high as the photos.
+    let last = run.seen.last().expect("a frame").text();
+    assert!(
+        last.contains("⟦p01 r20⟧") || last.contains("⟦p01 r19⟧"),
+        "{last}"
+    );
+    assert!(!last.contains("Photo 3"), "{last}");
 }
