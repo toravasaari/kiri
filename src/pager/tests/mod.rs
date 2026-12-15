@@ -16,6 +16,7 @@ use crate::typeset::input::Input;
 use crate::typeset::model::{Document, File};
 
 mod animations;
+mod bar_place;
 mod budget;
 mod commands;
 mod files;
