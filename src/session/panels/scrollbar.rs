@@ -93,9 +93,12 @@ pub(crate) fn press((start, size): (usize, usize), row: usize) -> Grabbed {
 }
 
 /// The thumb's first half row when it is held `grip` half rows from its top
-/// and the pointer is at half row `half` of the bar.
-pub(crate) fn start_of(half: usize, grip: isize) -> usize {
-    usize::try_from(half as isize - grip).unwrap_or(0)
+/// and the pointer is on `row`, where the bar's first row is `first_row`
+/// (both counted alike). A pointer above the bar counts as above the
+/// first row, so the thumb reaches its start.
+pub(crate) fn start_of(row: usize, first_row: usize, grip: isize) -> usize {
+    let half = 2 * (row as isize - first_row as isize);
+    usize::try_from(half - grip).unwrap_or(0)
 }
 
 /// What one half row of the bar is.

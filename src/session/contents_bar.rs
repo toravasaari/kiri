@@ -310,8 +310,7 @@ impl State {
                         return Vec::new();
                     }
                     let rows = layout.view.rows();
-                    let half = 2 * row.saturating_sub(1);
-                    let start = scrollbar::start_of(half, grip);
+                    let start = scrollbar::start_of(row, 1, grip);
                     let first = scrollbar::top_at(listed, rows, start, sidebar::inset(rows));
                     self.free_scroll(first, layout);
                 }

@@ -17,7 +17,7 @@ fn press_thumb((listed, rows, first): (usize, usize, usize), row: usize) -> Opti
 /// The list's first row when the thumb, held `grip` half rows from its top,
 /// is dragged to `row` of the bar, from 1.
 fn dragged_to((listed, rows): (usize, usize), grip: isize, row: usize) -> usize {
-    let start = scrollbar::start_of(2 * row.saturating_sub(1), grip);
+    let start = scrollbar::start_of(row, 1, grip);
     scrollbar::top_at(listed, rows, start, inset(rows))
 }
 

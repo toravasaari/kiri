@@ -238,8 +238,8 @@ impl PanelScroll {
         let Some(grip) = self.grip else {
             return;
         };
-        let half = 2 * row.saturating_sub(shape.first_row());
-        self.scroll = Scroll::Line(shape.line_at(scrollbar::start_of(half, grip)));
+        let start = scrollbar::start_of(row, shape.first_row(), grip);
+        self.scroll = Scroll::Line(shape.line_at(start));
     }
 
     /// The button let go: the bar is let go too.
