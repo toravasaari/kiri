@@ -700,6 +700,7 @@ fn the_width_a_long_block_is_given_is_the_width_of_the_same_lines_laid_out_whole
         wide("\tone tab,\ttwo\t\ttabs"),
         wide("漢字 and 日本語 text"),
         wide("emoji 🎉 and 🎈 here"),
+        wide("family 👨‍👩‍👧 here"),
         wide("é and e\u{301} accents"),
         format!("{}\t{}", "y".repeat(100), "tab after a long run"),
     ];

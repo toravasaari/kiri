@@ -4,6 +4,8 @@
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 
+use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
+
 use crate::typeset::layout::highlight;
 use crate::typeset::layout::{code_rows, columns};
 use crate::typeset::reading::page::{
@@ -86,6 +88,24 @@ impl CodeSet {
             false => (false, box_width.clamp(width, self.room)),
         }
     }
+}
+
+/// The columns [`columns`] counts for `line`, or more where the font may not
+/// join what the string width counts as one glyph: each run of text between
+/// tabs takes the larger of its string width and the sum of the widths of
+/// its characters, and the tabs are spread by `columns` as before.
+fn upper_columns(line: &str) -> usize {
+    if line.is_ascii() {
+        return columns(line);
+    }
+    let runs: Vec<String> = line
+        .split('\t')
+        .map(|run| {
+            let by_char: usize = run.chars().map(|c| c.width().unwrap_or(0)).sum();
+            "x".repeat(by_char.max(run.width()))
+        })
+        .collect();
+    columns(&runs.join("\t"))
 }
 
 impl Flow<'_> {
@@ -397,7 +417,11 @@ impl Flow<'_> {
     /// take, a tab spread to a multiple of four and a wide character as two,
     /// times the advance of a character of the monospace font. That is the
     /// width the shaping gives where every character has the advance of the
-    /// font's own, as the characters of code do.
+    /// font's own, as the characters of code do. A run of text between tabs
+    /// counts as the larger of its string width and the sum of its
+    /// characters' widths, so that a sequence the font cannot join, which
+    /// shapes as the characters it is made of, is not counted narrower than
+    /// it is set: the estimate is an upper bound.
     fn natural_width(&self, code: &str, style: &text::Look) -> f32 {
         const PROBE: usize = 64;
         let probe = text::lay_out(
@@ -407,7 +431,7 @@ impl Flow<'_> {
             UNBOUNDED,
         );
         let advance = probe.content_widths().1 / PROBE as f32;
-        let widest = (code.split('\n')).map(columns).max().unwrap_or(0);
+        let widest = (code.split('\n')).map(upper_columns).max().unwrap_or(0);
         widest as f32 * advance
     }
 
