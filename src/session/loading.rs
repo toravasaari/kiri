@@ -71,6 +71,10 @@ pub enum Need {
     Kept,
     /// Not held: it loads, unless a load of it is under way.
     Missing,
+    /// Not held, and its size not known: its size is read first, with no
+    /// pixel decoded, unless a load of it is under way. Only a picture that
+    /// may be let go of is measured first (`src/session/eviction.rs`).
+    Measure,
 }
 
 /// The images a version wants, `planned` in plan order, each by its place

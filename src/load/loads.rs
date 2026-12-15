@@ -56,10 +56,9 @@ pub struct Loads {
     next: u64,
     /// What runs the loads started: threads, or as a test's script says.
     runner: Box<dyn Runner>,
-    /// How many loads have come since the loads were last all done, and
-    /// of how many.
-    done: usize,
-    total: usize,
+    /// How many loads of each kind have come since none of that kind was
+    /// loading, and of how many ([`Kind`]).
+    tallies: [Tally; 2],
     /// What [`Loads::wait_by`] took from the channel, for [`Loads::poll`].
     pending: Vec<Done>,
     /// The builds of the frames of animated pictures.
@@ -72,6 +71,40 @@ struct Running {
     /// Its number, which tells it from an earlier load of the same image.
     id: u64,
     stop: Arc<AtomicBool>,
+    kind: Kind,
+}
+
+/// What a load does, as the loads count them apart: the status line's
+/// count of images rendering leaves out the measures, which the wait
+/// before the pager counts too.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    /// It reads the size of a picture, with no pixel decoded.
+    Measure,
+    /// It decodes a picture, or draws a diagram or a heading.
+    Render,
+}
+
+impl Kind {
+    /// The kind of `job`'s load.
+    fn of(job: &Job) -> Kind {
+        match job.measures() {
+            true => Kind::Measure,
+            false => Kind::Render,
+        }
+    }
+
+    /// Its place among the tallies.
+    fn at(self) -> usize {
+        self as usize
+    }
+}
+
+/// How many loads of a kind have come, and of how many.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+struct Tally {
+    done: usize,
+    total: usize,
 }
 
 /// An image that came, as [`Loads::poll`] gives it.
@@ -148,8 +181,7 @@ impl Loads {
             running: HashMap::new(),
             next: 0,
             runner,
-            done: 0,
-            total: 0,
+            tallies: [Tally::default(); 2],
             pending: Vec::new(),
             builds: Builds::default(),
         }
@@ -218,21 +250,49 @@ impl Loads {
         self.running.is_empty()
     }
 
-    /// How many images have come since nothing was loading, and of how
-    /// many; `None` once nothing is.
+    /// How many loads have come, of how many, the measures with the rest,
+    /// each kind counted since none of it was loading; `None` once nothing
+    /// is. The wait before the pager ends with it.
     pub fn progress(&self) -> Option<(usize, usize)> {
-        (!self.running.is_empty()).then_some((self.done, self.total))
+        let [a, b] = self.tallies;
+        (!self.running.is_empty()).then_some((a.done + b.done, a.total + b.total))
+    }
+
+    /// How many images that render have come since none was rendering, and
+    /// of how many, as the status line counts them: the measures are left
+    /// out. `None` once none renders.
+    pub fn rendering(&self) -> Option<(usize, usize)> {
+        let Tally { done, total } = self.tallies[Kind::Render.at()];
+        let any = self.running.values().any(|run| run.kind == Kind::Render);
+        any.then_some((done, total))
+    }
+
+    /// Counts the start of a load of `kind`.
+    fn started(&mut self, kind: Kind) {
+        self.tallies[kind.at()].total += 1;
+    }
+
+    /// Counts a load of `kind` stopped before it came.
+    fn dropped(&mut self, kind: Kind) {
+        self.tallies[kind.at()].total -= 1;
+    }
+
+    /// Counts each kind from nothing again when none of it is loading.
+    fn settle(&mut self) {
+        for kind in [Kind::Measure, Kind::Render] {
+            if !self.running.values().any(|run| run.kind == kind) {
+                self.tallies[kind.at()] = Tally::default();
+            }
+        }
     }
 
     /// Stops the load of the image `key`, if one is under way.
     fn stop_one(&mut self, key: &ImageKey) {
         if let Some(running) = self.running.remove(key) {
             running.stop.store(true, Ordering::SeqCst);
-            self.total -= 1;
+            self.dropped(running.kind);
         }
-        if self.running.is_empty() {
-            (self.done, self.total) = (0, 0);
-        }
+        self.settle();
     }
 
     /// Starts and stops the loads so that those of `wanted` are under way,
@@ -254,16 +314,17 @@ impl Loads {
             .map(|(at, entry)| (entry.key().clone(), at))
             .collect();
         let named: HashSet<&ImageKey> = first.keys().collect();
-        let before = self.running.len();
         let mut stopped = Vec::new();
+        let mut kinds = Vec::new();
         self.running.retain(|key, running| {
             let kept = named.contains(key);
             if !kept {
                 stopped.push(Arc::clone(&running.stop));
+                kinds.push(running.kind);
             }
             kept
         });
-        self.total -= before - self.running.len();
+        kinds.into_iter().for_each(|kind| self.dropped(kind));
         self.runner.stop(&stopped);
         let mut jobs = Vec::new();
         for entry in wanted {
@@ -280,9 +341,7 @@ impl Loads {
                 }
             }
         }
-        if self.running.is_empty() {
-            (self.done, self.total) = (0, 0);
-        }
+        self.settle();
         self.runner.prefer(first);
         self.begin(jobs);
     }
@@ -291,15 +350,23 @@ impl Loads {
     /// names are under way: each is a place in `jobs` and what it needs.
     /// An image that is `Kept`, or `Missing` with a load of it under way,
     /// carries on; a `Missing` one with none starts, from a copy of its
-    /// job; and the loads of the images that `wanted` does not name stop.
-    /// The images of `jobs` that `wanted` leaves out are not wanted.
+    /// job, and a `Measure` one from its measuring twin
+    /// ([`Job::measuring`]), so that one key never has a measure and a
+    /// decode under way at once; and the loads of the images that `wanted`
+    /// does not name stop. The images of `jobs` that `wanted` leaves out
+    /// are not wanted.
     pub fn want(&mut self, jobs: &[Job], wanted: Vec<(usize, Need)>) {
         let entries = (wanted.into_iter())
-            .map(|(at, need)| match need {
-                Need::Missing if !self.running.contains_key(&jobs[at].key) => {
-                    Wanted::Missing(jobs[at].clone())
+            .map(|(at, need)| {
+                let job = &jobs[at];
+                match need {
+                    _ if self.running.contains_key(&job.key) => Wanted::Kept(job.key.clone()),
+                    Need::Kept => Wanted::Kept(job.key.clone()),
+                    Need::Missing => Wanted::Missing(job.clone()),
+                    Need::Measure => {
+                        Wanted::Missing(job.measuring().unwrap_or_else(|| job.clone()))
+                    }
                 }
-                Need::Kept | Need::Missing => Wanted::Kept(jobs[at].key.clone()),
             })
             .collect();
         self.reconcile(entries);
@@ -329,17 +396,18 @@ impl Loads {
                 .get(&done.key)
                 .is_some_and(|run| run.id == done.id)
             {
-                self.running.remove(&done.key);
-                self.done += 1;
+                let run = self
+                    .running
+                    .remove(&done.key)
+                    .expect("the load is under way");
+                self.tallies[run.kind.at()].done += 1;
                 let Done {
                     key, image, look, ..
                 } = done;
                 came.push(Arrived { key, image, look });
             }
         }
-        if self.running.is_empty() {
-            (self.done, self.total) = (0, 0);
-        }
+        self.settle();
         came
     }
 
@@ -396,12 +464,14 @@ impl Loads {
             let stop = Arc::new(AtomicBool::new(false));
             let id = self.next;
             self.next += 1;
+            let kind = Kind::of(&job);
             let running = Running {
                 id,
                 stop: Arc::clone(&stop),
+                kind,
             };
             self.running.insert(job.key.clone(), running);
-            self.total += 1;
+            self.started(kind);
             queued.push(Queued { job, id, stop });
         }
         self.runner.run(queued, &self.sender);
@@ -418,14 +488,16 @@ impl Loads {
         let running = Running {
             id,
             stop: Arc::clone(&stop),
+            kind: Kind::Render,
         };
         self.running.insert(key.clone(), running);
-        self.total += 1;
+        self.started(Kind::Render);
         Arrival {
             sender: self.sender.clone(),
             id,
             key,
             stop,
+            measures: false,
         }
     }
 }

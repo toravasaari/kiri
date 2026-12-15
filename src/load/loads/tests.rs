@@ -944,3 +944,97 @@ fn what_came_as_a_size_goes_into_the_store_as_a_note_and_not_as_a_late_outcome()
     assert!(images.late.contains(&pixels) && images.late.contains(&failed));
     assert!(!images.late.contains(&size));
 }
+
+/// The keys of the loads `runner` was given, each with whether it measures.
+fn kinds(runner: &crate::load::testing::Expecting) -> Vec<(String, bool)> {
+    (runner.0.borrow().iter())
+        .map(|(key, arrival)| (key.to_string(), arrival.measures()))
+        .collect()
+}
+
+#[test]
+fn a_picture_to_measure_starts_its_measuring_twin_and_a_missing_one_its_decode() {
+    let runner = crate::load::testing::Expecting::default();
+    let mut loads = Loads::with(Box::new(runner.clone()));
+    let jobs = [Job::file("measured.png"), Job::file("decoded.png")];
+    loads.want(&jobs, vec![(0, Need::Measure), (1, Need::Missing)]);
+    assert_eq!(
+        kinds(&runner),
+        [
+            ("measured.png".to_owned(), true),
+            ("decoded.png".to_owned(), false)
+        ]
+    );
+}
+
+#[test]
+fn a_key_never_has_a_measure_and_a_decode_under_way_at_once() {
+    let runner = crate::load::testing::Expecting::default();
+    let mut loads = Loads::with(Box::new(runner.clone()));
+    let jobs = [Job::file("a.png"), Job::file("b.png")];
+    loads.want(&jobs, vec![(0, Need::Measure), (1, Need::Missing)]);
+    // Each is wanted the other way while its load runs: both carry on.
+    loads.want(&jobs, vec![(0, Need::Missing), (1, Need::Measure)]);
+    assert_eq!(runner.0.borrow().len(), 2);
+    assert!(
+        runner
+            .0
+            .borrow()
+            .iter()
+            .all(|(_, arrival)| !arrival.stopped())
+    );
+    // The measure comes: a decode of it then starts.
+    let (key, arrival) = runner.take();
+    assert_eq!(key, ImageKey::from("a.png"));
+    arrival.come(square());
+    assert!(matches!(
+        loads.poll()[..],
+        [Arrived {
+            image: Ok(Loaded::Size(_)),
+            ..
+        }]
+    ));
+    loads.want(&jobs, vec![(0, Need::Missing), (1, Need::Measure)]);
+    assert_eq!(kinds(&runner)[1..], [("a.png".to_owned(), false)]);
+}
+
+#[test]
+fn a_job_that_may_not_go_and_is_to_be_measured_is_decoded() {
+    let runner = crate::load::testing::Expecting::default();
+    let mut loads = Loads::with(Box::new(runner.clone()));
+    let in_text = Job {
+        in_text: true,
+        ..Job::file("in-text.png")
+    };
+    loads.want(&[in_text], vec![(0, Need::Measure)]);
+    assert_eq!(kinds(&runner), [("in-text.png".to_owned(), false)]);
+}
+
+#[test]
+fn the_measures_count_while_they_run_but_not_among_the_images_rendering() {
+    let runner = crate::load::testing::Expecting::default();
+    let mut loads = Loads::with(Box::new(runner.clone()));
+    let jobs = [Job::file("m1.png"), Job::file("m2.png"), Job::file("d.png")];
+    let wanted = || vec![(0, Need::Measure), (1, Need::Measure), (2, Need::Missing)];
+    loads.want(&jobs, wanted());
+    assert_eq!(loads.progress(), Some((0, 3)));
+    assert_eq!(loads.rendering(), Some((0, 1)));
+    let (_, m1) = runner.take();
+    m1.come(square());
+    assert_eq!(loads.poll().len(), 1);
+    assert_eq!(loads.progress(), Some((1, 3)));
+    assert_eq!(loads.rendering(), Some((0, 1)));
+    let (_, _m2) = runner.take();
+    let (_, d) = runner.take();
+    d.come(square());
+    assert_eq!(loads.poll().len(), 1);
+    // A measure still runs: the wait would go on, the status line counts
+    // nothing rendering, and the decode's count is left behind.
+    assert_eq!(loads.progress(), Some((1, 2)));
+    assert_eq!(loads.rendering(), None);
+    // A decode that starts now is counted from nothing.
+    let more = [Job::file("m2.png"), Job::file("e.png")];
+    loads.want(&more, vec![(0, Need::Measure), (1, Need::Missing)]);
+    assert_eq!(loads.rendering(), Some((0, 1)));
+    assert_eq!(loads.progress(), Some((1, 3)));
+}

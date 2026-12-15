@@ -169,6 +169,11 @@ impl Job {
             && !self.in_text
     }
 
+    /// Whether it measures its image instead of decoding it.
+    pub(crate) fn measures(&self) -> bool {
+        matches!(self.compute, What::Measure)
+    }
+
     /// The job that measures its image instead of decoding it, when it may
     /// be let go of; `None` for any other. The one place a job becomes its
     /// measuring twin.
