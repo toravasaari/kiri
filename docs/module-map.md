@@ -165,7 +165,7 @@ Reading mode: the document's text laid out in a proportional font and drawn as p
 | [`page.rs`](../src/typeset/reading/page.rs) | A run of a document's text blocks laid out as a page, as GitHub sets them, with their margins collapsing between blocks as in CSS. Tests: `finds.rs`, `summary.rs`, `tests.rs`. |
 | [`paint.rs`](../src/typeset/reading/paint.rs) | Laid-out text drawn as pixels: its glyphs' outlines, through skrifa, filled with tiny-skia. Tests: `tests.rs`. |
 | [`parts_draw.rs`](../src/typeset/reading/parts_draw.rs) | Drawing the parts of a reading-mode page: the pixels of a part, and of a slice of a band, through the glyphs every part shares. |
-| [`pen.rs`](../src/typeset/reading/pen.rs) | Reading mode's pen for the driver, which holds the pieces that reading mode lays out as one stream of pixels. |
+| [`pen.rs`](../src/typeset/reading/pen.rs) | Reading mode's pen for the driver, which holds the pieces that reading mode lays out as one stream of pixels. Tests: `tests.rs`. |
 | [`pixels.rs`](../src/typeset/reading/pixels.rs) | The pixels of a picture on a reading-mode page, premultiplied once when the picture is made, so that drawing it is a blit and not a copy. |
 | [`places.rs`](../src/typeset/reading/places.rs) | Which block and which text a row of a reading page shows, and what of the document each text on the page shows. Tests: `tests.rs`. |
 | [`text.rs`](../src/typeset/reading/text.rs) | Text laid out in a proportional font with parley: runs of styled text in, lines with their baselines and the boxes of any part of the text out. Tests: `tests.rs`. |
