@@ -347,7 +347,11 @@ What it counts and what it does not:
   these, and by the pictures being read, which take their size for a
   moment.
 - A picture is read when the view comes near it: before the pager opens,
-  the wait only measures it, so that its box has the right size.
+  the wait only measures it, so that its box has the right size. A document
+  that is not surely paged (`paging = auto`, when the document is shorter
+  than the window until its pictures are counted) is read whole before kiri
+  decides: its pictures are all decoded then, held for the first screen, and
+  let go of past the budget once the pager is open.
 - A picture that comes back takes a moment, and while it does the picture's
   place shows as a loading band; the `[rendering: n/m]` in the status line
   is counted once for each layout, so it does not show one that started
