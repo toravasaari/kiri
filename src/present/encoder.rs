@@ -30,6 +30,7 @@ use crate::typeset::images::build::Signature;
 use crate::typeset::images::marks::State;
 use crate::typeset::images::size::{Placement, Shows, Size, cell_size};
 use crate::typeset::images::{ImageKey, Images, Source};
+use crate::typeset::placements::walk;
 use crate::typeset::reading::animated::{Pic, Rect};
 use crate::typeset::reading::engine::Parts;
 use crate::typeset::reading::page::Overlay;
@@ -40,7 +41,9 @@ mod inline;
 mod pages;
 mod scaled;
 use crate::present::ledger::{Held, Kept, Ledger};
-use crate::typeset::style::{ImageRow, Line};
+#[cfg(test)]
+use crate::typeset::style::ImageRow;
+use crate::typeset::style::Line;
 use scaled::Scaled;
 
 /// What the terminal is told to do with an animation, by its image.
@@ -550,55 +553,16 @@ impl Encoder {
     /// [`Encoder::walk`] without the ids held: each image placed once, in
     /// view first and then the nearest first, with `held` left empty.
     fn placed<'a>(&self, lines: &'a [Line], visible: Range<usize>) -> Vec<Seen<'a>> {
-        // The nearest line of each placement, with the first line that is
-        // as near and the row of the line that has one.
-        let mut nearest: HashMap<&Placement, (usize, usize)> = HashMap::new();
-        let mut order: Vec<(&Placement, Option<&ImageRow>)> = Vec::new();
-        for (at, line) in lines.iter().enumerate() {
-            let distance = if at < visible.start {
-                visible.start - at
-            } else if at >= visible.end {
-                at - visible.end + 1
-            } else {
-                0
-            };
-            let row = line.image.as_deref();
-            let embeds = line.spans.iter().filter_map(|span| span.embed.as_ref());
-            let row_placement = row.map(|row| (row.placement.as_ref(), row));
-            let embeds = embeds.map(|embed| (embed.placement.as_ref(), None));
-            for (placement, row) in row_placement
-                .map(|(p, r)| (p, Some(r)))
-                .into_iter()
-                .chain(embeds)
-            {
-                let entry = nearest.entry(placement).or_insert_with(|| {
-                    order.push((placement, row));
-                    (distance, order.len() - 1)
-                });
-                if distance < entry.0 {
-                    entry.0 = distance;
-                }
-            }
-        }
-        let mut seen: Vec<(usize, usize, Seen<'a>)> = (order.into_iter().enumerate())
-            .map(|(first, (placement, _row))| {
-                let distance = nearest[placement].0;
-                (
-                    distance,
-                    first,
-                    Seen {
-                        placement,
-                        #[cfg(test)]
-                        row: _row,
-                        #[cfg(test)]
-                        in_view: distance == 0,
-                        held: None,
-                    },
-                )
+        (walk(lines, visible).into_iter())
+            .map(|placed| Seen {
+                placement: placed.placement,
+                #[cfg(test)]
+                row: placed.row,
+                #[cfg(test)]
+                in_view: placed.in_view(),
+                held: None,
             })
-            .collect();
-        seen.sort_by_key(|(distance, first, _)| (*distance, *first));
-        seen.into_iter().map(|(_, _, seen)| seen).collect()
+            .collect()
     }
 
     /// Asks the terminal whether it still holds the images shown by the
