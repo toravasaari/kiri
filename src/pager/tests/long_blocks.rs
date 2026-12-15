@@ -130,6 +130,34 @@ fn shows(harness: &mut Harness, code: &str, line: usize) -> bool {
     (visible.start.saturating_sub(1)..visible.end + 1).contains(&shown)
 }
 
+/// The numbers of the `[laying out: N%]` notes of the frames `seen`.
+fn laying_percents(seen: &[Seen]) -> Vec<usize> {
+    (seen.iter())
+        .filter_map(|seen| {
+            let text = seen.text();
+            let rest = text.split("[laying out: ").nth(1)?;
+            rest.split('%').next()?.parse().ok()
+        })
+        .collect()
+}
+
+#[test]
+fn the_laying_out_note_of_a_one_block_document_rises_with_the_layout() {
+    // The block is the whole document, so a share by top-level blocks is 0
+    // all the way; the place of the layout is a byte of it.
+    let mut harness = reading_harness(&document(&code(LINES)));
+    let before = harness.seen().len();
+    harness.keys(b"G");
+    while harness.view().need().is_some() {
+        harness.idle();
+    }
+    let shown = laying_percents(&harness.seen()[before..]);
+    assert!(!shown.is_empty(), "a note while it waited");
+    assert!(shown.windows(2).all(|pair| pair[0] <= pair[1]), "{shown:?}");
+    // The layout is laid some way into the block when a note is drawn.
+    assert!(shown.iter().all(|&percent| percent > 0), "{shown:?}");
+}
+
 #[test]
 fn the_view_in_a_long_block_stays_at_its_line_when_the_window_changes() {
     let code = code(SHORT);

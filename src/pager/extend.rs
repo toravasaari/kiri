@@ -169,10 +169,15 @@ pub(super) fn went_on(
 }
 
 /// What the status line says while the view waits for the layout: how far
-/// through the document it is, when that is known.
+/// through the document it is, when that is known: the share of the source
+/// the first place not laid out is at, and where the blocks have no places,
+/// the share of the blocks or of the files before it.
 pub(crate) fn laying_out(laid: &Laid, content: Content) -> String {
     let frontier = laid.progress().and_then(|progress| progress.frontier());
     let share = frontier.and_then(|pos| {
+        if let Some(percent) = content.share_at(pos) {
+            return Some(usize::from(percent));
+        }
         let (at, of) = match content {
             Content::Document(document) => (*pos.path.first()?, document.blocks.len()),
             Content::Files(files) => (pos.file, files.len()),
