@@ -414,8 +414,10 @@ that was deleted is sent again under the same id when a row asks for it.
 The budget is soft: a frame's own sends come after its deletes, so the
 terminal can hold more than the budget until the next frame, and a screen
 that is over the budget alone is kept. kitty and Ghostty keep about 320 MB
-of images for a screen and drop the oldest past that without telling,
-which is why the budget is there. Print mode has no budget, and sixel
+of images for a screen and drop images past that without telling, which is
+why the budget is there: kitty drops every image without a placement at
+once, and then the oldest placed ones; Ghostty drops the oldest, those
+without a placement first, until the rest fit. Print mode has no budget, and sixel
 images are not counted. On the placed way the budget is the same setting, but
 never more than 200 MB (`STORES` in `src/present/kitty/placed.rs`) where the
 table of facts says the terminal stops storing images, as it does of zellij,
