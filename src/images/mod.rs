@@ -30,8 +30,9 @@
 //! `options.rs`, and the plan of which images a document wants (`plan`,
 //! `Wanted`, `collect_blocks`, `diagram_languages`) in `plan.rs`, all under
 //! `src/typeset/images/`. This file declares the pipeline and the stamps,
-//! and re-exports those items, and `Loads` from `src/load/loads.rs`, as
-//! `kiri::images::…`.
+//! and re-exports those items, except the two keys of reading mode
+//! (`ReadingKey` and `PlacedKey`), which only the typesetting engine uses,
+//! and `Loads` from `src/load/loads.rs`, as `kiri::images::…`.
 
 mod pipeline;
 mod stamps;
@@ -46,7 +47,7 @@ pub use crate::typeset::images::{CodeLook, heading_words, plain_words};
 pub use crate::typeset::images::{DEFAULT_MAX_FILE_SIZE, decode};
 pub use crate::typeset::images::{
     Format, HeadingLook, HeadingWord, ImageError, ImageKey, Images, LevelLook, LoadOptions, Looks,
-    MB, Part, PlacedKey, Placeholder, ReadingKey, Source, diagram_look, draw_heading,
+    MB, Part, Placeholder, Source, diagram_look, draw_heading,
 };
 pub(crate) use crate::typeset::images::{Wanted, plan};
 pub use pipeline::{Loading, jobs, load_in_background, planned_keys, reload_in_background};
