@@ -170,6 +170,13 @@ impl Parts {
         Some(self.block_of(at))
     }
 
+    /// Whether band `band` goes on from the band before it, which is on the
+    /// page before this one or above it: a stretch of a code block after its
+    /// first.
+    pub fn band_continues(&self, band: u32) -> bool {
+        (self.page.bands.get(band as usize)).is_some_and(|band| band.continues)
+    }
+
     /// Every item of the page, those on the page and those in its bands,
     /// with where it is.
     fn all_items(&self) -> impl Iterator<Item = (ItemRef, &Item)> {

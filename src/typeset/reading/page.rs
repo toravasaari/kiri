@@ -35,6 +35,8 @@ mod quote;
 mod reach;
 pub(crate) mod table;
 
+pub use self::code::{Open, Slice};
+
 use std::cell::Cell as Shared;
 use std::hash::Hash;
 use std::ops::Range;
@@ -310,6 +312,12 @@ pub struct Band {
     pub visible: f32,
     /// The height of its content, above the scroll bar.
     content: f32,
+    /// Whether it has a scroll bar: the last stretch of a code block cut in
+    /// stretches has it, for the whole block, and the others have none.
+    bar: bool,
+    /// Whether it goes on from the band before it: a stretch of a code block
+    /// after its first scrolls with the stretches before it, as one band.
+    pub continues: bool,
     /// A code block's language, which stays at the band's top right corner
     /// as the code scrolls under it.
     label: Option<Label>,
@@ -360,6 +368,9 @@ pub struct Page {
     /// The bottom margin of its last block, which the page after it starts
     /// with when the run of blocks goes on.
     pub margin: Option<f32>,
+    /// What the page after it goes on with when its last block is a code
+    /// block cut in stretches that has more.
+    pub open: Option<Open>,
 }
 
 /// The part of a line that a link or a match covers, in pixels from the
@@ -695,12 +706,27 @@ pub fn lays_out(block: &Block) -> bool {
 /// says, in `frame`: the text at the left of the area, which tables and
 /// code may reach across, and what becomes of those wider than it. Code
 /// takes its colours from `highlight`, and pictures come from `pictures`.
+#[cfg(test)]
 pub fn lay_out(
     blocks: &[impl centred::Laid],
     look: &Look,
     fonts: &Fonts,
     (highlight, pictures): (&dyn Highlight, &dyn Pictures),
     frame: Frame,
+) -> Page {
+    lay_out_from(blocks, look, fonts, (highlight, pictures), frame, None)
+}
+
+/// [`lay_out`] for a page that goes on from a page that ended inside a code
+/// block: the first of `blocks` is then the next stretch of it, which `open`
+/// is what the stretch before left.
+pub fn lay_out_from(
+    blocks: &[impl centred::Laid],
+    look: &Look,
+    fonts: &Fonts,
+    (highlight, pictures): (&dyn Highlight, &dyn Pictures),
+    frame: Frame,
+    open: Option<Open>,
 ) -> Page {
     let width = frame.width;
     let area = frame.area.max(width);
@@ -725,6 +751,8 @@ pub fn lay_out(
         margin: frame.margin,
         shaded: false,
         centre: false,
+        slice: None,
+        open,
     };
     let mut placed = Vec::new();
     for (number, block) in blocks.iter().enumerate() {
@@ -756,6 +784,7 @@ pub fn lay_out(
         look: *look,
         links: Vec::new(),
         margin: flow.margin,
+        open: flow.open,
     };
     page.links = page.place_links();
     page.links.extend(flow.linked);
@@ -889,26 +918,28 @@ impl Page {
             let left = band.x + band.visible - 0.6 * size - label.paragraph.width();
             canvas.text(&label.paragraph, left, label.y - rows.start, None);
         }
-        let thickness = if selected { BAR_SELECTED } else { BAR };
-        let bar = (band.content + 0.25 * size).round() - rows.start;
-        let track = bar + (thickness - BAR) / 2.0;
-        canvas.round_rect_alpha(
-            band.x,
-            track,
-            band.visible,
-            BAR,
-            BAR / 2.0,
-            self.look.border,
-            153,
-        );
-        let thumb = band.visible * band.visible / band.width;
-        let color = if selected {
-            self.look.text
-        } else {
-            self.look.quote
-        };
-        let start = band.x + offset / band.width * band.visible;
-        canvas.round_rect(start, bar, thumb, thickness, thickness / 2.0, color);
+        if band.bar {
+            let thickness = if selected { BAR_SELECTED } else { BAR };
+            let bar = (band.content + 0.25 * size).round() - rows.start;
+            let track = bar + (thickness - BAR) / 2.0;
+            canvas.round_rect_alpha(
+                band.x,
+                track,
+                band.visible,
+                BAR,
+                BAR / 2.0,
+                self.look.border,
+                153,
+            );
+            let thumb = band.visible * band.visible / band.width;
+            let color = if selected {
+                self.look.text
+            } else {
+                self.look.quote
+            };
+            let start = band.x + offset / band.width * band.visible;
+            canvas.round_rect(start, bar, thumb, thickness, thickness / 2.0, color);
+        }
         canvas.into_image()
     }
 }
@@ -1022,6 +1053,12 @@ struct Flow<'a> {
     shaded: bool,
     /// Whether a paragraph, heading or picture is centred in its room.
     centre: bool,
+    /// Which part of its code the code block laid out next shows, when it
+    /// is one stretch of a block that is cut.
+    slice: Option<Slice>,
+    /// What a code block cut in stretches carries from its last stretch
+    /// laid out to the next.
+    open: Option<Open>,
 }
 
 /// The margins above and below a block, as GitHub gives them.
@@ -1064,6 +1101,8 @@ impl<'a> Flow<'a> {
             margin: None,
             shaded: false,
             centre: false,
+            slice: None,
+            open: None,
         }
     }
 
@@ -1192,7 +1231,11 @@ impl<'a> Flow<'a> {
             // layout.
             Block::Error(_) | Block::ImageFile(_) => {}
         }
-        self.margin = Some(block_margins(block, &look).1);
+        // A code block cut in stretches goes on below, with no margin.
+        self.margin = match self.open {
+            Some(_) => None,
+            None => Some(block_margins(block, &look).1),
+        };
         self.covers(top);
     }
 

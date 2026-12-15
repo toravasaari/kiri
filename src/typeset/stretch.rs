@@ -162,8 +162,9 @@ pub(crate) struct Stretch<'d> {
     pub block: &'d Block,
     /// Its lines, with their line breaks.
     pub code: &'d str,
-    /// The bytes of the block before it.
+    /// The bytes of the block before it, and the lines of it.
     pub offset: usize,
+    pub line: usize,
     pub first: bool,
     pub last: bool,
 }
@@ -249,6 +250,7 @@ impl<'d> Iterator for Stretches<'d> {
             block: self.block,
             code: &self.code[start..end],
             offset: start,
+            line: at.line,
             first: at.line == 0,
             last: self.next.is_none(),
         })

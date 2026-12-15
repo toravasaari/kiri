@@ -309,6 +309,10 @@ pub(crate) struct Saved {
     /// page laid one step after another is laid in one call as one laid in
     /// a single step is. None, as 0, is the first window.
     pub window: usize,
+    /// What the next page of reading mode goes on with when the page before
+    /// ended inside a code block cut in stretches: where its highlighting is,
+    /// and how wide the block is.
+    pub open: Option<crate::typeset::reading::page::Open>,
 }
 
 /// An engine's pen: what lays the pieces out in cells or in pixels, and

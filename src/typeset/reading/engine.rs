@@ -486,6 +486,9 @@ pub struct Cut {
     /// The bottom margin of the last of them, which the next page starts
     /// with.
     pub margin: Option<f32>,
+    /// What the next page goes on with when the last of the blocks is a
+    /// code block that is cut in stretches and has more.
+    pub open: Option<page::Open>,
 }
 
 /// The lines that show `blocks`, which reading mode lays out, marked with
@@ -518,15 +521,17 @@ pub fn lines(blocks: &[impl Laid], ids: &[Ids], reading: &Reading, setting: &Set
         keys: RefCell::new(Vec::new()),
         reading,
     };
-    let mut page = page::lay_out(
+    let mut page = page::lay_out_from(
         blocks,
         look,
         &reading.fonts,
         (&highlight, &gallery),
         Frame::of(setting, reading.wide, reading.snap),
+        setting.open.clone(),
     );
     // The page shows the blocks it took, and nothing it did not.
     let (taken, margin) = (page.blocks.len(), page.margin);
+    let open = page.open.take();
     let (blocks, ids) = (&blocks[..taken], &ids[..taken.min(ids.len())]);
     super::animated::show_first_frames(&mut page, images);
     let rows = ((page.height / cell_height).ceil() as u16).max(1);
@@ -554,6 +559,11 @@ pub fn lines(blocks: &[impl Laid], ids: &[Ids], reading: &Reading, setting: &Set
         .hash(&mut hasher);
     page.pictures.hash(&mut hasher);
     setting.margin.map(f32::to_bits).hash(&mut hasher);
+    // A stretch of a code block is its text, what is before it, which its
+    // colours come from, and how wide the block is, which its box has from.
+    if let Some(open) = setting.open.as_ref().or(open.as_ref()) {
+        (open.before, open.natural.to_bits()).hash(&mut hasher);
+    }
     let loading = page.loading.clone();
     let writer = one.background.filter(|_| caps.color);
     let part_columns = page.part_columns((cell, columns, rows), writer, &caps.palette);
@@ -657,6 +667,7 @@ pub fn lines(blocks: &[impl Laid], ids: &[Ids], reading: &Reading, setting: &Set
         lines,
         taken,
         margin,
+        open,
     }
 }
 

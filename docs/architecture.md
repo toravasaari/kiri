@@ -564,7 +564,13 @@ blocks are one page, and an error between two documents is cells with a page
 on each side. A page also ends after the block that passes 3000 rows, and
 the next one starts with the rest: where it ends depends on the blocks
 alone, so an edit in the last block of a long document renames only the
-last page's images. The next page starts with the margin the last one
+last page's images. A code block of more lines than a page takes is cut
+too: the pen holds it a stretch at a time, a stretch to a page, and each
+stretch goes on from the one before it, the highlighting from the state
+that one left (`Open` in `src/typeset/reading/page/code.rs`). The stretches
+are one band of one width, found by counting the columns of the lines
+without shaping them, and one scroll bar, on the last. Other blocks, and a
+code block in a list or a quote, are still laid out whole. The next page starts with the margin the last one
 ended with and the stack adds no blank row between them, so the gap is the
 one inside a page, plus the rounding of the page above to whole rows, under
 a row. `src/typeset/reading/engine.rs` turns what the pen holds into a

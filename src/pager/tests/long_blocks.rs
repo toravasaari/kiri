@@ -77,3 +77,114 @@ fn a_search_in_a_long_code_block_goes_to_each_match_and_shows_it() {
         assert!(screen.contains("1/1"), "{word}: {screen}");
     }
 }
+
+/// How far the band that shows the line of `pos` is scrolled, as the lines
+/// of the layout have it, and whether it is selected.
+fn band_at(harness: &mut Harness, pos: &Pos) -> (u32, bool) {
+    let line = harness.laid().map().line_of(pos).expect("a line shows it");
+    let laid = harness.laid();
+    let band = (laid.map().bands().iter()).find(|band| band.lines.contains(&line));
+    band.expect("a band shows the line").scrolled(laid.lines())
+}
+
+/// The code with a line much wider than the window, in `WIDE`.
+const WIDE: usize = 12_347;
+
+fn banded_code() -> String {
+    let mut lines: Vec<String> = code().lines().map(str::to_owned).collect();
+    lines[WIDE] = format!("// {} tail12347x", "wide ".repeat(60));
+    lines.iter().map(|line| format!("{line}\n")).collect()
+}
+
+/// The harness on `source` in reading mode where wide blocks scroll sideways.
+fn scrolling_harness(source: &str) -> Harness {
+    let wide = Reading {
+        wide: crate::typeset::reading::page::Wide::Scroll,
+        ..reading()
+    };
+    let mut harness = Harness::new(source, WINDOW)
+        .caps(Capabilities::kitty_with_cells(WINDOW.0))
+        .reading(wide);
+    harness.seen();
+    harness
+}
+
+#[test]
+fn a_long_block_is_one_band_that_scrolls_sideways_across_its_stretches() {
+    let code = banded_code();
+    let mut harness = scrolling_harness(&document(&code));
+    let wide = Pos::text(0, &[0], 0, byte_of(&code, WIDE));
+    harness
+        .keys(b"/")
+        .keys(b"tail12347x")
+        .keys(b"\r")
+        .waited_out();
+    let (offset, selected) = band_at(&mut harness, &wide);
+    assert!(offset > 0 && selected, "the match is scrolled to: {offset}");
+    // The session has one band for the whole block.
+    let (offsets, selected) = harness.state().document().bands.scrolled_and_selected();
+    assert_eq!((offsets, selected), (vec![offset], true));
+    // The key moves it once, not once for each stretch that is laid out.
+    harness.keys(b"H").waited_out();
+    let (moved, _) = band_at(&mut harness, &wide);
+    let (offsets, _) = harness.state().document().bands.scrolled_and_selected();
+    assert_eq!(offsets, vec![moved]);
+    assert!(moved != offset, "the key scrolls: {offset} {moved}");
+    // The stretch is let go far from the view and laid out again, a jump
+    // to the end between: the band is where it was.
+    harness.keys(b"G").waited_out();
+    let (offsets, _) = harness.state().document().bands.scrolled_and_selected();
+    assert_eq!(offsets, vec![moved], "the session's band");
+    harness
+        .keys(b"/")
+        .keys(b"tail12347x")
+        .keys(b"\r")
+        .waited_out();
+    let (again, _) = band_at(&mut harness, &wide);
+    // The search shows the end of the line, as it did the first time.
+    assert_eq!(again, offset, "the lines' band");
+    let (offsets, _) = harness.state().document().bands.scrolled_and_selected();
+    assert_eq!(offsets, vec![again], "the session's band");
+}
+
+/// Whether line `line` of the block is in the window, or a row off it.
+fn shows(harness: &mut Harness, code: &str, line: usize) -> bool {
+    let at = Pos::text(0, &[0], 0, byte_of(code, line));
+    let shown = harness.laid().map().line_of(&at).expect("a line shows it");
+    // A zoom puts the line where its rounding puts it, a row off at most:
+    // the same with a block that is laid out whole.
+    let visible = harness.view().visible();
+    (visible.start.saturating_sub(1)..visible.end + 1).contains(&shown)
+}
+
+#[test]
+fn the_view_in_a_long_block_stays_at_its_line_when_the_window_changes() {
+    let code = code();
+    let mut harness = reading_harness(&document(&code));
+    harness.keys(b"/").keys(b"m12338z").keys(b"\r").waited_out();
+    assert!(shows(&mut harness, &code, 12_338), "found");
+    harness.resize(100, 30).idle();
+    harness.waited_out();
+    assert!(shows(&mut harness, &code, 12_338), "after the resize");
+}
+
+#[test]
+fn the_view_in_a_long_block_stays_at_its_line_when_the_zoom_changes() {
+    let code = code();
+    let mut harness = reading_harness(&document(&code));
+    harness.keys(b"/").keys(b"m12338z").keys(b"\r").waited_out();
+    harness.keys(b"z").waited_out();
+    assert!(shows(&mut harness, &code, 12_338), "zoomed in");
+    harness.keys(b"Z").waited_out().keys(b"Z").waited_out();
+    assert!(shows(&mut harness, &code, 12_338), "zoomed out");
+}
+
+#[test]
+fn the_view_in_a_long_block_is_where_it_was_after_text_mode_and_back() {
+    let code = code();
+    let mut harness = reading_harness(&document(&code));
+    harness.keys(b"/").keys(b"m12338z").keys(b"\r").waited_out();
+    harness.keys(b"M").waited_out();
+    harness.keys(b"M").waited_out();
+    assert!(shows(&mut harness, &code, 12_338), "back in reading mode");
+}

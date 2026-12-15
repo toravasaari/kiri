@@ -589,3 +589,141 @@ fn a_page_let_go_drops_its_pictures_from_the_cache_and_laid_again_gets_them_back
     assert!(stands_in(&laid.lines()[first.start]));
     assert_eq!(cache.borrow().len(), 0);
 }
+
+/// A code block of many more lines than a page takes, between two
+/// paragraphs: reading mode lays it out a stretch at a time.
+fn block_of_stretches() -> (crate::typeset::model::Document, Inputs) {
+    let code: String = (0..9_000)
+        .map(|n| match n {
+            // A line wider than the area, which makes the block a band.
+            4_321 => format!("// {} needle\n", "wide ".repeat(40)),
+            _ => format!("let v{n} = \"text {n}\"; /* a comment {n} */\n"),
+        })
+        .collect();
+    let source = format!("# Before\n\nA paragraph.\n\n```rust\n{code}```\n\nAfter it.\n");
+    let mut inputs = inputs(true);
+    if let Some(reading) = &mut inputs.reading {
+        reading.wide = Wide::Scroll;
+    }
+    (parse(&source), inputs)
+}
+
+#[test]
+fn a_stretch_of_a_long_block_laid_let_go_and_laid_again_is_the_same_page() {
+    let (document, inputs) = block_of_stretches();
+    let content = Content::Document(&document);
+    let whole = driver::laid(content, &inputs);
+    let mut laid = driver::laid_measured(content, 0, &inputs);
+    let pages = engine::pages(whole.lines());
+    assert!(
+        pages.len() >= 3,
+        "{:?}",
+        pages
+            .iter()
+            .map(|page| page.lines.clone())
+            .collect::<Vec<_>>()
+    );
+    let page = pages[1].lines.clone();
+    assert!(
+        page.len() < 3200,
+        "a page of one stretch: {} rows",
+        page.len()
+    );
+    assert!(laid.lines()[page.clone()].iter().all(stands_in));
+    let near = page.start + 100..page.start + 150;
+    laid.show(content, &inputs, near.clone());
+    assert!(
+        laid.lines()[page.clone()] == whole.lines()[page.clone()],
+        "its rows"
+    );
+    assert_eq!(
+        page_id(&laid.lines()[page.clone()]),
+        page_id(&whole.lines()[page.clone()])
+    );
+    // Every stretch has an id of its own: the terminal keeps its images
+    // under it.
+    let ids: Vec<_> = pages
+        .iter()
+        .map(|page| page_id(&whole.lines()[page.lines.clone()]))
+        .collect();
+    let mut different = ids.clone();
+    different.sort();
+    different.dedup();
+    assert_eq!(different.len(), ids.len(), "{ids:?}");
+    // A band on each stretch, which goes on from the one before it, as one
+    // band of the block; the bar of the block is drawn on the last.
+    let bands = whole.bands();
+    assert!(bands.len() >= 3, "{} bands", bands.len());
+    let continuing: Vec<bool> = bands.iter().map(|band| band.continues()).collect();
+    assert!(
+        !continuing[0] && continuing[1..].iter().all(|c| *c),
+        "{continuing:?}"
+    );
+    let widths: Vec<_> = bands.iter().map(|band| band.most()).collect();
+    assert!(
+        widths.windows(2).all(|w| w[0] == w[1]),
+        "one width: {widths:?}"
+    );
+    let rows = laid.lines()[page.clone()].to_vec();
+    let answers = map_answers(&laid, &document);
+    let end = laid.len();
+    laid.show(content, &inputs, end - 10..end);
+    assert!(laid.lines()[page.clone()].iter().all(stands_in), "let go");
+    assert_eq!(map_answers(&laid, &document), answers, "the map, let go");
+    laid.show(content, &inputs, near);
+    assert!(laid.lines()[page.clone()] == rows[..], "the same rows");
+    assert_eq!(page_id(&laid.lines()[page]), page_id(&rows));
+    assert_eq!(
+        map_answers(&laid, &document),
+        answers,
+        "the map, laid again"
+    );
+    assert_eq!(
+        map_answers(&whole, &document),
+        answers,
+        "the map of the layout that lets none go"
+    );
+}
+
+#[test]
+fn the_width_a_long_block_is_given_is_the_width_of_the_same_lines_laid_out_whole() {
+    // The width is counted, not shaped. It is the shaped one for what the
+    // monospace font sets with its own advance: letters, tabs and accents.
+    // A character it has no glyph for, as the fixture font has none for
+    // Chinese or an emoji, is counted as the two columns that a wide one
+    // takes, and the band is a little wider than its lines, never narrower.
+    let wide = |line: &str| format!("{line} {}", "x".repeat(110));
+    let lines = [
+        wide("a plain line"),
+        wide("\tone tab,\ttwo\t\ttabs"),
+        wide("漢字 and 日本語 text"),
+        wide("emoji 🎉 and 👨‍👩‍👧 here"),
+        wide("é and e\u{301} accents"),
+        format!("{}\t{}", "y".repeat(100), "tab after a long run"),
+    ];
+    for line in lines {
+        let most = |filler: usize| {
+            let code = format!("short\n{line}\n{}", "short\n".repeat(filler));
+            let source = format!("```\n{code}```\n");
+            let document = parse(&source);
+            let mut inputs = inputs(true);
+            if let Some(reading) = &mut inputs.reading {
+                reading.wide = Wide::Scroll;
+            }
+            let laid = driver::laid(Content::Document(&document), &inputs);
+            let bands = laid.bands();
+            assert!(!bands.is_empty(), "a band for {line:?}");
+            (bands.len(), bands[0].most(), bands[0].visible())
+        };
+        let (whole_bands, whole_most, whole_visible) = most(10);
+        let (stretched_bands, long_most, long_visible) = most(4000);
+        assert_eq!(whole_bands, 1);
+        assert!(stretched_bands > 1, "{line:?} is cut");
+        assert_eq!(whole_visible, long_visible, "{line:?}");
+        let error = (i64::from(whole_most) - i64::from(long_most)).abs();
+        assert!(
+            error <= 2 || (!line.is_ascii() && !line.contains('\u{301}') && long_most > whole_most),
+            "{line:?}: {whole_most} laid out whole, {long_most} estimated"
+        );
+    }
+}

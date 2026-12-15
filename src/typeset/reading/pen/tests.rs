@@ -300,3 +300,20 @@ fn a_long_text_has_its_rows_its_band_and_the_places_of_its_lines() {
         .collect();
     places_are_the_whole_blocks(&at, &TEXT_ROWS_WRAPPED);
 }
+
+#[test]
+fn the_first_frame_of_a_long_code_block_lays_out_a_window_of_stretches_and_no_more() {
+    let source = rust(20_000);
+    let document = parse::code(&source, Some("rust"));
+    let inputs = inputs(Wide::Scroll);
+    let content = Content::Document(&document);
+    let mut laid = crate::typeset::laid::Laid::begin_measured(content, 0, &inputs);
+    laid.extend(content, &inputs, 1);
+    assert!(
+        !laid.is_whole(),
+        "the block is laid out whole before the first frame"
+    );
+    // A page is about 3000 rows, and the layout stops after the page that
+    // brings it past the row asked for.
+    assert!(laid.len() < 4_000, "{} rows are laid out", laid.len());
+}

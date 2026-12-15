@@ -14,7 +14,8 @@ use crate::typeset::style::Line;
 /// A band, by the innermost block it shows and its number among the bands
 /// of that block (a block that a page break cuts has more than one), so that
 /// it is found again in a new layout, and in a new version of the document
-/// where the block is.
+/// where the block is. The stretches of a code block that is cut in stretches
+/// are one band: each goes on from the one before and has its number.
 type BandId = (Option<BlockInfo>, usize);
 
 impl Aligned for (Option<BlockInfo>, usize) {
@@ -261,9 +262,11 @@ impl Bands {
         let mut moved = false;
         // The bands that the keys scroll: the selected one. All the bands
         // on the screen, or all of them, would take only a change here.
-        let selected: Vec<_> = (identify(map).into_iter())
+        let mut selected: Vec<_> = (identify(map).into_iter())
             .filter(|(id, _)| scrolled.selected.as_ref() == Some(id))
             .collect();
+        // The stretches of a block are one band, which a key scrolls once.
+        selected.dedup_by(|(next, _), (kept, _)| next == kept);
         for (id, band) in selected {
             let size = match step {
                 Step::Left | Step::Right => band.step(),
@@ -306,6 +309,8 @@ fn identify(map: &Map) -> Vec<(BandId, &Band)> {
         .map(|band| {
             let place = band.block().cloned();
             let nth = match counted.iter_mut().find(|(kept, _)| *kept == place) {
+                // A band that goes on from the one before has its number.
+                Some((_, count)) if band.continues() => *count - 1,
                 Some((_, count)) => {
                     *count += 1;
                     *count - 1

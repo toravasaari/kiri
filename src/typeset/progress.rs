@@ -37,7 +37,7 @@ use crate::typeset::inputs::Inputs;
 use crate::typeset::layout::{Derived, with_cells};
 use crate::typeset::near::{Highlight, Kind, Part, keeps, let_page_go};
 use crate::typeset::position::Pos;
-use crate::typeset::reading::pen::Pixels;
+use crate::typeset::reading::pen::{Pixels, stretch_lines};
 use crate::typeset::style::{Line, Loading};
 use crate::typeset::walk::{Place, Walk};
 use crate::typeset::wrap::width;
@@ -166,6 +166,12 @@ impl Progress {
         if let Some(reading) = &inputs.reading {
             reading.pictures.borrow_mut().begin();
         }
+        // Reading mode cuts a code block of more than a page, whatever the
+        // cell layout's stretch is.
+        let size = match Engine::of(inputs) {
+            Engine::Pixels(reading) => stretch_lines(inputs, reading),
+            Engine::Cells => size,
+        };
         Self {
             derived: Derived::new(inputs),
             first,

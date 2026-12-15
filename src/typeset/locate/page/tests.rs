@@ -144,7 +144,7 @@ fn the_record_says_the_rows_of_each_line_of_a_text_as_its_page_does() {
         };
         // Each line, its first character and its last, and the bytes from
         // the first line's start to each line's end.
-        for (bytes, _) in lines {
+        for (bytes, _) in lines.iter() {
             let (start, end) = (bytes.start as usize, bytes.end as usize);
             let first = lines[0].0.start as usize;
             for asked_for in [start..end, start..start + 1, end - 1..end, first..end] {

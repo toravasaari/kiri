@@ -43,6 +43,15 @@ impl Place {
     }
 
     /// The start of a file: its header when it has one, then its first block.
+    /// The stretch of the code block at `path` that starts at `cut`.
+    pub(crate) fn at_cut(path: Vec<usize>, cut: Cut) -> Self {
+        Self {
+            header: false,
+            path,
+            cut: Some(cut),
+        }
+    }
+
     pub(crate) fn start(header: bool) -> Self {
         Self {
             header,

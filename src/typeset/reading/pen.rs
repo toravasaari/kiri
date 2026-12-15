@@ -6,7 +6,8 @@
 //! lays out. A block it does not (an image file, an error), the header of a
 //! file and front matter that is hidden cut the stream, and are laid out in
 //! cells as the text layout does, so that the page before it is a page of
-//! its own.
+//! its own. A code block of more lines than a page takes is held a stretch at
+//! a time, which the walk cuts it into ([`stretch_lines`]).
 //!
 //! The pen also owns `Area`, where reading mode sets its stream in a window,
 //! and `Setting`, what a page needs besides its blocks ([`Setting`]). Tests: `tests.rs`.
@@ -17,12 +18,15 @@ use std::collections::VecDeque;
 use crate::typeset::caps::Capabilities;
 use crate::typeset::driver::{Pen, Piece, Saved, Shape, Stack};
 use crate::typeset::images::size::cell_size;
+use crate::typeset::inputs::Inputs;
 use crate::typeset::layout::{Cells, PageInputs};
 use crate::typeset::model::Block;
 use crate::typeset::reading::engine::{self, Reading};
-use crate::typeset::reading::page::{self, Frame, FrontMatterShown};
+use crate::typeset::reading::page::{self, Frame, FrontMatterShown, Slice};
 use crate::typeset::reading::places::Ids;
+use crate::typeset::reading::text::CODE_SIZE;
 use crate::typeset::reading::{font_size, page_look};
+use crate::typeset::stretch::Cut;
 use crate::typeset::theme::Look as Resolved;
 use crate::typeset::walk::{Place, Walk};
 
@@ -37,6 +41,21 @@ const SIDE: u16 = 2;
 /// The rows after which a page ends, at the end of the block that passes
 /// them.
 const PAGE_ROWS: u32 = 3000;
+
+/// How many lines of code a stretch of a code block has in reading mode: as
+/// many as make a page. A block of no more is laid out whole, and one of more is
+/// cut, each stretch a page of its own, as the layout of pages ends a page at
+/// the end of the block that passes its rows. A line is `CODE_SIZE` of the
+/// font, in lines of the theme's height, and a stretch is a line or two more
+/// than the page's rows, so that it passes them.
+pub(crate) fn stretch_lines(inputs: &Inputs, reading: &Reading) -> usize {
+    let one = Resolved::new(&inputs.theme, &inputs.caps);
+    let (_, cell_height) = cell_size(&inputs.caps);
+    let size = font_size(&one, cell_height, reading.zoom);
+    let line = (size * CODE_SIZE * one.pixels.code_line_height).max(1.0);
+    let rows = PAGE_ROWS as f32 * f32::from(cell_height);
+    (rows / line * 1.01).ceil() as usize + 2
+}
 
 /// Where reading mode sets its text in a window: the area that tables
 /// and code may take, centred, and the text at its left edge.
@@ -92,6 +111,9 @@ pub struct Setting<'a> {
     pub(super) budget: Option<u32>,
     /// What the page before ends with: its last block's bottom margin.
     pub(super) margin: Option<f32>,
+    /// What the page goes on with when the page before ended inside a code
+    /// block: its first block is then the next stretch of it.
+    pub(super) open: Option<page::Open>,
 }
 
 impl<'a> Setting<'a> {
@@ -111,6 +133,7 @@ impl<'a> Setting<'a> {
             },
             budget: Some(PAGE_ROWS),
             margin: None,
+            open: None,
         }
     }
 }
@@ -190,6 +213,9 @@ pub(crate) struct Pixels<'a, 'd> {
     /// Whether a page of the run held was laid out, so that the next joins
     /// it.
     joined: bool,
+    /// What the next page goes on with, when the page that was laid out last
+    /// ended inside a code block.
+    open: Option<page::Open>,
 }
 
 /// A piece held for a page: its place, its block, and whether the centred
@@ -199,6 +225,10 @@ struct Held<'d> {
     block: Cow<'d, Block>,
     /// Whether the centred wrapper it is in centres it.
     centred: bool,
+    /// For a stretch of a code block that is cut, the part of the code it is
+    /// of the block and the line of the block it starts with; the block is
+    /// then the whole block.
+    stretch: Option<(Slice, usize)>,
 }
 
 impl Held<'_> {
@@ -209,6 +239,7 @@ impl Held<'_> {
         page::centred::Piece {
             block: &self.block,
             centred: self.centred,
+            stretch: self.stretch.map(|(slice, _)| slice),
         }
     }
 }
@@ -235,6 +266,7 @@ impl<'a, 'd> Pixels<'a, 'd> {
             walk: None,
             margin: None,
             joined: false,
+            open: None,
         }
     }
 
@@ -242,7 +274,18 @@ impl<'a, 'd> Pixels<'a, 'd> {
     /// its summary alone. A centred wrapper is held as nothing, since its
     /// blocks are pieces of their own and it has no lines.
     fn entry(piece: Piece<'d>) -> Option<Held<'d>> {
+        let mut stretch = None;
         let (block, centred) = match piece.shape {
+            Shape::Stretch(part) => {
+                let slice = Slice {
+                    start: part.offset,
+                    end: part.offset + part.code.len(),
+                    first: part.first,
+                    last: part.last,
+                };
+                stretch = Some((slice, part.line));
+                (Cow::Borrowed(part.block), false)
+            }
             Shape::Summary { summary, .. } => {
                 let summary = Block::Details {
                     summary: summary.to_vec(),
@@ -259,6 +302,7 @@ impl<'a, 'd> Pixels<'a, 'd> {
             path: piece.path,
             block,
             centred,
+            stretch,
         })
     }
 
@@ -268,13 +312,21 @@ impl<'a, 'd> Pixels<'a, 'd> {
         matches!(block, Block::Centered(_))
     }
 
+    /// Whether the walk cuts `block`: a centred wrapper is, and a code block
+    /// that is more than a page is in stretches, unless it is drawn whole as a
+    /// diagram.
+    fn cuts_block(&self, block: &Block) -> bool {
+        Self::goes_into(block)
+            || (matches!(block, Block::CodeBlock { .. }) && Pen::cuts(&self.cells, block))
+    }
+
     /// Makes the next piece that is held but not seen held.
     fn see_one(&mut self) {
         let (Some(walk), Some(mut after)) = (self.walk, self.after.take()) else {
             self.unseen = 0;
             return;
         };
-        while let Some((piece, next)) = walk.next(&after, Self::goes_into) {
+        while let Some((piece, next)) = walk.next(&after, |block| self.cuts_block(block)) {
             after = next;
             if let Some(held) = Self::entry(piece) {
                 self.held.push_back(held);
@@ -320,6 +372,7 @@ impl<'a, 'd> Pixels<'a, 'd> {
                 let inputs = self.cells.page_inputs();
                 let mut setting = Setting::new(&inputs, self.area);
                 setting.margin = self.margin;
+                setting.open = self.open.clone();
                 #[cfg(test)]
                 {
                     HANDED.with(|handed| handed.set(handed.get() + blocks.len()));
@@ -348,11 +401,12 @@ impl<'a, 'd> Pixels<'a, 'd> {
             }
             self.joined = true;
             self.margin = page.margin;
+            self.open = page.open;
             self.held.drain(..page.taken);
         }
         let done = self.held.is_empty() && self.unseen == 0;
         if done {
-            (self.margin, self.joined) = (None, false);
+            (self.margin, self.joined, self.open) = (None, false, None);
         }
         done
     }
@@ -376,6 +430,7 @@ impl<'d> Pen<'d> for Pixels<'_, 'd> {
         match piece.shape {
             Shape::Summary { blocks, .. } => blocks.iter().all(page::lays_out),
             Shape::Block(block) => page::lays_out(block) && !self.cells.hides(block),
+            Shape::Stretch(stretch) => !self.cells.hides(stretch.block),
             Shape::Centred(block) => page::lays_out(block),
             Shape::Wrapper => true,
             _ => false,
@@ -383,7 +438,7 @@ impl<'d> Pen<'d> for Pixels<'_, 'd> {
     }
 
     fn cuts(&self, block: &Block) -> bool {
-        Self::goes_into(block)
+        self.cuts_block(block)
     }
 
     fn pending(&self) -> bool {
@@ -416,7 +471,16 @@ impl<'d> Pen<'d> for Pixels<'_, 'd> {
 
     fn save(&self) -> Saved {
         let first = match self.held.front() {
-            Some(held) => Some(Place::at_block(held.path.clone())),
+            Some(held) => Some(match held.stretch {
+                Some((slice, line)) => {
+                    let cut = Cut {
+                        line,
+                        byte: slice.start,
+                    };
+                    Place::at_cut(held.path.clone(), cut)
+                }
+                None => Place::at_block(held.path.clone()),
+            }),
             None => self.after.clone().filter(|_| self.unseen > 0),
         };
         Saved {
@@ -425,6 +489,7 @@ impl<'d> Pen<'d> for Pixels<'_, 'd> {
             margin: self.margin,
             joined: self.joined,
             window: self.window,
+            open: self.open.clone(),
         }
     }
 
@@ -437,6 +502,7 @@ impl<'d> Pen<'d> for Pixels<'_, 'd> {
             None => (None, 0),
         };
         (self.margin, self.joined) = (saved.margin, saved.joined);
+        self.open = saved.open.clone();
         self.window = saved.window.max(WINDOW);
     }
 }
