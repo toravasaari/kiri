@@ -828,15 +828,44 @@ scale, built once for all of these:
 
 #### 4.12.2 PDF
 
-Needs G1.15.3 and G2.6.2, and G6.12 for the minimal build's program.
+Needs G1.15.3, G2.6.2 and G2.8. G2.8 comes first, so that the limit on
+pictures is there from the start.
 
 - PDF documents shown as images, as a quick look that saves opening a
-  PDF reader rather than a replacement for one: `kiri file.pdf` and
-  `![](figure.pdf)` in a document show the first page. A setting and a
-  command-line option choose other pages: the first n pages, one page, a
-  list of ranges such as `1-3,7,10-`, or all pages. The default build
-  draws pages itself, the minimal build with an external program; the
-  page's text is the last resort when no image can be shown.
+  PDF reader rather than a replacement for one. Its parts are below.
+
+##### 4.12.2.1 PDF pages on the command line
+
+- `kiri file.pdf` shows the first page, drawn by kiri in the default build,
+  on a grey ground around the page.
+
+##### 4.12.2.2 PDF through an external program
+
+Needs G6.12.
+
+- The minimal build draws the pages with an external program.
+
+##### 4.12.2.3 Choosing pages
+
+- A setting and a command-line option choose other pages: the first n
+  pages, one page, a list of ranges such as `1-3,7,10-`, or all pages.
+
+##### 4.12.2.4 Two pages side by side
+
+- In a window wide enough, two pages sit side by side as an open book, and
+  a move goes a spread at a time.
+
+##### 4.12.2.5 The outline of a PDF
+
+- The PDF's outline, its bookmarks, as a list.
+
+##### 4.12.2.6 The text of a PDF
+
+- The page's text as the last resort, when no image can be shown.
+
+##### 4.12.2.7 A PDF in a document
+
+- `![](figure.pdf)` in a document shows its first page as a picture.
 
 #### 4.12.3 Several images
 
@@ -1931,6 +1960,9 @@ go.
   G7.2.4.
 - A setting that keeps tables and code blocks in reading mode to the
   column's width instead of the wider area (4.15.2).
+- A thumbnail rail for a PDF: a column of small pages with their numbers,
+  and no text.
+- Zooming into a figure of a PDF.
 - Books without DRM. Some ideas: EPUB with its chapters as the table of
   contents, the reading place kept for each book and footnotes in a
   panel; DjVu as scanned pages, perhaps drawn by `ddjvu` with its text
