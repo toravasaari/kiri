@@ -206,6 +206,15 @@ pub(crate) fn write_through(
     Ok(encoder)
 }
 
+/// The style of the cells of an image row, which are neither underlined nor
+/// links: blank, on the row's background, as `paint` makes it.
+fn plain_style(image: &ImageRow, paint: &impl Fn(&Style) -> Style) -> Style {
+    paint(&Style {
+        bg: image.background,
+        ..Style::default()
+    })
+}
+
 /// Places the pieces the row just written kept back from its cells, each
 /// back at its column and under the next number after `placed`, the last
 /// one used: a number is never used twice and a piece is never deleted, as
@@ -772,10 +781,7 @@ impl Writer<'_> {
         current: &mut Style,
         out: &mut impl Write,
     ) -> io::Result<()> {
-        let style = paint(&Style {
-            bg: image.background,
-            ..Style::default()
-        });
+        let style = plain_style(image, paint);
         transition(current, &style, self.caps, out)?;
         write!(out, "{}", " ".repeat(image.columns.len()))?;
         *current = style;
@@ -819,10 +825,7 @@ impl Writer<'_> {
         // foreground colour is the low 24 bits of the image id. Their
         // background shows where the image is transparent. A sixel is
         // drawn over blank cells in the style of the row.
-        let plain = paint(&Style {
-            bg: image.background,
-            ..Style::default()
-        });
+        let plain = plain_style(image, paint);
         transition(current, &plain, caps, out)?;
         // The links of a page are hyperlinks over its placeholders, or the
         // blank cells under its sixel. Without hyperlinks the cells are for
