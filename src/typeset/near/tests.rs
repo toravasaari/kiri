@@ -729,3 +729,54 @@ fn the_width_a_long_block_is_given_is_the_width_of_the_same_lines_laid_out_whole
         );
     }
 }
+
+/// Two code blocks of 4,000 lines with a paragraph between them, in which
+/// line `wide_at` of the second is `wide` columns wide.
+fn two_blocks(wide_at: Option<usize>) -> crate::typeset::model::Document {
+    let block = |wide_at: Option<usize>| -> String {
+        let code: String = (0..4_000)
+            .map(|n| match wide_at {
+                Some(at) if at == n => format!("// {} needle\n", "wide ".repeat(40)),
+                _ => format!("let v{n} = \"text {n}\";\n"),
+            })
+            .collect();
+        format!("```\n{code}```\n")
+    };
+    parse(&format!(
+        "{}\nA paragraph between them.\n\n{}",
+        block(None),
+        block(wide_at)
+    ))
+}
+
+#[test]
+fn pages_with_one_id_have_the_same_rows_whatever_changed_far_down_in_a_block_they_end_in() {
+    let mut inputs = inputs(true);
+    if let Some(reading) = &mut inputs.reading {
+        reading.wide = Wide::Scroll;
+    }
+    let plain = two_blocks(None);
+    let wide = two_blocks(Some(3_500));
+    let (plain, wide) = (
+        driver::laid(Content::Document(&plain), &inputs),
+        driver::laid(Content::Document(&wide), &inputs),
+    );
+    let (before, after) = (engine::pages(plain.lines()), engine::pages(wide.lines()));
+    assert_eq!(before.len(), after.len(), "as many pages");
+    let mut same = 0;
+    for (one, other) in before.iter().zip(&after) {
+        let (a, b) = (
+            &plain.lines()[one.lines.clone()],
+            &wide.lines()[other.lines.clone()],
+        );
+        if page_id(a) == page_id(b) {
+            same += 1;
+            assert!(
+                a == b,
+                "{:?} has the same id and not the same rows",
+                one.lines
+            );
+        }
+    }
+    assert!(same >= 1, "the first page does not depend on the wide line");
+}

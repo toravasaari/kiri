@@ -561,7 +561,9 @@ pub fn lines(blocks: &[impl Laid], ids: &[Ids], reading: &Reading, setting: &Set
     setting.margin.map(f32::to_bits).hash(&mut hasher);
     // A stretch of a code block is its text, what is before it, which its
     // colours come from, and how wide the block is, which its box has from.
-    if let Some(open) = setting.open.as_ref().or(open.as_ref()) {
+    // A page may hold the end of one block and the start of another, and
+    // then covers both.
+    for open in [setting.open.as_ref(), open.as_ref()].into_iter().flatten() {
         (open.before, open.natural.to_bits()).hash(&mut hasher);
     }
     let loading = page.loading.clone();
