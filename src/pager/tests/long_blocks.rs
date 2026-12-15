@@ -142,9 +142,10 @@ fn laying_percents(seen: &[Seen]) -> Vec<usize> {
 }
 
 #[test]
-fn the_laying_out_note_of_a_one_block_document_rises_with_the_layout() {
+fn the_laying_out_note_of_a_one_block_document_is_the_place_in_the_block() {
     // The block is the whole document, so a share by top-level blocks is 0
-    // all the way; the place of the layout is a byte of it.
+    // all the way; the place of the layout is a byte of it. The harness draws
+    // one note while it waits, so this tests that note, not a series.
     let mut harness = reading_harness(&document(&code(LINES)));
     let before = harness.seen().len();
     harness.keys(b"G");
@@ -153,7 +154,6 @@ fn the_laying_out_note_of_a_one_block_document_rises_with_the_layout() {
     }
     let shown = laying_percents(&harness.seen()[before..]);
     assert!(!shown.is_empty(), "a note while it waited");
-    assert!(shown.windows(2).all(|pair| pair[0] <= pair[1]), "{shown:?}");
     // The layout is laid some way into the block when a note is drawn.
     assert!(shown.iter().all(|&percent| percent > 0), "{shown:?}");
 }
