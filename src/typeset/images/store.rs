@@ -1080,4 +1080,45 @@ mod tests {
         assert_eq!(images.evicted_bytes(&a), Some(100));
         assert_eq!(images.order.iter().filter(|key| **key == a).count(), 1);
     }
+
+    #[test]
+    fn a_sized_key_is_taken_aside_restored_and_forgotten_as_an_evicted_one() {
+        let mut images = Images::new();
+        let key = |name: &str, document: usize| ImageKey::from(name).in_document(document);
+        images.insert(key("a.png", 3), raster(4, 4));
+        images.sized(key("b.png", 3), measured((9, 7), 252));
+        images.insert(key("c.png", 3), raster(4, 4));
+        images.sized(key("d.png", 0), measured((5, 5), 100));
+        let taken = images.take_besides(&[0]);
+        // The sized key of document 3 went, with its place and its note.
+        assert_eq!(
+            taken.order,
+            [key("a.png", 3), key("b.png", 3), key("c.png", 3)]
+        );
+        assert!(taken.is_evicted(&key("b.png", 3)));
+        assert_eq!(taken.extent(&key("b.png", 3)), Some(((9, 7), Unit::Pixel)));
+        assert!(!images.is_evicted(&key("b.png", 3)));
+        assert_eq!(images.extent(&key("b.png", 3)), None);
+        assert!(images.is_evicted(&key("d.png", 0)));
+        images.restore(taken);
+        assert_eq!(
+            images.order,
+            [
+                key("d.png", 0),
+                key("a.png", 3),
+                key("b.png", 3),
+                key("c.png", 3)
+            ]
+        );
+        assert!(images.is_evicted(&key("b.png", 3)));
+        assert_eq!(images.evicted_size(&key("b.png", 3)), Some((9, 7)));
+        assert_eq!(images.evicted_bytes(&key("b.png", 3)), Some(252));
+        let keys: Vec<_> = images.iter().map(|(key, _)| key.clone()).collect();
+        assert_eq!(keys, [key("a.png", 3), key("c.png", 3)]);
+        // Forgetting the document takes the note and the place away.
+        images.forget(3);
+        assert!(!images.is_evicted(&key("b.png", 3)));
+        assert_eq!(images.extent(&key("b.png", 3)), None);
+        assert_eq!(images.order, [key("d.png", 0)]);
+    }
 }
