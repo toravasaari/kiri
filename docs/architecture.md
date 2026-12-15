@@ -1304,7 +1304,7 @@ the same holds.
 | bringing something into view | `reveal` in `src/session/reveal.rs`, with a `Show` for how it is to be shown |
 | state that each view has of its own, such as its search, selected link or edition | a field of `DocumentState` in `src/session/document.rs`; what the views share stays in `State` |
 | state that has to survive a reload | a place that `Align` (`src/typeset/align.rs`) aligns, kept with its version in a `Held` (`src/session/edition.rs`), and moved in `State::realign` |
-| panel, such as help or a file list | a document in the panel's look in `src/session/panels/`, a `Card` with its `Sheet` in `src/session/deck.rs`, laid out by the loop in `src/pager/layouts.rs` |
+| panel, such as help or a file list | a `PanelKind` variant in `src/session/panels/mod.rs`, with its title, its width and its text in `panels::lines` (the help's is `panels/help.rs`), and its key answer in `src/session/deck.rs`; the loop lays it out through `panels::lines` in `src/pager/layouts.rs` |
 | feature of the pager | a file of its own in `src/session/`, never a new branch in `src/pager/mod.rs` |
 | reading the settings or the theme at run time, or another file of the settings to watch | `src/frontend/resolve.rs`, through `Platform`; what they resolve to is in `src/config/` |
 | way to show the files given, such as a server | a file of its own in `src/frontend/`, as `pager.rs` and `print.rs` are, reaching the files, streams and terminal through `Platform`; never in `frontend/mod.rs` |

@@ -125,7 +125,7 @@ pub(crate) fn lines(width: usize, look: &Look) -> Vec<Line> {
     made(width, look).0
 }
 
-/// The lines of [`lines`], and the line where each topic starts: its
+/// The lines of the help in `width` cells, and the line where each topic starts: its
 /// heading. The first heading has only the blank row that opens the help
 /// above it, and the help opens on that row, as it opens at its top.
 pub(crate) fn made(width: usize, look: &Look) -> (Vec<Line>, Vec<(Topic, usize)>) {

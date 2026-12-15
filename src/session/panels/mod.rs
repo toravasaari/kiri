@@ -6,8 +6,8 @@
 //! help is the one kind there is.
 //!
 //! `Panel` holds the lines `lines` made, the width they were laid out in
-//! and where each topic starts. `PanelScroll` is a panel card's scroll, which opens
-//! at a topic and stops at the ends, and the press, drag and release of the
+//! and where each topic starts. `PanelScroll` is a panel card's scroll,
+//! which opens at a topic and stops at the ends, and the press, drag and release of the
 //! left button on its bar. `Shape` says where the frame is in the window,
 //! which the drawing and the mouse both ask. `scrollbar` and `bar_cell` give
 //! the bar's colours and its cells in half rows, `width` and `visible_rows`
@@ -378,12 +378,12 @@ mod tests {
     fn the_help_is_made_at_the_width_the_window_allows_with_its_topics() {
         let caps = Capabilities::kitty(80);
         let panel = lines(PanelKind::Help, 80, &Theme::default(), &caps);
-        assert_eq!(panel.width, width(80, PanelKind::Help.fit()));
+        assert_eq!(panel.width, help::fit());
         assert!(panel.len() > 20);
         assert_eq!(panel.topics.len(), help::TOPICS.len());
-        assert_eq!(PanelKind::Help.title(), help::TITLE);
+        assert_eq!(PanelKind::Help.title(), "Help");
         let narrow = lines(PanelKind::Help, 30, &Theme::default(), &caps);
-        assert_eq!(narrow.width, width(30, PanelKind::Help.fit()));
+        assert_eq!(narrow.width, 25);
     }
 
     fn panel(lines: usize) -> Panel {

@@ -424,16 +424,29 @@ fn help_case(keys: &[&[u8]]) -> Case {
     Case::new(&numbers_source(30), (60, 24), keys)
 }
 
+/// Asserts the case agrees, and that the help it ends on is not where it
+/// opened: the input did something.
+fn agree_and_move(case: &Case) {
+    case.agree();
+    let seen = case.on_the_harness();
+    assert_ne!(
+        seen.last().unwrap().text(),
+        seen[1].text(),
+        "{:?}",
+        case.keys
+    );
+}
+
 #[test]
 fn the_wheel_scrolls_the_help_down_and_up_alike() {
     let (down, up): (&[u8], &[u8]) = (b"\x1b[<65;10;10M", b"\x1b[<64;10;10M");
-    help_case(&[b"?", down, down, up]).agree();
+    agree_and_move(&help_case(&[b"?", down, down, up]));
 }
 
 #[test]
 fn a_wheel_outside_the_help_is_alike() {
     let outside: &[u8] = b"\x1b[<65;2;10M";
-    help_case(&[b"?", outside, b"q"]).agree();
+    agree_and_move(&help_case(&[b"?", outside]));
 }
 
 #[test]
@@ -441,7 +454,8 @@ fn a_click_on_the_help_bar_is_alike() {
     let track: &[u8] = b"\x1b[<0;55;20M\x1b[<0;55;20m";
     let press: &[u8] = b"\x1b[<0;55;2M";
     let (drag, release): (&[u8], &[u8]) = (b"\x1b[<32;55;12M", b"\x1b[<0;55;12m");
-    help_case(&[b"?", track, press, drag, release]).agree();
+    agree_and_move(&help_case(&[b"?", track]));
+    agree_and_move(&help_case(&[b"?", press, drag, release]));
 }
 
 #[test]
