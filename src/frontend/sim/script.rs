@@ -64,6 +64,10 @@ pub(crate) struct Sim {
     /// How long the measures of the images of these urls take; the others
     /// come at once.
     pub(super) measures: Vec<(String, Duration)>,
+    /// The images of these urls measure well, from what the script brings
+    /// for them, and fail to decode with the error: a good header over a
+    /// broken body.
+    pub(super) broken: Vec<(String, ImageError)>,
     /// Whether standard error is a terminal, which shows the progress line.
     pub(super) stderr_terminal: bool,
     /// What standard input holds, when it is not a terminal.
@@ -119,6 +123,7 @@ impl Sim {
             inline: Vec::new(),
             loads: Vec::new(),
             measures: Vec::new(),
+            broken: Vec::new(),
             stderr_terminal: false,
             stdin: None,
             piped: false,
@@ -270,6 +275,15 @@ impl Sim {
     /// rather than at once.
     pub(crate) fn measures(mut self, url: &str, after: Duration) -> Self {
         self.measures.push((url.to_owned(), after));
+        self
+    }
+
+    /// The image at `url` measures as the load the script brings for it
+    /// says, and its decode fails with `error`, as a file does that has a
+    /// good header and a broken body. The load the script brings for it is
+    /// taken by the decode.
+    pub(crate) fn fails_to_decode(mut self, url: &str, error: ImageError) -> Self {
+        self.broken.push((url.to_owned(), error));
         self
     }
 
@@ -472,6 +486,7 @@ impl Sim {
             mut script,
             loads,
             measures,
+            broken,
             stderr_terminal,
             stdin,
             piped,
@@ -495,6 +510,9 @@ impl Sim {
         }
         for (url, after) in measures {
             world.will_measure(&url, after);
+        }
+        for (url, error) in broken {
+            world.will_fail_to_decode(&url, error);
         }
         let terminal = SimTerminal::new(Rc::clone(&world), script);
         let platform = SimPlatform {
@@ -582,6 +600,7 @@ impl Sim {
                 && self.settings_failure.is_none()
                 && self.loads.is_empty()
                 && self.measures.is_empty()
+                && self.broken.is_empty()
                 && !self.stderr_terminal,
             ".stdin, .piped, .no_keys and .settings are for Sim::kiri, as are \
              .loads and .stderr_terminal: run has its own terminal and settings"

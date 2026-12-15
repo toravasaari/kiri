@@ -8,8 +8,9 @@
 //! URL, and a failed picture is not retried on reload), and the diagram
 //! cases of the two twins that stand for a picture below. The wait that the reader can skip is in `wait.rs`.
 
-use super::{ended_showing, long, missing, on_kitty, paged, pictured, red};
+use super::{ended_showing, long, missing, on_kitty, paged, paragraphs, pictured, red};
 use crate::frontend::sim::{Ran, Sim};
+use crate::images::ImageError;
 use crate::session::settings::{Follow, FollowJump, InitialLoad, Paging};
 use crate::typeset::caps::Capabilities;
 
@@ -499,6 +500,45 @@ fn a_failed_diagram_whose_block_is_gone_is_not_told() {
         .kiri(&["doc.md"]);
     ended_showing(&ran, "Gone");
     assert_eq!(ran.err, "");
+}
+
+#[test]
+fn a_picture_that_measures_well_and_fails_to_decode_is_alt_text_and_told_once() {
+    // A good header over a broken body: the wait measures it, the pager
+    // opens with a box of its rows, and the decode that its being near asks
+    // for fails. The box becomes the alt text, the failure is told once
+    // after the pager left, and neither a second measure nor a second
+    // decode is asked for, however long the pager stays and reloads.
+    let sim = paged(
+        on_kitty(12).file("doc.md", &format!("![gone](bad.png)\n\n{}", paragraphs(12))),
+        InitialLoad::Wait,
+    );
+    let error = ImageError::Corrupt("the body is broken".to_owned());
+    let ran = red(sim, "bad.png", 300)
+        .fails_to_decode("bad.png", error)
+        .stderr_terminal()
+        .keys(1000, "r")
+        .keys(2000, "r")
+        .keys(3000, "q")
+        .kiri(&["doc.md"]);
+    ended_showing(&ran, "[image: gone]");
+    let fetched = ran.fetched.iter().filter(|(url, _)| url == "bad.png");
+    // The measure and the decode of the picture, and no more for the
+    // reloads of a document whose file did not change.
+    assert_eq!(
+        fetched.count(),
+        2,
+        "{:?} {:?} {:?}",
+        ran.fetched,
+        ran.texts(),
+        ran.err
+    );
+    assert_eq!(
+        ran.err.matches("the body is broken").count(),
+        1,
+        "{}",
+        ran.err
+    );
 }
 
 #[test]

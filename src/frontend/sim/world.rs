@@ -150,6 +150,9 @@ pub(super) struct World {
     /// How long the measures of some images take, by their keys; the others
     /// come at once.
     pub(super) measuring: RefCell<HashMap<ImageKey, Duration>>,
+    /// The images that measure well and fail to decode, by their keys, with
+    /// the failure.
+    pub(super) breaking: RefCell<HashMap<ImageKey, ImageError>>,
     /// What was written to the terminal and to standard error, in order:
     /// the screen and standard output are one stream, as they are on a
     /// terminal.
@@ -211,6 +214,7 @@ impl World {
             coming: RefCell::new(Vec::new()),
             loading: RefCell::new(Script::new()),
             measuring: RefCell::new(HashMap::new()),
+            breaking: RefCell::new(HashMap::new()),
             log: Arc::default(),
             seen: RefCell::new(Vec::new()),
             opened: RefCell::new(Vec::new()),
@@ -245,6 +249,13 @@ impl World {
         self.measuring
             .borrow_mut()
             .insert(ImageKey::from(url), after);
+    }
+
+    /// The image at `url` measures well and fails to decode with `error`.
+    pub(super) fn will_fail_to_decode(&self, url: &str, error: ImageError) {
+        self.breaking
+            .borrow_mut()
+            .insert(ImageKey::from(url), error);
     }
 
     /// The terminal answers queries for the cursor's position after
@@ -331,7 +342,8 @@ pub(super) type Script = HashMap<ImageKey, VecDeque<(Duration, Result<Source, Im
 /// Runs the loads as the script says: each comes on the virtual clock, in
 /// [`World::coming`], and one the script says nothing of never comes. A
 /// measure comes at once unless `will_measure` says otherwise, and takes a
-/// load of the script only when it fails. The
+/// load of the script only when it fails; a decode of an image that
+/// `will_fail_to_decode` names fails with its error. The
 /// script is by the url of an image, whatever the document it is in.
 pub(super) struct SimRunner {
     pub(super) world: Rc<World>,
@@ -365,7 +377,12 @@ impl Runner for SimRunner {
                     Some(_) => script.pop_front().map(|(_, failed)| (measure, failed)),
                     None => None,
                 },
-                (_, script) => script.and_then(VecDeque::pop_front),
+                (_, script) => (script.and_then(VecDeque::pop_front)).map(|(after, image)| {
+                    match self.world.breaking.borrow().get(&key) {
+                        Some(error) if image.is_ok() => (after, Err(error.clone())),
+                        _ => (after, image),
+                    }
+                }),
             };
             drop(loading);
             let Some((after, image)) = next else {
