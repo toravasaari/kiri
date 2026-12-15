@@ -172,6 +172,23 @@ pub struct Leaf {
 /// runs of text in their colours. The tabs are spaces already.
 pub trait Highlight {
     fn lines(&self, language: Option<&str>, code: &str) -> Vec<Vec<Run>>;
+
+    /// The colours of `code`, the lines that follow those that left the
+    /// highlighting as `from` is, or the top of a text when it is `None`, and
+    /// where it is after them, to go on from: for a code block that is laid
+    /// out in stretches. A highlighting that keeps no state, that of code
+    /// without colours, gives `None`.
+    fn lines_from(
+        &self,
+        language: Option<&str>,
+        code: &str,
+        _from: Option<&crate::typeset::layout::highlight::Saved>,
+    ) -> (
+        Vec<Vec<Run>>,
+        Option<crate::typeset::layout::highlight::Saved>,
+    ) {
+        (self.lines(language, code), None)
+    }
 }
 
 /// What a picture, an image or a diagram, is on the page.

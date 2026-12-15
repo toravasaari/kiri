@@ -758,13 +758,25 @@ struct Syntect<'a> {
 
 impl Highlight for Syntect<'_> {
     fn lines(&self, language: Option<&str>, code: &str) -> Vec<Vec<Run>> {
+        self.lines_from(language, code, None).0
+    }
+
+    fn lines_from(
+        &self,
+        language: Option<&str>,
+        code: &str,
+        from: Option<&highlight::Saved>,
+    ) -> (Vec<Vec<Run>>, Option<highlight::Saved>) {
         let code: String = code.lines().map(|line| expand_tabs(line) + "\n").collect();
-        let highlighted =
-            (self.theme).and_then(|theme| highlight::highlight(&code, language, theme));
-        let Some(highlighted) = highlighted else {
-            return Plain.lines(language, &code);
+        let highlighter =
+            (self.theme).and_then(|theme| highlight::Highlighter::new(language, theme));
+        let Some(mut highlighter) = highlighter else {
+            return (Plain.lines(language, &code), None);
         };
-        (highlighted.lines.into_iter())
+        if let Some(saved) = from {
+            highlighter.restore(saved);
+        }
+        let lines = (highlighter.feed(&code).into_iter())
             .map(|spans| {
                 (spans.into_iter())
                     .map(|span| Run {
@@ -775,7 +787,8 @@ impl Highlight for Syntect<'_> {
                     })
                     .collect()
             })
-            .collect()
+            .collect();
+        (lines, Some(highlighter.save()))
     }
 }
 
