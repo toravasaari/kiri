@@ -252,8 +252,8 @@ impl BarPlace {
     /// the last jump, which makes the heading it reached the current one
     /// while the view stays, and the reader's scroll of the list.
     pub(crate) fn moved(&mut self, top: usize) {
-        self.reached = self.reached.filter(|reached| reached.top == top);
-        self.scrolled = self.scrolled.filter(|scrolled| scrolled.top == top);
+        self.reached = self.reached_at(top);
+        self.scrolled = self.scrolled_at(top);
     }
 
     /// Notes a jump to the heading `entry`, which left the view's top on the
@@ -266,6 +266,12 @@ impl BarPlace {
     /// left it on.
     pub(crate) fn reached_at(&self, top: usize) -> Option<Reached> {
         self.reached.filter(|reached| reached.top == top)
+    }
+
+    /// The reader's own scroll of the list, while the view's top is still on
+    /// the line `top` it was made on.
+    pub(crate) fn scrolled_at(&self, top: usize) -> Option<Scrolled> {
+        self.scrolled.filter(|scrolled| scrolled.top == top)
     }
 
     /// Keeps the view as the focus comes to the bar: its `place`, the last

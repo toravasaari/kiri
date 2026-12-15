@@ -271,11 +271,7 @@ impl State {
             return;
         };
         let top = layout.view.top();
-        let free = doc
-            .bar
-            .scrolled
-            .filter(|scrolled| scrolled.top == top)
-            .map(|scrolled| scrolled.first);
+        let free = doc.bar.scrolled_at(top).map(|scrolled| scrolled.first);
         let current = self.current_entry(&edition.contents, layout.map, &*layout.view);
         let listed = sidebar::listed(&edition.contents, (&self.sidebar.folds, &edition.names));
         let first = sidebar::settle(
