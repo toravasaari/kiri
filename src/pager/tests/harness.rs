@@ -307,11 +307,6 @@ fn a_reading_layout_that_is_not_whole_is_resized_and_read_again_alike() {
     assert_ne!(on_the_harness[0], on_the_harness[3], "the document moved");
 }
 
-/// The source of `count` paragraphs, `Line 1` and on.
-fn numbers_source(count: usize) -> String {
-    (1..=count).map(|n| format!("Line {n}\n\n")).collect()
-}
-
 #[test]
 fn the_background_is_set_alike() {
     on_both(|| {

@@ -4,7 +4,6 @@
 
 use super::*;
 use crate::session::panels::{Shape, help};
-use crate::typeset::theme::Theme;
 
 const BAR: u16 = 55;
 const WHEEL_DOWN: &[u8] = b"\x1b[<65;10;10M";
@@ -34,14 +33,6 @@ fn under_frame(screen: &[String], row: u16) -> String {
 
 fn help_open(screen: &[String]) -> bool {
     screen_text(screen).contains(" Help ")
-}
-
-fn help_lines() -> usize {
-    help::lines(
-        help::fit(),
-        &help::Look::new(&Theme::default(), &Capabilities::ansi(80)),
-    )
-    .len()
 }
 
 #[test]

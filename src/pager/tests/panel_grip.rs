@@ -7,17 +7,8 @@ use crate::session::commands::Topic;
 use crate::session::panels::{PanelScroll, Shape, help};
 use crate::session::step::harness::Harness;
 use crate::session::view::Motion;
-use crate::typeset::theme::Theme;
 
 const BAR: u16 = 55;
-
-fn help_lines() -> usize {
-    help::lines(
-        help::fit(),
-        &help::Look::new(&Theme::default(), &Capabilities::ansi(80)),
-    )
-    .len()
-}
 
 #[test]
 fn a_press_on_a_thumb_that_starts_in_the_lower_half_of_its_cell_and_a_drag_on_that_row_keep_the_help_in_place()
@@ -76,8 +67,4 @@ fn a_thumb_held_by_its_lower_half_and_dragged_above_the_bar_reaches_line_0() {
         "the thumb dragged above the bar stopped at line {}",
         panel.top()
     );
-}
-
-fn numbers_source(count: usize) -> String {
-    (1..=count).map(|n| format!("Line {n}\n\n")).collect()
 }

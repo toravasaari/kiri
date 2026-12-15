@@ -18,15 +18,20 @@ fn run(source: &str, rows: u16, keys: &[&[u8]]) -> Vec<Seen> {
     ran(source, rows, keys).0
 }
 
-/// [`run`], and the area that has the keys at the end.
-fn ran(source: &str, rows: u16, keys: &[&[u8]]) -> (Vec<Seen>, Role) {
+/// A harness of `source` in a window of 120 × `rows` with the bar.
+fn with_bar(source: &str, rows: u16) -> Harness {
     let pager = PagerSettings {
         sidebar: Visibility::Auto,
         ..PagerSettings::new(SearchCase::Smart)
     };
-    let mut harness = Harness::new(source, (120, rows))
+    Harness::new(source, (120, rows))
         .caps(screen_caps(120))
-        .settings(pager);
+        .settings(pager)
+}
+
+/// [`run`], and the area that has the keys at the end.
+fn ran(source: &str, rows: u16, keys: &[&[u8]]) -> (Vec<Seen>, Role) {
+    let mut harness = with_bar(source, rows);
     for keys in keys {
         harness.keys(keys);
     }
@@ -44,12 +49,7 @@ fn a_press_on_the_borders_column_of_the_status_row_does_not_take_hold_of_the_bor
     // The click on a name of the path over the bar's columns is pinned in
     // `opening.rs`; here the status row is not the bar's.
     let press = format!("\x1b[<0;30;{STATUS}M").into_bytes();
-    let mut harness = Harness::new(&many(30), (120, 12))
-        .caps(screen_caps(120))
-        .settings(PagerSettings {
-            sidebar: Visibility::Auto,
-            ..PagerSettings::new(SearchCase::Smart)
-        });
+    let mut harness = with_bar(&many(30), 12);
     harness.keys(&press);
     assert!(!harness.state().sidebar.dragging);
     assert_eq!(harness.state().key_area, Role::Document);
@@ -60,13 +60,7 @@ fn on_the_last_row_of_a_window_with_no_status_row_the_bar_has_the_press_and_the_
     // A window of one row has no row for the status line: the bar has it
     // all, and a click in its columns chooses an entry.
     // A press on the border takes hold of it, as it does on any row.
-    let pager = PagerSettings {
-        sidebar: Visibility::Auto,
-        ..PagerSettings::new(SearchCase::Smart)
-    };
-    let mut harness = Harness::new(&many(30), (120, 1))
-        .caps(screen_caps(120))
-        .settings(pager);
+    let mut harness = with_bar(&many(30), 1);
     harness.keys(b"\x1b[<0;30;1M");
     assert!(harness.state().sidebar.dragging);
     // The wheel over the bar's columns on that row scrolls the bar's list.
