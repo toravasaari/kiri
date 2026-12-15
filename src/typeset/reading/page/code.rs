@@ -15,6 +15,11 @@ use crate::typeset::text::without_last_break;
 
 /// Which part of its code one stretch of a code block that is cut shows: its
 /// bytes of the code, and whether it holds the block's first and last lines.
+///
+/// The walk's own type for a stretch, `Stretch` in `typeset/stretch.rs`,
+/// says the same and more. The page does not know it: it must stay free of
+/// the walk, which is the driver's, so `Pixels::entry` copies the four fields
+/// that the page needs into a `Slice`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Slice {
     pub start: usize,
