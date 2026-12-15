@@ -2175,6 +2175,19 @@ fn the_image_memory_and_budget_come_from_the_flag_the_variable_or_the_file_withi
 }
 
 #[test]
+fn the_help_of_the_memory_settings_says_their_range_and_default() {
+    let range = ImageMemory::<false>::RANGE;
+    let from_to = format!("From {} to {}", range.start(), range.end());
+    for (flag, default) in [("--image-memory", 128), ("--image-budget", 256)] {
+        let setting = SETTINGS.iter().find(|setting| setting.flag == Some(flag));
+        let help = setting.and_then(|setting| setting.help).expect(flag);
+        assert!(help.contains(&from_to), "{flag}: {help}");
+        let default = format!("[default: {default}]");
+        assert!(help.contains(&default), "{flag}: {help}");
+    }
+}
+
+#[test]
 fn the_image_memory_is_its_megabytes_of_a_million_bytes() {
     assert_eq!(ImageMemory::<false>(16).bytes(), 16_000_000);
     assert_eq!(ImageMemory::<false>(128).bytes(), 128_000_000);

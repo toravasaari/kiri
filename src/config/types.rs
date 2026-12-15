@@ -604,7 +604,7 @@ impl<const BUDGET: bool> ImageMemory<BUDGET> {
     };
 
     /// The least and the most megabytes the setting takes.
-    const RANGE: std::ops::RangeInclusive<u64> = 16..=4000;
+    pub(crate) const RANGE: std::ops::RangeInclusive<u64> = 16..=4000;
 
     /// The value of `megabytes`, when it is within the range.
     fn of(megabytes: u64) -> Option<Self> {
