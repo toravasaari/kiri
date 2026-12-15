@@ -69,9 +69,9 @@ pub(crate) enum PictureState<'a> {
     Loaded(&'a Source),
     /// It is not, and the old picture, dimmed, stands in.
     Dimmed(&'a Source),
-    /// It was loaded and its pixels were let go of to hold fewer bytes
-    /// ([`Images::evict`]): a box of the natural size it had stands in,
-    /// sized as the picture was and drawn as nothing.
+    /// Its pixels were let go of to hold fewer bytes ([`Images::evict`]), or
+    /// it was only measured and never read ([`Images::sized`]): a box of the natural size it had stands in,
+    /// sized as the picture is and drawn as nothing.
     Evicted((u32, u32)),
     /// It is not, and a box of this many rows stands in.
     Rows(u16),

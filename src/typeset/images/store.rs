@@ -36,8 +36,9 @@ pub struct Images {
     /// The natural size of image files that are not decoded, which the
     /// layout sizes them by, until the image itself is inserted.
     extents: HashMap<ImageKey, ((u32, u32), Unit)>,
-    /// The keys whose pixels were let go of by [`Images::evict`], each with
-    /// the bytes it held; their natural size is in `extents`.
+    /// The keys whose pixels were let go of by [`Images::evict`], or that
+    /// were only measured by [`Images::sized`] and never held any, each with
+    /// the bytes it held or will hold; their natural size is in `extents`.
     evicted: HashMap<ImageKey, u64>,
     /// The keys of the images the documents show, in their order, as a
     /// load in the background last found them.
@@ -226,7 +227,7 @@ impl Images {
     /// Lets go of the pixels of the image under `key`, to hold fewer bytes,
     /// and notes that it did, with the bytes it held, which it returns;
     /// `None` when there are no pixels under `key`, because it never came,
-    /// failed or is evicted already.
+    /// failed, is evicted already or was only measured.
     ///
     /// What stays is what lays the picture out and tells it again: its
     /// natural size and unit (the extent, as for an image file not decoded
@@ -279,26 +280,28 @@ impl Images {
         self.note_without_pixels(&key, extent, measured.bytes);
     }
 
-    /// Whether the pixels of `key` were let go of, and have not come again.
+    /// Whether `key` holds no pixels and has a note of its size: they were
+    /// let go of and have not come again, or it was only measured
+    /// ([`Images::sized`]) and has never come.
     pub fn is_evicted(&self, key: &ImageKey) -> bool {
         self.evicted.contains_key(key)
     }
 
-    /// The natural size of the picture `key` if its pixels were let go of,
-    /// which a box stands in for it by.
+    /// The natural size of the picture `key` if it is evicted (let go of or
+    /// only measured), which a box stands in for it by.
     pub fn evicted_size(&self, key: &ImageKey) -> Option<(u32, u32)> {
         let (natural, _) = self.extent(key)?;
         self.is_evicted(key).then_some(natural)
     }
 
     /// The bytes the pixels of `key` held before [`Images::evict`] let go of
-    /// them.
+    /// them, or those its measure says it will take ([`Images::sized`]).
     pub fn evicted_bytes(&self, key: &ImageKey) -> Option<u64> {
         self.evicted.get(key).copied()
     }
 
-    /// Whether the pixels of any image were let go of and have not come
-    /// again.
+    /// Whether any image is without pixels but noted: let go of and not come
+    /// again, or only measured.
     pub fn has_evicted(&self) -> bool {
         !self.evicted.is_empty()
     }
