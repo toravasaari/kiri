@@ -92,7 +92,7 @@ The pure parts of loading images, with the store of what was loaded.
 | [`options.rs`](../src/typeset/images/options.rs) | How the images of a document are loaded, and its diagrams drawn, and the documents shown together whose images are loaded with each other's. |
 | [`plan.rs`](../src/typeset/images/plan.rs) | The plan of which images a document wants: its lone images, the code blocks a renderer draws, and, when asked for, headings and images in text. Tests: `tests.rs`. |
 | [`size.rs`](../src/typeset/images/size.rs) | How large an image is shown, in pixels and in terminal cells. Tests: `props.rs`, `tests.rs`. |
-| [`store.rs`](../src/typeset/images/store.rs) | The store of loaded images that layout reads: every image of a document by its key, loaded or not, with what stands in for the ones still loading. |
+| [`store.rs`](../src/typeset/images/store.rs) | The store of loaded images that layout reads: every image of a document by its key, loaded or not, with what stands in for the ones still loading. Tests: `tests.rs`. |
 | [`svg.rs`](../src/typeset/images/svg.rs) | SVG images: parsing, and drawing at the size they are shown. |
 | [`url.rs`](../src/typeset/images/url.rs) | What an image URL means: the bytes in a `data:` URL, the local file that a `file:` URL or a path names, and its scheme. |
 | [`warnings.rs`](../src/typeset/images/warnings.rs) | The warnings about images and diagrams that did not load: the `Diagnostic`s made from an `ImageKey` and an `ImageError`. |
