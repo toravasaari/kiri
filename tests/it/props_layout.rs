@@ -203,7 +203,7 @@ fn the_test_images_are_laid_out() {
 /// generator or the layout leaves one out, the property tests nothing of it.
 #[test]
 fn the_generated_documents_reach_images_tables_and_code() {
-    use kiri::typeset::images::ImageKey;
+    use kiri::typeset::images::{ImageKey, PlacedKey};
     use kiri::typeset::model::Block;
     use proptest::strategy::ValueTree;
     use proptest::test_runner::{Config, RngAlgorithm, TestRng, TestRunner};
@@ -222,7 +222,7 @@ fn the_generated_documents_reach_images_tables_and_code() {
         code |= (document.blocks.iter()).any(|block| matches!(block, Block::CodeBlock { .. }));
         for line in kiri::typeset::driver::layout(&document, &inputs) {
             // A block image is a row; one in a line is an embed in a span.
-            let keys: Vec<&ImageKey> = (line.image.iter().map(|row| &row.placement.key))
+            let keys: Vec<&PlacedKey> = (line.image.iter().map(|row| &row.placement.key))
                 .chain(
                     line.spans
                         .iter()
@@ -231,7 +231,7 @@ fn the_generated_documents_reach_images_tables_and_code() {
                 )
                 .collect();
             for (seen, name) in images.iter_mut().zip(IMAGES) {
-                *seen |= keys.contains(&&ImageKey::from(name));
+                *seen |= keys.contains(&&PlacedKey::from(ImageKey::from(name)));
             }
             let text: String = line.spans.iter().map(|span| span.text.as_str()).collect();
             tables |= text.contains('│');

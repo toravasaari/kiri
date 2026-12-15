@@ -759,7 +759,7 @@ fn new_clips_replace_the_old_and_forgotten_ones_go() {
     animator.know(vec![(key("a.gif"), clip("a.gif", times(1)))]);
     assert_eq!(animator.playing(), None);
     animator.know(Vec::new());
-    assert!(!animator.knows(&key("a.gif")));
+    assert!(!animator.knows(&key("a.gif").into()));
 }
 
 #[test]
@@ -773,7 +773,7 @@ fn more_clips_are_known_besides_the_old_and_a_known_one_keeps_its_state() {
     // Neither the one playing nor what was known is lost, and the new one
     // comes after.
     assert_eq!(animator.playing(), Some(&key("a.gif")));
-    assert!(animator.knows(&key("later.gif")));
+    assert!(animator.knows(&key("later.gif").into()));
     assert_eq!(animator.keys().last(), Some(&key("later.gif")));
 }
 
@@ -1019,7 +1019,7 @@ fn clips_by_scanning(lines: &[Line], images: &Images) -> Scan {
         else {
             continue;
         };
-        let ImageKey::Page { slice, .. } = placement.key else {
+        let Some(&ReadingKey::Page { slice, .. }) = placement.key.reading() else {
             continue;
         };
         if placement.shows != Shows::Image || (scan.members.iter()).any(|m| m.part == placement.key)
@@ -1054,7 +1054,7 @@ fn clips_by_scanning(lines: &[Line], images: &Images) -> Scan {
     }
     for key in placements(lines)
         .filter(|placement| placement.shows == Shows::Image)
-        .map(|placement| &placement.key)
+        .filter_map(|placement| placement.key.image())
     {
         if scan.clips.iter().any(|(known, _)| known == key) {
             continue;

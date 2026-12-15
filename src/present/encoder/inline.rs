@@ -21,10 +21,10 @@ use super::{Encoder, Scaled, cells_of, cells_of_size, frame_of, no_frames, still
 use crate::present::adapter::{Adapter as _, Identity, Inset, Model, Row};
 use crate::present::ledger::Held;
 use crate::typeset::caps::{Capabilities, Playback};
-use crate::typeset::images::ImageKey;
 use crate::typeset::images::Images;
 use crate::typeset::images::marks::State;
 use crate::typeset::images::size::{Placement, cell_size};
+use crate::typeset::images::{ImageKey, PlacedKey, ReadingKey};
 use crate::typeset::reading::animated::Rect;
 
 /// The frame of `placement` among the `built` ones that has the identity
@@ -109,7 +109,7 @@ impl Encoder {
             return None;
         }
         let (_, index) = self.playing_picture(placement, images, caps)?;
-        let page = matches!(placement.key, ImageKey::Page { .. });
+        let page = placement.key.is_page();
         if page && !inset.is_some_and(|inset| inset.rows.contains(&row)) {
             return None;
         }
@@ -127,7 +127,7 @@ impl Encoder {
         caps: &Capabilities,
     ) -> Option<(ImageKey, usize)> {
         match placement.key {
-            ImageKey::Page { .. } => None,
+            PlacedKey::Reading(ReadingKey::Page { .. }) => None,
             _ => self.playing_picture(placement, images, caps),
         }
     }
@@ -171,7 +171,7 @@ impl Encoder {
         caps: &Capabilities,
     ) -> io::Result<(Identity, Option<Inset>)> {
         let id = self.inline_id(placement, images, caps)?;
-        let page = matches!(placement.key, ImageKey::Page { .. });
+        let page = placement.key.is_page();
         let playing = self.playing_picture(placement, images, caps);
         let Some((picture, index)) = playing.filter(|_| page) else {
             return Ok((id, None));
@@ -355,7 +355,7 @@ impl Encoder {
     /// picture's frames are an inset, only the colour under the cells is
     /// noted: the inset's rows are the picture's own.
     fn note_row(&mut self, row: &Row<'_>) {
-        if matches!(row.placement.key, ImageKey::Page { .. }) {
+        if row.placement.key.is_page() {
             match self.part_backgrounds.get_mut(row.placement) {
                 Some(noted) => *noted = row.background,
                 None => {

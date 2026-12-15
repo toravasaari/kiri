@@ -283,7 +283,7 @@ fn plain(text: &str) -> Line {
 
 /// The name an image has in `Seen`: its file's name without the extension.
 fn name_of(placement: &Placement) -> String {
-    let ImageKey::Url { url, .. } = &placement.key else {
+    let Some(ImageKey::Url { url, .. }) = placement.key.image() else {
         unreachable!("the scenes show files");
     };
     let file = url.rsplit('/').next().unwrap_or(url);

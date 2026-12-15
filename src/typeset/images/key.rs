@@ -1,9 +1,187 @@
-//! `ImageKey`: what an image is made from, the key into `Images`.
+//! `ImageKey`, `ReadingKey` and `PlacedKey`: the key into `Images`, the key
+//! of a part of a reading mode page, and the key of what a placement shows.
 
 use std::fmt;
 
 use crate::typeset::diagrams::request::INLINE_FORMULA;
 use crate::typeset::images::heading::{HeadingWord, plain_words};
+
+/// What a placement shows: an image from `Images`, or a part of a page
+/// of reading mode.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum PlacedKey {
+    /// An image in `Images`, which a job loads or draws.
+    Image(ImageKey),
+    /// A part or a band of a page of reading mode, painted when shown.
+    Reading(ReadingKey),
+}
+
+impl PlacedKey {
+    /// The image key, if the placement shows an image.
+    pub fn image(&self) -> Option<&ImageKey> {
+        match self {
+            PlacedKey::Image(key) => Some(key),
+            PlacedKey::Reading(_) => None,
+        }
+    }
+
+    /// The reading key, if the placement shows a part or a band of a page.
+    pub fn reading(&self) -> Option<&ReadingKey> {
+        match self {
+            PlacedKey::Image(_) => None,
+            PlacedKey::Reading(key) => Some(key),
+        }
+    }
+
+    /// Whether the placement shows a part of a page of text, not a band.
+    pub fn is_page(&self) -> bool {
+        matches!(self, PlacedKey::Reading(ReadingKey::Page { .. }))
+    }
+
+    /// The key with nothing drawn over a part of a page; see
+    /// [`ReadingKey::without_overlay`]. An image is as it is.
+    pub fn without_overlay(&self) -> PlacedKey {
+        match self {
+            PlacedKey::Image(key) => PlacedKey::Image(key.clone()),
+            PlacedKey::Reading(key) => PlacedKey::Reading(key.without_overlay()),
+        }
+    }
+}
+
+impl From<ImageKey> for PlacedKey {
+    fn from(key: ImageKey) -> Self {
+        PlacedKey::Image(key)
+    }
+}
+
+impl From<ReadingKey> for PlacedKey {
+    fn from(key: ReadingKey) -> Self {
+        PlacedKey::Reading(key)
+    }
+}
+
+impl fmt::Display for PlacedKey {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            PlacedKey::Image(key) => key.fmt(f),
+            PlacedKey::Reading(key) => key.fmt(f),
+        }
+    }
+}
+
+/// A part or a band of a page of reading mode, drawn when it is shown. It
+/// never enters `Images`. Each key names the document it belongs to, as an
+/// `ImageKey` does.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum ReadingKey {
+    /// A part of a page of reading mode's text, drawn when it is shown:
+    /// the page, by a hash of what it shows and how, and the part's number
+    /// from its top.
+    Page {
+        document: usize,
+        page: u64,
+        slice: u32,
+        /// A hash of what is drawn over the part, such as a search's
+        /// marks; 0 for nothing.
+        overlay: u64,
+    },
+    /// A band of a page of reading mode, a code block or table that
+    /// scrolls sideways, drawn when it is shown: the page, the band's
+    /// number on it, the part of its rows, at most 30, which the key
+    /// stands for, how many pixels it is scrolled, and whether it is the
+    /// one selected.
+    Band {
+        document: usize,
+        page: u64,
+        band: u32,
+        slice: u32,
+        offset: u32,
+        selected: bool,
+        /// As for a part of a page.
+        overlay: u64,
+    },
+}
+
+impl ReadingKey {
+    /// The key of the same part of a page with nothing drawn over it, which
+    /// is what the lines of a layout have: a search's marks and the like
+    /// change the key of the painted lines, not the part. A band is as it
+    /// is.
+    pub fn without_overlay(&self) -> ReadingKey {
+        match self {
+            ReadingKey::Page {
+                document,
+                page,
+                slice,
+                ..
+            } => ReadingKey::Page {
+                document: *document,
+                page: *page,
+                slice: *slice,
+                overlay: 0,
+            },
+            band @ ReadingKey::Band { .. } => band.clone(),
+        }
+    }
+
+    /// The hash of the page the part or band is cut from.
+    pub fn page(&self) -> u64 {
+        match self {
+            ReadingKey::Page { page, .. } | ReadingKey::Band { page, .. } => *page,
+        }
+    }
+
+    /// The same part or band in the document numbered `document`.
+    #[cfg(test)]
+    pub fn in_document(self, document: usize) -> Self {
+        match self {
+            ReadingKey::Page {
+                page,
+                slice,
+                overlay,
+                ..
+            } => ReadingKey::Page {
+                document,
+                page,
+                slice,
+                overlay,
+            },
+            ReadingKey::Band {
+                page,
+                band,
+                slice,
+                offset,
+                selected,
+                overlay,
+                ..
+            } => ReadingKey::Band {
+                document,
+                page,
+                band,
+                slice,
+                offset,
+                selected,
+                overlay,
+            },
+        }
+    }
+
+    /// The number of the document the part or band belongs to.
+    pub fn document(&self) -> usize {
+        match *self {
+            ReadingKey::Page { document, .. } | ReadingKey::Band { document, .. } => document,
+        }
+    }
+}
+
+impl fmt::Display for ReadingKey {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            ReadingKey::Page { slice, .. } => write!(f, "part {slice} of a page of text"),
+            ReadingKey::Band { band, .. } => write!(f, "band {band} of a page of text"),
+        }
+    }
+}
 
 /// What an image is made from, the key into `Images`. Each key also
 /// names the document it belongs to, by its number in the session: the
@@ -37,56 +215,9 @@ pub enum ImageKey {
         cell: (u16, u16),
         look: u64,
     },
-    /// A part of a page of reading mode's text, drawn when it is shown:
-    /// the page, by a hash of what it shows and how, and the part's number
-    /// from its top.
-    Page {
-        document: usize,
-        page: u64,
-        slice: u32,
-        /// A hash of what is drawn over the part, such as a search's
-        /// marks; 0 for nothing.
-        overlay: u64,
-    },
-    /// A band of a page of reading mode, a code block or table that
-    /// scrolls sideways, drawn when it is shown: the page, the band's
-    /// number on it, the part of its rows, at most 30, which the key
-    /// stands for, how many pixels it is scrolled, and whether it is the
-    /// one selected.
-    Band {
-        document: usize,
-        page: u64,
-        band: u32,
-        slice: u32,
-        offset: u32,
-        selected: bool,
-        /// As for a part of a page.
-        overlay: u64,
-    },
 }
 
 impl ImageKey {
-    /// The key of the same part of a page with nothing drawn over it, which
-    /// is what the lines of a layout have: a search's marks and the like
-    /// change the key of the painted lines, not the part. Other keys are as
-    /// they are.
-    pub fn without_overlay(&self) -> ImageKey {
-        match self {
-            ImageKey::Page {
-                document,
-                page,
-                slice,
-                ..
-            } => ImageKey::Page {
-                document: *document,
-                page: *page,
-                slice: *slice,
-                overlay: 0,
-            },
-            other => other.clone(),
-        }
-    }
-
     /// The key of the code block `source` in `language`, drawn as an
     /// image, in the first document: the same for a language in any case.
     pub fn rendered(language: &str, source: &str) -> Self {
@@ -190,34 +321,6 @@ impl ImageKey {
                 cell,
                 look,
             },
-            ImageKey::Page {
-                page,
-                slice,
-                overlay,
-                ..
-            } => ImageKey::Page {
-                document,
-                page,
-                slice,
-                overlay,
-            },
-            ImageKey::Band {
-                page,
-                band,
-                slice,
-                offset,
-                selected,
-                overlay,
-                ..
-            } => ImageKey::Band {
-                document,
-                page,
-                band,
-                slice,
-                offset,
-                selected,
-                overlay,
-            },
         }
     }
 
@@ -226,9 +329,7 @@ impl ImageKey {
         match *self {
             ImageKey::Url { document, .. }
             | ImageKey::Rendered { document, .. }
-            | ImageKey::Heading { document, .. }
-            | ImageKey::Page { document, .. }
-            | ImageKey::Band { document, .. } => document,
+            | ImageKey::Heading { document, .. } => document,
         }
     }
 }
@@ -259,8 +360,6 @@ impl fmt::Display for ImageKey {
                 let text: Vec<&str> = words.iter().map(|word| word.text.as_str()).collect();
                 write!(f, "heading {:?}", text.join(" "))
             }
-            ImageKey::Page { slice, .. } => write!(f, "part {slice} of a page of text"),
-            ImageKey::Band { band, .. } => write!(f, "band {band} of a page of text"),
         }
     }
 }
@@ -286,14 +385,14 @@ mod tests {
             ImageKey::heading(2, "A b", (10, 20)).to_string(),
             "heading \"A b\""
         );
-        let part = ImageKey::Page {
+        let part = ReadingKey::Page {
             document: 0,
             page: 7,
             slice: 2,
             overlay: 0,
         };
         assert_eq!(part.to_string(), "part 2 of a page of text");
-        let band = ImageKey::Band {
+        let band = ReadingKey::Band {
             document: 0,
             page: 7,
             band: 1,
@@ -330,7 +429,7 @@ mod tests {
                 look: 0,
             }
         );
-        let part = ImageKey::Page {
+        let part = ReadingKey::Page {
             document: 1,
             page: 7,
             slice: 2,
@@ -338,14 +437,14 @@ mod tests {
         };
         assert_eq!(
             part.in_document(9),
-            ImageKey::Page {
+            ReadingKey::Page {
                 document: 9,
                 page: 7,
                 slice: 2,
                 overlay: 5,
             }
         );
-        let band = ImageKey::Band {
+        let band = ReadingKey::Band {
             document: 1,
             page: 7,
             band: 3,
@@ -356,7 +455,7 @@ mod tests {
         };
         assert_eq!(
             band.in_document(9),
-            ImageKey::Band {
+            ReadingKey::Band {
                 document: 9,
                 page: 7,
                 band: 3,
@@ -370,14 +469,14 @@ mod tests {
 
     #[test]
     fn a_part_and_a_band_keep_the_document_they_are_built_for() {
-        let part = ImageKey::Page {
+        let part = ReadingKey::Page {
             document: 5,
             page: 7,
             slice: 2,
             overlay: 0,
         };
         assert_eq!(part.document(), 5);
-        let band = ImageKey::Band {
+        let band = ReadingKey::Band {
             document: 5,
             page: 7,
             band: 1,
@@ -391,7 +490,7 @@ mod tests {
 
     #[test]
     fn without_overlay_clears_a_part_and_keeps_a_band_as_it_is() {
-        let part = ImageKey::Page {
+        let part = ReadingKey::Page {
             document: 1,
             page: 7,
             slice: 2,
@@ -399,14 +498,14 @@ mod tests {
         };
         assert_eq!(
             part.without_overlay(),
-            ImageKey::Page {
+            ReadingKey::Page {
                 document: 1,
                 page: 7,
                 slice: 2,
                 overlay: 0,
             }
         );
-        let band = ImageKey::Band {
+        let band = ReadingKey::Band {
             document: 1,
             page: 7,
             band: 1,
@@ -417,6 +516,7 @@ mod tests {
         };
         assert_eq!(band.without_overlay(), band);
         let url = ImageKey::from("fern.png");
+        let url = PlacedKey::from(url);
         assert_eq!(url.without_overlay(), url);
     }
 
@@ -424,23 +524,6 @@ mod tests {
     fn with_look_changes_a_diagram_and_leaves_the_other_kinds_as_they_were() {
         let url = ImageKey::from("fern.png");
         assert_eq!(url.clone().with_look(5), url);
-        let part = ImageKey::Page {
-            document: 1,
-            page: 7,
-            slice: 2,
-            overlay: 5,
-        };
-        assert_eq!(part.clone().with_look(5), part);
-        let band = ImageKey::Band {
-            document: 1,
-            page: 7,
-            band: 3,
-            slice: 4,
-            offset: 6,
-            selected: true,
-            overlay: 5,
-        };
-        assert_eq!(band.clone().with_look(5), band);
         assert_eq!(
             ImageKey::diagram("mermaid", "a", 0, 0).with_look(5),
             ImageKey::diagram("mermaid", "a", 5, 0)

@@ -1431,7 +1431,10 @@ fn click_every_cell_scrolled(
             .iter()
             .position(|line| {
                 let key = line.image.as_ref().map(|image| &image.placement.key);
-                matches!(key, Some(crate::typeset::images::ImageKey::Band { .. }))
+                matches!(
+                    key.and_then(|key| key.reading()),
+                    Some(crate::typeset::images::ReadingKey::Band { .. })
+                )
             })
             .expect("a band");
         let doc = state.document_mut();
@@ -1623,8 +1626,8 @@ fn a_click_on_a_cell_of_a_scrolled_band_follows_the_link_that_is_drawn_there() {
             for (index, column, address) in clicks {
                 let image = lines[index].image.as_ref().unwrap();
                 if !matches!(
-                    image.placement.key,
-                    crate::typeset::images::ImageKey::Band { .. }
+                    image.placement.key.reading(),
+                    Some(crate::typeset::images::ReadingKey::Band { .. })
                 ) {
                     continue;
                 }

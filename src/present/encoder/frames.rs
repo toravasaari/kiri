@@ -29,7 +29,7 @@ use crate::typeset::images::animation::Animation;
 use crate::typeset::images::build::{FramesJob, Signature, framed};
 use crate::typeset::images::marks::{self, State};
 use crate::typeset::images::size::{Placement, cell_size};
-use crate::typeset::images::{ImageKey, Images, Source};
+use crate::typeset::images::{ImageKey, Images, ReadingKey, Source};
 use crate::typeset::reading::animated::{Pic, Rect};
 use crate::typeset::reading::engine::Parts;
 use crate::typeset::reading::page::Overlay;
@@ -70,13 +70,13 @@ impl<'a> Frames<'a> {
         (driver, marks): (Option<&ImageKey>, &'a HashMap<ImageKey, State>),
     ) -> Option<Self> {
         let outline = frame_of(placement, caps).map(|(rgb, _)| rgb);
-        let page = match placement.key {
-            ImageKey::Page {
+        let page = match placement.key.reading() {
+            Some(&ReadingKey::Page {
                 page,
                 slice,
                 overlay,
                 ..
-            } => {
+            }) => {
                 let parts = pages.get(&page)?;
                 let pictures = parts.animated(images);
                 let here = parts.in_part(slice, &pictures);
@@ -103,7 +103,9 @@ impl<'a> Frames<'a> {
             }
             _ => None,
         };
-        let Some(Ok(Source::Animated(animation))) = images.get(&placement.key) else {
+        let Some(Ok(Source::Animated(animation))) =
+            placement.key.image().and_then(|key| images.get(key))
+        else {
             return None;
         };
         Some(Self {
@@ -244,13 +246,13 @@ impl Encoder {
         caps: &Capabilities,
     ) -> Option<FramesJob> {
         let selected = frame_of(placement, caps);
-        match placement.key {
-            ImageKey::Page {
+        match placement.key.reading() {
+            Some(&ReadingKey::Page {
                 page,
                 slice,
                 overlay,
                 ..
-            } => {
+            }) => {
                 let parts = self.pages.get(&page)?;
                 let overlay = self.overlays.get(&(page, overlay)).map(Rc::as_ref);
                 let pictures = parts.animated(images);
@@ -290,7 +292,9 @@ impl Encoder {
                 })
             }
             _ => {
-                let Some(Ok(Source::Animated(animation))) = images.get(&placement.key) else {
+                let Some(Ok(Source::Animated(animation))) =
+                    placement.key.image().and_then(|key| images.get(key))
+                else {
                     return None;
                 };
                 let size = placement.size;

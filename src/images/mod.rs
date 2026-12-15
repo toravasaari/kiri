@@ -24,7 +24,7 @@
 //! `src/load/loads.rs` and `src/images/pipeline.rs` do, and decoding and
 //! drawing from given data to the typesetting engine.
 //!
-//! Of the typesetting engine's items, `ImageKey` is in `key.rs`,
+//! Of the typesetting engine's items, `ImageKey`, `ReadingKey` and `PlacedKey` are in `key.rs`,
 //! `ImageError` and `size` in `error.rs`, `Images` and `Placeholder` in
 //! `store.rs`, `LoadOptions` and `Part` in `options.rs`, and the plan of
 //! which images a document wants (`plan`, `Wanted`, `collect_blocks`,
@@ -45,7 +45,7 @@ pub use crate::typeset::images::{CodeLook, heading_words, plain_words};
 pub use crate::typeset::images::{DEFAULT_MAX_FILE_SIZE, decode};
 pub use crate::typeset::images::{
     Format, HeadingLook, HeadingWord, ImageError, ImageKey, Images, LevelLook, LoadOptions, Looks,
-    MB, Part, Placeholder, Source, diagram_look, draw_heading,
+    MB, Part, PlacedKey, Placeholder, ReadingKey, Source, diagram_look, draw_heading,
 };
 pub(crate) use crate::typeset::images::{Wanted, plan};
 pub use pipeline::{Loading, jobs, load_in_background, planned_keys, reload_in_background};

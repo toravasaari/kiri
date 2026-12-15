@@ -40,7 +40,7 @@ use crate::typeset::color::Color;
 use crate::typeset::images::animation::{Animation, FRAME_BUDGET, Plays};
 use crate::typeset::images::marks::{State, WAIT_STEPS};
 use crate::typeset::images::size::{Frame, Placement, Shows};
-use crate::typeset::images::{ImageKey, Images, Source};
+use crate::typeset::images::{ImageKey, Images, PlacedKey, ReadingKey, Source};
 use crate::typeset::style::{Embed, ImageRow, Line};
 use std::rc::Rc;
 
@@ -91,7 +91,7 @@ pub fn name_of(key: &ImageKey) -> String {
 /// A part of a page of reading mode that shows a picture, on these rows.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Member {
-    pub part: ImageKey,
+    pub part: PlacedKey,
     pub picture: ImageKey,
     pub rows: std::ops::Range<u16>,
 }
@@ -414,10 +414,11 @@ impl Animator {
     /// The animation that row `row` of the image `key` shows: `key` itself
     /// for an image, and for a part of a page the picture, when the row is
     /// on it and not on the rest of the part.
-    pub fn picture_at(&self, key: &ImageKey, row: u16) -> Option<ImageKey> {
+    pub fn picture_at(&self, key: &PlacedKey, row: u16) -> Option<ImageKey> {
         let mut members = self.members.iter().filter(|member| member.part == *key);
         if members.next().is_none() {
-            return self.entries.contains_key(key).then(|| key.clone());
+            let image = key.image()?;
+            return self.entries.contains_key(image).then(|| image.clone());
         }
         (self.members.iter())
             .find(|member| member.part == *key && member.rows.contains(&row))
@@ -426,21 +427,23 @@ impl Animator {
 
     /// The images that show the animation `key`: the parts of a page, or
     /// itself.
-    pub fn shown_as(&self, key: &ImageKey) -> Vec<ImageKey> {
-        let parts: Vec<ImageKey> = (self.members.iter())
+    pub fn shown_as(&self, key: &ImageKey) -> Vec<PlacedKey> {
+        let parts: Vec<PlacedKey> = (self.members.iter())
             .filter(|member| member.picture == *key)
             .map(|member| member.part.clone())
             .collect();
         match parts.is_empty() {
-            true => vec![key.clone()],
+            true => vec![PlacedKey::Image(key.clone())],
             false => parts,
         }
     }
 
     /// Whether `key` is an animation, or a part of a page that shows one.
     #[cfg(test)]
-    pub fn knows(&self, key: &ImageKey) -> bool {
-        self.entries.contains_key(key) || self.members.iter().any(|member| member.part == *key)
+    pub fn knows(&self, key: &PlacedKey) -> bool {
+        key.image()
+            .is_some_and(|image| self.entries.contains_key(image))
+            || self.members.iter().any(|member| member.part == *key)
     }
 
     /// The plays of the animation `key` under the setting.
@@ -991,7 +994,7 @@ pub fn clips(lines: &[Line], images: &Images) -> Scan {
     let mut scan = Scan::default();
     // Each part of a page is looked at once, and each page's pictures are
     // found once, whatever the number of its lines.
-    let mut seen: HashSet<ImageKey> = HashSet::new();
+    let mut seen: HashSet<PlacedKey> = HashSet::new();
     let mut pages = HashMap::new();
     // The parts of a page of reading mode that hold an animated picture: a
     // picture across the cut of two parts is one animation.
@@ -1004,7 +1007,7 @@ pub fn clips(lines: &[Line], images: &Images) -> Scan {
         else {
             continue;
         };
-        let ImageKey::Page { slice, .. } = placement.key else {
+        let Some(&ReadingKey::Page { slice, .. }) = placement.key.reading() else {
             continue;
         };
         if placement.shows != Shows::Image || !seen.insert(placement.key.clone()) {
@@ -1041,7 +1044,7 @@ pub fn clips(lines: &[Line], images: &Images) -> Scan {
     }
     for key in placements(lines)
         .filter(|placement| placement.shows == Shows::Image)
-        .map(|placement| &placement.key)
+        .filter_map(|placement| placement.key.image())
     {
         if scan.clips.iter().any(|(known, _)| known == key) {
             continue;
@@ -1060,7 +1063,7 @@ pub fn clips(lines: &[Line], images: &Images) -> Scan {
 /// `picture`, in a frame of `color` round it, as ones the reader has
 /// selected: every placement of them in `lines` gets one, on the rows it is
 /// on, and in a part of a page the frame goes round that picture alone.
-pub fn frame_selected(lines: &mut [Line], picture: &ImageKey, keys: &[ImageKey], color: Color) {
+pub fn frame_selected(lines: &mut [Line], picture: &ImageKey, keys: &[PlacedKey], color: Color) {
     let framed = |placement: &Placement, rows: std::ops::Range<u16>| {
         Rc::new(Placement {
             frame: Some(Frame {

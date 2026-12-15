@@ -935,7 +935,9 @@ fn key_on(stream: &Stream, lines: &[usize]) -> Option<crate::typeset::images::Im
         let laid = &stream.lines[line];
         let embed = laid.spans.iter().find_map(|span| span.embed.as_ref());
         let key = laid.image.as_ref().map(|image| &image.placement.key);
-        key.or(embed.map(|embed| &embed.placement.key)).cloned()
+        (key.or(embed.map(|embed| &embed.placement.key)))
+            .and_then(|key| key.image())
+            .cloned()
     })
 }
 
