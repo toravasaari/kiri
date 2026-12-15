@@ -36,6 +36,7 @@ fn note(placed: &[&str], in_view: &[&str], may_go: &[&str]) -> Note {
             .map(|name| (key(name), in_view.contains(name)))
             .collect(),
         may_go: keys(may_go),
+        cut: false,
     }
 }
 
@@ -75,7 +76,12 @@ fn a_note_has_the_pictures_of_the_lines_in_view_first_then_by_distance() {
         let inputs = kitty_holding(&["a.png", "b.png", "c.png"], reading);
         let lines = driver::layout(&parse(&three_far_apart()), &inputs);
         let at = line_of(&lines, "b.png");
-        let note = Note::of(&lines, at..at + 3, keys(&["b.png"]));
+        let note = Note::of(
+            &lines,
+            at..at + 3,
+            keys(&["b.png"]),
+            (&inputs.images, u64::MAX),
+        );
         assert_eq!(note.placed[0], (key("b.png"), true), "reading: {reading}");
         assert_eq!(note.in_view().collect::<Vec<_>>(), [&key("b.png")]);
         let mut rest: Vec<&ImageKey> = note.placed[1..].iter().map(|(key, _)| key).collect();
@@ -95,13 +101,18 @@ fn a_page_with_two_pictures_one_in_view_gives_that_one_first() {
     let source = format!("![a](a.png)\n\n{}\n\n![b](b.png)\n", text.join("\n\n"));
     let lines = driver::layout(&parse(&source), &inputs);
     let last = lines.len();
-    let note = Note::of(&lines, last - 2..last, Vec::new());
+    let note = Note::of(
+        &lines,
+        last - 2..last,
+        Vec::new(),
+        (&inputs.images, u64::MAX),
+    );
     assert_eq!(
         note.placed,
         [(key("b.png"), true), (key("a.png"), false)],
         "the picture in view first"
     );
-    let note = Note::of(&lines, 0..2, Vec::new());
+    let note = Note::of(&lines, 0..2, Vec::new(), (&inputs.images, u64::MAX));
     assert_eq!(note.placed, [(key("a.png"), true), (key("b.png"), false)]);
 }
 
@@ -353,4 +364,62 @@ fn a_picture_that_may_go_and_has_no_size_yet_stops_the_walk_outwards() {
         protected,
         keys(&["a", "diagram", "small"]).into_iter().collect()
     );
+}
+
+#[test]
+fn a_note_walks_outwards_only_until_the_pictures_past_the_view_pass_the_budget() {
+    let inputs = kitty_holding(&["a.png", "b.png", "c.png"], false);
+    let lines = driver::layout(&parse(&three_far_apart()), &inputs);
+    let at = line_of(&lines, "a.png");
+    let all = keys(&["a.png", "b.png", "c.png"]);
+    let picture = 400 * 300 * 4;
+    let names = |note: &Note| {
+        (note.placed.iter())
+            .map(|(key, _)| key.to_string())
+            .collect::<Vec<_>>()
+    };
+    // `b.png` alone fits beside the view; `c.png` passes the budget and is
+    // the last the walk takes.
+    let note = Note::of(&lines, at..at + 1, all.clone(), (&inputs.images, picture));
+    assert_eq!(
+        (names(&note), note.cut),
+        (vec!["a.png".into(), "b.png".into(), "c.png".into()], true)
+    );
+    // With none to spare, the walk ends at the first past the view.
+    let note = Note::of(&lines, at..at + 1, all.clone(), (&inputs.images, 0));
+    assert_eq!(
+        (names(&note), note.cut),
+        (vec!["a.png".into(), "b.png".into()], true)
+    );
+    // A budget that holds them all walks every line.
+    let note = Note::of(&lines, at..at + 1, all.clone(), (&inputs.images, u64::MAX));
+    assert!(!note.cut);
+    assert_eq!(note.placed.len(), 3);
+}
+
+#[test]
+fn a_note_ends_at_a_picture_that_may_go_and_has_no_size_yet() {
+    // `b.png` is not measured yet: the protected set stops there, and so
+    // does the note.
+    let mut inputs = kitty_holding(&["a.png", "c.png"], false);
+    inputs
+        .images
+        .wait(key("b.png"), crate::typeset::images::Placeholder::Rows(15));
+    let lines = driver::layout(&parse(&three_far_apart()), &inputs);
+    let at = line_of(&lines, "a.png");
+    let all = keys(&["a.png", "b.png", "c.png"]);
+    let note = Note::of(&lines, at..at + 1, all, (&inputs.images, u64::MAX));
+    assert!(note.cut);
+    assert_eq!(note.placed, [(key("a.png"), true), (key("b.png"), false)]);
+}
+
+#[test]
+fn a_note_cut_short_may_place_the_pictures_it_did_not_reach() {
+    let mut cut = note(&["a"], &["a"], &["a", "far"]);
+    let far: HashSet<ImageKey> = keys(&["far"]).into_iter().collect();
+    assert!(!cut.places(&far));
+    cut.cut = true;
+    assert!(cut.places(&far));
+    // Only a picture that may go: no other is let go of.
+    assert!(!cut.places(&keys(&["other"]).into_iter().collect()));
 }

@@ -375,7 +375,7 @@ impl<T: Terminal> Driver<'_, '_, '_, T> {
         closed.end.grown =
             ready::read_again((views, session), sheet, closed.document, reread, inputs);
         let ended = ((&mut self.layouts, &mut self.views), sheet);
-        let may_go = self.tools.source.may_go();
+        let may_go = (self.tools.source.may_go(), self.tools.source.budget);
         ready::ended(
             ended.0,
             (ended.1, may_go),
@@ -669,11 +669,12 @@ impl Origin<'_, '_> {
         let (budget, back) = (self.budget, &self.return_screen);
         let may_go = || self.may_go();
         let protected = || {
-            let note = note.get_or_insert_with(|| Note::of(lines, visible.clone(), may_go()));
+            let made = || Note::of(lines, visible.clone(), may_go(), (images, budget));
+            let note = note.get_or_insert_with(made);
             eviction::protected(images, budget, Some(note), back)
         };
-        let may_go: Vec<bool> = self.planned.iter().map(Job::may_go).collect();
-        let wanted = eviction::wanted(&keys, &may_go, &first, images, protected);
+        let goes: Vec<bool> = self.planned.iter().map(Job::may_go).collect();
+        let wanted = eviction::wanted(&keys, &goes, &first, images, protected);
         self.loads.want(&self.planned, wanted);
         self.wanted_at = Some(visible);
     }
@@ -683,8 +684,9 @@ impl Origin<'_, '_> {
     /// comes near is read again while the round goes on; and has the round
     /// end when the store holds more than the budget and the top has
     /// pictures to let go of ([`eviction::lets_go`]). Otherwise nothing, so
-    /// that a scroll within the budget walks no lines. The two share the
-    /// walk of the lines.
+    /// that a scroll with no picture let go of or measured walks no lines.
+    /// The two share the walk of the lines, which goes out from the view
+    /// only as far as the budget needs ([`Note::of`]).
     fn moved(&mut self, images: &crate::images::Images, lines: &[Line], visible: Range<usize>) {
         let mut note = None;
         let told = self.wanted_at.as_ref() == Some(&visible);
@@ -696,7 +698,8 @@ impl Origin<'_, '_> {
             // The keys are cloned in the closure, which `lets_go` calls only
             // when the store is over the budget.
             let top = || {
-                let made = || Note::of(lines, visible, self.may_go());
+                let weigh = (images, self.budget);
+                let made = || Note::of(lines, visible, self.may_go(), weigh);
                 note.get_or_insert_with(made).clone()
             };
             self.lets_go = eviction::lets_go(images, self.budget, top, &self.return_screen);

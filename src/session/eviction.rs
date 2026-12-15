@@ -16,7 +16,8 @@
 //!
 //! A view's pictures and their order come from the walk of its lines
 //! (`src/typeset/placements.rs`), a part of a reading page giving the
-//! pictures drawn on it. A round starts with no lines, so each view notes
+//! pictures drawn on it, outwards from the view only as far as the budget
+//! lets [`protected`] look. A round starts with no lines, so each view notes
 //! them at the end of every round it is on top ([`Note`]); a covered view's
 //! note is what going back to it shows. "Protected" is this module's word:
 //! the ledger's `Kept` and the loads' `Need::Kept` mean other things.
@@ -40,22 +41,50 @@ pub struct Note {
     /// The pictures of its documents that may be let go of, in the order of
     /// the documents: image files decoded, shown nowhere in text.
     pub may_go: Vec<ImageKey>,
+    /// Whether the walk of its lines stopped before their ends, so that
+    /// pictures farther out may be placed too.
+    pub cut: bool,
 }
 
 impl Note {
     /// The note of a view whose round ended with `lines`, of which those of
     /// `visible` were on the screen, and whose documents let `may_go` go.
-    pub fn of(lines: &[Line], visible: Range<usize>, may_go: Vec<ImageKey>) -> Note {
-        let mut seen = HashSet::new();
-        let mut placed = Vec::new();
-        for found in placements::walk(lines, visible) {
-            for key in pictures(&found) {
-                if seen.insert(key) {
-                    placed.push((key.clone(), found.in_view()));
+    /// The lines are walked outwards from the view only as far as
+    /// [`protected`] can look with `budget` bytes for the pictures in
+    /// `images`: past the pictures in view, until those farther out take
+    /// more than the budget, or one that may go has no size yet. A long
+    /// document is then not walked whole at each key that moves the view;
+    /// the pictures it leaves out go first, as those of lines not laid out.
+    pub fn of(
+        lines: &[Line],
+        visible: Range<usize>,
+        may_go: Vec<ImageKey>,
+        (images, budget): (&Images, u64),
+    ) -> Note {
+        let goes: HashSet<&ImageKey> = may_go.iter().collect();
+        let (mut seen, mut placed, mut bytes) = (HashSet::new(), Vec::new(), 0u64);
+        let mut walk = placements::outwards(lines, visible);
+        let cut = loop {
+            let Some(found) = walk.next() else {
+                break false;
+            };
+            let mut stop = false;
+            for key in pictures(&found).into_iter().filter(|key| seen.insert(*key)) {
+                placed.push((key.clone(), found.in_view()));
+                if !found.in_view() {
+                    bytes = bytes.saturating_add(bytes_of(images, key));
+                    stop |= bytes > budget || (goes.contains(key) && not_sized(images, key));
                 }
             }
+            if stop {
+                break true;
+            }
+        };
+        Note {
+            placed,
+            may_go,
+            cut,
         }
-        Note { placed, may_go }
     }
 
     /// The pictures that were in view: for a covered view, the screen that
@@ -66,9 +95,11 @@ impl Note {
             .map(|(key, _)| key)
     }
 
-    /// Whether its lines placed any of `keys`.
+    /// Whether its lines placed any of `keys`, or may have, past where the
+    /// walk of them stopped.
     pub fn places(&self, keys: &HashSet<ImageKey>) -> bool {
-        self.placed.iter().any(|(key, _)| keys.contains(key))
+        let farther = self.cut && self.may_go.iter().any(|key| keys.contains(key));
+        farther || self.placed.iter().any(|(key, _)| keys.contains(key))
     }
 
     /// The pictures that may go, in the order they go when none was shown:
@@ -290,6 +321,7 @@ pub fn lets_go(
             .map(|key| (key.clone(), true))
             .collect(),
         may_go: Vec::new(),
+        cut: false,
     };
     !evictions(images, budget, &[Some(&under), Some(&top())]).is_empty()
 }

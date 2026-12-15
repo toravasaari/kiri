@@ -430,7 +430,8 @@ no limit and its images kept.
 kiri has a budget of its own for the pictures it holds decoded, 256 MB, apart
 from the terminal's. At the end of each round a view is on top, it notes the
 pictures its lines place, nearest the view first, by the same walk as the
-encoder (`src/typeset/placements.rs`); at the start of the next round, when
+encoder (`src/typeset/placements.rs`), going out from the view only until the
+pictures past it take more than the budget; at the start of the next round, when
 the store holds more than the budget, the pager lets go of the pixels of
 those the notes do not protect (`src/session/eviction.rs`): the pictures in
 view are always kept, then the screen the view under the top shows when one

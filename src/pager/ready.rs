@@ -314,17 +314,21 @@ impl<'a> Ready<'a> {
 /// The layout of the round that ended, `laid` for `caps`, is kept or let go
 /// as `end` says, and the view of it, `shown`, is kept to come back to. The
 /// view notes its pictures first, from the lines it had, with those of its
-/// plan that `may_go`: the next round starts with no lines. A view none of
-/// whose pictures may go, as one of text, notes nothing and walks no line.
+/// plan that `may_go`, as far as a `budget` of bytes needs: the next round
+/// starts with no lines. A view none of whose pictures may go, as one of
+/// text, notes nothing and walks no line.
 pub(crate) fn ended(
     (layouts, views): (&mut Layouts, &mut Views),
-    (sheet, may_go): (Sheet, Vec<ImageKey>),
+    (sheet, (may_go, budget)): (Sheet, (Vec<ImageKey>, u64)),
     (caps, laid, shown): (Capabilities, Laid, View),
     (end, inputs): (RoundEnd, &Inputs),
 ) {
     let note = match may_go.is_empty() {
         true => Note::default(),
-        false => Note::of(laid.lines(), shown.visible(), may_go),
+        false => {
+            let weigh = (&inputs.images, budget);
+            Note::of(laid.lines(), shown.visible(), may_go, weigh)
+        }
     };
     views.noted(sheet, note);
     layouts.end_round(sheet, (caps, laid), end, inputs);
