@@ -21,10 +21,10 @@ use super::{Encoder, Scaled, cells_of, cells_of_size, frame_of, no_frames, still
 use crate::present::adapter::{Adapter as _, Identity, Inset, Model, Row};
 use crate::present::ledger::Held;
 use crate::typeset::caps::{Capabilities, Playback};
+use crate::typeset::images::ImageKey;
 use crate::typeset::images::Images;
 use crate::typeset::images::marks::State;
 use crate::typeset::images::size::{Placement, cell_size};
-use crate::typeset::images::{ImageKey, PlacedKey, ReadingKey};
 use crate::typeset::reading::animated::Rect;
 
 /// The frame of `placement` among the `built` ones that has the identity
@@ -126,9 +126,10 @@ impl Encoder {
         images: &Images,
         caps: &Capabilities,
     ) -> Option<(ImageKey, usize)> {
-        match placement.key {
-            PlacedKey::Reading(ReadingKey::Page { .. }) => None,
-            _ => self.playing_picture(placement, images, caps),
+        if placement.key.is_page() {
+            None
+        } else {
+            self.playing_picture(placement, images, caps)
         }
     }
 

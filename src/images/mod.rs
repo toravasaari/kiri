@@ -30,9 +30,9 @@
 //! `options.rs`, and the plan of which images a document wants (`plan`,
 //! `Wanted`, `collect_blocks`, `diagram_languages`) in `plan.rs`, all under
 //! `src/typeset/images/`. This file declares the pipeline and the stamps,
-//! and re-exports those items, except the two keys of reading mode
-//! (`ReadingKey` and `PlacedKey`), which only the typesetting engine uses,
-//! and `Loads` from `src/load/loads.rs`, as `kiri::images::…`.
+//! and re-exports those items but `ReadingKey` and `PlacedKey`, which kiri
+//! reaches through `crate::typeset::images`, with `Loads` from
+//! `src/load/loads.rs`, as `kiri::images::…`.
 
 mod pipeline;
 mod stamps;

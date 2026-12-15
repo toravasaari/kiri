@@ -461,55 +461,15 @@ mod tests {
     }
 
     #[test]
-    fn a_part_and_a_band_keep_the_document_they_are_built_for() {
-        let part = ReadingKey::Page {
-            document: 5,
-            page: 7,
-            slice: 2,
-            overlay: 0,
-        };
-        assert_eq!(
-            part,
-            ReadingKey::Page {
-                document: 5,
-                page: 7,
-                slice: 2,
-                overlay: 0,
-            }
-        );
-        let band = ReadingKey::Band {
-            document: 5,
-            page: 7,
-            band: 1,
-            slice: 0,
-            offset: 0,
-            selected: false,
-            overlay: 0,
-        };
-        assert_eq!(
-            band,
-            ReadingKey::Band {
-                document: 5,
-                page: 7,
-                band: 1,
-                slice: 0,
-                offset: 0,
-                selected: false,
-                overlay: 0,
-            }
-        );
-    }
-
-    #[test]
     fn a_placed_key_says_whether_it_is_an_image_or_a_reading_key() {
         let url = PlacedKey::from(ImageKey::from("fern.png"));
-        let part = PlacedKey::from(ReadingKey::Page {
+        let part_key = ReadingKey::Page {
             document: 0,
             page: 7,
             slice: 2,
             overlay: 0,
-        });
-        let band = PlacedKey::from(ReadingKey::Band {
+        };
+        let band_key = ReadingKey::Band {
             document: 0,
             page: 7,
             band: 1,
@@ -517,13 +477,15 @@ mod tests {
             offset: 0,
             selected: false,
             overlay: 0,
-        });
+        };
+        let part = PlacedKey::from(part_key.clone());
+        let band = PlacedKey::from(band_key.clone());
         assert_eq!(url.image(), Some(&ImageKey::from("fern.png")));
         assert_eq!(url.reading(), None);
         assert_eq!(part.image(), None);
-        assert!(part.reading().is_some());
+        assert_eq!(part.reading(), Some(&part_key));
         assert_eq!(band.image(), None);
-        assert!(band.reading().is_some());
+        assert_eq!(band.reading(), Some(&band_key));
     }
 
     #[test]
@@ -602,9 +564,13 @@ mod tests {
     }
 
     #[test]
-    fn with_look_changes_a_diagram_and_leaves_the_other_kinds_as_they_were() {
+    fn with_look_changes_a_diagram_and_leaves_a_url_as_it_was() {
         let url = ImageKey::from("fern.png");
         assert_eq!(url.clone().with_look(5), url);
+        assert_ne!(
+            ImageKey::heading(1, "x", (10, 20)).with_look(5),
+            ImageKey::heading(1, "x", (10, 20))
+        );
         assert_eq!(
             ImageKey::diagram("mermaid", "a", 0, 0).with_look(5),
             ImageKey::diagram("mermaid", "a", 5, 0)
