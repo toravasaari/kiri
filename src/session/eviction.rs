@@ -1,0 +1,234 @@
+//! Which decoded pictures the pager lets go of when it holds more than its budget of them, and which it reads again.
+//!
+//! The pictures in view are protected always, even when they alone are over
+//! the budget; then the return screen of the view under the one on top, and
+//! then the top's other pictures, nearest the view first, while their bytes
+//! fit the budget ([`protected`]). A protected picture is never let go of,
+//! and is read again when it was. When the store holds more than the budget,
+//! the others go ([`evictions`]): those of the views that are covered first,
+//! the deepest first, then the top's own, each view's shown longest ago
+//! first, by the rule the terminal's ledger keeps to as well
+//! (`src/base/budget.rs`). The pager asks the loads for what it wants with
+//! the same set ([`wanted`]), so that a picture is not let go of and asked
+//! for again in one round.
+//!
+//! A view's pictures and their order come from the walk of its lines
+//! (`src/typeset/placements.rs`), a part of a reading page giving the
+//! pictures drawn on it. A round starts with no lines, so each view notes
+//! them at the end of every round it is on top ([`Note`]); a covered view's
+//! note is what going back to it shows. "Protected" is this module's word:
+//! the ledger's `Kept` and the loads' `Need::Kept` mean other things.
+
+use std::collections::HashSet;
+use std::ops::Range;
+
+use crate::base::budget::{self, Candidate};
+use crate::session::loading::{self, Need};
+use crate::typeset::images::{ImageKey, Images};
+use crate::typeset::placements::{self, Placed};
+use crate::typeset::style::Line;
+
+/// What a view noted of its pictures at the end of the last round it was
+/// on top.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Note {
+    /// The pictures its lines placed, each once, nearest the view first,
+    /// with whether it was in view.
+    pub placed: Vec<(ImageKey, bool)>,
+    /// The pictures of its documents that may be let go of, in the order of
+    /// the documents: image files decoded, shown nowhere in text.
+    pub may_go: Vec<ImageKey>,
+}
+
+impl Note {
+    /// The note of a view whose round ended with `lines`, of which those of
+    /// `visible` were on the screen, and whose documents let `may_go` go.
+    pub fn of(lines: &[Line], visible: Range<usize>, may_go: Vec<ImageKey>) -> Note {
+        let mut seen = HashSet::new();
+        let mut placed = Vec::new();
+        for found in placements::walk(lines, visible) {
+            for key in pictures(&found) {
+                if seen.insert(key) {
+                    placed.push((key.clone(), found.in_view()));
+                }
+            }
+        }
+        Note { placed, may_go }
+    }
+
+    /// The pictures that were in view: for a covered view, the screen that
+    /// going back to it shows.
+    pub fn in_view(&self) -> impl Iterator<Item = &ImageKey> {
+        (self.placed.iter())
+            .filter(|(_, in_view)| *in_view)
+            .map(|(key, _)| key)
+    }
+
+    /// Whether its lines placed any of `keys`.
+    pub fn places(&self, keys: &HashSet<ImageKey>) -> bool {
+        self.placed.iter().any(|(key, _)| keys.contains(key))
+    }
+
+    /// The pictures that may go, in the order they go when none was shown:
+    /// those its lines did not place, as in a stretch not laid out yet,
+    /// the last in the documents first; then the placed ones, the farthest
+    /// from the view first.
+    fn last_first(&self) -> Vec<&ImageKey> {
+        let placed: HashSet<&ImageKey> = self.placed.iter().map(|(key, _)| key).collect();
+        let may_go: HashSet<&ImageKey> = self.may_go.iter().collect();
+        let unlaid = (self.may_go.iter().rev()).filter(|key| !placed.contains(key));
+        let laid = (self.placed.iter().rev())
+            .map(|(key, _)| key)
+            .filter(|key| may_go.contains(key));
+        unlaid.chain(laid).collect()
+    }
+}
+
+/// The pictures that `placed` shows: its own image, or for a part of a
+/// reading page the pictures drawn on the rows it places.
+fn pictures<'a>(placed: &Placed<'a>) -> Vec<&'a ImageKey> {
+    let key = &placed.placement.key;
+    match placed.row.and_then(|row| row.page.as_deref()) {
+        Some(parts) => (parts.pictures_in(key, 0..placed.placement.size.rows)).collect(),
+        None => vec![key],
+    }
+}
+
+/// The pictures that the lines `visible` of `lines` show, each once: what
+/// a frame of them shows, which the use clock notes
+/// ([`Images::touch`]). Only the lines on the screen are walked; a part of
+/// a page in view gives every picture drawn on it, as a note has them.
+pub fn in_view(lines: &[Line], visible: Range<usize>) -> Vec<&ImageKey> {
+    let end = visible.end.min(lines.len());
+    let shown = lines.get(visible.start.min(end)..end).unwrap_or_default();
+    let mut seen = HashSet::new();
+    (placements::walk(shown, 0..shown.len()).iter())
+        .flat_map(pictures)
+        .filter(|key| seen.insert(*key))
+        .collect()
+}
+
+/// The bytes the picture `key` takes in `images` when it is held: its
+/// pixels, or those it had before they were let go of; none for one that
+/// has not come.
+fn bytes_of(images: &Images, key: &ImageKey) -> u64 {
+    match images.get(key) {
+        Some(Ok(source)) => source.bytes(),
+        _ => images.evicted_bytes(key).unwrap_or(0),
+    }
+}
+
+/// The pictures that are not let go of, and are read again when they were,
+/// with `budget` bytes for the pictures held: those `top`'s note had in
+/// view, always; then `return_screen`, the pictures the view under it
+/// showed, while they fit the budget; then `top`'s other pictures, nearest
+/// first, while they fit. A large picture stops the walk outwards, though a
+/// smaller one farther out would fit: the set is then the pictures nearest
+/// the view, which is simple to say and keeps no gap. Without a note of
+/// the top, as in a view's first round, the return screen alone.
+pub fn protected(
+    images: &Images,
+    budget: u64,
+    top: Option<&Note>,
+    return_screen: &[ImageKey],
+) -> HashSet<ImageKey> {
+    let mut set = HashSet::new();
+    let mut bytes = 0u64;
+    for key in top.into_iter().flat_map(Note::in_view) {
+        if set.insert(key.clone()) {
+            bytes = bytes.saturating_add(bytes_of(images, key));
+        }
+    }
+    let near = top.into_iter().flat_map(|top| &top.placed);
+    let near = near.filter(|(_, in_view)| !in_view).map(|(key, _)| key);
+    for key in return_screen.iter().chain(near) {
+        if set.contains(key) {
+            continue;
+        }
+        let more = bytes.saturating_add(bytes_of(images, key));
+        if more > budget {
+            break;
+        }
+        set.insert(key.clone());
+        bytes = more;
+    }
+    set
+}
+
+/// Whether the pager counts `key` as held, so that it starts no load of
+/// it: when `images` has it, and when its pixels were let go of and it is
+/// not `protected`.
+pub fn held(images: &Images, protected: &HashSet<ImageKey>, key: &ImageKey) -> bool {
+    images.get(key).is_some() || (images.is_evicted(key) && !protected.contains(key))
+}
+
+/// The images of `planned` to load, as [`loading::wanted`] gives them with
+/// the rule of [`held`], `first` first, but without the pictures let go of
+/// that are not protected: a load of one of those that is under way stops,
+/// as the loads stop what they are not told. `protected` makes the set; it
+/// is called only when some picture was let go of, so that otherwise, which
+/// is most of the time, no line is walked.
+pub fn wanted(
+    planned: &[&ImageKey],
+    first: &[ImageKey],
+    images: &Images,
+    protected: impl FnOnce() -> HashSet<ImageKey>,
+) -> Vec<(usize, Need)> {
+    let protected = match images.has_evicted() {
+        true => protected(),
+        false => HashSet::new(),
+    };
+    let held = |key: &ImageKey| held(images, &protected, key);
+    let mut wanted = loading::wanted(planned.iter().copied(), first, held);
+    let gone = |key: &ImageKey| images.is_evicted(key) && !protected.contains(key);
+    wanted.retain(|&(at, _)| !gone(planned[at]));
+    wanted
+}
+
+/// The pictures to let go of, in the order they go, so that `images` holds
+/// no more than `budget` bytes, or as near to it as the protected pictures
+/// let it; nothing when it holds no more. `deck` has the notes of the views
+/// from the bottom up, the one on top last, `None` for a view that has not
+/// had a round on top. What is not [`protected`] goes: the pictures of the
+/// covered views first, the deepest view's first, then the top's own,
+/// unless it has no note yet; each view's shown longest ago first, and among
+/// those never shown, the ones its lines did not place first, the last in
+/// the documents first, then the farthest from the view.
+pub fn evictions(images: &Images, budget: u64, deck: &[Option<&Note>]) -> Vec<ImageKey> {
+    let mut total = images.held_bytes();
+    let Some((top, below)) = deck.split_last() else {
+        return Vec::new();
+    };
+    if total <= budget {
+        return Vec::new();
+    }
+    let under = below.last().copied().flatten();
+    let return_screen: Vec<ImageKey> = under.into_iter().flat_map(Note::in_view).cloned().collect();
+    let protected = protected(images, budget, *top, &return_screen);
+    let mut gone = Vec::new();
+    for note in below.iter().chain([top]).flatten() {
+        if total <= budget {
+            break;
+        }
+        let candidates = (note.last_first().into_iter().enumerate())
+            .filter(|(_, key)| !protected.contains(*key))
+            .filter_map(|(tie, key)| {
+                let bytes = images.get(key)?.as_ref().ok()?.bytes();
+                Some(Candidate {
+                    key,
+                    bytes,
+                    used: images.used(key),
+                    near: false,
+                    tie: u32::try_from(tie).unwrap_or(u32::MAX),
+                })
+            });
+        for key in budget::over(total, budget, candidates.collect()) {
+            total = total.saturating_sub(bytes_of(images, key));
+            gone.push(key.clone());
+        }
+    }
+    gone
+}
+
+#[cfg(test)]
+mod tests;

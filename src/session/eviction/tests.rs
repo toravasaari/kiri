@@ -1,0 +1,260 @@
+use super::*;
+use crate::typeset::caps::Capabilities;
+use crate::typeset::driver;
+use crate::typeset::images::Source;
+use crate::typeset::inputs::Inputs;
+use crate::typeset::parse::parse;
+use crate::typeset::reading::engine::Reading;
+
+fn key(name: &str) -> ImageKey {
+    ImageKey::from(name)
+}
+
+fn keys(names: &[&str]) -> Vec<ImageKey> {
+    names.iter().map(|name| key(name)).collect()
+}
+
+fn raster(width: u32, height: u32) -> Source {
+    Source::Raster(image::RgbaImage::new(width, height))
+}
+
+/// A store that holds each of `held`, a picture of that many pixels, at
+/// four bytes a pixel.
+fn holding(held: &[(&str, u32)]) -> Images {
+    let mut images = Images::new();
+    for &(name, pixels) in held {
+        images.insert(key(name), Ok(raster(pixels, 1)));
+    }
+    images
+}
+
+/// The note of pictures `placed`, those of `in_view` in view, with
+/// `may_go` letting them go.
+fn note(placed: &[&str], in_view: &[&str], may_go: &[&str]) -> Note {
+    Note {
+        placed: (placed.iter())
+            .map(|name| (key(name), in_view.contains(name)))
+            .collect(),
+        may_go: keys(may_go),
+    }
+}
+
+/// Kitty in 80 columns of cells of 10 × 20 pixels, with pictures `names`
+/// held, each 400 × 300 pixels, 15 rows high.
+fn kitty_holding(names: &[&str], reading: bool) -> Inputs {
+    let mut inputs = Inputs::new(Capabilities {
+        cell_pixels: Some((10, 20)),
+        ..Capabilities::kitty(80)
+    });
+    if reading {
+        inputs.reading = Some(Reading::fixture());
+    }
+    for name in names {
+        inputs.images.insert(key(name), Ok(raster(400, 300)));
+    }
+    inputs
+}
+
+/// Pictures `a.png` to `c.png`, with forty lines of text between each two.
+fn three_far_apart() -> String {
+    let text: Vec<String> = (1..=40).map(|n| format!("Line {n}.")).collect();
+    let text = text.join("\n\n");
+    format!("![a](a.png)\n\n{text}\n\n![b](b.png)\n\n{text}\n\n![c](c.png)\n")
+}
+
+/// The first line of `lines` that shows `name`.
+fn line_of(lines: &[Line], name: &str) -> usize {
+    (lines.iter())
+        .position(|line| in_view(std::slice::from_ref(line), 0..1).contains(&&key(name)))
+        .unwrap_or_else(|| panic!("a line shows {name}"))
+}
+
+#[test]
+fn a_note_has_the_pictures_of_the_lines_in_view_first_then_by_distance() {
+    for reading in [false, true] {
+        let inputs = kitty_holding(&["a.png", "b.png", "c.png"], reading);
+        let lines = driver::layout(&parse(&three_far_apart()), &inputs);
+        let at = line_of(&lines, "b.png");
+        let note = Note::of(&lines, at..at + 3, keys(&["b.png"]));
+        assert_eq!(note.placed[0], (key("b.png"), true), "reading: {reading}");
+        assert_eq!(note.in_view().collect::<Vec<_>>(), [&key("b.png")]);
+        let mut rest: Vec<&ImageKey> = note.placed[1..].iter().map(|(key, _)| key).collect();
+        rest.sort_by_key(|key| key.to_string());
+        assert_eq!(rest, [&key("a.png"), &key("c.png")], "reading: {reading}");
+        assert_eq!(note.may_go, keys(&["b.png"]));
+        // What a frame of those lines shows is the same picture.
+        assert_eq!(in_view(&lines, at..at + 3), [&key("b.png")]);
+    }
+}
+
+#[test]
+fn a_page_with_two_pictures_one_in_view_gives_that_one_first() {
+    // Reading mode draws both pictures into the pixels of one page.
+    let inputs = kitty_holding(&["a.png", "b.png"], true);
+    let text: Vec<String> = (1..=40).map(|n| format!("Line {n}.")).collect();
+    let source = format!("![a](a.png)\n\n{}\n\n![b](b.png)\n", text.join("\n\n"));
+    let lines = driver::layout(&parse(&source), &inputs);
+    let last = lines.len();
+    let note = Note::of(&lines, last - 2..last, Vec::new());
+    assert_eq!(
+        note.placed,
+        [(key("b.png"), true), (key("a.png"), false)],
+        "the picture in view first"
+    );
+    let note = Note::of(&lines, 0..2, Vec::new());
+    assert_eq!(note.placed, [(key("a.png"), true), (key("b.png"), false)]);
+}
+
+#[test]
+fn the_pictures_in_view_are_protected_even_when_they_alone_are_over_the_budget() {
+    let images = holding(&[("a", 100), ("b", 100), ("c", 100)]);
+    let top = note(&["a", "b", "c"], &["a", "b"], &["a", "b", "c"]);
+    let protected = protected(&images, 100, Some(&top), &[]);
+    assert_eq!(protected, keys(&["a", "b"]).into_iter().collect());
+}
+
+#[test]
+fn after_the_view_come_the_return_screen_and_then_the_nearest_while_they_fit() {
+    // 400 bytes each; a budget of 1200 bytes holds three.
+    let images = holding(&[("a", 100), ("r", 100), ("n1", 100), ("n2", 100)]);
+    let top = note(&["a", "n1", "n2"], &["a"], &["a", "n1", "n2"]);
+    let protected = protected(&images, 1200, Some(&top), &keys(&["r"]));
+    assert_eq!(protected, keys(&["a", "r", "n1"]).into_iter().collect());
+    // Without a note of the top, as in its first round, the return screen.
+    let protected = super::protected(&images, 1200, None, &keys(&["r"]));
+    assert_eq!(protected, keys(&["r"]).into_iter().collect());
+}
+
+#[test]
+fn a_large_picture_stops_the_walk_outwards() {
+    let images = holding(&[("a", 10), ("large", 1000), ("small", 10)]);
+    let top = note(&["a", "large", "small"], &["a"], &["a", "large", "small"]);
+    let protected = protected(&images, 1000, Some(&top), &[]);
+    assert_eq!(protected, keys(&["a"]).into_iter().collect());
+}
+
+#[test]
+fn a_picture_let_go_of_counts_the_bytes_it_had() {
+    let mut images = holding(&[("a", 100), ("gone", 100), ("n", 100)]);
+    images.evict(&key("gone"));
+    let top = note(&["a", "gone", "n"], &["a"], &["a", "gone", "n"]);
+    let protected = protected(&images, 800, Some(&top), &[]);
+    assert_eq!(protected, keys(&["a", "gone"]).into_iter().collect());
+}
+
+#[test]
+fn nothing_goes_while_the_store_is_within_the_budget() {
+    let images = holding(&[("a", 100), ("b", 100)]);
+    let top = note(&["a", "b"], &["a"], &["a", "b"]);
+    assert!(evictions(&images, 800, &[Some(&top)]).is_empty());
+    assert!(!evictions(&images, 799, &[Some(&top)]).is_empty());
+}
+
+#[test]
+fn the_pictures_shown_longest_ago_go_first() {
+    let images = holding(&[("a", 100), ("b", 100), ("c", 100), ("d", 100)]);
+    images.touch([&key("c")]);
+    images.touch([&key("b")]);
+    images.touch([&key("d")]);
+    images.touch([&key("a")]);
+    // `d` is the nearest and fits the budget with `a`, in view; `b`, last
+    // in the walk, would go first by distance, but it was shown after `c`.
+    let top = note(&["a", "d", "c", "b"], &["a"], &["a", "b", "c", "d"]);
+    // 1600 bytes in all; 800 to fit, so two go: `c` and then `b`.
+    assert_eq!(evictions(&images, 800, &[Some(&top)]), keys(&["c", "b"]));
+}
+
+#[test]
+fn among_pictures_never_shown_those_not_laid_out_go_first_then_the_farthest() {
+    let images = holding(&[
+        ("a", 100),
+        ("near", 100),
+        ("far", 100),
+        ("x", 100),
+        ("y", 100),
+    ]);
+    images.touch([&key("a")]);
+    // `x` and `y` are in a stretch not laid out yet, `y` the last.
+    let top = note(
+        &["a", "near", "far"],
+        &["a"],
+        &["a", "near", "x", "far", "y"],
+    );
+    let gone = evictions(&images, 400, &[Some(&top)]);
+    assert_eq!(gone, keys(&["y", "x", "far", "near"]));
+}
+
+#[test]
+fn the_covered_views_go_first_the_deepest_first_and_the_return_screen_last() {
+    let images = holding(&[
+        ("deep", 100),
+        ("under", 100),
+        ("back", 100),
+        ("top", 100),
+        ("top2", 100),
+    ]);
+    // The covered views' pictures were shown after the top's.
+    images.touch([&key("top2")]);
+    images.touch([&key("top")]);
+    images.touch([&key("deep"), &key("under"), &key("back")]);
+    let deep = note(&["deep"], &["deep"], &["deep"]);
+    let under = note(&["back", "under"], &["back"], &["back", "under"]);
+    let top = note(&["top", "top2"], &["top"], &["top", "top2"]);
+    let deck = [Some(&deep), Some(&under), Some(&top)];
+    // 2000 bytes; a budget of 1200 lets two go.
+    assert_eq!(evictions(&images, 1200, &deck), keys(&["deep", "under"]));
+    // A smaller one lets the top's own go after, but not the return
+    // screen, which fits, nor what is in view.
+    assert_eq!(
+        evictions(&images, 800, &deck),
+        keys(&["deep", "under", "top2"])
+    );
+}
+
+#[test]
+fn a_view_with_no_note_yet_lets_none_of_its_own_go() {
+    let images = holding(&[("base", 100), ("new", 100), ("new2", 100)]);
+    let base = note(&["base"], &["base"], &["base"]);
+    // The base's return screen does not fit a budget of 300 bytes.
+    let gone = evictions(&images, 300, &[Some(&base), None]);
+    assert_eq!(gone, keys(&["base"]));
+}
+
+#[test]
+fn a_picture_let_go_of_is_held_unless_it_is_protected() {
+    let mut images = holding(&[("a", 1), ("gone", 1), ("back", 1)]);
+    images.evict(&key("gone"));
+    images.evict(&key("back"));
+    let protected: HashSet<ImageKey> = keys(&["back"]).into_iter().collect();
+    assert!(held(&images, &protected, &key("a")));
+    assert!(held(&images, &protected, &key("gone")));
+    assert!(!held(&images, &protected, &key("back")));
+    assert!(!held(&images, &protected, &key("never")));
+}
+
+#[test]
+fn a_picture_let_go_of_and_not_protected_is_left_out_of_what_is_wanted() {
+    let mut images = holding(&[("a", 1), ("gone", 1), ("back", 1)]);
+    images.evict(&key("gone"));
+    images.evict(&key("back"));
+    let planned = keys(&["a", "gone", "back", "new"]);
+    let planned: Vec<&ImageKey> = planned.iter().collect();
+    let wanted = wanted(&planned, &keys(&["new"]), &images, || {
+        keys(&["back"]).into_iter().collect()
+    });
+    assert_eq!(
+        wanted,
+        [(3, Need::Missing), (0, Need::Kept), (2, Need::Missing)]
+    );
+}
+
+#[test]
+fn with_nothing_let_go_of_what_is_wanted_walks_no_lines() {
+    let images = holding(&[("a", 1)]);
+    let planned = keys(&["a", "new"]);
+    let planned: Vec<&ImageKey> = planned.iter().collect();
+    let wanted = wanted(&planned, &[], &images, || {
+        panic!("the protected set is made only when a picture was let go of")
+    });
+    assert_eq!(wanted, [(0, Need::Kept), (1, Need::Missing)]);
+}

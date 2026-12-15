@@ -20,6 +20,7 @@ pub(crate) mod contents_bar;
 pub(crate) mod deck;
 pub(crate) mod document;
 pub(crate) mod edition;
+pub mod eviction;
 pub mod fade;
 pub mod files;
 pub(crate) mod follow;
