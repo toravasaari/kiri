@@ -327,3 +327,33 @@ fn a_paragraph_of_twenty_thousand_lines_is_still_laid_out_whole() {
     assert!(laid.is_whole());
     assert_eq!(laid.len(), 19_599);
 }
+
+/// Where two stretches of a code block meet, the page above ends on a whole
+/// row and the one below starts on one, so the first line of the stretch
+/// below is a little further from the last above than a line is from the
+/// line above it. That gap is less than a row, which is what the rows of the
+/// lines show: a line is a row or the same row from the one above, and across
+/// a seam two rows from it.
+#[test]
+fn the_gap_where_two_stretches_of_code_meet_is_less_than_a_row() {
+    let source: String = (0..8_000).map(|n| format!("let v{n} = {n};\n")).collect();
+    let document = parse::code(&source, None);
+    for wide in [Wide::Scroll, Wide::Wrap] {
+        let laid = long_laid(&document, wide);
+        let seams = pages(laid.lines()).len() - 1;
+        assert!(seams >= 2, "{wide:?}: {seams} seams");
+        let rows: Vec<usize> = (0..8_000)
+            .map(|line| row_of_line(&laid, &source, line))
+            .collect();
+        let steps: Vec<usize> = rows.windows(2).map(|pair| pair[1] - pair[0]).collect();
+        assert!(
+            steps.iter().all(|step| *step <= 2),
+            "{wide:?}: a gap of a row or more"
+        );
+        let jumps = steps.iter().filter(|step| **step == 2).count();
+        assert_eq!(
+            jumps, seams,
+            "{wide:?}: a line two rows from the one above only at a seam"
+        );
+    }
+}

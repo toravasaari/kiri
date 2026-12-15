@@ -573,19 +573,21 @@ without shaping them, and one scroll bar, on the last. Other blocks, and a
 code block in a list or a quote, are still laid out whole. The next page
 starts with the margin the last one ended with and the stack adds no blank row
 between them, so the gap is the one inside a page, plus the rounding of the
-page above to whole rows, under a row. `src/typeset/reading/engine.rs` turns
-what the pen holds into a page: its rows are image rows, as a large image's
-are, of parts 30 rows tall that the encoder draws when a line first shows
-them, so the pager draws only the parts in view. A part is only as wide as
-what it draws, plus a font size, so a short paragraph is a few cells wide and
-not the whole page (`page/reach.rs`). The cells right of a narrower part are
-the page's background where the theme
-has one, and the terminal's own where it has none. Under a tint, the gap up
-to the page's edge stays plain and only the margin beyond it is tinted. A
-band keeps the page's width, and so does a part that a table as wide as the
-page reaches. Where the page is drawn opaque, a part narrows only if the
-writer paints the page's colour exactly, or a seam would show. The rows keep
-their blocks, so the pager keeps its place across a resize.
+page above to whole rows, under a row. The same holds where two stretches of a
+long code block meet: the first line of the stretch below is a little further
+from the last line above than one line is from the next, by less than a row.
+`src/typeset/reading/engine.rs` turns what the pen holds into a page: its rows
+are image rows, as a large image's are, of parts 30 rows tall that the encoder
+draws when a line first shows them, so the pager draws only the parts in view.
+A part is only as wide as what it draws, plus a font size, so a short
+paragraph is a few cells wide and not the whole page (`page/reach.rs`). The
+cells right of a narrower part are the page's background where the theme has
+one, and the terminal's own where it has none. Under a tint, the gap up to the
+page's edge stays plain and only the margin beyond it is tinted. A band keeps
+the page's width, and so does a part that a table as wide as the page reaches.
+Where the page is drawn opaque, a part narrows only if the writer paints the
+page's colour exactly, or a seam would show. The rows keep their blocks, so
+the pager keeps its place across a resize.
 In the pager a page far from the view is let go: its rows give way to blank
 lines that stand in their place, as many, and share a record of what they
 showed (`src/typeset/locate/page.rs`), which the map answers from to the row.
