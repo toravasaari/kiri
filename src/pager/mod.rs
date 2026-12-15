@@ -650,13 +650,27 @@ impl Origin<'_, '_> {
     /// not ([`eviction::wanted`]). Called after each layout, at each poll
     /// and when the view moves, with the same rule.
     fn want(&mut self, images: &crate::images::Images, lines: &[Line], visible: Range<usize>) {
+        self.want_with(images, lines, visible, &mut None);
+    }
+
+    /// [`Origin::want`], with the note of the lines in view in `note` when
+    /// it was made, and kept there when it is: the walk of the lines is made
+    /// once for what `moved` does.
+    fn want_with(
+        &mut self,
+        images: &crate::images::Images,
+        lines: &[Line],
+        visible: Range<usize>,
+        note: &mut Option<Note>,
+    ) {
         debug_assert!(self.arrived.is_empty(), "the images that came go in first");
         let keys: Vec<&ImageKey> = self.planned.iter().map(|job| &job.key).collect();
         let first = loading::nearest(lines, visible.clone());
         let (budget, back) = (self.budget, &self.return_screen);
+        let may_go = || self.may_go();
         let protected = || {
-            let note = Note::of(lines, visible.clone(), Vec::new());
-            eviction::protected(images, budget, Some(&note), back)
+            let note = note.get_or_insert_with(|| Note::of(lines, visible.clone(), may_go()));
+            eviction::protected(images, budget, Some(note), back)
         };
         let wanted = eviction::wanted(&keys, &first, images, protected);
         self.loads.want(&self.planned, wanted);
@@ -668,17 +682,22 @@ impl Origin<'_, '_> {
     /// comes near is read again while the round goes on; and has the round
     /// end when the store holds more than the budget and the top has
     /// pictures to let go of ([`eviction::lets_go`]). Otherwise nothing, so
-    /// that a scroll within the budget walks no lines.
+    /// that a scroll within the budget walks no lines. The two share the
+    /// walk of the lines.
     fn moved(&mut self, images: &crate::images::Images, lines: &[Line], visible: Range<usize>) {
+        let mut note = None;
         let told = self.wanted_at.as_ref() == Some(&visible);
         if images.has_evicted() && !told && self.arrived.is_empty() {
-            self.want(images, lines, visible.clone());
+            self.want_with(images, lines, visible.clone(), &mut note);
         }
         if self.weighed_at.as_ref() != Some(&visible) {
             self.weighed_at = Some(visible.clone());
             // The keys are cloned in the closure, which `lets_go` calls only
             // when the store is over the budget.
-            let top = || Note::of(lines, visible, self.may_go());
+            let top = || {
+                let made = || Note::of(lines, visible, self.may_go());
+                note.get_or_insert_with(made).clone()
+            };
             self.lets_go = eviction::lets_go(images, self.budget, top, &self.return_screen);
         }
     }
