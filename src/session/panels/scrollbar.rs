@@ -8,7 +8,9 @@
 //! bar from three rows on), so the thumb has `2 * shown - 2 * inset` half
 //! rows to move in. [`thumb`] says where it is for a top line, [`top_at`] is
 //! the other way round for a drag, [`press`] says what a press on a row of
-//! the bar does, and [`start_of`] puts a held thumb where the pointer is.
+//! the bar does ([`press_at`] counts the row from the bar's first), and
+//! [`start_of`] puts a held thumb where the pointer is ([`dragged_top`] says
+//! the line for it).
 //! [`half`] sorts one half row into track, thumb or outside, which is the
 //! sorting both bars draw from; [`bar_cell`] is the help's plain cell, and
 //! [`style`] the colours of its track and its thumb.
@@ -90,6 +92,29 @@ pub(crate) fn press((start, size): (usize, usize), row: usize) -> Grabbed {
     } else {
         Grabbed::Grip(upper as isize - start as isize)
     }
+}
+
+/// What a press on `row` does when the bar's `shown` rows start at
+/// `first_row` (both counted alike): `None` outside the bar, else as
+/// [`press`].
+pub(crate) fn press_at(
+    thumb: (usize, usize),
+    row: usize,
+    (first_row, shown): (usize, usize),
+) -> Option<Grabbed> {
+    let row = row.checked_sub(first_row).filter(|&row| row < shown)?;
+    Some(press(thumb, row))
+}
+
+/// The line at the top of `shown` lines out of `total` when the thumb,
+/// held `grip` half rows from its top, is dragged to `row` of a bar that
+/// starts at `first_row`.
+pub(crate) fn dragged_top(
+    (total, shown, inset): (usize, usize, usize),
+    (row, first_row): (usize, usize),
+    grip: isize,
+) -> usize {
+    top_at(total, shown, start_of(row, first_row, grip), inset)
 }
 
 /// The thumb's first half row when it is held `grip` half rows from its top

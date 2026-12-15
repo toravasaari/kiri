@@ -9,16 +9,13 @@ use crate::session::panels::scrollbar::Grabbed;
 /// What a press on `row` of the bar, from 1, does, as the contents bar
 /// asks the shared rule.
 fn press_thumb((listed, rows, first): (usize, usize, usize), row: usize) -> Option<Grabbed> {
-    let thumb = thumb(listed, rows, first)?;
-    let row = row.checked_sub(1).filter(|&row| row < rows)?;
-    Some(scrollbar::press(thumb, row))
+    scrollbar::press_at(thumb(listed, rows, first)?, row, (1, rows))
 }
 
 /// The list's first row when the thumb, held `grip` half rows from its top,
 /// is dragged to `row` of the bar, from 1.
 fn dragged_to((listed, rows): (usize, usize), grip: isize, row: usize) -> usize {
-    let start = scrollbar::start_of(row, 1, grip);
-    scrollbar::top_at(listed, rows, start, inset(rows))
+    scrollbar::dragged_top((listed, rows, inset(rows)), (row, 1), grip)
 }
 
 /// Bars of 1 to 40 rows and lists from one row longer than the bar to

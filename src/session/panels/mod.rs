@@ -218,16 +218,17 @@ impl PanelScroll {
         if !shape.contains(column, row) {
             return Pressed::Outside;
         }
-        let first = shape.first_row();
-        let on_track = column == shape.bar_column() && (first..first + shape.shown).contains(&row);
-        let Some(thumb) = shape.thumb(self.top()).filter(|_| on_track) else {
-            return Pressed::Inside;
-        };
+        let on_bar = column == shape.bar_column();
+        let grabbed = shape
+            .thumb(self.top())
+            .filter(|_| on_bar)
+            .and_then(|thumb| scrollbar::press_at(thumb, row, (shape.first_row(), shape.shown)));
         let rows = shape.window.1;
-        match scrollbar::press(thumb, row - first) {
-            Grabbed::Page { down: false } => self.scroll(Motion::PageUp, shape.total, rows),
-            Grabbed::Page { down: true } => self.scroll(Motion::PageDown, shape.total, rows),
-            Grabbed::Grip(grip) => self.grip = Some(grip),
+        match grabbed {
+            Some(Grabbed::Page { down: false }) => self.scroll(Motion::PageUp, shape.total, rows),
+            Some(Grabbed::Page { down: true }) => self.scroll(Motion::PageDown, shape.total, rows),
+            Some(Grabbed::Grip(grip)) => self.grip = Some(grip),
+            None => {}
         }
         Pressed::Inside
     }
