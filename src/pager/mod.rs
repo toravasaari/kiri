@@ -43,7 +43,6 @@
 //! resize, a load or a reload's result asks for, are in
 //! `src/session/step.rs`.
 
-use std::collections::HashSet;
 use std::io::{self, Write};
 use std::ops::Range;
 use std::path::Path;
@@ -671,9 +670,11 @@ impl Origin<'_, '_> {
         let (budget, back) = (self.budget, &self.return_screen);
         // The pictures that may go, made once: as keys for the note, and as
         // a flag for each planned picture for `wanted`.
-        let may_go = self.may_go();
-        let set: HashSet<&ImageKey> = may_go.iter().collect();
-        let goes: Vec<bool> = keys.iter().map(|key| set.contains(key)).collect();
+        let goes: Vec<bool> = self.planned.iter().map(Job::may_go).collect();
+        let may_go: Vec<ImageKey> = (self.planned.iter().zip(&goes))
+            .filter(|(_, go)| **go)
+            .map(|(job, _)| job.key.clone())
+            .collect();
         let protected = || {
             let made = || Note::of(lines, visible.clone(), may_go.clone(), (images, budget));
             let note = note.get_or_insert_with(made);
