@@ -242,6 +242,21 @@ fn a_document_waited_for_and_then_printed_has_its_pictures_decoded() {
 }
 
 #[test]
+fn a_document_printed_after_a_wait_loads_a_picture_in_its_text_only_once() {
+    // As above, with a picture inside a line of text too: it may not go, so
+    // the wait decodes it, and printing afterwards must not load it again.
+    let text = counted(3, "a.png").replace("Line 3", "Line 3 with ![b](b.png)");
+    let sim = on_kitty(12).file("counted.md", &text);
+    let ran = red(red(sim.stderr_terminal(), "a.png", 300), "b.png", 4).kiri(&["counted.md"]);
+    assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
+    assert!(ran.frames().is_empty(), "paged: {:?}", ran.out);
+    let fetched = |name: &str| ran.fetched.iter().filter(|(url, _)| url == name).count();
+    assert_eq!(fetched("b.png"), 1, "{:?}", ran.fetched);
+    // The picture on its own line is measured, and decoded for printing.
+    assert_eq!(fetched("a.png"), 2, "{:?}", ran.fetched);
+}
+
+#[test]
 fn paging_on_auto_loads_in_the_background_what_is_longer_than_the_window_with_three_rows_an_image()
 {
     let background = |sim: Sim| {
