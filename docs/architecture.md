@@ -435,7 +435,10 @@ the store holds more than the budget, the pager lets go of the pixels of
 those the notes do not protect (`src/session/eviction.rs`): the pictures in
 view are always kept, then the screen the view under the top shows when one
 goes back to it, then the nearest while they fit. Those of covered views go
-first, then the top's, each shown longest ago first. A picture let go of
+first, then the top's, each shown longest ago first. When nothing arrives to
+end a round, as when every picture was read before the pager opened, the
+pager ends it once a frame finds the store over the budget with pictures to
+let go of. A picture let go of
 keeps its size, so it is laid out as a box of the same rows, and the
 layouts kept with its pixels are dropped; it is read again when it is
 protected again, also while the view scrolls. Only image files decoded go:

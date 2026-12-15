@@ -258,3 +258,19 @@ fn with_nothing_let_go_of_what_is_wanted_walks_no_lines() {
     });
     assert_eq!(wanted, [(0, Need::Kept), (1, Need::Missing)]);
 }
+
+#[test]
+fn a_round_would_let_go_only_of_the_tops_pictures_past_the_budget() {
+    let images = holding(&[("a", 100), ("near", 100), ("back", 100)]);
+    let top = || note(&["a", "near"], &["a"], &["a", "near"]);
+    // 1200 bytes. Within a budget of 1200 the lines are not looked at.
+    let unwalked = || -> Note { panic!("no note is made within the budget") };
+    assert!(!lets_go(&images, 1200, unwalked, &keys(&["back"])));
+    // With 800, `near` fits beside `a`, unless the return screen is kept
+    // first.
+    assert!(!lets_go(&images, 800, top, &[]));
+    assert!(lets_go(&images, 800, top, &keys(&["back"])));
+    // Only what is in view: nothing would go.
+    let alone = || note(&["a"], &["a"], &["a"]);
+    assert!(!lets_go(&images, 100, alone, &[]));
+}

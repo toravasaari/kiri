@@ -622,6 +622,12 @@ struct Origin<'r, 'l> {
     return_screen: Vec<ImageKey>,
     /// The lines in view when the loads were last told what is wanted.
     wanted_at: Option<Range<usize>>,
+    /// The lines in view when the store was last looked at for pictures
+    /// over the budget.
+    weighed_at: Option<Range<usize>>,
+    /// Whether the round is to end, so that the next one lets go of the
+    /// pictures over the budget, as it would when pictures came.
+    lets_go: bool,
 }
 
 impl Origin<'_, '_> {
@@ -659,12 +665,20 @@ impl Origin<'_, '_> {
 
     /// Tells the loads again what is wanted when the view has moved since
     /// they were last told and some picture was let go of, so that one that
-    /// comes near is read again while the round goes on. Otherwise nothing,
-    /// so that a scroll walks no lines.
+    /// comes near is read again while the round goes on; and has the round
+    /// end when the store holds more than the budget and the top has
+    /// pictures to let go of ([`eviction::lets_go`]). Otherwise nothing, so
+    /// that a scroll within the budget walks no lines.
     fn moved(&mut self, images: &crate::images::Images, lines: &[Line], visible: Range<usize>) {
         let told = self.wanted_at.as_ref() == Some(&visible);
         if images.has_evicted() && !told && self.arrived.is_empty() {
-            self.want(images, lines, visible);
+            self.want(images, lines, visible.clone());
+        }
+        if self.weighed_at.as_ref() != Some(&visible) {
+            self.weighed_at = Some(visible.clone());
+            let may_go = self.may_go();
+            let top = || Note::of(lines, visible, may_go);
+            self.lets_go = eviction::lets_go(images, self.budget, top, &self.return_screen);
         }
     }
 

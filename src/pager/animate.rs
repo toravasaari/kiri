@@ -158,7 +158,8 @@ pub(super) fn stop_below(
 /// of, with whether they could be built.
 pub(super) fn poll(source: &mut super::Origin<'_, '_>, writer: &mut Writer) -> Msg {
     source.arrived.extend(source.loads.poll());
-    let came = !source.arrived.is_empty();
+    // Pictures over the budget end the round as pictures that came do.
+    let came = !source.arrived.is_empty() || std::mem::take(&mut source.lets_go);
     let mut built = Vec::new();
     for finished in source.loads.poll_builds() {
         for (placement, frames) in finished.frames {

@@ -538,6 +538,8 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
                     budget: image_budget as u64,
                     return_screen: Vec::new(),
                     wanted_at: None,
+                    weighed_at: None,
+                    lets_go: false,
                 },
                 // What the terminal holds of the images, kept from one layout
                 // to the next, within the budget.

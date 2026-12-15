@@ -230,5 +230,32 @@ pub fn evictions(images: &Images, budget: u64, deck: &[Option<&Note>]) -> Vec<Im
     gone
 }
 
+/// Whether a round that ends now would let some of the top's pictures go:
+/// when `images` holds more than `budget` bytes and the note `top` makes of
+/// the view on top has pictures that are not [`protected`], with the return
+/// screen `return_screen` kept. As eviction runs when a round starts, a
+/// round in which nothing arrives would hold them all as long as it lasts,
+/// as the first does when every picture was read before the pager opened;
+/// the pager ends such a round. `top` is called only when the store is
+/// over the budget, so that otherwise no line is walked.
+pub fn lets_go(
+    images: &Images,
+    budget: u64,
+    top: impl FnOnce() -> Note,
+    return_screen: &[ImageKey],
+) -> bool {
+    if images.held_bytes() <= budget {
+        return false;
+    }
+    let under = Note {
+        placed: return_screen
+            .iter()
+            .map(|key| (key.clone(), true))
+            .collect(),
+        may_go: Vec::new(),
+    };
+    !evictions(images, budget, &[Some(&under), Some(&top())]).is_empty()
+}
+
 #[cfg(test)]
 mod tests;

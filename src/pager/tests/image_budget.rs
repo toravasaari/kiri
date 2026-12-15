@@ -110,6 +110,9 @@ struct Photos<'a> {
     sixel: bool,
     /// What a link opens.
     opens: Option<Document>,
+    /// Whether every photo was decoded before the pager opened, as kiri's
+    /// wait for a document's images leaves them.
+    held: bool,
 }
 
 impl<'a> Photos<'a> {
@@ -123,6 +126,7 @@ impl<'a> Photos<'a> {
             reading: false,
             sixel: false,
             opens: None,
+            held: false,
         }
     }
 
@@ -154,6 +158,12 @@ impl<'a> Photos<'a> {
         for url in crate::typeset::images::plan::shown_urls(&self.base) {
             let rows = crate::images::Placeholder::Rows(3);
             inputs.images.wait(ImageKey::from(url), rows);
+            if self.held {
+                let (width, height) = self.size;
+                let pixels = image::RgbaImage::from_pixel(width, height, image::Rgba([90; 4]));
+                let source = crate::images::Source::Raster(pixels);
+                inputs.images.insert(ImageKey::from(url), Ok(source));
+            }
         }
         let mut then = opens(self.opens);
         let options = Options {
@@ -340,6 +350,29 @@ fn with_a_small_budget_no_photo_loads_twice_while_the_view_stays_still() {
         "{:?}",
         shown(last)
     );
+}
+
+#[test]
+fn photos_decoded_before_the_pager_opened_are_let_go_of_past_the_budget() {
+    // Nothing arrives to end the first round: the reader only looks, and
+    // then scrolls.
+    let mut keys: Vec<&[u8]> = vec![b""; 4];
+    keys.extend(stepping(b"d", 6));
+    let mut photos = Photos::new(photos(24, None), SMALL, keys);
+    photos.budget = Some(16 * MEGABYTE as u64);
+    photos.held = true;
+    let run = photos.run(always);
+    // The first frame is drawn before a view has a note of its pictures,
+    // so it holds them all; the frames after it keep to the budget.
+    assert_eq!(run.held[0], 24 * bytes_of(SMALL));
+    let after = Run {
+        seen: run.seen[1..].to_vec(),
+        held: run.held[1..].to_vec(),
+        reads: run.reads[1..].to_vec(),
+        starts: run.starts.clone(),
+        stopped: run.stopped.clone(),
+    };
+    within(&after, 16 * MEGABYTE as u64, bytes_of(SMALL));
 }
 
 #[test]
