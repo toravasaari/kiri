@@ -698,7 +698,8 @@ pub(crate) fn file_error(path: &Path, error: &ImageError) -> String {
 
 /// What the image file at `path`, in `format`, read from `reader` up to the
 /// size limit, measures: its natural size, its unit and the bytes it takes
-/// decoded, as `read_image_file` would give them but with no pixel decoded; why it cannot be read otherwise.
+/// decoded, as `read_image_file` would give them but with no pixel decoded;
+/// why it cannot be read otherwise.
 pub(crate) fn measure_image_file(
     context: &Context,
     path: &Path,

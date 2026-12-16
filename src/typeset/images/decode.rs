@@ -261,9 +261,9 @@ pub struct Measured {
 
 /// What [`read_image_as`] reads from the file, with no pixel decoded: the
 /// natural size of the image, as [`Source::size`] gives it, the unit
-/// of that size and the bytes it takes decoded ([`Measured`]). Raster images give it from their headers, turned upright
-/// by their EXIF orientation as decoding does; an SVG is parsed, which is
-/// all it takes to know its size. It fails as `read_image_as` does for a
+/// of that size and the bytes it takes decoded ([`Measured`]). Raster images
+/// give it from their headers, turned upright by their EXIF orientation as
+/// decoding does; an SVG is parsed, which is all it takes to know its size. It fails as `read_image_as` does for a
 /// file that is too large or cannot be read, and for a header that is not
 /// one; a file that has one can still fail to decode.
 pub fn read_size_as(

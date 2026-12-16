@@ -114,6 +114,7 @@ pub(super) fn measured(context: &Context, caps: &Capabilities, mut given: Given)
         format, rest: None, ..
     } = given.shown
         && caps.draws_images()
+        && !needs_its_format(format, &given.path)
         && let Ok(reader) = open_again(context, &given)
         && let Ok(measured) = measure_image_file(context, &given.path, format, reader)
     {
@@ -121,6 +122,14 @@ pub(super) fn measured(context: &Context, caps: &Capabilities, mut given: Given)
         return given;
     }
     read_whole(context, caps, given)
+}
+
+/// Whether an image file at `path` read as `format` can be decoded only
+/// with that format: a TGA has no signature, so the loads, which tell the
+/// format by the bytes and the name, cannot read one a name does not say.
+fn needs_its_format(format: Format, path: &std::path::Path) -> bool {
+    use image::ImageFormat::Tga;
+    format == Format::Raster(Tga) && image::ImageFormat::from_path(path).ok() != Some(Tga)
 }
 
 /// The image file `given` is, opened again from its start.

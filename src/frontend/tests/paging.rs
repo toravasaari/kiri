@@ -394,7 +394,7 @@ fn image_files_are_read_one_at_a_time_when_they_are_printed() {
 }
 
 #[test]
-fn the_pager_reads_the_image_files_when_it_opens() {
+fn the_pager_shows_the_image_files_once_the_loads_have_read_them() {
     let ran = images(12, 64)
         .keys(10, "q")
         .kiri(&["a.svg", "b.svg", "c.svg"])
@@ -835,4 +835,52 @@ fn many_image_files_are_read_near_the_view_and_within_the_budget() {
         ran.texts().len()
     );
     assert!(ran.out.contains("\x1b_Ga=t,"), "the first file is shown");
+}
+
+#[cfg(feature = "full")]
+#[test]
+fn image_files_of_a_format_forced_without_a_signature_are_shown_as_that_format() {
+    // A TGA has no signature, so a job that decodes by the bytes cannot tell
+    // it, and a name that does not say it does not either: such files are
+    // read with the forced format, as `--format tga` says.
+    let tga = {
+        let image = image::RgbaImage::new(64, 64);
+        let mut bytes = std::io::Cursor::new(Vec::new());
+        (image.write_to(&mut bytes, image::ImageFormat::Tga)).expect("a TGA encodes");
+        bytes.into_inner()
+    };
+    let ran = super::on_kitty(12)
+        .format(Input::Image(crate::typeset::images::Format::Raster(
+            image::ImageFormat::Tga,
+        )))
+        .keys(300, "q")
+        .file_of("a.img", &tga)
+        .file_of("b.img", &tga)
+        .kiri(&["a.img", "b.img"])
+        .quiet();
+    assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
+}
+
+#[test]
+fn what_is_told_of_documents_and_image_files_comes_in_the_order_of_the_files() {
+    // An image file with a cut-short body first, then a document whose
+    // picture is missing: both are found after the pager has opened, and
+    // told once it has quit, the file's reason first.
+    let ran = super::on_kitty(12)
+        .settings(|settings| {
+            settings.initial_load = crate::session::settings::InitialLoad::Background
+        })
+        .keys(300, "q")
+        .file_of("a.png", &broken(640, 640))
+        .file("notes.md", "![gone](gone.png)\n")
+        .loads(
+            "gone.png",
+            std::time::Duration::ZERO,
+            Err(crate::images::ImageError::Remote),
+        )
+        .kiri(&["a.png", "notes.md"]);
+    let err = ran.err;
+    let (file, document) = (err.find("a.png"), err.find("notes.md"));
+    assert!(file.is_some() && document.is_some(), "{err:?}");
+    assert!(file < document, "{err:?}");
 }

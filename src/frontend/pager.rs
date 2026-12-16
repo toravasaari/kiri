@@ -108,6 +108,22 @@ pub(super) struct Opening<'a> {
     pub(super) resolver: Option<Resolver<'a>>,
 }
 
+/// The image file `number` among `files` as a part: its base is the path it
+/// is read from.
+fn image_part<'a>(
+    files: &'a [crate::typeset::model::File],
+    number: usize,
+    path: &'a std::path::Path,
+) -> Part<'a> {
+    Part {
+        document: &files[number].document,
+        number,
+        base: path,
+        by_line: false,
+        inline_images: false,
+    }
+}
+
 /// Whether `document` is an image file named on the command line.
 fn is_image_file(document: &Document) -> bool {
     matches!(document.blocks.as_slice(), [Block::ImageFile(_)])
@@ -180,7 +196,7 @@ pub(super) fn page_files(
     let mut documents = Vec::new();
     // The numbers of the image files among several, whose jobs the pager's
     // loads run, as for a document's pictures.
-    let mut image_files = Vec::new();
+    let mut image_files: Vec<(usize, std::path::PathBuf)> = Vec::new();
     // The key of the image file that is shown on its own, if it is.
     let mut alone = None;
     // The path each file was read from, which a link between them follows.
@@ -219,7 +235,8 @@ pub(super) fn page_files(
             Shown::Sized { measured } => {
                 let key = ImageKey::from(name.as_str()).in_document(number);
                 inputs.images.sized(key, measured);
-                image_files.push(number);
+                let path = (given.file.clone()).unwrap_or_else(|| given.path.clone());
+                image_files.push((number, path));
                 image_file(name.clone()).document
             }
             Shown::Document { document, .. } => {
@@ -280,15 +297,11 @@ pub(super) fn page_files(
             .map(|(number, file)| part(&files[*number].document, file.as_deref(), *number))
             .collect()
     };
-    // An image file as a part: its name is the path it is read from.
-    let image_part = |number: usize| Part {
-        document: &files[number].document,
-        number,
-        base: std::path::Path::new(""),
-        by_line: false,
-        inline_images: false,
+    let image_parts = || -> Vec<Part> {
+        (image_files.iter())
+            .map(|(number, path)| image_part(&files, *number, path))
+            .collect()
     };
-    let image_parts = || -> Vec<Part> { image_files.iter().map(|&at| image_part(at)).collect() };
     let mut parts = parts_of();
     // With paging on auto, the images load first unless the files are
     // longer than the window without them.
@@ -417,16 +430,6 @@ pub(super) fn page_files(
     if let Some(result) = page(show, content, session, inputs, options, opening) {
         // What the pager would have hidden.
         (drawn.iter().flatten()).for_each(|drawn| tell_drawn(platform, drawn, failed));
-        // The image files that failed to load once the pager had opened, as
-        // the files it showed: the pager drew each as an error, and its
-        // reason is told here, once, in the order of the files.
-        for &number in &image_files {
-            let key = ImageKey::from(files[number].name.as_str()).in_document(number);
-            if let Some(Err(error)) = inputs.images.get(&key) {
-                let path = std::path::Path::new(&files[number].name);
-                told(platform, failed, file_error(path, error));
-            }
-        }
         return shown(result);
     }
     // Printed after all, so the images load first, and what they tell is
@@ -495,9 +498,9 @@ pub(super) fn page_files(
         // no more than one is held: the pager did not open, so the files
         // were only measured.
         let key = ImageKey::from(file.name.as_str()).in_document(number);
-        let is_image_file = image_files.contains(&number);
-        if is_image_file {
-            let part = image_part(number);
+        let image_file = image_files.iter().find(|(at, _)| *at == number);
+        if let Some((_, path)) = image_file {
+            let part = image_part(&files, number, path);
             let choices = (settings, adjusted, &inputs.caps);
             let read = decode_noted(context, &[part], choices, &mut guard, &inputs.images)?;
             inputs.images.extend(read);
@@ -530,7 +533,7 @@ pub(super) fn page_files(
             )
             .and_then(|sent| held.check(sent, &inputs.images, &inputs.caps, &mut out)),
         };
-        if is_image_file {
+        if image_file.is_some() {
             inputs.images.remove(&key);
         }
         shown(printed)?;
@@ -647,23 +650,41 @@ fn page(
     )
     .map(drop);
     close(platform, screen, &mut loads);
-    // What the pager showed failed, as told before it opens when the
-    // images load first: under each file's name among several.
     let stderr = inputs.render_errors.stderr();
-    // An image file that failed is told by the caller, as a file that
-    // failed, and ends kiri with a failure: not as a warning here.
+    // What the pager showed failed, told in the order of the files: an image
+    // file that failed to load is told as a file that failed, which ends kiri
+    // with a failure, and a document's picture as a warning.
+    let mut told_late: Vec<(usize, Result<Diagnostic, String>)> = Vec::new();
     if let Content::Files(files) = content {
+        // Its failure is told here, not as a warning of the images.
         let named = |key: &ImageKey| {
             (files.get(key.document())).is_some_and(|file| is_image_file(&file.document))
         };
         inputs.images.shown.retain(|key| !named(key));
+        for (number, file) in files.iter().enumerate() {
+            let key = ImageKey::from(file.name.as_str()).in_document(number);
+            if is_image_file(&file.document)
+                && let Some(Err(error)) = inputs.images.get(&key)
+            {
+                let path = std::path::Path::new(&file.name);
+                told_late.push((number, Err(file_error(path, error))));
+            }
+        }
     }
     for (number, warning) in inputs.images.late_warnings(stderr) {
         let warning = match content {
             Content::Files(files) => warning.in_file(&files[number].name).of_file(number),
             Content::Document(_) => warning,
         };
-        tell(platform, warning);
+        told_late.push((number, Ok(warning)));
+    }
+    // The failures come first within a file, as they are what the file shows.
+    told_late.sort_by_key(|(number, told)| (*number, told.is_ok()));
+    for (_, told_late) in told_late {
+        match told_late {
+            Ok(warning) => tell(platform, warning),
+            Err(error) => told(platform, show.failed, error),
+        }
     }
     Some(result)
 }

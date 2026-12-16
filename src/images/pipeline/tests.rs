@@ -1401,3 +1401,27 @@ fn an_image_file_is_a_job_that_reads_its_path_and_may_be_let_go_of() {
     assert!(job.may_go());
     assert!(job.measuring().is_some());
 }
+
+#[test]
+fn an_image_file_is_read_from_the_path_its_part_gives_when_it_has_one() {
+    // The name shown for a file is lossy for a path that is not UTF-8, so the
+    // part carries the path the file was opened by.
+    let settings = settings(&["/bin/false"]);
+    let env = Environment::default();
+    let loading = plain_loading(&env, &settings);
+    let document =
+        crate::typeset::model::Document::new(vec![crate::typeset::model::Block::ImageFile(
+            "shown-name.jpg".to_owned(),
+        )]);
+    let part = Part {
+        base: Path::new("dir/real-path.jpg"),
+        ..alone(&document, Path::new(""))[0]
+    };
+    let jobs = jobs(&[part], &loading);
+    assert!(
+        matches!(&jobs[0].fetch, Some(Fetch::Path { path }) if path == Path::new("dir/real-path.jpg")),
+        "{:?}",
+        jobs[0].fetch
+    );
+    assert_eq!(jobs[0].key, ImageKey::from("shown-name.jpg").in_document(0));
+}

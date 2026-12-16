@@ -274,9 +274,14 @@ fn job(
             (Some(fetch), What::Decode)
         }
         Wanted::File(name) => {
-            let fetch = Fetch::Path {
-                path: PathBuf::from(name),
+            // The part's base is the path the file was opened by, when it
+            // has one: its name is that path as it is shown, which a path
+            // that is not UTF-8 does not survive.
+            let path = match part.base.as_os_str().is_empty() {
+                true => PathBuf::from(name),
+                false => part.base.to_path_buf(),
             };
+            let fetch = Fetch::Path { path };
             (Some(fetch), What::Decode)
         }
         Wanted::Diagram {
