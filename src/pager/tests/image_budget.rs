@@ -675,8 +675,9 @@ fn in_reading_mode_the_photos_on_the_parts_in_view_are_held_past_a_small_budget(
     // protected (the ledger `protected-set-coarse`). With these photos four
     // fit on the parts in view, two more than the budget of 16 MB holds, and
     // no more than that are held after any frame, besides the copies a
-    // layout holds, which the budget counts and cannot let go of; and the
-    // budget is kept to whenever fewer are on them.
+    // layout holds, which the budget counts and cannot let go of, and the two
+    // spare copies a scroll leaves; and the budget is kept to whenever fewer
+    // are on them.
     let budget = 16 * MEGABYTE as u64;
     let mut photos = Photos::new(photos(24, None), SMALL, stepping(b"d", 60));
     photos.budget = Some(budget);
@@ -685,8 +686,21 @@ fn in_reading_mode_the_photos_on_the_parts_in_view_are_held_past_a_small_budget(
     let most = 4 * bytes_of(SMALL);
     assert_eq!(run.held.len(), run.copies.len(), "a reading a frame");
     for (held, copies) in run.held.iter().zip(&run.copies) {
-        let copied: u64 = copies.weights.iter().map(|copy| copy.bytes).sum();
-        assert!(*held - copied <= most, "{:?}", run.held);
+        // What no layout holds besides the decoded pictures: the two spare
+        // copies a scroll leaves, at most.
+        let in_use = copies.weights.iter().filter(|copy| copy.in_use);
+        let held_by_layouts: u64 = in_use.map(|copy| copy.bytes).sum();
+        let largest = copies
+            .weights
+            .iter()
+            .map(|copy| copy.bytes)
+            .max()
+            .unwrap_or(0);
+        assert!(
+            *held - held_by_layouts <= most + 2 * largest,
+            "{:?}",
+            run.held
+        );
     }
     assert!(run.held.iter().any(|held| *held > budget), "{:?}", run.held);
     // The pictures come again and go again: the store is not simply full.
@@ -695,11 +709,19 @@ fn in_reading_mode_the_photos_on_the_parts_in_view_are_held_past_a_small_budget(
         "{:?}",
         run.held
     );
-    // The copies are weighed too: those no layout holds are let go of as the
-    // decoded pictures are, so a scroll leaves at most the two it has just
-    // passed, not the 24 it went by.
+    // The copies are weighed too. The document is laid out whole, so its
+    // layout keeps a copy of every photo it has shown: the copies in use grow
+    // to the 24 photos. Those no layout holds are let go of as the decoded
+    // pictures are, so no more than two are ever spare.
     let spare = |copies: &Copies| copies.weights.iter().filter(|copy| !copy.in_use).count();
-    assert!(run.copies.iter().any(|copies| spare(copies) > 0));
+    let in_use = |copies: &Copies| copies.weights.iter().filter(|copy| copy.in_use).count();
+    let grows = (run.copies.windows(2)).all(|pair| in_use(&pair[0]) <= in_use(&pair[1]));
+    assert!(
+        grows,
+        "{:?}",
+        run.copies.iter().map(in_use).collect::<Vec<_>>()
+    );
+    assert_eq!(run.copies.last().map(in_use), Some(24));
     assert!(run.copies.iter().all(|copies| spare(copies) <= 2));
     measured_once_and_all_decoded(&run, 24);
 }
