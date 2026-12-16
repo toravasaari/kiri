@@ -32,7 +32,7 @@ use crate::present::encoder::{Command, Encoder};
 use crate::present::presenter::Presenter;
 use crate::session::commands::Topic;
 use crate::session::deck::Sheet;
-use crate::session::eviction::{self, Note};
+use crate::session::eviction::{self, Gone, Note};
 use crate::session::follow::Turn;
 use crate::session::panels::{self, Panel, help};
 use crate::session::sources::{Session, Source, SourceFile, ViewId};
@@ -600,10 +600,17 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
         if gone.is_empty() {
             return;
         }
-        for key in &gone {
-            images.evict(key);
+        let mut pixels = HashSet::new();
+        for key in gone {
+            match key {
+                Gone::Pixels(key) => {
+                    images.evict(&key);
+                    pixels.insert(key);
+                }
+                Gone::Copy(key) => self.tools.source.let_go(&key),
+            }
         }
-        let gone: HashSet<_> = gone.into_iter().collect();
+        let gone = pixels;
         for (sheet, note) in &self.views.notes {
             if note.places(&gone) {
                 self.layouts.drop_layout(*sheet);

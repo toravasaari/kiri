@@ -11,6 +11,7 @@ use super::*;
 use crate::images::Job;
 use crate::load::testing::{Arrival, Expecting};
 use crate::present::ledger::MEGABYTE;
+use crate::session::eviction::Copies;
 
 /// A photo of a phone's camera: 57.8 MB decoded, so that 24 of them take
 /// about 1.39 GB.
@@ -263,6 +264,7 @@ struct Run {
     /// How many reads there had been before each frame.
     reads: Vec<usize>,
     /// The decodes started.
+            copies: terminal.copied.clone(),
     starts: Vec<(usize, ImageKey)>,
     /// The measures started.
     measures: Vec<(usize, ImageKey)>,
@@ -290,6 +292,8 @@ fn measured_once_and_all_decoded(run: &Run, count: usize) {
     assert_eq!(
         (run.measures.len(), measured.len()),
         (count, count),
+    /// Reading mode's copies after each frame.
+    copies: Vec<Copies>,
         "{:?}",
         run.measures
     );
@@ -480,6 +484,7 @@ fn the_loads_of_what_is_wanted_carry_on_until_they_come_and_stop_when_not_wanted
     assert_eq!(stopped, wanted);
 }
 
+        copies: Vec::new(),
 /// A run that opens a second document of photos over the first from its
 /// fourth photo, pages down in it, and goes back, on kitty or `sixel`:
 /// with `resize`, the window is narrower from the second page down on.
@@ -621,15 +626,20 @@ fn in_reading_mode_the_photos_on_the_parts_in_view_are_held_past_a_small_budget(
     // A part of a page is 30 rows, and every picture on a part in view is
     // protected (the ledger `protected-set-coarse`). With these photos four
     // fit on the parts in view, two more than the budget of 16 MB holds, and
-    // no more than that are held after any frame; and the budget is kept to
-    // whenever fewer are on them.
+    // no more than that are held after any frame, besides the copies a
+    // layout holds, which the budget counts and cannot let go of; and the
+    // budget is kept to whenever fewer are on them.
     let budget = 16 * MEGABYTE as u64;
     let mut photos = Photos::new(photos(24, None), SMALL, stepping(b"d", 60));
     photos.budget = Some(budget);
     photos.reading = true;
     let run = photos.run(always);
     let most = 4 * bytes_of(SMALL);
-    assert!(run.held.iter().all(|held| *held <= most), "{:?}", run.held);
+    assert_eq!(run.held.len(), run.copies.len(), "a reading a frame");
+    for (held, copies) in run.held.iter().zip(&run.copies) {
+        let copied: u64 = copies.weights.iter().map(|copy| copy.bytes).sum();
+        assert!(*held - copied <= most, "{:?}", run.held);
+    }
     assert!(run.held.iter().any(|held| *held > budget), "{:?}", run.held);
     // The pictures come again and go again: the store is not simply full.
     assert!(
@@ -677,9 +687,65 @@ fn an_animation_let_go_of_is_read_again_and_plays_when_started() {
         frames(&started),
         frames(&still)
     );
+    // The copies are weighed too: those no layout holds are let go of as the
+    // decoded pictures are, so a scroll leaves at most the two it has just
+    // passed, not the 24 it went by.
+    let spare = |copies: &Copies| copies.weights.iter().filter(|copy| !copy.in_use).count();
+    assert!(run.copies.iter().any(|copies| spare(copies) > 0));
+    assert!(run.copies.iter().all(|copies| spare(copies) <= 2));
 }
 
 #[test]
+#[test]
+fn reading_mode_off_and_back_within_the_budget_finds_the_copies_the_budget_kept() {
+    // Turned off, no layout holds a copy, so all are spare; the budget has
+    // room for them, and turned on again the layouts find them.
+    let keys: Vec<&[u8]> = vec![b"", b"", b"d", b"", b"d", b"", b"M", b"", b"M", b"", b"q"];
+    let mut photos = Photos::new(photos(24, None), SMALL, keys);
+    photos.reading = true;
+    let run = photos.run(always);
+    let off = (run.copies.iter().position(|copies| !copies.drawn)).expect("a frame without it");
+    let key_set = |copies: &Copies| -> Vec<String> {
+        let mut keys: Vec<_> = copies
+            .weights
+            .iter()
+            .map(|copy| format!("{:?}", copy.key))
+            .collect();
+        keys.sort();
+        keys
+    };
+    let before = &run.copies[off - 1];
+    assert!(
+        before.weights.iter().any(|copy| copy.in_use),
+        "copies were held"
+    );
+    let kept = &run.copies[off];
+    assert!(kept.weights.iter().all(|copy| !copy.in_use), "{kept:?}");
+    assert_eq!(key_set(kept), key_set(before), "the budget kept them");
+    let back = run.copies.last().expect("a frame");
+    assert!(back.drawn);
+    assert_eq!(key_set(back), key_set(before), "found again, none made");
+    assert!(back.weights.iter().any(|copy| copy.in_use));
+}
+
+#[test]
+fn with_reading_mode_off_the_copies_go_before_the_decoded_pictures_over_a_small_budget() {
+    // In cells mode nothing draws a copy: over the budget they go first, and
+    // the pictures decoded stay.
+    let keys: Vec<&[u8]> = vec![
+        b"", b"", b"d", b"", b"d", b"", b"M", b"", b"d", b"", b"d", b"", b"q",
+    ];
+    let mut photos = Photos::new(photos(24, None), SMALL, keys);
+    photos.budget = Some(20 * MEGABYTE as u64);
+    photos.reading = true;
+    let run = photos.run(always);
+    let last = run.copies.last().expect("a frame");
+    assert!(!last.drawn);
+    assert!(last.weights.is_empty(), "the copies went: {last:?}");
+    // The three photos held when it was turned off are held still.
+    assert_eq!(*run.held.last().unwrap(), 3 * bytes_of(SMALL));
+}
+
 fn the_status_line_counts_the_photos_rendering_and_not_the_measures() {
     // The measures come at the second read; the decodes after them never.
     let keys: Vec<&[u8]> = vec![b"", b"", b"", b"q"];

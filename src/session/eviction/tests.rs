@@ -10,6 +10,10 @@ fn key(name: &str) -> ImageKey {
     ImageKey::from(name)
 }
 
+fn pixels(names: &[&str]) -> Vec<Gone> {
+    names.iter().map(|name| Gone::Pixels(key(name))).collect()
+}
+
 fn keys(names: &[&str]) -> Vec<ImageKey> {
     names.iter().map(|name| key(name)).collect()
 }
@@ -196,7 +200,7 @@ fn the_pictures_shown_longest_ago_go_first() {
     // 1600 bytes in all; 800 to fit, so two go: `c` and then `b`.
     assert_eq!(
         evictions(&images, &Copies::default(), 800, &[Some(&top)]),
-        keys(&["c", "b"])
+        pixels(&["c", "b"])
     );
 }
 
@@ -217,7 +221,7 @@ fn among_pictures_never_shown_those_not_laid_out_go_first_then_the_farthest() {
         &["a", "near", "x", "far", "y"],
     );
     let gone = evictions(&images, &Copies::default(), 400, &[Some(&top)]);
-    assert_eq!(gone, keys(&["y", "x", "far", "near"]));
+    assert_eq!(gone, pixels(&["y", "x", "far", "near"]));
 }
 
 #[test]
@@ -240,13 +244,13 @@ fn the_covered_views_go_first_the_deepest_first_and_the_return_screen_last() {
     // 2000 bytes; a budget of 1200 lets two go.
     assert_eq!(
         evictions(&images, &Copies::default(), 1200, &deck),
-        keys(&["deep", "under"])
+        pixels(&["deep", "under"])
     );
     // A smaller one lets the top's own go after, but not the return
     // screen, which fits, nor what is in view.
     assert_eq!(
         evictions(&images, &Copies::default(), 800, &deck),
-        keys(&["deep", "under", "top2"])
+        pixels(&["deep", "under", "top2"])
     );
 }
 
@@ -256,7 +260,7 @@ fn a_view_with_no_note_yet_lets_none_of_its_own_go() {
     let base = note(&["base"], &["base"], &["base"]);
     // The base's return screen does not fit a budget of 300 bytes.
     let gone = evictions(&images, &Copies::default(), 300, &[Some(&base), None]);
-    assert_eq!(gone, keys(&["base"]));
+    assert_eq!(gone, pixels(&["base"]));
 }
 
 #[test]
@@ -478,8 +482,98 @@ fn the_copies_count_toward_the_budget() {
     // 800 bytes of pictures fit the budget; with 300 of copies they do not.
     let held = copies(vec![copy("a", 300, true)]);
     assert!(evictions(&images, &Copies::default(), 800, &[Some(&top)]).is_empty());
-    assert_eq!(evictions(&images, &held, 800, &[Some(&top)]), keys(&["x"]));
+    assert_eq!(
+        evictions(&images, &held, 800, &[Some(&top)]),
+        pixels(&["x"])
+    );
     let walked = || note(&["a"], &["a"], &["a", "x"]);
     assert!(!lets_go((&images, &Copies::default()), 800, walked, &[]));
     assert!(lets_go((&images, &held), 800, walked, &[]));
+}
+
+/// The copies of `gone`, in the order they go.
+fn copies_of(gone: &[Gone]) -> Vec<(String, u64)> {
+    (gone.iter())
+        .filter_map(|gone| match gone {
+            Gone::Copy((key, _, (bytes, _))) => Some((key.to_string(), u64::from(*bytes))),
+            Gone::Pixels(_) => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_pictures_decoded_pixels_go_before_its_copy_in_one_list_oldest_first() {
+    let images = holding(&[("a", 100), ("b", 100)]);
+    images.touch([&key("a")]);
+    images.touch([&key("b")]);
+    let top = note(&["a", "b"], &[], &["a", "b"]);
+    let held = copies(vec![copy("b", 100, false), copy("a", 200, false)]);
+    let gone = evictions(&images, &held, 0, &[Some(&top)]);
+    let own = |name: &str, bytes| Gone::Copy((key(name), 1, (bytes, 1)));
+    let expected = vec![
+        Gone::Pixels(key("a")),
+        own("a", 200),
+        Gone::Pixels(key("b")),
+        own("b", 100),
+    ];
+    assert_eq!(gone, expected);
+}
+
+#[test]
+fn spares_of_the_scale_before_and_in_no_note_go_before_the_decoded_pictures() {
+    let images = holding(&[("a", 100)]);
+    images.touch([&key("a")]);
+    let top = note(&["a"], &["a"], &["a"]);
+    let older = Weight {
+        earlier: true,
+        ..copy("a", 50, false)
+    };
+    let unnoted = copy("z", 70, false);
+    let now = copy("a", 60, false);
+    let held = copies(vec![now, older, unnoted]);
+    // 400 + 180 bytes: the two go, and the copy of the same scale stays.
+    let gone = evictions(&images, &held, 400 + 60, &[Some(&top)]);
+    assert_eq!(
+        copies_of(&gone),
+        [("z".to_owned(), 70), ("a".to_owned(), 50)]
+    );
+    assert_eq!(gone.len(), 2);
+}
+
+#[test]
+fn a_copy_a_layout_holds_is_counted_and_never_goes() {
+    let images = holding(&[("a", 100)]);
+    let top = note(&[], &[], &["a"]);
+    let held = copies(vec![copy("a", 300, true), copy("z", 70, true)]);
+    let gone = evictions(&images, &held, 0, &[Some(&top)]);
+    assert_eq!(gone, pixels(&["a"]));
+}
+
+#[test]
+fn with_reading_mode_off_the_copies_go_before_the_decoded_pictures() {
+    let images = holding(&[("a", 100)]);
+    let top = note(&[], &[], &["a"]);
+    let weights = vec![copy("a", 200, false)];
+    // 400 + 200 bytes against 400: reading mode's own order lets the pixels
+    // of the picture go first, the cells layout the copy.
+    let on = copies(weights.clone());
+    let off = Copies {
+        drawn: false,
+        weights,
+    };
+    assert_eq!(evictions(&images, &on, 400, &[Some(&top)]), pixels(&["a"]));
+    let gone = evictions(&images, &off, 400, &[Some(&top)]);
+    assert_eq!(copies_of(&gone), [("a".to_owned(), 200)]);
+    assert_eq!(gone.len(), 1);
+}
+
+#[test]
+fn the_copies_that_are_left_go_last_whatever_their_picture_is() {
+    // A picture in view is protected, yet its spare copy goes when nothing
+    // else does.
+    let images = holding(&[("a", 100)]);
+    let top = note(&["a"], &["a"], &["a"]);
+    let held = copies(vec![copy("a", 300, false)]);
+    let gone = evictions(&images, &held, 400, &[Some(&top)]);
+    assert_eq!(copies_of(&gone), [("a".to_owned(), 300)]);
 }

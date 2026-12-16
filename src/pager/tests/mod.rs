@@ -160,6 +160,8 @@ struct Fake {
     /// The bytes of decoded pictures the store held after each frame, with
     /// how many reads there had been.
     held: Vec<(usize, u64)>,
+    /// What reading mode's copies were after each frame.
+    copied: Vec<Copies>,
     /// The reads, counting from 0, after which tmux's hook signals; each is
     /// told once by [`Terminal::moved`].
     moves: VecDeque<usize>,
@@ -182,6 +184,7 @@ impl Fake {
             flushed: None,
             seen: Vec::new(),
             held: Vec::new(),
+            copied: Vec::new(),
             moves: VecDeque::new(),
             signalled: Default::default(),
         }
@@ -360,8 +363,10 @@ impl Terminal for Fake {
     }
 
     fn holds(&mut self, images: &Images, copies: &dyn Fn() -> Copies) {
-        let held = crate::session::eviction::total(images, &copies());
+        let copied = copies();
+        let held = crate::session::eviction::total(images, &copied);
         self.held.push((self.waits.len(), held));
+        self.copied.push(copied);
     }
 }
 

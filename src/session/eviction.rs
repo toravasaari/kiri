@@ -29,7 +29,7 @@ use crate::base::budget::{self, Candidate};
 use crate::session::loading::{self, Need};
 use crate::typeset::images::{ImageKey, Images, PlacedKey};
 use crate::typeset::placements::{self, Placed};
-use crate::typeset::reading::engine::Weight;
+use crate::typeset::reading::engine::{PictureKey, Weight};
 use crate::typeset::style::Line;
 
 /// The scaled copies of reading mode's pictures as the budget weighs them:
@@ -263,21 +263,35 @@ pub fn wanted(
     wanted
 }
 
-/// The pictures to let go of, in the order they go, so that `images` holds
-/// no more than `budget` bytes, or as near to it as the protected pictures
-/// let it; nothing when it holds no more. `deck` has the notes of the views
-/// from the bottom up, the one on top last, `None` for a view that has not
-/// had a round on top. What is not [`protected`] goes: the pictures of the
-/// covered views first, the deepest view's first, then the top's own,
-/// unless it has no note yet; each view's shown longest ago first, and among
-/// those never shown, the ones its lines did not place first, the last in
-/// the documents first, then the farthest from the view.
+/// What the budget lets go of: the decoded pixels of a picture, or one of
+/// its scaled copies.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum Gone {
+    Pixels(ImageKey),
+    Copy(PictureKey),
+}
+
+/// What goes so that `images` and the copies hold no more than `budget`
+/// bytes together ([`total`]), or as near to it as the protected pictures
+/// and the copies a layout holds let it; nothing when they hold no more.
+/// `deck` has the notes of the views from the bottom up, the one on top
+/// last, `None` for a view that has not had a round on top. The copies that
+/// go first are the spare ones of the scale before, those of no view's note
+/// and, when reading mode is off, all of them: nothing draws them. Then
+/// what is not [`protected`] goes, one list for the decoded pictures and
+/// their spare copies: the pictures of the covered views first, the deepest
+/// view's first, then the top's own, unless it has no note yet; each view's
+/// shown longest ago first, and among those never shown, the ones its lines
+/// did not place first, the last in the documents first, then the farthest
+/// from the view. A picture's decoded pixels go before its copies. The spare
+/// copies that are left go last. A copy a layout holds is counted and never
+/// goes.
 pub fn evictions(
     images: &Images,
     copies: &Copies,
     budget: u64,
     deck: &[Option<&Note>],
-) -> Vec<ImageKey> {
+) -> Vec<Gone> {
     let mut total = total(images, copies);
     let Some((top, below)) = deck.split_last() else {
         return Vec::new();
@@ -288,30 +302,136 @@ pub fn evictions(
     let under = below.last().copied().flatten();
     let return_screen: Vec<ImageKey> = under.into_iter().flat_map(Note::in_view).cloned().collect();
     let protected = protected(images, budget, *top, &return_screen);
-    let mut gone = Vec::new();
+    let spares = Spares::of(images, copies, deck);
+    let mut order = Order {
+        total: &mut total,
+        budget,
+        taken: HashSet::new(),
+        gone: Vec::new(),
+    };
+    let noted = spares.noted_all.then_some(&spares.noted);
+    let early = |spare: &&Spare| {
+        spare.weight.earlier
+            || !copies.drawn
+            || noted.is_some_and(|noted| !noted.contains(spare.image()))
+    };
+    order.take((spares.all.iter().filter(early)).map(|spare| spare.candidate(0)));
     for note in below.iter().chain([top]).flatten() {
-        if total <= budget {
-            break;
-        }
-        let candidates = (note.last_first().into_iter().enumerate())
-            .filter(|(_, key)| !protected.contains(*key))
-            .filter_map(|(tie, key)| {
-                images.get(key)?.as_ref().ok()?;
-                let bytes = images.bytes_of(key);
-                Some(Candidate {
-                    key,
-                    bytes,
+        let list = (note.last_first().into_iter().enumerate())
+            .filter(|(_, key)| !protected.contains(*key));
+        let mut candidates = Vec::new();
+        for (at, key) in list {
+            let tie = u32::try_from(at).unwrap_or(u32::MAX >> 10) << 10;
+            if images.get(key).is_some_and(|image| image.is_ok()) {
+                candidates.push(Candidate {
+                    key: Gone::Pixels(key.clone()),
+                    bytes: images.bytes_of(key),
                     used: images.used(key),
                     near: false,
-                    tie: u32::try_from(tie).unwrap_or(u32::MAX),
-                })
-            });
-        for key in budget::over(total, budget, candidates.collect()) {
-            total = total.saturating_sub(images.bytes_of(key));
-            gone.push(key.clone());
+                    tie,
+                });
+            }
+            let own = spares.of_image(key).enumerate();
+            candidates.extend(own.map(|(n, spare)| spare.candidate(tie + 1 + n.min(1000) as u32)));
+        }
+        order.take(candidates.into_iter());
+    }
+    order.take(spares.all.iter().map(|spare| spare.candidate(0)));
+    order.gone
+}
+
+/// The spare copies, in an order that does not depend on the cache's.
+struct Spares<'a> {
+    all: Vec<Spare<'a>>,
+    /// The pictures any view's note names, and whether every view had one.
+    noted: HashSet<&'a ImageKey>,
+    noted_all: bool,
+}
+
+struct Spare<'a> {
+    weight: &'a Weight,
+    used: u64,
+}
+
+impl<'a> Spares<'a> {
+    fn of(images: &Images, copies: &'a Copies, deck: &[Option<&'a Note>]) -> Self {
+        let mut all: Vec<Spare> = (copies.weights.iter())
+            .filter(|weight| !weight.in_use)
+            .map(|weight| Spare {
+                weight,
+                used: images.used(&weight.key.0),
+            })
+            .collect();
+        all.sort_by_key(|spare| {
+            (
+                spare.image().to_string(),
+                spare.weight.key.1,
+                spare.weight.key.2,
+            )
+        });
+        let notes = deck.iter().flatten();
+        let noted = notes.flat_map(|note| {
+            let placed = note.placed.iter().map(|(key, _)| key);
+            placed.chain(note.may_go.iter())
+        });
+        Spares {
+            all,
+            noted: noted.collect(),
+            noted_all: deck.iter().all(Option::is_some),
         }
     }
-    gone
+
+    /// The spare copies of the picture `key`.
+    fn of_image<'s>(&'s self, key: &'s ImageKey) -> impl Iterator<Item = &'s Spare<'a>> {
+        self.all.iter().filter(move |spare| spare.image() == key)
+    }
+}
+
+impl Spare<'_> {
+    fn image(&self) -> &ImageKey {
+        &self.weight.key.0
+    }
+
+    fn candidate(&self, tie: u32) -> Candidate<Gone> {
+        Candidate {
+            key: Gone::Copy(self.weight.key.clone()),
+            bytes: self.weight.bytes,
+            used: self.used,
+            near: false,
+            tie,
+        }
+    }
+}
+
+/// What goes, in the order of the rule, with what the total is then.
+struct Order<'a> {
+    total: &'a mut u64,
+    budget: u64,
+    taken: HashSet<Gone>,
+    gone: Vec<Gone>,
+}
+
+impl Order<'_> {
+    /// Takes from `candidates`, those not taken yet, by [`budget::over`],
+    /// while the total is over the budget.
+    fn take(&mut self, candidates: impl Iterator<Item = Candidate<Gone>>) {
+        let candidates: Vec<_> = candidates
+            .filter(|c| !self.taken.contains(&c.key))
+            .collect();
+        let bytes: Vec<(Gone, u64)> = candidates
+            .iter()
+            .map(|c| (c.key.clone(), c.bytes))
+            .collect();
+        for key in budget::over(*self.total, self.budget, candidates) {
+            let own = bytes
+                .iter()
+                .find(|(other, _)| *other == key)
+                .map_or(0, |(_, b)| *b);
+            *self.total = self.total.saturating_sub(own);
+            self.taken.insert(key.clone());
+            self.gone.push(key);
+        }
+    }
 }
 
 /// Whether a round that ends now would let some of the top's pictures go:

@@ -77,7 +77,7 @@ use crate::typeset::images::size::cell_size;
 use crate::typeset::inputs::Inputs;
 use crate::typeset::laid::Laid;
 use crate::typeset::model::Document;
-use crate::typeset::reading::engine::{PictureCache, Reading};
+use crate::typeset::reading::engine::{PictureCache, PictureKey, Reading};
 use crate::typeset::style::Line;
 
 /// The terminal the pager shows a document on.
@@ -726,6 +726,13 @@ impl Origin<'_, '_> {
         Copies {
             weights,
             drawn: reading,
+        }
+    }
+
+    /// Lets go of the spare copy `key`.
+    fn let_go(&self, key: &PictureKey) {
+        if let Some(cache) = &self.pictures {
+            cache.borrow_mut().let_go(key);
         }
     }
 
