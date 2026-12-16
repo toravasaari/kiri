@@ -9,12 +9,13 @@ use image::RgbaImage;
 
 use crate::typeset::diagrams::{names, renderer, request::INLINE_FORMULA};
 use crate::typeset::images::size::{self as sizes, Wanted};
-use crate::typeset::images::{ImageError, ImageKey, Images, Placeholder, Source};
+use crate::typeset::images::{ImageError, ImageKey, Images, Source};
 use crate::typeset::loading;
 use crate::typeset::model;
 use crate::typeset::reading::engine::{MAX_ROWS, Reading};
 use crate::typeset::reading::page::{Picture, Pictures};
 use crate::typeset::reading::pixels::Pixels;
+use crate::typeset::rendition::{self, PictureState};
 use crate::typeset::text::plain;
 
 /// The pictures of a document, found in the images that were loaded for it.
@@ -57,8 +58,20 @@ impl Gallery<'_> {
             }
             Some(pixels)
         };
-        match (self.images.get(&key), self.images.placeholder(&key)) {
-            (Some(Ok(source)), _) => {
+        // A failure shows nothing, a diagram's its reason, whatever stands in
+        // while it loads again.
+        if let Some(Err(error)) = self.images.get(&key) {
+            return match (error, language) {
+                (ImageError::Diagram { reason, .. }, Some(language)) => {
+                    let noun = names::noun(language);
+                    let message = format!("✗ {noun} could not be drawn: {reason}");
+                    Picture::Failed(self.inline_errors.then_some(message))
+                }
+                _ => Picture::None,
+            };
+        }
+        match rendition::picture_state(self.images, &key) {
+            PictureState::Loaded(source) => {
                 let Some(size) = sizes::pixel_size(source.size(), wanted, css, room) else {
                     return Picture::None;
                 };
@@ -79,29 +92,21 @@ impl Gallery<'_> {
                     depth: 0.0,
                 }
             }
-            (Some(Err(ImageError::Diagram { reason, .. })), _) if language.is_some() => {
-                let noun = language.map(names::noun).unwrap_or_default();
-                let message = format!("✗ {noun} could not be drawn: {reason}");
-                Picture::Failed(self.inline_errors.then_some(message))
-            }
-            (Some(Err(_)), _) => Picture::None,
-            (_, Some(Placeholder::Dimmed(old))) => match drawn(old, true) {
+            PictureState::Dimmed(old) => match drawn(old, true) {
                 Some(pixels) => ready(pixels, key),
                 None => Picture::None,
             },
             // Its pixels were let go of: a box as large as the picture was.
-            (_, _) if let Some(natural) = self.images.evicted_size(&key) => {
-                match sizes::pixel_size(natural, wanted, css, room) {
-                    Some((width, height)) => Picture::Loading { width, height, key },
-                    None => Picture::None,
-                }
-            }
-            (_, Some(&Placeholder::Rows(rows))) => Picture::Loading {
+            PictureState::Evicted(natural) => match sizes::pixel_size(natural, wanted, css, room) {
+                Some((width, height)) => Picture::Loading { width, height, key },
+                None => Picture::None,
+            },
+            PictureState::Rows(rows) => Picture::Loading {
                 width: u32::from(self.cell.0),
                 height: u32::from(rows) * u32::from(self.cell.1),
                 key,
             },
-            _ => Picture::None,
+            PictureState::Missing => Picture::None,
         }
     }
 }
