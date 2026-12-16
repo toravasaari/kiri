@@ -240,3 +240,25 @@ fn an_image_file_changed_while_let_go_of_shows_its_new_pixels() {
     assert!(blue.2.pixels().any(|pixel| pixel.0[..3] == [0, 0, 255]));
     assert!(!blue.2.pixels().any(|pixel| pixel.0[..3] == [255, 0, 0]));
 }
+
+#[test]
+fn other_pixels_read_in_place_of_those_let_go_of_show_with_no_copy_of_the_old() {
+    // Without a reload's measure between: the pixels let go of and the new
+    // ones are of the same size, so only their print tells the copies apart.
+    let mut inputs = inputs();
+    let key = ImageKey::from("a.png");
+    inputs.images.insert(key.clone(), Ok(raster([255, 0, 0])));
+    let red = laid(ONE, &inputs);
+    let old = inputs.images.print(&key).expect("a print");
+    inputs.images.evict(&key);
+    inputs.images.came(key.clone(), Ok(raster([0, 0, 255])));
+    let blue = laid(ONE, &inputs);
+    assert!(!blue.1);
+    assert!(blue.2 != red.2);
+    assert!(blue.2.pixels().any(|pixel| pixel.0[..3] == [0, 0, 255]));
+    assert!(!blue.2.pixels().any(|pixel| pixel.0[..3] == [255, 0, 0]));
+    let prints: Vec<u64> = (cache(&inputs).borrow().weights().iter())
+        .map(|weight| weight.key.1)
+        .collect();
+    assert!(!prints.is_empty() && !prints.contains(&old), "{prints:?}");
+}
