@@ -112,8 +112,8 @@ a pixel (an SVG is parsed instead) and laid out as the pixels would be.
 Reading a size still reads the whole file, up to the size limit, before its
 header is parsed, though one file at a time (`read_size_as` in
 `src/typeset/images/decode.rs`). A file whose body is broken is counted at
-its header's size, and the pager shows it as an error once the view gets near
-it and its load fails; the frontend tells why once the pager has quit, with
+its header's size, and the pager shows it as an error once kiri reads it, near
+the view or sooner when the budget has room, and its load fails; the frontend tells why once the pager has quit, with
 a failure status. An image file among several is a job of the pager's loads,
 read near the view and let go of by the budget like a picture of a document
 (`Fetch::Path` in `src/load/jobs.rs`, `Wanted::File` in

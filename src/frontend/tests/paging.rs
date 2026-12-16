@@ -492,6 +492,32 @@ fn an_image_file_that_cannot_be_decoded_is_an_error_in_the_pager_and_told_once()
     assert!(!texts.contains("[image: b.png]"), "{texts:?}");
 }
 
+#[test]
+fn a_broken_image_file_far_from_the_view_fails_kiri_only_when_the_budget_has_no_room() {
+    // 20 large photos before a broken one, and a view that stays at the top:
+    // under a tight budget the broken file is not read and kiri does not
+    // fail; with room for all of them, the loads read it in the background
+    // and kiri fails, as the docs of the budget say.
+    let names: Vec<String> = (0..20).map(|at| format!("f{at:02}.png")).collect();
+    let run = |budget: u64| {
+        let sim = names.iter().fold(super::on_kitty(12), |sim, name| {
+            sim.file_of(name, &png(1000, 1000))
+        });
+        let mut files: Vec<&str> = names.iter().map(String::as_str).collect();
+        files.push("z.png");
+        sim.file_of("z.png", &broken(640, 640))
+            .settings(move |settings| settings.image_budget = crate::config::ImageMemory(budget))
+            .keys(600, "q")
+            .kiri(&files)
+    };
+    let tight = run(1);
+    assert!(matches!(tight.result, Some(Ok(()))), "{:?}", tight.result);
+    assert!(tight.err.is_empty(), "{:?}", tight.err);
+    let roomy = run(1000);
+    assert!(matches!(roomy.result, Some(Err(_))), "{:?}", roomy.result);
+    assert!(roomy.err.contains("z.png"), "{:?}", roomy.err);
+}
+
 /// The animated GIF of the fixtures.
 const GIF: &[u8] = include_bytes!("../../../tests/fixtures/images/animated.gif");
 

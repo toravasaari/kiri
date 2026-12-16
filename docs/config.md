@@ -379,10 +379,10 @@ What it counts and what it does not:
 An image file given as an argument among several, as `kiri *.jpg`, is
 measured before the pager opens and read when the view comes near it, like
 a picture of a document; that is why 24 large photos do not all sit in
-memory. A file whose body is broken is found only when the view gets near
-it, so the exit status tells what was shown: a file with a good header and
-a cut-short body fails kiri once the pager has shown its error, and one the
-view never reached does not.
+memory. A file whose body is broken is found when kiri reads it: near the
+view, or sooner when the budget has room, as it does for small photos. A file
+with a good header and a cut-short body then fails kiri once the pager has
+shown its error; with a tight budget, one the view never reached does not.
 
 Printing has no budget.
 
