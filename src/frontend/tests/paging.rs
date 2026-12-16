@@ -760,3 +760,32 @@ fn an_image_file_on_its_own_is_scaled_to_the_window_and_paged_only_with_p() {
         "{texts:?}"
     );
 }
+
+#[test]
+fn with_paging_always_image_files_among_several_are_all_decoded_before_the_pager_opens() {
+    // Pinned as it is: with `-p` the route reads every image file whole, so
+    // files whose bodies are broken fail before the pager opens, and when
+    // all of them do, it never opens.
+    let ran = super::on_kitty(12)
+        .settings(|settings| settings.paging = Paging::Always)
+        .keys(10, "q")
+        .file_of("a.png", &broken(640, 640))
+        .file_of("b.png", &broken(640, 640))
+        .kiri(&["a.png", "b.png"]);
+    assert!(matches!(ran.result, Some(Err(_))), "{:?}", ran.result);
+    assert!(ran.frames().is_empty(), "never opened: {:?}", ran.out);
+    assert_eq!(ran.err.matches("a.png").count(), 1, "{:?}", ran.err);
+    assert_eq!(ran.err.matches("b.png").count(), 1, "{:?}", ran.err);
+}
+
+#[test]
+fn image_files_named_on_the_command_line_are_shown_with_images_off() {
+    // `images = off` is about the pictures inside documents.
+    let ran = images(12, 64)
+        .settings(|settings| settings.images = crate::session::settings::ImageMode::Off)
+        .keys(10, "q")
+        .kiri(&["a.svg", "b.svg", "c.svg"])
+        .quiet();
+    assert!(!ran.frames().is_empty(), "paged");
+    assert!(ran.out.contains("\x1b_Ga=T,"), "{:?}", ran.out);
+}
