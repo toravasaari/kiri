@@ -80,27 +80,37 @@ impl Gallery<'_> {
                     .get((key.clone(), print, size), || {
                         super::animated::render(source, &key, size)
                     });
-                // What the pixels are drawn from and at.
-                let mut hasher = DefaultHasher::new();
-                (&key, print, size).hash(&mut hasher);
-                Picture::Ready {
-                    pixels,
-                    id,
-                    name: hasher.finish(),
-                    key,
-                    loading: false,
-                    depth: 0.0,
-                }
+                copy((pixels, id), key, print, size)
             }
             PictureState::Dimmed(old) => match drawn(old, true) {
                 Some(pixels) => ready(pixels, key),
                 None => Picture::None,
             },
-            // Its pixels were let go of: a box as large as the picture was.
-            PictureState::Evicted(natural) => match sizes::pixel_size(natural, wanted, css, room) {
-                Some((width, height)) => Picture::Loading { width, height, key },
-                None => Picture::None,
-            },
+            // Its pixels were let go of, or it was only measured: sized as
+            // the decoded picture is, as its extent is the size it had. A
+            // copy scaled from its pixels at that size shows it as they did;
+            // without one, a box as large as the picture stands in.
+            PictureState::Evicted(natural) => {
+                let Some(size) = sizes::pixel_size(natural, wanted, css, room) else {
+                    return Picture::None;
+                };
+                // A picture only measured has no print and no copy. The
+                // cache notes a picture that has none at this size as missed,
+                // and never finds the hole of an animation.
+                let found = self.images.print(&key).and_then(|print| {
+                    let found =
+                        (self.reading.pictures.borrow_mut()).find(&(key.clone(), print, size))?;
+                    Some((found, print))
+                });
+                match found {
+                    Some((found, print)) => copy(found, key, print, size),
+                    None => Picture::Loading {
+                        width: size.0,
+                        height: size.1,
+                        key,
+                    },
+                }
+            }
             PictureState::Rows(rows) => Picture::Loading {
                 width: u32::from(self.cell.0),
                 height: u32::from(rows) * u32::from(self.cell.1),
@@ -108,6 +118,23 @@ impl Gallery<'_> {
             },
             PictureState::Missing => Picture::None,
         }
+    }
+}
+
+/// The copy `(pixels, id)` of the picture `key` scaled from the pixels of
+/// the print `print` to `size`, named by what it is drawn from and at: a
+/// copy found for a picture let go of has the name the decoded picture's
+/// has, so the page and its parts are named as they were.
+fn copy((pixels, id): (Rc<Pixels>, u64), key: ImageKey, print: u64, size: (u32, u32)) -> Picture {
+    let mut hasher = DefaultHasher::new();
+    (&key, print, size).hash(&mut hasher);
+    Picture::Ready {
+        pixels,
+        id,
+        name: hasher.finish(),
+        key,
+        loading: false,
+        depth: 0.0,
     }
 }
 
@@ -175,3 +202,6 @@ impl Pictures for Gallery<'_> {
         self.picture(key, Wanted::default(), room, Some(language))
     }
 }
+
+#[cfg(test)]
+mod tests;

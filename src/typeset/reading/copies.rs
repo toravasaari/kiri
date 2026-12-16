@@ -143,7 +143,6 @@ impl PictureCache {
 
     /// The copy under `key`, if there is one and it is not a hole, without
     /// scaling. When there is none, `key`'s image is noted as missed.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub(super) fn find(&mut self, key: &PictureKey) -> Option<(Rc<Pixels>, u64)> {
         match self.entries.get_mut(key) {
             Some(entry) if entry.pixels.hole().is_none() => {

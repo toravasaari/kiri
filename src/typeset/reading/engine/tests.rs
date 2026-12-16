@@ -1778,6 +1778,10 @@ fn an_evicted_picture_takes_the_rows_it_took_when_it_was_held() {
             let held = first_part(&driver::layout(&parse(source), &held_inputs));
             let (mut inputs, key) = with_red(from);
             page_rows(source, &inputs);
+            // Without the copy it was scaled to, which would show it at the
+            // same size (`reading::gallery`'s tests).
+            let pictures = &inputs.reading.as_ref().expect("reading mode").pictures;
+            pictures.borrow_mut().forget(key.document());
             assert!(inputs.images.evict(&key).is_some());
             inputs.caps = kitty(to);
             let lines = driver::layout(&parse(source), &inputs);
