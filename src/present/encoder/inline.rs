@@ -377,7 +377,6 @@ impl Encoder {
     /// holds nothing of; their sizes go with them, and the adapter lets go
     /// of what it keeps for them.
     pub fn discard_unused(&mut self) {
-        self.end_frame();
         for id in self.ledger.take_unused() {
             self.ledger.forget(id);
         }
@@ -387,7 +386,7 @@ impl Encoder {
     /// Lets go of everything, as when the pager quits, with nothing to
     /// delete from the terminal.
     pub fn discard_all(&mut self) {
-        self.end_frame();
+        self.start_frame();
         self.ledger.drain();
         self.adapter.release_all();
         self.last_scaled = None;

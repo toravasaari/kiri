@@ -72,8 +72,12 @@ pub(crate) struct Ledger {
     /// a page they are its inset, and the part itself is a still.
     frames: HashMap<(Placement, ImageKey, usize), Held>,
     /// Images the terminal holds that no placement has any more, to be
-    /// deleted before the next frame.
+    /// deleted once the frame being drawn has taken back those it shows.
     unused: Vec<Identity>,
+    /// The ids among the unused that the terminal is known to hold as sent,
+    /// with the states their pixels were drawn with: a frame that shows one
+    /// again takes it back ([`Ledger::take_back`]) instead of sending it.
+    idle: HashMap<Identity, u64>,
     /// Images replaced through tmux, each with the image that replaced
     /// it. tmux passes a delete on at once, but draws the cells of the
     /// frame after it, so each waits until kitty has answered the check
@@ -354,27 +358,51 @@ impl Ledger {
             kept
         });
         let mut gone = Vec::new();
-        self.stills.retain(|placement, held| {
-            let kept = held.cell == cell && placed.contains(placement);
+        let mut idle = Vec::new();
+        let mut keep = |held: &Held, kept: bool| {
             if !kept {
                 gone.push(held.id);
+                if held.sent && held.cell == cell {
+                    idle.push((held.id, held.states));
+                }
             }
             kept
-        });
+        };
+        self.stills
+            .retain(|placement, held| keep(held, held.cell == cell && placed.contains(placement)));
         self.frames.retain(|(placement, _, _), held| {
-            let kept = held.cell == cell && placed.contains(placement);
-            if !kept {
-                gone.push(held.id);
-            }
-            kept
+            keep(held, held.cell == cell && placed.contains(placement))
         });
         self.unuse(&gone);
+        for (id, states) in idle {
+            if self.unused.contains(&id) {
+                self.idle.entry(id).or_insert(states);
+            }
+        }
         self.release();
     }
 
-    /// The ids [`Ledger::keep`] let go, which the terminal is to delete.
+    /// The ids [`Ledger::keep`] let go, which the terminal is to delete:
+    /// not one that a still or a frame holds again, as one the frame drawn
+    /// since has sent.
     pub(crate) fn take_unused(&mut self) -> Vec<Identity> {
-        std::mem::take(&mut self.unused)
+        self.idle.clear();
+        let mut ids = std::mem::take(&mut self.unused);
+        ids.retain(|&id| !self.holds(id));
+        ids
+    }
+
+    /// Whether the terminal holds `id`, drawn with the states `states`, as
+    /// sent, though it waits among the unused: then it is taken out of them,
+    /// for the frame that shows it again, which neither deletes nor sends
+    /// it.
+    pub(crate) fn take_back(&mut self, id: Identity, states: u64) -> bool {
+        if self.idle.get(&id) != Some(&states) {
+            return false;
+        }
+        self.idle.remove(&id);
+        self.unused.retain(|&unused| unused != id);
+        true
     }
 
     /// Puts back among the unused the `ids` whose deletion did not get to the
@@ -390,6 +418,7 @@ impl Ledger {
     /// Everything held, bands and images replaced included, to delete:
     /// each id once.
     pub(crate) fn drain(&mut self) -> Vec<Identity> {
+        self.idle.clear();
         self.release();
         self.unused.extend(self.bands.drain().map(|(_, id)| id));
         self.images.clear();
@@ -417,6 +446,7 @@ impl Ledger {
         for held in self.stills.values_mut().chain(self.frames.values_mut()) {
             held.sent = false;
         }
+        self.idle.clear();
         self.again.clear();
         self.release();
     }
@@ -429,6 +459,7 @@ impl Ledger {
         for held in held.filter(|held| ids.contains(&held.id)) {
             held.sent = false;
         }
+        self.idle.retain(|id, _| !ids.contains(id));
         self.again.retain(|id, _| !ids.contains(id));
     }
 
@@ -440,6 +471,7 @@ impl Ledger {
         for held in held.filter(|held| held.id == id) {
             held.sent = false;
         }
+        self.idle.remove(&id);
     }
 
     /// Notes `id` sent over `cells`, to check it came when `through_tmux`.

@@ -419,11 +419,11 @@ fn a_piece_goes_inside_the_update_right_after_its_row_at_its_cell() {
 }
 
 #[test]
-fn another_document_with_the_same_pixels_has_every_piece_placed_again() {
-    // The encoder lets go of the first document's images and sends the
-    // second's, the same pixels under the same ids: the delete took every
-    // placement, so each row of a picture is placed again, not only the
-    // row that sent it.
+fn another_document_with_the_same_pixels_keeps_the_images_and_their_pieces() {
+    // The encoder lets go of the first document's images, and the second
+    // shows the same pixels under the same ids: the frame takes them back,
+    // so nothing is deleted or sent, and the pieces placed stay. The screen
+    // check inside `run` pins that every row still has its piece.
     let other = Frame {
         document: 1,
         ..Frame::at(WINDOW, 0)
@@ -431,10 +431,8 @@ fn another_document_with_the_same_pixels_has_every_piece_placed_again() {
     let written =
         run(&document(), &[Frame::at(WINDOW, 0), other]).unwrap_or_else(|e| panic!("{e}"));
     let frame = &written[1];
-    // Only a sign that the images were deleted. What pins the fix is the
-    // screen check inside `run`: without it, every row but the one that
-    // sent the image has no piece.
-    assert!(frame.contains("a=d,d=I,"), "{frame:?}");
+    assert!(!frame.contains("a=d,d=I,"), "{frame:?}");
+    assert!(!frame.contains("a=T,"), "{frame:?}");
 }
 
 #[test]

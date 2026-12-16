@@ -266,8 +266,8 @@ impl Encoder {
     /// none; never more than the terminal stores, where the adapter says
     /// ([`Facts::stores_at_most`](adapter::Facts::stores_at_most)). The
     /// budget is soft: [`Encoder::delete_unused`] lets go of images past it
-    /// before a frame's own sends, so the terminal may be over by what one
-    /// frame sends, and a screen that is over it alone stays.
+    /// that the frame does not draw, so a screen that is over it alone
+    /// stays.
     pub fn set_budget(&mut self, bytes: Option<usize>) {
         let stores = self.adapter.facts().stores_at_most;
         self.budget = match (bytes, stores) {
@@ -494,7 +494,11 @@ impl Encoder {
             }
             self.let_go(old.id, scaled.id, caps, out)?;
         }
-        self.send_marked(&scaled, caps, out)?;
+        // The same pixels as an image the last layout placed, which the
+        // terminal still holds: not deleted, and not sent again.
+        if !self.ledger.take_back(scaled.id, states) {
+            self.send_marked(&scaled, caps, out)?;
+        }
         Ok(scaled.id)
     }
 
@@ -664,8 +668,9 @@ impl Encoder {
     }
 
     /// A new frame starts: only the overlays the last one drew are kept,
-    /// as the parts it showed are drawn anew from them.
-    fn end_frame(&mut self) {
+    /// as the parts it showed are drawn anew from them. The images let go
+    /// of are deleted when it has been drawn, by [`Encoder::delete_unused`].
+    pub fn start_frame(&mut self) {
         self.ledger.tick();
         self.drawn_frames.clear();
         let drawn = std::mem::take(&mut self.drawn);

@@ -1111,7 +1111,15 @@ impl Writer<'_> {
         }
     }
 
-    /// Deletes from the terminal the images the encoder no longer keeps.
+    /// A new frame starts: the images it shows are asked for after this, and
+    /// [`Writer::delete_unused`] then deletes those let go of that it did
+    /// not take back.
+    pub fn start_frame(&mut self) {
+        self.encoder.start_frame();
+    }
+
+    /// Deletes from the terminal the images the encoder no longer keeps,
+    /// once the frame is rendered and before its sends are written.
     pub fn delete_unused(&mut self, out: &mut impl Write) -> io::Result<()> {
         if !self.holds_images() {
             self.encoder.discard_unused();

@@ -38,13 +38,6 @@ fn frames_with_budget(budget: Option<usize>, keys: &[&[u8]]) -> Vec<String> {
     terminal.updates()
 }
 
-/// Whether `frame` deletes an image before it sends or draws anything.
-fn deletes_first(frame: &str) -> bool {
-    let delete = frame.find("a=d,d=I");
-    let send = frame.find("\x1b_Ga=T,");
-    delete.is_some() && delete < send.or(Some(usize::MAX))
-}
-
 #[test]
 fn a_long_page_with_a_small_budget_deletes_parts_at_the_start_of_a_frame_and_sends_them_again() {
     // The reader pages down 40 times and goes back to the top.
@@ -63,22 +56,6 @@ fn a_long_page_with_a_small_budget_deletes_parts_at_the_start_of_a_frame_and_sen
     let back = frames.len() - 1;
     let sent = |frame: &str| frame.matches("\x1b_Ga=T,").count();
     assert!(sent(&frames[back]) >= 1, "{:?}", frames[back]);
-}
-
-/// The ids `update` deletes, and those it sends after the first delete.
-fn deleted_and_sent(update: &str) -> (Vec<String>, Vec<String>) {
-    let ids = |marker: &str, from: &str| -> Vec<String> {
-        (from.split(marker).skip(1))
-            .filter_map(|rest| {
-                let rest = rest.split("i=").nth(1)?;
-                Some(rest.chars().take_while(char::is_ascii_digit).collect())
-            })
-            .collect()
-    };
-    let first = update.find("a=d,d=I").unwrap_or(update.len());
-    let deleted = ids("a=d,d=I", &update[first..]);
-    let sent = ids("\x1b_Ga=T,", &update[first..]);
-    (deleted, sent)
 }
 
 #[test]

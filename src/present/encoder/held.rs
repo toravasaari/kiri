@@ -14,9 +14,11 @@ use crate::typeset::images::Images;
 use crate::typeset::images::size::cell_size;
 
 impl Encoder {
-    /// Deletes from the terminal the images [`Encoder::keep_views`] let go.
+    /// Deletes from the terminal the images [`Encoder::keep_views`] let go
+    /// that the frame drawn since [`Encoder::start_frame`] did not take
+    /// back, and past the budget those it did not draw. Its sends are
+    /// written after this: the terminal has the room before they come.
     pub fn delete_unused(&mut self, out: &mut impl Write) -> io::Result<()> {
-        self.end_frame();
         // Past the budget, images go that the frame does not draw, even
         // through tmux: they are not on the screen, so there is no cell to
         // wait for.
@@ -165,7 +167,7 @@ impl Encoder {
     /// Deletes from the terminal every image it holds, as when the pager
     /// quits.
     pub fn delete_all(&mut self, out: &mut impl Write) -> io::Result<()> {
-        self.end_frame();
+        self.start_frame();
         for id in self.ledger.drain() {
             held_of(&mut self.adapter)?.delete(id, out)?;
         }

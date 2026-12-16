@@ -370,3 +370,54 @@ fn the_pane_coming_back_after_nothing_was_sent_changes_nothing() {
     assert!(!ledger.may_try_again(id(1)));
     assert!(ledger.take_unused().is_empty());
 }
+
+#[test]
+fn an_id_let_go_of_is_taken_back_only_as_sent_and_with_its_states() {
+    let (a, b) = (placement("a"), placement("b"));
+    let mut ledger = Ledger::default();
+    ledger.put_still(a, held(1));
+    keep(&mut ledger, &[], (10, 20));
+    // Other states are other pixels: not the image the terminal holds.
+    assert!(!ledger.take_back(id(1), 7));
+    assert!(ledger.take_back(id(1), 0));
+    ledger.put_still(b, held(1));
+    assert!(ledger.take_unused().is_empty());
+}
+
+#[test]
+fn an_id_let_go_of_and_lost_since_is_not_taken_back() {
+    let lose: [fn(&mut Ledger); 3] = [
+        Ledger::lost,
+        |ledger| ledger.unsent(id(1)),
+        |ledger| {
+            ledger.awaiting([id(1)]);
+            ledger.lose_away();
+        },
+    ];
+    for lose in lose {
+        let mut ledger = Ledger::default();
+        ledger.put_still(placement("a"), held(1));
+        keep(&mut ledger, &[], (10, 20));
+        lose(&mut ledger);
+        assert!(!ledger.take_back(id(1), 0));
+    }
+    // Nor one that was never sent.
+    let mut ledger = Ledger::default();
+    let unsent = Held {
+        sent: false,
+        ..held(1)
+    };
+    ledger.put_still(placement("a"), unsent);
+    keep(&mut ledger, &[], (10, 20));
+    assert!(!ledger.take_back(id(1), 0));
+}
+
+#[test]
+fn an_id_a_still_holds_again_is_not_deleted() {
+    let mut ledger = Ledger::default();
+    ledger.put_still(placement("a"), held(1));
+    keep(&mut ledger, &[], (10, 20));
+    // Sent again by the frame, under another placement.
+    ledger.put_still(placement("b"), held(1));
+    assert!(ledger.take_unused().is_empty());
+}

@@ -46,6 +46,9 @@ struct Camera {
     stopped: Rc<RefCell<Vec<(usize, ImageKey)>>>,
     /// Whether the first photo comes as an animation of three frames.
     clip: Cell<bool>,
+    /// A photo, by the name of its file, whose decode comes no earlier than
+    /// the read numbered so.
+    late: RefCell<Option<(String, usize)>>,
     /// The loads started and not come.
     running: Rc<RefCell<Vec<(ImageKey, Arrival)>>>,
 }
@@ -61,6 +64,7 @@ impl Camera {
             stopped: Rc::default(),
             running: Rc::default(),
             clip: Cell::new(false),
+            late: RefCell::default(),
         }
     }
 
@@ -85,6 +89,12 @@ impl Camera {
             return;
         }
         for (key, arrival) in going {
+            let late = self.late.borrow();
+            let early = |(name, at): &(String, usize)| key.to_string() == *name && read < *at;
+            if !arrival.measures() && late.as_ref().is_some_and(early) {
+                running.push((key, arrival));
+                continue;
+            }
             let (width, height) = self.size;
             let pixels = image::RgbaImage::from_pixel(width, height, image::Rgba([90; 4]));
             if self.clip.get() && key.to_string() == "p01.png" {
@@ -141,6 +151,8 @@ struct Photos<'a> {
     held: bool,
     /// Whether the first photo is an animation.
     clip: bool,
+    /// A photo whose decode comes no earlier than a read, as `Camera` has it.
+    late: Option<(String, usize)>,
 }
 
 impl<'a> Photos<'a> {
@@ -156,6 +168,7 @@ impl<'a> Photos<'a> {
             opens: None,
             held: false,
             clip: false,
+            late: None,
         }
     }
 
@@ -164,6 +177,7 @@ impl<'a> Photos<'a> {
     fn run(self, brings: impl Fn(usize) -> bool + 'static) -> Run {
         let camera = Camera::new(self.size, brings);
         camera.clip.set(self.clip);
+        *camera.late.borrow_mut() = self.late;
         let mut terminal = Fake::new(80, 24, &self.keys);
         terminal.sizes.extend(self.sizes);
         let developing = camera.clone();
@@ -230,6 +244,7 @@ impl<'a> Photos<'a> {
             measures: camera.measures.borrow().clone(),
             stopped: camera.stopped.borrow().clone(),
             out: String::from_utf8_lossy(&terminal.out).into_owned(),
+            updates: terminal.updates(),
         }
     }
 }
@@ -254,6 +269,8 @@ struct Run {
     stopped: Vec<(usize, ImageKey)>,
     /// All that was written.
     out: String,
+    /// The synchronized update of each frame.
+    updates: Vec<String>,
 }
 
 impl Run {
@@ -424,6 +441,7 @@ fn photos_decoded_before_the_pager_opened_are_let_go_of_past_the_budget() {
         measures: run.measures.clone(),
         stopped: run.stopped.clone(),
         out: String::new(),
+        updates: Vec::new(),
     };
     within(&after, 16 * MEGABYTE as u64, bytes_of(SMALL));
 }
@@ -564,6 +582,38 @@ fn a_page_laid_out_again_in_the_round_loads_its_picture_let_go_of() {
         .map(|(_, key)| key)
         .collect();
     assert!(back.contains(&"p01.png".to_owned()), "{:?}", run.starts);
+}
+
+#[test]
+fn a_picture_that_comes_far_below_does_not_send_the_parts_in_view_again() {
+    // In reading mode a picture that comes anywhere on a page gives the page
+    // a new id. The parts in view look the same as before: the update that
+    // follows neither deletes nor sends them.
+    let mut source = String::from("Photo 1\n\n![photo 1](p01.png)\n\n");
+    for n in 1..=80 {
+        source.push_str(&format!("Paragraph {n}.\n\n"));
+    }
+    source.push_str("Photo 2\n\n![photo 2](p02.png)\n");
+    let keys: Vec<&[u8]> = vec![b"", b"", b"", b"", b"", b"", b"q"];
+    let mut photos = Photos::new(crate::typeset::parse::parse(&source), SMALL, keys);
+    photos.reading = true;
+    photos.late = Some(("p02.png".to_owned(), 4));
+    let run = photos.run(always);
+    // The second photo comes at the fourth read, after the first was drawn.
+    let after: Vec<&String> = (run.reads.iter().zip(&run.updates))
+        .filter(|(reads, _)| **reads >= 4)
+        .map(|(_, update)| update)
+        .collect();
+    assert!(!after.is_empty(), "no frame after the second photo came");
+    for update in after {
+        assert!(!update.contains("a=d,d=I"), "{update:?}");
+        assert!(!update.contains("\x1b_Ga=T,"), "{update:?}");
+    }
+    for (at, update) in run.updates.iter().enumerate() {
+        let (deleted, sent) = deleted_and_sent(update);
+        let again: Vec<_> = sent.iter().filter(|id| deleted.contains(id)).collect();
+        assert!(again.is_empty(), "update {at} deletes and sends {again:?}");
+    }
 }
 
 #[test]
