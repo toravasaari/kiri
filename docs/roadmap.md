@@ -1942,7 +1942,7 @@ that needs it, not on its own.
 - The other pager tests stay on the loop until a test can read the top
   line and the status row from the harness's screens.
 
-#### G7.8 Panels and chrome
+#### G7.8 Panels and chrome (done)
 
 - G7.8.1 The looks of the status line, the contents bar and the panel
   built in the state engine, not in the loop.
