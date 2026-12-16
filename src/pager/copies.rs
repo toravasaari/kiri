@@ -48,8 +48,8 @@ impl Copied {
     /// document is told again at the start of the next round
     /// ([`Copied::forget_closed`]), by which time those are spare.
     pub(super) fn close(&mut self, document: usize) {
-        self.closed.push(document);
         if let Some(cache) = &self.cache {
+            self.closed.push(document);
             cache.borrow_mut().forget(document);
         }
     }
@@ -69,5 +69,17 @@ impl Copied {
         let left = cache.weights();
         let held = |document: &usize| left.iter().any(|copy| copy.key.0.document() == *document);
         self.closed.retain(held);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn without_a_cache_a_closed_document_is_not_remembered() {
+        let mut copied = Copied::default();
+        copied.close(3);
+        assert!(copied.closed.is_empty());
     }
 }
