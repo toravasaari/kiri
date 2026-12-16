@@ -1463,7 +1463,11 @@ impl State {
                 return Ok(Vec::new());
             }
             Action::Click { column, row } => {
-                // A click in the document chooses it.
+                // A click in the document chooses it; a view kept for Escape
+                // goes, as the previewed place is the one the reader keeps.
+                if self.key_area == Role::Contents {
+                    doc!(self).bar.before = None;
+                }
                 self.key_area = Role::Document;
                 let (column, row) = Self::in_area(under, column, row);
                 let raw = Self::row_line(row, layout);

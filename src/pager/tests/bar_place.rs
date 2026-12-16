@@ -293,3 +293,21 @@ fn going_back_in_a_view_ends_the_readers_scroll_of_the_list() {
         assert_eq!(place_of(&mut harness).scrolled, None);
     });
 }
+
+#[test]
+fn a_click_in_the_document_drops_the_kept_view_and_escape_has_nothing_to_put_back() {
+    on_both(|| {
+        let source = many(30);
+        let mut harness = harness(&source, true, &[]);
+        harness.keys(b"t").keys(b"jj");
+        let moved = harness.view().top();
+        assert!(moved > 0);
+        assert_eq!(place_of(&mut harness).kept, Some(None));
+        // A click far to the right is in the document, not on the bar.
+        harness.keys(&super::sidebar::click(100, 3));
+        assert_eq!(harness.state().key_area, Role::Document);
+        // The previewed place stays, and no view is kept for Escape.
+        assert_eq!(harness.view().top(), moved);
+        assert_eq!(place_of(&mut harness).kept, None);
+    });
+}
