@@ -1960,6 +1960,8 @@ Each time a part of the roadmap is finished, the list is
 sorted: an item moves to a part or to Bugs, or is dropped, and done items
 go.
 
+- The contents bar's kept view dropped in one place, whenever the focus
+  leaves the bar, not at each way out (Esc, Enter, a click, a search).
 - Documentation sites read without a build step, as Read the Docs shows
   them: a directory of Markdown files, or one described by an
   `mkdocs.yml`, read with its navigation beside the page in the pager,
