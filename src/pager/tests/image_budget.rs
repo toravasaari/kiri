@@ -756,6 +756,10 @@ fn reading_mode_off_and_back_within_the_budget_finds_the_copies_the_budget_kept(
     assert!(back.drawn);
     assert_eq!(key_set(back), key_set(before), "found again, none made");
     assert!(back.weights.iter().any(|copy| copy.in_use));
+    // Nothing was scaled again from the read that turned it off on.
+    let turned_off = run.scaled[run.reads[off] - 1];
+    assert!(turned_off > 0, "{:?}", run.scaled);
+    assert_eq!(run.scaled.last(), Some(&turned_off), "{:?}", run.scaled);
 }
 
 #[test]
