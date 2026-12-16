@@ -76,7 +76,11 @@ pub(crate) fn begin(
     inputs: &Inputs,
     size: usize,
 ) -> Laid {
-    let progress = Progress::begin(inputs, (first, at), size);
+    let files = match content {
+        Content::Document(_) => 1,
+        Content::Files(files) => files.len(),
+    };
+    let progress = Progress::begin(inputs, (first, at), size, first..first + files);
     Laid::stepped(table(content, at, inputs), progress)
 }
 

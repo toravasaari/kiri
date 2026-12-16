@@ -163,8 +163,15 @@ pub(crate) struct Progress {
 impl Progress {
     /// A layout with nothing laid out, of the files from `at` on, the keys of
     /// the images of the first carrying `first`, and a code block of more
-    /// than `size` lines cut in stretches of `size` lines.
-    pub(super) fn begin(inputs: &Inputs, (first, at): (usize, usize), size: usize) -> Self {
+    /// than `size` lines cut in stretches of `size` lines. `documents` are
+    /// the numbers of every file laid out, which reading mode's copies are
+    /// told of.
+    pub(super) fn begin(
+        inputs: &Inputs,
+        (first, at): (usize, usize),
+        size: usize,
+        documents: std::ops::Range<usize>,
+    ) -> Self {
         if let Some(reading) = &inputs.reading {
             let (width, cell) = (inputs.caps.width, cell_size(&inputs.caps));
             let scale = Scale {
@@ -173,7 +180,7 @@ impl Progress {
                 width,
                 wide: reading.wide,
             };
-            reading.pictures.borrow_mut().begin(scale);
+            reading.pictures.borrow_mut().begin(scale, documents);
         }
         // Reading mode cuts a code block of more than a page, whatever the
         // cell layout's stretch is.

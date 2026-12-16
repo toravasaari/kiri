@@ -3,6 +3,7 @@
 //! the cache and the pages of a layout take their pictures from it.
 
 use std::collections::{HashMap, HashSet};
+use std::ops::Range;
 use std::rc::Rc;
 
 use image::RgbaImage;
@@ -52,9 +53,9 @@ impl Entry {
 }
 
 /// One copy as the budget weighs it: its key, its bytes, and whether a
-/// layout holds it, whether it is the hole of an animation, whether its
-/// image was looked for and not found, and whether it is of the scale
-/// before the layout's own.
+/// layout holds it, whether it is the hole of an animation, whether a copy
+/// of its image was looked for and not found since its document was last
+/// laid out, and whether it is of the scale before the layout's own.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Weight {
     pub key: PictureKey,
@@ -77,8 +78,12 @@ pub struct PictureCache {
     scale: Scale,
     /// The scale of the layout before the one of `scale`, whose spares stay.
     before: Option<Scale>,
-    /// The images a lookup could not serve since the last scaling or layout.
-    missed: HashSet<ImageKey>,
+    /// The copies a lookup looked for and did not find since their
+    /// documents were last laid out, until a scaling makes the copy or one
+    /// of another print of its image. A layout of other documents keeps
+    /// them, so that a box a kept layout shows is told as missed until its
+    /// picture is read.
+    missed: HashSet<PictureKey>,
     /// How many pictures were scaled, not taken from here.
     scaled: usize,
 }
@@ -100,9 +105,10 @@ impl PictureCache {
         self.scaled
     }
 
-    /// Begins a layout of `scale`. Spare copies of the scale before this
-    /// one and of this one stay; the older ones go. Nothing is missed yet.
-    pub fn begin(&mut self, scale: Scale) {
+    /// Begins a layout of `scale` of the documents numbered `documents`.
+    /// Spare copies of the scale before this one and of this one stay; the
+    /// older ones go. Nothing of those documents is missed yet.
+    pub fn begin(&mut self, scale: Scale, documents: Range<usize>) {
         if scale != self.scale {
             self.before = Some(self.scale);
             self.scale = scale;
@@ -110,12 +116,14 @@ impl PictureCache {
         let (now, before) = (self.scale, self.before);
         self.entries
             .retain(|_, entry| entry.in_use() || entry.scale == now || Some(entry.scale) == before);
-        self.missed.clear();
+        (self.missed).retain(|key| !documents.contains(&key.0.document()));
     }
 
     /// The picture under `key`, scaled by `scale` when it is not held. A
     /// scaling lets go of the spare copies of the same picture at other
-    /// sizes or prints, and clears the miss of that picture.
+    /// sizes or prints, and clears the miss of that copy and those of other
+    /// prints of the picture; a miss of another size of the same print
+    /// stays, as a layout may show the picture at two sizes.
     pub(super) fn get(
         &mut self,
         key: PictureKey,
@@ -126,7 +134,7 @@ impl PictureCache {
             return (Rc::clone(&entry.pixels), entry.id);
         }
         self.scaled += 1;
-        self.missed.remove(&key.0);
+        (self.missed).retain(|other| other.0 != key.0 || (other.1 == key.1 && other.2 != key.2));
         self.entries
             .retain(|other, entry| other.0 != key.0 || entry.in_use());
         let (pixels, id) = Pixels::with_id(scale());
@@ -142,7 +150,7 @@ impl PictureCache {
     }
 
     /// The copy under `key`, if there is one and it is not a hole, without
-    /// scaling. When there is none, `key`'s image is noted as missed.
+    /// scaling. When there is none, `key` is noted as missed.
     pub(super) fn find(&mut self, key: &PictureKey) -> Option<(Rc<Pixels>, u64)> {
         match self.entries.get_mut(key) {
             Some(entry) if entry.pixels.hole().is_none() => {
@@ -150,7 +158,7 @@ impl PictureCache {
                 Some((Rc::clone(&entry.pixels), entry.id))
             }
             _ => {
-                self.missed.insert(key.0.clone());
+                self.missed.insert(key.clone());
                 None
             }
         }
@@ -169,18 +177,19 @@ impl PictureCache {
     pub fn forget(&mut self, document: usize) {
         self.entries
             .retain(|key, entry| key.0.document() != document || entry.in_use());
-        self.missed.retain(|key| key.document() != document);
+        self.missed.retain(|key| key.0.document() != document);
     }
 
     /// Every copy with what the budget weighs it by.
     pub fn weights(&self) -> Vec<Weight> {
+        let missed: HashSet<&ImageKey> = self.missed.iter().map(|key| &key.0).collect();
         (self.entries.iter())
             .map(|(key, entry)| Weight {
                 key: key.clone(),
                 bytes: pixel_bytes(entry.pixels.dimensions()),
                 in_use: entry.in_use(),
                 hole: entry.pixels.hole().is_some(),
-                missed: self.missed.contains(&key.0),
+                missed: missed.contains(&key.0),
                 earlier: entry.scale != self.scale,
             })
             .collect()

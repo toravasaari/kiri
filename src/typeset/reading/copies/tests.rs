@@ -183,10 +183,10 @@ fn hole() -> RgbaImage {
 #[test]
 fn a_spare_copy_survives_the_next_layout_of_the_same_scale() {
     let mut cache = PictureCache::default();
-    cache.begin(scale(80));
+    cache.begin(scale(80), 0..1);
     let key = at("a.png", 1, (40, 20));
     spare(&mut cache, &key);
-    cache.begin(scale(80));
+    cache.begin(scale(80), 0..1);
     assert_eq!(cache.len(), 1);
     assert!(cache.find(&key).is_some());
     assert_eq!(cache.scaled(), 1);
@@ -195,7 +195,7 @@ fn a_spare_copy_survives_the_next_layout_of_the_same_scale() {
 #[test]
 fn a_copy_a_layout_holds_is_in_use_and_a_copy_let_go_of_by_all_is_spare() {
     let mut cache = PictureCache::default();
-    cache.begin(scale(80));
+    cache.begin(scale(80), 0..1);
     let key = at("a.png", 1, (40, 20));
     let held = cache.get(key.clone(), || RgbaImage::new(40, 20));
     assert!(cache.weights()[0].in_use);
@@ -210,7 +210,7 @@ fn a_copy_a_layout_holds_is_in_use_and_a_copy_let_go_of_by_all_is_spare() {
 #[test]
 fn a_new_size_or_print_lets_go_of_the_spare_copies_of_the_picture_only() {
     let mut cache = PictureCache::default();
-    cache.begin(scale(80));
+    cache.begin(scale(80), 0..1);
     let (old, other) = (at("a.png", 1, (40, 20)), at("b.png", 1, (40, 20)));
     let used = at("a.png", 1, (80, 40));
     spare(&mut cache, &old);
@@ -239,17 +239,17 @@ fn a_new_size_or_print_lets_go_of_the_spare_copies_of_the_picture_only() {
 #[test]
 fn a_new_scale_keeps_the_one_before_and_drops_older_spares() {
     let mut cache = PictureCache::default();
-    cache.begin(scale(80));
+    cache.begin(scale(80), 0..1);
     let (first, second, third) = (
         at("a.png", 1, (40, 20)),
         at("b.png", 1, (40, 20)),
         at("c.png", 1, (40, 20)),
     );
     spare(&mut cache, &first);
-    cache.begin(scale(60));
+    cache.begin(scale(60), 0..1);
     spare(&mut cache, &second);
     assert_eq!(cache.len(), 2, "the scale before stays");
-    cache.begin(scale(40));
+    cache.begin(scale(40), 0..1);
     spare(&mut cache, &third);
     let keys: Vec<_> = cache.weights().into_iter().map(|w| w.key).collect();
     assert!(!keys.contains(&first), "two scales back goes");
@@ -259,38 +259,38 @@ fn a_new_scale_keeps_the_one_before_and_drops_older_spares() {
 #[test]
 fn a_hit_in_a_layout_of_another_scale_relabels_the_copy() {
     let mut cache = PictureCache::default();
-    cache.begin(scale(80));
+    cache.begin(scale(80), 0..1);
     let key = at("a.png", 1, (40, 20));
     spare(&mut cache, &key);
-    cache.begin(scale(60));
+    cache.begin(scale(60), 0..1);
     assert!(cache.find(&key).is_some());
-    cache.begin(scale(40));
+    cache.begin(scale(40), 0..1);
     assert_eq!(cache.len(), 1, "of scale 60 now, the one before 40");
-    cache.begin(scale(20));
+    cache.begin(scale(20), 0..1);
     assert!(cache.is_empty());
 }
 
 #[test]
 fn a_get_in_a_layout_of_another_scale_relabels_the_copy() {
     let mut cache = PictureCache::default();
-    cache.begin(scale(80));
+    cache.begin(scale(80), 0..1);
     let key = at("a.png", 1, (40, 20));
     spare(&mut cache, &key);
-    cache.begin(scale(60));
+    cache.begin(scale(60), 0..1);
     drop(cache.get(key, || unreachable!("held")));
-    cache.begin(scale(40));
+    cache.begin(scale(40), 0..1);
     assert_eq!(cache.len(), 1, "of scale 60 now, the one before 40");
-    cache.begin(scale(20));
+    cache.begin(scale(20), 0..1);
     assert!(cache.is_empty());
 }
 
 #[test]
 fn a_copy_in_use_stays_whatever_its_scale() {
     let mut cache = PictureCache::default();
-    cache.begin(scale(80));
+    cache.begin(scale(80), 0..1);
     let held = cache.get(at("a.png", 1, (40, 20)), || RgbaImage::new(40, 20));
-    cache.begin(scale(60));
-    cache.begin(scale(40));
+    cache.begin(scale(60), 0..1);
+    cache.begin(scale(40), 0..1);
     assert_eq!(cache.len(), 1);
     drop(held);
 }
@@ -306,9 +306,9 @@ fn a_hole_is_never_found() {
 }
 
 #[test]
-fn a_miss_is_noted_and_cleared_by_a_scaling_and_by_begin() {
+fn a_miss_is_noted_and_cleared_by_a_scaling_and_by_a_layout_of_its_document() {
     let mut cache = PictureCache::default();
-    cache.begin(scale(80));
+    cache.begin(scale(80), 0..1);
     let key = at("a.png", 1, (40, 20));
     spare(&mut cache, &key);
     assert!(!cache.weights()[0].missed);
@@ -325,14 +325,31 @@ fn a_miss_is_noted_and_cleared_by_a_scaling_and_by_begin() {
     assert!(cache.weights().iter().all(|weight| !weight.missed));
     assert!(cache.find(&at("a.png", 2, (40, 20))).is_none());
     assert!(cache.weights().iter().any(|weight| weight.missed));
-    cache.begin(scale(80));
+    // A layout of other documents keeps it: a kept layout may show the box.
+    cache.begin(scale(80), 1..3);
+    assert!(cache.weights().iter().any(|weight| weight.missed));
+    cache.begin(scale(80), 0..1);
     assert!(cache.weights().iter().all(|weight| !weight.missed));
+}
+
+#[test]
+fn a_scaling_at_one_size_keeps_the_miss_of_another_size_of_the_same_print() {
+    let mut cache = PictureCache::default();
+    cache.begin(scale(80), 0..1);
+    let (small, large) = (at("a.png", 1, (40, 20)), at("a.png", 1, (80, 40)));
+    assert!(cache.find(&small).is_none());
+    assert!(cache.find(&large).is_none());
+    let held = cache.get(small, || RgbaImage::new(40, 20));
+    assert!(cache.weights()[0].missed, "the large size is still to come");
+    let other = cache.get(large, || RgbaImage::new(80, 40));
+    assert!(cache.weights().iter().all(|weight| !weight.missed));
+    drop((held, other));
 }
 
 #[test]
 fn the_weights_list_each_copy_with_its_bytes() {
     let mut cache = PictureCache::default();
-    cache.begin(scale(80));
+    cache.begin(scale(80), 0..1);
     let (spared, held) = (at("a.png", 1, (40, 20)), at("b.png", 1, (10, 10)));
     spare(&mut cache, &spared);
     let pixels = cache.get(held.clone(), || RgbaImage::new(10, 10));
@@ -365,10 +382,10 @@ fn the_weights_list_each_copy_with_its_bytes() {
 #[test]
 fn a_copy_of_the_scale_before_is_told_as_earlier() {
     let mut cache = PictureCache::default();
-    cache.begin(scale(80));
+    cache.begin(scale(80), 0..1);
     let (old, new) = (at("a.png", 1, (40, 20)), at("b.png", 1, (10, 10)));
     spare(&mut cache, &old);
-    cache.begin(scale(100));
+    cache.begin(scale(100), 0..1);
     spare(&mut cache, &new);
     let earlier = |cache: &PictureCache, key: &PictureKey| {
         (cache.weights().into_iter())
@@ -382,7 +399,7 @@ fn a_copy_of_the_scale_before_is_told_as_earlier() {
 #[test]
 fn forgetting_a_document_lets_go_of_its_spare_copies() {
     let mut cache = PictureCache::default();
-    cache.begin(scale(80));
+    cache.begin(scale(80), 0..1);
     let mine = (ImageKey::from("a.png").in_document(1), 1, (4, 2));
     let theirs = (ImageKey::from("a.png").in_document(2), 1, (4, 2));
     spare(&mut cache, &mine);
