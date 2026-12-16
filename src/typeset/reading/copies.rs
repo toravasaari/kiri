@@ -8,27 +8,78 @@ use std::rc::Rc;
 use image::RgbaImage;
 
 use crate::typeset::images::ImageKey;
+use crate::typeset::images::decode::pixel_bytes;
+use crate::typeset::reading::page::Wide;
 use crate::typeset::reading::pixels::Pixels;
 
-/// Images scaled to the size a layout shows them at, kept from one layout
-/// to the next so that a layout does not scale every picture again. Only
-/// what the last layout used stays, and while a layout goes on, only what
-/// the pages it holds laid out use: a page let go lets its pictures go.
-#[derive(Debug, Default)]
-pub struct PictureCache {
-    entries: HashMap<PictureKey, (Rc<Pixels>, u64)>,
-    /// What the page being laid out has used, until it is said where it is.
-    pending: HashSet<PictureKey>,
-    /// What each page laid out has used, by the page's first row.
-    pages: HashMap<usize, HashSet<PictureKey>>,
-    /// How many pages use a picture.
-    users: HashMap<PictureKey, usize>,
-    /// How many pictures were scaled, not taken from here.
-    scaled: usize,
+/// What sizes the pictures of a layout: the cell, the zoom, the width of the
+/// window and what becomes of wide blocks. A layout with another scale
+/// shows its pictures at other sizes, so copies made for one are of no use
+/// to the other.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Scale {
+    pub cell: (u16, u16),
+    pub zoom: u16,
+    pub width: u16,
+    pub wide: Wide,
 }
 
 /// An image, by its key, what its pixels are and the size it is scaled to.
-type PictureKey = (ImageKey, u64, (u32, u32));
+pub type PictureKey = (ImageKey, u64, (u32, u32));
+
+/// A copy: its pixels, their id, and the scale of the layout that made or
+/// last found it.
+#[derive(Debug)]
+struct Entry {
+    pixels: Rc<Pixels>,
+    id: u64,
+    scale: Scale,
+}
+
+impl Entry {
+    /// Whether some layout holds the copy.
+    ///
+    /// The count is what tells: the pages of the encoder and the lines of
+    /// the pager hold the pixels as long as they are shown or kept, so a
+    /// copy is spare once the last of them goes. What the count cannot tell
+    /// is which sheet holds a copy, so no rule can prefer the copies of one
+    /// sheet over those of another, or say why a copy is held. When that is
+    /// needed, a record per sheet, kept in step with the pager's layouts,
+    /// is the way to go.
+    fn in_use(&self) -> bool {
+        Rc::strong_count(&self.pixels) > 1
+    }
+}
+
+/// One copy as the budget weighs it: its key, its bytes, and whether a
+/// layout holds it, whether it is the hole of an animation, and whether its
+/// image was looked for and not found.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Weight {
+    pub key: PictureKey,
+    pub bytes: u64,
+    pub in_use: bool,
+    pub hole: bool,
+    pub missed: bool,
+}
+
+/// Images scaled to the size a layout shows them at, kept from one layout
+/// to the next so that a layout does not scale every picture again. A copy
+/// a layout holds is in use; the others are spare and stay, until the
+/// budget lets them go, a new size or print of their picture replaces
+/// them, or a layout of a scale two before this one begins.
+#[derive(Debug, Default)]
+pub struct PictureCache {
+    entries: HashMap<PictureKey, Entry>,
+    /// The scale of the layout that is going on, or went on last.
+    scale: Scale,
+    /// The scale of the layout before the one of `scale`, whose spares stay.
+    before: Option<Scale>,
+    /// The images a lookup could not serve since the last scaling or layout.
+    missed: HashSet<ImageKey>,
+    /// How many pictures were scaled, not taken from here.
+    scaled: usize,
+}
 
 impl PictureCache {
     /// The pictures held, and how many were ever scaled.
@@ -47,76 +98,93 @@ impl PictureCache {
         self.scaled
     }
 
-    /// Begins a layout: no page is laid out yet. What the last layout held
-    /// stays until this one ends. The records are the cache's, not a layout's.
-    pub fn begin(&mut self) {
-        self.pending.clear();
-        self.pages.clear();
-        self.users.clear();
-    }
-
-    /// Ends a layout: what its pages did not use is let go.
-    pub fn finish(&mut self) {
-        let (users, pending) = (&self.users, &self.pending);
+    /// Begins a layout of `scale`. Spare copies of the scale before this
+    /// one and of this one stay; the older ones go. Nothing is missed yet.
+    pub fn begin(&mut self, scale: Scale) {
+        if scale != self.scale {
+            self.before = Some(self.scale);
+            self.scale = scale;
+        }
+        let (now, before) = (self.scale, self.before);
         self.entries
-            .retain(|key, _| users.contains_key(key) || pending.contains(key));
-        self.pending.clear();
+            .retain(|_, entry| entry.in_use() || entry.scale == now || Some(entry.scale) == before);
+        self.missed.clear();
     }
 
-    /// Says that the page whose first row is `first` is laid out, with the
-    /// pictures used since the last page. A page laid out again replaces
-    /// what it used before.
-    pub fn page_laid(&mut self, first: usize) {
-        let used = std::mem::take(&mut self.pending);
-        self.forget(first);
-        for key in &used {
-            *self.users.entry(key.clone()).or_default() += 1;
-        }
-        self.pages.insert(first, used);
-    }
-
-    /// Lets go of the page whose first row is `first`: its pictures that no
-    /// other page uses are let go of.
-    pub fn page_gone(&mut self, first: usize) {
-        for key in self.forget(first) {
-            self.entries.remove(&key);
-        }
-    }
-
-    /// Takes the page `first` from the pages, and gives the pictures that no
-    /// other page uses.
-    fn forget(&mut self, first: usize) -> Vec<PictureKey> {
-        let Some(used) = self.pages.remove(&first) else {
-            return Vec::new();
-        };
-        let mut unused = Vec::new();
-        for key in used {
-            if let Some(count) = self.users.get_mut(&key) {
-                *count -= 1;
-                if *count == 0 {
-                    self.users.remove(&key);
-                    unused.push(key);
-                }
-            }
-        }
-        unused
-    }
-
-    /// The picture under `key`, scaled by `scale` when it is not held.
+    /// The picture under `key`, scaled by `scale` when it is not held. A
+    /// scaling lets go of the spare copies of the same picture at other
+    /// sizes or prints, and clears what was missed.
     pub(super) fn get(
         &mut self,
         key: PictureKey,
         scale: impl FnOnce() -> RgbaImage,
     ) -> (Rc<Pixels>, u64) {
-        self.pending.insert(key.clone());
-        if let Some((pixels, id)) = self.entries.get(&key) {
-            return (Rc::clone(pixels), *id);
+        if let Some(entry) = self.entries.get_mut(&key) {
+            entry.scale = self.scale;
+            return (Rc::clone(&entry.pixels), entry.id);
         }
         self.scaled += 1;
+        self.missed.clear();
+        self.entries
+            .retain(|other, entry| other.0 != key.0 || entry.in_use());
         let (pixels, id) = Pixels::with_id(scale());
         let pixels = Rc::new(pixels);
-        self.entries.insert(key, (Rc::clone(&pixels), id));
+        let scale = self.scale;
+        let entry = Entry {
+            pixels: Rc::clone(&pixels),
+            id,
+            scale,
+        };
+        self.entries.insert(key, entry);
         (pixels, id)
+    }
+
+    /// The copy under `key`, if there is one and it is not a hole, without
+    /// scaling. When there is none, `key`'s image is noted as missed.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(super) fn find(&mut self, key: &PictureKey) -> Option<(Rc<Pixels>, u64)> {
+        match self.entries.get_mut(key) {
+            Some(entry) if entry.pixels.hole().is_none() => {
+                entry.scale = self.scale;
+                Some((Rc::clone(&entry.pixels), entry.id))
+            }
+            _ => {
+                self.missed.insert(key.0.clone());
+                None
+            }
+        }
+    }
+
+    /// Lets go of the copy under `key`, unless a layout holds it. Whether
+    /// it went.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn let_go(&mut self, key: &PictureKey) -> bool {
+        if self.entries.get(key).is_some_and(Entry::in_use) {
+            return false;
+        }
+        self.entries.remove(key).is_some()
+    }
+
+    /// Lets go of the spare copies of the images of `document`.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn forget(&mut self, document: usize) {
+        self.entries
+            .retain(|key, entry| key.0.document() != document || entry.in_use());
+        self.missed.retain(|key| key.document() != document);
+    }
+
+    /// Every copy with what the budget weighs it by.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn weights(&self) -> Vec<Weight> {
+        (self.entries.iter())
+            .map(|(key, entry)| Weight {
+                key: key.clone(),
+                bytes: pixel_bytes(entry.pixels.dimensions()),
+                in_use: entry.in_use(),
+                hole: entry.pixels.hole().is_some(),
+                missed: self.missed.contains(&key.0),
+            })
+            .collect()
     }
 }
 

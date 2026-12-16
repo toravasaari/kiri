@@ -575,7 +575,7 @@ fn a_page_laid_let_go_and_laid_again_is_the_same_page_with_its_band_and_its_mark
 }
 
 #[test]
-fn a_page_let_go_drops_its_pictures_from_the_cache_and_laid_again_gets_them_back() {
+fn a_page_let_go_leaves_its_pictures_in_the_cache_as_spares_and_laid_again_finds_them() {
     let text: String = (0..6000)
         .map(|n| format!("Paragraph {n} of a long document, with words to wrap.\n\n"))
         .collect();
@@ -600,17 +600,17 @@ fn a_page_let_go_drops_its_pictures_from_the_cache_and_laid_again_gets_them_back
         stands_in(&laid.lines()[first.start]),
         "the first page is let go"
     );
-    assert_eq!(cache.borrow().len(), 0, "its picture is not held");
+    assert_eq!(cache.borrow().len(), 1, "its picture stays, spare");
     assert_eq!(cache.borrow().scaled(), 1);
-    // Near the view it is laid out again, and gets its picture back.
+    // Near the view it is laid out again, and finds its picture.
     laid.show(content, &inputs, first.start..first.start + 10);
-    assert_eq!(cache.borrow().len(), 1, "the picture is back");
-    assert_eq!(cache.borrow().scaled(), 2);
-    // Far from the view, it is let go once more, and the picture with it.
+    assert_eq!(cache.borrow().len(), 1);
+    assert_eq!(cache.borrow().scaled(), 1, "not scaled again");
+    // Far from the view, it is let go once more, the picture staying.
     let end = laid.len();
     laid.show(content, &inputs, end - 10..end);
     assert!(stands_in(&laid.lines()[first.start]));
-    assert_eq!(cache.borrow().len(), 0);
+    assert_eq!(cache.borrow().len(), 1);
 }
 
 /// A code block of many more lines than a page takes, between two

@@ -33,10 +33,12 @@ use crate::typeset::block::Blocks;
 use crate::typeset::driver::{
     Basis, Content, Engine, Pen, Piece, Saved, Stack, Unit, end, stretch_done, units,
 };
+use crate::typeset::images::size::cell_size;
 use crate::typeset::inputs::Inputs;
 use crate::typeset::layout::{Derived, with_cells};
 use crate::typeset::near::{Highlight, Kind, Part, keeps, let_page_go};
 use crate::typeset::position::Pos;
+use crate::typeset::reading::engine::Scale;
 use crate::typeset::reading::pen::{Pixels, stretch_lines};
 use crate::typeset::style::{Line, Loading};
 use crate::typeset::walk::{Place, Walk};
@@ -164,7 +166,14 @@ impl Progress {
     /// than `size` lines cut in stretches of `size` lines.
     pub(super) fn begin(inputs: &Inputs, (first, at): (usize, usize), size: usize) -> Self {
         if let Some(reading) = &inputs.reading {
-            reading.pictures.borrow_mut().begin();
+            let (width, cell) = (inputs.caps.width, cell_size(&inputs.caps));
+            let scale = Scale {
+                cell,
+                zoom: reading.zoom,
+                width,
+                wide: reading.wide,
+            };
+            reading.pictures.borrow_mut().begin(scale);
         }
         // Reading mode cuts a code block of more than a page, whatever the
         // cell layout's stretch is.
@@ -355,17 +364,7 @@ pub(super) fn advance(
     } else if !run.done {
         run.frontier = frontier_after(&shown, &run.now);
     }
-    let gone = std::mem::take(&mut run.gone);
-    pages_gone(inputs, &gone);
-    gone
-}
-
-/// Lets go of the pictures of the pages whose rows are `gone`.
-pub(super) fn pages_gone(inputs: &Inputs, gone: &[Range<usize>]) {
-    if let Some(reading) = &inputs.reading {
-        let mut pictures = reading.pictures.borrow_mut();
-        gone.iter().for_each(|rows| pictures.page_gone(rows.start));
-    }
+    std::mem::take(&mut run.gone)
 }
 
 /// Where what is not laid out starts in the document, for the checkpoint

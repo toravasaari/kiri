@@ -29,7 +29,7 @@ use crate::typeset::images::{PlacedKey, ReadingKey};
 use crate::typeset::layout::expand_tabs;
 use crate::typeset::layout::{self, highlight};
 use crate::typeset::reading::Fonts;
-pub use crate::typeset::reading::copies::PictureCache;
+pub use crate::typeset::reading::copies::{PictureCache, Scale};
 use crate::typeset::reading::gallery::Gallery;
 use crate::typeset::reading::glyph_cache::GlyphCache;
 use crate::typeset::reading::hashes;

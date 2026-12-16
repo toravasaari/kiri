@@ -742,9 +742,6 @@ fn hide_front_matter(
 /// let go.
 pub(super) fn end(inputs: &Inputs, documents: std::ops::Range<usize>) {
     inputs.images.end_notes(documents);
-    if let Some(reading) = &inputs.reading {
-        reading.pictures.borrow_mut().finish();
-    }
 }
 
 /// Lines laid out, with the blocks they come from.
