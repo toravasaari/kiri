@@ -287,11 +287,11 @@ impl Encoder {
     /// ([`Encoder::set_budget`]). The marks serve the next
     /// [`Encoder::delete_unused`] only.
     pub fn near(&mut self, areas: &[Near<'_>], _images: &Images) {
-        // Without a budget, or under it, nothing is let go, so nothing needs
-        // marking: nothing is weighed between here and the delete.
-        match self.budget {
-            Some(budget) if self.ledger.bytes() > budget => {}
-            _ => return,
+        // Without a budget nothing is let go, so nothing needs marking. Under
+        // it the marks are made all the same: the frame's own sends are
+        // weighed after this, before the delete, and may take it over.
+        if self.budget.is_none() {
+            return;
         }
         let mut kept = Kept::default();
         let ids = |lines: &[Line], visible: Range<usize>, into: &mut HashSet<Identity>| {

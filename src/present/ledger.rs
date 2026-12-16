@@ -158,6 +158,7 @@ impl Ledger {
     /// The bytes the terminal may hold for the images in the ledger, each
     /// id once, also those it may have lost. The loading bands are not
     /// counted.
+    #[cfg(test)]
     pub(crate) fn bytes(&self) -> usize {
         self.images.values().map(|weight| weight.bytes).sum()
     }

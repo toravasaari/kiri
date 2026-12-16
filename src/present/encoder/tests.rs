@@ -1519,7 +1519,7 @@ fn with_no_budget_nothing_is_let_go() {
 }
 
 #[test]
-fn under_the_budget_the_walk_is_not_made_and_nothing_is_let_go() {
+fn under_the_budget_nothing_is_let_go() {
     let caps = caps();
     let (mut encoder, _, images) = holding(3, 2, &caps);
     let (lines, _) = parts_of_a_page(3);
@@ -1530,11 +1530,6 @@ fn under_the_budget_the_walk_is_not_made_and_nothing_is_let_go() {
         drawn: &lines[..1],
     };
     encoder.near(&[area], &images);
-    assert!(
-        encoder.kept.view.is_empty() && encoder.kept.near.is_empty(),
-        "marked: {:?}",
-        encoder.kept
-    );
     let mut out = Vec::new();
     encoder.idle_frame(&mut out).unwrap();
     assert!(out.is_empty(), "{out:?}");
@@ -1583,6 +1578,47 @@ fn past_the_budget_the_parts_far_from_the_view_are_deleted_and_sent_again_under_
     assert!(
         String::from_utf8_lossy(&out).contains("\x1b_Ga=T,"),
         "{out:?}"
+    );
+}
+
+#[test]
+fn a_frame_whose_own_sends_go_past_the_budget_lets_go_of_a_part_far_from_the_view() {
+    let caps = caps();
+    let (lines, placements) = parts_of_a_page(4);
+    let images = images_of(4);
+    let (mut encoder, mut out) = (Encoder::new(), Vec::new());
+    // The third part is sent first, so that it is the oldest; the first
+    // two a frame later.
+    let mut id = |encoder: &mut Encoder, part: usize| {
+        (encoder.id(&placements[part], &images, &caps, &mut out)).unwrap()
+    };
+    let near = id(&mut encoder, 2);
+    encoder.idle_frame(&mut Vec::new()).unwrap();
+    let far = [id(&mut encoder, 0), id(&mut encoder, 1)];
+    for _ in 0..2 {
+        encoder.idle_frame(&mut Vec::new()).unwrap();
+    }
+    // At the budget before the frame; its send of the fourth part, in
+    // view, takes the terminal past it.
+    encoder.set_budget(Some(3 * PART));
+    encoder.near(
+        &[Near {
+            lines: &lines[60..],
+            visible: 30..60,
+            drawn: &lines[90..],
+        }],
+        &images,
+    );
+    encoder.start_frame();
+    id(&mut encoder, 3);
+    let mut deleted = Vec::new();
+    encoder.delete_unused(&mut deleted).unwrap();
+    let first = far.into_iter().min_by_key(|id| id.value()).unwrap();
+    let text = |bytes: Vec<u8>| String::from_utf8(bytes).unwrap();
+    assert_eq!(
+        text(deleted),
+        text(deletes(&[first])),
+        "the part near is {near:?}"
     );
 }
 
