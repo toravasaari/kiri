@@ -672,7 +672,13 @@ impl Origin<'_, '_> {
         debug_assert!(self.arrived.is_empty(), "the images that came go in first");
         let keys: Vec<&ImageKey> = self.planned.iter().map(|job| &job.key).collect();
         let first = loading::nearest(lines, visible.clone());
-        let (budget, back, copies) = (self.budget, &self.return_screen, self.copies());
+        // The copies count only when some picture was let go of.
+        let copies = if images.has_evicted() {
+            self.copies()
+        } else {
+            Copies::default()
+        };
+        let (budget, back) = (self.budget, &self.return_screen);
         // The pictures that may go, made once: as keys for the note, and as
         // a flag for each planned picture for `wanted`.
         let goes: Vec<bool> = self.planned.iter().map(Job::may_go).collect();

@@ -60,10 +60,7 @@ fn copy(name: &str, bytes: u64, in_use: bool) -> Weight {
 
 /// Reading mode's copies `weights`, with reading mode on.
 fn copies(weights: Vec<Weight>) -> Copies {
-    Copies {
-        weights,
-        drawn: true,
-    }
+    Copies::new(weights, true)
 }
 
 /// Kitty in 80 columns of cells of 10 × 20 pixels, with pictures `names`
@@ -638,10 +635,7 @@ fn with_reading_mode_off_the_copies_go_before_the_decoded_pictures() {
     // 400 + 200 bytes against 400: reading mode's own order lets the pixels
     // of the picture go first, the cells layout the copy.
     let on = copies(weights.clone());
-    let off = Copies {
-        drawn: false,
-        weights,
-    };
+    let off = Copies::new(weights, false);
     assert_eq!(evictions(&images, &on, 400, &[Some(&top)]), pixels(&["a"]));
     let gone = evictions(&images, &off, 400, &[Some(&top)]);
     assert_eq!(copies_of(&gone), [("a".to_owned(), 200)]);
@@ -741,10 +735,7 @@ fn a_picture_missed_at_some_size_is_not_held_by_its_copy_at_another() {
 fn in_cells_mode_a_picture_let_go_of_is_not_held_by_its_copy() {
     let (images, print) = let_go_of(holding(&[("a", 100)]), "a");
     let protected: HashSet<ImageKey> = keys(&["a"]).into_iter().collect();
-    let off = Copies {
-        weights: vec![copy_of("a", print, 40)],
-        drawn: false,
-    };
+    let off = Copies::new(vec![copy_of("a", print, 40)], false);
     assert_eq!(by_copy((&images, &off), &key("a")), None);
     assert!(!super::held((&images, &off), &protected, &key("a")));
 }
@@ -787,4 +778,24 @@ fn a_note_weighs_a_picture_a_copy_holds_by_the_copy() {
     let none = copies(Vec::new());
     let note = Note::of(&lines, at..at + 1, all, (&inputs.images, &none, budget));
     assert!(note.cut);
+}
+
+#[test]
+fn showing_adds_the_copies_of_one_image_among_many() {
+    let (images, print) = let_go_of(holding(&[("a", 100), ("b", 100)]), "a");
+    let mut missed = copy_of("c", print, 5);
+    missed.missed = true;
+    let held = copies(vec![
+        copy_of("b", print, 7),
+        copy_of("a", print, 40),
+        missed,
+        copy_of("a", print, 2),
+        copy_of("a", print + 1, 9),
+    ]);
+    assert_eq!(held.showing(&key("a"), print), Some(42));
+    assert_eq!(held.showing(&key("a"), print + 1), Some(9));
+    assert_eq!(held.showing(&key("b"), print), Some(7));
+    assert_eq!(held.showing(&key("c"), print), None);
+    assert_eq!(held.showing(&key("d"), print), None);
+    assert_eq!(by_copy((&images, &held), &key("a")), Some(42));
 }

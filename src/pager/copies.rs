@@ -30,10 +30,7 @@ impl Copied {
     /// mode is on.
     pub(super) fn weigh(&self, reading: bool) -> Copies {
         let weights = (self.cache.as_ref()).map_or(Vec::new(), |cache| cache.borrow().weights());
-        Copies {
-            weights,
-            drawn: reading,
-        }
+        Copies::new(weights, reading)
     }
 
     /// Lets go of the spare copy `key`.

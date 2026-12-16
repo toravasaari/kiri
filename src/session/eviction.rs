@@ -29,7 +29,8 @@
 //! note is what going back to it shows. "Protected" is this module's word:
 //! the ledger's `Kept` and the loads' `Need::Kept` mean other things.
 
-use std::collections::HashSet;
+use std::cell::OnceCell;
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
 use crate::base::budget::{self, Candidate};
@@ -49,9 +50,32 @@ pub struct Copies {
     /// Whether reading mode is on. Cells mode draws no copy, so its spare
     /// copies go before every decoded picture.
     pub drawn: bool,
+    /// Where the weights of each image are, made when first asked, so that
+    /// [`Copies::showing`] looks an image up and does not scan every weight.
+    index: Index,
+}
+
+/// The places in [`Copies::weights`] of the weights of each image, in order.
+/// Two copies are alike whatever their index has made.
+#[derive(Debug, Clone, Default)]
+struct Index(OnceCell<HashMap<ImageKey, Vec<usize>>>);
+
+impl PartialEq for Index {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
 }
 
 impl Copies {
+    /// The copies `weights`, with reading mode on when `drawn`.
+    pub fn new(weights: Vec<Weight>, drawn: bool) -> Self {
+        Self {
+            weights,
+            drawn,
+            index: Index::default(),
+        }
+    }
+
     /// The bytes of the copies that show the picture `key` of the print
     /// `print`: those of the layout's scale that are not the hole of an
     /// animation, when reading mode is on and no lookup missed a copy of it
@@ -63,8 +87,20 @@ impl Copies {
         if !self.drawn {
             return None;
         }
+        let index = self.index.0.get_or_init(|| {
+            let mut index: HashMap<ImageKey, Vec<usize>> = HashMap::new();
+            for (at, weight) in self.weights.iter().enumerate() {
+                index.entry(weight.key.0.clone()).or_default().push(at);
+            }
+            index
+        });
         let mut bytes = None;
-        for weight in self.weights.iter().filter(|weight| weight.key.0 == *key) {
+        for weight in index
+            .get(key)
+            .into_iter()
+            .flatten()
+            .map(|&at| &self.weights[at])
+        {
             if weight.missed {
                 return None;
             }
