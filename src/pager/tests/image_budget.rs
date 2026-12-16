@@ -246,6 +246,7 @@ impl<'a> Photos<'a> {
             stopped: camera.stopped.borrow().clone(),
             out: String::from_utf8_lossy(&terminal.out).into_owned(),
             updates: terminal.updates(),
+            copies: terminal.copied.clone(),
         }
     }
 }
@@ -264,7 +265,6 @@ struct Run {
     /// How many reads there had been before each frame.
     reads: Vec<usize>,
     /// The decodes started.
-            copies: terminal.copied.clone(),
     starts: Vec<(usize, ImageKey)>,
     /// The measures started.
     measures: Vec<(usize, ImageKey)>,
@@ -273,6 +273,8 @@ struct Run {
     out: String,
     /// The synchronized update of each frame.
     updates: Vec<String>,
+    /// Reading mode's copies after each frame.
+    copies: Vec<Copies>,
 }
 
 impl Run {
@@ -292,8 +294,6 @@ fn measured_once_and_all_decoded(run: &Run, count: usize) {
     assert_eq!(
         (run.measures.len(), measured.len()),
         (count, count),
-    /// Reading mode's copies after each frame.
-    copies: Vec<Copies>,
         "{:?}",
         run.measures
     );
@@ -445,6 +445,7 @@ fn photos_decoded_before_the_pager_opened_are_let_go_of_past_the_budget() {
         measures: run.measures.clone(),
         stopped: run.stopped.clone(),
         out: String::new(),
+        copies: Vec::new(),
         updates: Vec::new(),
     };
     within(&after, 16 * MEGABYTE as u64, bytes_of(SMALL));
@@ -484,7 +485,6 @@ fn the_loads_of_what_is_wanted_carry_on_until_they_come_and_stop_when_not_wanted
     assert_eq!(stopped, wanted);
 }
 
-        copies: Vec::new(),
 /// A run that opens a second document of photos over the first from its
 /// fourth photo, pages down in it, and goes back, on kitty or `sixel`:
 /// with `resize`, the window is narrower from the second page down on.
@@ -647,55 +647,15 @@ fn in_reading_mode_the_photos_on_the_parts_in_view_are_held_past_a_small_budget(
         "{:?}",
         run.held
     );
-    measured_once_and_all_decoded(&run, 24);
-}
-
-/// A run of the photos whose first is an animation of three frames of 6.4
-/// MB, over the budget of 16 MB alone: started, scrolled away from to the
-/// end, so that it is let go of, and back, where it is started again when
-/// `again`.
-fn clip_run(again: bool) -> Run {
-    let start: [&[u8]; 2] = if again { [b"\t", b"p"] } else { [b"", b""] };
-    let mut keys: Vec<&[u8]> = vec![b"", b"", b"\t", b"p", b"", b"", b"G", b"", b"", b"", b"g"];
-    keys.extend([b"".as_slice(), b""]);
-    keys.extend(start);
-    keys.extend([b"".as_slice(), b"", b"q"]);
-    let mut photos = Photos::new(photos(24, None), SMALL, keys);
-    photos.budget = Some(16 * MEGABYTE as u64);
-    photos.clip = true;
-    photos.run(always)
-}
-
-#[test]
-fn an_animation_let_go_of_is_read_again_and_plays_when_started() {
-    // The encoder's `Frames` may hold the `Arc` of an animation that plays,
-    // so the bytes of one let go of are not freed until it stops; the store
-    // counts them gone all the same. Nothing panics, and the animation that
-    // was let go of is read again and sends its frames again when started.
-    let (still, started) = (clip_run(false), clip_run(true));
-    for run in [&still, &started] {
-        let loads = run
-            .starts
-            .iter()
-            .filter(|(_, key)| key.to_string() == "p01.png");
-        assert!(loads.count() >= 2, "it reads again: {:?}", run.starts);
-    }
-    let frames = |run: &Run| run.out.matches("a=f").count();
-    assert!(
-        frames(&started) > frames(&still),
-        "{} frames sent with the second start, {} without",
-        frames(&started),
-        frames(&still)
-    );
     // The copies are weighed too: those no layout holds are let go of as the
     // decoded pictures are, so a scroll leaves at most the two it has just
     // passed, not the 24 it went by.
     let spare = |copies: &Copies| copies.weights.iter().filter(|copy| !copy.in_use).count();
     assert!(run.copies.iter().any(|copies| spare(copies) > 0));
     assert!(run.copies.iter().all(|copies| spare(copies) <= 2));
+    measured_once_and_all_decoded(&run, 24);
 }
 
-#[test]
 #[test]
 fn reading_mode_off_and_back_within_the_budget_finds_the_copies_the_budget_kept() {
     // Turned off, no layout holds a copy, so all are spare; the budget has
@@ -746,6 +706,46 @@ fn with_reading_mode_off_the_copies_go_before_the_decoded_pictures_over_a_small_
     assert_eq!(*run.held.last().unwrap(), 3 * bytes_of(SMALL));
 }
 
+/// A run of the photos whose first is an animation of three frames of 6.4
+/// MB, over the budget of 16 MB alone: started, scrolled away from to the
+/// end, so that it is let go of, and back, where it is started again when
+/// `again`.
+fn clip_run(again: bool) -> Run {
+    let start: [&[u8]; 2] = if again { [b"\t", b"p"] } else { [b"", b""] };
+    let mut keys: Vec<&[u8]> = vec![b"", b"", b"\t", b"p", b"", b"", b"G", b"", b"", b"", b"g"];
+    keys.extend([b"".as_slice(), b""]);
+    keys.extend(start);
+    keys.extend([b"".as_slice(), b"", b"q"]);
+    let mut photos = Photos::new(photos(24, None), SMALL, keys);
+    photos.budget = Some(16 * MEGABYTE as u64);
+    photos.clip = true;
+    photos.run(always)
+}
+
+#[test]
+fn an_animation_let_go_of_is_read_again_and_plays_when_started() {
+    // The encoder's `Frames` may hold the `Arc` of an animation that plays,
+    // so the bytes of one let go of are not freed until it stops; the store
+    // counts them gone all the same. Nothing panics, and the animation that
+    // was let go of is read again and sends its frames again when started.
+    let (still, started) = (clip_run(false), clip_run(true));
+    for run in [&still, &started] {
+        let loads = run
+            .starts
+            .iter()
+            .filter(|(_, key)| key.to_string() == "p01.png");
+        assert!(loads.count() >= 2, "it reads again: {:?}", run.starts);
+    }
+    let frames = |run: &Run| run.out.matches("a=f").count();
+    assert!(
+        frames(&started) > frames(&still),
+        "{} frames sent with the second start, {} without",
+        frames(&started),
+        frames(&still)
+    );
+}
+
+#[test]
 fn the_status_line_counts_the_photos_rendering_and_not_the_measures() {
     // The measures come at the second read; the decodes after them never.
     let keys: Vec<&[u8]> = vec![b"", b"", b"", b"q"];
