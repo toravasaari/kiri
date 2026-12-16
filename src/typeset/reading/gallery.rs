@@ -58,8 +58,8 @@ impl Gallery<'_> {
             }
             Some(pixels)
         };
-        // A failure shows nothing, a diagram's its reason, whatever stands in
-        // while it loads again.
+        // A failure shows nothing (a diagram shows its reason), even when
+        // something stands in while it loads again.
         if let Some(Err(error)) = self.images.get(&key) {
             return match (error, language) {
                 (ImageError::Diagram { reason, .. }, Some(language)) => {
