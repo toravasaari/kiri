@@ -8,6 +8,7 @@ pub mod engine;
 pub mod fonts;
 mod gallery;
 pub mod glyph_cache;
+mod hashes;
 mod inlines;
 pub mod layers;
 mod look;

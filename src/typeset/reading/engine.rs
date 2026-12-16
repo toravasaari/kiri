@@ -19,10 +19,8 @@
 //! the paths.
 
 use std::cell::RefCell;
-use std::collections::hash_map::DefaultHasher;
 use std::collections::{HashMap, HashSet};
 use std::fmt;
-use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 
 use image::RgbaImage;
@@ -36,6 +34,7 @@ use crate::typeset::layout::{self, highlight};
 use crate::typeset::reading::Fonts;
 use crate::typeset::reading::gallery::Gallery;
 use crate::typeset::reading::glyph_cache::GlyphCache;
+use crate::typeset::reading::hashes;
 use crate::typeset::reading::look::mark_colors;
 #[cfg(test)]
 use crate::typeset::reading::page::LinkPlace;
@@ -539,49 +538,23 @@ pub fn lines(blocks: &[impl Laid], ids: &[Ids], reading: &Reading, setting: &Set
     let (blocks, ids) = (&blocks[..taken], &ids[..taken.min(ids.len())]);
     super::animated::show_first_frames(&mut page, images);
     let rows = ((page.height / cell_height).ceil() as u16).max(1);
-    // The id names these pixels to the terminal, which keeps an image it
-    // holds under the same id, so it must cover everything that changes
-    // them: the blocks, the look (every colour, and the font size), the
-    // code theme (its tokens' colours can differ where the block's do not),
-    // the sizes, whether wide blocks wrap or scroll, whether headings
-    // snap to rows, the margin the page goes on with, the pictures, by
-    // their pixels, or by the room they take while they load, and the
-    // fonts by their fingerprint, once the text was
-    // laid out in them: a page without text does not scan the fonts. An
-    // input to the pixels that is not here yet goes in here too.
-    let mut hasher = DefaultHasher::new();
-    blocks.hash(&mut hasher);
-    (reading.fonts.loaded().then(|| reading.fonts.fingerprint())).hash(&mut hasher);
-    format!("{look:?}").hash(&mut hasher);
-    (
-        text.to_bits(),
-        cell,
-        columns,
-        reading.wide,
-        reading.snap,
-        &code.theme,
-    )
-        .hash(&mut hasher);
-    page.pictures.hash(&mut hasher);
-    for loading in page.loading.iter().filter(|loading| loading.loading) {
-        let (rows, x, width) = (&loading.rows, loading.x, loading.width);
-        let room = [rows.start, rows.end, x, width].map(f32::to_bits);
-        (&loading.key, room).hash(&mut hasher);
-    }
-    setting.margin.map(f32::to_bits).hash(&mut hasher);
-    // A stretch of a code block is its text, what is before it, which its
-    // colours come from, and how wide the block is, which its box has from.
-    // A page may hold the end of one block and the start of another, and
-    // then covers both.
-    for open in [setting.open.as_ref(), open.as_ref()].into_iter().flatten() {
-        (open.before, open.natural.to_bits()).hash(&mut hasher);
-    }
+    let shared = hashes::Shared {
+        fonts: &reading.fonts,
+        look: format!("{look:?}"),
+        sizes: (text, cell, columns),
+        wide: reading.wide,
+        snap: reading.snap,
+        theme: &code.theme,
+        margin: setting.margin,
+        open: [setting.open.as_ref(), open.as_ref()],
+    };
+    let id = hashes::page_id(blocks, &shared, &page);
     let loading = page.loading.clone();
     let writer = one.background.filter(|_| caps.color);
     let part_columns = page.part_columns((cell, columns, rows), writer, &caps.palette);
     let link_rows = places::LinkRows::new(&page, rows, cell_height);
     let parts = Rc::new(Parts {
-        id: hasher.finish(),
+        id,
         page,
         cell,
         columns,
