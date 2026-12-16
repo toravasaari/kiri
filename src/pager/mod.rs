@@ -378,7 +378,8 @@ impl<T: Terminal> Driver<'_, '_, '_, T> {
         closed.end.grown =
             ready::read_again((views, session), sheet, closed.document, reread, inputs);
         let ended = ((&mut self.layouts, &mut self.views), sheet);
-        let may_go = (self.tools.source.may_go(), self.tools.source.budget);
+        let source = &self.tools.source;
+        let may_go = (source.may_go(), source.budget, source.copies());
         ready::ended(
             ended.0,
             (ended.1, may_go),
@@ -671,7 +672,7 @@ impl Origin<'_, '_> {
         debug_assert!(self.arrived.is_empty(), "the images that came go in first");
         let keys: Vec<&ImageKey> = self.planned.iter().map(|job| &job.key).collect();
         let first = loading::nearest(lines, visible.clone());
-        let (budget, back) = (self.budget, &self.return_screen);
+        let (budget, back, copies) = (self.budget, &self.return_screen, self.copies());
         // The pictures that may go, made once: as keys for the note, and as
         // a flag for each planned picture for `wanted`.
         let goes: Vec<bool> = self.planned.iter().map(Job::may_go).collect();
@@ -679,12 +680,14 @@ impl Origin<'_, '_> {
             .filter(|(_, go)| **go)
             .map(|(job, _)| job.key.clone())
             .collect();
+        let held = (images, &copies);
         let protected = || {
-            let made = || Note::of(lines, visible.clone(), may_go.clone(), (images, budget));
+            let weigh = (images, &copies, budget);
+            let made = || Note::of(lines, visible.clone(), may_go.clone(), weigh);
             let note = note.get_or_insert_with(made);
-            eviction::protected(images, budget, Some(note), back)
+            eviction::protected(held, budget, Some(note), back)
         };
-        let wanted = eviction::wanted(&keys, &goes, &first, images, protected);
+        let wanted = eviction::wanted(&keys, &goes, &first, held, protected);
         self.loads.want(&self.planned, wanted);
         self.wanted_at = Some(visible);
     }
@@ -696,8 +699,11 @@ impl Origin<'_, '_> {
     /// pictures to let go of ([`eviction::lets_go`]). Otherwise nothing, so
     /// that a scroll with no picture let go of or measured walks no lines.
     /// The two share the walk of the lines, which goes out from the view
-    /// only as far as the budget needs ([`Note::of`]).
+    /// only as far as the budget needs ([`Note::of`]). The copies of a view
+    /// that closed go too, once no frame shows them: a round may not start
+    /// again soon, now that a picture a copy holds is not read again.
     fn moved(&mut self, images: &crate::images::Images, lines: &[Line], visible: Range<usize>) {
+        self.copied.forget_closed();
         let mut note = None;
         let told = self.wanted_at.as_ref() == Some(&visible);
         if images.has_evicted() && !told && self.arrived.is_empty() {
@@ -705,14 +711,15 @@ impl Origin<'_, '_> {
         }
         if self.weighed_at.as_ref() != Some(&visible) {
             self.weighed_at = Some(visible.clone());
+            let copies = self.copies();
             // The keys are cloned in the closure, which `lets_go` calls only
             // when the store is over the budget.
             let top = || {
-                let weigh = (images, self.budget);
+                let weigh = (images, &copies, self.budget);
                 let made = || Note::of(lines, visible, self.may_go(), weigh);
                 note.get_or_insert_with(made).clone()
             };
-            let held = (images, &self.copies());
+            let held = (images, &copies);
             self.lets_go = eviction::lets_go(held, self.budget, top, &self.return_screen);
         }
     }

@@ -16,7 +16,10 @@
 //!
 //! The budget counts reading mode's scaled copies of the pictures too
 //! ([`total`]). A copy a layout holds is counted and stays; the spare ones go
-//! with the decoded pictures in one order ([`evictions`], [`Gone`]).
+//! with the decoded pictures in one order ([`evictions`], [`Gone`]). A
+//! picture let go of whose copy reading mode shows it from is held by the
+//! copy, weighs what the copy does, and is not read again, even in view
+//! ([`by_copy`]).
 //!
 //! A view's pictures and their order come from the walk of its lines
 //! (`src/typeset/placements.rs`), a part of a reading page giving the
@@ -48,6 +51,51 @@ pub struct Copies {
     pub drawn: bool,
 }
 
+impl Copies {
+    /// The bytes of the copies that show the picture `key` of the print
+    /// `print`: those of the layout's scale that are not the hole of an
+    /// animation, when reading mode is on and no lookup missed a copy of it
+    /// since its document was last laid out anew. Those are the copies a
+    /// layout of now finds it at. `None` when there are none: in cells mode,
+    /// which draws no copy; at another size, as after a resize; or when a
+    /// place shows the picture at a size it has no copy of.
+    pub fn showing(&self, key: &ImageKey, print: u64) -> Option<u64> {
+        if !self.drawn {
+            return None;
+        }
+        let mut bytes = None;
+        for weight in self.weights.iter().filter(|weight| weight.key.0 == *key) {
+            if weight.missed {
+                return None;
+            }
+            if weight.key.1 == print && !weight.earlier && !weight.hole {
+                bytes = Some(bytes.unwrap_or(0) + weight.bytes);
+            }
+        }
+        bytes
+    }
+}
+
+/// The bytes of the copies that hold the picture `key` of `images` in place
+/// of its pixels, which were let go of: the copies scaled from those pixels
+/// ([`Images::print`]) that reading mode shows it from ([`Copies::showing`]).
+/// Such a picture is held, and is not read again. `None` for a picture
+/// that is not let go of, or was only measured.
+pub fn by_copy((images, copies): (&Images, &Copies), key: &ImageKey) -> Option<u64> {
+    if !images.is_evicted(key) {
+        return None;
+    }
+    copies.showing(key, images.print(key)?)
+}
+
+/// The bytes the picture `key` takes when it is held: those of the copies
+/// that hold it ([`by_copy`]), or else its pixels, those it had before they
+/// were let go of, or those its measure says it will take
+/// ([`Images::bytes_of`]).
+fn bytes_of(held: (&Images, &Copies), key: &ImageKey) -> u64 {
+    by_copy(held, key).unwrap_or_else(|| held.0.bytes_of(key))
+}
+
 /// Every byte the budget weighs: the decoded pictures `images` holds and
 /// every copy of `copies`, those a layout holds included.
 pub fn total(images: &Images, copies: &Copies) -> u64 {
@@ -72,18 +120,18 @@ pub struct Note {
 
 impl Note {
     /// The note of a view whose round ended with `lines`, of which those of
-    /// `visible` were on the screen, and whose documents let `may_go` go.
-    /// The lines are walked outwards from the view only as far as
-    /// [`protected`] can look with `budget` bytes for the pictures in
-    /// `images`: past the pictures in view, until those farther out take
-    /// more than the budget, or one that may go has no size yet. A long
-    /// document is then not walked whole at each key that moves the view;
-    /// the pictures it leaves out go first, as those of lines not laid out.
+    /// `visible` were on the screen, and whose documents let `may_go` go. The
+    /// lines are walked outwards from the view only as far as [`protected`] can
+    /// look with `budget` bytes for the pictures in `images` and the copies
+    /// `copies`: past the pictures in view, until those farther out take more
+    /// than the budget, or one that may go has no size yet. A long document is
+    /// then not walked whole at each key that moves the view; the pictures it
+    /// leaves out go first, as those of lines not laid out.
     pub fn of(
         lines: &[Line],
         visible: Range<usize>,
         may_go: Vec<ImageKey>,
-        (images, budget): (&Images, u64),
+        (images, copies, budget): (&Images, &Copies, u64),
     ) -> Note {
         let goes: HashSet<&ImageKey> = may_go.iter().collect();
         let (mut seen, mut placed, mut bytes) = (HashSet::new(), Vec::new(), 0u64);
@@ -96,7 +144,7 @@ impl Note {
             for key in pictures(&found).into_iter().filter(|key| seen.insert(*key)) {
                 placed.push((key.clone(), found.in_view()));
                 if !found.in_view() {
-                    bytes = bytes.saturating_add(images.bytes_of(key));
+                    bytes = bytes.saturating_add(bytes_of((images, copies), key));
                     stop |= bytes > budget || (goes.contains(key) && not_sized(images, key));
                 }
             }
@@ -170,34 +218,36 @@ pub fn in_view(lines: &[Line], visible: Range<usize>) -> Vec<&ImageKey> {
         .collect()
 }
 
-/// The pictures that are not let go of, and are read again when they were,
-/// with `budget` bytes for the pictures held: those `top`'s note had in
-/// view, always; then `return_screen`, the pictures the view under it
-/// showed, while they fit the budget; then `top`'s other pictures, nearest
-/// first, while they fit. A large picture of the top stops the walk
-/// outwards, though a smaller one farther out would fit: the set is then the
-/// pictures nearest the view, which is simple to say and keeps no gap. A
-/// picture of the top that may go and has no size yet stops it too, as what
-/// it will take is not known. A return-screen picture that does not fit is
-/// only left out. Without a note of the top, as in a view's first round, the
-/// return screen alone.
+/// The pictures that are not let go of, and are read again when they were and
+/// no copy holds them, with `budget` bytes for the pictures `images` and the
+/// copies `copies` hold, a picture a copy holds weighing what the copy does
+/// ([`by_copy`]): those `top`'s note had in view, always; then `return_screen`,
+/// the pictures the view under it showed, while they fit the budget; then
+/// `top`'s other pictures, nearest first, while they fit. A large picture of
+/// the top stops the walk outwards, though a smaller one farther out would fit:
+/// the set is then the pictures nearest the view, which is simple to say and
+/// keeps no gap. A picture of the top that may go and has no size yet stops it
+/// too, as what it will take is not known. A return-screen picture that does
+/// not fit is only left out. Without a note of the top, as in a view's first
+/// round, the return screen alone.
 pub fn protected(
-    images: &Images,
+    (images, copies): (&Images, &Copies),
     budget: u64,
     top: Option<&Note>,
     return_screen: &[ImageKey],
 ) -> HashSet<ImageKey> {
+    let weigh = |key| bytes_of((images, copies), key);
     let mut set = HashSet::new();
     let mut bytes = 0u64;
     for key in top.into_iter().flat_map(Note::in_view) {
         if set.insert(key.clone()) {
-            bytes = bytes.saturating_add(images.bytes_of(key));
+            bytes = bytes.saturating_add(weigh(key));
         }
     }
     // A return-screen picture that does not fit is skipped: it must not take
     // the protection of the top's near pictures, which a larger one stops.
     for key in return_screen {
-        let more = bytes.saturating_add(images.bytes_of(key));
+        let more = bytes.saturating_add(weigh(key));
         if !set.contains(key) && more <= budget {
             set.insert(key.clone());
             bytes = more;
@@ -212,7 +262,7 @@ pub fn protected(
         if may_go.contains(key) && not_sized(images, key) {
             break;
         }
-        let more = bytes.saturating_add(images.bytes_of(key));
+        let more = bytes.saturating_add(weigh(key));
         if more > budget {
             break;
         }
@@ -230,32 +280,37 @@ fn not_sized(images: &Images, key: &ImageKey) -> bool {
 
 /// Whether the pager counts `key` as held, so that it starts no load of
 /// it: when `images` has it, and when its pixels were let go of and it is
-/// not `protected`.
-pub fn held(images: &Images, protected: &HashSet<ImageKey>, key: &ImageKey) -> bool {
-    images.get(key).is_some() || (images.is_evicted(key) && !protected.contains(key))
+/// not `protected` or a copy of `copies` holds it ([`by_copy`]).
+pub fn held(
+    (images, copies): (&Images, &Copies),
+    protected: &HashSet<ImageKey>,
+    key: &ImageKey,
+) -> bool {
+    let copied = || by_copy((images, copies), key).is_some();
+    images.get(key).is_some() || (images.is_evicted(key) && (!protected.contains(key) || copied()))
 }
 
-/// The images of `planned` to load, as [`loading::wanted`] gives them with
-/// the rule of [`held`], `first` first, but without the pictures let go of
-/// that are not protected: a load of one of those that is under way stops,
-/// as the loads stop what they are not told. A picture that may go
-/// (`may_go[at]` for `planned[at]`) and that `images` has no outcome and no
-/// size for is measured first ([`Need::Measure`]): it is decoded once it is
-/// protected, as one let go of is. `protected` makes the set; it is called
-/// only when some picture was let go of or measured, so that otherwise no
-/// line is walked.
+/// The images of `planned` to load, as [`loading::wanted`] gives them with the
+/// rule of [`held`] for `images` and the copies `copies`, `first` first, but
+/// without the pictures let go of that are not protected: a load of one of
+/// those that is under way stops, as the loads stop what they are not told. A
+/// picture that may go (`may_go[at]` for `planned[at]`) and that `images` has
+/// no outcome and no size for is measured first ([`Need::Measure`]): it is
+/// decoded once it is protected, as one let go of is. `protected` makes the
+/// set; it is called only when some picture was let go of or measured, so that
+/// otherwise no line is walked.
 pub fn wanted(
     planned: &[&ImageKey],
     may_go: &[bool],
     first: &[ImageKey],
-    images: &Images,
+    (images, copies): (&Images, &Copies),
     protected: impl FnOnce() -> HashSet<ImageKey>,
 ) -> Vec<(usize, Need)> {
     let protected = match images.has_evicted() {
         true => protected(),
         false => HashSet::new(),
     };
-    let held = |key: &ImageKey| held(images, &protected, key);
+    let held = |key: &ImageKey| held((images, copies), &protected, key);
     let mut wanted = loading::wanted(planned.iter().copied(), first, held);
     let gone = |key: &ImageKey| images.is_evicted(key) && !protected.contains(key);
     wanted.retain(|&(at, _)| !gone(planned[at]));
@@ -305,7 +360,7 @@ pub fn evictions(
     }
     let under = below.last().copied().flatten();
     let return_screen: Vec<ImageKey> = under.into_iter().flat_map(Note::in_view).cloned().collect();
-    let protected = protected(images, budget, *top, &return_screen);
+    let protected = protected((images, copies), budget, *top, &return_screen);
     let spares = Spares::of(images, copies, deck);
     let mut order = Order {
         total: &mut total,

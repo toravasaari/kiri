@@ -106,7 +106,7 @@ fn a_note_has_the_pictures_of_the_lines_in_view_first_then_by_distance() {
             &lines,
             at..at + 3,
             keys(&["b.png"]),
-            (&inputs.images, u64::MAX),
+            (&inputs.images, &Copies::default(), u64::MAX),
         );
         assert_eq!(note.placed[0], (key("b.png"), true), "reading: {reading}");
         assert_eq!(note.in_view().collect::<Vec<_>>(), [&key("b.png")]);
@@ -131,14 +131,19 @@ fn a_page_with_two_pictures_one_in_view_gives_that_one_first() {
         &lines,
         last - 2..last,
         Vec::new(),
-        (&inputs.images, u64::MAX),
+        (&inputs.images, &Copies::default(), u64::MAX),
     );
     assert_eq!(
         note.placed,
         [(key("b.png"), true), (key("a.png"), false)],
         "the picture in view first"
     );
-    let note = Note::of(&lines, 0..2, Vec::new(), (&inputs.images, u64::MAX));
+    let note = Note::of(
+        &lines,
+        0..2,
+        Vec::new(),
+        (&inputs.images, &Copies::default(), u64::MAX),
+    );
     assert_eq!(note.placed, [(key("a.png"), true), (key("b.png"), false)]);
 }
 
@@ -146,7 +151,7 @@ fn a_page_with_two_pictures_one_in_view_gives_that_one_first() {
 fn the_pictures_in_view_are_protected_even_when_they_alone_are_over_the_budget() {
     let images = holding(&[("a", 100), ("b", 100), ("c", 100)]);
     let top = note(&["a", "b", "c"], &["a", "b"], &["a", "b", "c"]);
-    let protected = protected(&images, 100, Some(&top), &[]);
+    let protected = protected((&images, &Copies::default()), 100, Some(&top), &[]);
     assert_eq!(protected, keys(&["a", "b"]).into_iter().collect());
 }
 
@@ -155,10 +160,15 @@ fn after_the_view_come_the_return_screen_and_then_the_nearest_while_they_fit() {
     // 400 bytes each; a budget of 1200 bytes holds three.
     let images = holding(&[("a", 100), ("r", 100), ("n1", 100), ("n2", 100)]);
     let top = note(&["a", "n1", "n2"], &["a"], &["a", "n1", "n2"]);
-    let protected = protected(&images, 1200, Some(&top), &keys(&["r"]));
+    let protected = protected(
+        (&images, &Copies::default()),
+        1200,
+        Some(&top),
+        &keys(&["r"]),
+    );
     assert_eq!(protected, keys(&["a", "r", "n1"]).into_iter().collect());
     // Without a note of the top, as in its first round, the return screen.
-    let protected = super::protected(&images, 1200, None, &keys(&["r"]));
+    let protected = super::protected((&images, &Copies::default()), 1200, None, &keys(&["r"]));
     assert_eq!(protected, keys(&["r"]).into_iter().collect());
 }
 
@@ -166,7 +176,7 @@ fn after_the_view_come_the_return_screen_and_then_the_nearest_while_they_fit() {
 fn a_large_picture_stops_the_walk_outwards() {
     let images = holding(&[("a", 10), ("large", 1000), ("small", 10)]);
     let top = note(&["a", "large", "small"], &["a"], &["a", "large", "small"]);
-    let protected = protected(&images, 1000, Some(&top), &[]);
+    let protected = protected((&images, &Copies::default()), 1000, Some(&top), &[]);
     assert_eq!(protected, keys(&["a"]).into_iter().collect());
 }
 
@@ -175,7 +185,7 @@ fn a_picture_let_go_of_counts_the_bytes_it_had() {
     let mut images = holding(&[("a", 100), ("gone", 100), ("n", 100)]);
     images.evict(&key("gone"));
     let top = note(&["a", "gone", "n"], &["a"], &["a", "gone", "n"]);
-    let protected = protected(&images, 800, Some(&top), &[]);
+    let protected = protected((&images, &Copies::default()), 800, Some(&top), &[]);
     assert_eq!(protected, keys(&["a", "gone"]).into_iter().collect());
 }
 
@@ -269,10 +279,22 @@ fn a_picture_let_go_of_is_held_unless_it_is_protected() {
     images.evict(&key("gone"));
     images.evict(&key("back"));
     let protected: HashSet<ImageKey> = keys(&["back"]).into_iter().collect();
-    assert!(held(&images, &protected, &key("a")));
-    assert!(held(&images, &protected, &key("gone")));
-    assert!(!held(&images, &protected, &key("back")));
-    assert!(!held(&images, &protected, &key("never")));
+    assert!(held((&images, &Copies::default()), &protected, &key("a")));
+    assert!(held(
+        (&images, &Copies::default()),
+        &protected,
+        &key("gone")
+    ));
+    assert!(!held(
+        (&images, &Copies::default()),
+        &protected,
+        &key("back")
+    ));
+    assert!(!held(
+        (&images, &Copies::default()),
+        &protected,
+        &key("never")
+    ));
 }
 
 #[test]
@@ -283,9 +305,13 @@ fn a_picture_let_go_of_and_not_protected_is_left_out_of_what_is_wanted() {
     let planned = keys(&["a", "gone", "back", "new"]);
     let planned: Vec<&ImageKey> = planned.iter().collect();
     let may_go = [true; 4];
-    let wanted = wanted(&planned, &may_go, &keys(&["new"]), &images, || {
-        keys(&["back"]).into_iter().collect()
-    });
+    let wanted = wanted(
+        &planned,
+        &may_go,
+        &keys(&["new"]),
+        (&images, &Copies::default()),
+        || keys(&["back"]).into_iter().collect(),
+    );
     assert_eq!(
         wanted,
         [(3, Need::Measure), (0, Need::Kept), (2, Need::Missing)]
@@ -297,9 +323,13 @@ fn with_nothing_let_go_of_what_is_wanted_walks_no_lines() {
     let images = holding(&[("a", 1)]);
     let planned = keys(&["a", "new"]);
     let planned: Vec<&ImageKey> = planned.iter().collect();
-    let wanted = wanted(&planned, &[false; 2], &[], &images, || {
-        panic!("the protected set is made only when a picture was let go of")
-    });
+    let wanted = wanted(
+        &planned,
+        &[false; 2],
+        &[],
+        (&images, &Copies::default()),
+        || panic!("the protected set is made only when a picture was let go of"),
+    );
     assert_eq!(wanted, [(0, Need::Kept), (1, Need::Missing)]);
 }
 
@@ -335,7 +365,12 @@ fn a_return_screen_picture_that_does_not_fit_leaves_the_near_ones_protected() {
     // budget of 100, and the top's near picture still fits.
     let images = holding(&[("v", 1), ("r", 50), ("n", 5)]);
     let top = note(&["v", "n"], &["v"], &["v", "n"]);
-    let protected = protected(&images, 100, Some(&top), &keys(&["r"]));
+    let protected = protected(
+        (&images, &Copies::default()),
+        100,
+        Some(&top),
+        &keys(&["r"]),
+    );
     assert_eq!(protected, keys(&["v", "n"]).into_iter().collect());
 }
 
@@ -360,9 +395,13 @@ fn a_picture_that_may_go_is_measured_first_and_one_that_may_not_is_decoded() {
     let images = Images::new();
     let planned = keys(&["photo", "diagram"]);
     let planned: Vec<&ImageKey> = planned.iter().collect();
-    let wanted = wanted(&planned, &[true, false], &[], &images, || {
-        panic!("nothing was let go of")
-    });
+    let wanted = wanted(
+        &planned,
+        &[true, false],
+        &[],
+        (&images, &Copies::default()),
+        || panic!("nothing was let go of"),
+    );
     assert_eq!(wanted, [(0, Need::Measure), (1, Need::Missing)]);
 }
 
@@ -374,9 +413,13 @@ fn a_picture_held_or_noted_is_never_measured() {
     images.insert(key("failed"), Err(crate::images::ImageError::UnknownFormat));
     let planned = keys(&["held", "near", "far", "failed", "new"]);
     let planned: Vec<&ImageKey> = planned.iter().collect();
-    let wanted = wanted(&planned, &[true; 5], &[], &images, || {
-        keys(&["near"]).into_iter().collect()
-    });
+    let wanted = wanted(
+        &planned,
+        &[true; 5],
+        &[],
+        (&images, &Copies::default()),
+        || keys(&["near"]).into_iter().collect(),
+    );
     assert_eq!(
         wanted,
         [
@@ -398,11 +441,11 @@ fn a_picture_that_may_go_and_has_no_size_yet_stops_the_walk_outwards() {
         &["a"],
         &["a", "unsized", "small"],
     );
-    let protected = protected(&images, 1000, Some(&top), &[]);
+    let protected = protected((&images, &Copies::default()), 1000, Some(&top), &[]);
     assert_eq!(protected, keys(&["a"]).into_iter().collect());
     // One that may not go, as a diagram that has not come, counts nothing.
     let top = note(&["a", "diagram", "small"], &["a"], &["a", "small"]);
-    let protected = super::protected(&images, 1000, Some(&top), &[]);
+    let protected = super::protected((&images, &Copies::default()), 1000, Some(&top), &[]);
     assert_eq!(
         protected,
         keys(&["a", "diagram", "small"]).into_iter().collect()
@@ -423,19 +466,34 @@ fn a_note_walks_outwards_only_until_the_pictures_past_the_view_pass_the_budget()
     };
     // `b.png` alone fits beside the view; `c.png` passes the budget and is
     // the last the walk takes.
-    let note = Note::of(&lines, at..at + 1, all.clone(), (&inputs.images, picture));
+    let note = Note::of(
+        &lines,
+        at..at + 1,
+        all.clone(),
+        (&inputs.images, &Copies::default(), picture),
+    );
     assert_eq!(
         (names(&note), note.cut),
         (vec!["a.png".into(), "b.png".into(), "c.png".into()], true)
     );
     // With none to spare, the walk ends at the first past the view.
-    let note = Note::of(&lines, at..at + 1, all.clone(), (&inputs.images, 0));
+    let note = Note::of(
+        &lines,
+        at..at + 1,
+        all.clone(),
+        (&inputs.images, &Copies::default(), 0),
+    );
     assert_eq!(
         (names(&note), note.cut),
         (vec!["a.png".into(), "b.png".into()], true)
     );
     // A budget that holds them all walks every line.
-    let note = Note::of(&lines, at..at + 1, all.clone(), (&inputs.images, u64::MAX));
+    let note = Note::of(
+        &lines,
+        at..at + 1,
+        all.clone(),
+        (&inputs.images, &Copies::default(), u64::MAX),
+    );
     assert!(!note.cut);
     assert_eq!(note.placed.len(), 3);
 }
@@ -451,7 +509,12 @@ fn a_note_ends_at_a_picture_that_may_go_and_has_no_size_yet() {
     let lines = driver::layout(&parse(&three_far_apart()), &inputs);
     let at = line_of(&lines, "a.png");
     let all = keys(&["a.png", "b.png", "c.png"]);
-    let note = Note::of(&lines, at..at + 1, all, (&inputs.images, u64::MAX));
+    let note = Note::of(
+        &lines,
+        at..at + 1,
+        all,
+        (&inputs.images, &Copies::default(), u64::MAX),
+    );
     assert!(note.cut);
     assert_eq!(note.placed, [(key("a.png"), true), (key("b.png"), false)]);
 }
@@ -594,4 +657,134 @@ fn the_copies_that_are_left_go_last_whatever_their_picture_is() {
     let held = copies(vec![copy("a", 300, false)]);
     let gone = evictions(&images, &held, 400, &[Some(&top)]);
     assert_eq!(copies_of(&gone), [("a".to_owned(), 300)]);
+}
+
+/// `images` with the pixels of `name` let go of, and the print they had.
+fn let_go_of(mut images: Images, name: &str) -> (Images, u64) {
+    let print = images.print(&key(name)).expect("a print");
+    assert!(images.evict(&key(name)).is_some());
+    (images, print)
+}
+
+/// A spare copy of `name` of `bytes` bytes, scaled from the pixels of
+/// `print` in a layout of the scale of now.
+fn copy_of(name: &str, print: u64, bytes: u64) -> Weight {
+    Weight {
+        key: (key(name), print, (u32::try_from(bytes).unwrap_or(0), 1)),
+        ..copy(name, bytes, false)
+    }
+}
+
+#[test]
+fn a_picture_let_go_of_with_a_copy_of_now_is_held_even_when_protected() {
+    let (images, print) = let_go_of(holding(&[("a", 100)]), "a");
+    let protected: HashSet<ImageKey> = keys(&["a"]).into_iter().collect();
+    let held = copies(vec![copy_of("a", print, 40)]);
+    assert_eq!(by_copy((&images, &held), &key("a")), Some(40));
+    assert!(super::held((&images, &held), &protected, &key("a")));
+    let planned = [&key("a")];
+    let wanted = super::wanted(&planned, &[true], &[], (&images, &held), || {
+        protected.clone()
+    });
+    assert_eq!(wanted, [(0, Need::Kept)], "not read again");
+    // Without its copy it is read again.
+    let none = copies(Vec::new());
+    assert!(!super::held((&images, &none), &protected, &key("a")));
+    let wanted = super::wanted(&planned, &[true], &[], (&images, &none), || {
+        protected.clone()
+    });
+    assert_eq!(wanted, [(0, Need::Missing)]);
+}
+
+#[test]
+fn a_copy_of_another_print_or_scale_or_a_hole_holds_nothing() {
+    let (images, print) = let_go_of(holding(&[("a", 100)]), "a");
+    let protected: HashSet<ImageKey> = keys(&["a"]).into_iter().collect();
+    let earlier = Weight {
+        earlier: true,
+        ..copy_of("a", print, 40)
+    };
+    let hole = Weight {
+        hole: true,
+        ..copy_of("a", print, 40)
+    };
+    for weight in [copy_of("a", print + 1, 40), earlier, hole] {
+        let held = copies(vec![weight.clone()]);
+        assert_eq!(by_copy((&images, &held), &key("a")), None, "{weight:?}");
+        assert!(!super::held((&images, &held), &protected, &key("a")));
+    }
+    // A picture that has its pixels, or was only measured, is not held by
+    // a copy either.
+    let images = holding_and_sized(&[("b", 100)], &[("c", 100)]);
+    let print = images.print(&key("b")).expect("a print");
+    let held = copies(vec![copy_of("b", print, 40), copy_of("c", 0, 40)]);
+    assert_eq!(by_copy((&images, &held), &key("b")), None);
+    assert_eq!(by_copy((&images, &held), &key("c")), None);
+}
+
+#[test]
+fn a_picture_missed_at_some_size_is_not_held_by_its_copy_at_another() {
+    // Shown in two places at two sizes, it has a copy of one: the other
+    // place shows a box until it is read.
+    let (images, print) = let_go_of(holding(&[("a", 100)]), "a");
+    let protected: HashSet<ImageKey> = keys(&["a"]).into_iter().collect();
+    let missed = Weight {
+        missed: true,
+        ..copy_of("a", print, 40)
+    };
+    let held = copies(vec![missed]);
+    assert_eq!(by_copy((&images, &held), &key("a")), None);
+    assert!(!super::held((&images, &held), &protected, &key("a")));
+}
+
+#[test]
+fn in_cells_mode_a_picture_let_go_of_is_not_held_by_its_copy() {
+    let (images, print) = let_go_of(holding(&[("a", 100)]), "a");
+    let protected: HashSet<ImageKey> = keys(&["a"]).into_iter().collect();
+    let off = Copies {
+        weights: vec![copy_of("a", print, 40)],
+        drawn: false,
+    };
+    assert_eq!(by_copy((&images, &off), &key("a")), None);
+    assert!(!super::held((&images, &off), &protected, &key("a")));
+}
+
+#[test]
+fn a_picture_a_copy_holds_weighs_what_the_copy_does() {
+    // 400 bytes each; the copy of `a` 40. With 840 bytes, `b` in view, then
+    // `a` and `c` fit when `a` weighs its copy, and only `a` when it weighs
+    // its pixels.
+    let (images, print) = let_go_of(holding(&[("a", 100), ("b", 100), ("c", 100)]), "a");
+    let top = note(&["b", "a", "c"], &["b"], &["a", "b", "c"]);
+    let held = copies(vec![copy_of("a", print, 40)]);
+    let protected = super::protected((&images, &held), 840, Some(&top), &[]);
+    assert_eq!(protected, keys(&["a", "b", "c"]).into_iter().collect());
+    let none = copies(Vec::new());
+    let protected = super::protected((&images, &none), 840, Some(&top), &[]);
+    assert_eq!(protected, keys(&["a", "b"]).into_iter().collect());
+}
+
+#[test]
+fn a_note_weighs_a_picture_a_copy_holds_by_the_copy() {
+    // From `a.png`, `b.png` and then `c.png`: with `b.png` held by a copy of
+    // 1000 bytes, both fit a budget of a picture and the copy, and the walk
+    // reaches every line.
+    let mut inputs = kitty_holding(&["a.png", "b.png", "c.png"], false);
+    let lines = driver::layout(&parse(&three_far_apart()), &inputs);
+    let print = inputs.images.print(&key("b.png")).expect("a print");
+    inputs.images.evict(&key("b.png"));
+    let at = line_of(&lines, "a.png");
+    let all = keys(&["a.png", "b.png", "c.png"]);
+    let budget = 400 * 300 * 4 + 1000;
+    let held = copies(vec![copy_of("b.png", print, 1000)]);
+    let note = Note::of(
+        &lines,
+        at..at + 1,
+        all.clone(),
+        (&inputs.images, &held, budget),
+    );
+    assert!(!note.cut);
+    let none = copies(Vec::new());
+    let note = Note::of(&lines, at..at + 1, all, (&inputs.images, &none, budget));
+    assert!(note.cut);
 }

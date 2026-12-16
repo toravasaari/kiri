@@ -1225,7 +1225,7 @@ fn a_reload_keeps_the_notes_of_unchanged_files_and_measures_only_the_changed_one
         &keys,
         &may_go,
         &[],
-        &images,
+        (&images, &Default::default()),
         std::collections::HashSet::new,
     );
     assert_eq!(wanted, [(0, Need::Measure)]);

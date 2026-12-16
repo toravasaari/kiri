@@ -12,6 +12,7 @@ use crate::images::Job;
 use crate::load::testing::{Arrival, Expecting};
 use crate::present::ledger::MEGABYTE;
 use crate::session::eviction::Copies;
+use crate::typeset::reading::engine::{PictureCache, Weight};
 
 /// A photo of a phone's camera: 57.8 MB decoded, so that 24 of them take
 /// about 1.39 GB.
@@ -182,7 +183,22 @@ impl<'a> Photos<'a> {
         let mut terminal = Fake::new(80, 24, &self.keys);
         terminal.sizes.extend(self.sizes);
         let developing = camera.clone();
-        terminal.hook = Some(Box::new(move |read| developing.develop(read)));
+        let scaled: Rc<RefCell<Vec<usize>>> = Rc::default();
+        let counting = (scaled.clone(), self.reading);
+        // The pictures scaled so far, as reading mode's cache has counted
+        // them, at each read; the cache is made below.
+        let cache: Rc<RefCell<Option<Rc<RefCell<PictureCache>>>>> = Rc::default();
+        let looking = cache.clone();
+        terminal.hook = Some(Box::new(move |read| {
+            developing.develop(read);
+            if let (scaled, true) = &counting {
+                let count = looking
+                    .borrow()
+                    .as_ref()
+                    .map_or(0, |cache| cache.borrow().scaled());
+                scaled.borrow_mut().push(count);
+            }
+        }));
         let mut inputs = Inputs::new(Capabilities {
             cell_pixels: Some((10, 20)),
             ..Capabilities::kitty(80)
@@ -196,7 +212,9 @@ impl<'a> Photos<'a> {
             };
         }
         if self.reading {
-            inputs.reading = Some(crate::typeset::reading::engine::Reading::fixture());
+            let reading = crate::typeset::reading::engine::Reading::fixture();
+            *cache.borrow_mut() = Some(reading.pictures.clone());
+            inputs.reading = Some(reading);
         }
         // Each photo counts three rows until it starts loading, as the
         // frontend has it.
@@ -246,6 +264,7 @@ impl<'a> Photos<'a> {
             stopped: camera.stopped.borrow().clone(),
             out: String::from_utf8_lossy(&terminal.out).into_owned(),
             updates: terminal.updates(),
+            scaled: scaled.borrow().clone(),
             copies: terminal.copied.clone(),
         }
     }
@@ -273,6 +292,8 @@ struct Run {
     out: String,
     /// The synchronized update of each frame.
     updates: Vec<String>,
+    /// In reading mode, how many pictures its cache had scaled at each read.
+    scaled: Vec<usize>,
     /// Reading mode's copies after each frame.
     copies: Vec<Copies>,
 }
@@ -465,6 +486,7 @@ fn photos_decoded_before_the_pager_opened_are_let_go_of_past_the_budget() {
         out: String::new(),
         copies: Vec::new(),
         updates: Vec::new(),
+        scaled: Vec::new(),
     };
     within(&after, 16 * MEGABYTE as u64, bytes_of(SMALL));
 }
@@ -588,10 +610,11 @@ fn going_back_draws_the_return_screen_without_a_load() {
 }
 
 #[test]
-fn a_page_laid_out_again_in_the_round_loads_its_picture_let_go_of() {
+fn a_page_laid_out_again_in_the_round_loads_the_pictures_no_copy_holds() {
     // Reading mode lays out only the pages near the view: at the end, those
     // at the top are let go of, and laid out again in the same round when
-    // the view comes back to them.
+    // the view comes back to them. The first photo, let go of, is drawn
+    // from its copy; the third, never read, loads.
     let keys: Vec<&[u8]> = vec![b"", b"", b"G", b"", b"", b"g", b"", b"", b"q"];
     let mut photos = Photos::new(photos(24, None), SMALL, keys);
     photos.budget = Some(16 * MEGABYTE as u64);
@@ -604,7 +627,8 @@ fn a_page_laid_out_again_in_the_round_loads_its_picture_let_go_of() {
         .into_iter()
         .map(|(_, key)| key)
         .collect();
-    assert!(back.contains(&"p01.png".to_owned()), "{:?}", run.starts);
+    assert!(back.contains(&"p03.png".to_owned()), "{:?}", run.starts);
+    assert!(!back.contains(&"p01.png".to_owned()), "{:?}", run.starts);
 }
 
 #[test]
@@ -722,6 +746,148 @@ fn with_reading_mode_off_the_copies_go_before_the_decoded_pictures_over_a_small_
     assert!(last.weights.is_empty(), "the copies went: {last:?}");
     // The three photos held when it was turned off are held still.
     assert_eq!(*run.held.last().unwrap(), 3 * bytes_of(SMALL));
+}
+
+#[test]
+fn a_photo_let_go_of_and_back_in_view_shows_from_its_scaled_copy_without_a_read() {
+    // A budget that holds one photo: at the end the first photos are let go
+    // of. Their scaled copies stay in reading mode's cache, so the view that
+    // comes back shows them from there: no read, no scaling, no loading box.
+    let keys: Vec<&[u8]> = vec![b"", b"", b"G", b"", b"", b"g", b"", b"", b"q"];
+    let mut photos = Photos::new(photos(24, None), SMALL, keys);
+    photos.budget = Some(8 * MEGABYTE as u64);
+    photos.reading = true;
+    let run = photos.run(always);
+    // The jump back is the sixth read; what follows is the return.
+    let back = 6;
+    assert!(
+        run.reads.iter().any(|reads| *reads >= back),
+        "{:?}",
+        run.reads
+    );
+    assert!(
+        run.started_in(back..9).is_empty(),
+        "read again: {:?}",
+        run.starts
+    );
+    let (before, after) = (run.scaled[back - 1], *run.scaled.last().unwrap());
+    assert_eq!(after, before, "scaled again after the return");
+    assert!(first_ones_let_go_of(&run, 3..back), "{:?}", run.held);
+    // The return sends nothing and shows no loading box.
+    let returned = (run.reads.iter().zip(&run.updates)).filter(|(reads, _)| **reads >= back);
+    for (_, update) in returned {
+        assert!(!update.contains("\x1b_Ga=T,"), "{update:?}");
+    }
+    let boxed = boxes(&run, back..usize::MAX);
+    assert!(
+        !boxed.is_empty() && boxed.iter().all(|boxed| !boxed),
+        "{boxed:?}"
+    );
+}
+
+/// A run of the photos in reading mode with a budget that holds one: to the
+/// end and back, so that the first photo is let go of and shown from its
+/// copy; then the window narrows at the read `RESIZED`, and the copy is of
+/// no use; then to the end and back again from the read `AGAIN` on.
+fn resized_run() -> Run {
+    let keys: Vec<&[u8]> = vec![
+        b"", b"", b"G", b"", b"", b"g", b"", b"", b"", b"", b"", b"G", b"", b"", b"g", b"", b"",
+        b"q",
+    ];
+    let mut photos = Photos::new(photos(24, None), SMALL, keys);
+    photos.budget = Some(8 * MEGABYTE as u64);
+    photos.reading = true;
+    photos.sizes = vec![window(80, 24); RESIZED];
+    photos.sizes.extend(vec![window(60, 24); 20]);
+    photos.run(always)
+}
+
+const RESIZED: usize = 7;
+const AGAIN: usize = 11;
+
+/// The frames of `run` drawn after the reads `reads`, with whether they
+/// show a loading box.
+fn boxes(run: &Run, reads: Range<usize>) -> Vec<bool> {
+    (run.reads.iter().zip(&run.seen))
+        .filter(|(at, _)| reads.contains(*at))
+        .map(|(_, seen)| seen.text().contains("⟦loading⟧"))
+        .collect()
+}
+
+/// Whether the store of `run` held fewer than three photos' pixels after a
+/// frame drawn after the reads `reads`: at the end, where two photos are in
+/// view, the first ones were let go of.
+fn first_ones_let_go_of(run: &Run, reads: Range<usize>) -> bool {
+    (run.reads.iter().zip(&run.held))
+        .filter(|(at, _)| reads.contains(*at))
+        .any(|(_, held)| *held < 3 * bytes_of(SMALL))
+}
+
+#[test]
+fn a_resize_with_a_photo_let_go_of_in_view_shows_its_box_reads_it_and_then_the_photo() {
+    let run = resized_run();
+    let read_again = |reads| run.started_in(reads).contains(&(0, "p01.png".to_owned()));
+    assert!(
+        !read_again(2..RESIZED),
+        "shown from its copy: {:?}",
+        run.starts
+    );
+    // Only copies are held when the window narrows.
+    let before: Vec<u64> = (run.reads.iter().zip(&run.held))
+        .filter(|(at, _)| **at == RESIZED)
+        .map(|(_, held)| *held)
+        .collect();
+    assert!(!before.is_empty(), "a frame at the resize");
+    assert!(
+        before.iter().all(|held| *held < bytes_of(SMALL)),
+        "{before:?}"
+    );
+    // The copy is of another size: a box, a read, and the photo.
+    let after = boxes(&run, RESIZED + 1..AGAIN);
+    assert_eq!(after.first(), Some(&true), "{after:?}");
+    assert_eq!(after.last(), Some(&false), "{after:?}");
+    assert!(read_again(RESIZED..AGAIN), "{:?}", run.starts);
+}
+
+#[test]
+fn a_photo_missed_read_and_let_go_of_again_is_held_by_its_new_copy() {
+    // The photo the resize read again is scaled at the new size; let go of
+    // again, it is shown from that copy, and not read a third time.
+    let run = resized_run();
+    assert!(
+        first_ones_let_go_of(&run, AGAIN + 1..AGAIN + 3),
+        "{:?}",
+        run.held
+    );
+    let back = AGAIN + 3;
+    assert!(
+        !(run.started_in(AGAIN..usize::MAX)).contains(&(0, "p01.png".to_owned())),
+        "{:?}",
+        run.starts
+    );
+    let returned = boxes(&run, back + 1..usize::MAX);
+    assert!(!returned.is_empty() && returned.iter().all(|boxed| !boxed));
+}
+
+#[test]
+fn with_reading_mode_off_a_photo_let_go_of_with_a_spare_copy_is_read_again() {
+    // Cells mode draws no copy: the first photo, let go of at the end and
+    // shown from its copy on the way back, is read again once `M` turns
+    // reading mode off, though the copy is still there.
+    let keys: Vec<&[u8]> = vec![b"", b"", b"G", b"", b"", b"g", b"", b"M", b"", b"", b"q"];
+    let off = 8;
+    let mut photos = Photos::new(photos(24, None), SMALL, keys);
+    photos.budget = Some(8 * MEGABYTE as u64);
+    photos.reading = true;
+    let run = photos.run(always);
+    let read_again = |reads| run.started_in(reads).contains(&(0, "p01.png".to_owned()));
+    assert!(!read_again(2..off), "shown from its copy: {:?}", run.starts);
+    let turned = (run.reads.iter().zip(&run.copies)).find(|(at, _)| **at == off);
+    let (_, turned) = turned.expect("a frame after `M`");
+    assert!(!turned.drawn);
+    let spare = |copy: &&Weight| copy.key.0.to_string() == "p01.png" && !copy.in_use;
+    assert!(turned.weights.iter().any(|copy| spare(&copy)), "{turned:?}");
+    assert!(read_again(off..usize::MAX), "{:?}", run.starts);
 }
 
 /// A run of the photos whose first is an animation of three frames of 6.4

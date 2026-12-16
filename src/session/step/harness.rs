@@ -503,7 +503,7 @@ impl World {
         // The harness loads no pictures, so none may go.
         ready::ended(
             layouts,
-            (sheet, (Vec::new(), 0)),
+            (sheet, (Vec::new(), 0, Default::default())),
             kept,
             (closed.end, &self.inputs),
         );
