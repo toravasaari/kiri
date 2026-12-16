@@ -45,6 +45,15 @@ fn caps() -> Capabilities {
     }
 }
 
+impl Encoder {
+    /// A frame that draws nothing, as the tests step from one draw to the
+    /// next: it starts, and what was let go of is deleted.
+    fn idle_frame(&mut self, out: &mut impl Write) -> io::Result<()> {
+        self.start_frame();
+        self.delete_unused(out)
+    }
+}
+
 #[test]
 fn the_overlays_of_frames_gone_by_are_dropped() {
     use crate::typeset::inputs::Inputs;
@@ -83,7 +92,7 @@ fn the_overlays_of_frames_gone_by_are_dropped() {
     let mut encoder = Encoder::default();
     for hash in 1..=50u64 {
         // Each frame, one `n` further: a new overlay, drawn.
-        encoder.delete_unused(&mut Vec::new()).unwrap();
+        encoder.idle_frame(&mut Vec::new()).unwrap();
         let overlay = Rc::new(Overlay {
             colors,
             marks: Vec::new(),
@@ -95,6 +104,7 @@ fn the_overlays_of_frames_gone_by_are_dropped() {
             document,
             page,
             slice,
+            part: 0,
             overlay: hash,
         };
         encoder.page(&key.into(), &parts, Some(&overlay));
@@ -163,6 +173,7 @@ fn two_pages_with_the_same_hash_have_their_own_overlays() {
         document,
         page,
         slice,
+        part: 0,
         overlay: 77,
     };
     encoder.page(&key(page_a).into(), &parts_a, Some(&a));
@@ -213,6 +224,251 @@ fn a_page_let_go_far_from_the_view_is_not_held_by_the_encoder() {
     encoder.keep_views(&layout, &[], &caps());
     assert_eq!(encoder.pages.len(), 1, "only the page placed stays");
     assert!(Rc::ptr_eq(encoder.pages.values().next().unwrap(), &parts_a));
+}
+
+/// The lines reading mode lays out for `source` with `images`, in a window
+/// of 80 columns of cells of 10 × 20 pixels.
+fn reading_lines(source: &str, images: Images) -> Vec<Line> {
+    use crate::typeset::inputs::Inputs;
+    let inputs = Inputs {
+        reading: Some(crate::typeset::reading::engine::Reading {
+            pictures: Default::default(),
+            glyphs: Default::default(),
+            fonts: Rc::new(crate::typeset::reading::Fonts::fixture()),
+            wide: crate::typeset::reading::page::Wide::Wrap,
+            snap: false,
+            zoom: 100,
+        }),
+        images,
+        ..Inputs::new(caps())
+    };
+    crate::typeset::driver::layout(&crate::typeset::parse::parse(source), &inputs)
+}
+
+/// A page of text with a picture far below its first part, laid out while
+/// the picture loads and again once it came: the page gets a new id, and
+/// its first part has the same pixels. The lines of both layouts, and the
+/// pictures of the second.
+fn a_page_whose_picture_far_below_comes() -> (Vec<Line>, Vec<Line>, Images) {
+    let mut source = String::from("Top.\n\n");
+    for n in 1..=80 {
+        source.push_str(&format!("Paragraph {n}.\n\n"));
+    }
+    source.push_str("![far](far.png)\n");
+    let mut loading = Images::new();
+    loading.wait(ImageKey::from("far.png"), Placeholder::Rows(3));
+    let come = || {
+        let mut images = Images::new();
+        let pixels = RgbaImage::from_pixel(40, 40, image::Rgba([0, 0, 255, 255]));
+        images.insert("far.png", Ok(Source::Raster(pixels)));
+        images
+    };
+    let before = reading_lines(&source, loading);
+    let after = reading_lines(&source, come());
+    (before, after, come())
+}
+
+/// The first part of the page `lines` lay out, given to `encoder` with
+/// its parts, as the writer gives a part it draws.
+fn first_part(encoder: &mut Encoder, lines: &[Line]) -> Rc<Placement> {
+    let image = lines[0].image.as_ref().expect("a page");
+    let parts = image.page.as_ref().expect("its parts");
+    encoder.page(&image.placement.key, parts, None);
+    Rc::clone(&image.placement)
+}
+
+/// A frame drawn through `encoder`, as the presenter draws one: `draw`
+/// gives the ids of what it shows, and the images let go of are deleted.
+fn frame(encoder: &mut Encoder, out: &mut Vec<u8>, draw: impl FnOnce(&mut Encoder, &mut Vec<u8>)) {
+    encoder.start_frame();
+    draw(encoder, out);
+    encoder.delete_unused(out).unwrap();
+}
+
+#[test]
+fn a_page_laid_out_again_with_the_same_part_in_view_deletes_and_sends_nothing() {
+    let (before, after, images) = a_page_whose_picture_far_below_comes();
+    let caps = caps();
+    let mut encoder = Encoder::new();
+    let mut out = Vec::new();
+    encoder.keep_views(&before, &[], &caps);
+    frame(&mut encoder, &mut out, |encoder, out| {
+        let part = first_part(encoder, &before);
+        encoder.id(&part, &images, &caps, out).unwrap();
+    });
+    // The page has a new id, and its first part the same pixels.
+    let key = |lines: &[Line]| lines[0].image.as_ref().unwrap().placement.key.clone();
+    assert_ne!(key(&before), key(&after));
+    encoder.keep_views(&after, &[], &caps);
+    out.clear();
+    frame(&mut encoder, &mut out, |encoder, out| {
+        let part = first_part(encoder, &after);
+        encoder.id(&part, &images, &caps, out).unwrap();
+    });
+    let written = String::from_utf8_lossy(&out);
+    assert!(out.is_empty(), "{:?}", &written[..written.len().min(120)]);
+}
+
+#[test]
+fn a_part_held_on_the_page_before_is_held_on_the_page_laid_out_again() {
+    let (before, after, images) = a_page_whose_picture_far_below_comes();
+    let caps = caps();
+    let mut encoder = Encoder::new();
+    let mut out = Vec::new();
+    encoder.keep_views(&before, &[], &caps);
+    let mut sent = None;
+    frame(&mut encoder, &mut out, |encoder, out| {
+        let part = first_part(encoder, &before);
+        sent = Some(encoder.id(&part, &images, &caps, out).unwrap());
+    });
+    encoder.keep_views(&after, &[], &caps);
+    // Known as held before the frame draws it: it is not painted again.
+    let part = &after[0].image.as_ref().expect("a page's row").placement;
+    assert_eq!(encoder.held(part, &images, &caps), sent);
+}
+
+#[test]
+fn through_tmux_a_part_held_on_the_page_laid_out_again_is_checked_and_sent_again_as_before() {
+    let (before, after, images) = a_page_whose_picture_far_below_comes();
+    let caps = through_tmux();
+    let mut encoder = Encoder::new();
+    let mut out = Vec::new();
+    encoder.keep_views(&before, &[], &caps);
+    let mut sent = None;
+    frame(&mut encoder, &mut out, |encoder, out| {
+        let part = first_part(encoder, &before);
+        sent = Some(encoder.id(&part, &images, &caps, out).unwrap());
+    });
+    let id = sent.expect("an id");
+    assert_eq!(encoder.take_sent().len(), 1);
+    encoder.keep_views(&after, &[], &caps);
+    out.clear();
+    frame(&mut encoder, &mut out, |encoder, out| {
+        let part = first_part(encoder, &after);
+        assert_eq!(encoder.id(&part, &images, &caps, out).unwrap(), id);
+    });
+    // Nothing new to check, and the answer for it deletes nothing.
+    assert!(encoder.take_sent().is_empty());
+    encoder.answered(id, &mut out).unwrap();
+    assert!(out.is_empty(), "{:?}", String::from_utf8_lossy(&out));
+    // Lost, it is sent again from the page it is on now.
+    encoder.send_again(id, &images, &caps, &mut out).unwrap();
+    let written = String::from_utf8_lossy(&out);
+    assert!(
+        written.contains(&format!("i={}", id.value())),
+        "{written:?}"
+    );
+}
+
+#[test]
+fn a_part_of_a_page_that_comes_back_is_neither_deleted_nor_sent_again() {
+    let (before, after, images) = a_page_whose_picture_far_below_comes();
+    let caps = caps();
+    let mut encoder = Encoder::new();
+    let mut out = Vec::new();
+    let mut ids = Vec::new();
+    // The page, laid out again, and then as it was.
+    for lines in [&before, &after, &before] {
+        encoder.keep_views(lines, &[], &caps);
+        // Held before the frame draws it: it is not painted again.
+        if let Some(&sent) = ids.first() {
+            let part = &lines[0].image.as_ref().expect("a page's row").placement;
+            assert_eq!(encoder.held(part, &images, &caps), Some(sent));
+        }
+        out.clear();
+        frame(&mut encoder, &mut out, |encoder, out| {
+            let part = first_part(encoder, lines);
+            ids.push(encoder.id(&part, &images, &caps, out).unwrap());
+        });
+    }
+    assert!(ids.iter().all(|&id| id == ids[0]), "{ids:?}");
+    assert!(out.is_empty(), "{:?}", String::from_utf8_lossy(&out));
+}
+
+#[test]
+fn the_frames_built_for_a_part_of_a_page_laid_out_again_move_with_it() {
+    let (before, after, _) = a_page_whose_picture_far_below_comes();
+    let caps = caps();
+    let mut encoder = Encoder::new();
+    encoder.keep_views(&before, &[], &caps);
+    let old = first_part(&mut encoder, &before);
+    let picture = ImageKey::from("a.gif");
+    let signature = crate::typeset::images::build::Signature::unsigned();
+    let frames = vec![RgbaImage::new(2, 2)];
+    assert!(encoder.append_frames((*old).clone(), picture.clone(), signature, 0, frames));
+    encoder.keep_views(&after, &[], &caps);
+    let new = &after[0].image.as_ref().expect("a page's row").placement;
+    let at = |placement: &Placement| (placement.clone(), picture.clone());
+    assert!(encoder.built.contains_key(&at(new)));
+    assert!(encoder.built_from.contains_key(&at(new)));
+    assert!(!encoder.built.contains_key(&at(&old)));
+    assert!(!encoder.built_from.contains_key(&at(&old)));
+}
+
+#[test]
+fn a_delete_that_fails_halfway_after_a_page_is_laid_out_again_keeps_the_part_that_moved() {
+    let (before, after, mut images) = a_page_whose_picture_far_below_comes();
+    let (red, blue) = (
+        placed("a.png", 2, 1, Shows::Image),
+        placed("b.png", 2, 1, Shows::Image),
+    );
+    for (name, rgba) in [("a.png", RED), ("b.png", BLUE)] {
+        let pixels = RgbaImage::from_pixel(20, 20, image::Rgba(rgba));
+        images.insert(name, Ok(Source::Raster(pixels)));
+    }
+    let caps = caps();
+    let mut encoder = Encoder::new();
+    let mut out = Vec::new();
+    encoder.keep_views(&before, &[], &caps);
+    let mut ids = Vec::new();
+    frame(&mut encoder, &mut out, |encoder, out| {
+        let part = first_part(encoder, &before);
+        ids.push(encoder.id(&part, &images, &caps, out).unwrap());
+        for placement in [&red, &blue] {
+            ids.push(encoder.id(placement, &images, &caps, out).unwrap());
+        }
+    });
+    let [part, a, b] = ids[..] else {
+        panic!("three ids: {ids:?}")
+    };
+    // Laid out again, the page's first part moves, and the two pictures no
+    // line places go; the delete fails after the first.
+    encoder.keep_views(&after, &[], &caps);
+    encoder.start_frame();
+    let moved = first_part(&mut encoder, &after);
+    assert_eq!(encoder.held(&moved, &images, &caps), Some(part));
+    out.clear();
+    assert_eq!(encoder.id(&moved, &images, &caps, &mut out).unwrap(), part);
+    assert!(out.is_empty(), "{:?}", String::from_utf8_lossy(&out));
+    let mut writer = OneSequence {
+        closed: false,
+        taken: Vec::new(),
+    };
+    assert!(encoder.delete_unused(&mut writer).is_err());
+    // As the presenter does when a write fails.
+    encoder.lost();
+    let (done, left) = if writer.taken == deletes(&[a]) {
+        (a, b)
+    } else {
+        (b, a)
+    };
+    assert_eq!(writer.taken, deletes(&[done]));
+    // The next frame sends the part again, as it may be lost, and deletes
+    // the other picture alone.
+    out.clear();
+    frame(&mut encoder, &mut out, |encoder, out| {
+        let moved = first_part(encoder, &after);
+        assert_eq!(encoder.id(&moved, &images, &caps, out).unwrap(), part);
+    });
+    let written = String::from_utf8_lossy(&out);
+    let deleted = |id: Identity| written.contains(&format!("a=d,d=I,i={},", id.value()));
+    assert!(deleted(left), "{written:?}");
+    assert!(!deleted(done) && !deleted(part), "{written:?}");
+    assert!(
+        written.contains(&format!("a=T,U=1,q=2,f=32,o=z,i={},", part.value())),
+        "{written:?}"
+    );
+    assert_eq!(encoder.held(&moved, &images, &caps), Some(part));
 }
 
 #[test]
@@ -589,7 +845,7 @@ fn a_band_is_sent_once_a_frame_as_it_is_at_the_frame_s_time() {
     assert_ne!(again, sent);
     // Gone with the last line that has it.
     encoder.keep(&[], &caps());
-    encoder.delete_unused(&mut out).unwrap();
+    encoder.idle_frame(&mut out).unwrap();
     let mut deleted = Vec::new();
     graphics::delete(&mut deleted, first).unwrap();
     assert_eq!(out, deleted);
@@ -768,12 +1024,12 @@ fn the_images_of_embeds_are_kept_and_those_of_embeds_gone_are_deleted() {
     // Still placed by a new layout: kept.
     encoder.keep(std::slice::from_ref(&old), &caps());
     out.clear();
-    encoder.delete_unused(&mut out).unwrap();
+    encoder.idle_frame(&mut out).unwrap();
     assert!(out.is_empty(), "{out:?}");
     // A reload changed the image of the line: the old one goes.
     let new = embedding(&placed("new.png", 2, 1, Shows::Image));
     encoder.keep(&[new], &caps());
-    encoder.delete_unused(&mut out).unwrap();
+    encoder.idle_frame(&mut out).unwrap();
     let mut expected = Vec::new();
     graphics::delete(&mut expected, id).unwrap();
     assert_eq!(out, expected);
@@ -803,11 +1059,11 @@ fn keep_views_holds_the_ids_of_the_lines_below() {
     // A view covers the one that placed `below.png`: its id stays.
     let covered: &[Line] = std::slice::from_ref(&below);
     encoder.keep_views(std::slice::from_ref(&top), &[covered], &caps());
-    encoder.delete_unused(&mut out).unwrap();
+    encoder.idle_frame(&mut out).unwrap();
     assert!(out.is_empty(), "{out:?}");
     // The view is closed and the layout under it is no longer held.
     encoder.keep_views(std::slice::from_ref(&top), &[], &caps());
-    encoder.delete_unused(&mut out).unwrap();
+    encoder.idle_frame(&mut out).unwrap();
     let mut expected = Vec::new();
     graphics::delete(&mut expected, below_id).unwrap();
     assert_eq!(out, expected);
@@ -830,7 +1086,7 @@ fn keep_views_drops_the_built_frames_and_pages_of_the_lines_below() {
     assert!(encoder.built.is_empty(), "the frames below are dropped");
     assert!(encoder.pages.is_empty());
     // The image the terminal holds stays, as the view will be back.
-    encoder.delete_unused(&mut out).unwrap();
+    encoder.idle_frame(&mut out).unwrap();
     assert!(out.is_empty(), "{id:?} was deleted: {out:?}");
 }
 
@@ -861,9 +1117,9 @@ fn images_whose_deletion_failed_are_deleted_by_the_next_try() {
         .id(&embed.placement, &images, &caps(), &mut Vec::new())
         .unwrap();
     encoder.keep(&[], &caps());
-    assert!(encoder.delete_unused(&mut Refuses).is_err());
+    assert!(encoder.idle_frame(&mut Refuses).is_err());
     let mut out = Vec::new();
-    encoder.delete_unused(&mut out).unwrap();
+    encoder.idle_frame(&mut out).unwrap();
     let mut expected = Vec::new();
     graphics::delete(&mut expected, id).unwrap();
     assert_eq!(out, expected);
@@ -913,7 +1169,7 @@ fn a_delete_that_fails_halfway_forgets_the_first_and_keeps_the_second() {
         closed: false,
         taken: Vec::new(),
     };
-    assert!(encoder.delete_unused(&mut writer).is_err());
+    assert!(encoder.idle_frame(&mut writer).is_err());
     let (done, left) = if writer.taken == deletes(&[a]) {
         (a, b)
     } else {
@@ -923,7 +1179,7 @@ fn a_delete_that_fails_halfway_forgets_the_first_and_keeps_the_second() {
     // The first is forgotten, the second counts and is put back.
     assert_eq!(encoder.image_bytes(), 20 * 20 * 3);
     let mut out = Vec::new();
-    encoder.delete_unused(&mut out).unwrap();
+    encoder.idle_frame(&mut out).unwrap();
     assert_eq!(out, deletes(&[left]));
     assert_eq!(encoder.image_bytes(), 0);
 }
@@ -1183,6 +1439,68 @@ fn a_walk_gives_a_part_of_30_lines_once_nearest_first_with_the_id_held() {
     assert!(seen.iter().all(|seen| seen.row.is_some()));
 }
 
+/// The keys of the placements a walk over `lines` gives, with whether each
+/// is in view, for the view `visible`.
+fn walked(lines: &[Line], visible: std::ops::Range<usize>) -> Vec<(String, bool)> {
+    let seen = Encoder::new().walk(lines, visible, &Images::new(), &caps());
+    let name = |seen: &Seen| format!("{:?}", seen.placement.key);
+    seen.iter().map(|seen| (name(seen), seen.in_view)).collect()
+}
+
+fn image_line(name: &str) -> Line {
+    Line::image(Rc::new(placed(name, 2, 1, Shows::Image)), 0)
+}
+
+#[test]
+fn a_walk_puts_the_placement_that_comes_first_in_the_lines_first_at_an_equal_distance() {
+    // The view is the middle line; the lines next to it are one line away.
+    let lines = vec![
+        image_line("above.png"),
+        image_line("in.png"),
+        image_line("below.png"),
+    ];
+    let keys: Vec<_> = walked(&lines, 1..2)
+        .into_iter()
+        .map(|(key, _)| key)
+        .collect();
+    let want = ["in.png", "above.png", "below.png"]
+        .map(|n| format!("{:?}", PlacedKey::from(ImageKey::from(n))));
+    assert_eq!(keys, want);
+}
+
+#[test]
+fn a_walk_gives_a_placement_once_at_the_distance_of_its_nearest_line() {
+    let (p, q, v) = (
+        Rc::new(placed("p.png", 2, 1, Shows::Image)),
+        Rc::new(placed("q.png", 2, 1, Shows::Image)),
+        Rc::new(placed("v.png", 2, 1, Shows::Image)),
+    );
+    // p is 2 lines above the view and 1 below it; q is 1 above.
+    let lines = vec![
+        Line::image(p.clone(), 0),
+        Line::image(q, 0),
+        Line::image(v, 0),
+        Line::image(p, 0),
+    ];
+    let walk = walked(&lines, 2..3);
+    let keys: Vec<_> = walk.iter().map(|(key, _)| key.clone()).collect();
+    let want =
+        ["v.png", "p.png", "q.png"].map(|n| format!("{:?}", PlacedKey::from(ImageKey::from(n))));
+    assert_eq!(keys, want);
+    assert_eq!(
+        walk.iter().map(|(_, view)| *view).collect::<Vec<_>>(),
+        [true, false, false]
+    );
+}
+
+#[test]
+fn a_walk_gives_the_placement_of_an_embed_with_no_row() {
+    let lines = vec![embedding(&placed("e.png", 2, 1, Shows::Image))];
+    let seen = Encoder::new().walk(&lines, 0..1, &Images::new(), &caps());
+    assert_eq!(seen.len(), 1);
+    assert!(seen[0].in_view && seen[0].row.is_none());
+}
+
 /// An encoder that holds the first `parts` parts of a page, sent
 /// `frames` frames ago, and what it was sent.
 fn holding(parts: u16, frames: usize, caps: &Capabilities) -> (Encoder, Vec<Identity>, Images) {
@@ -1194,7 +1512,7 @@ fn holding(parts: u16, frames: usize, caps: &Capabilities) -> (Encoder, Vec<Iden
         .map(|placement| encoder.id(placement, &images, caps, &mut out).unwrap())
         .collect();
     for _ in 0..frames {
-        encoder.delete_unused(&mut out).unwrap();
+        encoder.idle_frame(&mut out).unwrap();
     }
     (encoder, ids, images)
 }
@@ -1216,7 +1534,7 @@ fn holding_placed(parts: u16, caps: &Capabilities) -> (Encoder, Vec<Identity>, I
     let ids = (placements.iter())
         .map(|placement| encoder.id(placement, &images, caps, &mut out).unwrap())
         .collect();
-    encoder.delete_unused(&mut out).unwrap();
+    encoder.idle_frame(&mut out).unwrap();
     (encoder, ids, images)
 }
 
@@ -1252,7 +1570,7 @@ fn on_the_placed_adapter_an_image_no_line_places_goes_with_its_data() {
     let (mut encoder, ids, _) = holding_placed(2, &caps);
     encoder.keep(&[], &caps);
     let mut out = Vec::new();
-    encoder.delete_unused(&mut out).unwrap();
+    encoder.idle_frame(&mut out).unwrap();
     // Each with its data, in whatever order.
     assert_eq!(out.len(), deletes(&ids).len());
     for id in &ids {
@@ -1279,7 +1597,7 @@ fn on_the_placed_adapter_past_the_budget_the_parts_far_from_the_view_go_with_the
     };
     encoder.near(&[area], &images);
     let mut out = Vec::new();
-    encoder.delete_unused(&mut out).unwrap();
+    encoder.idle_frame(&mut out).unwrap();
     assert_eq!(out, deletes(&ids[2..]));
     assert_eq!(encoder.image_bytes(), 2 * PART);
     // Asked for again, it is sent under the id it had, without a placement.
@@ -1307,12 +1625,12 @@ fn with_no_budget_nothing_is_let_go() {
     // Nothing is marked either: the walk is not made.
     assert!(encoder.kept.view.is_empty() && encoder.kept.near.is_empty());
     let mut out = Vec::new();
-    encoder.delete_unused(&mut out).unwrap();
+    encoder.idle_frame(&mut out).unwrap();
     assert!(out.is_empty(), "{out:?}");
 }
 
 #[test]
-fn under_the_budget_the_walk_is_not_made_and_nothing_is_let_go() {
+fn under_the_budget_nothing_is_let_go() {
     let caps = caps();
     let (mut encoder, _, images) = holding(3, 2, &caps);
     let (lines, _) = parts_of_a_page(3);
@@ -1323,13 +1641,8 @@ fn under_the_budget_the_walk_is_not_made_and_nothing_is_let_go() {
         drawn: &lines[..1],
     };
     encoder.near(&[area], &images);
-    assert!(
-        encoder.kept.view.is_empty() && encoder.kept.near.is_empty(),
-        "marked: {:?}",
-        encoder.kept
-    );
     let mut out = Vec::new();
-    encoder.delete_unused(&mut out).unwrap();
+    encoder.idle_frame(&mut out).unwrap();
     assert!(out.is_empty(), "{out:?}");
 }
 
@@ -1362,7 +1675,7 @@ fn past_the_budget_the_parts_far_from_the_view_are_deleted_and_sent_again_under_
     };
     encoder.near(&[area], &images);
     let mut out = Vec::new();
-    encoder.delete_unused(&mut out).unwrap();
+    encoder.idle_frame(&mut out).unwrap();
     assert_eq!(out, deletes(&ids[2..]));
     assert_eq!(encoder.image_bytes(), 2 * PART);
     // Asked for again, it is sent under the id it had.
@@ -1376,6 +1689,47 @@ fn past_the_budget_the_parts_far_from_the_view_are_deleted_and_sent_again_under_
     assert!(
         String::from_utf8_lossy(&out).contains("\x1b_Ga=T,"),
         "{out:?}"
+    );
+}
+
+#[test]
+fn a_frame_whose_own_sends_go_past_the_budget_lets_go_of_a_part_far_from_the_view() {
+    let caps = caps();
+    let (lines, placements) = parts_of_a_page(4);
+    let images = images_of(4);
+    let (mut encoder, mut out) = (Encoder::new(), Vec::new());
+    // The third part is sent first, so that it is the oldest; the first
+    // two a frame later.
+    let mut id = |encoder: &mut Encoder, part: usize| {
+        (encoder.id(&placements[part], &images, &caps, &mut out)).unwrap()
+    };
+    let near = id(&mut encoder, 2);
+    encoder.idle_frame(&mut Vec::new()).unwrap();
+    let far = [id(&mut encoder, 0), id(&mut encoder, 1)];
+    for _ in 0..2 {
+        encoder.idle_frame(&mut Vec::new()).unwrap();
+    }
+    // At the budget before the frame; its send of the fourth part, in
+    // view, takes the terminal past it.
+    encoder.set_budget(Some(3 * PART));
+    encoder.near(
+        &[Near {
+            lines: &lines[60..],
+            visible: 30..60,
+            drawn: &lines[90..],
+        }],
+        &images,
+    );
+    encoder.start_frame();
+    id(&mut encoder, 3);
+    let mut deleted = Vec::new();
+    encoder.delete_unused(&mut deleted).unwrap();
+    let first = far.into_iter().min_by_key(|id| id.value()).unwrap();
+    let text = |bytes: Vec<u8>| String::from_utf8(bytes).unwrap();
+    assert_eq!(
+        text(deleted),
+        text(deletes(&[first])),
+        "the part near is {near:?}"
     );
 }
 
@@ -1403,7 +1757,7 @@ fn a_part_in_view_with_a_highlight_is_not_let_go_and_the_one_without_is() {
     let framed = encoder.id(&painted, &images, &caps, &mut out).unwrap();
     assert_ne!(plain, framed);
     for _ in 0..2 {
-        encoder.delete_unused(&mut out).unwrap();
+        encoder.idle_frame(&mut out).unwrap();
     }
     encoder.set_budget(Some(PART));
     // The layout's lines have the plain part in view; the painted copy
@@ -1415,7 +1769,7 @@ fn a_part_in_view_with_a_highlight_is_not_let_go_and_the_one_without_is() {
     };
     encoder.near(&[area], &images);
     out.clear();
-    encoder.delete_unused(&mut out).unwrap();
+    encoder.idle_frame(&mut out).unwrap();
     assert_eq!(out, deletes(&[plain]));
 }
 
@@ -1442,7 +1796,7 @@ fn the_frames_kiri_plays_in_view_are_not_let_go_while_it_plays() {
             &images,
         );
         let before = out.len();
-        encoder.delete_unused(&mut out).unwrap();
+        encoder.idle_frame(&mut out).unwrap();
         assert!(
             out[before..].is_empty(),
             "frame {frame}: {:?}",
@@ -1460,7 +1814,7 @@ fn what_the_last_frame_asked_for_is_not_let_go() {
     let (mut encoder, _, _) = holding(3, 0, &caps);
     encoder.set_budget(Some(0));
     let mut out = Vec::new();
-    encoder.delete_unused(&mut out).unwrap();
+    encoder.idle_frame(&mut out).unwrap();
     assert!(out.is_empty(), "{out:?}");
 }
 
@@ -1485,7 +1839,7 @@ fn the_near_images_of_two_areas_are_both_kept() {
     ];
     encoder.near(&areas, &images);
     let mut out = Vec::new();
-    encoder.delete_unused(&mut out).unwrap();
+    encoder.idle_frame(&mut out).unwrap();
     assert_eq!(out, deletes(&ids[1..3]));
 }
 
@@ -1495,7 +1849,7 @@ fn through_tmux_what_is_let_go_is_deleted_at_once() {
     let (mut encoder, ids, _) = holding(2, 2, &caps);
     encoder.set_budget(Some(PART));
     let mut out = Vec::new();
-    encoder.delete_unused(&mut out).unwrap();
+    encoder.idle_frame(&mut out).unwrap();
     // Both were asked for last in the same frame, so the one with the
     // lower id value is the one let go.
     let lower = ids.iter().copied().min_by_key(|id| id.value()).unwrap();
@@ -1510,7 +1864,7 @@ fn every_call_for_an_image_notes_its_use_also_when_nothing_is_sent() {
     let first = encoder.ledger.used(id).expect("an age");
     encoder.id(&placement, &images, &caps(), &mut out).unwrap();
     assert_eq!(encoder.ledger.used(id), Some(first));
-    encoder.delete_unused(&mut out).unwrap();
+    encoder.idle_frame(&mut out).unwrap();
     encoder.id(&placement, &images, &caps(), &mut out).unwrap();
     assert!(encoder.ledger.used(id) > Some(first));
 }
@@ -1660,9 +2014,9 @@ fn an_image_whose_deletion_failed_still_counts() {
         .id(&placement, &images, &caps(), &mut Vec::new())
         .unwrap();
     encoder.keep(&[], &caps());
-    assert!(encoder.delete_unused(&mut Refuses).is_err());
+    assert!(encoder.idle_frame(&mut Refuses).is_err());
     assert_eq!(encoder.image_bytes(), 20 * 20 * 3);
-    encoder.delete_unused(&mut Vec::new()).unwrap();
+    encoder.idle_frame(&mut Vec::new()).unwrap();
     assert_eq!(encoder.image_bytes(), 0);
     // The same when the delete of a replaced image fails at once.
     let id = encoder
@@ -1676,7 +2030,7 @@ fn an_image_whose_deletion_failed_still_counts() {
     );
     assert_eq!(encoder.image_bytes(), 2 * 20 * 20 * 3, "{id:?}");
     let mut out = Vec::new();
-    encoder.delete_unused(&mut out).unwrap();
+    encoder.idle_frame(&mut out).unwrap();
     assert_eq!(out, deletes(&[id]));
 }
 
@@ -1735,7 +2089,7 @@ fn a_frame_and_a_driven_image_note_their_use_when_nothing_is_sent() {
     let mut out = Vec::new();
     let id = encoder.id(&placement, &images, &caps, &mut out).unwrap();
     let first = encoder.ledger.used(id).expect("an age");
-    encoder.delete_unused(&mut out).unwrap();
+    encoder.idle_frame(&mut out).unwrap();
     out.clear();
     assert_eq!(
         encoder.id(&placement, &images, &caps, &mut out).unwrap(),
@@ -1747,7 +2101,7 @@ fn a_frame_and_a_driven_image_note_their_use_when_nothing_is_sent() {
     let caps = playing(Playback::Terminal);
     let (mut encoder, id, _) = sent_animation(Playback::Terminal);
     let first = encoder.ledger.used(id).expect("an age");
-    encoder.delete_unused(&mut Vec::new()).unwrap();
+    encoder.idle_frame(&mut Vec::new()).unwrap();
     let mut out = Vec::new();
     assert_eq!(
         encoder.id(&placement, &images, &caps, &mut out).unwrap(),
@@ -1852,10 +2206,10 @@ fn through_tmux_a_replaced_still_kitty_never_answers_for_goes_with_a_new_layout_
         let red = encoder.id(&placement, &images, &caps, &mut out).unwrap();
         shown_in(&mut encoder, &mut images, &placement, BLUE, &caps);
         out.clear();
-        encoder.delete_unused(&mut out).unwrap();
+        encoder.idle_frame(&mut out).unwrap();
         assert!(out.is_empty(), "{name}: {out:?}");
         then(&mut encoder, &placement, &caps);
-        encoder.delete_unused(&mut out).unwrap();
+        encoder.idle_frame(&mut out).unwrap();
         assert_eq!(out, deletes(&[red]), "{name}");
     }
     // Quitting deletes it with the image shown.
@@ -3021,6 +3375,7 @@ fn a_key_with_no_pixels_is_an_error_that_says_so() {
             document: 0,
             page: 9,
             slice: 0,
+            part: 0,
             overlay: 0,
         }),
         PlacedKey::from(ReadingKey::Band {
@@ -3028,6 +3383,7 @@ fn a_key_with_no_pixels_is_an_error_that_says_so() {
             page: 9,
             band: 0,
             slice: 0,
+            part: 0,
             offset: 0,
             selected: false,
             overlay: 0,

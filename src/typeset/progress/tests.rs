@@ -38,7 +38,7 @@ impl<'d> Pen<'d> for Counting {
 fn cuts(measure: bool) -> (usize, usize) {
     let document = parse("One.\n\nTwo.\n");
     let inputs = Inputs::new(Capabilities::kitty(60));
-    let mut run = Progress::begin(&inputs, (0, 0), stretch::LINES).run;
+    let mut run = Progress::begin(&inputs, (0, 0), stretch::LINES, 0..1).run;
     let walk = Walk::new(None, &document.blocks, stretch::LINES);
     let (cut, measured) = (Rc::new(Cell::new(0)), Rc::new(Cell::new(0)));
     let pen = Counting {

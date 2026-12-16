@@ -57,32 +57,60 @@ pub fn decode_rgba8_as(
 
 /// The width and height of the image in `bytes` as `decode_rgba8` would
 /// give them, upright by its EXIF orientation, read from its header and
-/// with no pixel decoded. `format` names the format when the bytes may
-/// not, as in `decode_rgba8_as`; otherwise it is guessed from the bytes.
-/// The same limit on `max_pixels` applies.
+/// with no pixel decoded. The bytes name their format, or else it is
+/// `fallback`, if given, as in `decode_rgba8`. The same limit on
+/// `max_pixels` applies.
 pub fn dimensions(
     bytes: &[u8],
-    format: Option<ImageFormat>,
+    fallback: Option<ImageFormat>,
+    max_pixels: u64,
+) -> Result<(u32, u32), DecodeError> {
+    let mut reader = ImageReader::new(Cursor::new(bytes))
+        .with_guessed_format()
+        .expect("reading from memory does not fail");
+    if let (None, Some(format)) = (reader.format(), fallback) {
+        reader.set_format(format);
+    }
+    if reader.format().is_none() {
+        return Err(DecodeError::UnknownFormat);
+    }
+    reader_dimensions(reader, max_pixels)
+}
+
+/// `dimensions` in `format`, whatever format the bytes name, as
+/// `decode_rgba8_as` decodes.
+pub fn dimensions_as(
+    bytes: &[u8],
+    format: ImageFormat,
     max_pixels: u64,
 ) -> Result<(u32, u32), DecodeError> {
     let mut reader = ImageReader::new(Cursor::new(bytes));
-    match format {
-        Some(format) => reader.set_format(format),
-        None => {
-            reader = reader
-                .with_guessed_format()
-                .expect("reading from memory does not fail");
-            if reader.format().is_none() {
-                return Err(DecodeError::UnknownFormat);
-            }
-        }
-    }
+    reader.set_format(format);
+    reader_dimensions(reader, max_pixels)
+}
+
+/// What both the size and the decode start with: the decoder of `reader`,
+/// the size the file says, and its orientation, with the pixel limit
+/// checked.
+fn opened(
+    reader: ImageReader<Cursor<&[u8]>>,
+    max_pixels: u64,
+) -> Result<(impl ImageDecoder + use<'_>, (u32, u32), Orientation), DecodeError> {
     let mut decoder = reader.into_decoder().map_err(DecodeError::Image)?;
     let (width, height) = decoder.dimensions();
     if u64::from(width) * u64::from(height) > max_pixels {
         return Err(DecodeError::TooLarge { width, height });
     }
+    // Broken EXIF data does not make the picture unusable.
     let orientation = decoder.orientation().unwrap_or(Orientation::NoTransforms);
+    Ok((decoder, (width, height), orientation))
+}
+
+fn reader_dimensions(
+    reader: ImageReader<Cursor<&[u8]>>,
+    max_pixels: u64,
+) -> Result<(u32, u32), DecodeError> {
+    let (_, (width, height), orientation) = opened(reader, max_pixels)?;
     Ok(match orientation {
         Orientation::Rotate90
         | Orientation::Rotate270
@@ -100,13 +128,7 @@ fn decode_reader(
     let mut limits = Limits::default();
     limits.max_alloc = Some(max_alloc);
     reader.limits(limits);
-    let mut decoder = reader.into_decoder().map_err(DecodeError::Image)?;
-    let (width, height) = decoder.dimensions();
-    if u64::from(width) * u64::from(height) > max_pixels {
-        return Err(DecodeError::TooLarge { width, height });
-    }
-    // Broken EXIF data does not make the picture unusable.
-    let orientation = decoder.orientation().unwrap_or(Orientation::NoTransforms);
+    let (decoder, (width, height), orientation) = opened(reader, max_pixels)?;
     let mut image = DynamicImage::from_decoder(decoder).map_err(|error| match error {
         ImageError::Limits(_) => DecodeError::TooLarge { width, height },
         error => DecodeError::Image(error),
@@ -168,8 +190,10 @@ mod tests {
     fn dimensions_are_those_of_the_decoded_image_without_decoding_it() {
         let bytes = png(5, 3);
         assert_eq!(dimensions(&bytes, None, LIMIT).unwrap(), (5, 3));
-        let format = Some(ImageFormat::Png);
-        assert_eq!(dimensions(&bytes, format, LIMIT).unwrap(), (5, 3));
+        assert_eq!(
+            dimensions_as(&bytes, ImageFormat::Png, LIMIT).unwrap(),
+            (5, 3)
+        );
         assert!(matches!(
             dimensions(b"not an image", None, LIMIT),
             Err(DecodeError::UnknownFormat)
@@ -178,6 +202,19 @@ mod tests {
             dimensions(&bytes, None, 14),
             Err(DecodeError::TooLarge { .. })
         ));
+    }
+
+    #[test]
+    fn dimensions_guess_the_format_and_use_the_fallback_only_when_the_bytes_name_none() {
+        // The bytes name their format, whatever the fallback says.
+        let result = dimensions(&png(5, 3), Some(ImageFormat::Bmp), LIMIT);
+        assert_eq!(result.unwrap(), (5, 3));
+        // Bytes that name none are read in the fallback format, if there is
+        // one: TGA, which has no signature, is the case in kiri.
+        let result = dimensions(b"not an image", Some(ImageFormat::Png), LIMIT);
+        assert!(matches!(result, Err(DecodeError::Image(_))), "{result:?}");
+        // `dimensions_as` sets the format outright.
+        assert!(dimensions_as(&png(5, 3), ImageFormat::Bmp, LIMIT).is_err());
     }
 
     #[test]

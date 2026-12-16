@@ -1,39 +1,83 @@
 //! The wait for the images before the pager opens, in the simulated
 //! frontend: the progress line and its hint, Space and Enter that open
 //! the pager before the images have come, and what the wait does without a
-//! standard error or a terminal for keys. The pty tests of
-//! `tests/it/cli_pager.rs` stay for Ctrl-C and for a program that runs.
+//! standard error or a terminal for keys. The wait measures a picture that
+//! the pager may let go of and does not decode it, so its slow part here is
+//! the measure. The pty tests of `tests/it/cli_pager.rs` stay for Ctrl-C and
+//! for a program that runs.
+
+use std::time::Duration;
 
 use super::{long, missing, on_kitty, paged, pictured, red};
 use crate::frontend::Failure;
-use crate::frontend::sim::{Raise, Ran};
+use crate::frontend::sim::{Raise, Ran, Sim};
 use crate::session::settings::{InitialLoad, Paging};
 use crate::term::progress::HINT;
 
 /// The picture `a.png` comes after a second: the reader has time to type.
 const AFTER: u64 = 1000;
 
+/// `sim` with `a.png` that comes after a second, as does its measure: the
+/// wait takes that long.
+fn slow(sim: Sim) -> Sim {
+    red(sim, "a.png", AFTER).measures("a.png", Duration::from_millis(AFTER))
+}
+
+/// When the first frame was drawn, on the virtual clock.
+fn opened_at(ran: &Ran) -> Duration {
+    ran.time_of(ran.out.find("\x1b[?2026h").expect("a frame"))
+}
+
 fn sent(frame: &str) -> bool {
     frame.contains("\x1b_Ga=T,")
 }
 
-/// Asserts that the pager opened at once, with the picture still loading,
-/// and the picture came later.
+/// Asserts that the pager opened at once, with the picture still measured,
+/// and the picture came later, rendering once its size had come.
 #[track_caller]
 fn opened_before_the_picture(ran: &Ran) {
     assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
     let (frames, texts) = (ran.frames(), ran.texts());
+    assert!(opened_at(ran) < Duration::from_millis(AFTER), "{texts:?}");
     assert!(texts[0].contains("Above"), "{texts:?}");
-    assert!(texts[0].contains("[rendering: 0/1]"), "{texts:?}");
+    assert!(!texts[0].contains("[rendering"), "{texts:?}");
     assert!(!sent(frames[0]), "{frames:?}");
+    let rendering = texts.iter().any(|text| text.contains("[rendering: 0/1]"));
+    assert!(rendering, "{texts:?}");
     assert!(frames.iter().any(|frame| sent(frame)), "{frames:?}");
+}
+
+#[test]
+fn the_wait_ends_when_the_sizes_have_come_without_decoding_the_pictures() {
+    // The measure takes 300 ms, the decode a second: the wait goes on
+    // while the measure runs, and ends when it has come; the pager then
+    // decodes the picture, which comes a second later.
+    let sim = paged(on_kitty(12), InitialLoad::Wait).stderr_terminal();
+    let sim = red(sim.file("doc.md", &pictured("a.png")), "a.png", AFTER);
+    let ran = (sim.measures("a.png", Duration::from_millis(300)))
+        .keys(3000, "q")
+        .kiri(&["doc.md"]);
+    assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
+    let opened = opened_at(&ran);
+    assert!(opened >= Duration::from_millis(300), "{opened:?}");
+    assert!(opened < Duration::from_millis(AFTER), "{opened:?}");
+    let (frames, texts) = (ran.frames(), ran.texts());
+    // A box of the picture's size, not its alt text, while it renders.
+    assert!(!sent(frames[0]), "{frames:?}");
+    assert!(!texts[0].contains("[image: a]"), "{texts:?}");
+    assert!(texts[0].contains("[rendering: 0/1]"), "{texts:?}");
+    let drawn = frames.iter().position(|frame| sent(frame));
+    let drawn = drawn.expect("the picture is drawn");
+    assert!(!texts[drawn].contains("[rendering"), "{texts:?}");
+    // Its file was read twice, to measure it and to decode it.
+    assert_eq!(ran.fetched.len(), 2, "{:?}", ran.fetched);
 }
 
 #[test]
 fn space_or_enter_opens_the_pager_before_the_slow_image_comes() {
     for key in [" ", "\r"] {
         let sim = paged(on_kitty(12), InitialLoad::Wait).stderr_terminal();
-        let sim = red(sim.file("doc.md", &pictured("a.png")), "a.png", AFTER);
+        let sim = slow(sim.file("doc.md", &pictured("a.png")));
         let ran = sim.keys(200, key).keys(3000, "q").kiri(&["doc.md"]);
         opened_before_the_picture(&ran);
         assert!(ran.err.contains(HINT), "{key:?}: {:?}", ran.err);
@@ -46,7 +90,7 @@ fn space_or_enter_opens_the_pager_before_the_slow_image_comes() {
 fn space_opens_the_pager_for_several_files_before_the_slow_image_comes() {
     let sim = paged(on_kitty(12), InitialLoad::Wait).stderr_terminal();
     let sim = sim.file("a.md", &pictured("a.png")).file("b.md", "Other\n");
-    let ran = red(sim, "a.png", AFTER)
+    let ran = slow(sim)
         .keys(200, " ")
         .keys(3000, "q")
         .kiri(&["a.md", "b.md"]);
@@ -64,16 +108,14 @@ fn an_image_that_fails_after_a_skipped_wait_is_told_after_the_pager() {
     ] {
         let sim = paged(on_kitty(12), InitialLoad::Wait).stderr_terminal();
         let sim = sim.file("a.md", &pictured("a.png")).file("b.md", "Other\n");
+        // The measure finds the file missing, after a second.
         let ran = missing(sim, "a.png", AFTER)
+            .measures("a.png", Duration::from_millis(AFTER))
             .keys(200, " ")
             .keys(3000, "q")
             .kiri(files);
         assert!(matches!(ran.result, Some(Ok(()))), "{files:?}");
-        assert!(
-            ran.texts()[0].contains("[rendering: 0/1]"),
-            "{:?}",
-            ran.texts()
-        );
+        assert!(opened_at(&ran) < Duration::from_millis(AFTER), "{files:?}");
         assert!(ran.err.contains(HINT), "{files:?}: {:?}", ran.err);
         // Not while the pager shows, but once it has left its screen.
         assert!(!ran.told_before_the_pager_left().contains("file not found"));
@@ -101,17 +143,16 @@ fn another_key_does_nothing_while_the_images_load_and_is_not_kept() {
     // To the end, were it kept for the pager.
     let sim = paged(on_kitty(12), InitialLoad::Wait).stderr_terminal();
     let document = format!("![a](a.png)\n\n{}", long());
-    let ran = red(sim.file("doc.md", &document), "a.png", AFTER)
+    let ran = slow(sim.file("doc.md", &document))
         .keys(200, "G")
         .keys(3000, "q")
         .kiri(&["doc.md"]);
     assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
     assert!(ran.err.contains(HINT), "no hint: {:?}", ran.err);
-    let frames = ran.frames();
-    // Waited for the picture, at the top.
-    assert!(sent(frames[0]), "{frames:?}");
+    // Waited for the picture's size, at the top.
+    let opened = opened_at(&ran);
+    assert!(opened >= Duration::from_millis(AFTER), "{opened:?}");
     let first = &ran.texts()[0];
-    assert!(!first.contains("[rendering"), "{first}");
     assert!(first.contains("Line 2"), "{first}");
     assert!(!first.contains("Line 10"), "{first}");
 }
@@ -142,7 +183,7 @@ fn the_hint_shows_only_where_the_pager_surely_opens() {
 /// reader skips the wait for the picture with Space and quits the pager.
 fn sighup(when: Raise) -> Ran {
     let sim = paged(on_kitty(12), InitialLoad::Wait).stderr_terminal();
-    let sim = red(sim.file("doc.md", &pictured("a.png")), "a.png", AFTER);
+    let sim = slow(sim.file("doc.md", &pictured("a.png")));
     (sim.raising(signal_hook::consts::SIGHUP, when))
         .keys(200, " ")
         .keys(3000, "q")
@@ -197,6 +238,32 @@ fn sighup_as_the_wait_opens_its_reader() {
         "{:?}",
         ran.result
     );
+}
+
+/// Run on its own by [`ctrl_c_while_the_wait_measures_a_picture_ends_kiri`]:
+/// Ctrl-C, a SIGINT while the wait reads Space and Enter, arrives as the
+/// wait opens its reader, while the picture's measure runs.
+#[test]
+#[ignore = "run in a process of its own"]
+fn sigint_while_the_wait_measures() {
+    let sim = paged(on_kitty(12), InitialLoad::Wait).stderr_terminal();
+    let sim = slow(sim.file("doc.md", &pictured("a.png")));
+    let ran = (sim.raising(signal_hook::consts::SIGINT, Raise::Open))
+        .keys(3000, "q")
+        .kiri(&["doc.md"]);
+    assert!(
+        matches!(ran.result, Some(Err(Failure::Signal(2)))),
+        "{:?}",
+        ran.result
+    );
+    // The pager never opened, and the picture's file was read once.
+    assert!(!ran.out.contains("\x1b[?2026h"), "{:?}", ran.out);
+    assert_eq!(ran.fetched.len(), 1, "{:?}", ran.fetched);
+}
+
+#[test]
+fn ctrl_c_while_the_wait_measures_a_picture_ends_kiri() {
+    passes_alone("sigint_while_the_wait_measures");
 }
 
 // B19: the signals were caught only after the reader opened, so a signal

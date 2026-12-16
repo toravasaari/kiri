@@ -61,6 +61,13 @@ pub(crate) struct Sim {
     /// The loads that kiri's route starts: for each url, what each load
     /// comes to, and after how long.
     pub(super) loads: Vec<(String, Duration, Result<Source, ImageError>)>,
+    /// How long the measures of the images of these urls take; the others
+    /// come at once.
+    pub(super) measures: Vec<(String, Duration)>,
+    /// The images of these urls measure well, from what the script brings
+    /// for them, and fail to decode with the error: a good header over a
+    /// broken body.
+    pub(super) broken: Vec<(String, ImageError)>,
     /// Whether standard error is a terminal, which shows the progress line.
     pub(super) stderr_terminal: bool,
     /// What standard input holds, when it is not a terminal.
@@ -115,6 +122,8 @@ impl Sim {
             reading: false,
             inline: Vec::new(),
             loads: Vec::new(),
+            measures: Vec::new(),
+            broken: Vec::new(),
             stderr_terminal: false,
             stdin: None,
             piped: false,
@@ -259,6 +268,22 @@ impl Sim {
         image: Result<Source, ImageError>,
     ) -> Self {
         self.loads.push((url.to_owned(), after, image));
+        self
+    }
+
+    /// Has each measure of the image at `url` come `after` it started,
+    /// rather than at once.
+    pub(crate) fn measures(mut self, url: &str, after: Duration) -> Self {
+        self.measures.push((url.to_owned(), after));
+        self
+    }
+
+    /// The image at `url` measures as the load the script brings for it
+    /// says, and its decode fails with `error`, as a file does that has a
+    /// good header and a broken body. The load the script brings for it is
+    /// taken by the decode.
+    pub(crate) fn fails_to_decode(mut self, url: &str, error: ImageError) -> Self {
+        self.broken.push((url.to_owned(), error));
         self
     }
 
@@ -460,6 +485,8 @@ impl Sim {
             disk,
             mut script,
             loads,
+            measures,
+            broken,
             stderr_terminal,
             stdin,
             piped,
@@ -480,6 +507,12 @@ impl Sim {
         world.answer_as(answering, mangled);
         for (url, after, image) in loads {
             world.will_load(&url, after, image);
+        }
+        for (url, after) in measures {
+            world.will_measure(&url, after);
+        }
+        for (url, error) in broken {
+            world.will_fail_to_decode(&url, error);
         }
         let terminal = SimTerminal::new(Rc::clone(&world), script);
         let platform = SimPlatform {
@@ -566,6 +599,8 @@ impl Sim {
                 && self.changes.is_empty()
                 && self.settings_failure.is_none()
                 && self.loads.is_empty()
+                && self.measures.is_empty()
+                && self.broken.is_empty()
                 && !self.stderr_terminal,
             ".stdin, .piped, .no_keys and .settings are for Sim::kiri, as are \
              .loads and .stderr_terminal: run has its own terminal and settings"
@@ -629,15 +664,7 @@ impl Sim {
                 snap: false,
                 zoom: 100,
             }),
-            // What a reload brings, and the pictures in text that reading
-            // mode shows, are what the document wants.
-            planner: Some(Box::new(move |_, _, reading| {
-                let brought = (reloads.get() > 0).then_some(&brought);
-                let inline = reading.then_some(&inline_keys);
-                (brought.into_iter().chain(inline).flatten())
-                    .map(|key| Job::file(key))
-                    .collect()
-            })),
+            planner: Some(planner(reloads, brought, inline_keys)),
             ..Options::new(SearchCase::Smart)
         };
         // A lone file gets its path from `read_from`. `came_from`, which
@@ -670,4 +697,25 @@ impl Sim {
         close(&platform, screen, &mut loads);
         world.ran(asked.get(), None)
     }
+}
+
+/// The planner of a run: what a reload brings, once `reloads` counts one,
+/// and the pictures in text that reading mode shows, `inline`, are what the
+/// document wants. The pictures in text are drawn in it, as the real
+/// planner says of them, so that they are never let go of.
+fn planner<'a>(
+    reloads: Rc<Cell<usize>>,
+    brought: Vec<String>,
+    inline: Vec<String>,
+) -> crate::pager::Planner<'a> {
+    Box::new(move |_, _, reading| {
+        let brought = (reloads.get() > 0).then_some(&brought);
+        let brought = brought.into_iter().flatten().map(|key| Job::file(key));
+        let inline = reading.then_some(&inline).into_iter().flatten();
+        let inline = inline.map(|key| Job {
+            in_text: true,
+            ..Job::file(key)
+        });
+        brought.chain(inline).collect()
+    })
 }

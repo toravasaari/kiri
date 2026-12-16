@@ -90,8 +90,13 @@ impl Loading<'_> {
 /// file changed again stops here, so that it starts anew there; the other
 /// loads under way are left to the caller to keep or stop. What `images`
 /// held that the documents no longer show, or that loads anew, is set aside
-/// in it for [`Images::take_replaced`]. Of the
-/// documents with numbers other than those of `parts`, the outcomes and
+/// in it for [`Images::take_replaced`]. The pictures of `parts` that hold
+/// no pixels, let go of or only measured, keep their notes of size and bytes
+/// when their files did not change, so that a reload lays them out as it
+/// did and measures only the changed ones, and the print of the pixels let
+/// go of, which names the copies reading mode scaled of them; a changed
+/// file keeps neither. Of the documents with numbers
+/// other than those of `parts`, the outcomes and
 /// their order, the late marks, the extents, the alt texts and the shown
 /// keys are kept, as [`Images::take_besides`] has it; what stands in for
 /// their images that are still loading is not, so the loop plans those
@@ -117,11 +122,19 @@ pub fn reload_in_background(
     // Whether a failure came in the background stays with what is kept.
     let late = std::mem::take(&mut images.late);
     let looks = loading.looks();
+    // The notes of the pictures with no pixels, taken before `needs` clears
+    // them: `refresh` has taken those of the files that changed, so what is
+    // left is of unchanged files, which keep their rows and their prints and
+    // are not measured again.
+    let mut notes = images.size_notes(&numbers);
     let (wanted, have) = Laid::needs(parts, renderer, &looks, Some(images));
     let mut kept = Images::new();
     for ((index, image), have) in wanted.into_iter().zip(have) {
-        let key = image.key(&looks).in_document(parts[index].number);
+        let key = image.key_in(&looks, parts[index].number);
         let Some(have) = have else {
+            if let Some(measured) = notes.remove(&key) {
+                kept.sized(key, measured);
+            }
             continue;
         };
         match late.contains(&key) {
@@ -156,14 +169,16 @@ pub fn jobs(parts: &[Part<'_>], loading: &Loading) -> Vec<Job> {
     let looks = loading.looks();
     let (wanted, _) = Laid::needs(parts, renderer, &looks, None);
     let programs = programs(&wanted, renderers.as_ref());
+    let in_text = crate::typeset::images::plan::inline_keys(parts, renderer, &looks);
     let context = Arc::new(context(loading, renderers));
     let jobs = wanted
         .into_iter()
         .zip(programs)
         .map(|((index, image), program)| {
             let part = &parts[index];
-            let key = image.key(&looks).in_document(part.number);
-            job(part, key, image, program, &context, loading)
+            let key = image.key_in(&looks, part.number);
+            let in_text = in_text.contains(&key);
+            job(part, (key, in_text), image, program, &context, loading)
         });
     jobs.collect()
 }
@@ -171,7 +186,10 @@ pub fn jobs(parts: &[Part<'_>], loading: &Loading) -> Vec<Job> {
 /// Starts loading every image of `parts` in the background in `loads`,
 /// as a reload loads a new one, for the documents shown first: each has
 /// nothing that tells its size standing in for it in `images` until it
-/// comes. What else `images` holds, such as the images of the files
+/// comes. A picture that the pager may let go of is only measured
+/// ([`Job::measuring`]): it comes as its size, and the pager decodes it
+/// when the view comes near it; diagrams, headings and pictures in text
+/// load whole. What else `images` holds, such as the images of the files
 /// shown with `parts`, stays.
 ///
 /// The signals are not caught, as for [`reload_in_background`].
@@ -186,7 +204,8 @@ pub fn load_in_background(
         images.wait(job.key.clone(), Placeholder::Unsized);
         images.shown.push(job.key.clone());
     }
-    loads.reconcile(loads.adding(jobs.into_iter().map(Entry::Again).collect()));
+    let jobs = jobs.into_iter().map(|job| job.measuring().unwrap_or(job));
+    loads.reconcile(loads.adding(jobs.map(Entry::Again).collect()));
 }
 
 /// The keys of the images of `parts` that [`load_in_background`] would
@@ -225,10 +244,11 @@ fn programs(wanted: &[(usize, Wanted<'_>)], renderers: Option<&Renderers>) -> Ve
 
 /// The job that loads `image` of `part`, keyed `key`, in the background,
 /// as `context` says, with a heading drawn as `loading` says. `program`
-/// tells whether a program outside kiri draws it.
+/// tells whether a program outside kiri draws it, and `in_text` whether
+/// the image is shown in the middle of text.
 fn job(
     part: &Part<'_>,
-    key: ImageKey,
+    (key, in_text): (ImageKey, bool),
     image: Wanted<'_>,
     program: bool,
     context: &Arc<Context>,
@@ -273,6 +293,7 @@ fn job(
         fetch,
         compute,
         program,
+        in_text,
         context,
     }
 }

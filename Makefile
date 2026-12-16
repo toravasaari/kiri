@@ -102,6 +102,10 @@ NEXTEST = python3 scripts/slow-tests.py
 # container) in two runs in a row goes on this list by itself, first in it,
 # through $(NEXTEST); commit the change.
 SLOW_TESTS = \
+	pager::tests::image_budget::reading_mode_off_and_back_within_the_budget_finds_the_copies_the_budget_kept \
+	pager::tests::image_budget::a_view_that_closes_has_its_copies_forgotten \
+	pager::tests::image_budget::an_animation_let_go_of_is_read_again_and_plays_when_started \
+	pager::tests::image_budget::in_reading_mode_the_photos_on_the_parts_in_view_are_held_past_a_small_budget \
 	pager::tests::long_blocks::the_laying_out_note_of_a_one_block_document_is_the_place_in_the_block \
 	pager::tests::reading_parts::the_percent_while_a_layout_goes_on_to_a_place_is_the_place_in_the_document \
 	pager::tests::reading_parts::the_status_line_shows_the_rows_percent_when_the_work_makes_the_layout_whole \
@@ -126,6 +130,12 @@ SLOW_TESTS = \
 	pager::tests::harness::a_reading_layout_that_is_not_whole_is_resized_and_read_again_alike \
 	pager::tests::harness::a_reading_layout_that_is_not_whole_is_scrolled_and_toggled_alike \
 	pager::tests::idle::an_animation_on_a_page_let_go_and_laid_again_is_still_known_and_starts \
+	pager::tests::image_budget::scrolling_through_24_large_photos_holds_no_more_than_the_budget \
+	pager::tests::image_budget::jumping_between_the_two_ends_of_24_large_photos_holds_no_more_than_the_budget \
+	pager::tests::image_budget::a_second_document_of_photos_over_the_first_holds_no_more_than_the_budget \
+	pager::tests::image_budget::going_back_draws_the_return_screen_without_a_load \
+	pager::tests::image_budget::opening_24_large_photos_decodes_only_the_protected_ones \
+	pager::tests::image_budget::a_jump_to_the_end_of_24_large_photos_decodes_the_photos_there_and_none_between \
 	pager::tests::idle::what_an_image_on_a_late_page_left_is_told_when_the_layout_is_whole \
 	pager::tests::reading_parts::m_at_a_place_past_the_frontier_lays_out_the_new_layout_down_to_it_and_back \
 	session::files::tests::the_file_of_a_line_is_that_of_the_nearest_line_above_it_with_a_block \

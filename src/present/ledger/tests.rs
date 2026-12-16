@@ -37,7 +37,7 @@ fn held(n: u8) -> Held {
 
 fn keep(ledger: &mut Ledger, placed: &[&Placement], cell: (u16, u16)) {
     let placed: HashSet<&Placement> = placed.iter().copied().collect();
-    ledger.keep(&placed, &HashSet::new(), cell);
+    ledger.keep(&Moves::new(&placed), &HashSet::new(), cell);
 }
 
 #[test]
@@ -368,5 +368,176 @@ fn the_pane_coming_back_after_nothing_was_sent_changes_nothing() {
     // Sent, its tries spent, and the image it replaced still waiting.
     assert!(ledger.holds_sent(id(1)));
     assert!(!ledger.may_try_again(id(1)));
+    assert!(ledger.take_unused().is_empty());
+}
+
+#[test]
+fn an_id_let_go_of_is_taken_back_only_as_sent_and_with_its_states() {
+    let (a, b) = (placement("a"), placement("b"));
+    let mut ledger = Ledger::default();
+    ledger.put_still(a, held(1));
+    keep(&mut ledger, &[], (10, 20));
+    // Other states are other pixels: not the image the terminal holds.
+    assert!(!ledger.take_back(id(1), 7));
+    assert!(ledger.take_back(id(1), 0));
+    ledger.put_still(b, held(1));
+    assert!(ledger.take_unused().is_empty());
+}
+
+#[test]
+fn an_id_let_go_of_and_lost_since_is_not_taken_back() {
+    let lose: [fn(&mut Ledger); 3] = [
+        Ledger::lost,
+        |ledger| ledger.unsent(id(1)),
+        |ledger| {
+            ledger.awaiting([id(1)]);
+            ledger.lose_away();
+        },
+    ];
+    for lose in lose {
+        let mut ledger = Ledger::default();
+        ledger.put_still(placement("a"), held(1));
+        keep(&mut ledger, &[], (10, 20));
+        lose(&mut ledger);
+        assert!(!ledger.take_back(id(1), 0));
+    }
+    // Nor one that was never sent.
+    let mut ledger = Ledger::default();
+    let unsent = Held {
+        sent: false,
+        ..held(1)
+    };
+    ledger.put_still(placement("a"), unsent);
+    keep(&mut ledger, &[], (10, 20));
+    assert!(!ledger.take_back(id(1), 0));
+}
+
+#[test]
+fn an_id_a_still_holds_again_is_not_deleted() {
+    let mut ledger = Ledger::default();
+    ledger.put_still(placement("a"), held(1));
+    keep(&mut ledger, &[], (10, 20));
+    // Sent again by the frame, under another placement.
+    ledger.put_still(placement("b"), held(1));
+    assert!(ledger.take_unused().is_empty());
+}
+
+/// Part `slice` of page `page`, whose pixels are named by `part`.
+fn part_of_page(page: u64, slice: u32, part: u64) -> Placement {
+    let key = crate::typeset::images::ReadingKey::Page {
+        document: 0,
+        page,
+        slice,
+        part,
+        overlay: 0,
+    };
+    Placement::block(
+        key,
+        Size {
+            width: 10,
+            height: 20,
+            columns: 1,
+            rows: 1,
+        },
+        Shows::Image,
+    )
+}
+
+#[test]
+fn a_part_of_a_page_laid_out_again_keeps_its_still_under_its_new_placement() {
+    let (old, new) = (part_of_page(1, 0, 9), part_of_page(2, 0, 9));
+    let mut ledger = Ledger::default();
+    ledger.put_still(old.clone(), held(1));
+    keep(&mut ledger, &[&new], (10, 20));
+    assert_eq!(ledger.still(&new).map(|held| held.id), Some(id(1)));
+    assert!(ledger.still(&old).is_none());
+    assert!(ledger.take_unused().is_empty());
+}
+
+#[test]
+fn a_part_whose_pixels_changed_on_the_page_laid_out_again_lets_its_still_go() {
+    // Another hash of the part, or another part of the page.
+    for new in [part_of_page(2, 0, 8), part_of_page(2, 1, 9)] {
+        let mut ledger = Ledger::default();
+        ledger.put_still(part_of_page(1, 0, 9), held(1));
+        keep(&mut ledger, &[&new], (10, 20));
+        assert!(ledger.still(&new).is_none());
+        assert_eq!(ledger.take_unused(), vec![id(1)]);
+    }
+}
+
+#[test]
+fn of_two_pages_with_the_same_part_one_still_moves_and_the_other_goes() {
+    let new = part_of_page(3, 0, 9);
+    let mut ledger = Ledger::default();
+    ledger.put_still(part_of_page(1, 0, 9), held(1));
+    ledger.put_still(part_of_page(2, 0, 9), held(2));
+    keep(&mut ledger, &[&new], (10, 20));
+    let kept = ledger.still(&new).expect("one moved").id;
+    let gone = if kept == id(1) { id(2) } else { id(1) };
+    assert_eq!(ledger.take_unused(), vec![gone]);
+}
+
+/// Slice `slice` of band 0 of page `page`, whose pixels are named by `part`.
+fn band_of_page(page: u64, slice: u32, part: u64) -> Placement {
+    let key = crate::typeset::images::ReadingKey::Band {
+        document: 0,
+        page,
+        band: 0,
+        slice,
+        part,
+        offset: 0,
+        selected: false,
+        overlay: 0,
+    };
+    Placement::block(
+        key,
+        Size {
+            width: 10,
+            height: 20,
+            columns: 1,
+            rows: 1,
+        },
+        Shows::Image,
+    )
+}
+
+#[test]
+fn a_band_of_a_page_laid_out_again_keeps_its_still_and_one_that_changed_lets_it_go() {
+    let (old, new) = (band_of_page(1, 0, 9), band_of_page(2, 0, 9));
+    let mut ledger = Ledger::default();
+    ledger.put_still(old.clone(), held(1));
+    keep(&mut ledger, &[&new], (10, 20));
+    assert_eq!(ledger.still(&new).map(|held| held.id), Some(id(1)));
+    assert!(ledger.still(&old).is_none());
+    assert!(ledger.take_unused().is_empty());
+    let changed = band_of_page(3, 0, 8);
+    keep(&mut ledger, &[&changed], (10, 20));
+    assert!(ledger.still(&changed).is_none());
+    assert_eq!(ledger.take_unused(), vec![id(1)]);
+}
+
+#[test]
+fn the_frames_of_an_animation_in_a_part_of_a_page_laid_out_again_move_with_it() {
+    let (old, new) = (part_of_page(1, 0, 9), part_of_page(2, 0, 9));
+    let picture = ImageKey::from("a.gif");
+    let mut ledger = Ledger::default();
+    for frame in 0..2 {
+        let at = (old.clone(), picture.clone(), frame);
+        ledger.put_frame(at, held(frame as u8 + 1));
+    }
+    keep(&mut ledger, &[&new], (10, 20));
+    for frame in 0..2 {
+        let at = (new.clone(), picture.clone(), frame);
+        assert_eq!(
+            ledger.frame(&at).map(|held| held.id),
+            Some(id(frame as u8 + 1))
+        );
+        assert!(
+            ledger
+                .frame(&(old.clone(), picture.clone(), frame))
+                .is_none()
+        );
+    }
     assert!(ledger.take_unused().is_empty());
 }

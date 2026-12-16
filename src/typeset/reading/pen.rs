@@ -394,7 +394,6 @@ impl<'a, 'd> Pixels<'a, 'd> {
                 false => stack.push(page.lines),
                 true => stack.join(page.lines),
             }
-            (self.reading.pictures.borrow_mut()).page_laid(stack.len() - rows);
             if note {
                 stack.pages.push(stack.len() - rows..stack.len());
                 stack.windows.push(used);

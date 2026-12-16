@@ -11,7 +11,7 @@ use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
 use crate::typeset::diagnostic::{Code, Diagnostic};
-use crate::typeset::images::decode::{Source, opaque_rows};
+use crate::typeset::images::decode::{Measured, Source, opaque_rows};
 use crate::typeset::images::error::ImageError;
 use crate::typeset::images::key::ImageKey;
 use crate::typeset::images::size::Unit;
@@ -36,10 +36,15 @@ pub struct Images {
     /// The natural size of image files that are not decoded, which the
     /// layout sizes them by, until the image itself is inserted.
     extents: HashMap<ImageKey, ((u32, u32), Unit)>,
+    /// The keys whose pixels were let go of by [`Images::evict`], or that
+    /// were only measured by [`Images::sized`] and never held any, each with
+    /// the bytes it held or will hold; their natural size is in `extents`.
+    evicted: HashMap<ImageKey, u64>,
     /// The keys of the images the documents show, in their order, as a
     /// load in the background last found them.
     pub(crate) shown: Vec<ImageKey>,
-    /// What each loaded image is, by a hash of it.
+    /// What each loaded image is, by a hash of it, kept for an image whose
+    /// pixels were let go of ([`Images::evict`]).
     prints: std::cell::RefCell<HashMap<ImageKey, u64>>,
     /// The opaque rows of each loaded image, as fractions of its height,
     /// found when asked for.
@@ -51,6 +56,9 @@ pub struct Images {
     /// The alt text each image was shown with, first come first kept, as
     /// the layouts say it.
     alts: std::cell::RefCell<HashMap<ImageKey, String>>,
+    /// The use clock: the frames drawn so far, and the last of them that
+    /// showed each picture ([`Images::touch`]).
+    used: std::cell::RefCell<(u64, HashMap<ImageKey, u64>)>,
 }
 
 /// A note of the layout: the image and the size it is shown at, and what it
@@ -107,15 +115,16 @@ impl Images {
     pub fn insert(&mut self, key: impl Into<ImageKey>, image: Result<Source, ImageError>) {
         let key = key.into();
         self.extents.remove(&key);
+        // An evicted key is in `order` still.
+        let evicted = self.evicted.remove(&key).is_some();
         self.loading.remove(&key);
         self.late.remove(&key);
-        if !self.by_key.contains_key(&key) {
+        if !evicted && !self.by_key.contains_key(&key) {
             self.order.push(key.clone());
         }
         // A hash of the new image is made when it is asked for.
         self.notes.get_mut().retain(|((at, _), _)| at.0 != key);
-        self.prints.get_mut().remove(&key);
-        self.opaques.get_mut().remove(&key);
+        self.forget_derived(&key);
         self.by_key.insert(key, image);
     }
 
@@ -194,7 +203,8 @@ impl Images {
     }
 
     /// A hash of the image loaded under `key`, which another image under
-    /// the same key does not have; `None` when none loaded.
+    /// the same key does not have; for an image whose pixels were let go
+    /// of, the hash they had if it was made before. `None` when none loaded.
     pub fn print(&self, key: &ImageKey) -> Option<u64> {
         if let Some(print) = self.prints.borrow().get(key) {
             return Some(*print);
@@ -207,11 +217,170 @@ impl Images {
     /// Takes the outcome for `key` out, as for an image shown on its own;
     /// `None` when it was never loaded.
     pub fn remove(&mut self, key: &ImageKey) -> Option<Result<Source, ImageError>> {
+        self.evicted.remove(key);
         self.order.retain(|loaded| loaded != key);
         self.late.remove(key);
+        self.forget_derived(key);
+        self.by_key.remove(key)
+    }
+
+    /// Lets go of what the layout derived from the pixels under `key`: their
+    /// hash and their opaque rows.
+    fn forget_derived(&mut self, key: &ImageKey) {
         self.prints.get_mut().remove(key);
         self.opaques.get_mut().remove(key);
-        self.by_key.remove(key)
+    }
+
+    /// Lets go of the pixels of the image under `key`, to hold fewer bytes,
+    /// and notes that it did, with the bytes it held, which it returns;
+    /// `None` when there are no pixels under `key`, because it never came,
+    /// failed, is evicted already or was only measured.
+    ///
+    /// What stays is what lays the picture out and tells it again: its
+    /// natural size and unit (the extent, as for an image file not decoded
+    /// yet), its place in the document's order, its `late` mark, and its
+    /// print, if a layout asked for it ([`Images::print`]). The print names
+    /// the copies reading mode scaled of the pixels, which lay the picture
+    /// out again without them; [`Images::insert`] of other pixels drops it.
+    /// The `late` mark means that nobody was told of the outcome yet, and
+    /// only a failure is told, so it is moot for a picture that came and is
+    /// read again: [`Images::insert`] clears it, as it clears the note of
+    /// the eviction and the extent. [`Images::remove`] would drop the order
+    /// and the mark, and a picture put back would then come last in the
+    /// order.
+    pub fn evict(&mut self, key: &ImageKey) -> Option<u64> {
+        let source = self.by_key.get(key)?.as_ref().ok()?;
+        let (bytes, extent) = (source.bytes(), (source.size(), source.unit()));
+        self.by_key.remove(key);
+        // The opaque rows go: only the cell layout reads them, and it reads
+        // the picture again first.
+        self.opaques.get_mut().remove(key);
+        self.note_without_pixels(key, extent, bytes);
+        Some(bytes)
+    }
+
+    /// Notes that an image that has no outcome of its own holds no pixels
+    /// now, but is `bytes` of them once it has: its natural size and unit
+    /// are its extent, which lays it out as a box of its rows, and the
+    /// bytes are those the budget counts when it is read. It is
+    /// [`Images::evict`]'s state, reached by a measure instead of a decode.
+    fn note_without_pixels(&mut self, key: &ImageKey, extent: ((u32, u32), Unit), bytes: u64) {
+        self.extents.insert(key.clone(), extent);
+        self.evicted.insert(key.clone(), bytes);
+    }
+
+    /// Notes that the image `key`, which was never read, measures `measured`
+    /// without its pixels: it is then as an image whose pixels were let go of
+    /// ([`Images::is_evicted`]), with a box of its size and the bytes it
+    /// will take, and the pager reads it when it is wanted near the view.
+    ///
+    /// It keeps what [`Images::insert`] does for a key that is new: the key
+    /// is put in the document's order, which an evicted key is in already,
+    /// and the placeholder that stood in for it while its size was not known
+    /// is taken away. It sets no `late` mark: nothing is told of a size, and
+    /// a failure is not one. It does nothing for a key that has an outcome
+    /// already, which is not made less by a size.
+    pub fn sized(&mut self, key: ImageKey, measured: Measured) {
+        if self.by_key.contains_key(&key) {
+            return;
+        }
+        if !self.evicted.contains_key(&key) {
+            self.order.push(key.clone());
+        }
+        self.loading.remove(&key);
+        // The print of the pixels let go of comes only with their note, as a
+        // reload carries it for a file that did not change; a measure of the
+        // file has none, and a print kept from before may be of other pixels.
+        match measured.print {
+            Some(print) => self.prints.get_mut().insert(key.clone(), print),
+            None => self.prints.get_mut().remove(&key),
+        };
+        let extent = (measured.size, measured.unit);
+        self.note_without_pixels(&key, extent, measured.bytes);
+    }
+
+    /// The notes of the keys of the documents `numbers` that hold no pixels
+    /// ([`Images::is_evicted`]), each with the print of the pixels let go
+    /// of, if it was made: what [`Images::sized`] takes to note them again,
+    /// as a reload that carries them over does.
+    pub fn size_notes(&self, numbers: &[usize]) -> HashMap<ImageKey, Measured> {
+        (self.evicted.iter())
+            .filter(|(key, _)| numbers.contains(&key.document()))
+            .filter_map(|(key, bytes)| {
+                let (size, unit) = self.extents.get(key).copied()?;
+                Some((
+                    key.clone(),
+                    Measured {
+                        size,
+                        unit,
+                        bytes: *bytes,
+                        print: self.prints.borrow().get(key).copied(),
+                    },
+                ))
+            })
+            .collect()
+    }
+
+    /// Whether `key` holds no pixels and has a note of its size: they were
+    /// let go of and have not come again, or it was only measured
+    /// ([`Images::sized`]) and has never come.
+    pub fn is_evicted(&self, key: &ImageKey) -> bool {
+        self.evicted.contains_key(key)
+    }
+
+    /// The natural size of the picture `key` if it is evicted (let go of or
+    /// only measured), which a box stands in for it by.
+    pub fn evicted_size(&self, key: &ImageKey) -> Option<(u32, u32)> {
+        let (natural, _) = self.extent(key)?;
+        self.is_evicted(key).then_some(natural)
+    }
+
+    /// The bytes the pixels of `key` held before [`Images::evict`] let go of
+    /// them, or those its measure says it will take ([`Images::sized`]).
+    pub fn evicted_bytes(&self, key: &ImageKey) -> Option<u64> {
+        self.evicted.get(key).copied()
+    }
+
+    /// Whether any image is without pixels but noted: let go of and not come
+    /// again, or only measured.
+    pub fn has_evicted(&self) -> bool {
+        !self.evicted.is_empty()
+    }
+
+    /// The bytes of the pixels held, of every image loaded
+    /// ([`Source::bytes`]).
+    pub fn held_bytes(&self) -> u64 {
+        (self.by_key.values())
+            .filter_map(|image| image.as_ref().ok())
+            .map(Source::bytes)
+            .sum()
+    }
+
+    /// The bytes the picture `key` takes when it is held: its pixels, or
+    /// those it had before they were let go of, or those its measure says
+    /// it will take; none for one that has not come.
+    pub fn bytes_of(&self, key: &ImageKey) -> u64 {
+        match self.get(key) {
+            Some(Ok(source)) => source.bytes(),
+            _ => self.evicted_bytes(key).unwrap_or(0),
+        }
+    }
+
+    /// Notes that a frame was drawn that shows the pictures `keys`: the use
+    /// clock moves on by one, and each of them was last shown now. It takes
+    /// `&self`, as the writer of the frame holds the store.
+    pub fn touch<'k>(&self, keys: impl IntoIterator<Item = &'k ImageKey>) {
+        let (clock, used) = &mut *self.used.borrow_mut();
+        *clock += 1;
+        for key in keys {
+            used.insert(key.clone(), *clock);
+        }
+    }
+
+    /// The frame that last showed the picture `key`, by the use clock: a
+    /// smaller number is longer ago, and 0 is never.
+    pub fn used(&self, key: &ImageKey) -> u64 {
+        self.used.borrow().1.get(key).copied().unwrap_or(0)
     }
 
     /// The rows of the image under `key` that are not transparent (alpha
@@ -239,11 +408,18 @@ impl Images {
 
     /// Takes out what is held of the documents whose numbers are not
     /// `numbers`: their outcomes in their order, the late marks, the
-    /// extents, the alt texts and the shown keys. [`Images::restore`]
-    /// puts them back.
+    /// extents, the prints, the alt texts, the shown keys and when each was
+    /// last shown, with the use clock. [`Images::restore`] puts them back.
     pub fn take_besides(&mut self, numbers: &[usize]) -> Images {
         let other = |key: &ImageKey| !numbers.contains(&key.document());
         let mut taken = Images::new();
+        // `remove` forgets that a key was evicted and its print, so the notes
+        // and the prints go first.
+        let evicted = std::mem::take(&mut self.evicted);
+        (taken.evicted, self.evicted) = evicted.into_iter().partition(|(key, _)| other(key));
+        let prints = std::mem::take(self.prints.get_mut());
+        let (prints, mine) = prints.into_iter().partition(|(key, _)| other(key));
+        *self.prints.get_mut() = mine;
         for key in self
             .order
             .iter()
@@ -254,11 +430,16 @@ impl Images {
             let late = self.late.contains(&key);
             if let Some(image) = self.remove(&key) {
                 taken.insert(key.clone(), image);
+            } else if taken.evicted.contains_key(&key) {
+                // No pixels, but its place in the order goes with it.
+                taken.order.push(key.clone());
             }
             if late {
                 taken.late.insert(key);
             }
         }
+        // `insert` drops a print, so the prints come after the walk.
+        *taken.prints.get_mut() = prints;
         let extents = std::mem::take(&mut self.extents);
         (taken.extents, self.extents) = extents.into_iter().partition(|(key, _)| other(key));
         let alts = std::mem::take(self.alts.get_mut());
@@ -266,6 +447,9 @@ impl Images {
         (*taken.alts.get_mut(), *self.alts.get_mut()) = (theirs, mine);
         let shown = std::mem::take(&mut self.shown);
         (taken.shown, self.shown) = shown.into_iter().partition(other);
+        let (clock, used) = std::mem::take(self.used.get_mut());
+        let (theirs, mine) = used.into_iter().partition(|(key, _)| other(key));
+        (*taken.used.get_mut(), *self.used.get_mut()) = ((clock, theirs), (clock, mine));
         taken
     }
 
@@ -287,18 +471,39 @@ impl Images {
         self.loading.retain(|key, _| !there(key));
         self.late.retain(|key| !there(key));
         self.extents.retain(|key, _| !there(key));
+        self.evicted.retain(|key, _| !there(key));
         self.shown.retain(|key| !there(key));
         self.alts.get_mut().retain(|key, _| !there(key));
+        self.used.get_mut().1.retain(|key, _| !there(key));
         self.notes.get_mut().retain(|(note, _)| !there(&note.0.0));
     }
 
     /// Puts back what [`Images::take_besides`] took, after what is held.
     pub fn restore(&mut self, mut taken: Images) {
         self.alts.get_mut().extend(taken.alts.get_mut().drain());
+        // The clock goes on from the later of the two.
+        let (clock, used) = std::mem::take(taken.used.get_mut());
+        let mine = self.used.get_mut();
+        mine.0 = mine.0.max(clock);
+        mine.1.extend(used);
         self.shown.append(&mut taken.shown);
         let extents = std::mem::take(&mut taken.extents);
         let late = std::mem::take(&mut taken.late);
-        self.extend(taken);
+        let evicted = std::mem::take(&mut taken.evicted);
+        let prints = std::mem::take(taken.prints.get_mut());
+        // One walk in the order taken: an outcome goes in as `extend` puts
+        // it, and a key with no pixels has its place only.
+        for key in std::mem::take(&mut taken.order) {
+            match taken.by_key.remove(&key) {
+                Some(image) => self.insert(key, image),
+                None if evicted.contains_key(&key) => self.order.push(key),
+                None => {}
+            }
+        }
+        self.evicted.extend(evicted);
+        // Putting an image back drops its print, so the prints come after
+        // it: they are of the pixels that came back, or that were let go of.
+        self.prints.get_mut().extend(prints);
         // Putting an image back drops its extent, so the extents come
         // after it: they are kept whether the key has an outcome or not.
         self.extents.extend(extents);
@@ -333,13 +538,16 @@ impl Images {
         self.by_key.len()
     }
 
+    /// Whether no image was loaded: one whose pixels were let go of was,
+    /// and counts, as its box is laid out and it may load again.
     pub fn is_empty(&self) -> bool {
-        self.by_key.is_empty()
+        self.by_key.is_empty() && self.evicted.is_empty()
     }
 
-    /// Every key and its outcome, in the order they were first inserted.
+    /// Every key and its outcome, in the order they were first inserted;
+    /// an evicted key has none.
     pub fn iter(&self) -> impl Iterator<Item = (&ImageKey, &Result<Source, ImageError>)> {
-        (self.order.iter()).map(|key| (key, &self.by_key[key]))
+        (self.order.iter()).filter_map(|key| Some((key, self.by_key.get(key)?)))
     }
 
     /// Takes `key` as loading, with `placeholder` in its place until it
@@ -423,282 +631,4 @@ impl Images {
 }
 
 #[cfg(test)]
-mod tests {
-    use std::path::PathBuf;
-
-    use image::RgbaImage;
-
-    use super::*;
-    use crate::typeset::diagnostic::Code;
-
-    /// The text of each of `diagnostics`, as standard error tells them.
-    fn texts(diagnostics: Vec<Diagnostic>) -> Vec<String> {
-        diagnostics.iter().map(ToString::to_string).collect()
-    }
-
-    #[test]
-    fn forgetting_a_document_drops_all_that_is_held_of_it_and_only_that() {
-        let mut images = Images::new();
-        let key = |document: usize| ImageKey::from("a.png").in_document(document);
-        let loading = ImageKey::from("b.png").in_document(3);
-        for document in [0, 3] {
-            images.insert(key(document), Ok(Source::Raster(RgbaImage::new(1, 1))));
-            images.came(key(document), Ok(Source::Raster(RgbaImage::new(1, 1))));
-            images.note_alt(&key(document), "alt");
-            images.shown.push(key(document));
-        }
-        images.set_extent(ImageKey::from("c.png").in_document(3), (3, 4), Unit::Css);
-        images.wait(loading.clone(), Placeholder::Unsized);
-        images
-            .replaced
-            .insert(key(3), Source::Raster(RgbaImage::new(1, 1)));
-        images.forget(3);
-        assert!(images.get(&key(3)).is_none());
-        assert!(!images.late.contains(&key(3)));
-        assert!(images.alt(&key(3)).is_none());
-        assert!(!images.shown.contains(&key(3)));
-        assert!(
-            images
-                .extent(&ImageKey::from("c.png").in_document(3))
-                .is_none()
-        );
-        assert!(images.placeholder(&loading).is_none());
-        assert!(!images.replaced.contains_key(&key(3)));
-        // The base's own stay.
-        assert!(images.get(&key(0)).is_some());
-        assert!(images.late.contains(&key(0)));
-        assert_eq!(images.alt(&key(0)).as_deref(), Some("alt"));
-        assert_eq!(images.shown, [key(0)]);
-        assert_eq!(images.iter().count(), 1);
-    }
-
-    #[test]
-    fn an_image_is_of_the_extent_noted_for_it_when_its_size_and_unit_are_the_same() {
-        let mut images = Images::new();
-        let key = ImageKey::from("a.png");
-        let image = Source::Raster(RgbaImage::new(4, 2));
-        // Nothing noted: nothing to differ from.
-        assert!(images.is_of_extent(&key, &image));
-        images.set_extent(key.clone(), (4, 2), Unit::Pixel);
-        assert!(images.is_of_extent(&key, &image));
-        images.set_extent(key.clone(), (2, 4), Unit::Pixel);
-        assert!(!images.is_of_extent(&key, &image));
-        images.set_extent(key.clone(), (4, 2), Unit::Css);
-        assert!(!images.is_of_extent(&key, &image));
-    }
-
-    #[test]
-    fn a_note_is_kept_once_for_each_image_and_size_and_goes_with_a_new_image() {
-        let mut images = Images::new();
-        let key = ImageKey::from("a.gif");
-        for _ in 0..3 {
-            images.note_still(&key, (20, 200), "only the first frame shows".into());
-        }
-        images.note_still(&key, (40, 400), "only the first frame shows".into());
-        assert_eq!(images.notes().len(), 2);
-        let told: Vec<String> = images.notes().iter().map(|(_, n)| n.to_string()).collect();
-        assert_eq!(told[0], "a.gif: only the first frame shows");
-        // The quitting pager tells them with the late warnings.
-        assert_eq!(images.late_warnings(true).len(), 2);
-        images.insert("a.gif", Ok(Source::Raster(RgbaImage::new(1, 1))));
-        assert!(images.notes().is_empty());
-    }
-
-    #[test]
-    fn an_animation_over_the_budget_is_warned_of() {
-        use crate::typeset::images::animation::{Animation, Frame, Plays};
-        let frame = Frame {
-            image: RgbaImage::new(2, 2),
-            gap: std::time::Duration::ZERO,
-        };
-        let animation = |over_budget| {
-            Ok(Source::Animated(std::sync::Arc::new(Animation {
-                frames: vec![frame.clone()],
-                plays: Plays::Forever,
-                over_budget,
-            })))
-        };
-        let mut images = Images::new();
-        images.insert("big.gif", animation(true));
-        images.insert("fine.gif", animation(false));
-        assert_eq!(
-            texts(images.warnings()),
-            ["big.gif: shows only its first frame: its frames take more than the limit of 64 MiB"]
-        );
-    }
-
-    #[test]
-    fn late_warnings_tell_what_came_failed_once_in_the_documents_order() {
-        let missing = |url: &str| Err(ImageError::Missing(PathBuf::from(url)));
-        let mut images = Images::new();
-        let (a, b, c) = (
-            ImageKey::from("a.png"),
-            ImageKey::from("b.png"),
-            ImageKey::from("c.png"),
-        );
-        images.shown = vec![a.clone(), b.clone(), c.clone(), b.clone()];
-        images.came(b.clone(), missing("b.png"));
-        images.came(a.clone(), missing("a.png"));
-        // Told before the pager opened, as when it loaded first.
-        images.insert(c.clone(), missing("c.png"));
-        let told: Vec<_> = images
-            .late_warnings(true)
-            .into_iter()
-            .map(|(_, w)| w.to_string())
-            .collect();
-        assert_eq!(told, [missing_text("a.png"), missing_text("b.png")]);
-        // Loaded at last.
-        images.came(a, Ok(Source::Raster(RgbaImage::new(1, 1))));
-        assert_eq!(images.late_warnings(true).len(), 1);
-    }
-
-    /// The warning about the missing file `url`.
-    fn missing_text(url: &str) -> String {
-        ImageError::Missing(PathBuf::from(url)).to_string()
-    }
-
-    #[test]
-    fn the_opaque_rows_of_an_image_are_found_once() {
-        let mut images = Images::new();
-        let svg = br#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="20">
-            <rect x="0" y="5" width="10" height="10" fill="red"/></svg>"#;
-        let source = crate::typeset::images::decode::decode(
-            svg,
-            crate::typeset::images::decode::DEFAULT_MAX_FILE_SIZE,
-            &crate::typeset::fonts::Fonts::none(),
-        )
-        .expect("an SVG");
-        images.insert("a.svg", Ok(source));
-        let mut pixels = RgbaImage::new(4, 8);
-        pixels.put_pixel(0, 2, image::Rgba([0, 0, 0, 255]));
-        images.insert("b.png", Ok(Source::Raster(pixels)));
-        images.insert("c.png", Ok(Source::Raster(RgbaImage::new(4, 8))));
-        let (a, b, c) = (
-            ImageKey::from("a.svg"),
-            ImageKey::from("b.png"),
-            ImageKey::from("c.png"),
-        );
-        assert_eq!(images.opaque(&a), Some(0.25..0.75));
-        assert_eq!(images.opaque(&b), Some(0.25..0.375));
-        assert_eq!(images.opaque(&c), Some(0.0..1.0));
-        assert_eq!(images.opaque(&ImageKey::from("none.png")), None);
-        // A second call reads the answer kept, not the image.
-        images.by_key.remove(&a);
-        assert_eq!(images.opaque(&a), Some(0.25..0.75));
-        // A new image under the key has its own.
-        images.insert("b.png", Ok(Source::Raster(RgbaImage::new(4, 8))));
-        assert_eq!(images.opaque(&b), Some(0.0..1.0));
-    }
-
-    #[test]
-    fn an_image_is_hashed_when_asked_and_once_and_not_when_it_is_inserted() {
-        let mut images = Images::new();
-        let pixels = |red| image::RgbaImage::from_pixel(8, 8, image::Rgba([red, 0, 0, 255]));
-        images.insert("a.png", Ok(Source::Raster(pixels(1))));
-        // Inserting costs no hash: it is made when the cache asks.
-        assert!(images.prints.borrow().is_empty());
-        let key = ImageKey::from("a.png");
-        let first = images.print(&key).expect("a loaded image has one");
-        assert_eq!(images.prints.borrow().len(), 1);
-        assert_eq!(images.print(&key), Some(first));
-        // The same pixels loaded again are the same, other pixels not, and
-        // a failure has none.
-        images.insert("a.png", Ok(Source::Raster(pixels(1))));
-        assert_eq!(images.print(&key), Some(first));
-        images.insert("a.png", Ok(Source::Raster(pixels(2))));
-        assert_ne!(images.print(&key), Some(first));
-        images.insert("a.png", Err(ImageError::Missing("a.png".into())));
-        assert_eq!(images.print(&key), None);
-    }
-
-    #[test]
-    fn keeps_the_document_order() {
-        let mut images = Images::new();
-        for url in ["b.png", "a.png", "c.png"] {
-            images.insert(url, Err(ImageError::Remote));
-        }
-        images.insert("a.png", Err(ImageError::InvalidData));
-        let urls: Vec<String> = images.iter().map(|(key, _)| key.to_string()).collect();
-        assert_eq!(urls, ["b.png", "a.png", "c.png"]);
-        assert_eq!(
-            images.get(&"a.png".into()),
-            Some(&Err(ImageError::InvalidData))
-        );
-    }
-
-    #[test]
-    fn keeps_a_block_apart_from_a_url_with_the_same_text() {
-        let block = ImageKey::rendered("mermaid", "a.png");
-        let mut images = Images::new();
-        images.insert("a.png", Err(ImageError::Remote));
-        images.insert(block.clone(), Err(ImageError::UnknownFormat));
-        assert_eq!(images.len(), 2);
-        assert_eq!(images.get(&block), Some(&Err(ImageError::UnknownFormat)));
-        assert_eq!(
-            texts(images.warnings()),
-            [
-                "a.png: remote images are not loaded",
-                "mermaid block: not an image format kiri knows",
-            ]
-        );
-    }
-
-    #[test]
-    fn a_warning_has_the_kind_and_the_subject_it_is_about() {
-        let mut images = Images::new();
-        images.insert("gone.png", Err(ImageError::Missing("/doc/gone.png".into())));
-        images.insert(
-            ImageKey::rendered("mermaid", "x"),
-            Err(ImageError::Diagram {
-                name: "mermaid diagram on line 3".into(),
-                reason: "parse error".into(),
-            }),
-        );
-        images.insert("https://example.com/a.png", Err(ImageError::Remote));
-        images.insert("", Err(ImageError::NoPath));
-        let told = images.warnings();
-        let seen: Vec<_> = told
-            .iter()
-            .map(|d| (d.code, d.subject.as_deref(), d.message.as_str()))
-            .collect();
-        assert_eq!(
-            seen,
-            [
-                (Code::Image, Some("/doc/gone.png"), "file not found"),
-                (
-                    Code::Diagram,
-                    Some("mermaid diagram on line 3"),
-                    "parse error"
-                ),
-                (
-                    Code::Image,
-                    Some("https://example.com/a.png"),
-                    "remote images are not loaded"
-                ),
-                (Code::Image, None, "an image URL is empty"),
-            ]
-        );
-        assert!(told.iter().all(|d| d.file.is_none()));
-    }
-
-    #[test]
-    fn warns_about_each_image_that_did_not_load_in_document_order() {
-        let mut images = Images::new();
-        images.insert("https://example.com/a.png", Err(ImageError::Remote));
-        images.insert("ok.png", Ok(Source::Raster(RgbaImage::new(1, 1))));
-        images.insert("gone.png", Err(ImageError::Missing("/doc/gone.png".into())));
-        images.insert("data:image/png;base64,AAAA", Err(ImageError::UnknownFormat));
-        images.insert("file://?x", Err(ImageError::NoPath));
-        images.insert("", Err(ImageError::NoPath));
-        assert_eq!(
-            texts(images.warnings()),
-            [
-                "https://example.com/a.png: remote images are not loaded",
-                "/doc/gone.png: file not found",
-                "data: URL: not an image format kiri knows",
-                "file://?x: the URL names no file",
-                "an image URL is empty",
-            ]
-        );
-    }
-}
+mod tests;

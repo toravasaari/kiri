@@ -27,8 +27,8 @@ use crate::typeset::caps::{Capabilities, Carrier, Effort};
 use crate::typeset::color::{Color, Underline};
 use crate::typeset::images::build::{FramesJob, Signature};
 use crate::typeset::images::marks::State;
-use crate::typeset::images::size::{Placement, cell_size};
-use crate::typeset::images::{ImageKey, Images};
+use crate::typeset::images::size::{Placement, Shows, cell_size};
+use crate::typeset::images::{ImageKey, Images, Placeholder};
 use crate::typeset::loading::{BAND_HEIGHT, Ink};
 use crate::typeset::size::TextSize;
 use crate::typeset::style::{Embed, ImageRow, Line, Span, Style};
@@ -206,6 +206,15 @@ pub(crate) fn write_through(
     Ok(encoder)
 }
 
+/// The style of the cells of an image row, which are neither underlined nor
+/// links: blank, on the row's background, as `paint` makes it.
+fn plain_style(image: &ImageRow, paint: &impl Fn(&Style) -> Style) -> Style {
+    paint(&Style {
+        bg: image.background,
+        ..Style::default()
+    })
+}
+
 /// Places the pieces the row just written kept back from its cells, each
 /// back at its column and under the next number after `placed`, the last
 /// one used: a number is never used twice and a piece is never deleted, as
@@ -363,6 +372,11 @@ impl<'a> Writer<'a> {
             pieces: Vec::new(),
             edge: None,
         }
+    }
+
+    /// The pictures it draws from.
+    pub fn images(&self) -> &'a Images {
+        self.images
     }
 
     /// The rows written from now on are in an area that ends at `edge`; with
@@ -620,8 +634,10 @@ impl<'a> Writer<'a> {
             self.write_band(band, out)?;
         }
         let image = match &line.image {
-            Some(image) => Some((image, self.draw_image(image)?)),
-            None => None,
+            Some(image) if !self.is_evicted_box(&image.placement) => {
+                Some((image, self.draw_image(image)?))
+            }
+            _ => None,
         };
         let (background, foreground, dim) = (self.background, self.foreground, self.dim);
         let paint = |style: &Style| Style {
@@ -675,6 +691,8 @@ impl<'a> Writer<'a> {
             if let Some((image, drawn)) = image.filter(|_| !reaches_last) {
                 reaches_last =
                     self.write_image_row(line, image, drawn, &paint, &mut current, out)?;
+            } else if let Some(image) = line.image.as_ref().filter(|_| !reaches_last) {
+                self.write_blank_box(image, &paint, &mut current, out)?;
             }
         } else if line.spans.iter().any(|span| span.embed.is_some()) {
             let reach = background.is_some() || !line.trail.is_empty();
@@ -741,6 +759,35 @@ impl Writer<'_> {
 }
 
 impl Writer<'_> {
+    /// Whether `placement` is the box of a picture whose pixels were let go
+    /// of and that nothing stands in for, so there is nothing to draw: a
+    /// terminal that holds no copy is not sent one, and the row is blank.
+    fn is_evicted_box(&self, placement: &Placement) -> bool {
+        let Some(key) = placement.key.image() else {
+            return false;
+        };
+        let images = self.images;
+        placement.shows == Shows::Placeholder
+            && images.evicted_size(key).is_some()
+            && !matches!(images.placeholder(key), Some(Placeholder::Dimmed(_)))
+    }
+
+    /// Writes the cells of `image`, a row of an evicted picture's box, blank
+    /// in the row's background.
+    fn write_blank_box(
+        &self,
+        image: &ImageRow,
+        paint: &impl Fn(&Style) -> Style,
+        current: &mut Style,
+        out: &mut impl Write,
+    ) -> io::Result<()> {
+        let style = plain_style(image, paint);
+        transition(current, &style, self.caps, out)?;
+        write!(out, "{}", " ".repeat(image.columns.len()))?;
+        *current = style;
+        Ok(())
+    }
+
     /// Gets what `image`, one row of an image shown as a block, is drawn
     /// with: its identity, with the image in the row's sends where the
     /// terminal holds images and does not hold it yet.
@@ -778,10 +825,7 @@ impl Writer<'_> {
         // foreground colour is the low 24 bits of the image id. Their
         // background shows where the image is transparent. A sixel is
         // drawn over blank cells in the style of the row.
-        let plain = paint(&Style {
-            bg: image.background,
-            ..Style::default()
-        });
+        let plain = plain_style(image, paint);
         transition(current, &plain, caps, out)?;
         // The links of a page are hyperlinks over its placeholders, or the
         // blank cells under its sixel. Without hyperlinks the cells are for
@@ -1067,7 +1111,15 @@ impl Writer<'_> {
         }
     }
 
-    /// Deletes from the terminal the images the encoder no longer keeps.
+    /// A new frame starts: the images it shows are asked for after this, and
+    /// [`Writer::delete_unused`] then deletes those let go of that it did
+    /// not take back.
+    pub fn start_frame(&mut self) {
+        self.encoder.start_frame();
+    }
+
+    /// Deletes from the terminal the images the encoder no longer keeps,
+    /// once the frame is rendered and before its sends are written.
     pub fn delete_unused(&mut self, out: &mut impl Write) -> io::Result<()> {
         if !self.holds_images() {
             self.encoder.discard_unused();

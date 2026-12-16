@@ -141,7 +141,9 @@ fn a_followed_short_file_loads_its_images_after_the_pager_opens() {
     assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
     let texts = ran.texts();
     assert!(!texts.is_empty(), "not paged: {:?}", ran.out);
-    assert!(texts[0].contains("[rendering: 0/1]"), "{texts:?}");
+    // Once it is measured, it renders.
+    let rendering = texts.iter().any(|text| text.contains("[rendering: 0/1]"));
+    assert!(rendering, "{texts:?}");
     assert!(texts[0].contains(" follow "), "{texts:?}");
 
     let ran = background(on_kitty(12)).kiri(&["doc.md"]).quiet();

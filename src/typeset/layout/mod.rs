@@ -853,6 +853,7 @@ impl Layout<'_> {
         let (natural, shows) = match rendition::picture_state(self.images, &key) {
             PictureState::Loaded(source) => (source.size(), Shows::Image),
             PictureState::Dimmed(old) => (old.size(), Shows::Placeholder),
+            PictureState::Evicted(natural) => (natural, Shows::Placeholder),
             PictureState::Rows(rows) => {
                 let (width, height) = size::cell_size(self.caps);
                 let size = size::Size {
@@ -896,7 +897,8 @@ impl Layout<'_> {
     /// `key` is loading, `columns` cells wide, when it is; [`settle_bands`]
     /// moves it to the blank line after the block, when there is one.
     fn loading_band(&self, key: &ImageKey, columns: usize, lines: &mut [Line]) {
-        if self.images.placeholder(key).is_none() || !self.caps.draws_images() {
+        let waits = self.images.placeholder(key).is_some() || self.images.is_evicted(key);
+        if !waits || !self.caps.draws_images() {
             return;
         }
         let above = lines.len().saturating_sub(1);

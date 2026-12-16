@@ -380,6 +380,51 @@ each on stderr:
 
 ![Remote image](https://example.com/image.png)
 
+## Many large photos
+
+The eight photos below are large: 4845 × 2980 pixels, about 58 MB each once
+decoded. kiri does not keep them all in memory at once (see
+[Image budget](../docs/config.md#image-budget)).
+
+The pager opens at once, with a box and a loading band for each photo. A
+photo fills its box when you scroll near it. Scroll down and back up: the
+text does not jump, though a photo may take a moment to come back.
+
+<!-- Each photo has a different path, so kiri takes them for eight pictures. -->
+
+
+![Photo 1 of 8](../tests/fixtures/images/../images/photo-large.jpg)
+
+Photo 1 of 8.
+
+![Photo 2 of 8](../tests/fixtures/images/../images/../images/photo-large.jpg)
+
+Photo 2 of 8.
+
+![Photo 3 of 8](../tests/fixtures/images/../images/../images/../images/photo-large.jpg)
+
+Photo 3 of 8.
+
+![Photo 4 of 8](../tests/fixtures/images/../images/../images/../images/../images/photo-large.jpg)
+
+Photo 4 of 8.
+
+![Photo 5 of 8](../tests/fixtures/images/../images/../images/../images/../images/../images/photo-large.jpg)
+
+Photo 5 of 8.
+
+![Photo 6 of 8](../tests/fixtures/images/../images/../images/../images/../images/../images/../images/photo-large.jpg)
+
+Photo 6 of 8.
+
+![Photo 7 of 8](../tests/fixtures/images/../images/../images/../images/../images/../images/../images/../images/photo-large.jpg)
+
+Photo 7 of 8.
+
+![Photo 8 of 8](../tests/fixtures/images/../images/../images/../images/../images/../images/../images/../images/../images/photo-large.jpg)
+
+Photo 8 of 8.
+
 ## In reading mode
 
 In reading mode, which is the default, an image is in the page at its

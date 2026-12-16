@@ -8,8 +8,9 @@
 //! URL, and a failed picture is not retried on reload), and the diagram
 //! cases of the two twins that stand for a picture below. The wait that the reader can skip is in `wait.rs`.
 
-use super::{ended_showing, long, missing, on_kitty, paged, pictured, red};
+use super::{ended_showing, long, missing, on_kitty, paged, paragraphs, pictured, red};
 use crate::frontend::sim::{Ran, Sim};
+use crate::images::ImageError;
 use crate::session::settings::{Follow, FollowJump, InitialLoad, Paging};
 use crate::typeset::caps::Capabilities;
 
@@ -26,14 +27,23 @@ fn text_first(ran: &Ran, loading: &str) {
     assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
     let (frames, texts) = (ran.frames(), ran.texts());
     assert!(texts[0].contains("Above"), "{texts:?}");
-    assert!(texts[0].contains(loading), "{texts:?}");
     // The band that stands for the picture is sent, and not the picture.
     assert!(frames[0].contains("\x1b_Ga=t,"), "{frames:?}");
     assert!(!sent(frames[0]), "{frames:?}");
     let at = frames.iter().position(|frame| sent(frame));
-    let drawn = &texts[at.expect("the picture is sent")];
+    let at = at.expect("the picture is sent");
+    // Once it is measured, it renders.
+    assert!(rendering(&texts[..at], loading), "{texts:?}");
+    let drawn = &texts[at];
     assert!(!drawn.contains("[rendering"), "{texts:?}");
     assert!(drawn.contains(" doc.md "), "{texts:?}");
+}
+
+/// Whether one of `texts` has `loading` in its status line: the count of
+/// the pictures that render shows once they are measured, which a frame
+/// or two after the first is.
+fn rendering(texts: &[String], loading: &str) -> bool {
+    texts.iter().any(|text| text.contains(loading))
 }
 
 #[test]
@@ -64,7 +74,7 @@ fn an_initial_load_from_standard_input_goes_in_the_background_with_p() {
     let frames = ran.frames();
     assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
     assert!(ran.texts()[0].contains("Above"), "{frames:?}");
-    assert!(ran.texts()[0].contains("[rendering: 0/1]"), "{frames:?}");
+    assert!(rendering(&ran.texts(), "[rendering: 0/1]"), "{frames:?}");
     assert!(!sent(frames[0]), "{frames:?}");
     let drawn = frames.iter().find(|frame| sent(frame));
     assert!(!crate::frontend::sim::plain(drawn.unwrap()).contains("[rendering"));
@@ -109,8 +119,8 @@ fn an_initial_load_in_the_background_tells_a_failed_image_after_the_pager() {
         .kiri(&["doc.md"]);
     assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
     let texts = ran.texts();
-    assert!(texts[0].contains("[rendering: 0/1]"), "{texts:?}");
-    assert!(!texts.last().unwrap().contains("[rendering"), "{texts:?}");
+    // The picture fails to be measured: it never renders.
+    assert!(!rendering(&texts, "[rendering"), "{texts:?}");
     // Where the pager's screen would hide it, it is told once the screen
     // is left.
     assert_eq!(ran.told_before_the_pager_left(), "");
@@ -155,7 +165,7 @@ fn several_files_load_their_images_in_the_background_too() {
     assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
     let (frames, texts) = (ran.frames(), ran.texts());
     assert!(texts[0].contains("Above"), "{texts:?}");
-    assert!(texts[0].contains("[rendering: 0/2]"), "{texts:?}");
+    assert!(rendering(&texts, "[rendering: 0/1]"), "{texts:?}");
     assert!(!sent(frames[0]), "{frames:?}");
     assert!(frames.iter().any(|frame| sent(frame)), "{frames:?}");
     // Under the file's name, as waiting tells it before the pager opens.
@@ -215,6 +225,39 @@ fn counted(top: usize, url: &str) -> String {
 }
 
 #[test]
+fn a_document_waited_for_and_then_printed_has_its_pictures_decoded() {
+    // 13 rows in a window of 12 with the picture counted at three: the pager
+    // surely opens, so the wait only measures the picture, which the pager
+    // would decode. It is of one row, so the document is printed after all,
+    // and the picture is decoded for it.
+    let sim = on_kitty(12).file("counted.md", &counted(3, "a.png"));
+    let ran = red(sim.stderr_terminal(), "a.png", 300).kiri(&["counted.md"]);
+    assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
+    assert!(ran.frames().is_empty(), "paged: {:?}", ran.out);
+    assert_eq!(ran.out.matches("\x1b_Ga=T,").count(), 1, "{:?}", ran.out);
+    assert!(
+        !ran.out.contains("\x1b_Ga=t,"),
+        "a loading band: {:?}",
+        ran.out
+    );
+}
+
+#[test]
+fn a_document_printed_after_a_wait_loads_a_picture_in_its_text_only_once() {
+    // As above, with a picture inside a line of text too: it may not go, so
+    // the wait decodes it, and printing afterwards must not load it again.
+    let text = counted(3, "a.png").replace("Line 3", "Line 3 with ![b](b.png)");
+    let sim = on_kitty(12).file("counted.md", &text);
+    let ran = red(red(sim.stderr_terminal(), "a.png", 300), "b.png", 4).kiri(&["counted.md"]);
+    assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
+    assert!(ran.frames().is_empty(), "paged: {:?}", ran.out);
+    let fetched = |name: &str| ran.fetched.iter().filter(|(url, _)| url == name).count();
+    assert_eq!(fetched("b.png"), 1, "{:?}", ran.fetched);
+    // The picture on its own line is measured, and decoded for printing.
+    assert_eq!(fetched("a.png"), 2, "{:?}", ran.fetched);
+}
+
+#[test]
 fn paging_on_auto_loads_in_the_background_what_is_longer_than_the_window_with_three_rows_an_image()
 {
     let background = |sim: Sim| {
@@ -234,7 +277,7 @@ fn paging_on_auto_loads_in_the_background_what_is_longer_than_the_window_with_th
         ran.out
     );
     assert!(
-        ran.texts()[0].contains("[rendering: 0/1]"),
+        rendering(&ran.texts(), "[rendering: 0/1]"),
         "{:?}",
         ran.texts()
     );
@@ -261,7 +304,7 @@ fn paging_on_auto_loads_in_the_background_what_is_longer_than_the_window_with_th
         ran.out
     );
     assert!(
-        ran.texts()[0].contains("[rendering: 0/2]"),
+        rendering(&ran.texts(), "[rendering: 0/2]"),
         "{:?}",
         ran.texts()
     );
@@ -457,6 +500,45 @@ fn a_failed_diagram_whose_block_is_gone_is_not_told() {
         .kiri(&["doc.md"]);
     ended_showing(&ran, "Gone");
     assert_eq!(ran.err, "");
+}
+
+#[test]
+fn a_picture_that_measures_well_and_fails_to_decode_is_alt_text_and_told_once() {
+    // A good header over a broken body: the wait measures it, the pager
+    // opens with a box of its rows, and the decode that its being near asks
+    // for fails. The box becomes the alt text, the failure is told once
+    // after the pager left, and neither a second measure nor a second
+    // decode is asked for, however long the pager stays and reloads.
+    let sim = paged(
+        on_kitty(12).file("doc.md", &format!("![gone](bad.png)\n\n{}", paragraphs(12))),
+        InitialLoad::Wait,
+    );
+    let error = ImageError::Corrupt("the body is broken".to_owned());
+    let ran = red(sim, "bad.png", 300)
+        .fails_to_decode("bad.png", error)
+        .stderr_terminal()
+        .keys(1000, "r")
+        .keys(2000, "r")
+        .keys(3000, "q")
+        .kiri(&["doc.md"]);
+    ended_showing(&ran, "[image: gone]");
+    let fetched = ran.fetched.iter().filter(|(url, _)| url == "bad.png");
+    // The measure and the decode of the picture, and no more for the
+    // reloads of a document whose file did not change.
+    assert_eq!(
+        fetched.count(),
+        2,
+        "{:?} {:?} {:?}",
+        ran.fetched,
+        ran.texts(),
+        ran.err
+    );
+    assert_eq!(
+        ran.err.matches("the body is broken").count(),
+        1,
+        "{}",
+        ran.err
+    );
 }
 
 #[test]

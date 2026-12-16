@@ -69,6 +69,11 @@ pub(crate) enum PictureState<'a> {
     Loaded(&'a Source),
     /// It is not, and the old picture, dimmed, stands in.
     Dimmed(&'a Source),
+    /// Its pixels were let go of to hold fewer bytes ([`Images::evict`]), or
+    /// it was only measured and never read ([`Images::sized`]): a box of the
+    /// natural size it had stands in, sized as the picture is and drawn as
+    /// nothing, unless reading mode kept a copy scaled from its pixels.
+    Evicted((u32, u32)),
     /// It is not, and a box of this many rows stands in.
     Rows(u16),
     /// A failure or no size: there is nothing to show.
@@ -76,12 +81,15 @@ pub(crate) enum PictureState<'a> {
 }
 
 /// The state of the picture `key` among `images`, in the order the layout
-/// looks: loaded wins whatever stands in; a dimmed old picture or a box of
-/// rows stands in; anything else, a failure or no size, is missing.
+/// looks: loaded wins whatever stands in; a dimmed old picture, a box of the
+/// size an evicted picture had or a box of rows stands in, in that order, so
+/// that an evicted picture that loads again keeps its size; anything else, a
+/// failure or no size, is missing.
 pub(crate) fn picture_state<'a>(images: &'a Images, key: &ImageKey) -> PictureState<'a> {
     match (images.get(key), images.placeholder(key)) {
         (Some(Ok(source)), _) => PictureState::Loaded(source),
         (_, Some(Placeholder::Dimmed(old))) => PictureState::Dimmed(old),
+        (_, _) if let Some(natural) = images.evicted_size(key) => PictureState::Evicted(natural),
         (_, Some(&Placeholder::Rows(rows))) => PictureState::Rows(rows),
         _ => PictureState::Missing,
     }
@@ -92,7 +100,9 @@ pub(crate) fn picture_state<'a>(images: &'a Images, key: &ImageKey) -> PictureSt
 pub(crate) fn picture_readiness(images: &Images, key: &ImageKey) -> Readiness {
     match picture_state(images, key) {
         PictureState::Loaded(_) => Readiness::Ready,
-        PictureState::Dimmed(_) | PictureState::Rows(_) => Readiness::StandIn,
+        PictureState::Dimmed(_) | PictureState::Evicted(_) | PictureState::Rows(_) => {
+            Readiness::StandIn
+        }
         PictureState::Missing => Readiness::Missing,
     }
 }

@@ -586,6 +586,11 @@ impl Encoder {
             }
             self.let_go(old.id, scaled.id, caps, out)?;
         }
+        // An image the last layout placed with the same frames and states,
+        // which the terminal still holds as it was: not sent again.
+        if self.ledger.take_back(scaled.id, states) {
+            return Ok(scaled.id);
+        }
         self.sending(&scaled, caps);
         scaled.send(held_of(&mut self.adapter)?, out, self.sending.effort)?;
         if !scaled.later.is_empty() {
@@ -668,8 +673,9 @@ impl Encoder {
             sent: true,
             states,
         };
-        // The same pixels under another frame, or placement, are held.
-        let sent = self.ledger.holds_sent(scaled.id);
+        // The same pixels under another frame, or placement, are held, or
+        // under one the last layout placed.
+        let sent = self.ledger.holds_sent(scaled.id) || self.ledger.take_back(scaled.id, states);
         let old = self.ledger.put_frame(at, held);
         self.ledger
             .weigh(scaled.id, scaled.bytes(held_of(&mut self.adapter)?));

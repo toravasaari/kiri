@@ -33,8 +33,8 @@ use std::time::{Duration, Instant};
 
 use crate::config::Settings;
 use crate::images::{
-    Arrived, Format, ImageError, ImageKey, Images, Loading, Loads, Part, Placeholder, Source,
-    Stamps, reload_in_background,
+    Arrived, Format, ImageError, ImageKey, Images, Loaded, Loading, Loads, Part, Placeholder,
+    Source, Stamps, reload_in_background,
 };
 use crate::load::watch::{Reloaded, SourceFiles};
 use crate::session::loading::Need;
@@ -244,7 +244,7 @@ fn wait(
     (out, delay): (impl Write, Duration),
     pause: &mut dyn Pause,
     loads: &mut Loads,
-    mut came: impl FnMut(ImageKey, Result<Source, ImageError>),
+    mut came: impl FnMut(ImageKey, Result<Loaded, ImageError>),
     line: Line,
     signal: impl Fn() -> Option<i32>,
 ) -> Over {
@@ -315,7 +315,7 @@ pub(crate) fn wait_or_skip(
     let loading = loading(context, settings, adjusted, &inputs.caps);
     crate::images::load_in_background(parts, &loading, &mut inputs.images, &mut loads);
     let images = &mut inputs.images;
-    let came = |key, image| images.insert(key, image);
+    let came = |key, image| Loaded::record(images, key, image, false);
     let out = (platform.stderr(), pause.delay());
     let over = wait(out, &mut *pause, &mut loads, came, Line::Skippable, || {
         guard.signal()
@@ -351,8 +351,8 @@ pub(crate) fn finish_loading(
         pause,
         &mut loads,
         |key, image| {
-            images.insert(key.clone(), image.clone());
-            came.insert(key, image);
+            Loaded::record(images, key.clone(), image.clone(), false);
+            Loaded::record(&mut came, key, image, false);
         },
         Line::Quiet,
         || guard.signal(),
@@ -380,8 +380,34 @@ pub(crate) fn load_parts(
     caps: &Capabilities,
     guard: &mut Guard,
 ) -> Result<Images, Failure> {
+    load_parts_of(context, parts, (settings, adjusted, caps), guard, |_| true)
+}
+
+/// [`load_parts`] for the pictures of `parts` that `noted` has only the
+/// size of, as the wait before the pager leaves the pictures that may be
+/// let go of: a document printed after it gets their pixels.
+pub(crate) fn decode_noted(
+    context: &Context,
+    parts: &[Part],
+    (settings, adjusted, caps): (&Settings, Adjusted, &Capabilities),
+    guard: &mut Guard,
+    noted: &Images,
+) -> Result<Images, Failure> {
+    let only = |key: &ImageKey| noted.is_evicted(key);
+    load_parts_of(context, parts, (settings, adjusted, caps), guard, only)
+}
+
+/// [`load_parts`] for the images of `parts` whose keys are `wanted`.
+fn load_parts_of(
+    context: &Context,
+    parts: &[Part],
+    (settings, adjusted, caps): (&Settings, Adjusted, &Capabilities),
+    guard: &mut Guard,
+    wanted: impl Fn(&ImageKey) -> bool,
+) -> Result<Images, Failure> {
     let loading = loading(context, settings, adjusted, caps);
-    let jobs = crate::images::jobs(parts, &loading);
+    let mut jobs = crate::images::jobs(parts, &loading);
+    jobs.retain(|job| wanted(&job.key));
     if jobs.is_empty() {
         return Ok(Images::new());
     }
@@ -410,7 +436,7 @@ pub(crate) fn load_parts(
         &mut *pause,
         &mut loads,
         |key, image| {
-            came.insert(key, image);
+            came.insert(key, Loaded::into_pixels(image));
         },
         Line::Diagrams(diagrams.collect()),
         || guard.signal(),

@@ -1,4 +1,5 @@
 use super::*;
+use crate::typeset::images::ImageKey;
 use crate::typeset::model::{AlertKind, Alignment, Document, List, ListItem, Table};
 use crate::typeset::parse::parse;
 use crate::typeset::reading::text::Script;
@@ -1713,7 +1714,9 @@ fn solid(width: u32, height: u32, colour: [u8; 3], id: u64) -> Picture {
     Picture::Ready {
         pixels: Rc::new(Pixels::new(pixels)),
         id,
-        loading: None,
+        name: id,
+        key: ImageKey::from("solid.png"),
+        loading: false,
         depth: 0.0,
     }
 }
@@ -1735,6 +1738,11 @@ const NOTHING: Given = Given {
 };
 
 /// The pictures on `page`: left edge, top and size.
+/// The ids of the pictures `page` records.
+fn ids(page: &Page) -> Vec<u64> {
+    page.pictures.iter().map(|picture| picture.id).collect()
+}
+
 fn pictures(page: &Page) -> Vec<(f32, f32, u32, u32)> {
     (page.items.iter())
         .filter_map(|item| match &item.shape {
@@ -1759,7 +1767,30 @@ fn an_image_block_is_a_picture_at_its_size_at_the_left_of_the_column() {
     assert_eq!(image.rows, 40.0..90.0);
     assert_eq!(after.rows.start - image.rows.end, 16.0);
     assert_eq!(before.rows.end, 24.0);
-    assert_eq!(page.pictures, [7]);
+    assert_eq!(ids(&page), [7]);
+}
+
+#[test]
+fn each_picture_is_recorded_with_the_rows_it_covers() {
+    let given = Given {
+        image: |image| match image.url.as_str() {
+            "a.png" => solid(20, 10, [255, 0, 0], 11),
+            _ => solid(100, 50, [0, 0, 255], 7),
+        },
+        ..NOTHING
+    };
+    let page = with_pictures(
+        "A badge ![a](a.png) in a line.\n\n![block](b.png)\n",
+        &given,
+    );
+    let [line, block] = &page.blocks[..] else {
+        panic!("two blocks: {:?}", page.blocks);
+    };
+    let rows: Vec<_> = (page.pictures.iter())
+        .map(|picture| (picture.id, picture.rows.clone()))
+        .collect();
+    // One in a line of text covers the line's rows, and a block its own.
+    assert_eq!(rows, [(11, line.rows.clone()), (7, block.rows.clone())]);
 }
 
 #[test]
@@ -1783,7 +1814,7 @@ fn a_picture_still_loading_keeps_its_room_and_says_where_it_is() {
         image: |_| Picture::Loading {
             width: 10,
             height: 60,
-            tag: 3,
+            key: ImageKey::from("x.png"),
         },
         ..NOTHING
     };
@@ -1795,10 +1826,87 @@ fn a_picture_still_loading_keeps_its_room_and_says_where_it_is() {
             rows: 0.0..60.0,
             x: 0.0,
             width: 10.0,
-            tag: 3
+            key: ImageKey::from("x.png"),
+            loading: true,
         }]
     );
     assert!(pictures(&page).is_empty());
+}
+
+#[test]
+fn a_picture_held_says_its_key_and_rows_as_one_still_loading_does() {
+    let given = Given {
+        image: |image| match solid(40, 30, [0, 0, 255], 9) {
+            Picture::Ready { pixels, id, .. } => Picture::Ready {
+                pixels,
+                id,
+                name: id,
+                key: ImageKey::from(image.url.as_str()),
+                loading: false,
+                depth: 0.0,
+            },
+            other => other,
+        },
+        ..NOTHING
+    };
+    let page = with_pictures("Before.\n\n![alt](held.png)\n\nAfter.\n", &given);
+    assert_eq!(page.loading.len(), 1);
+    let held = &page.loading[0];
+    assert_eq!(held.key, ImageKey::from("held.png"));
+    assert!(!held.loading);
+    assert_eq!(held.rows.end - held.rows.start, 30.0);
+    assert!(held.rows.start > 0.0, "the picture is below the first line");
+    assert_eq!((held.x, held.width), (0.0, 40.0));
+    // The page draws it as it did: one picture item over the same rows.
+    assert_eq!(pictures(&page).len(), 1);
+}
+
+#[test]
+fn a_page_with_two_pictures_records_each_with_its_own_key_and_rows() {
+    let given = Given {
+        image: |image| match solid(40, 30, [0, 0, 255], 9) {
+            Picture::Ready { pixels, id, .. } if image.url == "second.png" => Picture::Ready {
+                pixels,
+                id,
+                name: id,
+                key: ImageKey::from("second.png"),
+                loading: true,
+                depth: 0.0,
+            },
+            Picture::Ready { pixels, id, .. } => Picture::Ready {
+                pixels,
+                id,
+                name: id,
+                key: ImageKey::from("first.png"),
+                loading: false,
+                depth: 0.0,
+            },
+            other => other,
+        },
+        ..NOTHING
+    };
+    let page = with_pictures("![a](first.png)\n\nText.\n\n![b](second.png)\n", &given);
+    let keys: Vec<_> = page
+        .loading
+        .iter()
+        .map(|l| (l.key.clone(), l.loading))
+        .collect();
+    assert_eq!(
+        keys,
+        [
+            (ImageKey::from("first.png"), false),
+            (ImageKey::from("second.png"), true)
+        ]
+    );
+    // The rows tell where each is on the page, so that a view that shows
+    // some rows of the page can tell which picture it shows.
+    let (first, second) = (&page.loading[0].rows, &page.loading[1].rows);
+    assert!(first.end <= second.start, "{first:?} {second:?}");
+    let shows = |rows: &std::ops::Range<f32>, view: std::ops::Range<f32>| {
+        rows.start < view.end && view.start < rows.end
+    };
+    let view = second.start..second.start + 10.0;
+    assert!(shows(second, view.clone()) && !shows(first, view));
 }
 
 #[test]
@@ -1808,7 +1916,9 @@ fn the_old_image_stands_in_while_a_new_one_loads() {
             Picture::Ready { pixels, id, .. } => Picture::Ready {
                 pixels,
                 id,
-                loading: Some(5),
+                name: id,
+                key: ImageKey::from("x.png"),
+                loading: true,
                 depth: 0.0,
             },
             other => other,
@@ -1818,7 +1928,8 @@ fn the_old_image_stands_in_while_a_new_one_loads() {
     let page = with_pictures("![alt](x.png)\n", &given);
     assert_eq!(pictures(&page), [(0.0, 0.0, 40, 30)]);
     assert_eq!(page.loading.len(), 1);
-    assert_eq!(page.loading[0].tag, 5);
+    assert_eq!(page.loading[0].key, ImageKey::from("x.png"));
+    assert!(page.loading[0].loading);
     assert_eq!((page.loading[0].x, page.loading[0].width), (0.0, 40.0));
 }
 
@@ -1894,7 +2005,7 @@ fn images_in_a_paragraph_stand_in_its_lines() {
     // text, and none of them a picture block of its own.
     assert_eq!(inline_pictures(&page), [11, 12]);
     assert!(pictures(&page).is_empty());
-    assert_eq!(page.pictures, [11, 12]);
+    assert_eq!(ids(&page), [11, 12]);
 }
 
 #[test]
@@ -1906,7 +2017,7 @@ fn a_formula_in_a_paragraph_stands_in_its_line_or_is_its_source() {
     let markdown = "Let $x^2$ be, and cost $5 and $6.\n";
     let page = with_pictures(markdown, &given);
     assert_eq!(inline_pictures(&page), [21]);
-    assert_eq!(page.pictures, [21]);
+    assert_eq!(ids(&page), [21]);
     // Without its picture it is the source, as written.
     let page = with_pictures(markdown, &NOTHING);
     assert!(inline_pictures(&page).is_empty());

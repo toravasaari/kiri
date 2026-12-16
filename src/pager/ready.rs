@@ -18,6 +18,7 @@ use super::{animate, extend, fit};
 use crate::present::output;
 use crate::session::animation;
 use crate::session::deck::Sheet;
+use crate::session::eviction::{Copies, Note};
 use crate::session::files::Files;
 use crate::session::follow::Left;
 use crate::session::frame::{Layout, Shown, Status};
@@ -33,6 +34,7 @@ use crate::typeset::caps::{Capabilities, Playback};
 use crate::typeset::color::Rgb;
 use crate::typeset::diagnostic::Diagnostic;
 use crate::typeset::driver::Content;
+use crate::typeset::images::ImageKey;
 use crate::typeset::inputs::Inputs;
 use crate::typeset::laid::Laid;
 use crate::typeset::layout::layers::Marks;
@@ -310,13 +312,26 @@ impl<'a> Ready<'a> {
 }
 
 /// The layout of the round that ended, `laid` for `caps`, is kept or let go
-/// as `end` says, and the view of it, `shown`, is kept to come back to.
+/// as `end` says, and the view of it, `shown`, is kept to come back to. The
+/// view notes its pictures first, from the lines it had, with those of its
+/// plan that `may_go`, as far as a `budget` of bytes for the pictures and
+/// reading mode's copies `copies` needs: the next round starts with no
+/// lines. A view none of whose pictures may go, as one of text, notes
+/// nothing and walks no line.
 pub(crate) fn ended(
     (layouts, views): (&mut Layouts, &mut Views),
-    sheet: Sheet,
+    (sheet, (may_go, budget, copies)): (Sheet, (Vec<ImageKey>, u64, Copies)),
     (caps, laid, shown): (Capabilities, Laid, View),
     (end, inputs): (RoundEnd, &Inputs),
 ) {
+    let note = match may_go.is_empty() {
+        true => Note::default(),
+        false => {
+            let weigh = (&inputs.images, &copies, budget);
+            Note::of(laid.lines(), shown.visible(), may_go, weigh)
+        }
+    };
+    views.noted(sheet, note);
     layouts.end_round(sheet, (caps, laid), end, inputs);
     views.left_at(sheet, shown);
 }

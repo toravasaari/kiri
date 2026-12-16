@@ -75,12 +75,14 @@ impl fmt::Display for PlacedKey {
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum ReadingKey {
     /// A part of a page of reading mode's text, drawn when it is shown:
-    /// the page, by a hash of what it shows and how, and the part's number
-    /// from its top.
+    /// the page, by a hash of what it shows and how, the part's number
+    /// from its top, and a hash of what the part shows and how, which the
+    /// same part of the page laid out again keeps while its pixels stay.
     Page {
         document: usize,
         page: u64,
         slice: u32,
+        part: u64,
         /// A hash of what is drawn over the part, such as a search's
         /// marks; 0 for nothing.
         overlay: u64,
@@ -88,13 +90,15 @@ pub enum ReadingKey {
     /// A band of a page of reading mode, a code block or table that
     /// scrolls sideways, drawn when it is shown: the page, the band's
     /// number on it, the part of its rows, at most 30, which the key
-    /// stands for, how many pixels it is scrolled, and whether it is the
-    /// one selected.
+    /// stands for, with a hash of what that part shows as a part of a page
+    /// has, how many pixels it is scrolled, and whether it is the one
+    /// selected.
     Band {
         document: usize,
         page: u64,
         band: u32,
         slice: u32,
+        part: u64,
         offset: u32,
         selected: bool,
         /// As for a part of a page.
@@ -113,15 +117,28 @@ impl ReadingKey {
                 document,
                 page,
                 slice,
+                part,
                 ..
             } => ReadingKey::Page {
                 document: *document,
                 page: *page,
                 slice: *slice,
+                part: *part,
                 overlay: 0,
             },
             band @ ReadingKey::Band { .. } => band.clone(),
         }
+    }
+
+    /// The same part or band on any page: what is kept for it in the
+    /// terminal follows it to a page laid out again with a new id, as its
+    /// `part` hash names its pixels.
+    pub fn without_page(&self) -> ReadingKey {
+        let mut key = self.clone();
+        match &mut key {
+            ReadingKey::Page { page, .. } | ReadingKey::Band { page, .. } => *page = 0,
+        }
+        key
     }
 
     /// The hash of the page the part or band is cut from.
@@ -138,18 +155,21 @@ impl ReadingKey {
             ReadingKey::Page {
                 page,
                 slice,
+                part,
                 overlay,
                 ..
             } => ReadingKey::Page {
                 document,
                 page,
                 slice,
+                part,
                 overlay,
             },
             ReadingKey::Band {
                 page,
                 band,
                 slice,
+                part,
                 offset,
                 selected,
                 overlay,
@@ -159,6 +179,7 @@ impl ReadingKey {
                 page,
                 band,
                 slice,
+                part,
                 offset,
                 selected,
                 overlay,
@@ -382,6 +403,7 @@ mod tests {
             document: 0,
             page: 7,
             slice: 2,
+            part: 0,
             overlay: 0,
         };
         assert_eq!(part.to_string(), "part 2 of a page of text");
@@ -390,6 +412,7 @@ mod tests {
             page: 7,
             band: 1,
             slice: 0,
+            part: 0,
             offset: 0,
             selected: false,
             overlay: 0,
@@ -426,6 +449,7 @@ mod tests {
             document: 1,
             page: 7,
             slice: 2,
+            part: 0,
             overlay: 5,
         };
         assert_eq!(
@@ -434,6 +458,7 @@ mod tests {
                 document: 9,
                 page: 7,
                 slice: 2,
+                part: 0,
                 overlay: 5,
             }
         );
@@ -442,6 +467,7 @@ mod tests {
             page: 7,
             band: 3,
             slice: 4,
+            part: 0,
             offset: 6,
             selected: true,
             overlay: 5,
@@ -453,6 +479,7 @@ mod tests {
                 page: 7,
                 band: 3,
                 slice: 4,
+                part: 0,
                 offset: 6,
                 selected: true,
                 overlay: 5,
@@ -467,6 +494,7 @@ mod tests {
             document: 0,
             page: 7,
             slice: 2,
+            part: 0,
             overlay: 0,
         };
         let band_key = ReadingKey::Band {
@@ -474,6 +502,7 @@ mod tests {
             page: 7,
             band: 1,
             slice: 0,
+            part: 0,
             offset: 0,
             selected: false,
             overlay: 0,
@@ -494,6 +523,7 @@ mod tests {
             document: 0,
             page: 7,
             slice: 2,
+            part: 0,
             overlay: 0,
         });
         let band = PlacedKey::from(ReadingKey::Band {
@@ -501,6 +531,7 @@ mod tests {
             page: 7,
             band: 1,
             slice: 0,
+            part: 0,
             offset: 0,
             selected: false,
             overlay: 0,
@@ -516,6 +547,7 @@ mod tests {
             document: 0,
             page: 7,
             slice: 2,
+            part: 0,
             overlay: 0,
         };
         let band = ReadingKey::Band {
@@ -523,6 +555,7 @@ mod tests {
             page: 9,
             band: 1,
             slice: 0,
+            part: 0,
             offset: 0,
             selected: false,
             overlay: 0,
@@ -532,11 +565,42 @@ mod tests {
     }
 
     #[test]
+    fn without_page_leaves_out_the_page_and_keeps_the_rest() {
+        let part = ReadingKey::Page {
+            document: 1,
+            page: 7,
+            slice: 2,
+            part: 9,
+            overlay: 3,
+        };
+        let on_any = ReadingKey::Page {
+            document: 1,
+            page: 0,
+            slice: 2,
+            part: 9,
+            overlay: 3,
+        };
+        assert_eq!(part.without_page(), on_any);
+        let band = |page| ReadingKey::Band {
+            document: 1,
+            page,
+            band: 4,
+            slice: 2,
+            part: 9,
+            offset: 5,
+            selected: true,
+            overlay: 3,
+        };
+        assert_eq!(band(7).without_page(), band(0));
+    }
+
+    #[test]
     fn without_overlay_clears_a_part_and_keeps_a_band_as_it_is() {
         let part = ReadingKey::Page {
             document: 1,
             page: 7,
             slice: 2,
+            part: 0,
             overlay: 99,
         };
         assert_eq!(
@@ -545,6 +609,7 @@ mod tests {
                 document: 1,
                 page: 7,
                 slice: 2,
+                part: 0,
                 overlay: 0,
             }
         );
@@ -553,6 +618,7 @@ mod tests {
             page: 7,
             band: 1,
             slice: 0,
+            part: 0,
             offset: 4,
             selected: true,
             overlay: 99,

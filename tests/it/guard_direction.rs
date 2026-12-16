@@ -1,9 +1,9 @@
 //! The direction guard: the non-test code of each part uses only the parts
-//! above it in the order of docs/architecture.md, "Modules": typesetting,
-//! the terminal layer, the state engine and the platform.
+//! above it in the order of docs/architecture.md, "Modules": the base,
+//! typesetting, the terminal layer, the state engine and the platform.
 //!
 //! A file's part is its directory's: `src/typeset/`, `src/present/` and
-//! `src/session/`, and the platform for the rest of `src/`. The test reads
+//! `src/session/`, `src/base/`, and the platform for the rest of `src/`. The test reads
 //! the source as text, so it has limits. It sees `use` trees and paths that
 //! start with `crate::`, `super::`, `self::` or `kiri::`. It does not see
 //! names that reach a module by another route, such as a macro that expands
@@ -30,7 +30,7 @@ use crate::rust_source::{
 
 /// The parts, lowest first: a part may use its own and the ones before it.
 /// The platform is last and is not a directory of its own.
-const PARTS: [&str; 4] = ["typeset", "present", "session", "platform"];
+const PARTS: [&str; 5] = ["base", "typeset", "present", "session", "platform"];
 
 #[test]
 fn non_test_code_uses_only_the_parts_above_it() {
@@ -67,11 +67,11 @@ fn crossings(src: &Path) -> BTreeSet<(String, String)> {
 fn part_of(relative: &Path) -> usize {
     let mut parts = relative.components();
     match (parts.next(), parts.next()) {
-        (Some(dir), Some(_)) => PARTS[..3]
+        (Some(dir), Some(_)) => PARTS[..4]
             .iter()
             .position(|part| dir.as_os_str() == *part)
-            .unwrap_or(3),
-        _ => 3,
+            .unwrap_or(4),
+        _ => 4,
     }
 }
 
@@ -79,8 +79,8 @@ fn part_of(relative: &Path) -> usize {
 fn rank(module: &[String]) -> usize {
     module
         .first()
-        .and_then(|first| PARTS[..3].iter().position(|part| *part == first.as_str()))
-        .unwrap_or(3)
+        .and_then(|first| PARTS[..4].iter().position(|part| *part == first.as_str()))
+        .unwrap_or(4)
 }
 
 /// The bodies of the `use` items in `code`, and `code` without them.
@@ -280,11 +280,12 @@ fn the_reader_sees_use_trees_and_paths_and_skips_comments_strings_and_tests() {
 
 #[test]
 fn a_part_is_the_directory_of_a_file_and_a_path_is_its_module() {
-    assert_eq!(part_of(Path::new("typeset/layout/table.rs")), 0);
-    assert_eq!(part_of(Path::new("present/kitty/mod.rs")), 1);
-    assert_eq!(part_of(Path::new("session/bands.rs")), 2);
-    assert_eq!(part_of(Path::new("render/mod.rs")), 3);
-    assert_eq!(part_of(Path::new("main.rs")), 3);
+    assert_eq!(part_of(Path::new("base/budget.rs")), 0);
+    assert_eq!(part_of(Path::new("typeset/layout/table.rs")), 1);
+    assert_eq!(part_of(Path::new("present/kitty/mod.rs")), 2);
+    assert_eq!(part_of(Path::new("session/bands.rs")), 3);
+    assert_eq!(part_of(Path::new("render/mod.rs")), 4);
+    assert_eq!(part_of(Path::new("main.rs")), 4);
     assert_eq!(
         module_path(Path::new("typeset/layout/mod.rs")),
         ["typeset", "layout"]

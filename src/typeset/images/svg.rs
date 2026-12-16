@@ -102,6 +102,11 @@ impl Svg {
         }
     }
 
+    /// The bytes of the file it was parsed from.
+    pub(crate) fn file_bytes(&self) -> u64 {
+        self.bytes.len() as u64
+    }
+
     /// Feeds what the image is, to a hash.
     pub(crate) fn fingerprint(&self, hasher: &mut impl std::hash::Hasher) {
         use std::hash::Hash;
