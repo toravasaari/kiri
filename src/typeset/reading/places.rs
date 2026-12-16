@@ -20,8 +20,9 @@ use unicode_segmentation::GraphemeCursor;
 
 use crate::typeset::block::BlockId;
 use crate::typeset::images::size::Placement;
+use crate::typeset::images::{ImageKey, ReadingKey};
 use crate::typeset::model::Block;
-use crate::typeset::reading::engine::Parts;
+use crate::typeset::reading::engine::{PART_ROWS, Parts};
 use crate::typeset::reading::page::{Item, ItemRef, Page, Shape};
 use crate::typeset::style::{ImageRow, Line, Origin, Span};
 
@@ -595,6 +596,35 @@ impl LinkRows {
 }
 
 impl Parts {
+    /// The pictures drawn on the rows `rows` of the part of the page or the
+    /// slice of a band whose key is `key`, as the lines of a layout place
+    /// them: those whose pixels reach into those rows, in the page's order.
+    /// None for a band the page does not have.
+    pub fn pictures_in(
+        &self,
+        key: &ReadingKey,
+        rows: Range<u16>,
+    ) -> impl Iterator<Item = &ImageKey> {
+        let cell_height = f32::from(self.cell.1);
+        let part = u32::from(PART_ROWS);
+        let first = match *key {
+            ReadingKey::Page { slice, .. } => Some(slice * part),
+            ReadingKey::Band { band, slice, .. } => (self.page.bands.get(band as usize))
+                .map(|laid| (laid.top / cell_height).round() as u32 + slice * part),
+        };
+        let pixels = first.map(|first| {
+            let row = |row: u16| (first + u32::from(row)) as f32 * cell_height;
+            row(rows.start)..row(rows.end)
+        });
+        (self.page.loading.iter())
+            .filter(move |picture| {
+                (pixels.as_ref()).is_some_and(|pixels| {
+                    picture.rows.start < pixels.end && pixels.start < picture.rows.end
+                })
+            })
+            .map(|picture| &picture.key)
+    }
+
     /// The links' pieces that may be over row `row` of the page, or of band
     /// `band`'s rows: the number of the link and of its piece.
     pub(super) fn link_candidates(&self, band: Option<usize>, row: u16) -> &[(usize, usize)] {

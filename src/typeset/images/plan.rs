@@ -36,19 +36,10 @@ pub(crate) fn plan<'p>(
     let headings = looks.headings.map(|look| look.cell);
     let mut wanted = Vec::new();
     for (index, part) in parts.iter().enumerate() {
-        let mut blocks = Vec::new();
-        let inline = part.inline_images;
-        collect_blocks(
-            &part.document.blocks,
-            (&part.document.places, &mut Vec::new()),
-            renderer,
-            (headings, inline),
-            &mut blocks,
-        );
+        let blocks = wanted_by(part, renderer, headings, part.inline_images);
         wanted.extend(blocks.into_iter().map(|image| (index, image)));
     }
-    let key =
-        |&(index, ref image): &(usize, Wanted)| image.key(looks).in_document(parts[index].number);
+    let key = |&(index, ref image): &(usize, Wanted)| image.key_in(looks, parts[index].number);
     let mut keys = HashSet::new();
     wanted.retain(|image| keys.insert(key(image)));
     let have = (wanted.iter())
@@ -61,13 +52,67 @@ pub(crate) fn plan<'p>(
     (wanted, have)
 }
 
+/// The images `part` wants, with its images in text counted as wanted when
+/// `inline`, and its headings as `headings` says.
+fn wanted_by<'p>(
+    part: &Part<'p>,
+    renderer: &dyn Renderer,
+    headings: Option<(u16, u16)>,
+    inline: bool,
+) -> Vec<Wanted<'p>> {
+    let mut wanted = Vec::new();
+    let places = (&part.document.places, &mut Vec::new());
+    collect_blocks(
+        &part.document.blocks,
+        places,
+        renderer,
+        (headings, inline),
+        &mut wanted,
+    );
+    wanted
+}
+
 /// The keys of the images `parts` want, as `plan` finds them, each once, in
 /// the order of the documents.
 pub(crate) fn keys(parts: &[Part<'_>], renderer: &dyn Renderer, looks: &Looks) -> Vec<ImageKey> {
     let (wanted, _) = plan(parts, renderer, looks, None);
     (wanted.iter())
-        .map(|(index, image)| image.key(looks).in_document(parts[*index].number))
+        .map(|(index, image)| image.key_in(looks, parts[*index].number))
         .collect()
+}
+
+/// The keys among those `parts` want that are shown in the middle of text
+/// somewhere in their documents, even when the same key is also an image
+/// block of its own (a URL can be both): such a picture is drawn into its
+/// line from its pixels and its opaque rows, so a picture that is let go
+/// of would fall back to its alt text, and it is never to be evicted. Only a
+/// part that wants images in text has any.
+pub(crate) fn inline_keys(
+    parts: &[Part<'_>],
+    renderer: &dyn Renderer,
+    looks: &Looks,
+) -> HashSet<ImageKey> {
+    let mut found = HashSet::new();
+    for part in parts.iter().filter(|part| part.inline_images) {
+        let headings = looks.headings.map(|look| look.cell);
+        let walk = |inline: bool| {
+            let mut counts: std::collections::HashMap<ImageKey, usize> = Default::default();
+            for image in wanted_by(part, renderer, headings, inline) {
+                let key = image.key_in(looks, part.number);
+                *counts.entry(key).or_default() += 1;
+            }
+            counts
+        };
+        // What is wanted with the images in text, but not as often without
+        // them, is wanted in text.
+        let without = walk(false);
+        for (key, count) in walk(true) {
+            if count > without.get(&key).copied().unwrap_or(0) {
+                found.insert(key);
+            }
+        }
+    }
+    found
 }
 
 /// The URLs of the images `document` shows as image blocks and those in
@@ -110,6 +155,11 @@ pub(crate) enum Wanted<'a> {
 }
 
 impl Wanted<'_> {
+    /// [`Self::key`], of the image in the document numbered `number`.
+    pub(crate) fn key_in(&self, looks: &Looks, number: usize) -> ImageKey {
+        self.key(looks).in_document(number)
+    }
+
     pub(crate) fn key(&self, looks: &Looks) -> ImageKey {
         match *self {
             Wanted::Url(url) => ImageKey::from(url),

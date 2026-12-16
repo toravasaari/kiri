@@ -45,6 +45,10 @@ max_image_size = 10
 # from 16 to 4000; see Image memory below.
 image_memory = 128
 
+# The most decoded pictures the pager keeps in kiri's own memory, in whole
+# megabytes, from 16 to 4000; see Image budget below.
+image_budget = 256
+
 # false shows every image as its alt text, without reading it; true shows
 # them wherever the terminal draws them; "auto", the default, is true except
 # where kiri has no keys to read behind tmux with sixel (see Images below).
@@ -298,8 +302,9 @@ The pager keeps the images it has sent to the terminal within a budget.
 Past it, it lets go of the images far from the view, before the terminal
 drops images without telling: kitty and Ghostty keep about 320 MB of
 images for a screen, and past that kitty drops at once every image it is
-not showing. The budget is whole megabytes of 1 000 000 bytes,
-from 16 to 4000. The first of these that is given decides:
+not showing. The pictures on the screen are always kept, even when they
+alone take more than the budget. The budget is whole megabytes of 1 000 000
+bytes, from 16 to 4000. The first of these that is given decides:
 
 1. `--image-memory 256`
 2. `KIRI_IMAGE_MEMORY`, such as `KIRI_IMAGE_MEMORY=256`; an empty value
@@ -310,6 +315,68 @@ from 16 to 4000. The first of these that is given decides:
 Several kiri in one kitty or Ghostty under tmux share its 320 MB, so three
 at the default are over it; two are not. Printing has no budget: what kiri
 prints stays in the terminal's scrollback, which kiri does not manage.
+The images kiri holds in its own memory have a budget of their own, [Image
+budget](#image-budget).
+
+## Image budget
+
+The pager keeps the decoded pictures of the documents it shows within a
+budget of its own, apart from [Image memory](#image-memory), which is the
+terminal's. The pictures on the screen are always kept, even when they
+alone take more. Past the budget the pager lets go of the others, those
+shown longest ago first, and reads them again when they come near; a
+picture let go of keeps its place in the text as a box of the same size. In
+reading mode a picture whose scaled copy is still held, at the size it is
+shown at, is drawn from the copy and not read again. A
+picture counts once it is read; reading it takes more for a moment. The
+budget is whole megabytes of 1 000 000 bytes, from 16 to 4000. The first of
+these that is given decides:
+
+1. `--image-budget 512`
+2. `KIRI_IMAGE_BUDGET`, such as `KIRI_IMAGE_BUDGET=512`; an empty value
+   counts as unset, and any other value is left out with a warning
+3. `image_budget` in the configuration file, such as `image_budget = 512`
+4. 256
+
+What it counts and what it does not:
+
+- It counts decoded pictures: image files and `data:` URLs read for the
+  pager. Diagrams, headings and pictures in the middle of a line of text
+  are small and stay; so does an image file given as an argument.
+- It counts the scaled copies reading mode draws its pages with, in both
+  modes, so a little less room is left for decoded pictures: a copy is the
+  size a picture is shown at, often a fifth of a photo's decoded size or
+  less, while a small raster or an SVG scaled up can weigh more than its
+  source. The copies go with the pictures, the one shown longest ago first.
+  A copy that any layout holds, such as a kept layout or a page near the
+  view, counts against the budget but is never let go of, so kiri's memory
+  can be more than the budget by these. With reading mode off no copy is
+  drawn, so the copies go before any decoded picture. A copy goes with its
+  document when its view closes.
+- It does not count the terminal's copies of the pictures
+  ([Image memory](#image-memory)). kiri's memory is therefore more than the
+  budget by these, and by the pictures being read, which take their size for
+  a moment.
+- A picture is read when the view comes near it: before the pager opens,
+  the wait only measures it, so that its box has the right size. A document
+  that is not surely paged (`paging = auto`, when the document is shorter
+  than the window until its pictures are counted) is read whole before kiri
+  decides: its pictures are all decoded then, held for the first screen, and
+  let go of past the budget once the pager is open.
+- The file of a picture is read twice: once for its size, and again when the
+  picture is read for the view. Reading only the size of a picture reads its
+  whole file but decodes nothing, so it holds no pixels.
+- Until it is read, an animation counts as one frame, so a long one takes
+  more than the budget says for as long as it is held; once it is read, the
+  count is exact.
+- A picture that comes back takes a moment, and while it does the picture's
+  place shows as a loading band, unless reading mode draws it from a copy
+  (cells mode, animations and a picture shown at another size show the band
+  and read it again); the `[rendering: n/m]` in the status line
+  is counted once for each layout, so it does not show one that started
+  while the view scrolled.
+
+Printing has no budget.
 
 ## Theme
 
@@ -492,7 +559,13 @@ not known as RGB, or without 24-bit colour, there is no highlight.
 
 When the pager surely opens, the first of these that is given decides
 whether it waits for the document's images and diagrams before it shows
-the document, or shows the text at once and each image as it comes:
+the document, or shows the text at once and each image as it comes. With
+`wait` it waits for the sizes of the pictures, for the diagrams and the
+headings, and for the pictures in the middle of a line of text. It reads
+only the size of a picture from a file or a `data:` URL, so that its box
+has its rows: the picture comes once the pager is open and the view is
+near it (see [Image budget](#image-budget)), a moment after the first
+screen is shown.
 
 1. `--initial-load wait|background`
 2. `KIRI_INITIAL_LOAD`: `wait` or `background`; an empty value counts as
@@ -504,7 +577,8 @@ With `background`, each image and diagram shows as it does without its
 image until it comes, a diagram as its code and an image as its alt
 text, with a thin moving band below it, and the status line says
 `[rendering: 1/3]` in place of the name meanwhile, as after a
-[reload](#follow). The view keeps its top line as the images come, so
+[reload](#follow); it counts the pictures being read, not the sizes
+being measured, so it says nothing while only sizes are read. The view keeps its top line as the images come, so
 the text below an image moves down when it arrives; that is why `wait`
 is the default. The warnings about images and diagrams that failed, which
 `wait` writes on standard error before the pager opens, come once the
@@ -1081,6 +1155,7 @@ html_tags = "hide"
 | `KIRI_MARGINS` | Whether the theme keeps its margins; see [Margins](#margins) |
 | `KIRI_MAX_IMAGE_SIZE` | The largest image file to read, in MB; see [Largest image](#largest-image) |
 | `KIRI_IMAGE_MEMORY` | The most image memory the pager keeps in the terminal, in MB; see [Image memory](#image-memory) |
+| `KIRI_IMAGE_BUDGET` | The most decoded pictures the pager keeps in kiri's memory, in MB; see [Image budget](#image-budget) |
 | `KIRI_IMAGE_COMPRESSION` | The zlib level, 0 to 9, for the images kiri sends through kitty's graphics protocol, instead of the default, 2, which is the same on this machine, behind tmux and over ssh; 0 does not compress them. A higher level takes longer and sends fewer bytes. Only the variable sets it, with no flag or key in the file; a value that is not 0 to 9 is ignored |
 | `KIRI_DIAGRAM_TIMEOUT` | How long a program may take to draw one diagram; see [Diagrams](#diagrams) |
 | `KIRI_DIAGRAM_BACKGROUND_PANEL` | Whether a diagram in the other page's colours lies on a panel; see [Diagrams](#diagrams) |

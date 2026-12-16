@@ -2,6 +2,16 @@
 
 This page is made from the `//!` documents of `src/` by `scripts/module-map.py`. Do not edit it: change the document of the file and run `make module-map`. A file that is only test code has no row; it is named as "Tests:" on the row of the file that declares it.
 
+## The base
+
+### [`src/base/`](../src/base/mod.rs)
+
+Pieces of code about nothing of kiri's own, which every part may use: they use no part and do no I/O.
+
+| File | What it does |
+|---|---|
+| [`budget.rs`](../src/base/budget.rs) | The rule that picks what to let go of when a budget of bytes is over: the least recently used first. Tests: `tests.rs`. |
+
 ## The typesetting engine
 
 ### [`src/typeset/`](../src/typeset/mod.rs)
@@ -30,6 +40,7 @@ The typesetting engine: the document model, parsing, themes, the look, both layo
 | [`locate.rs`](../src/typeset/locate.rs) | Where a stretch of the document is shown, and what is at a cell of the screen. Tests: `tests.rs`. |
 | [`model.rs`](../src/typeset/model.rs) | Document model shared by all input formats and backends. |
 | [`near.rs`](../src/typeset/near.rs) | What a layout in steps lays out near the view and lets go of far from it: the stretches of a large block and the pages of reading mode. Tests: `tests.rs`. |
+| [`placements.rs`](../src/typeset/placements.rs) | The walk over laid lines that gives each image placed once, in view first and then by distance. Tests: `tests.rs`. |
 | [`position.rs`](../src/typeset/position.rs) | A place in a document: which file, which block, and where in the block. |
 | [`progress.rs`](../src/typeset/progress.rs) | A layout made in steps: what it keeps between two steps, and the steps that lay out the next pieces from where it stopped. Tests: `tests.rs`. |
 | [`rendition.rs`](../src/typeset/rendition.rs) | The renditions of an embed: the ways it can be shown, in the order it prefers them, which of them a terminal shows, and the choice between them. |
@@ -81,7 +92,7 @@ The pure parts of loading images, with the store of what was loaded.
 | [`options.rs`](../src/typeset/images/options.rs) | How the images of a document are loaded, and its diagrams drawn, and the documents shown together whose images are loaded with each other's. |
 | [`plan.rs`](../src/typeset/images/plan.rs) | The plan of which images a document wants: its lone images, the code blocks a renderer draws, and, when asked for, headings and images in text. Tests: `tests.rs`. |
 | [`size.rs`](../src/typeset/images/size.rs) | How large an image is shown, in pixels and in terminal cells. Tests: `props.rs`, `tests.rs`. |
-| [`store.rs`](../src/typeset/images/store.rs) | The store of loaded images that layout reads: every image of a document by its key, loaded or not, with what stands in for the ones still loading. |
+| [`store.rs`](../src/typeset/images/store.rs) | The store of loaded images that layout reads: every image of a document by its key, loaded or not, with what stands in for the ones still loading. Tests: `tests.rs`. |
 | [`svg.rs`](../src/typeset/images/svg.rs) | SVG images: parsing, and drawing at the size they are shown. |
 | [`url.rs`](../src/typeset/images/url.rs) | What an image URL means: the bytes in a `data:` URL, the local file that a `file:` URL or a path names, and its scheme. |
 | [`warnings.rs`](../src/typeset/images/warnings.rs) | The warnings about images and diagrams that did not load: the `Diagnostic`s made from an `ImageKey` and an `ImageError`. |
@@ -154,10 +165,12 @@ Reading mode: the document's text laid out in a proportional font and drawn as p
 |---|---|
 | [`animated.rs`](../src/typeset/reading/animated.rs) | Animated pictures in reading mode: a hole on the page where a picture goes, carrying its id, and the drawing of parts with the pictures in their states. |
 | [`colr.rs`](../src/typeset/reading/colr.rs) | Colour glyphs, as emoji fonts such as Noto Color Emoji draw them with the COLR table, painted with tiny-skia. |
+| [`copies.rs`](../src/typeset/reading/copies.rs) | Images scaled to the size a layout shows them at, kept between layouts, so that a layout does not scale every picture again. Tests: `tests.rs`. |
 | [`engine.rs`](../src/typeset/reading/engine.rs) | Reading mode's pages shown in the terminal, through kitty's Unicode placeholders. Tests: `tests.rs`. |
 | [`fonts.rs`](../src/typeset/reading/fonts.rs) | The fonts reading mode lays text out in: the shared fontdb database that SVG images use (`typeset::fonts::Fonts`), handed to parley. |
-| [`gallery.rs`](../src/typeset/reading/gallery.rs) | The pictures of a page in reading mode, found in the images that were loaded for the document. |
+| [`gallery.rs`](../src/typeset/reading/gallery.rs) | The pictures of a page in reading mode, found in the images that were loaded for the document. Tests: `tests.rs`. |
 | [`glyph_cache.rs`](../src/typeset/reading/glyph_cache.rs) | Glyphs drawn once, in a cache, since drawing a glyph's outline is most of what drawing text costs and the same glyph comes again and again. Tests: `tests.rs`. |
+| [`hashes.rs`](../src/typeset/reading/hashes.rs) | The hashes that name a reading-mode page's pixels to the terminal: the inputs its parts share, the page's id made from them, and each part's own. Tests: `tests.rs`. |
 | [`inlines.rs`](../src/typeset/reading/inlines.rs) | The inline layout of reading mode: the runs of styled text that a paragraph's inlines make, with the pictures that stand in them. |
 | [`layers.rs`](../src/typeset/reading/layers.rs) | Reading mode's painter for the state engine's highlights: an overlay on the page, made of the boxes of the matches and the frame of the selected link. |
 | [`look.rs`](../src/typeset/reading/look.rs) | Reading mode's brushes: the one look, resolved into the colours the page is drawn with (`page_look`). |
@@ -301,6 +314,7 @@ The state engine: the pager's state, its decisions, and the components and panel
 | [`deck.rs`](../src/session/deck.rs) | The deck of cards over the document: which is on top, where a key and the pointer go, what Escape closes and what the status line shows. Tests: `tests.rs`. |
 | [`document.rs`](../src/session/document.rs) | The state of one document, which each view has of its own: its edition, its search, the selected link, its bands, its warnings and its animations. |
 | [`edition.rs`](../src/session/edition.rs) | The documents shown, as a version of them: the versions of their files and what is worked out of the documents once for each version. |
+| [`eviction.rs`](../src/session/eviction.rs) | Which decoded pictures and their scaled copies the pager lets go of when it holds more than its budget of them, and which pictures it reads again. Tests: `tests.rs`. |
 | [`fade.rs`](../src/session/fade.rs) | A style that fades into another over a moment. |
 | [`files.rs`](../src/session/files.rs) | The files the pager shows as one stream: where each starts, which one a line is in, where `:n` and `:p` go, and the lines of each file's header. |
 | [`follow.rs`](../src/session/follow.rs) | What Enter on a link does, worked out from the link and the paths of the files shown: no file system is asked. |
@@ -431,6 +445,7 @@ The interactive pager: the document on a screen of its own, scrolled with keys. 
 |---|---|
 | [`animate.rs`](../src/pager/animate.rs) | The pager's side of animated images: what the loop does with the animations the state engine decided on (`src/session/animation.rs`). |
 | [`away.rs`](../src/pager/away.rs) | The pager's side of a pane that tmux hid: the loop tells the encoder's ledger, which knows what may be lost meanwhile, and draws again when something was. |
+| [`copies.rs`](../src/pager/copies.rs) | The pager's handle on reading mode's scaled copies: their weights for the budget, and the copies it lets go of. |
 | [`extend.rs`](../src/pager/extend.rs) | How a layout goes on after it was made: near the view, in idle time, and to a place. |
 | [`idle.rs`](../src/pager/idle.rs) | The idle work of a layout: what the loop does while no key waits. |
 | [`layouts.rs`](../src/pager/layouts.rs) | What the loop keeps by the sheet of the deck: the layouts, and for each view what it shows and where its view was. |

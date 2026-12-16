@@ -348,10 +348,12 @@ impl Presenter {
         // The order is: what the terminal keeps (the delete of images no
         // longer used, then the data of the rows' images), then whatever
         // erases, then the cells. A terminal that draws what has come so far
-        // then never shows a row erased and waiting for its image.
+        // then never shows a row erased and waiting for its image. The
+        // delete is known only once the rows are rendered: an image the
+        // frame shows again is neither deleted nor sent.
         let hint = self.hint.take();
         output::begin_update(out)?;
-        writer.delete_unused(out)?;
+        writer.start_frame();
         let flat = flatten(scene, |line| writer.rows(line));
         let canvas = writer.canvas();
         let areas: Vec<Area> = flat.areas.iter().map(|flat| flat.area).collect();
@@ -385,6 +387,7 @@ impl Presenter {
         let route = placed::Route::of(writer.carrier());
         let pieces = placed::inline(route, &mut rendered, &places, scene.window.0, writer)?;
         placed::unplaced(&mut rendered, writer)?;
+        writer.delete_unused(out)?;
         // What a frame drawn on what the screen shows changes: known before
         // anything is written, as the frame's signal depends on it.
         let changed = (previous.as_ref().filter(|_| !full))

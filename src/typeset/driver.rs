@@ -76,7 +76,11 @@ pub(crate) fn begin(
     inputs: &Inputs,
     size: usize,
 ) -> Laid {
-    let progress = Progress::begin(inputs, (first, at), size);
+    let files = match content {
+        Content::Document(_) => 1,
+        Content::Files(files) => files.len(),
+    };
+    let progress = Progress::begin(inputs, (first, at), size, first..first + files);
     Laid::stepped(table(content, at, inputs), progress)
 }
 
@@ -738,13 +742,9 @@ fn hide_front_matter(
     }
 }
 
-/// Ends a layout: the pictures of reading mode that it did not show are
-/// let go.
+/// Ends a layout: the notes of the images it did not show are dropped.
 pub(super) fn end(inputs: &Inputs, documents: std::ops::Range<usize>) {
     inputs.images.end_notes(documents);
-    if let Some(reading) = &inputs.reading {
-        reading.pictures.borrow_mut().finish();
-    }
 }
 
 /// Lines laid out, with the blocks they come from.

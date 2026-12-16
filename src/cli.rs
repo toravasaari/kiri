@@ -15,8 +15,8 @@ use clap::builder::{PossibleValue, PossibleValuesParser, TypedValueParser};
 use clap::{Command, Parser, ValueEnum};
 use clap_complete::Shell as BuiltIn;
 use kiri::config::{
-    FrontMatter, ImageMemory, Megabytes, Named, Options, Origin, Passthrough, Setting, Value, Zoom,
-    help_text, long_help_text, text,
+    FrontMatter, ImageBudget, ImageMemory, Megabytes, Named, Options, Origin, Passthrough, Setting,
+    Value, Zoom, help_text, long_help_text, text,
 };
 use kiri::frontend::{Failure, shown};
 use kiri::session::settings::{Follow, FollowJump, ImageMode, InitialLoad, Paging, Toc};
@@ -215,6 +215,9 @@ pub struct Cli {
     #[arg(help = help_text("--image-memory"), long_help = long_help_text("--image-memory"), long, value_name = "MB", value_parser = text::<ImageMemory>)]
     pub image_memory: Option<ImageMemory>,
 
+    #[arg(help = help_text("--image-budget"), long_help = long_help_text("--image-budget"), long, value_name = "MB", value_parser = text::<ImageBudget>)]
+    pub image_budget: Option<ImageBudget>,
+
     #[arg(help = help_text("--zoom"), long_help = long_help_text("--zoom"), long, value_name = "FACTOR", value_parser = text::<Zoom>)]
     pub zoom: Option<Zoom>,
 }
@@ -334,6 +337,7 @@ pub fn options(cli: &Cli) -> Options {
         colors: flag(cli.colors.map(Value::or_unset), "--colors"),
         max_image_size: flag(cli.max_image_size, "--max-image-size"),
         image_memory: flag(cli.image_memory, "--image-memory"),
+        image_budget: flag(cli.image_budget, "--image-budget"),
         diagram_timeout: flag(cli.diagram_timeout, "--diagram-timeout"),
         diagram_background_panel: flag(cli.diagram_panel, "--diagram-panel"),
         theme: (flag(cli.theme.clone(), "--theme"))

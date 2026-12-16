@@ -272,10 +272,11 @@ fn an_arrow_scrolls_the_selected_band_sideways() {
 }
 
 /// A document with two wide code blocks, the second at the bottom of a
-/// window of 10 rows, laid out to scroll.
+/// window of 10 rows, laid out to scroll. Their lines differ: two bands of
+/// the same pixels are one image to the terminal.
 fn two_bands() -> (Document, Inputs) {
-    let long = "a".repeat(200);
-    let source = format!("```\n{long}\n```\n\n```\n{long}\n```\n");
+    let (one, two) = ("a".repeat(200), "b".repeat(200));
+    let source = format!("```\n{one}\n```\n\n```\n{two}\n```\n");
     let inputs = Inputs {
         reading: Some(Reading {
             wide: crate::typeset::reading::page::Wide::Scroll,

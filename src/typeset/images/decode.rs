@@ -82,6 +82,12 @@ pub enum Source {
     },
 }
 
+/// The bytes the pixels of an RGBA image of `size` (width, height) take:
+/// four a pixel, in `u64`, so that a large image does not overflow.
+pub(crate) fn pixel_bytes((width, height): (u32, u32)) -> u64 {
+    u64::from(width) * u64::from(height) * 4
+}
+
 impl Source {
     /// Width and height in pixels; for an SVG or a dense image, in CSS
     /// pixels.
@@ -91,6 +97,25 @@ impl Source {
             Source::Animated(animation) => animation.first().dimensions(),
             Source::Svg(svg) => svg.size,
             Source::Dense { css, .. } => *css,
+        }
+    }
+
+    /// The bytes this image holds in memory, as far as kiri can count them:
+    /// the pixels of a raster, dense or text image, the pixels of every
+    /// frame kept of an animation, and for an SVG the size of its file (the
+    /// parsed tree is not measured, and a vector drawing is small beside a
+    /// photo).
+    pub fn bytes(&self) -> u64 {
+        match self {
+            Source::Raster(image) | Source::Dense { image, .. } | Source::Text { image, .. } => {
+                pixel_bytes(image.dimensions())
+            }
+            Source::Animated(animation) => animation
+                .frames
+                .iter()
+                .map(|frame| pixel_bytes(frame.image.dimensions()))
+                .sum(),
+            Source::Svg(svg) => svg.file_bytes(),
         }
     }
 
@@ -210,11 +235,28 @@ pub fn read_image_as(
     match format {
         Format::Detect => decode_named_as(&bytes, None, max_file_size, fonts, animated),
         Format::Svg => decode_svg(&bytes, max_file_size, fonts).map(Source::Svg),
-        Format::Raster(format) => decoded(kiri_tr_image_utils::decode_rgba8_as(
+        Format::Raster(format) => converted(kiri_tr_image_utils::decode_rgba8_as(
             &bytes, format, MAX_PIXELS, MAX_ALLOC,
         ))
         .map(Source::Raster),
     }
+}
+
+/// What an image is before it is decoded: the size, the unit, and the bytes
+/// its decoded form takes in memory ([`Source::bytes`] counts them for what
+/// is decoded). The bytes of a raster are those of one frame's pixels, so
+/// those of an animation with more frames are more once it is decoded; those
+/// of an SVG are its file's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Measured {
+    pub size: (u32, u32),
+    pub unit: Unit,
+    pub bytes: u64,
+    /// The print the pixels had ([`Images::print`](super::Images::print))
+    /// when they were let go of, which a reload carries for a file that did
+    /// not change; `None` for an image that was never read, or whose print
+    /// was never made.
+    pub print: Option<u64>,
 }
 
 /// What [`read_image_as`] reads from the file, with no pixel decoded: the
@@ -240,19 +282,52 @@ pub fn read_size_as(
             path: path.to_owned(),
             limit: max_file_size,
         })?;
-    let svg = |bytes: &[u8]| Ok((decode_svg(bytes, max_file_size, fonts)?.size, Unit::Css));
-    let raster = |format| match kiri_tr_image_utils::dimensions(&bytes, format, MAX_PIXELS) {
-        Ok(size) => Ok((size, Unit::Pixel)),
-        Err(DecodeError::UnknownFormat) => Err(ImageError::UnknownFormat),
-        Err(DecodeError::TooLarge { width, height }) => Err(ImageError::TooLarge { width, height }),
-        Err(DecodeError::Image(error)) => Err(from_image_error(error)),
-    };
     match format {
-        Format::Svg => svg(&bytes),
-        Format::Detect if looks_like_svg(&bytes) => svg(&bytes),
-        Format::Detect => raster(None),
-        Format::Raster(format) => raster(Some(format)),
+        Format::Detect => measure_named(&bytes, None, max_file_size, fonts)
+            .map(|measured| (measured.size, measured.unit)),
+        Format::Svg => measured_svg(&bytes, max_file_size, fonts)
+            .map(|measured| (measured.size, measured.unit)),
+        Format::Raster(format) => converted(kiri_tr_image_utils::dimensions_as(
+            &bytes, format, MAX_PIXELS,
+        ))
+        .map(|size| (size, Unit::Pixel)),
     }
+}
+
+/// What the image in `bytes` is before it is decoded ([`Measured`]), found
+/// as [`decode_named_as`] finds its format: an SVG by its look, any other
+/// by its bytes, and `named` only for TGA, which has no signature. So an
+/// image with a wrong name, a JPEG called `.png`, measures as the JPEG it
+/// is, as it decodes. No pixel is decoded. An SVG is parsed, for its size
+/// and for the size of its file as bytes.
+pub(crate) fn measure_named(
+    bytes: &[u8],
+    named: Option<ImageFormat>,
+    max_size: u64,
+    fonts: &Fonts,
+) -> Result<Measured, ImageError> {
+    if looks_like_svg(bytes) {
+        return measured_svg(bytes, max_size, fonts);
+    }
+    let fallback = named.filter(|&format| format == ImageFormat::Tga);
+    let size = converted(kiri_tr_image_utils::dimensions(bytes, fallback, MAX_PIXELS))?;
+    Ok(Measured {
+        size,
+        unit: Unit::Pixel,
+        bytes: pixel_bytes(size),
+        print: None,
+    })
+}
+
+/// The [`Measured`] of the SVG in `bytes`, which is parsed for it.
+fn measured_svg(bytes: &[u8], max_size: u64, fonts: &Fonts) -> Result<Measured, ImageError> {
+    let svg = decode_svg(bytes, max_size, fonts)?;
+    Ok(Measured {
+        size: svg.size,
+        unit: Unit::Css,
+        bytes: svg.file_bytes(),
+        print: None,
+    })
 }
 
 /// Decodes an image file's bytes, whatever the format, and turns it upright
@@ -334,15 +409,16 @@ pub(super) fn decode_raster(
     // Only TGA has no signature; for other formats a wrong name must not
     // turn data that is no image into a broken image.
     let fallback = named.filter(|&format| format == ImageFormat::Tga);
-    decoded(kiri_tr_image_utils::decode_rgba8(
+    converted(kiri_tr_image_utils::decode_rgba8(
         bytes, fallback, MAX_PIXELS, MAX_ALLOC,
     ))
 }
 
-/// The image `kiri_tr_image_utils` decoded, or why it gave none.
-fn decoded(result: Result<RgbaImage, DecodeError>) -> Result<RgbaImage, ImageError> {
+/// What `kiri_tr_image_utils` gave (the image decoded, or its size), or why
+/// it gave none.
+fn converted<T>(result: Result<T, DecodeError>) -> Result<T, ImageError> {
     match result {
-        Ok(image) => Ok(image),
+        Ok(value) => Ok(value),
         Err(DecodeError::UnknownFormat) => Err(ImageError::UnknownFormat),
         Err(DecodeError::TooLarge { width, height }) => Err(ImageError::TooLarge { width, height }),
         Err(DecodeError::Image(error)) => Err(from_image_error(error)),

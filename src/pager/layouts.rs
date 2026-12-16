@@ -21,16 +21,18 @@
 //! `Effect::Turn`: Enter on a link to a Markdown file that is not shown
 //! opens a view, and Backspace goes back to one below.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
+use super::copies::Copied;
 use super::extend::{self, near};
 use super::{Driver, Options, Origin, Planned, Terminal, Tools, cell_size, loading, ready};
-use crate::images::{Arrived, Loads, Placeholder};
+use crate::images::{Arrived, Loaded, Loads, Placeholder};
 use crate::load::watch::{Reloaded, Watcher};
 use crate::present::encoder::{Command, Encoder};
 use crate::present::presenter::Presenter;
 use crate::session::deck::Sheet;
+use crate::session::eviction::{self, Gone, Note};
 use crate::session::follow::Turn;
 use crate::session::panels::{self, Panel};
 use crate::session::sources::{Session, Source, SourceFile, ViewId};
@@ -334,6 +336,10 @@ pub(crate) struct Views<'a> {
     /// automatic reload, which does not measure them again.
     tables: HashMap<Sheet, Tables>,
     places: HashMap<Sheet, View>,
+    /// What each view noted of its pictures when its last round on top
+    /// ended, which the pictures let go of at the start of a round are
+    /// chosen by: of its own, so that `place_of` taking the place leaves it.
+    notes: HashMap<Sheet, Note>,
     /// The commands that stop the animations of a view that was covered,
     /// sent once the next layout has a writer.
     stops: Vec<Command>,
@@ -348,6 +354,7 @@ impl<'a> Views<'a> {
             shows: HashMap::from([(Sheet::Base, Shows::Lent(content))]),
             tables: HashMap::from([(Sheet::Base, tables)]),
             places: HashMap::new(),
+            notes: HashMap::new(),
             stops: Vec::new(),
         }
     }
@@ -400,6 +407,12 @@ impl<'a> Views<'a> {
         self.places.insert(sheet, view);
     }
 
+    /// The view of `sheet` noted `note` of its pictures when its round
+    /// ended, in place of what it noted before.
+    pub(super) fn noted(&mut self, sheet: Sheet, note: Note) {
+        self.notes.insert(sheet, note);
+    }
+
     /// The commands that stop the animations of the view that was covered,
     /// once, as the next round sends them.
     pub(crate) fn take_stops(&mut self) -> Vec<Command> {
@@ -410,6 +423,7 @@ impl<'a> Views<'a> {
     fn retain(&mut self, listed: &[Sheet]) {
         self.shows.retain(|sheet, _| listed.contains(sheet));
         self.places.retain(|sheet, _| listed.contains(sheet));
+        self.notes.retain(|sheet, _| listed.contains(sheet));
         self.tables.retain(|sheet, _| listed.contains(sheet));
     }
 }
@@ -439,6 +453,7 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
             reading,
             planner,
             image_memory,
+            image_budget,
             sending,
             settings,
             place,
@@ -448,6 +463,7 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
             "a session with a file to read comes with a way to read it"
         );
         let reads = session.reread(base).is_some();
+        let copied = Copied::of(inputs.reading.as_ref().or(reading.as_ref()));
         let setup = (reading.as_ref(), warnings, reads);
         let state = ready::state_for(&pager, inputs, setup, terminal.now());
         let size = terminal.size();
@@ -481,6 +497,12 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
                     hidden: false,
                     planned: Vec::new(),
                     planned_for: None,
+                    copied,
+                    budget: image_budget as u64,
+                    return_screen: Vec::new(),
+                    wanted_at: None,
+                    weighed_at: None,
+                    lets_go: false,
                 },
                 // What the terminal holds of the images, kept from one layout
                 // to the next, within the budget.
@@ -498,8 +520,9 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
     pub(super) fn begin(&mut self) -> (Sheet, ViewId, Capabilities) {
         // Nothing uses the images yet, so the ones that came go in now.
         for Arrived { key, image, .. } in self.tools.source.arrived.drain(..) {
-            self.tools.inputs.images.came(key, image);
+            Loaded::record(&mut self.tools.inputs.images, key, image, true);
         }
+        self.evict();
         let (sheet, view) = self.top();
         let content = self.views.content(sheet);
         let (size, width) = (self.size, self.width);
@@ -512,6 +535,59 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
         );
         self.plan(sheet, view);
         (sheet, view, self.tools.inputs.caps.clone())
+    }
+
+    /// Lets go of the pictures past the budget, as the views noted them at
+    /// the end of their last rounds on top ([`eviction::evictions`]), and
+    /// of the kept layouts whose lines place one, so that those are laid out
+    /// anew with a box in its place; but not for a picture that reading
+    /// mode's copies hold ([`eviction::by_copy`]): a layout of reading mode
+    /// draws it from its copy, which the layout holds, so only its decoded
+    /// pixels went. The return screen of the view under the top is told to
+    /// the loads, which keep it with the rest of what is protected.
+    fn evict(&mut self) {
+        let deck: Vec<Sheet> = (self.state.deck.sheets())
+            .filter(|sheet| !matches!(sheet, Sheet::Help))
+            .collect();
+        let notes: Vec<Option<&Note>> = deck
+            .iter()
+            .map(|sheet| self.views.notes.get(sheet))
+            .collect();
+        let under = notes.len().checked_sub(2).and_then(|under| notes[under]);
+        self.tools.source.return_screen =
+            under.map_or(Vec::new(), |note| note.in_view().cloned().collect());
+        self.tools.source.copied.forget_closed();
+        let reading = self.tools.inputs.reading.is_some();
+        let copies = self.tools.source.copied.weigh(reading);
+        let (images, budget) = (&mut self.tools.inputs.images, self.tools.source.budget);
+        let gone = eviction::evictions(images, &copies, budget, &notes);
+        if gone.is_empty() {
+            return;
+        }
+        let mut pixels = HashSet::new();
+        for key in gone {
+            match key {
+                Gone::Pixels(key) => {
+                    images.evict(&key);
+                    pixels.insert(key);
+                }
+                Gone::Copy(key) => self.tools.source.copied.let_go(&key),
+            }
+        }
+        // What is left of the copies, those let go of gone. Defensive: a copy
+        // is let go of only when no layout holds it, and a layout that shows
+        // a picture from a copy holds that copy, so the weights from before
+        // the loop would give the same answer in every case a layout can
+        // reach; no test tells the two apart.
+        let copies = self.tools.source.copied.weigh(reading);
+        let held = (&*images, &copies);
+        pixels.retain(|key| eviction::by_copy(held, key).is_none());
+        let gone = pixels;
+        for (sheet, note) in &self.views.notes {
+            if note.places(&gone) {
+                self.layouts.drop_layout(*sheet);
+            }
+        }
     }
 
     /// The sheet of the document on top, and its view.
@@ -622,6 +698,7 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
             let number = shown.document(0);
             self.layouts.drop_layout(Sheet::View(gone));
             self.tools.inputs.images.forget(number);
+            self.tools.source.copied.close(number);
             if let Some(files) = self.tools.source.files.as_deref_mut() {
                 files.forget(number);
             }

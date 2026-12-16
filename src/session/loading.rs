@@ -71,6 +71,10 @@ pub enum Need {
     Kept,
     /// Not held: it loads, unless a load of it is under way.
     Missing,
+    /// Not held, and its size not known: its size is read first, with no
+    /// pixel decoded, unless a load of it is under way. Only a picture that
+    /// may be let go of is measured first (`src/session/eviction.rs`).
+    Measure,
 }
 
 /// The images a version wants, `planned` in plan order, each by its place
@@ -110,14 +114,15 @@ pub fn wanted<'k>(
 
 /// The images of `planned` that start loading and have nothing to stand
 /// in for them yet: those `images` neither holds nor has a placeholder
-/// for, a box to measure with (`Placeholder::Rows`) counting as none.
+/// for, a box to measure with (`Placeholder::Rows`) counting as none. A
+/// picture whose pixels were let go of has the box of its size.
 pub fn starting<'k>(
     planned: impl IntoIterator<Item = &'k ImageKey>,
     images: &Images,
 ) -> Vec<ImageKey> {
     let mut seen = HashSet::new();
     (planned.into_iter())
-        .filter(|key| images.get(key).is_none())
+        .filter(|key| images.get(key).is_none() && !images.is_evicted(key))
         .filter(
             |key| !matches!(images.placeholder(key), Some(p) if !matches!(p, Placeholder::Rows(_))),
         )
@@ -449,6 +454,17 @@ mod tests {
         let starting = starting(&planned, &images);
         // A box to measure with counts as nothing; a new key once.
         assert_eq!(starting, keys(&["rows", "new"]));
+    }
+
+    #[test]
+    fn a_picture_whose_pixels_were_let_go_of_does_not_start_as_its_box_stands_in() {
+        let mut images = Images::new();
+        let gone = ImageKey::from("gone");
+        images.insert(gone.clone(), Ok(square(2)));
+        images.evict(&gone);
+        // Whether it loads again is the eviction's to say; a placeholder
+        // would have the pager lay the view out again each round.
+        assert!(starting(&keys(&["gone"]), &images).is_empty());
     }
 
     #[test]

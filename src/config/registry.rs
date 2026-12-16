@@ -27,10 +27,10 @@ use super::environment::Environment;
 use super::file::Reader;
 use super::resolve::{resolve, theme_source, variable};
 use super::types::{
-    Env, File, FrontMatter, ImageMemory, Megabytes, Origin, Setting, ThemeSource, Value, Zoom,
-    file_value,
+    Env, File, FrontMatter, ImageBudget, ImageMemory, Megabytes, Origin, Setting, ThemeSource,
+    Value, Zoom, file_value,
 };
-use crate::present::ledger::DEFAULT_IMAGE_MEMORY_MB;
+use crate::present::ledger::{DEFAULT_IMAGE_BUDGET_MB, DEFAULT_IMAGE_MEMORY_MB};
 use crate::session::settings::{
     Follow, FollowJump, ImageMode, InitialLoad, Paging, SearchCase, SettingChange, SettingEffect,
     Toc,
@@ -509,6 +509,18 @@ settings! {
         oldest without telling; kitty and Ghostty keep about 320 MB for a screen, \
         so several kiri windows in one of them share it. Printing has no budget. \
         KIRI_IMAGE_MEMORY and the configuration file set it too."), env Env::is("KIRI_IMAGE_MEMORY");
+
+        /// The most decoded pictures the pager keeps in its own memory, in megabytes.
+        image_budget: ImageBudget = ImageMemory(DEFAULT_IMAGE_BUDGET_MB);
+        key "image_budget", effect Restart, medium Pixels, scope Pager,
+        flag Some("--image-budget"), help Some("Decoded pictures the pager keeps in kiri's memory, in MB [default: 256]\n\n\
+        From 16 to 4000, in whole megabytes of 1 000 000 bytes. The pictures on the \
+        screen are always kept, even when they alone take more. Past the budget the \
+        pager lets go of the others, those shown longest ago first, and reads them \
+        again when they come near. A picture counts once it is read; reading it \
+        takes more for a moment. It counts decoded pictures only, not the terminal's \
+        copies of them or reading mode's scaled ones. Printing has no budget. \
+        KIRI_IMAGE_BUDGET and the configuration file set it too."), env Env::is("KIRI_IMAGE_BUDGET");
 
         /// Whether the theme keeps its margins.
         margins: bool = true;

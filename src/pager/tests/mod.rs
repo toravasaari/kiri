@@ -6,6 +6,7 @@ use crate::images::{ImageError, ImageKey, Images};
 use crate::present::scene::Scene;
 use crate::present::seen::Seen;
 use crate::session::animation::Pacing;
+use crate::session::eviction::Copies;
 use crate::session::look::{Change, Look};
 use crate::session::settings::{self, FollowJump};
 use crate::session::sources::{Session, SourceFile};
@@ -45,6 +46,7 @@ mod harness;
 mod help_mouse;
 mod help_shade;
 mod idle;
+mod image_budget;
 mod images;
 mod layers;
 mod links;
@@ -175,6 +177,11 @@ struct Fake {
     flushed: Option<Box<dyn FnMut()>>,
     /// What each frame showed, as the scene meant it.
     seen: Vec<Seen>,
+    /// The bytes of decoded pictures the store held after each frame, with
+    /// how many reads there had been.
+    held: Vec<(usize, u64)>,
+    /// What reading mode's copies were after each frame.
+    copied: Vec<Copies>,
     /// The reads, counting from 0, after which tmux's hook signals; each is
     /// told once by [`Terminal::moved`].
     moves: VecDeque<usize>,
@@ -196,6 +203,8 @@ impl Fake {
             hook: None,
             flushed: None,
             seen: Vec::new(),
+            held: Vec::new(),
+            copied: Vec::new(),
             moves: VecDeque::new(),
             signalled: Default::default(),
         }
@@ -236,6 +245,29 @@ impl Fake {
     fn screens(&self) -> Vec<Vec<String>> {
         replay(&self.frames())
     }
+}
+
+/// Whether `frame` deletes an image before it sends or draws anything.
+fn deletes_first(frame: &str) -> bool {
+    let delete = frame.find("a=d,d=I");
+    let send = frame.find("\x1b_Ga=T,");
+    delete.is_some() && delete < send.or(Some(usize::MAX))
+}
+
+/// The ids `update` deletes, and those it sends after the first delete.
+fn deleted_and_sent(update: &str) -> (Vec<String>, Vec<String>) {
+    let ids = |marker: &str, from: &str| -> Vec<String> {
+        (from.split(marker).skip(1))
+            .filter_map(|rest| {
+                let rest = rest.split("i=").nth(1)?;
+                Some(rest.chars().take_while(char::is_ascii_digit).collect())
+            })
+            .collect()
+    };
+    let first = update.find("a=d,d=I").unwrap_or(update.len());
+    let deleted = ids("a=d,d=I", &update[first..]);
+    let sent = ids("\x1b_Ga=T,", &update[first..]);
+    (deleted, sent)
 }
 
 /// The screen after each of `frames`, as [`Fake::screens`] gives them.
@@ -348,6 +380,13 @@ impl Terminal for Fake {
 
     fn drew(&mut self, scene: &Scene<'_>, rows: &dyn Fn(&Line) -> u8) {
         self.seen.push(Seen::of(scene, rows));
+    }
+
+    fn holds(&mut self, images: &Images, copies: &dyn Fn() -> Copies) {
+        let copied = copies();
+        let held = crate::session::eviction::total(images, &copied);
+        self.held.push((self.waits.len(), held));
+        self.copied.push(copied);
     }
 }
 

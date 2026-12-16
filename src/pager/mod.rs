@@ -48,17 +48,20 @@ use std::ops::Range;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
+use self::copies::Copied;
 use self::idle::{Again, Before};
 use self::layouts::{Layouts, Views};
 use self::ready::Ready;
+use crate::config::ImageMemory;
 use crate::images::{Arrived, ImageKey, Job, Loads};
 use crate::load::watch::{Reloaded, SourceFiles, Watcher};
 use crate::present::adapter::{Facts, Sending};
 use crate::present::encoder::Encoder;
-use crate::present::ledger::{DEFAULT_IMAGE_MEMORY_MB, MEGABYTE};
+use crate::present::ledger::{DEFAULT_IMAGE_BUDGET_MB, DEFAULT_IMAGE_MEMORY_MB};
 use crate::present::output::{Page, Writer};
 use crate::present::presenter::Presenter;
 use crate::present::{cell_query, clipboard};
+use crate::session::eviction::{self, Copies, Note};
 use crate::session::follow::Turn;
 use crate::session::settings::{PagerSettings, SearchCase};
 use crate::session::sources::{Reread, SourceId, ViewId};
@@ -95,6 +98,10 @@ pub trait Terminal: Write {
     }
     /// Told what a frame shows before it is written; only tests use it.
     fn drew(&mut self, _: &crate::present::scene::Scene<'_>, _: &dyn Fn(&Line) -> u8) {}
+    /// Told what the store of pictures holds once a frame is drawn, and
+    /// what reading mode's copies are, called only when it is wanted; only
+    /// tests use it.
+    fn holds(&mut self, _: &crate::images::Images, _: &dyn Fn() -> Copies) {}
 }
 
 impl<W: Write> Terminal for Screen<W> {
@@ -133,6 +140,10 @@ pub struct Options<'a> {
     /// The most bytes of images the terminal may hold, as the encoder's
     /// budget counts them, from the reader's `image_memory` setting.
     pub image_memory: usize,
+    /// The most bytes of decoded pictures kiri keeps: past it the pager lets
+    /// go of those far from the view and reads them again when they come
+    /// near.
+    pub image_budget: usize,
     /// What the pager's encoder sends by: the sending half of the profile
     /// that goes with the capabilities in the inputs.
     pub sending: Sending,
@@ -176,7 +187,8 @@ impl Options<'_> {
             warnings: Vec::new(),
             reading: None,
             planner: None,
-            image_memory: DEFAULT_IMAGE_MEMORY_MB as usize * MEGABYTE,
+            image_memory: ImageMemory::<false>(DEFAULT_IMAGE_MEMORY_MB).bytes(),
+            image_budget: ImageMemory::<true>(DEFAULT_IMAGE_BUDGET_MB).bytes(),
             sending: Sending::default(),
             settings: None,
             place: None,
@@ -305,9 +317,8 @@ impl<T: Terminal> Driver<'_, '_, '_, T> {
         let at = (rows, place, now);
         let mut shown = ready::viewed(session, (view, content), &mut laid, inputs, at);
         let made = Ready::new((&self.state, &self.session), (view, content), inputs);
-        let held = |key: &_| inputs.images.get(key).is_some();
-        (self.tools.source).want(held, laid.lines(), shown.visible());
-        let loading = (self.tools.source.loads.progress())
+        (self.tools.source).want(&inputs.images, laid.lines(), shown.visible());
+        let loading = (self.tools.source.loads.rendering())
             .map(|(done, total)| format!("[rendering: {done}/{total}]"));
         let job = self.session.reread(view);
         let (facts, started) = (writer.facts(), self.tools.source.started);
@@ -367,9 +378,11 @@ impl<T: Terminal> Driver<'_, '_, '_, T> {
         closed.end.grown =
             ready::read_again((views, session), sheet, closed.document, reread, inputs);
         let ended = ((&mut self.layouts, &mut self.views), sheet);
+        let source = &self.tools.source;
+        let may_go = (source.may_go(), source.budget, source.copies());
         ready::ended(
             ended.0,
-            ended.1,
+            (ended.1, may_go),
             (laid_for, laid, shown),
             (closed.end, self.tools.inputs),
         );
@@ -606,6 +619,21 @@ struct Origin<'r, 'l> {
     /// The view, whether reading mode was on and the cells when `planned`
     /// was made; `None` before.
     planned_for: Option<(ViewId, bool, (u16, u16))>,
+    /// Reading mode's scaled copies, which the budget weighs.
+    copied: Copied,
+    /// The most bytes of decoded pictures and copies to keep.
+    budget: u64,
+    /// The pictures the view under the one on top showed when it was left,
+    /// which going back to it shows: they are kept while they fit.
+    return_screen: Vec<ImageKey>,
+    /// The lines in view when the loads were last told what is wanted.
+    wanted_at: Option<Range<usize>>,
+    /// The lines in view when the store was last looked at for pictures
+    /// over the budget.
+    weighed_at: Option<Range<usize>>,
+    /// Whether the round is to end, so that the next one lets go of the
+    /// pictures over the budget, as it would when pictures came.
+    lets_go: bool,
 }
 
 impl Origin<'_, '_> {
@@ -621,15 +649,99 @@ impl Origin<'_, '_> {
         inputs.images.shown = self.planned.iter().map(|job| job.key.clone()).collect();
     }
 
-    /// Has the loads load the planned images that `held` does not say are
-    /// held, those nearest to the lines `visible` in `lines` first and the
-    /// others in the order of the documents, and stop the others. Called
-    /// after each layout and at each poll, as the view may have moved.
-    fn want(&mut self, held: impl Fn(&ImageKey) -> bool, lines: &[Line], visible: Range<usize>) {
+    /// Has the loads load the planned images that `images` does not hold,
+    /// those nearest to the lines `visible` in `lines` first and the others
+    /// in the order of the documents, and stop the others. A picture let go
+    /// of is read again when it is protected, and its load stops when it is
+    /// not ([`eviction::wanted`]). Called after each layout, at each poll
+    /// and when the view moves, with the same rule.
+    fn want(&mut self, images: &crate::images::Images, lines: &[Line], visible: Range<usize>) {
+        self.want_with(images, lines, visible, &mut None);
+    }
+
+    /// [`Origin::want`], with the note of the lines in view in `note` when
+    /// it was made, and kept there when it is: the walk of the lines is made
+    /// once for what `moved` does.
+    fn want_with(
+        &mut self,
+        images: &crate::images::Images,
+        lines: &[Line],
+        visible: Range<usize>,
+        note: &mut Option<Note>,
+    ) {
         debug_assert!(self.arrived.is_empty(), "the images that came go in first");
-        let keys = self.planned.iter().map(|job| &job.key);
-        let wanted = loading::wanted(keys, &loading::nearest(lines, visible), held);
+        let keys: Vec<&ImageKey> = self.planned.iter().map(|job| &job.key).collect();
+        let first = loading::nearest(lines, visible.clone());
+        // The copies count only when some picture was let go of.
+        let copies = if images.has_evicted() {
+            self.copies()
+        } else {
+            Copies::default()
+        };
+        let (budget, back) = (self.budget, &self.return_screen);
+        // The pictures that may go, made once: as keys for the note, and as
+        // a flag for each planned picture for `wanted`.
+        let goes: Vec<bool> = self.planned.iter().map(Job::may_go).collect();
+        let may_go: Vec<ImageKey> = (self.planned.iter().zip(&goes))
+            .filter(|(_, go)| **go)
+            .map(|(job, _)| job.key.clone())
+            .collect();
+        let held = (images, &copies);
+        let protected = || {
+            let weigh = (images, &copies, budget);
+            let made = || Note::of(lines, visible.clone(), may_go.clone(), weigh);
+            let note = note.get_or_insert_with(made);
+            eviction::protected(held, budget, Some(note), back)
+        };
+        let wanted = eviction::wanted(&keys, &goes, &first, held, protected);
         self.loads.want(&self.planned, wanted);
+        self.wanted_at = Some(visible);
+    }
+
+    /// Tells the loads again what is wanted when the view has moved since
+    /// they were last told and some picture was let go of, so that one that
+    /// comes near is read again while the round goes on; and has the round
+    /// end when the store holds more than the budget and the top has
+    /// pictures to let go of ([`eviction::lets_go`]). Otherwise nothing, so
+    /// that a scroll with no picture let go of or measured walks no lines.
+    /// The two share the walk of the lines, which goes out from the view
+    /// only as far as the budget needs ([`Note::of`]). The copies of a view
+    /// that closed go too, once no frame shows them: a round may not start
+    /// again soon, now that a picture a copy holds is not read again.
+    fn moved(&mut self, images: &crate::images::Images, lines: &[Line], visible: Range<usize>) {
+        self.copied.forget_closed();
+        let mut note = None;
+        let told = self.wanted_at.as_ref() == Some(&visible);
+        if images.has_evicted() && !told && self.arrived.is_empty() {
+            self.want_with(images, lines, visible.clone(), &mut note);
+        }
+        if self.weighed_at.as_ref() != Some(&visible) {
+            self.weighed_at = Some(visible.clone());
+            let copies = self.copies();
+            // The keys are cloned in the closure, which `lets_go` calls only
+            // when the store is over the budget.
+            let top = || {
+                let weigh = (images, &copies, self.budget);
+                let made = || Note::of(lines, visible, self.may_go(), weigh);
+                note.get_or_insert_with(made).clone()
+            };
+            let held = (images, &copies);
+            self.lets_go = eviction::lets_go(held, self.budget, top, &self.return_screen);
+        }
+    }
+
+    /// The copies reading mode holds, as the budget weighs them, in the mode
+    /// the images were last planned for.
+    fn copies(&self) -> Copies {
+        let reading = self.planned_for.is_some_and(|(_, reading, _)| reading);
+        self.copied.weigh(reading)
+    }
+
+    /// The planned pictures that may be let go of, in the order of the
+    /// documents.
+    fn may_go(&self) -> Vec<ImageKey> {
+        let may_go = self.planned.iter().filter(|job| job.may_go());
+        may_go.map(|job| job.key.clone()).collect()
     }
 }
 
@@ -766,10 +878,11 @@ fn carry(
         Effect::PollWatches => return Ok(Some(watching::poll(pager, source, session))),
         Effect::CheckSettings => return Ok(Some(watching::check_settings(source))),
         Effect::PollLoads => {
-            // Held or loading, whatever is planned: only the order moves.
+            // The order moves with the view, and what is let go of and read
+            // again as well.
             if !source.loads.is_empty() {
                 let (lines, visible) = (pager.layout.lines, pager.layout.view.visible());
-                source.want(|_| true, lines, visible);
+                source.want(writer.images(), lines, visible);
             }
             return Ok(Some(animate::poll(source, writer)));
         }
@@ -798,6 +911,8 @@ fn carry(
             animate::draw(&frame, pager, (writer, presenter), source, terminal)?;
             writer.check(terminal)?;
             terminal.flush()?;
+            let (lines, visible) = (pager.layout.lines, pager.layout.view.visible());
+            source.moved(writer.images(), lines, visible);
         }
         Effect::Check => {
             writer.check(terminal)?;
@@ -834,6 +949,7 @@ fn carry(
 
 mod animate;
 mod away;
+mod copies;
 pub(crate) mod extend;
 pub(crate) mod idle;
 pub(crate) mod layouts;

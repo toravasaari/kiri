@@ -11,10 +11,12 @@ use std::time::{Duration, Instant};
 
 use crate::diagrams::{FormulaColors, Renderer, Request};
 use crate::images::{ImageError, ImageKey, Source};
-use crate::load::jobs::{Context, Fetch, Job, What};
+use crate::load::jobs::{Context, Fetch, Job, Loaded, What};
 use crate::load::loads::{Loads, STOPPING, Wanted};
 use crate::load::runner::{Done, Held, Queued, Runner, Threads};
 use crate::typeset::fonts::Fonts;
+use crate::typeset::images::Measured;
+use crate::typeset::images::decode::pixel_bytes;
 use crate::typeset::theme::Paper;
 
 impl Job {
@@ -33,6 +35,7 @@ impl Job {
             fetch: None,
             compute: What::Decode,
             program: false,
+            in_text: false,
             context: Arc::new(context(crate::diagrams::NoRenderer)),
         }
     }
@@ -47,6 +50,7 @@ impl Job {
             }),
             compute: What::Decode,
             program: false,
+            in_text: false,
             context: Arc::new(context(crate::diagrams::NoRenderer)),
         }
     }
@@ -126,6 +130,7 @@ pub(super) fn diagram(source: &str, program: bool, context: &Arc<Context>) -> Jo
             by_line: true,
         },
         program,
+        in_text: false,
         context: Arc::clone(context),
     }
 }
@@ -168,6 +173,11 @@ impl Queued {
         }
     }
 
+    /// Whether the job measures its picture rather than decoding it.
+    pub(crate) fn measures(&self) -> bool {
+        self.job.measures()
+    }
+
     /// The load as a test's script brings it, to come on `done`.
     pub(crate) fn arrival(&self, done: &Sender<Done>) -> Arrival {
         Arrival {
@@ -175,6 +185,7 @@ impl Queued {
             id: self.id,
             key: self.job.key.clone(),
             stop: Arc::clone(&self.stop),
+            measures: self.job.measures(),
         }
     }
 }
@@ -186,6 +197,8 @@ pub(crate) struct Arrival {
     pub(super) id: u64,
     pub(super) key: ImageKey,
     pub(super) stop: Arc<AtomicBool>,
+    /// Whether the load measures its picture rather than decoding it.
+    pub(super) measures: bool,
 }
 
 impl Arrival {
@@ -194,8 +207,23 @@ impl Arrival {
         self.stop.load(Ordering::SeqCst)
     }
 
-    /// The image comes as `image`.
+    /// Whether the load measures its picture rather than decoding it.
+    pub(crate) fn measures(&self) -> bool {
+        self.measures
+    }
+
+    /// The image comes as `image`: for a load that measures, the size of
+    /// `image` comes, as a measure of its file would give it.
     pub(crate) fn come(self, image: Result<Source, ImageError>) {
+        let measures = self.measures;
+        self.come_as(image.map(|source| match measures {
+            true => Loaded::Size(measured(&source)),
+            false => Loaded::Pixels(source),
+        }));
+    }
+
+    /// The load comes to `image`: pixels, or a size.
+    pub(crate) fn come_as(self, image: Result<Loaded, ImageError>) {
         let done = Done {
             id: self.id,
             key: self.key,
@@ -203,6 +231,21 @@ impl Arrival {
             look: None,
         };
         self.sender.send(done).expect("the loads to take it");
+    }
+}
+
+/// What measuring the file of `source` gives: its size and unit, and the
+/// bytes of one frame of its pixels, or its file's for an SVG.
+pub(crate) fn measured(source: &Source) -> Measured {
+    let bytes = match source {
+        Source::Svg(_) => source.bytes(),
+        _ => pixel_bytes(source.size()),
+    };
+    Measured {
+        size: source.size(),
+        unit: source.unit(),
+        bytes,
+        print: None,
     }
 }
 
@@ -262,6 +305,7 @@ impl Loads {
                 by_line: true,
             },
             program: true,
+            in_text: false,
             context: Arc::new(context(Slow(ending))),
         };
         self.reconcile(self.adding(vec![Wanted::Again(job)]));

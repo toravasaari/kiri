@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use super::*;
-use crate::images::{Arrived, ImageError, Source};
+use crate::images::{Arrived, ImageError, Loaded, Source};
 use crate::session::loading::Need;
 use crate::session::look::Look;
 use crate::testing::Scratch;
@@ -56,7 +56,7 @@ fn loaded(parts: &[Part<'_>], loading: &Loading) -> Images {
     while !loads.is_empty() {
         loads.wait_by(std::time::Instant::now() + std::time::Duration::from_secs(1));
         for Arrived { key, image, .. } in loads.poll() {
-            came.insert(key, image);
+            came.insert(key, Loaded::into_pixels(image));
         }
     }
     let mut images = Images::new();
@@ -338,7 +338,14 @@ fn a_reload_after_reading_mode_came_on_keeps_an_image_in_the_text_whose_file_did
     let came = until(&mut loads, &"a.png".into());
     images.came(
         "a.png".into(),
-        Ok(came.into_iter().next().unwrap().image.unwrap()),
+        Ok(came
+            .into_iter()
+            .next()
+            .unwrap()
+            .image
+            .unwrap()
+            .pixels()
+            .unwrap()),
     );
 
     // `r` in reading mode: the file is as it was, so nothing loads again.
@@ -561,7 +568,7 @@ fn a_reload_in_the_background_keeps_what_it_has_and_loads_the_rest() {
         matches!(
             came[..],
             [Arrived {
-                image: Ok(Source::Svg(_)),
+                image: Ok(Loaded::Pixels(Source::Svg(_))),
                 ..
             }]
         ),
@@ -739,7 +746,14 @@ fn the_inline_pictures_load_when_asked_for_and_only_those_that_are_missing() {
     // Asked again, while it is loading or held, it starts nothing.
     images.came(
         "a.png".into(),
-        Ok(came.into_iter().next().unwrap().image.unwrap()),
+        Ok(came
+            .into_iter()
+            .next()
+            .unwrap()
+            .image
+            .unwrap()
+            .pixels()
+            .unwrap()),
     );
     want(&parts, &loading, &images, &mut loads);
     assert!(loads.is_empty());
@@ -999,6 +1013,34 @@ fn the_images_planned_for_paging_are_those_loading_in_the_background_waits_for()
 }
 
 #[test]
+fn loading_before_the_pager_measures_a_picture_that_may_go_and_draws_the_rest() {
+    // A heading, an image file and a diagram: the image is only measured,
+    // as the pager decodes it when the view comes near it.
+    let scratch = Scratch::new("pipeline-measures-first");
+    write_png(&scratch.join("a.png"), 4, 2, 1000);
+    let settings = settings(&["/bin/false"]);
+    let env = Environment::default();
+    let loading = Loading {
+        headings: Some(heading_look()),
+        ..plain_loading(&env, &settings)
+    };
+    let document = crate::typeset::parse::parse(MEASURED);
+    let parts = alone(&document, &scratch);
+    let runner = crate::load::testing::Expecting::default();
+    let mut loads = Loads::with(Box::new(runner.clone()));
+    load_in_background(&parts, &loading, &mut Images::new(), &mut loads);
+    let started: Vec<(bool, bool)> = (runner.0.borrow().iter())
+        .map(|(key, arrival)| (*key == ImageKey::from("a.png"), arrival.measures()))
+        .collect();
+    assert_eq!(started.len(), 3, "{started:?}");
+    for (picture, measures) in started {
+        assert_eq!(measures, picture, "only the picture is measured");
+    }
+    // The measure is a load as the others are: the wait goes on for it.
+    assert_eq!(loads.progress(), Some((0, 3)));
+}
+
+#[test]
 fn a_reload_carries_on_a_load_under_way_of_an_image_it_holds() {
     let scratch = Scratch::new("pipeline-reload-held");
     write_png(&scratch.join("a.png"), 4, 2, 1000);
@@ -1088,4 +1130,244 @@ fn the_queue_keeps_an_animation_s_frames_only_when_the_terminal_plays_them() {
     assert!(keeps_frames(Redraw));
     // Behind tmux, printing, or without graphics.
     assert!(!keeps_frames(None));
+}
+
+#[test]
+fn a_reload_of_a_changed_file_clears_the_size_noted_for_its_evicted_picture() {
+    let scratch = Scratch::new("pipeline-evicted");
+    write_png(&scratch.join("a.png"), 4, 2, 1000);
+    write_png(&scratch.join("b.png"), 8, 8, 1000);
+    let settings = settings(&["/bin/false"]);
+    let env = Environment::default();
+    let loading = bare_loading(&env, &settings);
+    let document = crate::typeset::parse::parse("![x](a.png)\n");
+    let other = crate::typeset::parse::parse("![y](b.png)\n");
+    let parts = alone(&document, &scratch);
+    let other_part = [Part {
+        number: 3,
+        ..alone(&other, &scratch)[0]
+    }];
+    let mut stamps = Stamps::of(&parts, &disk);
+    let mut images = loaded(&parts, &loading);
+    images.extend(loaded(&other_part, &loading));
+    let (a, b) = (
+        ImageKey::from("a.png"),
+        ImageKey::from("b.png").in_document(3),
+    );
+    assert!(images.evict(&a).is_some() && images.evict(&b).is_some());
+    assert_eq!(
+        images.extent(&a),
+        Some(((4, 2), crate::typeset::images::size::Unit::Pixel))
+    );
+
+    // The file changed while its pixels were let go of: no size of the old
+    // file stays, and the picture is not evicted but to be loaded.
+    write_png(&scratch.join("a.png"), 6, 3, 2000);
+    let mut loads = Loads::new();
+    reconciled(&parts, &loading, &mut images, &mut stamps, &mut loads);
+    assert!(!images.is_evicted(&a));
+    assert_eq!(images.extent(&a), None);
+    assert!(images.get(&a).is_none());
+    let came = until(&mut loads, &"a.png".into());
+    assert!(
+        matches!(&came[..], [Arrived { image: Ok(image), .. }] if image.size() == (6, 3)),
+        "{came:?}"
+    );
+    // The other document's evicted picture is as it was.
+    assert!(images.is_evicted(&b));
+    assert_eq!(
+        images.extent(&b),
+        Some(((8, 8), crate::typeset::images::size::Unit::Pixel))
+    );
+}
+
+#[test]
+fn a_reload_keeps_the_notes_of_unchanged_files_and_measures_only_the_changed_one() {
+    let scratch = Scratch::new("pipeline-notes");
+    write_png(&scratch.join("a.png"), 100, 100, 1000);
+    write_png(&scratch.join("b.png"), 100, 100, 1000);
+    let settings = settings(&["/bin/false"]);
+    let env = Environment::default();
+    let loading = bare_loading(&env, &settings);
+    let document = crate::typeset::parse::parse("![x](a.png)\n\n![y](b.png)\n");
+    let parts = alone(&document, &scratch);
+    let mut stamps = Stamps::of(&parts, &disk);
+    let mut images = loaded(&parts, &loading);
+    let (a, b) = (ImageKey::from("a.png"), ImageKey::from("b.png"));
+    assert!(images.evict(&a).is_some() && images.evict(&b).is_some());
+    // The file `a.png` grows; `b.png` is as it was.
+    write_png(&scratch.join("a.png"), 200, 100, 2000);
+    let mut loads = Loads::new();
+    reload_in_background(
+        &parts,
+        &loading,
+        &mut images,
+        &mut stamps,
+        &disk,
+        &mut loads,
+    );
+    let order: Vec<_> = images.iter().map(|(key, _)| key.clone()).collect();
+    assert!(order.is_empty(), "no pixels are held: {order:?}");
+    // The unchanged file keeps its rows: its note.
+    assert!(images.is_evicted(&b));
+    assert_eq!(
+        images.extent(&b),
+        Some(((100, 100), crate::typeset::images::size::Unit::Pixel))
+    );
+    assert_eq!(images.evicted_bytes(&b), Some(40000));
+    assert!(!images.is_evicted(&a) && images.extent(&a).is_none());
+    // The pager asks for what it has no note of, measured, and for nothing
+    // that it has a note of and does not protect.
+    let jobs = jobs(&parts, &loading);
+    let keys: Vec<&ImageKey> = jobs.iter().map(|job| &job.key).collect();
+    let may_go: Vec<bool> = jobs.iter().map(|job| job.may_go()).collect();
+    let wanted = crate::session::eviction::wanted(
+        &keys,
+        &may_go,
+        &[],
+        (&images, &Default::default()),
+        std::collections::HashSet::new,
+    );
+    assert_eq!(wanted, [(0, Need::Measure)]);
+    loads.want(&jobs, wanted);
+    assert_eq!(loads.keys().collect::<Vec<_>>(), [&a]);
+    // Only the size of the changed file comes, and notes the new rows.
+    let came = until(&mut loads, &a);
+    let [
+        Arrived {
+            image: Ok(Loaded::Size(measured)),
+            ..
+        },
+    ] = &came[..]
+    else {
+        panic!("a size was to come: {came:?}");
+    };
+    assert_eq!(measured.size, (200, 100));
+    Loaded::record(&mut images, a.clone(), Ok(Loaded::Size(*measured)), true);
+    assert_eq!(
+        images.extent(&a),
+        Some(((200, 100), crate::typeset::images::size::Unit::Pixel))
+    );
+    assert!(images.get(&a).is_none());
+    let order: Vec<_> = images.size_notes(&[0]).into_keys().collect();
+    assert_eq!(order.len(), 2, "{order:?}");
+}
+
+#[test]
+fn a_reload_keeps_the_print_of_a_picture_let_go_of_only_while_its_file_is_unchanged() {
+    let scratch = Scratch::new("pipeline-prints");
+    write_png(&scratch.join("a.png"), 10, 10, 1000);
+    write_png(&scratch.join("b.png"), 10, 10, 1000);
+    let settings = settings(&["/bin/false"]);
+    let env = Environment::default();
+    let loading = bare_loading(&env, &settings);
+    let document = crate::typeset::parse::parse("![x](a.png)\n\n![y](b.png)\n");
+    let parts = alone(&document, &scratch);
+    let mut stamps = Stamps::of(&parts, &disk);
+    let mut images = loaded(&parts, &loading);
+    let (a, b) = (ImageKey::from("a.png"), ImageKey::from("b.png"));
+    let prints = [&a, &b].map(|key| images.print(key).expect("a print"));
+    assert!(images.evict(&a).is_some() && images.evict(&b).is_some());
+    // `a.png` changes to other pixels of the same size; `b.png` does not.
+    let mut png = std::io::Cursor::new(Vec::new());
+    let blue = image::RgbaImage::from_pixel(10, 10, image::Rgba([0, 0, 255, 255]));
+    blue.write_to(&mut png, image::ImageFormat::Png).unwrap();
+    std::fs::write(scratch.join("a.png"), png.into_inner()).unwrap();
+    let file = std::fs::File::options()
+        .write(true)
+        .open(scratch.join("a.png"))
+        .unwrap();
+    file.set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(2000))
+        .unwrap();
+    let mut loads = Loads::new();
+    reconciled(&parts, &loading, &mut images, &mut stamps, &mut loads);
+    // The unchanged file keeps its print with its note: its copies serve.
+    assert!(images.is_evicted(&b));
+    assert_eq!(images.print(&b), Some(prints[1]));
+    // The changed one has none, so no copy of the old pixels is found, and
+    // its new pixels have another.
+    assert_eq!(images.print(&a), None);
+    let Some(Arrived { image, .. }) = until(&mut loads, &a).into_iter().next() else {
+        panic!("the changed file was to be read");
+    };
+    images.came(a.clone(), Loaded::into_pixels(image));
+    assert!(images.print(&a).is_some_and(|print| print != prints[0]));
+}
+
+#[test]
+fn a_reload_of_the_top_document_keeps_the_prints_of_the_covered_ones() {
+    let scratch = Scratch::new("pipeline-covered-prints");
+    write_png(&scratch.join("a.png"), 4, 2, 1000);
+    write_png(&scratch.join("b.png"), 8, 8, 1000);
+    write_png(&scratch.join("c.png"), 6, 6, 1000);
+    let settings = settings(&["/bin/false"]);
+    let env = Environment::default();
+    let loading = bare_loading(&env, &settings);
+    let document = crate::typeset::parse::parse("![x](a.png)\n");
+    let covered = crate::typeset::parse::parse("![y](b.png)\n\n![z](c.png)\n");
+    let parts = alone(&document, &scratch);
+    let covered_part = [Part {
+        number: 3,
+        ..alone(&covered, &scratch)[0]
+    }];
+    let mut stamps = Stamps::of(&parts, &disk);
+    let mut images = loaded(&parts, &loading);
+    images.extend(loaded(&covered_part, &loading));
+    let (b, c) = (
+        ImageKey::from("b.png").in_document(3),
+        ImageKey::from("c.png").in_document(3),
+    );
+    let prints = [&b, &c].map(|key| images.print(key));
+    assert!(prints.iter().all(Option::is_some));
+    assert!(images.evict(&b).is_some());
+    let mut loads = Loads::new();
+    reconciled(&parts, &loading, &mut images, &mut stamps, &mut loads);
+    // The covered document's pictures keep their prints, the one let go of
+    // among them, which then names the copies reading mode kept of it.
+    assert!(images.is_evicted(&b));
+    assert_eq!([&b, &c].map(|key| images.print(key)), prints);
+}
+
+#[test]
+fn only_an_image_file_shown_nowhere_in_text_may_have_its_pixels_let_go_of() {
+    let settings = settings(&["/bin/false"]);
+    let env = Environment::default();
+    let loading = Loading {
+        headings: Some(heading_look()),
+        ..plain_loading(&env, &settings)
+    };
+    // `b.png` is a block of its own and in a line of text too.
+    let source = "# Title\n\n![alone](f.png)\n\n![b](b.png)\n\nText ![a](a.png) and \
+                  ![b](b.png).\n\n```mermaid\ngraph TD; A-->B\n```\n";
+    let document = crate::typeset::parse::parse(source);
+    let mut parts = alone(&document, Path::new("."));
+    let may_go = |parts: &[Part]| -> Vec<(String, bool)> {
+        (jobs(parts, &loading).iter())
+            .map(|job| (job.key.to_string(), job.may_go()))
+            .collect()
+    };
+    let named = |found: Vec<(String, bool)>| -> Vec<(String, bool)> {
+        (found.into_iter())
+            .filter(|(key, _)| key.ends_with(".png"))
+            .collect()
+    };
+    assert_eq!(
+        named(may_go(&parts)),
+        [("f.png".to_owned(), true), ("b.png".to_owned(), true)]
+    );
+    parts[0].inline_images = true;
+    assert_eq!(
+        named(may_go(&parts)),
+        [
+            ("f.png".to_owned(), true),
+            ("b.png".to_owned(), false),
+            ("a.png".to_owned(), false)
+        ]
+    );
+    // The heading and the diagram never go.
+    let others: Vec<bool> = (jobs(&parts, &loading).iter())
+        .filter(|job| !job.key.to_string().ends_with(".png"))
+        .map(crate::images::Job::may_go)
+        .collect();
+    assert_eq!(others, [false, false]);
 }

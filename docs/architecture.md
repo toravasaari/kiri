@@ -427,6 +427,28 @@ resize the encoder forgets what it sent, and the page drawn whole sends the
 images again; a terminal the table does not name is taken as kitty is, with
 no limit and its images kept.
 
+kiri has a budget of its own for the pictures it holds decoded, 256 MB, apart
+from the terminal's. At the end of each round a view is on top, it notes the
+pictures its lines place, nearest the view first, by the same walk as the
+encoder (`src/typeset/placements.rs`), going out from the view only until the
+pictures past it take more than the budget; at the start of the next round, when
+the store holds more than the budget, the pager lets go of the pixels of
+those the notes do not protect (`src/session/eviction.rs`): the pictures in
+view are always kept, then the screen the view under the top shows when one
+goes back to it, then the nearest while they fit. Those of covered views go
+first, then the top's, each shown longest ago first. When nothing arrives to
+end a round, as when every picture was read before the pager opened, the
+pager ends it once a frame finds the store over the budget with pictures to
+let go of. A picture let go of
+keeps its size, so it is laid out as a box of the same rows, and the
+layouts kept with its pixels are dropped; it is read again when it is
+protected again, also while the view scrolls. Only image files decoded go:
+not diagrams, headings, an image file given as an argument, nor a picture
+shown in the middle of text. Such a picture that was never read is measured
+first, by a load that reads its size with no pixel decoded: it then lays
+out as one let go of, and is decoded only once it is protected. The status
+line's `[rendering: n/m]` counts the decodes, not the measures.
+
 The presenter (`src/present/presenter.rs`) keeps what the screen shows, so
 a pager frame writes only the rows that changed since the last one, such as
 the status line after a key or the picture of one animation. A line taller
@@ -853,7 +875,10 @@ is a terminal, the wait loads in the background instead, while
 `src/term/keys.rs` reads keys with the terminal in a mode that keeps
 Ctrl-C a signal; Space or Enter hands the loads still under way to the
 pager, and the mode, with any key typed meanwhile, is gone before the
-pager or the shell takes the terminal.
+pager or the shell takes the terminal. That wait only measures a picture
+the pager may let go of (`load_in_background`), which the pager decodes
+when the view comes near it; should the document be printed after all, the
+pictures only measured are decoded then (`decode_noted`).
 
 The programs run in process groups of their own, which Ctrl-C from the
 terminal does not reach, nor a signal sent to kiri alone. So one value,
@@ -1210,15 +1235,19 @@ when the probe finds kitty's protocols or `--mode kitty` asks for them.
 
 ## Modules
 
-kiri is one crate. Its code is in four parts, and every part is a module
+kiri is one crate. Its code is in five parts, and every part is a module
 of the crate, not a crate of its own. Each of the three engine parts is
 one top-level module, `src/typeset/`, `src/present/` and `src/session/`,
 whose public surface is exported from its root and whose inside is
-private. The fourth part, the platform, is `src/main.rs`, the frontends in
-`src/frontend/` and the rest of `src/` outside those three directories.
+private. Below them is the base, `src/base/`, and above them the platform,
+`src/main.rs`, the frontends in `src/frontend/` and the rest of `src/`
+outside those four directories.
 
-### The four parts
+### The five parts
 
+- **The base, `src/base/`:** pieces of code about nothing of kiri's own,
+  such as the rule that picks what a cache lets go of. It uses no other
+  part and does no I/O, and every part may use it.
 - **The typesetting engine, `src/typeset/`:** pure given its resources;
   the fonts, for one, are passed in. It owns the document model, parsing
   and the input formats, the themes and the look, both layout engines (the
@@ -1238,9 +1267,10 @@ private. The fourth part, the platform, is `src/main.rs`, the frontends in
   terminal. `main.rs` reads the command line and starts the frontends,
   which wire the parts together.
 
-Each part uses only the parts above it in this list: the typesetting
-engine uses none of the others, the terminal layer uses the typesetting
-engine, the state engine uses both, and the platform uses all three. A
+Each part uses only the parts above it in this list: the base uses none,
+the typesetting engine uses only the base, the terminal layer uses the base and
+the typesetting engine, the state engine uses those two and the terminal layer,
+and the platform uses all four. A
 mixed module (`images`, `diagrams`, `pager`, `config`, `term`) has code in
 two parts, so its pieces follow this rule one by one. The guard test allows
 no exceptions to the rule today, and none remain inside a mixed module
@@ -1319,8 +1349,8 @@ the same holds.
 | the headings of a document as a list, or the heading a line is under | `src/typeset/contents.rs`, made from `targets.named`, never by parsing again; the level and text come from the block at the place, and for a heading in a block of HTML from `Named::inner`, which `targets()` reads |
 | something to search or select in a document, such as its text, its links or its embeds | `src/typeset/text.rs`, or `src/typeset/targets.rs` for links and embeds, asked of the model and not of a layout |
 | terminal feature | the I/O in `src/term/`, the bytes in the terminal layer (`src/present/`), and kitty's own sequences in `src/present/kitty/`; what concerns how images are shown is a fact or an operation of the contract in `src/present/adapter.rs`, not a branch on the terminal's name |
-| piece of code that a second module needs | a module of its own, named for what it does, in the lowest part that every user may use ("The four parts", above); it moves there when the second user comes, never before. Not a `utils`, `common` or `helpers` module: its first sentence in the module map could not say what it is for |
-| piece of code about nothing of kiri's own, such as a cache that drops the least used entry | `src/base/`, below the typesetting engine: every part may use it, it uses no part and does no I/O, and each file holds one such piece; no path yet, the first piece creates the folder and puts it first in the direction guard's list of parts |
+| piece of code that a second module needs | a module of its own, named for what it does, in the lowest part that every user may use ("The five parts", above); it moves there when the second user comes, never before. Not a `utils`, `common` or `helpers` module: its first sentence in the module map could not say what it is for |
+| piece of code about nothing of kiri's own, such as a cache that drops the least used entry | `src/base/`, below the typesetting engine: every part may use it, it uses no part and does no I/O, and each file holds one such piece; the folder is made, with `budget.rs`, the rule that picks what a budget of bytes lets go of |
 
 ### What `main.rs` is
 

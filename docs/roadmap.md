@@ -1587,7 +1587,7 @@ under tmux. Still to try, with an id whose high byte is not 0:
 
 - The pager holds every decoded image, so 24 photos of 4845 by 2980
   pixels take about 1.4 GB. Images read and dropped as the pages scroll,
-  or kept at the size they are shown.
+  or kept at the size they are shown. (done)
 - Image files given on the command line, as `kiri *.jpg`, read only near
   the view too: they are all decoded when the pager opens.
 
@@ -2053,6 +2053,11 @@ go.
   every stretch above it.
 - Long code blocks in reading mode: the number of lines in a stretch
   chosen so that the gap where two stretches meet is under a pixel.
+- Text mode keeps too little of the large photos it has shown: scrolling up
+  through a document of them sends some again, which reading mode does not
+  since G2.8. About a page of them past the view should stay. Seen in
+  kitty and Ghostty; not known whether kiri reads them again or the
+  terminal's own budget deletes them.
 
 ## Bugs
 

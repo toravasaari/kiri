@@ -412,3 +412,37 @@ fn the_images_in_the_cells_of_a_table_with_no_header_row_are_all_wanted() {
     let document = Document::new(vec![Block::Table(table)]);
     assert_eq!(shown_urls(&document), ["a.png", "b.png", "c.png"]);
 }
+
+#[test]
+fn a_key_shown_in_text_anywhere_is_inline_even_when_it_is_also_a_block() {
+    let source = "\
+Text with ![a](a.png) and ![b](b.png) inline.
+
+![b](b.png)
+
+![alone](c.png)
+
+# A heading with ![h](h.png)
+";
+    let document = crate::typeset::parse::parse(source);
+    let keys = |inline_images, number| {
+        let parts = [Part {
+            document: &document,
+            number,
+            base: Path::new(""),
+            by_line: true,
+            inline_images,
+        }];
+        let mut keys: Vec<String> = inline_keys(&parts, &NoRenderer, &Looks::default())
+            .iter()
+            .map(ToString::to_string)
+            .collect();
+        keys.sort();
+        keys
+    };
+    // b.png is a block as well as in the text, and c.png only a block.
+    let key = |url: &str| ImageKey::from(url).in_document(2).to_string();
+    assert_eq!(keys(true, 2), [key("a.png"), key("b.png"), key("h.png")]);
+    // A part that does not read images in text has none.
+    assert!(keys(false, 2).is_empty());
+}

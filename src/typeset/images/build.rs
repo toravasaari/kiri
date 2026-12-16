@@ -15,6 +15,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use image::{RgbaImage, imageops};
 
 use crate::typeset::images::animation::{Animation, FRAME_BUDGET};
+use crate::typeset::images::decode::pixel_bytes;
 use crate::typeset::reading::animated::rectangle;
 
 /// What frames are made from, as [`FramesJob::signature`] tells it: the
@@ -146,7 +147,7 @@ impl FramesJob {
             FramesJob::Image { canvas, .. } => *canvas,
             FramesJob::Part { base, .. } => base.dimensions(),
         };
-        u64::from(width) * u64::from(height) * 4
+        pixel_bytes((width, height))
     }
 
     /// The bytes all the frames take.

@@ -36,6 +36,7 @@ mod reach;
 pub(crate) mod table;
 
 pub use self::code::{Open, Slice};
+pub use self::picture::{Loading, PictureAt};
 
 use std::cell::Cell as Shared;
 use std::hash::Hash;
@@ -46,6 +47,7 @@ use std::rc::Rc;
 use image::RgbaImage;
 
 use crate::typeset::grid;
+use crate::typeset::images::ImageKey;
 use crate::typeset::model::{AlertKind, Block, Image, Inline};
 use crate::typeset::reading::fonts::Fonts;
 use crate::typeset::reading::glyph_cache::GlyphCache;
@@ -198,20 +200,26 @@ pub enum Picture {
     /// Not one: the document's alt text shows in its place, or for a
     /// diagram the code.
     None,
-    /// Its pixels, at the size they are shown at, and an id of what they
-    /// are, so that the same page of other pixels is another page. Set
+    /// Its pixels, at the size they are shown at, an id of what they are,
+    /// so that the same page of other pixels is another page, and a name
+    /// of them ([`PictureAt`]). `key` is the image's, and `loading` is set
     /// when what shows is a stand-in while the real one loads.
     Ready {
         pixels: Rc<Pixels>,
         id: u64,
-        loading: Option<usize>,
+        name: u64,
+        key: ImageKey,
+        loading: bool,
         /// How many of its pixels are below the baseline it stands on in
         /// a line of text; none unless it is a formula in one.
         depth: f32,
     },
-    /// Not here yet: room for it, and a tag for the pictures to find it
-    /// by.
-    Loading { width: u32, height: u32, tag: usize },
+    /// Not here yet: room for it, and its key.
+    Loading {
+        width: u32,
+        height: u32,
+        key: ImageKey,
+    },
     /// A diagram that could not be drawn: the message to show below its
     /// code, if any.
     Failed(Option<String>),
@@ -356,11 +364,11 @@ pub struct Page {
     pub blocks: Vec<Placed>,
     /// The code blocks and tables that scroll, in order.
     pub bands: Vec<Band>,
-    /// The pictures not loaded yet, or standing in for ones loading.
+    /// Every picture drawn that has a key, loaded or not.
     pub loading: Vec<Loading>,
-    /// The ids of the pictures on the page, in order, which are part of
-    /// what the page shows.
-    pub pictures: Vec<u64>,
+    /// The pictures on the page, in order, which are part of what the
+    /// page shows, each with its rows.
+    pub pictures: Vec<PictureAt>,
     pub(super) items: Vec<Item>,
     look: Look,
     /// Its links, from the top down.
@@ -395,7 +403,7 @@ pub struct LinkPlace {
 
 /// The colours of a search's marks: foreground and background of a match,
 /// and of the current one.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct MarkColors {
     pub found: (Option<Brush>, Option<Brush>),
     pub current: (Option<Brush>, Option<Brush>),
@@ -586,16 +594,6 @@ impl Page {
         }
         found
     }
-}
-
-/// A picture that is loading: where it is and the tag its `Pictures` gave.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Loading {
-    /// The pixels it covers, from the top of the page.
-    pub rows: Range<f32>,
-    pub x: f32,
-    pub width: f32,
-    pub tag: usize,
 }
 
 /// Something drawn on the page, with the pixels it may reach.
@@ -1034,8 +1032,8 @@ struct Flow<'a> {
     loading: Vec<Loading>,
     /// The links that are pictures on their own, in the page's pixels.
     linked: Vec<LinkPlace>,
-    /// The ids of the pictures laid out.
-    ids: Vec<u64>,
+    /// The pictures laid out, with their rows.
+    ids: Vec<PictureAt>,
     /// Where the block being laid out is in the block of the page that it is
     /// inside, and what the blocks laid out so far cover; see `origins.rs`.
     path: Vec<usize>,
@@ -1139,7 +1137,7 @@ impl<'a> Flow<'a> {
         // into the parts a little above and below it too.
         let reach = self.look.size;
         if let Shape::Text { paragraph, .. } = &shape {
-            self.ids.extend(paragraph.pictures.iter().map(|p| p.id));
+            self.text_pictures(paragraph, &rows);
         }
         self.items.push(Item {
             rows: rows.start - reach..rows.end + reach,

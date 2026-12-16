@@ -32,6 +32,7 @@ pub(crate) mod near;
 #[cfg(test)]
 mod parity;
 pub mod parse;
+pub mod placements;
 pub mod position;
 pub(crate) mod progress;
 pub mod reading;

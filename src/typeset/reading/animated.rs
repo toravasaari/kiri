@@ -27,6 +27,7 @@ use super::engine::{PART_ROWS, Parts};
 use super::page::{Page, Shape};
 use super::pixels::Pixels;
 use crate::typeset::images::animation::{Animation, FRAME_BUDGET};
+use crate::typeset::images::decode::pixel_bytes;
 use crate::typeset::images::marks::{self, Mark};
 use crate::typeset::images::{ImageKey, Images, Source};
 
@@ -263,7 +264,7 @@ impl Parts {
                     let found = here.into_iter().find(|(other, _)| same(other, pic));
                     found.and_then(|(other, top)| self.rect(part, &other, top))
                 })
-                .map(|rect| u64::from(rect.width) * u64::from(rect.height) * 4)
+                .map(|rect| pixel_bytes((rect.width, rect.height)))
                 .sum();
             let bytes = frames * cells;
             if bytes > budget {

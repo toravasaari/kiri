@@ -62,7 +62,7 @@ impl Page {
         for item in &self.items {
             note(&item.rows, right_of(item));
         }
-        for loading in &self.loading {
+        for loading in self.loading.iter().filter(|loading| loading.loading) {
             note(&loading.rows, loading.x + loading.width);
         }
         let margin = MARGIN * self.look.size;
