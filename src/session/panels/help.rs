@@ -120,13 +120,24 @@ fn wrapped(text: &str, width: usize) -> Vec<String> {
 /// and what they do beside them, and a blank row. What they do wraps under
 /// its own column; where `width` is too narrow for two columns it goes
 /// under the keys instead.
+#[cfg(test)]
 pub(crate) fn lines(width: usize, look: &Look) -> Vec<Line> {
+    made(width, look).0
+}
+
+/// The lines of the help in `width` cells, and the line where each topic starts: its
+/// heading. The first heading has only the blank row that opens the help
+/// above it, and the help opens on that row, as it opens at its top.
+pub(crate) fn made(width: usize, look: &Look) -> (Vec<Line>, Vec<(Topic, usize)>) {
     let span = |text: &str, style: &Style| Span::new(text, style.clone());
     let row = |spans: Vec<Span>| Line::new(spans);
     let names = keys_width();
     let room = width.saturating_sub(names + GAP);
     let mut rows = vec![row(Vec::new())];
+    let mut topics = Vec::new();
     for (topic, heading) in TOPICS {
+        let at = rows.len();
+        topics.push((topic, at - usize::from(at == 1)));
         rows.push(row(vec![span(heading, &look.heading)]));
         let listed = COMMANDS.iter().filter(|command| command.topic == topic);
         for command in listed.filter(|command| command.listed()) {
@@ -152,7 +163,7 @@ pub(crate) fn lines(width: usize, look: &Look) -> Vec<Line> {
         }
         rows.push(row(Vec::new()));
     }
-    rows
+    (rows, topics)
 }
 
 #[cfg(test)]

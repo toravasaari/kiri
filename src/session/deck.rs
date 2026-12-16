@@ -29,6 +29,11 @@
 //! Escape closes that card first. Nothing opens over the help today, since
 //! it takes `:` and `/` as keys of its own that do nothing.
 //!
+//! A panel is a `Card::Panel` of a `PanelKind`, with its scroll. The keys
+//! follow the kind: the help's are `help_answer` and `Routed::Scroll`; a
+//! later kind adds its own answer function and its own `Routed` variant, and
+//! `answer` picks them by the kind.
+//!
 //! `Sheet` names what the loop lays out for the deck, from the bottom up: the
 //! document at the bottom, and each card that is a document of its own, the
 //! help and a document opened over the first. A document card is
@@ -39,9 +44,9 @@
 //! on top and whether a view is on the deck.
 
 use crate::present::keys::Key;
-use crate::session::commands::{self, Action};
+use crate::session::commands::{self, Action, Topic};
 use crate::session::document::DocumentState;
-use crate::session::panels::{Help, help};
+use crate::session::panels::{PanelKind, PanelScroll};
 use crate::session::prompt::{Edit, Prompt};
 use crate::session::sources::ViewId;
 use crate::session::view::Motion;
@@ -53,8 +58,8 @@ pub(crate) enum Card {
     Prompt(Prompt),
     /// A colon was typed: the next key gives a command.
     Colon,
-    /// The help panel, and where it is scrolled to.
-    Help(Help),
+    /// A panel, of this kind, and where it is scrolled to.
+    Panel(PanelKind, PanelScroll),
     /// A document opened over the one below, with the state it has of its
     /// own. Its view is in the state, so the order of the views is that
     /// of the cards.
@@ -62,11 +67,16 @@ pub(crate) enum Card {
 }
 
 impl Card {
+    /// The help panel, opened at the heading of `topic`.
+    pub(crate) fn help(topic: Topic) -> Self {
+        Card::Panel(PanelKind::Help, PanelScroll::at(topic))
+    }
+
     /// What the loop lays out for the card, if it is a document of its
     /// own.
     fn sheet(&self) -> Option<Sheet> {
         match self {
-            Card::Help(_) => Some(Sheet::Help),
+            Card::Panel(kind, _) => Some(Sheet::Panel(*kind)),
             Card::Document(document) => Some(Sheet::View(document.view)),
             Card::Prompt(_) | Card::Colon => None,
         }
@@ -79,8 +89,8 @@ impl Card {
 pub(crate) enum Sheet {
     /// The document shown at the start: what an empty deck means.
     Base,
-    /// The help panel.
-    Help,
+    /// A panel, laid out as a document of its own.
+    Panel(PanelKind),
     /// A document opened over the others, by its view.
     View(ViewId),
 }
@@ -93,7 +103,7 @@ pub(crate) struct Open<'a> {
     /// The title in the top edge of its frame.
     pub(crate) title: &'static str,
     /// Where it is scrolled to.
-    pub(crate) scroll: &'a Help,
+    pub(crate) scroll: &'a PanelScroll,
 }
 
 /// The cards over the document, from the bottom up.
@@ -160,7 +170,7 @@ impl Deck {
     /// the prompt hold it, and the colon does not.
     pub(crate) fn lets_pointer_through(&self) -> bool {
         self.cards.iter().all(|card| match card {
-            Card::Help(_) | Card::Prompt(_) => false,
+            Card::Panel(..) | Card::Prompt(_) => false,
             Card::Colon | Card::Document(_) => true,
         })
     }
@@ -181,7 +191,7 @@ impl Deck {
         match self.top() {
             Some(Card::Prompt(prompt)) => StatusLine::Prompt(prompt.term()),
             Some(Card::Colon) => StatusLine::Colon,
-            Some(Card::Help(_) | Card::Document(_)) | None => StatusLine::Document,
+            Some(Card::Panel(..) | Card::Document(_)) | None => StatusLine::Document,
         }
     }
 
@@ -191,7 +201,7 @@ impl Deck {
     pub(crate) fn lose_status_line(&mut self) {
         self.cards.retain(|card| match card {
             Card::Prompt(_) => false,
-            Card::Help(_) | Card::Colon | Card::Document(_) => true,
+            Card::Panel(..) | Card::Colon | Card::Document(_) => true,
         });
     }
 
@@ -199,9 +209,9 @@ impl Deck {
     /// as and the title of its frame, while one is open.
     pub(crate) fn panel(&self) -> Option<Open<'_>> {
         self.cards.iter().rev().find_map(|card| match card {
-            Card::Help(scroll) => Some(Open {
-                sheet: Sheet::Help,
-                title: help::TITLE,
+            Card::Panel(kind, scroll) => Some(Open {
+                sheet: Sheet::Panel(*kind),
+                title: kind.title(),
                 scroll,
             }),
             Card::Prompt(_) | Card::Colon | Card::Document(_) => None,
@@ -209,9 +219,9 @@ impl Deck {
     }
 
     /// The scroll of the panel on top, to move.
-    pub(crate) fn panel_mut(&mut self) -> Option<&mut Help> {
+    pub(crate) fn panel_mut(&mut self) -> Option<&mut PanelScroll> {
         self.cards.iter_mut().rev().find_map(|card| match card {
-            Card::Help(scroll) => Some(scroll),
+            Card::Panel(_, scroll) => Some(scroll),
             Card::Prompt(_) | Card::Colon | Card::Document(_) => None,
         })
     }
@@ -223,12 +233,23 @@ impl Deck {
         std::iter::once(Sheet::Base).chain(cards)
     }
 
+    /// The views of the documents on the deck, from the bottom up: `base`
+    /// for the document at the bottom and each document card's own, with
+    /// the panels left out.
+    pub(crate) fn views(&self, base: ViewId) -> impl Iterator<Item = ViewId> {
+        self.sheets().filter_map(move |sheet| match sheet {
+            Sheet::Base => Some(base),
+            Sheet::View(view) => Some(view),
+            Sheet::Panel(_) => None,
+        })
+    }
+
     /// The state of the document on top of the deck, even when a panel is
     /// over it.
     pub(crate) fn document(&self) -> Option<&DocumentState> {
         self.cards.iter().rev().find_map(|card| match card {
             Card::Document(document) => Some(&**document),
-            Card::Prompt(_) | Card::Colon | Card::Help(_) => None,
+            Card::Prompt(_) | Card::Colon | Card::Panel(..) => None,
         })
     }
 
@@ -236,7 +257,7 @@ impl Deck {
     pub(crate) fn documents_mut(&mut self) -> impl Iterator<Item = &mut DocumentState> {
         self.cards.iter_mut().filter_map(|card| match card {
             Card::Document(document) => Some(&mut **document),
-            Card::Prompt(_) | Card::Colon | Card::Help(_) => None,
+            Card::Prompt(_) | Card::Colon | Card::Panel(..) => None,
         })
     }
 
@@ -244,7 +265,7 @@ impl Deck {
     pub(crate) fn document_mut(&mut self) -> Option<&mut DocumentState> {
         self.cards.iter_mut().rev().find_map(|card| match card {
             Card::Document(document) => Some(&mut **document),
-            Card::Prompt(_) | Card::Colon | Card::Help(_) => None,
+            Card::Prompt(_) | Card::Colon | Card::Panel(..) => None,
         })
     }
 
@@ -270,7 +291,7 @@ impl Deck {
     pub(crate) fn view_below(&self) -> Option<ViewId> {
         let mut views = self.cards.iter().rev().filter_map(|card| match card {
             Card::Document(document) => Some(document.view),
-            Card::Prompt(_) | Card::Colon | Card::Help(_) => None,
+            Card::Prompt(_) | Card::Colon | Card::Panel(..) => None,
         });
         views.nth(1)
     }
@@ -309,7 +330,7 @@ impl Deck {
     pub(crate) fn prompt(&self) -> Option<&Prompt> {
         self.cards.iter().find_map(|card| match card {
             Card::Prompt(prompt) => Some(prompt),
-            Card::Help(_) | Card::Colon | Card::Document(_) => None,
+            Card::Panel(..) | Card::Colon | Card::Document(_) => None,
         })
     }
 }
@@ -317,7 +338,7 @@ impl Deck {
 /// How `card` answers `key`, and whether it stays on the deck.
 fn answer(card: &mut Card, key: Key) -> (Routed, bool) {
     match card {
-        Card::Help(_) => help_answer(key),
+        Card::Panel(PanelKind::Help, _) => help_answer(key),
         Card::Prompt(prompt) => prompt_answer(prompt, key),
         Card::Colon => colon_answer(key),
         Card::Document(_) => (Routed::Document, true),

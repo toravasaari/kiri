@@ -15,7 +15,7 @@ fn deck_of(cards: impl IntoIterator<Item = Card>) -> Deck {
 }
 
 fn help() -> Card {
-    Card::Help(Help::at(Topic::Moving))
+    Card::Panel(PanelKind::Help, PanelScroll::at(Topic::Moving))
 }
 
 fn prompt_with(term: &str) -> Deck {
@@ -38,7 +38,7 @@ fn an_empty_deck_has_no_top_and_sends_keys_to_the_document() {
 #[test]
 fn the_card_opened_last_is_on_top() {
     let deck = deck_of([Card::Colon, help()]);
-    assert!(matches!(deck.top(), Some(Card::Help(_))));
+    assert!(matches!(deck.top(), Some(Card::Panel(..))));
     let deck = deck_of([help(), Card::Colon]);
     assert!(matches!(deck.top(), Some(Card::Colon)));
 }
@@ -114,17 +114,23 @@ fn the_panel_is_the_one_open_with_its_sheet_and_title() {
     assert!(deck_of([Card::Colon]).panel().is_none());
     let deck = deck_of([help(), Card::Colon]);
     let open = deck.panel().expect("the help is a panel");
-    assert_eq!((open.sheet, open.title), (Sheet::Help, "Help"));
+    assert_eq!(
+        (open.sheet, open.title),
+        (Sheet::Panel(PanelKind::Help), "Help")
+    );
 }
 
 #[test]
 fn the_sheets_are_the_base_and_the_help_from_the_bottom_up() {
     let sheets = |deck: &Deck| deck.sheets().collect::<Vec<_>>();
     assert_eq!(sheets(&Deck::default()), [Sheet::Base]);
-    assert_eq!(sheets(&deck_of([help()])), [Sheet::Base, Sheet::Help]);
+    assert_eq!(
+        sheets(&deck_of([help()])),
+        [Sheet::Base, Sheet::Panel(PanelKind::Help)]
+    );
     let prompt = Card::Prompt(Prompt::default());
     let deck = deck_of([help(), prompt]);
-    assert_eq!(sheets(&deck), [Sheet::Base, Sheet::Help]);
+    assert_eq!(sheets(&deck), [Sheet::Base, Sheet::Panel(PanelKind::Help)]);
     assert_eq!(sheets(&deck_of([Card::Colon])), [Sheet::Base]);
 }
 
@@ -297,11 +303,26 @@ fn pushing_a_document_closes_the_cards_above_the_top_document() {
     };
     deck.push_document(state);
     let sheets: Vec<Sheet> = deck.sheets().collect();
-    let views = [Sheet::Help, Sheet::View(first), Sheet::View(second)];
+    let views = [
+        Sheet::Panel(PanelKind::Help),
+        Sheet::View(first),
+        Sheet::View(second),
+    ];
     assert_eq!(sheets, [[Sheet::Base].as_slice(), &views].concat());
     assert!(matches!(deck.top(), Some(Card::Document(_))));
     // The help under the first document is not over it, and stays.
     assert!(deck.panel().is_some());
+}
+
+#[test]
+fn the_views_are_the_base_and_each_document_card_with_the_panels_left_out() {
+    let [base, a, b] = views(3)[..] else { panic!() };
+    let mut deck = deck_of([document(a), help(), document(b)]);
+    assert_eq!(deck.views(base).collect::<Vec<_>>(), [base, a, b]);
+    assert_eq!(Deck::default().views(base).collect::<Vec<_>>(), [base]);
+    deck.back_to(None);
+    deck.open(help());
+    assert_eq!(deck.views(base).collect::<Vec<_>>(), [base]);
 }
 
 #[test]
@@ -339,7 +360,14 @@ fn the_sheets_are_the_base_the_views_and_the_help_from_the_bottom_up() {
     let [view] = views(1)[..] else { panic!() };
     let deck = deck_of([document(view), help()]);
     let sheets: Vec<Sheet> = deck.sheets().collect();
-    assert_eq!(sheets, [Sheet::Base, Sheet::View(view), Sheet::Help]);
+    assert_eq!(
+        sheets,
+        [
+            Sheet::Base,
+            Sheet::View(view),
+            Sheet::Panel(PanelKind::Help)
+        ]
+    );
 }
 
 #[test]

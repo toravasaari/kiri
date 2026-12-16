@@ -1,15 +1,16 @@
-//! The contents bar's side of the state: what its entries do, the place that
-//! its selection previews and goes back to, and its scrolling and dragging.
+//! The contents bar's side of the state: its keys, what its entries do, the
+//! place that its selection previews and goes back to, and its scrolling and
+//! dragging.
 
 use crate::session::state::{State, Told};
 
 use crate::present::keys::Key;
 use crate::session::areas::{self, Role};
 use crate::session::commands::{self, Action};
-use crate::session::document::{Preview, Reached, Scrolled};
 use crate::session::edition::Held;
 use crate::session::frame::Layout;
-use crate::session::sidebar::{self, Clicked, Grabbed, Visibility};
+use crate::session::panels::scrollbar::{self, Grabbed};
+use crate::session::sidebar::{self, BarKey, Chosen, Clicked, Visibility};
 use crate::session::step::Effect;
 use crate::session::view::View;
 use crate::typeset::contents::Contents;
@@ -47,7 +48,7 @@ impl State {
         self.go_to_target((file, id.as_deref()), from, layout);
         if self.told.is_none() {
             let top = layout.view.top();
-            doc!(self).reached = Some(Reached { entry: at, top });
+            doc!(self).bar.reach(at, top);
         }
     }
 
@@ -65,10 +66,7 @@ impl State {
         };
         let (file, id) = (entry.file, entry.id.clone());
         if self.move_to((file, id.as_deref()), layout).is_ok() {
-            doc!(self).reached = Some(Reached {
-                entry: at,
-                top: layout.view.top(),
-            });
+            doc!(self).bar.reach(at, layout.view.top());
         }
     }
 
@@ -83,12 +81,8 @@ impl State {
             return;
         };
         let place = Held::new(edition, layout.view.anchor(layout.map, false));
-        doc.preview = Some(Preview {
-            place,
-            reached: doc.reached,
-            went: doc.went,
-            link: doc.links.selected.clone(),
-        });
+        let (went, link) = (doc.went, doc.links.selected.clone());
+        doc.bar.save_view(place, went, link);
     }
 
     /// Puts the view back where the focus came to the contents bar, when the
@@ -96,17 +90,15 @@ impl State {
     /// bar without a jump do this; Enter starts from it.
     pub(super) fn restore_place(&mut self, layout: &mut Layout) {
         let doc = doc!(self);
-        let Some(preview) = doc.preview.take() else {
+        let Some(edition) = &doc.edition else {
             return;
         };
-        let Some(anchor) = (doc.edition.as_ref()).and_then(|edition| preview.place.get(edition))
-        else {
+        let Some(restored) = doc.bar.restore_view(edition) else {
             return;
         };
-        layout.view.restore(anchor, layout.map, false);
-        doc.went = preview.went;
-        doc.reached = preview.reached;
-        doc.links.selected = preview.link;
+        layout.view.restore(&restored.anchor, layout.map, false);
+        doc.went = restored.went;
+        doc.links.selected = restored.link;
     }
 
     /// The entry of the contents the reader is in, with `map` and the
@@ -121,7 +113,7 @@ impl State {
         view: &View,
     ) -> Option<usize> {
         let top = view.top();
-        let reached = self.document().reached.filter(|reached| reached.top == top);
+        let reached = self.document().bar.reached_at(top);
         if let Some(reached) = reached.filter(|reached| reached.entry < contents.entries().len()) {
             return Some(reached.entry);
         }
@@ -139,6 +131,44 @@ impl State {
         (self.key_area == Role::Contents)
             .then_some(self.sidebar.selected)
             .flatten()
+    }
+
+    /// Gives `key` to the area that has the focus, which is the contents
+    /// bar, when no card of the deck took it: the effects it asks for, or
+    /// `None` when the key is not one of the area's, or the bar is not
+    /// shown, so that the focus is the document's.
+    pub(super) fn area_key(
+        &mut self,
+        role: Role,
+        key: Key,
+        layout: &mut Layout,
+    ) -> Option<Vec<Effect>> {
+        if role != Role::Contents || layout.status.contents == 0 {
+            // A resize hid the bar under a preview: the place comes back.
+            if role == Role::Contents {
+                self.restore_place(layout);
+            }
+            self.key_area = Role::Document;
+            return None;
+        }
+        let key = BarKey::of(key)?;
+        // The selection comes into view, wherever the wheel took the list.
+        doc!(self).bar.clear_free_scroll();
+        let doc = self.deck.document().unwrap_or(&self.base);
+        let edition = doc.edition.as_ref()?;
+        let selected = self.sidebar.selected.unwrap_or_default();
+        let folds = (&mut self.sidebar.folds, &edition.names[..]);
+        match sidebar::press(key, selected, &edition.contents, folds, layout.view.rows()) {
+            Chosen::Selected(at) => {
+                let moved = self.sidebar.selected != Some(at);
+                self.sidebar.selected = Some(at);
+                if moved && self.sidebar.preview {
+                    self.preview_entry(at, layout);
+                }
+            }
+            Chosen::Jump(at) => self.reach_entry(at, layout),
+        }
+        Some(Vec::new())
     }
 
     /// Answers `T`, `t` and `0`, the keys of the contents bar that the
@@ -184,7 +214,7 @@ impl State {
                 self.keep_place(layout);
             }
             self.key_area = Role::Contents;
-            doc!(self).scrolled = None;
+            doc!(self).bar.clear_free_scroll();
             // The selection starts at the entry the bar marks.
             let current = (self.document().edition.as_ref()).and_then(|edition| {
                 self.current_entry(&edition.contents, layout.map, &*layout.view)
@@ -227,8 +257,8 @@ impl State {
     pub(super) fn bar_top(&self) -> Option<(usize, usize)> {
         let doc = self.document();
         let edition = doc.edition.as_ref()?;
-        let listed = sidebar::listed(&edition.contents, (&self.folds, &edition.names));
-        Some((doc.bar_first, listed.len()))
+        let listed = sidebar::listed(&edition.contents, (&self.sidebar.folds, &edition.names));
+        Some((doc.bar.first, listed.len()))
     }
 
     /// Settles where the contents bar's list starts for the layout `layout`,
@@ -241,19 +271,16 @@ impl State {
             return;
         };
         let top = layout.view.top();
-        let free = doc
-            .scrolled
-            .filter(|scrolled| scrolled.top == top)
-            .map(|scrolled| scrolled.first);
+        let free = doc.bar.scrolled_at(top).map(|scrolled| scrolled.first);
         let current = self.current_entry(&edition.contents, layout.map, &*layout.view);
-        let listed = sidebar::listed(&edition.contents, (&self.folds, &edition.names));
+        let listed = sidebar::listed(&edition.contents, (&self.sidebar.folds, &edition.names));
         let first = sidebar::settle(
             &listed,
             (current, self.selected_entry()),
             layout.view.rows(),
-            (free, doc.bar_first),
+            (free, doc.bar.first),
         );
-        doc!(self).bar_first = first;
+        doc!(self).bar.settle(first);
     }
 
     /// The pointer moved with the button held, or the button let go, for
@@ -278,8 +305,9 @@ impl State {
                     if std::mem::replace(&mut self.sidebar.grip_row, row) == row {
                         return Vec::new();
                     }
-                    let shown = (listed, layout.view.rows());
-                    let first = sidebar::dragged_to(shown, grip, row);
+                    let rows = layout.view.rows();
+                    let sizes = (listed, rows, sidebar::inset(rows));
+                    let first = scrollbar::dragged_top(sizes, (row, 1), grip);
                     self.free_scroll(first, layout);
                 }
             }
@@ -313,7 +341,7 @@ impl State {
         };
         let first = first.min(listed.saturating_sub(layout.view.rows()));
         let top = layout.view.top();
-        doc!(self).scrolled = Some(Scrolled { first, top });
+        doc!(self).bar.scroll_free(first, top);
     }
 
     /// A click on the contents bar at the cell `under` in its own count:
@@ -332,9 +360,12 @@ impl State {
         let columns = usize::from(layout.status.contents);
         // The scroll bar's column is the one before the border's.
         let rows = layout.view.rows();
-        let has_bar = sidebar::thumb(listed, rows, first).is_some();
-        if has_bar && columns > 2 && under.column == columns - 1 {
-            match sidebar::press_thumb((listed, rows, first), under.row) {
+        if let Some(thumb) = sidebar::thumb(listed, rows, first)
+            && columns > 2
+            && under.column == columns - 1
+        {
+            let pressed = scrollbar::press_at(thumb, under.row, (1, rows));
+            match pressed {
                 Some(Grabbed::Page { down }) => {
                     let to = match down {
                         true => first + rows,
@@ -352,12 +383,12 @@ impl State {
         }
         let at = (under.column, under.row);
         let clicked = (self.document().edition.as_ref()).and_then(|edition| {
-            let folds = (&self.folds, &edition.names[..]);
+            let folds = (&self.sidebar.folds, &edition.names[..]);
             sidebar::hit(&edition.contents, folds, first, (columns, at.0, at.1))
         });
         match clicked {
             Some(Clicked::Entry(at)) => {
-                doc!(self).scrolled = None;
+                doc!(self).bar.clear_free_scroll();
                 self.reach_entry(at, layout);
             }
             Some(Clicked::Fold(at)) => {
@@ -370,8 +401,8 @@ impl State {
                     )
                 });
                 if let Some((name, entry)) = entry {
-                    let folded = self.folds.is_folded(&name, &entry);
-                    self.folds.fold(&name, &entry, !folded);
+                    let folded = self.sidebar.folds.is_folded(&name, &entry);
+                    self.sidebar.folds.fold(&name, &entry, !folded);
                 }
             }
             None => {}

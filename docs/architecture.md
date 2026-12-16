@@ -474,17 +474,17 @@ there is written, and a bar on a row no area has is written in every frame
 (and is not erased when it goes). A scene with more than one area, or with
 one that is not the whole window, is not written as a scroll. One area over
 the whole window is written as before. Which areas the window has is told by
-one map in `src/session/areas.rs`, a function of the window's size and the
-bar's width, which the session's state decides, that drawing and the mouse
+one map in `src/session/areas.rs`, a function of the window's size, the
+bar's width and whether the last row is the status line's, which the session's state decides, that drawing and the mouse
 both ask: the document over the whole window, or, when the contents bar
 shows, the bar's columns (30, or a third of a narrower window, or what the
-reader dragged it to) at the left and the document in the rest. The reader
+reader dragged it to) at the left and the document in the rest; the status line's row, when the window has one, is an area of its own across the bar's columns too. The reader
 can drag the bar's width, between 16 columns and half the window, with 40
 columns left for the document. The document is laid out as wide as its area
 (the window less the bar, and no wider than `--width`), so opening or closing
 the bar is a new layout, as a window's resize is, and the place is kept with an
 `Anchor`. A click, the wheel and the sideways wheel go to the area under the
-pointer: over the contents bar the wheel scrolls its list, and anywhere else
+pointer: over the contents bar the wheel scrolls its list, on the status line's row a click is the status line's, and anywhere else
 it is the document's, which gets the column in its own area; the help's frame
 is answered first, by `panel_pointer`.
 
@@ -1334,9 +1334,9 @@ the same holds.
 | warning | a `Diagnostic` in `src/typeset/diagnostic.rs`, with a code of its own: where it came from, its kind and its text; one about an image or diagram is made in `src/typeset/images/warnings.rs` |
 | highlight, or anything else that changes from frame to frame | a `Highlight` (`src/typeset/layers.rs`): a range of the document, what it means and a `z`, which the state engine puts in the list that `stack` makes in `src/session/layers.rs` and the engines paint (`src/typeset/layout/layers.rs`, `src/typeset/reading/layers.rs`); nothing new in `marked` |
 | bringing something into view | `reveal` in `src/session/reveal.rs`, with a `Show` for how it is to be shown |
-| state that each view has of its own, such as its search, selected link or edition | a field of `DocumentState` in `src/session/document.rs`; what the views share stays in `State` |
+| state that each view has of its own, such as its search, selected link, edition or the contents bar's place | a field of `DocumentState` in `src/session/document.rs` (`BarPlace` for the bar's); what the views share stays in `State` |
 | state that has to survive a reload | a place that `Align` (`src/typeset/align.rs`) aligns, kept with its version in a `Held` (`src/session/edition.rs`), and moved in `State::realign` |
-| panel, such as help or a file list | a document in the panel's look in `src/session/panels/`, a `Card` with its `Sheet` in `src/session/deck.rs`, laid out by the loop in `src/pager/layouts.rs` |
+| panel, such as help or a file list | a `PanelKind` variant in `src/session/panels/mod.rs`, with its title, its width and its text in `panels::lines` (the help's is `panels/help.rs`), and its key answer in `src/session/deck.rs`; the loop lays it out through `panels::lines` in `src/pager/layouts.rs` |
 | feature of the pager | a file of its own in `src/session/`, never a new branch in `src/pager/mod.rs` |
 | reading the settings or the theme at run time, or another file of the settings to watch | `src/frontend/resolve.rs`, through `Platform`; what they resolve to is in `src/config/` |
 | way to show the files given, such as a server | a file of its own in `src/frontend/`, as `pager.rs` and `print.rs` are, reaching the files, streams and terminal through `Platform`; never in `frontend/mod.rs` |

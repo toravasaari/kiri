@@ -21,7 +21,7 @@ use crate::session::deck::Sheet;
 use crate::session::eviction::{Copies, Note};
 use crate::session::files::Files;
 use crate::session::follow::Left;
-use crate::session::frame::{Layout, Shown, Status};
+use crate::session::frame::{Chrome, Layout, Shown, Status};
 use crate::session::history::Ahead;
 use crate::session::look::Look;
 use crate::session::settings::{Follow, PagerSettings};
@@ -209,8 +209,8 @@ fn tintable(inputs: &Inputs) -> bool {
 }
 
 /// What a frame of a layout borrows, besides its lines and its view: the
-/// look of a search's marks, the colours a fade mixes, the status line's
-/// names and what the lines show.
+/// look of a search's marks, the colours a fade mixes, the chrome's looks,
+/// the status line's names and what the lines show.
 pub(crate) struct Ready<'a> {
     marks: Marks,
     rgb: Option<Rgb>,
@@ -223,6 +223,8 @@ pub(crate) struct Ready<'a> {
     sources: Vec<&'a Source>,
     /// The names of the views on the deck.
     path: Vec<&'a str>,
+    /// The look of the status line, the contents bar and the panels.
+    chrome: Chrome,
 }
 
 /// The second half of making the layout `laid` of `content`, which the
@@ -275,10 +277,11 @@ impl<'a> Ready<'a> {
             name,
             sources,
             path: layouts::path(session, state),
+            chrome: Chrome::new(inputs),
         }
     }
 
-    /// The status line of `laid` for `inputs`, with `loading` in place of the
+    /// The status line of `laid`, in the reading mode of `inputs`, with `loading` in place of the
     /// name while images load, in a window of `columns` that has a row for it
     /// when `bar`, with a contents bar of `contents` columns.
     pub(crate) fn status<'s>(
@@ -293,7 +296,8 @@ impl<'a> Ready<'a> {
             self.name,
             loading,
             (files, self.path.clone()),
-            inputs,
+            &self.chrome,
+            inputs.reading.is_some(),
             window,
         )
     }
@@ -388,7 +392,7 @@ pub(crate) fn top(state: &State, session: &Session) -> (Sheet, ViewId) {
     match sheet {
         Sheet::View(view) => (sheet, view),
         Sheet::Base => (sheet, session.base().id()),
-        Sheet::Help => unreachable!("the sheet of a document is never the help"),
+        Sheet::Panel(_) => unreachable!("the sheet of a document is never a panel"),
     }
 }
 

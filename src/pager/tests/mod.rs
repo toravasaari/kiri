@@ -16,7 +16,25 @@ use crate::typeset::color::Color;
 use crate::typeset::input::Input;
 use crate::typeset::model::{Document, File};
 
+/// The number of lines of the help.
+fn help_lines() -> usize {
+    crate::session::panels::help::lines(
+        crate::session::panels::help::fit(),
+        &crate::session::panels::help::Look::new(
+            &crate::typeset::theme::Theme::default(),
+            &Capabilities::ansi(80),
+        ),
+    )
+    .len()
+}
+
+/// The source of `count` paragraphs, `Line 1` and on.
+fn numbers_source(count: usize) -> String {
+    (1..=count).map(|n| format!("Line {n}\n\n")).collect()
+}
+
 mod animations;
+mod bar_place;
 mod budget;
 mod commands;
 mod files;
@@ -36,6 +54,7 @@ mod loading;
 mod long_blocks;
 mod measure;
 mod opening;
+mod panel_grip;
 mod placed;
 mod placement;
 mod reading;
@@ -51,6 +70,7 @@ mod sidebar_scroll;
 mod sidebar_scrollbar;
 mod sidebar_view;
 mod simulated;
+mod status_row;
 mod stretches;
 mod view;
 mod views;

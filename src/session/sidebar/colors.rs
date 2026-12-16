@@ -151,8 +151,8 @@ pub(crate) fn derive(theme: &Theme, caps: &Capabilities) -> Option<BarColors> {
         border: theme.rule.map(shown),
         // Moved away from the bar's background as the help moves the page's:
         // towards the text, or the end of the scale the page is not at.
-        track: scroll_bar(ground, text, panels::TRACK),
-        thumb: scroll_bar(ground, text, panels::THUMB),
+        track: scroll_bar(ground, text, panels::scrollbar::TRACK),
+        thumb: scroll_bar(ground, text, panels::scrollbar::THUMB),
     };
     let pick = |given: ContentsColor, derived: Option<Color>| match given {
         ContentsColor::Auto => derived,

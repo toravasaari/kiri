@@ -1,27 +1,73 @@
 //! A panel as a document: its look, its frame and its scroll.
 //!
-//! A panel is text that the loop lays out like any document, at the width
-//! [`width`] gives, and that the state engine draws in a frame over the
-//! middle of the screen, from the line its [`Scroll`] is at. The help is
-//! the one there is.
+//! A panel is text that the loop makes with [`lines`] for its [`PanelKind`],
+//! at the width [`width`] gives, and that the state engine draws in a frame
+//! over the middle of the screen, from the line its [`Scroll`] is at. The
+//! help is the one kind there is.
 //!
-//! `Panel` holds the lines the loop laid out, the width they were laid out in
-//! and where each topic starts. `Help` is the help card's scroll, which opens
-//! at a topic and stops at the ends, and the press, drag and release of the
+//! `Panel` holds the lines `lines` made, the width they were laid out in
+//! and where each topic starts. `PanelScroll` is a panel card's scroll,
+//! which opens at a topic and stops at the ends, and the press, drag and release of the
 //! left button on its bar. `Shape` says where the frame is in the window,
-//! which the drawing and the mouse both ask. `scrollbar` and `bar_cell` give
-//! the bar's colours and its cells in half rows, `width` and `visible_rows`
+//! which the drawing and the mouse both ask. `scrollbar` is the bar's
+//! arithmetic in half rows (the thumb, a press, a drag), its cells and its
+//! colours, which the contents bar shares; `width` and `visible_rows` give
 //! the text's width and the rows inside the frame, and `Placed` is spans
 //! to write at a place in the window.
 
 pub(crate) mod help;
+pub(crate) mod scrollbar;
 
 use crate::session::commands::Topic;
 use crate::session::view::Motion;
 use crate::typeset::caps::Capabilities;
-use crate::typeset::color::{Color, Rgb};
-use crate::typeset::style::{Line, Span, Style};
+use crate::typeset::style::{Line, Span};
 use crate::typeset::theme::Theme;
+use scrollbar::Grabbed;
+
+/// What a panel is. The help is the one there is; a later kind adds a
+/// variant here and its own key answer in `deck.rs`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum PanelKind {
+    /// The help: the commands by topic.
+    Help,
+}
+
+impl PanelKind {
+    /// The title in the top edge of the panel's frame.
+    pub(crate) fn title(self) -> &'static str {
+        match self {
+            PanelKind::Help => help::TITLE,
+        }
+    }
+
+    /// The width the panel's text is fitted to, before the window limits it.
+    pub(crate) fn fit(self) -> usize {
+        match self {
+            PanelKind::Help => help::fit(),
+        }
+    }
+}
+
+/// The text of the panel `kind` for a window of `window` columns, made in the
+/// look the theme and the capabilities give it, with where each topic
+/// starts. The loop lays it out as a panel does, at the width it says.
+pub(crate) fn lines(kind: PanelKind, window: u16, theme: &Theme, caps: &Capabilities) -> Panel {
+    // Fitted to the window: `--width` sets the text column, and a panel is
+    // laid over the window.
+    let width = width(usize::from(window), kind.fit());
+    match kind {
+        PanelKind::Help => {
+            let look = help::Look::new(theme, caps);
+            let (lines, topics) = help::made(width, &look);
+            Panel {
+                topics,
+                width,
+                lines,
+            }
+        }
+    }
+}
 
 /// Spans to write at a place in the window.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -107,68 +153,13 @@ impl Shape {
     /// long it is, in half rows, or none when everything shows.
     pub(crate) fn thumb(&self, at: usize) -> Option<(usize, usize)> {
         self.has_bar()
-            .then(|| half_thumb(self.total, self.shown, at))
+            .then(|| scrollbar::thumb(self.total, self.shown, at, 0))
     }
 
     /// The line at the top when the bar's first half row is at `half`:
     /// the other way round from [`Shape::thumb`], for dragging.
     pub(crate) fn line_at(&self, half: usize) -> usize {
-        top_at(self.total, self.shown, half)
-    }
-}
-
-/// The line at the top of `shown` lines out of `total` when the bar's first
-/// half row is at `half`: the other way round from [`half_thumb`].
-pub(crate) fn top_at(total: usize, shown: usize, half: usize) -> usize {
-    let (_, size) = half_thumb(total, shown, 0);
-    let room = (2 * shown).saturating_sub(size).max(1);
-    let lines = total.saturating_sub(shown);
-    let at = (half.min(room) * lines + room / 2) / room;
-    at.min(lines)
-}
-
-/// The bar of `shown` lines out of `total`, with the top at line `at`, in
-/// half rows: where it starts, and how long it is, at least two halves.
-pub(crate) fn half_thumb(total: usize, shown: usize, at: usize) -> (usize, usize) {
-    let halves = 2 * shown;
-    let lines = total.saturating_sub(shown).max(1);
-    let size = ((halves * shown * 2 + total) / (2 * total.max(1))).clamp(2, halves.max(2));
-    let room = halves.saturating_sub(size);
-    (((room * at.min(lines)) * 2 + lines) / (2 * lines), size)
-}
-
-/// How much of the way from the page's colour to the text's the bar's
-/// track and the bar are.
-pub(crate) const TRACK: f32 = 0.14;
-pub(crate) const THUMB: f32 = 0.45;
-
-/// The style of the bar's cells under `theme`: the track as the
-/// background, a little lighter than the page where the page is dark, and
-/// darker where it is light, and the bar as the foreground, further the
-/// same way. Where neither the theme nor the terminal gave the page's colours,
-/// the palette's greys.
-pub(crate) fn scrollbar(theme: &Theme, caps: &Capabilities) -> Style {
-    let page = Rgb::new(theme, caps).and_then(|rgb| rgb.page());
-    let mixed =
-        page.and_then(|(text, page)| Some((page.mix(text, TRACK)?, page.mix(text, THUMB)?)));
-    let (track, thumb) = mixed.unwrap_or((Color::Palette(237), Color::Palette(250)));
-    Style {
-        fg: Some(thumb),
-        bg: Some(track),
-        ..Style::default()
-    }
-}
-
-/// The cell of the bar in the row `row` of the frame's lines, counted
-/// from 0: a full block, the upper or the lower half of one, or none,
-/// for a bar that is `thumb` half rows.
-pub(crate) fn bar_cell(row: usize, (start, size): (usize, usize)) -> &'static str {
-    let inside = |half: usize| (start..start + size).contains(&half);
-    match (inside(2 * row), inside(2 * row + 1)) {
-        (true, true) => "█",
-        (true, false) => "▀",
-        (false, true) => "▄",
-        (false, false) => " ",
+        scrollbar::top_at(self.total, self.shown, half, 0)
     }
 }
 
@@ -187,14 +178,15 @@ pub(crate) enum Scroll {
     Line(usize),
 }
 
-/// The help panel on the deck: where it is scrolled to, and the bar's
-/// grip while the left button holds it.
+/// A panel on the deck: where it is scrolled to, and the bar's grip while
+/// the left button holds it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct Help {
+pub(crate) struct PanelScroll {
     pub(crate) scroll: Scroll,
     /// The half rows between the bar's start and the place that was
-    /// pressed, while the bar is dragged.
-    grip: Option<usize>,
+    /// pressed, while the bar is dragged: negative where the bar starts in the
+    /// lower half of the pressed cell.
+    grip: Option<isize>,
 }
 
 /// What a press of the left button did to a panel.
@@ -207,8 +199,8 @@ pub(crate) enum Pressed {
     Inside,
 }
 
-impl Help {
-    /// A help that opens at the heading of `topic`.
+impl PanelScroll {
+    /// A panel that opens at the heading of `topic`.
     pub(crate) fn at(topic: Topic) -> Self {
         Self {
             scroll: Scroll::Topic(topic),
@@ -226,20 +218,17 @@ impl Help {
         if !shape.contains(column, row) {
             return Pressed::Outside;
         }
-        let first = shape.first_row();
-        let on_track = column == shape.bar_column() && (first..first + shape.shown).contains(&row);
-        let Some(thumb) = shape.thumb(self.top()).filter(|_| on_track) else {
-            return Pressed::Inside;
-        };
-        let (start, size) = thumb;
-        let (upper, lower) = (2 * (row - first), 2 * (row - first) + 1);
+        let on_bar = column == shape.bar_column();
+        let grabbed = shape
+            .thumb(self.top())
+            .filter(|_| on_bar)
+            .and_then(|thumb| scrollbar::press_at(thumb, row, (shape.first_row(), shape.shown)));
         let rows = shape.window.1;
-        if lower < start {
-            self.scroll(Motion::PageUp, shape.total, rows);
-        } else if upper >= start + size {
-            self.scroll(Motion::PageDown, shape.total, rows);
-        } else {
-            self.grip = Some(upper.saturating_sub(start));
+        match grabbed {
+            Some(Grabbed::Page { down: false }) => self.scroll(Motion::PageUp, shape.total, rows),
+            Some(Grabbed::Page { down: true }) => self.scroll(Motion::PageDown, shape.total, rows),
+            Some(Grabbed::Grip(grip)) => self.grip = Some(grip),
+            None => {}
         }
         Pressed::Inside
     }
@@ -250,8 +239,8 @@ impl Help {
         let Some(grip) = self.grip else {
             return;
         };
-        let half = 2 * row.saturating_sub(shape.first_row());
-        self.scroll = Scroll::Line(shape.line_at(half.saturating_sub(grip)));
+        let start = scrollbar::start_of(row, shape.first_row(), grip);
+        self.scroll = Scroll::Line(shape.line_at(start));
     }
 
     /// The button let go: the bar is let go too.
@@ -303,8 +292,7 @@ fn last_top(lines: usize, rows: usize) -> usize {
 }
 
 /// A panel laid out: its lines, and the line each topic of it starts at.
-/// The loop makes it, since what a laid-out line shows is for the layout
-/// to say.
+/// `lines` makes it.
 #[derive(Debug)]
 pub(crate) struct Panel {
     pub(crate) lines: Vec<Line>,
@@ -330,6 +318,18 @@ impl Panel {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_help_is_made_at_the_width_the_window_allows_with_its_topics() {
+        let caps = Capabilities::kitty(80);
+        let panel = lines(PanelKind::Help, 80, &Theme::default(), &caps);
+        assert_eq!(panel.width, help::fit());
+        assert!(panel.len() > 20);
+        assert_eq!(panel.topics.len(), help::TOPICS.len());
+        assert_eq!(PanelKind::Help.title(), "Help");
+        let narrow = lines(PanelKind::Help, 30, &Theme::default(), &caps);
+        assert_eq!(narrow.width, 25);
+    }
 
     fn panel(lines: usize) -> Panel {
         let topics = vec![(Topic::Searching, 4), (Topic::Help, lines - 2)];
@@ -381,67 +381,14 @@ mod tests {
         assert_eq!(shape.thumb(22), Some((12, 4)));
         // The cells of the first rows at the top, a half row down, and the
         // end.
-        let cells = |thumb| (0..8).map(|row| bar_cell(row, thumb)).collect::<String>();
+        let cells = |thumb| {
+            (0..8)
+                .map(|row| scrollbar::bar_cell(row, thumb))
+                .collect::<String>()
+        };
         assert_eq!(cells((0, 4)), "██      ");
         assert_eq!(cells((1, 4)), "▄█▀     ");
         assert_eq!(cells((12, 4)), "      ██");
-    }
-
-    #[test]
-    fn the_bar_is_lighter_than_the_track_which_is_a_little_off_the_page() {
-        let theme = Theme {
-            foreground: Some(Color::Rgb(200, 200, 200)),
-            background: Some(Color::Rgb(0, 0, 0)),
-            ..Theme::default()
-        };
-        let bar = scrollbar(&theme, &Capabilities::ansi(80));
-        assert_eq!(bar.bg, Some(Color::Rgb(28, 28, 28)));
-        assert_eq!(bar.fg, Some(Color::Rgb(90, 90, 90)));
-        // On a light page the same moves the other way.
-        let light = Theme {
-            foreground: Some(Color::Rgb(0, 0, 0)),
-            background: Some(Color::Rgb(255, 255, 255)),
-            ..Theme::default()
-        };
-        let bar = scrollbar(&light, &Capabilities::ansi(80));
-        assert_eq!(bar.bg, Some(Color::Rgb(219, 219, 219)));
-        assert_eq!(bar.fg, Some(Color::Rgb(140, 140, 140)));
-        // With no colours of its own, a theme has the palette's.
-        let none = Theme {
-            foreground: None,
-            background: None,
-            ..Theme::default()
-        };
-        assert_eq!(
-            scrollbar(&none, &Capabilities::ansi(80)).bg,
-            Some(Color::Palette(237))
-        );
-    }
-
-    fn probed(fg: u8, bg: u8) -> Capabilities {
-        Capabilities {
-            foreground: Some(Color::Rgb(fg, fg, fg)),
-            background: Some(Color::Rgb(bg, bg, bg)),
-            ..Capabilities::ansi(80)
-        }
-    }
-
-    #[test]
-    fn the_built_in_theme_gets_a_bar_for_the_page_the_terminal_told() {
-        let theme = Theme::default();
-        let dark = scrollbar(&theme, &probed(200, 0));
-        assert_eq!(dark.bg, Some(Color::Rgb(28, 28, 28)));
-        assert_eq!(dark.fg, Some(Color::Rgb(90, 90, 90)));
-        let light = scrollbar(&theme, &probed(0, 255));
-        assert_eq!(light.bg, Some(Color::Rgb(219, 219, 219)));
-        assert_eq!(light.fg, Some(Color::Rgb(140, 140, 140)));
-        // The theme's own colours come before the terminal's.
-        let own = Theme {
-            foreground: Some(Color::Rgb(0, 0, 0)),
-            background: Some(Color::Rgb(255, 255, 255)),
-            ..Theme::default()
-        };
-        assert_eq!(scrollbar(&own, &probed(200, 0)).bg, light.bg);
     }
 
     #[test]
@@ -467,7 +414,7 @@ mod tests {
 
     #[test]
     fn scrolling_stops_at_both_ends() {
-        let mut help = Help::at(Topic::Moving);
+        let mut help = PanelScroll::at(Topic::Moving);
         help.scroll(Motion::Up(5), 20, 10);
         assert_eq!(help.top(), 0);
         help.scroll(Motion::Down(5), 20, 10);
@@ -491,16 +438,16 @@ mod tests {
     #[test]
     fn a_topic_resolves_to_its_heading_line() {
         let panel = panel(40);
-        let mut help = Help::at(Topic::Searching);
+        let mut help = PanelScroll::at(Topic::Searching);
         assert_eq!(help.top(), 0);
         help.resolve(&panel, 16);
         assert_eq!(help.scroll, Scroll::Line(4));
         // A topic the panel does not have is its top.
-        let mut help = Help::at(Topic::Links);
+        let mut help = PanelScroll::at(Topic::Links);
         help.resolve(&panel, 16);
         assert_eq!(help.scroll, Scroll::Line(0));
         // The last page lets no further: the heading is not on top.
-        let mut help = Help::at(Topic::Help);
+        let mut help = PanelScroll::at(Topic::Help);
         help.resolve(&panel, 12);
         assert_eq!(help.top(), 30);
         // A larger window has a smaller last top, which pulls the line back.

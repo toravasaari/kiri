@@ -28,6 +28,8 @@ kiri stays at 0.x until its command line settles.
 
 - A message about a changed configuration file no longer goes away when a
   followed file is reloaded.
+- Dragging the help's scroll bar no longer shifts the help by a line when the
+  bar's top is halfway down the row you grab.
 
 ## [0.4.0] - 2026-12-08
 

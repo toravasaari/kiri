@@ -505,15 +505,15 @@ fn a_fold_made_in_the_base_is_there_after_a_visit_to_a_linked_file() {
     let mut session = crate::session::sources::Session::new(["a.md"]);
     let (base, other) = (parse("# One\n\n## Two\n"), parse("# One\n\n## Else\n"));
     let mut state = showing(&session, &base);
-    state.folds.fold("a.md", &first_entry(&base), true);
+    state.sidebar.folds.fold("a.md", &first_entry(&base), true);
     followed(&mut state, &mut session, "b.md", &other);
     // The heading with the same id, in another file, is not folded.
-    assert!(!state.folds.is_folded("b.md", &first_entry(&other)));
-    state.folds.fold("b.md", &first_entry(&other), true);
+    assert!(!state.sidebar.folds.is_folded("b.md", &first_entry(&other)));
+    state.sidebar.folds.fold("b.md", &first_entry(&other), true);
     state.back_to(crate::session::sources::ViewId::BASE);
     state.show(crate::typeset::driver::Content::Document(&base), &session);
-    assert!(state.folds.is_folded("a.md", &first_entry(&base)));
-    assert!(state.folds.is_folded("b.md", &first_entry(&other)));
+    assert!(state.sidebar.folds.is_folded("a.md", &first_entry(&base)));
+    assert!(state.sidebar.folds.is_folded("b.md", &first_entry(&other)));
 }
 
 #[test]
@@ -522,10 +522,10 @@ fn a_fold_is_there_when_a_link_opens_the_same_file_again() {
     let (base, other) = (parse("# One\n"), parse("# Elsewhere\n\n## Else\n"));
     let mut state = showing(&session, &base);
     followed(&mut state, &mut session, "b.md", &other);
-    state.folds.fold("b.md", &first_entry(&other), true);
+    state.sidebar.folds.fold("b.md", &first_entry(&other), true);
     state.back_to(crate::session::sources::ViewId::BASE);
     followed(&mut state, &mut session, "b.md", &other);
-    assert!(state.folds.is_folded("b.md", &first_entry(&other)));
+    assert!(state.sidebar.folds.is_folded("b.md", &first_entry(&other)));
     // The folds the view showed are still the ones the bar draws: the
     // edition's names say which file's they are.
     let names = &state.document().edition.as_ref().unwrap().names;
@@ -561,7 +561,7 @@ fn a_reload_of_one_file_drops_only_the_lost_ids_of_that_file() {
     };
     for (name, file) in [("a.md", 0), ("b.md", 1)] {
         for id in ["one", "two"] {
-            state.folds.fold(name, &of(file, id), true);
+            state.sidebar.folds.fold(name, &of(file, id), true);
         }
     }
     // `a.md` is read again without `Two`; `b.md` is as it was.
@@ -569,7 +569,8 @@ fn a_reload_of_one_file_drops_only_the_lost_ids_of_that_file() {
     session.reload(id, None);
     let after = [file("a.md", "# One\n"), file("b.md", "# One\n\n## Two\n")];
     state.show(Content::Files(&after), &session);
-    let folded = |name: &str, file: usize, id: &str| state.folds.is_folded(name, &of(file, id));
+    let folded =
+        |name: &str, file: usize, id: &str| state.sidebar.folds.is_folded(name, &of(file, id));
     assert!(folded("a.md", 0, "one"));
     assert!(!folded("a.md", 0, "two"), "a.md lost Two");
     assert!(folded("b.md", 1, "one"));
@@ -600,9 +601,9 @@ fn two_files_with_the_same_heading_id_fold_independently() {
     };
     let (a, b) = (intro(0), intro(1));
     assert_eq!(a.id, b.id);
-    state.folds.fold("a.md", &a, true);
-    assert!(state.folds.is_folded("a.md", &a));
-    assert!(!state.folds.is_folded("b.md", &b));
+    state.sidebar.folds.fold("a.md", &a, true);
+    assert!(state.sidebar.folds.is_folded("a.md", &a));
+    assert!(!state.sidebar.folds.is_folded("b.md", &b));
 }
 
 #[test]
@@ -942,20 +943,19 @@ fn the_help_lists_the_keys_of_the_bar_and_each_is_a_key_of_it() {
 
 #[test]
 fn a_reload_that_adds_a_heading_above_the_jump_target_forgets_the_target() {
-    use crate::session::document::Reached;
     use crate::typeset::driver::Content;
     let mut session = crate::session::sources::Session::new(["a.md"]);
     let before = parse("# One\n\n## Two\n\n## Three\n");
     let mut state = showing(&session, &before);
     // A jump to `Two` (entry 1) left the view at line 7.
-    state.document_mut().reached = Some(Reached { entry: 1, top: 7 });
+    state.document_mut().bar.reach(1, 7);
     let id = session.sources()[0].id();
     session.reload(id, None);
     // A heading came in above `Two`: entry 1 is a different heading now.
     let after = parse("# One\n\n## New\n\n## Two\n\n## Three\n");
     state.show(Content::Document(&after), &session);
     assert!(
-        state.document().reached.is_none(),
+        state.document().bar.reached.is_none(),
         "the entry names another"
     );
 }

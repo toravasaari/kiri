@@ -193,7 +193,8 @@ fn a_scroll_bar_scroll_is_as_free_as_the_wheel() {
 
 #[test]
 fn a_sideways_motion_of_the_held_thumb_does_not_move_the_list() {
-    use crate::session::sidebar::{Grabbed, press_thumb};
+    use crate::session::panels::scrollbar::{Grabbed, press as pressed};
+    use crate::session::sidebar::thumb;
     on_both(|| {
         // 320 headings in 11 rows: many first rows share a thumb place, so
         // a motion that mapped the place back to a row would snap the list.
@@ -203,7 +204,10 @@ fn a_sideways_motion_of_the_held_thumb_does_not_move_the_list() {
         for pages in [0usize, 1, 3, 5, 8] {
             let first = 11 * pages;
             for row in 1..=11 {
-                if !matches!(press_thumb((320, 11, first), row), Some(Grabbed::Grip(_))) {
+                if !matches!(
+                    thumb(320, 11, first).map(|t| pressed(t, row - 1)),
+                    Some(Grabbed::Grip(_))
+                ) {
                     continue;
                 }
                 let (hold, sideways, up) = (press(29, row), drag(25, row), release(25, row));

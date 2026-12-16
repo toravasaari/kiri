@@ -16,8 +16,8 @@ use crate::session::animation::{self, Animator, Pacing, Pause};
 use crate::session::areas::{self, Areas, Role, Route};
 use crate::session::commands::Topic;
 use crate::session::commands::{self, Action};
-use crate::session::deck::{Card, Deck, Routed, Sheet};
-use crate::session::document::{Changed, DocumentState, Jump, Next, Preview, Went};
+use crate::session::deck::{Card, Deck, Routed};
+use crate::session::document::{Changed, DocumentState, Jump, Next, Went};
 use crate::session::edition::{self, Edition, Held, Moves};
 use crate::session::fade::{
     FADE, FADE_OUT, Fade, HIGHLIGHT_FADE, HIGHLIGHT_STAY, STAY, WARNING_STAY,
@@ -26,14 +26,14 @@ use crate::session::follow::{self, Left, Opening, Return, Turn};
 use crate::session::frame::Layout;
 use crate::session::history::{Ahead, Back, History};
 use crate::session::links::{Kind, Links};
-use crate::session::panels::{Help, Pressed};
+use crate::session::panels::Pressed;
 use crate::session::polls::Polls;
 use crate::session::prompt::Prompt;
 use crate::session::reveal::{Seen, Show, reveal};
 use crate::session::search::Search;
 use crate::session::settings;
 use crate::session::settings::{FollowJump, PagerSettings, SearchCase};
-use crate::session::sidebar::{self, BarKey, Chosen, Folds, Sidebar};
+use crate::session::sidebar::Sidebar;
 use crate::session::sources::{Session, ViewId};
 use crate::session::step::{Effect, Run};
 use crate::session::view::{Anchor, Motion, View};
@@ -113,7 +113,6 @@ pub(crate) struct State {
     /// Whether the contents bar shows, and which of its entries are folded:
     /// kept for the session, by the file's name and the heading's id.
     pub(crate) sidebar: Sidebar,
-    pub(crate) folds: Folds,
     /// The keys read, with what a read cut off waiting for the rest,
     /// also when a layout ends between the two reads.
     pub(crate) decoder: Decoder,
@@ -308,7 +307,6 @@ impl State {
             focus: Focus::Unknown,
             key_area: Role::Document,
             sidebar: Sidebar::default(),
-            folds: Folds::default(),
             decoder: Decoder::default(),
             cell: None,
             place: false,
@@ -621,8 +619,7 @@ impl State {
             Some(Action::Help | Action::Search) if !layout.status.bar => {}
             // The document stays where it is while the help is laid out.
             Some(Action::Help) => {
-                self.deck
-                    .open(Card::Help(Help::at(self.help_topic(layout))));
+                self.deck.open(Card::help(self.help_topic(layout)));
                 doc!(self).next.keep_top = true;
                 return vec![Effect::Relayout { reuse: true }];
             }
@@ -740,7 +737,7 @@ impl State {
         match self.move_to((file, id), layout) {
             // A jump ends the reader's own scroll of the bar, also when the
             // view stays on the same line.
-            Ok(()) => doc!(self).scrolled = None,
+            Ok(()) => doc!(self).bar.clear_free_scroll(),
             Err(Missing::Named) => {
                 let several = layout.status.files.several();
                 let id = id.unwrap_or_default();
@@ -985,13 +982,7 @@ impl State {
     /// is of it.
     fn leaving(&self, target: ViewId, passed: &[Back], layout: &Layout) -> Vec<Left> {
         let base = self.base.view;
-        let views: Vec<ViewId> = (self.deck.sheets())
-            .filter_map(|sheet| match sheet {
-                Sheet::Base => Some(base),
-                Sheet::View(view) => Some(view),
-                Sheet::Help => None,
-            })
-            .collect();
+        let views: Vec<ViewId> = self.deck.views(base).collect();
         let Some(at) = views.iter().position(|&view| view == target) else {
             return Vec::new();
         };
@@ -1026,7 +1017,7 @@ impl State {
             Some(anchor) => {
                 layout.view.restore(anchor, layout.map, false);
                 doc.went = None;
-                doc.scrolled = None;
+                doc.bar.clear_free_scroll();
             }
             None => self.told = Some(Told::new("nothing to go back to")),
         }
@@ -1144,13 +1135,7 @@ impl State {
         now: Instant,
     ) -> Option<Vec<Effect>> {
         let base = self.base.view;
-        let views: Vec<ViewId> = (self.deck.sheets())
-            .filter_map(|sheet| match sheet {
-                Sheet::Base => Some(base),
-                Sheet::View(view) => Some(view),
-                Sheet::Help => None,
-            })
-            .collect();
+        let views: Vec<ViewId> = self.deck.views(base).collect();
         // What is drawn tells the names, whatever it left out for room.
         let names = layout.frame(self, now).path;
         let column = usize::from(column);
@@ -1315,39 +1300,6 @@ impl State {
         }
     }
 
-    /// Gives `key` to the area that has the focus, which is the contents
-    /// bar, when no card of the deck took it: the effects it asks for, or
-    /// `None` when the key is not one of the area's, or the bar is not
-    /// shown, so that the focus is the document's.
-    fn area_key(&mut self, role: Role, key: Key, layout: &mut Layout) -> Option<Vec<Effect>> {
-        if role != Role::Contents || layout.status.contents == 0 {
-            // A resize hid the bar under a preview: the place comes back.
-            if role == Role::Contents {
-                self.restore_place(layout);
-            }
-            self.key_area = Role::Document;
-            return None;
-        }
-        let key = BarKey::of(key)?;
-        // The selection comes into view, wherever the wheel took the list.
-        doc!(self).scrolled = None;
-        let doc = self.deck.document().unwrap_or(&self.base);
-        let edition = doc.edition.as_ref()?;
-        let selected = self.sidebar.selected.unwrap_or_default();
-        let folds = (&mut self.folds, &edition.names[..]);
-        match sidebar::press(key, selected, &edition.contents, folds, layout.view.rows()) {
-            Chosen::Selected(at) => {
-                let moved = self.sidebar.selected != Some(at);
-                self.sidebar.selected = Some(at);
-                if moved && self.sidebar.preview {
-                    self.preview_entry(at, layout);
-                }
-            }
-            Chosen::Jump(at) => self.reach_entry(at, layout),
-        }
-        Some(Vec::new())
-    }
-
     /// Answers `B`: the page's background colour on or off, when the
     /// terminal has told it.
     fn flip_background(&mut self) -> Vec<Effect> {
@@ -1448,7 +1400,7 @@ impl State {
         now: Instant,
         layout: &mut Layout,
     ) -> Result<Vec<Effect>, Action> {
-        let areas = Areas::of(layout.window(), layout.status.contents);
+        let areas = Areas::of(layout.window(), layout.status.docks());
         self.pointed_in(&areas, action, now, layout)
     }
 
@@ -1461,12 +1413,21 @@ impl State {
         layout: &mut Layout,
     ) -> Result<Vec<Effect>, Action> {
         let through = self.deck.lets_pointer_through();
+        // The area under the pointer answers; the document gets the
+        // column and the row in its own area.
+        let mut under = match action {
+            Action::Click { column, row }
+            | Action::Scroll { column, row, .. }
+            | Action::Wheel { column, row, .. } => {
+                areas.under(usize::from(column), usize::from(row))
+            }
+            _ => None,
+        };
+        let on_status = under.is_some_and(|under| under.role == Role::Status);
         // A click on a name of the path of views goes back to that view;
         // any other click on the status line, where the pill is, goes to
         // its picture.
-        let on_status = layout.status.bar
-            && matches!(action, Action::Click { row, .. } if usize::from(row) == layout.view.rows() + 1);
-        if on_status && through {
+        if on_status && through && matches!(action, Action::Click { .. }) {
             if let Action::Click { column, .. } = action
                 && let Some(effects) = self.click_path(column, layout, now)
             {
@@ -1475,21 +1436,18 @@ impl State {
             self.go_to_pill(layout);
             return Ok(Vec::new());
         }
-        // The area under the pointer answers; the document gets the
-        // column and the row in its own area.
-        let under = match action {
-            Action::Click { column, row }
-            | Action::Scroll { column, row, .. }
-            | Action::Wheel { column, row, .. } => {
-                areas.under(usize::from(column), usize::from(row))
-            }
-            _ => None,
-        };
-        if let Action::Scroll {
-            down, ctrl, row, ..
-        } = action
+        // The sideways wheel on the status row beside the bar is the
+        // document's, as it is on any row of it; over the bar's columns it
+        // does nothing.
+        let bar = areas.area(Role::Contents).map_or(0, |area| area.columns);
+        if let Action::Wheel { column, .. } = action
+            && on_status
+            && usize::from(column) > bar
         {
-            return self.wheeled((down, ctrl), row, (under, through), layout);
+            under = None;
+        }
+        if let Action::Scroll { down, ctrl, .. } = action {
+            return self.wheeled((down, ctrl), (under, through), layout);
         }
         let moved = match action {
             _ if !through => false,
@@ -1505,7 +1463,11 @@ impl State {
                 return Ok(Vec::new());
             }
             Action::Click { column, row } => {
-                // A click in the document chooses it.
+                // A click in the document chooses it; a view kept for Escape
+                // goes, as the previewed place is the one the reader keeps.
+                if self.key_area == Role::Contents {
+                    doc!(self).bar.before = None;
+                }
                 self.key_area = Role::Document;
                 let (column, row) = Self::in_area(under, column, row);
                 let raw = Self::row_line(row, layout);
@@ -1601,7 +1563,7 @@ impl State {
         layout.view.line_at(usize::from(row).checked_sub(1)?)
     }
 
-    /// A notch of the wheel, down or up, with Ctrl held or not, at `row`,
+    /// A notch of the wheel, down or up, with Ctrl held or not,
     /// with `under` the area under the pointer and `through` whether no
     /// card holds it: over the contents bar it scrolls the bar's list,
     /// with Ctrl or without; anywhere else it is the document's move, as
@@ -1610,13 +1572,10 @@ impl State {
     fn wheeled(
         &mut self,
         (down, ctrl): (bool, bool),
-        row: u16,
         (under, through): (Option<areas::Under>, bool),
         layout: &Layout,
     ) -> Result<Vec<Effect>, Action> {
-        let in_bar = through
-            && usize::from(row) <= layout.view.rows()
-            && under.is_some_and(|under| under.role == Role::Contents);
+        let in_bar = through && under.is_some_and(|under| under.role == Role::Contents);
         if !in_bar {
             if ctrl && layout.status.reading {
                 return Err(Action::Zoom { larger: !down });
@@ -1703,9 +1662,7 @@ impl State {
         }
         // A new layout is not a scroll of the document: the reader's own
         // scroll of the bar goes on.
-        if let Some(scrolled) = &mut doc.scrolled {
-            scrolled.top = top;
-        }
+        doc.bar.note_view_top(top);
         // The change is a range of the document: its lines are those this
         // layout shows it on, if it shows it at all.
         doc.keep_change(layout.seen());
@@ -1762,7 +1719,7 @@ impl State {
         if let Some(moves) = moves {
             self.realign(&moves, &new);
         }
-        self.folds.keep(&new.names, &new.contents);
+        self.sidebar.folds.keep(&new.names, &new.contents);
         doc!(self).edition = Some(new);
     }
 
@@ -1794,17 +1751,7 @@ impl State {
         self.history.align(edition.view(), moves, edition);
         *current = current.take().and_then(|held| held.align(moves, edition));
         doc.bands.align(moves, edition);
-        // An index of the old contents names another entry in the new.
-        doc.reached = None;
-        doc.preview = doc.preview.take().and_then(|preview| {
-            let place = preview.place.align(moves, edition)?;
-            Some(Preview {
-                place,
-                reached: None,
-                went: None,
-                link: preview.link.and_then(|link| link.align(moves, edition)),
-            })
-        });
+        doc.bar.realigned(moves, edition);
     }
 
     /// Moves the last search to another match by `step` at `now`, and
