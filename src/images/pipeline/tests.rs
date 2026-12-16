@@ -1254,6 +1254,47 @@ fn a_reload_keeps_the_notes_of_unchanged_files_and_measures_only_the_changed_one
 }
 
 #[test]
+fn a_reload_keeps_the_print_of_a_picture_let_go_of_only_while_its_file_is_unchanged() {
+    let scratch = Scratch::new("pipeline-prints");
+    write_png(&scratch.join("a.png"), 10, 10, 1000);
+    write_png(&scratch.join("b.png"), 10, 10, 1000);
+    let settings = settings(&["/bin/false"]);
+    let env = Environment::default();
+    let loading = bare_loading(&env, &settings);
+    let document = crate::typeset::parse::parse("![x](a.png)\n\n![y](b.png)\n");
+    let parts = alone(&document, &scratch);
+    let mut stamps = Stamps::of(&parts, &disk);
+    let mut images = loaded(&parts, &loading);
+    let (a, b) = (ImageKey::from("a.png"), ImageKey::from("b.png"));
+    let prints = [&a, &b].map(|key| images.print(key).expect("a print"));
+    assert!(images.evict(&a).is_some() && images.evict(&b).is_some());
+    // `a.png` changes to other pixels of the same size; `b.png` does not.
+    let mut png = std::io::Cursor::new(Vec::new());
+    let blue = image::RgbaImage::from_pixel(10, 10, image::Rgba([0, 0, 255, 255]));
+    blue.write_to(&mut png, image::ImageFormat::Png).unwrap();
+    std::fs::write(scratch.join("a.png"), png.into_inner()).unwrap();
+    let file = std::fs::File::options()
+        .write(true)
+        .open(scratch.join("a.png"))
+        .unwrap();
+    file.set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(2000))
+        .unwrap();
+    let mut loads = Loads::new();
+    reconciled(&parts, &loading, &mut images, &mut stamps, &mut loads);
+    // The unchanged file keeps its print with its note: its copies serve.
+    assert!(images.is_evicted(&b));
+    assert_eq!(images.print(&b), Some(prints[1]));
+    // The changed one has none, so no copy of the old pixels is found, and
+    // its new pixels have another.
+    assert_eq!(images.print(&a), None);
+    let Some(Arrived { image, .. }) = until(&mut loads, &a).into_iter().next() else {
+        panic!("the changed file was to be read");
+    };
+    images.came(a.clone(), Loaded::into_pixels(image));
+    assert!(images.print(&a).is_some_and(|print| print != prints[0]));
+}
+
+#[test]
 fn a_reload_of_the_top_document_keeps_the_prints_of_the_covered_ones() {
     let scratch = Scratch::new("pipeline-covered-prints");
     write_png(&scratch.join("a.png"), 4, 2, 1000);

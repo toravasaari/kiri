@@ -1868,6 +1868,7 @@ fn a_page_whose_picture_is_measured_is_another_page_than_one_without_it() {
         size: (400, 300),
         unit: crate::typeset::images::size::Unit::Pixel,
         bytes: 400 * 300 * 4,
+        print: None,
     };
     inputs.images.sized(key, measured);
     let sized = driver::layout(&document, &inputs);

@@ -922,6 +922,7 @@ fn what_came_as_a_size_goes_into_the_store_as_a_note_and_not_as_a_late_outcome()
         size: (8, 6),
         unit: crate::typeset::images::size::Unit::Pixel,
         bytes: 192,
+        print: None,
     };
     Loaded::record(&mut images, size.clone(), Ok(Loaded::Size(measured)), true);
     Loaded::record(

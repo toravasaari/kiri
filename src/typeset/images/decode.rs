@@ -252,6 +252,11 @@ pub struct Measured {
     pub size: (u32, u32),
     pub unit: Unit,
     pub bytes: u64,
+    /// The print the pixels had ([`Images::print`](super::Images::print))
+    /// when they were let go of, which a reload carries for a file that did
+    /// not change; `None` for an image that was never read, or whose print
+    /// was never made.
+    pub print: Option<u64>,
 }
 
 /// What [`read_image_as`] reads from the file, with no pixel decoded: the
@@ -310,6 +315,7 @@ pub(crate) fn measure_named(
         size,
         unit: Unit::Pixel,
         bytes: pixel_bytes(size),
+        print: None,
     })
 }
 
@@ -320,6 +326,7 @@ fn measured_svg(bytes: &[u8], max_size: u64, fonts: &Fonts) -> Result<Measured, 
         size: svg.size,
         unit: Unit::Css,
         bytes: svg.file_bytes(),
+        print: None,
     })
 }
 

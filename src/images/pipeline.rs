@@ -93,7 +93,9 @@ impl Loading<'_> {
 /// in it for [`Images::take_replaced`]. The pictures of `parts` that hold
 /// no pixels, let go of or only measured, keep their notes of size and bytes
 /// when their files did not change, so that a reload lays them out as it
-/// did and measures only the changed ones. Of the documents with numbers
+/// did and measures only the changed ones, and the print of the pixels let
+/// go of, which names the copies reading mode scaled of them; a changed
+/// file keeps neither. Of the documents with numbers
 /// other than those of `parts`, the outcomes and
 /// their order, the late marks, the extents, the alt texts and the shown
 /// keys are kept, as [`Images::take_besides`] has it; what stands in for
@@ -122,8 +124,8 @@ pub fn reload_in_background(
     let looks = loading.looks();
     // The notes of the pictures with no pixels, taken before `needs` clears
     // them: `refresh` has taken those of the files that changed, so what is
-    // left is of unchanged files, which keep their rows and are not
-    // measured again.
+    // left is of unchanged files, which keep their rows and their prints and
+    // are not measured again.
     let mut notes = images.size_notes(&numbers);
     let (wanted, have) = Laid::needs(parts, renderer, &looks, Some(images));
     let mut kept = Images::new();

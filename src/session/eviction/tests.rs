@@ -348,6 +348,7 @@ fn holding_and_sized(held: &[(&str, u32)], sized: &[(&str, u32)]) -> Images {
             size: (pixels, 1),
             unit: crate::typeset::images::size::Unit::Pixel,
             bytes: u64::from(pixels) * 4,
+            print: None,
         };
         images.sized(key(name), measured);
     }

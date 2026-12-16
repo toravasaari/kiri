@@ -532,6 +532,7 @@ fn measured(size: (u32, u32), bytes: u64) -> Measured {
         size,
         unit: Unit::Pixel,
         bytes,
+        print: None,
     }
 }
 
@@ -555,6 +556,29 @@ fn a_sized_key_is_as_one_whose_pixels_were_let_go_of() {
     assert!(images.late.is_empty());
     assert!(images.placeholder(&a).is_none());
     assert!(images.late_warnings(true).is_empty());
+}
+
+#[test]
+fn a_size_note_carries_the_print_of_the_pixels_let_go_of_and_a_new_measure_has_none() {
+    let mut images = Images::new();
+    let (a, b) = (ImageKey::from("a.png"), ImageKey::from("b.png"));
+    images.insert(a.clone(), raster(10, 10));
+    images.insert(b.clone(), raster(9, 9));
+    let print = images.print(&a).expect("a print");
+    images.evict(&a);
+    // The notes of the keys without pixels carry the print, and a store
+    // that takes them has it, as a reload's does.
+    let notes = images.size_notes(&[0]);
+    assert_eq!(notes[&a].print, Some(print));
+    let mut kept = Images::new();
+    kept.sized(a.clone(), notes[&a]);
+    assert_eq!(kept.print(&a), Some(print));
+    // A measure of the file knows nothing of the pixels: no print stays.
+    kept.sized(a.clone(), measured((10, 10), 400));
+    assert_eq!(kept.print(&a), None);
+    // A key whose print was never made has none in its note.
+    images.evict(&b);
+    assert_eq!(images.size_notes(&[0])[&b].print, None);
 }
 
 #[test]

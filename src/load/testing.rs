@@ -245,6 +245,7 @@ pub(crate) fn measured(source: &Source) -> Measured {
         size: source.size(),
         unit: source.unit(),
         bytes,
+        print: None,
     }
 }
 

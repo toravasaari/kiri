@@ -288,13 +288,21 @@ impl Images {
             self.order.push(key.clone());
         }
         self.loading.remove(&key);
+        // The print of the pixels let go of comes only with their note, as a
+        // reload carries it for a file that did not change; a measure of the
+        // file has none, and a print kept from before may be of other pixels.
+        match measured.print {
+            Some(print) => self.prints.get_mut().insert(key.clone(), print),
+            None => self.prints.get_mut().remove(&key),
+        };
         let extent = (measured.size, measured.unit);
         self.note_without_pixels(&key, extent, measured.bytes);
     }
 
     /// The notes of the keys of the documents `numbers` that hold no pixels
-    /// ([`Images::is_evicted`]): what [`Images::sized`] takes to note them
-    /// again, as a reload that carries them over does.
+    /// ([`Images::is_evicted`]), each with the print of the pixels let go
+    /// of, if it was made: what [`Images::sized`] takes to note them again,
+    /// as a reload that carries them over does.
     pub fn size_notes(&self, numbers: &[usize]) -> HashMap<ImageKey, Measured> {
         (self.evicted.iter())
             .filter(|(key, _)| numbers.contains(&key.document()))
@@ -306,6 +314,7 @@ impl Images {
                         size,
                         unit,
                         bytes: *bytes,
+                        print: self.prints.borrow().get(key).copied(),
                     },
                 ))
             })
