@@ -403,7 +403,7 @@ pub struct LinkPlace {
 
 /// The colours of a search's marks: foreground and background of a match,
 /// and of the current one.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct MarkColors {
     pub found: (Option<Brush>, Option<Brush>),
     pub current: (Option<Brush>, Option<Brush>),

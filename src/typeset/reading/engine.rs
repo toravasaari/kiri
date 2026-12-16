@@ -211,7 +211,7 @@ pub struct Parts {
     /// The blocks of the page in the layout's table.
     pub(super) ids: Vec<Ids>,
     /// The colours of a search's marks on it.
-    marks: MarkColors,
+    pub(super) marks: MarkColors,
     /// The pieces of the page's links by row.
     pub(super) link_rows: places::LinkRows,
     /// The glyphs of every page drawn, which the parts draw through.
@@ -401,37 +401,20 @@ pub fn set_overlay(lines: &mut [Line], overlay: Option<&Rc<Overlay>>) {
                 (Some(overlay), Some(parts)) => overlay.hash_over(covered(parts, band, slice)),
                 _ => 0,
             };
-        let key = match image.placement.key.reading() {
-            Some(&ReadingKey::Page {
-                document,
-                page,
-                slice,
-                ..
-            }) => ReadingKey::Page {
-                document,
-                page,
-                slice,
-                overlay: hash_of(image.page.as_ref(), None, slice),
-            },
-            Some(&ReadingKey::Band {
-                document,
-                page,
-                band,
-                slice,
-                offset,
-                selected,
-                ..
-            }) => ReadingKey::Band {
-                document,
-                page,
-                band,
-                slice,
-                offset,
-                selected,
-                overlay: hash_of(image.page.as_ref(), Some(band), slice),
-            },
-            None => continue,
+        let Some(mut key) = image.placement.key.reading().cloned() else {
+            continue;
         };
+        match &mut key {
+            ReadingKey::Page { slice, overlay, .. } => {
+                *overlay = hash_of(image.page.as_ref(), None, *slice);
+            }
+            ReadingKey::Band {
+                band,
+                slice,
+                overlay,
+                ..
+            } => *overlay = hash_of(image.page.as_ref(), Some(*band), *slice),
+        }
         let drawn = matches!(
             key,
             ReadingKey::Page { overlay: hash, .. } | ReadingKey::Band { overlay: hash, .. }
@@ -510,7 +493,7 @@ pub fn lines(blocks: &[impl Laid], ids: &[Ids], reading: &Reading, setting: &Set
     } = setting;
     let (one, code, images, caps) = (inputs.look, &inputs.code, inputs.images, inputs.caps);
     let (inline_errors, (document, diagrams)) = (inputs.inline_errors, inputs.shown);
-    let (cell, columns, text, left) = (*cell, *columns, area.text, area.left);
+    let (cell, columns, left) = (*cell, *columns, area.left);
     let (cell_width, cell_height) = (f32::from(cell.0), f32::from(cell.1));
     let highlight = Syntect {
         theme: code.theme.as_deref(),
@@ -538,16 +521,7 @@ pub fn lines(blocks: &[impl Laid], ids: &[Ids], reading: &Reading, setting: &Set
     let (blocks, ids) = (&blocks[..taken], &ids[..taken.min(ids.len())]);
     super::animated::show_first_frames(&mut page, images);
     let rows = ((page.height / cell_height).ceil() as u16).max(1);
-    let shared = hashes::Shared {
-        fonts: &reading.fonts,
-        look: format!("{look:?}"),
-        sizes: (text, cell, columns),
-        wide: reading.wide,
-        snap: reading.snap,
-        theme: &code.theme,
-        margin: setting.margin,
-        open: [setting.open.as_ref(), open.as_ref()],
-    };
+    let shared = hashes::Shared::of(reading, setting, open.as_ref());
     let id = hashes::page_id(blocks, &shared, &page);
     let loading = page.loading.clone();
     let writer = one.background.filter(|_| caps.color);
@@ -567,6 +541,7 @@ pub fn lines(blocks: &[impl Laid], ids: &[Ids], reading: &Reading, setting: &Set
         seen_rows: std::cell::OnceCell::new(),
     });
     super::animated::note_stills(&parts, images);
+    let named = hashes::Named::of(&parts, blocks, &shared, images);
     let lead = Span::new(&" ".repeat(usize::from(left)), Style::default());
     let mut lines = Vec::with_capacity(usize::from(rows));
     // The rows each band covers, from the first, which it starts on.
@@ -598,6 +573,7 @@ pub fn lines(blocks: &[impl Laid], ids: &[Ids], reading: &Reading, setting: &Set
                     page: parts.id,
                     band: *band,
                     slice: u32::from(slice),
+                    part: named.band(*band, u32::from(slice)),
                     offset: 0,
                     selected: false,
                     overlay: 0,
@@ -616,6 +592,7 @@ pub fn lines(blocks: &[impl Laid], ids: &[Ids], reading: &Reading, setting: &Set
                     document,
                     page: parts.id,
                     slice: u32::from(part),
+                    part: named.part(u32::from(part)),
                     overlay: 0,
                 };
                 let wide = parts.columns_of(u32::from(part));
@@ -715,34 +692,30 @@ pub fn set_band(lines: &mut [Line], offset: u32, selected: bool) {
         let Some(image) = &mut line.image else {
             continue;
         };
-        if let Some(&ReadingKey::Band {
-            document,
-            page,
+        let Some(mut key) = image.placement.key.reading().cloned() else {
+            continue;
+        };
+        let ReadingKey::Band {
             band,
             slice,
-            overlay,
+            offset: was,
+            selected: chosen,
             ..
-        }) = image.placement.key.reading()
-        {
-            image.placement = Rc::new(Placement {
-                key: ReadingKey::Band {
-                    document,
-                    page,
-                    band,
-                    slice,
-                    offset,
-                    selected,
-                    overlay,
-                }
-                .into(),
-                ..(*image.placement).clone()
-            });
-            // The links in the band are where it shows them now.
-            if let Some(parts) = &image.page {
-                let row = slice * u32::from(PART_ROWS) + u32::from(image.row);
-                let address = Rc::as_ptr(parts) as usize;
-                image.links = parts.row_links(address, Some((band, offset)), row as u16);
-            }
+        } = &mut key
+        else {
+            continue;
+        };
+        (*was, *chosen) = (offset, selected);
+        let (band, slice) = (*band, *slice);
+        image.placement = Rc::new(Placement {
+            key: key.into(),
+            ..(*image.placement).clone()
+        });
+        // The links in the band are where it shows them now.
+        if let Some(parts) = &image.page {
+            let row = slice * u32::from(PART_ROWS) + u32::from(image.row);
+            let address = Rc::as_ptr(parts) as usize;
+            image.links = parts.row_links(address, Some((band, offset)), row as u16);
         }
     }
 }

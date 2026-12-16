@@ -75,12 +75,14 @@ impl fmt::Display for PlacedKey {
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum ReadingKey {
     /// A part of a page of reading mode's text, drawn when it is shown:
-    /// the page, by a hash of what it shows and how, and the part's number
-    /// from its top.
+    /// the page, by a hash of what it shows and how, the part's number
+    /// from its top, and a hash of what the part shows and how, which the
+    /// same part of the page laid out again keeps while its pixels stay.
     Page {
         document: usize,
         page: u64,
         slice: u32,
+        part: u64,
         /// A hash of what is drawn over the part, such as a search's
         /// marks; 0 for nothing.
         overlay: u64,
@@ -88,13 +90,15 @@ pub enum ReadingKey {
     /// A band of a page of reading mode, a code block or table that
     /// scrolls sideways, drawn when it is shown: the page, the band's
     /// number on it, the part of its rows, at most 30, which the key
-    /// stands for, how many pixels it is scrolled, and whether it is the
-    /// one selected.
+    /// stands for, with a hash of what that part shows as a part of a page
+    /// has, how many pixels it is scrolled, and whether it is the one
+    /// selected.
     Band {
         document: usize,
         page: u64,
         band: u32,
         slice: u32,
+        part: u64,
         offset: u32,
         selected: bool,
         /// As for a part of a page.
@@ -113,11 +117,13 @@ impl ReadingKey {
                 document,
                 page,
                 slice,
+                part,
                 ..
             } => ReadingKey::Page {
                 document: *document,
                 page: *page,
                 slice: *slice,
+                part: *part,
                 overlay: 0,
             },
             band @ ReadingKey::Band { .. } => band.clone(),
@@ -138,18 +144,21 @@ impl ReadingKey {
             ReadingKey::Page {
                 page,
                 slice,
+                part,
                 overlay,
                 ..
             } => ReadingKey::Page {
                 document,
                 page,
                 slice,
+                part,
                 overlay,
             },
             ReadingKey::Band {
                 page,
                 band,
                 slice,
+                part,
                 offset,
                 selected,
                 overlay,
@@ -159,6 +168,7 @@ impl ReadingKey {
                 page,
                 band,
                 slice,
+                part,
                 offset,
                 selected,
                 overlay,
@@ -382,6 +392,7 @@ mod tests {
             document: 0,
             page: 7,
             slice: 2,
+            part: 0,
             overlay: 0,
         };
         assert_eq!(part.to_string(), "part 2 of a page of text");
@@ -390,6 +401,7 @@ mod tests {
             page: 7,
             band: 1,
             slice: 0,
+            part: 0,
             offset: 0,
             selected: false,
             overlay: 0,
@@ -426,6 +438,7 @@ mod tests {
             document: 1,
             page: 7,
             slice: 2,
+            part: 0,
             overlay: 5,
         };
         assert_eq!(
@@ -434,6 +447,7 @@ mod tests {
                 document: 9,
                 page: 7,
                 slice: 2,
+                part: 0,
                 overlay: 5,
             }
         );
@@ -442,6 +456,7 @@ mod tests {
             page: 7,
             band: 3,
             slice: 4,
+            part: 0,
             offset: 6,
             selected: true,
             overlay: 5,
@@ -453,6 +468,7 @@ mod tests {
                 page: 7,
                 band: 3,
                 slice: 4,
+                part: 0,
                 offset: 6,
                 selected: true,
                 overlay: 5,
@@ -467,6 +483,7 @@ mod tests {
             document: 0,
             page: 7,
             slice: 2,
+            part: 0,
             overlay: 0,
         };
         let band_key = ReadingKey::Band {
@@ -474,6 +491,7 @@ mod tests {
             page: 7,
             band: 1,
             slice: 0,
+            part: 0,
             offset: 0,
             selected: false,
             overlay: 0,
@@ -494,6 +512,7 @@ mod tests {
             document: 0,
             page: 7,
             slice: 2,
+            part: 0,
             overlay: 0,
         });
         let band = PlacedKey::from(ReadingKey::Band {
@@ -501,6 +520,7 @@ mod tests {
             page: 7,
             band: 1,
             slice: 0,
+            part: 0,
             offset: 0,
             selected: false,
             overlay: 0,
@@ -516,6 +536,7 @@ mod tests {
             document: 0,
             page: 7,
             slice: 2,
+            part: 0,
             overlay: 0,
         };
         let band = ReadingKey::Band {
@@ -523,6 +544,7 @@ mod tests {
             page: 9,
             band: 1,
             slice: 0,
+            part: 0,
             offset: 0,
             selected: false,
             overlay: 0,
@@ -537,6 +559,7 @@ mod tests {
             document: 1,
             page: 7,
             slice: 2,
+            part: 0,
             overlay: 99,
         };
         assert_eq!(
@@ -545,6 +568,7 @@ mod tests {
                 document: 1,
                 page: 7,
                 slice: 2,
+                part: 0,
                 overlay: 0,
             }
         );
@@ -553,6 +577,7 @@ mod tests {
             page: 7,
             band: 1,
             slice: 0,
+            part: 0,
             offset: 4,
             selected: true,
             overlay: 99,

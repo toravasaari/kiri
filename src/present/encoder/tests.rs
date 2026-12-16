@@ -104,6 +104,7 @@ fn the_overlays_of_frames_gone_by_are_dropped() {
             document,
             page,
             slice,
+            part: 0,
             overlay: hash,
         };
         encoder.page(&key.into(), &parts, Some(&overlay));
@@ -172,6 +173,7 @@ fn two_pages_with_the_same_hash_have_their_own_overlays() {
         document,
         page,
         slice,
+        part: 0,
         overlay: 77,
     };
     encoder.page(&key(page_a).into(), &parts_a, Some(&a));
@@ -3175,6 +3177,7 @@ fn a_key_with_no_pixels_is_an_error_that_says_so() {
             document: 0,
             page: 9,
             slice: 0,
+            part: 0,
             overlay: 0,
         }),
         PlacedKey::from(ReadingKey::Band {
@@ -3182,6 +3185,7 @@ fn a_key_with_no_pixels_is_an_error_that_says_so() {
             page: 9,
             band: 0,
             slice: 0,
+            part: 0,
             offset: 0,
             selected: false,
             overlay: 0,
