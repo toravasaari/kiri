@@ -341,19 +341,14 @@ impl Ledger {
         }
     }
 
-    /// Keeps the stills, frames and bands of `placed` and `bands` at
-    /// `cell`, those of a part of a page laid out again under the part's new
-    /// placement ([`Moves`]); the ids nothing holds any more go to the
-    /// unused, and so do
-    /// the images replaced: a fallback, as the answer that would release
-    /// them may never come, and the next frame does not always draw every
-    /// row.
-    pub(crate) fn keep(
-        &mut self,
-        placed: &HashSet<&Placement>,
-        bands: &HashSet<u16>,
-        cell: (u16, u16),
-    ) {
+    /// Keeps the stills, frames and bands of the placements `moves` moves
+    /// into and of `bands` at `cell`, those of a part of a page laid out
+    /// again under the part's new placement; the ids nothing holds any more
+    /// go to the unused, and so do the images replaced: a fallback, as the
+    /// answer that would release them may never come, and the next frame
+    /// does not always draw every row.
+    pub(crate) fn keep(&mut self, moves: &Moves<'_>, bands: &HashSet<u16>, cell: (u16, u16)) {
+        let placed = moves.placed;
         self.bands.retain(|&(columns, band_cell), &mut id| {
             let kept = band_cell == cell && bands.contains(&columns);
             if !kept {
@@ -362,7 +357,6 @@ impl Ledger {
             kept
         });
         // A part of a page laid out again keeps what the terminal holds of it.
-        let moves = Moves::new(placed);
         let stills = moves.carry_placed(&mut self.stills);
         let frames = moves.carry(
             &mut self.frames,

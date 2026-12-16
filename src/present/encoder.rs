@@ -652,9 +652,12 @@ impl Encoder {
             .filter_map(|placement| placement.key.reading().map(ReadingKey::page))
             .collect();
         self.pages.retain(|page, _| pages.contains(page));
+        // The terminal holds the images of the layouts below too.
+        let mut held = placed.clone();
+        held.extend(below.iter().flat_map(|lines| placements(lines)));
         // What was built or written for a part of a page laid out again is
         // its part's on the new page.
-        let moves = Moves::new(&placed);
+        let moves = Moves::new(&held);
         moves.carry_pictures(&mut self.built);
         moves.carry_pictures(&mut self.built_from);
         moves.carry_pictures(&mut self.prepared);
@@ -669,10 +672,7 @@ impl Encoder {
         self.part_backgrounds
             .retain(|placement, _| placed.contains(placement));
         self.settle_pins();
-        // The terminal holds the images of the layouts below too.
-        let mut held = placed;
-        held.extend(below.iter().flat_map(|lines| placements(lines)));
-        self.ledger.keep(&held, &bands, cell);
+        self.ledger.keep(&moves, &bands, cell);
     }
 
     /// A new frame starts: only the overlays the last one drew are kept,

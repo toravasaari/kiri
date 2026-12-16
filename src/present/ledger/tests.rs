@@ -37,7 +37,7 @@ fn held(n: u8) -> Held {
 
 fn keep(ledger: &mut Ledger, placed: &[&Placement], cell: (u16, u16)) {
     let placed: HashSet<&Placement> = placed.iter().copied().collect();
-    ledger.keep(&placed, &HashSet::new(), cell);
+    ledger.keep(&Moves::new(&placed), &HashSet::new(), cell);
 }
 
 #[test]
