@@ -68,6 +68,12 @@ pub(super) struct SimPlatform {
 }
 
 impl SimPlatform {
+    /// Notes how many files have been opened as the signals are caught.
+    fn noted_catch(&self) {
+        let opened = self.world.opened.borrow().len();
+        self.world.caught.borrow_mut().push(opened);
+    }
+
     /// The platform of `world`, with `caps` and the one `terminal`, and
     /// standard input holding nothing.
     pub(super) fn new(
@@ -237,6 +243,7 @@ impl Platform for SimPlatform {
     /// pseudo-terminal. Except where a script raises a signal, which a
     /// process of its own catches for real.
     fn interrupt(&self) -> Option<crate::term::Interrupt> {
+        self.noted_catch();
         self.raising.and_then(|_| crate::term::Interrupt::catch())
     }
 
@@ -251,6 +258,7 @@ impl Platform for SimPlatform {
         _: (bool, bool),
     ) -> Option<Box<dyn Screen + '_>> {
         let mut terminal = self.terminal.borrow_mut().take()?;
+        self.noted_catch();
         self.raise(Raise::Screen);
         // The screen catches the signals for real where a script raises one.
         terminal.signals = self.raising.and_then(|_| crate::term::Interrupt::catch());

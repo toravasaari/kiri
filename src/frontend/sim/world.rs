@@ -161,6 +161,9 @@ pub(super) struct World {
     /// Each file opened for reading, by its path, with how much had been
     /// written to the terminal when it was opened.
     pub(super) opened: RefCell<Vec<(String, usize)>>,
+    /// How many files had been opened at each time the run set a handler
+    /// for the signals or the pager's screen caught them.
+    pub(super) caught: RefCell<Vec<usize>>,
     /// Each image file that a load started to read, with the directory its
     /// relative path is read from.
     pub(super) fetched: RefCell<Vec<(String, PathBuf)>>,
@@ -219,6 +222,7 @@ impl World {
             log: Arc::default(),
             seen: RefCell::new(Vec::new()),
             opened: RefCell::new(Vec::new()),
+            caught: RefCell::new(Vec::new()),
             fetched: RefCell::new(Vec::new()),
             size: Cell::new(WindowSize {
                 columns,
@@ -318,6 +322,7 @@ impl World {
             log,
             seen: self.seen.take(),
             opened: self.opened.take(),
+            caught: self.caught.take(),
             fetched: self.fetched.take(),
             waits: self.waits.take(),
             elapsed: self.elapsed.get(),

@@ -28,6 +28,10 @@ pub(crate) struct Ran {
     /// Each file opened for reading, with how many bytes had been written
     /// to the terminal when it was opened.
     pub(crate) opened: Vec<(String, usize)>,
+    /// How many files had been opened (the length of `opened`) each time
+    /// the run set a handler for the signals, or the pager's screen caught
+    /// them: before that, Ctrl-C ends kiri at once.
+    pub(crate) caught: Vec<usize>,
     /// Each image file that a load started to read, with the directory its
     /// relative path is read from.
     pub(crate) fetched: Vec<(String, PathBuf)>,

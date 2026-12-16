@@ -518,6 +518,26 @@ fn a_broken_image_file_far_from_the_view_fails_kiri_only_when_the_budget_has_no_
     assert!(roomy.err.contains("z.png"), "{:?}", roomy.err);
 }
 
+#[test]
+fn the_image_files_are_measured_before_anything_catches_ctrl_c() {
+    // Ctrl-C ends kiri at once while it measures the files, so a signal
+    // handler that is set before then, as a flag that is read only when the
+    // pager asks for keys, leaves kiri deaf to it for as long as the files
+    // take. Each file is opened twice before that: its head, then to
+    // measure it.
+    let ran = images(12, 64)
+        .keys(300, "q")
+        .kiri(&["a.svg", "b.svg", "c.svg"])
+        .quiet();
+    let names: Vec<&str> = ran.opened.iter().map(|(path, _)| path.as_str()).collect();
+    let first = *ran.caught.first().expect("something catches the signals");
+    let before = &names[..first];
+    for name in ["a.svg", "b.svg", "c.svg"] {
+        let count = before.iter().filter(|opened| **opened == name).count();
+        assert_eq!(count, 2, "{name} before the first catch: {names:?}");
+    }
+}
+
 /// The animated GIF of the fixtures.
 const GIF: &[u8] = include_bytes!("../../../tests/fixtures/images/animated.gif");
 
