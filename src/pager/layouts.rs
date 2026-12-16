@@ -537,6 +537,7 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
                     planned: Vec::new(),
                     planned_for: None,
                     pictures,
+                    closed: Vec::new(),
                     budget: image_budget as u64,
                     return_screen: Vec::new(),
                     wanted_at: None,
@@ -593,6 +594,7 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
         let under = notes.len().checked_sub(2).and_then(|under| notes[under]);
         self.tools.source.return_screen =
             under.map_or(Vec::new(), |note| note.in_view().cloned().collect());
+        self.tools.source.forget_closed();
         let reading = self.tools.inputs.reading.is_some();
         let copies = self.tools.source.copies(reading);
         let (images, budget) = (&mut self.tools.inputs.images, self.tools.source.budget);
@@ -726,6 +728,7 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
             let number = shown.document(0);
             self.layouts.drop_layout(Sheet::View(gone));
             self.tools.inputs.images.forget(number);
+            self.tools.source.forget_copies(number);
             if let Some(files) = self.tools.source.files.as_deref_mut() {
                 files.forget(number);
             }

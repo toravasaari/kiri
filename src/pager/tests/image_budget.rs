@@ -395,6 +395,24 @@ fn a_second_document_of_photos_over_the_first_holds_no_more_than_the_budget() {
 }
 
 #[test]
+fn a_view_that_closes_has_its_copies_forgotten() {
+    // The second document's photos are scaled while it is on top; going back
+    // closes it, and its copies go with it, though the budget has room.
+    let mut keys: Vec<&[u8]> = vec![b"", b"", b" ", b"", b"", b"g", b"\t", b"\r", b"", b""];
+    keys.extend([b" ".as_slice(), b"", b"", b" ", b"", b""]);
+    keys.extend([BACKSPACE, b"", b"", b" ", b"", b"", b"q"]);
+    let mut photos = Photos::new(photos(24, Some("more.md")), SMALL, keys);
+    photos.opens = Some(self::photos(24, None));
+    photos.reading = true;
+    let run = photos.run(always);
+    let of_second = |copies: &Copies| copies.weights.iter().any(|copy| copy.key.0.document() == 1);
+    assert!(run.copies.iter().any(of_second), "the second one's copies");
+    let last = run.copies.last().expect("a frame");
+    assert!(!of_second(last), "{last:?}");
+    assert!(!last.weights.is_empty(), "the first one's copies stay");
+}
+
+#[test]
 fn with_a_small_budget_no_photo_loads_twice_while_the_view_stays_still() {
     let keys = stepping(b"d", 60);
     let mut photos = Photos::new(photos(24, None), SMALL, keys.clone());
