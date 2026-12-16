@@ -89,7 +89,7 @@ pub(crate) fn surely_paged(
         }
         // Only whether the rows pass the window's height decides, which the
         // layout up to the window tells as the whole layout would.
-        let laid = super::pager::first_layout(content, inputs, (Paging::Auto, height), false);
+        let laid = super::pager::first_layout(content, inputs, (Paging::Auto, height));
         let rows = laid.height(&inputs.caps);
         plan::Measured { rows, height }
     });
@@ -684,10 +684,16 @@ pub(crate) fn read_image_file(
         &context.fonts,
         animated,
     )
-    .map_err(|error| match error {
-        error if error.names_file() => error.to_string(),
-        error => format!("{}: {error}", path.display()),
-    })
+    .map_err(|error| file_error(path, &error))
+}
+
+/// Why the image file at `path` cannot be shown, `error`, as it is told:
+/// beginning with the path, unless the error names the file already.
+pub(crate) fn file_error(path: &Path, error: &ImageError) -> String {
+    match error.names_file() {
+        true => error.to_string(),
+        false => format!("{}: {error}", path.display()),
+    }
 }
 
 /// What the image file at `path`, in `format`, read from `reader` up to the

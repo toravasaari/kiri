@@ -145,11 +145,12 @@ fn an_image_far_down_a_document_is_shown_when_the_view_comes_to_it() {
 }
 
 #[test]
-fn a_list_of_image_files_keeps_its_whole_first_layout() {
-    // With auto the image files among several are only measured until the
-    // screen opens, which then reads them: what they make of the layout is
-    // known only after, so the layout made before is the whole one, and
-    // the pager keeps it.
+fn a_list_of_image_files_lays_out_only_the_window_first() {
+    // The image files among several are only measured until the pager has
+    // opened, and are read near the view after it, so what they make of the
+    // layout does not decide anything before: the first layout stops at the
+    // window, as a document's does. (This inverts the pin that it was
+    // whole while the files were read as the screen opened.)
     let source = long(9000);
     let sim = window(40)
         .file("d.md", &source)
@@ -162,7 +163,7 @@ fn a_list_of_image_files_keeps_its_whole_first_layout() {
     let given = handed() - before;
     let whole = whole(&source, 40);
     assert!(
-        given >= whole,
+        given < whole,
         "{given} blocks handed, the whole document takes {whole}"
     );
 }

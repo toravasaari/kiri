@@ -117,7 +117,7 @@ pub(super) fn measured(context: &Context, caps: &Capabilities, mut given: Given)
         && let Ok(reader) = open_again(context, &given)
         && let Ok(measured) = measure_image_file(context, &given.path, format, reader)
     {
-        given.shown = Shown::Sized { format, measured };
+        given.shown = Shown::Sized { measured };
         return given;
     }
     read_whole(context, caps, given)
@@ -162,7 +162,7 @@ pub(super) enum Shown {
     /// An image file in `format` that is not read yet, as `Image` is, of
     /// which only the natural size is known, which is all that tells how
     /// many rows it takes: the pager reads it only when it opens.
-    Sized { format: Format, measured: Measured },
+    Sized { measured: Measured },
     /// A document, with its images unless it is text.
     Document { document: Document, images: bool },
     /// A diagram file in `language`: `source`, and the document of its

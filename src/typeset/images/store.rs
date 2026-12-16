@@ -128,28 +128,7 @@ impl Images {
         self.by_key.insert(key, image);
     }
 
-    /// Notes that the image file `key`, not decoded, has the natural size
-    /// `natural` in `unit`, so that the layout can size it without its
-    /// pixels. [`Self::insert`] of the image takes the note back.
-    pub fn set_extent(&mut self, key: impl Into<ImageKey>, natural: (u32, u32), unit: Unit) {
-        self.extents.insert(key.into(), (natural, unit));
-    }
-
-    /// Takes the note of `key`'s natural size back, as an image file that
-    /// could not be decoded has none to show.
-    pub fn clear_extent(&mut self, key: &ImageKey) {
-        self.extents.remove(key);
-    }
-
-    /// Whether `image` is of the natural size and unit that
-    /// [`Self::set_extent`] noted for `key`, as a layout by the note holds
-    /// for it; true when nothing is noted.
-    pub fn is_of_extent(&self, key: &ImageKey, image: &Source) -> bool {
-        (self.extent(key)).is_none_or(|noted| noted == (image.size(), image.unit()))
-    }
-
-    /// The natural size and its unit that [`Self::set_extent`] noted for
-    /// `key`.
+    /// The natural size and its unit that [`Self::sized`] noted for `key`.
     pub fn extent(&self, key: &ImageKey) -> Option<((u32, u32), Unit)> {
         self.extents.get(key).copied()
     }

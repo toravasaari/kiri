@@ -197,11 +197,11 @@ impl Platform for Real {
 
     fn screen(
         &self,
-        (settle, caught): (Box<dyn FnOnce() + '_>, Box<dyn FnOnce() + '_>),
+        caught: Box<dyn FnOnce() + '_>,
         wrap: bool,
         (mouse, hooks): (bool, bool),
     ) -> Option<Box<dyn Screen + '_>> {
-        let mut screen = kiri::term::Screen::open(settle, caught, wrap, mouse)?;
+        let mut screen = kiri::term::Screen::open(caught, wrap, mouse)?;
         if hooks {
             screen.watch_moves(|| kiri::term::tmux::Hooks::for_this_process(&self.env));
         }

@@ -14,10 +14,12 @@ use crate::images::{ImageError, ImageKey, Source};
 use crate::load::jobs::{Context, Fetch, Job, Loaded, What};
 use crate::load::loads::{Loads, STOPPING, Wanted};
 use crate::load::runner::{Done, Held, Queued, Runner, Threads};
+use crate::load::url::Fetched;
 use crate::typeset::fonts::Fonts;
 use crate::typeset::images::Measured;
 use crate::typeset::images::decode::pixel_bytes;
 use crate::typeset::theme::Paper;
+use image::ImageFormat;
 
 impl Job {
     /// The job of the image file `url`, relative to a directory that does
@@ -191,6 +193,31 @@ impl Queued {
     /// Whether the job measures its picture rather than decoding it.
     pub(crate) fn measures(&self) -> bool {
         self.job.measures()
+    }
+
+    /// Whether the job reads an image file by its path.
+    pub(crate) fn reads_a_path(&self) -> bool {
+        matches!(self.job.fetch, Some(Fetch::Path { .. }))
+    }
+
+    /// What the job comes to when the file it reads holds `bytes`: computed
+    /// as the real load does, a size for a measure, pixels for a decode.
+    pub(crate) fn computed(&self, bytes: Vec<u8>) -> Result<Loaded, ImageError> {
+        let named = match self.job.fetch.as_ref() {
+            Some(Fetch::Path { path }) => ImageFormat::from_path(path).ok(),
+            _ => None,
+        };
+        let fetched = Fetched {
+            bytes,
+            named,
+            look: None,
+        };
+        super::jobs::compute(
+            &self.job.context,
+            &self.job.compute,
+            Some(fetched),
+            &self.stop,
+        )
     }
 
     /// The load as a test's script brings it, to come on `done`.

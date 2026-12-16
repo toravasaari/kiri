@@ -21,7 +21,13 @@ fn forgetting_a_document_drops_all_that_is_held_of_it_and_only_that() {
         images.note_alt(&key(document), "alt");
         images.shown.push(key(document));
     }
-    images.set_extent(ImageKey::from("c.png").in_document(3), (3, 4), Unit::Css);
+    let measured = Measured {
+        size: (3, 4),
+        unit: Unit::Css,
+        bytes: 48,
+        print: None,
+    };
+    images.sized(ImageKey::from("c.png").in_document(3), measured);
     images.wait(loading.clone(), Placeholder::Unsized);
     images
         .replaced
@@ -275,21 +281,6 @@ fn removing_an_image_forgets_that_it_was_evicted() {
     images.evict(&key);
     images.remove(&key);
     assert!(!images.is_evicted(&key));
-}
-
-#[test]
-fn an_image_is_of_the_extent_noted_for_it_when_its_size_and_unit_are_the_same() {
-    let mut images = Images::new();
-    let key = ImageKey::from("a.png");
-    let image = Source::Raster(RgbaImage::new(4, 2));
-    // Nothing noted: nothing to differ from.
-    assert!(images.is_of_extent(&key, &image));
-    images.set_extent(key.clone(), (4, 2), Unit::Pixel);
-    assert!(images.is_of_extent(&key, &image));
-    images.set_extent(key.clone(), (2, 4), Unit::Pixel);
-    assert!(!images.is_of_extent(&key, &image));
-    images.set_extent(key.clone(), (4, 2), Unit::Css);
-    assert!(!images.is_of_extent(&key, &image));
 }
 
 #[test]

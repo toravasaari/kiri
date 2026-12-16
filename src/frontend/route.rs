@@ -293,14 +293,14 @@ pub(super) fn show_given(run: Run, mut given: Vec<Given>) -> Result<(), Failure>
     // which has no length to decide by and is printed as it is read, an
     // animation as its first frame. Among several files only the sizes of
     // the image files are read, which is enough to decide whether the pager
-    // opens, and the images are read once it is known.
+    // opens, and the images are read near the view once it does.
     if paged {
         let still = plan::printing_still(caps.clone());
         given = (given.into_iter())
             .map(|given| match (opens, lone) {
-                (true, _) => read_whole(context, &caps, given),
+                (true, true) => read_whole(context, &caps, given),
                 (false, true) => read_whole(context, &still, given),
-                (false, false) => measured(context, &caps, given),
+                (_, false) => measured(context, &caps, given),
             })
             .collect();
     }

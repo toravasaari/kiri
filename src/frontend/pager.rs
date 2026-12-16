@@ -13,11 +13,11 @@
 //! What does not belong here is the loop itself (`src/pager/`) or what a
 //! key does (`src/session/`).
 
-use std::cell::{Cell, RefCell};
+use std::cell::Cell;
 use std::io::{self, Write};
 use std::time::{Duration, Instant};
 
-use crate::images::{Format, ImageKey, Images, Loads, Part, Placeholder, Stamps};
+use crate::images::{ImageKey, Images, Loads, Part, Placeholder, Stamps};
 use crate::load::watch::SourceFiles;
 use crate::pager::{SettingsCheck, Terminal};
 use crate::present::output::Page;
@@ -27,7 +27,6 @@ use crate::session::plan::{self, Load};
 use crate::session::settings::{PagerSettings, Paging};
 use crate::session::sources::{Session, SettingsFile, SourceFile};
 use crate::term::WindowSize;
-use crate::typeset::caps::Capabilities;
 use crate::typeset::diagnostic::Diagnostic;
 use crate::typeset::driver::Content;
 use crate::typeset::inputs::Inputs;
@@ -36,14 +35,12 @@ use crate::typeset::style::Line;
 
 use super::given::{Given, Shown, image_file};
 use super::loads::{
-    Guard, PlatformFiles, ROWS_UNLOADED, close_programs, decode_noted, finish_loading, load_parts,
-    loading, part, planned_parts, read_image_file, surely_paged, wait_or_skip, waiting,
-    without_path,
+    Guard, PlatformFiles, ROWS_UNLOADED, close_programs, decode_noted, file_error, finish_loading,
+    load_parts, loading, part, planned_parts, surely_paged, wait_or_skip, waiting, without_path,
 };
-use super::open::image_reader;
 use super::print::{Held, print_alone};
 use super::resolve::{checked, theme_files};
-use super::route::{Context, Resolver, Show, tell_drawn, told, told_line};
+use super::route::{Resolver, Show, tell_drawn, told, told_line};
 use super::{Failure, Platform, shown, tell};
 
 /// What the platform runs once as its screen opens.
@@ -109,46 +106,6 @@ pub(super) struct Opening<'a> {
     pub(super) guard: Guard,
     /// What resolves the settings again, when the pager watches them.
     pub(super) resolver: Option<Resolver<'a>>,
-}
-
-/// An image file in the stream that is not read yet: only its size is known
-/// to the layout, which is all that tells whether the pager opens.
-struct Deferred {
-    /// Its number among the files.
-    number: usize,
-    name: String,
-    path: std::path::PathBuf,
-    file: Option<std::path::PathBuf>,
-    format: Format,
-}
-
-impl Deferred {
-    /// Reads the file, for a terminal with `caps`, and puts the image in
-    /// `inputs` in place of the size noted for it. Gives whether the image
-    /// is of the size noted, the one the layout was made with. When the file
-    /// cannot be read it gives why, beginning with the file's path, and the
-    /// file has no image.
-    fn read(
-        &self,
-        context: &Context,
-        caps: &Capabilities,
-        inputs: &mut Inputs,
-    ) -> Result<bool, String> {
-        let key = ImageKey::from(self.name.as_str()).in_document(self.number);
-        let reader = image_reader(context.platform, self.file.as_deref(), Vec::new(), None)
-            .map_err(|error| format!("{}: {error}", self.path.display()))?;
-        match read_image_file(context, caps, &self.path, self.format, reader) {
-            Ok(image) => {
-                let as_noted = inputs.images.is_of_extent(&key, &image);
-                inputs.images.insert(key, Ok(image));
-                Ok(as_noted)
-            }
-            Err(error) => {
-                inputs.images.clear_extent(&key);
-                Err(error)
-            }
-        }
-    }
 }
 
 /// Whether `document` is an image file named on the command line.
@@ -221,9 +178,6 @@ pub(super) fn page_files(
     let mut drawn = Vec::new();
     // The documents whose images load later, by number, and their files.
     let mut documents = Vec::new();
-    // The image files that are not read until it is known that they are
-    // shown.
-    let mut deferred = Vec::new();
     // The numbers of the image files among several, whose jobs the pager's
     // loads run, as for a document's pictures.
     let mut image_files = Vec::new();
@@ -262,17 +216,10 @@ pub(super) fn page_files(
                 inputs.images.insert(key, Ok(image));
                 image_file(name.clone()).document
             }
-            Shown::Sized { format, measured } => {
+            Shown::Sized { measured } => {
                 let key = ImageKey::from(name.as_str()).in_document(number);
                 inputs.images.sized(key, measured);
                 image_files.push(number);
-                deferred.push(Deferred {
-                    number,
-                    name: name.clone(),
-                    path: given.path.clone(),
-                    file: given.file.clone(),
-                    format,
-                });
                 image_file(name.clone()).document
             }
             Shown::Document { document, .. } => {
@@ -333,18 +280,15 @@ pub(super) fn page_files(
             .map(|(number, file)| part(&files[*number].document, file.as_deref(), *number))
             .collect()
     };
-    // The image files, as parts: a file's own name is its path.
-    let image_parts = || -> Vec<Part> {
-        (image_files.iter())
-            .map(|&number| Part {
-                document: &files[number].document,
-                number,
-                base: std::path::Path::new(""),
-                by_line: false,
-                inline_images: false,
-            })
-            .collect()
+    // An image file as a part: its name is the path it is read from.
+    let image_part = |number: usize| Part {
+        document: &files[number].document,
+        number,
+        base: std::path::Path::new(""),
+        by_line: false,
+        inline_images: false,
     };
+    let image_parts = || -> Vec<Part> { image_files.iter().map(|&at| image_part(at)).collect() };
     let mut parts = parts_of();
     // With paging on auto, the images load first unless the files are
     // longer than the window without them.
@@ -393,20 +337,11 @@ pub(super) fn page_files(
         inputs.images.extend(images);
         parts.clear();
     }
-    // The image files that could not be read when the pager was to open,
-    // by number, with why; told by the files' order once the screen opens.
-    let failed_to_read: RefCell<Vec<(usize, String)>> = RefCell::new(Vec::new());
     let tell_before = |number: usize| {
         for warning in &warnings[number] {
             tell(platform, warning);
         }
         if let Some(error) = &errors[number] {
-            told(platform, failed, error.clone());
-        }
-        // An image file that could not be read when the pager was to open,
-        // told at its place among the files.
-        let unread = failed_to_read.borrow();
-        if let Some((_, error)) = unread.iter().find(|(unread, _)| *unread == number) {
             told(platform, failed, error.clone());
         }
     };
@@ -478,36 +413,20 @@ pub(super) fn page_files(
             *loads = still;
         }
     };
-    // The image files are read once the pager opens, to show them. Each one
-    // that cannot be read is returned by its number, with why, for the pager
-    // to show as the error of the file, and is kept to be told with the
-    // warnings of the files before it, once the screen catches the signals.
-    let settle = |inputs: &mut Inputs| {
-        let caps = inputs.caps.clone();
-        let mut settled = Settled::default();
-        for deferred in &deferred {
-            match deferred.read(context, &caps, inputs) {
-                // A file that changed since it was measured, or whose
-                // header told another size, is laid out by the image.
-                Ok(as_noted) => settled.sized &= as_noted,
-                Err(error) => {
-                    failed_to_read
-                        .borrow_mut()
-                        .push((deferred.number, error.clone()));
-                    let reason = without_path(error, &deferred.path);
-                    settled.failures.push((deferred.number, reason));
-                }
-            }
-        }
-        settled
-    };
-    // Without a file to read, there is nothing to settle, and the layout
-    // before the pager opens may stop at the window.
-    let settle = (!deferred.is_empty()).then_some(settle);
-    let opening = (opening, start, settle);
+    let opening = (opening, start);
     if let Some(result) = page(show, content, session, inputs, options, opening) {
         // What the pager would have hidden.
         (drawn.iter().flatten()).for_each(|drawn| tell_drawn(platform, drawn, failed));
+        // The image files that failed to load once the pager had opened, as
+        // the files it showed: the pager drew each as an error, and its
+        // reason is told here, once, in the order of the files.
+        for &number in &image_files {
+            let key = ImageKey::from(files[number].name.as_str()).in_document(number);
+            if let Some(Err(error)) = inputs.images.get(&key) {
+                let path = std::path::Path::new(&files[number].name);
+                told(platform, failed, file_error(path, error));
+            }
+        }
         return shown(result);
     }
     // Printed after all, so the images load first, and what they tell is
@@ -569,26 +488,26 @@ pub(super) fn page_files(
         for warning in &images_told[number] {
             tell(platform, warning);
         }
-        // A file that failed to read when the pager was to open has been
-        // told of.
-        if errors[number].is_some()
-            || failed_to_read
-                .borrow()
-                .iter()
-                .any(|(read, _)| *read == number)
-        {
+        if errors[number].is_some() {
             continue;
         }
         // An image file is read as it is printed, and let go after, so that
-        // no more than one is held, unless the pager had read them.
-        let unread = deferred.iter().find(|deferred| deferred.number == number);
+        // no more than one is held: the pager did not open, so the files
+        // were only measured.
         let key = ImageKey::from(file.name.as_str()).in_document(number);
-        if let Some(unread) = unread {
-            let caps = inputs.caps.clone();
-            if inputs.images.get(&key).is_none()
-                && let Err(error) = unread.read(context, &caps, inputs)
-            {
-                told(platform, failed, error);
+        let is_image_file = image_files.contains(&number);
+        if is_image_file {
+            let part = image_part(number);
+            let choices = (settings, adjusted, &inputs.caps);
+            let read = decode_noted(context, &[part], choices, &mut guard, &inputs.images)?;
+            inputs.images.extend(read);
+            if let Some(Err(error)) = inputs.images.get(&key) {
+                told(
+                    platform,
+                    failed,
+                    file_error(std::path::Path::new(&file.name), error),
+                );
+                inputs.images.remove(&key);
                 continue;
             }
         }
@@ -611,7 +530,7 @@ pub(super) fn page_files(
             )
             .and_then(|sent| held.check(sent, &inputs.images, &inputs.caps, &mut out)),
         };
-        if unread.is_some() {
+        if is_image_file {
             inputs.images.remove(&key);
         }
         shown(printed)?;
@@ -623,58 +542,18 @@ pub(super) fn page_files(
     Ok(())
 }
 
-/// What reading the image files that were only measured came to.
-struct Settled {
-    /// The files that could not be read, by number, with why.
-    failures: Vec<(usize, String)>,
-    /// Whether every image read is of the size noted for it.
-    sized: bool,
-}
-
-impl Default for Settled {
-    fn default() -> Self {
-        Self {
-            failures: Vec::new(),
-            sized: true,
-        }
-    }
-}
-
-/// The files of `content` with the documents of the image files that
-/// could not be read, by number with why, in place of the image; `None`
-/// when there are none.
-fn repaired(
-    content: Content,
-    failures: Vec<(usize, String)>,
-) -> Option<Vec<crate::typeset::model::File>> {
-    let (Content::Files(files), false) = (content, failures.is_empty()) else {
-        return None;
-    };
-    let mut files = files.to_vec();
-    for (number, reason) in failures {
-        files[number].document = Document::new(vec![Block::Error(reason)]);
-    }
-    Some(files)
-}
-
 /// The layout of `content` that decides the paging, and that the pager goes
-/// on from. When `whole`, which is when image files are to be read before
-/// the screen opens, it is the whole layout. Otherwise reading mode lays out
-/// only what the decision needs: with `Auto` a window of `height` rows and
-/// one line more, as every line takes a row, and with `Always` the first
-/// piece. The cell layout is whole as it is begun. A layout that is not
-/// whole is longer than the window, so its height decides the paging as the
-/// whole layout's would.
+/// on from. Reading mode lays out only what the decision needs: with `Auto`
+/// a window of `height` rows and one line more, as every line takes a row,
+/// and with `Always` the first piece. The cell layout is whole as it is
+/// begun. A layout that is not whole is longer than the window, so its
+/// height decides the paging as the whole layout's would.
 pub(super) fn first_layout(
     content: crate::typeset::driver::Content,
     inputs: &Inputs,
     (paging, height): (Paging, Option<u16>),
-    whole: bool,
 ) -> crate::typeset::laid::Laid {
     use crate::typeset::driver;
-    if whole {
-        return driver::laid_measured(content, 0, inputs);
-    }
     let until = match (paging, height) {
         (Paging::Auto, Some(height)) => plan::deciding_lines(height),
         _ => 1,
@@ -687,10 +566,8 @@ pub(super) fn first_layout(
 /// Shows `content`, whose files are the sources of `session`, in the pager
 /// when the paging of `show` asks for it and the output is a terminal
 /// that takes escape sequences, with the mouse taken if they say so; `None`
-/// when it is to be printed instead. When it opens, `settle`, which is there
-/// when there are image files that were only measured, reads them once the
-/// screen is known to open and before it catches the signals; it does not
-/// run when the files are printed.
+/// when it is to be printed instead. The image files among them are only
+/// measured: the pager's loads read each one when the view is near it.
 /// `options` tell the pager how a search treats case and where `r` gets
 /// the document again from, if anywhere. The pager catches Ctrl-C itself;
 /// of `opening`, `caught` runs once its screen catches the signals, and
@@ -702,11 +579,7 @@ fn page(
     session: Session,
     inputs: &mut Inputs,
     options: crate::pager::Options,
-    (caught, start, settle): (
-        impl FnOnce(),
-        impl FnOnce(&mut Loads),
-        Option<impl FnOnce(&mut Inputs) -> Settled>,
-    ),
+    (caught, start): (impl FnOnce(), impl FnOnce(&mut Loads)),
 ) -> Option<io::Result<()>> {
     let Show {
         context,
@@ -732,36 +605,16 @@ fn page(
     let mut tables = Default::default();
     crate::typeset::driver::scanned(content, inputs, &mut tables);
     inputs.tables = Some(tables);
-    let laid = first_layout(content, inputs, (paging, height), settle.is_some());
+    let laid = first_layout(content, inputs, (paging, height));
     // Kept for the pager, whose first round takes them as they are.
     let tables = inputs.tables.take();
     let rows = laid.height(&inputs.caps);
     if !plan::pages(paging, terminal, rows, height) {
         return None;
     }
-    // The image files that were only measured are read when the screen is
-    // known to open, before it catches the signals, so that Ctrl-C ends kiri
-    // at once while they are read. Without a terminal to read keys from, as
-    // in the background, they are not read here: they are read one at a time
-    // as they are printed. A file that cannot be read is shown as an error
-    // in the pager, like one that was known to be broken earlier. A file
-    // whose image is not of the size noted for it is laid out again by the
-    // image. Either makes the first layout out of date. The screen catches
-    // the signals before the terminal is raw, and the guard, which would
-    // otherwise end kiri with the terminal raw, goes then.
-    let mut settled = None;
     let wraps_graphics = inputs.caps.carrier.wraps_graphics;
     let hooks = inputs.caps.sixel_through_carrier();
-    let screen = platform.screen(
-        (
-            Box::new(|| {
-                settled = Some(settle.map_or_else(Settled::default, |settle| settle(inputs)))
-            }),
-            Box::new(caught),
-        ),
-        wraps_graphics,
-        (settings.mouse, hooks),
-    );
+    let screen = platform.screen(Box::new(caught), wraps_graphics, (settings.mouse, hooks));
     let Some(mut screen) = screen else {
         // The document is printed, and the signals still end kiri; only a
         // reader who asked for the pager is told.
@@ -773,17 +626,12 @@ fn page(
         }
         return None;
     };
-    debug_assert!(settled.is_some(), "a screen opens only after `settle` ran");
-    let settled = settled.unwrap_or_default();
-    let intact = settled.failures.is_empty() && settled.sized;
-    let repaired = repaired(content, settled.failures);
-    let content = repaired.as_deref().map_or(content, Content::Files);
     // The images that still load when the pager quits, which it stops;
     // their programs may take a moment to end.
     let mut loads = platform.loads();
     start(&mut loads);
     // The layout before knew nothing of the images that load.
-    let laid_out = (intact && !inputs.images.loading()).then_some(laid);
+    let laid_out = (!inputs.images.loading()).then_some(laid);
     inputs.tables = tables;
     let result = crate::pager::run(
         content,
@@ -802,6 +650,14 @@ fn page(
     // What the pager showed failed, as told before it opens when the
     // images load first: under each file's name among several.
     let stderr = inputs.render_errors.stderr();
+    // An image file that failed is told by the caller, as a file that
+    // failed, and ends kiri with a failure: not as a warning here.
+    if let Content::Files(files) = content {
+        let named = |key: &ImageKey| {
+            (files.get(key.document())).is_some_and(|file| is_image_file(&file.document))
+        };
+        inputs.images.shown.retain(|key| !named(key));
+    }
     for (number, warning) in inputs.images.late_warnings(stderr) {
         let warning = match content {
             Content::Files(files) => warning.in_file(&files[number].name).of_file(number),

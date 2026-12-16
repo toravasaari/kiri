@@ -401,7 +401,9 @@ fn the_pager_reads_the_image_files_when_it_opens() {
         .quiet();
     assert!(!ran.frames().is_empty(), "paged");
     // The image on the first screen is sent to the terminal, so it was read.
-    assert!(ran.out.contains("\x1b_Ga=T,"), "{:?}", ran.out);
+    // It comes after the pager has opened, so it is sent to be placed in a
+    // second step, not transmitted and shown at once.
+    assert!(ran.out.contains("\x1b_Ga=t,"), "{:?}", ran.frames().len());
 }
 
 #[test]
@@ -457,14 +459,15 @@ fn a_broken_image_file_is_told_once_when_the_files_are_printed_after_all() {
 }
 
 #[test]
-fn an_image_file_that_cannot_be_read_is_an_error_in_the_pager_as_with_paging_always() {
+fn an_image_file_that_cannot_be_decoded_is_an_error_in_the_pager_and_told_once() {
     // The header of a broken file can be read, so the pager does not know
-    // that it is broken until it opens; it then shows what it would have
-    // shown had it known.
+    // that it is broken until the view gets near the file; it then shows the
+    // reason as the file's error, and the reason is told once, after the
+    // pager has quit, with a failure.
     let shown = |paging| {
         let ran = super::on_kitty(12)
             .settings(move |settings| settings.paging = paging)
-            .keys(10, "q")
+            .keys(300, "q")
             .file("a.svg", &svg(64, 64))
             .file_of("b.png", &broken(640, 640))
             .kiri(&["b.png", "a.svg"]);
@@ -481,7 +484,7 @@ fn an_image_file_that_cannot_be_read_is_an_error_in_the_pager_as_with_paging_alw
             .iter()
             .any(|text| text.contains("\u{2717} the image data is cut short")),
         "{:?}",
-        auto.texts()
+        auto.texts().len()
     );
     assert_eq!(auto.texts(), always.texts());
     // It is the error that is shown, not the placeholder of an image.
@@ -511,14 +514,15 @@ fn animated_image_files_that_are_printed_after_the_pager_did_not_open_show_one_f
 }
 
 #[test]
-fn what_is_told_of_the_files_when_the_pager_opens_comes_in_the_order_of_the_files() {
-    // The warning of the first file, and then why the second, an image
-    // file that is broken beyond its header, cannot be shown; as when the
-    // files are printed.
+fn what_is_told_of_the_files_comes_in_the_order_of_the_files() {
+    // The warning of the first file is told when the pager opens, and then,
+    // once the pager has quit, why the second, an image file that is broken
+    // beyond its header, could not be shown: it is found when the view gets
+    // near it.
     let told = |paging| {
         let ran = super::on_kitty(12)
             .settings(move |settings| settings.paging = paging)
-            .keys(10, "q")
+            .keys(300, "q")
             .file("front.md", INVALID)
             .file_of("b.png", &broken(640, 640))
             .kiri(&["front.md", "b.png"]);
@@ -528,6 +532,7 @@ fn what_is_told_of_the_files_when_the_pager_opens_comes_in_the_order_of_the_file
     let err = told(Paging::Auto);
     let (warning, error) = (err.find("front.md"), err.find("b.png"));
     assert!(warning.is_some() && warning < error, "{err:?}");
+    assert_eq!(err.matches("b.png").count(), 1, "{err:?}");
     assert_eq!(err, told(Paging::Always));
 }
 
@@ -762,18 +767,19 @@ fn an_image_file_on_its_own_is_scaled_to_the_window_and_paged_only_with_p() {
 }
 
 #[test]
-fn with_paging_always_image_files_among_several_are_all_decoded_before_the_pager_opens() {
-    // Pinned as it is: with `-p` the route reads every image file whole, so
-    // files whose bodies are broken fail before the pager opens, and when
-    // all of them do, it never opens.
+fn with_paging_always_image_files_among_several_are_read_once_the_pager_has_opened() {
+    // As for the files that the paging decides: only their headers are read
+    // before the pager opens, so files whose bodies are broken do not stop
+    // it from opening. (This inverts the pin that `-p` read them all first.)
     let ran = super::on_kitty(12)
         .settings(|settings| settings.paging = Paging::Always)
-        .keys(10, "q")
+        .keys(300, "q")
         .file_of("a.png", &broken(640, 640))
         .file_of("b.png", &broken(640, 640))
         .kiri(&["a.png", "b.png"]);
+    assert!(!ran.frames().is_empty(), "the pager opened");
     assert!(matches!(ran.result, Some(Err(_))), "{:?}", ran.result);
-    assert!(ran.frames().is_empty(), "never opened: {:?}", ran.out);
+    // Each file's reason is told once.
     assert_eq!(ran.err.matches("a.png").count(), 1, "{:?}", ran.err);
     assert_eq!(ran.err.matches("b.png").count(), 1, "{:?}", ran.err);
 }
@@ -787,5 +793,46 @@ fn image_files_named_on_the_command_line_are_shown_with_images_off() {
         .kiri(&["a.svg", "b.svg", "c.svg"])
         .quiet();
     assert!(!ran.frames().is_empty(), "paged");
-    assert!(ran.out.contains("\x1b_Ga=T,"), "{:?}", ran.out);
+    assert!(ran.out.contains("\x1b_Ga=t,"), "{:?}", ran.frames().len());
+}
+
+#[test]
+fn many_image_files_are_read_near_the_view_and_within_the_budget() {
+    // 24 files of 4 MB decoded each, under a budget of 1 MB: they are all
+    // measured, and the ones near the view are decoded, no more of them
+    // than the view protects. The pager opens before any is read.
+    let names: Vec<String> = (0..24).map(|at| format!("f{at:02}.png")).collect();
+    let sim = names.iter().fold(super::on_kitty(24), |sim, name| {
+        sim.file_of(name, &png(1000, 1000))
+    });
+    let files: Vec<&str> = names.iter().map(String::as_str).collect();
+    let ran = sim
+        .settings(|settings| settings.image_budget = crate::config::ImageMemory(1))
+        .keys(300, "q")
+        .kiri(&files)
+        .quiet();
+    assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
+    // The header of each is read before the pager opens, which is all the
+    // pager needs to lay them out.
+    let headers: std::collections::BTreeSet<_> = (ran.opened.iter())
+        .filter(|(_, written)| *written == 0)
+        .map(|(path, _)| path)
+        .collect();
+    assert_eq!(headers.len(), 24, "{:?}", ran.opened);
+    // Only the pictures near the view are decoded.
+    let decoded: Vec<_> = ran.fetched.iter().map(|(path, _)| path).collect();
+    assert!(!decoded.is_empty(), "the first file is decoded");
+    assert!(
+        decoded.len() <= 4,
+        "only the files near the view: {decoded:?}"
+    );
+    let frames = ran.frames();
+    assert!(!frames.is_empty(), "paged");
+    // The first frame tells that a picture is still being read.
+    assert!(
+        plain(frames[0]).contains("[rendering"),
+        "{:?}",
+        ran.texts().len()
+    );
+    assert!(ran.out.contains("\x1b_Ga=t,"), "the first file is shown");
 }

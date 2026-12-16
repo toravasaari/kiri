@@ -431,10 +431,14 @@ fn a_reload_keeps_the_images_of_other_documents() {
     // One of the others is shown, and one has an extent and no outcome.
     let pending = ImageKey::from("https://example.com/pending.png");
     images.shown = vec![many[5].clone()];
-    images.set_extent(
+    images.sized(
         pending.clone(),
-        (3, 4),
-        crate::typeset::images::size::Unit::Css,
+        crate::typeset::images::Measured {
+            size: (3, 4),
+            unit: crate::typeset::images::size::Unit::Css,
+            bytes: 48,
+            print: None,
+        },
     );
     let order_of = |images: &Images| -> Vec<ImageKey> {
         let keys = images.iter().map(|(key, _)| key.clone());
