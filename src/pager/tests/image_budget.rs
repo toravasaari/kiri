@@ -184,19 +184,21 @@ impl<'a> Photos<'a> {
         terminal.sizes.extend(self.sizes);
         let developing = camera.clone();
         let scaled: Rc<RefCell<Vec<usize>>> = Rc::default();
-        let counting = (scaled.clone(), self.reading);
-        // The pictures scaled so far, as reading mode's cache has counted
-        // them, at each read; the cache is made below.
+        let begun: Rc<RefCell<Vec<usize>>> = Rc::default();
+        let counting = ((scaled.clone(), begun.clone()), self.reading);
+        // The pictures scaled and the layouts begun so far, as reading mode's
+        // cache has counted them, at each read; the cache is made below.
         let cache: Rc<RefCell<Option<Rc<RefCell<PictureCache>>>>> = Rc::default();
         let looking = cache.clone();
         terminal.hook = Some(Box::new(move |read| {
             developing.develop(read);
-            if let (scaled, true) = &counting {
-                let count = looking
-                    .borrow()
-                    .as_ref()
-                    .map_or(0, |cache| cache.borrow().scaled());
-                scaled.borrow_mut().push(count);
+            if let ((scaled, begun), true) = &counting {
+                let looking = looking.borrow();
+                let count = |of: fn(&PictureCache) -> usize| {
+                    (looking.as_ref()).map_or(0, |cache| of(&cache.borrow()))
+                };
+                scaled.borrow_mut().push(count(PictureCache::scaled));
+                begun.borrow_mut().push(count(PictureCache::begun));
             }
         }));
         let mut inputs = Inputs::new(Capabilities {
@@ -265,6 +267,7 @@ impl<'a> Photos<'a> {
             out: String::from_utf8_lossy(&terminal.out).into_owned(),
             updates: terminal.updates(),
             scaled: scaled.borrow().clone(),
+            begun: begun.borrow().clone(),
             copies: terminal.copied.clone(),
         }
     }
@@ -294,6 +297,8 @@ struct Run {
     updates: Vec<String>,
     /// In reading mode, how many pictures its cache had scaled at each read.
     scaled: Vec<usize>,
+    /// In reading mode, how many layouts had begun at each read.
+    begun: Vec<usize>,
     /// Reading mode's copies after each frame.
     copies: Vec<Copies>,
 }
@@ -487,6 +492,7 @@ fn photos_decoded_before_the_pager_opened_are_let_go_of_past_the_budget() {
         copies: Vec::new(),
         updates: Vec::new(),
         scaled: Vec::new(),
+        begun: Vec::new(),
     };
     within(&after, 16 * MEGABYTE as u64, bytes_of(SMALL));
 }
@@ -888,6 +894,43 @@ fn with_reading_mode_off_a_photo_let_go_of_with_a_spare_copy_is_read_again() {
     let spare = |copy: &&Weight| copy.key.0.to_string() == "p01.png" && !copy.in_use;
     assert!(turned.weights.iter().any(|copy| spare(&copy)), "{turned:?}");
     assert!(read_again(off..usize::MAX), "{:?}", run.starts);
+}
+
+#[test]
+fn going_back_to_a_view_whose_photos_were_let_go_of_draws_them_from_its_kept_layout() {
+    // The base's photos are let go of while the second document covers it,
+    // but its kept layout holds their copies: going back lays nothing out,
+    // reads nothing and scales nothing, and shows them with no box.
+    let mut keys: Vec<&[u8]> = vec![b"", b"", b"\t", b"\r", b"", b"", b" ", b"", b""];
+    let back = keys.len();
+    keys.extend([BACKSPACE, b"", b"", b"q"]);
+    let mut photos = Photos::new(photos(24, Some("more.md")), SMALL, keys);
+    photos.opens = Some(self::photos(24, None));
+    photos.budget = Some(8 * MEGABYTE as u64);
+    photos.reading = true;
+    let run = photos.run(always);
+    let of_base =
+        (run.started_in(back..usize::MAX).into_iter()).filter(|(document, _)| *document == 0);
+    assert_eq!(of_base.count(), 0, "{:?}", run.starts);
+    assert_eq!(run.begun.last(), Some(&run.begun[back]), "{:?}", run.begun);
+    assert_eq!(
+        run.scaled.last(),
+        Some(&run.scaled[back]),
+        "{:?}",
+        run.scaled
+    );
+    // Less than a photo's pixels is held at the end: those in view are drawn
+    // from their copies.
+    assert!(
+        run.held.last().is_some_and(|held| *held < bytes_of(SMALL)),
+        "{:?}",
+        run.held
+    );
+    let boxed = boxes(&run, back + 1..usize::MAX);
+    assert!(
+        !boxed.is_empty() && boxed.iter().all(|boxed| !boxed),
+        "{boxed:?}"
+    );
 }
 
 /// A run of the photos whose first is an animation of three frames of 6.4

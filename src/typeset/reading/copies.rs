@@ -86,6 +86,9 @@ pub struct PictureCache {
     missed: HashSet<PictureKey>,
     /// How many pictures were scaled, not taken from here.
     scaled: usize,
+    /// How many layouts began.
+    #[cfg(test)]
+    begun: usize,
 }
 
 impl PictureCache {
@@ -105,10 +108,19 @@ impl PictureCache {
         self.scaled
     }
 
+    #[cfg(test)]
+    pub fn begun(&self) -> usize {
+        self.begun
+    }
+
     /// Begins a layout of `scale` of the documents numbered `documents`.
     /// Spare copies of the scale before this one and of this one stay; the
     /// older ones go. Nothing of those documents is missed yet.
     pub fn begin(&mut self, scale: Scale, documents: Range<usize>) {
+        #[cfg(test)]
+        {
+            self.begun += 1;
+        }
         if scale != self.scale {
             self.before = Some(self.scale);
             self.scale = scale;

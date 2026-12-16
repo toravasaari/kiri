@@ -580,9 +580,11 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
     /// Lets go of the pictures past the budget, as the views noted them at
     /// the end of their last rounds on top ([`eviction::evictions`]), and
     /// of the kept layouts whose lines place one, so that those are laid out
-    /// anew with a box in its place. The return screen of the view under the
-    /// top is told to the loads, which keep it with the rest of what is
-    /// protected.
+    /// anew with a box in its place; but not for a picture that reading
+    /// mode's copies hold ([`eviction::by_copy`]): a layout of reading mode
+    /// draws it from its copy, which the layout holds, so only its decoded
+    /// pixels went. The return screen of the view under the top is told to
+    /// the loads, which keep it with the rest of what is protected.
     fn evict(&mut self) {
         let deck: Vec<Sheet> = (self.state.deck.sheets())
             .filter(|sheet| !matches!(sheet, Sheet::Help))
@@ -612,6 +614,10 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
                 Gone::Copy(key) => self.tools.source.copied.let_go(&key),
             }
         }
+        // What is left of the copies, those let go of gone.
+        let copies = self.tools.source.copied.weigh(reading);
+        let held = (&*images, &copies);
+        pixels.retain(|key| eviction::by_copy(held, key).is_none());
         let gone = pixels;
         for (sheet, note) in &self.views.notes {
             if note.places(&gone) {
