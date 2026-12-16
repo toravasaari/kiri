@@ -8,7 +8,7 @@
 //! What a URL means is worked out in `src/typeset/images/url.rs`, which does no I/O.
 
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use image::ImageFormat;
 
@@ -41,6 +41,16 @@ pub(crate) fn load_url(
 ) -> Result<Source, ImageError> {
     let fetched = fetch_url(url, base, max_file_size)?;
     decode_named(&fetched.bytes, fetched.named, max_file_size, fonts)
+}
+
+/// The path an image file of a part is read from: the part's `base` when it
+/// has one, which is the path the file was opened by, and the shown `name`
+/// otherwise.
+pub(crate) fn file_path(name: &str, base: &Path) -> PathBuf {
+    match base.as_os_str().is_empty() {
+        true => PathBuf::from(name),
+        false => base.to_path_buf(),
+    }
 }
 
 /// Loads the image file at `path`, as it is written: not read as a URL.

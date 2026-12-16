@@ -151,12 +151,13 @@ fn told_files(
 /// Shows `given` in the pager as one stream, and prints them as `print_files`
 /// does should it not open, with the images `inputs` holds. The image files
 /// among them are read whole or, among several files, only measured, which
-/// decides whether the pager opens: they are read when it opens, or as each
+/// decides whether the pager opens: they are read near the view, or as each
 /// is printed. One file alone is shown as a document on its own is, without
 /// a header, and the status line names it without its place among files.
 /// A file that failed is in the pager's stream under its header, with why.
 /// Why a file failed, and a warning about a file, are told before the
-/// pager opens, and why the diagram of a diagram file was not drawn after
+/// pager opens, except that an image file read near the view fails after
+/// the pager closes, and why the diagram of a diagram file was not drawn after
 /// it closes; all of them are noted in `failed`. The guard of `opening`
 /// goes once the pager's screen catches the signals. With `opening.later`,
 /// the images of the documents load in the background once the pager has

@@ -17,7 +17,7 @@
 //! they do.
 
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
 
 use super::{
@@ -30,6 +30,7 @@ use crate::diagrams::{Command, ExternalSettings, FormulaColors, NoRenderer, Rend
 use crate::load::Renderers;
 use crate::load::jobs::{Context, Fetch, What};
 use crate::load::loads::Wanted as Entry;
+use crate::load::url::file_path;
 use crate::session::look::Look;
 use crate::typeset::fonts::Fonts;
 use crate::typeset::laid::Laid;
@@ -274,14 +275,11 @@ fn job(
             (Some(fetch), What::Decode)
         }
         Wanted::File(name) => {
-            // The part's base is the path the file was opened by, when it
-            // has one: its name is that path as it is shown, which a path
-            // that is not UTF-8 does not survive.
-            let path = match part.base.as_os_str().is_empty() {
-                true => PathBuf::from(name),
-                false => part.base.to_path_buf(),
+            // The part's base is the path the file was opened by, which a
+            // name that is not UTF-8 does not survive.
+            let fetch = Fetch::Path {
+                path: file_path(name, part.base),
             };
-            let fetch = Fetch::Path { path };
             (Some(fetch), What::Decode)
         }
         Wanted::Diagram {
