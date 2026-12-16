@@ -30,6 +30,7 @@ use crate::diagrams::{Command, ExternalSettings, FormulaColors, NoRenderer, Rend
 use crate::load::Renderers;
 use crate::load::jobs::{Context, Fetch, What};
 use crate::load::loads::Wanted as Entry;
+use crate::load::url::file_path;
 use crate::session::look::Look;
 use crate::typeset::fonts::Fonts;
 use crate::typeset::laid::Laid;
@@ -237,7 +238,7 @@ fn programs(wanted: &[(usize, Wanted<'_>)], renderers: Option<&Renderers>) -> Ve
         Wanted::Diagram { language, .. } => {
             renderers.is_some_and(|renderers| renderers.runs_programs_for([*language]))
         }
-        Wanted::Heading { .. } | Wanted::Url(_) => false,
+        Wanted::Heading { .. } | Wanted::Url(_) | Wanted::File(_) => false,
     };
     wanted.iter().map(|(_, image)| program(image)).collect()
 }
@@ -270,6 +271,14 @@ fn job(
             let fetch = Fetch::Url {
                 url: url.to_owned(),
                 base: part.base.to_path_buf(),
+            };
+            (Some(fetch), What::Decode)
+        }
+        Wanted::File(name) => {
+            // The part's base is the path the file was opened by, which a
+            // name that is not UTF-8 does not survive.
+            let fetch = Fetch::Path {
+                path: file_path(name, part.base),
             };
             (Some(fetch), What::Decode)
         }

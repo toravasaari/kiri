@@ -129,7 +129,7 @@ pub(crate) fn shown_urls(document: &Document) -> Vec<&str> {
     (wanted.into_iter())
         .filter_map(|image| match image {
             Wanted::Url(url) => Some(url),
-            Wanted::Diagram { .. } | Wanted::Heading { .. } => None,
+            Wanted::Diagram { .. } | Wanted::Heading { .. } | Wanted::File(_) => None,
         })
         .collect()
 }
@@ -137,6 +137,9 @@ pub(crate) fn shown_urls(document: &Document) -> Vec<&str> {
 /// An image a document shows as a block.
 pub(crate) enum Wanted<'a> {
     Url(&'a str),
+    /// An image file named on the command line, by the path it is read
+    /// from, as it is written: not a URL.
+    File(&'a str),
     /// A code block drawn as a diagram, and the line it starts on.
     Diagram {
         language: &'a str,
@@ -162,7 +165,7 @@ impl Wanted<'_> {
 
     pub(crate) fn key(&self, looks: &Looks) -> ImageKey {
         match *self {
-            Wanted::Url(url) => ImageKey::from(url),
+            Wanted::Url(name) | Wanted::File(name) => ImageKey::from(name),
             Wanted::Heading {
                 level,
                 ref words,
@@ -214,7 +217,8 @@ fn collect_blocks<'a>(
                 collect_blocks(blocks, (places, path), renderer, (None, inline), wanted)
             }
             // A term is never a lone image.
-            Block::List(List { items, .. }) | Block::DefinitionList(DefinitionList { items, .. }) => {
+            Block::List(List { items, .. })
+            | Block::DefinitionList(DefinitionList { items, .. }) => {
                 for (number, item) in items.iter().enumerate() {
                     path.push(number);
                     let inside = (places, &mut *path);
@@ -257,9 +261,8 @@ fn collect_blocks<'a>(
             | Block::ThematicBreak
             | Block::Html(_)
             | Block::Note(_)
-            | Block::Error(_)
-            // Its pixels are not loaded from a URL.
-            | Block::ImageFile(_) => {}
+            | Block::Error(_) => {}
+            Block::ImageFile(name) => wanted.push(Wanted::File(name)),
         }
         path.pop();
     }

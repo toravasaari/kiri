@@ -8,7 +8,7 @@
 //! What a URL means is worked out in `src/typeset/images/url.rs`, which does no I/O.
 
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use image::ImageFormat;
 
@@ -43,6 +43,26 @@ pub(crate) fn load_url(
     decode_named(&fetched.bytes, fetched.named, max_file_size, fonts)
 }
 
+/// The path an image file of a part is read from: the part's `base` when it
+/// has one, which is the path the file was opened by, and the shown `name`
+/// otherwise.
+pub(crate) fn file_path(name: &str, base: &Path) -> PathBuf {
+    match base.as_os_str().is_empty() {
+        true => PathBuf::from(name),
+        false => base.to_path_buf(),
+    }
+}
+
+/// Loads the image file at `path`, as it is written: not read as a URL.
+pub(crate) fn load_path(
+    path: &Path,
+    max_file_size: u64,
+    fonts: &Fonts,
+) -> Result<Source, ImageError> {
+    let fetched = read_file(path, max_file_size)?;
+    decode_named(&fetched.bytes, fetched.named, max_file_size, fonts)
+}
+
 /// Reads the image at `url` as [`load_url`] does before it decodes it: the
 /// bytes of a `data:` URL, or of a local file, with how the file looked.
 pub(crate) fn fetch_url(url: &str, base: &Path, max_file_size: u64) -> Result<Fetched, ImageError> {
@@ -74,7 +94,7 @@ pub(crate) fn fetch_url(url: &str, base: &Path, max_file_size: u64) -> Result<Fe
 /// before they are opened: reading `/dev/zero` never ends, and opening a
 /// pipe waits for a writer. So is a file larger than `limit` bytes,
 /// without reading more of it than that.
-fn read_file(path: &Path, limit: u64) -> Result<Fetched, ImageError> {
+pub(crate) fn read_file(path: &Path, limit: u64) -> Result<Fetched, ImageError> {
     let unreadable = |error: io::Error| match error.kind() {
         io::ErrorKind::NotFound => ImageError::Missing(path.to_owned()),
         _ => ImageError::Unreadable {

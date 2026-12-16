@@ -32,6 +32,7 @@ fn wanted_by_the_plan(document: &Document) -> Vec<String> {
     (wanted.iter())
         .map(|image| match image {
             Wanted::Url(url) => format!("image {url}"),
+            Wanted::File(name) => format!("image file {name}"),
             Wanted::Diagram { language, .. } => {
                 let name = crate::typeset::diagrams::language::language(language)
                     .map_or(*language, |known| known.name);
@@ -377,7 +378,7 @@ fn the_images_and_headings_inside_a_centred_wrapper_are_wanted_as_at_the_top_lev
         );
         (wanted.iter())
             .map(|image| match image {
-                Wanted::Url(url) => (*url).to_owned(),
+                Wanted::Url(url) | Wanted::File(url) => (*url).to_owned(),
                 Wanted::Heading { level, cell, .. } => format!("heading {level} {cell:?}"),
                 Wanted::Diagram { .. } => unreachable!("no diagram"),
             })
@@ -445,4 +446,10 @@ Text with ![a](a.png) and ![b](b.png) inline.
     assert_eq!(keys(true, 2), [key("a.png"), key("b.png"), key("h.png")]);
     // A part that does not read images in text has none.
     assert!(keys(false, 2).is_empty());
+}
+
+#[test]
+fn an_image_file_is_wanted_by_the_name_it_is_read_from() {
+    let document = Document::new(vec![Block::ImageFile("a#1.jpg".to_owned())]);
+    assert_eq!(wanted_by_the_plan(&document), ["image file a#1.jpg"]);
 }

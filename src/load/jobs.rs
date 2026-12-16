@@ -17,7 +17,7 @@ use crate::diagrams::{FormulaColors, Renderer, Request};
 use crate::images::{
     HeadingWord, ImageError, ImageKey, LevelLook, LoadOptions, Source, draw_heading,
 };
-use crate::load::url::{Fetched, fetch_url};
+use crate::load::url::{Fetched, fetch_url, read_file};
 use crate::session::look::Look;
 use crate::typeset::fonts::Fonts;
 use crate::typeset::images::decode::{decode_named_as, measure_named};
@@ -31,6 +31,9 @@ use crate::typeset::theme::Paper;
 pub(crate) enum Fetch {
     /// An image file or `data:` URL, with relative paths from `base`.
     Url { url: String, base: PathBuf },
+    /// An image file named on the command line, read by its path as it is
+    /// written, not as a URL: `a#1.jpg` and `ab:c.png` are files.
+    Path { path: PathBuf },
 }
 
 impl Fetch {
@@ -38,6 +41,7 @@ impl Fetch {
     fn run(&self, max_file_size: u64) -> Result<Fetched, ImageError> {
         match self {
             Fetch::Url { url, base } => fetch_url(url, base, max_file_size),
+            Fetch::Path { path } => read_file(path, max_file_size),
         }
     }
 }
@@ -154,12 +158,12 @@ impl Job {
     }
 
     /// Whether the pager may let go of the pixels of its image, to keep to
-    /// the budget of decoded pictures, and load it again: an image file or
-    /// `data:` URL that is decoded, shown nowhere in the middle of text.
+    /// the budget of decoded pictures, and load it again: an image file, one
+    /// named by its path too, or `data:` URL that is decoded, shown nowhere in the middle of text.
     /// Diagrams and headings are not, nor an image in text, which would
     /// fall back to its alt text.
     pub fn may_go(&self) -> bool {
-        matches!(self.fetch, Some(Fetch::Url { .. }))
+        matches!(self.fetch, Some(Fetch::Url { .. } | Fetch::Path { .. }))
             && matches!(self.compute, What::Decode)
             && !self.in_text
     }
@@ -363,6 +367,31 @@ mod tests {
         assert!(in_text.measuring().is_none());
         let named = Job::named("heading");
         assert!(named.measuring().is_none());
+    }
+
+    #[test]
+    fn files_named_like_urls_are_fetched_by_their_paths() {
+        let png = crate::load::tests::fixtures().join("images/pattern.png");
+        let scratch = crate::testing::Scratch::new("named-like-urls");
+        for name in ["a#1.jpg", "100%.jpg", "ab:c.png", "a?b.png"] {
+            std::fs::copy(&png, scratch.join(name)).unwrap();
+            let job = Job::path(&scratch.join(name));
+            assert!(run(&job).is_ok(), "{name}: {:?}", run(&job).err());
+            let twin = job.measuring().expect("a path job may go");
+            assert!(matches!(twin.fetch, Some(Fetch::Path { .. })));
+            assert_eq!(measured(run(&twin)).size, (320, 240), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_job_that_reads_a_path_may_be_let_go_of() {
+        let job = Job::path(std::path::Path::new("a.png"));
+        assert!(job.may_go());
+        let in_text = Job {
+            in_text: true,
+            ..job
+        };
+        assert!(!in_text.may_go());
     }
 
     #[test]

@@ -444,69 +444,6 @@ fn with_images_in(name: &str, args: &[&str], rows: u16, keys: &[&[u8]]) -> (Exit
     })
 }
 
-/// How long after kiri starts the reader presses Ctrl-C in
-/// [`photos_read_before_the_pager`].
-const CTRL_C_AFTER: Duration = Duration::from_millis(500);
-
-/// Runs kiri on 24 copies of a large photo, paged on auto in a window of 5
-/// rows; with `ctrl_c`, the reader presses Ctrl-C [`CTRL_C_AFTER`] after
-/// kiri starts, while the files are read before the pager opens, otherwise `q`
-/// once the pager shows. Returns how kiri exited and how long it took.
-fn photos_read_before_the_pager(ctrl_c: bool) -> (ExitStatus, Duration) {
-    let photo = crate::common::fixtures().join("images/photo-large.jpg");
-    let prepare = |dir: &std::path::Path| {
-        for number in 0..24 {
-            std::fs::copy(&photo, dir.join(format!("photo-{number:02}.jpg"))).unwrap();
-        }
-    };
-    let names: Vec<String> = (0..24)
-        .map(|number| format!("photo-{number:02}.jpg"))
-        .collect();
-    let mut args = vec!["--mode", "kitty"];
-    args.extend(names.iter().map(String::as_str));
-    let setup = Setup {
-        meanwhile: ctrl_c.then_some(|terminal, _| {
-            std::thread::sleep(CTRL_C_AFTER);
-            press(terminal, b"\x03");
-        }),
-        ..Setup::default()
-    };
-    let started = std::time::Instant::now();
-    let mut quit = false;
-    let act = |seen: &[u8], terminal: &mut std::fs::File, _: &std::process::Child| {
-        if !quit && text(seen).contains(ENTER) {
-            press(terminal, b"q");
-            quit = true;
-        }
-    };
-    let (status, _, _) =
-        in_terminal_seeing("pager-photos-ctrl-c", prepare, &args, 5, None, setup, act);
-    (status, started.elapsed())
-}
-
-#[test]
-fn ctrl_c_ends_kiri_at_once_while_the_image_files_are_read_before_the_pager() {
-    use std::os::unix::process::ExitStatusExt;
-
-    if crate::common::timing_off() {
-        return;
-    }
-    let (status, whole) = photos_read_before_the_pager(false);
-    assert!(status.success(), "{status:?}");
-    let (status, interrupted) = photos_read_before_the_pager(true);
-    assert_eq!(status.signal(), Some(2), "{status:?}");
-    // Both counted from Ctrl-C, which comes CTRL_C_AFTER after the start,
-    // or a little later on a busy machine.
-    let left = whole
-        .checked_sub(CTRL_C_AFTER)
-        .unwrap_or_else(|| panic!("the reads take {whole:?}, done before Ctrl-C"));
-    let after = interrupted.saturating_sub(CTRL_C_AFTER);
-    assert!(
-        after < left / 2,
-        "Ctrl-C ended kiri after {after:?}, the reads had {left:?} left"
-    );
-}
-
 #[test]
 fn an_image_file_on_its_own_is_scaled_to_the_window_and_paged_only_with_p() {
     let args = ["--mode", "kitty", "a.png"];

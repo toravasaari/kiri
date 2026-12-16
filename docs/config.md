@@ -340,9 +340,9 @@ these that is given decides:
 
 What it counts and what it does not:
 
-- It counts decoded pictures: image files and `data:` URLs read for the
-  pager. Diagrams, headings and pictures in the middle of a line of text
-  are small and stay; so does an image file given as an argument.
+- It counts decoded pictures: image files, those given as arguments among
+  several too, and `data:` URLs read for the pager. Diagrams, headings and
+  pictures in the middle of a line of text are small and stay.
 - It counts the scaled copies reading mode draws its pages with, in both
   modes, so a little less room is left for decoded pictures: a copy is the
   size a picture is shown at, often a fifth of a photo's decoded size or
@@ -375,6 +375,14 @@ What it counts and what it does not:
   and read it again); the `[rendering: n/m]` in the status line
   is counted once for each layout, so it does not show one that started
   while the view scrolled.
+
+An image file given as an argument among several, as `kiri *.jpg`, is
+measured before the pager opens and read when the view comes near it, like
+a picture of a document; that is why 24 large photos do not all sit in
+memory. A file whose body is broken is found when kiri reads it: near the
+view, or sooner when the budget has room, as it does for small photos. A file
+with a good header and a cut-short body then fails kiri once the pager has
+shown its error; with a tight budget, one the view never reached does not.
 
 Printing has no budget.
 
@@ -603,9 +611,7 @@ while standard error says `kiri: loading images 1/3… (space: open
 now)`, either key opens the pager at once, with the images that have
 come, and the rest load in the background as with `background`. Other
 keys do nothing meanwhile and are not kept for the pager, and Ctrl-C
-ends kiri as it does whenever it waits. Image files named on the command
-line are read before the pager opens, and a key does not skip that.
-Where the pager may not open,
+ends kiri as it does whenever it waits. Where the pager may not open,
 such as in print mode or with paging on `auto` for a document that
 fits, there is no hint and the keys do nothing, and so it is when
 standard error is not a terminal, as in `kiri -p notes.md 2>log`, where

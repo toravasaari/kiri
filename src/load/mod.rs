@@ -23,7 +23,7 @@ use crate::images::{Images, LoadOptions, Part, Wanted, draw_heading, plan};
 use crate::typeset::fonts::Fonts;
 use crate::typeset::images::drawn::finish_diagram;
 use crate::typeset::model::Document;
-use url::load_url;
+use url::{file_path, load_path, load_url};
 
 mod builds;
 pub mod fonts;
@@ -92,7 +92,9 @@ pub fn load_parts(
                 let request = Request::new(language, source, options.theme);
                 Some(request.in_colors(options.formula))
             }
-            Wanted::Diagram { .. } | Wanted::Url(_) | Wanted::Heading { .. } => None,
+            Wanted::Diagram { .. } | Wanted::Url(_) | Wanted::File(_) | Wanted::Heading { .. } => {
+                None
+            }
         })
         .collect();
     let total = requests.len();
@@ -118,6 +120,7 @@ pub fn load_parts(
         let loaded = match image {
             _ if have.is_some() => have.take().expect("an image kept"),
             Wanted::Url(url) => load_url(url, part.base, max_file_size, fonts),
+            Wanted::File(name) => load_path(&file_path(name, part.base), max_file_size, fonts),
             Wanted::Heading {
                 level, ref words, ..
             } => match &options.headings {

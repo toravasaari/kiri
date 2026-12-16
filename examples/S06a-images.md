@@ -425,6 +425,24 @@ Photo 7 of 8.
 
 Photo 8 of 8.
 
+### Photos given on the command line
+
+Photos given as arguments are read near the view too, not all when the
+pager opens. From the `examples` directory, give kiri several large photos
+under different names, such as the same photo copied:
+
+```
+mkdir -p /tmp/photos && for n in 1 2 3 4 5 6 7 8; do
+  cp ../tests/fixtures/images/photo-large.jpg /tmp/photos/photo-$n.jpg
+done
+kiri /tmp/photos/*.jpg
+```
+
+The pager opens at once, with a box for each photo and the first one
+filling in. Scroll down and back up: a photo fills its box when you get near
+it, and the ones far away are let go of, so memory stays near the
+[budget](../docs/config.md#image-budget). Try it with `-p` too.
+
 ## In reading mode
 
 In reading mode, which is the default, an image is in the page at its

@@ -112,12 +112,14 @@ a pixel (an SVG is parsed instead) and laid out as the pixels would be.
 Reading a size still reads the whole file, up to the size limit, before its
 header is parsed, though one file at a time (`read_size_as` in
 `src/typeset/images/decode.rs`). A file whose body is broken is counted at
-its header's size, and the pager shows it as an error once it is read. An
-image file is read when the pager opens, and the pager then holds every
-decoded image: 24 photos of 4845 by 2980 pixels take about 1.4 GB. When the
-files are printed, including when no screen can open, an image file is read
-only as it is shown, so that no more than one is held, about 150 MB for
-the same photos.
+its header's size, and the pager shows it as an error once kiri reads it, near
+the view or sooner when the budget has room, and its load fails; the frontend tells why once the pager has quit, with
+a failure status. An image file among several is a job of the pager's loads,
+read near the view and let go of by the budget like a picture of a document
+(`Fetch::Path` in `src/load/jobs.rs`, `Wanted::File` in
+`src/typeset/images/plan.rs`). When the files are printed, including when no
+screen can open, an image file is read only as it is shown, so that no more
+than one is held, about 150 MB for 24 photos of 4845 by 2980 pixels.
 An image file or a diagram file given alone is one file among one: the
 pager shows it as a document on its own, without a header, and has nothing
 to reload. A document given alone goes the same way, with a few differences
@@ -443,7 +445,7 @@ let go of. A picture let go of
 keeps its size, so it is laid out as a box of the same rows, and the
 layouts kept with its pixels are dropped; it is read again when it is
 protected again, also while the view scrolls. Only image files decoded go:
-not diagrams, headings, an image file given as an argument, nor a picture
+not diagrams, headings, nor a picture
 shown in the middle of text. Such a picture that was never read is measured
 first, by a load that reads its size with no pixel decoded: it then lays
 out as one let go of, and is decoded only once it is protected. The status
@@ -622,8 +624,8 @@ resize needs (`src/pager/extend.rs`); the view grows with the lines
 (`src/session/view.rs`). In reading mode the layout made before the screen
 opens, which decides whether the document is paged, stops as soon as it is
 longer than the window, and the pager goes on from it
-(`src/frontend/pager.rs`); image files that are only measured keep the whole
-layout, as they are read when the screen opens. A `G` or a jump to a place
+(`src/frontend/pager.rs`), image files among several included, which are only
+measured until the view gets near them. A `G` or a jump to a place
 not laid out yet waits for the layout a few pages at a time: between two
 pieces the terminal is read, so
 that `q` and Ctrl-C end the wait, and the layout is drawn with

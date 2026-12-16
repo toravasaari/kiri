@@ -698,15 +698,20 @@ impl Layout<'_> {
                 let content = [Inline::Text(note.clone())];
                 self.paragraph(&content, &self.muted(Style::default()), width)
             }
-            Block::Error(message) => {
-                let spans = [Span::new(
-                    &format!("✗ {message}"),
-                    self.style(Style::fg(self.look.error)),
-                )];
-                wrap(&spans, width).into_iter().map(Line::new).collect()
-            }
+            Block::Error(message) => self.error_lines(message, width),
             Block::ImageFile(name) => self.image_file(name, width),
         }
+    }
+
+    /// The line that says `message` as an error, `✗ message` in the error
+    /// colour, wrapped to `width`: a file that cannot be shown, and an
+    /// image file that failed to load.
+    pub(super) fn error_lines(&self, message: &str, width: usize) -> Vec<Line> {
+        let spans = [Span::new(
+            &format!("✗ {message}"),
+            self.style(Style::fg(self.look.error)),
+        )];
+        wrap(&spans, width).into_iter().map(Line::new).collect()
     }
 
     /// Says that the image rows of `lines` stand in the place of the bytes

@@ -431,10 +431,14 @@ fn a_reload_keeps_the_images_of_other_documents() {
     // One of the others is shown, and one has an extent and no outcome.
     let pending = ImageKey::from("https://example.com/pending.png");
     images.shown = vec![many[5].clone()];
-    images.set_extent(
+    images.sized(
         pending.clone(),
-        (3, 4),
-        crate::typeset::images::size::Unit::Css,
+        crate::typeset::images::Measured {
+            size: (3, 4),
+            unit: crate::typeset::images::size::Unit::Css,
+            bytes: 48,
+            print: None,
+        },
     );
     let order_of = |images: &Images| -> Vec<ImageKey> {
         let keys = images.iter().map(|(key, _)| key.clone());
@@ -1370,4 +1374,54 @@ fn only_an_image_file_shown_nowhere_in_text_may_have_its_pixels_let_go_of() {
         .map(crate::images::Job::may_go)
         .collect();
     assert_eq!(others, [false, false]);
+}
+
+#[test]
+fn an_image_file_is_a_job_that_reads_its_path_and_may_be_let_go_of() {
+    let settings = settings(&["/bin/false"]);
+    let env = Environment::default();
+    let loading = plain_loading(&env, &settings);
+    let document = Document::new(vec![crate::typeset::model::Block::ImageFile(
+        "a#1.jpg".to_owned(),
+    )]);
+    let part = Part {
+        number: 3,
+        by_line: false,
+        ..alone(&document, Path::new(""))[0]
+    };
+    let jobs = jobs(&[part], &loading);
+    assert_eq!(jobs.len(), 1, "{jobs:?}");
+    let job = &jobs[0];
+    assert_eq!(job.key, ImageKey::from("a#1.jpg").in_document(3));
+    assert!(
+        matches!(&job.fetch, Some(Fetch::Path { path }) if path == Path::new("a#1.jpg")),
+        "{:?}",
+        job.fetch
+    );
+    assert!(job.may_go());
+    assert!(job.measuring().is_some());
+}
+
+#[test]
+fn an_image_file_is_read_from_the_path_its_part_gives_when_it_has_one() {
+    // The name shown for a file is lossy for a path that is not UTF-8, so the
+    // part carries the path the file was opened by.
+    let settings = settings(&["/bin/false"]);
+    let env = Environment::default();
+    let loading = plain_loading(&env, &settings);
+    let document =
+        crate::typeset::model::Document::new(vec![crate::typeset::model::Block::ImageFile(
+            "shown-name.jpg".to_owned(),
+        )]);
+    let part = Part {
+        base: Path::new("dir/real-path.jpg"),
+        ..alone(&document, Path::new(""))[0]
+    };
+    let jobs = jobs(&[part], &loading);
+    assert!(
+        matches!(&jobs[0].fetch, Some(Fetch::Path { path }) if path == Path::new("dir/real-path.jpg")),
+        "{:?}",
+        jobs[0].fetch
+    );
+    assert_eq!(jobs[0].key, ImageKey::from("shown-name.jpg").in_document(0));
 }

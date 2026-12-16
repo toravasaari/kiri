@@ -260,10 +260,10 @@ pub struct Measured {
 }
 
 /// What [`read_image_as`] reads from the file, with no pixel decoded: the
-/// natural size of the image, as [`Source::size`] gives it, and the unit
-/// of that size. Raster images give it from their headers, turned upright
-/// by their EXIF orientation as decoding does; an SVG is parsed, which is
-/// all it takes to know its size. It fails as `read_image_as` does for a
+/// natural size of the image, as [`Source::size`] gives it, the unit
+/// of that size and the bytes it takes decoded ([`Measured`]). Raster images
+/// give it from their headers, turned upright by their EXIF orientation as
+/// decoding does; an SVG is parsed, which is all it takes to know its size. It fails as `read_image_as` does for a
 /// file that is too large or cannot be read, and for a header that is not
 /// one; a file that has one can still fail to decode.
 pub fn read_size_as(
@@ -272,7 +272,7 @@ pub fn read_size_as(
     format: Format,
     max_file_size: u64,
     fonts: &Fonts,
-) -> Result<((u32, u32), Unit), ImageError> {
+) -> Result<Measured, ImageError> {
     let bytes = url::read_at_most(reader, max_file_size)
         .map_err(|error| ImageError::Unreadable {
             path: path.to_owned(),
@@ -283,14 +283,17 @@ pub fn read_size_as(
             limit: max_file_size,
         })?;
     match format {
-        Format::Detect => measure_named(&bytes, None, max_file_size, fonts)
-            .map(|measured| (measured.size, measured.unit)),
-        Format::Svg => measured_svg(&bytes, max_file_size, fonts)
-            .map(|measured| (measured.size, measured.unit)),
+        Format::Detect => measure_named(&bytes, None, max_file_size, fonts),
+        Format::Svg => measured_svg(&bytes, max_file_size, fonts),
         Format::Raster(format) => converted(kiri_tr_image_utils::dimensions_as(
             &bytes, format, MAX_PIXELS,
         ))
-        .map(|size| (size, Unit::Pixel)),
+        .map(|size| Measured {
+            size,
+            unit: Unit::Pixel,
+            bytes: pixel_bytes(size),
+            print: None,
+        }),
     }
 }
 

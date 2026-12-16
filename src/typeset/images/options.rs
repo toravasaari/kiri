@@ -217,7 +217,8 @@ pub struct Part<'a> {
     pub document: &'a Document,
     /// Its number in the session, which the keys of its images carry.
     pub number: usize,
-    /// The directory that its relative image paths start from.
+    /// The directory that its relative image paths start from; for an image
+    /// file named on the command line, the path of the file itself.
     pub base: &'a Path,
     /// Whether a warning names a diagram by its line in the document, or
     /// by its own first line, as `LoadOptions::by_line` says.

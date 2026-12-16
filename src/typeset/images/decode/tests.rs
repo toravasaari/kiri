@@ -34,7 +34,8 @@ fn the_size_read_from_a_header_is_the_size_of_the_decoded_image() {
         let read = |size| match size {
             true => {
                 let file = std::fs::File::open(&path).unwrap();
-                read_size_as(file, &path, Format::Detect, DEFAULT_MAX_FILE_SIZE, &fonts).map(Some)
+                read_size_as(file, &path, Format::Detect, DEFAULT_MAX_FILE_SIZE, &fonts)
+                    .map(|measured| Some((measured.size, measured.unit)))
             }
             false => {
                 let file = std::fs::File::open(&path).unwrap();

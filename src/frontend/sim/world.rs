@@ -3,6 +3,7 @@
 use super::ran::Ran;
 use crate::frontend::Failure;
 use crate::images::{ImageError, ImageKey, Source};
+use crate::load::jobs::Loaded;
 use crate::load::runner::{Done, Queued, Runner};
 use crate::present::seen::Seen;
 use crate::session::look::Look;
@@ -160,6 +161,9 @@ pub(super) struct World {
     /// Each file opened for reading, by its path, with how much had been
     /// written to the terminal when it was opened.
     pub(super) opened: RefCell<Vec<(String, usize)>>,
+    /// How many files had been opened at each time the run set a handler
+    /// for the signals or the pager's screen caught them.
+    pub(super) caught: RefCell<Vec<usize>>,
     /// Each image file that a load started to read, with the directory its
     /// relative path is read from.
     pub(super) fetched: RefCell<Vec<(String, PathBuf)>>,
@@ -218,6 +222,7 @@ impl World {
             log: Arc::default(),
             seen: RefCell::new(Vec::new()),
             opened: RefCell::new(Vec::new()),
+            caught: RefCell::new(Vec::new()),
             fetched: RefCell::new(Vec::new()),
             size: Cell::new(WindowSize {
                 columns,
@@ -287,7 +292,7 @@ impl World {
             due
         };
         for coming in due {
-            coming.arrival.come(coming.image);
+            coming.arrival.come_as(coming.image);
         }
     }
 
@@ -317,6 +322,7 @@ impl World {
             log,
             seen: self.seen.take(),
             opened: self.opened.take(),
+            caught: self.caught.take(),
             fetched: self.fetched.take(),
             waits: self.waits.take(),
             elapsed: self.elapsed.get(),
@@ -332,7 +338,7 @@ impl World {
 pub(super) struct Coming {
     pub(super) at: Duration,
     pub(super) arrival: crate::load::testing::Arrival,
-    pub(super) image: Result<Source, ImageError>,
+    pub(super) image: Result<Loaded, ImageError>,
 }
 
 /// What the script says a load of an image comes to, one for each time the
@@ -384,10 +390,31 @@ impl Runner for SimRunner {
                     }
                 }),
             };
+            // An image file that the script says nothing of is read from the
+            // disk of the run, as the real load reads it.
+            let unscripted = next.is_none() && queued.reads_a_path();
             drop(loading);
+            if unscripted {
+                let (path, _) = queued.fetches().expect("a path to read");
+                let written = self.world.log.written(Stream::Out);
+                (self.world.opened.borrow_mut()).push((path.to_owned(), written));
+                let bytes = self.world.disk.borrow().bytes(path);
+                let image = match bytes {
+                    Ok(bytes) => queued.computed(bytes),
+                    Err(_) => Err(ImageError::Missing(path.into())),
+                };
+                let at = self.world.elapsed.get();
+                let arrival = queued.arrival(done);
+                (self.world.coming.borrow_mut()).push(Coming { at, arrival, image });
+                continue;
+            }
             let Some((after, image)) = next else {
                 continue;
             };
+            let image = image.map(|source| match queued.measures() {
+                true => Loaded::Size(crate::load::testing::measured(&source)),
+                false => Loaded::Pixels(source),
+            });
             let at = self.world.elapsed.get() + after;
             let arrival = queued.arrival(done);
             self.world
