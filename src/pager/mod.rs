@@ -43,13 +43,12 @@
 //! resize, a load or a reload's result asks for, are in
 //! `src/session/step.rs`.
 
-use std::cell::RefCell;
 use std::io::{self, Write};
 use std::ops::Range;
 use std::path::Path;
-use std::rc::Rc;
 use std::time::{Duration, Instant};
 
+use self::copies::Copied;
 use self::idle::{Again, Before};
 use self::layouts::{Layouts, Views};
 use self::ready::Ready;
@@ -77,7 +76,7 @@ use crate::typeset::images::size::cell_size;
 use crate::typeset::inputs::Inputs;
 use crate::typeset::laid::Laid;
 use crate::typeset::model::Document;
-use crate::typeset::reading::engine::{PictureCache, PictureKey, Reading};
+use crate::typeset::reading::engine::Reading;
 use crate::typeset::style::Line;
 
 /// The terminal the pager shows a document on.
@@ -619,12 +618,8 @@ struct Origin<'r, 'l> {
     /// The view, whether reading mode was on and the cells when `planned`
     /// was made; `None` before.
     planned_for: Option<(ViewId, bool, (u16, u16))>,
-    /// The cache of reading mode's scaled copies, whichever of reading mode
-    /// and the mode `M` turns to is on: it is the same cache in both.
-    pictures: Option<Rc<RefCell<PictureCache>>>,
-    /// The documents of the views closed whose copies a layout still held
-    /// then.
-    closed: Vec<usize>,
+    /// Reading mode's scaled copies, which the budget weighs.
+    copied: Copied,
     /// The most bytes of decoded pictures and copies to keep.
     budget: u64,
     /// The pictures the view under the one on top showed when it was left,
@@ -717,59 +712,16 @@ impl Origin<'_, '_> {
                 let made = || Note::of(lines, visible, self.may_go(), weigh);
                 note.get_or_insert_with(made).clone()
             };
-            let held = (images, &self.copies(self.reading_planned()));
+            let held = (images, &self.copies());
             self.lets_go = eviction::lets_go(held, self.budget, top, &self.return_screen);
         }
     }
 
-    /// The copies reading mode holds, as the budget weighs them; `reading`
-    /// tells whether reading mode is on.
-    fn copies(&self, reading: bool) -> Copies {
-        let weights = (self.pictures.as_ref()).map_or(Vec::new(), |cache| cache.borrow().weights());
-        Copies {
-            weights,
-            drawn: reading,
-        }
-    }
-
-    /// Lets go of the spare copy `key`.
-    fn let_go(&self, key: &PictureKey) {
-        if let Some(cache) = &self.pictures {
-            cache.borrow_mut().let_go(key);
-        }
-    }
-
-    /// Lets go of the spare copies of the images of `document`, which is
-    /// closed. The layouts that hold some of them go only after this, so the
-    /// document is told again at the start of the next round
-    /// ([`Origin::forget_closed`]), by which time those are spare.
-    fn forget_copies(&mut self, document: usize) {
-        self.closed.push(document);
-        if let Some(cache) = &self.pictures {
-            cache.borrow_mut().forget(document);
-        }
-    }
-
-    /// Lets go of the copies of the closed documents that were held when
-    /// they were closed, and are spare now. A document stays told until
-    /// the cache holds no copy of it.
-    fn forget_closed(&mut self) {
-        let Some(cache) = &self.pictures else { return };
-        if self.closed.is_empty() {
-            return;
-        }
-        let mut cache = cache.borrow_mut();
-        for document in &self.closed {
-            cache.forget(*document);
-        }
-        let left = cache.weights();
-        let held = |document: &usize| left.iter().any(|copy| copy.key.0.document() == *document);
-        self.closed.retain(held);
-    }
-
-    /// Whether the mode the images were last planned for is reading mode.
-    fn reading_planned(&self) -> bool {
-        self.planned_for.is_some_and(|(_, reading, _)| reading)
+    /// The copies reading mode holds, as the budget weighs them, in the mode
+    /// the images were last planned for.
+    fn copies(&self) -> Copies {
+        let reading = self.planned_for.is_some_and(|(_, reading, _)| reading);
+        self.copied.weigh(reading)
     }
 
     /// The planned pictures that may be let go of, in the order of the
@@ -984,6 +936,7 @@ fn carry(
 
 mod animate;
 mod away;
+mod copies;
 pub(crate) mod extend;
 pub(crate) mod idle;
 pub(crate) mod layouts;

@@ -24,6 +24,7 @@
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
+use super::copies::Copied;
 use super::extend::{self, near};
 use super::{Driver, Options, Origin, Planned, Terminal, Tools, cell_size, loading, ready};
 use crate::images::{Arrived, Loaded, Loads, Placeholder};
@@ -502,7 +503,7 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
             "a session with a file to read comes with a way to read it"
         );
         let reads = session.reread(base).is_some();
-        let pictures = (inputs.reading.as_ref().or(reading.as_ref())).map(|r| r.pictures.clone());
+        let copied = Copied::of(inputs.reading.as_ref().or(reading.as_ref()));
         let setup = (reading.as_ref(), warnings, reads);
         let state = ready::state_for(&pager, inputs, setup, terminal.now());
         let size = terminal.size();
@@ -536,8 +537,7 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
                     hidden: false,
                     planned: Vec::new(),
                     planned_for: None,
-                    pictures,
-                    closed: Vec::new(),
+                    copied,
                     budget: image_budget as u64,
                     return_screen: Vec::new(),
                     wanted_at: None,
@@ -594,9 +594,9 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
         let under = notes.len().checked_sub(2).and_then(|under| notes[under]);
         self.tools.source.return_screen =
             under.map_or(Vec::new(), |note| note.in_view().cloned().collect());
-        self.tools.source.forget_closed();
+        self.tools.source.copied.forget_closed();
         let reading = self.tools.inputs.reading.is_some();
-        let copies = self.tools.source.copies(reading);
+        let copies = self.tools.source.copied.weigh(reading);
         let (images, budget) = (&mut self.tools.inputs.images, self.tools.source.budget);
         let gone = eviction::evictions(images, &copies, budget, &notes);
         if gone.is_empty() {
@@ -609,7 +609,7 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
                     images.evict(&key);
                     pixels.insert(key);
                 }
-                Gone::Copy(key) => self.tools.source.let_go(&key),
+                Gone::Copy(key) => self.tools.source.copied.let_go(&key),
             }
         }
         let gone = pixels;
@@ -728,7 +728,7 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
             let number = shown.document(0);
             self.layouts.drop_layout(Sheet::View(gone));
             self.tools.inputs.images.forget(number);
-            self.tools.source.forget_copies(number);
+            self.tools.source.copied.close(number);
             if let Some(files) = self.tools.source.files.as_deref_mut() {
                 files.forget(number);
             }
