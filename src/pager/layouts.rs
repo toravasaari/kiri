@@ -614,7 +614,11 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
                 Gone::Copy(key) => self.tools.source.copied.let_go(&key),
             }
         }
-        // What is left of the copies, those let go of gone.
+        // What is left of the copies, those let go of gone. Defensive: a copy
+        // is let go of only when no layout holds it, and a layout that shows
+        // a picture from a copy holds that copy, so the weights from before
+        // the loop would give the same answer in every case a layout can
+        // reach; no test tells the two apart.
         let copies = self.tools.source.copied.weigh(reading);
         let held = (&*images, &copies);
         pixels.retain(|key| eviction::by_copy(held, key).is_none());
