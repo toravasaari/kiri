@@ -40,6 +40,20 @@ impl Job {
         }
     }
 
+    /// The job of the image file at `path`, read by its path.
+    pub(crate) fn path(path: &std::path::Path) -> Job {
+        Job {
+            key: path.to_string_lossy().as_ref().into(),
+            fetch: Some(Fetch::Path {
+                path: path.to_path_buf(),
+            }),
+            compute: What::Decode,
+            program: false,
+            in_text: false,
+            context: Arc::new(context(crate::diagrams::NoRenderer)),
+        }
+    }
+
     /// The job of the image at `url`, relative to `base`.
     pub(crate) fn image(url: &str, base: &std::path::Path) -> Job {
         Job {
@@ -170,6 +184,7 @@ impl Queued {
     pub(crate) fn fetches(&self) -> Option<(&str, &std::path::Path)> {
         match self.job.fetch.as_ref()? {
             Fetch::Url { url, base } => Some((url.as_str(), base.as_path())),
+            Fetch::Path { path } => Some((path.to_str()?, std::path::Path::new(""))),
         }
     }
 

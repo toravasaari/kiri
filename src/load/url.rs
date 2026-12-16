@@ -74,7 +74,7 @@ pub(crate) fn fetch_url(url: &str, base: &Path, max_file_size: u64) -> Result<Fe
 /// before they are opened: reading `/dev/zero` never ends, and opening a
 /// pipe waits for a writer. So is a file larger than `limit` bytes,
 /// without reading more of it than that.
-fn read_file(path: &Path, limit: u64) -> Result<Fetched, ImageError> {
+pub(crate) fn read_file(path: &Path, limit: u64) -> Result<Fetched, ImageError> {
     let unreadable = |error: io::Error| match error.kind() {
         io::ErrorKind::NotFound => ImageError::Missing(path.to_owned()),
         _ => ImageError::Unreadable {
