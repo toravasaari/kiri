@@ -165,6 +165,7 @@ Reading mode: the document's text laid out in a proportional font and drawn as p
 |---|---|
 | [`animated.rs`](../src/typeset/reading/animated.rs) | Animated pictures in reading mode: a hole on the page where a picture goes, carrying its id, and the drawing of parts with the pictures in their states. |
 | [`colr.rs`](../src/typeset/reading/colr.rs) | Colour glyphs, as emoji fonts such as Noto Color Emoji draw them with the COLR table, painted with tiny-skia. |
+| [`copies.rs`](../src/typeset/reading/copies.rs) | Images scaled to the size a layout shows them at, kept between layouts, so that a layout does not scale every picture again. Tests: `tests.rs`. |
 | [`engine.rs`](../src/typeset/reading/engine.rs) | Reading mode's pages shown in the terminal, through kitty's Unicode placeholders. Tests: `tests.rs`. |
 | [`fonts.rs`](../src/typeset/reading/fonts.rs) | The fonts reading mode lays text out in: the shared fontdb database that SVG images use (`typeset::fonts::Fonts`), handed to parley. |
 | [`gallery.rs`](../src/typeset/reading/gallery.rs) | The pictures of a page in reading mode, found in the images that were loaded for the document. |

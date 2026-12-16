@@ -4,6 +4,7 @@
 
 pub mod animated;
 mod colr;
+mod copies;
 pub mod engine;
 pub mod fonts;
 mod gallery;
