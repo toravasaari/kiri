@@ -738,8 +738,7 @@ fn hide_front_matter(
     }
 }
 
-/// Ends a layout: the pictures of reading mode that it did not show are
-/// let go.
+/// Ends a layout: the notes of the images it did not show are dropped.
 pub(super) fn end(inputs: &Inputs, documents: std::ops::Range<usize>) {
     inputs.images.end_notes(documents);
 }

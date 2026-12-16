@@ -113,7 +113,7 @@ impl PictureCache {
 
     /// The picture under `key`, scaled by `scale` when it is not held. A
     /// scaling lets go of the spare copies of the same picture at other
-    /// sizes or prints, and clears what was missed.
+    /// sizes or prints, and clears the miss of that picture.
     pub(super) fn get(
         &mut self,
         key: PictureKey,
@@ -124,7 +124,7 @@ impl PictureCache {
             return (Rc::clone(&entry.pixels), entry.id);
         }
         self.scaled += 1;
-        self.missed.clear();
+        self.missed.remove(&key.0);
         self.entries
             .retain(|other, entry| other.0 != key.0 || entry.in_use());
         let (pixels, id) = Pixels::with_id(scale());

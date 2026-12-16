@@ -271,6 +271,20 @@ fn a_hit_in_a_layout_of_another_scale_relabels_the_copy() {
 }
 
 #[test]
+fn a_get_in_a_layout_of_another_scale_relabels_the_copy() {
+    let mut cache = PictureCache::default();
+    cache.begin(scale(80));
+    let key = at("a.png", 1, (40, 20));
+    spare(&mut cache, &key);
+    cache.begin(scale(60));
+    drop(cache.get(key, || unreachable!("held")));
+    cache.begin(scale(40));
+    assert_eq!(cache.len(), 1, "of scale 60 now, the one before 40");
+    cache.begin(scale(20));
+    assert!(cache.is_empty());
+}
+
+#[test]
 fn a_copy_in_use_stays_whatever_its_scale() {
     let mut cache = PictureCache::default();
     cache.begin(scale(80));
@@ -283,12 +297,6 @@ fn a_copy_in_use_stays_whatever_its_scale() {
 
 #[test]
 fn a_hole_is_never_found() {
-    let mut cache = PictureCache::default();
-    cache.begin(scale(80));
-    let key = at("a.gif", 1, (3, 1));
-    spare(&mut cache, &key);
-    drop(cache.get(key.clone(), hole));
-    cache.begin(scale(80));
     let mut other = PictureCache::default();
     let holed = at("b.gif", 1, (3, 1));
     drop(other.get(holed.clone(), hole));
@@ -309,8 +317,11 @@ fn a_miss_is_noted_and_cleared_by_a_scaling_and_by_begin() {
     // A hit does not clear it.
     assert!(cache.find(&key).is_some());
     assert!(cache.weights()[0].missed);
-    // A scaling does.
+    // A scaling of another picture does not.
     spare(&mut cache, &at("b.png", 1, (4, 2)));
+    assert!(cache.weights().iter().any(|weight| weight.missed));
+    // A scaling of the picture does.
+    spare(&mut cache, &at("a.png", 1, (80, 40)));
     assert!(cache.weights().iter().all(|weight| !weight.missed));
     assert!(cache.find(&at("a.png", 2, (40, 20))).is_none());
     assert!(cache.weights().iter().any(|weight| weight.missed));
