@@ -547,7 +547,7 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
     /// the loads, which keep it with the rest of what is protected.
     fn evict(&mut self) {
         let deck: Vec<Sheet> = (self.state.deck.sheets())
-            .filter(|sheet| !matches!(sheet, Sheet::Help))
+            .filter(|sheet| !matches!(sheet, Sheet::Panel(panels::PanelKind::Help)))
             .collect();
         let notes: Vec<Option<&Note>> = deck
             .iter()
