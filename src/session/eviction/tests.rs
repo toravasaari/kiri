@@ -523,7 +523,8 @@ fn a_pictures_decoded_pixels_go_before_its_copy_in_one_list_oldest_first() {
 fn spares_of_the_scale_before_and_in_no_note_go_before_the_decoded_pictures() {
     let images = holding(&[("a", 100)]);
     images.touch([&key("a")]);
-    let top = note(&["a"], &["a"], &["a"]);
+    // `a` is out of view, so its decoded pixels may go.
+    let top = note(&[], &[], &["a"]);
     let older = Weight {
         earlier: true,
         ..copy("a", 50, false)
@@ -538,6 +539,22 @@ fn spares_of_the_scale_before_and_in_no_note_go_before_the_decoded_pictures() {
         [("z".to_owned(), 70), ("a".to_owned(), 50)]
     );
     assert_eq!(gone.len(), 2);
+}
+
+#[test]
+fn a_spare_of_an_earlier_scale_goes_before_the_decoded_pixels_of_its_picture() {
+    let images = holding(&[("a", 100)]);
+    images.touch([&key("a")]);
+    let top = note(&[], &[], &["a"]);
+    let older = Weight {
+        earlier: true,
+        ..copy("a", 50, false)
+    };
+    let held = copies(vec![copy("a", 60, false), older]);
+    // 400 + 110 bytes against 460: the earlier copy alone is enough.
+    let gone = evictions(&images, &held, 460, &[Some(&top)]);
+    assert_eq!(copies_of(&gone), [("a".to_owned(), 50)]);
+    assert_eq!(gone.len(), 1);
 }
 
 #[test]
