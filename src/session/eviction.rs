@@ -530,7 +530,8 @@ impl Order<'_> {
 }
 
 /// Whether a round that ends now would let something go: when `images` and
-/// the spare copies of reading mode together hold more than `budget` bytes,
+/// the copies of reading mode, those a layout holds included (as [`total`]
+/// counts them), together hold more than `budget` bytes,
 /// and either a spare copy would go or the note `top` makes of the view on
 /// top has pictures that are not [`protected`], with the return screen
 /// `return_screen` kept. As eviction runs when a round starts, a

@@ -325,7 +325,9 @@ budget of its own, apart from [Image memory](#image-memory), which is the
 terminal's. The pictures on the screen are always kept, even when they
 alone take more. Past the budget the pager lets go of the others, those
 shown longest ago first, and reads them again when they come near; a
-picture let go of keeps its place in the text as a box of the same size. A
+picture let go of keeps its place in the text as a box of the same size. In
+reading mode a picture whose scaled copy is still held, at the size it is
+shown at, is drawn from the copy and not read again. A
 picture counts once it is read; reading it takes more for a moment. The
 budget is whole megabytes of 1 000 000 bytes, from 16 to 4000. The first of
 these that is given decides:
@@ -342,11 +344,15 @@ What it counts and what it does not:
   pager. Diagrams, headings and pictures in the middle of a line of text
   are small and stay; so does an image file given as an argument.
 - It counts the scaled copies reading mode draws its pages with, in both
-  modes, so a little less room is left for decoded pictures: a photo's copy
-  is a few percent of its decoded size. The copies go with the pictures, the
-  one shown longest ago first, and a copy that a page in view holds stays.
-  With reading mode off no copy is drawn, so the copies go before any
-  decoded picture. A copy goes with its document when its view closes.
+  modes, so a little less room is left for decoded pictures: a copy is the
+  size a picture is shown at, often a fifth of a photo's decoded size or
+  less, while a small raster or an SVG scaled up can weigh more than its
+  source. The copies go with the pictures, the one shown longest ago first.
+  A copy that any layout holds, such as a kept layout or a page near the
+  view, counts against the budget but is never let go of, so kiri's memory
+  can be more than the budget by these. With reading mode off no copy is
+  drawn, so the copies go before any decoded picture. A copy goes with its
+  document when its view closes.
 - It does not count the terminal's copies of the pictures
   ([Image memory](#image-memory)). kiri's memory is therefore more than the
   budget by these, and by the pictures being read, which take their size for
@@ -364,7 +370,9 @@ What it counts and what it does not:
   more than the budget says for as long as it is held; once it is read, the
   count is exact.
 - A picture that comes back takes a moment, and while it does the picture's
-  place shows as a loading band; the `[rendering: n/m]` in the status line
+  place shows as a loading band, unless reading mode draws it from a copy
+  (cells mode, animations and a picture shown at another size show the band
+  and read it again); the `[rendering: n/m]` in the status line
   is counted once for each layout, so it does not show one that started
   while the view scrolled.
 

@@ -30,8 +30,8 @@ pub(super) struct Gallery<'a> {
     /// Whether a diagram that could not be drawn tells why below its code.
     pub(super) inline_errors: bool,
     /// The reading mode this lays out for: its zoom sizes the pictures, and
-    /// the pictures of the last layout, which this one takes from, are in
-    /// it.
+    /// the scaled pictures that earlier layouts left, which this one takes
+    /// from, are in it.
     pub(super) reading: &'a Reading,
 }
 
