@@ -382,17 +382,16 @@ each on stderr:
 
 ## Many large photos
 
-kiri keeps the pictures it has decoded within a budget, 256 MB unless
-`image_budget` says otherwise (see [Image budget](../docs/config.md#image-budget)).
-Each of the eight photos below is 4845 × 2980 pixels, 58 MB decoded, so all
-eight are 462 MB, more than the budget; they are spelled with different
-paths, so that kiri takes them for eight pictures. Scroll down through them
-and back up in the pager: the pager opens before the photos are read, each a
-box of its size with a loading band, and a photo comes in once the view is
-near it. The photos in view are always there, and those far from the view are
-let go of, which you see only as a short wait when one comes back, with no jump
-of the text. kiri's memory, in a task monitor, stays well under what eight
-photos would take, also while it opens.
+The eight photos below are large: 4845 × 2980 pixels, about 58 MB each once
+decoded. kiri does not keep them all in memory at once (see
+[Image budget](../docs/config.md#image-budget)).
+
+The pager opens at once, with a box and a loading band for each photo. A
+photo fills its box when you scroll near it. Scroll down and back up: the
+text does not jump, though a photo may take a moment to come back.
+
+<!-- Each photo has a different path, so kiri takes them for eight pictures. -->
+
 
 ![Photo 1 of 8](../tests/fixtures/images/../images/photo-large.jpg)
 
