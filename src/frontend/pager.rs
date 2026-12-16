@@ -151,6 +151,11 @@ impl Deferred {
     }
 }
 
+/// Whether `document` is an image file named on the command line.
+fn is_image_file(document: &Document) -> bool {
+    matches!(document.blocks.as_slice(), [Block::ImageFile(_)])
+}
+
 /// The warnings about `images` of `parts`, documents among `files`, under
 /// each file's name, by the file's number among `files`.
 fn told_files(
@@ -219,6 +224,9 @@ pub(super) fn page_files(
     // The image files that are not read until it is known that they are
     // shown.
     let mut deferred = Vec::new();
+    // The numbers of the image files among several, whose jobs the pager's
+    // loads run, as for a document's pictures.
+    let mut image_files = Vec::new();
     // The key of the image file that is shown on its own, if it is.
     let mut alone = None;
     // The path each file was read from, which a link between them follows.
@@ -254,9 +262,10 @@ pub(super) fn page_files(
                 inputs.images.insert(key, Ok(image));
                 image_file(name.clone()).document
             }
-            Shown::Sized { format, size, unit } => {
+            Shown::Sized { format, measured } => {
                 let key = ImageKey::from(name.as_str()).in_document(number);
-                inputs.images.set_extent(key, size, unit);
+                inputs.images.sized(key, measured);
+                image_files.push(number);
                 deferred.push(Deferred {
                     number,
                     name: name.clone(),
@@ -322,6 +331,18 @@ pub(super) fn page_files(
     let parts_of = || -> Vec<Part> {
         (documents.iter())
             .map(|(number, file)| part(&files[*number].document, file.as_deref(), *number))
+            .collect()
+    };
+    // The image files, as parts: a file's own name is its path.
+    let image_parts = || -> Vec<Part> {
+        (image_files.iter())
+            .map(|&number| Part {
+                document: &files[number].document,
+                number,
+                base: std::path::Path::new(""),
+                by_line: false,
+                inline_images: false,
+            })
             .collect()
     };
     let mut parts = parts_of();
@@ -419,17 +440,24 @@ pub(super) fn page_files(
         // opens, when `M` turns reading mode on, and for the document as
         // the last reload read it.
         planner: Some(Box::new(|planned, caps, _reading| {
-            if !images_wanted(settings.images, caps) {
-                return Vec::new();
-            }
             // The base view's files are known better here than to the
             // session: an image file or standard input has no source file.
-            let parts = planned_parts(planned, |content| match content {
+            let mut parts = planned_parts(planned, |content| match content {
                 Content::Document(document) => (documents.first().iter())
                     .map(|(_, file)| part(document, file.as_deref(), 0))
                     .collect(),
-                Content::Files(_) => parts_of(),
+                Content::Files(_) => {
+                    let mut parts = parts_of();
+                    parts.extend(image_parts());
+                    parts
+                }
             });
+            // `images = off` and a terminal that draws no pictures are about
+            // the pictures of documents: an image file named on the command
+            // line is still read, as it is when it is printed.
+            if !images_wanted(settings.images, caps) {
+                parts.retain(|part| is_image_file(part.document));
+            }
             crate::images::jobs(&parts, &loading(context, settings, adjusted, caps))
         })),
         settings: resolve.map(|resolve| {

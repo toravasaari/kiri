@@ -1371,3 +1371,29 @@ fn only_an_image_file_shown_nowhere_in_text_may_have_its_pixels_let_go_of() {
         .collect();
     assert_eq!(others, [false, false]);
 }
+
+#[test]
+fn an_image_file_is_a_job_that_reads_its_path_and_may_be_let_go_of() {
+    let settings = settings(&["/bin/false"]);
+    let env = Environment::default();
+    let loading = plain_loading(&env, &settings);
+    let document = Document::new(vec![crate::typeset::model::Block::ImageFile(
+        "a#1.jpg".to_owned(),
+    )]);
+    let part = Part {
+        number: 3,
+        by_line: false,
+        ..alone(&document, Path::new(""))[0]
+    };
+    let jobs = jobs(&[part], &loading);
+    assert_eq!(jobs.len(), 1, "{jobs:?}");
+    let job = &jobs[0];
+    assert_eq!(job.key, ImageKey::from("a#1.jpg").in_document(3));
+    assert!(
+        matches!(&job.fetch, Some(Fetch::Path { path }) if path == Path::new("a#1.jpg")),
+        "{:?}",
+        job.fetch
+    );
+    assert!(job.may_go());
+    assert!(job.measuring().is_some());
+}

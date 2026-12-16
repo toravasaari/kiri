@@ -33,10 +33,6 @@ pub(crate) enum Fetch {
     Url { url: String, base: PathBuf },
     /// An image file named on the command line, read by its path as it is
     /// written, not as a URL: `a#1.jpg` and `ab:c.png` are files.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the planner makes it in the next commit")
-    )]
     Path { path: PathBuf },
 }
 

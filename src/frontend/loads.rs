@@ -46,7 +46,7 @@ use crate::term::progress::{DELAY, Step, until_over};
 use crate::term::{Interrupt, WaitKeys};
 use crate::typeset::caps::Capabilities;
 use crate::typeset::driver::Content;
-use crate::typeset::images::size::Unit;
+use crate::typeset::images::Measured as MeasuredImage;
 use crate::typeset::input::Input;
 use crate::typeset::inputs::Inputs;
 use crate::typeset::model::Document;
@@ -690,15 +690,15 @@ pub(crate) fn read_image_file(
     })
 }
 
-/// The natural size of the image file at `path`, in `format`, read from
-/// `reader` up to the size limit, and its unit, as `read_image_file` would
-/// give them but with no pixel decoded; why it cannot be read otherwise.
+/// What the image file at `path`, in `format`, read from `reader` up to the
+/// size limit, measures: its natural size, its unit and the bytes it takes
+/// decoded, as `read_image_file` would give them but with no pixel decoded; why it cannot be read otherwise.
 pub(crate) fn measure_image_file(
     context: &Context,
     path: &Path,
     format: Format,
     reader: impl Read,
-) -> Result<((u32, u32), Unit), ImageError> {
+) -> Result<MeasuredImage, ImageError> {
     crate::typeset::images::read_size_as(
         reader,
         path,

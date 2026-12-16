@@ -43,6 +43,16 @@ pub(crate) fn load_url(
     decode_named(&fetched.bytes, fetched.named, max_file_size, fonts)
 }
 
+/// Loads the image file at `path`, as it is written: not read as a URL.
+pub(crate) fn load_path(
+    path: &Path,
+    max_file_size: u64,
+    fonts: &Fonts,
+) -> Result<Source, ImageError> {
+    let fetched = read_file(path, max_file_size)?;
+    decode_named(&fetched.bytes, fetched.named, max_file_size, fonts)
+}
+
 /// Reads the image at `url` as [`load_url`] does before it decodes it: the
 /// bytes of a `data:` URL, or of a local file, with how the file looked.
 pub(crate) fn fetch_url(url: &str, base: &Path, max_file_size: u64) -> Result<Fetched, ImageError> {

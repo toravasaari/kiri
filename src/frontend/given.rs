@@ -17,7 +17,7 @@ use crate::images::{Format, ImageError, ImageKey, Images, Part, Source};
 use crate::session::look::Look;
 use crate::typeset::caps::Capabilities;
 use crate::typeset::diagnostic::{Code, Diagnostic};
-use crate::typeset::images::size::Unit;
+use crate::typeset::images::Measured;
 use crate::typeset::input::Input;
 use crate::typeset::model::{Block, Document};
 
@@ -115,9 +115,9 @@ pub(super) fn measured(context: &Context, caps: &Capabilities, mut given: Given)
     } = given.shown
         && caps.draws_images()
         && let Ok(reader) = open_again(context, &given)
-        && let Ok((size, unit)) = measure_image_file(context, &given.path, format, reader)
+        && let Ok(measured) = measure_image_file(context, &given.path, format, reader)
     {
-        given.shown = Shown::Sized { format, size, unit };
+        given.shown = Shown::Sized { format, measured };
         return given;
     }
     read_whole(context, caps, given)
@@ -160,13 +160,9 @@ pub(super) enum Shown {
     /// An image file read whole.
     Read(Source),
     /// An image file in `format` that is not read yet, as `Image` is, of
-    /// which only the natural size in `unit` is known, which is all that
-    /// tells how many rows it takes: the pager reads it only when it opens.
-    Sized {
-        format: Format,
-        size: (u32, u32),
-        unit: Unit,
-    },
+    /// which only the natural size is known, which is all that tells how
+    /// many rows it takes: the pager reads it only when it opens.
+    Sized { format: Format, measured: Measured },
     /// A document, with its images unless it is text.
     Document { document: Document, images: bool },
     /// A diagram file in `language`: `source`, and the document of its
@@ -292,7 +288,8 @@ pub(super) fn drawn(
             images.insert(ImageKey::from(name.as_str()).in_document(number), Ok(image));
             given.shown = Shown::Document {
                 document: Document::new(vec![Block::ImageFile(name)]),
-                images: true,
+                // The image is in the store; the file named is not an image.
+                images: false,
             };
             Some(Drawn::Done)
         }

@@ -17,7 +17,7 @@
 //! they do.
 
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use super::{
@@ -237,7 +237,7 @@ fn programs(wanted: &[(usize, Wanted<'_>)], renderers: Option<&Renderers>) -> Ve
         Wanted::Diagram { language, .. } => {
             renderers.is_some_and(|renderers| renderers.runs_programs_for([*language]))
         }
-        Wanted::Heading { .. } | Wanted::Url(_) => false,
+        Wanted::Heading { .. } | Wanted::Url(_) | Wanted::File(_) => false,
     };
     wanted.iter().map(|(_, image)| program(image)).collect()
 }
@@ -270,6 +270,12 @@ fn job(
             let fetch = Fetch::Url {
                 url: url.to_owned(),
                 base: part.base.to_path_buf(),
+            };
+            (Some(fetch), What::Decode)
+        }
+        Wanted::File(name) => {
+            let fetch = Fetch::Path {
+                path: PathBuf::from(name),
             };
             (Some(fetch), What::Decode)
         }
