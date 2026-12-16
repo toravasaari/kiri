@@ -341,11 +341,16 @@ What it counts and what it does not:
 - It counts decoded pictures: image files and `data:` URLs read for the
   pager. Diagrams, headings and pictures in the middle of a line of text
   are small and stay; so does an image file given as an argument.
+- It counts the scaled copies reading mode draws its pages with, in both
+  modes, so a little less room is left for decoded pictures: a photo's copy
+  is a few percent of its decoded size. The copies go with the pictures, the
+  one shown longest ago first, and a copy that a page in view holds stays.
+  With reading mode off no copy is drawn, so the copies go before any
+  decoded picture. A copy goes with its document when its view closes.
 - It does not count the terminal's copies of the pictures
-  ([Image memory](#image-memory)), nor the scaled copies reading mode keeps
-  with its pages. kiri's memory is therefore more than the budget by
-  these, and by the pictures being read, which take their size for a
-  moment.
+  ([Image memory](#image-memory)). kiri's memory is therefore more than the
+  budget by these, and by the pictures being read, which take their size for
+  a moment.
 - A picture is read when the view comes near it: before the pager opens,
   the wait only measures it, so that its box has the right size. A document
   that is not surely paged (`paging = auto`, when the document is shorter

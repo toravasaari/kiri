@@ -1,4 +1,4 @@
-//! Which decoded pictures the pager lets go of when it holds more than its budget of them, and which it reads again.
+//! Which decoded pictures and their scaled copies the pager lets go of when it holds more than its budget of them, and which pictures it reads again.
 //!
 //! The pictures in view are protected always, even when they alone are over
 //! the budget; then the return screen of the view under the one on top, and
@@ -13,6 +13,10 @@
 //! for again in one round. A picture that may go and was never read is
 //! measured first: it then has its size and no pixels, as one let go of
 //! has, and is decoded once it is protected.
+//!
+//! The budget counts reading mode's scaled copies of the pictures too
+//! ([`total`]). A copy a layout holds is counted and stays; the spare ones go
+//! with the decoded pictures in one order ([`evictions`], [`Gone`]).
 //!
 //! A view's pictures and their order come from the walk of its lines
 //! (`src/typeset/placements.rs`), a part of a reading page giving the
