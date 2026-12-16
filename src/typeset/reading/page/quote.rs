@@ -8,7 +8,7 @@ use std::rc::Rc;
 use crate::typeset::model::Block;
 use crate::typeset::reading::octicons;
 use crate::typeset::reading::page::origins::exact;
-use crate::typeset::reading::page::{Flow, Look, Shape};
+use crate::typeset::reading::page::{Flow, Look, PictureAt, Shape};
 use crate::typeset::reading::pixels::Pixels;
 use crate::typeset::reading::text::{self, Run};
 use crate::typeset::style::Origins;
@@ -96,8 +96,8 @@ impl Flow<'_> {
         let mut hasher = DefaultHasher::new();
         (kind as u8, alert.color, icon_size as u32).hash(&mut hasher);
         let id = hasher.finish();
-        inner.ids.push(id);
         let y = inner.y + ((line - icon_size) / 2.0).max(0.0);
+        inner.ids.push(PictureAt::of(y..y + icon_size, id));
         inner.push(
             y..y + icon_size,
             Shape::Picture {

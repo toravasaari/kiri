@@ -36,6 +36,7 @@ mod reach;
 pub(crate) mod table;
 
 pub use self::code::{Open, Slice};
+pub use self::picture::{Loading, PictureAt};
 
 use std::cell::Cell as Shared;
 use std::hash::Hash;
@@ -199,13 +200,14 @@ pub enum Picture {
     /// Not one: the document's alt text shows in its place, or for a
     /// diagram the code.
     None,
-    /// Its pixels, at the size they are shown at, and an id of what they
-    /// are, so that the same page of other pixels is another page. `key`
-    /// is the image's, and `loading` is set when what shows is a stand-in
-    /// while the real one loads.
+    /// Its pixels, at the size they are shown at, an id of what they are,
+    /// so that the same page of other pixels is another page, and a name
+    /// of them ([`PictureAt`]). `key` is the image's, and `loading` is set
+    /// when what shows is a stand-in while the real one loads.
     Ready {
         pixels: Rc<Pixels>,
         id: u64,
+        name: u64,
         key: ImageKey,
         loading: bool,
         /// How many of its pixels are below the baseline it stands on in
@@ -364,9 +366,9 @@ pub struct Page {
     pub bands: Vec<Band>,
     /// Every picture drawn that has a key, loaded or not.
     pub loading: Vec<Loading>,
-    /// The ids of the pictures on the page, in order, which are part of
-    /// what the page shows.
-    pub pictures: Vec<u64>,
+    /// The pictures on the page, in order, which are part of what the
+    /// page shows, each with its rows.
+    pub pictures: Vec<PictureAt>,
     pub(super) items: Vec<Item>,
     look: Look,
     /// Its links, from the top down.
@@ -592,19 +594,6 @@ impl Page {
         }
         found
     }
-}
-
-/// A picture drawn on the page: where it is and its key, and whether it is
-/// still loading (the record keeps its name from when only those had one).
-#[derive(Debug, Clone, PartialEq)]
-pub struct Loading {
-    /// The pixels it covers, from the top of the page.
-    pub rows: Range<f32>,
-    pub x: f32,
-    pub width: f32,
-    pub key: ImageKey,
-    /// Whether it still loads: it is a stand-in or room for what will be.
-    pub loading: bool,
 }
 
 /// Something drawn on the page, with the pixels it may reach.
@@ -1043,8 +1032,8 @@ struct Flow<'a> {
     loading: Vec<Loading>,
     /// The links that are pictures on their own, in the page's pixels.
     linked: Vec<LinkPlace>,
-    /// The ids of the pictures laid out.
-    ids: Vec<u64>,
+    /// The pictures laid out, with their rows.
+    ids: Vec<PictureAt>,
     /// Where the block being laid out is in the block of the page that it is
     /// inside, and what the blocks laid out so far cover; see `origins.rs`.
     path: Vec<usize>,
@@ -1148,7 +1137,7 @@ impl<'a> Flow<'a> {
         // into the parts a little above and below it too.
         let reach = self.look.size;
         if let Shape::Text { paragraph, .. } = &shape {
-            self.ids.extend(paragraph.pictures.iter().map(|p| p.id));
+            self.text_pictures(paragraph, &rows);
         }
         self.items.push(Item {
             rows: rows.start - reach..rows.end + reach,

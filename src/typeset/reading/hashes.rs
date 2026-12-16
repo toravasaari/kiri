@@ -71,7 +71,8 @@ pub(super) fn page_id(blocks: &[impl Hash], shared: &Shared<'_>, page: &Page) ->
     let mut hasher = DefaultHasher::new();
     blocks.hash(&mut hasher);
     shared.hash_look(&mut hasher);
-    page.pictures.hash(&mut hasher);
+    let ids: Vec<u64> = page.pictures.iter().map(|picture| picture.id).collect();
+    ids.hash(&mut hasher);
     for loading in page.loading.iter().filter(|loading| loading.loading) {
         let (rows, x, width) = (&loading.rows, loading.x, loading.width);
         let room = [rows.start, rows.end, x, width].map(f32::to_bits);

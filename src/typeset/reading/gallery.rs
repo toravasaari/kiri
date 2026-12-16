@@ -1,6 +1,8 @@
 //! The pictures of a page in reading mode, found in the images that were
 //! loaded for the document.
 
+use std::collections::hash_map::DefaultHasher;
+use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 
 use image::RgbaImage;
@@ -65,9 +67,13 @@ impl Gallery<'_> {
                     .get((key.clone(), print, size), || {
                         super::animated::render(source, &key, size)
                     });
+                // What the pixels are drawn from and at.
+                let mut hasher = DefaultHasher::new();
+                (&key, print, size).hash(&mut hasher);
                 Picture::Ready {
                     pixels,
                     id,
+                    name: hasher.finish(),
                     key,
                     loading: false,
                     depth: 0.0,
@@ -107,6 +113,7 @@ fn ready(pixels: RgbaImage, key: ImageKey) -> Picture {
     Picture::Ready {
         pixels: Rc::new(pixels),
         id,
+        name: id,
         key,
         loading: true,
         depth: 0.0,
@@ -121,6 +128,7 @@ impl Pictures for Gallery<'_> {
             Picture::Ready {
                 pixels,
                 id,
+                name,
                 key,
                 loading,
                 ..
@@ -132,6 +140,7 @@ impl Pictures for Gallery<'_> {
                 Picture::Ready {
                     pixels,
                     id,
+                    name,
                     key,
                     loading,
                     depth,
