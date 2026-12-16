@@ -2053,6 +2053,11 @@ go.
   every stretch above it.
 - Long code blocks in reading mode: the number of lines in a stretch
   chosen so that the gap where two stretches meet is under a pixel.
+- Text mode keeps too little of the large photos it has shown: scrolling up
+  through a document of them sends some again, which reading mode does not
+  since G2.8. About a page of them past the view should stay. Seen in
+  kitty and Ghostty; not known whether kiri reads them again or the
+  terminal's own budget deletes them.
 
 ## Bugs
 
