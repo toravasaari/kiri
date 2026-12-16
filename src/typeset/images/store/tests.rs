@@ -56,14 +56,16 @@ fn an_evicted_image_lets_go_of_its_pixels_and_keeps_its_size_its_place_and_its_l
     let (a, b) = (ImageKey::from("a.png"), ImageKey::from("b.png"));
     images.insert(a.clone(), raster(40, 30));
     images.came(b.clone(), raster(10, 10));
-    // What the layout asked of it is let go with the pixels.
-    assert!(images.print(&b).is_some() && images.opaque(&b).is_some());
+    // The print the layout asked for stays, as it names the copies reading
+    // mode scaled; the opaque rows go with the pixels.
+    let print = images.print(&b);
+    assert!(print.is_some() && images.opaque(&b).is_some());
     assert_eq!(images.evict(&b), Some(10 * 10 * 4));
     assert!(images.get(&b).is_none());
     assert!(images.is_evicted(&b));
     assert_eq!(images.evicted_bytes(&b), Some(400));
     assert_eq!(images.extent(&b), Some(((10, 10), Unit::Pixel)));
-    assert!(images.print(&b).is_none());
+    assert_eq!(images.print(&b), print);
     assert!(images.opaque(&b).is_none());
     // `order` and `late` stay: `remove` would have dropped both.
     assert!(images.late.contains(&b));
@@ -201,6 +203,68 @@ fn what_is_held_of_a_document_is_forgotten_and_taken_with_its_evicted_keys() {
     images.forget(3);
     assert!(!images.is_evicted(&key(3)));
     assert!(images.is_evicted(&key(0)));
+}
+
+#[test]
+fn an_evicted_image_keeps_its_print_until_an_image_is_put_in_its_place() {
+    let mut images = Images::new();
+    let key = ImageKey::from("a.png");
+    let pixels = |red| {
+        Ok(Source::Raster(RgbaImage::from_pixel(
+            4,
+            4,
+            image::Rgba([red, 0, 0, 255]),
+        )))
+    };
+    images.insert(key.clone(), pixels(1));
+    let print = images.print(&key).expect("a loaded image has one");
+    images.evict(&key);
+    assert_eq!(images.print(&key), Some(print));
+    // Other pixels read in its place have their own print.
+    images.came(key.clone(), pixels(2));
+    let other = images.print(&key).expect("a print of the new pixels");
+    assert_ne!(other, print);
+    // An image never asked for its print has none to keep.
+    images.insert(key.clone(), pixels(1));
+    images.evict(&key);
+    assert_eq!(images.print(&key), None);
+    // Removing the image, as a reload does with a changed file, drops it.
+    images.insert(key.clone(), pixels(1));
+    images.print(&key);
+    images.evict(&key);
+    images.remove(&key);
+    assert_eq!(images.print(&key), None);
+}
+
+#[test]
+fn the_prints_go_aside_and_come_back_with_their_images_evicted_or_not() {
+    let mut images = Images::new();
+    let key = |name: &str, document: usize| ImageKey::from(name).in_document(document);
+    let pixels = |red| {
+        Ok(Source::Raster(RgbaImage::from_pixel(
+            4,
+            4,
+            image::Rgba([red, 0, 0, 255]),
+        )))
+    };
+    let (held, evicted, mine) = (key("a.png", 3), key("b.png", 3), key("c.png", 0));
+    images.insert(held.clone(), pixels(1));
+    images.insert(evicted.clone(), pixels(2));
+    images.insert(mine.clone(), pixels(3));
+    let prints = [&held, &evicted, &mine].map(|key| images.print(key));
+    images.evict(&evicted);
+    let taken = images.take_besides(&[0]);
+    // Each print went with its image, and the one of the evicted image too.
+    assert_eq!(taken.prints.borrow().get(&held).copied(), prints[0]);
+    assert_eq!(taken.prints.borrow().get(&evicted).copied(), prints[1]);
+    assert_eq!(images.prints.borrow().keys().collect::<Vec<_>>(), [&mine]);
+    images.restore(taken);
+    assert_eq!(images.prints.borrow().len(), 3);
+    assert_eq!(
+        [&held, &evicted, &mine].map(|key| images.print(key)),
+        prints
+    );
+    assert!(images.is_evicted(&evicted));
 }
 
 #[test]

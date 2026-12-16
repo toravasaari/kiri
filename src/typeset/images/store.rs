@@ -43,7 +43,8 @@ pub struct Images {
     /// The keys of the images the documents show, in their order, as a
     /// load in the background last found them.
     pub(crate) shown: Vec<ImageKey>,
-    /// What each loaded image is, by a hash of it.
+    /// What each loaded image is, by a hash of it, kept for an image whose
+    /// pixels were let go of ([`Images::evict`]).
     prints: std::cell::RefCell<HashMap<ImageKey, u64>>,
     /// The opaque rows of each loaded image, as fractions of its height,
     /// found when asked for.
@@ -202,7 +203,8 @@ impl Images {
     }
 
     /// A hash of the image loaded under `key`, which another image under
-    /// the same key does not have; `None` when none loaded.
+    /// the same key does not have; for an image whose pixels were let go
+    /// of, the hash they had if it was made before. `None` when none loaded.
     pub fn print(&self, key: &ImageKey) -> Option<u64> {
         if let Some(print) = self.prints.borrow().get(key) {
             return Some(*print);
@@ -236,17 +238,23 @@ impl Images {
     ///
     /// What stays is what lays the picture out and tells it again: its
     /// natural size and unit (the extent, as for an image file not decoded
-    /// yet), its place in the document's order, and its `late` mark. That
-    /// mark means that nobody was told of the outcome yet, and only a failure
-    /// is told, so it is moot for a picture that came and is read again:
-    /// [`Images::insert`] clears it, as it clears the note of the eviction
-    /// and the extent. [`Images::remove`] would drop the order and the mark,
-    /// and a picture put back would then come last in the order.
+    /// yet), its place in the document's order, its `late` mark, and its
+    /// print, if a layout asked for it ([`Images::print`]). The print names
+    /// the copies reading mode scaled of the pixels, which lay the picture
+    /// out again without them; [`Images::insert`] of other pixels drops it.
+    /// The `late` mark means that nobody was told of the outcome yet, and
+    /// only a failure is told, so it is moot for a picture that came and is
+    /// read again: [`Images::insert`] clears it, as it clears the note of
+    /// the eviction and the extent. [`Images::remove`] would drop the order
+    /// and the mark, and a picture put back would then come last in the
+    /// order.
     pub fn evict(&mut self, key: &ImageKey) -> Option<u64> {
         let source = self.by_key.get(key)?.as_ref().ok()?;
         let (bytes, extent) = (source.bytes(), (source.size(), source.unit()));
         self.by_key.remove(key);
-        self.forget_derived(key);
+        // The opaque rows go: only the cell layout reads them, and it reads
+        // the picture again first.
+        self.opaques.get_mut().remove(key);
         self.note_without_pixels(key, extent, bytes);
         Some(bytes)
     }
@@ -391,14 +399,18 @@ impl Images {
 
     /// Takes out what is held of the documents whose numbers are not
     /// `numbers`: their outcomes in their order, the late marks, the
-    /// extents, the alt texts, the shown keys and when each was last shown,
-    /// with the use clock. [`Images::restore`] puts them back.
+    /// extents, the prints, the alt texts, the shown keys and when each was
+    /// last shown, with the use clock. [`Images::restore`] puts them back.
     pub fn take_besides(&mut self, numbers: &[usize]) -> Images {
         let other = |key: &ImageKey| !numbers.contains(&key.document());
         let mut taken = Images::new();
-        // `remove` forgets that a key was evicted, so the notes go first.
+        // `remove` forgets that a key was evicted and its print, so the notes
+        // and the prints go first.
         let evicted = std::mem::take(&mut self.evicted);
         (taken.evicted, self.evicted) = evicted.into_iter().partition(|(key, _)| other(key));
+        let prints = std::mem::take(self.prints.get_mut());
+        let (prints, mine) = prints.into_iter().partition(|(key, _)| other(key));
+        *self.prints.get_mut() = mine;
         for key in self
             .order
             .iter()
@@ -417,6 +429,8 @@ impl Images {
                 taken.late.insert(key);
             }
         }
+        // `insert` drops a print, so the prints come after the walk.
+        *taken.prints.get_mut() = prints;
         let extents = std::mem::take(&mut self.extents);
         (taken.extents, self.extents) = extents.into_iter().partition(|(key, _)| other(key));
         let alts = std::mem::take(self.alts.get_mut());
@@ -467,6 +481,7 @@ impl Images {
         let extents = std::mem::take(&mut taken.extents);
         let late = std::mem::take(&mut taken.late);
         let evicted = std::mem::take(&mut taken.evicted);
+        let prints = std::mem::take(taken.prints.get_mut());
         // One walk in the order taken: an outcome goes in as `extend` puts
         // it, and a key with no pixels has its place only.
         for key in std::mem::take(&mut taken.order) {
@@ -477,6 +492,9 @@ impl Images {
             }
         }
         self.evicted.extend(evicted);
+        // Putting an image back drops its print, so the prints come after
+        // it: they are of the pixels that came back, or that were let go of.
+        self.prints.get_mut().extend(prints);
         // Putting an image back drops its extent, so the extents come
         // after it: they are kept whether the key has an outcome or not.
         self.extents.extend(extents);

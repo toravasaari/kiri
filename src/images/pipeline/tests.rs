@@ -1254,6 +1254,40 @@ fn a_reload_keeps_the_notes_of_unchanged_files_and_measures_only_the_changed_one
 }
 
 #[test]
+fn a_reload_of_the_top_document_keeps_the_prints_of_the_covered_ones() {
+    let scratch = Scratch::new("pipeline-covered-prints");
+    write_png(&scratch.join("a.png"), 4, 2, 1000);
+    write_png(&scratch.join("b.png"), 8, 8, 1000);
+    write_png(&scratch.join("c.png"), 6, 6, 1000);
+    let settings = settings(&["/bin/false"]);
+    let env = Environment::default();
+    let loading = bare_loading(&env, &settings);
+    let document = crate::typeset::parse::parse("![x](a.png)\n");
+    let covered = crate::typeset::parse::parse("![y](b.png)\n\n![z](c.png)\n");
+    let parts = alone(&document, &scratch);
+    let covered_part = [Part {
+        number: 3,
+        ..alone(&covered, &scratch)[0]
+    }];
+    let mut stamps = Stamps::of(&parts, &disk);
+    let mut images = loaded(&parts, &loading);
+    images.extend(loaded(&covered_part, &loading));
+    let (b, c) = (
+        ImageKey::from("b.png").in_document(3),
+        ImageKey::from("c.png").in_document(3),
+    );
+    let prints = [&b, &c].map(|key| images.print(key));
+    assert!(prints.iter().all(Option::is_some));
+    assert!(images.evict(&b).is_some());
+    let mut loads = Loads::new();
+    reconciled(&parts, &loading, &mut images, &mut stamps, &mut loads);
+    // The covered document's pictures keep their prints, the one let go of
+    // among them, which then names the copies reading mode kept of it.
+    assert!(images.is_evicted(&b));
+    assert_eq!([&b, &c].map(|key| images.print(key)), prints);
+}
+
+#[test]
 fn only_an_image_file_shown_nowhere_in_text_may_have_its_pixels_let_go_of() {
     let settings = settings(&["/bin/false"]);
     let env = Environment::default();
