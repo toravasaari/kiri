@@ -29,7 +29,27 @@ use crate::base::budget::{self, Candidate};
 use crate::session::loading::{self, Need};
 use crate::typeset::images::{ImageKey, Images, PlacedKey};
 use crate::typeset::placements::{self, Placed};
+use crate::typeset::reading::engine::Weight;
 use crate::typeset::style::Line;
+
+/// The scaled copies of reading mode's pictures as the budget weighs them:
+/// each copy with its bytes and whether a layout holds it, as a plain value,
+/// not the cache, and whether reading mode is on, so that the copies are
+/// drawn.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Copies {
+    pub weights: Vec<Weight>,
+    /// Whether reading mode is on. Cells mode draws no copy, so its spare
+    /// copies go before every decoded picture.
+    pub drawn: bool,
+}
+
+/// Every byte the budget weighs: the decoded pictures `images` holds and
+/// every copy of `copies`, those a layout holds included.
+pub fn total(images: &Images, copies: &Copies) -> u64 {
+    let copied = copies.weights.iter().map(|weight| weight.bytes);
+    images.held_bytes().saturating_add(copied.sum())
+}
 
 /// What a view noted of its pictures at the end of the last round it was
 /// on top.
@@ -252,8 +272,13 @@ pub fn wanted(
 /// unless it has no note yet; each view's shown longest ago first, and among
 /// those never shown, the ones its lines did not place first, the last in
 /// the documents first, then the farthest from the view.
-pub fn evictions(images: &Images, budget: u64, deck: &[Option<&Note>]) -> Vec<ImageKey> {
-    let mut total = images.held_bytes();
+pub fn evictions(
+    images: &Images,
+    copies: &Copies,
+    budget: u64,
+    deck: &[Option<&Note>],
+) -> Vec<ImageKey> {
+    let mut total = total(images, copies);
     let Some((top, below)) = deck.split_last() else {
         return Vec::new();
     };
@@ -298,12 +323,12 @@ pub fn evictions(images: &Images, budget: u64, deck: &[Option<&Note>]) -> Vec<Im
 /// the pager ends such a round. `top` is called only when the store is
 /// over the budget, so that otherwise no line is walked.
 pub fn lets_go(
-    images: &Images,
+    (images, copies): (&Images, &Copies),
     budget: u64,
     top: impl FnOnce() -> Note,
     return_screen: &[ImageKey],
 ) -> bool {
-    if images.held_bytes() <= budget {
+    if total(images, copies) <= budget {
         return false;
     }
     let under = Note {
@@ -314,7 +339,7 @@ pub fn lets_go(
         may_go: Vec::new(),
         cut: false,
     };
-    !evictions(images, budget, &[Some(&under), Some(&top())]).is_empty()
+    !evictions(images, copies, budget, &[Some(&under), Some(&top())]).is_empty()
 }
 
 #[cfg(test)]

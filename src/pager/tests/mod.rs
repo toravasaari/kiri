@@ -6,6 +6,7 @@ use crate::images::{ImageError, ImageKey, Images};
 use crate::present::scene::Scene;
 use crate::present::seen::Seen;
 use crate::session::animation::Pacing;
+use crate::session::eviction::Copies;
 use crate::session::look::{Change, Look};
 use crate::session::settings::{self, FollowJump};
 use crate::session::sources::{Session, SourceFile};
@@ -358,8 +359,9 @@ impl Terminal for Fake {
         self.seen.push(Seen::of(scene, rows));
     }
 
-    fn holds(&mut self, images: &Images) {
-        self.held.push((self.waits.len(), images.held_bytes()));
+    fn holds(&mut self, images: &Images, copies: &dyn Fn() -> Copies) {
+        let held = crate::session::eviction::total(images, &copies());
+        self.held.push((self.waits.len(), held));
     }
 }
 

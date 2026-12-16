@@ -43,9 +43,11 @@
 //! resize, a load or a reload's result asks for, are in
 //! `src/session/step.rs`.
 
+use std::cell::RefCell;
 use std::io::{self, Write};
 use std::ops::Range;
 use std::path::Path;
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use self::idle::{Again, Before};
@@ -60,7 +62,7 @@ use crate::present::ledger::{DEFAULT_IMAGE_BUDGET_MB, DEFAULT_IMAGE_MEMORY_MB};
 use crate::present::output::{Page, Writer};
 use crate::present::presenter::Presenter;
 use crate::present::{cell_query, clipboard};
-use crate::session::eviction::{self, Note};
+use crate::session::eviction::{self, Copies, Note};
 use crate::session::follow::Turn;
 use crate::session::settings::{PagerSettings, SearchCase};
 use crate::session::sources::{Reread, SourceId, ViewId};
@@ -75,7 +77,7 @@ use crate::typeset::images::size::cell_size;
 use crate::typeset::inputs::Inputs;
 use crate::typeset::laid::Laid;
 use crate::typeset::model::Document;
-use crate::typeset::reading::engine::Reading;
+use crate::typeset::reading::engine::{PictureCache, Reading};
 use crate::typeset::style::Line;
 
 /// The terminal the pager shows a document on.
@@ -97,9 +99,10 @@ pub trait Terminal: Write {
     }
     /// Told what a frame shows before it is written; only tests use it.
     fn drew(&mut self, _: &crate::present::scene::Scene<'_>, _: &dyn Fn(&Line) -> u8) {}
-    /// Told what the store of pictures holds once a frame is drawn; only
+    /// Told what the store of pictures holds once a frame is drawn, and
+    /// what reading mode's copies are, called only when it is wanted; only
     /// tests use it.
-    fn holds(&mut self, _: &crate::images::Images) {}
+    fn holds(&mut self, _: &crate::images::Images, _: &dyn Fn() -> Copies) {}
 }
 
 impl<W: Write> Terminal for Screen<W> {
@@ -616,7 +619,10 @@ struct Origin<'r, 'l> {
     /// The view, whether reading mode was on and the cells when `planned`
     /// was made; `None` before.
     planned_for: Option<(ViewId, bool, (u16, u16))>,
-    /// The most bytes of decoded pictures to keep.
+    /// The cache of reading mode's scaled copies, whichever of reading mode
+    /// and the mode `M` turns to is on: it is the same cache in both.
+    pictures: Option<Rc<RefCell<PictureCache>>>,
+    /// The most bytes of decoded pictures and copies to keep.
     budget: u64,
     /// The pictures the view under the one on top showed when it was left,
     /// which going back to it shows: they are kept while they fit.
@@ -708,8 +714,24 @@ impl Origin<'_, '_> {
                 let made = || Note::of(lines, visible, self.may_go(), weigh);
                 note.get_or_insert_with(made).clone()
             };
-            self.lets_go = eviction::lets_go(images, self.budget, top, &self.return_screen);
+            let held = (images, &self.copies(self.reading_planned()));
+            self.lets_go = eviction::lets_go(held, self.budget, top, &self.return_screen);
         }
+    }
+
+    /// The copies reading mode holds, as the budget weighs them; `reading`
+    /// tells whether reading mode is on.
+    fn copies(&self, reading: bool) -> Copies {
+        let weights = (self.pictures.as_ref()).map_or(Vec::new(), |cache| cache.borrow().weights());
+        Copies {
+            weights,
+            drawn: reading,
+        }
+    }
+
+    /// Whether the mode the images were last planned for is reading mode.
+    fn reading_planned(&self) -> bool {
+        self.planned_for.is_some_and(|(_, reading, _)| reading)
     }
 
     /// The planned pictures that may be let go of, in the order of the

@@ -502,6 +502,7 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
             "a session with a file to read comes with a way to read it"
         );
         let reads = session.reread(base).is_some();
+        let pictures = (inputs.reading.as_ref().or(reading.as_ref())).map(|r| r.pictures.clone());
         let setup = (reading.as_ref(), warnings, reads);
         let state = ready::state_for(&pager, inputs, setup, terminal.now());
         let size = terminal.size();
@@ -535,6 +536,7 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
                     hidden: false,
                     planned: Vec::new(),
                     planned_for: None,
+                    pictures,
                     budget: image_budget as u64,
                     return_screen: Vec::new(),
                     wanted_at: None,
@@ -591,8 +593,10 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
         let under = notes.len().checked_sub(2).and_then(|under| notes[under]);
         self.tools.source.return_screen =
             under.map_or(Vec::new(), |note| note.in_view().cloned().collect());
+        let reading = self.tools.inputs.reading.is_some();
+        let copies = self.tools.source.copies(reading);
         let (images, budget) = (&mut self.tools.inputs.images, self.tools.source.budget);
-        let gone = eviction::evictions(images, budget, &notes);
+        let gone = eviction::evictions(images, &copies, budget, &notes);
         if gone.is_empty() {
             return;
         }

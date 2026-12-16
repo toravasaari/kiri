@@ -346,18 +346,37 @@ fn the_weights_list_each_copy_with_its_bytes() {
                 bytes: 400,
                 in_use: true,
                 hole: false,
-                missed: false
+                missed: false,
+                earlier: false,
             },
             Weight {
                 key: spared,
                 bytes: 3200,
                 in_use: false,
                 hole: false,
-                missed: false
+                missed: false,
+                earlier: false,
             },
         ]
     );
     drop(pixels);
+}
+
+#[test]
+fn a_copy_of_the_scale_before_is_told_as_earlier() {
+    let mut cache = PictureCache::default();
+    cache.begin(scale(80));
+    let (old, new) = (at("a.png", 1, (40, 20)), at("b.png", 1, (10, 10)));
+    spare(&mut cache, &old);
+    cache.begin(scale(100));
+    spare(&mut cache, &new);
+    let earlier = |cache: &PictureCache, key: &PictureKey| {
+        (cache.weights().into_iter())
+            .find(|weight| weight.key == *key)
+            .map(|weight| weight.earlier)
+    };
+    assert_eq!(earlier(&cache, &old), Some(true));
+    assert_eq!(earlier(&cache, &new), Some(false));
 }
 
 #[test]

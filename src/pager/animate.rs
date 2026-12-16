@@ -233,7 +233,7 @@ pub(super) fn draw(
     // pictures lets go of last.
     writer.images().touch(eviction::in_view(lines, visible));
     out.drew(&scene, &|line| writer.rows(line));
-    out.holds(writer.images());
+    out.holds(writer.images(), &|| source.copies(source.reading_planned()));
     presenter.view_at(pager.layout.view.top(), pager.layout.lines, |line| {
         writer.rows(line)
     });

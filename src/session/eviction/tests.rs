@@ -4,7 +4,7 @@ use crate::typeset::driver;
 use crate::typeset::images::Source;
 use crate::typeset::inputs::Inputs;
 use crate::typeset::parse::parse;
-use crate::typeset::reading::engine::Reading;
+use crate::typeset::reading::engine::{Reading, Weight};
 
 fn key(name: &str) -> ImageKey {
     ImageKey::from(name)
@@ -37,6 +37,28 @@ fn note(placed: &[&str], in_view: &[&str], may_go: &[&str]) -> Note {
             .collect(),
         may_go: keys(may_go),
         cut: false,
+    }
+}
+
+/// A copy of the picture `name` of `bytes` bytes, as the cache weighs it,
+/// held by a layout when `in_use`. Its print and size tell it from another
+/// copy of the same picture by the bytes.
+fn copy(name: &str, bytes: u64, in_use: bool) -> Weight {
+    Weight {
+        key: (key(name), 1, (u32::try_from(bytes).unwrap_or(0), 1)),
+        bytes,
+        in_use,
+        hole: false,
+        missed: false,
+        earlier: false,
+    }
+}
+
+/// Reading mode's copies `weights`, with reading mode on.
+fn copies(weights: Vec<Weight>) -> Copies {
+    Copies {
+        weights,
+        drawn: true,
     }
 }
 
@@ -157,8 +179,8 @@ fn a_picture_let_go_of_counts_the_bytes_it_had() {
 fn nothing_goes_while_the_store_is_within_the_budget() {
     let images = holding(&[("a", 100), ("b", 100)]);
     let top = note(&["a", "b"], &["a"], &["a", "b"]);
-    assert!(evictions(&images, 800, &[Some(&top)]).is_empty());
-    assert!(!evictions(&images, 799, &[Some(&top)]).is_empty());
+    assert!(evictions(&images, &Copies::default(), 800, &[Some(&top)]).is_empty());
+    assert!(!evictions(&images, &Copies::default(), 799, &[Some(&top)]).is_empty());
 }
 
 #[test]
@@ -172,7 +194,10 @@ fn the_pictures_shown_longest_ago_go_first() {
     // in the walk, would go first by distance, but it was shown after `c`.
     let top = note(&["a", "d", "c", "b"], &["a"], &["a", "b", "c", "d"]);
     // 1600 bytes in all; 800 to fit, so two go: `c` and then `b`.
-    assert_eq!(evictions(&images, 800, &[Some(&top)]), keys(&["c", "b"]));
+    assert_eq!(
+        evictions(&images, &Copies::default(), 800, &[Some(&top)]),
+        keys(&["c", "b"])
+    );
 }
 
 #[test]
@@ -191,7 +216,7 @@ fn among_pictures_never_shown_those_not_laid_out_go_first_then_the_farthest() {
         &["a"],
         &["a", "near", "x", "far", "y"],
     );
-    let gone = evictions(&images, 400, &[Some(&top)]);
+    let gone = evictions(&images, &Copies::default(), 400, &[Some(&top)]);
     assert_eq!(gone, keys(&["y", "x", "far", "near"]));
 }
 
@@ -213,11 +238,14 @@ fn the_covered_views_go_first_the_deepest_first_and_the_return_screen_last() {
     let top = note(&["top", "top2"], &["top"], &["top", "top2"]);
     let deck = [Some(&deep), Some(&under), Some(&top)];
     // 2000 bytes; a budget of 1200 lets two go.
-    assert_eq!(evictions(&images, 1200, &deck), keys(&["deep", "under"]));
+    assert_eq!(
+        evictions(&images, &Copies::default(), 1200, &deck),
+        keys(&["deep", "under"])
+    );
     // A smaller one lets the top's own go after, but not the return
     // screen, which fits, nor what is in view.
     assert_eq!(
-        evictions(&images, 800, &deck),
+        evictions(&images, &Copies::default(), 800, &deck),
         keys(&["deep", "under", "top2"])
     );
 }
@@ -227,7 +255,7 @@ fn a_view_with_no_note_yet_lets_none_of_its_own_go() {
     let images = holding(&[("base", 100), ("new", 100), ("new2", 100)]);
     let base = note(&["base"], &["base"], &["base"]);
     // The base's return screen does not fit a budget of 300 bytes.
-    let gone = evictions(&images, 300, &[Some(&base), None]);
+    let gone = evictions(&images, &Copies::default(), 300, &[Some(&base), None]);
     assert_eq!(gone, keys(&["base"]));
 }
 
@@ -277,14 +305,24 @@ fn a_round_would_let_go_only_of_the_tops_pictures_past_the_budget() {
     let top = || note(&["a", "near"], &["a"], &["a", "near"]);
     // 1200 bytes. Within a budget of 1200 the lines are not looked at.
     let unwalked = || -> Note { panic!("no note is made within the budget") };
-    assert!(!lets_go(&images, 1200, unwalked, &keys(&["back"])));
+    assert!(!lets_go(
+        (&images, &Copies::default()),
+        1200,
+        unwalked,
+        &keys(&["back"])
+    ));
     // With 800, `near` fits beside `a`, unless the return screen is kept
     // first.
-    assert!(!lets_go(&images, 800, top, &[]));
-    assert!(lets_go(&images, 800, top, &keys(&["back"])));
+    assert!(!lets_go((&images, &Copies::default()), 800, top, &[]));
+    assert!(lets_go(
+        (&images, &Copies::default()),
+        800,
+        top,
+        &keys(&["back"])
+    ));
     // Only what is in view: nothing would go.
     let alone = || note(&["a"], &["a"], &["a"]);
-    assert!(!lets_go(&images, 100, alone, &[]));
+    assert!(!lets_go((&images, &Copies::default()), 100, alone, &[]));
 }
 
 #[test]
@@ -422,4 +460,26 @@ fn a_note_cut_short_may_place_the_pictures_it_did_not_reach() {
     assert!(cut.places(&far));
     // Only a picture that may go: no other is let go of.
     assert!(!cut.places(&keys(&["other"]).into_iter().collect()));
+}
+
+#[test]
+fn the_total_is_the_decoded_pictures_and_every_copy_those_in_use_too() {
+    let images = holding(&[("a", 100), ("b", 50)]);
+    assert_eq!(total(&images, &Copies::default()), 600);
+    let some = copies(vec![copy("a", 30, true), copy("b", 20, false)]);
+    assert_eq!(total(&images, &some), 650);
+}
+
+#[test]
+fn the_copies_count_toward_the_budget() {
+    let images = holding(&[("a", 100), ("x", 100)]);
+    // `x` is placed nowhere, so it is not protected.
+    let top = note(&["a"], &["a"], &["a", "x"]);
+    // 800 bytes of pictures fit the budget; with 300 of copies they do not.
+    let held = copies(vec![copy("a", 300, true)]);
+    assert!(evictions(&images, &Copies::default(), 800, &[Some(&top)]).is_empty());
+    assert_eq!(evictions(&images, &held, 800, &[Some(&top)]), keys(&["x"]));
+    let walked = || note(&["a"], &["a"], &["a", "x"]);
+    assert!(!lets_go((&images, &Copies::default()), 800, walked, &[]));
+    assert!(lets_go((&images, &held), 800, walked, &[]));
 }

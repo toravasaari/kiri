@@ -52,8 +52,9 @@ impl Entry {
 }
 
 /// One copy as the budget weighs it: its key, its bytes, and whether a
-/// layout holds it, whether it is the hole of an animation, and whether its
-/// image was looked for and not found.
+/// layout holds it, whether it is the hole of an animation, whether its
+/// image was looked for and not found, and whether it is of the scale
+/// before the layout's own.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Weight {
     pub key: PictureKey,
@@ -61,6 +62,7 @@ pub struct Weight {
     pub in_use: bool,
     pub hole: bool,
     pub missed: bool,
+    pub earlier: bool,
 }
 
 /// Images scaled to the size a layout shows them at, kept from one layout
@@ -157,7 +159,6 @@ impl PictureCache {
 
     /// Lets go of the copy under `key`, unless a layout holds it. Whether
     /// it went.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub fn let_go(&mut self, key: &PictureKey) -> bool {
         if self.entries.get(key).is_some_and(Entry::in_use) {
             return false;
@@ -166,7 +167,6 @@ impl PictureCache {
     }
 
     /// Lets go of the spare copies of the images of `document`.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub fn forget(&mut self, document: usize) {
         self.entries
             .retain(|key, entry| key.0.document() != document || entry.in_use());
@@ -174,7 +174,6 @@ impl PictureCache {
     }
 
     /// Every copy with what the budget weighs it by.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub fn weights(&self) -> Vec<Weight> {
         (self.entries.iter())
             .map(|(key, entry)| Weight {
@@ -183,6 +182,7 @@ impl PictureCache {
                 in_use: entry.in_use(),
                 hole: entry.pixels.hole().is_some(),
                 missed: self.missed.contains(&key.0),
+                earlier: entry.scale != self.scale,
             })
             .collect()
     }
