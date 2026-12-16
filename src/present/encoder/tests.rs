@@ -361,6 +361,117 @@ fn through_tmux_a_part_held_on_the_page_laid_out_again_is_checked_and_sent_again
 }
 
 #[test]
+fn a_part_of_a_page_that_comes_back_is_neither_deleted_nor_sent_again() {
+    let (before, after, images) = a_page_whose_picture_far_below_comes();
+    let caps = caps();
+    let mut encoder = Encoder::new();
+    let mut out = Vec::new();
+    let mut ids = Vec::new();
+    // The page, laid out again, and then as it was.
+    for lines in [&before, &after, &before] {
+        encoder.keep_views(lines, &[], &caps);
+        // Held before the frame draws it: it is not painted again.
+        if let Some(&sent) = ids.first() {
+            let part = &lines[0].image.as_ref().expect("a page's row").placement;
+            assert_eq!(encoder.held(part, &images, &caps), Some(sent));
+        }
+        out.clear();
+        frame(&mut encoder, &mut out, |encoder, out| {
+            let part = first_part(encoder, lines);
+            ids.push(encoder.id(&part, &images, &caps, out).unwrap());
+        });
+    }
+    assert!(ids.iter().all(|&id| id == ids[0]), "{ids:?}");
+    assert!(out.is_empty(), "{:?}", String::from_utf8_lossy(&out));
+}
+
+#[test]
+fn the_frames_built_for_a_part_of_a_page_laid_out_again_move_with_it() {
+    let (before, after, _) = a_page_whose_picture_far_below_comes();
+    let caps = caps();
+    let mut encoder = Encoder::new();
+    encoder.keep_views(&before, &[], &caps);
+    let old = first_part(&mut encoder, &before);
+    let picture = ImageKey::from("a.gif");
+    let signature = crate::typeset::images::build::Signature::unsigned();
+    let frames = vec![RgbaImage::new(2, 2)];
+    assert!(encoder.append_frames((*old).clone(), picture.clone(), signature, 0, frames));
+    encoder.keep_views(&after, &[], &caps);
+    let new = &after[0].image.as_ref().expect("a page's row").placement;
+    let at = |placement: &Placement| (placement.clone(), picture.clone());
+    assert!(encoder.built.contains_key(&at(new)));
+    assert!(encoder.built_from.contains_key(&at(new)));
+    assert!(!encoder.built.contains_key(&at(&old)));
+    assert!(!encoder.built_from.contains_key(&at(&old)));
+}
+
+#[test]
+fn a_delete_that_fails_halfway_after_a_page_is_laid_out_again_keeps_the_part_that_moved() {
+    let (before, after, mut images) = a_page_whose_picture_far_below_comes();
+    let (red, blue) = (
+        placed("a.png", 2, 1, Shows::Image),
+        placed("b.png", 2, 1, Shows::Image),
+    );
+    for (name, rgba) in [("a.png", RED), ("b.png", BLUE)] {
+        let pixels = RgbaImage::from_pixel(20, 20, image::Rgba(rgba));
+        images.insert(name, Ok(Source::Raster(pixels)));
+    }
+    let caps = caps();
+    let mut encoder = Encoder::new();
+    let mut out = Vec::new();
+    encoder.keep_views(&before, &[], &caps);
+    let mut ids = Vec::new();
+    frame(&mut encoder, &mut out, |encoder, out| {
+        let part = first_part(encoder, &before);
+        ids.push(encoder.id(&part, &images, &caps, out).unwrap());
+        for placement in [&red, &blue] {
+            ids.push(encoder.id(placement, &images, &caps, out).unwrap());
+        }
+    });
+    let [part, a, b] = ids[..] else {
+        panic!("three ids: {ids:?}")
+    };
+    // Laid out again, the page's first part moves, and the two pictures no
+    // line places go; the delete fails after the first.
+    encoder.keep_views(&after, &[], &caps);
+    encoder.start_frame();
+    let moved = first_part(&mut encoder, &after);
+    assert_eq!(encoder.held(&moved, &images, &caps), Some(part));
+    out.clear();
+    assert_eq!(encoder.id(&moved, &images, &caps, &mut out).unwrap(), part);
+    assert!(out.is_empty(), "{:?}", String::from_utf8_lossy(&out));
+    let mut writer = OneSequence {
+        closed: false,
+        taken: Vec::new(),
+    };
+    assert!(encoder.delete_unused(&mut writer).is_err());
+    // As the presenter does when a write fails.
+    encoder.lost();
+    let (done, left) = if writer.taken == deletes(&[a]) {
+        (a, b)
+    } else {
+        (b, a)
+    };
+    assert_eq!(writer.taken, deletes(&[done]));
+    // The next frame sends the part again, as it may be lost, and deletes
+    // the other picture alone.
+    out.clear();
+    frame(&mut encoder, &mut out, |encoder, out| {
+        let moved = first_part(encoder, &after);
+        assert_eq!(encoder.id(&moved, &images, &caps, out).unwrap(), part);
+    });
+    let written = String::from_utf8_lossy(&out);
+    let deleted = |id: Identity| written.contains(&format!("a=d,d=I,i={},", id.value()));
+    assert!(deleted(left), "{written:?}");
+    assert!(!deleted(done) && !deleted(part), "{written:?}");
+    assert!(
+        written.contains(&format!("a=T,U=1,q=2,f=32,o=z,i={},", part.value())),
+        "{written:?}"
+    );
+    assert_eq!(encoder.held(&moved, &images, &caps), Some(part));
+}
+
+#[test]
 fn a_placeholder_is_the_old_image_dimmed() {
     let mut images = Images::new();
     let red = RgbaImage::from_pixel(20, 20, image::Rgba([255, 0, 0, 200]));

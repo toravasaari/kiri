@@ -477,3 +477,67 @@ fn of_two_pages_with_the_same_part_one_still_moves_and_the_other_goes() {
     let gone = if kept == id(1) { id(2) } else { id(1) };
     assert_eq!(ledger.take_unused(), vec![gone]);
 }
+
+/// Slice `slice` of band 0 of page `page`, whose pixels are named by `part`.
+fn band_of_page(page: u64, slice: u32, part: u64) -> Placement {
+    let key = crate::typeset::images::ReadingKey::Band {
+        document: 0,
+        page,
+        band: 0,
+        slice,
+        part,
+        offset: 0,
+        selected: false,
+        overlay: 0,
+    };
+    Placement::block(
+        key,
+        Size {
+            width: 10,
+            height: 20,
+            columns: 1,
+            rows: 1,
+        },
+        Shows::Image,
+    )
+}
+
+#[test]
+fn a_band_of_a_page_laid_out_again_keeps_its_still_and_one_that_changed_lets_it_go() {
+    let (old, new) = (band_of_page(1, 0, 9), band_of_page(2, 0, 9));
+    let mut ledger = Ledger::default();
+    ledger.put_still(old.clone(), held(1));
+    keep(&mut ledger, &[&new], (10, 20));
+    assert_eq!(ledger.still(&new).map(|held| held.id), Some(id(1)));
+    assert!(ledger.still(&old).is_none());
+    assert!(ledger.take_unused().is_empty());
+    let changed = band_of_page(3, 0, 8);
+    keep(&mut ledger, &[&changed], (10, 20));
+    assert!(ledger.still(&changed).is_none());
+    assert_eq!(ledger.take_unused(), vec![id(1)]);
+}
+
+#[test]
+fn the_frames_of_an_animation_in_a_part_of_a_page_laid_out_again_move_with_it() {
+    let (old, new) = (part_of_page(1, 0, 9), part_of_page(2, 0, 9));
+    let picture = ImageKey::from("a.gif");
+    let mut ledger = Ledger::default();
+    for frame in 0..2 {
+        let at = (old.clone(), picture.clone(), frame);
+        ledger.put_frame(at, held(frame as u8 + 1));
+    }
+    keep(&mut ledger, &[&new], (10, 20));
+    for frame in 0..2 {
+        let at = (new.clone(), picture.clone(), frame);
+        assert_eq!(
+            ledger.frame(&at).map(|held| held.id),
+            Some(id(frame as u8 + 1))
+        );
+        assert!(
+            ledger
+                .frame(&(old.clone(), picture.clone(), frame))
+                .is_none()
+        );
+    }
+    assert!(ledger.take_unused().is_empty());
+}
