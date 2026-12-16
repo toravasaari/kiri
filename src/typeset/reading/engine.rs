@@ -61,8 +61,7 @@ pub struct Reading {
     pub snap: bool,
     /// How large the text and the pictures are, in whole percent.
     pub zoom: u16,
-    /// The pictures scaled for the layouts, kept between them and let go of by
-    /// the image budget or when their document closes.
+    /// The scaled pictures, kept between layouts, under the image budget.
     pub pictures: Rc<RefCell<PictureCache>>,
     /// The glyphs drawn, which every part drawn shares.
     pub glyphs: Rc<RefCell<GlyphCache>>,
