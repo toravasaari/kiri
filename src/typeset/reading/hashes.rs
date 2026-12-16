@@ -135,10 +135,18 @@ impl Named {
             first as f32 * cell..(first + count) as f32 * cell
         };
         let animated = parts.animated(images);
+        // A block reaches many parts: each is hashed once.
+        let blocks: Vec<u64> = (blocks.iter())
+            .map(|block| {
+                let mut hasher = DefaultHasher::new();
+                block.hash(&mut hasher);
+                hasher.finish()
+            })
+            .collect();
         let count = u32::from(parts.rows).div_ceil(u32::from(PART_ROWS));
         let parts_named = (0..count)
             .map(|part| {
-                let mut hasher = drawn(blocks, shared, &parts.page, rows(part));
+                let mut hasher = drawn(&blocks, shared, &parts.page, rows(part));
                 let here = parts.in_part(part, &animated);
                 let here: Vec<_> = (here.iter())
                     .map(|(pic, top)| (&pic.key, top.to_bits(), pic.x.to_bits()))
@@ -155,7 +163,7 @@ impl Named {
                     .map(|slice| {
                         let from = band.top + slice as f32 * step;
                         let to = (from + step).min(band.top + band.height);
-                        let mut hasher = drawn(blocks, shared, &parts.page, from..to);
+                        let mut hasher = drawn(&blocks, shared, &parts.page, from..to);
                         let geometry = [band.x, band.width, band.visible, band.height];
                         (geometry.map(f32::to_bits), band.continues).hash(&mut hasher);
                         hasher.finish()
@@ -183,15 +191,11 @@ impl Named {
     }
 }
 
-/// A hasher that has taken what `page`, which shows `blocks` and is drawn
-/// with `shared`, draws over the pixel rows `rows` from its top: the
-/// blocks and the pictures that reach them, as `Named` says.
-fn drawn(
-    blocks: &[impl Hash],
-    shared: &Shared<'_>,
-    page: &Page,
-    rows: Range<f32>,
-) -> DefaultHasher {
+/// A hasher that has taken what `page`, which shows the blocks of the
+/// hashes `blocks` and is drawn with `shared`, draws over the pixel rows
+/// `rows` from its top: the blocks and the pictures that reach them, as
+/// `Named` says.
+fn drawn(blocks: &[u64], shared: &Shared<'_>, page: &Page, rows: Range<f32>) -> DefaultHasher {
     let mut hasher = DefaultHasher::new();
     shared.hash_look(&mut hasher);
     shared.hash_flow(&mut hasher);

@@ -40,7 +40,7 @@ mod held;
 mod inline;
 mod pages;
 mod scaled;
-use crate::present::ledger::{Held, Kept, Ledger};
+use crate::present::ledger::{Held, Kept, Ledger, Moves};
 #[cfg(test)]
 use crate::typeset::style::ImageRow;
 use crate::typeset::style::Line;
@@ -652,6 +652,14 @@ impl Encoder {
             .filter_map(|placement| placement.key.reading().map(ReadingKey::page))
             .collect();
         self.pages.retain(|page, _| pages.contains(page));
+        // What was built or written for a part of a page laid out again is
+        // its part's on the new page.
+        let moves = Moves::new(&placed);
+        moves.carry_pictures(&mut self.built);
+        moves.carry_pictures(&mut self.built_from);
+        moves.carry_pictures(&mut self.prepared);
+        moves.carry_placed(&mut self.written);
+        moves.carry_placed(&mut self.part_backgrounds);
         self.built
             .retain(|(placement, _), _| placed.contains(placement));
         self.built_from

@@ -130,6 +130,17 @@ impl ReadingKey {
         }
     }
 
+    /// The same part or band on any page: what is kept for it in the
+    /// terminal follows it to a page laid out again with a new id, as its
+    /// `part` hash names its pixels.
+    pub fn without_page(&self) -> ReadingKey {
+        let mut key = self.clone();
+        match &mut key {
+            ReadingKey::Page { page, .. } | ReadingKey::Band { page, .. } => *page = 0,
+        }
+        key
+    }
+
     /// The hash of the page the part or band is cut from.
     pub fn page(&self) -> u64 {
         match self {
@@ -551,6 +562,36 @@ mod tests {
         };
         assert_eq!(part.page(), 7);
         assert_eq!(band.page(), 9);
+    }
+
+    #[test]
+    fn without_page_leaves_out_the_page_and_keeps_the_rest() {
+        let part = ReadingKey::Page {
+            document: 1,
+            page: 7,
+            slice: 2,
+            part: 9,
+            overlay: 3,
+        };
+        let on_any = ReadingKey::Page {
+            document: 1,
+            page: 0,
+            slice: 2,
+            part: 9,
+            overlay: 3,
+        };
+        assert_eq!(part.without_page(), on_any);
+        let band = |page| ReadingKey::Band {
+            document: 1,
+            page,
+            band: 4,
+            slice: 2,
+            part: 9,
+            offset: 5,
+            selected: true,
+            overlay: 3,
+        };
+        assert_eq!(band(7).without_page(), band(0));
     }
 
     #[test]

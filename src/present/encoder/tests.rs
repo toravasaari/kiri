@@ -310,6 +310,57 @@ fn a_page_laid_out_again_with_the_same_part_in_view_deletes_and_sends_nothing() 
 }
 
 #[test]
+fn a_part_held_on_the_page_before_is_held_on_the_page_laid_out_again() {
+    let (before, after, images) = a_page_whose_picture_far_below_comes();
+    let caps = caps();
+    let mut encoder = Encoder::new();
+    let mut out = Vec::new();
+    encoder.keep_views(&before, &[], &caps);
+    let mut sent = None;
+    frame(&mut encoder, &mut out, |encoder, out| {
+        let part = first_part(encoder, &before);
+        sent = Some(encoder.id(&part, &images, &caps, out).unwrap());
+    });
+    encoder.keep_views(&after, &[], &caps);
+    // Known as held before the frame draws it: it is not painted again.
+    let part = &after[0].image.as_ref().expect("a page's row").placement;
+    assert_eq!(encoder.held(part, &images, &caps), sent);
+}
+
+#[test]
+fn through_tmux_a_part_held_on_the_page_laid_out_again_is_checked_and_sent_again_as_before() {
+    let (before, after, images) = a_page_whose_picture_far_below_comes();
+    let caps = through_tmux();
+    let mut encoder = Encoder::new();
+    let mut out = Vec::new();
+    encoder.keep_views(&before, &[], &caps);
+    let mut sent = None;
+    frame(&mut encoder, &mut out, |encoder, out| {
+        let part = first_part(encoder, &before);
+        sent = Some(encoder.id(&part, &images, &caps, out).unwrap());
+    });
+    let id = sent.expect("an id");
+    assert_eq!(encoder.take_sent().len(), 1);
+    encoder.keep_views(&after, &[], &caps);
+    out.clear();
+    frame(&mut encoder, &mut out, |encoder, out| {
+        let part = first_part(encoder, &after);
+        assert_eq!(encoder.id(&part, &images, &caps, out).unwrap(), id);
+    });
+    // Nothing new to check, and the answer for it deletes nothing.
+    assert!(encoder.take_sent().is_empty());
+    encoder.answered(id, &mut out).unwrap();
+    assert!(out.is_empty(), "{:?}", String::from_utf8_lossy(&out));
+    // Lost, it is sent again from the page it is on now.
+    encoder.send_again(id, &images, &caps, &mut out).unwrap();
+    let written = String::from_utf8_lossy(&out);
+    assert!(
+        written.contains(&format!("i={}", id.value())),
+        "{written:?}"
+    );
+}
+
+#[test]
 fn a_placeholder_is_the_old_image_dimmed() {
     let mut images = Images::new();
     let red = RgbaImage::from_pixel(20, 20, image::Rgba([255, 0, 0, 200]));

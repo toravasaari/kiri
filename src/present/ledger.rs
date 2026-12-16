@@ -17,11 +17,12 @@
 //! (`kitty::graphics` does). It was taken out of the encoder.
 
 use std::collections::{HashMap, HashSet};
+use std::hash::Hash;
 
 use crate::base::budget::{self, Candidate};
 use crate::present::adapter::{Cells, Identity};
-use crate::typeset::images::ImageKey;
 use crate::typeset::images::size::Placement;
+use crate::typeset::images::{ImageKey, PlacedKey};
 
 /// How many times an image is sent again at most for being lost.
 pub const AGAIN: u8 = 3;
@@ -340,7 +341,9 @@ impl Ledger {
     }
 
     /// Keeps the stills, frames and bands of `placed` and `bands` at
-    /// `cell`; the ids nothing holds any more go to the unused, and so do
+    /// `cell`, those of a part of a page laid out again under the part's new
+    /// placement ([`Moves`]); the ids nothing holds any more go to the
+    /// unused, and so do
     /// the images replaced: a fallback, as the answer that would release
     /// them may never come, and the next frame does not always draw every
     /// row.
@@ -357,8 +360,15 @@ impl Ledger {
             }
             kept
         });
-        let mut gone = Vec::new();
-        let mut idle = Vec::new();
+        // A part of a page laid out again keeps what the terminal holds of it.
+        let moves = Moves::new(placed);
+        let stills = moves.carry_placed(&mut self.stills);
+        let frames = moves.carry(
+            &mut self.frames,
+            |(placement, _, _)| placement,
+            |(_, picture, frame), to| (to.clone(), picture.clone(), *frame),
+        );
+        let (mut gone, mut idle) = (Vec::new(), Vec::new());
         let mut keep = |held: &Held, kept: bool| {
             if !kept {
                 gone.push(held.id);
@@ -368,6 +378,9 @@ impl Ledger {
             }
             kept
         };
+        for held in stills.iter().chain(&frames) {
+            keep(held, false);
+        }
         self.stills
             .retain(|placement, held| keep(held, held.cell == cell && placed.contains(placement)));
         self.frames.retain(|(placement, _, _), held| {
@@ -555,6 +568,88 @@ impl Ledger {
     /// Whether a band is on the screen.
     pub(crate) fn has_bands(&self) -> bool {
         !self.shown.is_empty()
+    }
+}
+
+/// The placements of a layout, and those of its parts of pages by the part
+/// on any page ([`ReadingKey::without_page`]): what is kept for a part of a
+/// page laid out again with a new id moves to the part's new placement,
+/// where its pixels are the same.
+///
+/// [`ReadingKey::without_page`]: crate::typeset::images::ReadingKey::without_page
+pub(crate) struct Moves<'a> {
+    placed: &'a HashSet<&'a Placement>,
+    parts: HashMap<Placement, &'a Placement>,
+}
+
+/// `placement` with the page of its part left out; `None` for what is not
+/// a part of a page.
+fn without_page(placement: &Placement) -> Option<Placement> {
+    let key = placement.key.reading()?.without_page();
+    Some(Placement {
+        key: PlacedKey::Reading(key),
+        ..placement.clone()
+    })
+}
+
+impl<'a> Moves<'a> {
+    /// The moves into the layout that places `placed`.
+    pub(crate) fn new(placed: &'a HashSet<&'a Placement>) -> Self {
+        let parts = (placed.iter())
+            .filter_map(|&placement| Some((without_page(placement)?, placement)))
+            .collect();
+        Moves { placed, parts }
+    }
+
+    /// The placement of the layout that shows the part `placement` showed,
+    /// when the layout does not place `placement` itself.
+    fn to(&self, placement: &Placement) -> Option<&'a Placement> {
+        if self.placed.contains(placement) {
+            return None;
+        }
+        self.parts.get(&without_page(placement)?).copied()
+    }
+
+    /// Moves what `map` keeps under a placement to the placement that shows
+    /// its part in the layout, as [`Moves::to`] gives it. `placement` gives
+    /// a key's placement, and `with` the key with another. What a move
+    /// would put where something is kept already is not moved: it is given
+    /// back.
+    pub(crate) fn carry<K: Clone + Eq + Hash, V>(
+        &self,
+        map: &mut HashMap<K, V>,
+        placement: impl Fn(&K) -> &Placement,
+        with: impl Fn(&K, &Placement) -> K,
+    ) -> Vec<V> {
+        let moving: Vec<(K, &Placement)> = (map.keys())
+            .filter_map(|key| Some((key.clone(), self.to(placement(key))?)))
+            .collect();
+        let mut left = Vec::new();
+        for (key, to) in moving {
+            let Some(value) = map.remove(&key) else {
+                continue;
+            };
+            let moved = with(&key, to);
+            match map.contains_key(&moved) {
+                true => left.push(value),
+                false => {
+                    map.insert(moved, value);
+                }
+            }
+        }
+        left
+    }
+
+    /// [`Moves::carry`] for a map by placement.
+    pub(crate) fn carry_placed<V>(&self, map: &mut HashMap<Placement, V>) -> Vec<V> {
+        self.carry(map, |placement| placement, |_, to| to.clone())
+    }
+
+    /// [`Moves::carry`] for a map by placement and picture.
+    pub(crate) fn carry_pictures<V>(&self, map: &mut HashMap<(Placement, ImageKey), V>) -> Vec<V> {
+        let with =
+            |(_, picture): &(Placement, ImageKey), to: &Placement| (to.clone(), picture.clone());
+        self.carry(map, |(placement, _)| placement, with)
     }
 }
 

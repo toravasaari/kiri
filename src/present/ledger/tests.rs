@@ -421,3 +421,59 @@ fn an_id_a_still_holds_again_is_not_deleted() {
     ledger.put_still(placement("b"), held(1));
     assert!(ledger.take_unused().is_empty());
 }
+
+/// Part `slice` of page `page`, whose pixels are named by `part`.
+fn part_of_page(page: u64, slice: u32, part: u64) -> Placement {
+    let key = crate::typeset::images::ReadingKey::Page {
+        document: 0,
+        page,
+        slice,
+        part,
+        overlay: 0,
+    };
+    Placement::block(
+        key,
+        Size {
+            width: 10,
+            height: 20,
+            columns: 1,
+            rows: 1,
+        },
+        Shows::Image,
+    )
+}
+
+#[test]
+fn a_part_of_a_page_laid_out_again_keeps_its_still_under_its_new_placement() {
+    let (old, new) = (part_of_page(1, 0, 9), part_of_page(2, 0, 9));
+    let mut ledger = Ledger::default();
+    ledger.put_still(old.clone(), held(1));
+    keep(&mut ledger, &[&new], (10, 20));
+    assert_eq!(ledger.still(&new).map(|held| held.id), Some(id(1)));
+    assert!(ledger.still(&old).is_none());
+    assert!(ledger.take_unused().is_empty());
+}
+
+#[test]
+fn a_part_whose_pixels_changed_on_the_page_laid_out_again_lets_its_still_go() {
+    // Another hash of the part, or another part of the page.
+    for new in [part_of_page(2, 0, 8), part_of_page(2, 1, 9)] {
+        let mut ledger = Ledger::default();
+        ledger.put_still(part_of_page(1, 0, 9), held(1));
+        keep(&mut ledger, &[&new], (10, 20));
+        assert!(ledger.still(&new).is_none());
+        assert_eq!(ledger.take_unused(), vec![id(1)]);
+    }
+}
+
+#[test]
+fn of_two_pages_with_the_same_part_one_still_moves_and_the_other_goes() {
+    let new = part_of_page(3, 0, 9);
+    let mut ledger = Ledger::default();
+    ledger.put_still(part_of_page(1, 0, 9), held(1));
+    ledger.put_still(part_of_page(2, 0, 9), held(2));
+    keep(&mut ledger, &[&new], (10, 20));
+    let kept = ledger.still(&new).expect("one moved").id;
+    let gone = if kept == id(1) { id(2) } else { id(1) };
+    assert_eq!(ledger.take_unused(), vec![gone]);
+}
