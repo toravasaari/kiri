@@ -1587,7 +1587,7 @@ under tmux. Still to try, with an id whose high byte is not 0:
 
 - The pager holds every decoded image, so 24 photos of 4845 by 2980
   pixels take about 1.4 GB. Images read and dropped as the pages scroll,
-  or kept at the size they are shown.
+  or kept at the size they are shown. (done)
 - Image files given on the command line, as `kiri *.jpg`, read only near
   the view too: they are all decoded when the pager opens.
 
