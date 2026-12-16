@@ -1,15 +1,19 @@
 use std::rc::Rc;
+use std::sync::Arc;
+use std::time::Duration;
 
 use image::RgbaImage;
 
+use super::{Named, Shared};
 use crate::typeset::caps::Capabilities;
 use crate::typeset::color::Color;
 use crate::typeset::driver;
+use crate::typeset::images::animation::{Animation, Frame, Plays};
 use crate::typeset::images::{ImageKey, Images, Placeholder, ReadingKey, Source};
 use crate::typeset::inputs::Inputs;
 use crate::typeset::parse::parse;
 use crate::typeset::reading::Fonts;
-use crate::typeset::reading::engine::Reading;
+use crate::typeset::reading::engine::{Parts, Reading};
 use crate::typeset::reading::page::Wide;
 use crate::typeset::style::Line;
 use crate::typeset::theme::SearchColor;
@@ -200,4 +204,94 @@ fn a_band_keeps_its_hash_when_a_part_far_below_it_changes_and_not_when_its_code_
     let band = first_band(&far_below(&code, "End.\n"));
     assert_eq!(band, first_band(&far_below(&code, "The end.\n")));
     assert_ne!(band, first_band(&far_below(&other, "End.\n")));
+}
+
+/// The first page of `source` laid out with `inputs`, alone, so that a test
+/// can change one input of its hashes.
+fn page_of(source: &str, inputs: &Inputs) -> Parts {
+    let lines = driver::layout(&parse(source), inputs);
+    let parts = (lines.iter())
+        .find_map(|line| line.image.as_ref()?.page.clone())
+        .expect("a page");
+    drop(lines);
+    Rc::into_inner(parts).expect("nothing else holds the page")
+}
+
+/// The hashes of `parts`, its animations from `images`, with the same
+/// blocks and shared inputs each time.
+fn named(parts: &Parts, images: &Images) -> Named {
+    let fonts = Fonts::fixture();
+    let shared = Shared {
+        fonts: &fonts,
+        look: String::new(),
+        sizes: (800.0, (10, 20), 80),
+        wide: Wide::Wrap,
+        snap: false,
+        theme: &None,
+        margin: None,
+        open: [None, None],
+    };
+    let blocks = vec![0_u8; parts.page.blocks.len()];
+    Named::of(parts, &blocks, &shared, images)
+}
+
+#[test]
+fn a_part_drawn_at_other_columns_has_another_hash() {
+    let mut parts = page_of("Top.\n", &inputs(80, Images::new()));
+    let base = named(&parts, &Images::new()).part(0);
+    assert_ne!(parts.columns_of(0), 40);
+    parts.part_columns = vec![40];
+    assert_ne!(named(&parts, &Images::new()).part(0), base);
+}
+
+#[test]
+fn a_part_with_an_animation_in_it_has_another_hash_than_with_the_picture_still() {
+    let frame = Frame {
+        image: RgbaImage::from_pixel(20, 20, image::Rgba([255, 0, 0, 255])),
+        gap: Duration::from_millis(100),
+    };
+    let animation = Arc::new(Animation {
+        frames: vec![frame; 2],
+        plays: Plays::Forever,
+        over_budget: false,
+    });
+    let animated = || {
+        let mut images = Images::new();
+        images.insert("a.gif", Ok(Source::Animated(Arc::clone(&animation))));
+        images
+    };
+    let images = animated();
+    let parts = page_of("![a](a.gif)\n", &inputs(80, animated()));
+    // The same page, its picture played or not.
+    assert_eq!(parts.animated(&images).len(), 1);
+    assert_ne!(
+        named(&parts, &images).part(0),
+        named(&parts, &Images::new()).part(0)
+    );
+}
+
+/// The page of a code block too wide for the area, scrolling.
+fn banded() -> Parts {
+    let mut inputs = inputs(80, Images::new());
+    if let Some(reading) = &mut inputs.reading {
+        reading.wide = Wide::Scroll;
+    }
+    let code = format!("```\n{}\n```\n", "a".repeat(200));
+    page_of(&code, &inputs)
+}
+
+#[test]
+fn a_band_that_goes_on_from_the_one_before_has_another_hash() {
+    let mut parts = banded();
+    let base = named(&parts, &Images::new()).band(0, 0);
+    parts.page.bands[0].continues = !parts.page.bands[0].continues;
+    assert_ne!(named(&parts, &Images::new()).band(0, 0), base);
+}
+
+#[test]
+fn a_band_of_another_width_has_another_hash() {
+    let mut parts = banded();
+    let base = named(&parts, &Images::new()).band(0, 0);
+    parts.page.bands[0].width += 10.0;
+    assert_ne!(named(&parts, &Images::new()).band(0, 0), base);
 }
