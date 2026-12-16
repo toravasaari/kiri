@@ -205,7 +205,7 @@ build for formulas alone.
 
 #### 4.3.3 Renderers from the configuration file
 
-Needs G5.3 and G6.12.
+Needs G5.3 and G6.12.2.
 
 - A code block in any language drawn by a program that the configuration
   file names: a way out when kiri has no support of its own for a rare
@@ -469,7 +469,7 @@ Its open items need G7.3.1.
 
 #### 4.7.1 Formats
 
-Needs G1.15.3, G2.6.2 and G2.6.3, and G6.12 for a program such as pandoc.
+Needs G1.15.3, G2.6.2 and G2.6.3, and G6.12.2 for a program such as pandoc.
 
 - reStructuredText, Org, AsciiDoc, possibly through pandoc.
 - Jupyter notebooks (`.ipynb`): Markdown cells, code cells with syntax
@@ -836,13 +836,15 @@ pictures is there from the start.
 
 ##### 4.12.2.1 PDF pages on the command line
 
+Needs G6.12.1.
+
 - `kiri file.pdf` shows the first page, drawn by kiri in the default build,
   on the terminal's background colour around the page. An encrypted or a
   damaged file gives an error message.
 
 ##### 4.12.2.2 PDF through an external program
 
-Needs G6.12.
+Needs G6.12.2.
 
 - The minimal build draws the pages with an external program.
 
@@ -914,7 +916,7 @@ The counterpart of several files (4.9.2) for images.
 
 #### 4.12.8 Remote images
 
-Needs G5.3 and G6.12.
+Needs G5.3 and G6.12.2.
 
 - Images from URLs, as many other viewers show them. `https:` URLs and
   the local machine, also over `http:`, are fetched by default; the local
@@ -1339,7 +1341,7 @@ Needs G1.10.1 for byte ranges and G7.3.1 for handing the terminal over.
 
 ### 5.7 Plugins
 
-Needs G5.3, G6.12, G7.2.2 and G7.3.1.
+Needs G5.3, G6.12.2, G7.2.2 and G7.3.1.
 
 Some ideas:
 
@@ -1859,10 +1861,13 @@ apart from it, so that scrolling does not wait for them.
 
 #### G6.12 The work runner for more than images
 
-- A result that is not an image, a limit for each kind of resource
-  (programs, the network), and the supervision of a program apart from
-  diagrams. Done at the start of its first user: 4.3.3, 4.7.1, 4.12.2 or
-  4.12.8.
+- G6.12.1 kiri's own work in a process of its own, such as hayro drawing
+  a PDF page, with limits on its CPU time and memory, so that a hostile
+  file stops without stopping the pager.
+- G6.12.2 Programs and the network: a result that is not an image, a
+  limit for each kind of resource (programs, the network), and the
+  supervision of a program apart from diagrams. Done at the start of its
+  first user: 4.3.3, 4.7.1, 4.12.2.2 or 4.12.8.
 
 ### G7 Pager
 
