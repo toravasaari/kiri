@@ -5,6 +5,7 @@
 //! maps the file. It is built with the feature `pdf`; a kiri built without
 //! it refuses every open (`worker.rs`).
 
+use std::any::Any;
 use std::fs::File;
 use std::sync::Arc;
 
@@ -35,9 +36,10 @@ impl Work for Drawing {
                 // Of the descriptor it maps, so that no other file can come
                 // between.
                 let identity = identity(&file)?;
-                (Pdf::open(Arc::new(map(&file)?))?, Some((file, identity)))
+                let map = Arc::new(map(&file)?);
+                (caught(|| Pdf::open(map))??, Some((file, identity)))
             }
-            Source::Bytes(bytes) => (Pdf::open(bytes)?, None),
+            Source::Bytes(bytes) => (caught(|| Pdf::open(bytes))??, None),
         };
         let count = pdf.count();
         // A page whose box is empty or absurd is listed as hayro takes it,
@@ -58,7 +60,7 @@ impl Work for Drawing {
 
     fn page(&mut self, index: usize, width: u32) -> Result<RgbaImage, String> {
         let pdf = self.pdf.as_ref().ok_or("no document is open")?;
-        let page = pdf.draw(index, width);
+        let page = caught(|| pdf.draw(index, width)).and_then(|page| page);
         // A file written while it was drawn may have given hayro other
         // bytes, which are not the page of the document opened.
         if let Some((file, opened)) = &self.file
@@ -111,4 +113,19 @@ fn map(file: &File) -> Result<memmap2::Mmap, String> {
     // is harmed: it is a process of its own so that what a file does
     // cannot reach the pager, and nothing drawn from the map outlives it.
     unsafe { memmap2::Mmap::map(file) }.map_err(|error| format!("cannot map the file: {error}"))
+}
+
+/// What `work` gives, or the message of a panic in it as an error: hayro's
+/// panics end a call, not the worker.
+fn caught<T>(work: impl FnOnce() -> T) -> Result<T, String> {
+    crate::panics::catch(work).map_err(|panic| format!("hayro failed: {}", message(&*panic)))
+}
+
+/// The message a panic was raised with.
+fn message(panic: &(dyn Any + Send)) -> &str {
+    match (panic.downcast_ref::<&str>(), panic.downcast_ref::<String>()) {
+        (Some(text), _) => text,
+        (_, Some(text)) => text,
+        _ => "a panic",
+    }
 }
