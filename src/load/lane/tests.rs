@@ -570,3 +570,19 @@ fn a_preparing_that_panics_fails_its_build_alone() {
     assert_eq!((task.piece)(), Step::Done);
     assert_eq!(came.try_recv().unwrap(), Handed::Failed);
 }
+
+#[test]
+fn a_thread_of_the_lane_ends_when_the_queue_is_empty_and_is_no_longer_counted() {
+    let (lane, noted) = (Lane::new(2, Order::default()), Log::default());
+    let kept = Arc::new(Mutex::new(None));
+    let to_keep = Arc::clone(&kept);
+    lane.add_with(noting("a", 1, &noted).0, move |work| {
+        *to_keep.lock().unwrap() = Some(work);
+        Ok(())
+    });
+    assert_eq!(lock(&lane.shared).workers, 1);
+    let work = kept.lock().unwrap().take().expect("a thread made");
+    assert!(run_on_a_thread(work), "the thread ended by itself");
+    assert_eq!(log(&noted), ["a"]);
+    assert_eq!(lock(&lane.shared).workers, 0);
+}
