@@ -12,7 +12,8 @@
 //! did, how a file looks now, and how to open another file as a document of
 //! its own (`open`, which numbers the keys of its images apart from the
 //! others'). `Reloaded` is what a reread came to: the document, the document
-//! with warnings, or why it failed. The `Watcher` keeps when each of the
+//! with warnings, why it failed, or that the answer comes later (`answer_came`
+//! and `answered`). The `Watcher` keeps when each of the
 //! session's watches was last looked at and looks at those that are due, so
 //! that a watch is looked at at most once its period, as the loop's turns
 //! come faster. `PlatformFiles` and the simulated frontend's `SimFiles`
