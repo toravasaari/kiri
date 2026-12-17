@@ -7,3 +7,4 @@
 //! tells how it is started and what it says.
 
 pub mod protocol;
+pub mod serve;
