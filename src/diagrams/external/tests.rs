@@ -1,5 +1,5 @@
 use super::*;
-use crate::child::{HOST_FILE, host_name, remove_stale};
+use crate::child::{HOST_FILE, host_name};
 use crate::diagrams::DiagramError;
 use crate::testing::Scratch;
 use crate::typeset::diagrams::mermaid;
@@ -572,19 +572,11 @@ fn the_directory_for_the_files_is_made_for_the_user_alone() {
     assert_eq!(fs::read_dir(&work).unwrap().count(), 0);
 }
 
-/// A process id that no process has now.
-fn ended_process() -> u32 {
-    let mut child = process::Command::new("true").spawn().unwrap();
-    let ended = child.id();
-    child.wait().unwrap();
-    ended
-}
-
 #[test]
 fn directories_left_by_a_kiri_that_has_ended_are_removed() {
     let scratch = scratch("stale");
     let work = scratch.join("temp");
-    let ended = ended_process();
+    let ended = crate::testing::ended_process();
     let alive = process::id();
     let stale = [format!("{ended}-0"), format!("{ended}-17")];
     let kept = [
@@ -618,41 +610,6 @@ fn directories_left_by_a_kiri_that_has_ended_are_removed() {
     left.sort();
     let mut expected: Vec<String> = kept.into_iter().chain([file]).collect();
     expected.sort();
-    assert_eq!(left, expected);
-}
-
-#[test]
-fn directories_of_other_machines_are_left_alone() {
-    // A cache directory that machines or containers share: a process
-    // id tells nothing about another machine's processes.
-    let scratch = scratch("hosts");
-    let work = scratch.join("temp");
-    let ended = ended_process();
-    let dir = |name: &str, host: Option<&str>| {
-        fs::create_dir_all(work.join(name)).unwrap();
-        if let Some(host) = host {
-            fs::write(work.join(name).join(HOST_FILE), format!("{host}\n")).unwrap();
-        }
-    };
-    dir(&format!("{ended}-0"), Some("this"));
-    dir(&format!("{ended}-1"), Some("other"));
-    dir(&format!("{ended}-2"), Some(""));
-    // One that names no machine: not one that kiri made.
-    dir(&format!("{ended}-3"), None);
-    // One that a kiri made and was killed before it got its name.
-    dir(&format!("{ended}-4.new"), Some("this"));
-    dir(&format!("{ended}-5.new"), Some("other"));
-    // One that a kiri was killed while making, before the file was in
-    // it, or that a kiri on another machine is making now: left, empty.
-    dir(&format!("{ended}-6.new"), None);
-    remove_stale(&work, "this");
-    let mut left: Vec<String> = (left(&scratch).iter())
-        .map(|path| path.file_name().unwrap().to_string_lossy().into_owned())
-        .collect();
-    left.sort();
-    let expected = [1, 2, 3].map(|n| format!("{ended}-{n}"));
-    let mut expected = expected.to_vec();
-    expected.extend([5, 6].map(|n| format!("{ended}-{n}.new")));
     assert_eq!(left, expected);
 }
 
