@@ -18,12 +18,19 @@ almost every terminal, kitty included. And it's not going to stop there!
 * _kiri_ (Estonian): a letter; also writing, script and pattern
 * _kiri_ (Finnish): a spurt, as in _loppukiri_, the final sprint of a race
 
-## Usage
 
-Clone the repo, change to its directory, and install with Rust Cargo:
+## Install
+
+To install kiri use the install script:
 ```sh
-cargo install --path .
+curl -fsSL https://github.com/toravasaari/kiri/releases/latest/download/install.sh | sh
 ```
+This supports Linux (x86_64 and aarch64) and Apple silicon.
+
+For other installation methods and options see: [install](docs/install.md).
+
+
+## Usage
 
 Useful commands:
 ```sh
@@ -43,12 +50,6 @@ kiri README.md --no-reading # the text layout, for copying (M to toggle)
 ```
 
 Use `--light` / `--dark` to view the document in light / dark mode.
-
-For the shell completions, add following line to your `~/.bashrc`:
-```sh
-eval "$(kiri --completions bash)"
-```
-for other shells, see [options](docs/options.md).
 
 Documentation:
 * [configuration](docs/config.md)
