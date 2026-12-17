@@ -7,7 +7,7 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
-use super::{Lane, Step, Task, Waiting, lock, take};
+use super::{Lane, Step, Task, Waiting, lock, put_back, take};
 use crate::load::order::Order;
 
 /// The end of a consumer: dropping it tells the consumer to end, after the
@@ -60,14 +60,14 @@ impl Consumer {
     /// is dropped.
     pub(crate) fn run(&self) {
         while let Some((number, mut task)) = self.next() {
-            // A piece that panics fails its task alone: the task is dropped
-            // and the thread goes on, as a lane thread's does.
+            // A lane thread that meets a piece that panics ends, and `Counted`
+            // lets the lane start another. This thread is the owner's and
+            // must live: it drops the task whose piece panicked and goes on.
             let Ok(step) = crate::panics::catch(|| (task.piece)()) else {
                 continue;
             };
             if step == Step::More {
-                let mut waiting = lock(&self.shared);
-                waiting.tasks.push((number, task));
+                put_back(&self.shared, number, task);
             }
         }
     }

@@ -281,6 +281,14 @@ impl Drop for Counted<'_> {
     }
 }
 
+/// Puts `task`, which has more to do, back to wait with its `number`, and
+/// wakes a consumer that waits for work.
+fn put_back(shared: &Mutex<Waiting>, number: u64, task: Task) {
+    let mut waiting = lock(shared);
+    waiting.tasks.push((number, task));
+    waiting.arrived.notify_all();
+}
+
 /// Does the pieces of the work that waits, in the order `order` tells,
 /// until none is left that was not stopped.
 fn work(shared: &Mutex<Waiting>, order: &Order) {
@@ -290,9 +298,7 @@ fn work(shared: &Mutex<Waiting>, order: &Order) {
     };
     while let Some((number, mut task)) = next(shared, order) {
         if (task.piece)() == Step::More {
-            let mut waiting = lock(shared);
-            waiting.tasks.push((number, task));
-            waiting.arrived.notify_all();
+            put_back(shared, number, task);
         }
     }
     // `next` found it empty, and no longer counted this thread.
