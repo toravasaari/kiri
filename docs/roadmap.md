@@ -1864,11 +1864,11 @@ apart from it, so that scrolling does not wait for them.
 
 - G6.12.1 kiri's own work in a process of its own, such as hayro drawing
   a PDF page, with limits on its CPU time and memory, so that a hostile
-  file stops without stopping the pager.
-- G6.12.2 Programs and the network: a result that is not an image, a
-  limit for each kind of resource (programs, the network), and the
-  supervision of a program apart from diagrams. Done at the start of its
-  first user: 4.3.3, 4.7.1, 4.12.2.2 or 4.12.8.
+  file stops without stopping the pager; with it, the supervision of a
+  program apart from diagrams and a result that is not an image.
+- G6.12.2 Programs and the network: a limit for each kind of resource
+  (programs, the network). Done at the start of its first user: 4.3.3,
+  4.7.1, 4.12.2.2 or 4.12.8.
 
 ### G7 Pager
 
