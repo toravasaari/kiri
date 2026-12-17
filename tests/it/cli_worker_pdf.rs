@@ -260,3 +260,37 @@ fn an_image_whose_header_lies_ends_the_worker_by_sigabrt() {
         failed,
     );
 }
+
+/// A document of one page whose media box is `media_box`.
+fn one_page(media_box: &str) -> Vec<u8> {
+    let objects = [
+        "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_owned(),
+        format!("<< /Type /Page /Parent 2 0 R /MediaBox [{media_box}] >>"),
+    ];
+    let mut out = String::from("%PDF-1.4\n");
+    let mut offsets = Vec::new();
+    for (number, body) in objects.iter().enumerate() {
+        offsets.push(out.len());
+        out += &format!("{} 0 obj\n{body}\nendobj\n", number + 1);
+    }
+    let xref = out.len();
+    out += "xref\n0 4\n0000000000 65535 f \n";
+    for offset in offsets {
+        out += &format!("{offset:010} 00000 n \n");
+    }
+    out += &format!("trailer\n<< /Size 4 /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n");
+    out.into_bytes()
+}
+
+#[test]
+fn a_page_with_an_empty_box_is_listed_as_a4_and_cannot_be_drawn() {
+    let dir = Scratch::new("worker-pdf-empty-box");
+    let path = dir.join("empty-box.pdf");
+    std::fs::write(&path, one_page("0 0 200 0")).unwrap();
+    let (_, mut pager) = living(&dir, &["1"]);
+    let a4 = (595.275_6, 841.889_8);
+    assert_eq!(opened(&mut pager, &path), pages(1, &[a4], identity(&path)));
+    let answer = ask(&mut pager, &page(1, 100), 65532, LONG).unwrap();
+    assert_eq!(answer, Answer::Error("page 1 has an empty box".into()));
+}
