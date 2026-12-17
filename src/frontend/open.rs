@@ -108,20 +108,20 @@ pub(super) fn open(
             content,
         });
     }
-    let mut bytes = head;
-    reader.read_to_end(&mut bytes).map_err(failed)?;
     // Text named by `--format` or by its extension is not an image either.
     let named = format.is_some() || !matches!(input, Input::Markdown);
-    let source = String::from_utf8(bytes).map_err(|_| {
-        if named {
-            format!("{}: not UTF-8 text", path.display())
-        } else {
-            format!(
-                "{}: neither Markdown nor an image kiri knows",
-                path.display()
-            )
-        }
-    })?;
+    let source = finish_text(head, &mut reader)
+        .map_err(failed)?
+        .ok_or_else(|| {
+            if named {
+                format!("{}: not UTF-8 text", path.display())
+            } else {
+                format!(
+                    "{}: neither Markdown nor an image kiri knows",
+                    path.display()
+                )
+            }
+        })?;
     // A stream has no name to tell what it is, so its content does: the
     // formats Markdown cannot be mistaken for. Any other text is Markdown,
     // as ever.
@@ -137,6 +137,14 @@ pub(super) fn open(
         input,
         content: Content::Text(source),
     })
+}
+
+/// The text that starts with `head` and goes on in `reader`, read to its
+/// end, or `None` when it is not UTF-8. The open and the reload both
+/// finish a text read this way; each keeps its own words for the failure.
+pub(super) fn finish_text(mut head: Vec<u8>, reader: &mut dyn Read) -> io::Result<Option<String>> {
+    reader.read_to_end(&mut head)?;
+    Ok(String::from_utf8(head).ok())
 }
 
 /// The image that starts with `head` and goes on in `rest`, or, once

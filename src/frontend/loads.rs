@@ -52,7 +52,7 @@ use crate::typeset::inputs::Inputs;
 use crate::typeset::model::Document;
 
 use super::adjusted::Adjusted;
-use super::open::parse_options;
+use super::open::{finish_text, parse_options};
 use super::route::Context;
 use super::{Failure, Platform};
 
@@ -643,11 +643,10 @@ impl PlatformFiles<'_> {
 /// The text of the file at `path`, read whole; why it cannot be read
 /// otherwise.
 fn read_text(platform: &dyn Platform, path: &Path) -> Result<String, String> {
-    let mut bytes = Vec::new();
-    (platform.open(path))
-        .and_then(|mut file| file.read_to_end(&mut bytes))
-        .map_err(|error| error.to_string())?;
-    String::from_utf8(bytes).map_err(|_| "not UTF-8 text".to_owned())
+    let mut file = platform.open(path).map_err(|error| error.to_string())?;
+    finish_text(Vec::new(), &mut file)
+        .map_err(|error| error.to_string())?
+        .ok_or_else(|| "not UTF-8 text".to_owned())
 }
 
 /// `error` without the `path: ` it starts with, if it does.
