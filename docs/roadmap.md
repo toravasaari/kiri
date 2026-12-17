@@ -876,6 +876,13 @@ Needs G6.12.2.
 - An encrypted PDF asks for its password. Until this part, it gives the
   error of 4.12.2.1.
 
+##### 4.12.2.9 Links in a PDF
+
+Needs 4.12.2.1.
+
+- The links of a PDF's pages work: an address opens, and a link inside the
+  PDF goes to its page.
+
 #### 4.12.3 Several images
 
 The counterpart of several files (4.9.2) for images.
