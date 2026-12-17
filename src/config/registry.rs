@@ -28,7 +28,7 @@ use super::file::Reader;
 use super::resolve::{resolve, theme_source, variable};
 use super::types::{
     Env, File, FrontMatter, ImageBudget, ImageMemory, Megabytes, Origin, Setting, ThemeSource,
-    Value, Zoom, file_value,
+    Value, WorkerHeap, Zoom, file_value,
 };
 use crate::present::ledger::{DEFAULT_IMAGE_BUDGET_MB, DEFAULT_IMAGE_MEMORY_MB};
 use crate::session::settings::{
@@ -521,6 +521,11 @@ settings! {
         takes more for a moment. It counts decoded pictures only, not the terminal's \
         copies of them or reading mode's scaled ones. Printing has no budget. \
         KIRI_IMAGE_BUDGET and the configuration file set it too."), env Env::is("KIRI_IMAGE_BUDGET");
+
+        /// The heap limit of the worker that draws a PDF's pages, in MiB.
+        max_worker_heap: WorkerHeap = WorkerHeap(2048);
+        key "max_worker_heap", effect Restart, medium Pixels, scope Pager,
+        flag None, help None, env Env::NONE;
 
         /// Whether the theme keeps its margins.
         margins: bool = true;
