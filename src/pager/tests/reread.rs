@@ -139,6 +139,20 @@ fn the_keys_pressed_while_a_reread_waits_are_answered_and_the_place_is_the_one_a
 }
 
 #[test]
+fn the_place_kept_at_the_answer_follows_the_lines_the_answer_inserts_above() {
+    let text = format!("Inserted A\n\nInserted B\n\n{}", numbers_source(40));
+    let new = crate::typeset::parse::parse(&text);
+    let mut then = Then::new([Reloaded::Pending]).answering_later([(4, Reloaded::Document(new))]);
+    let terminal = waiting_with(&mut then, &numbers(40), &[b"r", b"jjjj"], 8);
+    let screens = replay(&terminal.frames());
+    assert_eq!(then.answers, 1, "{screens:#?}");
+    // Scrolled to "Line 3" while the answer waited: the view stays at that
+    // text, which moved down two blocks, and not at the same row.
+    let last = screens.last().unwrap();
+    assert!(at_top_of(last, "Line 3"), "{screens:#?}");
+}
+
+#[test]
 fn a_reread_that_fails_when_it_answers_tells_why_and_keeps_the_version() {
     let why = Reloaded::Failed("notes.md: gone".to_owned());
     let mut then = Then::new([Reloaded::Pending]).answering_later([(2, why)]);
