@@ -63,8 +63,9 @@ full = [
 # resvg.
 mermaid = ["dep:merman", "dep:merman-markup"]
 # PDF pages drawn by hayro, with its default features: the fonts and CMaps
-# it embeds, for PDFs that do not carry their own.
-pdf = ["dep:hayro"]
+# it embeds, for PDFs that do not carry their own. kiri's worker maps the
+# PDF's file into memory with memmap2.
+pdf = ["dep:hayro", "dep:memmap2"]
 
 [dependencies]
 base64 = "0.23.1"
@@ -85,6 +86,9 @@ kiri-tr-image-utils = { version = "0.1.0", path = "crates/kiri-tr-image-utils" }
 # PDF pages (feature `pdf`). It re-exports hayro-interpret and hayro-syntax.
 hayro = { version = "0.10.0", optional = true }
 libc = "0.2.191"
+# The PDF's file mapped into the memory of kiri's worker (feature `pdf`).
+# The font crates use it already, in every build.
+memmap2 = { version = "0.9.12", optional = true }
 merman = { version = "0.12.2", optional = true, features = ["math"] }
 # Mermaid's colour functions, which merman no longer re-exports.
 merman-markup = { version = "0.12.2", optional = true, features = ["color"] }

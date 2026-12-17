@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use super::*;
-use crate::load::worker::protocol::{Expect, complete, parse_answer};
+use crate::load::worker::protocol::{Expect, LISTED, complete, parse_answer};
 
 /// What happened, in order: the limits armed, the work's calls, the answers
 /// written.
@@ -17,11 +17,22 @@ struct Fake {
 }
 
 impl Work for Fake {
-    fn open(&mut self, from: Source) -> Result<Vec<Size>, String> {
+    fn open(&mut self, from: Source) -> Result<Opened, String> {
         self.log.borrow_mut().push(format!("open {from:?}"));
-        match from {
-            Source::Path(path) if path.as_os_str() == "bad.pdf" => Err("damaged".into()),
-            _ => Ok(vec![
+        let sizes = match from {
+            Source::Path(path) if path.as_os_str() == "bad.pdf" => return Err("damaged".into()),
+            // More pages than the answer lists.
+            Source::Path(path) if path.as_os_str() == "many.pdf" => {
+                let size = Size {
+                    width: 1.0,
+                    height: 1.0,
+                };
+                return Ok(Opened {
+                    count: 20_000,
+                    sizes: vec![size; LISTED],
+                });
+            }
+            _ => vec![
                 Size {
                     width: 612.0,
                     height: 792.0,
@@ -30,8 +41,12 @@ impl Work for Fake {
                     width: 595.28,
                     height: 841.89,
                 },
-            ]),
-        }
+            ],
+        };
+        Ok(Opened {
+            count: sizes.len(),
+            sizes,
+        })
     }
 
     fn page(&mut self, index: usize, width: u32) -> Result<RgbaImage, String> {
@@ -85,8 +100,8 @@ fn served(requests: &[u8]) -> (Result<(), String>, Vec<Answer>, Vec<String>) {
     (ended, answers, log.take())
 }
 
-/// The answers in `bytes`, read as the pager would: a page of any width up
-/// to 1000 pixels.
+/// The answers in `bytes`, read as the pager would: a page of any width,
+/// up to 100,000 pixels tall.
 fn answers(mut bytes: &[u8]) -> Vec<Answer> {
     let mut answers = Vec::new();
     while !bytes.is_empty() {
@@ -101,7 +116,7 @@ fn answers(mut bytes: &[u8]) -> Vec<Answer> {
             true => Expect::Pages,
             false => Expect::Page {
                 width,
-                tallest: 1000,
+                tallest: 100_000,
             },
         };
         let length = complete(bytes, expect).unwrap().unwrap();
@@ -205,6 +220,19 @@ fn a_page_is_drawn_only_from_an_open_document_that_has_it() {
         !log.iter().any(|event| event.starts_with("page")),
         "{log:?}"
     );
+}
+
+#[test]
+fn a_page_past_the_sizes_listed_is_drawn() {
+    let mut requests = open("many.pdf");
+    requests.extend_from_slice(b"page 15000 10\npage 20001 10\n");
+    let (ended, answers, log) = served(&requests);
+    assert_eq!(ended, Ok(()));
+    assert!(matches!(&answers[0], Answer::Pages { count: 20_000, .. }));
+    assert!(matches!(&answers[1], Answer::Page(_)), "{:?}", answers[1]);
+    assert!(log.contains(&"page 14999 10".to_owned()), "{log:?}");
+    let said = "there is no page 20001: the document has 20000 pages";
+    assert_eq!(error(&answers[2]), said);
 }
 
 #[test]

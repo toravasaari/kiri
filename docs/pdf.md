@@ -15,12 +15,12 @@ now, and says what is not built yet.
 ## What is built and what is not
 
 Built: the worker mode, its requests and answers, its loop, its limits,
-and the pager's side of one request and its answer.
+drawing a page with hayro, and the pager's side of one request and its
+answer. A kiri built without the Cargo feature `pdf` answers every open
+with the error `this kiri was built without PDF`.
 
 Not built yet:
 
-- **Drawing.** The worker cannot open a PDF yet: it answers every open with
-  the error `this kiri cannot draw PDF pages yet`.
 - **The pager starting it.** Nothing in kiri starts a worker yet. When it
   does, the pager will start one worker for each PDF it shows, keep it as
   long as the document is open, and start a new one after a worker ends.
@@ -195,7 +195,8 @@ request.
 - The worker can read any file the user can. The limits bound what a
   file costs, not what the worker may reach.
 - The CPU time limit and the heap limit have been checked in tests on
-  Linux only: that the worker sets them, and that an open body past the
-  heap limit is refused. An abort by the heap limit while drawing has not
-  been tested yet. A worker stopped by its CPU time
-  limit has not been tested yet, nor has anything on macOS.
+  Linux only, with small hostile files made for the tests
+  (`tests/fixtures/pdf/hostile.py`): a page that draws a form 2^20 times
+  ends the worker by `SIGXCPU` with a limit of one second, and an inflate
+  bomb and an image whose header lies end it by `SIGABRT` with a heap limit
+  of 64 MiB. Nothing has been tested on macOS.

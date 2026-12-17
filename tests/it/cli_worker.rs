@@ -1,6 +1,6 @@
 //! kiri's worker mode, `kiri --worker`, run as the built binary: what it
-//! does without drawing, which is all this kiri does. The answers are read
-//! with the protocol's own functions.
+//! does without drawing; `cli_worker_pdf.rs` has its drawing. The answers
+//! are read with the protocol's own functions.
 
 use std::io::Write;
 use std::process::{Child, Output, Stdio};
@@ -13,11 +13,11 @@ use kiri::load::worker::protocol::{Answer, Expect, PROTOCOL, Request, complete, 
 
 use crate::common::{Scratch, command};
 
-const LONG: Duration = Duration::from_secs(10);
+pub(crate) const LONG: Duration = Duration::from_secs(10);
 
 /// `kiri --worker` with `arguments`, its standard input `input`, run to its
 /// end.
-fn worker(dir: &Scratch, arguments: &[&str], input: &[u8]) -> Output {
+pub(crate) fn worker(dir: &Scratch, arguments: &[&str], input: &[u8]) -> Output {
     let mut child = started(dir, arguments);
     let mut stdin = child.stdin.take().unwrap();
     let input = input.to_vec();
@@ -58,7 +58,7 @@ fn answers(mut bytes: &[u8]) -> Vec<Answer> {
     answers
 }
 
-fn errors(output: &Output) -> Vec<String> {
+pub(crate) fn errors(output: &Output) -> Vec<String> {
     let errors = answers(&output.stdout)
         .into_iter()
         .map(|answer| match answer {
@@ -128,11 +128,11 @@ fn a_request_that_is_no_request_ends_the_worker() {
     let dir = Scratch::new("worker-request");
     let input = b"open path 5\nx.pdfpage 1 100\nhello\npage 1 100\n";
     let output = worker(&dir, &["1"], input);
-    let expected = [
-        "this kiri cannot draw PDF pages yet",
-        "no document is open",
-        "not a request: \"hello\"",
-    ];
+    #[cfg(feature = "pdf")]
+    let opened = "cannot open the file: No such file or directory (os error 2)";
+    #[cfg(not(feature = "pdf"))]
+    let opened = "this kiri was built without PDF";
+    let expected = [opened, "no document is open", "not a request: \"hello\""];
     assert_eq!(errors(&output), expected);
     assert_eq!(output.status.code(), Some(1));
 }
@@ -159,7 +159,7 @@ fn limit(pid: &str, name: &str) -> (String, String) {
 }
 
 /// `kiri --worker` with `arguments`, its pid and the pager's side of it.
-fn living(dir: &Scratch, arguments: &[&str]) -> (String, Living) {
+pub(crate) fn living(dir: &Scratch, arguments: &[&str]) -> (String, Living) {
     let child = started(dir, arguments);
     let pid = child.id().to_string();
     (pid, Living::new(child, 1 << 20).unwrap())

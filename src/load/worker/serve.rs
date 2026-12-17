@@ -14,14 +14,24 @@ use super::protocol::{Answer, Request, Size, Source, read_line, read_request, wr
 /// What the worker does for its requests: opens a document and draws its
 /// pages.
 pub trait Work {
-    /// Opens the document in `from`, in place of any open before: the size
-    /// of each of its pages, in order, or why it cannot be opened.
-    fn open(&mut self, from: Source) -> Result<Vec<Size>, String>;
+    /// Opens the document in `from`, in place of any open before, or says
+    /// why it cannot be opened.
+    fn open(&mut self, from: Source) -> Result<Opened, String>;
 
     /// Page `index` of the open document, the first being 0, drawn `width`
     /// pixels wide, or why it cannot be drawn. The loop asks only for pages
     /// the document has.
     fn page(&mut self, index: usize, width: u32) -> Result<RgbaImage, String>;
+}
+
+/// A document opened.
+#[derive(Debug, PartialEq)]
+pub struct Opened {
+    /// How many pages it has.
+    pub count: usize,
+    /// The size of each of its first [`LISTED`](super::protocol::LISTED) pages, in order, or of all
+    /// when it has fewer.
+    pub sizes: Vec<Size>,
 }
 
 /// Answers the requests read from `from` on `to`, one at a time, with
@@ -52,12 +62,9 @@ pub fn serve(
         };
         let answer = match request {
             Request::Open(source) => match work.open(source) {
-                Ok(sizes) => {
-                    pages = Some(sizes.len());
-                    Answer::Pages {
-                        count: sizes.len(),
-                        sizes,
-                    }
+                Ok(Opened { count, sizes }) => {
+                    pages = Some(count);
+                    Answer::Pages { count, sizes }
                 }
                 Err(why) => {
                     pages = None;

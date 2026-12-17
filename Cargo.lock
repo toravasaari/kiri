@@ -1373,6 +1373,7 @@ dependencies = [
  "insta",
  "kiri-tr-image-utils",
  "libc",
+ "memmap2",
  "merman",
  "merman-markup",
  "parley",

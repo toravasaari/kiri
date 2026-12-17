@@ -12,14 +12,14 @@
 use std::io;
 use std::process::ExitCode;
 
-use image::RgbaImage;
-
 use limits::Limits;
-use protocol::{Answer, PROTOCOL, Size, Source, write_answer};
-use serve::{Work, serve};
+use protocol::{Answer, PROTOCOL, write_answer};
+use serve::serve;
 
 pub mod client;
 pub mod limits;
+#[cfg(feature = "pdf")]
+mod pdf;
 pub mod protocol;
 pub mod serve;
 
@@ -66,7 +66,7 @@ fn run(arguments: &[String]) -> Result<(), Ended> {
                 .map_err(|error| format!("the CPU time cannot be limited: {error}"))
         };
         serve(
-            &mut Unbuilt,
+            &mut work(),
             &mut io::stdin().lock(),
             &mut io::stdout().lock(),
             &mut arm,
@@ -122,16 +122,31 @@ fn arguments(arguments: &[String]) -> Result<Limits, String> {
     })
 }
 
-/// The work of this kiri, which cannot draw PDF pages yet: it refuses to
-/// open a document.
+/// The work of this kiri: it draws PDF pages when it is built with the
+/// feature `pdf`, and refuses every open when it is not.
+#[cfg(feature = "pdf")]
+fn work() -> pdf::Drawing {
+    pdf::Drawing::default()
+}
+
+/// The work of this kiri: it draws PDF pages when it is built with the
+/// feature `pdf`, and refuses every open when it is not.
+#[cfg(not(feature = "pdf"))]
+fn work() -> Unbuilt {
+    Unbuilt
+}
+
+/// The work of a kiri built without PDF: it refuses to open a document.
+#[cfg(not(feature = "pdf"))]
 struct Unbuilt;
 
-impl Work for Unbuilt {
-    fn open(&mut self, _: Source) -> Result<Vec<Size>, String> {
-        Err("this kiri cannot draw PDF pages yet".into())
+#[cfg(not(feature = "pdf"))]
+impl serve::Work for Unbuilt {
+    fn open(&mut self, _: protocol::Source) -> Result<serve::Opened, String> {
+        Err("this kiri was built without PDF".into())
     }
 
-    fn page(&mut self, _: usize, _: u32) -> Result<RgbaImage, String> {
+    fn page(&mut self, _: usize, _: u32) -> Result<image::RgbaImage, String> {
         Err("no document is open".into())
     }
 }
