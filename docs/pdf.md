@@ -176,6 +176,48 @@ the pager goes on reading for the answer it expects. A later kiri can
 then send more with a page, such as the links on it, without changing the
 protocol number, and an older pager still reads the page.
 
+## Opening a document and drawing a page
+
+`open path` makes the worker open the file itself, without waiting, so
+that a FIFO or a device is refused at once rather than waited on, and map
+it into its memory, read-only. A mapped file is not counted in the heap,
+so a PDF larger than the heap limit opens. The worker reads the file's
+identity (the `FILE` line above) with `fstat` of the descriptor it maps,
+so no other file can come between. `open bytes` keeps the document in the
+heap, and the heap limit is raised by its length (see the limits below).
+
+An open is answered with an error when:
+
+- the file cannot be opened or mapped: `cannot open the file: No such file
+  or directory (os error 2)`, say;
+- the PDF needs a password: `the PDF is encrypted`;
+- hayro cannot read it as a PDF, such as a file cut short: `the PDF is
+  damaged`.
+
+hayro tells an encrypted or a damaged file within 0.01 s of CPU (measured
+on 12 such files). Opening a real file took 0.15 ms (median) and 15.8 ms
+at most over 501 files; the slowest open measured was a synthetic file of
+a million pages, 2.4 s and 1.5 GiB.
+
+A page is drawn as wide as asked, on white paper, and as tall as its size
+in points gives at that width, rounded to a whole pixel: a page of 200 ×
+100 points drawn 301 pixels wide is 151 tall. A page is answered with an
+error when:
+
+- its box is empty or absurd: `page 3 has an empty box`;
+- it would be more than 65532 pixels on a side, which hayro cannot draw:
+  `page 1 would be 1920 × 65882 pixels, more than 65532 on a side`. The
+  pager is to ask for such a page in parts;
+- hayro panics while drawing it: `hayro failed:` and the panic's message.
+  The worker catches the panic and goes on;
+- the file changed while it was drawn: `the file changed`.
+
+A file that is shortened while the worker has it mapped makes a read past
+its new end raise `SIGBUS`, which ends the worker: it has no handler, and
+the pager is to tell from how the worker ended that the file changed. This
+was not tested. A file replaced by renaming another over it does not
+change for the worker, which keeps reading the one it opened.
+
 ## The limits
 
 The worker sets its limits on itself when it starts, before it reads a
@@ -203,8 +245,13 @@ request.
   an open counts too, and the limit is raised by its length before it is
   read, so that a PDF from standard input leaves the whole limit for
   drawing it. A body whose room cannot be had at all is answered with an
-  error, `an open's body does not fit in memory`, and the worker ends. The limit does not cover the stack, memory mapped
-  directly, or what was allocated before it was set.
+  error, `an open's body does not fit in memory`, and the worker ends. The
+  limit does not cover the stack, memory mapped directly, or what was
+  allocated before it was set. Counting costs no CPU time that could be
+  measured: a text page drawn 40 times at 1920 pixels took 0.56 s of user
+  CPU time with the limit and 0.55 s without, and a poster drawn 3 times
+  2.11 s and 2.17 s (the median of seven runs each, on a loaded Linux
+  machine, so differences of a few per cent are noise).
 - **The stack.** The work runs on a thread with a stack of 64 MiB, since
   drawing a page may go one level deeper for each level of nesting in the
   file.
