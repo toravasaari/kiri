@@ -315,6 +315,148 @@ impl Pipes {
     }
 }
 
+/// Why talking to a living program did not work.
+#[derive(Debug)]
+pub enum Asked {
+    /// The time ran out.
+    TimedOut,
+    /// It closed its standard output or its standard input.
+    Closed,
+    /// The caller's `complete` refused what it heard.
+    Refused(String),
+    /// It sent more than the caller allows without an answer being
+    /// whole.
+    TooMuch,
+    Failed(io::Error),
+}
+
+/// A program that stays alive across requests: kiri writes a request to
+/// its standard input and reads one answer from its standard output. What
+/// it writes on standard error is read meanwhile and kept, up to [`SAID`].
+/// Unlike [`wait`], nothing here sends it SIGINT: it is stopped with
+/// SIGKILL, by [`Living::kill`] or when dropped.
+pub struct Living {
+    child: process::Child,
+    stdin: Option<process::ChildStdin>,
+    pipes: Pipes,
+}
+
+impl Living {
+    /// `child`, whose standard input and output are pipes; its standard
+    /// error may be one too.
+    pub fn new(mut child: process::Child) -> io::Result<Living> {
+        let missing = |pipe| io::Error::other(format!("the program has no pipe for {pipe}"));
+        let stdin = child
+            .stdin
+            .take()
+            .ok_or_else(|| missing("standard input"))?;
+        if child.stdout.is_none() {
+            return Err(missing("standard output"));
+        }
+        // So that a write takes what fits and the deadline can be kept.
+        rustix::fs::fcntl_setfl(&stdin, rustix::fs::OFlags::NONBLOCK)?;
+        let pipes = Pipes::of(&mut child, true);
+        Ok(Living {
+            child,
+            stdin: Some(stdin),
+            pipes,
+        })
+    }
+
+    /// Writes `request`, waiting at most `limit` in all for the program to
+    /// take it.
+    pub fn send(&mut self, request: &[u8], limit: Duration) -> Result<(), Asked> {
+        let deadline = Instant::now().checked_add(limit);
+        let mut done = 0;
+        while done < request.len() {
+            let Some(stdin) = &self.stdin else {
+                return Err(Asked::Closed);
+            };
+            match rustix::io::write(stdin, &request[done..]) {
+                Ok(n) => done += n,
+                Err(rustix::io::Errno::INTR) => {}
+                Err(rustix::io::Errno::AGAIN) => {
+                    let left = left(deadline).ok_or(Asked::TimedOut)?;
+                    // What it says meanwhile is read, so that it does not
+                    // wait for us to read while we wait for it.
+                    self.pipes
+                        .poll(self.stdin.as_ref().map(AsFd::as_fd), left)
+                        .map_err(Asked::Failed)?;
+                }
+                Err(rustix::io::Errno::PIPE) => {
+                    self.stdin = None;
+                    return Err(Asked::Closed);
+                }
+                Err(error) => return Err(Asked::Failed(error.into())),
+            }
+        }
+        Ok(())
+    }
+
+    /// One answer, waiting at most `limit` for it. `complete` is given all
+    /// that the program has written and not yet been taken as an answer,
+    /// and says how many bytes of it the first answer is, once it is whole
+    /// (`None` while it is not), or why it refuses it. What follows the
+    /// answer stays for the next call. More than `most` bytes without a
+    /// whole answer is too much.
+    pub fn answer(
+        &mut self,
+        limit: Duration,
+        most: usize,
+        mut complete: impl FnMut(&[u8]) -> Result<Option<usize>, String>,
+    ) -> Result<Vec<u8>, Asked> {
+        let deadline = Instant::now().checked_add(limit);
+        loop {
+            match complete(&self.pipes.heard) {
+                Err(why) => return Err(Asked::Refused(why)),
+                Ok(Some(length)) => {
+                    let length = length.min(self.pipes.heard.len());
+                    return Ok(self.pipes.heard.drain(..length).collect());
+                }
+                Ok(None) => {}
+            }
+            if self.pipes.heard.len() > most {
+                return Err(Asked::TooMuch);
+            }
+            if self.pipes.out.is_none() {
+                return Err(Asked::Closed);
+            }
+            let left = left(deadline).ok_or(Asked::TimedOut)?;
+            self.pipes.poll(None, left).map_err(Asked::Failed)?;
+        }
+    }
+
+    /// What it has said on standard error so far, up to [`SAID`].
+    pub fn said(&self) -> &[u8] {
+        &self.pipes.said
+    }
+
+    /// Kills it with SIGKILL at once, and returns how it ended.
+    pub fn kill(mut self) -> io::Result<ExitStatus> {
+        let _ = self.child.kill();
+        self.child.wait()
+    }
+}
+
+impl Drop for Living {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+/// How long is left until `deadline`; `None` when it has passed. No
+/// deadline, one too far for the clock, is a long time.
+fn left(deadline: Option<Instant>) -> Option<Duration> {
+    match deadline {
+        None => Some(Duration::from_secs(3600)),
+        Some(deadline) => {
+            let left = deadline.saturating_duration_since(Instant::now());
+            (!left.is_zero()).then_some(left)
+        }
+    }
+}
+
 /// How long a program that is to stop may take to end by itself.
 const GRACE: Duration = Duration::from_millis(500);
 

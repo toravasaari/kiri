@@ -38,7 +38,7 @@ fn at_most_five_lines_tell_why() {
     );
 }
 
-use std::os::unix::process::CommandExt;
+use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::process::{Command, Stdio};
 
 const LONG: Duration = Duration::from_secs(10);
@@ -96,4 +96,134 @@ fn the_signal_that_ended_a_program_is_returned() {
     assert_eq!(ended.signal, Some(9));
     let (ended, _) = waited("kill -TERM $$");
     assert_eq!(ended.signal, Some(15));
+}
+
+/// A living `sh -c script` with all three pipes.
+fn living(script: &str) -> Living {
+    let child = Command::new("sh")
+        .args(["-c", script])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .process_group(0)
+        .spawn()
+        .unwrap();
+    Living::new(child).unwrap()
+}
+
+/// An answer of one line.
+fn line(heard: &[u8]) -> Result<Option<usize>, String> {
+    Ok(heard.iter().position(|b| *b == b'\n').map(|at| at + 1))
+}
+
+const SHORT: Duration = Duration::from_millis(300);
+
+#[test]
+fn a_program_that_answers_two_requests_and_then_hangs_times_out_on_the_third() {
+    let mut child = living("read a; echo one; read b; echo two; read c; sleep 30");
+    for (request, answer) in [("a\n", "one\n"), ("b\n", "two\n")] {
+        child.send(request.as_bytes(), LONG).unwrap();
+        assert_eq!(child.answer(LONG, 100, line).unwrap(), answer.as_bytes());
+    }
+    child.send(b"c\n", LONG).unwrap();
+    let start = Instant::now();
+    assert!(matches!(
+        child.answer(SHORT, 100, line),
+        Err(Asked::TimedOut)
+    ));
+    assert!(start.elapsed() < Duration::from_secs(2));
+    let status = child.kill().unwrap();
+    assert_eq!(status.signal(), Some(9));
+}
+
+#[test]
+fn two_answers_that_arrive_together_are_given_one_at_a_time() {
+    let mut child = living("read a; printf 'one\\ntwo\\n'; sleep 30");
+    child.send(b"a\n", LONG).unwrap();
+    assert_eq!(child.answer(LONG, 100, line).unwrap(), b"one\n");
+    assert_eq!(child.answer(LONG, 100, line).unwrap(), b"two\n");
+    child.kill().unwrap();
+}
+
+/// A header, a number and a newline, then that many bytes.
+fn framed(heard: &[u8]) -> Result<Option<usize>, String> {
+    let Some(end) = heard.iter().position(|b| *b == b'\n') else {
+        return Ok(None);
+    };
+    let length: usize = std::str::from_utf8(&heard[..end])
+        .ok()
+        .and_then(|text| text.parse().ok())
+        .ok_or("no number")?;
+    if length > 1000 {
+        return Err(format!("{length} bytes is too many"));
+    }
+    Ok((heard.len() >= end + 1 + length).then_some(end + 1 + length))
+}
+
+#[test]
+fn a_header_that_promises_more_than_comes_times_out() {
+    let mut child = living("printf '10\\nabc'; sleep 30");
+    let start = Instant::now();
+    assert!(matches!(
+        child.answer(SHORT, 100, framed),
+        Err(Asked::TimedOut)
+    ));
+    assert!(start.elapsed() < Duration::from_secs(2));
+    child.kill().unwrap();
+}
+
+#[test]
+fn a_header_that_the_caller_refuses_ends_the_wait_at_once() {
+    let mut child = living("printf '999999999\\n'; sleep 30");
+    match child.answer(LONG, 100, framed) {
+        Err(Asked::Refused(why)) => assert_eq!(why, "999999999 bytes is too many"),
+        other => panic!("{other:?}"),
+    }
+    child.kill().unwrap();
+}
+
+#[test]
+fn a_program_that_never_completes_an_answer_is_cut_off_at_the_most() {
+    let mut child = living("yes | head -c 100000; sleep 30");
+    assert!(matches!(
+        child.answer(LONG, 1000, |_| Ok(None)),
+        Err(Asked::TooMuch)
+    ));
+    child.kill().unwrap();
+}
+
+#[test]
+fn a_program_that_ends_without_answering_is_closed() {
+    let mut child = living("echo bye >&2");
+    assert!(matches!(child.answer(LONG, 100, line), Err(Asked::Closed)));
+    assert_eq!(child.said(), b"bye\n");
+}
+
+#[test]
+fn a_request_that_the_program_does_not_read_times_out() {
+    let mut child = living("sleep 30");
+    let start = Instant::now();
+    // More than a pipe holds.
+    let request = vec![b'x'; 10 * 1024 * 1024];
+    assert!(matches!(child.send(&request, SHORT), Err(Asked::TimedOut)));
+    assert!(start.elapsed() < Duration::from_secs(2));
+    child.kill().unwrap();
+}
+
+#[test]
+fn a_request_to_a_program_that_has_gone_is_closed() {
+    let mut child = living("exit 0");
+    std::thread::sleep(Duration::from_millis(200));
+    let request = vec![b'x'; 1024 * 1024];
+    assert!(matches!(child.send(&request, LONG), Err(Asked::Closed)));
+}
+
+#[test]
+fn a_program_that_ignores_signals_is_killed_at_once() {
+    let child = living("trap '' INT TERM; sleep 30");
+    std::thread::sleep(Duration::from_millis(100));
+    let start = Instant::now();
+    let status = child.kill().unwrap();
+    assert_eq!(status.signal(), Some(9));
+    assert!(start.elapsed() < Duration::from_millis(400));
 }
