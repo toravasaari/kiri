@@ -45,13 +45,48 @@ fn an_allocation_that_would_pass_the_limit_is_refused() {
 }
 
 #[test]
-fn a_request_bigger_than_the_system_gives_is_refused_before_it_is_asked() {
+fn a_request_past_the_limit_is_refused_by_the_limit() {
     let heap = Heap::new();
     heap.set_limit(1 << 20);
     // SAFETY: the block is never made.
     let block = unsafe { heap.alloc(bytes(isize::MAX as usize - 7)) };
     assert!(block.is_null());
     assert_eq!(heap.live(), 0);
+}
+
+#[test]
+fn a_block_the_system_refuses_is_not_counted() {
+    let heap = Heap::new();
+    heap.set_limit(usize::MAX);
+    let huge = isize::MAX as usize - 7;
+    // SAFETY: the huge blocks are never made; the small one is freed once
+    // with the layout it was made with.
+    unsafe {
+        assert!(heap.alloc(bytes(huge)).is_null(), "the system refuses it");
+        assert_eq!(heap.live(), 0, "a block the system refused is given back");
+        assert!(heap.alloc_zeroed(bytes(huge)).is_null());
+        assert_eq!(heap.live(), 0);
+        let block = heap.alloc(bytes(64));
+        assert!(heap.realloc(block, bytes(64), huge).is_null());
+        assert_eq!(heap.live(), 64, "a growth the system refused is given back");
+        heap.dealloc(block, bytes(64));
+    }
+    assert_eq!(heap.live(), 0);
+}
+
+#[test]
+fn a_limit_past_isize_max_counts_and_refuses_nothing_it_can_be_asked() {
+    assert_eq!(signed(usize::MAX), isize::MAX);
+    assert_eq!(signed(4096), 4096);
+    let heap = Heap::new();
+    heap.set_limit(usize::MAX);
+    // SAFETY: the block is freed once with the layout it was made with.
+    unsafe {
+        let block = heap.alloc(bytes(4096));
+        assert!(!block.is_null());
+        assert_eq!(heap.live(), 4096, "the limit is set, so the heap counts");
+        heap.dealloc(block, bytes(4096));
+    }
 }
 
 #[test]

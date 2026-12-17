@@ -12,6 +12,8 @@
 //!   matched whole: kiri's own `CellText` or `Cells` are no `Cell`;
 //! - the `static` marked `#[global_allocator]`, whatever its type, and that
 //!   kiri has one, the heap limit's (`src/heap.rs`).
+//!   That count reads `src/`, each workspace crate's `src/` and `tests/`, and
+//!   not a crate's own `tests/` or `examples/`, which build binaries apart.
 //!
 //! `OnceLock` and `LazyLock` of a value without inner mutability are set
 //! once and then only read, and tables of constants are not state; both
