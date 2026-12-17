@@ -34,6 +34,8 @@ fn script(dir: &Path, page: &str) -> String {
           case $w in
             open)
               dd bs=1 count=$b of=/dev/null 2>/dev/null
+              inode=$(cat '{dir}/ident' 2>/dev/null)
+              if [ -n "$inode" ]; then printf 'FILE 0 1 %s 100 1 0\n' "$inode"; fi
               if [ "$(cat '{dir}/pages' 2>/dev/null)" = 3 ]; then
                 printf 'PAGES 12 3\n1 1\n1 1\n1 1\n'
               else
@@ -443,6 +445,20 @@ fn a_new_worker_that_finds_other_pages_tells_that_the_file_changed() {
     assert!(fake.page(1).is_err());
     std::fs::write(fake.dir.join("pages"), "3").unwrap();
     assert_eq!(fake.page(2), Err(Failure::Changed));
+    assert_eq!(fake.page(2), Err(Failure::Changed));
+    fake.end();
+}
+
+#[test]
+fn a_new_worker_that_finds_another_file_tells_that_the_file_changed() {
+    let fake = Fake::new(&format!(
+        "if [ $a = 1 ]; then kill -KILL $$; else {DRAW}; fi"
+    ));
+    std::fs::write(fake.dir.join("ident"), "7").unwrap();
+    assert_eq!(fake.open().unwrap().count, 2);
+    assert!(fake.page(1).is_err());
+    // The same pages in another file: the identity alone tells.
+    std::fs::write(fake.dir.join("ident"), "8").unwrap();
     assert_eq!(fake.page(2), Err(Failure::Changed));
     fake.end();
 }
