@@ -31,7 +31,7 @@ fn arming_the_cpu_limit_sets_only_the_soft_limit() {
     arm_cpu(budget).unwrap();
     let end = used();
     let armed = getrlimit(Resource::Cpu);
-    setrlimit(Resource::Cpu, before.clone()).unwrap();
+    setrlimit(Resource::Cpu, before).unwrap();
     let soft = armed.current.unwrap();
     let lowest = soft_cpu(start, budget, before.maximum);
     let highest = soft_cpu(end, budget, before.maximum);
