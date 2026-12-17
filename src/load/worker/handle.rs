@@ -100,6 +100,9 @@ pub(crate) struct Pages {
 
 /// The handle of the worker of one document. Dropping it ends its thread
 /// and kills its worker; a request still waiting is told it was stopped.
+/// The drop waits for the thread to end, up to a slice of its wait for an
+/// answer and longer when a reply is slow, so the last owner must not be
+/// dropped on the view's thread.
 pub(crate) struct Handle {
     lane: Lane,
     shared: Arc<Shared>,
@@ -210,7 +213,9 @@ impl Handle {
 
     /// Asks for the pages of the document: those a worker has opened, or
     /// those a new worker opens. `reply` is told once, on the handle's
-    /// thread, and must not ask this handle anything.
+    /// thread, and must not ask this handle anything: a request stopped
+    /// before it starts is dropped with the queue locked, and its reply
+    /// told then, so a reply is a channel send.
     #[cfg_attr(
         not(test),
         expect(dead_code, reason = "PDF-5.4 starts the worker of a PDF")
@@ -225,7 +230,9 @@ impl Handle {
     /// Asks for `page`, the picture `key`, unless `stop` is set before it
     /// is done. `reply` is told once, on the handle's thread, and must not
     /// ask this handle anything: the page, or why there is none, which is
-    /// [`Failure::Stopped`] when it was stopped.
+    /// [`Failure::Stopped`] when it was stopped. A request stopped before
+    /// it starts is dropped with the queue locked, and its reply told then,
+    /// so a reply is a channel send.
     #[cfg_attr(
         not(test),
         expect(dead_code, reason = "PDF-5.4 starts the worker of a PDF")
@@ -242,9 +249,10 @@ impl Handle {
         });
     }
 
-    /// Reads the document again, for a file that changed: the worker is
-    /// ended, the request at work given up, and the open of the next worker
-    /// is the new baseline, which [`Handle::open`] then answers. The pages
+    /// Reads the document again, for a file that changed: the request at
+    /// work is given up and its worker ended; a worker at no request ends
+    /// at the next request, keeping the old file mapped until then. The
+    /// open of the next worker is the new baseline, which [`Handle::open`] then answers. The pages
     /// asked before are the owner's to stop. `false`, and nothing done, for
     /// a document from standard input, which cannot be read again.
     #[cfg_attr(

@@ -253,9 +253,10 @@ page fails; a page is never asked a third time.
 
 ### Reading the file again
 
-When the file changes and the pager reads it again, the handle ends its
-worker, gives up the request it was at, and the next worker's open is the
-new baseline. The pages asked before belong to the old document, and the
+When the file changes and the pager reads it again, the handle gives up
+the request its worker is at and ends the worker; a worker at no request
+ends when the next request comes, and keeps the old file mapped until
+then. The next worker's open is the new baseline. The pages asked before belong to the old document, and the
 pager stops them. A PDF read from standard input cannot be read again.
 
 ### What the pager tells
