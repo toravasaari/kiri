@@ -11,18 +11,13 @@ kiri stays at 0.x until its command line settles.
 
 - An installer, `install.sh`, attached to each release: it checks the
   archive and puts `kiri` in `~/.local/bin`.
-- A budget for the decoded pictures the pager keeps in memory: a document of
-  many large photos, or many photos given on the command line, opens at once
-  without reading them all, and holds no more than the budget; the photos
-  come in as you reach them, and again when you scroll back to them.
 
 ### Changed
 
 - `kiri --doctor` lists every setting by its key in the configuration file.
-- Reading mode opens a long document at once, with its first page, and takes
-  much less memory.
-- A very long code block or text file opens at once in reading mode too, and
-  its percentage shows where you are while the rest is laid out.
+- Long documents and code blocks open at once in reading mode, and take much
+  less memory.
+- Many large photos open at once too: kiri reads each one as you reach it.
 
 ### Fixed
 
