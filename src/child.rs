@@ -363,6 +363,9 @@ pub struct Living {
     child: process::Child,
     stdin: Option<process::ChildStdin>,
     pipes: Pipes,
+    /// Whether it has been waited for: its id may then be another
+    /// process's, and nothing is sent to it.
+    reaped: bool,
 }
 
 impl Living {
@@ -400,6 +403,7 @@ impl Living {
             child,
             stdin: Some(stdin),
             pipes,
+            reaped: false,
         })
     }
 
@@ -468,25 +472,49 @@ impl Living {
     }
 
     /// What it has said on standard error so far, up to [`SAID`].
-    // Tests only until the worker's handle (PDF-4.4c) tells it.
-    #[cfg(test)]
     pub fn said(&self) -> &[u8] {
         &self.pipes.said
     }
 
-    /// Kills it with SIGKILL at once, and returns how it ended.
-    // Tests only until the worker's handle (PDF-4.4c) restarts a worker.
-    #[cfg(test)]
-    pub fn kill(mut self) -> io::Result<ExitStatus> {
+    /// Ends it: waits at most `grace` for it to end by itself, reading what
+    /// it says meanwhile, and then kills it and the rest of its process
+    /// group with SIGKILL. How it ended, and what it said on standard
+    /// error, up to [`SAID`].
+    pub fn end(mut self, grace: Duration) -> (io::Result<ExitStatus>, Vec<u8>) {
+        use rustix::process::{WaitId, WaitIdOptions, waitid};
+
+        let pid = rustix::process::Pid::from_child(&self.child);
+        // Left unreaped, as `end` leaves it, so that its group can still be
+        // killed.
+        let ended = || {
+            let options = WaitIdOptions::EXITED | WaitIdOptions::NOHANG | WaitIdOptions::NOWAIT;
+            !matches!(waitid(WaitId::Pid(pid), options), Ok(None))
+        };
+        let deadline = Instant::now().checked_add(grace);
+        while !ended() {
+            let Some(left) = left(deadline) else { break };
+            let _ = self.pipes.poll(None, left.min(Duration::from_millis(10)));
+        }
         stop(&mut self.child);
-        self.child.wait()
+        let status = self.child.wait();
+        self.reaped = true;
+        self.pipes.drain_ready();
+        (status, std::mem::take(&mut self.pipes.said))
+    }
+
+    /// Kills it with SIGKILL at once, and returns how it ended.
+    #[cfg(test)]
+    pub fn kill(self) -> io::Result<ExitStatus> {
+        self.end(Duration::ZERO).0
     }
 }
 
 impl Drop for Living {
     fn drop(&mut self) {
-        stop(&mut self.child);
-        let _ = self.child.wait();
+        if !self.reaped {
+            stop(&mut self.child);
+            let _ = self.child.wait();
+        }
     }
 }
 
