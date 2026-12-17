@@ -560,8 +560,10 @@ impl Loads {
     }
 
     /// Stops the work `key`, which is no longer wanted, if it is under way:
-    /// what it brings is dropped.
+    /// what it brings is dropped, and so is an answer that came and is not
+    /// taken yet.
     pub fn forget(&mut self, key: &ImageKey) {
+        self.answered.retain(|answered| answered.key != *key);
         if let Some(asked) = self.asked.remove(key) {
             self.runner.stop(&[asked.stop]);
         }

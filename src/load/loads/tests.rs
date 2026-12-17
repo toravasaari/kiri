@@ -1249,3 +1249,26 @@ fn work_that_panics_answers_with_why() {
     let why = came[0].answer.as_ref().expect_err("a failure").to_string();
     assert!(why.contains("the work crashed: no pages"), "{why}");
 }
+
+#[test]
+fn an_answer_that_came_but_was_not_taken_is_dropped_when_the_work_is_asked_again() {
+    let (mut loads, (old, new)) = (Loads::new(), (Gate::default(), Gate::default()));
+    loads.ask(asked("open", old.ask(1)));
+    old.open();
+    let start = Instant::now();
+    while !loads.wait_by(Instant::now() + Duration::from_millis(20))
+        && start.elapsed() < Duration::from_secs(2)
+    {}
+    // Polling the images sorts the older answer away, untaken.
+    assert!(loads.poll().is_empty());
+    loads.ask(asked("open", new.ask(2)));
+    let came = loads.poll_answers();
+    assert!(
+        came.is_empty(),
+        "the older answer is given for the newer ask: {came:?}"
+    );
+    new.open();
+    let came = answers(&mut loads, 1);
+    assert_eq!(came.len(), 1);
+    assert_eq!(number(&came[0]), 2);
+}
