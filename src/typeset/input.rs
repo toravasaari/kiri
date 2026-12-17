@@ -864,6 +864,11 @@ mod tests {
         // A Markdown extension keeps a file Markdown, whatever it holds.
         assert_eq!(detected("a.md", b"%PDF-1.4\n"), Input::Markdown);
         assert_eq!(detected("a.pdf", b"not a PDF"), Input::Pdf);
+        // An image extension is the first word: a .png stays an image.
+        assert_eq!(
+            detected("a.png", b"%PDF-1.4\n"),
+            Input::Image(Format::Raster(ImageFormat::Png))
+        );
     }
 
     #[test]

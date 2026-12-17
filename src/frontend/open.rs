@@ -39,7 +39,8 @@ pub(super) struct Opened {
 
 impl Opened {
     /// Whether it is a document read from a regular file, which can be read
-    /// again: not an image or a diagram, nor a pipe given by its path.
+    /// again: not an image or a diagram, nor a pipe given by its path. A PDF
+    /// reloads, though it is shown alone.
     pub(super) fn reloadable(&self, platform: &dyn Platform) -> bool {
         self.input.reloads() && (self.file.as_deref()).is_some_and(|file| platform.is_file(file))
     }
@@ -65,7 +66,8 @@ pub(super) const PDF_NOT_SHOWN: &str = "PDF pages are not shown yet";
 
 /// Opens the file at `path`, the README of a directory there, or standard
 /// input without one, and tells what it is: an image is read only as far
-/// as that takes, and any other file whole, as text.
+/// as that takes, a PDF only as far as its head, and any other file whole,
+/// as text.
 pub(super) fn open(
     platform: &dyn Platform,
     format: Option<Input>,
