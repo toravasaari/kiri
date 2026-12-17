@@ -132,9 +132,11 @@ pub enum Waited {
 pub struct Ended {
     pub status: ExitStatus,
     /// The number of the signal that ended it, if one did.
+    #[cfg(test)]
     pub signal: Option<i32>,
     /// The first [`SAID`] bytes it wrote on standard error, when that was
     /// a pipe that [`wait`] read.
+    #[cfg(test)]
     pub said: Vec<u8>,
 }
 
@@ -151,6 +153,7 @@ pub fn wait(
     limit: Duration,
     stop: &dyn Fn() -> bool,
 ) -> Result<Ended, Waited> {
+    #[cfg(test)]
     use std::os::unix::process::ExitStatusExt;
 
     let deadline = Instant::now().checked_add(limit);
@@ -163,7 +166,9 @@ pub fn wait(
                 pipes.drain_ready();
                 return Ok(Ended {
                     status,
+                    #[cfg(test)]
                     signal: status.signal(),
+                    #[cfg(test)]
                     said: pipes.said,
                 });
             }
@@ -329,7 +334,11 @@ impl Pipes {
     }
 }
 
+// The items below that are `cfg(test)` have no user but tests until the PDF
+// worker (PDF-4.4a) takes them; it removes the `cfg(test)` lines.
+
 /// Why talking to a living program did not work.
+#[cfg(test)]
 #[derive(Debug)]
 pub enum Asked {
     /// The time ran out.
@@ -349,12 +358,14 @@ pub enum Asked {
 /// it writes on standard error is read meanwhile and kept, up to [`SAID`].
 /// Unlike [`wait`], nothing here sends it SIGINT: it is stopped with
 /// SIGKILL, by [`Living::kill`] or when dropped.
+#[cfg(test)]
 pub struct Living {
     child: process::Child,
     stdin: Option<process::ChildStdin>,
     pipes: Pipes,
 }
 
+#[cfg(test)]
 impl Living {
     /// `child`, whose standard input and output are pipes; its standard
     /// error may be one too. `most` bytes of standard output are kept at
@@ -468,6 +479,7 @@ impl Living {
     }
 }
 
+#[cfg(test)]
 impl Drop for Living {
     fn drop(&mut self) {
         stop(&mut self.child);
@@ -477,6 +489,7 @@ impl Drop for Living {
 
 /// Kills `child` with SIGKILL, and the rest of its process group when it
 /// leads one, as [`end`] does.
+#[cfg(test)]
 fn stop(child: &mut process::Child) {
     use rustix::process::{Pid, Signal, getpgid, kill_process_group};
 
@@ -493,6 +506,7 @@ fn stop(child: &mut process::Child) {
 
 /// How long is left until `deadline`; `None` when it has passed. No
 /// deadline, one too far for the clock, is a long time.
+#[cfg(test)]
 fn left(deadline: Option<Instant>) -> Option<Duration> {
     match deadline {
         None => Some(Duration::from_secs(3600)),
