@@ -56,7 +56,12 @@ pub(super) enum Content {
     },
     /// Text, read whole.
     Text(String),
+    /// A PDF, read only as far as its head. Its pages are not shown yet.
+    Pdf,
 }
+
+/// Why a PDF cannot be shown yet, until its pages are.
+pub(super) const PDF_NOT_SHOWN: &str = "PDF pages are not shown yet";
 
 /// Opens the file at `path`, the README of a directory there, or standard
 /// input without one, and tells what it is: an image is read only as far
@@ -106,6 +111,15 @@ pub(super) fn open(
             look,
             input,
             content,
+        });
+    }
+    if input == Input::Pdf {
+        return Ok(Opened {
+            path,
+            file,
+            look,
+            input,
+            content: Content::Pdf,
         });
     }
     // Text named by `--format` or by its extension is not an image either.

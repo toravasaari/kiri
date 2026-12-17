@@ -20,6 +20,9 @@ use crate::typeset::position::Pos;
 /// How many bytes from the start of a file `detect` looks at.
 pub const HEAD: usize = 64;
 
+/// The header that starts every PDF file, at offset 0.
+const PDF_HEADER: &[u8] = b"%PDF-";
+
 /// What kiri shows a file as: a format with its own renderer, or `Text`,
 /// which is a way of showing a file as it is, not a format. Any text file can
 /// take it with `--format text`, where a format is what its extension or
@@ -30,6 +33,9 @@ pub enum Input {
     /// CSV or TSV, shown as a table.
     Table(Separator),
     Image(Format),
+    /// A PDF file. It is not text and is not given to the parser: it is
+    /// opened only as far as its head, and shown on its own.
+    Pdf,
     /// The source of a diagram in this language, such as `mermaid`, drawn
     /// on its own.
     Diagram(&'static str),
@@ -42,9 +48,9 @@ impl Input {
     /// The document that `source`, from the file at `path`, is as this
     /// input: a table, a diagram's source, text with its highlighting, or
     /// Markdown read with `options`, whose front matter is shown in `style`,
-    /// `None` when it is not recognised. An image is not text and is read as
-    /// Markdown, but is never given. Only a table can fail, with a message
-    /// that names `path`. A warning about the front matter, and one about
+    /// `None` when it is not recognised. An image or a PDF is not text and is
+    /// read as Markdown, but is never given. Only a table can fail, with a
+    /// message that names `path`. A warning about the front matter, and one about
     /// each kind of Markdown element that is left out, goes to `warn`.
     ///
     /// This is the pure step: a format that a program draws first (none
@@ -64,7 +70,7 @@ impl Input {
                 .map_err(|error| format!("{}: {error}", path.display()))?,
             Input::Diagram(language) => parse::code(source, Some(language)),
             Input::Text => parse::file(source, language(path, source).as_deref()),
-            Input::Markdown | Input::Image(_) => {
+            Input::Markdown | Input::Image(_) | Input::Pdf => {
                 let (document, left_out) = parse::parse_with_warnings(source, options);
                 let error = style.and_then(|style| front_matter_error(&document, style));
                 if let Some(error) = error {
@@ -100,15 +106,15 @@ impl Input {
     /// Whether a file of this input is shown on its own, as an image is: an
     /// image or a diagram, which nobody reads again.
     pub fn shown_alone(self) -> bool {
-        matches!(self, Input::Image(_) | Input::Diagram(_))
+        matches!(self, Input::Image(_) | Input::Diagram(_) | Input::Pdf)
     }
 
     /// Whether a file of this input can be read again when it changes: a
-    /// document, a table or text, but not what is shown alone. The answer is
-    /// separate from `shown_alone` because a later format, a PDF, is shown
-    /// alone and yet read again, so the two answers will then differ.
+    /// document, a table, text or a PDF, but not an image or a diagram. The
+    /// answer is separate from `shown_alone` because a PDF is shown alone and
+    /// yet read again, so the two answers differ.
     pub fn reloads(self) -> bool {
-        !self.shown_alone()
+        !matches!(self, Input::Image(_) | Input::Diagram(_))
     }
 
     /// Whether a document of this input loads its images: all but text,
@@ -224,6 +230,14 @@ static INPUT_NAMES: &[Row] = &[
         input: Input::Image(Format::Svg),
         help: Help::Hidden,
     },
+    Row {
+        name: "pdf",
+        aliases: &[],
+        extensions: &["pdf"],
+        extensions_are_names: false,
+        input: Input::Pdf,
+        help: Help::Hidden,
+    },
 ];
 
 /// A diagram language as a row: the same names and extensions, and the
@@ -294,8 +308,9 @@ pub fn is_markdown(path: &Path) -> bool {
 /// Otherwise the content tells a raster image, unless it is text: a
 /// Markdown file may well start with `BM`, which also starts a BMP image.
 /// Then an image extension tells formats whose content does not, such as
-/// TGA. Any other file that looks like text is text, shown as it is. What
-/// is left, a file that is not text, is Markdown, for the caller to find
+/// TGA. A file that starts with the PDF header is a PDF, even when it is
+/// ASCII text. Any other file that looks like text is text, shown as it is.
+/// What is left, a file that is not text, is Markdown, for the caller to find
 /// that it cannot be read.
 ///
 /// The path is the file's name, which standard input does not have: the
@@ -311,6 +326,9 @@ pub fn detect(path: &Path, head: &[u8]) -> Input {
         Input::Image(Format::Detect)
     } else if let Some(format) = extension.and_then(ImageFormat::from_extension) {
         Input::Image(Format::Raster(format))
+    } else if head.starts_with(PDF_HEADER) {
+        // Only at the start: a text file may quote the header further in.
+        Input::Pdf
     } else if is_text_file(head) {
         Input::Text
     } else {
@@ -558,6 +576,9 @@ mod tests {
             assert!(!input.shown_alone(), "{input:?}");
             assert!(input.reloads(), "{input:?}");
         }
+        // A PDF is shown on its own, yet read again when it changes.
+        assert!(Input::Pdf.shown_alone());
+        assert!(Input::Pdf.reloads());
     }
 
     #[test]
@@ -832,6 +853,17 @@ mod tests {
         }
         let gif = b"GIF89a\x40\0\x40\0\xf7\0\0";
         assert_eq!(detected("a", gif), Input::Image(Format::Detect));
+    }
+
+    #[test]
+    fn a_pdf_is_told_by_its_header_at_the_start() {
+        assert_eq!(detected("a", b"%PDF-1.4\n%\xe2\xe3\n"), Input::Pdf);
+        assert_eq!(detected("a.txt", b"%PDF-1.7\n"), Input::Pdf);
+        // A text file that quotes the header further in is not a PDF.
+        assert_eq!(detected("a", b"Header: %PDF-1.4\n"), Input::Text);
+        // A Markdown extension keeps a file Markdown, whatever it holds.
+        assert_eq!(detected("a.md", b"%PDF-1.4\n"), Input::Markdown);
+        assert_eq!(detected("a.pdf", b"not a PDF"), Input::Pdf);
     }
 
     #[test]

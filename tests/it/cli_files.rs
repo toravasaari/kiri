@@ -412,3 +412,24 @@ fn more_image_files_than_kiri_can_keep_open_are_shown() {
     assert!(out.status.success(), "{}", text(&out.stderr));
     assert_eq!(text(&out.stdout).matches("\x1b_Ga=T,").count(), 64);
 }
+
+/// `tests/fixtures/pdf/one-page.pdf` is a one-page PDF written by hand for
+/// these tests, with no third-party content. It was made by a short shell
+/// script that writes five objects, a cross-reference table with their byte
+/// offsets, and the trailer; `pdfinfo` reads it as one page of 200 by 100
+/// points.
+#[test]
+fn a_pdf_file_is_told_that_its_pages_are_not_shown_yet() {
+    let dir = Scratch::new("files-pdf");
+    std::fs::copy(
+        fixtures().join("pdf/one-page.pdf"),
+        dir.join("one-page.pdf"),
+    )
+    .unwrap();
+    let out = kiri_in(&dir, &["--mode", "plain", "one-page.pdf"]);
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(
+        text(&out.stderr),
+        "kiri: one-page.pdf: PDF pages are not shown yet\n"
+    );
+}

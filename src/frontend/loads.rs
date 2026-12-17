@@ -52,7 +52,7 @@ use crate::typeset::inputs::Inputs;
 use crate::typeset::model::Document;
 
 use super::adjusted::Adjusted;
-use super::open::{finish_text, parse_options};
+use super::open::{PDF_NOT_SHOWN, finish_text, parse_options};
 use super::route::Context;
 use super::{Failure, Platform};
 
@@ -608,6 +608,10 @@ impl PlatformFiles<'_> {
     ) -> (Option<Look>, Reloaded) {
         // Before the file is read, so that a change meanwhile counts.
         let read = self.look(path).ok();
+        // A PDF is not read as text; its pages are not shown yet.
+        if input == Input::Pdf {
+            return (read, Reloaded::Failed(PDF_NOT_SHOWN.to_owned()));
+        }
         // The status line names the file already, so the reasons do not.
         let source = match read_text(self.context.platform, path) {
             Ok(source) => source,
