@@ -1378,8 +1378,9 @@ input.
 The default build, `full`, has every Cargo feature; a build without
 default features (`--no-default-features`) is the minimal one. `full`
 adds the image formats the `image` crate decodes cheaply (BMP, ICO,
-TIFF, QOI, PNM and TGA) and the `mermaid` feature, which draws Mermaid
-diagrams with merman inside kiri. The minimal build shows PNG, JPEG,
+TIFF, QOI, PNM and TGA), the `mermaid` feature, which draws Mermaid
+diagrams with merman inside kiri, and the `pdf` feature, which brings in
+hayro to draw PDF pages. The minimal build shows PNG, JPEG,
 GIF, WebP and SVG, draws formulas, and draws Mermaid only through an
 external command: one the configuration file gives, or `mmdc` when kiri
 finds it. Both

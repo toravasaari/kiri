@@ -570,3 +570,89 @@ fn a_preparing_that_panics_fails_its_build_alone() {
     assert_eq!((task.piece)(), Step::Done);
     assert_eq!(came.try_recv().unwrap(), Handed::Failed);
 }
+
+#[test]
+fn a_thread_of_the_lane_ends_when_the_queue_is_empty_and_is_no_longer_counted() {
+    let (lane, noted) = (Lane::new(2, Order::default()), Log::default());
+    let kept = Arc::new(Mutex::new(None));
+    let to_keep = Arc::clone(&kept);
+    lane.add_with(noting("a", 1, &noted).0, move |work| {
+        *to_keep.lock().unwrap() = Some(work);
+        Ok(())
+    });
+    assert_eq!(lock(&lane.shared).workers, 1);
+    let work = kept.lock().unwrap().take().expect("a thread made");
+    assert!(run_on_a_thread(work), "the thread ended by itself");
+    assert_eq!(log(&noted), ["a"]);
+    assert_eq!(lock(&lane.shared).workers, 0);
+}
+
+#[test]
+fn a_consumer_lives_on_an_empty_queue_takes_by_the_order_and_ends_when_told() {
+    let (lane, noted) = (Lane::new(0, Order::default()), Log::default());
+    lane.order.set(first(&["hold", "near"]));
+    let (consumer, ender) = lane.consumer();
+    let thread = std::thread::spawn(move || consumer.run());
+    std::thread::sleep(Duration::from_millis(100));
+    assert!(!thread.is_finished(), "it waits while the queue is empty");
+    let gate = Gate::default();
+    // The first task holds the consumer until the others are waiting.
+    let (held, hold) = (Arc::clone(&noted), gate.clone());
+    lane.add(Task::new(
+        ImageKey::from("hold"),
+        Arc::default(),
+        move || {
+            held.lock().unwrap().push("hold");
+            hold.wait();
+            Step::Done
+        },
+    ));
+    let (stopped, stop) = noting("stopped", 1, &noted);
+    stop.store(true, Ordering::SeqCst);
+    for task in [
+        noting("far", 1, &noted).0,
+        stopped,
+        noting("near", 1, &noted).0,
+    ] {
+        lane.add(task);
+    }
+    gate.open();
+    // Wait for the three that may run: the stopped one never does.
+    for _ in 0..1000 {
+        if log(&noted).len() >= 3 {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    drop(ender);
+    thread.join().unwrap();
+    assert_eq!(
+        log(&noted),
+        ["hold", "near", "far"],
+        "by the order; the stopped one dropped"
+    );
+    assert!(lock(&lane.shared).tasks.is_empty());
+}
+
+#[test]
+fn a_consumer_whose_piece_panics_drops_that_task_and_goes_on() {
+    let (lane, noted) = (Lane::new(0, Order::default()), Log::default());
+    lane.order.set(first(&["bad", "good"]));
+    let (consumer, ender) = lane.consumer();
+    let bad = Task::new(ImageKey::from("bad"), Arc::default(), || {
+        panic!("a piece nobody asked about")
+    });
+    lane.add(bad);
+    lane.add(noting("good", 1, &noted).0);
+    let thread = std::thread::spawn(move || consumer.run());
+    for _ in 0..1000 {
+        if !log(&noted).is_empty() || thread.is_finished() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(log(&noted), ["good"], "the task after the panic ran");
+    assert!(!thread.is_finished(), "the consumer's thread lives on");
+    drop(ender);
+    thread.join().unwrap();
+}

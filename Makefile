@@ -278,13 +278,14 @@ cargo clippy --workspace --all-targets -- -D warnings
 $(call test_area,$(1))
 endef
 
-.PHONY: test-config test-diagrams test-doctor test-frontend test-images \
+.PHONY: test-config test-diagrams test-doctor test-frontend test-heap test-images \
 	test-list test-load test-pager test-panics test-present \
 	test-session test-term test-testing test-typeset
 test-config: ; $(call test_area,config)
 test-diagrams: ; $(call test_area,diagrams)
 test-doctor: ; $(call test_area,doctor)
 test-frontend: ; $(call test_area,frontend)
+test-heap: ; $(call test_area,heap)
 test-images: ; $(call test_area,images)
 test-list: ; $(call test_area,list)
 test-load: ; $(call test_area,load)
@@ -296,13 +297,14 @@ test-term: ; $(call test_area,term)
 test-testing: ; $(call test_area,testing)
 test-typeset: ; $(call test_area,typeset)
 
-.PHONY: check-config check-diagrams check-doctor check-frontend check-images \
+.PHONY: check-config check-diagrams check-doctor check-frontend check-heap check-images \
 	check-list check-load check-pager check-panics check-present \
 	check-session check-term check-testing check-typeset
 check-config: fmt-check ; $(call check_area,config)
 check-diagrams: fmt-check ; $(call check_area,diagrams)
 check-doctor: fmt-check ; $(call check_area,doctor)
 check-frontend: fmt-check ; $(call check_area,frontend)
+check-heap: fmt-check ; $(call check_area,heap)
 check-images: fmt-check ; $(call check_area,images)
 check-list: fmt-check ; $(call check_area,list)
 check-load: fmt-check ; $(call check_area,load)

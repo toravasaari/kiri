@@ -39,7 +39,8 @@ pub(super) struct Opened {
 
 impl Opened {
     /// Whether it is a document read from a regular file, which can be read
-    /// again: not an image or a diagram, nor a pipe given by its path.
+    /// again: not an image or a diagram, nor a pipe given by its path. A PDF
+    /// reloads, though it is shown alone.
     pub(super) fn reloadable(&self, platform: &dyn Platform) -> bool {
         self.input.reloads() && (self.file.as_deref()).is_some_and(|file| platform.is_file(file))
     }
@@ -56,11 +57,17 @@ pub(super) enum Content {
     },
     /// Text, read whole.
     Text(String),
+    /// A PDF, read only as far as its head. Its pages are not shown yet.
+    Pdf,
 }
+
+/// Why a PDF cannot be shown yet, until its pages are.
+pub(super) const PDF_NOT_SHOWN: &str = "PDF pages are not shown yet";
 
 /// Opens the file at `path`, the README of a directory there, or standard
 /// input without one, and tells what it is: an image is read only as far
-/// as that takes, and any other file whole, as text.
+/// as that takes, a PDF only as far as its head, and any other file whole,
+/// as text.
 pub(super) fn open(
     platform: &dyn Platform,
     format: Option<Input>,
@@ -108,20 +115,29 @@ pub(super) fn open(
             content,
         });
     }
-    let mut bytes = head;
-    reader.read_to_end(&mut bytes).map_err(failed)?;
+    if input == Input::Pdf {
+        return Ok(Opened {
+            path,
+            file,
+            look,
+            input,
+            content: Content::Pdf,
+        });
+    }
     // Text named by `--format` or by its extension is not an image either.
     let named = format.is_some() || !matches!(input, Input::Markdown);
-    let source = String::from_utf8(bytes).map_err(|_| {
-        if named {
-            format!("{}: not UTF-8 text", path.display())
-        } else {
-            format!(
-                "{}: neither Markdown nor an image kiri knows",
-                path.display()
-            )
-        }
-    })?;
+    let source = finish_text(head, &mut reader)
+        .map_err(failed)?
+        .ok_or_else(|| {
+            if named {
+                format!("{}: not UTF-8 text", path.display())
+            } else {
+                format!(
+                    "{}: neither Markdown nor an image kiri knows",
+                    path.display()
+                )
+            }
+        })?;
     // A stream has no name to tell what it is, so its content does: the
     // formats Markdown cannot be mistaken for. Any other text is Markdown,
     // as ever.
@@ -137,6 +153,14 @@ pub(super) fn open(
         input,
         content: Content::Text(source),
     })
+}
+
+/// The text that starts with `head` and goes on in `reader`, read to its
+/// end, or `None` when it is not UTF-8. The open and the reload both
+/// finish a text read this way; each keeps its own words for the failure.
+pub(super) fn finish_text(mut head: Vec<u8>, reader: &mut dyn Read) -> io::Result<Option<String>> {
+    reader.read_to_end(&mut head)?;
+    Ok(String::from_utf8(head).ok())
 }
 
 /// The image that starts with `head` and goes on in `rest`, or, once
