@@ -11,15 +11,16 @@
 
 use std::io;
 use std::process::ExitCode;
-
-use image::RgbaImage;
+use std::thread::JoinHandle;
 
 use limits::Limits;
-use protocol::{Answer, PROTOCOL, Size, Source, write_answer};
-use serve::{Work, serve};
+use protocol::{Answer, PROTOCOL, write_answer};
+use serve::serve;
 
 pub mod client;
 pub mod limits;
+#[cfg(feature = "pdf")]
+mod pdf;
 pub mod protocol;
 pub mod serve;
 
@@ -31,7 +32,12 @@ const STACK: usize = 64 << 20;
 /// `--worker`, until its standard input ends or a request breaks the
 /// protocol.
 pub fn main(arguments: &[String]) -> ExitCode {
-    match run(arguments) {
+    code(run(arguments))
+}
+
+/// The exit code of a worker that `ended` so, having told why.
+fn code(ended: Result<(), Ended>) -> ExitCode {
+    match ended {
         Ok(()) => ExitCode::SUCCESS,
         Err(Ended::Refused(why)) => {
             eprintln!("kiri: {}", crate::term::printable(&why));
@@ -43,6 +49,7 @@ pub fn main(arguments: &[String]) -> ExitCode {
 }
 
 /// Why the worker ended before the end of its input.
+#[derive(Debug)]
 enum Ended {
     /// A request, its arguments or a limit could not be taken: why.
     Refused(String),
@@ -57,29 +64,48 @@ fn run(arguments: &[String]) -> Result<(), Ended> {
         let _ = write_answer(&mut io::stdout(), &Answer::Error(why.clone()));
         Ended::Refused(why)
     };
-    let limits = self::arguments(arguments).map_err(refused)?;
+    let mut limits = self::arguments(arguments).map_err(refused)?;
     limits::no_core().map_err(|error| refused(format!("core files stay on: {error}")))?;
     crate::heap::HEAP.set_limit(limits.heap);
     let work = move || {
-        let mut arm = || {
-            limits::arm_cpu(limits.cpu)
-                .map_err(|error| format!("the CPU time cannot be limited: {error}"))
-        };
         serve(
-            &mut Unbuilt,
+            &mut work(),
             &mut io::stdin().lock(),
             &mut io::stdout().lock(),
-            &mut arm,
+            &mut limits,
         )
     };
-    let worker = std::thread::Builder::new()
+    let worker = spawn(work).map_err(|error| refused(format!("no thread to work on: {error}")))?;
+    joined(worker)
+}
+
+/// `work` started on a thread of its own, with a stack of [`STACK`].
+fn spawn(
+    work: impl FnOnce() -> Result<(), String> + Send + 'static,
+) -> io::Result<JoinHandle<Result<(), String>>> {
+    std::thread::Builder::new()
         .name("worker".into())
         .stack_size(STACK)
         .spawn(work)
-        .map_err(|error| refused(format!("no thread to work on: {error}")))?;
+}
+
+/// How the work on `worker` ended, once it has.
+fn joined(worker: JoinHandle<Result<(), String>>) -> Result<(), Ended> {
     match worker.join() {
         Ok(ended) => ended.map_err(Ended::Refused),
         Err(_) => Err(Ended::Panicked),
+    }
+}
+
+impl serve::Limit for Limits {
+    fn arm(&mut self) -> Result<(), String> {
+        limits::arm_cpu(self.cpu)
+            .map_err(|error| format!("the CPU time cannot be limited: {error}"))
+    }
+
+    /// The heap limit is raised by the body, since the document keeps it.
+    fn room(&mut self, bytes: usize) {
+        crate::heap::HEAP.set_limit(self.heap.saturating_add(bytes));
     }
 }
 
@@ -122,16 +148,31 @@ fn arguments(arguments: &[String]) -> Result<Limits, String> {
     })
 }
 
-/// The work of this kiri, which cannot draw PDF pages yet: it refuses to
-/// open a document.
+/// The work of this kiri: it draws PDF pages when it is built with the
+/// feature `pdf`, and refuses every open when it is not.
+#[cfg(feature = "pdf")]
+fn work() -> pdf::Drawing {
+    pdf::Drawing::default()
+}
+
+/// The work of this kiri: it draws PDF pages when it is built with the
+/// feature `pdf`, and refuses every open when it is not.
+#[cfg(not(feature = "pdf"))]
+fn work() -> Unbuilt {
+    Unbuilt
+}
+
+/// The work of a kiri built without PDF: it refuses to open a document.
+#[cfg(not(feature = "pdf"))]
 struct Unbuilt;
 
-impl Work for Unbuilt {
-    fn open(&mut self, _: Source) -> Result<Vec<Size>, String> {
-        Err("this kiri cannot draw PDF pages yet".into())
+#[cfg(not(feature = "pdf"))]
+impl serve::Work for Unbuilt {
+    fn open(&mut self, _: protocol::Source) -> Result<serve::Opened, String> {
+        Err("this kiri was built without PDF".into())
     }
 
-    fn page(&mut self, _: usize, _: u32) -> Result<RgbaImage, String> {
+    fn page(&mut self, _: usize, _: u32) -> Result<image::RgbaImage, String> {
         Err("no document is open".into())
     }
 }

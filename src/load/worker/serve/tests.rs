@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use super::*;
-use crate::load::worker::protocol::{Expect, complete, parse_answer};
+use crate::load::worker::protocol::{Expect, LISTED, complete, parse_answer};
 
 /// What happened, in order: the limits armed, the work's calls, the answers
 /// written.
@@ -17,11 +17,23 @@ struct Fake {
 }
 
 impl Work for Fake {
-    fn open(&mut self, from: Source) -> Result<Vec<Size>, String> {
+    fn open(&mut self, from: Source) -> Result<Opened, String> {
         self.log.borrow_mut().push(format!("open {from:?}"));
-        match from {
-            Source::Path(path) if path.as_os_str() == "bad.pdf" => Err("damaged".into()),
-            _ => Ok(vec![
+        let sizes = match from {
+            Source::Path(path) if path.as_os_str() == "bad.pdf" => return Err("damaged".into()),
+            // More pages than the answer lists.
+            Source::Path(path) if path.as_os_str() == "many.pdf" => {
+                let size = Size {
+                    width: 1.0,
+                    height: 1.0,
+                };
+                return Ok(Opened {
+                    count: 20_000,
+                    sizes: vec![size; LISTED],
+                    file: None,
+                });
+            }
+            _ => vec![
                 Size {
                     width: 612.0,
                     height: 792.0,
@@ -30,8 +42,13 @@ impl Work for Fake {
                     width: 595.28,
                     height: 841.89,
                 },
-            ]),
-        }
+            ],
+        };
+        Ok(Opened {
+            count: sizes.len(),
+            sizes,
+            file: None,
+        })
     }
 
     fn page(&mut self, index: usize, width: u32) -> Result<RgbaImage, String> {
@@ -66,6 +83,25 @@ impl Write for Out {
     }
 }
 
+/// Limits that log what the loop asks of them, and are armed with `armed`.
+struct Logged {
+    log: Log,
+    armed: Result<(), String>,
+}
+
+impl Limit for Logged {
+    fn arm(&mut self) -> Result<(), String> {
+        if self.armed.is_ok() {
+            self.log.borrow_mut().push("limit".into());
+        }
+        self.armed.clone()
+    }
+
+    fn room(&mut self, bytes: usize) {
+        self.log.borrow_mut().push(format!("room {bytes}"));
+    }
+}
+
 /// What the loop does with `requests`: how it ended, the answers it wrote,
 /// and the log.
 fn served(requests: &[u8]) -> (Result<(), String>, Vec<Answer>, Vec<String>) {
@@ -75,18 +111,17 @@ fn served(requests: &[u8]) -> (Result<(), String>, Vec<Answer>, Vec<String>) {
         bytes: Vec::new(),
         log: log.clone(),
     };
-    let limits = log.clone();
-    let mut limit = || {
-        limits.borrow_mut().push("limit".into());
-        Ok(())
+    let mut limit = Logged {
+        log: log.clone(),
+        armed: Ok(()),
     };
     let ended = serve(&mut work, &mut &requests[..], &mut out, &mut limit);
     let answers = answers(&out.bytes);
     (ended, answers, log.take())
 }
 
-/// The answers in `bytes`, read as the pager would: a page of any width up
-/// to 1000 pixels.
+/// The answers in `bytes`, read as the pager would: a page of any width,
+/// up to 100,000 pixels tall.
 fn answers(mut bytes: &[u8]) -> Vec<Answer> {
     let mut answers = Vec::new();
     while !bytes.is_empty() {
@@ -101,7 +136,7 @@ fn answers(mut bytes: &[u8]) -> Vec<Answer> {
             true => Expect::Pages,
             false => Expect::Page {
                 width,
-                tallest: 1000,
+                tallest: 100_000,
             },
         };
         let length = complete(bytes, expect).unwrap().unwrap();
@@ -138,12 +173,13 @@ fn requests_are_answered_in_order_one_at_a_time() {
     let (ended, answers, log) = served(&requests);
     assert_eq!(ended, Ok(()));
     assert_eq!(answers.len(), 3);
-    assert!(matches!(&answers[0], Answer::Pages { count: 2, sizes } if sizes.len() == 2));
+    assert!(matches!(&answers[0], Answer::Pages { count: 2, sizes, .. } if sizes.len() == 2));
     assert_eq!(answers[1..], [page(1, 10), page(0, 4)]);
     // The limits are armed before each request, and each answer is written
-    // before the next request is done.
+    // before the next request is done. A file's open needs no room.
     let expected = [
         "limit",
+        "room 0",
         "open Path(\"a.pdf\")",
         "answer",
         "limit",
@@ -154,6 +190,21 @@ fn requests_are_answered_in_order_one_at_a_time() {
         "answer",
     ];
     assert_eq!(log, expected);
+}
+
+#[test]
+fn the_heap_makes_room_for_the_body_of_an_open_before_it_is_read() {
+    let requests = Request::Open(Source::Bytes(b"%PDF-1.7".to_vec())).to_bytes();
+    let (ended, _, log) = served(&requests);
+    assert_eq!(ended, Ok(()));
+    assert_eq!(
+        log[..3],
+        [
+            "limit",
+            "room 8",
+            "open Bytes([37, 80, 68, 70, 45, 49, 46, 55])"
+        ]
+    );
 }
 
 #[test]
@@ -208,6 +259,19 @@ fn a_page_is_drawn_only_from_an_open_document_that_has_it() {
 }
 
 #[test]
+fn a_page_past_the_sizes_listed_is_drawn() {
+    let mut requests = open("many.pdf");
+    requests.extend_from_slice(b"page 15000 10\npage 20001 10\n");
+    let (ended, answers, log) = served(&requests);
+    assert_eq!(ended, Ok(()));
+    assert!(matches!(&answers[0], Answer::Pages { count: 20_000, .. }));
+    assert!(matches!(&answers[1], Answer::Page(_)), "{:?}", answers[1]);
+    assert!(log.contains(&"page 14999 10".to_owned()), "{log:?}");
+    let said = "there is no page 20001: the document has 20000 pages";
+    assert_eq!(error(&answers[2]), said);
+}
+
+#[test]
 fn what_the_work_cannot_do_is_answered_and_the_loop_goes_on() {
     let mut requests = open("a.pdf");
     requests.extend_from_slice(b"page 1 13\npage 1 4\n");
@@ -225,7 +289,10 @@ fn a_limit_that_cannot_be_armed_is_answered_and_ends_the_loop() {
         bytes: Vec::new(),
         log: log.clone(),
     };
-    let mut limit = || Err("no limit".to_owned());
+    let mut limit = Logged {
+        log: log.clone(),
+        armed: Err("no limit".to_owned()),
+    };
     let ended = serve(&mut work, &mut &open("a.pdf")[..], &mut out, &mut limit);
     assert_eq!(ended, Err("no limit".into()));
     assert_eq!(answers(&out.bytes), [Answer::Error("no limit".into())]);
@@ -250,7 +317,10 @@ fn an_answer_that_cannot_be_written_ends_the_loop() {
     let mut work = Fake {
         log: Log::default(),
     };
-    let mut limit = || Ok(());
+    let mut limit = Logged {
+        log: Log::default(),
+        armed: Ok(()),
+    };
     let ended = serve(&mut work, &mut &open("a.pdf")[..], &mut Broken, &mut limit);
     assert!(ended.is_err());
 }

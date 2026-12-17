@@ -15,12 +15,12 @@ now, and says what is not built yet.
 ## What is built and what is not
 
 Built: the worker mode, its requests and answers, its loop, its limits,
-and the pager's side of one request and its answer.
+drawing a page with hayro, and the pager's side of one request and its
+answer. A kiri built without the Cargo feature `pdf` answers every open
+with the error `this kiri was built without PDF`.
 
 Not built yet:
 
-- **Drawing.** The worker cannot open a PDF yet: it answers every open with
-  the error `this kiri cannot draw PDF pages yet`.
 - **The pager starting it.** Nothing in kiri starts a worker yet. When it
   does, the pager will start one worker for each PDF it shows, keep it as
   long as the document is open, and start a new one after a worker ends.
@@ -110,7 +110,28 @@ PAGES 22 2
 answers an open: the document has 2 pages, and each line is a page's width
 and height in points (72 to the inch). At most the first 10,000 pages are
 listed; a document with more still says how many it has, so the pager can
-tell that the list is cut.
+tell that the list is cut. A page's size is the part of its media box that
+its crop box keeps, turned by its rotation. A page whose box is empty or
+absurd (a side over 1,000,000 points) is listed as A4, as hayro would draw
+it, and asking for it is answered with an error.
+
+When the open named a file, the answer starts with a line that tells which
+file the worker mapped, and as it was then:
+
+```text
+FILE 0 64769 1234567 52340 1797546052 624767315
+PAGES 22 2
+…
+```
+
+The words are the device, the inode, the length in bytes and the time it
+was last written (seconds since 1970 and nanoseconds), all from `fstat` of
+the file the worker opened. The pager reads the `FILE` line and the
+`PAGES` after it as one answer. A pager from before `FILE` skips it as a
+kind it does not know (see below), so it did not take a new protocol
+number. After drawing a page the worker looks at the file again, and if
+any of these has changed it answers the page with the error `the file
+changed`, since hayro may have read the new bytes.
 
 ```text
 RGBA 9600000 1200 2000
@@ -155,6 +176,51 @@ the pager goes on reading for the answer it expects. A later kiri can
 then send more with a page, such as the links on it, without changing the
 protocol number, and an older pager still reads the page.
 
+## Opening a document and drawing a page
+
+`open path` makes the worker open the file itself, without waiting, so
+that a FIFO or a device is refused at once rather than waited on, and map
+it into its memory, read-only. A mapped file is not counted in the heap,
+so a PDF larger than the heap limit opens. The worker reads the file's
+identity (the `FILE` line above) with `fstat` of the descriptor it maps,
+so no other file can come between. `open bytes` keeps the document in the
+heap, and the heap limit is raised by its length (see the limits below). A
+second `open bytes` in the same worker is given room for its own body only,
+so it needs room for both bodies: the worker holds the first until the
+second is read.
+
+An open is answered with an error when:
+
+- the file cannot be opened or mapped: `cannot open the file: No such file
+  or directory (os error 2)`, say;
+- the PDF needs a password: `the PDF is encrypted`;
+- hayro cannot read it as a PDF, such as a file cut short: `the PDF is
+  damaged`.
+
+hayro tells an encrypted or a damaged file within 0.01 s of CPU (measured
+on 12 such files). Opening a real file took 0.15 ms (median) and 15.8 ms
+at most over 501 files; the slowest open measured was a synthetic file of
+a million pages, 2.4 s and 1.5 GiB.
+
+A page is drawn as wide as asked, on white paper, and as tall as its size
+in points gives at that width, rounded to a whole pixel: a page of 200 ×
+100 points drawn 301 pixels wide is 151 tall. A page is answered with an
+error when:
+
+- its box is empty or absurd: `page 3 has an empty box`;
+- it would be more than 65532 pixels on a side, which hayro cannot draw:
+  `page 1 would be 1920 × 65882 pixels, more than 65532 on a side`. The
+  pager is to ask for such a page in parts;
+- hayro panics while drawing it: `hayro failed:` and the panic's message.
+  The worker catches the panic and goes on;
+- the file changed while it was drawn: `the file changed`.
+
+A file that is shortened while the worker has it mapped makes a read past
+its new end raise `SIGBUS`, which ends the worker: it has no handler, and
+the pager is to tell from how the worker ended that the file changed. This
+was not tested. A file replaced by renaming another over it does not
+change for the worker, which keeps reading the one it opened.
+
 ## The limits
 
 The worker sets its limits on itself when it starts, before it reads a
@@ -179,10 +245,16 @@ request.
   so a file that asks for 10 GB at once gets none of it. A refused
   allocation ends the worker with `SIGABRT`, and it says
   `memory allocation of N bytes failed` on its standard error. The body of
-  an open counts too: a PDF from standard input larger than the heap limit
-  is answered with an error, `an open's body does not fit in memory`, and
-  the worker ends. The limit does not cover the stack, memory mapped
-  directly, or what was allocated before it was set.
+  an open counts too, and the limit is raised by its length before it is
+  read, so that a PDF from standard input leaves the whole limit for
+  drawing it. A body whose room cannot be had at all is answered with an
+  error, `an open's body does not fit in memory`, and the worker ends. The
+  limit does not cover the stack, memory mapped directly, or what was
+  allocated before it was set. Counting costs no CPU time that could be
+  measured: a text page drawn 40 times at 1920 pixels took 0.56 s of user
+  CPU time with the limit and 0.55 s without, and a poster drawn 3 times
+  2.11 s and 2.17 s (the median of seven runs each, on a loaded Linux
+  machine, so differences of a few per cent are noise).
 - **The stack.** The work runs on a thread with a stack of 64 MiB, since
   drawing a page may go one level deeper for each level of nesting in the
   file.
@@ -195,7 +267,8 @@ request.
 - The worker can read any file the user can. The limits bound what a
   file costs, not what the worker may reach.
 - The CPU time limit and the heap limit have been checked in tests on
-  Linux only: that the worker sets them, and that an open body past the
-  heap limit is refused. An abort by the heap limit while drawing has not
-  been tested yet. A worker stopped by its CPU time
-  limit has not been tested yet, nor has anything on macOS.
+  Linux only, with small hostile files made for the tests
+  (`tests/fixtures/pdf/hostile.py`): a page that draws a form 2^20 times
+  ends the worker by `SIGXCPU` with a limit of one second, and an inflate
+  bomb and an image whose header lies end it by `SIGABRT` with a heap limit
+  of 64 MiB. Nothing has been tested on macOS.

@@ -37,10 +37,74 @@ fn the_answer_to_an_open_goes_round() {
     let answer = Answer::Pages {
         count: 2,
         sizes: sizes(),
+        file: None,
     };
     let bytes = written(&answer);
     assert_eq!(bytes, b"PAGES 22 2\n612 792\n595.28 841.89\n");
     assert_eq!(read(&bytes, Expect::Pages), Ok((Some(answer), bytes.len())));
+}
+
+const FILE: FileIdentity = FileIdentity {
+    device: 64769,
+    inode: 1234567,
+    size: 52340,
+    modified: (-86400, 999_999_999),
+};
+
+#[test]
+fn the_identity_of_a_file_goes_round_before_its_pages() {
+    let answer = Answer::Pages {
+        count: 2,
+        sizes: sizes(),
+        file: Some(FILE),
+    };
+    let bytes = written(&answer);
+    let file = b"FILE 0 64769 1234567 52340 -86400 999999999\n";
+    assert!(
+        bytes.starts_with(file),
+        "{}",
+        String::from_utf8_lossy(&bytes)
+    );
+    assert_eq!(
+        &bytes[file.len()..],
+        b"PAGES 22 2\n612 792\n595.28 841.89\n"
+    );
+    assert_eq!(read(&bytes, Expect::Pages), Ok((Some(answer), bytes.len())));
+    // Whole only with its pages.
+    for end in 0..bytes.len() {
+        assert_eq!(complete(&bytes[..end], Expect::Pages), Ok(None), "{end}");
+    }
+}
+
+#[test]
+fn the_identity_of_a_file_that_is_not_one_is_refused() {
+    let pages = b"PAGES 0 0\n";
+    for file in [
+        "FILE 0 1 2 3 4\n",
+        "FILE 0 1 2 3 4 5 6\n",
+        "FILE 0 1 2 3 -0 5\n",
+        "FILE 0 1 2 3 +4 5\n",
+        "FILE 0 1 2 3 4 1000000000\n",
+        "FILE 0 1 2 x 4 5\n",
+        "FILE 1 1 2 3 4 5\nx",
+    ] {
+        let mut heard = file.as_bytes().to_vec();
+        heard.extend_from_slice(pages);
+        assert!(refused(&heard, Expect::Pages), "{file}");
+    }
+}
+
+#[test]
+fn the_identity_of_a_file_comes_only_before_pages() {
+    let file = b"FILE 0 1 2 3 4 5\n";
+    for after in [&b"ERROR 2\nno"[..], b"FILE 0 1 2 3 4 5\n", b"LINKS 0\n"] {
+        let mut heard = file.to_vec();
+        heard.extend_from_slice(after);
+        assert!(refused(&heard, Expect::Pages));
+    }
+    let mut heard = file.to_vec();
+    heard.extend_from_slice(&written(&Answer::Page(RgbaImage::new(3, 1))));
+    assert!(refused(&heard, PAGE));
 }
 
 #[test]
@@ -73,11 +137,13 @@ fn an_open_lists_at_most_the_first_pages() {
     let bytes = written(&Answer::Pages {
         count,
         sizes: vec![size; count],
+        file: None,
     });
     let listed = vec![size; LISTED];
     let answer = Answer::Pages {
         count,
         sizes: listed,
+        file: None,
     };
     assert_eq!(read(&bytes, Expect::Pages), Ok((Some(answer), bytes.len())));
 }
@@ -181,7 +247,7 @@ fn a_list_of_pages_that_is_not_one_is_refused() {
 fn requests(mut input: &[u8]) -> Result<Vec<Request>, String> {
     let mut read = Vec::new();
     while let Some(line) = read_line(&mut input)? {
-        read.push(read_request(&line, &mut input)?);
+        read.push(read_request(&line, &mut input, &mut |_| {})?);
     }
     Ok(read)
 }
@@ -255,9 +321,17 @@ fn a_request_line_too_long_breaks_the_protocol() {
 
 #[test]
 fn a_body_length_that_the_input_does_not_have_is_an_error_not_a_panic() {
+    // Room for the body is reserved before it is read: a length that does
+    // not fit in memory fails then, and one that does at the input's end.
     for length in [isize::MAX as u64 + 1, isize::MAX as u64 - 1, 1 << 40] {
         let input = format!("open bytes {length}\n%PDF-");
         let error = requests(input.as_bytes()).unwrap_err();
-        assert_eq!(error, "the input ends inside an open's body", "{length}");
+        let errors = [
+            "an open's body does not fit in memory",
+            "the input ends inside an open's body",
+        ];
+        assert!(errors.contains(&error.as_str()), "{length}: {error}");
     }
+    let error = requests(b"open bytes 6\n%PDF-").unwrap_err();
+    assert_eq!(error, "the input ends inside an open's body");
 }
