@@ -6,5 +6,6 @@
 //! one answer to each on its standard output (`protocol.rs`). docs/pdf.md
 //! tells how it is started and what it says.
 
+pub mod limits;
 pub mod protocol;
 pub mod serve;
