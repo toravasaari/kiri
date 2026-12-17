@@ -1,6 +1,8 @@
 //! The pager's side of the conversation with kiri's worker: a request
-//! written and its answer read, within a time limit, through the
-//! supervision of a living program in `src/child.rs`.
+//! written and its answer read, within a time limit.
+//!
+//! It talks to the worker through the supervision of a living program in
+//! `src/child.rs`.
 
 use std::time::{Duration, Instant};
 

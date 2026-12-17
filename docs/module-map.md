@@ -438,15 +438,15 @@ Loading: the platform's work of reading files and running the programs that draw
 | [`threads.rs`](../src/load/threads.rs) | Starting the threads that the loads' queue and the CPU lane work on, with the stack of the main thread. |
 | [`url.rs`](../src/load/url.rs) | Loading the image at a URL: the local file a path or a `file:` URL names, opened and read up to a size limit, and a `data:` URL decoded. |
 | [`watch.rs`](../src/load/watch.rs) | What the pager asks of the file behind a document: to read it again, to look at it, and when to look. |
-| [`worker.rs`](../src/load/worker.rs) | kiri's worker: kiri started again as a child, `kiri --worker`, to do work on a file that cannot be bounded before it is done, so that what the work does to the process cannot harm the pager. Tests: `tests.rs`. |
+| [`worker.rs`](../src/load/worker.rs) | kiri's worker: kiri started again as a child, `kiri --worker`, to do work on a file that cannot be bounded before it is done. Tests: `tests.rs`. |
 
 ### `src/load/worker/`
 
 | File | What it does |
 |---|---|
-| [`client.rs`](../src/load/worker/client.rs) | The pager's side of the conversation with kiri's worker: a request written and its answer read, within a time limit, through the supervision of a living program in `src/child.rs`. Tests: `tests.rs`. |
+| [`client.rs`](../src/load/worker/client.rs) | The pager's side of the conversation with kiri's worker: a request written and its answer read, within a time limit. Tests: `tests.rs`. |
 | [`limits.rs`](../src/load/worker/limits.rs) | The limits kiri's worker sets on itself: no core file, a CPU time limit armed again before each request, and the heap limit of `src/heap.rs`. Tests: `tests.rs`. |
-| [`protocol.rs`](../src/load/worker/protocol.rs) | The worker's protocol: the requests the pager writes to the worker's standard input and the answers the worker writes back on its standard output, written and read on both sides. Tests: `tests.rs`. |
+| [`protocol.rs`](../src/load/worker/protocol.rs) | The worker's protocol: the requests the pager writes to the worker and the answers it writes back, written and read on both sides. Tests: `tests.rs`. |
 | [`serve.rs`](../src/load/worker/serve.rs) | The worker's loop: one request at a time read, done by the work and answered, until the input ends or a request breaks the protocol. Tests: `tests.rs`. |
 
 ### [`src/pager/`](../src/pager/mod.rs)

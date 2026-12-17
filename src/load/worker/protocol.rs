@@ -1,6 +1,8 @@
-//! The worker's protocol: the requests the pager writes to the worker's
-//! standard input and the answers the worker writes back on its standard
-//! output, written and read on both sides.
+//! The worker's protocol: the requests the pager writes to the worker and
+//! the answers it writes back, written and read on both sides.
+//!
+//! Requests go to the worker's standard input, and answers come from its
+//! standard output.
 //!
 //! A request is one line of words, and an open carries a body after it:
 //!
