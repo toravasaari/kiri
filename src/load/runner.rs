@@ -164,8 +164,11 @@ impl std::fmt::Debug for Queued {
     }
 }
 
+/// How many programs draw diagrams at once.
+pub const AT_ONCE: usize = 4;
+
 /// The programs outside kiri that draw for the loads: at most
-/// [`AT_ONCE`](crate::diagrams::external::AT_ONCE) at a time, however many
+/// [`AT_ONCE`] at a time, however many
 /// reloads started loads, as each one may be a browser.
 #[derive(Debug, Default)]
 struct Programs {
@@ -205,8 +208,7 @@ impl Runner for Threads {
         // As many threads as programs may draw at once, and one more for
         // the jobs that need none while they do.
         let programs = jobs.iter().filter(|queued| queued.job.program).count();
-        let threads =
-            programs.min(crate::diagrams::external::AT_ONCE) + usize::from(programs < jobs.len());
+        let threads = programs.min(AT_ONCE) + usize::from(programs < jobs.len());
         let mut waiting = self.queue.waiting.lock().unwrap_or_else(|e| e.into_inner());
         waiting.jobs.extend(jobs);
         drop(waiting);
@@ -327,7 +329,7 @@ impl Queue {
             let mut running = (self.programs.running.lock()).unwrap_or_else(|e| e.into_inner());
             let first = self.order.get();
             let jobs = &mut waiting.jobs;
-            let room = *running < crate::diagrams::external::AT_ONCE;
+            let room = *running < AT_ONCE;
             let stopped = |queued: &Queued| queued.stop.load(Ordering::SeqCst);
             let place = |at, queued: &Queued| {
                 (room || !queued.job.program).then(|| (rank(&first, &queued.job.key), at))

@@ -1,8 +1,10 @@
 use super::*;
+use crate::child::{HOST_FILE, host_name};
 use crate::diagrams::DiagramError;
 use crate::testing::Scratch;
 use crate::typeset::diagrams::mermaid;
 use crate::typeset::theme::Paper;
+use std::time::Instant;
 
 /// A directory of its own for the test that calls it `name`, with
 /// `temp` in it for the files. Some tests make the directory for the
@@ -570,19 +572,11 @@ fn the_directory_for_the_files_is_made_for_the_user_alone() {
     assert_eq!(fs::read_dir(&work).unwrap().count(), 0);
 }
 
-/// A process id that no process has now.
-fn ended_process() -> u32 {
-    let mut child = process::Command::new("true").spawn().unwrap();
-    let ended = child.id();
-    child.wait().unwrap();
-    ended
-}
-
 #[test]
 fn directories_left_by_a_kiri_that_has_ended_are_removed() {
     let scratch = scratch("stale");
     let work = scratch.join("temp");
-    let ended = ended_process();
+    let ended = crate::testing::ended_process();
     let alive = process::id();
     let stale = [format!("{ended}-0"), format!("{ended}-17")];
     let kept = [
@@ -616,41 +610,6 @@ fn directories_left_by_a_kiri_that_has_ended_are_removed() {
     left.sort();
     let mut expected: Vec<String> = kept.into_iter().chain([file]).collect();
     expected.sort();
-    assert_eq!(left, expected);
-}
-
-#[test]
-fn directories_of_other_machines_are_left_alone() {
-    // A cache directory that machines or containers share: a process
-    // id tells nothing about another machine's processes.
-    let scratch = scratch("hosts");
-    let work = scratch.join("temp");
-    let ended = ended_process();
-    let dir = |name: &str, host: Option<&str>| {
-        fs::create_dir_all(work.join(name)).unwrap();
-        if let Some(host) = host {
-            fs::write(work.join(name).join(HOST_FILE), format!("{host}\n")).unwrap();
-        }
-    };
-    dir(&format!("{ended}-0"), Some("this"));
-    dir(&format!("{ended}-1"), Some("other"));
-    dir(&format!("{ended}-2"), Some(""));
-    // One that names no machine: not one that kiri made.
-    dir(&format!("{ended}-3"), None);
-    // One that a kiri made and was killed before it got its name.
-    dir(&format!("{ended}-4.new"), Some("this"));
-    dir(&format!("{ended}-5.new"), Some("other"));
-    // One that a kiri was killed while making, before the file was in
-    // it, or that a kiri on another machine is making now: left, empty.
-    dir(&format!("{ended}-6.new"), None);
-    remove_stale(&work, "this");
-    let mut left: Vec<String> = (left(&scratch).iter())
-        .map(|path| path.file_name().unwrap().to_string_lossy().into_owned())
-        .collect();
-    left.sort();
-    let expected = [1, 2, 3].map(|n| format!("{ended}-{n}"));
-    let mut expected = expected.to_vec();
-    expected.extend([5, 6].map(|n| format!("{ended}-{n}.new")));
     assert_eq!(left, expected);
 }
 
@@ -821,44 +780,6 @@ fn a_png_too_large_to_load_is_drawn_again_at_a_scale_that_fits() {
     let (drawn, calls) = drawn_at_scales("fails", &[(3, png_header(9000, 9000))]);
     assert_eq!(shown(drawn), Err("sh exited with status 9".to_owned()));
     assert_eq!(calls, "3 2");
-}
-
-#[test]
-fn a_long_line_is_shortened() {
-    let line = "x".repeat(300);
-    assert_eq!(first_lines(&line), Some(format!("{}…", "x".repeat(200))));
-    assert_eq!(first_lines(" \n\n"), None);
-}
-
-#[test]
-fn a_stack_frame_ends_with_its_place_in_a_file() {
-    for frame in [
-        "Parser.parseError (https://x.invalid/a.js:1:2)",
-        "    at #evaluate (file:///x/b.js:3:4)",
-        "Parser.parse (/usr/lib/x.js:10:20)",
-        "    at async run (node:internal/main:5:7)",
-        "    at /usr/lib/x.js:1:2",
-    ] {
-        assert!(is_stack_frame(frame), "{frame}");
-    }
-    // Lines of a message that look a little like one.
-    for line in [
-        "at least one node is needed",
-        "at position 5",
-        "...B(Docs http://x.org)",
-        "Expecting 'SQE', got 'PE' (line 3)",
-    ] {
-        assert!(!is_stack_frame(line), "{line}");
-    }
-}
-
-#[test]
-fn at_most_five_lines_tell_why() {
-    let said = "\n one\ntwo\n\n  three\nfour\nfive\nsix\n";
-    assert_eq!(
-        first_lines(said),
-        Some("one\ntwo\n  three\nfour\nfive".to_owned())
-    );
 }
 
 /// `drawn` with its failure as the text a warning shows.
