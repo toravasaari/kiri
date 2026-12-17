@@ -596,6 +596,8 @@ impl WorkerHeap {
     const RANGE: std::ops::RangeInclusive<u64> = 64..=65536;
 
     /// The limit in bytes, as the worker is given it.
+    // Tests only until PDF-5.4 starts a worker with it.
+    #[cfg(test)]
     pub fn bytes(self) -> usize {
         usize::try_from(self.0.saturating_mul(1 << 20)).unwrap_or(usize::MAX)
     }

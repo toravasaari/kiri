@@ -373,7 +373,6 @@ impl Living {
     /// error may be one too. `most` bytes of standard output are kept at
     /// the most without a whole answer; more is [`Asked::TooMuch`], from
     /// [`send`](Living::send) too.
-    #[cfg_attr(kiri_dead_code, expect(dead_code, reason = "tests/it/cli_worker.rs"))]
     pub fn new(mut child: process::Child, most: usize) -> io::Result<Living> {
         let missing = |pipe| io::Error::other(format!("the program has no pipe for {pipe}"));
         let started = (|| {
