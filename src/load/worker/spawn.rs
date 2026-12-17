@@ -1,6 +1,8 @@
 //! Starting kiri's worker: kiri itself, `kiri --worker` with the protocol
-//! and the limits as arguments, in a process group of its own, its three
-//! pipes supervised as a living program of `src/child.rs`.
+//! and the limits as arguments.
+//!
+//! The worker runs in a process group of its own, its three pipes supervised
+//! as a living program of `src/child.rs`.
 
 use std::io;
 use std::os::unix::process::CommandExt;

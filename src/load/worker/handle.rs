@@ -1,6 +1,5 @@
-//! The pager's handle of the worker of one document: one thread that asks
-//! the worker one request at a time, the requests that wait for it in the
-//! order the loads prefer, and a new worker whenever one ends.
+//! The pager's handle of the worker of one document: its queue of requests,
+//! asked one at a time, and a new worker whenever one ends.
 //!
 //! The requests wait in a lane's queue (`src/load/lane.rs`) that no thread
 //! of the lane takes from: the handle's own thread is its second consumer,
