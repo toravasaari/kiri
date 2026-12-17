@@ -339,11 +339,7 @@ impl Pipes {
     }
 }
 
-// The items below that are `cfg(test)` have no user but tests until the PDF
-// worker (PDF-4.4a) takes them; it removes the `cfg(test)` lines.
-
 /// Why talking to a living program did not work.
-#[cfg(test)]
 #[derive(Debug)]
 pub enum Asked {
     /// The time ran out.
@@ -363,19 +359,18 @@ pub enum Asked {
 /// it writes on standard error is read meanwhile and kept, up to [`SAID`].
 /// Unlike [`wait`], nothing here sends it SIGINT: it is stopped with
 /// SIGKILL, by [`Living::kill`] or when dropped.
-#[cfg(test)]
 pub struct Living {
     child: process::Child,
     stdin: Option<process::ChildStdin>,
     pipes: Pipes,
 }
 
-#[cfg(test)]
 impl Living {
     /// `child`, whose standard input and output are pipes; its standard
     /// error may be one too. `most` bytes of standard output are kept at
     /// the most without a whole answer; more is [`Asked::TooMuch`], from
     /// [`send`](Living::send) too.
+    #[cfg_attr(kiri_dead_code, expect(dead_code, reason = "tests/it/cli_worker.rs"))]
     pub fn new(mut child: process::Child, most: usize) -> io::Result<Living> {
         let missing = |pipe| io::Error::other(format!("the program has no pipe for {pipe}"));
         let started = (|| {
@@ -473,18 +468,21 @@ impl Living {
     }
 
     /// What it has said on standard error so far, up to [`SAID`].
+    // Tests only until the worker's handle (PDF-4.4c) tells it.
+    #[cfg(test)]
     pub fn said(&self) -> &[u8] {
         &self.pipes.said
     }
 
     /// Kills it with SIGKILL at once, and returns how it ended.
+    // Tests only until the worker's handle (PDF-4.4c) restarts a worker.
+    #[cfg(test)]
     pub fn kill(mut self) -> io::Result<ExitStatus> {
         stop(&mut self.child);
         self.child.wait()
     }
 }
 
-#[cfg(test)]
 impl Drop for Living {
     fn drop(&mut self) {
         stop(&mut self.child);
@@ -494,7 +492,6 @@ impl Drop for Living {
 
 /// Kills `child` with SIGKILL, and the rest of its process group when it
 /// leads one, as [`end`] does.
-#[cfg(test)]
 fn stop(child: &mut process::Child) {
     use rustix::process::{Pid, Signal, getpgid, kill_process_group};
 
@@ -511,7 +508,6 @@ fn stop(child: &mut process::Child) {
 
 /// How long is left until `deadline`; `None` when it has passed. No
 /// deadline, one too far for the clock, is a long time.
-#[cfg(test)]
 fn left(deadline: Option<Instant>) -> Option<Duration> {
     match deadline {
         None => Some(Duration::from_secs(3600)),

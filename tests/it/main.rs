@@ -21,6 +21,7 @@ mod cli_routes;
 mod cli_stdin;
 mod cli_text;
 mod cli_tmux;
+mod cli_worker;
 mod common;
 mod examples;
 mod guard_direction;

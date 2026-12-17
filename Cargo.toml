@@ -103,7 +103,7 @@ ratex-parser = "0.1.16"
 ratex-svg = { version = "0.1.16", features = ["embed-fonts"] }
 ratex-types = "0.1.16"
 resvg = "0.51.0"
-rustix = { version = "1.1.6", features = ["termios", "event", "process", "fs", "system"] }
+rustix = { version = "1.1.6", features = ["termios", "event", "process", "fs", "system", "time"] }
 # The glyphs of reading mode's text, in the version resvg uses.
 skrifa = "0.50.0"
 serde = { version = "1.0.229", features = ["derive"] }

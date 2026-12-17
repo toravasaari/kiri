@@ -37,6 +37,7 @@ pub mod theme;
 mod threads;
 pub(crate) mod url;
 pub mod watch;
+pub mod worker;
 
 pub use builds::{Delivery, Fresh};
 pub use renderers::Renderers;
