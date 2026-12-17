@@ -165,12 +165,7 @@ impl Handle {
     )]
     pub(crate) fn start(source: Source, limits: Limits, order: Order) -> std::io::Result<Handle> {
         let rules = Rules::of(limits);
-        let body = match &source {
-            Source::Bytes(bytes) => bytes.len(),
-            Source::Path(_) => 0,
-        };
-        let heap = limits.heap.saturating_add(body);
-        let spawn = spawn::kiri(Limits { heap, ..limits });
+        let spawn = spawn::kiri(limits_for(&source, limits));
         Handle::start_with(source, spawn, rules, order)
     }
 
@@ -550,6 +545,18 @@ impl Drop for Running {
         // Before the worker is reaped, so that its id is not killed after.
         drop(self.release());
     }
+}
+
+/// The limits of the worker of the document in `source`, kiri's being
+/// `limits`: the body of an open from standard input counts in the
+/// worker's heap, so its heap limit is raised by it.
+fn limits_for(source: &Source, limits: Limits) -> Limits {
+    let body = match source {
+        Source::Bytes(bytes) => bytes.len(),
+        Source::Path(_) => 0,
+    };
+    let heap = limits.heap.saturating_add(body);
+    Limits { heap, ..limits }
 }
 
 /// A lock of `mutex`, which a panic elsewhere does not poison.

@@ -507,6 +507,20 @@ fn a_request_whose_work_panics_is_told_and_the_next_is_done() {
 }
 
 #[test]
+fn a_document_from_standard_input_raises_the_worker_s_heap_limit_by_its_size() {
+    let limits = Limits { cpu: 3, heap: 1000 };
+    let path = limits_for(&Source::Path("a.pdf".into()), limits);
+    assert_eq!((path.cpu, path.heap), (3, 1000));
+    let bytes = limits_for(&Source::Bytes(vec![0; 24]), limits);
+    assert_eq!((bytes.cpu, bytes.heap), (3, 1024));
+    let full = Limits {
+        heap: usize::MAX,
+        ..limits
+    };
+    assert_eq!(limits_for(&Source::Bytes(vec![0]), full).heap, usize::MAX);
+}
+
+#[test]
 fn kiri_s_own_program_is_started_as_the_worker() {
     // In a test that program is the test's, which refuses `--worker`: its
     // open is told why, and nothing is left running.
