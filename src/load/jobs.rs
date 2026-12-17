@@ -47,11 +47,59 @@ impl Fetch {
 }
 
 /// What a load comes to: the pixels of an image, or only its size, when its
-/// pixels were not decoded ([`What::Measure`]).
+/// pixels were not decoded ([`What::Measure`]), or, for work that is no image
+/// ([`What::Ask`]), an answer.
 #[derive(Debug, Clone)]
 pub enum Loaded {
     Pixels(Source),
     Size(Measured),
+    Answer(Answer),
+}
+
+/// What work that is no image brings: a value of a type that the one who
+/// asked for it knows, held where the loads can pass it on and clone it.
+#[derive(Clone)]
+pub struct Answer(Arc<dyn Any + Send + Sync>);
+
+impl Answer {
+    /// An answer that holds `value`.
+    pub fn new<T: Any + Send + Sync>(value: T) -> Self {
+        Answer(Arc::new(value))
+    }
+
+    /// The value held, when it is a `T`.
+    pub fn get<T: Any>(&self) -> Option<&T> {
+        self.0.downcast_ref()
+    }
+}
+
+impl std::fmt::Debug for Answer {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Answer")
+    }
+}
+
+/// What an [`Ask`] runs: given the stop flag of its load, it gives an answer
+/// or why it could not.
+type Run = dyn Fn(&AtomicBool) -> Result<Answer, ImageError> + Send + Sync;
+
+/// Work whose result is no image, as owned data that a thread can run.
+#[derive(Clone)]
+pub struct Ask(Arc<Run>);
+
+impl Ask {
+    /// Work that is `run` when it starts.
+    pub fn new(
+        run: impl Fn(&AtomicBool) -> Result<Answer, ImageError> + Send + Sync + 'static,
+    ) -> Self {
+        Ask(Arc::new(run))
+    }
+}
+
+impl std::fmt::Debug for Ask {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Ask")
+    }
 }
 
 impl Loaded {
@@ -60,7 +108,7 @@ impl Loaded {
     pub fn pixels(self) -> Option<Source> {
         match self {
             Loaded::Pixels(source) => Some(source),
-            Loaded::Size(_) => None,
+            Loaded::Size(_) | Loaded::Answer(_) => None,
         }
     }
 
@@ -70,6 +118,7 @@ impl Loaded {
         match self {
             Loaded::Pixels(source) => source.size(),
             Loaded::Size(measured) => measured.size,
+            Loaded::Answer(_) => unreachable!("an answer is no image"),
         }
     }
 }
@@ -88,6 +137,8 @@ impl Loaded {
     ) {
         match (image, late) {
             (Ok(Loaded::Size(measured)), _) => images.sized(key, measured),
+            // An answer is no picture: nothing is recorded; the loads give it apart.
+            (Ok(Loaded::Answer(_)), _) => {}
             (Ok(Loaded::Pixels(source)), true) => images.came(key, Ok(source)),
             (Ok(Loaded::Pixels(source)), false) => images.insert(key, Ok(source)),
             (Err(error), true) => images.came(key, Err(error)),
@@ -102,6 +153,9 @@ impl Loaded {
             Loaded::Pixels(source) => Ok(source),
             Loaded::Size(_) => Err(ImageError::Corrupt(
                 "the picture was measured, not decoded".to_owned(),
+            )),
+            Loaded::Answer(_) => Err(ImageError::Corrupt(
+                "the work gave an answer, not a picture".to_owned(),
             )),
         }
     }
@@ -131,6 +185,12 @@ pub(crate) enum What {
         look: LevelLook,
         cell: (u16, u16),
     },
+    /// Work that is no image, whose result is an answer.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "PDF-5.4 asks for the open of a PDF")
+    )]
+    Ask(Ask),
 }
 
 /// One image to load: its key, what is read before computing it, what it
@@ -152,6 +212,23 @@ pub struct Job {
 }
 
 impl Job {
+    /// The job that runs `ask`, whose result is no image, under `key`
+    /// (`ImageKey::Answer`), with what the jobs of its call share.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "PDF-5.4 asks for the open of a PDF")
+    )]
+    pub(crate) fn asking(key: ImageKey, ask: Ask, program: bool, context: Arc<Context>) -> Job {
+        Job {
+            key,
+            fetch: None,
+            compute: What::Ask(ask),
+            program,
+            in_text: false,
+            context,
+        }
+    }
+
     /// Whether it draws a code block as a diagram.
     pub fn draws_diagram(&self) -> bool {
         matches!(self.compute, What::Diagram { .. })
@@ -280,6 +357,7 @@ pub(super) fn compute(
         What::Heading { words, look, cell } => {
             draw_heading(words, look, *cell, fonts).map(Loaded::Pixels)
         }
+        What::Ask(ask) => (ask.0)(stop).map(Loaded::Answer),
     }
 }
 
@@ -306,6 +384,7 @@ pub(super) fn crashed(what: &What, panic: &(dyn Any + Send)) -> ImageError {
         What::Decode | What::Measure | What::Heading { .. } => {
             ImageError::Corrupt(with("the decoder crashed"))
         }
+        What::Ask(_) => ImageError::Corrupt(with("the work crashed")),
     }
 }
 

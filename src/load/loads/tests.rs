@@ -1059,3 +1059,193 @@ fn the_progress_of_the_wait_never_goes_back_while_a_load_runs() {
     // Both measures came; the decode runs: 2 of 3, not 0 of 1.
     assert_eq!(loads.progress(), Some((2, 3)));
 }
+
+/// What a test's work that is no image shares with the test: the gate that
+/// lets it answer, and whether it saw its stop flag set.
+#[derive(Default, Clone)]
+struct Gate {
+    open: Arc<AtomicBool>,
+    saw_stop: Arc<AtomicBool>,
+    started: Arc<AtomicBool>,
+}
+
+impl Gate {
+    /// Work that waits until the gate opens or it is stopped, and then
+    /// answers `value`.
+    fn ask(&self, value: u32) -> Ask {
+        let gate = self.clone();
+        Ask::new(move |stop| {
+            gate.started.store(true, Ordering::SeqCst);
+            while !gate.open.load(Ordering::SeqCst) {
+                if stop.load(Ordering::SeqCst) {
+                    gate.saw_stop.store(true, Ordering::SeqCst);
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            Ok(Answer::new(value))
+        })
+    }
+
+    fn open(&self) {
+        self.open.store(true, Ordering::SeqCst);
+    }
+
+    /// Waits until the work runs, as work stopped while it waits for a thread
+    /// never does.
+    fn started(&self) {
+        let start = Instant::now();
+        while !self.started.load(Ordering::SeqCst) && start.elapsed() < Duration::from_secs(2) {
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        assert!(self.started.load(Ordering::SeqCst), "the work started");
+    }
+
+    fn saw_stop(&self) -> bool {
+        // The work notices its flag within a few milliseconds.
+        let start = Instant::now();
+        while !self.saw_stop.load(Ordering::SeqCst) && start.elapsed() < Duration::from_secs(2) {
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        self.saw_stop.load(Ordering::SeqCst)
+    }
+}
+
+/// The key of the work `name` of the first document.
+fn named_answer(name: &str) -> ImageKey {
+    ImageKey::Answer {
+        document: 0,
+        name: name.to_owned(),
+    }
+}
+
+/// The job of `ask` under the key `name`.
+fn asked(name: &str, ask: Ask) -> Job {
+    let context = Arc::new(context(crate::diagrams::NoRenderer));
+    Job::asking(named_answer(name), ask, false, context)
+}
+
+/// The answers `loads` has come to, polled until `count` have, for at most
+/// two seconds.
+fn answers(loads: &mut Loads, count: usize) -> Vec<Answered> {
+    let start = Instant::now();
+    let mut came = Vec::new();
+    while came.len() < count && start.elapsed() < Duration::from_secs(2) {
+        came.extend(loads.poll_answers());
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    came
+}
+
+/// The number an answer holds.
+fn number(answered: &Answered) -> u32 {
+    let answer = answered.answer.as_ref().expect("an answer");
+    *answer.get::<u32>().expect("a number")
+}
+
+#[test]
+fn work_that_is_no_image_is_delivered_when_it_answers_and_no_picture_comes_of_it() {
+    let (mut loads, gate) = (Loads::new(), Gate::default());
+    loads.ask(asked("open", gate.ask(7)));
+    assert!(loads.asking(&named_answer("open")));
+    assert!(loads.poll_answers().is_empty());
+    gate.open();
+    let came = answers(&mut loads, 1);
+    assert_eq!(came.len(), 1);
+    assert_eq!(came[0].key, named_answer("open"));
+    assert_eq!(number(&came[0]), 7);
+    assert!(!loads.asking(&named_answer("open")));
+    // It is given once, and it is no picture, no load and no progress.
+    assert!(loads.poll_answers().is_empty());
+    assert!(loads.poll().is_empty());
+    assert!(loads.is_empty());
+    assert_eq!(loads.progress(), None);
+}
+
+#[test]
+fn the_wants_of_the_images_do_not_stop_the_work_that_is_no_image() {
+    let (mut loads, gate) = (Loads::new(), Gate::default());
+    loads.ask(asked("open", gate.ask(1)));
+    loads.reconcile(Vec::new());
+    loads.want(&[], Vec::new());
+    assert!(loads.asking(&named_answer("open")));
+    gate.open();
+    assert_eq!(answers(&mut loads, 1).len(), 1);
+}
+
+#[test]
+fn an_answer_that_comes_while_the_images_are_polled_is_kept_for_its_poll() {
+    let (mut loads, gate) = (Loads::new(), Gate::default());
+    loads.ask(asked("open", gate.ask(3)));
+    gate.open();
+    let start = Instant::now();
+    while !loads.wait_by(Instant::now() + Duration::from_millis(20))
+        && start.elapsed() < Duration::from_secs(2)
+    {}
+    // Polling the images takes the answer from the channel, not away.
+    assert!(loads.poll().is_empty());
+    let came = loads.poll_answers();
+    assert_eq!(came.len(), 1);
+    assert_eq!(number(&came[0]), 3);
+}
+
+#[test]
+fn halting_stops_the_work_that_is_no_image_and_drops_what_it_brings() {
+    let (mut loads, gate) = (Loads::new(), Gate::default());
+    loads.ask(asked("open", gate.ask(1)));
+    gate.started();
+    loads.halt();
+    assert!(!loads.asking(&named_answer("open")));
+    assert!(gate.saw_stop(), "the work was told to stop");
+    gate.open();
+    std::thread::sleep(Duration::from_millis(50));
+    assert!(loads.poll_answers().is_empty());
+}
+
+#[test]
+fn dropping_the_loads_stops_the_work_that_is_no_image() {
+    let (mut loads, gate) = (Loads::new(), Gate::default());
+    loads.ask(asked("open", gate.ask(1)));
+    gate.started();
+    drop(loads);
+    assert!(gate.saw_stop());
+}
+
+#[test]
+fn work_that_is_no_longer_wanted_is_stopped_and_what_it_brings_is_dropped() {
+    let (mut loads, gate) = (Loads::new(), Gate::default());
+    loads.ask(asked("open", gate.ask(1)));
+    gate.started();
+    loads.forget(&named_answer("open"));
+    assert!(!loads.asking(&named_answer("open")));
+    assert!(gate.saw_stop());
+    gate.open();
+    std::thread::sleep(Duration::from_millis(50));
+    assert!(loads.poll_answers().is_empty());
+    // A key that is not under way is forgotten without a word.
+    loads.forget(&named_answer("open"));
+}
+
+#[test]
+fn work_asked_again_under_a_key_gives_way_and_only_the_newer_answers() {
+    let (mut loads, (old, new)) = (Loads::new(), (Gate::default(), Gate::default()));
+    loads.ask(asked("open", old.ask(1)));
+    old.started();
+    loads.ask(asked("open", new.ask(2)));
+    assert!(old.saw_stop(), "the older work was told to stop");
+    old.open();
+    new.open();
+    let came = answers(&mut loads, 2);
+    assert_eq!(came.len(), 1, "{came:?}");
+    assert_eq!(number(&came[0]), 2);
+}
+
+#[test]
+fn work_that_panics_answers_with_why() {
+    let mut loads = Loads::new();
+    loads.ask(asked("open", Ask::new(|_| panic!("no pages"))));
+    let came = answers(&mut loads, 1);
+    assert_eq!(came.len(), 1);
+    let why = came[0].answer.as_ref().expect_err("a failure").to_string();
+    assert!(why.contains("the work crashed: no pages"), "{why}");
+}
