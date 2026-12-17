@@ -633,3 +633,26 @@ fn a_consumer_lives_on_an_empty_queue_takes_by_the_order_and_ends_when_told() {
     );
     assert!(lock(&lane.shared).tasks.is_empty());
 }
+
+#[test]
+fn a_consumer_whose_piece_panics_drops_that_task_and_goes_on() {
+    let (lane, noted) = (Lane::new(0, Order::default()), Log::default());
+    lane.order.set(first(&["bad", "good"]));
+    let (consumer, ender) = lane.consumer();
+    let bad = Task::new(ImageKey::from("bad"), Arc::default(), || {
+        panic!("a piece nobody asked about")
+    });
+    lane.add(bad);
+    lane.add(noting("good", 1, &noted).0);
+    let thread = std::thread::spawn(move || consumer.run());
+    for _ in 0..1000 {
+        if !log(&noted).is_empty() || thread.is_finished() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(log(&noted), ["good"], "the task after the panic ran");
+    assert!(!thread.is_finished(), "the consumer's thread lives on");
+    drop(ender);
+    thread.join().unwrap();
+}

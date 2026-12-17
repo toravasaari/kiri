@@ -56,10 +56,16 @@ impl Lane {
 
 impl Consumer {
     /// Does the tasks as they come, a piece at a time as the lane does,
-    /// until told to end; what waits then stays.
+    /// until told to end; what waits then stays. A task whose piece panics
+    /// is dropped.
     pub(crate) fn run(&self) {
         while let Some((number, mut task)) = self.next() {
-            if (task.piece)() == Step::More {
+            // A piece that panics fails its task alone: the task is dropped
+            // and the thread goes on, as a lane thread's does.
+            let Ok(step) = crate::panics::catch(|| (task.piece)()) else {
+                continue;
+            };
+            if step == Step::More {
                 let mut waiting = lock(&self.shared);
                 waiting.tasks.push((number, task));
             }
