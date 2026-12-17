@@ -240,3 +240,19 @@ fn output_while_a_request_is_sent_is_kept_only_up_to_the_most() {
     );
     child.kill().unwrap();
 }
+
+#[test]
+fn a_program_without_a_pipe_is_not_left_running() {
+    let child = Command::new("sh")
+        .args(["-c", "exec sleep 30"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .spawn()
+        .unwrap();
+    let pid = child.id().to_string();
+    assert!(Living::new(child, 100).is_err());
+    assert!(
+        !crate::testing::runs(&pid),
+        "the program {pid} is still running"
+    );
+}

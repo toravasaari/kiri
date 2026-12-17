@@ -362,15 +362,27 @@ impl Living {
     /// [`send`](Living::send) too.
     pub fn new(mut child: process::Child, most: usize) -> io::Result<Living> {
         let missing = |pipe| io::Error::other(format!("the program has no pipe for {pipe}"));
-        let stdin = child
-            .stdin
-            .take()
-            .ok_or_else(|| missing("standard input"))?;
-        if child.stdout.is_none() {
-            return Err(missing("standard output"));
-        }
-        // So that a write takes what fits and the deadline can be kept.
-        rustix::fs::fcntl_setfl(&stdin, rustix::fs::OFlags::NONBLOCK)?;
+        let started = (|| {
+            let stdin = child
+                .stdin
+                .take()
+                .ok_or_else(|| missing("standard input"))?;
+            if child.stdout.is_none() {
+                return Err(missing("standard output"));
+            }
+            // So that a write takes what fits and the deadline can be kept.
+            rustix::fs::fcntl_setfl(&stdin, rustix::fs::OFlags::NONBLOCK)?;
+            Ok(stdin)
+        })();
+        let stdin = match started {
+            Ok(stdin) => stdin,
+            Err(error) => {
+                // Dropping a child neither kills nor reaps it.
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(error);
+            }
+        };
         let mut pipes = Pipes::of(&mut child, true);
         pipes.most = most;
         Ok(Living {
