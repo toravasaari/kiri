@@ -11,12 +11,13 @@
 //! The files may answer `Reloaded::Pending`: the reread waits, and the pager
 //! goes on with the document it has. `Waiting` says where that stands. At
 //! each poll of the loads `Origin::poll_answer` asks the files whether the
-//! answer came, and `show` then ends the layout on hand with `Effect::Reload`,
-//! which `Tools::reread` takes for the answer and not for a new request: the
-//! second half of the reread runs in the layout that is on then, after a
-//! resize may have laid the old document out again. A reread asked for while
-//! one waits asks the files again, and the files answer the newer only; one
-//! that opens another view or quits is let go.
+//! answer came, and `show` then has the step end the layout on hand
+//! (`Msg::Answered`, which the step answers as it does any reload), and
+//! `Tools::reread` takes `Effect::Reload` for the answer and not for a new
+//! request: the second half of the reread runs in the layout that is on
+//! then, after a resize may have laid the old document out again. A reread
+//! asked for while one waits asks the files again, and the files answer the
+//! newer only; one that opens another view or quits is let go.
 
 use std::collections::HashMap;
 use std::io;
@@ -27,7 +28,7 @@ use crate::load::watch::Reloaded;
 use crate::present::output::Writer;
 use crate::session::loading;
 use crate::session::sources::Reread;
-use crate::session::step::{Effect, Pager, Reply};
+use crate::session::step::{Effect, Msg, Pager, Reply, step};
 use crate::typeset::driver::Content;
 use crate::typeset::images::{ImageKey, Placeholder};
 
@@ -78,12 +79,10 @@ impl<T: Terminal> Tools<'_, '_, '_, T> {
     ) -> Option<(Reply, Instant)> {
         // The reread may change the pixels of the images.
         self.encoder.changed();
+        // The step kept the place as it is now, when it ended the layout
+        // for the answer: the view may have moved since the reread was
+        // asked for.
         let came = self.source.rereading == Waiting::Came;
-        if came {
-            // The view may have moved since the reread was asked for: the
-            // place kept is the one it is at now.
-            pager.state.document_mut().keep_place(pager.layout, true);
-        }
         let inputs = &mut *self.inputs;
         let files = (self.source.files.as_deref_mut()).expect("files to read the source from");
         let now = self.terminal.now();
@@ -183,20 +182,21 @@ impl Closed {
     }
 }
 
-/// When `ends` the layout of `pager` for the answer of a reread that
+/// When the layout of `pager` `may_end` for the answer of a reread that
 /// waited, because the loads were polled and it came: the effects that end
-/// the layout, `Effect::Reload`, which `Tools::reread` then takes for the
-/// answer. A layout that ends already, with the effects `stepped`, leaves
-/// the answer to the next one, which comes at once. What the step asked of
-/// the animations is still done.
+/// the layout, which the step gives for `Msg::Answered` and which hold
+/// `Effect::Reload`, which `Tools::reread` then takes for the answer. A
+/// layout that ends already, with the effects `stepped`, leaves the answer
+/// to the next one, which comes at once. What the step asked of the
+/// animations is still done.
 pub(super) fn taken(
-    ends: bool,
+    may_end: bool,
     stepped: &[Effect],
     pager: &mut Pager,
     (writer, source): (&mut Writer, &mut Origin),
     terminal: &mut impl Terminal,
 ) -> io::Result<Option<Ended>> {
-    if !ends || !source.answer_came() {
+    if !may_end || !source.answer_came() {
         return Ok(None);
     }
     for effect in stepped {
@@ -204,5 +204,5 @@ pub(super) fn taken(
             animate::carry(commands, pager, writer, source, terminal)?;
         }
     }
-    Ok(Some(Ended::Effects(vec![Effect::Reload])))
+    Ok(Some(Ended::Effects(step(pager, Msg::Answered))))
 }

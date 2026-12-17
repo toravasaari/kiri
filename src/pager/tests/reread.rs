@@ -272,3 +272,37 @@ fn session_after(document: &Document, then: &mut Then, reads: &[&[u8]]) -> Sessi
     )
     .unwrap()
 }
+
+#[test]
+fn a_change_a_watch_saw_while_a_reread_waited_is_forgotten_when_the_answer_is_taken() {
+    use crate::session::look::Change;
+    use crate::session::look::Look;
+    let look = Change::Changed(Look {
+        modified: None,
+        length: 1,
+    });
+    // The file is seen changed once while the reread waits, and the answer
+    // read it as it was before. It looks the same after the answer: a first
+    // sight again, as after any reload, not the second that asks for
+    // another reread.
+    let new = Reloaded::Document(rows(10));
+    let mut then = Then::changing(
+        [Reloaded::Pending, Reloaded::Document(rows(3))],
+        [Change::Unchanged, look.clone(), look],
+    )
+    .answering_later([(1, new)])
+    .answering_as(READ);
+    let mut terminal = Fake::new(60, 21, &[b"r", b"", b"", b"", b"", b"", b"", b""]);
+    let mut inputs = Inputs::new(Capabilities::ansi(80));
+    let options = Options {
+        pager: PagerSettings {
+            follow: settings::Follow::On,
+            ..PagerSettings::new(SearchCase::Smart)
+        },
+        files: Some(&mut then),
+        ..Options::new(SearchCase::Smart)
+    };
+    run_document(&numbers(10), &mut inputs, options, &mut terminal);
+    let screens = replay(&terminal.frames());
+    assert_eq!((then.asked, then.answers), (1, 1), "{screens:#?}");
+}

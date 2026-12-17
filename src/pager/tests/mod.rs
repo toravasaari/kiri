@@ -515,6 +515,9 @@ struct Then {
     later: VecDeque<(usize, Reloaded)>,
     /// The answer that waits now: the polls left and the outcome.
     waiting: Option<(usize, Reloaded)>,
+    /// How the file looked when an answer given later read it, if not as
+    /// it looked at the last look.
+    answer_read: Option<Look>,
     /// How many answers it has given.
     answers: usize,
 }
@@ -535,6 +538,7 @@ impl Then {
             forgotten: Vec::new(),
             later: VecDeque::new(),
             waiting: None,
+            answer_read: None,
             answers: 0,
         }
     }
@@ -544,6 +548,15 @@ impl Then {
     fn answering_later(self, later: impl IntoIterator<Item = (usize, Reloaded)>) -> Self {
         Self {
             later: later.into_iter().collect(),
+            ..self
+        }
+    }
+
+    /// As `self`, with the answers given later read from a file that looked
+    /// as `read`.
+    fn answering_as(self, read: Look) -> Self {
+        Self {
+            answer_read: Some(read),
             ..self
         }
     }
@@ -625,7 +638,7 @@ impl SourceFiles for Then {
         self.answers += 1;
         self.jobs.push(job.clone());
         let (_, outcome) = self.waiting.take().expect("an answer that came");
-        self.read = self.looked;
+        self.read = self.answer_read.unwrap_or(self.looked);
         (Some(self.read), outcome)
     }
 
