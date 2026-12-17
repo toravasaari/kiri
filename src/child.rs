@@ -370,6 +370,7 @@ impl Living {
     /// error may be one too. `most` bytes of standard output are kept at
     /// the most without a whole answer; more is [`Asked::TooMuch`], from
     /// [`send`](Living::send) too.
+    #[cfg_attr(kiri_dead_code, expect(dead_code, reason = "tests/it/cli_worker.rs"))]
     pub fn new(mut child: process::Child, most: usize) -> io::Result<Living> {
         let missing = |pipe| io::Error::other(format!("the program has no pipe for {pipe}"));
         let started = (|| {
@@ -467,11 +468,15 @@ impl Living {
     }
 
     /// What it has said on standard error so far, up to [`SAID`].
+    // Tests only until the worker's handle (PDF-4.4c) tells it.
+    #[cfg(test)]
     pub fn said(&self) -> &[u8] {
         &self.pipes.said
     }
 
     /// Kills it with SIGKILL at once, and returns how it ended.
+    // Tests only until the worker's handle (PDF-4.4c) restarts a worker.
+    #[cfg(test)]
     pub fn kill(mut self) -> io::Result<ExitStatus> {
         stop(&mut self.child);
         self.child.wait()
