@@ -378,7 +378,7 @@ impl Living {
             Ok(stdin) => stdin,
             Err(error) => {
                 // Dropping a child neither kills nor reaps it.
-                let _ = child.kill();
+                stop(&mut child);
                 let _ = child.wait();
                 return Err(error);
             }
@@ -463,15 +463,31 @@ impl Living {
 
     /// Kills it with SIGKILL at once, and returns how it ended.
     pub fn kill(mut self) -> io::Result<ExitStatus> {
-        let _ = self.child.kill();
+        stop(&mut self.child);
         self.child.wait()
     }
 }
 
 impl Drop for Living {
     fn drop(&mut self) {
-        let _ = self.child.kill();
+        stop(&mut self.child);
         let _ = self.child.wait();
+    }
+}
+
+/// Kills `child` with SIGKILL, and the rest of its process group when it
+/// leads one, as [`end`] does.
+fn stop(child: &mut process::Child) {
+    use rustix::process::{Pid, Signal, getpgid, kill_process_group};
+
+    let pid = Pid::from_child(child);
+    match getpgid(Some(pid)) {
+        Ok(group) if group == pid => {
+            let _ = kill_process_group(group, Signal::KILL);
+        }
+        _ => {
+            let _ = child.kill();
+        }
     }
 }
 
