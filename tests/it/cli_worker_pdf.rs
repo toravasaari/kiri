@@ -212,10 +212,11 @@ fn a_page_too_tall_to_draw_is_an_error_answer_without_a_panic() {
     assert!(!said(&output).contains("panicked"), "{}", said(&output));
 }
 
-/// How a worker ended after it was asked `requests` with `arguments`: by
-/// signal `signal`, after the answers `answered`, having said `told` on
-/// standard error. The pager's side, asked the same, sees it end.
-fn ends(name: &str, arguments: &[&str], width: u32, signal: i32, told: &str) {
+/// How a worker started with `arguments` ended when it was asked to open
+/// the fixture `name` and then to draw its page 1 at `width`: by signal
+/// `signal`, after one answer, having said `told` on standard error if
+/// that is given. The pager's side, asked the same, sees it end.
+fn ends(name: &str, arguments: &[&str], width: u32, signal: i32, told: Option<&str>) {
     let dir = Scratch::new(&format!("worker-pdf-{name}"));
     let path = pdf(name);
     let (_, mut pager) = living(&dir, arguments);
@@ -229,12 +230,14 @@ fn ends(name: &str, arguments: &[&str], width: u32, signal: i32, told: &str) {
     let output = worker(&dir, arguments, &requests(&[open(&path), page(1, width)]));
     assert_eq!(output.status.signal(), Some(signal), "{output:?}");
     assert_eq!(answers(&output.stdout).len(), 1, "{output:?}");
-    assert!(said(&output).contains(told), "{}", said(&output));
+    if let Some(told) = told {
+        assert!(said(&output).contains(told), "{}", said(&output));
+    }
 }
 
 #[test]
 fn a_page_past_the_cpu_limit_ends_the_worker_by_sigxcpu() {
-    ends("fanout.pdf", &["1", "1"], 200, libc::SIGXCPU, "");
+    ends("fanout.pdf", &["1", "1"], 200, libc::SIGXCPU, None);
 }
 
 #[test]
@@ -245,7 +248,7 @@ fn an_inflate_bomb_past_the_heap_limit_ends_the_worker_by_sigabrt() {
         &["1", "10", SMALL_HEAP],
         200,
         libc::SIGABRT,
-        failed,
+        Some(failed),
     );
 }
 
@@ -257,7 +260,7 @@ fn an_image_whose_header_lies_ends_the_worker_by_sigabrt() {
         &["1", "10", SMALL_HEAP],
         200,
         libc::SIGABRT,
-        failed,
+        Some(failed),
     );
 }
 

@@ -184,7 +184,10 @@ it into its memory, read-only. A mapped file is not counted in the heap,
 so a PDF larger than the heap limit opens. The worker reads the file's
 identity (the `FILE` line above) with `fstat` of the descriptor it maps,
 so no other file can come between. `open bytes` keeps the document in the
-heap, and the heap limit is raised by its length (see the limits below).
+heap, and the heap limit is raised by its length (see the limits below). A
+second `open bytes` in the same worker is given room for its own body only,
+so it needs room for both bodies: the worker holds the first until the
+second is read.
 
 An open is answered with an error when:
 

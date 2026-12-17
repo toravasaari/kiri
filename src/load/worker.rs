@@ -64,10 +64,9 @@ fn run(arguments: &[String]) -> Result<(), Ended> {
         let _ = write_answer(&mut io::stdout(), &Answer::Error(why.clone()));
         Ended::Refused(why)
     };
-    let limits = self::arguments(arguments).map_err(refused)?;
+    let mut limits = self::arguments(arguments).map_err(refused)?;
     limits::no_core().map_err(|error| refused(format!("core files stay on: {error}")))?;
     crate::heap::HEAP.set_limit(limits.heap);
-    let mut limits = limits;
     let work = move || {
         serve(
             &mut work(),

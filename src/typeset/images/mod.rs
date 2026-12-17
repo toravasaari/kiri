@@ -6,10 +6,11 @@
 //! the platform's part; the loads that run on threads are in
 //! `src/load/loads.rs`.
 //!
-//! The modules are `animation`, `build`, `decode`, `drawn`, `error`, `heading`,
-//! `key`, `marks`, `options`, `pdf` (with the feature `pdf`), `plan`, `size`,
-//! `store`, `svg`, `url` and `warnings`. It exports the types of images: `ImageKey`, `ImageError`,
-//! `Images`, `Placeholder`, `LoadOptions`, `Part` and `Svg`.
+//! The modules are `animation`, `build`, `decode`, `drawn`, `error`,
+//! `heading`, `key`, `marks`, `options`, `pdf` (with the feature `pdf`),
+//! `plan`, `size`, `store`, `svg`, `url` and `warnings`. It exports the
+//! types of images: `ImageKey`, `ImageError`, `Images`, `Placeholder`,
+//! `LoadOptions`, `Part` and `Svg`.
 
 pub mod animation;
 pub mod build;
