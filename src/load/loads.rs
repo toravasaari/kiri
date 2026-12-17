@@ -37,9 +37,11 @@ use std::time::{Duration, Instant};
 use crate::diagrams::{Renderer, Request};
 use crate::images::{ImageError, ImageKey};
 use crate::load::builds::{Builds, Delivery, Finished, Fresh};
+use crate::load::jobs::Answer;
+#[cfg(test)]
+use crate::load::jobs::Ask;
 pub use crate::load::jobs::Job;
 pub use crate::load::jobs::Loaded;
-pub use crate::load::jobs::{Answer, Ask};
 use crate::load::runner::{Done, Queued, Runner, Threads};
 #[cfg(test)]
 use crate::load::testing::Arrival;

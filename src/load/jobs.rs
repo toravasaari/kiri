@@ -89,6 +89,10 @@ pub struct Ask(Arc<Run>);
 
 impl Ask {
     /// Work that is `run` when it starts.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "PDF-5.4 asks for the open of a PDF")
+    )]
     pub fn new(
         run: impl Fn(&AtomicBool) -> Result<Answer, ImageError> + Send + Sync + 'static,
     ) -> Self {

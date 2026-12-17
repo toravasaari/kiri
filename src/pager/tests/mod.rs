@@ -509,6 +509,14 @@ struct Then {
     looked_at: Vec<PathBuf>,
     /// The documents it was told are closed.
     forgotten: Vec<usize>,
+    /// What it answers later to a reread it answered with
+    /// [`Reloaded::Pending`], one for each: the number of polls of the answer
+    /// that pass before it has come, and the outcome.
+    later: VecDeque<(usize, Reloaded)>,
+    /// The answer that waits now: the polls left and the outcome.
+    waiting: Option<(usize, Reloaded)>,
+    /// How many answers it has given.
+    answers: usize,
 }
 
 impl Then {
@@ -525,6 +533,18 @@ impl Then {
             opened: Vec::new(),
             looked_at: Vec::new(),
             forgotten: Vec::new(),
+            later: VecDeque::new(),
+            waiting: None,
+            answers: 0,
+        }
+    }
+
+    /// As `self`, answering `later` to the rereads it answered with
+    /// [`Reloaded::Pending`], one each.
+    fn answering_later(self, later: impl IntoIterator<Item = (usize, Reloaded)>) -> Self {
+        Self {
+            later: later.into_iter().collect(),
+            ..self
         }
     }
 
@@ -574,6 +594,37 @@ impl SourceFiles for Then {
         self.asked += 1;
         self.jobs.push(job.clone());
         let outcome = self.then.pop_front().expect("an outcome for each reload");
+        // A reread asked for gives way to the one before it that waits.
+        self.waiting = match outcome {
+            Reloaded::Pending => self.later.pop_front(),
+            _ => None,
+        };
+        self.read = self.looked;
+        (Some(self.read), outcome)
+    }
+
+    fn answer_came(&mut self, _: &mut Loads) -> bool {
+        match &mut self.waiting {
+            Some((0, _)) => true,
+            Some((polls, _)) => {
+                *polls -= 1;
+                false
+            }
+            None => false,
+        }
+    }
+
+    fn answered(
+        &mut self,
+        job: &Reread,
+        _: Option<&crate::typeset::model::Document>,
+        _: &mut Images,
+        _: &mut Loads,
+        _: &Capabilities,
+    ) -> (Option<Look>, Reloaded) {
+        self.answers += 1;
+        self.jobs.push(job.clone());
+        let (_, outcome) = self.waiting.take().expect("an answer that came");
         self.read = self.looked;
         (Some(self.read), outcome)
     }

@@ -35,13 +35,13 @@
 //! with `watching::check_settings`, which resolves the settings again.
 //!
 //! `Effect::Reload` ends a layout: `Driver::round` builds the `Reread` job
-//! from the session and `Tools::reread` (`reread.rs`) runs it at once through
-//! `SourceFiles`, in the loop and not in `Loads`. The result carries the
-//! look the file was fetched at, and the session takes the next version of
-//! the source (`Session::reload`) or, when the file could not be read, only
-//! the look (`Session::looked`). The decisions, what a key, a poll, a
-//! resize, a load or a reload's result asks for, are in
-//! `src/session/step.rs`.
+//! from the session and `Tools::reread` (`reread.rs`, which also waits for a
+//! reread that answers later) runs it through `SourceFiles`, in the loop and
+//! not in `Loads`. The result carries the look the file was fetched at, and
+//! the session takes the next version of the source (`Session::reload`) or,
+//! when the file could not be read, only the look (`Session::looked`). The
+//! decisions, what a key, a poll, a resize, a load or a reload's result asks
+//! for, are in `src/session/step.rs`.
 
 use std::io::{self, Write};
 use std::ops::Range;
@@ -460,7 +460,9 @@ impl<T: Terminal> Tools<'_, '_, '_, T> {
                     Effect::Widths => closed.widths = true,
                     Effect::Reload => {
                         let job = job.expect("a source to read again");
-                        let (reply, now) = self.reread(pager, job, &mut closed);
+                        let Some((reply, now)) = self.reread(pager, job, &mut closed) else {
+                            return Ok(closed.waits());
+                        };
                         onward = Some(step(pager, Msg::Reloaded(reply, now)));
                         break;
                     }
@@ -550,6 +552,8 @@ struct Origin<'r, 'l> {
     /// Whether the round is to end, so that the next one lets go of the
     /// pictures over the budget, as it would when pictures came.
     lets_go: bool,
+    /// Whether a reread waits for the files' answer (`reread.rs`).
+    rereading: reread::Waiting,
 }
 
 impl Origin<'_, '_> {
@@ -730,12 +734,18 @@ fn show(
     let mut msg = Msg::Shown(terminal.now());
     loop {
         let mut next = None;
+        let polled = matches!(msg, Msg::Loads { .. });
         let stepped = match first.take() {
             Some(effects) => effects,
             None => step(pager, msg),
         };
         // A layout that ends is not held up by lines that are measured.
         let ends = stepped.iter().any(Effect::ends);
+        if let Some(ended) =
+            reread::taken(polled && !ends, &stepped, pager, (writer, source), terminal)?
+        {
+            return Ok(ended);
+        }
         let mut effects = stepped.into_iter();
         while let Some(effect) = effects.next() {
             if effect.ends() {
@@ -794,6 +804,8 @@ fn carry(
         Effect::PollWatches => return Ok(Some(watching::poll(pager, source, session))),
         Effect::CheckSettings => return Ok(Some(watching::check_settings(source))),
         Effect::PollLoads => {
+            // A reread that waits may have its answer.
+            source.poll_answer();
             // The order moves with the view, and what is let go of and read
             // again as well.
             if !source.loads.is_empty() {
