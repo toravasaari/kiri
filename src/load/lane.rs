@@ -290,7 +290,9 @@ fn work(shared: &Mutex<Waiting>, order: &Order) {
     };
     while let Some((number, mut task)) = next(shared, order) {
         if (task.piece)() == Step::More {
-            lock(shared).tasks.push((number, task));
+            let mut waiting = lock(shared);
+            waiting.tasks.push((number, task));
+            waiting.arrived.notify_all();
         }
     }
     // `next` found it empty, and no longer counted this thread.
