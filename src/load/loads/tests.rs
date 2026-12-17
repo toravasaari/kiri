@@ -1235,9 +1235,12 @@ fn work_asked_again_under_a_key_gives_way_and_only_the_newer_answers() {
     assert!(old.saw_stop(), "the older work was told to stop");
     old.open();
     new.open();
-    let came = answers(&mut loads, 2);
+    let came = answers(&mut loads, 1);
     assert_eq!(came.len(), 1, "{came:?}");
     assert_eq!(number(&came[0]), 2);
+    // The older work's answer does not follow.
+    std::thread::sleep(Duration::from_millis(50));
+    assert!(loads.poll_answers().is_empty());
 }
 
 #[test]

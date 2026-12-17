@@ -306,3 +306,113 @@ fn a_change_a_watch_saw_while_a_reread_waited_is_forgotten_when_the_answer_is_ta
     let screens = replay(&terminal.frames());
     assert_eq!((then.asked, then.answers), (1, 1), "{screens:#?}");
 }
+
+// A reread that waits, with the images of the document shown loading. The
+// first document has one image, `a.png`, which the test brings to come at
+// the read `at`; the reread's answer comes at the first poll.
+
+/// The screens of a pager that shows `around(2, "a.png")`, whose image comes
+/// at the read `comes`, and rereads it on `r` as `then` says, with `reads`.
+fn loading_while_waiting(
+    then: &mut Then,
+    inputs: &mut Inputs,
+    reads: &[&[u8]],
+    comes: usize,
+) -> Vec<Vec<String>> {
+    use super::loading::{Coming, around, filled, run_coming};
+    let coming = Coming::default();
+    let key = ImageKey::from("a.png");
+    coming.planned.borrow_mut().push(key.clone());
+    let image = filled(20, 20, [255, 0, 0, 255]);
+    coming.outcomes.borrow_mut().insert(key, Ok(image));
+    let mut terminal = Fake::new(60, 12, reads);
+    let bringing = coming.clone();
+    terminal.hook = Some(Box::new(move |read| {
+        if read == comes {
+            bringing.bring();
+        }
+    }));
+    let options = Options {
+        files: Some(then),
+        ..Options::new(SearchCase::Smart)
+    };
+    run_coming(&around(2, "a.png"), inputs, options, &coming, &mut terminal);
+    replay(&terminal.frames())
+}
+
+#[test]
+fn an_answer_that_comes_as_an_image_does_is_taken_at_the_layout_after_the_image() {
+    let new = crate::typeset::parse::parse("Newer text\n");
+    // Asked at the read of `r`; the answer and the image come at the next.
+    let mut then = Then::new([Reloaded::Pending]).answering_later([(0, Reloaded::Document(new))]);
+    let reads: [&[u8]; 5] = [b"r", b"", b"", b"", b""];
+    let mut inputs = Inputs::new(screen_caps(80));
+    let screens = loading_while_waiting(&mut then, &mut inputs, &reads, 1);
+    assert_eq!((then.asked, then.answers), (1, 1), "{screens:#?}");
+    let new = |screen: &Vec<String>| at_top_of(screen, "Newer text");
+    let came = screens.iter().position(new);
+    let came = came.unwrap_or_else(|| panic!("the new document is shown: {screens:#?}"));
+    // The image was drawn into the old document first: the layout the image
+    // ended did not take the answer, the next one did.
+    let rendering = |screen: &Vec<String>| screen_row(screen, 12).contains("rendering");
+    let before = &screens[..came];
+    assert!(before.iter().any(rendering), "{screens:#?}");
+    assert!(
+        !rendering(&screens[came - 1]),
+        "the image came in the old document: {screens:#?}"
+    );
+    assert!(at_top_of(&screens[came - 1], "Line 1"), "{screens:#?}");
+}
+
+#[test]
+fn the_placeholders_of_the_images_that_load_stay_while_a_reread_waits() {
+    let new = crate::typeset::parse::parse("Newer text\n");
+    let mut then = Then::new([Reloaded::Pending]).answering_later([(100, Reloaded::Document(new))]);
+    let reads: [&[u8]; 5] = [b"", b"r", b"", b"", b""];
+    let mut inputs = Inputs::new(screen_caps(80));
+    // The image loads with its old drawing, dimmed, in its place: a
+    // placeholder that a layout does not make again.
+    let key = ImageKey::from("a.png");
+    let old = super::loading::filled(10, 10, [0, 0, 255, 255]);
+    inputs.images.wait(
+        key.clone(),
+        crate::typeset::images::Placeholder::Dimmed(old),
+    );
+    let screens = loading_while_waiting(&mut then, &mut inputs, &reads, 99);
+    // The reread was asked and has not answered, and the image that loads
+    // has what stood in for it still.
+    assert_eq!((then.asked, then.answers), (1, 0), "{screens:#?}");
+    let placeholder = inputs.images.placeholder(&key);
+    assert!(
+        matches!(
+            placeholder,
+            Some(crate::typeset::images::Placeholder::Dimmed(_))
+        ),
+        "{placeholder:?}"
+    );
+}
+
+#[test]
+fn a_reread_that_waits_is_let_go_when_a_link_opens_another_view() {
+    use super::opening::{ansi, keyed, status_of, with_rows};
+    let base = with_rows("[go](docs/other.md)", 8);
+    let newer = crate::typeset::parse::parse("Newer text\n");
+    // The reread of the base waits; Tab and Enter open the link over it.
+    let mut then = Then::new([Reloaded::Pending])
+        .answering_later([(3, Reloaded::Document(newer))])
+        .opening([Reloaded::Document(rows(3))]);
+    let keys: [&[u8]; 8] = [b"r", b"\t", b"\r", b"", b"", b"", b"", b""];
+    let terminal = keyed(&base, (&mut ansi(), 8), &mut then, &keys, |_| {});
+    let screens = terminal.screens();
+    let last = screens.last().unwrap();
+    // The answer was not asked for, and does not show in the opened view.
+    assert_eq!((then.asked, then.answers), (1, 0), "{screens:#?}");
+    assert!(status_of(last, 8).contains(" other.md"), "{last:?}");
+    assert!(screen_text(last).contains("Row 1"), "{last:?}");
+    assert!(
+        screens
+            .iter()
+            .all(|screen| !screen_text(screen).contains("Newer text")),
+        "{screens:#?}"
+    );
+}
