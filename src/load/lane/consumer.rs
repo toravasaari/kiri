@@ -1,0 +1,85 @@
+//! A second consumer of the lane's queue: one thread that lives as long as
+//! its owner and waits while the queue is empty, where a thread of the lane
+//! ends. It takes from the same `Waiting` by the same `Order`, and drops a
+//! stopped task unstarted, as the lane's threads do. Its thread is started
+//! by its owner, and is not counted among the lane's.
+
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+
+use super::{Lane, Step, Task, Waiting, lock, take};
+use crate::load::order::Order;
+
+/// The end of a consumer: dropping it tells the consumer to end, after the
+/// task it is at.
+#[derive(Debug)]
+pub(crate) struct Ender {
+    shared: Arc<Mutex<Waiting>>,
+    ended: Arc<AtomicBool>,
+}
+
+impl Drop for Ender {
+    fn drop(&mut self) {
+        // Under the lock, so that a consumer between looking and waiting
+        // does not miss it.
+        let waiting = lock(&self.shared);
+        self.ended.store(true, Ordering::SeqCst);
+        waiting.arrived.notify_all();
+    }
+}
+
+/// What takes the tasks of a lane, blocking while there are none.
+#[derive(Debug)]
+pub(crate) struct Consumer {
+    shared: Arc<Mutex<Waiting>>,
+    order: Order,
+    ended: Arc<AtomicBool>,
+}
+
+impl Lane {
+    /// A consumer of this lane's queue, and the end that stops it. Its
+    /// thread is the owner's to start, by `run`.
+    pub(crate) fn consumer(&self) -> (Consumer, Ender) {
+        let ended = Arc::<AtomicBool>::default();
+        let consumer = Consumer {
+            shared: Arc::clone(&self.shared),
+            order: self.order.clone(),
+            ended: Arc::clone(&ended),
+        };
+        let ender = Ender {
+            shared: Arc::clone(&self.shared),
+            ended,
+        };
+        (consumer, ender)
+    }
+}
+
+impl Consumer {
+    /// Does the tasks as they come, a piece at a time as the lane does,
+    /// until told to end; what waits then stays.
+    pub(crate) fn run(&self) {
+        while let Some((number, mut task)) = self.next() {
+            if (task.piece)() == Step::More {
+                let mut waiting = lock(&self.shared);
+                waiting.tasks.push((number, task));
+            }
+        }
+    }
+
+    /// The task to do a piece of next, as the lane's `next` tells it, waiting
+    /// while there is none. `None` when told to end.
+    fn next(&self) -> Option<(u64, Task)> {
+        let mut waiting = lock(&self.shared);
+        loop {
+            if self.ended.load(Ordering::SeqCst) {
+                return None;
+            }
+            let first = self.order.get();
+            if let Some(taken) = take(&mut waiting.tasks, &first) {
+                return Some(taken);
+            }
+            let arrived = Arc::clone(&waiting.arrived);
+            waiting = arrived.wait(waiting).unwrap_or_else(|e| e.into_inner());
+        }
+    }
+}
