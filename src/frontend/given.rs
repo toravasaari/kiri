@@ -49,7 +49,7 @@ pub(super) fn given_from(run: &Run, opened: Opened) -> Option<Given> {
     };
     let shown = match opened.content {
         Content::Image { format, head, rest } => Shown::Image { format, head, rest },
-        Content::Pdf => Shown::Failed(format!("{name}: {PDF_NOT_SHOWN}")),
+        Content::Pdf(_) => Shown::Failed(format!("{name}: {PDF_NOT_SHOWN}")),
         // The configuration file's error tells why.
         Content::Text(_) if !run.documents => return None,
         Content::Text(source) => match opened.input {

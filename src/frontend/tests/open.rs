@@ -3,10 +3,11 @@
 //! The `*b*` in the samples is how the tests tell: Markdown shows it
 //! emphasised, without the stars.
 
+use std::io::Cursor;
 use std::path::Path;
 
 use crate::config::{Config, Environment, MarkdownFile, Options as Choices, choose};
-use crate::frontend::open::parse_options;
+use crate::frontend::open::{hold_pdf, parse_options};
 use crate::frontend::sim::{Sim, fixed_theme, plain};
 use crate::typeset::caps::Capabilities;
 use crate::typeset::input::Input;
@@ -213,4 +214,24 @@ fn an_opened_view_loads_its_images_from_its_own_directory() {
     let view = |url: &str| (url.to_owned(), Path::new("docs/sub").to_path_buf());
     assert!(ran.fetched.contains(&base("top.png")), "{:?}", ran.fetched);
     assert!(ran.fetched.contains(&view("near.png")), "{:?}", ran.fetched);
+}
+
+#[test]
+fn a_pdf_from_a_stream_is_held_whole_with_its_head() {
+    let pdf = b"%PDF-1.4\n\xe2\xe3\xcf\xd3 binary\n%%EOF\n";
+    let (head, rest) = pdf.split_at(9);
+    let held = hold_pdf(head.to_vec(), &mut Cursor::new(rest), 1024).unwrap();
+    assert_eq!(held.as_deref(), Some(&pdf[..]));
+}
+
+#[test]
+fn a_pdf_over_the_limit_is_not_held() {
+    let pdf = [b"%PDF-1.4\n".as_slice(), &[b'x'; 100]].concat();
+    let (head, rest) = pdf.split_at(9);
+    let limit = pdf.len() as u64;
+    let over = hold_pdf(head.to_vec(), &mut Cursor::new(rest), limit - 1).unwrap();
+    assert_eq!(over, None);
+    // Exactly at the limit is held.
+    let at = hold_pdf(head.to_vec(), &mut Cursor::new(rest), limit).unwrap();
+    assert_eq!(at.as_deref(), Some(&pdf[..]));
 }
