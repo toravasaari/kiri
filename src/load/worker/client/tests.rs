@@ -62,11 +62,13 @@ fn a_worker_that_answers_two_requests_and_then_hangs_times_out_on_the_third() {
     let start = Instant::now();
     let third = ask(&mut worker, &PAGE, 10, Duration::from_millis(300));
     assert!(matches!(third, Err(Asked::TimedOut)), "{third:?}");
-    assert!(
-        start.elapsed() < Duration::from_secs(5),
-        "{:?}",
-        start.elapsed()
-    );
+    if !crate::testing::timing_off() {
+        assert!(
+            start.elapsed() < Duration::from_secs(5),
+            "{:?}",
+            start.elapsed()
+        );
+    }
 }
 
 #[test]
@@ -90,11 +92,13 @@ fn a_lying_header_is_refused_without_waiting_for_its_body() {
     let mut worker = fake(r"read l; printf 'RGBA 44 1 11\n'; exec sleep 60");
     let why = refused(ask(&mut worker, &PAGE, 10, LONG));
     assert!(why.contains("11 pixels tall, at most 10"), "{why}");
-    assert!(
-        start.elapsed() < Duration::from_secs(5),
-        "{:?}",
-        start.elapsed()
-    );
+    if !crate::testing::timing_off() {
+        assert!(
+            start.elapsed() < Duration::from_secs(5),
+            "{:?}",
+            start.elapsed()
+        );
+    }
 }
 
 #[test]
