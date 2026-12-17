@@ -152,9 +152,6 @@ struct Running {
     drew: bool,
     /// The bytes of pixels it has drawn.
     drawn: usize,
-    /// How much it had said on standard error when the request at work
-    /// was sent.
-    said_at: usize,
 }
 
 impl Handle {
@@ -452,7 +449,9 @@ impl Shared {
         stop: Option<&AtomicBool>,
     ) -> Result<(Running, Answer), Failure> {
         let start = Instant::now();
-        running.said_at = running.living().said().len();
+        // What it said of earlier requests is dropped, so that what it
+        // says of this one, such as the line of a heap abort, has room.
+        running.living().take_said();
         if let Err(asked) = tell(running.living(), request, limit) {
             return Err(self.failed(running, asked));
         }
@@ -510,7 +509,6 @@ impl Running {
             group: Arc::clone(group),
             drew: false,
             drawn: 0,
-            said_at: 0,
         }
     }
 
@@ -542,8 +540,7 @@ impl Running {
         let Some(living) = self.release() else {
             return How::Failed(std::io::Error::other("no worker"));
         };
-        let (status, mut said) = living.end(GRACE);
-        said.drain(..self.said_at.min(said.len()));
+        let (status, said) = living.end(GRACE);
         How::Ended { status, said }
     }
 }

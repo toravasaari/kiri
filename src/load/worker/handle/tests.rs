@@ -328,6 +328,20 @@ fn a_page_past_the_heap_limit_after_others_is_asked_once_more_of_a_new_worker() 
 }
 
 #[test]
+fn a_heap_abort_is_told_after_earlier_pages_said_much_on_standard_error() {
+    let page =
+        format!("if [ $a = 2 ]; then {ABORT}; else head -c 100000 /dev/zero >&2; {DRAW}; fi");
+    let fake = Fake::new(&page);
+    assert_eq!(height(fake.page(1)), 1);
+    assert_eq!(fake.page(2), Err(Failure::Heap));
+    assert_eq!(
+        fake.log(),
+        ["open path", "page 1", "page 2", "open path", "page 2"]
+    );
+    fake.end();
+}
+
+#[test]
 fn a_page_past_the_heap_limit_is_asked_again_only_once() {
     let fake = Fake::new(&format!("if [ $a = 2 ]; then {ABORT}; else {DRAW}; fi"));
     assert_eq!(height(fake.page(1)), 1);

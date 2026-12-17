@@ -476,9 +476,11 @@ impl Living {
         self.child.id()
     }
 
-    /// What it has said on standard error so far, up to [`SAID`].
-    pub fn said(&self) -> &[u8] {
-        &self.pipes.said
+    /// What it has said on standard error since this was last taken, up
+    /// to [`SAID`]: taken when a request is sent, it keeps room for what
+    /// the program says of that request.
+    pub fn take_said(&mut self) -> Vec<u8> {
+        std::mem::take(&mut self.pipes.said)
     }
 
     /// Whether it has ended, by itself or by a signal. It is left

@@ -220,7 +220,7 @@ request: the page, or why there is none.
 
 What the worker writes on its standard error is read while a request is
 at work, so a worker that writes much there does not stop; the pager keeps
-the first 64 KB of it.
+the first 64 KB of it for each request.
 
 ### A new worker
 

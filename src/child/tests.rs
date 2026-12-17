@@ -196,7 +196,8 @@ fn a_program_that_never_completes_an_answer_is_cut_off_at_the_most() {
 fn a_program_that_ends_without_answering_is_closed() {
     let mut child = living("echo bye >&2");
     assert!(matches!(child.answer(LONG, line), Err(Asked::Closed)));
-    assert_eq!(child.said(), b"bye\n");
+    assert_eq!(child.take_said(), b"bye\n");
+    assert_eq!(child.take_said(), b"");
 }
 
 #[test]
