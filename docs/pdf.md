@@ -200,9 +200,10 @@ request.
   so a file that asks for 10 GB at once gets none of it. A refused
   allocation ends the worker with `SIGABRT`, and it says
   `memory allocation of N bytes failed` on its standard error. The body of
-  an open counts too: a PDF from standard input larger than the heap limit
-  is answered with an error, `an open's body does not fit in memory`, and
-  the worker ends. The limit does not cover the stack, memory mapped
+  an open counts too, and the limit is raised by its length before it is
+  read, so that a PDF from standard input leaves the whole limit for
+  drawing it. A body whose room cannot be had at all is answered with an
+  error, `an open's body does not fit in memory`, and the worker ends. The limit does not cover the stack, memory mapped
   directly, or what was allocated before it was set.
 - **The stack.** The work runs on a thread with a stack of 64 MiB, since
   drawing a page may go one level deeper for each level of nesting in the

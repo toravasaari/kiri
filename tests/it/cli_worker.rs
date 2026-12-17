@@ -138,12 +138,11 @@ fn a_request_that_is_no_request_ends_the_worker() {
 }
 
 #[test]
-fn an_open_body_past_the_heap_limit_is_an_error() {
+fn an_open_body_too_long_for_memory_is_an_error() {
     let dir = Scratch::new("worker-heap");
-    let mut input = b"open bytes 8000000\n".to_vec();
-    input.resize(input.len() + 8_000_000, b'%');
-    let output = worker(&dir, &["1", "10", "1048576"], &input);
-    // Reading the body fails to reserve past the limit: an error answer.
+    let input = format!("open bytes {}\n%PDF-", isize::MAX - 1);
+    let output = worker(&dir, &["1", "10", "1048576"], input.as_bytes());
+    // Its room cannot be reserved: an error answer, not an abort.
     assert_eq!(errors(&output), ["an open's body does not fit in memory"]);
     assert_eq!(output.status.code(), Some(1), "{output:?}");
 }

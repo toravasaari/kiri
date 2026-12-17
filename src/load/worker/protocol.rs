@@ -187,9 +187,15 @@ pub fn read_line(from: &mut dyn BufRead) -> Result<Option<Vec<u8>>, String> {
 /// `from`. A line that is no request breaks the protocol, as does an input
 /// that ends before the body does.
 ///
-/// A body is read whole, as it comes, so one larger than the worker's heap
-/// limit is an error that ends the worker, not an abort.
-pub fn read_request(line: &[u8], from: &mut dyn Read) -> Result<Request, String> {
+/// `room` is told the length of the body of an open before it is read: the
+/// bytes of a document, which the worker keeps, or 0 for a path. The
+/// document's room is then reserved at once, and a length that does not fit
+/// in memory is an error that ends the worker, not an abort.
+pub fn read_request(
+    line: &[u8],
+    from: &mut dyn Read,
+    room: &mut dyn FnMut(usize),
+) -> Result<Request, String> {
     let unknown = || format!("not a request: \"{}\"", shown(line));
     let text = std::str::from_utf8(line).map_err(|_| unknown())?;
     let words: Vec<&str> = text.split(' ').collect();
@@ -203,14 +209,18 @@ pub fn read_request(line: &[u8], from: &mut dyn Read) -> Result<Request, String>
                     "a path of {length} bytes: it has from 1 to {LONGEST_PATH}"
                 ));
             }
-            // Read as it comes, so that a length the input does not have
-            // reserves nothing before its bytes arrive.
             let mut body = Vec::new();
+            let unfit = || "an open's body does not fit in memory".to_owned();
+            room(if path { 0 } else { length });
+            if !path {
+                // All at once, so that it takes no more than its length.
+                body.try_reserve_exact(length).map_err(|_| unfit())?;
+            }
             let ended = || "the input ends inside an open's body".to_owned();
             from.take(length as u64)
                 .read_to_end(&mut body)
                 .map_err(|error| match error.kind() {
-                    io::ErrorKind::OutOfMemory => "an open's body does not fit in memory".into(),
+                    io::ErrorKind::OutOfMemory => unfit(),
                     _ => ended(),
                 })?;
             if body.len() != length {

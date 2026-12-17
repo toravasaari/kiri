@@ -247,7 +247,7 @@ fn a_list_of_pages_that_is_not_one_is_refused() {
 fn requests(mut input: &[u8]) -> Result<Vec<Request>, String> {
     let mut read = Vec::new();
     while let Some(line) = read_line(&mut input)? {
-        read.push(read_request(&line, &mut input)?);
+        read.push(read_request(&line, &mut input, &mut |_| {})?);
     }
     Ok(read)
 }
@@ -321,9 +321,17 @@ fn a_request_line_too_long_breaks_the_protocol() {
 
 #[test]
 fn a_body_length_that_the_input_does_not_have_is_an_error_not_a_panic() {
+    // Room for the body is reserved before it is read: a length that does
+    // not fit in memory fails then, and one that does at the input's end.
     for length in [isize::MAX as u64 + 1, isize::MAX as u64 - 1, 1 << 40] {
         let input = format!("open bytes {length}\n%PDF-");
         let error = requests(input.as_bytes()).unwrap_err();
-        assert_eq!(error, "the input ends inside an open's body", "{length}");
+        let errors = [
+            "an open's body does not fit in memory",
+            "the input ends inside an open's body",
+        ];
+        assert!(errors.contains(&error.as_str()), "{length}: {error}");
     }
+    let error = requests(b"open bytes 6\n%PDF-").unwrap_err();
+    assert_eq!(error, "the input ends inside an open's body");
 }

@@ -38,23 +38,36 @@ pub struct Opened {
     pub file: Option<FileIdentity>,
 }
 
+/// The worker's limits, as the loop arms them.
+pub trait Limit {
+    /// Arms the limits again, before a request is read.
+    fn arm(&mut self) -> Result<(), String>;
+
+    /// Makes room in the heap for the body of an open, `bytes` long, which
+    /// the document it opens keeps in place of the one before; 0 for an
+    /// open of a file.
+    fn room(&mut self, bytes: usize);
+}
+
 /// Answers the requests read from `from` on `to`, one at a time, with
 /// `work`, until `from` ends. Before each request `limit` arms the limits
-/// again. A request that breaks the protocol is answered with an error and
-/// ends the loop, as does a limit that cannot be armed or an answer that
-/// cannot be written: why, as the error.
+/// again, and before the body of an open it makes room for it. A request
+/// that breaks the protocol is answered with an error and ends the loop,
+/// as does a limit that cannot be armed or an answer that cannot be
+/// written: why, as the error.
 pub fn serve(
     work: &mut dyn Work,
     from: &mut dyn BufRead,
     to: &mut dyn Write,
-    limit: &mut dyn FnMut() -> Result<(), String>,
+    limit: &mut dyn Limit,
 ) -> Result<(), String> {
     // The pages of the open document.
     let mut pages = None;
     loop {
         let request = match read_line(from) {
             Ok(None) => return Ok(()),
-            Ok(Some(line)) => limit().and_then(|()| read_request(&line, from)),
+            Ok(Some(line)) => (limit.arm())
+                .and_then(|()| read_request(&line, from, &mut |bytes| limit.room(bytes))),
             Err(why) => Err(why),
         };
         let request = match request {

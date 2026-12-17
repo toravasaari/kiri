@@ -135,6 +135,21 @@ fn the_worker_opens_a_pdf_from_the_bytes_of_the_open() {
 }
 
 #[test]
+fn an_open_body_larger_than_the_heap_limit_is_opened() {
+    let dir = Scratch::new("worker-pdf-large-bytes");
+    // The fixture and 8 MB of comment after it.
+    let mut bytes = std::fs::read(pdf("one-page.pdf")).unwrap();
+    bytes.push(b'%');
+    bytes.resize(bytes.len() + 8_000_000, b' ');
+    bytes.push(b'\n');
+    // A heap limit of 4 MiB, raised by the body's 8 MB.
+    let (_, mut pager) = living(&dir, &["1", "10", "4194304"]);
+    let request = Request::Open(Source::Bytes(bytes));
+    let answer = ask(&mut pager, &request, 65532, LONG).unwrap();
+    assert_eq!(answer, pages(1, &[(200.0, 100.0)], None));
+}
+
+#[test]
 fn a_page_of_a_file_changed_since_the_open_is_an_error_answer() {
     let dir = Scratch::new("worker-pdf-changed");
     let path = dir.join("changing.pdf");

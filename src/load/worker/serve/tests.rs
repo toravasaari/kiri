@@ -83,6 +83,25 @@ impl Write for Out {
     }
 }
 
+/// Limits that log what the loop asks of them, and are armed with `armed`.
+struct Logged {
+    log: Log,
+    armed: Result<(), String>,
+}
+
+impl Limit for Logged {
+    fn arm(&mut self) -> Result<(), String> {
+        if self.armed.is_ok() {
+            self.log.borrow_mut().push("limit".into());
+        }
+        self.armed.clone()
+    }
+
+    fn room(&mut self, bytes: usize) {
+        self.log.borrow_mut().push(format!("room {bytes}"));
+    }
+}
+
 /// What the loop does with `requests`: how it ended, the answers it wrote,
 /// and the log.
 fn served(requests: &[u8]) -> (Result<(), String>, Vec<Answer>, Vec<String>) {
@@ -92,10 +111,9 @@ fn served(requests: &[u8]) -> (Result<(), String>, Vec<Answer>, Vec<String>) {
         bytes: Vec::new(),
         log: log.clone(),
     };
-    let limits = log.clone();
-    let mut limit = || {
-        limits.borrow_mut().push("limit".into());
-        Ok(())
+    let mut limit = Logged {
+        log: log.clone(),
+        armed: Ok(()),
     };
     let ended = serve(&mut work, &mut &requests[..], &mut out, &mut limit);
     let answers = answers(&out.bytes);
@@ -158,9 +176,10 @@ fn requests_are_answered_in_order_one_at_a_time() {
     assert!(matches!(&answers[0], Answer::Pages { count: 2, sizes, .. } if sizes.len() == 2));
     assert_eq!(answers[1..], [page(1, 10), page(0, 4)]);
     // The limits are armed before each request, and each answer is written
-    // before the next request is done.
+    // before the next request is done. A file's open needs no room.
     let expected = [
         "limit",
+        "room 0",
         "open Path(\"a.pdf\")",
         "answer",
         "limit",
@@ -171,6 +190,21 @@ fn requests_are_answered_in_order_one_at_a_time() {
         "answer",
     ];
     assert_eq!(log, expected);
+}
+
+#[test]
+fn the_heap_makes_room_for_the_body_of_an_open_before_it_is_read() {
+    let requests = Request::Open(Source::Bytes(b"%PDF-1.7".to_vec())).to_bytes();
+    let (ended, _, log) = served(&requests);
+    assert_eq!(ended, Ok(()));
+    assert_eq!(
+        log[..3],
+        [
+            "limit",
+            "room 8",
+            "open Bytes([37, 80, 68, 70, 45, 49, 46, 55])"
+        ]
+    );
 }
 
 #[test]
@@ -255,7 +289,10 @@ fn a_limit_that_cannot_be_armed_is_answered_and_ends_the_loop() {
         bytes: Vec::new(),
         log: log.clone(),
     };
-    let mut limit = || Err("no limit".to_owned());
+    let mut limit = Logged {
+        log: log.clone(),
+        armed: Err("no limit".to_owned()),
+    };
     let ended = serve(&mut work, &mut &open("a.pdf")[..], &mut out, &mut limit);
     assert_eq!(ended, Err("no limit".into()));
     assert_eq!(answers(&out.bytes), [Answer::Error("no limit".into())]);
@@ -280,7 +317,10 @@ fn an_answer_that_cannot_be_written_ends_the_loop() {
     let mut work = Fake {
         log: Log::default(),
     };
-    let mut limit = || Ok(());
+    let mut limit = Logged {
+        log: Log::default(),
+        armed: Ok(()),
+    };
     let ended = serve(&mut work, &mut &open("a.pdf")[..], &mut Broken, &mut limit);
     assert!(ended.is_err());
 }

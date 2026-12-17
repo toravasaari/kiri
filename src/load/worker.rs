@@ -60,16 +60,13 @@ fn run(arguments: &[String]) -> Result<(), Ended> {
     let limits = self::arguments(arguments).map_err(refused)?;
     limits::no_core().map_err(|error| refused(format!("core files stay on: {error}")))?;
     crate::heap::HEAP.set_limit(limits.heap);
+    let mut limits = limits;
     let work = move || {
-        let mut arm = || {
-            limits::arm_cpu(limits.cpu)
-                .map_err(|error| format!("the CPU time cannot be limited: {error}"))
-        };
         serve(
             &mut work(),
             &mut io::stdin().lock(),
             &mut io::stdout().lock(),
-            &mut arm,
+            &mut limits,
         )
     };
     let worker = std::thread::Builder::new()
@@ -80,6 +77,18 @@ fn run(arguments: &[String]) -> Result<(), Ended> {
     match worker.join() {
         Ok(ended) => ended.map_err(Ended::Refused),
         Err(_) => Err(Ended::Panicked),
+    }
+}
+
+impl serve::Limit for Limits {
+    fn arm(&mut self) -> Result<(), String> {
+        limits::arm_cpu(self.cpu)
+            .map_err(|error| format!("the CPU time cannot be limited: {error}"))
+    }
+
+    /// The heap limit is raised by the body, since the document keeps it.
+    fn room(&mut self, bytes: usize) {
+        crate::heap::HEAP.set_limit(self.heap.saturating_add(bytes));
     }
 }
 
