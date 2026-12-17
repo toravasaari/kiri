@@ -135,13 +135,12 @@ fn a_page_too_tall_to_draw_is_an_error() {
 }
 
 #[test]
-fn a_panic_in_hayro_is_an_error() {
+fn hayro_panics_on_a_page_too_tall_for_it() {
     let pdf = opened(TALL);
     let page = &pdf.pdf.pages()[0];
     // One row more than hayro can draw panics in vello_common.
-    let drawn = drawn(page, 1920, LARGEST_PIXELS + 1);
-    let said = drawn.unwrap_err();
-    assert!(said.starts_with("hayro failed: "), "{said}");
+    let drawn = crate::panics::catch(|| drawn(page, 1920, LARGEST_PIXELS + 1));
+    assert!(drawn.is_err(), "hayro did not panic");
 }
 
 #[test]

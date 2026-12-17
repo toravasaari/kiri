@@ -5,10 +5,9 @@
 //! memory, and `Pdf::size` and `Pdf::draw` give a page's size in points and
 //! its pixels, as `svg.rs` does for an SVG. hayro cannot be stopped once it
 //! has started, so kiri calls this only in its worker (`src/load/worker/`),
-//! where the worker's limits bound what a page costs. A panic in hayro is
-//! caught here and is an error, as an encrypted or a damaged file is.
-
-use std::any::Any;
+//! where the worker's limits bound what a page costs. hayro may panic on a
+//! file or a page it cannot take; the worker catches that (`src/load/worker/
+//! pdf.rs`), as this part is below the platform's `panics`.
 
 use hayro::hayro_interpret::{InterpreterSettings, TransformExt};
 use hayro::hayro_syntax::page::{A4 as A4_BOX, Page};
@@ -46,11 +45,10 @@ pub(crate) struct Pdf {
 impl Pdf {
     /// The document in `data`, or why it cannot be opened: "the PDF is
     /// encrypted" when it needs a password, "the PDF is damaged" when it is
-    /// not a PDF that can be read.
+    /// not a PDF that can be read. hayro may panic.
     pub(crate) fn open(data: impl Into<PdfData>) -> Result<Pdf, String> {
         let data = data.into();
-        let opened = caught(|| hayro::hayro_syntax::Pdf::new(data))?;
-        match opened {
+        match hayro::hayro_syntax::Pdf::new(data) {
             Ok(pdf) => Ok(Pdf { pdf }),
             Err(LoadPdfError::Decryption(_)) => Err("the PDF is encrypted".into()),
             Err(LoadPdfError::Invalid) => Err("the PDF is damaged".into()),
@@ -72,8 +70,8 @@ impl Pdf {
 
     /// Page `index`, the first being 0, drawn `width` pixels wide on white
     /// paper, as tall as its size gives, or why it cannot be drawn: its box
-    /// ([`Pdf::size`]), a side longer than [`LARGEST_PIXELS`], or a panic in
-    /// hayro. There must be such a page.
+    /// ([`Pdf::size`]) or a side longer than [`LARGEST_PIXELS`]. hayro may
+    /// panic. There must be such a page.
     pub(crate) fn draw(&self, index: usize, width: u32) -> Result<RgbaImage, String> {
         let page = &self.pdf.pages()[index];
         let (points_wide, points_tall) = page_size(page, index)?;
@@ -111,11 +109,11 @@ fn page_size(page: &Page<'_>, index: usize) -> Result<(f32, f32), String> {
 }
 
 /// `page` drawn `width` by `height` pixels, each no more than
-/// [`LARGEST_PIXELS`] for it not to panic; a panic in hayro is an error.
+/// [`LARGEST_PIXELS`] for it not to panic.
 fn drawn(page: &Page<'_>, width: u32, height: u32) -> Result<RgbaImage, String> {
     let side = |pixels: u32| u16::try_from(pixels).map_err(|_| format!("{pixels} pixels"));
     let (wide, tall) = (side(width)?, side(height)?);
-    let pixels = caught(|| {
+    let pixels = {
         let (points_wide, points_tall) = page.render_dimensions();
         let scale = Affine::scale_non_uniform(
             f64::from(width) / f64::from(points_wide),
@@ -141,23 +139,9 @@ fn drawn(page: &Page<'_>, width: u32, height: u32) -> Result<RgbaImage, String> 
         };
         context.render_with(&mut pixmap, &mut Resources::default(), paper);
         pixmap.take_rgba8(ImageAlphaType::Alpha)
-    })?;
+    };
     RgbaImage::from_raw(width, height, pixels)
         .ok_or_else(|| "hayro drew a page of another size".into())
-}
-
-/// What `work` gives, or the message of a panic in it as an error.
-fn caught<T>(work: impl FnOnce() -> T) -> Result<T, String> {
-    crate::panics::catch(work).map_err(|panic| format!("hayro failed: {}", message(&*panic)))
-}
-
-/// The message a panic was raised with.
-fn message(panic: &(dyn Any + Send)) -> &str {
-    match (panic.downcast_ref::<&str>(), panic.downcast_ref::<String>()) {
-        (Some(text), _) => text,
-        (_, Some(text)) => text,
-        _ => "a panic",
-    }
 }
 
 #[cfg(test)]
