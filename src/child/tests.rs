@@ -100,6 +100,11 @@ fn the_signal_that_ended_a_program_is_returned() {
 
 /// A living `sh -c script` with all three pipes.
 fn living(script: &str) -> Living {
+    living_most(script, 1000)
+}
+
+/// `living` that keeps `most` bytes of output at most.
+fn living_most(script: &str, most: usize) -> Living {
     let child = Command::new("sh")
         .args(["-c", script])
         .stdin(Stdio::piped())
@@ -108,7 +113,7 @@ fn living(script: &str) -> Living {
         .process_group(0)
         .spawn()
         .unwrap();
-    Living::new(child).unwrap()
+    Living::new(child, most).unwrap()
 }
 
 /// An answer of one line.
@@ -123,14 +128,11 @@ fn a_program_that_answers_two_requests_and_then_hangs_times_out_on_the_third() {
     let mut child = living("read a; echo one; read b; echo two; read c; sleep 30");
     for (request, answer) in [("a\n", "one\n"), ("b\n", "two\n")] {
         child.send(request.as_bytes(), LONG).unwrap();
-        assert_eq!(child.answer(LONG, 100, line).unwrap(), answer.as_bytes());
+        assert_eq!(child.answer(LONG, line).unwrap(), answer.as_bytes());
     }
     child.send(b"c\n", LONG).unwrap();
     let start = Instant::now();
-    assert!(matches!(
-        child.answer(SHORT, 100, line),
-        Err(Asked::TimedOut)
-    ));
+    assert!(matches!(child.answer(SHORT, line), Err(Asked::TimedOut)));
     assert!(start.elapsed() < Duration::from_secs(2));
     let status = child.kill().unwrap();
     assert_eq!(status.signal(), Some(9));
@@ -140,8 +142,8 @@ fn a_program_that_answers_two_requests_and_then_hangs_times_out_on_the_third() {
 fn two_answers_that_arrive_together_are_given_one_at_a_time() {
     let mut child = living("read a; printf 'one\\ntwo\\n'; sleep 30");
     child.send(b"a\n", LONG).unwrap();
-    assert_eq!(child.answer(LONG, 100, line).unwrap(), b"one\n");
-    assert_eq!(child.answer(LONG, 100, line).unwrap(), b"two\n");
+    assert_eq!(child.answer(LONG, line).unwrap(), b"one\n");
+    assert_eq!(child.answer(LONG, line).unwrap(), b"two\n");
     child.kill().unwrap();
 }
 
@@ -164,10 +166,7 @@ fn framed(heard: &[u8]) -> Result<Option<usize>, String> {
 fn a_header_that_promises_more_than_comes_times_out() {
     let mut child = living("printf '10\\nabc'; sleep 30");
     let start = Instant::now();
-    assert!(matches!(
-        child.answer(SHORT, 100, framed),
-        Err(Asked::TimedOut)
-    ));
+    assert!(matches!(child.answer(SHORT, framed), Err(Asked::TimedOut)));
     assert!(start.elapsed() < Duration::from_secs(2));
     child.kill().unwrap();
 }
@@ -175,7 +174,7 @@ fn a_header_that_promises_more_than_comes_times_out() {
 #[test]
 fn a_header_that_the_caller_refuses_ends_the_wait_at_once() {
     let mut child = living("printf '999999999\\n'; sleep 30");
-    match child.answer(LONG, 100, framed) {
+    match child.answer(LONG, framed) {
         Err(Asked::Refused(why)) => assert_eq!(why, "999999999 bytes is too many"),
         other => panic!("{other:?}"),
     }
@@ -186,7 +185,7 @@ fn a_header_that_the_caller_refuses_ends_the_wait_at_once() {
 fn a_program_that_never_completes_an_answer_is_cut_off_at_the_most() {
     let mut child = living("yes | head -c 100000; sleep 30");
     assert!(matches!(
-        child.answer(LONG, 1000, |_| Ok(None)),
+        child.answer(LONG, |_| Ok(None)),
         Err(Asked::TooMuch)
     ));
     child.kill().unwrap();
@@ -195,7 +194,7 @@ fn a_program_that_never_completes_an_answer_is_cut_off_at_the_most() {
 #[test]
 fn a_program_that_ends_without_answering_is_closed() {
     let mut child = living("echo bye >&2");
-    assert!(matches!(child.answer(LONG, 100, line), Err(Asked::Closed)));
+    assert!(matches!(child.answer(LONG, line), Err(Asked::Closed)));
     assert_eq!(child.said(), b"bye\n");
 }
 
@@ -226,4 +225,18 @@ fn a_program_that_ignores_signals_is_killed_at_once() {
     let status = child.kill().unwrap();
     assert_eq!(status.signal(), Some(9));
     assert!(start.elapsed() < Duration::from_millis(400));
+}
+
+#[test]
+fn output_while_a_request_is_sent_is_kept_only_up_to_the_most() {
+    let mut child = living_most("yes | head -c 50000000; sleep 30", 1000);
+    let request = vec![b'x'; 10 * 1024 * 1024];
+    let sent = child.send(&request, Duration::from_millis(1500));
+    assert!(matches!(sent, Err(Asked::TooMuch)), "{sent:?}");
+    assert!(
+        child.pipes.heard.len() <= 1001,
+        "{}",
+        child.pipes.heard.len()
+    );
+    child.kill().unwrap();
 }

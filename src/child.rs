@@ -197,6 +197,8 @@ struct Pipes {
     /// Whether what comes on standard output is kept in `heard`, and not
     /// thrown away.
     keep: bool,
+    /// How many bytes `heard` may hold; more is too much.
+    most: usize,
     heard: Vec<u8>,
     /// The first [`SAID`] bytes of standard error.
     said: Vec<u8>,
@@ -209,6 +211,7 @@ impl Pipes {
             out: child.stdout.take(),
             err: child.stderr.take(),
             keep,
+            most: usize::MAX,
             heard: Vec::new(),
             said: Vec::new(),
         }
@@ -221,7 +224,7 @@ impl Pipes {
     fn poll(&mut self, writer: Option<BorrowedFd<'_>>, timeout: Duration) -> io::Result<bool> {
         use rustix::event::{PollFd, PollFlags, Timespec, poll};
 
-        let out = self.out.as_ref().map(AsFd::as_fd);
+        let out = self.out.as_ref().filter(|_| !self.full()).map(AsFd::as_fd);
         let err = self.err.as_ref().map(AsFd::as_fd);
         let mut fds = Vec::new();
         let mut kinds = Vec::new();
@@ -258,10 +261,21 @@ impl Pipes {
         Ok(ready.contains(&2))
     }
 
+    /// Whether `heard` is past `most`: no more is read.
+    fn full(&self) -> bool {
+        self.keep && self.heard.len() > self.most
+    }
+
     fn read_out(&mut self) {
         let Some(pipe) = &self.out else { return };
         let mut buf = [0; 64 * 1024];
-        match rustix::io::read(pipe, &mut buf) {
+        // One byte past `most` tells that it is too much.
+        let room = match self.keep {
+            true => (self.most.saturating_add(1) - self.heard.len().min(self.most)).min(buf.len()),
+            false => buf.len(),
+        };
+        match rustix::io::read(pipe, &mut buf[..room]) {
+            Ok(0) if room == 0 => {}
             Ok(0) => self.out = None,
             Ok(n) if self.keep => self.heard.extend_from_slice(&buf[..n]),
             Ok(_) | Err(rustix::io::Errno::INTR | rustix::io::Errno::AGAIN) => {}
@@ -343,8 +357,10 @@ pub struct Living {
 
 impl Living {
     /// `child`, whose standard input and output are pipes; its standard
-    /// error may be one too.
-    pub fn new(mut child: process::Child) -> io::Result<Living> {
+    /// error may be one too. `most` bytes of standard output are kept at
+    /// the most without a whole answer; more is [`Asked::TooMuch`], from
+    /// [`send`](Living::send) too.
+    pub fn new(mut child: process::Child, most: usize) -> io::Result<Living> {
         let missing = |pipe| io::Error::other(format!("the program has no pipe for {pipe}"));
         let stdin = child
             .stdin
@@ -355,7 +371,8 @@ impl Living {
         }
         // So that a write takes what fits and the deadline can be kept.
         rustix::fs::fcntl_setfl(&stdin, rustix::fs::OFlags::NONBLOCK)?;
-        let pipes = Pipes::of(&mut child, true);
+        let mut pipes = Pipes::of(&mut child, true);
+        pipes.most = most;
         Ok(Living {
             child,
             stdin: Some(stdin),
@@ -382,6 +399,9 @@ impl Living {
                     self.pipes
                         .poll(self.stdin.as_ref().map(AsFd::as_fd), left)
                         .map_err(Asked::Failed)?;
+                    if self.pipes.full() {
+                        return Err(Asked::TooMuch);
+                    }
                 }
                 Err(rustix::io::Errno::PIPE) => {
                     self.stdin = None;
@@ -397,12 +417,10 @@ impl Living {
     /// that the program has written and not yet been taken as an answer,
     /// and says how many bytes of it the first answer is, once it is whole
     /// (`None` while it is not), or why it refuses it. What follows the
-    /// answer stays for the next call. More than `most` bytes without a
-    /// whole answer is too much.
+    /// answer stays for the next call.
     pub fn answer(
         &mut self,
         limit: Duration,
-        most: usize,
         mut complete: impl FnMut(&[u8]) -> Result<Option<usize>, String>,
     ) -> Result<Vec<u8>, Asked> {
         let deadline = Instant::now().checked_add(limit);
@@ -415,7 +433,7 @@ impl Living {
                 }
                 Ok(None) => {}
             }
-            if self.pipes.heard.len() > most {
+            if self.pipes.full() {
                 return Err(Asked::TooMuch);
             }
             if self.pipes.out.is_none() {
