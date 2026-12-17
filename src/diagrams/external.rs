@@ -338,17 +338,19 @@ impl External {
         let limit = self.settings.time_limit;
         let stop = || self.stopped(request);
         let named = program.to_owned();
-        let status = wait(child, limit, &stop).map_err(|error| match error {
-            Waited::TimedOut => DiagramError::TimedOut {
-                program: named,
-                limit,
-            },
-            Waited::Stopped => DiagramError::Interrupted { program: named },
-            Waited::Failed(error) => DiagramError::WaitFailed {
-                program: named,
-                error: error.to_string(),
-            },
-        })?;
+        let status = wait(child, limit, &stop)
+            .map_err(|error| match error {
+                Waited::TimedOut => DiagramError::TimedOut {
+                    program: named,
+                    limit,
+                },
+                Waited::Stopped => DiagramError::Interrupted { program: named },
+                Waited::Failed(error) => DiagramError::WaitFailed {
+                    program: named,
+                    error: error.to_string(),
+                },
+            })?
+            .status;
         if status.success() {
             return Ok(());
         }

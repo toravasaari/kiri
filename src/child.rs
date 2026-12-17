@@ -6,8 +6,9 @@
 
 use std::fs::{self, File};
 use std::io::{self, Read};
+use std::os::fd::{AsFd, BorrowedFd};
 use std::path::{Path, PathBuf};
-use std::process::{self, ExitStatus};
+use std::process::{self, ChildStderr, ChildStdout, ExitStatus};
 use std::sync::Once;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
@@ -126,20 +127,46 @@ pub enum Waited {
     Failed(io::Error),
 }
 
+/// How a program ended, and what it said on standard error.
+#[derive(Debug)]
+pub struct Ended {
+    pub status: ExitStatus,
+    /// The number of the signal that ended it, if one did.
+    pub signal: Option<i32>,
+    /// The first [`SAID`] bytes it wrote on standard error, when that was
+    /// a pipe that [`wait`] read.
+    pub said: Vec<u8>,
+}
+
 /// How `child` exited, waiting at most `limit` and until `stop` says
 /// otherwise; then `child` and the rest of its process group are killed.
 /// A limit longer than the clock reaches means no limit.
+///
+/// Its standard output and error, when they are pipes, are read while it
+/// runs, so that a program that writes more than a pipe holds does not wait
+/// for the limit: what it writes on standard output is thrown away, and
+/// the first [`SAID`] bytes of what it says on standard error are kept.
 pub fn wait(
     mut child: process::Child,
     limit: Duration,
     stop: &dyn Fn() -> bool,
-) -> Result<ExitStatus, Waited> {
+) -> Result<Ended, Waited> {
+    use std::os::unix::process::ExitStatusExt;
+
     let deadline = Instant::now().checked_add(limit);
     let passed = || deadline.is_some_and(|deadline| Instant::now() >= deadline);
+    let mut pipes = Pipes::of(&mut child, false);
     let mut pause = Duration::from_millis(1);
     loop {
         match child.try_wait() {
-            Ok(Some(status)) => return Ok(status),
+            Ok(Some(status)) => {
+                pipes.drain_ready();
+                return Ok(Ended {
+                    status,
+                    signal: status.signal(),
+                    said: pipes.said,
+                });
+            }
             Ok(None) if stop() || passed() => {
                 end(&mut child);
                 return Err(match stop() {
@@ -150,7 +177,8 @@ pub fn wait(
             Ok(None) => {
                 let left =
                     deadline.map(|deadline| deadline.saturating_duration_since(Instant::now()));
-                std::thread::sleep(left.map_or(pause, |left| pause.min(left)));
+                // Reads what comes, and otherwise waits.
+                let _ = pipes.poll(None, left.map_or(pause, |left| pause.min(left)));
                 pause = (pause * 2).min(Duration::from_millis(20));
             }
             Err(error) => {
@@ -159,6 +187,131 @@ pub fn wait(
                 return Err(Waited::Failed(error));
             }
         }
+    }
+}
+
+/// The pipes of a program that kiri reads while it runs.
+struct Pipes {
+    out: Option<ChildStdout>,
+    err: Option<ChildStderr>,
+    /// Whether what comes on standard output is kept in `heard`, and not
+    /// thrown away.
+    keep: bool,
+    heard: Vec<u8>,
+    /// The first [`SAID`] bytes of standard error.
+    said: Vec<u8>,
+}
+
+impl Pipes {
+    /// The output pipes of `child`, taken from it.
+    fn of(child: &mut process::Child, keep: bool) -> Pipes {
+        Pipes {
+            out: child.stdout.take(),
+            err: child.stderr.take(),
+            keep,
+            heard: Vec::new(),
+            said: Vec::new(),
+        }
+    }
+
+    /// Waits at most `timeout` until a pipe has something to read, or
+    /// `writer` can be written to, and reads what there is. With no pipe
+    /// open and no `writer` it only waits. Whether `writer` can be written
+    /// to without waiting (or is broken, which a write tells).
+    fn poll(&mut self, writer: Option<BorrowedFd<'_>>, timeout: Duration) -> io::Result<bool> {
+        use rustix::event::{PollFd, PollFlags, Timespec, poll};
+
+        let out = self.out.as_ref().map(AsFd::as_fd);
+        let err = self.err.as_ref().map(AsFd::as_fd);
+        let mut fds = Vec::new();
+        let mut kinds = Vec::new();
+        for (kind, fd, flags) in [
+            (0, out, PollFlags::IN),
+            (1, err, PollFlags::IN),
+            (2, writer, PollFlags::OUT),
+        ] {
+            if let Some(fd) = fd {
+                fds.push(PollFd::from_borrowed_fd(fd, flags));
+                kinds.push(kind);
+            }
+        }
+        let timeout = Timespec {
+            tv_sec: timeout.as_secs() as i64,
+            tv_nsec: i64::from(timeout.subsec_nanos()),
+        };
+        match poll(&mut fds, Some(&timeout)) {
+            Ok(_) => {}
+            Err(rustix::io::Errno::INTR) => return Ok(false),
+            Err(error) => return Err(error.into()),
+        }
+        let ready: Vec<i32> = (fds.iter().zip(&kinds))
+            .filter(|(fd, _)| !fd.revents().is_empty())
+            .map(|(_, kind)| *kind)
+            .collect();
+        for kind in &ready {
+            match kind {
+                0 => self.read_out(),
+                1 => self.read_err(),
+                _ => {}
+            }
+        }
+        Ok(ready.contains(&2))
+    }
+
+    fn read_out(&mut self) {
+        let Some(pipe) = &self.out else { return };
+        let mut buf = [0; 64 * 1024];
+        match rustix::io::read(pipe, &mut buf) {
+            Ok(0) => self.out = None,
+            Ok(n) if self.keep => self.heard.extend_from_slice(&buf[..n]),
+            Ok(_) | Err(rustix::io::Errno::INTR | rustix::io::Errno::AGAIN) => {}
+            Err(_) => self.out = None,
+        }
+    }
+
+    fn read_err(&mut self) {
+        let Some(pipe) = &self.err else { return };
+        let mut buf = [0; 64 * 1024];
+        match rustix::io::read(pipe, &mut buf) {
+            Ok(0) => self.err = None,
+            Ok(n) => {
+                let room = (SAID as usize).saturating_sub(self.said.len()).min(n);
+                self.said.extend_from_slice(&buf[..room]);
+            }
+            Err(rustix::io::Errno::INTR | rustix::io::Errno::AGAIN) => {}
+            Err(_) => self.err = None,
+        }
+    }
+
+    /// Reads what is in the pipes now, a few megabytes at most: a program
+    /// that has ended may have left a process that still writes.
+    fn drain_ready(&mut self) {
+        for _ in 0..32 {
+            if !self.ready_now() {
+                break;
+            }
+            let _ = self.poll(None, Duration::ZERO);
+        }
+    }
+
+    /// Whether a pipe has something to read.
+    fn ready_now(&self) -> bool {
+        use rustix::event::{PollFd, PollFlags, Timespec, poll};
+        let mut fds = Vec::new();
+        for fd in [
+            self.out.as_ref().map(AsFd::as_fd),
+            self.err.as_ref().map(AsFd::as_fd),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            fds.push(PollFd::from_borrowed_fd(fd, PollFlags::IN));
+        }
+        let none = Timespec {
+            tv_sec: 0,
+            tv_nsec: 0,
+        };
+        poll(&mut fds, Some(&none)).is_ok_and(|n| n > 0)
     }
 }
 
