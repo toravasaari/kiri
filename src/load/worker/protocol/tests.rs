@@ -1,0 +1,254 @@
+use super::*;
+
+/// `answer` as the worker writes it.
+fn written(answer: &Answer) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    write_answer(&mut bytes, answer).unwrap();
+    bytes
+}
+
+/// The first answer in `heard`, read as the pager reads it, and how long it
+/// is.
+fn read(heard: &[u8], expect: Expect) -> Result<(Option<Answer>, usize), String> {
+    let length = complete(heard, expect)?.ok_or("not whole")?;
+    Ok((parse_answer(&heard[..length], expect)?, length))
+}
+
+const PAGE: Expect = Expect::Page {
+    width: 3,
+    tallest: 10,
+};
+
+fn sizes() -> Vec<Size> {
+    vec![
+        Size {
+            width: 612.0,
+            height: 792.0,
+        },
+        Size {
+            width: 595.28,
+            height: 841.89,
+        },
+    ]
+}
+
+#[test]
+fn the_answer_to_an_open_goes_round() {
+    let answer = Answer::Pages {
+        count: 2,
+        sizes: sizes(),
+    };
+    let bytes = written(&answer);
+    assert_eq!(bytes, b"PAGES 22 2\n612 792\n595.28 841.89\n");
+    assert_eq!(read(&bytes, Expect::Pages), Ok((Some(answer), bytes.len())));
+}
+
+#[test]
+fn a_page_goes_round() {
+    let image = RgbaImage::from_fn(3, 2, |x, y| image::Rgba([x as u8, y as u8, 7, 255]));
+    let answer = Answer::Page(image);
+    let bytes = written(&answer);
+    assert!(bytes.starts_with(b"RGBA 24 3 2\n\0\0\x07\xff\x01\0\x07\xff"));
+    assert_eq!(bytes.len(), 12 + 24);
+    assert_eq!(read(&bytes, PAGE), Ok((Some(answer), bytes.len())));
+}
+
+#[test]
+fn an_error_goes_round_as_one_line_of_printable_text() {
+    let bytes = written(&Answer::Error("bad\x1b[31m file\nhere".into()));
+    assert_eq!(bytes, "ERROR 20\nbad\u{fffd}[31m file here".as_bytes());
+    // The pager does not trust the worker to have done it.
+    let lying = b"ERROR 6\na\x07b\nc!";
+    let error = Answer::Error("a\u{fffd}b c!".into());
+    assert_eq!(read(lying, PAGE), Ok((Some(error), lying.len())));
+}
+
+#[test]
+fn an_open_lists_at_most_the_first_pages() {
+    let size = Size {
+        width: 1.0,
+        height: 2.0,
+    };
+    let count = LISTED + 5;
+    let bytes = written(&Answer::Pages {
+        count,
+        sizes: vec![size; count],
+    });
+    let listed = vec![size; LISTED];
+    let answer = Answer::Pages {
+        count,
+        sizes: listed,
+    };
+    assert_eq!(read(&bytes, Expect::Pages), Ok((Some(answer), bytes.len())));
+}
+
+#[test]
+fn an_answer_of_an_unknown_kind_is_skipped_by_its_length() {
+    let mut heard = b"LINKS 11 7 x\nhello\nworld".to_vec();
+    let page = written(&Answer::Page(RgbaImage::new(3, 1)));
+    heard.extend_from_slice(&page);
+    assert_eq!(read(&heard, PAGE), Ok((None, 24)));
+    assert_eq!(
+        read(&heard[24..], PAGE),
+        Ok((Some(Answer::Page(RgbaImage::new(3, 1))), page.len()))
+    );
+}
+
+#[test]
+fn an_answer_is_whole_only_when_all_its_bytes_are_in() {
+    let bytes = written(&Answer::Page(RgbaImage::new(3, 2)));
+    for end in 0..bytes.len() {
+        assert_eq!(complete(&bytes[..end], PAGE), Ok(None), "{end}");
+    }
+    let mut more = bytes.clone();
+    more.extend_from_slice(b"RGBA");
+    assert_eq!(complete(&more, PAGE), Ok(Some(bytes.len())));
+}
+
+/// Whether `heard` is refused at once by a pager that expects `expect`.
+fn refused(heard: &[u8], expect: Expect) -> bool {
+    complete(heard, expect).is_err()
+}
+
+#[test]
+fn a_page_of_another_size_or_length_is_refused_from_its_header() {
+    // A length that is not width × height × 4.
+    assert!(refused(b"RGBA 25 3 2\n", PAGE));
+    assert!(refused(b"RGBA 0 3 2\n", PAGE));
+    // A width other than asked.
+    assert!(refused(b"RGBA 32 4 2\n", PAGE));
+    // Taller than allowed, though its length is true.
+    assert!(refused(b"RGBA 132 3 11\n", PAGE));
+    assert!(!refused(b"RGBA 120 3 10\n", PAGE));
+    // No rows, a height past what a length can count.
+    assert!(refused(b"RGBA 0 3 0\n", PAGE));
+    assert!(refused(b"RGBA 0 3 99999999999999999999\n", PAGE));
+    // Words missing or too many.
+    assert!(refused(b"RGBA 24 3\n", PAGE));
+    assert!(refused(b"RGBA 24 3 2 1\n", PAGE));
+}
+
+#[test]
+fn an_answer_of_a_kind_not_asked_for_is_refused() {
+    assert!(refused(b"PAGES 0 0\n", PAGE));
+    assert!(refused(b"RGBA 24 3 2\n", Expect::Pages));
+}
+
+#[test]
+fn a_header_that_is_no_header_is_refused() {
+    for header in [
+        &b"rgba 24 3 2\n"[..],
+        b"RGBA\n",
+        b"RGBA x 3 2\n",
+        b"RGBA 024 3 2\n",
+        b"RGBA -24 3 2\n",
+        b"RGBA  24 3 2\n",
+        b"\n",
+        b"ABCDEFGHIJKLMNOPQ 0\n",
+        b"\xff 0\n",
+        b"ERROR 0 x\n",
+    ] {
+        assert!(refused(header, PAGE), "{}", String::from_utf8_lossy(header));
+    }
+    assert!(refused(&[b'A'; LONGEST_HEADER], PAGE));
+    assert_eq!(complete(&[b'A'; LONGEST_HEADER - 1], PAGE), Ok(None));
+}
+
+#[test]
+fn an_answer_longer_than_its_kind_allows_is_refused_from_its_header() {
+    assert!(refused(b"ERROR 4097\n", PAGE));
+    assert!(refused(b"PAGES 99999999 1\n", Expect::Pages));
+}
+
+#[test]
+fn a_list_of_pages_that_is_not_one_is_refused() {
+    for answer in [
+        &b"PAGES 4 2\n1 2\n"[..],
+        b"PAGES 8 1\n1 2\n3 4\n",
+        b"PAGES 3 1\n1 2",
+        b"PAGES 4 1\n1 2 \n",
+        b"PAGES 4 1\n0 2\n",
+        b"PAGES 6 1\nNaN 2\n",
+        b"PAGES 6 1\ninf 2\n",
+        b"PAGES 5 1\n-1 2\n",
+    ] {
+        let result = read(answer, Expect::Pages);
+        assert!(result.is_err(), "{}", String::from_utf8_lossy(answer));
+    }
+}
+
+/// The requests in `input`, read as the worker reads them.
+fn requests(mut input: &[u8]) -> Result<Vec<Request>, String> {
+    let mut read = Vec::new();
+    while let Some(line) = read_line(&mut input)? {
+        read.push(read_request(&line, &mut input)?);
+    }
+    Ok(read)
+}
+
+#[test]
+fn requests_go_round() {
+    let sent = [
+        Request::Open(Source::Path(PathBuf::from("/a b/c\nd.pdf"))),
+        Request::Open(Source::Bytes(b"%PDF-\n\0".to_vec())),
+        Request::Page {
+            page: 3,
+            width: 1200,
+        },
+    ];
+    let bytes: Vec<u8> = sent.iter().flat_map(Request::to_bytes).collect();
+    assert!(bytes.starts_with(b"open path 12\n/a b/c\nd.pdfopen bytes 7\n%PDF-\n\0"));
+    assert!(bytes.ends_with(b"page 3 1200\n"));
+    assert_eq!(requests(&bytes), Ok(sent.into()));
+}
+
+#[test]
+fn a_path_that_is_not_text_goes_round() {
+    let path = PathBuf::from(OsString::from_vec(b"/x\xff.pdf".to_vec()));
+    let sent = Request::Open(Source::Path(path));
+    assert_eq!(requests(&sent.to_bytes()), Ok(vec![sent]));
+}
+
+#[test]
+fn a_request_that_is_no_request_breaks_the_protocol() {
+    for input in [
+        &b"hello\n"[..],
+        b"page 1\n",
+        b"page 0 100\n",
+        b"page 1 0\n",
+        b"page 01 100\n",
+        b"page 1 100 \n",
+        b"page 1 99999999999\n",
+        b"PAGE 1 100\n",
+        b"open file 3\nx.p",
+        b"open path\n",
+        b"open path 4097\n",
+        b"open path 0\n",
+        b"\n",
+    ] {
+        assert!(
+            requests(input).is_err(),
+            "{}",
+            String::from_utf8_lossy(input)
+        );
+    }
+}
+
+#[test]
+fn an_input_that_ends_inside_a_request_breaks_the_protocol() {
+    assert!(requests(b"page 1 100").is_err());
+    assert!(requests(b"open bytes 10\n%PDF-").is_err());
+    assert_eq!(requests(b""), Ok(vec![]));
+}
+
+#[test]
+fn a_request_line_too_long_breaks_the_protocol() {
+    let mut line = vec![b'x'; LONGEST_REQUEST - 1];
+    line.push(b'\n');
+    assert_eq!(
+        read_line(&mut &line[..]),
+        Ok(Some(line[..line.len() - 1].to_vec()))
+    );
+    line.insert(0, b'x');
+    assert!(read_line(&mut &line[..]).is_err());
+}
