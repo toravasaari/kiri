@@ -23,7 +23,7 @@ use crate::typeset::model::{Block, Document};
 
 use super::adjusted::Adjusted;
 use super::loads::{Guard, load_parts, measure_image_file, part, read_image_file};
-use super::open::{Content, Opened, image_reader, parse_options};
+use super::open::{Content, Opened, PDF_NOT_SHOWN, image_reader, parse_options};
 use super::route::{Context, Run};
 use super::{Failure, tell};
 
@@ -49,6 +49,7 @@ pub(super) fn given_from(run: &Run, opened: Opened) -> Option<Given> {
     };
     let shown = match opened.content {
         Content::Image { format, head, rest } => Shown::Image { format, head, rest },
+        Content::Pdf => Shown::Failed(format!("{name}: {PDF_NOT_SHOWN}")),
         // The configuration file's error tells why.
         Content::Text(_) if !run.documents => return None,
         Content::Text(source) => match opened.input {
