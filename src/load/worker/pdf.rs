@@ -108,8 +108,7 @@ fn map(file: &File) -> Result<memmap2::Mmap, String> {
     // changes the bytes under hayro, which then reads another PDF, or a
     // damaged one, and the worker answers "the file changed" when it sees
     // the file's identity change after drawing. Either way only the worker
-    // is harmed: it
-    // is a process of its own so that what a file does cannot reach the
-    // pager, and nothing drawn from the map outlives it.
+    // is harmed: it is a process of its own so that what a file does
+    // cannot reach the pager, and nothing drawn from the map outlives it.
     unsafe { memmap2::Mmap::map(file) }.map_err(|error| format!("cannot map the file: {error}"))
 }
