@@ -160,9 +160,11 @@ protocol number, and an older pager still reads the page.
 The worker sets its limits on itself when it starts, before it reads a
 request.
 
-- **No core files.** A worker that a hostile file crashes leaves no core
-  file behind. The limit is lowered for good, so nothing in the worker can
-  raise it again.
+- **No core files.** The worker asks the kernel for no core file when a
+  hostile file crashes it. The limit is lowered for good, so nothing in the
+  worker can raise it again. Where the system sends core dumps to a
+  program (systemd-coredump, say), that program may not honour the limit;
+  this was not measured.
 - **CPU time**, 10 seconds a request by default. Before each request the
   worker sets its CPU time limit to the time it has used so far, rounded up
   to a whole second, plus the budget. A request that runs past it is
@@ -178,7 +180,8 @@ request.
   allocation ends the worker with `SIGABRT`, and it says
   `memory allocation of N bytes failed` on its standard error. The body of
   an open counts too: a PDF from standard input larger than the heap limit
-  ends the worker. The limit does not cover the stack, memory mapped
+  is answered with an error, `an open's body does not fit in memory`, and
+  the worker ends. The limit does not cover the stack, memory mapped
   directly, or what was allocated before it was set.
 - **The stack.** The work runs on a thread with a stack of 64 MiB, since
   drawing a page may go one level deeper for each level of nesting in the
@@ -192,6 +195,7 @@ request.
 - The worker can read any file the user can. The limits bound what a
   file costs, not what the worker may reach.
 - The CPU time limit and the heap limit have been checked in tests on
-  Linux only: that the worker sets them, and that a large open past the
-  heap limit ends it with `SIGABRT`. A worker stopped by its CPU time
+  Linux only: that the worker sets them, and that an open body past the
+  heap limit is refused. An abort by the heap limit while drawing has not
+  been tested yet. A worker stopped by its CPU time
   limit has not been tested yet, nor has anything on macOS.

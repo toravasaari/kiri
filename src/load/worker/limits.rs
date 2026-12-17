@@ -26,8 +26,9 @@ pub struct Limits {
     pub heap: usize,
 }
 
-/// Turns off core files for this process, its hard limit too, so that a
-/// worker that a hostile file ends leaves none.
+/// Asks the kernel for no core file of this process, its hard limit too,
+/// when a hostile file ends the worker. A system that pipes core dumps to
+/// a program may not honour it.
 pub fn no_core() -> io::Result<()> {
     let none = Rlimit {
         current: Some(0),
