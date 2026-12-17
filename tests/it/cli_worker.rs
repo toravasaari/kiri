@@ -2,14 +2,19 @@
 //! does without drawing, which is all this kiri does. The answers are read
 //! with the protocol's own functions.
 
-use std::io::{Read, Write};
+use std::io::Write;
 use std::os::unix::process::ExitStatusExt;
 use std::process::{Child, Output, Stdio};
 use std::thread;
+use std::time::Duration;
 
-use kiri::load::worker::protocol::{Answer, Expect, PROTOCOL, complete, parse_answer};
+use kiri::child::Living;
+use kiri::load::worker::client::ask;
+use kiri::load::worker::protocol::{Answer, Expect, PROTOCOL, Request, complete, parse_answer};
 
 use crate::common::{Scratch, command};
+
+const LONG: Duration = Duration::from_secs(10);
 
 /// `kiri --worker` with `arguments`, its standard input `input`, run to its
 /// end.
@@ -157,28 +162,38 @@ fn limit(pid: &str, name: &str) -> (String, String) {
     (words.next().unwrap().into(), words.next().unwrap().into())
 }
 
+/// `kiri --worker` with `arguments`, its pid and the pager's side of it.
+fn living(dir: &Scratch, arguments: &[&str]) -> (String, Living) {
+    let child = started(dir, arguments);
+    let pid = child.id().to_string();
+    (pid, Living::new(child, 1 << 20).unwrap())
+}
+
+const PAGE: Request = Request::Page {
+    page: 1,
+    width: 100,
+};
+
+#[test]
+fn the_pager_reads_the_refusal_of_another_protocol() {
+    let dir = Scratch::new("worker-ask-protocol");
+    let (_, mut worker) = living(&dir, &["2"]);
+    let answer = ask(&mut worker, &PAGE, 1000, LONG).unwrap();
+    let refused = format!("kiri's worker speaks protocol {PROTOCOL}, not \"2\"");
+    assert_eq!(answer, Answer::Error(refused));
+}
+
 #[cfg(target_os = "linux")]
 #[test]
 fn the_worker_limits_its_core_files_and_its_cpu_time() {
     let dir = Scratch::new("worker-limits");
-    let mut child = started(&dir, &["1", "7"]);
-    let mut stdin = child.stdin.take().unwrap();
-    stdin.write_all(b"page 1 100\n").unwrap();
+    let (pid, mut worker) = living(&dir, &["1", "7"]);
     // Its answer tells that it has armed the limit for the request.
-    let mut heard = Vec::new();
-    let mut stdout = child.stdout.take().unwrap();
-    while complete(&heard, Expect::Pages).unwrap().is_none() {
-        let mut buf = [0; 256];
-        let n = stdout.read(&mut buf).unwrap();
-        assert!(n > 0, "{heard:?}");
-        heard.extend_from_slice(&buf[..n]);
-    }
-    let pid = child.id().to_string();
+    let answer = ask(&mut worker, &PAGE, 1000, LONG).unwrap();
+    assert_eq!(answer, Answer::Error("no document is open".into()));
     let (_, hard) = limit("self", "Max cpu time");
     let (soft_cpu, hard_cpu) = limit(&pid, "Max cpu time");
     let core = limit(&pid, "Max core file size");
-    drop(stdin);
-    assert!(child.wait().unwrap().success());
     // What it has used, rounded up to a second, and the 7 it was given.
     assert!(["8", "9"].contains(&soft_cpu.as_str()), "{soft_cpu}");
     assert_eq!(hard_cpu, hard);

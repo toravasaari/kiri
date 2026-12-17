@@ -17,6 +17,7 @@ use limits::Limits;
 use protocol::{Answer, PROTOCOL, Size, Source, write_answer};
 use serve::{Work, serve};
 
+pub mod client;
 pub mod limits;
 pub mod protocol;
 pub mod serve;

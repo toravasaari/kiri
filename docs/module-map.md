@@ -444,6 +444,7 @@ Loading: the platform's work of reading files and running the programs that draw
 
 | File | What it does |
 |---|---|
+| [`client.rs`](../src/load/worker/client.rs) | The pager's side of the conversation with kiri's worker: a request written and its answer read, within a time limit, through the supervision of a living program in `src/child.rs`. Tests: `tests.rs`. |
 | [`limits.rs`](../src/load/worker/limits.rs) | The limits kiri's worker sets on itself: no core file, a CPU time limit armed again before each request, and the heap limit of `src/heap.rs`. Tests: `tests.rs`. |
 | [`protocol.rs`](../src/load/worker/protocol.rs) | The worker's protocol: the requests the pager writes to the worker's standard input and the answers the worker writes back on its standard output, written and read on both sides. Tests: `tests.rs`. |
 | [`serve.rs`](../src/load/worker/serve.rs) | The worker's loop: one request at a time read, done by the work and answered, until the input ends or a request breaks the protocol. Tests: `tests.rs`. |
