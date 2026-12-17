@@ -838,9 +838,10 @@ pictures is there from the start.
 
 Needs G6.12.1.
 
-- `kiri file.pdf` shows the first page, drawn by kiri in the default build,
-  on the terminal's background colour around the page. An encrypted or a
-  damaged file gives an error message.
+- `kiri file.pdf` shows the pages in one column that scrolls
+  continuously, drawn by kiri in the default build, on the terminal's
+  background colour around them. An encrypted or a damaged file gives an
+  error message.
 
 ##### 4.12.2.2 PDF through an external program
 
@@ -851,7 +852,7 @@ Needs G6.12.2.
 ##### 4.12.2.3 Choosing pages
 
 - A setting and a command-line option choose other pages: the first n
-  pages, one page, a list of ranges such as `1-3,7,10-`, or all pages.
+  pages, one page, or a list of ranges such as `1-3,7,10-`.
 
 ##### 4.12.2.4 Two pages side by side
 
