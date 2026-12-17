@@ -11,6 +11,7 @@
 
 use std::io;
 use std::process::ExitCode;
+use std::thread::JoinHandle;
 
 use limits::Limits;
 use protocol::{Answer, PROTOCOL, write_answer};
@@ -31,7 +32,12 @@ const STACK: usize = 64 << 20;
 /// `--worker`, until its standard input ends or a request breaks the
 /// protocol.
 pub fn main(arguments: &[String]) -> ExitCode {
-    match run(arguments) {
+    code(run(arguments))
+}
+
+/// The exit code of a worker that `ended` so, having told why.
+fn code(ended: Result<(), Ended>) -> ExitCode {
+    match ended {
         Ok(()) => ExitCode::SUCCESS,
         Err(Ended::Refused(why)) => {
             eprintln!("kiri: {}", crate::term::printable(&why));
@@ -43,6 +49,7 @@ pub fn main(arguments: &[String]) -> ExitCode {
 }
 
 /// Why the worker ended before the end of its input.
+#[derive(Debug)]
 enum Ended {
     /// A request, its arguments or a limit could not be taken: why.
     Refused(String),
@@ -69,11 +76,22 @@ fn run(arguments: &[String]) -> Result<(), Ended> {
             &mut limits,
         )
     };
-    let worker = std::thread::Builder::new()
+    let worker = spawn(work).map_err(|error| refused(format!("no thread to work on: {error}")))?;
+    joined(worker)
+}
+
+/// `work` started on a thread of its own, with a stack of [`STACK`].
+fn spawn(
+    work: impl FnOnce() -> Result<(), String> + Send + 'static,
+) -> io::Result<JoinHandle<Result<(), String>>> {
+    std::thread::Builder::new()
         .name("worker".into())
         .stack_size(STACK)
         .spawn(work)
-        .map_err(|error| refused(format!("no thread to work on: {error}")))?;
+}
+
+/// How the work on `worker` ended, once it has.
+fn joined(worker: JoinHandle<Result<(), String>>) -> Result<(), Ended> {
     match worker.join() {
         Ok(ended) => ended.map_err(Ended::Refused),
         Err(_) => Err(Ended::Panicked),
