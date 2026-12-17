@@ -39,8 +39,8 @@ crate_dirs = [".licenses"]
 [[unreadable]]
 title = "brotli-decompressor"
 note = """
-Its licence is given as `BSD-3-Clause/MIT`, which cargo about cannot read; its
-licence file is the BSD 3-Clause text.
+Its licence is given as `BSD-3-Clause/MIT`; its licence file is the BSD
+3-Clause text, which is given here.
 """
 crates = ["brotli-decompressor"]
 crate_files = ["LICENSE"]
@@ -82,7 +82,7 @@ standard fonts that a PDF does not carry. They are under the BSD 3-Clause
 licence of PDFium.
 """
 crates = ["hayro-font"]
-crate_files = ["assets/LICENSE_FOXIT"]
+crate_files = ["assets/LICENSE_FOXIT", "assets/README.md"]
 
 [[carried]]
 title = "hayro's CMaps"
