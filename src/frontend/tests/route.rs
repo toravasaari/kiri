@@ -297,3 +297,15 @@ fn standard_input_that_is_a_pdf_is_told_too() {
     );
     assert_eq!(ran.err, "kiri: <stdin>: PDF pages are not shown yet\n");
 }
+
+#[test]
+fn a_binary_pdf_on_standard_input_is_told_as_a_pdf() {
+    let pdf = b"%PDF-1.4\n\xe2\xe3\xcf\xd3\n1 0 obj\n<< >>\nendobj\n%%EOF\n";
+    let ran = Sim::new(40, 5).stdin_bytes(pdf).piped().kiri(&["-"]);
+    assert!(
+        matches!(ran.result, Some(Err(Failure::Told))),
+        "{:?}",
+        ran.result
+    );
+    assert_eq!(ran.err, "kiri: <stdin>: PDF pages are not shown yet\n");
+}
