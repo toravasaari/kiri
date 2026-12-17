@@ -4,9 +4,9 @@ use super::*;
 /// document was read, what each comes as, and the loads the runner has
 /// started, which the test brings to come.
 #[derive(Clone, Default)]
-struct Coming {
-    planned: std::rc::Rc<std::cell::RefCell<Vec<ImageKey>>>,
-    outcomes: std::rc::Rc<
+pub(super) struct Coming {
+    pub(super) planned: std::rc::Rc<std::cell::RefCell<Vec<ImageKey>>>,
+    pub(super) outcomes: std::rc::Rc<
         std::cell::RefCell<
             std::collections::HashMap<ImageKey, Result<crate::images::Source, ImageError>>,
         >,
@@ -17,14 +17,14 @@ struct Coming {
 impl Coming {
     /// Brings the first load that has started: it comes as what its key
     /// was to come as.
-    fn bring(&self) {
+    pub(super) fn bring(&self) {
         let (key, arrival) = self.started.take();
         arrival.come(self.outcomes.borrow_mut().remove(&key).expect("an outcome"));
     }
 
     /// The pager's loads, which this runs, and its planner, which wants
     /// the keys planned.
-    fn options<'a>(&self, options: Options<'a>) -> (Options<'a>, Loads) {
+    pub(super) fn options<'a>(&self, options: Options<'a>) -> (Options<'a>, Loads) {
         let planned = std::rc::Rc::clone(&self.planned);
         let planner: crate::pager::Planner = Box::new(move |_, _, _| {
             (planned.borrow().iter())
@@ -40,7 +40,7 @@ impl Coming {
 }
 
 /// [`run_document`] with the loads of `coming`.
-fn run_coming(
+pub(super) fn run_coming(
     document: &Document,
     inputs: &mut Inputs,
     options: Options<'_>,
@@ -143,7 +143,7 @@ impl Background {
 }
 
 /// The pixels of an image `width` × `height` in `rgba`.
-fn filled(width: u32, height: u32, rgba: [u8; 4]) -> crate::images::Source {
+pub(super) fn filled(width: u32, height: u32, rgba: [u8; 4]) -> crate::images::Source {
     crate::images::Source::Raster(image::RgbaImage::from_pixel(
         width,
         height,
@@ -220,7 +220,7 @@ pub(super) fn loading_for(
 
 /// A document with `above` lines above the image `url` and three
 /// below.
-fn around(above: usize, url: &str) -> Document {
+pub(super) fn around(above: usize, url: &str) -> Document {
     let mut source: String = (1..=above).map(|n| format!("Line {n}\n\n")).collect();
     source.push_str(&format!(
         "![an image]({url})\n\nAfter 1\n\nAfter 2\n\nAfter 3\n"

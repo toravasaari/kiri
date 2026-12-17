@@ -26,6 +26,7 @@ use std::path::Path;
 
 use super::copies::Copied;
 use super::extend::{self, near};
+use super::reread::Waiting;
 use super::{Driver, Options, Origin, Planned, Terminal, Tools, cell_size, loading, ready};
 use crate::images::{Arrived, Loaded, Loads, Placeholder};
 use crate::load::watch::{Reloaded, Watcher};
@@ -503,6 +504,7 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
                     wanted_at: None,
                     weighed_at: None,
                     lets_go: false,
+                    rereading: Waiting::default(),
                 },
                 // What the terminal holds of the images, kept from one layout
                 // to the next, within the budget.
@@ -624,6 +626,10 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
     /// link names over the view on top, or goes back to a view below, and
     /// tells the state how it went.
     pub(super) fn turn(&mut self, turn: Option<Turn>) {
+        // A reread that waits was asked for the view that is left or covered.
+        if turn.is_some() {
+            self.tools.source.rereading = Waiting::No;
+        }
         match turn {
             None => {}
             Some(Turn::Open(opening)) => {
@@ -673,6 +679,11 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
             Reloaded::Failed(why) => {
                 self.session.close(view);
                 return Err(why);
+            }
+            // A view that waits for its document is for a later step: PDF-5.5.
+            Reloaded::Pending => {
+                self.session.close(view);
+                return Err("cannot be opened here".to_owned());
             }
         };
         let sources = self.session.sources_of(view);
