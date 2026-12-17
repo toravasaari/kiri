@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 
 use super::*;
 use crate::images::{ImageError, ImageKey, Images};
+use crate::load::watch::Reloaded;
 use crate::present::scene::Scene;
 use crate::present::seen::Seen;
 use crate::session::animation::Pacing;
@@ -60,6 +61,7 @@ mod placement;
 mod reading;
 mod reading_parts;
 mod reload;
+mod reread;
 mod screen;
 mod scrolling;
 mod search;
@@ -507,6 +509,17 @@ struct Then {
     looked_at: Vec<PathBuf>,
     /// The documents it was told are closed.
     forgotten: Vec<usize>,
+    /// What it answers later to a reread it answered with
+    /// [`Reloaded::Pending`], one for each: the number of polls of the answer
+    /// that pass before it has come, and the outcome.
+    later: VecDeque<(usize, Reloaded)>,
+    /// The answer that waits now: the polls left and the outcome.
+    waiting: Option<(usize, Reloaded)>,
+    /// How the file looked when an answer given later read it, if not as
+    /// it looked at the last look.
+    answer_read: Option<Look>,
+    /// How many answers it has given.
+    answers: usize,
 }
 
 impl Then {
@@ -523,6 +536,28 @@ impl Then {
             opened: Vec::new(),
             looked_at: Vec::new(),
             forgotten: Vec::new(),
+            later: VecDeque::new(),
+            waiting: None,
+            answer_read: None,
+            answers: 0,
+        }
+    }
+
+    /// As `self`, answering `later` to the rereads it answered with
+    /// [`Reloaded::Pending`], one each.
+    fn answering_later(self, later: impl IntoIterator<Item = (usize, Reloaded)>) -> Self {
+        Self {
+            later: later.into_iter().collect(),
+            ..self
+        }
+    }
+
+    /// As `self`, with the answers given later read from a file that looked
+    /// as `read`.
+    fn answering_as(self, read: Look) -> Self {
+        Self {
+            answer_read: Some(read),
+            ..self
         }
     }
 
@@ -572,7 +607,38 @@ impl SourceFiles for Then {
         self.asked += 1;
         self.jobs.push(job.clone());
         let outcome = self.then.pop_front().expect("an outcome for each reload");
+        // A reread asked for gives way to the one before it that waits.
+        self.waiting = match outcome {
+            Reloaded::Pending => self.later.pop_front(),
+            _ => None,
+        };
         self.read = self.looked;
+        (Some(self.read), outcome)
+    }
+
+    fn answer_came(&mut self, _: &mut Loads) -> bool {
+        match &mut self.waiting {
+            Some((0, _)) => true,
+            Some((polls, _)) => {
+                *polls -= 1;
+                false
+            }
+            None => false,
+        }
+    }
+
+    fn answered(
+        &mut self,
+        job: &Reread,
+        _: Option<&crate::typeset::model::Document>,
+        _: &mut Images,
+        _: &mut Loads,
+        _: &Capabilities,
+    ) -> (Option<Look>, Reloaded) {
+        self.answers += 1;
+        self.jobs.push(job.clone());
+        let (_, outcome) = self.waiting.take().expect("an answer that came");
+        self.read = self.answer_read.unwrap_or(self.looked);
         (Some(self.read), outcome)
     }
 

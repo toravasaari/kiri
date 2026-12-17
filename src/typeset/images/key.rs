@@ -229,6 +229,10 @@ pub enum ImageKey {
         cell: (u16, u16),
         look: u64,
     },
+    /// Work whose result is no picture, such as a PDF's open: the number of
+    /// the document it is for, and its name. No picture has this key; the
+    /// loads use it to tell and to stop the work as they do an image's.
+    Answer { document: usize, name: String },
 }
 
 impl ImageKey {
@@ -311,6 +315,7 @@ impl ImageKey {
     pub fn in_document(self, document: usize) -> Self {
         match self {
             ImageKey::Url { url, .. } => ImageKey::Url { document, url },
+            ImageKey::Answer { name, .. } => ImageKey::Answer { document, name },
             ImageKey::Rendered {
                 language,
                 source,
@@ -343,7 +348,8 @@ impl ImageKey {
         match *self {
             ImageKey::Url { document, .. }
             | ImageKey::Rendered { document, .. }
-            | ImageKey::Heading { document, .. } => document,
+            | ImageKey::Heading { document, .. }
+            | ImageKey::Answer { document, .. } => document,
         }
     }
 }
@@ -374,6 +380,7 @@ impl fmt::Display for ImageKey {
                 let text: Vec<&str> = words.iter().map(|word| word.text.as_str()).collect();
                 write!(f, "heading {:?}", text.join(" "))
             }
+            ImageKey::Answer { name, .. } => f.write_str(name),
         }
     }
 }
@@ -418,6 +425,17 @@ mod tests {
             overlay: 0,
         };
         assert_eq!(band.to_string(), "band 1 of a page of text");
+    }
+
+    #[test]
+    fn work_that_is_no_image_has_a_key_that_names_it_and_its_document() {
+        let key = ImageKey::Answer {
+            document: 2,
+            name: "open".to_owned(),
+        };
+        assert_eq!(key.to_string(), "open");
+        assert_eq!(key.document(), 2);
+        assert_eq!(key.in_document(5).document(), 5);
     }
 
     #[test]

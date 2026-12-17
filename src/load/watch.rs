@@ -12,7 +12,8 @@
 //! did, how a file looks now, and how to open another file as a document of
 //! its own (`open`, which numbers the keys of its images apart from the
 //! others'). `Reloaded` is what a reread came to: the document, the document
-//! with warnings, or why it failed. The `Watcher` keeps when each of the
+//! with warnings, why it failed, or that the answer comes later (`answer_came`
+//! and `answered`). The `Watcher` keeps when each of the
 //! session's watches was last looked at and looks at those that are due, so
 //! that a watch is looked at at most once its period, as the loop's turns
 //! come faster. `PlatformFiles` and the simulated frontend's `SimFiles`
@@ -57,6 +58,35 @@ pub trait SourceFiles {
         loads: &mut Loads,
         caps: &Capabilities,
     ) -> (Option<Look>, Reloaded);
+
+    /// Whether the answer of the reread that `reread` left pending, by giving
+    /// [`Reloaded::Pending`], has come. The pager asks at each poll of the
+    /// loads while one waits, and when it has come, ends its layout and asks
+    /// for the answer with [`SourceFiles::answered`]. A reread that waits
+    /// takes work in `loads` (`Loads::ask`) and finds its answer there
+    /// (`Loads::poll_answers`). Files whose rereads never wait say no.
+    fn answer_came(&mut self, loads: &mut Loads) -> bool {
+        let _ = loads;
+        false
+    }
+
+    /// The answer of the reread that was left pending, once
+    /// [`SourceFiles::answer_came`] said it came, as `reread` gives it: with
+    /// the same arguments, for the document that is shown now, which a resize
+    /// may have laid out again since the reread was asked for. A reread asked
+    /// for while one waits gives way to the newer: the files answer the
+    /// newest only.
+    fn answered(
+        &mut self,
+        job: &Reread,
+        shown: Option<&crate::typeset::model::Document>,
+        images: &mut Images,
+        loads: &mut Loads,
+        caps: &Capabilities,
+    ) -> (Option<Look>, Reloaded) {
+        let _ = (job, shown, images, loads, caps);
+        (None, Reloaded::Failed("no reread is waiting".to_owned()))
+    }
 
     /// Opens the file at `path`, read as `input`, as a document of its
     /// own: as [`SourceFiles::reread`] reads one, but the document is new,
@@ -104,6 +134,11 @@ pub enum Reloaded {
     /// The document could not be read again: why, as the status line says
     /// it.
     Failed(String),
+    /// The files are still reading the document, and answer later
+    /// ([`SourceFiles::answer_came`] and [`SourceFiles::answered`]); the pager
+    /// goes on showing the document it has. Only a PDF's reread gives it:
+    /// a text document is read at once.
+    Pending,
 }
 
 /// When each watch was last looked at.
