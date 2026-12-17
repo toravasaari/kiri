@@ -364,6 +364,7 @@ A panel as a document: its look, its frame and its scroll.
 
 | File | What it does |
 |---|---|
+| [`child.rs`](../src/child.rs) | Programs kiri starts and watches: waiting for one, stopping it, what it says, and the directories it works in. Tests: `tests.rs`. |
 | [`cli.rs`](../src/cli.rs) | The command line: the clap definition of kiri's options, and what each of them asks for, as `Options`, with the flag it comes from. |
 | [`doctor.rs`](../src/doctor.rs) | `kiri --doctor`: a report, in Markdown, of what kiri found out about the terminal and which settings it uses. |
 | [`heap.rs`](../src/heap.rs) | The heap limit of a kiri process: its global allocator, which counts the live heap and refuses an allocation that would pass a limit. Tests: `tests.rs`. |
