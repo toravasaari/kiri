@@ -427,7 +427,7 @@ Loading: the platform's work of reading files and running the programs that draw
 | [`builds.rs`](../src/load/builds.rs) | The builds of the frames of animated pictures: a build is a job for each place the picture is shown, and comes as one result or a piece at a time. |
 | [`fonts.rs`](../src/load/fonts.rs) | The system's fonts: the one place that scans them. |
 | [`jobs.rs`](../src/load/jobs.rs) | The kinds of work the loads do: what is fetched, what is computed from it, and how an image is loaded from a job. |
-| [`lane.rs`](../src/load/lane.rs) | The CPU lane: the work that takes the processor and waits for no file or program, which is the building of an animated picture's frames. Tests: `tests.rs`. |
+| [`lane.rs`](../src/load/lane.rs) | The CPU lane: the work that takes the processor and waits for no file or program, which is the building of an animated picture's frames. Tests: `consumer.rs`, `tests.rs`. |
 | [`loads.rs`](../src/load/loads.rs) | The loads in the background: the document shows at once, and each image comes as it is ready. Tests: `tests.rs`. |
 | [`order.rs`](../src/load/order.rs) | The order of the images that the loads prefer, and taking the next of what waits by it: the loads' queue and the CPU lane both wait in it. |
 | [`renderers.rs`](../src/load/renderers.rs) | The renderers a run draws with, and the threads that draw several diagrams at once. |
