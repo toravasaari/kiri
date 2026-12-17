@@ -74,8 +74,8 @@ pub(super) const HELD_PDF_LIMIT: u64 = 1 << 30;
 
 /// Opens the file at `path`, the README of a directory there, or standard
 /// input without one, and tells what it is: an image is read only as far
-/// as that takes, a PDF only as far as its head, and any other file whole,
-/// as text.
+/// as that takes, a PDF from a file only as far as its head and one from a
+/// stream whole, and any other file whole, as text.
 pub(super) fn open(
     platform: &dyn Platform,
     format: Option<Input>,
@@ -125,12 +125,8 @@ pub(super) fn open(
     }
     if input == Input::Pdf {
         let held = if stream {
-            let whole = hold_pdf(head, &mut reader, HELD_PDF_LIMIT).map_err(failed)?;
-            let whole = whole.ok_or_else(|| match &file {
-                Some(_) => format!("{}: larger than 1 GB", path.display()),
-                None => "standard input is larger than 1 GB".to_owned(),
-            })?;
-            Some(whole)
+            let named = file.is_some();
+            Some(held_pdf(head, &mut reader, HELD_PDF_LIMIT, &path, named)?)
         } else {
             None
         };
@@ -173,18 +169,22 @@ pub(super) fn open(
     })
 }
 
-/// The PDF that starts with `head` and goes on in `reader`, whole, or `None`
-/// when it is more than `limit` bytes.
-pub(super) fn hold_pdf(
+/// The PDF that starts with `head` and goes on in `reader`, whole, held in
+/// memory. It is an error when it is more than `limit` bytes, which says so
+/// as standard input, or as `path` when `named`, a pipe given by its path.
+pub(super) fn held_pdf(
     head: Vec<u8>,
     reader: &mut dyn Read,
     limit: u64,
-) -> io::Result<Option<Vec<u8>>> {
-    if head.len() as u64 > limit {
-        return Ok(None);
-    }
-    let room = limit - head.len() as u64;
-    Ok(read_at_most(reader, room)?.map(|rest| [head, rest].concat()))
+    path: &Path,
+    named: bool,
+) -> Result<Vec<u8>, String> {
+    let whole = read_at_most(Cursor::new(head).chain(reader), limit)
+        .map_err(|error| format!("{}: {error}", path.display()))?;
+    whole.ok_or_else(|| match named {
+        true => format!("{}: larger than 1 GB", path.display()),
+        false => "standard input is larger than 1 GB".to_owned(),
+    })
 }
 
 /// The text that starts with `head` and goes on in `reader`, read to its
