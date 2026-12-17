@@ -102,6 +102,9 @@ NEXTEST = python3 scripts/slow-tests.py
 # container) in two runs in a row goes on this list by itself, first in it,
 # through $(NEXTEST); commit the change.
 SLOW_TESTS = \
+	pager::tests::image_budget::going_back_to_a_view_whose_photos_were_let_go_of_draws_them_from_its_kept_layout \
+	pager::tests::image_budget::with_a_small_budget_no_photo_loads_twice_while_the_view_stays_still \
+	typeset::parse::html::tests::table::a_document_nested_to_the_cap_lays_out_in_both_layouts \
 	pager::tests::image_budget::reading_mode_off_and_back_within_the_budget_finds_the_copies_the_budget_kept \
 	pager::tests::image_budget::a_view_that_closes_has_its_copies_forgotten \
 	pager::tests::image_budget::an_animation_let_go_of_is_read_again_and_plays_when_started \
