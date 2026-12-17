@@ -244,8 +244,7 @@ impl External {
     fn new_dir(&self, parent: &Path, prefix: &str) -> io::Result<TempDir> {
         let host = format!("{}\n", host_name());
         loop {
-            let n = self.work.next();
-            let name = format!("{prefix}{}-{n}", process::id());
+            let name = self.work.name(prefix);
             let dir = parent.join(&name);
             let making = parent.join(format!("{name}{MAKING}"));
             // Left over from an earlier kiri with the same process id, or

@@ -289,3 +289,15 @@ fn dropping_a_living_program_kills_what_it_started() {
     });
     assert!(gone, "the sleep {pid} is still running");
 }
+
+#[test]
+fn what_work_names_is_read_back_as_this_process() {
+    let work = Work::new();
+    let me = rustix::process::Pid::from_raw(process::id() as i32);
+    let name = work.name("");
+    assert_eq!(owner(&name), me);
+    assert_eq!(owner(&format!("{name}{MAKING}")), me);
+    assert_ne!(name, work.name(""));
+    // With a prefix it is not a name of the work directory.
+    assert_eq!(owner(&work.name("kiri-diagram-")), None);
+}

@@ -1,8 +1,8 @@
 //! Programs kiri starts and watches: waiting for one, stopping it, what it
 //! says, and the directories it works in.
 //!
-//! Diagrams drawn by external programs use it today; the PDF worker will
-//! use it too. Nothing here knows what the program is for.
+//! Several parts of kiri use it, each for its own kind of program. Nothing
+//! here knows what a program is for.
 
 use std::fs::{self, File};
 use std::io::{self, Read};
@@ -27,9 +27,12 @@ impl Work {
         Work::default()
     }
 
-    /// The number for the next directory's name.
-    pub fn next(&self) -> usize {
-        self.made.fetch_add(1, Ordering::Relaxed)
+    /// The name for the next directory: `prefix`, the id of this process
+    /// and a number. [`remove_stale`] reads the process back with
+    /// [`owner`], when `prefix` is empty.
+    pub fn name(&self, prefix: &str) -> String {
+        let n = self.made.fetch_add(1, Ordering::Relaxed);
+        format!("{prefix}{}-{n}", process::id())
     }
 
     /// The first time, removes from `work` what a kiri that has ended left
@@ -39,12 +42,12 @@ impl Work {
     }
 }
 
-/// The file in each directory for a diagram's files that names the machine
-/// it was made on.
+/// The file in each directory a program works in that names the machine it
+/// was made on.
 pub const HOST_FILE: &str = "host";
 
-/// What the name of a directory for a diagram's files ends in until the
-/// file that names the machine is in it.
+/// What the name of a directory a program works in ends in until the file
+/// that names the machine is in it.
 pub const MAKING: &str = ".new";
 
 /// This machine's name, as `uname -n` gives it.
@@ -71,9 +74,23 @@ impl Drop for TempDir {
     }
 }
 
+/// The process whose directory `name` is, as [`Work::name`] names it
+/// without a prefix, also while it is being made (the name then ends in
+/// [`MAKING`]); `None` for any other name.
+pub fn owner(name: &str) -> Option<rustix::process::Pid> {
+    let name = name.strip_suffix(MAKING).unwrap_or(name);
+    let (pid, n) = name.split_once('-')?;
+    let (id, number) = (pid.parse::<i32>().ok()?, n.parse::<usize>().ok()?);
+    // Only the names kiri gives, without signs or leading zeros.
+    if format!("{id}-{number}") != name {
+        return None;
+    }
+    rustix::process::Pid::from_raw(id)
+}
+
 /// Removes the directories in `work` that a kiri on this machine, named
 /// `host`, left there when it ended, such as one killed while a program
-/// drew: those named, as `new_dir` names them, by the id of a process that
+/// ran: those named, as [`Work::name`] names them, by the id of a process that
 /// no longer runs, and whose file names this machine. A directory whose
 /// process still runs, or might, is left alone, as is one that names
 /// another machine, whose processes kiri cannot see, and anything else in
@@ -83,7 +100,7 @@ impl Drop for TempDir {
 /// another machine is still writing the file.
 pub fn remove_stale(work: &Path, host: &str) {
     use rustix::io::Errno;
-    use rustix::process::{Pid, test_kill_process};
+    use rustix::process::test_kill_process;
 
     let Ok(entries) = fs::read_dir(work) else {
         return;
@@ -93,19 +110,7 @@ pub fn remove_stale(work: &Path, host: &str) {
         let Some(name) = name.to_str() else {
             continue;
         };
-        // Also one that a kiri was making when it was killed.
-        let name = name.strip_suffix(MAKING).unwrap_or(name);
-        let Some((pid, n)) = name.split_once('-') else {
-            continue;
-        };
-        let (Ok(id), Ok(number)) = (pid.parse::<i32>(), n.parse::<usize>()) else {
-            continue;
-        };
-        // Only the names kiri gives, without signs or leading zeros.
-        if format!("{id}-{number}") != name {
-            continue;
-        }
-        let Some(pid) = Pid::from_raw(id) else {
+        let Some(pid) = owner(name) else {
             continue;
         };
         let is_dir = entry.file_type().is_ok_and(|kind| kind.is_dir());
