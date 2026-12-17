@@ -1,0 +1,498 @@
+use std::collections::HashMap;
+use std::path::Path;
+use std::sync::mpsc::{self, Receiver};
+
+use super::*;
+use crate::testing::{Scratch, group_runs, timing_off};
+
+/// The longest a test waits for anything.
+const WAIT: Duration = Duration::from_secs(10);
+
+/// Draws page `$a`, `$b` pixels wide and `$a` tall.
+const DRAW: &str = r#"n=$((4*a*b)); printf 'RGBA %d %d %d\n' $n $b $a; head -c $n /dev/zero"#;
+
+/// The rules of a fake worker: short times, and no mark.
+fn rules() -> Rules {
+    Rules {
+        open: Duration::from_secs(2),
+        page: Duration::from_secs(2),
+        unwanted: Duration::from_millis(200),
+        mark: usize::MAX,
+    }
+}
+
+/// The script of a fake worker in `dir`: it notes its process id in `pids`
+/// and the words of each request in `log`, opens any document as two pages
+/// (as many as the file `pages` says, when there is one), and does `page`
+/// for a page, with the page's number in `$a` and its width in `$b`.
+fn script(dir: &Path, page: &str) -> String {
+    let dir = dir.display();
+    format!(
+        r#"echo $$ >> '{dir}/pids'
+        while read -r w a b; do
+          echo "$w $a" >> '{dir}/log'
+          case $w in
+            open)
+              dd bs=1 count=$b of=/dev/null 2>/dev/null
+              if [ "$(cat '{dir}/pages' 2>/dev/null)" = 3 ]; then
+                printf 'PAGES 12 3\n1 1\n1 1\n1 1\n'
+              else
+                printf 'PAGES 8 2\n1 1\n1 1\n'
+              fi ;;
+            page) {page} ;;
+          esac
+        done"#
+    )
+}
+
+/// A handle of fake workers, and the directory they note in.
+struct Fake {
+    handle: Option<Handle>,
+    dir: Scratch,
+}
+
+impl Fake {
+    /// A fake that does `page` for a page, as [`script`] says.
+    fn new(page: &str) -> Fake {
+        Fake::with(page, rules(), Order::default())
+    }
+
+    fn with(page: &str, rules: Rules, order: Order) -> Fake {
+        let dir = Scratch::new("worker-handle");
+        let spawn = spawn::script(&script(&dir, page));
+        let source = Source::Path("a.pdf".into());
+        let handle = Handle::start_with(source, spawn, rules, order).unwrap();
+        Fake {
+            handle: Some(handle),
+            dir,
+        }
+    }
+
+    fn handle(&self) -> &Handle {
+        self.handle.as_ref().unwrap()
+    }
+
+    /// Asks for page `number` as the picture `p<number>`, stopped by
+    /// `stop`, and gives what came on the receiver.
+    fn ask(&self, number: usize, stop: &Arc<AtomicBool>) -> Receiver<Result<RgbaImage, Failure>> {
+        let (sender, receiver) = mpsc::channel();
+        let page = Page {
+            number,
+            width: 1,
+            tallest: 100,
+        };
+        let key = ImageKey::from(format!("p{number}"));
+        self.handle()
+            .page(key, page, Arc::clone(stop), move |result| {
+                let _ = sender.send(result);
+            });
+        receiver
+    }
+
+    /// Page `number`, or why there is none.
+    fn page(&self, number: usize) -> Result<RgbaImage, Failure> {
+        self.ask(number, &Arc::default())
+            .recv_timeout(WAIT)
+            .unwrap()
+    }
+
+    /// The pages of the document, or why there are none.
+    fn open(&self) -> Result<Pages, Failure> {
+        let (sender, receiver) = mpsc::channel();
+        self.handle().open(move |result| {
+            let _ = sender.send(result);
+        });
+        receiver.recv_timeout(WAIT).unwrap()
+    }
+
+    fn lines(&self, name: &str) -> Vec<String> {
+        let text = std::fs::read_to_string(self.dir.join(name)).unwrap_or_default();
+        text.lines().map(str::to_owned).collect()
+    }
+
+    /// The process ids of the workers started, in order.
+    fn pids(&self) -> Vec<String> {
+        self.lines("pids")
+    }
+
+    /// The requests the workers were sent, in order.
+    fn log(&self) -> Vec<String> {
+        self.lines("log")
+    }
+
+    /// Waits until the workers have been sent `count` requests.
+    fn until_sent(&self, count: usize) {
+        let start = Instant::now();
+        while self.log().len() < count && start.elapsed() < WAIT {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(self.log().len() >= count, "{:?}", self.log());
+    }
+
+    /// Ends the handle, and checks that no process of any of its workers is
+    /// left.
+    fn end(mut self) {
+        drop(self.handle.take());
+        for pid in self.pids() {
+            assert!(gone(&pid), "a process of the worker {pid} runs");
+        }
+    }
+}
+
+/// Whether no process of the group `group` runs, waiting a moment for
+/// those killed to end: one that is not the group's leader is reaped by
+/// init.
+fn gone(group: &str) -> bool {
+    let start = Instant::now();
+    while group_runs(group) && start.elapsed() < Duration::from_secs(2) {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    !group_runs(group)
+}
+
+/// How tall a page that came is, which the fake makes its number.
+fn height(page: Result<RgbaImage, Failure>) -> u32 {
+    page.unwrap().height()
+}
+
+#[test]
+fn two_requests_are_answered_in_order_by_one_worker() {
+    let fake = Fake::new(DRAW);
+    assert_eq!(height(fake.page(1)), 1);
+    assert_eq!(height(fake.page(2)), 2);
+    assert_eq!(fake.log(), ["open path", "page 1", "page 2"]);
+    assert_eq!(fake.pids().len(), 1);
+    fake.end();
+}
+
+/// Asks for page 1 of `fake` with a reply that holds the handle's thread
+/// until the sender given back is dropped or sent to, once the page is
+/// drawn.
+fn held(fake: &Fake, done: &mpsc::Sender<usize>) -> mpsc::Sender<()> {
+    let (gate, held) = mpsc::channel::<()>();
+    let (started, start) = mpsc::channel();
+    let done = done.clone();
+    let page = Page {
+        number: 1,
+        width: 1,
+        tallest: 100,
+    };
+    fake.handle()
+        .page("p1".into(), page, Arc::default(), move |result| {
+            let _ = started.send(());
+            let _ = held.recv_timeout(WAIT);
+            let _ = done.send(result.map_or(0, |page| page.height() as usize));
+        });
+    start.recv_timeout(WAIT).unwrap();
+    gate
+}
+
+#[test]
+fn the_page_the_view_wants_first_goes_before_those_that_came_first() {
+    let order = Order::default();
+    let fake = Fake::with(DRAW, rules(), order.clone());
+    let place = |(at, name): (usize, &&str)| (ImageKey::from(*name), at);
+    order.set(
+        ["p3", "p2"]
+            .iter()
+            .enumerate()
+            .map(place)
+            .collect::<HashMap<_, _>>(),
+    );
+    let (done, drawn) = mpsc::channel();
+    let gate = held(&fake, &done);
+    let replies: Vec<_> = [4, 2, 3].map(|n| fake.ask(n, &Arc::default())).into();
+    drop(gate);
+    for reply in replies {
+        reply.recv_timeout(WAIT).unwrap().unwrap();
+    }
+    assert_eq!(drawn.recv_timeout(WAIT).unwrap(), 1);
+    assert_eq!(
+        fake.log(),
+        ["open path", "page 1", "page 3", "page 2", "page 4"]
+    );
+    fake.end();
+}
+
+#[test]
+fn a_stopped_request_is_not_sent_and_its_owner_is_told() {
+    let fake = Fake::new(DRAW);
+    let (done, _) = mpsc::channel();
+    let gate = held(&fake, &done);
+    let stop = Arc::new(AtomicBool::new(false));
+    let stopped = fake.ask(2, &stop);
+    stop.store(true, Ordering::SeqCst);
+    let third = fake.ask(3, &Arc::default());
+    drop(gate);
+    assert_eq!(stopped.recv_timeout(WAIT).unwrap(), Err(Failure::Stopped));
+    assert_eq!(height(third.recv_timeout(WAIT).unwrap()), 3);
+    assert_eq!(fake.log(), ["open path", "page 1", "page 3"]);
+    fake.end();
+}
+
+#[test]
+fn a_worker_that_hangs_is_killed_at_the_time_limit_and_the_next_request_starts_a_new_one() {
+    let page = format!("if [ $a = 1 ]; then sleep 30; else {DRAW}; fi");
+    let rules = Rules {
+        page: Duration::from_millis(500),
+        ..rules()
+    };
+    let fake = Fake::with(&page, rules, Order::default());
+    let start = Instant::now();
+    assert_eq!(fake.page(1), Err(Failure::Slow));
+    if !timing_off() {
+        assert!(
+            start.elapsed() < Duration::from_secs(5),
+            "{:?}",
+            start.elapsed()
+        );
+    }
+    let first = fake.pids()[0].clone();
+    assert!(gone(&first), "the hung worker {first} runs");
+    assert_eq!(height(fake.page(2)), 2);
+    assert_eq!(fake.pids().len(), 2);
+    fake.end();
+}
+
+#[test]
+fn a_worker_ended_by_a_signal_is_told_by_it_and_the_next_page_starts_a_new_one() {
+    let cases = [
+        (
+            "kill -KILL $$",
+            Failure::Undrawn("the worker ended by signal 9".into()),
+        ),
+        ("kill -XCPU $$", Failure::Cpu),
+        (
+            "echo 'memory allocation of 8 bytes failed' >&2; kill -ABRT $$",
+            Failure::Heap,
+        ),
+        ("kill -BUS $$", Failure::Changed),
+        (
+            "printf 'ERROR 9\\nencrypted'",
+            Failure::Undrawn("encrypted".into()),
+        ),
+        (
+            "printf 'RGBA 4 2 1\\n'",
+            Failure::Spoke("a page 2 pixels wide, asked 1".into()),
+        ),
+    ];
+    for (dies, told) in cases {
+        let page = format!("if [ $a = 1 ]; then {dies}; else {DRAW}; fi");
+        let fake = Fake::new(&page);
+        assert_eq!(fake.page(1), Err(told.clone()), "{dies}");
+        assert_eq!(height(fake.page(2)), 2, "{dies}");
+        // An error answer leaves the worker as it was.
+        let workers = if matches!(told, Failure::Undrawn(ref why) if why == "encrypted") {
+            1
+        } else {
+            2
+        };
+        assert_eq!(fake.pids().len(), workers, "{dies}");
+        fake.end();
+    }
+}
+
+/// Aborts as at the heap limit.
+const ABORT: &str = "echo 'memory allocation of 8 bytes failed' >&2; kill -ABRT $$";
+
+#[test]
+fn a_page_past_the_heap_limit_after_others_is_asked_once_more_of_a_new_worker() {
+    let dir = Scratch::new("worker-heap-once");
+    let marker = dir.join("aborted");
+    let marker = marker.display();
+    let page = format!(
+        "if [ $a = 2 ] && [ ! -e '{marker}' ]; then touch '{marker}'; {ABORT}; else {DRAW}; fi"
+    );
+    let fake = Fake::new(&page);
+    assert_eq!(height(fake.page(1)), 1);
+    assert_eq!(height(fake.page(2)), 2);
+    assert_eq!(
+        fake.log(),
+        ["open path", "page 1", "page 2", "open path", "page 2"]
+    );
+    assert_eq!(fake.pids().len(), 2);
+    fake.end();
+}
+
+#[test]
+fn a_page_past_the_heap_limit_is_asked_again_only_once() {
+    let fake = Fake::new(&format!("if [ $a = 2 ]; then {ABORT}; else {DRAW}; fi"));
+    assert_eq!(height(fake.page(1)), 1);
+    assert_eq!(fake.page(2), Err(Failure::Heap));
+    assert_eq!(fake.pids().len(), 2);
+    fake.end();
+}
+
+#[test]
+fn a_fresh_worker_past_the_heap_limit_is_told_at_once() {
+    let fake = Fake::new(ABORT);
+    assert_eq!(fake.page(1), Err(Failure::Heap));
+    assert_eq!(fake.pids().len(), 1);
+    fake.end();
+}
+
+#[test]
+fn a_worker_whose_pages_pass_the_mark_gives_way_to_a_new_one() {
+    let rules = Rules { mark: 8, ..rules() };
+    let fake = Fake::with(DRAW, rules, Order::default());
+    // Four bytes, under the mark; then eight more, past it.
+    assert_eq!(height(fake.page(1)), 1);
+    assert_eq!(height(fake.page(2)), 2);
+    assert_eq!(fake.pids().len(), 1);
+    assert_eq!(height(fake.page(1)), 1);
+    assert_eq!(fake.pids().len(), 2);
+    fake.end();
+}
+
+#[test]
+fn an_unwanted_page_at_work_gives_way_to_a_wanted_one_after_a_while() {
+    let page = format!("if [ $a = 1 ]; then sleep 30; else {DRAW}; fi");
+    let rules = Rules {
+        page: WAIT,
+        ..rules()
+    };
+    let fake = Fake::with(&page, rules, Order::default());
+    let stop = Arc::new(AtomicBool::new(false));
+    let unwanted = fake.ask(1, &stop);
+    fake.until_sent(2);
+    let start = Instant::now();
+    stop.store(true, Ordering::SeqCst);
+    let wanted = fake.ask(2, &Arc::default());
+    assert_eq!(unwanted.recv_timeout(WAIT).unwrap(), Err(Failure::Stopped));
+    assert_eq!(height(wanted.recv_timeout(WAIT).unwrap()), 2);
+    if !timing_off() {
+        let waited = start.elapsed();
+        assert!(waited < Duration::from_secs(3), "{waited:?}");
+    }
+    assert_eq!(fake.pids().len(), 2);
+    fake.end();
+}
+
+#[test]
+fn an_unwanted_page_at_work_is_waited_for_when_nothing_wanted_waits() {
+    let page = format!("if [ $a = 1 ]; then sleep 0.5; fi; {DRAW}");
+    let fake = Fake::new(&page);
+    let stop = Arc::new(AtomicBool::new(false));
+    let unwanted = fake.ask(1, &stop);
+    fake.until_sent(2);
+    stop.store(true, Ordering::SeqCst);
+    assert_eq!(height(unwanted.recv_timeout(WAIT).unwrap()), 1);
+    assert_eq!(height(fake.page(2)), 2);
+    assert_eq!(fake.pids().len(), 1);
+    fake.end();
+}
+
+#[test]
+fn what_a_worker_says_on_standard_error_does_not_hold_it_up() {
+    let page = format!("head -c 300000 /dev/zero >&2; {DRAW}");
+    let fake = Fake::new(&page);
+    assert_eq!(height(fake.page(1)), 1);
+    assert_eq!(height(fake.page(2)), 2);
+    fake.end();
+}
+
+#[test]
+fn reloading_ends_the_worker_and_the_new_one_s_pages_are_the_baseline() {
+    let fake = Fake::new(DRAW);
+    assert_eq!(fake.open().unwrap().count, 2);
+    std::fs::write(fake.dir.join("pages"), "3").unwrap();
+    // The worker that lives has the document open as it was.
+    assert_eq!(fake.open().unwrap().count, 2);
+    assert!(fake.handle().reload());
+    assert_eq!(fake.open().unwrap().count, 3);
+    assert_eq!(height(fake.page(3)), 3);
+    assert_eq!(fake.pids().len(), 2);
+    let first = fake.pids()[0].clone();
+    assert!(gone(&first), "the old worker {first} runs");
+    fake.end();
+}
+
+#[test]
+fn a_new_worker_that_finds_other_pages_tells_that_the_file_changed() {
+    let fake = Fake::new(&format!(
+        "if [ $a = 1 ]; then kill -KILL $$; else {DRAW}; fi"
+    ));
+    assert_eq!(fake.open().unwrap().count, 2);
+    assert!(fake.page(1).is_err());
+    std::fs::write(fake.dir.join("pages"), "3").unwrap();
+    assert_eq!(fake.page(2), Err(Failure::Changed));
+    assert_eq!(fake.page(2), Err(Failure::Changed));
+    fake.end();
+}
+
+#[test]
+fn a_document_from_standard_input_is_not_reloaded() {
+    let dir = Scratch::new("worker-stdin");
+    let spawn = spawn::script(&script(&dir, DRAW));
+    let source = Source::Bytes(b"%PDF-1.7".to_vec());
+    let handle = Handle::start_with(source, spawn, rules(), Order::default()).unwrap();
+    assert!(!handle.reload());
+    let (sender, receiver) = mpsc::channel();
+    handle.open(move |result| {
+        let _ = sender.send(result);
+    });
+    assert_eq!(receiver.recv_timeout(WAIT).unwrap().unwrap().count, 2);
+    drop(handle);
+    let log = std::fs::read_to_string(dir.join("log")).unwrap();
+    assert_eq!(log, "open bytes\n");
+}
+
+#[test]
+fn dropping_the_handle_kills_its_worker_at_work_and_tells_the_owner() {
+    let fake = Fake::new("sleep 30 & wait");
+    let at_work = fake.ask(1, &Arc::default());
+    let waiting = fake.ask(2, &Arc::default());
+    fake.until_sent(2);
+    let start = Instant::now();
+    let pids = fake.pids();
+    fake.end();
+    if !timing_off() {
+        assert!(
+            start.elapsed() < Duration::from_secs(1),
+            "{:?}",
+            start.elapsed()
+        );
+    }
+    assert_eq!(at_work.recv_timeout(WAIT).unwrap(), Err(Failure::Stopped));
+    assert_eq!(waiting.recv_timeout(WAIT).unwrap(), Err(Failure::Stopped));
+    assert_eq!(pids.len(), 1);
+}
+
+#[test]
+fn a_request_whose_work_panics_is_told_and_the_next_is_done() {
+    let dir = Scratch::new("worker-panic");
+    let fake = spawn::script(&script(&dir, DRAW));
+    let first = AtomicBool::new(true);
+    let spawn: Spawn = Arc::new(move || {
+        assert!(!first.swap(false, Ordering::SeqCst), "a spawn that panics");
+        fake()
+    });
+    let source = Source::Path("a.pdf".into());
+    let handle = Handle::start_with(source, spawn, rules(), Order::default()).unwrap();
+    let fake = Fake {
+        handle: Some(handle),
+        dir,
+    };
+    let why = Failure::Undrawn("kiri's handle of the worker failed".into());
+    assert_eq!(fake.page(1), Err(why));
+    assert_eq!(height(fake.page(2)), 2);
+    fake.end();
+}
+
+#[test]
+fn kiri_s_own_program_is_started_as_the_worker() {
+    // In a test that program is the test's, which refuses `--worker`: its
+    // open is told why, and nothing is left running.
+    let source = Source::Path("a.pdf".into());
+    let limits = Limits {
+        cpu: 1,
+        heap: 1 << 20,
+    };
+    let handle = Handle::start(source, limits, Order::default()).unwrap();
+    let (sender, receiver) = mpsc::channel();
+    handle.open(move |result| {
+        let _ = sender.send(result);
+    });
+    let opened = receiver.recv_timeout(WAIT).unwrap();
+    assert!(matches!(opened, Err(Failure::Undrawn(_))), "{opened:?}");
+}

@@ -471,6 +471,12 @@ impl Living {
         }
     }
 
+    /// Its process id, which is also its process group's when it leads
+    /// one.
+    pub fn id(&self) -> u32 {
+        self.child.id()
+    }
+
     /// What it has said on standard error so far, up to [`SAID`].
     pub fn said(&self) -> &[u8] {
         &self.pipes.said

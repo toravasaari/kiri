@@ -89,6 +89,36 @@ pub(crate) fn runs(pid: &str) -> bool {
     }
 }
 
+/// Whether a process of the process group `group` runs, zombies left out,
+/// as [`runs`] tells.
+pub(crate) fn group_runs(group: &str) -> bool {
+    if cfg!(target_os = "linux") {
+        let Ok(entries) = std::fs::read_dir("/proc") else {
+            return false;
+        };
+        entries.flatten().any(|entry| {
+            let stat = std::fs::read_to_string(entry.path().join("stat"));
+            // `pid (name) state ppid pgrp ...`, the name in parentheses.
+            stat.is_ok_and(|stat| {
+                let Some((_, rest)) = stat.rsplit_once(") ") else {
+                    return false;
+                };
+                let fields: Vec<&str> = rest.split(' ').collect();
+                fields.first().is_some_and(|state| *state != "Z") && fields.get(2) == Some(&group)
+            })
+        })
+    } else {
+        let out = std::process::Command::new("ps")
+            .args(["-A", "-o", "pgid=,stat="])
+            .output()
+            .expect("ps runs");
+        String::from_utf8_lossy(&out.stdout).lines().any(|line| {
+            let mut words = line.split_whitespace();
+            words.next() == Some(group) && words.next().is_some_and(|state| !state.starts_with('Z'))
+        })
+    }
+}
+
 /// The configuration of every property test: `PROPTEST_CASES` cases when
 /// that is set, as `make props` does for a deep run, and a few otherwise,
 /// so that `make check` stays quick. A property test must use this and not
