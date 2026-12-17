@@ -3,9 +3,136 @@
 //! the work does to the process cannot harm the pager.
 //!
 //! The worker reads one request at a time on its standard input and writes
-//! one answer to each on its standard output (`protocol.rs`). docs/pdf.md
-//! tells how it is started and what it says.
+//! one answer to each on its standard output (`protocol.rs`, `serve.rs`),
+//! within limits it sets on itself (`limits.rs`). Its arguments are the
+//! protocol it is to speak, which it checks first, and then the limits.
+//! docs/pdf.md tells how it is started and what it says.
+
+use std::io;
+use std::process::ExitCode;
+
+use image::RgbaImage;
+
+use limits::Limits;
+use protocol::{Answer, PROTOCOL, Size, Source, write_answer};
+use serve::{Work, serve};
 
 pub mod limits;
 pub mod protocol;
 pub mod serve;
+
+/// The stack of the thread the worker works on: drawing a page may recurse
+/// once for each level of nesting in the file.
+const STACK: usize = 64 << 20;
+
+/// Runs this process as kiri's worker with `arguments`, those of
+/// `--worker`, until its standard input ends or a request breaks the
+/// protocol.
+pub fn main(arguments: &[String]) -> ExitCode {
+    match run(arguments) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(Ended::Refused(why)) => {
+            eprintln!("kiri: {}", crate::term::printable(&why));
+            ExitCode::FAILURE
+        }
+        // As a panic on the main thread ends a process.
+        Err(Ended::Panicked) => ExitCode::from(101),
+    }
+}
+
+/// Why the worker ended before the end of its input.
+enum Ended {
+    /// A request, its arguments or a limit could not be taken: why.
+    Refused(String),
+    /// The work panicked, which has said so on standard error.
+    Panicked,
+}
+
+/// The worker's run, as [`main`] says.
+fn run(arguments: &[String]) -> Result<(), Ended> {
+    // Told on standard output too, as the answer to the first request.
+    let refused = |why: String| {
+        let _ = write_answer(&mut io::stdout(), &Answer::Error(why.clone()));
+        Ended::Refused(why)
+    };
+    let limits = self::arguments(arguments).map_err(refused)?;
+    (limits::no_core()).map_err(|error| refused(format!("core files stay on: {error}")))?;
+    crate::heap::HEAP.set_limit(limits.heap);
+    let work = move || {
+        let mut arm = || {
+            (limits::arm_cpu(limits.cpu))
+                .map_err(|error| format!("the CPU time cannot be limited: {error}"))
+        };
+        serve(
+            &mut Unbuilt,
+            &mut io::stdin().lock(),
+            &mut io::stdout().lock(),
+            &mut arm,
+        )
+    };
+    let worker = std::thread::Builder::new()
+        .name("worker".into())
+        .stack_size(STACK)
+        .spawn(work)
+        .map_err(|error| refused(format!("no thread to work on: {error}")))?;
+    match worker.join() {
+        Ok(ended) => ended.map_err(Ended::Refused),
+        Err(_) => Err(Ended::Panicked),
+    }
+}
+
+/// The limits that `arguments` ask for: `PROTOCOL [CPU [HEAP]]`, the CPU
+/// seconds a request may take and the heap limit in bytes, each a default
+/// when it is not given. A protocol other than this kiri's is refused
+/// before anything else is read, since another protocol may take other
+/// arguments.
+fn arguments(arguments: &[String]) -> Result<Limits, String> {
+    let (protocol, rest) = arguments.split_first().unzip();
+    let protocol = protocol.map_or("", String::as_str);
+    if protocol != PROTOCOL.to_string() {
+        return Err(format!(
+            "kiri's worker speaks protocol {PROTOCOL}, not \"{}\"",
+            crate::term::printable(protocol)
+        ));
+    }
+    let rest = rest.unwrap_or_default();
+    if rest.len() > 2 {
+        return Err(format!(
+            "{} arguments after the protocol, at most 2",
+            rest.len()
+        ));
+    }
+    let positive = |word: &String, what: &str| {
+        let n = word
+            .parse()
+            .ok()
+            .filter(|&n: &u64| n > 0 && !word.starts_with('+'));
+        n.ok_or_else(|| format!("not a {what}: \"{}\"", crate::term::printable(word)))
+    };
+    let cpu = rest.first().map(|word| positive(word, "number of seconds"));
+    let heap = rest.get(1).map(|word| positive(word, "number of bytes"));
+    Ok(Limits {
+        cpu: cpu.transpose()?.unwrap_or(limits::CPU),
+        heap: match heap.transpose()? {
+            Some(heap) => usize::try_from(heap).unwrap_or(usize::MAX),
+            None => limits::HEAP,
+        },
+    })
+}
+
+/// The work of this kiri, which cannot draw PDF pages yet: it refuses to
+/// open a document.
+struct Unbuilt;
+
+impl Work for Unbuilt {
+    fn open(&mut self, _: Source) -> Result<Vec<Size>, String> {
+        Err("this kiri cannot draw PDF pages yet".into())
+    }
+
+    fn page(&mut self, _: usize, _: u32) -> Result<RgbaImage, String> {
+        Err("no document is open".into())
+    }
+}
+
+#[cfg(test)]
+mod tests;

@@ -1,0 +1,186 @@
+//! kiri's worker mode, `kiri --worker`, run as the built binary: what it
+//! does without drawing, which is all this kiri does. The answers are read
+//! with the protocol's own functions.
+
+use std::io::{Read, Write};
+use std::os::unix::process::ExitStatusExt;
+use std::process::{Child, Output, Stdio};
+use std::thread;
+
+use kiri::load::worker::protocol::{Answer, Expect, PROTOCOL, complete, parse_answer};
+
+use crate::common::{Scratch, command};
+
+/// `kiri --worker` with `arguments`, its standard input `input`, run to its
+/// end.
+fn worker(dir: &Scratch, arguments: &[&str], input: &[u8]) -> Output {
+    let mut child = started(dir, arguments);
+    let mut stdin = child.stdin.take().unwrap();
+    let input = input.to_vec();
+    // A worker that ends early leaves the rest of the input unread.
+    let writer = thread::spawn(move || {
+        let _ = stdin.write_all(&input);
+    });
+    let output = child.wait_with_output().unwrap();
+    writer.join().unwrap();
+    output
+}
+
+/// `kiri --worker` with `arguments`, its standard streams pipes.
+fn started(dir: &Scratch, arguments: &[&str]) -> Child {
+    command(dir)
+        .arg("--worker")
+        .args(arguments)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap()
+}
+
+/// The answers in `bytes`, read as the pager reads the answer to a page
+/// 100 pixels wide.
+fn answers(mut bytes: &[u8]) -> Vec<Answer> {
+    let expect = Expect::Page {
+        width: 100,
+        tallest: 1000,
+    };
+    let mut answers = Vec::new();
+    while !bytes.is_empty() {
+        let length = complete(bytes, expect).unwrap().expect("a whole answer");
+        answers.extend(parse_answer(&bytes[..length], expect).unwrap());
+        bytes = &bytes[length..];
+    }
+    answers
+}
+
+fn errors(output: &Output) -> Vec<String> {
+    let errors = answers(&output.stdout)
+        .into_iter()
+        .map(|answer| match answer {
+            Answer::Error(why) => why,
+            other => panic!("not an error: {other:?}"),
+        });
+    errors.collect()
+}
+
+#[test]
+fn the_worker_is_not_in_the_help() {
+    let dir = Scratch::new("worker-help");
+    for flag in ["-h", "--help"] {
+        let output = command(&dir).arg(flag).output().unwrap();
+        assert!(output.status.success());
+        let help = String::from_utf8_lossy(&output.stdout);
+        assert!(help.contains("--zoom"), "{help}");
+        assert!(!help.contains("worker"), "{help}");
+    }
+}
+
+#[test]
+fn the_worker_is_in_no_completion_script() {
+    let dir = Scratch::new("worker-completions");
+    for shell in ["bash", "zsh", "fish"] {
+        let output = command(&dir)
+            .args(["--completions", shell])
+            .output()
+            .unwrap();
+        let script = String::from_utf8_lossy(&output.stdout);
+        assert!(script.contains("zoom"), "{script}");
+        assert!(!script.contains("worker"), "{shell}");
+    }
+}
+
+#[test]
+fn the_worker_starts_only_with_its_option_first() {
+    let dir = Scratch::new("worker-second");
+    let output = command(&dir)
+        .args(["a.md", "--worker", "1"])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+    let said = String::from_utf8_lossy(&output.stderr);
+    assert!(said.contains("unexpected argument '--worker'"), "{said}");
+}
+
+#[test]
+fn a_worker_of_another_protocol_refuses_to_start() {
+    let dir = Scratch::new("worker-protocol");
+    let output = worker(&dir, &["999", "10"], b"page 1 100\n");
+    let refused = format!("kiri's worker speaks protocol {PROTOCOL}, not \"999\"");
+    assert_eq!(errors(&output), [refused]);
+    assert_eq!(output.status.code(), Some(1));
+}
+
+#[test]
+fn a_worker_ends_at_the_end_of_its_input() {
+    let dir = Scratch::new("worker-end");
+    let output = worker(&dir, &["1"], b"");
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(output.stdout, b"");
+}
+
+#[test]
+fn a_request_that_is_no_request_ends_the_worker() {
+    let dir = Scratch::new("worker-request");
+    let input = b"open path 5\nx.pdfpage 1 100\nhello\npage 1 100\n";
+    let output = worker(&dir, &["1"], input);
+    let expected = [
+        "this kiri cannot draw PDF pages yet",
+        "no document is open",
+        "not a request: \"hello\"",
+    ];
+    assert_eq!(errors(&output), expected);
+    assert_eq!(output.status.code(), Some(1));
+}
+
+#[test]
+fn a_request_past_the_heap_limit_aborts_the_worker() {
+    let dir = Scratch::new("worker-heap");
+    let mut input = b"open bytes 8000000\n".to_vec();
+    input.resize(input.len() + 8_000_000, b'%');
+    let output = worker(&dir, &["1", "10", "1048576"], &input);
+    assert_eq!(output.status.signal(), Some(libc::SIGABRT), "{output:?}");
+    let said = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        said.contains("memory allocation of 8000000 bytes failed"),
+        "{said}"
+    );
+}
+
+/// The soft and the hard limit of the row of `/proc/<pid>/limits` that
+/// starts with `name`.
+#[cfg(target_os = "linux")]
+fn limit(pid: &str, name: &str) -> (String, String) {
+    let limits = std::fs::read_to_string(format!("/proc/{pid}/limits")).unwrap();
+    let row = limits.lines().find(|row| row.starts_with(name)).unwrap();
+    let mut words = row[name.len()..].split_whitespace();
+    (words.next().unwrap().into(), words.next().unwrap().into())
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn the_worker_limits_its_core_files_and_its_cpu_time() {
+    let dir = Scratch::new("worker-limits");
+    let mut child = started(&dir, &["1", "7"]);
+    let mut stdin = child.stdin.take().unwrap();
+    stdin.write_all(b"page 1 100\n").unwrap();
+    // Its answer tells that it has armed the limit for the request.
+    let mut heard = Vec::new();
+    let mut stdout = child.stdout.take().unwrap();
+    while complete(&heard, Expect::Pages).unwrap().is_none() {
+        let mut buf = [0; 256];
+        let n = stdout.read(&mut buf).unwrap();
+        assert!(n > 0, "{heard:?}");
+        heard.extend_from_slice(&buf[..n]);
+    }
+    let pid = child.id().to_string();
+    let (_, hard) = limit("self", "Max cpu time");
+    let (soft_cpu, hard_cpu) = limit(&pid, "Max cpu time");
+    let core = limit(&pid, "Max core file size");
+    drop(stdin);
+    assert!(child.wait().unwrap().success());
+    // What it has used, rounded up to a second, and the 7 it was given.
+    assert!(["8", "9"].contains(&soft_cpu.as_str()), "{soft_cpu}");
+    assert_eq!(hard_cpu, hard);
+    assert_eq!(core, ("0".into(), "0".into()));
+}

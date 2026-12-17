@@ -17,6 +17,15 @@ pub const CPU: u64 = 10;
 /// The heap limit in bytes, unless the pager says otherwise: 2 GiB.
 pub const HEAP: usize = 2 << 30;
 
+/// The limits of a worker.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Limits {
+    /// The CPU seconds a request may take.
+    pub cpu: u64,
+    /// The heap limit in bytes.
+    pub heap: usize,
+}
+
 /// Turns off core files for this process, its hard limit too, so that a
 /// worker that a hostile file ends leaves none.
 pub fn no_core() -> io::Result<()> {
