@@ -30,6 +30,7 @@ impl Work for Fake {
                 return Ok(Opened {
                     count: 20_000,
                     sizes: vec![size; LISTED],
+                    file: None,
                 });
             }
             _ => vec![
@@ -46,6 +47,7 @@ impl Work for Fake {
         Ok(Opened {
             count: sizes.len(),
             sizes,
+            file: None,
         })
     }
 
@@ -153,7 +155,7 @@ fn requests_are_answered_in_order_one_at_a_time() {
     let (ended, answers, log) = served(&requests);
     assert_eq!(ended, Ok(()));
     assert_eq!(answers.len(), 3);
-    assert!(matches!(&answers[0], Answer::Pages { count: 2, sizes } if sizes.len() == 2));
+    assert!(matches!(&answers[0], Answer::Pages { count: 2, sizes, .. } if sizes.len() == 2));
     assert_eq!(answers[1..], [page(1, 10), page(0, 4)]);
     // The limits are armed before each request, and each answer is written
     // before the next request is done.

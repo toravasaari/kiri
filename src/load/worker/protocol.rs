@@ -17,7 +17,10 @@
 //! first [`LISTED`] pages in points, `RGBA` answers a page with its width,
 //! its height and its pixels, and `ERROR` answers any request with a line of
 //! text. A kind the pager does not know is skipped by its length, so that a
-//! later kiri can send more without a new [`PROTOCOL`].
+//! later kiri can send more without a new [`PROTOCOL`]. So `FILE`, the
+//! identity of the file an open mapped, comes on a line of its own just
+//! before `PAGES`: a pager that knows it reads the two as one answer, and
+//! one that does not skips it.
 //!
 //! The pager checks each answer against what it asked ([`Expect`]) as soon
 //! as the header is in, before the body comes: a page of another width, one
@@ -63,6 +66,7 @@ const LONGEST_SIZE: usize = 64;
 const PAGES: &str = "PAGES";
 const RGBA: &str = "RGBA";
 const ERROR: &str = "ERROR";
+const FILE: &str = "FILE";
 
 /// What the pager asks the worker.
 #[derive(Debug, PartialEq)]
@@ -86,9 +90,14 @@ pub enum Source {
 /// What the worker answers.
 #[derive(Debug, PartialEq)]
 pub enum Answer {
-    /// The pages of the document opened: how many there are, and the size
-    /// of the first [`LISTED`] of them, or of all when there are fewer.
-    Pages { count: usize, sizes: Vec<Size> },
+    /// The pages of the document opened: how many there are, the size of
+    /// the first [`LISTED`] of them, or of all when there are fewer, and
+    /// the identity of its file when it was opened from one.
+    Pages {
+        count: usize,
+        sizes: Vec<Size>,
+        file: Option<FileIdentity>,
+    },
     /// A page, drawn.
     Page(RgbaImage),
     /// Why the request could not be done, as one line of text.
@@ -100,6 +109,23 @@ pub enum Answer {
 pub struct Size {
     pub width: f32,
     pub height: f32,
+}
+
+/// Which file an open mapped, and as it was then: the worker sends it with
+/// the pages, and answers a page with an error when the file is no longer
+/// so, and the pager can tell from it whether a new worker opened the same
+/// file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FileIdentity {
+    /// The device that holds it.
+    pub device: u64,
+    /// Its number on that device.
+    pub inode: u64,
+    /// Its length in bytes.
+    pub size: u64,
+    /// When it was last written: seconds since 1970, which may be before,
+    /// and nanoseconds within the second.
+    pub modified: (i64, u32),
 }
 
 /// What the pager expects in answer to a request.
@@ -210,7 +236,15 @@ pub fn read_request(line: &[u8], from: &mut dyn Read) -> Result<Request, String>
 /// Writes `answer` to `to`, and flushes it.
 pub fn write_answer(to: &mut dyn Write, answer: &Answer) -> io::Result<()> {
     match answer {
-        Answer::Pages { count, sizes } => {
+        Answer::Pages { count, sizes, file } => {
+            if let Some(file) = file {
+                let (seconds, nanoseconds) = file.modified;
+                let (device, inode, size) = (file.device, file.inode, file.size);
+                writeln!(
+                    to,
+                    "{FILE} 0 {device} {inode} {size} {seconds} {nanoseconds}"
+                )?;
+            }
             let mut body = String::new();
             for size in sizes.iter().take(LISTED) {
                 let _ = writeln!(body, "{} {}", size.width, size.height);
@@ -239,7 +273,14 @@ pub fn complete(heard: &[u8], expect: Expect) -> Result<Option<usize>, String> {
     let Some(header) = header(heard)? else {
         return Ok(None);
     };
-    kind(&header, expect)?;
+    if let Kind::File(_) = kind(&header, expect)? {
+        // The pages that follow are the rest of the answer.
+        let rest = &heard[header.size..];
+        if header_kind(rest)?.is_some_and(|kind| kind != PAGES) {
+            return Err(format!("an answer {FILE} that {PAGES} does not follow"));
+        }
+        return Ok(complete(rest, expect)?.map(|length| header.size + length));
+    }
     let whole = (header.size.checked_add(header.length))
         .ok_or_else(|| format!("an answer of {} bytes", header.length))?;
     Ok((heard.len() >= whole).then_some(whole))
@@ -249,20 +290,41 @@ pub fn complete(heard: &[u8], expect: Expect) -> Result<Option<usize>, String> {
 /// for a kind this kiri does not know, which is skipped.
 pub fn parse_answer(whole: &[u8], expect: Expect) -> Result<Option<Answer>, String> {
     let header = header(whole)?.ok_or("an answer without a header")?;
-    let body = (whole.get(header.size..))
-        .filter(|body| body.len() == header.length)
-        .ok_or("an answer shorter or longer than its header says")?;
+    let body = || {
+        (whole.get(header.size..))
+            .filter(|body| body.len() == header.length)
+            .ok_or("an answer shorter or longer than its header says")
+    };
     Ok(Some(match kind(&header, expect)? {
+        Kind::File(file) => return pages_of(&whole[header.size..], file, expect),
         Kind::Pages { count } => Answer::Pages {
             count,
-            sizes: page_sizes(body, count)?,
+            sizes: page_sizes(body()?, count)?,
+            file: None,
         },
         Kind::Page { width, height } => Answer::Page(
-            RgbaImage::from_raw(width, height, body.to_vec()).ok_or("a page of no size")?,
+            RgbaImage::from_raw(width, height, body()?.to_vec()).ok_or("a page of no size")?,
         ),
-        Kind::Error => Answer::Error(one_line(&String::from_utf8_lossy(body))),
-        Kind::Unknown => return Ok(None),
+        Kind::Error => Answer::Error(one_line(&String::from_utf8_lossy(body()?))),
+        Kind::Unknown => {
+            body()?;
+            return Ok(None);
+        }
     }))
+}
+
+/// The pages of the file `file`, which `rest` must be, read as
+/// [`parse_answer`] reads them.
+fn pages_of(rest: &[u8], file: FileIdentity, expect: Expect) -> Result<Option<Answer>, String> {
+    let pages = match header_kind(rest)? {
+        Some(PAGES) => parse_answer(rest, expect)?,
+        _ => None,
+    };
+    let Some(Answer::Pages { count, sizes, .. }) = pages else {
+        return Err(format!("an answer {FILE} that {PAGES} does not follow"));
+    };
+    let file = Some(file);
+    Ok(Some(Answer::Pages { count, sizes, file }))
 }
 
 /// The header line of an answer.
@@ -300,10 +362,23 @@ fn header(heard: &[u8]) -> Result<Option<Header<'_>>, String> {
     }))
 }
 
+/// The kind of the answer `heard` starts with; `None` while its header
+/// line is not whole.
+fn header_kind(heard: &[u8]) -> Result<Option<&str>, String> {
+    Ok(header(heard)?.map(|header| header.kind))
+}
+
 /// What an answer is, as its header says.
 enum Kind {
-    Pages { count: usize },
-    Page { width: u32, height: u32 },
+    /// The identity of a file, which the pages follow.
+    File(FileIdentity),
+    Pages {
+        count: usize,
+    },
+    Page {
+        width: u32,
+        height: u32,
+    },
     Error,
     Unknown,
 }
@@ -360,7 +435,27 @@ fn kind(header: &Header<'_>, expect: Expect) -> Result<Kind, String> {
         }
         (ERROR, _) if words.is_empty() => longest(LONGEST_ERROR).map(|()| Kind::Error),
         (ERROR, _) => Err(wrong()),
-        (PAGES | RGBA, _) => Err(format!(
+        (FILE, Expect::Pages) => {
+            let [device, inode, size, seconds, nanoseconds] = words else {
+                return Err(wrong());
+            };
+            let seconds = match seconds.strip_prefix('-') {
+                Some(before) => number::<i64>(before).filter(|&n| n > 0).map(|n| -n),
+                None => number(seconds),
+            };
+            let nanoseconds = number(nanoseconds).filter(|&n: &u32| n < 1_000_000_000);
+            let file = (|| {
+                Some(FileIdentity {
+                    device: number(device)?,
+                    inode: number(inode)?,
+                    size: number(size)?,
+                    modified: (seconds?, nanoseconds?),
+                })
+            })();
+            longest(0)?;
+            file.map(Kind::File).ok_or_else(wrong)
+        }
+        (PAGES | RGBA | FILE, _) => Err(format!(
             "an answer {} to {}",
             header.kind,
             match expect {

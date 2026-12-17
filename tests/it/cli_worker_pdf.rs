@@ -5,6 +5,7 @@
 //! and once with its raw bytes, to see how the worker ended and what it
 //! said on standard error.
 
+use std::os::unix::fs::MetadataExt;
 use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
 use std::process::Output;
@@ -12,7 +13,9 @@ use std::time::Duration;
 
 use kiri::child::{Asked, Living};
 use kiri::load::worker::client::ask;
-use kiri::load::worker::protocol::{Answer, Expect, Request, Size, Source, complete, parse_answer};
+use kiri::load::worker::protocol::{
+    Answer, Expect, FileIdentity, Request, Size, Source, complete, parse_answer,
+};
 
 use crate::cli_worker::{LONG, living, worker};
 use crate::common::{Scratch, fixtures};
@@ -37,12 +40,13 @@ fn page(page: usize, width: u32) -> Request {
 }
 
 /// The answers in `bytes`, read as the pager reads them: the answer to an
-/// open, a page of the width its header says, or an error.
+/// open, with its file or not, a page of the width its header says, or an
+/// error.
 fn answers(mut bytes: &[u8]) -> Vec<Answer> {
     let mut answers = Vec::new();
     while !bytes.is_empty() {
         let expect = match bytes.split(|&b| b == b' ').collect::<Vec<_>>()[..] {
-            [b"PAGES", ..] => Expect::Pages,
+            [b"PAGES" | b"FILE", ..] => Expect::Pages,
             [b"RGBA", _, width, ..] => Expect::Page {
                 width: String::from_utf8_lossy(width).parse().unwrap(),
                 tallest: 65532,
@@ -68,14 +72,28 @@ fn requests(requests: &[Request]) -> Vec<u8> {
     requests.iter().flat_map(Request::to_bytes).collect()
 }
 
-fn pages(count: usize, sizes: &[(f32, f32)]) -> Answer {
+/// The answer to an open of a document of `count` pages of `sizes`, from
+/// the file `file`, if from a file.
+fn pages(count: usize, sizes: &[(f32, f32)], file: Option<FileIdentity>) -> Answer {
     Answer::Pages {
         count,
         sizes: sizes
             .iter()
             .map(|&(width, height)| Size { width, height })
             .collect(),
+        file,
     }
+}
+
+/// The identity of the file at `path`, as the worker that opens it says.
+fn identity(path: &Path) -> Option<FileIdentity> {
+    let file = std::fs::metadata(path).unwrap();
+    Some(FileIdentity {
+        device: file.dev(),
+        inode: file.ino(),
+        size: file.size(),
+        modified: (file.mtime(), u32::try_from(file.mtime_nsec()).unwrap()),
+    })
 }
 
 fn opened(worker: &mut Living, path: &Path) -> Answer {
@@ -87,7 +105,10 @@ fn the_worker_opens_a_pdf_and_draws_its_page() {
     let dir = Scratch::new("worker-pdf-page");
     let (_, mut worker) = living(&dir, &["1"]);
     let answer = opened(&mut worker, &pdf("one-page.pdf"));
-    assert_eq!(answer, pages(1, &[(200.0, 100.0)]));
+    assert_eq!(
+        answer,
+        pages(1, &[(200.0, 100.0)], identity(&pdf("one-page.pdf")))
+    );
     // The pager's side keeps 1 MiB here: a page of 701 × 351 fits.
     for width in [300, 701] {
         let Answer::Page(drawn) = ask(&mut worker, &page(1, width), 65532, LONG).unwrap() else {
@@ -108,9 +129,27 @@ fn the_worker_opens_a_pdf_from_the_bytes_of_the_open() {
     let bytes = std::fs::read(pdf("one-page.pdf")).unwrap();
     let request = Request::Open(Source::Bytes(bytes));
     let answer = ask(&mut worker, &request, 65532, LONG).unwrap();
-    assert_eq!(answer, pages(1, &[(200.0, 100.0)]));
+    assert_eq!(answer, pages(1, &[(200.0, 100.0)], None));
     let drawn = ask(&mut worker, &page(1, 40), 65532, LONG).unwrap();
     assert!(matches!(drawn, Answer::Page(page) if page.dimensions() == (40, 20)));
+}
+
+#[test]
+fn a_page_of_a_file_changed_since_the_open_is_an_error_answer() {
+    let dir = Scratch::new("worker-pdf-changed");
+    let path = dir.join("changing.pdf");
+    std::fs::copy(pdf("one-page.pdf"), &path).unwrap();
+    let (_, mut pager) = living(&dir, &["1"]);
+    let answer = opened(&mut pager, &path);
+    assert_eq!(answer, pages(1, &[(200.0, 100.0)], identity(&path)));
+    // Written in place, longer: the map still reads the bytes it had.
+    let mut file = std::fs::OpenOptions::new()
+        .append(true)
+        .open(&path)
+        .unwrap();
+    std::io::Write::write_all(&mut file, b"% more\n").unwrap();
+    let asked = ask(&mut pager, &page(1, 100), 65532, LONG).unwrap();
+    assert_eq!(asked, Answer::Error("the file changed".into()));
 }
 
 #[test]
@@ -130,7 +169,10 @@ fn an_encrypted_or_damaged_pdf_is_an_error_answer_and_the_worker_goes_on() {
         "{missing:?}"
     );
     let answer = opened(&mut worker, &pdf("one-page.pdf"));
-    assert_eq!(answer, pages(1, &[(200.0, 100.0)]));
+    assert_eq!(
+        answer,
+        pages(1, &[(200.0, 100.0)], identity(&pdf("one-page.pdf")))
+    );
 }
 
 #[test]
@@ -138,7 +180,10 @@ fn a_page_too_tall_to_draw_is_an_error_answer_without_a_panic() {
     let dir = Scratch::new("worker-pdf-tall");
     let tall = pdf("tall.pdf");
     let (_, mut pager) = living(&dir, &["1"]);
-    assert_eq!(opened(&mut pager, &tall), pages(1, &[(612.0, 21000.0)]));
+    assert_eq!(
+        opened(&mut pager, &tall),
+        pages(1, &[(612.0, 21000.0)], identity(&tall))
+    );
     let answer = ask(&mut pager, &page(1, 1920), 65532, LONG).unwrap();
     let why = "page 1 would be 1920 × 65882 pixels, more than 65532 on a side";
     assert_eq!(answer, Answer::Error(why.into()));

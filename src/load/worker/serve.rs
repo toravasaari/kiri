@@ -9,7 +9,9 @@ use std::io::{BufRead, Write};
 
 use image::RgbaImage;
 
-use super::protocol::{Answer, Request, Size, Source, read_line, read_request, write_answer};
+use super::protocol::{
+    Answer, FileIdentity, Request, Size, Source, read_line, read_request, write_answer,
+};
 
 /// What the worker does for its requests: opens a document and draws its
 /// pages.
@@ -32,6 +34,8 @@ pub struct Opened {
     /// The size of each of its first [`LISTED`](super::protocol::LISTED) pages, in order, or of all
     /// when it has fewer.
     pub sizes: Vec<Size>,
+    /// The identity of its file, when it was opened from one.
+    pub file: Option<FileIdentity>,
 }
 
 /// Answers the requests read from `from` on `to`, one at a time, with
@@ -62,9 +66,9 @@ pub fn serve(
         };
         let answer = match request {
             Request::Open(source) => match work.open(source) {
-                Ok(Opened { count, sizes }) => {
+                Ok(Opened { count, sizes, file }) => {
                     pages = Some(count);
-                    Answer::Pages { count, sizes }
+                    Answer::Pages { count, sizes, file }
                 }
                 Err(why) => {
                     pages = None;

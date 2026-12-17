@@ -110,7 +110,28 @@ PAGES 22 2
 answers an open: the document has 2 pages, and each line is a page's width
 and height in points (72 to the inch). At most the first 10,000 pages are
 listed; a document with more still says how many it has, so the pager can
-tell that the list is cut.
+tell that the list is cut. A page's size is the part of its media box that
+its crop box keeps, turned by its rotation. A page whose box is empty or
+absurd (a side over 1,000,000 points) is listed as A4, as hayro would draw
+it, and asking for it is answered with an error.
+
+When the open named a file, the answer starts with a line that tells which
+file the worker mapped, and as it was then:
+
+```text
+FILE 0 64769 1234567 52340 1797546052 624767315
+PAGES 22 2
+…
+```
+
+The words are the device, the inode, the length in bytes and the time it
+was last written (seconds since 1970 and nanoseconds), all from `fstat` of
+the file the worker opened. The pager reads the `FILE` line and the
+`PAGES` after it as one answer. A pager from before `FILE` skips it as a
+kind it does not know (see below), so it did not take a new protocol
+number. After drawing a page the worker looks at the file again, and if
+any of these has changed it answers the page with the error `the file
+changed`, since hayro may have read the new bytes.
 
 ```text
 RGBA 9600000 1200 2000

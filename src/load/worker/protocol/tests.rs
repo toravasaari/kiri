@@ -37,10 +37,74 @@ fn the_answer_to_an_open_goes_round() {
     let answer = Answer::Pages {
         count: 2,
         sizes: sizes(),
+        file: None,
     };
     let bytes = written(&answer);
     assert_eq!(bytes, b"PAGES 22 2\n612 792\n595.28 841.89\n");
     assert_eq!(read(&bytes, Expect::Pages), Ok((Some(answer), bytes.len())));
+}
+
+const FILE: FileIdentity = FileIdentity {
+    device: 64769,
+    inode: 1234567,
+    size: 52340,
+    modified: (-86400, 999_999_999),
+};
+
+#[test]
+fn the_identity_of_a_file_goes_round_before_its_pages() {
+    let answer = Answer::Pages {
+        count: 2,
+        sizes: sizes(),
+        file: Some(FILE),
+    };
+    let bytes = written(&answer);
+    let file = b"FILE 0 64769 1234567 52340 -86400 999999999\n";
+    assert!(
+        bytes.starts_with(file),
+        "{}",
+        String::from_utf8_lossy(&bytes)
+    );
+    assert_eq!(
+        &bytes[file.len()..],
+        b"PAGES 22 2\n612 792\n595.28 841.89\n"
+    );
+    assert_eq!(read(&bytes, Expect::Pages), Ok((Some(answer), bytes.len())));
+    // Whole only with its pages.
+    for end in 0..bytes.len() {
+        assert_eq!(complete(&bytes[..end], Expect::Pages), Ok(None), "{end}");
+    }
+}
+
+#[test]
+fn the_identity_of_a_file_that_is_not_one_is_refused() {
+    let pages = b"PAGES 0 0\n";
+    for file in [
+        "FILE 0 1 2 3 4\n",
+        "FILE 0 1 2 3 4 5 6\n",
+        "FILE 0 1 2 3 -0 5\n",
+        "FILE 0 1 2 3 +4 5\n",
+        "FILE 0 1 2 3 4 1000000000\n",
+        "FILE 0 1 2 x 4 5\n",
+        "FILE 1 1 2 3 4 5\nx",
+    ] {
+        let mut heard = file.as_bytes().to_vec();
+        heard.extend_from_slice(pages);
+        assert!(refused(&heard, Expect::Pages), "{file}");
+    }
+}
+
+#[test]
+fn the_identity_of_a_file_comes_only_before_pages() {
+    let file = b"FILE 0 1 2 3 4 5\n";
+    for after in [&b"ERROR 2\nno"[..], b"FILE 0 1 2 3 4 5\n", b"LINKS 0\n"] {
+        let mut heard = file.to_vec();
+        heard.extend_from_slice(after);
+        assert!(refused(&heard, Expect::Pages));
+    }
+    let mut heard = file.to_vec();
+    heard.extend_from_slice(&written(&Answer::Page(RgbaImage::new(3, 1))));
+    assert!(refused(&heard, PAGE));
 }
 
 #[test]
@@ -73,11 +137,13 @@ fn an_open_lists_at_most_the_first_pages() {
     let bytes = written(&Answer::Pages {
         count,
         sizes: vec![size; count],
+        file: None,
     });
     let listed = vec![size; LISTED];
     let answer = Answer::Pages {
         count,
         sizes: listed,
+        file: None,
     };
     assert_eq!(read(&bytes, Expect::Pages), Ok((Some(answer), bytes.len())));
 }

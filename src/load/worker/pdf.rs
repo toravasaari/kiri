@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use image::RgbaImage;
 
-use super::protocol::{LISTED, Size, Source};
+use super::protocol::{FileIdentity, LISTED, Size, Source};
 use super::serve::{Opened, Work};
 use crate::typeset::images::pdf::{A4, Pdf};
 
@@ -18,6 +18,8 @@ use crate::typeset::images::pdf::{A4, Pdf};
 #[derive(Default)]
 pub struct Drawing {
     pdf: Option<Pdf>,
+    /// The file it was opened from, and its identity then, if it was.
+    file: Option<(File, FileIdentity)>,
 }
 
 impl Work for Drawing {
@@ -25,13 +27,17 @@ impl Work for Drawing {
         // The document before is closed first, so that the two are never
         // held at once.
         self.pdf = None;
-        let pdf = match from {
+        self.file = None;
+        let (pdf, file) = match from {
             Source::Path(path) => {
                 let file =
                     open_file(&path).map_err(|error| format!("cannot open the file: {error}"))?;
-                Pdf::open(Arc::new(map(&file)?))?
+                // Of the descriptor it maps, so that no other file can come
+                // between.
+                let identity = identity(&file)?;
+                (Pdf::open(Arc::new(map(&file)?))?, Some((file, identity)))
             }
-            Source::Bytes(bytes) => Pdf::open(bytes)?,
+            Source::Bytes(bytes) => (Pdf::open(bytes)?, None),
         };
         let count = pdf.count();
         // A page whose box is empty or absurd is listed as hayro takes it,
@@ -41,13 +47,43 @@ impl Work for Drawing {
         let sizes = sizes.map(|(width, height)| Size { width, height });
         let sizes = sizes.collect();
         self.pdf = Some(pdf);
-        Ok(Opened { count, sizes })
+        let identity = file.as_ref().map(|&(_, identity)| identity);
+        self.file = file;
+        Ok(Opened {
+            count,
+            sizes,
+            file: identity,
+        })
     }
 
     fn page(&mut self, index: usize, width: u32) -> Result<RgbaImage, String> {
         let pdf = self.pdf.as_ref().ok_or("no document is open")?;
-        pdf.draw(index, width)
+        let page = pdf.draw(index, width);
+        // A file written while it was drawn may have given hayro other
+        // bytes, which are not the page of the document opened.
+        if let Some((file, opened)) = &self.file
+            && identity(file)? != *opened
+        {
+            return Err("the file changed".into());
+        }
+        page
     }
+}
+
+/// The identity of `file` now, from `fstat` of its descriptor.
+fn identity(file: &File) -> Result<FileIdentity, String> {
+    use std::os::unix::fs::MetadataExt;
+
+    let stat = file
+        .metadata()
+        .map_err(|error| format!("cannot read what the file is: {error}"))?;
+    Ok(FileIdentity {
+        device: stat.dev(),
+        inode: stat.ino(),
+        size: stat.size(),
+        // Within a second, so it fits.
+        modified: (stat.mtime(), u32::try_from(stat.mtime_nsec()).unwrap_or(0)),
+    })
 }
 
 /// The file at `path`, opened to be read. A FIFO or a device is opened
@@ -70,7 +106,9 @@ fn map(file: &File) -> Result<memmap2::Mmap, String> {
     // the worker; the worker has no handler for it, and the pager tells from
     // how the worker ended that the file changed. A file changed in place
     // changes the bytes under hayro, which then reads another PDF, or a
-    // damaged one. Either way only the worker is harmed: it
+    // damaged one, and the worker answers "the file changed" when it sees
+    // the file's identity change after drawing. Either way only the worker
+    // is harmed: it
     // is a process of its own so that what a file does cannot reach the
     // pager, and nothing drawn from the map outlives it.
     unsafe { memmap2::Mmap::map(file) }.map_err(|error| format!("cannot map the file: {error}"))
