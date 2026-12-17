@@ -292,6 +292,19 @@ fn a_worker_ended_by_a_signal_is_told_by_it_and_the_next_page_starts_a_new_one()
     }
 }
 
+#[test]
+fn a_worker_that_ended_while_idle_gives_way_to_a_new_one() {
+    let page =
+        format!("{DRAW}; if [ $a = 1 ]; then (sleep 0.2; kill -KILL $$) >/dev/null 2>&1 & fi");
+    let fake = Fake::new(&page);
+    assert_eq!(height(fake.page(1)), 1);
+    let first = fake.pids()[0].clone();
+    assert!(gone(&first), "the worker {first} runs");
+    assert_eq!(height(fake.page(2)), 2);
+    assert_eq!(fake.pids().len(), 2);
+    fake.end();
+}
+
 /// Aborts as at the heap limit.
 const ABORT: &str = "echo 'memory allocation of 8 bytes failed' >&2; kill -ABRT $$";
 

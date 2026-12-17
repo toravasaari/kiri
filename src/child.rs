@@ -481,22 +481,24 @@ impl Living {
         &self.pipes.said
     }
 
+    /// Whether it has ended, by itself or by a signal. It is left
+    /// unreaped, as `end` leaves it, so that its group can still be
+    /// killed.
+    pub fn ended(&self) -> bool {
+        use rustix::process::{WaitId, WaitIdOptions, waitid};
+
+        let pid = rustix::process::Pid::from_child(&self.child);
+        let options = WaitIdOptions::EXITED | WaitIdOptions::NOHANG | WaitIdOptions::NOWAIT;
+        self.reaped || !matches!(waitid(WaitId::Pid(pid), options), Ok(None))
+    }
+
     /// Ends it: waits at most `grace` for it to end by itself, reading what
     /// it says meanwhile, and then kills it and the rest of its process
     /// group with SIGKILL. How it ended, and what it said on standard
     /// error, up to [`SAID`].
     pub fn end(mut self, grace: Duration) -> (io::Result<ExitStatus>, Vec<u8>) {
-        use rustix::process::{WaitId, WaitIdOptions, waitid};
-
-        let pid = rustix::process::Pid::from_child(&self.child);
-        // Left unreaped, as `end` leaves it, so that its group can still be
-        // killed.
-        let ended = || {
-            let options = WaitIdOptions::EXITED | WaitIdOptions::NOHANG | WaitIdOptions::NOWAIT;
-            !matches!(waitid(WaitId::Pid(pid), options), Ok(None))
-        };
         let deadline = Instant::now().checked_add(grace);
-        while !ended() {
+        while !self.ended() {
             let Some(left) = left(deadline) else { break };
             let _ = self.pipes.poll(None, left.min(Duration::from_millis(10)));
         }

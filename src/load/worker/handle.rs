@@ -400,13 +400,17 @@ impl Shared {
     }
 
     /// The worker to ask: the one that lives, or a new one that has opened
-    /// the document. A reload ends the one that lives, and the new one's
+    /// the document when there is none or it has ended. A reload ends the one that lives, and the new one's
     /// open becomes the baseline.
     fn worker(&self, state: &mut State) -> Result<Running, Failure> {
         if self.renew.swap(false, Ordering::SeqCst) {
             *state = State::default();
         }
-        if let Some(running) = state.worker.take() {
+        // One that ended while idle, killed by the system, say, would
+        // tell its end against the next request.
+        if let Some(running) = state.worker.take()
+            && !running.ended()
+        {
             return Ok(running);
         }
         if self.closing.load(Ordering::SeqCst) {
@@ -514,6 +518,11 @@ impl Running {
         self.living
             .as_mut()
             .expect("a running worker until it is ended")
+    }
+
+    /// Whether its worker has ended.
+    fn ended(&self) -> bool {
+        self.living.as_ref().is_none_or(Living::ended)
     }
 
     /// Its living worker, which the owner can no longer kill.
