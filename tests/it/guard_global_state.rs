@@ -9,7 +9,11 @@
 //! - every other `static` whose type names a type with inner mutability
 //!   (`Cell`, `RefCell`, `OnceCell`, `UnsafeCell`, `LazyCell`, `Mutex`,
 //!   `RwLock`, an `Atomic…`), or is a raw `*mut` pointer. The names are
-//!   matched whole: kiri's own `CellText` or `Cells` are no `Cell`.
+//!   matched whole: kiri's own `CellText` or `Cells` are no `Cell`;
+//! - the `static` marked `#[global_allocator]`, whatever its type, and that
+//!   kiri has one, the heap limit's (`src/heap.rs`).
+//!   That count reads `src/`, each workspace crate's `src/` and `tests/`, and
+//!   not a crate's own `tests/` or `examples/`, which build binaries apart.
 //!
 //! `OnceLock` and `LazyLock` of a value without inner mutability are set
 //! once and then only read, and tables of constants are not state; both
@@ -29,16 +33,28 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use crate::rust_source::{Strings, is_ident, item_end, non_test_sources, whole_names};
+use crate::rust_source::{
+    Strings, code_only, is_ident, item_end, non_test_sources, rust_files, whole_names,
+};
 
 /// The global mutable state that stays, as (file, name, why).
-const ALLOWED: &[(&str, &str, &str)] = &[(
-    "src/panics.rs",
-    "CATCHING",
-    "the panic hook is the process's own, and it asks whether the panic on its \
-     thread is one that `panics::catch` catches: a flag of the thread is the one \
-     place it can ask",
-)];
+const ALLOWED: &[(&str, &str, &str)] = &[
+    (
+        "src/heap.rs",
+        "HEAP",
+        "the global allocator is the process's own, and the heap limit of kiri's \
+         worker has to count every allocation, whoever makes it: only the allocator \
+         sees them all. It counts only once the worker sets the limit; in the pager \
+         it passes every call through",
+    ),
+    (
+        "src/panics.rs",
+        "CATCHING",
+        "the panic hook is the process's own, and it asks whether the panic on its \
+         thread is one that `panics::catch` catches: a flag of the thread is the one \
+         place it can ask",
+    ),
+];
 
 /// The types whose values can change behind a shared reference.
 const INNER_MUTABILITY: &[&str] = &[
@@ -90,6 +106,31 @@ fn no_code_keeps_global_mutable_state() {
     );
 }
 
+#[test]
+fn kiri_has_one_global_allocator() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut files = Vec::new();
+    for dir in source_roots().into_iter().chain([root.join("tests")]) {
+        rust_files(&dir, &mut files);
+    }
+    // A file is named once for each allocator it has.
+    let found: Vec<String> = files
+        .iter()
+        .flat_map(|file| {
+            let code = code_only(&fs::read_to_string(file).unwrap(), Strings::Blank);
+            let shown = format!("  {}", file.strip_prefix(root).unwrap().display());
+            std::iter::repeat_n(shown, allocators(&code))
+        })
+        .collect();
+    assert!(
+        found == ["  src/heap.rs"],
+        "kiri has one `#[global_allocator]`, `HEAP` in src/heap.rs, the one \
+         exception to \"No global mutable state\" that counts the heap \
+         (AGENTS.md); found it in:\n{}\n",
+        found.join("\n")
+    );
+}
+
 /// `src/` and the `src/` of each workspace crate.
 fn source_roots() -> Vec<PathBuf> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
@@ -111,6 +152,14 @@ fn globals(code: &str) -> Vec<(usize, String)> {
     let blocks: Vec<(usize, usize)> = ["thread_local!", "lazy_static!"]
         .iter()
         .flat_map(|name| whole_names(code, name).map(|at| (at, item_end(code, at + name.len()))))
+        .collect();
+    // The first `static` after each `#[global_allocator]` is the allocator.
+    let allocator_statics: Vec<usize> = allocator_attributes(code)
+        .filter_map(|end| {
+            whole_names(&code[end..], "static")
+                .next()
+                .map(|at| end + at)
+        })
         .collect();
     let mut found = Vec::new();
     for at in whole_names(code, "static") {
@@ -138,7 +187,7 @@ fn globals(code: &str) -> Vec<(usize, String)> {
             .trim_start()
             .strip_prefix(':')
             .map(type_text);
-        if mutable || in_block || ty.is_some_and(changes) {
+        if mutable || in_block || allocator_statics.contains(&at) || ty.is_some_and(changes) {
             found.push((code[..at].matches('\n').count() + 1, name));
         }
     }
@@ -230,6 +279,46 @@ fn the_guard_finds_mutable_statics_and_lets_constant_ones_pass() {
 }
 
 #[test]
+fn the_global_allocator_is_global_state_whatever_its_type() {
+    let names =
+        |code: &str| -> Vec<String> { globals(code).into_iter().map(|(_, name)| name).collect() };
+    assert_eq!(
+        names("#[global_allocator]\npub static HEAP: Heap = Heap::new();"),
+        ["HEAP"]
+    );
+    assert_eq!(
+        names("# [ global_allocator ] static A: System = System;"),
+        ["A"]
+    );
+    assert!(names("static B: Heap = Heap::new();").is_empty());
+    assert_eq!(
+        allocators("#[global_allocator]\nstatic A: System = System;"),
+        1
+    );
+    assert_eq!(
+        allocators("fn global_allocator() {} let global_allocator = 1;"),
+        0
+    );
+}
+
+#[test]
 fn a_line_number_is_the_statics_own() {
     assert_eq!(globals("\n\nstatic mut X: u8 = 0;"), [(3, "X".to_owned())]);
+}
+
+/// How many `#[global_allocator]` attributes `code` has.
+fn allocators(code: &str) -> usize {
+    allocator_attributes(code).count()
+}
+
+/// Where each `#[global_allocator]` attribute of `code` ends.
+fn allocator_attributes(code: &str) -> impl Iterator<Item = usize> + '_ {
+    whole_names(code, "global_allocator")
+        .filter(|&at| {
+            let before = code[..at].trim_end();
+            before
+                .strip_suffix('[')
+                .is_some_and(|before| before.trim_end().ends_with('#'))
+        })
+        .map(|at| at + "global_allocator".len())
 }

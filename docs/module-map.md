@@ -366,6 +366,7 @@ A panel as a document: its look, its frame and its scroll.
 |---|---|
 | [`cli.rs`](../src/cli.rs) | The command line: the clap definition of kiri's options, and what each of them asks for, as `Options`, with the flag it comes from. |
 | [`doctor.rs`](../src/doctor.rs) | `kiri --doctor`: a report, in Markdown, of what kiri found out about the terminal and which settings it uses. |
+| [`heap.rs`](../src/heap.rs) | The heap limit of a kiri process: its global allocator, which counts the live heap and refuses an allocation that would pass a limit. Tests: `tests.rs`. |
 | [`lib.rs`](../src/lib.rs) | kiri renders Markdown documents for the terminal. Tests: `testing.rs`. |
 | [`list.rs`](../src/list.rs) | `kiri --list-emojis`: the emoji shortcodes kiri shows as emoji, from the same data the parser uses, so the list matches what this build renders. |
 | [`main.rs`](../src/main.rs) | The kiri binary: the platform's entry point. |
