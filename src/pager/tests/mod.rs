@@ -60,6 +60,7 @@ mod placement;
 mod reading;
 mod reading_parts;
 mod reload;
+mod reread;
 mod screen;
 mod scrolling;
 mod search;
