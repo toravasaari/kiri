@@ -3,7 +3,6 @@
 //! with the protocol's own functions.
 
 use std::io::Write;
-use std::os::unix::process::ExitStatusExt;
 use std::process::{Child, Output, Stdio};
 use std::thread;
 use std::time::Duration;
@@ -139,17 +138,14 @@ fn a_request_that_is_no_request_ends_the_worker() {
 }
 
 #[test]
-fn a_request_past_the_heap_limit_aborts_the_worker() {
+fn an_open_body_past_the_heap_limit_is_an_error() {
     let dir = Scratch::new("worker-heap");
     let mut input = b"open bytes 8000000\n".to_vec();
     input.resize(input.len() + 8_000_000, b'%');
     let output = worker(&dir, &["1", "10", "1048576"], &input);
-    assert_eq!(output.status.signal(), Some(libc::SIGABRT), "{output:?}");
-    let said = String::from_utf8_lossy(&output.stderr);
-    assert!(
-        said.contains("memory allocation of 8000000 bytes failed"),
-        "{said}"
-    );
+    // Reading the body fails to reserve past the limit: an error answer.
+    assert_eq!(errors(&output), ["an open's body does not fit in memory"]);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
 }
 
 /// The soft and the hard limit of the row of `/proc/<pid>/limits` that

@@ -252,3 +252,12 @@ fn a_request_line_too_long_breaks_the_protocol() {
     line.insert(0, b'x');
     assert!(read_line(&mut &line[..]).is_err());
 }
+
+#[test]
+fn a_body_length_that_the_input_does_not_have_is_an_error_not_a_panic() {
+    for length in [isize::MAX as u64 + 1, isize::MAX as u64 - 1, 1 << 40] {
+        let input = format!("open bytes {length}\n%PDF-");
+        let error = requests(input.as_bytes()).unwrap_err();
+        assert_eq!(error, "the input ends inside an open's body", "{length}");
+    }
+}

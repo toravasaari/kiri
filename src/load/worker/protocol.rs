@@ -161,8 +161,8 @@ pub fn read_line(from: &mut dyn BufRead) -> Result<Option<Vec<u8>>, String> {
 /// `from`. A line that is no request breaks the protocol, as does an input
 /// that ends before the body does.
 ///
-/// A body is read whole, so one larger than the worker's heap limit ends
-/// the worker as any allocation past it does.
+/// A body is read whole, as it comes, so one larger than the worker's heap
+/// limit is an error that ends the worker, not an abort.
 pub fn read_request(line: &[u8], from: &mut dyn Read) -> Result<Request, String> {
     let unknown = || format!("not a request: \"{}\"", shown(line));
     let text = std::str::from_utf8(line).map_err(|_| unknown())?;
@@ -177,9 +177,19 @@ pub fn read_request(line: &[u8], from: &mut dyn Read) -> Result<Request, String>
                     "a path of {length} bytes: it has from 1 to {LONGEST_PATH}"
                 ));
             }
-            let mut body = vec![0; length];
-            from.read_exact(&mut body)
-                .map_err(|_| "the input ends inside an open's body".to_owned())?;
+            // Read as it comes, so that a length the input does not have
+            // reserves nothing before its bytes arrive.
+            let mut body = Vec::new();
+            let ended = || "the input ends inside an open's body".to_owned();
+            from.take(length as u64)
+                .read_to_end(&mut body)
+                .map_err(|error| match error.kind() {
+                    io::ErrorKind::OutOfMemory => "an open's body does not fit in memory".into(),
+                    _ => ended(),
+                })?;
+            if body.len() != length {
+                return Err(ended());
+            }
             Ok(Request::Open(match path {
                 true => Source::Path(PathBuf::from(OsString::from_vec(body))),
                 false => Source::Bytes(body),
