@@ -35,7 +35,7 @@
 //! with `watching::check_settings`, which resolves the settings again.
 //!
 //! `Effect::Reload` ends a layout: `Driver::round` builds the `Reread` job
-//! from the session and `Tools::reread` runs it at once through
+//! from the session and `Tools::reread` (`reread.rs`) runs it at once through
 //! `SourceFiles`, in the loop and not in `Loads`. The result carries the
 //! look the file was fetched at, and the session takes the next version of
 //! the source (`Session::reload`) or, when the file could not be read, only
@@ -54,7 +54,7 @@ use self::layouts::{Layouts, Views};
 use self::ready::Ready;
 use crate::config::ImageMemory;
 use crate::images::{Arrived, ImageKey, Job, Loads};
-use crate::load::watch::{Reloaded, SourceFiles, Watcher};
+use crate::load::watch::{SourceFiles, Watcher};
 use crate::present::adapter::{Facts, Sending};
 use crate::present::encoder::Encoder;
 use crate::present::ledger::{DEFAULT_IMAGE_BUDGET_MB, DEFAULT_IMAGE_MEMORY_MB};
@@ -66,7 +66,7 @@ use crate::session::follow::Turn;
 use crate::session::settings::{PagerSettings, SearchCase};
 use crate::session::sources::{Reread, SourceId, ViewId};
 use crate::session::state::State;
-use crate::session::step::{Effect, Msg, Pager, Reply, Resized, Run, step};
+use crate::session::step::{Effect, Msg, Pager, Resized, Run, step};
 use crate::session::{loading, look::Look, sources::Session};
 use crate::term::{Screen, WindowSize};
 use crate::typeset::caps::Capabilities;
@@ -499,90 +499,6 @@ impl<T: Terminal> Tools<'_, '_, '_, T> {
         }
         Ok(())
     }
-
-    /// Runs `job`, which reads the document again and brings the images up
-    /// to date for it: what came of it, and when. `closed` gets the
-    /// document if it was read, and the look of its file; `pager` shows
-    /// the document that is replaced.
-    fn reread(&mut self, pager: &Pager, job: &Reread, closed: &mut Closed) -> (Reply, Instant) {
-        // The reread may change the pixels of the images.
-        self.encoder.changed();
-        let inputs = &mut *self.inputs;
-        let files = (self.source.files.as_deref_mut()).expect("files to read the source from");
-        let now = self.terminal.now();
-        let before = inputs.images.take_placeholders();
-        let shown = match pager.layout.shown.content {
-            Content::Document(shown) => Some(shown),
-            Content::Files(_) => None,
-        };
-        let (look, reloaded_now) = files.reread(
-            job,
-            shown,
-            &mut inputs.images,
-            self.source.loads,
-            &inputs.caps,
-        );
-        closed.reread = Some((job.source, look));
-        let replaced = inputs.images.take_replaced();
-        let (document, warnings) = match reloaded_now {
-            Reloaded::Document(document) => (document, Vec::new()),
-            Reloaded::Warned(document, warnings) => (document, warnings),
-            Reloaded::Failed(why) => {
-                for (key, placeholder) in before {
-                    if self.source.loads.loading(&key) {
-                        inputs.images.wait(key, placeholder);
-                    }
-                }
-                return (Reply::Failed(why), now);
-            }
-        };
-        // What the new document wants is planned before the images that
-        // load get something to stand in for them.
-        let planned = Planned {
-            content: Content::Document(&document),
-            first: job.document,
-            paths: vec![Some(job.path.as_path())],
-        };
-        self.source
-            .plan(planned, pager.state.document().view, inputs);
-        let content = pager.layout.shown.content;
-        let reply = ready::reply_for(pager.state, content, &document, warnings);
-        if let (
-            Content::Document(old),
-            Reply::Read {
-                changes: Some(changes),
-                ..
-            },
-        ) = (content, &reply)
-        {
-            let left = loading::Reloaded {
-                old,
-                new: &document,
-                changes,
-                before: &before,
-                replaced: &replaced,
-                images: &inputs.images,
-                looks: &crate::typeset::images::Looks {
-                    diagram_base: crate::typeset::images::diagram_look_for(
-                        &inputs.theme,
-                        &inputs.caps,
-                        inputs.diagram_panel,
-                    ),
-                    fonts: inputs.fonts.clone(),
-                    ..Default::default()
-                },
-            };
-            let (images, loads) = (&inputs.images, &*self.source.loads);
-            let keys = (self.source.planned.iter().map(|job| &job.key))
-                .filter(|key| images.get(key).is_none() || loads.loading(key))
-                .cloned();
-            for (key, placeholder) in left.placeholders(keys) {
-                inputs.images.wait(key, placeholder);
-            }
-        }
-        closed.document = Some(document);
-        (reply, now)
-    }
 }
 
 /// The rows of a window whose size the terminal does not tell.
@@ -954,6 +870,7 @@ pub(crate) mod extend;
 pub(crate) mod idle;
 pub(crate) mod layouts;
 pub(crate) mod ready;
+mod reread;
 #[cfg(test)]
 mod tests;
 mod watching;

@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 
 use super::*;
 use crate::images::{ImageError, ImageKey, Images};
+use crate::load::watch::Reloaded;
 use crate::present::scene::Scene;
 use crate::present::seen::Seen;
 use crate::session::animation::Pacing;
