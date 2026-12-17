@@ -51,7 +51,7 @@ pub fn serve(
             }
         };
         let answer = match request {
-            Request::Open(from) => match work.open(from) {
+            Request::Open(source) => match work.open(source) {
                 Ok(sizes) => {
                     pages = Some(sizes.len());
                     Answer::Pages {

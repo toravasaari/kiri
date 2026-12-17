@@ -58,11 +58,11 @@ fn run(arguments: &[String]) -> Result<(), Ended> {
         Ended::Refused(why)
     };
     let limits = self::arguments(arguments).map_err(refused)?;
-    (limits::no_core()).map_err(|error| refused(format!("core files stay on: {error}")))?;
+    limits::no_core().map_err(|error| refused(format!("core files stay on: {error}")))?;
     crate::heap::HEAP.set_limit(limits.heap);
     let work = move || {
         let mut arm = || {
-            (limits::arm_cpu(limits.cpu))
+            limits::arm_cpu(limits.cpu)
                 .map_err(|error| format!("the CPU time cannot be limited: {error}"))
         };
         serve(
