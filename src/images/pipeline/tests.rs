@@ -704,7 +704,7 @@ fn overlapping_reloads_run_no_more_programs_at_once_than_one_reload() {
     let parts = alone(&both, &scratch);
     reconciled(&parts, &loading, &mut images, &mut stamps, &mut loads);
     std::thread::sleep(std::time::Duration::from_millis(500));
-    assert_eq!(started(), crate::diagrams::external::AT_ONCE);
+    assert_eq!(started(), crate::load::runner::AT_ONCE);
     // One ends, and one more starts.
     std::fs::write(scratch.join("a1"), "").unwrap();
     wait_until(5);

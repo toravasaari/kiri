@@ -4,8 +4,10 @@
 //! is declared there too, with the setting.
 //!
 //! The clap `Cli` has the flags, which take their help from the settings
-//! registry, and `options()` turns the flags into settings.
+//! registry, and `options()` turns the flags into settings. `worker()`
+//! reads the one option that clap does not see, which starts kiri's worker.
 
+use std::ffi::OsString;
 use std::io::Write;
 use std::path::PathBuf;
 use std::sync::LazyLock;
@@ -258,6 +260,16 @@ pub fn completions(
     shown(out.write_all(&script).and_then(|()| out.flush()))
 }
 
+/// The arguments of kiri's worker, when `args`, kiri's own name first,
+/// start it: `kiri --worker ARG…`, with the option first. It is no clap
+/// option, so that neither the help nor a completion script shows it: kiri
+/// starts its worker itself (docs/pdf.md).
+pub fn worker(mut args: impl Iterator<Item = OsString>) -> Option<Vec<String>> {
+    let _ = args.next();
+    let worker = args.next()? == "--worker";
+    worker.then(|| args.map(|arg| arg.to_string_lossy().into_owned()).collect())
+}
+
 /// The `--format` value.
 fn format(value: &str) -> Result<Input, String> {
     kiri::typeset::input::format(value)
@@ -400,6 +412,22 @@ mod tests {
     use kiri::typeset::reading::page::Wide;
 
     use super::*;
+
+    fn worker_of(args: &[&str]) -> Option<Vec<String>> {
+        worker(args.iter().map(OsString::from))
+    }
+
+    #[test]
+    fn the_worker_starts_only_with_the_option_first() {
+        assert_eq!(
+            worker_of(&["kiri", "--worker", "1", "10"]),
+            Some(vec!["1".into(), "10".into()])
+        );
+        assert_eq!(worker_of(&["kiri", "--worker"]), Some(vec![]));
+        assert_eq!(worker_of(&["kiri", "a.md", "--worker", "1"]), None);
+        assert_eq!(worker_of(&["kiri", "--worker=1"]), None);
+        assert_eq!(worker_of(&["kiri"]), None);
+    }
 
     /// `args` as the command line of kiri, parsed by clap.
     fn parse(args: &[&str]) -> Result<Cli, clap::Error> {

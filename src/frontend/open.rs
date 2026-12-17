@@ -14,6 +14,7 @@ use std::path::{Path, PathBuf};
 use crate::config::Settings;
 use crate::images::Format;
 use crate::session::look::Look;
+use crate::typeset::images::url::read_at_most;
 use crate::typeset::input::Input;
 use crate::typeset::inputs::FrontMatterStyle;
 use crate::typeset::parse::ParseOptions;
@@ -57,17 +58,24 @@ pub(super) enum Content {
     },
     /// Text, read whole.
     Text(String),
-    /// A PDF, read only as far as its head. Its pages are not shown yet.
-    Pdf,
+    /// A PDF. From standard input or a pipe its bytes are held, whole, as
+    /// `Some`; a file is `None`, as it is opened again by its path. Its
+    /// pages are not shown yet.
+    #[expect(dead_code, reason = "read by the PDF's open, PDF-5.4, not yet built")]
+    Pdf(Option<Vec<u8>>),
 }
 
 /// Why a PDF cannot be shown yet, until its pages are.
 pub(super) const PDF_NOT_SHOWN: &str = "PDF pages are not shown yet";
 
+/// The most bytes of a PDF from standard input or a pipe that are held in
+/// memory: 1 GB, with no setting.
+pub(super) const HELD_PDF_LIMIT: u64 = 1 << 30;
+
 /// Opens the file at `path`, the README of a directory there, or standard
 /// input without one, and tells what it is: an image is read only as far
-/// as that takes, a PDF only as far as its head, and any other file whole,
-/// as text.
+/// as that takes, a PDF from a file only as far as its head and one from a
+/// stream whole, and any other file whole, as text.
 pub(super) fn open(
     platform: &dyn Platform,
     format: Option<Input>,
@@ -116,12 +124,18 @@ pub(super) fn open(
         });
     }
     if input == Input::Pdf {
+        let held = if stream {
+            let named = file.is_some();
+            Some(held_pdf(head, &mut reader, HELD_PDF_LIMIT, &path, named)?)
+        } else {
+            None
+        };
         return Ok(Opened {
             path,
             file,
             look,
             input,
-            content: Content::Pdf,
+            content: Content::Pdf(held),
         });
     }
     // Text named by `--format` or by its extension is not an image either.
@@ -152,6 +166,24 @@ pub(super) fn open(
         look,
         input,
         content: Content::Text(source),
+    })
+}
+
+/// The PDF that starts with `head` and goes on in `reader`, whole, held in
+/// memory. It is an error when it is more than `limit` bytes, which says so
+/// as standard input, or as `path` when `named`, a pipe given by its path.
+pub(super) fn held_pdf(
+    head: Vec<u8>,
+    reader: &mut dyn Read,
+    limit: u64,
+    path: &Path,
+    named: bool,
+) -> Result<Vec<u8>, String> {
+    let whole = read_at_most(Cursor::new(head).chain(reader), limit)
+        .map_err(|error| format!("{}: {error}", path.display()))?;
+    whole.ok_or_else(|| match named {
+        true => format!("{}: larger than 1 GB", path.display()),
+        false => "standard input is larger than 1 GB".to_owned(),
     })
 }
 

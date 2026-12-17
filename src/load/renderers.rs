@@ -18,7 +18,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 #[cfg(test)]
 use crate::diagrams::find;
 use crate::diagrams::{
-    BuiltIn, Command, DiagramError, Drawn, External, ExternalSettings, Renderer, Request, external,
+    BuiltIn, Command, DiagramError, Drawn, External, ExternalSettings, Renderer, Request,
 };
 use crate::typeset::diagrams::renderer::render_one_by_one;
 
@@ -79,7 +79,7 @@ impl Renderer for Renderers {
         done: &(dyn Fn() + Sync),
     ) -> Vec<Result<Drawn, DiagramError>> {
         if (requests.iter()).any(|request| self.external.draws(request.language)) {
-            render_in_parallel(self, requests, external::AT_ONCE, done)
+            render_in_parallel(self, requests, crate::load::runner::AT_ONCE, done)
         } else {
             // On this thread, whose stack is larger.
             render_one_by_one(self, requests, done)
@@ -205,7 +205,7 @@ mod tests {
         let count = || {
             done.fetch_add(1, Ordering::SeqCst);
         };
-        let drawn = render_in_parallel(&slow, &diagrams, external::AT_ONCE, &count);
+        let drawn = render_in_parallel(&slow, &diagrams, crate::load::runner::AT_ONCE, &count);
         let svgs: Vec<Result<String, DiagramError>> = (drawn.into_iter())
             .map(|drawn| drawn.map(|drawn| drawn.text()))
             .collect();

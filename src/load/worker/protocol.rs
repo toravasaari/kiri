@@ -1,0 +1,435 @@
+//! The worker's protocol: the requests the pager writes to the worker and
+//! the answers it writes back, written and read on both sides.
+//!
+//! Requests go to the worker's standard input, and answers come from its
+//! standard output.
+//!
+//! A request is one line of words, and an open carries a body after it:
+//!
+//! ```text
+//! open path 18\n/home/me/paper.pdf
+//! open bytes 52340\n%PDF-1.7…
+//! page 3 1200\n
+//! ```
+//!
+//! An answer is a header line, `KIND LENGTH WORD…`, and then `LENGTH`
+//! bytes: `PAGES` answers an open with the page count and the size of the
+//! first [`LISTED`] pages in points, `RGBA` answers a page with its width,
+//! its height and its pixels, and `ERROR` answers any request with a line of
+//! text. A kind the pager does not know is skipped by its length, so that a
+//! later kiri can send more without a new [`PROTOCOL`].
+//!
+//! The pager checks each answer against what it asked ([`Expect`]) as soon
+//! as the header is in, before the body comes: a page of another width, one
+//! taller than it allows, or a length that is not the pixels' is refused.
+
+use std::ffi::OsString;
+use std::fmt::Write as _;
+use std::io::{self, BufRead, Read, Write};
+use std::os::unix::ffi::{OsStrExt, OsStringExt};
+use std::path::PathBuf;
+
+use image::RgbaImage;
+
+/// The number of this protocol, the worker's first argument: a worker that
+/// speaks another refuses to start. It changes when a request or an answer
+/// that a worker or a pager knows changes, not when a kind is added that
+/// the other side may skip.
+pub const PROTOCOL: u32 = 1;
+
+/// The most page sizes the answer to an open lists. A document with more
+/// pages is still counted in full; the sizes of the rest are not sent.
+pub const LISTED: usize = 10_000;
+
+/// The longest request line, its newline included.
+const LONGEST_REQUEST: usize = 256;
+
+/// The longest path an open may name.
+const LONGEST_PATH: usize = 4096;
+
+/// The longest header line of an answer, its newline included.
+const LONGEST_HEADER: usize = 256;
+
+/// The longest kind of an answer.
+const LONGEST_KIND: usize = 16;
+
+/// The longest text of an error.
+const LONGEST_ERROR: usize = 4096;
+
+/// The longest line of a page's size in an open's answer.
+const LONGEST_SIZE: usize = 64;
+
+/// The kinds of answer this kiri knows.
+const PAGES: &str = "PAGES";
+const RGBA: &str = "RGBA";
+const ERROR: &str = "ERROR";
+
+/// What the pager asks the worker.
+#[derive(Debug, PartialEq)]
+pub enum Request {
+    /// Opens a document; answered with [`Answer::Pages`].
+    Open(Source),
+    /// Draws page `page`, the first being 1, `width` pixels wide; answered
+    /// with [`Answer::Page`].
+    Page { page: usize, width: u32 },
+}
+
+/// Where the document of an open is.
+#[derive(Debug, PartialEq)]
+pub enum Source {
+    /// In the file at this path, which the worker reads itself.
+    Path(PathBuf),
+    /// Here, as read from the pager's standard input.
+    Bytes(Vec<u8>),
+}
+
+/// What the worker answers.
+#[derive(Debug, PartialEq)]
+pub enum Answer {
+    /// The pages of the document opened: how many there are, and the size
+    /// of the first [`LISTED`] of them, or of all when there are fewer.
+    Pages { count: usize, sizes: Vec<Size> },
+    /// A page, drawn.
+    Page(RgbaImage),
+    /// Why the request could not be done, as one line of text.
+    Error(String),
+}
+
+/// The size of a page in points, 72 to the inch.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Size {
+    pub width: f32,
+    pub height: f32,
+}
+
+/// What the pager expects in answer to a request.
+#[derive(Clone, Copy, Debug)]
+pub enum Expect {
+    /// The pages of an open.
+    Pages,
+    /// A page `width` pixels wide and at most `tallest` tall.
+    Page { width: u32, tallest: u32 },
+}
+
+impl Request {
+    /// The request as the pager writes it.
+    pub fn to_bytes(&self) -> Vec<u8> {
+        let framed = |words: &str, body: &[u8]| {
+            let mut bytes = format!("{words} {}\n", body.len()).into_bytes();
+            bytes.extend_from_slice(body);
+            bytes
+        };
+        match self {
+            Request::Open(Source::Path(path)) => framed("open path", path.as_os_str().as_bytes()),
+            Request::Open(Source::Bytes(bytes)) => framed("open bytes", bytes),
+            Request::Page { page, width } => format!("page {page} {width}\n").into_bytes(),
+        }
+    }
+
+    /// What the pager expects in answer: a page at most `tallest` pixels
+    /// tall.
+    pub fn expect(&self, tallest: u32) -> Expect {
+        match self {
+            Request::Open(_) => Expect::Pages,
+            Request::Page { width, .. } => Expect::Page {
+                width: *width,
+                tallest,
+            },
+        }
+    }
+}
+
+/// The next request line from `from`, without its newline; `None` at the
+/// end of the input. A line too long, or one the input ends in, breaks the
+/// protocol.
+pub fn read_line(from: &mut dyn BufRead) -> Result<Option<Vec<u8>>, String> {
+    let mut line = Vec::new();
+    let longest = LONGEST_REQUEST as u64;
+    (from.take(longest).read_until(b'\n', &mut line))
+        .map_err(|error| format!("cannot read a request: {error}"))?;
+    match line.pop() {
+        None => Ok(None),
+        Some(b'\n') => Ok(Some(line)),
+        Some(_) if line.len() + 1 == LONGEST_REQUEST => Err(format!(
+            "a request line longer than {LONGEST_REQUEST} bytes"
+        )),
+        Some(_) => Err("the input ends inside a request".into()),
+    }
+}
+
+/// The request whose line is `line`, its body, if it has one, read from
+/// `from`. A line that is no request breaks the protocol, as does an input
+/// that ends before the body does.
+///
+/// A body is read whole, as it comes, so one larger than the worker's heap
+/// limit is an error that ends the worker, not an abort.
+pub fn read_request(line: &[u8], from: &mut dyn Read) -> Result<Request, String> {
+    let unknown = || format!("not a request: \"{}\"", shown(line));
+    let text = std::str::from_utf8(line).map_err(|_| unknown())?;
+    let words: Vec<&str> = text.split(' ').collect();
+    let positive = |word: &str| number(word).filter(|&n: &u64| n > 0);
+    match words[..] {
+        ["open", kind @ ("path" | "bytes"), length] => {
+            let length: usize = number(length).ok_or_else(unknown)?;
+            let path = kind == "path";
+            if path && !(1..=LONGEST_PATH).contains(&length) {
+                return Err(format!(
+                    "a path of {length} bytes: it has from 1 to {LONGEST_PATH}"
+                ));
+            }
+            // Read as it comes, so that a length the input does not have
+            // reserves nothing before its bytes arrive.
+            let mut body = Vec::new();
+            let ended = || "the input ends inside an open's body".to_owned();
+            from.take(length as u64)
+                .read_to_end(&mut body)
+                .map_err(|error| match error.kind() {
+                    io::ErrorKind::OutOfMemory => "an open's body does not fit in memory".into(),
+                    _ => ended(),
+                })?;
+            if body.len() != length {
+                return Err(ended());
+            }
+            Ok(Request::Open(match path {
+                true => Source::Path(PathBuf::from(OsString::from_vec(body))),
+                false => Source::Bytes(body),
+            }))
+        }
+        ["page", page, width] => {
+            let page = positive(page).and_then(|page| usize::try_from(page).ok());
+            let width = positive(width).and_then(|width| u32::try_from(width).ok());
+            match (page, width) {
+                (Some(page), Some(width)) => Ok(Request::Page { page, width }),
+                _ => Err(unknown()),
+            }
+        }
+        _ => Err(unknown()),
+    }
+}
+
+/// Writes `answer` to `to`, and flushes it.
+pub fn write_answer(to: &mut dyn Write, answer: &Answer) -> io::Result<()> {
+    match answer {
+        Answer::Pages { count, sizes } => {
+            let mut body = String::new();
+            for size in sizes.iter().take(LISTED) {
+                let _ = writeln!(body, "{} {}", size.width, size.height);
+            }
+            writeln!(to, "{PAGES} {} {count}", body.len())?;
+            to.write_all(body.as_bytes())?;
+        }
+        Answer::Page(image) => {
+            let (width, height) = image.dimensions();
+            writeln!(to, "{RGBA} {} {width} {height}", image.as_raw().len())?;
+            to.write_all(image.as_raw())?;
+        }
+        Answer::Error(text) => {
+            let text = one_line(text);
+            writeln!(to, "{ERROR} {}", text.len())?;
+            to.write_all(text.as_bytes())?;
+        }
+    }
+    to.flush()
+}
+
+/// How many bytes at the start of `heard` the first answer is, once it is
+/// whole; `None` while it is not. Its header is checked against `expect` as
+/// soon as it is in, and one this protocol does not allow is refused.
+pub fn complete(heard: &[u8], expect: Expect) -> Result<Option<usize>, String> {
+    let Some(header) = header(heard)? else {
+        return Ok(None);
+    };
+    kind(&header, expect)?;
+    let whole = (header.size.checked_add(header.length))
+        .ok_or_else(|| format!("an answer of {} bytes", header.length))?;
+    Ok((heard.len() >= whole).then_some(whole))
+}
+
+/// The answer `whole` is, as [`complete`] measured it with `expect`; `None`
+/// for a kind this kiri does not know, which is skipped.
+pub fn parse_answer(whole: &[u8], expect: Expect) -> Result<Option<Answer>, String> {
+    let header = header(whole)?.ok_or("an answer without a header")?;
+    let body = (whole.get(header.size..))
+        .filter(|body| body.len() == header.length)
+        .ok_or("an answer shorter or longer than its header says")?;
+    Ok(Some(match kind(&header, expect)? {
+        Kind::Pages { count } => Answer::Pages {
+            count,
+            sizes: page_sizes(body, count)?,
+        },
+        Kind::Page { width, height } => Answer::Page(
+            RgbaImage::from_raw(width, height, body.to_vec()).ok_or("a page of no size")?,
+        ),
+        Kind::Error => Answer::Error(one_line(&String::from_utf8_lossy(body))),
+        Kind::Unknown => return Ok(None),
+    }))
+}
+
+/// The header line of an answer.
+struct Header<'a> {
+    kind: &'a str,
+    length: usize,
+    /// The words after the length.
+    words: Vec<&'a str>,
+    /// The bytes of the line, its newline included.
+    size: usize,
+}
+
+/// The header of the answer `heard` starts with; `None` while its line is
+/// not whole.
+fn header(heard: &[u8]) -> Result<Option<Header<'_>>, String> {
+    let Some(end) = heard.iter().take(LONGEST_HEADER).position(|&b| b == b'\n') else {
+        return match heard.len() >= LONGEST_HEADER {
+            true => Err(format!("a header line longer than {LONGEST_HEADER} bytes")),
+            false => Ok(None),
+        };
+    };
+    let line = &heard[..end];
+    let wrong = || format!("not an answer's header: \"{}\"", shown(line));
+    let mut words = std::str::from_utf8(line).map_err(|_| wrong())?.split(' ');
+    let kind = words.next().unwrap_or_default();
+    let named =
+        (1..=LONGEST_KIND).contains(&kind.len()) && kind.bytes().all(|b| b.is_ascii_uppercase());
+    let length = words.next().and_then(number).filter(|_| named);
+    let length = length.ok_or_else(wrong)?;
+    Ok(Some(Header {
+        kind,
+        length,
+        words: words.collect(),
+        size: end + 1,
+    }))
+}
+
+/// What an answer is, as its header says.
+enum Kind {
+    Pages { count: usize },
+    Page { width: u32, height: u32 },
+    Error,
+    Unknown,
+}
+
+/// What `header` says the answer is, if this protocol allows it when the
+/// pager expects `expect`.
+fn kind(header: &Header<'_>, expect: Expect) -> Result<Kind, String> {
+    let words = &header.words[..];
+    let wrong = || {
+        let words = words.join(" ");
+        format!("a header of {} that is not one: \"{words}\"", header.kind)
+    };
+    let longest = |most: usize| match header.length <= most {
+        true => Ok(()),
+        false => Err(format!(
+            "an answer {} of {} bytes, more than {most}",
+            header.kind, header.length
+        )),
+    };
+    match (header.kind, expect) {
+        (PAGES, Expect::Pages) => {
+            let [count] = words else { return Err(wrong()) };
+            let count = number(count).ok_or_else(wrong)?;
+            longest(LISTED * LONGEST_SIZE)?;
+            Ok(Kind::Pages { count })
+        }
+        (
+            RGBA,
+            Expect::Page {
+                width: asked,
+                tallest,
+            },
+        ) => {
+            let [width, height] = words else {
+                return Err(wrong());
+            };
+            let (Some(width), Some(height)) = (number(width), number(height)) else {
+                return Err(wrong());
+            };
+            if width != asked {
+                return Err(format!("a page {width} pixels wide, asked {asked}"));
+            }
+            if !(1..=tallest).contains(&height) {
+                return Err(format!("a page {height} pixels tall, at most {tallest}"));
+            }
+            let pixels = (width as usize).checked_mul(height as usize);
+            if pixels.and_then(|pixels| pixels.checked_mul(4)) != Some(header.length) {
+                return Err(format!(
+                    "a page of {width} × {height} pixels in {} bytes",
+                    header.length
+                ));
+            }
+            Ok(Kind::Page { width, height })
+        }
+        (ERROR, _) if words.is_empty() => longest(LONGEST_ERROR).map(|()| Kind::Error),
+        (ERROR, _) => Err(wrong()),
+        (PAGES | RGBA, _) => Err(format!(
+            "an answer {} to {}",
+            header.kind,
+            match expect {
+                Expect::Pages => "an open",
+                Expect::Page { .. } => "a page",
+            }
+        )),
+        _ => Ok(Kind::Unknown),
+    }
+}
+
+/// The sizes in `body`, one page's on a line, of a document of `count`
+/// pages; there are as many as it has, up to [`LISTED`].
+fn page_sizes(body: &[u8], count: usize) -> Result<Vec<Size>, String> {
+    let text = std::str::from_utf8(body).map_err(|_| "page sizes that are not text")?;
+    let lines = text.strip_suffix('\n').map(|text| text.split('\n'));
+    let lines: Vec<&str> = match (text.is_empty(), lines) {
+        (true, _) => Vec::new(),
+        (false, Some(lines)) => lines.collect(),
+        (false, None) => return Err("page sizes that do not end in a newline".into()),
+    };
+    if lines.len() != count.min(LISTED) {
+        return Err(format!("{} page sizes for {count} pages", lines.len()));
+    }
+    let length = |word: &str| {
+        word.parse()
+            .ok()
+            .filter(|&n: &f32| n.is_finite() && n > 0.0)
+    };
+    lines
+        .into_iter()
+        .map(
+            |line| match line.split(' ').map(length).collect::<Vec<_>>()[..] {
+                [Some(width), Some(height)] => Ok(Size { width, height }),
+                _ => Err(format!("not a page's size: \"{}\"", shown(line.as_bytes()))),
+            },
+        )
+        .collect()
+}
+
+/// The number `word` is, written in decimal digits without a sign or a
+/// leading zero.
+fn number<T: std::str::FromStr>(word: &str) -> Option<T> {
+    let digits = !word.is_empty() && word.bytes().all(|b| b.is_ascii_digit());
+    let leading = word.len() > 1 && word.starts_with('0');
+    (digits && !leading).then(|| word.parse().ok()).flatten()
+}
+
+/// `text` as one line that is safe to show: control characters replaced,
+/// as [`printable`](crate::term::printable) does, a line break or a tab by
+/// a space, and cut at [`LONGEST_ERROR`] bytes.
+fn one_line(text: &str) -> String {
+    let mut line: String = crate::term::printable(text)
+        .chars()
+        .map(|c| if c == '\n' || c == '\t' { ' ' } else { c })
+        .collect();
+    let mut end = line.len().min(LONGEST_ERROR);
+    while !line.is_char_boundary(end) {
+        end -= 1;
+    }
+    line.truncate(end);
+    line
+}
+
+/// The start of `bytes`, as text that is safe to quote in an error.
+fn shown(bytes: &[u8]) -> String {
+    let text = String::from_utf8_lossy(&bytes[..bytes.len().min(64)]);
+    one_line(&text)
+}
+
+#[cfg(test)]
+mod tests;

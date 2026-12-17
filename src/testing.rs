@@ -161,6 +161,14 @@ pub(crate) fn long(count: usize) -> String {
         .collect()
 }
 
+/// A process id that no process has now.
+pub(crate) fn ended_process() -> u32 {
+    let mut child = std::process::Command::new("true").spawn().unwrap();
+    let ended = child.id();
+    child.wait().unwrap();
+    ended
+}
+
 #[cfg(test)]
 mod tests {
     use super::Scratch;
