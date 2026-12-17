@@ -71,7 +71,7 @@ pub(crate) struct Sim {
     /// Whether standard error is a terminal, which shows the progress line.
     pub(super) stderr_terminal: bool,
     /// What standard input holds, when it is not a terminal.
-    pub(super) stdin: Option<String>,
+    pub(super) stdin: Option<Vec<u8>>,
     /// Whether standard output is a pipe and not a terminal.
     pub(super) piped: bool,
     /// Whether there is no terminal to read keys from.
@@ -296,7 +296,13 @@ impl Sim {
 
     /// Standard input holding `text`; it is not a terminal.
     pub(crate) fn stdin(mut self, text: &str) -> Self {
-        self.stdin = Some(text.to_owned());
+        self.stdin = Some(text.as_bytes().to_vec());
+        self
+    }
+
+    /// Standard input holds `bytes`, which need not be UTF-8, as a PDF does.
+    pub(crate) fn stdin_bytes(mut self, bytes: &[u8]) -> Self {
+        self.stdin = Some(bytes.to_vec());
         self
     }
 
@@ -517,7 +523,7 @@ impl Sim {
         let terminal = SimTerminal::new(Rc::clone(&world), script);
         let platform = SimPlatform {
             env: (resolving.as_ref()).map_or_else(Environment::default, |(_, env)| env.clone()),
-            stdin: RefCell::new(stdin.as_deref().map(|text| text.as_bytes().to_vec())),
+            stdin: RefCell::new(stdin.clone()),
             piped,
             stderr_terminal,
             raising,
