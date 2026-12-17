@@ -1,7 +1,7 @@
 #!/bin/sh
 # Installs kiri, the Markdown reader for kitty, from a release on GitHub:
 #
-#   curl --proto '=https' --tlsv1.2 -LsSf https://github.com/toravasaari/kiri/releases/latest/download/install.sh | sh
+#   curl -fsSL https://github.com/toravasaari/kiri/releases/latest/download/install.sh | sh
 #
 # Options go after `sh -s --` when the script is read from a pipe; see --help.
 # It is POSIX sh (Debian's sh is dash, macOS's is bash 3.2), it never reads
@@ -32,7 +32,7 @@ usage() {
 Installs kiri, the Markdown reader for kitty.
 
 Usage: install.sh [OPTIONS]
-       curl --proto '=https' --tlsv1.2 -LsSf URL/install.sh | sh -s -- [OPTIONS]
+       curl -fsSL URL/install.sh | sh -s -- [OPTIONS]
 
 Options:
   --to DIR           Install into DIR. Default: $KIRI_INSTALL_DIR, else

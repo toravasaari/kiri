@@ -356,7 +356,7 @@ notes() {
     # How to install this very release: the address names the tag, so the
     # line stays right on the release page after newer releases come.
     printf '\n## Install kiri %s\n\n' "$version"
-    printf "curl --proto '=https' --tlsv1.2 -LsSf %s/releases/download/%s/install.sh | sh\n" \
+    printf "curl -fsSL %s/releases/download/%s/install.sh | sh\n" \
         "$(repo_url)" "$tag"
 }
 

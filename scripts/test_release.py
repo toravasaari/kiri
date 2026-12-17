@@ -223,7 +223,7 @@ class TheNotes(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         install = f"{REPO}/releases/download/{TAG}/install.sh"
         self.assertIn(f"## Install kiri {VERSION}", result.stdout)
-        self.assertIn(f"curl --proto '=https' --tlsv1.2 -LsSf {install} | sh", result.stdout)
+        self.assertIn(f"curl -fsSL {install} | sh", result.stdout)
         # After the changelog text, not before it.
         self.assertIn("### ", result.stdout)
         self.assertLess(result.stdout.index("### "), result.stdout.index("## Install"))
