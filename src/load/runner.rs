@@ -391,6 +391,25 @@ mod tests {
     }
 
     #[test]
+    fn a_worker_handle_given_the_runner_s_order_follows_what_it_is_told() {
+        use crate::load::worker::handle::{Handle, Rules};
+        use crate::load::worker::limits::Limits;
+        use crate::load::worker::protocol::Source;
+        use crate::load::worker::spawn::script;
+
+        let mut threads = Threads::default();
+        let rules = Rules::of(Limits { cpu: 1, heap: 1 });
+        let source = Source::Path("a.pdf".into());
+        let order = threads.queue.order.clone();
+        let handle = Handle::start_with(source, script("exit 0"), rules, order).unwrap();
+        threads.prefer(HashMap::from([(ImageKey::from("p1"), 0)]));
+        assert!(Arc::ptr_eq(
+            &handle.order().get(),
+            &threads.queue.order.get()
+        ));
+    }
+
+    #[test]
     fn the_loads_and_the_lane_share_the_one_order_the_runner_is_told() {
         let mut threads = Threads::default();
         threads.prefer(HashMap::from([(ImageKey::from("a.gif"), 0)]));

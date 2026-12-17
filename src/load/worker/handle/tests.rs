@@ -496,3 +496,29 @@ fn kiri_s_own_program_is_started_as_the_worker() {
     let opened = receiver.recv_timeout(WAIT).unwrap();
     assert!(matches!(opened, Err(Failure::Undrawn(_))), "{opened:?}");
 }
+
+#[test]
+fn the_last_job_that_holds_the_handle_in_its_context_ends_the_worker() {
+    use crate::load::jobs::Job;
+    use crate::load::testing::context;
+
+    let mut fake = Fake::new(DRAW);
+    assert_eq!(height(fake.page(1)), 1);
+    let worker = Arc::new(fake.handle.take().unwrap());
+    let context = Arc::new(crate::load::jobs::Context {
+        worker: Some(worker),
+        ..context(crate::diagrams::NoRenderer)
+    });
+    let job = |name: &str| Job {
+        context: Arc::clone(&context),
+        ..Job::named(name)
+    };
+    let (first, second) = (job("p1"), job("p2"));
+    drop(context);
+    let pid = fake.pids()[0].clone();
+    drop(first);
+    assert!(group_runs(&pid), "the worker {pid} ended with a job left");
+    drop(second);
+    assert!(gone(&pid), "the worker {pid} runs with no job left");
+    fake.end();
+}

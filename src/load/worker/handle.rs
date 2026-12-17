@@ -295,6 +295,14 @@ impl Handle {
     }
 }
 
+#[cfg(test)]
+impl Handle {
+    /// The order its requests go in.
+    pub(crate) fn order(&self) -> Order {
+        self.lane.order.clone()
+    }
+}
+
 impl Drop for Handle {
     fn drop(&mut self) {
         self.shared.closing.store(true, Ordering::SeqCst);

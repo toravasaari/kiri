@@ -210,6 +210,10 @@ pub(crate) struct Context {
     /// The fonts that text in SVGs is drawn with: the run's, shared by
     /// every thread that loads.
     pub(crate) fonts: Arc<Fonts>,
+    /// The worker of the document's PDF, when it is one: the last job that
+    /// holds it ends it.
+    #[expect(dead_code, reason = "PDF-5.3 draws a PDF's pages with it")]
+    pub(crate) worker: Option<Arc<crate::load::worker::handle::Handle>>,
 }
 
 /// The image that `job` is: what it fetches read, and then computed as its

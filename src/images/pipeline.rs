@@ -323,6 +323,8 @@ fn context(loading: &Loading, renderers: Option<Renderers>) -> Context {
         max_file_size: loading.max_file_size,
         animated: loading.playback != crate::typeset::caps::Playback::None,
         fonts: Arc::clone(&loading.fonts),
+        // A Markdown document's jobs draw no PDF.
+        worker: None,
     }
 }
 

@@ -172,6 +172,7 @@ pub(super) fn context(renderer: impl Renderer + Send + Sync + 'static) -> Contex
         max_file_size: crate::images::DEFAULT_MAX_FILE_SIZE,
         animated: false,
         fonts: Arc::new(Fonts::none()),
+        worker: None,
     }
 }
 
