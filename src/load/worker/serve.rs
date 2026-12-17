@@ -9,14 +9,16 @@ use std::io::{BufRead, Write};
 
 use image::RgbaImage;
 
-use super::protocol::{Answer, Request, Size, Source, read_line, read_request, write_answer};
+use super::protocol::{
+    Answer, FileIdentity, Request, Size, Source, read_line, read_request, write_answer,
+};
 
 /// What the worker does for its requests: opens a document and draws its
 /// pages.
 pub trait Work {
-    /// Opens the document in `from`, in place of any open before: the size
-    /// of each of its pages, in order, or why it cannot be opened.
-    fn open(&mut self, from: Source) -> Result<Vec<Size>, String>;
+    /// Opens the document in `from`, in place of any open before, or says
+    /// why it cannot be opened.
+    fn open(&mut self, from: Source) -> Result<Opened, String>;
 
     /// Page `index` of the open document, the first being 0, drawn `width`
     /// pixels wide, or why it cannot be drawn. The loop asks only for pages
@@ -24,23 +26,48 @@ pub trait Work {
     fn page(&mut self, index: usize, width: u32) -> Result<RgbaImage, String>;
 }
 
+/// A document opened.
+#[derive(Debug, PartialEq)]
+pub struct Opened {
+    /// How many pages it has.
+    pub count: usize,
+    /// The size of each of its first [`LISTED`](super::protocol::LISTED)
+    /// pages, in order, or of all when it has fewer.
+    pub sizes: Vec<Size>,
+    /// The identity of its file, when it was opened from one.
+    pub file: Option<FileIdentity>,
+}
+
+/// The worker's limits, as the loop arms them.
+pub trait Limit {
+    /// Arms the limits again, before a request is read.
+    fn arm(&mut self) -> Result<(), String>;
+
+    /// Makes room in the heap for the body of an open, `bytes` long, which
+    /// the document it opens keeps in place of the one before; 0 for an
+    /// open of a file.
+    fn room(&mut self, bytes: usize);
+}
+
 /// Answers the requests read from `from` on `to`, one at a time, with
 /// `work`, until `from` ends. Before each request `limit` arms the limits
-/// again. A request that breaks the protocol is answered with an error and
-/// ends the loop, as does a limit that cannot be armed or an answer that
-/// cannot be written: why, as the error.
+/// again, and before the body of an open it makes room for it. A request
+/// that breaks the protocol is answered with an error and ends the loop,
+/// as does a limit that cannot be armed or an answer that cannot be
+/// written: why, as the error.
 pub fn serve(
     work: &mut dyn Work,
     from: &mut dyn BufRead,
     to: &mut dyn Write,
-    limit: &mut dyn FnMut() -> Result<(), String>,
+    limit: &mut dyn Limit,
 ) -> Result<(), String> {
     // The pages of the open document.
     let mut pages = None;
     loop {
         let request = match read_line(from) {
             Ok(None) => return Ok(()),
-            Ok(Some(line)) => limit().and_then(|()| read_request(&line, from)),
+            Ok(Some(line)) => (limit.arm())
+                .and_then(|()| read_request(&line, from, &mut |bytes| limit.room(bytes))),
             Err(why) => Err(why),
         };
         let request = match request {
@@ -52,12 +79,9 @@ pub fn serve(
         };
         let answer = match request {
             Request::Open(source) => match work.open(source) {
-                Ok(sizes) => {
-                    pages = Some(sizes.len());
-                    Answer::Pages {
-                        count: sizes.len(),
-                        sizes,
-                    }
+                Ok(Opened { count, sizes, file }) => {
+                    pages = Some(count);
+                    Answer::Pages { count, sizes, file }
                 }
                 Err(why) => {
                     pages = None;

@@ -159,6 +159,10 @@ pub(crate) enum Msg {
     /// What reading the document again came to, which [`Effect::Reload`]
     /// asked for, at `now`.
     Reloaded(Reply, Instant),
+    /// The answer of a reread that the files gave later came, and the
+    /// layout that is on takes it in: the reread goes on as one that is
+    /// asked for does.
+    Answered,
     /// What resolving the settings again found, which
     /// [`Effect::CheckSettings`] asked for.
     Settings(Checked),
@@ -379,6 +383,9 @@ pub(crate) fn step(pager: &mut Pager, msg: Msg) -> Vec<Effect> {
         Msg::Window { resized, bands } => window(pager, resized, bands),
         Msg::Moved => moved(pager),
         Msg::Reloaded(reply, now) => reloaded(pager, reply, now),
+        // What ends the layout for any reload: the tint of a change is
+        // cleared, the place is kept, and the watches start afresh.
+        Msg::Answered => finish(pager, vec![Effect::Reload]),
         Msg::Settings(checked) => settings_checked(pager, checked),
     }
 }

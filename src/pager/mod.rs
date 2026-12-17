@@ -35,13 +35,13 @@
 //! with `watching::check_settings`, which resolves the settings again.
 //!
 //! `Effect::Reload` ends a layout: `Driver::round` builds the `Reread` job
-//! from the session and `Tools::reread` runs it at once through
-//! `SourceFiles`, in the loop and not in `Loads`. The result carries the
-//! look the file was fetched at, and the session takes the next version of
-//! the source (`Session::reload`) or, when the file could not be read, only
-//! the look (`Session::looked`). The decisions, what a key, a poll, a
-//! resize, a load or a reload's result asks for, are in
-//! `src/session/step.rs`.
+//! from the session and `Tools::reread` (`reread.rs`, which also waits for a
+//! reread that answers later) runs it through `SourceFiles`, in the loop and
+//! not in `Loads`. The result carries the look the file was fetched at, and
+//! the session takes the next version of the source (`Session::reload`) or,
+//! when the file could not be read, only the look (`Session::looked`). The
+//! decisions, what a key, a poll, a resize, a load or a reload's result asks
+//! for, are in `src/session/step.rs`.
 
 use std::io::{self, Write};
 use std::ops::Range;
@@ -54,7 +54,7 @@ use self::layouts::{Layouts, Views};
 use self::ready::Ready;
 use crate::config::ImageMemory;
 use crate::images::{Arrived, ImageKey, Job, Loads};
-use crate::load::watch::{Reloaded, SourceFiles, Watcher};
+use crate::load::watch::{SourceFiles, Watcher};
 use crate::present::adapter::{Facts, Sending};
 use crate::present::encoder::Encoder;
 use crate::present::ledger::{DEFAULT_IMAGE_BUDGET_MB, DEFAULT_IMAGE_MEMORY_MB};
@@ -66,7 +66,7 @@ use crate::session::follow::Turn;
 use crate::session::settings::{PagerSettings, SearchCase};
 use crate::session::sources::{Reread, SourceId, ViewId};
 use crate::session::state::State;
-use crate::session::step::{Effect, Msg, Pager, Reply, Resized, Run, step};
+use crate::session::step::{Effect, Msg, Pager, Resized, Run, step};
 use crate::session::{loading, look::Look, sources::Session};
 use crate::term::{Screen, WindowSize};
 use crate::typeset::caps::Capabilities;
@@ -460,7 +460,9 @@ impl<T: Terminal> Tools<'_, '_, '_, T> {
                     Effect::Widths => closed.widths = true,
                     Effect::Reload => {
                         let job = job.expect("a source to read again");
-                        let (reply, now) = self.reread(pager, job, &mut closed);
+                        let Some((reply, now)) = self.reread(pager, job, &mut closed) else {
+                            return Ok(closed.waits());
+                        };
                         onward = Some(step(pager, Msg::Reloaded(reply, now)));
                         break;
                     }
@@ -498,90 +500,6 @@ impl<T: Terminal> Tools<'_, '_, '_, T> {
             _ => unreachable!("an effect that is not one of those that end a layout"),
         }
         Ok(())
-    }
-
-    /// Runs `job`, which reads the document again and brings the images up
-    /// to date for it: what came of it, and when. `closed` gets the
-    /// document if it was read, and the look of its file; `pager` shows
-    /// the document that is replaced.
-    fn reread(&mut self, pager: &Pager, job: &Reread, closed: &mut Closed) -> (Reply, Instant) {
-        // The reread may change the pixels of the images.
-        self.encoder.changed();
-        let inputs = &mut *self.inputs;
-        let files = (self.source.files.as_deref_mut()).expect("files to read the source from");
-        let now = self.terminal.now();
-        let before = inputs.images.take_placeholders();
-        let shown = match pager.layout.shown.content {
-            Content::Document(shown) => Some(shown),
-            Content::Files(_) => None,
-        };
-        let (look, reloaded_now) = files.reread(
-            job,
-            shown,
-            &mut inputs.images,
-            self.source.loads,
-            &inputs.caps,
-        );
-        closed.reread = Some((job.source, look));
-        let replaced = inputs.images.take_replaced();
-        let (document, warnings) = match reloaded_now {
-            Reloaded::Document(document) => (document, Vec::new()),
-            Reloaded::Warned(document, warnings) => (document, warnings),
-            Reloaded::Failed(why) => {
-                for (key, placeholder) in before {
-                    if self.source.loads.loading(&key) {
-                        inputs.images.wait(key, placeholder);
-                    }
-                }
-                return (Reply::Failed(why), now);
-            }
-        };
-        // What the new document wants is planned before the images that
-        // load get something to stand in for them.
-        let planned = Planned {
-            content: Content::Document(&document),
-            first: job.document,
-            paths: vec![Some(job.path.as_path())],
-        };
-        self.source
-            .plan(planned, pager.state.document().view, inputs);
-        let content = pager.layout.shown.content;
-        let reply = ready::reply_for(pager.state, content, &document, warnings);
-        if let (
-            Content::Document(old),
-            Reply::Read {
-                changes: Some(changes),
-                ..
-            },
-        ) = (content, &reply)
-        {
-            let left = loading::Reloaded {
-                old,
-                new: &document,
-                changes,
-                before: &before,
-                replaced: &replaced,
-                images: &inputs.images,
-                looks: &crate::typeset::images::Looks {
-                    diagram_base: crate::typeset::images::diagram_look_for(
-                        &inputs.theme,
-                        &inputs.caps,
-                        inputs.diagram_panel,
-                    ),
-                    fonts: inputs.fonts.clone(),
-                    ..Default::default()
-                },
-            };
-            let (images, loads) = (&inputs.images, &*self.source.loads);
-            let keys = (self.source.planned.iter().map(|job| &job.key))
-                .filter(|key| images.get(key).is_none() || loads.loading(key))
-                .cloned();
-            for (key, placeholder) in left.placeholders(keys) {
-                inputs.images.wait(key, placeholder);
-            }
-        }
-        closed.document = Some(document);
-        (reply, now)
     }
 }
 
@@ -634,6 +552,8 @@ struct Origin<'r, 'l> {
     /// Whether the round is to end, so that the next one lets go of the
     /// pictures over the budget, as it would when pictures came.
     lets_go: bool,
+    /// Whether a reread waits for the files' answer (`reread.rs`).
+    rereading: reread::Waiting,
 }
 
 impl Origin<'_, '_> {
@@ -814,12 +734,18 @@ fn show(
     let mut msg = Msg::Shown(terminal.now());
     loop {
         let mut next = None;
+        let polled = matches!(msg, Msg::Loads { .. });
         let stepped = match first.take() {
             Some(effects) => effects,
             None => step(pager, msg),
         };
         // A layout that ends is not held up by lines that are measured.
         let ends = stepped.iter().any(Effect::ends);
+        if let Some(ended) =
+            reread::taken(polled && !ends, &stepped, pager, (writer, source), terminal)?
+        {
+            return Ok(ended);
+        }
         let mut effects = stepped.into_iter();
         while let Some(effect) = effects.next() {
             if effect.ends() {
@@ -878,6 +804,8 @@ fn carry(
         Effect::PollWatches => return Ok(Some(watching::poll(pager, source, session))),
         Effect::CheckSettings => return Ok(Some(watching::check_settings(source))),
         Effect::PollLoads => {
+            // A reread that waits may have its answer.
+            source.poll_answer();
             // The order moves with the view, and what is let go of and read
             // again as well.
             if !source.loads.is_empty() {
@@ -954,6 +882,7 @@ pub(crate) mod extend;
 pub(crate) mod idle;
 pub(crate) mod layouts;
 pub(crate) mod ready;
+mod reread;
 #[cfg(test)]
 mod tests;
 mod watching;
