@@ -198,3 +198,15 @@ fn a_still_made_from_something_else_than_what_its_placement_shows_is_let_go_as_i
     encoder.take_ready(marked(place, &other), &images, &caps);
     assert_eq!(encoder.ready_stills(), 0);
 }
+
+#[test]
+fn a_still_waiting_when_the_pixels_may_have_changed_is_let_go_though_the_picture_is_the_same() {
+    let (images, placement, lines) = shown();
+    let mut encoder = with_marked(&images, &lines);
+    encoder.changed();
+    assert_eq!(encoder.ready_stills(), 0);
+    let mut out = Vec::new();
+    encoder.id(&placement, &images, &caps(), &mut out).unwrap();
+    assert!(!sends_marked(&out), "{:?}", sequences(&out));
+    assert_eq!(out, made_on_the_loop(&placement, &images));
+}
