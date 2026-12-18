@@ -1,7 +1,8 @@
-//! A PDF shown in the pager: the open that tells how many pages there are
-//! and how large, the document of its pages, one block a page, and the handle
-//! of the worker that draws them.
+//! A PDF shown in the pager: the open of its worker, the document of its
+//! pages and the handle that draws them.
 //!
+//! The open tells how many pages there are and how large, and the document is
+//! one block a page.
 //! The frontend asks the worker's handle for the open and waits for it
 //! before the pager opens, as an image file is measured first, under the
 //! handle's own deadline for an open: a line tells after a moment that it
