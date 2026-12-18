@@ -8,4 +8,5 @@ pub mod adapter;
 pub mod graphics;
 pub mod placed;
 pub mod query;
+pub mod still;
 pub mod text;

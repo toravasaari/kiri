@@ -631,6 +631,13 @@ pub trait Adapter {
         self.facts().model == Model::Held
     }
 
+    /// What makes a still ready to send, as [`Adapter::preparing`] makes
+    /// slices: `None` for an adapter that sends a still as it is, which is
+    /// the default.
+    fn preparing_still(&self) -> Option<Arc<dyn PrepareStill>> {
+        None
+    }
+
     /// The preparing part: what makes the slices of the frames of one
     /// placement, as `plan` says. `None` for an adapter that has nothing to
     /// make ahead, which is the default.
@@ -674,13 +681,82 @@ pub enum Kind {
     Bare,
 }
 
-/// What the terminal is to be sent: the pixels of an image, or of a frame.
+/// What the terminal is to be sent: an image, or a frame.
 #[derive(Debug)]
 pub struct Outgoing<'a> {
     pub image: Identity,
-    pub pixels: &'a RgbaImage,
+    pub body: Body<'a>,
     pub kind: Kind,
     pub effort: Effort,
+}
+
+/// What an [`Outgoing`] is made of: pixels the adapter turns into what it
+/// sends, or a still that a [`PrepareStill`] already did.
+#[derive(Clone, Copy, Debug)]
+pub enum Body<'a> {
+    Pixels(&'a RgbaImage),
+    /// Only a still goes as prepared: its [`Kind`] is `Image`.
+    Prepared(Prepared<'a>),
+}
+
+impl Body<'_> {
+    /// The size of the image in pixels.
+    pub fn dimensions(&self) -> (u32, u32) {
+        match self {
+            Body::Pixels(pixels) => pixels.dimensions(),
+            Body::Prepared(prepared) => (prepared.width, prepared.height),
+        }
+    }
+}
+
+/// A still as a [`PrepareStill`] made it, to be written as it is.
+#[derive(Clone, Copy, Debug)]
+pub struct Prepared<'a> {
+    pub width: u32,
+    pub height: u32,
+    /// Whether the image is opaque, so that it goes without its alpha.
+    pub opaque: bool,
+    /// What the adapter sends of the pixels. Only the adapter that made it
+    /// reads it.
+    pub payload: &'a [u8],
+}
+
+/// A still made ready to send: the work of a [`PrepareStill`], which the
+/// adapter that made it writes without more work.
+#[derive(Debug)]
+pub struct PreparedStill {
+    pub image: Identity,
+    pub width: u32,
+    pub height: u32,
+    /// Whether the image is opaque, scanned once, as it was made.
+    pub opaque: bool,
+    /// What the adapter sends of the pixels. Nobody but that adapter reads
+    /// the bytes.
+    pub payload: Vec<u8>,
+}
+
+impl PreparedStill {
+    /// The still as the body of what is sent.
+    pub fn body(&self) -> Body<'_> {
+        Body::Prepared(Prepared {
+            width: self.width,
+            height: self.height,
+            opaque: self.opaque,
+            payload: &self.payload,
+        })
+    }
+}
+
+/// What an adapter makes a still ready to send with: plain data, so that
+/// it can go to another thread.
+pub trait PrepareStill: Send + Sync + std::fmt::Debug {
+    /// The still `canvas`, of image `image`, ready to send with `effort`.
+    fn prepare(
+        &self,
+        image: Identity,
+        canvas: &RgbaImage,
+        effort: Effort,
+    ) -> io::Result<PreparedStill>;
 }
 
 /// What a check found out about an image.
@@ -810,7 +886,8 @@ pub trait Held: Adapter {
     /// the encoder's budget weighs: four a pixel, unless the adapter keeps
     /// less.
     fn kept_bytes(&self, image: &Outgoing<'_>) -> usize {
-        image.pixels.as_raw().len()
+        let (width, height) = image.body.dimensions();
+        width as usize * height as usize * 4
     }
 }
 

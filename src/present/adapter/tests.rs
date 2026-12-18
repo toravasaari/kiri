@@ -8,7 +8,7 @@ use std::num::NonZeroU32;
 use std::rc::Rc;
 
 use super::*;
-use crate::present::adapter::Identity;
+use crate::present::adapter::{Body, Identity};
 use crate::present::encoder::Encoder;
 use crate::present::scene::{Area, Scene, Surface, flatten};
 use crate::present::seen::Seen;
@@ -394,7 +394,7 @@ fn draw(adapter: &mut dyn Adapter, scene: &Scene<'_>) -> Vec<u8> {
                     };
                     let outgoing = Outgoing {
                         image,
-                        pixels: &pixels,
+                        body: Body::Pixels(&pixels),
                         kind: Kind::Image(cells),
                         effort: Effort::new(1),
                     };
@@ -593,7 +593,7 @@ fn the_identity_the_encoder_gives_is_made_of_the_pixels_as_sent() {
     let pixels = RgbaImage::new(20, 20);
     let outgoing = Outgoing {
         image: identity,
-        pixels: &pixels,
+        body: Body::Pixels(&pixels),
         kind: Kind::Bare,
         effort: Effort::new(1),
     };
@@ -657,7 +657,7 @@ fn a_frame_of_a_stream_is_a_row_written_again_inline_and_a_swap_held() {
     for kind in [root, last] {
         let outgoing = Outgoing {
             image,
-            pixels: &pixels,
+            body: Body::Pixels(&pixels),
             kind,
             effort: Effort::new(1),
         };
@@ -1078,7 +1078,7 @@ fn what_the_terminal_keeps_is_four_bytes_a_pixel_unless_the_adapter_says_less() 
     let pixels = RgbaImage::new(5, 3);
     let outgoing = Outgoing {
         image: Identity::new(1),
-        pixels: &pixels,
+        body: Body::Pixels(&pixels),
         kind: Kind::Bare,
         effort: Effort::new(1),
     };

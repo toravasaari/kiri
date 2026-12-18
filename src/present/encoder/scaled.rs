@@ -16,7 +16,9 @@ use image::RgbaImage;
 
 use super::frames::{self, Frames};
 use super::{Overlays, Pages, fit, fit_frame, line_of, selected_number};
-use crate::present::adapter::{self, Cells, Identity, Kind, Outgoing};
+use crate::present::adapter::{
+    self, Body, Cells, Identity, Kind, Outgoing, PrepareStill, PreparedStill,
+};
 use crate::typeset::caps::{Capabilities, Effort};
 use crate::typeset::images::build::framed;
 use crate::typeset::images::marks::{self, State};
@@ -29,6 +31,9 @@ use crate::typeset::reading::animated::Pic;
 pub(super) struct Scaled {
     pub(super) id: Identity,
     pub(super) pixels: RgbaImage,
+    /// The still made ready to send, for a held adapter: what is sent
+    /// instead of `pixels`.
+    prepared: Option<PreparedStill>,
     pub(super) cells: Cells,
     /// For an animation the terminal plays: how long the first frame
     /// stays, and the frames after it, each with how long it stays.
@@ -149,10 +154,25 @@ impl Scaled {
         Ok(Self {
             id,
             pixels,
+            prepared: None,
             cells,
             first_gap: Duration::ZERO,
             later: Vec::new(),
         })
+    }
+
+    /// The image made ready to send by `maker`, when it is a still: the
+    /// pixels are scanned and compressed once, here, and sent as they are
+    /// made. An animation, or an adapter that has no maker, is left as it is.
+    pub(super) fn prepared(
+        mut self,
+        maker: Option<&dyn PrepareStill>,
+        effort: Effort,
+    ) -> io::Result<Self> {
+        if let (Some(maker), true) = (maker, self.later.is_empty()) {
+            self.prepared = Some(maker.prepare(self.id, &self.pixels, effort)?);
+        }
+        Ok(self)
     }
 
     /// The pixels of a frame, drawn for the image over `cells`.
@@ -162,6 +182,7 @@ impl Scaled {
         Self {
             id,
             pixels,
+            prepared: None,
             cells,
             first_gap: Duration::ZERO,
             later: Vec::new(),
@@ -228,16 +249,20 @@ impl Scaled {
         let last = self.later.len().saturating_sub(1);
         let frames = (self.later.iter().enumerate()).map(|(at, (pixels, gap))| Outgoing {
             image,
-            pixels,
+            body: Body::Pixels(pixels),
             kind: Kind::Frame {
                 gap: *gap,
                 last: at == last,
             },
             effort,
         });
+        let body = match &self.prepared {
+            Some(prepared) => prepared.body(),
+            None => Body::Pixels(&self.pixels),
+        };
         let root = Outgoing {
             image,
-            pixels: &self.pixels,
+            body,
             kind: root,
             effort,
         };

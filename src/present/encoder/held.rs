@@ -110,6 +110,10 @@ impl Encoder {
                 frame_of(&placement, caps),
                 &self.still_marks(&placement),
             )
+            .and_then(|scaled| {
+                let maker = self.adapter.preparing_still();
+                scaled.prepared(maker.as_deref(), self.sending.effort)
+            })
             .ok()
         });
         let Some(scaled) = scaled.filter(|scaled| scaled.id == id) else {

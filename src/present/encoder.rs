@@ -478,6 +478,10 @@ impl Encoder {
             self.sending.image_run,
             frame_of(placement, caps),
             &marks,
+        )?
+        .prepared(
+            self.adapter.preparing_still().as_deref(),
+            self.sending.effort,
         )?;
         let held = Held {
             id: scaled.id,
