@@ -50,6 +50,22 @@ pub struct Inputs {
     pub tables: Option<crate::typeset::stretch::Tables>,
     /// The fonts the loader drew the images' text with, named in their keys.
     pub fonts: Option<std::sync::Arc<crate::typeset::fonts::Fonts>>,
+    /// The pages of a PDF that are laid out as their rows, the pager's
+    /// choice; `None` lays every page out as its rows.
+    pub far_pages: Option<FarPages>,
+}
+
+/// Which pages of a PDF the pager lays out as the rows of their pictures: the
+/// others, which are far from the view, stand in as a few blank lines each, so
+/// that a large document has few lines. The page's height is the same either
+/// way.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FarPages {
+    /// The numbers of the pages laid out as their rows.
+    pub near: std::ops::RangeInclusive<usize>,
+    /// The most rows a stand-in line takes: the window's, as the view takes
+    /// no line taller than that.
+    pub rows: u8,
 }
 
 /// Where kiri tells why something it draws from source, such as a
@@ -254,6 +270,7 @@ impl Inputs {
             reading: None,
             diagram_panel: true,
             tables: None,
+            far_pages: None,
             fonts: None,
         }
     }

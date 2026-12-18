@@ -3,7 +3,9 @@
 //! The page's size is known from the worker's open, so its box is sized by
 //! that, and the picture drawn by the worker stands in it when it comes,
 //! scaled by the terminal to the box: at another width than the window's, the
-//! picture of the width before is shown dimmed meanwhile.
+//! picture of the width before is shown dimmed meanwhile. A page far from the
+//! view, where the pager says so, stands in as a few blank lines of its
+//! height.
 
 use super::{Layout, image_rows};
 use crate::typeset::images::ImageKey;
@@ -37,6 +39,14 @@ impl Layout<'_> {
                 | PictureState::Rows(_)
                 | PictureState::Missing => Shows::Placeholder,
             };
+            // A page far from the view is a few blank lines of the same
+            // height, which no picture is drawn on.
+            if let Some(far) = self
+                .far_pages
+                .filter(|far| !far.near.contains(&page.number))
+            {
+                return stand_ins(fit.size.rows, far.rows);
+            }
             let columns = usize::from(fit.size.columns);
             let mut lines = image_rows(Placement::block(key.clone(), fit.size, shows));
             self.loading_band(&key, columns, &mut lines);
@@ -50,4 +60,16 @@ impl Layout<'_> {
             .map(Line::new)
             .collect()
     }
+}
+
+/// Lines that stand in the place of `rows` rows, each of at most `most`.
+fn stand_ins(rows: u16, most: u8) -> Vec<Line> {
+    let most = u16::from(most.max(1));
+    (0..rows.div_ceil(most))
+        .map(|at| {
+            let mut line = Line::blank();
+            line.stand_in = u8::try_from((rows - at * most).min(most)).unwrap_or(u8::MAX);
+            line
+        })
+        .collect()
 }
