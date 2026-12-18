@@ -10,9 +10,8 @@
 //! after the frames.
 
 use std::io::{self, Write};
-use std::time::Duration;
-
 use std::sync::Arc;
+use std::time::Duration;
 
 use image::RgbaImage;
 
