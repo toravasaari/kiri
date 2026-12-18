@@ -14,9 +14,12 @@
 
 use std::io::Write;
 use std::path::Path;
+use std::sync::atomic::Ordering;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
+use crate::images::{ImageError, ImageKey};
+use crate::load::jobs::{Answer, Ask};
 use crate::load::worker::failure::Failure as WorkerFailure;
 use crate::load::worker::handle::Pages;
 use crate::load::worker::limits::{self, Limits};
@@ -185,7 +188,7 @@ fn wait(
 
 /// What is told of a worker that could not open the document: its own
 /// words when it gave an error, and otherwise how it failed.
-fn open_failure(failure: &WorkerFailure) -> String {
+pub(super) fn open_failure(failure: &WorkerFailure) -> String {
     match failure {
         WorkerFailure::Undrawn(why) => why.clone(),
         WorkerFailure::Cpu => "the PDF is too slow to open (CPU limit)".to_owned(),
@@ -200,7 +203,7 @@ fn open_failure(failure: &WorkerFailure) -> String {
 /// The document of the pages `pages` lists, one block a page, with what is
 /// told of it: that a PDF of more pages than an open lists shows only those;
 /// why there is none when the PDF has no pages.
-fn pages_document(pages: &Pages) -> Result<(Document, Vec<Diagnostic>), String> {
+pub(super) fn pages_document(pages: &Pages) -> Result<(Document, Vec<Diagnostic>), String> {
     if pages.count == 0 || pages.sizes.is_empty() {
         return Err("the PDF has no pages".to_owned());
     }
@@ -218,4 +221,42 @@ fn pages_document(pages: &Pages) -> Result<(Document, Vec<Diagnostic>), String> 
         false => Vec::new(),
     };
     Ok((Document::new(blocks.collect()), warnings))
+}
+
+/// What a reread of a PDF asks of its worker: the open of the document as it
+/// is now, which the answer holds, as `Result<Pages, String>`: the pages, or
+/// why they cannot be had. The work ends early when `stop` is set.
+pub(super) fn reopening(worker: Share) -> Ask {
+    Ask::new(move |stop| {
+        let (sender, receiver) = mpsc::channel();
+        worker.open(move |pages| {
+            let _ = sender.send(pages);
+        });
+        loop {
+            match receiver.recv_timeout(STEP) {
+                Ok(pages) => {
+                    let opened: Result<Pages, String> = pages.map_err(|why| open_failure(&why));
+                    return Ok(Answer::new(opened));
+                }
+                Err(RecvTimeoutError::Disconnected) => break,
+                Err(RecvTimeoutError::Timeout) if stop.load(Ordering::SeqCst) => break,
+                Err(RecvTimeoutError::Timeout) => {}
+            }
+        }
+        Err(ImageError::Corrupt("the open was stopped".to_owned()))
+    })
+}
+
+/// The key of the work that opens the PDF of the document numbered
+/// `document` again.
+pub(super) fn open_key(document: usize) -> ImageKey {
+    ImageKey::Answer {
+        document,
+        name: "open".to_owned(),
+    }
+}
+
+/// Whether `key` is that of the work that opens a PDF again.
+pub(super) fn is_open(key: &ImageKey) -> bool {
+    matches!(key, ImageKey::Answer { name, .. } if name == "open")
 }

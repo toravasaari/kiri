@@ -184,6 +184,29 @@ pub fn reload_in_background(
     *images = kept;
 }
 
+/// The job that runs `ask`, work whose result is no image, under `key`
+/// ([`ImageKey::Answer`]), for `loading`'s run: [`Loads::ask`] starts it.
+pub(crate) fn asking(key: ImageKey, ask: crate::load::jobs::Ask, loading: &Loading) -> Job {
+    Job::asking(key, ask, false, Arc::new(context(loading, None)))
+}
+
+/// Brings `images` up to date for the PDF numbered `number`, which was read
+/// again, whatever its pages were: each picture it holds is set aside, for
+/// [`Images::take_replaced`], where the page of the new version at the same
+/// width stands in dimmed until its own comes, and the loads of its pages
+/// under way stop, as they draw the version before. What the other
+/// documents of the session hold, and their loads, are kept as they are.
+pub(crate) fn reload_pages(number: usize, images: &mut Images, loads: &mut Loads) {
+    let others = images.take_besides(&[number]);
+    let mut kept = Images::new();
+    let gone = std::mem::take(images).by_key.into_iter();
+    kept.replaced = (gone.filter_map(|(key, image)| Some((key, image.ok()?)))).collect();
+    let of_others = loads.keys().filter(|key| key.document() != number);
+    loads.reconcile(of_others.cloned().map(Entry::Kept).collect());
+    kept.restore(others);
+    *images = kept;
+}
+
 /// The jobs that load the images of `parts`, as a load in the background
 /// does them, in the order of the documents: their images, diagrams and
 /// headings, and those in the middle of text for a part that reads them.

@@ -35,11 +35,6 @@ Also built: where a PDF cannot be shown, kiri says why in plain words and fails,
 instead of printing something else ([When a PDF is not
 shown](#when-a-pdf-is-not-shown)).
 
-Not built yet:
-
-- **Reading a PDF again** when it changes: a PDF read again is told that its
-  pages are not shown yet.
-
 ## How the worker is started
 
 The worker is the kiri binary itself, started with `--worker` as its first
@@ -339,11 +334,16 @@ page fails; a page is never asked a third time.
 
 ### Reading the file again
 
-When the file changes and the pager reads it again, the handle gives up
-the request its worker is at and ends the worker; a worker at no request
-ends when the next request comes, and keeps the old file mapped until
-then. The next worker's open is the new baseline. The pages asked before belong to the old document, and the
-pager stops them. A PDF read from standard input cannot be read again.
+When the file changes and the pager reads it again (`r`, or following the
+file), the handle gives up the request its worker is at and ends the worker;
+a worker at no request ends when the next request comes, and keeps the old
+file mapped until then. The next worker's open is the new baseline. The pager
+goes on showing the pages it has while the open is waited for, and when it
+answers it shows the pages of the new version: the pictures of the old ones
+are set aside, standing in dimmed for the new page at the same width until it
+is drawn, and the loads of the old pages stop. If the open fails, the status
+line says why and the old pages stay. A PDF read from standard input cannot be
+read again.
 
 ### What the pager tells
 

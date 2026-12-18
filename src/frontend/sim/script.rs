@@ -468,6 +468,9 @@ impl Sim {
             settings: &settings,
             adjusted,
             stamps: Stamps::default(),
+            pdf: None,
+            opening: None,
+            opened: None,
         };
         with(&mut files, &self.caps)
     }

@@ -65,7 +65,7 @@ pub(crate) use platform::Raise;
 #[cfg(test)]
 pub(crate) use ran::{Ran, frames_in, plain};
 #[cfg(test)]
-pub(crate) use script::{Sim, opening, three_pages};
+pub(crate) use script::{Sim, opening, pages_answer, three_pages};
 #[cfg(test)]
 pub(crate) use terminal::close_over_screen;
 

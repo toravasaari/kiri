@@ -254,10 +254,6 @@ impl Handle {
     /// open of the next worker is the new baseline, which [`Handle::open`] then answers. The pages
     /// asked before are the owner's to stop. `false`, and nothing done, for
     /// a document from standard input, which cannot be read again.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "PDF-5.4 starts the worker of a PDF")
-    )]
     pub(crate) fn reload(&self) -> bool {
         if self.shared.reloadable {
             self.shared.renew.store(true, Ordering::SeqCst);

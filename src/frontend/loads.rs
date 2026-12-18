@@ -37,6 +37,8 @@ use crate::images::{
     Source, Stamps, reload_in_background,
 };
 use crate::load::watch::{Reloaded, SourceFiles};
+use crate::load::worker::handle::Pages;
+use crate::load::worker::share::Share;
 use crate::session::loading::Need;
 use crate::session::look::Look;
 use crate::session::plan;
@@ -52,7 +54,8 @@ use crate::typeset::inputs::Inputs;
 use crate::typeset::model::Document;
 
 use super::adjusted::Adjusted;
-use super::open::{PDF_NOT_SHOWN, finish_text, parse_options};
+use super::open::{finish_text, parse_options};
+use super::pdf;
 use super::route::Context;
 use super::{Failure, Platform};
 
@@ -561,6 +564,14 @@ pub(crate) struct PlatformFiles<'a> {
     pub(crate) adjusted: Adjusted,
     /// When the files behind the images were last changed.
     pub(crate) stamps: Stamps,
+    /// The worker of the PDF that is shown, which a reread opens again.
+    pub(crate) pdf: Option<Share>,
+    /// How the file of a PDF looked when its reread began, while the open
+    /// of the reread waits.
+    pub(crate) opening: Option<Option<Look>>,
+    /// The open of a PDF read again that has come, and how its file looked
+    /// when the reread began, until [`SourceFiles::answered`] takes it.
+    pub(crate) opened: Option<(Option<Look>, Result<Pages, String>)>,
 }
 
 impl SourceFiles for PlatformFiles<'_> {
@@ -577,7 +588,50 @@ impl SourceFiles for PlatformFiles<'_> {
         caps: &Capabilities,
     ) -> (Option<Look>, Reloaded) {
         let (path, input) = (job.path.as_path(), job.input);
+        if input == Input::Pdf {
+            return self.reread_pdf(job, loads, caps);
+        }
         self.read((path, input, job.document), shown, images, loads, caps)
+    }
+
+    fn answer_came(&mut self, loads: &mut Loads) -> bool {
+        for answered in loads.poll_answers() {
+            if !pdf::is_open(&answered.key) {
+                continue;
+            }
+            let opened = match answered.answer {
+                Ok(answer) => (answer.get::<Result<Pages, String>>().cloned())
+                    .unwrap_or_else(|| Err("the worker gave no open".to_owned())),
+                Err(error) => Err(error.to_string()),
+            };
+            self.opened = Some((self.opening.take().flatten(), opened));
+        }
+        self.opened.is_some()
+    }
+
+    fn answered(
+        &mut self,
+        job: &Reread,
+        _: Option<&Document>,
+        images: &mut Images,
+        loads: &mut Loads,
+        _: &Capabilities,
+    ) -> (Option<Look>, Reloaded) {
+        let Some((look, opened)) = self.opened.take() else {
+            return (None, Reloaded::Failed("no reread is waiting".to_owned()));
+        };
+        let document = opened.and_then(|pages| pdf::pages_document(&pages));
+        let (document, warnings) = match document {
+            Ok(document) => document,
+            Err(why) => return (look, Reloaded::Failed(why)),
+        };
+        // Whatever the old version's pages were, the new version draws its own.
+        crate::images::reload_pages(job.document, images, loads);
+        let reloaded = match warnings.is_empty() {
+            true => Reloaded::Document(document),
+            false => Reloaded::Warned(document, warnings),
+        };
+        (look, reloaded)
     }
 
     fn open(
@@ -602,6 +656,39 @@ impl SourceFiles for PlatformFiles<'_> {
 }
 
 impl PlatformFiles<'_> {
+    /// Reads the PDF of `job` again: its worker is ended and opens the file
+    /// anew through the handle, which the loads ask for and answer later
+    /// ([`Reloaded::Pending`]); the pages shown stay until it does.
+    fn reread_pdf(
+        &mut self,
+        job: &Reread,
+        loads: &mut Loads,
+        caps: &Capabilities,
+    ) -> (Option<Look>, Reloaded) {
+        // Before the file is read, so that a change meanwhile counts.
+        let read = self.look(&job.path).ok();
+        let Some(worker) = self.pdf.clone() else {
+            return (
+                read,
+                Reloaded::Failed("no worker to open it again".to_owned()),
+            );
+        };
+        if !worker.reload() {
+            let why = "a PDF from standard input cannot be read again";
+            return (read, Reloaded::Failed(why.to_owned()));
+        }
+        let loading = loading(self.context, self.settings, self.adjusted, caps);
+        let job = crate::images::asking(
+            pdf::open_key(job.document),
+            pdf::reopening(worker),
+            &loading,
+        );
+        loads.ask(job);
+        self.opened = None;
+        self.opening = Some(read);
+        (read, Reloaded::Pending)
+    }
+
     /// Reads the file at `path` as `input`, the document numbered
     /// `number`, which was read as `shown` before, if it was:
     /// [`SourceFiles::reread`] and [`SourceFiles::open`] do this.
@@ -615,9 +702,10 @@ impl PlatformFiles<'_> {
     ) -> (Option<Look>, Reloaded) {
         // Before the file is read, so that a change meanwhile counts.
         let read = self.look(path).ok();
-        // A PDF is not read as text; its pages are not shown yet.
+        // A PDF is not read as text, and is opened from the command line.
         if input == Input::Pdf {
-            return (read, Reloaded::Failed(PDF_NOT_SHOWN.to_owned()));
+            let why = "a PDF is opened only from the command line";
+            return (read, Reloaded::Failed(why.to_owned()));
         }
         // The status line names the file already, so the reasons do not.
         let source = match read_text(self.context.platform, path) {

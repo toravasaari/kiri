@@ -90,10 +90,6 @@ pub struct Ask(Arc<Run>);
 
 impl Ask {
     /// Work that is `run` when it starts.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "PDF-5.4 asks for the open of a PDF")
-    )]
     pub fn new(
         run: impl Fn(&AtomicBool) -> Result<Answer, ImageError> + Send + Sync + 'static,
     ) -> Self {
@@ -191,10 +187,6 @@ pub(crate) enum What {
         cell: (u16, u16),
     },
     /// Work that is no image, whose result is an answer.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "PDF-5.4 asks for the open of a PDF")
-    )]
     Ask(Ask),
     /// A page of a PDF, drawn by the worker of the document in the
     /// context, through its handle: no thread of the loads waits for it.
@@ -222,10 +214,6 @@ pub struct Job {
 impl Job {
     /// The job that runs `ask`, whose result is no image, under `key`
     /// (`ImageKey::Answer`), with what the jobs of its call share.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "PDF-5.4 asks for the open of a PDF")
-    )]
     pub(crate) fn asking(key: ImageKey, ask: Ask, program: bool, context: Arc<Context>) -> Job {
         Job {
             key,
