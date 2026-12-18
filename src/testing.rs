@@ -47,6 +47,43 @@ impl Drop for Scratch {
     }
 }
 
+/// A number that a test reads back, kept for one thread: a count of the
+/// calls that the test counts, or a value that the code noted. Declare one
+/// with `thread_local!` and `const { Counter::new() }`.
+pub(crate) struct Counter(std::cell::Cell<usize>);
+
+impl Counter {
+    /// A counter at zero.
+    pub(crate) const fn new() -> Self {
+        Self(std::cell::Cell::new(0))
+    }
+
+    /// Counts one more.
+    pub(crate) fn bump(&self) {
+        self.add(1);
+    }
+
+    /// Counts `n` more.
+    pub(crate) fn add(&self, n: usize) {
+        self.0.set(self.0.get() + n);
+    }
+
+    /// Sets the number to `n`.
+    pub(crate) fn set(&self, n: usize) {
+        self.0.set(n);
+    }
+
+    /// The number.
+    pub(crate) fn get(&self) -> usize {
+        self.0.get()
+    }
+
+    /// Sets the number back to zero.
+    pub(crate) fn reset(&self) {
+        self.0.set(0);
+    }
+}
+
 /// The Markdown documents the tests run on: the examples' (`S*.md`) and
 /// the fixtures', by path.
 pub(crate) fn documents() -> Vec<PathBuf> {

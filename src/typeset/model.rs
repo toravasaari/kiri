@@ -23,6 +23,9 @@ use std::sync::Arc;
 
 use crate::typeset::source_rows::SourceRows;
 
+#[cfg(test)]
+use crate::testing::Counter;
+
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
 pub struct Document {
     pub blocks: Vec<Block>,
@@ -216,20 +219,20 @@ impl Hashes {
 thread_local! {
     /// How many times [`Document::hashes`] ran on this thread, which the
     /// tests of who calls it count.
-    static HASHES_MADE: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static HASHES_MADE: Counter = const { Counter::new() };
 }
 
 /// How many times [`Document::hashes`] ran on this thread.
 #[cfg(test)]
 pub(crate) fn hashes_made() -> usize {
-    HASHES_MADE.with(std::cell::Cell::get)
+    HASHES_MADE.with(Counter::get)
 }
 
 impl Document {
     /// The hash of every block and list item of the document, by path.
     pub fn hashes(&self) -> Hashes {
         #[cfg(test)]
-        HASHES_MADE.with(|made| made.set(made.get() + 1));
+        HASHES_MADE.with(Counter::bump);
         fn hash_of(value: &impl std::hash::Hash) -> u64 {
             use std::hash::Hasher;
             let mut hasher = std::hash::DefaultHasher::new();

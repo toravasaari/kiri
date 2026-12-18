@@ -36,10 +36,13 @@ use super::route::Run;
 use super::{Failure, Platform};
 
 #[cfg(test)]
+use crate::testing::Counter;
+
+#[cfg(test)]
 thread_local! {
     /// How many handles of workers this thread started, for the tests that
     /// say when one starts.
-    pub(super) static STARTED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    pub(super) static STARTED: Counter = const { Counter::new() };
 }
 
 /// A PDF's pages as a document, and the handle of the worker that draws
@@ -101,7 +104,7 @@ pub(super) fn open(
     guard: &mut Guard,
 ) -> Result<Result<Pdf, String>, Failure> {
     #[cfg(test)]
-    STARTED.with(|started| started.set(started.get() + 1));
+    STARTED.with(Counter::bump);
     let source = match (held, file) {
         (Some(bytes), _) => Source::Bytes(bytes),
         (None, Some(file)) => Source::Path(file.to_path_buf()),
