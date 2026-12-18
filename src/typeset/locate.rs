@@ -422,6 +422,18 @@ pub(crate) fn whole_point_sorts() -> usize {
     WHOLE_POINT_SORTS.with(std::cell::Cell::get)
 }
 
+#[cfg(test)]
+thread_local! {
+    /// How many times a map built its `tails` on this thread.
+    static TAILS_BUILT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// How many times a map built its `tails` on this thread, in the tests.
+#[cfg(test)]
+pub(crate) fn tails_builds() -> usize {
+    TAILS_BUILT.with(std::cell::Cell::get)
+}
+
 impl Map {
     /// The map of `lines`, which `blocks` is the table of.
     pub fn new(lines: &[Line], blocks: &Blocks) -> Self {
@@ -896,7 +908,14 @@ impl Map {
     /// Whether `range` reaches past what the layout has laid out: no line
     /// is known to show it or not to, which is not the same as hidden.
     pub fn not_laid_out(&self, range: &Range<Pos>) -> bool {
-        range.start < range.end && self.laid_to.as_ref().is_some_and(|laid| range.end > *laid)
+        range.start < range.end && self.past_laid(&range.end)
+    }
+
+    /// Whether `pos` is past what the layout has laid out, that is after
+    /// `laid_to`: a place at `laid_to` itself is not. Always false when all
+    /// is laid out. Reads no tables, so it does not build them.
+    pub fn past_laid(&self, pos: &Pos) -> bool {
+        self.laid_to.as_ref().is_some_and(|laid| *pos > *laid)
     }
 
     /// `locate`, and for `drawn` the lines of a picture are those of the
@@ -1301,9 +1320,13 @@ impl Map {
     /// In a page of reading mode the line is the row of the text line that
     /// has `pos`, a picture's the first row of it.
     pub fn line_of(&self, pos: &Pos) -> Option<usize> {
-        let tails = self.tails.get_or_init(|| Tails {
-            texts: smallest_from(self.texts.iter().map(|shown| shown.rows.start)),
-            points: smallest_from(self.points.iter().map(|(_, line)| *line)),
+        let tails = self.tails.get_or_init(|| {
+            #[cfg(test)]
+            TAILS_BUILT.with(|built| built.set(built.get() + 1));
+            Tails {
+                texts: smallest_from(self.texts.iter().map(|shown| shown.rows.start)),
+                points: smallest_from(self.points.iter().map(|(_, line)| *line)),
+            }
         });
         let from = self.texts.partition_point(|shown| shown.hi < *pos);
         let from_point = self.points.partition_point(|(at, _)| at < pos);

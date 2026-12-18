@@ -547,11 +547,9 @@ struct Origin<'r, 'l> {
     /// The pictures the view under the one on top showed when it was left,
     /// which going back to it shows: they are kept while they fit.
     return_screen: Vec<ImageKey>,
-    /// The lines in view when the loads were last told what is wanted.
-    wanted_at: Option<Range<usize>>,
-    /// The lines in view when the store was last looked at for pictures
-    /// over the budget.
-    weighed_at: Option<Range<usize>>,
+    /// Where the loads were last told what is wanted, and the store last
+    /// looked at for pictures over the budget.
+    seen: loading::Seen,
     /// Whether the round is to end, so that the next one lets go of the
     /// pictures over the budget, as it would when pictures came.
     lets_go: bool,
@@ -629,31 +627,29 @@ impl Origin<'_, '_> {
         let ahead = (self.planned_room).map(|_| loading::look_ahead(lines, visible.clone()));
         let wanted = eviction::drawn_ahead(wanted, &keys, ahead, (images, budget));
         self.loads.want(&self.planned, wanted);
-        self.wanted_at = Some(visible);
+        self.seen.told(visible);
     }
 
-    /// Tells the loads again what is wanted when the view has moved since
-    /// they were last told and some picture was let go of, so that one that
-    /// comes near is read again while the round goes on; and has the round
-    /// end when the store holds more than the budget and the top has
-    /// pictures to let go of ([`eviction::lets_go`]). Otherwise nothing, so
-    /// that a scroll walks no lines, except in a PDF, whose pages are told at each move.
-    /// The two share the walk of the lines, which goes out from the view
-    /// only as far as the budget needs ([`Note::of`]). The copies of a view
-    /// that closed go too, once no frame shows them: a round may not start
-    /// again soon, now that a picture a copy holds is not read again.
+    /// Tells the loads again what is wanted when a move asks for it
+    /// ([`loading::Seen::on_move`]), and ends the round when the store holds
+    /// more than the budget and the top has pictures to let go of
+    /// ([`eviction::lets_go`]). The two share the walk of the lines, which
+    /// goes out from the view only as far as the budget needs ([`Note::of`]).
+    /// A closed view's copies go too, once no frame shows them: a round may
+    /// not start again soon, now that a picture a copy holds is not read again.
     fn moved(&mut self, images: &crate::images::Images, lines: &[Line], visible: Range<usize>) {
         self.copied.forget_closed();
         let mut note = None;
-        let told = self.wanted_at.as_ref() == Some(&visible);
-        // The pages of a PDF are drawn as the view comes to them, so a move
-        // tells the loads again whether or not a picture was let go of.
-        let pages = self.planned_room.is_some();
-        if (images.has_evicted() || pages) && !told && self.arrived.is_empty() {
+        let asked = loading::Asked {
+            evicted: images.has_evicted(),
+            pages: self.planned_room.is_some(),
+            arrivals_waiting: !self.arrived.is_empty(),
+        };
+        let step = self.seen.on_move(asked, &visible);
+        if step.tell {
             self.want_with(images, lines, visible.clone(), &mut note);
         }
-        if self.weighed_at.as_ref() != Some(&visible) {
-            self.weighed_at = Some(visible.clone());
+        if step.weigh {
             let copies = self.copies();
             // The keys are cloned in the closure, which `lets_go` calls only
             // when the store is over the budget.

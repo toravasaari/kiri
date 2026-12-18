@@ -6,8 +6,8 @@
 //!
 //! For the loop the module also says which of the images a version wants load:
 //! `wanted` (kept or missing, nearest the view first), `starting` (those with
-//! nothing to stand in for them yet) and `images_wanted` (the `--no-images`
-//! rule).
+//! nothing to stand in for them yet), `images_wanted` (the `--no-images`
+//! rule) and `on_move` (whether a move of the view tells the loads again).
 
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
@@ -258,6 +258,58 @@ pub fn images_wanted(images: crate::session::settings::ImageMode, caps: &Capabil
     images.shown() && caps.draws_images()
 }
 
+/// What a move of the view asks of the loads: whether the loads are told
+/// again what is wanted, and whether the budget is weighed again.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Move {
+    pub tell: bool,
+    pub weigh: bool,
+}
+
+/// What a move of the view is judged by, besides the view.
+pub struct Asked {
+    /// A picture was let go of.
+    pub evicted: bool,
+    /// Some planned picture is a page, as in a PDF, whose pages are drawn as
+    /// the view comes to them.
+    pub pages: bool,
+    /// Something that came is waiting to be put in first.
+    pub arrivals_waiting: bool,
+}
+
+/// The views the loads were last told what is wanted at, and the budget was
+/// last weighed at, in lines.
+#[derive(Default)]
+pub struct Seen {
+    wanted_at: Option<Range<usize>>,
+    weighed_at: Option<Range<usize>>,
+}
+
+impl Seen {
+    /// Notes that the loads were told what is wanted with `visible` in view.
+    pub fn told(&mut self, visible: Range<usize>) {
+        self.wanted_at = Some(visible);
+    }
+
+    /// What a move of the view to `visible` does to the loads. A scroll walks
+    /// no lines unless something needs them: the loads are told again only
+    /// when the view is not the one they were told at, nothing that came is
+    /// waiting, and either a picture was let go of or the document is a PDF.
+    /// The budget is weighed again whenever the view is not the one it was
+    /// weighed at, and that is noted here.
+    pub fn on_move(&mut self, asked: Asked, visible: &Range<usize>) -> Move {
+        let here = Some(visible);
+        let tell = (asked.evicted || asked.pages)
+            && self.wanted_at.as_ref() != here
+            && !asked.arrivals_waiting;
+        let weigh = self.weighed_at.as_ref() != here;
+        if weigh {
+            self.weighed_at = Some(visible.clone());
+        }
+        Move { tell, weigh }
+    }
+}
+
 /// The images reloading `old` as `new` left, which `changes` tells
 /// apart, by what they are now and what they were before the reload.
 pub struct Reloaded<'a> {
@@ -337,6 +389,62 @@ mod tests {
 
     fn square(size: u32) -> Source {
         Source::Raster(image::RgbaImage::new(size, size))
+    }
+
+    fn asked(evicted: bool, pages: bool) -> Asked {
+        Asked {
+            evicted,
+            pages,
+            arrivals_waiting: false,
+        }
+    }
+
+    #[test]
+    fn a_move_tells_the_loads_again_when_a_picture_was_let_go_of() {
+        assert!(Seen::default().on_move(asked(true, false), &(0..10)).tell);
+    }
+
+    #[test]
+    fn a_move_tells_the_loads_again_in_a_pdf_whether_or_not_a_picture_went() {
+        assert!(Seen::default().on_move(asked(false, true), &(0..10)).tell);
+        assert!(Seen::default().on_move(asked(true, true), &(0..10)).tell);
+    }
+
+    #[test]
+    fn a_move_tells_nothing_when_nothing_went_and_no_pdf() {
+        assert!(!Seen::default().on_move(asked(false, false), &(0..10)).tell);
+    }
+
+    #[test]
+    fn a_move_to_a_view_the_loads_were_told_of_tells_nothing() {
+        let mut seen = Seen::default();
+        seen.told(0..10);
+        assert!(!seen.on_move(asked(true, true), &(0..10)).tell);
+        assert!(seen.on_move(asked(true, true), &(5..15)).tell);
+    }
+
+    #[test]
+    fn a_move_waits_while_arrivals_are_not_yet_put_in() {
+        let waiting = Asked {
+            arrivals_waiting: true,
+            ..asked(true, true)
+        };
+        assert!(!Seen::default().on_move(waiting, &(0..10)).tell);
+    }
+
+    #[test]
+    fn a_move_weighs_the_budget_again_unless_the_view_is_the_one_weighed() {
+        let mut seen = Seen::default();
+        let first = seen.on_move(asked(false, false), &(0..10));
+        assert_eq!(
+            first,
+            Move {
+                tell: false,
+                weigh: true
+            }
+        );
+        assert!(!seen.on_move(asked(false, false), &(0..10)).weigh);
+        assert!(seen.on_move(asked(false, false), &(5..15)).weigh);
     }
 
     /// What stands in for `key` when `old` is reloaded as `new`, with
