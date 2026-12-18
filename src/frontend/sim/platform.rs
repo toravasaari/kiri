@@ -71,8 +71,9 @@ pub(super) struct SimPlatform {
     /// The shell script of the workers of a PDF, which stand in for kiri's
     /// own; see [`Sim::worker`](super::Sim::worker).
     pub(super) worker: String,
-    /// How long the workers' open may take on the clock.
-    pub(super) open_within: std::time::Duration,
+    /// How long the workers' open may take on the clock, when the script
+    /// says; the handle's own rule otherwise.
+    pub(super) open_within: Option<std::time::Duration>,
 }
 
 impl SimPlatform {
@@ -101,7 +102,7 @@ impl SimPlatform {
             terminal: RefCell::new(terminal),
             fonts: Arc::new(crate::typeset::fonts::Fonts::reading_fixture()),
             worker: super::script::three_pages(),
-            open_within: std::time::Duration::from_secs(10),
+            open_within: None,
         }
     }
 
@@ -243,7 +244,7 @@ impl Platform for SimPlatform {
     fn worker(&self, source: Source, limits: Limits) -> io::Result<Share> {
         use crate::load::worker::handle::Rules;
         let rules = Rules {
-            open: self.open_within,
+            open: self.open_within.unwrap_or(Rules::of(limits).open),
             ..Rules::of(limits)
         };
         Share::fake(source, &self.worker, rules)

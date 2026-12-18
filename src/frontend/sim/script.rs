@@ -580,7 +580,7 @@ impl Sim {
             raising,
             recorded,
             worker: worker.unwrap_or_else(three_pages),
-            open_within: open_within.unwrap_or(Duration::from_secs(10)),
+            open_within,
             ..SimPlatform::new(&world, caps, (!keyless).then_some(terminal))
         };
         // What `.settings` makes of the defaults, which it makes again when
