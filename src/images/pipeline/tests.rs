@@ -1478,3 +1478,15 @@ fn the_pages_of_a_pdf_are_jobs_of_its_worker_that_hold_no_place_of_a_program() {
             .all(|job| job.may_go() && job.measuring().is_none())
     );
 }
+
+#[test]
+fn the_pages_of_a_pdf_are_no_jobs_and_no_planned_keys_without_its_worker() {
+    use crate::typeset::model::{Block, PdfPage};
+
+    let (env, settings) = (Environment::default(), settings(&[]));
+    let loading = bare_loading(&env, &settings);
+    let document = Document::new(vec![Block::PdfPage(PdfPage::new(1, 595.0, 842.0))]);
+    let parts = alone(&document, Path::new(""));
+    assert!(jobs(&parts, &loading).is_empty());
+    assert!(planned_keys(&parts, &loading).is_empty());
+}

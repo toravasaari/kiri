@@ -14,7 +14,7 @@ use crate::frontend::pager::close;
 use crate::frontend::route::Context;
 use crate::frontend::route::{Resolver, show_resolved};
 use crate::frontend::{Asked, Screen, show_document, show_files};
-use crate::images::{ImageError, Loads, Source, Stamps};
+use crate::images::{ImageError, ImageKey, Loads, Source, Stamps};
 use crate::load::jobs::Job;
 use crate::load::watch::SourceFiles;
 use crate::pager::{Options, run};
@@ -60,7 +60,7 @@ pub(crate) struct Sim {
     pub(super) inline: Vec<(String, Duration, Source)>,
     /// The loads that kiri's route starts: for each url, what each load
     /// comes to, and after how long.
-    pub(super) loads: Vec<(String, Duration, Result<Source, ImageError>)>,
+    pub(super) loads: Vec<(ImageKey, Duration, Result<Source, ImageError>)>,
     /// How long the measures of the images of these urls take; the others
     /// come at once.
     pub(super) measures: Vec<(String, Duration)>,
@@ -267,7 +267,25 @@ impl Sim {
         after: Duration,
         image: Result<Source, ImageError>,
     ) -> Self {
-        self.loads.push((url.to_owned(), after, image));
+        self.loads.push((ImageKey::from(url), after, image));
+        self
+    }
+
+    /// Has the next load of page `number` of the PDF at `width` pixels,
+    /// the key the planner gives it, come `after` it started, as `image`.
+    pub(crate) fn loads_page(
+        mut self,
+        number: usize,
+        width: u32,
+        after: Duration,
+        image: Result<Source, ImageError>,
+    ) -> Self {
+        let key = ImageKey::Page {
+            document: 0,
+            number,
+            width,
+        };
+        self.loads.push((key, after, image));
         self
     }
 
@@ -511,8 +529,8 @@ impl Sim {
         script.sort_by_key(|(at, _)| *at);
         let world = Rc::new(World::new(disk, columns, rows));
         world.answer_as(answering, mangled);
-        for (url, after, image) in loads {
-            world.will_load(&url, after, image);
+        for (key, after, image) in loads {
+            world.will_load(key, after, image);
         }
         for (url, after) in measures {
             world.will_measure(&url, after);
@@ -629,7 +647,8 @@ impl Sim {
         let world = Rc::new(World::new(disk, columns, rows));
         world.answer_as(answering, mangled);
         // What each image comes to, in the order it starts loading.
-        let script_of = |key: &str, after, image| world.will_load(key, after, image);
+        let script_of =
+            |key: &str, after, image| world.will_load(ImageKey::from(key), after, image);
         let brought: Vec<String> = brings.iter().map(|(key, ..)| key.clone()).collect();
         for (key, after, image) in brings {
             script_of(&key, after, image);

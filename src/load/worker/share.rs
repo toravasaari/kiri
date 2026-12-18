@@ -23,10 +23,6 @@ impl Share {
     /// `source`, kiri itself started with `limits`, whose requests go in an
     /// order of their own until the loads that run them tell theirs
     /// ([`Handle::follow`]).
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the frontend's PDF code starts the first share")
-    )]
     pub(crate) fn start(source: Source, limits: Limits) -> std::io::Result<Self> {
         let handle = Handle::start(source, limits, Order::default())?;
         Ok(Share(Some(Arc::new(handle))))

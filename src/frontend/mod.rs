@@ -40,6 +40,7 @@ mod given;
 mod loads;
 mod open;
 mod pager;
+mod pdf;
 mod print;
 mod resolve;
 mod route;

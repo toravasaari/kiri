@@ -83,10 +83,6 @@ pub struct PdfLoading {
 impl<'a> Loading<'a> {
     /// This loading for the pages of a PDF, shown in `room` and drawn by
     /// the worker `worker` shares.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the frontend's PDF code asks for pages")
-    )]
     pub(crate) fn with_pdf(self, room: PageRoom, worker: Share) -> Loading<'a> {
         let pdf = Some(PdfLoading { room, worker });
         Loading { pdf, ..self }
@@ -200,7 +196,10 @@ pub fn jobs(parts: &[Part<'_>], loading: &Loading) -> Vec<Job> {
         None => &NoRenderer,
     };
     let looks = loading.looks();
-    let (wanted, _) = Laid::needs(parts, renderer, &looks, None);
+    let (mut wanted, _) = Laid::needs(parts, renderer, &looks, None);
+    // A page is drawn by the worker of its PDF, which only the pager's
+    // loading names.
+    wanted.retain(|(_, image)| loading.pdf.is_some() || !matches!(image, Wanted::Page(_)));
     let programs = programs(&wanted, renderers.as_ref());
     let in_text = crate::typeset::images::plan::inline_keys(parts, renderer, &looks);
     let context = Arc::new(context(loading, renderers));
@@ -251,7 +250,12 @@ pub fn planned_keys(parts: &[Part<'_>], loading: &Loading) -> Vec<ImageKey> {
         Some(renderers) => renderers,
         None => &NoRenderer,
     };
-    Laid::needs_keys(parts, renderer, &loading.looks())
+    let mut keys = Laid::needs_keys(parts, renderer, &loading.looks());
+    // The pages of a PDF are for the pager's loading, with its worker.
+    if loading.pdf.is_none() {
+        keys.retain(|key| !matches!(key, ImageKey::Page { .. }));
+    }
+    keys
 }
 
 /// The renderers the settings choose for drawing diagrams in the

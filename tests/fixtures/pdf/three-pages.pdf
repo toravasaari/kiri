@@ -1,0 +1,67 @@
+%PDF-1.7
+%‚„œ”
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [4 0 R 6 0 R 8 0 R] /Count 3 >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>
+endobj
+4 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 5 0 R /Resources << /Font << /F1 3 0 R >> >> >>
+endobj
+5 0 obj
+<< /Length 175 >>
+stream
+0.8 0.2 0.2 RG 6 w 20 20 555 802 re S
+0.8 0.2 0.2 rg 0 0 595 40 re f
+BT /F1 297 Tf 0.15 g 223 421 Td (1) Tj ET
+BT /F1 16 Tf 1 g 30 14 Td (A4 portrait, 595 x 842 points) Tj ET
+
+endstream
+endobj
+6 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 842 595] /Contents 7 0 R /Resources << /Font << /F1 3 0 R >> >> >>
+endobj
+7 0 obj
+<< /Length 176 >>
+stream
+0.2 0.5 0.8 RG 6 w 20 20 802 555 re S
+0.2 0.5 0.8 rg 0 0 842 40 re f
+BT /F1 297 Tf 0.15 g 347 297 Td (2) Tj ET
+BT /F1 16 Tf 1 g 30 14 Td (A4 landscape, 842 x 595 points) Tj ET
+
+endstream
+endobj
+8 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 1200] /Contents 9 0 R /Resources << /Font << /F1 3 0 R >> >> >>
+endobj
+9 0 obj
+<< /Length 170 >>
+stream
+0.2 0.6 0.3 RG 6 w 20 20 260 1160 re S
+0.2 0.6 0.3 rg 0 0 300 40 re f
+BT /F1 150 Tf 0.15 g 113 600 Td (3) Tj ET
+BT /F1 16 Tf 1 g 30 14 Td (Tall, 300 x 1200 points) Tj ET
+
+endstream
+endobj
+xref
+0 10
+0000000000 65535 f 
+0000000015 00000 n 
+0000000064 00000 n 
+0000000133 00000 n 
+0000000208 00000 n 
+0000000334 00000 n 
+0000000560 00000 n 
+0000000686 00000 n 
+0000000913 00000 n 
+0000001040 00000 n 
+trailer
+<< /Size 10 /Root 1 0 R >>
+startxref
+1261
+%%EOF

@@ -243,9 +243,13 @@ impl World {
         }
     }
 
-    /// The next load of the image `url` comes after `after`, as `image`.
-    pub(super) fn will_load(&self, url: &str, after: Duration, image: Result<Source, ImageError>) {
-        let key = ImageKey::from(url);
+    /// The next load of the image `key` comes after `after`, as `image`.
+    pub(super) fn will_load(
+        &self,
+        key: ImageKey,
+        after: Duration,
+        image: Result<Source, ImageError>,
+    ) {
         (self.loading.borrow_mut().entry(key).or_default()).push_back((after, image));
     }
 
