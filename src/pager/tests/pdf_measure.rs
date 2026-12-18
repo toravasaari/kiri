@@ -63,6 +63,7 @@ struct Run {
     first: Option<(Duration, usize)>,
     end_at: usize,
     burst_at: usize,
+    resize_at: usize,
 }
 
 fn run(count: usize) -> Run {
@@ -73,6 +74,11 @@ fn run(count: usize) -> Run {
     reads.extend(std::iter::repeat_n(Vec::new(), SETTLING));
     let burst_at = reads.len();
     reads.extend(std::iter::repeat_n(wheel_up(5, 3), BURST));
+    // A resize makes a new layout, as an arrival does, and where there is no
+    // arrival to make one, as when no page is drawn, it is the cost of a
+    // round that ends with a new layout.
+    let resize_at = reads.len();
+    reads.push(Vec::new());
     reads.push(b"q".to_vec());
     let keys: Vec<&[u8]> = reads.iter().map(Vec::as_slice).collect();
 
@@ -80,6 +86,10 @@ fn run(count: usize) -> Run {
     let running: Rc<RefCell<Vec<(usize, Arrival)>>> = Rc::default();
     let stamps: Rc<RefCell<Vec<Stamp>>> = Rc::default();
     let mut terminal = Fake::new(80, 24, &keys);
+    // The size is read at each read: the same, but at the resize.
+    terminal.sizes = (0..keys.len())
+        .map(|read| window(80, if read == resize_at { 25 } else { 24 }))
+        .collect();
     let (noted, bring, stamped) = (runner.clone(), running.clone(), stamps.clone());
     terminal.hook = Some(Box::new(move |_| {
         // The stamp is taken before the pictures come: a read's work ends
@@ -143,6 +153,7 @@ fn run(count: usize) -> Run {
         first,
         end_at,
         burst_at,
+        resize_at,
     }
 }
 
@@ -169,7 +180,8 @@ fn measure(count: usize) {
     };
     let opening = part(0, run.end_at);
     let after_end = part(run.end_at, run.burst_at);
-    let burst = part(run.burst_at, usize::MAX);
+    let burst = part(run.burst_at, run.resize_at);
+    let resize = part(run.resize_at, run.resize_at + 1);
     // The first read has the first layout, and the reads after one where a
     // picture came have the layout that the arrival ends the round with.
     let arrivals = |part: &[Read]| -> Vec<Duration> {
@@ -221,6 +233,12 @@ fn measure(count: usize) {
     println!(
         "  the burst in all: {}",
         ms(burst.iter().map(|read| read.took).sum())
+    );
+    println!(
+        "  a resize after the burst, a new layout: {}, {} layout(s), {:?} lines",
+        resize.first().map_or("none".into(), |read| ms(read.took)),
+        layouts(resize),
+        lines(resize)
     );
 }
 
