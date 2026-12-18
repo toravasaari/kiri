@@ -2,7 +2,7 @@
 //! near a page that is not.
 //!
 //! A page far from the view is a few blank stand-in lines, so that a document
-//! of thousands of pages has few lines (`FarPages`, in the layout's inputs).
+//! of thousands of pages has few lines (`NearPages`, in the layout's inputs).
 //! The pages near the view are their rows. [`near_of`] chooses them, as
 //! numbers of pages, from where the new layout puts the view, which is known
 //! before its lines exist. [`reaches_stand_in`] is the check after each move
@@ -20,7 +20,7 @@ use crate::session::view::{Anchor, Need, View};
 use crate::typeset::caps::Capabilities;
 use crate::typeset::driver::Content;
 use crate::typeset::images::size::{PageRoom, page_fit};
-use crate::typeset::inputs::FarPages;
+use crate::typeset::inputs::NearPages;
 use crate::typeset::locate::Map;
 use crate::typeset::model::Block;
 use crate::typeset::position::Pos;
@@ -53,7 +53,7 @@ pub(crate) fn near_of(
     (anchor, need): (Option<&Anchor>, Option<&Need>),
     caps: &Capabilities,
     rows: usize,
-) -> Option<FarPages> {
+) -> Option<NearPages> {
     let Content::Document(document) = content else {
         return None;
     };
@@ -99,8 +99,8 @@ pub(crate) fn near_of(
         Block::PdfPage(page) => page.number,
         _ => at + 1,
     };
-    Some(FarPages {
-        near: number(from)..=number(to),
+    Some(NearPages {
+        pages: number(from)..=number(to),
         rows: u8::try_from(rows.clamp(1, usize::from(u8::MAX))).unwrap_or(u8::MAX),
     })
 }
@@ -248,7 +248,7 @@ mod tests {
         }
     }
 
-    fn near(count: usize, anchor: Option<&Anchor>, rows: usize) -> Option<FarPages> {
+    fn near(count: usize, anchor: Option<&Anchor>, rows: usize) -> Option<NearPages> {
         near_needing(count, anchor, None, rows)
     }
 
@@ -257,13 +257,13 @@ mod tests {
         anchor: Option<&Anchor>,
         need: Option<&Need>,
         rows: usize,
-    ) -> Option<FarPages> {
+    ) -> Option<NearPages> {
         let document = pages(count);
         near_of(Content::Document(&document), (anchor, need), &caps(), rows)
     }
 
     #[test]
-    fn a_document_that_is_no_pdf_has_no_far_pages() {
+    fn a_document_that_is_no_pdf_has_no_near_pages() {
         let document = crate::typeset::parse::parse("# Title\n\nText.\n");
         let content = Content::Document(&document);
         assert_eq!(near_of(content, (None, None), &caps(), 23), None);
@@ -273,19 +273,19 @@ mod tests {
     fn the_start_of_a_pdf_has_the_first_pages_near() {
         // 23 rows of 57 are in the first page; the page below, the one the
         // check wants on the other side, and the spare: pages 1 to 4.
-        let far = near(100, None, 23).unwrap();
-        assert_eq!(far.near, 1..=4);
-        assert_eq!(far.rows, 23);
-        assert_eq!(near(100, Some(&Anchor::Start), 23), Some(far));
+        let choice = near(100, None, 23).unwrap();
+        assert_eq!(choice.pages, 1..=4);
+        assert_eq!(choice.rows, 23);
+        assert_eq!(near(100, Some(&Anchor::Start), 23), Some(choice));
     }
 
     #[test]
     fn the_end_of_a_pdf_has_the_last_pages_near() {
-        let far = near(100, Some(&Anchor::End), 23).unwrap();
-        assert_eq!(far.near.end(), &100);
+        let choice = near(100, Some(&Anchor::End), 23).unwrap();
+        assert_eq!(choice.pages.end(), &100);
         // The window is in the last page; one above it for the place its top
         // is found at, one for the check, and the spare.
-        assert_eq!(far.near, 95..=100);
+        assert_eq!(choice.pages, 95..=100);
     }
 
     #[test]
@@ -297,8 +297,8 @@ mod tests {
         };
         // 30 rows into page 50 and a window of 23 rows end in page 50 (57
         // rows): 50 is the window's, 46 to 49 above it and 51 to 53 below.
-        let far = near(100, Some(&at), 23).unwrap();
-        assert_eq!(far.near, 46..=53);
+        let choice = near(100, Some(&at), 23).unwrap();
+        assert_eq!(choice.pages, 46..=53);
     }
 
     #[test]
@@ -310,8 +310,8 @@ mod tests {
             pos: Pos::block(0, &[2]),
             lines: 0,
         };
-        let far = near_needing(100, Some(&old), Some(&need), 23).unwrap();
-        assert_eq!(far.near, 46..=53);
+        let choice = near_needing(100, Some(&old), Some(&need), 23).unwrap();
+        assert_eq!(choice.pages, 46..=53);
     }
 
     #[test]
@@ -320,16 +320,16 @@ mod tests {
             pos: Pos::block(0, &[2]),
             lines: 0,
         };
-        let far = near_needing(100, Some(&old), Some(&Need::End), 23).unwrap();
-        assert_eq!(far.near, 95..=100);
+        let choice = near_needing(100, Some(&old), Some(&Need::End), 23).unwrap();
+        assert_eq!(choice.pages, 95..=100);
     }
 
     #[test]
     fn a_window_taller_than_a_page_has_the_pages_it_covers_near() {
         // 200 rows are four pages of 57, beginning in the first.
-        let far = near(100, None, 200).unwrap();
-        assert_eq!(far.near, 1..=7);
-        assert_eq!(far.rows, 200);
+        let choice = near(100, None, 200).unwrap();
+        assert_eq!(choice.pages, 1..=7);
+        assert_eq!(choice.rows, 200);
     }
 
     /// The lines and map of a Markdown document of two paragraphs, a blank

@@ -225,13 +225,13 @@ fn a_layout_made_for_an_anchor_at_a_far_page_has_that_pages_rows_at_the_top() {
         lines: 30,
     };
     let rows = 23;
-    inputs.far_pages = near_of(
+    inputs.near_pages = near_of(
         Content::Document(&document),
         (Some(&anchor), None),
         &inputs.caps,
         rows,
     );
-    assert!(inputs.far_pages.is_some(), "a PDF has a near range");
+    assert!(inputs.near_pages.is_some(), "a PDF has a near range");
     let Stream { lines, blocks } = content(Content::Document(&document), &inputs);
     let map = Map::new(&lines, &blocks);
     let heights: Vec<usize> = lines.iter().map(|line| usize::from(line.rows())).collect();

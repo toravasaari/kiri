@@ -1486,13 +1486,13 @@ fn rows_taken(lines: &[crate::typeset::style::Line]) -> usize {
 
 #[test]
 fn a_far_page_is_a_few_stand_in_lines_as_tall_as_its_rows_and_never_taller_than_the_window() {
-    use crate::typeset::inputs::FarPages;
+    use crate::typeset::inputs::NearPages;
     let document = three_pages();
     let base = layout(&document, &page_inputs());
     let mut inputs = page_inputs();
     // The window has 20 rows, and page 2 is the near one.
-    inputs.far_pages = Some(FarPages {
-        near: 2..=2,
+    inputs.near_pages = Some(NearPages {
+        pages: 2..=2,
         rows: 20,
     });
     let lines = layout(&document, &inputs);
@@ -1523,11 +1523,11 @@ fn a_far_page_is_a_few_stand_in_lines_as_tall_as_its_rows_and_never_taller_than_
 #[test]
 fn a_page_that_failed_keeps_its_error_lines_when_it_is_far() {
     use crate::typeset::images::ImageError;
-    use crate::typeset::inputs::FarPages;
+    use crate::typeset::inputs::NearPages;
     let document = three_pages();
     let mut inputs = page_inputs();
-    inputs.far_pages = Some(FarPages {
-        near: 2..=2,
+    inputs.near_pages = Some(NearPages {
+        pages: 2..=2,
         rows: 20,
     });
     let key = ImageKey::Page {
@@ -1547,7 +1547,7 @@ fn a_page_that_failed_keeps_its_error_lines_when_it_is_far() {
 }
 
 #[test]
-fn without_a_far_pages_choice_every_page_is_its_rows() {
+fn without_a_near_pages_choice_every_page_is_its_rows() {
     let lines = layout(&three_pages(), &page_inputs());
     assert!(lines.iter().all(|line| line.stand_in == 0));
 }

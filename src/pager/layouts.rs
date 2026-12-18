@@ -43,7 +43,7 @@ use crate::typeset::caps::Capabilities;
 use crate::typeset::compare;
 use crate::typeset::driver::{self, Content};
 use crate::typeset::input::Input;
-use crate::typeset::inputs::{FarPages, Inputs};
+use crate::typeset::inputs::{Inputs, NearPages};
 use crate::typeset::laid::Laid;
 use crate::typeset::model::Document;
 use crate::typeset::stretch::Tables;
@@ -57,7 +57,7 @@ struct Kept {
     keeps: Keeps,
     /// The pages of a PDF it has as their rows, which the lines it goes on
     /// with are laid out by as well.
-    far: Option<FarPages>,
+    near: Option<NearPages>,
 }
 
 /// What a kept layout is for at the next round.
@@ -171,7 +171,7 @@ impl Layouts {
     pub(super) fn keep(
         &mut self,
         sheet: Sheet,
-        (caps, far): (Capabilities, Option<FarPages>),
+        (caps, near): (Capabilities, Option<NearPages>),
         laid: Laid,
     ) {
         let keeps = Keeps::Same;
@@ -181,7 +181,7 @@ impl Layouts {
                 caps,
                 laid,
                 keeps,
-                far,
+                near,
             },
         );
     }
@@ -189,10 +189,10 @@ impl Layouts {
     /// The pages of a PDF that the layout kept for `sheet` has as their
     /// rows, when it is the one the next round goes on with: its lines are
     /// laid out by them as long as it goes on.
-    pub(super) fn far_kept(&self, sheet: Sheet, caps: &Capabilities) -> Option<Option<FarPages>> {
+    pub(super) fn near_kept(&self, sheet: Sheet, caps: &Capabilities) -> Option<Option<NearPages>> {
         let kept = self.kept.get(&sheet)?;
         let same = matches!(kept.keeps, Keeps::Same) && lays_out_alike(&kept.caps, caps);
-        same.then(|| kept.far.clone())
+        same.then(|| kept.near.clone())
     }
 
     /// What the layout of the document of `sheet`, made for `caps` with
@@ -217,9 +217,9 @@ impl Layouts {
         } = end;
         #[cfg(test)]
         driver::lines_noted(laid.len());
-        let far = inputs.far_pages.clone();
+        let near = inputs.near_pages.clone();
         if reuse {
-            return self.keep(sheet, (caps, far), laid);
+            return self.keep(sheet, (caps, near), laid);
         }
         if grown {
             let keeps = Keeps::Grown(inputs.tables.clone());
@@ -229,7 +229,7 @@ impl Layouts {
                     caps,
                     laid,
                     keeps,
-                    far,
+                    near,
                 },
             );
         }

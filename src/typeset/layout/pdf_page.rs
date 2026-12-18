@@ -41,11 +41,11 @@ impl Layout<'_> {
             };
             // A page far from the view is a few blank lines of the same
             // height, which no picture is drawn on.
-            if let Some(far) = self
-                .far_pages
-                .filter(|far| !far.near.contains(&page.number))
+            if let Some(near) = self
+                .near_pages
+                .filter(|near| !near.pages.contains(&page.number))
             {
-                return stand_ins(fit.size.rows, far.rows);
+                return stand_ins(fit.size.rows, near.rows);
             }
             let columns = usize::from(fit.size.columns);
             let mut lines = image_rows(Placement::block(key.clone(), fit.size, shows));

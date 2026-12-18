@@ -53,7 +53,7 @@ use crate::typeset::images::size::{self, Placement, Shows};
 use crate::typeset::images::{ImageError, ImageKey, Images};
 use crate::typeset::images::{Looks, diagram_look_for};
 use crate::typeset::inputs::{
-    FarPages, FrontMatterStyle, Headings, Inputs, RenderErrors, TableRows,
+    FrontMatterStyle, Headings, Inputs, NearPages, RenderErrors, TableRows,
 };
 use crate::typeset::model::{Block, Inline, Table};
 use crate::typeset::rendition::{self, PictureState, RenditionKind};
@@ -163,7 +163,7 @@ impl Derived {
             table_rows,
             render_errors,
             tables,
-            far_pages,
+            near_pages,
             ..
         } = inputs;
         let marks = RefCell::new(Marks::new(std::mem::take(blocks)));
@@ -186,7 +186,7 @@ impl Derived {
             embed_width: None,
             centre: false,
             tables: tables.as_ref(),
-            far_pages: far_pages.as_ref(),
+            near_pages: near_pages.as_ref(),
         };
         let laid_out = lay_out(&layout, self.width, self.margin);
         *blocks = marks.into_inner().table;
@@ -557,7 +557,7 @@ pub(crate) struct Layout<'a> {
     /// whole, a large one capped.
     tables: Option<&'a Tables>,
     /// The pages of a PDF that are laid out as their rows, when not all.
-    far_pages: Option<&'a FarPages>,
+    near_pages: Option<&'a NearPages>,
 }
 
 /// Where the block being laid out is, and the table that records the
