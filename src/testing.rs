@@ -1,4 +1,5 @@
-//! Scratch directories for the tests.
+//! Helpers the tests share: scratch directories, counters of calls, the
+//! documents and processes they look at, timing, and text to lay out.
 
 use std::path::{Path, PathBuf};
 
