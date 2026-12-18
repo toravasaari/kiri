@@ -637,7 +637,7 @@ impl Origin<'_, '_> {
     /// comes near is read again while the round goes on; and has the round
     /// end when the store holds more than the budget and the top has
     /// pictures to let go of ([`eviction::lets_go`]). Otherwise nothing, so
-    /// that a scroll with no picture let go of or measured walks no lines.
+    /// that a scroll walks no lines, except in a PDF, whose pages are told at each move.
     /// The two share the walk of the lines, which goes out from the view
     /// only as far as the budget needs ([`Note::of`]). The copies of a view
     /// that closed go too, once no frame shows them: a round may not start

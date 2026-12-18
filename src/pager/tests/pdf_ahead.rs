@@ -181,8 +181,9 @@ fn scrolling_through_pages_taller_than_the_window_draws_the_next_ones() {
     let tall = |_| Ok(Source::Raster(image::RgbaImage::new(800, 1200)));
     let keys: Vec<&[u8]> = vec![b" ", b" ", b" ", b" ", b" ", b" ", b"q"];
     let run = run_of(pages_of(10, 300.0), &keys, None, tall);
+    // Six page downs of 480 pixels end in page 3 (2400 to 3600 pixels), so
+    // 4 is the one below; each starts once and none is drawn further ahead.
     let mut started = run.started.clone();
     started.sort_unstable();
-    started.dedup();
-    assert!(started.contains(&4), "{:?}", run.started);
+    assert_eq!(started, [1, 2, 3, 4], "{:?}", run.started);
 }
