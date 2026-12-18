@@ -551,6 +551,7 @@ impl Loads {
     }
 
     /// Whether the work `key` is under way: asked, and not yet answered.
+    #[cfg(test)]
     pub fn asking(&self, key: &ImageKey) -> bool {
         self.asked.contains_key(key)
     }

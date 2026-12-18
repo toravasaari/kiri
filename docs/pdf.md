@@ -35,6 +35,34 @@ Also built: where a PDF cannot be shown, kiri says why in plain words and fails,
 instead of printing something else ([When a PDF is not
 shown](#when-a-pdf-is-not-shown)).
 
+## Using it: `kiri file.pdf`
+
+`kiri file.pdf` shows the pages of the PDF in the pager, one under the other,
+each as wide as the window. A PDF is shown on its own, on a terminal that
+draws pictures. It is not read at once: kiri asks the worker how many pages
+the PDF has and how large each is, and only then opens the pager. If that
+takes more than a moment, kiri says `kiri: opening the PDF…` on the
+terminal, and Ctrl-C stops the wait.
+
+- **The pages.** A page is a box of its size at first and the page when it
+  is drawn. Pages are drawn as they come into view, and kiri draws ahead the
+  page below the view and the one above it, as far as the picture budget
+  (`image_budget`) has room beside the pages shown.
+- **When a page fails**, the reason is shown in the page's place: `too slow
+  (CPU limit)` after 10 seconds of CPU time, `too big (memory limit)` after
+  `max_worker_heap` (2 GiB by default), `the file changed, reload` when the
+  file was changed under the worker, and `could not be drawn: <why>` for any
+  other. A worker that ends in the middle of a page fails that page only; the
+  next page is drawn by a new worker. After a page ends in a limit kiri draws
+  no pages ahead of the view in that document, since the next page is likely
+  to end in the same way.
+- **When the PDF cannot be opened**, the error is told as for any file that
+  cannot be opened: `the PDF is encrypted`, `the PDF is damaged`, `the PDF has
+  no pages`. More than 10 seconds to open is `the PDF is too slow to open`.
+- **A file that changes.** The pager reads a PDF again when its file changes,
+  as it does a Markdown file. The old pages stay, paler, until those of the
+  new version are drawn. A PDF from standard input has no file to read again.
+
 ## How the worker is started
 
 The worker is the kiri binary itself, started with `--worker` as its first
