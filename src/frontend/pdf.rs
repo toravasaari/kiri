@@ -25,10 +25,10 @@ use super::route::Run;
 /// a page that it lacks fails.
 const STUB: [(f32, f32); 3] = [(595.0, 842.0), (842.0, 595.0), (300.0, 1200.0)];
 
-/// How many handles of workers this thread started, for the tests that say
-/// when one starts.
 #[cfg(test)]
 thread_local! {
+    /// How many handles of workers this thread started, for the tests that
+    /// say when one starts.
     pub(super) static STARTED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
