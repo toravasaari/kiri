@@ -117,6 +117,7 @@ Document model to styled lines of a fixed width. Tests: `summary.rs`, `tests.rs`
 | [`inlines.rs`](../src/typeset/layout/inlines.rs) | The layout of inline content: text, emphasis, code, links, scripts, and the images and formulas that are drawn in the text. Tests: `tests.rs`. |
 | [`layers.rs`](../src/typeset/layout/layers.rs) | The text layout's painter for the state engine's highlights (`typeset/layers.rs`). Tests: `tests.rs`. |
 | [`list.rs`](../src/typeset/layout/list.rs) | Bullet, numbered and task lists. |
+| [`pdf_page.rs`](../src/typeset/layout/pdf_page.rs) | A page of a PDF shown on its own, as wide as the window. |
 | [`quote.rs`](../src/typeset/layout/quote.rs) | Block quotes and GitHub alerts. |
 | [`rows.rs`](../src/typeset/layout/rows.rs) | Long tables in the pager's cell layout, laid out a stretch of rows at a time. |
 | [`script.rs`](../src/typeset/layout/script.rs) | Unicode's superscript and subscript characters, for `<sup>` and `<sub>` where text cannot be drawn smaller. |
@@ -408,6 +409,7 @@ The frontends: what shows the files that kiri is given, in the pager or printed.
 | [`loads.rs`](../src/frontend/loads.rs) | The frontends' loading of a document's images and diagrams, and the reloading of its file for the pager. Tests: `tests.rs`. |
 | [`open.rs`](../src/frontend/open.rs) | Opening a file at a path, the README of a directory or standard input. |
 | [`pager.rs`](../src/frontend/pager.rs) | Showing the files in the pager as one stream. |
+| [`pdf.rs`](../src/frontend/pdf.rs) | A PDF shown in the pager: the document of its pages, one block a page, and the handle of the worker that draws them. |
 | [`print.rs`](../src/frontend/print.rs) | Printing the files, for output that is not a terminal's pager. |
 | [`resolve.rs`](../src/frontend/resolve.rs) | How the frontends resolve the settings: through the platform, which reads the configuration file and the theme, at the start and again when the file changes. |
 | [`route.rs`](../src/frontend/route.rs) | The route: how the files that kiri is given are shown. |
@@ -458,6 +460,7 @@ Loading: the platform's work of reading files and running the programs that draw
 | [`pdf.rs`](../src/load/worker/pdf.rs) | The worker's work on a PDF: the document opened from its file, mapped into memory, or from the bytes of an open, and its pages drawn. |
 | [`protocol.rs`](../src/load/worker/protocol.rs) | The worker's protocol: the requests the pager writes to the worker and the answers it writes back, written and read on both sides. Tests: `tests.rs`. |
 | [`serve.rs`](../src/load/worker/serve.rs) | The worker's loop: one request at a time read, done by the work and answered, until the input ends or a request breaks the protocol. Tests: `tests.rs`. |
+| [`share.rs`](../src/load/worker/share.rs) | A share of the handle of a document's worker, which the jobs of its pages hold: the last share dropped ends the handle on a thread of its own. |
 | [`spawn.rs`](../src/load/worker/spawn.rs) | Starting kiri's worker: kiri itself, `kiri --worker` with the protocol and the limits as arguments. |
 
 ### [`src/pager/`](../src/pager/mod.rs)

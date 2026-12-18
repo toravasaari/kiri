@@ -21,10 +21,25 @@ tells why a request failed ([The pager's side](#the-pagers-side)). A kiri built
 without the Cargo feature `pdf` answers every open with the error `this kiri was
 built without PDF`.
 
+Also built, on the pager's side of the pages ([The pages in the
+pager](#the-pages-in-the-pager)): the block of a page, its key, its fit and its
+job, and the draw of a page through the handle.
+
+Stubbed:
+
+- **The open.** What kiri takes the document's pages to be is a fixed answer,
+  the three pages of `tests/fixtures/pdf/three-pages.pdf` at their sizes,
+  whatever PDF is given; the worker is asked only to draw the pages, with no
+  `open` of the pager's own. The pages of another file therefore have the
+  wrong sizes, and a page it lacks fails.
+
 Not built yet:
 
-- **The pager starting it.** Nothing in kiri starts a handle yet: a PDF is
-  not shown, so there is no document to start one for.
+- **The worker's own open in the pager**, and with it the messages for a PDF
+  that is not shown (`images = off`, a pipe, several files) and for one that
+  cannot be opened: a PDF there is told as it was before its pages were
+  shown, `PDF pages are not shown yet`. A PDF read again when it changes is
+  told that too.
 
 ## How the worker is started
 
@@ -347,6 +362,33 @@ How the worker ended, or what it answered, says why a request failed:
 The reason is the worker's error answer, the message of its panic, the
 first line it wrote on its standard error, or the signal or exit status
 that ended it, as one line with control characters replaced.
+
+## The pages in the pager
+
+A PDF shown alone, in the pager, on a terminal that draws pictures, is a
+document of one block a page (`Block::PdfPage`, its number and its size in
+points). Every layout has an arm for it, and reading mode leaves it out, as
+it does an image file.
+
+- **The fit.** A page is as wide as the window, whatever its natural size.
+  Only the rows an image may cover (297 on kitty) and the 65532 pixels the
+  renderer draws at most limit it: a page taller than that is shrunk, wide
+  and tall alike (`src/typeset/images/size.rs`).
+- **The key.** A page is keyed by the number of the document in the session,
+  its number and the width it is drawn at, which is the width of its box
+  rounded up to a multiple of 64 pixels, so that a small change in the
+  window does not draw every page again. The "document" of the key is the
+  session's number of it, as for any image; the handle is not part of it, as
+  one handle serves the one PDF the pager shows.
+- **A new width.** A window of another width gives each page a new key. The
+  pager plans again, and the picture of the width before, the nearest, stands
+  in for the page, dimmed, until the new one comes.
+- **The job.** A page is a job that the handle draws, `What::Page`, run
+  through the handle in its context and not on a thread of the loads: it
+  holds no place of a program, may be let go of and drawn again when the
+  budget is over, and has no measuring twin, as a page is drawn whole. Its
+  answer comes as that of any load. A page whose draw fails shows why in the
+  place of its box.
 
 ## What the limits do not cover
 

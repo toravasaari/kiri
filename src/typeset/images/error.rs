@@ -44,6 +44,9 @@ pub enum ImageError {
     Corrupt(String),
     /// A diagram that could not be drawn: how warnings name it, and why.
     Diagram { name: String, reason: DiagramError },
+    /// A page of a PDF that its worker could not draw: why, as the pager
+    /// tells it.
+    Page(String),
 }
 
 impl fmt::Display for ImageError {
@@ -81,6 +84,7 @@ impl fmt::Display for ImageError {
             }
             ImageError::Corrupt(reason) => write!(f, "broken image: {reason}"),
             ImageError::Diagram { name, reason } => write!(f, "{name}: {reason}"),
+            ImageError::Page(reason) => f.write_str(reason),
         }
     }
 }

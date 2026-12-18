@@ -10,6 +10,7 @@ impl Inputs {
         let looks = crate::typeset::images::Looks {
             diagram_base: crate::typeset::images::diagram_look_for(theme, caps, self.diagram_panel),
             headings: heading_look(self.headings, false, theme, caps),
+            page: crate::typeset::images::size::PageRoom::of(caps),
             fonts: self.fonts.clone(),
         };
         match key.into() {

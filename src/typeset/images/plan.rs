@@ -15,7 +15,7 @@ use crate::typeset::images::heading::{HeadingWord, heading_words};
 use crate::typeset::images::key::ImageKey;
 use crate::typeset::images::options::{Looks, Part};
 use crate::typeset::images::store::Images;
-use crate::typeset::model::{Block, DefinitionList, Document, Inline, List, SourceMap};
+use crate::typeset::model::{Block, DefinitionList, Document, Inline, List, PdfPage, SourceMap};
 
 /// The outcome of loading an image.
 pub(crate) type Outcome = Result<Source, ImageError>;
@@ -129,7 +129,9 @@ pub(crate) fn shown_urls(document: &Document) -> Vec<&str> {
     (wanted.into_iter())
         .filter_map(|image| match image {
             Wanted::Url(url) => Some(url),
-            Wanted::Diagram { .. } | Wanted::Heading { .. } | Wanted::File(_) => None,
+            Wanted::Diagram { .. } | Wanted::Heading { .. } | Wanted::File(_) | Wanted::Page(_) => {
+                None
+            }
         })
         .collect()
 }
@@ -155,6 +157,8 @@ pub(crate) enum Wanted<'a> {
         words: Vec<HeadingWord>,
         cell: (u16, u16),
     },
+    /// A page of a PDF, drawn by the document's worker.
+    Page(PdfPage),
 }
 
 impl Wanted<'_> {
@@ -177,6 +181,7 @@ impl Wanted<'_> {
                 ref source,
                 ..
             } => ImageKey::rendered(language, source).with_look(looks.diagram_look_loading()),
+            Wanted::Page(ref page) => ImageKey::page(page, looks.page),
         }
     }
 }
@@ -263,6 +268,7 @@ fn collect_blocks<'a>(
             | Block::Note(_)
             | Block::Error(_) => {}
             Block::ImageFile(name) => wanted.push(Wanted::File(name)),
+            Block::PdfPage(page) => wanted.push(Wanted::Page(*page)),
         }
         path.pop();
     }

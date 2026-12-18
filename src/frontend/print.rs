@@ -23,7 +23,8 @@ use crate::typeset::model::Document;
 
 use super::given::{Drawn, Given, Shown, image_file};
 use super::loads::read_image_file;
-use super::open::image_reader;
+use super::open::{PDF_NOT_SHOWN, image_reader};
+use super::pdf;
 use super::route::{Show, tell_drawn, told, told_line};
 use super::{Platform, tell};
 
@@ -81,6 +82,13 @@ pub(super) fn print_files(show: &Show, given: Vec<Given>, inputs: &mut Inputs) -
             }
             Shown::Read(read) => image(read, name, inputs, &mut out),
             Shown::Sized { .. } => unreachable!("files printed at once are not only measured"),
+            // The pages of a PDF are drawn only in the pager, which it was
+            // shown for: when it is printed after all, as a short one is
+            // under `paging = auto`, it is told as it is where it is not shown.
+            Shown::Document { ref document, .. } if pdf::has_pages(document) => {
+                told(platform, failed, format!("{name}: {PDF_NOT_SHOWN}"));
+                continue;
+            }
             // The diagram that was drawn, on the page of the theme.
             Shown::Document { .. } if lone && matches!(drawn, Some(Drawn::Done)) => {
                 print_drawn(&name, number, inputs, &held, &mut out)

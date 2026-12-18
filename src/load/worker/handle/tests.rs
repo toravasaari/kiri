@@ -561,7 +561,7 @@ fn the_last_job_that_holds_the_handle_in_its_context_ends_the_worker() {
 
     let mut fake = Fake::new(DRAW);
     assert_eq!(height(fake.page(1)), 1);
-    let worker = Arc::new(fake.handle.take().unwrap());
+    let worker = crate::load::worker::share::Share::new(fake.handle.take().unwrap());
     let context = Arc::new(crate::load::jobs::Context {
         worker: Some(worker),
         ..context(crate::diagrams::NoRenderer)

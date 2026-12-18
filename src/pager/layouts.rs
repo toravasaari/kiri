@@ -28,7 +28,7 @@ use super::copies::Copied;
 use super::extend::{self, near};
 use super::reread::Waiting;
 use super::{Driver, Options, Origin, Planned, Terminal, Tools, cell_size, loading, ready};
-use crate::images::{Arrived, Loaded, Loads, Placeholder};
+use crate::images::{Arrived, ImageKey, Loaded, Loads, Placeholder};
 use crate::load::watch::{Reloaded, Watcher};
 use crate::present::encoder::{Command, Encoder};
 use crate::present::presenter::Presenter;
@@ -498,6 +498,7 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
                     hidden: false,
                     planned: Vec::new(),
                     planned_for: None,
+                    planned_room: None,
                     copied,
                     budget: image_budget as u64,
                     return_screen: Vec::new(),
@@ -521,9 +522,17 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
     /// is made for.
     pub(super) fn begin(&mut self) -> (Sheet, ViewId, Capabilities) {
         // Nothing uses the images yet, so the ones that came go in now.
+        let mut pages = Vec::new();
         for Arrived { key, image, .. } in self.tools.source.arrived.drain(..) {
+            if matches!(key, ImageKey::Page { .. }) && image.is_ok() {
+                pages.push(key.clone());
+            }
             Loaded::record(&mut self.tools.inputs.images, key, image, true);
         }
+        // A page at its new width lets go of the pictures of its other
+        // widths, which nothing plans: the budget does not weigh them.
+        let planned = self.tools.source.planned.iter().map(|job| &job.key);
+        loading::drop_old_widths(&mut self.tools.inputs.images, &pages, planned);
         self.evict();
         let (sheet, view) = self.top();
         let content = self.views.content(sheet);
@@ -605,7 +614,7 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
         let inputs = &mut *self.tools.inputs;
         let source = &mut self.tools.source;
         let now = (view, inputs.reading.is_some(), cell_size(&inputs.caps));
-        if source.planned_for != Some(now) {
+        if source.planned_for != Some(now) || source.room_changed(&inputs.caps) {
             let shown = self.session.view(view).expect("the view on top is open");
             let sources = self.session.sources_of(view);
             let planned = Planned {
@@ -617,7 +626,10 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
         }
         let keys = source.planned.iter().map(|job| &job.key);
         for key in loading::starting(keys, &inputs.images) {
-            inputs.images.wait(key, Placeholder::Unsized);
+            let stand = loading::dimmed_before(&key, &inputs.images);
+            inputs
+                .images
+                .wait(key, stand.unwrap_or(Placeholder::Unsized));
             self.layouts.drop_layout(sheet);
         }
     }

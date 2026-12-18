@@ -248,3 +248,4 @@ drawn as their Markdown forms are:
   browser shows it; experimental
 - [Contents](S10-contents.md): the bar of headings beside the document, in a
   window of 110 columns or more
+- [PDF pages](S11-pdf.md): the pages of a PDF as pictures; experimental

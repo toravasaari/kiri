@@ -1155,6 +1155,7 @@ fn heading_planner<'a>(
             largest: None,
             playback: crate::typeset::caps::Playback::Terminal,
             fonts: std::sync::Arc::new(crate::typeset::fonts::Fonts::none()),
+            pdf: None,
             headings: crate::typeset::inputs::heading_look(headings, false, &theme, caps),
         };
         crate::images::jobs(&[part], &loading)

@@ -29,6 +29,7 @@ use crate::session::sources::{Session, SettingsFile, SourceFile};
 use crate::term::WindowSize;
 use crate::typeset::diagnostic::Diagnostic;
 use crate::typeset::driver::Content;
+use crate::typeset::images::size::PageRoom;
 use crate::typeset::inputs::Inputs;
 use crate::typeset::model::{Block, Document};
 use crate::typeset::style::Line;
@@ -124,7 +125,9 @@ fn image_part<'a>(
     }
 }
 
-/// Whether `document` is an image file named on the command line.
+/// Whether `document` is an image file named on the command line. A PDF is
+/// not: it is a document of one block a page, which its worker draws, and
+/// among several files it is not shown at all (`pdf::shows`).
 fn is_image_file(document: &Document) -> bool {
     matches!(document.blocks.as_slice(), [Block::ImageFile(_)])
 }
@@ -185,6 +188,8 @@ pub(super) fn page_files(
         mut guard,
         resolver,
     } = opening;
+    // The worker that draws the pages of a PDF, which is shown alone.
+    let pdf = given.first().and_then(|given| given.pdf.clone());
     let mut files = Vec::new();
     // What is told about each file before it is shown.
     let mut errors = Vec::new();
@@ -403,11 +408,17 @@ pub(super) fn page_files(
             });
             // `images = off` and a terminal that draws no pictures are about
             // the pictures of documents: an image file named on the command
-            // line is still read, as it is when it is printed.
+            // line is still read, as it is when it is printed. A PDF is not
+            // shown then, so its pages are not among the parts.
             if !images_wanted(settings.images, caps) {
                 parts.retain(|part| is_image_file(part.document));
             }
-            crate::images::jobs(&parts, &loading(context, settings, adjusted, caps))
+            let loading = loading(context, settings, adjusted, caps);
+            let loading = match &pdf {
+                Some(worker) => loading.with_pdf(PageRoom::of(caps), worker.clone()),
+                None => loading,
+            };
+            crate::images::jobs(&parts, &loading)
         })),
         settings: resolve.map(|resolve| {
             let platform = context.platform;
@@ -657,7 +668,9 @@ fn page(
     // with a failure, and a document's picture as a warning.
     let mut told_late: Vec<(usize, Result<Diagnostic, String>)> = Vec::new();
     if let Content::Files(files) = content {
-        // Its failure is told here, not as a warning of the images.
+        // Its failure is told here, not as a warning of the images. A page of
+        // a PDF that failed is a warning of the document's images: the
+        // PDF is alone, so it is not among these files.
         let named = |key: &ImageKey| {
             (files.get(key.document())).is_some_and(|file| is_image_file(&file.document))
         };

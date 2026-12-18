@@ -20,6 +20,7 @@ mod loads;
 mod open;
 mod paging;
 mod paging_markdown;
+mod pdf;
 mod reading;
 mod reload;
 mod route;

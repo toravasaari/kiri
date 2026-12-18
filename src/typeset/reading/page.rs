@@ -1227,7 +1227,7 @@ impl<'a> Flow<'a> {
             Block::Centered(blocks) => self.centred(blocks, x, width, depth),
             // Not part of a document, which `lays_out` leaves to the text
             // layout.
-            Block::Error(_) | Block::ImageFile(_) => {}
+            Block::Error(_) | Block::ImageFile(_) | Block::PdfPage(_) => {}
         }
         // A code block cut in stretches goes on below, with no margin.
         self.margin = match self.open {

@@ -61,7 +61,6 @@ pub(super) enum Content {
     /// A PDF. From standard input or a pipe its bytes are held, whole, as
     /// `Some`; a file is `None`, as it is opened again by its path. Its
     /// pages are not shown yet.
-    #[expect(dead_code, reason = "read by the PDF's open, PDF-5.4, not yet built")]
     Pdf(Option<Vec<u8>>),
 }
 

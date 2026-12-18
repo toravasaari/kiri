@@ -72,7 +72,7 @@ use crate::term::{Screen, WindowSize};
 use crate::typeset::caps::Capabilities;
 use crate::typeset::caps::PaneView;
 use crate::typeset::driver::Content;
-use crate::typeset::images::size::cell_size;
+use crate::typeset::images::size::{PageRoom, cell_size};
 use crate::typeset::inputs::Inputs;
 use crate::typeset::laid::Laid;
 use crate::typeset::model::Document;
@@ -537,6 +537,9 @@ struct Origin<'r, 'l> {
     /// The view, whether reading mode was on and the cells when `planned`
     /// was made; `None` before.
     planned_for: Option<(ViewId, bool, (u16, u16))>,
+    /// The room the pages of a PDF among `planned` were keyed for: a new
+    /// width or cell plans them again. `None` when none is planned.
+    planned_room: Option<PageRoom>,
     /// Reading mode's scaled copies, which the budget weighs.
     copied: Copied,
     /// The most bytes of decoded pictures and copies to keep.
@@ -566,7 +569,16 @@ impl Origin<'_, '_> {
             None => Vec::new(),
         };
         self.planned_for = Some((view, reading, cell_size(&inputs.caps)));
+        self.planned_room =
+            (self.planned.iter().any(Job::is_page)).then(|| PageRoom::of(&inputs.caps));
         inputs.images.shown = self.planned.iter().map(|job| job.key.clone()).collect();
+    }
+
+    /// Whether the images planned are for a room other than that of `caps`:
+    /// the keys of the pages of a PDF follow the window's width.
+    fn room_changed(&self, caps: &Capabilities) -> bool {
+        self.planned_room
+            .is_some_and(|room| room != PageRoom::of(caps))
     }
 
     /// Has the loads load the planned images that `images` does not hold,

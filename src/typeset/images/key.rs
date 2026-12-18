@@ -5,6 +5,8 @@ use std::fmt;
 
 use crate::typeset::diagrams::request::INLINE_FORMULA;
 use crate::typeset::images::heading::{HeadingWord, plain_words};
+use crate::typeset::images::size::{PageRoom, page_fit};
+use crate::typeset::model::PdfPage;
 
 /// What a placement shows: an image from `Images`, or a part of a page
 /// of reading mode.
@@ -233,9 +235,28 @@ pub enum ImageKey {
     /// the document it is for, and its name. No picture has this key; the
     /// loads use it to tell and to stop the work as they do an image's.
     Answer { document: usize, name: String },
+    /// A page of a PDF, drawn by its document's worker: the page, the first
+    /// being 1, and the width in pixels it is drawn at, a multiple of 64 that
+    /// follows the window ([`ImageKey::page`]).
+    Page {
+        document: usize,
+        number: usize,
+        width: u32,
+    },
 }
 
 impl ImageKey {
+    /// The key of `page` of a PDF in the first document, drawn for `room`:
+    /// at the width [`page_fit`] says, or 0 when the room fits no page.
+    pub fn page(page: &PdfPage, room: PageRoom) -> Self {
+        let width = page_fit(page.points(), room).map_or(0, |fit| fit.draw_width);
+        ImageKey::Page {
+            document: 0,
+            number: page.number,
+            width,
+        }
+    }
+
     /// The key of the code block `source` in `language`, drawn as an
     /// image, in the first document: the same for a language in any case.
     pub fn rendered(language: &str, source: &str) -> Self {
@@ -316,6 +337,11 @@ impl ImageKey {
         match self {
             ImageKey::Url { url, .. } => ImageKey::Url { document, url },
             ImageKey::Answer { name, .. } => ImageKey::Answer { document, name },
+            ImageKey::Page { number, width, .. } => ImageKey::Page {
+                document,
+                number,
+                width,
+            },
             ImageKey::Rendered {
                 language,
                 source,
@@ -349,7 +375,8 @@ impl ImageKey {
             ImageKey::Url { document, .. }
             | ImageKey::Rendered { document, .. }
             | ImageKey::Heading { document, .. }
-            | ImageKey::Answer { document, .. } => document,
+            | ImageKey::Answer { document, .. }
+            | ImageKey::Page { document, .. } => document,
         }
     }
 }
@@ -381,6 +408,7 @@ impl fmt::Display for ImageKey {
                 write!(f, "heading {:?}", text.join(" "))
             }
             ImageKey::Answer { name, .. } => f.write_str(name),
+            ImageKey::Page { number, .. } => write!(f, "page {number}"),
         }
     }
 }

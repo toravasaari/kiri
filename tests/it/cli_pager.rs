@@ -1492,3 +1492,38 @@ fn the_diagram_program_is_wired_in_for_real() {
     a_failed_diagram_is_told_after_the_pager();
     a_failed_diagram_is_told_with_its_name_after_a_skipped_wait();
 }
+
+/// A page of a PDF is drawn by kiri's worker, the built program, and sent to
+/// the terminal when it comes. The open is a stub of the three pages of the
+/// fixture until PDF-5.4.
+#[cfg(feature = "pdf")]
+#[test]
+fn the_pages_of_a_pdf_are_drawn_by_the_worker_and_sent_to_the_terminal() {
+    let prepare = |dir: &std::path::Path| {
+        std::fs::copy(
+            fixtures().join("pdf/three-pages.pdf"),
+            dir.join("three-pages.pdf"),
+        )
+        .unwrap();
+    };
+    let mut typed = false;
+    let act = |seen: &[u8], terminal: &mut std::fs::File, _: &std::process::Child| {
+        if !typed && text(seen).contains("\x1b_Ga=T,") {
+            press(terminal, b"q");
+            typed = true;
+        }
+    };
+    let args = ["--mode", "kitty", "-p", "three-pages.pdf"];
+    let (status, seen, stderr) = in_terminal_seeing(
+        "pager-pdf-pages",
+        prepare,
+        &args,
+        40,
+        None,
+        Setup::default(),
+        act,
+    );
+    assert!(status.success(), "{seen:?}");
+    assert_eq!(stderr, "");
+    assert!(seen.contains("\x1b_Ga=T,"), "{seen:?}");
+}

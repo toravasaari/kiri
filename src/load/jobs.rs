@@ -18,6 +18,7 @@ use crate::images::{
     HeadingWord, ImageError, ImageKey, LevelLook, LoadOptions, Source, draw_heading,
 };
 use crate::load::url::{Fetched, fetch_url, read_file};
+use crate::load::worker::handle::Page;
 use crate::session::look::Look;
 use crate::typeset::fonts::Fonts;
 use crate::typeset::images::decode::{decode_named_as, measure_named};
@@ -195,6 +196,9 @@ pub(crate) enum What {
         expect(dead_code, reason = "PDF-5.4 asks for the open of a PDF")
     )]
     Ask(Ask),
+    /// A page of a PDF, drawn by the worker of the document in the
+    /// context, through its handle: no thread of the loads waits for it.
+    Page(Page),
 }
 
 /// One image to load: its key, what is read before computing it, what it
@@ -243,7 +247,19 @@ impl Job {
     /// named by its path too, or `data:` URL that is decoded, shown nowhere in the middle of text.
     /// Diagrams and headings are not, nor an image in text, which would
     /// fall back to its alt text.
+    ///
+    /// A page of a PDF may go too: the worker draws it again.
     pub fn may_go(&self) -> bool {
+        self.decodes_a_file() || self.is_page()
+    }
+
+    /// Whether it draws a page of a PDF.
+    pub(crate) fn is_page(&self) -> bool {
+        matches!(self.compute, What::Page(_))
+    }
+
+    /// Whether it decodes an image file, one the pager can measure first.
+    fn decodes_a_file(&self) -> bool {
         matches!(self.fetch, Some(Fetch::Url { .. } | Fetch::Path { .. }))
             && matches!(self.compute, What::Decode)
             && !self.in_text
@@ -256,9 +272,10 @@ impl Job {
 
     /// The job that measures its image instead of decoding it, when it may
     /// be let go of; `None` for any other. The one place a job becomes its
-    /// measuring twin.
+    /// measuring twin. A page has none: it has no file to read, and its size
+    /// came with the open.
     pub fn measuring(&self) -> Option<Job> {
-        self.may_go().then(|| Job {
+        self.decodes_a_file().then(|| Job {
             compute: What::Measure,
             ..self.clone()
         })
@@ -293,8 +310,7 @@ pub(crate) struct Context {
     pub(crate) fonts: Arc<Fonts>,
     /// The worker of the document's PDF, when it is one: the last job that
     /// holds it ends it.
-    #[expect(dead_code, reason = "PDF-5.3 draws a PDF's pages with it")]
-    pub(crate) worker: Option<Arc<crate::load::worker::handle::Handle>>,
+    pub(crate) worker: Option<crate::load::worker::share::Share>,
 }
 
 /// The image that `job` is: what it fetches read, and then computed as its
@@ -366,6 +382,7 @@ pub(super) fn compute(
             draw_heading(words, look, *cell, fonts).map(Loaded::Pixels)
         }
         What::Ask(ask) => (ask.0)(stop).map(Loaded::Answer),
+        What::Page(_) => unreachable!("a page is drawn through the handle, not on a thread"),
     }
 }
 
@@ -393,6 +410,7 @@ pub(super) fn crashed(what: &What, panic: &(dyn Any + Send)) -> ImageError {
             ImageError::Corrupt(with("the decoder crashed"))
         }
         What::Ask(_) => ImageError::Corrupt(with("the work crashed")),
+        What::Page(_) => ImageError::Page(with("the page crashed")),
     }
 }
 
@@ -678,5 +696,19 @@ mod tests {
             told(&diagram, Box::new(7)),
             "mermaid diagram on line 2: the renderer crashed"
         );
+    }
+
+    #[test]
+    fn a_page_may_go_and_makes_no_measuring_twin() {
+        let page = Job::page(3, 640, None);
+        assert!(page.may_go(), "the budget may let a page go");
+        assert!(page.measuring().is_none(), "a page has no file to measure");
+        assert!(!page.measures());
+        // An image file still may go, and is still measured first.
+        let file = Job::path(std::path::Path::new("/nonexistent/a.png"));
+        assert!(file.may_go());
+        assert!(file.measuring().is_some_and(|twin| twin.measures()));
+        // Nothing else may go.
+        assert!(!Job::named("heading").may_go());
     }
 }

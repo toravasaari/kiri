@@ -131,6 +131,72 @@ pub fn starting<'k>(
         .collect()
 }
 
+/// What stands in for the page `key` of a PDF that starts loading at a new
+/// width: the picture of the same page at another width, the nearest one,
+/// dimmed. `None` for any other key, or when `images` holds no picture of
+/// the page.
+pub fn dimmed_before(key: &ImageKey, images: &Images) -> Option<Placeholder> {
+    let ImageKey::Page {
+        document,
+        number,
+        width,
+    } = key
+    else {
+        return None;
+    };
+    let same = images
+        .iter()
+        .filter_map(|(other, image)| match (other, image) {
+            (
+                ImageKey::Page {
+                    document: d,
+                    number: n,
+                    width: w,
+                },
+                Ok(image),
+            ) if (d, n) == (document, number) => Some((w.abs_diff(*width), image)),
+            _ => None,
+        });
+    let (_, nearest) = same.min_by_key(|(distance, _)| *distance)?;
+    Some(Placeholder::Dimmed(nearest.clone()))
+}
+
+/// Lets go of the pictures of the pages `came`, at the widths other than
+/// theirs and not among the `planned` keys: a page at a new width has
+/// replaced them, and the dimmed picture that stood in for it is a copy.
+pub fn drop_old_widths<'k>(
+    images: &mut Images,
+    came: &[ImageKey],
+    planned: impl IntoIterator<Item = &'k ImageKey>,
+) {
+    if came.is_empty() {
+        return;
+    }
+    let planned: HashSet<&ImageKey> = planned.into_iter().collect();
+    let same_page = |key: &ImageKey, other: &ImageKey| match (key, other) {
+        (
+            ImageKey::Page {
+                document, number, ..
+            },
+            ImageKey::Page {
+                document: d,
+                number: n,
+                ..
+            },
+        ) => (document, number) == (d, n),
+        _ => false,
+    };
+    let old: Vec<ImageKey> = (images.iter())
+        .map(|(key, _)| key)
+        .filter(|key| !planned.contains(key) && !came.contains(key))
+        .filter(|key| came.iter().any(|new| same_page(new, key)))
+        .cloned()
+        .collect();
+    for key in old {
+        images.remove(&key);
+    }
+}
+
 /// Whether the images of a run load at all: when the settings show images
 /// (`--no-images` turns them off) and the terminal draws them.
 pub fn images_wanted(images: crate::session::settings::ImageMode, caps: &Capabilities) -> bool {
@@ -347,6 +413,24 @@ mod tests {
         let source = "![a](a.png)\n";
         let shown = placeholder(source, source, "a.png", &[("a.png", square(5))], &[]);
         assert!(matches!(shown, Placeholder::Unsized), "{shown:?}");
+    }
+
+    #[test]
+    fn a_page_at_a_new_width_has_the_nearest_picture_of_it_dimmed() {
+        let page = |number, width| ImageKey::Page {
+            document: 0,
+            number,
+            width,
+        };
+        let mut images = Images::new();
+        images.insert(page(1, 640), Ok(square(4)));
+        images.insert(page(1, 1280), Ok(square(8)));
+        images.insert(page(2, 704), Ok(square(2)));
+        let stand = dimmed_before(&page(1, 704), &images);
+        assert!(matches!(stand, Some(Placeholder::Dimmed(old)) if old.size() == (4, 4)));
+        // Another page, a page not held, and no page at all have none.
+        assert!(dimmed_before(&page(3, 704), &images).is_none());
+        assert!(dimmed_before(&ImageKey::from("a.png"), &images).is_none());
     }
 
     #[test]

@@ -30,6 +30,7 @@ mod image_block;
 mod image_file;
 mod inlines;
 mod list;
+mod pdf_page;
 mod quote;
 pub(crate) mod rows;
 #[cfg(test)]
@@ -110,6 +111,7 @@ impl Derived {
         let looks = Looks {
             diagram_base: diagram_look_for(theme, caps, *diagram_panel),
             headings: crate::typeset::inputs::heading_look(*headings, false, theme, caps),
+            page: size::PageRoom::of(caps),
             fonts: inputs.fonts.clone(),
         };
         let theme = if !caps.color {
@@ -407,7 +409,7 @@ impl<'d> Pen<'d> for Cells<'_> {
                 let layout = Layout { centre, ..layout };
                 let mut lines = match block {
                     Block::ThematicBreak => layout.text_rule(width, false),
-                    Block::Heading { .. } | Block::ImageFile(_) => {
+                    Block::Heading { .. } | Block::ImageFile(_) | Block::PdfPage(_) => {
                         layout.block(block, width, Context::default())
                     }
                     _ => with_margin(layout.block(block, inner, Context::default()), lead),
@@ -700,6 +702,7 @@ impl Layout<'_> {
             }
             Block::Error(message) => self.error_lines(message, width),
             Block::ImageFile(name) => self.image_file(name, width),
+            Block::PdfPage(page) => self.pdf_page(page, width),
         }
     }
 
