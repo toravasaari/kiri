@@ -642,7 +642,7 @@ impl Origin<'_, '_> {
         let mut note = None;
         let asked = loading::Asked {
             evicted: images.has_evicted(),
-            pdf: self.planned_room.is_some(),
+            pages: self.planned_room.is_some(),
             arrivals_waiting: !self.arrived.is_empty(),
         };
         let step = self.seen.on_move(asked, &visible);

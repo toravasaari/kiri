@@ -270,8 +270,9 @@ pub struct Move {
 pub struct Asked {
     /// A picture was let go of.
     pub evicted: bool,
-    /// The document is a PDF, whose pages are drawn as the view comes to them.
-    pub pdf: bool,
+    /// Some planned picture is a page, as in a PDF, whose pages are drawn as
+    /// the view comes to them.
+    pub pages: bool,
     /// Something that came is waiting to be put in first.
     pub arrivals_waiting: bool,
 }
@@ -298,7 +299,7 @@ impl Seen {
     /// weighed at, and that is noted here.
     pub fn on_move(&mut self, asked: Asked, visible: &Range<usize>) -> Move {
         let here = Some(visible);
-        let tell = (asked.evicted || asked.pdf)
+        let tell = (asked.evicted || asked.pages)
             && self.wanted_at.as_ref() != here
             && !asked.arrivals_waiting;
         let weigh = self.weighed_at.as_ref() != here;
@@ -390,10 +391,10 @@ mod tests {
         Source::Raster(image::RgbaImage::new(size, size))
     }
 
-    fn asked(evicted: bool, pdf: bool) -> Asked {
+    fn asked(evicted: bool, pages: bool) -> Asked {
         Asked {
             evicted,
-            pdf,
+            pages,
             arrivals_waiting: false,
         }
     }
