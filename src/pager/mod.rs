@@ -634,9 +634,9 @@ impl Origin<'_, '_> {
     /// ([`loading::Seen::on_move`]), and has the round end when the store holds
     /// more than the budget and the top has pictures to let go of
     /// ([`eviction::lets_go`]). The two share the walk of the lines, which
-    /// goes out from the view only as far as the budget needs
-    /// ([`Note::of`]). The copies of a view that closed go too, once no
-    /// frame shows them: a round may not start again soon.
+    /// goes out from the view only as far as the budget needs ([`Note::of`]).
+    /// The copies of a view that closed go too, once no frame shows them: a round
+    /// may not start again soon, now that a picture a copy holds is not read again.
     fn moved(&mut self, images: &crate::images::Images, lines: &[Line], visible: Range<usize>) {
         self.copied.forget_closed();
         let mut note = None;
