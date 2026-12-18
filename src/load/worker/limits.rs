@@ -14,8 +14,9 @@ use rustix::process::{Resource, Rlimit, getrlimit, setrlimit};
 /// The CPU seconds a request may take, unless the pager says otherwise.
 pub const CPU: u64 = 10;
 
-/// The heap limit in bytes, unless the pager says otherwise: 2 GiB.
-pub const HEAP: usize = 2 << 30;
+/// The heap limit in bytes, unless the pager says otherwise: 2048 MB of
+/// 1 000 000 bytes, the setting `max_worker_heap`'s default.
+pub const HEAP: usize = 2048 * 1_000_000;
 
 /// The limits of a worker.
 #[derive(Clone, Copy, Debug, PartialEq)]

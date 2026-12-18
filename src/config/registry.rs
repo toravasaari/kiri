@@ -522,7 +522,7 @@ settings! {
         copies of them or reading mode's scaled ones. Printing has no budget. \
         KIRI_IMAGE_BUDGET and the configuration file set it too."), env Env::is("KIRI_IMAGE_BUDGET");
 
-        /// The heap limit of the worker that draws a PDF's pages, in MiB.
+        /// The heap limit of the worker that draws a PDF's pages, in MB.
         max_worker_heap: WorkerHeap = WorkerHeap(2048);
         key "max_worker_heap", effect Restart, medium Pixels, scope Pager,
         flag None, help None, env Env::NONE;

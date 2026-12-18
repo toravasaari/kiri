@@ -50,7 +50,7 @@ terminal, and Ctrl-C stops the wait.
   (`image_budget`) has room beside the pages shown.
 - **When a page fails**, the reason is shown in the page's place: `too slow
   (CPU limit)` after 10 seconds of CPU time, `too big (memory limit)` after
-  `max_worker_heap` (2 GiB by default), `the file changed, reload` when the
+  `max_worker_heap` (2048 MB by default), `the file changed, reload` when the
   file was changed under the worker, and `could not be drawn: <why>` for any
   other. A worker that ends in the middle of a page fails that page only; the
   next page is drawn by a new worker. After a page ends in a limit kiri draws
@@ -62,6 +62,9 @@ terminal, and Ctrl-C stops the wait.
 - **A file that changes.** The pager reads a PDF again when its file changes,
   as it does a Markdown file. The old pages stay, paler, until those of the
   new version are drawn. A PDF from standard input has no file to read again.
+- **Standard input.** A PDF, or any text, from standard input or a pipe is
+  read whole into memory, up to 1 GB (1 000 000 000 bytes); more is an error.
+  A file on disk has no such limit.
 
 ## How the worker is started
 
@@ -73,7 +76,8 @@ kiri --worker 1 10 2147483648
 ```
 
 The words after `--worker` are the protocol the pager speaks (`1`), the CPU
-seconds one request may take (`10`) and the heap limit in bytes (2 GiB).
+seconds one request may take (`10`) and the heap limit in bytes
+(`2048000000`, 2048 MB).
 The last two may be left out, and then those are the defaults. `--worker`
 counts only as the first argument, so `kiri notes.md --worker` is an error
 as any unknown option is, and it is neither in `kiri --help` nor in the
@@ -275,7 +279,7 @@ request.
   found, because a process can lower its hard limit but never raise it
   again, and the next request needs more room. The limit counts CPU time,
   not time on the clock: a worker that waits uses none.
-- **The heap**, 2 GiB by default. kiri's allocator counts the memory the
+- **The heap**, 2048 MB by default. kiri's allocator counts the memory the
   worker allocates from the moment the limit is set, and refuses an
   allocation that would pass it before asking the system for any memory,
   so a file that asks for 10 GB at once gets none of it. A refused
@@ -345,8 +349,8 @@ keeps no pictures. The handle ends a worker itself when:
   take up to the CPU limit;
 - the pages it has drawn come to half its heap limit, counted as the bytes
   of their pixels: four bytes a pixel, so a page 1200 pixels wide and 1600
-  tall counts 7.7 MB, and a worker with the default limit of 2 GiB draws
-  about 140 such pages. This is an estimate: the worker does not report
+  tall counts 7.7 MB, and a worker with the default limit of 2048 MB draws
+  about 130 such pages. This is an estimate: the worker does not report
   how much of its heap it holds, which would change the protocol, and
   what hayro keeps between pages was measured at 4 to 30 MB after 300
   pages, so the estimate is cautious. The new worker starts at the next
