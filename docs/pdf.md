@@ -50,7 +50,7 @@ terminal, and Ctrl-C stops the wait.
   (`image_budget`) has room beside the pages shown.
 - **When a page fails**, the reason is shown in the page's place: `too slow
   (CPU limit)` after 10 seconds of CPU time, `too big (memory limit)` after
-  `max_worker_heap` (2 GiB by default), `the file changed, reload` when the
+  `max_worker_heap` (2048 MB by default), `the file changed, reload` when the
   file was changed under the worker, and `could not be drawn: <why>` for any
   other. A worker that ends in the middle of a page fails that page only; the
   next page is drawn by a new worker. After a page ends in a limit kiri draws

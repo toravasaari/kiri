@@ -585,28 +585,29 @@ impl Value for Megabytes {
 }
 
 /// The heap limit of the worker that draws a PDF's pages, in whole
-/// mebibytes of 1 048 576 bytes, from 64 to 65536: the setting
-/// `max_worker_heap`. Mebibytes, so that the default is the worker's own,
-/// 2 GiB.
+/// megabytes of 1 000 000 bytes, from 64 to 65536: the setting
+/// `max_worker_heap`. Megabytes, like kiri's other memory settings.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct WorkerHeap(pub u64);
 
 impl WorkerHeap {
-    /// The least and the most mebibytes the setting takes.
+    /// The least and the most megabytes the setting takes.
     const RANGE: std::ops::RangeInclusive<u64> = 64..=65536;
 
     /// The limit in bytes, as the worker is given it.
     pub fn bytes(self) -> usize {
-        usize::try_from(self.0.saturating_mul(1 << 20)).unwrap_or(usize::MAX)
+        usize::try_from(self.0)
+            .unwrap_or(usize::MAX)
+            .saturating_mul(MEGABYTE)
     }
 }
 
 impl Value for WorkerHeap {
-    const UNIT: Option<&'static str> = Some("MiB");
+    const UNIT: Option<&'static str> = Some("MB");
 
     fn from_text(text: &str) -> Option<Self> {
-        let mebibytes = text.parse().ok()?;
-        Self::RANGE.contains(&mebibytes).then_some(Self(mebibytes))
+        let megabytes = text.parse().ok()?;
+        Self::RANGE.contains(&megabytes).then_some(Self(megabytes))
     }
 
     fn shown(&self) -> String {
@@ -614,12 +615,12 @@ impl Value for WorkerHeap {
     }
 
     fn expected() -> String {
-        "a whole number of MiB from 64 to 65536".to_owned()
+        "a whole number of MB from 64 to 65536".to_owned()
     }
 
     fn from_file<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let mebibytes = u64::deserialize(deserializer)?;
-        Self::from_text(&mebibytes.to_string())
+        let megabytes = u64::deserialize(deserializer)?;
+        Self::from_text(&megabytes.to_string())
             .ok_or_else(|| de::Error::custom(format!("max_worker_heap: give {}", Self::expected())))
     }
 }

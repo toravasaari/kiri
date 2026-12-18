@@ -3033,7 +3033,7 @@ fn the_rows_of_the_default_choices_are_the_doctor_values() {
         ("max_image_size", "10", Some("MB")),
         ("image_memory", "128", Some("MB")),
         ("image_budget", "256", Some("MB")),
-        ("max_worker_heap", "2048", Some("MiB")),
+        ("max_worker_heap", "2048", Some("MB")),
         ("margins", "on", None),
         ("images", "auto", None),
         ("paging", "auto", None),
@@ -3090,13 +3090,16 @@ fn the_pager_settings_are_built_from_the_settings() {
 }
 
 #[test]
-fn the_worker_s_heap_limit_is_its_own_by_default_and_read_in_mib() {
+fn the_worker_s_heap_limit_is_its_own_by_default_and_read_in_mb() {
     let heap = |text: &str| chosen(text, &[], Options::default()).max_worker_heap;
     let default = heap("");
     assert_eq!(default.origin, Origin::Default);
     assert_eq!(default.value.bytes(), crate::load::worker::limits::HEAP);
-    assert_eq!(heap("max_worker_heap = 4096\n").value.bytes(), 4 << 30);
-    for wrong in ["63", "65537", "2 GiB", "-1"] {
+    assert_eq!(
+        heap("max_worker_heap = 4096\n").value.bytes(),
+        4_096_000_000
+    );
+    for wrong in ["63", "65537", "2 GB", "-1"] {
         assert_eq!(WorkerHeap::from_text(wrong), None, "{wrong}");
     }
     reads_back(&[WorkerHeap(64), WorkerHeap(2048), WorkerHeap(65536)]);

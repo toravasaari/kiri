@@ -50,7 +50,7 @@ image_memory = 128
 image_budget = 256
 
 # The most heap the worker that draws a PDF's pages may take, in whole
-# MiB of 1 048 576 bytes, from 64 to 65536; see Worker heap below.
+# MB of 1 000 000 bytes, from 64 to 65536; see Worker heap below.
 max_worker_heap = 2048
 
 # false shows every image as its alt text, without reading it; true shows
@@ -394,10 +394,10 @@ Printing has no budget.
 
 kiri draws the pages of a PDF in a worker, a process of its own (see
 [the PDF page](pdf.md)), which stops when its heap would pass a limit:
-2 GiB, or `max_worker_heap` in the configuration file, in whole MiB of
-1 048 576 bytes from 64 to 65536, such as `max_worker_heap = 4096`. A page
+2048 MB, or `max_worker_heap` in the configuration file, in whole MB of
+1 000 000 bytes from 64 to 65536, such as `max_worker_heap = 4096`. A page
 that needs more is told too big. A PDF from standard input counts in it as
-well, so its size is added to the limit. kiri does not show PDF pages yet.
+well, so its size is added to the limit.
 
 ## Theme
 
