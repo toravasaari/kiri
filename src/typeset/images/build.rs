@@ -1,5 +1,5 @@
-//! Building the frames of an animated picture, off the pager's loop: a pure
-//! function over owned inputs, so that a thread of its own can run it. The
+//! Pictures laid on the canvas of their cells, and the frames of an animated
+//! picture built off the loop: a pure function over owned inputs, so that a thread of its own can run it. The
 //! inputs are copied out of what the pager holds (the page of reading mode
 //! holds `Rc`s that cannot leave the loop), and the result is the pictures of
 //! the frames, ready to be sent to the terminal.
@@ -243,6 +243,14 @@ pub fn build(job: &FramesJob, stop: &AtomicBool) -> Option<Vec<RgbaImage>> {
     }
 }
 
+/// A transparent canvas of `canvas` pixels with `shown`, a picture at its
+/// shown size, laid on it at `at`.
+pub fn on_canvas(shown: &RgbaImage, canvas: (u32, u32), at: (i64, i64)) -> RgbaImage {
+    let mut pixels = RgbaImage::new(canvas.0, canvas.1);
+    imageops::replace(&mut pixels, shown, at.0, at.1);
+    pixels
+}
+
 /// Frame `index` of `job`.
 pub(crate) fn frame(job: &FramesJob, index: usize) -> RgbaImage {
     match job {
@@ -254,9 +262,8 @@ pub(crate) fn frame(job: &FramesJob, index: usize) -> RgbaImage {
             selected,
             ..
         } => {
-            let mut pixels = RgbaImage::new(canvas.0, canvas.1);
             let shown = animation.render(index, size.0, size.1);
-            imageops::replace(&mut pixels, &shown, at.0, at.1);
+            let mut pixels = on_canvas(&shown, *canvas, *at);
             if let Some((rgb, rows, cell)) = selected {
                 framed(&mut pixels, *cell, (*rgb, rows.clone()));
             }

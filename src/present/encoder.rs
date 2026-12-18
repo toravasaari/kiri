@@ -19,6 +19,7 @@ use std::ops::Range;
 use std::rc::Rc;
 
 use image::RgbaImage;
+#[cfg(test)]
 use image::imageops;
 
 use crate::present::adapter::{self, Adapter, Cells, Identity, Inset, Sending};
@@ -26,7 +27,7 @@ use crate::present::chosen::Chosen;
 use crate::typeset::caps::{Capabilities, Playback};
 use crate::typeset::color::Color;
 use crate::typeset::images::animation::{Animation, Plays};
-use crate::typeset::images::build::Signature;
+use crate::typeset::images::build::{Signature, on_canvas};
 use crate::typeset::images::marks::State;
 use crate::typeset::images::size::{Placement, Shows, Size, cell_size};
 use crate::typeset::images::{ImageKey, Images, PlacedKey, ReadingKey, Source};
@@ -728,9 +729,9 @@ fn frame_of(placement: &Placement, caps: &Capabilities) -> Option<([u8; 3], Rang
     Some(([red, green, blue], frame.rows.clone()))
 }
 
-/// A transparent canvas of the cells of `size`, each of `cell` pixels.
-fn canvas(size: Size, cell: (u16, u16)) -> RgbaImage {
-    RgbaImage::new(
+/// The pixels of the cells of `size`, each of `cell` pixels.
+fn canvas(size: Size, cell: (u16, u16)) -> (u32, u32) {
+    (
         u32::from(size.columns) * u32::from(cell.0),
         u32::from(size.rows) * u32::from(cell.1),
     )
@@ -744,11 +745,13 @@ fn fit_frame(
     placement: &Placement,
     cell: (u16, u16),
 ) -> RgbaImage {
-    let mut canvas = canvas(placement.size, cell);
     let image = animation.render(index, placement.size.width, placement.size.height);
     let at = placement.at;
-    imageops::replace(&mut canvas, &image, i64::from(at.0), i64::from(at.1));
-    canvas
+    on_canvas(
+        &image,
+        canvas(placement.size, cell),
+        (i64::from(at.0), i64::from(at.1)),
+    )
 }
 
 /// [`Encoder::still_marks`] for the states `marks`, which a closure that
@@ -807,10 +810,12 @@ fn counted(plays: Plays) -> Option<NonZeroU32> {
 /// when the cells are `cell` pixels, and scales it as a whole when they are
 /// not.
 fn fit(source: &Source, size: Size, at: (i32, i32), cell: (u16, u16)) -> RgbaImage {
-    let mut canvas = canvas(size, cell);
     let image = source.render(size.width, size.height);
-    imageops::replace(&mut canvas, &image, i64::from(at.0), i64::from(at.1));
-    canvas
+    on_canvas(
+        &image,
+        canvas(size, cell),
+        (i64::from(at.0), i64::from(at.1)),
+    )
 }
 
 #[cfg(test)]

@@ -82,7 +82,7 @@ The pure parts of loading images, with the store of what was loaded.
 | File | What it does |
 |---|---|
 | [`animation.rs`](../src/typeset/images/animation.rs) | The frames of an animated GIF, WebP or APNG, composed to full frames. Tests: `tests.rs`. |
-| [`build.rs`](../src/typeset/images/build.rs) | Building the frames of an animated picture, off the pager's loop: a pure function over owned inputs, so that a thread of its own can run it. Tests: `tests.rs`. |
+| [`build.rs`](../src/typeset/images/build.rs) | Pictures laid on the canvas of their cells, and the frames of an animated picture built off the loop: a pure function over owned inputs, so that a thread of its own can run it. Tests: `tests.rs`. |
 | [`decode.rs`](../src/typeset/images/decode.rs) | Decoding image files, raster and SVG, each within a size limit. Tests: `tests.rs`. |
 | [`drawn.rs`](../src/typeset/images/drawn.rs) | Diagrams made into images as their renderer drew them. Tests: `tests.rs`. |
 | [`error.rs`](../src/typeset/images/error.rs) | `ImageError`: why an image could not be loaded, in words for a warning. |
