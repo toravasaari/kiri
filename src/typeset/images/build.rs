@@ -1,8 +1,10 @@
 //! Pictures laid on the canvas of their cells, and the frames of an animated
-//! picture built off the loop: a pure function over owned inputs, so that a thread of its own can run it. The
-//! inputs are copied out of what the pager holds (the page of reading mode
-//! holds `Rc`s that cannot leave the loop), and the result is the pictures of
-//! the frames, ready to be sent to the terminal.
+//! picture built off the loop.
+//!
+//! The building is a pure function over owned inputs, so that a thread of its
+//! own can run it. The inputs are copied out of what the pager holds (the page
+//! of reading mode holds `Rc`s that cannot leave the loop), and the result is
+//! the pictures of the frames, ready to be sent to the terminal.
 //!
 //! The job is `FramesJob` and the function `build`. The inputs are a picture's
 //! frames, the cells of the part it lies on drawn without it, and the sizes;
