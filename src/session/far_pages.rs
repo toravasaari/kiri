@@ -16,7 +16,7 @@
 //! again.
 
 use crate::session::frame::Layout;
-use crate::session::view::{Anchor, Need};
+use crate::session::view::{Anchor, Need, View};
 use crate::typeset::caps::Capabilities;
 use crate::typeset::driver::Content;
 use crate::typeset::images::size::{PageRoom, page_fit};
@@ -24,6 +24,7 @@ use crate::typeset::inputs::FarPages;
 use crate::typeset::locate::Map;
 use crate::typeset::model::Block;
 use crate::typeset::position::Pos;
+use crate::typeset::style::Line;
 
 /// How many lines the check looks at, each way: a page is no more than 297
 /// rows, and a large block of text has no stand-in to find in it.
@@ -188,35 +189,44 @@ fn go_on(count: usize, map: &Map, line: usize, pages: usize) -> usize {
 }
 
 /// Where the view of `layout` is, for the layout that follows it: as the
-/// view says, except that a top on a stand-in is the place of its page and
-/// the rows into it, as a line of the next layout, where the page is its
-/// rows, is one row.
+/// view says, except that when a stand-in lies between the place and the top,
+/// the lines from the place are the rows, as a line of the next layout,
+/// where the page is its rows, is one row. Without a stand-in the view's own
+/// anchor stands, as for a document that is no PDF.
 pub(crate) fn anchor_of(layout: &Layout, exact: bool) -> Anchor {
-    let (view, map) = (&*layout.view, layout.map);
+    anchor_in(layout.lines, &*layout.view, layout.map, exact)
+}
+
+/// [`anchor_of`] for the lines, view and map of a layout.
+fn anchor_in(lines: &[Line], view: &View, map: &Map, exact: bool) -> Anchor {
     match view.anchor(map, exact) {
-        Anchor::At { pos, lines } => Anchor::At {
-            lines: rows_between(view.heights(), map, &pos, view.top(), lines),
+        Anchor::At { pos, lines: count } => Anchor::At {
+            lines: rows_between(lines, view.heights(), map, &pos, view.top()).unwrap_or(count),
             pos,
         },
         anchor => anchor,
     }
 }
 
-/// The rows from the first line of `pos` to line `top`, which is `lines`
-/// lines from it, as the heights say: lines may be many rows.
-fn rows_between(heights: &[usize], map: &Map, pos: &Pos, top: usize, lines: isize) -> isize {
-    let Some(at) = map.line_of(pos) else {
-        return lines;
-    };
-    let rows = |range: std::ops::Range<usize>| {
-        heights
-            .get(range)
-            .map_or(0, |taken| taken.iter().sum::<usize>()) as isize
-    };
-    match top >= at {
-        true => rows(at..top),
-        false => -rows(top..at),
+/// The rows from the first line of `pos` to line `top`, as the heights say,
+/// when a line between them is a stand-in; `None` when none is, or when no
+/// line shows `pos`.
+fn rows_between(
+    lines: &[Line],
+    heights: &[usize],
+    map: &Map,
+    pos: &Pos,
+    top: usize,
+) -> Option<isize> {
+    let at = map.line_of(pos)?;
+    let (low, high) = (at.min(top), at.max(top));
+    if !lines.get(low..high)?.iter().any(|line| line.stand_in > 0) {
+        return None;
     }
+    let rows = heights
+        .get(low..high)
+        .map_or(0, |taken| taken.iter().sum::<usize>()) as isize;
+    Some(if top >= at { rows } else { -rows })
 }
 
 #[cfg(test)]
@@ -272,6 +282,7 @@ mod tests {
     #[test]
     fn a_place_in_a_pdf_has_the_pages_around_it_near() {
         use crate::typeset::position::Pos;
+        use crate::typeset::style::Line;
         let at = Anchor::At {
             pos: Pos::block(0, &[49]),
             lines: 30,
@@ -288,5 +299,42 @@ mod tests {
         let far = near(100, None, 200).unwrap();
         assert_eq!(far.near, 1..=7);
         assert_eq!(far.rows, 200);
+    }
+
+    /// The lines and map of a Markdown document of two paragraphs, a blank
+    /// line between them.
+    fn two_paragraphs() -> (Vec<Line>, Map) {
+        use crate::typeset::driver::{Stream, content};
+        use crate::typeset::inputs::Inputs;
+        let document = crate::typeset::parse::parse("one\n\ntwo\n");
+        let Stream { lines, blocks } = content(Content::Document(&document), &Inputs::new(caps()));
+        let map = Map::new(&lines, &blocks);
+        (lines, map)
+    }
+
+    #[test]
+    fn the_anchor_of_lines_without_a_stand_in_is_the_views() {
+        // The top is the blank line, which is three rows tall; the first
+        // place at or below it is the second paragraph, one line down.
+        let (lines, map) = two_paragraphs();
+        assert_eq!(lines.len(), 3);
+        let view = View::at(vec![1, 3, 1], 2, 1);
+        let anchor = anchor_in(&lines, &view, &map, true);
+        assert_eq!(anchor, view.anchor(&map, true));
+        let Anchor::At { lines: count, .. } = anchor else {
+            panic!("an anchor at a place, got {anchor:?}");
+        };
+        assert_eq!(count, -1);
+    }
+
+    #[test]
+    fn the_anchor_across_a_stand_in_counts_rows() {
+        let (mut lines, map) = two_paragraphs();
+        lines[1].stand_in = 3;
+        let view = View::at(vec![1, 3, 1], 2, 1);
+        let Anchor::At { lines: count, .. } = anchor_in(&lines, &view, &map, true) else {
+            panic!("an anchor at a place");
+        };
+        assert_eq!(count, -3);
     }
 }
