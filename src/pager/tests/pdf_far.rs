@@ -249,3 +249,31 @@ fn a_layout_made_for_an_anchor_at_a_far_page_has_that_pages_rows_at_the_top() {
     let page = map.first_on(view.top()).map(|pos| pos.path[0]);
     assert_eq!(page, Some(49), "the top line is a row of page 50");
 }
+
+#[test]
+fn a_resize_in_a_far_part_of_a_pdf_keeps_the_page_row_at_the_top() {
+    // 200 notches are 600 rows, which is the middle of page 11: the pages
+    // there were stand-ins when the layout was made, and a resize makes a
+    // layout again, which is put by the anchor and not by the check.
+    let wheel = wheel_down(5, 3);
+    let mut keys: Vec<&[u8]> = vec![wheel.as_slice(); 200];
+    keys.extend([b"".as_slice(), b"", b"q"]);
+    let seen = screens_resized(100, &keys, Some(200));
+    seen.iter()
+        .enumerate()
+        .for_each(|(frame, seen)| no_stand_in(seen, frame));
+    let tops: Vec<usize> = seen
+        .iter()
+        .map(|seen| top_of(seen).expect("a page row"))
+        .collect();
+    // The window is a row taller at one read, and then as it was.
+    let taller = seen.iter().position(|seen| seen.rows.len() == 25);
+    assert!(taller.is_some(), "a frame of the taller window");
+    assert_eq!(tops[200], 600, "{tops:?}");
+    // Every frame from the resize on shows the same page row at the top.
+    assert!(
+        tops[200..].iter().all(|&top| top == 600),
+        "{:?}",
+        &tops[198..]
+    );
+}
