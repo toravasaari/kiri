@@ -62,9 +62,11 @@ impl std::fmt::Debug for Share {
 
 impl Drop for Share {
     fn drop(&mut self) {
-        // The last share to be dropped gets the handle out of its `Arc`,
-        // whatever order the others go in, and ends it elsewhere.
-        if let Some(Ok(handle)) = self.0.take().map(Arc::try_unwrap) {
+        // `Arc::into_inner` gives the handle to exactly one of the shares
+        // that are dropped last, also when two go at the same time on two
+        // threads, and that one ends it elsewhere: neither ends it on its own
+        // thread, as `Arc::try_unwrap` would let one of them.
+        if let Some(handle) = self.0.take().and_then(Arc::into_inner) {
             std::thread::spawn(move || drop(handle));
         }
     }
