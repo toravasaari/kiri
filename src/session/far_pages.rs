@@ -30,6 +30,11 @@ use crate::typeset::style::Line;
 /// rows, and a large block of text has no stand-in to find in it.
 const LOOK: usize = 1024;
 
+/// How many pages each way past the window the check of
+/// [`reaches_stand_in`] looks at for a stand-in; the near range reaches this
+/// far up from the window, and [`SPARE`] pages more.
+const PAGES_AWAY: usize = 2;
+
 /// The pages the near range reaches past those that the check wants, so that
 /// a view that moves does not end the round for each page.
 const SPARE: usize = 2;
@@ -92,7 +97,7 @@ pub(crate) fn near_of(
     }
     // One page up for a top found at the place below it, one that the check
     // wants on each side, and the spare.
-    let from = from.saturating_sub(2 + SPARE);
+    let from = from.saturating_sub(PAGES_AWAY + SPARE);
     let to = (to + 1 + SPARE).min(last);
     let number = |at: usize| match &blocks[at] {
         Block::PdfPage(page) => page.number,
@@ -124,8 +129,8 @@ pub(crate) fn reaches_stand_in(layout: &Layout) -> bool {
     let end = view
         .left_over()
         .map_or(view.visible().end, |(line, _)| line + 1);
-    let start = go_back(lines.len(), layout.map, top, 2);
-    let end = go_on(lines.len(), layout.map, end.max(top + 1), 2);
+    let start = go_back(lines.len(), layout.map, top, PAGES_AWAY);
+    let end = go_on(lines.len(), layout.map, end.max(top + 1), PAGES_AWAY);
     lines[start..end].iter().any(|line| line.stand_in > 0)
 }
 
