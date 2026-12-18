@@ -1465,3 +1465,19 @@ fn new_points_in_order_after_the_old_ones_are_not_sorted_whole() {
     assert_eq!(whole_point_sorts(), before);
     assert_eq!(blocks_of(&map), [1, 3, 5, 5, 6]);
 }
+
+#[test]
+fn a_place_is_past_what_is_laid_out_only_after_laid_to() {
+    let mut map = Map::new(&[], &Blocks::default());
+    let at = |offset| Pos::text(0, &[0], 0, offset);
+    assert!(
+        !map.past_laid(&at(5)),
+        "nothing is past a layout that is whole"
+    );
+    map.laid_to(Some(at(10)));
+    assert!(!map.past_laid(&at(9)), "before laid_to is laid out");
+    assert!(!map.past_laid(&at(10)), "laid_to itself is not past it");
+    assert!(map.past_laid(&at(11)), "after laid_to is past it");
+    assert!(!map.not_laid_out(&(at(0)..at(10))));
+    assert!(map.not_laid_out(&(at(0)..at(11))));
+}

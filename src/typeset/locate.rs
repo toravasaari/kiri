@@ -908,7 +908,14 @@ impl Map {
     /// Whether `range` reaches past what the layout has laid out: no line
     /// is known to show it or not to, which is not the same as hidden.
     pub fn not_laid_out(&self, range: &Range<Pos>) -> bool {
-        range.start < range.end && self.laid_to.as_ref().is_some_and(|laid| range.end > *laid)
+        range.start < range.end && self.past_laid(&range.end)
+    }
+
+    /// Whether `pos` is past what the layout has laid out, that is after
+    /// `laid_to`: a place at `laid_to` itself is not. Always false when all
+    /// is laid out. Reads no tables, so it does not build them.
+    pub fn past_laid(&self, pos: &Pos) -> bool {
+        self.laid_to.as_ref().is_some_and(|laid| *pos > *laid)
     }
 
     /// `locate`, and for `drawn` the lines of a picture are those of the
