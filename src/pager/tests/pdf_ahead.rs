@@ -20,14 +20,14 @@ fn pages(count: usize) -> Document {
 }
 
 /// `count` pages of 200 points wide and `height` high.
-fn pages_of(count: usize, height: f32) -> Document {
+pub(super) fn pages_of(count: usize, height: f32) -> Document {
     let page = |number| Block::PdfPage(PdfPage::new(number, 200.0, height));
     Document::new((1..=count).map(page).collect())
 }
 
 /// The jobs of the pages of the document, as the frontend's planner makes
 /// them, with no worker.
-fn planner<'a>() -> Planner<'a> {
+pub(super) fn planner<'a>() -> Planner<'a> {
     Box::new(|planned, caps, _| match planned.content {
         Content::Document(document) => (document.blocks.iter())
             .filter_map(|block| match block {
@@ -56,7 +56,7 @@ struct Run {
 }
 
 /// The number of the page `key` is.
-fn number(key: &ImageKey) -> usize {
+pub(super) fn number(key: &ImageKey) -> usize {
     match key {
         ImageKey::Page { number, .. } => *number,
         key => panic!("{key:?}"),
@@ -127,7 +127,7 @@ fn run_of(
 }
 
 /// A picture of a page of 800 by 400 pixels.
-fn picture(_: usize) -> Result<Source, ImageError> {
+pub(super) fn picture(_: usize) -> Result<Source, ImageError> {
     Ok(Source::Raster(image::RgbaImage::new(800, 400)))
 }
 

@@ -57,6 +57,7 @@ mod measure;
 mod opening;
 mod panel_grip;
 mod pdf_ahead;
+mod pdf_measure;
 mod placed;
 mod placement;
 mod reading;
@@ -155,6 +156,16 @@ fn session_for(options: &Options) -> Session {
         session.read_from(session.sources()[0].id(), SourceFile { path, input, look });
     }
     session
+}
+
+/// A notch of the wheel down at `column` and `row`, from 1.
+pub(super) fn wheel_down(column: usize, row: usize) -> Vec<u8> {
+    format!("\x1b[<65;{column};{row}M").into_bytes()
+}
+
+/// A notch of the wheel up at `column` and `row`, from 1.
+pub(super) fn wheel_up(column: usize, row: usize) -> Vec<u8> {
+    format!("\x1b[<64;{column};{row}M").into_bytes()
 }
 
 /// A terminal that gives the reads in `keys`, one a call, with the

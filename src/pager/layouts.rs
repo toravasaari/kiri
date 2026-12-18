@@ -190,6 +190,8 @@ impl Layouts {
             grown,
             modes,
         } = end;
+        #[cfg(test)]
+        driver::lines_noted(laid.len());
         if reuse {
             return self.keep(sheet, caps, laid);
         }
