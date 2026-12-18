@@ -136,49 +136,53 @@ fn page_on(map: &Map, line: usize) -> Option<usize> {
     map.first_on(line).and_then(Pos::top_block)
 }
 
+/// Which way [`walk`] goes through the lines.
+#[derive(Clone, Copy, PartialEq)]
+enum Way {
+    Back,
+    On,
+}
+
 /// The line where the `pages`-th page before the one `line` is in starts: a
 /// line that shows no place belongs to the page before it.
 fn go_back(count: usize, map: &Map, line: usize, pages: usize) -> usize {
-    let mut at = line;
-    let mut block = page_on(map, line.min(count - 1));
-    let mut passed = 0;
-    while at > 0 && line - at < LOOK {
-        match (page_on(map, at - 1), block) {
-            (None, _) => {}
-            (Some(before), Some(now)) if before != now => {
-                passed += 1;
-                if passed >= pages {
-                    break;
-                }
-                block = Some(before);
-            }
-            (Some(before), None) => block = Some(before),
-            _ => {}
-        }
-        at -= 1;
-    }
-    at
+    walk(count, map, line, pages, Way::Back)
 }
 
 /// The line after the `pages`-th page after the one that `line - 1` is in.
 fn go_on(count: usize, map: &Map, line: usize, pages: usize) -> usize {
+    walk(count, map, line, pages, Way::On)
+}
+
+/// Walks from the boundary before line `line`, up for [`Way::Back`] and
+/// down for [`Way::On`], past `pages` changes of page, and gives the
+/// boundary it stops at, at most [`LOOK`] lines away.
+fn walk(count: usize, map: &Map, line: usize, pages: usize, way: Way) -> usize {
+    let back = way == Way::Back;
+    let first = if back { line } else { line - 1 };
     let mut at = line;
-    let mut block = page_on(map, (line - 1).min(count - 1));
+    let mut block = page_on(map, first.min(count - 1));
     let mut passed = 0;
-    while at < count && at - line < LOOK {
-        match (page_on(map, at), block) {
+    while (if back { at > 0 } else { at < count }) && at.abs_diff(line) < LOOK {
+        // The line next across the boundary at `at`.
+        let next = if back { at - 1 } else { at };
+        match (page_on(map, next), block) {
             (None, _) => {}
-            (Some(after), Some(now)) if after != now => {
+            (Some(other), Some(now)) if other != now => {
                 passed += 1;
                 if passed >= pages {
                     break;
                 }
-                block = Some(after);
+                block = Some(other);
             }
-            (Some(after), None) => block = Some(after),
+            (Some(other), None) => block = Some(other),
             _ => {}
         }
-        at += 1;
+        if back {
+            at -= 1;
+        } else {
+            at += 1;
+        }
     }
     at
 }
