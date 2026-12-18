@@ -24,7 +24,6 @@ use crate::typeset::inputs::FarPages;
 use crate::typeset::locate::Map;
 use crate::typeset::model::Block;
 use crate::typeset::position::Pos;
-use crate::typeset::style::Line;
 
 /// How many lines the check looks at, each way: a page is no more than 297
 /// rows, and a large block of text has no stand-in to find in it.
@@ -128,20 +127,27 @@ pub(crate) fn reaches_stand_in(layout: &Layout) -> bool {
         rows += heights[end];
         end += 1;
     }
-    let start = go_back(lines, top, 2);
-    let end = go_on(lines, end.max(top + 1), 2);
+    let start = go_back(lines.len(), layout.map, top, 2);
+    let end = go_on(lines.len(), layout.map, end.max(top + 1), 2);
     lines[start..end].iter().any(|line| line.stand_in > 0)
+}
+
+/// The page, as the index of its block, that line `line` shows a place of,
+/// from the map; `None` for a line that shows no place, as the blank line
+/// between two pages.
+fn page_on(map: &Map, line: usize) -> Option<usize> {
+    map.first_on(line).and_then(|pos| pos.path.first().copied())
 }
 
 /// The line where the `pages`-th page before the one `line` is in starts: a
 /// page is the lines of a block, and a line of no block belongs to the page
 /// before it.
-fn go_back(lines: &[Line], line: usize, pages: usize) -> usize {
+fn go_back(count: usize, map: &Map, line: usize, pages: usize) -> usize {
     let mut at = line;
-    let mut block = lines[line.min(lines.len() - 1)].block;
+    let mut block = page_on(map, line.min(count - 1));
     let mut passed = 0;
     while at > 0 && line - at < LOOK {
-        match (lines[at - 1].block, block) {
+        match (page_on(map, at - 1), block) {
             (None, _) => {}
             (Some(before), Some(now)) if before != now => {
                 passed += 1;
@@ -159,12 +165,12 @@ fn go_back(lines: &[Line], line: usize, pages: usize) -> usize {
 }
 
 /// The line after the `pages`-th page after the one that `line - 1` is in.
-fn go_on(lines: &[Line], line: usize, pages: usize) -> usize {
+fn go_on(count: usize, map: &Map, line: usize, pages: usize) -> usize {
     let mut at = line;
-    let mut block = lines[(line - 1).min(lines.len() - 1)].block;
+    let mut block = page_on(map, (line - 1).min(count - 1));
     let mut passed = 0;
-    while at < lines.len() && at - line < LOOK {
-        match (lines[at].block, block) {
+    while at < count && at - line < LOOK {
+        match (page_on(map, at), block) {
             (None, _) => {}
             (Some(after), Some(now)) if after != now => {
                 passed += 1;
