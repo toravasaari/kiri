@@ -327,8 +327,6 @@ fn take(tasks: &mut Vec<(u64, Task)>, first: &HashMap<ImageKey, usize>) -> Optio
     take_first(tasks, stopped, place)
 }
 
-// Until the worker handle of PDF-4.4c uses it, only the tests do.
-#[cfg(test)]
-mod consumer;
+pub(crate) mod consumer;
 #[cfg(test)]
 mod tests;

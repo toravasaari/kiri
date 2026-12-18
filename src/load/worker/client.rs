@@ -2,11 +2,12 @@
 //! written and its answer read, within a time limit.
 //!
 //! It talks to the worker through the supervision of a living program in
-//! `src/child.rs`.
+//! `src/child.rs`. `ask` does both halves at once; `tell` and `hear` do one
+//! each, so that a caller can wait for an answer a slice at a time.
 
 use std::time::{Duration, Instant};
 
-use super::protocol::{Answer, Request, complete, parse_answer};
+use super::protocol::{Answer, Expect, Request, complete, parse_answer};
 use crate::child::{Asked, Living};
 
 /// The answer of `worker` to `request`, waiting at most `limit` in all for
@@ -25,11 +26,27 @@ pub fn ask(
 ) -> Result<Answer, Asked> {
     let deadline = Instant::now().checked_add(limit);
     let left = || deadline.map_or(limit, |end| end.saturating_duration_since(Instant::now()));
-    let expect = request.expect(tallest);
-    match worker.send(&request.to_bytes(), limit) {
-        Ok(()) | Err(Asked::Closed) => {}
-        Err(other) => return Err(other),
+    tell(worker, &request.to_bytes(), limit)?;
+    hear(worker, request.expect(tallest), left())
+}
+
+/// Writes `request`, as [`Request::to_bytes`] makes it, to `worker`,
+/// waiting at most `limit` for it to be taken. A worker that has ended is
+/// not an error here: an answer it wrote before it ended is still to be
+/// heard.
+pub fn tell(worker: &mut Living, request: &[u8], limit: Duration) -> Result<(), Asked> {
+    match worker.send(request, limit) {
+        Ok(()) | Err(Asked::Closed) => Ok(()),
+        Err(other) => Err(other),
     }
+}
+
+/// The next answer of `worker` that this kiri knows, as `expect` allows,
+/// waiting at most `limit` for it. After [`Asked::TimedOut`] it may be
+/// called again: what has come of the answer stays.
+pub fn hear(worker: &mut Living, expect: Expect, limit: Duration) -> Result<Answer, Asked> {
+    let deadline = Instant::now().checked_add(limit);
+    let left = || deadline.map_or(limit, |end| end.saturating_duration_since(Instant::now()));
     loop {
         let whole = worker.answer(left(), |heard| complete(heard, expect))?;
         if let Some(answer) = parse_answer(&whole, expect).map_err(Asked::Refused)? {

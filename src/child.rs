@@ -363,6 +363,9 @@ pub struct Living {
     child: process::Child,
     stdin: Option<process::ChildStdin>,
     pipes: Pipes,
+    /// Whether it has been waited for: its id may then be another
+    /// process's, and nothing is sent to it.
+    reaped: bool,
 }
 
 impl Living {
@@ -370,7 +373,6 @@ impl Living {
     /// error may be one too. `most` bytes of standard output are kept at
     /// the most without a whole answer; more is [`Asked::TooMuch`], from
     /// [`send`](Living::send) too.
-    #[cfg_attr(kiri_dead_code, expect(dead_code, reason = "tests/it/cli_worker.rs"))]
     pub fn new(mut child: process::Child, most: usize) -> io::Result<Living> {
         let missing = |pipe| io::Error::other(format!("the program has no pipe for {pipe}"));
         let started = (|| {
@@ -400,6 +402,7 @@ impl Living {
             child,
             stdin: Some(stdin),
             pipes,
+            reaped: false,
         })
     }
 
@@ -467,26 +470,60 @@ impl Living {
         }
     }
 
-    /// What it has said on standard error so far, up to [`SAID`].
-    // Tests only until the worker's handle (PDF-4.4c) tells it.
-    #[cfg(test)]
-    pub fn said(&self) -> &[u8] {
-        &self.pipes.said
+    /// Its process id, which is also its process group's when it leads
+    /// one.
+    pub fn id(&self) -> u32 {
+        self.child.id()
+    }
+
+    /// What it has said on standard error since this was last taken, up
+    /// to [`SAID`]: taken when a request is sent, it keeps room for what
+    /// the program says of that request.
+    pub fn take_said(&mut self) -> Vec<u8> {
+        std::mem::take(&mut self.pipes.said)
+    }
+
+    /// Whether it has ended, by itself or by a signal. It is left
+    /// unreaped, as `end` leaves it, so that its group can still be
+    /// killed.
+    pub fn ended(&self) -> bool {
+        use rustix::process::{WaitId, WaitIdOptions, waitid};
+
+        let pid = rustix::process::Pid::from_child(&self.child);
+        let options = WaitIdOptions::EXITED | WaitIdOptions::NOHANG | WaitIdOptions::NOWAIT;
+        self.reaped || !matches!(waitid(WaitId::Pid(pid), options), Ok(None))
+    }
+
+    /// Ends it: waits at most `grace` for it to end by itself, reading what
+    /// it says meanwhile, and then kills it and the rest of its process
+    /// group with SIGKILL. How it ended, and what it said on standard
+    /// error, up to [`SAID`].
+    pub fn end(mut self, grace: Duration) -> (io::Result<ExitStatus>, Vec<u8>) {
+        let deadline = Instant::now().checked_add(grace);
+        while !self.ended() {
+            let Some(left) = left(deadline) else { break };
+            let _ = self.pipes.poll(None, left.min(Duration::from_millis(10)));
+        }
+        stop(&mut self.child);
+        let status = self.child.wait();
+        self.reaped = true;
+        self.pipes.drain_ready();
+        (status, std::mem::take(&mut self.pipes.said))
     }
 
     /// Kills it with SIGKILL at once, and returns how it ended.
-    // Tests only until the worker's handle (PDF-4.4c) restarts a worker.
     #[cfg(test)]
-    pub fn kill(mut self) -> io::Result<ExitStatus> {
-        stop(&mut self.child);
-        self.child.wait()
+    pub fn kill(self) -> io::Result<ExitStatus> {
+        self.end(Duration::ZERO).0
     }
 }
 
 impl Drop for Living {
     fn drop(&mut self) {
-        stop(&mut self.child);
-        let _ = self.child.wait();
+        if !self.reaped {
+            stop(&mut self.child);
+            let _ = self.child.wait();
+        }
     }
 }
 

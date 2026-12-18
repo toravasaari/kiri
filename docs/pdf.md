@@ -15,17 +15,16 @@ now, and says what is not built yet.
 ## What is built and what is not
 
 Built: the worker mode, its requests and answers, its loop, its limits,
-drawing a page with hayro, and the pager's side of one request and its
-answer. A kiri built without the Cargo feature `pdf` answers every open
-with the error `this kiri was built without PDF`.
+drawing a page with hayro, and the pager's side: the handle that keeps one worker for a
+document, asks it one request at a time, starts a new one after a worker ends, and
+tells why a request failed ([The pager's side](#the-pagers-side)). A kiri built
+without the Cargo feature `pdf` answers every open with the error `this kiri was
+built without PDF`.
 
 Not built yet:
 
-- **The pager starting it.** Nothing in kiri starts a worker yet. When it
-  does, the pager will start one worker for each PDF it shows, keep it as
-  long as the document is open, and start a new one after a worker ends.
-- **Telling why a worker ended.** The pager does not yet turn how a worker
-  ended (the signals below) into a message.
+- **The pager starting it.** Nothing in kiri starts a handle yet: a PDF is
+  not shown, so there is no document to start one for.
 
 ## How the worker is started
 
@@ -258,9 +257,96 @@ request.
 - **The stack.** The work runs on a thread with a stack of 64 MiB, since
   drawing a page may go one level deeper for each level of nesting in the
   file.
-- **The time on the clock**, given by the pager for each request: when it
-  passes, the pager stops waiting. Killing the worker then, and starting a
-  new one, is not built yet.
+- **The time on the clock**, given by the pager for each request: 10
+  seconds for an open and 30 for a page. When it passes, the pager kills
+  the worker, and the next request starts a new one.
+
+## The pager's side
+
+### One worker for a document
+
+The pager keeps a **handle** for each PDF it shows. The handle starts no
+worker until the first request; then it starts one, which opens the
+document, and keeps it for the requests that follow. Its first open's
+answer, the number of pages and their sizes, is the document's baseline.
+The handle lives as long as something that loads the document's pages
+holds it, and ending it kills its worker at once, with whatever it
+started, even in the middle of a page. When kiri itself is killed, the
+worker ends at the end of its input, once it has answered the request it
+is on.
+
+The worker is in a process group of its own, so Ctrl-C in the terminal
+reaches the pager and not the worker. It is ended with `SIGKILL`: a worker
+has nothing to clean up.
+
+### One request at a time
+
+The handle has one thread, which sends the worker a request and waits for
+its answer before it sends the next. The requests wait in a queue, in the
+order the pager wants the pictures: the page in view goes before a page
+drawn ahead, whatever order they were asked in. A request the pager no
+longer wants, such as a page scrolled far away, is dropped from the queue
+without being sent; one that the worker is already at is left to finish,
+with one exception below. Whoever asked is always told what came of a
+request: the page, or why there is none.
+
+What the worker writes on its standard error is read while a request is
+at work, so a worker that writes much there does not stop; the pager keeps
+the first 64 KB of it for each request.
+
+### A new worker
+
+After any end of the worker, the next request starts a new one, which
+opens the document again. The pages already shown stay shown: the handle
+keeps no pictures. The handle ends a worker itself when:
+
+- a request passes its time on the clock;
+- the worker answers what the protocol does not allow;
+- the request it is at is no longer wanted, has run for over a second, and
+  a wanted one waits. A new worker costs an open, which took 0.15 ms in the
+  median over 501 files, 16 ms at most; a page that is no longer wanted can
+  take up to the CPU limit;
+- the pages it has drawn come to half its heap limit, counted as the bytes
+  of their pixels: four bytes a pixel, so a page 1200 pixels wide and 1600
+  tall counts 7.7 MB, and a worker with the default limit of 2 GiB draws
+  about 140 such pages. This is an estimate: the worker does not report
+  how much of its heap it holds, which would change the protocol, and
+  what hayro keeps between pages was measured at 4 to 30 MB after 300
+  pages, so the estimate is cautious. The new worker starts at the next
+  request.
+
+A new worker whose open finds other pages than the baseline tells that the
+file changed.
+
+A page that ends its worker at the heap limit, in a worker that had already
+drawn a page, is asked once more of a new worker: what earlier pages left
+in the heap may be what passed the limit. If the new worker fails too, the
+page fails; a page is never asked a third time.
+
+### Reading the file again
+
+When the file changes and the pager reads it again, the handle gives up
+the request its worker is at and ends the worker; a worker at no request
+ends when the next request comes, and keeps the old file mapped until
+then. The next worker's open is the new baseline. The pages asked before belong to the old document, and the
+pager stops them. A PDF read from standard input cannot be read again.
+
+### What the pager tells
+
+How the worker ended, or what it answered, says why a request failed:
+
+| How the worker ended or answered | What the pager tells |
+|---|---|
+| `SIGXCPU`, the CPU time limit | too slow (CPU limit) |
+| `SIGABRT` after `memory allocation of N bytes failed`, the heap limit | too big (memory limit) |
+| `SIGBUS`, a mapped file that changed, or a new worker's other pages | the file changed |
+| the time on the clock passed | too slow |
+| an error answer, a panic (exit status 101) or any other end | could not be drawn: the reason |
+| an answer the protocol does not allow | worker spoke wrongly: why |
+
+The reason is the worker's error answer, the message of its panic, the
+first line it wrote on its standard error, or the signal or exit status
+that ended it, as one line with control characters replaced.
 
 ## What the limits do not cover
 

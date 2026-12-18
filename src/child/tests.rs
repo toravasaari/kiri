@@ -196,7 +196,8 @@ fn a_program_that_never_completes_an_answer_is_cut_off_at_the_most() {
 fn a_program_that_ends_without_answering_is_closed() {
     let mut child = living("echo bye >&2");
     assert!(matches!(child.answer(LONG, line), Err(Asked::Closed)));
-    assert_eq!(child.said(), b"bye\n");
+    assert_eq!(child.take_said(), b"bye\n");
+    assert_eq!(child.take_said(), b"");
 }
 
 #[test]
@@ -337,4 +338,39 @@ fn directories_of_other_machines_are_left_alone() {
     let mut expected = expected.to_vec();
     expected.extend([5, 6].map(|n| format!("{ended}-{n}.new")));
     assert_eq!(left, expected);
+}
+
+#[test]
+fn a_program_that_ends_is_told_by_how_it_ended_and_what_it_said_last() {
+    let mut child = living(
+        "read l; echo first >&2; read l
+        echo 'memory allocation of 5 bytes failed' >&2; kill -ABRT $$",
+    );
+    child.send(b"a\n", LONG).unwrap();
+    std::thread::sleep(Duration::from_millis(50));
+    child.send(b"b\n", LONG).unwrap();
+    assert!(matches!(child.answer(LONG, line), Err(Asked::Closed)));
+    let (status, said) = child.end(LONG);
+    assert_eq!(status.unwrap().signal(), Some(6));
+    let said = String::from_utf8(said).unwrap();
+    assert_eq!(said, "first\nmemory allocation of 5 bytes failed\n");
+}
+
+#[test]
+fn ending_a_program_that_does_not_end_kills_it_and_its_group_after_the_grace() {
+    let mut child = living("sleep 30 & echo $!; echo going >&2; wait");
+    let pid = String::from_utf8(child.answer(LONG, line).unwrap()).unwrap();
+    let start = Instant::now();
+    let (status, said) = child.end(Duration::from_millis(200));
+    assert_eq!(status.unwrap().signal(), Some(9));
+    assert_eq!(said, b"going\n");
+    assert!(start.elapsed() >= Duration::from_millis(200));
+    let gone = (0..100).any(|_| {
+        let alive = crate::testing::runs(pid.trim());
+        if alive {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        !alive
+    });
+    assert!(gone, "the sleep {pid} is still running");
 }

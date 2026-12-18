@@ -36,7 +36,24 @@ pub(crate) struct Consumer {
     ended: Arc<AtomicBool>,
 }
 
+/// Whether a task that was not stopped waits in a lane's queue, which the
+/// owner of a consumer asks while a task is at work.
+#[derive(Debug, Clone)]
+pub(crate) struct Waits(Arc<Mutex<Waiting>>);
+
+impl Waits {
+    /// Whether one waits now.
+    pub(crate) fn any(&self) -> bool {
+        lock(&self.0).tasks.iter().any(|(_, task)| !task.stopped())
+    }
+}
+
 impl Lane {
+    /// What waits in this lane's queue, to ask while a task is at work.
+    pub(crate) fn waits(&self) -> Waits {
+        Waits(Arc::clone(&self.shared))
+    }
+
     /// A consumer of this lane's queue, and the end that stops it. Its
     /// thread is the owner's to start, by `run`.
     pub(crate) fn consumer(&self) -> (Consumer, Ender) {

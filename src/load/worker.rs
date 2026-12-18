@@ -18,11 +18,14 @@ use protocol::{Answer, PROTOCOL, write_answer};
 use serve::serve;
 
 pub mod client;
+pub(crate) mod failure;
+pub(crate) mod handle;
 pub mod limits;
 #[cfg(feature = "pdf")]
 mod pdf;
 pub mod protocol;
 pub mod serve;
+pub(crate) mod spawn;
 
 /// The stack of the thread the worker works on: drawing a page may recurse
 /// once for each level of nesting in the file.
