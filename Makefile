@@ -102,6 +102,7 @@ NEXTEST = python3 scripts/slow-tests.py
 # container) in two runs in a row goes on this list by itself, first in it,
 # through $(NEXTEST); commit the change.
 SLOW_TESTS = \
+	guard_lines::only_the_listed_files_read_the_spans_of_a_line \
 	pager::tests::long_blocks::the_view_in_a_long_block_stays_at_its_line_when_the_window_changes \
 	pager::tests::image_budget::going_back_to_a_view_whose_photos_were_let_go_of_draws_them_from_its_kept_layout \
 	pager::tests::image_budget::with_a_small_budget_no_photo_loads_twice_while_the_view_stays_still \
