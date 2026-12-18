@@ -1,9 +1,16 @@
-//! The pager's side of animated images: what the loop does with the animations
-//! the state engine decided on (`src/session/animation.rs`). That is to tell
-//! the encoder who plays them, to carry out the commands it gives for a
-//! terminal that plays frames itself, and to have the frames of a picture that
-//! starts built: all at once for a terminal that plays them, a piece at a
-//! time for what kiri plays itself, which starts with the first frame.
+//! The pager's side of animated images and of the pictures built off the loop:
+//! what the loop does with the animations the state engine decided on.
+//!
+//! The state engine's part is in `src/session/animation.rs`. This tells the
+//! encoder who plays them, carries out the commands it gives for a terminal
+//! that plays frames itself, and has the frames of a picture that starts
+//! built: all at once for a terminal that plays them, a piece at a time for
+//! what kiri plays itself, which starts with the first frame.
+//!
+//! Each draw also has the stills of the pictures near the view prepared off
+//! the loop (`src/load/stills.rs`), and hands those that came to the encoder,
+//! which sends one as it was prepared when it draws its placement
+//! (`take_stills`, in `poll` and at the start of `draw`).
 //!
 //! The loop has the state engine's `Animator` start with the number of
 //! plays the setting `animation_plays` allows, takes the animations among
@@ -21,6 +28,7 @@ use std::io::{self, Write};
 use std::ops::Range;
 
 use super::{Terminal, Tools};
+use crate::images::Loads;
 use crate::load::{Delivery, Fresh};
 use crate::present::encoder::{Command, Near};
 use crate::present::output::Writer;
@@ -158,6 +166,7 @@ pub(super) fn stop_below(
 /// of, with whether they could be built.
 pub(super) fn poll(source: &mut super::Origin<'_, '_>, writer: &mut Writer) -> Msg {
     source.arrived.extend(source.loads.poll());
+    take_stills(source.loads, writer);
     // Pictures over the budget end the round as pictures that came do.
     let came = !source.arrived.is_empty() || std::mem::take(&mut source.lets_go);
     let mut built = Vec::new();
@@ -181,6 +190,22 @@ pub(super) fn poll(source: &mut super::Origin<'_, '_>, writer: &mut Writer) -> M
         writer.append_frames(place, picture, signature, at, frames, slices);
     }
     Msg::Loads { came, built, there }
+}
+
+/// Hands the stills that `loads` prepared off the loop, and that have come,
+/// to `writer`'s encoder, which sends each when it draws its placement.
+fn take_stills(loads: &mut Loads, writer: &mut Writer) {
+    for ready in loads.poll_stills() {
+        writer.take_ready(ready);
+    }
+}
+
+/// Has `loads` prepare off the loop the stills of the placements of `lines`
+/// near the view, of which `visible` are in view, that `writer` lists, and
+/// stop those it no longer lists.
+fn start_stills(loads: &mut Loads, writer: &mut Writer, lines: &[Line], visible: Range<usize>) {
+    let jobs = writer.still_jobs(lines, visible);
+    loads.want_stills(jobs, writer.preparing_still());
 }
 
 /// Has `source`'s loads build the frames of `picture` from `jobs`: a piece
@@ -207,7 +232,10 @@ fn start_build(
 /// Draws `frame` with the animations on the frames they are on. After it,
 /// an animation that was sent anew stands on its first frame, whatever it
 /// was doing, and is told to go on. The frames of the pictures that waited
-/// for this draw are built in `source`'s loads.
+/// for this draw are built in `source`'s loads. The stills prepared off the
+/// loop that came are taken before the draw, and those of the pictures near
+/// the view are started; those that a lane makes at once are taken for this
+/// draw too.
 pub(super) fn draw(
     frame: &Frame,
     pager: &mut Pager,
@@ -224,11 +252,14 @@ pub(super) fn draw(
     let visible = view.visible();
     let span = near_span(&visible, view.rows(), lines.len());
     let shifted = visible.start.saturating_sub(span.start)..visible.end.saturating_sub(span.start);
+    take_stills(source.loads, writer);
     writer.near(&[Near {
-        lines: &lines[span],
-        visible: shifted,
+        lines: &lines[span.clone()],
+        visible: shifted.clone(),
         drawn: &frame.lines,
     }]);
+    start_stills(source.loads, writer, &lines[span], shifted);
+    take_stills(source.loads, writer);
     // The pictures in view were shown now, which the budget of decoded
     // pictures lets go of last.
     writer.images().touch(eviction::in_view(lines, visible));
@@ -295,7 +326,131 @@ fn build_deferred(
 
 #[cfg(test)]
 mod tests {
+    use std::rc::Rc;
+
+    use image::RgbaImage;
+
     use super::*;
+    use crate::present::adapter::Sending;
+    use crate::present::encoder::Encoder;
+    use crate::present::output::Page;
+    use crate::typeset::images::size::{Frame, Shows, Size};
+    use crate::typeset::images::{Images, Source};
+
+    /// A kitty terminal of cells of 10 × 20 pixels, plain or through tmux.
+    fn kitty(tmux: bool) -> Capabilities {
+        let mut caps = Capabilities {
+            cell_pixels: Some((10, 20)),
+            playback: Playback::None,
+            ..Capabilities::kitty(80)
+        };
+        if tmux {
+            caps.carrier = crate::typeset::caps::Carrier::tmux();
+        }
+        caps
+    }
+
+    /// `pixels` as `p.png` over 2 × 2 cells at `at`, and a line of text
+    /// with the lines that place it after it.
+    fn shown(pixels: RgbaImage, at: (i32, i32)) -> (Images, Placement, Vec<Line>) {
+        let mut images = Images::new();
+        let (width, height) = pixels.dimensions();
+        images.insert("p.png", Ok(Source::Raster(pixels.into())));
+        let size = Size {
+            width,
+            height,
+            columns: 2,
+            rows: 2,
+        };
+        let mut placement = Placement::block(ImageKey::from("p.png"), size, Shows::Image);
+        placement.at = at;
+        let shared = Rc::new(placement.clone());
+        let rows = (0..2).map(|row| Line::image(Rc::clone(&shared), row));
+        let lines = std::iter::once(Line::blank()).chain(rows).collect();
+        (images, placement, lines)
+    }
+
+    /// A draw's work on the stills, with the line of text alone in view:
+    /// take what came, start what is near, and take again.
+    fn draw_stills(loads: &mut Loads, writer: &mut Writer, lines: &[Line]) {
+        take_stills(loads, writer);
+        start_stills(loads, writer, lines, 0..1);
+        take_stills(loads, writer);
+    }
+
+    #[test]
+    fn a_still_that_finished_between_two_wakes_is_taken_by_the_next_draw() {
+        let caps = kitty(false);
+        let red = RgbaImage::from_pixel(20, 40, image::Rgba([200, 0, 0, 255]));
+        let (images, placement, lines) = shown(red, (0, 0));
+        let (mut loads, held) = Loads::held_builds();
+        let mut encoder = Encoder::with(Sending::default(), &caps);
+        // A draw with the picture near the view: it is being prepared.
+        let mut writer = Writer::new(&images, &caps, Page::default(), &mut encoder);
+        draw_stills(&mut loads, &mut writer, &lines);
+        drop(writer);
+        assert_eq!(encoder.ready_stills(), 0);
+        assert_eq!(loads.preparing_stills(), 1);
+        // It is done before the next wake, which is a draw.
+        held.release();
+        let mut writer = Writer::new(&images, &caps, Page::default(), &mut encoder);
+        take_stills(&mut loads, &mut writer);
+        drop(writer);
+        assert_eq!(encoder.ready_stills(), 1);
+        let mut out = Vec::new();
+        encoder.id(&placement, &images, &caps, &mut out).unwrap();
+        assert_eq!(encoder.ready_stills(), 0, "sent, and let go");
+        let mut fresh = Encoder::with(Sending::default(), &caps);
+        let mut on_the_loop = Vec::new();
+        fresh
+            .id(&placement, &images, &caps, &mut on_the_loop)
+            .unwrap();
+        assert_eq!(out, on_the_loop);
+    }
+
+    #[test]
+    fn a_still_prepared_on_the_lane_is_sent_byte_for_byte_as_one_made_on_the_loop() {
+        let red = RgbaImage::from_pixel(20, 40, image::Rgba([200, 0, 0, 255]));
+        let clear = RgbaImage::from_pixel(10, 10, image::Rgba([255, 0, 0, 128]));
+        let frame = Frame {
+            color: crate::typeset::color::Color::Rgb(1, 2, 3),
+            rows: 0..1,
+            picture: None,
+        };
+        let cases = [
+            ("opaque", red.clone(), (0, 0), None),
+            ("transparent", clear, (5, 5), None),
+            ("selected", red, (0, 0), Some(frame)),
+        ];
+        for (name, pixels, at, selected) in cases {
+            for tmux in [false, true] {
+                let caps = kitty(tmux);
+                let (images, mut placement, mut lines) = shown(pixels.clone(), at);
+                if let Some(frame) = &selected {
+                    placement.frame = Some(frame.clone());
+                    let shared = Rc::new(placement.clone());
+                    lines = std::iter::once(Line::blank())
+                        .chain((0..2).map(|row| Line::image(Rc::clone(&shared), row)))
+                        .collect();
+                }
+                let mut loads = Loads::inline_builds();
+                let mut encoder = Encoder::with(Sending::default(), &caps);
+                let mut writer = Writer::new(&images, &caps, Page::default(), &mut encoder);
+                draw_stills(&mut loads, &mut writer, &lines);
+                drop(writer);
+                assert_eq!(encoder.ready_stills(), 1, "{name}, tmux {tmux}");
+                let mut out = Vec::new();
+                encoder.id(&placement, &images, &caps, &mut out).unwrap();
+                let mut fresh = Encoder::with(Sending::default(), &caps);
+                let mut on_the_loop = Vec::new();
+                fresh
+                    .id(&placement, &images, &caps, &mut on_the_loop)
+                    .unwrap();
+                assert!(out == on_the_loop, "{name}, tmux {tmux}");
+                assert_eq!(encoder.image_bytes(), fresh.image_bytes(), "{name}");
+            }
+        }
+    }
 
     #[test]
     fn near_is_one_screen_back_and_two_ahead_clamped_to_the_document() {

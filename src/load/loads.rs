@@ -23,7 +23,9 @@
 //! The loads start through the `Runner` of `runner.rs`. The builds of an
 //! animated picture's frames are kept in a `Builds` of `builds.rs`, which
 //! `build`, `poll_builds` and `cancel_build` pass on to; the loop takes the
-//! result as part of `Msg::Loads`.
+//! result as part of `Msg::Loads`. The stills prepared ahead of their showing
+//! are kept apart, in a `Stills` of `stills.rs`, which `want_stills` and
+//! `poll_stills` pass on to.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -43,12 +45,14 @@ use crate::load::jobs::Ask;
 pub use crate::load::jobs::Job;
 pub use crate::load::jobs::Loaded;
 use crate::load::runner::{Done, Queued, Runner, Threads};
+use crate::load::stills::Stills;
 #[cfg(test)]
 use crate::load::testing::Arrival;
-use crate::present::adapter::Prepare;
+use crate::present::adapter::{Prepare, PrepareStill};
+use crate::present::encoder::ReadyStill;
 use crate::session::loading::Need;
 use crate::session::look::Look;
-use crate::typeset::images::build::FramesJob;
+use crate::typeset::images::build::{FramesJob, StillJob};
 use crate::typeset::images::size::Placement;
 
 /// The images loading in the background, and what has come of them.
@@ -75,6 +79,8 @@ pub struct Loads {
     pending: Vec<Done>,
     /// The builds of the frames of animated pictures.
     pub(super) builds: Builds,
+    /// The stills prepared ahead of their showing.
+    stills: Stills,
     /// The work that is no image under way, by its key: apart from
     /// `running`, which reconciling the images starts and stops.
     asked: HashMap<ImageKey, Asked>,
@@ -217,6 +223,7 @@ impl Loads {
             overall: Tally::default(),
             pending: Vec::new(),
             builds: Builds::default(),
+            stills: Stills::default(),
             asked: HashMap::new(),
             answered: Vec::new(),
         }
@@ -268,6 +275,29 @@ impl Loads {
     /// places.
     pub fn poll_frames(&mut self) -> (Vec<Fresh>, Vec<(ImageKey, usize)>) {
         self.builds.frames()
+    }
+
+    /// Has the stills `jobs` prepared ahead of their showing by `maker`, on
+    /// the CPU lane: one under way of the same job carries on, and those
+    /// under way that `jobs` does not name stop, as do all without a maker.
+    pub fn want_stills(
+        &mut self,
+        jobs: Vec<(Placement, StillJob)>,
+        maker: Option<Arc<dyn PrepareStill>>,
+    ) {
+        self.stills.want(jobs, maker, self.runner.as_mut());
+    }
+
+    /// The stills prepared since the last call, each once; those that were
+    /// stopped or replaced are left out.
+    pub fn poll_stills(&mut self) -> Vec<ReadyStill> {
+        self.stills.poll()
+    }
+
+    /// How many stills are being prepared.
+    #[cfg(test)]
+    pub fn preparing_stills(&self) -> usize {
+        self.stills.running()
     }
 
     /// Whether the image `key` is loading.
@@ -485,6 +515,7 @@ impl Loads {
     /// left its screen.
     pub fn halt(&mut self) {
         self.reconcile(Vec::new());
+        self.stills.stop_all();
         let work: Vec<Arc<AtomicBool>> =
             (self.asked.drain()).map(|(_, asked)| asked.stop).collect();
         if !work.is_empty() {

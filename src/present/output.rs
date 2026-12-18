@@ -9,23 +9,24 @@
 
 use std::collections::HashMap;
 use std::io::{self, Write};
+use std::ops::Range;
 use std::sync::Arc;
 use std::time::Duration;
 
 use image::RgbaImage;
 
 use crate::present::adapter::{
-    Crop, Drawing, Facts, FrameSignal, Held, Identity, Inset, Kept, Placing, Prepare, Row, Sending,
-    Slices, Traffic,
+    Crop, Drawing, Facts, FrameSignal, Held, Identity, Inset, Kept, Placing, Prepare, PrepareStill,
+    Row, Sending, Slices, Traffic,
 };
 use crate::present::answers::CURSOR_POSITION;
 use crate::present::cells::{Rgb, close_link, open_link};
-use crate::present::encoder::{Encoder, Near};
+use crate::present::encoder::{Encoder, Near, ReadyStill};
 use crate::present::kitty;
 use crate::present::sgr;
 use crate::typeset::caps::{Capabilities, Carrier, Effort};
 use crate::typeset::color::{Color, Underline};
-use crate::typeset::images::build::{FramesJob, Signature};
+use crate::typeset::images::build::{FramesJob, Signature, StillJob};
 use crate::typeset::images::marks::State;
 use crate::typeset::images::size::{Placement, Shows, cell_size};
 use crate::typeset::images::{ImageKey, Images, Placeholder};
@@ -448,6 +449,33 @@ impl<'a> Writer<'a> {
         jobs: &[(Placement, FramesJob)],
     ) -> HashMap<Placement, Arc<dyn Prepare>> {
         self.encoder.preparing(jobs, self.caps)
+    }
+
+    /// The stills to prepare off the loop for the placements of `lines`
+    /// near the view, of which `visible` are in view, as the encoder lists
+    /// them ([`Encoder::still_jobs`]); none where the terminal holds no
+    /// images.
+    pub fn still_jobs(
+        &mut self,
+        lines: &[Line],
+        visible: Range<usize>,
+    ) -> Vec<(Placement, StillJob)> {
+        if !self.holds_images() {
+            return Vec::new();
+        }
+        self.encoder
+            .still_jobs(lines, visible, self.images, self.caps)
+    }
+
+    /// What prepares those stills off the loop, for an adapter that has it.
+    pub fn preparing_still(&self) -> Option<Arc<dyn PrepareStill>> {
+        self.encoder.preparing_still()
+    }
+
+    /// Takes a still prepared off the loop, to send when its placement is
+    /// drawn, unless it is no longer what the placement shows.
+    pub fn take_ready(&mut self, ready: ReadyStill) {
+        self.encoder.take_ready(ready, self.images, self.caps);
     }
 
     /// Tells where each animation is in its life, which decides what is

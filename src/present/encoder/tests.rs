@@ -18,7 +18,7 @@ const INK: Ink = Ink {
 
 /// `key` placed over `columns` × `rows` cells of 10 × 20 pixels,
 /// showing `shows`.
-fn placed(key: &str, columns: u16, rows: u16, shows: Shows) -> Placement {
+pub(super) fn placed(key: &str, columns: u16, rows: u16, shows: Shows) -> Placement {
     Placement::block(
         ImageKey::from(key),
         Size {
@@ -37,7 +37,7 @@ fn playing(playback: Playback) -> Capabilities {
 }
 
 /// A kitty terminal where no one plays an animation.
-fn caps() -> Capabilities {
+pub(super) fn caps() -> Capabilities {
     Capabilities {
         cell_pixels: Some((10, 20)),
         playback: Playback::None,
@@ -524,7 +524,7 @@ fn animated(gaps: [u64; 3], plays: Plays) -> Source {
 }
 
 /// The graphics sequences in `out`, one string each.
-fn sequences(out: &[u8]) -> Vec<String> {
+pub(super) fn sequences(out: &[u8]) -> Vec<String> {
     let out = String::from_utf8_lossy(out);
     out.split("\x1b_G")
         .skip(1)
@@ -533,7 +533,7 @@ fn sequences(out: &[u8]) -> Vec<String> {
 }
 
 /// The part of a sequence before its data.
-fn keys(sequence: &str) -> &str {
+pub(super) fn keys(sequence: &str) -> &str {
     sequence.split(';').next().unwrap()
 }
 
@@ -1340,7 +1340,7 @@ fn the_id_does_not_depend_on_the_format() {
 }
 
 /// `caps()` with graphics wrapped for tmux.
-fn through_tmux() -> Capabilities {
+pub(super) fn through_tmux() -> Capabilities {
     Capabilities {
         carrier: crate::typeset::caps::Carrier::tmux(),
         ..caps()

@@ -57,8 +57,8 @@ pub(crate) trait Runner: std::fmt::Debug {
     /// Waits for the programs outside kiri to end, for at most `limit`;
     /// whether they have.
     fn wait(&self, limit: Duration) -> bool;
-    /// Has `task`, which builds frames, done on the CPU lane's threads, or
-    /// at once when the runner has none.
+    /// Has `task`, which builds frames or prepares a still, done on the CPU
+    /// lane's threads, or at once when the runner has none.
     fn work(&mut self, task: Task) {
         task.finish();
     }

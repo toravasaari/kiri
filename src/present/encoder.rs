@@ -10,7 +10,8 @@
 //!
 //! The animations' frames are in `frames.rs`, reading mode's pages and bands
 //! in `pages.rs`, the held terminal's life (delete, answered, lost, send
-//! again) in `held.rs`, and the scaled picture with its bytes in `scaled.rs`.
+//! again) in `held.rs`, the scaled picture with its bytes in `scaled.rs`, and
+//! the stills prepared off the loop in `stills.rs`.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::{self, Write};
@@ -41,11 +42,13 @@ mod held;
 mod inline;
 mod pages;
 mod scaled;
+mod stills;
 use crate::present::ledger::{Held, Kept, Ledger, Moves};
 #[cfg(test)]
 use crate::typeset::style::ImageRow;
 use crate::typeset::style::Line;
 use scaled::Scaled;
+pub use stills::ReadyStill;
 
 /// What the terminal is told to do with an animation, by its image.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -153,6 +156,9 @@ pub struct Encoder {
     part_backgrounds: HashMap<Placement, Option<[u8; 3]>>,
     /// The frames the adapter prepared slices of, by place and picture.
     prepared: HashMap<(Placement, ImageKey), Prepared>,
+    /// The stills prepared off the loop that wait for a draw, by placement
+    /// (`stills.rs`).
+    ready: HashMap<Placement, ReadyStill>,
     /// The pixels of the image scaled last for a terminal that holds no
     /// images, which its adapter asks for when it draws that image's rows.
     last_scaled: Option<(Identity, Rc<RgbaImage>)>,
@@ -217,6 +223,7 @@ impl Encoder {
             written: HashMap::new(),
             part_backgrounds: HashMap::new(),
             prepared: HashMap::new(),
+            ready: HashMap::new(),
             last_scaled: None,
             drawn_frames: HashMap::new(),
             budget: adapter.facts().stores_at_most,
@@ -470,19 +477,24 @@ impl Encoder {
             self.ledger.touch(id);
             return Ok(id);
         }
-        let scaled = Scaled::new(
-            placement,
-            images,
-            (&self.pages, &self.overlays),
-            cell,
-            self.sending.image_run,
-            frame_of(placement, caps),
-            &marks,
-        )?
-        .prepared(
-            self.adapter.preparing_still().as_deref(),
-            self.sending.effort,
-        )?;
+        // A still prepared off the loop is sent as it is; any other is made
+        // here.
+        let scaled = match self.take_prepared(placement, images, caps) {
+            Some(scaled) => scaled,
+            None => Scaled::new(
+                placement,
+                images,
+                (&self.pages, &self.overlays),
+                cell,
+                self.sending.image_run,
+                frame_of(placement, caps),
+                &marks,
+            )?
+            .prepared(
+                self.adapter.preparing_still().as_deref(),
+                self.sending.effort,
+            )?,
+        };
         let held = Held {
             id: scaled.id,
             cell,
@@ -676,6 +688,7 @@ impl Encoder {
             .retain(|placement, _| placed.contains(placement));
         self.part_backgrounds
             .retain(|placement, _| placed.contains(placement));
+        self.ready.retain(|placement, _| placed.contains(placement));
         self.settle_pins();
         self.ledger.keep(&moves, &bands, cell);
     }

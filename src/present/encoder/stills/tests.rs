@@ -1,0 +1,185 @@
+use std::rc::Rc;
+
+use image::RgbaImage;
+
+use super::*;
+use crate::present::adapter::{Cells, Sending};
+use crate::present::encoder::tests::{caps, keys, placed, sequences};
+use crate::typeset::images::size::Frame;
+use crate::typeset::images::{ImageKey, Images};
+use crate::typeset::style::Line;
+
+/// What a still prepared off the loop is sent as in these tests: no
+/// adapter makes it, so a draw that writes it took the prepared still.
+const MARKED: &[u8] = b"TUFSS0VEIFNUSUxM";
+
+/// A picture of 20 × 40 pixels in `rgba`, as `p.png`.
+fn picture(images: &mut Images, rgba: [u8; 4]) {
+    let pixels = RgbaImage::from_pixel(20, 40, image::Rgba(rgba));
+    images.insert("p.png", Ok(Source::Raster(pixels.into())));
+}
+
+/// `p.png` over 2 × 2 cells, the lines that place it, and the pictures.
+fn shown() -> (Images, Placement, Vec<Line>) {
+    let mut images = Images::new();
+    picture(&mut images, [200, 0, 0, 255]);
+    let placement = placed("p.png", 2, 2, Shows::Image);
+    let lines = lines_of(&placement);
+    (images, placement, lines)
+}
+
+/// A line of text, then the lines of `placement`: with the text alone in
+/// view, the picture is near it.
+fn lines_of(placement: &Placement) -> Vec<Line> {
+    let placement = Rc::new(placement.clone());
+    let rows = (0..placement.size.rows).map(|row| Line::image(Rc::clone(&placement), row));
+    std::iter::once(Line::blank()).chain(rows).collect()
+}
+
+/// The still `job` lists for `place`, prepared as kitty would but with the
+/// payload [`MARKED`].
+fn marked(place: &Placement, job: &StillJob) -> ReadyStill {
+    let canvas = job.laid();
+    let (width, height) = canvas.dimensions();
+    let cells = Cells {
+        columns: place.size.columns,
+        rows: place.size.rows,
+    };
+    ReadyStill {
+        place: place.clone(),
+        signature: job.signature(),
+        id: Identity::of(canvas.as_raw(), width, height, cells, job.run),
+        still: PreparedStill {
+            width,
+            height,
+            opaque: true,
+            payload: MARKED.to_vec(),
+        },
+    }
+}
+
+/// An encoder that has listed the stills near the view of `lines` and
+/// taken each as prepared with the payload [`MARKED`].
+fn with_marked(images: &Images, lines: &[Line]) -> Encoder {
+    let caps = caps();
+    let mut encoder = Encoder::with(Sending::default(), &caps);
+    let jobs = encoder.still_jobs(lines, 0..1, images, &caps);
+    assert_eq!(jobs.len(), 1, "the picture near the view is listed");
+    for (place, job) in &jobs {
+        encoder.take_ready(marked(place, job), images, &caps);
+    }
+    encoder
+}
+
+/// Whether a sequence of `out` transmits the payload [`MARKED`].
+fn sends_marked(out: &[u8]) -> bool {
+    let marked = std::str::from_utf8(MARKED).unwrap();
+    (sequences(out).iter())
+        .any(|sequence| keys(sequence).contains("a=T") && sequence.contains(marked))
+}
+
+/// What a draw of `placement` from `images` writes on an encoder that has
+/// prepared nothing.
+fn made_on_the_loop(placement: &Placement, images: &Images) -> Vec<u8> {
+    let caps = caps();
+    let mut encoder = Encoder::with(Sending::default(), &caps);
+    let mut out = Vec::new();
+    encoder.id(placement, images, &caps, &mut out).unwrap();
+    out
+}
+
+#[test]
+fn a_page_whose_still_was_prepared_before_it_came_into_view_is_sent_with_it_at_its_first_draw() {
+    let (images, placement, lines) = shown();
+    let mut encoder = with_marked(&images, &lines);
+    assert_eq!(encoder.ready_stills(), 1);
+    let mut out = Vec::new();
+    let id = encoder.id(&placement, &images, &caps(), &mut out).unwrap();
+    assert!(sends_marked(&out), "{:?}", sequences(&out));
+    // Under the id the loop would have given it, and let go once sent.
+    let mut fresh = Encoder::with(Sending::default(), &caps());
+    let loop_id = fresh.id(&placement, &images, &caps(), &mut Vec::new());
+    assert_eq!(id, loop_id.unwrap());
+    assert_eq!(encoder.ready_stills(), 0);
+}
+
+#[test]
+fn a_reload_between_the_preparing_and_the_draw_sends_the_new_pixels() {
+    for told in [false, true] {
+        let (mut images, placement, lines) = shown();
+        let mut encoder = with_marked(&images, &lines);
+        // The file changed: the loader's new picture under the same key.
+        picture(&mut images, [0, 0, 200, 255]);
+        if told {
+            encoder.changed();
+        }
+        let mut out = Vec::new();
+        encoder.id(&placement, &images, &caps(), &mut out).unwrap();
+        assert!(!sends_marked(&out), "told {told}");
+        assert_eq!(out, made_on_the_loop(&placement, &images), "told {told}");
+    }
+}
+
+#[test]
+fn a_still_prepared_without_the_selection_frame_is_not_used_for_a_selected_placement() {
+    let (images, placement, lines) = shown();
+    let mut encoder = with_marked(&images, &lines);
+    let mut selected = placement.clone();
+    selected.frame = Some(Frame {
+        color: crate::typeset::color::Color::Rgb(1, 2, 3),
+        rows: 0..2,
+        picture: None,
+    });
+    let mut out = Vec::new();
+    encoder.id(&selected, &images, &caps(), &mut out).unwrap();
+    assert!(!sends_marked(&out), "{:?}", sequences(&out));
+    assert_eq!(out, made_on_the_loop(&selected, &images));
+}
+
+#[test]
+fn a_still_that_comes_after_its_placement_was_sent_is_let_go() {
+    let (images, placement, lines) = shown();
+    let caps = caps();
+    let mut encoder = Encoder::with(Sending::default(), &caps);
+    let jobs = encoder.still_jobs(&lines, 0..1, &images, &caps);
+    let (place, job) = jobs.first().expect("a still to prepare");
+    // The loop drew it first.
+    encoder
+        .id(&placement, &images, &caps, &mut Vec::new())
+        .unwrap();
+    encoder.take_ready(marked(place, job), &images, &caps);
+    assert_eq!(encoder.ready_stills(), 0);
+    // And nothing is listed for it any more, so its task is stopped.
+    assert!(encoder.still_jobs(&lines, 0..1, &images, &caps).is_empty());
+}
+
+#[test]
+fn a_still_whose_placement_left_the_near_lines_is_let_go_and_no_longer_listed() {
+    let (images, _, lines) = shown();
+    let mut encoder = with_marked(&images, &lines);
+    let text = [Line::blank()];
+    assert!(encoder.still_jobs(&text, 0..1, &images, &caps()).is_empty());
+    assert_eq!(encoder.ready_stills(), 0);
+}
+
+#[test]
+fn a_still_whose_picture_was_evicted_is_let_go_and_no_longer_listed() {
+    let (mut images, placement, lines) = shown();
+    let mut encoder = with_marked(&images, &lines);
+    images.evict(&ImageKey::from("p.png"));
+    assert!(
+        encoder
+            .still_jobs(&lines, 0..1, &images, &caps())
+            .is_empty()
+    );
+    assert_eq!(encoder.ready_stills(), 0);
+    // One that comes after the eviction is let go as it comes.
+    let (images, _, lines) = shown();
+    let caps = caps();
+    let mut encoder = Encoder::with(Sending::default(), &caps);
+    let jobs = encoder.still_jobs(&lines, 0..1, &images, &caps);
+    let ready = marked(&placement, &jobs[0].1);
+    drop((images, jobs));
+    encoder.take_ready(ready, &Images::new(), &caps);
+    assert_eq!(encoder.ready_stills(), 0);
+}

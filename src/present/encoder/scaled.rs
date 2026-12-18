@@ -30,6 +30,7 @@ use crate::typeset::reading::animated::Pic;
 /// An image scaled to the cells it covers, and its id.
 pub(super) struct Scaled {
     pub(super) id: Identity,
+    /// Empty for a still prepared off the loop, which is sent as prepared.
     pub(super) pixels: RgbaImage,
     /// The still made ready to send, for a held adapter: what is sent
     /// instead of `pixels`.
@@ -173,6 +174,19 @@ impl Scaled {
             self.prepared = Some(maker.prepare(&self.pixels, effort)?);
         }
         Ok(self)
+    }
+
+    /// The still `still`, prepared off the loop with the id `id` for an
+    /// image over `cells`: what is sent is that, and no pixels are kept.
+    pub(super) fn prepared_off_the_loop(id: Identity, cells: Cells, still: PreparedStill) -> Self {
+        Self {
+            id,
+            pixels: RgbaImage::new(0, 0),
+            prepared: Some(still),
+            cells,
+            first_gap: Duration::ZERO,
+            later: Vec::new(),
+        }
     }
 
     /// The pixels of a frame, drawn for the image over `cells`.

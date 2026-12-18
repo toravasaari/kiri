@@ -61,8 +61,10 @@ impl Encoder {
 
     /// Tells the encoder that the pixels in the images it is given may
     /// have changed, as after a reload: each image is scaled again when it
-    /// is next shown, and sent again only when that gives another id.
+    /// is next shown, and sent again only when that gives another id. The
+    /// stills prepared off the loop are let go.
     pub fn changed(&mut self) {
+        self.ready.clear();
         self.ledger.changed();
     }
 

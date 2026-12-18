@@ -33,6 +33,7 @@ pub(crate) mod loads;
 mod order;
 mod renderers;
 pub(crate) mod runner;
+mod stills;
 pub mod theme;
 mod threads;
 pub(crate) mod url;
