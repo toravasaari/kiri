@@ -355,9 +355,10 @@ fn an_image_file_is_a_block_without_text_whose_place_is_the_block() {
     let mut inputs = inputs(Engine::Text(60), FrontMatterStyle::Table);
     inputs.caps.cell_pixels = Some((10, 20));
     let key = inputs.drawn(ImageKey::from("a.png"));
-    inputs
-        .images
-        .insert(key, Ok(Source::Raster(::image::RgbaImage::new(40, 40))));
+    inputs.images.insert(
+        key,
+        Ok(Source::Raster((::image::RgbaImage::new(40, 40)).into())),
+    );
     let stream = content(Content::Document(&document), &inputs);
     let map = Map::new(&stream.lines, &stream.blocks);
     let rows: Vec<usize> = (0..stream.lines.len())
@@ -418,8 +419,10 @@ fn a_picture_hides_its_text_and_is_found_at_the_start_of_it() {
     for engine in [Engine::Text(60), Engine::Reading(60, Wide::Wrap)] {
         let mut with = inputs(engine, FrontMatterStyle::Table);
         let key = with.drawn(ImageKey::from("p.png"));
-        with.images
-            .insert(key, Ok(Source::Raster(::image::RgbaImage::new(20, 20))));
+        with.images.insert(
+            key,
+            Ok(Source::Raster((::image::RgbaImage::new(20, 20)).into())),
+        );
         let stream = content(Content::Document(&document), &with);
         let map = Map::new(&stream.lines, &stream.blocks);
         // The alt text of an image that is drawn is not found.
@@ -461,8 +464,10 @@ fn a_picture_hides_its_text_and_is_found_at_the_start_of_it() {
     // A picture is at the start of its text.
     let mut with = inputs(Engine::Text(60), FrontMatterStyle::Table);
     let key = with.drawn(ImageKey::from("p.png"));
-    with.images
-        .insert(key, Ok(Source::Raster(::image::RgbaImage::new(20, 20))));
+    with.images.insert(
+        key,
+        Ok(Source::Raster((::image::RgbaImage::new(20, 20)).into())),
+    );
     let stream = content(Content::Document(&document), &with);
     let map = Map::new(&stream.lines, &stream.blocks);
     let (line, span) = (stream.lines.iter().enumerate())
@@ -759,8 +764,10 @@ fn a_drawn_formula_and_diagram_are_found_at_the_start_of_their_source() {
             ImageKey::rendered("mermaid", code),
         ] {
             let key = with.drawn(key);
-            with.images
-                .insert(key, Ok(Source::Raster(::image::RgbaImage::new(40, 40))));
+            with.images.insert(
+                key,
+                Ok(Source::Raster((::image::RgbaImage::new(40, 40)).into())),
+            );
         }
         let stream = content(Content::Document(&document), &with);
         let map = Map::new(&stream.lines, &stream.blocks);
@@ -864,8 +871,10 @@ fn lines_of(map: &Map, parts: &[Part]) -> Vec<usize> {
 fn with_picture(with: &mut Inputs) {
     use crate::typeset::images::{ImageKey, Source};
     let key = with.drawn(ImageKey::from("p.png"));
-    with.images
-        .insert(key, Ok(Source::Raster(::image::RgbaImage::new(20, 20))));
+    with.images.insert(
+        key,
+        Ok(Source::Raster((::image::RgbaImage::new(20, 20)).into())),
+    );
 }
 
 #[test]
@@ -956,8 +965,10 @@ fn the_picture_in_the_place_of_a_text_is_the_key_of_what_is_drawn_there() {
         ImageKey::rendered("mermaid", code),
     ] {
         let key = with.drawn(key);
-        with.images
-            .insert(key, Ok(Source::Raster(::image::RgbaImage::new(40, 40))));
+        with.images.insert(
+            key,
+            Ok(Source::Raster((::image::RgbaImage::new(40, 40)).into())),
+        );
     }
     let stream = content(Content::Document(&document), &with);
     let map = Map::new(&stream.lines, &stream.blocks);
@@ -999,9 +1010,10 @@ fn the_picture_of_an_image_file_is_the_key_of_its_rows() {
     let mut inputs = inputs(Engine::Text(60), FrontMatterStyle::Table);
     inputs.caps.cell_pixels = Some((10, 20));
     let key = inputs.drawn(ImageKey::from("a.png"));
-    inputs
-        .images
-        .insert(key, Ok(Source::Raster(::image::RgbaImage::new(40, 40))));
+    inputs.images.insert(
+        key,
+        Ok(Source::Raster((::image::RgbaImage::new(40, 40)).into())),
+    );
     let stream = content(Content::Document(&document), &inputs);
     let map = Map::new(&stream.lines, &stream.blocks);
     let whole = Pos::block(0, &[0])..Pos::end(0, &[0]);

@@ -114,7 +114,7 @@ impl Camera {
                 ))));
                 continue;
             }
-            arrival.come(Ok(crate::images::Source::Raster(pixels)));
+            arrival.come(Ok(crate::images::Source::Raster((pixels).into())));
         }
     }
 }
@@ -226,7 +226,7 @@ impl<'a> Photos<'a> {
             if self.held {
                 let (width, height) = self.size;
                 let pixels = image::RgbaImage::from_pixel(width, height, image::Rgba([90; 4]));
-                let source = crate::images::Source::Raster(pixels);
+                let source = crate::images::Source::Raster((pixels).into());
                 inputs.images.insert(ImageKey::from(url), Ok(source));
             }
         }

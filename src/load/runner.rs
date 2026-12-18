@@ -312,7 +312,7 @@ impl Threads {
                 return;
             }
             let image = match page {
-                Ok(image) => Ok(Loaded::Pixels(Source::Raster(image))),
+                Ok(image) => Ok(Loaded::Pixels(Source::Raster(Arc::new(image)))),
                 Err(Failure::Stopped) => return,
                 Err(why @ (Failure::Cpu | Failure::Heap | Failure::Slow)) => {
                     Err(ImageError::PageLimit(why.to_string()))

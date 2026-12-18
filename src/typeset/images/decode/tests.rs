@@ -3,7 +3,7 @@ use crate::load::tests::{fixture, fixtures, rgba};
 
 fn raster(name: &str) -> RgbaImage {
     match fixture(name) {
-        Ok(Source::Raster(image)) => image,
+        Ok(Source::Raster(image)) => (*image).clone(),
         Ok(other) => panic!("{name} is not a raster image: {other:?}"),
         Err(error) => panic!("{name} does not load: {error:?}"),
     }
@@ -332,7 +332,7 @@ fn scales_transparency_without_a_halo() {
             image::Rgba([255, 255, 255, 0])
         }
     });
-    let small = Source::Raster(image).render(4, 4);
+    let small = Source::Raster(image.into()).render(4, 4);
     for (x, y, pixel) in small.enumerate_pixels() {
         // Allowing for rounding and the filter's slight ringing.
         let [red, green, blue, alpha] = pixel.0;
@@ -359,7 +359,7 @@ fn scales_raster_images_like_the_image_crate() {
     ];
     for (name, width, height) in cases {
         let image = raster(name);
-        let scaled = Source::Raster(image.clone()).render(width, height);
+        let scaled = Source::Raster((image.clone()).into()).render(width, height);
         let expected = scale_with_the_image_crate(&image, width, height);
         assert_eq!(scaled.dimensions(), (width, height), "{name}");
         // Colour weighed by alpha: a faint pixel may change hue without
@@ -530,7 +530,7 @@ fn reads_the_size_of_a_png_from_its_header() {
 fn a_raster_image_holds_four_bytes_a_pixel() {
     let image = raster("icon.png");
     let (width, height) = image.dimensions();
-    let source = Source::Raster(image);
+    let source = Source::Raster(image.into());
     assert_eq!(source.bytes(), u64::from(width) * u64::from(height) * 4);
 }
 

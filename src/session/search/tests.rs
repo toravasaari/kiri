@@ -287,8 +287,10 @@ fn the_text_behind_a_picture_is_found_when_the_picture_is_not_drawn() {
                     ImageKey::rendered("mermaid", code),
                 ] {
                     let key = with.drawn(key);
-                    with.images
-                        .insert(key, Ok(Source::Raster(::image::RgbaImage::new(40, 40))));
+                    with.images.insert(
+                        key,
+                        Ok(Source::Raster((::image::RgbaImage::new(40, 40)).into())),
+                    );
                 }
             }
             let (search, _) = search_in(

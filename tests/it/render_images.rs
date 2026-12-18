@@ -636,14 +636,14 @@ fn window(rows: Option<u16>) -> Capabilities {
 
 #[test]
 fn an_image_on_its_own() {
-    let image = Source::Raster(quadrants(50, 30));
+    let image = Source::Raster((quadrants(50, 30)).into());
     insta::assert_snapshot!(readable(&alone(&image, &window(Some(24)))));
 }
 
 #[test]
 fn an_image_on_its_own_is_shown_pixel_for_pixel() {
     // In a document, cells 40 pixels high would double it.
-    let image = Source::Raster(quadrants(50, 30));
+    let image = Source::Raster((quadrants(50, 30)).into());
     let out = alone(&image, &window(Some(24)));
     let sent = sent(&out);
     assert_eq!(sent.len(), 1);
@@ -659,7 +659,7 @@ fn an_image_on_its_own_is_shown_pixel_for_pixel() {
 #[test]
 fn an_image_on_its_own_shrinks_to_the_window_leaving_a_row_for_the_prompt() {
     // 480 × 400 pixels of window above the last row: the height decides.
-    let image = Source::Raster(quadrants(1000, 2000));
+    let image = Source::Raster((quadrants(1000, 2000)).into());
     let out = alone(&image, &window(Some(11)));
     let keys = &sent(&out)[0].keys;
     assert_eq!((keys["s"].as_str(), keys["v"].as_str()), ("200", "400"));
@@ -673,12 +673,12 @@ fn an_image_on_its_own_shrinks_to_the_window_leaving_a_row_for_the_prompt() {
 
 #[test]
 fn an_image_on_its_own_shrinks_to_the_width_when_the_height_is_unknown() {
-    let image = Source::Raster(quadrants(1000, 200));
+    let image = Source::Raster((quadrants(1000, 200)).into());
     let out = alone(&image, &window(None));
     let keys = &sent(&out)[0].keys;
     assert_eq!((keys["c"].as_str(), keys["r"].as_str()), ("48", "3"));
     // Still no more rows than the placeholders can count.
-    let tall = Source::Raster(quadrants(10, 40_000));
+    let tall = Source::Raster((quadrants(10, 40_000)).into());
     let rows = sent(&alone(&tall, &window(None)))[0].keys["r"].clone();
     assert_eq!(rows, kiri::typeset::caps::MAX_CELLS.to_string());
 }
@@ -694,7 +694,7 @@ fn an_svg_on_its_own_is_shown_in_css_pixels() {
 
 #[test]
 fn an_image_on_its_own_is_not_drawn_without_graphics() {
-    let image = Source::Raster(quadrants(50, 30));
+    let image = Source::Raster((quadrants(50, 30)).into());
     assert_eq!(alone(&image, &Capabilities::ansi(WIDTH)), "");
 }
 

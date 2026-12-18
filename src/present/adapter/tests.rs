@@ -573,7 +573,7 @@ fn the_identity_the_encoder_gives_is_made_of_the_pixels_as_sent() {
     let mut images = Images::new();
     let red = RgbaImage::from_pixel(20, 20, image::Rgba([255, 0, 0, 255]));
     let red_pixels = red.clone();
-    images.insert("a.png", Ok(Source::Raster(red)));
+    images.insert("a.png", Ok(Source::Raster((red).into())));
     let placement = Placement::block(ImageKey::from("a.png"), size(2, 1), Shows::Image);
     let caps = Capabilities {
         cell_pixels: Some((10, 20)),

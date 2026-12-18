@@ -183,11 +183,9 @@ fn a_window_resized_while_the_pager_runs_shows_the_document_in_its_rows() {
 fn an_image_a_reload_brings_comes_when_the_script_says() {
     // The wait is also the clock: the image comes 300 ms after the
     // reload, and the pager draws a frame of its band each 50 ms until.
-    let red = crate::images::Source::Raster(image::RgbaImage::from_pixel(
-        20,
-        20,
-        image::Rgba([255, 0, 0, 255]),
-    ));
+    let red = crate::images::Source::Raster(
+        (image::RgbaImage::from_pixel(20, 20, image::Rgba([255, 0, 0, 255]))).into(),
+    );
     let text = "Above\n\n![a square](square.png)\n\nBelow\n";
     let ran = Sim::new(60, 12)
         .caps(Capabilities::kitty(60))
@@ -241,7 +239,7 @@ fn badge() -> Sim {
         .inline_brings(
             "p.png",
             Duration::from_millis(50),
-            crate::images::Source::Raster(quadrants),
+            crate::images::Source::Raster((quadrants).into()),
         )
 }
 

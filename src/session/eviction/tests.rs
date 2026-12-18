@@ -19,7 +19,7 @@ fn keys(names: &[&str]) -> Vec<ImageKey> {
 }
 
 fn raster(width: u32, height: u32) -> Source {
-    Source::Raster(image::RgbaImage::new(width, height))
+    Source::Raster((image::RgbaImage::new(width, height)).into())
 }
 
 /// A store that holds each of `held`, a picture of that many pixels, at

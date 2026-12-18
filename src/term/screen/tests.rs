@@ -621,7 +621,7 @@ fn the_images_of_a_frame_go_through_tmux_in_one_passthrough() {
     for n in 0..4u8 {
         let url = format!("{n}.png");
         let pixels = image::RgbaImage::from_pixel(40, 20, image::Rgba([n, 9, 9, 255]));
-        images.insert(url.as_str(), Ok(Source::Raster(pixels)));
+        images.insert(url.as_str(), Ok(Source::Raster((pixels).into())));
         let size = Size {
             width: 40,
             height: 20,

@@ -353,7 +353,7 @@ fn two_toned(columns: u16, rows: u16) -> (Images, Rc<crate::typeset::images::siz
         })
     });
     let mut images = Images::new();
-    images.insert("s.png", Ok(Source::Raster(pixels)));
+    images.insert("s.png", Ok(Source::Raster((pixels).into())));
     let placement = Placement::block(ImageKey::from("s.png"), size, Shows::Image);
     (images, Rc::new(placement))
 }
@@ -983,7 +983,7 @@ fn embedded(row: u16, rows: u16, style: Style) -> (Line, Images) {
     let mut images = Images::new();
     let pixels =
         image::RgbaImage::from_pixel(30, 20 * u32::from(rows), image::Rgba([9, 9, 9, 255]));
-    images.insert("e.png", Ok(Source::Raster(pixels)));
+    images.insert("e.png", Ok(Source::Raster((pixels).into())));
     let embed = Embed::new(Rc::new(placement), row, rows);
     let spans = vec![
         Span::new("ab", Style::default()),

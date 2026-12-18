@@ -442,7 +442,7 @@ fn a_band_settles_on_the_last_line_of_its_file_and_not_on_the_blank_line_between
         ..Capabilities::kitty(60)
     });
     let key = inputs.drawn("a.png");
-    let pixels = crate::typeset::images::Source::Raster(::image::RgbaImage::new(40, 30));
+    let pixels = crate::typeset::images::Source::Raster((::image::RgbaImage::new(40, 30)).into());
     inputs.images.wait(key, Placeholder::Dimmed(pixels));
     let shown = [file_of("a.md", "![a](a.png)\n"), file_of("b.md", "Two\n")];
     let stream = files(&shown, &inputs);
@@ -539,8 +539,9 @@ fn loading_in(numbers: &[usize]) -> Inputs {
     for &number in numbers {
         let pixels = image::RgbaImage::from_pixel(40, 30, image::Rgba([9, 9, 9, 255]));
         let key = ImageKey::from("a.png").in_document(number);
-        let placeholder =
-            Placeholder::Dimmed(crate::typeset::images::decode::Source::Raster(pixels));
+        let placeholder = Placeholder::Dimmed(crate::typeset::images::decode::Source::Raster(
+            pixels.into(),
+        ));
         inputs.images.wait(key, placeholder);
     }
     inputs
@@ -945,7 +946,7 @@ fn a_loading_band_goes_on_the_last_stretch_and_covers_the_lines_above_it_in_the_
     let mut inputs = inputs();
     let key = inputs.drawn(ImageKey::rendered("mermaid", &code));
     // An image without size is not placed, so the code is shown.
-    let empty = Source::Raster(image::RgbaImage::new(0, 0));
+    let empty = Source::Raster((image::RgbaImage::new(0, 0)).into());
     inputs.images.wait(key, Placeholder::Dimmed(empty));
     let whole = cut(&document, &inputs, usize::MAX);
     let loading: Vec<usize> = (0..whole.lines.len())
@@ -1279,9 +1280,10 @@ fn the_rows_a_header_leaves_to_others_are_kept_between_the_steps() {
         ..Capabilities::kitty(60)
     });
     let key = ImageKey::from("a.png").in_document(0);
-    inputs
-        .images
-        .insert(key, Ok(Source::Raster(image::RgbaImage::new(100, 3000))));
+    inputs.images.insert(
+        key,
+        Ok(Source::Raster((image::RgbaImage::new(100, 3000)).into())),
+    );
     let image = File {
         name: "a.png".to_owned(),
         document: Document::new(vec![Block::ImageFile("a.png".to_owned())]),
@@ -1372,7 +1374,7 @@ fn the_rows_of_the_stretches_before_a_loading_band_are_kept_between_the_steps() 
     let mut inputs = inputs();
     let key = inputs.drawn(ImageKey::rendered("mermaid", &code));
     // An image without size is not placed, so the code is shown.
-    let empty = Source::Raster(image::RgbaImage::new(0, 0));
+    let empty = Source::Raster((image::RgbaImage::new(0, 0)).into());
     inputs.images.wait(key, Placeholder::Dimmed(empty));
     let content = Content::Document(&document);
     let laid = whole(content, &inputs, 512);

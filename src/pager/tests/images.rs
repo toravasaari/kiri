@@ -65,9 +65,10 @@ fn striped() -> (Document, Inputs) {
             _ => [255, 255, 0, 255],
         })
     });
-    inputs
-        .images
-        .insert("stripes.png", Ok(crate::images::Source::Raster(stripes)));
+    inputs.images.insert(
+        "stripes.png",
+        Ok(crate::images::Source::Raster((stripes).into())),
+    );
     (document, inputs)
 }
 
@@ -194,7 +195,7 @@ fn a_layout_without_the_image_deletes_it_as_its_frame_is_drawn() {
 fn a_resize_that_shows_the_image_smaller_deletes_the_larger_one() {
     let (document, mut inputs) = pictured([255, 0, 0, 255]);
     let wide = image::RgbaImage::from_pixel(400, 20, image::Rgba([0, 255, 0, 255]));
-    let wide = crate::images::Source::Raster(wide);
+    let wide = crate::images::Source::Raster((wide).into());
     inputs.images.insert("square.png", Ok(wide));
     let mut terminal = Fake::new(60, 6, &[b""]);
     terminal.sizes.push_back(window(30, 6));
@@ -211,7 +212,7 @@ fn quitting_deletes_every_image_the_terminal_holds() {
     for keys in [&[b"".as_slice(), b"q"][..], &[b""]] {
         let (document, mut inputs) = pictured([255, 0, 0, 255]);
         let wide = image::RgbaImage::from_pixel(400, 20, image::Rgba([0, 255, 0, 255]));
-        let wide = crate::images::Source::Raster(wide);
+        let wide = crate::images::Source::Raster((wide).into());
         inputs.images.insert("square.png", Ok(wide));
         let mut terminal = Fake::new(60, 6, keys);
         // The image smaller in a narrower window.
@@ -1222,9 +1223,10 @@ fn rows_of_a_tall_image_on_screen_are_marked_when_its_text_row_is_below_the_scre
     caps.palette[7] = Some(Color::Rgb(220, 220, 220));
     let mut inputs = Inputs::new(caps);
     let tall = image::RgbaImage::from_pixel(40, 90, image::Rgba([255, 0, 0, 255]));
-    inputs
-        .images
-        .insert("tall.png", Ok(crate::typeset::images::Source::Raster(tall)));
+    inputs.images.insert(
+        "tall.png",
+        Ok(crate::typeset::images::Source::Raster((tall).into())),
+    );
     let mut reads: Vec<&[u8]> = vec![b"/Text zebra\r"];
     reads.extend(std::iter::repeat_n(b"".as_slice(), 30));
     let mut terminal = Fake::new(60, 6, &reads);
@@ -1262,9 +1264,10 @@ fn rows_of_a_formula_on_screen_are_marked_when_its_text_row_is_scrolled_above_th
         0,
     );
     let formula = image::RgbaImage::from_pixel(40, 32, image::Rgba([255, 0, 0, 255]));
-    inputs
-        .images
-        .insert(key, Ok(crate::typeset::images::Source::Raster(formula)));
+    inputs.images.insert(
+        key,
+        Ok(crate::typeset::images::Source::Raster((formula).into())),
+    );
     let mut reads: Vec<&[u8]> = vec![b"/A x b\r"];
     reads.extend(std::iter::repeat_n(b"".as_slice(), 30));
     reads.push(b"jj");

@@ -822,7 +822,7 @@ fn document_part(frame: &str, row: u16) -> &str {
 /// The pixels of the image the tests of images show: a square of
 /// 20 pixels in `rgba`.
 fn square(rgba: [u8; 4]) -> crate::images::Source {
-    crate::images::Source::Raster(image::RgbaImage::from_pixel(20, 20, image::Rgba(rgba)))
+    crate::images::Source::Raster((image::RgbaImage::from_pixel(20, 20, image::Rgba(rgba))).into())
 }
 
 /// A document that shows the image `square.png`, and inputs for kitty

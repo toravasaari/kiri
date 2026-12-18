@@ -325,7 +325,7 @@ fn open_reads_a_markdown_file_with_its_images_numbered() {
             let mut loads = Loads::new();
             let mut images = Images::new();
             let held = |document| ImageKey::from("a.png").in_document(document);
-            let picture = || Ok(Source::Raster(image::RgbaImage::new(2, 2)));
+            let picture = || Ok(Source::Raster((image::RgbaImage::new(2, 2)).into()));
             // The images of the document opened, number 3, which it does not
             // show, and of another document, which is not its business.
             images.insert(held(3), picture());

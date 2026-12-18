@@ -814,7 +814,7 @@ fn heading_look() -> HeadingLook {
 }
 
 fn square() -> Result<Source, ImageError> {
-    Ok(Source::Raster(image::RgbaImage::new(2, 2)))
+    Ok(Source::Raster((image::RgbaImage::new(2, 2)).into()))
 }
 
 /// The key of the heading `# Kiri`, drawn as `heading_look` says.
@@ -871,7 +871,7 @@ fn loading_in_the_background_starts_an_image_under_way_anew_and_drops_the_old_re
     assert!(loads.loading(&"a.png".into()));
     assert_eq!(loads.progress(), Some((0, 1)));
     // What the stopped load brings is dropped; the new one's is not.
-    old.come(Ok(Source::Raster(image::RgbaImage::new(9, 9))));
+    old.come(Ok(Source::Raster((image::RgbaImage::new(9, 9)).into())));
     let came = until(&mut loads, &"a.png".into());
     assert!(
         matches!(&came[..], [Arrived { image: Ok(image), .. }] if image.size() == (4, 2)),
@@ -928,7 +928,7 @@ fn wanting_the_inline_pictures_carries_on_a_load_under_way_and_loads_one_that_is
     assert!(!under_way.stopped());
     assert_eq!(loads.progress(), Some((0, 1)));
     // The load under way is the one that comes.
-    under_way.come(Ok(Source::Raster(image::RgbaImage::new(5, 5))));
+    under_way.come(Ok(Source::Raster((image::RgbaImage::new(5, 5)).into())));
     let came = loads.poll();
     assert!(
         matches!(&came[..], [Arrived { image: Ok(image), .. }] if image.size() == (5, 5)),
@@ -959,7 +959,7 @@ fn a_reload_carries_on_a_load_under_way_of_an_image_still_shown_and_stops_the_re
     assert_eq!(loads.keys().collect::<Vec<_>>(), [&ImageKey::from("a.png")]);
     assert_eq!(loads.progress(), Some((0, 1)));
     // The load that was under way is the one that comes.
-    shown.come(Ok(Source::Raster(image::RgbaImage::new(7, 7))));
+    shown.come(Ok(Source::Raster((image::RgbaImage::new(7, 7)).into())));
     let came = loads.poll();
     assert!(
         matches!(&came[..], [Arrived { image: Ok(image), .. }] if image.size() == (7, 7)),
@@ -985,7 +985,7 @@ fn a_reload_starts_a_load_under_way_anew_when_its_file_changed_again() {
     reconciled(&parts, &loading, &mut images, &mut stamps, &mut loads);
     assert!(old.stopped());
     assert_eq!(loads.progress(), Some((0, 1)));
-    old.come(Ok(Source::Raster(image::RgbaImage::new(7, 7))));
+    old.come(Ok(Source::Raster((image::RgbaImage::new(7, 7)).into())));
     let came = until(&mut loads, &"a.png".into());
     assert!(
         matches!(&came[..], [Arrived { image: Ok(image), .. }] if image.size() == (6, 3)),

@@ -112,7 +112,7 @@ fn sent_frames_with(scroll: bool, frames: &[Vec<Option<usize>>]) -> Vec<String> 
         };
         let url = format!("{n}.png");
         let pixels = image::RgbaImage::from_pixel(40, 20, image::Rgba([n, 9, 9, 255]));
-        images.insert(url.as_str(), Ok(Source::Raster(pixels)));
+        images.insert(url.as_str(), Ok(Source::Raster((pixels).into())));
         let key = ImageKey::from(url.as_str());
         placements.push(std::rc::Rc::new(Placement::block(key, size, Shows::Image)));
     }
@@ -230,7 +230,7 @@ fn image_frames(bars: &[bool]) -> Vec<String> {
     };
     let pixels = image::RgbaImage::from_pixel(40, 40, image::Rgba([9, 9, 9, 255]));
     let mut images = Images::new();
-    images.insert("i.png", Ok(Source::Raster(pixels)));
+    images.insert("i.png", Ok(Source::Raster((pixels).into())));
     let placement = std::rc::Rc::new(Placement::block(
         ImageKey::from("i.png"),
         size,

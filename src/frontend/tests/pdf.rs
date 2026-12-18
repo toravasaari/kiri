@@ -36,7 +36,7 @@ fn showing(after: Duration) -> crate::frontend::sim::Sim {
     for (at, size) in sizes.into_iter().enumerate() {
         let width = drawn_width(size);
         let pixel = image::Rgba([0, 0, 255, 255]);
-        let picture = Source::Raster(image::RgbaImage::from_pixel(width, 8, pixel));
+        let picture = Source::Raster((image::RgbaImage::from_pixel(width, 8, pixel)).into());
         sim = sim.loads_page(at + 1, width, after, Ok(picture));
     }
     sim

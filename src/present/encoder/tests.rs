@@ -260,7 +260,7 @@ fn a_page_whose_picture_far_below_comes() -> (Vec<Line>, Vec<Line>, Images) {
     let come = || {
         let mut images = Images::new();
         let pixels = RgbaImage::from_pixel(40, 40, image::Rgba([0, 0, 255, 255]));
-        images.insert("far.png", Ok(Source::Raster(pixels)));
+        images.insert("far.png", Ok(Source::Raster((pixels).into())));
         images
     };
     let before = reading_lines(&source, loading);
@@ -414,7 +414,7 @@ fn a_delete_that_fails_halfway_after_a_page_is_laid_out_again_keeps_the_part_tha
     );
     for (name, rgba) in [("a.png", RED), ("b.png", BLUE)] {
         let pixels = RgbaImage::from_pixel(20, 20, image::Rgba(rgba));
-        images.insert(name, Ok(Source::Raster(pixels)));
+        images.insert(name, Ok(Source::Raster((pixels).into())));
     }
     let caps = caps();
     let mut encoder = Encoder::new();
@@ -475,7 +475,10 @@ fn a_delete_that_fails_halfway_after_a_page_is_laid_out_again_keeps_the_part_tha
 fn a_placeholder_is_the_old_image_dimmed() {
     let mut images = Images::new();
     let red = RgbaImage::from_pixel(20, 20, image::Rgba([255, 0, 0, 200]));
-    images.wait("a.png".into(), Placeholder::Dimmed(Source::Raster(red)));
+    images.wait(
+        "a.png".into(),
+        Placeholder::Dimmed(Source::Raster((red).into())),
+    );
     let dimmed = Scaled::new(
         &placed("a.png", 2, 1, Shows::Placeholder),
         &images,
@@ -615,7 +618,7 @@ fn a_frame_sent_has_the_still_with_its_pixels_sent_too() {
     let mut images = Images::new();
     images.insert("a.gif", Ok(animated([100, 200, 300], Plays::Forever)));
     let red = RgbaImage::from_pixel(20, 20, image::Rgba([255, 0, 0, 255]));
-    images.insert("b.png", Ok(Source::Raster(red)));
+    images.insert("b.png", Ok(Source::Raster((red).into())));
     let frame = placed("a.gif", 2, 1, Shows::Image);
     let still = placed("b.png", 2, 1, Shows::Image);
     let mut encoder = Encoder::with(Sending::default(), &caps);
@@ -862,7 +865,7 @@ fn embedding(placement: &Placement) -> Line {
 fn an_embed_lies_on_its_canvas_where_its_placement_says_and_is_cut_there() {
     let mut images = Images::new();
     let red = RgbaImage::from_pixel(4, 6, image::Rgba([255, 0, 0, 255]));
-    images.insert("e.png", Ok(Source::Raster(red)));
+    images.insert("e.png", Ok(Source::Raster((red).into())));
     let mut placement = placed("e.png", 2, 1, Shows::Image);
     placement.size.width = 4;
     placement.size.height = 6;
@@ -894,7 +897,7 @@ fn an_embed_lies_on_its_canvas_where_its_placement_says_and_is_cut_there() {
 fn canvas_of(placement: &Placement, cell: (u16, u16)) -> RgbaImage {
     let mut images = Images::new();
     let red = RgbaImage::from_pixel(10, 10, image::Rgba([255, 0, 0, 255]));
-    images.insert("e.png", Ok(Source::Raster(red)));
+    images.insert("e.png", Ok(Source::Raster((red).into())));
     let frame = frame_of(placement, &caps());
     let pages = (&Pages::new(), &Overlays::new());
     Scaled::new(
@@ -978,7 +981,7 @@ fn a_frame_is_drawn_over_an_image_that_reaches_the_edge_of_its_cells() {
     placement.at = (0, 0);
     let mut images = Images::new();
     let red = RgbaImage::from_pixel(10, 20, image::Rgba([255, 0, 0, 255]));
-    images.insert("e.png", Ok(Source::Raster(red)));
+    images.insert("e.png", Ok(Source::Raster((red).into())));
     let pages = (&Pages::new(), &Overlays::new());
     let at = |placement: &Placement| {
         let frame = frame_of(placement, &caps());
@@ -1008,8 +1011,11 @@ fn a_frame_is_drawn_over_an_image_that_reaches_the_edge_of_its_cells() {
 fn the_images_of_embeds_are_kept_and_those_of_embeds_gone_are_deleted() {
     let mut images = Images::new();
     let red = RgbaImage::from_pixel(20, 20, image::Rgba([255, 0, 0, 255]));
-    images.insert("old.png", Ok(Source::Raster(red.clone())));
-    images.insert("new.png", Ok(Source::Raster(RgbaImage::new(20, 20))));
+    images.insert("old.png", Ok(Source::Raster((red.clone()).into())));
+    images.insert(
+        "new.png",
+        Ok(Source::Raster((RgbaImage::new(20, 20)).into())),
+    );
     let old = embedding(&placed("old.png", 2, 1, Shows::Image));
     let mut encoder = Encoder::new();
     let mut out = Vec::new();
@@ -1044,8 +1050,11 @@ fn built_frames() -> Rc<Vec<RgbaImage>> {
 fn keep_views_holds_the_ids_of_the_lines_below() {
     let mut images = Images::new();
     let red = RgbaImage::from_pixel(20, 20, image::Rgba([255, 0, 0, 255]));
-    images.insert("below.png", Ok(Source::Raster(red.clone())));
-    images.insert("top.png", Ok(Source::Raster(RgbaImage::new(20, 20))));
+    images.insert("below.png", Ok(Source::Raster((red.clone()).into())));
+    images.insert(
+        "top.png",
+        Ok(Source::Raster((RgbaImage::new(20, 20)).into())),
+    );
     let below = embedding(&placed("below.png", 2, 1, Shows::Image));
     let top = embedding(&placed("top.png", 2, 1, Shows::Image));
     let (mut encoder, mut out) = (Encoder::new(), Vec::new());
@@ -1072,7 +1081,10 @@ fn keep_views_holds_the_ids_of_the_lines_below() {
 #[test]
 fn keep_views_drops_the_built_frames_and_pages_of_the_lines_below() {
     let mut images = Images::new();
-    images.insert("below.png", Ok(Source::Raster(RgbaImage::new(20, 20))));
+    images.insert(
+        "below.png",
+        Ok(Source::Raster((RgbaImage::new(20, 20)).into())),
+    );
     let placement = placed("below.png", 2, 1, Shows::Image);
     let below = embedding(&placement);
     let (mut encoder, mut out) = (Encoder::new(), Vec::new());
@@ -1107,7 +1119,7 @@ impl Write for Refuses {
 fn images_whose_deletion_failed_are_deleted_by_the_next_try() {
     let mut images = Images::new();
     let red = RgbaImage::from_pixel(20, 20, image::Rgba([255, 0, 0, 255]));
-    images.insert("old.png", Ok(Source::Raster(red)));
+    images.insert("old.png", Ok(Source::Raster((red).into())));
     let old = embedding(&placed("old.png", 2, 1, Shows::Image));
     let Some(embed) = &old.spans[0].embed else {
         panic!("an embed")
@@ -1152,11 +1164,9 @@ fn a_delete_that_fails_halfway_forgets_the_first_and_keeps_the_second() {
     let (mut images, first) = red();
     images.insert(
         "b.png",
-        Ok(Source::Raster(RgbaImage::from_pixel(
-            20,
-            20,
-            image::Rgba(BLUE),
-        ))),
+        Ok(Source::Raster(
+            (RgbaImage::from_pixel(20, 20, image::Rgba(BLUE))).into(),
+        )),
     );
     let second = placed("b.png", 2, 1, Shows::Image);
     let mut encoder = Encoder::new();
@@ -1188,7 +1198,7 @@ fn a_delete_that_fails_halfway_forgets_the_first_and_keeps_the_second() {
 fn an_image_held_for_other_cells_is_sent_again() {
     let mut images = Images::new();
     let red = RgbaImage::from_pixel(20, 20, image::Rgba([255, 0, 0, 255]));
-    images.insert("square.png", Ok(Source::Raster(red)));
+    images.insert("square.png", Ok(Source::Raster((red).into())));
     let placement = Placement::block(
         ImageKey::from("square.png"),
         Size {
@@ -1227,8 +1237,8 @@ fn an_image_held_for_other_cells_is_sent_again() {
 fn a_lost_image_is_sent_again_once_for_all_its_placements() {
     let mut images = Images::new();
     let red = RgbaImage::from_pixel(20, 20, image::Rgba([255, 0, 0, 255]));
-    images.insert("a.png", Ok(Source::Raster(red.clone())));
-    images.insert("b.png", Ok(Source::Raster(red)));
+    images.insert("a.png", Ok(Source::Raster((red.clone()).into())));
+    images.insert("b.png", Ok(Source::Raster((red).into())));
     let (a, b) = (
         placed("a.png", 2, 1, Shows::Image),
         placed("b.png", 2, 1, Shows::Image),
@@ -1264,7 +1274,7 @@ fn a_still_with_one_translucent_pixel_goes_as_four_bytes_a_pixel() {
     let mut images = Images::new();
     let mut pixels = RgbaImage::from_pixel(20, 20, image::Rgba([255, 0, 0, 255]));
     pixels.put_pixel(7, 3, image::Rgba([255, 0, 0, 254]));
-    images.insert("a.png", Ok(Source::Raster(pixels)));
+    images.insert("a.png", Ok(Source::Raster((pixels).into())));
     let placement = placed("a.png", 2, 1, Shows::Image);
     let mut encoder = Encoder::new();
     let mut out = Vec::new();
@@ -1349,7 +1359,7 @@ fn what_is_sent_is_compressed_at_the_level_the_sending_half_says() {
             255,
         ])
     });
-    images.insert("g.png", Ok(Source::Raster(picture)));
+    images.insert("g.png", Ok(Source::Raster((picture).into())));
     let placement = placed("g.png", 20, 2, Shows::Image);
     let sent = |sending: Sending| {
         let mut out = Vec::new();
@@ -1373,7 +1383,7 @@ fn what_is_sent_is_compressed_at_the_level_the_sending_half_says() {
 fn red() -> (Images, Placement) {
     let mut images = Images::new();
     let red = RgbaImage::from_pixel(20, 20, image::Rgba([255, 0, 0, 255]));
-    images.insert("a.png", Ok(Source::Raster(red)));
+    images.insert("a.png", Ok(Source::Raster((red).into())));
     (images, placed("a.png", 2, 1, Shows::Image))
 }
 
@@ -1392,7 +1402,10 @@ fn images_of(parts: u16) -> Images {
     let mut images = Images::new();
     for part in 0..parts {
         let pixels = RgbaImage::from_pixel(20, 600, image::Rgba([part as u8, 0, 0, 255]));
-        images.insert(format!("part{part}.png"), Ok(Source::Raster(pixels)));
+        images.insert(
+            format!("part{part}.png"),
+            Ok(Source::Raster((pixels).into())),
+        );
     }
     images
 }
@@ -1947,7 +1960,7 @@ fn a_lost_image_is_sent_again_a_few_times_at_most() {
 /// encoder scales it again when it is next shown.
 fn repaint(encoder: &mut Encoder, images: &mut Images, rgba: [u8; 4]) {
     let pixels = RgbaImage::from_pixel(20, 20, image::Rgba(rgba));
-    images.insert("a.png", Ok(Source::Raster(pixels)));
+    images.insert("a.png", Ok(Source::Raster((pixels).into())));
     encoder.changed();
 }
 
@@ -2244,7 +2257,7 @@ fn outside_tmux_a_replaced_still_goes_at_once() {
 fn a_run_of_its_own_sends_the_image_under_an_id_of_its_own() {
     let mut images = Images::new();
     let red = RgbaImage::from_pixel(20, 20, image::Rgba([255, 0, 0, 255]));
-    images.insert("a.png", Ok(Source::Raster(red)));
+    images.insert("a.png", Ok(Source::Raster((red).into())));
     let placement = placed("a.png", 2, 1, Shows::Image);
     let id = |run| {
         let sending = Sending {
@@ -3351,7 +3364,7 @@ fn no_signal_on_sixel_or_for_a_frame_without_an_animation() {
     let caps = playing(Playback::Redraw);
     let red = RgbaImage::from_pixel(20, 20, image::Rgba([255, 0, 0, 255]));
     let mut images = Images::new();
-    images.insert("b.png", Ok(Source::Raster(red)));
+    images.insert("b.png", Ok(Source::Raster((red).into())));
     let mut encoder = Encoder::with(Sending::default(), &caps);
     let mut out = Vec::new();
     let placement = placed("b.png", 2, 1, Shows::Image);

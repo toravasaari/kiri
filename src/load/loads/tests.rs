@@ -384,7 +384,10 @@ fn a_result_of_a_load_the_runner_ran_comes_only_while_the_load_is_wanted() {
         })
         .unwrap();
     };
-    send(old, Ok(Source::Raster(image::RgbaImage::new(9, 9))));
+    send(
+        old,
+        Ok(Source::Raster((image::RgbaImage::new(9, 9)).into())),
+    );
     send(new, square());
     let came = loads.poll();
     assert!(
@@ -673,7 +676,7 @@ fn dropping_the_loads_stops_them_without_waiting() {
 }
 
 fn square() -> Result<Source, ImageError> {
-    Ok(Source::Raster(image::RgbaImage::new(2, 2)))
+    Ok(Source::Raster((image::RgbaImage::new(2, 2)).into()))
 }
 
 #[test]

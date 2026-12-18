@@ -16,8 +16,14 @@ fn forgetting_a_document_drops_all_that_is_held_of_it_and_only_that() {
     let key = |document: usize| ImageKey::from("a.png").in_document(document);
     let loading = ImageKey::from("b.png").in_document(3);
     for document in [0, 3] {
-        images.insert(key(document), Ok(Source::Raster(RgbaImage::new(1, 1))));
-        images.came(key(document), Ok(Source::Raster(RgbaImage::new(1, 1))));
+        images.insert(
+            key(document),
+            Ok(Source::Raster((RgbaImage::new(1, 1)).into())),
+        );
+        images.came(
+            key(document),
+            Ok(Source::Raster((RgbaImage::new(1, 1)).into())),
+        );
         images.note_alt(&key(document), "alt");
         images.shown.push(key(document));
     }
@@ -31,7 +37,7 @@ fn forgetting_a_document_drops_all_that_is_held_of_it_and_only_that() {
     images.wait(loading.clone(), Placeholder::Unsized);
     images
         .replaced
-        .insert(key(3), Source::Raster(RgbaImage::new(1, 1)));
+        .insert(key(3), Source::Raster((RgbaImage::new(1, 1)).into()));
     images.forget(3);
     assert!(images.get(&key(3)).is_none());
     assert!(!images.late.contains(&key(3)));
@@ -53,7 +59,7 @@ fn forgetting_a_document_drops_all_that_is_held_of_it_and_only_that() {
 }
 
 fn raster(width: u32, height: u32) -> Result<Source, ImageError> {
-    Ok(Source::Raster(RgbaImage::new(width, height)))
+    Ok(Source::Raster((RgbaImage::new(width, height)).into()))
 }
 
 #[test]
@@ -216,11 +222,9 @@ fn an_evicted_image_keeps_its_print_until_an_image_is_put_in_its_place() {
     let mut images = Images::new();
     let key = ImageKey::from("a.png");
     let pixels = |red| {
-        Ok(Source::Raster(RgbaImage::from_pixel(
-            4,
-            4,
-            image::Rgba([red, 0, 0, 255]),
-        )))
+        Ok(Source::Raster(
+            (RgbaImage::from_pixel(4, 4, image::Rgba([red, 0, 0, 255]))).into(),
+        ))
     };
     images.insert(key.clone(), pixels(1));
     let print = images.print(&key).expect("a loaded image has one");
@@ -247,11 +251,9 @@ fn the_prints_go_aside_and_come_back_with_their_images_evicted_or_not() {
     let mut images = Images::new();
     let key = |name: &str, document: usize| ImageKey::from(name).in_document(document);
     let pixels = |red| {
-        Ok(Source::Raster(RgbaImage::from_pixel(
-            4,
-            4,
-            image::Rgba([red, 0, 0, 255]),
-        )))
+        Ok(Source::Raster(
+            (RgbaImage::from_pixel(4, 4, image::Rgba([red, 0, 0, 255]))).into(),
+        ))
     };
     let (held, evicted, mine) = (key("a.png", 3), key("b.png", 3), key("c.png", 0));
     images.insert(held.clone(), pixels(1));
@@ -296,7 +298,7 @@ fn a_note_is_kept_once_for_each_image_and_size_and_goes_with_a_new_image() {
     assert_eq!(told[0], "a.gif: only the first frame shows");
     // The quitting pager tells them with the late warnings.
     assert_eq!(images.late_warnings(true).len(), 2);
-    images.insert("a.gif", Ok(Source::Raster(RgbaImage::new(1, 1))));
+    images.insert("a.gif", Ok(Source::Raster((RgbaImage::new(1, 1)).into())));
     assert!(images.notes().is_empty());
 }
 
@@ -364,7 +366,7 @@ fn late_warnings_tell_what_came_failed_once_in_the_documents_order() {
         .collect();
     assert_eq!(told, [missing_text("a.png"), missing_text("b.png")]);
     // Loaded at last.
-    images.came(a, Ok(Source::Raster(RgbaImage::new(1, 1))));
+    images.came(a, Ok(Source::Raster((RgbaImage::new(1, 1)).into())));
     assert_eq!(images.late_warnings(true).len(), 1);
 }
 
@@ -387,8 +389,8 @@ fn the_opaque_rows_of_an_image_are_found_once() {
     images.insert("a.svg", Ok(source));
     let mut pixels = RgbaImage::new(4, 8);
     pixels.put_pixel(0, 2, image::Rgba([0, 0, 0, 255]));
-    images.insert("b.png", Ok(Source::Raster(pixels)));
-    images.insert("c.png", Ok(Source::Raster(RgbaImage::new(4, 8))));
+    images.insert("b.png", Ok(Source::Raster((pixels).into())));
+    images.insert("c.png", Ok(Source::Raster((RgbaImage::new(4, 8)).into())));
     let (a, b, c) = (
         ImageKey::from("a.svg"),
         ImageKey::from("b.png"),
@@ -402,7 +404,7 @@ fn the_opaque_rows_of_an_image_are_found_once() {
     images.by_key.remove(&a);
     assert_eq!(images.opaque(&a), Some(0.25..0.75));
     // A new image under the key has its own.
-    images.insert("b.png", Ok(Source::Raster(RgbaImage::new(4, 8))));
+    images.insert("b.png", Ok(Source::Raster((RgbaImage::new(4, 8)).into())));
     assert_eq!(images.opaque(&b), Some(0.0..1.0));
 }
 
@@ -410,7 +412,7 @@ fn the_opaque_rows_of_an_image_are_found_once() {
 fn an_image_is_hashed_when_asked_and_once_and_not_when_it_is_inserted() {
     let mut images = Images::new();
     let pixels = |red| image::RgbaImage::from_pixel(8, 8, image::Rgba([red, 0, 0, 255]));
-    images.insert("a.png", Ok(Source::Raster(pixels(1))));
+    images.insert("a.png", Ok(Source::Raster((pixels(1)).into())));
     // Inserting costs no hash: it is made when the cache asks.
     assert!(images.prints.borrow().is_empty());
     let key = ImageKey::from("a.png");
@@ -419,9 +421,9 @@ fn an_image_is_hashed_when_asked_and_once_and_not_when_it_is_inserted() {
     assert_eq!(images.print(&key), Some(first));
     // The same pixels loaded again are the same, other pixels not, and
     // a failure has none.
-    images.insert("a.png", Ok(Source::Raster(pixels(1))));
+    images.insert("a.png", Ok(Source::Raster((pixels(1)).into())));
     assert_eq!(images.print(&key), Some(first));
-    images.insert("a.png", Ok(Source::Raster(pixels(2))));
+    images.insert("a.png", Ok(Source::Raster((pixels(2)).into())));
     assert_ne!(images.print(&key), Some(first));
     images.insert("a.png", Err(ImageError::Missing("a.png".into())));
     assert_eq!(images.print(&key), None);
@@ -501,7 +503,7 @@ fn a_warning_has_the_kind_and_the_subject_it_is_about() {
 fn warns_about_each_image_that_did_not_load_in_document_order() {
     let mut images = Images::new();
     images.insert("https://example.com/a.png", Err(ImageError::Remote));
-    images.insert("ok.png", Ok(Source::Raster(RgbaImage::new(1, 1))));
+    images.insert("ok.png", Ok(Source::Raster((RgbaImage::new(1, 1)).into())));
     images.insert("gone.png", Err(ImageError::Missing("/doc/gone.png".into())));
     images.insert("data:image/png;base64,AAAA", Err(ImageError::UnknownFormat));
     images.insert("file://?x", Err(ImageError::NoPath));
@@ -585,7 +587,7 @@ fn a_sized_key_comes_once_in_the_order_whether_or_not_its_pixels_come_after() {
     images.sized(b.clone(), measured((9, 9), 324));
     images.insert(c.clone(), raster(2, 2));
     // The pixels of the sized key come at last, in the order it had.
-    images.came(b.clone(), Ok(Source::Raster(RgbaImage::new(9, 9))));
+    images.came(b.clone(), Ok(Source::Raster((RgbaImage::new(9, 9)).into())));
     let keys: Vec<_> = images.iter().map(|(key, _)| key.clone()).collect();
     assert_eq!(keys, [a, b.clone(), c]);
     assert_eq!(images.order.iter().filter(|key| **key == b).count(), 1);
