@@ -51,7 +51,7 @@ pub use crate::typeset::images::{
 };
 pub(crate) use crate::typeset::images::{Wanted, plan};
 pub use pipeline::{Loading, jobs, load_in_background, planned_keys, reload_in_background};
-pub(crate) use pipeline::{asking, reload_pages};
+pub(crate) use pipeline::{asking, reload_pages, stop_pages};
 pub use stamps::Stamps;
 
 pub(crate) use crate::typeset::images::decode::{MAX_PIXELS, png_size};

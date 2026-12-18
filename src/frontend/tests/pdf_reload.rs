@@ -32,6 +32,11 @@ fn reopening(dir: &Scratch, later: &str) -> String {
 /// The PDF on a window of 40 columns, which the first open's three pages
 /// are drawn in, and which `r` reads again after the file was written.
 fn shown_twice(worker: &str) -> Sim {
+    shown_twice_slowly(worker, [Duration::ZERO; 3])
+}
+
+/// [`shown_twice`], the pages of the first open coming `after` they started.
+fn shown_twice_slowly(worker: &str, after: [Duration; 3]) -> Sim {
     let mut sim = paged(on_kitty(40), InitialLoad::Wait)
         .file_of("three-pages.pdf", THREE_PAGES)
         .worker(worker)
@@ -40,7 +45,7 @@ fn shown_twice(worker: &str) -> Sim {
         let width = drawn_width(size);
         let pixel = image::Rgba([0, 0, 255, 255]);
         let picture = Source::Raster(image::RgbaImage::from_pixel(width, 8, pixel));
-        sim = sim.loads_page(at + 1, width, Duration::ZERO, Ok(picture));
+        sim = sim.loads_page(at + 1, width, after[at], Ok(picture));
     }
     sim
 }
@@ -82,9 +87,31 @@ fn a_pdf_that_cannot_be_opened_when_read_again_keeps_the_pages_and_says_why() {
     let screens: Vec<String> = ran.shown().iter().map(|seen| seen.text()).collect();
     let last = screens.last().expect("a frame");
     assert!(last.contains("the PDF is damaged"), "{screens:?}");
-    // The pictures of the old version are still there: three were sent, and
-    // no page was asked for again.
+    // The pictures of the old version are still there: the two pages in view
+    // were sent, and no page was asked for again.
     assert_eq!(ran.out.matches("\x1b_Ga=T,").count(), 2, "{:?}", ran.out);
+}
+
+#[test]
+fn a_page_that_loads_when_the_reopen_fails_is_asked_for_again_and_tells_why() {
+    let dir = Scratch::new("pdf-reload-failed-loading");
+    let later = "printf 'ERROR 18\\nthe PDF is damaged'";
+    // Page 2 is still loading when `r` reads the file again, and the worker
+    // that draws it is ended by the reload: its load must not stay under
+    // way, or its box never gets its picture or its error.
+    let after = [Duration::ZERO, Duration::from_secs(10), Duration::ZERO];
+    let width = drawn_width(FIRST[1]);
+    let error = ImageError::Page("damaged now".into());
+    let ran = shown_twice_slowly(&reopening(&dir, later), after)
+        .loads_page(2, width, Duration::ZERO, Err(error))
+        .keys(100, "r")
+        .keys(1000, "q")
+        .kiri(&["three-pages.pdf"]);
+    assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
+    let screens: Vec<String> = ran.shown().iter().map(|seen| seen.text()).collect();
+    let last = screens.last().expect("a frame");
+    assert!(last.contains("the PDF is damaged"), "{screens:?}");
+    assert!(last.contains("page 2: damaged now"), "{screens:?}");
 }
 
 #[test]

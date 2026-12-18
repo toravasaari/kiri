@@ -677,6 +677,8 @@ impl PlatformFiles<'_> {
             let why = "a PDF from standard input cannot be read again";
             return (read, Reloaded::Failed(why.to_owned()));
         }
+        // The pages asked before are the owner's to stop (`Handle::reload`).
+        crate::images::stop_pages(job.document, loads);
         let loading = loading(self.context, self.settings, self.adjusted, caps);
         let job = crate::images::asking(
             pdf::open_key(job.document),

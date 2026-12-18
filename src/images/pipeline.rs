@@ -190,6 +190,14 @@ pub(crate) fn asking(key: ImageKey, ask: crate::load::jobs::Ask, loading: &Loadi
     Job::asking(key, ask, false, Arc::new(context(loading, None)))
 }
 
+/// Stops the loads of the pages of the PDF numbered `number` that are under
+/// way, as its worker was ended and they draw the version before; what the
+/// other documents of the session load goes on.
+pub(crate) fn stop_pages(number: usize, loads: &mut Loads) {
+    let of_others = loads.keys().filter(|key| key.document() != number);
+    loads.reconcile(of_others.cloned().map(Entry::Kept).collect());
+}
+
 /// Brings `images` up to date for the PDF numbered `number`, which was read
 /// again, whatever its pages were: each picture it holds is set aside, for
 /// [`Images::take_replaced`], where the page of the new version at the same
@@ -201,8 +209,7 @@ pub(crate) fn reload_pages(number: usize, images: &mut Images, loads: &mut Loads
     let mut kept = Images::new();
     let gone = std::mem::take(images).by_key.into_iter();
     kept.replaced = (gone.filter_map(|(key, image)| Some((key, image.ok()?)))).collect();
-    let of_others = loads.keys().filter(|key| key.document() != number);
-    loads.reconcile(of_others.cloned().map(Entry::Kept).collect());
+    stop_pages(number, loads);
     kept.restore(others);
     *images = kept;
 }
