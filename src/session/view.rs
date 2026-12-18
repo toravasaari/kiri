@@ -127,6 +127,11 @@ pub struct View {
 }
 
 impl View {
+    /// The rows each line takes.
+    pub(crate) fn heights(&self) -> &[usize] {
+        &self.heights
+    }
+
     /// The start of a document whose lines are `heights` rows high, in a
     /// window of `rows` rows.
     pub fn new(heights: Vec<usize>, rows: usize) -> Self {

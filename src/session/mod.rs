@@ -22,6 +22,7 @@ pub(crate) mod document;
 pub(crate) mod edition;
 pub mod eviction;
 pub mod fade;
+pub(crate) mod far_pages;
 pub mod files;
 pub(crate) mod follow;
 pub mod frame;

@@ -1,0 +1,286 @@
+//! Which pages of a PDF are laid out as their rows, and when the view comes
+//! near a page that is not.
+//!
+//! A page far from the view is a few blank stand-in lines, so that a document
+//! of thousands of pages has few lines (`FarPages`, in the layout's inputs).
+//! The pages near the view are their rows. [`near_of`] chooses them, as
+//! numbers of pages, from where the new layout puts the view, which is known
+//! before its lines exist. [`reaches_stand_in`] is the check after each move
+//! of the view: when the view comes within a page of a stand-in, the step
+//! ends the round, as an arrival does, and the next layout chooses again.
+//!
+//! The pages near a view are, from its top and its end: the pages the window
+//! covers, one more each way that the check wants and the pictures drawn
+//! ahead need, one for the place the top is found at, and [`SPARE`] pages
+//! more, so that the view moves a few pages before the check comes true
+//! again.
+
+use crate::session::frame::Layout;
+use crate::session::view::{Anchor, Need};
+use crate::typeset::caps::Capabilities;
+use crate::typeset::driver::Content;
+use crate::typeset::images::size::{PageRoom, page_fit};
+use crate::typeset::inputs::FarPages;
+use crate::typeset::locate::Map;
+use crate::typeset::model::Block;
+use crate::typeset::position::Pos;
+use crate::typeset::style::Line;
+
+/// How many lines the check looks at, each way: a page is no more than 297
+/// rows, and a large block of text has no stand-in to find in it.
+const LOOK: usize = 1024;
+
+/// The pages the near range reaches past those that the check wants, so that
+/// a view that moves does not end the round for each page.
+const SPARE: usize = 2;
+
+/// The rows a page takes in a window of a terminal with `caps`, one if it
+/// has no size.
+fn rows_of(block: &Block, caps: &Capabilities) -> usize {
+    let Block::PdfPage(page) = block else {
+        return 1;
+    };
+    let room = PageRoom::of(caps);
+    page_fit(page.points(), room).map_or(1, |fit| usize::from(fit.size.rows).max(1))
+}
+
+/// The pages of `content` laid out as their rows, and how tall a stand-in is,
+/// for a view of `rows` rows that the layout puts at `anchor`, or at `need`
+/// when it waits to go to a place: `None` when `content` is not a PDF, or
+/// the terminal draws no pictures, so that every page is its rows.
+pub(crate) fn near_of(
+    content: Content,
+    (anchor, need): (Option<&Anchor>, Option<&Need>),
+    caps: &Capabilities,
+    rows: usize,
+) -> Option<FarPages> {
+    let Content::Document(document) = content else {
+        return None;
+    };
+    let blocks = &document.blocks;
+    if !caps.draws_images() || !matches!(blocks.first(), Some(Block::PdfPage(_))) {
+        return None;
+    }
+    let last = blocks.len() - 1;
+    // The page the window starts at, how many rows into it, and whether the
+    // window is at the end of the document, where it starts as far up as
+    // its rows go.
+    let (first, offset, at_end) = match (need, anchor) {
+        (Some(Need::End), _) | (None, Some(Anchor::End)) => (last, 0, true),
+        (Some(Need::Place(pos)), _) => (block_of(pos, last), 0, false),
+        (Some(Need::Reveal(range, _)), _) => (block_of(&range.start, last), 0, false),
+        (_, Some(Anchor::At { pos, lines })) => (
+            block_of(pos, last),
+            usize::try_from(*lines).unwrap_or(0),
+            false,
+        ),
+        _ => (0, 0, false),
+    };
+    let (mut from, mut to) = (first, first);
+    if at_end {
+        let mut seen = 0;
+        while from > 0 && seen < rows {
+            seen += rows_of(&blocks[from], caps);
+            from -= 1;
+        }
+        to = last;
+    } else {
+        let mut seen = rows_of(&blocks[to], caps);
+        while to < last && seen < offset + rows {
+            to += 1;
+            seen += rows_of(&blocks[to], caps);
+        }
+    }
+    // One page up for a top found at the place below it, one that the check
+    // wants on each side, and the spare.
+    let from = from.saturating_sub(2 + SPARE);
+    let to = (to + 1 + SPARE).min(last);
+    let number = |at: usize| match &blocks[at] {
+        Block::PdfPage(page) => page.number,
+        _ => at + 1,
+    };
+    Some(FarPages {
+        near: number(from)..=number(to),
+        rows: u8::try_from(rows.clamp(1, usize::from(u8::MAX))).unwrap_or(u8::MAX),
+    })
+}
+
+/// The index of the top-level block `pos` is in, at most `last`.
+fn block_of(pos: &Pos, last: usize) -> usize {
+    pos.path.first().copied().unwrap_or(0).min(last)
+}
+
+/// Whether a stand-in is in the window of `layout`'s view, or within a page
+/// of it either way: the pages of the lines the window shows and the one
+/// before and the one after. It works on the view's top and its heights, not
+/// on what is visible, as a stand-in is never a line that fits whole.
+pub(crate) fn reaches_stand_in(layout: &Layout) -> bool {
+    let (lines, view) = (layout.lines, &*layout.view);
+    let top = view.top();
+    if top >= lines.len() {
+        return false;
+    }
+    // The end of the window, as a line: the first whose rows pass its rows.
+    let heights = view.heights();
+    let mut rows = 0;
+    let mut end = top;
+    while end < lines.len() && rows < view.rows() {
+        rows += heights[end];
+        end += 1;
+    }
+    let start = go_back(lines, top, 2);
+    let end = go_on(lines, end.max(top + 1), 2);
+    lines[start..end].iter().any(|line| line.stand_in > 0)
+}
+
+/// The line where the `pages`-th page before the one `line` is in starts: a
+/// page is the lines of a block, and a line of no block belongs to the page
+/// before it.
+fn go_back(lines: &[Line], line: usize, pages: usize) -> usize {
+    let mut at = line;
+    let mut block = lines[line.min(lines.len() - 1)].block;
+    let mut passed = 0;
+    while at > 0 && line - at < LOOK {
+        match (lines[at - 1].block, block) {
+            (None, _) => {}
+            (Some(before), Some(now)) if before != now => {
+                passed += 1;
+                if passed >= pages {
+                    break;
+                }
+                block = Some(before);
+            }
+            (Some(before), None) => block = Some(before),
+            _ => {}
+        }
+        at -= 1;
+    }
+    at
+}
+
+/// The line after the `pages`-th page after the one that `line - 1` is in.
+fn go_on(lines: &[Line], line: usize, pages: usize) -> usize {
+    let mut at = line;
+    let mut block = lines[(line - 1).min(lines.len() - 1)].block;
+    let mut passed = 0;
+    while at < lines.len() && at - line < LOOK {
+        match (lines[at].block, block) {
+            (None, _) => {}
+            (Some(after), Some(now)) if after != now => {
+                passed += 1;
+                if passed >= pages {
+                    break;
+                }
+                block = Some(after);
+            }
+            (Some(after), None) => block = Some(after),
+            _ => {}
+        }
+        at += 1;
+    }
+    at
+}
+
+/// Where the view of `layout` is, for the layout that follows it: as the
+/// view says, except that a top on a stand-in is the place of its page and
+/// the rows into it, as a line of the next layout, where the page is its
+/// rows, is one row.
+pub(crate) fn anchor_of(layout: &Layout, exact: bool) -> Anchor {
+    let (view, map) = (&*layout.view, layout.map);
+    match view.anchor(map, exact) {
+        Anchor::At { pos, lines } => Anchor::At {
+            lines: rows_between(view.heights(), map, &pos, view.top(), lines),
+            pos,
+        },
+        anchor => anchor,
+    }
+}
+
+/// The rows from the first line of `pos` to line `top`, which is `lines`
+/// lines from it, as the heights say: lines may be many rows.
+fn rows_between(heights: &[usize], map: &Map, pos: &Pos, top: usize, lines: isize) -> isize {
+    let Some(at) = map.line_of(pos) else {
+        return lines;
+    };
+    let rows = |range: std::ops::Range<usize>| {
+        heights
+            .get(range)
+            .map_or(0, |taken| taken.iter().sum::<usize>()) as isize
+    };
+    match top >= at {
+        true => rows(at..top),
+        false => -rows(top..at),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::typeset::model::{Document, PdfPage};
+
+    /// `count` pages of 200 by 283 points, 57 rows of cells of 10 by 20
+    /// pixels in 80 columns.
+    fn pages(count: usize) -> Document {
+        let page = |number| Block::PdfPage(PdfPage::new(number, 200.0, 283.0));
+        Document::new((1..=count).map(page).collect())
+    }
+
+    fn caps() -> Capabilities {
+        Capabilities {
+            cell_pixels: Some((10, 20)),
+            ..Capabilities::kitty(80)
+        }
+    }
+
+    fn near(count: usize, anchor: Option<&Anchor>, rows: usize) -> Option<FarPages> {
+        let document = pages(count);
+        near_of(Content::Document(&document), (anchor, None), &caps(), rows)
+    }
+
+    #[test]
+    fn a_document_that_is_no_pdf_has_no_far_pages() {
+        let document = crate::typeset::parse::parse("# Title\n\nText.\n");
+        let content = Content::Document(&document);
+        assert_eq!(near_of(content, (None, None), &caps(), 23), None);
+    }
+
+    #[test]
+    fn the_start_of_a_pdf_has_the_first_pages_near() {
+        // 23 rows of 57 are in the first page; the page below, the one the
+        // check wants on the other side, and the spare: pages 1 to 4.
+        let far = near(100, None, 23).unwrap();
+        assert_eq!(far.near, 1..=4);
+        assert_eq!(far.rows, 23);
+        assert_eq!(near(100, Some(&Anchor::Start), 23), Some(far));
+    }
+
+    #[test]
+    fn the_end_of_a_pdf_has_the_last_pages_near() {
+        let far = near(100, Some(&Anchor::End), 23).unwrap();
+        assert_eq!(far.near.end(), &100);
+        // The window is in the last page; one above it for the place its top
+        // is found at, one for the check, and the spare.
+        assert_eq!(far.near, 95..=100);
+    }
+
+    #[test]
+    fn a_place_in_a_pdf_has_the_pages_around_it_near() {
+        use crate::typeset::position::Pos;
+        let at = Anchor::At {
+            pos: Pos::block(0, &[49]),
+            lines: 30,
+        };
+        // 30 rows into page 50 and a window of 23 rows end in page 50 (57
+        // rows): 50 is the window's, 46 to 49 above it and 51 to 53 below.
+        let far = near(100, Some(&at), 23).unwrap();
+        assert_eq!(far.near, 46..=53);
+    }
+
+    #[test]
+    fn a_window_taller_than_a_page_has_the_pages_it_covers_near() {
+        // 200 rows are four pages of 57, beginning in the first.
+        let far = near(100, None, 200).unwrap();
+        assert_eq!(far.near, 1..=7);
+        assert_eq!(far.rows, 200);
+    }
+}

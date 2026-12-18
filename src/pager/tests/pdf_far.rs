@@ -1,0 +1,174 @@
+//! The far pages of a PDF are stand-in lines, and the pages near the view are
+//! their rows wherever the view goes: after a wheel, a page down, `End`,
+//! `Home` and a jump, no frame shows a stand-in, and the top of the view
+//! stays where the move put it across the layouts the view's coming near one
+//! makes.
+
+use super::pdf_ahead::{pages_of, planner};
+use super::*;
+use crate::images::Loads;
+use crate::load::testing::Expecting;
+use crate::present::seen::Seen;
+
+/// The frames' screens of `count` pages of 200 by 283 points, 57 rows each
+/// in a window of 80 × 24, as the pager draws them for `keys`.
+fn screens(count: usize, keys: &[&[u8]]) -> Vec<Seen> {
+    screens_resized(count, keys, None)
+}
+
+/// [`screens`], with the window one row taller at read `resize`.
+fn screens_resized(count: usize, keys: &[&[u8]], resize: Option<usize>) -> Vec<Seen> {
+    let document = pages_of(count, 283.0);
+    let mut terminal = Fake::new(80, 24, keys);
+    terminal.sizes = (0..keys.len())
+        .map(|read| window(80, if Some(read) == resize { 25 } else { 24 }))
+        .collect();
+    let mut inputs = Inputs::new(Capabilities {
+        cell_pixels: Some((10, 20)),
+        ..Capabilities::kitty(80)
+    });
+    let options = Options {
+        planner: Some(planner()),
+        ..Options::new(SearchCase::Smart)
+    };
+    let mut loads = Loads::with(Box::new(Expecting::default()));
+    let session = session_for(&options);
+    let mut driver = Driver::new(
+        Content::Document(&document),
+        None,
+        session,
+        &mut inputs,
+        options,
+        &mut loads,
+        &mut terminal,
+    );
+    while driver.round().unwrap() {}
+    drop(driver);
+    loads.halt();
+    terminal.seen().to_vec()
+}
+
+/// The rows of the document in `seen`, without the status line.
+fn document_rows(seen: &Seen) -> Vec<String> {
+    let rows = seen.rows.iter().map(|row| row.text());
+    rows.take(seen.rows.len() - 1).collect()
+}
+
+/// The place of the first row that shows a page's row, as the rows from the
+/// start of the document, a page being 57 rows and a blank line: `None` when
+/// no row shows one.
+fn top_of(seen: &Seen) -> Option<usize> {
+    document_rows(seen)
+        .iter()
+        .enumerate()
+        .find_map(|(at, row)| {
+            let marker = row.strip_prefix("\u{27e6}p")?;
+            let (page, rest) = marker.split_once(" r")?;
+            let (row, _) = rest.split_once(' ').unwrap_or((rest, ""));
+            let (page, row): (usize, usize) = (page.parse().ok()?, row.parse().ok()?);
+            ((page - 1) * 58 + row).checked_sub(at)
+        })
+}
+
+/// Fails when `seen` shows a stand-in, which is a run of blank rows among
+/// the page's rows: a page is one row after another, and only a blank line
+/// between two pages, or the end of the document, is blank.
+fn no_stand_in(seen: &Seen, frame: usize) {
+    let rows = document_rows(seen);
+    let shown = rows
+        .iter()
+        .rposition(|row| !row.is_empty())
+        .map_or(0, |at| at + 1);
+    let blanks = rows[..shown]
+        .windows(2)
+        .any(|pair| pair[0].is_empty() && pair[1].is_empty());
+    assert!(
+        !blanks && !rows[0].is_empty(),
+        "frame {frame} shows a stand-in: {rows:?}"
+    );
+}
+
+#[test]
+fn a_wheel_burst_up_from_the_end_never_shows_a_stand_in_and_moves_three_rows_a_notch() {
+    let wheel = wheel_up(5, 3);
+    let mut keys: Vec<&[u8]> = vec![b"\x1b[F"];
+    keys.extend(std::iter::repeat_n(wheel.as_slice(), 400));
+    keys.push(b"q");
+    let seen = screens(100, &keys);
+    seen.iter()
+        .enumerate()
+        .for_each(|(frame, seen)| no_stand_in(seen, frame));
+    let tops: Vec<usize> = seen
+        .iter()
+        .map(|seen| top_of(seen).expect("a page row"))
+        .collect();
+    // A notch is three rows, over 400 notches, which is 21 pages: the pages
+    // near the view change many times on the way.
+    let steps: Vec<usize> = tops
+        .windows(2)
+        .skip(1)
+        .map(|pair| pair[0] - pair[1])
+        .collect();
+    assert!(steps.iter().all(|&step| step == 3), "{steps:?}");
+}
+
+#[test]
+fn a_page_down_run_never_shows_a_stand_in_and_moves_alike_each_time() {
+    let mut keys: Vec<&[u8]> = vec![b" "; 120];
+    keys.push(b"q");
+    let seen = screens(100, &keys);
+    seen.iter()
+        .enumerate()
+        .for_each(|(frame, seen)| no_stand_in(seen, frame));
+    let tops: Vec<usize> = seen
+        .iter()
+        .map(|seen| top_of(seen).expect("a page row"))
+        .collect();
+    let steps: Vec<usize> = tops
+        .windows(2)
+        .map(|pair| pair[1] - pair[0])
+        .filter(|&step| step > 0)
+        .collect();
+    // 120 windows of 23 rows are 2760 rows, in 48 pages: a page down moves a
+    // window each, whatever layout it was made in.
+    assert!(steps.len() >= 100, "{tops:?}");
+    assert!(steps.iter().all(|&step| step == steps[0]), "{steps:?}");
+}
+
+#[test]
+fn the_end_the_start_and_a_jump_to_a_far_page_show_the_pages_there() {
+    // The end, the start, a half page down thirty times (a far page), the
+    // end again, and the start.
+    let half: &[u8] = b"d";
+    let mut keys: Vec<&[u8]> = vec![b"\x1b[F", b"\x1b[H"];
+    keys.extend(std::iter::repeat_n(half, 30));
+    keys.extend([b"\x1b[F".as_slice(), b"\x1b[H", b"q"]);
+    let seen = screens(100, &keys);
+    seen.iter()
+        .enumerate()
+        .for_each(|(frame, seen)| no_stand_in(seen, frame));
+    let tops: Vec<usize> = seen
+        .iter()
+        .map(|seen| top_of(seen).expect("a page row"))
+        .collect();
+    // 5800 rows less the window and its margin.
+    // The first frame is the document's start, before a key.
+    let last = tops[1];
+    assert!(last > 5700, "{last}");
+    assert_eq!(tops[2], 0, "the start");
+    assert!(tops[32] > 300, "a far page: {}", tops[32]);
+    assert_eq!(tops[33], last, "the end again");
+    assert_eq!(tops[34], 0, "the start again");
+}
+
+#[test]
+fn a_large_pdf_has_far_fewer_lines_than_it_has_rows() {
+    // 1000 pages of 57 rows and a blank line are 58 000 lines laid as their
+    // rows; the pages near the view are, and the others are three lines
+    // each.
+    // A resize makes a layout again, which ends the round the lines were
+    // laid in.
+    screens_resized(1000, &[b"", b"", b"q"], Some(1));
+    let lines = crate::typeset::driver::lines_last();
+    assert!(lines > 100 && lines < 5000, "{lines} lines");
+}

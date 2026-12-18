@@ -18,7 +18,9 @@ use super::{animate, extend, fit};
 use crate::present::output;
 use crate::session::animation;
 use crate::session::deck::Sheet;
+use crate::session::edition::Held;
 use crate::session::eviction::{Copies, Note};
+use crate::session::far_pages;
 use crate::session::files::Files;
 use crate::session::follow::Left;
 use crate::session::frame::{Chrome, Layout, Shown, Status};
@@ -184,6 +186,12 @@ pub(crate) fn laid_in<'v>(
     layouts.ready(state.deck.sheets(), views, inputs);
     let content = views.lend_tables(sheet, inputs);
     let anchor = state.document().next.place();
+    // The pages of a PDF near the view are its rows; a layout that goes on
+    // keeps the choice it was made with.
+    inputs.far_pages = layouts.far_kept(sheet, &inputs.caps).unwrap_or_else(|| {
+        let need = state.document().next.need.as_ref().map(Held::value);
+        far_pages::near_of(content, (anchor, need), &inputs.caps, rows)
+    });
     let laid = layouts.laid(sheet, content, first, inputs, (rows, place, anchor));
     (content, laid)
 }

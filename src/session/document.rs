@@ -15,6 +15,7 @@ use crate::session::animation::Animator;
 use crate::session::bands;
 use crate::session::edition::{self, Edition, Held, Moves};
 use crate::session::fade::{Fade, HIGHLIGHT_FADE, HIGHLIGHT_SHARE, HIGHLIGHT_STAY};
+use crate::session::far_pages;
 use crate::session::files::Files;
 use crate::session::frame::{Layout, Shown};
 use crate::session::layers::{self, Highlights};
@@ -371,7 +372,7 @@ impl DocumentState {
         };
         self.next.anchor = Some(Held::new(
             edition,
-            layout.view.anchor(layout.map, self.next.keep_top),
+            far_pages::anchor_of(layout, self.next.keep_top),
         ));
         // A line of the old layout names no place in the new one: the anchor
         // keeps the top, and the other needs name places.

@@ -318,6 +318,7 @@ The state engine: the pager's state, its decisions, and the components and panel
 | [`edition.rs`](../src/session/edition.rs) | The documents shown, as a version of them: the versions of their files and what is worked out of the documents once for each version. |
 | [`eviction.rs`](../src/session/eviction.rs) | Which decoded pictures and their scaled copies the pager lets go of when it holds more than its budget of them, and which pictures it reads again. Tests: `tests.rs`. |
 | [`fade.rs`](../src/session/fade.rs) | A style that fades into another over a moment. |
+| [`far_pages.rs`](../src/session/far_pages.rs) | Which pages of a PDF are laid out as their rows, and when the view comes near a page that is not. |
 | [`files.rs`](../src/session/files.rs) | The files the pager shows as one stream: where each starts, which one a line is in, where `:n` and `:p` go, and the lines of each file's header. |
 | [`follow.rs`](../src/session/follow.rs) | What Enter on a link does, worked out from the link and the paths of the files shown: no file system is asked. |
 | [`frame.rs`](../src/session/frame.rs) | What the screen shows of one layout of the document: its lines, the view of them, the status line and the panels, as a frame to draw. |

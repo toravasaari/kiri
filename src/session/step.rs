@@ -24,6 +24,7 @@ use crate::present::adapter::{Facts, Identity};
 use crate::present::encoder::Command;
 use crate::present::keys::Key;
 use crate::session::animation;
+use crate::session::far_pages;
 use crate::session::follow::Turn;
 use crate::session::frame::{Frame, Layout};
 use crate::session::look::Change;
@@ -733,6 +734,11 @@ fn window(pager: &mut Pager, resized: Option<Resized>, bands: bool) -> Vec<Effec
         }
         effects.push(Effect::Relayout { reuse: false });
         return finish(pager, effects);
+    }
+    // The view came near a far page of a PDF, which is only stand-in lines:
+    // a layout that has the pages near it as their rows, as at an arrival.
+    if far_pages::reaches_stand_in(pager.layout) {
+        return loaded(pager);
     }
     let now = pager.now;
     pager.state.settle_bar(pager.layout);
