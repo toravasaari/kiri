@@ -3,22 +3,22 @@ source: src/present/encoder/tests.rs
 expression: "a_still_as_sent_by_every_held_adapter(&images, &placement)"
 ---
 == Kitty, plain: sent
-<ESC>_Ga=T,U=1,q=2,f=32,o=z,i=556041877,s=20,v=20,c=2,r=1,m=0;eF5jYBgFgx38Z2D4Twwm1h/EmAVSM2oedjAaftjTI/bQwgTUDr9RMHAAAB1dxzk=<ESC>\
+<ESC>_Ga=T,U=1,q=2,f=32,o=z,i=2025711770,s=20,v=20,c=2,r=1,m=0;eF5jYBgFgx38Z2BoIAYT6w9izAKpGTUPOxgNP+zpEXtoYQJqh98oGDgAAD5klZ0=<ESC>\
 kept 1600
 == Kitty, plain: sent again
-<ESC>_Ga=T,U=1,q=2,f=32,o=z,i=556041877,s=20,v=20,c=2,r=1,m=0;eF5jYBgFgx38Z2D4Twwm1h/EmAVSM2oedjAaftjTI/bQwgTUDr9RMHAAAB1dxzk=<ESC>\
+<ESC>_Ga=T,U=1,q=2,f=32,o=z,i=2025711770,s=20,v=20,c=2,r=1,m=0;eF5jYBgFgx38Z2BoIAYT6w9izAKpGTUPOxgNP+zpEXtoYQJqh98oGDgAAD5klZ0=<ESC>\
 == Kitty, tmux: sent
-<ESC>_Ga=T,U=1,q=2,f=32,o=z,i=556041877,s=20,v=20,c=2,r=1,m=0;eF5jYBgFgx38Z2D4Twwm1h/EmAVSM2oedjAaftjTI/bQwgTUDr9RMHAAAB1dxzk=<ESC>\
+<ESC>_Ga=T,U=1,q=2,f=32,o=z,i=2025711770,s=20,v=20,c=2,r=1,m=0;eF5jYBgFgx38Z2BoIAYT6w9izAKpGTUPOxgNP+zpEXtoYQJqh98oGDgAAD5klZ0=<ESC>\
 kept 1600
 == Kitty, tmux: sent again
-<ESC>_Ga=T,U=1,q=2,f=32,o=z,i=556041877,s=20,v=20,c=2,r=1,m=0;eF5jYBgFgx38Z2D4Twwm1h/EmAVSM2oedjAaftjTI/bQwgTUDr9RMHAAAB1dxzk=<ESC>\
+<ESC>_Ga=T,U=1,q=2,f=32,o=z,i=2025711770,s=20,v=20,c=2,r=1,m=0;eF5jYBgFgx38Z2BoIAYT6w9izAKpGTUPOxgNP+zpEXtoYQJqh98oGDgAAD5klZ0=<ESC>\
 == Placed, plain: sent
-<ESC>_Ga=t,q=2,f=32,o=z,i=556041877,s=20,v=20,m=0;eF5jYBgFgx38Z2D4Twwm1h/EmAVSM2oedjAaftjTI/bQwgTUDr9RMHAAAB1dxzk=<ESC>\
+<ESC>_Ga=t,q=2,f=32,o=z,i=2025711770,s=20,v=20,m=0;eF5jYBgFgx38Z2BoIAYT6w9izAKpGTUPOxgNP+zpEXtoYQJqh98oGDgAAD5klZ0=<ESC>\
 kept 1600
 == Placed, plain: sent again
-<ESC>_Ga=t,q=2,f=32,o=z,i=556041877,s=20,v=20,m=0;eF5jYBgFgx38Z2D4Twwm1h/EmAVSM2oedjAaftjTI/bQwgTUDr9RMHAAAB1dxzk=<ESC>\
+<ESC>_Ga=t,q=2,f=32,o=z,i=2025711770,s=20,v=20,m=0;eF5jYBgFgx38Z2BoIAYT6w9izAKpGTUPOxgNP+zpEXtoYQJqh98oGDgAAD5klZ0=<ESC>\
 == Placed, tmux: sent
-<ESC>_Ga=t,q=2,f=32,o=z,i=556041877,s=20,v=20,m=0;eF5jYBgFgx38Z2D4Twwm1h/EmAVSM2oedjAaftjTI/bQwgTUDr9RMHAAAB1dxzk=<ESC>\
+<ESC>_Ga=t,q=2,f=32,o=z,i=2025711770,s=20,v=20,m=0;eF5jYBgFgx38Z2BoIAYT6w9izAKpGTUPOxgNP+zpEXtoYQJqh98oGDgAAD5klZ0=<ESC>\
 kept 1600
 == Placed, tmux: sent again
-<ESC>_Ga=t,q=2,f=32,o=z,i=556041877,s=20,v=20,m=0;eF5jYBgFgx38Z2D4Twwm1h/EmAVSM2oedjAaftjTI/bQwgTUDr9RMHAAAB1dxzk=<ESC>\
+<ESC>_Ga=t,q=2,f=32,o=z,i=2025711770,s=20,v=20,m=0;eF5jYBgFgx38Z2BoIAYT6w9izAKpGTUPOxgNP+zpEXtoYQJqh98oGDgAAD5klZ0=<ESC>\

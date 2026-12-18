@@ -3465,7 +3465,7 @@ fn an_opaque_page_is_sent_and_sent_again_as_it_always_was() {
 #[test]
 fn a_picture_with_transparency_is_sent_and_sent_again_as_it_always_was() {
     let mut images = Images::new();
-    let small = RgbaImage::from_pixel(10, 10, image::Rgba([255, 0, 0, 255]));
+    let small = RgbaImage::from_pixel(10, 10, image::Rgba([255, 0, 0, 128]));
     images.insert("e.png", Ok(Source::Raster((small).into())));
     let mut placement = placed("e.png", 2, 1, Shows::Image);
     placement.size.width = 10;
