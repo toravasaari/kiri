@@ -141,8 +141,7 @@ fn page_on(map: &Map, line: usize) -> Option<usize> {
 }
 
 /// The line where the `pages`-th page before the one `line` is in starts: a
-/// page is the lines of a block, and a line of no block belongs to the page
-/// before it.
+/// line that shows no place belongs to the page before it.
 fn go_back(count: usize, map: &Map, line: usize, pages: usize) -> usize {
     let mut at = line;
     let mut block = page_on(map, line.min(count - 1));
@@ -210,7 +209,9 @@ fn anchor_in(lines: &[Line], view: &View, map: &Map, exact: bool) -> Anchor {
 
 /// The rows from the first line of `pos` to line `top`, as the heights say,
 /// when a line between them is a stand-in; `None` when none is, or when no
-/// line shows `pos`.
+/// line shows `pos`. The check keeps stand-ins two pages from the window, so
+/// only a jump past the near pages (none in a PDF yet, but a link or the
+/// contents bar later) puts one there.
 fn rows_between(
     lines: &[Line],
     heights: &[usize],
