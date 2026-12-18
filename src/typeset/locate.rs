@@ -404,6 +404,24 @@ pub enum Hidden {
     NotLaidOut,
 }
 
+#[cfg(test)]
+thread_local! {
+    /// How many times the points of a map were sorted whole on this thread.
+    static WHOLE_POINT_SORTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Counts a sort of all the points of a map, in the tests.
+#[cfg(test)]
+fn whole_sort_done() {
+    WHOLE_POINT_SORTS.with(|done| done.set(done.get() + 1));
+}
+
+/// How many times the points of a map were sorted whole on this thread.
+#[cfg(test)]
+pub(crate) fn whole_point_sorts() -> usize {
+    WHOLE_POINT_SORTS.with(std::cell::Cell::get)
+}
+
 impl Map {
     /// The map of `lines`, which `blocks` is the table of.
     pub fn new(lines: &[Line], blocks: &Blocks) -> Self {
@@ -538,7 +556,7 @@ impl Map {
         self.shown_on.splice(from..until, fresh);
         self.texts
             .sort_by(|a, b| a.lo.cmp(&b.lo).then(a.hi.cmp(&b.hi)));
-        self.points.sort_by(|a, b| a.0.cmp(&b.0));
+        self.sort_points(added.1);
         self.tails.take();
     }
 
@@ -646,8 +664,31 @@ impl Map {
             self.texts.windows(2).all(|pair| pair[0].hi <= pair[1].hi),
             "a stretch of a text holds a later one that ends before it"
         );
-        self.points.sort_by(|a, b| a.0.cmp(&b.0));
+        self.sort_points(points_from);
         self.tails.take();
+    }
+
+    /// Puts `points` in order, when those before `from` are in order
+    /// already: only the new ones are sorted, and the whole only when the
+    /// smallest of them is below the last old one. The sort is stable either
+    /// way, so equal places keep the order they were added in.
+    fn sort_points(&mut self, from: usize) {
+        self.points[from..].sort_by(|a, b| a.0.cmp(&b.0));
+        let in_order = from == 0
+            || from >= self.points.len()
+            || self.points[from - 1].0 <= self.points[from].0;
+        if !in_order {
+            #[cfg(test)]
+            whole_sort_done();
+            self.points.sort_by(|a, b| a.0.cmp(&b.0));
+        }
+        // Those before `from` were in order; what changed is the new ones and
+        // where they meet the old, so only that is checked, not the whole.
+        let changed = if in_order { from.saturating_sub(1) } else { 0 };
+        debug_assert!(
+            (self.points[changed.min(self.points.len())..].windows(2))
+                .all(|pair| pair[0].0 <= pair[1].0)
+        );
     }
 
     /// Says where what the layout has not laid out starts: `None` when all
