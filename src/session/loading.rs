@@ -266,23 +266,34 @@ pub struct Move {
     pub weigh: bool,
 }
 
-/// What a move of the view does to the loads. The loads are told again when
-/// the view has moved since they were last told (`told` is false), nothing
-/// that came is waiting to be put in first (`arrivals_waiting` is false),
-/// and either a picture was let go of (`evicted`) or the document is a PDF
-/// (`pdf`), whose pages are drawn as the view comes to them. The budget is
-/// weighed again whenever the view is not the one it was weighed at
-/// (`weighed_here` is false).
-pub fn on_move(
-    evicted: bool,
-    pdf: bool,
-    told: bool,
-    arrivals_waiting: bool,
-    weighed_here: bool,
-) -> Move {
+/// What a move of the view is judged by: the view, and what the loads were
+/// last told and the budget last weighed at.
+pub struct Asked<'a> {
+    /// A picture was let go of.
+    pub evicted: bool,
+    /// The document is a PDF, whose pages are drawn as the view comes to them.
+    pub pdf: bool,
+    /// Something that came is waiting to be put in first.
+    pub arrivals_waiting: bool,
+    /// The lines in view when the loads were last told what is wanted.
+    pub wanted_at: Option<&'a Range<usize>>,
+    /// The lines in view when the budget was last weighed.
+    pub weighed_at: Option<&'a Range<usize>>,
+    /// The lines in view now.
+    pub visible: &'a Range<usize>,
+}
+
+/// What a move of the view does to the loads. A scroll walks no lines unless
+/// something needs them: the loads are told again only when the view is not
+/// the one they were told at, nothing that came is waiting, and either a
+/// picture was let go of or the document is a PDF, whose pages are drawn as
+/// the view comes to them. The budget is weighed again whenever the view is
+/// not the one it was weighed at.
+pub fn on_move(asked: &Asked) -> Move {
+    let here = Some(asked.visible);
     Move {
-        tell: (evicted || pdf) && !told && !arrivals_waiting,
-        weigh: !weighed_here,
+        tell: (asked.evicted || asked.pdf) && asked.wanted_at != here && !asked.arrivals_waiting,
+        weigh: asked.weighed_at != here,
     }
 }
 
@@ -367,48 +378,72 @@ mod tests {
         Source::Raster(image::RgbaImage::new(size, size))
     }
 
-    /// The move with `told` and `arrivals_waiting` false and `weighed_here`
-    /// false, so that each test changes only what it names.
-    fn moved(evicted: bool, pdf: bool) -> Move {
-        on_move(evicted, pdf, false, false, false)
+    /// The move with the view not yet told of or weighed at and nothing
+    /// waiting, so that each test changes only what it names.
+    fn asked(evicted: bool, pdf: bool) -> Asked<'static> {
+        Asked {
+            evicted,
+            pdf,
+            arrivals_waiting: false,
+            wanted_at: None,
+            weighed_at: None,
+            visible: &(0..10),
+        }
     }
 
     #[test]
     fn a_move_tells_the_loads_again_when_a_picture_was_let_go_of() {
-        assert!(moved(true, false).tell);
+        assert!(on_move(&asked(true, false)).tell);
     }
 
     #[test]
     fn a_move_tells_the_loads_again_in_a_pdf_whether_or_not_a_picture_went() {
-        assert!(moved(false, true).tell);
-        assert!(moved(true, true).tell);
+        assert!(on_move(&asked(false, true)).tell);
+        assert!(on_move(&asked(true, true)).tell);
     }
 
     #[test]
     fn a_move_tells_nothing_when_nothing_went_and_no_pdf() {
-        assert!(!moved(false, false).tell);
+        assert!(!on_move(&asked(false, false)).tell);
     }
 
     #[test]
     fn a_move_to_a_view_the_loads_were_told_of_tells_nothing() {
-        assert!(!on_move(true, true, true, false, false).tell);
+        let told = Asked {
+            wanted_at: Some(&(0..10)),
+            ..asked(true, true)
+        };
+        assert!(!on_move(&told).tell);
+        let elsewhere = Asked {
+            wanted_at: Some(&(5..15)),
+            ..asked(true, true)
+        };
+        assert!(on_move(&elsewhere).tell);
     }
 
     #[test]
     fn a_move_waits_while_arrivals_are_not_yet_put_in() {
-        assert!(!on_move(true, true, false, true, false).tell);
+        let waiting = Asked {
+            arrivals_waiting: true,
+            ..asked(true, true)
+        };
+        assert!(!on_move(&waiting).tell);
     }
 
     #[test]
     fn a_move_weighs_the_budget_again_unless_the_view_is_the_one_weighed() {
         assert_eq!(
-            on_move(false, false, false, false, false),
+            on_move(&asked(false, false)),
             Move {
                 tell: false,
                 weigh: true
             }
         );
-        assert!(!on_move(false, false, false, false, true).weigh);
+        let weighed = Asked {
+            weighed_at: Some(&(0..10)),
+            ..asked(false, false)
+        };
+        assert!(!on_move(&weighed).weigh);
     }
 
     /// What stands in for `key` when `old` is reloaded as `new`, with

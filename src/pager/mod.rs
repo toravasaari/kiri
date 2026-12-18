@@ -642,13 +642,14 @@ impl Origin<'_, '_> {
     fn moved(&mut self, images: &crate::images::Images, lines: &[Line], visible: Range<usize>) {
         self.copied.forget_closed();
         let mut note = None;
-        let step = loading::on_move(
-            images.has_evicted(),
-            self.planned_room.is_some(),
-            self.wanted_at.as_ref() == Some(&visible),
-            !self.arrived.is_empty(),
-            self.weighed_at.as_ref() == Some(&visible),
-        );
+        let step = loading::on_move(&loading::Asked {
+            evicted: images.has_evicted(),
+            pdf: self.planned_room.is_some(),
+            arrivals_waiting: !self.arrived.is_empty(),
+            wanted_at: self.wanted_at.as_ref(),
+            weighed_at: self.weighed_at.as_ref(),
+            visible: &visible,
+        });
         if step.tell {
             self.want_with(images, lines, visible.clone(), &mut note);
         }
