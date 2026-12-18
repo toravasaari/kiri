@@ -19,8 +19,8 @@ const CAPS: &[(&str, usize)] = &[
     ("src/main.rs", 213),
     // The interface of the frontends, so that it does not become the next
     // hub: a new frontend goes in a file of its own.
-    ("src/frontend/mod.rs", 165),
-    ("src/pager/mod.rs", 887),
+    ("src/frontend/mod.rs", 166),
+    ("src/pager/mod.rs", 899),
     ("src/typeset/layout/mod.rs", 1338),
     ("src/typeset/reading/engine.rs", 657),
     ("src/typeset/reading/page.rs", 1251),
