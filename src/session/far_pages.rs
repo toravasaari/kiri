@@ -282,7 +282,6 @@ mod tests {
     #[test]
     fn a_place_in_a_pdf_has_the_pages_around_it_near() {
         use crate::typeset::position::Pos;
-        use crate::typeset::style::Line;
         let at = Anchor::At {
             pos: Pos::block(0, &[49]),
             lines: 30,
