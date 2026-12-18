@@ -563,7 +563,7 @@ mod tests {
                 &sender,
             );
             let done = receiver.recv_timeout(Duration::from_secs(10)).unwrap();
-            done.image.err().expect("a page that failed")
+            done.image.expect_err("a page that failed")
         };
         let cpu = told("kill -XCPU $$");
         assert!(matches!(&cpu, ImageError::PageLimit(why) if why == "too slow (CPU limit)"));
