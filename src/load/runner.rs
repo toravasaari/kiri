@@ -553,6 +553,29 @@ mod tests {
     }
 
     #[test]
+    fn a_page_that_ends_in_a_limit_comes_as_a_limit_and_another_failure_does_not() {
+        let told = |page: &str| {
+            let (sender, receiver) = mpsc::channel();
+            let mut threads = Threads::default();
+            let worker = page_worker(page);
+            threads.run(
+                vec![queued(Job::page(1, 8, Some(worker.clone())), 1)],
+                &sender,
+            );
+            let done = receiver.recv_timeout(Duration::from_secs(10)).unwrap();
+            done.image.err().expect("a page that failed")
+        };
+        let cpu = told("kill -XCPU $$");
+        assert!(matches!(&cpu, ImageError::PageLimit(why) if why == "too slow (CPU limit)"));
+        let heap = told("echo 'memory allocation of 4096 bytes failed' >&2; kill -ABRT $$");
+        assert!(matches!(&heap, ImageError::PageLimit(why) if why == "too big (memory limit)"));
+        assert!(cpu.is_limit() && heap.is_limit());
+        let killed = told("kill -KILL $$");
+        assert!(matches!(killed, ImageError::Page(_)), "{killed:?}");
+        assert!(!killed.is_limit());
+    }
+
+    #[test]
     fn a_slow_page_holds_up_neither_the_threads_of_the_loads_nor_a_place_of_a_program() {
         let (sender, receiver) = mpsc::channel();
         let mut threads = Threads::default();
