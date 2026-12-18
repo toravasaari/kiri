@@ -24,7 +24,7 @@ use crate::typeset::model::{Block, Document};
 
 use super::adjusted::Adjusted;
 use super::loads::{Guard, load_parts, measure_image_file, part, read_image_file};
-use super::open::{Content, Opened, PDF_NOT_SHOWN, image_reader, parse_options};
+use super::open::{Content, Opened, image_reader, parse_options};
 use super::pdf;
 use super::route::{Context, Run};
 use super::{Failure, tell};
@@ -53,10 +53,12 @@ pub(super) fn given_from(run: &Run, opened: Opened) -> Result<Option<Given>, Fai
     let mut worker = None;
     let shown = match opened.content {
         Content::Image { format, head, rest } => Shown::Image { format, head, rest },
+        // The configuration file's error tells why.
+        Content::Pdf(_) if !run.documents => return Ok(None),
         // The worker's handle starts only for a PDF that is shown.
-        Content::Pdf(_) if !pdf::shows(run) => Shown::Failed(format!("{name}: {PDF_NOT_SHOWN}")),
-        Content::Pdf(held) => {
-            match pdf::open(run, file.as_deref(), held, &mut run.guard.borrow_mut())? {
+        Content::Pdf(held) => match pdf::unshown(run) {
+            Some(why) => Shown::Failed(format!("{name}: {why}")),
+            None => match pdf::open(run, file.as_deref(), held, &mut run.guard.borrow_mut())? {
                 Ok(pdf) => {
                     worker = Some(pdf.worker);
                     warnings.extend(pdf.warnings);
@@ -66,8 +68,8 @@ pub(super) fn given_from(run: &Run, opened: Opened) -> Result<Option<Given>, Fai
                     }
                 }
                 Err(why) => Shown::Failed(format!("{name}: {why}")),
-            }
-        }
+            },
+        },
         // The configuration file's error tells why.
         Content::Text(_) if !run.documents => return Ok(None),
         Content::Text(source) => match opened.input {

@@ -31,12 +31,14 @@ answer, and builds one block a page from it. An encrypted or damaged PDF, a
 PDF of no pages and a worker that fails are told as any file that cannot be
 opened is: `kiri: file.pdf: the PDF is encrypted`.
 
+Also built: where a PDF cannot be shown, kiri says why in plain words and fails,
+instead of printing something else ([When a PDF is not
+shown](#when-a-pdf-is-not-shown)).
+
 Not built yet:
 
-- **Reading a PDF again** when it changes, and the messages for a PDF that is
-  not shown (`images = off`, a pipe, several files): a PDF there is told as it
-  was before its pages were shown, `PDF pages are not shown yet`. A PDF read
-  again when it changes is told that too.
+- **Reading a PDF again** when it changes: a PDF read again is told that its
+  pages are not shown yet.
 
 ## How the worker is started
 
@@ -386,6 +388,21 @@ it does an image file.
   budget is over, and has no measuring twin, as a page is drawn whole. Its
   answer comes as that of any load. A page whose draw fails shows why in the
   place of its box.
+
+## When a PDF is not shown
+
+A PDF is shown in the pager, alone, on a terminal that draws pictures. Where
+it cannot be, kiri tells why, as it does of any file it cannot show, and ends
+with a failure. The first of these that holds is told:
+
+| What kiri was asked | What it says |
+|---|---|
+| a PDF among several files (the other files are shown as ever) | `kiri: a.pdf: a PDF is shown on its own, not among other files` |
+| output that is not a terminal, such as `kiri a.pdf \| less` | `PDF pages can be shown only on a terminal` |
+| paging off (`-P`) | `PDF pages need the pager, and paging is off` |
+| `images = off` | `PDF pages are pictures, and images are off` |
+| a terminal that draws no pictures | `PDF pages need a terminal that draws pictures` |
+| `paging = auto` and the pages fit the window, so that the pager does not open | `PDF pages need the pager, which does not open for a document that fits the window: use --paging always` |
 
 ## What the limits do not cover
 

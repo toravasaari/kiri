@@ -173,3 +173,97 @@ fn a_page_that_fails_shows_why_in_its_place() {
         assert!(seen.contains(told), "{told:?} in {seen}");
     }
 }
+
+/// Asserts that kiri told that the PDF is not shown, with `why`, and failed,
+/// and drew no page.
+#[track_caller]
+fn told_not_shown(ran: &crate::frontend::sim::Ran, why: &str) {
+    assert_eq!(ran.err, format!("kiri: three-pages.pdf: {why}\n"));
+    assert!(
+        matches!(ran.result, Some(Err(Failure::Told))),
+        "{:?}",
+        ran.result
+    );
+    assert!(!ran.out.contains("\x1b_G"), "{:?}", ran.out);
+}
+
+#[test]
+fn a_pdf_piped_to_a_program_is_told_to_need_a_terminal() {
+    let ran = Sim::new(40, 5)
+        .file_of("three-pages.pdf", THREE_PAGES)
+        .piped()
+        .kiri(&["three-pages.pdf"]);
+    told_not_shown(&ran, "PDF pages can be shown only on a terminal");
+}
+
+#[test]
+fn a_pdf_on_a_terminal_that_draws_no_pictures_is_told_so() {
+    let ran = Sim::new(40, 10)
+        .settings(|settings| settings.paging = crate::session::settings::Paging::Always)
+        .file_of("three-pages.pdf", THREE_PAGES)
+        .kiri(&["three-pages.pdf"]);
+    told_not_shown(&ran, "PDF pages need a terminal that draws pictures");
+}
+
+#[test]
+fn a_pdf_with_images_off_is_told_so() {
+    let ran = paged(on_kitty(40), InitialLoad::Wait)
+        .settings(|settings| settings.images = crate::session::settings::ImageMode::Off)
+        .file_of("three-pages.pdf", THREE_PAGES)
+        .kiri(&["three-pages.pdf"]);
+    told_not_shown(&ran, "PDF pages are pictures, and images are off");
+}
+
+#[test]
+fn a_pdf_with_paging_off_is_told_to_need_the_pager() {
+    let ran = on_kitty(40)
+        .settings(|settings| settings.paging = crate::session::settings::Paging::Never)
+        .file_of("three-pages.pdf", THREE_PAGES)
+        .kiri(&["three-pages.pdf"]);
+    told_not_shown(&ran, "PDF pages need the pager, and paging is off");
+}
+
+#[test]
+fn a_pdf_among_several_files_is_told_in_its_place_and_the_others_are_shown() {
+    let ran = paged(on_kitty(20), InitialLoad::Wait)
+        .file_of("three-pages.pdf", THREE_PAGES)
+        .file("a.md", "alpha\n")
+        .keys(1000, "q")
+        .kiri(&["three-pages.pdf", "a.md"]);
+    assert_eq!(
+        ran.err,
+        "kiri: three-pages.pdf: a PDF is shown on its own, not among other files\n"
+    );
+    assert!(
+        matches!(ran.result, Some(Err(Failure::Told))),
+        "{:?}",
+        ran.result
+    );
+    assert!(
+        ran.texts().iter().any(|text| text.contains("alpha")),
+        "{:?}",
+        ran.texts()
+    );
+    assert!(!ran.out.contains("\x1b_G"), "{:?}", ran.out);
+}
+
+#[test]
+fn a_pdf_that_is_printed_after_all_is_told_to_need_the_pager() {
+    use crate::typeset::model::{Block, Document, PdfPage};
+    // As a short PDF would be under `paging = auto`: its pages reach the
+    // print, which draws no page.
+    let pages = Document::new(vec![Block::PdfPage(PdfPage::new(1, 595.0, 842.0))]);
+    let ran = on_kitty(40)
+        .settings(|settings| settings.paging = crate::session::settings::Paging::Never)
+        .report_document(pages);
+    assert_eq!(
+        ran.err,
+        "kiri: kiri --report: PDF pages need the pager, which does not open for a document that fits the window: use --paging always\n"
+    );
+    assert!(
+        matches!(ran.result, Some(Err(Failure::Told))),
+        "{:?}",
+        ran.result
+    );
+    assert_eq!(ran.out, "");
+}

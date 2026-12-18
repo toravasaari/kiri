@@ -47,17 +47,34 @@ pub(super) struct Pdf {
     pub(super) warnings: Vec<Diagnostic>,
 }
 
-/// Whether the PDF of `run` can be shown: it is the one file, the output is
-/// a terminal that draws pictures and pages, and the settings show pictures.
-/// Otherwise it is told as it was until its pages were shown (PDF-5.4 tells
-/// each case in its own words).
-pub(super) fn shows(run: &Run) -> bool {
+/// Why the PDF of `run` cannot be shown, in plain words, or `None` when it
+/// can: it is the one file, the output is a terminal that draws pictures,
+/// paging is not off and the settings show pictures. The first of these that
+/// fails is told.
+pub(super) fn unshown(run: &Run) -> Option<&'static str> {
     let (context, caps) = (run.context, &run.caps);
     let terminal = context.platform.stdout_is_terminal() && caps.styling;
     let paged = terminal && run.adjusted.paging != Paging::Never;
     let caps = plan::for_output(paged, caps.clone());
-    run.lone && run.documents && paged && run.settings.images.shown() && caps.draws_images()
+    if !run.lone {
+        Some("a PDF is shown on its own, not among other files")
+    } else if !terminal {
+        Some("PDF pages can be shown only on a terminal")
+    } else if !paged {
+        Some("PDF pages need the pager, and paging is off")
+    } else if !run.settings.images.shown() {
+        Some("PDF pages are pictures, and images are off")
+    } else if !caps.draws_images() {
+        Some("PDF pages need a terminal that draws pictures")
+    } else {
+        None
+    }
 }
+
+/// Why the pages of a PDF that reach the printing are not printed: the
+/// pager did not open, as it does not for a document that fits the window
+/// with `paging = auto`.
+pub(super) const NOT_PRINTED: &str = "PDF pages need the pager, which does not open for a document that fits the window: use --paging always";
 
 /// Whether `document` is a PDF's: it has pages.
 pub(super) fn has_pages(document: &Document) -> bool {

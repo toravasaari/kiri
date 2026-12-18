@@ -254,7 +254,7 @@ fn one_image_left_by_a_broken_configuration_is_paged_as_a_file_alone() {
 const ONE_PAGE_PDF: &[u8] = include_bytes!("../../../tests/fixtures/pdf/one-page.pdf");
 
 #[test]
-fn a_lone_pdf_is_told_that_its_pages_are_not_shown_yet() {
+fn a_lone_pdf_that_is_piped_is_told_to_need_a_terminal() {
     let ran = Sim::new(40, 5)
         .file_of("one-page.pdf", ONE_PAGE_PDF)
         .piped()
@@ -264,7 +264,10 @@ fn a_lone_pdf_is_told_that_its_pages_are_not_shown_yet() {
         "{:?}",
         ran.result
     );
-    assert_eq!(ran.err, "kiri: one-page.pdf: PDF pages are not shown yet\n");
+    assert_eq!(
+        ran.err,
+        "kiri: one-page.pdf: PDF pages can be shown only on a terminal\n"
+    );
     assert_eq!(ran.out, "");
 }
 
@@ -280,7 +283,10 @@ fn a_pdf_among_two_files_is_told_and_the_other_is_printed() {
         "{:?}",
         ran.result
     );
-    assert_eq!(ran.err, "kiri: one-page.pdf: PDF pages are not shown yet\n");
+    assert_eq!(
+        ran.err,
+        "kiri: one-page.pdf: a PDF is shown on its own, not among other files\n"
+    );
     assert!(plain(&ran.out).contains("alpha"), "{:?}", ran.out);
 }
 
@@ -295,7 +301,10 @@ fn standard_input_that_is_a_pdf_is_told_too() {
         "{:?}",
         ran.result
     );
-    assert_eq!(ran.err, "kiri: <stdin>: PDF pages are not shown yet\n");
+    assert_eq!(
+        ran.err,
+        "kiri: <stdin>: PDF pages can be shown only on a terminal\n"
+    );
 }
 
 #[test]
@@ -307,5 +316,8 @@ fn a_binary_pdf_on_standard_input_is_told_as_a_pdf() {
         "{:?}",
         ran.result
     );
-    assert_eq!(ran.err, "kiri: <stdin>: PDF pages are not shown yet\n");
+    assert_eq!(
+        ran.err,
+        "kiri: <stdin>: PDF pages can be shown only on a terminal\n"
+    );
 }
