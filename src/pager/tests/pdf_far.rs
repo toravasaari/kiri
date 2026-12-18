@@ -204,3 +204,48 @@ fn pages_of_different_sizes_never_show_a_stand_in_and_do_not_make_a_layout_for_e
     let layouts = crate::typeset::driver::layouts_begun() - before;
     assert!(layouts < 40, "{layouts} layouts");
 }
+
+#[test]
+fn a_layout_made_for_an_anchor_at_a_far_page_has_that_pages_rows_at_the_top() {
+    use crate::session::far_pages::near_of;
+    use crate::session::view::{Anchor, View};
+    use crate::typeset::driver::{Stream, content};
+    use crate::typeset::locate::Map;
+    use crate::typeset::position::Pos;
+    // The anchor is the place the view was at, the 30th row of page 50, as
+    // after a reread that made the layout again: the first layout the view
+    // is put in has the page as its rows, before the check ever runs.
+    let document = pages_of(100, 283.0);
+    let mut inputs = Inputs::new(Capabilities {
+        cell_pixels: Some((10, 20)),
+        ..Capabilities::kitty(80)
+    });
+    let anchor = Anchor::At {
+        pos: Pos::block(0, &[49]),
+        lines: 30,
+    };
+    let rows = 23;
+    inputs.far_pages = near_of(
+        Content::Document(&document),
+        (Some(&anchor), None),
+        &inputs.caps,
+        rows,
+    );
+    assert!(inputs.far_pages.is_some(), "a PDF has a near range");
+    let Stream { lines, blocks } = content(Content::Document(&document), &inputs);
+    let map = Map::new(&lines, &blocks);
+    let heights: Vec<usize> = lines.iter().map(|line| usize::from(line.rows())).collect();
+    let mut view = View::new(heights, rows);
+    view.restore(&anchor, &map, true);
+    let at = map.line_of(&Pos::block(0, &[49])).expect("page 50 is laid");
+    assert_eq!(view.top(), at + 30, "the top is 30 rows into page 50");
+    let shown = view.visible();
+    assert!(!shown.is_empty(), "the window shows lines");
+    let stand_ins: Vec<usize> = shown.filter(|&line| lines[line].stand_in > 0).collect();
+    assert!(
+        stand_ins.is_empty(),
+        "stand-ins in the window: {stand_ins:?}"
+    );
+    let page = map.first_on(view.top()).map(|pos| pos.path[0]);
+    assert_eq!(page, Some(49), "the top line is a row of page 50");
+}

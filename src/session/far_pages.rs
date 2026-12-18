@@ -249,8 +249,17 @@ mod tests {
     }
 
     fn near(count: usize, anchor: Option<&Anchor>, rows: usize) -> Option<FarPages> {
+        near_needing(count, anchor, None, rows)
+    }
+
+    fn near_needing(
+        count: usize,
+        anchor: Option<&Anchor>,
+        need: Option<&Need>,
+        rows: usize,
+    ) -> Option<FarPages> {
         let document = pages(count);
-        near_of(Content::Document(&document), (anchor, None), &caps(), rows)
+        near_of(Content::Document(&document), (anchor, need), &caps(), rows)
     }
 
     #[test]
@@ -290,6 +299,29 @@ mod tests {
         // rows): 50 is the window's, 46 to 49 above it and 51 to 53 below.
         let far = near(100, Some(&at), 23).unwrap();
         assert_eq!(far.near, 46..=53);
+    }
+
+    #[test]
+    fn a_need_for_a_place_has_the_pages_around_it_near_whatever_the_anchor_says() {
+        // The place is in page 50, as in the anchor of the test above, and
+        // the anchor, which is the old top, names page 3: the need rules.
+        let need = Need::Place(Pos::block(0, &[49]));
+        let old = Anchor::At {
+            pos: Pos::block(0, &[2]),
+            lines: 0,
+        };
+        let far = near_needing(100, Some(&old), Some(&need), 23).unwrap();
+        assert_eq!(far.near, 46..=53);
+    }
+
+    #[test]
+    fn a_need_for_the_end_has_the_last_pages_near_whatever_the_anchor_says() {
+        let old = Anchor::At {
+            pos: Pos::block(0, &[2]),
+            lines: 0,
+        };
+        let far = near_needing(100, Some(&old), Some(&Need::End), 23).unwrap();
+        assert_eq!(far.near, 95..=100);
     }
 
     #[test]
