@@ -498,6 +498,7 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
                     hidden: false,
                     planned: Vec::new(),
                     planned_for: None,
+                    planned_room: None,
                     copied,
                     budget: image_budget as u64,
                     return_screen: Vec::new(),
@@ -605,7 +606,7 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
         let inputs = &mut *self.tools.inputs;
         let source = &mut self.tools.source;
         let now = (view, inputs.reading.is_some(), cell_size(&inputs.caps));
-        if source.planned_for != Some(now) {
+        if source.planned_for != Some(now) || source.room_changed(&inputs.caps) {
             let shown = self.session.view(view).expect("the view on top is open");
             let sources = self.session.sources_of(view);
             let planned = Planned {
@@ -617,7 +618,10 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
         }
         let keys = source.planned.iter().map(|job| &job.key);
         for key in loading::starting(keys, &inputs.images) {
-            inputs.images.wait(key, Placeholder::Unsized);
+            let stand = loading::dimmed_before(&key, &inputs.images);
+            inputs
+                .images
+                .wait(key, stand.unwrap_or(Placeholder::Unsized));
             self.layouts.drop_layout(sheet);
         }
     }

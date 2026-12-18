@@ -250,7 +250,12 @@ impl Job {
     ///
     /// A page of a PDF may go too: the worker draws it again.
     pub fn may_go(&self) -> bool {
-        self.decodes_a_file() || matches!(self.compute, What::Page(_))
+        self.decodes_a_file() || self.is_page()
+    }
+
+    /// Whether it draws a page of a PDF.
+    pub(crate) fn is_page(&self) -> bool {
+        matches!(self.compute, What::Page(_))
     }
 
     /// Whether it decodes an image file, one the pager can measure first.

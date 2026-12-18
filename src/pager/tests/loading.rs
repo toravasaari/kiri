@@ -1165,8 +1165,19 @@ fn a_diagram_that_failed_in_the_background_loads_again_only_when_the_document_is
 /// which is the one that quits; the images the pager says it shows.
 fn noted(
     document: &Document,
-    mut terminal: Fake,
+    terminal: Fake,
     mut inputs: Inputs,
+    last: usize,
+    plan: impl Fn(&Capabilities, bool) -> Vec<crate::images::Job> + 'static,
+) -> (Vec<(ImageKey, bool)>, Vec<ImageKey>) {
+    noted_in(document, terminal, &mut inputs, last, plan)
+}
+
+/// [`noted`] on `inputs`, which the test then looks at.
+fn noted_in(
+    document: &Document,
+    mut terminal: Fake,
+    inputs: &mut Inputs,
     last: usize,
     plan: impl Fn(&Capabilities, bool) -> Vec<crate::images::Job> + 'static,
 ) -> (Vec<(ImageKey, bool)>, Vec<ImageKey>) {
@@ -1187,7 +1198,7 @@ fn noted(
         ..Options::new(SearchCase::Smart)
     };
     let mut loads = Loads::with(Box::new(started));
-    run_document_in(document, &mut inputs, options, &mut loads, &mut terminal);
+    run_document_in(document, inputs, options, &mut loads, &mut terminal);
     loads.halt();
     (flags.take(), inputs.images.shown.clone())
 }
@@ -1393,4 +1404,95 @@ fn what_the_planner_wants_is_what_the_layout_draws_in_the_same_fonts() {
     if cfg!(feature = "mermaid") {
         assert_ne!(keys[2], bare[2], "the diagram");
     }
+}
+
+/// A document of one page of a PDF, and the key of the page for the room
+/// of `caps`, as the planner of a run keys it.
+fn a_page(caps: &Capabilities) -> (Document, ImageKey) {
+    use crate::typeset::images::size::PageRoom;
+    use crate::typeset::model::{Block, PdfPage};
+    let page = PdfPage::new(1, 595.0, 842.0);
+    let key = ImageKey::page(&page, PageRoom::of(caps));
+    (Document::new(vec![Block::PdfPage(page)]), key)
+}
+
+/// A pager on a window that is 60 columns wide and then 70, showing the
+/// page of [`a_page`], which `inputs` may hold a picture of for the 60.
+fn page_resized(mut inputs: Inputs) -> (Vec<(ImageKey, bool)>, Inputs) {
+    let caps = Capabilities {
+        cell_pixels: Some((10, 20)),
+        ..screen_caps(60)
+    };
+    let pixels = |columns: u16| WindowSize {
+        columns,
+        rows: 6,
+        width: columns * 10,
+        height: 6 * 20,
+    };
+    let mut terminal = Fake::new(60, 6, &[b"", b"", b""]);
+    terminal.size = pixels(60);
+    terminal.sizes = [pixels(60), pixels(70)].into();
+    inputs.caps = caps;
+    let (document, _) = a_page(&inputs.caps);
+    let plan = |caps: &Capabilities, _: bool| {
+        let (_, key) = a_page(caps);
+        let ImageKey::Page { width, .. } = key else {
+            unreachable!("a page has a page key")
+        };
+        vec![crate::images::Job::page(1, width, None)]
+    };
+    let flags = noted_in(&document, terminal, &mut inputs, 2, plan).0;
+    (flags, inputs)
+}
+
+#[test]
+fn a_new_width_makes_a_new_key_for_a_page_and_stops_the_load_of_the_old_one() {
+    let (flags, _) = page_resized(Inputs::new(screen_caps(60)));
+    let (_, wide) = a_page(&Capabilities {
+        cell_pixels: Some((10, 20)),
+        ..screen_caps(70)
+    });
+    let (_, narrow) = a_page(&Capabilities {
+        cell_pixels: Some((10, 20)),
+        ..screen_caps(60)
+    });
+    assert_ne!(narrow, wide, "the keys differ by the width of 64 px steps");
+    assert_eq!(flags, [(narrow, true), (wide, false)]);
+}
+
+#[test]
+fn the_old_picture_of_a_page_stands_in_for_the_new_width_until_that_comes() {
+    let caps = Capabilities {
+        cell_pixels: Some((10, 20)),
+        ..screen_caps(60)
+    };
+    let (_, narrow) = a_page(&caps);
+    let (_, wide) = a_page(&Capabilities {
+        cell_pixels: Some((10, 20)),
+        ..screen_caps(70)
+    });
+    let mut inputs = Inputs::new(caps);
+    inputs.images.came(narrow, Ok(square([1, 2, 3, 255])));
+    let (_, inputs) = page_resized(inputs);
+    let stand = inputs.images.placeholder(&wide);
+    assert!(
+        matches!(stand, Some(crate::typeset::images::Placeholder::Dimmed(_))),
+        "the new width waits as {stand:?}"
+    );
+}
+
+#[test]
+fn a_page_that_has_not_come_is_a_blank_box_and_the_run_goes_on() {
+    let caps = screen_caps(60);
+    let (document, key) = a_page(&caps);
+    let plan = |caps: &Capabilities, _: bool| {
+        let ImageKey::Page { width, .. } = a_page(caps).1 else {
+            unreachable!("a page has a page key")
+        };
+        vec![crate::images::Job::page(1, width, None)]
+    };
+    let terminal = Fake::new(60, 6, &[b""]);
+    let (flags, shown) = noted(&document, terminal, Inputs::new(caps), 1, plan);
+    assert_eq!(flags, [(key.clone(), false)]);
+    assert_eq!(shown, [key]);
 }
