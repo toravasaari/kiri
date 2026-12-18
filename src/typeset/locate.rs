@@ -422,6 +422,17 @@ pub(crate) fn whole_point_sorts() -> usize {
     WHOLE_POINT_SORTS.with(std::cell::Cell::get)
 }
 
+#[cfg(test)]
+thread_local! {
+    static TAILS_BUILT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// How many times a map built its `tails` on this thread, in the tests.
+#[cfg(test)]
+pub(crate) fn tails_builds() -> usize {
+    TAILS_BUILT.with(std::cell::Cell::get)
+}
+
 impl Map {
     /// The map of `lines`, which `blocks` is the table of.
     pub fn new(lines: &[Line], blocks: &Blocks) -> Self {
@@ -1301,9 +1312,13 @@ impl Map {
     /// In a page of reading mode the line is the row of the text line that
     /// has `pos`, a picture's the first row of it.
     pub fn line_of(&self, pos: &Pos) -> Option<usize> {
-        let tails = self.tails.get_or_init(|| Tails {
-            texts: smallest_from(self.texts.iter().map(|shown| shown.rows.start)),
-            points: smallest_from(self.points.iter().map(|(_, line)| *line)),
+        let tails = self.tails.get_or_init(|| {
+            #[cfg(test)]
+            TAILS_BUILT.with(|built| built.set(built.get() + 1));
+            Tails {
+                texts: smallest_from(self.texts.iter().map(|shown| shown.rows.start)),
+                points: smallest_from(self.points.iter().map(|(_, line)| *line)),
+            }
         });
         let from = self.texts.partition_point(|shown| shown.hi < *pos);
         let from_point = self.points.partition_point(|(at, _)| at < pos);

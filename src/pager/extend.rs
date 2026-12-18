@@ -292,7 +292,16 @@ pub(super) fn reach(
 /// Lays `laid` out until a line shows `pos`, and a window of lines past it
 /// with the pages that hold the lines near it kept, as far as `piece` allows.
 fn reach_place(laid: &mut Laid, at: (Content, &Inputs), pos: &Pos, rows: usize, mut piece: Piece) {
-    if !piece.lay(laid, at, |laid| laid.map().line_of(pos).is_some()) {
+    // No line shows `pos` or a place after it while the layout's first place
+    // not laid out is before `pos`: the map is not asked, which builds its
+    // tables again after each page.
+    let passed = |laid: &Laid| {
+        let frontier = laid.progress().and_then(|progress| progress.frontier());
+        !frontier.is_some_and(|frontier| frontier < pos)
+    };
+    if !piece.lay(laid, at, |laid| {
+        passed(laid) && laid.map().line_of(pos).is_some()
+    }) {
         return;
     }
     let Some(line) = laid.map().line_of(pos) else {

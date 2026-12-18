@@ -256,3 +256,30 @@ fn a_resize_in_a_far_part_of_a_pdf_keeps_the_page_row_at_the_top() {
         &tops[198..]
     );
 }
+
+#[test]
+fn a_first_frame_at_a_far_page_builds_the_tails_of_the_map_a_few_times() {
+    use crate::pager::extend::first_frame;
+    use crate::session::far_pages::near_of;
+    use crate::session::view::Anchor;
+    use crate::typeset::laid::Laid;
+    use crate::typeset::locate::tails_builds;
+    use crate::typeset::position::Pos;
+    // Each page the layout adds empties the tails of the map, and asking
+    // for the place after each page builds them again over the whole map.
+    let document = pages_of(2000, A4_HEIGHT);
+    let content = Content::Document(&document);
+    let mut inputs = Inputs::new(caps());
+    let anchor = Anchor::At {
+        pos: Pos::block(0, &[1500]),
+        lines: 0,
+    };
+    inputs.near_pages = near_of(content, (Some(&anchor), None), &inputs.caps, 23);
+    assert!(inputs.near_pages.is_some());
+    let mut laid = Laid::begin(content, 0, &inputs);
+    laid.map();
+    let before = tails_builds();
+    first_frame(&mut laid, (content, &inputs), (0, 23), Some(&anchor));
+    let builds = tails_builds() - before;
+    assert!(builds <= 5, "{builds} builds of the tails");
+}
