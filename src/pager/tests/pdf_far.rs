@@ -18,7 +18,11 @@ fn screens(count: usize, keys: &[&[u8]]) -> Vec<Seen> {
 
 /// [`screens`], with the window one row taller at read `resize`.
 fn screens_resized(count: usize, keys: &[&[u8]], resize: Option<usize>) -> Vec<Seen> {
-    let document = pages_of(count, 283.0);
+    screens_of(pages_of(count, 283.0), keys, resize)
+}
+
+/// [`screens_resized`] for `document`.
+fn screens_of(document: Document, keys: &[&[u8]], resize: Option<usize>) -> Vec<Seen> {
     let mut terminal = Fake::new(80, 24, keys);
     terminal.sizes = (0..keys.len())
         .map(|read| window(80, if Some(read) == resize { 25 } else { 24 }))
@@ -171,4 +175,32 @@ fn a_large_pdf_has_far_fewer_lines_than_it_has_rows() {
     screens_resized(1000, &[b"", b"", b"q"], Some(1));
     let lines = crate::typeset::driver::lines_last();
     assert!(lines > 100 && lines < 5000, "{lines} lines");
+}
+
+#[test]
+fn pages_of_different_sizes_never_show_a_stand_in_and_do_not_make_a_layout_for_each_move() {
+    use crate::typeset::model::{Block, PdfPage};
+    // Pages of 57 rows among pages of 100 rows (a short one of 10, a tall
+    // of 297): the pages the window covers differ in number from place to
+    // place.
+    let sizes = [283.0, 140.0, 1500.0, 283.0, 60.0];
+    let page = |number: usize| {
+        let height = sizes[number % sizes.len()];
+        Block::PdfPage(PdfPage::new(number, 200.0, height))
+    };
+    let document = Document::new((1..=120).map(page).collect());
+    let wheel = wheel_up(5, 3);
+    let mut keys: Vec<&[u8]> = vec![b"\x1b[F"];
+    keys.extend(std::iter::repeat_n(wheel.as_slice(), 600));
+    keys.extend(std::iter::repeat_n(b" ".as_slice(), 150));
+    keys.push(b"q");
+    let before = crate::typeset::driver::layouts_begun();
+    let seen = screens_of(document, &keys, None);
+    seen.iter()
+        .enumerate()
+        .for_each(|(frame, seen)| no_stand_in(seen, frame));
+    // 600 notches of three rows and 150 windows are many pages; a layout
+    // for each of them would be hundreds.
+    let layouts = crate::typeset::driver::layouts_begun() - before;
+    assert!(layouts < 40, "{layouts} layouts");
 }
