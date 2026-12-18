@@ -17,6 +17,7 @@
 //! while, and a wanted one waits. A page whose worker ends at its heap limit
 //! after drawing other pages is asked once more of a new worker.
 
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::JoinHandle;
@@ -166,10 +167,6 @@ impl Handle {
     /// started with `limits`, whose requests go in the order `order`. The
     /// body of an open from standard input counts in the worker's heap, so
     /// its limit is raised by it.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "PDF-5.4 starts the worker of a PDF")
-    )]
     pub(crate) fn start(source: Source, limits: Limits, order: Order) -> std::io::Result<Handle> {
         let rules = Rules::of(limits);
         let spawn = spawn::kiri(limits_for(&source, limits));
@@ -237,10 +234,6 @@ impl Handle {
     /// [`Failure::Stopped`] when it was stopped. A request stopped before
     /// it starts is dropped with the queue locked, and its reply told then,
     /// so a reply is a channel send.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "PDF-5.4 starts the worker of a PDF")
-    )]
     pub(crate) fn page(
         &self,
         key: ImageKey,
@@ -251,6 +244,12 @@ impl Handle {
         self.ask(key, stop, reply, move |shared, stop| {
             shared.page(page, stop)
         });
+    }
+
+    /// Has the requests go in `first`, the order of the loads that ask for
+    /// them, from the next look at it on.
+    pub(crate) fn follow(&self, first: Arc<HashMap<ImageKey, usize>>) {
+        self.lane.order.share(first);
     }
 
     /// Reads the document again, for a file that changed: the request at

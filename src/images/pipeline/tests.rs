@@ -778,6 +778,7 @@ fn plain_loading<'a>(env: &'a Environment, settings: &'a Settings) -> Loading<'a
         // Headings are drawn with a font, which the threads of the loads
         // take from here.
         fonts: Arc::new(Fonts::fixture()),
+        pdf: None,
         headings: None,
     }
 }
@@ -788,6 +789,7 @@ fn plain_loading<'a>(env: &'a Environment, settings: &'a Settings) -> Loading<'a
 fn bare_loading<'a>(env: &'a Environment, settings: &'a Settings) -> Loading<'a> {
     Loading {
         fonts: Arc::new(Fonts::none()),
+        pdf: None,
         ..plain_loading(env, settings)
     }
 }
@@ -1424,4 +1426,55 @@ fn an_image_file_is_read_from_the_path_its_part_gives_when_it_has_one() {
         jobs[0].fetch
     );
     assert_eq!(jobs[0].key, ImageKey::from("shown-name.jpg").in_document(0));
+}
+
+#[test]
+fn the_pages_of_a_pdf_are_jobs_of_its_worker_that_hold_no_place_of_a_program() {
+    use crate::load::jobs::What;
+    use crate::load::worker::limits::Limits;
+    use crate::load::worker::protocol::Source as Pdf;
+    use crate::load::worker::share::Share;
+    use crate::typeset::images::size::PageRoom;
+    use crate::typeset::model::{Block, PdfPage};
+
+    let (env, settings) = (Environment::default(), settings(&[]));
+    let worker = Share::start(Pdf::Path("a.pdf".into()), Limits { cpu: 1, heap: 1 }).unwrap();
+    let room = PageRoom {
+        cell: (10, 20),
+        columns: 60,
+        rows: 297,
+    };
+    let loading = bare_loading(&env, &settings).with_pdf(room, worker);
+    let document = Document::new(vec![
+        Block::PdfPage(PdfPage::new(1, 595.0, 842.0)),
+        Block::PdfPage(PdfPage::new(2, 100.0, 10_000.0)),
+    ]);
+    let jobs = jobs(&alone(&document, Path::new("")), &loading);
+    let pages: Vec<_> = (jobs.iter())
+        .map(|job| {
+            let page = match &job.compute {
+                What::Page(page) => Some((page.number, page.width)),
+                _ => None,
+            };
+            (
+                job.key.to_string(),
+                page,
+                job.program,
+                job.context.worker.is_some(),
+            )
+        })
+        .collect();
+    // 60 columns of 10 pixels are 640 wide when drawn; the second page, tall
+    // and narrow, is shrunk to the rows an image may cover.
+    assert_eq!(
+        pages,
+        [
+            ("page 1".to_owned(), Some((1, 640)), false, true),
+            ("page 2".to_owned(), Some((2, 64)), false, true),
+        ]
+    );
+    assert!(
+        jobs.iter()
+            .all(|job| job.may_go() && job.measuring().is_none())
+    );
 }

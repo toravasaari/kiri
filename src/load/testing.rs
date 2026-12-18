@@ -56,6 +56,35 @@ impl Job {
         }
     }
 
+    /// The job of page `number` of a PDF, drawn `width` pixels wide by the
+    /// worker of `worker`, keyed as the planner keys it.
+    pub(crate) fn page(
+        number: usize,
+        width: u32,
+        worker: Option<crate::load::worker::share::Share>,
+    ) -> Job {
+        let page = crate::load::worker::handle::Page {
+            number,
+            width,
+            tallest: 65532,
+        };
+        Job {
+            key: ImageKey::Page {
+                document: 0,
+                number,
+                width,
+            },
+            fetch: None,
+            compute: What::Page(page),
+            program: false,
+            in_text: false,
+            context: Arc::new(Context {
+                worker,
+                ..context(crate::diagrams::NoRenderer)
+            }),
+        }
+    }
+
     /// The job of the image at `url`, relative to `base`.
     pub(crate) fn image(url: &str, base: &std::path::Path) -> Job {
         Job {

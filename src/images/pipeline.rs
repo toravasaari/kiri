@@ -31,9 +31,11 @@ use crate::load::Renderers;
 use crate::load::jobs::{Context, Fetch, What};
 use crate::load::loads::Wanted as Entry;
 use crate::load::url::file_path;
+use crate::load::worker::handle::Page;
+use crate::load::worker::share::Share;
 use crate::session::look::Look;
 use crate::typeset::fonts::Fonts;
-use crate::typeset::images::size::PageRoom;
+use crate::typeset::images::size::{LARGEST_PAGE, PageRoom};
 use crate::typeset::laid::Laid;
 use crate::typeset::theme::Paper;
 
@@ -64,6 +66,31 @@ pub struct Loading<'a> {
     pub playback: crate::typeset::caps::Playback,
     /// The fonts that text in SVGs and in headings is drawn with.
     pub fonts: Arc<Fonts>,
+    /// The PDF whose pages the documents show, if one: what its pages are
+    /// drawn for and by.
+    pub pdf: Option<PdfLoading>,
+}
+
+/// What the pages of a PDF are drawn for and by.
+#[derive(Clone)]
+pub struct PdfLoading {
+    /// The room the pages are shown in, which their keys follow.
+    pub room: PageRoom,
+    /// A share of the handle of the document's worker.
+    pub(crate) worker: Share,
+}
+
+impl<'a> Loading<'a> {
+    /// This loading for the pages of a PDF, shown in `room` and drawn by
+    /// the worker `worker` shares.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "the frontend's PDF code asks for pages")
+    )]
+    pub(crate) fn with_pdf(self, room: PageRoom, worker: Share) -> Loading<'a> {
+        let pdf = Some(PdfLoading { room, worker });
+        Loading { pdf, ..self }
+    }
 }
 
 impl Loading<'_> {
@@ -77,7 +104,10 @@ impl Loading<'_> {
                 self.settings.diagram_background_panel,
             ),
             headings: self.headings,
-            page: PageRoom::default(),
+            page: self
+                .pdf
+                .as_ref()
+                .map_or_else(PageRoom::default, |pdf| pdf.room),
             fonts: Some(Arc::clone(&self.fonts)),
         }
     }
@@ -284,7 +314,17 @@ fn job(
             };
             (Some(fetch), What::Decode)
         }
-        Wanted::Page(_) => unreachable!("a page's job comes with the worker"),
+        Wanted::Page(page) => {
+            let ImageKey::Page { width, .. } = key else {
+                unreachable!("a page's key is a page's");
+            };
+            let page = Page {
+                number: page.number,
+                width,
+                tallest: LARGEST_PAGE,
+            };
+            (None, What::Page(page))
+        }
         Wanted::Diagram {
             language,
             source,
@@ -326,8 +366,7 @@ fn context(loading: &Loading, renderers: Option<Renderers>) -> Context {
         max_file_size: loading.max_file_size,
         animated: loading.playback != crate::typeset::caps::Playback::None,
         fonts: Arc::clone(&loading.fonts),
-        // A Markdown document's jobs draw no PDF.
-        worker: None,
+        worker: loading.pdf.as_ref().map(|pdf| pdf.worker.clone()),
     }
 }
 

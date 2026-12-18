@@ -14,14 +14,16 @@
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::{Arc, Condvar, Mutex, Weak};
 use std::time::{Duration, Instant};
 
-use crate::images::{ImageError, ImageKey};
-use crate::load::jobs::{Job, Loaded, crashed, load};
+use crate::images::{ImageError, ImageKey, Source};
+use crate::load::jobs::{Job, Loaded, What, crashed, load};
 use crate::load::lane::{Lane, THREADS, Task};
 use crate::load::order::{Order, rank, take_first};
 use crate::load::threads::{spawn_thread, start_threads};
+use crate::load::worker::failure::Failure;
+use crate::load::worker::handle::Handle;
 use crate::session::look::Look;
 
 /// A load that has come.
@@ -77,6 +79,9 @@ pub(super) struct Threads {
     held: Option<Held>,
     /// The threads that build frames, apart from those that load.
     lane: Lane,
+    /// The handles of the workers that draw pages for the loads, which
+    /// follow their order.
+    handles: Vec<Weak<Handle>>,
 }
 
 impl Default for Threads {
@@ -91,6 +96,7 @@ impl Default for Threads {
             inline: false,
             held: None,
             lane: Lane::new(THREADS, order),
+            handles: Vec::new(),
         }
     }
 }
@@ -205,6 +211,14 @@ impl Drop for Place<'_> {
 
 impl Runner for Threads {
     fn run(&mut self, jobs: Vec<Queued>, done: &Sender<Done>) {
+        // A page is drawn by the worker of its document: its handle has a
+        // thread of its own to wait for it, and a thread of the loads, or a
+        // place of a program, would only stand by.
+        let (pages, jobs): (Vec<_>, Vec<_>) =
+            (jobs.into_iter()).partition(|queued| matches!(queued.job.compute, What::Page(_)));
+        for queued in pages {
+            self.page(queued, done);
+        }
         // As many threads as programs may draw at once, and one more for
         // the jobs that need none while they do.
         let programs = jobs.iter().filter(|queued| queued.job.program).count();
@@ -217,6 +231,14 @@ impl Runner for Threads {
 
     fn prefer(&mut self, first: HashMap<ImageKey, usize>) {
         self.queue.order.set(first);
+        let order = self.queue.order.get();
+        self.handles.retain(|handle| match handle.upgrade() {
+            Some(handle) => {
+                handle.follow(Arc::clone(&order));
+                true
+            }
+            None => false,
+        });
     }
 
     fn wait(&self, limit: Duration) -> bool {
@@ -259,6 +281,51 @@ impl Threads {
 }
 
 impl Threads {
+    /// Has the worker of `queued`'s document draw its page, which then
+    /// comes on `done`, unless it was stopped by then.
+    fn page(&mut self, queued: Queued, done: &Sender<Done>) {
+        let Queued { job, id, stop } = queued;
+        let What::Page(page) = job.compute else {
+            unreachable!("only a page goes to a worker");
+        };
+        let Some(worker) = job.context.worker.as_ref() else {
+            let error = ImageError::Page("no worker draws this page".to_owned());
+            let _ = done.send(Done {
+                id,
+                key: job.key,
+                image: Err(error),
+                look: None,
+            });
+            return;
+        };
+        // The handle's requests go in the order the loads prefer, as those
+        // of the queue and the lane do.
+        let weak = worker.downgrade();
+        if !self.handles.iter().any(|handle| handle.ptr_eq(&weak)) {
+            self.handles.push(weak);
+        }
+        worker.follow(self.queue.order.get());
+        let (sender, key, flag) = (done.clone(), job.key.clone(), Arc::clone(&stop));
+        worker.page(job.key, page, stop, move |page| {
+            // What was stopped is dropped, as the queue drops it.
+            if flag.load(Ordering::SeqCst) {
+                return;
+            }
+            let image = match page {
+                Ok(image) => Ok(Loaded::Pixels(Source::Raster(image))),
+                Err(Failure::Stopped) => return,
+                Err(why) => Err(ImageError::Page(why.to_string())),
+            };
+            // Nobody to take it once the loads are dropped.
+            let _ = sender.send(Done {
+                id,
+                key,
+                image,
+                look: None,
+            });
+        });
+    }
+
     /// Starts `threads` threads to load the jobs waiting, which send what
     /// they come to on `done`. Without a thread of its own, the work is done
     /// here, as it would be without loading in the background; none is asked
@@ -416,5 +483,120 @@ mod tests {
         let (queue, lane) = (threads.queue.order.get(), threads.lane.order.get());
         assert!(Arc::ptr_eq(&queue, &lane));
         assert_eq!(lane.get(&ImageKey::from("a.gif")), Some(&0));
+    }
+
+    /// A worker that does `page` for a page, `$a` being its number and `$b`
+    /// its width, in a handle of an order of its own, as the frontend makes it.
+    fn page_worker(page: &str) -> crate::load::worker::share::Share {
+        use crate::load::worker::handle::{Handle, Rules};
+        use crate::load::worker::limits::Limits;
+        use crate::load::worker::protocol::Source;
+        use crate::load::worker::share::Share;
+        use crate::load::worker::spawn::script;
+
+        let script_text = format!(
+            r#"while read -r w a b; do case $w in
+                open) dd bs=1 count=$b of=/dev/null 2>/dev/null; printf 'PAGES 8 2\n1 1\n1 1\n';;
+                page) {page};; esac; done"#
+        );
+        let rules = Rules::of(Limits {
+            cpu: 1,
+            heap: 1 << 30,
+        });
+        let source = Source::Path("a.pdf".into());
+        let handle =
+            Handle::start_with(source, script(&script_text), rules, Order::default()).unwrap();
+        Share::new(handle)
+    }
+
+    const DRAW: &str = r#"n=$((4*a*b)); printf 'RGBA %d %d %d\n' $n $b $a; head -c $n /dev/zero"#;
+
+    fn queued(job: Job, id: u64) -> Queued {
+        Queued {
+            job,
+            id,
+            stop: Arc::default(),
+        }
+    }
+
+    #[test]
+    fn a_page_job_is_drawn_by_the_handle_of_its_context() {
+        let (sender, receiver) = mpsc::channel();
+        let mut threads = Threads::default();
+        let worker = page_worker(DRAW);
+        let job = Job::page(3, 8, Some(worker.clone()));
+        threads.run(vec![queued(job, 7)], &sender);
+        let done = receiver.recv_timeout(Duration::from_secs(10)).unwrap();
+        assert_eq!((done.id, done.key.to_string()), (7, "page 3".to_owned()));
+        let size = match &done.image {
+            Ok(Loaded::Pixels(source)) => Some(source.size()),
+            _ => None,
+        };
+        assert_eq!(size, Some((8, 3)), "{:?}", done.image);
+    }
+
+    #[test]
+    fn a_page_that_fails_comes_as_an_error_that_says_why() {
+        let (sender, receiver) = mpsc::channel();
+        let mut threads = Threads::default();
+        let worker = page_worker("printf 'ERROR 3\nbad'");
+        threads.run(
+            vec![queued(Job::page(1, 8, Some(worker.clone())), 1)],
+            &sender,
+        );
+        let done = receiver.recv_timeout(Duration::from_secs(10)).unwrap();
+        let error = done.image.err().map(|error| error.to_string());
+        assert_eq!(error.as_deref(), Some("could not be drawn: bad"));
+    }
+
+    #[test]
+    fn a_slow_page_holds_up_neither_the_threads_of_the_loads_nor_a_place_of_a_program() {
+        let (sender, receiver) = mpsc::channel();
+        let mut threads = Threads::default();
+        let worker = page_worker(&format!("sleep 1; {DRAW}"));
+        let page = queued(Job::page(1, 8, Some(worker.clone())), 1);
+        let gated = Gated::default();
+        gated.open.store(true, Ordering::SeqCst);
+        let diagram = diagrams(&gated, &["a"]).remove(0);
+        // The page is first in the queue and takes a second.
+        threads.run(vec![page, queued(diagram, 2)], &sender);
+        let first = receiver.recv_timeout(Duration::from_secs(10)).unwrap();
+        assert_eq!(
+            first.key.to_string(),
+            "mermaid block",
+            "the diagram comes first"
+        );
+        let running = *threads.queue.programs.running.lock().unwrap();
+        assert_eq!(running, 0, "a page holds no place of a program");
+        let second = receiver.recv_timeout(Duration::from_secs(10)).unwrap();
+        assert_eq!(second.key.to_string(), "page 1");
+    }
+
+    #[test]
+    fn a_page_that_was_stopped_is_not_told() {
+        let (sender, receiver) = mpsc::channel();
+        let mut threads = Threads::default();
+        let worker = page_worker(&format!("sleep 1; {DRAW}"));
+        let page = queued(Job::page(1, 8, Some(worker.clone())), 1);
+        page.stop.store(true, Ordering::SeqCst);
+        threads.run(vec![page], &sender);
+        let told = receiver.recv_timeout(Duration::from_millis(1500));
+        assert!(told.is_err(), "{told:?}");
+    }
+
+    #[test]
+    fn the_handle_of_a_page_follows_the_order_the_runner_is_told() {
+        let (sender, _receiver) = mpsc::channel();
+        let mut threads = Threads::default();
+        // A handle of an order of its own, as the frontend makes it.
+        let worker = page_worker(DRAW);
+        threads.queue.order.set(HashMap::new());
+        threads.run(
+            vec![queued(Job::page(1, 8, Some(worker.clone())), 1)],
+            &sender,
+        );
+        threads.prefer(HashMap::from([(ImageKey::from("p1"), 0)]));
+        let handle_order = worker.order().get();
+        assert_eq!(handle_order.get(&ImageKey::from("p1")), Some(&0));
     }
 }

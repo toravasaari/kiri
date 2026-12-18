@@ -1338,6 +1338,7 @@ fn planned_and_drawn(
         largest: Some(crate::typeset::images::size::largest(&caps)),
         playback: crate::typeset::caps::Playback::Terminal,
         fonts: std::sync::Arc::clone(&fonts),
+        pdf: None,
         headings: crate::typeset::inputs::heading_look(
             settings.headings,
             !settings.images.shown(),

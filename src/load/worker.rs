@@ -25,6 +25,7 @@ pub mod limits;
 mod pdf;
 pub mod protocol;
 pub mod serve;
+pub(crate) mod share;
 pub(crate) mod spawn;
 
 /// The stack of the thread the worker works on: drawing a page may recurse

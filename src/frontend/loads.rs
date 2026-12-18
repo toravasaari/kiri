@@ -481,6 +481,7 @@ pub(crate) fn loading<'a>(
             &settings.theme,
             caps,
         ),
+        pdf: None,
     }
 }
 
