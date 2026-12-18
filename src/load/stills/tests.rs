@@ -159,3 +159,28 @@ fn without_a_maker_no_still_is_prepared() {
     held.release();
     assert!(loads.poll_stills().is_empty());
 }
+
+#[test]
+fn a_still_of_a_task_that_was_replaced_is_refused_when_it_comes() {
+    let mut stills = Stills::default();
+    let (place, job) = still("a.png");
+    let running = Running {
+        id: 2,
+        stop: Arc::new(AtomicBool::new(false)),
+        signature: job.signature(),
+    };
+    stills.running.insert(place.clone(), running);
+    let sender = stills.sender.clone();
+    let came = |id| {
+        let made = prepared(&place, &job, &Counting::default(), &AtomicBool::new(false));
+        let ready = made.unwrap().expect("not stopped");
+        sender.send(Came { id, ready }).unwrap();
+    };
+    // The still of task 1, which task 2 replaced, came all the same.
+    came(1);
+    assert!(stills.poll().is_empty(), "the old task's still");
+    assert_eq!(stills.running(), 1, "task 2 is still under way");
+    came(2);
+    assert_eq!(stills.poll().len(), 1);
+    assert_eq!(stills.running(), 0);
+}
