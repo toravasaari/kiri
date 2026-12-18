@@ -53,7 +53,9 @@ impl Heap {
     }
 
     /// The bytes allocated and not freed since the limit was set; 0 with no
-    /// limit.
+    /// limit. Only the tests read it: the handle of the worker keeps its own
+    /// estimate of the worker's heap, since the count is not exact.
+    #[cfg(test)]
     pub fn live(&self) -> usize {
         usize::try_from(self.live.load(Relaxed)).unwrap_or(0)
     }
