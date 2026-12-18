@@ -119,13 +119,11 @@ pub(crate) fn reaches_stand_in(layout: &Layout) -> bool {
     if top >= lines.len() {
         return false;
     }
-    // The end of the window, as a line: the first whose rows pass its rows.
-    let mut rows = 0;
-    let mut end = top;
-    while end < lines.len() && rows < view.rows() {
-        rows += view.rows_in(end..end + 1);
-        end += 1;
-    }
+    // The end of the window, as a line: past the one that fills it, which
+    // may stick out of it.
+    let end = view
+        .left_over()
+        .map_or(view.visible().end, |(line, _)| line + 1);
     let start = go_back(lines.len(), layout.map, top, 2);
     let end = go_on(lines.len(), layout.map, end.max(top + 1), 2);
     lines[start..end].iter().any(|line| line.stand_in > 0)
