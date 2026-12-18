@@ -210,3 +210,16 @@ fn a_still_waiting_when_the_pixels_may_have_changed_is_let_go_though_the_picture
     assert!(!sends_marked(&out), "{:?}", sequences(&out));
     assert_eq!(out, made_on_the_loop(&placement, &images));
 }
+
+#[test]
+fn a_picture_embedded_in_a_line_of_text_is_not_prepared_off_the_loop() {
+    let (images, placement, _) = shown();
+    let embed = crate::typeset::style::Embed::new(Rc::new(placement), 0, 2);
+    let style = crate::typeset::style::Style::default();
+    let mut text = Line::blank();
+    (text.spans).push(crate::typeset::style::Span::embed("e", style, embed));
+    let lines = [Line::blank(), text];
+    let caps = caps();
+    let mut encoder = Encoder::with(Sending::default(), &caps);
+    assert!(encoder.still_jobs(&lines, 0..1, &images, &caps).is_empty());
+}
