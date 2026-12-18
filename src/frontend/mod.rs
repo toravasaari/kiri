@@ -30,6 +30,9 @@ use std::path::{Path, PathBuf};
 
 use crate::config::{Environment, Passthrough};
 use crate::images::Loads;
+use crate::load::worker::limits::Limits;
+use crate::load::worker::protocol::Source;
+use crate::load::worker::share::Share;
 use crate::present::adapter::{Cells, Identity, Sending};
 use crate::session::look::Look;
 use crate::term::{Interrupt, Mode, WindowSize};
@@ -119,6 +122,12 @@ pub trait Platform {
     /// when they cannot be caught or are ignored.
     fn interrupt(&self) -> Option<Interrupt> {
         Interrupt::catch()
+    }
+    /// The handle of the worker that opens and draws the PDF in `source`,
+    /// kiri itself started with `limits`: no worker starts until the first
+    /// request.
+    fn worker(&self, source: Source, limits: Limits) -> io::Result<Share> {
+        Share::start(source, limits)
     }
     /// What a wait for loads waits with: with `keys`, for Space and Enter
     /// too, `None` without a terminal to read them from.

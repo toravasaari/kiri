@@ -78,6 +78,11 @@ pub(crate) struct Sim {
     pub(super) keyless: bool,
     /// The signal that arrives, and when.
     pub(super) raising: Option<(i32, Raise)>,
+    /// The script of the fake workers of a PDF, when it is not
+    /// [`three_pages`].
+    pub(super) worker: Option<String>,
+    /// The open's time on the clock, when it is not the handle's own.
+    pub(super) open_within: Option<Duration>,
     /// What changes the settings that `kiri` runs with.
     pub(super) changes: Vec<ChangeSettings>,
     /// Why the settings file failed to load, when it did: kiri then runs
@@ -129,6 +134,8 @@ impl Sim {
             piped: false,
             keyless: false,
             raising: None,
+            worker: None,
+            open_within: None,
             changes: Vec::new(),
             settings_failure: None,
             reading_named: false,
@@ -305,6 +312,22 @@ impl Sim {
         self
     }
 
+    /// The workers of a PDF are `sh -c script` in place of kiri's own, which
+    /// in a test is the test's program: each is given the open request on
+    /// standard input and answers as the script says. Without this they
+    /// open [`three_pages`].
+    pub(crate) fn worker(mut self, script: &str) -> Self {
+        self.worker = Some(script.to_owned());
+        self
+    }
+
+    /// The open of a PDF may take `within` on the clock, as the handle's
+    /// rules say, before its worker is given up.
+    pub(crate) fn opens_within(mut self, within: Duration) -> Self {
+        self.open_within = Some(within);
+        self
+    }
+
     /// Standard error is a terminal, so that the progress line of a wait
     /// shows there, and Space can skip it.
     pub(crate) fn stderr_terminal(mut self) -> Self {
@@ -445,6 +468,9 @@ impl Sim {
             settings: &settings,
             adjusted,
             stamps: Stamps::default(),
+            pdf: None,
+            opening: None,
+            opened: None,
         };
         with(&mut files, &self.caps)
     }
@@ -521,6 +547,8 @@ impl Sim {
             piped,
             keyless,
             raising,
+            worker,
+            open_within,
             changes,
             settings_failure,
             reading_named,
@@ -551,6 +579,8 @@ impl Sim {
             stderr_terminal,
             raising,
             recorded,
+            worker: worker.unwrap_or_else(three_pages),
+            open_within,
             ..SimPlatform::new(&world, caps, (!keyless).then_some(terminal))
         };
         // What `.settings` makes of the defaults, which it makes again when
@@ -747,4 +777,23 @@ fn planner<'a>(
         });
         brought.chain(inline).collect()
     })
+}
+
+/// The script of a fake worker that answers any open with the pages of
+/// `tests/fixtures/pdf/three-pages.pdf` and then waits for its input to end.
+pub(crate) fn three_pages() -> String {
+    opening(&[(595.0, 842.0), (842.0, 595.0), (300.0, 1200.0)])
+}
+
+/// The script of a fake worker that answers any open with pages of `sizes`
+/// in points and then waits for its input to end.
+pub(crate) fn opening(sizes: &[(f32, f32)]) -> String {
+    format!("{}; cat > /dev/null", pages_answer(sizes))
+}
+
+/// The shell command that writes the answer to an open of pages of `sizes`.
+pub(crate) fn pages_answer(sizes: &[(f32, f32)]) -> String {
+    let lines: String = (sizes.iter()).map(|(w, h)| format!("{w} {h}\\n")).collect();
+    let length = lines.replace("\\n", "\n").len();
+    format!("printf 'PAGES {length} {}\\n{lines}'", sizes.len())
 }

@@ -292,6 +292,9 @@ pub(super) fn page_files(
         settings,
         adjusted,
         stamps,
+        pdf: pdf.clone(),
+        opening: None,
+        opened: None,
     });
     let content = match one {
         true => Content::Document(&files[0].document),

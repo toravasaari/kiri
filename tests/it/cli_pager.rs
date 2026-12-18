@@ -1494,8 +1494,8 @@ fn the_diagram_program_is_wired_in_for_real() {
 }
 
 /// A page of a PDF is drawn by kiri's worker, the built program, and sent to
-/// the terminal when it comes. The open is a stub of the three pages of the
-/// fixture until PDF-5.4.
+/// the terminal when it comes. The open is the worker's too: the three pages
+/// are those the worker says the file has.
 #[cfg(feature = "pdf")]
 #[test]
 fn the_pages_of_a_pdf_are_drawn_by_the_worker_and_sent_to_the_terminal() {
@@ -1526,4 +1526,122 @@ fn the_pages_of_a_pdf_are_drawn_by_the_worker_and_sent_to_the_terminal() {
     assert!(status.success(), "{seen:?}");
     assert_eq!(stderr, "");
     assert!(seen.contains("\x1b_Ga=T,"), "{seen:?}");
+}
+
+/// Runs `kiri --mode kitty -p name` on a copy of the PDF `name` of the
+/// fixtures, calling `act` at the first quiet moment after a picture is sent
+/// and then pressing `keys` and `q` at each quiet moment, and returns what it came to.
+#[cfg(feature = "pdf")]
+fn pdf_in_terminal(
+    test: &str,
+    name: &str,
+    keys: &[&[u8]],
+    mut act: impl FnMut(&std::process::Child, &mut std::fs::File, usize),
+) -> (ExitStatus, String, String) {
+    let prepare = |dir: &std::path::Path| {
+        std::fs::copy(fixtures().join("pdf").join(name), dir.join(name)).unwrap();
+    };
+    let (mut started, mut acted, mut pressed, mut length) = (false, false, 0, 0);
+    let act = |seen: &[u8], terminal: &mut std::fs::File, kiri: &std::process::Child| {
+        let quiet = seen.len() == length;
+        length = seen.len();
+        started = started || text(seen).contains("\x1b_Ga=T,");
+        // Once the pages are drawn and nothing more comes, `act` is done,
+        // and then a key at each quiet moment, so that what a key started
+        // is drawn before the next one comes.
+        if !(started && quiet) {
+            return;
+        }
+        if !std::mem::replace(&mut acted, true) {
+            act(kiri, terminal, text(seen).len());
+            return;
+        }
+        match keys.get(pressed) {
+            Some(key) => press(terminal, key),
+            None => press(terminal, b"q"),
+        }
+        pressed += 1;
+    };
+    let args = ["--mode", "kitty", "-p", name];
+    let setup = Setup {
+        quiet: Some(Duration::from_millis(500)),
+        ..Setup::default()
+    };
+    in_terminal_seeing(test, prepare, &args, 40, None, setup, act)
+}
+
+/// The pages of a PDF come through the worker's open: scrolled down, all
+/// three of the fixture are drawn.
+#[cfg(feature = "pdf")]
+#[test]
+fn a_pdf_opens_with_the_pages_its_worker_found_and_draws_them_all() {
+    let (status, seen, stderr) = pdf_in_terminal(
+        "pager-pdf-three",
+        "three-pages.pdf",
+        &[b" ", b" ", b" "],
+        |_, _, _| {},
+    );
+    assert!(status.success(), "{seen:?} {stderr}");
+    assert_eq!(stderr, "");
+    let pages: std::collections::HashSet<&str> = seen
+        .match_indices("\x1b_Ga=T,")
+        .map(|(at, _)| &seen[at..][..seen[at..].find(';').unwrap_or(0)])
+        .collect();
+    assert!(pages.len() >= 3, "{pages:?}");
+}
+
+/// An encrypted PDF and a damaged one are told as any file that cannot be
+/// opened is, and kiri fails without a crash.
+#[cfg(feature = "pdf")]
+#[test]
+fn an_encrypted_pdf_and_a_damaged_one_are_told_and_not_drawn() {
+    for (name, told) in [
+        ("encrypted.pdf", "the PDF is encrypted"),
+        ("truncated.pdf", "the PDF is damaged"),
+    ] {
+        let (status, seen, stderr) =
+            pdf_in_terminal(&format!("pager-{name}"), name, &[], |_, _, _| {});
+        assert!(!status.success(), "{name}: {seen:?}");
+        assert!(stderr.contains(told), "{name}: {stderr:?}");
+        assert!(!stderr.contains("panicked"), "{name}: {stderr:?}");
+        assert!(!seen.contains("\x1b_Ga=T,"), "{name}: {seen:?}");
+    }
+}
+
+/// A worker that is killed under the pager is replaced: once the pages are
+/// drawn, the worker is killed and the window made narrower, which asks for
+/// every page again, and a page is sent to the terminal after the kill.
+#[cfg(feature = "pdf")]
+#[test]
+fn a_killed_worker_is_replaced_for_the_next_page() {
+    let killed_at = std::cell::Cell::new(None);
+    let kill = |kiri: &std::process::Child, terminal: &mut std::fs::File, seen: usize| {
+        killed_at.set(Some(seen));
+        // The worker is a child of the thread that started it.
+        let tasks = std::fs::read_dir(format!("/proc/{}/task", kiri.id())).unwrap();
+        let children: String = tasks
+            .filter_map(|task| std::fs::read_to_string(task.ok()?.path().join("children")).ok())
+            .collect();
+        assert!(!children.trim().is_empty(), "kiri has no worker to kill");
+        for pid in children.split_whitespace() {
+            let pid: i32 = pid.parse().unwrap();
+            // SAFETY: kill is async-signal-safe and touches no memory.
+            unsafe { libc::kill(pid, libc::SIGKILL) };
+        }
+        let window = rustix::termios::Winsize {
+            ws_col: 30,
+            ws_row: 40,
+            ws_xpixel: 0,
+            ws_ypixel: 0,
+        };
+        rustix::termios::tcsetwinsize(&*terminal, window).unwrap();
+    };
+    let (status, seen, stderr) = pdf_in_terminal("pager-pdf-killed", "three-pages.pdf", &[], kill);
+    assert!(status.success(), "{seen:?} {stderr}");
+    // A page that the new worker could not draw is told after the pager
+    // closes; so is one that no worker was there to draw.
+    assert_eq!(stderr, "", "a page was not drawn after the kill");
+    // The pages were asked for again at the new width, and sent.
+    let killed_at = killed_at.get().expect("the worker was killed");
+    assert!(seen[killed_at..].contains("\x1b_Ga=T,"), "{seen:?}");
 }

@@ -25,21 +25,43 @@ Also built, on the pager's side of the pages ([The pages in the
 pager](#the-pages-in-the-pager)): the block of a page, its key, its fit and its
 job, and the draw of a page through the handle.
 
-Stubbed:
+Also built, on the pager's side, **the open**: before the pager opens, kiri asks
+the worker how many pages the PDF has and how large each is, waits for the
+answer, and builds one block a page from it. An encrypted or damaged PDF, a
+PDF of no pages and a worker that fails are told as any file that cannot be
+opened is: `kiri: file.pdf: the PDF is encrypted`.
 
-- **The open.** What kiri takes the document's pages to be is a fixed answer,
-  the three pages of `tests/fixtures/pdf/three-pages.pdf` at their sizes,
-  whatever PDF is given; the worker is asked only to draw the pages, with no
-  `open` of the pager's own. The pages of another file therefore have the
-  wrong sizes, and a page it lacks fails.
+Also built: where a PDF cannot be shown, kiri says why in plain words and fails,
+instead of printing something else ([When a PDF is not
+shown](#when-a-pdf-is-not-shown)).
 
-Not built yet:
+## Using it: `kiri file.pdf`
 
-- **The worker's own open in the pager**, and with it the messages for a PDF
-  that is not shown (`images = off`, a pipe, several files) and for one that
-  cannot be opened: a PDF there is told as it was before its pages were
-  shown, `PDF pages are not shown yet`. A PDF read again when it changes is
-  told that too.
+`kiri file.pdf` shows the pages of the PDF in the pager, one under the other,
+each as wide as the window. A PDF is shown on its own, on a terminal that
+draws pictures. It is not read at once: kiri asks the worker how many pages
+the PDF has and how large each is, and only then opens the pager. If that
+takes more than a moment, kiri says `kiri: opening the PDF…` on the
+terminal, and Ctrl-C stops the wait.
+
+- **The pages.** A page is a box of its size at first and the page when it
+  is drawn. Pages are drawn as they come into view, and kiri draws ahead the
+  page below the view and the one above it, as far as the picture budget
+  (`image_budget`) has room beside the pages shown.
+- **When a page fails**, the reason is shown in the page's place: `too slow
+  (CPU limit)` after 10 seconds of CPU time, `too big (memory limit)` after
+  `max_worker_heap` (2 GiB by default), `the file changed, reload` when the
+  file was changed under the worker, and `could not be drawn: <why>` for any
+  other. A worker that ends in the middle of a page fails that page only; the
+  next page is drawn by a new worker. After a page ends in a limit kiri draws
+  no pages ahead of the view in that document, since the next page is likely
+  to end in the same way.
+- **When the PDF cannot be opened**, the error is told as for any file that
+  cannot be opened: `the PDF is encrypted`, `the PDF is damaged`, `the PDF has
+  no pages`. More than 10 seconds to open is `the PDF is too slow to open`.
+- **A file that changes.** The pager reads a PDF again when its file changes,
+  as it does a Markdown file. The old pages stay, paler, until those of the
+  new version are drawn. A PDF from standard input has no file to read again.
 
 ## How the worker is started
 
@@ -340,11 +362,16 @@ page fails; a page is never asked a third time.
 
 ### Reading the file again
 
-When the file changes and the pager reads it again, the handle gives up
-the request its worker is at and ends the worker; a worker at no request
-ends when the next request comes, and keeps the old file mapped until
-then. The next worker's open is the new baseline. The pages asked before belong to the old document, and the
-pager stops them. A PDF read from standard input cannot be read again.
+When the file changes and the pager reads it again (`r`, or following the
+file), the handle gives up the request its worker is at and ends the worker;
+a worker at no request ends when the next request comes, and keeps the old
+file mapped until then. The next worker's open is the new baseline. The pager
+goes on showing the pages it has while the open is waited for, and when it
+answers it shows the pages of the new version: the pictures of the old ones
+are set aside, standing in dimmed for the new page at the same width until it
+is drawn, and the loads of the old pages stop. If the open fails, the status
+line says why and the old pages stay. A PDF read from standard input cannot be
+read again.
 
 ### What the pager tells
 
@@ -354,7 +381,7 @@ How the worker ended, or what it answered, says why a request failed:
 |---|---|
 | `SIGXCPU`, the CPU time limit | too slow (CPU limit) |
 | `SIGABRT` after `memory allocation of N bytes failed`, the heap limit | too big (memory limit) |
-| `SIGBUS`, a mapped file that changed, or a new worker's other pages | the file changed |
+| `SIGBUS`, a mapped file that changed, an error answer `the file changed`, or a new worker's other pages | the file changed, reload |
 | the time on the clock passed | too slow |
 | an error answer, a panic (exit status 101) or any other end | could not be drawn: the reason |
 | an answer the protocol does not allow | worker spoke wrongly: why |
@@ -389,6 +416,21 @@ it does an image file.
   budget is over, and has no measuring twin, as a page is drawn whole. Its
   answer comes as that of any load. A page whose draw fails shows why in the
   place of its box.
+
+## When a PDF is not shown
+
+A PDF is shown in the pager, alone, on a terminal that draws pictures. Where
+it cannot be, kiri tells why, as it does of any file it cannot show, and ends
+with a failure. The first of these that holds is told:
+
+| What kiri was asked | What it says |
+|---|---|
+| a PDF among several files (the other files are shown as ever) | `kiri: a.pdf: a PDF is shown on its own, not among other files` |
+| output that is not a terminal, such as `kiri a.pdf \| less` | `PDF pages can be shown only on a terminal` |
+| paging off (`-P`) | `PDF pages need the pager, and paging is off` |
+| `images = off` | `PDF pages are pictures, and images are off` |
+| a terminal that draws no pictures | `PDF pages need a terminal that draws pictures` |
+| `paging = auto` and the pages fit the window, so that the pager does not open | `PDF pages need the pager, which does not open for a document that fits the window: use --paging always` |
 
 ## What the limits do not cover
 

@@ -16,7 +16,7 @@ use crate::load::order::Order;
 /// A share of a handle, one for each job of the pages of a document and one
 /// for whoever opened it.
 #[derive(Clone)]
-pub(crate) struct Share(Option<Arc<Handle>>);
+pub struct Share(Option<Arc<Handle>>);
 
 impl Share {
     /// A first share of the handle of the worker of the document in
@@ -32,6 +32,27 @@ impl Share {
     #[cfg(test)]
     pub(crate) fn new(handle: Handle) -> Self {
         Share(Some(Arc::new(handle)))
+    }
+
+    /// A first share of the handle of fake workers that `sh -c script`
+    /// stands for, for the document in `source`, kept to `rules`.
+    #[cfg(test)]
+    pub(crate) fn fake(
+        source: Source,
+        script: &str,
+        rules: super::handle::Rules,
+    ) -> std::io::Result<Self> {
+        let spawn = super::spawn::script(script);
+        let handle = Handle::start_with(source, spawn, rules, Order::default())?;
+        Ok(Share::new(handle))
+    }
+
+    /// Gives up this share and, when it is the last, ends the handle here
+    /// and now, killing its worker before this returns: for a caller that
+    /// is about to end kiri, which would leave the thread of the drop below
+    /// no time to run, and whose own thread draws no view to stall.
+    pub(crate) fn end(mut self) {
+        drop(self.0.take().and_then(Arc::into_inner));
     }
 
     /// The handle, not held: for what must not keep it alive.

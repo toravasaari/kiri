@@ -409,7 +409,7 @@ The frontends: what shows the files that kiri is given, in the pager or printed.
 | [`loads.rs`](../src/frontend/loads.rs) | The frontends' loading of a document's images and diagrams, and the reloading of its file for the pager. Tests: `tests.rs`. |
 | [`open.rs`](../src/frontend/open.rs) | Opening a file at a path, the README of a directory or standard input. |
 | [`pager.rs`](../src/frontend/pager.rs) | Showing the files in the pager as one stream. |
-| [`pdf.rs`](../src/frontend/pdf.rs) | A PDF shown in the pager: the document of its pages, one block a page, and the handle of the worker that draws them. |
+| [`pdf.rs`](../src/frontend/pdf.rs) | A PDF shown in the pager: the open of its worker, the document of its pages and the handle that draws them. |
 | [`print.rs`](../src/frontend/print.rs) | Printing the files, for output that is not a terminal's pager. |
 | [`resolve.rs`](../src/frontend/resolve.rs) | How the frontends resolve the settings: through the platform, which reads the configuration file and the theme, at the start and again when the file changes. |
 | [`route.rs`](../src/frontend/route.rs) | The route: how the files that kiri is given are shown. |

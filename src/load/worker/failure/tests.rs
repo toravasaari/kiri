@@ -50,7 +50,14 @@ fn the_heap_limit_is_told_by_sigabrt_after_the_allocation_failed() {
 fn a_changed_file_is_told_by_sigbus() {
     let told = ended("kill -BUS $$");
     assert_eq!(told, Failure::Changed);
-    assert_eq!(told.to_string(), "the file changed");
+    assert_eq!(told.to_string(), "the file changed, reload");
+}
+
+#[test]
+fn a_page_the_worker_found_changed_is_told_to_reload() {
+    let told = failure(How::Answered("the file changed".into()));
+    assert_eq!(told, Failure::Changed);
+    assert_eq!(told.to_string(), "the file changed, reload");
 }
 
 #[test]

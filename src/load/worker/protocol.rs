@@ -44,6 +44,10 @@ pub const PROTOCOL: u32 = 1;
 /// pages is still counted in full; the sizes of the rest are not sent.
 pub const LISTED: usize = 10_000;
 
+/// The error a worker answers a page with when the file is no longer the
+/// one it opened, which the pager tells as a file that changed.
+pub const FILE_CHANGED: &str = "the file changed";
+
 /// The longest request line, its newline included.
 const LONGEST_REQUEST: usize = 256;
 

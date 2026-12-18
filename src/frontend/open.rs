@@ -59,13 +59,9 @@ pub(super) enum Content {
     /// Text, read whole.
     Text(String),
     /// A PDF. From standard input or a pipe its bytes are held, whole, as
-    /// `Some`; a file is `None`, as it is opened again by its path. Its
-    /// pages are not shown yet.
+    /// `Some`; a file is `None`, as it is opened again by its path.
     Pdf(Option<Vec<u8>>),
 }
-
-/// Why a PDF cannot be shown yet, until its pages are.
-pub(super) const PDF_NOT_SHOWN: &str = "PDF pages are not shown yet";
 
 /// The most bytes of a PDF from standard input or a pipe that are held in
 /// memory: 1 GB, with no setting.

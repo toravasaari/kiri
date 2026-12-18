@@ -24,14 +24,15 @@ use crate::typeset::model::{Block, Document};
 
 use super::adjusted::Adjusted;
 use super::loads::{Guard, load_parts, measure_image_file, part, read_image_file};
-use super::open::{Content, Opened, PDF_NOT_SHOWN, image_reader, parse_options};
+use super::open::{Content, Opened, image_reader, parse_options};
 use super::pdf;
 use super::route::{Context, Run};
 use super::{Failure, tell};
 
 /// The file `opened`, ready to show; `None` for text that is not shown, as
-/// the configuration file could not be read.
-pub(super) fn given_from(run: &Run, opened: Opened) -> Option<Given> {
+/// the configuration file could not be read. A PDF that is shown waits for
+/// its open here, and a signal that comes meanwhile is the failure.
+pub(super) fn given_from(run: &Run, opened: Opened) -> Result<Option<Given>, Failure> {
     let (settings, caps, lone) = (&run.settings, &run.caps, run.lone);
     let reload =
         (lone && opened.reloadable(run.context.platform)).then_some((opened.input, opened.look));
@@ -52,19 +53,25 @@ pub(super) fn given_from(run: &Run, opened: Opened) -> Option<Given> {
     let mut worker = None;
     let shown = match opened.content {
         Content::Image { format, head, rest } => Shown::Image { format, head, rest },
+        // The configuration file's error tells why.
+        Content::Pdf(_) if !run.documents => return Ok(None),
         // The worker's handle starts only for a PDF that is shown.
-        Content::Pdf(held) => match pdf::shows(run).then(|| pdf::pdf(file.as_deref(), held)) {
-            Some(Some(pdf)) => {
-                worker = Some(pdf.worker);
-                Shown::Document {
-                    document: pdf.document,
-                    images: true,
+        Content::Pdf(held) => match pdf::unshown(run) {
+            Some(why) => Shown::Failed(format!("{name}: {why}")),
+            None => match pdf::open(run, file.as_deref(), held, &mut run.guard.borrow_mut())? {
+                Ok(pdf) => {
+                    worker = Some(pdf.worker);
+                    warnings.extend(pdf.warnings);
+                    Shown::Document {
+                        document: pdf.document,
+                        images: true,
+                    }
                 }
-            }
-            _ => Shown::Failed(format!("{name}: {PDF_NOT_SHOWN}")),
+                Err(why) => Shown::Failed(format!("{name}: {why}")),
+            },
         },
         // The configuration file's error tells why.
-        Content::Text(_) if !run.documents => return None,
+        Content::Text(_) if !run.documents => return Ok(None),
         Content::Text(source) => match opened.input {
             // Plain output gets the source as it is, as from cat.
             Input::Diagram(_) | Input::Text if !caps.styling => Shown::AsIs(source),
@@ -87,7 +94,7 @@ pub(super) fn given_from(run: &Run, opened: Opened) -> Option<Given> {
             }
         },
     };
-    Some(Given {
+    Ok(Some(Given {
         name,
         path: opened.path,
         file,
@@ -96,7 +103,7 @@ pub(super) fn given_from(run: &Run, opened: Opened) -> Option<Given> {
         drawn: None,
         reload,
         pdf: worker,
-    })
+    }))
 }
 
 /// `given`, an image file read whole into `Shown::Read`, or failed with why

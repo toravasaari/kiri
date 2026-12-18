@@ -1,8 +1,8 @@
 //! A PDF shown in the pager: its pages are blocks of a document, drawn by a
-//! worker. The open is a stub of three pages here (`pdf.rs`), so these tests
-//! stand on the fixture of that size and on what the pager makes of it; the
-//! pages come as the script says, and `tests/it/` draws them with the
-//! built program.
+//! worker. The simulated worker opens the fixture of three pages
+//! (`Sim::worker` says otherwise), so these tests stand on the fixture of
+//! that size and on what the pager makes of it; the pages come as the
+//! script says, and `tests/it/` draws them with the built program.
 
 use std::time::Duration;
 
@@ -20,7 +20,7 @@ const THREE_PAGES: &[u8] = include_bytes!("../../../tests/fixtures/pdf/three-pag
 
 /// The width a page of `points` is drawn at in a window of kitty 40 columns
 /// wide.
-fn drawn_width(points: (f32, f32)) -> u32 {
+pub(super) fn drawn_width(points: (f32, f32)) -> u32 {
     let page = PdfPage::new(1, points.0, points.1);
     match ImageKey::page(&page, PageRoom::of(&Capabilities::kitty(40))) {
         ImageKey::Page { width, .. } => width,
@@ -57,41 +57,6 @@ fn a_lone_pdf_is_laid_out_as_its_three_pages_and_each_is_drawn_when_it_comes() {
 }
 
 #[test]
-fn a_pdf_with_images_off_is_told_as_before_and_nothing_is_drawn() {
-    let ran = paged(on_kitty(40), InitialLoad::Wait)
-        .settings(|settings| settings.images = crate::session::settings::ImageMode::Off)
-        .file_of("three-pages.pdf", THREE_PAGES)
-        .kiri(&["three-pages.pdf"]);
-    assert!(
-        matches!(ran.result, Some(Err(crate::frontend::Failure::Told))),
-        "{:?}",
-        ran.result
-    );
-    assert_eq!(
-        ran.err,
-        "kiri: three-pages.pdf: PDF pages are not shown yet\n"
-    );
-    assert!(!ran.out.contains("\x1b_G"), "{:?}", ran.out);
-}
-
-#[test]
-fn a_pdf_printed_and_not_paged_tells_that_its_pages_are_not_shown() {
-    let ran = on_kitty(40)
-        .settings(|settings| settings.paging = crate::session::settings::Paging::Never)
-        .file_of("three-pages.pdf", THREE_PAGES)
-        .kiri(&["three-pages.pdf"]);
-    assert!(
-        matches!(ran.result, Some(Err(crate::frontend::Failure::Told))),
-        "{:?}",
-        ran.result
-    );
-    assert_eq!(
-        ran.err,
-        "kiri: three-pages.pdf: PDF pages are not shown yet\n"
-    );
-}
-
-#[test]
 fn a_pdf_on_a_terminal_is_paged_on_auto_as_its_pages_are_taller_than_the_window() {
     let ran = showing(Duration::from_millis(100))
         .settings(|settings| settings.paging = crate::session::settings::Paging::Auto)
@@ -123,24 +88,4 @@ fn the_handle_of_a_worker_starts_only_for_a_pdf_that_is_shown() {
         .file("a.md", "alpha\n")
         .piped();
     assert_eq!(started_by(piped, &["three-pages.pdf", "a.md"]), 0);
-}
-
-#[test]
-fn a_document_of_pages_that_is_printed_is_told_and_the_run_goes_on() {
-    use crate::typeset::model::{Block, Document, PdfPage};
-    // As a short PDF would be under `paging = auto`: pages reach the print.
-    let pages = Document::new(vec![Block::PdfPage(PdfPage::new(1, 595.0, 842.0))]);
-    let ran = on_kitty(40)
-        .settings(|settings| settings.paging = crate::session::settings::Paging::Never)
-        .report_document(pages);
-    assert!(
-        matches!(ran.result, Some(Err(crate::frontend::Failure::Told))),
-        "{:?}",
-        ran.result
-    );
-    assert_eq!(
-        ran.err,
-        "kiri: kiri --report: PDF pages are not shown yet\n"
-    );
-    assert_eq!(ran.out, "");
 }

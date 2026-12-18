@@ -14,8 +14,9 @@ use std::ops::Range;
 
 use crate::typeset::caps::Capabilities;
 use crate::typeset::compare::{self, Comparison, Fate};
-use crate::typeset::images::{ImageKey, Images, Looks, Placeholder, Source};
+use crate::typeset::images::{ImageKey, Images, Looks, PlacedKey, Placeholder, Source};
 use crate::typeset::model::{Block, Document, Inline};
+use crate::typeset::placements;
 use crate::typeset::style::Line;
 
 /// The key of the image `block` shows, when it may show one: the image of
@@ -61,6 +62,60 @@ pub fn nearest(lines: &[Line], visible: Range<usize>) -> Vec<ImageKey> {
         .filter(|&(_, _, key)| seen.insert(key))
         .map(|(_, _, key)| key.clone())
         .collect()
+}
+
+/// The pages of a PDF that `lines` show, of which `visible` is on the screen,
+/// as the look-ahead sees them: the pages in view, in order, and the pages
+/// to draw ahead of them, the one below first and then the one above.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Pages {
+    pub in_view: Vec<ImageKey>,
+    pub ahead: Vec<ImageKey>,
+    /// The most bytes a page in view takes as a picture, from its size on
+    /// the screen: what a page drawn ahead is reckoned to take.
+    pub each: u64,
+}
+
+/// The pages of `lines` in view and those drawn ahead of them: the first page
+/// below the pages in view and the first above, which may be none.
+pub fn look_ahead(lines: &[Line], visible: Range<usize>) -> Pages {
+    let number = |key: &ImageKey| match key {
+        ImageKey::Page { number, .. } => Some(*number),
+        _ => None,
+    };
+    let mut pages = Pages::default();
+    let (mut below, mut above) = (None, None);
+    // Outwards from the view: the pages in view come first, and then the
+    // first of those past them on either side. A page past the view has a
+    // greater number below it and a lesser above it.
+    for found in placements::outwards(lines, visible) {
+        let PlacedKey::Image(key) = &found.placement.key else {
+            continue;
+        };
+        let Some(at) = number(key) else {
+            continue;
+        };
+        if found.in_view() {
+            let size = found.placement.size;
+            let bytes = u64::from(size.width) * u64::from(size.height) * 4;
+            pages.each = pages.each.max(bytes);
+            pages.in_view.push(key.clone());
+            continue;
+        }
+        let first = (pages.in_view.iter().filter_map(number)).min();
+        let last = (pages.in_view.iter().filter_map(number)).max();
+        match (first, last) {
+            (_, Some(last)) if at > last && below.is_none() => below = Some(key.clone()),
+            (Some(first), _) if at < first && above.is_none() => above = Some(key.clone()),
+            (None, None) if below.is_none() => below = Some(key.clone()),
+            _ => {}
+        }
+        if below.is_some() && above.is_some() {
+            break;
+        }
+    }
+    pages.ahead = below.into_iter().chain(above).collect();
+    pages
 }
 
 /// What reconciling does with an image a version wants.
@@ -344,6 +399,58 @@ mod tests {
         let keys = nearest(&lines, 4..6);
         let urls: Vec<String> = keys.iter().map(ImageKey::to_string).collect();
         assert_eq!(urls, ["in.png", "below.png", "above.png", "far.png"]);
+    }
+
+    /// Lines of pages of 3 lines each, page 1 first, keyed by number.
+    fn pages(count: usize) -> Vec<Line> {
+        use crate::typeset::images::size::{Shows, Size};
+        let size = Size {
+            width: 20,
+            height: 60,
+            columns: 2,
+            rows: 3,
+        };
+        (1..=count)
+            .flat_map(|number| {
+                let key = ImageKey::Page {
+                    document: 0,
+                    number,
+                    width: 640,
+                };
+                let placement = std::rc::Rc::new(crate::typeset::images::size::Placement::block(
+                    key,
+                    size,
+                    Shows::Image,
+                ));
+                (0..3).map(move |row| Line::image(placement.clone(), row))
+            })
+            .collect()
+    }
+
+    fn numbers(keys: &[ImageKey]) -> Vec<usize> {
+        let number = |key: &ImageKey| match key {
+            ImageKey::Page { number, .. } => *number,
+            key => panic!("{key:?}"),
+        };
+        keys.iter().map(number).collect()
+    }
+
+    #[test]
+    fn the_pages_in_view_are_drawn_with_the_one_below_and_the_one_above() {
+        // Lines 4 to 9 show the end of page 2, page 3 and the start of 4.
+        let found = look_ahead(&pages(8), 4..10);
+        assert_eq!(numbers(&found.in_view), [2, 3, 4]);
+        assert_eq!(numbers(&found.ahead), [5, 1]);
+    }
+
+    #[test]
+    fn at_the_top_there_is_no_page_above_and_at_the_end_none_below() {
+        let found = look_ahead(&pages(8), 0..4);
+        assert_eq!(numbers(&found.in_view), [1, 2]);
+        assert_eq!(numbers(&found.ahead), [3]);
+        let found = look_ahead(&pages(8), 20..24);
+        assert_eq!(numbers(&found.in_view), [7, 8]);
+        assert_eq!(numbers(&found.ahead), [6]);
     }
 
     #[test]

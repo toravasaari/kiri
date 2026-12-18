@@ -225,6 +225,17 @@ impl Queued {
         self.job.measures()
     }
 
+    /// Whether the job is work that is no image ([`What::Ask`]).
+    pub(crate) fn asks(&self) -> bool {
+        matches!(self.job.compute, What::Ask(_))
+    }
+
+    /// What work that is no image comes to, run here and now, as a thread
+    /// of the loads would run it.
+    pub(crate) fn asked(&self) -> Result<Loaded, ImageError> {
+        super::jobs::compute(&self.job.context, &self.job.compute, None, &self.stop)
+    }
+
     /// Whether the job reads an image file by its path.
     pub(crate) fn reads_a_path(&self) -> bool {
         matches!(self.job.fetch, Some(Fetch::Path { .. }))

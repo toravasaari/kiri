@@ -314,6 +314,9 @@ impl Threads {
             let image = match page {
                 Ok(image) => Ok(Loaded::Pixels(Source::Raster(image))),
                 Err(Failure::Stopped) => return,
+                Err(why @ (Failure::Cpu | Failure::Heap | Failure::Slow)) => {
+                    Err(ImageError::PageLimit(why.to_string()))
+                }
                 Err(why) => Err(ImageError::Page(why.to_string())),
             };
             // Nobody to take it once the loads are dropped.
@@ -547,6 +550,29 @@ mod tests {
         let done = receiver.recv_timeout(Duration::from_secs(10)).unwrap();
         let error = done.image.err().map(|error| error.to_string());
         assert_eq!(error.as_deref(), Some("could not be drawn: bad"));
+    }
+
+    #[test]
+    fn a_page_that_ends_in_a_limit_comes_as_a_limit_and_another_failure_does_not() {
+        let told = |page: &str| {
+            let (sender, receiver) = mpsc::channel();
+            let mut threads = Threads::default();
+            let worker = page_worker(page);
+            threads.run(
+                vec![queued(Job::page(1, 8, Some(worker.clone())), 1)],
+                &sender,
+            );
+            let done = receiver.recv_timeout(Duration::from_secs(10)).unwrap();
+            done.image.expect_err("a page that failed")
+        };
+        let cpu = told("kill -XCPU $$");
+        assert!(matches!(&cpu, ImageError::PageLimit(why) if why == "too slow (CPU limit)"));
+        let heap = told("echo 'memory allocation of 4096 bytes failed' >&2; kill -ABRT $$");
+        assert!(matches!(&heap, ImageError::PageLimit(why) if why == "too big (memory limit)"));
+        assert!(cpu.is_limit() && heap.is_limit());
+        let killed = told("kill -KILL $$");
+        assert!(matches!(killed, ImageError::Page(_)), "{killed:?}");
+        assert!(!killed.is_limit());
     }
 
     #[test]

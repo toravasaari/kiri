@@ -528,10 +528,6 @@ impl Loads {
     /// [`Loads::forget`] or [`Loads::halt`] stops it, or until work asked
     /// again under the same key gives way to it. What the work that gave
     /// way brings is dropped.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "PDF-5.4 asks for the open of a PDF")
-    )]
     pub(crate) fn ask(&mut self, job: Job) {
         let key = job.key.clone();
         self.forget(&key);
@@ -555,6 +551,7 @@ impl Loads {
     }
 
     /// Whether the work `key` is under way: asked, and not yet answered.
+    #[cfg(test)]
     pub fn asking(&self, key: &ImageKey) -> bool {
         self.asked.contains_key(key)
     }
