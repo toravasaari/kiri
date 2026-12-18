@@ -16,7 +16,12 @@ use crate::typeset::model::{Block, PdfPage};
 /// `count` pages of 200 by 100 points: in a window of 80 columns they are
 /// 800 by 400 pixels, 20 rows of cells of 10 by 20, 1.28 MB each.
 fn pages(count: usize) -> Document {
-    let page = |number| Block::PdfPage(PdfPage::new(number, 200.0, 100.0));
+    pages_of(count, 100.0)
+}
+
+/// `count` pages of 200 points wide and `height` high.
+fn pages_of(count: usize, height: f32) -> Document {
+    let page = |number| Block::PdfPage(PdfPage::new(number, 200.0, height));
     Document::new((1..=count).map(page).collect())
 }
 
@@ -68,7 +73,16 @@ fn run(
     budget: Option<usize>,
     brings: impl Fn(usize) -> Result<Source, ImageError> + 'static,
 ) -> Run {
-    let document = pages(count);
+    run_of(pages(count), keys, budget, brings)
+}
+
+/// [`run`] on `document`.
+fn run_of(
+    document: Document,
+    keys: &[&[u8]],
+    budget: Option<usize>,
+    brings: impl Fn(usize) -> Result<Source, ImageError> + 'static,
+) -> Run {
     let runner = Expecting::default();
     let started: Rc<RefCell<Vec<usize>>> = Rc::default();
     let running: Rc<RefCell<Vec<(usize, Arrival)>>> = Rc::default();
@@ -151,10 +165,24 @@ fn a_page_that_ends_in_a_limit_turns_the_drawing_ahead_off() {
         _ => picture(page),
     };
     // Page 2 fails with the first look at the window, and a key that does
-    // nothing gives the pager a round to take that in; scrolled a page
-    // down, pages 2 and 3 are in view and 4 is no longer drawn ahead.
+    // nothing gives the pager a round to take that in. Scrolled a page
+    // down, pages 3 and 4 are in view: 4 is drawn as it is in view, and
+    // 5, the page below, is no longer drawn ahead.
     let run = run(10, &[b"x", b" ", b"q"], None, limit);
     let mut started = run.started.clone();
     started.sort_unstable();
-    assert_eq!(started, [1, 2, 3], "{:?}", run.started);
+    assert_eq!(started, [1, 2, 3, 4], "{:?}", run.started);
+}
+
+#[test]
+fn scrolling_through_pages_taller_than_the_window_draws_the_next_ones() {
+    // Pages of 800 by 1200 pixels in a window of 800 by 480 (24 rows less
+    // the status line): a page takes more than two windows.
+    let tall = |_| Ok(Source::Raster(image::RgbaImage::new(800, 1200)));
+    let keys: Vec<&[u8]> = vec![b" ", b" ", b" ", b" ", b" ", b" ", b"q"];
+    let run = run_of(pages_of(10, 300.0), &keys, None, tall);
+    let mut started = run.started.clone();
+    started.sort_unstable();
+    started.dedup();
+    assert!(started.contains(&4), "{:?}", run.started);
 }

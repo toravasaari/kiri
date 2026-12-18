@@ -646,7 +646,10 @@ impl Origin<'_, '_> {
         self.copied.forget_closed();
         let mut note = None;
         let told = self.wanted_at.as_ref() == Some(&visible);
-        if images.has_evicted() && !told && self.arrived.is_empty() {
+        // The pages of a PDF are drawn as the view comes to them, so a move
+        // tells the loads again whether or not a picture was let go of.
+        let pages = self.planned_room.is_some();
+        if (images.has_evicted() || pages) && !told && self.arrived.is_empty() {
             self.want_with(images, lines, visible.clone(), &mut note);
         }
         if self.weighed_at.as_ref() != Some(&visible) {
