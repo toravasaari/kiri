@@ -275,7 +275,7 @@ fn the_error_of_a_stream_over_the_limit_names_standard_input_or_the_pipe() {
 }
 
 #[test]
-fn text_from_a_stream_over_the_limit_is_refused_and_a_file_has_no_limit() {
+fn text_over_its_limit_is_refused_and_text_with_no_limit_is_read_whole() {
     let path = Path::new(STDIN_PATH);
     let text = "# Title\nmore than the limit";
     let (head, rest) = text.as_bytes().split_at(4);
