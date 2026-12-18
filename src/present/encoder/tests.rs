@@ -3422,3 +3422,65 @@ fn a_key_with_no_pixels_is_an_error_that_says_so() {
         assert_eq!(err.to_string(), format!("no pixels for image {key}"));
     }
 }
+
+/// The bytes of `out` with the escape written out, to be read in a snapshot.
+fn escaped(out: &[u8]) -> String {
+    String::from_utf8_lossy(out).replace('\x1b', "<ESC>")
+}
+
+/// What kitty's two held adapters are sent for the still `placement` shows
+/// from `images`, with and without tmux: the sending, and the sending again
+/// of the image after tmux lost it. Both are pinned byte for byte.
+fn a_still_as_sent_by_every_held_adapter(images: &Images, placement: &Placement) -> String {
+    let mut written = String::new();
+    for (name, placed_adapter) in [("Kitty", false), ("Placed", true)] {
+        for (carrier, caps) in [("plain", caps()), ("tmux", through_tmux())] {
+            let mut encoder = match placed_adapter {
+                true => Encoder::with_adapter(
+                    zellij_placed(),
+                    Chosen::Placed(Placed::new(zellij_placed())),
+                ),
+                false => Encoder::with(Sending::default(), &caps),
+            };
+            let mut out = Vec::new();
+            let id = encoder.id(placement, images, &caps, &mut out).unwrap();
+            written += &format!("== {name}, {carrier}: sent\n{}\n", escaped(&out));
+            // The bytes the terminal keeps are what the budget weighs.
+            written += &format!("kept {}\n", encoder.image_bytes());
+            out.clear();
+            encoder.lost();
+            encoder.send_again(id, images, &caps, &mut out).unwrap();
+            written += &format!("== {name}, {carrier}: sent again\n{}\n", escaped(&out));
+        }
+    }
+    written
+}
+
+#[test]
+fn an_opaque_page_is_sent_and_sent_again_as_it_always_was() {
+    let (images, placement) = red();
+    insta::assert_snapshot!(a_still_as_sent_by_every_held_adapter(&images, &placement));
+}
+
+#[test]
+fn a_picture_with_transparency_is_sent_and_sent_again_as_it_always_was() {
+    let mut images = Images::new();
+    let small = RgbaImage::from_pixel(10, 10, image::Rgba([255, 0, 0, 255]));
+    images.insert("e.png", Ok(Source::Raster((small).into())));
+    let mut placement = placed("e.png", 2, 1, Shows::Image);
+    placement.size.width = 10;
+    placement.size.height = 10;
+    placement.at = (5, 5);
+    insta::assert_snapshot!(a_still_as_sent_by_every_held_adapter(&images, &placement));
+}
+
+#[test]
+fn a_selected_picture_is_sent_and_sent_again_as_it_always_was() {
+    let (images, mut placement) = red();
+    placement.frame = Some(Frame {
+        color: crate::typeset::color::Color::Rgb(1, 2, 3),
+        rows: 0..1,
+        picture: None,
+    });
+    insta::assert_snapshot!(a_still_as_sent_by_every_held_adapter(&images, &placement));
+}

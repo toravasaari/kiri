@@ -1,0 +1,24 @@
+---
+source: src/present/encoder/tests.rs
+expression: "a_still_as_sent_by_every_held_adapter(&images, &placement)"
+---
+== Kitty, plain: sent
+<ESC>_Ga=T,U=1,q=2,f=24,o=z,i=4251322937,s=20,v=20,c=2,r=1,m=0;eF5jZGJmpAD9Z2AgA0FsJEPjf4ZRvSQE+Gg4E5/GRsOKnmFFdpkDAKscRJQ=<ESC>\
+kept 1200
+== Kitty, plain: sent again
+<ESC>_Ga=T,U=1,q=2,f=24,o=z,i=4251322937,s=20,v=20,c=2,r=1,m=0;eF5jZGJmpAD9Z2AgA0FsJEPjf4ZRvSQE+Gg4E5/GRsOKnmFFdpkDAKscRJQ=<ESC>\
+== Kitty, tmux: sent
+<ESC>_Ga=T,U=1,q=2,f=24,o=z,i=4251322937,s=20,v=20,c=2,r=1,m=0;eF5jZGJmpAD9Z2AgA0FsJEPjf4ZRvSQE+Gg4E5/GRsOKnmFFdpkDAKscRJQ=<ESC>\
+kept 1200
+== Kitty, tmux: sent again
+<ESC>_Ga=T,U=1,q=2,f=24,o=z,i=4251322937,s=20,v=20,c=2,r=1,m=0;eF5jZGJmpAD9Z2AgA0FsJEPjf4ZRvSQE+Gg4E5/GRsOKnmFFdpkDAKscRJQ=<ESC>\
+== Placed, plain: sent
+<ESC>_Ga=t,q=2,f=24,o=z,i=4251322937,s=20,v=20,m=0;eF5jZGJmpAD9Z2AgA0FsJEPjf4ZRvSQE+Gg4E5/GRsOKnmFFdpkDAKscRJQ=<ESC>\
+kept 1200
+== Placed, plain: sent again
+<ESC>_Ga=t,q=2,f=24,o=z,i=4251322937,s=20,v=20,m=0;eF5jZGJmpAD9Z2AgA0FsJEPjf4ZRvSQE+Gg4E5/GRsOKnmFFdpkDAKscRJQ=<ESC>\
+== Placed, tmux: sent
+<ESC>_Ga=t,q=2,f=24,o=z,i=4251322937,s=20,v=20,m=0;eF5jZGJmpAD9Z2AgA0FsJEPjf4ZRvSQE+Gg4E5/GRsOKnmFFdpkDAKscRJQ=<ESC>\
+kept 1200
+== Placed, tmux: sent again
+<ESC>_Ga=t,q=2,f=24,o=z,i=4251322937,s=20,v=20,m=0;eF5jZGJmpAD9Z2AgA0FsJEPjf4ZRvSQE+Gg4E5/GRsOKnmFFdpkDAKscRJQ=<ESC>\
