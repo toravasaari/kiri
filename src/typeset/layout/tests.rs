@@ -1478,3 +1478,76 @@ fn the_planner_and_the_layout_make_the_same_key_for_a_page() {
     );
     assert_eq!(planned.len(), 3);
 }
+
+/// The rows the lines of `lines` take together, as the view adds them up.
+fn rows_taken(lines: &[crate::typeset::style::Line]) -> usize {
+    lines.iter().map(|line| usize::from(line.rows())).sum()
+}
+
+#[test]
+fn a_far_page_is_a_few_stand_in_lines_as_tall_as_its_rows_and_never_taller_than_the_window() {
+    use crate::typeset::inputs::NearPages;
+    let document = three_pages();
+    let base = layout(&document, &page_inputs());
+    let mut inputs = page_inputs();
+    // The window has 20 rows, and page 2 is the near one.
+    inputs.near_pages = Some(NearPages {
+        pages: 2..=2,
+        rows: 20,
+    });
+    let lines = layout(&document, &inputs);
+    // The same height, with far fewer lines: page 1 of 43 rows is 20, 20 and
+    // 3, page 3 of 297 rows is fourteen of 20 and one of 17.
+    assert_eq!(rows_taken(&lines), rows_taken(&base));
+    let stand_ins: Vec<u8> = (lines.iter())
+        .filter(|line| line.stand_in > 0)
+        .map(|line| line.stand_in)
+        .collect();
+    let mut want = vec![20, 20, 3];
+    want.extend([20; 14]);
+    want.push(17);
+    assert_eq!(stand_ins, want);
+    // Only the near page keeps its picture's rows, and a stand-in shows
+    // nothing.
+    assert_eq!(
+        pictures(&lines),
+        [("page 2".to_owned(), 60, 22, 22)],
+        "the near page is its rows"
+    );
+    assert!(
+        (lines.iter().filter(|line| line.stand_in > 0)).all(|line| line.is_blank()),
+        "a stand-in is blank"
+    );
+}
+
+#[test]
+fn a_page_that_failed_keeps_its_error_lines_when_it_is_far() {
+    use crate::typeset::images::ImageError;
+    use crate::typeset::inputs::NearPages;
+    let document = three_pages();
+    let mut inputs = page_inputs();
+    inputs.near_pages = Some(NearPages {
+        pages: 2..=2,
+        rows: 20,
+    });
+    let key = ImageKey::Page {
+        document: 0,
+        number: 1,
+        width: 640,
+    };
+    inputs
+        .images
+        .insert(key, Err(ImageError::PageLimit("too slow".into())));
+    let lines = layout(&document, &inputs);
+    // Its error lines, as when it is near, and no stand-in among them.
+    let first = lines.iter().find(|line| !line.is_blank()).unwrap();
+    let text: String = first.spans.iter().map(|span| span.text.as_str()).collect();
+    assert!(text.contains("page 1"), "{text}");
+    assert_eq!(lines.iter().filter(|line| line.stand_in > 0).count(), 15);
+}
+
+#[test]
+fn without_a_near_pages_choice_every_page_is_its_rows() {
+    let lines = layout(&three_pages(), &page_inputs());
+    assert!(lines.iter().all(|line| line.stand_in == 0));
+}

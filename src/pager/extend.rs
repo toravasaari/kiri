@@ -179,7 +179,7 @@ pub(crate) fn laying_out(laid: &Laid, content: Content) -> String {
             return Some(usize::from(percent));
         }
         let (at, of) = match content {
-            Content::Document(document) => (*pos.path.first()?, document.blocks.len()),
+            Content::Document(document) => (pos.top_block()?, document.blocks.len()),
             Content::Files(files) => (pos.file, files.len()),
         };
         (at * 100).checked_div(of)

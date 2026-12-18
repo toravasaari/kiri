@@ -76,6 +76,8 @@ pub(crate) fn begin(
     inputs: &Inputs,
     size: usize,
 ) -> Laid {
+    #[cfg(test)]
+    LAYOUTS.with(|made| made.set(made.get() + 1));
     let files = match content {
         Content::Document(_) => 1,
         Content::Files(files) => files.len(),
@@ -490,6 +492,29 @@ thread_local! {
     /// How many stretches of large blocks the layouts on this thread laid
     /// out or measured.
     static STRETCHES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    /// How many layouts the pager made on this thread: [`begin`] is called
+    /// once for each.
+    static LAYOUTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    /// How many lines the layout of the round that ended last had.
+    static LINES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Notes that a round ended with a layout of `lines` lines, in the tests.
+#[cfg(test)]
+pub(crate) fn lines_noted(lines: usize) {
+    LINES.with(|noted| noted.set(lines));
+}
+
+/// How many lines the layout of the round that ended last had, in the tests.
+#[cfg(test)]
+pub(crate) fn lines_last() -> usize {
+    LINES.with(std::cell::Cell::get)
+}
+
+/// How many layouts were begun on this thread, in the tests.
+#[cfg(test)]
+pub(crate) fn layouts_begun() -> usize {
+    LAYOUTS.with(std::cell::Cell::get)
 }
 
 /// How many stretches of large blocks the layouts on this thread laid out

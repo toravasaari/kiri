@@ -10,8 +10,29 @@ use std::rc::Rc;
 use super::*;
 use crate::images::{Job, Loads, Source};
 use crate::load::testing::{Arrival, Expecting};
+use crate::present::seen::Seen;
 use crate::typeset::images::size::PageRoom;
 use crate::typeset::model::{Block, PdfPage};
+
+/// The window of the PDF tests, in columns and rows, and its cells in pixels.
+pub(super) const COLUMNS: u16 = 80;
+pub(super) const ROWS: u16 = 24;
+pub(super) const CELL: (u16, u16) = (10, 20);
+
+/// The height in points of a page of 200 points wide, as A4's shape: in the
+/// window above it is [`PAGE_ROWS`] rows, and with the blank line between
+/// two pages [`PAGE_LINES`] lines.
+pub(super) const A4_HEIGHT: f32 = 283.0;
+pub(super) const PAGE_ROWS: usize = 57;
+pub(super) const PAGE_LINES: usize = PAGE_ROWS + 1;
+
+/// The capabilities of the window above: kitty, with cells of [`CELL`].
+pub(super) fn caps() -> Capabilities {
+    Capabilities {
+        cell_pixels: Some(CELL),
+        ..Capabilities::kitty(COLUMNS)
+    }
+}
 
 /// `count` pages of 200 by 100 points: in a window of 80 columns they are
 /// 800 by 400 pixels, 20 rows of cells of 10 by 20, 1.28 MB each.
@@ -20,14 +41,14 @@ fn pages(count: usize) -> Document {
 }
 
 /// `count` pages of 200 points wide and `height` high.
-fn pages_of(count: usize, height: f32) -> Document {
+pub(super) fn pages_of(count: usize, height: f32) -> Document {
     let page = |number| Block::PdfPage(PdfPage::new(number, 200.0, height));
     Document::new((1..=count).map(page).collect())
 }
 
 /// The jobs of the pages of the document, as the frontend's planner makes
 /// them, with no worker.
-fn planner<'a>() -> Planner<'a> {
+pub(super) fn planner<'a>() -> Planner<'a> {
     Box::new(|planned, caps, _| match planned.content {
         Content::Document(document) => (document.blocks.iter())
             .filter_map(|block| match block {
@@ -56,17 +77,17 @@ struct Run {
 }
 
 /// The number of the page `key` is.
-fn number(key: &ImageKey) -> usize {
+pub(super) fn number(key: &ImageKey) -> usize {
     match key {
         ImageKey::Page { number, .. } => *number,
         key => panic!("{key:?}"),
     }
 }
 
-/// Runs the pager on `count` pages in a window of 80 × 24 cells of 10 × 20
-/// pixels, typing `keys` after a frame each, and bringing each page that
-/// starts as `brings` says: a picture of its size, or why not. With
-/// `budget` bytes of pictures to keep, when it is given.
+/// Runs the pager on `count` pages in the window above, typing `keys`
+/// after a frame each, and bringing each page that starts as `brings` says:
+/// a picture of its size, or why not. With `budget` bytes of pictures to
+/// keep, when it is given.
 fn run(
     count: usize,
     keys: &[&[u8]],
@@ -83,35 +104,61 @@ fn run_of(
     budget: Option<usize>,
     brings: impl Fn(usize) -> Result<Source, ImageError> + 'static,
 ) -> Run {
-    let runner = Expecting::default();
     let started: Rc<RefCell<Vec<usize>>> = Rc::default();
     let running: Rc<RefCell<Vec<(usize, Arrival)>>> = Rc::default();
-    let mut terminal = Fake::new(80, 24, keys);
-    let (noted, record, bring) = (runner.clone(), started.clone(), running.clone());
-    terminal.hook = Some(Box::new(move |_| {
-        for (key, arrival) in noted.0.borrow_mut().drain(..) {
-            record.borrow_mut().push(number(&key));
-            bring.borrow_mut().push((number(&key), arrival));
-        }
-        for (page, arrival) in bring.borrow_mut().drain(..) {
-            if !arrival.stopped() {
-                arrival.come(brings(page));
-            }
-        }
-    }));
-    let mut inputs = Inputs::new(Capabilities {
-        cell_pixels: Some((10, 20)),
-        ..Capabilities::kitty(80)
-    });
-    let options = Options {
+    let (record, bring) = (started.clone(), running.clone());
+    drive(
+        &document,
+        keys,
+        Some(budget.unwrap_or(256_000_000)),
+        |terminal, runner| {
+            let noted = runner.clone();
+            terminal.hook = Some(Box::new(move |_| {
+                for (key, arrival) in noted.0.borrow_mut().drain(..) {
+                    record.borrow_mut().push(number(&key));
+                    bring.borrow_mut().push((number(&key), arrival));
+                }
+                for (page, arrival) in bring.borrow_mut().drain(..) {
+                    if !arrival.stopped() {
+                        arrival.come(brings(page));
+                    }
+                }
+            }));
+        },
+        || {},
+    );
+    let started = started.borrow().clone();
+    Run { started }
+}
+
+/// The rig of the PDF tests: the pager on `document` in the window above,
+/// reading `keys`, with the worker left out (`runner` notes the jobs that
+/// start). `setup` readies the terminal, as with a hook or window sizes;
+/// `budget` is the bytes of pictures to keep, the default when `None`;
+/// `start` runs just before the first round, after the rig is built.
+/// Gives what the frames showed.
+pub(super) fn drive(
+    document: &Document,
+    keys: &[&[u8]],
+    budget: Option<usize>,
+    setup: impl FnOnce(&mut Fake, &Expecting),
+    start: impl FnOnce(),
+) -> Vec<Seen> {
+    let runner = Expecting::default();
+    let mut terminal = Fake::new(COLUMNS, ROWS, keys);
+    setup(&mut terminal, &runner);
+    let mut inputs = Inputs::new(caps());
+    let mut options = Options {
         planner: Some(planner()),
-        image_budget: budget.unwrap_or(256_000_000),
         ..Options::new(SearchCase::Smart)
     };
+    if let Some(budget) = budget {
+        options.image_budget = budget;
+    }
     let mut loads = Loads::with(Box::new(runner));
     let session = session_for(&options);
     let mut driver = Driver::new(
-        Content::Document(&document),
+        Content::Document(document),
         None,
         session,
         &mut inputs,
@@ -119,15 +166,15 @@ fn run_of(
         &mut loads,
         &mut terminal,
     );
+    start();
     while driver.round().unwrap() {}
     drop(driver);
     loads.halt();
-    let started = started.borrow().clone();
-    Run { started }
+    terminal.seen().to_vec()
 }
 
 /// A picture of a page of 800 by 400 pixels.
-fn picture(_: usize) -> Result<Source, ImageError> {
+pub(super) fn picture(_: usize) -> Result<Source, ImageError> {
     Ok(Source::Raster(image::RgbaImage::new(800, 400)))
 }
 

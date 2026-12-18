@@ -540,8 +540,8 @@ fn a_resize_that_changes_the_rows_of_the_bar_is_found_alike() {
 
 #[test]
 fn the_wheel_over_the_bar_and_a_drag_of_its_border_are_alike() {
-    use super::sidebar::{wheel_down, wheel_up};
     use super::sidebar_mouse::{drag, press, release};
+    use super::{wheel_down, wheel_up};
     let source: String = (0..30).map(|n| format!("# H{n:02}\n\nline\n\n")).collect();
     let mut case = Case::new(
         &source,

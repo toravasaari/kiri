@@ -5,7 +5,7 @@
 //! The window is 120 × 12: the bar has 11 rows, and `many(30)` lists
 //! 30 headings, `H00` to `H29`, each a paragraph apart.
 
-use super::sidebar::{many, wheel_down};
+use super::sidebar::many;
 use super::*;
 use crate::session::areas::Role;
 use crate::session::sidebar::Visibility;
