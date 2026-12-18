@@ -365,3 +365,80 @@ fn a_css_pixel_is_a_twentieth_of_the_cell_height_and_a_picture_takes_the_room_it
         Some((150, 75))
     );
 }
+
+fn room(columns: u16, rows: u16) -> PageRoom {
+    PageRoom {
+        cell: (10, 20),
+        columns,
+        rows,
+    }
+}
+
+/// The box and the draw width of a page of `points`.
+fn paged(points: (f64, f64), room: PageRoom) -> Option<((u32, u32, u16, u16), u32)> {
+    let fit = page_fit(points, room)?;
+    let size = fit.size;
+    Some((
+        (size.width, size.height, size.columns, size.rows),
+        fit.draw_width,
+    ))
+}
+
+#[test]
+fn a_page_is_as_wide_as_the_room_whatever_its_natural_size() {
+    // A4 in 80 columns of 10 pixels: 800 pixels wide, drawn 832 wide.
+    let a4 = (595.28, 841.89);
+    assert_eq!(paged(a4, room(80, 297)), Some(((800, 1131, 80, 57), 832)));
+    // A page of a hundred points is enlarged to the room, not kept small.
+    let small = (100.0, 100.0);
+    assert_eq!(paged(small, room(80, 297)), Some(((800, 800, 80, 40), 832)));
+}
+
+#[test]
+fn the_width_a_page_is_drawn_at_is_rounded_up_to_a_multiple_of_64_pixels() {
+    let square = (100.0, 100.0);
+    let drawn = |columns| paged(square, room(columns, 297)).map(|(_, drawn)| drawn);
+    // 640 pixels are a multiple already; one column more goes to the next.
+    assert_eq!(drawn(64), Some(640));
+    assert_eq!(drawn(65), Some(704));
+    // Dragging a window's edge by a column or two keeps the width.
+    assert_eq!(drawn(80), drawn(81));
+    assert_eq!(drawn(81), drawn(83));
+    assert_ne!(drawn(83), drawn(84));
+}
+
+#[test]
+fn a_tall_page_is_shrunk_to_the_rows_an_image_may_cover() {
+    // 100 × 10000 points at 800 pixels would be 80000 pixels tall.
+    let tall = (100.0, 10_000.0);
+    assert_eq!(paged(tall, room(80, 297)), Some(((59, 5940, 6, 297), 64)));
+}
+
+#[test]
+fn a_page_is_never_drawn_more_than_65532_pixels_on_a_side() {
+    let tall = (100.0, 10_000.0);
+    // With no row cap, as sixel has none, the hayro's cap is the one.
+    let (shown, drawn) = paged(tall, room(80, u16::MAX)).unwrap();
+    assert_eq!((shown.0, shown.1), (655, 65532));
+    // The width rounded up would make the page 70400 tall.
+    assert_eq!(drawn, 655);
+    assert!(fitted_height(100.0, 10_000.0, drawn) <= LARGEST_PAGE);
+    let wide = (10_000.0, 100.0);
+    let room = PageRoom {
+        cell: (10, 20),
+        columns: u16::MAX,
+        rows: 5,
+    };
+    let (shown, drawn) = paged(wide, room).unwrap();
+    assert_eq!(shown.0, 5 * 20 * 100);
+    assert!(drawn <= LARGEST_PAGE);
+}
+
+#[test]
+fn there_is_no_fit_without_room_or_without_a_size() {
+    let a4 = (595.28, 841.89);
+    assert_eq!(page_fit(a4, room(0, 297)), None);
+    assert_eq!(page_fit(a4, room(80, 0)), None);
+    assert_eq!(page_fit((0.0, 100.0), room(80, 297)), None);
+    assert_eq!(page_fit((f64::NAN, 100.0), room(80, 297)), None);
+}

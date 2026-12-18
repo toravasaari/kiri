@@ -19,10 +19,7 @@ use hayro::vello_cpu::{Pixmap, RasterizerSettings, RenderContext, Resources, Tar
 use hayro::{RenderCache, RenderSettings};
 use image::RgbaImage;
 
-/// The widest and the tallest page drawn, in pixels: hayro draws into a
-/// canvas whose sides fit in 16 bits, and one row or column more than this
-/// panics in `vello_common`. A taller page is the pager's to cut.
-pub(crate) const LARGEST_PIXELS: u32 = 65532;
+pub(crate) use super::size::LARGEST_PAGE as LARGEST_PIXELS;
 
 /// The longest side of a page in points that is taken as a page: about
 /// 350 metres. A box larger than this, or one that is not a number, is
@@ -86,13 +83,7 @@ impl Pdf {
     }
 }
 
-/// The height in whole pixels of a page `points_wide` by `points_tall`
-/// drawn `width` pixels wide, at least 1.
-pub(crate) fn fitted_height(points_wide: f32, points_tall: f32, width: u32) -> u32 {
-    let height = f64::from(points_tall) * f64::from(width) / f64::from(points_wide);
-    // `as` saturates a height past `u32::MAX`, which is refused all the same.
-    (height.round() as u32).max(1)
-}
+pub(crate) use super::size::fitted_height;
 
 /// The size of `page`, the page `index`, as [`Pdf::size`] says.
 fn page_size(page: &Page<'_>, index: usize) -> Result<(f32, f32), String> {
