@@ -2073,6 +2073,10 @@ go.
   again, which reading mode does not since G2.8. About a page of them past the view should stay. Seen in
   kitty and Ghostty; not known whether kiri reads them again or the
   terminal's own budget deletes them.
+- A picture near the view could be sent to the terminal ahead, while the
+  pager waits for keys, so that the frame that first shows it writes only
+  its cells; at the cost of the terminal's memory for pictures never
+  scrolled to. Only for terminals that keep their images.
 
 ## Bugs
 
