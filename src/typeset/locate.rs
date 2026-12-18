@@ -424,6 +424,7 @@ pub(crate) fn whole_point_sorts() -> usize {
 
 #[cfg(test)]
 thread_local! {
+    /// How many times a map built its `tails` on this thread.
     static TAILS_BUILT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
