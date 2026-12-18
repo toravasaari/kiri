@@ -1421,3 +1421,47 @@ fn a_page_let_go_and_laid_out_again_gives_the_map_its_answers_and_band_numbers_b
     );
     assert_eq!(band_ids(&map), ids, "the band numbers");
 }
+
+/// A map of no lines, with the points at `lines` of blocks `blocks`.
+fn map_of_points(old: &[usize], new: &[usize]) -> Map {
+    let mut map = Map::new(&[], &Blocks::default());
+    let point = |(line, block): (usize, &usize)| (Pos::block(0, &[*block]), line);
+    map.points = old.iter().enumerate().map(point).collect();
+    let at = map.points.len();
+    map.points.extend(
+        new.iter()
+            .enumerate()
+            .map(|(line, block)| point((line + at, block))),
+    );
+    map
+}
+
+fn blocks_of(map: &Map) -> Vec<usize> {
+    map.points.iter().map(|(pos, _)| pos.path[0]).collect()
+}
+
+#[test]
+fn new_points_that_start_in_order_and_hold_a_smaller_one_later_are_sorted() {
+    let mut map = map_of_points(&[1, 3, 5], &[6, 7, 2, 8]);
+    map.sort_points(3);
+    assert_eq!(blocks_of(&map), [1, 2, 3, 5, 6, 7, 8]);
+}
+
+#[test]
+fn new_points_below_the_last_old_one_are_sorted_with_it_and_equal_ones_keep_their_order() {
+    let mut map = map_of_points(&[1, 3, 5], &[3, 0, 5]);
+    map.sort_points(3);
+    assert_eq!(blocks_of(&map), [0, 1, 3, 3, 5, 5]);
+    // Equal places stay in the order they were added in: the old line first.
+    let lines: Vec<usize> = map.points.iter().map(|(_, line)| *line).collect();
+    assert_eq!(lines, [4, 0, 1, 3, 2, 5]);
+}
+
+#[test]
+fn new_points_in_order_after_the_old_ones_are_not_sorted_whole() {
+    let mut map = map_of_points(&[1, 3, 5], &[5, 6]);
+    let before = whole_point_sorts();
+    map.sort_points(3);
+    assert_eq!(whole_point_sorts(), before);
+    assert_eq!(blocks_of(&map), [1, 3, 5, 5, 6]);
+}

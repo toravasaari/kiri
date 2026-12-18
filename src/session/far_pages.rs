@@ -331,6 +331,27 @@ mod tests {
         assert_eq!(choice.rows, 200);
     }
 
+    #[test]
+    fn a_layout_of_many_pages_with_a_map_sorts_the_points_whole_a_few_times() {
+        use crate::typeset::laid::Laid;
+        // A view at the end lays the far pages one at a time, and the map
+        // goes on after each: sorting all the points for each page is
+        // quadratic.
+        let document = pages(2000);
+        let content = Content::Document(&document);
+        let mut inputs = crate::typeset::inputs::Inputs::new(caps());
+        inputs.near_pages = near_of(content, (None, Some(&Need::End)), &caps(), 23);
+        assert!(inputs.near_pages.is_some());
+        let mut laid = Laid::begin(content, 0, &inputs);
+        laid.map();
+        let before = crate::typeset::locate::whole_point_sorts();
+        while !laid.is_whole() {
+            laid.extend(content, &inputs, laid.len() + 1);
+        }
+        let sorts = crate::typeset::locate::whole_point_sorts() - before;
+        assert!(sorts <= 5, "{sorts} whole sorts of the points");
+    }
+
     /// The lines and map of a Markdown document of two paragraphs, a blank
     /// line between them.
     fn two_paragraphs() -> (Vec<Line>, Map) {
