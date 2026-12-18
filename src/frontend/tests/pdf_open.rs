@@ -142,3 +142,34 @@ fn sigint_while_the_open_waits() {
 fn ctrl_c_while_the_open_waits_ends_kiri() {
     super::wait::passes_alone_in("pdf_open", "sigint_while_the_open_waits");
 }
+
+#[test]
+fn a_page_that_fails_shows_why_in_its_place() {
+    use crate::images::ImageError;
+    use crate::load::worker::failure::Failure as Why;
+    // One page of each reason, each a few rows tall so that all show.
+    let reasons = [
+        Why::Cpu,
+        Why::Heap,
+        Why::Changed,
+        Why::Undrawn("no box".into()),
+    ];
+    let sizes = [(200.0, 20.0); 4];
+    let mut sim = opened_by(&crate::frontend::sim::opening(&sizes));
+    for (at, why) in reasons.iter().enumerate() {
+        let width = super::pdf::drawn_width(sizes[0]);
+        let error = ImageError::Page(why.to_string());
+        sim = sim.loads_page(at + 1, width, std::time::Duration::ZERO, Err(error));
+    }
+    let ran = sim.keys(1000, "q").kiri(&["three-pages.pdf"]);
+    assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
+    let seen = ran.texts().join("\n");
+    for told in [
+        "page 1: too slow (CPU limit)",
+        "page 2: too big (memory limit)",
+        "page 3: the file changed, reload",
+        "page 4: could not be drawn: no box",
+    ] {
+        assert!(seen.contains(told), "{told:?} in {seen}");
+    }
+}

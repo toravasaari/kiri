@@ -351,7 +351,7 @@ How the worker ended, or what it answered, says why a request failed:
 |---|---|
 | `SIGXCPU`, the CPU time limit | too slow (CPU limit) |
 | `SIGABRT` after `memory allocation of N bytes failed`, the heap limit | too big (memory limit) |
-| `SIGBUS`, a mapped file that changed, or a new worker's other pages | the file changed |
+| `SIGBUS`, a mapped file that changed, an error answer `the file changed`, or a new worker's other pages | the file changed, reload |
 | the time on the clock passed | too slow |
 | an error answer, a panic (exit status 101) or any other end | could not be drawn: the reason |
 | an answer the protocol does not allow | worker spoke wrongly: why |

@@ -14,6 +14,8 @@ use std::process::ExitStatus;
 
 use rustix::process::Signal;
 
+use super::protocol::FILE_CHANGED;
+
 /// Why a request came to nothing, as the pager tells it.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Failure {
@@ -40,7 +42,7 @@ impl fmt::Display for Failure {
         match self {
             Failure::Cpu => f.write_str("too slow (CPU limit)"),
             Failure::Heap => f.write_str("too big (memory limit)"),
-            Failure::Changed => f.write_str("the file changed"),
+            Failure::Changed => f.write_str("the file changed, reload"),
             Failure::Slow => f.write_str("too slow"),
             Failure::Undrawn(why) => write!(f, "could not be drawn: {why}"),
             Failure::Spoke(why) => write!(f, "worker spoke wrongly: {why}"),
@@ -72,6 +74,7 @@ pub(crate) enum How {
 /// place where a signal, an exit status or an answer becomes a reason.
 pub(crate) fn failure(how: How) -> Failure {
     match how {
+        How::Answered(line) if line == FILE_CHANGED => Failure::Changed,
         How::Answered(line) => Failure::Undrawn(one_line(&line)),
         How::Refused(why) => Failure::Spoke(one_line(&why)),
         How::TimedOut => Failure::Slow,

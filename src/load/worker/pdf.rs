@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 use image::RgbaImage;
 
-use super::protocol::{FileIdentity, LISTED, Size, Source};
+use super::protocol::{FILE_CHANGED, FileIdentity, LISTED, Size, Source};
 use super::serve::{Opened, Work};
 use crate::typeset::images::pdf::{A4, Pdf};
 
@@ -66,7 +66,7 @@ impl Work for Drawing {
         if let Some((file, opened)) = &self.file
             && identity(file)? != *opened
         {
-            return Err("the file changed".into());
+            return Err(FILE_CHANGED.into());
         }
         page
     }
