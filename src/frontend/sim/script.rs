@@ -461,7 +461,12 @@ impl Sim {
     /// `--doctor` does, through [`show_document`], with the settings and
     /// the script of [`Sim::kiri`].
     pub(crate) fn report(self, markdown: &str) -> Ran {
-        self.go(&[], Some(markdown))
+        self.go(&[], Some(parse(markdown)))
+    }
+
+    /// [`Sim::report`] of a document that is already made.
+    pub(crate) fn report_document(self, document: crate::typeset::model::Document) -> Ran {
+        self.go(&[], Some(document))
     }
 
     /// Fails the test that sets what only [`Sim::run`] takes, or two ways
@@ -497,7 +502,7 @@ impl Sim {
     }
 
     #[expect(clippy::too_many_lines)]
-    pub(super) fn go(self, files: &[&str], report: Option<&str>) -> Ran {
+    pub(super) fn go(self, files: &[&str], report: Option<crate::typeset::model::Document>) -> Ran {
         self.check_for_kiri();
         let Sim {
             columns,
@@ -561,7 +566,7 @@ impl Sim {
             changes.iter().for_each(|change| change(&mut settings));
             settings
         };
-        if let Some(markdown) = report {
+        if let Some(document) = report {
             let settings = settings();
             let caps = platform.capabilities(
                 settings.mode,
@@ -569,7 +574,6 @@ impl Sim {
                 settings.passthrough,
                 settings.colors,
             );
-            let document = parse(markdown);
             let name = "kiri --report";
             let paging = settings.paging;
             let result = show_document(

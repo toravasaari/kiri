@@ -124,3 +124,23 @@ fn the_handle_of_a_worker_starts_only_for_a_pdf_that_is_shown() {
         .piped();
     assert_eq!(started_by(piped, &["three-pages.pdf", "a.md"]), 0);
 }
+
+#[test]
+fn a_document_of_pages_that_is_printed_is_told_and_the_run_goes_on() {
+    use crate::typeset::model::{Block, Document, PdfPage};
+    // As a short PDF would be under `paging = auto`: pages reach the print.
+    let pages = Document::new(vec![Block::PdfPage(PdfPage::new(1, 595.0, 842.0))]);
+    let ran = on_kitty(40)
+        .settings(|settings| settings.paging = crate::session::settings::Paging::Never)
+        .report_document(pages);
+    assert!(
+        matches!(ran.result, Some(Err(crate::frontend::Failure::Told))),
+        "{:?}",
+        ran.result
+    );
+    assert_eq!(
+        ran.err,
+        "kiri: kiri --report: PDF pages are not shown yet\n"
+    );
+    assert_eq!(ran.out, "");
+}
