@@ -44,6 +44,9 @@ use crate::typeset::stretch::{self, Stretch};
 use crate::typeset::style::Line;
 use crate::typeset::walk::{Place, Walk};
 
+#[cfg(test)]
+use crate::testing::Counter;
+
 /// `document` laid out, without the table of its blocks, as [`file`] has
 /// it.
 pub fn layout(document: &Document, inputs: &Inputs) -> Vec<Line> {
@@ -77,7 +80,7 @@ pub(crate) fn begin(
     size: usize,
 ) -> Laid {
     #[cfg(test)]
-    LAYOUTS.with(|made| made.set(made.get() + 1));
+    LAYOUTS.with(Counter::bump);
     let files = match content {
         Content::Document(_) => 1,
         Content::Files(files) => files.len(),
@@ -491,12 +494,12 @@ pub struct Colouring<'a> {
 thread_local! {
     /// How many stretches of large blocks the layouts on this thread laid
     /// out or measured.
-    static STRETCHES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static STRETCHES: Counter = const { Counter::new() };
     /// How many layouts the pager made on this thread: [`begin`] is called
     /// once for each.
-    static LAYOUTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static LAYOUTS: Counter = const { Counter::new() };
     /// How many lines the layout of the round that ended last had.
-    static LINES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static LINES: Counter = const { Counter::new() };
 }
 
 /// Notes that a round ended with a layout of `lines` lines, in the tests.
@@ -508,26 +511,26 @@ pub(crate) fn lines_noted(lines: usize) {
 /// How many lines the layout of the round that ended last had, in the tests.
 #[cfg(test)]
 pub(crate) fn lines_last() -> usize {
-    LINES.with(std::cell::Cell::get)
+    LINES.with(Counter::get)
 }
 
 /// How many layouts were begun on this thread, in the tests.
 #[cfg(test)]
 pub(crate) fn layouts_begun() -> usize {
-    LAYOUTS.with(std::cell::Cell::get)
+    LAYOUTS.with(Counter::get)
 }
 
 /// How many stretches of large blocks the layouts on this thread laid out
 /// or measured, each time one was.
 #[cfg(test)]
 pub(crate) fn stretches_done() -> usize {
-    STRETCHES.with(std::cell::Cell::get)
+    STRETCHES.with(Counter::get)
 }
 
 /// Counts a stretch laid out or measured, in the tests.
 pub(super) fn stretch_done() {
     #[cfg(test)]
-    STRETCHES.with(|done| done.set(done.get() + 1));
+    STRETCHES.with(Counter::bump);
 }
 
 /// What is laid out: one document, or several files one after another.

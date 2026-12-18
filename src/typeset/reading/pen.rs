@@ -30,6 +30,9 @@ use crate::typeset::stretch::Cut;
 use crate::typeset::theme::Look as Resolved;
 use crate::typeset::walk::{Place, Walk};
 
+#[cfg(test)]
+use crate::testing::Counter;
+
 /// The widest the text is, in font sizes.
 const TEXT_WIDTH: f32 = 42.0;
 /// How much wider than the text the area is that tables and code may
@@ -164,26 +167,26 @@ const WINDOW: usize = 64;
 thread_local! {
     /// How many blocks were handed to the layout of pages on this thread,
     /// which the tests of the cost of a run count.
-    static HANDED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static HANDED: Counter = const { Counter::new() };
 }
 
 /// How many blocks were handed to the layout of pages on this thread.
 #[cfg(test)]
 pub(crate) fn handed() -> usize {
-    HANDED.with(std::cell::Cell::get)
+    HANDED.with(Counter::get)
 }
 
 #[cfg(test)]
 thread_local! {
     /// How many times the layout of pages was called on this thread.
-    static CALLS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static CALLS: Counter = const { Counter::new() };
 }
 
 /// How many times the layout of pages was called on this thread, each time
 /// a window of blocks was handed to it.
 #[cfg(test)]
 pub(crate) fn calls() -> usize {
-    CALLS.with(std::cell::Cell::get)
+    CALLS.with(Counter::get)
 }
 
 /// The pen of reading mode, with the cell layout's pen for what it does not
@@ -375,8 +378,8 @@ impl<'a, 'd> Pixels<'a, 'd> {
                 setting.open = self.open.clone();
                 #[cfg(test)]
                 {
-                    HANDED.with(|handed| handed.set(handed.get() + blocks.len()));
-                    CALLS.with(|calls| calls.set(calls.get() + 1));
+                    HANDED.with(|counter| counter.add(blocks.len()));
+                    CALLS.with(Counter::bump);
                 }
                 engine::lines(&blocks, &ids, self.reading, &setting)
             };
