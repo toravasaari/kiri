@@ -27,7 +27,7 @@ use crate::load::worker::protocol::Source;
 use crate::load::worker::share::Share;
 use crate::session::plan;
 use crate::session::settings::Paging;
-use crate::term::progress::DELAY;
+use crate::term::progress::{DELAY, while_waiting};
 use crate::typeset::diagnostic::{Code, Diagnostic};
 use crate::typeset::model::{Block, Document, PdfPage};
 
@@ -144,47 +144,54 @@ pub(super) fn open(
 }
 
 /// Waits for the open `receiver` brings, and tells with a line on standard
-/// error, a terminal, that it waits once it has gone on for a moment. A
-/// signal that `guard` catches stops the wait.
+/// error, a terminal, that it waits once it has gone on for a moment, as any
+/// wait of kiri's does ([`while_waiting`]). A signal that `guard` catches
+/// stops the wait.
 fn wait(
     platform: &dyn Platform,
     receiver: &Receiver<Result<Pages, WorkerFailure>>,
     guard: &mut Guard,
 ) -> Result<Result<Pages, WorkerFailure>, Failure> {
     guard.catch(platform.interrupt());
-    let (start, mut told) = (Instant::now(), false);
-    let tell = platform.stderr_is_terminal();
-    let wipe = |told: bool| {
-        if told {
-            let mut out = platform.stderr();
-            let _ = write!(out, "\r\x1b[2K");
-            let _ = out.flush();
+    let (mut opened, mut signal) = (None, None);
+    let wait = |most: Duration| {
+        let end = Instant::now() + most;
+        loop {
+            let left = end.saturating_duration_since(Instant::now());
+            match receiver.recv_timeout(left.min(STEP)) {
+                Ok(pages) => opened = Some(pages),
+                Err(RecvTimeoutError::Disconnected) => opened = Some(Err(WorkerFailure::Stopped)),
+                Err(RecvTimeoutError::Timeout) => {}
+            }
+            signal = guard.signal();
+            if opened.is_some() || signal.is_some() {
+                return true;
+            }
+            if Instant::now() >= end {
+                return false;
+            }
         }
     };
-    let opened = loop {
-        match receiver.recv_timeout(STEP) {
-            Ok(opened) => break opened,
-            Err(RecvTimeoutError::Disconnected) => break Err(WorkerFailure::Stopped),
-            Err(RecvTimeoutError::Timeout) => {}
-        }
-        if let Some(signal) = guard.signal() {
-            wipe(told);
-            return Err(guard.stopped(signal));
-        }
-        if tell && !told && start.elapsed() >= DELAY {
-            let mut out = platform.stderr();
-            let _ = write!(out, "\r\x1b[2Kkiri: opening the PDF…");
-            let _ = out.flush();
-            told = true;
-        }
+    let out: Box<dyn Write> = match platform.stderr_is_terminal() {
+        true => Box::new(platform.stderr()),
+        false => Box::new(std::io::sink()),
     };
-    wipe(told);
+    // The open ends by itself, at the handle's deadline.
+    let text = "kiri: opening the PDF…";
+    while_waiting(out, DELAY, FOREVER, text, wait);
+    if let Some(signal) = signal {
+        return Err(guard.stopped(signal));
+    }
     // A signal that came as the open came is not lost.
-    match guard.release() {
-        Some(signal) => Err(Failure::Signal(signal)),
-        None => Ok(opened),
+    match (guard.release(), opened) {
+        (Some(signal), _) => Err(Failure::Signal(signal)),
+        (None, Some(opened)) => Ok(opened),
+        (None, None) => Ok(Err(WorkerFailure::Stopped)),
     }
 }
+
+/// A limit for a wait that ends by itself.
+const FOREVER: Duration = Duration::from_secs(365 * 24 * 3600);
 
 /// What is told of a worker that could not open the document: its own
 /// words when it gave an error, and otherwise how it failed.
