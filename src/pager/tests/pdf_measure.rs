@@ -84,34 +84,44 @@ fn run(count: usize) -> Run {
     let running: Rc<RefCell<Vec<(usize, Arrival)>>> = Rc::default();
     let stamps: Rc<RefCell<Vec<Stamp>>> = Rc::default();
     let (bring, stamped) = (running.clone(), stamps.clone());
-    let (began, layouts_before) = (Instant::now(), layouts_begun());
-    drive(&document, &keys, Some(256_000_000), |terminal, runner| {
-        // The size is read at each read: the same, but at the resize.
-        terminal.sizes = (0..keys.len())
-            .map(|read| window(COLUMNS, ROWS + u16::from(read == resize_at)))
-            .collect();
-        let noted = runner.clone();
-        terminal.hook = Some(Box::new(move |_| {
-            // The stamp is taken before the pictures come: a read's work
-            // ends where the next read starts.
-            let mut arrived = false;
-            for (key, arrival) in noted.0.borrow_mut().drain(..) {
-                bring.borrow_mut().push((number(&key), arrival));
-            }
-            for (page, arrival) in bring.borrow_mut().drain(..) {
-                if !arrival.stopped() {
-                    arrived = true;
-                    arrival.come(picture(page));
+    // The first layout is timed from just before the first round, not
+    // from before the rig is built.
+    let began: Rc<RefCell<Option<(Instant, usize)>>> = Rc::default();
+    let start = began.clone();
+    drive(
+        &document,
+        &keys,
+        Some(256_000_000),
+        |terminal, runner| {
+            // The size is read at each read: the same, but at the resize.
+            terminal.sizes = (0..keys.len())
+                .map(|read| window(COLUMNS, ROWS + u16::from(read == resize_at)))
+                .collect();
+            let noted = runner.clone();
+            terminal.hook = Some(Box::new(move |_| {
+                // The stamp is taken before the pictures come: a read's work
+                // ends where the next read starts.
+                let mut arrived = false;
+                for (key, arrival) in noted.0.borrow_mut().drain(..) {
+                    bring.borrow_mut().push((number(&key), arrival));
                 }
-            }
-            stamped.borrow_mut().push(Stamp {
-                at: Instant::now(),
-                layouts: layouts_begun(),
-                lines: lines_last(),
-                arrived,
-            });
-        }));
-    });
+                for (page, arrival) in bring.borrow_mut().drain(..) {
+                    if !arrival.stopped() {
+                        arrived = true;
+                        arrival.come(picture(page));
+                    }
+                }
+                stamped.borrow_mut().push(Stamp {
+                    at: Instant::now(),
+                    layouts: layouts_begun(),
+                    lines: lines_last(),
+                    arrived,
+                });
+            }));
+        },
+        move || *start.borrow_mut() = Some((Instant::now(), layouts_begun())),
+    );
+    let (began, layouts_before) = began.borrow().expect("the first round starts");
     let stamps = stamps.borrow();
     let reads = stamps
         .windows(2)

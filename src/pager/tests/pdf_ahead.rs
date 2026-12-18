@@ -84,9 +84,10 @@ pub(super) fn number(key: &ImageKey) -> usize {
     }
 }
 
-/// Runs the pager on `count` pages in the window above, typing `keys` after a frame each, and bringing each page that
-/// starts as `brings` says: a picture of its size, or why not. With
-/// `budget` bytes of pictures to keep, when it is given.
+/// Runs the pager on `count` pages in the window above, typing `keys`
+/// after a frame each, and bringing each page that starts as `brings` says:
+/// a picture of its size, or why not. With `budget` bytes of pictures to
+/// keep, when it is given.
 fn run(
     count: usize,
     keys: &[&[u8]],
@@ -124,6 +125,7 @@ fn run_of(
                 }
             }));
         },
+        || {},
     );
     let started = started.borrow().clone();
     Run { started }
@@ -132,13 +134,15 @@ fn run_of(
 /// The rig of the PDF tests: the pager on `document` in the window above,
 /// reading `keys`, with the worker left out (`runner` notes the jobs that
 /// start). `setup` readies the terminal, as with a hook or window sizes;
-/// `budget` is the bytes of pictures to keep, the default when `None`.
+/// `budget` is the bytes of pictures to keep, the default when `None`;
+/// `start` runs just before the first round, after the rig is built.
 /// Gives what the frames showed.
 pub(super) fn drive(
     document: &Document,
     keys: &[&[u8]],
     budget: Option<usize>,
     setup: impl FnOnce(&mut Fake, &Expecting),
+    start: impl FnOnce(),
 ) -> Vec<Seen> {
     let runner = Expecting::default();
     let mut terminal = Fake::new(COLUMNS, ROWS, keys);
@@ -162,6 +166,7 @@ pub(super) fn drive(
         &mut loads,
         &mut terminal,
     );
+    start();
     while driver.round().unwrap() {}
     drop(driver);
     loads.halt();

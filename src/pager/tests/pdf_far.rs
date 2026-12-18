@@ -21,11 +21,17 @@ fn screens_resized(count: usize, keys: &[&[u8]], resize: Option<usize>) -> Vec<S
 
 /// [`screens_resized`] for `document`.
 fn screens_of(document: Document, keys: &[&[u8]], resize: Option<usize>) -> Vec<Seen> {
-    drive(&document, keys, None, |terminal, _| {
-        terminal.sizes = (0..keys.len())
-            .map(|read| window(COLUMNS, ROWS + u16::from(Some(read) == resize)))
-            .collect();
-    })
+    drive(
+        &document,
+        keys,
+        None,
+        |terminal, _| {
+            terminal.sizes = (0..keys.len())
+                .map(|read| window(COLUMNS, ROWS + u16::from(Some(read) == resize)))
+                .collect();
+        },
+        || {},
+    )
 }
 
 /// The rows of the document in `seen`, without the status line.
