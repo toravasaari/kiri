@@ -56,6 +56,7 @@ mod long_blocks;
 mod measure;
 mod opening;
 mod panel_grip;
+mod pdf_ahead;
 mod placed;
 mod placement;
 mod reading;

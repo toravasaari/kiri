@@ -626,6 +626,8 @@ impl Origin<'_, '_> {
             eviction::protected(held, budget, Some(note), back)
         };
         let wanted = eviction::wanted(&keys, &goes, &first, held, protected);
+        let ahead = (self.planned_room).map(|_| loading::look_ahead(lines, visible.clone()));
+        let wanted = eviction::drawn_ahead(wanted, &keys, ahead, (images, budget));
         self.loads.want(&self.planned, wanted);
         self.wanted_at = Some(visible);
     }

@@ -314,6 +314,9 @@ impl Threads {
             let image = match page {
                 Ok(image) => Ok(Loaded::Pixels(Source::Raster(image))),
                 Err(Failure::Stopped) => return,
+                Err(why @ (Failure::Cpu | Failure::Heap | Failure::Slow)) => {
+                    Err(ImageError::PageLimit(why.to_string()))
+                }
                 Err(why) => Err(ImageError::Page(why.to_string())),
             };
             // Nobody to take it once the loads are dropped.
