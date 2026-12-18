@@ -200,12 +200,17 @@ fn take_stills(loads: &mut Loads, writer: &mut Writer) {
     }
 }
 
-/// Has `loads` prepare off the loop the stills of the placements of `lines`
-/// near the view, of which `visible` are in view, that `writer` lists, and
-/// stop those it no longer lists.
-fn start_stills(loads: &mut Loads, writer: &mut Writer, lines: &[Line], visible: Range<usize>) {
-    let jobs = writer.still_jobs(lines, visible);
+/// A draw's work on the stills prepared off the loop, with `near` the lines
+/// near the view: takes those that came, tells `writer` what is near, has
+/// `loads` prepare the stills of the placements near the view that `writer`
+/// lists and stop those it no longer lists, and takes again those that a
+/// lane made at once.
+fn prepare_stills(loads: &mut Loads, writer: &mut Writer, near: Near<'_>) {
+    take_stills(loads, writer);
+    writer.near(std::slice::from_ref(&near));
+    let jobs = writer.still_jobs(near.lines, near.visible);
     loads.want_stills(jobs, writer.preparing_still());
+    take_stills(loads, writer);
 }
 
 /// Has `source`'s loads build the frames of `picture` from `jobs`: a piece
@@ -252,14 +257,12 @@ pub(super) fn draw(
     let visible = view.visible();
     let span = near_span(&visible, view.rows(), lines.len());
     let shifted = visible.start.saturating_sub(span.start)..visible.end.saturating_sub(span.start);
-    take_stills(source.loads, writer);
-    writer.near(&[Near {
-        lines: &lines[span.clone()],
-        visible: shifted.clone(),
+    let near = Near {
+        lines: &lines[span],
+        visible: shifted,
         drawn: &frame.lines,
-    }]);
-    start_stills(source.loads, writer, &lines[span], shifted);
-    take_stills(source.loads, writer);
+    };
+    prepare_stills(source.loads, writer, near);
     // The pictures in view were shown now, which the budget of decoded
     // pictures lets go of last.
     writer.images().touch(eviction::in_view(lines, visible));
@@ -370,12 +373,14 @@ mod tests {
         (images, placement, lines)
     }
 
-    /// A draw's work on the stills, with the line of text alone in view:
-    /// take what came, start what is near, and take again.
+    /// A draw's work on the stills, with the line of text alone in view.
     fn draw_stills(loads: &mut Loads, writer: &mut Writer, lines: &[Line]) {
-        take_stills(loads, writer);
-        start_stills(loads, writer, lines, 0..1);
-        take_stills(loads, writer);
+        let near = Near {
+            lines,
+            visible: 0..1,
+            drawn: lines,
+        };
+        prepare_stills(loads, writer, near);
     }
 
     #[test]
