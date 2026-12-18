@@ -632,27 +632,27 @@ impl Origin<'_, '_> {
         self.wanted_at = Some(visible);
     }
 
-    /// Tells the loads again what is wanted when the view has moved since
-    /// they were last told and some picture was let go of, so that one that
-    /// comes near is read again while the round goes on; and has the round
-    /// end when the store holds more than the budget and the top has
-    /// pictures to let go of ([`eviction::lets_go`]). Otherwise nothing, so
-    /// that a scroll walks no lines, except in a PDF, whose pages are told at each move.
-    /// The two share the walk of the lines, which goes out from the view
-    /// only as far as the budget needs ([`Note::of`]). The copies of a view
-    /// that closed go too, once no frame shows them: a round may not start
-    /// again soon, now that a picture a copy holds is not read again.
+    /// Tells the loads again what is wanted when a move asks for it
+    /// ([`loading::on_move`]), and has the round end when the store holds
+    /// more than the budget and the top has pictures to let go of
+    /// ([`eviction::lets_go`]). The two share the walk of the lines, which
+    /// goes out from the view only as far as the budget needs
+    /// ([`Note::of`]). The copies of a view that closed go too, once no
+    /// frame shows them: a round may not start again soon.
     fn moved(&mut self, images: &crate::images::Images, lines: &[Line], visible: Range<usize>) {
         self.copied.forget_closed();
         let mut note = None;
-        let told = self.wanted_at.as_ref() == Some(&visible);
-        // The pages of a PDF are drawn as the view comes to them, so a move
-        // tells the loads again whether or not a picture was let go of.
-        let pages = self.planned_room.is_some();
-        if (images.has_evicted() || pages) && !told && self.arrived.is_empty() {
+        let step = loading::on_move(
+            images.has_evicted(),
+            self.planned_room.is_some(),
+            self.wanted_at.as_ref() == Some(&visible),
+            !self.arrived.is_empty(),
+            self.weighed_at.as_ref() == Some(&visible),
+        );
+        if step.tell {
             self.want_with(images, lines, visible.clone(), &mut note);
         }
-        if self.weighed_at.as_ref() != Some(&visible) {
+        if step.weigh {
             self.weighed_at = Some(visible.clone());
             let copies = self.copies();
             // The keys are cloned in the closure, which `lets_go` calls only
