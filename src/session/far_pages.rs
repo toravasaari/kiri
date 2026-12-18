@@ -120,11 +120,10 @@ pub(crate) fn reaches_stand_in(layout: &Layout) -> bool {
         return false;
     }
     // The end of the window, as a line: the first whose rows pass its rows.
-    let heights = view.heights();
     let mut rows = 0;
     let mut end = top;
     while end < lines.len() && rows < view.rows() {
-        rows += heights[end];
+        rows += view.rows_in(end..end + 1);
         end += 1;
     }
     let start = go_back(lines.len(), layout.map, top, 2);
@@ -199,7 +198,7 @@ pub(crate) fn anchor_of(layout: &Layout, exact: bool) -> Anchor {
 fn anchor_in(lines: &[Line], view: &View, map: &Map, exact: bool) -> Anchor {
     match view.anchor(map, exact) {
         Anchor::At { pos, lines: count } => Anchor::At {
-            lines: rows_between(lines, view.heights(), map, &pos, view.top()).unwrap_or(count),
+            lines: rows_between(lines, view, map, &pos).unwrap_or(count),
             pos,
         },
         anchor => anchor,
@@ -211,21 +210,14 @@ fn anchor_in(lines: &[Line], view: &View, map: &Map, exact: bool) -> Anchor {
 /// line shows `pos`. The check keeps stand-ins two pages from the window, so
 /// only a jump past the near pages (none in a PDF yet, but a link or the
 /// contents bar later) puts one there.
-fn rows_between(
-    lines: &[Line],
-    heights: &[usize],
-    map: &Map,
-    pos: &Pos,
-    top: usize,
-) -> Option<isize> {
+fn rows_between(lines: &[Line], view: &View, map: &Map, pos: &Pos) -> Option<isize> {
+    let top = view.top();
     let at = map.line_of(pos)?;
     let (low, high) = (at.min(top), at.max(top));
     if !lines.get(low..high)?.iter().any(|line| line.stand_in > 0) {
         return None;
     }
-    let rows = heights
-        .get(low..high)
-        .map_or(0, |taken| taken.iter().sum::<usize>()) as isize;
+    let rows = view.rows_in(low..high) as isize;
     Some(if top >= at { rows } else { -rows })
 }
 
