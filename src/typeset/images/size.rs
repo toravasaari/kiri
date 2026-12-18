@@ -337,6 +337,12 @@ pub fn page_fit(points: (f64, f64), room: PageRoom) -> Option<PageFit> {
     })
 }
 
+/// The rows a page of `points` takes in `room`, one when it has no size or
+/// there is no room: the rows of [`page_fit`]'s box.
+pub fn page_rows(points: (f64, f64), room: PageRoom) -> usize {
+    page_fit(points, room).map_or(1, |fit| usize::from(fit.size.rows).max(1))
+}
+
 /// The width a page is drawn at to be shown `width` pixels wide: `width`
 /// rounded up to a multiple of [`PAGE_STEP`], but not so wide that the page
 /// would be taller than [`LARGEST_PAGE`] or wider.

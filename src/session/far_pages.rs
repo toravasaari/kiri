@@ -19,7 +19,7 @@ use crate::session::frame::Layout;
 use crate::session::view::{Anchor, Need, View};
 use crate::typeset::caps::Capabilities;
 use crate::typeset::driver::Content;
-use crate::typeset::images::size::{PageRoom, page_fit};
+use crate::typeset::images::size::{PageRoom, page_rows};
 use crate::typeset::inputs::NearPages;
 use crate::typeset::locate::Map;
 use crate::typeset::model::Block;
@@ -36,12 +36,11 @@ const SPARE: usize = 2;
 
 /// The rows a page takes in a window of a terminal with `caps`, one if it
 /// has no size.
-fn rows_of(block: &Block, caps: &Capabilities) -> usize {
+fn page_rows_of(block: &Block, caps: &Capabilities) -> usize {
     let Block::PdfPage(page) = block else {
         return 1;
     };
-    let room = PageRoom::of(caps);
-    page_fit(page.points(), room).map_or(1, |fit| usize::from(fit.size.rows).max(1))
+    page_rows(page.points(), PageRoom::of(caps))
 }
 
 /// The pages of `content` laid out as their rows, and how tall a stand-in is,
@@ -80,15 +79,15 @@ pub(crate) fn near_of(
     if at_end {
         let mut seen = 0;
         while from > 0 && seen < rows {
-            seen += rows_of(&blocks[from], caps);
+            seen += page_rows_of(&blocks[from], caps);
             from -= 1;
         }
         to = last;
     } else {
-        let mut seen = rows_of(&blocks[to], caps);
+        let mut seen = page_rows_of(&blocks[to], caps);
         while to < last && seen < offset + rows {
             to += 1;
-            seen += rows_of(&blocks[to], caps);
+            seen += page_rows_of(&blocks[to], caps);
         }
     }
     // One page up for a top found at the place below it, one that the check

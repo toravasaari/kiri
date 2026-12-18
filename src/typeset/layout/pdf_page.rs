@@ -9,7 +9,7 @@
 
 use super::{Layout, image_rows};
 use crate::typeset::images::ImageKey;
-use crate::typeset::images::size::{PageRoom, Placement, Shows, page_fit};
+use crate::typeset::images::size::{PageRoom, Placement, Shows, page_fit, page_rows};
 use crate::typeset::model::{Inline, PdfPage};
 use crate::typeset::rendition::{self, PictureState};
 use crate::typeset::style::{Line, Style};
@@ -25,7 +25,8 @@ impl Layout<'_> {
             let reason = format!("page {}: {error}", page.number);
             return self.error_lines(&reason, width);
         }
-        let fit = page_fit(page.points(), PageRoom::of(self.caps));
+        let room = PageRoom::of(self.caps);
+        let fit = page_fit(page.points(), room);
         if self.caps.draws_images()
             && let Some(fit) = fit
         {
@@ -45,7 +46,7 @@ impl Layout<'_> {
                 .near_pages
                 .filter(|near| !near.pages.contains(&page.number))
             {
-                return stand_ins(fit.size.rows, near.rows);
+                return stand_ins(page_rows(page.points(), room), near.rows);
             }
             let columns = usize::from(fit.size.columns);
             let mut lines = image_rows(Placement::block(key.clone(), fit.size, shows));
@@ -63,8 +64,8 @@ impl Layout<'_> {
 }
 
 /// Lines that stand in the place of `rows` rows, each of at most `most`.
-fn stand_ins(rows: u16, most: u8) -> Vec<Line> {
-    let most = u16::from(most.max(1));
+fn stand_ins(rows: usize, most: u8) -> Vec<Line> {
+    let most = usize::from(most.max(1));
     (0..rows.div_ceil(most))
         .map(|at| {
             let mut line = Line::blank();
