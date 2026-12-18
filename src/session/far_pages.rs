@@ -106,7 +106,7 @@ pub(crate) fn near_of(
 
 /// The index of the top-level block `pos` is in, at most `last`.
 fn block_of(pos: &Pos, last: usize) -> usize {
-    pos.path.first().copied().unwrap_or(0).min(last)
+    pos.top_block().unwrap_or(0).min(last)
 }
 
 /// Whether a stand-in is in the window of `layout`'s view, or within a page
@@ -136,7 +136,7 @@ pub(crate) fn reaches_stand_in(layout: &Layout) -> bool {
 /// from the map; `None` for a line that shows no place, as the blank line
 /// between two pages.
 fn page_on(map: &Map, line: usize) -> Option<usize> {
-    map.first_on(line).and_then(|pos| pos.path.first().copied())
+    map.first_on(line).and_then(Pos::top_block)
 }
 
 /// The line where the `pages`-th page before the one `line` is in starts: a
