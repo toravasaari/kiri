@@ -725,7 +725,6 @@ pub struct Prepared<'a> {
 /// adapter that made it writes without more work.
 #[derive(Debug)]
 pub struct PreparedStill {
-    pub image: Identity,
     pub width: u32,
     pub height: u32,
     /// Whether the image is opaque, scanned once, as it was made.
@@ -750,13 +749,8 @@ impl PreparedStill {
 /// What an adapter makes a still ready to send with: plain data, so that
 /// it can go to another thread.
 pub trait PrepareStill: Send + Sync + std::fmt::Debug {
-    /// The still `canvas`, of image `image`, ready to send with `effort`.
-    fn prepare(
-        &self,
-        image: Identity,
-        canvas: &RgbaImage,
-        effort: Effort,
-    ) -> io::Result<PreparedStill>;
+    /// The still `canvas` ready to send with `effort`.
+    fn prepare(&self, canvas: &RgbaImage, effort: Effort) -> io::Result<PreparedStill>;
 }
 
 /// What a check found out about an image.

@@ -170,7 +170,7 @@ impl Scaled {
         effort: Effort,
     ) -> io::Result<Self> {
         if let (Some(maker), true) = (maker, self.later.is_empty()) {
-            self.prepared = Some(maker.prepare(self.id, &self.pixels, effort)?);
+            self.prepared = Some(maker.prepare(&self.pixels, effort)?);
         }
         Ok(self)
     }

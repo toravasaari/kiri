@@ -8,7 +8,7 @@ use std::io;
 
 use image::RgbaImage;
 
-use crate::present::adapter::{Identity, PrepareStill, PreparedStill};
+use crate::present::adapter::{PrepareStill, PreparedStill};
 use crate::present::kitty::adapter::pixels;
 use crate::present::kitty::graphics;
 use crate::typeset::caps::Effort;
@@ -22,16 +22,10 @@ use crate::typeset::caps::Effort;
 pub struct Still;
 
 impl PrepareStill for Still {
-    fn prepare(
-        &self,
-        image: Identity,
-        canvas: &RgbaImage,
-        effort: Effort,
-    ) -> io::Result<PreparedStill> {
+    fn prepare(&self, canvas: &RgbaImage, effort: Effort) -> io::Result<PreparedStill> {
         let (opaque, payload) = graphics::prepared(&pixels(canvas), effort)?;
         let (width, height) = canvas.dimensions();
         Ok(PreparedStill {
-            image,
             width,
             height,
             opaque,
