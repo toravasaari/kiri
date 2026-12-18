@@ -324,6 +324,42 @@ pub enum Block {
     /// file drawn as one. Its pixels come with the file, keyed by its
     /// name, rather than from a URL in a document.
     ImageFile(String),
+    /// A page of a PDF, shown as an image on its own as wide as the window
+    /// gives it: the page and its size, which the worker's open told. Its
+    /// pixels are drawn by the worker, keyed by the document, the page and
+    /// the width.
+    PdfPage(PdfPage),
+}
+
+/// A page of a PDF: its number and its size in points, from the worker's
+/// open. The size is whole hundredths of a point, so that a block compares
+/// and hashes, as a document's blocks do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct PdfPage {
+    /// The page's number, the first being 1.
+    pub number: usize,
+    /// Width and height in hundredths of a point.
+    size: (u32, u32),
+}
+
+impl PdfPage {
+    /// Page `number` of `width` by `height` points.
+    pub fn new(number: usize, width: f32, height: f32) -> Self {
+        // `as` saturates a size that is absurd or not a number.
+        let hundredths = |points: f32| (f64::from(points) * 100.0).round() as u32;
+        PdfPage {
+            number,
+            size: (hundredths(width), hundredths(height)),
+        }
+    }
+
+    /// Its width and height in points.
+    pub fn points(&self) -> (f64, f64) {
+        (
+            f64::from(self.size.0) / 100.0,
+            f64::from(self.size.1) / 100.0,
+        )
+    }
 }
 
 /// What a block holds of other blocks.
@@ -393,7 +429,8 @@ impl Block {
             | Self::Html(_)
             | Self::Note(_)
             | Self::Error(_)
-            | Self::ImageFile(_) => Contents::None,
+            | Self::ImageFile(_)
+            | Self::PdfPage(_) => Contents::None,
         }
     }
 
@@ -417,12 +454,13 @@ impl Block {
     }
 
     /// Whether a block is of the document. A message that a file could not
-    /// be shown, and a file shown alone, are not: they are kiri's own. A
+    /// be shown, a file shown alone and a page of a PDF are not: they are
+    /// kiri's own. A
     /// `Note` is of the document, though kiri writes it too: it is a remark
     /// on the document, such as the rows a capped table leaves out
     /// (`parse/csv.rs:197`), and reading mode lays it out.
     pub fn is_of_document(&self) -> bool {
-        !matches!(self, Self::Error(_) | Self::ImageFile(_))
+        !matches!(self, Self::Error(_) | Self::ImageFile(_) | Self::PdfPage(_))
     }
 
     /// The text a block has of its own, and which kind of text it is: the
@@ -450,7 +488,8 @@ impl Block {
             | Self::ThematicBreak
             | Self::Note(_)
             | Self::Error(_)
-            | Self::ImageFile(_) => None,
+            | Self::ImageFile(_)
+            | Self::PdfPage(_) => None,
         }
     }
 
@@ -527,6 +566,7 @@ impl Block {
             Block::Note(_) => "note",
             Block::Error(_) => "error",
             Block::ImageFile(_) => "image file",
+            Block::PdfPage(_) => "PDF page",
         }
     }
 }
@@ -1571,14 +1611,17 @@ mod tests {
     }
 
     #[test]
-    fn only_a_message_and_a_lone_image_file_are_not_of_the_document() {
+    fn only_a_message_a_lone_image_file_and_a_pdf_page_are_not_of_the_document() {
         for block in one_of_each_kind() {
-            let of_document = !matches!(block, Block::Error(_) | Block::ImageFile(_));
+            let of_document = !matches!(
+                block,
+                Block::Error(_) | Block::ImageFile(_) | Block::PdfPage(_)
+            );
             assert_eq!(block.is_of_document(), of_document, "{}", block.kind());
         }
     }
 
-    /// One block of each of the 17 kinds: the ten that the test of
+    /// One block of each of the 18 kinds: the ten that the test of
     /// `is_centred_in_wrapper` builds, then the rest. An alert is in it
     /// twice, with a title and without one.
     fn one_of_each_kind() -> Vec<Block> {
@@ -1634,6 +1677,7 @@ mod tests {
             definitions(&[("a", "x")]),
             Block::Error("e".into()),
             Block::ImageFile("i.png".into()),
+            Block::PdfPage(PdfPage::new(1, 595.0, 842.0)),
         ]
     }
 
@@ -1641,7 +1685,7 @@ mod tests {
     fn each_kind_of_block_has_the_part_its_text_is_numbered_by_today() {
         let blocks = one_of_each_kind();
         let kinds: std::collections::BTreeSet<&str> = blocks.iter().map(|b| b.kind()).collect();
-        assert_eq!(kinds.len(), 17, "one block of each kind: {kinds:?}");
+        assert_eq!(kinds.len(), 18, "one block of each kind: {kinds:?}");
         for block in &blocks {
             let part = match block {
                 Block::Heading { .. } | Block::Paragraph(_) | Block::Term(_) => {
@@ -1662,7 +1706,8 @@ mod tests {
                 | Block::ThematicBreak
                 | Block::Note(_)
                 | Block::Error(_)
-                | Block::ImageFile(_) => None,
+                | Block::ImageFile(_)
+                | Block::PdfPage(_) => None,
             };
             for candidate in [
                 text::Part::Content,

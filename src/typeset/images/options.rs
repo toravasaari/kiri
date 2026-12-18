@@ -15,6 +15,7 @@ use crate::typeset::diagrams::renderer::{NoRenderer, Renderer};
 use crate::typeset::diagrams::request::FormulaColors;
 use crate::typeset::fonts::Fonts;
 use crate::typeset::images::heading::{HeadingLook, LevelLook};
+use crate::typeset::images::size::PageRoom;
 use crate::typeset::model::Document;
 use crate::typeset::theme::{Paper, Theme as PageTheme};
 
@@ -74,6 +75,9 @@ pub struct Looks {
     pub diagram_base: u64,
     /// How headings are drawn as images; `None` draws none.
     pub headings: Option<HeadingLook>,
+    /// The room the pages of a PDF are shown in, whose width the keys of
+    /// the pages carry.
+    pub page: PageRoom,
     /// The fonts that text in the images is drawn with, whose fingerprint
     /// the keys of diagrams, formulas and headings carry; `None` for keys
     /// that name none. They are asked for the fingerprint only when a key
@@ -162,6 +166,7 @@ impl LoadOptions<'_> {
         Looks {
             diagram_base: diagram_look(self.theme, self.formula, self.panel),
             headings: self.headings,
+            page: PageRoom::default(),
             fonts: None,
         }
     }

@@ -33,6 +33,7 @@ use crate::load::loads::Wanted as Entry;
 use crate::load::url::file_path;
 use crate::session::look::Look;
 use crate::typeset::fonts::Fonts;
+use crate::typeset::images::size::PageRoom;
 use crate::typeset::laid::Laid;
 use crate::typeset::theme::Paper;
 
@@ -76,6 +77,7 @@ impl Loading<'_> {
                 self.settings.diagram_background_panel,
             ),
             headings: self.headings,
+            page: PageRoom::default(),
             fonts: Some(Arc::clone(&self.fonts)),
         }
     }
@@ -238,7 +240,7 @@ fn programs(wanted: &[(usize, Wanted<'_>)], renderers: Option<&Renderers>) -> Ve
         Wanted::Diagram { language, .. } => {
             renderers.is_some_and(|renderers| renderers.runs_programs_for([*language]))
         }
-        Wanted::Heading { .. } | Wanted::Url(_) | Wanted::File(_) => false,
+        Wanted::Heading { .. } | Wanted::Url(_) | Wanted::File(_) | Wanted::Page(_) => false,
     };
     wanted.iter().map(|(_, image)| program(image)).collect()
 }
@@ -282,6 +284,7 @@ fn job(
             };
             (Some(fetch), What::Decode)
         }
+        Wanted::Page(_) => unreachable!("a page's job comes with the worker"),
         Wanted::Diagram {
             language,
             source,
