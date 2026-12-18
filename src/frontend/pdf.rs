@@ -25,6 +25,13 @@ use super::route::Run;
 /// a page that it lacks fails.
 const STUB: [(f32, f32); 3] = [(595.0, 842.0), (842.0, 595.0), (300.0, 1200.0)];
 
+/// How many handles of workers this thread started, for the tests that say
+/// when one starts.
+#[cfg(test)]
+thread_local! {
+    pub(super) static STARTED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// A PDF's pages as a document, and the handle of the worker that draws
 /// them.
 pub(super) struct Pdf {
@@ -53,6 +60,8 @@ pub(super) fn has_pages(document: &Document) -> bool {
 /// `held`, as the pages of a document with the worker that draws them; `None`
 /// when the worker's handle cannot be made.
 pub(super) fn pdf(file: Option<&Path>, held: Option<Vec<u8>>) -> Option<Pdf> {
+    #[cfg(test)]
+    STARTED.with(|started| started.set(started.get() + 1));
     let source = match (held, file) {
         (Some(bytes), _) => Source::Bytes(bytes),
         (None, Some(file)) => Source::Path(file.to_path_buf()),

@@ -7,6 +7,7 @@
 use std::time::Duration;
 
 use super::{on_kitty, paged};
+use crate::frontend::sim::Sim;
 use crate::images::Source;
 use crate::session::settings::InitialLoad;
 use crate::typeset::caps::Capabilities;
@@ -100,4 +101,26 @@ fn a_pdf_on_a_terminal_is_paged_on_auto_as_its_pages_are_taller_than_the_window(
     assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
     assert_eq!(ran.err, "");
     assert!(ran.out.contains("\x1b_Ga=T,"), "{:?}", ran.out);
+}
+
+/// How many handles of workers the run of `sim` on the fixture started.
+fn started_by(sim: crate::frontend::sim::Sim, args: &[&str]) -> usize {
+    super::super::pdf::STARTED.with(|started| started.set(0));
+    let _ = sim.kiri(args);
+    super::super::pdf::STARTED.with(std::cell::Cell::get)
+}
+
+#[test]
+fn the_handle_of_a_worker_starts_only_for_a_pdf_that_is_shown() {
+    let shown = showing(Duration::from_millis(100)).keys(1000, "q");
+    assert_eq!(started_by(shown, &["three-pages.pdf"]), 1);
+    let images_off = paged(on_kitty(40), InitialLoad::Wait)
+        .settings(|settings| settings.images = crate::session::settings::ImageMode::Off)
+        .file_of("three-pages.pdf", THREE_PAGES);
+    assert_eq!(started_by(images_off, &["three-pages.pdf"]), 0);
+    let piped = Sim::new(40, 5)
+        .file_of("three-pages.pdf", THREE_PAGES)
+        .file("a.md", "alpha\n")
+        .piped();
+    assert_eq!(started_by(piped, &["three-pages.pdf", "a.md"]), 0);
 }

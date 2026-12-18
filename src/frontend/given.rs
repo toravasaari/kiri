@@ -52,8 +52,9 @@ pub(super) fn given_from(run: &Run, opened: Opened) -> Option<Given> {
     let mut worker = None;
     let shown = match opened.content {
         Content::Image { format, head, rest } => Shown::Image { format, head, rest },
-        Content::Pdf(held) => match (pdf::shows(run), pdf::pdf(file.as_deref(), held)) {
-            (true, Some(pdf)) => {
+        // The worker's handle starts only for a PDF that is shown.
+        Content::Pdf(held) => match pdf::shows(run).then(|| pdf::pdf(file.as_deref(), held)) {
+            Some(Some(pdf)) => {
                 worker = Some(pdf.worker);
                 Shown::Document {
                     document: pdf.document,
