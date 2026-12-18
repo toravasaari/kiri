@@ -161,6 +161,42 @@ pub fn dimmed_before(key: &ImageKey, images: &Images) -> Option<Placeholder> {
     Some(Placeholder::Dimmed(nearest.clone()))
 }
 
+/// Lets go of the pictures of the pages `came`, at the widths other than
+/// theirs and not among the `planned` keys: a page at a new width has
+/// replaced them, and the dimmed picture that stood in for it is a copy.
+pub fn drop_old_widths<'k>(
+    images: &mut Images,
+    came: &[ImageKey],
+    planned: impl IntoIterator<Item = &'k ImageKey>,
+) {
+    if came.is_empty() {
+        return;
+    }
+    let planned: HashSet<&ImageKey> = planned.into_iter().collect();
+    let same_page = |key: &ImageKey, other: &ImageKey| match (key, other) {
+        (
+            ImageKey::Page {
+                document, number, ..
+            },
+            ImageKey::Page {
+                document: d,
+                number: n,
+                ..
+            },
+        ) => (document, number) == (d, n),
+        _ => false,
+    };
+    let old: Vec<ImageKey> = (images.iter())
+        .map(|(key, _)| key)
+        .filter(|key| !planned.contains(key) && !came.contains(key))
+        .filter(|key| came.iter().any(|new| same_page(new, key)))
+        .cloned()
+        .collect();
+    for key in old {
+        images.remove(&key);
+    }
+}
+
 /// Whether the images of a run load at all: when the settings show images
 /// (`--no-images` turns them off) and the terminal draws them.
 pub fn images_wanted(images: crate::session::settings::ImageMode, caps: &Capabilities) -> bool {
