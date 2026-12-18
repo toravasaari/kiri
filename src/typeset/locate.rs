@@ -411,8 +411,8 @@ thread_local! {
 }
 
 /// Counts a sort of all the points of a map, in the tests.
+#[cfg(test)]
 fn whole_sort_done() {
-    #[cfg(test)]
     WHOLE_POINT_SORTS.with(|done| done.set(done.get() + 1));
 }
 
@@ -678,10 +678,17 @@ impl Map {
             || from >= self.points.len()
             || self.points[from - 1].0 <= self.points[from].0;
         if !in_order {
+            #[cfg(test)]
             whole_sort_done();
             self.points.sort_by(|a, b| a.0.cmp(&b.0));
         }
-        debug_assert!(self.points.windows(2).all(|pair| pair[0].0 <= pair[1].0));
+        // Those before `from` were in order; what changed is the new ones and
+        // where they meet the old, so only that is checked, not the whole.
+        let changed = if in_order { from.saturating_sub(1) } else { 0 };
+        debug_assert!(
+            (self.points[changed.min(self.points.len())..].windows(2))
+                .all(|pair| pair[0].0 <= pair[1].0)
+        );
     }
 
     /// Says where what the layout has not laid out starts: `None` when all
