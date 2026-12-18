@@ -183,3 +183,18 @@ fn a_still_whose_picture_was_evicted_is_let_go_and_no_longer_listed() {
     encoder.take_ready(ready, &Images::new(), &caps);
     assert_eq!(encoder.ready_stills(), 0);
 }
+
+#[test]
+fn a_still_made_from_something_else_than_what_its_placement_shows_is_let_go_as_it_comes() {
+    let (images, _, lines) = shown();
+    let caps = caps();
+    let mut encoder = Encoder::with(Sending::default(), &caps);
+    let jobs = encoder.still_jobs(&lines, 0..1, &images, &caps);
+    let (place, job) = jobs.first().expect("a still to prepare");
+    let other = StillJob {
+        run: Some(7),
+        ..job.clone()
+    };
+    encoder.take_ready(marked(place, &other), &images, &caps);
+    assert_eq!(encoder.ready_stills(), 0);
+}
