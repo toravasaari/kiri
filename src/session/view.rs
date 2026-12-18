@@ -128,8 +128,13 @@ pub struct View {
 
 impl View {
     /// The rows the lines in `lines` take together; 0 for a range that is
-    /// not all of lines the view has.
+    /// not all of lines the view has, which no caller asks for.
     pub(crate) fn rows_in(&self, lines: Range<usize>) -> usize {
+        debug_assert!(
+            lines.start <= lines.end && lines.end <= self.heights.len(),
+            "rows of lines {lines:?} of {}",
+            self.heights.len()
+        );
         self.heights
             .get(lines)
             .map_or(0, |taken| taken.iter().sum())
