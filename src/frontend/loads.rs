@@ -126,20 +126,20 @@ impl Guard {
     /// guard released by an earlier load catches them again. The new
     /// handlers are set before the old ones go, so that no signal falls
     /// between; with none given, the old ones stay.
-    fn catch(&mut self, new: Option<Interrupt>) {
+    pub(super) fn catch(&mut self, new: Option<Interrupt>) {
         if new.is_some() {
             self.0 = new;
         }
     }
 
     /// The signal that came, if one did.
-    fn signal(&self) -> Option<i32> {
+    pub(super) fn signal(&self) -> Option<i32> {
         self.0.as_ref().and_then(Interrupt::signal)
     }
 
     /// Makes the signals end kiri at once again, keeping the handlers; the
     /// signal that came before, if one did.
-    fn release(&self) -> Option<i32> {
+    pub(super) fn release(&self) -> Option<i32> {
         self.0.as_ref().and_then(Interrupt::release)
     }
 
@@ -148,6 +148,12 @@ impl Guard {
     fn stop(&self, loads: &mut Loads, signal: i32) -> Failure {
         loads.halt();
         loads.wait(crate::images::STOPPING);
+        Failure::Signal(self.release().unwrap_or(signal))
+    }
+
+    /// The failure of `signal`, which came while a wait went on that has
+    /// nothing of its own to stop: the signals end kiri again.
+    pub(super) fn stopped(&self, signal: i32) -> Failure {
         Failure::Signal(self.release().unwrap_or(signal))
     }
 

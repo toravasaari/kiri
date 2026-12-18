@@ -5,6 +5,9 @@ use super::world::{Log, SimRunner, Stream, World};
 use crate::config::{Environment, Passthrough};
 use crate::frontend::{Pause, Platform, Screen};
 use crate::images::Loads;
+use crate::load::worker::limits::Limits;
+use crate::load::worker::protocol::Source;
+use crate::load::worker::share::Share;
 use crate::present::adapter::{Cells, Identity, Sending};
 use crate::session::look::Look;
 use crate::term::testing::Recorded;
@@ -65,6 +68,11 @@ pub(super) struct SimPlatform {
     pub(super) terminal: RefCell<Option<SimTerminal>>,
     /// The fonts of the run: the fixture fonts, whatever is installed.
     pub(super) fonts: Arc<crate::typeset::fonts::Fonts>,
+    /// The shell script of the workers of a PDF, which stand in for kiri's
+    /// own; see [`Sim::worker`](super::Sim::worker).
+    pub(super) worker: String,
+    /// How long the workers' open may take on the clock.
+    pub(super) open_within: std::time::Duration,
 }
 
 impl SimPlatform {
@@ -92,6 +100,8 @@ impl SimPlatform {
             raising: None,
             terminal: RefCell::new(terminal),
             fonts: Arc::new(crate::typeset::fonts::Fonts::reading_fixture()),
+            worker: super::script::three_pages(),
+            open_within: std::time::Duration::from_secs(10),
         }
     }
 
@@ -110,6 +120,9 @@ pub(crate) enum Raise {
     Skip,
     /// As the wait opens its reader of keys.
     Open,
+    /// Once the signals are caught, as a wait that has no reader of keys
+    /// catches them, such as the wait for a PDF's open.
+    Caught,
     /// After the wait, before the pager's screen catches the signals, as
     /// while the pager lays the document out.
     Screen,
@@ -225,6 +238,17 @@ impl Platform for SimPlatform {
         Loads::with(Box::new(SimRunner { world }))
     }
 
+    /// A fake worker that the script says what it does, in place of kiri's
+    /// own, which in a test is the test's program.
+    fn worker(&self, source: Source, limits: Limits) -> io::Result<Share> {
+        use crate::load::worker::handle::Rules;
+        let rules = Rules {
+            open: self.open_within,
+            ..Rules::of(limits)
+        };
+        Share::fake(source, &self.worker, rules)
+    }
+
     fn pause(&self, keys: bool) -> Option<Box<dyn Pause + '_>> {
         // Without a terminal there are no keys to read, as for the real one.
         if keys && self.terminal.borrow().is_none() {
@@ -244,7 +268,9 @@ impl Platform for SimPlatform {
     /// process of its own catches for real.
     fn interrupt(&self) -> Option<crate::term::Interrupt> {
         self.noted_catch();
-        self.raising.and_then(|_| crate::term::Interrupt::catch())
+        let caught = self.raising.and_then(|_| crate::term::Interrupt::catch());
+        self.raise(Raise::Caught);
+        caught
     }
 
     fn reads_keys(&self) -> bool {

@@ -1,29 +1,35 @@
-//! A PDF shown in the pager: the document of its pages, one block a page,
-//! and the handle of the worker that draws them.
+//! A PDF shown in the pager: the open that tells how many pages there are
+//! and how large, the document of its pages, one block a page, and the handle
+//! of the worker that draws them.
 //!
-//! The pages are blocks (`Block::PdfPage`) of a document that is laid out
-//! and loaded as any other: the pager's planner gives each page a job that
-//! the worker's handle runs (`src/load/jobs.rs`). The open, which tells how
-//! many pages there are and how large, is a stub here: a fixed answer, the
-//! three pages of `tests/fixtures/pdf/three-pages.pdf`, so that this part
-//! stands alone. PDF-5.4 replaces it with the worker's own open and the wait
-//! for it.
+//! The frontend asks the worker's handle for the open and waits for it
+//! before the pager opens, as an image file is measured first, under the
+//! handle's own deadline for an open: a line tells after a moment that it
+//! waits, and Ctrl-C stops the wait. An encrypted or damaged PDF, a worker
+//! that fails and a PDF of no pages give a message, not a page. The pages
+//! are blocks (`Block::PdfPage`) of a document that is laid out and loaded
+//! as any other: the pager's planner gives each page a job that the worker's
+//! handle runs (`src/load/jobs.rs`).
 
+use std::io::Write;
 use std::path::Path;
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
+use std::time::{Duration, Instant};
 
+use crate::load::worker::failure::Failure as WorkerFailure;
+use crate::load::worker::handle::Pages;
 use crate::load::worker::limits::{self, Limits};
 use crate::load::worker::protocol::Source;
 use crate::load::worker::share::Share;
 use crate::session::plan;
 use crate::session::settings::Paging;
+use crate::term::progress::DELAY;
+use crate::typeset::diagnostic::{Code, Diagnostic};
 use crate::typeset::model::{Block, Document, PdfPage};
 
+use super::loads::Guard;
 use super::route::Run;
-
-/// The stub of the open's answer: the size in points of each page, those of
-/// `three-pages.pdf`. Another file shows its first pages at these sizes, and
-/// a page that it lacks fails.
-const STUB: [(f32, f32); 3] = [(595.0, 842.0), (842.0, 595.0), (300.0, 1200.0)];
+use super::{Failure, Platform};
 
 #[cfg(test)]
 thread_local! {
@@ -37,6 +43,8 @@ thread_local! {
 pub(super) struct Pdf {
     pub(super) document: Document,
     pub(super) worker: Share,
+    /// What is told of the document besides its pages.
+    pub(super) warnings: Vec<Diagnostic>,
 }
 
 /// Whether the PDF of `run` can be shown: it is the one file, the output is
@@ -56,24 +64,140 @@ pub(super) fn has_pages(document: &Document) -> bool {
     (document.blocks.iter()).any(|block| matches!(block, Block::PdfPage(_)))
 }
 
+/// How long the wait for the open sleeps before it looks again at whether a
+/// signal came and whether the line is due.
+const STEP: Duration = Duration::from_millis(50);
+
 /// The PDF in `file`, or held in memory when it came on standard input as
-/// `held`, as the pages of a document with the worker that draws them; `None`
-/// when the worker's handle cannot be made.
-pub(super) fn pdf(file: Option<&Path>, held: Option<Vec<u8>>) -> Option<Pdf> {
+/// `held`, opened by a worker: its pages as a document with the handle that
+/// draws them, or why it cannot be shown, as `name` is told. Waits for the
+/// worker's open, and a signal that `guard` catches meanwhile ends the wait
+/// and is the failure.
+pub(super) fn open(
+    run: &Run,
+    file: Option<&Path>,
+    held: Option<Vec<u8>>,
+    guard: &mut Guard,
+) -> Result<Result<Pdf, String>, Failure> {
     #[cfg(test)]
     STARTED.with(|started| started.set(started.get() + 1));
     let source = match (held, file) {
         (Some(bytes), _) => Source::Bytes(bytes),
         (None, Some(file)) => Source::Path(file.to_path_buf()),
-        (None, None) => return None,
+        (None, None) => return Ok(Err("there is no PDF to open".to_owned())),
     };
     let limits = Limits {
         cpu: limits::CPU,
-        heap: limits::HEAP,
+        heap: run.settings.max_worker_heap.bytes(),
     };
-    let worker = Share::start(source, limits).ok()?;
-    let pages = (STUB.iter().enumerate())
-        .map(|(at, &(width, height))| Block::PdfPage(PdfPage::new(at + 1, width, height)));
-    let document = Document::new(pages.collect());
-    Some(Pdf { document, worker })
+    let platform = run.context.platform;
+    let worker = match platform.worker(source, limits) {
+        Ok(worker) => worker,
+        Err(error) => return Ok(Err(format!("the worker cannot start: {error}"))),
+    };
+    let (sender, receiver) = mpsc::channel();
+    worker.open(move |pages| {
+        let _ = sender.send(pages);
+    });
+    let opened = match wait(platform, &receiver, guard) {
+        Ok(opened) => opened,
+        Err(failure) => {
+            worker.end();
+            return Err(failure);
+        }
+    };
+    match opened
+        .map_err(|why| open_failure(&why))
+        .and_then(|pages| pages_document(&pages))
+    {
+        Ok((document, warnings)) => Ok(Ok(Pdf {
+            document,
+            worker,
+            warnings,
+        })),
+        Err(why) => {
+            worker.end();
+            Ok(Err(why))
+        }
+    }
+}
+
+/// Waits for the open `receiver` brings, and tells with a line on standard
+/// error, a terminal, that it waits once it has gone on for a moment. A
+/// signal that `guard` catches stops the wait.
+fn wait(
+    platform: &dyn Platform,
+    receiver: &Receiver<Result<Pages, WorkerFailure>>,
+    guard: &mut Guard,
+) -> Result<Result<Pages, WorkerFailure>, Failure> {
+    guard.catch(platform.interrupt());
+    let (start, mut told) = (Instant::now(), false);
+    let tell = platform.stderr_is_terminal();
+    let wipe = |told: bool| {
+        if told {
+            let mut out = platform.stderr();
+            let _ = write!(out, "\r\x1b[2K");
+            let _ = out.flush();
+        }
+    };
+    let opened = loop {
+        match receiver.recv_timeout(STEP) {
+            Ok(opened) => break opened,
+            Err(RecvTimeoutError::Disconnected) => break Err(WorkerFailure::Stopped),
+            Err(RecvTimeoutError::Timeout) => {}
+        }
+        if let Some(signal) = guard.signal() {
+            wipe(told);
+            return Err(guard.stopped(signal));
+        }
+        if tell && !told && start.elapsed() >= DELAY {
+            let mut out = platform.stderr();
+            let _ = write!(out, "\r\x1b[2Kkiri: opening the PDF…");
+            let _ = out.flush();
+            told = true;
+        }
+    };
+    wipe(told);
+    // A signal that came as the open came is not lost.
+    match guard.release() {
+        Some(signal) => Err(Failure::Signal(signal)),
+        None => Ok(opened),
+    }
+}
+
+/// What is told of a worker that could not open the document: its own
+/// words when it gave an error, and otherwise how it failed.
+fn open_failure(failure: &WorkerFailure) -> String {
+    match failure {
+        WorkerFailure::Undrawn(why) => why.clone(),
+        WorkerFailure::Cpu => "the PDF is too slow to open (CPU limit)".to_owned(),
+        WorkerFailure::Heap => "the PDF is too big to open (memory limit)".to_owned(),
+        WorkerFailure::Slow => "the PDF is too slow to open".to_owned(),
+        WorkerFailure::Changed => "the file changed while it was opened".to_owned(),
+        WorkerFailure::Spoke(why) => format!("the worker spoke wrongly: {why}"),
+        WorkerFailure::Stopped => "the open was stopped".to_owned(),
+    }
+}
+
+/// The document of the pages `pages` lists, one block a page, with what is
+/// told of it: that a PDF of more pages than an open lists shows only those;
+/// why there is none when the PDF has no pages.
+fn pages_document(pages: &Pages) -> Result<(Document, Vec<Diagnostic>), String> {
+    if pages.count == 0 || pages.sizes.is_empty() {
+        return Err("the PDF has no pages".to_owned());
+    }
+    let blocks = (pages.sizes.iter().enumerate())
+        .map(|(at, size)| Block::PdfPage(PdfPage::new(at + 1, size.width, size.height)));
+    let warnings = match pages.count > pages.sizes.len() {
+        true => vec![Diagnostic::new(
+            Code::Pdf,
+            format!(
+                "the PDF has {} pages, of which the first {} are shown",
+                pages.count,
+                pages.sizes.len()
+            ),
+        )],
+        false => Vec::new(),
+    };
+    Ok((Document::new(blocks.collect()), warnings))
 }

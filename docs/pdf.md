@@ -25,21 +25,18 @@ Also built, on the pager's side of the pages ([The pages in the
 pager](#the-pages-in-the-pager)): the block of a page, its key, its fit and its
 job, and the draw of a page through the handle.
 
-Stubbed:
-
-- **The open.** What kiri takes the document's pages to be is a fixed answer,
-  the three pages of `tests/fixtures/pdf/three-pages.pdf` at their sizes,
-  whatever PDF is given; the worker is asked only to draw the pages, with no
-  `open` of the pager's own. The pages of another file therefore have the
-  wrong sizes, and a page it lacks fails.
+Also built, on the pager's side, **the open**: before the pager opens, kiri asks
+the worker how many pages the PDF has and how large each is, waits for the
+answer, and builds one block a page from it. An encrypted or damaged PDF, a
+PDF of no pages and a worker that fails are told as any file that cannot be
+opened is: `kiri: file.pdf: the PDF is encrypted`.
 
 Not built yet:
 
-- **The worker's own open in the pager**, and with it the messages for a PDF
-  that is not shown (`images = off`, a pipe, several files) and for one that
-  cannot be opened: a PDF there is told as it was before its pages were
-  shown, `PDF pages are not shown yet`. A PDF read again when it changes is
-  told that too.
+- **Reading a PDF again** when it changes, and the messages for a PDF that is
+  not shown (`images = off`, a pipe, several files): a PDF there is told as it
+  was before its pages were shown, `PDF pages are not shown yet`. A PDF read
+  again when it changes is told that too.
 
 ## How the worker is started
 

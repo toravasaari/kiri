@@ -108,7 +108,7 @@ pub(crate) struct Pages {
 /// The drop waits for the thread to end, up to a slice of its wait for an
 /// answer and longer when a reply is slow, so the last owner must not be
 /// dropped on the view's thread.
-pub(crate) struct Handle {
+pub struct Handle {
     lane: Lane,
     shared: Arc<Shared>,
     ender: Option<Ender>,
@@ -217,10 +217,6 @@ impl Handle {
     /// thread, and must not ask this handle anything: a request stopped
     /// before it starts is dropped with the queue locked, and its reply
     /// told then, so a reply is a channel send.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "PDF-5.4 starts the worker of a PDF")
-    )]
     pub(crate) fn open(&self, reply: impl FnOnce(Result<Pages, Failure>) + Send + 'static) {
         // An open has no picture of its own: it goes in the order it came,
         // after the pictures the view wants.

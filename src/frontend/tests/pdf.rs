@@ -1,8 +1,8 @@
 //! A PDF shown in the pager: its pages are blocks of a document, drawn by a
-//! worker. The open is a stub of three pages here (`pdf.rs`), so these tests
-//! stand on the fixture of that size and on what the pager makes of it; the
-//! pages come as the script says, and `tests/it/` draws them with the
-//! built program.
+//! worker. The simulated worker opens the fixture of three pages
+//! (`Sim::worker` says otherwise), so these tests stand on the fixture of
+//! that size and on what the pager makes of it; the pages come as the
+//! script says, and `tests/it/` draws them with the built program.
 
 use std::time::Duration;
 
@@ -20,7 +20,7 @@ const THREE_PAGES: &[u8] = include_bytes!("../../../tests/fixtures/pdf/three-pag
 
 /// The width a page of `points` is drawn at in a window of kitty 40 columns
 /// wide.
-fn drawn_width(points: (f32, f32)) -> u32 {
+pub(super) fn drawn_width(points: (f32, f32)) -> u32 {
     let page = PdfPage::new(1, points.0, points.1);
     match ImageKey::page(&page, PageRoom::of(&Capabilities::kitty(40))) {
         ImageKey::Page { width, .. } => width,
