@@ -21,10 +21,9 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use super::pdf_ahead::{number, pages_of, picture, planner};
+use super::pdf_ahead::{A4_HEIGHT, COLUMNS, ROWS, drive, number, pages_of, picture};
 use super::*;
-use crate::images::Loads;
-use crate::load::testing::{Arrival, Expecting};
+use crate::load::testing::Arrival;
 use crate::typeset::driver::{layouts_begun, lines_last};
 
 /// The reads that give the pictures of the first pages time to arrive.
@@ -67,7 +66,7 @@ struct Run {
 }
 
 fn run(count: usize) -> Run {
-    let document = pages_of(count, 283.0);
+    let document = pages_of(count, A4_HEIGHT);
     let mut reads: Vec<Vec<u8>> = vec![Vec::new(); OPENING];
     let end_at = reads.len();
     reads.push(b"\x1b[F".to_vec());
@@ -82,59 +81,37 @@ fn run(count: usize) -> Run {
     reads.push(b"q".to_vec());
     let keys: Vec<&[u8]> = reads.iter().map(Vec::as_slice).collect();
 
-    let runner = Expecting::default();
     let running: Rc<RefCell<Vec<(usize, Arrival)>>> = Rc::default();
     let stamps: Rc<RefCell<Vec<Stamp>>> = Rc::default();
-    let mut terminal = Fake::new(80, 24, &keys);
-    // The size is read at each read: the same, but at the resize.
-    terminal.sizes = (0..keys.len())
-        .map(|read| window(80, if read == resize_at { 25 } else { 24 }))
-        .collect();
-    let (noted, bring, stamped) = (runner.clone(), running.clone(), stamps.clone());
-    terminal.hook = Some(Box::new(move |_| {
-        // The stamp is taken before the pictures come: a read's work ends
-        // where the next read starts.
-        let mut arrived = false;
-        for (key, arrival) in noted.0.borrow_mut().drain(..) {
-            bring.borrow_mut().push((number(&key), arrival));
-        }
-        for (page, arrival) in bring.borrow_mut().drain(..) {
-            if !arrival.stopped() {
-                arrived = true;
-                arrival.come(picture(page));
-            }
-        }
-        stamped.borrow_mut().push(Stamp {
-            at: Instant::now(),
-            layouts: layouts_begun(),
-            lines: lines_last(),
-            arrived,
-        });
-    }));
-    let mut inputs = Inputs::new(Capabilities {
-        cell_pixels: Some((10, 20)),
-        ..Capabilities::kitty(80)
-    });
-    let options = Options {
-        planner: Some(planner()),
-        image_budget: 256_000_000,
-        ..Options::new(SearchCase::Smart)
-    };
-    let mut loads = Loads::with(Box::new(runner));
-    let session = session_for(&options);
-    let mut driver = Driver::new(
-        Content::Document(&document),
-        None,
-        session,
-        &mut inputs,
-        options,
-        &mut loads,
-        &mut terminal,
-    );
+    let (bring, stamped) = (running.clone(), stamps.clone());
     let (began, layouts_before) = (Instant::now(), layouts_begun());
-    while driver.round().unwrap() {}
-    drop(driver);
-    loads.halt();
+    drive(&document, &keys, Some(256_000_000), |terminal, runner| {
+        // The size is read at each read: the same, but at the resize.
+        terminal.sizes = (0..keys.len())
+            .map(|read| window(COLUMNS, ROWS + u16::from(read == resize_at)))
+            .collect();
+        let noted = runner.clone();
+        terminal.hook = Some(Box::new(move |_| {
+            // The stamp is taken before the pictures come: a read's work
+            // ends where the next read starts.
+            let mut arrived = false;
+            for (key, arrival) in noted.0.borrow_mut().drain(..) {
+                bring.borrow_mut().push((number(&key), arrival));
+            }
+            for (page, arrival) in bring.borrow_mut().drain(..) {
+                if !arrival.stopped() {
+                    arrived = true;
+                    arrival.come(picture(page));
+                }
+            }
+            stamped.borrow_mut().push(Stamp {
+                at: Instant::now(),
+                layouts: layouts_begun(),
+                lines: lines_last(),
+                arrived,
+            });
+        }));
+    });
     let stamps = stamps.borrow();
     let reads = stamps
         .windows(2)

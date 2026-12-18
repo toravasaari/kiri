@@ -4,10 +4,8 @@
 //! stays where the move put it across the layouts the view's coming near one
 //! makes.
 
-use super::pdf_ahead::{pages_of, planner};
+use super::pdf_ahead::{A4_HEIGHT, COLUMNS, PAGE_LINES, ROWS, caps, drive, pages_of};
 use super::*;
-use crate::images::Loads;
-use crate::load::testing::Expecting;
 use crate::present::seen::Seen;
 
 /// The frames' screens of `count` pages of 200 by 283 points, 57 rows each
@@ -18,38 +16,16 @@ fn screens(count: usize, keys: &[&[u8]]) -> Vec<Seen> {
 
 /// [`screens`], with the window one row taller at read `resize`.
 fn screens_resized(count: usize, keys: &[&[u8]], resize: Option<usize>) -> Vec<Seen> {
-    screens_of(pages_of(count, 283.0), keys, resize)
+    screens_of(pages_of(count, A4_HEIGHT), keys, resize)
 }
 
 /// [`screens_resized`] for `document`.
 fn screens_of(document: Document, keys: &[&[u8]], resize: Option<usize>) -> Vec<Seen> {
-    let mut terminal = Fake::new(80, 24, keys);
-    terminal.sizes = (0..keys.len())
-        .map(|read| window(80, if Some(read) == resize { 25 } else { 24 }))
-        .collect();
-    let mut inputs = Inputs::new(Capabilities {
-        cell_pixels: Some((10, 20)),
-        ..Capabilities::kitty(80)
-    });
-    let options = Options {
-        planner: Some(planner()),
-        ..Options::new(SearchCase::Smart)
-    };
-    let mut loads = Loads::with(Box::new(Expecting::default()));
-    let session = session_for(&options);
-    let mut driver = Driver::new(
-        Content::Document(&document),
-        None,
-        session,
-        &mut inputs,
-        options,
-        &mut loads,
-        &mut terminal,
-    );
-    while driver.round().unwrap() {}
-    drop(driver);
-    loads.halt();
-    terminal.seen().to_vec()
+    drive(&document, keys, None, |terminal, _| {
+        terminal.sizes = (0..keys.len())
+            .map(|read| window(COLUMNS, ROWS + u16::from(Some(read) == resize)))
+            .collect();
+    })
 }
 
 /// The rows of the document in `seen`, without the status line.
@@ -70,7 +46,7 @@ fn top_of(seen: &Seen) -> Option<usize> {
             let (page, rest) = marker.split_once(" r")?;
             let (row, _) = rest.split_once(' ').unwrap_or((rest, ""));
             let (page, row): (usize, usize) = (page.parse().ok()?, row.parse().ok()?);
-            ((page - 1) * 58 + row).checked_sub(at)
+            ((page - 1) * PAGE_LINES + row).checked_sub(at)
         })
 }
 
@@ -183,7 +159,7 @@ fn pages_of_different_sizes_never_show_a_stand_in_and_do_not_make_a_layout_for_e
     // Pages of 57 rows among pages of 100 rows (a short one of 10, a tall
     // of 297): the pages the window covers differ in number from place to
     // place.
-    let sizes = [283.0, 140.0, 1500.0, 283.0, 60.0];
+    let sizes = [A4_HEIGHT, 140.0, 1500.0, A4_HEIGHT, 60.0];
     let page = |number: usize| {
         let height = sizes[number % sizes.len()];
         Block::PdfPage(PdfPage::new(number, 200.0, height))
@@ -215,11 +191,8 @@ fn a_layout_made_for_an_anchor_at_a_far_page_has_that_pages_rows_at_the_top() {
     // The anchor is the place the view was at, the 30th row of page 50, as
     // after a reread that made the layout again: the first layout the view
     // is put in has the page as its rows, before the check ever runs.
-    let document = pages_of(100, 283.0);
-    let mut inputs = Inputs::new(Capabilities {
-        cell_pixels: Some((10, 20)),
-        ..Capabilities::kitty(80)
-    });
+    let document = pages_of(100, A4_HEIGHT);
+    let mut inputs = Inputs::new(caps());
     let anchor = Anchor::At {
         pos: Pos::block(0, &[49]),
         lines: 30,
