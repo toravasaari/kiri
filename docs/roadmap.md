@@ -927,6 +927,8 @@ The counterpart of several files (4.9.2) for images.
   to be zoomed further than a PNG allows, may be drawn as SVG instead,
   behind an option of its own; PNG stays the normal path, as the more
   reliable one.
+- Zooming past the edges of the terminal, for images, SVG and PDF pages: the
+  picture scrolls sideways, and Ctrl+wheel zooms at the pointer's place.
 - Tab and Shift+Tab stop at every image, not only at animated ones (4.4),
   as a start for opening one.
 
