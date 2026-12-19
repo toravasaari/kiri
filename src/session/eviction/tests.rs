@@ -832,3 +832,17 @@ fn showing_adds_the_copies_of_one_image_among_many() {
     assert_eq!(held.showing(&key("d"), print), None);
     assert_eq!(by_copy((&images, &held), &key("a")), Some(42));
 }
+
+#[test]
+fn the_pictures_have_the_budget_less_the_prepared_stills_to_protect_in() {
+    let images = holding(&[("a", 100), ("x", 100)]);
+    // `a` is in view and `x` is placed beside the view and may go.
+    let top = note(&["a", "x"], &["a"], &["x"]);
+    // 800 bytes of pictures and 300 of stills are over the budget of 800.
+    // Both pictures fit it, but not the 500 bytes that the stills leave, so
+    // `x` is not protected and goes.
+    assert_eq!(
+        evictions((&images, &Copies::default(), 300), 800, &[Some(&top)]),
+        pixels(&["x"])
+    );
+}

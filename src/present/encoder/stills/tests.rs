@@ -290,45 +290,84 @@ fn the_farthest_prepared_still_is_let_go_first() {
     assert!(!sends_marked(&out), "the farther one is let go");
 }
 
-#[test]
-fn a_refused_placement_is_listed_again_when_room_comes_after_a_draw() {
+/// `p.png`, `q.png` and `r.png` over 2 × 2 cells each, the lines of the
+/// three one after the other, and the lines of the last two alone.
+fn three_shown() -> (Images, [Placement; 3], Vec<Line>, Vec<Line>) {
     let mut images = Images::new();
-    let mut lines = vec![Line::blank()];
     let mut places = Vec::new();
     for (i, name) in ["p.png", "q.png", "r.png"].into_iter().enumerate() {
         let pixels = RgbaImage::from_pixel(20, 40, image::Rgba([i as u8 * 90, 0, 0, 255]));
         images.insert(name, Ok(Source::Raster(pixels.into())));
-        let place = placed(name, 2, 2, Shows::Image);
-        lines.extend(lines_of(&place).into_iter().skip(1));
-        lines.push(Line::blank());
-        places.push(place);
+        places.push(placed(name, 2, 2, Shows::Image));
     }
-    let [near, middle, far] = &places[..] else {
-        unreachable!()
+    let after = |places: &[Placement]| {
+        let mut lines = vec![Line::blank()];
+        for place in places {
+            lines.extend(lines_of(place).into_iter().skip(1));
+            lines.push(Line::blank());
+        }
+        lines
     };
+    let (all, rest) = (after(&places), after(&places[1..]));
+    let [near, middle, far] = <[Placement; 3]>::try_from(places).unwrap();
+    (images, [near, middle, far], all, rest)
+}
+
+/// Takes the still of `want` from `jobs`, `megabytes` of it, as prepared.
+fn take_of(
+    (images, encoder): (&Images, &mut Encoder),
+    jobs: &[(Placement, StillJob)],
+    want: &Placement,
+    megabytes: usize,
+) {
+    let (place, job) = jobs.iter().find(|(place, _)| place == want).unwrap();
+    let ready = marked_of(place, job, megabytes * 1_000_000);
+    encoder.take_ready(ready, images, &caps());
+}
+
+/// An encoder that holds 10 MB for the first of the three placements, 20 MB
+/// for the second, and has refused the third, 5 MB, which was over the share.
+fn with_the_far_one_refused() -> (Encoder, Images, [Placement; 3], Vec<Line>) {
+    let (images, places, lines, rest) = three_shown();
     let caps = caps();
     let mut encoder = Encoder::with(Sending::default(), &caps);
-    let mb: usize = 1_000_000;
-    let take = |encoder: &mut Encoder, jobs: &[(Placement, StillJob)], want: &Placement, mb_| {
-        let (place, job) = jobs.iter().find(|(place, _)| place == want).unwrap();
-        encoder.take_ready(marked_of(place, job, mb_ * mb), &images, &caps);
-    };
     let jobs = encoder.still_jobs(&lines, 0..1, &images, &caps);
     assert_eq!(jobs.len(), 3);
-    take(&mut encoder, &jobs, near, 10);
-    // The listing after the first still holds 10 MB.
+    take_of((&images, &mut encoder), &jobs, &places[0], 10);
     let jobs = encoder.still_jobs(&lines, 0..1, &images, &caps);
     assert_eq!(jobs.len(), 2);
-    take(&mut encoder, &jobs, middle, 20);
-    // 35 MB are over the share: the farthest is refused.
-    take(&mut encoder, &jobs, far, 5);
-    assert_eq!(encoder.ready_bytes(), 30 * mb as u64);
+    take_of((&images, &mut encoder), &jobs, &places[1], 20);
+    take_of((&images, &mut encoder), &jobs, &places[2], 5);
+    assert_eq!(
+        encoder.ready_bytes(),
+        30_000_000,
+        "35 MB are over the share"
+    );
+    (encoder, images, places, rest)
+}
+
+#[test]
+fn a_refused_placement_is_listed_again_when_room_comes_after_a_draw() {
+    let (mut encoder, images, [near, _, far], _) = with_the_far_one_refused();
+    let caps = caps();
     // The draw sends the nearest still: 20 MB are held, 12 MB are free.
     let mut out = Vec::new();
-    encoder.id(near, &images, &caps, &mut out).unwrap();
+    encoder.id(&near, &images, &caps, &mut out).unwrap();
     assert!(sends_marked(&out));
-    assert_eq!(encoder.ready_bytes(), 20 * mb as u64);
+    assert_eq!(encoder.ready_bytes(), 20_000_000);
+    let (_, _, lines, _) = three_shown();
     let jobs = encoder.still_jobs(&lines, 0..1, &images, &caps);
     let listed: Vec<&Placement> = jobs.iter().map(|(place, _)| place).collect();
-    assert_eq!(listed, [far], "far not relisted");
+    assert_eq!(listed, [&far], "far not relisted");
+}
+
+#[test]
+fn a_refused_placement_is_listed_again_when_a_waiting_still_is_not_listed_any_more() {
+    let (mut encoder, images, [_, _, far], rest) = with_the_far_one_refused();
+    let caps = caps();
+    // The first placement left the view: its 10 MB are let go.
+    let jobs = encoder.still_jobs(&rest, 0..1, &images, &caps);
+    assert_eq!(encoder.ready_bytes(), 20_000_000);
+    let listed: Vec<&Placement> = jobs.iter().map(|(place, _)| place).collect();
+    assert_eq!(listed, [&far], "far not relisted");
 }

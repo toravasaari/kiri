@@ -417,6 +417,44 @@ mod tests {
     }
 
     #[test]
+    fn a_poll_tells_the_budget_the_bytes_of_the_stills_that_wait() {
+        let caps = kitty(false);
+        let red = RgbaImage::from_pixel(20, 40, image::Rgba([200, 0, 0, 255]));
+        let (images, _, lines) = shown(red, (0, 0));
+        let mut loads = Loads::inline_builds();
+        let mut encoder = Encoder::with(Sending::default(), &caps);
+        let mut writer = Writer::new(&images, &caps, Page::default(), &mut encoder);
+        draw_stills(&mut loads, &mut writer, &lines);
+        let waiting = writer.prepared_bytes();
+        assert!(waiting > 0, "a still waits");
+        let mut source = super::super::Origin {
+            files: None,
+            loads: &mut loads,
+            started: std::time::Instant::now(),
+            watcher: Default::default(),
+            arrived: Vec::new(),
+            window: None,
+            planner: None,
+            settings: None,
+            place: None,
+            hidden: false,
+            planned: Vec::new(),
+            planned_for: None,
+            planned_room: None,
+            copied: super::super::copies::Copied::of(None),
+            budget: 1_000_000,
+            prepared: 0,
+            return_screen: Vec::new(),
+            seen: Default::default(),
+            lets_go: false,
+            rereading: Default::default(),
+        };
+        poll(&mut source, &mut writer);
+        assert_eq!(source.prepared, waiting);
+        assert_eq!(source.room(), 1_000_000 - waiting);
+    }
+
+    #[test]
     fn a_still_prepared_on_the_lane_is_sent_byte_for_byte_as_one_made_on_the_loop() {
         let red = RgbaImage::from_pixel(20, 40, image::Rgba([200, 0, 0, 255]));
         let clear = RgbaImage::from_pixel(10, 10, image::Rgba([255, 0, 0, 128]));
