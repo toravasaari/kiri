@@ -543,3 +543,32 @@ fn a_picture_one_of_whose_stills_is_deleted_while_another_is_held_does_not_wait(
     assert_eq!(jobs.len(), 1);
     assert!(!encoder.waits_for_still(&selected, &images));
 }
+
+#[test]
+fn a_picture_whose_resized_still_the_budget_deleted_waits_as_a_first_showing() {
+    let (images, placement, lines) = shown();
+    let caps = caps();
+    let taller = Capabilities {
+        cell_pixels: Some((10, 25)),
+        ..caps.clone()
+    };
+    let mut encoder = Encoder::with(Sending::default(), &caps);
+    let mut out = Vec::new();
+    let old = encoder.id(&placement, &images, &caps, &mut out).unwrap();
+    // The window's cells grow: the still is scaled anew, and the old one
+    // deleted at once.
+    out.clear();
+    let new = encoder.id(&placement, &images, &taller, &mut out).unwrap();
+    assert_ne!(old, new);
+    assert!(String::from_utf8_lossy(&out).contains("a=d"), "{out:?}");
+    // Far from the view, past a budget of one byte.
+    encoder.set_budget(Some(1));
+    encoder.start_frame();
+    encoder.start_frame();
+    encoder.delete_unused(&mut out).unwrap();
+    assert_eq!(encoder.image_bytes(), 0, "deleted");
+    encoder.start_frame();
+    let jobs = encoder.still_jobs(&lines, 0..1, &images, &taller);
+    assert_eq!(jobs.len(), 1);
+    assert!(encoder.waits_for_still(&placement, &images));
+}
