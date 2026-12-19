@@ -290,3 +290,13 @@ fn a_pdf_that_is_printed_after_all_is_told_to_need_the_pager() {
     );
     assert_eq!(ran.out, "");
 }
+
+#[test]
+fn an_open_whose_worker_was_killed_is_told_in_the_bare_words() {
+    use crate::frontend::pdf::open_failure;
+    use crate::load::worker::failure::Failure as WorkerFailure;
+    assert_eq!(
+        open_failure(&WorkerFailure::Killed(9)),
+        "the worker ended by signal 9"
+    );
+}

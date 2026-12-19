@@ -61,11 +61,27 @@ fn a_page_the_worker_found_changed_is_told_to_reload() {
 }
 
 #[test]
-fn another_signal_is_told_by_its_number() {
+fn a_kill_from_outside_is_told_by_its_signal_in_the_old_words() {
     let told = ended("kill -KILL $$");
+    assert_eq!(told, Failure::Killed(9));
+    assert_eq!(
+        told.to_string(),
+        "could not be drawn: the worker ended by signal 9"
+    );
+    let told = ended("kill -TERM $$");
+    assert_eq!(told, Failure::Killed(15));
+    assert_eq!(
+        told.to_string(),
+        "could not be drawn: the worker ended by signal 15"
+    );
+}
+
+#[test]
+fn another_signal_is_told_by_its_number() {
+    let told = ended("kill -SEGV $$");
     assert_eq!(
         told,
-        Failure::Undrawn("the worker ended by signal 9".into())
+        Failure::Undrawn("the worker ended by signal 11".into())
     );
 }
 

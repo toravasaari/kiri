@@ -20,7 +20,7 @@ use std::time::{Duration, Instant};
 
 use crate::images::{ImageError, ImageKey};
 use crate::load::jobs::{Answer, Ask};
-use crate::load::worker::failure::Failure as WorkerFailure;
+use crate::load::worker::failure::{Failure as WorkerFailure, by_signal};
 use crate::load::worker::handle::Pages;
 use crate::load::worker::limits::{self, Limits};
 use crate::load::worker::protocol::Source;
@@ -201,6 +201,7 @@ const FOREVER: Duration = Duration::from_secs(365 * 24 * 3600);
 pub(super) fn open_failure(failure: &WorkerFailure) -> String {
     match failure {
         WorkerFailure::Undrawn(why) => why.clone(),
+        WorkerFailure::Killed(signal) => by_signal(*signal),
         WorkerFailure::Cpu => "the PDF is too slow to open (CPU limit)".to_owned(),
         WorkerFailure::Heap => "the PDF is too big to open (memory limit)".to_owned(),
         WorkerFailure::Slow => "the PDF is too slow to open".to_owned(),
