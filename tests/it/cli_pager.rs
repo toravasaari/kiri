@@ -1054,6 +1054,14 @@ fn png(path: &std::path::Path, width: u32, color: [u8; 4], time: std::time::Syst
 
 const RED: [u8; 4] = [255, 0, 0, 255];
 
+/// How many images `frames` sent to the terminal.
+fn sends(frames: &[String]) -> usize {
+    frames
+        .iter()
+        .map(|frame| frame.matches("\x1b_Ga=T,").count())
+        .sum()
+}
+
 // Stays on a pseudo-terminal although `src/frontend/tests/reload.rs` has a
 // twin: it is the only test that reaches the real platform's `look`, so it
 // is the one that fails if image files lose their modification time.
@@ -1085,21 +1093,26 @@ fn a_reload_shows_images_whose_files_changed_in_time_or_in_length() {
         assert_eq!(before, after, "b.png must keep its length");
         b"r" as &'static [u8]
     };
-    let steps = [
-        Step {
-            frames: 1,
-            keys: &change,
+    // The files change once both images are shown, and kiri quits once
+    // the reload has sent both again. A count of frames would not do: a
+    // picture the reload deleted waits empty for its still, which comes
+    // off the loop at a moment of its own.
+    let shown = |frames: &[String], _: &std::path::Path| sends(frames) >= 2;
+    let sent_again =
+        |frames: &[String], dir: &std::path::Path| reloaded(frames, dir) && sends(frames) >= 2;
+    let stages = [
+        Stage {
+            when: &shown,
+            then: &change,
         },
-        // The frame that says it is reloading, the reload's, the one where
-        // the sizes of the images came, as they are measured first, the one
-        // where the images came, which waits empty for their stills, as the
-        // reload deleted what the terminal held of them, and the one where
-        // the stills came.
-        quit_after(6),
+        Stage {
+            when: &sent_again,
+            then: &|_| b"q",
+        },
     ];
     let args = ["--mode", "kitty", "images.md"];
-    let (status, seen) = in_steps_with("pager-reload-images", prepare, &args, &steps);
-    assert!(status.success());
+    let (seen, stderr) = in_stages("pager-reload-images", prepare, &args, false, &stages);
+    assert_eq!(stderr, "");
     // `a.png` and `b.png` are sent again, once they have loaded. Meanwhile
     // they show their alt text, with the band, sent apart and placed over
     // the screen, below it.
