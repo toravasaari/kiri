@@ -52,8 +52,9 @@ terminal, and Ctrl-C stops the wait.
   (CPU limit)` after 10 seconds of CPU time, `too big (memory limit)` after
   `max_worker_heap` (2048 MB by default), `the file changed, reload` when the
   file was changed under the worker, and `could not be drawn: <why>` for any
-  other. A worker that ends in the middle of a page fails that page only; the
-  next page is drawn by a new worker. After a page ends in a limit kiri draws
+  other. A worker that ends in the middle of a page fails that page only,
+  unless it was killed from outside, when a new worker tries the page once
+  more; the next page is drawn by a new worker. After a page ends in a limit kiri draws
   no pages ahead of the view in that document, since the next page is likely
   to end in the same way.
 - **When the PDF cannot be opened**, the error is told as for any file that
@@ -363,6 +364,17 @@ A page that ends its worker at the heap limit, in a worker that had already
 drawn a page, is asked once more of a new worker: what earlier pages left
 in the heap may be what passed the limit. If the new worker fails too, the
 page fails; a page is never asked a third time.
+
+A page whose worker was killed (`SIGKILL` or `SIGTERM`), in a worker that
+had already drawn a page, is asked once more of a new worker too. A kill
+that comes while the worker is idle between pages can look to the handle
+like one in the middle of the next page, and kiri cannot tell the two
+apart. So if you kill the worker by hand while it draws a heavy page, kiri
+starts that page once more, and a second kill fails it. The same holds when
+the kernel kills the worker for memory: the page is drawn once more, also
+when it was the page that took the memory. One retry covers both reasons:
+a page whose worker hits the heap limit and whose new worker is then
+killed, or the other way round, fails at the second end.
 
 ### Reading the file again
 
