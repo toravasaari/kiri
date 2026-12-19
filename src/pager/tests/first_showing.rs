@@ -107,6 +107,24 @@ fn a_still_that_fails_ends_the_wait_and_the_picture_is_drawn_on_the_loop() {
     assert_eq!(terminal.waits[2], POLL);
 }
 
+#[test]
+fn a_still_for_a_picture_near_the_view_but_out_of_it_draws_no_frame() {
+    // The picture starts just below the view.
+    let mut source = numbers_source(6);
+    source.push_str("![a photo](p.png)\n");
+    let document = crate::typeset::parse::parse(&source);
+    let mut terminal = Fake::new(80, 12, &[b"", b"", b"", b"q"]);
+    run_held(&document, &mut terminal, |read, held| {
+        if read == 1 {
+            assert_eq!(held.len(), 1, "its still is under way");
+            held.release();
+        }
+    });
+    assert_eq!(terminal.waits[0], POLL, "nothing in view waits");
+    // The still comes at read 1, and is kept for when the picture shows.
+    assert!(between(&terminal, 1, 2).is_empty(), "no frame drawn");
+}
+
 /// The screen after the frames drawn in answer to read `read` of
 /// `terminal`.
 fn screen_after(terminal: &Fake, read: usize) -> String {
