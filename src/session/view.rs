@@ -127,6 +127,19 @@ pub struct View {
 }
 
 impl View {
+    /// The rows the lines in `lines` take together; 0 for a range that is
+    /// not all of lines the view has, which no caller asks for.
+    pub(crate) fn rows_in(&self, lines: Range<usize>) -> usize {
+        debug_assert!(
+            lines.start <= lines.end && lines.end <= self.heights.len(),
+            "rows of lines {lines:?} of {}",
+            self.heights.len()
+        );
+        self.heights
+            .get(lines)
+            .map_or(0, |taken| taken.iter().sum())
+    }
+
     /// The start of a document whose lines are `heights` rows high, in a
     /// window of `rows` rows.
     pub fn new(heights: Vec<usize>, rows: usize) -> Self {
@@ -303,7 +316,7 @@ impl View {
 
     /// How far down the document the view is.
     pub fn position(&self) -> Position {
-        let down: usize = self.heights[..self.visible().end].iter().sum();
+        let down = self.rows_in(0..self.visible().end);
         let percent = (down * 100).checked_div(self.total).unwrap_or(100);
         // The lines laid are not all of them: the rest is still to come.
         let percent = u8::try_from(percent).unwrap_or(100);
@@ -351,7 +364,7 @@ impl View {
     /// a heading at the edge is one scroll away. Kept as it is.
     pub fn left_over(&self) -> Option<(usize, usize)> {
         let end = self.visible().end;
-        let used: usize = self.heights[self.top..end].iter().sum();
+        let used = self.rows_in(self.top..end);
         let left = self.rows.saturating_sub(used);
         (left > 0 && end < self.heights.len()).then_some((end, left))
     }
@@ -546,7 +559,7 @@ impl View {
             self.wish_line(lines.end - 1);
             return;
         }
-        let height: usize = self.heights[lines.clone()].iter().sum();
+        let height = self.rows_in(lines.clone());
         let visible = self.uncovered();
         let in_view = |line: usize| visible.contains(&line);
         // The rows below a sticky row, which is no room for a line.

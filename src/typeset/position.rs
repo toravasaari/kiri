@@ -41,6 +41,12 @@ pub enum Within {
 }
 
 impl Pos {
+    /// The index of the top-level block the place is in; `None` for a place
+    /// with no path.
+    pub fn top_block(&self) -> Option<usize> {
+        self.path.first().copied()
+    }
+
     /// The block at `path` of file `file`, before its texts.
     pub fn block(file: usize, path: &[usize]) -> Self {
         Self {

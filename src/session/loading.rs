@@ -6,16 +6,17 @@
 //!
 //! For the loop the module also says which of the images a version wants load:
 //! `wanted` (kept or missing, nearest the view first), `starting` (those with
-//! nothing to stand in for them yet) and `images_wanted` (the `--no-images`
-//! rule).
+//! nothing to stand in for them yet), `images_wanted` (the `--no-images`
+//! rule) and `on_move` (whether a move of the view tells the loads again).
 
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
 use crate::typeset::caps::Capabilities;
 use crate::typeset::compare::{self, Comparison, Fate};
-use crate::typeset::images::{ImageKey, Images, Looks, Placeholder, Source};
+use crate::typeset::images::{ImageKey, Images, Looks, PlacedKey, Placeholder, Source};
 use crate::typeset::model::{Block, Document, Inline};
+use crate::typeset::placements;
 use crate::typeset::style::Line;
 
 /// The key of the image `block` shows, when it may show one: the image of
@@ -61,6 +62,60 @@ pub fn nearest(lines: &[Line], visible: Range<usize>) -> Vec<ImageKey> {
         .filter(|&(_, _, key)| seen.insert(key))
         .map(|(_, _, key)| key.clone())
         .collect()
+}
+
+/// The pages of a PDF that `lines` show, of which `visible` is on the screen,
+/// as the look-ahead sees them: the pages in view, in order, and the pages
+/// to draw ahead of them, the one below first and then the one above.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Pages {
+    pub in_view: Vec<ImageKey>,
+    pub ahead: Vec<ImageKey>,
+    /// The most bytes a page in view takes as a picture, from its size on
+    /// the screen: what a page drawn ahead is reckoned to take.
+    pub each: u64,
+}
+
+/// The pages of `lines` in view and those drawn ahead of them: the first page
+/// below the pages in view and the first above, which may be none.
+pub fn look_ahead(lines: &[Line], visible: Range<usize>) -> Pages {
+    let number = |key: &ImageKey| match key {
+        ImageKey::Page { number, .. } => Some(*number),
+        _ => None,
+    };
+    let mut pages = Pages::default();
+    let (mut below, mut above) = (None, None);
+    // Outwards from the view: the pages in view come first, and then the
+    // first of those past them on either side. A page past the view has a
+    // greater number below it and a lesser above it.
+    for found in placements::outwards(lines, visible) {
+        let PlacedKey::Image(key) = &found.placement.key else {
+            continue;
+        };
+        let Some(at) = number(key) else {
+            continue;
+        };
+        if found.in_view() {
+            let size = found.placement.size;
+            let bytes = u64::from(size.width) * u64::from(size.height) * 4;
+            pages.each = pages.each.max(bytes);
+            pages.in_view.push(key.clone());
+            continue;
+        }
+        let first = (pages.in_view.iter().filter_map(number)).min();
+        let last = (pages.in_view.iter().filter_map(number)).max();
+        match (first, last) {
+            (_, Some(last)) if at > last && below.is_none() => below = Some(key.clone()),
+            (Some(first), _) if at < first && above.is_none() => above = Some(key.clone()),
+            (None, None) if below.is_none() => below = Some(key.clone()),
+            _ => {}
+        }
+        if below.is_some() && above.is_some() {
+            break;
+        }
+    }
+    pages.ahead = below.into_iter().chain(above).collect();
+    pages
 }
 
 /// What reconciling does with an image a version wants.
@@ -131,10 +186,128 @@ pub fn starting<'k>(
         .collect()
 }
 
+/// What stands in for the page `key` of a PDF that starts loading at a new
+/// width: the picture of the same page at another width, the nearest one,
+/// dimmed. `None` for any other key, or when `images` holds no picture of
+/// the page.
+pub fn dimmed_before(key: &ImageKey, images: &Images) -> Option<Placeholder> {
+    let ImageKey::Page {
+        document,
+        number,
+        width,
+    } = key
+    else {
+        return None;
+    };
+    let same = images
+        .iter()
+        .filter_map(|(other, image)| match (other, image) {
+            (
+                ImageKey::Page {
+                    document: d,
+                    number: n,
+                    width: w,
+                },
+                Ok(image),
+            ) if (d, n) == (document, number) => Some((w.abs_diff(*width), image)),
+            _ => None,
+        });
+    let (_, nearest) = same.min_by_key(|(distance, _)| *distance)?;
+    Some(Placeholder::Dimmed(nearest.clone()))
+}
+
+/// Lets go of the pictures of the pages `came`, at the widths other than
+/// theirs and not among the `planned` keys: a page at a new width has
+/// replaced them, and the dimmed picture that stood in for it is a copy.
+pub fn drop_old_widths<'k>(
+    images: &mut Images,
+    came: &[ImageKey],
+    planned: impl IntoIterator<Item = &'k ImageKey>,
+) {
+    if came.is_empty() {
+        return;
+    }
+    let planned: HashSet<&ImageKey> = planned.into_iter().collect();
+    let same_page = |key: &ImageKey, other: &ImageKey| match (key, other) {
+        (
+            ImageKey::Page {
+                document, number, ..
+            },
+            ImageKey::Page {
+                document: d,
+                number: n,
+                ..
+            },
+        ) => (document, number) == (d, n),
+        _ => false,
+    };
+    let old: Vec<ImageKey> = (images.iter())
+        .map(|(key, _)| key)
+        .filter(|key| !planned.contains(key) && !came.contains(key))
+        .filter(|key| came.iter().any(|new| same_page(new, key)))
+        .cloned()
+        .collect();
+    for key in old {
+        images.remove(&key);
+    }
+}
+
 /// Whether the images of a run load at all: when the settings show images
 /// (`--no-images` turns them off) and the terminal draws them.
 pub fn images_wanted(images: crate::session::settings::ImageMode, caps: &Capabilities) -> bool {
     images.shown() && caps.draws_images()
+}
+
+/// What a move of the view asks of the loads: whether the loads are told
+/// again what is wanted, and whether the budget is weighed again.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Move {
+    pub tell: bool,
+    pub weigh: bool,
+}
+
+/// What a move of the view is judged by, besides the view.
+pub struct Asked {
+    /// A picture was let go of.
+    pub evicted: bool,
+    /// Some planned picture is a page, as in a PDF, whose pages are drawn as
+    /// the view comes to them.
+    pub pages: bool,
+    /// Something that came is waiting to be put in first.
+    pub arrivals_waiting: bool,
+}
+
+/// The views the loads were last told what is wanted at, and the budget was
+/// last weighed at, in lines.
+#[derive(Default)]
+pub struct Seen {
+    wanted_at: Option<Range<usize>>,
+    weighed_at: Option<Range<usize>>,
+}
+
+impl Seen {
+    /// Notes that the loads were told what is wanted with `visible` in view.
+    pub fn told(&mut self, visible: Range<usize>) {
+        self.wanted_at = Some(visible);
+    }
+
+    /// What a move of the view to `visible` does to the loads. A scroll walks
+    /// no lines unless something needs them: the loads are told again only
+    /// when the view is not the one they were told at, nothing that came is
+    /// waiting, and either a picture was let go of or the document is a PDF.
+    /// The budget is weighed again whenever the view is not the one it was
+    /// weighed at, and that is noted here.
+    pub fn on_move(&mut self, asked: Asked, visible: &Range<usize>) -> Move {
+        let here = Some(visible);
+        let tell = (asked.evicted || asked.pages)
+            && self.wanted_at.as_ref() != here
+            && !asked.arrivals_waiting;
+        let weigh = self.weighed_at.as_ref() != here;
+        if weigh {
+            self.weighed_at = Some(visible.clone());
+        }
+        Move { tell, weigh }
+    }
 }
 
 /// The images reloading `old` as `new` left, which `changes` tells
@@ -218,6 +391,62 @@ mod tests {
         Source::Raster(image::RgbaImage::new(size, size))
     }
 
+    fn asked(evicted: bool, pages: bool) -> Asked {
+        Asked {
+            evicted,
+            pages,
+            arrivals_waiting: false,
+        }
+    }
+
+    #[test]
+    fn a_move_tells_the_loads_again_when_a_picture_was_let_go_of() {
+        assert!(Seen::default().on_move(asked(true, false), &(0..10)).tell);
+    }
+
+    #[test]
+    fn a_move_tells_the_loads_again_in_a_pdf_whether_or_not_a_picture_went() {
+        assert!(Seen::default().on_move(asked(false, true), &(0..10)).tell);
+        assert!(Seen::default().on_move(asked(true, true), &(0..10)).tell);
+    }
+
+    #[test]
+    fn a_move_tells_nothing_when_nothing_went_and_no_pdf() {
+        assert!(!Seen::default().on_move(asked(false, false), &(0..10)).tell);
+    }
+
+    #[test]
+    fn a_move_to_a_view_the_loads_were_told_of_tells_nothing() {
+        let mut seen = Seen::default();
+        seen.told(0..10);
+        assert!(!seen.on_move(asked(true, true), &(0..10)).tell);
+        assert!(seen.on_move(asked(true, true), &(5..15)).tell);
+    }
+
+    #[test]
+    fn a_move_waits_while_arrivals_are_not_yet_put_in() {
+        let waiting = Asked {
+            arrivals_waiting: true,
+            ..asked(true, true)
+        };
+        assert!(!Seen::default().on_move(waiting, &(0..10)).tell);
+    }
+
+    #[test]
+    fn a_move_weighs_the_budget_again_unless_the_view_is_the_one_weighed() {
+        let mut seen = Seen::default();
+        let first = seen.on_move(asked(false, false), &(0..10));
+        assert_eq!(
+            first,
+            Move {
+                tell: false,
+                weigh: true
+            }
+        );
+        assert!(!seen.on_move(asked(false, false), &(0..10)).weigh);
+        assert!(seen.on_move(asked(false, false), &(5..15)).weigh);
+    }
+
     /// What stands in for `key` when `old` is reloaded as `new`, with
     /// `replaced` set aside and `before` standing in for what loaded.
     fn placeholder(
@@ -278,6 +507,58 @@ mod tests {
         let keys = nearest(&lines, 4..6);
         let urls: Vec<String> = keys.iter().map(ImageKey::to_string).collect();
         assert_eq!(urls, ["in.png", "below.png", "above.png", "far.png"]);
+    }
+
+    /// Lines of pages of 3 lines each, page 1 first, keyed by number.
+    fn pages(count: usize) -> Vec<Line> {
+        use crate::typeset::images::size::{Shows, Size};
+        let size = Size {
+            width: 20,
+            height: 60,
+            columns: 2,
+            rows: 3,
+        };
+        (1..=count)
+            .flat_map(|number| {
+                let key = ImageKey::Page {
+                    document: 0,
+                    number,
+                    width: 640,
+                };
+                let placement = std::rc::Rc::new(crate::typeset::images::size::Placement::block(
+                    key,
+                    size,
+                    Shows::Image,
+                ));
+                (0..3).map(move |row| Line::image(placement.clone(), row))
+            })
+            .collect()
+    }
+
+    fn numbers(keys: &[ImageKey]) -> Vec<usize> {
+        let number = |key: &ImageKey| match key {
+            ImageKey::Page { number, .. } => *number,
+            key => panic!("{key:?}"),
+        };
+        keys.iter().map(number).collect()
+    }
+
+    #[test]
+    fn the_pages_in_view_are_drawn_with_the_one_below_and_the_one_above() {
+        // Lines 4 to 9 show the end of page 2, page 3 and the start of 4.
+        let found = look_ahead(&pages(8), 4..10);
+        assert_eq!(numbers(&found.in_view), [2, 3, 4]);
+        assert_eq!(numbers(&found.ahead), [5, 1]);
+    }
+
+    #[test]
+    fn at_the_top_there_is_no_page_above_and_at_the_end_none_below() {
+        let found = look_ahead(&pages(8), 0..4);
+        assert_eq!(numbers(&found.in_view), [1, 2]);
+        assert_eq!(numbers(&found.ahead), [3]);
+        let found = look_ahead(&pages(8), 20..24);
+        assert_eq!(numbers(&found.in_view), [7, 8]);
+        assert_eq!(numbers(&found.ahead), [6]);
     }
 
     #[test]
@@ -347,6 +628,24 @@ mod tests {
         let source = "![a](a.png)\n";
         let shown = placeholder(source, source, "a.png", &[("a.png", square(5))], &[]);
         assert!(matches!(shown, Placeholder::Unsized), "{shown:?}");
+    }
+
+    #[test]
+    fn a_page_at_a_new_width_has_the_nearest_picture_of_it_dimmed() {
+        let page = |number, width| ImageKey::Page {
+            document: 0,
+            number,
+            width,
+        };
+        let mut images = Images::new();
+        images.insert(page(1, 640), Ok(square(4)));
+        images.insert(page(1, 1280), Ok(square(8)));
+        images.insert(page(2, 704), Ok(square(2)));
+        let stand = dimmed_before(&page(1, 704), &images);
+        assert!(matches!(stand, Some(Placeholder::Dimmed(old)) if old.size() == (4, 4)));
+        // Another page, a page not held, and no page at all have none.
+        assert!(dimmed_before(&page(3, 704), &images).is_none());
+        assert!(dimmed_before(&ImageKey::from("a.png"), &images).is_none());
     }
 
     #[test]

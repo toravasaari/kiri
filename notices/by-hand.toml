@@ -37,6 +37,15 @@ crate_files = ["LICENSE"]
 crate_dirs = [".licenses"]
 
 [[unreadable]]
+title = "brotli-decompressor"
+note = """
+Its licence is given as `BSD-3-Clause/MIT`; its licence file is the BSD
+3-Clause text, which is given here.
+"""
+crates = ["brotli-decompressor"]
+crate_files = ["LICENSE"]
+
+[[unreadable]]
 title = "libm"
 crates = ["libm"]
 crate_files = ["LICENSE.txt"]
@@ -64,3 +73,23 @@ carries. They are under the SIL Open Font License, not the MIT License.
 """
 crates = ["ratex-katex-fonts"]
 crate_files = ["fonts/FONT_NOTICE.txt", "fonts/OFL.txt"]
+
+[[carried]]
+title = "hayro's fonts"
+note = """
+PDF pages are drawn by hayro, which embeds the Foxit fonts of PDFium for the
+standard fonts that a PDF does not carry. They are under the BSD 3-Clause
+licence of PDFium.
+"""
+crates = ["hayro-font"]
+crate_files = ["assets/LICENSE_FOXIT", "assets/README.md"]
+
+[[carried]]
+title = "hayro's CMaps"
+note = """
+PDF pages are drawn by hayro, which embeds the CMaps of Adobe for the
+character encodings that a PDF does not carry. They are under the BSD
+3-Clause licence of Adobe.
+"""
+crates = ["hayro-cmap"]
+crate_files = ["assets/LICENSE.txt"]

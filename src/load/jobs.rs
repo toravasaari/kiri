@@ -18,6 +18,7 @@ use crate::images::{
     HeadingWord, ImageError, ImageKey, LevelLook, LoadOptions, Source, draw_heading,
 };
 use crate::load::url::{Fetched, fetch_url, read_file};
+use crate::load::worker::handle::Page;
 use crate::session::look::Look;
 use crate::typeset::fonts::Fonts;
 use crate::typeset::images::decode::{decode_named_as, measure_named};
@@ -47,11 +48,59 @@ impl Fetch {
 }
 
 /// What a load comes to: the pixels of an image, or only its size, when its
-/// pixels were not decoded ([`What::Measure`]).
+/// pixels were not decoded ([`What::Measure`]), or, for work that is no image
+/// ([`What::Ask`]), an answer.
 #[derive(Debug, Clone)]
 pub enum Loaded {
     Pixels(Source),
     Size(Measured),
+    Answer(Answer),
+}
+
+/// What work that is no image brings: a value of a type that the one who
+/// asked for it knows, held where the loads can pass it on and clone it.
+#[derive(Clone)]
+pub struct Answer(Arc<dyn Any + Send + Sync>);
+
+impl Answer {
+    /// An answer that holds `value`.
+    pub fn new<T: Any + Send + Sync>(value: T) -> Self {
+        Answer(Arc::new(value))
+    }
+
+    /// The value held, when it is a `T`.
+    pub fn get<T: Any>(&self) -> Option<&T> {
+        self.0.downcast_ref()
+    }
+}
+
+impl std::fmt::Debug for Answer {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Answer")
+    }
+}
+
+/// What an [`Ask`] runs: given the stop flag of its load, it gives an answer
+/// or why it could not.
+type Run = dyn Fn(&AtomicBool) -> Result<Answer, ImageError> + Send + Sync;
+
+/// Work whose result is no image, as owned data that a thread can run.
+#[derive(Clone)]
+pub struct Ask(Arc<Run>);
+
+impl Ask {
+    /// Work that is `run` when it starts.
+    pub fn new(
+        run: impl Fn(&AtomicBool) -> Result<Answer, ImageError> + Send + Sync + 'static,
+    ) -> Self {
+        Ask(Arc::new(run))
+    }
+}
+
+impl std::fmt::Debug for Ask {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Ask")
+    }
 }
 
 impl Loaded {
@@ -60,7 +109,7 @@ impl Loaded {
     pub fn pixels(self) -> Option<Source> {
         match self {
             Loaded::Pixels(source) => Some(source),
-            Loaded::Size(_) => None,
+            Loaded::Size(_) | Loaded::Answer(_) => None,
         }
     }
 
@@ -70,6 +119,7 @@ impl Loaded {
         match self {
             Loaded::Pixels(source) => source.size(),
             Loaded::Size(measured) => measured.size,
+            Loaded::Answer(_) => unreachable!("an answer is no image"),
         }
     }
 }
@@ -88,6 +138,8 @@ impl Loaded {
     ) {
         match (image, late) {
             (Ok(Loaded::Size(measured)), _) => images.sized(key, measured),
+            // An answer is no picture: nothing is recorded; the loads give it apart.
+            (Ok(Loaded::Answer(_)), _) => {}
             (Ok(Loaded::Pixels(source)), true) => images.came(key, Ok(source)),
             (Ok(Loaded::Pixels(source)), false) => images.insert(key, Ok(source)),
             (Err(error), true) => images.came(key, Err(error)),
@@ -102,6 +154,9 @@ impl Loaded {
             Loaded::Pixels(source) => Ok(source),
             Loaded::Size(_) => Err(ImageError::Corrupt(
                 "the picture was measured, not decoded".to_owned(),
+            )),
+            Loaded::Answer(_) => Err(ImageError::Corrupt(
+                "the work gave an answer, not a picture".to_owned(),
             )),
         }
     }
@@ -131,6 +186,11 @@ pub(crate) enum What {
         look: LevelLook,
         cell: (u16, u16),
     },
+    /// Work that is no image, whose result is an answer.
+    Ask(Ask),
+    /// A page of a PDF, drawn by the worker of the document in the
+    /// context, through its handle: no thread of the loads waits for it.
+    Page(Page),
 }
 
 /// One image to load: its key, what is read before computing it, what it
@@ -152,6 +212,19 @@ pub struct Job {
 }
 
 impl Job {
+    /// The job that runs `ask`, whose result is no image, under `key`
+    /// (`ImageKey::Answer`), with what the jobs of its call share.
+    pub(crate) fn asking(key: ImageKey, ask: Ask, program: bool, context: Arc<Context>) -> Job {
+        Job {
+            key,
+            fetch: None,
+            compute: What::Ask(ask),
+            program,
+            in_text: false,
+            context,
+        }
+    }
+
     /// Whether it draws a code block as a diagram.
     pub fn draws_diagram(&self) -> bool {
         matches!(self.compute, What::Diagram { .. })
@@ -162,7 +235,19 @@ impl Job {
     /// named by its path too, or `data:` URL that is decoded, shown nowhere in the middle of text.
     /// Diagrams and headings are not, nor an image in text, which would
     /// fall back to its alt text.
+    ///
+    /// A page of a PDF may go too: the worker draws it again.
     pub fn may_go(&self) -> bool {
+        self.decodes_a_file() || self.is_page()
+    }
+
+    /// Whether it draws a page of a PDF.
+    pub(crate) fn is_page(&self) -> bool {
+        matches!(self.compute, What::Page(_))
+    }
+
+    /// Whether it decodes an image file, one the pager can measure first.
+    fn decodes_a_file(&self) -> bool {
         matches!(self.fetch, Some(Fetch::Url { .. } | Fetch::Path { .. }))
             && matches!(self.compute, What::Decode)
             && !self.in_text
@@ -175,9 +260,10 @@ impl Job {
 
     /// The job that measures its image instead of decoding it, when it may
     /// be let go of; `None` for any other. The one place a job becomes its
-    /// measuring twin.
+    /// measuring twin. A page has none: it has no file to read, and its size
+    /// came with the open.
     pub fn measuring(&self) -> Option<Job> {
-        self.may_go().then(|| Job {
+        self.decodes_a_file().then(|| Job {
             compute: What::Measure,
             ..self.clone()
         })
@@ -210,6 +296,9 @@ pub(crate) struct Context {
     /// The fonts that text in SVGs is drawn with: the run's, shared by
     /// every thread that loads.
     pub(crate) fonts: Arc<Fonts>,
+    /// The worker of the document's PDF, when it is one: the last job that
+    /// holds it ends it.
+    pub(crate) worker: Option<crate::load::worker::share::Share>,
 }
 
 /// The image that `job` is: what it fetches read, and then computed as its
@@ -280,6 +369,8 @@ pub(super) fn compute(
         What::Heading { words, look, cell } => {
             draw_heading(words, look, *cell, fonts).map(Loaded::Pixels)
         }
+        What::Ask(ask) => (ask.0)(stop).map(Loaded::Answer),
+        What::Page(_) => unreachable!("a page is drawn through the handle, not on a thread"),
     }
 }
 
@@ -306,6 +397,8 @@ pub(super) fn crashed(what: &What, panic: &(dyn Any + Send)) -> ImageError {
         What::Decode | What::Measure | What::Heading { .. } => {
             ImageError::Corrupt(with("the decoder crashed"))
         }
+        What::Ask(_) => ImageError::Corrupt(with("the work crashed")),
+        What::Page(_) => ImageError::Page(with("the page crashed")),
     }
 }
 
@@ -591,5 +684,19 @@ mod tests {
             told(&diagram, Box::new(7)),
             "mermaid diagram on line 2: the renderer crashed"
         );
+    }
+
+    #[test]
+    fn a_page_may_go_and_makes_no_measuring_twin() {
+        let page = Job::page(3, 640, None);
+        assert!(page.may_go(), "the budget may let a page go");
+        assert!(page.measuring().is_none(), "a page has no file to measure");
+        assert!(!page.measures());
+        // An image file still may go, and is still measured first.
+        let file = Job::path(std::path::Path::new("/nonexistent/a.png"));
+        assert!(file.may_go());
+        assert!(file.measuring().is_some_and(|twin| twin.measures()));
+        // Nothing else may go.
+        assert!(!Job::named("heading").may_go());
     }
 }

@@ -102,6 +102,9 @@ NEXTEST = python3 scripts/slow-tests.py
 # container) in two runs in a row goes on this list by itself, first in it,
 # through $(NEXTEST); commit the change.
 SLOW_TESTS = \
+	cli_worker_pdf::a_page_past_the_cpu_limit_ends_the_worker_by_sigxcpu \
+	guard_lines::only_the_listed_files_read_the_spans_of_a_line \
+	pager::tests::long_blocks::the_view_in_a_long_block_stays_at_its_line_when_the_window_changes \
 	pager::tests::image_budget::going_back_to_a_view_whose_photos_were_let_go_of_draws_them_from_its_kept_layout \
 	pager::tests::image_budget::with_a_small_budget_no_photo_loads_twice_while_the_view_stays_still \
 	typeset::parse::html::tests::table::a_document_nested_to_the_cap_lays_out_in_both_layouts \
@@ -278,13 +281,14 @@ cargo clippy --workspace --all-targets -- -D warnings
 $(call test_area,$(1))
 endef
 
-.PHONY: test-config test-diagrams test-doctor test-frontend test-images \
+.PHONY: test-config test-diagrams test-doctor test-frontend test-heap test-images \
 	test-list test-load test-pager test-panics test-present \
 	test-session test-term test-testing test-typeset
 test-config: ; $(call test_area,config)
 test-diagrams: ; $(call test_area,diagrams)
 test-doctor: ; $(call test_area,doctor)
 test-frontend: ; $(call test_area,frontend)
+test-heap: ; $(call test_area,heap)
 test-images: ; $(call test_area,images)
 test-list: ; $(call test_area,list)
 test-load: ; $(call test_area,load)
@@ -296,13 +300,14 @@ test-term: ; $(call test_area,term)
 test-testing: ; $(call test_area,testing)
 test-typeset: ; $(call test_area,typeset)
 
-.PHONY: check-config check-diagrams check-doctor check-frontend check-images \
+.PHONY: check-config check-diagrams check-doctor check-frontend check-heap check-images \
 	check-list check-load check-pager check-panics check-present \
 	check-session check-term check-testing check-typeset
 check-config: fmt-check ; $(call check_area,config)
 check-diagrams: fmt-check ; $(call check_area,diagrams)
 check-doctor: fmt-check ; $(call check_area,doctor)
 check-frontend: fmt-check ; $(call check_area,frontend)
+check-heap: fmt-check ; $(call check_area,heap)
 check-images: fmt-check ; $(call check_area,images)
 check-list: fmt-check ; $(call check_area,list)
 check-load: fmt-check ; $(call check_area,load)

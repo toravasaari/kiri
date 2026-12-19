@@ -883,6 +883,14 @@ Needs 4.12.2.1.
 - The links of a PDF's pages work: an address opens, and a link inside the
   PDF goes to its page.
 
+##### 4.12.2.10 A limit on new workers
+
+Needs 4.12.2.1.
+
+- A document whose pages keep ending their worker gets no new worker after
+  a few in a row, and a test counts the workers started with no input, so
+  that a hostile PDF cannot keep kiri starting them.
+
 #### 4.12.3 Several images
 
 The counterpart of several files (4.9.2) for images.
@@ -2073,6 +2081,10 @@ go.
   again, which reading mode does not since G2.8. About a page of them past the view should stay. Seen in
   kitty and Ghostty; not known whether kiri reads them again or the
   terminal's own budget deletes them.
+- A picture near the view could be sent to the terminal ahead, while the
+  pager waits for keys, so that the frame that first shows it writes only
+  its cells; at the cost of the terminal's memory for pictures never
+  scrolled to. Only for terminals that keep their images.
 
 ## Bugs
 

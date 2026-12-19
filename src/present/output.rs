@@ -634,7 +634,7 @@ impl<'a> Writer<'a> {
             self.write_band(band, out)?;
         }
         let image = match &line.image {
-            Some(image) if !self.is_evicted_box(&image.placement) => {
+            Some(image) if !self.is_blank_box(&image.placement) => {
                 Some((image, self.draw_image(image)?))
             }
             _ => None,
@@ -759,20 +759,20 @@ impl Writer<'_> {
 }
 
 impl Writer<'_> {
-    /// Whether `placement` is the box of a picture whose pixels were let go
-    /// of and that nothing stands in for, so there is nothing to draw: a
-    /// terminal that holds no copy is not sent one, and the row is blank.
-    fn is_evicted_box(&self, placement: &Placement) -> bool {
+    /// Whether `placement` is the box of a picture that has no pixels now
+    /// and that nothing dimmed stands in for, so there is nothing to draw: a
+    /// picture let go of, which a terminal that holds no copy is not sent,
+    /// or one that is yet to come, as a page of a PDF is. The row is blank.
+    fn is_blank_box(&self, placement: &Placement) -> bool {
         let Some(key) = placement.key.image() else {
             return false;
         };
         let images = self.images;
         placement.shows == Shows::Placeholder
-            && images.evicted_size(key).is_some()
             && !matches!(images.placeholder(key), Some(Placeholder::Dimmed(_)))
     }
 
-    /// Writes the cells of `image`, a row of an evicted picture's box, blank
+    /// Writes the cells of `image`, a row of a blank box, blank
     /// in the row's background.
     fn write_blank_box(
         &self,

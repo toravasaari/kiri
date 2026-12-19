@@ -1,0 +1,131 @@
+//! The worker's work on a PDF: the document opened from its file, mapped
+//! into memory, or from the bytes of an open, and its pages drawn.
+//!
+//! The drawing is `typeset::images::pdf`'s, by hayro; this file opens and
+//! maps the file. It is built with the feature `pdf`; a kiri built without
+//! it refuses every open (`worker.rs`).
+
+use std::any::Any;
+use std::fs::File;
+use std::sync::Arc;
+
+use image::RgbaImage;
+
+use super::protocol::{FILE_CHANGED, FileIdentity, LISTED, Size, Source};
+use super::serve::{Opened, Work};
+use crate::typeset::images::pdf::{A4, Pdf};
+
+/// The work of a worker that draws PDF pages: the document open, if one is.
+#[derive(Default)]
+pub struct Drawing {
+    pdf: Option<Pdf>,
+    /// The file it was opened from, and its identity then, if it was.
+    file: Option<(File, FileIdentity)>,
+}
+
+impl Work for Drawing {
+    fn open(&mut self, from: Source) -> Result<Opened, String> {
+        // The document before is closed first, so that the two are never
+        // held at once.
+        self.pdf = None;
+        self.file = None;
+        let (pdf, file) = match from {
+            Source::Path(path) => {
+                let file =
+                    open_file(&path).map_err(|error| format!("cannot open the file: {error}"))?;
+                // Of the descriptor it maps, so that no other file can come
+                // between.
+                let identity = identity(&file)?;
+                let map = Arc::new(map(&file)?);
+                (caught(|| Pdf::open(map))??, Some((file, identity)))
+            }
+            Source::Bytes(bytes) => (caught(|| Pdf::open(bytes))??, None),
+        };
+        let count = pdf.count();
+        // A page whose box is empty or absurd is listed as hayro takes it,
+        // and drawing it is an error.
+        let size = |index| pdf.size(index).unwrap_or(A4);
+        let sizes = (0..count.min(LISTED)).map(size);
+        let sizes = sizes.map(|(width, height)| Size { width, height });
+        let sizes = sizes.collect();
+        self.pdf = Some(pdf);
+        let identity = file.as_ref().map(|&(_, identity)| identity);
+        self.file = file;
+        Ok(Opened {
+            count,
+            sizes,
+            file: identity,
+        })
+    }
+
+    fn page(&mut self, index: usize, width: u32) -> Result<RgbaImage, String> {
+        let pdf = self.pdf.as_ref().ok_or("no document is open")?;
+        let page = caught(|| pdf.draw(index, width)).and_then(|page| page);
+        // A file written while it was drawn may have given hayro other
+        // bytes, which are not the page of the document opened.
+        if let Some((file, opened)) = &self.file
+            && identity(file)? != *opened
+        {
+            return Err(FILE_CHANGED.into());
+        }
+        page
+    }
+}
+
+/// The identity of `file` now, from `fstat` of its descriptor.
+fn identity(file: &File) -> Result<FileIdentity, String> {
+    use std::os::unix::fs::MetadataExt;
+
+    let stat = file
+        .metadata()
+        .map_err(|error| format!("cannot read what the file is: {error}"))?;
+    Ok(FileIdentity {
+        device: stat.dev(),
+        inode: stat.ino(),
+        size: stat.size(),
+        // Within a second, so it fits.
+        modified: (stat.mtime(), u32::try_from(stat.mtime_nsec()).unwrap_or(0)),
+    })
+}
+
+/// The file at `path`, opened to be read. A FIFO or a device is opened
+/// without waiting for a writer, so that mapping it fails at once.
+fn open_file(path: &std::path::Path) -> std::io::Result<File> {
+    use std::os::unix::fs::OpenOptionsExt;
+
+    std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NONBLOCK)
+        .open(path)
+}
+
+/// `file` mapped into memory, read-only.
+fn map(file: &File) -> Result<memmap2::Mmap, String> {
+    // SAFETY: the map is read-only and the worker never writes through it,
+    // but another program may change or shorten the file while it is
+    // mapped, and Rust takes the bytes of a slice not to change. A
+    // shortened file makes a read past its new end raise SIGBUS, which ends
+    // the worker; the worker has no handler for it, and the pager tells from
+    // how the worker ended that the file changed. A file changed in place
+    // changes the bytes under hayro, which then reads another PDF, or a
+    // damaged one, and the worker answers "the file changed" when it sees
+    // the file's identity change after drawing. Either way only the worker
+    // is harmed: it is a process of its own so that what a file does
+    // cannot reach the pager, and nothing drawn from the map outlives it.
+    unsafe { memmap2::Mmap::map(file) }.map_err(|error| format!("cannot map the file: {error}"))
+}
+
+/// What `work` gives, or the message of a panic in it as an error: hayro's
+/// panics end a call, not the worker.
+fn caught<T>(work: impl FnOnce() -> T) -> Result<T, String> {
+    crate::panics::catch(work).map_err(|panic| format!("hayro failed: {}", message(&*panic)))
+}
+
+/// The message a panic was raised with.
+fn message(panic: &(dyn Any + Send)) -> &str {
+    match (panic.downcast_ref::<&str>(), panic.downcast_ref::<String>()) {
+        (Some(text), _) => text,
+        (_, Some(text)) => text,
+        _ => "a panic",
+    }
+}

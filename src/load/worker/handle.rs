@@ -1,0 +1,573 @@
+//! The pager's handle of the worker of one document: its queue of requests,
+//! asked one at a time, and a new worker whenever one ends.
+//!
+//! The requests wait in a lane's queue (`src/load/lane.rs`) that no thread
+//! of the lane takes from: the handle's own thread is its second consumer,
+//! which lives as long as the handle, takes the request the view wants
+//! first (`Order`), and drops one that was stopped before it starts. Each
+//! request's owner is told once what came of it, an answer or why not,
+//! even when the request was dropped or its work panicked.
+//!
+//! A new worker opens the document before its first page, and the first
+//! open's answer is the baseline: a later worker that finds other pages
+//! tells that the file changed. The worker is ended, and the next request
+//! starts a new one, when it ends by itself, passes the time a request may
+//! take, says what the protocol does not allow, or has drawn pages past the
+//! mark; and when the request at work is no longer wanted, has run over a
+//! while, and a wanted one waits. A page whose worker ends at its heap limit
+//! or is killed (SIGKILL or SIGTERM) after drawing other pages is asked
+//! once more of a new worker, once in all.
+
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
+
+use image::RgbaImage;
+use rustix::process::Pid;
+
+use super::client::{hear, tell};
+use super::failure::{Failure, How, failure};
+use super::limits::Limits;
+use super::protocol::{Answer, Expect, FileIdentity, Request, Size, Source};
+use super::spawn::{self, Spawn};
+use crate::child::{Asked, Living};
+use crate::load::lane::consumer::{Ender, Waits};
+use crate::load::lane::{Lane, Step, Task};
+use crate::load::order::Order;
+use crate::typeset::images::ImageKey;
+
+/// How long a worker whose output has closed is given to end by itself, so
+/// that the signal that ended it can be read.
+const GRACE: Duration = Duration::from_secs(1);
+
+/// How long the handle waits for an answer before it looks again at
+/// whether the request is still to be waited for.
+const SLICE: Duration = Duration::from_millis(50);
+
+/// The pages a worker draws may come to the heap limit divided by this, in
+/// bytes of pixels, before a new worker takes its place: a constant
+/// fraction, since the worker's own heap is not read (see [`Rules::mark`]).
+const MARK: usize = 2;
+
+/// The times and the mark a handle keeps its workers to.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Rules {
+    /// The most time on the clock a new worker's open may take.
+    pub open: Duration,
+    /// The most time on the clock a page may take.
+    pub page: Duration,
+    /// How long a page that is no longer wanted is waited for when a wanted
+    /// one waits behind it.
+    pub unwanted: Duration,
+    /// The bytes of pixels a worker may draw before a new one takes its
+    /// place: an estimate of what drawing leaves in its heap, from the page
+    /// sizes, since the worker does not report its heap.
+    pub mark: usize,
+}
+
+impl Rules {
+    /// The rules for a worker of `limits`: 10 s for an open, 30 s for a
+    /// page, 1 s for an unwanted page, and the mark at half its heap limit.
+    pub(crate) fn of(limits: Limits) -> Rules {
+        Rules {
+            open: Duration::from_secs(10),
+            page: Duration::from_secs(30),
+            unwanted: Duration::from_secs(1),
+            mark: limits.heap / MARK,
+        }
+    }
+}
+
+/// A page to draw.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Page {
+    /// Its number, the first being 1.
+    pub number: usize,
+    /// Its width in pixels.
+    pub width: u32,
+    /// The most pixels tall it may be.
+    pub tallest: u32,
+}
+
+/// The pages of a document, as the open of its worker answered.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Pages {
+    /// How many there are.
+    pub count: usize,
+    /// The size of each, up to the most an open lists.
+    pub sizes: Vec<Size>,
+    /// The identity of the file the worker mapped, when the document came
+    /// from a file: a worker that opens it again and reports another one
+    /// found the file changed.
+    pub file: Option<FileIdentity>,
+}
+
+/// The handle of the worker of one document. Dropping it ends its thread
+/// and kills its worker; a request still waiting is told it was stopped.
+/// The drop waits for the thread to end, up to a slice of its wait for an
+/// answer and longer when a reply is slow, so the last owner must not be
+/// dropped on the view's thread.
+pub struct Handle {
+    lane: Lane,
+    shared: Arc<Shared>,
+    ender: Option<Ender>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl std::fmt::Debug for Handle {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Handle").finish_non_exhaustive()
+    }
+}
+
+/// What the handle's thread and its owner share.
+struct Shared {
+    spawn: Spawn,
+    rules: Rules,
+    /// The open request of the document, as each new worker is sent it.
+    open: Vec<u8>,
+    /// Whether the document can be read again: a file can, what came on
+    /// standard input cannot.
+    reloadable: bool,
+    /// What waits in the queue.
+    waits: Waits,
+    /// Set when the handle ends: the request at work is given up.
+    closing: Arc<AtomicBool>,
+    /// Set by a reload: the request at work is given up, the worker ended,
+    /// and the next worker's open is the baseline.
+    renew: AtomicBool,
+    /// The process group of the worker, from its start until it is reaped,
+    /// so that the owner can kill it at once.
+    group: Arc<Mutex<Option<Pid>>>,
+    /// What only the handle's thread changes.
+    state: Mutex<State>,
+}
+
+/// The worker that lives, and what the first open answered.
+#[derive(Default)]
+struct State {
+    worker: Option<Running>,
+    baseline: Option<Pages>,
+}
+
+/// A worker that lives, and what it has drawn.
+struct Running {
+    /// Always there until it is ended.
+    living: Option<Living>,
+    group: Arc<Mutex<Option<Pid>>>,
+    /// Whether it has drawn a page.
+    drew: bool,
+    /// The bytes of pixels it has drawn.
+    drawn: usize,
+}
+
+impl Handle {
+    /// The handle of the worker of the document in `source`, kiri itself
+    /// started with `limits`, whose requests go in the order `order`. The
+    /// body of an open from standard input counts in the worker's heap, so
+    /// its limit is raised by it.
+    pub(crate) fn start(source: Source, limits: Limits, order: Order) -> std::io::Result<Handle> {
+        let rules = Rules::of(limits);
+        let spawn = spawn::kiri(limits_for(&source, limits));
+        Handle::start_with(source, spawn, rules, order)
+    }
+
+    /// The handle of the worker of the document in `source`, the workers
+    /// started by `spawn` and kept to `rules`. No worker starts until the
+    /// first request.
+    pub(crate) fn start_with(
+        source: Source,
+        spawn: Spawn,
+        rules: Rules,
+        order: Order,
+    ) -> std::io::Result<Handle> {
+        let reloadable = matches!(source, Source::Path(_));
+        let lane = Lane::new(0, order);
+        let (consumer, ender) = lane.consumer();
+        let shared = Arc::new(Shared {
+            spawn,
+            rules,
+            open: Request::Open(source).to_bytes(),
+            reloadable,
+            waits: lane.waits(),
+            closing: Arc::default(),
+            renew: AtomicBool::new(false),
+            group: Arc::default(),
+            state: Mutex::default(),
+        });
+        let ending = Arc::clone(&shared);
+        let thread = std::thread::Builder::new()
+            .name("worker handle".into())
+            .spawn(move || {
+                consumer.run();
+                // Its worker ends with it.
+                lock(&ending.state).worker = None;
+            })?;
+        Ok(Handle {
+            lane,
+            shared,
+            ender: Some(ender),
+            thread: Some(thread),
+        })
+    }
+
+    /// Asks for the pages of the document: those a worker has opened, or
+    /// those a new worker opens. `reply` is told once, on the handle's
+    /// thread, and must not ask this handle anything: a request stopped
+    /// before it starts is dropped with the queue locked, and its reply
+    /// told then, so a reply is a channel send.
+    pub(crate) fn open(&self, reply: impl FnOnce(Result<Pages, Failure>) + Send + 'static) {
+        // An open has no picture of its own: it goes in the order it came,
+        // after the pictures the view wants.
+        let key = ImageKey::from(String::new());
+        self.ask(key, Arc::default(), reply, |shared, _| shared.opened());
+    }
+
+    /// Asks for `page`, the picture `key`, unless `stop` is set before it
+    /// is done. `reply` is told once, on the handle's thread, and must not
+    /// ask this handle anything: the page, or why there is none, which is
+    /// [`Failure::Stopped`] when it was stopped. A request stopped before
+    /// it starts is dropped with the queue locked, and its reply told then,
+    /// so a reply is a channel send.
+    pub(crate) fn page(
+        &self,
+        key: ImageKey,
+        page: Page,
+        stop: Arc<AtomicBool>,
+        reply: impl FnOnce(Result<RgbaImage, Failure>) + Send + 'static,
+    ) {
+        self.ask(key, stop, reply, move |shared, stop| {
+            shared.page(page, stop)
+        });
+    }
+
+    /// Has the requests go in `first`, the order of the loads that ask for
+    /// them, from the next look at it on.
+    pub(crate) fn follow(&self, first: Arc<HashMap<ImageKey, usize>>) {
+        self.lane.order.share(first);
+    }
+
+    /// Reads the document again, for a file that changed: the request at
+    /// work is given up and its worker ended; a worker at no request ends
+    /// at the next request, keeping the old file mapped until then. The
+    /// open of the next worker is the new baseline, which [`Handle::open`] then answers. The pages
+    /// asked before are the owner's to stop. `false`, and nothing done, for
+    /// a document from standard input, which cannot be read again.
+    pub(crate) fn reload(&self) -> bool {
+        if self.shared.reloadable {
+            self.shared.renew.store(true, Ordering::SeqCst);
+        }
+        self.shared.reloadable
+    }
+
+    /// Puts the request `work` in the queue as the picture `key`, unless
+    /// `stop` is set, and tells `reply` what came of it. What waits holds
+    /// the handle weakly: the queue is the handle's, and would otherwise
+    /// keep it, and itself, for ever.
+    fn ask<T: 'static>(
+        &self,
+        key: ImageKey,
+        stop: Arc<AtomicBool>,
+        reply: impl FnOnce(Result<T, Failure>) + Send + 'static,
+        work: impl FnOnce(&Shared, &AtomicBool) -> Result<T, Failure> + Send + 'static,
+    ) {
+        let mut reply = Reply {
+            reply: Some(Box::new(reply)),
+            stop: Arc::clone(&stop),
+            closing: Arc::clone(&self.shared.closing),
+        };
+        let shared = Arc::downgrade(&self.shared);
+        let (flag, mut work) = (Arc::clone(&stop), Some(work));
+        self.lane.add(Task::new(key, stop, move || {
+            if let (Some(work), Some(shared)) = (work.take(), shared.upgrade()) {
+                let done = work(&shared, &flag);
+                reply.send(done);
+            }
+            Step::Done
+        }));
+    }
+}
+
+#[cfg(test)]
+impl Handle {
+    /// The order its requests go in.
+    pub(crate) fn order(&self) -> Order {
+        self.lane.order.clone()
+    }
+}
+
+impl Drop for Handle {
+    fn drop(&mut self) {
+        self.shared.closing.store(true, Ordering::SeqCst);
+        // Killed now, so that a request at work ends at once.
+        if let Some(group) = *lock(&self.shared.group) {
+            let _ = rustix::process::kill_process_group(group, rustix::process::Signal::KILL);
+        }
+        drop(self.ender.take());
+        let thread = self.thread.take();
+        // The last owner may be a reply on the handle's own thread.
+        if let Some(thread) =
+            thread.filter(|thread| thread.thread().id() != std::thread::current().id())
+        {
+            let _ = thread.join();
+        }
+    }
+}
+
+/// What an owner is told of a request.
+type Told<T> = Box<dyn FnOnce(Result<T, Failure>) + Send>;
+
+/// The owner's reply to a request, told once: by the request, or when it is
+/// dropped without being done, which a request that panicked is.
+struct Reply<T> {
+    reply: Option<Told<T>>,
+    stop: Arc<AtomicBool>,
+    /// The handle's `closing`.
+    closing: Arc<AtomicBool>,
+}
+
+impl<T> Reply<T> {
+    fn send(&mut self, result: Result<T, Failure>) {
+        if let Some(reply) = self.reply.take() {
+            reply(result);
+        }
+    }
+}
+
+impl<T> Drop for Reply<T> {
+    fn drop(&mut self) {
+        let stopped = self.stop.load(Ordering::SeqCst) || self.closing.load(Ordering::SeqCst);
+        let why = match stopped {
+            true => Failure::Stopped,
+            false => Failure::Undrawn("kiri's handle of the worker failed".into()),
+        };
+        self.send(Err(why));
+    }
+}
+
+impl Shared {
+    /// The pages of the document, as a worker opened it.
+    fn opened(&self) -> Result<Pages, Failure> {
+        let mut state = lock(&self.state);
+        let running = self.worker(&mut state)?;
+        state.worker = Some(running);
+        (state.baseline.clone()).ok_or(Failure::Stopped)
+    }
+
+    /// `page` drawn, unless `stop` is set and the rules give it up.
+    fn page(&self, page: Page, stop: &AtomicBool) -> Result<RgbaImage, Failure> {
+        let request = Request::Page {
+            page: page.number,
+            width: page.width,
+        };
+        let (bytes, expect) = (request.to_bytes(), request.expect(page.tallest));
+        let mut state = lock(&self.state);
+        let mut retried = false;
+        loop {
+            let running = self.worker(&mut state)?;
+            let drew = running.drew;
+            match self.request(running, &bytes, expect, self.rules.page, Some(stop)) {
+                Ok((mut running, Answer::Page(image))) => {
+                    running.drew = true;
+                    running.drawn = running.drawn.saturating_add(image.as_raw().len());
+                    // Past the mark, the next request starts a new worker.
+                    if running.drawn < self.rules.mark {
+                        state.worker = Some(running);
+                    }
+                    return Ok(image);
+                }
+                Ok((running, Answer::Error(line))) => {
+                    state.worker = Some(running);
+                    return Err(failure(How::Answered(line)));
+                }
+                // The answer is refused as soon as its header is in.
+                Ok((_, Answer::Pages { .. })) => {
+                    return Err(failure(How::Refused("pages in answer to a page".into())));
+                }
+                // Once more, in a new worker, whose failure is final, when
+                // the worker had drawn pages before: what they left in the
+                // heap may be what passed its limit, and a kill may have
+                // come while it was idle, after `worker` found it alive.
+                Err(Failure::Heap | Failure::Killed(_)) if drew && !retried => retried = true,
+                Err(why) => return Err(why),
+            }
+        }
+    }
+
+    /// The worker to ask: the one that lives, or a new one that has opened
+    /// the document when there is none or it has ended. A reload ends the one that lives, and the new one's
+    /// open becomes the baseline.
+    fn worker(&self, state: &mut State) -> Result<Running, Failure> {
+        if self.renew.swap(false, Ordering::SeqCst) {
+            *state = State::default();
+        }
+        // One that ended while idle, killed by the system, say, would
+        // tell its end against the next request.
+        if let Some(running) = state.worker.take()
+            && !running.ended()
+        {
+            return Ok(running);
+        }
+        if self.closing.load(Ordering::SeqCst) {
+            return Err(Failure::Stopped);
+        }
+        let living = (self.spawn)().map_err(|error| {
+            let why = format!("the worker cannot start: {error}");
+            failure(How::Failed(std::io::Error::new(error.kind(), why)))
+        })?;
+        let running = Running::new(living, &self.group);
+        let (running, answer) =
+            self.request(running, &self.open, Expect::Pages, self.rules.open, None)?;
+        let pages = match answer {
+            Answer::Pages { count, sizes, file } => Pages { count, sizes, file },
+            Answer::Error(line) => return Err(failure(How::Answered(line))),
+            Answer::Page(_) => {
+                return Err(failure(How::Refused("a page in answer to an open".into())));
+            }
+        };
+        match &state.baseline {
+            Some(baseline) if *baseline != pages => return Err(Failure::Changed),
+            Some(_) => {}
+            None => state.baseline = Some(pages),
+        }
+        Ok(running)
+    }
+
+    /// Sends `request` to `running` and waits for its answer, as `expect`
+    /// allows, at most `limit`, a slice at a time. It is given up when the
+    /// handle ends or a reload is asked for, and when `stop` is set, the
+    /// request has run over the rules' `unwanted`, and a wanted one waits.
+    /// Whatever fails ends the worker.
+    fn request(
+        &self,
+        mut running: Running,
+        request: &[u8],
+        expect: Expect,
+        limit: Duration,
+        stop: Option<&AtomicBool>,
+    ) -> Result<(Running, Answer), Failure> {
+        let start = Instant::now();
+        // What it said of earlier requests is dropped, so that what it
+        // says of this one, such as the line of a heap abort, has room.
+        running.living().take_said();
+        if let Err(asked) = tell(running.living(), request, limit) {
+            return Err(self.failed(running, asked));
+        }
+        loop {
+            match hear(running.living(), expect, SLICE) {
+                Ok(answer) => return Ok((running, answer)),
+                Err(Asked::TimedOut) => {
+                    let ran = start.elapsed();
+                    let stopped = stop.is_some_and(|stop| stop.load(Ordering::SeqCst));
+                    let unwanted = stopped && ran >= self.rules.unwanted && self.waits.any();
+                    if self.given_up() || unwanted {
+                        running.kill();
+                        return Err(Failure::Stopped);
+                    }
+                    if ran >= limit {
+                        running.kill();
+                        return Err(failure(How::TimedOut));
+                    }
+                }
+                Err(asked) => return Err(self.failed(running, asked)),
+            }
+        }
+    }
+
+    /// Whether the request at work is given up for the handle's sake.
+    fn given_up(&self) -> bool {
+        self.closing.load(Ordering::SeqCst) || self.renew.load(Ordering::SeqCst)
+    }
+
+    /// Why a request failed as `asked`, once the worker is ended.
+    fn failed(&self, running: Running, asked: Asked) -> Failure {
+        let how = match asked {
+            // Killed by the handle, not by what it did.
+            _ if self.given_up() => {
+                running.kill();
+                return Failure::Stopped;
+            }
+            Asked::Closed => return failure(running.end()),
+            Asked::TimedOut => How::TimedOut,
+            Asked::Refused(why) => How::Refused(why),
+            Asked::TooMuch => How::Refused("more output than any answer".into()),
+            Asked::Failed(error) => How::Failed(error),
+        };
+        running.kill();
+        failure(how)
+    }
+}
+
+impl Running {
+    /// `living`, whose group the owner may kill until it is reaped.
+    fn new(living: Living, group: &Arc<Mutex<Option<Pid>>>) -> Running {
+        *lock(group) = i32::try_from(living.id()).ok().and_then(Pid::from_raw);
+        Running {
+            living: Some(living),
+            group: Arc::clone(group),
+            drew: false,
+            drawn: 0,
+        }
+    }
+
+    fn living(&mut self) -> &mut Living {
+        self.living
+            .as_mut()
+            .expect("a running worker until it is ended")
+    }
+
+    /// Whether its worker has ended.
+    fn ended(&self) -> bool {
+        self.living.as_ref().is_none_or(Living::ended)
+    }
+
+    /// Its living worker, which the owner can no longer kill.
+    fn release(&mut self) -> Option<Living> {
+        *lock(&self.group) = None;
+        self.living.take()
+    }
+
+    /// Kills it at once.
+    fn kill(mut self) {
+        drop(self.release());
+    }
+
+    /// Ends one whose output has closed: how it ended, and what it said
+    /// while the request was at work.
+    fn end(mut self) -> How {
+        let Some(living) = self.release() else {
+            return How::Failed(std::io::Error::other("no worker"));
+        };
+        let (status, said) = living.end(GRACE);
+        How::Ended { status, said }
+    }
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        // Before the worker is reaped, so that its id is not killed after.
+        drop(self.release());
+    }
+}
+
+/// The limits of the worker of the document in `source`, kiri's being
+/// `limits`: the body of an open from standard input counts in the
+/// worker's heap, so its heap limit is raised by it.
+fn limits_for(source: &Source, limits: Limits) -> Limits {
+    let body = match source {
+        Source::Bytes(bytes) => bytes.len(),
+        Source::Path(_) => 0,
+    };
+    let heap = limits.heap.saturating_add(body);
+    Limits { heap, ..limits }
+}
+
+/// A lock of `mutex`, which a panic elsewhere does not poison.
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+#[cfg(test)]
+mod tests;

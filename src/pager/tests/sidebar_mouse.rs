@@ -4,7 +4,6 @@
 
 use super::sidebar::{
     SOURCE, bar_of, click, document_of, edges, first_entry, many, ran_on_harness, status_of,
-    wheel_down, wheel_up,
 };
 use super::*;
 use crate::session::sidebar::Visibility;

@@ -379,6 +379,7 @@ fn hint_for_a_diagram_nobody_drew(caps: &Capabilities) -> Option<String> {
         warnings: Vec::new(),
         drawn: None,
         reload: None,
+        pdf: None,
     };
     let adjusted = Adjusted {
         paging: Paging::Never,

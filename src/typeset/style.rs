@@ -516,6 +516,10 @@ pub struct Line {
     /// the place of a line of a large block that is not laid out now, and
     /// holds nothing of it.
     pub measured: Option<Rc<Measured>>,
+    /// The rows the line takes when it stands in the place of that many rows
+    /// that are not laid out, as a far page of a PDF does: blank, never
+    /// drawn, and at most as tall as the window. Zero for any other line.
+    pub stand_in: u8,
 }
 
 /// A stretch of a large block whose lines are only measured: what of the
@@ -623,6 +627,7 @@ impl Line {
             loading: None,
             band: None,
             measured: None,
+            stand_in: 0,
         }
     }
 
@@ -709,7 +714,7 @@ impl Line {
                 Some(embed) => u8::try_from(embed.rows).unwrap_or(u8::MAX),
                 None => span.style.size.scale(),
             })
-            .fold(1, u8::max)
+            .fold(self.stand_in.max(1), u8::max)
     }
 
     /// The rows the line occupies on a terminal with `caps`: [`Line::rows`],

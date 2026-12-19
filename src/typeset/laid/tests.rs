@@ -318,6 +318,7 @@ fn wanted(documents: &[&Document], inline_images: bool) -> Vec<String> {
     let looks = Looks {
         diagram_base: 0,
         headings: None,
+        page: Default::default(),
         fonts: None,
     };
     let keys = Laid::needs_keys(&parts, &NoRenderer, &looks);

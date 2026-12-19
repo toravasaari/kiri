@@ -1,0 +1,139 @@
+//! PDF pages: a document opened from its bytes, the size of each page, and
+//! a page drawn at the width it is shown, by hayro.
+//!
+//! `Pdf` is a document opened from its bytes, which may be a file mapped into
+//! memory, and `Pdf::size` and `Pdf::draw` give a page's size in points and
+//! its pixels, as `svg.rs` does for an SVG. hayro cannot be stopped once it
+//! has started, so kiri calls this only in its worker (`src/load/worker/`),
+//! where the worker's limits bound what a page costs. hayro may panic on a
+//! file or a page it cannot take; the worker catches that (`src/load/worker/
+//! pdf.rs`), as this part is below the platform's `panics`.
+
+use hayro::hayro_interpret::{InterpreterSettings, TransformExt};
+use hayro::hayro_syntax::page::{A4 as A4_BOX, Page};
+use hayro::hayro_syntax::{LoadPdfError, PdfData};
+use hayro::kurbo::Affine;
+use hayro::vello_cpu::color::palette::css::WHITE;
+use hayro::vello_cpu::peniko::ImageAlphaType;
+use hayro::vello_cpu::{Pixmap, RasterizerSettings, RenderContext, Resources, TargetInit};
+use hayro::{RenderCache, RenderSettings};
+use image::RgbaImage;
+
+pub(crate) use super::size::LARGEST_PAGE as LARGEST_PIXELS;
+
+/// The longest side of a page in points that is taken as a page: about
+/// 350 metres. A box larger than this, or one that is not a number, is
+/// absurd.
+const LARGEST_POINTS: f64 = 1_000_000.0;
+
+/// The shortest side of a page in points that is not empty, as hayro takes
+/// it.
+const SHORTEST_POINTS: f64 = 1.0 / 4096.0;
+
+/// The size of a page in points that hayro gives a page whose box is
+/// empty: A4.
+pub(crate) const A4: (f32, f32) = (A4_BOX.width() as f32, A4_BOX.height() as f32);
+
+/// A PDF document, opened.
+pub(crate) struct Pdf {
+    pdf: hayro::hayro_syntax::Pdf,
+}
+
+impl Pdf {
+    /// The document in `data`, or why it cannot be opened: "the PDF is
+    /// encrypted" when it needs a password, "the PDF is damaged" when it is
+    /// not a PDF that can be read. hayro may panic.
+    pub(crate) fn open(data: impl Into<PdfData>) -> Result<Pdf, String> {
+        let data = data.into();
+        match hayro::hayro_syntax::Pdf::new(data) {
+            Ok(pdf) => Ok(Pdf { pdf }),
+            Err(LoadPdfError::Decryption(_)) => Err("the PDF is encrypted".into()),
+            Err(LoadPdfError::Invalid) => Err("the PDF is damaged".into()),
+        }
+    }
+
+    /// How many pages it has.
+    pub(crate) fn count(&self) -> usize {
+        self.pdf.pages().len()
+    }
+
+    /// The width and the height of page `index`, the first being 0, in
+    /// points, as it is shown: the part of its media box that its crop box
+    /// keeps, turned by its rotation. A page whose box is empty or absurd is
+    /// an error. There must be such a page.
+    pub(crate) fn size(&self, index: usize) -> Result<(f32, f32), String> {
+        page_size(&self.pdf.pages()[index], index)
+    }
+
+    /// Page `index`, the first being 0, drawn `width` pixels wide on white
+    /// paper, as tall as its size gives, or why it cannot be drawn: its box
+    /// ([`Pdf::size`]) or a side longer than [`LARGEST_PIXELS`]. hayro may
+    /// panic. There must be such a page.
+    pub(crate) fn draw(&self, index: usize, width: u32) -> Result<RgbaImage, String> {
+        let page = &self.pdf.pages()[index];
+        let (points_wide, points_tall) = page_size(page, index)?;
+        let height = fitted_height(points_wide, points_tall, width);
+        if width > LARGEST_PIXELS || height > LARGEST_PIXELS {
+            return Err(format!(
+                "page {} would be {width} × {height} pixels, more than {LARGEST_PIXELS} on a side",
+                index + 1
+            ));
+        }
+        drawn(page, width, height)
+    }
+}
+
+pub(crate) use super::size::fitted_height;
+
+/// The size of `page`, the page `index`, as [`Pdf::size`] says.
+fn page_size(page: &Page<'_>, index: usize) -> Result<(f32, f32), String> {
+    let shown = page.intersected_crop_box();
+    let side = |length: f64| match length {
+        length if length.is_nan() || length > LARGEST_POINTS => Err("absurd"),
+        length if length < SHORTEST_POINTS => Err("empty"),
+        _ => Ok(()),
+    };
+    match side(shown.width()).and(side(shown.height())) {
+        Ok(()) => Ok(page.render_dimensions()),
+        Err(what) => Err(format!("page {} has an {what} box", index + 1)),
+    }
+}
+
+/// `page` drawn `width` by `height` pixels, each no more than
+/// [`LARGEST_PIXELS`] for it not to panic.
+fn drawn(page: &Page<'_>, width: u32, height: u32) -> Result<RgbaImage, String> {
+    let side = |pixels: u32| u16::try_from(pixels).map_err(|_| format!("{pixels} pixels"));
+    let (wide, tall) = (side(width)?, side(height)?);
+    let pixels = {
+        let (points_wide, points_tall) = page.render_dimensions();
+        let scale = Affine::scale_non_uniform(
+            f64::from(width) / f64::from(points_wide),
+            f64::from(height) / f64::from(points_tall),
+        );
+        let transform = scale * page.initial_transform(true).to_kurbo();
+        let mut context = RenderContext::new(wide, tall);
+        let cache = RenderCache::new();
+        let settings = InterpreterSettings::default();
+        hayro::render_into(
+            page,
+            &cache,
+            &settings,
+            &RenderSettings::default(),
+            &mut context,
+            transform,
+        );
+        context.flush();
+        let mut pixmap = Pixmap::new(wide, tall);
+        let paper = RasterizerSettings {
+            target_init: TargetInit::Clear(WHITE),
+            ..Default::default()
+        };
+        context.render_with(&mut pixmap, &mut Resources::default(), paper);
+        pixmap.take_rgba8(ImageAlphaType::Alpha)
+    };
+    RgbaImage::from_raw(width, height, pixels)
+        .ok_or_else(|| "hayro drew a page of another size".into())
+}
+
+#[cfg(test)]
+mod tests;

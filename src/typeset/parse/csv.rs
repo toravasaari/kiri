@@ -15,6 +15,9 @@ use crate::typeset::model::{Alignment, Block, Document, Place, Table};
 pub use crate::typeset::source_rows::Separator;
 use crate::typeset::source_rows::{ColumnTexts, Found, SourceRows, reader};
 
+#[cfg(test)]
+use crate::testing::Counter;
+
 /// The most cells a table shows, header included, where it is laid out
 /// whole: in print mode and in reading mode. Laying out a cell takes about
 /// 900 bytes, so a larger file could run out of memory; rows past the limit
@@ -110,7 +113,7 @@ fn parse_grown_at_most(
         .read_byte_record(&mut record)
         .expect("a slice can be read");
     #[cfg(test)]
-    ROWS_READ.with(|rows| rows.set(rows.get() + 1));
+    ROWS_READ.with(Counter::bump);
     if !read || last + byte(reader.position()) != end {
         return None;
     }
@@ -123,13 +126,13 @@ fn parse_grown_at_most(
 #[cfg(test)]
 thread_local! {
     /// How many rows the parses on this thread read.
-    static ROWS_READ: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static ROWS_READ: Counter = const { Counter::new() };
 }
 
 /// How many rows the parses on this thread read, blank lines not counted.
 #[cfg(test)]
 pub(crate) fn rows_read() -> usize {
-    ROWS_READ.with(std::cell::Cell::get)
+    ROWS_READ.with(Counter::get)
 }
 
 /// `found` with the rows of `source` from the end of its last row on.
@@ -154,7 +157,7 @@ fn read_on(
         .expect("a slice can be read")
     {
         #[cfg(test)]
-        ROWS_READ.with(|read| read.set(read.get() + 1));
+        ROWS_READ.with(Counter::bump);
         let rows = starts.len() - 1;
         let wider = (*columns).max(record.len());
         if cap.is_none() && (rows + 1).saturating_mul(wider) > max_cells {

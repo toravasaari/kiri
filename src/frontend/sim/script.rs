@@ -14,7 +14,7 @@ use crate::frontend::pager::close;
 use crate::frontend::route::Context;
 use crate::frontend::route::{Resolver, show_resolved};
 use crate::frontend::{Asked, Screen, show_document, show_files};
-use crate::images::{ImageError, Loads, Source, Stamps};
+use crate::images::{ImageError, ImageKey, Loads, Source, Stamps};
 use crate::load::jobs::Job;
 use crate::load::watch::SourceFiles;
 use crate::pager::{Options, run};
@@ -60,7 +60,7 @@ pub(crate) struct Sim {
     pub(super) inline: Vec<(String, Duration, Source)>,
     /// The loads that kiri's route starts: for each url, what each load
     /// comes to, and after how long.
-    pub(super) loads: Vec<(String, Duration, Result<Source, ImageError>)>,
+    pub(super) loads: Vec<(ImageKey, Duration, Result<Source, ImageError>)>,
     /// How long the measures of the images of these urls take; the others
     /// come at once.
     pub(super) measures: Vec<(String, Duration)>,
@@ -71,13 +71,18 @@ pub(crate) struct Sim {
     /// Whether standard error is a terminal, which shows the progress line.
     pub(super) stderr_terminal: bool,
     /// What standard input holds, when it is not a terminal.
-    pub(super) stdin: Option<String>,
+    pub(super) stdin: Option<Vec<u8>>,
     /// Whether standard output is a pipe and not a terminal.
     pub(super) piped: bool,
     /// Whether there is no terminal to read keys from.
     pub(super) keyless: bool,
     /// The signal that arrives, and when.
     pub(super) raising: Option<(i32, Raise)>,
+    /// The script of the fake workers of a PDF, when it is not
+    /// [`three_pages`].
+    pub(super) worker: Option<String>,
+    /// The open's time on the clock, when it is not the handle's own.
+    pub(super) open_within: Option<Duration>,
     /// What changes the settings that `kiri` runs with.
     pub(super) changes: Vec<ChangeSettings>,
     /// Why the settings file failed to load, when it did: kiri then runs
@@ -129,6 +134,8 @@ impl Sim {
             piped: false,
             keyless: false,
             raising: None,
+            worker: None,
+            open_within: None,
             changes: Vec::new(),
             settings_failure: None,
             reading_named: false,
@@ -267,7 +274,25 @@ impl Sim {
         after: Duration,
         image: Result<Source, ImageError>,
     ) -> Self {
-        self.loads.push((url.to_owned(), after, image));
+        self.loads.push((ImageKey::from(url), after, image));
+        self
+    }
+
+    /// Has the next load of page `number` of the PDF at `width` pixels,
+    /// the key the planner gives it, come `after` it started, as `image`.
+    pub(crate) fn loads_page(
+        mut self,
+        number: usize,
+        width: u32,
+        after: Duration,
+        image: Result<Source, ImageError>,
+    ) -> Self {
+        let key = ImageKey::Page {
+            document: 0,
+            number,
+            width,
+        };
+        self.loads.push((key, after, image));
         self
     }
 
@@ -287,6 +312,22 @@ impl Sim {
         self
     }
 
+    /// The workers of a PDF are `sh -c script` in place of kiri's own, which
+    /// in a test is the test's program: each is given the open request on
+    /// standard input and answers as the script says. Without this they
+    /// open [`three_pages`].
+    pub(crate) fn worker(mut self, script: &str) -> Self {
+        self.worker = Some(script.to_owned());
+        self
+    }
+
+    /// The open of a PDF may take `within` on the clock, as the handle's
+    /// rules say, before its worker is given up.
+    pub(crate) fn opens_within(mut self, within: Duration) -> Self {
+        self.open_within = Some(within);
+        self
+    }
+
     /// Standard error is a terminal, so that the progress line of a wait
     /// shows there, and Space can skip it.
     pub(crate) fn stderr_terminal(mut self) -> Self {
@@ -296,7 +337,13 @@ impl Sim {
 
     /// Standard input holding `text`; it is not a terminal.
     pub(crate) fn stdin(mut self, text: &str) -> Self {
-        self.stdin = Some(text.to_owned());
+        self.stdin = Some(text.as_bytes().to_vec());
+        self
+    }
+
+    /// Standard input holds `bytes`, which need not be UTF-8, as a PDF does.
+    pub(crate) fn stdin_bytes(mut self, bytes: &[u8]) -> Self {
+        self.stdin = Some(bytes.to_vec());
         self
     }
 
@@ -421,6 +468,9 @@ impl Sim {
             settings: &settings,
             adjusted,
             stamps: Stamps::default(),
+            pdf: None,
+            opening: None,
+            opened: None,
         };
         with(&mut files, &self.caps)
     }
@@ -437,7 +487,12 @@ impl Sim {
     /// `--doctor` does, through [`show_document`], with the settings and
     /// the script of [`Sim::kiri`].
     pub(crate) fn report(self, markdown: &str) -> Ran {
-        self.go(&[], Some(markdown))
+        self.go(&[], Some(parse(markdown)))
+    }
+
+    /// [`Sim::report`] of a document that is already made.
+    pub(crate) fn report_document(self, document: crate::typeset::model::Document) -> Ran {
+        self.go(&[], Some(document))
     }
 
     /// Fails the test that sets what only [`Sim::run`] takes, or two ways
@@ -473,7 +528,7 @@ impl Sim {
     }
 
     #[expect(clippy::too_many_lines)]
-    pub(super) fn go(self, files: &[&str], report: Option<&str>) -> Ran {
+    pub(super) fn go(self, files: &[&str], report: Option<crate::typeset::model::Document>) -> Ran {
         self.check_for_kiri();
         let Sim {
             columns,
@@ -492,6 +547,8 @@ impl Sim {
             piped,
             keyless,
             raising,
+            worker,
+            open_within,
             changes,
             settings_failure,
             reading_named,
@@ -505,8 +562,8 @@ impl Sim {
         script.sort_by_key(|(at, _)| *at);
         let world = Rc::new(World::new(disk, columns, rows));
         world.answer_as(answering, mangled);
-        for (url, after, image) in loads {
-            world.will_load(&url, after, image);
+        for (key, after, image) in loads {
+            world.will_load(key, after, image);
         }
         for (url, after) in measures {
             world.will_measure(&url, after);
@@ -517,11 +574,13 @@ impl Sim {
         let terminal = SimTerminal::new(Rc::clone(&world), script);
         let platform = SimPlatform {
             env: (resolving.as_ref()).map_or_else(Environment::default, |(_, env)| env.clone()),
-            stdin: RefCell::new(stdin.as_deref().map(|text| text.as_bytes().to_vec())),
+            stdin: RefCell::new(stdin.clone()),
             piped,
             stderr_terminal,
             raising,
             recorded,
+            worker: worker.unwrap_or_else(three_pages),
+            open_within,
             ..SimPlatform::new(&world, caps, (!keyless).then_some(terminal))
         };
         // What `.settings` makes of the defaults, which it makes again when
@@ -537,7 +596,7 @@ impl Sim {
             changes.iter().for_each(|change| change(&mut settings));
             settings
         };
-        if let Some(markdown) = report {
+        if let Some(document) = report {
             let settings = settings();
             let caps = platform.capabilities(
                 settings.mode,
@@ -545,7 +604,6 @@ impl Sim {
                 settings.passthrough,
                 settings.colors,
             );
-            let document = parse(markdown);
             let name = "kiri --report";
             let paging = settings.paging;
             let result = show_document(
@@ -623,7 +681,8 @@ impl Sim {
         let world = Rc::new(World::new(disk, columns, rows));
         world.answer_as(answering, mangled);
         // What each image comes to, in the order it starts loading.
-        let script_of = |key: &str, after, image| world.will_load(key, after, image);
+        let script_of =
+            |key: &str, after, image| world.will_load(ImageKey::from(key), after, image);
         let brought: Vec<String> = brings.iter().map(|(key, ..)| key.clone()).collect();
         for (key, after, image) in brings {
             script_of(&key, after, image);
@@ -718,4 +777,23 @@ fn planner<'a>(
         });
         brought.chain(inline).collect()
     })
+}
+
+/// The script of a fake worker that answers any open with the pages of
+/// `tests/fixtures/pdf/three-pages.pdf` and then waits for its input to end.
+pub(crate) fn three_pages() -> String {
+    opening(&[(595.0, 842.0), (842.0, 595.0), (300.0, 1200.0)])
+}
+
+/// The script of a fake worker that answers any open with pages of `sizes`
+/// in points and then waits for its input to end.
+pub(crate) fn opening(sizes: &[(f32, f32)]) -> String {
+    format!("{}; cat > /dev/null", pages_answer(sizes))
+}
+
+/// The shell command that writes the answer to an open of pages of `sizes`.
+pub(crate) fn pages_answer(sizes: &[(f32, f32)]) -> String {
+    let lines: String = (sizes.iter()).map(|(w, h)| format!("{w} {h}\\n")).collect();
+    let length = lines.replace("\\n", "\n").len();
+    format!("printf 'PAGES {length} {}\\n{lines}'", sizes.len())
 }

@@ -23,6 +23,12 @@ impl Order {
         *self.0.lock().unwrap_or_else(|e| e.into_inner()) = Arc::new(first);
     }
 
+    /// Makes `first`, which another order holds too, the order, from the
+    /// next look at it on.
+    pub(crate) fn share(&self, first: Arc<HashMap<ImageKey, usize>>) {
+        *self.0.lock().unwrap_or_else(|e| e.into_inner()) = first;
+    }
+
     /// The order as it is now, to look at without holding it up.
     pub(crate) fn get(&self) -> Arc<HashMap<ImageKey, usize>> {
         Arc::clone(&self.0.lock().unwrap_or_else(|e| e.into_inner()))

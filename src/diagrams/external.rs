@@ -15,16 +15,19 @@
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::fs::{self, DirBuilder, File};
-use std::io::{self, ErrorKind, Read};
+use std::io::{self, ErrorKind};
 use std::os::unix::fs::DirBuilderExt;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::{self, ExitStatus, Stdio};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Once};
-use std::time::{Duration, Instant};
+use std::process::{self, Stdio};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 use super::{DiagramError, Drawn, Renderer, Request};
+use crate::child::{
+    HOST_FILE, MAKING, SAID, TempDir, Waited, Work, first_lines, host_name, read_start, wait,
+};
 use crate::typeset::diagrams::output::Output;
 
 /// How long a program may take to draw one diagram before kiri stops it,
@@ -37,9 +40,6 @@ pub const TIME_LIMIT: Duration = Duration::from_secs(20);
 /// alone; the pixel limit and the drawing at a smaller scale take care of
 /// a large PNG.
 pub const MAX_IMAGE_SIZE: u64 = 100 * crate::images::MB;
-
-/// How many programs draw diagrams at once.
-pub const AT_ONCE: usize = 4;
 
 /// How many pixels to the CSS pixel a command draws a raster image with
 /// when it takes the scale as `{scale}`, unless the image is then too
@@ -190,11 +190,7 @@ pub struct External {
     /// The command for each language, by its lower-case name.
     commands: BTreeMap<String, Command>,
     settings: ExternalSettings,
-    /// How many directories this renderer has made, to name the next one.
-    made: AtomicUsize,
-    /// Run once the work directory is there, to remove what an earlier
-    /// kiri left in it.
-    swept: Once,
+    work: Work,
 }
 
 impl External {
@@ -206,8 +202,7 @@ impl External {
                 .map(|(language, command)| (language.to_ascii_lowercase(), command))
                 .collect(),
             settings,
-            made: AtomicUsize::new(0),
-            swept: Once::new(),
+            work: Work::new(),
         }
     }
 
@@ -233,7 +228,7 @@ impl External {
             .and_then(|work| {
                 let made = DirBuilder::new().recursive(true).mode(0o700).create(work);
                 made.ok()?;
-                self.swept.call_once(|| remove_stale(work, &host_name()));
+                self.work.sweep(work);
                 self.new_dir(work, "").ok()
             });
         match work {
@@ -249,8 +244,7 @@ impl External {
     fn new_dir(&self, parent: &Path, prefix: &str) -> io::Result<TempDir> {
         let host = format!("{}\n", host_name());
         loop {
-            let n = self.made.fetch_add(1, Ordering::Relaxed);
-            let name = format!("{prefix}{}-{n}", process::id());
+            let name = self.work.name(prefix);
             let dir = parent.join(&name);
             let making = parent.join(format!("{name}{MAKING}"));
             // Left over from an earlier kiri with the same process id, or
@@ -343,17 +337,19 @@ impl External {
         let limit = self.settings.time_limit;
         let stop = || self.stopped(request);
         let named = program.to_owned();
-        let status = wait(child, limit, &stop).map_err(|error| match error {
-            Waited::TimedOut => DiagramError::TimedOut {
-                program: named,
-                limit,
-            },
-            Waited::Stopped => DiagramError::Interrupted { program: named },
-            Waited::Failed(error) => DiagramError::WaitFailed {
-                program: named,
-                error: error.to_string(),
-            },
-        })?;
+        let status = wait(child, limit, &stop)
+            .map_err(|error| match error {
+                Waited::TimedOut => DiagramError::TimedOut {
+                    program: named,
+                    limit,
+                },
+                Waited::Stopped => DiagramError::Interrupted { program: named },
+                Waited::Failed(error) => DiagramError::WaitFailed {
+                    program: named,
+                    error: error.to_string(),
+                },
+            })?
+            .status;
         if status.success() {
             return Ok(());
         }
@@ -511,208 +507,6 @@ fn smaller_scale(image: &[u8], scale: u32) -> Option<u32> {
 fn config(language: &str, output: Output) -> Option<(String, &'static str)> {
     let file = super::language(language)?.config?;
     Some(((file.text)(output), file.extension))
-}
-
-/// The file in each directory for a diagram's files that names the machine
-/// it was made on.
-const HOST_FILE: &str = "host";
-
-/// What the name of a directory for a diagram's files ends in until the
-/// file that names the machine is in it.
-const MAKING: &str = ".new";
-
-/// This machine's name, as `uname -n` gives it.
-fn host_name() -> String {
-    (rustix::system::uname().nodename().to_string_lossy()).into_owned()
-}
-
-/// A directory that is removed with everything in it when dropped.
-struct TempDir(PathBuf);
-
-impl TempDir {
-    /// This directory under the path `to`, unless it cannot be renamed;
-    /// then it is removed.
-    fn renamed(mut self, to: PathBuf) -> io::Result<TempDir> {
-        fs::rename(&self.0, &to)?;
-        self.0 = to;
-        Ok(self)
-    }
-}
-
-impl Drop for TempDir {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
-}
-
-/// Removes the directories in `work` that a kiri on this machine, named
-/// `host`, left there when it ended, such as one killed while a program
-/// drew: those named, as `new_dir` names them, by the id of a process that
-/// no longer runs, and whose file names this machine. A directory whose
-/// process still runs, or might, is left alone, as is one that names
-/// another machine, whose processes kiri cannot see, and anything else in
-/// `work`. So is one that names no machine: no kiri made it, or one was
-/// killed after making it and before writing the file. Then it is empty
-/// and its name ends in `.new`, and kiri cannot tell whether a kiri on
-/// another machine is still writing the file.
-fn remove_stale(work: &Path, host: &str) {
-    use rustix::io::Errno;
-    use rustix::process::{Pid, test_kill_process};
-
-    let Ok(entries) = fs::read_dir(work) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let name = entry.file_name();
-        let Some(name) = name.to_str() else {
-            continue;
-        };
-        // Also one that a kiri was making when it was killed.
-        let name = name.strip_suffix(MAKING).unwrap_or(name);
-        let Some((pid, n)) = name.split_once('-') else {
-            continue;
-        };
-        let (Ok(id), Ok(number)) = (pid.parse::<i32>(), n.parse::<usize>()) else {
-            continue;
-        };
-        // Only the names kiri gives, without signs or leading zeros.
-        if format!("{id}-{number}") != name {
-            continue;
-        }
-        let Some(pid) = Pid::from_raw(id) else {
-            continue;
-        };
-        let is_dir = entry.file_type().is_ok_and(|kind| kind.is_dir());
-        let made_here = || {
-            let named = fs::read_to_string(entry.path().join(HOST_FILE));
-            !host.is_empty() && named.is_ok_and(|named| named.trim_end_matches('\n') == host)
-        };
-        if is_dir && made_here() && test_kill_process(pid) == Err(Errno::SRCH) {
-            let _ = fs::remove_dir_all(entry.path());
-        }
-    }
-}
-
-/// Why waiting for a program did not give its exit status.
-enum Waited {
-    TimedOut,
-    /// `stop` said so.
-    Stopped,
-    Failed(io::Error),
-}
-
-/// How `child` exited, waiting at most `limit` and until `stop` says
-/// otherwise; then `child` and the rest of its process group are killed.
-/// A limit longer than the clock reaches means no limit.
-fn wait(
-    mut child: process::Child,
-    limit: Duration,
-    stop: &dyn Fn() -> bool,
-) -> Result<ExitStatus, Waited> {
-    let deadline = Instant::now().checked_add(limit);
-    let passed = || deadline.is_some_and(|deadline| Instant::now() >= deadline);
-    let mut pause = Duration::from_millis(1);
-    loop {
-        match child.try_wait() {
-            Ok(Some(status)) => return Ok(status),
-            Ok(None) if stop() || passed() => {
-                end(&mut child);
-                return Err(match stop() {
-                    true => Waited::Stopped,
-                    false => Waited::TimedOut,
-                });
-            }
-            Ok(None) => {
-                let left =
-                    deadline.map(|deadline| deadline.saturating_duration_since(Instant::now()));
-                std::thread::sleep(left.map_or(pause, |left| pause.min(left)));
-                pause = (pause * 2).min(Duration::from_millis(20));
-            }
-            Err(error) => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return Err(Waited::Failed(error));
-            }
-        }
-    }
-}
-
-/// How long a program that is to stop may take to end by itself.
-const GRACE: Duration = Duration::from_millis(500);
-
-/// Ends `child` and the rest of its process group. It gets SIGINT first,
-/// as from Ctrl-C, and `GRACE` to end by itself: mermaid-cli then closes
-/// its browser, which runs in a session of its own, out of the group's
-/// reach. Then the group is killed.
-fn end(child: &mut process::Child) {
-    use rustix::process::{Signal, WaitId, WaitIdOptions, kill_process_group, waitid};
-
-    let group = rustix::process::Pid::from_child(child);
-    let _ = kill_process_group(group, Signal::INT);
-    let deadline = Instant::now() + GRACE;
-    // Left unreaped, so that the group's id cannot go to another process
-    // before it is killed.
-    let ended = || {
-        let options = WaitIdOptions::EXITED | WaitIdOptions::NOHANG | WaitIdOptions::NOWAIT;
-        !matches!(waitid(WaitId::Pid(group), options), Ok(None))
-    };
-    while !ended() && Instant::now() < deadline {
-        std::thread::sleep(Duration::from_millis(5));
-    }
-    let _ = kill_process_group(group, Signal::KILL);
-    let _ = child.wait();
-}
-
-/// How many bytes of what a program says on standard error kiri reads:
-/// far more than the first lines it quotes take.
-const SAID: u64 = 64 * 1024;
-
-/// The first `limit` bytes of the file at `path`, or as many as it has;
-/// none when it cannot be read.
-fn read_start(path: &Path, limit: u64) -> Vec<u8> {
-    let mut start = Vec::new();
-    if let Ok(file) = File::open(path) {
-        let _ = file.take(limit).read_to_end(&mut start);
-    }
-    start
-}
-
-/// The first lines of `text` with something on them, at most five, each
-/// shortened to a length that fits in a warning. They end where a stack
-/// trace starts, as after mmdc's message, its pointer to the mistake and
-/// what it expected. Lines after the first keep their indent, so that a
-/// pointer still points at its column.
-fn first_lines(text: &str) -> Option<String> {
-    const MOST: usize = 5;
-    const LONGEST: usize = 200;
-    let shortened = |line: &str| match line.char_indices().nth(LONGEST) {
-        Some((end, _)) => format!("{}…", &line[..end]),
-        None => line.to_owned(),
-    };
-    let mut lines = text
-        .lines()
-        .map(str::trim_end)
-        .filter(|line| !line.is_empty());
-    let mut told = vec![shortened(lines.next()?.trim_start())];
-    told.extend(
-        lines
-            .take_while(|line| !is_stack_frame(line))
-            .take(MOST - 1)
-            .map(shortened),
-    );
-    Some(told.join("\n"))
-}
-
-/// Whether `line` is a frame of a JavaScript stack trace: one that ends in
-/// a place in a file, `…:line:column` or `…:line:column)`, as in
-/// `at f (file.js:1:2)` or `Parser.parse (https://…/a.js:1:2)`.
-fn is_stack_frame(line: &str) -> bool {
-    let place = line.trim_end().trim_end_matches(')');
-    let mut parts = place.rsplitn(3, ':');
-    let number = |part: Option<&str>| {
-        part.is_some_and(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit()))
-    };
-    number(parts.next()) && number(parts.next()) && parts.next().is_some()
 }
 
 #[cfg(test)]

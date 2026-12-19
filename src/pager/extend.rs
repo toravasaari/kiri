@@ -179,7 +179,7 @@ pub(crate) fn laying_out(laid: &Laid, content: Content) -> String {
             return Some(usize::from(percent));
         }
         let (at, of) = match content {
-            Content::Document(document) => (*pos.path.first()?, document.blocks.len()),
+            Content::Document(document) => (pos.top_block()?, document.blocks.len()),
             Content::Files(files) => (pos.file, files.len()),
         };
         (at * 100).checked_div(of)
@@ -292,7 +292,13 @@ pub(super) fn reach(
 /// Lays `laid` out until a line shows `pos`, and a window of lines past it
 /// with the pages that hold the lines near it kept, as far as `piece` allows.
 fn reach_place(laid: &mut Laid, at: (Content, &Inputs), pos: &Pos, rows: usize, mut piece: Piece) {
-    if !piece.lay(laid, at, |laid| laid.map().line_of(pos).is_some()) {
+    // No line shows `pos` or a place after it while the layout's first place
+    // not laid out is before `pos`: `line_of` is not asked, which builds the
+    // map's tables again after each page.
+    let passed = |laid: &Laid| !laid.map().past_laid(pos);
+    if !piece.lay(laid, at, |laid| {
+        passed(laid) && laid.map().line_of(pos).is_some()
+    }) {
         return;
     }
     let Some(line) = laid.map().line_of(pos) else {

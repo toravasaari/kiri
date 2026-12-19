@@ -39,7 +39,12 @@ clickable links. It is written in Rust and ships as a single binary, `kiri`.
 - Rendering writes to a `std::io::Write` and takes terminal capabilities as
   input. Capability detection and other terminal I/O happen in one place
   (`src/term/`), so renderers stay pure and testable.
-- No global mutable state.
+- No global mutable state. The one written exception is the heap counter of
+  the global allocator (`src/heap.rs`): it counts the live heap only once
+  kiri's worker sets a heap limit, and in the pager it passes every
+  allocation through. It does not cover the stack or memory mapped
+  directly with `mmap`. `tests/it/guard_global_state.rs` keeps it to that
+  one allocator.
 
 ## Placement
 

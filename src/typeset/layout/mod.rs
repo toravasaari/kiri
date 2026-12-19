@@ -30,6 +30,7 @@ mod image_block;
 mod image_file;
 mod inlines;
 mod list;
+mod pdf_page;
 mod quote;
 pub(crate) mod rows;
 #[cfg(test)]
@@ -51,7 +52,9 @@ use crate::typeset::grid::{Grid, table_part};
 use crate::typeset::images::size::{self, Placement, Shows};
 use crate::typeset::images::{ImageError, ImageKey, Images};
 use crate::typeset::images::{Looks, diagram_look_for};
-use crate::typeset::inputs::{FrontMatterStyle, Headings, Inputs, RenderErrors, TableRows};
+use crate::typeset::inputs::{
+    FrontMatterStyle, Headings, Inputs, NearPages, RenderErrors, TableRows,
+};
 use crate::typeset::model::{Block, Inline, Table};
 use crate::typeset::rendition::{self, PictureState, RenditionKind};
 use crate::typeset::stretch::Tables;
@@ -110,6 +113,7 @@ impl Derived {
         let looks = Looks {
             diagram_base: diagram_look_for(theme, caps, *diagram_panel),
             headings: crate::typeset::inputs::heading_look(*headings, false, theme, caps),
+            page: size::PageRoom::of(caps),
             fonts: inputs.fonts.clone(),
         };
         let theme = if !caps.color {
@@ -159,6 +163,7 @@ impl Derived {
             table_rows,
             render_errors,
             tables,
+            near_pages,
             ..
         } = inputs;
         let marks = RefCell::new(Marks::new(std::mem::take(blocks)));
@@ -181,6 +186,7 @@ impl Derived {
             embed_width: None,
             centre: false,
             tables: tables.as_ref(),
+            near_pages: near_pages.as_ref(),
         };
         let laid_out = lay_out(&layout, self.width, self.margin);
         *blocks = marks.into_inner().table;
@@ -407,7 +413,7 @@ impl<'d> Pen<'d> for Cells<'_> {
                 let layout = Layout { centre, ..layout };
                 let mut lines = match block {
                     Block::ThematicBreak => layout.text_rule(width, false),
-                    Block::Heading { .. } | Block::ImageFile(_) => {
+                    Block::Heading { .. } | Block::ImageFile(_) | Block::PdfPage(_) => {
                         layout.block(block, width, Context::default())
                     }
                     _ => with_margin(layout.block(block, inner, Context::default()), lead),
@@ -550,6 +556,8 @@ pub(crate) struct Layout<'a> {
     /// How a long table is laid out: in stretches, in the pager; `None`
     /// whole, a large one capped.
     tables: Option<&'a Tables>,
+    /// The pages of a PDF that are laid out as their rows, when not all.
+    near_pages: Option<&'a NearPages>,
 }
 
 /// Where the block being laid out is, and the table that records the
@@ -700,6 +708,7 @@ impl Layout<'_> {
             }
             Block::Error(message) => self.error_lines(message, width),
             Block::ImageFile(name) => self.image_file(name, width),
+            Block::PdfPage(page) => self.pdf_page(page, width),
         }
     }
 

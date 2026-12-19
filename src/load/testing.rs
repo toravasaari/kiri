@@ -56,6 +56,35 @@ impl Job {
         }
     }
 
+    /// The job of page `number` of a PDF, drawn `width` pixels wide by the
+    /// worker of `worker`, keyed as the planner keys it.
+    pub(crate) fn page(
+        number: usize,
+        width: u32,
+        worker: Option<crate::load::worker::share::Share>,
+    ) -> Job {
+        let page = crate::load::worker::handle::Page {
+            number,
+            width,
+            tallest: 65532,
+        };
+        Job {
+            key: ImageKey::Page {
+                document: 0,
+                number,
+                width,
+            },
+            fetch: None,
+            compute: What::Page(page),
+            program: false,
+            in_text: false,
+            context: Arc::new(Context {
+                worker,
+                ..context(crate::diagrams::NoRenderer)
+            }),
+        }
+    }
+
     /// The job of the image at `url`, relative to `base`.
     pub(crate) fn image(url: &str, base: &std::path::Path) -> Job {
         Job {
@@ -172,6 +201,7 @@ pub(super) fn context(renderer: impl Renderer + Send + Sync + 'static) -> Contex
         max_file_size: crate::images::DEFAULT_MAX_FILE_SIZE,
         animated: false,
         fonts: Arc::new(Fonts::none()),
+        worker: None,
     }
 }
 
@@ -193,6 +223,17 @@ impl Queued {
     /// Whether the job measures its picture rather than decoding it.
     pub(crate) fn measures(&self) -> bool {
         self.job.measures()
+    }
+
+    /// Whether the job is work that is no image ([`What::Ask`]).
+    pub(crate) fn asks(&self) -> bool {
+        matches!(self.job.compute, What::Ask(_))
+    }
+
+    /// What work that is no image comes to, run here and now, as a thread
+    /// of the loads would run it.
+    pub(crate) fn asked(&self) -> Result<Loaded, ImageError> {
+        super::jobs::compute(&self.job.context, &self.job.compute, None, &self.stop)
     }
 
     /// Whether the job reads an image file by its path.

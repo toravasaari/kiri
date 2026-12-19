@@ -243,9 +243,13 @@ impl World {
         }
     }
 
-    /// The next load of the image `url` comes after `after`, as `image`.
-    pub(super) fn will_load(&self, url: &str, after: Duration, image: Result<Source, ImageError>) {
-        let key = ImageKey::from(url);
+    /// The next load of the image `key` comes after `after`, as `image`.
+    pub(super) fn will_load(
+        &self,
+        key: ImageKey,
+        after: Duration,
+        image: Result<Source, ImageError>,
+    ) {
         (self.loading.borrow_mut().entry(key).or_default()).push_back((after, image));
     }
 
@@ -364,6 +368,14 @@ impl std::fmt::Debug for SimRunner {
 impl Runner for SimRunner {
     fn run(&mut self, jobs: Vec<Queued>, done: &std::sync::mpsc::Sender<Done>) {
         for queued in jobs {
+            // Work that is no image runs here and now, on the real clock, as
+            // the fake worker of a PDF answers it; its answer comes at once.
+            if queued.asks() {
+                let (at, arrival) = (self.world.elapsed.get(), queued.arrival(done));
+                let image = queued.asked();
+                (self.world.coming.borrow_mut()).push(Coming { at, arrival, image });
+                continue;
+            }
             if let Some((url, base)) = queued.fetches() {
                 let fetched = (url.to_owned(), base.to_path_buf());
                 self.world.fetched.borrow_mut().push(fetched);

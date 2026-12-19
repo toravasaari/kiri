@@ -20,6 +20,9 @@ use crate::typeset::position::{Pos, Within};
 use crate::typeset::style::Line;
 use crate::typeset::text::DocumentText;
 
+#[cfg(test)]
+use crate::testing::Counter;
+
 /// Where a search term is.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Match {
@@ -71,13 +74,13 @@ fn small(n: usize) -> u32 {
 
 #[cfg(test)]
 thread_local! {
-    static FINDS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static FINDS: Counter = const { Counter::new() };
 }
 
 /// How many times the text of a document was searched on this thread.
 #[cfg(test)]
 pub(crate) fn finds() -> usize {
-    FINDS.with(std::cell::Cell::get)
+    FINDS.with(Counter::get)
 }
 
 /// A search: its term, where it is in the document and which place the
@@ -370,7 +373,7 @@ fn find(
         SearchCase::Literal => false,
     };
     #[cfg(test)]
-    FINDS.with(|finds| finds.set(finds.get() + 1));
+    FINDS.with(Counter::bump);
     let mut blocks: Vec<(usize, Vec<usize>)> = Vec::new();
     let mut found = Vec::new();
     text.find_each(term, ignore_case, |file, path, text, bytes| {

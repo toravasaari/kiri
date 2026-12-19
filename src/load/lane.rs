@@ -18,9 +18,10 @@
 //! through the `Runner`'s `work` (`Task::frames` is the building of a
 //! picture's frames).
 
+use std::collections::HashMap;
 use std::io;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 
 use image::RgbaImage;
 
@@ -208,6 +209,8 @@ struct Waiting {
     next: u64,
     /// The threads that have not found it empty.
     workers: usize,
+    /// Told when a task comes, for a consumer that waits for one.
+    arrived: Arc<Condvar>,
 }
 
 impl Lane {
@@ -237,6 +240,7 @@ impl Lane {
             waiting.tasks.push((number, task));
             let start = waiting.workers < self.threads;
             waiting.workers += usize::from(start);
+            waiting.arrived.notify_all();
             start
         };
         if start {
@@ -277,6 +281,14 @@ impl Drop for Counted<'_> {
     }
 }
 
+/// Puts `task`, which has more to do, back to wait with its `number`, and
+/// wakes a consumer that waits for work.
+fn put_back(shared: &Mutex<Waiting>, number: u64, task: Task) {
+    let mut waiting = lock(shared);
+    waiting.tasks.push((number, task));
+    waiting.arrived.notify_all();
+}
+
 /// Does the pieces of the work that waits, in the order `order` tells,
 /// until none is left that was not stopped.
 fn work(shared: &Mutex<Waiting>, order: &Order) {
@@ -286,7 +298,7 @@ fn work(shared: &Mutex<Waiting>, order: &Order) {
     };
     while let Some((number, mut task)) = next(shared, order) {
         if (task.piece)() == Step::More {
-            lock(shared).tasks.push((number, task));
+            put_back(shared, number, task);
         }
     }
     // `next` found it empty, and no longer counted this thread.
@@ -300,15 +312,21 @@ fn work(shared: &Mutex<Waiting>, order: &Order) {
 fn next(shared: &Mutex<Waiting>, order: &Order) -> Option<(u64, Task)> {
     let first = order.get();
     let mut waiting = lock(shared);
-    let Waiting { tasks, workers, .. } = &mut *waiting;
-    let stopped = |(_, task): &(u64, Task)| task.stopped();
-    let place = |_, (number, task): &(u64, Task)| Some((rank(&first, &task.picture), *number));
-    let taken = take_first(tasks, stopped, place);
+    let taken = take(&mut waiting.tasks, &first);
     if taken.is_none() {
-        *workers -= 1;
+        waiting.workers -= 1;
     }
     taken
 }
 
+/// What [`next`] takes of `tasks`, by the order `first`: shared with the
+/// consumer that waits for work.
+fn take(tasks: &mut Vec<(u64, Task)>, first: &HashMap<ImageKey, usize>) -> Option<(u64, Task)> {
+    let stopped = |(_, task): &(u64, Task)| task.stopped();
+    let place = |_, (number, task): &(u64, Task)| Some((rank(first, &task.picture), *number));
+    take_first(tasks, stopped, place)
+}
+
+pub(crate) mod consumer;
 #[cfg(test)]
 mod tests;

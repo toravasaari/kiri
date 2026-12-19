@@ -24,6 +24,7 @@ use crate::present::adapter::{Facts, Identity};
 use crate::present::encoder::Command;
 use crate::present::keys::Key;
 use crate::session::animation;
+use crate::session::far_pages;
 use crate::session::follow::Turn;
 use crate::session::frame::{Frame, Layout};
 use crate::session::look::Change;
@@ -159,6 +160,10 @@ pub(crate) enum Msg {
     /// What reading the document again came to, which [`Effect::Reload`]
     /// asked for, at `now`.
     Reloaded(Reply, Instant),
+    /// The answer of a reread that the files gave later came, and the
+    /// layout that is on takes it in: the reread goes on as one that is
+    /// asked for does.
+    Answered,
     /// What resolving the settings again found, which
     /// [`Effect::CheckSettings`] asked for.
     Settings(Checked),
@@ -379,6 +384,9 @@ pub(crate) fn step(pager: &mut Pager, msg: Msg) -> Vec<Effect> {
         Msg::Window { resized, bands } => window(pager, resized, bands),
         Msg::Moved => moved(pager),
         Msg::Reloaded(reply, now) => reloaded(pager, reply, now),
+        // What ends the layout for any reload: the tint of a change is
+        // cleared, the place is kept, and the watches start afresh.
+        Msg::Answered => finish(pager, vec![Effect::Reload]),
         Msg::Settings(checked) => settings_checked(pager, checked),
     }
 }
@@ -726,6 +734,11 @@ fn window(pager: &mut Pager, resized: Option<Resized>, bands: bool) -> Vec<Effec
         }
         effects.push(Effect::Relayout { reuse: false });
         return finish(pager, effects);
+    }
+    // The view came near a far page of a PDF, which is only stand-in lines:
+    // a layout that has the pages near it as their rows, as at an arrival.
+    if far_pages::reaches_stand_in(pager.layout) {
+        return loaded(pager);
     }
     let now = pager.now;
     pager.state.settle_bar(pager.layout);

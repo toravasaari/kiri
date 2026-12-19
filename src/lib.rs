@@ -6,10 +6,12 @@
 //! around them. Each part's root exports its public surface.
 
 pub mod base;
+pub mod child;
 pub mod config;
 pub mod diagrams;
 pub mod doctor;
 pub mod frontend;
+pub mod heap;
 pub mod images;
 pub mod list;
 pub mod load;

@@ -1,0 +1,236 @@
+//! The pages of a PDF are drawn as far as the view needs them: those in
+//! view, the one below and the one above, as many as the picture budget
+//! holds beside the shown ones, and none ahead once a page has ended in a
+//! limit. The worker's handle is left out: a page's job is only noted when
+//! it starts, and comes as the test says.
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use super::*;
+use crate::images::{Job, Loads, Source};
+use crate::load::testing::{Arrival, Expecting};
+use crate::present::seen::Seen;
+use crate::typeset::images::size::PageRoom;
+use crate::typeset::model::{Block, PdfPage};
+
+/// The window of the PDF tests, in columns and rows, and its cells in pixels.
+pub(super) const COLUMNS: u16 = 80;
+pub(super) const ROWS: u16 = 24;
+pub(super) const CELL: (u16, u16) = (10, 20);
+
+/// The height in points of a page of 200 points wide, as A4's shape: in the
+/// window above it is [`PAGE_ROWS`] rows, and with the blank line between
+/// two pages [`PAGE_LINES`] lines.
+pub(super) const A4_HEIGHT: f32 = 283.0;
+pub(super) const PAGE_ROWS: usize = 57;
+pub(super) const PAGE_LINES: usize = PAGE_ROWS + 1;
+
+/// The capabilities of the window above: kitty, with cells of [`CELL`].
+pub(super) fn caps() -> Capabilities {
+    Capabilities {
+        cell_pixels: Some(CELL),
+        ..Capabilities::kitty(COLUMNS)
+    }
+}
+
+/// `count` pages of 200 by 100 points: in a window of 80 columns they are
+/// 800 by 400 pixels, 20 rows of cells of 10 by 20, 1.28 MB each.
+fn pages(count: usize) -> Document {
+    pages_of(count, 100.0)
+}
+
+/// `count` pages of 200 points wide and `height` high.
+pub(super) fn pages_of(count: usize, height: f32) -> Document {
+    let page = |number| Block::PdfPage(PdfPage::new(number, 200.0, height));
+    Document::new((1..=count).map(page).collect())
+}
+
+/// The jobs of the pages of the document, as the frontend's planner makes
+/// them, with no worker.
+pub(super) fn planner<'a>() -> Planner<'a> {
+    Box::new(|planned, caps, _| match planned.content {
+        Content::Document(document) => (document.blocks.iter())
+            .filter_map(|block| match block {
+                Block::PdfPage(page) => Some(page),
+                _ => None,
+            })
+            .map(|page| {
+                let key = ImageKey::page(page, PageRoom::of(caps));
+                let ImageKey::Page { width, .. } = key else {
+                    unreachable!("a page's key is a page's");
+                };
+                Job {
+                    key: key.in_document(planned.first),
+                    ..Job::page(page.number, width, None)
+                }
+            })
+            .collect(),
+        Content::Files(_) => Vec::new(),
+    })
+}
+
+/// What a run of the pages did: the numbers of the pages whose loads
+/// started, in the order they started.
+struct Run {
+    started: Vec<usize>,
+}
+
+/// The number of the page `key` is.
+pub(super) fn number(key: &ImageKey) -> usize {
+    match key {
+        ImageKey::Page { number, .. } => *number,
+        key => panic!("{key:?}"),
+    }
+}
+
+/// Runs the pager on `count` pages in the window above, typing `keys`
+/// after a frame each, and bringing each page that starts as `brings` says:
+/// a picture of its size, or why not. With `budget` bytes of pictures to
+/// keep, when it is given.
+fn run(
+    count: usize,
+    keys: &[&[u8]],
+    budget: Option<usize>,
+    brings: impl Fn(usize) -> Result<Source, ImageError> + 'static,
+) -> Run {
+    run_of(pages(count), keys, budget, brings)
+}
+
+/// [`run`] on `document`.
+fn run_of(
+    document: Document,
+    keys: &[&[u8]],
+    budget: Option<usize>,
+    brings: impl Fn(usize) -> Result<Source, ImageError> + 'static,
+) -> Run {
+    let started: Rc<RefCell<Vec<usize>>> = Rc::default();
+    let running: Rc<RefCell<Vec<(usize, Arrival)>>> = Rc::default();
+    let (record, bring) = (started.clone(), running.clone());
+    drive(
+        &document,
+        keys,
+        Some(budget.unwrap_or(256_000_000)),
+        |terminal, runner| {
+            let noted = runner.clone();
+            terminal.hook = Some(Box::new(move |_| {
+                for (key, arrival) in noted.0.borrow_mut().drain(..) {
+                    record.borrow_mut().push(number(&key));
+                    bring.borrow_mut().push((number(&key), arrival));
+                }
+                for (page, arrival) in bring.borrow_mut().drain(..) {
+                    if !arrival.stopped() {
+                        arrival.come(brings(page));
+                    }
+                }
+            }));
+        },
+        || {},
+    );
+    let started = started.borrow().clone();
+    Run { started }
+}
+
+/// The rig of the PDF tests: the pager on `document` in the window above,
+/// reading `keys`, with the worker left out (`runner` notes the jobs that
+/// start). `setup` readies the terminal, as with a hook or window sizes;
+/// `budget` is the bytes of pictures to keep, the default when `None`;
+/// `start` runs just before the first round, after the rig is built.
+/// Gives what the frames showed.
+pub(super) fn drive(
+    document: &Document,
+    keys: &[&[u8]],
+    budget: Option<usize>,
+    setup: impl FnOnce(&mut Fake, &Expecting),
+    start: impl FnOnce(),
+) -> Vec<Seen> {
+    let runner = Expecting::default();
+    let mut terminal = Fake::new(COLUMNS, ROWS, keys);
+    setup(&mut terminal, &runner);
+    let mut inputs = Inputs::new(caps());
+    let mut options = Options {
+        planner: Some(planner()),
+        ..Options::new(SearchCase::Smart)
+    };
+    if let Some(budget) = budget {
+        options.image_budget = budget;
+    }
+    let mut loads = Loads::with(Box::new(runner));
+    let session = session_for(&options);
+    let mut driver = Driver::new(
+        Content::Document(document),
+        None,
+        session,
+        &mut inputs,
+        options,
+        &mut loads,
+        &mut terminal,
+    );
+    start();
+    while driver.round().unwrap() {}
+    drop(driver);
+    loads.halt();
+    terminal.seen().to_vec()
+}
+
+/// A picture of a page of 800 by 400 pixels.
+pub(super) fn picture(_: usize) -> Result<Source, ImageError> {
+    Ok(Source::Raster(image::RgbaImage::new(800, 400)))
+}
+
+#[test]
+fn at_the_top_the_pages_in_view_and_the_next_are_drawn() {
+    let run = run(10, &[b"q"], None, picture);
+    // Pages 1 and 2 are in the window, and page 3 is the one below.
+    let mut started = run.started.clone();
+    started.sort_unstable();
+    assert_eq!(started, [1, 2, 3], "{:?}", run.started);
+}
+
+#[test]
+fn scrolling_a_page_at_a_time_draws_one_more_below_and_no_more() {
+    // A page down twice, then quit: pages 3 and 4 are in view, 5 below.
+    let run = run(10, &[b" ", b" ", b"q"], None, picture);
+    let mut started = run.started.clone();
+    started.sort_unstable();
+    assert_eq!(started, [1, 2, 3, 4, 5], "{:?}", run.started);
+}
+
+#[test]
+fn no_page_is_drawn_ahead_that_the_budget_cannot_hold_beside_the_shown() {
+    // Two pages in view take 2.56 MB of 3 MB: a third does not fit.
+    let run = run(10, &[b"q"], Some(3_000_000), picture);
+    let mut started = run.started.clone();
+    started.sort_unstable();
+    assert_eq!(started, [1, 2], "{:?}", run.started);
+}
+
+#[test]
+fn a_page_that_ends_in_a_limit_turns_the_drawing_ahead_off() {
+    let limit = |page| match page {
+        2 => Err(ImageError::PageLimit("too slow (CPU limit)".into())),
+        _ => picture(page),
+    };
+    // Page 2 fails with the first look at the window, and a key that does
+    // nothing gives the pager a round to take that in. Scrolled a page
+    // down, pages 3 and 4 are in view: 4 is drawn as it is in view, and
+    // 5, the page below, is no longer drawn ahead.
+    let run = run(10, &[b"x", b" ", b"q"], None, limit);
+    let mut started = run.started.clone();
+    started.sort_unstable();
+    assert_eq!(started, [1, 2, 3, 4], "{:?}", run.started);
+}
+
+#[test]
+fn scrolling_through_pages_taller_than_the_window_draws_the_next_ones() {
+    // Pages of 800 by 1200 pixels in a window of 800 by 480 (24 rows less
+    // the status line): a page takes more than two windows.
+    let tall = |_| Ok(Source::Raster(image::RgbaImage::new(800, 1200)));
+    let keys: Vec<&[u8]> = vec![b" ", b" ", b" ", b" ", b" ", b" ", b"q"];
+    let run = run_of(pages_of(10, 300.0), &keys, None, tall);
+    // Six page downs of 480 pixels end in page 3 (2400 to 3600 pixels), so
+    // 4 is the one below; each starts once and none is drawn further ahead.
+    let mut started = run.started.clone();
+    started.sort_unstable();
+    assert_eq!(started, [1, 2, 3, 4], "{:?}", run.started);
+}

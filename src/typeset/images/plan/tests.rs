@@ -42,6 +42,7 @@ fn wanted_by_the_plan(document: &Document) -> Vec<String> {
                 }
             }
             Wanted::Heading { .. } => unreachable!("no headings are asked for"),
+            Wanted::Page(page) => format!("page {}", page.number),
         })
         .collect()
 }
@@ -381,6 +382,7 @@ fn the_images_and_headings_inside_a_centred_wrapper_are_wanted_as_at_the_top_lev
                 Wanted::Url(url) | Wanted::File(url) => (*url).to_owned(),
                 Wanted::Heading { level, cell, .. } => format!("heading {level} {cell:?}"),
                 Wanted::Diagram { .. } => unreachable!("no diagram"),
+                Wanted::Page(_) => unreachable!("no page"),
             })
             .collect::<Vec<_>>()
     };

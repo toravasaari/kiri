@@ -21,6 +21,9 @@ mod cli_routes;
 mod cli_stdin;
 mod cli_text;
 mod cli_tmux;
+mod cli_worker;
+#[cfg(feature = "pdf")]
+mod cli_worker_pdf;
 mod common;
 mod examples;
 mod guard_direction;

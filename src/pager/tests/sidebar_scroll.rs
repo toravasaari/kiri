@@ -5,7 +5,6 @@
 
 use super::sidebar::{
     Screens, bar_of, click, document_of, edges, first_entry, long_paragraph, many, ran_on_harness,
-    wheel_down, wheel_up,
 };
 use super::*;
 use crate::session::sidebar::Visibility;
