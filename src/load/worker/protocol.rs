@@ -35,7 +35,7 @@ use std::path::PathBuf;
 use image::RgbaImage;
 
 /// The number of this protocol, the worker's first argument: a worker that
-/// speaks another refuses to start. It changes when a request or an answer
+/// uses another refuses to start. It changes when a request or an answer
 /// that a worker or a pager knows changes, not when a kind is added that
 /// the other side may skip.
 pub const PROTOCOL: u32 = 1;

@@ -110,7 +110,7 @@ fn the_worker_starts_only_with_its_option_first() {
 fn a_worker_of_another_protocol_refuses_to_start() {
     let dir = Scratch::new("worker-protocol");
     let output = worker(&dir, &["999", "10"], b"page 1 100\n");
-    let refused = format!("kiri's worker speaks protocol {PROTOCOL}, not \"999\"");
+    let refused = format!("kiri's worker uses protocol {PROTOCOL}, not \"999\"");
     assert_eq!(errors(&output), [refused]);
     assert_eq!(output.status.code(), Some(1));
 }
@@ -174,7 +174,7 @@ fn the_pager_reads_the_refusal_of_another_protocol() {
     let dir = Scratch::new("worker-ask-protocol");
     let (_, mut worker) = living(&dir, &["2"]);
     let answer = ask(&mut worker, &PAGE, 1000, LONG).unwrap();
-    let refused = format!("kiri's worker speaks protocol {PROTOCOL}, not \"2\"");
+    let refused = format!("kiri's worker uses protocol {PROTOCOL}, not \"2\"");
     assert_eq!(answer, Answer::Error(refused));
 }
 

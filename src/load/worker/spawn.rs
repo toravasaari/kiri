@@ -24,7 +24,7 @@ const MOST: usize = usize::MAX >> 1;
 
 /// Starts this kiri's own program as a worker with `limits`. The program
 /// is found when the worker starts, so a kiri upgraded meanwhile starts
-/// the new one, which refuses a protocol it does not speak.
+/// the new one, which refuses a protocol it does not use.
 pub(crate) fn kiri(limits: Limits) -> Spawn {
     Arc::new(move || living(command(&std::env::current_exe()?, limits)))
 }
