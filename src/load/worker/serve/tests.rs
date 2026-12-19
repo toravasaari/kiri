@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use super::*;
-use crate::load::worker::protocol::{Expect, LISTED, complete, parse_answer};
+use crate::load::worker::protocol::{Expect, complete, parse_answer};
 
 /// What happened, in order: the limits armed, the work's calls, the answers
 /// written.
@@ -21,7 +21,7 @@ impl Work for Fake {
         self.log.borrow_mut().push(format!("open {from:?}"));
         let sizes = match from {
             Source::Path(path) if path.as_os_str() == "bad.pdf" => return Err("damaged".into()),
-            // More pages than the answer lists.
+            // More pages than kiri listed before it listed them all.
             Source::Path(path) if path.as_os_str() == "many.pdf" => {
                 let size = Size {
                     width: 1.0,
@@ -29,7 +29,7 @@ impl Work for Fake {
                 };
                 return Ok(Opened {
                     count: 20_000,
-                    sizes: vec![size; LISTED],
+                    sizes: vec![size; 20_000],
                     file: None,
                 });
             }
@@ -259,12 +259,16 @@ fn a_page_is_drawn_only_from_an_open_document_that_has_it() {
 }
 
 #[test]
-fn a_page_past_the_sizes_listed_is_drawn() {
+fn every_page_of_a_long_pdf_is_listed_and_drawn() {
     let mut requests = open("many.pdf");
     requests.extend_from_slice(b"page 15000 10\npage 20001 10\n");
     let (ended, answers, log) = served(&requests);
     assert_eq!(ended, Ok(()));
-    assert!(matches!(&answers[0], Answer::Pages { count: 20_000, .. }));
+    let listed = match &answers[0] {
+        Answer::Pages { sizes, .. } => sizes.len(),
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(listed, 20_000);
     assert!(matches!(&answers[1], Answer::Page(_)), "{:?}", answers[1]);
     assert!(log.contains(&"page 14999 10".to_owned()), "{log:?}");
     let said = "there is no page 20001: the document has 20000 pages";

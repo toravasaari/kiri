@@ -96,7 +96,7 @@ pub(crate) struct Page {
 pub(crate) struct Pages {
     /// How many there are.
     pub count: usize,
-    /// The size of each, up to the most an open lists.
+    /// The size of each.
     pub sizes: Vec<Size>,
     /// The identity of the file the worker mapped, when the document came
     /// from a file: a worker that opens it again and reports another one

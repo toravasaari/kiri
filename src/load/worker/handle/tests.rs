@@ -23,7 +23,8 @@ fn rules() -> Rules {
 
 /// The script of a fake worker in `dir`: it notes its process id in `pids`
 /// and the words of each request in `log`, opens any document as two pages
-/// (as many as the file `pages` says, when there is one), and does `page`
+/// (as many as the file `pages` says, when there is one, or claims 10^9 of
+/// them when it says `huge`), and does `page`
 /// for a page, with the page's number in `$a` and its width in `$b`.
 fn script(dir: &Path, page: &str) -> String {
     let dir = dir.display();
@@ -38,6 +39,8 @@ fn script(dir: &Path, page: &str) -> String {
               if [ -n "$inode" ]; then printf 'FILE 0 1 %s 100 1 0\n' "$inode"; fi
               if [ "$(cat '{dir}/pages' 2>/dev/null)" = 3 ]; then
                 printf 'PAGES 12 3\n1 1\n1 1\n1 1\n'
+              elif [ "$(cat '{dir}/pages' 2>/dev/null)" = huge ]; then
+                printf 'PAGES 0 1000000000\n'
               else
                 printf 'PAGES 8 2\n1 1\n1 1\n'
               fi ;;
@@ -522,6 +525,17 @@ fn reloading_ends_the_worker_and_the_new_one_s_pages_are_the_baseline() {
     assert_eq!(fake.pids().len(), 2);
     let first = fake.pids()[0].clone();
     assert!(gone(&first), "the old worker {first} runs");
+    fake.end();
+}
+
+#[test]
+fn a_reload_claiming_more_pages_than_the_ceiling_is_refused() {
+    let fake = Fake::new(DRAW);
+    assert_eq!(fake.open().unwrap().sizes.len(), 2);
+    std::fs::write(fake.dir.join("pages"), "huge").unwrap();
+    assert!(fake.handle().reload());
+    let said = "an open claiming 1000000000 pages, more than 100000";
+    assert_eq!(fake.open(), Err(Failure::Protocol(said.into())));
     fake.end();
 }
 

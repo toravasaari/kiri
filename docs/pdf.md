@@ -73,10 +73,10 @@ The worker is the kiri binary itself, started with `--worker` as its first
 argument:
 
 ```text
-kiri --worker 1 10 2147483648
+kiri --worker 2 10 2147483648
 ```
 
-The words after `--worker` are the protocol the pager uses (`1`), the CPU
+The words after `--worker` are the protocol the pager uses (`2`), the CPU
 seconds one request may take (`10`) and the heap limit in bytes
 (`2048000000`, 2048 MB).
 The last two may be left out, and then those are the defaults. `--worker`
@@ -101,7 +101,7 @@ answers with an error and ends:
 
 ```text
 ERROR 40
-kiri's worker uses protocol 1, not "2"
+kiri's worker uses protocol 2, not "1"
 ```
 
 The number changes when a request or an answer that either side knows
@@ -149,9 +149,10 @@ PAGES 22 2
 ```
 
 answers an open: the document has 2 pages, and each line is a page's width
-and height in points (72 to the inch). At most the first 10,000 pages are
-listed; a document with more still says how many it has, so the pager can
-tell that the list is cut. A page's size is the part of its media box that
+and height in points (72 to the inch). Every page is listed, up to 100000
+pages; a PDF with more is refused, by the worker and by the pager. A PDF
+near that many pages opens, but is very slow to use: with 100000 pages, the
+pager stops for about 0.4 s each time a drawn page arrives. A page's size is the part of its media box that
 its crop box keeps, turned by its rotation. A page whose box is empty or
 absurd (a side over 1,000,000 points) is listed as A4, as hayro would draw
 it, and asking for it is answered with an error.
@@ -202,6 +203,8 @@ before its body comes, the pager refuses:
 - a length that is not width × height × 4,
 - an answer of the wrong kind for the request, such as a list of pages in
   answer to a page,
+- an open that claims more than 100000 pages, so that the sizes of a
+  billion pages are never waited for or kept,
 - a header that is not one, or one longer than 256 bytes.
 
 It also refuses an answer that does not come within the time it gives the
@@ -236,7 +239,9 @@ An open is answered with an error when:
   or directory (os error 2)`, say;
 - the PDF needs a password: `the PDF is encrypted`;
 - hayro cannot read it as a PDF, such as a file cut short: `the PDF is
-  damaged`.
+  damaged`;
+- the PDF has more pages than kiri opens: `the PDF has 250000 pages, more
+  than the 100000 kiri opens`.
 
 hayro tells an encrypted or a damaged file within 0.01 s of CPU (measured
 on 12 such files). Opening a real file took 0.15 ms (median) and 15.8 ms

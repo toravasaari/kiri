@@ -13,8 +13,8 @@
 //! ```
 //!
 //! An answer is a header line, `KIND LENGTH WORD…`, and then `LENGTH`
-//! bytes: `PAGES` answers an open with the page count and the size of the
-//! first [`LISTED`] pages in points, `RGBA` answers a page with its width,
+//! bytes: `PAGES` answers an open with the page count and the size of
+//! every page in points, `RGBA` answers a page with its width,
 //! its height and its pixels, and `ERROR` answers any request with a line of
 //! text. A kind the pager does not know is skipped by its length, so that a
 //! later kiri can send more without a new [`PROTOCOL`]. So `FILE`, the
@@ -38,11 +38,7 @@ use image::RgbaImage;
 /// uses another number refuses to start. It changes when a request or an answer
 /// that a worker or a pager knows changes, not when a kind is added that
 /// the other side may skip.
-pub const PROTOCOL: u32 = 1;
-
-/// The most page sizes the answer to an open lists. A document with more
-/// pages is still counted in full; the sizes of the rest are not sent.
-pub const LISTED: usize = 10_000;
+pub const PROTOCOL: u32 = 2;
 
 /// The error a worker answers a page with when the file is no longer the
 /// one it opened, which the pager tells as a file that changed.
@@ -65,6 +61,10 @@ const LONGEST_ERROR: usize = 4096;
 
 /// The longest line of a page's size in an open's answer.
 const LONGEST_SIZE: usize = 64;
+
+/// The most pages a document kiri opens may have. An open that claims more
+/// is refused from its header, before its sizes come.
+pub const CEILING: usize = 100000;
 
 /// The kinds of answer this kiri knows.
 const PAGES: &str = "PAGES";
@@ -95,8 +95,7 @@ pub enum Source {
 #[derive(Debug, PartialEq)]
 pub enum Answer {
     /// The pages of the document opened: how many there are, the size of
-    /// the first [`LISTED`] of them, or of all when there are fewer, and
-    /// the identity of its file when it was opened from one.
+    /// each, and the identity of its file when it was opened from one.
     Pages {
         count: usize,
         sizes: Vec<Size>,
@@ -260,7 +259,7 @@ pub fn write_answer(to: &mut dyn Write, answer: &Answer) -> io::Result<()> {
                 )?;
             }
             let mut body = String::new();
-            for size in sizes.iter().take(LISTED) {
+            for size in sizes {
                 let _ = writeln!(body, "{} {}", size.width, size.height);
             }
             writeln!(to, "{PAGES} {} {count}", body.len())?;
@@ -415,8 +414,13 @@ fn kind(header: &Header<'_>, expect: Expect) -> Result<Kind, String> {
     match (header.kind, expect) {
         (PAGES, Expect::Pages) => {
             let [count] = words else { return Err(wrong()) };
-            let count = number(count).ok_or_else(wrong)?;
-            longest(LISTED * LONGEST_SIZE)?;
+            let count: usize = number(count).ok_or_else(wrong)?;
+            if count > CEILING {
+                return Err(format!(
+                    "an open claiming {count} pages, more than {CEILING}"
+                ));
+            }
+            longest(count * LONGEST_SIZE)?;
             Ok(Kind::Pages { count })
         }
         (
@@ -482,7 +486,7 @@ fn kind(header: &Header<'_>, expect: Expect) -> Result<Kind, String> {
 }
 
 /// The sizes in `body`, one page's on a line, of a document of `count`
-/// pages; there are as many as it has, up to [`LISTED`].
+/// pages; there are as many as it has.
 fn page_sizes(body: &[u8], count: usize) -> Result<Vec<Size>, String> {
     let text = std::str::from_utf8(body).map_err(|_| "page sizes that are not text")?;
     let lines = text.strip_suffix('\n').map(|text| text.split('\n'));
@@ -491,7 +495,7 @@ fn page_sizes(body: &[u8], count: usize) -> Result<Vec<Size>, String> {
         (false, Some(lines)) => lines.collect(),
         (false, None) => return Err("page sizes that do not end in a newline".into()),
     };
-    if lines.len() != count.min(LISTED) {
+    if lines.len() != count {
         return Err(format!("{} page sizes for {count} pages", lines.len()));
     }
     let length = |word: &str| {

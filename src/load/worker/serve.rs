@@ -31,8 +31,7 @@ pub trait Work {
 pub struct Opened {
     /// How many pages it has.
     pub count: usize,
-    /// The size of each of its first [`LISTED`](super::protocol::LISTED)
-    /// pages, in order, or of all when it has fewer.
+    /// The size of each of its pages, in order.
     pub sizes: Vec<Size>,
     /// The identity of its file, when it was opened from one.
     pub file: Option<FileIdentity>,
