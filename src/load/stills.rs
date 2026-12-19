@@ -41,11 +41,57 @@ struct Running {
     signature: Signature,
 }
 
-/// A still that the lane prepared, with the number of its task.
+/// What came of a still under way.
+#[derive(Debug)]
+pub enum Still {
+    /// It was prepared.
+    Ready(ReadyStill),
+    /// It will not come, though it was not stopped: the placement is drawn
+    /// on the loop.
+    Failed(Placement),
+}
+
+/// What the lane's task of a still came to, with the number of the task:
+/// the still, or `None` when it failed.
 #[derive(Debug)]
 struct Came {
     id: u64,
-    ready: ReadyStill,
+    place: Placement,
+    ready: Option<ReadyStill>,
+}
+
+/// The failure that a still's task owes when it ends without its still:
+/// sent as it is dropped, unless it was paid with the still or the task was
+/// stopped, when nobody waits for it.
+struct Owed {
+    id: u64,
+    place: Option<Placement>,
+    stop: Arc<AtomicBool>,
+    sender: Sender<Came>,
+}
+
+impl Owed {
+    /// Sends `ready`, the still, in place of the failure.
+    fn pay(&mut self, ready: ReadyStill) {
+        if let Some(place) = self.place.take() {
+            let (id, ready) = (self.id, Some(ready));
+            let _ = self.sender.send(Came { id, place, ready });
+        }
+    }
+}
+
+impl Drop for Owed {
+    fn drop(&mut self) {
+        if let Some(place) = self.place.take()
+            && !self.stop.load(Ordering::SeqCst)
+        {
+            let _ = (self.sender).send(Came {
+                id: self.id,
+                place,
+                ready: None,
+            });
+        }
+    }
 }
 
 impl Default for Stills {
@@ -124,18 +170,20 @@ impl Stills {
         }
     }
 
-    /// The stills prepared since the last call, each once; those that were
-    /// stopped or replaced are left out.
-    pub(super) fn poll(&mut self) -> Vec<ReadyStill> {
-        let mut ready = Vec::new();
-        for came in self.receiver.try_iter() {
-            let place = &came.ready.place;
-            if (self.running.get(place)).is_some_and(|running| running.id == came.id) {
-                self.running.remove(place);
-                ready.push(came.ready);
+    /// What came of the stills since the last call, each once: prepared or
+    /// failed. Those that were stopped or replaced are left out.
+    pub(super) fn poll(&mut self) -> Vec<Still> {
+        let mut came = Vec::new();
+        for Came { id, place, ready } in self.receiver.try_iter() {
+            if (self.running.get(&place)).is_some_and(|running| running.id == id) {
+                self.running.remove(&place);
+                came.push(match ready {
+                    Some(ready) => Still::Ready(ready),
+                    None => Still::Failed(place),
+                });
             }
         }
-        ready
+        came
     }
 
     /// How many stills are under way.
@@ -148,7 +196,8 @@ impl Stills {
 /// The lane's task that prepares the still `job` for `place` with `maker`
 /// and sends it on `sender` with its number `id`, unless `stop` is set by
 /// then; `None` for a placement of no picture of its own. It holds the
-/// picture's pixels until it is done or dropped unstarted.
+/// picture's pixels until it is done or dropped unstarted. Unless stopped,
+/// it sends that it failed when it ends without the still, run or not.
 fn task(
     id: u64,
     place: Placement,
@@ -159,6 +208,12 @@ fn task(
 ) -> Option<Task> {
     let picture = place.key.image()?.clone();
     let flag = Arc::clone(&stop);
+    let mut owed = Owed {
+        id,
+        place: Some(place.clone()),
+        stop: Arc::clone(&stop),
+        sender,
+    };
     let mut job = Some(job);
     Some(Task::new(picture, stop, move || {
         let Some(job) = job.take() else {
@@ -169,7 +224,7 @@ fn task(
         if let Ok(Ok(Some(ready))) = made
             && !flag.load(Ordering::SeqCst)
         {
-            let _ = sender.send(Came { id, ready });
+            owed.pay(ready);
         }
         Step::Done
     }))

@@ -57,6 +57,16 @@ pub(super) struct Share {
     refused: HashSet<Placement>,
 }
 
+/// What the stills prepared off the loop have come to for the placements
+/// that wait for them.
+#[derive(Debug, Default)]
+pub(super) struct Waits {
+    /// The placements whose still failed off the loop: drawn on the loop, and
+    /// not listed again while they stay near the view and the pixels stay as
+    /// they are.
+    failed: HashSet<Placement>,
+}
+
 impl ReadyStill {
     /// The bytes it holds.
     fn bytes(&self) -> u64 {
@@ -138,6 +148,7 @@ impl Encoder {
             self.share.refused.clear();
         }
         self.share.refused.retain(|place| near.contains(place));
+        self.waits.failed.retain(|place| near.contains(place));
         self.share.near = near;
         self.trim_share();
         // With the share full, none is listed, and its placement is drawn on
@@ -145,8 +156,21 @@ impl Encoder {
         if self.ready_bytes() >= STILL_SHARE {
             return Vec::new();
         }
-        wanted.retain(|(place, _)| !self.share.refused.contains(place));
+        let (refused, failed) = (&self.share.refused, &self.waits.failed);
+        wanted.retain(|(place, _)| !refused.contains(place) && !failed.contains(place));
         wanted
+    }
+
+    /// Tells that the still of `place` failed off the loop: the placement is
+    /// drawn on the loop, and its still is not listed again until it leaves
+    /// the near lines or the pixels may have changed.
+    pub fn still_failed(&mut self, place: Placement) {
+        self.waits.failed.insert(place);
+    }
+
+    /// Forgets the stills that failed, as the pixels may have changed.
+    pub(super) fn forget_failed(&mut self) {
+        self.waits.failed.clear();
     }
 
     /// Takes `ready`, a still that came from off the loop, to send when its

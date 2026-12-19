@@ -161,6 +161,9 @@ pub struct Encoder {
     ready: HashMap<Placement, ReadyStill>,
     /// What the share of the stills prepared off the loop keeps (`stills.rs`).
     share: stills::Share,
+    /// What the stills prepared off the loop came to for the placements that
+    /// wait for them (`stills.rs`).
+    waits: stills::Waits,
     /// The pixels of the image scaled last for a terminal that holds no
     /// images, which its adapter asks for when it draws that image's rows.
     last_scaled: Option<(Identity, Rc<RgbaImage>)>,
@@ -227,6 +230,7 @@ impl Encoder {
             prepared: HashMap::new(),
             ready: HashMap::new(),
             share: stills::Share::default(),
+            waits: stills::Waits::default(),
             last_scaled: None,
             drawn_frames: HashMap::new(),
             budget: adapter.facts().stores_at_most,

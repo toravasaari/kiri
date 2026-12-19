@@ -42,6 +42,7 @@ pub mod worker;
 
 pub use builds::{Delivery, Fresh};
 pub use renderers::Renderers;
+pub use stills::Still;
 
 #[cfg(test)]
 pub(crate) mod testing;

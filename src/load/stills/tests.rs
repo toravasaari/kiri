@@ -54,6 +54,14 @@ fn still(name: &str) -> (Placement, StillJob) {
     (place, job)
 }
 
+/// The still that came, which was prepared.
+fn ready(still: &Still) -> &ReadyStill {
+    match still {
+        Still::Ready(ready) => ready,
+        Still::Failed(place) => panic!("the still of {place:?} failed"),
+    }
+}
+
 /// The maker `counting`, as the loads are given it.
 fn maker(counting: &Arc<Counting>) -> Option<Arc<dyn PrepareStill>> {
     Some(Arc::clone(counting) as Arc<dyn PrepareStill>)
@@ -74,8 +82,9 @@ fn a_still_prepared_on_the_lane_comes_once_with_the_id_of_its_canvas() {
         "nothing before the lane ran it"
     );
     held.release();
-    let ready = loads.poll_stills();
-    assert_eq!(ready.len(), 1);
+    let came = loads.poll_stills();
+    assert_eq!(came.len(), 1);
+    let ready = [self::ready(&came[0])];
     let cells = Cells {
         columns: 2,
         rows: 1,
@@ -115,9 +124,9 @@ fn a_still_listed_anew_replaces_the_one_under_way() {
     selected.selected = Some(([1, 2, 3], 0..1));
     loads.want_stills(vec![(place, selected.clone())], maker(&counting));
     held.release();
-    let ready = loads.poll_stills();
-    assert_eq!(ready.len(), 1);
-    assert!(ready[0].signature == selected.signature());
+    let came = loads.poll_stills();
+    assert_eq!(came.len(), 1);
+    assert!(ready(&came[0]).signature == selected.signature());
     assert_eq!(
         counting.calls.load(Ordering::SeqCst),
         1,
@@ -174,7 +183,8 @@ fn a_still_of_a_task_that_was_replaced_is_refused_when_it_comes() {
     let came = |id| {
         let made = prepared(&place, &job, &Counting::default(), &AtomicBool::new(false));
         let ready = made.unwrap().expect("not stopped");
-        sender.send(Came { id, ready }).unwrap();
+        let (place, ready) = (place.clone(), Some(ready));
+        sender.send(Came { id, place, ready }).unwrap();
     };
     // The still of task 1, which task 2 replaced, came all the same.
     came(1);
@@ -183,4 +193,56 @@ fn a_still_of_a_task_that_was_replaced_is_refused_when_it_comes() {
     came(2);
     assert_eq!(stills.poll().len(), 1);
     assert_eq!(stills.running(), 0);
+}
+
+/// A maker of stills that fails, or panics when `panics`.
+#[derive(Debug)]
+struct Failing {
+    panics: bool,
+}
+
+impl PrepareStill for Failing {
+    fn prepare(&self, _: &RgbaImage, _: Effort) -> io::Result<PreparedStill> {
+        if self.panics {
+            panic!("a maker that panics");
+        }
+        Err(io::Error::other("a maker that fails"))
+    }
+}
+
+#[test]
+fn a_still_that_fails_or_panics_comes_as_failed_and_is_no_longer_under_way() {
+    for panics in [false, true] {
+        let (mut loads, held) = Loads::held_builds();
+        let (place, job) = still("a.png");
+        let maker: Arc<dyn PrepareStill> = Arc::new(Failing { panics });
+        loads.want_stills(vec![(place.clone(), job)], Some(maker));
+        held.release();
+        let came = loads.poll_stills();
+        assert!(
+            matches!(&came[..], [Still::Failed(failed)] if *failed == place),
+            "panics {panics}: {came:?}"
+        );
+        assert_eq!(loads.preparing_stills(), 0, "panics {panics}");
+    }
+}
+
+#[test]
+fn a_still_whose_task_is_dropped_unstarted_comes_as_failed_unless_it_was_stopped() {
+    for stopped in [false, true] {
+        let (place, job) = still("a.png");
+        let (sender, receiver) = mpsc::channel();
+        let stop = Arc::new(AtomicBool::new(stopped));
+        let maker: Arc<dyn PrepareStill> = Arc::new(Counting::default());
+        drop(task(3, place.clone(), job, maker, stop, sender));
+        let came = receiver.try_recv().ok();
+        match stopped {
+            true => assert!(came.is_none(), "a stopped task owes nothing"),
+            false => {
+                let came = came.expect("the failure of a task never run");
+                assert_eq!((came.id, &came.place), (3, &place));
+                assert!(came.ready.is_none());
+            }
+        }
+    }
 }

@@ -378,3 +378,22 @@ fn the_share_is_an_eighth_of_the_default_budget_in_bytes() {
     assert_eq!(STILL_SHARE * 8, budget);
     assert_eq!(STILL_SHARE, 32_000_000);
 }
+
+#[test]
+fn a_still_that_failed_is_not_listed_again_until_the_pixels_may_have_changed() {
+    let (images, placement, lines) = shown();
+    let caps = caps();
+    let mut encoder = Encoder::with(Sending::default(), &caps);
+    assert_eq!(encoder.still_jobs(&lines, 0..1, &images, &caps).len(), 1);
+    encoder.still_failed(placement.clone());
+    let jobs = encoder.still_jobs(&lines, 0..1, &images, &caps);
+    assert!(jobs.is_empty(), "listed again: {}", jobs.len());
+    // A reload may make it again.
+    encoder.changed();
+    assert_eq!(encoder.still_jobs(&lines, 0..1, &images, &caps).len(), 1);
+    // As may coming near again after it left the near lines.
+    encoder.still_failed(placement);
+    let text = [Line::blank()];
+    assert!(encoder.still_jobs(&text, 0..1, &images, &caps).is_empty());
+    assert_eq!(encoder.still_jobs(&lines, 0..1, &images, &caps).len(), 1);
+}

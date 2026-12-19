@@ -45,11 +45,10 @@ use crate::load::jobs::Ask;
 pub use crate::load::jobs::Job;
 pub use crate::load::jobs::Loaded;
 use crate::load::runner::{Done, Queued, Runner, Threads};
-use crate::load::stills::Stills;
+use crate::load::stills::{Still, Stills};
 #[cfg(test)]
 use crate::load::testing::Arrival;
 use crate::present::adapter::{Prepare, PrepareStill};
-use crate::present::encoder::ReadyStill;
 use crate::session::loading::Need;
 use crate::session::look::Look;
 use crate::typeset::images::build::{FramesJob, StillJob};
@@ -288,9 +287,9 @@ impl Loads {
         self.stills.want(jobs, maker, self.runner.as_mut());
     }
 
-    /// The stills prepared since the last call, each once; those that were
-    /// stopped or replaced are left out.
-    pub fn poll_stills(&mut self) -> Vec<ReadyStill> {
+    /// What came of the stills since the last call, each once: prepared,
+    /// or failed. Those that were stopped or replaced are left out.
+    pub fn poll_stills(&mut self) -> Vec<Still> {
         self.stills.poll()
     }
 

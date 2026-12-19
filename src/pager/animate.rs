@@ -29,7 +29,7 @@ use std::ops::Range;
 
 use super::{Terminal, Tools};
 use crate::images::Loads;
-use crate::load::{Delivery, Fresh};
+use crate::load::{Delivery, Fresh, Still};
 use crate::present::encoder::{Command, Near};
 use crate::present::output::Writer;
 use crate::present::presenter::Presenter;
@@ -194,10 +194,14 @@ pub(super) fn poll(source: &mut super::Origin<'_, '_>, writer: &mut Writer) -> M
 }
 
 /// Hands the stills that `loads` prepared off the loop, and that have come,
-/// to `writer`'s encoder, which sends each when it draws its placement.
+/// to `writer`'s encoder, which sends each when it draws its placement, and
+/// tells it those that failed.
 fn take_stills(loads: &mut Loads, writer: &mut Writer) {
-    for ready in loads.poll_stills() {
-        writer.take_ready(ready);
+    for still in loads.poll_stills() {
+        match still {
+            Still::Ready(ready) => writer.take_ready(ready),
+            Still::Failed(place) => writer.still_failed(place),
+        }
     }
 }
 

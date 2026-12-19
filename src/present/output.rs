@@ -483,6 +483,12 @@ impl<'a> Writer<'a> {
         self.encoder.take_ready(ready, self.images, self.caps);
     }
 
+    /// Tells that the still of `place` failed off the loop: the placement is
+    /// drawn on the loop.
+    pub fn still_failed(&mut self, place: Placement) {
+        self.encoder.still_failed(place);
+    }
+
     /// Tells where each animation is in its life, which decides what is
     /// drawn in its picture.
     pub fn show_marks(&mut self, marks: HashMap<ImageKey, State>) {
