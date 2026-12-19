@@ -206,7 +206,7 @@ pub(super) fn open_failure(failure: &WorkerFailure) -> String {
         WorkerFailure::Heap => "the PDF is too big to open (memory limit)".to_owned(),
         WorkerFailure::Slow => "the PDF is too slow to open".to_owned(),
         WorkerFailure::Changed => "the file changed while it was opened".to_owned(),
-        WorkerFailure::Spoke(why) => format!("the worker spoke wrongly: {why}"),
+        WorkerFailure::Protocol(why) => format!("the worker broke the protocol: {why}"),
         WorkerFailure::Stopped => "the open was stopped".to_owned(),
     }
 }

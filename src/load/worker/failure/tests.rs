@@ -121,10 +121,10 @@ fn the_wall_limit_is_told_as_too_slow() {
 }
 
 #[test]
-fn a_refusal_is_told_as_a_worker_that_spoke_wrongly() {
+fn a_refusal_is_told_as_a_worker_that_broke_the_protocol() {
     let told = failure(How::Refused("a page 2 pixels wide, asked 1".into()));
     assert_eq!(
         told.to_string(),
-        "worker spoke wrongly: a page 2 pixels wide, asked 1"
+        "worker broke the protocol: a page 2 pixels wide, asked 1"
     );
 }

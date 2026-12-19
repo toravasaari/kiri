@@ -294,6 +294,18 @@ fn a_pdf_that_is_printed_after_all_is_told_to_need_the_pager() {
 }
 
 #[test]
+fn an_open_whose_worker_broke_the_protocol_says_so() {
+    use crate::frontend::pdf::open_failure;
+    use crate::load::worker::failure::Failure as WorkerFailure;
+    assert_eq!(
+        open_failure(&WorkerFailure::Protocol(
+            "a page 2 pixels wide, asked 1".into()
+        )),
+        "the worker broke the protocol: a page 2 pixels wide, asked 1"
+    );
+}
+
+#[test]
 fn an_open_whose_worker_was_killed_is_told_in_the_bare_words() {
     use crate::frontend::pdf::open_failure;
     use crate::load::worker::failure::Failure as WorkerFailure;
