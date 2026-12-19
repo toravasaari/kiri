@@ -1091,9 +1091,11 @@ fn a_reload_shows_images_whose_files_changed_in_time_or_in_length() {
             keys: &change,
         },
         // The frame that says it is reloading, the reload's, the one where
-        // the sizes of the images came, as they are measured first, and the
-        // one where the images came.
-        quit_after(5),
+        // the sizes of the images came, as they are measured first, the one
+        // where the images came, which waits empty for their stills, as the
+        // reload deleted what the terminal held of them, and the one where
+        // the stills came.
+        quit_after(6),
     ];
     let args = ["--mode", "kitty", "images.md"];
     let (status, seen) = in_steps_with("pager-reload-images", prepare, &args, &steps);

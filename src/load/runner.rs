@@ -132,6 +132,19 @@ impl Held {
             .extend(left);
     }
 
+    /// Holds `task` until it is released.
+    pub(crate) fn hold(&self, task: Task) {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).push(task);
+    }
+
+    /// Drops the builds held without running them, as a lane that loses
+    /// them would.
+    pub(crate) fn drop_all(&self) {
+        drop(std::mem::take(
+            &mut *self.0.lock().unwrap_or_else(|e| e.into_inner()),
+        ));
+    }
+
     /// How many builds are held.
     pub(crate) fn len(&self) -> usize {
         self.0.lock().unwrap_or_else(|e| e.into_inner()).len()

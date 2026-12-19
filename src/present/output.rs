@@ -673,7 +673,7 @@ impl<'a> Writer<'a> {
             self.write_band(band, out)?;
         }
         let image = match &line.image {
-            Some(image) if !self.is_blank_box(&image.placement) => {
+            Some(image) if !self.is_blank_box(&image.placement) && !self.waits(image) => {
                 Some((image, self.draw_image(image)?))
             }
             _ => None,
@@ -809,6 +809,15 @@ impl Writer<'_> {
         let images = self.images;
         placement.shows == Shows::Placeholder
             && !matches!(images.placeholder(key), Some(Placeholder::Dimmed(_)))
+    }
+
+    /// Whether the picture `image` shows waits for its still prepared off
+    /// the loop at its first showing, so that its row is blank for now and
+    /// nothing is built on the loop ([`Encoder::waits_for_still`]). The
+    /// layout knows nothing of it: the picture has come, and no band is
+    /// drawn.
+    fn waits(&mut self, image: &ImageRow) -> bool {
+        self.encoder.waits_for_still(&image.placement, self.images)
     }
 
     /// Writes the cells of `image`, a row of a blank box, blank
@@ -1258,6 +1267,12 @@ impl Writer<'_> {
     /// Whether a band below an image that is loading is on the screen.
     pub fn has_bands(&self) -> bool {
         self.encoder.has_bands()
+    }
+
+    /// Whether a placement in view waited for its still in the frame drawn
+    /// last: the loop then looks for it within a frame, as it moves bands.
+    pub fn waiting(&self) -> bool {
+        self.encoder.waited()
     }
 
     /// Whether the rows written since this was last asked wrote image data

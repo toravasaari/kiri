@@ -821,7 +821,7 @@ fn carry(
 ) -> io::Result<Option<Msg>> {
     match effect {
         Effect::Read => {
-            let bytes = terminal.read(pager.wait(writer.has_bands()))?;
+            let bytes = terminal.read(pager.wait(writer.has_bands(), writer.waiting()))?;
             return Ok(Some(Msg::Input(bytes, terminal.now())));
         }
         Effect::PollWatches => return Ok(Some(watching::poll(pager, source, session))),

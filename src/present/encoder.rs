@@ -512,6 +512,7 @@ impl Encoder {
         let old = self.ledger.put_still(placement.clone(), held);
         self.ledger
             .weigh(scaled.id, scaled.bytes(held_of(&mut self.adapter)?));
+        self.terminal_holds(placement, scaled.id);
         if let Some(old) = old {
             if old.id == scaled.id && old.sent {
                 return Ok(scaled.id);
@@ -646,6 +647,7 @@ impl Encoder {
             return Err(error);
         } else {
             self.ledger.forget(old);
+            self.waits.deleted(old);
         }
         Ok(())
     }
@@ -705,6 +707,7 @@ impl Encoder {
     /// of are deleted when it has been drawn, by [`Encoder::delete_unused`].
     pub fn start_frame(&mut self) {
         self.ledger.tick();
+        self.waits.start_frame();
         self.drawn_frames.clear();
         let drawn = std::mem::take(&mut self.drawn);
         self.overlays.retain(|hash, _| drawn.contains(hash));

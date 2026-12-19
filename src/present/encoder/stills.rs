@@ -16,8 +16,16 @@
 //! ([`Encoder::ready_bytes`]). With the share full no more are listed, and
 //! their placements are drawn on the loop; one that comes over the share lets
 //! go of the stills farthest from the view first.
+//!
+//! A picture's first showing waits for its still: a placement in view whose
+//! still is listed and under way, of a picture for whose key the terminal
+//! holds nothing now, is drawn as empty cells, and the loop draws it again
+//! once its still has come or failed ([`Encoder::waits_for_still`]). What the
+//! terminal holds by picture key is kept here, in step with what is sent,
+//! deleted and lost; a resize or a selection of a picture shown finds it held
+//! and is drawn on the loop at once.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -27,7 +35,7 @@ use crate::present::ledger::{DEFAULT_IMAGE_BUDGET_MB, MEGABYTE};
 use crate::typeset::caps::Capabilities;
 use crate::typeset::images::build::{Signature, StillJob};
 use crate::typeset::images::size::{Placement, Shows, cell_size};
-use crate::typeset::images::{Images, PlacedKey, Source};
+use crate::typeset::images::{ImageKey, Images, PlacedKey, Source};
 use crate::typeset::placements::walk;
 use crate::typeset::style::Line;
 
@@ -61,10 +69,48 @@ pub(super) struct Share {
 /// that wait for them.
 #[derive(Debug, Default)]
 pub(super) struct Waits {
+    /// The placements whose still was listed at the last listing and has not
+    /// come since: under way off the loop.
+    listed: HashSet<Placement>,
     /// The placements whose still failed off the loop: drawn on the loop, and
     /// not listed again while they stay near the view and the pixels stay as
     /// they are.
     failed: HashSet<Placement>,
+    /// The ids of the stills the terminal holds for each picture, by its key:
+    /// sent and neither deleted nor lost since.
+    held: HashMap<ImageKey, HashSet<Identity>>,
+    /// Whether a placement waited for its still in the frame drawn last.
+    waited: bool,
+}
+
+impl Waits {
+    /// The terminal holds `id` for the picture `key`.
+    pub(super) fn hold(&mut self, key: &ImageKey, id: Identity) {
+        self.held.entry(key.clone()).or_default().insert(id);
+    }
+
+    /// The terminal deleted `id`.
+    pub(super) fn deleted(&mut self, id: Identity) {
+        self.lost(&[id]);
+    }
+
+    /// The terminal may have lost `ids`.
+    pub(super) fn lost(&mut self, ids: &[Identity]) {
+        self.held.retain(|_, held| {
+            held.retain(|id| !ids.contains(id));
+            !held.is_empty()
+        });
+    }
+
+    /// The terminal may have lost every image, or deleted them.
+    pub(super) fn lost_all(&mut self) {
+        self.held.clear();
+    }
+
+    /// A frame starts: no placement has waited in it yet.
+    pub(super) fn start_frame(&mut self) {
+        self.waited = false;
+    }
 }
 
 impl ReadyStill {
@@ -120,6 +166,7 @@ impl Encoder {
     ) -> Vec<(Placement, StillJob)> {
         if self.adapter.preparing_still().is_none() {
             self.ready.clear();
+            self.waits.listed.clear();
             return Vec::new();
         }
         let mut wanted = Vec::new();
@@ -154,10 +201,12 @@ impl Encoder {
         // With the share full, none is listed, and its placement is drawn on
         // the loop.
         if self.ready_bytes() >= STILL_SHARE {
+            self.waits.listed.clear();
             return Vec::new();
         }
         let (refused, failed) = (&self.share.refused, &self.waits.failed);
         wanted.retain(|(place, _)| !refused.contains(place) && !failed.contains(place));
+        self.waits.listed = wanted.iter().map(|(place, _)| place.clone()).collect();
         wanted
     }
 
@@ -165,7 +214,42 @@ impl Encoder {
     /// drawn on the loop, and its still is not listed again until it leaves
     /// the near lines or the pixels may have changed.
     pub fn still_failed(&mut self, place: Placement) {
+        self.waits.listed.remove(&place);
         self.waits.failed.insert(place);
+    }
+
+    /// Whether `placement`, which a row in view shows, waits for its still
+    /// instead of being drawn: it is listed and under way off the loop, it
+    /// shows a loaded raster picture, and the terminal holds nothing for that
+    /// picture's key now, which makes this its first showing. Its cells are
+    /// then written empty. One whose still is not under way, such as one the
+    /// share refused, one that failed, or any when kiri prints without the
+    /// pager, is drawn on the loop.
+    pub fn waits_for_still(&mut self, placement: &Placement, images: &Images) -> bool {
+        let PlacedKey::Image(key) = &placement.key else {
+            return false;
+        };
+        let waits = self.waits.listed.contains(placement)
+            && placement.shows == Shows::Image
+            && matches!(images.get(key), Some(Ok(Source::Raster(_))))
+            && !self.ready.contains_key(placement)
+            && !self.waits.held.contains_key(key);
+        self.waits.waited |= waits;
+        waits
+    }
+
+    /// Whether a placement in view waited for its still in the frame drawn
+    /// last, so that the loop looks for the still within a frame.
+    pub fn waited(&self) -> bool {
+        self.waits.waited
+    }
+
+    /// Notes that the terminal holds `id` as the still of `placement`, for
+    /// the picture it shows.
+    pub(super) fn terminal_holds(&mut self, placement: &Placement, id: Identity) {
+        if let PlacedKey::Image(key) = &placement.key {
+            self.waits.hold(key, id);
+        }
     }
 
     /// Forgets the stills that failed, as the pixels may have changed.
@@ -178,6 +262,8 @@ impl Encoder {
     /// placement, or when it is not made from what the placement shows now.
     pub fn take_ready(&mut self, ready: ReadyStill, images: &Images, caps: &Capabilities) {
         let place = &ready.place;
+        // It is no longer under way, whether it is taken or not.
+        self.waits.listed.remove(place);
         if self.held(place, images, caps).is_some() {
             return;
         }

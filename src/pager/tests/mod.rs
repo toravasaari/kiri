@@ -39,6 +39,7 @@ mod bar_place;
 mod budget;
 mod commands;
 mod files;
+mod first_showing;
 mod following;
 mod forward;
 mod going_on;

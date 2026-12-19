@@ -40,6 +40,7 @@ impl Encoder {
                 return Err(error);
             }
             self.ledger.forget(*id);
+            self.waits.deleted(*id);
         }
         Ok(())
     }
@@ -153,6 +154,7 @@ impl Encoder {
     /// sent again when it is next shown.
     pub fn lost(&mut self) {
         self.ledger.lost();
+        self.waits.lost_all();
     }
 
     /// Tells the encoder that kitty was asked whether it holds the images
@@ -167,6 +169,7 @@ impl Encoder {
     /// when they are next shown, as [`Encoder::lost`] does for all of them.
     /// Whether there were any.
     pub fn lost_away(&mut self) -> bool {
+        self.waits.lost(self.ledger.unconfirmed());
         self.ledger.lose_away()
     }
 
@@ -174,6 +177,7 @@ impl Encoder {
     /// quits.
     pub fn delete_all(&mut self, out: &mut impl Write) -> io::Result<()> {
         self.start_frame();
+        self.waits.lost_all();
         for id in self.ledger.drain() {
             held_of(&mut self.adapter)?.delete(id, out)?;
         }

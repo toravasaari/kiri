@@ -141,11 +141,14 @@ pub(crate) enum Msg {
     /// Whether loads came, and which pictures had their frames built, with
     /// whether they could be, which [`Effect::PollLoads`] asked for; and
     /// the pictures whose frames come a piece at a time, with how many
-    /// frames there are for all their places now.
+    /// frames there are for all their places now; and whether a still
+    /// prepared off the loop came while a placement in view waits for its
+    /// still.
     Loads {
         came: bool,
         built: Vec<(ImageKey, bool)>,
         there: Vec<(ImageKey, usize)>,
+        stills: bool,
     },
     /// Whether the window changed size, which [`Effect::PollWindow`] asked
     /// for, and whether the frame has bands, which move with each draw.
@@ -356,7 +359,12 @@ pub(crate) fn step(pager: &mut Pager, msg: Msg) -> Vec<Effect> {
         Msg::Shown(now) => shown(pager, now),
         Msg::Input(bytes, now) => input(pager, &bytes, now),
         Msg::Changed(looks) => changed(pager, looks),
-        Msg::Loads { came, built, there } => {
+        Msg::Loads {
+            came,
+            built,
+            there,
+            stills,
+        } => {
             // Frames that are ready start their play, from now: the first
             // frame is enough for what kiri plays itself.
             let mut effects = Vec::new();
@@ -368,8 +376,9 @@ pub(crate) fn step(pager: &mut Pager, msg: Msg) -> Vec<Effect> {
             commands.extend(
                 (built.iter()).flat_map(|(picture, ok)| animation.built(picture, *ok, now)),
             );
-            // A frame that was due and came is drawn.
-            if !built.is_empty() || !there.is_empty() {
+            // A frame that was due and came is drawn, and so is a picture
+            // that waited for its still.
+            if !built.is_empty() || !there.is_empty() || stills {
                 pager.pending.again = true;
             }
             if !commands.is_empty() {
@@ -483,11 +492,13 @@ impl Pager<'_, '_> {
 
     /// How long the pager waits for keys from now, which is when it next
     /// has something to do without any: a [`FRAME`] while something fades
-    /// or `bands` move, as each frame draws a step of it, and otherwise a
-    /// [`POLL`]. The loop waits this long, and a simulated one moves its
-    /// clock on by it.
-    pub(crate) fn wait(&self, bands: bool) -> Duration {
-        let mut wait = match bands || self.layout.fades(self.state, self.now) {
+    /// or `bands` move, as each frame draws a step of it, or while a picture
+    /// in view is `waiting` for its still, which is drawn as soon as it comes;
+    /// otherwise a [`POLL`]. The loop waits this long, and a simulated one
+    /// moves its clock on by it.
+    pub(crate) fn wait(&self, bands: bool, waiting: bool) -> Duration {
+        let moving = bands || waiting || self.layout.fades(self.state, self.now);
+        let mut wait = match moving {
             true => FRAME,
             false => POLL,
         };

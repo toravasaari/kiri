@@ -397,3 +397,149 @@ fn a_still_that_failed_is_not_listed_again_until_the_pixels_may_have_changed() {
     assert!(encoder.still_jobs(&text, 0..1, &images, &caps).is_empty());
     assert_eq!(encoder.still_jobs(&lines, 0..1, &images, &caps).len(), 1);
 }
+
+/// An encoder that has listed the still of `p.png`, near the view of
+/// `lines`, to prepare off the loop, where it is under way.
+fn listed(images: &Images, lines: &[Line]) -> Encoder {
+    let caps = caps();
+    let mut encoder = Encoder::with(Sending::default(), &caps);
+    let jobs = encoder.still_jobs(lines, 0..1, images, &caps);
+    assert_eq!(jobs.len(), 1, "the picture near the view is listed");
+    encoder
+}
+
+#[test]
+fn a_first_showing_waits_while_its_still_is_under_way_and_not_once_it_came() {
+    let (images, placement, lines) = shown();
+    let caps = caps();
+    let mut encoder = listed(&images, &lines);
+    encoder.start_frame();
+    assert!(!encoder.waited());
+    assert!(encoder.waits_for_still(&placement, &images));
+    assert!(encoder.waited(), "the loop looks for it within a frame");
+    let jobs = encoder.still_jobs(&lines, 0..1, &images, &caps);
+    encoder.take_ready(marked(&placement, &jobs[0].1), &images, &caps);
+    encoder.start_frame();
+    assert!(!encoder.waits_for_still(&placement, &images));
+    assert!(!encoder.waited());
+}
+
+#[test]
+fn a_still_that_failed_or_was_never_listed_does_not_wait() {
+    let (images, placement, lines) = shown();
+    let mut encoder = listed(&images, &lines);
+    encoder.still_failed(placement.clone());
+    assert!(!encoder.waits_for_still(&placement, &images), "failed");
+    // As kiri prints without the pager: nothing is listed.
+    let mut printing = Encoder::with(Sending::default(), &caps());
+    assert!(!printing.waits_for_still(&placement, &images), "printed");
+}
+
+#[test]
+fn with_the_share_full_a_first_showing_does_not_wait() {
+    let (images, [near, far], lines) = two_shown();
+    let caps = caps();
+    let mut encoder = Encoder::with(Sending::default(), &caps);
+    let jobs = encoder.still_jobs(&lines, 0..1, &images, &caps);
+    assert!(encoder.waits_for_still(&far, &images), "under way");
+    let (place, job) = jobs.iter().find(|(place, _)| *place == near).unwrap();
+    let full = STILL_SHARE as usize;
+    encoder.take_ready(marked_of(place, job, full), &images, &caps);
+    assert!(encoder.still_jobs(&lines, 0..1, &images, &caps).is_empty());
+    assert!(!encoder.waits_for_still(&far, &images));
+}
+
+/// `placement` as a resize or a selection shows it: at another size, or
+/// with the selection frame round it.
+fn shown_anew(placement: &Placement, selected: bool) -> Placement {
+    let mut anew = placement.clone();
+    match selected {
+        true => {
+            anew.frame = Some(Frame {
+                color: crate::typeset::color::Color::Rgb(1, 2, 3),
+                rows: 0..2,
+                picture: None,
+            });
+        }
+        false => anew.size.columns += 1,
+    }
+    anew
+}
+
+#[test]
+fn a_picture_the_terminal_holds_does_not_wait_when_resized_or_selected() {
+    for selected in [false, true] {
+        let (images, placement, _) = shown();
+        let caps = caps();
+        let mut encoder = Encoder::with(Sending::default(), &caps);
+        encoder
+            .id(&placement, &images, &caps, &mut Vec::new())
+            .unwrap();
+        let anew = shown_anew(&placement, selected);
+        let lines = lines_of(&anew);
+        // A new layout, whose first frame draws it.
+        encoder.keep(&lines, &caps);
+        encoder.start_frame();
+        let jobs = encoder.still_jobs(&lines, 0..1, &images, &caps);
+        assert_eq!(jobs.len(), 1, "selected {selected}");
+        assert!(
+            !encoder.waits_for_still(&anew, &images),
+            "selected {selected}"
+        );
+    }
+}
+
+#[test]
+fn a_picture_back_after_a_delete_or_a_loss_waits_as_a_first_showing() {
+    for how in ["budget", "lost", "lost away"] {
+        let (images, placement, lines) = shown();
+        let mut caps = caps();
+        if how == "lost away" {
+            caps.carrier = crate::typeset::caps::Carrier::tmux();
+        }
+        let mut encoder = Encoder::with(Sending::default(), &caps);
+        let mut out = Vec::new();
+        encoder.id(&placement, &images, &caps, &mut out).unwrap();
+        match how {
+            "budget" => {
+                // Far from the view, past a budget of one byte.
+                encoder.set_budget(Some(1));
+                encoder.start_frame();
+                encoder.start_frame();
+                encoder.delete_unused(&mut out).unwrap();
+                assert_eq!(encoder.image_bytes(), 0, "deleted");
+            }
+            "lost" => encoder.lost(),
+            _ => {
+                let sent = encoder.take_sent();
+                encoder.awaiting(&sent);
+                assert!(encoder.lost_away());
+            }
+        }
+        encoder.start_frame();
+        let jobs = encoder.still_jobs(&lines, 0..1, &images, &caps);
+        assert_eq!(jobs.len(), 1, "{how}");
+        assert!(encoder.waits_for_still(&placement, &images), "{how}");
+    }
+}
+
+#[test]
+fn a_picture_one_of_whose_stills_is_deleted_while_another_is_held_does_not_wait() {
+    let (images, placement, lines) = shown();
+    let caps = caps();
+    let mut encoder = Encoder::with(Sending::default(), &caps);
+    let selected = shown_anew(&placement, true);
+    for shown in [&placement, &selected] {
+        encoder.id(shown, &images, &caps, &mut Vec::new()).unwrap();
+    }
+    // A layout without the selection: its still is deleted.
+    encoder.keep(&lines, &caps);
+    encoder.start_frame();
+    let mut out = Vec::new();
+    encoder.delete_unused(&mut out).unwrap();
+    assert!(String::from_utf8_lossy(&out).contains("a=d"), "{out:?}");
+    let selected_lines = lines_of(&selected);
+    let jobs = encoder.still_jobs(&selected_lines, 0..1, &images, &caps);
+    assert_eq!(jobs.len(), 1);
+    assert!(!encoder.waits_for_still(&selected, &images));
+}

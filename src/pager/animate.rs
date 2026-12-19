@@ -10,7 +10,9 @@
 //! Each draw also has the stills of the pictures near the view prepared off
 //! the loop (`src/load/stills.rs`), and hands those that came to the encoder,
 //! which sends one as it was prepared when it draws its placement
-//! (`take_stills`, in `poll` and at the start of `draw`).
+//! (`take_stills`, in `poll` and at the start of `draw`). A picture's first
+//! showing waits empty for its still; a poll that takes a still while one
+//! waits has the frame drawn again.
 //!
 //! The loop has the state engine's `Animator` start with the number of
 //! plays the setting `animation_plays` allows, takes the animations among
@@ -166,7 +168,8 @@ pub(super) fn stop_below(
 /// of, with whether they could be built.
 pub(super) fn poll(source: &mut super::Origin<'_, '_>, writer: &mut Writer) -> Msg {
     source.arrived.extend(source.loads.poll());
-    take_stills(source.loads, writer);
+    // A still that came for a placement in view that waits for it is drawn.
+    let stills = take_stills(source.loads, writer) && writer.waiting();
     source.prepared = writer.prepared_bytes();
     // Pictures over the budget end the round as pictures that came do.
     let came = !source.arrived.is_empty() || std::mem::take(&mut source.lets_go);
@@ -190,19 +193,27 @@ pub(super) fn poll(source: &mut super::Origin<'_, '_>, writer: &mut Writer) -> M
         } = fresh;
         writer.append_frames(place, picture, signature, at, frames, slices);
     }
-    Msg::Loads { came, built, there }
+    Msg::Loads {
+        came,
+        built,
+        there,
+        stills,
+    }
 }
 
 /// Hands the stills that `loads` prepared off the loop, and that have come,
 /// to `writer`'s encoder, which sends each when it draws its placement, and
-/// tells it those that failed.
-fn take_stills(loads: &mut Loads, writer: &mut Writer) {
-    for still in loads.poll_stills() {
+/// tells it those that failed. Whether any came.
+fn take_stills(loads: &mut Loads, writer: &mut Writer) -> bool {
+    let came = loads.poll_stills();
+    let any = !came.is_empty();
+    for still in came {
         match still {
             Still::Ready(ready) => writer.take_ready(ready),
             Still::Failed(place) => writer.still_failed(place),
         }
     }
+    any
 }
 
 /// A draw's work on the stills prepared off the loop, with `near` the lines
