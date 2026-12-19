@@ -23,6 +23,7 @@ use std::sync::Arc;
 
 use super::{Encoder, Scaled, canvas, cells_of_size, frame_of};
 use crate::present::adapter::{Adapter, Identity, PrepareStill, PreparedStill};
+use crate::present::ledger::{DEFAULT_IMAGE_BUDGET_MB, MEGABYTE};
 use crate::typeset::caps::Capabilities;
 use crate::typeset::images::build::{Signature, StillJob};
 use crate::typeset::images::size::{Placement, Shows, cell_size};
@@ -41,10 +42,10 @@ pub struct ReadyStill {
 }
 
 /// The most bytes of payload the stills prepared off the loop may hold
-/// together: an eighth of the default budget of pictures, 256 MB. A cap, not
-/// a reservation: the budget counts only what is held, so without stills the
-/// decoded pictures keep all of it.
-pub const STILL_SHARE: u64 = 32 << 20;
+/// together: an eighth of the default budget of pictures, 256 MB, in the
+/// budget's megabytes. A cap, not a reservation: the budget counts only what
+/// is held, so without stills the decoded pictures keep all of it.
+pub const STILL_SHARE: u64 = DEFAULT_IMAGE_BUDGET_MB * MEGABYTE as u64 / 8;
 
 /// Which stills the share has refused, and where the placements lie.
 #[derive(Debug, Default)]

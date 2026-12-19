@@ -371,3 +371,10 @@ fn a_refused_placement_is_listed_again_when_a_waiting_still_is_not_listed_any_mo
     let listed: Vec<&Placement> = jobs.iter().map(|(place, _)| place).collect();
     assert_eq!(listed, [&far], "far not relisted");
 }
+
+#[test]
+fn the_share_is_an_eighth_of_the_default_budget_in_bytes() {
+    let budget = DEFAULT_IMAGE_BUDGET_MB * MEGABYTE as u64;
+    assert_eq!(STILL_SHARE * 8, budget);
+    assert_eq!(STILL_SHARE, 32_000_000);
+}
