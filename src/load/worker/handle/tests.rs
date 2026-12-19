@@ -262,10 +262,7 @@ fn a_worker_ended_by_a_signal_is_told_by_it_and_the_next_page_starts_a_new_one()
         // A fresh worker killed is told at once: it was not there before.
         (KILL, Failure::Killed(9)),
         ("kill -XCPU $$", Failure::Cpu),
-        (
-            "echo 'memory allocation of 8 bytes failed' >&2; kill -ABRT $$",
-            Failure::Heap,
-        ),
+        (ABORT, Failure::Heap),
         ("kill -BUS $$", Failure::Changed),
         (
             "printf 'ERROR 9\\nencrypted'",
@@ -386,6 +383,8 @@ fn a_page_that_crashes_its_worker_after_others_is_told_at_once() {
 
 #[test]
 fn a_worker_that_closed_its_output_and_stayed_is_killed_and_its_page_asked_again() {
+    // Takes about a second: `Living::end` gives the worker `GRACE` to end by
+    // itself before it kills it.
     let dir = Scratch::new("worker-closed-once");
     let fake = Fake::new(&at_page_2(&dir, "exec >&-; sleep 30", DRAW));
     assert_eq!(fake.page(1).map(|page| page.height()), Ok(1));
