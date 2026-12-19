@@ -259,15 +259,10 @@ fn a_worker_that_hangs_is_killed_at_the_time_limit_and_the_next_request_starts_a
 #[test]
 fn a_worker_ended_by_a_signal_is_told_by_it_and_the_next_page_starts_a_new_one() {
     let cases = [
-        (
-            "kill -KILL $$",
-            Failure::Undrawn("the worker ended by signal 9".into()),
-        ),
+        // A fresh worker killed is told at once: it was not there before.
+        (KILL, Failure::Killed(9)),
         ("kill -XCPU $$", Failure::Cpu),
-        (
-            "echo 'memory allocation of 8 bytes failed' >&2; kill -ABRT $$",
-            Failure::Heap,
-        ),
+        (ABORT, Failure::Heap),
         ("kill -BUS $$", Failure::Changed),
         (
             "printf 'ERROR 9\\nencrypted'",
@@ -310,21 +305,115 @@ fn a_worker_that_ended_while_idle_gives_way_to_a_new_one() {
 /// Aborts as at the heap limit.
 const ABORT: &str = "echo 'memory allocation of 8 bytes failed' >&2; kill -ABRT $$";
 
+/// Killed from outside, as by the user or the out-of-memory killer.
+const KILL: &str = "kill -KILL $$";
+
+/// A page that does `first` the first time page 2 is asked of any worker,
+/// as a marker file in `dir` notes, `then` each time after, and draws any
+/// other page.
+fn at_page_2(dir: &Scratch, first: &str, then: &str) -> String {
+    let marker = dir.join("asked");
+    let marker = marker.display();
+    format!(
+        "if [ $a != 2 ]; then {DRAW}; elif [ ! -e '{marker}' ]; then touch '{marker}'; {first}; else {then}; fi"
+    )
+}
+
 #[test]
 fn a_page_past_the_heap_limit_after_others_is_asked_once_more_of_a_new_worker() {
     let dir = Scratch::new("worker-heap-once");
-    let marker = dir.join("aborted");
-    let marker = marker.display();
-    let page = format!(
-        "if [ $a = 2 ] && [ ! -e '{marker}' ]; then touch '{marker}'; {ABORT}; else {DRAW}; fi"
-    );
-    let fake = Fake::new(&page);
+    let fake = Fake::new(&at_page_2(&dir, ABORT, DRAW));
     assert_eq!(height(fake.page(1)), 1);
     assert_eq!(height(fake.page(2)), 2);
     assert_eq!(
         fake.log(),
         ["open path", "page 1", "page 2", "open path", "page 2"]
     );
+    assert_eq!(fake.pids().len(), 2);
+    fake.end();
+}
+
+#[test]
+fn a_page_whose_worker_was_killed_after_others_is_asked_once_more_of_a_new_worker() {
+    for kill in [KILL, "kill -TERM $$"] {
+        let dir = Scratch::new("worker-killed-once");
+        let fake = Fake::new(&at_page_2(&dir, kill, DRAW));
+        assert_eq!(fake.page(1).map(|page| page.height()), Ok(1), "{kill}");
+        assert_eq!(fake.page(2).map(|page| page.height()), Ok(2), "{kill}");
+        assert_eq!(
+            fake.log(),
+            ["open path", "page 1", "page 2", "open path", "page 2"],
+            "{kill}"
+        );
+        assert_eq!(fake.pids().len(), 2, "{kill}");
+        fake.end();
+    }
+}
+
+#[test]
+fn a_page_whose_worker_is_killed_again_is_told() {
+    let fake = Fake::new(&format!("if [ $a = 2 ]; then {KILL}; else {DRAW}; fi"));
+    assert_eq!(fake.page(1).map(|page| page.height()), Ok(1));
+    assert_eq!(
+        fake.page(2).map(|page| page.height()),
+        Err(Failure::Killed(9))
+    );
+    assert_eq!(
+        fake.log(),
+        ["open path", "page 1", "page 2", "open path", "page 2"]
+    );
+    assert_eq!(fake.pids().len(), 2);
+    fake.end();
+}
+
+#[test]
+fn a_page_that_crashes_its_worker_after_others_is_told_at_once() {
+    let fake = Fake::new(&format!(
+        "if [ $a = 2 ]; then kill -SEGV $$; else {DRAW}; fi"
+    ));
+    assert_eq!(fake.page(1).map(|page| page.height()), Ok(1));
+    assert_eq!(
+        fake.page(2).map(|page| page.height()),
+        Err(Failure::Undrawn("the worker ended by signal 11".into()))
+    );
+    assert_eq!(fake.log(), ["open path", "page 1", "page 2"]);
+    assert_eq!(fake.pids().len(), 1);
+    fake.end();
+}
+
+#[test]
+fn a_worker_that_closed_its_output_and_stayed_is_killed_and_its_page_asked_again() {
+    // Takes about a second: `Living::end` gives the worker `GRACE` to end by
+    // itself before it kills it.
+    let dir = Scratch::new("worker-closed-once");
+    let fake = Fake::new(&at_page_2(&dir, "exec >&-; sleep 30", DRAW));
+    assert_eq!(fake.page(1).map(|page| page.height()), Ok(1));
+    assert_eq!(fake.page(2).map(|page| page.height()), Ok(2));
+    assert_eq!(
+        fake.log(),
+        ["open path", "page 1", "page 2", "open path", "page 2"]
+    );
+    assert_eq!(fake.pids().len(), 2);
+    fake.end();
+}
+
+#[test]
+fn a_heap_abort_and_a_kill_of_one_page_are_one_retry_in_all() {
+    // The heap first, then a kill of the new worker: the kill is told.
+    let dir = Scratch::new("worker-heap-then-killed");
+    let fake = Fake::new(&at_page_2(&dir, ABORT, KILL));
+    assert_eq!(fake.page(1).map(|page| page.height()), Ok(1));
+    assert_eq!(
+        fake.page(2).map(|page| page.height()),
+        Err(Failure::Killed(9))
+    );
+    assert_eq!(fake.pids().len(), 2);
+    fake.end();
+    // A kill first, then the heap in the new worker: the heap is told.
+    let dir = Scratch::new("worker-killed-then-heap");
+    let fake = Fake::new(&at_page_2(&dir, KILL, ABORT));
+    assert_eq!(fake.page(1).map(|page| page.height()), Ok(1));
+    assert_eq!(fake.page(2).map(|page| page.height()), Err(Failure::Heap));
     assert_eq!(fake.pids().len(), 2);
     fake.end();
 }

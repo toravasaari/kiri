@@ -883,6 +883,14 @@ Needs 4.12.2.1.
 - The links of a PDF's pages work: an address opens, and a link inside the
   PDF goes to its page.
 
+##### 4.12.2.10 A limit on new workers
+
+Needs 4.12.2.1.
+
+- A document whose pages keep ending their worker gets no new worker after
+  a few in a row, and a test counts the workers started with no input, so
+  that a hostile PDF cannot keep kiri starting them.
+
 #### 4.12.3 Several images
 
 The counterpart of several files (4.9.2) for images.

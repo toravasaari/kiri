@@ -7,7 +7,7 @@ use std::io::Cursor;
 use std::path::Path;
 
 use crate::config::{Config, Environment, MarkdownFile, Options as Choices, choose};
-use crate::frontend::open::{held_pdf, parse_options};
+use crate::frontend::open::{held_stream, parse_options, read_text};
 use crate::frontend::sim::{Sim, fixed_theme, plain};
 use crate::typeset::caps::Capabilities;
 use crate::typeset::input::Input;
@@ -220,10 +220,10 @@ fn an_opened_view_loads_its_images_from_its_own_directory() {
 const STDIN_PATH: &str = "<stdin>";
 
 #[test]
-fn a_pdf_from_a_stream_is_held_whole_with_its_head() {
+fn bytes_from_a_stream_is_held_whole_with_its_head() {
     let pdf = b"%PDF-1.4\n\xe2\xe3\xcf\xd3 binary\n%%EOF\n";
     let (head, rest) = pdf.split_at(9);
-    let held = held_pdf(
+    let held = held_stream(
         head.to_vec(),
         &mut Cursor::new(rest),
         1024,
@@ -234,12 +234,12 @@ fn a_pdf_from_a_stream_is_held_whole_with_its_head() {
 }
 
 #[test]
-fn a_pdf_over_the_limit_is_refused_and_one_at_it_is_held() {
+fn a_stream_over_the_limit_is_refused_and_one_at_it_is_held() {
     let pdf = [b"%PDF-1.4\n".as_slice(), &[b'x'; 100]].concat();
     let (head, rest) = pdf.split_at(9);
     let limit = pdf.len() as u64;
     let path = Path::new(STDIN_PATH);
-    let over = held_pdf(
+    let over = held_stream(
         head.to_vec(),
         &mut Cursor::new(rest),
         limit - 1,
@@ -247,19 +247,19 @@ fn a_pdf_over_the_limit_is_refused_and_one_at_it_is_held() {
         false,
     );
     assert!(over.is_err(), "{over:?}");
-    let at = held_pdf(head.to_vec(), &mut Cursor::new(rest), limit, path, false);
+    let at = held_stream(head.to_vec(), &mut Cursor::new(rest), limit, path, false);
     assert_eq!(at.as_deref(), Ok(&pdf[..]));
     // The head alone over the limit is refused, too.
-    let head_only = held_pdf(head.to_vec(), &mut Cursor::new(b""), 3, path, false);
+    let head_only = held_stream(head.to_vec(), &mut Cursor::new(b""), 3, path, false);
     assert!(head_only.is_err(), "{head_only:?}");
 }
 
 #[test]
-fn the_error_of_a_pdf_over_the_limit_names_standard_input_or_the_pipe() {
+fn the_error_of_a_stream_over_the_limit_names_standard_input_or_the_pipe() {
     let pdf = b"%PDF-1.4\nmore than the limit";
     let (head, rest) = pdf.split_at(9);
     let told = |path: &str, named: bool| {
-        held_pdf(
+        held_stream(
             head.to_vec(),
             &mut Cursor::new(rest),
             12,
@@ -273,4 +273,28 @@ fn the_error_of_a_pdf_over_the_limit_names_standard_input_or_the_pipe() {
         "standard input is larger than 1 GB"
     );
     assert_eq!(told("/dev/fd/63", true), "/dev/fd/63: larger than 1 GB");
+}
+
+#[test]
+fn text_over_its_limit_is_refused_and_text_with_no_limit_is_read_whole() {
+    let path = Path::new(STDIN_PATH);
+    let text = "# Title\nmore than the limit";
+    let (head, rest) = text.as_bytes().split_at(4);
+    let told = |limit: Option<u64>, named: bool| {
+        read_text(head.to_vec(), &mut Cursor::new(rest), limit, path, named)
+    };
+    let limit = text.len() as u64;
+    assert_eq!(told(Some(limit), false), Ok(Some(text.to_owned())));
+    assert_eq!(
+        told(Some(limit - 1), false),
+        Err("standard input is larger than 1 GB".to_owned())
+    );
+    assert_eq!(
+        told(Some(limit - 1), true),
+        Err(format!("{STDIN_PATH}: larger than 1 GB"))
+    );
+    assert_eq!(told(None, false), Ok(Some(text.to_owned())));
+    // Text that is not UTF-8 is still `None`, within the limit.
+    let bad = read_text(vec![0xff], &mut Cursor::new(b"x"), Some(10), path, false);
+    assert_eq!(bad, Ok(None));
 }

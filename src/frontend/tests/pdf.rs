@@ -70,9 +70,9 @@ fn a_pdf_on_a_terminal_is_paged_on_auto_as_its_pages_are_taller_than_the_window(
 
 /// How many handles of workers the run of `sim` on the fixture started.
 fn started_by(sim: crate::frontend::sim::Sim, args: &[&str]) -> usize {
-    super::super::pdf::STARTED.with(|started| started.set(0));
+    super::super::pdf::STARTED.with(crate::testing::Counter::reset);
     let _ = sim.kiri(args);
-    super::super::pdf::STARTED.with(std::cell::Cell::get)
+    super::super::pdf::STARTED.with(crate::testing::Counter::get)
 }
 
 #[test]

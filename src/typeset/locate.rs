@@ -56,6 +56,9 @@ use crate::typeset::reading::places::{Centre, Found};
 use crate::typeset::style::{Line, Measured, Origin, Span};
 use crate::typeset::wrap;
 
+#[cfg(test)]
+use crate::testing::Counter;
+
 /// Where the places of the lines are, found once for one layout.
 #[derive(Debug)]
 pub struct Map {
@@ -298,13 +301,13 @@ impl Band {
 thread_local! {
     /// How many maps were made on this thread, which the tests of who makes
     /// them count.
-    static MAPS_MADE: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static MAPS_MADE: Counter = const { Counter::new() };
 }
 
 /// How many maps were made on this thread.
 #[cfg(test)]
 pub(crate) fn maps_made() -> usize {
-    MAPS_MADE.with(std::cell::Cell::get)
+    MAPS_MADE.with(Counter::get)
 }
 
 /// The lines of a stretch that is only measured, and the places from the
@@ -407,38 +410,38 @@ pub enum Hidden {
 #[cfg(test)]
 thread_local! {
     /// How many times the points of a map were sorted whole on this thread.
-    static WHOLE_POINT_SORTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static WHOLE_POINT_SORTS: Counter = const { Counter::new() };
 }
 
 /// Counts a sort of all the points of a map, in the tests.
 #[cfg(test)]
 fn whole_sort_done() {
-    WHOLE_POINT_SORTS.with(|done| done.set(done.get() + 1));
+    WHOLE_POINT_SORTS.with(Counter::bump);
 }
 
 /// How many times the points of a map were sorted whole on this thread.
 #[cfg(test)]
 pub(crate) fn whole_point_sorts() -> usize {
-    WHOLE_POINT_SORTS.with(std::cell::Cell::get)
+    WHOLE_POINT_SORTS.with(Counter::get)
 }
 
 #[cfg(test)]
 thread_local! {
     /// How many times a map built its `tails` on this thread.
-    static TAILS_BUILT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static TAILS_BUILT: Counter = const { Counter::new() };
 }
 
 /// How many times a map built its `tails` on this thread, in the tests.
 #[cfg(test)]
 pub(crate) fn tails_builds() -> usize {
-    TAILS_BUILT.with(std::cell::Cell::get)
+    TAILS_BUILT.with(Counter::get)
 }
 
 impl Map {
     /// The map of `lines`, which `blocks` is the table of.
     pub fn new(lines: &[Line], blocks: &Blocks) -> Self {
         #[cfg(test)]
-        MAPS_MADE.with(|made| made.set(made.get() + 1));
+        MAPS_MADE.with(Counter::bump);
         let mut map = Self {
             blocks: blocks.clone(),
             texts: Vec::new(),
@@ -1322,7 +1325,7 @@ impl Map {
     pub fn line_of(&self, pos: &Pos) -> Option<usize> {
         let tails = self.tails.get_or_init(|| {
             #[cfg(test)]
-            TAILS_BUILT.with(|built| built.set(built.get() + 1));
+            TAILS_BUILT.with(Counter::bump);
             Tails {
                 texts: smallest_from(self.texts.iter().map(|shown| shown.rows.start)),
                 points: smallest_from(self.points.iter().map(|(_, line)| *line)),

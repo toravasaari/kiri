@@ -63,9 +63,10 @@ pub(super) enum Content {
     Pdf(Option<Vec<u8>>),
 }
 
-/// The most bytes of a PDF from standard input or a pipe that are held in
-/// memory: 1 GB, with no setting.
-pub(super) const HELD_PDF_LIMIT: u64 = 1 << 30;
+/// The most bytes of standard input or a pipe, text or a PDF, that are held
+/// in memory: 1 GB of 1 000 000 000 bytes, with no setting. A file read from
+/// disk has no limit.
+pub(super) const STREAM_LIMIT: u64 = 1_000_000_000;
 
 /// Opens the file at `path`, the README of a directory there, or standard
 /// input without one, and tells what it is: an image is read only as far
@@ -121,7 +122,7 @@ pub(super) fn open(
     if input == Input::Pdf {
         let held = if stream {
             let named = file.is_some();
-            Some(held_pdf(head, &mut reader, HELD_PDF_LIMIT, &path, named)?)
+            Some(held_stream(head, &mut reader, STREAM_LIMIT, &path, named)?)
         } else {
             None
         };
@@ -135,18 +136,17 @@ pub(super) fn open(
     }
     // Text named by `--format` or by its extension is not an image either.
     let named = format.is_some() || !matches!(input, Input::Markdown);
-    let source = finish_text(head, &mut reader)
-        .map_err(failed)?
-        .ok_or_else(|| {
-            if named {
-                format!("{}: not UTF-8 text", path.display())
-            } else {
-                format!(
-                    "{}: neither Markdown nor an image kiri knows",
-                    path.display()
-                )
-            }
-        })?;
+    let limit = stream.then_some(STREAM_LIMIT);
+    let source = read_text(head, &mut reader, limit, &path, file.is_some())?.ok_or_else(|| {
+        if named {
+            format!("{}: not UTF-8 text", path.display())
+        } else {
+            format!(
+                "{}: neither Markdown nor an image kiri knows",
+                path.display()
+            )
+        }
+    })?;
     // A stream has no name to tell what it is, so its content does: the
     // formats Markdown cannot be mistaken for. Any other text is Markdown,
     // as ever.
@@ -164,10 +164,10 @@ pub(super) fn open(
     })
 }
 
-/// The PDF that starts with `head` and goes on in `reader`, whole, held in
+/// The bytes that start with `head` and go on in `reader`, whole, held in
 /// memory. It is an error when it is more than `limit` bytes, which says so
 /// as standard input, or as `path` when `named`, a pipe given by its path.
-pub(super) fn held_pdf(
+pub(super) fn held_stream(
     head: Vec<u8>,
     reader: &mut dyn Read,
     limit: u64,
@@ -180,6 +180,25 @@ pub(super) fn held_pdf(
         true => format!("{}: larger than 1 GB", path.display()),
         false => "standard input is larger than 1 GB".to_owned(),
     })
+}
+
+/// The text of a stream, or of a file when `limit` is `None`: as
+/// [`finish_text`], but a stream of more than `limit` bytes is an error
+/// worded as [`held_stream`]'s. `None` inside is text that is not UTF-8.
+pub(super) fn read_text(
+    head: Vec<u8>,
+    reader: &mut dyn Read,
+    limit: Option<u64>,
+    path: &Path,
+    named: bool,
+) -> Result<Option<String>, String> {
+    match limit {
+        Some(limit) => {
+            let bytes = held_stream(head, reader, limit, path, named)?;
+            Ok(String::from_utf8(bytes).ok())
+        }
+        None => finish_text(head, reader).map_err(|error| format!("{}: {error}", path.display())),
+    }
 }
 
 /// The text that starts with `head` and goes on in `reader`, read to its

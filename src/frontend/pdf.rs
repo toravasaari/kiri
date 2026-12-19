@@ -20,7 +20,7 @@ use std::time::{Duration, Instant};
 
 use crate::images::{ImageError, ImageKey};
 use crate::load::jobs::{Answer, Ask};
-use crate::load::worker::failure::Failure as WorkerFailure;
+use crate::load::worker::failure::{Failure as WorkerFailure, by_signal};
 use crate::load::worker::handle::Pages;
 use crate::load::worker::limits::{self, Limits};
 use crate::load::worker::protocol::Source;
@@ -36,10 +36,13 @@ use super::route::Run;
 use super::{Failure, Platform};
 
 #[cfg(test)]
+use crate::testing::Counter;
+
+#[cfg(test)]
 thread_local! {
     /// How many handles of workers this thread started, for the tests that
     /// say when one starts.
-    pub(super) static STARTED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    pub(super) static STARTED: Counter = const { Counter::new() };
 }
 
 /// A PDF's pages as a document, and the handle of the worker that draws
@@ -101,7 +104,7 @@ pub(super) fn open(
     guard: &mut Guard,
 ) -> Result<Result<Pdf, String>, Failure> {
     #[cfg(test)]
-    STARTED.with(|started| started.set(started.get() + 1));
+    STARTED.with(Counter::bump);
     let source = match (held, file) {
         (Some(bytes), _) => Source::Bytes(bytes),
         (None, Some(file)) => Source::Path(file.to_path_buf()),
@@ -198,6 +201,7 @@ const FOREVER: Duration = Duration::from_secs(365 * 24 * 3600);
 pub(super) fn open_failure(failure: &WorkerFailure) -> String {
     match failure {
         WorkerFailure::Undrawn(why) => why.clone(),
+        WorkerFailure::Killed(signal) => by_signal(*signal),
         WorkerFailure::Cpu => "the PDF is too slow to open (CPU limit)".to_owned(),
         WorkerFailure::Heap => "the PDF is too big to open (memory limit)".to_owned(),
         WorkerFailure::Slow => "the PDF is too slow to open".to_owned(),

@@ -15,7 +15,8 @@
 //! take, says what the protocol does not allow, or has drawn pages past the
 //! mark; and when the request at work is no longer wanted, has run over a
 //! while, and a wanted one waits. A page whose worker ends at its heap limit
-//! after drawing other pages is asked once more of a new worker.
+//! or is killed (SIGKILL or SIGTERM) after drawing other pages is asked
+//! once more of a new worker, once in all.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -385,10 +386,11 @@ impl Shared {
                 Ok((_, Answer::Pages { .. })) => {
                     return Err(failure(How::Refused("pages in answer to a page".into())));
                 }
-                // What earlier pages left in the heap may be what passed
-                // its limit: once more, in a new worker, whose failure is
-                // final.
-                Err(Failure::Heap) if drew && !retried => retried = true,
+                // Once more, in a new worker, whose failure is final, when
+                // the worker had drawn pages before: what they left in the
+                // heap may be what passed its limit, and a kill may have
+                // come while it was idle, after `worker` found it alive.
+                Err(Failure::Heap | Failure::Killed(_)) if drew && !retried => retried = true,
                 Err(why) => return Err(why),
             }
         }
