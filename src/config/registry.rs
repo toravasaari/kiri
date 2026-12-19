@@ -520,7 +520,7 @@ settings! {
         again when they come near. A picture counts once it is read; reading it \
         takes more for a moment. It counts decoded pictures, and the pictures made ready \
         to be sent to the terminal that are waiting to be sent, up to 32 MB of them. \
-        It does not count the terminal's copies of them or reading mode's scaled ones. \
+        It does not count the terminal's copies of them. \
         Printing has no budget. \
         KIRI_IMAGE_BUDGET and the configuration file set it too."), env Env::is("KIRI_IMAGE_BUDGET");
 
