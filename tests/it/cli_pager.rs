@@ -1610,7 +1610,7 @@ fn an_encrypted_pdf_and_a_damaged_one_are_told_and_not_drawn() {
 
 /// A worker that is killed under the pager is replaced: once the pages are
 /// drawn, the worker is killed and the window made narrower, which asks for
-/// every page again, and a page is sent to the terminal after the kill.
+/// every page again, and the first page is drawn at the new width.
 #[cfg(feature = "pdf")]
 #[test]
 fn a_killed_worker_is_replaced_for_the_next_page() {
@@ -1641,7 +1641,27 @@ fn a_killed_worker_is_replaced_for_the_next_page() {
     // A page that the new worker could not draw is told after the pager
     // closes; so is one that no worker was there to draw.
     assert_eq!(stderr, "", "a page was not drawn after the kill");
-    // The pages were asked for again at the new width, and sent.
+    // The first page was asked for again at the new width, and sent: the
+    // first picture after the kill is that page's picture of the width
+    // before, shown dimmed in its new box, and a page drawn at the new width
+    // is a second picture of the same size with another id. One picture
+    // alone, the dimmed one, is what a page lost to the kill leaves.
     let killed_at = killed_at.get().expect("the worker was killed");
-    assert!(seen[killed_at..].contains("\x1b_Ga=T,"), "{seen:?}");
+    // Each picture sent after the kill as its id and its size in pixels.
+    let sent: Vec<[&str; 3]> = seen[killed_at..]
+        .split("\x1b_Ga=T,")
+        .skip(1)
+        .map(|header| {
+            let header = header.split(';').next().unwrap_or_default();
+            ["i=", "s=", "v="].map(|name| {
+                (header.split(',').find(|part| part.starts_with(name))).unwrap_or_default()
+            })
+        })
+        .collect();
+    let [dimmed, width, height] = *sent.first().expect("a picture after the kill");
+    assert!(
+        sent.iter()
+            .any(|&[id, w, h]| [w, h] == [width, height] && id != dimmed),
+        "no page drawn at the new width: {sent:?}"
+    );
 }

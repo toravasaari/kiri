@@ -5,7 +5,8 @@
 //! A worker that passes a limit is ended by a signal (`limits.rs`), so the
 //! signal tells which limit it met: SIGXCPU the CPU time, SIGABRT after
 //! `memory allocation of N bytes failed` the heap, SIGBUS a mapped file
-//! that changed. Any text from the worker is shown as one printable line.
+//! that changed. SIGKILL and SIGTERM tell a kill from outside. Any text
+//! from the worker is shown as one printable line.
 
 use std::fmt;
 use std::io;
@@ -31,8 +32,11 @@ pub(crate) enum Failure {
     /// The worker could not do it: its error answer, the first line of its
     /// panic, or how it ended otherwise, as one printable line.
     Undrawn(String),
-    /// The worker was killed: the signal.
-    #[expect(dead_code, reason = "a stub: the next commit produces it")]
+    /// The worker was killed by SIGKILL or SIGTERM: the signal. kiri's own
+    /// kills at its limits are told otherwise, and the worker sends itself
+    /// neither, so the kill came from outside the page, as from the user or
+    /// the kernel's out-of-memory killer, or cannot be told from one that
+    /// did.
     Killed(i32),
     /// The worker said what the protocol does not allow: why.
     Spoke(String),
@@ -104,6 +108,9 @@ fn ended(status: ExitStatus, said: &str) -> Failure {
         Some(signal) if signal == Signal::XCPU.as_raw() => Failure::Cpu,
         Some(signal) if signal == Signal::ABORT.as_raw() && heap => Failure::Heap,
         Some(signal) if signal == Signal::BUS.as_raw() => Failure::Changed,
+        Some(signal) if signal == Signal::KILL.as_raw() || signal == Signal::TERM.as_raw() => {
+            Failure::Killed(signal)
+        }
         Some(signal) => Failure::Undrawn(by_signal(signal)),
         None => Failure::Undrawn(last_words(said).unwrap_or_else(|| match status.code() {
             Some(0) => "the worker ended without answering".into(),
