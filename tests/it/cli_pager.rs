@@ -451,9 +451,28 @@ fn an_image_file_on_its_own_is_scaled_to_the_window_and_paged_only_with_p() {
     assert!(status.success());
     assert!(!seen.contains(ENTER), "{seen:?}");
     assert_eq!(seen.matches("\x1b_Ga=T,").count(), 1, "{seen:?}");
+    // `r` once the picture is shown, as its first showing waits for its
+    // still, and `q` once the reload is told.
+    let prepare = |dir: &std::path::Path| {
+        let icon = crate::common::fixtures().join("images/icon.png");
+        std::fs::copy(icon, dir.join("a.png")).unwrap();
+    };
+    let told = |frames: &[String], _: &std::path::Path| {
+        (frames.iter()).any(|frame| text_of(frame).contains("nothing to reload"))
+    };
+    let stages = [
+        Stage {
+            when: &image_sent,
+            then: &|_| b"r",
+        },
+        Stage {
+            when: &told,
+            then: &|_| b"q",
+        },
+    ];
     let args = ["--mode", "kitty", "-p", "a.png"];
-    let (status, seen) = with_images("pager-image-p", &args, &[b"r", b"q"]);
-    assert!(status.success());
+    let (seen, stderr) = in_stages("pager-image-p", prepare, &args, false, &stages);
+    assert_eq!(stderr, "");
     assert!(seen.starts_with(ENTER), "{seen:?}");
     assert!(seen.ends_with(LEAVE), "{seen:?}");
     assert_eq!(seen.matches("\x1b_Ga=T,").count(), 1, "{seen:?}");
