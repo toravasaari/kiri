@@ -537,6 +537,7 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
                     planned_room: None,
                     copied,
                     budget: image_budget as u64,
+                    prepared: 0,
                     return_screen: Vec::new(),
                     seen: Default::default(),
                     lets_go: false,
@@ -606,7 +607,8 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
         let reading = self.tools.inputs.reading.is_some();
         let copies = self.tools.source.copied.weigh(reading);
         let (images, budget) = (&mut self.tools.inputs.images, self.tools.source.budget);
-        let gone = eviction::evictions(images, &copies, budget, &notes);
+        let held = (&*images, &copies, self.tools.source.prepared);
+        let gone = eviction::evictions(held, budget, &notes);
         if gone.is_empty() {
             return;
         }

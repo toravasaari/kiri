@@ -10,6 +10,12 @@
 //! draw makes the still on the loop, as it always did. A still is let go once
 //! it is sent, when its placement was sent before it came, is no longer near
 //! the view or shows another picture, and when the pixels may have changed.
+//!
+//! The waiting stills hold no more than [`STILL_SHARE`] bytes of payload
+//! together, which the pager counts in the budget of pictures
+//! ([`Encoder::ready_bytes`]). With the share full no more are listed, and
+//! their placements are drawn on the loop; one that comes over the share lets
+//! go of the stills farthest from the view first.
 
 use std::collections::HashSet;
 use std::ops::Range;
@@ -34,7 +40,55 @@ pub struct ReadyStill {
     pub still: PreparedStill,
 }
 
+/// The most bytes of payload the stills prepared off the loop may hold
+/// together: an eighth of the default budget of pictures, 256 MB. A cap, not
+/// a reservation: the budget counts only what is held, so without stills the
+/// decoded pictures keep all of it.
+pub const STILL_SHARE: u64 = 32 << 20;
+
+/// Which stills the share has refused, and where the placements lie.
+#[derive(Debug, Default)]
+pub(super) struct Share {
+    /// The placements near the view at the last listing, the nearest first.
+    near: Vec<Placement>,
+    /// The placements whose still was let go because the share was full:
+    /// not listed again until a still leaves and makes room.
+    refused: HashSet<Placement>,
+    /// What the waiting stills held at the last listing.
+    used: u64,
+}
+
+impl ReadyStill {
+    /// The bytes it holds.
+    fn bytes(&self) -> u64 {
+        self.still.payload.len() as u64
+    }
+}
+
 impl Encoder {
+    /// The bytes of the stills prepared off the loop that wait for a draw,
+    /// which the budget of pictures counts.
+    pub fn ready_bytes(&self) -> u64 {
+        self.ready.values().map(ReadyStill::bytes).sum()
+    }
+
+    /// Lets go of the waiting stills, the farthest from the view first, until
+    /// they hold no more than [`STILL_SHARE`].
+    fn trim_share(&mut self) {
+        while self.ready_bytes() > STILL_SHARE {
+            let far = |place: &Placement| {
+                (self.share.near.iter())
+                    .position(|near| near == place)
+                    .unwrap_or(usize::MAX)
+            };
+            let Some(farthest) = self.ready.keys().max_by_key(|place| far(place)).cloned() else {
+                return;
+            };
+            self.ready.remove(&farthest);
+            self.share.refused.insert(farthest);
+        }
+    }
+
     /// What makes a still ready to send off the loop, for an adapter that
     /// has it.
     pub fn preparing_still(&self) -> Option<Arc<dyn PrepareStill>> {
@@ -59,8 +113,8 @@ impl Encoder {
             self.ready.clear();
             return Vec::new();
         }
-        let mut jobs = Vec::new();
-        let mut waiting = HashSet::new();
+        let mut wanted = Vec::new();
+        let (mut waiting, mut near) = (HashSet::new(), Vec::new());
         for placed in walk(lines, visible) {
             // An embed in a line of text is drawn on the loop.
             let placement = placed.placement;
@@ -70,15 +124,30 @@ impl Encoder {
             let Some(job) = self.still_job(placement, images, caps) else {
                 continue;
             };
+            near.push(placement.clone());
             match self.ready.get(placement) {
                 Some(ready) if ready.signature == job.signature() => {
                     waiting.insert(placement.clone());
                 }
-                _ => jobs.push((placement.clone(), job)),
+                _ => wanted.push((placement.clone(), job)),
             }
         }
         self.ready.retain(|place, _| waiting.contains(place));
-        jobs
+        self.share.refused.retain(|place| near.contains(place));
+        self.share.near = near;
+        self.trim_share();
+        // Room came when a still left; with the share full, none is listed,
+        // and its placement is drawn on the loop.
+        let held = self.ready_bytes();
+        if held < self.share.used {
+            self.share.refused.clear();
+        }
+        self.share.used = held;
+        if held >= STILL_SHARE {
+            return Vec::new();
+        }
+        wanted.retain(|(place, _)| !self.share.refused.contains(place));
+        wanted
     }
 
     /// Takes `ready`, a still that came from off the loop, to send when its
@@ -94,6 +163,7 @@ impl Encoder {
             .map(|job| job.signature());
         if now.as_ref() == Some(&ready.signature) {
             self.ready.insert(place.clone(), ready);
+            self.trim_share();
         }
     }
 

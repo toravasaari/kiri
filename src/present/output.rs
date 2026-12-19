@@ -472,6 +472,11 @@ impl<'a> Writer<'a> {
         self.encoder.preparing_still()
     }
 
+    /// The bytes of the stills prepared off the loop that wait for a draw.
+    pub fn prepared_bytes(&self) -> u64 {
+        self.encoder.ready_bytes()
+    }
+
     /// Takes a still prepared off the loop, to send when its placement is
     /// drawn, unless it is no longer what the placement shows.
     pub fn take_ready(&mut self, ready: ReadyStill) {

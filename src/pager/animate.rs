@@ -167,6 +167,7 @@ pub(super) fn stop_below(
 pub(super) fn poll(source: &mut super::Origin<'_, '_>, writer: &mut Writer) -> Msg {
     source.arrived.extend(source.loads.poll());
     take_stills(source.loads, writer);
+    source.prepared = writer.prepared_bytes();
     // Pictures over the budget end the round as pictures that came do.
     let came = !source.arrived.is_empty() || std::mem::take(&mut source.lets_go);
     let mut built = Vec::new();
@@ -283,6 +284,8 @@ pub(super) fn draw(
             writer.control(&command, out)?;
         }
     }
+    // The stills sent are let go, and the budget weighs those that wait.
+    source.prepared = writer.prepared_bytes();
     let redraw = pager.state.document().animation.redraws();
     build_deferred(
         &mut pager.state.document_mut().deferred,

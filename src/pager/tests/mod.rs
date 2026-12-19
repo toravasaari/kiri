@@ -399,7 +399,7 @@ impl Terminal for Fake {
 
     fn holds(&mut self, images: &Images, copies: &dyn Fn() -> Copies) {
         let copied = copies();
-        let held = crate::session::eviction::total(images, &copied);
+        let held = crate::session::eviction::total(images, &copied, 0);
         self.held.push((self.waits.len(), held));
         self.copied.push(copied);
     }

@@ -223,3 +223,69 @@ fn a_picture_embedded_in_a_line_of_text_is_not_prepared_off_the_loop() {
     let mut encoder = Encoder::with(Sending::default(), &caps);
     assert!(encoder.still_jobs(&lines, 0..1, &images, &caps).is_empty());
 }
+
+/// `marked`, with its payload [`MARKED`] padded to `len` bytes.
+fn marked_of(place: &Placement, job: &StillJob, len: usize) -> ReadyStill {
+    let mut ready = marked(place, job);
+    ready.still.payload.resize(len, 0);
+    ready
+}
+
+/// `p.png` and `q.png` over 2 × 2 cells each, and the lines of `p.png`
+/// then, farther from a view of the first line, those of `q.png`.
+fn two_shown() -> (Images, [Placement; 2], Vec<Line>) {
+    let mut images = Images::new();
+    picture(&mut images, [200, 0, 0, 255]);
+    let pixels = RgbaImage::from_pixel(20, 40, image::Rgba([0, 200, 0, 255]));
+    images.insert("q.png", Ok(Source::Raster(pixels.into())));
+    let near = placed("p.png", 2, 2, Shows::Image);
+    let far = placed("q.png", 2, 2, Shows::Image);
+    let mut lines = lines_of(&near);
+    lines.push(Line::blank());
+    lines.extend(lines_of(&far).into_iter().skip(1));
+    (images, [near, far], lines)
+}
+
+#[test]
+fn with_the_share_full_the_next_placement_is_not_listed_and_is_drawn_on_the_loop() {
+    let (images, [near, far], lines) = two_shown();
+    let caps = caps();
+    let mut encoder = Encoder::with(Sending::default(), &caps);
+    let jobs = encoder.still_jobs(&lines, 0..1, &images, &caps);
+    assert_eq!(jobs.len(), 2, "both are listed while there is room");
+    let (place, job) = jobs.iter().find(|(place, _)| *place == near).unwrap();
+    let full = STILL_SHARE as usize;
+    encoder.take_ready(marked_of(place, job, full), &images, &caps);
+    assert_eq!(encoder.ready_bytes(), STILL_SHARE);
+    let jobs = encoder.still_jobs(&lines, 0..1, &images, &caps);
+    assert!(jobs.is_empty(), "{:?}", jobs.len());
+    let mut out = Vec::new();
+    encoder.id(&far, &images, &caps, &mut out).unwrap();
+    assert_eq!(out, made_on_the_loop(&far, &images));
+    assert!(!sends_marked(&out));
+}
+
+#[test]
+fn the_farthest_prepared_still_is_let_go_first() {
+    let (images, [near, far], lines) = two_shown();
+    let caps = caps();
+    let mut encoder = Encoder::with(Sending::default(), &caps);
+    let jobs = encoder.still_jobs(&lines, 0..1, &images, &caps);
+    let half = STILL_SHARE as usize / 2 + 1;
+    // The farther comes first, the nearer after it, and the two are over
+    // the share together.
+    for want in [&far, &near] {
+        let (place, job) = jobs.iter().find(|(place, _)| place == want).unwrap();
+        encoder.take_ready(marked_of(place, job, half), &images, &caps);
+    }
+    assert_eq!(encoder.ready_stills(), 1);
+    assert_eq!(encoder.ready_bytes(), half as u64);
+    // It is not listed again while the share has no room for it.
+    assert!(encoder.still_jobs(&lines, 0..1, &images, &caps).is_empty());
+    let mut out = Vec::new();
+    encoder.id(&near, &images, &caps, &mut out).unwrap();
+    assert!(sends_marked(&out), "the nearer one is kept");
+    let mut out = Vec::new();
+    encoder.id(&far, &images, &caps, &mut out).unwrap();
+    assert!(!sends_marked(&out), "the farther one is let go");
+}

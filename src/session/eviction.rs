@@ -132,11 +132,13 @@ fn bytes_of(held: (&Images, &Copies), key: &ImageKey) -> u64 {
     by_copy(held, key).unwrap_or_else(|| held.0.bytes_of(key))
 }
 
-/// Every byte the budget weighs: the decoded pictures `images` holds and
-/// every copy of `copies`, those a layout holds included.
-pub fn total(images: &Images, copies: &Copies) -> u64 {
+/// Every byte the budget weighs: the decoded pictures `images` holds, every
+/// copy of `copies`, those a layout holds included, and the `prepared` bytes
+/// of the stills prepared off the loop that the encoder holds
+/// (`src/present/encoder/stills.rs`), which are a sum of their own.
+pub fn total(images: &Images, copies: &Copies, prepared: u64) -> u64 {
     let copied = copies.weights.iter().map(|weight| weight.bytes);
-    images.held_bytes().saturating_add(copied.sum())
+    (images.held_bytes().saturating_add(copied.sum())).saturating_add(prepared)
 }
 
 /// What a view noted of its pictures at the end of the last round it was
@@ -418,12 +420,11 @@ pub fn drawn_ahead(
 /// copies that are left go last. A copy a layout holds is counted and never
 /// goes.
 pub fn evictions(
-    images: &Images,
-    copies: &Copies,
+    (images, copies, prepared): (&Images, &Copies, u64),
     budget: u64,
     deck: &[Option<&Note>],
 ) -> Vec<Gone> {
-    let mut total = total(images, copies);
+    let mut total = total(images, copies, prepared);
     let Some((top, below)) = deck.split_last() else {
         return Vec::new();
     };
@@ -432,7 +433,10 @@ pub fn evictions(
     }
     let under = below.last().copied().flatten();
     let return_screen: Vec<ImageKey> = under.into_iter().flat_map(Note::in_view).cloned().collect();
-    let protected = protected((images, copies), budget, *top, &return_screen);
+    // The prepared stills are not let go of here, so the pictures have what
+    // they leave of the budget.
+    let room = budget.saturating_sub(prepared);
+    let protected = protected((images, copies), room, *top, &return_screen);
     let spares = Spares::of(images, copies, deck);
     let mut order = Order {
         total: &mut total,
@@ -566,9 +570,9 @@ impl Order<'_> {
 }
 
 /// Whether a round that ends now would let something go: when `images` and
-/// the copies of reading mode, those a layout holds included (as [`total`]
-/// counts them), together hold more than `budget` bytes,
-/// and either a spare copy would go or the note `top` makes of the view on
+/// the copies of reading mode, those a layout holds included, and the stills
+/// prepared off the loop (as [`total`] counts them), together hold more than
+/// `budget` bytes, and either a spare copy would go or the note `top` makes of the view on
 /// top has pictures that are not [`protected`], with the return screen
 /// `return_screen` kept. As eviction runs when a round starts, a
 /// round in which nothing arrives would hold them all as long as it lasts,
@@ -576,12 +580,12 @@ impl Order<'_> {
 /// the pager ends such a round. `top` is called only when the store is
 /// over the budget, so that otherwise no line is walked.
 pub fn lets_go(
-    (images, copies): (&Images, &Copies),
+    (images, copies, prepared): (&Images, &Copies, u64),
     budget: u64,
     top: impl FnOnce() -> Note,
     return_screen: &[ImageKey],
 ) -> bool {
-    if total(images, copies) <= budget {
+    if total(images, copies, prepared) <= budget {
         return false;
     }
     let under = Note {
@@ -592,7 +596,8 @@ pub fn lets_go(
         may_go: Vec::new(),
         cut: false,
     };
-    !evictions(images, copies, budget, &[Some(&under), Some(&top())]).is_empty()
+    let deck = [Some(&under), Some(&top())];
+    !evictions((images, copies, prepared), budget, &deck).is_empty()
 }
 
 #[cfg(test)]
