@@ -28,7 +28,6 @@ impl Work for Fake {
                     height: 1.0,
                 };
                 return Ok(Opened {
-                    count: 20_000,
                     sizes: vec![size; 20_000],
                     file: None,
                 });
@@ -44,11 +43,7 @@ impl Work for Fake {
                 },
             ],
         };
-        Ok(Opened {
-            count: sizes.len(),
-            sizes,
-            file: None,
-        })
+        Ok(Opened { sizes, file: None })
     }
 
     fn page(&mut self, index: usize, width: u32) -> Result<RgbaImage, String> {
@@ -173,7 +168,7 @@ fn requests_are_answered_in_order_one_at_a_time() {
     let (ended, answers, log) = served(&requests);
     assert_eq!(ended, Ok(()));
     assert_eq!(answers.len(), 3);
-    assert!(matches!(&answers[0], Answer::Pages { count: 2, sizes, .. } if sizes.len() == 2));
+    assert!(matches!(&answers[0], Answer::Pages { sizes, .. } if sizes.len() == 2));
     assert_eq!(answers[1..], [page(1, 10), page(0, 4)]);
     // The limits are armed before each request, and each answer is written
     // before the next request is done. A file's open needs no room.

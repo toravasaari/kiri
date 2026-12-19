@@ -28,7 +28,6 @@ use crate::load::worker::share::Share;
 use crate::session::plan;
 use crate::session::settings::Paging;
 use crate::term::progress::{DELAY, while_waiting};
-use crate::typeset::diagnostic::{Code, Diagnostic};
 use crate::typeset::model::{Block, Document, PdfPage};
 
 use super::loads::Guard;
@@ -50,8 +49,6 @@ thread_local! {
 pub(super) struct Pdf {
     pub(super) document: Document,
     pub(super) worker: Share,
-    /// What is told of the document besides its pages.
-    pub(super) warnings: Vec<Diagnostic>,
 }
 
 /// Why the PDF of `run` cannot be shown, in plain words, or `None` when it
@@ -134,11 +131,7 @@ pub(super) fn open(
         .map_err(|why| open_failure(&why))
         .and_then(|pages| pages_document(&pages))
     {
-        Ok((document, warnings)) => Ok(Ok(Pdf {
-            document,
-            worker,
-            warnings,
-        })),
+        Ok(document) => Ok(Ok(Pdf { document, worker })),
         Err(why) => {
             worker.end();
             Ok(Err(why))
@@ -211,27 +204,15 @@ pub(super) fn open_failure(failure: &WorkerFailure) -> String {
     }
 }
 
-/// The document of the pages `pages` lists, one block a page, with what is
-/// told of it: that a PDF of more pages than an open lists shows only those;
-/// why there is none when the PDF has no pages.
-pub(super) fn pages_document(pages: &Pages) -> Result<(Document, Vec<Diagnostic>), String> {
-    if pages.count == 0 || pages.sizes.is_empty() {
+/// The document of the pages `pages` lists, one block a page, or why there
+/// is none: the PDF has no pages.
+pub(super) fn pages_document(pages: &Pages) -> Result<Document, String> {
+    if pages.sizes.is_empty() {
         return Err("the PDF has no pages".to_owned());
     }
     let blocks = (pages.sizes.iter().enumerate())
         .map(|(at, size)| Block::PdfPage(PdfPage::new(at + 1, size.width, size.height)));
-    let warnings = match pages.count > pages.sizes.len() {
-        true => vec![Diagnostic::new(
-            Code::Pdf,
-            format!(
-                "the PDF has {} pages, of which the first {} are shown",
-                pages.count,
-                pages.sizes.len()
-            ),
-        )],
-        false => Vec::new(),
-    };
-    Ok((Document::new(blocks.collect()), warnings))
+    Ok(Document::new(blocks.collect()))
 }
 
 /// What a reread of a PDF asks of its worker: the open of the document as it

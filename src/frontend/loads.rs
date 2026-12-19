@@ -621,17 +621,13 @@ impl SourceFiles for PlatformFiles<'_> {
             return (None, Reloaded::Failed("no reread is waiting".to_owned()));
         };
         let document = opened.and_then(|pages| pdf::pages_document(&pages));
-        let (document, warnings) = match document {
+        let document = match document {
             Ok(document) => document,
             Err(why) => return (look, Reloaded::Failed(why)),
         };
         // Whatever the old version's pages were, the new version draws its own.
         crate::images::reload_pages(job.document, images, loads);
-        let reloaded = match warnings.is_empty() {
-            true => Reloaded::Document(document),
-            false => Reloaded::Warned(document, warnings),
-        };
-        (look, reloaded)
+        (look, Reloaded::Document(document))
     }
 
     fn open(

@@ -61,7 +61,6 @@ pub(super) fn given_from(run: &Run, opened: Opened) -> Result<Option<Given>, Fai
             None => match pdf::open(run, file.as_deref(), held, &mut run.guard.borrow_mut())? {
                 Ok(pdf) => {
                     worker = Some(pdf.worker);
-                    warnings.extend(pdf.warnings);
                     Shown::Document {
                         document: pdf.document,
                         images: true,

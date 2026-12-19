@@ -35,7 +35,6 @@ fn sizes() -> Vec<Size> {
 #[test]
 fn the_answer_to_an_open_goes_round() {
     let answer = Answer::Pages {
-        count: 2,
         sizes: sizes(),
         file: None,
     };
@@ -54,7 +53,6 @@ const FILE: FileIdentity = FileIdentity {
 #[test]
 fn the_identity_of_a_file_goes_round_before_its_pages() {
     let answer = Answer::Pages {
-        count: 2,
         sizes: sizes(),
         file: Some(FILE),
     };
@@ -133,10 +131,8 @@ fn an_open_lists_every_page() {
         width: 1.0,
         height: 2.0,
     };
-    let count = 20_000;
     let answer = Answer::Pages {
-        count,
-        sizes: vec![size; count],
+        sizes: vec![size; 20_000],
         file: None,
     };
     let bytes = written(&answer);
@@ -150,7 +146,6 @@ fn an_open_of_as_many_pages_as_the_ceiling_goes_round() {
         height: 2.0,
     };
     let answer = Answer::Pages {
-        count: CEILING,
         sizes: vec![size; CEILING],
         file: None,
     };

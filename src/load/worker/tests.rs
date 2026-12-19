@@ -45,7 +45,6 @@ impl Work for Panicking {
             height: 1.0,
         };
         Ok(Opened {
-            count: 1,
             sizes: vec![size],
             file: None,
         })

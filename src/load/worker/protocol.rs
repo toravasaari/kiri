@@ -94,10 +94,10 @@ pub enum Source {
 /// What the worker answers.
 #[derive(Debug, PartialEq)]
 pub enum Answer {
-    /// The pages of the document opened: how many there are, the size of
-    /// each, and the identity of its file when it was opened from one.
+    /// The pages of the document opened: the size of each, and the
+    /// identity of its file when it was opened from one. The header that
+    /// carries them says how many there are.
     Pages {
-        count: usize,
         sizes: Vec<Size>,
         file: Option<FileIdentity>,
     },
@@ -249,7 +249,7 @@ pub fn read_request(
 /// Writes `answer` to `to`, and flushes it.
 pub fn write_answer(to: &mut dyn Write, answer: &Answer) -> io::Result<()> {
     match answer {
-        Answer::Pages { count, sizes, file } => {
+        Answer::Pages { sizes, file } => {
             if let Some(file) = file {
                 let (seconds, nanoseconds) = file.modified;
                 let (device, inode, size) = (file.device, file.inode, file.size);
@@ -262,7 +262,7 @@ pub fn write_answer(to: &mut dyn Write, answer: &Answer) -> io::Result<()> {
             for size in sizes {
                 let _ = writeln!(body, "{} {}", size.width, size.height);
             }
-            writeln!(to, "{PAGES} {} {count}", body.len())?;
+            writeln!(to, "{PAGES} {} {}", body.len(), sizes.len())?;
             to.write_all(body.as_bytes())?;
         }
         Answer::Page(image) => {
@@ -311,7 +311,6 @@ pub fn parse_answer(whole: &[u8], expect: Expect) -> Result<Option<Answer>, Stri
     Ok(Some(match kind(&header, expect)? {
         Kind::File(file) => return pages_of(&whole[header.size..], file, expect),
         Kind::Pages { count } => Answer::Pages {
-            count,
             sizes: page_sizes(body()?, count)?,
             file: None,
         },
@@ -333,11 +332,11 @@ fn pages_of(rest: &[u8], file: FileIdentity, expect: Expect) -> Result<Option<An
         Some(PAGES) => parse_answer(rest, expect)?,
         _ => None,
     };
-    let Some(Answer::Pages { count, sizes, .. }) = pages else {
+    let Some(Answer::Pages { sizes, .. }) = pages else {
         return Err(format!("an answer {FILE} that {PAGES} does not follow"));
     };
     let file = Some(file);
-    Ok(Some(Answer::Pages { count, sizes, file }))
+    Ok(Some(Answer::Pages { sizes, file }))
 }
 
 /// The header line of an answer.

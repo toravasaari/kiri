@@ -72,11 +72,10 @@ fn requests(requests: &[Request]) -> Vec<u8> {
     requests.iter().flat_map(Request::to_bytes).collect()
 }
 
-/// The answer to an open of a document of `count` pages of `sizes`, from
-/// the file `file`, if from a file.
-fn pages(count: usize, sizes: &[(f32, f32)], file: Option<FileIdentity>) -> Answer {
+/// The answer to an open of a document of pages of `sizes`, from the file
+/// `file`, if from a file.
+fn pages(sizes: &[(f32, f32)], file: Option<FileIdentity>) -> Answer {
     Answer::Pages {
-        count,
         sizes: sizes
             .iter()
             .map(|&(width, height)| Size { width, height })
@@ -107,7 +106,7 @@ fn the_worker_opens_a_pdf_and_draws_its_page() {
     let answer = opened(&mut worker, &pdf("one-page.pdf"));
     assert_eq!(
         answer,
-        pages(1, &[(200.0, 100.0)], identity(&pdf("one-page.pdf")))
+        pages(&[(200.0, 100.0)], identity(&pdf("one-page.pdf")))
     );
     // The pager's side keeps 1 MiB here: a page of 701 × 351 fits.
     for width in [300, 701] {
@@ -129,7 +128,7 @@ fn the_worker_opens_a_pdf_from_the_bytes_of_the_open() {
     let bytes = std::fs::read(pdf("one-page.pdf")).unwrap();
     let request = Request::Open(Source::Bytes(bytes));
     let answer = ask(&mut worker, &request, 65532, LONG).unwrap();
-    assert_eq!(answer, pages(1, &[(200.0, 100.0)], None));
+    assert_eq!(answer, pages(&[(200.0, 100.0)], None));
     let drawn = ask(&mut worker, &page(1, 40), 65532, LONG).unwrap();
     assert!(matches!(drawn, Answer::Page(page) if page.dimensions() == (40, 20)));
 }
@@ -146,7 +145,7 @@ fn an_open_body_larger_than_the_heap_limit_is_opened() {
     let (_, mut pager) = living(&dir, &[PROTOCOL_WORD, "10", "4194304"]);
     let request = Request::Open(Source::Bytes(bytes));
     let answer = ask(&mut pager, &request, 65532, LONG).unwrap();
-    assert_eq!(answer, pages(1, &[(200.0, 100.0)], None));
+    assert_eq!(answer, pages(&[(200.0, 100.0)], None));
 }
 
 #[test]
@@ -156,7 +155,7 @@ fn a_page_of_a_file_changed_since_the_open_is_an_error_answer() {
     std::fs::copy(pdf("one-page.pdf"), &path).unwrap();
     let (_, mut pager) = living(&dir, &[PROTOCOL_WORD]);
     let answer = opened(&mut pager, &path);
-    assert_eq!(answer, pages(1, &[(200.0, 100.0)], identity(&path)));
+    assert_eq!(answer, pages(&[(200.0, 100.0)], identity(&path)));
     // Written in place, longer: the map still reads the bytes it had.
     let mut file = std::fs::OpenOptions::new()
         .append(true)
@@ -186,7 +185,7 @@ fn an_encrypted_or_damaged_pdf_is_an_error_answer_and_the_worker_goes_on() {
     let answer = opened(&mut worker, &pdf("one-page.pdf"));
     assert_eq!(
         answer,
-        pages(1, &[(200.0, 100.0)], identity(&pdf("one-page.pdf")))
+        pages(&[(200.0, 100.0)], identity(&pdf("one-page.pdf")))
     );
 }
 
@@ -197,7 +196,7 @@ fn a_page_too_tall_to_draw_is_an_error_answer_without_a_panic() {
     let (_, mut pager) = living(&dir, &[PROTOCOL_WORD]);
     assert_eq!(
         opened(&mut pager, &tall),
-        pages(1, &[(612.0, 21000.0)], identity(&tall))
+        pages(&[(612.0, 21000.0)], identity(&tall))
     );
     let answer = ask(&mut pager, &page(1, 1920), 65532, LONG).unwrap();
     let why = "page 1 would be 1920 × 65882 pixels, more than 65532 on a side";
@@ -222,7 +221,7 @@ fn ends(name: &str, arguments: &[&str], width: u32, signal: i32, told: Option<&s
     let (_, mut pager) = living(&dir, arguments);
     let answer = ask(&mut pager, &open(&path), 65532, PATIENT).unwrap();
     assert!(
-        matches!(answer, Answer::Pages { count: 1, .. }),
+        matches!(&answer, Answer::Pages { sizes, .. } if sizes.len() == 1),
         "{answer:?}"
     );
     let asked = ask(&mut pager, &page(1, width), 65532, PATIENT);
@@ -299,7 +298,7 @@ fn a_page_with_an_empty_box_is_listed_as_a4_and_cannot_be_drawn() {
     std::fs::write(&path, one_page("0 0 200 0")).unwrap();
     let (_, mut pager) = living(&dir, &[PROTOCOL_WORD]);
     let a4 = (595.275_6, 841.889_8);
-    assert_eq!(opened(&mut pager, &path), pages(1, &[a4], identity(&path)));
+    assert_eq!(opened(&mut pager, &path), pages(&[a4], identity(&path)));
     let answer = ask(&mut pager, &page(1, 100), 65532, LONG).unwrap();
     assert_eq!(answer, Answer::Error("page 1 has an empty box".into()));
 }

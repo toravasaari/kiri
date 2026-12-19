@@ -53,7 +53,6 @@ impl Work for Drawing {
         let identity = file.as_ref().map(|&(_, identity)| identity);
         self.file = file;
         Ok(Opened {
-            count,
             sizes,
             file: identity,
         })
