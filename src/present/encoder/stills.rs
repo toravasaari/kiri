@@ -54,8 +54,6 @@ pub(super) struct Share {
     /// The placements whose still was let go because the share was full:
     /// not listed again until a still leaves and makes room.
     refused: HashSet<Placement>,
-    /// What the waiting stills held at the last listing.
-    used: u64,
 }
 
 impl ReadyStill {
@@ -132,18 +130,18 @@ impl Encoder {
                 _ => wanted.push((placement.clone(), job)),
             }
         }
+        let waited = self.ready.len();
         self.ready.retain(|place, _| waiting.contains(place));
+        if self.ready.len() < waited {
+            // Room came when a still left.
+            self.share.refused.clear();
+        }
         self.share.refused.retain(|place| near.contains(place));
         self.share.near = near;
         self.trim_share();
-        // Room came when a still left; with the share full, none is listed,
-        // and its placement is drawn on the loop.
-        let held = self.ready_bytes();
-        if held < self.share.used {
-            self.share.refused.clear();
-        }
-        self.share.used = held;
-        if held >= STILL_SHARE {
+        // With the share full, none is listed, and its placement is drawn on
+        // the loop.
+        if self.ready_bytes() >= STILL_SHARE {
             return Vec::new();
         }
         wanted.retain(|(place, _)| !self.share.refused.contains(place));
@@ -182,6 +180,8 @@ impl Encoder {
         caps: &Capabilities,
     ) -> Option<Scaled> {
         let ready = self.ready.remove(placement)?;
+        // Room came when a still left.
+        self.share.refused.clear();
         let job = self.still_job(placement, images, caps)?;
         (ready.signature == job.signature()).then(|| {
             let cells = cells_of_size(placement.size);

@@ -289,3 +289,46 @@ fn the_farthest_prepared_still_is_let_go_first() {
     encoder.id(&far, &images, &caps, &mut out).unwrap();
     assert!(!sends_marked(&out), "the farther one is let go");
 }
+
+#[test]
+fn a_refused_placement_is_listed_again_when_room_comes_after_a_draw() {
+    let mut images = Images::new();
+    let mut lines = vec![Line::blank()];
+    let mut places = Vec::new();
+    for (i, name) in ["p.png", "q.png", "r.png"].into_iter().enumerate() {
+        let pixels = RgbaImage::from_pixel(20, 40, image::Rgba([i as u8 * 90, 0, 0, 255]));
+        images.insert(name, Ok(Source::Raster(pixels.into())));
+        let place = placed(name, 2, 2, Shows::Image);
+        lines.extend(lines_of(&place).into_iter().skip(1));
+        lines.push(Line::blank());
+        places.push(place);
+    }
+    let [near, middle, far] = &places[..] else {
+        unreachable!()
+    };
+    let caps = caps();
+    let mut encoder = Encoder::with(Sending::default(), &caps);
+    let mb: usize = 1_000_000;
+    let take = |encoder: &mut Encoder, jobs: &[(Placement, StillJob)], want: &Placement, mb_| {
+        let (place, job) = jobs.iter().find(|(place, _)| place == want).unwrap();
+        encoder.take_ready(marked_of(place, job, mb_ * mb), &images, &caps);
+    };
+    let jobs = encoder.still_jobs(&lines, 0..1, &images, &caps);
+    assert_eq!(jobs.len(), 3);
+    take(&mut encoder, &jobs, near, 10);
+    // The listing after the first still holds 10 MB.
+    let jobs = encoder.still_jobs(&lines, 0..1, &images, &caps);
+    assert_eq!(jobs.len(), 2);
+    take(&mut encoder, &jobs, middle, 20);
+    // 35 MB are over the share: the farthest is refused.
+    take(&mut encoder, &jobs, far, 5);
+    assert_eq!(encoder.ready_bytes(), 30 * mb as u64);
+    // The draw sends the nearest still: 20 MB are held, 12 MB are free.
+    let mut out = Vec::new();
+    encoder.id(near, &images, &caps, &mut out).unwrap();
+    assert!(sends_marked(&out));
+    assert_eq!(encoder.ready_bytes(), 20 * mb as u64);
+    let jobs = encoder.still_jobs(&lines, 0..1, &images, &caps);
+    let listed: Vec<&Placement> = jobs.iter().map(|(place, _)| place).collect();
+    assert_eq!(listed, [far], "far not relisted");
+}
