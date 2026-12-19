@@ -76,7 +76,7 @@ argument:
 kiri --worker 1 10 2147483648
 ```
 
-The words after `--worker` are the protocol the pager speaks (`1`), the CPU
+The words after `--worker` are the protocol the pager uses (`1`), the CPU
 seconds one request may take (`10`) and the heap limit in bytes
 (`2048000000`, 2048 MB).
 The last two may be left out, and then those are the defaults. `--worker`
@@ -101,7 +101,7 @@ answers with an error and ends:
 
 ```text
 ERROR 40
-kiri's worker speaks protocol 1, not "2"
+kiri's worker uses protocol 1, not "2"
 ```
 
 The number changes when a request or an answer that either side knows
@@ -400,7 +400,7 @@ How the worker ended, or what it answered, says why a request failed:
 | `SIGBUS`, a mapped file that changed, an error answer `the file changed`, or a new worker's other pages | the file changed, reload |
 | the time on the clock passed | too slow |
 | an error answer, a panic (exit status 101) or any other end | could not be drawn: the reason |
-| an answer the protocol does not allow | worker spoke wrongly: why |
+| an answer the protocol does not allow | worker broke the protocol: why |
 
 The reason is the worker's error answer, the message of its panic, the
 first line it wrote on its standard error, or the signal or exit status

@@ -270,7 +270,7 @@ fn a_worker_ended_by_a_signal_is_told_by_it_and_the_next_page_starts_a_new_one()
         ),
         (
             "printf 'RGBA 4 2 1\\n'",
-            Failure::Spoke("a page 2 pixels wide, asked 1".into()),
+            Failure::Protocol("a page 2 pixels wide, asked 1".into()),
         ),
     ];
     for (dies, told) in cases {

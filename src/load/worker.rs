@@ -6,7 +6,7 @@
 //! The worker reads one request at a time on its standard input and writes
 //! one answer to each on its standard output (`protocol.rs`, `serve.rs`),
 //! within limits it sets on itself (`limits.rs`). Its arguments are the
-//! protocol it is to speak, which it checks first, and then the limits.
+//! protocol it is to use, which it checks first, and then the limits.
 //! docs/pdf.md tells how it is started and what it says.
 
 use std::io;
@@ -123,7 +123,7 @@ fn arguments(arguments: &[String]) -> Result<Limits, String> {
     let protocol = protocol.map_or("", String::as_str);
     if protocol != PROTOCOL.to_string() {
         return Err(format!(
-            "kiri's worker speaks protocol {PROTOCOL}, not \"{}\"",
+            "kiri's worker uses protocol {PROTOCOL}, not \"{}\"",
             crate::term::printable(protocol)
         ));
     }

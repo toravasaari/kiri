@@ -11,7 +11,7 @@ fn a_worker_of_another_protocol_is_refused() {
     for line in ["2", "01", "+1", "", "2 10 100"] {
         let refused = arguments(&words(line)).unwrap_err();
         let first = line.split(' ').next().unwrap();
-        let said = format!("speaks protocol {PROTOCOL}, not \"{first}\"");
+        let said = format!("uses protocol {PROTOCOL}, not \"{first}\"");
         assert!(refused.contains(&said), "{refused}");
     }
     assert!(arguments(&[]).is_err());

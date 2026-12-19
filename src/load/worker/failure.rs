@@ -38,8 +38,8 @@ pub(crate) enum Failure {
     /// the kernel's out-of-memory killer, or cannot be told from one that
     /// did.
     Killed(i32),
-    /// The worker said what the protocol does not allow: why.
-    Spoke(String),
+    /// The worker broke the protocol: why.
+    Protocol(String),
     /// The request was stopped, or its handle ended, before it was done.
     Stopped,
 }
@@ -53,7 +53,7 @@ impl fmt::Display for Failure {
             Failure::Slow => f.write_str("too slow"),
             Failure::Undrawn(why) => write!(f, "could not be drawn: {why}"),
             Failure::Killed(signal) => write!(f, "could not be drawn: {}", by_signal(*signal)),
-            Failure::Spoke(why) => write!(f, "worker spoke wrongly: {why}"),
+            Failure::Protocol(why) => write!(f, "worker broke the protocol: {why}"),
             Failure::Stopped => f.write_str("stopped"),
         }
     }
@@ -84,7 +84,7 @@ pub(crate) fn failure(how: How) -> Failure {
     match how {
         How::Answered(line) if line == FILE_CHANGED => Failure::Changed,
         How::Answered(line) => Failure::Undrawn(one_line(&line)),
-        How::Refused(why) => Failure::Spoke(one_line(&why)),
+        How::Refused(why) => Failure::Protocol(one_line(&why)),
         How::TimedOut => Failure::Slow,
         How::Failed(error)
         | How::Ended {
