@@ -415,12 +415,12 @@ fn a_first_showing_waits_while_its_still_is_under_way_and_not_once_it_came() {
     let mut encoder = listed(&images, &lines);
     encoder.start_frame();
     assert!(!encoder.waited());
-    assert!(encoder.waits_for_still(&placement, &images));
+    assert!(encoder.waits_for_still(&placement));
     assert!(encoder.waited(), "the loop looks for it within a frame");
     let jobs = encoder.still_jobs(&lines, 0..1, &images, &caps);
     encoder.take_ready(marked(&placement, &jobs[0].1), &images, &caps);
     encoder.start_frame();
-    assert!(!encoder.waits_for_still(&placement, &images));
+    assert!(!encoder.waits_for_still(&placement));
     assert!(!encoder.waited());
 }
 
@@ -429,10 +429,10 @@ fn a_still_that_failed_or_was_never_listed_does_not_wait() {
     let (images, placement, lines) = shown();
     let mut encoder = listed(&images, &lines);
     encoder.still_failed(placement.clone());
-    assert!(!encoder.waits_for_still(&placement, &images), "failed");
+    assert!(!encoder.waits_for_still(&placement), "failed");
     // As kiri prints without the pager: nothing is listed.
     let mut printing = Encoder::with(Sending::default(), &caps());
-    assert!(!printing.waits_for_still(&placement, &images), "printed");
+    assert!(!printing.waits_for_still(&placement), "printed");
 }
 
 #[test]
@@ -441,12 +441,12 @@ fn with_the_share_full_a_first_showing_does_not_wait() {
     let caps = caps();
     let mut encoder = Encoder::with(Sending::default(), &caps);
     let jobs = encoder.still_jobs(&lines, 0..1, &images, &caps);
-    assert!(encoder.waits_for_still(&far, &images), "under way");
+    assert!(encoder.waits_for_still(&far), "under way");
     let (place, job) = jobs.iter().find(|(place, _)| *place == near).unwrap();
     let full = STILL_SHARE as usize;
     encoder.take_ready(marked_of(place, job, full), &images, &caps);
     assert!(encoder.still_jobs(&lines, 0..1, &images, &caps).is_empty());
-    assert!(!encoder.waits_for_still(&far, &images));
+    assert!(!encoder.waits_for_still(&far));
 }
 
 /// `placement` as a resize or a selection shows it: at another size, or
@@ -482,10 +482,7 @@ fn a_picture_the_terminal_holds_does_not_wait_when_resized_or_selected() {
         encoder.start_frame();
         let jobs = encoder.still_jobs(&lines, 0..1, &images, &caps);
         assert_eq!(jobs.len(), 1, "selected {selected}");
-        assert!(
-            !encoder.waits_for_still(&anew, &images),
-            "selected {selected}"
-        );
+        assert!(!encoder.waits_for_still(&anew), "selected {selected}");
     }
 }
 
@@ -519,7 +516,7 @@ fn a_picture_back_after_a_delete_or_a_loss_waits_as_a_first_showing() {
         encoder.start_frame();
         let jobs = encoder.still_jobs(&lines, 0..1, &images, &caps);
         assert_eq!(jobs.len(), 1, "{how}");
-        assert!(encoder.waits_for_still(&placement, &images), "{how}");
+        assert!(encoder.waits_for_still(&placement), "{how}");
     }
 }
 
@@ -541,7 +538,7 @@ fn a_picture_one_of_whose_stills_is_deleted_while_another_is_held_does_not_wait(
     let selected_lines = lines_of(&selected);
     let jobs = encoder.still_jobs(&selected_lines, 0..1, &images, &caps);
     assert_eq!(jobs.len(), 1);
-    assert!(!encoder.waits_for_still(&selected, &images));
+    assert!(!encoder.waits_for_still(&selected));
 }
 
 #[test]
@@ -570,5 +567,5 @@ fn a_picture_whose_resized_still_the_budget_deleted_waits_as_a_first_showing() {
     encoder.start_frame();
     let jobs = encoder.still_jobs(&lines, 0..1, &images, &taller);
     assert_eq!(jobs.len(), 1);
-    assert!(encoder.waits_for_still(&placement, &images));
+    assert!(encoder.waits_for_still(&placement));
 }

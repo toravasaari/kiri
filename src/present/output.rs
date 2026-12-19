@@ -817,7 +817,7 @@ impl Writer<'_> {
     /// layout knows nothing of it: the picture has come, and no band is
     /// drawn.
     fn waits(&mut self, image: &ImageRow) -> bool {
-        self.encoder.waits_for_still(&image.placement, self.images)
+        self.encoder.waits_for_still(&image.placement)
     }
 
     /// Writes the cells of `image`, a row of a blank box, blank

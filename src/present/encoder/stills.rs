@@ -219,19 +219,19 @@ impl Encoder {
     }
 
     /// Whether `placement`, which a row in view shows, waits for its still
-    /// instead of being drawn: it is listed and under way off the loop, it
-    /// shows a loaded raster picture, and the terminal holds nothing for that
-    /// picture's key now, which makes this its first showing. Its cells are
-    /// then written empty. One whose still is not under way, such as one the
+    /// instead of being drawn: it is listed and under way off the loop, and
+    /// the terminal holds nothing for that picture's key now, which makes
+    /// this its first showing. Its cells are then written empty. A listed
+    /// placement shows a loaded raster picture, as [`Encoder::still_jobs`]
+    /// lists no other and runs at the start of each draw, with the pictures
+    /// the draw writes. One whose still is not under way, such as one the
     /// share refused, one that failed, or any when kiri prints without the
     /// pager, is drawn on the loop.
-    pub fn waits_for_still(&mut self, placement: &Placement, images: &Images) -> bool {
+    pub fn waits_for_still(&mut self, placement: &Placement) -> bool {
         let PlacedKey::Image(key) = &placement.key else {
             return false;
         };
         let waits = self.waits.listed.contains(placement)
-            && placement.shows == Shows::Image
-            && matches!(images.get(key), Some(Ok(Source::Raster(_))))
             && !self.ready.contains_key(placement)
             && !self.waits.held.contains_key(key);
         self.waits.waited |= waits;
