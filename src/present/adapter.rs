@@ -66,7 +66,7 @@ use image::RgbaImage;
 
 use crate::typeset::caps::Effort;
 use crate::typeset::images::Images;
-use crate::typeset::images::size::Placement;
+use crate::typeset::images::size::{Placement, Size};
 use crate::typeset::reading::engine::RowLink;
 
 #[cfg(test)]
@@ -207,6 +207,16 @@ fn fold(hash: u64) -> u32 {
 pub struct Cells {
     pub columns: u16,
     pub rows: u16,
+}
+
+impl Cells {
+    /// The cells `size` covers, as the terminal is told them.
+    pub const fn of(size: Size) -> Self {
+        Self {
+            columns: size.columns,
+            rows: size.rows,
+        }
+    }
 }
 
 /// How a terminal shows images.

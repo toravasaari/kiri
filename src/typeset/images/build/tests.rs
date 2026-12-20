@@ -246,11 +246,16 @@ fn the_signature_tells_what_frames_are_made_from_and_not_where_the_build_starts(
 #[test]
 fn the_signature_of_a_still_tells_each_thing_it_is_made_from() {
     let picture = Arc::new(RgbaImage::from_pixel(10, 10, Rgba([9, 9, 9, 255])));
+    let size = Size {
+        width: 10,
+        height: 10,
+        columns: 2,
+        rows: 1,
+    };
     let job = StillJob {
         picture: Arc::clone(&picture),
-        size: (10, 10),
+        size,
         at: (0, 0),
-        canvas: (20, 20),
         selected: None,
         cell: (10, 20),
         run: None,
@@ -261,7 +266,7 @@ fn the_signature_of_a_still_tells_each_thing_it_is_made_from() {
         (
             "size",
             StillJob {
-                size: (12, 10),
+                size: Size { width: 12, ..size },
                 ..job.clone()
             },
         ),
@@ -273,9 +278,9 @@ fn the_signature_of_a_still_tells_each_thing_it_is_made_from() {
             },
         ),
         (
-            "canvas",
+            "cells",
             StillJob {
-                canvas: (20, 40),
+                size: Size { rows: 2, ..size },
                 ..job.clone()
             },
         ),

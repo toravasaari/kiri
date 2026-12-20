@@ -17,8 +17,8 @@ use std::sync::mpsc::{self, Receiver, Sender};
 
 use crate::load::lane::{Step, Task};
 use crate::load::runner::Runner;
-use crate::present::adapter::{Cells, Identity, PrepareStill};
-use crate::present::encoder::ReadyStill;
+use crate::present::adapter::PrepareStill;
+use crate::present::encoder::{ReadyStill, still};
 use crate::typeset::images::build::{Signature, StillJob};
 use crate::typeset::images::size::Placement;
 
@@ -238,16 +238,10 @@ fn prepared(
     maker: &dyn PrepareStill,
     stop: &AtomicBool,
 ) -> io::Result<Option<ReadyStill>> {
-    let canvas = job.laid();
+    let (canvas, id) = still(job);
     if stop.load(Ordering::SeqCst) {
         return Ok(None);
     }
-    let (width, height) = canvas.dimensions();
-    let cells = Cells {
-        columns: place.size.columns,
-        rows: place.size.rows,
-    };
-    let id = Identity::of(canvas.as_raw(), width, height, cells, job.run);
     let still = maker.prepare(&canvas, job.effort)?;
     Ok(Some(ReadyStill {
         place: place.clone(),

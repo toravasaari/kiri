@@ -43,9 +43,8 @@ fn still(name: &str) -> (Placement, StillJob) {
     let place = Placement::block(ImageKey::from(name), size, Shows::Image);
     let job = StillJob {
         picture: Arc::new(RgbaImage::from_pixel(20, 20, image::Rgba([9, 9, 9, 255]))),
-        size: (20, 20),
+        size,
         at: (0, 0),
-        canvas: (20, 20),
         selected: None,
         cell: (10, 20),
         run: None,
@@ -72,7 +71,7 @@ fn a_still_prepared_on_the_lane_comes_once_with_the_id_of_its_canvas() {
     let (mut loads, held) = Loads::held_builds();
     let counting = Arc::new(Counting::default());
     let (place, job) = still("a.png");
-    let canvas = job.laid();
+    let (_, id) = crate::present::encoder::still(&job);
     loads.want_stills(vec![(place.clone(), job.clone())], maker(&counting));
     // Wanted again while under way: it carries on, and is not started twice.
     loads.want_stills(vec![(place.clone(), job.clone())], maker(&counting));
@@ -85,14 +84,7 @@ fn a_still_prepared_on_the_lane_comes_once_with_the_id_of_its_canvas() {
     let came = loads.poll_stills();
     assert_eq!(came.len(), 1);
     let ready = [self::ready(&came[0])];
-    let cells = Cells {
-        columns: 2,
-        rows: 1,
-    };
-    assert_eq!(
-        ready[0].id,
-        Identity::of(canvas.as_raw(), 20, 20, cells, None)
-    );
+    assert_eq!(ready[0].id, id);
     assert_eq!(ready[0].place, place);
     assert!(ready[0].signature == job.signature());
     assert!(loads.poll_stills().is_empty());

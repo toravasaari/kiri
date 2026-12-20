@@ -3,7 +3,7 @@ use std::rc::Rc;
 use image::RgbaImage;
 
 use super::*;
-use crate::present::adapter::{Cells, Sending};
+use crate::present::adapter::Sending;
 use crate::present::encoder::tests::{caps, keys, placed, sequences};
 use crate::typeset::images::size::Frame;
 use crate::typeset::images::{ImageKey, Images};
@@ -44,16 +44,12 @@ fn lines_of(placement: &Placement) -> Vec<Line> {
 /// The still `job` lists for `place`, prepared as kitty would but with the
 /// payload [`MARKED`].
 fn marked(place: &Placement, job: &StillJob) -> ReadyStill {
-    let canvas = job.laid();
+    let (canvas, id) = super::super::still(job);
     let (width, height) = canvas.dimensions();
-    let cells = Cells {
-        columns: place.size.columns,
-        rows: place.size.rows,
-    };
     ReadyStill {
         place: place.clone(),
         signature: job.signature(),
-        id: Identity::of(canvas.as_raw(), width, height, cells, job.run),
+        id,
         still: PreparedStill {
             width,
             height,

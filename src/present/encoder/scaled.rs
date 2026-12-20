@@ -15,12 +15,11 @@ use std::time::Duration;
 use image::RgbaImage;
 
 use super::frames::{self, Frames};
-use super::{Overlays, Pages, fit, fit_frame, line_of, selected_number};
+use super::{Overlays, Pages, fit, fit_frame, line_of, seal, selected_number};
 use crate::present::adapter::{
     self, Body, Cells, Identity, Kind, Outgoing, PrepareStill, PreparedStill,
 };
 use crate::typeset::caps::{Capabilities, Effort};
-use crate::typeset::images::build::framed;
 use crate::typeset::images::marks::{self, State};
 use crate::typeset::images::size::{Placement, Shows};
 use crate::typeset::images::{ImageKey, Images, Placeholder, ReadingKey, Source};
@@ -132,26 +131,8 @@ impl Scaled {
                 marks::draw(&mut pixels, (x, y, width, height), mark);
             }
         }
-        if let Some(frame) = frame.filter(|_| !outlined) {
-            framed(&mut pixels, cell.1, frame);
-        }
-        let cells = Cells {
-            columns: placement.size.columns,
-            rows: placement.size.rows,
-        };
-        let (width, height) = pixels.dimensions();
-        // The terminal scales an image whose pixels are not its cells'.
-        debug_assert_eq!(
-            (width, height),
-            (
-                u32::from(cells.columns) * u32::from(cell.0),
-                u32::from(cells.rows) * u32::from(cell.1)
-            ),
-            "the pixels of {key} are not its {}×{} cells",
-            cells.columns,
-            cells.rows,
-        );
-        let id = Identity::of(pixels.as_raw(), width, height, cells, run);
+        let cells = Cells::of(placement.size);
+        let (pixels, id) = seal(pixels, size, cell, frame.filter(|_| !outlined), run);
         Ok(Self {
             id,
             pixels,

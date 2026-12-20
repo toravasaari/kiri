@@ -19,9 +19,9 @@ use std::sync::{Arc, Weak};
 use image::{RgbaImage, imageops};
 
 use crate::typeset::caps::Effort;
-use crate::typeset::images::Source;
 use crate::typeset::images::animation::{Animation, FRAME_BUDGET};
 use crate::typeset::images::decode::pixel_bytes;
+use crate::typeset::images::size::Size;
 use crate::typeset::reading::animated::rectangle;
 
 /// What frames or a still are made from, as [`FramesJob::signature`] and
@@ -177,16 +177,15 @@ impl FramesJob {
 
 /// What a still is made from off the loop: a raster picture laid on the
 /// transparent canvas of the cells it covers, with the frame round them when
-/// it is selected, as the loop lays it ([`StillJob::laid`]). It holds the
+/// it is selected, as the loop lays it ([`still`](crate::present::encoder::still)). It holds the
 /// picture's pixels only while the job lives.
 #[derive(Debug, Clone)]
 pub struct StillJob {
     pub picture: Arc<RgbaImage>,
-    /// The picture's shown size, its place on the canvas, and the canvas,
-    /// in pixels: the cells it covers.
-    pub size: (u32, u32),
+    /// The picture's shown size and the cells it covers, and its place on
+    /// their canvas in pixels.
+    pub size: Size,
     pub at: (i64, i64),
-    pub canvas: (u32, u32),
     /// The colour and the rows of the frame that marks the selected
     /// picture.
     pub selected: Option<([u8; 3], Range<u16>)>,
@@ -207,29 +206,17 @@ impl StillJob {
         let StillJob {
             size,
             at,
-            canvas,
             selected,
             cell,
             run,
             effort,
             ..
         } = self;
-        (2u8, size, at, canvas, selected, cell, run, effort).hash(&mut hasher);
+        (2u8, size, at, selected, cell, run, effort).hash(&mut hasher);
         Signature {
             hash: hasher.finish(),
             picture: Made::Raster(Arc::downgrade(&self.picture)),
         }
-    }
-
-    /// The still's pixels: the picture at its shown size on its canvas, and
-    /// the frame round it when it is selected.
-    pub fn laid(&self) -> RgbaImage {
-        let shown = Source::Raster(Arc::clone(&self.picture)).render(self.size.0, self.size.1);
-        let mut pixels = on_canvas(&shown, self.canvas, self.at);
-        if let Some(frame) = &self.selected {
-            framed(&mut pixels, self.cell.1, frame.clone());
-        }
-        pixels
     }
 }
 

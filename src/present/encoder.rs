@@ -18,6 +18,7 @@ use std::io::{self, Write};
 use std::num::NonZeroU32;
 use std::ops::Range;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use image::RgbaImage;
 #[cfg(test)]
@@ -28,7 +29,7 @@ use crate::present::chosen::Chosen;
 use crate::typeset::caps::{Capabilities, Playback};
 use crate::typeset::color::Color;
 use crate::typeset::images::animation::{Animation, Plays};
-use crate::typeset::images::build::{Signature, on_canvas};
+use crate::typeset::images::build::{Signature, StillJob, framed, on_canvas};
 use crate::typeset::images::marks::State;
 use crate::typeset::images::size::{Placement, Shows, Size, cell_size};
 use crate::typeset::images::{ImageKey, Images, PlacedKey, ReadingKey, Source};
@@ -613,7 +614,7 @@ impl Encoder {
                 continue;
             };
             asked.push(id);
-            held_of(&mut self.adapter)?.check(id, cells_of_size(seen.placement.size), out)?;
+            held_of(&mut self.adapter)?.check(id, Cells::of(seen.placement.size), out)?;
         }
         Ok(())
     }
@@ -805,14 +806,6 @@ fn cells_of(rect: &Rect) -> Cells {
     }
 }
 
-/// The cells of `size`, as the terminal is told them.
-fn cells_of_size(size: Size) -> Cells {
-    Cells {
-        columns: size.columns,
-        rows: size.rows,
-    }
-}
-
 /// The error of a picture whose frames cannot be drawn.
 fn no_frames(picture: &ImageKey) -> io::Error {
     io::Error::new(
@@ -837,12 +830,51 @@ fn counted(plays: Plays) -> Option<NonZeroU32> {
 /// when the cells are `cell` pixels, and scales it as a whole when they are
 /// not.
 fn fit(source: &Source, size: Size, at: (i32, i32), cell: (u16, u16)) -> RgbaImage {
+    lay(source, size, (i64::from(at.0), i64::from(at.1)), cell)
+}
+
+/// [`fit`] with `at` in the wide type the lane's jobs keep it in.
+fn lay(source: &Source, size: Size, at: (i64, i64), cell: (u16, u16)) -> RgbaImage {
     let image = source.render(size.width, size.height);
-    on_canvas(
-        &image,
+    on_canvas(&image, canvas(size, cell), at)
+}
+
+/// What a still's pixels come to when they are done: the selection frame
+/// `frame` round them when there is one, and the identity they are sent
+/// under, from `run` too. The loop ends [`Scaled::new`] with it, and
+/// [`still`] makes the lane's stills with it.
+fn seal(
+    mut pixels: RgbaImage,
+    size: Size,
+    cell: (u16, u16),
+    frame: Option<([u8; 3], Range<u16>)>,
+    run: Option<u64>,
+) -> (RgbaImage, Identity) {
+    if let Some(frame) = frame {
+        framed(&mut pixels, cell.1, frame);
+    }
+    let cells = Cells::of(size);
+    let (width, height) = pixels.dimensions();
+    // The terminal scales an image whose pixels are not its cells'.
+    debug_assert_eq!(
+        (width, height),
         canvas(size, cell),
-        (i64::from(at.0), i64::from(at.1)),
-    )
+        "the pixels are not their {}×{} cells",
+        cells.columns,
+        cells.rows,
+    );
+    let id = Identity::of(pixels.as_raw(), width, height, cells, run);
+    (pixels, id)
+}
+
+/// The pixels and the identity of the raster still `job` lists: the picture
+/// laid on the canvas of its cells as [`fit`] does it, framed when selected.
+/// The lane makes stills with it, ready to be sent as the ones
+/// [`Scaled::new`] makes on the loop.
+pub(crate) fn still(job: &StillJob) -> (RgbaImage, Identity) {
+    let source = Source::Raster(Arc::clone(&job.picture));
+    let pixels = lay(&source, job.size, job.at, job.cell);
+    seal(pixels, job.size, job.cell, job.selected.clone(), job.run)
 }
 
 #[cfg(test)]

@@ -40,9 +40,9 @@ use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::sync::Arc;
 
-use super::{Encoder, Scaled, canvas, cells_of_size, frame_of};
+use super::{Encoder, Scaled, frame_of};
 use crate::base::budget::{self, Candidate};
-use crate::present::adapter::{Adapter, Identity, PrepareStill, PreparedStill};
+use crate::present::adapter::{Adapter, Cells, Identity, PrepareStill, PreparedStill};
 use crate::present::ledger::{DEFAULT_IMAGE_BUDGET_MB, MEGABYTE};
 use crate::typeset::caps::Capabilities;
 use crate::typeset::images::build::{Signature, StillJob};
@@ -332,7 +332,7 @@ impl Encoder {
         let ready = self.ready.remove(placement)?;
         let job = self.still_job(placement, images, caps)?;
         (ready.signature == job.signature()).then(|| {
-            let cells = cells_of_size(placement.size);
+            let cells = Cells::of(placement.size);
             Scaled::prepared_off_the_loop(ready.id, cells, ready.still)
         })
     }
@@ -358,9 +358,8 @@ impl Encoder {
         let (size, cell) = (placement.size, cell_size(caps));
         Some(StillJob {
             picture: Arc::clone(picture),
-            size: (size.width, size.height),
+            size,
             at: (i64::from(placement.at.0), i64::from(placement.at.1)),
-            canvas: canvas(size, cell),
             selected: frame_of(placement, caps),
             cell,
             run: self.sending.image_run,
