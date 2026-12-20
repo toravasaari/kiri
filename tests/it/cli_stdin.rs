@@ -241,18 +241,18 @@ fn a_sigusr1_from_a_tmux_hook_does_not_end_a_run_that_prints() {
         .unwrap();
     let pid = child.id();
     // Wait until kiri catches the signal: it reads its document from the
-    // pipe, which stays open. Without `/proc` (macOS) there is nothing to
-    // read, so it is a fixed wait: a SIGUSR1 that comes before `main` has
-    // set it to be ignored kills the process, and a loaded CI machine may
-    // start `main` late, so a second.
-    let status = format!("/proc/{pid}/status");
+    // pipe, which stays open. `ps` tells the signals a process catches on
+    // Linux and on macOS alike. If it tells nothing, the wait is a fixed
+    // one: a SIGUSR1 that comes before `main` has set it to be ignored kills
+    // the process, and a loaded CI machine may start `main` late, so a
+    // second.
     let caught = || {
-        let status = std::fs::read_to_string(&status).ok()?;
-        let mask = status
-            .lines()
-            .find_map(|line| line.strip_prefix("SigCgt:"))?;
-        let mask = u64::from_str_radix(mask.trim(), 16).ok()?;
-        Some(mask & (1 << 9) != 0)
+        let listed = std::process::Command::new("ps")
+            .args(["-o", "caught=", "-p", &pid.to_string()])
+            .output()
+            .ok()?;
+        let mask = u64::from_str_radix(text(&listed.stdout).trim(), 16).ok()?;
+        Some(mask & (1 << (libc::SIGUSR1 - 1)) != 0)
     };
     let start = std::time::Instant::now();
     while caught() == Some(false) && start.elapsed() < Duration::from_secs(10) {
