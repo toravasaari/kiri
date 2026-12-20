@@ -137,7 +137,7 @@ fn screen_after(terminal: &Fake, read: usize) -> String {
 #[test]
 fn a_picture_shown_and_then_resized_is_drawn_at_once() {
     let placeholder = crate::present::kitty::graphics::PLACEHOLDER;
-    let mut terminal = Fake::new(80, 12, &[b"", b"", b"j", b"", b"q"]);
+    let mut terminal = Fake::new(80, 12, &[b"", b"", b"", b"", b"q"]);
     let narrower = [window(80, 12), window(80, 12), window(40, 12)];
     terminal.sizes = narrower.into_iter().collect();
     run_held(&with_photo(3), &mut terminal, |read, held| {
@@ -159,7 +159,7 @@ fn a_picture_shown_and_then_resized_is_drawn_at_once() {
 fn a_picture_that_arrives_in_view_waits_empty_for_its_still() {
     let (started, held) = Expecting::holding_lane();
     let bringer = started.clone();
-    let mut terminal = Fake::new(80, 12, &[b"", b"", b"j", b"", b"q"]);
+    let mut terminal = Fake::new(80, 12, &[b"", b"", b"", b"", b"q"]);
     let lane = held.clone();
     terminal.hook = Some(Box::new(move |read| match read {
         0 => {
