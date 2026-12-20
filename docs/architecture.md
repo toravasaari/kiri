@@ -1027,10 +1027,12 @@ what it made (`Slices`) into its own cache, pinning the frames of the
 animation that plays. Sixel does this (`src/present/sixel/prepare.rs`), so
 that a frame is not encoded in the frame it is shown in; an adapter that
 prepares nothing leaves the methods as they are. Preparing is not sending.
-kitty prepares the still pictures near the view in the same way, on the
-lane of the loads (`src/load/stills.rs`): a picture's first showing waits
-for its prepared still, as empty cells, and the frame is drawn again when
-it comes.
+kitty prepares the still pictures near the view with a preparing part of
+its own (`PrepareStill`), on the lane of the loads (`src/load/stills.rs`),
+and the encoder keeps each prepared still until its placement is drawn. A
+picture the terminal holds nothing of waits for its still, as empty cells,
+and the frame is drawn again when it comes. A still that is not under way
+(the share is full, or it failed) is drawn on the loop.
 
 The **data plane** is the other one, while kiri sends. The encoder scales
 the images and talks to the adapter, which talks to the terminal, through the
