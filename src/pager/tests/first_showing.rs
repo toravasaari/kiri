@@ -4,18 +4,12 @@
 //! the still fails. A picture the terminal holds, resized or selected, is
 //! drawn at once.
 
+use super::images::transmits;
 use super::*;
 use crate::load::runner::Held;
 use crate::load::testing::Expecting;
+use crate::present::encoder::tests::caps;
 use crate::session::state::{FRAME, POLL};
-
-/// Cells of 10 × 20 pixels on kitty.
-fn caps() -> Capabilities {
-    Capabilities {
-        cell_pixels: Some((10, 20)),
-        ..Capabilities::kitty(80)
-    }
-}
 
 /// A photo of 600 × 200 pixels as `p.png`, which a window of 80 columns
 /// shows at its size and a narrower one scales down.
@@ -34,7 +28,7 @@ fn with_photo(more: usize) -> Document {
 
 /// How many images `out` sends.
 fn sends(out: &[u8]) -> usize {
-    String::from_utf8_lossy(out).matches("\x1b_Ga=T,").count()
+    transmits(&String::from_utf8_lossy(out))
 }
 
 /// What `terminal` wrote between the reads numbered `from` and `to`: what

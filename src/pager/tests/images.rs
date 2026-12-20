@@ -21,7 +21,7 @@ fn written(
 }
 
 /// How many images `out` sends.
-fn transmits(out: &str) -> usize {
+pub(super) fn transmits(out: &str) -> usize {
     out.matches("\x1b_Ga=T,").count()
 }
 

@@ -37,7 +37,7 @@ fn playing(playback: Playback) -> Capabilities {
 }
 
 /// A kitty terminal where no one plays an animation.
-pub(super) fn caps() -> Capabilities {
+pub(crate) fn caps() -> Capabilities {
     Capabilities {
         cell_pixels: Some((10, 20)),
         playback: Playback::None,

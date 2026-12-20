@@ -846,4 +846,4 @@ fn fit(source: &Source, size: Size, at: (i32, i32), cell: (u16, u16)) -> RgbaIma
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
