@@ -32,8 +32,8 @@
 //! stills by key. A resize's take-back needs the ids the ledger keeps, and the
 //! test `a_picture_whose_resized_still_the_budget_deleted_waits_as_a_first_showing`
 //! pins what a deleted still of a resized picture leaves behind. Six call sites
-//! keep the record in step: `terminal_holds` adds an id; `let_go` and `delete`
-//! (`held.rs`) remove a deleted one; `lost_away` (`held.rs`) removes the ids
+//! keep the record in step: `terminal_holds` adds an id; `let_go`
+//! (`encoder.rs`) and `delete` (`held.rs`) remove a deleted one; `lost_away` (`held.rs`) removes the ids
 //! that may be lost; `lost` and `delete_all` (`held.rs`) clear it.
 
 use std::collections::{HashMap, HashSet};
