@@ -13,6 +13,11 @@ use crate::typeset::style::Line;
 /// adapter makes it, so a draw that writes it took the prepared still.
 const MARKED: &[u8] = b"TUFSS0VEIFNUSUxM";
 
+/// The share at the default budget of pictures.
+fn share() -> u64 {
+    still_share(DEFAULT_IMAGE_BUDGET_MB * MEGABYTE as u64)
+}
+
 /// A picture of 20 × 40 pixels in `rgba`, as `p.png`.
 fn picture(images: &mut Images, rgba: [u8; 4]) {
     let pixels = RgbaImage::from_pixel(20, 40, image::Rgba(rgba));
@@ -254,9 +259,9 @@ fn with_the_share_full_the_next_placement_is_not_listed_and_is_drawn_on_the_loop
     let jobs = encoder.still_jobs(&lines, 0..1, &images, &caps);
     assert_eq!(jobs.len(), 2, "both are listed while there is room");
     let (place, job) = jobs.iter().find(|(place, _)| *place == near).unwrap();
-    let full = STILL_SHARE as usize;
+    let full = share() as usize;
     encoder.take_ready(marked_of(place, job, full), &images, &caps);
-    assert_eq!(encoder.ready_bytes(), STILL_SHARE);
+    assert_eq!(encoder.ready_bytes(), share());
     let jobs = encoder.still_jobs(&lines, 0..1, &images, &caps);
     assert!(jobs.is_empty(), "{:?}", jobs.len());
     let mut out = Vec::new();
@@ -271,7 +276,7 @@ fn the_farthest_prepared_still_is_let_go_first() {
     let caps = caps();
     let mut encoder = Encoder::with(Sending::default(), &caps);
     let jobs = encoder.still_jobs(&lines, 0..1, &images, &caps);
-    let half = STILL_SHARE as usize / 2 + 1;
+    let half = share() as usize / 2 + 1;
     // The farther comes first, the nearer after it, and the two are over
     // the share together.
     for want in [&far, &near] {
@@ -375,8 +380,83 @@ fn a_refused_placement_is_listed_again_when_a_waiting_still_is_not_listed_any_mo
 #[test]
 fn the_share_is_an_eighth_of_the_default_budget_in_bytes() {
     let budget = DEFAULT_IMAGE_BUDGET_MB * MEGABYTE as u64;
-    assert_eq!(STILL_SHARE * 8, budget);
-    assert_eq!(STILL_SHARE, 32_000_000);
+    assert_eq!(share() * 8, budget);
+    assert_eq!(share(), 32_000_000);
+}
+
+#[test]
+fn the_share_is_up_to_32_mb_and_never_more_than_an_eighth_of_the_budget() {
+    let mb = |megabytes: u64| megabytes * MEGABYTE as u64;
+    assert_eq!(still_share(mb(16)), mb(2));
+    assert_eq!(still_share(mb(64)), mb(8));
+    assert_eq!(still_share(mb(256)), mb(32));
+    assert_eq!(still_share(mb(4000)), mb(32));
+}
+
+#[test]
+fn at_a_small_budget_the_next_placement_past_the_share_is_drawn_on_the_loop() {
+    let (images, [near, far], lines) = two_shown();
+    let caps = caps();
+    let mut encoder = Encoder::with(Sending::default(), &caps);
+    encoder.set_image_budget(16 * MEGABYTE as u64);
+    let jobs = encoder.still_jobs(&lines, 0..1, &images, &caps);
+    assert_eq!(jobs.len(), 2, "both are listed while there is room");
+    take_of((&images, &mut encoder), &jobs, &near, 2);
+    assert_eq!(encoder.ready_bytes(), 2_000_000, "the share is 2 MB");
+    assert!(encoder.still_jobs(&lines, 0..1, &images, &caps).is_empty());
+    let mut out = Vec::new();
+    encoder.id(&far, &images, &caps, &mut out).unwrap();
+    assert_eq!(out, made_on_the_loop(&far, &images));
+}
+
+/// An encoder at a budget whose share is 2 MB that holds 1 MB for the
+/// first of two placements and has refused the second, of 3 MB, which no
+/// room can hold.
+fn with_a_still_too_big_for_the_share() -> (Encoder, Images, [Placement; 2], Vec<Line>) {
+    let (images, [near, far], lines) = two_shown();
+    let caps = caps();
+    let mut encoder = Encoder::with(Sending::default(), &caps);
+    encoder.set_image_budget(16 * MEGABYTE as u64);
+    let jobs = encoder.still_jobs(&lines, 0..1, &images, &caps);
+    take_of((&images, &mut encoder), &jobs, &near, 1);
+    take_of((&images, &mut encoder), &jobs, &far, 3);
+    assert_eq!(encoder.ready_bytes(), 1_000_000, "the far one is refused");
+    (encoder, images, [near, far], lines)
+}
+
+#[test]
+fn a_still_too_big_for_the_share_is_prepared_once_though_every_draw_sends() {
+    let (mut encoder, images, [near, _], lines) = with_a_still_too_big_for_the_share();
+    let caps = caps();
+    // The draw sends the still that waits: a still left the share.
+    let mut out = Vec::new();
+    encoder.id(&near, &images, &caps, &mut out).unwrap();
+    assert!(sends_marked(&out));
+    assert_eq!(encoder.ready_bytes(), 0);
+    let jobs = encoder.still_jobs(&lines, 0..1, &images, &caps);
+    let listed = jobs.iter().filter(|(place, _)| *place != near).count();
+    assert_eq!(listed, 0, "the far still is listed again");
+}
+
+#[test]
+fn a_refused_still_is_listed_when_it_fits_the_room_a_still_leaves() {
+    let (images, [near, far], lines) = two_shown();
+    let caps = caps();
+    let mut encoder = Encoder::with(Sending::default(), &caps);
+    encoder.set_image_budget(16 * MEGABYTE as u64);
+    let jobs = encoder.still_jobs(&lines, 0..1, &images, &caps);
+    take_of((&images, &mut encoder), &jobs, &near, 1);
+    take_of((&images, &mut encoder), &jobs, &far, 2);
+    assert_eq!(encoder.ready_bytes(), 1_000_000, "the far one is refused");
+    let listed = |encoder: &mut Encoder| {
+        let jobs = encoder.still_jobs(&lines, 0..1, &images, &caps);
+        jobs.iter().any(|(place, _)| *place == far)
+    };
+    assert!(!listed(&mut encoder), "1 MB of room, 2 MB needed");
+    // The nearest still is sent: the 2 MB of room are free.
+    let mut out = Vec::new();
+    encoder.id(&near, &images, &caps, &mut out).unwrap();
+    assert!(listed(&mut encoder), "room came");
 }
 
 #[test]
@@ -443,7 +523,7 @@ fn with_the_share_full_a_first_showing_does_not_wait() {
     let jobs = encoder.still_jobs(&lines, 0..1, &images, &caps);
     assert!(encoder.waits_for_still(&far), "under way");
     let (place, job) = jobs.iter().find(|(place, _)| *place == near).unwrap();
-    let full = STILL_SHARE as usize;
+    let full = share() as usize;
     encoder.take_ready(marked_of(place, job, full), &images, &caps);
     assert!(encoder.still_jobs(&lines, 0..1, &images, &caps).is_empty());
     assert!(!encoder.waits_for_still(&far));

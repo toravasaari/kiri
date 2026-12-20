@@ -11,11 +11,12 @@
 //! it is sent, when its placement was sent before it came, is no longer near
 //! the view or shows another picture, and when the pixels may have changed.
 //!
-//! The waiting stills hold no more than [`STILL_SHARE`] bytes of payload
+//! The waiting stills hold no more than [`still_share`] bytes of payload
 //! together, which the pager counts in the budget of pictures
 //! ([`Encoder::ready_bytes`]). With the share full no more are listed, and
 //! their placements are drawn on the loop; one that comes over the share lets
-//! go of the stills farthest from the view first.
+//! go of the stills farthest from the view first, and is listed again only
+//! when its size fits the room a still leaves.
 //!
 //! A picture's first showing waits for its still: a placement in view whose
 //! still is listed and under way, of a picture for whose key the terminal
@@ -50,19 +51,34 @@ pub struct ReadyStill {
 }
 
 /// The most bytes of payload the stills prepared off the loop may hold
-/// together: an eighth of the default budget of pictures, 256 MB, in the
-/// budget's megabytes. A cap, not a reservation: the budget counts only what
-/// is held, so without stills the decoded pictures keep all of it.
-pub const STILL_SHARE: u64 = DEFAULT_IMAGE_BUDGET_MB * MEGABYTE as u64 / 8;
+/// together, for a budget of pictures of `budget` bytes: 32 MB, and never
+/// more than an eighth of the budget, which makes 32 MB at the default
+/// 256 MB. A cap, not a reservation: the budget counts only what is held, so
+/// without stills the decoded pictures keep all of it.
+pub fn still_share(budget: u64) -> u64 {
+    (32 * MEGABYTE as u64).min(budget / 8)
+}
 
 /// Which stills the share has refused, and where the placements lie.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub(super) struct Share {
+    /// The most bytes the waiting stills may hold ([`still_share`]).
+    limit: u64,
     /// The placements near the view at the last listing, the nearest first.
     near: Vec<Placement>,
-    /// The placements whose still was let go because the share was full:
-    /// not listed again until a still leaves and makes room.
-    refused: HashSet<Placement>,
+    /// The placements whose still was let go because the share was full, with
+    /// the bytes it held: not listed again until it fits in the room left.
+    refused: HashMap<Placement, u64>,
+}
+
+impl Default for Share {
+    fn default() -> Self {
+        Self {
+            limit: still_share(DEFAULT_IMAGE_BUDGET_MB * MEGABYTE as u64),
+            near: Vec::new(),
+            refused: HashMap::new(),
+        }
+    }
 }
 
 /// What the stills prepared off the loop have come to for the placements
@@ -121,6 +137,12 @@ impl ReadyStill {
 }
 
 impl Encoder {
+    /// Sets the budget of pictures, in bytes, that the share of the waiting
+    /// stills is counted from ([`still_share`]).
+    pub fn set_image_budget(&mut self, bytes: u64) {
+        self.share.limit = still_share(bytes);
+    }
+
     /// The bytes of the stills prepared off the loop that wait for a draw,
     /// which the budget of pictures counts.
     pub fn ready_bytes(&self) -> u64 {
@@ -128,9 +150,9 @@ impl Encoder {
     }
 
     /// Lets go of the waiting stills, the farthest from the view first, until
-    /// they hold no more than [`STILL_SHARE`].
+    /// they hold no more than [`still_share`].
     fn trim_share(&mut self) {
-        while self.ready_bytes() > STILL_SHARE {
+        while self.ready_bytes() > self.share.limit {
             let far = |place: &Placement| {
                 (self.share.near.iter())
                     .position(|near| near == place)
@@ -139,8 +161,9 @@ impl Encoder {
             let Some(farthest) = self.ready.keys().max_by_key(|place| far(place)).cloned() else {
                 return;
             };
-            self.ready.remove(&farthest);
-            self.share.refused.insert(farthest);
+            let ready = self.ready.remove(&farthest);
+            let bytes = ready.map_or(0, |ready| ready.bytes());
+            self.share.refused.insert(farthest, bytes);
         }
     }
 
@@ -188,24 +211,22 @@ impl Encoder {
                 _ => wanted.push((placement.clone(), job)),
             }
         }
-        let waited = self.ready.len();
         self.ready.retain(|place, _| waiting.contains(place));
-        if self.ready.len() < waited {
-            // Room came when a still left.
-            self.share.refused.clear();
-        }
-        self.share.refused.retain(|place| near.contains(place));
+        self.share.refused.retain(|place, _| near.contains(place));
         self.waits.failed.retain(|place| near.contains(place));
         self.share.near = near;
         self.trim_share();
         // With the share full, none is listed, and its placement is drawn on
         // the loop.
-        if self.ready_bytes() >= STILL_SHARE {
+        if self.ready_bytes() >= self.share.limit {
             self.waits.listed.clear();
             return Vec::new();
         }
+        // A refused still is listed again when it fits the room left.
+        let room = self.share.limit - self.ready_bytes();
         let (refused, failed) = (&self.share.refused, &self.waits.failed);
-        wanted.retain(|(place, _)| !refused.contains(place) && !failed.contains(place));
+        let fits = |place: &Placement| refused.get(place).is_none_or(|bytes| *bytes <= room);
+        wanted.retain(|(place, _)| fits(place) && !failed.contains(place));
         self.waits.listed = wanted.iter().map(|(place, _)| place.clone()).collect();
         wanted
     }
@@ -252,9 +273,11 @@ impl Encoder {
         }
     }
 
-    /// Forgets the stills that failed, as the pixels may have changed.
+    /// Forgets the stills that failed and the sizes of those refused, as the
+    /// pixels may have changed.
     pub(super) fn forget_failed(&mut self) {
         self.waits.failed.clear();
+        self.share.refused.clear();
     }
 
     /// Takes `ready`, a still that came from off the loop, to send when its
@@ -291,8 +314,6 @@ impl Encoder {
         caps: &Capabilities,
     ) -> Option<Scaled> {
         let ready = self.ready.remove(placement)?;
-        // Room came when a still left.
-        self.share.refused.clear();
         let job = self.still_job(placement, images, caps)?;
         (ready.signature == job.signature()).then(|| {
             let cells = cells_of_size(placement.size);

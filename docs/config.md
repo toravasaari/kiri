@@ -348,8 +348,9 @@ What it counts and what it does not:
   several too, and `data:` URLs read for the pager. Diagrams, headings and
   pictures in the middle of a line of text are small and stay.
 - It counts the pictures made ready to be sent to the terminal that are
-  waiting to be sent, up to 32 MB of them together. They are let go of
-  when sent, the farthest from the view first when they are over that.
+  waiting to be sent, up to 32 MB of them together, and never more than an
+  eighth of the budget. They are let go of when sent, the farthest from the
+  view first when they are over that.
 - It counts the scaled copies reading mode draws its pages with, in both
   modes, so a little less room is left for decoded pictures: a copy is the
   size a picture is shown at, often a fifth of a photo's decoded size or
