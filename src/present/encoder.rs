@@ -872,8 +872,19 @@ fn seal(
 /// The lane makes stills with it, ready to be sent as the ones
 /// [`Scaled::new`] makes on the loop.
 pub(crate) fn still(job: &StillJob) -> (RgbaImage, Identity) {
+    sealed(job, laid(job))
+}
+
+/// The first half of [`still`]: the picture of `job` laid on its canvas, so
+/// that the lane can look at its stop flag before the frame and the hash.
+pub(crate) fn laid(job: &StillJob) -> RgbaImage {
     let source = Source::Raster(Arc::clone(&job.picture));
-    let pixels = lay(&source, job.size, job.at, job.cell);
+    lay(&source, job.size, job.at, job.cell)
+}
+
+/// The second half of [`still`]: `pixels` from [`laid`] framed and given
+/// their identity.
+pub(crate) fn sealed(job: &StillJob, pixels: RgbaImage) -> (RgbaImage, Identity) {
     seal(pixels, job.size, job.cell, job.selected.clone(), job.run)
 }
 
