@@ -17,8 +17,8 @@ use std::rc::Rc;
 use image::RgbaImage;
 
 use super::frames::Frames;
-use super::{Encoder, Scaled, cells_of, cells_of_size, frame_of, no_frames, still_marks_of};
-use crate::present::adapter::{Adapter as _, Identity, Inset, Model, Row};
+use super::{Encoder, Scaled, cells_of, frame_of, no_frames, still_marks_of};
+use crate::present::adapter::{Adapter as _, Cells, Identity, Inset, Model, Row};
 use crate::present::ledger::Held;
 use crate::typeset::caps::{Capabilities, Playback};
 use crate::typeset::images::ImageKey;
@@ -35,7 +35,7 @@ fn built_frame(
     image: Identity,
     run: Option<u64>,
 ) -> Option<Rc<RgbaImage>> {
-    let cells = cells_of_size(placement.size);
+    let cells = Cells::of(placement.size);
     (built.iter())
         .filter(|((at, _), _)| at == placement)
         .flat_map(|(_, frames)| frames.iter())
@@ -275,11 +275,7 @@ impl Encoder {
         }
         let pixels = (self.frame_pixels(placement, (&picture, index), images, caps))
             .ok_or_else(|| no_frames(&picture))?;
-        let scaled = Scaled::of_frame(
-            cells_of_size(placement.size),
-            pixels,
-            self.sending.image_run,
-        );
+        let scaled = Scaled::of_frame(Cells::of(placement.size), pixels, self.sending.image_run);
         let held = Held {
             id: scaled.id,
             cell,

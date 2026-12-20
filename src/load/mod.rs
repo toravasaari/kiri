@@ -33,6 +33,7 @@ pub(crate) mod loads;
 mod order;
 mod renderers;
 pub(crate) mod runner;
+mod stills;
 pub mod theme;
 mod threads;
 pub(crate) mod url;
@@ -41,6 +42,7 @@ pub mod worker;
 
 pub use builds::{Delivery, Fresh};
 pub use renderers::Renderers;
+pub use stills::Still;
 
 #[cfg(test)]
 pub(crate) mod testing;

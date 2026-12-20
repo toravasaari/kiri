@@ -369,9 +369,10 @@ fn the_rows_of_a_picture_stand_in_the_place_of_the_text_they_replace() {
             ..Capabilities::kitty(60)
         });
         let key = inputs.drawn(key);
-        inputs
-            .images
-            .insert(key, Ok(Source::Raster(::image::RgbaImage::new(40, 40))));
+        inputs.images.insert(
+            key,
+            Ok(Source::Raster((::image::RgbaImage::new(40, 40)).into())),
+        );
         inputs
     };
     let origin_of = |source: &str, inputs: &Inputs| {
@@ -409,9 +410,10 @@ fn an_image_drawn_in_a_line_stands_in_the_place_of_its_alt_text() {
         ..Capabilities::kitty(60)
     });
     let key = inputs.drawn(ImageKey::from("p.png"));
-    inputs
-        .images
-        .insert(key, Ok(Source::Raster(::image::RgbaImage::new(20, 20))));
+    inputs.images.insert(
+        key,
+        Ok(Source::Raster((::image::RgbaImage::new(20, 20)).into())),
+    );
     let document = parse("before ![the alt](p.png) after\n");
     let stream = content(Content::Document(&document), &inputs);
     let embeds: Vec<_> = (stream.lines.iter())
@@ -438,7 +440,9 @@ fn drawn_images(source: &str, caps: Capabilities, (width, height): (u32, u32)) -
     let key = inputs.drawn(ImageKey::from("p.png"));
     inputs.images.insert(
         key,
-        Ok(Source::Raster(::image::RgbaImage::new(width, height))),
+        Ok(Source::Raster(
+            (::image::RgbaImage::new(width, height)).into(),
+        )),
     );
     let document = parse(source);
     let stream = content(Content::Document(&document), &inputs);

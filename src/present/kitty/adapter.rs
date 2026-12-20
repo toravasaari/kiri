@@ -10,17 +10,19 @@
 //! after the frames.
 
 use std::io::{self, Write};
+use std::sync::Arc;
 use std::time::Duration;
 
 use image::RgbaImage;
 
 use crate::present::adapter::{
-    Adapter, Answer, Cells, Drawing, Facts, FrameSignal, Held, Identity, Kind, Model, Outgoing,
-    Placing, Play, Row,
+    Adapter, Answer, Body, Cells, Drawing, Facts, FrameSignal, Held, Identity, Kind, Model,
+    Outgoing, Placing, Play, PrepareStill, Prepared, Row,
 };
 use crate::present::cells::clip;
 use crate::present::kitty::graphics::{self, Form, Pixels};
 use crate::present::kitty::query;
+use crate::present::kitty::still::Still;
 use crate::typeset::caps::{Capabilities, Effort, Graphics};
 
 #[cfg(test)]
@@ -121,6 +123,10 @@ impl Adapter for Kitty {
     fn held(&mut self) -> Option<&mut dyn Held> {
         Some(self)
     }
+
+    fn preparing_still(&self) -> Option<Arc<dyn PrepareStill>> {
+        Some(Arc::new(Still))
+    }
 }
 
 impl Held for Kitty {
@@ -130,7 +136,11 @@ impl Held for Kitty {
     /// gap of its own when it is sent.
     fn send(&mut self, image: &Outgoing<'_>, mut out: &mut dyn Write) -> io::Result<()> {
         let (id, effort) = (image.image, image.effort);
-        let sent = pixels(image.pixels);
+        let pixels = match image.body {
+            Body::Pixels(pixels) => pixels,
+            Body::Prepared(ready) => return send_prepared(&mut out, id, image.kind, ready),
+        };
+        let sent = self::pixels(pixels);
         match image.kind {
             Kind::Image(cells) => graphics::transmit(&mut out, id, &sent, cells, effort),
             Kind::Animated { cells, first_gap } => {
@@ -199,11 +209,39 @@ impl Held for Kitty {
 /// How many bytes the terminal keeps of `image`: three a pixel for an
 /// opaque still, which goes as RGB, and four for anything else.
 pub(super) fn kept_bytes(image: &Outgoing<'_>) -> usize {
-    let bytes = image.pixels.as_raw().len();
-    match image.kind {
-        Kind::Image(_) if graphics::is_opaque(&pixels(image.pixels)) => bytes / 4 * 3,
-        _ => bytes,
+    let (width, height) = image.body.dimensions();
+    let bytes = width as usize * height as usize * 4;
+    let opaque = match (image.kind, image.body) {
+        (Kind::Image(_), Body::Pixels(pixels)) => graphics::is_opaque(&self::pixels(pixels)),
+        (Kind::Image(_), Body::Prepared(ready)) => ready.opaque,
+        _ => false,
+    };
+    match opaque {
+        true => bytes / 4 * 3,
+        false => bytes,
     }
+}
+
+/// Writes a still that was prepared: the only kind that goes so.
+fn send_prepared(
+    out: &mut impl Write,
+    id: Identity,
+    kind: Kind,
+    ready: Prepared<'_>,
+) -> io::Result<()> {
+    let Kind::Image(cells) = kind else {
+        return Err(not_a_still());
+    };
+    let size = (ready.width, ready.height);
+    graphics::transmit_prepared(out, id, size, (cells, ready.opaque), ready.payload)
+}
+
+/// The error of a prepared form that is not a still.
+pub(super) fn not_a_still() -> io::Error {
+    io::Error::new(
+        io::ErrorKind::InvalidInput,
+        "only a still is sent as prepared",
+    )
 }
 
 /// `image` as the pixels `graphics` sends.

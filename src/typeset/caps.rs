@@ -15,7 +15,7 @@ pub const MAX_CELLS: u16 = 297;
 /// How hard the pixels of an image are compressed before they are sent: a
 /// zlib level from 0 to 9, the time it takes against the bytes that cross the
 /// link to the terminal.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Effort(u32);
 
 impl Effort {

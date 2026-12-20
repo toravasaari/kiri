@@ -71,11 +71,9 @@ fn parts_of(source: &str, inputs: &Inputs) -> (u64, Vec<u64>) {
 /// A picture of `size` pixels in `colour`.
 fn raster((width, height): (u32, u32), colour: [u8; 3]) -> Source {
     let [red, green, blue] = colour;
-    Source::Raster(RgbaImage::from_pixel(
-        width,
-        height,
-        image::Rgba([red, green, blue, 255]),
-    ))
+    Source::Raster(
+        (RgbaImage::from_pixel(width, height, image::Rgba([red, green, blue, 255]))).into(),
+    )
 }
 
 /// A first paragraph, then many paragraphs, so that `last` is in a part

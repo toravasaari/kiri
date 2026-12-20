@@ -242,3 +242,85 @@ fn the_signature_tells_what_frames_are_made_from_and_not_where_the_build_starts(
         "the page under it"
     );
 }
+
+#[test]
+fn the_signature_of_a_still_tells_each_thing_it_is_made_from() {
+    let picture = Arc::new(RgbaImage::from_pixel(10, 10, Rgba([9, 9, 9, 255])));
+    let size = Size {
+        width: 10,
+        height: 10,
+        columns: 2,
+        rows: 1,
+    };
+    let job = StillJob {
+        picture: Arc::clone(&picture),
+        size,
+        at: (0, 0),
+        selected: None,
+        cell: (10, 20),
+        run: None,
+        effort: Effort::DEFAULT,
+    };
+    assert_eq!(job.signature(), job.clone().signature());
+    let changed: [(&str, StillJob); 8] = [
+        (
+            "size",
+            StillJob {
+                size: Size { width: 12, ..size },
+                ..job.clone()
+            },
+        ),
+        (
+            "at",
+            StillJob {
+                at: (1, 0),
+                ..job.clone()
+            },
+        ),
+        (
+            "cells",
+            StillJob {
+                size: Size { rows: 2, ..size },
+                ..job.clone()
+            },
+        ),
+        (
+            "selected",
+            StillJob {
+                selected: Some(([1, 2, 3], 0..1)),
+                ..job.clone()
+            },
+        ),
+        (
+            "cell",
+            StillJob {
+                cell: (10, 21),
+                ..job.clone()
+            },
+        ),
+        (
+            "run",
+            StillJob {
+                run: Some(1),
+                ..job.clone()
+            },
+        ),
+        (
+            "effort",
+            StillJob {
+                effort: Effort::new(6),
+                ..job.clone()
+            },
+        ),
+        (
+            "picture, though of equal pixels",
+            StillJob {
+                picture: Arc::new((*picture).clone()),
+                ..job.clone()
+            },
+        ),
+    ];
+    for (field, other) in changed {
+        assert_ne!(job.signature(), other.signature(), "another {field}");
+    }
+}

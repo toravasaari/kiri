@@ -1,31 +1,45 @@
-//! Building the frames of an animated picture, off the pager's loop: a pure
-//! function over owned inputs, so that a thread of its own can run it. The
-//! inputs are copied out of what the pager holds (the page of reading mode
-//! holds `Rc`s that cannot leave the loop), and the result is the pictures of
-//! the frames, ready to be sent to the terminal.
+//! Pictures laid on the canvas of their cells, and the frames of an animated
+//! picture built off the loop.
+//!
+//! The building is a pure function over owned inputs, so that a thread of its
+//! own can run it. The inputs are copied out of what the pager holds (the page
+//! of reading mode holds `Rc`s that cannot leave the loop), and the result is
+//! the pictures of the frames, ready to be sent to the terminal.
 //!
 //! The job is `FramesJob` and the function `build`. The inputs are a picture's
 //! frames, the cells of the part it lies on drawn without it, and the sizes;
-//! the result is the frames as the images that the terminal is sent.
+//! the result is the frames as the images that the terminal is sent. A still
+//! raster picture prepared ahead of its showing is a `StillJob`, laid on its
+//! canvas as the loop lays it; `load/stills.rs` runs it on the CPU lane.
 
 use std::ops::Range;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Weak};
 
 use image::{RgbaImage, imageops};
 
+use crate::typeset::caps::Effort;
 use crate::typeset::images::animation::{Animation, FRAME_BUDGET};
 use crate::typeset::images::decode::pixel_bytes;
+use crate::typeset::images::size::Size;
 use crate::typeset::reading::animated::rectangle;
 
-/// What frames are made from, as [`FramesJob::signature`] tells it: the
-/// inputs hashed, and the animation by identity. The animation is kept as a
-/// `Weak`, which holds its allocation and not its frames: an address that
-/// another animation takes once this one is freed is not mistaken for it.
+/// What frames or a still are made from, as [`FramesJob::signature`] and
+/// [`StillJob::signature`] tell it: the inputs hashed, and the picture by
+/// identity. The picture is kept as a `Weak`, which holds its allocation and
+/// not its pixels: an address that another picture takes once this one is
+/// freed is not mistaken for it.
 #[derive(Debug, Clone)]
 pub struct Signature {
     hash: u64,
-    animation: std::sync::Weak<Animation>,
+    picture: Made,
+}
+
+/// The picture a [`Signature`] is of.
+#[derive(Debug, Clone)]
+enum Made {
+    Animation(Weak<Animation>),
+    Raster(Weak<RgbaImage>),
 }
 
 impl Signature {
@@ -34,14 +48,19 @@ impl Signature {
     pub fn unsigned() -> Self {
         Signature {
             hash: 0,
-            animation: std::sync::Weak::new(),
+            picture: Made::Animation(Weak::new()),
         }
     }
 }
 
 impl PartialEq for Signature {
     fn eq(&self, other: &Self) -> bool {
-        self.hash == other.hash && std::sync::Weak::ptr_eq(&self.animation, &other.animation)
+        let same = match (&self.picture, &other.picture) {
+            (Made::Animation(one), Made::Animation(other)) => Weak::ptr_eq(one, other),
+            (Made::Raster(one), Made::Raster(other)) => Weak::ptr_eq(one, other),
+            _ => false,
+        };
+        self.hash == other.hash && same
     }
 }
 
@@ -131,7 +150,7 @@ impl FramesJob {
         }
         Signature {
             hash: hasher.finish(),
-            animation: Arc::downgrade(self.animation_arc()),
+            picture: Made::Animation(Arc::downgrade(self.animation_arc())),
         }
     }
 
@@ -153,6 +172,52 @@ impl FramesJob {
     /// The bytes all the frames take.
     fn bytes(&self) -> u64 {
         self.animation().frames.len() as u64 * self.frame_bytes()
+    }
+}
+
+/// What a still is made from off the loop: a raster picture laid on the
+/// transparent canvas of the cells it covers, with the frame round them when
+/// it is selected, as the loop lays it (`still` of the encoder). It holds the
+/// picture's pixels only while the job lives.
+#[derive(Debug, Clone)]
+pub struct StillJob {
+    pub picture: Arc<RgbaImage>,
+    /// The picture's shown size and the cells it covers, and its place on
+    /// their canvas in pixels.
+    pub size: Size,
+    pub at: (i64, i64),
+    /// The colour and the rows of the frame that marks the selected
+    /// picture.
+    pub selected: Option<([u8; 3], Range<u16>)>,
+    /// The size of a cell in pixels, which the frame's thickness follows;
+    /// the canvas is `size` times `cell`.
+    pub cell: (u16, u16),
+    /// The run its id carries, as the encoder's `Sending::image_run`, and
+    /// how hard it is compressed.
+    pub run: Option<u64>,
+    pub effort: Effort,
+}
+
+impl StillJob {
+    /// What the still is made from: two jobs with equal signatures make the
+    /// same still, so one made for the first is the second's.
+    pub fn signature(&self) -> Signature {
+        use std::hash::{Hash, Hasher};
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        let StillJob {
+            size,
+            at,
+            selected,
+            cell,
+            run,
+            effort,
+            ..
+        } = self;
+        (2u8, size, at, selected, cell, run, effort).hash(&mut hasher);
+        Signature {
+            hash: hasher.finish(),
+            picture: Made::Raster(Arc::downgrade(&self.picture)),
+        }
     }
 }
 
@@ -243,6 +308,14 @@ pub fn build(job: &FramesJob, stop: &AtomicBool) -> Option<Vec<RgbaImage>> {
     }
 }
 
+/// A transparent canvas of `canvas` pixels with `shown`, a picture at its
+/// shown size, laid on it at `at`.
+pub fn on_canvas(shown: &RgbaImage, canvas: (u32, u32), at: (i64, i64)) -> RgbaImage {
+    let mut pixels = RgbaImage::new(canvas.0, canvas.1);
+    imageops::replace(&mut pixels, shown, at.0, at.1);
+    pixels
+}
+
 /// Frame `index` of `job`.
 pub(crate) fn frame(job: &FramesJob, index: usize) -> RgbaImage {
     match job {
@@ -254,9 +327,8 @@ pub(crate) fn frame(job: &FramesJob, index: usize) -> RgbaImage {
             selected,
             ..
         } => {
-            let mut pixels = RgbaImage::new(canvas.0, canvas.1);
             let shown = animation.render(index, size.0, size.1);
-            imageops::replace(&mut pixels, &shown, at.0, at.1);
+            let mut pixels = on_canvas(&shown, *canvas, *at);
             if let Some((rgb, rows, cell)) = selected {
                 framed(&mut pixels, *cell, (*rgb, rows.clone()));
             }

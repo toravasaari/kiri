@@ -8,7 +8,7 @@ use std::num::NonZeroU32;
 use std::rc::Rc;
 
 use super::*;
-use crate::present::adapter::Identity;
+use crate::present::adapter::{Body, Identity};
 use crate::present::encoder::Encoder;
 use crate::present::scene::{Area, Scene, Surface, flatten};
 use crate::present::seen::Seen;
@@ -298,10 +298,7 @@ fn name_of(placement: &Placement) -> String {
 /// for a real one). It gives each image of a scene a stable id of its own.
 fn identity_of(placement: &Placement) -> Identity {
     let size = placement.size;
-    let cells = Cells {
-        columns: size.columns,
-        rows: size.rows,
-    };
+    let cells = Cells::of(size);
     let content = name_of(placement);
     Identity::of(content.as_bytes(), size.width, size.height, cells, None)
 }
@@ -388,13 +385,10 @@ fn draw(adapter: &mut dyn Adapter, scene: &Scene<'_>) -> Vec<u8> {
                 {
                     sent.push(image);
                     let pixels = RgbaImage::new(placement.size.width, placement.size.height);
-                    let cells = Cells {
-                        columns: placement.size.columns,
-                        rows: placement.size.rows,
-                    };
+                    let cells = Cells::of(placement.size);
                     let outgoing = Outgoing {
                         image,
-                        pixels: &pixels,
+                        body: Body::Pixels(&pixels),
                         kind: Kind::Image(cells),
                         effort: Effort::new(1),
                     };
@@ -573,7 +567,7 @@ fn the_identity_the_encoder_gives_is_made_of_the_pixels_as_sent() {
     let mut images = Images::new();
     let red = RgbaImage::from_pixel(20, 20, image::Rgba([255, 0, 0, 255]));
     let red_pixels = red.clone();
-    images.insert("a.png", Ok(Source::Raster(red)));
+    images.insert("a.png", Ok(Source::Raster((red).into())));
     let placement = Placement::block(ImageKey::from("a.png"), size(2, 1), Shows::Image);
     let caps = Capabilities {
         cell_pixels: Some((10, 20)),
@@ -593,7 +587,7 @@ fn the_identity_the_encoder_gives_is_made_of_the_pixels_as_sent() {
     let pixels = RgbaImage::new(20, 20);
     let outgoing = Outgoing {
         image: identity,
-        pixels: &pixels,
+        body: Body::Pixels(&pixels),
         kind: Kind::Bare,
         effort: Effort::new(1),
     };
@@ -657,7 +651,7 @@ fn a_frame_of_a_stream_is_a_row_written_again_inline_and_a_swap_held() {
     for kind in [root, last] {
         let outgoing = Outgoing {
             image,
-            pixels: &pixels,
+            body: Body::Pixels(&pixels),
             kind,
             effort: Effort::new(1),
         };
@@ -1078,7 +1072,7 @@ fn what_the_terminal_keeps_is_four_bytes_a_pixel_unless_the_adapter_says_less() 
     let pixels = RgbaImage::new(5, 3);
     let outgoing = Outgoing {
         image: Identity::new(1),
-        pixels: &pixels,
+        body: Body::Pixels(&pixels),
         kind: Kind::Bare,
         effort: Effort::new(1),
     };

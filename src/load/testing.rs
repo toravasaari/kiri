@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 use crate::diagrams::{FormulaColors, Renderer, Request};
 use crate::images::{ImageError, ImageKey, Source};
 use crate::load::jobs::{Context, Fetch, Job, Loaded, What};
+use crate::load::lane::Task;
 use crate::load::loads::{Loads, STOPPING, Wanted};
 use crate::load::runner::{Done, Held, Queued, Runner, Threads};
 use crate::load::url::Fetched;
@@ -334,11 +335,22 @@ pub(crate) fn measured(source: &Source) -> Measured {
 
 /// A runner that runs nothing and notes each job it is given, in the
 /// order it is given them, as an `Arrival` that a test brings to come when
-/// it says.
+/// it says. The lane's work is done at once, or held in the [`Held`] it
+/// has.
 #[derive(Debug, Default, Clone)]
-pub(crate) struct Expecting(pub(crate) std::rc::Rc<std::cell::RefCell<Vec<(ImageKey, Arrival)>>>);
+pub(crate) struct Expecting(
+    pub(crate) std::rc::Rc<std::cell::RefCell<Vec<(ImageKey, Arrival)>>>,
+    Option<Held>,
+);
 
 impl Expecting {
+    /// A runner that notes its jobs as [`Expecting`] does, and holds the
+    /// lane's work until the [`Held`] that comes with it releases it.
+    pub(crate) fn holding_lane() -> (Self, Held) {
+        let held = Held::default();
+        (Self(Default::default(), Some(held.clone())), held)
+    }
+
     /// The first load noted that has not been taken, with its key.
     pub(crate) fn take(&self) -> (ImageKey, Arrival) {
         self.0.borrow_mut().remove(0)
@@ -358,6 +370,13 @@ impl Runner for Expecting {
 
     fn wait(&self, _: Duration) -> bool {
         true
+    }
+
+    fn work(&mut self, task: Task) {
+        match &self.1 {
+            Some(held) => held.hold(task),
+            None => task.finish(),
+        }
     }
 }
 

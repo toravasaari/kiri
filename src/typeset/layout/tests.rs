@@ -146,7 +146,7 @@ fn loading(key: impl Into<ImageKey>, placeholder: Placeholder) -> Inputs {
 
 /// The pixels of an image of `width` × `height`.
 fn pixels(width: u32, height: u32) -> crate::typeset::images::Source {
-    crate::typeset::images::Source::Raster(::image::RgbaImage::new(width, height))
+    crate::typeset::images::Source::Raster((::image::RgbaImage::new(width, height)).into())
 }
 
 #[test]

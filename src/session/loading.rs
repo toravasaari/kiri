@@ -388,7 +388,7 @@ mod tests {
     use crate::typeset::parse::parse;
 
     fn square(size: u32) -> Source {
-        Source::Raster(image::RgbaImage::new(size, size))
+        Source::Raster((image::RgbaImage::new(size, size)).into())
     }
 
     fn asked(evicted: bool, pages: bool) -> Asked {

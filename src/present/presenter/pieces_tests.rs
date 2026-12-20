@@ -150,7 +150,7 @@ fn pictures() -> (Images, [Vec<Rc<Placement>>; 2]) {
         let pixels = image::RgbaImage::from_pixel(width.into(), height.into(), colour);
         for (document, placements) in placements.iter_mut().enumerate() {
             let key = ImageKey::from(name).in_document(document);
-            images.insert(key.clone(), Ok(Source::Raster(pixels.clone())));
+            images.insert(key.clone(), Ok(Source::Raster((pixels.clone()).into())));
             placements.push(Rc::new(Placement::block(
                 key,
                 Size {

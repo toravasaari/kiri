@@ -196,7 +196,8 @@ fn an_opened_view_loads_its_images_from_its_own_directory() {
         hyperlinks: true,
         ..Capabilities::kitty(50)
     };
-    let pixels = || Source::Raster(image::RgbaImage::from_pixel(8, 8, image::Rgba([9; 4])));
+    let pixels =
+        || Source::Raster((image::RgbaImage::from_pixel(8, 8, image::Rgba([9; 4]))).into());
     let ran = Sim::new(50, 10)
         .caps(caps)
         .file("docs/a.md", "[go](sub/b.md)\n\n![top](top.png)\n")

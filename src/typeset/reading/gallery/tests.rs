@@ -35,11 +35,7 @@ fn inputs() -> Inputs {
 /// A raster image of 400 × 300 pixels, all of `colour`.
 fn raster(colour: [u8; 3]) -> Source {
     let [red, green, blue] = colour;
-    Source::Raster(RgbaImage::from_pixel(
-        400,
-        300,
-        image::Rgba([red, green, blue, 255]),
-    ))
+    Source::Raster((RgbaImage::from_pixel(400, 300, image::Rgba([red, green, blue, 255]))).into())
 }
 
 /// An animation of two frames of 20 × 20 pixels.

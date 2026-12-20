@@ -30,9 +30,10 @@ fn inputs() -> Inputs {
         })
     };
     let key = inputs.drawn(ImageKey::from("p.png"));
-    inputs
-        .images
-        .insert(key, Ok(Source::Raster(::image::RgbaImage::new(20, 20))));
+    inputs.images.insert(
+        key,
+        Ok(Source::Raster((::image::RgbaImage::new(20, 20)).into())),
+    );
     inputs
 }
 

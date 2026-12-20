@@ -144,11 +144,9 @@ impl Background {
 
 /// The pixels of an image `width` × `height` in `rgba`.
 pub(super) fn filled(width: u32, height: u32, rgba: [u8; 4]) -> crate::images::Source {
-    crate::images::Source::Raster(image::RgbaImage::from_pixel(
-        width,
-        height,
-        image::Rgba(rgba),
-    ))
+    crate::images::Source::Raster(
+        (image::RgbaImage::from_pixel(width, height, image::Rgba(rgba))).into(),
+    )
 }
 
 /// A pager for kitty in a window of 60 × `rows` showing `before`,

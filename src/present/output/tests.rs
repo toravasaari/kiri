@@ -353,7 +353,7 @@ fn two_toned(columns: u16, rows: u16) -> (Images, Rc<crate::typeset::images::siz
         })
     });
     let mut images = Images::new();
-    images.insert("s.png", Ok(Source::Raster(pixels)));
+    images.insert("s.png", Ok(Source::Raster((pixels).into())));
     let placement = Placement::block(ImageKey::from("s.png"), size, Shows::Image);
     (images, Rc::new(placement))
 }
@@ -983,7 +983,7 @@ fn embedded(row: u16, rows: u16, style: Style) -> (Line, Images) {
     let mut images = Images::new();
     let pixels =
         image::RgbaImage::from_pixel(30, 20 * u32::from(rows), image::Rgba([9, 9, 9, 255]));
-    images.insert("e.png", Ok(Source::Raster(pixels)));
+    images.insert("e.png", Ok(Source::Raster((pixels).into())));
     let embed = Embed::new(Rc::new(placement), row, rows);
     let spans = vec![
         Span::new("ab", Style::default()),
@@ -1724,4 +1724,54 @@ fn pin_the_nearest_256_index_of_both_rules() {
         let cell = palette256(&Sample::new(1, 1, &px), Set::ALL).cells[0];
         assert_eq!(cell.fg, Ink::Index(index), "blocks, {c:?}");
     }
+}
+
+/// The lines of a picture over 3 × 2 cells, after a line of text.
+fn text_and_picture(placement: &Rc<crate::typeset::images::size::Placement>) -> Vec<Line> {
+    let rows = (0..2).map(|row| Line::image(Rc::clone(placement), row));
+    std::iter::once(Line::blank()).chain(rows).collect()
+}
+
+#[test]
+fn a_picture_at_its_first_showing_waits_blank_for_its_still_and_builds_nothing() {
+    let (images, placement) = two_toned(3, 2);
+    let lines = text_and_picture(&placement);
+    let caps = Capabilities {
+        cell_pixels: Some((10, 20)),
+        ..Capabilities::kitty(40)
+    };
+    let mut encoder = Encoder::with(Sending::default(), &caps);
+    let mut writer = Writer::new(&images, &caps, Page::default(), &mut encoder);
+    let jobs = writer.still_jobs(&lines, 0..3);
+    assert_eq!(jobs.len(), 1, "its still is under way");
+    writer.start_frame();
+    let mut out = Vec::new();
+    row_in(&mut writer, &lines[1], 0, &mut out).unwrap();
+    let out = String::from_utf8_lossy(&out).into_owned();
+    assert!(!out.contains("\x1b_G"), "nothing sent: {out:?}");
+    assert!(!out.contains(graphics::PLACEHOLDER), "{out:?}");
+    assert!(out.contains("   "), "three blank cells: {out:?}");
+    assert!(
+        writer.waiting(),
+        "the loop looks for the still within a frame"
+    );
+    assert_eq!(writer.prepared_bytes(), 0);
+}
+
+#[test]
+fn printed_output_writes_a_large_raster_at_its_first_draw() {
+    let document = crate::typeset::parse::parse("Above\n\n![a photo](p.png)\n\nBelow\n");
+    let caps = Capabilities {
+        cell_pixels: Some((10, 20)),
+        ..Capabilities::kitty(80)
+    };
+    let mut inputs = crate::typeset::inputs::Inputs::new(caps);
+    let pixels = image::RgbaImage::from_pixel(600, 400, image::Rgba([90, 120, 30, 255]));
+    let source = crate::typeset::images::Source::Raster(pixels.into());
+    inputs.images.insert("p.png", Ok(source));
+    let mut out = Vec::new();
+    crate::present::render::render(&document, &inputs, &Sending::default(), &mut out).unwrap();
+    let out = String::from_utf8_lossy(&out);
+    assert_eq!(out.matches("\x1b_Ga=T,").count(), 1, "sent once");
+    assert!(out.contains(graphics::PLACEHOLDER));
 }

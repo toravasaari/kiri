@@ -567,7 +567,7 @@ fn origins_of(
 fn a_picture_in_a_paragraph_stands_in_the_place_of_its_alt_text() {
     let mut inputs = plain();
     let key = inputs.drawn("p.png");
-    let image = crate::typeset::images::Source::Raster(::image::RgbaImage::new(20, 20));
+    let image = crate::typeset::images::Source::Raster((::image::RgbaImage::new(20, 20)).into());
     inputs.images.insert(key, Ok(image));
     let (_, stream) = lay_out("before ![the alt](p.png) after\n", &inputs);
     let parts = pages(&stream);
@@ -665,7 +665,8 @@ fn code_shows_its_lines_and_its_tabs_as_wholes_in_a_band_and_wrapped() {
 fn with_image(key: crate::typeset::images::ImageKey, (width, height): (u32, u32)) -> Inputs {
     let mut inputs = plain();
     let key = inputs.drawn(key);
-    let image = crate::typeset::images::Source::Raster(::image::RgbaImage::new(width, height));
+    let image =
+        crate::typeset::images::Source::Raster((::image::RgbaImage::new(width, height)).into());
     inputs.images.insert(key, Ok(image));
     inputs
 }

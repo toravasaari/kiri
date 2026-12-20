@@ -520,6 +520,12 @@ impl Ledger {
         true
     }
 
+    /// The images checked through tmux that kitty has not yet answered for,
+    /// which [`Ledger::lose_away`] would take for lost.
+    pub(crate) fn unconfirmed(&self) -> &[Identity] {
+        &self.unconfirmed
+    }
+
     /// The terminal answered that it holds `id`: its tries start anew.
     pub(crate) fn held_by_terminal(&mut self, id: Identity) {
         self.again.remove(&id);

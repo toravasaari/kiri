@@ -36,11 +36,14 @@ fn inputs(caps: Capabilities) -> Inputs {
 
 /// A raster image of `width` × `height` pixels, all of `colour`.
 fn raster(width: u32, height: u32, colour: [u8; 3]) -> Source {
-    Source::Raster(RgbaImage::from_pixel(
-        width,
-        height,
-        image::Rgba([colour[0], colour[1], colour[2], 255]),
-    ))
+    Source::Raster(
+        (RgbaImage::from_pixel(
+            width,
+            height,
+            image::Rgba([colour[0], colour[1], colour[2], 255]),
+        ))
+        .into(),
+    )
 }
 
 fn page_id(lines: &[Line]) -> u64 {

@@ -1189,7 +1189,7 @@ fn laid_with_picture(
     let pixels = ::image::RgbaImage::new(400, 300);
     inputs
         .images
-        .insert(key.clone(), Ok(Source::Raster(pixels)));
+        .insert(key.clone(), Ok(Source::Raster((pixels).into())));
     if evicted {
         assert!(inputs.images.evict(&key).is_some());
     }

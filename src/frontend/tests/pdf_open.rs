@@ -100,8 +100,9 @@ fn a_slow_open_tells_that_it_waits_and_a_quick_one_says_nothing() {
             let width =
                 super::pdf::drawn_width([(595.0, 842.0), (842.0, 595.0), (300.0, 1200.0)][at]);
             let pixel = image::Rgba([0, 0, 255, 255]);
-            let picture =
-                crate::images::Source::Raster(image::RgbaImage::from_pixel(width, 8, pixel));
+            let picture = crate::images::Source::Raster(
+                (image::RgbaImage::from_pixel(width, 8, pixel)).into(),
+            );
             sim.loads_page(at + 1, width, std::time::Duration::ZERO, Ok(picture))
         });
         sim.keys(1000, "q").kiri(&["three-pages.pdf"])
@@ -127,7 +128,8 @@ fn the_pages_are_those_the_worker_opened_and_not_a_fixed_three() {
     for at in 1..=5 {
         let width = super::pdf::drawn_width(sizes[0]);
         let pixel = image::Rgba([0, 0, 255, 255]);
-        let picture = crate::images::Source::Raster(image::RgbaImage::from_pixel(width, 8, pixel));
+        let picture =
+            crate::images::Source::Raster((image::RgbaImage::from_pixel(width, 8, pixel)).into());
         sim = sim.loads_page(
             at,
             width,

@@ -451,9 +451,28 @@ fn an_image_file_on_its_own_is_scaled_to_the_window_and_paged_only_with_p() {
     assert!(status.success());
     assert!(!seen.contains(ENTER), "{seen:?}");
     assert_eq!(seen.matches("\x1b_Ga=T,").count(), 1, "{seen:?}");
+    // `r` once the picture is shown, as its first showing waits for its
+    // still, and `q` once the reload is told.
+    let prepare = |dir: &std::path::Path| {
+        let icon = crate::common::fixtures().join("images/icon.png");
+        std::fs::copy(icon, dir.join("a.png")).unwrap();
+    };
+    let told = |frames: &[String], _: &std::path::Path| {
+        (frames.iter()).any(|frame| text_of(frame).contains("nothing to reload"))
+    };
+    let stages = [
+        Stage {
+            when: &image_sent,
+            then: &|_| b"r",
+        },
+        Stage {
+            when: &told,
+            then: &|_| b"q",
+        },
+    ];
     let args = ["--mode", "kitty", "-p", "a.png"];
-    let (status, seen) = with_images("pager-image-p", &args, &[b"r", b"q"]);
-    assert!(status.success());
+    let (seen, stderr) = in_stages("pager-image-p", prepare, &args, false, &stages);
+    assert_eq!(stderr, "");
     assert!(seen.starts_with(ENTER), "{seen:?}");
     assert!(seen.ends_with(LEAVE), "{seen:?}");
     assert_eq!(seen.matches("\x1b_Ga=T,").count(), 1, "{seen:?}");
@@ -1054,6 +1073,14 @@ fn png(path: &std::path::Path, width: u32, color: [u8; 4], time: std::time::Syst
 
 const RED: [u8; 4] = [255, 0, 0, 255];
 
+/// How many images `frames` sent to the terminal.
+fn sends(frames: &[String]) -> usize {
+    frames
+        .iter()
+        .map(|frame| frame.matches("\x1b_Ga=T,").count())
+        .sum()
+}
+
 // Stays on a pseudo-terminal although `src/frontend/tests/reload.rs` has a
 // twin: it is the only test that reaches the real platform's `look`, so it
 // is the one that fails if image files lose their modification time.
@@ -1085,19 +1112,26 @@ fn a_reload_shows_images_whose_files_changed_in_time_or_in_length() {
         assert_eq!(before, after, "b.png must keep its length");
         b"r" as &'static [u8]
     };
-    let steps = [
-        Step {
-            frames: 1,
-            keys: &change,
+    // The files change once both images are shown, and kiri quits once
+    // the reload has sent both again. A count of frames would not do: a
+    // picture the reload deleted waits empty for its still, which comes
+    // off the loop at a moment of its own.
+    let shown = |frames: &[String], _: &std::path::Path| sends(frames) >= 2;
+    let sent_again =
+        |frames: &[String], dir: &std::path::Path| reloaded(frames, dir) && sends(frames) >= 2;
+    let stages = [
+        Stage {
+            when: &shown,
+            then: &change,
         },
-        // The frame that says it is reloading, the reload's, the one where
-        // the sizes of the images came, as they are measured first, and the
-        // one where the images came.
-        quit_after(5),
+        Stage {
+            when: &sent_again,
+            then: &|_| b"q",
+        },
     ];
     let args = ["--mode", "kitty", "images.md"];
-    let (status, seen) = in_steps_with("pager-reload-images", prepare, &args, &steps);
-    assert!(status.success());
+    let (seen, stderr) = in_stages("pager-reload-images", prepare, &args, false, &stages);
+    assert_eq!(stderr, "");
     // `a.png` and `b.png` are sent again, once they have loaded. Meanwhile
     // they show their alt text, with the band, sent apart and placed over
     // the screen, below it.

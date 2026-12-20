@@ -1,7 +1,8 @@
 //! The CPU lane: the work that takes the processor and waits for no file or
-//! program, which is the building of an animated picture's frames. It runs
-//! on a small pool of threads beside the loads' own, which wait for files
-//! and programs. The loads' threads are not held up by it, nor it by them.
+//! program, such as the frames of an animated picture and the stills prepared
+//! ahead. It runs on a small pool of threads beside the loads' own, which wait
+//! for files and programs. The loads' threads are not held up by it, nor it by
+//! them.
 //!
 //! The work is cut into pieces, and each piece goes back to the lane before
 //! the next, so that a build that the loads prefer does not wait behind a
@@ -16,7 +17,8 @@
 //! queue and the lane both read); a stopped task is dropped unstarted, as
 //! the queue drops a stopped job. The queue gives the lane its tasks
 //! through the `Runner`'s `work` (`Task::frames` is the building of a
-//! picture's frames).
+//! picture's frames; `src/load/stills.rs` makes a still's task with
+//! `Task::new`).
 
 use std::collections::HashMap;
 use std::io;
@@ -85,7 +87,7 @@ pub(crate) struct Task {
 
 impl std::fmt::Debug for Task {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "a build of {:?}", self.picture)
+        write!(f, "work for {:?}", self.picture)
     }
 }
 

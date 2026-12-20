@@ -372,9 +372,8 @@ impl Images {
             return Some(rows.clone());
         }
         let rows = match self.by_key.get(key)?.as_ref().ok()? {
-            Source::Raster(image) | Source::Dense { image, .. } | Source::Text { image, .. } => {
-                fractions(image)
-            }
+            Source::Raster(image) => fractions(image),
+            Source::Dense { image, .. } | Source::Text { image, .. } => fractions(image),
             Source::Animated(animation) => fractions(animation.first()),
             Source::Svg(svg) => {
                 let (width, height) = svg.size;

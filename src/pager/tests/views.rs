@@ -340,7 +340,7 @@ fn a_zoom_made_in_a_view_is_in_the_base_s_page_when_the_reader_returns() {
     let mut inputs = Inputs::new(caps);
     inputs.reading = Some(reading::reading());
     let picture = image::RgbaImage::from_pixel(100, 100, image::Rgba([255, 0, 0, 255]));
-    let picture = crate::images::Source::Raster(picture);
+    let picture = crate::images::Source::Raster((picture).into());
     inputs.images.insert("a.png", Ok(picture));
     let mut then = Then::new([]).opening([Reloaded::Document(rows(3))]);
     let base = crate::typeset::parse::parse("![a](a.png)\n");
@@ -370,7 +370,11 @@ fn closing_a_view_forgets_its_images_its_layout_and_tells_the_files() {
     let mut then = Then::new([]).opening([Reloaded::Document(rows(3))]);
     let (base, mut inputs) = (numbers(30), narrow());
     let held = |document| ImageKey::from("x.png").in_document(document);
-    let picture = || Ok(crate::images::Source::Raster(image::RgbaImage::new(1, 1)));
+    let picture = || {
+        Ok(crate::images::Source::Raster(
+            (image::RgbaImage::new(1, 1)).into(),
+        ))
+    };
     inputs.images.insert(held(0), picture());
     let mut terminal = Fake::new(40, 8, &[]);
     let options = plain(&mut then);

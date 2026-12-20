@@ -175,7 +175,7 @@ pub(super) fn drive(
 
 /// A picture of a page of 800 by 400 pixels.
 pub(super) fn picture(_: usize) -> Result<Source, ImageError> {
-    Ok(Source::Raster(image::RgbaImage::new(800, 400)))
+    Ok(Source::Raster((image::RgbaImage::new(800, 400)).into()))
 }
 
 #[test]
@@ -225,7 +225,7 @@ fn a_page_that_ends_in_a_limit_turns_the_drawing_ahead_off() {
 fn scrolling_through_pages_taller_than_the_window_draws_the_next_ones() {
     // Pages of 800 by 1200 pixels in a window of 800 by 480 (24 rows less
     // the status line): a page takes more than two windows.
-    let tall = |_| Ok(Source::Raster(image::RgbaImage::new(800, 1200)));
+    let tall = |_| Ok(Source::Raster((image::RgbaImage::new(800, 1200)).into()));
     let keys: Vec<&[u8]> = vec![b" ", b" ", b" ", b" ", b" ", b" ", b"q"];
     let run = run_of(pages_of(10, 300.0), &keys, None, tall);
     // Six page downs of 480 pixels end in page 3 (2400 to 3600 pixels), so

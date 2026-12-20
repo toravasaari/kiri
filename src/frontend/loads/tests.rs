@@ -19,7 +19,7 @@ fn expecting(names: &[&str]) -> (Loads, Vec<crate::load::testing::Arrival>) {
 }
 
 fn square() -> Result<Source, ImageError> {
-    Ok(Source::Raster(image::RgbaImage::new(2, 2)))
+    Ok(Source::Raster((image::RgbaImage::new(2, 2)).into()))
 }
 
 #[test]

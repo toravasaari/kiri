@@ -2,7 +2,7 @@ use std::ops::Range;
 use std::rc::Rc;
 
 use super::*;
-use crate::present::adapter::Inset;
+use crate::present::adapter::{Body, Inset};
 use crate::typeset::caps::KittyGraphics;
 use crate::typeset::images::size::{Placement, Shows, Size};
 use crate::typeset::images::{ImageKey, Images};
@@ -57,7 +57,7 @@ fn bytes(write: impl FnOnce(&mut Vec<u8>) -> io::Result<()>) -> Vec<u8> {
 fn outgoing(pixels: &RgbaImage, kind: Kind) -> Outgoing<'_> {
     Outgoing {
         image: IMAGE,
-        pixels,
+        body: Body::Pixels(pixels),
         kind,
         effort: Effort::new(1),
     }

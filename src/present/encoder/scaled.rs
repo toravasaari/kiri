@@ -15,10 +15,11 @@ use std::time::Duration;
 use image::RgbaImage;
 
 use super::frames::{self, Frames};
-use super::{Overlays, Pages, fit, fit_frame, line_of, selected_number};
-use crate::present::adapter::{self, Cells, Identity, Kind, Outgoing};
+use super::{Overlays, Pages, fit, fit_frame, line_of, seal, selected_number};
+use crate::present::adapter::{
+    self, Body, Cells, Identity, Kind, Outgoing, PrepareStill, PreparedStill,
+};
 use crate::typeset::caps::{Capabilities, Effort};
-use crate::typeset::images::build::framed;
 use crate::typeset::images::marks::{self, State};
 use crate::typeset::images::size::{Placement, Shows};
 use crate::typeset::images::{ImageKey, Images, Placeholder, ReadingKey, Source};
@@ -28,7 +29,11 @@ use crate::typeset::reading::animated::Pic;
 /// An image scaled to the cells it covers, and its id.
 pub(super) struct Scaled {
     pub(super) id: Identity,
+    /// Empty for a still prepared off the loop, which is sent as prepared.
     pub(super) pixels: RgbaImage,
+    /// The still made ready to send, for a held adapter: what is sent
+    /// instead of `pixels`.
+    prepared: Option<PreparedStill>,
     pub(super) cells: Cells,
     /// For an animation the terminal plays: how long the first frame
     /// stays, and the frames after it, each with how long it stays.
@@ -126,33 +131,43 @@ impl Scaled {
                 marks::draw(&mut pixels, (x, y, width, height), mark);
             }
         }
-        if let Some(frame) = frame.filter(|_| !outlined) {
-            framed(&mut pixels, cell.1, frame);
-        }
-        let cells = Cells {
-            columns: placement.size.columns,
-            rows: placement.size.rows,
-        };
-        let (width, height) = pixels.dimensions();
-        // The terminal scales an image whose pixels are not its cells'.
-        debug_assert_eq!(
-            (width, height),
-            (
-                u32::from(cells.columns) * u32::from(cell.0),
-                u32::from(cells.rows) * u32::from(cell.1)
-            ),
-            "the pixels of {key} are not its {}×{} cells",
-            cells.columns,
-            cells.rows,
-        );
-        let id = Identity::of(pixels.as_raw(), width, height, cells, run);
+        let cells = Cells::of(placement.size);
+        let (pixels, id) = seal(pixels, size, cell, frame.filter(|_| !outlined), run);
         Ok(Self {
             id,
             pixels,
+            prepared: None,
             cells,
             first_gap: Duration::ZERO,
             later: Vec::new(),
         })
+    }
+
+    /// The image made ready to send by `maker`, when it is a still: the
+    /// pixels are scanned and compressed once, here, and sent as they are
+    /// made. An animation, or an adapter that has no maker, is left as it is.
+    pub(super) fn prepared(
+        mut self,
+        maker: Option<&dyn PrepareStill>,
+        effort: Effort,
+    ) -> io::Result<Self> {
+        if let (Some(maker), true) = (maker, self.later.is_empty()) {
+            self.prepared = Some(maker.prepare(&self.pixels, effort)?);
+        }
+        Ok(self)
+    }
+
+    /// The still `still`, prepared off the loop with the id `id` for an
+    /// image over `cells`: what is sent is that, and no pixels are kept.
+    pub(super) fn prepared_off_the_loop(id: Identity, cells: Cells, still: PreparedStill) -> Self {
+        Self {
+            id,
+            pixels: RgbaImage::new(0, 0),
+            prepared: Some(still),
+            cells,
+            first_gap: Duration::ZERO,
+            later: Vec::new(),
+        }
     }
 
     /// The pixels of a frame, drawn for the image over `cells`.
@@ -162,6 +177,7 @@ impl Scaled {
         Self {
             id,
             pixels,
+            prepared: None,
             cells,
             first_gap: Duration::ZERO,
             later: Vec::new(),
@@ -228,16 +244,20 @@ impl Scaled {
         let last = self.later.len().saturating_sub(1);
         let frames = (self.later.iter().enumerate()).map(|(at, (pixels, gap))| Outgoing {
             image,
-            pixels,
+            body: Body::Pixels(pixels),
             kind: Kind::Frame {
                 gap: *gap,
                 last: at == last,
             },
             effort,
         });
+        let body = match &self.prepared {
+            Some(prepared) => prepared.body(),
+            None => Body::Pixels(&self.pixels),
+        };
         let root = Outgoing {
             image,
-            pixels: &self.pixels,
+            body,
             kind: root,
             effort,
         };

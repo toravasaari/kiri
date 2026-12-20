@@ -155,11 +155,9 @@ fn a_picture_of_the_first_page_is_held_while_the_loop_lays_the_rest_out_and_when
     let mut inputs = reading_on(Capabilities::kitty_with_cells(80));
     inputs.images.insert(
         "a.png",
-        Ok(Source::Raster(image::RgbaImage::from_pixel(
-            40,
-            20,
-            image::Rgba([255, 0, 0, 255]),
-        ))),
+        Ok(Source::Raster(
+            (image::RgbaImage::from_pixel(40, 20, image::Rgba([255, 0, 0, 255]))).into(),
+        )),
     );
     let options = Options {
         reading: Some(super::reading::reading()),

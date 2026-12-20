@@ -241,11 +241,14 @@ fn a_band_taller_than_the_placeholder_limit_is_cut_into_slices_of_30_rows() {
 
 /// A raster image of `width` × `height` pixels, all of `colour`.
 fn raster(width: u32, height: u32, colour: [u8; 3]) -> Source {
-    Source::Raster(RgbaImage::from_pixel(
-        width,
-        height,
-        image::Rgba([colour[0], colour[1], colour[2], 255]),
-    ))
+    Source::Raster(
+        (RgbaImage::from_pixel(
+            width,
+            height,
+            image::Rgba([colour[0], colour[1], colour[2], 255]),
+        ))
+        .into(),
+    )
 }
 
 /// The first part's pixels of the page that `lines` show.

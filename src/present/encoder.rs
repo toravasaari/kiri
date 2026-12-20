@@ -10,15 +10,19 @@
 //!
 //! The animations' frames are in `frames.rs`, reading mode's pages and bands
 //! in `pages.rs`, the held terminal's life (delete, answered, lost, send
-//! again) in `held.rs`, and the scaled picture with its bytes in `scaled.rs`.
+//! again) in `held.rs`, the scaled picture with its bytes in `scaled.rs`, and
+//! the stills prepared off the loop in `stills.rs`.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::{self, Write};
 use std::num::NonZeroU32;
 use std::ops::Range;
 use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use image::RgbaImage;
+#[cfg(test)]
 use image::imageops;
 
 use crate::present::adapter::{self, Adapter, Cells, Identity, Inset, Sending};
@@ -26,7 +30,7 @@ use crate::present::chosen::Chosen;
 use crate::typeset::caps::{Capabilities, Playback};
 use crate::typeset::color::Color;
 use crate::typeset::images::animation::{Animation, Plays};
-use crate::typeset::images::build::Signature;
+use crate::typeset::images::build::{Signature, StillJob, framed, on_canvas};
 use crate::typeset::images::marks::State;
 use crate::typeset::images::size::{Placement, Shows, Size, cell_size};
 use crate::typeset::images::{ImageKey, Images, PlacedKey, ReadingKey, Source};
@@ -40,11 +44,13 @@ mod held;
 mod inline;
 mod pages;
 mod scaled;
+mod stills;
 use crate::present::ledger::{Held, Kept, Ledger, Moves};
 #[cfg(test)]
 use crate::typeset::style::ImageRow;
 use crate::typeset::style::Line;
 use scaled::Scaled;
+pub use stills::ReadyStill;
 
 /// What the terminal is told to do with an animation, by its image.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -152,6 +158,14 @@ pub struct Encoder {
     part_backgrounds: HashMap<Placement, Option<[u8; 3]>>,
     /// The frames the adapter prepared slices of, by place and picture.
     prepared: HashMap<(Placement, ImageKey), Prepared>,
+    /// The stills prepared off the loop that wait for a draw, by placement
+    /// (`stills.rs`).
+    ready: HashMap<Placement, ReadyStill>,
+    /// What the share of the stills prepared off the loop keeps (`stills.rs`).
+    share: stills::Share,
+    /// What the stills prepared off the loop came to for the placements that
+    /// wait for them (`stills.rs`).
+    waits: stills::Waits,
     /// The pixels of the image scaled last for a terminal that holds no
     /// images, which its adapter asks for when it draws that image's rows.
     last_scaled: Option<(Identity, Rc<RgbaImage>)>,
@@ -216,6 +230,9 @@ impl Encoder {
             written: HashMap::new(),
             part_backgrounds: HashMap::new(),
             prepared: HashMap::new(),
+            ready: HashMap::new(),
+            share: stills::Share::default(),
+            waits: stills::Waits::default(),
             last_scaled: None,
             drawn_frames: HashMap::new(),
             budget: adapter.facts().stores_at_most,
@@ -469,15 +486,24 @@ impl Encoder {
             self.ledger.touch(id);
             return Ok(id);
         }
-        let scaled = Scaled::new(
-            placement,
-            images,
-            (&self.pages, &self.overlays),
-            cell,
-            self.sending.image_run,
-            frame_of(placement, caps),
-            &marks,
-        )?;
+        // A still prepared off the loop is sent as it is; any other is made
+        // here.
+        let scaled = match self.take_prepared(placement, images, caps) {
+            Some(scaled) => scaled,
+            None => Scaled::new(
+                placement,
+                images,
+                (&self.pages, &self.overlays),
+                cell,
+                self.sending.image_run,
+                frame_of(placement, caps),
+                &marks,
+            )?
+            .prepared(
+                self.adapter.preparing_still().as_deref(),
+                self.sending.effort,
+            )?,
+        };
         let held = Held {
             id: scaled.id,
             cell,
@@ -488,6 +514,7 @@ impl Encoder {
         let old = self.ledger.put_still(placement.clone(), held);
         self.ledger
             .weigh(scaled.id, scaled.bytes(held_of(&mut self.adapter)?));
+        self.terminal_holds(placement, scaled.id);
         if let Some(old) = old {
             if old.id == scaled.id && old.sent {
                 return Ok(scaled.id);
@@ -588,7 +615,7 @@ impl Encoder {
                 continue;
             };
             asked.push(id);
-            held_of(&mut self.adapter)?.check(id, cells_of_size(seen.placement.size), out)?;
+            held_of(&mut self.adapter)?.check(id, Cells::of(seen.placement.size), out)?;
         }
         Ok(())
     }
@@ -622,6 +649,7 @@ impl Encoder {
             return Err(error);
         } else {
             self.ledger.forget(old);
+            self.waits.deleted(old);
         }
         Ok(())
     }
@@ -671,6 +699,7 @@ impl Encoder {
             .retain(|placement, _| placed.contains(placement));
         self.part_backgrounds
             .retain(|placement, _| placed.contains(placement));
+        self.ready.retain(|placement, _| placed.contains(placement));
         self.settle_pins();
         self.ledger.keep(&moves, &bands, cell);
     }
@@ -680,6 +709,7 @@ impl Encoder {
     /// of are deleted when it has been drawn, by [`Encoder::delete_unused`].
     pub fn start_frame(&mut self) {
         self.ledger.tick();
+        self.waits.start_frame();
         self.drawn_frames.clear();
         let drawn = std::mem::take(&mut self.drawn);
         self.overlays.retain(|hash, _| drawn.contains(hash));
@@ -728,9 +758,9 @@ fn frame_of(placement: &Placement, caps: &Capabilities) -> Option<([u8; 3], Rang
     Some(([red, green, blue], frame.rows.clone()))
 }
 
-/// A transparent canvas of the cells of `size`, each of `cell` pixels.
-fn canvas(size: Size, cell: (u16, u16)) -> RgbaImage {
-    RgbaImage::new(
+/// The pixels of the cells of `size`, each of `cell` pixels.
+fn canvas(size: Size, cell: (u16, u16)) -> (u32, u32) {
+    (
         u32::from(size.columns) * u32::from(cell.0),
         u32::from(size.rows) * u32::from(cell.1),
     )
@@ -744,11 +774,13 @@ fn fit_frame(
     placement: &Placement,
     cell: (u16, u16),
 ) -> RgbaImage {
-    let mut canvas = canvas(placement.size, cell);
     let image = animation.render(index, placement.size.width, placement.size.height);
     let at = placement.at;
-    imageops::replace(&mut canvas, &image, i64::from(at.0), i64::from(at.1));
-    canvas
+    on_canvas(
+        &image,
+        canvas(placement.size, cell),
+        (i64::from(at.0), i64::from(at.1)),
+    )
 }
 
 /// [`Encoder::still_marks`] for the states `marks`, which a closure that
@@ -772,14 +804,6 @@ fn cells_of(rect: &Rect) -> Cells {
     Cells {
         columns: rect.columns.end - rect.columns.start,
         rows: rect.rows.end - rect.rows.start,
-    }
-}
-
-/// The cells of `size`, as the terminal is told them.
-fn cells_of_size(size: Size) -> Cells {
-    Cells {
-        columns: size.columns,
-        rows: size.rows,
     }
 }
 
@@ -807,11 +831,61 @@ fn counted(plays: Plays) -> Option<NonZeroU32> {
 /// when the cells are `cell` pixels, and scales it as a whole when they are
 /// not.
 fn fit(source: &Source, size: Size, at: (i32, i32), cell: (u16, u16)) -> RgbaImage {
-    let mut canvas = canvas(size, cell);
+    lay(source, size, (i64::from(at.0), i64::from(at.1)), cell)
+}
+
+/// [`fit`] with `at` in the wide type the lane's jobs keep it in.
+fn lay(source: &Source, size: Size, at: (i64, i64), cell: (u16, u16)) -> RgbaImage {
     let image = source.render(size.width, size.height);
-    imageops::replace(&mut canvas, &image, i64::from(at.0), i64::from(at.1));
-    canvas
+    on_canvas(&image, canvas(size, cell), at)
+}
+
+/// What a still's pixels come to when they are done: the selection frame
+/// `frame` round them when there is one, and the identity they are sent
+/// under, from `run` too. The loop ends [`Scaled::new`] with it, and
+/// [`still`] makes the lane's stills with it.
+fn seal(
+    mut pixels: RgbaImage,
+    size: Size,
+    cell: (u16, u16),
+    frame: Option<([u8; 3], Range<u16>)>,
+    run: Option<u64>,
+) -> (RgbaImage, Identity) {
+    if let Some(frame) = frame {
+        framed(&mut pixels, cell.1, frame);
+    }
+    let cells = Cells::of(size);
+    let (width, height) = pixels.dimensions();
+    // The terminal scales an image whose pixels are not its cells'.
+    debug_assert_eq!(
+        (width, height),
+        canvas(size, cell),
+        "the pixels are not their {}×{} cells",
+        cells.columns,
+        cells.rows,
+    );
+    let id = Identity::of(pixels.as_raw(), width, height, cells, run);
+    (pixels, id)
+}
+
+/// The pixels and the identity of the raster still `job` lists: the picture
+/// laid on the canvas of its cells as [`fit`] does it, framed when selected.
+/// `None` when `stop` is set once the picture is laid, before the frame and
+/// the hash.
+pub(crate) fn still(job: &StillJob, stop: &AtomicBool) -> Option<(RgbaImage, Identity)> {
+    let source = Source::Raster(Arc::clone(&job.picture));
+    let pixels = lay(&source, job.size, job.at, job.cell);
+    if stop.load(Ordering::SeqCst) {
+        return None;
+    }
+    Some(seal(
+        pixels,
+        job.size,
+        job.cell,
+        job.selected.clone(),
+        job.run,
+    ))
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

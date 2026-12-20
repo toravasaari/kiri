@@ -18,10 +18,10 @@ fn pictures(width: u32, height: u32) -> Images {
     let mut images = Images::new();
     images.insert(
         formula_key("x"),
-        Ok(Source::Raster(quadrants(width, height))),
+        Ok(Source::Raster((quadrants(width, height)).into())),
     );
-    images.insert("p.png", Ok(Source::Raster(quadrants(16, 16))));
-    images.insert("t.png", Ok(Source::Raster(quadrants(40, 90))));
+    images.insert("p.png", Ok(Source::Raster((quadrants(16, 16)).into())));
+    images.insert("t.png", Ok(Source::Raster((quadrants(40, 90)).into())));
     images
 }
 

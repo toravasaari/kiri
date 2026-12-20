@@ -39,6 +39,7 @@ mod bar_place;
 mod budget;
 mod commands;
 mod files;
+mod first_showing;
 mod following;
 mod forward;
 mod going_on;
@@ -399,7 +400,7 @@ impl Terminal for Fake {
 
     fn holds(&mut self, images: &Images, copies: &dyn Fn() -> Copies) {
         let copied = copies();
-        let held = crate::session::eviction::total(images, &copied);
+        let held = crate::session::eviction::total(images, &copied, 0);
         self.held.push((self.waits.len(), held));
         self.copied.push(copied);
     }
@@ -822,7 +823,7 @@ fn document_part(frame: &str, row: u16) -> &str {
 /// The pixels of the image the tests of images show: a square of
 /// 20 pixels in `rgba`.
 fn square(rgba: [u8; 4]) -> crate::images::Source {
-    crate::images::Source::Raster(image::RgbaImage::from_pixel(20, 20, image::Rgba(rgba)))
+    crate::images::Source::Raster((image::RgbaImage::from_pixel(20, 20, image::Rgba(rgba))).into())
 }
 
 /// A document that shows the image `square.png`, and inputs for kitty

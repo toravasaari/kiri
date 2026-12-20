@@ -82,7 +82,7 @@ The pure parts of loading images, with the store of what was loaded.
 | File | What it does |
 |---|---|
 | [`animation.rs`](../src/typeset/images/animation.rs) | The frames of an animated GIF, WebP or APNG, composed to full frames. Tests: `tests.rs`. |
-| [`build.rs`](../src/typeset/images/build.rs) | Building the frames of an animated picture, off the pager's loop: a pure function over owned inputs, so that a thread of its own can run it. Tests: `tests.rs`. |
+| [`build.rs`](../src/typeset/images/build.rs) | Pictures laid on the canvas of their cells, and the frames of an animated picture built off the loop. Tests: `tests.rs`. |
 | [`decode.rs`](../src/typeset/images/decode.rs) | Decoding image files, raster and SVG, each within a size limit. Tests: `tests.rs`. |
 | [`drawn.rs`](../src/typeset/images/drawn.rs) | Diagrams made into images as their renderer drew them. Tests: `tests.rs`. |
 | [`error.rs`](../src/typeset/images/error.rs) | `ImageError`: why an image could not be loaded, in words for a warning. |
@@ -268,6 +268,7 @@ Block characters as an image: a picture cut into cells, each drawn with a charac
 | [`inline.rs`](../src/present/encoder/inline.rs) | The encoder's side of an Inline adapter: the identity of the image a row shows, and the pixels the adapter asks for to draw the row itself. Tests: `tests.rs`. |
 | [`pages.rs`](../src/present/encoder/pages.rs) | The pages of reading mode as the encoder sends them: a part of a page as an image, the overlay drawn over it and the bands of a picture that is loading. |
 | [`scaled.rs`](../src/present/encoder/scaled.rs) | An image scaled to the cells it covers, as the encoder sends it: its id, its pixels, and for an animation the frames and how long each stays. |
+| [`stills.rs`](../src/present/encoder/stills.rs) | The stills prepared off the loop, as the encoder lists, takes and lets go of them: a draw sends a placement's still as it was prepared. Tests: `tests.rs`. |
 
 ### [`src/present/kitty/`](../src/present/kitty/mod.rs)
 
@@ -279,6 +280,7 @@ kitty's escape sequences: the graphics protocol, the text sizing protocol, and t
 | [`graphics.rs`](../src/present/kitty/graphics.rs) | kitty's graphics protocol: sending images and showing them with Unicode placeholders, or placed one row at a time. Tests: `tests.rs`. |
 | [`placed.rs`](../src/present/kitty/placed.rs) | kitty's graphics protocol behind the adapter contract without Unicode placeholders: each row of an image is placed over blank cells. Tests: `tests.rs`. |
 | [`query.rs`](../src/present/kitty/query.rs) | Queries that tell whether a terminal speaks kitty's protocols, and how to read the answers. |
+| [`still.rs`](../src/present/kitty/still.rs) | What kitty's adapters make of a still ahead of its sending: its payload, compressed, and whether it is opaque. |
 | [`text.rs`](../src/present/kitty/text.rs) | kitty's text sizing protocol (OSC 66). |
 
 ### `src/present/presenter/`
@@ -433,11 +435,12 @@ Loading: the platform's work of reading files and running the programs that draw
 | [`builds.rs`](../src/load/builds.rs) | The builds of the frames of animated pictures: a build is a job for each place the picture is shown, and comes as one result or a piece at a time. |
 | [`fonts.rs`](../src/load/fonts.rs) | The system's fonts: the one place that scans them. |
 | [`jobs.rs`](../src/load/jobs.rs) | The kinds of work the loads do: what is fetched, what is computed from it, and how an image is loaded from a job. |
-| [`lane.rs`](../src/load/lane.rs) | The CPU lane: the work that takes the processor and waits for no file or program, which is the building of an animated picture's frames. Tests: `tests.rs`. |
+| [`lane.rs`](../src/load/lane.rs) | The CPU lane: the work that takes the processor and waits for no file or program, such as the frames of an animated picture and the stills prepared ahead. Tests: `tests.rs`. |
 | [`loads.rs`](../src/load/loads.rs) | The loads in the background: the document shows at once, and each image comes as it is ready. Tests: `tests.rs`. |
 | [`order.rs`](../src/load/order.rs) | The order of the images that the loads prefer, and taking the next of what waits by it: the loads' queue and the CPU lane both wait in it. |
 | [`renderers.rs`](../src/load/renderers.rs) | The renderers a run draws with, and the threads that draw several diagrams at once. |
 | [`runner.rs`](../src/load/runner.rs) | The runner of the loads: where the jobs that `Loads::reconcile` starts run. |
+| [`stills.rs`](../src/load/stills.rs) | The stills prepared off the loop: a raster picture near the view laid on its canvas, given its id and made ready to send on the CPU lane. Tests: `tests.rs`. |
 | [`theme.rs`](../src/load/theme.rs) | Reading a theme file: the file's text is read here, and turned into a theme by `typeset::theme::parse`, which does no I/O. |
 | [`threads.rs`](../src/load/threads.rs) | Starting the threads that the loads' queue and the CPU lane work on, with the stack of the main thread. |
 | [`url.rs`](../src/load/url.rs) | Loading the image at a URL: the local file a path or a `file:` URL names, opened and read up to a size limit, and a `data:` URL decoded. |
@@ -470,7 +473,7 @@ The interactive pager: the document on a screen of its own, scrolled with keys. 
 
 | File | What it does |
 |---|---|
-| [`animate.rs`](../src/pager/animate.rs) | The pager's side of animated images: what the loop does with the animations the state engine decided on (`src/session/animation.rs`). |
+| [`animate.rs`](../src/pager/animate.rs) | The pager's side of animated images and of the pictures built off the loop: what the loop does with the animations the state engine decided on. |
 | [`away.rs`](../src/pager/away.rs) | The pager's side of a pane that tmux hid: the loop tells the encoder's ledger, which knows what may be lost meanwhile, and draws again when something was. |
 | [`copies.rs`](../src/pager/copies.rs) | The pager's handle on reading mode's scaled copies: their weights for the budget, and the copies it lets go of. |
 | [`extend.rs`](../src/pager/extend.rs) | How a layout goes on after it was made: near the view, in idle time, and to a place. |

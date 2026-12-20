@@ -110,7 +110,10 @@ pub fn transmit(
     cells: Cells,
     effort: Effort,
 ) -> io::Result<()> {
-    send_over(out, id, pixels, cells, is_opaque(pixels), effort)
+    check_cells(cells)?;
+    let (opaque, payload) = prepared(pixels, effort)?;
+    let size = (pixels.width, pixels.height);
+    transmit_prepared(out, id, size, (cells, opaque), &payload)
 }
 
 /// [`transmit`] that always sends four bytes a pixel: the terminal widens an
@@ -122,7 +125,7 @@ pub fn transmit_rgba(
     cells: Cells,
     effort: Effort,
 ) -> io::Result<()> {
-    send_over(out, id, pixels, cells, false, effort)
+    send_over(out, id, pixels, cells, effort)
 }
 
 /// Whether every pixel of `pixels` has an alpha of 255, so that [`transmit`]
@@ -141,25 +144,81 @@ fn send_over(
     id: Identity,
     pixels: &Pixels,
     cells: Cells,
-    rgb: bool,
     effort: Effort,
 ) -> io::Result<()> {
+    check_cells(cells)?;
+    let payload = compressed(pixels, false, effort)?;
+    announce(
+        out,
+        id,
+        (pixels.width, pixels.height),
+        cells,
+        false,
+        &payload,
+    )
+}
+
+fn check_cells(cells: Cells) -> io::Result<()> {
     if !(1..=MAX_CELLS).contains(&cells.columns) || !(1..=MAX_CELLS).contains(&cells.rows) {
         return Err(invalid(&format!(
             "an image covers 1 to {MAX_CELLS} rows and columns"
         )));
     }
-    let payload = compressed(pixels, rgb, effort)?;
+    Ok(())
+}
+
+/// Writes the transmission of image `id` of `size` pixels, whose `payload`
+/// is made, with a virtual placement over `cells`.
+fn announce(
+    out: &mut impl Write,
+    id: Identity,
+    size: (u32, u32),
+    cells: Cells,
+    rgb: bool,
+    payload: &[u8],
+) -> io::Result<()> {
     let keys = format!(
         "a=T,U=1,q=2,f={},o=z,i={},s={},v={},c={},r={}",
         if rgb { 24 } else { 32 },
         id.value(),
-        pixels.width,
-        pixels.height,
+        size.0,
+        size.1,
         cells.columns,
         cells.rows
     );
-    write_chunks(out, &keys, &payload)
+    write_chunks(out, &keys, payload)
+}
+
+/// What [`transmit`] and [`transmit_unplaced`] send of `pixels`, made ahead:
+/// whether they are opaque, and the payload, compressed as `effort` says.
+pub fn prepared(pixels: &Pixels, effort: Effort) -> io::Result<(bool, Vec<u8>)> {
+    let opaque = is_opaque(pixels);
+    Ok((opaque, compressed(pixels, opaque, effort)?))
+}
+
+/// [`transmit`] of a still whose payload [`prepared`] made, of `size`
+/// pixels.
+pub fn transmit_prepared(
+    out: &mut impl Write,
+    id: Identity,
+    size: (u32, u32),
+    (cells, opaque): (Cells, bool),
+    payload: &[u8],
+) -> io::Result<()> {
+    check_cells(cells)?;
+    announce(out, id, size, cells, opaque, payload)
+}
+
+/// [`transmit_unplaced`] of a still whose payload [`prepared`] made, of
+/// `size` pixels.
+pub fn transmit_unplaced_prepared(
+    out: &mut impl Write,
+    id: Identity,
+    size: (u32, u32),
+    opaque: bool,
+    payload: &[u8],
+) -> io::Result<()> {
+    store_payload(out, id, size, opaque, payload)
 }
 
 /// Sends `pixels` as image `id`, compressed, without placing it: a
@@ -170,26 +229,31 @@ pub fn transmit_only(
     pixels: &Pixels,
     effort: Effort,
 ) -> io::Result<()> {
-    store(out, id, pixels, false, effort)
+    store(out, id, pixels, effort)
 }
 
-/// Sends `pixels` as image `id`, compressed, without placing it: as RGB
-/// when `rgb`.
-fn store(
+/// Sends `pixels` as image `id`, compressed, without placing it, with their
+/// alpha.
+fn store(out: &mut impl Write, id: Identity, pixels: &Pixels, effort: Effort) -> io::Result<()> {
+    let payload = compressed(pixels, false, effort)?;
+    store_payload(out, id, (pixels.width, pixels.height), false, &payload)
+}
+
+fn store_payload(
     out: &mut impl Write,
     id: Identity,
-    pixels: &Pixels,
+    size: (u32, u32),
     rgb: bool,
-    effort: Effort,
+    payload: &[u8],
 ) -> io::Result<()> {
     let keys = format!(
         "a=t,q=2,f={},o=z,i={},s={},v={}",
         if rgb { 24 } else { 32 },
         id.value(),
-        pixels.width,
-        pixels.height
+        size.0,
+        size.1
     );
-    write_chunks(out, &keys, &compressed(pixels, rgb, effort)?)
+    write_chunks(out, &keys, payload)
 }
 
 /// Sends `pixels` as image `id`, compressed, without placing it, as RGB
@@ -201,7 +265,8 @@ pub fn transmit_unplaced(
     pixels: &Pixels,
     effort: Effort,
 ) -> io::Result<()> {
-    store(out, id, pixels, is_opaque(pixels), effort)
+    let (opaque, payload) = prepared(pixels, effort)?;
+    transmit_unplaced_prepared(out, id, (pixels.width, pixels.height), opaque, &payload)
 }
 
 /// Adds `pixels` to image `id` as its next frame, shown for `gap` before
