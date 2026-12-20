@@ -25,6 +25,16 @@
 //! terminal holds by picture key is kept here, in step with what is sent,
 //! deleted and lost; a resize or a selection of a picture shown finds it held
 //! and is drawn on the loop at once.
+//!
+//! The ledger does not keep this record: it keys its stills by placement and
+//! its frames by placement, picture and frame number, and it finds a picture's
+//! ids only among its animation frames, so it has no lookup of a picture's
+//! stills by key. A resize's take-back needs the ids the ledger keeps, and the
+//! test `a_picture_whose_resized_still_the_budget_deleted_waits_as_a_first_showing`
+//! pins what a deleted still of a resized picture leaves behind. Six call sites
+//! keep the record in step: `terminal_holds` adds an id; `let_go` and `delete`
+//! (`held.rs`) remove a deleted one; `lost_away` (`held.rs`) removes the ids
+//! that may be lost; `lost` and `delete_all` (`held.rs`) clear it.
 
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
