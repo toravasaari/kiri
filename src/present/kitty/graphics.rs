@@ -125,7 +125,7 @@ pub fn transmit_rgba(
     cells: Cells,
     effort: Effort,
 ) -> io::Result<()> {
-    send_over(out, id, pixels, cells, false, effort)
+    send_over(out, id, pixels, cells, effort)
 }
 
 /// Whether every pixel of `pixels` has an alpha of 255, so that [`transmit`]
@@ -144,12 +144,18 @@ fn send_over(
     id: Identity,
     pixels: &Pixels,
     cells: Cells,
-    rgb: bool,
     effort: Effort,
 ) -> io::Result<()> {
     check_cells(cells)?;
-    let payload = compressed(pixels, rgb, effort)?;
-    announce(out, id, (pixels.width, pixels.height), cells, rgb, &payload)
+    let payload = compressed(pixels, false, effort)?;
+    announce(
+        out,
+        id,
+        (pixels.width, pixels.height),
+        cells,
+        false,
+        &payload,
+    )
 }
 
 fn check_cells(cells: Cells) -> io::Result<()> {
@@ -223,20 +229,14 @@ pub fn transmit_only(
     pixels: &Pixels,
     effort: Effort,
 ) -> io::Result<()> {
-    store(out, id, pixels, false, effort)
+    store(out, id, pixels, effort)
 }
 
-/// Sends `pixels` as image `id`, compressed, without placing it: as RGB
-/// when `rgb`.
-fn store(
-    out: &mut impl Write,
-    id: Identity,
-    pixels: &Pixels,
-    rgb: bool,
-    effort: Effort,
-) -> io::Result<()> {
-    let payload = compressed(pixels, rgb, effort)?;
-    store_payload(out, id, (pixels.width, pixels.height), rgb, &payload)
+/// Sends `pixels` as image `id`, compressed, without placing it, with their
+/// alpha.
+fn store(out: &mut impl Write, id: Identity, pixels: &Pixels, effort: Effort) -> io::Result<()> {
+    let payload = compressed(pixels, false, effort)?;
+    store_payload(out, id, (pixels.width, pixels.height), false, &payload)
 }
 
 fn store_payload(
