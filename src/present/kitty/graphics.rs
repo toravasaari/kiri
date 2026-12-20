@@ -110,7 +110,9 @@ pub fn transmit(
     cells: Cells,
     effort: Effort,
 ) -> io::Result<()> {
-    send_over(out, id, pixels, cells, is_opaque(pixels), effort)
+    let (opaque, payload) = prepared(pixels, effort)?;
+    let size = (pixels.width, pixels.height);
+    transmit_prepared(out, id, size, (cells, opaque), &payload)
 }
 
 /// [`transmit`] that always sends four bytes a pixel: the terminal widens an
@@ -262,7 +264,8 @@ pub fn transmit_unplaced(
     pixels: &Pixels,
     effort: Effort,
 ) -> io::Result<()> {
-    store(out, id, pixels, is_opaque(pixels), effort)
+    let (opaque, payload) = prepared(pixels, effort)?;
+    transmit_unplaced_prepared(out, id, (pixels.width, pixels.height), opaque, &payload)
 }
 
 /// Adds `pixels` to image `id` as its next frame, shown for `gap` before
