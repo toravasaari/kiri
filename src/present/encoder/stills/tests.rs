@@ -295,6 +295,36 @@ fn the_farthest_prepared_still_is_let_go_first() {
     assert!(!sends_marked(&out), "the farther one is let go");
 }
 
+#[test]
+fn of_three_the_farthest_goes_first_and_then_the_next_farthest() {
+    let (images, [near, middle, far], lines, _) = three_shown();
+    let caps = caps();
+    let mut encoder = Encoder::with(Sending::default(), &caps);
+    let jobs = encoder.still_jobs(&lines, 0..1, &images, &caps);
+    let limit = share() as usize;
+    // Held in this order, the farthest 1/8 and the middle 1/2 fit the
+    // share; the nearest, 3/4, takes it past the share, so the farthest
+    // goes, which is not enough, and then the middle one.
+    for (want, len) in [
+        (&far, limit / 8),
+        (&middle, limit / 2),
+        (&near, limit / 4 * 3),
+    ] {
+        let (place, job) = jobs.iter().find(|(place, _)| place == want).unwrap();
+        encoder.take_ready(marked_of(place, job, len), &images, &caps);
+    }
+    assert_eq!(encoder.ready_stills(), 1);
+    assert_eq!(encoder.ready_bytes(), (limit / 4 * 3) as u64);
+    let mut out = Vec::new();
+    encoder.id(&near, &images, &caps, &mut out).unwrap();
+    assert!(sends_marked(&out), "the nearest one is kept");
+    for place in [&middle, &far] {
+        let mut out = Vec::new();
+        encoder.id(place, &images, &caps, &mut out).unwrap();
+        assert!(!sends_marked(&out), "{place:?} is let go");
+    }
+}
+
 /// `p.png`, `q.png` and `r.png` over 2 × 2 cells each, the lines of the
 /// three one after the other, and the lines of the last two alone.
 fn three_shown() -> (Images, [Placement; 3], Vec<Line>, Vec<Line>) {
