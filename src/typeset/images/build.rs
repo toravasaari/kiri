@@ -177,7 +177,7 @@ impl FramesJob {
 
 /// What a still is made from off the loop: a raster picture laid on the
 /// transparent canvas of the cells it covers, with the frame round them when
-/// it is selected, as the loop lays it ([`still`](crate::present::encoder::still)). It holds the
+/// it is selected, as the loop lays it (`still` of the encoder). It holds the
 /// picture's pixels only while the job lives.
 #[derive(Debug, Clone)]
 pub struct StillJob {
@@ -189,7 +189,8 @@ pub struct StillJob {
     /// The colour and the rows of the frame that marks the selected
     /// picture.
     pub selected: Option<([u8; 3], Range<u16>)>,
-    /// The size of a cell in pixels, which the frame's thickness follows.
+    /// The size of a cell in pixels, which the frame's thickness follows;
+    /// the canvas is `size` times `cell`.
     pub cell: (u16, u16),
     /// The run its id carries, as the encoder's `Sending::image_run`, and
     /// how hard it is compressed.
