@@ -137,7 +137,7 @@ fn screen_after(terminal: &Fake, read: usize) -> String {
 #[test]
 fn a_picture_shown_and_then_resized_is_drawn_at_once() {
     let placeholder = crate::present::kitty::graphics::PLACEHOLDER;
-    let mut terminal = Fake::new(80, 12, &[b"", b"", b"", b"", b"q"]);
+    let mut terminal = Fake::new(80, 12, &[b"", b"", b"j", b"", b"q"]);
     let narrower = [window(80, 12), window(80, 12), window(40, 12)];
     terminal.sizes = narrower.into_iter().collect();
     run_held(&with_photo(3), &mut terminal, |read, held| {
@@ -159,7 +159,7 @@ fn a_picture_shown_and_then_resized_is_drawn_at_once() {
 fn a_picture_that_arrives_in_view_waits_empty_for_its_still() {
     let (started, held) = Expecting::holding_lane();
     let bringer = started.clone();
-    let mut terminal = Fake::new(80, 12, &[b"", b"", b"", b"", b"q"]);
+    let mut terminal = Fake::new(80, 12, &[b"", b"", b"j", b"", b"q"]);
     let lane = held.clone();
     terminal.hook = Some(Box::new(move |read| match read {
         0 => {
@@ -191,4 +191,49 @@ fn a_picture_that_arrives_in_view_waits_empty_for_its_still() {
     assert!(held.len() == 0, "the lane ran the still");
     assert_eq!(terminal.waits[1], FRAME, "waiting");
     assert_eq!(sends(between(&terminal, 2, 3)), 1);
+}
+
+/// How many stills are under way off the loop at the reads of a run with a
+/// picture budget of `megabytes`: two pictures of 1.3 MB each, the second
+/// just below the view, and the lane released at read 1.
+fn stills_under_way(megabytes: usize) -> Vec<usize> {
+    // Noise does not compress, so a still holds as many bytes as it has.
+    let mut seed = 7u32;
+    let noise = image::RgbaImage::from_fn(2000, 1000, |_, _| {
+        seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        image::Rgba(seed.to_be_bytes())
+    });
+    let source = format!("![a](p.png)\n\n{}![b](q.png)\n", numbers_source(4));
+    let document = crate::typeset::parse::parse(&source);
+    let mut inputs = Inputs::new(caps());
+    for url in ["p.png", "q.png"] {
+        let picture = crate::images::Source::Raster(noise.clone().into());
+        inputs.images.insert(url, Ok(picture));
+    }
+    let (mut loads, held) = Loads::held_builds();
+    let mut terminal = Fake::new(80, 24, &[b"", b"", b"j", b"", b"q"]);
+    let counts = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let noted = counts.clone();
+    terminal.hook = Some(Box::new(move |read| {
+        noted.borrow_mut().push(held.len());
+        if read == 1 {
+            held.release();
+        }
+    }));
+    let options = Options {
+        image_budget: megabytes * 1_000_000,
+        ..Options::new(SearchCase::Smart)
+    };
+    run_document_in(&document, &mut inputs, options, &mut loads, &mut terminal);
+    loads.halt();
+    counts.take()
+}
+
+#[test]
+fn a_small_picture_budget_gives_the_stills_a_small_share() {
+    // Both stills are made at read 1: 2.6 MB. At 256 MB the share is 32 MB
+    // and both are kept. At 16 MB it is 2 MB, the second is let go, and
+    // when the first is sent its room lists the second again.
+    assert_eq!(stills_under_way(256), [2, 2, 0, 0, 0]);
+    assert_eq!(stills_under_way(16), [2, 2, 0, 1, 1]);
 }
