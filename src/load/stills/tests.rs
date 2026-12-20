@@ -4,7 +4,7 @@ use image::RgbaImage;
 
 use super::*;
 use crate::images::{ImageKey, Loads};
-use crate::present::adapter::PreparedStill;
+use crate::present::adapter::{Cells, Identity, PreparedStill};
 use crate::typeset::caps::Effort;
 use crate::typeset::images::size::{Shows, Size};
 
@@ -71,7 +71,7 @@ fn a_still_prepared_on_the_lane_comes_once_with_the_id_of_its_canvas() {
     let (mut loads, held) = Loads::held_builds();
     let counting = Arc::new(Counting::default());
     let (place, job) = still("a.png");
-    let (_, id) = crate::present::encoder::still(&job);
+    let (pixels, _) = crate::present::encoder::still(&job);
     loads.want_stills(vec![(place.clone(), job.clone())], maker(&counting));
     // Wanted again while under way: it carries on, and is not started twice.
     loads.want_stills(vec![(place.clone(), job.clone())], maker(&counting));
@@ -84,6 +84,11 @@ fn a_still_prepared_on_the_lane_comes_once_with_the_id_of_its_canvas() {
     let came = loads.poll_stills();
     assert_eq!(came.len(), 1);
     let ready = [self::ready(&came[0])];
+    let cells = Cells {
+        columns: 2,
+        rows: 1,
+    };
+    let id = Identity::of(pixels.as_raw(), 20, 20, cells, None);
     assert_eq!(ready[0].id, id);
     assert_eq!(ready[0].place, place);
     assert!(ready[0].signature == job.signature());
