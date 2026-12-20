@@ -484,7 +484,16 @@ mod tests {
             ("selected", red, (0, 0), Some(frame)),
         ];
         for (name, pixels, at, selected) in cases {
-            for tmux in [false, true] {
+            for (tmux, run) in [
+                (false, None),
+                (true, None),
+                (false, Some(7)),
+                (true, Some(7)),
+            ] {
+                let sending = || Sending {
+                    image_run: run,
+                    ..Sending::default()
+                };
                 let caps = kitty(tmux);
                 let (images, mut placement, mut lines) = shown(pixels.clone(), at);
                 if let Some(frame) = &selected {
@@ -495,20 +504,28 @@ mod tests {
                         .collect();
                 }
                 let mut loads = Loads::inline_builds();
-                let mut encoder = Encoder::with(Sending::default(), &caps);
+                let mut encoder = Encoder::with(sending(), &caps);
                 let mut writer = Writer::new(&images, &caps, Page::default(), &mut encoder);
                 draw_stills(&mut loads, &mut writer, &lines);
                 drop(writer);
-                assert_eq!(encoder.ready_stills(), 1, "{name}, tmux {tmux}");
+                assert_eq!(
+                    encoder.ready_stills(),
+                    1,
+                    "{name}, tmux {tmux}, run {run:?}"
+                );
                 let mut out = Vec::new();
                 encoder.id(&placement, &images, &caps, &mut out).unwrap();
-                let mut fresh = Encoder::with(Sending::default(), &caps);
+                let mut fresh = Encoder::with(sending(), &caps);
                 let mut on_the_loop = Vec::new();
                 fresh
                     .id(&placement, &images, &caps, &mut on_the_loop)
                     .unwrap();
-                assert!(out == on_the_loop, "{name}, tmux {tmux}");
-                assert_eq!(encoder.image_bytes(), fresh.image_bytes(), "{name}");
+                assert!(out == on_the_loop, "{name}, tmux {tmux}, run {run:?}");
+                assert_eq!(
+                    encoder.image_bytes(),
+                    fresh.image_bytes(),
+                    "{name}, run {run:?}"
+                );
             }
         }
     }
