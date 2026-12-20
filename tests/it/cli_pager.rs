@@ -1651,11 +1651,13 @@ fn a_killed_worker_is_replaced_for_the_next_page() {
     let killed_at = std::cell::Cell::new(None);
     let kill = |kiri: &std::process::Child, terminal: &mut std::fs::File, seen: usize| {
         killed_at.set(Some(seen));
-        // The worker is a child of the thread that started it.
-        let tasks = std::fs::read_dir(format!("/proc/{}/task", kiri.id())).unwrap();
-        let children: String = tasks
-            .filter_map(|task| std::fs::read_to_string(task.ok()?.path().join("children")).ok())
-            .collect();
+        // `pgrep -P` lists the children of a process on Linux and on macOS,
+        // where there is no `/proc`.
+        let listed = std::process::Command::new("pgrep")
+            .args(["-P", &kiri.id().to_string()])
+            .output()
+            .unwrap();
+        let children = String::from_utf8(listed.stdout).unwrap();
         assert!(!children.trim().is_empty(), "kiri has no worker to kill");
         for pid in children.split_whitespace() {
             let pid: i32 = pid.parse().unwrap();
