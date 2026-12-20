@@ -432,6 +432,13 @@ it does an image file.
   budget is over, and has no measuring twin, as a page is drawn whole. Its
   answer comes as that of any load. A page whose draw fails shows why in the
   place of its box.
+- **Preparing the pictures.** The picture of a page is made ready for the
+  terminal off the loop, for the pages near the view, so that the loop does
+  not scale and encode it in the frame that shows it. A page in view for
+  the first time waits for this: its cells stay empty until the prepared
+  picture is there, then the frame is drawn again with it. A page the
+  terminal already holds is shown at once, for example after a resize that
+  keeps its width.
 
 ## When a PDF is not shown
 
