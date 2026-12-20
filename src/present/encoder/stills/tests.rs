@@ -425,7 +425,7 @@ fn with_a_still_too_big_for_the_share() -> (Encoder, Images, [Placement; 2], Vec
 }
 
 #[test]
-fn a_still_too_big_for_the_share_is_prepared_once_though_every_draw_sends() {
+fn a_still_too_big_for_the_share_is_not_listed_again_though_every_draw_sends() {
     let (mut encoder, images, [near, _], lines) = with_a_still_too_big_for_the_share();
     let caps = caps();
     // The draw sends the still that waits: a still left the share.
@@ -434,8 +434,19 @@ fn a_still_too_big_for_the_share_is_prepared_once_though_every_draw_sends() {
     assert!(sends_marked(&out));
     assert_eq!(encoder.ready_bytes(), 0);
     let jobs = encoder.still_jobs(&lines, 0..1, &images, &caps);
-    let listed = jobs.iter().filter(|(place, _)| *place != near).count();
-    assert_eq!(listed, 0, "the far still is listed again");
+    assert!(jobs.is_empty(), "listed again: {}", jobs.len());
+}
+
+#[test]
+fn a_refused_still_is_listed_again_when_the_pixels_may_have_changed() {
+    let (mut encoder, images, [_, far], lines) = with_a_still_too_big_for_the_share();
+    let caps = caps();
+    encoder.changed();
+    let jobs = encoder.still_jobs(&lines, 0..1, &images, &caps);
+    assert!(
+        jobs.iter().any(|(place, _)| *place == far),
+        "far listed again"
+    );
 }
 
 #[test]
