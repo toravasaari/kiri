@@ -41,6 +41,7 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use super::{Encoder, Scaled, canvas, cells_of_size, frame_of};
+use crate::base::budget::{self, Candidate};
 use crate::present::adapter::{Adapter, Identity, PrepareStill, PreparedStill};
 use crate::present::ledger::{DEFAULT_IMAGE_BUDGET_MB, MEGABYTE};
 use crate::typeset::caps::Capabilities;
@@ -162,18 +163,23 @@ impl Encoder {
     /// Lets go of the waiting stills, the farthest from the view first, until
     /// they hold no more than [`still_share`].
     fn trim_share(&mut self) {
-        while self.ready_bytes() > self.share.limit {
-            let far = |place: &Placement| {
-                (self.share.near.iter())
-                    .position(|near| near == place)
-                    .unwrap_or(usize::MAX)
-            };
-            let Some(farthest) = self.ready.keys().max_by_key(|place| far(place)).cloned() else {
-                return;
-            };
-            let ready = self.ready.remove(&farthest);
-            let bytes = ready.map_or(0, |ready| ready.bytes());
-            self.share.refused.insert(farthest, bytes);
+        let near = &self.share.near;
+        let candidates = (self.ready.iter().enumerate())
+            .map(|(tie, (place, ready))| Candidate {
+                key: place.clone(),
+                bytes: ready.bytes(),
+                // The nearest has the largest number; one not near has 0.
+                used: near
+                    .iter()
+                    .position(|other| other == place)
+                    .map_or(0, |pos| (near.len() - pos) as u64),
+                near: false,
+                tie: tie as u32,
+            })
+            .collect();
+        for place in budget::over(self.ready_bytes(), self.share.limit, candidates) {
+            let bytes = self.ready.remove(&place).map_or(0, |ready| ready.bytes());
+            self.share.refused.insert(place, bytes);
         }
     }
 
