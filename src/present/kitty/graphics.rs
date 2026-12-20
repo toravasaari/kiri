@@ -110,6 +110,7 @@ pub fn transmit(
     cells: Cells,
     effort: Effort,
 ) -> io::Result<()> {
+    check_cells(cells)?;
     let (opaque, payload) = prepared(pixels, effort)?;
     let size = (pixels.width, pixels.height);
     transmit_prepared(out, id, size, (cells, opaque), &payload)
