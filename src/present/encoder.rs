@@ -869,8 +869,9 @@ fn seal(
 
 /// The pixels and the identity of the raster still `job` lists: the picture
 /// laid on the canvas of its cells as [`fit`] does it, framed when selected.
-/// The lane makes stills with it, ready to be sent as the ones
-/// [`Scaled::new`] makes on the loop.
+/// The lane makes them in two halves, [`laid`] and [`sealed`], to look at
+/// its stop flag between them; the tests take both at once.
+#[cfg(test)]
 pub(crate) fn still(job: &StillJob) -> (RgbaImage, Identity) {
     sealed(job, laid(job))
 }
