@@ -195,7 +195,8 @@ fn a_picture_that_arrives_in_view_waits_empty_for_its_still() {
 
 /// How many stills are under way off the loop at the reads of a run with a
 /// picture budget of `megabytes`: two pictures of 1.3 MB each, the second
-/// just below the view, and the lane released at read 1.
+/// just below the view, and the lane released at read 1. A `j` at read 2
+/// makes the draw that lists the second still again.
 fn stills_under_way(megabytes: usize) -> Vec<usize> {
     // Noise does not compress, so a still holds as many bytes as it has.
     let mut seed = 7u32;
