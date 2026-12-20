@@ -506,7 +506,7 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
         let size = terminal.size();
         let mut encoder = Encoder::with(sending, &inputs.caps);
         encoder.set_budget(Some(image_memory));
-        encoder.set_image_budget(image_budget as u64);
+        encoder.size_still_share(image_budget as u64);
         Driver {
             views: Views::starting_with(content, inputs.tables.clone().unwrap_or_default()),
             layouts: Layouts::starting(laid_out, &inputs.caps),

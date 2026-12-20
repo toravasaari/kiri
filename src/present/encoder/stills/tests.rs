@@ -428,7 +428,7 @@ fn at_a_small_budget_the_next_placement_past_the_share_is_drawn_on_the_loop() {
     let (images, [near, far], lines) = two_shown();
     let caps = caps();
     let mut encoder = Encoder::with(Sending::default(), &caps);
-    encoder.set_image_budget(16 * MEGABYTE as u64);
+    encoder.size_still_share(16 * MEGABYTE as u64);
     let jobs = encoder.still_jobs(&lines, 0..1, &images, &caps);
     assert_eq!(jobs.len(), 2, "both are listed while there is room");
     take_of((&images, &mut encoder), &jobs, &near, 2);
@@ -446,7 +446,7 @@ fn with_a_still_too_big_for_the_share() -> (Encoder, Images, [Placement; 2], Vec
     let (images, [near, far], lines) = two_shown();
     let caps = caps();
     let mut encoder = Encoder::with(Sending::default(), &caps);
-    encoder.set_image_budget(16 * MEGABYTE as u64);
+    encoder.size_still_share(16 * MEGABYTE as u64);
     let jobs = encoder.still_jobs(&lines, 0..1, &images, &caps);
     take_of((&images, &mut encoder), &jobs, &near, 1);
     take_of((&images, &mut encoder), &jobs, &far, 3);
@@ -484,7 +484,7 @@ fn a_refused_still_is_listed_when_it_fits_the_room_a_still_leaves() {
     let (images, [near, far], lines) = two_shown();
     let caps = caps();
     let mut encoder = Encoder::with(Sending::default(), &caps);
-    encoder.set_image_budget(16 * MEGABYTE as u64);
+    encoder.size_still_share(16 * MEGABYTE as u64);
     let jobs = encoder.still_jobs(&lines, 0..1, &images, &caps);
     take_of((&images, &mut encoder), &jobs, &near, 1);
     take_of((&images, &mut encoder), &jobs, &far, 2);

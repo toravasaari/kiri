@@ -148,9 +148,9 @@ impl ReadyStill {
 }
 
 impl Encoder {
-    /// Sets the budget of pictures, in bytes, that the share of the waiting
-    /// stills is counted from ([`still_share`]).
-    pub fn set_image_budget(&mut self, bytes: u64) {
+    /// Sizes the share of the waiting stills from the budget of pictures,
+    /// in bytes ([`still_share`]).
+    pub fn size_still_share(&mut self, bytes: u64) {
         self.share.limit = still_share(bytes);
     }
 
