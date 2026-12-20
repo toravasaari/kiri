@@ -19,6 +19,7 @@ use std::num::NonZeroU32;
 use std::ops::Range;
 use std::rc::Rc;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use image::RgbaImage;
 #[cfg(test)]
@@ -869,24 +870,21 @@ fn seal(
 
 /// The pixels and the identity of the raster still `job` lists: the picture
 /// laid on the canvas of its cells as [`fit`] does it, framed when selected.
-/// The lane makes them in two halves, [`laid`] and [`sealed`], to look at
-/// its stop flag between them; the tests take both at once.
-#[cfg(test)]
-pub(crate) fn still(job: &StillJob) -> (RgbaImage, Identity) {
-    sealed(job, laid(job))
-}
-
-/// The first half of [`still`]: the picture of `job` laid on its canvas, so
-/// that the lane can look at its stop flag before the frame and the hash.
-pub(crate) fn laid(job: &StillJob) -> RgbaImage {
+/// `None` when `stop` is set once the picture is laid, before the frame and
+/// the hash.
+pub(crate) fn still(job: &StillJob, stop: &AtomicBool) -> Option<(RgbaImage, Identity)> {
     let source = Source::Raster(Arc::clone(&job.picture));
-    lay(&source, job.size, job.at, job.cell)
-}
-
-/// The second half of [`still`]: `pixels` from [`laid`] framed and given
-/// their identity.
-pub(crate) fn sealed(job: &StillJob, pixels: RgbaImage) -> (RgbaImage, Identity) {
-    seal(pixels, job.size, job.cell, job.selected.clone(), job.run)
+    let pixels = lay(&source, job.size, job.at, job.cell);
+    if stop.load(Ordering::SeqCst) {
+        return None;
+    }
+    Some(seal(
+        pixels,
+        job.size,
+        job.cell,
+        job.selected.clone(),
+        job.run,
+    ))
 }
 
 #[cfg(test)]

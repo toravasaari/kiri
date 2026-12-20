@@ -1,4 +1,5 @@
 use std::rc::Rc;
+use std::sync::atomic::AtomicBool;
 
 use image::RgbaImage;
 
@@ -44,7 +45,7 @@ fn lines_of(placement: &Placement) -> Vec<Line> {
 /// The still `job` lists for `place`, prepared as kitty would but with the
 /// payload [`MARKED`].
 fn marked(place: &Placement, job: &StillJob) -> ReadyStill {
-    let (canvas, id) = super::super::still(job);
+    let (canvas, id) = super::super::still(job, &AtomicBool::new(false)).expect("no stop");
     let (width, height) = canvas.dimensions();
     ReadyStill {
         place: place.clone(),
@@ -685,4 +686,14 @@ fn a_picture_whose_resized_still_the_budget_deleted_waits_as_a_first_showing() {
     let jobs = encoder.still_jobs(&lines, 0..1, &images, &taller);
     assert_eq!(jobs.len(), 1);
     assert!(encoder.waits_for_still(&placement));
+}
+
+#[test]
+fn a_still_made_with_the_stop_flag_set_gives_nothing() {
+    let (images, _, lines) = shown();
+    let caps = caps();
+    let mut encoder = Encoder::with(Sending::default(), &caps);
+    let jobs = encoder.still_jobs(&lines, 0..1, &images, &caps);
+    let (_, job) = jobs.first().expect("a still to prepare");
+    assert!(super::super::still(job, &AtomicBool::new(true)).is_none());
 }

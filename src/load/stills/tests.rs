@@ -71,7 +71,8 @@ fn a_still_prepared_on_the_lane_comes_once_with_the_id_of_its_canvas() {
     let (mut loads, held) = Loads::held_builds();
     let counting = Arc::new(Counting::default());
     let (place, job) = still("a.png");
-    let (pixels, _) = crate::present::encoder::still(&job);
+    let (pixels, _) =
+        crate::present::encoder::still(&job, &AtomicBool::new(false)).expect("no stop");
     loads.want_stills(vec![(place.clone(), job.clone())], maker(&counting));
     // Wanted again while under way: it carries on, and is not started twice.
     loads.want_stills(vec![(place.clone(), job.clone())], maker(&counting));
