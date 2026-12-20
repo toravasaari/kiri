@@ -298,10 +298,7 @@ fn name_of(placement: &Placement) -> String {
 /// for a real one). It gives each image of a scene a stable id of its own.
 fn identity_of(placement: &Placement) -> Identity {
     let size = placement.size;
-    let cells = Cells {
-        columns: size.columns,
-        rows: size.rows,
-    };
+    let cells = Cells::of(size);
     let content = name_of(placement);
     Identity::of(content.as_bytes(), size.width, size.height, cells, None)
 }
@@ -388,10 +385,7 @@ fn draw(adapter: &mut dyn Adapter, scene: &Scene<'_>) -> Vec<u8> {
                 {
                     sent.push(image);
                     let pixels = RgbaImage::new(placement.size.width, placement.size.height);
-                    let cells = Cells {
-                        columns: placement.size.columns,
-                        rows: placement.size.rows,
-                    };
+                    let cells = Cells::of(placement.size);
                     let outgoing = Outgoing {
                         image,
                         body: Body::Pixels(&pixels),
