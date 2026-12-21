@@ -35,9 +35,9 @@ those of the new version are drawn.
 
 Make the window narrower or wider, by a column or by dragging its edge. Each
 page takes the new width, to the column, and the picture of the old width
-stays, paler, until the new one is drawn, which is sharp at the window's width
-and not scaled. Dragging the edge makes the pages pale while you move it and
-sharp soon after you stop.
+stays, paler, until the new one is drawn, which is sharp at the width the
+page is shown at and not scaled. Dragging the edge makes the pages pale while
+you move it and sharp soon after you stop.
 
 ## Printed without the pager
 
