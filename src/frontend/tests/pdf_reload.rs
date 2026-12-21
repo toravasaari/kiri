@@ -6,12 +6,14 @@
 
 use std::time::Duration;
 
-use super::pdf::drawn_width;
+use super::pdf::{drawn_in, drawn_width};
+use super::pdf_resize::{REST, ROWS};
 use super::{on_kitty, paged};
 use crate::frontend::sim::{Sim, pages_answer};
 use crate::images::{ImageError, Source};
 use crate::session::settings::InitialLoad;
 use crate::testing::Scratch;
+use crate::typeset::images::ImageKey;
 
 const THREE_PAGES: &[u8] = include_bytes!("../../../tests/fixtures/pdf/three-pages.pdf");
 
@@ -136,28 +138,21 @@ fn a_pdf_read_again_while_the_pages_wait_for_the_window_to_rest_is_asked_for_at_
     // The new version is the same three pages. The window narrows at 100 ms
     // and the file is read again at 250 ms, before the pages were asked for.
     let worker = reopening(&dir, &pages_answer(&FIRST));
-    let mut sim = shown_twice(&worker);
-    for (at, size) in FIRST.into_iter().enumerate() {
-        let width = super::pdf_resize::width_at(size, 30);
-        sim = sim.loads_page(
-            at + 1,
-            width,
-            Duration::ZERO,
-            Ok(super::pdf_resize::wide(width)),
-        );
-    }
+    let sim = drawn_in(shown_twice(&worker), 30, [Duration::ZERO; 3]);
     let ran = sim
-        .resize(100, 30, 40)
+        .resize(100, 30, ROWS)
         .keys(250, "r")
         .keys(2000, "q")
         .kiri(&["three-pages.pdf"])
         .quiet();
     assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
+    // Not the three pages at the width they were first drawn at.
+    let first: Vec<u32> = FIRST.into_iter().map(drawn_width).collect();
     let asked = (ran.requested.iter())
-        .filter(|(key, _)| matches!(key, crate::typeset::images::ImageKey::Page { width, .. } if *width != drawn_width(FIRST[0]) && *width != drawn_width(FIRST[1]) && *width != drawn_width(FIRST[2])));
+        .filter(|(key, _)| matches!(key, ImageKey::Page { width, .. } if !first.contains(width)));
     let times: Vec<_> = asked.map(|(_, at)| *at).collect();
     assert!(!times.is_empty(), "{:?}", ran.requested);
-    let rest = Duration::from_millis(250) + crate::session::state::REST;
+    let rest = Duration::from_millis(250) + REST;
     assert!(
         times.iter().all(|at| *at >= rest),
         "{times:?}, rest at {rest:?}"
@@ -172,13 +167,7 @@ fn a_pdf_read_again_shows_no_picture_for_a_page_while_the_new_one_is_drawn() {
     // plain: no picture is sent after the first two (the pages in view), so
     // a reload has no stand-in picture, unlike a new width.
     let worker = reopening(&dir, &pages_answer(&FIRST));
-    let mut sim = shown_twice(&worker);
-    for (at, size) in FIRST.into_iter().enumerate() {
-        let width = drawn_width(size);
-        let pixel = image::Rgba([0, 0, 255, 255]);
-        let picture = Source::Raster((image::RgbaImage::from_pixel(width, 8, pixel)).into());
-        sim = sim.loads_page(at + 1, width, Duration::from_secs(5), Ok(picture));
-    }
+    let sim = drawn_in(shown_twice(&worker), 40, [Duration::from_secs(5); 3]);
     let ran = sim
         .keys(100, "r")
         .keys(2000, "q")
