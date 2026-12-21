@@ -30,14 +30,15 @@ far below the window. Scroll to see it; `q` quits.
 
 Page the document down: the page below the window is drawn before you reach
 it, so it is there when you scroll to it. Replace a copy of the PDF with
-another PDF while the pager is open, and the old pages stay, paler, until
-those of the new version are drawn.
+another PDF while the pager is open, and the pages of the new version are
+drawn as they come.
 
 Make the window narrower or wider, by a column or by dragging its edge. Each
-page takes the new width, to the column, and the picture of the old width
-stays, paler, until the new one is drawn, which is sharp at the width the
-page is shown at and not scaled. Dragging the edge makes the pages pale while
-you move it and sharp soon after you stop.
+page takes the new width, to the column, and the picture it had stays, scaled
+and plain, until the new one is drawn, which is sharp at the width the page
+is shown at and not scaled. Dragging the edge shows the pages scaled while you
+move it, and they turn sharp a moment after you let go; a page is never
+paler for it.
 
 ## Printed without the pager
 
