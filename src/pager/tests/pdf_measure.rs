@@ -7,8 +7,8 @@
 //! cargo test --lib pdf_measure -- --ignored --nocapture --test-threads 1
 //! ```
 //!
-//! The documents are synthetic: 43, 1000, 10 000 and 100 000 pages of 200
-//! by 283 points, A4's ratio, in a window of 80 columns and 24 rows of cells
+//! The documents are synthetic: 43, 1000, 10 000 and 100 000 pages of 600
+//! by 849 points, A4's ratio, in a window of 80 columns and 24 rows of cells
 //! of 10 by 20 pixels, each page a few dozen rows of picture. The worker is
 //! left out: a page's job is noted when it starts, and its picture comes
 //! with the next read. The terminal's writes are made in memory and not
@@ -182,7 +182,7 @@ fn measure(count: usize) {
         .collect();
     let layouts = |part: &[Read]| part.iter().map(|read| read.layouts).sum::<usize>();
     let lines = |part: &[Read]| part.last().map(|read| read.lines);
-    println!("\n{count} pages of 200 x 283 points, window 80 x 24");
+    println!("\n{count} pages of 600 x 849 points, window 80 x 24");
     println!(
         "  lines: {:?} after the opening, {:?} after End, {:?} after the burst",
         lines(opening),

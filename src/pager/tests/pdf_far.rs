@@ -8,7 +8,7 @@ use super::pdf_ahead::{A4_HEIGHT, COLUMNS, PAGE_LINES, ROWS, caps, drive, pages_
 use super::*;
 use crate::present::seen::Seen;
 
-/// The frames' screens of `count` pages of 200 by 283 points, 57 rows each
+/// The frames' screens of `count` pages of 600 by 849 points, 57 rows each
 /// in a window of 80 × 24, as the pager draws them for `keys`.
 fn screens(count: usize, keys: &[&[u8]]) -> Vec<Seen> {
     screens_resized(count, keys, None)
@@ -165,10 +165,10 @@ fn pages_of_different_sizes_never_show_a_stand_in_and_do_not_make_a_layout_for_e
     // Pages of 57 rows among pages of 100 rows (a short one of 10, a tall
     // of 297): the pages the window covers differ in number from place to
     // place.
-    let sizes = [A4_HEIGHT, 140.0, 1500.0, A4_HEIGHT, 60.0];
+    let sizes = [A4_HEIGHT, 420.0, 4500.0, A4_HEIGHT, 180.0];
     let page = |number: usize| {
         let height = sizes[number % sizes.len()];
-        Block::PdfPage(PdfPage::new(number, 200.0, height))
+        Block::PdfPage(PdfPage::new(number, 600.0, height))
     };
     let document = Document::new((1..=120).map(page).collect());
     let wheel = wheel_up(5, 3);

@@ -236,7 +236,7 @@ mod tests {
     /// `count` pages of 200 by 283 points, 57 rows of cells of 10 by 20
     /// pixels in 80 columns.
     fn pages(count: usize) -> Document {
-        let page = |number| Block::PdfPage(PdfPage::new(number, 200.0, 283.0));
+        let page = |number| Block::PdfPage(PdfPage::new(number, 600.0, 849.0));
         Document::new((1..=count).map(page).collect())
     }
 

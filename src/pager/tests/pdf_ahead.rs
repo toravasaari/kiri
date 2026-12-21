@@ -18,10 +18,10 @@ pub(super) const COLUMNS: u16 = 80;
 pub(super) const ROWS: u16 = 24;
 pub(super) const CELL: (u16, u16) = (10, 20);
 
-/// The height in points of a page of 200 points wide, as A4's shape: in the
+/// The height in points of a page of 600 points wide, as A4's shape: in the
 /// window above it is [`PAGE_ROWS`] rows, and with the blank line between
 /// two pages [`PAGE_LINES`] lines.
-pub(super) const A4_HEIGHT: f32 = 283.0;
+pub(super) const A4_HEIGHT: f32 = 849.0;
 pub(super) const PAGE_ROWS: usize = 57;
 pub(super) const PAGE_LINES: usize = PAGE_ROWS + 1;
 
@@ -33,15 +33,16 @@ pub(super) fn caps() -> Capabilities {
     }
 }
 
-/// `count` pages of 200 by 100 points: in a window of 80 columns they are
-/// 800 by 400 pixels, 20 rows of cells of 10 by 20, 1.28 MB each.
+/// `count` pages of 600 by 300 points: in a window of 80 columns they are
+/// 800 by 400 pixels, as at their natural size, 20 rows of cells of 10 by 20, 1.28 MB each.
 pub(super) fn pages(count: usize) -> Document {
-    pages_of(count, 100.0)
+    pages_of(count, 300.0)
 }
 
-/// `count` pages of 200 points wide and `height` high.
+/// `count` pages of 600 points wide, 800 pixels at their natural size in
+/// cells of [`CELL`], and `height` points high.
 pub(super) fn pages_of(count: usize, height: f32) -> Document {
-    let page = |number| Block::PdfPage(PdfPage::new(number, 200.0, height));
+    let page = |number| Block::PdfPage(PdfPage::new(number, 600.0, height));
     Document::new((1..=count).map(page).collect())
 }
 
@@ -237,7 +238,7 @@ fn scrolling_through_pages_taller_than_the_window_draws_the_next_ones() {
     // the status line): a page takes more than two windows.
     let tall = |_| Ok(Source::Raster((image::RgbaImage::new(800, 1200)).into()));
     let keys: Vec<&[u8]> = vec![b" ", b" ", b" ", b" ", b" ", b" ", b"q"];
-    let run = run_of(pages_of(10, 300.0), &keys, None, tall);
+    let run = run_of(pages_of(10, 900.0), &keys, None, tall);
     // Six page downs of 480 pixels end in page 3 (2400 to 3600 pixels), so
     // 4 is the one below; each starts once and none is drawn further ahead.
     let mut started = run.started.clone();
