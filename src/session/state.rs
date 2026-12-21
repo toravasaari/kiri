@@ -447,6 +447,7 @@ impl State {
         view.set_whole(whole);
         if let Some(anchor) = anchor {
             view.restore(&anchor, map, exact);
+            doc.next.put_at(view.top());
         }
         // A jump the layout was still reaching goes on in the new one: it
         // names a place, which the old lines do not say.
@@ -934,6 +935,8 @@ impl State {
             let next = &mut doc!(self).next;
             next.anchor = place;
             next.keep_top = true;
+            // The history's place is not the one the reader was at here.
+            next.page = None;
         }
     }
 
@@ -1762,8 +1765,8 @@ impl State {
             keep_top: _,
             changes: _,
             hashes: _,
-            // Rows below the place, which no version moves.
-            page_rows: _,
+            // Held with its versions: of another, it is let go.
+            page: _,
         } = &mut doc.next;
         *anchor = anchor.take().and_then(|held| held.align(moves, edition));
         *need = need.take().and_then(|held| held.align(moves, edition));

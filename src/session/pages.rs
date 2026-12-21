@@ -1,6 +1,7 @@
 //! The pages of a PDF in the pager: the fit, the page turns in it, and the
 //! place in a page. `v` turns the fit on and off, a page turn lands on the
-//! top of a page while it is on, and a zoom keeps the place in a page.
+//! top of a page while it is on, and a zoom or a resize keeps the place in a
+//! page.
 //!
 //! In the fit each page is at most as tall as the window, but the window's
 //! width can keep it shorter, so a page down by the window's rows would skip
@@ -53,36 +54,71 @@ impl State {
     }
 }
 
-/// The rows of the page that the place of `anchor` is in, as `layout` shows
-/// it; `None` when the layout shows no pages, or the anchor names no place in
-/// one.
-pub(crate) fn rows_around(layout: &Layout, anchor: &Anchor) -> Option<usize> {
-    let room = layout.shown.pages?;
-    let Anchor::At { pos, .. } = anchor else {
-        return None;
-    };
-    Some(page_rows(
-        page_of(layout.shown.content, pos)?.points(),
-        room,
-    ))
+/// A place inside a page of a PDF as the reader came to it, for as long as the
+/// view is where it was put from it. A zoom, the fit or a window of another
+/// size changes the page's height, and the place is as far into the page in
+/// proportion: rows kept as they were could be those of a page further on,
+/// and a place rounded anew at each width of a dragged window would wander.
+#[derive(Debug, Clone)]
+pub(crate) struct PagePlace {
+    pos: Pos,
+    /// The rows into the page, of the `of` rows it had then.
+    into: usize,
+    of: usize,
+    /// The top line of the view that was put there, once one was.
+    top: Option<usize>,
 }
 
-/// Moves `anchor`, some rows into a page that was `before` rows tall, to the
-/// same place in proportion of the page as `inputs` show it: a zoom, the fit
-/// or a window of another size changes its height, and the rows as they were
-/// could be those of a page further on. A place above the page or past it
-/// stays as it is.
-pub(crate) fn in_proportion(anchor: &mut Anchor, before: usize, content: Content, inputs: &Inputs) {
-    let Anchor::At { pos, lines } = anchor else {
-        return;
-    };
-    let (Some(page), Ok(into)) = (page_of(content, pos), usize::try_from(*lines)) else {
-        return;
-    };
-    if into < before {
-        let after = page_rows(page.points(), inputs.page_room());
-        let into = (into * after + before / 2) / before;
-        *lines = into.min(after.saturating_sub(1)) as isize;
+impl PagePlace {
+    /// The place of `anchor`, when it is inside a page as `layout` shows it.
+    pub(crate) fn inside(layout: &Layout, anchor: &Anchor) -> Option<Self> {
+        let Anchor::At { pos, lines } = anchor else {
+            return None;
+        };
+        let of = page_rows(
+            page_of(layout.shown.content, pos)?.points(),
+            layout.shown.pages?,
+        );
+        let into = usize::try_from(*lines).ok().filter(|&into| into < of)?;
+        Some(Self {
+            pos: pos.clone(),
+            into,
+            of,
+            top: None,
+        })
+    }
+
+    /// The anchor of this place, its rows as they were: for
+    /// [`PagePlace::scale`] to make fit the layout it is put in.
+    pub(crate) fn anchor(&self) -> Anchor {
+        Anchor::At {
+            pos: self.pos.clone(),
+            lines: self.into as isize,
+        }
+    }
+
+    /// Whether the view whose top line is `top` is still where this place put
+    /// it: the reader has not moved since.
+    pub(crate) fn put_at(&self, top: usize) -> bool {
+        self.top == Some(top)
+    }
+
+    /// Notes that a view with the top line `top` was put here.
+    pub(crate) fn put(&mut self, top: usize) {
+        self.top = Some(top);
+    }
+
+    /// Makes `anchor`, that of this place, fit the page as `inputs` show it.
+    pub(crate) fn scale(&self, anchor: &mut Anchor, content: Content, inputs: &Inputs) {
+        let Anchor::At { pos, lines } = anchor else {
+            return;
+        };
+        let Some(page) = page_of(content, pos) else {
+            return;
+        };
+        let rows = page_rows(page.points(), inputs.page_room());
+        let into = (self.into * rows + self.of / 2) / self.of;
+        *lines = into.min(rows.saturating_sub(1)) as isize;
     }
 }
 

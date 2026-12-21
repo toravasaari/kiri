@@ -108,9 +108,21 @@ fn v_from_deep_in_a_page_stays_on_it_at_the_same_place_in_proportion() {
     // The fit's page is 23 rows: row 19 of them.
     let ran = run(&pages_sized(6, PORTRAIT), 120, &[b" ", b" ", b"v"]);
     assert_eq!(ran.tops, [&DEEP[..], &["p1 r19"]].concat());
-    // A second `v` goes back to 47 of 57, the nearest row there is.
+    // A second `v` goes back to where the reader was, not to row 47, the
+    // nearest to 19 of 23.
     let ran = run(&pages_sized(6, PORTRAIT), 120, &[b" ", b" ", b"v", b"v"]);
-    assert_eq!(ran.tops, [&DEEP[..], &["p1 r19", "p1 r47"]].concat());
+    assert_eq!(ran.tops, [&DEEP[..], &["p1 r19", "p1 r46"]].concat());
+}
+
+#[test]
+fn a_second_v_goes_back_also_when_the_first_stopped_at_the_end() {
+    // From row 30 of the last page the fit's view cannot go below row 2.
+    let mut keys = vec![b"G".as_slice()];
+    keys.extend(vec![b"k".as_slice(); 6]);
+    keys.extend([b"v".as_slice(), b"v"]);
+    let ran = run(&pages_sized(6, PORTRAIT), 120, &keys);
+    let tops = &ran.tops[ran.tops.len() - 3..];
+    assert_eq!(tops, ["p6 r30", "p6 r2", "p6 r30"]);
 }
 
 #[test]
@@ -120,49 +132,58 @@ fn z_from_deep_in_a_page_stays_on_it_at_the_same_place_in_proportion() {
     assert_eq!(ran.tops, [&DEEP[..], &["p1 r41", "p1 r37"]].concat());
 }
 
-/// Runs the pager on six portrait pages in a window of 120 columns and
-/// [`ROWS`] rows, types `keys`, and then makes the window one of `columns`
-/// and `rows`. The pages at the top of the window, as [`Fitted::tops`], and
-/// row `bottom` of the last frame.
-fn resized(keys: &[&[u8]], (columns, rows): (u16, u16), bottom: u16) -> (Vec<String>, String) {
+/// Runs the pager on six portrait pages in a window of `start`, its columns
+/// and rows, typing `typed`, with `sizes` the size of the window after each
+/// read. The pages at the top of the window, as [`Fitted::tops`], and the
+/// last frame.
+fn driven(start: (u16, u16), typed: &[&[u8]], sizes: &[(u16, u16)]) -> (Vec<String>, Seen) {
     let inputs = Inputs::new(Capabilities {
         cell_pixels: Some(CELL),
-        ..Capabilities::kitty(120)
+        ..Capabilities::kitty(start.0)
     });
-    let mut typed = vec![b"x".as_slice()];
-    typed.extend_from_slice(keys);
-    let before = typed.len();
-    typed.extend([b"x".as_slice(), b"x", b"x", b"q"]);
-    let reads = typed.len();
-    let (seen, _) = drive_window(
+    let (mut seen, _) = drive_window(
         &pages_sized(6, PORTRAIT),
-        (inputs, (120, ROWS)),
-        &typed,
+        (inputs, start),
+        typed,
         None,
         |terminal, _| {
-            terminal.sizes = (0..reads)
-                .map(|read| match read < before {
-                    true => super::window(120, ROWS),
-                    false => super::window(columns, rows),
-                })
+            terminal.sizes = (sizes.iter())
+                .map(|&(columns, rows)| super::window(columns, rows))
                 .collect();
         },
         || {},
     );
     let mut tops: Vec<String> = seen.iter().filter_map(top).collect();
     tops.dedup();
-    (tops, seen.last().unwrap().row(bottom))
+    (tops, seen.pop().unwrap())
+}
+
+/// [`driven`] with `keys` typed in a window of `start`, and then each of the
+/// sizes in `then`, one a read.
+fn resized(keys: &[&[u8]], start: (u16, u16), then: &[(u16, u16)]) -> (Vec<String>, Seen) {
+    let mut typed = vec![b"x".as_slice()];
+    typed.extend_from_slice(keys);
+    let before = typed.len();
+    typed.extend(then.iter().map(|_| b"x".as_slice()));
+    typed.push(b"q");
+    let sizes: Vec<(u16, u16)> = std::iter::repeat_n(start, before)
+        .chain(then.iter().copied())
+        .chain(then.last().copied())
+        .collect();
+    driven(start, &typed, &sizes)
 }
 
 #[test]
 fn a_window_that_grows_in_the_fit_makes_the_pages_taller_and_keeps_the_place() {
     // At the top of a page the top stays, and the page is 39 rows.
-    let (tops, last) = resized(&[b"v", b" "], (120, 40), 39);
+    let grown = [(120, 40); 3];
+    let (tops, last) = resized(&[b"v", b" "], (120, ROWS), &grown);
+    let last = last.row(39);
     assert_eq!(tops, ["p1 r0", "p2 r0"]);
     assert!(last.contains("⟦p2 r38"), "{last}");
     // From row 5 of 23 it goes to row 8 of 39.
     let keys: [&[u8]; 7] = [b"v", b" ", b"j", b"j", b"j", b"j", b"j"];
-    let (tops, _) = resized(&keys, (120, 40), 39);
+    let (tops, _) = resized(&keys, (120, ROWS), &grown);
     assert_eq!(
         tops,
         [
@@ -174,6 +195,75 @@ fn a_window_that_grows_in_the_fit_makes_the_pages_taller_and_keeps_the_place() {
 #[test]
 fn a_window_that_narrows_a_page_keeps_the_place_in_proportion() {
     // 40 columns hold the page to 400 pixels, 29 rows: row 46 of 57 is row 23.
-    let (tops, _) = resized(&[b" ", b" "], (40, ROWS), 1);
+    let (tops, _) = resized(&[b" ", b" "], (120, ROWS), &[(40, ROWS); 3]);
     assert_eq!(tops, [&DEEP[..], &["p1 r23"]].concat());
+}
+
+/// The sizes of a window dragged by its edge from `from` to `to`, one of its
+/// columns and rows at a time, without `from`.
+fn drag(from: (u16, u16), to: (u16, u16)) -> Vec<(u16, u16)> {
+    let step = |at: u16, to: u16| match at.cmp(&to) {
+        std::cmp::Ordering::Less => at + 1,
+        std::cmp::Ordering::Equal => at,
+        std::cmp::Ordering::Greater => at - 1,
+    };
+    let mut at = from;
+    std::iter::from_fn(|| {
+        (at != to).then(|| {
+            at = (step(at.0, to.0), step(at.1, to.1));
+            at
+        })
+    })
+    .collect()
+}
+
+/// The page and row at the top once the window of `start` was dragged to `to`
+/// and back, after `keys`.
+fn there_and_back(keys: &[&[u8]], start: (u16, u16), to: (u16, u16)) -> String {
+    let path = [drag(start, to), drag(to, start)].concat();
+    let (tops, _) = resized(keys, start, &path);
+    tops.last().unwrap().clone()
+}
+
+#[test]
+fn a_window_dragged_there_and_back_leaves_the_reader_where_they_were() {
+    // 80 columns hold a page of 57 rows, and 40 columns one of 29.
+    for row in [10, 20, 30] {
+        let keys = vec![b"j".as_slice(); row];
+        let top = there_and_back(&keys, (80, ROWS), (40, ROWS));
+        assert_eq!(top, format!("p1 r{row}"));
+    }
+}
+
+#[test]
+fn in_the_fit_a_window_dragged_there_and_back_leaves_the_reader_where_they_were() {
+    // 24 rows hold a page of 23, and 40 rows one of 39.
+    let mut keys = vec![b"v".as_slice()];
+    keys.extend(vec![b"j".as_slice(); 10]);
+    // At the far end of the drag, where one jump of the window would be.
+    let (tops, _) = resized(&keys, (120, ROWS), &drag((120, ROWS), (120, 40)));
+    assert_eq!(tops.last().unwrap(), "p1 r17");
+    let top = there_and_back(&keys, (120, ROWS), (120, 40));
+    assert_eq!(top, "p1 r10");
+}
+
+#[test]
+fn a_move_after_a_window_was_dragged_is_the_place_from_then_on() {
+    // Row 20 of 57 is row 10 of 29; a line down, row 11, is row 22 of 57.
+    let mut typed = vec![b"x".as_slice()];
+    typed.extend(vec![b"j".as_slice(); 20]);
+    let narrow = drag((80, ROWS), (40, ROWS));
+    let wide = drag((40, ROWS), (80, ROWS));
+    let sizes: Vec<(u16, u16)> = std::iter::repeat_n((80, ROWS), typed.len())
+        .chain(narrow.iter().copied())
+        .chain([(40, ROWS)])
+        .chain(wide.iter().copied())
+        .chain([(80, ROWS)])
+        .collect();
+    typed.extend(narrow.iter().map(|_| b"x".as_slice()));
+    typed.push(b"j");
+    typed.extend(wide.iter().map(|_| b"x".as_slice()));
+    typed.push(b"q");
+    let (tops, _) = driven((80, ROWS), &typed, &sizes);
+    assert_eq!(tops.last().unwrap(), "p1 r22");
 }
