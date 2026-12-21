@@ -35,7 +35,7 @@ impl Layout<'_> {
             // a box.
             let shows = match rendition::picture_state(self.images, &key) {
                 PictureState::Loaded(_) => Shows::Image,
-                PictureState::Dimmed(_)
+                PictureState::Old(_)
                 | PictureState::Evicted(_)
                 | PictureState::Rows(_)
                 | PictureState::Missing => Shows::Placeholder,

@@ -669,7 +669,7 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
         }
         let keys = source.planned.iter().map(|job| &job.key);
         for key in loading::starting(keys, &inputs.images) {
-            let stand = loading::dimmed_before(&key, &inputs.images);
+            let stand = loading::old_before(&key, &inputs.images);
             // A page of the same document has a picture to stand in for the
             // new width: the new widths wait for the reader to rest.
             self.state.settling |= room_changed && stand.is_some();

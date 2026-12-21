@@ -77,8 +77,10 @@ fn fractions(image: &image::RgbaImage) -> Range<f64> {
 /// What a block shows in place of its image while the image loads.
 #[derive(Debug, Clone)]
 pub enum Placeholder {
-    /// The image the block showed before, dimmed.
-    Dimmed(Source),
+    /// The image the block showed before, which stands in for it: dimmed
+    /// when it is an image or a diagram that changed, and plain, scaled to the
+    /// new box, for a page of a PDF at a new width ([`ImageKey::Page`]).
+    Old(Source),
     /// Nothing that tells a size: the block shows as it does without its
     /// image.
     Unsized,

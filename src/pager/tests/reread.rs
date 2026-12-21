@@ -388,10 +388,9 @@ fn the_placeholders_of_the_images_that_load_stay_while_a_reread_waits() {
     // placeholder that a layout does not make again.
     let key = ImageKey::from("a.png");
     let old = super::loading::filled(10, 10, [0, 0, 255, 255]);
-    inputs.images.wait(
-        key.clone(),
-        crate::typeset::images::Placeholder::Dimmed(old),
-    );
+    inputs
+        .images
+        .wait(key.clone(), crate::typeset::images::Placeholder::Old(old));
     let screens = loading_while_waiting(&mut then, &mut inputs, &reads, 99);
     // The reread was asked and has not answered, and the image that loads
     // has what stood in for it still.
@@ -400,7 +399,7 @@ fn the_placeholders_of_the_images_that_load_stay_while_a_reread_waits() {
     assert!(
         matches!(
             placeholder,
-            Some(crate::typeset::images::Placeholder::Dimmed(_))
+            Some(crate::typeset::images::Placeholder::Old(_))
         ),
         "{placeholder:?}"
     );

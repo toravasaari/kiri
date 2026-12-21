@@ -36,7 +36,7 @@ impl Layout<'_> {
                 });
                 (size, Shows::Placeholder)
             }
-            PictureState::Dimmed(_) | PictureState::Rows(_) | PictureState::Missing => {
+            PictureState::Old(_) | PictureState::Rows(_) | PictureState::Missing => {
                 (None, Shows::Image)
             }
         };

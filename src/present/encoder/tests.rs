@@ -475,7 +475,7 @@ fn a_delete_that_fails_halfway_after_a_page_is_laid_out_again_keeps_the_part_tha
 fn the_stand_in_of_a_page_is_the_old_picture_scaled_and_plain() {
     let mut images = Images::new();
     let red = RgbaImage::from_pixel(20, 20, image::Rgba([255, 0, 0, 200]));
-    let stand = || Placeholder::Dimmed(Source::Raster((red.clone()).into()));
+    let stand = || Placeholder::Old(Source::Raster((red.clone()).into()));
     let page = ImageKey::Page {
         document: 0,
         number: 1,
@@ -516,7 +516,7 @@ fn a_placeholder_is_the_old_image_dimmed() {
     let red = RgbaImage::from_pixel(20, 20, image::Rgba([255, 0, 0, 200]));
     images.wait(
         "a.png".into(),
-        Placeholder::Dimmed(Source::Raster((red).into())),
+        Placeholder::Old(Source::Raster((red).into())),
     );
     let dimmed = Scaled::new(
         &placed("a.png", 2, 1, Shows::Placeholder),

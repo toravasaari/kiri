@@ -1072,7 +1072,7 @@ fn a_changed_diagram_loads_with_its_old_drawing_dimmed_under_the_layouts_look() 
     run_coming(&before, &mut inputs, options, &coming, &mut terminal);
     let shown = inputs.images.placeholder(&new);
     assert!(
-        matches!(shown, Some(crate::images::Placeholder::Dimmed(_))),
+        matches!(shown, Some(crate::images::Placeholder::Old(_))),
         "{shown:?}"
     );
 }
@@ -1493,7 +1493,7 @@ fn the_old_picture_of_a_page_stands_in_for_the_new_width_until_that_comes() {
     let (_, inputs) = page_resized(inputs, None);
     let stand = inputs.images.placeholder(&wide);
     assert!(
-        matches!(stand, Some(crate::typeset::images::Placeholder::Dimmed(_))),
+        matches!(stand, Some(crate::typeset::images::Placeholder::Old(_))),
         "the new width waits as {stand:?}"
     );
 }
