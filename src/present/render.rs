@@ -1,5 +1,6 @@
 //! The entry points that lay a document out and write it, one for each kind of
-//! thing shown. `render` is for a document, `render_files` and `render_file`
+//! thing shown. `render` is for a document, `render_apart` for a document that
+//! may follow another after a blank line, `render_files` and `render_file`
 //! for the files shown together, and `render_image` and `render_image_on` for
 //! an image on its own.
 //!
