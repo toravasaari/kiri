@@ -506,7 +506,8 @@ it out, as it does an image file.
   far into it in proportion as it was, to the nearest row. The place is not
   rounded again while the view stays where it was put (`pages::PagePlace`), so
   that a window dragged there and back, or `v` twice, leaves the reader where
-  they were; a move starts anew.
+  they were; a move starts anew. A view the reader scrolled to the end of
+  the document stays at the end.
 - **The job.** A page is a job that the handle draws, `What::Page`, run
   through the handle in its context and not on a thread of the loads: it
   holds no place of a program, may be let go of and drawn again when the
