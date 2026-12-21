@@ -21,17 +21,28 @@ use crate::typeset::model::{Document, File};
 use crate::typeset::{driver, layout, style};
 
 /// Renders `document` with `inputs`, sending images as `sending` says, the
-/// half of the profile that goes with `inputs.caps`. Returns what the
-/// terminal holds of its images, to check that they came.
+/// half of the profile that goes with `inputs.caps`, with no header. The
+/// pieces it places are numbered from `next`, the number last used, one
+/// counter for all the documents of a run, so that two documents printed
+/// one after the other never share a number. Returns what the terminal
+/// holds of its images, to check that they came.
 pub fn render(
     document: &Document,
     inputs: &Inputs,
-    sending: &Sending,
+    (sending, next): (&Sending, &mut u32),
     out: &mut impl Write,
 ) -> io::Result<Encoder> {
     let lines = driver::layout(document, inputs);
     let page = output::Page::of(&inputs.theme);
-    output::write(&lines, &inputs.images, &inputs.caps, sending, page, out)
+    output::write_numbering(
+        &lines,
+        &inputs.images,
+        &inputs.caps,
+        sending,
+        next,
+        page,
+        out,
+    )
 }
 
 /// Renders `files` with `inputs`, one after another, each under a header

@@ -29,7 +29,7 @@ fn plain_headings_have_no_text_sizing() {
     assert!(lines.iter().all(|line| line.rows() == 1), "{lines:?}");
     let mut out = Vec::new();
     let sending = crate::present::adapter::Sending::default();
-    crate::present::render::render(&document, &inputs, &sending, &mut out).unwrap();
+    crate::present::render::render(&document, &inputs, (&sending, &mut 0), &mut out).unwrap();
     let out = String::from_utf8(out).unwrap();
     assert!(!out.contains("\x1b]66;"), "{out:?}");
 }
@@ -1283,7 +1283,8 @@ fn a_frame_with_an_evicted_picture_in_view_and_none_in_the_terminal_draws() {
             let draw = |inputs: &Inputs| {
                 let sending = crate::present::adapter::Sending::default();
                 let mut out = Vec::new();
-                let drawn = crate::present::render::render(&document, inputs, &sending, &mut out);
+                let drawn =
+                    crate::present::render::render(&document, inputs, (&sending, &mut 0), &mut out);
                 (
                     drawn.map(|_| ()),
                     String::from_utf8_lossy(&out).into_owned(),

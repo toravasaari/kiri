@@ -1770,7 +1770,8 @@ fn printed_output_writes_a_large_raster_at_its_first_draw() {
     let source = crate::typeset::images::Source::Raster(pixels.into());
     inputs.images.insert("p.png", Ok(source));
     let mut out = Vec::new();
-    crate::present::render::render(&document, &inputs, &Sending::default(), &mut out).unwrap();
+    crate::present::render::render(&document, &inputs, (&Sending::default(), &mut 0), &mut out)
+        .unwrap();
     let out = String::from_utf8_lossy(&out);
     assert_eq!(out.matches("\x1b_Ga=T,").count(), 1, "sent once");
     assert!(out.contains(graphics::PLACEHOLDER));

@@ -364,7 +364,7 @@ fn file_as_text(source: &str, language: Option<&str>, caps: Capabilities) -> Str
     let document = kiri::typeset::parse::file(source, language);
     let mut out = Vec::new();
     let inputs = fixed_inputs(caps);
-    kiri::present::render::render(&document, &inputs, &sending(), &mut out).unwrap();
+    kiri::present::render::render(&document, &inputs, (&sending(), &mut 0), &mut out).unwrap();
     String::from_utf8(out).unwrap()
 }
 

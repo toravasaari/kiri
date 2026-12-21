@@ -48,7 +48,7 @@ impl Renderer for WideDiagrams {
 /// Renders `document` with `inputs` and checks that something is written.
 fn renders(name: &str, document: &kiri::typeset::model::Document, inputs: &Inputs) {
     let mut out = Vec::new();
-    kiri::present::render::render(document, inputs, &sending(), &mut out)
+    kiri::present::render::render(document, inputs, (&sending(), &mut 0), &mut out)
         .unwrap_or_else(|error| panic!("{name}: {error:?}"));
     assert!(!out.is_empty());
 }

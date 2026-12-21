@@ -187,8 +187,7 @@ fn print_as_is(
 /// header, or without one when it is `lone`, after the blank line that
 /// comes between two files when `apart`, and checks its images as
 /// [`Held::check`] does. `next` numbers the pieces it places, for all the
-/// files of the run; a file that is `lone` is the only one and starts the
-/// numbers itself.
+/// files of the run, `lone` or not.
 fn print_file(
     file: &crate::typeset::model::File,
     number: usize,
@@ -198,7 +197,7 @@ fn print_file(
     out: &mut impl Write,
 ) -> io::Result<()> {
     let sent = match lone {
-        true => crate::present::render::render(&file.document, inputs, held.sending(), out),
+        true => crate::present::render::render(&file.document, inputs, (held.sending(), next), out),
         false => crate::present::render::render_file(
             file,
             number,
