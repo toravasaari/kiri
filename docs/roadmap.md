@@ -870,6 +870,8 @@ Needs G6.12.2.
 ##### 4.12.2.7 A PDF in a document
 
 - `![](figure.pdf)` in a document shows its first page as a picture.
+- A document with several PDFs is held to one limit on new workers, not one
+  per PDF.
 
 ##### 4.12.2.8 A password for an encrypted PDF
 
@@ -883,7 +885,7 @@ Needs 4.12.2.1.
 - The links of a PDF's pages work: an address opens, and a link inside the
   PDF goes to its page.
 
-##### 4.12.2.10 A limit on new workers
+##### 4.12.2.10 A limit on new workers (done)
 
 Needs 4.12.2.1.
 
