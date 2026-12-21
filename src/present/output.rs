@@ -808,7 +808,7 @@ impl Writer<'_> {
         };
         let images = self.images;
         placement.shows == Shows::Placeholder
-            && !matches!(images.placeholder(key), Some(Placeholder::Dimmed(_)))
+            && !matches!(images.placeholder(key), Some(Placeholder::Old(_)))
     }
 
     /// Whether the picture `image` shows waits for its still prepared off

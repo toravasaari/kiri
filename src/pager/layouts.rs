@@ -652,7 +652,9 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
         let inputs = &mut *self.tools.inputs;
         let source = &mut self.tools.source;
         let now = (view, inputs.reading.is_some(), cell_size(&inputs.caps));
-        if source.planned_for != Some(now) || source.room_changed(&inputs.caps) {
+        // Before the plan, which notes the room it is for.
+        let room_changed = source.room_changed(&inputs.caps);
+        if source.planned_for != Some(now) || room_changed {
             let shown = self.session.view(view).expect("the view on top is open");
             let sources = self.session.sources_of(view);
             let planned = Planned {
@@ -661,15 +663,22 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
                 paths: sources.iter().map(|source| source.path()).collect(),
             };
             source.plan(planned, view, inputs);
+            // The widths of a drag that are passed have no use for theirs.
+            let planned = source.planned.iter().map(|job| &job.key);
+            loading::drop_unplanned_stand_ins(&mut inputs.images, planned);
         }
         let keys = source.planned.iter().map(|job| &job.key);
         for key in loading::starting(keys, &inputs.images) {
-            let stand = loading::dimmed_before(&key, &inputs.images);
+            let stand = loading::old_before(&key, &inputs.images);
+            // A page of the same document has a picture to stand in for the
+            // new width: the new widths wait for the reader to rest.
+            self.state.settling |= room_changed && stand.is_some();
             inputs
                 .images
                 .wait(key, stand.unwrap_or(Placeholder::Unsized));
             self.layouts.drop_layout(sheet);
         }
+        source.loads.hold(self.state.settling);
     }
 
     /// Does the turn a layout ended with, between layouts: opens the file a

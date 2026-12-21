@@ -85,6 +85,9 @@ pub struct Loads {
     asked: HashMap<ImageKey, Asked>,
     /// The answers that came, for [`Loads::poll_answers`].
     answered: Vec<Answered>,
+    /// Whether [`Loads::want`] leaves the loads as they are: the window is
+    /// being resized, and the pages of a PDF wait for it to rest.
+    held: bool,
 }
 
 /// Work that is no image, under way.
@@ -225,7 +228,14 @@ impl Loads {
             stills: Stills::default(),
             asked: HashMap::new(),
             answered: Vec::new(),
+            held: false,
         }
+    }
+
+    /// Has [`Loads::want`] leave the loads as they are while `held`: those
+    /// under way go on, and none starts or stops.
+    pub fn hold(&mut self, held: bool) {
+        self.held = held;
     }
 
     /// Starts building the frames of `picture`: `jobs` are each the frames
@@ -425,6 +435,9 @@ impl Loads {
     /// does not name stop. The images of `jobs` that `wanted` leaves out
     /// are not wanted.
     pub fn want(&mut self, jobs: &[Job], wanted: Vec<(usize, Need)>) {
+        if self.held {
+            return;
+        }
         let entries = (wanted.into_iter())
             .map(|(at, need)| {
                 let job = &jobs[at];

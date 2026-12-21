@@ -423,7 +423,7 @@ fn sections() -> (crate::typeset::model::Document, Inputs) {
     let key = inputs.drawn(ImageKey::from("p.png"));
     inputs.images.insert(key, Ok(pixels()));
     let key = inputs.drawn(ImageKey::from("q.png"));
-    inputs.images.wait(key, Placeholder::Dimmed(pixels()));
+    inputs.images.wait(key, Placeholder::Old(pixels()));
     (parse(&source), inputs)
 }
 

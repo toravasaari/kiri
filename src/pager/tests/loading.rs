@@ -1072,7 +1072,7 @@ fn a_changed_diagram_loads_with_its_old_drawing_dimmed_under_the_layouts_look() 
     run_coming(&before, &mut inputs, options, &coming, &mut terminal);
     let shown = inputs.images.placeholder(&new);
     assert!(
-        matches!(shown, Some(crate::images::Placeholder::Dimmed(_))),
+        matches!(shown, Some(crate::images::Placeholder::Old(_))),
         "{shown:?}"
     );
 }
@@ -1441,7 +1441,11 @@ fn page_resized(
         width: columns * 10,
         height: 6 * 20,
     };
-    let mut terminal = Fake::new(60, 6, &[b"", b"", b"", b"", b""]);
+    // Reads enough to pass the rest time, which a picture in the store makes
+    // the page at its new width wait for.
+    let reads = bringing.as_ref().map_or(5, |(at, _)| at + 3);
+    let blank: Vec<&[u8]> = vec![b""; reads];
+    let mut terminal = Fake::new(60, 6, &blank);
     terminal.size = pixels(60);
     terminal.sizes = [pixels(60), pixels(70)].into();
     inputs.caps = caps;
@@ -1489,7 +1493,7 @@ fn the_old_picture_of_a_page_stands_in_for_the_new_width_until_that_comes() {
     let (_, inputs) = page_resized(inputs, None);
     let stand = inputs.images.placeholder(&wide);
     assert!(
-        matches!(stand, Some(crate::typeset::images::Placeholder::Dimmed(_))),
+        matches!(stand, Some(crate::typeset::images::Placeholder::Old(_))),
         "the new width waits as {stand:?}"
     );
 }
@@ -1525,7 +1529,7 @@ fn the_new_picture_of_a_page_lets_go_of_the_pictures_of_its_other_widths() {
     inputs
         .images
         .came(narrow.clone(), Ok(square([1, 2, 3, 255])));
-    let (_, inputs) = page_resized(inputs, Some((3, square([0, 255, 0, 255]))));
+    let (_, inputs) = page_resized(inputs, Some((12, square([0, 255, 0, 255]))));
     assert!(matches!(inputs.images.get(&wide), Some(Ok(_))), "it came");
     assert!(
         inputs.images.get(&narrow).is_none(),

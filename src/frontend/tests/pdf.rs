@@ -16,7 +16,7 @@ use crate::typeset::images::size::{PageRoom, page_fit};
 use crate::typeset::model::PdfPage;
 
 /// The fixture of three pages: A4 portrait, A4 landscape and a tall one.
-const THREE_PAGES: &[u8] = include_bytes!("../../../tests/fixtures/pdf/three-pages.pdf");
+pub(super) const THREE_PAGES: &[u8] = include_bytes!("../../../tests/fixtures/pdf/three-pages.pdf");
 
 /// The sizes of the fixture's pages, in points.
 pub(super) const SIZES: [(f32, f32); 3] = [(595.0, 842.0), (842.0, 595.0), (300.0, 1200.0)];
@@ -44,7 +44,7 @@ pub(super) fn drawn_width(points: (f32, f32)) -> u32 {
 
 /// A window of 40 columns of kitty on the PDF, whose three pages come as
 /// pictures as wide as they are asked at, after `after`.
-fn showing(after: Duration) -> crate::frontend::sim::Sim {
+pub(super) fn showing(after: Duration) -> crate::frontend::sim::Sim {
     let mut sim = paged(on_kitty(40), InitialLoad::Wait).file_of("three-pages.pdf", THREE_PAGES);
     for (at, size) in SIZES.into_iter().enumerate() {
         sim = sim.loads_page(at + 1, drawn_width(size), after, Ok(picture(size)));

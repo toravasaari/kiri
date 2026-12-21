@@ -1,5 +1,5 @@
-//! What stands in for the images of a reloaded document while they load in the
-//! background. It is chosen by what their blocks showed before: a block that
+//! What stands in for the images of a reloaded document, or for the pages of
+//! a PDF at a new width, while they load in the background. It is chosen by what their blocks showed before: a block that
 //! changed shows its old image dimmed, and any other block, such as one that
 //! stayed while its image file changed, shows as it does without its image. The
 //! images nearest to the view load first.
@@ -187,10 +187,10 @@ pub fn starting<'k>(
 }
 
 /// What stands in for the page `key` of a PDF that starts loading at a new
-/// width: the picture of the same page at another width, the nearest one,
-/// dimmed. `None` for any other key, or when `images` holds no picture of
+/// width: the picture of the same page at another width, the nearest one.
+/// `None` for any other key, or when `images` holds no picture of
 /// the page.
-pub fn dimmed_before(key: &ImageKey, images: &Images) -> Option<Placeholder> {
+pub fn old_before(key: &ImageKey, images: &Images) -> Option<Placeholder> {
     let ImageKey::Page {
         document,
         number,
@@ -213,7 +213,7 @@ pub fn dimmed_before(key: &ImageKey, images: &Images) -> Option<Placeholder> {
             _ => None,
         });
     let (_, nearest) = same.min_by_key(|(distance, _)| *distance)?;
-    Some(Placeholder::Dimmed(nearest.clone()))
+    Some(Placeholder::Old(nearest.clone()))
 }
 
 /// Lets go of the pictures of the pages `came`, at the widths other than
@@ -249,6 +249,30 @@ pub fn drop_old_widths<'k>(
         .collect();
     for key in old {
         images.remove(&key);
+    }
+}
+
+/// Lets go of what stands in for the pages of the documents `planned` names,
+/// at the widths it does not: a window that is dragged plans a width a
+/// column, and a load that never starts or is stopped never comes to let its
+/// stand-in go. The pages of other documents, as a view below the top has,
+/// and every other kind of image keep theirs.
+pub fn drop_unplanned_stand_ins<'k>(
+    images: &mut Images,
+    planned: impl IntoIterator<Item = &'k ImageKey>,
+) {
+    let planned: HashSet<&ImageKey> = planned.into_iter().collect();
+    let documents: HashSet<usize> = (planned.iter())
+        .filter(|key| matches!(key, ImageKey::Page { .. }))
+        .map(|key| key.document())
+        .collect();
+    let stale: Vec<ImageKey> = (images.stand_ins())
+        .filter(|key| matches!(key, ImageKey::Page { .. }))
+        .filter(|key| documents.contains(&key.document()) && !planned.contains(key))
+        .cloned()
+        .collect();
+    for key in stale {
+        images.forget_waiting(&key);
     }
 }
 
@@ -372,10 +396,10 @@ impl Reloaded<'_> {
     /// image dimmed, or what stood in for it if it was loading.
     fn old_image(&self, key: &ImageKey) -> Option<Placeholder> {
         if let Some(image) = self.replaced.get(key) {
-            return Some(Placeholder::Dimmed(image.clone()));
+            return Some(Placeholder::Old(image.clone()));
         }
         if let Some(Ok(image)) = self.images.get(key) {
-            return Some(Placeholder::Dimmed(image.clone()));
+            return Some(Placeholder::Old(image.clone()));
         }
         self.before.get(key).cloned()
     }
@@ -570,7 +594,7 @@ mod tests {
             &[("a.png", square(4))],
             &[],
         );
-        assert!(matches!(shown, Placeholder::Dimmed(image) if image.size() == (4, 4)));
+        assert!(matches!(shown, Placeholder::Old(image) if image.size() == (4, 4)));
     }
 
     #[test]
@@ -592,7 +616,7 @@ mod tests {
             looks: &Looks::default(),
         };
         let shown = reloaded.placeholder(&ImageKey::rendered("mermaid", "flowchart LR\n"));
-        assert!(matches!(shown, Placeholder::Dimmed(image) if image.size() == (6, 6)));
+        assert!(matches!(shown, Placeholder::Old(image) if image.size() == (6, 6)));
     }
 
     #[test]
@@ -618,7 +642,7 @@ mod tests {
         };
         let shown = reloaded.placeholder(&key("flowchart LR\n"));
         assert!(
-            matches!(&shown, Placeholder::Dimmed(image) if image.size() == (6, 6)),
+            matches!(&shown, Placeholder::Old(image) if image.size() == (6, 6)),
             "{shown:?}"
         );
     }
@@ -628,6 +652,41 @@ mod tests {
         let source = "![a](a.png)\n";
         let shown = placeholder(source, source, "a.png", &[("a.png", square(5))], &[]);
         assert!(matches!(shown, Placeholder::Unsized), "{shown:?}");
+    }
+
+    fn page(document: usize, number: usize, width: u32) -> ImageKey {
+        ImageKey::Page {
+            document,
+            number,
+            width,
+        }
+    }
+
+    #[test]
+    fn stand_ins_of_pages_at_widths_not_planned_go_and_the_rest_stay() {
+        let mut images = Images::new();
+        let (planned, old) = (page(0, 1, 500), page(0, 1, 510));
+        let below = page(7, 1, 510);
+        let diagram = ImageKey::diagram("mermaid", "a", 9, 0);
+        for key in [&planned, &old, &below, &diagram] {
+            images.wait(key.clone(), Placeholder::Old(square(4)));
+        }
+        drop_unplanned_stand_ins(&mut images, [&planned]);
+        assert!(images.placeholder(&planned).is_some());
+        assert!(images.placeholder(&old).is_none(), "an old width");
+        // A kept view below the top has a document of its own: its pages'
+        // stand-ins are not planned here, and stay.
+        assert!(images.placeholder(&below).is_some(), "another document");
+        assert!(images.placeholder(&diagram).is_some(), "not a page");
+    }
+
+    #[test]
+    fn a_plan_with_no_page_lets_go_of_no_stand_in() {
+        let mut images = Images::new();
+        let key = page(0, 1, 510);
+        images.wait(key.clone(), Placeholder::Old(square(4)));
+        drop_unplanned_stand_ins(&mut images, [&ImageKey::from("a.png")]);
+        assert!(images.placeholder(&key).is_some());
     }
 
     #[test]
@@ -641,11 +700,11 @@ mod tests {
         images.insert(page(1, 640), Ok(square(4)));
         images.insert(page(1, 1280), Ok(square(8)));
         images.insert(page(2, 704), Ok(square(2)));
-        let stand = dimmed_before(&page(1, 704), &images);
-        assert!(matches!(stand, Some(Placeholder::Dimmed(old)) if old.size() == (4, 4)));
+        let stand = old_before(&page(1, 704), &images);
+        assert!(matches!(stand, Some(Placeholder::Old(old)) if old.size() == (4, 4)));
         // Another page, a page not held, and no page at all have none.
-        assert!(dimmed_before(&page(3, 704), &images).is_none());
-        assert!(dimmed_before(&ImageKey::from("a.png"), &images).is_none());
+        assert!(old_before(&page(3, 704), &images).is_none());
+        assert!(old_before(&ImageKey::from("a.png"), &images).is_none());
     }
 
     #[test]
@@ -659,7 +718,7 @@ mod tests {
 
     #[test]
     fn what_stood_in_before_stays_and_follows_a_block_that_changes_again() {
-        let dimmed = Placeholder::Dimmed(square(3));
+        let dimmed = Placeholder::Old(square(3));
         let kept = placeholder(
             "![a](a.png)\n",
             "![a](a.png)\n",
@@ -668,7 +727,7 @@ mod tests {
             &[("a.png", dimmed.clone())],
         );
         assert!(
-            matches!(&kept, Placeholder::Dimmed(image) if image.size() == (3, 3)),
+            matches!(&kept, Placeholder::Old(image) if image.size() == (3, 3)),
             "{kept:?}"
         );
         let followed = placeholder(
@@ -679,7 +738,7 @@ mod tests {
             &[("a.png", dimmed)],
         );
         assert!(
-            matches!(&followed, Placeholder::Dimmed(image) if image.size() == (3, 3)),
+            matches!(&followed, Placeholder::Old(image) if image.size() == (3, 3)),
             "{followed:?}"
         );
     }
@@ -747,7 +806,7 @@ mod tests {
         images.insert("held", Ok(square(2)));
         images.insert("failed", Err(crate::typeset::images::ImageError::Remote));
         images.wait("unsized".into(), Placeholder::Unsized);
-        images.wait("dimmed".into(), Placeholder::Dimmed(square(2)));
+        images.wait("dimmed".into(), Placeholder::Old(square(2)));
         images.wait("rows".into(), Placeholder::Rows(3));
         let planned = keys(&["held", "failed", "unsized", "dimmed", "rows", "new", "new"]);
         let starting = starting(&planned, &images);

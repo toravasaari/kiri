@@ -67,8 +67,8 @@ pub(crate) fn resolve(
 pub(crate) enum PictureState<'a> {
     /// The picture is loaded.
     Loaded(&'a Source),
-    /// It is not, and the old picture, dimmed, stands in.
-    Dimmed(&'a Source),
+    /// It is not, and the old picture stands in ([`Placeholder::Old`]).
+    Old(&'a Source),
     /// Its pixels were let go of to hold fewer bytes ([`Images::evict`]), or
     /// it was only measured and never read ([`Images::sized`]): a box of the
     /// natural size it had stands in, sized as the picture is and drawn as
@@ -88,7 +88,7 @@ pub(crate) enum PictureState<'a> {
 pub(crate) fn picture_state<'a>(images: &'a Images, key: &ImageKey) -> PictureState<'a> {
     match (images.get(key), images.placeholder(key)) {
         (Some(Ok(source)), _) => PictureState::Loaded(source),
-        (_, Some(Placeholder::Dimmed(old))) => PictureState::Dimmed(old),
+        (_, Some(Placeholder::Old(old))) => PictureState::Old(old),
         (_, _) if let Some(natural) = images.evicted_size(key) => PictureState::Evicted(natural),
         (_, Some(&Placeholder::Rows(rows))) => PictureState::Rows(rows),
         _ => PictureState::Missing,
@@ -100,7 +100,7 @@ pub(crate) fn picture_state<'a>(images: &'a Images, key: &ImageKey) -> PictureSt
 pub(crate) fn picture_readiness(images: &Images, key: &ImageKey) -> Readiness {
     match picture_state(images, key) {
         PictureState::Loaded(_) => Readiness::Ready,
-        PictureState::Dimmed(_) | PictureState::Evicted(_) | PictureState::Rows(_) => {
+        PictureState::Old(_) | PictureState::Evicted(_) | PictureState::Rows(_) => {
             Readiness::StandIn
         }
         PictureState::Missing => Readiness::Missing,
@@ -124,7 +124,7 @@ pub(crate) fn picture_cases(key: &ImageKey) -> Vec<(&'static str, Images, Readin
         images
     };
     let (dimmed, failed) = (
-        || Some(Placeholder::Dimmed(pixels())),
+        || Some(Placeholder::Old(pixels())),
         || Some(Err(ImageError::Remote)),
     );
     vec![

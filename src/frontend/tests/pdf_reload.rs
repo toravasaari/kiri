@@ -129,3 +129,67 @@ fn a_pdf_from_standard_input_has_nothing_to_reload() {
         .unwrap_or_default();
     assert!(last.contains("nothing to reload"), "{last}");
 }
+
+#[test]
+fn a_pdf_read_again_while_the_pages_wait_for_the_window_to_rest_is_asked_for_at_its_end() {
+    let dir = Scratch::new("pdf-reload-settling");
+    // The new version is the same three pages. The window narrows at 100 ms
+    // and the file is read again at 250 ms, before the pages were asked for.
+    let worker = reopening(&dir, &pages_answer(&FIRST));
+    let mut sim = shown_twice(&worker);
+    for (at, size) in FIRST.into_iter().enumerate() {
+        let width = super::pdf_resize::width_at(size, 30);
+        sim = sim.loads_page(
+            at + 1,
+            width,
+            Duration::ZERO,
+            Ok(super::pdf_resize::wide(width)),
+        );
+    }
+    let ran = sim
+        .resize(100, 30, 40)
+        .keys(250, "r")
+        .keys(2000, "q")
+        .kiri(&["three-pages.pdf"])
+        .quiet();
+    assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
+    let asked = (ran.requested.iter())
+        .filter(|(key, _)| matches!(key, crate::typeset::images::ImageKey::Page { width, .. } if *width != drawn_width(FIRST[0]) && *width != drawn_width(FIRST[1]) && *width != drawn_width(FIRST[2])));
+    let times: Vec<_> = asked.map(|(_, at)| *at).collect();
+    assert!(!times.is_empty(), "{:?}", ran.requested);
+    let rest = Duration::from_millis(250) + crate::session::state::REST;
+    assert!(
+        times.iter().all(|at| *at >= rest),
+        "{times:?}, rest at {rest:?}"
+    );
+}
+
+#[test]
+fn a_pdf_read_again_shows_no_picture_for_a_page_while_the_new_one_is_drawn() {
+    let dir = Scratch::new("pdf-reload-stand-in");
+    // The new version is the same three pages, which take 5 s to draw. A page
+    // of the old version is not kept in the new one's place, dimmed or
+    // plain: no picture is sent after the first two (the pages in view), so
+    // a reload has no stand-in picture, unlike a new width.
+    let worker = reopening(&dir, &pages_answer(&FIRST));
+    let mut sim = shown_twice(&worker);
+    for (at, size) in FIRST.into_iter().enumerate() {
+        let width = drawn_width(size);
+        let pixel = image::Rgba([0, 0, 255, 255]);
+        let picture = Source::Raster((image::RgbaImage::from_pixel(width, 8, pixel)).into());
+        sim = sim.loads_page(at + 1, width, Duration::from_secs(5), Ok(picture));
+    }
+    let ran = sim
+        .keys(100, "r")
+        .keys(2000, "q")
+        .kiri(&["three-pages.pdf"])
+        .quiet();
+    assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
+    let last = ran
+        .shown()
+        .last()
+        .map(|seen| seen.text())
+        .unwrap_or_default();
+    assert!(last.contains("reloaded"), "{last}");
+    assert_eq!(ran.out.matches("\x1b_Ga=T,").count(), 2, "{:?}", ran.out);
+}

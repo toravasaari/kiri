@@ -24,6 +24,7 @@ mod pdf;
 mod pdf_open;
 mod pdf_print;
 mod pdf_reload;
+mod pdf_resize;
 mod reading;
 mod reload;
 mod route;

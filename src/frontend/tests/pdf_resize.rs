@@ -1,0 +1,155 @@
+//! A window resize on a PDF: the pages keep the picture they have while the
+//! window moves, nothing is asked of the worker for the widths it passes, and
+//! the pages are asked for once the resizing has rested.
+
+use std::time::Duration;
+
+use super::pdf::{SIZES, showing};
+use super::{on_kitty, paged};
+use crate::frontend::sim::Sim;
+use crate::images::Source;
+use crate::session::settings::InitialLoad;
+use crate::typeset::caps::Capabilities;
+use crate::typeset::images::ImageKey;
+use crate::typeset::images::size::PageRoom;
+use crate::typeset::model::PdfPage;
+
+/// The rows of the window in these tests.
+const ROWS: u16 = 40;
+
+/// The time a resize must rest before the pager asks for the pages.
+const REST: Duration = crate::session::state::REST;
+
+/// The width a page of `points` is drawn at in a window of `columns`.
+pub(super) fn width_at(points: (f32, f32), columns: u16) -> u32 {
+    let page = PdfPage::new(1, points.0, points.1);
+    match ImageKey::page(&page, PageRoom::of(&Capabilities::kitty(columns))) {
+        ImageKey::Page { width, .. } => width,
+        key => unreachable!("{key:?}"),
+    }
+}
+
+/// A picture of a page as wide as `width`.
+pub(super) fn wide(width: u32) -> Source {
+    let pixel = image::Rgba([0, 0, 255, 255]);
+    Source::Raster((image::RgbaImage::from_pixel(width, 8, pixel)).into())
+}
+
+/// `sim`, with each page coming at once when it is asked for at the width of
+/// a window of `columns`.
+fn drawn_at(mut sim: Sim, columns: u16) -> Sim {
+    for (at, size) in SIZES.into_iter().enumerate() {
+        let width = width_at(size, columns);
+        sim = sim.loads_page(at + 1, width, Duration::ZERO, Ok(wide(width)));
+    }
+    sim
+}
+
+/// The window of 40 columns narrowing a column every 10 ms from `from`
+/// milliseconds on, `count` times.
+fn dragged(mut sim: Sim, from: u64, count: u16) -> Sim {
+    for step in 0..count {
+        sim = sim.resize(from + 10 * u64::from(step), 39 - step, ROWS);
+    }
+    sim
+}
+
+#[test]
+fn a_drag_asks_for_no_page_until_the_window_has_rested() {
+    // The pages of the first width come at once; the window then narrows 30
+    // times, 10 ms apart, and a key that changes nothing comes in the middle.
+    let sim = drawn_at(showing(Duration::ZERO), 10);
+    let last = 1000 + 10 * 29;
+    let ran = dragged(sim, 1000, 30)
+        .keys(1100, "x")
+        .keys(3000, "q")
+        .kiri(&["three-pages.pdf"])
+        .quiet();
+    assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
+    let rested = Duration::from_millis(last) + REST;
+    // Each page asked for is asked for at the last width, once the window
+    // has rested.
+    let after: Vec<_> = (ran.requested.iter())
+        .filter(|(_, at)| *at >= Duration::from_millis(1000))
+        .collect();
+    assert!(!after.is_empty(), "{:?}", ran.requested);
+    for (key, at) in &after {
+        let ImageKey::Page { width, number, .. } = key else {
+            unreachable!("{key:?}");
+        };
+        assert_eq!(*width, width_at(SIZES[number - 1], 10), "{key:?} at {at:?}");
+        assert!(
+            *at >= rested,
+            "{key:?} asked for at {at:?}, rest at {rested:?}"
+        );
+    }
+    let mut pages: Vec<_> = after.iter().map(|(key, _)| key).collect();
+    pages.sort_by_key(|key| format!("{key:?}"));
+    pages.dedup();
+    assert_eq!(pages.len(), after.len(), "a page twice: {after:?}");
+}
+
+#[test]
+fn a_first_open_that_is_resized_before_a_page_has_come_asks_at_once() {
+    // No page has a picture at 100 ms, so there is nothing to stand in and
+    // nothing to wait for.
+    let sim = drawn_at(showing(Duration::from_millis(500)), 30);
+    let ran = sim
+        .resize(100, 30, ROWS)
+        .keys(2000, "q")
+        .kiri(&["three-pages.pdf"])
+        .quiet();
+    assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
+    let width = width_at(SIZES[0], 30);
+    let asked = (ran.requested.iter())
+        .find(|(key, _)| matches!(key, ImageKey::Page { number: 1, width: w, .. } if *w == width));
+    let (_, at) = asked.unwrap_or_else(|| panic!("{:?}", ran.requested));
+    assert!(*at < Duration::from_millis(100) + REST, "{at:?}");
+}
+
+#[test]
+fn a_page_under_way_at_the_old_width_is_not_stopped_by_a_resize() {
+    // Page 1 is drawn at the old width and takes 300 ms; pages 2 and 3 are
+    // there. The window narrows at 100 ms: the drawing goes on.
+    let mut sim = paged(on_kitty(ROWS), InitialLoad::Wait)
+        .file_of("three-pages.pdf", super::pdf::THREE_PAGES);
+    for (at, size) in SIZES.into_iter().enumerate() {
+        let after = Duration::from_millis(if at == 0 { 300 } else { 0 });
+        sim = sim.loads_page(
+            at + 1,
+            width_at(size, 40),
+            after,
+            Ok(wide(width_at(size, 40))),
+        );
+    }
+    let sim = drawn_at(sim, 30);
+    let ran = sim
+        .resize(100, 30, ROWS)
+        .keys(2000, "q")
+        .kiri(&["three-pages.pdf"])
+        .quiet();
+    assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
+    assert_eq!(ran.stopped, [], "a load was stopped");
+}
+
+#[test]
+fn a_resize_that_rests_and_then_another_hold_again() {
+    let sim = drawn_at(drawn_at(showing(Duration::ZERO), 30), 20);
+    let ran = sim
+        .resize(1000, 30, ROWS)
+        .resize(2000, 20, ROWS)
+        .keys(3000, "q")
+        .kiri(&["three-pages.pdf"])
+        .quiet();
+    assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
+    let at = |columns: u16| {
+        let width = width_at(SIZES[0], columns);
+        let key = (ran.requested.iter()).find(
+            |(key, _)| matches!(key, ImageKey::Page { number: 1, width: w, .. } if *w == width),
+        );
+        key.map(|(_, at)| *at)
+            .unwrap_or_else(|| panic!("{:?}", ran.requested))
+    };
+    assert!(at(30) >= Duration::from_millis(1000) + REST, "{:?}", at(30));
+    assert!(at(20) >= Duration::from_millis(2000) + REST, "{:?}", at(20));
+}

@@ -2035,6 +2035,41 @@ fn the_view_is_checked_once_the_reader_has_stopped_for_the_rest_time() {
 }
 
 #[test]
+fn pages_that_wait_for_a_rest_are_laid_out_anew_when_it_comes_and_not_checked() {
+    let now = Instant::now();
+    let mut state = State::new(SearchCase::Smart);
+    with_pager(30, 5, &mut state, run(now), now, |pager| {
+        pager.state.lay_out(&*pager.layout);
+        pager.state.settling = true;
+        step(pager, Msg::Shown(now));
+        let early = quiet(pager, now + REST - ms(1));
+        assert!(!kinds(&early).contains(&"relayout"), "{:?}", kinds(&early));
+        assert!(pager.state.settling);
+        let due = quiet(pager, now + REST);
+        assert_eq!(kinds(&due).last(), Some(&"relayout"), "{:?}", kinds(&due));
+        assert!(!kinds(&due).contains(&"check view"), "{:?}", kinds(&due));
+        assert!(!pager.state.settling);
+        assert!(pager.state.document().next.keep_top, "the top line is kept");
+    });
+}
+
+#[test]
+fn a_key_that_moves_the_view_while_pages_wait_puts_the_end_off() {
+    let now = Instant::now();
+    let mut state = State::new(SearchCase::Smart);
+    with_pager(30, 5, &mut state, run(now), now, |pager| {
+        pager.state.lay_out(&*pager.layout);
+        pager.state.settling = true;
+        step(pager, Msg::Shown(now));
+        typed(pager, "j", now + ms(200));
+        let early = quiet(pager, now + ms(200) + REST - ms(1));
+        assert!(!kinds(&early).contains(&"relayout"), "{:?}", kinds(&early));
+        let due = quiet(pager, now + ms(200) + REST);
+        assert_eq!(kinds(&due).last(), Some(&"relayout"), "{:?}", kinds(&due));
+    });
+}
+
+#[test]
 fn the_wait_for_keys_ends_when_the_rest_time_does() {
     let now = Instant::now();
     let mut state = State::new(SearchCase::Smart);

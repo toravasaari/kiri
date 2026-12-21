@@ -151,7 +151,7 @@ fn pixels(width: u32, height: u32) -> crate::typeset::images::Source {
 
 #[test]
 fn an_image_that_loads_shows_its_old_image_at_its_size_and_the_band_in_the_blank_line_below() {
-    let inputs = loading("a.png", Placeholder::Dimmed(pixels(40, 30)));
+    let inputs = loading("a.png", Placeholder::Old(pixels(40, 30)));
     assert_eq!(
         shown("Above\n\n![a](a.png)\n\nBelow\n", &inputs),
         [
@@ -187,7 +187,7 @@ fn a_terminal_that_places_no_band_gets_the_loading_data_and_no_band() {
         };
         let mut inputs = Inputs::new(caps);
         let key = inputs.drawn("a.png");
-        inputs.images.wait(key, Placeholder::Dimmed(pixels(40, 30)));
+        inputs.images.wait(key, Placeholder::Old(pixels(40, 30)));
         let lines = layout(&parse(source), &inputs);
         let loading: Vec<_> = lines
             .iter()
@@ -204,7 +204,7 @@ fn a_terminal_that_places_no_band_gets_the_loading_data_and_no_band() {
 
 #[test]
 fn without_a_blank_line_below_the_band_goes_over_the_bottom_of_the_last_row() {
-    let inputs = loading("a.png", Placeholder::Dimmed(pixels(40, 30)));
+    let inputs = loading("a.png", Placeholder::Old(pixels(40, 30)));
     // At the end, and in a tight list, after the bullet.
     assert_eq!(
         shown("Above\n\n![a](a.png)\n", &inputs),
@@ -222,7 +222,7 @@ fn without_a_blank_line_below_the_band_goes_over_the_bottom_of_the_last_row() {
 
 #[test]
 fn a_placeholder_takes_the_size_the_old_image_had_and_the_new_block_asks_for() {
-    let inputs = loading("a.png", Placeholder::Dimmed(pixels(40, 30)));
+    let inputs = loading("a.png", Placeholder::Old(pixels(40, 30)));
     assert_eq!(
         shown("<img src=\"a.png\" width=\"80\">\n", &inputs),
         [
@@ -268,7 +268,7 @@ fn band_of(lines: &[Line]) -> (usize, String, usize) {
 
 #[test]
 fn a_band_tells_which_image_loads_and_the_lines_above_it_that_show_it() {
-    let inputs = loading("a.png", Placeholder::Dimmed(pixels(40, 30)));
+    let inputs = loading("a.png", Placeholder::Old(pixels(40, 30)));
     // On the blank line below the two rows of the image.
     let below = layout(&parse("Above\n\n![a](a.png)\n\nBelow\n"), &inputs);
     assert_eq!(band_of(&below), (4, "a.png".to_owned(), 2));
@@ -314,8 +314,8 @@ fn an_image_that_failed_and_loads_again_shows_its_old_image_as_a_reload_does() {
     failed.images.insert("a.png", Err(ImageError::Remote));
     failed
         .images
-        .wait("a.png".into(), Placeholder::Dimmed(pixels(40, 30)));
-    let reloading = loading("a.png", Placeholder::Dimmed(pixels(40, 30)));
+        .wait("a.png".into(), Placeholder::Old(pixels(40, 30)));
+    let reloading = loading("a.png", Placeholder::Old(pixels(40, 30)));
     let lines = shown(source, &failed);
     assert_eq!(lines, shown(source, &reloading));
     assert!(lines[0].starts_with("Placeholder a.png 4×2"), "{lines:?}");
@@ -326,7 +326,7 @@ fn nothing_tells_of_a_load_where_the_terminal_draws_no_images() {
     let mut inputs = Inputs::new(Capabilities::ansi(60));
     inputs
         .images
-        .wait("a.png".into(), Placeholder::Dimmed(pixels(40, 30)));
+        .wait("a.png".into(), Placeholder::Old(pixels(40, 30)));
     let lines = shown("![a picture](a.png)\n", &inputs);
     assert_eq!(lines.len(), 1, "{lines:?}");
 }
@@ -410,7 +410,7 @@ fn a_formula_wider_than_the_room_fills_it() {
 #[test]
 fn a_formula_that_loads_is_centred_with_its_band() {
     let key = ImageKey::rendered("math", "x\n");
-    let inputs = loading(key, Placeholder::Dimmed(pixels(40, 20)));
+    let inputs = loading(key, Placeholder::Old(pixels(40, 20)));
     assert_eq!(
         shown("$$x$$\n\nBelow\n", &inputs),
         [
@@ -1423,7 +1423,7 @@ fn a_page_shows_what_is_there_of_it_in_its_box() {
     let mut resized = page_inputs();
     resized
         .images
-        .wait(key(600), Placeholder::Dimmed(pixels(576, 800)));
+        .wait(key(600), Placeholder::Old(pixels(576, 800)));
     assert_eq!(shows(&resized), Some((Shows::Placeholder, 43, true)));
     // Drawn: the picture itself.
     let mut drawn = page_inputs();

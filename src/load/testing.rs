@@ -286,6 +286,11 @@ pub(crate) struct Arrival {
 }
 
 impl Arrival {
+    /// The key of the image the load is of.
+    pub(crate) fn key(&self) -> &ImageKey {
+        &self.key
+    }
+
     /// Whether the load was stopped.
     pub(crate) fn stopped(&self) -> bool {
         self.stop.load(Ordering::SeqCst)

@@ -102,7 +102,14 @@ impl Scaled {
         let pixels = match (placement.shows, loaded, standing_in) {
             _ if let Some(pixels) = drawn => pixels,
             (Shows::Image, Some(Ok(source)), _) => fit(source, size, placement.at, cell),
-            (Shows::Placeholder, _, Some(Placeholder::Dimmed(old))) => {
+            // The old picture of a page at a new width is scaled and plain: it
+            // shows the page as it was, and the drawing comes sharp.
+            (Shows::Placeholder, _, Some(Placeholder::Old(old)))
+                if matches!(image, Some(ImageKey::Page { .. })) =>
+            {
+                fit(old, size, placement.at, cell)
+            }
+            (Shows::Placeholder, _, Some(Placeholder::Old(old))) => {
                 loading::dimmed(fit(old, size, placement.at, cell))
             }
             _ => {

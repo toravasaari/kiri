@@ -82,7 +82,7 @@ impl Gallery<'_> {
                     });
                 copy((pixels, id), key, print, size)
             }
-            PictureState::Dimmed(old) => match drawn(old, true) {
+            PictureState::Old(old) => match drawn(old, true) {
                 Some(pixels) => ready(pixels, key),
                 None => Picture::None,
             },
