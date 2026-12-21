@@ -517,9 +517,10 @@ fn a_capped_page_is_as_wide_as_the_cap_on_its_height_allows() {
 }
 
 #[test]
-fn a_page_of_a_ratio_of_ten_thousand_is_still_a_box_the_worker_draws() {
-    // 1 × 10 000 points: the rows allow 5940 pixels, the worker draws up to
-    // 65532.
+fn a_page_too_tall_even_one_pixel_wide_keeps_the_cap_and_the_rows_do_not_wrap() {
+    // 1 × 10 000 points: the rows allow 5940 pixels, and 1 pixel wide is
+    // 10 000 tall, so the box keeps the cap; the worker draws it taller and the
+    // encoder scales it.
     let room = room(80, 297);
     let fit = page_fit((1.0, 10_000.0), room).unwrap();
     assert!(fit.size.rows <= 297, "{fit:?}");
