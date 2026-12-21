@@ -136,6 +136,27 @@ fn a_page_too_tall_to_draw_is_an_error() {
 }
 
 #[test]
+fn a_page_of_a_ratio_of_ten_thousand_is_drawn_one_pixel_wide() {
+    use crate::typeset::images::size::{PageRoom, page_fit};
+    use crate::typeset::model::PdfPage;
+    // 1 by 10 000 points: not even a pixel of width fits the rows, so the box
+    // is one pixel wide and the worker draws that, 10 000 tall: under
+    // `LARGEST_PIXELS`, so drawn, and the encoder scales it to the box.
+    let pdf = opened(&one_page("0 0 1 10000", ""));
+    let (wide, tall) = pdf.size(0).unwrap();
+    // The room of 10 × 20 pixel cells, 80 columns and 297 rows.
+    let room = PageRoom {
+        cell: (10, 20),
+        columns: 80,
+        rows: 297,
+    };
+    let fit = page_fit(PdfPage::new(1, wide, tall).points(), room).unwrap();
+    assert_eq!(fit.draw_width, 1);
+    let drawn = pdf.draw(0, fit.draw_width).unwrap();
+    assert_eq!(drawn.dimensions(), (1, 10_000));
+}
+
+#[test]
 fn hayro_panics_on_a_page_too_tall_for_it() {
     let pdf = opened(TALL);
     let page = &pdf.pdf.pages()[0];
