@@ -4,6 +4,7 @@
 //! mode when it was named is in `settings.rs`.
 
 use super::{long, on_kitty, paragraphs};
+use crate::config::Zoom;
 use crate::frontend::sim::{Ran, Sim, plain};
 use crate::images::Source;
 use crate::session::settings::Paging;
@@ -422,4 +423,39 @@ fn a_diagram_with_no_program_says_so_where_the_pictures_are_fine_and_not_in_bloc
             caps.graphics
         );
     }
+}
+
+#[test]
+fn the_zoom_setting_sizes_the_text_printed_and_in_the_pager() {
+    for paging in [Paging::Never, Paging::Always] {
+        let shown = |zoom| {
+            let ran = (on_kitty(8).reading_by_default())
+                .file("long.md", &long())
+                .settings(move |settings| {
+                    settings.paging = paging;
+                    settings.zoom = Zoom(zoom);
+                })
+                .keys(10, "q")
+                .kiri(&["long.md"]);
+            ok(&ran);
+            ran.out
+        };
+        assert_eq!(shown(100), shown(100), "{paging:?}: the same run twice");
+        assert_ne!(shown(100), shown(200), "{paging:?}");
+    }
+}
+
+#[test]
+fn z_in_the_pager_steps_from_the_zoom_setting() {
+    let ran = (on_kitty(8).reading_by_default())
+        .file("long.md", &long())
+        .settings(|settings| {
+            settings.paging = Paging::Always;
+            settings.zoom = Zoom(120);
+        })
+        .keys(10, "z")
+        .keys(400, "q")
+        .kiri(&["long.md"]);
+    ok(&ran);
+    assert!(plain(&ran.out).contains("zoom: 125 %"), "{:?}", ran.out);
 }
