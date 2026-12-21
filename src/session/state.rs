@@ -1767,6 +1767,8 @@ impl State {
             keep_top: _,
             changes: _,
             hashes: _,
+            // Rows below the place, which no version moves.
+            page_rows: _,
         } = &mut doc.next;
         *anchor = anchor.take().and_then(|held| held.align(moves, edition));
         *need = need.take().and_then(|held| held.align(moves, edition));

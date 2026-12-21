@@ -20,6 +20,7 @@ use crate::session::files::Files;
 use crate::session::frame::{Layout, Shown};
 use crate::session::layers::{self, Highlights};
 use crate::session::links::{self, Links, Placed};
+use crate::session::pages;
 use crate::session::reveal::Seen;
 use crate::session::search::Search;
 use crate::session::settings_change;
@@ -28,7 +29,9 @@ use crate::session::view::{Anchor, Need};
 use crate::typeset::color::Rgb;
 use crate::typeset::compare::{self, Comparison};
 use crate::typeset::diagnostic::{Code, Diagnostic};
+use crate::typeset::driver::Content;
 use crate::typeset::images::ImageKey;
+use crate::typeset::inputs::Inputs;
 use crate::typeset::locate::{Map, Part};
 use crate::typeset::model::{Document, Hashes};
 use crate::typeset::position::Pos;
@@ -111,6 +114,9 @@ pub(crate) struct Next {
     /// Where the view was when the document was read again, until the view
     /// of the new layout is put there.
     pub(crate) anchor: Option<Held<Anchor>>,
+    /// The rows of the page of a PDF that `anchor` is inside, as the layout
+    /// it was kept from showed the page; `None` when no page is shown.
+    pub(crate) page_rows: Option<usize>,
     /// The range of the search's current match then, until the search is
     /// made again.
     pub(crate) current: Option<Held<Range<Pos>>>,
@@ -125,6 +131,17 @@ impl Next {
     /// again.
     pub(crate) fn place(&self) -> Option<&Anchor> {
         self.anchor.as_ref().map(Held::value)
+    }
+
+    /// Makes the place fit a layout of `content` with `inputs`: inside a page
+    /// of a PDF it is as far into the page, in proportion, as it was. Called
+    /// before anything reads [`Next::place`] for the new layout.
+    pub(crate) fn scale_place(&mut self, content: Content, inputs: &Inputs) {
+        if let Some(before) = self.page_rows.take()
+            && let Some(anchor) = &mut self.anchor
+        {
+            pages::in_proportion(anchor.value_mut(), before, content, inputs);
+        }
     }
 }
 
@@ -370,10 +387,9 @@ impl DocumentState {
         let Some(edition) = &self.edition else {
             return;
         };
-        self.next.anchor = Some(Held::new(
-            edition,
-            far_pages::anchor_of(layout, self.next.keep_top),
-        ));
+        let anchor = far_pages::anchor_of(layout, self.next.keep_top);
+        self.next.page_rows = pages::rows_around(layout, &anchor);
+        self.next.anchor = Some(Held::new(edition, anchor));
         // A line of the old layout names no place in the new one: the anchor
         // keeps the top, and the other needs name places.
         self.next.need = (layout.view.need().cloned())

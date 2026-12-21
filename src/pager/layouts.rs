@@ -581,6 +581,10 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
             (size, width),
             caps,
         );
+        // The window is fitted, so the pages have their new size, and nothing
+        // has read the kept place yet.
+        let next = &mut self.state.document_mut().next;
+        next.scale_place(content, self.tools.inputs);
         self.plan(sheet, view);
         (sheet, view, self.tools.inputs.caps.clone())
     }

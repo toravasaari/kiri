@@ -115,3 +115,81 @@ fn v_does_nothing_on_markdown_and_under_the_help() {
     let ran = run(&pdf(3, PORTRAIT), 120, &[b"?", b"v", b"q"]);
     assert_eq!(ran.said, Vec::<String>::new());
 }
+
+/// Where two page downs leave a window at 100 %, whose pages are 57 rows.
+const DEEP: [&str; 3] = ["p1 r0", "p1 r23", "p1 r46"];
+
+#[test]
+fn v_from_deep_in_a_page_stays_on_it_at_the_same_place_in_proportion() {
+    // The fit's page is 23 rows: row 19 of them.
+    let ran = run(&pdf(6, PORTRAIT), 120, &[b" ", b" ", b"v"]);
+    assert_eq!(ran.tops, [&DEEP[..], &["p1 r19"]].concat());
+    // A second `v` goes back to 47 of 57, the nearest row there is.
+    let ran = run(&pdf(6, PORTRAIT), 120, &[b" ", b" ", b"v", b"v"]);
+    assert_eq!(ran.tops, [&DEEP[..], &["p1 r19", "p1 r47"]].concat());
+}
+
+#[test]
+fn z_from_deep_in_a_page_stays_on_it_at_the_same_place_in_proportion() {
+    // 90 % is 51 rows and 80 % is 46.
+    let ran = run(&pdf(6, PORTRAIT), 120, &[b" ", b" ", b"Z", b"Z"]);
+    assert_eq!(ran.tops, [&DEEP[..], &["p1 r41", "p1 r37"]].concat());
+}
+
+/// Runs the pager on six portrait pages in a window of 120 columns and
+/// [`ROWS`] rows, types `keys`, and then makes the window one of `columns`
+/// and `rows`. The pages at the top of the window, as [`Fitted::tops`], and
+/// row `bottom` of the last frame.
+fn resized(keys: &[&[u8]], (columns, rows): (u16, u16), bottom: u16) -> (Vec<String>, String) {
+    let inputs = Inputs::new(Capabilities {
+        cell_pixels: Some(CELL),
+        ..Capabilities::kitty(120)
+    });
+    let mut typed = vec![b"x".as_slice()];
+    typed.extend_from_slice(keys);
+    let before = typed.len();
+    typed.extend([b"x".as_slice(), b"x", b"x", b"q"]);
+    let reads = typed.len();
+    let (seen, _) = drive_window(
+        &pdf(6, PORTRAIT),
+        (inputs, (120, ROWS)),
+        &typed,
+        None,
+        |terminal, _| {
+            terminal.sizes = (0..reads)
+                .map(|read| match read < before {
+                    true => super::window(120, ROWS),
+                    false => super::window(columns, rows),
+                })
+                .collect();
+        },
+        || {},
+    );
+    let mut tops: Vec<String> = seen.iter().filter_map(top).collect();
+    tops.dedup();
+    (tops, seen.last().unwrap().row(bottom))
+}
+
+#[test]
+fn a_window_that_grows_in_the_fit_makes_the_pages_taller_and_keeps_the_place() {
+    // At the top of a page the top stays, and the page is 39 rows.
+    let (tops, last) = resized(&[b"v", b" "], (120, 40), 39);
+    assert_eq!(tops, ["p1 r0", "p2 r0"]);
+    assert!(last.contains("⟦p2 r38"), "{last}");
+    // From row 5 of 23 it goes to row 8 of 39.
+    let keys: [&[u8]; 7] = [b"v", b" ", b"j", b"j", b"j", b"j", b"j"];
+    let (tops, _) = resized(&keys, (120, 40), 39);
+    assert_eq!(
+        tops,
+        [
+            "p1 r0", "p2 r0", "p2 r1", "p2 r2", "p2 r3", "p2 r4", "p2 r5", "p2 r8"
+        ]
+    );
+}
+
+#[test]
+fn a_window_that_narrows_a_page_keeps_the_place_in_proportion() {
+    // 40 columns hold the page to 400 pixels, 29 rows: row 46 of 57 is row 23.
+    let (tops, _) = resized(&[b" ", b" "], (40, ROWS), 1);
+    assert_eq!(tops, [&DEEP[..], &["p1 r23"]].concat());
+}

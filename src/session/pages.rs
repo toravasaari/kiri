@@ -1,5 +1,6 @@
-//! The pages of a PDF in the pager: the fit that `v` turns on and off, and
-//! the page turns that land on the top of a page while it is on.
+//! The pages of a PDF in the pager: the fit, the page turns in it, and the
+//! place in a page. `v` turns the fit on and off, a page turn lands on the
+//! top of a page while it is on, and a zoom keeps the place in a page.
 //!
 //! In the fit each page is at most as tall as the window, but the window's
 //! width can keep it shorter, so a page down by the window's rows would skip
@@ -12,10 +13,12 @@ use crate::session::frame::Layout;
 use crate::session::reveal::Show;
 use crate::session::state::{State, Told};
 use crate::session::step::Effect;
-use crate::session::view::{Motion, View};
+use crate::session::view::{Anchor, Motion, View};
 use crate::typeset::driver::Content;
-use crate::typeset::images::size::{PageRoom, page_zoom};
+use crate::typeset::images::size::{PageRoom, page_rows, page_zoom};
+use crate::typeset::inputs::Inputs;
 use crate::typeset::locate::Map;
+use crate::typeset::model::{Block, PdfPage};
 use crate::typeset::position::Pos;
 
 /// What the status line says of the page of `points` shown at the zoom in
@@ -57,6 +60,50 @@ impl State {
             Effect::SetZoom(self.zoom),
             Effect::Relayout { reuse: false },
         ]
+    }
+}
+
+/// The rows of the page that the place of `anchor` is in, as `layout` shows
+/// it; `None` when the layout shows no pages, or the anchor names no place in
+/// one.
+pub(crate) fn rows_around(layout: &Layout, anchor: &Anchor) -> Option<usize> {
+    let room = layout.shown.pages?;
+    let Anchor::At { pos, .. } = anchor else {
+        return None;
+    };
+    Some(page_rows(
+        page_of(layout.shown.content, pos)?.points(),
+        room,
+    ))
+}
+
+/// Moves `anchor`, some rows into a page that was `before` rows tall, to the
+/// same place in proportion of the page as `inputs` show it: a zoom, the fit
+/// or a window of another size changes its height, and the rows as they were
+/// could be those of a page further on. A place above the page or past it
+/// stays as it is.
+pub(crate) fn in_proportion(anchor: &mut Anchor, before: usize, content: Content, inputs: &Inputs) {
+    let Anchor::At { pos, lines } = anchor else {
+        return;
+    };
+    let (Some(page), Ok(into)) = (page_of(content, pos), usize::try_from(*lines)) else {
+        return;
+    };
+    if into < before {
+        let after = page_rows(page.points(), inputs.page_room());
+        let into = (into * after + before / 2) / before;
+        *lines = into.min(after.saturating_sub(1)) as isize;
+    }
+}
+
+/// The page of a lone PDF that `pos` is in.
+fn page_of<'a>(content: Content<'a>, pos: &Pos) -> Option<&'a PdfPage> {
+    let Content::Document(document) = content else {
+        return None;
+    };
+    match document.blocks.get(pos.top_block()?)? {
+        Block::PdfPage(page) => Some(page),
+        _ => None,
     }
 }
 
