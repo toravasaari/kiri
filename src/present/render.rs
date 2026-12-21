@@ -24,8 +24,9 @@ use crate::typeset::{driver, layout, style};
 /// half of the profile that goes with `inputs.caps`, with no header. The
 /// pieces it places are numbered from `next`, the number last used, one
 /// counter for all the documents of a run, so that two documents printed
-/// one after the other never share a number. Returns what the terminal
-/// holds of its images, to check that they came.
+/// one after the other never share a number. The caller starts the counter
+/// at `sending.print_start`. Returns what the terminal holds of its images,
+/// to check that they came.
 pub fn render(
     document: &Document,
     inputs: &Inputs,
