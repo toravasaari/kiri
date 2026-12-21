@@ -225,21 +225,8 @@ fn print_page(
     (held, next): (&Held, &mut u32),
     out: &mut impl Write,
 ) -> io::Result<()> {
-    if apart {
-        let blank = [crate::typeset::style::Line::blank()];
-        let (images, caps, theme) = (&inputs.images, &inputs.caps, &inputs.theme);
-        let sending = held.sending();
-        crate::present::output::write_numbering(
-            &blank,
-            images,
-            caps,
-            sending,
-            next,
-            Page::of(theme),
-            out,
-        )?;
-    }
-    let sent = crate::present::render::render(page, inputs, (held.sending(), next), out)?;
+    let sent =
+        crate::present::render::render_apart(page, apart, inputs, (held.sending(), next), out)?;
     held.check(sent, &inputs.images, &inputs.caps, out)
 }
 
