@@ -174,6 +174,50 @@ fn sigint_while_the_second_page_waits() {
     assert_eq!(pages_sent(&ran.out, &SIZES), [1], "{:?}", ran.out);
 }
 
+/// Run on its own by [`ctrl_c_while_a_page_is_written_stops_after_it`]:
+/// SIGINT arrives as the second page's picture is written.
+#[test]
+#[ignore = "run in a process of its own"]
+fn sigint_while_the_second_page_is_written() {
+    use crate::frontend::sim::Raise;
+    let ran = printed(10, Paging::Never, &SIZES)
+        .raising(signal_hook::consts::SIGINT, Raise::Picture(2))
+        .kiri(&["three-pages.pdf"]);
+    assert!(
+        matches!(ran.result, Some(Err(Failure::Signal(2)))),
+        "{:?}",
+        ran.result
+    );
+    // The page being written is finished, and no page follows it.
+    assert_eq!(pages_sent(&ran.out, &SIZES), [1, 2], "{:?}", ran.out);
+}
+
+/// As above, as the last page is written: the signal is not lost.
+#[test]
+#[ignore = "run in a process of its own"]
+fn sigint_while_the_last_page_is_written() {
+    use crate::frontend::sim::Raise;
+    let ran = printed(10, Paging::Never, &SIZES)
+        .raising(signal_hook::consts::SIGINT, Raise::Picture(3))
+        .kiri(&["three-pages.pdf"]);
+    assert!(
+        matches!(ran.result, Some(Err(Failure::Signal(2)))),
+        "{:?}",
+        ran.result
+    );
+    assert_eq!(pages_sent(&ran.out, &SIZES), [1, 2, 3], "{:?}", ran.out);
+}
+
+#[test]
+fn ctrl_c_while_a_page_is_written_stops_after_it() {
+    super::wait::passes_alone_in("pdf_print", "sigint_while_the_second_page_is_written");
+}
+
+#[test]
+fn ctrl_c_while_the_last_page_is_written_is_not_lost() {
+    super::wait::passes_alone_in("pdf_print", "sigint_while_the_last_page_is_written");
+}
+
 #[test]
 fn ctrl_c_while_a_page_waits_ends_the_print() {
     super::wait::passes_alone_in("pdf_print", "sigint_while_the_second_page_waits");
