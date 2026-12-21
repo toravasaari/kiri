@@ -102,8 +102,8 @@ given. On Linux a worker is started from the pager's own program, even when
 a kiri upgrade has replaced its file meanwhile, so the two always agree.
 On macOS, where `current_exe()` is documented to give the path the program
 was started with, a kiri that is upgraded while a pager runs may start a
-worker of another version; this check catches it. (Not run on macOS.) A worker given another number answers with an error
-and ends:
+worker of another version; this check catches it. This has not been run on
+macOS. A worker given another number answers with an error and ends:
 
 ```text
 ERROR 38

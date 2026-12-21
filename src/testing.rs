@@ -231,8 +231,8 @@ pub(crate) fn long(count: usize) -> String {
 }
 
 /// Runs the ignored test `test` (its full path, as `cargo test` names it)
-/// of `program` in a process of its own, as the signals reach the whole
-/// test binary, and asserts that it ran and passed.
+/// of `program` in a process of its own, so that it shares none with the
+/// other tests, and asserts that it ran and passed.
 #[track_caller]
 pub(crate) fn passes_alone(program: &Path, test: &str) {
     use std::process::{Command, Stdio};
