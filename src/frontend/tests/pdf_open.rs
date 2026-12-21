@@ -57,13 +57,17 @@ fn a_pdf_of_many_pages_shows_them_all_and_warns_of_nothing() {
         pages * "200 20\n".len(),
     );
     let ran = opened_by(&worker)
-        .keys(1000, "q")
+        .keys(1000, "G")
+        .keys(2000, "q")
         .kiri(&["three-pages.pdf"]);
     let result = format!("{:?} {}", ran.result, ran.err);
     assert!(matches!(ran.result, Some(Ok(()))), "{result}");
     let last = ran.shown().last().map(|seen| seen.text());
     let last = last.unwrap_or_default();
     assert!(!last.contains('⚠'), "{last}");
+    // `G` goes to the end: the last of the 20 000 pages is there.
+    assert!(last.contains("p20000 r0"), "{last}");
+    assert!(!last.contains("p20001"), "{last}");
 }
 
 #[test]
