@@ -9,10 +9,14 @@ use super::pdf_ahead::{A4_HEIGHT, CELL, drive_window};
 use super::*;
 use crate::typeset::model::{Block, PdfPage};
 
-/// The zoom the status line says in the frame `text`, with its star and its
-/// word on reading mode, when it says one.
-fn said(text: &str) -> Option<String> {
+/// What the status line of the frame `text` says of the zoom, when it says
+/// something: the fit, or the percent with its star and its word on reading
+/// mode.
+pub(super) fn said(text: &str) -> Option<String> {
     let rest = &text[text.find("zoom: ")?..];
+    if rest.starts_with("zoom: fit page") {
+        return Some("zoom: fit page".to_owned());
+    }
     let mut said = rest[..=rest.find('%')?].to_owned();
     for extra in ["*", " (reading mode)"] {
         if rest[said.len()..].starts_with(extra) {

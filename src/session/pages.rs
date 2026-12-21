@@ -9,6 +9,7 @@
 
 use std::time::Instant;
 
+use crate::session::far_pages::page_on;
 use crate::session::frame::Layout;
 use crate::session::reveal::Show;
 use crate::session::state::{State, Told};
@@ -18,7 +19,7 @@ use crate::typeset::driver::Content;
 use crate::typeset::images::size::{PageRoom, page_rows, page_zoom};
 use crate::typeset::inputs::Inputs;
 use crate::typeset::locate::Map;
-use crate::typeset::model::{Block, PdfPage};
+use crate::typeset::model::{Block, Document, PdfPage};
 use crate::typeset::position::Pos;
 
 /// What the status line says of the page of `points` shown at the zoom in
@@ -42,18 +43,7 @@ impl State {
         self.zoom.fit_page = !self.zoom.fit_page;
         let said = match self.zoom.fit_page {
             true => "zoom: fit page".to_owned(),
-            false => {
-                let zoom = self.zoom.percent;
-                let fit_rows = None;
-                zoom_said(
-                    page.points(),
-                    PageRoom {
-                        zoom,
-                        fit_rows,
-                        ..room
-                    },
-                )
-            }
+            false => zoom_said(page.points(), room.at_zoom(self.zoom.percent)),
         };
         self.told = Some(Told::fading(said, now));
         vec![
@@ -94,6 +84,16 @@ pub(crate) fn in_proportion(anchor: &mut Anchor, before: usize, content: Content
         let into = (into * after + before / 2) / before;
         *lines = into.min(after.saturating_sub(1)) as isize;
     }
+}
+
+/// The document of `content` when it is a PDF whose pages are drawn as
+/// pictures on a terminal of `inputs`.
+pub(crate) fn drawn_pdf<'a>(content: Content<'a>, inputs: &Inputs) -> Option<&'a Document> {
+    let Content::Document(document) = content else {
+        return None;
+    };
+    let pdf = matches!(document.blocks.first(), Some(Block::PdfPage(_)));
+    (pdf && inputs.caps.draws_images()).then_some(document)
 }
 
 /// The page of a lone PDF that `pos` is in.
@@ -162,9 +162,7 @@ pub(crate) fn page_above(view: &mut View, map: &Map) {
 /// The page, counted from 0, of the last of the lines before line `end`
 /// that shows one.
 fn page_at_or_above(map: &Map, end: usize) -> Option<usize> {
-    (0..end)
-        .rev()
-        .find_map(|line| map.first_on(line).and_then(Pos::top_block))
+    (0..end).rev().find_map(|line| page_on(map, line))
 }
 
 /// The place where page `page`, counted from 0, starts: the block of a lone

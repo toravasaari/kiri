@@ -12,6 +12,12 @@ use crate::typeset::color::Color;
 /// module keeps in step with its table.
 pub const MAX_CELLS: u16 = 297;
 
+/// The rows of a window `window` rows high that are left above the status
+/// line, which takes the last one where there is room for another.
+pub fn rows_above_status(window: u16) -> u16 {
+    if window > 1 { window - 1 } else { window }
+}
+
 /// How hard the pixels of an image are compressed before they are sent: a
 /// zlib level from 0 to 9, the time it takes against the bytes that cross the
 /// link to the terminal.

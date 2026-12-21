@@ -14,7 +14,7 @@
 
 use std::ops::Range;
 
-use crate::typeset::caps::Capabilities;
+use crate::typeset::caps::{Capabilities, rows_above_status};
 use crate::typeset::color::Color;
 use crate::typeset::images::{ImageKey, PlacedKey, Source};
 use crate::typeset::model::Length;
@@ -305,6 +305,15 @@ impl PageRoom {
             fit_rows: None,
         }
     }
+
+    /// The room at `zoom` percent, without the fit.
+    pub fn at_zoom(self, zoom: u16) -> Self {
+        PageRoom {
+            zoom,
+            fit_rows: None,
+            ..self
+        }
+    }
 }
 
 impl Default for PageRoom {
@@ -323,7 +332,7 @@ impl Default for PageRoom {
 /// The rows a page is fitted to in a window of `caps`: its rows less the
 /// status line's. `None` without a known height, where there is no fit.
 pub fn fit_rows(caps: &Capabilities) -> Option<u16> {
-    Some(caps.height?.saturating_sub(1).max(1))
+    Some(rows_above_status(caps.height?).max(1))
 }
 
 /// How a PDF page is shown and drawn.

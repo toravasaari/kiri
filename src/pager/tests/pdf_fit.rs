@@ -1,9 +1,9 @@
 //! `v` on a PDF: each page is as tall as the window shows, `z` leaves that
 //! for the zoom as it was, and a page turn lands on the top of a page.
 
-use super::pdf_ahead::{A4_HEIGHT, CELL, drive_window};
+use super::pdf_ahead::{A4_HEIGHT, CELL, drive_window, pages_sized};
+use super::pdf_zoom::said;
 use super::*;
-use crate::typeset::model::{Block, PdfPage};
 
 /// The rows of the window, its status line among them.
 const ROWS: u16 = 24;
@@ -14,16 +14,6 @@ const PORTRAIT: (f32, f32) = (600.0, A4_HEIGHT);
 
 /// A landscape page.
 const LANDSCAPE: (f32, f32) = (A4_HEIGHT, 600.0);
-
-/// What the status line of the frame `text` says of the zoom, when it says
-/// something.
-fn said(text: &str) -> Option<String> {
-    let rest = &text[text.find("zoom: ")?..];
-    match rest.starts_with("zoom: fit page") {
-        true => Some("zoom: fit page".to_owned()),
-        false => Some(rest[..=rest.find('%')?].to_owned()),
-    }
-}
 
 /// The page and its row on the first row of the frame `seen`, as `p2 r0`.
 fn top(seen: &Seen) -> Option<String> {
@@ -59,21 +49,15 @@ fn run(document: &Document, columns: u16, keys: &[&[u8]]) -> Fitted {
     Fitted { said, tops }
 }
 
-/// A PDF of `count` pages of `points`.
-fn pdf(count: usize, (wide, tall): (f32, f32)) -> Document {
-    let page = |number| Block::PdfPage(PdfPage::new(number, wide, tall));
-    Document::new((1..=count).map(page).collect())
-}
-
 #[test]
 fn v_fits_the_pages_and_says_so_and_a_second_v_goes_back() {
-    let ran = run(&pdf(3, PORTRAIT), 120, &[b"v", b"v"]);
+    let ran = run(&pages_sized(3, PORTRAIT), 120, &[b"v", b"v"]);
     assert_eq!(ran.said, ["zoom: fit page", "zoom: 100 %"]);
 }
 
 #[test]
 fn z_leaves_the_fit_and_steps_from_the_zoom_as_it_was() {
-    let ran = run(&pdf(3, PORTRAIT), 120, &[b"z", b"v", b"z"]);
+    let ran = run(&pages_sized(3, PORTRAIT), 120, &[b"z", b"v", b"z"]);
     assert_eq!(ran.said, ["zoom: 110 %", "zoom: fit page", "zoom: 125 %"]);
 }
 
@@ -86,7 +70,7 @@ fn in_the_fit_a_page_turn_goes_to_the_top_of_a_page() {
         ("landscape", 40, LANDSCAPE),
         ("narrow", 30, PORTRAIT),
     ] {
-        let ran = run(&pdf(6, points), columns, &[b"v", b" ", b" ", b"b"]);
+        let ran = run(&pages_sized(6, points), columns, &[b"v", b" ", b" ", b"b"]);
         assert_eq!(ran.tops, ["p1 r0", "p2 r0", "p3 r0", "p2 r0"], "{name}");
     }
 }
@@ -94,7 +78,7 @@ fn in_the_fit_a_page_turn_goes_to_the_top_of_a_page() {
 #[test]
 fn in_the_fit_a_page_turn_from_inside_a_page_takes_that_page_or_the_next() {
     let keys: [&[u8]; 6] = [b"v", b"j", b"j", b"b", b"j", b" "];
-    let ran = run(&pdf(6, PORTRAIT), 120, &keys);
+    let ran = run(&pages_sized(6, PORTRAIT), 120, &keys);
     assert_eq!(
         ran.tops,
         ["p1 r0", "p1 r1", "p1 r2", "p1 r0", "p1 r1", "p2 r0"]
@@ -103,7 +87,7 @@ fn in_the_fit_a_page_turn_from_inside_a_page_takes_that_page_or_the_next() {
 
 #[test]
 fn in_the_fit_a_page_down_on_the_last_page_stays_on_its_top() {
-    let ran = run(&pdf(3, PORTRAIT), 120, &[b"v", b" ", b" ", b" "]);
+    let ran = run(&pages_sized(3, PORTRAIT), 120, &[b"v", b" ", b" ", b" "]);
     assert_eq!(ran.tops, ["p1 r0", "p2 r0", "p3 r0"]);
 }
 
@@ -112,7 +96,7 @@ fn v_does_nothing_on_markdown_and_under_the_help() {
     let markdown = crate::typeset::parse::parse("# Title\n\nWords.\n");
     let ran = run(&markdown, 80, &[b"v"]);
     assert_eq!(ran.said, Vec::<String>::new());
-    let ran = run(&pdf(3, PORTRAIT), 120, &[b"?", b"v", b"q"]);
+    let ran = run(&pages_sized(3, PORTRAIT), 120, &[b"?", b"v", b"q"]);
     assert_eq!(ran.said, Vec::<String>::new());
 }
 
@@ -122,17 +106,17 @@ const DEEP: [&str; 3] = ["p1 r0", "p1 r23", "p1 r46"];
 #[test]
 fn v_from_deep_in_a_page_stays_on_it_at_the_same_place_in_proportion() {
     // The fit's page is 23 rows: row 19 of them.
-    let ran = run(&pdf(6, PORTRAIT), 120, &[b" ", b" ", b"v"]);
+    let ran = run(&pages_sized(6, PORTRAIT), 120, &[b" ", b" ", b"v"]);
     assert_eq!(ran.tops, [&DEEP[..], &["p1 r19"]].concat());
     // A second `v` goes back to 47 of 57, the nearest row there is.
-    let ran = run(&pdf(6, PORTRAIT), 120, &[b" ", b" ", b"v", b"v"]);
+    let ran = run(&pages_sized(6, PORTRAIT), 120, &[b" ", b" ", b"v", b"v"]);
     assert_eq!(ran.tops, [&DEEP[..], &["p1 r19", "p1 r47"]].concat());
 }
 
 #[test]
 fn z_from_deep_in_a_page_stays_on_it_at_the_same_place_in_proportion() {
     // 90 % is 51 rows and 80 % is 46.
-    let ran = run(&pdf(6, PORTRAIT), 120, &[b" ", b" ", b"Z", b"Z"]);
+    let ran = run(&pages_sized(6, PORTRAIT), 120, &[b" ", b" ", b"Z", b"Z"]);
     assert_eq!(ran.tops, [&DEEP[..], &["p1 r41", "p1 r37"]].concat());
 }
 
@@ -151,7 +135,7 @@ fn resized(keys: &[&[u8]], (columns, rows): (u16, u16), bottom: u16) -> (Vec<Str
     typed.extend([b"x".as_slice(), b"x", b"x", b"q"]);
     let reads = typed.len();
     let (seen, _) = drive_window(
-        &pdf(6, PORTRAIT),
+        &pages_sized(6, PORTRAIT),
         (inputs, (120, ROWS)),
         &typed,
         None,

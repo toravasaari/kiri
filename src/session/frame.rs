@@ -13,8 +13,10 @@ use crate::session::animation;
 use crate::session::areas::{Areas, Docks, Role};
 use crate::session::deck::StatusLine;
 use crate::session::fade::{Fade, WARNING_STAY};
+use crate::session::far_pages::page_on;
 use crate::session::files::Files;
 use crate::session::links::Kind;
+use crate::session::pages::drawn_pdf;
 use crate::session::panels::{self, Panel, Placed, Shape};
 use crate::session::reveal::Seen;
 use crate::session::sidebar;
@@ -24,7 +26,7 @@ use crate::session::view::{Position, View};
 use crate::session::{status, warnings};
 use crate::typeset::color::{Color, Rgb};
 use crate::typeset::driver::Content;
-use crate::typeset::images::size::PageRoom;
+use crate::typeset::images::size::{PageRoom, fit_rows};
 use crate::typeset::inputs::Inputs;
 use crate::typeset::layout::layers::Marks;
 use crate::typeset::locate::Map;
@@ -337,10 +339,8 @@ impl<'a> Shown<'a> {
     /// As `self`, with the room that `inputs` give the pages, when the
     /// content is a PDF whose pages they draw.
     pub(crate) fn with_pages(self, inputs: &Inputs) -> Self {
-        let pdf = matches!(self.content, Content::Document(document)
-            if matches!(document.blocks.first(), Some(Block::PdfPage(_))));
-        let pages = (pdf && inputs.caps.draws_images()).then(|| inputs.page_room());
-        let fits = inputs.caps.height.is_some();
+        let pages = drawn_pdf(self.content, inputs).map(|_| inputs.page_room());
+        let fits = fit_rows(&inputs.caps).is_some();
         Self {
             pages,
             fits,
@@ -401,7 +401,7 @@ impl<'a> Layout<'a> {
             return None;
         };
         let page = (self.view.top()..self.lines.len())
-            .filter_map(|line| self.map.first_on(line)?.top_block())
+            .filter_map(|line| page_on(self.map, line))
             .find_map(|block| match document.blocks.get(block) {
                 Some(Block::PdfPage(page)) => Some(page),
                 _ => None,

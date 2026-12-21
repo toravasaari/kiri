@@ -14,6 +14,7 @@ use crate::typeset::caps::Capabilities;
 use crate::typeset::images::ImageKey;
 use crate::typeset::images::size::{PageRoom, page_fit};
 use crate::typeset::model::PdfPage;
+use crate::typeset::reading::DEFAULT_ZOOM;
 
 /// The fixture of three pages: A4 portrait, A4 landscape and a tall one.
 pub(super) const THREE_PAGES: &[u8] = include_bytes!("../../../tests/fixtures/pdf/three-pages.pdf");
@@ -41,8 +42,14 @@ pub(super) fn picture(points: (f32, f32)) -> Source {
 /// The width a page of `points` is drawn at in a window of `columns` columns
 /// of kitty.
 pub(super) fn drawn_width_in(points: (f32, f32), columns: u16) -> u32 {
+    drawn_width_at(points, columns, DEFAULT_ZOOM)
+}
+
+/// [`drawn_width_in`] at `zoom` percent.
+pub(super) fn drawn_width_at(points: (f32, f32), columns: u16, zoom: u16) -> u32 {
     let page = PdfPage::new(1, points.0, points.1);
-    match ImageKey::page(&page, PageRoom::of(&Capabilities::kitty(columns))) {
+    let room = PageRoom::of(&Capabilities::kitty(columns)).at_zoom(zoom);
+    match ImageKey::page(&page, room) {
         ImageKey::Page { width, .. } => width,
         key => unreachable!("{key:?}"),
     }

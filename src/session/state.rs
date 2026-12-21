@@ -43,7 +43,7 @@ use crate::typeset::align::Align;
 use crate::typeset::color::{Color, Rgb};
 use crate::typeset::diagnostic::{Code, Diagnostic};
 use crate::typeset::driver::Content;
-use crate::typeset::images::size::{PageRoom, RunZoom, page_zoom_step};
+use crate::typeset::images::size::{RunZoom, page_zoom_step};
 use crate::typeset::locate::{Hidden, Map};
 use crate::typeset::position::Pos;
 use crate::typeset::reading::{DEFAULT_ZOOM, zoom_step};
@@ -1270,14 +1270,9 @@ impl State {
         }
         let said = if let Some((page, room)) = layout.top_page() {
             // `z` leaves the fit and steps from the zoom as it was.
-            let at = |zoom| PageRoom {
-                zoom,
-                fit_rows: None,
-                ..room
-            };
-            let percent = page_zoom_step(page.points(), at(self.zoom.percent), larger);
+            let percent = page_zoom_step(page.points(), room.at_zoom(self.zoom.percent), larger);
             self.zoom = RunZoom::at(percent);
-            zoom_said(page.points(), at(percent))
+            zoom_said(page.points(), room.at_zoom(percent))
         } else {
             self.zoom = RunZoom::at(zoom_step(self.zoom.percent, larger));
             let later = match layout.status.reading || pages {

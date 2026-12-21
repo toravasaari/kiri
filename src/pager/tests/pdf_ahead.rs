@@ -42,7 +42,12 @@ pub(super) fn pages(count: usize) -> Document {
 /// `count` pages of 600 points wide, 800 pixels at their natural size in
 /// cells of [`CELL`], and `height` points high.
 pub(super) fn pages_of(count: usize, height: f32) -> Document {
-    let page = |number| Block::PdfPage(PdfPage::new(number, 600.0, height));
+    pages_sized(count, (600.0, height))
+}
+
+/// `count` pages of `points`, their width and height.
+pub(super) fn pages_sized(count: usize, (wide, tall): (f32, f32)) -> Document {
+    let page = |number| Block::PdfPage(PdfPage::new(number, wide, tall));
     Document::new((1..=count).map(page).collect())
 }
 

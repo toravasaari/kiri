@@ -16,6 +16,7 @@
 //! again.
 
 use crate::session::frame::Layout;
+use crate::session::pages::drawn_pdf;
 use crate::session::view::{Anchor, Need, View};
 use crate::typeset::driver::Content;
 use crate::typeset::images::size::{PageRoom, page_rows};
@@ -56,13 +57,7 @@ pub(crate) fn near_of(
     inputs: &Inputs,
     rows: usize,
 ) -> Option<NearPages> {
-    let Content::Document(document) = content else {
-        return None;
-    };
-    let blocks = &document.blocks;
-    if !inputs.caps.draws_images() || !matches!(blocks.first(), Some(Block::PdfPage(_))) {
-        return None;
-    }
+    let blocks = &drawn_pdf(content, inputs)?.blocks;
     let last = blocks.len() - 1;
     let room = inputs.page_room();
     // The page the window starts at, how many rows into it, and whether the
@@ -136,7 +131,7 @@ pub(crate) fn reaches_stand_in(layout: &Layout) -> bool {
 /// The page, as the index of its block, that line `line` shows a place of,
 /// from the map; `None` for a line that shows no place, as the blank line
 /// between two pages.
-fn page_on(map: &Map, line: usize) -> Option<usize> {
+pub(crate) fn page_on(map: &Map, line: usize) -> Option<usize> {
     map.first_on(line).and_then(Pos::top_block)
 }
 
