@@ -252,6 +252,13 @@ fn an_answer_longer_than_its_kind_allows_is_refused_from_its_header() {
 }
 
 #[test]
+fn the_length_of_a_list_of_pages_is_bound_by_its_count() {
+    // 64 bytes of sizes for one page is the most there is room for.
+    assert!(refused(b"PAGES 65 1\n", Expect::Pages));
+    assert_eq!(complete(b"PAGES 64 1\n", Expect::Pages), Ok(None));
+}
+
+#[test]
 fn a_list_of_pages_that_is_not_one_is_refused() {
     for answer in [
         &b"PAGES 4 2\n1 2\n"[..],
