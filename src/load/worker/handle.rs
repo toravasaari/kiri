@@ -23,7 +23,8 @@
 //! once the requests whose worker ended reach `MOST_ENDED` and one more for
 //! each `PAGES_PER_END` pages drawn: a hostile document cannot keep kiri
 //! starting workers. Each request is then told at once, until a reload
-//! starts the counts again.
+//! starts the counts again; a worker that lives still answers a change of
+//! the file itself.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};

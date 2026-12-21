@@ -396,7 +396,7 @@ round, fails at the second end.
 A document whose pages keep ending their worker is held to a limit, so
 that a hostile PDF cannot keep kiri starting workers. The handle counts the
 requests whose worker ended, at a limit, by a crash, a kill or in any other
-way, and the pages drawn. Once the ends reach five, and one more for every
+way while it worked on the request, and the pages drawn. Once the ends reach five, and one more for every
 four pages drawn, no new worker starts, and each page asked after is told
 `not tried: its worker ended too many times` at once, in one line. With no
 page drawn that is five ends; a long document in which at most one page in
