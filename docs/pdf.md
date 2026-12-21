@@ -316,7 +316,8 @@ request.
   file.
 - **The time on the clock**, given by the pager for each request: 10
   seconds for an open and 30 for a page. When it passes, the pager kills
-  the worker, and the next request starts a new one.
+  the worker, and the next request starts a new one, unless the document is
+  at its limit or its file changed.
 
 ## The pager's side
 
@@ -398,8 +399,8 @@ requests whose worker ended, at a limit, by a crash, a kill or in any other
 way, and the pages drawn. Once the ends reach five, and one more for every
 four pages drawn, no new worker starts, and each page asked after is told
 `not tried: its worker ended too many times` at once, in one line. With no
-page drawn that is five ends; a long document in which under one page in
-four fails is drawn to the end. A page asked once more of a new worker
+page drawn that is five ends; a long document in which at most one page in
+five fails is drawn to the end. A page asked once more of a new worker
 counts once, so one end may be two workers. A stopped request and an error
 answer of a worker that lives do not count.
 
