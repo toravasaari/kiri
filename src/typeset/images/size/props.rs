@@ -101,6 +101,49 @@ proptest! {
     }
 }
 
+/// A side of a page in points, log-uniform from 1 to 10 000 and not on the
+/// grid of hundredths that the box reads, as hayro's sizes are not.
+fn points() -> impl Strategy<Value = f32> {
+    (0.0f64..=4.0).prop_map(|exponent| 10f64.powf(exponent) as f32)
+}
+
+proptest! {
+    #![proptest_config(props_config())]
+
+    #[test]
+    fn a_pages_box_is_as_tall_as_the_worker_draws_it_and_the_widest_that_fits(
+        wide in points(),
+        tall in points(),
+        cell in room(),
+        columns in 1u16..=400,
+        rows in 1u16..=300,
+    ) {
+        let page = crate::typeset::model::PdfPage::new(1, wide, tall);
+        let room = PageRoom { cell, columns, rows };
+        let fit = page_fit(page.points(), room).unwrap();
+        let (shown, drawn) = (fit.size, fit.draw_width);
+        let max_height = (u32::from(rows) * u32::from(cell.1)).min(LARGEST_PAGE);
+        let max_width = (u32::from(columns) * u32::from(cell.0)).min(LARGEST_PAGE);
+        prop_assert_eq!(drawn, shown.width);
+        prop_assert!(shown.height <= max_height, "{shown:?}");
+        prop_assert!(shown.width <= max_width, "{shown:?}");
+        prop_assert!(shown.rows <= rows && shown.columns <= columns, "{shown:?}");
+        // The worker's own call: the size rounded as the box reads it.
+        let worker = |width| fitted_height(crate::typeset::model::rounded_points(wide, tall), width);
+        if worker(1) <= max_height {
+            prop_assert_eq!(shown.height, worker(drawn), "{:?}", shown);
+            // As wide as the room allows, or as wide as the cap on the height
+            // does, to the pixel and the rounding of the height.
+            let points = page.points();
+            let exact = f64::from(max_height) * points.0 / points.1;
+            prop_assert!(shown.width == max_width || f64::from(shown.width) + 2.0 > exact, "{:?}", shown);
+        } else {
+            // Not even a pixel wide fits: the box keeps the capped height.
+            prop_assert_eq!((shown.width, shown.height), (1, max_height));
+        }
+    }
+}
+
 /// The minimal case that the property found: an image more than a thousand
 /// times higher than the room it is fitted to was given up at a scale of
 /// 1/1000, which left it taller than `max_cells` rows.

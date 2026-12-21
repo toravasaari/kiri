@@ -1361,33 +1361,42 @@ fn three_pdf_pages_are_three_blocks_as_wide_as_the_window_and_no_taller_than_an_
 }
 
 #[test]
-fn the_key_of_a_page_has_the_width_rounded_up_to_64_pixels() {
+fn the_key_of_a_page_has_the_width_of_its_box() {
     let lines = layout(&three_pages(), &page_inputs());
     let key = |lines: &[crate::typeset::style::Line], at: usize| {
         let images = lines.iter().filter_map(|line| line.image.as_ref());
         images.map(|row| row.placement.key.clone()).nth(at)
     };
-    // 60 columns of 10 pixels are 600, drawn 640 wide; the tall page's box
-    // is 594 wide, drawn 640 too.
-    let first = ImageKey::Page {
+    let at = |width| ImageKey::Page {
         document: 0,
         number: 1,
-        width: 640,
+        width,
     };
-    assert_eq!(key(&lines, 0), Some(first.clone().into()));
-    // A column more is 610 pixels: the same key.
+    // 60 columns of 10 pixels are 600; the tall page's box is 594 wide.
+    assert_eq!(key(&lines, 0), Some(at(600).into()));
+    let tall = ImageKey::Page {
+        document: 0,
+        number: 3,
+        width: 594,
+    };
+    let images = lines.iter().filter_map(|line| line.image.as_ref());
+    assert!(
+        images
+            .into_iter()
+            .any(|row| row.placement.key == tall.clone().into())
+    );
+    // A column more is 610 pixels, a key of its own, and so is each column.
     let mut wider = page_inputs();
     wider.caps.width = 61;
-    assert_eq!(key(&layout(&three_pages(), &wider), 0), Some(first.into()));
-    // Seven columns more are 670 pixels, drawn 704 wide.
+    assert_eq!(
+        key(&layout(&three_pages(), &wider), 0),
+        Some(at(610).into())
+    );
     wider.caps.width = 67;
-    let key = key(&layout(&three_pages(), &wider), 0);
-    let at_704 = ImageKey::Page {
-        document: 0,
-        number: 1,
-        width: 704,
-    };
-    assert_eq!(key, Some(at_704.into()));
+    assert_eq!(
+        key(&layout(&three_pages(), &wider), 0),
+        Some(at(670).into())
+    );
 }
 
 #[test]
@@ -1408,17 +1417,17 @@ fn a_page_shows_what_is_there_of_it_in_its_box() {
     // Nothing yet: the box, with no band, as nothing is loading.
     assert_eq!(shows(&inputs), Some((Shows::Placeholder, 43, false)));
     // Loading: the box and the band.
-    inputs.images.wait(key(640), Placeholder::Unsized);
+    inputs.images.wait(key(600), Placeholder::Unsized);
     assert_eq!(shows(&inputs), Some((Shows::Placeholder, 43, true)));
     // The picture of the width before, dimmed, in the box of the new width.
     let mut resized = page_inputs();
     resized
         .images
-        .wait(key(640), Placeholder::Dimmed(pixels(576, 800)));
+        .wait(key(600), Placeholder::Dimmed(pixels(576, 800)));
     assert_eq!(shows(&resized), Some((Shows::Placeholder, 43, true)));
     // Drawn: the picture itself.
     let mut drawn = page_inputs();
-    drawn.images.insert(key(640), Ok(pixels(640, 905)));
+    drawn.images.insert(key(600), Ok(pixels(600, 849)));
     assert_eq!(shows(&drawn), Some((Shows::Image, 43, false)));
     let _ = document;
 }
@@ -1429,7 +1438,7 @@ fn a_page_that_failed_shows_why_in_its_place() {
     let key = ImageKey::Page {
         document: 0,
         number: 1,
-        width: 640,
+        width: 600,
     };
     let error = crate::typeset::images::ImageError::Corrupt("too slow".into());
     inputs.images.insert(key, Err(error));
@@ -1474,7 +1483,7 @@ fn the_planner_and_the_layout_make_the_same_key_for_a_page() {
         ImageKey::Page {
             document: 0,
             number: 1,
-            width: 640
+            width: 600
         }
     );
     assert_eq!(planned.len(), 3);
@@ -1534,7 +1543,7 @@ fn a_page_that_failed_keeps_its_error_lines_when_it_is_far() {
     let key = ImageKey::Page {
         document: 0,
         number: 1,
-        width: 640,
+        width: 600,
     };
     inputs
         .images

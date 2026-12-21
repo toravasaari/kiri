@@ -1464,13 +1464,13 @@ fn the_pages_of_a_pdf_are_jobs_of_its_worker_that_hold_no_place_of_a_program() {
             )
         })
         .collect();
-    // 60 columns of 10 pixels are 640 wide when drawn; the second page, tall
+    // 60 columns of 10 pixels are 600 wide when drawn; the second page, tall
     // and narrow, is shrunk to the rows an image may cover.
     assert_eq!(
         pages,
         [
-            ("page 1".to_owned(), Some((1, 640)), false, true),
-            ("page 2".to_owned(), Some((2, 64)), false, true),
+            ("page 1".to_owned(), Some((1, 600)), false, true),
+            ("page 2".to_owned(), Some((2, 59)), false, true),
         ]
     );
     assert!(

@@ -386,32 +386,151 @@ fn paged(points: (f64, f64), room: PageRoom) -> Option<((u32, u32, u16, u16), u3
 
 #[test]
 fn a_page_is_as_wide_as_the_room_whatever_its_natural_size() {
-    // A4 in 80 columns of 10 pixels: 800 pixels wide, drawn 832 wide.
+    // A4 in 80 columns of 10 pixels: 800 pixels wide, drawn 800 wide.
     let a4 = (595.28, 841.89);
-    assert_eq!(paged(a4, room(80, 297)), Some(((800, 1131, 80, 57), 832)));
+    assert_eq!(paged(a4, room(80, 297)), Some(((800, 1131, 80, 57), 800)));
     // A page of a hundred points is enlarged to the room, not kept small.
     let small = (100.0, 100.0);
-    assert_eq!(paged(small, room(80, 297)), Some(((800, 800, 80, 40), 832)));
+    assert_eq!(paged(small, room(80, 297)), Some(((800, 800, 80, 40), 800)));
 }
 
 #[test]
-fn the_width_a_page_is_drawn_at_is_rounded_up_to_a_multiple_of_64_pixels() {
+fn the_width_a_page_is_drawn_at_is_the_width_of_its_box() {
     let square = (100.0, 100.0);
     let drawn = |columns| paged(square, room(columns, 297)).map(|(_, drawn)| drawn);
-    // 640 pixels are a multiple already; one column more goes to the next.
     assert_eq!(drawn(64), Some(640));
-    assert_eq!(drawn(65), Some(704));
-    // Dragging a window's edge by a column or two keeps the width.
-    assert_eq!(drawn(80), drawn(81));
-    assert_eq!(drawn(81), drawn(83));
-    assert_ne!(drawn(83), drawn(84));
+    // One column more is ten pixels more, and a new width to draw.
+    assert_eq!(drawn(65), Some(650));
+    for columns in [1, 7, 64, 80, 81, 83, 148] {
+        let (shown, drawn) = paged(square, room(columns, 297)).unwrap();
+        assert_eq!(drawn, shown.0, "{columns} columns");
+        assert_ne!(
+            Some(drawn),
+            paged(square, room(columns + 1, 297)).map(|p| p.1)
+        );
+    }
+}
+
+#[test]
+fn the_key_of_a_page_has_the_width_of_its_box() {
+    use crate::typeset::images::ImageKey;
+    use crate::typeset::model::PdfPage;
+    for points in [(595.28, 841.89), (842.0, 595.0), (300.0, 3000.0)] {
+        let page = PdfPage::new(1, points.0 as f32, points.1 as f32);
+        let mut before: Option<(u32, ImageKey)> = None;
+        for columns in [1, 40, 64, 65, 80, 81, 83, 84, 148, 300] {
+            let room = room(columns, 297);
+            let width = paged(page.points(), room)
+                .map(|(shown, _)| shown.0)
+                .unwrap();
+            let key = ImageKey::page(&page, room);
+            assert_eq!(
+                key,
+                ImageKey::Page {
+                    document: 0,
+                    number: 1,
+                    width
+                },
+                "{points:?} in {columns} columns"
+            );
+            // A change of a column is a new key, unless the page is capped to
+            // the same width.
+            if let Some((was, key_before)) = &before {
+                assert_eq!(*was != width, *key_before != key, "{points:?}");
+            }
+            before = Some((width, key));
+        }
+    }
+}
+
+/// The height the worker draws a page of `wide` × `tall` points `width`
+/// pixels wide at: `Pdf::draw`'s own call.
+fn worker_height(wide: f32, tall: f32, width: u32) -> u32 {
+    fitted_height(crate::typeset::model::rounded_points(wide, tall), width)
+}
+
+#[test]
+fn the_box_of_a_page_is_as_tall_as_the_worker_draws_it_for_tall_and_wide_shapes() {
+    // 20 pixels a row, at most 297 rows: 5940 pixels.
+    for points in [
+        (100.0, 10_000.0),
+        (300.0, 3000.0),
+        (595.0, 842.0),
+        (842.0, 595.0),
+        (10_000.0, 100.0),
+        (37.0, 4000.0),
+    ] {
+        for columns in (1..=150).step_by(7) {
+            let room = room(columns, 297);
+            let fit = page_fit(points, room).unwrap();
+            let (shown, drawn) = (fit.size, fit.draw_width);
+            let at = format!("{points:?} in {columns} columns: {shown:?}");
+            assert_eq!(
+                shown.height,
+                worker_height(points.0 as f32, points.1 as f32, shown.width),
+                "{at}"
+            );
+            assert_eq!(drawn, shown.width, "{at}");
+            assert!(shown.height <= 297 * 20, "{at}");
+            assert!(shown.height <= LARGEST_PAGE, "{at}");
+            assert!(shown.rows <= 297, "{at}");
+            assert!(shown.columns <= columns, "{at}");
+        }
+    }
+}
+
+#[test]
+fn an_a4_page_is_drawn_as_tall_as_its_box_at_every_width() {
+    // hayro's size of A4, 595.276 × 841.89, is not on the grid of hundredths
+    // the box is made from.
+    let (wide, tall) = (595.276f32, 841.89f32);
+    let page = crate::typeset::model::PdfPage::new(1, wide, tall);
+    let cells = |columns| PageRoom {
+        cell: (1, 1),
+        columns,
+        rows: u16::MAX,
+    };
+    for width in 50..=4000 {
+        let fit = page_fit(page.points(), cells(width as u16)).unwrap();
+        assert_eq!(fit.size.width, width);
+        assert_eq!(
+            fit.size.height,
+            worker_height(wide, tall, width),
+            "{width} wide"
+        );
+    }
+}
+
+#[test]
+fn a_page_of_a_ratio_of_ten_thousand_is_still_a_box_the_worker_draws() {
+    // 1 × 10 000 points: the rows allow 5940 pixels, the worker draws up to
+    // 65532.
+    let room = room(80, 297);
+    let fit = page_fit((1.0, 10_000.0), room).unwrap();
+    assert!(fit.size.rows <= 297, "{fit:?}");
+    assert!(fit.size.height <= 5940, "{fit:?}");
+    assert!(fit.draw_width >= 1, "{fit:?}");
+    // At a ratio of a million not even one pixel wide fits the rows: the box
+    // is capped as it always was, and the rows do not wrap.
+    let fit = page_fit((1.0, 1_000_000.0), room).unwrap();
+    assert!(fit.size.rows <= 297, "{fit:?}");
+    assert_eq!(fit.size.height, 5940, "{fit:?}");
+    assert_eq!(fit.size.width, 1, "{fit:?}");
+}
+
+#[test]
+fn a_page_that_rounds_to_no_size_has_no_box() {
+    // A side of a thousandth of a point is a hundredth of none. (hayro gives
+    // no page a side under a point, so this is the box's own rule.)
+    let page = crate::typeset::model::PdfPage::new(1, 0.001, 100.0);
+    assert_eq!(page_fit(page.points(), room(80, 297)), None);
 }
 
 #[test]
 fn a_tall_page_is_shrunk_to_the_rows_an_image_may_cover() {
     // 100 × 10000 points at 800 pixels would be 80000 pixels tall.
     let tall = (100.0, 10_000.0);
-    assert_eq!(paged(tall, room(80, 297)), Some(((59, 5940, 6, 297), 64)));
+    assert_eq!(paged(tall, room(80, 297)), Some(((59, 5900, 6, 295), 59)));
 }
 
 #[test]
@@ -419,10 +538,11 @@ fn a_page_is_never_drawn_more_than_65532_pixels_on_a_side() {
     let tall = (100.0, 10_000.0);
     // With no row cap, as sixel has none, the hayro's cap is the one.
     let (shown, drawn) = paged(tall, room(80, u16::MAX)).unwrap();
-    assert_eq!((shown.0, shown.1), (655, 65532));
-    // The width rounded up would make the page 70400 tall.
+    // 100 × 10 000 points at 655 wide are 65500 tall: the width steps down
+    // to the height that fits, as the worker will draw it.
+    assert_eq!((shown.0, shown.1), (655, 65500));
     assert_eq!(drawn, 655);
-    assert!(fitted_height(100.0, 10_000.0, drawn) <= LARGEST_PAGE);
+    assert!(worker_height(100.0, 10_000.0, drawn) <= LARGEST_PAGE);
     let wide = (10_000.0, 100.0);
     let room = PageRoom {
         cell: (10, 20),

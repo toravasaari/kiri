@@ -1,9 +1,9 @@
 //! A page of a PDF shown on its own, as wide as the window.
 //!
 //! The page's size is known from the worker's open, so its box is sized by
-//! that, and the picture drawn by the worker stands in it when it comes,
-//! scaled by the terminal to the box: at another width than the window's, the
-//! picture of the width before is shown dimmed meanwhile. A page far from the
+//! that, and the picture drawn by the worker stands in it when it comes, as
+//! big as the box: at another width than the window's, the picture of the
+//! width before, scaled to the box, is shown dimmed meanwhile. A page far from the
 //! view, where the pager says so, stands in as a few blank lines of its
 //! height.
 
@@ -30,9 +30,9 @@ impl Layout<'_> {
         if self.caps.draws_images()
             && let Some(fit) = fit
         {
-            // The picture, drawn wider than the box by up to 63 pixels, or
-            // at the width before, is scaled to the box by the terminal; what
-            // is not there yet is a box.
+            // The picture, drawn at the box's size, fills it; the one of the
+            // width before is scaled to it, dimmed; what is not there yet is
+            // a box.
             let shows = match rendition::picture_state(self.images, &key) {
                 PictureState::Loaded(_) => Shows::Image,
                 PictureState::Dimmed(_)

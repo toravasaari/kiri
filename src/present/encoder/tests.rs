@@ -3484,3 +3484,45 @@ fn a_selected_picture_is_sent_and_sent_again_as_it_always_was() {
     });
     insta::assert_snapshot!(a_still_as_sent_by_every_held_adapter(&images, &placement));
 }
+
+/// A page of the PDF as the worker draws it for the key of its box, laid on
+/// the canvas of the box, comes out as it is drawn: the encoder does not scale it.
+#[test]
+fn a_page_drawn_at_the_size_of_its_box_is_laid_on_its_canvas_unscaled() {
+    use crate::typeset::images::size::{PageRoom, page_fit};
+    use crate::typeset::model::PdfPage;
+    // A4 as hayro reads it: 595.276 × 841.89 points; at 1464 pixels the
+    // worker's height and a box made from hundredths of a point differed.
+    let (wide, tall) = (595.276f32, 841.89f32);
+    let page = PdfPage::new(1, wide, tall);
+    let room = PageRoom {
+        cell: (1, 1),
+        columns: 1464,
+        rows: u16::MAX,
+    };
+    let fit = page_fit(page.points(), room).unwrap();
+    let ImageKey::Page { width, .. } = ImageKey::page(&page, room) else {
+        unreachable!()
+    };
+    // The picture the worker draws: the key's width, and its height.
+    let height = worker_height(wide, tall, width);
+    let drawn = RgbaImage::from_fn(width, height, |x, y| {
+        image::Rgba([x as u8, y as u8, (x ^ y) as u8, 255])
+    });
+    let source = Source::Raster(Arc::new(drawn.clone()));
+    let laid = lay(&source, fit.size, (0, 0), room.cell);
+    // Compared as a truth: a failed `assert_eq!` would print the pixels.
+    assert!(
+        laid == drawn,
+        "{:?} against {:?}",
+        laid.dimensions(),
+        drawn.dimensions()
+    );
+}
+
+/// The height the worker draws a page of `wide` × `tall` points `width`
+/// pixels wide: `Pdf::draw`'s own call.
+fn worker_height(wide: f32, tall: f32, width: u32) -> u32 {
+    use crate::typeset::images::size::fitted_height;
+    fitted_height(crate::typeset::model::rounded_points(wide, tall), width)
+}

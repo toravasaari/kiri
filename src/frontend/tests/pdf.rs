@@ -12,7 +12,7 @@ use crate::images::Source;
 use crate::session::settings::InitialLoad;
 use crate::typeset::caps::Capabilities;
 use crate::typeset::images::ImageKey;
-use crate::typeset::images::size::PageRoom;
+use crate::typeset::images::size::{PageRoom, page_fit};
 use crate::typeset::model::PdfPage;
 
 /// The fixture of three pages: A4 portrait, A4 landscape and a tall one.
@@ -21,11 +21,15 @@ const THREE_PAGES: &[u8] = include_bytes!("../../../tests/fixtures/pdf/three-pag
 /// The sizes of the fixture's pages, in points.
 pub(super) const SIZES: [(f32, f32); 3] = [(595.0, 842.0), (842.0, 595.0), (300.0, 1200.0)];
 
-/// A picture of a page of `points` as wide as it is drawn in a window of 40
-/// columns.
+/// A picture of a page of `points` as the worker draws it for a window of 40
+/// columns: the size of the page's box, so that nothing scales it.
 pub(super) fn picture(points: (f32, f32)) -> Source {
+    let page = PdfPage::new(1, points.0, points.1);
+    let size = page_fit(page.points(), PageRoom::of(&Capabilities::kitty(40)))
+        .unwrap()
+        .size;
     let pixel = image::Rgba([0, 0, 255, 255]);
-    Source::Raster((image::RgbaImage::from_pixel(drawn_width(points), 8, pixel)).into())
+    Source::Raster((image::RgbaImage::from_pixel(size.width, size.height, pixel)).into())
 }
 
 /// The width a page of `points` is drawn at in a window of kitty 40 columns

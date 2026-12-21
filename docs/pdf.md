@@ -463,14 +463,14 @@ it out, as it does an image file.
   renderer draws at most limit it: a page taller than that is shrunk, wide
   and tall alike (`src/typeset/images/size.rs`).
 - **The key.** A page is keyed by the number of the document in the session,
-  its number and the width it is drawn at, which is the width of its box
-  rounded up to a multiple of 64 pixels, so that a small change in the
-  window does not draw every page again. The "document" of the key is the
-  session's number of it, as for any image; the handle is not part of it, as
-  one handle serves the one PDF the pager shows.
-- **A new width.** A window of another width gives each page a new key. The
-  pager plans again, and the picture of the width before, the nearest, stands
-  in for the page, dimmed, until the new one comes.
+  its number and the width it is drawn at, which is the width of its box,
+  so that the picture is as big as the box and nothing scales it. The
+  "document" of the key is the session's number of it, as for any image; the
+  handle is not part of it, as one handle serves the one PDF the pager shows.
+- **A new width.** A window of another width, by one column, gives each page a
+  new key. The pager plans again, and the picture of the width before, the
+  nearest, stands in for the page, dimmed and scaled to the new box, until the
+  new one comes.
 - **The job.** A page is a job that the handle draws, `What::Page`, run
   through the handle in its context and not on a thread of the loads: it
   holds no place of a program, may be let go of and drawn again when the

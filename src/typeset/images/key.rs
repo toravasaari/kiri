@@ -236,8 +236,8 @@ pub enum ImageKey {
     /// loads use it to tell and to stop the work as they do an image's.
     Answer { document: usize, name: String },
     /// A page of a PDF, drawn by its document's worker: the page, the first
-    /// being 1, and the width in pixels it is drawn at, a multiple of 64 that
-    /// follows the window ([`ImageKey::page`]).
+    /// being 1, and the width in pixels it is drawn at, the width of its box,
+    /// which follows the window to the column ([`ImageKey::page`]).
     Page {
         document: usize,
         number: usize,

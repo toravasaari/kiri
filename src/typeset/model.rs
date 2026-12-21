@@ -345,11 +345,24 @@ pub struct PdfPage {
     size: (u32, u32),
 }
 
+/// A side of `points` in whole hundredths of a point; `as` saturates a size
+/// that is absurd or not a number.
+fn hundredths(points: f32) -> u32 {
+    (f64::from(points) * 100.0).round() as u32
+}
+
+/// The size, `width` by `height` points as hayro gives it, that a
+/// [`PdfPage`] of it reads back as: rounded to hundredths. The one rounding
+/// of a page's size: the box that shows a page and the worker that draws it
+/// both take the page's height from it, so that they agree to the pixel.
+#[cfg(any(feature = "pdf", test))]
+pub(crate) fn rounded_points(width: f32, height: f32) -> (f64, f64) {
+    PdfPage::new(0, width, height).points()
+}
+
 impl PdfPage {
     /// Page `number` of `width` by `height` points.
     pub fn new(number: usize, width: f32, height: f32) -> Self {
-        // `as` saturates a size that is absurd or not a number.
-        let hundredths = |points: f32| (f64::from(points) * 100.0).round() as u32;
         PdfPage {
             number,
             size: (hundredths(width), hundredths(height)),
