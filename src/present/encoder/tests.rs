@@ -472,6 +472,45 @@ fn a_delete_that_fails_halfway_after_a_page_is_laid_out_again_keeps_the_part_tha
 }
 
 #[test]
+fn the_stand_in_of_a_page_is_the_old_picture_scaled_and_plain() {
+    let mut images = Images::new();
+    let red = RgbaImage::from_pixel(20, 20, image::Rgba([255, 0, 0, 200]));
+    let stand = || Placeholder::Dimmed(Source::Raster((red.clone()).into()));
+    let page = ImageKey::Page {
+        document: 0,
+        number: 1,
+        width: 200,
+    };
+    let size = Size {
+        width: 20,
+        height: 20,
+        columns: 2,
+        rows: 1,
+    };
+    images.wait(page.clone(), stand());
+    let held = |key: ImageKey, images: &Images| {
+        let placement = Placement::block(key, size, Shows::Placeholder);
+        let none = (&HashMap::new(), &HashMap::new());
+        let scaled = Scaled::new(
+            &placement,
+            images,
+            none,
+            (10, 20),
+            None,
+            None,
+            &HashMap::new(),
+        );
+        scaled.unwrap().pixels.get_pixel(5, 5).0
+    };
+    // The page's keeps its colours, as the drawing of the page will have.
+    assert_eq!(held(page, &images), [255, 0, 0, 200]);
+    // A diagram's old drawing is paler, as before.
+    let diagram = ImageKey::diagram("mermaid", "a", 9, 0);
+    images.wait(diagram.clone(), stand());
+    assert_eq!(held(diagram, &images), [255, 0, 0, 120]);
+}
+
+#[test]
 fn a_placeholder_is_the_old_image_dimmed() {
     let mut images = Images::new();
     let red = RgbaImage::from_pixel(20, 20, image::Rgba([255, 0, 0, 200]));

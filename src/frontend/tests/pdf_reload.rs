@@ -163,3 +163,33 @@ fn a_pdf_read_again_while_the_pages_wait_for_the_window_to_rest_is_asked_for_at_
         "{times:?}, rest at {rest:?}"
     );
 }
+
+#[test]
+fn a_pdf_read_again_shows_no_picture_for_a_page_while_the_new_one_is_drawn() {
+    let dir = Scratch::new("pdf-reload-stand-in");
+    // The new version is the same three pages, which take 5 s to draw. A page
+    // of the old version is not kept in the new one's place, dimmed or
+    // plain: no picture is sent after the first two (the pages in view), so
+    // a reload has no stand-in picture, unlike a new width.
+    let worker = reopening(&dir, &pages_answer(&FIRST));
+    let mut sim = shown_twice(&worker);
+    for (at, size) in FIRST.into_iter().enumerate() {
+        let width = drawn_width(size);
+        let pixel = image::Rgba([0, 0, 255, 255]);
+        let picture = Source::Raster((image::RgbaImage::from_pixel(width, 8, pixel)).into());
+        sim = sim.loads_page(at + 1, width, Duration::from_secs(5), Ok(picture));
+    }
+    let ran = sim
+        .keys(100, "r")
+        .keys(2000, "q")
+        .kiri(&["three-pages.pdf"])
+        .quiet();
+    assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
+    let last = ran
+        .shown()
+        .last()
+        .map(|seen| seen.text())
+        .unwrap_or_default();
+    assert!(last.contains("reloaded"), "{last}");
+    assert_eq!(ran.out.matches("\x1b_Ga=T,").count(), 2, "{:?}", ran.out);
+}
