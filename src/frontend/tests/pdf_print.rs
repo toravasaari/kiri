@@ -64,6 +64,18 @@ fn pages_sent(out: &str, sizes: &[(f32, f32)]) -> Vec<usize> {
         .collect()
 }
 
+/// The piece numbers, the `p=` of each `a=p` placement, in `out`, in order.
+fn pieces_numbered(out: &str) -> Vec<u32> {
+    (out.split("\x1b_G").skip(1))
+        .filter(|command| command.starts_with("a=p,"))
+        .filter_map(|command| {
+            let keys = command.split(';').next()?;
+            keys.split(',')
+                .find_map(|key| key.strip_prefix("p=")?.parse().ok())
+        })
+        .collect()
+}
+
 /// Asserts that the run ended well and told nothing.
 #[track_caller]
 fn fine(ran: &Ran) {
@@ -77,6 +89,29 @@ fn with_paging_never_every_page_is_printed_in_order() {
     fine(&ran);
     assert_eq!(pages_sent(&ran.out, &SIZES), [1, 2, 3], "{:?}", ran.out);
     assert!(ran.frames().is_empty(), "not paged");
+}
+
+#[test]
+fn the_pages_pieces_are_numbered_apart() {
+    use crate::typeset::caps::{Graphics, Playback};
+    // Where pictures are placed, as pieces that each take a number.
+    let placed = Capabilities {
+        graphics: Graphics::kitty_placed(),
+        playback: Playback::None,
+        scroll: false,
+        cell_pixels: Some((10, 20)),
+        ..Capabilities::kitty(40)
+    };
+    let ran = printed(10, Paging::Never, &SIZES)
+        .caps(placed)
+        .kiri(&["three-pages.pdf"]);
+    fine(&ran);
+    let numbers = pieces_numbered(&ran.out);
+    let mut apart = numbers.clone();
+    apart.sort_unstable();
+    apart.dedup();
+    assert!(numbers.len() >= 3, "{numbers:?} in {:?}", ran.out);
+    assert_eq!(apart.len(), numbers.len(), "{numbers:?}");
 }
 
 #[test]
