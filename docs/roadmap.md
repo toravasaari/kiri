@@ -887,9 +887,9 @@ Needs 4.12.2.1.
 
 Needs 4.12.2.1.
 
-- A document whose pages keep ending their worker gets no new worker after
-  a few in a row, and a test counts the workers started with no input, so
-  that a hostile PDF cannot keep kiri starting them.
+- A document whose pages keep ending their worker gets no new worker once
+  too many have ended, and a test counts the workers started with no input,
+  so that a hostile PDF cannot keep kiri starting them.
 
 #### 4.12.3 Several images
 
