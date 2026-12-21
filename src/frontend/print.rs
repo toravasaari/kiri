@@ -158,11 +158,10 @@ pub(super) fn print_files(
 /// pieces, checked as [`Held::check`] does, and let go before the next is
 /// asked, so that no more than one page's picture is held. A page the worker
 /// could not draw prints why in its place and on stderr, and the next page
-/// prints. `guard` catches
-/// Ctrl-C, SIGTERM, SIGHUP and Ctrl-\ from the first page on, so that none
-/// ends kiri in the middle of a terminal's sequence: one that comes stops
-/// the print in a page's wait or after the page being written, and is the
-/// failure. What writing came to is the inner result.
+/// prints. `guard` catches Ctrl-C, SIGTERM, SIGHUP and Ctrl-\ from the first
+/// page on, so that none ends kiri in the middle of a terminal's sequence:
+/// one that comes stops the print in a page's wait or after the page being
+/// written, and is the failure. What writing came to is the inner result.
 pub(super) fn print_pdf_pages(
     show: &Show,
     (document, worker): (&Document, &Share),
@@ -202,12 +201,14 @@ pub(super) fn print_pdf_pages(
         if written.is_err() {
             break;
         }
+        // After every page, the last included, so that a signal that came as
+        // it was written stops the print.
         if let Some(signal) = guard.signal() {
             return Err(guard.stopped(signal));
         }
         apart = true;
     }
-    // A signal that came as the last page was written is not lost.
+    // Catches a signal that came after the last check.
     match guard.release() {
         Some(signal) => Err(Failure::Signal(signal)),
         None => Ok(written),
