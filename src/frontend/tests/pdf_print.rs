@@ -173,6 +173,7 @@ fn a_page_the_worker_fails_is_told_on_stderr_once() {
     assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
     assert_eq!(ran.err.matches("no box").count(), 1, "{:?}", ran.err);
     assert!(ran.err.contains("page 2"), "{:?}", ran.err);
+    assert_eq!(ran.err.lines().count(), 1, "{:?}", ran.err);
     assert_eq!(pages_sent(&ran.out, &SIZES), [1, 3], "{:?}", ran.out);
 }
 
