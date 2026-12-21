@@ -68,7 +68,8 @@ the PDF…` on the terminal, and Ctrl-C stops the wait.
   no pages`. More than 10 seconds to open is `the PDF is too slow to open`.
 - **A file that changes.** The pager reads a PDF again when its file changes,
   as it does a Markdown file. The pages of the new version have no picture
-  standing in for them: each is an empty box until it is drawn. A PDF from standard input has no file to read again.
+  standing in for them: each is an empty box until it is drawn. A PDF from
+  standard input has no file to read again.
 - **Standard input.** A PDF, or any text, from standard input or a pipe is
   read whole into memory, up to 1 GB (1 000 000 000 bytes); more is an error.
   A file on disk has no such limit.
@@ -429,9 +430,9 @@ file mapped until then. The next worker's open is the new baseline. The pager
 goes on showing the pages it has while the open is waited for, and when it
 answers it shows the pages of the new version: the pictures of the old ones
 are set aside (nothing shows them in the place of the new pages, which are
-empty boxes until they are drawn), and the loads of the old pages stop. If the open fails, the status
-line says why and the old pages stay. A PDF read from standard input cannot be
-read again.
+empty boxes until they are drawn), and the loads of the old pages stop. If the
+open fails, the status line says why and the old pages stay. A PDF read from
+standard input cannot be read again.
 
 ### What the pager tells
 
@@ -474,8 +475,9 @@ it out, as it does an image file.
   and plain (never dimmed), until the new one comes. While the window is being
   resized nothing is asked of the worker: the pages keep the picture they have,
   and when the window has rested for the pager's rest time the pages are laid
-  out anew, the top line kept, and each is drawn at its new width. A page with
-  no picture yet, as when the PDF is first opened, is asked for at once. The
+  out anew, the top line kept, and each is drawn at its new width. When no
+  page has a picture yet, as when the PDF is first opened, the pages are asked
+  for at once; a page that was never drawn waits with the others. The
   loading band under a page that waits stays. Stand-ins of widths that a drag
   passed are let go of when the pager plans again.
 - **The job.** A page is a job that the handle draws, `What::Page`, run

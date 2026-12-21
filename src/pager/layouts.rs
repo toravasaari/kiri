@@ -647,7 +647,11 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
     /// Plans the images the document on top shows, when the mode or the
     /// cells are not those it was planned for, or another view was
     /// planned last, and gives those that start loading something to
-    /// stand in for them.
+    /// stand in for them. A new plan lets go of the stand-ins of the pages at
+    /// widths it does not name. When the room changed and a page has a picture
+    /// of another width to stand in, the new widths are held (`settling`):
+    /// the loads are told, each round, to start and stop nothing until the
+    /// reader has rested.
     pub(super) fn plan(&mut self, sheet: Sheet, view: ViewId) {
         let inputs = &mut *self.tools.inputs;
         let source = &mut self.tools.source;

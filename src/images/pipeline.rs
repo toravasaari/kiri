@@ -200,8 +200,8 @@ pub(crate) fn stop_pages(number: usize, loads: &mut Loads) {
 
 /// Brings `images` up to date for the PDF numbered `number`, which was read
 /// again, whatever its pages were: each picture it holds is set aside, for
-/// [`Images::take_replaced`], where the page of the new version at the same
-/// width stands in dimmed until its own comes, and the loads of its pages
+/// [`Images::take_replaced`]; nothing reads them for a page, so a page of the
+/// new version has no stand-in while its own is drawn. The loads of its pages
 /// under way stop, as they draw the version before. What the other
 /// documents of the session hold, and their loads, are kept as they are.
 pub(crate) fn reload_pages(number: usize, images: &mut Images, loads: &mut Loads) {

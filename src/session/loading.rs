@@ -1,6 +1,7 @@
 //! What stands in for the images of a reloaded document, or for the pages of
-//! a PDF at a new width, while they load in the background. It is chosen by what their blocks showed before: a block that
-//! changed shows its old image dimmed, and any other block, such as one that
+//! a PDF at a new width, while they load in the background. It is chosen by
+//! what their blocks showed before: a block that changed shows its old image
+//! dimmed, and any other block, such as one that
 //! stayed while its image file changed, shows as it does without its image. The
 //! images nearest to the view load first.
 //!

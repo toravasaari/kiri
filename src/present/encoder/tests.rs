@@ -502,7 +502,7 @@ fn the_stand_in_of_a_page_is_the_old_picture_scaled_and_plain() {
         );
         scaled.unwrap().pixels.get_pixel(5, 5).0
     };
-    // The page's keeps its colours, as the drawing of the page will have.
+    // The page's stand-in keeps its colours, as the drawing of the page will have.
     assert_eq!(held(page, &images), [255, 0, 0, 200]);
     // A diagram's old drawing is paler, as before.
     let diagram = ImageKey::diagram("mermaid", "a", 9, 0);

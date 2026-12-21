@@ -536,7 +536,7 @@ impl Images {
         self.loading.insert(key, placeholder);
     }
 
-    /// The keys of the images loading, each with what stands in for it.
+    /// The keys of the images loading.
     pub fn stand_ins(&self) -> impl Iterator<Item = &ImageKey> {
         self.loading.keys()
     }
