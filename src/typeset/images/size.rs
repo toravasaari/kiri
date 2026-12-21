@@ -306,10 +306,10 @@ pub(crate) fn fitted_height((wide, tall): (f64, f64), width: u32) -> u32 {
 /// has no size.
 ///
 /// The box's height is [`fitted_height`] of its width, which is the width the
-/// page is drawn at: a page that the rows or the largest size cap has its
-/// width stepped down until that height fits, and up again while one more
-/// pixel still fits: the widest box that fits. Only a page so tall that
-/// not even one pixel of width fits keeps the capped height, and is scaled.
+/// page is drawn at: a page that the rows or the largest size cap has the
+/// widest width whose height fits, so that the box is the widest that fits.
+/// Only a page so tall that not even one pixel of width fits keeps the capped
+/// height, and is scaled.
 pub fn page_fit(points: (f64, f64), room: PageRoom) -> Option<PageFit> {
     let (cell_width, cell_height) = (f64::from(room.cell.0), f64::from(room.cell.1));
     let (wide, tall) = points;
@@ -326,14 +326,10 @@ pub fn page_fit(points: (f64, f64), room: PageRoom) -> Option<PageFit> {
     let mut width = (max_width.round() as u32).max(1);
     let mut height = fitted_height(points, width);
     if f64::from(height) > max_height {
-        // The width that makes the page as tall as the cap, rounded down; the
-        // loop takes back what the rounding of the height adds.
-        width = ((max_height * wide / tall).floor() as u32).clamp(1, width);
+        // The width that makes the page as tall as the cap, rounded down: its
+        // height, rounded, is at most the cap, so it fits.
+        width = ((max_height * wide / tall).floor() as u32).max(1);
         height = fitted_height(points, width);
-        while f64::from(height) > max_height && width > 1 {
-            width -= 1;
-            height = fitted_height(points, width);
-        }
         // The rounding of the height may also leave room for one more pixel of
         // width: the box is the widest that fits.
         while f64::from(width) < max_width
