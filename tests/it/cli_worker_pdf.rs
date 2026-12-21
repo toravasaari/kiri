@@ -17,7 +17,7 @@ use kiri::load::worker::protocol::{
     Answer, Expect, FileIdentity, Request, Size, Source, complete, parse_answer,
 };
 
-use crate::cli_worker::{LONG, PROTOCOL_WORD, living, worker};
+use crate::cli_worker::{LONG, living, protocol_word, worker};
 use crate::common::{Scratch, fixtures};
 
 /// Long enough for a worker that runs into its CPU limit of a second on a
@@ -102,7 +102,7 @@ fn opened(worker: &mut Living, path: &Path) -> Answer {
 #[test]
 fn the_worker_opens_a_pdf_and_draws_its_page() {
     let dir = Scratch::new("worker-pdf-page");
-    let (_, mut worker) = living(&dir, &[PROTOCOL_WORD]);
+    let (_, mut worker) = living(&dir, &[&protocol_word()]);
     let answer = opened(&mut worker, &pdf("one-page.pdf"));
     assert_eq!(
         answer,
@@ -124,7 +124,7 @@ fn the_worker_opens_a_pdf_and_draws_its_page() {
 #[test]
 fn the_worker_opens_a_pdf_from_the_bytes_of_the_open() {
     let dir = Scratch::new("worker-pdf-bytes");
-    let (_, mut worker) = living(&dir, &[PROTOCOL_WORD]);
+    let (_, mut worker) = living(&dir, &[&protocol_word()]);
     let bytes = std::fs::read(pdf("one-page.pdf")).unwrap();
     let request = Request::Open(Source::Bytes(bytes));
     let answer = ask(&mut worker, &request, 65532, LONG).unwrap();
@@ -142,7 +142,7 @@ fn an_open_body_larger_than_the_heap_limit_is_opened() {
     bytes.resize(bytes.len() + 8_000_000, b' ');
     bytes.push(b'\n');
     // A heap limit of 4 MiB, raised by the body's 8 MB.
-    let (_, mut pager) = living(&dir, &[PROTOCOL_WORD, "10", "4194304"]);
+    let (_, mut pager) = living(&dir, &[&protocol_word(), "10", "4194304"]);
     let request = Request::Open(Source::Bytes(bytes));
     let answer = ask(&mut pager, &request, 65532, LONG).unwrap();
     assert_eq!(answer, pages(&[(200.0, 100.0)], None));
@@ -153,7 +153,7 @@ fn a_page_of_a_file_changed_since_the_open_is_an_error_answer() {
     let dir = Scratch::new("worker-pdf-changed");
     let path = dir.join("changing.pdf");
     std::fs::copy(pdf("one-page.pdf"), &path).unwrap();
-    let (_, mut pager) = living(&dir, &[PROTOCOL_WORD]);
+    let (_, mut pager) = living(&dir, &[&protocol_word()]);
     let answer = opened(&mut pager, &path);
     assert_eq!(answer, pages(&[(200.0, 100.0)], identity(&path)));
     // Written in place, longer: the map still reads the bytes it had.
@@ -169,7 +169,7 @@ fn a_page_of_a_file_changed_since_the_open_is_an_error_answer() {
 #[test]
 fn an_encrypted_or_damaged_pdf_is_an_error_answer_and_the_worker_goes_on() {
     let dir = Scratch::new("worker-pdf-errors");
-    let (_, mut worker) = living(&dir, &[PROTOCOL_WORD]);
+    let (_, mut worker) = living(&dir, &[&protocol_word()]);
     for (name, why) in [
         ("encrypted.pdf", "the PDF is encrypted"),
         ("truncated.pdf", "the PDF is damaged"),
@@ -193,7 +193,7 @@ fn an_encrypted_or_damaged_pdf_is_an_error_answer_and_the_worker_goes_on() {
 fn a_page_too_tall_to_draw_is_an_error_answer_without_a_panic() {
     let dir = Scratch::new("worker-pdf-tall");
     let tall = pdf("tall.pdf");
-    let (_, mut pager) = living(&dir, &[PROTOCOL_WORD]);
+    let (_, mut pager) = living(&dir, &[&protocol_word()]);
     assert_eq!(
         opened(&mut pager, &tall),
         pages(&[(612.0, 21000.0)], identity(&tall))
@@ -203,7 +203,7 @@ fn a_page_too_tall_to_draw_is_an_error_answer_without_a_panic() {
     assert_eq!(answer, Answer::Error(why.into()));
     // The raw run: the worker answers and ends at the end of its input.
     let input = requests(&[open(&tall), page(1, 1920), page(1, 50)]);
-    let output = worker(&dir, &[PROTOCOL_WORD], &input);
+    let output = worker(&dir, &[&protocol_word()], &input);
     assert!(output.status.success(), "{output:?}");
     let heard = answers(&output.stdout);
     assert_eq!(heard[1], Answer::Error(why.into()));
@@ -238,7 +238,7 @@ fn ends(name: &str, arguments: &[&str], width: u32, signal: i32, told: Option<&s
 fn a_page_past_the_cpu_limit_ends_the_worker_by_sigxcpu() {
     ends(
         "fanout.pdf",
-        &[PROTOCOL_WORD, "1"],
+        &[&protocol_word(), "1"],
         200,
         libc::SIGXCPU,
         None,
@@ -250,7 +250,7 @@ fn an_inflate_bomb_past_the_heap_limit_ends_the_worker_by_sigabrt() {
     let failed = "memory allocation of ";
     ends(
         "bomb.pdf",
-        &[PROTOCOL_WORD, "10", SMALL_HEAP],
+        &[&protocol_word(), "10", SMALL_HEAP],
         200,
         libc::SIGABRT,
         Some(failed),
@@ -262,7 +262,7 @@ fn an_image_whose_header_lies_ends_the_worker_by_sigabrt() {
     let failed = "memory allocation of ";
     ends(
         "lie.pdf",
-        &[PROTOCOL_WORD, "10", SMALL_HEAP],
+        &[&protocol_word(), "10", SMALL_HEAP],
         200,
         libc::SIGABRT,
         Some(failed),
@@ -296,7 +296,7 @@ fn a_page_with_an_empty_box_is_listed_as_a4_and_cannot_be_drawn() {
     let dir = Scratch::new("worker-pdf-empty-box");
     let path = dir.join("empty-box.pdf");
     std::fs::write(&path, one_page("0 0 200 0")).unwrap();
-    let (_, mut pager) = living(&dir, &[PROTOCOL_WORD]);
+    let (_, mut pager) = living(&dir, &[&protocol_word()]);
     let a4 = (595.275_6, 841.889_8);
     assert_eq!(opened(&mut pager, &path), pages(&[a4], identity(&path)));
     let answer = ask(&mut pager, &page(1, 100), 65532, LONG).unwrap();
