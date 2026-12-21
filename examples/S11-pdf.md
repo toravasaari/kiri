@@ -33,8 +33,11 @@ it, so it is there when you scroll to it. Replace a copy of the PDF with
 another PDF while the pager is open, and the old pages stay, paler, until
 those of the new version are drawn.
 
-Make the window narrower or wider. Each page takes the new width, and the
-picture of the old width stays, paler, until the new one is drawn.
+Make the window narrower or wider, by a column or by dragging its edge. Each
+page takes the new width, to the column, and the picture of the old width
+stays, paler, until the new one is drawn, which is sharp at the window's width
+and not scaled. Dragging the edge makes the pages pale while you move it and
+sharp soon after you stop.
 
 ## Printed without the pager
 
