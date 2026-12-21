@@ -727,25 +727,27 @@ fn documents_printed_one_after_the_other_never_share_a_piece_number() {
     let document = kiri::typeset::parse::parse("![a](p.png)\n");
     // As the page loop of a PDF does: one counter goes through the pages.
     let mut next = 0;
-    let mut numbers = Vec::new();
+    let mut each = Vec::new();
     for _ in 0..2 {
         let mut out = Vec::new();
         kiri::present::render::render(&document, &inputs, (&sending(), &mut next), &mut out)
             .expect("rendering to memory succeeds");
         let out = String::from_utf8(out).expect("output is UTF-8");
-        numbers.extend(
-            out.split("\x1b_G")
-                .filter(|part| part.starts_with("a=p"))
-                .filter_map(|part| {
-                    part.split(';')
-                        .next()?
-                        .split(',')
-                        .find(|key| key.starts_with("p="))
-                        .map(str::to_owned)
-                }),
-        );
+        let numbers: Vec<String> = out
+            .split("\x1b_G")
+            .filter(|part| part.starts_with("a=p"))
+            .filter_map(|part| {
+                part.split(';')
+                    .next()?
+                    .split(',')
+                    .find(|key| key.starts_with("p="))
+                    .map(str::to_owned)
+            })
+            .collect();
+        assert!(!numbers.is_empty(), "each document places its picture");
+        each.push(numbers);
     }
-    assert!(numbers.len() >= 2, "{numbers:?}");
+    let numbers = each.concat();
     let mut distinct = numbers.clone();
     distinct.sort();
     distinct.dedup();
