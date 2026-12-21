@@ -29,10 +29,7 @@ pub trait Work {
 /// A document opened.
 #[derive(Debug, PartialEq)]
 pub struct Opened {
-    /// How many pages it has.
-    pub count: usize,
-    /// The size of each of its first [`LISTED`](super::protocol::LISTED)
-    /// pages, in order, or of all when it has fewer.
+    /// The size of each of its pages, in order.
     pub sizes: Vec<Size>,
     /// The identity of its file, when it was opened from one.
     pub file: Option<FileIdentity>,
@@ -79,9 +76,9 @@ pub fn serve(
         };
         let answer = match request {
             Request::Open(source) => match work.open(source) {
-                Ok(Opened { count, sizes, file }) => {
-                    pages = Some(count);
-                    Answer::Pages { count, sizes, file }
+                Ok(Opened { sizes, file }) => {
+                    pages = Some(sizes.len());
+                    Answer::Pages { sizes, file }
                 }
                 Err(why) => {
                     pages = None;

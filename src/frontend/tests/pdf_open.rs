@@ -50,26 +50,36 @@ fn a_pdf_with_no_pages_is_told() {
 }
 
 #[test]
-fn a_pdf_of_more_pages_than_the_open_lists_is_cut_and_says_so() {
-    // The open counts one page more than it lists: a list holds `LISTED`
-    // sizes at most, and the pages beyond it are not shown.
-    let listed = crate::load::worker::protocol::LISTED;
+fn a_pdf_of_many_pages_shows_them_all_and_warns_of_nothing() {
+    let pages = 20_000;
     let worker = format!(
-        "printf 'PAGES {} {}\\n'; yes '200 20' | head -n {listed}; cat > /dev/null",
-        listed * "200 20\n".len(),
-        listed + 1,
+        "printf 'PAGES {} {pages}\\n'; yes '200 20' | head -n {pages}; cat > /dev/null",
+        pages * "200 20\n".len(),
     );
-    let told = format!("⚠ the PDF has {} pages, of which t", listed + 1);
     let ran = opened_by(&worker)
-        .keys(1000, "q")
+        .keys(1000, "G")
+        .keys(2000, "q")
         .kiri(&["three-pages.pdf"]);
     let result = format!("{:?} {}", ran.result, ran.err);
     assert!(matches!(ran.result, Some(Ok(()))), "{result}");
-    // The pager's status line tells it, as far as the window is wide.
     let last = ran.shown().last().map(|seen| seen.text());
     let last = last.unwrap_or_default();
-    assert!(last.contains(&told), "{last}");
-    assert!(last.contains("⚠ 1"), "{last}");
+    assert!(!last.contains('⚠'), "{last}");
+    // `G` goes to the end: the last of the 20 000 pages is there.
+    assert!(last.contains("p20000 r0"), "{last}");
+    assert!(!last.contains("p20001"), "{last}");
+}
+
+#[test]
+fn a_worker_claiming_more_pages_than_the_ceiling_is_told() {
+    let ran =
+        opened_by("printf 'PAGES 0 1000000000\\n'; cat > /dev/null").kiri(&["three-pages.pdf"]);
+    assert_eq!(
+        ran.err,
+        "kiri: three-pages.pdf: the worker broke the protocol: \
+         an open claiming 1000000000 pages, more than 100000\n"
+    );
+    assert!(matches!(ran.result, Some(Err(Failure::Told))));
 }
 
 #[test]

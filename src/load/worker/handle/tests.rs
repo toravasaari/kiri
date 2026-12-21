@@ -23,7 +23,8 @@ fn rules() -> Rules {
 
 /// The script of a fake worker in `dir`: it notes its process id in `pids`
 /// and the words of each request in `log`, opens any document as two pages
-/// (as many as the file `pages` says, when there is one), and does `page`
+/// (as many as the file `pages` says, when there is one, or claims 10^9 of
+/// them when it says `huge`), and does `page`
 /// for a page, with the page's number in `$a` and its width in `$b`.
 fn script(dir: &Path, page: &str) -> String {
     let dir = dir.display();
@@ -38,6 +39,8 @@ fn script(dir: &Path, page: &str) -> String {
               if [ -n "$inode" ]; then printf 'FILE 0 1 %s 100 1 0\n' "$inode"; fi
               if [ "$(cat '{dir}/pages' 2>/dev/null)" = 3 ]; then
                 printf 'PAGES 12 3\n1 1\n1 1\n1 1\n'
+              elif [ "$(cat '{dir}/pages' 2>/dev/null)" = huge ]; then
+                printf 'PAGES 0 1000000000\n'
               else
                 printf 'PAGES 8 2\n1 1\n1 1\n'
               fi ;;
@@ -512,12 +515,12 @@ fn what_a_worker_says_on_standard_error_does_not_hold_it_up() {
 #[test]
 fn reloading_ends_the_worker_and_the_new_one_s_pages_are_the_baseline() {
     let fake = Fake::new(DRAW);
-    assert_eq!(fake.open().unwrap().count, 2);
+    assert_eq!(fake.open().unwrap().sizes.len(), 2);
     std::fs::write(fake.dir.join("pages"), "3").unwrap();
     // The worker that lives has the document open as it was.
-    assert_eq!(fake.open().unwrap().count, 2);
+    assert_eq!(fake.open().unwrap().sizes.len(), 2);
     assert!(fake.handle().reload());
-    assert_eq!(fake.open().unwrap().count, 3);
+    assert_eq!(fake.open().unwrap().sizes.len(), 3);
     assert_eq!(height(fake.page(3)), 3);
     assert_eq!(fake.pids().len(), 2);
     let first = fake.pids()[0].clone();
@@ -526,11 +529,22 @@ fn reloading_ends_the_worker_and_the_new_one_s_pages_are_the_baseline() {
 }
 
 #[test]
+fn a_reload_claiming_more_pages_than_the_ceiling_is_refused() {
+    let fake = Fake::new(DRAW);
+    assert_eq!(fake.open().unwrap().sizes.len(), 2);
+    std::fs::write(fake.dir.join("pages"), "huge").unwrap();
+    assert!(fake.handle().reload());
+    let said = "an open claiming 1000000000 pages, more than 100000";
+    assert_eq!(fake.open(), Err(Failure::Protocol(said.into())));
+    fake.end();
+}
+
+#[test]
 fn a_new_worker_that_finds_other_pages_tells_that_the_file_changed() {
     let fake = Fake::new(&format!(
         "if [ $a = 1 ]; then kill -KILL $$; else {DRAW}; fi"
     ));
-    assert_eq!(fake.open().unwrap().count, 2);
+    assert_eq!(fake.open().unwrap().sizes.len(), 2);
     assert!(fake.page(1).is_err());
     std::fs::write(fake.dir.join("pages"), "3").unwrap();
     assert_eq!(fake.page(2), Err(Failure::Changed));
@@ -544,7 +558,7 @@ fn a_new_worker_that_finds_another_file_tells_that_the_file_changed() {
         "if [ $a = 1 ]; then kill -KILL $$; else {DRAW}; fi"
     ));
     std::fs::write(fake.dir.join("ident"), "7").unwrap();
-    assert_eq!(fake.open().unwrap().count, 2);
+    assert_eq!(fake.open().unwrap().sizes.len(), 2);
     assert!(fake.page(1).is_err());
     // The same pages in another file: the identity alone tells.
     std::fs::write(fake.dir.join("ident"), "8").unwrap();
@@ -563,7 +577,7 @@ fn a_document_from_standard_input_is_not_reloaded() {
     handle.open(move |result| {
         let _ = sender.send(result);
     });
-    assert_eq!(receiver.recv_timeout(WAIT).unwrap().unwrap().count, 2);
+    assert_eq!(receiver.recv_timeout(WAIT).unwrap().unwrap().sizes.len(), 2);
     drop(handle);
     let log = std::fs::read_to_string(dir.join("log")).unwrap();
     assert_eq!(log, "open bytes\n");

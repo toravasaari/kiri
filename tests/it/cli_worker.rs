@@ -15,6 +15,11 @@ use crate::common::{Scratch, command};
 
 pub(crate) const LONG: Duration = Duration::from_secs(10);
 
+/// The number of the protocol, as the worker's first argument.
+pub(crate) fn protocol_word() -> String {
+    PROTOCOL.to_string()
+}
+
 /// `kiri --worker` with `arguments`, its standard input `input`, run to its
 /// end.
 pub(crate) fn worker(dir: &Scratch, arguments: &[&str], input: &[u8]) -> Output {
@@ -98,7 +103,7 @@ fn the_worker_is_in_no_completion_script() {
 fn the_worker_starts_only_with_its_option_first() {
     let dir = Scratch::new("worker-second");
     let output = command(&dir)
-        .args(["a.md", "--worker", "1"])
+        .args(["a.md", "--worker", &protocol_word()])
         .output()
         .unwrap();
     assert_eq!(output.status.code(), Some(2), "{output:?}");
@@ -118,7 +123,7 @@ fn a_worker_of_another_protocol_refuses_to_start() {
 #[test]
 fn a_worker_ends_at_the_end_of_its_input() {
     let dir = Scratch::new("worker-end");
-    let output = worker(&dir, &["1"], b"");
+    let output = worker(&dir, &[&protocol_word()], b"");
     assert!(output.status.success(), "{output:?}");
     assert_eq!(output.stdout, b"");
 }
@@ -127,7 +132,7 @@ fn a_worker_ends_at_the_end_of_its_input() {
 fn a_request_that_is_no_request_ends_the_worker() {
     let dir = Scratch::new("worker-request");
     let input = b"open path 5\nx.pdfpage 1 100\nhello\npage 1 100\n";
-    let output = worker(&dir, &["1"], input);
+    let output = worker(&dir, &[&protocol_word()], input);
     #[cfg(feature = "pdf")]
     let opened = "cannot open the file: No such file or directory (os error 2)";
     #[cfg(not(feature = "pdf"))]
@@ -141,7 +146,7 @@ fn a_request_that_is_no_request_ends_the_worker() {
 fn an_open_body_too_long_for_memory_is_an_error() {
     let dir = Scratch::new("worker-heap");
     let input = format!("open bytes {}\n%PDF-", isize::MAX - 1);
-    let output = worker(&dir, &["1", "10", "1048576"], input.as_bytes());
+    let output = worker(&dir, &[&protocol_word(), "10", "1048576"], input.as_bytes());
     // Its room cannot be reserved: an error answer, not an abort.
     assert_eq!(errors(&output), ["an open's body does not fit in memory"]);
     assert_eq!(output.status.code(), Some(1), "{output:?}");
@@ -172,9 +177,9 @@ const PAGE: Request = Request::Page {
 #[test]
 fn the_pager_reads_the_refusal_of_another_protocol() {
     let dir = Scratch::new("worker-ask-protocol");
-    let (_, mut worker) = living(&dir, &["2"]);
+    let (_, mut worker) = living(&dir, &["3"]);
     let answer = ask(&mut worker, &PAGE, 1000, LONG).unwrap();
-    let refused = format!("kiri's worker uses protocol {PROTOCOL}, not \"2\"");
+    let refused = format!("kiri's worker uses protocol {PROTOCOL}, not \"3\"");
     assert_eq!(answer, Answer::Error(refused));
 }
 
@@ -182,7 +187,7 @@ fn the_pager_reads_the_refusal_of_another_protocol() {
 #[test]
 fn the_worker_limits_its_core_files_and_its_cpu_time() {
     let dir = Scratch::new("worker-limits");
-    let (pid, mut worker) = living(&dir, &["1", "7"]);
+    let (pid, mut worker) = living(&dir, &[&protocol_word(), "7"]);
     // Its answer tells that it has armed the limit for the request.
     let answer = ask(&mut worker, &PAGE, 1000, LONG).unwrap();
     assert_eq!(answer, Answer::Error("no document is open".into()));

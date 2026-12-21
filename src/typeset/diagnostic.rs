@@ -34,8 +34,6 @@ pub enum Code {
     NoDiagramProgram,
     /// A Markdown element that kiri has no way to show.
     Markdown,
-    /// A PDF that is shown only in part.
-    Pdf,
 }
 
 /// One thing kiri found wrong, and where.

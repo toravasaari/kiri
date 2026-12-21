@@ -8,7 +8,8 @@ fn words(line: &str) -> Vec<String> {
 
 #[test]
 fn a_worker_of_another_protocol_is_refused() {
-    for line in ["2", "01", "+1", "", "2 10 100"] {
+    let other = PROTOCOL + 1;
+    for line in [&*format!("{other}"), "1", "02", "+2", "", "1 10 100"] {
         let refused = arguments(&words(line)).unwrap_err();
         let first = line.split(' ').next().unwrap();
         let said = format!("uses protocol {PROTOCOL}, not \"{first}\"");
@@ -20,15 +21,17 @@ fn a_worker_of_another_protocol_is_refused() {
 #[test]
 fn the_limits_not_given_are_the_defaults() {
     let limits = |cpu, heap| Ok(Limits { cpu, heap });
-    assert_eq!(arguments(&words("1")), limits(limits::CPU, limits::HEAP));
-    assert_eq!(arguments(&words("1 3")), limits(3, limits::HEAP));
-    assert_eq!(arguments(&words("1 3 1048576")), limits(3, 1 << 20));
+    let words = |rest: &str| words(&format!("{PROTOCOL}{rest}"));
+    assert_eq!(arguments(&words("")), limits(limits::CPU, limits::HEAP));
+    assert_eq!(arguments(&words(" 3")), limits(3, limits::HEAP));
+    assert_eq!(arguments(&words(" 3 1048576")), limits(3, 1 << 20));
 }
 
 #[test]
 fn limits_that_are_not_numbers_are_refused() {
-    for line in ["1 0", "1 x", "1 -1", "1 3 0", "1 3 1k", "1 3 4 5"] {
-        assert!(arguments(&words(line)).is_err(), "{line}");
+    for rest in [" 0", " x", " -1", " 3 0", " 3 1k", " 3 4 5"] {
+        let line = format!("{PROTOCOL}{rest}");
+        assert!(arguments(&words(&line)).is_err(), "{line}");
     }
 }
 
@@ -42,7 +45,6 @@ impl Work for Panicking {
             height: 1.0,
         };
         Ok(Opened {
-            count: 1,
             sizes: vec![size],
             file: None,
         })

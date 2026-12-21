@@ -94,9 +94,7 @@ pub(crate) struct Page {
 /// The pages of a document, as the open of its worker answered.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Pages {
-    /// How many there are.
-    pub count: usize,
-    /// The size of each, up to the most an open lists.
+    /// The size of each.
     pub sizes: Vec<Size>,
     /// The identity of the file the worker mapped, when the document came
     /// from a file: a worker that opens it again and reports another one
@@ -421,7 +419,7 @@ impl Shared {
         let (running, answer) =
             self.request(running, &self.open, Expect::Pages, self.rules.open, None)?;
         let pages = match answer {
-            Answer::Pages { count, sizes, file } => Pages { count, sizes, file },
+            Answer::Pages { sizes, file } => Pages { sizes, file },
             Answer::Error(line) => return Err(failure(How::Answered(line))),
             Answer::Page(_) => {
                 return Err(failure(How::Refused("a page in answer to an open".into())));

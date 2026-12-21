@@ -76,7 +76,8 @@ mod tests {
         let command = command(Path::new("/k/kiri"), limits);
         assert_eq!(command.get_program(), "/k/kiri");
         let arguments: Vec<_> = command.get_args().collect();
-        assert_eq!(arguments, ["--worker", "1", "3", "1048576"]);
+        let protocol = PROTOCOL.to_string();
+        assert_eq!(arguments, ["--worker", &protocol, "3", "1048576"]);
     }
 
     #[test]

@@ -35,7 +35,6 @@ fn sizes() -> Vec<Size> {
 #[test]
 fn the_answer_to_an_open_goes_round() {
     let answer = Answer::Pages {
-        count: 2,
         sizes: sizes(),
         file: None,
     };
@@ -54,7 +53,6 @@ const FILE: FileIdentity = FileIdentity {
 #[test]
 fn the_identity_of_a_file_goes_round_before_its_pages() {
     let answer = Answer::Pages {
-        count: 2,
         sizes: sizes(),
         file: Some(FILE),
     };
@@ -128,24 +126,51 @@ fn an_error_goes_round_as_one_line_of_printable_text() {
 }
 
 #[test]
-fn an_open_lists_at_most_the_first_pages() {
+fn an_open_lists_every_page() {
     let size = Size {
         width: 1.0,
         height: 2.0,
     };
-    let count = LISTED + 5;
-    let bytes = written(&Answer::Pages {
-        count,
-        sizes: vec![size; count],
-        file: None,
-    });
-    let listed = vec![size; LISTED];
     let answer = Answer::Pages {
-        count,
-        sizes: listed,
+        sizes: vec![size; 20_000],
         file: None,
     };
+    let bytes = written(&answer);
     assert_eq!(read(&bytes, Expect::Pages), Ok((Some(answer), bytes.len())));
+}
+
+#[test]
+fn an_open_of_as_many_pages_as_the_ceiling_goes_round() {
+    let size = Size {
+        width: 1.0,
+        height: 2.0,
+    };
+    let answer = Answer::Pages {
+        sizes: vec![size; CEILING],
+        file: None,
+    };
+    let bytes = written(&answer);
+    assert_eq!(read(&bytes, Expect::Pages), Ok((Some(answer), bytes.len())));
+}
+
+#[test]
+fn an_open_claiming_more_pages_than_the_ceiling_is_refused_from_its_header() {
+    let said = |count: usize| Err(format!("an open claiming {count} pages, more than 100000"));
+    // Only the header is in: no size is read, nor waited for.
+    let claim = b"PAGES 0 1000000000\n";
+    assert_eq!(complete(claim, Expect::Pages), said(1_000_000_000));
+    let header = format!("PAGES {} {}\n", (CEILING + 1) * 4, CEILING + 1);
+    assert_eq!(
+        complete(header.as_bytes(), Expect::Pages),
+        said(CEILING + 1)
+    );
+    // Behind the identity of a file, as an open of a file answers.
+    let mut filed = b"FILE 0 1 2 3 4 0\n".to_vec();
+    filed.extend_from_slice(claim);
+    assert_eq!(complete(&filed, Expect::Pages), said(1_000_000_000));
+    // At the ceiling, its sizes are waited for.
+    let header = format!("PAGES {} {CEILING}\n", CEILING * 4);
+    assert_eq!(complete(header.as_bytes(), Expect::Pages), Ok(None));
 }
 
 #[test]
@@ -224,6 +249,13 @@ fn a_header_that_is_no_header_is_refused() {
 fn an_answer_longer_than_its_kind_allows_is_refused_from_its_header() {
     assert!(refused(b"ERROR 4097\n", PAGE));
     assert!(refused(b"PAGES 99999999 1\n", Expect::Pages));
+}
+
+#[test]
+fn the_length_of_a_list_of_pages_is_bound_by_its_count() {
+    // 64 bytes of sizes for one page is the most there is room for.
+    assert!(refused(b"PAGES 65 1\n", Expect::Pages));
+    assert_eq!(complete(b"PAGES 64 1\n", Expect::Pages), Ok(None));
 }
 
 #[test]

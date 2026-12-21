@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 use image::RgbaImage;
 
-use super::protocol::{FILE_CHANGED, FileIdentity, LISTED, Size, Source};
+use super::protocol::{CEILING, FILE_CHANGED, FileIdentity, Size, Source};
 use super::serve::{Opened, Work};
 use crate::typeset::images::pdf::{A4, Pdf};
 
@@ -42,17 +42,17 @@ impl Work for Drawing {
             Source::Bytes(bytes) => (caught(|| Pdf::open(bytes))??, None),
         };
         let count = pdf.count();
+        within(count)?;
         // A page whose box is empty or absurd is listed as hayro takes it,
         // and drawing it is an error.
         let size = |index| pdf.size(index).unwrap_or(A4);
-        let sizes = (0..count.min(LISTED)).map(size);
+        let sizes = (0..count).map(size);
         let sizes = sizes.map(|(width, height)| Size { width, height });
         let sizes = sizes.collect();
         self.pdf = Some(pdf);
         let identity = file.as_ref().map(|&(_, identity)| identity);
         self.file = file;
         Ok(Opened {
-            count,
             sizes,
             file: identity,
         })
@@ -69,6 +69,17 @@ impl Work for Drawing {
             return Err(FILE_CHANGED.into());
         }
         page
+    }
+}
+
+/// Whether a document of `count` pages is one kiri opens: the error says
+/// why not.
+fn within(count: usize) -> Result<(), String> {
+    match count <= CEILING {
+        true => Ok(()),
+        false => Err(format!(
+            "the PDF has {count} pages, more than the {CEILING} kiri opens"
+        )),
     }
 }
 
@@ -129,3 +140,6 @@ fn message(panic: &(dyn Any + Send)) -> &str {
         _ => "a panic",
     }
 }
+
+#[cfg(test)]
+mod tests;
