@@ -38,11 +38,13 @@ shown](#when-a-pdf-is-not-shown)).
 ## Using it: `kiri file.pdf`
 
 `kiri file.pdf` shows the pages of the PDF in the pager, one under the other,
-each as wide as the window. A PDF is shown on its own, on a terminal that
-draws pictures. It is not read at once: kiri asks the worker how many pages
-the PDF has and how large each is, and only then opens the pager. If that
-takes more than a moment, kiri says `kiri: opening the PDF…` on the
-terminal, and Ctrl-C stops the wait.
+each as wide as the window. Without the pager (`kiri --paging never file.pdf`,
+or when the pages fit the window) it prints every page into the terminal, a
+blank line apart, and Ctrl-C stops it. A PDF is shown on its own, on a
+terminal that draws pictures. It is not read at once: kiri asks the worker how
+many pages the PDF has and how large each is, and only then opens the pager or
+prints the pages. If that takes more than a moment, kiri says `kiri: opening
+the PDF…` on the terminal, and Ctrl-C stops the wait.
 
 - **The pages.** A page is a box of its size at first and the page when it
   is drawn. Pages are drawn as they come into view, and kiri draws ahead the
@@ -56,7 +58,8 @@ terminal, and Ctrl-C stops the wait.
   unless it was killed from outside, when a new worker tries the page once
   more; the next page is drawn by a new worker. After a page ends in a limit
   kiri draws no pages ahead of the view in that document, since the next page
-  is likely to end in the same way.
+  is likely to end in the same way. Printed without the pager, a page that
+  cannot be drawn is told on stderr as well as in its place.
 - **When the PDF cannot be opened**, the error is told as for any file that
   cannot be opened: `the PDF is encrypted`, `the PDF is damaged`, `the PDF has
   no pages`. More than 10 seconds to open is `the PDF is too slow to open`.
@@ -414,10 +417,10 @@ that ended it, as one line with control characters replaced.
 
 ## The pages in the pager
 
-A PDF shown alone, in the pager, on a terminal that draws pictures, is a
-document of one block a page (`Block::PdfPage`, its number and its size in
-points). Every layout has an arm for it, and reading mode leaves it out, as
-it does an image file.
+A PDF shown alone, in the pager or printed, on a terminal that draws
+pictures, is a document of one block a page (`Block::PdfPage`, its number and
+its size in points). Every layout has an arm for it, and reading mode leaves
+it out, as it does an image file.
 
 - **The fit.** A page is as wide as the window, whatever its natural size.
   Only the rows an image may cover (297 on kitty) and the 65532 pixels the
@@ -452,18 +455,16 @@ it does an image file.
 
 ## When a PDF is not shown
 
-A PDF is shown in the pager, alone, on a terminal that draws pictures. Where
-it cannot be, kiri tells why, as it does of any file it cannot show, and ends
-with a failure. The first of these that holds is told:
+A PDF is shown, in the pager or printed, alone, on a terminal that draws
+pictures. Where it cannot be, kiri tells why, as it does of any file it
+cannot show, and ends with a failure. The first of these that holds is told:
 
 | What kiri was asked | What it says |
 |---|---|
 | a PDF among several files (the other files are shown as ever) | `kiri: a.pdf: a PDF is shown on its own, not among other files` |
-| output that is not a terminal, such as `kiri a.pdf \| less` | `PDF pages can be shown only on a terminal` |
-| paging off (`-P`) | `PDF pages need the pager, and paging is off` |
+| output that is not a terminal, such as `kiri a.pdf \| less` | `the terminal cannot show images` |
 | `images = off` | `PDF pages are pictures, and images are off` |
-| a terminal that draws no pictures | `PDF pages need a terminal that draws pictures` |
-| `paging = auto` and the pages fit the window, so that the pager does not open | `PDF pages need the pager, which does not open for a document that fits the window: use --paging always` |
+| a terminal that draws no pictures | `the terminal cannot show images` |
 
 ## What the limits do not cover
 

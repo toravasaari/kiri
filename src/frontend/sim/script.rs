@@ -490,11 +490,6 @@ impl Sim {
         self.go(&[], Some(parse(markdown)))
     }
 
-    /// [`Sim::report`] of a document that is already made.
-    pub(crate) fn report_document(self, document: crate::typeset::model::Document) -> Ran {
-        self.go(&[], Some(document))
-    }
-
     /// Fails the test that sets what only [`Sim::run`] takes, or two ways
     /// to the settings.
     fn check_for_kiri(&self) {

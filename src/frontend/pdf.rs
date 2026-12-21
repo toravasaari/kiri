@@ -10,7 +10,8 @@
 //! that fails and a PDF of no pages give a message, not a page. The pages
 //! are blocks (`Block::PdfPage`) of a document that is laid out and loaded
 //! as any other: the pager's planner gives each page a job that the worker's
-//! handle runs (`src/load/jobs.rs`).
+//! handle runs (`src/load/jobs.rs`). Printed, without the pager, the pages
+//! are asked for one at a time (`print.rs`).
 
 use std::io::Write;
 use std::path::Path;
@@ -30,7 +31,7 @@ use crate::session::settings::Paging;
 use crate::term::progress::{DELAY, while_waiting};
 use crate::typeset::model::{Block, Document, PdfPage};
 
-use super::loads::Guard;
+use super::loads::{CANNOT_SHOW_IMAGES, Guard};
 use super::route::Run;
 use super::{Failure, Platform};
 
@@ -53,8 +54,9 @@ pub(super) struct Pdf {
 
 /// Why the PDF of `run` cannot be shown, in plain words, or `None` when it
 /// can: it is the one file, the output is a terminal that draws pictures,
-/// paging is not off and the settings show pictures. The first of these that
-/// fails is told.
+/// in the pager or printed, and the settings show pictures. The first of
+/// these that fails is told; output that draws no pictures is told as it is
+/// for an image file.
 pub(super) fn unshown(run: &Run) -> Option<&'static str> {
     let (context, caps) = (run.context, &run.caps);
     let terminal = context.platform.stdout_is_terminal() && caps.styling;
@@ -63,26 +65,14 @@ pub(super) fn unshown(run: &Run) -> Option<&'static str> {
     if !run.lone {
         Some("a PDF is shown on its own, not among other files")
     } else if !terminal {
-        Some("PDF pages can be shown only on a terminal")
-    } else if !paged {
-        Some("PDF pages need the pager, and paging is off")
+        Some(CANNOT_SHOW_IMAGES)
     } else if !run.settings.images.shown() {
         Some("PDF pages are pictures, and images are off")
     } else if !caps.draws_images() {
-        Some("PDF pages need a terminal that draws pictures")
+        Some(CANNOT_SHOW_IMAGES)
     } else {
         None
     }
-}
-
-/// Why the pages of a PDF that reach the printing are not printed: the
-/// pager did not open, as it does not for a document that fits the window
-/// with `paging = auto`.
-pub(super) const NOT_PRINTED: &str = "PDF pages need the pager, which does not open for a document that fits the window: use --paging always";
-
-/// Whether `document` is a PDF's: it has pages.
-pub(super) fn has_pages(document: &Document) -> bool {
-    (document.blocks.iter()).any(|block| matches!(block, Block::PdfPage(_)))
 }
 
 /// How long the wait for the open sleeps before it looks again at whether a

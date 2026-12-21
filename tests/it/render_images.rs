@@ -68,7 +68,7 @@ fn images_for_tmux_are_wrapped_on_the_way_out() {
     let inputs = with_images(&caps, one_image("p.png", quadrants(40, 30)));
     let document = kiri::typeset::parse::parse("![alone](p.png)\n");
     let mut out = kiri::term::wrapped(Vec::new(), &caps);
-    kiri::present::render::render(&document, &inputs, &sending(), &mut out).unwrap();
+    kiri::present::render::render(&document, &inputs, (&sending(), &mut 0), &mut out).unwrap();
     let out = String::from_utf8(out.into_inner()).unwrap();
     let graphics = out.matches("_G").count();
     assert!(graphics > 0, "{out:?}");
@@ -93,7 +93,7 @@ fn without_tmux_images_go_out_as_they_are() {
     let inputs = with_images(&caps, one_image("p.png", quadrants(40, 30)));
     let document = kiri::typeset::parse::parse("![alone](p.png)\n");
     let mut out = kiri::term::wrapped(Vec::new(), &caps);
-    kiri::present::render::render(&document, &inputs, &sending(), &mut out).unwrap();
+    kiri::present::render::render(&document, &inputs, (&sending(), &mut 0), &mut out).unwrap();
     let out = String::from_utf8(out.into_inner()).unwrap();
     assert_eq!(out, render("![alone](p.png)\n", &inputs));
 }
@@ -712,4 +712,44 @@ fn where_images_are_placed_a_printed_image_is_sent_and_placed_with_no_placeholde
     assert!(!out.contains(PLACEHOLDER), "{out:?}");
     assert_eq!(out.matches("_Ga=t,").count(), 1, "{out:?}");
     assert!(out.contains("_Ga=p,"), "{out:?}");
+}
+
+#[test]
+fn documents_printed_one_after_the_other_never_share_a_piece_number() {
+    let caps = Capabilities {
+        graphics: Graphics::kitty_placed(),
+        playback: Playback::None,
+        scroll: false,
+        cell_pixels: Some((10, 20)),
+        ..Capabilities::kitty(WIDTH)
+    };
+    let inputs = with_images(&caps, one_image("p.png", quadrants(40, 20)));
+    let document = kiri::typeset::parse::parse("![a](p.png)\n");
+    // As the page loop of a PDF does: one counter goes through the pages.
+    let mut next = 0;
+    let mut each = Vec::new();
+    for _ in 0..2 {
+        let mut out = Vec::new();
+        kiri::present::render::render(&document, &inputs, (&sending(), &mut next), &mut out)
+            .expect("rendering to memory succeeds");
+        let out = String::from_utf8(out).expect("output is UTF-8");
+        let numbers: Vec<String> = out
+            .split("\x1b_G")
+            .filter(|part| part.starts_with("a=p"))
+            .filter_map(|part| {
+                part.split(';')
+                    .next()?
+                    .split(',')
+                    .find(|key| key.starts_with("p="))
+                    .map(str::to_owned)
+            })
+            .collect();
+        assert!(!numbers.is_empty(), "each document places its picture");
+        each.push(numbers);
+    }
+    let numbers = each.concat();
+    let mut distinct = numbers.clone();
+    distinct.sort();
+    distinct.dedup();
+    assert_eq!(distinct.len(), numbers.len(), "{numbers:?}");
 }

@@ -39,7 +39,7 @@ use super::loads::{
     Guard, PlatformFiles, ROWS_UNLOADED, close_programs, decode_noted, file_error, finish_loading,
     load_parts, loading, part, planned_parts, surely_paged, wait_or_skip, waiting, without_path,
 };
-use super::print::{Held, print_alone};
+use super::print::{Held, print_alone, print_pdf_pages};
 use super::resolve::{checked, theme_files};
 use super::route::{Resolver, Show, tell_drawn, told, told_line};
 use super::{Failure, Platform, shown, tell};
@@ -533,11 +533,19 @@ pub(super) fn page_files(
         // page of the theme.
         let image = alone.as_ref().and_then(|key| inputs.images.remove(key));
         let printed = match (one, image) {
-            (true, Some(Ok(image))) => print_alone(image, Page::default(), inputs, &held, &mut out),
-            (true, _) => {
-                crate::present::render::render(&file.document, inputs, held.sending(), &mut out)
-                    .and_then(|sent| held.check(sent, &inputs.images, &inputs.caps, &mut out))
+            // A PDF, which is alone, its pages drawn by its worker.
+            (true, _) if let Some(worker) = &pdf => {
+                let (pages, counter) = ((&file.document, worker), (&held, &mut next));
+                print_pdf_pages(show, pages, inputs, counter, &mut guard, &mut out)?
             }
+            (true, Some(Ok(image))) => print_alone(image, Page::default(), inputs, &held, &mut out),
+            (true, _) => crate::present::render::render(
+                &file.document,
+                inputs,
+                (held.sending(), &mut next),
+                &mut out,
+            )
+            .and_then(|sent| held.check(sent, &inputs.images, &inputs.caps, &mut out)),
             (false, _) => crate::present::render::render_file(
                 file,
                 number,

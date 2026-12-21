@@ -20,11 +20,15 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 /// Standard output: the terminal's stream, one handle among several.
-pub(super) struct SimOut(Rc<World>);
+pub(super) struct SimOut<'a>(&'a SimPlatform);
 
-impl Write for SimOut {
+impl Write for SimOut<'_> {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        self.0.log.write(Stream::Out, buf);
+        if buf.windows(4).any(|window| window == b"a=T,") {
+            self.0.pictures.set(self.0.pictures.get() + 1);
+            self.0.raise(Raise::Picture(self.0.pictures.get()));
+        }
+        self.0.world.log.write(Stream::Out, buf);
         Ok(buf.len())
     }
 
@@ -64,6 +68,10 @@ pub(super) struct SimPlatform {
     pub(super) stderr_terminal: bool,
     /// The signal that arrives, and when.
     pub(super) raising: Option<(i32, Raise)>,
+    /// How many waits for loads alone have begun, for [`Raise::Wait`].
+    pub(super) waits: std::cell::Cell<usize>,
+    /// How many pictures have been written, for [`Raise::Picture`].
+    pub(super) pictures: std::cell::Cell<usize>,
     /// The one terminal, until the pager takes it; `None` without keys.
     pub(super) terminal: RefCell<Option<SimTerminal>>,
     /// The fonts of the run: the fixture fonts, whatever is installed.
@@ -99,6 +107,8 @@ impl SimPlatform {
             piped: false,
             stderr_terminal: false,
             raising: None,
+            waits: std::cell::Cell::new(0),
+            pictures: std::cell::Cell::new(0),
             terminal: RefCell::new(terminal),
             fonts: Arc::new(crate::typeset::fonts::Fonts::reading_fixture()),
             worker: super::script::three_pages(),
@@ -127,6 +137,12 @@ pub(crate) enum Raise {
     /// After the wait, before the pager's screen catches the signals, as
     /// while the pager lays the document out.
     Screen,
+    /// As the wait for loads alone numbered so begins, counted from 1, such
+    /// as the wait for the second page of a PDF that is printed.
+    Wait(usize),
+    /// As the picture numbered so, counted from 1, is written, before it
+    /// reaches the terminal: a signal during a write.
+    Picture(usize),
 }
 
 impl Platform for SimPlatform {
@@ -171,7 +187,7 @@ impl Platform for SimPlatform {
     }
 
     fn stdout(&self) -> Box<dyn Write + '_> {
-        Box::new(SimOut(Rc::clone(&self.world)))
+        Box::new(SimOut(self))
     }
 
     fn stderr(&self) -> Box<dyn Write + Send + '_> {
@@ -257,6 +273,9 @@ impl Platform for SimPlatform {
         }
         if keys {
             self.raise(Raise::Open);
+        } else {
+            self.waits.set(self.waits.get() + 1);
+            self.raise(Raise::Wait(self.waits.get()));
         }
         Some(Box::new(SimPause {
             platform: self,

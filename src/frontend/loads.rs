@@ -49,6 +49,7 @@ use crate::term::{Interrupt, WaitKeys};
 use crate::typeset::caps::Capabilities;
 use crate::typeset::driver::Content;
 use crate::typeset::images::Measured as MeasuredImage;
+use crate::typeset::images::size::PageRoom;
 use crate::typeset::input::Input;
 use crate::typeset::inputs::Inputs;
 use crate::typeset::model::Document;
@@ -389,7 +390,8 @@ pub(crate) fn load_parts(
     caps: &Capabilities,
     guard: &mut Guard,
 ) -> Result<Images, Failure> {
-    load_parts_of(context, parts, (settings, adjusted, caps), guard, |_| true)
+    let choices = (settings, adjusted, caps);
+    load_parts_of(context, parts, choices, None, guard, |_| true)
 }
 
 /// [`load_parts`] for the pictures of `parts` that `noted` has only the
@@ -403,18 +405,38 @@ pub(crate) fn decode_noted(
     noted: &Images,
 ) -> Result<Images, Failure> {
     let only = |key: &ImageKey| noted.is_evicted(key);
-    load_parts_of(context, parts, (settings, adjusted, caps), guard, only)
+    load_parts_of(
+        context,
+        parts,
+        (settings, adjusted, caps),
+        None,
+        guard,
+        only,
+    )
 }
 
-/// [`load_parts`] for the images of `parts` whose keys are `wanted`.
-fn load_parts_of(
+/// [`load_parts`] for the images of `parts` whose keys are `wanted`, and
+/// the pages of a PDF among them when `pdf` gives the room they are shown
+/// in and the worker that draws them, as the pager's planner does. A
+/// signal that `guard` catches stops the wait, and is the failure, also
+/// when the caller caught the signals itself, as the page loop of a printed
+/// PDF does. The guard is left held, for the caller to release, unless a
+/// job runs a program: the call then catches the signals itself and releases
+/// the guard at its end, whether the caller had caught them or not. Page
+/// jobs run no program, so the page loop's guard stays held.
+pub(super) fn load_parts_of(
     context: &Context,
     parts: &[Part],
     (settings, adjusted, caps): (&Settings, Adjusted, &Capabilities),
+    pdf: Option<(PageRoom, Share)>,
     guard: &mut Guard,
     wanted: impl Fn(&ImageKey) -> bool,
 ) -> Result<Images, Failure> {
     let loading = loading(context, settings, adjusted, caps);
+    let loading = match pdf {
+        Some((room, worker)) => loading.with_pdf(room, worker),
+        None => loading,
+    };
     let mut jobs = crate::images::jobs(parts, &loading);
     jobs.retain(|job| wanted(&job.key));
     if jobs.is_empty() {
@@ -423,7 +445,8 @@ fn load_parts_of(
     // Only while a program draws one of the documents' diagrams: they
     // otherwise end kiri at once, as without diagrams.
     let platform = context.platform;
-    if jobs.iter().any(|job| job.program) {
+    let programs = jobs.iter().any(|job| job.program);
+    if programs {
         guard.catch(platform.interrupt());
     }
     let mut loads = platform.loads();
@@ -453,7 +476,7 @@ fn load_parts_of(
     if let Over::Signal(signal) = over {
         return Err(guard.stop(&mut loads, signal));
     }
-    if let Some(signal) = guard.release() {
+    if programs && let Some(signal) = guard.release() {
         return Err(Failure::Signal(signal));
     }
     // In the order of the documents, as they were planned and not as they
@@ -755,6 +778,10 @@ pub(crate) fn without_path(error: String, path: &Path) -> String {
     }
 }
 
+/// Why an image file, or the pages of a PDF, cannot be shown where the
+/// output draws no pictures: a pipe, or a terminal that draws none.
+pub(crate) const CANNOT_SHOW_IMAGES: &str = "the terminal cannot show images";
+
 /// The image file `path`, in `format`, read from `reader` up to the size
 /// limit, for a terminal with `caps`, which must draw images.
 pub(crate) fn read_image_file(
@@ -765,10 +792,7 @@ pub(crate) fn read_image_file(
     reader: impl Read,
 ) -> Result<Source, String> {
     if !caps.draws_images() {
-        return Err(format!(
-            "{}: the terminal cannot show images",
-            path.display()
-        ));
+        return Err(format!("{}: {CANNOT_SHOW_IMAGES}", path.display()));
     }
     let max_file_size = context.max_file_size;
     let animated = context.animated && caps.playback != crate::typeset::caps::Playback::None;

@@ -223,21 +223,21 @@ fn told_not_shown(ran: &crate::frontend::sim::Ran, why: &str) {
 }
 
 #[test]
-fn a_pdf_piped_to_a_program_is_told_to_need_a_terminal() {
+fn a_pdf_piped_to_a_program_is_told_as_an_image_file_is() {
     let ran = Sim::new(40, 5)
         .file_of("three-pages.pdf", THREE_PAGES)
         .piped()
         .kiri(&["three-pages.pdf"]);
-    told_not_shown(&ran, "PDF pages can be shown only on a terminal");
+    told_not_shown(&ran, "the terminal cannot show images");
 }
 
 #[test]
-fn a_pdf_on_a_terminal_that_draws_no_pictures_is_told_so() {
+fn a_pdf_on_a_terminal_that_draws_no_pictures_is_told_as_an_image_file_is() {
     let ran = Sim::new(40, 10)
         .settings(|settings| settings.paging = crate::session::settings::Paging::Always)
         .file_of("three-pages.pdf", THREE_PAGES)
         .kiri(&["three-pages.pdf"]);
-    told_not_shown(&ran, "PDF pages need a terminal that draws pictures");
+    told_not_shown(&ran, "the terminal cannot show images");
 }
 
 #[test]
@@ -247,15 +247,6 @@ fn a_pdf_with_images_off_is_told_so() {
         .file_of("three-pages.pdf", THREE_PAGES)
         .kiri(&["three-pages.pdf"]);
     told_not_shown(&ran, "PDF pages are pictures, and images are off");
-}
-
-#[test]
-fn a_pdf_with_paging_off_is_told_to_need_the_pager() {
-    let ran = on_kitty(40)
-        .settings(|settings| settings.paging = crate::session::settings::Paging::Never)
-        .file_of("three-pages.pdf", THREE_PAGES)
-        .kiri(&["three-pages.pdf"]);
-    told_not_shown(&ran, "PDF pages need the pager, and paging is off");
 }
 
 #[test]
@@ -280,27 +271,6 @@ fn a_pdf_among_several_files_is_told_in_its_place_and_the_others_are_shown() {
         ran.texts()
     );
     assert!(!ran.out.contains("\x1b_G"), "{:?}", ran.out);
-}
-
-#[test]
-fn a_pdf_that_is_printed_after_all_is_told_to_need_the_pager() {
-    use crate::typeset::model::{Block, Document, PdfPage};
-    // As a short PDF would be under `paging = auto`: its pages reach the
-    // print, which draws no page.
-    let pages = Document::new(vec![Block::PdfPage(PdfPage::new(1, 595.0, 842.0))]);
-    let ran = on_kitty(40)
-        .settings(|settings| settings.paging = crate::session::settings::Paging::Never)
-        .report_document(pages);
-    assert_eq!(
-        ran.err,
-        "kiri: kiri --report: PDF pages need the pager, which does not open for a document that fits the window: use --paging always\n"
-    );
-    assert!(
-        matches!(ran.result, Some(Err(Failure::Told))),
-        "{:?}",
-        ran.result
-    );
-    assert_eq!(ran.out, "");
 }
 
 #[test]

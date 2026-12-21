@@ -115,7 +115,7 @@ pub fn sending() -> Sending {
 pub fn render(source: &str, inputs: &Inputs) -> String {
     let document = kiri::typeset::parse::parse(source);
     let mut out = Vec::new();
-    kiri::present::render::render(&document, inputs, &sending(), &mut out)
+    kiri::present::render::render(&document, inputs, (&sending(), &mut 0), &mut out)
         .expect("rendering to memory succeeds");
     String::from_utf8(out).expect("output is UTF-8")
 }
