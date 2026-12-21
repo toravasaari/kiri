@@ -1,8 +1,8 @@
 //! `v` on a PDF: each page is as tall as the window shows, `z` leaves that
 //! for the zoom as it was, and a page turn lands on the top of a page.
 
-use super::pdf_ahead::{A4_HEIGHT, CELL, drive_window, pages_sized};
-use super::pdf_zoom::said;
+use super::pdf_ahead::{A4_HEIGHT, drive_window, pages_sized};
+use super::pdf_zoom::{said, text};
 use super::*;
 
 /// The rows of the window, its status line among them.
@@ -33,14 +33,10 @@ struct Fitted {
 /// Runs the pager on `document` in a window of `columns` columns and
 /// [`ROWS`] rows, typing `keys` after a frame each and then `q`.
 fn run(document: &Document, columns: u16, keys: &[&[u8]]) -> Fitted {
-    let inputs = Inputs::new(Capabilities {
-        cell_pixels: Some(CELL),
-        ..Capabilities::kitty(columns)
-    });
     let mut typed = vec![b"x".as_slice()];
     typed.extend_from_slice(keys);
     typed.push(b"q");
-    let window = (inputs, (columns, ROWS));
+    let window = (text(columns), (columns, ROWS));
     let (seen, _) = drive_window(document, window, &typed, None, |_, _| {}, || {});
     let mut said: Vec<String> = seen.iter().filter_map(|seen| said(&seen.text())).collect();
     said.dedup();
@@ -137,13 +133,9 @@ fn z_from_deep_in_a_page_stays_on_it_at_the_same_place_in_proportion() {
 /// read. The pages at the top of the window, as [`Fitted::tops`], and the
 /// last frame.
 fn driven(start: (u16, u16), typed: &[&[u8]], sizes: &[(u16, u16)]) -> (Vec<String>, Seen) {
-    let inputs = Inputs::new(Capabilities {
-        cell_pixels: Some(CELL),
-        ..Capabilities::kitty(start.0)
-    });
     let (mut seen, _) = drive_window(
         &pages_sized(6, PORTRAIT),
-        (inputs, start),
+        (text(start.0), start),
         typed,
         None,
         |terminal, _| {

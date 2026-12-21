@@ -4,6 +4,7 @@
 use std::ops::Range;
 use std::time::Instant;
 
+use super::pdf_ahead::{A4_HEIGHT, pages_of};
 use super::reading::reading_on;
 use crate::pager::extend::{NEAR, first_frame, near, went_on};
 use crate::present::output;
@@ -15,7 +16,7 @@ use crate::typeset::driver::{self, Content};
 use crate::typeset::images::size::RunZoom;
 use crate::typeset::inputs::{Inputs, NearPages};
 use crate::typeset::laid::Laid;
-use crate::typeset::model::{Block, Document, PdfPage};
+use crate::typeset::model::Document;
 use crate::typeset::parse::parse;
 use crate::typeset::position::Pos;
 use crate::typeset::reading::engine;
@@ -212,8 +213,7 @@ fn a_page_down_at_the_frontier_lays_out_the_next_page_and_not_the_whole_layout()
 
 #[test]
 fn a_page_turn_of_the_fit_waits_for_a_page_that_is_not_laid_out() {
-    let page = |number| Block::PdfPage(PdfPage::new(number, 600.0, 849.0));
-    let document = Document::new((1..=500).map(page).collect());
+    let document = pages_of(500, A4_HEIGHT);
     // Every page laid as its rows, and the pages past the second as stand-ins.
     let near = NearPages {
         pages: 1..=2,

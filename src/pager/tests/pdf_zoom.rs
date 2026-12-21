@@ -72,7 +72,7 @@ fn run(inputs: Inputs, columns: u16, widths: &[f32], keys: &[&[u8]]) -> Zoomed {
 }
 
 /// Kitty in a window of `columns` columns, in the text layout.
-fn text(columns: u16) -> Inputs {
+pub(super) fn text(columns: u16) -> Inputs {
     Inputs::new(Capabilities {
         cell_pixels: Some(CELL),
         ..Capabilities::kitty(columns)
@@ -131,7 +131,8 @@ fn the_star_goes_by_the_page_at_the_top_of_the_view() {
 
 #[test]
 fn ctrl_with_the_wheel_zooms_a_pdf_in_the_text_layout() {
-    let zoomed = run(text(120), 120, PAGE, &[b"\x1b[<80;1;1M", b"\x1b[<81;1;1M"]);
+    let keys = [ctrl_wheel_up(1, 1), ctrl_wheel_down(1, 1)];
+    let zoomed = run(text(120), 120, PAGE, &[&keys[0], &keys[1]]);
     assert_eq!(zoomed.said, ["zoom: 110 %", "zoom: 100 %"]);
 }
 

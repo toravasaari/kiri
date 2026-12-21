@@ -173,6 +173,16 @@ pub(super) fn wheel_up(column: usize, row: usize) -> Vec<u8> {
     format!("\x1b[<64;{column};{row}M").into_bytes()
 }
 
+/// [`wheel_down`] with Ctrl held.
+pub(super) fn ctrl_wheel_down(column: usize, row: usize) -> Vec<u8> {
+    format!("\x1b[<81;{column};{row}M").into_bytes()
+}
+
+/// [`wheel_up`] with Ctrl held.
+pub(super) fn ctrl_wheel_up(column: usize, row: usize) -> Vec<u8> {
+    format!("\x1b[<80;{column};{row}M").into_bytes()
+}
+
 /// A terminal that gives the reads in `keys`, one a call, with the
 /// window sizes in `sizes` after each read, and keeps what is written.
 struct Fake {
