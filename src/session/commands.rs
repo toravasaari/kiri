@@ -88,7 +88,8 @@ pub(crate) enum Action {
     /// Fits the pages of a PDF to the window's height, or shows them at the
     /// zoom again.
     FitPage,
-    /// Makes reading mode's text and pictures one step larger, or smaller.
+    /// Makes reading mode's text and pictures, or the pages of a PDF, one step
+    /// larger, or smaller.
     Zoom {
         larger: bool,
     },

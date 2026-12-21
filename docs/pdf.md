@@ -480,7 +480,9 @@ it out, as it does an image file.
   run's zoom is one value with the fit, `RunZoom`). In the fit a page down
   goes to the top of the next page, and a page up to the top of this page, or
   of the one above from its top (`src/session/pages.rs`), so that a page turn
-  is one page whatever its shape; the other moves are as ever.
+  is one page whatever its shape; the other moves are as ever. The end of
+  the document stops the view as everywhere, so on the last pages the top of a
+  page may stay below the top of the window.
 - **The key.** A page is keyed by the number of the document in the session,
   its number and the width it is drawn at, which is the width of its box,
   so that the picture is as big as the box and nothing scales it. The

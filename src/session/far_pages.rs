@@ -228,7 +228,7 @@ mod tests {
     use crate::typeset::caps::Capabilities;
     use crate::typeset::model::{Document, PdfPage};
 
-    /// `count` pages of 200 by 283 points, 57 rows of cells of 10 by 20
+    /// `count` pages of 600 by 849 points, 57 rows of cells of 10 by 20
     /// pixels in 80 columns.
     fn pages(count: usize) -> Document {
         let page = |number| Block::PdfPage(PdfPage::new(number, 600.0, 849.0));

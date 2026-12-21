@@ -46,21 +46,14 @@ holds that page below the zoom, the percent has a star, as `zoom: 80 %*`, and
 starts at 150 %.
 
 Press `v`: each page becomes as tall as the window, whatever the zoom, and the
-status line says `zoom: fit page`. Now Space and `b` go from the top of one
-page to the top of another, so each press shows one whole page: the sheet
-lying down is wider than the one standing up and, in a window that is narrow
-for it, lower than the window. The third page, four times as tall as wide, is a
-thin strip. Press `v` again for the zoom as it was; `z` and `Z` leave the fit
-too.
-
-Make the window narrower or wider, by a column or by dragging its edge. A page
-wider than the window takes the new width, to the column, and the picture it
-had stays, scaled and plain, until the new one is drawn, which is sharp at the
-width the page is shown at and not scaled. A page narrower than the window
-keeps its size and stays in the middle. Dragging the edge shows the pages
-scaled while you move it, and they turn sharp a moment after you let go; a
-page is never paler for it. A zoom is drawn the same way: the pages are scaled
-for a moment and then sharp.
+status line says `zoom: fit page`. Now Space and `b` go to the top of a page,
+so each press shows one whole page: the sheet lying down is wider than the one
+standing up and, in a window that is narrow for it, lower than the window. The
+third page, four times as tall as wide, is a thin strip. At the end of the
+document the view stops as it does elsewhere, so there the last page's top may
+not be at the top of the window. Press `v` again for the zoom as it was; `z`
+and `Z` leave the fit too. A zoom or `v` pressed with a page's top scrolled
+past keeps you on that page, as far into it as you were.
 
 ## Printed without the pager
 

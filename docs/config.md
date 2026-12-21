@@ -111,8 +111,7 @@ animation_plays = 3
 wide = "wrap"
 
 # How large reading mode shows text and pictures, and a PDF its pages, from
-# 0.5 to 2; see Zoom
-# below.
+# 0.5 to 2; see Zoom below.
 zoom = 1
 
 # Experimental: whether reading mode starts headings on whole terminal
@@ -927,7 +926,9 @@ terminal passes Ctrl with the wheel on to kiri is the terminal's choice.
 On a PDF `v` fits each page to the window's height instead of the zoom, and
 the status line says `zoom: fit page`; `v` again goes back to the zoom, and
 `z` and `Z` leave the fit and step from it. In the fit Space, `PgDn`, `b` and
-`PgUp` go from the top of one page to the top of another.
+`PgUp` go to the top of a page, except at the end of the document: the view
+stops there as it does elsewhere, so the top of the last page may not be at
+the top of the window.
 
 Blocks that reading mode lays out as cells do not zoom: an image file shown
 alone, an error and the header of a file. They stay as the text layout draws

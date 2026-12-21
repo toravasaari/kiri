@@ -1345,7 +1345,7 @@ fn pictures(lines: &[crate::typeset::style::Line]) -> Vec<(String, u16, u16, usi
 }
 
 #[test]
-fn three_pdf_pages_are_three_blocks_as_wide_as_the_window_and_no_taller_than_an_image() {
+fn three_pdf_pages_are_three_blocks_no_wider_than_the_window_and_no_taller_than_an_image() {
     let (document, inputs) = (three_pages(), page_inputs());
     let lines = layout(&document, &inputs);
     // 600 pixels wide: A4 is 849 tall, 43 rows; landscape 425 tall, 22 rows;

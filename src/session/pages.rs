@@ -110,7 +110,7 @@ fn page_of<'a>(content: Content<'a>, pos: &Pos) -> Option<&'a PdfPage> {
 impl Layout<'_> {
     /// Moves the view by `motion`. In the fit a page down goes to the top of
     /// the next page, and a page up to the top of this page, or of the one
-    /// above from its top.
+    /// above from its top, as far as the end of the document lets the view go.
     pub(crate) fn scroll(&mut self, motion: Motion) {
         let fit = self.shown.pages.is_some_and(|room| room.fit_rows.is_some());
         let Content::Document(document) = self.shown.content else {

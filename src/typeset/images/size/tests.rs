@@ -617,7 +617,8 @@ fn a_page_is_never_drawn_more_than_65532_pixels_on_a_side() {
     assert_eq!(shown.0, 10_049);
 }
 
-/// [`room`] of 120 columns in a window whose pages are fitted to 23 rows.
+/// [`room`] of `columns` columns at `zoom` percent, whose pages are fitted to
+/// 23 rows.
 fn fitted_room(columns: u16, zoom: u16) -> PageRoom {
     PageRoom {
         zoom,
