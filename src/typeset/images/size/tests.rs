@@ -374,6 +374,16 @@ fn room(columns: u16, rows: u16) -> PageRoom {
     }
 }
 
+/// A room whose cells are one pixel, so that `columns` and `rows` are the
+/// pixels it gives.
+fn pixels_room(columns: u16, rows: u16) -> PageRoom {
+    PageRoom {
+        cell: (1, 1),
+        columns,
+        rows,
+    }
+}
+
 /// The box and the draw width of a page of `points`.
 fn paged(points: (f64, f64), room: PageRoom) -> Option<((u32, u32, u16, u16), u32)> {
     let fit = page_fit(points, room)?;
@@ -479,13 +489,8 @@ fn an_a4_page_is_drawn_as_tall_as_its_box_at_every_width() {
     // the box is made from.
     let (wide, tall) = (595.276f32, 841.89f32);
     let page = crate::typeset::model::PdfPage::new(1, wide, tall);
-    let cells = |columns| PageRoom {
-        cell: (1, 1),
-        columns,
-        rows: u16::MAX,
-    };
     for width in 50..=4000 {
-        let fit = page_fit(page.points(), cells(width as u16)).unwrap();
+        let fit = page_fit(page.points(), pixels_room(width as u16, u16::MAX)).unwrap();
         assert_eq!(fit.size.width, width);
         assert_eq!(
             fit.size.height,
@@ -500,11 +505,7 @@ fn a_capped_page_is_as_wide_as_the_cap_on_its_height_allows() {
     // A4 under a cap of 100 pixels: 70 wide is 99 tall, and 71 wide is 100
     // tall, which still fits. The box is the widest that fits.
     let page = crate::typeset::model::PdfPage::new(1, 595.276, 841.89);
-    let room = PageRoom {
-        cell: (1, 1),
-        columns: 1000,
-        rows: 100,
-    };
+    let room = pixels_room(1000, 100);
     let fit = page_fit(page.points(), room).unwrap();
     assert_eq!((fit.size.width, fit.size.height), (71, 100), "{fit:?}");
     assert_eq!(fit.draw_width, 71, "{fit:?}");
