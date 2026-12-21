@@ -414,6 +414,10 @@ fn shown(pager: &mut Pager, now: Instant) -> Vec<Effect> {
             pager.state.nudge = Some(now + NUDGE);
             pager.state.nudge_first = true;
         }
+    } else if pager.state.settling && pager.state.rest.is_none() {
+        // A layout that is no new one cannot leave the pages waiting for a
+        // rest that is not due.
+        pager.state.rest_from(now);
     }
     if let Some(id) = pager.state.document_mut().arrive.take() {
         pager.state.arrive(&id, pager.layout);
@@ -609,6 +613,13 @@ fn input(pager: &mut Pager, bytes: &[u8], now: Instant) -> Vec<Effect> {
     if view_stamp(pager) != stamp {
         pager.state.rest_from(now);
     } else if quiet && pager.state.rested(now) {
+        // The pages that waited for the window to rest are laid out anew at
+        // their widths and asked for, the top line kept.
+        if std::mem::take(&mut pager.state.settling) {
+            pager.state.document_mut().next.keep_top = true;
+            effects.push(Effect::Relayout { reuse: false });
+            return finish(pager, effects);
+        }
         effects.extend(pager.shown.clone().map(Effect::CheckView));
     }
     effects.extend(animate(pager, now));

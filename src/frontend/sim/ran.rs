@@ -35,6 +35,11 @@ pub(crate) struct Ran {
     /// Each image file that a load started to read, with the directory its
     /// relative path is read from.
     pub(crate) fetched: Vec<(String, PathBuf)>,
+    /// Each page of a PDF the worker was asked to draw, by its key, with
+    /// the time on the virtual clock then.
+    pub(crate) requested: Vec<(crate::typeset::images::ImageKey, Duration)>,
+    /// The key of each load that was stopped before its time came.
+    pub(crate) stopped: Vec<crate::typeset::images::ImageKey>,
     /// How long each read of keys was asked to wait.
     pub(crate) waits: Vec<Duration>,
     /// The time on the virtual clock when the pager quit.

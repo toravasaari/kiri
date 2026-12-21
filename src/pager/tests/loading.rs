@@ -1441,7 +1441,11 @@ fn page_resized(
         width: columns * 10,
         height: 6 * 20,
     };
-    let mut terminal = Fake::new(60, 6, &[b"", b"", b"", b"", b""]);
+    // Reads enough to pass the rest time, which a picture in the store makes
+    // the page at its new width wait for.
+    let reads = bringing.as_ref().map_or(5, |(at, _)| at + 3);
+    let blank: Vec<&[u8]> = vec![b""; reads];
+    let mut terminal = Fake::new(60, 6, &blank);
     terminal.size = pixels(60);
     terminal.sizes = [pixels(60), pixels(70)].into();
     inputs.caps = caps;
@@ -1525,7 +1529,7 @@ fn the_new_picture_of_a_page_lets_go_of_the_pictures_of_its_other_widths() {
     inputs
         .images
         .came(narrow.clone(), Ok(square([1, 2, 3, 255])));
-    let (_, inputs) = page_resized(inputs, Some((3, square([0, 255, 0, 255]))));
+    let (_, inputs) = page_resized(inputs, Some((12, square([0, 255, 0, 255]))));
     assert!(matches!(inputs.images.get(&wide), Some(Ok(_))), "it came");
     assert!(
         inputs.images.get(&narrow).is_none(),

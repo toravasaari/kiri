@@ -87,6 +87,22 @@ fn wanting_nothing_stops_every_load() {
 }
 
 #[test]
+fn a_held_want_starts_and_stops_nothing_and_the_next_one_does() {
+    let mut loads = Loads::new();
+    let under_way = loads.expect("under-way.png");
+    let jobs = [Job::file("under-way.png"), Job::file("new.png")];
+    loads.hold(true);
+    loads.want(&jobs, vec![(1, Need::Missing)]);
+    // The load that nothing names does not stop, and the missing one waits.
+    assert!(!under_way.stopped());
+    assert!(!loads.loading(&"new.png".into()));
+    loads.hold(false);
+    loads.want(&jobs, vec![(1, Need::Missing)]);
+    assert!(under_way.stopped());
+    assert!(loads.loading(&"new.png".into()));
+}
+
+#[test]
 fn a_missing_image_loads_unless_a_load_of_it_is_under_way() {
     let mut loads = Loads::new();
     let a = loads.expect("a.png");
