@@ -419,7 +419,7 @@ fn more_image_files_than_kiri_can_keep_open_are_shown() {
 /// offsets, and the trailer; `pdfinfo` reads it as one page of 200 by 100
 /// points.
 #[test]
-fn a_pdf_file_that_is_piped_is_told_to_need_a_terminal() {
+fn a_pdf_file_that_is_piped_is_told_as_an_image_file_is() {
     let dir = Scratch::new("files-pdf");
     std::fs::copy(
         fixtures().join("pdf/one-page.pdf"),
@@ -430,6 +430,6 @@ fn a_pdf_file_that_is_piped_is_told_to_need_a_terminal() {
     assert_eq!(out.status.code(), Some(1));
     assert_eq!(
         text(&out.stderr),
-        "kiri: one-page.pdf: PDF pages can be shown only on a terminal\n"
+        "kiri: one-page.pdf: the terminal cannot show images\n"
     );
 }

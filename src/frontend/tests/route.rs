@@ -254,7 +254,7 @@ fn one_image_left_by_a_broken_configuration_is_paged_as_a_file_alone() {
 const ONE_PAGE_PDF: &[u8] = include_bytes!("../../../tests/fixtures/pdf/one-page.pdf");
 
 #[test]
-fn a_lone_pdf_that_is_piped_is_told_to_need_a_terminal() {
+fn a_lone_pdf_that_is_piped_is_told_as_an_image_file_is() {
     let ran = Sim::new(40, 5)
         .file_of("one-page.pdf", ONE_PAGE_PDF)
         .piped()
@@ -266,7 +266,7 @@ fn a_lone_pdf_that_is_piped_is_told_to_need_a_terminal() {
     );
     assert_eq!(
         ran.err,
-        "kiri: one-page.pdf: PDF pages can be shown only on a terminal\n"
+        "kiri: one-page.pdf: the terminal cannot show images\n"
     );
     assert_eq!(ran.out, "");
 }
@@ -301,10 +301,7 @@ fn standard_input_that_is_a_pdf_is_told_too() {
         "{:?}",
         ran.result
     );
-    assert_eq!(
-        ran.err,
-        "kiri: <stdin>: PDF pages can be shown only on a terminal\n"
-    );
+    assert_eq!(ran.err, "kiri: <stdin>: the terminal cannot show images\n");
 }
 
 #[test]
@@ -316,8 +313,5 @@ fn a_binary_pdf_on_standard_input_is_told_as_a_pdf() {
         "{:?}",
         ran.result
     );
-    assert_eq!(
-        ran.err,
-        "kiri: <stdin>: PDF pages can be shown only on a terminal\n"
-    );
+    assert_eq!(ran.err, "kiri: <stdin>: the terminal cannot show images\n");
 }

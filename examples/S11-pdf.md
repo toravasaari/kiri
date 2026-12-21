@@ -36,5 +36,18 @@ those of the new version are drawn.
 Make the window narrower or wider. Each page takes the new width, and the
 picture of the old width stays, paler, until the new one is drawn.
 
+## Printed without the pager
+
+```sh
+kiri --paging never tests/fixtures/pdf/three-pages.pdf
+```
+
+The same three pages are written straight into the terminal, one after the
+other with a blank line between them, and the shell's prompt comes back
+below the third. kiri draws one page at a time, so each comes a moment after
+the one above it. Ctrl-C stops it: the pages written so far stay, and no
+more come.
+
 The pages need a terminal that draws pictures. With `--no-images`, in a
-pipe or among other files, kiri says why the pages are not shown.
+pipe or among other files, kiri says why the pages are not shown; in a pipe,
+as for an image file, that the terminal cannot show images.

@@ -22,6 +22,7 @@ mod paging;
 mod paging_markdown;
 mod pdf;
 mod pdf_open;
+mod pdf_print;
 mod pdf_reload;
 mod reading;
 mod reload;

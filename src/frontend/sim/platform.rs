@@ -64,6 +64,8 @@ pub(super) struct SimPlatform {
     pub(super) stderr_terminal: bool,
     /// The signal that arrives, and when.
     pub(super) raising: Option<(i32, Raise)>,
+    /// How many waits for loads alone have begun, for [`Raise::Wait`].
+    pub(super) waits: std::cell::Cell<usize>,
     /// The one terminal, until the pager takes it; `None` without keys.
     pub(super) terminal: RefCell<Option<SimTerminal>>,
     /// The fonts of the run: the fixture fonts, whatever is installed.
@@ -99,6 +101,7 @@ impl SimPlatform {
             piped: false,
             stderr_terminal: false,
             raising: None,
+            waits: std::cell::Cell::new(0),
             terminal: RefCell::new(terminal),
             fonts: Arc::new(crate::typeset::fonts::Fonts::reading_fixture()),
             worker: super::script::three_pages(),
@@ -127,6 +130,9 @@ pub(crate) enum Raise {
     /// After the wait, before the pager's screen catches the signals, as
     /// while the pager lays the document out.
     Screen,
+    /// As the wait for loads alone numbered so begins, counted from 1, such
+    /// as the wait for the second page of a PDF that is printed.
+    Wait(usize),
 }
 
 impl Platform for SimPlatform {
@@ -257,6 +263,9 @@ impl Platform for SimPlatform {
         }
         if keys {
             self.raise(Raise::Open);
+        } else {
+            self.waits.set(self.waits.get() + 1);
+            self.raise(Raise::Wait(self.waits.get()));
         }
         Some(Box::new(SimPause {
             platform: self,

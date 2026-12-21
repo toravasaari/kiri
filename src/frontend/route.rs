@@ -385,7 +385,7 @@ pub(super) fn show_given(run: Run, mut given: Vec<Given>) -> Result<(), Failure>
         };
         page_files(&show, given, &mut inputs, opening)?;
     } else {
-        shown(print_files(&show, given, &mut inputs))?;
+        print_files(&show, given, &mut inputs, &mut guard)?;
     }
     match failed.get() {
         true => Err(Failure::Told),
