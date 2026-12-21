@@ -1,5 +1,6 @@
 //! Helpers the tests share: scratch directories, counters of calls, the
-//! documents and processes they look at, timing, and text to lay out.
+//! documents and processes they look at, timing, text to lay out, and a
+//! test run again in a process of its own.
 
 use std::path::{Path, PathBuf};
 
@@ -227,6 +228,24 @@ pub(crate) fn long(count: usize) -> String {
     (0..count)
         .map(|n| format!("Paragraph {n} of a long document, with words to wrap.\n\n"))
         .collect()
+}
+
+/// Runs the ignored test `test` (its full path, as `cargo test` names it)
+/// of `program` in a process of its own, so that it shares none with the
+/// other tests, and asserts that it ran and passed.
+#[track_caller]
+pub(crate) fn passes_alone(program: &Path, test: &str) {
+    use std::process::{Command, Stdio};
+
+    let output = Command::new(program)
+        .args(["--exact", test])
+        .args(["--ignored", "--test-threads", "1"])
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("running 1 test"), "{stdout}");
+    assert!(output.status.success(), "{:?}: {stdout}", output.status);
 }
 
 /// A process id that no process has now.

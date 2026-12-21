@@ -98,9 +98,12 @@ orphaned worker ends once it has answered the request it is on.
 ### The protocol number
 
 The worker checks the protocol number first, before anything else it is
-given. A kiri that is upgraded while a pager runs may start a worker of
-another version, and this check catches it. A worker given another number
-answers with an error and ends:
+given. On Linux a worker is started from the pager's own program, even when
+a kiri upgrade has replaced its file meanwhile, so the two always agree.
+On macOS, where `current_exe()` is documented to give the path the program
+was started with, a kiri that is upgraded while a pager runs may start a
+worker of another version; this check catches it. This has not been run on
+macOS. A worker given another number answers with an error and ends:
 
 ```text
 ERROR 38
