@@ -121,17 +121,16 @@ proptest! {
         let page = crate::typeset::model::PdfPage::new(1, wide, tall);
         let room = PageRoom { cell, columns, rows };
         let fit = page_fit(page.points(), room).unwrap();
-        let (shown, drawn) = (fit.size, fit.draw_width);
+        let shown = fit.size;
         let max_height = (u32::from(rows) * u32::from(cell.1)).min(LARGEST_PAGE);
         let max_width = (u32::from(columns) * u32::from(cell.0)).min(LARGEST_PAGE);
-        prop_assert_eq!(drawn, shown.width);
         prop_assert!(shown.height <= max_height, "{shown:?}");
         prop_assert!(shown.width <= max_width, "{shown:?}");
         prop_assert!(shown.rows <= rows && shown.columns <= columns, "{shown:?}");
         // The worker's own call: the size rounded as the box reads it.
         let worker = |width| drawn_height(wide, tall, width);
         if worker(1) <= max_height {
-            prop_assert_eq!(shown.height, worker(drawn), "{:?}", shown);
+            prop_assert_eq!(shown.height, worker(shown.width), "{:?}", shown);
             // As wide as the room allows, or the widest that the cap on the
             // height lets the worker's height be.
             prop_assert!(

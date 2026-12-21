@@ -280,12 +280,10 @@ impl Default for PageRoom {
 /// How a PDF page is shown and drawn.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PageFit {
-    /// The box it is shown in.
-    pub size: Size,
-    /// The width in pixels the worker draws it at: the box's. The worker's
-    /// height is the box's too ([`fitted_height`]), so that the terminal has
+    /// The box it is shown in. The worker draws the page at the box's width
+    /// and at its height ([`fitted_height`]), so that the terminal has
     /// nothing to scale.
-    pub draw_width: u32,
+    pub size: Size,
 }
 
 /// The height in whole pixels of a page of `points` (width and height, as
@@ -359,10 +357,7 @@ pub fn page_fit(points: (f64, f64), room: PageRoom) -> Option<PageFit> {
         columns: width.div_ceil(u32::from(room.cell.0)) as u16,
         rows: height.div_ceil(u32::from(room.cell.1)) as u16,
     };
-    Some(PageFit {
-        size,
-        draw_width: width,
-    })
+    Some(PageFit { size })
 }
 
 /// The rows a page of `points` takes in `room`, one when it has no size or
