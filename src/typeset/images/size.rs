@@ -241,6 +241,16 @@ pub fn on_its_own_at(
 /// in `vello_common`.
 pub(crate) const LARGEST_PAGE: u32 = 65532;
 
+/// CSS pixels in a point of a PDF page: 96 of them in an inch, which is 72
+/// points.
+const CSS_PIXELS_PER_POINT: f64 = 96.0 / 72.0;
+
+/// The width in terminal pixels of a page `wide` points wide at its natural
+/// size, the zoom's 100 %, in cells of `cell` pixels.
+fn natural_width(wide: f64, cell: (u16, u16)) -> f64 {
+    wide * CSS_PIXELS_PER_POINT * css_pixel(cell)
+}
+
 /// The room a PDF page is shown in: the window's width, the rows an image
 /// may cover, the size of a cell and the zoom. The keys of the pages follow
 /// it, as those of headings follow the cell.
@@ -314,10 +324,10 @@ pub(crate) fn drawn_height(wide: f32, tall: f32, width: u32) -> u32 {
 
 /// How a page of `points` (width and height, in points, whole hundredths as
 /// a [`PdfPage`](crate::typeset::model::PdfPage) keeps them) is shown and
-/// drawn in `room`: as wide as the room, whatever its natural size, and
-/// shrunk, keeping its shape, only to the rows an image may cover and to
-/// [`LARGEST_PAGE`] pixels. `None` when there is no room at all or the page
-/// has no size.
+/// drawn in `room`: at its natural size at the room's zoom, so that A4 at
+/// 100 % is 794 CSS pixels wide, and shrunk, keeping its shape, to the
+/// window's width, to the rows an image may cover and to [`LARGEST_PAGE`]
+/// pixels. `None` when there is no room at all or the page has no size.
 ///
 /// The box's height is [`fitted_height`] of its width, which is the width the
 /// page is drawn at: a page that the rows or the largest size cap has the
@@ -335,9 +345,12 @@ pub fn page_fit(points: (f64, f64), room: PageRoom) -> Option<PageFit> {
         return None;
     }
     let largest = f64::from(LARGEST_PAGE);
-    let max_width = (f64::from(room.columns) * cell_width).min(largest);
+    let window = (f64::from(room.columns) * cell_width).min(largest);
+    let zoomed = natural_width(wide, room.cell) * f64::from(room.zoom) / 100.0;
+    // The widest the page is drawn, in whole pixels.
+    let max_width = window.min(zoomed).round().max(1.0);
     let max_height = (f64::from(room.rows) * cell_height).min(largest);
-    let mut width = (max_width.round() as u32).max(1);
+    let mut width = max_width as u32;
     let mut height = fitted_height(points, width);
     if f64::from(height) > max_height {
         // The width that makes the page as tall as the cap, rounded down: its

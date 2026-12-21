@@ -1,12 +1,14 @@
-//! A page of a PDF shown on its own, as wide as the window.
+//! A page of a PDF shown on its own, at its natural size at the run's zoom.
 //!
 //! The page's size is known from the worker's open, so its box is sized by
 //! that, and the picture drawn by the worker stands in it when it comes, as
-//! big as the box: at another width than the window's, the picture of the
-//! width before, scaled to the box, is shown dimmed meanwhile. A page far from the
+//! big as the box: at another width than it is now shown at, the picture of
+//! the width before, scaled to the box, is shown meanwhile. A page narrower
+//! than the window stands in its middle. A page far from the
 //! view, where the pager says so, stands in as a few blank lines of its
 //! height.
 
+use super::centred::pad_picture;
 use super::{Layout, image_rows};
 use crate::typeset::images::ImageKey;
 use crate::typeset::images::size::{Placement, Shows, page_fit, page_rows};
@@ -15,8 +17,8 @@ use crate::typeset::rendition::{self, PictureState};
 use crate::typeset::style::{Line, Style};
 
 impl Layout<'_> {
-    /// The page `page` shown on its own at the window's width, at most as
-    /// tall as an image may be; `width` cells is the room of its alt text,
+    /// The page `page` shown on its own, as [`page_fit`] sizes it, in the
+    /// middle of the window; `width` cells is the room of its alt text,
     /// where the terminal cannot draw it. A page that failed to draw shows
     /// why, as an image file does.
     pub(super) fn pdf_page(&self, page: &PdfPage, width: usize) -> Vec<Line> {
@@ -31,8 +33,7 @@ impl Layout<'_> {
             && let Some(fit) = fit
         {
             // The picture, drawn at the box's size, fills it; the one of the
-            // width before is scaled to it, dimmed; what is not there yet is
-            // a box.
+            // width before is scaled to it; what is not there yet is a box.
             let shows = match rendition::picture_state(self.images, &key) {
                 PictureState::Loaded(_) => Shows::Image,
                 PictureState::Old(_)
@@ -50,6 +51,9 @@ impl Layout<'_> {
             }
             let columns = usize::from(fit.size.columns);
             let mut lines = image_rows(Placement::block(key.clone(), fit.size, shows));
+            // In the middle of the window, which is wider than the text's
+            // column can be.
+            pad_picture(&mut lines, columns, usize::from(room.columns));
             self.loading_band(&key, columns, &mut lines);
             return lines;
         }

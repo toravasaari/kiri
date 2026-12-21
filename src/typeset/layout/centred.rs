@@ -81,3 +81,16 @@ impl Layout<'_> {
         spans
     }
 }
+
+/// Centres the rows of a picture `columns` cells wide, `lines`, in `width`
+/// cells, by spaces before each. A loading band follows the picture, as the
+/// layout settles it after the spaces of its line.
+pub(super) fn pad_picture(lines: &mut [Line], columns: usize, width: usize) {
+    let padding = width.saturating_sub(columns) / 2;
+    if padding == 0 {
+        return;
+    }
+    for line in lines {
+        line.prepend(Span::new(&" ".repeat(padding), Style::default()));
+    }
+}

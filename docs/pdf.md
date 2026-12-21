@@ -39,7 +39,8 @@ shown](#when-a-pdf-is-not-shown)).
 ## Using it: `kiri file.pdf`
 
 `kiri file.pdf` shows the pages of the PDF in the pager, one under the other,
-each as wide as the window. Without the pager (`kiri --paging never file.pdf`,
+each at its natural size at the zoom, in the middle of the window, and no
+wider than it. Without the pager (`kiri --paging never file.pdf`,
 or when the pages fit the window) it prints every page into the terminal, a
 blank line apart, and Ctrl-C stops it. A PDF is shown on its own, on a
 terminal that draws pictures. It is not read at once: kiri asks the worker how
@@ -459,18 +460,25 @@ pictures, is a document of one block a page (`Block::PdfPage`, its number and
 its size in points). Every layout has an arm for it, and reading mode leaves
 it out, as it does an image file.
 
-- **The fit.** A page is as wide as the window, whatever its natural size.
-  Only the rows an image may cover (297 on kitty) and the 65532 pixels the
-  renderer draws at most limit it: a page taller than that is shrunk, wide
-  and tall alike (`src/typeset/images/size.rs`).
+- **The fit.** A page is its natural size at the zoom: a point is 96/72 of a
+  CSS pixel, and a CSS pixel a twentieth of the cell's height, so A4 at 100 %
+  is 794 CSS pixels wide, 714 pixels in cells 18 high. The window's width, the
+  rows an image may cover (297 on kitty) and the 65532 pixels the renderer
+  draws at most limit it: a page larger than that is shrunk, wide and tall
+  alike (`src/typeset/images/size.rs`). No zoom draws a page wider than the
+  window, so memory and time are bounded by the window's size. A page narrower
+  than the window stands in its middle, spaces before its rows
+  (`Inputs::page_room` carries the zoom to the layout, the planner, the far
+  pages and printing).
 - **The key.** A page is keyed by the number of the document in the session,
   its number and the width it is drawn at, which is the width of its box,
   so that the picture is as big as the box and nothing scales it. The
   "document" of the key is the session's number of it, as for any image; the
   handle is not part of it, as one handle serves the one PDF the pager shows.
-- **A new width.** A window of another width, by one column, gives each page
-  whose box changes a new key; a page capped by the rows keeps its box, and
-  so its key, while the window grows. The pager plans again, and the picture of
+- **A new width.** A window of another width, by one column, or another zoom
+  gives each page whose box changes a new key; a page that its natural size at
+  the zoom or the rows hold back keeps its box, and so its key, while the
+  window grows. The pager plans again, and the picture of
   the width before, the nearest, stands in for the page, scaled to the new box
   and plain (never dimmed), until the new one comes. While the window is being
   resized nothing is asked of the worker: the pages keep the picture they have,

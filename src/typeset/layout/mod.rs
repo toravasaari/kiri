@@ -901,14 +901,8 @@ impl Layout<'_> {
         )?;
         let columns = usize::from(size.columns);
         let mut lines = image_rows(Placement::block(key.clone(), size, shows));
-        let padding = match align {
-            Align::Left => 0,
-            Align::Centre => width.saturating_sub(columns) / 2,
-        };
-        if padding > 0 {
-            for line in &mut lines {
-                line.prepend(Span::new(&" ".repeat(padding), Style::default()));
-            }
+        if align == Align::Centre {
+            centred::pad_picture(&mut lines, columns, width);
         }
         self.loading_band(&key, columns, &mut lines);
         Some(lines)

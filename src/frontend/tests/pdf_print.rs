@@ -7,9 +7,10 @@ use std::time::Duration;
 
 use super::on_kitty;
 use super::pdf::{SIZES, drawn_width, picture};
+use crate::config::Zoom;
 use crate::frontend::Failure;
 use crate::frontend::sim::{Ran, Sim, opening, plain};
-use crate::images::ImageError;
+use crate::images::{ImageError, Source};
 use crate::session::settings::Paging;
 use crate::typeset::caps::Capabilities;
 use crate::typeset::images::size::{PageRoom, page_rows};
@@ -231,4 +232,30 @@ fn ctrl_c_while_the_last_page_is_written_is_not_lost() {
 #[test]
 fn ctrl_c_while_a_page_waits_ends_the_print() {
     super::wait::passes_alone_in("pdf_print", "sigint_while_the_second_page_waits");
+}
+
+#[test]
+fn printed_pages_are_their_size_at_the_zoom_in_the_middle_of_the_window() {
+    // At 50 % A4 is 397 pixels wide, the landscape page fills the window's
+    // 400, and the tall page is 200, in the middle of the 40 columns.
+    let widths = [397, 400, 200];
+    let mut sim = on_kitty(10)
+        .settings(|settings| {
+            settings.paging = Paging::Never;
+            settings.zoom = Zoom(50);
+        })
+        .file_of("three-pages.pdf", THREE_PAGES)
+        .worker(&opening(&SIZES));
+    for (at, width) in widths.into_iter().enumerate() {
+        let picture = image::RgbaImage::new(width, 100);
+        let picture = Source::Raster(picture.into());
+        sim = sim.loads_page(at + 1, width, Duration::from_millis(10), Ok(picture));
+    }
+    let ran = sim.kiri(&["three-pages.pdf"]);
+    fine(&ran);
+    let text = plain(&ran.out);
+    assert!(
+        text.lines().any(|line| line.starts_with("          ")),
+        "{text:?}"
+    );
 }

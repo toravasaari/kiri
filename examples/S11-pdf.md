@@ -1,6 +1,6 @@
 ---
 title: PDF pages
-description: The pages of a PDF as pictures, each as wide as the window.
+description: The pages of a PDF as pictures, at their natural size, zoomed with z.
 tags: [pdf, experimental]
 ---
 
@@ -22,23 +22,30 @@ encrypted` and `the PDF is damaged`.
 
 ## What you should see
 
-Three pages one under the other, each as wide as the window and drawn when
-it comes: first a box where it will be, then the page. The first is an A4
-sheet standing up, the second an A4 sheet lying down, so it is lower than
-the first, and the third is four times as tall as it is wide, so it reaches
-far below the window. Scroll to see it; `q` quits.
+Three pages one under the other, each at its natural size and drawn when it
+comes: first a box where it will be, then the page. The first is an A4 sheet
+standing up, the second an A4 sheet lying down, so it is wider and lower than
+the first, and the third is narrow and four times as tall as it is wide, so
+it reaches far below the window. Scroll to see it; `q` quits.
+
+A page narrower than the window stands in its middle, with the same empty room
+on both sides, and in a window wide enough each page is as large as its sheet
+would be in a browser: the text of an A4 page is about the size of reading
+mode's. In a window narrower than a page the page is as wide as the window.
 
 Page the document down: the page below the window is drawn before you reach
 it, so it is there when you scroll to it. Replace a copy of the PDF with
 another PDF while the pager is open, and the pages of the new version are
 drawn as they come.
 
-Make the window narrower or wider, by a column or by dragging its edge. Each
-page takes the new width, to the column, and the picture it had stays, scaled
-and plain, until the new one is drawn, which is sharp at the width the page
-is shown at and not scaled. Dragging the edge shows the pages scaled while you
-move it, and they turn sharp a moment after you let go; a page is never
-paler for it.
+Make the window narrower or wider, by a column or by dragging its edge. A page
+wider than the window takes the new width, to the column, and the picture it
+had stays, scaled and plain, until the new one is drawn, which is sharp at the
+width the page is shown at and not scaled. A page narrower than the window
+keeps its size and stays in the middle. Dragging the edge shows the pages
+scaled while you move it, and they turn sharp a moment after you let go; a
+page is never paler for it. A zoom is drawn the same way: the pages are scaled
+for a moment and then sharp.
 
 ## Printed without the pager
 

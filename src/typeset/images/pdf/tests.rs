@@ -188,7 +188,8 @@ fn a_page_is_drawn_as_big_as_its_box_whatever_hayros_size() {
             cell: (1, 1),
             columns: width,
             rows: u16::MAX,
-            zoom: 100,
+            // Past the page's size: only the room bounds it.
+            zoom: u16::MAX,
         };
         let fit = page_fit(page.points(), room).unwrap();
         let drawn = pdf.draw(0, fit.size.width).unwrap();

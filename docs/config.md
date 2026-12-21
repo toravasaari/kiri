@@ -110,7 +110,8 @@ animation_plays = 3
 # Wide below.
 wide = "wrap"
 
-# How large reading mode shows text and pictures, from 0.5 to 2; see Zoom
+# How large reading mode shows text and pictures, and a PDF its pages, from
+# 0.5 to 2; see Zoom
 # below.
 zoom = 1
 
@@ -902,6 +903,12 @@ zoom until the window is full, and then wide content scrolls or wraps as
 [Wide](#wide) says. Printing zooms too. The text layout does not zoom: it
 follows the terminal's font, which is changed in the terminal.
 
+A PDF is zoomed too, in reading mode and without it, in the pager and when
+printing. At `1` a page is its natural size at 96 dpi in CSS pixels, so an A4
+page is 794 of them wide and its text the size of reading mode's. A page is
+never wider than the window: in a narrower window it is as wide as the window,
+and a page narrower than the window stands in its middle.
+
 In the pager, `z` makes the text and the pictures one step larger and `Z`
 one step smaller: 50, 67, 80, 90, 100, 110, 125, 150, 175 and 200 %. A zoom
 between two steps moves to the next step in the direction pressed. The
@@ -1169,7 +1176,7 @@ html_tags = "hide"
 | `KIRI_MOUSE` | Whether the pager takes the mouse; see [Mouse](#mouse) |
 | `KIRI_READING` | Whether reading mode is on; see [Reading](#reading) |
 | `KIRI_WIDE` | How wide code and tables show in reading mode: `wrap` or `scroll`; see [Wide](#wide) |
-| `KIRI_ZOOM` | How large reading mode shows text and pictures, from 0.5 to 2; see [Zoom](#zoom) |
+| `KIRI_ZOOM` | How large reading mode shows text and pictures, and a PDF its pages, from 0.5 to 2; see [Zoom](#zoom) |
 | `KIRI_SNAP_TO_ROWS` | Whether reading mode starts headings on whole rows; see [Snap to rows](#snap-to-rows) |
 | `KIRI_STICKY_HEADER` | Whether, with several files, the file's name stays on the top row of the pager; see [Sticky header](#sticky-header) |
 | `KIRI_MODE` | Which terminal features to use; see [Mode](#mode) |

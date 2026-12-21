@@ -117,18 +117,24 @@ proptest! {
         cell in room(),
         columns in 1u16..=400,
         rows in 1u16..=300,
+        zoom in 50u16..=200,
     ) {
         let page = crate::typeset::model::PdfPage::new(1, wide, tall);
         let room = PageRoom {
             cell,
             columns,
             rows,
-            zoom: 100,
+            zoom,
         };
         let fit = page_fit(page.points(), room).unwrap();
         let shown = fit.size;
         let max_height = (u32::from(rows) * u32::from(cell.1)).min(LARGEST_PAGE);
-        let max_width = (u32::from(columns) * u32::from(cell.0)).min(LARGEST_PAGE);
+        let window = (u32::from(columns) * u32::from(cell.0)).min(LARGEST_PAGE);
+        // 96 CSS pixels in the 72 points of an inch, a CSS pixel a twentieth
+        // of the cell's height.
+        let natural =
+            page.points().0 * 96.0 / 72.0 * f64::from(cell.1) / 20.0 * f64::from(zoom) / 100.0;
+        let max_width = window.min((natural.round() as u32).max(1));
         prop_assert!(shown.height <= max_height, "{shown:?}");
         prop_assert!(shown.width <= max_width, "{shown:?}");
         prop_assert!(shown.rows <= rows && shown.columns <= columns, "{shown:?}");

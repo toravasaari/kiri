@@ -44,7 +44,8 @@ pub struct Inputs {
     /// in a proportional font. `None` for the text layout.
     pub reading: Option<engine::Reading>,
     /// The run's zoom in whole percent: the setting's, until `z` and `Z`
-    /// change it. Reading mode sizes its text and pictures by it.
+    /// change it. Reading mode sizes its text and pictures by it, and a PDF
+    /// its pages.
     pub zoom: u16,
     /// Whether a diagram for the other page lies on a panel.
     pub diagram_panel: bool,

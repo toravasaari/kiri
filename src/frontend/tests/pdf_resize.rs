@@ -4,9 +4,13 @@
 
 use std::time::Duration;
 
-use super::pdf::{SIZES, drawn_in, drawn_width_in, opened, showing};
+use super::pdf::{SIZES, THREE_PAGES, drawn_in, drawn_width_in, opened, showing};
 use crate::frontend::sim::Sim;
+use crate::session::settings::{InitialLoad, Paging};
+use crate::typeset::caps::Capabilities;
 use crate::typeset::images::ImageKey;
+use crate::typeset::images::size::{PageRoom, page_fit};
+use crate::typeset::model::PdfPage;
 
 /// The rows of the window in these tests.
 pub(super) const ROWS: u16 = 40;
@@ -121,4 +125,46 @@ fn a_resize_that_rests_and_then_another_hold_again() {
     };
     assert!(at(30) >= Duration::from_millis(1000) + REST, "{:?}", at(30));
     assert!(at(20) >= Duration::from_millis(2000) + REST, "{:?}", at(20));
+}
+
+/// The width a page of `points` is drawn at in a window of kitty 160 columns
+/// wide at `zoom` percent.
+fn zoomed_width(points: (f32, f32), zoom: u16) -> u32 {
+    let page = PdfPage::new(1, points.0, points.1);
+    let room = PageRoom {
+        zoom,
+        ..PageRoom::of(&Capabilities::kitty(160))
+    };
+    page_fit(page.points(), room).unwrap().size.width
+}
+
+#[test]
+fn a_zoom_asks_for_the_pages_once_it_has_rested_and_for_the_last_size_only() {
+    for (keys, zoom) in [(vec![1000], 110), (vec![1000, 1100], 125)] {
+        // A window wider than the pages at any of these zooms.
+        let sim = Sim::new(160, ROWS)
+            .caps(Capabilities::kitty(160))
+            .settings(|settings| {
+                settings.paging = Paging::Always;
+                settings.initial_load = InitialLoad::Wait;
+            })
+            .file_of("three-pages.pdf", THREE_PAGES);
+        let mut sim = drawn_at(sim, 160);
+        for &at in &keys {
+            sim = sim.keys(at, "z");
+        }
+        let ran = sim.keys(3000, "q").kiri(&["three-pages.pdf"]).quiet();
+        assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
+        let after: Vec<_> = (ran.requested.iter())
+            .filter(|(_, at)| *at >= Duration::from_millis(1000))
+            .collect();
+        assert!(!after.is_empty(), "{zoom}: {:?}", ran.requested);
+        for (key, at) in after {
+            let ImageKey::Page { width, number, .. } = key else {
+                unreachable!("{key:?}");
+            };
+            assert_eq!(*width, zoomed_width(SIZES[number - 1], zoom), "{key:?}");
+            assert!(*at >= Duration::from_millis(1000) + REST, "{key:?} {at:?}");
+        }
+    }
 }
