@@ -372,6 +372,7 @@ fn room(columns: u16, rows: u16) -> PageRoom {
         columns,
         rows,
         zoom: 100,
+        fit_rows: None,
     }
 }
 
@@ -384,6 +385,7 @@ fn pixels_room(columns: u16, rows: u16) -> PageRoom {
         columns,
         rows,
         zoom: u16::MAX,
+        fit_rows: None,
     }
 }
 
@@ -413,6 +415,7 @@ fn zoomed_room(columns: u16, zoom: u16) -> PageRoom {
         columns,
         rows: 297,
         zoom,
+        fit_rows: None,
     }
 }
 
@@ -606,11 +609,61 @@ fn a_page_is_never_drawn_more_than_65532_pixels_on_a_side() {
         columns: u16::MAX,
         rows: 5,
         zoom: 100,
+        fit_rows: None,
     };
     let shown = paged(wide, room).unwrap();
     // 100 pixels tall at most: 10 049 wide is 100.49 tall, which rounds to
     // 100, so that is the widest box the cap lets the worker draw.
     assert_eq!(shown.0, 10_049);
+}
+
+/// [`room`] of 120 columns in a window whose pages are fitted to 23 rows.
+fn fitted_room(columns: u16, zoom: u16) -> PageRoom {
+    PageRoom {
+        zoom,
+        fit_rows: Some(23),
+        ..room(columns, 297)
+    }
+}
+
+#[test]
+fn a_fitted_page_is_as_tall_as_the_rows_whatever_the_zoom() {
+    use crate::typeset::images::ImageKey;
+    use crate::typeset::model::PdfPage;
+    let (portrait, landscape) = ((595.28, 841.89), (841.89, 595.28));
+    // 23 rows are 460 pixels, and the width follows the page's shape.
+    for zoom in [50, 100, 200] {
+        let room = fitted_room(120, zoom);
+        assert_eq!(paged(portrait, room), Some((325, 460, 33, 23)), "{zoom}");
+        assert_eq!(paged(landscape, room), Some((651, 460, 66, 23)), "{zoom}");
+    }
+    // A window of 40 columns keeps the landscape page to its width.
+    assert_eq!(
+        paged(landscape, fitted_room(40, 100)),
+        Some((400, 283, 40, 15))
+    );
+    // The rows an image may cover still cap it.
+    let capped = PageRoom {
+        rows: 10,
+        ..fitted_room(120, 100)
+    };
+    assert_eq!(paged(portrait, capped), Some((141, 199, 15, 10)));
+    // Another width is another picture to draw.
+    let page = PdfPage::new(1, 595.28, 841.89);
+    let key = |room| ImageKey::page(&page, room);
+    assert_ne!(key(fitted_room(120, 100)), key(room(120, 297)));
+}
+
+#[test]
+fn a_page_is_fitted_to_the_window_rows_less_the_status_line() {
+    let caps = |height| Capabilities {
+        height,
+        ..Capabilities::kitty(80)
+    };
+    assert_eq!(fit_rows(&caps(Some(24))), Some(23));
+    // A window of one row has no status line.
+    assert_eq!(fit_rows(&caps(Some(1))), Some(1));
+    assert_eq!(fit_rows(&caps(None)), None);
 }
 
 #[test]

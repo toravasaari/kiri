@@ -85,6 +85,9 @@ pub(crate) enum Action {
     Widths,
     /// Starts headings on whole rows in reading mode, or stops.
     Snap,
+    /// Fits the pages of a PDF to the window's height, or shows them at the
+    /// zoom again.
+    FitPage,
     /// Makes reading mode's text and pictures one step larger, or smaller.
     Zoom {
         larger: bool,
@@ -203,8 +206,8 @@ pub const WHEEL: usize = 3;
 /// Every command the pager knows, in the order the help lists them.
 pub const COMMANDS: &[Command] = {
     use Action::{
-        Back, Background, Bar, Enter, FocusContents, FocusDocument, Follow, Forward, Help, Move,
-        Next, NextFile, Pause, Previous, PreviousFile, Quit, Reading, Redraw, Reload, Search,
+        Back, Background, Bar, Enter, FitPage, FocusContents, FocusDocument, Follow, Forward, Help,
+        Move, Next, NextFile, Pause, Previous, PreviousFile, Quit, Reading, Redraw, Reload, Search,
         SelectLink, Sideways, Snap, ToggleContents, Wide, Widths, Zoom,
     };
     use Key::{Char, Ctrl};
@@ -404,6 +407,13 @@ pub const COMMANDS: &[Command] = {
         .setting(&["mouse"]),
         Command::new(
             View,
+            &[Char('v')],
+            "v",
+            "PDF: fit page height: on, off",
+            FitPage,
+        ),
+        Command::new(
+            View,
             &[Key::Command('s')],
             ":s",
             "headings on rows: on, off",
@@ -496,6 +506,7 @@ mod tests {
         assert_eq!(hint(Action::Reading), "M");
         // The row of Ctrl with the wheel has the same action and no key.
         assert_eq!(hint(Action::Zoom { larger: true }), "z");
+        assert_eq!(hint(Action::FitPage), "v");
     }
 
     #[test]

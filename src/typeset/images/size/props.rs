@@ -125,6 +125,7 @@ proptest! {
             columns,
             rows,
             zoom,
+            fit_rows: None,
         };
         let fit = page_fit(page.points(), room).unwrap();
         let shown = fit.size;

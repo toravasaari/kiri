@@ -40,7 +40,8 @@ shown](#when-a-pdf-is-not-shown)).
 
 `kiri file.pdf` shows the pages of the PDF in the pager, one under the other,
 each at its natural size at the zoom, in the middle of the window, and no
-wider than it. Without the pager (`kiri --paging never file.pdf`,
+wider than it; `v` fits each page to the window's height instead. Without the
+pager (`kiri --paging never file.pdf`,
 or when the pages fit the window) it prints every page into the terminal, a
 blank line apart, and Ctrl-C stops it. A PDF is shown on its own, on a
 terminal that draws pictures. It is not read at once: kiri asks the worker how
@@ -470,6 +471,16 @@ it out, as it does an image file.
   than the window stands in its middle, spaces before its rows
   (`Inputs::page_room` carries the zoom to the layout, the planner, the far
   pages and printing).
+- **The fit to the height.** In the pager `v` makes each page as large as the
+  window's rows less the status line's let it be, whatever the zoom, on a
+  window whose height is known. The window's width and the limits above still
+  cap it, so a landscape page or a narrow window can leave a page shorter
+  than the window. The status line says `zoom: fit page`; `v` again goes back
+  to the zoom as it was, and `z` and `Z` leave the fit and step from it (the
+  run's zoom is one value with the fit, `RunZoom`). In the fit a page down
+  goes to the top of the next page, and a page up to the top of this page, or
+  of the one above from its top (`src/session/pages.rs`), so that a page turn
+  is one page whatever its shape; the other moves are as ever.
 - **The key.** A page is keyed by the number of the document in the session,
   its number and the width it is drawn at, which is the width of its box,
   so that the picture is as big as the box and nothing scales it. The

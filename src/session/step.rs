@@ -38,6 +38,7 @@ use crate::typeset::color::Color;
 use crate::typeset::compare::Comparison;
 use crate::typeset::diagnostic::{Code, Diagnostic};
 use crate::typeset::images::ImageKey;
+use crate::typeset::images::size::RunZoom;
 use crate::typeset::model::Hashes;
 
 /// What the pager knows of the run that does not change while it shows a
@@ -277,9 +278,9 @@ pub(crate) enum Effect {
     /// Start headings on whole rows, or stop, in reading mode as it is
     /// and as `M` would turn it on.
     SetSnap(bool),
-    /// Set how large reading mode shows text and pictures, in whole percent,
-    /// in reading mode as it is and as `M` would turn it on.
-    SetZoom(u16),
+    /// Set how large reading mode shows text and pictures, in reading mode
+    /// as it is and as `M` would turn it on, and the pages of a PDF.
+    SetZoom(RunZoom),
     /// Set the page's background colour, or none for the terminal's own.
     SetBackground(Option<Color>),
     /// Read the document again; what it came to is [`Msg::Reloaded`].

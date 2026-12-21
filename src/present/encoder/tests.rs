@@ -3534,6 +3534,7 @@ fn a_page_drawn_at_the_size_of_its_box_is_laid_on_its_canvas_unscaled() {
         columns: 1464,
         rows: u16::MAX,
         zoom: 100,
+        fit_rows: None,
     };
     let fit = page_fit(page.points(), room).unwrap();
     let ImageKey::Page { width, .. } = ImageKey::page(&page, room) else {

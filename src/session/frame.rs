@@ -317,6 +317,9 @@ pub(crate) struct Shown<'a> {
     /// The room the pages of a PDF are shown in, when the content is a PDF
     /// whose pages are drawn as pictures.
     pub(crate) pages: Option<PageRoom>,
+    /// Whether the window's height is known, so that `v` can fit a page to
+    /// it.
+    pub(crate) fits: bool,
 }
 
 impl<'a> Shown<'a> {
@@ -327,6 +330,7 @@ impl<'a> Shown<'a> {
             content,
             links,
             pages: None,
+            fits: false,
         }
     }
 
@@ -336,7 +340,12 @@ impl<'a> Shown<'a> {
         let pdf = matches!(self.content, Content::Document(document)
             if matches!(document.blocks.first(), Some(Block::PdfPage(_))));
         let pages = (pdf && inputs.caps.draws_images()).then(|| inputs.page_room());
-        Self { pages, ..self }
+        let fits = inputs.caps.height.is_some();
+        Self {
+            pages,
+            fits,
+            ..self
+        }
     }
 }
 

@@ -1,6 +1,6 @@
 ---
 title: PDF pages
-description: The pages of a PDF as pictures, at their natural size, zoomed with z.
+description: The pages of a PDF as pictures, zoomed with z or fitted with v.
 tags: [pdf, experimental]
 ---
 
@@ -44,6 +44,14 @@ and shrink by a step, and the status line says how large they are, as
 holds that page below the zoom, the percent has a star, as `zoom: 80 %*`, and
 `z` goes no further. `KIRI_ZOOM=1.5 kiri tests/fixtures/pdf/three-pages.pdf`
 starts at 150 %.
+
+Press `v`: each page becomes as tall as the window, whatever the zoom, and the
+status line says `zoom: fit page`. Now Space and `b` go from the top of one
+page to the top of another, so each press shows one whole page: the sheet
+lying down is wider than the one standing up and, in a window that is narrow
+for it, lower than the window. The third page, four times as tall as wide, is a
+thin strip. Press `v` again for the zoom as it was; `z` and `Z` leave the fit
+too.
 
 Make the window narrower or wider, by a column or by dragging its edge. A page
 wider than the window takes the new width, to the column, and the picture it

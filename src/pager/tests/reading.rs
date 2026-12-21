@@ -3,6 +3,7 @@
 use super::*;
 use crate::session::step::harness::Harness;
 use crate::typeset::caps::Depth;
+use crate::typeset::images::size::RunZoom;
 use crate::typeset::position::Pos;
 use crate::typeset::reading::engine::Reading;
 
@@ -1363,7 +1364,7 @@ fn a_zoom_in_the_setting_is_where_z_starts_from() {
             .images
             .insert("a.png", Ok(crate::images::Source::Raster((picture).into())));
         inputs.reading = Some(reading());
-        inputs.zoom = 120;
+        inputs.zoom = RunZoom::at(120);
         let options = Options::new(SearchCase::Smart);
         run_document(&document, &mut inputs, options, &mut terminal);
         let screens = terminal.seen();

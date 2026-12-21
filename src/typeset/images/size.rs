@@ -251,9 +251,30 @@ fn natural_width(wide: f64, cell: (u16, u16)) -> f64 {
     wide * CSS_PIXELS_PER_POINT * css_pixel(cell)
 }
 
+/// The run's zoom: a step in whole percent, and whether the pages of a PDF
+/// are fitted to the window's height instead, which leaves the step as it
+/// was.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RunZoom {
+    /// The step in whole percent.
+    pub percent: u16,
+    /// Whether the pages are fitted to the window's height, as `v` asks.
+    pub fit_page: bool,
+}
+
+impl RunZoom {
+    /// The step `percent`, without the fit.
+    pub const fn at(percent: u16) -> Self {
+        RunZoom {
+            percent,
+            fit_page: false,
+        }
+    }
+}
+
 /// The room a PDF page is shown in: the window's width, the rows an image
-/// may cover, the size of a cell and the zoom. The keys of the pages follow
-/// it, as those of headings follow the cell.
+/// may cover, the size of a cell and the zoom or the fit. The keys of the
+/// pages follow it, as those of headings follow the cell.
 ///
 /// A run makes it in one place, [`Inputs::page_room`](crate::typeset::inputs::Inputs::page_room).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -267,6 +288,9 @@ pub struct PageRoom {
     pub rows: u16,
     /// The run's zoom in whole percent.
     pub zoom: u16,
+    /// The rows a page is fitted to in the fit, whatever the zoom; `None`
+    /// at the zoom.
+    pub fit_rows: Option<u16>,
 }
 
 impl PageRoom {
@@ -278,6 +302,7 @@ impl PageRoom {
             columns: caps.width.min(rows),
             rows,
             zoom: DEFAULT_ZOOM,
+            fit_rows: None,
         }
     }
 }
@@ -290,8 +315,15 @@ impl Default for PageRoom {
             columns: 80,
             rows: crate::typeset::caps::MAX_CELLS,
             zoom: DEFAULT_ZOOM,
+            fit_rows: None,
         }
     }
+}
+
+/// The rows a page is fitted to in a window of `caps`: its rows less the
+/// status line's. `None` without a known height, where there is no fit.
+pub fn fit_rows(caps: &Capabilities) -> Option<u16> {
+    Some(caps.height?.saturating_sub(1).max(1))
 }
 
 /// How a PDF page is shown and drawn.
@@ -327,7 +359,9 @@ pub(crate) fn drawn_height(wide: f32, tall: f32, width: u32) -> u32 {
 /// drawn in `room`: at its natural size at the room's zoom, so that A4 at
 /// 100 % is 794 CSS pixels wide, and shrunk, keeping its shape, to the
 /// window's width, to the rows an image may cover and to [`LARGEST_PAGE`]
-/// pixels. `None` when there is no room at all or the page has no size.
+/// pixels. In the fit it is instead as large as the window's width and the
+/// room's [`PageRoom::fit_rows`] let it be. `None` when there is no room at
+/// all or the page has no size.
 ///
 /// The box's height is [`fitted_height`] of its width, which is the width the
 /// page is drawn at: a page that the rows or the largest size cap has the
@@ -347,9 +381,14 @@ pub fn page_fit(points: (f64, f64), room: PageRoom) -> Option<PageFit> {
     let largest = f64::from(LARGEST_PAGE);
     let window = (f64::from(room.columns) * cell_width).min(largest);
     let zoomed = natural_width(wide, room.cell) * f64::from(room.zoom) / 100.0;
+    // In the fit the window's width and the fit's rows alone bound the page.
+    let (wanted, rows) = match room.fit_rows {
+        Some(fit) => (window, room.rows.min(fit)),
+        None => (window.min(zoomed), room.rows),
+    };
     // The widest the page is drawn, in whole pixels.
-    let max_width = window.min(zoomed).round().max(1.0);
-    let max_height = (f64::from(room.rows) * cell_height).min(largest);
+    let max_width = wanted.round().max(1.0);
+    let max_height = (f64::from(rows) * cell_height).min(largest);
     let mut width = max_width as u32;
     let mut height = fitted_height(points, width);
     if f64::from(height) > max_height {

@@ -133,6 +133,7 @@ fn zoomed_width(points: (f32, f32), zoom: u16) -> u32 {
     let page = PdfPage::new(1, points.0, points.1);
     let room = PageRoom {
         zoom,
+        fit_rows: None,
         ..PageRoom::of(&Capabilities::kitty(160))
     };
     page_fit(page.points(), room).unwrap().size.width

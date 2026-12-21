@@ -23,6 +23,7 @@ use crate::typeset::caps::{Capabilities, PanePlace};
 use crate::typeset::color::Rgb;
 use crate::typeset::compare::Comparison;
 use crate::typeset::driver::{Content, Stream, content};
+use crate::typeset::images::size::RunZoom;
 use crate::typeset::inputs::Inputs;
 use crate::typeset::layout::layers::Marks;
 use crate::typeset::locate::Map;
@@ -777,7 +778,7 @@ fn told_of(pager: &Pager) -> Option<String> {
 fn z_and_capital_z_step_the_zoom_say_so_and_lay_out_again() {
     let now = Instant::now();
     let mut state = State::new(SearchCase::Smart);
-    assert_eq!(state.zoom, 100);
+    assert_eq!(state.zoom.percent, 100);
     with_pager(30, 5, &mut state, run(now), now, |pager| {
         step(pager, Msg::Shown(now));
         // Text mode takes the zoom too, for reading mode to come back to.
@@ -786,7 +787,7 @@ fn z_and_capital_z_step_the_zoom_say_so_and_lay_out_again() {
             told_of(pager).as_deref(),
             Some("zoom: 110 % (reading mode)")
         );
-        assert_eq!(pager.state.zoom, 110);
+        assert_eq!(pager.state.zoom.percent, 110);
         typed(pager, "Z", now);
         typed(pager, "Z", now);
         assert_eq!(told_of(pager).as_deref(), Some("zoom: 90 % (reading mode)"));
@@ -816,11 +817,11 @@ fn in_reading_mode_ctrl_with_the_wheel_zooms_as_z_and_capital_z_do() {
             kinds(&typed(pager, ctrl_wheel(true), now)),
             ["set zoom", "relayout"]
         );
-        assert_eq!(pager.state.zoom, 110);
+        assert_eq!(pager.state.zoom.percent, 110);
         assert_eq!(told_of(pager).as_deref(), Some("zoom: 110 %"));
         typed(pager, ctrl_wheel(false), now);
         typed(pager, ctrl_wheel(false), now);
-        assert_eq!(pager.state.zoom, 90);
+        assert_eq!(pager.state.zoom.percent, 90);
         assert_eq!(told_of(pager).as_deref(), Some("zoom: 90 %"));
     });
 }
@@ -844,7 +845,7 @@ fn in_the_text_layout_ctrl_with_the_wheel_scrolls_as_the_wheel_does_and_keeps_th
             plain,
             "Ctrl with the wheel scrolls alike"
         );
-        assert_eq!(pager.state.zoom, 100);
+        assert_eq!(pager.state.zoom.percent, 100);
         assert_eq!(told_of(pager), None);
     });
 }
@@ -857,7 +858,7 @@ fn ctrl_with_shift_and_the_wheel_does_not_zoom_in_reading_mode() {
         step(pager, Msg::Shown(now));
         let effects = typed(pager, "\x1b[<84;1;1M", now);
         assert!(!kinds(&effects).contains(&"set zoom"));
-        assert_eq!(pager.state.zoom, 100);
+        assert_eq!(pager.state.zoom.percent, 100);
     });
 }
 
@@ -871,21 +872,21 @@ fn the_zoom_steps_from_a_setting_between_two_steps_and_stays_at_the_ends() {
         (50, "Z", 50),
     ] {
         let mut state = State::new(SearchCase::Smart);
-        state.zoom = from;
+        state.zoom = RunZoom::at(from);
         with_pager(30, 5, &mut state, run(now), now, |pager| {
             step(pager, Msg::Shown(now));
             let effects = typed(pager, key, now);
             let set = effects.iter().find_map(|effect| match effect {
-                Effect::SetZoom(zoom) => Some(*zoom),
+                Effect::SetZoom(zoom) => Some(zoom.percent),
                 _ => None,
             });
             assert_eq!(set, Some(to), "{key} from {from}");
         });
-        assert_eq!(state.zoom, to, "{key} from {from}");
+        assert_eq!(state.zoom.percent, to, "{key} from {from}");
     }
     // The note at an end says the zoom again.
     let mut state = State::new(SearchCase::Smart);
-    state.zoom = 200;
+    state.zoom = RunZoom::at(200);
     with_pager(30, 5, &mut state, run(now), now, |pager| {
         step(pager, Msg::Shown(now));
         typed(pager, "z", now);
@@ -913,7 +914,7 @@ fn without_images_z_says_that_reading_mode_needs_them_and_changes_nothing() {
             Some(crate::session::state::NEEDS_IMAGES)
         );
     });
-    assert_eq!(state.zoom, 100);
+    assert_eq!(state.zoom.percent, 100);
 }
 
 #[test]

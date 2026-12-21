@@ -54,7 +54,7 @@ const PAGE_ROWS: u32 = 3000;
 pub(crate) fn stretch_lines(inputs: &Inputs) -> usize {
     let one = Resolved::new(&inputs.theme, &inputs.caps);
     let (_, cell_height) = cell_size(&inputs.caps);
-    let size = font_size(&one, cell_height, inputs.zoom);
+    let size = font_size(&one, cell_height, inputs.zoom.percent);
     let line = (size * CODE_SIZE * one.pixels.code_line_height).max(1.0);
     let rows = PAGE_ROWS as f32 * f32::from(cell_height);
     (rows / line * 1.01).ceil() as usize + 2

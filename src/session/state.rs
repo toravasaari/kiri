@@ -26,6 +26,7 @@ use crate::session::follow::{self, Left, Opening, Return, Turn};
 use crate::session::frame::Layout;
 use crate::session::history::{Ahead, Back, History};
 use crate::session::links::{Kind, Links};
+use crate::session::pages::zoom_said;
 use crate::session::panels::Pressed;
 use crate::session::polls::Polls;
 use crate::session::prompt::Prompt;
@@ -42,7 +43,7 @@ use crate::typeset::align::Align;
 use crate::typeset::color::{Color, Rgb};
 use crate::typeset::diagnostic::{Code, Diagnostic};
 use crate::typeset::driver::Content;
-use crate::typeset::images::size::{PageRoom, page_zoom, page_zoom_step};
+use crate::typeset::images::size::{PageRoom, RunZoom, page_zoom_step};
 use crate::typeset::locate::{Hidden, Map};
 use crate::typeset::position::Pos;
 use crate::typeset::reading::{DEFAULT_ZOOM, zoom_step};
@@ -153,9 +154,10 @@ pub(crate) struct State {
     /// Whether, with several files, the view has a sticky row over its top,
     /// as the `sticky_header` setting asks.
     pub(crate) sticky_header: bool,
-    /// How large reading mode shows text and pictures, in whole percent: the
-    /// setting, until `z` and `Z` change it for the run.
-    pub(crate) zoom: u16,
+    /// How large reading mode shows text and pictures, and a PDF its pages:
+    /// the setting, until `z` and `Z` change its step for the run, or `v`
+    /// fits the pages of a PDF to the window.
+    pub(crate) zoom: RunZoom,
     /// How the animations play, and whether a terminal that plays them
     /// by redrawing is on: what the animator of each document is made
     /// with.
@@ -324,7 +326,7 @@ impl State {
             background: Backgrounds::default(),
             snap: false,
             sticky_header: false,
-            zoom: DEFAULT_ZOOM,
+            zoom: RunZoom::at(DEFAULT_ZOOM),
             pacing,
         }
     }
@@ -620,7 +622,7 @@ impl State {
                 Some(effects) => return effects,
                 None => layout.view.scroll(Motion::Down(1)),
             },
-            Some(Action::Move(motion)) => layout.view.scroll(motion),
+            Some(Action::Move(motion)) => layout.scroll(motion),
             // The help and the prompt need a row besides the status line's.
             Some(Action::Help | Action::Search) if !layout.status.bar => {}
             // The document stays where it is while the help is laid out.
@@ -645,6 +647,7 @@ impl State {
                 return vec![Effect::FlipWide, Effect::Relayout { reuse: false }];
             }
             Some(Action::Snap) => return self.flip_snap(now),
+            Some(Action::FitPage) => return self.flip_fit(layout, now),
             Some(Action::Zoom { larger }) => return self.step_zoom(larger, layout, run, now),
             Some(Action::Widths) => return self.widths(layout, now),
             Some(Action::Background) => return self.flip_background(),
@@ -1266,18 +1269,22 @@ impl State {
             return Vec::new();
         }
         let said = if let Some((page, room)) = layout.top_page() {
-            let at = |zoom| PageRoom { zoom, ..room };
-            self.zoom = page_zoom_step(page.points(), at(self.zoom), larger);
-            let shown = page_zoom(page.points(), at(self.zoom));
-            let star = if shown.held { "*" } else { "" };
-            format!("zoom: {} %{star}", shown.percent)
+            // `z` leaves the fit and steps from the zoom as it was.
+            let at = |zoom| PageRoom {
+                zoom,
+                fit_rows: None,
+                ..room
+            };
+            let percent = page_zoom_step(page.points(), at(self.zoom.percent), larger);
+            self.zoom = RunZoom::at(percent);
+            zoom_said(page.points(), at(percent))
         } else {
-            self.zoom = zoom_step(self.zoom, larger);
+            self.zoom = RunZoom::at(zoom_step(self.zoom.percent, larger));
             let later = match layout.status.reading || pages {
                 true => "",
                 false => " (reading mode)",
             };
-            format!("zoom: {} %{later}", self.zoom)
+            format!("zoom: {} %{later}", self.zoom.percent)
         };
         self.told = Some(Told::fading(said, now));
         vec![

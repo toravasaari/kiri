@@ -59,6 +59,7 @@ mod opening;
 mod panel_grip;
 mod pdf_ahead;
 mod pdf_far;
+mod pdf_fit;
 mod pdf_measure;
 mod pdf_resize;
 mod pdf_zoom;
