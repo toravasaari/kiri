@@ -467,8 +467,9 @@ it out, as it does an image file.
   so that the picture is as big as the box and nothing scales it. The
   "document" of the key is the session's number of it, as for any image; the
   handle is not part of it, as one handle serves the one PDF the pager shows.
-- **A new width.** A window of another width, by one column, gives each page a
-  new key. The pager plans again, and the picture of the width before, the
+- **A new width.** A window of another width, by one column, gives each page
+  whose box changes a new key; a page capped by the rows keeps its box and
+  its key. The pager plans again, and the picture of the width before, the
   nearest, stands in for the page, dimmed and scaled to the new box, until the
   new one comes.
 - **The job.** A page is a job that the handle draws, `What::Page`, run
