@@ -534,6 +534,17 @@ impl Images {
         self.loading.insert(key, placeholder);
     }
 
+    /// The keys of the images loading, each with what stands in for it.
+    pub fn stand_ins(&self) -> impl Iterator<Item = &ImageKey> {
+        self.loading.keys()
+    }
+
+    /// Lets go of what stands in for `key`, which is then not loading as far
+    /// as `self` tells: the load of `key` is not wanted any more.
+    pub fn forget_waiting(&mut self, key: &ImageKey) {
+        self.loading.remove(key);
+    }
+
     /// What stands in for `key` while it loads; `None` when it is not
     /// loading.
     pub fn placeholder(&self, key: &ImageKey) -> Option<&Placeholder> {

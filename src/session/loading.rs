@@ -1,5 +1,5 @@
-//! What stands in for the images of a reloaded document while they load in the
-//! background. It is chosen by what their blocks showed before: a block that
+//! What stands in for the images of a reloaded document, or for the pages of
+//! a PDF at a new width, while they load in the background. It is chosen by what their blocks showed before: a block that
 //! changed shows its old image dimmed, and any other block, such as one that
 //! stayed while its image file changed, shows as it does without its image. The
 //! images nearest to the view load first.
@@ -249,6 +249,30 @@ pub fn drop_old_widths<'k>(
         .collect();
     for key in old {
         images.remove(&key);
+    }
+}
+
+/// Lets go of what stands in for the pages of the documents `planned` names,
+/// at the widths it does not: a window that is dragged plans a width a
+/// column, and a load that never starts or is stopped never comes to let its
+/// stand-in go. The pages of other documents, as a view below the top has,
+/// and every other kind of image keep theirs.
+pub fn drop_unplanned_stand_ins<'k>(
+    images: &mut Images,
+    planned: impl IntoIterator<Item = &'k ImageKey>,
+) {
+    let planned: HashSet<&ImageKey> = planned.into_iter().collect();
+    let documents: HashSet<usize> = (planned.iter())
+        .filter(|key| matches!(key, ImageKey::Page { .. }))
+        .map(|key| key.document())
+        .collect();
+    let stale: Vec<ImageKey> = (images.stand_ins())
+        .filter(|key| matches!(key, ImageKey::Page { .. }))
+        .filter(|key| documents.contains(&key.document()) && !planned.contains(key))
+        .cloned()
+        .collect();
+    for key in stale {
+        images.forget_waiting(&key);
     }
 }
 
@@ -628,6 +652,41 @@ mod tests {
         let source = "![a](a.png)\n";
         let shown = placeholder(source, source, "a.png", &[("a.png", square(5))], &[]);
         assert!(matches!(shown, Placeholder::Unsized), "{shown:?}");
+    }
+
+    fn page(document: usize, number: usize, width: u32) -> ImageKey {
+        ImageKey::Page {
+            document,
+            number,
+            width,
+        }
+    }
+
+    #[test]
+    fn stand_ins_of_pages_at_widths_not_planned_go_and_the_rest_stay() {
+        let mut images = Images::new();
+        let (planned, old) = (page(0, 1, 500), page(0, 1, 510));
+        let below = page(7, 1, 510);
+        let diagram = ImageKey::diagram("mermaid", "a", 9, 0);
+        for key in [&planned, &old, &below, &diagram] {
+            images.wait(key.clone(), Placeholder::Dimmed(square(4)));
+        }
+        drop_unplanned_stand_ins(&mut images, [&planned]);
+        assert!(images.placeholder(&planned).is_some());
+        assert!(images.placeholder(&old).is_none(), "an old width");
+        // A kept view below the top has a document of its own: its pages'
+        // stand-ins are not planned here, and stay.
+        assert!(images.placeholder(&below).is_some(), "another document");
+        assert!(images.placeholder(&diagram).is_some(), "not a page");
+    }
+
+    #[test]
+    fn a_plan_with_no_page_lets_go_of_no_stand_in() {
+        let mut images = Images::new();
+        let key = page(0, 1, 510);
+        images.wait(key.clone(), Placeholder::Dimmed(square(4)));
+        drop_unplanned_stand_ins(&mut images, [&ImageKey::from("a.png")]);
+        assert!(images.placeholder(&key).is_some());
     }
 
     #[test]

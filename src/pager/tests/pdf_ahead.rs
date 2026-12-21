@@ -36,7 +36,7 @@ pub(super) fn caps() -> Capabilities {
 
 /// `count` pages of 200 by 100 points: in a window of 80 columns they are
 /// 800 by 400 pixels, 20 rows of cells of 10 by 20, 1.28 MB each.
-fn pages(count: usize) -> Document {
+pub(super) fn pages(count: usize) -> Document {
     pages_of(count, 100.0)
 }
 
@@ -144,6 +144,17 @@ pub(super) fn drive(
     setup: impl FnOnce(&mut Fake, &Expecting),
     start: impl FnOnce(),
 ) -> Vec<Seen> {
+    drive_inputs(document, keys, budget, setup, start).0
+}
+
+/// [`drive`], and the inputs the run ended with, which hold the images.
+pub(super) fn drive_inputs(
+    document: &Document,
+    keys: &[&[u8]],
+    budget: Option<usize>,
+    setup: impl FnOnce(&mut Fake, &Expecting),
+    start: impl FnOnce(),
+) -> (Vec<Seen>, Inputs) {
     let runner = Expecting::default();
     let mut terminal = Fake::new(COLUMNS, ROWS, keys);
     setup(&mut terminal, &runner);
@@ -170,7 +181,7 @@ pub(super) fn drive(
     while driver.round().unwrap() {}
     drop(driver);
     loads.halt();
-    terminal.seen().to_vec()
+    (terminal.seen().to_vec(), inputs)
 }
 
 /// A picture of a page of 800 by 400 pixels.

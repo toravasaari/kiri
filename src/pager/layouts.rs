@@ -661,6 +661,9 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
                 paths: sources.iter().map(|source| source.path()).collect(),
             };
             source.plan(planned, view, inputs);
+            // The widths of a drag that are passed have no use for theirs.
+            let planned = source.planned.iter().map(|job| &job.key);
+            loading::drop_unplanned_stand_ins(&mut inputs.images, planned);
         }
         let keys = source.planned.iter().map(|job| &job.key);
         for key in loading::starting(keys, &inputs.images) {
