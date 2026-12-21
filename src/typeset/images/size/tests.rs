@@ -443,12 +443,6 @@ fn the_key_of_a_page_has_the_width_of_its_box() {
     }
 }
 
-/// The height the worker draws a page of `wide` × `tall` points `width`
-/// pixels wide at: `Pdf::draw`'s own call.
-fn worker_height(wide: f32, tall: f32, width: u32) -> u32 {
-    fitted_height(crate::typeset::model::rounded_points(wide, tall), width)
-}
-
 #[test]
 fn the_box_of_a_page_is_as_tall_as_the_worker_draws_it_for_tall_and_wide_shapes() {
     // 20 pixels a row, at most 297 rows: 5940 pixels.
@@ -467,7 +461,7 @@ fn the_box_of_a_page_is_as_tall_as_the_worker_draws_it_for_tall_and_wide_shapes(
             let at = format!("{points:?} in {columns} columns: {shown:?}");
             assert_eq!(
                 shown.height,
-                worker_height(points.0 as f32, points.1 as f32, shown.width),
+                drawn_height(points.0 as f32, points.1 as f32, shown.width),
                 "{at}"
             );
             assert_eq!(drawn, shown.width, "{at}");
@@ -495,7 +489,7 @@ fn an_a4_page_is_drawn_as_tall_as_its_box_at_every_width() {
         assert_eq!(fit.size.width, width);
         assert_eq!(
             fit.size.height,
-            worker_height(wide, tall, width),
+            drawn_height(wide, tall, width),
             "{width} wide"
         );
     }
@@ -558,7 +552,7 @@ fn a_page_is_never_drawn_more_than_65532_pixels_on_a_side() {
     // to the height that fits, as the worker will draw it.
     assert_eq!((shown.0, shown.1), (655, 65500));
     assert_eq!(drawn, 655);
-    assert!(worker_height(100.0, 10_000.0, drawn) <= LARGEST_PAGE);
+    assert!(drawn_height(100.0, 10_000.0, drawn) <= LARGEST_PAGE);
     let wide = (10_000.0, 100.0);
     let room = PageRoom {
         cell: (10, 20),

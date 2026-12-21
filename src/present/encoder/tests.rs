@@ -3505,7 +3505,7 @@ fn a_page_drawn_at_the_size_of_its_box_is_laid_on_its_canvas_unscaled() {
         unreachable!()
     };
     // The picture the worker draws: the key's width, and its height.
-    let height = worker_height(wide, tall, width);
+    let height = crate::typeset::images::size::drawn_height(wide, tall, width);
     let drawn = RgbaImage::from_fn(width, height, |x, y| {
         image::Rgba([x as u8, y as u8, (x ^ y) as u8, 255])
     });
@@ -3518,11 +3518,4 @@ fn a_page_drawn_at_the_size_of_its_box_is_laid_on_its_canvas_unscaled() {
         laid.dimensions(),
         drawn.dimensions()
     );
-}
-
-/// The height the worker draws a page of `wide` × `tall` points `width`
-/// pixels wide: `Pdf::draw`'s own call.
-fn worker_height(wide: f32, tall: f32, width: u32) -> u32 {
-    use crate::typeset::images::size::fitted_height;
-    fitted_height(crate::typeset::model::rounded_points(wide, tall), width)
 }

@@ -129,7 +129,7 @@ proptest! {
         prop_assert!(shown.width <= max_width, "{shown:?}");
         prop_assert!(shown.rows <= rows && shown.columns <= columns, "{shown:?}");
         // The worker's own call: the size rounded as the box reads it.
-        let worker = |width| fitted_height(crate::typeset::model::rounded_points(wide, tall), width);
+        let worker = |width| drawn_height(wide, tall, width);
         if worker(1) <= max_height {
             prop_assert_eq!(shown.height, worker(drawn), "{:?}", shown);
             // As wide as the room allows, or the widest that the cap on the

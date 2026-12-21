@@ -1,4 +1,5 @@
 use super::*;
+use crate::typeset::images::size::fitted_height;
 
 const ONE_PAGE: &[u8] = include_bytes!("../../../../tests/fixtures/pdf/one-page.pdf");
 const ENCRYPTED: &[u8] = include_bytes!("../../../../tests/fixtures/pdf/encrypted.pdf");

@@ -298,6 +298,15 @@ pub(crate) fn fitted_height((wide, tall): (f64, f64), width: u32) -> u32 {
     (height.round() as u32).max(1)
 }
 
+/// The height in pixels of a page of `wide` by `tall` points, hayro's sides as
+/// it reports them, that the worker draws `width` pixels wide: [`fitted_height`]
+/// of the sides rounded as a page's box reads them. The one call that the
+/// worker's drawing and the tests of the box's agreement with it share.
+#[cfg(any(feature = "pdf", test))]
+pub(crate) fn drawn_height(wide: f32, tall: f32, width: u32) -> u32 {
+    fitted_height(crate::typeset::model::rounded_points(wide, tall), width)
+}
+
 /// How a page of `points` (width and height, in points, whole hundredths as
 /// a [`PdfPage`](crate::typeset::model::PdfPage) keeps them) is shown and
 /// drawn in `room`: as wide as the room, whatever its natural size, and

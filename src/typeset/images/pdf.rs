@@ -19,8 +19,7 @@ use hayro::vello_cpu::{Pixmap, RasterizerSettings, RenderContext, Resources, Tar
 use hayro::{RenderCache, RenderSettings};
 use image::RgbaImage;
 
-use super::size::fitted_height;
-use crate::typeset::model::rounded_points;
+use super::size::drawn_height;
 
 pub(crate) use super::size::LARGEST_PAGE as LARGEST_PIXELS;
 
@@ -78,7 +77,7 @@ impl Pdf {
         // The size as the box that shows the page reads it, in hundredths of
         // a point, so that the picture is as tall as the box. hayro's sides
         // are at least a point, so none rounds to zero.
-        let height = fitted_height(rounded_points(points_wide, points_tall), width);
+        let height = drawn_height(points_wide, points_tall, width);
         if width > LARGEST_PIXELS || height > LARGEST_PIXELS {
             return Err(format!(
                 "page {} would be {width} × {height} pixels, more than {LARGEST_PIXELS} on a side",
