@@ -65,6 +65,11 @@ impl Fake {
     fn with(page: &str, rules: Rules, order: Order) -> Fake {
         let dir = Scratch::new("worker-handle");
         let spawn = spawn::script(&script(&dir, page));
+        Fake::of(dir, spawn, rules, order)
+    }
+
+    /// A fake of the workers `spawn` starts, which note in `dir`.
+    fn of(dir: Scratch, spawn: Spawn, rules: Rules, order: Order) -> Fake {
         let source = Source::Path("a.pdf".into());
         let handle = Handle::start_with(source, spawn, rules, order).unwrap();
         Fake {
@@ -324,6 +329,14 @@ const ABORT: &str = "echo 'memory allocation of 8 bytes failed' >&2; kill -ABRT 
 /// Killed from outside, as by the user or the out-of-memory killer.
 const KILL: &str = "kill -KILL $$";
 
+/// Crashes its worker, which is not asked again.
+const CRASH: &str = "kill -SEGV $$";
+
+/// How a page whose worker crashed is told.
+fn crashed() -> Result<u32, Failure> {
+    Err(Failure::Undrawn("the worker ended by signal 11".into()))
+}
+
 /// A page that does `first` the first time page 2 is asked of any worker,
 /// as a marker file in `dir` notes, `then` each time after, and draws any
 /// other page.
@@ -384,14 +397,9 @@ fn a_page_whose_worker_is_killed_again_is_told() {
 
 #[test]
 fn a_page_that_crashes_its_worker_after_others_is_told_at_once() {
-    let fake = Fake::new(&format!(
-        "if [ $a = 2 ]; then kill -SEGV $$; else {DRAW}; fi"
-    ));
+    let fake = Fake::new(&format!("if [ $a = 2 ]; then {CRASH}; else {DRAW}; fi"));
     assert_eq!(fake.page(1).map(|page| page.height()), Ok(1));
-    assert_eq!(
-        fake.page(2).map(|page| page.height()),
-        Err(Failure::Undrawn("the worker ended by signal 11".into()))
-    );
+    assert_eq!(fake.page(2).map(|page| page.height()), crashed());
     assert_eq!(fake.log(), ["open path", "page 1", "page 2"]);
     assert_eq!(fake.pids().len(), 1);
     fake.end();
@@ -632,12 +640,7 @@ fn a_request_whose_work_panics_is_told_and_the_next_is_done() {
         assert!(!first.swap(false, Ordering::SeqCst), "a spawn that panics");
         fake()
     });
-    let source = Source::Path("a.pdf".into());
-    let handle = Handle::start_with(source, spawn, rules(), Order::default()).unwrap();
-    let fake = Fake {
-        handle: Some(handle),
-        dir,
-    };
+    let fake = Fake::of(dir, spawn, rules(), Order::default());
     let why = Failure::Undrawn("kiri's handle of the worker failed".into());
     assert_eq!(fake.page(1), Err(why));
     assert_eq!(height(fake.page(2)), 2);
@@ -700,24 +703,6 @@ fn the_last_job_that_holds_the_handle_in_its_context_ends_the_worker() {
     drop(second);
     assert!(gone(&pid), "the worker {pid} runs with no job left");
     fake.end();
-}
-
-/// Crashes its worker, which is not asked again.
-const CRASH: &str = "kill -SEGV $$";
-
-/// How a page whose worker crashed is told.
-fn crashed() -> Result<u32, Failure> {
-    Err(Failure::Undrawn("the worker ended by signal 11".into()))
-}
-
-/// A fake of the workers `spawn` starts, which note in `dir`.
-fn fake_of(dir: Scratch, spawn: Spawn) -> Fake {
-    let source = Source::Path("a.pdf".into());
-    let handle = Handle::start_with(source, spawn, rules(), Order::default()).unwrap();
-    Fake {
-        handle: Some(handle),
-        dir,
-    }
 }
 
 #[test]
@@ -800,7 +785,7 @@ fn a_worker_that_cannot_start_counts_to_the_limit() {
         tries.fetch_add(1, Ordering::SeqCst);
         Err(std::io::Error::other("no such program"))
     });
-    let fake = fake_of(dir, spawn);
+    let fake = Fake::of(dir, spawn, rules(), Order::default());
     let why = Failure::Undrawn("the worker cannot start: no such program".into());
     for number in 1..=MOST_ENDED {
         assert_eq!(fake.page(number), Err(why.clone()), "page {number}");
@@ -836,7 +821,7 @@ fn an_open_that_fails_or_is_answered_wrongly_counts_to_the_limit() {
             "echo $$ >> '{}/pids'; read -r w a b; dd bs=1 count=$b of=/dev/null 2>/dev/null; {open}",
             dir.display()
         );
-        let fake = fake_of(dir, spawn::script(&script));
+        let fake = Fake::of(dir, spawn::script(&script), rules(), Order::default());
         for _ in 0..MOST_ENDED {
             assert_eq!(fake.open(), Err(told.clone()), "{open}");
         }
@@ -939,7 +924,7 @@ fn a_page_asked_once_more_of_a_new_worker_counts_once() {
 }
 
 #[test]
-fn a_changed_file_after_four_ends_is_told_and_a_reload_starts_a_worker() {
+fn a_changed_file_one_end_short_of_the_limit_is_told_and_a_reload_starts_a_worker() {
     // Four ends, then a new worker that finds the file changed.
     let fake = Fake::new(&format!("if [ $a = 1 ]; then {DRAW}; else {CRASH}; fi"));
     assert_eq!(fake.open().unwrap().sizes.len(), 2);
