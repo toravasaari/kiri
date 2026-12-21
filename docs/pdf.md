@@ -42,10 +42,9 @@ each as wide as the window. Without the pager (`kiri --paging never file.pdf`,
 or when the pages fit the window) it prints every page into the terminal, a
 blank line apart, and Ctrl-C stops it. A PDF is shown on its own, on a
 terminal that draws pictures. It is not read at once: kiri asks the worker how
-many pages the PDF has and how large each is, and only then opens the pager.
-If that
-takes more than a moment, kiri says `kiri: opening the PDF…` on the
-terminal, and Ctrl-C stops the wait.
+many pages the PDF has and how large each is, and only then opens the pager or
+prints the pages. If that takes more than a moment, kiri says `kiri: opening
+the PDF…` on the terminal, and Ctrl-C stops the wait.
 
 - **The pages.** A page is a box of its size at first and the page when it
   is drawn. Pages are drawn as they come into view, and kiri draws ahead the
