@@ -281,7 +281,7 @@ impl Default for PageRoom {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PageFit {
     /// The box it is shown in. The worker draws the page at the box's width
-    /// and at its height ([`fitted_height`]), so that the terminal has
+    /// and at its height (`drawn_height`), so that the terminal has
     /// nothing to scale.
     pub size: Size,
 }

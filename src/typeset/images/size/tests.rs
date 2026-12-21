@@ -401,7 +401,7 @@ fn a_page_is_as_wide_as_the_room_whatever_its_natural_size() {
 }
 
 #[test]
-fn the_width_a_page_is_drawn_at_is_the_width_of_its_box() {
+fn a_page_is_as_wide_as_the_columns_one_column_at_a_time() {
     let square = (100.0, 100.0);
     let drawn = |columns| paged(square, room(columns, 297)).map(|box_| box_.0);
     assert_eq!(drawn(64), Some(640));
@@ -409,7 +409,6 @@ fn the_width_a_page_is_drawn_at_is_the_width_of_its_box() {
     assert_eq!(drawn(65), Some(650));
     for columns in [1, 7, 64, 80, 81, 83, 148] {
         let shown = paged(square, room(columns, 297)).unwrap();
-        assert_eq!(Some(shown.0), drawn(columns), "{columns} columns");
         assert_ne!(Some(shown.0), drawn(columns + 1));
     }
 }
@@ -458,14 +457,13 @@ fn the_box_of_a_page_is_as_tall_as_the_worker_draws_it_for_tall_and_wide_shapes(
         for columns in (1..=150).step_by(7) {
             let room = room(columns, 297);
             let fit = page_fit(points, room).unwrap();
-            let (shown, drawn) = (fit.size, fit.size.width);
+            let shown = fit.size;
             let at = format!("{points:?} in {columns} columns: {shown:?}");
             assert_eq!(
                 shown.height,
                 drawn_height(points.0 as f32, points.1 as f32, shown.width),
                 "{at}"
             );
-            assert_eq!(drawn, shown.width, "{at}");
             assert!(shown.height <= 297 * 20, "{at}");
             assert!(shown.height <= LARGEST_PAGE, "{at}");
             assert!(shown.rows <= 297, "{at}");
@@ -553,7 +551,6 @@ fn a_page_is_never_drawn_more_than_65532_pixels_on_a_side() {
     // 100 pixels tall at most: 10 049 wide is 100.49 tall, which rounds to
     // 100, so that is the widest box the cap lets the worker draw.
     assert_eq!(shown.0, 10_049);
-    assert!(shown.0 <= LARGEST_PAGE);
 }
 
 #[test]
