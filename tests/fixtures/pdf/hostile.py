@@ -10,6 +10,8 @@ Every byte is written here; nothing comes from another document.
 - fanout.pdf: a form that draws the next form twice, 21 levels deep, so a
   page draws a square 2^20 times: minutes of CPU time.
 - bomb.pdf: a content stream compressed twice that inflates to 256 MiB.
+- bombs.pdf: eight pages that each draw bomb.pdf's stream, one object that
+  all of them share.
 - lie.pdf: a 1-bit image whose header says 100000 x 100000 pixels, with 64
   bytes of data: hayro expands it to one byte a pixel, 10 GB.
 - tall.pdf: a page 612 x 21000 points, 65883 pixels tall at 1920 pixels.
@@ -82,6 +84,23 @@ def bomb(total=256 << 20):
     return pdf(objects)
 
 
+def bombs(pages=8):
+    """`pages` pages whose contents are one shared stream, bomb.pdf's."""
+    content = bomb().split(b"4 0 obj\n", 1)[1].split(b"\nendobj\n", 1)[0]
+    stream_number = pages + 3
+    kids = b" ".join(b"%d 0 R" % (3 + n) for n in range(pages))
+    objects = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [%s] /Count %d >>" % (kids, pages),
+    ]
+    objects += [
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents %d 0 R "
+        b"/Resources << >> >>" % stream_number
+    ] * pages
+    objects.append(content)
+    return pdf(objects)
+
+
 def lie(side=100000):
     objects = page(b"q 600 0 0 600 0 0 cm /Im1 Do Q\n", resources=b"/XObject << /Im1 5 0 R >>")
     image = b"/Type /XObject /Subtype /Image /Width %d /Height %d /ColorSpace /DeviceGray /BitsPerComponent 1" % (
@@ -141,6 +160,7 @@ def truncated():
 FILES = {
     "fanout.pdf": fanout,
     "bomb.pdf": bomb,
+    "bombs.pdf": bombs,
     "lie.pdf": lie,
     "tall.pdf": tall,
     "encrypted.pdf": encrypted,

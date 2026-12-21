@@ -44,10 +44,6 @@ pub(crate) enum Failure {
     Stopped,
     /// No worker was started for the request: the document's workers have
     /// ended too many times.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the handle tells it from the next commit on")
-    )]
     NotTried,
 }
 

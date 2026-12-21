@@ -1604,6 +1604,41 @@ fn pdf_in_terminal(
     in_terminal_seeing(test, prepare, &args, 40, None, setup, act)
 }
 
+/// A printed PDF whose every page ends its worker gets no new worker once
+/// too many have ended: of the eight inflate bombs of `bombs.pdf`, past a
+/// heap limit of 64 MB, five are told as failed and three as not tried.
+#[cfg(feature = "pdf")]
+#[test]
+fn a_printed_pdf_whose_pages_end_their_workers_is_given_up_after_five() {
+    let prepare = |dir: &std::path::Path| {
+        std::fs::copy(fixtures().join("pdf/bombs.pdf"), dir.join("bombs.pdf")).unwrap();
+        std::fs::create_dir_all(dir.join("config/kiri")).unwrap();
+        std::fs::write(
+            dir.join("config/kiri/config.toml"),
+            "max_worker_heap = 64\n",
+        )
+        .unwrap();
+    };
+    let args = ["--mode", "kitty", "--paging", "never", "bombs.pdf"];
+    let (status, seen, stderr) = in_terminal_seeing(
+        "print-pdf-bombs",
+        prepare,
+        &args,
+        40,
+        None,
+        Setup::default(),
+        |_, _, _| {},
+    );
+    assert!(status.success(), "{seen:?} {stderr}");
+    let told = |words: &str| stderr.lines().filter(|line| line.contains(words)).count();
+    assert_eq!(told("too big (memory limit)"), 5, "{stderr}");
+    assert_eq!(
+        told("not tried: its worker ended too many times"),
+        3,
+        "{stderr}"
+    );
+}
+
 /// The pages of a PDF come through the worker's open: scrolled down, all
 /// three of the fixture are drawn.
 #[cfg(feature = "pdf")]

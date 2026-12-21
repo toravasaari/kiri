@@ -266,7 +266,6 @@ fn a_worker_ended_by_a_signal_is_told_by_it_and_the_next_page_starts_a_new_one()
         (KILL, Failure::Killed(9)),
         ("kill -XCPU $$", Failure::Cpu),
         (ABORT, Failure::Heap),
-        ("kill -BUS $$", Failure::Changed),
         (
             "printf 'ERROR 9\\nencrypted'",
             Failure::Undrawn("encrypted".into()),
@@ -290,6 +289,20 @@ fn a_worker_ended_by_a_signal_is_told_by_it_and_the_next_page_starts_a_new_one()
         assert_eq!(fake.pids().len(), workers, "{dies}");
         fake.end();
     }
+}
+
+#[test]
+fn a_worker_ended_by_sigbus_leaves_the_file_changed_until_a_reload() {
+    let fake = Fake::new(&format!(
+        "if [ $a = 1 ]; then kill -BUS $$; else {DRAW}; fi"
+    ));
+    assert_eq!(fake.page(1), Err(Failure::Changed));
+    assert_eq!(fake.page(2), Err(Failure::Changed));
+    assert_eq!(fake.pids().len(), 1);
+    assert!(fake.handle().reload());
+    assert_eq!(height(fake.page(2)), 2);
+    assert_eq!(fake.pids().len(), 2);
+    fake.end();
 }
 
 #[test]
@@ -548,7 +561,13 @@ fn a_new_worker_that_finds_other_pages_tells_that_the_file_changed() {
     assert!(fake.page(1).is_err());
     std::fs::write(fake.dir.join("pages"), "3").unwrap();
     assert_eq!(fake.page(2), Err(Failure::Changed));
+    assert_eq!(fake.pids().len(), 2);
+    // Remembered: no worker starts to find it again.
     assert_eq!(fake.page(2), Err(Failure::Changed));
+    assert_eq!(fake.pids().len(), 2);
+    assert!(fake.handle().reload());
+    assert_eq!(height(fake.page(2)), 2);
+    assert_eq!(fake.pids().len(), 3);
     fake.end();
 }
 
@@ -680,5 +699,259 @@ fn the_last_job_that_holds_the_handle_in_its_context_ends_the_worker() {
     assert!(group_runs(&pid), "the worker {pid} ended with a job left");
     drop(second);
     assert!(gone(&pid), "the worker {pid} runs with no job left");
+    fake.end();
+}
+
+/// Crashes its worker, which is not asked again.
+const CRASH: &str = "kill -SEGV $$";
+
+/// How a page whose worker crashed is told.
+fn crashed() -> Result<u32, Failure> {
+    Err(Failure::Undrawn("the worker ended by signal 11".into()))
+}
+
+/// A fake of the workers `spawn` starts, which note in `dir`.
+fn fake_of(dir: Scratch, spawn: Spawn) -> Fake {
+    let source = Source::Path("a.pdf".into());
+    let handle = Handle::start_with(source, spawn, rules(), Order::default()).unwrap();
+    Fake {
+        handle: Some(handle),
+        dir,
+    }
+}
+
+#[test]
+fn the_limit_holds_for_the_counts_it_is_made_of() {
+    let state = |ended_workers, drawn_pages| State {
+        ended_workers,
+        drawn_pages,
+        ..State::default()
+    };
+    assert!(!state(MOST_ENDED - 1, 0).at_limit());
+    assert!(state(MOST_ENDED, 0).at_limit());
+    assert!(state(MOST_ENDED, PAGES_PER_END - 1).at_limit());
+    assert!(!state(MOST_ENDED, PAGES_PER_END).at_limit());
+    assert!(state(MOST_ENDED + 1, PAGES_PER_END).at_limit());
+    assert!(!state(MOST_ENDED + 9, 10 * PAGES_PER_END).at_limit());
+}
+
+#[test]
+fn a_document_whose_every_worker_ends_starts_no_more_than_the_limit() {
+    let fake = Fake::new(CRASH);
+    for number in 1..=12 {
+        let told = fake.page(number).map(|page| page.height());
+        match number <= MOST_ENDED {
+            true => assert_eq!(told, crashed(), "page {number}"),
+            false => assert_eq!(told, Err(Failure::NotTried), "page {number}"),
+        }
+    }
+    assert_eq!(fake.pids().len(), MOST_ENDED);
+    fake.end();
+}
+
+#[test]
+fn a_document_that_alternates_drawn_pages_and_ended_workers_is_stopped() {
+    // A drawn page, then one whose worker is killed, also when it is asked
+    // again of a new worker: two workers a pair.
+    let fake = Fake::new(&format!(
+        "if [ $((a % 2)) = 1 ]; then {DRAW}; else {KILL}; fi"
+    ));
+    // The pairs until the limit: after `pairs`, as many ended and drawn.
+    let pairs = (1..)
+        .find(|&pairs| pairs >= MOST_ENDED + pairs / PAGES_PER_END)
+        .unwrap();
+    for number in 1..=200 {
+        let told = fake.page(number).map(|page| page.height());
+        let expected = match number {
+            _ if number > 2 * pairs => Err(Failure::NotTried),
+            _ if number % 2 == 1 => Ok(u32::try_from(number).unwrap()),
+            _ => Err(Failure::Killed(9)),
+        };
+        assert_eq!(told, expected, "page {number}");
+    }
+    assert_eq!(fake.pids().len(), 2 * pairs);
+    fake.end();
+}
+
+#[test]
+fn a_document_mostly_drawn_is_drawn_to_the_end() {
+    // A crash after every nine pages drawn, one more than the limit alone
+    // would allow: the page after each needs a new worker.
+    let fake = Fake::new(&format!(
+        "if [ $((a % 10)) = 0 ]; then {CRASH}; else {DRAW}; fi"
+    ));
+    for number in 1..=10 * (MOST_ENDED + 1) + 1 {
+        let told = fake.page(number).map(|page| page.height());
+        match number % 10 {
+            0 => assert_eq!(told, crashed(), "page {number}"),
+            _ => assert_eq!(told, Ok(u32::try_from(number).unwrap()), "page {number}"),
+        }
+    }
+    assert_eq!(fake.pids().len(), MOST_ENDED + 2);
+    fake.end();
+}
+
+#[test]
+fn a_worker_that_cannot_start_counts_to_the_limit() {
+    let dir = Scratch::new("worker-cannot-start");
+    let started = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let tries = Arc::clone(&started);
+    let spawn: Spawn = Arc::new(move || {
+        tries.fetch_add(1, Ordering::SeqCst);
+        Err(std::io::Error::other("no such program"))
+    });
+    let fake = fake_of(dir, spawn);
+    let why = Failure::Undrawn("the worker cannot start: no such program".into());
+    for number in 1..=MOST_ENDED {
+        assert_eq!(fake.page(number), Err(why.clone()), "page {number}");
+    }
+    assert_eq!(fake.page(MOST_ENDED + 1), Err(Failure::NotTried));
+    assert_eq!(fake.open(), Err(Failure::NotTried));
+    assert_eq!(started.load(Ordering::SeqCst), MOST_ENDED);
+    fake.end();
+}
+
+#[test]
+fn an_open_that_fails_or_is_answered_wrongly_counts_to_the_limit() {
+    let cases = [
+        // Ends at the open.
+        (
+            "exit 3",
+            Failure::Undrawn("the worker ended with status 3".into()),
+        ),
+        // An error answer, and then the worker is not kept.
+        (
+            "printf 'ERROR 9\\nencrypted'; cat >/dev/null",
+            Failure::Undrawn("encrypted".into()),
+        ),
+        // A page in answer to an open.
+        (
+            "printf 'RGBA 4 1 1\\n'; head -c 4 /dev/zero; cat >/dev/null",
+            Failure::Protocol("an answer RGBA to an open".into()),
+        ),
+    ];
+    for (open, told) in cases {
+        let dir = Scratch::new("worker-open-fails");
+        let script = format!(
+            "echo $$ >> '{}/pids'; read -r w a b; dd bs=1 count=$b of=/dev/null 2>/dev/null; {open}",
+            dir.display()
+        );
+        let fake = fake_of(dir, spawn::script(&script));
+        for _ in 0..MOST_ENDED {
+            assert_eq!(fake.open(), Err(told.clone()), "{open}");
+        }
+        assert_eq!(fake.open(), Err(Failure::NotTried), "{open}");
+        assert_eq!(fake.page(1), Err(Failure::NotTried), "{open}");
+        assert_eq!(fake.pids().len(), MOST_ENDED, "{open}");
+        fake.end();
+    }
+}
+
+#[test]
+fn pages_in_answer_to_a_page_count_to_the_limit() {
+    let fake = Fake::new(r"printf 'PAGES 8 2\n1 1\n1 1\n'");
+    for number in 1..=MOST_ENDED {
+        let told = fake.page(number);
+        assert!(matches!(told, Err(Failure::Protocol(_))), "{told:?}");
+    }
+    assert_eq!(fake.page(MOST_ENDED + 1), Err(Failure::NotTried));
+    assert_eq!(fake.pids().len(), MOST_ENDED);
+    fake.end();
+}
+
+#[test]
+fn a_reload_after_the_limit_starts_workers_again_from_none_ended() {
+    let fake = Fake::new(CRASH);
+    for number in 1..=MOST_ENDED {
+        assert_eq!(fake.page(number).map(|page| page.height()), crashed());
+    }
+    assert_eq!(fake.page(1), Err(Failure::NotTried));
+    assert!(fake.handle().reload());
+    for number in 1..=MOST_ENDED {
+        assert_eq!(fake.page(number).map(|page| page.height()), crashed());
+    }
+    assert_eq!(fake.page(1), Err(Failure::NotTried));
+    assert_eq!(fake.pids().len(), 2 * MOST_ENDED);
+    fake.end();
+}
+
+// Pins: what does not count.
+
+#[test]
+fn an_error_answer_of_a_worker_that_lives_does_not_count() {
+    let fake = Fake::new("printf 'ERROR 9\\nencrypted'");
+    for number in 1..=2 * MOST_ENDED {
+        let told = fake.page(number);
+        assert_eq!(
+            told,
+            Err(Failure::Undrawn("encrypted".into())),
+            "page {number}"
+        );
+    }
+    assert_eq!(fake.pids().len(), 1);
+    fake.end();
+}
+
+#[test]
+fn a_request_stopped_at_work_does_not_count() {
+    // Each page but 2 takes long; each is stopped while at work, with the
+    // next one waiting, and its worker killed.
+    let page = format!("if [ $a = 2 ]; then {DRAW}; else sleep 30; fi");
+    let rules = Rules {
+        page: WAIT,
+        ..rules()
+    };
+    let fake = Fake::with(&page, rules, Order::default());
+    let mut stop = Arc::new(AtomicBool::new(false));
+    let mut at_work = fake.ask(10, &stop);
+    for stopped in 1..=MOST_ENDED + 1 {
+        // Each worker is sent its open and its page.
+        fake.until_sent(2 * stopped);
+        stop.store(true, Ordering::SeqCst);
+        let next = Arc::new(AtomicBool::new(false));
+        let number = match stopped {
+            _ if stopped == MOST_ENDED + 1 => 2,
+            _ => 10 + stopped,
+        };
+        let waiting = fake.ask(number, &next);
+        assert_eq!(at_work.recv_timeout(WAIT).unwrap(), Err(Failure::Stopped));
+        (stop, at_work) = (next, waiting);
+    }
+    assert_eq!(height(at_work.recv_timeout(WAIT).unwrap()), 2);
+    assert_eq!(fake.pids().len(), MOST_ENDED + 2);
+    fake.end();
+}
+
+#[test]
+fn a_page_asked_once_more_of_a_new_worker_counts_once() {
+    // Page 1 draws; page 2 is killed in its worker and again in a new one,
+    // two workers and one end; each page after is killed in a fresh worker,
+    // and is not asked again.
+    let fake = Fake::new(&format!("if [ $a = 1 ]; then {DRAW}; else {KILL}; fi"));
+    assert_eq!(height(fake.page(1)), 1);
+    for number in 2..=MOST_ENDED + 1 {
+        let told = fake.page(number).map(|page| page.height());
+        assert_eq!(told, Err(Failure::Killed(9)), "page {number}");
+    }
+    assert_eq!(fake.page(MOST_ENDED + 2), Err(Failure::NotTried));
+    assert_eq!(fake.pids().len(), MOST_ENDED + 1);
+    fake.end();
+}
+
+#[test]
+fn a_changed_file_after_four_ends_is_told_and_a_reload_starts_a_worker() {
+    // Four ends, then a new worker that finds the file changed.
+    let fake = Fake::new(&format!("if [ $a = 1 ]; then {DRAW}; else {CRASH}; fi"));
+    assert_eq!(fake.open().unwrap().sizes.len(), 2);
+    for number in 2..=MOST_ENDED {
+        assert_eq!(fake.page(number).map(|page| page.height()), crashed());
+    }
+    std::fs::write(fake.dir.join("pages"), "3").unwrap();
+    assert_eq!(fake.page(1), Err(Failure::Changed));
+    assert_eq!(fake.page(1), Err(Failure::Changed));
+    assert_eq!(fake.pids().len(), MOST_ENDED);
+    assert!(fake.handle().reload());
+    assert_eq!(height(fake.page(1)), 1);
+    assert_eq!(fake.pids().len(), MOST_ENDED + 1);
     fake.end();
 }
