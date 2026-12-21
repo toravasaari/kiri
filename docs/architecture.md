@@ -100,7 +100,7 @@ shown. In the document model they are `File`s, each a name and a document;
 an image file, or a diagram file that is drawn, is a document of one
 `Block::ImageFile`, whose pixels kiri reads itself and keys by the file's
 name. A PDF on its own is a document of one `Block::PdfPage` a page, which
-the pager's worker draws (`docs/pdf.md`); it is not among several files. The
+the worker draws (`docs/pdf.md`); it is not among several files. The
 layout gives each file its header, and marks each line with the
 block it comes from; the header has a block of its own. The documents'
 images load together, each document's relative to its own directory, under
@@ -1336,7 +1336,7 @@ the same holds.
 | modal, or anything else over the document that takes keys before it | a `Card` in the deck in `src/session/deck.rs`, with its answers to keys, the pointer and Escape; never a field of `State` |
 | setting | its entry in `src/config/registry.rs`, which names its key, its effect and its medium |
 | what the pager does when a setting changes while it runs | `src/session/settings_change.rs`, by the effect class of the setting |
-| use of a file, the network or a program | for an image or a drawn diagram, a `Job` (`src/load/jobs.rs`) that `Loads` starts through the `Runner` of `src/load/runner.rs`; for work whose result is not an image, such as the reopen of a PDF when its file changes (its first open waits in `src/frontend/pdf.rs`, before the pager opens), a `Job::asking` that `Loads::ask` starts under an `ImageKey::Answer`, which `Loads::poll_answers` gives back and `Loads::forget` and `Loads::halt` stop; no path yet for the trust policy, a `Policy`; until then `src/load/`, `src/frontend/loads.rs`, `src/images/pipeline.rs`, `src/diagrams/external.rs` or, for watching a program, `src/child.rs` |
+| use of a file, the network or a program | for an image or a drawn diagram, a `Job` (`src/load/jobs.rs`) that `Loads` starts through the `Runner` of `src/load/runner.rs`; for work whose result is not an image, such as the reopen of a PDF when its file changes (its first open waits in `src/frontend/pdf.rs`, before the pages are shown), a `Job::asking` that `Loads::ask` starts under an `ImageKey::Answer`, which `Loads::poll_answers` gives back and `Loads::forget` and `Loads::halt` stop; no path yet for the trust policy, a `Policy`; until then `src/load/`, `src/frontend/loads.rs`, `src/images/pipeline.rs`, `src/diagrams/external.rs` or, for watching a program, `src/child.rs` |
 | block type or input format | the methods of `Block` in `src/typeset/model.rs` (`contents`, `own`, `is_of_document`, `kind`), with one `match` for each layout, in `src/typeset/layout/mod.rs` and `src/typeset/reading/page.rs`, and one in the image plan (`src/typeset/images/plan.rs`) when the block has an image to load, as `PdfPage` does, with a job kind in `src/load/jobs.rs`; an input format: a row of `INPUT_NAMES` in `src/typeset/input.rs`, an arm in each method of `Input` and in `Input::parse`, and its parser, when it is new, in `src/typeset/parse/`; in reading mode a module per block type in `src/typeset/reading/page/`, made by reading mode's block modules; the blocks without one yet, such as paragraphs, stay in `page.rs` |
 | diagram language | `src/typeset/diagrams/`: a file and one entry in `language.rs`; a program that draws it is run by the platform |
 | image format | the decoder in `src/typeset/images/decode.rs` |

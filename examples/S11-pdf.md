@@ -15,7 +15,7 @@ kiri tests/fixtures/pdf/three-pages.pdf
 ```
 
 kiri asks the worker how many pages the file has and how large they are
-before the pager opens, so the pages are those of whatever PDF you give it.
+before the pages are shown, so the pages are those of whatever PDF you give it.
 Try `tests/fixtures/pdf/encrypted.pdf` and `tests/fixtures/pdf/truncated.pdf`
 too: each ends with a line that says why it cannot be shown, `the PDF is
 encrypted` and `the PDF is damaged`.
