@@ -502,6 +502,21 @@ fn an_a4_page_is_drawn_as_tall_as_its_box_at_every_width() {
 }
 
 #[test]
+fn a_capped_page_is_as_wide_as_the_cap_on_its_height_allows() {
+    // A4 under a cap of 100 pixels: 70 wide is 99 tall, and 71 wide is 100
+    // tall, which still fits. The box is the widest that fits.
+    let page = crate::typeset::model::PdfPage::new(1, 595.276, 841.89);
+    let room = PageRoom {
+        cell: (1, 1),
+        columns: 1000,
+        rows: 100,
+    };
+    let fit = page_fit(page.points(), room).unwrap();
+    assert_eq!((fit.size.width, fit.size.height), (71, 100), "{fit:?}");
+    assert_eq!(fit.draw_width, 71, "{fit:?}");
+}
+
+#[test]
 fn a_page_of_a_ratio_of_ten_thousand_is_still_a_box_the_worker_draws() {
     // 1 × 10 000 points: the rows allow 5940 pixels, the worker draws up to
     // 65532.
@@ -550,7 +565,9 @@ fn a_page_is_never_drawn_more_than_65532_pixels_on_a_side() {
         rows: 5,
     };
     let (shown, drawn) = paged(wide, room).unwrap();
-    assert_eq!(shown.0, 5 * 20 * 100);
+    // 100 pixels tall at most: 10 049 wide is 100.49 tall, which rounds to
+    // 100, so that is the widest box the cap lets the worker draw.
+    assert_eq!(shown.0, 10_049);
     assert!(drawn <= LARGEST_PAGE);
 }
 

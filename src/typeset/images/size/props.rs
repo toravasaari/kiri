@@ -132,11 +132,13 @@ proptest! {
         let worker = |width| fitted_height(crate::typeset::model::rounded_points(wide, tall), width);
         if worker(1) <= max_height {
             prop_assert_eq!(shown.height, worker(drawn), "{:?}", shown);
-            // As wide as the room allows, or as wide as the cap on the height
-            // does, to the pixel and the rounding of the height.
-            let points = page.points();
-            let exact = f64::from(max_height) * points.0 / points.1;
-            prop_assert!(shown.width == max_width || f64::from(shown.width) + 2.0 > exact, "{:?}", shown);
+            // As wide as the room allows, or the widest that the cap on the
+            // height lets the worker's height be.
+            prop_assert!(
+                shown.width == max_width || worker(shown.width + 1) > max_height,
+                "{:?}",
+                shown
+            );
         } else {
             // Not even a pixel wide fits: the box keeps the capped height.
             prop_assert_eq!((shown.width, shown.height), (1, max_height));
