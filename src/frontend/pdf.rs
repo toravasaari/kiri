@@ -191,6 +191,7 @@ pub(super) fn open_failure(failure: &WorkerFailure) -> String {
         WorkerFailure::Changed => "the file changed while it was opened".to_owned(),
         WorkerFailure::Protocol(why) => format!("the worker broke the protocol: {why}"),
         WorkerFailure::Stopped => "the open was stopped".to_owned(),
+        WorkerFailure::NotTried => WorkerFailure::NotTried.to_string(),
     }
 }
 

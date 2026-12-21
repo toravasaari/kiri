@@ -128,3 +128,11 @@ fn a_refusal_is_told_as_a_worker_that_broke_the_protocol() {
         "worker broke the protocol: a page 2 pixels wide, asked 1"
     );
 }
+
+#[test]
+fn a_request_no_worker_was_started_for_is_told_as_not_tried() {
+    assert_eq!(
+        Failure::NotTried.to_string(),
+        "not tried: its worker ended too many times"
+    );
+}

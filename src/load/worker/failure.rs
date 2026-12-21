@@ -42,6 +42,13 @@ pub(crate) enum Failure {
     Protocol(String),
     /// The request was stopped, or its handle ended, before it was done.
     Stopped,
+    /// No worker was started for the request: the document's workers have
+    /// ended too many times.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "the handle tells it from the next commit on")
+    )]
+    NotTried,
 }
 
 impl fmt::Display for Failure {
@@ -55,6 +62,7 @@ impl fmt::Display for Failure {
             Failure::Killed(signal) => write!(f, "could not be drawn: {}", by_signal(*signal)),
             Failure::Protocol(why) => write!(f, "worker broke the protocol: {why}"),
             Failure::Stopped => f.write_str("stopped"),
+            Failure::NotTried => f.write_str("not tried: its worker ended too many times"),
         }
     }
 }
