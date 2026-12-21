@@ -17,8 +17,8 @@ use std::sync::Arc;
 use image::{RgbaImage, imageops};
 
 use super::{
-    Command, Encoder, Overlays, Pages, Scaled, cells_of, cells_of_size, counted, fit_frame,
-    frame_of, held_of, line_of, no_frames, selected_number,
+    Command, Encoder, Overlays, Pages, Scaled, cells_of, counted, fit_frame, frame_of, held_of,
+    line_of, no_frames, selected_number,
 };
 use crate::present::adapter::{
     Adapter as _, Cells, Identity, Plan, Play, Prepare, RowPlan, Slices,
@@ -424,7 +424,7 @@ impl Encoder {
                         background: *background,
                     })
                     .collect();
-                Some((cells_of_size(placement.size), rows))
+                Some((Cells::of(placement.size), rows))
             }
             FramesJob::Part { base, .. } => {
                 let background = *self.part_backgrounds.get(placement)?;
@@ -664,7 +664,7 @@ impl Encoder {
             }
             return self.still_id(placement, images, caps, out);
         };
-        let cells = rect.map_or_else(|| cells_of_size(placement.size), cells_of);
+        let cells = rect.map_or_else(|| Cells::of(placement.size), cells_of);
         let scaled = Scaled::of_frame(cells, pixels, self.sending.image_run);
         let held = Held {
             id: scaled.id,

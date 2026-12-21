@@ -125,7 +125,7 @@ fn picture() -> (Images, Rc<Placement>) {
     };
     let mut images = Images::new();
     let pixels = image::RgbaImage::from_pixel(20, 20, image::Rgba([200, 0, 0, 255]));
-    images.insert("p.png", Ok(Source::Raster(pixels)));
+    images.insert("p.png", Ok(Source::Raster((pixels).into())));
     let placement = Rc::new(Placement::block(
         ImageKey::from("p.png"),
         size,

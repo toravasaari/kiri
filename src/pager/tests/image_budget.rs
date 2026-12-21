@@ -114,7 +114,7 @@ impl Camera {
                 ))));
                 continue;
             }
-            arrival.come(Ok(crate::images::Source::Raster(pixels)));
+            arrival.come(Ok(crate::images::Source::Raster((pixels).into())));
         }
     }
 }
@@ -226,7 +226,7 @@ impl<'a> Photos<'a> {
             if self.held {
                 let (width, height) = self.size;
                 let pixels = image::RgbaImage::from_pixel(width, height, image::Rgba([90; 4]));
-                let source = crate::images::Source::Raster(pixels);
+                let source = crate::images::Source::Raster((pixels).into());
                 inputs.images.insert(ImageKey::from(url), Ok(source));
             }
         }
@@ -1137,4 +1137,54 @@ fn with_the_sizes_not_yet_measured_the_boxes_have_three_rows_and_then_the_right_
         "{last}"
     );
     assert!(!last.contains("Photo 3"), "{last}");
+}
+
+#[test]
+fn the_bytes_of_the_prepared_stills_are_told_to_the_budget_after_a_draw() {
+    // Polls between the draws, and a first draw with none after it.
+    for keys in [&[&b""[..], b"", b"", b"q"][..], &[b"q"]] {
+        prepared_told_after(keys);
+    }
+}
+
+/// Checks that the budget knows the bytes of the stills that wait once the
+/// pager quits at the last of `keys`.
+fn prepared_told_after(keys: &[&[u8]]) {
+    let base = photos(4, None);
+    let mut terminal = Fake::new(80, 24, keys);
+    let mut inputs = Inputs::new(Capabilities {
+        cell_pixels: Some((10, 20)),
+        ..Capabilities::kitty(80)
+    });
+    for url in crate::typeset::images::plan::shown_urls(&base) {
+        let (width, height) = SMALL;
+        let pixels = image::RgbaImage::from_pixel(width, height, image::Rgba([90; 4]));
+        let source = crate::images::Source::Raster((pixels).into());
+        inputs.images.insert(ImageKey::from(url), Ok(source));
+    }
+    let options = Options {
+        planner: Some(planner()),
+        ..Options::new(SearchCase::Smart)
+    };
+    let mut loads = Loads::inline_builds();
+    let session = session_for(&options);
+    let mut driver = Driver::new(
+        Content::Document(&base),
+        None,
+        session,
+        &mut inputs,
+        options,
+        &mut loads,
+        &mut terminal,
+    );
+    while driver.round().unwrap() {}
+    let (source, encoder) = (&driver.tools.source, &driver.tools.encoder);
+    assert!(encoder.ready_bytes() > 0, "stills wait for a draw");
+    assert_eq!(
+        source.prepared,
+        encoder.ready_bytes(),
+        "{} reads",
+        keys.len()
+    );
+    assert_eq!(source.room(), source.budget - source.prepared);
 }

@@ -3,7 +3,7 @@ use std::rc::Rc;
 use image::RgbaImage;
 
 use super::*;
-use crate::present::adapter::Inset;
+use crate::present::adapter::{Body, Inset};
 use crate::typeset::images::size::{Placement, Shows, Size};
 use crate::typeset::images::{ImageKey, Images};
 
@@ -211,7 +211,7 @@ fn images_are_sent_without_a_placement_and_deleted_with_their_data() {
     let effort = Effort::new(1);
     let outgoing = |kind| Outgoing {
         image: IMAGE,
-        pixels: &red,
+        body: Body::Pixels(&red),
         kind,
         effort,
     };
@@ -247,7 +247,7 @@ fn an_image_sent_or_deleted_is_told_as_unplaced_once_and_a_frame_is_not() {
     let red = RgbaImage::from_pixel(20, 20, image::Rgba([255, 0, 0, 255]));
     let outgoing = |kind| Outgoing {
         image: IMAGE,
-        pixels: &red,
+        body: Body::Pixels(&red),
         kind,
         effort: Effort::new(1),
     };

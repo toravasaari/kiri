@@ -393,6 +393,22 @@ fn rejects_pixels_that_do_not_match_the_size() {
 }
 
 #[test]
+fn a_bad_cell_count_is_refused_before_the_pixels_are_compressed() {
+    // Both are wrong: the pixel buffer is one byte short of 2 x 2.
+    let pixels = Pixels {
+        width: 2,
+        height: 2,
+        rgba: &[0; 15],
+    };
+    let error = transmit(&mut Vec::new(), ID, &pixels, cells(0, 1), Effort::DEFAULT).unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
+    assert!(
+        error.to_string().contains("rows and columns"),
+        "the error should be about the cells, got: {error}"
+    );
+}
+
+#[test]
 fn rejects_cells_without_diacritics() {
     let pixels = Pixels {
         width: 1,

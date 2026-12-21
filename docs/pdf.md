@@ -437,6 +437,17 @@ it does an image file.
   budget is over, and has no measuring twin, as a page is drawn whole. Its
   answer comes as that of any load. A page whose draw fails shows why in the
   place of its box.
+- **Preparing the pictures.** On kitty, the picture of a page is made ready
+  for the terminal off the loop, for the pages near the view, so that the
+  loop does not scale and encode it in the frame that shows it. A page in
+  view whose picture the terminal holds nothing of waits for it while it is
+  being prepared: its cells stay empty, then the frame is drawn again with
+  the picture. This holds for a first showing, and again for a picture the
+  terminal let go of, such as one deleted for the budget. A page the terminal
+  already holds is shown at once. When the share for prepared pictures is
+  full, or the preparing fails, the page is drawn on the loop and does not
+  wait. Sixel and the cell blocks prepare no stills: a page is built on the
+  loop and never waits.
 
 ## When a PDF is not shown
 

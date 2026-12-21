@@ -44,7 +44,7 @@ fn shown_twice_slowly(worker: &str, after: [Duration; 3]) -> Sim {
     for (at, size) in FIRST.into_iter().enumerate() {
         let width = drawn_width(size);
         let pixel = image::Rgba([0, 0, 255, 255]);
-        let picture = Source::Raster(image::RgbaImage::from_pixel(width, 8, pixel));
+        let picture = Source::Raster((image::RgbaImage::from_pixel(width, 8, pixel)).into());
         sim = sim.loads_page(at + 1, width, after[at], Ok(picture));
     }
     sim

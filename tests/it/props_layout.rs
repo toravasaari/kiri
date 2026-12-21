@@ -176,8 +176,8 @@ const IMAGES: [&str; 3] = ["wide.png", "tall.png", "square.png"];
 
 fn test_images() -> kiri::images::Images {
     let mut images = one_image("wide.png", quadrants(400, 20));
-    images.insert("tall.png", Ok(Source::Raster(quadrants(30, 900))));
-    images.insert("square.png", Ok(Source::Raster(quadrants(60, 60))));
+    images.insert("tall.png", Ok(Source::Raster((quadrants(30, 900)).into())));
+    images.insert("square.png", Ok(Source::Raster((quadrants(60, 60)).into())));
     images
 }
 

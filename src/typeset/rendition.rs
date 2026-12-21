@@ -112,7 +112,7 @@ pub(crate) fn picture_readiness(images: &Images, key: &ImageKey) -> Readiness {
 #[cfg(test)]
 pub(crate) fn picture_cases(key: &ImageKey) -> Vec<(&'static str, Images, Readiness)> {
     use crate::typeset::images::{ImageError, Source};
-    let pixels = || Source::Raster(::image::RgbaImage::new(4, 3));
+    let pixels = || Source::Raster((::image::RgbaImage::new(4, 3)).into());
     let with = |loaded: Option<Result<Source, ImageError>>, waiting: Option<Placeholder>| {
         let mut images = Images::new();
         if let Some(loaded) = loaded {

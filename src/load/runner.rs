@@ -57,8 +57,8 @@ pub(crate) trait Runner: std::fmt::Debug {
     /// Waits for the programs outside kiri to end, for at most `limit`;
     /// whether they have.
     fn wait(&self, limit: Duration) -> bool;
-    /// Has `task`, which builds frames, done on the CPU lane's threads, or
-    /// at once when the runner has none.
+    /// Has `task`, which builds frames or prepares a still, done on the CPU
+    /// lane's threads, or at once when the runner has none.
     fn work(&mut self, task: Task) {
         task.finish();
     }
@@ -130,6 +130,19 @@ impl Held {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .extend(left);
+    }
+
+    /// Holds `task` until it is released.
+    pub(crate) fn hold(&self, task: Task) {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).push(task);
+    }
+
+    /// Drops the builds held without running them, as a lane that loses
+    /// them would.
+    pub(crate) fn drop_all(&self) {
+        drop(std::mem::take(
+            &mut *self.0.lock().unwrap_or_else(|e| e.into_inner()),
+        ));
     }
 
     /// How many builds are held.
@@ -312,7 +325,7 @@ impl Threads {
                 return;
             }
             let image = match page {
-                Ok(image) => Ok(Loaded::Pixels(Source::Raster(image))),
+                Ok(image) => Ok(Loaded::Pixels(Source::Raster(Arc::new(image)))),
                 Err(Failure::Stopped) => return,
                 Err(why @ (Failure::Cpu | Failure::Heap | Failure::Slow)) => {
                     Err(ImageError::PageLimit(why.to_string()))

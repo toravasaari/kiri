@@ -54,7 +54,7 @@ fn paged(sim: Sim, initial_load: InitialLoad) -> Sim {
 /// A load that comes `after` milliseconds as a red square.
 fn red(sim: Sim, url: &str, after: u64) -> Sim {
     let pixel = image::Rgba([255, 0, 0, 255]);
-    let square = Source::Raster(image::RgbaImage::from_pixel(20, 20, pixel));
+    let square = Source::Raster((image::RgbaImage::from_pixel(20, 20, pixel)).into());
     sim.loads(url, Duration::from_millis(after), Ok(square))
 }
 

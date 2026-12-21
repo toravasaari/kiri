@@ -1289,7 +1289,7 @@ fn ran_picture(in_reading_mode: bool, keys: &[&[u8]]) -> Fake {
     let picture = image::RgbaImage::from_pixel(100, 100, image::Rgba([255, 0, 0, 255]));
     inputs
         .images
-        .insert("a.png", Ok(crate::images::Source::Raster(picture)));
+        .insert("a.png", Ok(crate::images::Source::Raster((picture).into())));
     let mut options = Options::new(SearchCase::Smart);
     match in_reading_mode {
         true => inputs.reading = Some(reading()),
@@ -1362,7 +1362,7 @@ fn a_zoom_in_the_setting_is_where_z_starts_from() {
         let picture = image::RgbaImage::from_pixel(100, 100, image::Rgba([255, 0, 0, 255]));
         inputs
             .images
-            .insert("a.png", Ok(crate::images::Source::Raster(picture)));
+            .insert("a.png", Ok(crate::images::Source::Raster((picture).into())));
         inputs.reading = Some(Reading {
             zoom: 120,
             ..reading()

@@ -437,7 +437,7 @@ fn a_sixel_row_is_ended_at_the_windows_width_not_at_the_capabilities_width() {
     };
     let mut images = Images::new();
     let pixels = image::RgbaImage::from_pixel(200, 40, image::Rgba([200, 0, 0, 255]));
-    images.insert("s.png", Ok(Source::Raster(pixels)));
+    images.insert("s.png", Ok(Source::Raster((pixels).into())));
     let placement = std::rc::Rc::new(Placement::block(
         ImageKey::from("s.png"),
         size,

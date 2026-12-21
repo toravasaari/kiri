@@ -38,7 +38,9 @@ fn pictured() -> Sim {
 
 fn red() -> Result<Source, ImageError> {
     let pixel = image::Rgba([255, 0, 0, 255]);
-    Ok(Source::Raster(image::RgbaImage::from_pixel(20, 20, pixel)))
+    Ok(Source::Raster(
+        (image::RgbaImage::from_pixel(20, 20, pixel)).into(),
+    ))
 }
 
 #[test]

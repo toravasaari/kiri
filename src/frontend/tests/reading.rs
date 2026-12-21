@@ -300,11 +300,8 @@ fn m_loads_no_images_when_images_are_off() {
 
 #[test]
 fn m_on_a_lone_file_loads_the_pictures_in_its_text() {
-    let picture = Source::Raster(image::RgbaImage::from_pixel(
-        8,
-        8,
-        image::Rgba([255, 0, 0, 255]),
-    ));
+    let picture =
+        Source::Raster((image::RgbaImage::from_pixel(8, 8, image::Rgba([255, 0, 0, 255]))).into());
     let document = "A line with a badge <img src=\"p.png\" width=\"24\" alt=\"badge\"> in it.\n";
     let ran = (Sim::new(80, 10).caps(Capabilities::kitty(80)))
         .file("document.md", document)

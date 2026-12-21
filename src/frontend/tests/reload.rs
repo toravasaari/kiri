@@ -56,9 +56,9 @@ fn standard_input_and_several_files_reload_nothing() {
 /// A red picture `width` pixels wide, which a scripted load brings.
 fn red_of(width: u32) -> Result<Source, crate::images::ImageError> {
     let pixel = image::Rgba([255, 0, 0, 255]);
-    Ok(Source::Raster(image::RgbaImage::from_pixel(
-        width, 16, pixel,
-    )))
+    Ok(Source::Raster(
+        (image::RgbaImage::from_pixel(width, 16, pixel)).into(),
+    ))
 }
 
 /// The width in pixels of each image sent to the terminal in `out`, in the

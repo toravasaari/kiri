@@ -225,7 +225,7 @@ pub fn quadrants(width: u32, height: u32) -> RgbaImage {
 
 pub fn one_image(url: &str, image: RgbaImage) -> Images {
     let mut images = Images::new();
-    images.insert(url, Ok(Source::Raster(image)));
+    images.insert(url, Ok(Source::Raster(image.into())));
     images
 }
 
@@ -254,7 +254,7 @@ pub fn fixture_images_with(name: &str, options: &LoadOptions<'_>) -> Images {
         let image = match image {
             Ok(source) => {
                 let (width, height) = source.size();
-                Ok(Source::Raster(quadrants(width, height)))
+                Ok(Source::Raster((quadrants(width, height)).into()))
             }
             Err(error) => Err(error.clone()),
         };

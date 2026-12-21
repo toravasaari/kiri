@@ -40,6 +40,7 @@ impl Encoder {
                 return Err(error);
             }
             self.ledger.forget(*id);
+            self.waits.deleted(*id);
         }
         Ok(())
     }
@@ -61,8 +62,12 @@ impl Encoder {
 
     /// Tells the encoder that the pixels in the images it is given may
     /// have changed, as after a reload: each image is scaled again when it
-    /// is next shown, and sent again only when that gives another id.
+    /// is next shown, and sent again only when that gives another id. The
+    /// stills prepared off the loop are let go, and those that failed or were
+    /// refused for room may be prepared again.
     pub fn changed(&mut self) {
+        self.ready.clear();
+        self.forget_failed();
         self.ledger.changed();
     }
 
@@ -118,6 +123,8 @@ impl Encoder {
         if !self.ledger.try_again(id) {
             return Ok(());
         }
+        let maker = self.adapter.preparing_still();
+        let scaled = scaled.prepared(maker.as_deref(), self.sending.effort)?;
         self.sending(&scaled, caps);
         scaled.send(held_of(&mut self.adapter)?, out, self.sending.effort)
     }
@@ -147,6 +154,7 @@ impl Encoder {
     /// sent again when it is next shown.
     pub fn lost(&mut self) {
         self.ledger.lost();
+        self.waits.lost_all();
     }
 
     /// Tells the encoder that kitty was asked whether it holds the images
@@ -161,6 +169,7 @@ impl Encoder {
     /// when they are next shown, as [`Encoder::lost`] does for all of them.
     /// Whether there were any.
     pub fn lost_away(&mut self) -> bool {
+        self.waits.lost(self.ledger.unconfirmed());
         self.ledger.lose_away()
     }
 
@@ -168,6 +177,7 @@ impl Encoder {
     /// quits.
     pub fn delete_all(&mut self, out: &mut impl Write) -> io::Result<()> {
         self.start_frame();
+        self.waits.lost_all();
         for id in self.ledger.drain() {
             held_of(&mut self.adapter)?.delete(id, out)?;
         }

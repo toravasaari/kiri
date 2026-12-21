@@ -379,7 +379,7 @@ impl<T: Terminal> Driver<'_, '_, '_, T> {
             ready::read_again((views, session), sheet, closed.document, reread, inputs);
         let ended = ((&mut self.layouts, &mut self.views), sheet);
         let source = &self.tools.source;
-        let may_go = (source.may_go(), source.budget, source.copies());
+        let may_go = (source.may_go(), source.room(), source.copies());
         ready::ended(
             ended.0,
             (ended.1, may_go),
@@ -544,6 +544,10 @@ struct Origin<'r, 'l> {
     copied: Copied,
     /// The most bytes of decoded pictures and copies to keep.
     budget: u64,
+    /// The bytes of the stills prepared off the loop that the encoder holds,
+    /// told after each draw and poll: one more sum in the budget's total,
+    /// within its own share.
+    prepared: u64,
     /// The pictures the view under the one on top showed when it was left,
     /// which going back to it shows: they are kept while they fit.
     return_screen: Vec<ImageKey>,
@@ -608,7 +612,7 @@ impl Origin<'_, '_> {
         } else {
             Copies::default()
         };
-        let (budget, back) = (self.budget, &self.return_screen);
+        let (budget, back) = (self.room(), &self.return_screen);
         // The pictures that may go, made once: as keys for the note, and as
         // a flag for each planned picture for `wanted`.
         let goes: Vec<bool> = self.planned.iter().map(Job::may_go).collect();
@@ -654,13 +658,19 @@ impl Origin<'_, '_> {
             // The keys are cloned in the closure, which `lets_go` calls only
             // when the store is over the budget.
             let top = || {
-                let weigh = (images, &copies, self.budget);
+                let weigh = (images, &copies, self.room());
                 let made = || Note::of(lines, visible, self.may_go(), weigh);
                 note.get_or_insert_with(made).clone()
             };
-            let held = (images, &copies);
+            let held = (images, &copies, self.prepared);
             self.lets_go = eviction::lets_go(held, self.budget, top, &self.return_screen);
         }
+    }
+
+    /// What the budget leaves the pictures and the copies: the stills
+    /// prepared off the loop hold their bytes of it.
+    fn room(&self) -> u64 {
+        self.budget.saturating_sub(self.prepared)
     }
 
     /// The copies reading mode holds, as the budget weighs them, in the mode
@@ -811,7 +821,7 @@ fn carry(
 ) -> io::Result<Option<Msg>> {
     match effect {
         Effect::Read => {
-            let bytes = terminal.read(pager.wait(writer.has_bands()))?;
+            let bytes = terminal.read(pager.wait(writer.has_bands(), writer.waiting()))?;
             return Ok(Some(Msg::Input(bytes, terminal.now())));
         }
         Effect::PollWatches => return Ok(Some(watching::poll(pager, source, session))),

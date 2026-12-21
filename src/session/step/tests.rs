@@ -209,6 +209,7 @@ fn no_loads() -> Msg {
         came: false,
         built: Vec::new(),
         there: Vec::new(),
+        stills: false,
     }
 }
 
@@ -221,23 +222,25 @@ fn same_window() -> Msg {
 }
 
 #[test]
-fn the_pager_waits_a_poll_when_idle_and_a_frame_while_something_fades() {
+fn the_pager_waits_a_poll_when_idle_and_a_frame_while_something_fades_or_a_picture_waits() {
     let now = Instant::now();
     let mut state = State::new(SearchCase::Smart);
     let source: String = (0..30).map(|n| format!("Line {n}\n\n")).collect();
     let document = crate::typeset::parse::parse(&source);
     with_document(&document, 5, (&mut state, run(now), now), |pager| {
         step(pager, Msg::Shown(now));
-        assert_eq!(pager.wait(false), POLL);
+        assert_eq!(pager.wait(false, false), POLL);
         // The bands of an image that loads move with each frame.
-        assert_eq!(pager.wait(true), FRAME);
+        assert_eq!(pager.wait(true, false), FRAME);
+        // A picture in view that waits for its still is drawn when it comes.
+        assert_eq!(pager.wait(false, true), FRAME);
         // The match of a search fades after the jump to it.
         typed(pager, "/Line 12\r", now);
-        assert_eq!(pager.wait(false), FRAME);
+        assert_eq!(pager.wait(false, false), FRAME);
         // And not any more once it has faded.
         let later = now + Duration::from_secs(10);
         step(pager, Msg::Input(Vec::new(), later));
-        assert_eq!(pager.wait(false), POLL);
+        assert_eq!(pager.wait(false, false), POLL);
     });
 }
 
@@ -694,6 +697,7 @@ fn loads_that_came_lay_out_again_and_keep_the_top_line() {
                 came: true,
                 built: Vec::new(),
                 there: Vec::new(),
+                stills: false,
             },
         );
         assert_eq!(kinds(&effects), ["relayout"]);
@@ -2036,9 +2040,9 @@ fn the_wait_for_keys_ends_when_the_rest_time_does() {
     let mut state = State::new(SearchCase::Smart);
     with_pager(30, 5, &mut state, run(now), now, |pager| {
         step(pager, Msg::Shown(now));
-        assert_eq!(pager.wait(false), POLL);
+        assert_eq!(pager.wait(false, false), POLL);
         quiet(pager, now + ms(250));
-        assert_eq!(pager.wait(false), ms(50));
+        assert_eq!(pager.wait(false, false), ms(50));
     });
 }
 
@@ -2158,6 +2162,7 @@ fn under_tmux_the_focus_coming_back_asks_by_what_is_known_of_when_it_went() {
                     came: false,
                     built,
                     there,
+                    stills: false,
                 },
             );
             let window = same_window();
@@ -2206,7 +2211,11 @@ fn the_wait_after_a_resend_is_not_shorter_than_kitty_needs_to_draw() {
         let sent = kinds(&typed(pager, std::str::from_utf8(lost).unwrap(), now));
         assert!(sent.contains(&"resend"), "{sent:?}");
         // The nudge may not follow the resend at once: kitty ignores it.
-        assert!(pager.wait(false) >= ms(20), "{:?}", pager.wait(false));
+        assert!(
+            pager.wait(false, false) >= ms(20),
+            "{:?}",
+            pager.wait(false, false)
+        );
         let soon = quiet(pager, now + ms(10));
         assert!(!kinds(&soon).contains(&"nudge"), "{:?}", kinds(&soon));
     });
@@ -2266,10 +2275,10 @@ fn the_wait_ends_when_the_nudge_is_due() {
     with_pager(30, 5, &mut state, run_placing(now), now, |pager| {
         step(pager, Msg::Shown(now));
         quiet(pager, now + ms(60));
-        assert_eq!(pager.wait(false), NUDGE - ms(60));
+        assert_eq!(pager.wait(false, false), NUDGE - ms(60));
         // A nudge that is overdue does not make the wait zero.
         quiet(pager, now + ms(99));
-        assert_eq!(pager.wait(false), ms(1));
+        assert_eq!(pager.wait(false, false), ms(1));
     });
 }
 
@@ -2723,4 +2732,31 @@ fn sixel_behind_tmux_at_the_pane_s_place_asks_for_it_again() {
     )
     .facts();
     assert!(!run.wants_place());
+}
+
+#[test]
+fn a_still_that_came_while_a_picture_waits_for_it_draws_the_frame_again() {
+    let now = Instant::now();
+    let mut state = State::new(SearchCase::Smart);
+    with_pager(30, 5, &mut state, run(now), now, |pager| {
+        step(pager, Msg::Shown(now));
+        let polled = |stills| Msg::Loads {
+            came: false,
+            built: Vec::new(),
+            there: Vec::new(),
+            stills,
+        };
+        // The frame drawn after a poll and the look at the window that
+        // follows it.
+        let mut drawn_after = |stills| {
+            step(pager, polled(stills));
+            let effects = step(pager, same_window());
+            effects
+                .iter()
+                .any(|effect| matches!(effect, Effect::Draw(..)))
+        };
+        // Nothing came: the frame, which has not changed, is not drawn.
+        assert!(!drawn_after(false));
+        assert!(drawn_after(true));
+    });
 }
