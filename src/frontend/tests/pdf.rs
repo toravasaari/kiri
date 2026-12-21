@@ -18,6 +18,16 @@ use crate::typeset::model::PdfPage;
 /// The fixture of three pages: A4 portrait, A4 landscape and a tall one.
 const THREE_PAGES: &[u8] = include_bytes!("../../../tests/fixtures/pdf/three-pages.pdf");
 
+/// The sizes of the fixture's pages, in points.
+pub(super) const SIZES: [(f32, f32); 3] = [(595.0, 842.0), (842.0, 595.0), (300.0, 1200.0)];
+
+/// A picture of a page of `points` as wide as it is drawn in a window of 40
+/// columns.
+pub(super) fn picture(points: (f32, f32)) -> Source {
+    let pixel = image::Rgba([0, 0, 255, 255]);
+    Source::Raster((image::RgbaImage::from_pixel(drawn_width(points), 8, pixel)).into())
+}
+
 /// The width a page of `points` is drawn at in a window of kitty 40 columns
 /// wide.
 pub(super) fn drawn_width(points: (f32, f32)) -> u32 {
@@ -31,13 +41,9 @@ pub(super) fn drawn_width(points: (f32, f32)) -> u32 {
 /// A window of 40 columns of kitty on the PDF, whose three pages come as
 /// pictures as wide as they are asked at, after `after`.
 fn showing(after: Duration) -> crate::frontend::sim::Sim {
-    let sizes = [(595.0, 842.0), (842.0, 595.0), (300.0, 1200.0)];
     let mut sim = paged(on_kitty(40), InitialLoad::Wait).file_of("three-pages.pdf", THREE_PAGES);
-    for (at, size) in sizes.into_iter().enumerate() {
-        let width = drawn_width(size);
-        let pixel = image::Rgba([0, 0, 255, 255]);
-        let picture = Source::Raster((image::RgbaImage::from_pixel(width, 8, pixel)).into());
-        sim = sim.loads_page(at + 1, width, after, Ok(picture));
+    for (at, size) in SIZES.into_iter().enumerate() {
+        sim = sim.loads_page(at + 1, drawn_width(size), after, Ok(picture(size)));
     }
     sim
 }

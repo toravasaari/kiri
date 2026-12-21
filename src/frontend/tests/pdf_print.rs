@@ -6,26 +6,16 @@
 use std::time::Duration;
 
 use super::on_kitty;
-use super::pdf::drawn_width;
+use super::pdf::{SIZES, drawn_width, picture};
 use crate::frontend::Failure;
 use crate::frontend::sim::{Ran, Sim, opening, plain};
-use crate::images::{ImageError, Source};
+use crate::images::ImageError;
 use crate::session::settings::Paging;
 use crate::typeset::caps::Capabilities;
 use crate::typeset::images::size::{PageRoom, page_rows};
 
 /// The fixture of three pages, which the fake workers stand in for.
 const THREE_PAGES: &[u8] = include_bytes!("../../../tests/fixtures/pdf/three-pages.pdf");
-
-/// The sizes of the fixture's pages, in points.
-const SIZES: [(f32, f32); 3] = [(595.0, 842.0), (842.0, 595.0), (300.0, 1200.0)];
-
-/// A picture of a page of `points` as wide as it is drawn in a window of 40
-/// columns.
-fn picture(points: (f32, f32)) -> Source {
-    let pixel = image::Rgba([0, 0, 255, 255]);
-    Source::Raster((image::RgbaImage::from_pixel(drawn_width(points), 8, pixel)).into())
-}
 
 /// The rows a page of `points` takes in a window of kitty 40 columns wide,
 /// which its picture is placed on: each page of [`SIZES`] takes a number of
