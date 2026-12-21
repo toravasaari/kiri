@@ -33,7 +33,23 @@ pub fn render(
     (sending, next): (&Sending, &mut u32),
     out: &mut impl Write,
 ) -> io::Result<Encoder> {
-    let lines = driver::layout(document, inputs);
+    render_apart(document, false, inputs, (sending, next), out)
+}
+
+/// `render`, after a blank line when `apart`: the blank line that comes
+/// between two documents printed one after the other.
+pub fn render_apart(
+    document: &Document,
+    apart: bool,
+    inputs: &Inputs,
+    (sending, next): (&Sending, &mut u32),
+    out: &mut impl Write,
+) -> io::Result<Encoder> {
+    let mut lines = Vec::new();
+    if apart {
+        lines.push(style::Line::blank());
+    }
+    lines.extend(driver::layout(document, inputs));
     let page = output::Page::of(&inputs.theme);
     output::write_numbering(
         &lines,
