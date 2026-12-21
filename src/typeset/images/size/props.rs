@@ -119,7 +119,12 @@ proptest! {
         rows in 1u16..=300,
     ) {
         let page = crate::typeset::model::PdfPage::new(1, wide, tall);
-        let room = PageRoom { cell, columns, rows };
+        let room = PageRoom {
+            cell,
+            columns,
+            rows,
+            zoom: 100,
+        };
         let fit = page_fit(page.points(), room).unwrap();
         let shown = fit.size;
         let max_height = (u32::from(rows) * u32::from(cell.1)).min(LARGEST_PAGE);

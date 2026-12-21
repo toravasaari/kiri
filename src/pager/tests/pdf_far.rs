@@ -207,7 +207,7 @@ fn a_layout_made_for_an_anchor_at_a_far_page_has_that_pages_rows_at_the_top() {
     inputs.near_pages = near_of(
         Content::Document(&document),
         (Some(&anchor), None),
-        &inputs.caps,
+        &inputs,
         rows,
     );
     assert!(inputs.near_pages.is_some(), "a PDF has a near range");
@@ -274,7 +274,7 @@ fn a_first_frame_at_a_far_page_builds_the_tails_of_the_map_a_few_times() {
         pos: Pos::block(0, &[1500]),
         lines: 0,
     };
-    inputs.near_pages = near_of(content, (Some(&anchor), None), &inputs.caps, 23);
+    inputs.near_pages = near_of(content, (Some(&anchor), None), &inputs, 23);
     assert!(inputs.near_pages.is_some());
     let mut laid = Laid::begin(content, 0, &inputs);
     laid.map();

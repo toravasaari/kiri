@@ -26,7 +26,7 @@ impl Coming {
     /// the keys planned.
     pub(super) fn options<'a>(&self, options: Options<'a>) -> (Options<'a>, Loads) {
         let planned = std::rc::Rc::clone(&self.planned);
-        let planner: crate::pager::Planner = Box::new(move |_, _, _| {
+        let planner: crate::pager::Planner = Box::new(move |_, _, _, _| {
             (planned.borrow().iter())
                 .map(|key| crate::images::Job::named(key.clone()))
                 .collect()
@@ -744,7 +744,7 @@ fn quitting_leaves_the_programs_ending_to_the_caller() {
     // The program is wanted, so that it runs until the reader quits.
     let key = ImageKey::rendered("mermaid", "slow\n");
     let options = Options {
-        planner: Some(Box::new(move |_, _, _| {
+        planner: Some(Box::new(move |_, _, _, _| {
             vec![crate::images::Job::named(key.clone())]
         })),
         ..Options::new(SearchCase::Smart)
@@ -907,7 +907,7 @@ fn started_with(caps: Capabilities, reads: &[&[u8]], first: usize, open: usize) 
     }));
     let mut inputs = Inputs::new(caps);
     let planning = gated.clone();
-    let planner: crate::pager::Planner = Box::new(move |_, caps, _| {
+    let planner: crate::pager::Planner = Box::new(move |_, caps, _, _| {
         let look = crate::typeset::images::diagram_look_for(
             &crate::typeset::theme::Theme::default(),
             caps,
@@ -1201,7 +1201,7 @@ fn noted_in(
     }));
     let options = Options {
         reading: Some(super::reading::reading()),
-        planner: Some(Box::new(move |_, caps, reading| plan(caps, reading))),
+        planner: Some(Box::new(move |_, caps, reading, _| plan(caps, reading))),
         ..Options::new(SearchCase::Smart)
     };
     let mut loads = Loads::with(Box::new(started));

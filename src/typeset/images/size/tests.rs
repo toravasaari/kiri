@@ -371,6 +371,7 @@ fn room(columns: u16, rows: u16) -> PageRoom {
         cell: (10, 20),
         columns,
         rows,
+        zoom: 100,
     }
 }
 
@@ -381,6 +382,7 @@ fn pixels_room(columns: u16, rows: u16) -> PageRoom {
         cell: (1, 1),
         columns,
         rows,
+        zoom: 100,
     }
 }
 
@@ -546,6 +548,7 @@ fn a_page_is_never_drawn_more_than_65532_pixels_on_a_side() {
         cell: (10, 20),
         columns: u16::MAX,
         rows: 5,
+        zoom: 100,
     };
     let shown = paged(wide, room).unwrap();
     // 100 pixels tall at most: 10 049 wide is 100.49 tall, which rounds to

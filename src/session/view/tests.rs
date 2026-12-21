@@ -385,8 +385,8 @@ fn laid_at(
                 fonts: std::rc::Rc::new(crate::typeset::reading::Fonts::fixture()),
                 wide: crate::typeset::reading::page::Wide::Wrap,
                 snap: false,
-                zoom,
             }),
+            zoom,
             ..Inputs::new(Capabilities {
                 cell_pixels: Some((10, 20)),
                 ..Capabilities::kitty(width)
@@ -1182,7 +1182,6 @@ fn laid_with_picture(
             fonts: std::rc::Rc::new(crate::typeset::reading::Fonts::fixture()),
             wide: crate::typeset::reading::page::Wide::Wrap,
             snap: false,
-            zoom: 100,
         });
     }
     let key = inputs.drawn("a.png");

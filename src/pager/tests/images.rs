@@ -1135,7 +1135,7 @@ fn heading_planner<'a>(
     settings: &'a crate::config::Settings,
     env: &'a crate::config::Environment,
 ) -> crate::pager::Planner<'a> {
-    Box::new(move |planned, caps, _| {
+    Box::new(move |planned, caps, _, _| {
         let Content::Document(document) = planned.content else {
             return Vec::new();
         };

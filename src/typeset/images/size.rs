@@ -18,6 +18,7 @@ use crate::typeset::caps::Capabilities;
 use crate::typeset::color::Color;
 use crate::typeset::images::{ImageKey, PlacedKey, Source};
 use crate::typeset::model::Length;
+use crate::typeset::reading::DEFAULT_ZOOM;
 
 /// The cell size assumed when the terminal does not report one.
 pub const DEFAULT_CELL: (u16, u16) = (10, 20);
@@ -241,8 +242,10 @@ pub fn on_its_own_at(
 pub(crate) const LARGEST_PAGE: u32 = 65532;
 
 /// The room a PDF page is shown in: the window's width, the rows an image
-/// may cover and the size of a cell. The keys of the pages follow it, as
-/// those of headings follow the cell.
+/// may cover, the size of a cell and the zoom. The keys of the pages follow
+/// it, as those of headings follow the cell.
+///
+/// A run makes it in one place, [`Inputs::page_room`](crate::typeset::inputs::Inputs::page_room).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct PageRoom {
     /// The size of one cell in pixels.
@@ -252,6 +255,8 @@ pub struct PageRoom {
     pub columns: u16,
     /// The most rows an image can cover.
     pub rows: u16,
+    /// The run's zoom in whole percent.
+    pub zoom: u16,
 }
 
 impl PageRoom {
@@ -262,6 +267,7 @@ impl PageRoom {
             cell: cell_size(caps),
             columns: caps.width.min(rows),
             rows,
+            zoom: DEFAULT_ZOOM,
         }
     }
 }
@@ -273,6 +279,7 @@ impl Default for PageRoom {
             cell: DEFAULT_CELL,
             columns: 80,
             rows: crate::typeset::caps::MAX_CELLS,
+            zoom: DEFAULT_ZOOM,
         }
     }
 }

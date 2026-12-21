@@ -994,7 +994,6 @@ fn two_bands() -> (Stream, Document) {
             fonts: Rc::new(Fonts::fixture()),
             wide: Wide::Scroll,
             snap: false,
-            zoom: 100,
         }),
         ..Inputs::new(Capabilities {
             cell_pixels: Some((10, 20)),
@@ -1396,7 +1395,6 @@ fn reading_lines(
             fonts: Rc::new(Fonts::fixture()),
             wide: Wide::Scroll,
             snap: false,
-            zoom: 100,
         }),
         ..Inputs::new(Capabilities {
             cell_pixels: Some(cell),

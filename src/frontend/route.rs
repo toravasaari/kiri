@@ -364,6 +364,7 @@ pub(super) fn show_given(run: Run, mut given: Vec<Given>) -> Result<(), Failure>
         render_errors: settings.render_errors,
         diagram_panel: settings.diagram_background_panel,
         reading: plan::reading(context.reading, &caps).then(|| context.reading_mode()),
+        zoom: context.zoom,
         fonts: Some(std::sync::Arc::clone(&context.fonts)),
         ..Inputs::new(caps)
     };
@@ -475,8 +476,7 @@ pub(super) struct Context<'a> {
     /// Whether reading mode starts headings on whole rows, as
     /// `snap_to_rows` says.
     pub(super) snap: bool,
-    /// How large reading mode shows text and pictures, in whole percent, as
-    /// `--zoom` says.
+    /// The zoom the run starts with, in whole percent, as `--zoom` says.
     pub(super) zoom: u16,
     /// Whether animated image files are read with all their frames.
     pub(super) animated: bool,
@@ -521,7 +521,6 @@ impl<'a> Context<'a> {
             ))),
             wide: self.wide,
             snap: self.snap,
-            zoom: self.zoom,
         }
     }
 }

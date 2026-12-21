@@ -45,7 +45,6 @@ fn inputs(caps: Capabilities) -> Inputs {
             fonts: Rc::new(Fonts::fixture()),
             wide: Wide::Wrap,
             snap: false,
-            zoom: 100,
         }),
         ..Inputs::new(caps)
     }
@@ -1065,7 +1064,7 @@ fn a_narrow_part_draws_what_the_page_draws_and_leaves_the_rest_empty() {
 /// The inputs of reading mode at `zoom` percent.
 fn zoomed(caps: Capabilities, zoom: u16) -> Inputs {
     let mut inputs = inputs(caps);
-    inputs.reading.as_mut().expect("reading mode").zoom = zoom;
+    inputs.zoom = zoom;
     inputs
 }
 
@@ -1255,8 +1254,9 @@ fn code_lines_in(theme: Option<&str>, wide: Wide) -> Vec<Line> {
         inline_errors: true,
         shown: (0, 0),
         caps: &caps,
+        zoom: 100,
     };
-    lines(&blocks, &[], &reading, &setting(&inputs, reading.zoom)).lines
+    lines(&blocks, &[], &reading, &setting(&inputs, inputs.zoom)).lines
 }
 
 #[test]
@@ -1601,6 +1601,7 @@ fn rows_of_one_page_with(text: &str, snap: bool) -> usize {
         inline_errors: true,
         shown: (0, 0),
         caps: &caps,
+        zoom: 100,
     };
     let mut setting = setting(&inputs, 100);
     setting.budget = None;

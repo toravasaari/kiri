@@ -11,7 +11,6 @@ use super::*;
 use crate::images::{Job, Loads, Source};
 use crate::load::testing::{Arrival, Expecting};
 use crate::present::seen::Seen;
-use crate::typeset::images::size::PageRoom;
 use crate::typeset::model::{Block, PdfPage};
 
 /// The window of the PDF tests, in columns and rows, and its cells in pixels.
@@ -49,14 +48,14 @@ pub(super) fn pages_of(count: usize, height: f32) -> Document {
 /// The jobs of the pages of the document, as the frontend's planner makes
 /// them, with no worker.
 pub(super) fn planner<'a>() -> Planner<'a> {
-    Box::new(|planned, caps, _| match planned.content {
+    Box::new(|planned, _, _, room| match planned.content {
         Content::Document(document) => (document.blocks.iter())
             .filter_map(|block| match block {
                 Block::PdfPage(page) => Some(page),
                 _ => None,
             })
             .map(|page| {
-                let key = ImageKey::page(page, PageRoom::of(caps));
+                let key = ImageKey::page(page, room);
                 let ImageKey::Page { width, .. } = key else {
                     unreachable!("a page's key is a page's");
                 };

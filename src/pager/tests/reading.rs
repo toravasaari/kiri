@@ -555,7 +555,7 @@ fn planned_for(keys: &[&[u8]]) -> Vec<Asked> {
     let options = Options {
         reading: Some(reading()),
         files: Some(&mut then),
-        planner: Some(Box::new(|planned, caps, reading| {
+        planner: Some(Box::new(|planned, caps, reading, _| {
             let Content::Document(document) = planned.content else {
                 unreachable!("a document is shown");
             };
@@ -1269,7 +1269,6 @@ fn colon_s_says_which_way_it_turned_headings_from_the_setting() {
     let options = Options {
         reading: Some(Reading {
             snap: true,
-            zoom: 100,
             ..reading()
         }),
         ..Options::new(SearchCase::Smart)
@@ -1363,10 +1362,8 @@ fn a_zoom_in_the_setting_is_where_z_starts_from() {
         inputs
             .images
             .insert("a.png", Ok(crate::images::Source::Raster((picture).into())));
-        inputs.reading = Some(Reading {
-            zoom: 120,
-            ..reading()
-        });
+        inputs.reading = Some(reading());
+        inputs.zoom = 120;
         let options = Options::new(SearchCase::Smart);
         run_document(&document, &mut inputs, options, &mut terminal);
         let screens = terminal.seen();

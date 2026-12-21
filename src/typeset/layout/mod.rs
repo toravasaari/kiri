@@ -113,7 +113,7 @@ impl Derived {
         let looks = Looks {
             diagram_base: diagram_look_for(theme, caps, *diagram_panel),
             headings: crate::typeset::inputs::heading_look(*headings, false, theme, caps),
-            page: size::PageRoom::of(caps),
+            page: inputs.page_room(),
             fonts: inputs.fonts.clone(),
         };
         let theme = if !caps.color {
@@ -164,6 +164,7 @@ impl Derived {
             render_errors,
             tables,
             near_pages,
+            zoom,
             ..
         } = inputs;
         let marks = RefCell::new(Marks::new(std::mem::take(blocks)));
@@ -187,6 +188,7 @@ impl Derived {
             centre: false,
             tables: tables.as_ref(),
             near_pages: near_pages.as_ref(),
+            zoom: *zoom,
         };
         let laid_out = lay_out(&layout, self.width, self.margin);
         *blocks = marks.into_inner().table;
@@ -237,6 +239,8 @@ pub(crate) struct PageInputs<'a> {
     /// drawn.
     pub shown: (usize, u64),
     pub caps: &'a Capabilities,
+    /// The run's zoom in whole percent.
+    pub zoom: u16,
 }
 
 /// `lay_out` given the pen of the layout with `inputs`, whose look is
@@ -362,6 +366,7 @@ impl Cells<'_> {
             inline_errors: layout.render_errors.inline(),
             shown: (layout.keys, layout.looks.diagram_look()),
             caps: layout.caps,
+            zoom: layout.zoom,
         }
     }
 }
@@ -558,6 +563,8 @@ pub(crate) struct Layout<'a> {
     tables: Option<&'a Tables>,
     /// The pages of a PDF that are laid out as their rows, when not all.
     near_pages: Option<&'a NearPages>,
+    /// The run's zoom in whole percent.
+    zoom: u16,
 }
 
 /// Where the block being laid out is, and the table that records the

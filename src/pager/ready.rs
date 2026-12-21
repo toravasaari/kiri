@@ -41,12 +41,11 @@ use crate::typeset::inputs::Inputs;
 use crate::typeset::laid::Laid;
 use crate::typeset::layout::layers::Marks;
 use crate::typeset::model::Document;
-use crate::typeset::reading::DEFAULT_ZOOM;
 use crate::typeset::reading::engine::Reading;
 use crate::typeset::reading::page::Wide;
 
 /// The state a run starts with, for `settings` and `inputs`: animation, the
-/// background and reading mode's snap and zoom as they are, `warnings` told
+/// background, reading mode's snap and the zoom as they are, `warnings` told
 /// at `now`, and following when `reads`, that is when the document has a
 /// file to read again. `reading` is the reading mode that `M` turns on, when
 /// `inputs` have none. The cell layout of the pager shows every row of a
@@ -65,7 +64,7 @@ pub(crate) fn state_for(
     state.background = Backgrounds::new(theme, reported, settings.background_offset);
     let reading = inputs.reading.as_ref().or(reading);
     state.snap = reading.is_some_and(|reading| reading.snap);
-    state.zoom = reading.map_or(DEFAULT_ZOOM, |reading| reading.zoom);
+    state.zoom = inputs.zoom;
     state.document_mut().warn(warnings, now);
     if reads {
         state.follow.mode = settings.follow;
@@ -190,7 +189,7 @@ pub(crate) fn laid_in<'v>(
     // keeps the choice it was made with.
     inputs.near_pages = layouts.near_kept(sheet, &inputs.caps).unwrap_or_else(|| {
         let need = state.document().next.need.as_ref().map(Held::value);
-        far_pages::near_of(content, (anchor, need), &inputs.caps, rows)
+        far_pages::near_of(content, (anchor, need), inputs, rows)
     });
     let laid = layouts.laid(sheet, content, first, inputs, (rows, place, anchor));
     (content, laid)
@@ -368,7 +367,7 @@ pub(crate) fn set_mode(effect: &Effect, inputs: &mut Inputs, other: &mut Option<
         }),
         // Laid out again with headings on rows or off, in both modes.
         Effect::SetSnap(snap) => in_both([&mut inputs.reading, other], |r| r.snap = *snap),
-        Effect::SetZoom(zoom) => in_both([&mut inputs.reading, other], |r| r.zoom = *zoom),
+        Effect::SetZoom(zoom) => inputs.zoom = *zoom,
         Effect::SwapReading => std::mem::swap(&mut inputs.reading, other),
         Effect::SetBackground(background) => inputs.theme.background = *background,
         _ => return false,

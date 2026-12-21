@@ -129,7 +129,6 @@ fn a_details_in_reading_mode_keeps_a_place_for_its_summary_and_each_block_in_it(
             fonts: Rc::new(crate::typeset::reading::Fonts::fixture()),
             wide: crate::typeset::reading::page::Wide::Wrap,
             snap: false,
-            zoom: 100,
         }),
         caps: Capabilities {
             cell_pixels: Some((10, 20)),
@@ -263,7 +262,6 @@ fn the_paths_of_the_blocks_table_are_paths_of_the_documents_blocks() {
             fonts: Rc::new(crate::typeset::reading::Fonts::fixture()),
             wide: crate::typeset::reading::page::Wide::Wrap,
             snap: false,
-            zoom: 100,
         }),
         caps: Capabilities {
             cell_pixels: Some((10, 20)),
@@ -370,7 +368,6 @@ fn reading() -> Inputs {
             fonts: Rc::new(crate::typeset::reading::Fonts::fixture()),
             wide: crate::typeset::reading::page::Wide::Wrap,
             snap: false,
-            zoom: 100,
         }),
         caps: Capabilities {
             cell_pixels: Some((10, 20)),
@@ -774,7 +771,6 @@ fn a_centred_wrapper_has_a_place_for_each_block_in_it_in_both_engines() {
             fonts: Rc::new(crate::typeset::reading::Fonts::fixture()),
             wide: crate::typeset::reading::page::Wide::Wrap,
             snap: false,
-            zoom: 100,
         }),
         caps: Capabilities {
             cell_pixels: Some((10, 20)),

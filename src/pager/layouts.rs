@@ -657,7 +657,7 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
         let source = &mut self.tools.source;
         let now = (view, inputs.reading.is_some(), cell_size(&inputs.caps));
         // Before the plan, which notes the room it is for.
-        let room_changed = source.room_changed(&inputs.caps);
+        let room_changed = source.room_changed(inputs.page_room());
         if source.planned_for != Some(now) || room_changed {
             let shown = self.session.view(view).expect("the view on top is open");
             let sources = self.session.sources_of(view);

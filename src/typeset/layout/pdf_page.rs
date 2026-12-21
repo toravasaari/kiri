@@ -9,7 +9,7 @@
 
 use super::{Layout, image_rows};
 use crate::typeset::images::ImageKey;
-use crate::typeset::images::size::{PageRoom, Placement, Shows, page_fit, page_rows};
+use crate::typeset::images::size::{Placement, Shows, page_fit, page_rows};
 use crate::typeset::model::{Inline, PdfPage};
 use crate::typeset::rendition::{self, PictureState};
 use crate::typeset::style::{Line, Style};
@@ -20,12 +20,12 @@ impl Layout<'_> {
     /// where the terminal cannot draw it. A page that failed to draw shows
     /// why, as an image file does.
     pub(super) fn pdf_page(&self, page: &PdfPage, width: usize) -> Vec<Line> {
-        let key = ImageKey::page(page, PageRoom::of(self.caps)).in_document(self.keys);
+        let room = self.looks.page;
+        let key = ImageKey::page(page, room).in_document(self.keys);
         if let Some(Err(error)) = self.images.get(&key) {
             let reason = format!("page {}: {error}", page.number);
             return self.error_lines(&reason, width);
         }
-        let room = PageRoom::of(self.caps);
         let fit = page_fit(page.points(), room);
         if self.caps.draws_images()
             && let Some(fit) = fit

@@ -20,7 +20,6 @@ use crate::present::encoder::Encoder;
 use crate::present::output::Page;
 use crate::session::plan;
 use crate::typeset::caps::Capabilities;
-use crate::typeset::images::size::PageRoom;
 use crate::typeset::inputs::Inputs;
 use crate::typeset::model::Document;
 
@@ -172,7 +171,7 @@ pub(super) fn print_pdf_pages(
 ) -> Result<io::Result<()>, Failure> {
     let (context, settings, adjusted) = (show.context, show.settings, show.adjusted);
     guard.catch(context.platform.interrupt());
-    let room = PageRoom::of(&inputs.caps);
+    let room = inputs.page_room();
     let (mut apart, mut written) = (false, Ok(()));
     for block in &document.blocks {
         // Each page alone, in the first document, as the layout keys it.

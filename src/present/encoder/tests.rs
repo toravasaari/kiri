@@ -66,7 +66,6 @@ fn the_overlays_of_frames_gone_by_are_dropped() {
             fonts: Rc::new(crate::typeset::reading::Fonts::fixture()),
             wide: crate::typeset::reading::page::Wide::Wrap,
             snap: false,
-            zoom: 100,
         }),
         ..Inputs::new(Capabilities {
             cell_pixels: Some((10, 20)),
@@ -127,7 +126,6 @@ fn two_pages_with_the_same_hash_have_their_own_overlays() {
             fonts: Rc::new(crate::typeset::reading::Fonts::fixture()),
             wide: crate::typeset::reading::page::Wide::Wrap,
             snap: false,
-            zoom: 100,
         }),
         ..Inputs::new(Capabilities {
             cell_pixels: Some((10, 20)),
@@ -198,7 +196,6 @@ fn a_page_let_go_far_from_the_view_is_not_held_by_the_encoder() {
             fonts: Rc::new(crate::typeset::reading::Fonts::fixture()),
             wide: crate::typeset::reading::page::Wide::Wrap,
             snap: false,
-            zoom: 100,
         }),
         ..Inputs::new(Capabilities {
             cell_pixels: Some((10, 20)),
@@ -237,7 +234,6 @@ fn reading_lines(source: &str, images: Images) -> Vec<Line> {
             fonts: Rc::new(crate::typeset::reading::Fonts::fixture()),
             wide: crate::typeset::reading::page::Wide::Wrap,
             snap: false,
-            zoom: 100,
         }),
         images,
         ..Inputs::new(caps())
@@ -2404,7 +2400,6 @@ mod parts_on_screen {
                     fonts: Rc::new(crate::typeset::reading::Fonts::fixture()),
                     wide: crate::typeset::reading::page::Wide::Wrap,
                     snap: false,
-                    zoom: 100,
                 }),
                 ..Inputs::new(caps.clone())
             };
@@ -3538,6 +3533,7 @@ fn a_page_drawn_at_the_size_of_its_box_is_laid_on_its_canvas_unscaled() {
         cell: (1, 1),
         columns: 1464,
         rows: u16::MAX,
+        zoom: 100,
     };
     let fit = page_fit(page.points(), room).unwrap();
     let ImageKey::Page { width, .. } = ImageKey::page(&page, room) else {
