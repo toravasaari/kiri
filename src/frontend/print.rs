@@ -3,8 +3,9 @@
 //! kitty is checked to hold the images that were sent.
 //!
 //! `print_files` prints the files, and `print_pdf_pages` the pages of a PDF,
-//! one at a time. It and `Held`, whose `check` makes sure that kitty holds
-//! the images that were sent, are used by the pager's print fallback too.
+//! one at a time. `print_pdf_pages` and `Held`, whose `check` makes sure that
+//! kitty holds the images that were sent, are used by the pager's print
+//! fallback too.
 //!
 //! What does not belong here is the choice to print instead of paging
 //! (`src/session/plan.rs`) nor the rendering itself (`src/present/render.rs`).
@@ -152,10 +153,10 @@ pub(super) fn print_files(
 }
 
 /// Prints the pages of `document`, a PDF's that `worker` draws, as `show`
-/// says, one at a time and a blank line apart, with no header: each page is asked of the
-/// worker and waited for, printed with `next` numbering its pieces, checked
-/// as [`Held::check`] does, and let go before the next is asked, so that no
-/// more than one page's picture is held. A page the worker could not draw
+/// says, one at a time and a blank line apart, with no header: each page is
+/// asked of the worker and waited for, printed with `next` numbering its
+/// pieces, checked as [`Held::check`] does, and let go before the next is
+/// asked, so that no more than one page's picture is held. A page the worker could not draw
 /// prints why in its place, and the next page prints. `guard` catches
 /// Ctrl-C, SIGTERM, SIGHUP and Ctrl-\ from the first page on, so that none
 /// ends kiri in the middle of a terminal's sequence: one that comes stops

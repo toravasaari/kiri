@@ -420,7 +420,10 @@ pub(crate) fn decode_noted(
 /// in and the worker that draws them, as the pager's planner does. A
 /// signal that `guard` catches stops the wait, and is the failure, also
 /// when the caller caught the signals itself, as the page loop of a printed
-/// PDF does; the guard is then left held, for the caller to release.
+/// PDF does. The guard is left held, for the caller to release, unless a
+/// job runs a program: the call then catches the signals itself and releases
+/// the guard at its end, whether the caller had caught them or not. Page
+/// jobs run no program, so the page loop's guard stays held.
 pub(super) fn load_parts_of(
     context: &Context,
     parts: &[Part],
