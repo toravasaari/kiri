@@ -1389,7 +1389,8 @@ fn a4_on(columns: u16) -> (Document, Inputs) {
 fn a_page_narrower_than_the_window_stands_in_the_middle_of_it() {
     // A4 is 794 pixels wide, 80 cells. The text column is at most 100 wide,
     // but a page is centred in the window.
-    for (columns, pad) in [(100, 10), (200, 60)] {
+    // Past the 297 cells an image may cover, the middle is still the window's.
+    for (columns, pad) in [(100, 10), (200, 60), (400, 160)] {
         let (document, inputs) = a4_on(columns);
         let lines = layout(&document, &inputs);
         let found = pads(&lines);

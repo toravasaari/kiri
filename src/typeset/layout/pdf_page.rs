@@ -52,8 +52,8 @@ impl Layout<'_> {
             let columns = usize::from(fit.size.columns);
             let mut lines = image_rows(Placement::block(key.clone(), fit.size, shows));
             // In the middle of the window, which is wider than the text's
-            // column can be.
-            pad_picture(&mut lines, columns, usize::from(room.columns));
+            // column can be, and than the cells an image may cover.
+            pad_picture(&mut lines, columns, usize::from(self.caps.width));
             self.loading_band(&key, columns, &mut lines);
             return lines;
         }
