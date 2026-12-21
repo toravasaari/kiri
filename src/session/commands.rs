@@ -388,7 +388,7 @@ pub const COMMANDS: &[Command] = {
             View,
             &[Char('z')],
             "z Z",
-            "reading mode: larger, smaller",
+            "reading, PDF: larger, smaller",
             Zoom { larger: true },
         )
         .setting(&["zoom"]),
@@ -398,7 +398,7 @@ pub const COMMANDS: &[Command] = {
             View,
             &[],
             "Ctrl+wheel",
-            "reading mode: larger, smaller",
+            "reading, PDF: larger, smaller",
             Zoom { larger: true },
         )
         .setting(&["mouse"]),

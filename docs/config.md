@@ -914,11 +914,14 @@ one step smaller: 50, 67, 80, 90, 100, 110, 125, 150, 175 and 200 %. A zoom
 between two steps moves to the next step in the direction pressed. The
 change lasts until kiri exits and is not saved; to keep a zoom, set
 `zoom`. The key works in text mode too, and the zoom is there when `M`
-turns reading mode on.
+turns reading mode on. On a PDF the status line says how large the page at the
+top of the view is shown, with a star when the window holds it below the zoom,
+as `zoom: 80 %*`. `z` goes no further once the page is held, and `Z` goes to
+the first step that makes it smaller.
 
-In reading mode Ctrl with the mouse wheel zooms the same way: a notch up
+In reading mode and on a PDF Ctrl with the mouse wheel zooms the same way: a notch up
 is `z`, a notch down is `Z`. In the text layout Ctrl with the wheel only
-scrolls, as the wheel does, and the zoom stays as it is. Whether the
+scrolls a Markdown document, as the wheel does, and the zoom stays as it is. Whether the
 terminal passes Ctrl with the wheel on to kiri is the terminal's choice.
 
 Blocks that reading mode lays out as cells do not zoom: an image file shown

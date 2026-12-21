@@ -280,7 +280,7 @@ impl<'a> Ready<'a> {
             marks: Marks::new(&inputs.theme, caps),
             rgb: Rgb::new(&inputs.theme, caps),
             columns: usize::from(caps.width),
-            shown: Shown::new(content, links),
+            shown: Shown::new(content, links).with_pages(inputs),
             name,
             sources,
             path: layouts::path(session, state),

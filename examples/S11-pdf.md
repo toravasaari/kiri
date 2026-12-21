@@ -38,6 +38,13 @@ it, so it is there when you scroll to it. Replace a copy of the PDF with
 another PDF while the pager is open, and the pages of the new version are
 drawn as they come.
 
+Press `z` and `Z` to zoom, or turn the wheel with Ctrl held: the pages grow
+and shrink by a step, and the status line says how large they are, as
+`zoom: 110 %`, which is of the page at the top of the view. Where the window
+holds that page below the zoom, the percent has a star, as `zoom: 80 %*`, and
+`z` goes no further. `KIRI_ZOOM=1.5 kiri tests/fixtures/pdf/three-pages.pdf`
+starts at 150 %.
+
 Make the window narrower or wider, by a column or by dragging its edge. A page
 wider than the window takes the new width, to the column, and the picture it
 had stays, scaled and plain, until the new one is drawn, which is sharp at the

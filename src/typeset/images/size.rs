@@ -18,7 +18,7 @@ use crate::typeset::caps::Capabilities;
 use crate::typeset::color::Color;
 use crate::typeset::images::{ImageKey, PlacedKey, Source};
 use crate::typeset::model::Length;
-use crate::typeset::reading::DEFAULT_ZOOM;
+use crate::typeset::reading::{DEFAULT_ZOOM, zoom_step};
 
 /// The cell size assumed when the terminal does not report one.
 pub const DEFAULT_CELL: (u16, u16) = (10, 20);
@@ -378,6 +378,53 @@ pub fn page_fit(points: (f64, f64), room: PageRoom) -> Option<PageFit> {
         rows: height.div_ceil(u32::from(room.cell.1)) as u16,
     };
     Some(PageFit { size })
+}
+
+/// How large a page is shown, as the status line says it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PageZoom {
+    /// The percent of its natural size.
+    pub percent: u16,
+    /// Whether the window, or another limit of its size, keeps it below the
+    /// zoom.
+    pub held: bool,
+}
+
+/// How large a page of `points` is shown in `room`.
+pub fn page_zoom(points: (f64, f64), room: PageRoom) -> PageZoom {
+    let natural = natural_width(points.0, room.cell);
+    let zoomed = (natural * f64::from(room.zoom) / 100.0).round();
+    match page_fit(points, room) {
+        Some(fit) if f64::from(fit.size.width) < zoomed => PageZoom {
+            percent: (f64::from(fit.size.width) / natural * 100.0).round() as u16,
+            held: true,
+        },
+        _ => PageZoom {
+            percent: room.zoom,
+            held: false,
+        },
+    }
+}
+
+/// The zoom that `z` (`larger`) or `Z` moves the zoom of `room` to, seen on
+/// a page of `points`: every press is one the reader sees, or changes
+/// nothing. Larger, it is the next step, and stays where the page is held
+/// below the zoom already. Smaller, it is the first step that makes the page
+/// narrower, and stays where none does.
+pub fn page_zoom_step(points: (f64, f64), room: PageRoom, larger: bool) -> u16 {
+    if larger {
+        return match page_zoom(points, room).held {
+            true => room.zoom,
+            false => zoom_step(room.zoom, true),
+        };
+    }
+    let width = |zoom| page_fit(points, PageRoom { zoom, ..room }).map(|fit| fit.size.width);
+    let shown = width(room.zoom);
+    std::iter::successors(Some(room.zoom), |&zoom| {
+        Some(zoom_step(zoom, false)).filter(|&next| next < zoom)
+    })
+    .find(|&zoom| width(zoom) < shown)
+    .unwrap_or(room.zoom)
 }
 
 /// The rows a page of `points` takes in `room`, one when it has no size or

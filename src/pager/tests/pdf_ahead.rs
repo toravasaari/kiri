@@ -155,10 +155,23 @@ pub(super) fn drive_inputs(
     setup: impl FnOnce(&mut Fake, &Expecting),
     start: impl FnOnce(),
 ) -> (Vec<Seen>, Inputs) {
+    let window = (Inputs::new(caps()), (COLUMNS, ROWS));
+    drive_window(document, window, keys, budget, setup, start)
+}
+
+/// [`drive_inputs`] on `inputs` in a window of `columns` and `rows`, which
+/// their capabilities are of.
+pub(super) fn drive_window(
+    document: &Document,
+    (mut inputs, (columns, rows)): (Inputs, (u16, u16)),
+    keys: &[&[u8]],
+    budget: Option<usize>,
+    setup: impl FnOnce(&mut Fake, &Expecting),
+    start: impl FnOnce(),
+) -> (Vec<Seen>, Inputs) {
     let runner = Expecting::default();
-    let mut terminal = Fake::new(COLUMNS, ROWS, keys);
+    let mut terminal = Fake::new(columns, rows, keys);
     setup(&mut terminal, &runner);
-    let mut inputs = Inputs::new(caps());
     let mut options = Options {
         planner: Some(planner()),
         ..Options::new(SearchCase::Smart)

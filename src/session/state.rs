@@ -42,6 +42,7 @@ use crate::typeset::align::Align;
 use crate::typeset::color::{Color, Rgb};
 use crate::typeset::diagnostic::{Code, Diagnostic};
 use crate::typeset::driver::Content;
+use crate::typeset::images::size::{PageRoom, page_zoom, page_zoom_step};
 use crate::typeset::locate::{Hidden, Map};
 use crate::typeset::position::Pos;
 use crate::typeset::reading::{DEFAULT_ZOOM, zoom_step};
@@ -1251,22 +1252,33 @@ impl State {
         ]
     }
 
-    /// Answers `z` and `Z`: reading mode's text and pictures one step larger
-    /// or smaller, for the run, and a word on the status line for a while
-    /// about how large they are now. Text mode takes the zoom too, for when
-    /// reading mode comes back; without images there is no reading mode.
+    /// Answers `z` and `Z`: reading mode's text and pictures, or the pages
+    /// of a PDF, one step larger or smaller, for the run, and a word on the
+    /// status line for a while about how large they are now. Text mode takes
+    /// the zoom too, for when reading mode comes back; without images there
+    /// is no reading mode. A PDF needs only pictures of any kind, and its
+    /// word is of the page at the top of the view, with a star when the
+    /// window holds it below the zoom.
     fn step_zoom(&mut self, larger: bool, layout: &Layout, run: &Run, now: Instant) -> Vec<Effect> {
-        if !run.fine_images {
+        let pages = layout.shown.pages.is_some();
+        if !run.fine_images && !pages {
             self.told = Some(Told::new(NEEDS_IMAGES));
             return Vec::new();
         }
-        self.zoom = zoom_step(self.zoom, larger);
-        let later = if layout.status.reading {
-            ""
+        let said = if let Some((page, room)) = layout.top_page() {
+            let at = |zoom| PageRoom { zoom, ..room };
+            self.zoom = page_zoom_step(page.points(), at(self.zoom), larger);
+            let shown = page_zoom(page.points(), at(self.zoom));
+            let star = if shown.held { "*" } else { "" };
+            format!("zoom: {} %{star}", shown.percent)
         } else {
-            " (reading mode)"
+            self.zoom = zoom_step(self.zoom, larger);
+            let later = match layout.status.reading || pages {
+                true => "",
+                false => " (reading mode)",
+            };
+            format!("zoom: {} %{later}", self.zoom)
         };
-        let said = format!("zoom: {} %{later}", self.zoom);
         self.told = Some(Told::fading(said, now));
         vec![
             Effect::SetZoom(self.zoom),
@@ -1572,8 +1584,8 @@ impl State {
     /// with `under` the area under the pointer and `through` whether no
     /// card holds it: over the contents bar it scrolls the bar's list,
     /// with Ctrl or without; anywhere else it is the document's move, as
-    /// it always was, which is the `Err`. With Ctrl in reading mode the
-    /// `Err` is the zoom of `z` (up) or `Z` (down), so there is one zoom.
+    /// it always was, which is the `Err`. With Ctrl in reading mode or on a
+    /// PDF the `Err` is the zoom of `z` (up) or `Z` (down), so there is one zoom.
     fn wheeled(
         &mut self,
         (down, ctrl): (bool, bool),
@@ -1582,7 +1594,7 @@ impl State {
     ) -> Result<Vec<Effect>, Action> {
         let in_bar = through && under.is_some_and(|under| under.role == Role::Contents);
         if !in_bar {
-            if ctrl && layout.status.reading {
+            if ctrl && (layout.status.reading || layout.shown.pages.is_some()) {
                 return Err(Action::Zoom { larger: !down });
             }
             return Err(Action::Move(match down {

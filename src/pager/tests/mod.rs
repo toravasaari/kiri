@@ -61,6 +61,7 @@ mod pdf_ahead;
 mod pdf_far;
 mod pdf_measure;
 mod pdf_resize;
+mod pdf_zoom;
 mod placed;
 mod placement;
 mod reading;

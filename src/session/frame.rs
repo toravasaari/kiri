@@ -24,9 +24,11 @@ use crate::session::view::{Position, View};
 use crate::session::{status, warnings};
 use crate::typeset::color::{Color, Rgb};
 use crate::typeset::driver::Content;
+use crate::typeset::images::size::PageRoom;
 use crate::typeset::inputs::Inputs;
 use crate::typeset::layout::layers::Marks;
 use crate::typeset::locate::Map;
+use crate::typeset::model::{Block, PdfPage};
 use crate::typeset::style::{self, Line, Span, Style};
 use crate::typeset::wrap;
 
@@ -312,12 +314,29 @@ pub(crate) struct Shown<'a> {
     /// the text shows the address after the link, and there is nothing to
     /// select.
     pub(crate) links: bool,
+    /// The room the pages of a PDF are shown in, when the content is a PDF
+    /// whose pages are drawn as pictures.
+    pub(crate) pages: Option<PageRoom>,
 }
 
 impl<'a> Shown<'a> {
-    /// `content` laid out, with links to select or not.
+    /// `content` laid out, with links to select or not, and no pages of a
+    /// PDF.
     pub(crate) fn new(content: Content<'a>, links: bool) -> Self {
-        Self { content, links }
+        Self {
+            content,
+            links,
+            pages: None,
+        }
+    }
+
+    /// As `self`, with the room that `inputs` give the pages, when the
+    /// content is a PDF whose pages they draw.
+    pub(crate) fn with_pages(self, inputs: &Inputs) -> Self {
+        let pdf = matches!(self.content, Content::Document(document)
+            if matches!(document.blocks.first(), Some(Block::PdfPage(_))));
+        let pages = (pdf && inputs.caps.draws_images()).then(|| inputs.page_room());
+        Self { pages, ..self }
     }
 }
 
@@ -362,6 +381,23 @@ impl<'a> Layout<'a> {
             map,
             panel: None,
         }
+    }
+
+    /// The page of a PDF at the top of the view, and the room it is shown
+    /// in: the first page that a line from the top on is of. `None` when no
+    /// pages of a PDF are shown.
+    pub(crate) fn top_page(&self) -> Option<(&'a PdfPage, PageRoom)> {
+        let room = self.shown.pages?;
+        let Content::Document(document) = self.shown.content else {
+            return None;
+        };
+        let page = (self.view.top()..self.lines.len())
+            .filter_map(|line| self.map.first_on(line)?.top_block())
+            .find_map(|block| match document.blocks.get(block) {
+                Some(Block::PdfPage(page)) => Some(page),
+                _ => None,
+            })?;
+        Some((page, room))
     }
 
     /// What the lines say of where a range is: the map and the lines.
