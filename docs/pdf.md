@@ -58,7 +58,8 @@ terminal, and Ctrl-C stops the wait.
   unless it was killed from outside, when a new worker tries the page once
   more; the next page is drawn by a new worker. After a page ends in a limit
   kiri draws no pages ahead of the view in that document, since the next page
-  is likely to end in the same way.
+  is likely to end in the same way. Printed without the pager, a page that
+  cannot be drawn is told on stderr as well as in its place.
 - **When the PDF cannot be opened**, the error is told as for any file that
   cannot be opened: `the PDF is encrypted`, `the PDF is damaged`, `the PDF has
   no pages`. More than 10 seconds to open is `the PDF is too slow to open`.

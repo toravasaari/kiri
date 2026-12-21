@@ -150,11 +150,30 @@ fn a_page_the_worker_fails_prints_why_and_the_next_page_prints() {
         .loads_page(1, first, Duration::ZERO, Err(error))
         .loads_page(2, second, Duration::ZERO, Ok(picture(sizes[1])))
         .kiri(&["three-pages.pdf"]);
-    fine(&ran);
+    assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
     let text = plain(&ran.out);
     let told = "page 1: could not be drawn: no box";
     assert!(text.contains(told), "{text:?}");
     assert_eq!(pages_sent(&ran.out, sizes), [2], "{:?}", ran.out);
+}
+
+#[test]
+fn a_page_the_worker_fails_is_told_on_stderr_once() {
+    use crate::load::worker::failure::Failure as Why;
+    let error = ImageError::Page(Why::Undrawn("no box".into()).to_string());
+    let width = |at: usize| drawn_width(SIZES[at]);
+    let ran = on_kitty(10)
+        .settings(|settings| settings.paging = Paging::Never)
+        .file_of("three-pages.pdf", THREE_PAGES)
+        .worker(&opening(&SIZES))
+        .loads_page(1, width(0), Duration::ZERO, Ok(picture(SIZES[0])))
+        .loads_page(2, width(1), Duration::ZERO, Err(error))
+        .loads_page(3, width(2), Duration::ZERO, Ok(picture(SIZES[2])))
+        .kiri(&["three-pages.pdf"]);
+    assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
+    assert_eq!(ran.err.matches("no box").count(), 1, "{:?}", ran.err);
+    assert!(ran.err.contains("page 2"), "{:?}", ran.err);
+    assert_eq!(pages_sent(&ran.out, &SIZES), [1, 3], "{:?}", ran.out);
 }
 
 /// Run on its own by [`ctrl_c_while_a_page_waits_ends_the_print`]: SIGINT

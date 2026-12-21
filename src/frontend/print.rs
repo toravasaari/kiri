@@ -156,8 +156,9 @@ pub(super) fn print_files(
 /// says, one at a time and a blank line apart, with no header: each page is
 /// asked of the worker and waited for, printed with `next` numbering its
 /// pieces, checked as [`Held::check`] does, and let go before the next is
-/// asked, so that no more than one page's picture is held. A page the worker could not draw
-/// prints why in its place, and the next page prints. `guard` catches
+/// asked, so that no more than one page's picture is held. A page the worker
+/// could not draw prints why in its place and on stderr, and the next page
+/// prints. `guard` catches
 /// Ctrl-C, SIGTERM, SIGHUP and Ctrl-\ from the first page on, so that none
 /// ends kiri in the middle of a terminal's sequence: one that comes stops
 /// the print in a page's wait or after the page being written, and is the
@@ -189,6 +190,11 @@ pub(super) fn print_pdf_pages(
         )?;
         let keys: Vec<ImageKey> = drawn.iter().map(|(key, _)| key.clone()).collect();
         inputs.images.extend(drawn);
+        // A page that could not be drawn is told here as well as in its place.
+        let stderr = settings.render_errors.stderr();
+        for warning in inputs.images.warnings_in(0, stderr) {
+            tell(context.platform, warning);
+        }
         written = print_page(&page, apart, inputs, (held, next), out);
         for key in &keys {
             inputs.images.remove(key);
