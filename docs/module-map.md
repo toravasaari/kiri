@@ -459,7 +459,7 @@ Loading: the platform's work of reading files and running the programs that draw
 |---|---|
 | [`client.rs`](../src/load/worker/client.rs) | The pager's side of the conversation with kiri's worker: a request written and its answer read, within a time limit. Tests: `tests.rs`. |
 | [`failure.rs`](../src/load/worker/failure.rs) | Why a request to kiri's worker came to nothing, as the pager tells it: one function turns how the worker ended or what it answered into a reason. Tests: `tests.rs`. |
-| [`handle.rs`](../src/load/worker/handle.rs) | The pager's handle of the worker of one document: its queue of requests, asked one at a time, and a new worker whenever one ends. Tests: `tests.rs`. |
+| [`handle.rs`](../src/load/worker/handle.rs) | The pager's handle of the worker of one document: its queue of requests, asked one at a time, and a new worker when one ends, up to a limit. Tests: `tests.rs`. |
 | [`limits.rs`](../src/load/worker/limits.rs) | The limits kiri's worker sets on itself: no core file, a CPU time limit armed again before each request, and the heap limit of `src/heap.rs`. Tests: `tests.rs`. |
 | [`pdf.rs`](../src/load/worker/pdf.rs) | The worker's work on a PDF: the document opened from its file, mapped into memory, or from the bytes of an open, and its pages drawn. Tests: `tests.rs`. |
 | [`protocol.rs`](../src/load/worker/protocol.rs) | The worker's protocol: the requests the pager writes to the worker and the answers it writes back, written and read on both sides. Tests: `tests.rs`. |

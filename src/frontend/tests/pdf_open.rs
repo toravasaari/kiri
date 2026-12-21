@@ -294,3 +294,13 @@ fn an_open_whose_worker_was_killed_is_told_in_the_bare_words() {
         "the worker ended by signal 9"
     );
 }
+
+#[test]
+fn an_open_no_worker_was_started_for_is_told_as_not_tried() {
+    use crate::frontend::pdf::open_failure;
+    use crate::load::worker::failure::Failure as WorkerFailure;
+    assert_eq!(
+        open_failure(&WorkerFailure::NotTried),
+        "not tried: its worker ended too many times"
+    );
+}

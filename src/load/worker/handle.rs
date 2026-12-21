@@ -1,5 +1,5 @@
 //! The pager's handle of the worker of one document: its queue of requests,
-//! asked one at a time, and a new worker whenever one ends.
+//! asked one at a time, and a new worker when one ends, up to a limit.
 //!
 //! The requests wait in a lane's queue (`src/load/lane.rs`) that no thread
 //! of the lane takes from: the handle's own thread is its second consumer,
@@ -11,12 +11,20 @@
 //! A new worker opens the document before its first page, and the first
 //! open's answer is the baseline: a later worker that finds other pages
 //! tells that the file changed. The worker is ended, and the next request
-//! starts a new one, when it ends by itself, passes the time a request may
-//! take, says what the protocol does not allow, or has drawn pages past the
-//! mark; and when the request at work is no longer wanted, has run over a
-//! while, and a wanted one waits. A page whose worker ends at its heap limit
-//! or is killed (SIGKILL or SIGTERM) after drawing other pages is asked
-//! once more of a new worker, once in all.
+//! starts a new one unless the limit below holds, when it ends by itself,
+//! passes the time a request may take, says what the protocol does not
+//! allow, or has drawn pages past the mark; and when the request at work is
+//! no longer wanted, has run over a while, and a wanted one waits. A page
+//! whose worker ends at its heap limit or is killed (SIGKILL or SIGTERM)
+//! after drawing other pages is asked once more of a new worker, once in
+//! all.
+//!
+//! No new worker starts once a request was told that the file changed, nor
+//! once the requests whose worker ended reach `MOST_ENDED` and one more for
+//! each `PAGES_PER_END` pages drawn: a hostile document cannot keep kiri
+//! starting workers. Each request is then told at once, until a reload
+//! starts the counts again; a worker that lives still answers a change of
+//! the file itself.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -50,6 +58,13 @@ const SLICE: Duration = Duration::from_millis(50);
 /// bytes of pixels, before a new worker takes its place: a constant
 /// fraction, since the worker's own heap is not read (see [`Rules::mark`]).
 const MARK: usize = 2;
+
+/// The workers of a document that may end before no new one starts, when
+/// it has drawn no page.
+const MOST_ENDED: usize = 5;
+
+/// The pages a document draws for each worker more that may end.
+const PAGES_PER_END: usize = 4;
 
 /// The times and the mark a handle keeps its workers to.
 #[derive(Debug, Clone, Copy)]
@@ -143,11 +158,55 @@ struct Shared {
     state: Mutex<State>,
 }
 
-/// The worker that lives, and what the first open answered.
+/// The worker that lives, what the first open answered, and what came of
+/// the requests since: a reload starts them all again.
 #[derive(Default)]
 struct State {
     worker: Option<Running>,
     baseline: Option<Pages>,
+    /// The requests whose worker ended.
+    ended_workers: usize,
+    /// The pages drawn.
+    drawn_pages: usize,
+    /// Whether a request was told that the file changed.
+    changed: bool,
+}
+
+impl State {
+    /// Whether the document's workers have ended too many times for the
+    /// pages it drew, so that no new worker starts.
+    fn at_limit(&self) -> bool {
+        self.ended_workers >= MOST_ENDED + self.drawn_pages / PAGES_PER_END
+    }
+
+    /// Notes what came of a page.
+    fn note_page(&mut self, page: &Result<RgbaImage, Failure>) {
+        match page {
+            Ok(_) => self.drawn_pages = self.drawn_pages.saturating_add(1),
+            Err(why) => self.note_failure(why),
+        }
+    }
+
+    /// Notes what came of an open, which draws no page.
+    fn note_open(&mut self, pages: &Result<Pages, Failure>) {
+        if let Err(why) = pages {
+            self.note_failure(why);
+        }
+    }
+
+    /// Notes a request that failed as `why`: an end when it left no worker
+    /// (one that lives was put back), unless it was stopped or not tried; a
+    /// changed file instead of an end, whichever way it was found.
+    fn note_failure(&mut self, why: &Failure) {
+        match why {
+            Failure::Stopped | Failure::NotTried => {}
+            Failure::Changed => self.changed = true,
+            _ if self.worker.is_none() => {
+                self.ended_workers = self.ended_workers.saturating_add(1);
+            }
+            _ => {}
+        }
+    }
 }
 
 /// A worker that lives, and what it has drawn.
@@ -349,22 +408,32 @@ impl Shared {
     /// The pages of the document, as a worker opened it.
     fn opened(&self) -> Result<Pages, Failure> {
         let mut state = lock(&self.state);
-        let running = self.worker(&mut state)?;
-        state.worker = Some(running);
-        (state.baseline.clone()).ok_or(Failure::Stopped)
+        let opened = self.worker(&mut state).and_then(|running| {
+            state.worker = Some(running);
+            (state.baseline.clone()).ok_or(Failure::Stopped)
+        });
+        state.note_open(&opened);
+        opened
     }
 
     /// `page` drawn, unless `stop` is set and the rules give it up.
     fn page(&self, page: Page, stop: &AtomicBool) -> Result<RgbaImage, Failure> {
+        let mut state = lock(&self.state);
+        let drawn = self.draw(&mut state, page, stop);
+        state.note_page(&drawn);
+        drawn
+    }
+
+    /// [`Shared::page`], with what came of it not yet noted.
+    fn draw(&self, state: &mut State, page: Page, stop: &AtomicBool) -> Result<RgbaImage, Failure> {
         let request = Request::Page {
             page: page.number,
             width: page.width,
         };
         let (bytes, expect) = (request.to_bytes(), request.expect(page.tallest));
-        let mut state = lock(&self.state);
         let mut retried = false;
         loop {
-            let running = self.worker(&mut state)?;
+            let running = self.worker(state)?;
             let drew = running.drew;
             match self.request(running, &bytes, expect, self.rules.page, Some(stop)) {
                 Ok((mut running, Answer::Page(image))) => {
@@ -396,7 +465,8 @@ impl Shared {
 
     /// The worker to ask: the one that lives, or a new one that has opened
     /// the document when there is none or it has ended. A reload ends the one that lives, and the new one's
-    /// open becomes the baseline.
+    /// open becomes the baseline. No new one starts for a file found
+    /// changed, nor for a document at its limit.
     fn worker(&self, state: &mut State) -> Result<Running, Failure> {
         if self.renew.swap(false, Ordering::SeqCst) {
             *state = State::default();
@@ -410,6 +480,12 @@ impl Shared {
         }
         if self.closing.load(Ordering::SeqCst) {
             return Err(Failure::Stopped);
+        }
+        if state.changed {
+            return Err(Failure::Changed);
+        }
+        if state.at_limit() {
+            return Err(Failure::NotTried);
         }
         let living = (self.spawn)().map_err(|error| {
             let why = format!("the worker cannot start: {error}");

@@ -16,9 +16,10 @@ now, and says what is not built yet.
 
 Built: the worker mode, its requests and answers, its loop, its limits,
 drawing a page with hayro, and the pager's side: the handle that keeps one worker for a
-document, asks it one request at a time, starts a new one after a worker ends, and
-tells why a request failed ([The pager's side](#the-pagers-side)). A kiri built
-without the Cargo feature `pdf` answers every open with the error `this kiri was
+document, asks it one request at a time, starts a new one after a worker ends
+unless the document is at its limit or its file changed, and tells why a
+request failed ([The pager's side](#the-pagers-side)). A kiri built without
+the Cargo feature `pdf` answers every open with the error `this kiri was
 built without PDF`.
 
 Also built, on the pager's side of the pages ([The pages in the
@@ -56,10 +57,12 @@ the PDF…` on the terminal, and Ctrl-C stops the wait.
   file was changed under the worker, and `could not be drawn: <why>` for any
   other. A worker that ends in the middle of a page fails that page only,
   unless it was killed from outside, when a new worker tries the page once
-  more; the next page is drawn by a new worker. After a page ends in a limit
-  kiri draws no pages ahead of the view in that document, since the next page
-  is likely to end in the same way. Printed without the pager, a page that
-  cannot be drawn is told on stderr as well as in its place.
+  more; the next page is drawn by a new worker, unless the document is at its
+  limit or its file changed ([A new worker](#a-new-worker)). After a page
+  ends in a limit kiri draws no pages ahead of the view in that document,
+  since the next page is likely to end in the same way. Printed without the
+  pager, a page that cannot be drawn is told on stderr as well as in its
+  place.
 - **When the PDF cannot be opened**, the error is told as for any file that
   cannot be opened: `the PDF is encrypted`, `the PDF is damaged`, `the PDF has
   no pages`. More than 10 seconds to open is `the PDF is too slow to open`.
@@ -313,7 +316,8 @@ request.
   file.
 - **The time on the clock**, given by the pager for each request: 10
   seconds for an open and 30 for a page. When it passes, the pager kills
-  the worker, and the next request starts a new one.
+  the worker, and the next request starts a new one, unless the document is
+  at its limit or its file changed.
 
 ## The pager's side
 
@@ -351,7 +355,8 @@ the first 64 KB of it for each request.
 ### A new worker
 
 After any end of the worker, the next request starts a new one, which
-opens the document again. The pages already shown stay shown: the handle
+opens the document again, unless the document is at its limit or its file
+changed (below). The pages already shown stay shown: the handle
 keeps no pictures. The handle ends a worker itself when:
 
 - a request passes its time on the clock;
@@ -388,6 +393,33 @@ that took the memory. One retry covers both reasons: a page whose worker
 hits the heap limit and whose new worker is then killed, or the other way
 round, fails at the second end.
 
+A document whose pages keep ending their worker is held to a limit, so
+that a hostile PDF cannot keep kiri starting workers. The handle counts the
+requests whose worker ended, at a limit, by a crash, a kill or in any other
+way while it worked on the request, and the pages drawn. Once the ends reach five, and one more for every
+four pages drawn, no new worker starts, and each page asked after is told
+`not tried: its worker ended too many times` at once, in one line. With no
+page drawn that is five ends; a long document in which at most one page in
+five fails is drawn to the end. A page asked once more of a new worker
+counts once, so one end may be two workers. A stopped request and an error
+answer of a worker that lives do not count.
+
+So a document whose first five pages each end their worker shows those five
+as their failures and every page after as not tried. Five heavy pages at
+the start of a real document do the same, and so do five pages that pass
+their time on a loaded machine. `r` reads the document again and starts the
+count again, and the pages are asked anew. A printed PDF has no `r`: each
+page after the limit is told not tried on stderr and in its place, and such
+a document gets further only with a higher limit, such as `max_worker_heap`
+when the heap limit ended its workers. A PDF from standard input cannot be
+read again, and stays at the limit for the rest of the run.
+
+A file found changed, in any of the ways the table below lists, starts no
+new worker until `r`: each page asked after it is told `the file changed,
+reload` at once. A worker that lives is still asked. A worker ended by
+`SIGBUS` for another reason than a changed file leaves the document as
+changed too.
+
 ### Reading the file again
 
 When the file changes and the pager reads it again (`r`, or following the
@@ -413,6 +445,7 @@ How the worker ended, or what it answered, says why a request failed:
 | the time on the clock passed | too slow |
 | an error answer, a panic (exit status 101) or any other end | could not be drawn: the reason |
 | an answer the protocol does not allow | worker broke the protocol: why |
+| no worker started, at the limit on new workers | not tried: its worker ended too many times |
 
 The reason is the worker's error answer, the message of its panic, the
 first line it wrote on its standard error, or the signal or exit status
@@ -471,6 +504,9 @@ cannot show, and ends with a failure. The first of these that holds is told:
 
 ## What the limits do not cover
 
+- The limit on new workers holds for one PDF. A document that shows several
+  PDFs, which is not built yet, would start workers up to the limit for each
+  of them, unless they share one limit.
 - The worker can read any file the user can. The limits bound what a
   file costs, not what the worker may reach.
 - The CPU time limit and the heap limit have been checked in tests on
