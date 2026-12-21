@@ -9,9 +9,10 @@
 //!
 //! The documents are synthetic: 43, 1000, 10 000 and 100 000 pages of 200
 //! by 283 points, A4's ratio, in a window of 80 columns and 24 rows of cells
-//! of 10 by 20 pixels, each page a few dozen rows of picture. The worker is left out:
-//! a page's job is noted when it starts, and its picture comes with the next
-//! read. The terminal's writes are made in memory and not timed apart.
+//! of 10 by 20 pixels, each page a few dozen rows of picture. The worker is
+//! left out: a page's job is noted when it starts, and its picture comes
+//! with the next read. The terminal's writes are made in memory and not
+//! timed apart.
 //!
 //! For each document it prints the layout's line count, the layouts made, the
 //! time of the rounds in which a page's picture had arrived, and the time of

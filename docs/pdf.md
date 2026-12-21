@@ -73,7 +73,7 @@ The worker is the kiri binary itself, started with `--worker` as its first
 argument:
 
 ```text
-kiri --worker 2 10 2147483648
+kiri --worker 2 10 2048000000
 ```
 
 The words after `--worker` are the protocol the pager uses (`2`), the CPU
@@ -100,7 +100,7 @@ another version, and this check catches it. A worker given another number
 answers with an error and ends:
 
 ```text
-ERROR 40
+ERROR 38
 kiri's worker uses protocol 2, not "1"
 ```
 
@@ -152,10 +152,11 @@ answers an open: the document has 2 pages, and each line is a page's width
 and height in points (72 to the inch). Every page is listed, up to 100000
 pages; a PDF with more is refused, by the worker and by the pager. A PDF
 near that many pages opens, but is very slow to use: with 100000 pages, the
-pager stops for about 0.4 s each time a drawn page arrives. A page's size is the part of its media box that
-its crop box keeps, turned by its rotation. A page whose box is empty or
-absurd (a side over 1,000,000 points) is listed as A4, as hayro would draw
-it, and asking for it is answered with an error.
+pager stops for about 0.4 s each time a drawn page arrives. A page's size
+is the part of its media box that its crop box keeps, turned by its
+rotation. A page whose box is empty or absurd (a side over 1,000,000
+points) is listed as A4, as hayro would draw it, and asking for it is
+answered with an error.
 
 When the open named a file, the answer starts with a line that tells which
 file the worker mapped, and as it was then:
