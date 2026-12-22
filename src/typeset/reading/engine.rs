@@ -59,8 +59,6 @@ pub struct Reading {
     pub wide: Wide,
     /// Whether headings start on whole rows, as `snap_to_rows` says.
     pub snap: bool,
-    /// How large the text and the pictures are, in whole percent.
-    pub zoom: u16,
     /// The scaled pictures, kept between layouts, under the image budget.
     pub pictures: Rc<RefCell<PictureCache>>,
     /// The glyphs drawn, which every part drawn shares.
@@ -68,15 +66,14 @@ pub struct Reading {
 }
 
 impl Reading {
-    /// The reading mode of the tests: no pictures, the fixture fonts, wide
-    /// blocks wrapped, and the zoom at 100 %.
+    /// The reading mode of the tests: no pictures, the fixture fonts and
+    /// wide blocks wrapped.
     #[cfg(test)]
     pub(crate) fn fixture() -> Self {
         Self {
             fonts: Rc::new(Fonts::fixture()),
             wide: Wide::Wrap,
             snap: false,
-            zoom: 100,
             pictures: Default::default(),
             glyphs: Default::default(),
         }
@@ -392,6 +389,7 @@ pub fn lines(blocks: &[impl Laid], ids: &[Ids], reading: &Reading, setting: &Set
         diagrams,
         cell,
         inline_errors,
+        zoom: inputs.zoom,
         reading,
     };
     let mut page = page::lay_out_from(

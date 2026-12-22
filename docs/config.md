@@ -110,8 +110,8 @@ animation_plays = 3
 # Wide below.
 wide = "wrap"
 
-# How large reading mode shows text and pictures, from 0.5 to 2; see Zoom
-# below.
+# How large reading mode shows text and pictures, and a PDF its pages, from
+# 0.5 to 2; see Zoom below.
 zoom = 1
 
 # Experimental: whether reading mode starts headings on whole terminal
@@ -902,17 +902,36 @@ zoom until the window is full, and then wide content scrolls or wraps as
 [Wide](#wide) says. Printing zooms too. The text layout does not zoom: it
 follows the terminal's font, which is changed in the terminal.
 
+A PDF is zoomed too, in reading mode and without it, in the pager and when
+printing. At `1` a page is its natural size at 96 dpi in CSS pixels, so an A4
+page is 794 of them wide and its text the size of reading mode's. A page is
+never wider than the window: in a narrower window it is as wide as the window,
+and a page narrower than the window stands in its middle.
+
 In the pager, `z` makes the text and the pictures one step larger and `Z`
 one step smaller: 50, 67, 80, 90, 100, 110, 125, 150, 175 and 200 %. A zoom
 between two steps moves to the next step in the direction pressed. The
 change lasts until kiri exits and is not saved; to keep a zoom, set
 `zoom`. The key works in text mode too, and the zoom is there when `M`
-turns reading mode on.
+turns reading mode on. On a PDF the status line says how large the page at the
+top of the view is shown, with a star when the window holds it below the zoom,
+as `zoom: 80 %*`. `z` goes no further once the page is held, and `Z` goes to
+the first step that makes it smaller.
 
-In reading mode Ctrl with the mouse wheel zooms the same way: a notch up
+In reading mode and on a PDF Ctrl with the mouse wheel zooms the same way: a notch up
 is `z`, a notch down is `Z`. In the text layout Ctrl with the wheel only
-scrolls, as the wheel does, and the zoom stays as it is. Whether the
+scrolls a Markdown document, as the wheel does, and the zoom stays as it is. Whether the
 terminal passes Ctrl with the wheel on to kiri is the terminal's choice.
+
+On a PDF `v` zooms once so that one page fills the window and puts it at the
+top, and the status line says the zoom it came to, which may be under 50 % or
+over 200 %. `z` and `Z` go on from there, and `V` goes back to 100 %, wherever
+`z` works.
+
+On a PDF Space and `b` stop at the tops of the pages, taking a window at a time
+through a page taller than the window, and `PgDn` and `PgUp` move a window.
+The top of a last page that fits in the window is as far as the view goes: `G`
+and `End` put it at the top of the window.
 
 Blocks that reading mode lays out as cells do not zoom: an image file shown
 alone, an error and the header of a file. They stay as the text layout draws
@@ -1169,7 +1188,7 @@ html_tags = "hide"
 | `KIRI_MOUSE` | Whether the pager takes the mouse; see [Mouse](#mouse) |
 | `KIRI_READING` | Whether reading mode is on; see [Reading](#reading) |
 | `KIRI_WIDE` | How wide code and tables show in reading mode: `wrap` or `scroll`; see [Wide](#wide) |
-| `KIRI_ZOOM` | How large reading mode shows text and pictures, from 0.5 to 2; see [Zoom](#zoom) |
+| `KIRI_ZOOM` | How large reading mode shows text and pictures, and a PDF its pages, from 0.5 to 2; see [Zoom](#zoom) |
 | `KIRI_SNAP_TO_ROWS` | Whether reading mode starts headings on whole rows; see [Snap to rows](#snap-to-rows) |
 | `KIRI_STICKY_HEADER` | Whether, with several files, the file's name stays on the top row of the pager; see [Sticky header](#sticky-header) |
 | `KIRI_MODE` | Which terminal features to use; see [Mode](#mode) |

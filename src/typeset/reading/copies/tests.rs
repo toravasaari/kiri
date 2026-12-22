@@ -28,7 +28,6 @@ fn inputs(caps: Capabilities) -> Inputs {
             fonts: Rc::new(Fonts::fixture()),
             wide: Wide::Wrap,
             snap: false,
-            zoom: 100,
         }),
         ..Inputs::new(caps)
     }

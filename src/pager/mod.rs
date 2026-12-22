@@ -174,7 +174,7 @@ pub struct Planned<'a> {
 /// The pager asks for them again when the document is read again, when
 /// reading mode turns on or off and when the cells change, and loads
 /// those it does not hold, the ones nearest the view first.
-pub type Planner<'a> = Box<dyn FnMut(Planned<'_>, &Capabilities, bool) -> Vec<Job> + 'a>;
+pub type Planner<'a> = Box<dyn FnMut(Planned<'_>, &Capabilities, bool, PageRoom) -> Vec<Job> + 'a>;
 
 impl Options<'_> {
     /// A window's width to decide the layout, searches that treat case as
@@ -565,22 +565,20 @@ impl Origin<'_, '_> {
     /// Plans the images the content of `view` wants for the mode and the
     /// cells of `inputs`, which are then the images shown, in that order.
     fn plan(&mut self, planned: Planned, view: ViewId, inputs: &mut Inputs) {
-        let reading = inputs.reading.is_some();
+        let (reading, room) = (inputs.reading.is_some(), inputs.page_room());
         self.planned = match self.planner.as_mut() {
-            Some(plan) => plan(planned, &inputs.caps, reading),
+            Some(plan) => plan(planned, &inputs.caps, reading, room),
             None => Vec::new(),
         };
         self.planned_for = Some((view, reading, cell_size(&inputs.caps)));
-        self.planned_room =
-            (self.planned.iter().any(Job::is_page)).then(|| PageRoom::of(&inputs.caps));
+        self.planned_room = (self.planned.iter().any(Job::is_page)).then_some(room);
         inputs.images.shown = self.planned.iter().map(|job| job.key.clone()).collect();
     }
 
-    /// Whether the images planned are for a room other than that of `caps`:
-    /// the keys of the pages of a PDF follow the window's width.
-    fn room_changed(&self, caps: &Capabilities) -> bool {
-        self.planned_room
-            .is_some_and(|room| room != PageRoom::of(caps))
+    /// Whether the images planned are for a room other than `room`: the keys
+    /// of the pages of a PDF follow the window's width.
+    fn room_changed(&self, room: PageRoom) -> bool {
+        self.planned_room.is_some_and(|planned| planned != room)
     }
 
     /// Has the loads load the planned images that `images` does not hold,

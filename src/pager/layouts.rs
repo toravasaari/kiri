@@ -581,6 +581,10 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
             (size, width),
             caps,
         );
+        // The window is fitted, so the pages have their new size, and nothing
+        // has read the kept place yet.
+        let next = &mut self.state.document_mut().next;
+        next.scale_place(content, self.tools.inputs);
         self.plan(sheet, view);
         (sheet, view, self.tools.inputs.caps.clone())
     }
@@ -659,7 +663,7 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
         let source = &mut self.tools.source;
         let now = (view, inputs.reading.is_some(), cell_size(&inputs.caps));
         // Before the plan, which notes the room it is for.
-        let room_changed = source.room_changed(&inputs.caps);
+        let room_changed = source.room_changed(inputs.page_room());
         // A hold that is on ends [`REST`] after this change of the room too.
         let ends = self.tools.terminal.now() + REST;
         if room_changed && self.state.settling.is_some() {

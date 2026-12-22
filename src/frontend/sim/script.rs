@@ -728,7 +728,6 @@ impl Sim {
                 fonts: Rc::new(Fonts::fixture()),
                 wide: Wide::Wrap,
                 snap: false,
-                zoom: 100,
             }),
             planner: Some(planner(reloads, brought, inline_keys)),
             ..Options::new(SearchCase::Smart)
@@ -774,7 +773,7 @@ fn planner<'a>(
     brought: Vec<String>,
     inline: Vec<String>,
 ) -> crate::pager::Planner<'a> {
-    Box::new(move |_, _, reading| {
+    Box::new(move |_, _, reading, _| {
         let brought = (reloads.get() > 0).then_some(&brought);
         let brought = brought.into_iter().flatten().map(|key| Job::file(key));
         let inline = reading.then_some(&inline).into_iter().flatten();

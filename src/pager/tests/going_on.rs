@@ -4,14 +4,16 @@
 use std::ops::Range;
 use std::time::Instant;
 
+use super::pdf_ahead::{A4_HEIGHT, pages, pages_tall};
 use super::reading::reading_on;
 use crate::pager::extend::{NEAR, first_frame, near, went_on};
 use crate::present::output;
+use crate::session::pages::next_page;
 use crate::session::view::{Anchor, Motion, Need, View};
 use crate::testing::long;
 use crate::typeset::caps::Capabilities;
 use crate::typeset::driver::{self, Content};
-use crate::typeset::inputs::Inputs;
+use crate::typeset::inputs::{Inputs, NearPages};
 use crate::typeset::laid::Laid;
 use crate::typeset::model::Document;
 use crate::typeset::parse::parse;
@@ -206,6 +208,53 @@ fn a_page_down_at_the_frontier_lays_out_the_next_page_and_not_the_whole_layout()
     );
     assert_eq!((shown.top(), shown.need()), (wanted, None));
     assert_eq!(shown, view(&laid, &inputs, wanted, 20));
+}
+
+#[test]
+fn a_page_turn_inside_a_tall_page_waits_for_nothing() {
+    // A page of 57 rows: the window after the first is still in it, so the
+    // turn does not need to know where the next page is.
+    let document = pages_tall(500, A4_HEIGHT);
+    let inputs = Inputs::new(Capabilities {
+        height: Some(24),
+        ..Capabilities::kitty_with_cells(80)
+    });
+    let (laid, _) = first_page(&document, &inputs);
+    let mut shown = view(&laid, &inputs, 0, 23);
+    assert_eq!(laid.map().line_of(&Pos::block(0, &[1])), None);
+    next_page(&mut shown, laid.map(), (laid.len(), 500));
+    assert_eq!((shown.top(), shown.need()), (23, None));
+}
+
+#[test]
+fn a_page_turn_waits_for_a_page_that_is_not_laid_out() {
+    // Pages of 20 rows, which fit in the window.
+    let document = pages(500);
+    // Every page laid as its rows, and the pages past the second as stand-ins.
+    let near = NearPages {
+        pages: 1..=2,
+        rows: 23,
+    };
+    for near_pages in [None, Some(near)] {
+        let mut inputs = Inputs::new(Capabilities {
+            height: Some(24),
+            ..Capabilities::kitty_with_cells(80)
+        });
+        inputs.near_pages = near_pages;
+        let (mut laid, _) = first_page(&document, &inputs);
+        let mut shown = view(&laid, &inputs, 0, 23);
+        let content = Content::Document(&document);
+        let mut waited = false;
+        for number in 1..200 {
+            next_page(&mut shown, laid.map(), (laid.len(), 500));
+            waited |= shown.need().is_some();
+            went_on_until_settled(&mut laid, (content, &inputs), &mut shown);
+            let start = laid.map().line_of(&Pos::block(0, &[number]));
+            assert_eq!(Some(shown.top()), start, "page {}", number + 1);
+        }
+        assert!(waited, "no page was past the lines laid");
+        assert!(!laid.is_whole(), "not the whole layout");
+    }
 }
 
 #[test]

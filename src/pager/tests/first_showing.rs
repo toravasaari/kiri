@@ -171,7 +171,7 @@ fn a_picture_that_arrives_in_view_waits_empty_for_its_still() {
         _ => {}
     }));
     let planner: crate::pager::Planner =
-        Box::new(|_, _, _| vec![crate::images::Job::named("p.png")]);
+        Box::new(|_, _, _, _| vec![crate::images::Job::named("p.png")]);
     let options = Options {
         planner: Some(planner),
         ..Options::new(SearchCase::Smart)

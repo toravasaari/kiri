@@ -60,8 +60,12 @@ mod panel_grip;
 mod pdf_ahead;
 mod pdf_far;
 mod pdf_measure;
+mod pdf_place;
+mod pdf_place_props;
 mod pdf_reload;
 mod pdf_resize;
+mod pdf_turns;
+mod pdf_zoom;
 mod placed;
 mod placement;
 mod reading;
@@ -162,6 +166,10 @@ fn session_for(options: &Options) -> Session {
     session
 }
 
+/// The keys `PgDn` and `PgUp`.
+pub(super) const PAGE_DOWN: &[u8] = b"\x1b[6~";
+pub(super) const PAGE_UP: &[u8] = b"\x1b[5~";
+
 /// A notch of the wheel down at `column` and `row`, from 1.
 pub(super) fn wheel_down(column: usize, row: usize) -> Vec<u8> {
     format!("\x1b[<65;{column};{row}M").into_bytes()
@@ -170,6 +178,16 @@ pub(super) fn wheel_down(column: usize, row: usize) -> Vec<u8> {
 /// A notch of the wheel up at `column` and `row`, from 1.
 pub(super) fn wheel_up(column: usize, row: usize) -> Vec<u8> {
     format!("\x1b[<64;{column};{row}M").into_bytes()
+}
+
+/// [`wheel_down`] with Ctrl held.
+pub(super) fn ctrl_wheel_down(column: usize, row: usize) -> Vec<u8> {
+    format!("\x1b[<81;{column};{row}M").into_bytes()
+}
+
+/// [`wheel_up`] with Ctrl held.
+pub(super) fn ctrl_wheel_up(column: usize, row: usize) -> Vec<u8> {
+    format!("\x1b[<80;{column};{row}M").into_bytes()
 }
 
 /// A terminal that gives the reads in `keys`, one a call, with the
@@ -193,6 +211,8 @@ struct Fake {
     hook: Option<Box<dyn FnMut(usize)>>,
     /// Called on each flush.
     flushed: Option<Box<dyn FnMut()>>,
+    /// Takes, for each frame, how many reads there had been before it.
+    reads: Option<std::rc::Rc<std::cell::RefCell<Vec<usize>>>>,
     /// What each frame showed, as the scene meant it.
     seen: Vec<Seen>,
     /// The bytes of decoded pictures the store held after each frame, with
@@ -220,6 +240,7 @@ impl Fake {
             typing: None,
             hook: None,
             flushed: None,
+            reads: None,
             seen: Vec::new(),
             held: Vec::new(),
             copied: Vec::new(),
@@ -398,6 +419,9 @@ impl Terminal for Fake {
 
     fn drew(&mut self, scene: &Scene<'_>, rows: &dyn Fn(&Line) -> u8) {
         self.seen.push(Seen::of(scene, rows));
+        if let Some(reads) = &self.reads {
+            reads.borrow_mut().push(self.waits.len());
+        }
     }
 
     fn holds(&mut self, images: &Images, copies: &dyn Fn() -> Copies) {

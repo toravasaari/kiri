@@ -122,7 +122,7 @@ impl Camera {
 /// The planner of a run: the photos each document shows, as files to
 /// decode, keyed with the number of the document.
 fn planner<'a>() -> Planner<'a> {
-    Box::new(|planned, _, _| match planned.content {
+    Box::new(|planned, _, _, _| match planned.content {
         Content::Document(document) => (crate::typeset::images::plan::shown_urls(document)
             .into_iter())
         .map(|url| Job {

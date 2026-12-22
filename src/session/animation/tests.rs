@@ -809,7 +809,6 @@ fn reading_page_of(text: &str, pictures: &[(&str, usize)], height: u32) -> (Vec<
         fonts: std::rc::Rc::new(crate::typeset::reading::Fonts::fixture()),
         wide: crate::typeset::reading::page::Wide::Wrap,
         snap: false,
-        zoom: 100,
     });
     inputs.images = images;
     let document = crate::typeset::parse::parse(text);
@@ -857,7 +856,6 @@ fn inputs_on(images: Images, cell: (u16, u16)) -> crate::typeset::inputs::Inputs
         fonts: std::rc::Rc::new(crate::typeset::reading::Fonts::fixture()),
         wide: crate::typeset::reading::page::Wide::Wrap,
         snap: false,
-        zoom: 100,
     });
     inputs.images = images;
     inputs

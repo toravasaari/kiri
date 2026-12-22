@@ -275,8 +275,8 @@ impl PanelScroll {
         let top = match motion {
             Motion::Down(n) => top.saturating_add(n),
             Motion::Up(n) => top.saturating_sub(n),
-            Motion::PageDown => top.saturating_add(shown),
-            Motion::PageUp => top.saturating_sub(shown),
+            Motion::PageDown | Motion::TurnDown => top.saturating_add(shown),
+            Motion::PageUp | Motion::TurnUp => top.saturating_sub(shown),
             Motion::HalfPageDown => top.saturating_add(shown / 2),
             Motion::HalfPageUp => top.saturating_sub(shown / 2),
             Motion::Start => 0,

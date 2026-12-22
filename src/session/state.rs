@@ -15,7 +15,7 @@ use crate::present::keys::{Decoder, Key};
 use crate::session::animation::{self, Animator, Pacing, Pause};
 use crate::session::areas::{self, Areas, Role, Route};
 use crate::session::commands::Topic;
-use crate::session::commands::{self, Action};
+use crate::session::commands::{self, Action, ZoomTo};
 use crate::session::deck::{Card, Deck, Routed};
 use crate::session::document::{Changed, DocumentState, Jump, Next, Went};
 use crate::session::edition::{self, Edition, Held, Moves};
@@ -26,6 +26,7 @@ use crate::session::follow::{self, Left, Opening, Return, Turn};
 use crate::session::frame::Layout;
 use crate::session::history::{Ahead, Back, History};
 use crate::session::links::{Kind, Links};
+use crate::session::pages::zoom_said;
 use crate::session::panels::Pressed;
 use crate::session::polls::Polls;
 use crate::session::prompt::Prompt;
@@ -42,7 +43,9 @@ use crate::typeset::align::Align;
 use crate::typeset::color::{Color, Rgb};
 use crate::typeset::diagnostic::{Code, Diagnostic};
 use crate::typeset::driver::Content;
+use crate::typeset::images::size::{PageRoom, page_zoom_step};
 use crate::typeset::locate::{Hidden, Map};
+use crate::typeset::model::PdfPage;
 use crate::typeset::position::Pos;
 use crate::typeset::reading::{DEFAULT_ZOOM, zoom_step};
 use crate::typeset::style::{Line, Style};
@@ -154,8 +157,9 @@ pub(crate) struct State {
     /// Whether, with several files, the view has a sticky row over its top,
     /// as the `sticky_header` setting asks.
     pub(crate) sticky_header: bool,
-    /// How large reading mode shows text and pictures, in whole percent: the
-    /// setting, until `z` and `Z` change it for the run.
+    /// How large reading mode shows text and pictures, and a PDF its pages,
+    /// in whole percent: the setting, until `z`, `Z`, `V` and `v` change it
+    /// for the run.
     pub(crate) zoom: u16,
     /// How the animations play, and whether a terminal that plays them
     /// by redrawing is on: what the animator of each document is made
@@ -276,6 +280,11 @@ pub(super) enum Missing {
     Named,
     /// The place is not shown, so the view cannot go to it.
     Shown,
+}
+
+/// What the status line says of a zoom of `percent`.
+pub(crate) fn zoom_words(percent: u16) -> String {
+    format!("zoom: {percent} %")
 }
 
 impl State {
@@ -417,13 +426,14 @@ impl State {
     /// or a new one when there was none. After a reload the view stays on
     /// the block it was on, and following on auto moves on from there to a
     /// change, whose lines are tinted at `now` when the colours allow it.
-    /// The view has a sticky row over its top where `covers` say.
+    /// The view has a sticky row over its top where `covers` say, and goes no
+    /// further down than line `stop`, when there is one.
     pub(crate) fn view_for(
         &mut self,
         view: Option<View>,
         (heights, (lines, map), (rows, whole)): Laid,
         (tintable, now): (bool, Instant),
-        covers: Vec<Range<usize>>,
+        (covers, stop): (Vec<Range<usize>>, Option<usize>),
     ) -> View {
         let doc = doc!(self);
         let need = (doc.edition.as_ref())
@@ -431,21 +441,25 @@ impl State {
             .and_then(|(edition, held)| held.get(edition).cloned());
         let Some(old) = view else {
             let mut view = View::new(heights, rows).covering(covers);
+            view.stop_at(stop);
             view.set_whole(whole);
             return view;
         };
         // Lines made again for the same content keep a blank top line as it
-        // is; otherwise it goes to the start of the next block.
-        let exact = std::mem::take(&mut doc.next.keep_top);
+        // is, as does the reader's place in a PDF; otherwise it goes to the
+        // start of the next block.
+        let exact = std::mem::take(&mut doc.next.keep_top) || doc.next.page.is_some();
         let anchor = (doc.edition.as_ref())
             .zip(doc.next.anchor.take())
             .and_then(|(edition, held)| held.get(edition).cloned());
         // Without an anchor, as in a step test that did not lay the
         // document out through the pager, the top line stays the same line.
         let mut view = View::at(heights.clone(), rows, old.top()).covering(covers);
+        view.stop_at(stop);
         view.set_whole(whole);
         if let Some(anchor) = anchor {
             view.restore(&anchor, map, exact);
+            doc.next.put_at(view.top());
         }
         // A jump the layout was still reaching goes on in the new one: it
         // names a place, which the old lines do not say.
@@ -621,7 +635,7 @@ impl State {
                 Some(effects) => return effects,
                 None => layout.view.scroll(Motion::Down(1)),
             },
-            Some(Action::Move(motion)) => layout.view.scroll(motion),
+            Some(Action::Move(motion)) => self.travel(motion, layout),
             // The help and the prompt need a row besides the status line's.
             Some(Action::Help | Action::Search) if !layout.status.bar => {}
             // The document stays where it is while the help is laid out.
@@ -646,7 +660,8 @@ impl State {
                 return vec![Effect::FlipWide, Effect::Relayout { reuse: false }];
             }
             Some(Action::Snap) => return self.flip_snap(now),
-            Some(Action::Zoom { larger }) => return self.step_zoom(larger, layout, run, now),
+            Some(Action::FitPage) => return self.zoom_to_page(layout, now),
+            Some(Action::Zoom(to)) => return self.step_zoom(to, layout, run, now),
             Some(Action::Widths) => return self.widths(layout, now),
             Some(Action::Background) => return self.flip_background(),
             Some(Action::Sideways(step)) => {
@@ -932,6 +947,8 @@ impl State {
             let next = &mut doc!(self).next;
             next.anchor = place;
             next.keep_top = true;
+            // The history's place is not the one the reader was at here.
+            next.page = None;
         }
     }
 
@@ -1253,22 +1270,53 @@ impl State {
         ]
     }
 
-    /// Answers `z` and `Z`: reading mode's text and pictures one step larger
-    /// or smaller, for the run, and a word on the status line for a while
-    /// about how large they are now. Text mode takes the zoom too, for when
-    /// reading mode comes back; without images there is no reading mode.
-    fn step_zoom(&mut self, larger: bool, layout: &Layout, run: &Run, now: Instant) -> Vec<Effect> {
-        if !run.fine_images {
-            self.told = Some(Told::new(NEEDS_IMAGES));
+    /// Answers `z`, `Z` and `V`: reading mode's text and pictures, or the
+    /// pages of a PDF, one step larger or smaller, or at 100 %, for the run.
+    fn step_zoom(&mut self, to: ZoomTo, layout: &Layout, run: &Run, now: Instant) -> Vec<Effect> {
+        if !self.can_zoom(layout, run) {
             return Vec::new();
         }
-        self.zoom = zoom_step(self.zoom, larger);
-        let later = if layout.status.reading {
-            ""
-        } else {
-            " (reading mode)"
+        let larger = to == ZoomTo::Larger;
+        let zoom = match (to, layout.top_page()) {
+            (ZoomTo::Normal, _) => DEFAULT_ZOOM,
+            (_, Some((page, room))) => page_zoom_step(page.points(), room, larger),
+            (_, None) => zoom_step(self.zoom, larger),
         };
-        let said = format!("zoom: {} %{later}", self.zoom);
+        self.set_zoom(zoom, layout.top_page(), layout, now)
+    }
+
+    /// Whether a zoom is one the reader can see, and says why not when it is
+    /// not. Text mode takes the zoom too, for when reading mode comes back;
+    /// without images there is no reading mode. A PDF needs only pictures of
+    /// any kind.
+    fn can_zoom(&mut self, layout: &Layout, run: &Run) -> bool {
+        let can = run.fine_images || layout.shown.pages.is_some();
+        if !can {
+            self.told = Some(Told::new(NEEDS_IMAGES));
+        }
+        can
+    }
+
+    /// Makes `zoom` the run's, with a word on the status line for a while
+    /// about how large the document is now. On a PDF the word is of the page
+    /// `said_of`, with a star when the window holds it below the zoom.
+    pub(crate) fn set_zoom(
+        &mut self,
+        zoom: u16,
+        said_of: Option<(&PdfPage, PageRoom)>,
+        layout: &Layout,
+        now: Instant,
+    ) -> Vec<Effect> {
+        self.zoom = zoom;
+        let said = if let Some((page, room)) = said_of {
+            zoom_said(page.points(), PageRoom { zoom, ..room })
+        } else {
+            let later = match layout.shows_zoom() {
+                true => "",
+                false => " (reading mode)",
+            };
+            zoom_words(zoom) + later
+        };
         self.told = Some(Told::fading(said, now));
         vec![
             Effect::SetZoom(self.zoom),
@@ -1574,8 +1622,8 @@ impl State {
     /// with `under` the area under the pointer and `through` whether no
     /// card holds it: over the contents bar it scrolls the bar's list,
     /// with Ctrl or without; anywhere else it is the document's move, as
-    /// it always was, which is the `Err`. With Ctrl in reading mode the
-    /// `Err` is the zoom of `z` (up) or `Z` (down), so there is one zoom.
+    /// it always was, which is the `Err`. With Ctrl in reading mode or on a
+    /// PDF the `Err` is the zoom of `z` (up) or `Z` (down), so there is one zoom.
     fn wheeled(
         &mut self,
         (down, ctrl): (bool, bool),
@@ -1584,8 +1632,11 @@ impl State {
     ) -> Result<Vec<Effect>, Action> {
         let in_bar = through && under.is_some_and(|under| under.role == Role::Contents);
         if !in_bar {
-            if ctrl && layout.status.reading {
-                return Err(Action::Zoom { larger: !down });
+            if ctrl && layout.shows_zoom() {
+                return Err(Action::Zoom(match down {
+                    true => ZoomTo::Smaller,
+                    false => ZoomTo::Larger,
+                }));
             }
             return Err(Action::Move(match down {
                 true => Motion::Down(commands::WHEEL),
@@ -1750,9 +1801,11 @@ impl State {
             keep_top: _,
             changes: _,
             hashes: _,
+            page,
         } = &mut doc.next;
         *anchor = anchor.take().and_then(|held| held.align(moves, edition));
         *need = need.take().and_then(|held| held.align(moves, edition));
+        *page = page.take().and_then(|held| held.align(moves, edition));
         let Links { selected } = &mut doc.links;
         *selected = selected.take().and_then(|held| held.align(moves, edition));
         self.history.align(edition.view(), moves, edition);

@@ -23,7 +23,6 @@ fn inputs() -> Inputs {
             fonts: Rc::new(Fonts::fixture()),
             wide: Wide::Wrap,
             snap: false,
-            zoom: 100,
         }),
         ..Inputs::new(Capabilities {
             cell_pixels: Some((10, 20)),
@@ -64,6 +63,7 @@ fn picture(inputs: &Inputs, url: &str, width: f32) -> Picture {
         diagrams: 0,
         cell: (10, 20),
         inline_errors: false,
+        zoom: inputs.zoom,
         reading: inputs.reading.as_ref().expect("reading mode"),
     };
     let image = model::Image {

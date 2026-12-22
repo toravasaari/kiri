@@ -154,6 +154,7 @@ fn a_page_of_a_ratio_of_ten_thousand_is_drawn_one_pixel_wide() {
         cell: (10, 20),
         columns: 80,
         rows: 297,
+        zoom: 100,
     };
     let fit = page_fit(PdfPage::new(1, wide, tall).points(), room).unwrap();
     assert_eq!(fit.size.width, 1);
@@ -199,6 +200,8 @@ fn a_page_is_drawn_as_big_as_its_box_whatever_hayros_size() {
             cell: (1, 1),
             columns: width,
             rows: u16::MAX,
+            // Past the page's size: only the room bounds it.
+            zoom: u16::MAX,
         };
         let fit = page_fit(page.points(), room).unwrap();
         let drawn = pdf.draw(0, fit.size.width).unwrap();

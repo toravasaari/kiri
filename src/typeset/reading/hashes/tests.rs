@@ -28,7 +28,6 @@ fn inputs(width: u16, images: Images) -> Inputs {
             fonts: Rc::new(Fonts::fixture()),
             wide: Wide::Wrap,
             snap: false,
-            zoom: 100,
         }),
         images,
         ..Inputs::new(Capabilities {

@@ -28,7 +28,6 @@ fn inputs(width: u16, wide: Wide, front_matter: FrontMatterStyle) -> Inputs {
             fonts: Rc::new(crate::typeset::reading::Fonts::fixture()),
             wide,
             snap: false,
-            zoom: 100,
         }),
         front_matter,
         caps,

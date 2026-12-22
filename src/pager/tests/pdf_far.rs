@@ -4,11 +4,11 @@
 //! stays where the move put it across the layouts the view's coming near one
 //! makes.
 
-use super::pdf_ahead::{A4_HEIGHT, COLUMNS, PAGE_LINES, ROWS, caps, drive, pages_of};
+use super::pdf_ahead::{A4_HEIGHT, COLUMNS, PAGE_LINES, ROWS, caps, drive, pages_tall};
 use super::*;
 use crate::present::seen::Seen;
 
-/// The frames' screens of `count` pages of 200 by 283 points, 57 rows each
+/// The frames' screens of `count` pages of 600 by 849 points, 57 rows each
 /// in a window of 80 × 24, as the pager draws them for `keys`.
 fn screens(count: usize, keys: &[&[u8]]) -> Vec<Seen> {
     screens_resized(count, keys, None)
@@ -16,7 +16,7 @@ fn screens(count: usize, keys: &[&[u8]]) -> Vec<Seen> {
 
 /// [`screens`], with the window one row taller at read `resize`.
 fn screens_resized(count: usize, keys: &[&[u8]], resize: Option<usize>) -> Vec<Seen> {
-    screens_of(pages_of(count, A4_HEIGHT), keys, resize)
+    screens_of(pages_tall(count, A4_HEIGHT), keys, resize)
 }
 
 /// [`screens_resized`] for `document`.
@@ -100,7 +100,7 @@ fn a_wheel_burst_up_from_the_end_never_shows_a_stand_in_and_moves_three_rows_a_n
 
 #[test]
 fn a_page_down_run_never_shows_a_stand_in_and_moves_alike_each_time() {
-    let mut keys: Vec<&[u8]> = vec![b" "; 120];
+    let mut keys: Vec<&[u8]> = vec![PAGE_DOWN; 120];
     keys.push(b"q");
     let seen = screens(100, &keys);
     seen.iter()
@@ -165,10 +165,10 @@ fn pages_of_different_sizes_never_show_a_stand_in_and_do_not_make_a_layout_for_e
     // Pages of 57 rows among pages of 100 rows (a short one of 10, a tall
     // of 297): the pages the window covers differ in number from place to
     // place.
-    let sizes = [A4_HEIGHT, 140.0, 1500.0, A4_HEIGHT, 60.0];
+    let sizes = [A4_HEIGHT, 420.0, 4500.0, A4_HEIGHT, 180.0];
     let page = |number: usize| {
         let height = sizes[number % sizes.len()];
-        Block::PdfPage(PdfPage::new(number, 200.0, height))
+        Block::PdfPage(PdfPage::new(number, 600.0, height))
     };
     let document = Document::new((1..=120).map(page).collect());
     let wheel = wheel_up(5, 3);
@@ -197,7 +197,7 @@ fn a_layout_made_for_an_anchor_at_a_far_page_has_that_pages_rows_at_the_top() {
     // The anchor is the place the view was at, the 30th row of page 50, as
     // after a reread that made the layout again: the first layout the view
     // is put in has the page as its rows, before the check ever runs.
-    let document = pages_of(100, A4_HEIGHT);
+    let document = pages_tall(100, A4_HEIGHT);
     let mut inputs = Inputs::new(caps());
     let anchor = Anchor::At {
         pos: Pos::block(0, &[49]),
@@ -207,7 +207,7 @@ fn a_layout_made_for_an_anchor_at_a_far_page_has_that_pages_rows_at_the_top() {
     inputs.near_pages = near_of(
         Content::Document(&document),
         (Some(&anchor), None),
-        &inputs.caps,
+        &inputs,
         rows,
     );
     assert!(inputs.near_pages.is_some(), "a PDF has a near range");
@@ -267,14 +267,14 @@ fn a_first_frame_at_a_far_page_builds_the_tails_of_the_map_a_few_times() {
     use crate::typeset::position::Pos;
     // Each page the layout adds empties the tails of the map, and asking
     // for the place after each page builds them again over the whole map.
-    let document = pages_of(2000, A4_HEIGHT);
+    let document = pages_tall(2000, A4_HEIGHT);
     let content = Content::Document(&document);
     let mut inputs = Inputs::new(caps());
     let anchor = Anchor::At {
         pos: Pos::block(0, &[1500]),
         lines: 0,
     };
-    inputs.near_pages = near_of(content, (Some(&anchor), None), &inputs.caps, 23);
+    inputs.near_pages = near_of(content, (Some(&anchor), None), &inputs, 23);
     assert!(inputs.near_pages.is_some());
     let mut laid = Laid::begin(content, 0, &inputs);
     laid.map();

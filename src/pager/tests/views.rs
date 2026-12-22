@@ -120,7 +120,7 @@ fn an_opened_view_plans_its_images_by_its_own_file() {
     type Calls = Rc<RefCell<Vec<(usize, Vec<Option<PathBuf>>)>>>;
     let calls = Calls::default();
     let record = Rc::clone(&calls);
-    let planner: Planner<'_> = Box::new(move |planned, _, _| {
+    let planner: Planner<'_> = Box::new(move |planned, _, _, _| {
         let paths = planned.paths.iter().map(|path| path.map(Path::to_path_buf));
         record.borrow_mut().push((planned.first, paths.collect()));
         Vec::new()
