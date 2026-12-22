@@ -15,7 +15,9 @@
 //! - Space and `b` stop at the tops of the pages, taking a window where the
 //!   rest of the page is taller than it, and PgDn and PgUp move a window;
 //! - the top of a last page that fits in the window is the last stop, and a
-//!   reader at a page's top is on that page, also there.
+//!   reader at a page's top is on that page, also there;
+//! - `v` moves the reader to the top of the page it zooms to, and `V` moves
+//!   nothing.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -29,7 +31,7 @@ use super::*;
 use crate::images::Source;
 use crate::load::testing::Arrival;
 use crate::testing::props_config;
-use crate::typeset::images::size::{PageRoom, page_rows, page_zoom_step};
+use crate::typeset::images::size::{PageRoom, page_filling_zoom, page_rows, page_zoom_step};
 
 /// The window at the start, in columns and rows.
 const START: (u16, u16) = (120, 24);
@@ -58,6 +60,9 @@ enum Event {
     /// `z` and `Z`.
     Larger,
     Smaller,
+    /// `v` and `V`.
+    Fill,
+    Natural,
     /// The window takes another width and height.
     Resize(u16, u16),
     /// The window takes the size it started with.
@@ -85,6 +90,8 @@ impl Event {
             Self::EndKey => b"\x1b[F",
             Self::Larger => b"z",
             Self::Smaller => b"Z",
+            Self::Fill => b"v",
+            Self::Natural => b"V",
             Self::Resize(..) | Self::Home | Self::Rest | Self::Arrive => return None,
         })
     }
@@ -202,6 +209,26 @@ impl Model {
         }
     }
 
+    /// The page that `v` takes: the one at the top of the window when it is
+    /// there from its top and whole, and otherwise the one with the most
+    /// rows, the upper one on a tie.
+    fn page_to_fill(&self) -> usize {
+        let heights = self.heights();
+        if let Some((page, 0)) = self.shows(self.top)
+            && heights[page] <= self.window()
+        {
+            return page;
+        }
+        let mut rows = vec![0; self.pages.len()];
+        for line in self.top..self.top + self.window() {
+            if let Some((page, _)) = self.shows(line) {
+                rows[page] += 1;
+            }
+        }
+        let most = rows.iter().copied().max().unwrap_or(0);
+        rows.iter().position(|&seen| seen == most).unwrap_or(0)
+    }
+
     /// The top line that the place is shown at.
     fn placed(&self) -> usize {
         self.line().min(self.last_top())
@@ -290,6 +317,16 @@ impl Model {
                 let larger = matches!(event, Event::Larger);
                 self.zoom = page_zoom_step(self.pages[page], room, larger);
             }
+            Event::Fill => {
+                let page = self.page_to_fill();
+                let filled = page_filling_zoom(self.pages[page], self.room(), self.window());
+                if let Some(zoom) = filled {
+                    self.zoom = zoom;
+                    let of = self.heights()[page];
+                    self.place = Place::At { page, into: 0, of };
+                }
+            }
+            Event::Natural => self.zoom = 100,
             Event::Resize(columns, rows) => self.size = (columns, rows),
             Event::Home => self.size = START,
             Event::Rest | Event::Arrive => {}
@@ -423,6 +460,8 @@ fn event() -> impl Strategy<Value = Event> {
         1 => Just(Event::EndKey),
         2 => Just(Event::Larger),
         2 => Just(Event::Smaller),
+        2 => Just(Event::Fill),
+        1 => Just(Event::Natural),
         2 => (30u16..=130, 14u16..=40).prop_map(|(columns, rows)| Event::Resize(columns, rows)),
         2 => Just(Event::Home),
         2 => Just(Event::Rest),
