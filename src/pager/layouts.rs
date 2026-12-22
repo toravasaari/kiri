@@ -41,6 +41,7 @@ use crate::session::state::{REST, State};
 use crate::session::view::{Anchor, View};
 use crate::typeset::caps::Capabilities;
 use crate::typeset::compare;
+use crate::typeset::diagnostic::Diagnostic;
 use crate::typeset::driver::{self, Content};
 use crate::typeset::input::Input;
 use crate::typeset::inputs::{Inputs, NearPages};
@@ -494,6 +495,7 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
             sending,
             settings,
             place,
+            missing_fonts,
         } = options;
         assert!(
             session.reread(base).is_none() || files.is_some(),
@@ -532,6 +534,7 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
                     planner,
                     settings,
                     place,
+                    missing_fonts,
                     hidden: false,
                     planned: Vec::new(),
                     planned_for: None,
@@ -566,6 +569,9 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
             }
             Loaded::record(&mut self.tools.inputs.images, key, image, true);
         }
+        if !pages.is_empty() {
+            self.tell_missing_fonts();
+        }
         // A page at its new width lets go of the pictures of its other
         // widths, which nothing plans: the budget does not weigh them.
         let planned = self.tools.source.planned.iter().map(|job| &job.key);
@@ -587,6 +593,21 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
         next.scale_place(content, self.tools.inputs);
         self.plan(sheet, view);
         (sheet, view, self.tools.inputs.caps.clone())
+    }
+
+    /// Tells the PDF's document, the base whatever view is on top of it, each
+    /// region whose text is left out of its pages and that it does not warn
+    /// of yet. A reread takes the document's warnings, so they are told again
+    /// if the new pages still lack the font.
+    fn tell_missing_fonts(&mut self) {
+        let Some(missing) = &self.tools.source.missing_fonts else {
+            return;
+        };
+        let now = self.tools.terminal.now();
+        for region in missing() {
+            let warning = Diagnostic::missing_font(region);
+            self.state.base.warn_once(warning, now);
+        }
     }
 
     /// Lets go of the pictures past the budget, as the views noted them at

@@ -604,9 +604,10 @@ the system instead:
   SC, TC or KR), then the weight nearest to 400, then the families reading
   mode falls back to (`Noto Sans CJK JP`, say), then the name.
 - When no font fits, the Latin font is used as before, and the text is
-  missing. Printing without the pager says so on stderr, after the last page
-  and once for each region: `Japanese text is left out: no Japanese font is
-  installed`. The pager does not say it yet.
+  missing. kiri says so once for each region, `Japanese text is left out: no
+  Japanese font is installed`: printing on stderr after the last page, the
+  pager on its warning line when a page that lacks the font has come. After a
+  reload it says so again if the text is still left out.
 
 The system's fonts are read only when a page asks for such a font, and the
 choice is kept while the document is open. The chosen file is mapped into

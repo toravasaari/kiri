@@ -43,6 +43,7 @@
 //! decisions, what a key, a poll, a resize, a load or a reload's result asks
 //! for, are in `src/session/step.rs`.
 
+use std::collections::BTreeSet;
 use std::io::{self, Write};
 use std::ops::Range;
 use std::path::Path;
@@ -72,6 +73,7 @@ use crate::term::{Screen, WindowSize};
 use crate::typeset::caps::Capabilities;
 use crate::typeset::caps::PaneView;
 use crate::typeset::driver::Content;
+use crate::typeset::fonts::Region;
 use crate::typeset::images::size::{PageRoom, cell_size};
 use crate::typeset::inputs::Inputs;
 use crate::typeset::laid::Laid;
@@ -154,11 +156,18 @@ pub struct Options<'a> {
     /// when there is nothing to ask. The answer is `None` when tmux does not
     /// tell, and the place known stays.
     pub place: Option<PaneAsk<'a>>,
+    /// The regions whose text is left out of the pages of the PDF shown,
+    /// for want of a font; `None` when no PDF is.
+    pub missing_fonts: Option<MissingFonts<'a>>,
 }
 
 /// What asks for the place of kiri's pane again: `term::tmux::place`, which
 /// the frontend gives the environment.
 pub type PaneAsk<'a> = Box<dyn Fn() -> Option<PaneView> + 'a>;
+
+/// What asks a PDF's worker for the regions its pages lack a font for, without
+/// waiting for the page at work.
+pub type MissingFonts<'a> = Box<dyn Fn() -> BTreeSet<Region> + 'a>;
 
 /// What a planner plans for: the content of a view, the number the keys
 /// of its first document's images carry, and the file each document was
@@ -192,6 +201,7 @@ impl Options<'_> {
             sending: Sending::default(),
             settings: None,
             place: None,
+            missing_fonts: None,
         }
     }
 }
@@ -528,6 +538,8 @@ struct Origin<'r, 'l> {
     settings: Option<SettingsCheck<'r>>,
     /// What asks tmux for the pane's place again.
     place: Option<PaneAsk<'r>>,
+    /// What tells the regions a PDF's pages lack a font for.
+    missing_fonts: Option<MissingFonts<'r>>,
     /// Whether the pane was found hidden, behind a zoomed pane: nothing is
     /// drawn until a later ask finds it shown.
     hidden: bool,

@@ -452,6 +452,7 @@ mod tests {
             planner: None,
             settings: None,
             place: None,
+            missing_fonts: None,
             hidden: false,
             planned: Vec::new(),
             planned_for: None,

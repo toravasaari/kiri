@@ -20,6 +20,7 @@ use crate::present::encoder::Encoder;
 use crate::present::output::Page;
 use crate::session::plan;
 use crate::typeset::caps::Capabilities;
+use crate::typeset::diagnostic::Diagnostic;
 use crate::typeset::inputs::Inputs;
 use crate::typeset::model::Document;
 
@@ -211,9 +212,7 @@ pub(super) fn print_pdf_pages(
     }
     // Once for the document, after its pages.
     for region in worker.missing_fonts() {
-        let language = region.language();
-        let told = format!("{language} text is left out: no {language} font is installed");
-        tell(context.platform, told);
+        tell(context.platform, Diagnostic::missing_font(region));
     }
     // Catches a signal that came after the last check.
     match guard.release() {

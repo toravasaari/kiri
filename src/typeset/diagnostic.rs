@@ -11,6 +11,7 @@
 //! A [`Diagnostic`] is one type for all of it: it has a code, the document it
 //! belongs to, the image or diagram it is about, its line and its text.
 
+use super::fonts::Region;
 use std::fmt;
 use std::ops::Range;
 
@@ -34,6 +35,8 @@ pub enum Code {
     NoDiagramProgram,
     /// A Markdown element that kiri has no way to show.
     Markdown,
+    /// Text of a PDF left out for want of a font.
+    MissingFont,
 }
 
 /// One thing kiri found wrong, and where.
@@ -71,6 +74,15 @@ impl Diagnostic {
             range: None,
             message: message.into(),
         }
+    }
+
+    /// That the text of `region` is left out of a PDF's pages, as printing
+    /// and the pager both tell it. Its subject, the language, tells it from
+    /// another region's and is not said before the message.
+    pub fn missing_font(region: Region) -> Self {
+        let language = region.language();
+        let told = format!("{language} text is left out: no {language} font is installed");
+        Self::new(Code::MissingFont, told).about(language)
     }
 
     /// The same diagnostic, at the stretch `range` of the document.
@@ -128,8 +140,10 @@ impl Diagnostic {
     /// The subject and the message, without the file's name.
     fn about_text(&self) -> String {
         match &self.subject {
-            Some(subject) => format!("{subject}: {}", self.message),
-            None => self.message.clone(),
+            Some(subject) if self.code != Code::MissingFont => {
+                format!("{subject}: {}", self.message)
+            }
+            _ => self.message.clone(),
         }
     }
 
