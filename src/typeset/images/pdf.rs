@@ -9,6 +9,8 @@
 //! file or a page it cannot take; the worker catches that (`src/load/worker/
 //! pdf.rs`), as this part is below the platform's `panics`.
 
+use std::sync::Arc;
+
 use hayro::hayro_interpret::{InterpreterSettings, TransformExt};
 use hayro::hayro_syntax::page::{A4 as A4_BOX, Page};
 use hayro::hayro_syntax::{LoadPdfError, PdfData};
@@ -20,6 +22,7 @@ use hayro::{RenderCache, RenderSettings};
 use image::RgbaImage;
 
 use super::size::drawn_height;
+use crate::typeset::fonts::Fonts;
 
 pub(crate) use super::size::LARGEST_PAGE as LARGEST_PIXELS;
 
@@ -39,16 +42,20 @@ pub(crate) const A4: (f32, f32) = (A4_BOX.width() as f32, A4_BOX.height() as f32
 /// A PDF document, opened.
 pub(crate) struct Pdf {
     pdf: hayro::hayro_syntax::Pdf,
+    /// The fonts that a font the document does not carry is taken from.
+    #[expect(dead_code, reason = "read when a missing font is chosen")]
+    fonts: Arc<Fonts>,
 }
 
 impl Pdf {
     /// The document in `data`, or why it cannot be opened: "the PDF is
     /// encrypted" when it needs a password, "the PDF is damaged" when it is
     /// not a PDF that can be read. hayro may panic.
-    pub(crate) fn open(data: impl Into<PdfData>) -> Result<Pdf, String> {
+    /// A font that the document does not carry may be taken from `fonts`.
+    pub(crate) fn open(data: impl Into<PdfData>, fonts: Arc<Fonts>) -> Result<Pdf, String> {
         let data = data.into();
         match hayro::hayro_syntax::Pdf::new(data) {
-            Ok(pdf) => Ok(Pdf { pdf }),
+            Ok(pdf) => Ok(Pdf { pdf, fonts }),
             Err(LoadPdfError::Decryption(_)) => Err("the PDF is encrypted".into()),
             Err(LoadPdfError::Invalid) => Err("the PDF is damaged".into()),
         }

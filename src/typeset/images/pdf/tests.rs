@@ -38,8 +38,12 @@ fn one_page(media_box: &str, more: &str) -> Vec<u8> {
     out.into_bytes()
 }
 
+fn no_fonts() -> Arc<Fonts> {
+    Arc::new(Fonts::none())
+}
+
 fn opened(bytes: &[u8]) -> Pdf {
-    Pdf::open(bytes.to_vec()).unwrap()
+    Pdf::open(bytes.to_vec(), no_fonts()).unwrap()
 }
 
 /// Whether `pixel` is white paper.
@@ -110,7 +114,7 @@ fn an_empty_or_absurd_box_is_an_error() {
 #[test]
 fn an_encrypted_file_is_an_error() {
     assert_eq!(
-        Pdf::open(ENCRYPTED.to_vec()).err(),
+        Pdf::open(ENCRYPTED.to_vec(), no_fonts()).err(),
         Some("the PDF is encrypted".into())
     );
 }
@@ -118,7 +122,7 @@ fn an_encrypted_file_is_an_error() {
 #[test]
 fn a_damaged_file_is_an_error() {
     for bytes in [TRUNCATED, b"%PDF-1.7\nnothing", b""] {
-        let opened = Pdf::open(bytes.to_vec());
+        let opened = Pdf::open(bytes.to_vec(), no_fonts());
         assert_eq!(opened.err(), Some("the PDF is damaged".into()));
     }
 }

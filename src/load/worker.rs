@@ -156,7 +156,7 @@ fn arguments(arguments: &[String]) -> Result<Limits, String> {
 /// feature `pdf`, and refuses every open when it is not.
 #[cfg(feature = "pdf")]
 fn work() -> pdf::Drawing {
-    pdf::Drawing::default()
+    pdf::Drawing::new(crate::load::fonts::system())
 }
 
 /// The work of this kiri: it draws PDF pages when it is built with the

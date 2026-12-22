@@ -1,5 +1,6 @@
 use super::*;
 use crate::load::worker::protocol::CEILING;
+use crate::typeset::fonts::Fonts;
 
 #[test]
 fn a_pdf_of_more_pages_than_the_ceiling_is_refused() {
@@ -41,7 +42,7 @@ fn of_pages(pages: usize) -> Vec<u8> {
 
 #[test]
 fn the_open_refuses_a_pdf_of_more_pages_than_the_ceiling() {
-    let mut drawing = Drawing::default();
+    let mut drawing = Drawing::new(Arc::new(Fonts::none()));
     let opened = drawing.open(Source::Bytes(of_pages(CEILING)));
     assert_eq!(opened.map(|opened| opened.sizes.len()), Ok(CEILING));
     let said = "the PDF has 100001 pages, more than the 100000 kiri opens";
