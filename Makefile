@@ -102,6 +102,7 @@ NEXTEST = python3 scripts/slow-tests.py
 # container) in two runs in a row goes on this list by itself, first in it,
 # through $(NEXTEST); commit the change.
 SLOW_TESTS = \
+	frontend::tests::pdf_resize_props::a_page_is_asked_for_at_the_width_of_the_last_change_of_the_window_after_the_rest \
 	cli_worker_pdf::a_page_past_the_cpu_limit_ends_the_worker_by_sigxcpu \
 	guard_lines::only_the_listed_files_read_the_spans_of_a_line \
 	pager::tests::long_blocks::the_view_in_a_long_block_stays_at_its_line_when_the_window_changes \
