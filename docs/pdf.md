@@ -513,6 +513,41 @@ cannot show, and ends with a failure. The first of these that holds is told:
 | `images = off` | `PDF pages are pictures, and images are off` |
 | a terminal that draws no pictures | `the terminal cannot show images` |
 
+## Fonts a PDF does not carry
+
+A PDF may name a font without carrying it. hayro then draws with one of its
+own Latin fonts, which have no Chinese, Japanese or Korean characters. When
+the PDF says that such a font is of one of these, the worker takes a font of
+the system instead:
+
+- Only a font with all of printable ASCII and about 20 characters of the
+  region (Japan, simplified Chinese, traditional Chinese, Korea) is taken.
+- Of those, a family made for the region comes first (its name ends in JP,
+  SC, TC or KR), then the weight nearest to 400, then the families reading
+  mode falls back to (`Noto Sans CJK JP`, say), then the name.
+- When no font fits, the Latin font is used as before, and the text is
+  missing. kiri does not say so.
+
+The system's fonts are read only when a page asks for such a font, and the
+choice is kept while the document is open. The chosen file is mapped into
+the worker's memory, so the heap limit does not count it; a font file that
+is shortened meanwhile ends the worker as a shortened PDF does, which kiri
+tells as `the file changed, reload`.
+
+What stays wrong:
+
+- A font that lacks a single rare character draws some other character in
+  its place, not a blank.
+- With no fitting font, a few signs may draw as other characters: an
+  ideographic comma of a Korean font, say.
+- A missing font with "Arial", "Helvetica", "Courier" or "Times" in its
+  name, such as Arial Unicode MS, is taken for that Latin font, and its
+  Chinese, Japanese or Korean text is missing.
+- A missing font whose collection is `Identity` does not say which of the
+  four it is, and its text draws as wrong Latin letters.
+
+This has not been tried on macOS.
+
 ## What the limits do not cover
 
 - The limit on new workers holds for one PDF. A document that shows several

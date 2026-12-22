@@ -165,7 +165,14 @@ fn hayro_panics_on_a_page_too_tall_for_it() {
     let pdf = opened(TALL);
     let page = &pdf.pdf.pages()[0];
     // One row more than hayro can draw panics in vello_common.
-    let drawn = crate::panics::catch(|| drawn(page, 1920, LARGEST_PIXELS + 1));
+    let drawn = crate::panics::catch(|| {
+        drawn(
+            page,
+            1920,
+            LARGEST_PIXELS + 1,
+            &InterpreterSettings::default(),
+        )
+    });
     assert!(drawn.is_err(), "hayro did not panic");
 }
 
@@ -208,4 +215,142 @@ fn a_page_with_a_tiny_box_is_a_point_wide_so_its_size_never_rounds_to_none() {
     let pdf = opened(&one_page("0 0 0.001 100", ""));
     assert_eq!(pdf.size(0), Ok((1.0, 100.0)));
     assert_eq!(pdf.draw(0, 10).unwrap().dimensions(), (10, 1000));
+}
+
+/// A document of `pages` pages, each showing the string `hex` in a font of
+/// the character collection `ordering`, encoded as `encoding` says, that the
+/// document does not carry.
+fn without_its_font(encoding: &str, ordering: &str, hex: &str, pages: usize) -> Vec<u8> {
+    let content = format!("BT /F1 24 Tf 10 20 Td <{hex}> Tj ET");
+    let kids: String = (0..pages).map(|n| format!("{} 0 R ", n + 6)).collect();
+    let mut objects = vec![
+        "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
+        format!("<< /Type /Pages /Kids [{kids}] /Count {pages} >>"),
+        format!(
+            "<< /Length {} >>\nstream\n{content}\nendstream",
+            content.len()
+        ),
+        format!(
+            "<< /Type /Font /Subtype /Type0 /BaseFont /Missing-Regular /Encoding /{encoding} \
+             /DescendantFonts [5 0 R] >>"
+        ),
+        format!(
+            "<< /Type /Font /Subtype /CIDFontType0 /BaseFont /Missing-Regular \
+             /CIDSystemInfo << /Registry (Adobe) /Ordering ({ordering}) /Supplement 2 >> \
+             /FontDescriptor << /Type /FontDescriptor /FontName /Missing-Regular /Flags 4 \
+             /FontBBox [0 -200 1000 900] /ItalicAngle 0 /Ascent 880 /Descent -120 \
+             /CapHeight 700 /StemV 80 >> >>"
+        ),
+    ];
+    objects.extend((0..pages).map(|_| {
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 60] /Contents 3 0 R \
+         /Resources << /Font << /F1 4 0 R >> >> >>"
+            .to_owned()
+    }));
+    let mut out = String::from("%PDF-1.7\n");
+    let mut offsets = Vec::new();
+    for (number, body) in objects.iter().enumerate() {
+        offsets.push(out.len());
+        out += &format!("{} 0 obj\n{body}\nendobj\n", number + 1);
+    }
+    let xref = out.len();
+    let size = objects.len() + 1;
+    out += &format!("xref\n0 {size}\n0000000000 65535 f \n");
+    for offset in offsets {
+        out += &format!("{offset:010} 00000 n \n");
+    }
+    out += &format!("trailer\n<< /Size {size} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n");
+    out.into_bytes()
+}
+
+/// The UTF-16 codes of `text`, as a PDF writes a string in hexadecimal.
+fn utf16(text: &str) -> String {
+    text.encode_utf16()
+        .map(|unit| format!("{unit:04x}"))
+        .collect()
+}
+
+/// A line of Japanese in a font the document does not carry.
+fn japanese(pages: usize) -> Vec<u8> {
+    without_its_font("UniJIS-UTF16-H", "Japan1", &utf16("日本語"), pages)
+}
+
+/// The first page of `bytes`, drawn with `fonts`.
+fn drawn_with(bytes: Vec<u8>, fonts: Fonts) -> RgbaImage {
+    Pdf::open(bytes, Arc::new(fonts))
+        .unwrap()
+        .draw(0, 200)
+        .unwrap()
+}
+
+/// How many pixels of `page` are not paper.
+fn ink(page: &RgbaImage) -> usize {
+    page.pixels().filter(|&pixel| !paper(pixel)).count()
+}
+
+#[test]
+fn a_japanese_font_the_pdf_does_not_carry_is_taken_from_the_fonts() {
+    let page = drawn_with(japanese(1), Fonts::japanese_fixture());
+    assert!(ink(&page) > 100, "{} pixels of ink", ink(&page));
+}
+
+#[test]
+fn a_font_without_korean_draws_no_wrong_characters_in_korean_text() {
+    let hangul = without_its_font("UniKS-UTF16-H", "Korea1", &utf16("한글"), 1);
+    assert_eq!(ink(&drawn_with(hangul, Fonts::japanese_fixture())), 0);
+    // The comma and the full stop have small numbers in Korea1, which a
+    // font without them takes as numbers of its own glyphs. The Latin font
+    // does so too, so the page is drawn as with no font at all.
+    let marks = without_its_font("UniKS-UTF16-H", "Korea1", &utf16("한글、。"), 1);
+    let page = drawn_with(marks.clone(), Fonts::japanese_fixture());
+    assert!(page == drawn_with(marks, Fonts::none()), "other characters");
+}
+
+#[test]
+fn a_font_without_latin_letters_is_not_taken() {
+    let latin = without_its_font("UniJIS-UTF16-H", "Japan1", &utf16("ABC 123"), 1);
+    let page = drawn_with(latin.clone(), Fonts::japanese_without_latin_fixture());
+    assert!(page == drawn_with(latin, Fonts::none()), "other characters");
+    let page = drawn_with(japanese(1), Fonts::japanese_without_latin_fixture());
+    assert_eq!(ink(&page), 0);
+}
+
+#[test]
+fn without_a_font_a_7_bit_japanese_line_draws_no_latin_letters() {
+    // 日本語 in the 7-bit codes of JIS, every byte of which is ASCII.
+    let jis = without_its_font("H", "Japan1", "467c4b5c386c", 1);
+    assert_eq!(ink(&drawn_with(jis, Fonts::none())), 0);
+}
+
+#[test]
+fn the_font_is_chosen_once_for_all_the_pages() {
+    let fonts = Arc::new(Fonts::japanese_fixture());
+    let mut pdf = Pdf::open(japanese(3), fonts).unwrap();
+    let given = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let (record, resolver) = (Arc::clone(&given), pdf.settings.font_resolver.clone());
+    pdf.settings.font_resolver = Arc::new(move |query| {
+        let font = resolver(query);
+        let data = font.as_ref().map(|(data, _)| Arc::clone(data));
+        record.lock().unwrap().extend(data);
+        font
+    });
+    for index in 0..3 {
+        pdf.draw(index, 200).unwrap();
+    }
+    let given = given.lock().unwrap();
+    assert_eq!(given.len(), 3, "a page asks for its font");
+    // The same map of the file each time.
+    assert!(given.iter().all(|data| Arc::ptr_eq(data, &given[0])));
+}
+
+#[test]
+fn a_pdf_without_such_a_font_never_loads_the_fonts() {
+    // Helvetica, and a font of the collection Identity.
+    let identity = without_its_font("Identity-H", "Identity", "00410042", 1);
+    for bytes in [ONE_PAGE.to_vec(), identity] {
+        let fonts = Arc::new(Fonts::japanese_fixture());
+        let pdf = Pdf::open(bytes, Arc::clone(&fonts)).unwrap();
+        pdf.draw(0, 200).unwrap();
+        assert!(!fonts.loaded());
+    }
 }

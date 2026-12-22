@@ -9,8 +9,10 @@
 //! file or a page it cannot take; the worker catches that (`src/load/worker/
 //! pdf.rs`), as this part is below the platform's `panics`.
 
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
+use hayro::hayro_interpret::font::FontQuery;
+use hayro::hayro_interpret::hayro_cmap::CidFamily;
 use hayro::hayro_interpret::{InterpreterSettings, TransformExt};
 use hayro::hayro_syntax::page::{A4 as A4_BOX, Page};
 use hayro::hayro_syntax::{LoadPdfError, PdfData};
@@ -22,7 +24,7 @@ use hayro::{RenderCache, RenderSettings};
 use image::RgbaImage;
 
 use super::size::drawn_height;
-use crate::typeset::fonts::Fonts;
+use crate::typeset::fonts::{FaceData, Fonts, Region};
 
 pub(crate) use super::size::LARGEST_PAGE as LARGEST_PIXELS;
 
@@ -42,9 +44,9 @@ pub(crate) const A4: (f32, f32) = (A4_BOX.width() as f32, A4_BOX.height() as f32
 /// A PDF document, opened.
 pub(crate) struct Pdf {
     pdf: hayro::hayro_syntax::Pdf,
-    /// The fonts that a font the document does not carry is taken from.
-    #[expect(dead_code, reason = "read when a missing font is chosen")]
-    fonts: Arc<Fonts>,
+    /// What hayro reads a page with: where it gets the fonts the document
+    /// does not carry.
+    settings: InterpreterSettings,
 }
 
 impl Pdf {
@@ -55,7 +57,10 @@ impl Pdf {
     pub(crate) fn open(data: impl Into<PdfData>, fonts: Arc<Fonts>) -> Result<Pdf, String> {
         let data = data.into();
         match hayro::hayro_syntax::Pdf::new(data) {
-            Ok(pdf) => Ok(Pdf { pdf, fonts }),
+            Ok(pdf) => Ok(Pdf {
+                pdf,
+                settings: settings(fonts),
+            }),
             Err(LoadPdfError::Decryption(_)) => Err("the PDF is encrypted".into()),
             Err(LoadPdfError::Invalid) => Err("the PDF is damaged".into()),
         }
@@ -91,7 +96,42 @@ impl Pdf {
                 index + 1
             ));
         }
-        drawn(page, width, height)
+        drawn(page, width, height, &self.settings)
+    }
+}
+
+/// hayro's own settings, but that a Chinese, Japanese or Korean font the
+/// document does not carry is taken from `fonts`. The face is chosen when a
+/// region is first asked for and kept, since hayro asks again on every page.
+/// When no face fits, hayro gets the Latin font it would get without this:
+/// given none, it draws a string of ASCII bytes in Helvetica, which makes
+/// wrong letters of a 7-bit Japanese encoding.
+fn settings(fonts: Arc<Fonts>) -> InterpreterSettings {
+    let mut settings = InterpreterSettings::default();
+    let latin = Arc::clone(&settings.font_resolver);
+    let chosen: [OnceLock<Option<FaceData>>; Region::COUNT] = Default::default();
+    settings.font_resolver = Arc::new(move |query| {
+        region(query)
+            .and_then(|region| {
+                let face = &chosen[region as usize];
+                face.get_or_init(|| fonts.covering(region)).clone()
+            })
+            .or_else(|| latin(query))
+    });
+    settings
+}
+
+/// The region of the font `query` asks for, if it is of one.
+fn region(query: &FontQuery) -> Option<Region> {
+    let FontQuery::Fallback(font) = query else {
+        return None;
+    };
+    match font.character_collection.as_ref()?.family {
+        CidFamily::AdobeJapan1 => Some(Region::Japan),
+        CidFamily::AdobeGB1 => Some(Region::SimplifiedChinese),
+        CidFamily::AdobeCNS1 => Some(Region::TraditionalChinese),
+        CidFamily::AdobeKorea1 => Some(Region::Korea),
+        _ => None,
     }
 }
 
@@ -111,7 +151,12 @@ fn page_size(page: &Page<'_>, index: usize) -> Result<(f32, f32), String> {
 
 /// `page` drawn `width` by `height` pixels, each no more than
 /// [`LARGEST_PIXELS`] for it not to panic.
-fn drawn(page: &Page<'_>, width: u32, height: u32) -> Result<RgbaImage, String> {
+fn drawn(
+    page: &Page<'_>,
+    width: u32,
+    height: u32,
+    settings: &InterpreterSettings,
+) -> Result<RgbaImage, String> {
     let side = |pixels: u32| u16::try_from(pixels).map_err(|_| format!("{pixels} pixels"));
     let (wide, tall) = (side(width)?, side(height)?);
     let pixels = {
@@ -123,11 +168,10 @@ fn drawn(page: &Page<'_>, width: u32, height: u32) -> Result<RgbaImage, String> 
         let transform = scale * page.initial_transform(true).to_kurbo();
         let mut context = RenderContext::new(wide, tall);
         let cache = RenderCache::new();
-        let settings = InterpreterSettings::default();
         hayro::render_into(
             page,
             &cache,
-            &settings,
+            settings,
             &RenderSettings::default(),
             &mut context,
             transform,
