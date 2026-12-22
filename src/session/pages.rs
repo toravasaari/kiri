@@ -352,7 +352,7 @@ pub(crate) fn next_page(view: &mut View, map: &Map, (laid, pages): (usize, usize
 /// this page from inside it, and the one above from its top. When all of it
 /// down to that row fits in the window, its top becomes the top line;
 /// otherwise the view shows the window that ends with that row.
-pub(crate) fn page_above(view: &mut View, map: &Map) {
+fn page_above(view: &mut View, map: &Map) {
     let Some((last, page)) = page_at_or_above(map, view.top()) else {
         return;
     };
