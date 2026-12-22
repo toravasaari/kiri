@@ -24,7 +24,7 @@ use std::rc::Rc;
 
 use proptest::prelude::*;
 
-use super::pdf_ahead::drive_window;
+use super::pdf_ahead::{ROWS, drive_window};
 use super::pdf_place::{LANDSCAPE, PORTRAIT, SHORT, TINY, pages_of};
 use super::pdf_zoom::text;
 use super::*;
@@ -34,7 +34,7 @@ use crate::testing::props_config;
 use crate::typeset::images::size::{PageRoom, page_filling_zoom, page_rows, page_zoom_step};
 
 /// The window at the start, in columns and rows.
-const START: (u16, u16) = (120, 24);
+const START: (u16, u16) = (120, ROWS);
 
 /// The reads without a key that are a rest: longer than the pager's rest
 /// time also when it waits a frame at a time, as while a word fades.

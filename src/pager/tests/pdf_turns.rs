@@ -2,7 +2,7 @@
 //! and PgUp move a window, and a last page that fits in the window is the last
 //! stop.
 
-use super::pdf_ahead::pages_sized;
+use super::pdf_ahead::{ROWS, pages_sized};
 use super::pdf_place::{PORTRAIT, SHEET, SHORT, TINY, pages_of, run};
 use super::{PAGE_DOWN, PAGE_UP};
 
@@ -69,7 +69,7 @@ fn a_document_that_is_no_pdf_keeps_a_window_on_space() {
     let typed = [b"x".as_slice(), b" ", b"q"];
     let (seen, _) = super::pdf_ahead::drive_window(
         &document,
-        (super::pdf_zoom::text(120), (120, 24)),
+        (super::pdf_zoom::text(120), (120, ROWS)),
         &typed,
         None,
         |_, _| {},

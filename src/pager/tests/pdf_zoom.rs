@@ -33,8 +33,8 @@ struct Zoomed {
 
 /// Runs the pager on the pages of `widths` points, each as tall as
 /// [`A4_HEIGHT`], on `inputs` in a window of `columns` columns and [`ROWS`]
-/// rows,
-/// typing `keys` after a frame each and then `q`, with no page ever drawn.
+/// rows, typing `keys` after a frame each and then `q`, with no page ever
+/// drawn.
 fn run(inputs: Inputs, columns: u16, widths: &[f32], keys: &[&[u8]]) -> Zoomed {
     let pages: Vec<(f32, f32)> = widths.iter().map(|&width| (width, A4_HEIGHT)).collect();
     let document = pages_of(&pages);
