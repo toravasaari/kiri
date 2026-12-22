@@ -29,9 +29,10 @@ pub(super) struct Gallery<'a> {
     pub(super) cell: (u16, u16),
     /// Whether a diagram that could not be drawn tells why below its code.
     pub(super) inline_errors: bool,
-    /// The reading mode this lays out for: its zoom sizes the pictures, and
-    /// the scaled pictures that earlier layouts left, which this one takes
-    /// from, are in it.
+    /// The run's zoom in whole percent, which sizes the pictures.
+    pub(super) zoom: u16,
+    /// The reading mode this lays out for: the scaled pictures that earlier
+    /// layouts left, which this one takes from, are in it.
     pub(super) reading: &'a Reading,
 }
 
@@ -45,7 +46,7 @@ impl Gallery<'_> {
         room: (f32, f32),
         language: Option<&str>,
     ) -> Picture {
-        let css = sizes::css_pixel(self.cell) * (f64::from(self.reading.zoom) / 100.0);
+        let css = sizes::css_pixel(self.cell) * (f64::from(self.zoom) / 100.0);
         let room = (
             f64::from(room.0),
             f64::from(room.1).min(f64::from(MAX_ROWS) * f64::from(self.cell.1)),

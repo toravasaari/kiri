@@ -18,6 +18,7 @@ use crate::typeset::caps::Capabilities;
 use crate::typeset::color::Color;
 use crate::typeset::images::{ImageKey, PlacedKey, Source};
 use crate::typeset::model::Length;
+use crate::typeset::reading::{DEFAULT_ZOOM, zoom_step};
 
 /// The cell size assumed when the terminal does not report one.
 pub const DEFAULT_CELL: (u16, u16) = (10, 20);
@@ -240,9 +241,27 @@ pub fn on_its_own_at(
 /// in `vello_common`.
 pub(crate) const LARGEST_PAGE: u32 = 65532;
 
+/// CSS pixels in a point of a PDF page: 96 of them in an inch, which is 72
+/// points.
+const CSS_PIXELS_PER_POINT: f64 = 96.0 / 72.0;
+
+/// The width in terminal pixels of a page `wide` points wide at its natural
+/// size, the zoom's 100 %, in cells of `cell` pixels.
+fn natural_width(wide: f64, cell: (u16, u16)) -> f64 {
+    wide * CSS_PIXELS_PER_POINT * css_pixel(cell)
+}
+
+/// The width in terminal pixels of a page `wide` points wide at the zoom of
+/// `room`, before the room holds it.
+fn zoomed_width(wide: f64, room: PageRoom) -> f64 {
+    natural_width(wide, room.cell) * f64::from(room.zoom) / 100.0
+}
+
 /// The room a PDF page is shown in: the window's width, the rows an image
-/// may cover and the size of a cell. The keys of the pages follow it, as
-/// those of headings follow the cell.
+/// may cover, the size of a cell and the zoom. The keys of the pages follow
+/// it, as those of headings follow the cell.
+///
+/// A run makes it in one place, [`Inputs::page_room`](crate::typeset::inputs::Inputs::page_room).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct PageRoom {
     /// The size of one cell in pixels.
@@ -252,6 +271,8 @@ pub struct PageRoom {
     pub columns: u16,
     /// The most rows an image can cover.
     pub rows: u16,
+    /// The run's zoom in whole percent.
+    pub zoom: u16,
 }
 
 impl PageRoom {
@@ -262,6 +283,7 @@ impl PageRoom {
             cell: cell_size(caps),
             columns: caps.width.min(rows),
             rows,
+            zoom: DEFAULT_ZOOM,
         }
     }
 }
@@ -273,6 +295,7 @@ impl Default for PageRoom {
             cell: DEFAULT_CELL,
             columns: 80,
             rows: crate::typeset::caps::MAX_CELLS,
+            zoom: DEFAULT_ZOOM,
         }
     }
 }
@@ -307,10 +330,10 @@ pub(crate) fn drawn_height(wide: f32, tall: f32, width: u32) -> u32 {
 
 /// How a page of `points` (width and height, in points, whole hundredths as
 /// a [`PdfPage`](crate::typeset::model::PdfPage) keeps them) is shown and
-/// drawn in `room`: as wide as the room, whatever its natural size, and
-/// shrunk, keeping its shape, only to the rows an image may cover and to
-/// [`LARGEST_PAGE`] pixels. `None` when there is no room at all or the page
-/// has no size.
+/// drawn in `room`: at its natural size at the room's zoom, so that A4 at
+/// 100 % is 794 CSS pixels wide, and shrunk, keeping its shape, to the
+/// window's width, to the rows an image may cover and to [`LARGEST_PAGE`]
+/// pixels. `None` when there is no room at all or the page has no size.
 ///
 /// The box's height is [`fitted_height`] of its width, which is the width the
 /// page is drawn at: a page that the rows or the largest size cap has the
@@ -328,9 +351,12 @@ pub fn page_fit(points: (f64, f64), room: PageRoom) -> Option<PageFit> {
         return None;
     }
     let largest = f64::from(LARGEST_PAGE);
-    let max_width = (f64::from(room.columns) * cell_width).min(largest);
+    let window = (f64::from(room.columns) * cell_width).min(largest);
+    let zoomed = zoomed_width(wide, room);
+    // The widest the page is drawn, in whole pixels.
+    let max_width = window.min(zoomed).round().max(1.0);
     let max_height = (f64::from(room.rows) * cell_height).min(largest);
-    let mut width = (max_width.round() as u32).max(1);
+    let mut width = max_width as u32;
     let mut height = fitted_height(points, width);
     if f64::from(height) > max_height {
         // The width that makes the page as tall as the cap, rounded down: its
@@ -358,6 +384,70 @@ pub fn page_fit(points: (f64, f64), room: PageRoom) -> Option<PageFit> {
         rows: height.div_ceil(u32::from(room.cell.1)) as u16,
     };
     Some(PageFit { size })
+}
+
+/// The zoom in whole percent at which a page of `points` is as large as a
+/// window of `rows` rows shows it: as high as the rows, or as wide as the
+/// window where the width stops it first. Rounded down, so that the page
+/// fits, and at least 1. `None` when there is no room or the page has no size.
+pub fn page_filling_zoom(points: (f64, f64), room: PageRoom, rows: usize) -> Option<u16> {
+    let rows = u16::try_from(rows).unwrap_or(u16::MAX);
+    let filled = PageRoom {
+        zoom: u16::MAX,
+        rows: room.rows.min(rows),
+        ..room
+    };
+    let width = page_fit(points, filled)?.size.width;
+    let percent = f64::from(width) / natural_width(points.0, room.cell) * 100.0;
+    // `as` saturates.
+    Some((percent.floor() as u16).max(1))
+}
+
+/// How large a page is shown, as the status line says it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PageZoom {
+    /// The percent of its natural size.
+    pub percent: u16,
+    /// Whether the window, or another limit of its size, keeps it below the
+    /// zoom.
+    pub held: bool,
+}
+
+/// How large a page of `points` is shown in `room`.
+pub fn page_zoom(points: (f64, f64), room: PageRoom) -> PageZoom {
+    let natural = natural_width(points.0, room.cell);
+    let zoomed = zoomed_width(points.0, room).round();
+    match page_fit(points, room) {
+        Some(fit) if f64::from(fit.size.width) < zoomed => PageZoom {
+            percent: (f64::from(fit.size.width) / natural * 100.0).round() as u16,
+            held: true,
+        },
+        _ => PageZoom {
+            percent: room.zoom,
+            held: false,
+        },
+    }
+}
+
+/// The zoom that `z` (`larger`) or `Z` moves the zoom of `room` to, seen on
+/// a page of `points`: every press is one the reader sees, or changes
+/// nothing. Larger, it is the next step, and stays where the page is held
+/// below the zoom already. Smaller, it is the first step that makes the page
+/// narrower, and stays where none does.
+pub fn page_zoom_step(points: (f64, f64), room: PageRoom, larger: bool) -> u16 {
+    if larger {
+        return match page_zoom(points, room).held {
+            true => room.zoom,
+            false => zoom_step(room.zoom, true),
+        };
+    }
+    let width = |zoom| page_fit(points, PageRoom { zoom, ..room }).map(|fit| fit.size.width);
+    let shown = width(room.zoom);
+    std::iter::successors(Some(room.zoom), |&zoom| {
+        Some(zoom_step(zoom, false)).filter(|&next| next < zoom)
+    })
+    .find(|&zoom| width(zoom) < shown)
+    .unwrap_or(room.zoom)
 }
 
 /// The rows a page of `points` takes in `room`, one when it has no size or

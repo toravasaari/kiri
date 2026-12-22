@@ -278,7 +278,8 @@ pub(crate) enum Effect {
     /// and as `M` would turn it on.
     SetSnap(bool),
     /// Set how large reading mode shows text and pictures, in whole percent,
-    /// in reading mode as it is and as `M` would turn it on.
+    /// in reading mode as it is and as `M` would turn it on, and the pages of
+    /// a PDF.
     SetZoom(u16),
     /// Set the page's background colour, or none for the terminal's own.
     SetBackground(Option<Color>),
@@ -857,7 +858,7 @@ fn keys_in(pager: &mut Pager, keys: Vec<Key>, now: Instant) -> Vec<Effect> {
             };
         }
         if !reported {
-            pager.state.document_mut().moved(pager.layout.view.top());
+            pager.state.document_mut().moved(pager.layout.view);
             pager.state.settle_bar(pager.layout);
         }
     }

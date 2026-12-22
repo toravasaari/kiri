@@ -35,7 +35,7 @@ fn in_reading_mode_ctrl_with_the_wheel_over_the_bar_scrolls_its_list_as_far_as_t
     on_both(|| {
         let source = many(30);
         let plain = wheel_down(5, 3);
-        let ctrl = b"\x1b[<81;5;3M".to_vec();
+        let ctrl = ctrl_wheel_down(5, 3);
         let by = |notch: &[u8]| {
             let run = ran_reading(&source, &[notch, b"q"]);
             let seen = run.seen();
@@ -48,7 +48,7 @@ fn in_reading_mode_ctrl_with_the_wheel_over_the_bar_scrolls_its_list_as_far_as_t
         assert_eq!(ctrl_first, plain_first, "a Ctrl notch moves it as far");
         assert!(!status.contains("zoom"), "the zoom stays at 100: {status}");
         // Over the document the same notch zooms, with the bar there.
-        let over = ran_reading(&source, &[b"\x1b[<80;60;3M", b"q"]);
+        let over = ran_reading(&source, &[&ctrl_wheel_up(60, 3), b"q"]);
         let status = status_of(over.seen().last().unwrap());
         assert!(status.contains("zoom: 110 %"), "{status}");
     });
@@ -458,8 +458,6 @@ fn a_drag_lays_the_document_out_again_in_what_is_left_and_keeps_the_place() {
     });
 }
 
-const PAGE_DOWN: &[u8] = b"\x1b[6~";
-const PAGE_UP: &[u8] = b"\x1b[5~";
 const HOME: &[u8] = b"\x1b[H";
 const END: &[u8] = b"\x1b[F";
 

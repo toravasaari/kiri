@@ -29,7 +29,6 @@ use crate::session::sources::{Session, SettingsFile, SourceFile};
 use crate::term::WindowSize;
 use crate::typeset::diagnostic::Diagnostic;
 use crate::typeset::driver::Content;
-use crate::typeset::images::size::PageRoom;
 use crate::typeset::inputs::Inputs;
 use crate::typeset::model::{Block, Document};
 use crate::typeset::style::Line;
@@ -396,7 +395,7 @@ pub(super) fn page_files(
         // The images the documents want: those that load when the pager
         // opens, when `M` turns reading mode on, and for the document as
         // the last reload read it.
-        planner: Some(Box::new(|planned, caps, _reading| {
+        planner: Some(Box::new(|planned, caps, _reading, room| {
             // The base view's files are known better here than to the
             // session: an image file or standard input has no source file.
             let mut parts = planned_parts(planned, |content| match content {
@@ -418,7 +417,7 @@ pub(super) fn page_files(
             }
             let loading = loading(context, settings, adjusted, caps);
             let loading = match &pdf {
-                Some(worker) => loading.with_pdf(PageRoom::of(caps), worker.clone()),
+                Some(worker) => loading.with_pdf(room, worker.clone()),
                 None => loading,
             };
             crate::images::jobs(&parts, &loading)

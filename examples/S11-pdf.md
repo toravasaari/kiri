@@ -1,6 +1,6 @@
 ---
 title: PDF pages
-description: The pages of a PDF as pictures, each as wide as the window.
+description: The pages of a PDF as pictures, zoomed with z or fitted with v.
 tags: [pdf, experimental]
 ---
 
@@ -22,23 +22,62 @@ encrypted` and `the PDF is damaged`.
 
 ## What you should see
 
-Three pages one under the other, each as wide as the window and drawn when
-it comes: first a box where it will be, then the page. The first is an A4
-sheet standing up, the second an A4 sheet lying down, so it is lower than
-the first, and the third is four times as tall as it is wide, so it reaches
-far below the window. Scroll to see it; `q` quits.
+Three pages one under the other, each at its natural size and drawn when it
+comes: first a box where it will be, then the page. The first is an A4 sheet
+standing up, the second an A4 sheet lying down, so it is wider and lower than
+the first, and the third is narrow and four times as tall as it is wide, so
+it reaches far below the window. Scroll to see it; `q` quits.
+
+A page narrower than the window stands in its middle, with the same empty room
+on both sides, and in a window wide enough each page is as large as its sheet
+would be in a browser: the text of an A4 page is about the size of reading
+mode's. In a window narrower than a page the page is as wide as the window.
 
 Page the document down: the page below the window is drawn before you reach
 it, so it is there when you scroll to it. Replace a copy of the PDF with
 another PDF while the pager is open, and the pages of the new version are
 drawn as they come.
 
-Make the window narrower or wider, by a column or by dragging its edge. Each
-page takes the new width, to the column, and the picture it had stays, scaled
-and plain, until the new one is drawn, which is sharp at the width the page
-is shown at and not scaled. Dragging the edge shows the pages scaled while you
-move it, and they turn sharp a moment after you let go, also if you scroll
-meanwhile; a page is never paler for it.
+Press `z` and `Z` to zoom, or turn the wheel with Ctrl held: the pages grow
+and shrink by a step, and the status line says how large they are, as
+`zoom: 110 %`, which is of the page at the top of the view. Where the window
+holds that page below the zoom, the percent has a star, as `zoom: 80 %*`, and
+`z` goes no further. `KIRI_ZOOM=1.5 kiri tests/fixtures/pdf/three-pages.pdf`
+starts at 150 %.
+
+Scroll down until only a few lines of the first page are left at the top of the
+window and press `v`: the zoom changes so that the page that had the most rows
+in the window, the second unless your window is very tall, is as high as the
+window, or as wide, and its top is at the window's top. The status line says the
+zoom it came to. Nothing is remembered: `v` again changes nothing, `z` and `Z`
+go on from that zoom, and `V` is 100 % again, on the same page.
+
+Space and `b` stop at the tops of the pages. After `v` on the second page, Space
+goes to the top of the third, which is taller than the window, and then through
+it a window at a time; `b` comes back the same way. `PgDn` and `PgUp` move a
+window everywhere.
+
+Press `v` with the third page, four times as tall as wide, in most of the
+window: it is a thin strip as high as the window, and `G` and `j` go no further
+than its top. In a window of 42 rows or more, press `Z` too: the page gets
+lower than the window, its top stays at the window's, empty rows show below it,
+and `j` still goes no further.
+
+A zoom pressed with a page's top scrolled past keeps you on that page, as far
+into it as you were. Press `G` and then `z` or `Z`: you stay at the end.
+Press `G`, `k` a few times and `Z` until the view stops at the end, then `z`
+as many times: you are on the row you left, not at the end.
+
+Make the window narrower or wider, by a column or by dragging its edge. A page
+wider than the window takes the new width, to the column, and the picture it
+had stays, scaled and plain, until the new one is drawn, which is sharp at the
+width the page is shown at and not scaled. A page narrower than the window
+keeps its size and stays in the middle. Dragging the edge shows the pages
+scaled while you move it, and they turn sharp a moment after you let go, also
+if you scroll meanwhile; a page is never paler for it. A zoom is drawn the
+same way: the pages are scaled for a moment and then sharp. Scroll halfway
+down a page, drag the edge in until the page shrinks, and drag it back: you
+are on the line you started from.
 
 ## Printed without the pager
 

@@ -117,7 +117,7 @@ Document model to styled lines of a fixed width. Tests: `summary.rs`, `tests.rs`
 | [`inlines.rs`](../src/typeset/layout/inlines.rs) | The layout of inline content: text, emphasis, code, links, scripts, and the images and formulas that are drawn in the text. Tests: `tests.rs`. |
 | [`layers.rs`](../src/typeset/layout/layers.rs) | The text layout's painter for the state engine's highlights (`typeset/layers.rs`). Tests: `tests.rs`. |
 | [`list.rs`](../src/typeset/layout/list.rs) | Bullet, numbered and task lists. |
-| [`pdf_page.rs`](../src/typeset/layout/pdf_page.rs) | A page of a PDF shown on its own, as wide as the window. |
+| [`pdf_page.rs`](../src/typeset/layout/pdf_page.rs) | A page of a PDF shown on its own, at its natural size at the run's zoom. |
 | [`quote.rs`](../src/typeset/layout/quote.rs) | Block quotes and GitHub alerts. |
 | [`rows.rs`](../src/typeset/layout/rows.rs) | Long tables in the pager's cell layout, laid out a stretch of rows at a time. |
 | [`script.rs`](../src/typeset/layout/script.rs) | Unicode's superscript and subscript characters, for `<sup>` and `<sub>` where text cannot be drawn smaller. |
@@ -329,6 +329,7 @@ The state engine: the pager's state, its decisions, and the components and panel
 | [`links.rs`](../src/session/links.rs) | What Tab stops at: the links of the document, and the pictures that play, as ranges of its text in the order of the document. Tests: `tests.rs`. |
 | [`loading.rs`](../src/session/loading.rs) | What stands in for the images of a reloaded document, or for the pages of a PDF at a new width, while they load in the background. |
 | [`look.rs`](../src/session/look.rs) | What tells one version of a document from another without reading it: its `Look`, and `Change`, how a new look differs from the one read. |
+| [`pages.rs`](../src/session/pages.rs) | The pages of a PDF in the pager: the page turns, `v`'s zoom to a page and the reader's place. |
 | [`plan.rs`](../src/session/plan.rs) | The startup plan: the decisions a run makes before it shows anything, such as whether a document is paged, and when its images load. Tests: `tests.rs`. |
 | [`polls.rs`](../src/session/polls.rs) | What the looks at the session's watches have seen, so that a file caught half written is not read. |
 | [`prompt.rs`](../src/session/prompt.rs) | The search prompt: the term as the reader types it on the status line. |

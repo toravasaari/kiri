@@ -79,7 +79,6 @@ fn inputs(wide: Wide) -> Inputs {
             fonts: Rc::new(Fonts::fixture()),
             wide,
             snap: false,
-            zoom: 100,
             pictures: Default::default(),
             glyphs: Default::default(),
         }),

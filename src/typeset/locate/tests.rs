@@ -32,7 +32,6 @@ fn inputs(engine: Engine, front_matter: FrontMatterStyle) -> Inputs {
                 fonts: Rc::new(crate::typeset::reading::Fonts::fixture()),
                 wide,
                 snap: false,
-                zoom: 100,
             }),
             front_matter,
             ..Inputs::new(Capabilities {

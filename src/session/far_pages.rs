@@ -16,11 +16,11 @@
 //! again.
 
 use crate::session::frame::Layout;
+use crate::session::pages::drawn_pdf;
 use crate::session::view::{Anchor, Need, View};
-use crate::typeset::caps::Capabilities;
 use crate::typeset::driver::Content;
 use crate::typeset::images::size::{PageRoom, page_rows};
-use crate::typeset::inputs::NearPages;
+use crate::typeset::inputs::{Inputs, NearPages};
 use crate::typeset::locate::Map;
 use crate::typeset::model::Block;
 use crate::typeset::position::Pos;
@@ -39,13 +39,12 @@ const PAGES_AWAY: usize = 2;
 /// a view that moves does not end the round for each page.
 const SPARE: usize = 2;
 
-/// The rows a page takes in a window of a terminal with `caps`, one if it
-/// has no size.
-fn page_rows_of(block: &Block, caps: &Capabilities) -> usize {
+/// The rows a page takes in `room`, one if it has no size.
+fn page_rows_of(block: &Block, room: PageRoom) -> usize {
     let Block::PdfPage(page) = block else {
         return 1;
     };
-    page_rows(page.points(), PageRoom::of(caps))
+    page_rows(page.points(), room)
 }
 
 /// The pages of `content` laid out as their rows, and how tall a stand-in is,
@@ -55,17 +54,12 @@ fn page_rows_of(block: &Block, caps: &Capabilities) -> usize {
 pub(crate) fn near_of(
     content: Content,
     (anchor, need): (Option<&Anchor>, Option<&Need>),
-    caps: &Capabilities,
+    inputs: &Inputs,
     rows: usize,
 ) -> Option<NearPages> {
-    let Content::Document(document) = content else {
-        return None;
-    };
-    let blocks = &document.blocks;
-    if !caps.draws_images() || !matches!(blocks.first(), Some(Block::PdfPage(_))) {
-        return None;
-    }
+    let blocks = &drawn_pdf(content, inputs)?.blocks;
     let last = blocks.len() - 1;
+    let room = inputs.page_room();
     // The page the window starts at, how many rows into it, and whether the
     // window is at the end of the document, where it starts as far up as
     // its rows go.
@@ -84,15 +78,15 @@ pub(crate) fn near_of(
     if at_end {
         let mut seen = 0;
         while from > 0 && seen < rows {
-            seen += page_rows_of(&blocks[from], caps);
+            seen += page_rows_of(&blocks[from], room);
             from -= 1;
         }
         to = last;
     } else {
-        let mut seen = page_rows_of(&blocks[to], caps);
+        let mut seen = page_rows_of(&blocks[to], room);
         while to < last && seen < offset + rows {
             to += 1;
-            seen += page_rows_of(&blocks[to], caps);
+            seen += page_rows_of(&blocks[to], room);
         }
     }
     // One page up for a top found at the place below it, one that the check
@@ -137,7 +131,7 @@ pub(crate) fn reaches_stand_in(layout: &Layout) -> bool {
 /// The page, as the index of its block, that line `line` shows a place of,
 /// from the map; `None` for a line that shows no place, as the blank line
 /// between two pages.
-fn page_on(map: &Map, line: usize) -> Option<usize> {
+pub(crate) fn page_on(map: &Map, line: usize) -> Option<usize> {
     map.first_on(line).and_then(Pos::top_block)
 }
 
@@ -231,12 +225,13 @@ fn rows_between(lines: &[Line], view: &View, map: &Map, pos: &Pos) -> Option<isi
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::typeset::caps::Capabilities;
     use crate::typeset::model::{Document, PdfPage};
 
-    /// `count` pages of 200 by 283 points, 57 rows of cells of 10 by 20
+    /// `count` pages of 600 by 849 points, 57 rows of cells of 10 by 20
     /// pixels in 80 columns.
     fn pages(count: usize) -> Document {
-        let page = |number| Block::PdfPage(PdfPage::new(number, 200.0, 283.0));
+        let page = |number| Block::PdfPage(PdfPage::new(number, 600.0, 849.0));
         Document::new((1..=count).map(page).collect())
     }
 
@@ -258,14 +253,22 @@ mod tests {
         rows: usize,
     ) -> Option<NearPages> {
         let document = pages(count);
-        near_of(Content::Document(&document), (anchor, need), &caps(), rows)
+        near_of(
+            Content::Document(&document),
+            (anchor, need),
+            &Inputs::new(caps()),
+            rows,
+        )
     }
 
     #[test]
     fn a_document_that_is_no_pdf_has_no_near_pages() {
         let document = crate::typeset::parse::parse("# Title\n\nText.\n");
         let content = Content::Document(&document);
-        assert_eq!(near_of(content, (None, None), &caps(), 23), None);
+        assert_eq!(
+            near_of(content, (None, None), &Inputs::new(caps()), 23),
+            None
+        );
     }
 
     #[test]
@@ -340,7 +343,7 @@ mod tests {
         let document = pages(2000);
         let content = Content::Document(&document);
         let mut inputs = crate::typeset::inputs::Inputs::new(caps());
-        inputs.near_pages = near_of(content, (None, Some(&Need::End)), &caps(), 23);
+        inputs.near_pages = near_of(content, (None, Some(&Need::End)), &Inputs::new(caps()), 23);
         assert!(inputs.near_pages.is_some());
         let mut laid = Laid::begin(content, 0, &inputs);
         laid.map();

@@ -371,16 +371,19 @@ fn room(columns: u16, rows: u16) -> PageRoom {
         cell: (10, 20),
         columns,
         rows,
+        zoom: 100,
     }
 }
 
 /// A room whose cells are one pixel, so that `columns` and `rows` are the
-/// pixels it gives.
+/// pixels it gives, at a zoom past any page's size, so that only the room
+/// bounds it.
 fn pixels_room(columns: u16, rows: u16) -> PageRoom {
     PageRoom {
         cell: (1, 1),
         columns,
         rows,
+        zoom: u16::MAX,
     }
 }
 
@@ -391,18 +394,74 @@ fn paged(points: (f64, f64), room: PageRoom) -> Option<(u32, u32, u16, u16)> {
 }
 
 #[test]
-fn a_page_is_as_wide_as_the_room_whatever_its_natural_size() {
-    // A4 in 80 columns of 10 pixels: 800 pixels wide.
+fn a_page_is_its_natural_size_in_css_pixels_and_at_most_as_wide_as_the_window() {
+    // A4 is 595.28 points, 794 CSS pixels at 96 dpi, and a CSS pixel is one
+    // pixel in cells 20 high.
     let a4 = (595.28, 841.89);
-    assert_eq!(paged(a4, room(80, 297)), Some((800, 1131, 80, 57)));
-    // A page of a hundred points is enlarged to the room, not kept small.
+    assert_eq!(paged(a4, room(100, 297)), Some((794, 1123, 80, 57)));
+    // A page of a hundred points is kept small, not enlarged to the room.
     let small = (100.0, 100.0);
-    assert_eq!(paged(small, room(80, 297)), Some((800, 800, 80, 40)));
+    assert_eq!(paged(small, room(80, 297)), Some((133, 133, 14, 7)));
+    // In a window narrower than the page the page is as wide as the window.
+    assert_eq!(paged(a4, room(40, 297)).map(|box_| box_.0), Some(400));
+}
+
+/// A room of `columns` columns of 12 x 18 pixel cells, at `zoom` percent.
+fn zoomed_room(columns: u16, zoom: u16) -> PageRoom {
+    PageRoom {
+        cell: (12, 18),
+        columns,
+        rows: 297,
+        zoom,
+    }
+}
+
+#[test]
+fn a_page_is_its_natural_size_at_the_zoom_and_no_wider_than_the_window() {
+    // A CSS pixel is 0.9 pixels in cells 18 high: A4 is 714 pixels at 100 %.
+    let a4 = (595.28, 841.89);
+    let wide = |columns, zoom| paged(a4, zoomed_room(columns, zoom)).map(|box_| box_.0);
+    assert_eq!(wide(150, 100), Some(714));
+    assert_eq!(wide(150, 200), Some(1429));
+    assert_eq!(wide(150, 50), Some(357));
+    // 40 columns are 480 pixels, narrower than the page: a larger step
+    // changes nothing.
+    assert_eq!(wide(40, 100), Some(480));
+    assert_eq!(wide(40, 200), Some(480));
+}
+
+#[test]
+fn no_zoom_draws_a_page_wider_than_the_window_which_bounds_memory_and_time() {
+    for points in [
+        (595.28, 841.89),
+        (842.0, 595.0),
+        (100.0, 100.0),
+        (37.0, 4000.0),
+    ] {
+        for columns in [1, 40, 80, 150] {
+            for zoom in [50, 100, 200, u16::MAX] {
+                let room = zoomed_room(columns, zoom);
+                let width = paged(points, room).map(|box_| box_.0).unwrap();
+                assert!(width <= u32::from(columns) * 12, "{points:?} {room:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_change_of_zoom_is_a_new_key_for_every_page_the_window_does_not_cap() {
+    use crate::typeset::images::ImageKey;
+    use crate::typeset::model::PdfPage;
+    for (wide, tall) in [(595.28, 841.89), (842.0, 595.0), (300.0, 1200.0)] {
+        let page = PdfPage::new(1, wide, tall);
+        let key = |zoom| ImageKey::page(&page, zoomed_room(150, zoom));
+        assert_ne!(key(100), key(110), "{wide} x {tall}");
+    }
 }
 
 #[test]
 fn a_page_is_as_wide_as_the_columns_one_column_at_a_time() {
-    let square = (100.0, 100.0);
+    let square = (2000.0, 2000.0);
     let drawn = |columns| paged(square, room(columns, 297)).map(|box_| box_.0);
     assert_eq!(drawn(64), Some(640));
     // One column more is ten pixels more, and a new width to draw.
@@ -534,18 +593,19 @@ fn a_tall_page_is_shrunk_to_the_rows_an_image_may_cover() {
 
 #[test]
 fn a_page_is_never_drawn_more_than_65532_pixels_on_a_side() {
-    let tall = (100.0, 10_000.0);
+    let tall = (1000.0, 100_000.0);
     // With no row cap, as sixel has none, the hayro's cap is the one.
     let shown = paged(tall, room(80, u16::MAX)).unwrap();
-    // 100 × 10 000 points at 655 wide are 65500 tall: the width steps down
+    // 1000 × 100 000 points at 655 wide are 65500 tall: the width steps down
     // to the height that fits, as the worker will draw it.
     assert_eq!((shown.0, shown.1), (655, 65500));
-    assert!(drawn_height(100.0, 10_000.0, shown.0) <= LARGEST_PAGE);
+    assert!(drawn_height(1000.0, 100_000.0, shown.0) <= LARGEST_PAGE);
     let wide = (10_000.0, 100.0);
     let room = PageRoom {
         cell: (10, 20),
         columns: u16::MAX,
         rows: 5,
+        zoom: 100,
     };
     let shown = paged(wide, room).unwrap();
     // 100 pixels tall at most: 10 049 wide is 100.49 tall, which rounds to
@@ -560,4 +620,49 @@ fn there_is_no_fit_without_room_or_without_a_size() {
     assert_eq!(page_fit(a4, room(80, 0)), None);
     assert_eq!(page_fit((0.0, 100.0), room(80, 297)), None);
     assert_eq!(page_fit((f64::NAN, 100.0), room(80, 297)), None);
+}
+
+#[test]
+fn the_zoom_that_fills_a_window_makes_the_page_as_high_or_as_wide_as_it() {
+    let (portrait, landscape) = ((595.28, 841.89), (841.89, 595.28));
+    let percent = |points, columns| page_filling_zoom(points, room(columns, 297), 23);
+    // 23 rows are 460 pixels: 325 of the 794 that A4 is wide at 100 %.
+    assert_eq!(percent(portrait, 120), Some(40));
+    // A window of 40 columns stops a landscape page at its width first.
+    assert_eq!(percent(landscape, 40), Some(35));
+    // A page of 96 by 48 pixels fills 920 by 460 of them, past 200 %.
+    assert_eq!(percent((72.0, 36.0), 120), Some(958));
+    // The room's own zoom does not matter.
+    for zoom in [50, 200] {
+        let at = PageRoom {
+            zoom,
+            ..room(120, 297)
+        };
+        assert_eq!(page_filling_zoom(portrait, at, 23), Some(40), "{zoom}");
+    }
+    // The page it gives is no higher than the rows, as it is rounded down.
+    for (points, columns) in [(portrait, 120), (landscape, 40)] {
+        let zoom = percent(points, columns).unwrap();
+        let at = PageRoom {
+            zoom,
+            ..room(columns, 297)
+        };
+        assert!(paged(points, at).unwrap().3 <= 23, "{points:?}");
+    }
+}
+
+#[test]
+fn the_zoom_that_fills_a_window_keeps_to_the_rows_an_image_may_cover() {
+    let capped = room(120, 10);
+    assert_eq!(page_filling_zoom((595.28, 841.89), capped, 23), Some(17));
+}
+
+#[test]
+fn the_zoom_that_fills_a_window_is_at_least_one_percent_and_needs_room() {
+    assert_eq!(
+        page_filling_zoom((1000.0, 10_000_000.0), room(80, 297), 23),
+        Some(1)
+    );
+    assert_eq!(page_filling_zoom((595.28, 841.89), room(80, 297), 0), None);
+    assert_eq!(page_filling_zoom((0.0, 841.89), room(80, 297), 23), None);
 }

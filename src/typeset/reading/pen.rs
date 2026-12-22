@@ -51,10 +51,10 @@ const PAGE_ROWS: u32 = 3000;
 /// the end of the block that passes its rows. A line is `CODE_SIZE` of the
 /// font, in lines of the theme's height, and a stretch is a line or two more
 /// than the page's rows, so that it passes them.
-pub(crate) fn stretch_lines(inputs: &Inputs, reading: &Reading) -> usize {
+pub(crate) fn stretch_lines(inputs: &Inputs) -> usize {
     let one = Resolved::new(&inputs.theme, &inputs.caps);
     let (_, cell_height) = cell_size(&inputs.caps);
-    let size = font_size(&one, cell_height, reading.zoom);
+    let size = font_size(&one, cell_height, inputs.zoom);
     let line = (size * CODE_SIZE * one.pixels.code_line_height).max(1.0);
     let rows = PAGE_ROWS as f32 * f32::from(cell_height);
     (rows / line * 1.01).ceil() as usize + 2
@@ -256,7 +256,7 @@ impl<'a, 'd> Pixels<'a, 'd> {
         // a centred formula in the middle of the column and a wide image
         // shrunk to it.
         let inputs = cells.page_inputs();
-        let area = Area::of(inputs.look, inputs.caps, cells.window(), reading.zoom);
+        let area = Area::of(inputs.look, inputs.caps, cells.window(), inputs.zoom);
         cells.set_column(usize::from(area.left), usize::from(area.column));
         Self {
             cells,

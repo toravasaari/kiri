@@ -139,6 +139,12 @@ impl<T> Held<T> {
         &self.value
     }
 
+    /// [`Held::value`], to be changed where it says nothing of a version, as
+    /// the rows below a place.
+    pub(crate) fn value_mut(&mut self) -> &mut T {
+        &mut self.value
+    }
+
     /// The value when `edition` is the one it is of, and otherwise `None`.
     pub(crate) fn get(&self, edition: &Edition) -> Option<&T> {
         (self.versions == edition.versions()).then_some(&self.value)

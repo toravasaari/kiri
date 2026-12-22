@@ -25,7 +25,6 @@ fn driven(block: &Block, setup: &Setup) -> Option<Rc<Parts>> {
             fonts: Rc::new(Fonts::fixture()),
             wide: Wide::Wrap,
             snap: false,
-            zoom: DEFAULT_ZOOM,
             pictures: Rc::default(),
             glyphs: Rc::default(),
         }),

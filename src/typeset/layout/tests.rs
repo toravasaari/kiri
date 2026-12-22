@@ -1315,7 +1315,7 @@ fn a_frame_with_an_evicted_picture_in_view_and_none_in_the_terminal_draws() {
 /// Three pages of different sizes, the last a tall one, as blocks.
 fn three_pages() -> Document {
     use crate::typeset::model::PdfPage;
-    let pages = [(595.0, 842.0), (842.0, 595.0), (300.0, 3000.0)];
+    let pages = [(595.0, 842.0), (842.0, 595.0), (600.0, 6000.0)];
     let blocks = (pages.iter().enumerate())
         .map(|(at, &(width, height))| Block::PdfPage(PdfPage::new(at + 1, width, height)))
         .collect();
@@ -1345,7 +1345,7 @@ fn pictures(lines: &[crate::typeset::style::Line]) -> Vec<(String, u16, u16, usi
 }
 
 #[test]
-fn three_pdf_pages_are_three_blocks_as_wide_as_the_window_and_no_taller_than_an_image() {
+fn three_pdf_pages_are_three_blocks_no_wider_than_the_window_and_no_taller_than_an_image() {
     let (document, inputs) = (three_pages(), page_inputs());
     let lines = layout(&document, &inputs);
     // 600 pixels wide: A4 is 849 tall, 43 rows; landscape 425 tall, 22 rows;
@@ -1358,6 +1358,67 @@ fn three_pdf_pages_are_three_blocks_as_wide_as_the_window_and_no_taller_than_an_
             ("page 3".to_owned(), 60, 297, 297),
         ]
     );
+}
+
+/// The cells of spaces before the picture on each line that shows one.
+fn pads(lines: &[crate::typeset::style::Line]) -> Vec<usize> {
+    let pad = |line: &crate::typeset::style::Line| {
+        let spaces = line
+            .spans
+            .iter()
+            .take_while(|span| span.text.trim().is_empty());
+        spaces.map(|span| span.text.len()).sum()
+    };
+    let shown = lines.iter().filter(|line| line.image.is_some());
+    shown.map(pad).collect()
+}
+
+/// The one-page PDF of an A4 page on kitty, `columns` columns of 10 x 20
+/// pixel cells.
+fn a4_on(columns: u16) -> (Document, Inputs) {
+    use crate::typeset::model::PdfPage;
+    let page = Block::PdfPage(PdfPage::new(1, 595.28, 841.89));
+    let caps = Capabilities {
+        cell_pixels: Some((10, 20)),
+        ..Capabilities::kitty(columns)
+    };
+    (Document::new(vec![page]), Inputs::new(caps))
+}
+
+#[test]
+fn a_page_narrower_than_the_window_stands_in_the_middle_of_it() {
+    // A4 is 794 pixels wide, 80 cells. The text column is at most 100 wide,
+    // but a page is centred in the window.
+    // Past the 297 cells an image may cover, the middle is still the window's.
+    for (columns, pad) in [(100, 10), (200, 60), (400, 160)] {
+        let (document, inputs) = a4_on(columns);
+        let lines = layout(&document, &inputs);
+        let found = pads(&lines);
+        assert_eq!(found, vec![pad; 57], "{columns} columns");
+    }
+    // In a window narrower than the page there is nothing to pad.
+    let (document, inputs) = a4_on(40);
+    assert!(
+        pads(&layout(&document, &inputs))
+            .iter()
+            .all(|&pad| pad == 0)
+    );
+}
+
+#[test]
+fn a_page_that_loads_is_centred_with_its_band() {
+    use crate::typeset::images::{ImageKey, Placeholder};
+    let (document, mut inputs) = a4_on(100);
+    let page = match &document.blocks[0] {
+        Block::PdfPage(page) => *page,
+        other => panic!("{other:?}"),
+    };
+    let key = ImageKey::page(&page, inputs.page_room());
+    inputs.images.wait(key, Placeholder::Unsized);
+    let lines = layout(&document, &inputs);
+    let loading = lines.iter().find_map(|line| line.loading.as_deref());
+    let band = loading.and_then(|loading| loading.band.as_ref());
+    assert_eq!(band.map(|band| band.indent), Some(10));
 }
 
 #[test]

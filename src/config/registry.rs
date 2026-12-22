@@ -676,14 +676,16 @@ settings! {
         Printing always wraps. wrap unless set; KIRI_WIDE and the \
         configuration file set it too. The option's name may still change."), env Env::is("KIRI_WIDE");
 
-        /// How large reading mode shows its text and pictures, as a factor
-        /// from 0.5 to 2.
+        /// How large reading mode shows its text and pictures, and a PDF its
+        /// pages, as a factor from 0.5 to 2.
         zoom: Zoom = Zoom(DEFAULT_ZOOM);
         key "zoom", effect Layout, medium Pixels, scope General,
-        flag Some("--zoom"), help Some("Size of text and pictures in reading mode [default: 1]\n\n\
+        flag Some("--zoom"), help Some("Size of text, pictures and PDF pages \
+        [default: 1]\n\n\
         A factor from 0.5 to 2, such as 1.25. Reading mode's text and pictures grow or \
         shrink together, as a browser zooms a page; text mode follows the \
-        terminal's font and does not change. In the pager z and Z change \
+        terminal's font and does not change. At 1 a PDF page is its natural size, \
+        and no page is wider than the window. In the pager z and Z change \
         the zoom until kiri exits. KIRI_ZOOM and the configuration file set \
         it too."), env Env::is("KIRI_ZOOM");
 

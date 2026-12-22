@@ -1443,6 +1443,7 @@ fn the_pages_of_a_pdf_are_jobs_of_its_worker_that_hold_no_place_of_a_program() {
         cell: (10, 20),
         columns: 60,
         rows: 297,
+        zoom: 100,
     };
     let loading = bare_loading(&env, &settings).with_pdf(room, worker);
     let document = Document::new(vec![

@@ -176,7 +176,7 @@ impl Progress {
             let (width, cell) = (inputs.caps.width, cell_size(&inputs.caps));
             let scale = Scale {
                 cell,
-                zoom: reading.zoom,
+                zoom: inputs.zoom,
                 width,
                 wide: reading.wide,
             };
@@ -185,7 +185,7 @@ impl Progress {
         // Reading mode cuts a code block of more than a page, whatever the
         // cell layout's stretch is.
         let size = match Engine::of(inputs) {
-            Engine::Pixels(reading) => stretch_lines(inputs, reading),
+            Engine::Pixels(_) => stretch_lines(inputs),
             Engine::Cells => size,
         };
         Self {

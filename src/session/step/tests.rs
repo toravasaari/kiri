@@ -897,6 +897,33 @@ fn the_zoom_steps_from_a_setting_between_two_steps_and_stays_at_the_ends() {
 }
 
 #[test]
+fn capital_v_sets_100_percent_wherever_z_works_and_says_why_where_it_does_not() {
+    let now = Instant::now();
+    for fine_images in [true, false] {
+        let mut state = State::new(SearchCase::Smart);
+        state.zoom = 150;
+        let run = Run {
+            fine_images,
+            ..run(now)
+        };
+        with_pager(30, 5, &mut state, run, now, |pager| {
+            step(pager, Msg::Shown(now));
+            let effects = typed(pager, "V", now);
+            let set = effects.iter().find_map(|effect| match effect {
+                Effect::SetZoom(zoom) => Some(*zoom),
+                _ => None,
+            });
+            assert_eq!(set, fine_images.then_some(100), "{fine_images}");
+            let said = match fine_images {
+                true => "zoom: 100 % (reading mode)",
+                false => crate::session::state::NEEDS_IMAGES,
+            };
+            assert_eq!(told_of(pager).as_deref(), Some(said));
+        });
+    }
+}
+
+#[test]
 fn without_images_z_says_that_reading_mode_needs_them_and_changes_nothing() {
     let now = Instant::now();
     let mut state = State::new(SearchCase::Smart);
@@ -994,7 +1021,6 @@ fn two_bands() -> (Stream, Document) {
             fonts: Rc::new(Fonts::fixture()),
             wide: Wide::Scroll,
             snap: false,
-            zoom: 100,
         }),
         ..Inputs::new(Capabilities {
             cell_pixels: Some((10, 20)),
@@ -1396,7 +1422,6 @@ fn reading_lines(
             fonts: Rc::new(Fonts::fixture()),
             wide: Wide::Scroll,
             snap: false,
-            zoom: 100,
         }),
         ..Inputs::new(Capabilities {
             cell_pixels: Some(cell),
