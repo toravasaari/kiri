@@ -37,8 +37,8 @@ Make the window narrower or wider, by a column or by dragging its edge. Each
 page takes the new width, to the column, and the picture it had stays, scaled
 and plain, until the new one is drawn, which is sharp at the width the page
 is shown at and not scaled. Dragging the edge shows the pages scaled while you
-move it, and they turn sharp a moment after you let go; a page is never
-paler for it.
+move it, and they turn sharp a moment after you let go, also if you scroll
+meanwhile; a page is never paler for it.
 
 ## Printed without the pager
 

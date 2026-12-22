@@ -414,10 +414,6 @@ fn shown(pager: &mut Pager, now: Instant) -> Vec<Effect> {
             pager.state.nudge = Some(now + NUDGE);
             pager.state.nudge_first = true;
         }
-    } else if pager.state.settling && pager.state.rest.is_none() {
-        // A layout that is no new one cannot leave the pages waiting for a
-        // rest that is not due.
-        pager.state.rest_from(now);
     }
     if let Some(id) = pager.state.document_mut().arrive.take() {
         pager.state.arrive(&id, pager.layout);
@@ -509,6 +505,11 @@ impl Pager<'_, '_> {
         // The wait ends when the reader has rested long enough to check.
         if let Some(rest) = self.state.rest {
             let left = rest.saturating_duration_since(self.now);
+            wait = wait.min(left.max(Duration::from_millis(1)));
+        }
+        // So does the end of the hold on the pages' new widths.
+        if let Some(end) = self.state.settling {
+            let left = end.saturating_duration_since(self.now);
             wait = wait.min(left.max(Duration::from_millis(1)));
         }
         // So does the cursor move that is due.
@@ -608,18 +609,20 @@ fn input(pager: &mut Pager, bytes: &[u8], now: Instant) -> Vec<Effect> {
         effects.extend(animate(pager, now));
         return finish(pager, effects);
     }
+    // The pages that wait for the window to rest are laid out anew at their
+    // widths and asked for when their time has come, whatever the reader
+    // did meanwhile; the top line is kept, where the reader is now.
+    if pager.state.settling.is_some_and(|end| now >= end) {
+        pager.state.settling = None;
+        pager.state.document_mut().next.keep_top = true;
+        effects.push(Effect::Relayout { reuse: false });
+        return finish(pager, effects);
+    }
     // Keys that moved the view start the rest again; with none, the check
     // is due when the time has come.
     if view_stamp(pager) != stamp {
         pager.state.rest_from(now);
     } else if quiet && pager.state.rested(now) {
-        // The pages that waited for the window to rest are laid out anew at
-        // their widths and asked for, the top line kept.
-        if std::mem::take(&mut pager.state.settling) {
-            pager.state.document_mut().next.keep_top = true;
-            effects.push(Effect::Relayout { reuse: false });
-            return finish(pager, effects);
-        }
         effects.extend(pager.shown.clone().map(Effect::CheckView));
     }
     effects.extend(animate(pager, now));

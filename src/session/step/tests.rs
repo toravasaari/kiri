@@ -2040,32 +2040,77 @@ fn pages_that_wait_for_a_rest_are_laid_out_anew_when_it_comes_and_not_checked() 
     let mut state = State::new(SearchCase::Smart);
     with_pager(30, 5, &mut state, run(now), now, |pager| {
         pager.state.lay_out(&*pager.layout);
-        pager.state.settling = true;
+        pager.state.settling = Some(now + REST);
         step(pager, Msg::Shown(now));
         let early = quiet(pager, now + REST - ms(1));
         assert!(!kinds(&early).contains(&"relayout"), "{:?}", kinds(&early));
-        assert!(pager.state.settling);
+        assert!(pager.state.settling.is_some());
         let due = quiet(pager, now + REST);
         assert_eq!(kinds(&due).last(), Some(&"relayout"), "{:?}", kinds(&due));
         assert!(!kinds(&due).contains(&"check view"), "{:?}", kinds(&due));
-        assert!(!pager.state.settling);
+        assert!(pager.state.settling.is_none());
         assert!(pager.state.document().next.keep_top, "the top line is kept");
     });
 }
 
 #[test]
-fn a_key_that_moves_the_view_while_pages_wait_puts_the_end_off() {
+fn a_key_that_moves_the_view_while_pages_wait_does_not_move_the_end() {
     let now = Instant::now();
     let mut state = State::new(SearchCase::Smart);
     with_pager(30, 5, &mut state, run(now), now, |pager| {
         pager.state.lay_out(&*pager.layout);
-        pager.state.settling = true;
+        pager.state.settling = Some(now + REST);
         step(pager, Msg::Shown(now));
-        typed(pager, "j", now + ms(200));
-        let early = quiet(pager, now + ms(200) + REST - ms(1));
-        assert!(!kinds(&early).contains(&"relayout"), "{:?}", kinds(&early));
-        let due = quiet(pager, now + ms(200) + REST);
+        // The reader scrolls every 100 ms for well over the rest time: the
+        // pages are laid out anew at the end of the hold, in the turn of the
+        // key that comes then, and the place is where the reader is.
+        for at in [100, 200] {
+            let early = typed(pager, "j", now + ms(at));
+            assert!(!kinds(&early).contains(&"relayout"), "{:?}", kinds(&early));
+        }
+        let top = pager.layout.view.top();
+        let due = typed(pager, "j", now + REST);
         assert_eq!(kinds(&due).last(), Some(&"relayout"), "{:?}", kinds(&due));
+        assert!(pager.state.settling.is_none());
+        assert!(pager.state.document().next.keep_top, "the top line is kept");
+        assert!(pager.layout.view.top() > top, "the key moved the view");
+    });
+}
+
+#[test]
+fn the_end_of_the_hold_comes_in_a_turn_that_has_keys_and_is_not_lost_when_another_ends_the_layout()
+{
+    let now = Instant::now();
+    let mut state = State::new(SearchCase::Smart);
+    with_pager(30, 5, &mut state, run(now), now, |pager| {
+        pager.state.lay_out(&*pager.layout);
+        pager.state.settling = Some(now + REST);
+        step(pager, Msg::Shown(now));
+        // A turn that ends the layout for another reason (`:` opens a
+        // prompt, which does not; `r` reads the file again, which does)
+        // keeps its own end; the hold is still on and ends in the next turn.
+        let reread = typed(pager, "r", now + REST + ms(10));
+        assert!(
+            pager.state.settling.is_some() || kinds(&reread).contains(&"relayout"),
+            "{:?}",
+            kinds(&reread)
+        );
+        let next = quiet(pager, now + REST + ms(20));
+        assert!(pager.state.settling.is_none(), "{:?}", kinds(&next));
+    });
+}
+
+#[test]
+fn the_wait_for_keys_ends_when_the_hold_does() {
+    let now = Instant::now();
+    let mut state = State::new(SearchCase::Smart);
+    with_pager(30, 5, &mut state, run(now), now, |pager| {
+        pager.state.lay_out(&*pager.layout);
+        pager.state.settling = Some(now + ms(60));
+        step(pager, Msg::Shown(now));
+        // The rest time of the view and the poll are further away than the
+        // hold's end.
+        assert_eq!(pager.wait(false, false), ms(60));
     });
 }
 

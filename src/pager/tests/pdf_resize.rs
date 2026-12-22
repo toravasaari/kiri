@@ -64,3 +64,66 @@ fn a_drag_leaves_no_stand_in_for_a_width_it_passed() {
         .collect();
     assert_eq!(held, [last], "the widths of page 1 with a stand-in");
 }
+
+#[test]
+fn a_change_of_the_room_that_gives_no_page_a_stand_in_moves_the_end_of_the_hold() {
+    // Page 1 comes at the first width. The window narrows at the second read
+    // and widens to the first width again at the fourth, when page 1 has its
+    // picture and pages 2 and 3 are loading at that width: no page starts
+    // loading with something to stand in for it, but the room changed.
+    let first = wide(COLUMNS);
+    let sizes = [
+        COLUMNS,
+        COLUMNS - 20,
+        COLUMNS - 20,
+        COLUMNS,
+        COLUMNS,
+        COLUMNS,
+    ];
+    let keys: Vec<&[u8]> = vec![b"x"; sizes.len()];
+    let runner = crate::load::testing::Expecting::default();
+    let mut terminal = Fake::new(COLUMNS, ROWS, &keys);
+    terminal.sizes = sizes.iter().map(|columns| window(*columns, ROWS)).collect();
+    let noted = runner.clone();
+    terminal.hook = Some(Box::new(move |_| {
+        for (key, arrival) in noted.0.borrow_mut().drain(..) {
+            let ImageKey::Page { width, .. } = key else {
+                continue;
+            };
+            if number(&key) == 1 && width == first {
+                let picture = Source::Raster((image::RgbaImage::new(width, 400)).into());
+                arrival.come(Ok(picture));
+            }
+        }
+    }));
+    let mut inputs = Inputs::new(super::pdf_ahead::caps());
+    let options = Options {
+        planner: Some(super::pdf_ahead::planner()),
+        ..Options::new(SearchCase::Smart)
+    };
+    let mut loads = crate::images::Loads::with(Box::new(runner));
+    let session = session_for(&options);
+    let document = pages(3);
+    let mut driver = Driver::new(
+        Content::Document(&document),
+        None,
+        session,
+        &mut inputs,
+        options,
+        &mut loads,
+        &mut terminal,
+    );
+    let mut held = None;
+    while driver.round().unwrap() {
+        held = held.or(driver.state.settling);
+    }
+    let end = driver.state.settling;
+    // The hold the first change began, and the end it has at the quit, which
+    // the second change moved on.
+    let held = held.expect("the narrowing held the pages");
+    assert!(
+        end.is_some(),
+        "the hold ended at the end the first change gave it"
+    );
+    assert!(end > Some(held), "the end was not moved on");
+}

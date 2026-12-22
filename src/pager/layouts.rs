@@ -37,7 +37,7 @@ use crate::session::eviction::{self, Gone, Note};
 use crate::session::follow::Turn;
 use crate::session::panels::{self, Panel};
 use crate::session::sources::{Session, Source, SourceFile, ViewId};
-use crate::session::state::State;
+use crate::session::state::{REST, State};
 use crate::session::view::{Anchor, View};
 use crate::typeset::caps::Capabilities;
 use crate::typeset::compare;
@@ -650,14 +650,21 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
     /// stand in for them. A new plan lets go of the stand-ins of the pages at
     /// widths it does not name. When the room changed and a page has a picture
     /// of another width to stand in, the new widths are held (`settling`):
-    /// the loads are told, each round, to start and stop nothing until the
-    /// reader has rested.
+    /// the loads are told, each round, to start and stop nothing until
+    /// [`REST`] after the last change of the room, whatever the reader does
+    /// meanwhile. Another change of the room, with a page to stand in or not,
+    /// moves that time on.
     pub(super) fn plan(&mut self, sheet: Sheet, view: ViewId) {
         let inputs = &mut *self.tools.inputs;
         let source = &mut self.tools.source;
         let now = (view, inputs.reading.is_some(), cell_size(&inputs.caps));
         // Before the plan, which notes the room it is for.
         let room_changed = source.room_changed(&inputs.caps);
+        // A hold that is on ends [`REST`] after this change of the room too.
+        let ends = self.tools.terminal.now() + REST;
+        if room_changed && self.state.settling.is_some() {
+            self.state.settling = Some(ends);
+        }
         if source.planned_for != Some(now) || room_changed {
             let shown = self.session.view(view).expect("the view on top is open");
             let sources = self.session.sources_of(view);
@@ -676,13 +683,15 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
             let stand = loading::old_before(&key, &inputs.images);
             // A page of the same document has a picture to stand in for the
             // new width: the new widths wait for the reader to rest.
-            self.state.settling |= room_changed && stand.is_some();
+            if room_changed && stand.is_some() {
+                self.state.settling = Some(ends);
+            }
             inputs
                 .images
                 .wait(key, stand.unwrap_or(Placeholder::Unsized));
             self.layouts.drop_layout(sheet);
         }
-        source.loads.hold(self.state.settling);
+        source.loads.hold(self.state.settling.is_some());
     }
 
     /// Does the turn a layout ended with, between layouts: opens the file a

@@ -474,8 +474,11 @@ it out, as it does an image file.
   the width before, the nearest, stands in for the page, scaled to the new box
   and plain (never dimmed), until the new one comes. While the window is being
   resized nothing is asked of the worker: the pages keep the picture they have,
-  and when the window has rested for the pager's rest time the pages are laid
-  out anew, the top line kept, and each is drawn at its new width. When no
+  and the pager's rest time after the last change of the window's width the
+  pages are laid out anew, where the reader is by then, and each is drawn at
+  its new width. The time is the window's: keys, the wheel, the mouse and a
+  reload neither lengthen nor shorten it, and another change of the width
+  starts it again. When no
   page has a picture yet, as when the PDF is first opened, the pages are asked
   for at once; a page that was never drawn waits with the others. The
   loading band under a page that waits stays. Stand-ins of widths that a drag
