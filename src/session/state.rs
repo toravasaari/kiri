@@ -43,8 +43,9 @@ use crate::typeset::align::Align;
 use crate::typeset::color::{Color, Rgb};
 use crate::typeset::diagnostic::{Code, Diagnostic};
 use crate::typeset::driver::Content;
-use crate::typeset::images::size::{RunZoom, page_zoom_step};
+use crate::typeset::images::size::{PageRoom, RunZoom, page_zoom_step};
 use crate::typeset::locate::{Hidden, Map};
+use crate::typeset::model::PdfPage;
 use crate::typeset::position::Pos;
 use crate::typeset::reading::{DEFAULT_ZOOM, zoom_step};
 use crate::typeset::style::{Line, Style};
@@ -1265,30 +1266,52 @@ impl State {
     }
 
     /// Answers `z` and `Z`: reading mode's text and pictures, or the pages
-    /// of a PDF, one step larger or smaller, for the run, and a word on the
-    /// status line for a while about how large they are now. Text mode takes
-    /// the zoom too, for when reading mode comes back; without images there
-    /// is no reading mode. A PDF needs only pictures of any kind, and its
-    /// word is of the page at the top of the view, with a star when the
-    /// window holds it below the zoom.
+    /// of a PDF, one step larger or smaller, for the run.
     fn step_zoom(&mut self, larger: bool, layout: &Layout, run: &Run, now: Instant) -> Vec<Effect> {
-        let pages = layout.shown.pages.is_some();
-        if !run.fine_images && !pages {
-            self.told = Some(Told::new(NEEDS_IMAGES));
+        if !self.can_zoom(layout, run) {
             return Vec::new();
         }
-        let said = if let Some((page, room)) = layout.top_page() {
+        let zoom = match layout.top_page() {
             // `z` leaves the fit and steps from the zoom as it was.
-            let percent = page_zoom_step(page.points(), room.at_zoom(self.zoom.percent), larger);
-            self.zoom = RunZoom::at(percent);
-            zoom_said(page.points(), room.at_zoom(percent))
+            Some((page, room)) => {
+                page_zoom_step(page.points(), room.at_zoom(self.zoom.percent), larger)
+            }
+            None => zoom_step(self.zoom.percent, larger),
+        };
+        self.set_zoom(zoom, layout.top_page(), layout, now)
+    }
+
+    /// Whether a zoom is one the reader can see, and says why not when it is
+    /// not. Text mode takes the zoom too, for when reading mode comes back;
+    /// without images there is no reading mode. A PDF needs only pictures of
+    /// any kind.
+    fn can_zoom(&mut self, layout: &Layout, run: &Run) -> bool {
+        let can = run.fine_images || layout.shown.pages.is_some();
+        if !can {
+            self.told = Some(Told::new(NEEDS_IMAGES));
+        }
+        can
+    }
+
+    /// Makes `zoom` the run's, with a word on the status line for a while
+    /// about how large the document is now. On a PDF the word is of the page
+    /// `said_of`, with a star when the window holds it below the zoom.
+    fn set_zoom(
+        &mut self,
+        zoom: u16,
+        said_of: Option<(&PdfPage, PageRoom)>,
+        layout: &Layout,
+        now: Instant,
+    ) -> Vec<Effect> {
+        self.zoom = RunZoom::at(zoom);
+        let said = if let Some((page, room)) = said_of {
+            zoom_said(page.points(), room.at_zoom(zoom))
         } else {
-            self.zoom = RunZoom::at(zoom_step(self.zoom.percent, larger));
-            let later = match layout.status.reading || pages {
+            let later = match layout.status.reading || layout.shown.pages.is_some() {
                 true => "",
                 false => " (reading mode)",
             };
-            format!("zoom: {} %{later}", self.zoom.percent)
+            format!("zoom: {zoom} %{later}")
         };
         self.told = Some(Told::fading(said, now));
         vec![
