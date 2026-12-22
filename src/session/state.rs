@@ -420,7 +420,8 @@ impl State {
     /// or a new one when there was none. After a reload the view stays on
     /// the block it was on, and following on auto moves on from there to a
     /// change, whose lines are tinted at `now` when the colours allow it.
-    /// The view has a sticky row over its top where `covers` say.
+    /// The view has a sticky row over its top where `covers` say, and goes no
+    /// further down than line `stop`, when there is one.
     pub(crate) fn view_for(
         &mut self,
         view: Option<View>,

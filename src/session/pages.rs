@@ -191,6 +191,7 @@ impl DocumentState {
         anchor
     }
 
+    /// Takes the place that [`DocumentState::keep_page`] keeps.
     fn page_place(&mut self, layout: &Layout) -> Option<Held<PagePlace>> {
         let edition = self.edition.as_ref()?;
         let top = layout.view.top();
