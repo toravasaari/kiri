@@ -35,12 +35,16 @@ pub(crate) fn zoom_said(points: (f64, f64), room: PageRoom) -> String {
 }
 
 impl State {
-    /// Moves the view by `motion`. `G` and `End` are going to the end of the
-    /// pages of a PDF also from a view that is there and does not move.
+    /// Moves the view by `motion`. `G`, `End`, `g` and Home are going to the
+    /// end or the start of the pages of a PDF also from a view that is there
+    /// and does not move.
     pub(crate) fn travel(&mut self, motion: Motion, layout: &mut Layout) {
         layout.scroll(motion);
-        if motion == Motion::End {
-            self.document_mut().go_to_end(layout);
+        match motion {
+            Motion::End => self.document_mut().go_to_end(layout),
+            // The next layout reads the start off the view.
+            Motion::Start => self.document_mut().next.page = None,
+            _ => {}
         }
     }
 

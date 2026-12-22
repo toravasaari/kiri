@@ -194,6 +194,22 @@ fn g_on_a_view_that_a_zoom_left_at_the_end_is_going_to_the_end() {
 }
 
 #[test]
+fn g_and_home_are_going_to_the_start_also_from_a_view_that_is_there() {
+    // A page in the fit is 23 rows and fits the window, so neither `G` nor
+    // `g` moves the view; out of the fit the reader is at the start.
+    let ran = run(&pages_sized(1, PORTRAIT), 120, &[b"v", b"G", b"g", b"v"]);
+    assert_eq!(ran.tops.last().unwrap(), "p1 r0", "{:?}", ran.tops);
+    // In 60 rows the page of 57 fits too, until a zoom makes it taller.
+    for start in [b"g".as_slice(), b"\x1b[H"] {
+        let keys = rested(&[b"G", start, b"z", b"z", b"z"]);
+        let typed = [&[b"x".as_slice()], &keys[..], &[b"q"]].concat();
+        let document = pages_sized(1, PORTRAIT);
+        let (tops, _) = driven_on(&document, (120, 60), &typed, &[], arriving);
+        assert_eq!(tops.last().unwrap(), "p1 r0", "{start:?}: {tops:?}");
+    }
+}
+
+#[test]
 fn z_from_deep_in_a_page_stays_on_it_at_the_same_place_in_proportion() {
     // 90 % is 51 rows and 80 % is 46.
     let ran = run(&pages_sized(6, PORTRAIT), 120, &[b" ", b" ", b"Z", b"Z"]);

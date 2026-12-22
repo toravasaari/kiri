@@ -39,11 +39,15 @@ const REST_READS: usize = 8;
 /// What the reader or the window does.
 #[derive(Clone, Copy, Debug)]
 enum Event {
-    /// `j`, `k`, Space and `b`.
+    /// `j`, `k`, Space, `b`, `d` and `u`.
     Down,
     Up,
     PageDown,
     PageUp,
+    HalfDown,
+    HalfUp,
+    /// `g`.
+    First,
     /// `G` and `End`.
     Last,
     EndKey,
@@ -69,6 +73,9 @@ impl Event {
             Self::Up => b"k",
             Self::PageDown => b" ",
             Self::PageUp => b"b",
+            Self::HalfDown => b"d",
+            Self::HalfUp => b"u",
+            Self::First => b"g",
             Self::Last => b"G",
             Self::EndKey => b"\x1b[F",
             Self::Fit => b"v",
@@ -248,6 +255,13 @@ impl Model {
                 }
             }
             Event::PageUp => self.go(self.top.saturating_sub(self.window())),
+            Event::HalfDown => self.go(self.top + self.window() / 2),
+            Event::HalfUp => self.go(self.top.saturating_sub(self.window() / 2)),
+            // To the start, also when the view does not move.
+            Event::First => {
+                self.place = Place::Start;
+                self.top = 0;
+            }
             // To the end, also when the view does not move.
             Event::Last | Event::EndKey => {
                 self.place = Place::End;
@@ -383,15 +397,20 @@ const PORTRAIT: (f32, f32) = (600.0, 849.0);
 const LANDSCAPE: (f32, f32) = (849.0, 600.0);
 const SHORT: (f32, f32) = (600.0, 200.0);
 
-/// More pages than any window here holds, the last one tall or short: four,
-/// or so many that the far ones are stand-in lines.
+/// One or two pages, which may all fit in the window; or more than any
+/// window here holds, the last one tall or short: four, or so many that the
+/// far ones are stand-in lines.
 fn pages() -> impl Strategy<Value = Vec<(f32, f32)>> {
+    let shape = prop_oneof![Just(PORTRAIT), Just(LANDSCAPE), Just(SHORT)];
+    let few = prop::collection::vec(shape, 1..=2);
     let last = prop_oneof![Just(PORTRAIT), Just(SHORT)];
-    (prop_oneof![3 => Just(1usize), 1 => Just(5usize)], last).prop_map(|(times, last)| {
+    let times = prop_oneof![3 => Just(1usize), 1 => Just(5usize)];
+    let many = (times, last).prop_map(|(times, last)| {
         let mut pages = [PORTRAIT, LANDSCAPE, PORTRAIT].repeat(times);
         pages.push(last);
         pages
-    })
+    });
+    prop_oneof![1 => few, 2 => many]
 }
 
 fn event() -> impl Strategy<Value = Event> {
@@ -400,6 +419,9 @@ fn event() -> impl Strategy<Value = Event> {
         2 => Just(Event::Up),
         2 => Just(Event::PageDown),
         1 => Just(Event::PageUp),
+        1 => Just(Event::HalfDown),
+        1 => Just(Event::HalfUp),
+        2 => Just(Event::First),
         1 => Just(Event::Last),
         1 => Just(Event::EndKey),
         3 => Just(Event::Fit),

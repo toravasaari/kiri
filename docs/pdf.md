@@ -518,9 +518,9 @@ it out, as it does an image file.
   layout, so that a window dragged there and back leaves them where they were,
   and so does a zoom whose shorter pages end above their place: the view stops
   at the end then, and is back on their row at the zoom before. A move starts
-  anew, and `G` and `End` go to the end also from a view that is there. The one
-  command that moves the place itself is `v` into the fit, to the top of the
-  page.
+  anew, and `G`, `End`, `g` and Home go to the end or the start also from a
+  view that is there. The one command that moves the place itself is `v` into
+  the fit, to the top of the page.
 - **The job.** A page is a job that the handle draws, `What::Page`, run
   through the handle in its context and not on a thread of the loads: it
   holds no place of a program, may be let go of and drawn again when the
