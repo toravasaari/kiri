@@ -198,6 +198,22 @@ fn g_on_a_layout_that_has_not_reached_the_last_page_is_still_going_to_the_end() 
 }
 
 #[test]
+fn v_while_g_still_waits_ends_the_wait_and_shows_its_own_page() {
+    // `G` waits for pages that the pager has not laid out. `v` is a move: the
+    // view stays at the top of its page, the third, whose end `G` had come
+    // to, however many pages come afterwards. At 20 % a page is 23 rows, as
+    // many as the window has.
+    let tall = (600.0, 1700.0);
+    let mut typed = vec![b"x".as_slice(), b"G", b"v"];
+    typed.extend([b"".as_slice(); 100]);
+    typed.push(b"q");
+    let seen = unplanned(&pages_of(&[tall; 100]), &typed);
+    let mut tops: Vec<String> = seen.iter().filter_map(top).collect();
+    tops.dedup();
+    assert_eq!(tops, ["p1 r0", "p3 r93", "p3 r0"]);
+}
+
+#[test]
 fn a_move_up_from_the_end_and_back_is_no_longer_going_to_the_end() {
     // `k` and `j` leave the view at the last page's top, where the place is
     // that page.

@@ -53,7 +53,7 @@ impl State {
     /// is there from its top and whole, and otherwise the one with the most
     /// rows. Nothing is remembered. Nothing happens without pages of a PDF, or
     /// in a window whose height is not known.
-    pub(crate) fn zoom_to_page(&mut self, layout: &Layout, now: Instant) -> Vec<Effect> {
+    pub(crate) fn zoom_to_page(&mut self, layout: &mut Layout, now: Instant) -> Vec<Effect> {
         let Some(room) = layout.shown.pages.filter(|_| layout.shown.fits) else {
             return Vec::new();
         };
@@ -66,6 +66,8 @@ impl State {
         let Some(zoom) = page_filling_zoom(page.points(), room, layout.view.rows()) else {
             return Vec::new();
         };
+        // A move: a `G` that still waits for pages is done waiting.
+        layout.view.settled();
         self.document_mut().go_to_page(number, layout);
         self.set_zoom(zoom, Some((page, room)), layout, now)
     }
