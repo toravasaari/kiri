@@ -545,6 +545,8 @@ What stays wrong:
   Chinese, Japanese or Korean text is missing.
 - A missing font whose collection is `Identity` does not say which of the
   four it is, and its text draws as wrong Latin letters.
+- In vertical text, a comma or a full stop sits where it would in a
+  horizontal line: at the lower left of its place, not the upper right.
 
 This has not been tried on macOS.
 
