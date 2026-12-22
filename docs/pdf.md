@@ -538,6 +538,9 @@ What stays wrong:
 
 - A font that lacks a single rare character draws some other character in
   its place, not a blank.
+- Text can be very thin when the only font of the region is a variable one
+  whose own weight is thin, such as a variable `Noto Sans CJK JP`.
+- Bold and italic text is drawn upright and regular.
 - With no fitting font, a few signs may draw as other characters: an
   ideographic comma of a Korean font, say.
 - A missing font with "Arial", "Helvetica", "Courier" or "Times" in its
