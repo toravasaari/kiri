@@ -477,10 +477,10 @@ it out, as it does an image file.
   cap it, so a landscape page or a narrow window can leave a page shorter
   than the window. The status line says `zoom: fit page`; `v` again goes back
   to the zoom as it was, and `z` and `Z` leave the fit and step from it (the
-  run's zoom is one value with the fit, `RunZoom`). In the fit a page down
-  goes to the top of the next page, and a page up to the top of this page, or
-  of the one above from its top (`src/session/pages.rs`), so that a page turn
-  is one page whatever its shape; the other moves are as ever. The end of
+  run's zoom is one value with the fit, `RunZoom`). In the
+  fit a page down goes to the top of the next page, and a page up to the top
+  of this page, or of the one above from its top (`src/session/pages.rs`), so
+  that a page turn is one page whatever its shape. The end of
   the document stops the view as everywhere, so on the last pages the top of a
   page may stay below the top of the window.
 - **The key.** A page is keyed by the number of the document in the session,
@@ -499,17 +499,23 @@ it out, as it does an image file.
   width, the zoom, the fit) the pages are laid out anew, where the reader is by
   then, and each is drawn at its new width. The time is that change's: keys that
   move the view, the wheel, the mouse and a reload neither lengthen nor shorten
-  it, and another change of the room starts it again. When no page has a picture yet, as when the PDF is first
-  opened, the pages are asked for at once; a page that was never drawn waits
-  with the others. The loading band under a page that waits stays. Stand-ins
-  of widths that a drag passed are let go of when the pager plans again.
-- **The place in a page.** When a page changes its height, by a zoom, by `v`
-  or by a window of another size, a top line inside it stays on that page, as
-  far into it in proportion as it was, to the nearest row. The place is not
-  rounded again while the view stays where it was put (`pages::PagePlace`), so
-  that a window dragged there and back, or `v` twice, leaves the reader where
-  they were; a move starts anew. A view the reader scrolled to the end of
-  the document stays at the end.
+  it, and another change of the room starts it again. When no page has a
+  picture yet, as when the PDF is first opened, the pages are asked for at once;
+  a page that was never drawn waits with the others. The loading band under a
+  page that waits stays. Stand-ins of widths that a drag passed are let go of
+  when the pager plans again.
+- **The reader's place.** The reader's place, or the end of the document,
+  stays until the reader moves. A zoom, the fit, a window of another size, a
+  rest, a picture that comes, the end of a hold and a reload are not moves. A
+  reader who came to the end, by `G`, `End` or by scrolling there, stays at
+  the end of each new layout, also through `v` and back. A reader inside a
+  page stays on it, as far into it in proportion as they were, to the nearest
+  row; a blank line between two pages stays the top line. The place is kept as
+  the reader came to it (`pages::PagePlace`) and not read off the view of each
+  layout, so that a window dragged there and back leaves them where they were,
+  and so does a zoom whose shorter pages end above their place: the view stops
+  at the end then, and is back on their row at the zoom before. A move starts
+  anew, and `G` and `End` go to the end also from a view that is there.
 - **The job.** A page is a job that the handle draws, `What::Page`, run
   through the handle in its context and not on a thread of the loads: it
   holds no place of a program, may be let go of and drawn again when the

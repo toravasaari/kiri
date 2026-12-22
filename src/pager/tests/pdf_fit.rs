@@ -4,6 +4,8 @@
 use super::pdf_ahead::{A4_HEIGHT, drive_window, pages_sized};
 use super::pdf_zoom::{said, text};
 use super::*;
+use crate::images::Source;
+use crate::load::testing::Expecting;
 
 /// The rows of the window, its status line among them.
 const ROWS: u16 = 24;
@@ -23,6 +25,20 @@ fn top(seen: &Seen) -> Option<String> {
     Some(format!("{} {}", words.next()?, words.next()?))
 }
 
+/// Has each picture that is asked for come at the next read: a page with a
+/// picture is what the hold on new page widths is for.
+pub(super) fn arriving(terminal: &mut Fake, asked: &Expecting) {
+    let asked = asked.clone();
+    terminal.hook = Some(Box::new(move |_| {
+        for (_, arrival) in asked.0.borrow_mut().drain(..) {
+            if !arrival.stopped() {
+                let picture = image::RgbaImage::new(8, 8);
+                arrival.come(Ok(Source::Raster(picture.into())));
+            }
+        }
+    }));
+}
+
 /// What a run came to: each once in order, what the status line said of the
 /// zoom and the page at the top of the window.
 struct Fitted {
@@ -37,7 +53,7 @@ fn run(document: &Document, columns: u16, keys: &[&[u8]]) -> Fitted {
     typed.extend_from_slice(keys);
     typed.push(b"q");
     let window = (text(columns), (columns, ROWS));
-    let (seen, _) = drive_window(document, window, &typed, None, |_, _| {}, || {});
+    let (seen, _) = drive_window(document, window, &typed, None, arriving, || {});
     let mut said: Vec<String> = seen.iter().filter_map(|seen| said(&seen.text())).collect();
     said.dedup();
     let mut tops: Vec<String> = seen.iter().filter_map(top).collect();
@@ -121,6 +137,54 @@ fn a_second_v_goes_back_also_when_the_first_stopped_at_the_end() {
     assert_eq!(tops, ["p6 r30", "p6 r2", "p6 r30"]);
 }
 
+/// `keys`, each followed by a rest: reads without a key for longer than the
+/// pager's rest time, in which the hold on new page widths ends.
+fn rested<'a>(keys: &[&'a [u8]]) -> Vec<&'a [u8]> {
+    let rest = [b"".as_slice(); 8];
+    (keys.iter())
+        .flat_map(|&key| [key].into_iter().chain(rest))
+        .collect()
+}
+
+#[test]
+fn a_reader_at_the_end_stays_there_through_v_zooms_and_rests() {
+    // Row 36 of 57 is the end of two pages in 24 rows.
+    let end = "p2 r36";
+    for keys in [
+        [b"G".as_slice(), b"v", b"v"].as_slice(),
+        &[b"G", b"Z", b"Z", b"Z", b"z", b"z", b"z"],
+        &[b"\x1b[F", b"v", b"v"],
+    ] {
+        let ran = run(&pages_sized(2, PORTRAIT), 120, &rested(keys));
+        assert_eq!(ran.tops.last().unwrap(), end, "{keys:?}");
+    }
+}
+
+#[test]
+fn a_reader_at_the_end_stays_there_through_a_narrower_window_that_rested() {
+    let narrowed = [[(40, ROWS); 9], [(80, ROWS); 9]].concat();
+    let mut typed = vec![b"x".as_slice(), b"G"];
+    typed.extend(vec![b"".as_slice(); narrowed.len()]);
+    typed.push(b"q");
+    let sizes = [vec![(80, ROWS); 2], narrowed].concat();
+    let document = pages_sized(2, PORTRAIT);
+    let (tops, _) = driven_on(&document, (80, ROWS), &typed, &sizes, arriving);
+    assert_eq!(tops.last().unwrap(), "p2 r36", "{tops:?}");
+}
+
+#[test]
+fn g_on_a_view_that_a_zoom_left_at_the_end_is_going_to_the_end() {
+    // Row 33 of 57 is below the end of the pages at 80 %, which holds the
+    // view; `G` moves nothing there and takes the reader to the end.
+    let keys: [&[u8]; 9] = [b"G", b"k", b"k", b"k", b"Z", b"Z", b"G", b"z", b"z"];
+    let ran = run(&pages_sized(2, PORTRAIT), 120, &rested(&keys));
+    assert_eq!(ran.tops.last().unwrap(), "p2 r36", "{:?}", ran.tops);
+    // Without it the reader is where they were.
+    let keys: [&[u8]; 8] = [b"G", b"k", b"k", b"k", b"Z", b"Z", b"z", b"z"];
+    let ran = run(&pages_sized(2, PORTRAIT), 120, &rested(&keys));
+    assert_eq!(ran.tops.last().unwrap(), "p2 r33", "{:?}", ran.tops);
+}
+
 #[test]
 fn z_from_deep_in_a_page_stays_on_it_at_the_same_place_in_proportion() {
     // 90 % is 51 rows and 80 % is 46.
@@ -128,17 +192,29 @@ fn z_from_deep_in_a_page_stays_on_it_at_the_same_place_in_proportion() {
     assert_eq!(ran.tops, [&DEEP[..], &["p1 r41", "p1 r37"]].concat());
 }
 
-/// Runs the pager on six portrait pages in a window of `start`, its columns
-/// and rows, typing `typed`, with `sizes` the size of the window after each
-/// read. The pages at the top of the window, as [`Fitted::tops`], and the
-/// last frame.
+/// [`driven_on`] six portrait pages, none of whose pictures ever comes.
 fn driven(start: (u16, u16), typed: &[&[u8]], sizes: &[(u16, u16)]) -> (Vec<String>, Seen) {
+    let document = pages_sized(6, PORTRAIT);
+    driven_on(&document, start, typed, sizes, |_, _| {})
+}
+
+/// Runs the pager on `document` in a window of `start`, its columns and rows,
+/// typing `typed`, with `sizes` the size of the window after each read. The
+/// pages at the top of the window, as [`Fitted::tops`], and the last frame.
+fn driven_on(
+    document: &Document,
+    start: (u16, u16),
+    typed: &[&[u8]],
+    sizes: &[(u16, u16)],
+    pictures: fn(&mut Fake, &Expecting),
+) -> (Vec<String>, Seen) {
     let (mut seen, _) = drive_window(
-        &pages_sized(6, PORTRAIT),
+        document,
         (text(start.0), start),
         typed,
         None,
-        |terminal, _| {
+        |terminal, asked| {
+            pictures(terminal, asked);
             terminal.sizes = (sizes.iter())
                 .map(|&(columns, rows)| super::window(columns, rows))
                 .collect();

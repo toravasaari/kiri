@@ -1,7 +1,7 @@
 //! The pages of a PDF in the pager: the fit, the page turns in it, and the
-//! place in a page. `v` turns the fit on and off, a page turn lands on the
-//! top of a page while it is on, and a zoom or a resize keeps the place in a
-//! page.
+//! reader's place. `v` turns the fit on and off, a page turn lands on the
+//! top of a page while it is on, and the reader's place, or the end of the
+//! document, stays until the reader moves.
 //!
 //! In the fit each page is at most as tall as the window, but the window's
 //! width can keep it shorter, so a page down by the window's rows would skip
@@ -10,7 +10,9 @@
 
 use std::time::Instant;
 
-use crate::session::far_pages::page_on;
+use crate::session::document::DocumentState;
+use crate::session::edition::{Aligned, Held, Moves};
+use crate::session::far_pages::{self, page_on};
 use crate::session::frame::Layout;
 use crate::session::reveal::Show;
 use crate::session::state::{State, Told};
@@ -33,6 +35,15 @@ pub(crate) fn zoom_said(points: (f64, f64), room: PageRoom) -> String {
 }
 
 impl State {
+    /// Moves the view by `motion`. `G` and `End` are going to the end of the
+    /// pages of a PDF also from a view that is there and does not move.
+    pub(crate) fn travel(&mut self, motion: Motion, layout: &mut Layout) {
+        layout.scroll(motion);
+        if motion == Motion::End {
+            self.document_mut().go_to_end(layout);
+        }
+    }
+
     /// Answers `v`: the pages of a PDF fitted to the window's height, or at
     /// the zoom as it was, and a word on the status line for a while about
     /// which. Nothing without a page at the top of the view, or in a window
@@ -54,71 +65,127 @@ impl State {
     }
 }
 
-/// A place inside a page of a PDF as the reader came to it, for as long as the
-/// view is where it was put from it. A zoom, the fit or a window of another
-/// size changes the page's height, and the place is as far into the page in
-/// proportion: rows kept as they were could be those of a page further on,
-/// and a place rounded anew at each width of a dragged window would wander.
+/// Where the reader of a PDF is, as they came there, for as long as they do
+/// not move. A zoom, the fit, a window of another size, a rest or a picture
+/// that comes makes a new layout, and the view of each is put here: at the
+/// end of the document, or as far into a page in proportion as the reader
+/// was. Read off the view of each layout instead, the end would be a row like
+/// any other after one, a view that the end of a shorter document holds back
+/// would take that for the reader's place, and a place rounded anew at each
+/// width of a dragged window would wander.
 #[derive(Debug, Clone)]
 pub(crate) struct PagePlace {
-    pos: Pos,
-    /// The rows into the page, of the `of` rows it had then.
-    into: usize,
-    of: usize,
-    /// The top line of the view that was put there, once one was.
-    top: Option<usize>,
+    anchor: Anchor,
+    /// When `anchor` is inside a page: its rows below the page's top, of the
+    /// rows the page had then.
+    share: Option<(usize, usize)>,
+    /// The top line of the view that was last put here.
+    top: usize,
 }
 
 impl PagePlace {
-    /// The place of `anchor`, when it is inside a page as `layout` shows it.
-    pub(crate) fn inside(layout: &Layout, anchor: &Anchor) -> Option<Self> {
-        let Anchor::At { pos, lines } = anchor else {
-            return None;
+    /// Where the view of `layout` is, when it shows the pages of a PDF.
+    fn of(layout: &Layout) -> Option<Self> {
+        let room = layout.shown.pages?;
+        let anchor = match layout.view.at_end() {
+            true => Anchor::End,
+            // Exact: a blank top line between two pages stays.
+            false => far_pages::anchor_of(layout, true),
         };
-        let of = page_rows(
-            page_of(layout.shown.content, pos)?.points(),
-            layout.shown.pages?,
-        );
-        let into = usize::try_from(*lines).ok().filter(|&into| into < of)?;
+        let share = match &anchor {
+            Anchor::At { pos, lines } => (usize::try_from(*lines).ok())
+                .zip(page_of(layout.shown.content, pos))
+                .map(|(into, page)| (into, page_rows(page.points(), room)))
+                .filter(|(into, rows)| into < rows),
+            Anchor::Start | Anchor::End => None,
+        };
         Some(Self {
-            pos: pos.clone(),
-            into,
-            of,
-            top: None,
+            anchor,
+            share,
+            top: layout.view.top(),
         })
+    }
+
+    /// The end of the document, from a view with the top line `top`.
+    fn end(top: usize) -> Self {
+        Self {
+            anchor: Anchor::End,
+            share: None,
+            top,
+        }
     }
 
     /// The anchor of this place, its rows as they were: for
     /// [`PagePlace::scale`] to make fit the layout it is put in.
     pub(crate) fn anchor(&self) -> Anchor {
-        Anchor::At {
-            pos: self.pos.clone(),
-            lines: self.into as isize,
-        }
+        self.anchor.clone()
     }
 
     /// Whether the view whose top line is `top` is still where this place put
     /// it: the reader has not moved since.
     pub(crate) fn put_at(&self, top: usize) -> bool {
-        self.top == Some(top)
+        self.top == top
     }
 
     /// Notes that a view with the top line `top` was put here.
     pub(crate) fn put(&mut self, top: usize) {
-        self.top = Some(top);
+        self.top = top;
     }
 
     /// Makes `anchor`, that of this place, fit the page as `inputs` show it.
     pub(crate) fn scale(&self, anchor: &mut Anchor, content: Content, inputs: &Inputs) {
-        let Anchor::At { pos, lines } = anchor else {
+        let (Some((into, of)), Anchor::At { pos, lines }) = (self.share, anchor) else {
             return;
         };
         let Some(page) = page_of(content, pos) else {
             return;
         };
         let rows = page_rows(page.points(), inputs.page_room());
-        let into = (self.into * rows + self.of / 2) / self.of;
+        let into = (into * rows + of / 2) / of;
         *lines = into.min(rows.saturating_sub(1)) as isize;
+    }
+}
+
+impl Aligned for PagePlace {
+    /// The same place in another version of the file, which a reload is not a
+    /// move from.
+    fn aligned(&self, moves: &Moves) -> Option<Self> {
+        Some(Self {
+            anchor: self.anchor.aligned(moves)?,
+            ..self.clone()
+        })
+    }
+}
+
+impl DocumentState {
+    /// Keeps the reader's place in the pages of a PDF that `layout` shows, for
+    /// the layout that follows it: the one they came to, or where the view is
+    /// when they have moved since. Gives its anchor; `None` when `layout`
+    /// shows no pages.
+    pub(crate) fn keep_page(&mut self, layout: &Layout) -> Option<Anchor> {
+        let held = self.page_place(layout);
+        let anchor = held.as_ref().map(|held| held.value().anchor());
+        self.next.page = held;
+        anchor
+    }
+
+    fn page_place(&mut self, layout: &Layout) -> Option<Held<PagePlace>> {
+        let edition = self.edition.as_ref()?;
+        let top = layout.view.top();
+        let kept = (self.next.page.take())
+            .filter(|held| held.get(edition).is_some_and(|page| page.put_at(top)));
+        kept.or_else(|| Some(Held::new(edition, PagePlace::of(layout)?)))
+    }
+
+    /// Takes the reader to the end of the pages that `layout` shows, as `G`
+    /// does, also when the view is there and does not move.
+    fn go_to_end(&mut self, layout: &Layout) {
+        if let Some(edition) = &self.edition
+            && layout.shown.pages.is_some()
+        {
+            let end = PagePlace::end(layout.view.top());
+            self.next.page = Some(Held::new(edition, end));
+        }
     }
 }
 

@@ -114,9 +114,8 @@ pub(crate) struct Next {
     /// Where the view was when the document was read again, until the view
     /// of the new layout is put there.
     pub(crate) anchor: Option<Held<Anchor>>,
-    /// The place inside a page of a PDF that `anchor` was made from, when
-    /// it was made from one. It stays from layout to layout while the reader
-    /// does not move.
+    /// The reader's place in the pages of a PDF, which `anchor` was made
+    /// from. It stays from layout to layout while the reader does not move.
     pub(crate) page: Option<Held<PagePlace>>,
     /// The range of the search's current match then, until the search is
     /// made again.
@@ -393,22 +392,11 @@ impl DocumentState {
     /// as places in the version shown, to be put in the layout of the next
     /// version of the document.
     pub(crate) fn keep_place(&mut self, layout: &Layout, reload: bool) {
+        let anchor = (self.keep_page(layout))
+            .unwrap_or_else(|| far_pages::anchor_of(layout, self.next.keep_top));
         let Some(edition) = &self.edition else {
             return;
         };
-        // A view still where a place inside a page put it keeps that place.
-        let top = layout.view.top();
-        let kept = (self.next.page.take())
-            .filter(|held| held.get(edition).is_some_and(|page| page.put_at(top)));
-        let fresh = || far_pages::anchor_of(layout, self.next.keep_top);
-        let page = kept.or_else(|| {
-            let page = PagePlace::inside(layout, &fresh())?;
-            Some(Held::new(edition, page))
-        });
-        let anchor = page
-            .as_ref()
-            .map_or_else(fresh, |held| held.value().anchor());
-        self.next.page = page;
         self.next.anchor = Some(Held::new(edition, anchor));
         // A line of the old layout names no place in the new one: the anchor
         // keeps the top, and the other needs name places.
@@ -607,6 +595,7 @@ impl DocumentState {
     /// line `top`, has moved from where the move took it.
     pub(crate) fn moved(&mut self, top: usize) {
         self.went = self.went.filter(|went| went.top == top);
+        self.next.page = (self.next.page.take()).filter(|held| held.value().put_at(top));
         self.bar.moved(top);
     }
 

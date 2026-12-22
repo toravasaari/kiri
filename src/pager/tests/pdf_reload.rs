@@ -3,7 +3,8 @@
 //! answer or fails. The worker's handle is left out; a page's job is only
 //! noted when it starts, and page 1 comes at the width the window opens with.
 
-use super::pdf_ahead::{COLUMNS, ROWS, caps, pages, planner};
+use super::pdf_ahead::{A4_HEIGHT, COLUMNS, ROWS, caps, pages, pages_of, planner};
+use super::pdf_fit::arriving;
 use super::pdf_resize::{first_page_comes_at, wide};
 use super::*;
 use crate::images::Loads;
@@ -93,4 +94,61 @@ fn a_pdf_whose_reread_fails_keeps_the_stand_ins_of_its_pages() {
     assert_eq!(then.answers, 1);
     assert!(!held.is_empty(), "page 1 loads at the new width");
     assert!(held.iter().all(|(_, old)| *old), "{held:?}");
+}
+
+/// The row at the top once `keys`, each followed by a rest, were typed on a
+/// PDF of 3 portrait pages that `r` reads again as one of `pages`.
+fn top_after_a_reread(keys: &[&[u8]], pages: usize) -> String {
+    let mut reads = vec![b"x".as_slice()];
+    for &key in keys {
+        reads.push(key);
+        reads.extend([b"".as_slice(); 8]);
+    }
+    reads.push(b"q");
+    let mut then = Then::new([Reloaded::Document(pages_of(pages, A4_HEIGHT))]);
+    let mut terminal = Fake::new(COLUMNS, ROWS, &reads);
+    let runner = Expecting::default();
+    arriving(&mut terminal, &runner);
+    let mut inputs = Inputs::new(caps());
+    let options = Options {
+        planner: Some(planner()),
+        files: Some(&mut then),
+        ..Options::new(SearchCase::Smart)
+    };
+    let mut loads = Loads::with(Box::new(runner));
+    let session = session_for(&options);
+    let document = pages_of(3, A4_HEIGHT);
+    let mut driver = Driver::new(
+        Content::Document(&document),
+        None,
+        session,
+        &mut inputs,
+        options,
+        &mut loads,
+        &mut terminal,
+    );
+    while driver.round().unwrap() {}
+    drop(driver);
+    loads.halt();
+    let seen = terminal.seen().last().expect("a frame");
+    seen.row(1)
+}
+
+#[test]
+fn a_reader_at_the_end_is_at_the_new_end_after_a_reread_that_adds_pages() {
+    // Row 36 of 57 is the end; the last page was the third and is the fifth.
+    for keys in [[b"G".as_slice()].as_slice(), &[b"G", b"r"]] {
+        let top = top_after_a_reread(keys, 5);
+        let page = if keys.len() == 1 { "p3" } else { "p5" };
+        assert!(top.contains(&format!("⟦{page} r36")), "{keys:?}: {top}");
+    }
+}
+
+#[test]
+fn a_reread_is_no_move_for_a_reader_whom_a_zoom_left_at_the_end() {
+    // Row 33 of 57 is below the end of three pages at 80 %, which holds the
+    // view; the reader's place is still row 33, at 100 % too.
+    let keys: [&[u8]; 9] = [b"G", b"k", b"k", b"k", b"Z", b"Z", b"r", b"z", b"z"];
+    let top = top_after_a_reread(&keys, 3);
+    assert!(top.contains("⟦p3 r33"), "{top}");
 }

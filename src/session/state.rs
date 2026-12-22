@@ -438,8 +438,9 @@ impl State {
             return view;
         };
         // Lines made again for the same content keep a blank top line as it
-        // is; otherwise it goes to the start of the next block.
-        let exact = std::mem::take(&mut doc.next.keep_top);
+        // is, as does the reader's place in a PDF; otherwise it goes to the
+        // start of the next block.
+        let exact = std::mem::take(&mut doc.next.keep_top) || doc.next.page.is_some();
         let anchor = (doc.edition.as_ref())
             .zip(doc.next.anchor.take())
             .and_then(|(edition, held)| held.get(edition).cloned());
@@ -625,7 +626,7 @@ impl State {
                 Some(effects) => return effects,
                 None => layout.view.scroll(Motion::Down(1)),
             },
-            Some(Action::Move(motion)) => layout.scroll(motion),
+            Some(Action::Move(motion)) => self.travel(motion, layout),
             // The help and the prompt need a row besides the status line's.
             Some(Action::Help | Action::Search) if !layout.status.bar => {}
             // The document stays where it is while the help is laid out.
@@ -1767,11 +1768,11 @@ impl State {
             keep_top: _,
             changes: _,
             hashes: _,
-            // Held with its versions: of another, it is let go.
-            page: _,
+            page,
         } = &mut doc.next;
         *anchor = anchor.take().and_then(|held| held.align(moves, edition));
         *need = need.take().and_then(|held| held.align(moves, edition));
+        *page = page.take().and_then(|held| held.align(moves, edition));
         let Links { selected } = &mut doc.links;
         *selected = selected.take().and_then(|held| held.align(moves, edition));
         self.history.align(edition.view(), moves, edition);

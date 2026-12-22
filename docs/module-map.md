@@ -329,7 +329,7 @@ The state engine: the pager's state, its decisions, and the components and panel
 | [`links.rs`](../src/session/links.rs) | What Tab stops at: the links of the document, and the pictures that play, as ranges of its text in the order of the document. Tests: `tests.rs`. |
 | [`loading.rs`](../src/session/loading.rs) | What stands in for the images of a reloaded document, or for the pages of a PDF at a new width, while they load in the background. |
 | [`look.rs`](../src/session/look.rs) | What tells one version of a document from another without reading it: its `Look`, and `Change`, how a new look differs from the one read. |
-| [`pages.rs`](../src/session/pages.rs) | The pages of a PDF in the pager: the fit, the page turns in it, and the place in a page. |
+| [`pages.rs`](../src/session/pages.rs) | The pages of a PDF in the pager: the fit, the page turns in it, and the reader's place. |
 | [`plan.rs`](../src/session/plan.rs) | The startup plan: the decisions a run makes before it shows anything, such as whether a document is paged, and when its images load. Tests: `tests.rs`. |
 | [`polls.rs`](../src/session/polls.rs) | What the looks at the session's watches have seen, so that a file caught half written is not read. |
 | [`prompt.rs`](../src/session/prompt.rs) | The search prompt: the term as the reader types it on the status line. |

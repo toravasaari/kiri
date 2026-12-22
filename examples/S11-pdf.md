@@ -46,15 +46,18 @@ holds that page below the zoom, the percent has a star, as `zoom: 80 %*`, and
 starts at 150 %.
 
 Press `v`: each page becomes as tall as the window, whatever the zoom, and the
-status line says `zoom: fit page`. Now Space and `b` go to the top of a page,
-so each press shows one whole page: the sheet lying down is wider than the one
-standing up and, in a window that is narrow for it, lower than the window. The
-third page, four times as tall as wide, is a thin strip. At the end of the
+status line says `zoom: fit page`. Now Space and `b` go to the top of a page, so each press shows one whole page: the sheet lying down is
+wider than the one standing up and, in a window that is narrow for it, lower
+than the window. The third page, four times as tall as wide, is a thin strip.
+At the end of the
 document the view stops as it does elsewhere, so there the last page's top may
-not be at the top of the window. Press `v` again for the zoom as it was; `z`
-and `Z` leave the fit too. A zoom or `v` pressed with a page's top scrolled
-past keeps you on that page, as far into it as you were; if you had scrolled
-to the end of the document, you stay at the end.
+not be at the top of the window. Press `v` again for the zoom as it
+was; `z` and `Z` leave the fit too.
+
+A zoom or `v` pressed with a page's top scrolled past keeps you on that page, as far
+into it as you were. Press `G` and then `z`, `Z` or `v`: you stay at the end.
+Press `G`, `k` a few times and `Z` until the view stops at the end, then `z`
+as many times: you are on the row you left, not at the end.
 
 Make the window narrower or wider, by a column or by dragging its edge. A page
 wider than the window takes the new width, to the column, and the picture it
