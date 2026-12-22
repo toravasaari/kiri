@@ -675,3 +675,48 @@ fn there_is_no_fit_without_room_or_without_a_size() {
     assert_eq!(page_fit((0.0, 100.0), room(80, 297)), None);
     assert_eq!(page_fit((f64::NAN, 100.0), room(80, 297)), None);
 }
+
+#[test]
+fn the_zoom_that_fills_a_window_makes_the_page_as_high_or_as_wide_as_it() {
+    let (portrait, landscape) = ((595.28, 841.89), (841.89, 595.28));
+    let percent = |points, columns| page_filling_zoom(points, room(columns, 297), 23);
+    // 23 rows are 460 pixels: 325 of the 794 that A4 is wide at 100 %.
+    assert_eq!(percent(portrait, 120), Some(40));
+    // A window of 40 columns stops a landscape page at its width first.
+    assert_eq!(percent(landscape, 40), Some(35));
+    // A page of 96 by 48 pixels fills 920 by 460 of them, past 200 %.
+    assert_eq!(percent((72.0, 36.0), 120), Some(958));
+    // The room's own zoom does not matter.
+    for zoom in [50, 200] {
+        let at = PageRoom {
+            zoom,
+            ..room(120, 297)
+        };
+        assert_eq!(page_filling_zoom(portrait, at, 23), Some(40), "{zoom}");
+    }
+    // The page it gives is no higher than the rows, as it is rounded down.
+    for (points, columns) in [(portrait, 120), (landscape, 40)] {
+        let zoom = percent(points, columns).unwrap();
+        let at = PageRoom {
+            zoom,
+            ..room(columns, 297)
+        };
+        assert!(paged(points, at).unwrap().3 <= 23, "{points:?}");
+    }
+}
+
+#[test]
+fn the_zoom_that_fills_a_window_keeps_to_the_rows_an_image_may_cover() {
+    let capped = room(120, 10);
+    assert_eq!(page_filling_zoom((595.28, 841.89), capped, 23), Some(17));
+}
+
+#[test]
+fn the_zoom_that_fills_a_window_is_at_least_one_percent_and_needs_room() {
+    assert_eq!(
+        page_filling_zoom((1000.0, 10_000_000.0), room(80, 297), 23),
+        Some(1)
+    );
+    assert_eq!(page_filling_zoom((595.28, 841.89), room(80, 297), 0), None);
+    assert_eq!(page_filling_zoom((0.0, 841.89), room(80, 297), 23), None);
+}

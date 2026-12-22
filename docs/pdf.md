@@ -40,7 +40,7 @@ shown](#when-a-pdf-is-not-shown)).
 
 `kiri file.pdf` shows the pages of the PDF in the pager, one under the other,
 each at its natural size at the zoom, in the middle of the window, and no
-wider than it; `v` fits each page to the window's height instead. Without the
+wider than it; `v` zooms so that one page fills the window. Without the
 pager (`kiri --paging never file.pdf`,
 or when the pages fit the window) it prints every page into the terminal, a
 blank line apart, and Ctrl-C stops it. A PDF is shown on its own, on a
@@ -471,21 +471,18 @@ it out, as it does an image file.
   than the window stands in its middle, spaces before its rows
   (`Inputs::page_room` carries the zoom to the layout, the planner, the far
   pages and printing).
-- **The fit to the height.** In the pager `v` makes each page as large as the
-  window's rows less the status line's let it be, whatever the zoom, on a
-  window whose height is known. The window's width and the limits above still
-  cap it, so a landscape page or a narrow window can leave a page shorter
-  than the window. The status line says `zoom: fit page`, and the top of the
-  page with the most rows in the window goes to the window's top, the upper
-  page on a tie: with one row of page 2 above and the rest page 3, it is page
-  3. A reader at the end of the document stays there. Where the end holds the
-  view above the reader's place, `v` takes the page of the place. `v` again
-  goes back to the zoom as it was, where the reader is in the fit, and does
-  not return to the row they were on before. The first `v` after a move
-  settles the page, and until the next move every `v` takes it: going into the
-  fit as above, and leaving the fit, the page whose top the reader is at, or
-  from inside a page the one with the most rows. `z` and `Z` leave the fit and
-  step from it (the run's zoom is one value with the fit, `RunZoom`).
+- **`v` and `V`.** In the pager `v` zooms once so that one page is as high as
+  the window, less the status line, or as wide where the window's width stops
+  it first, and puts that page's top at the window's. The page is the one at
+  the top of the window when it is there from its top and whole, and otherwise
+  the one with the most rows in the window, the upper page on a tie: with one
+  row of page 2 above and the rest page 3, it is page 3. The percent is
+  rounded down, so that the page fits, and may be under 50 % or over 200 %.
+  `z` and `Z` go on from it; past the ends of their steps the key that points
+  inward goes to 50 % or 200 %, and the other keeps the value. Nothing is
+  remembered: `v` again does not go back, and a window of another size does
+  not fit the page again. `V` sets 100 % again, keeping the place, wherever
+  `z` works. Nothing happens on a window whose height is not known.
 - **Page turns.** Space and `b` stop at the tops of the pages
   (`src/session/pages.rs`). When the rest of the page fits in the window,
   Space goes to the next page's top, and otherwise a window down, so nothing
@@ -508,7 +505,7 @@ it out, as it does an image file.
   and plain (never dimmed), until the new one comes. While the window is being
   resized nothing is asked of the worker: the pages keep the picture they have,
   and the pager's rest time after the last change of the room (the window's
-  width, the zoom, the fit) the pages are laid out anew, where the reader is by
+  width, the zoom) the pages are laid out anew, where the reader is by
   then, and each is drawn at its new width. The time is that change's: keys that
   move the view, the wheel, the mouse and a reload neither lengthen nor shorten
   it, and another change of the room starts it again. When no page has a
@@ -517,10 +514,10 @@ it out, as it does an image file.
   page that waits stays. Stand-ins of widths that a drag passed are let go of
   when the pager plans again.
 - **The reader's place.** The reader's place, or the end of the document,
-  stays until the reader moves. A zoom, the fit, a window of another size, a
-  rest, a picture that comes, the end of a hold and a reload are not moves. A
-  reader who came to the end, by `G`, `End` or by scrolling there, stays at
-  the end of each new layout, also through `v` and back. At a page's top the
+  stays until the reader moves. A zoom, a window of another size, a rest, a
+  picture that comes, the end of a hold and a reload are not moves. A reader
+  who came to the end, by `G`, `End` or by scrolling there, stays at the end
+  of each new layout. At a page's top the
   place is that page, also at the end of the view, where only `G` and `End`
   mean the end. A reader inside a
   page stays on it, as far into it in proportion as they were, to the nearest
@@ -530,8 +527,8 @@ it out, as it does an image file.
   and so does a zoom whose shorter pages end above their place: the view stops
   at the end then, and is back on their row at the zoom before. A move starts
   anew, and `G`, `End`, `g` and Home go to the end or the start also from a
-  view that is there. The one command that moves the place itself is `v` into
-  the fit, to the top of the page it takes.
+  view that is there. The one command that moves the place itself is `v`, to
+  the top of the page it takes.
 - **The job.** A page is a job that the handle draws, `What::Page`, run
   through the handle in its context and not on a thread of the loads: it
   holds no place of a program, may be let go of and drawn again when the

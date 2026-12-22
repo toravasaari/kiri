@@ -923,10 +923,10 @@ is `z`, a notch down is `Z`. In the text layout Ctrl with the wheel only
 scrolls a Markdown document, as the wheel does, and the zoom stays as it is. Whether the
 terminal passes Ctrl with the wheel on to kiri is the terminal's choice.
 
-On a PDF `v` fits each page to the window's height instead of the zoom, puts
-the page at the top of the window there, and the status line says `zoom: fit
-page`; `v` again goes back to the zoom, and `z` and `Z` leave the fit and step
-from it.
+On a PDF `v` zooms once so that one page fills the window and puts it at the
+top, and the status line says the zoom it came to, which may be under 50 % or
+over 200 %. `z` and `Z` go on from there, and `V` goes back to 100 %, wherever
+`z` works.
 
 On a PDF Space and `b` stop at the tops of the pages, taking a window at a time
 through a page taller than the window, and `PgDn` and `PgUp` move a window.

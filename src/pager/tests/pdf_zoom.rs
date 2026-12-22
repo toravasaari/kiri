@@ -5,7 +5,8 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use super::pdf_ahead::{A4_HEIGHT, CELL, drive_window};
+use super::pdf_ahead::{A4_HEIGHT, CELL, drive_window, pages_sized};
+use super::pdf_place::{ROWS, SHEET, arriving, driven_on, pages_of, run as paged};
 use super::*;
 use crate::typeset::model::{Block, PdfPage};
 
@@ -144,4 +145,104 @@ fn z_zooms_the_pages_drawn_as_colour_cells() {
     });
     let zoomed = run(inputs, 120, PAGE, &[b"z"]);
     assert_eq!(zoomed.said, ["zoom: 110 %"]);
+}
+
+/// A page as tall as an A4, 57 rows at 100 % and 23 at 40 %; one lying down;
+/// and one of 4 rows.
+const PORTRAIT: (f32, f32) = (600.0, A4_HEIGHT);
+const LANDSCAPE: (f32, f32) = (A4_HEIGHT, 600.0);
+const TINY: (f32, f32) = (600.0, 60.0);
+
+/// A page down by a window.
+const PAGE_DOWN: &[u8] = b"\x1b[6~";
+
+#[test]
+fn v_zooms_once_so_that_a_page_fills_the_window_and_says_how_much() {
+    let ran = paged(&pages_sized(3, PORTRAIT), 120, &[b"v", b" "]);
+    assert_eq!(ran.said, ["zoom: 40 %"]);
+    assert_eq!(ran.tops, ["p1 r0", "p2 r0"]);
+    let typed = [b"x".as_slice(), b"v", b"q"];
+    let document = pages_sized(3, PORTRAIT);
+    let (_, last) = driven_on(&document, (120, ROWS), &typed, &[], arriving);
+    let row = last.row(23);
+    assert!(row.contains("⟦p1 r22"), "{row}");
+    // A window of 40 columns stops a landscape page at its width first.
+    let ran = paged(&pages_sized(3, LANDSCAPE), 40, &[b"v"]);
+    assert_eq!(ran.said, ["zoom: 35 %"]);
+}
+
+#[test]
+fn v_remembers_nothing() {
+    // A second `v` does not go back.
+    let ran = paged(&pages_sized(3, PORTRAIT), 120, &[b"v", b"v"]);
+    assert_eq!(ran.said, ["zoom: 40 %"]);
+    assert_eq!(ran.tops, ["p1 r0"]);
+    // A window that grows does not refit: the page stays 23 rows.
+    let typed = [b"x".as_slice(), b"v", b"x", b"x", b"x", b"q"];
+    let sizes = [[(120, ROWS); 2].as_slice(), &[(120, 40); 4]].concat();
+    let document = pages_sized(3, PORTRAIT);
+    let (_, last) = driven_on(&document, (120, ROWS), &typed, &sizes, arriving);
+    let (page_end, next) = (last.row(23), last.row(25));
+    assert!(page_end.contains("⟦p1 r22"), "{page_end}");
+    assert!(next.contains("⟦p2 r0"), "{next}");
+}
+
+#[test]
+fn v_takes_the_page_at_the_top_when_it_is_there_whole() {
+    // The first page, 4 rows, is wholly in view from its top, though the
+    // second has more rows there.
+    let ran = paged(&pages_of(&[TINY, PORTRAIT]), 120, &[b"v"]);
+    assert_eq!(ran.said, ["zoom: 150 %"]);
+    assert_eq!(ran.tops, ["p1 r0"]);
+}
+
+#[test]
+fn otherwise_v_takes_the_page_with_the_most_rows_the_upper_one_on_a_tie() {
+    // From row 40 of the first page 17 of its rows are in view and 5 of the
+    // next; from row 46 there are 11 of each, and from row 47 10 and 12.
+    for (row, top) in [(40, "p1 r0"), (46, "p1 r0"), (47, "p2 r0"), (50, "p2 r0")] {
+        let mut keys = vec![b"j".as_slice(); row];
+        keys.push(b"v");
+        let ran = paged(&pages_sized(6, PORTRAIT), 120, &keys);
+        assert_eq!(ran.tops.last().unwrap(), top, "{row}");
+    }
+}
+
+#[test]
+fn v_says_the_percent_of_the_page_it_takes() {
+    // The view's top is in the first page, and the second has the most rows:
+    // it fills the window at 100 %, the first at 40 %.
+    let mut keys = vec![b"j".as_slice(); 50];
+    keys.push(b"v");
+    let ran = paged(&pages_of(&[PORTRAIT, SHEET]), 120, &keys);
+    assert_eq!(ran.said, ["zoom: 100 %"]);
+    assert_eq!(ran.tops.last().unwrap(), "p2 r0");
+}
+
+#[test]
+fn v_at_the_end_puts_the_top_of_its_page_at_the_top() {
+    let ran = paged(&pages_sized(2, PORTRAIT), 120, &[b"G", b"v", b"z"]);
+    assert_eq!(ran.tops, ["p1 r0", "p2 r36", "p2 r0"]);
+}
+
+#[test]
+fn z_and_capital_z_go_on_from_a_zoom_past_the_ends_of_the_steps() {
+    // A page of 72 by 36 points fills the window at 958 %: `z` stays there and
+    // `Z` goes to 200 %.
+    let ran = paged(&pages_sized(3, (72.0, 36.0)), 120, &[b"v", b"z", b"Z"]);
+    assert_eq!(ran.said, ["zoom: 958 %", "zoom: 200 %"]);
+    // At 40 % `Z` stays and `z` goes to 50 %.
+    let ran = paged(&pages_sized(3, PORTRAIT), 120, &[b"v", b"Z", b"z"]);
+    assert_eq!(ran.said, ["zoom: 40 %", "zoom: 50 %"]);
+}
+
+#[test]
+fn capital_v_goes_back_to_100_percent_and_keeps_the_place() {
+    let keys: [&[u8]; 3] = [PAGE_DOWN, b"z", b"V"];
+    let ran = paged(&pages_sized(3, PORTRAIT), 120, &keys);
+    assert_eq!(ran.said, ["zoom: 110 %", "zoom: 100 %"]);
+    assert_eq!(ran.tops, ["p1 r0", "p1 r23", "p1 r25", "p1 r23"]);
+    let ran = paged(&pages_sized(3, PORTRAIT), 120, &[b"v", b" ", b"V"]);
+    assert_eq!(ran.said, ["zoom: 40 %", "zoom: 100 %"]);
+    assert_eq!(ran.tops, ["p1 r0", "p2 r0"]);
 }

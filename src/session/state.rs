@@ -15,7 +15,7 @@ use crate::present::keys::{Decoder, Key};
 use crate::session::animation::{self, Animator, Pacing, Pause};
 use crate::session::areas::{self, Areas, Role, Route};
 use crate::session::commands::Topic;
-use crate::session::commands::{self, Action};
+use crate::session::commands::{self, Action, ZoomTo};
 use crate::session::deck::{Card, Deck, Routed};
 use crate::session::document::{Changed, DocumentState, Jump, Next, Went};
 use crate::session::edition::{self, Edition, Held, Moves};
@@ -655,8 +655,8 @@ impl State {
                 return vec![Effect::FlipWide, Effect::Relayout { reuse: false }];
             }
             Some(Action::Snap) => return self.flip_snap(now),
-            Some(Action::FitPage) => return self.flip_fit(layout, now),
-            Some(Action::Zoom { larger }) => return self.step_zoom(larger, layout, run, now),
+            Some(Action::FitPage) => return self.zoom_to_page(layout, now),
+            Some(Action::Zoom(to)) => return self.step_zoom(to, layout, run, now),
             Some(Action::Widths) => return self.widths(layout, now),
             Some(Action::Background) => return self.flip_background(),
             Some(Action::Sideways(step)) => {
@@ -1265,18 +1265,20 @@ impl State {
         ]
     }
 
-    /// Answers `z` and `Z`: reading mode's text and pictures, or the pages
-    /// of a PDF, one step larger or smaller, for the run.
-    fn step_zoom(&mut self, larger: bool, layout: &Layout, run: &Run, now: Instant) -> Vec<Effect> {
+    /// Answers `z`, `Z` and `V`: reading mode's text and pictures, or the
+    /// pages of a PDF, one step larger or smaller, or at 100 %, for the run.
+    fn step_zoom(&mut self, to: ZoomTo, layout: &Layout, run: &Run, now: Instant) -> Vec<Effect> {
         if !self.can_zoom(layout, run) {
             return Vec::new();
         }
-        let zoom = match layout.top_page() {
+        let larger = to == ZoomTo::Larger;
+        let zoom = match (to, layout.top_page()) {
+            (ZoomTo::Normal, _) => DEFAULT_ZOOM,
             // `z` leaves the fit and steps from the zoom as it was.
-            Some((page, room)) => {
+            (_, Some((page, room))) => {
                 page_zoom_step(page.points(), room.at_zoom(self.zoom.percent), larger)
             }
-            None => zoom_step(self.zoom.percent, larger),
+            (_, None) => zoom_step(self.zoom.percent, larger),
         };
         self.set_zoom(zoom, layout.top_page(), layout, now)
     }
@@ -1296,7 +1298,7 @@ impl State {
     /// Makes `zoom` the run's, with a word on the status line for a while
     /// about how large the document is now. On a PDF the word is of the page
     /// `said_of`, with a star when the window holds it below the zoom.
-    fn set_zoom(
+    pub(crate) fn set_zoom(
         &mut self,
         zoom: u16,
         said_of: Option<(&PdfPage, PageRoom)>,
@@ -1629,7 +1631,10 @@ impl State {
         let in_bar = through && under.is_some_and(|under| under.role == Role::Contents);
         if !in_bar {
             if ctrl && (layout.status.reading || layout.shown.pages.is_some()) {
-                return Err(Action::Zoom { larger: !down });
+                return Err(Action::Zoom(match down {
+                    true => ZoomTo::Smaller,
+                    false => ZoomTo::Larger,
+                }));
             }
             return Err(Action::Move(match down {
                 true => Motion::Down(commands::WHEEL),

@@ -25,6 +25,17 @@ pub enum Topic {
     Help,
 }
 
+/// Where a zoom key takes the zoom.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ZoomTo {
+    /// The next step larger.
+    Larger,
+    /// The next step smaller.
+    Smaller,
+    /// 100 %.
+    Normal,
+}
+
 /// What a key asks the pager to do.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Action {
@@ -85,14 +96,11 @@ pub(crate) enum Action {
     Widths,
     /// Starts headings on whole rows in reading mode, or stops.
     Snap,
-    /// Fits the pages of a PDF to the window's height, or shows them at the
-    /// zoom again.
+    /// Zooms once so that a page of a PDF fills the window.
     FitPage,
     /// Makes reading mode's text and pictures, or the pages of a PDF, one step
-    /// larger, or smaller.
-    Zoom {
-        larger: bool,
-    },
+    /// larger, or smaller, or 100 % again.
+    Zoom(ZoomTo),
     /// Turns the page's background colour on or off.
     Background,
     Help,
@@ -401,25 +409,26 @@ pub const COMMANDS: &[Command] = {
             &[Char('z')],
             "z Z",
             "reading, PDF: larger, smaller",
-            Zoom { larger: true },
+            Zoom(ZoomTo::Larger),
         )
         .setting(&["zoom"]),
-        Command::also(View, &[Char('Z')], Zoom { larger: false }),
+        Command::also(View, &[Char('Z')], Zoom(ZoomTo::Smaller)),
         // No key to look up: `z` stays the hint for the zoom.
         Command::new(
             View,
             &[],
             "Ctrl+wheel",
             "reading, PDF: larger, smaller",
-            Zoom { larger: true },
+            Zoom(ZoomTo::Larger),
         )
         .setting(&["mouse"]),
+        Command::new(View, &[Char('v')], "v", "PDF: zoom to fit a page", FitPage),
         Command::new(
             View,
-            &[Char('v')],
-            "v",
-            "PDF: fit page height: on, off",
-            FitPage,
+            &[Char('V')],
+            "V",
+            "reading, PDF: 100 %",
+            Zoom(ZoomTo::Normal),
         ),
         Command::new(
             View,
@@ -514,8 +523,9 @@ mod tests {
         assert_eq!(hint(Action::Follow), "F");
         assert_eq!(hint(Action::Reading), "M");
         // The row of Ctrl with the wheel has the same action and no key.
-        assert_eq!(hint(Action::Zoom { larger: true }), "z");
+        assert_eq!(hint(Action::Zoom(ZoomTo::Larger)), "z");
         assert_eq!(hint(Action::FitPage), "v");
+        assert_eq!(hint(Action::Zoom(ZoomTo::Normal)), "V");
     }
 
     #[test]

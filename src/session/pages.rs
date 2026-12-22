@@ -19,7 +19,7 @@ use crate::session::state::{State, Told};
 use crate::session::step::Effect;
 use crate::session::view::{Anchor, Motion, View};
 use crate::typeset::driver::Content;
-use crate::typeset::images::size::{PageRoom, page_rows, page_zoom};
+use crate::typeset::images::size::{PageRoom, page_filling_zoom, page_rows, page_zoom};
 use crate::typeset::inputs::Inputs;
 use crate::typeset::locate::Map;
 use crate::typeset::model::{Block, Document, PdfPage};
@@ -48,10 +48,33 @@ impl State {
         }
     }
 
+    /// Answers `v`: the zoom at which a page of a PDF fills the window, once,
+    /// with its top at the window's: the page at the top of the view when it
+    /// is there from its top and whole, and otherwise the one with the most
+    /// rows. Nothing is remembered. Nothing happens without pages of a PDF, or
+    /// in a window whose height is not known.
+    pub(crate) fn zoom_to_page(&mut self, layout: &Layout, now: Instant) -> Vec<Effect> {
+        let Some(room) = layout.shown.pages.filter(|_| layout.shown.fits) else {
+            return Vec::new();
+        };
+        let Some(number) = page_to_fill(layout) else {
+            return Vec::new();
+        };
+        let Some(page) = page_of(layout.shown.content, &page_start(number)) else {
+            return Vec::new();
+        };
+        let Some(zoom) = page_filling_zoom(page.points(), room, layout.view.rows()) else {
+            return Vec::new();
+        };
+        self.document_mut().go_to_page(number, layout);
+        self.set_zoom(zoom, Some((page, room)), layout, now)
+    }
+
     /// Answers `v`: the pages of a PDF fitted to the window's height, or at
     /// the zoom as it was, and a word on the status line for a while about
     /// which. Nothing without a page at the top of the view, or in a window
     /// whose height is not known.
+    #[expect(dead_code, reason = "the next commit removes the fit mode")]
     pub(crate) fn flip_fit(&mut self, layout: &Layout, now: Instant) -> Vec<Effect> {
         let Some((page, room)) = layout.top_page().filter(|_| layout.shown.fits) else {
             return Vec::new();
@@ -118,6 +141,20 @@ impl PagePlace {
             top: layout.view.top(),
             taken: None,
         })
+    }
+
+    /// The top of page `number`, counted from 0, from a view with the top line
+    /// `top`.
+    fn top_of(number: usize, top: usize) -> Self {
+        Self {
+            anchor: Anchor::At {
+                pos: page_start(number),
+                lines: 0,
+            },
+            share: None,
+            top,
+            taken: None,
+        }
     }
 
     /// The end of the document, from a view with the top line `top`.
@@ -241,6 +278,15 @@ impl DocumentState {
         kept.or_else(|| Some(Held::new(edition, PagePlace::of(layout)?)))
     }
 
+    /// Takes the reader to the top of page `number` of the pages that `layout`
+    /// shows, as `v` does: the view of the next layout is put there.
+    fn go_to_page(&mut self, number: usize, layout: &Layout) {
+        if let Some(edition) = &self.edition {
+            let place = PagePlace::top_of(number, layout.view.top());
+            self.next.page = Some(Held::new(edition, place));
+        }
+    }
+
     /// Takes the reader to the end of the pages that `layout` shows, as `G`
     /// does, also when the view is there and does not move.
     fn go_to_end(&mut self, layout: &Layout) {
@@ -300,6 +346,17 @@ pub(crate) fn drawn_pdf<'a>(content: Content<'a>, inputs: &Inputs) -> Option<&'a
     };
     let pdf = matches!(document.blocks.first(), Some(Block::PdfPage(_)));
     (pdf && inputs.caps.draws_images()).then_some(document)
+}
+
+/// The page, counted from 0, that `v` zooms to in the view of `layout`.
+fn page_to_fill(layout: &Layout) -> Option<usize> {
+    let top = layout.view.top();
+    let at_top = page_on(layout.map, top).filter(|&page| {
+        // From its top, and with none of its rows below the view.
+        layout.map.line_of(&page_start(page)) == Some(top)
+            && page_on(layout.map, layout.view.visible().end) != Some(page)
+    });
+    at_top.or_else(|| most_seen(layout))
 }
 
 /// The page, counted from 0, with the most rows in the view of `layout`,

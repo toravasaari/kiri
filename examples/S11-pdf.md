@@ -46,20 +46,24 @@ holds that page below the zoom, the percent has a star, as `zoom: 80 %*`, and
 starts at 150 %.
 
 Scroll down until only a few lines of the first page are left at the top of the
-window and press `v`: each page becomes as tall as the window, whatever the
-zoom, the status line says `zoom: fit page`, and the page that had the most
-rows in the window, the second unless your window is very tall, is now at its
-top. Press `v` a few more times: you stay on that page. Now, in the fit, Space
-and `b` go to the top of a page, so each press shows one whole page: the sheet
-lying down is wider than the one standing up and, in a window that is narrow
-for it, lower than the window. The third page, four times as tall as wide, is a
-thin strip. `G` puts the top of the last page at the top of the window, so that
-all of it is in view, and no key goes further down. Press `v` again for the
-zoom as it was: you stay at the page's top and do not go back to the row you
-were on before `v`. `z` and `Z` leave the fit too.
+window and press `v`: the zoom changes so that the page that had the most rows
+in the window, the second unless your window is very tall, is as high as the
+window, or as wide, and its top is at the window's top. The status line says the
+zoom it came to, as `zoom: 40 %`. Nothing is remembered: `v` again changes
+nothing, `z` and `Z` go on from that zoom, and `V` is 100 % again, on the same
+page.
+
+Space and `b` stop at the tops of the pages: press `v` and then page through
+with them, and each press shows one whole page. The sheet lying down is wider
+than the one standing up and, in a window that is narrow for it, lower than the
+window. The third page, four times as tall as wide, is a thin strip. Press `V`
+and Space again: a page taller than the window goes by a window at a time, and
+then the next page's top. `PgDn` and `PgUp` move a window everywhere. `G` puts
+the top of a last page that fits at the top of the window, with empty rows below
+it, and no key goes further down.
 
 A zoom pressed with a page's top scrolled past keeps you on that page, as far
-into it as you were. Press `G` and then `z`, `Z` or `v`: you stay at the end.
+into it as you were. Press `G` and then `z` or `Z`: you stay at the end.
 Press `G`, `k` a few times and `Z` until the view stops at the end, then `z`
 as many times: you are on the row you left, not at the end.
 

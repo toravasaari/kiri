@@ -428,6 +428,24 @@ pub fn page_fit(points: (f64, f64), room: PageRoom) -> Option<PageFit> {
     Some(PageFit { size })
 }
 
+/// The zoom in whole percent at which a page of `points` is as large as a
+/// window of `rows` rows shows it: as high as the rows, or as wide as the
+/// window where the width stops it first. Rounded down, so that the page
+/// fits, and at least 1. `None` when there is no room or the page has no size.
+pub fn page_filling_zoom(points: (f64, f64), room: PageRoom, rows: usize) -> Option<u16> {
+    let rows = u16::try_from(rows).unwrap_or(u16::MAX);
+    let filled = PageRoom {
+        zoom: u16::MAX,
+        rows: room.rows.min(rows),
+        fit_rows: None,
+        ..room
+    };
+    let width = page_fit(points, filled)?.size.width;
+    let percent = f64::from(width) / natural_width(points.0, room.cell) * 100.0;
+    // `as` saturates.
+    Some((percent.floor() as u16).max(1))
+}
+
 /// How large a page is shown, as the status line says it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PageZoom {
