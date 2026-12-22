@@ -49,18 +49,18 @@ Scroll down until only a few lines of the first page are left at the top of the
 window and press `v`: the zoom changes so that the page that had the most rows
 in the window, the second unless your window is very tall, is as high as the
 window, or as wide, and its top is at the window's top. The status line says the
-zoom it came to, as `zoom: 40 %`. Nothing is remembered: `v` again changes
-nothing, `z` and `Z` go on from that zoom, and `V` is 100 % again, on the same
-page.
+zoom it came to. Nothing is remembered: `v` again changes nothing, `z` and `Z`
+go on from that zoom, and `V` is 100 % again, on the same page.
 
-Space and `b` stop at the tops of the pages: press `v` and then page through
-with them, and each press shows one whole page. The sheet lying down is wider
-than the one standing up and, in a window that is narrow for it, lower than the
-window. The third page, four times as tall as wide, is a thin strip. Press `V`
-and Space again: a page taller than the window goes by a window at a time, and
-then the next page's top. `PgDn` and `PgUp` move a window everywhere. `G` puts
-the top of a last page that fits at the top of the window, with empty rows below
-it, and no key goes further down.
+Space and `b` stop at the tops of the pages. After `v` on the second page, Space
+goes to the top of the third, which is taller than the window, and then through
+it a window at a time; `b` comes back the same way. `PgDn` and `PgUp` move a
+window everywhere.
+
+Press `v` with the third page, four times as tall as wide, in most of the
+window: it is a thin strip as high as the window. Press `Z` and then `G`: the
+top of the last page stays at the top of the window, with empty rows below it,
+and no key goes further down.
 
 A zoom pressed with a page's top scrolled past keeps you on that page, as far
 into it as you were. Press `G` and then `z` or `Z`: you stay at the end.
