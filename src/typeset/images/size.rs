@@ -240,10 +240,6 @@ pub fn on_its_own_at(
 /// in `vello_common`.
 pub(crate) const LARGEST_PAGE: u32 = 65532;
 
-/// Pages are drawn at a width that is a multiple of this many pixels, so
-/// that dragging a window's edge does not draw them again for each column.
-const PAGE_STEP: u32 = 64;
-
 /// The room a PDF page is shown in: the window's width, the rows an image
 /// may cover and the size of a cell. The keys of the pages follow it, as
 /// those of headings follow the cell.
@@ -284,27 +280,43 @@ impl Default for PageRoom {
 /// How a PDF page is shown and drawn.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PageFit {
-    /// The box it is shown in.
+    /// The box it is shown in. The worker draws the page at the box's width
+    /// and at its height (`drawn_height`), so that the terminal has
+    /// nothing to scale.
     pub size: Size,
-    /// The width in pixels the worker draws it at: the box's, rounded up to
-    /// a multiple of 64 pixels, and no wider than a page may be drawn, so
-    /// that the terminal scales the picture to its box.
-    pub draw_width: u32,
 }
 
-/// The height in whole pixels of a page `points_wide` by `points_tall`
-/// drawn `width` pixels wide, at least 1.
-pub(crate) fn fitted_height(points_wide: f32, points_tall: f32, width: u32) -> u32 {
-    let height = f64::from(points_tall) * f64::from(width) / f64::from(points_wide);
+/// The height in whole pixels of a page of `points` (width and height, as
+/// [`rounded_points`](crate::typeset::model::rounded_points) gives them) drawn
+/// `width` pixels wide, at least 1. The box of a page and the worker that
+/// draws it both ask this, with the same points.
+pub(crate) fn fitted_height((wide, tall): (f64, f64), width: u32) -> u32 {
+    let height = tall * f64::from(width) / wide;
     // `as` saturates a height past `u32::MAX`, which is refused all the same.
     (height.round() as u32).max(1)
 }
 
-/// How a page of `points` (width and height, in points) is shown and drawn
-/// in `room`: as wide as the room, whatever its natural size, and shrunk,
-/// keeping its shape, only to the rows an image may cover and to
+/// The height in pixels of a page of `wide` by `tall` points, hayro's sides as
+/// it reports them, that the worker draws `width` pixels wide: [`fitted_height`]
+/// of the sides rounded as a page's box reads them. The one call that the
+/// worker's drawing and the tests of the box's agreement with it share.
+#[cfg(any(feature = "pdf", test))]
+pub(crate) fn drawn_height(wide: f32, tall: f32, width: u32) -> u32 {
+    fitted_height(crate::typeset::model::rounded_points(wide, tall), width)
+}
+
+/// How a page of `points` (width and height, in points, whole hundredths as
+/// a [`PdfPage`](crate::typeset::model::PdfPage) keeps them) is shown and
+/// drawn in `room`: as wide as the room, whatever its natural size, and
+/// shrunk, keeping its shape, only to the rows an image may cover and to
 /// [`LARGEST_PAGE`] pixels. `None` when there is no room at all or the page
 /// has no size.
+///
+/// The box's height is [`fitted_height`] of its width, which is the width the
+/// page is drawn at: a page that the rows or the largest size cap has the
+/// widest width whose height fits, so that the box is the widest that fits.
+/// Only a page so tall that not even one pixel of width fits keeps the capped
+/// height, and is scaled.
 pub fn page_fit(points: (f64, f64), room: PageRoom) -> Option<PageFit> {
     let (cell_width, cell_height) = (f64::from(room.cell.0), f64::from(room.cell.1));
     let (wide, tall) = points;
@@ -318,41 +330,40 @@ pub fn page_fit(points: (f64, f64), room: PageRoom) -> Option<PageFit> {
     let largest = f64::from(LARGEST_PAGE);
     let max_width = (f64::from(room.columns) * cell_width).min(largest);
     let max_height = (f64::from(room.rows) * cell_height).min(largest);
-    let (mut width, mut height) = (max_width, max_width * tall / wide);
-    if height > max_height {
-        width *= max_height / height;
-        height = max_height;
+    let mut width = (max_width.round() as u32).max(1);
+    let mut height = fitted_height(points, width);
+    if f64::from(height) > max_height {
+        // The width that makes the page as tall as the cap, rounded down: its
+        // height, rounded, is at most the cap, so it fits.
+        width = ((max_height * wide / tall).floor() as u32).max(1);
+        height = fitted_height(points, width);
+        // The rounding of the height may also leave room for one more pixel of
+        // width: the box is the widest that fits.
+        while f64::from(width) < max_width
+            && f64::from(fitted_height(points, width + 1)) <= max_height
+        {
+            width += 1;
+            height = fitted_height(points, width);
+        }
+        if f64::from(height) > max_height {
+            // Even one pixel wide is too tall: the box keeps the cap, and the
+            // picture is scaled to it.
+            height = max_height as u32;
+        }
     }
-    let width = (width.round() as u32).max(1);
-    let height = (height.round() as u32).max(1);
     let size = Size {
         width,
         height,
         columns: width.div_ceil(u32::from(room.cell.0)) as u16,
         rows: height.div_ceil(u32::from(room.cell.1)) as u16,
     };
-    Some(PageFit {
-        size,
-        draw_width: draw_width(points, width),
-    })
+    Some(PageFit { size })
 }
 
 /// The rows a page of `points` takes in `room`, one when it has no size or
 /// there is no room: the rows of [`page_fit`]'s box.
 pub fn page_rows(points: (f64, f64), room: PageRoom) -> usize {
     page_fit(points, room).map_or(1, |fit| usize::from(fit.size.rows).max(1))
-}
-
-/// The width a page is drawn at to be shown `width` pixels wide: `width`
-/// rounded up to a multiple of [`PAGE_STEP`], but not so wide that the page
-/// would be taller than [`LARGEST_PAGE`] or wider.
-fn draw_width((wide, tall): (f64, f64), width: u32) -> u32 {
-    let mut drawn = (width.div_ceil(PAGE_STEP) * PAGE_STEP).min(LARGEST_PAGE);
-    let too_tall = |drawn: u32| fitted_height(wide as f32, tall as f32, drawn) > LARGEST_PAGE;
-    while drawn > width && too_tall(drawn) {
-        drawn -= 1;
-    }
-    drawn
 }
 
 /// How an image or formula in a line is drawn.

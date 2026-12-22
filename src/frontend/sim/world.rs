@@ -167,6 +167,11 @@ pub(super) struct World {
     /// Each image file that a load started to read, with the directory its
     /// relative path is read from.
     pub(super) fetched: RefCell<Vec<(String, PathBuf)>>,
+    /// Each page of a PDF the worker was asked to draw, as the key the
+    /// planner gave it, with the time on the virtual clock then.
+    pub(super) requested: RefCell<Vec<(ImageKey, Duration)>>,
+    /// The key of each load that was stopped before its time came.
+    pub(super) stopped: RefCell<Vec<ImageKey>>,
     /// What each frame showed, as the scene meant it.
     pub(super) seen: RefCell<Vec<Seen>>,
     /// The window's size now.
@@ -224,6 +229,8 @@ impl World {
             opened: RefCell::new(Vec::new()),
             caught: RefCell::new(Vec::new()),
             fetched: RefCell::new(Vec::new()),
+            requested: RefCell::new(Vec::new()),
+            stopped: RefCell::new(Vec::new()),
             size: Cell::new(WindowSize {
                 columns,
                 rows,
@@ -296,6 +303,9 @@ impl World {
             due
         };
         for coming in due {
+            if coming.arrival.stopped() {
+                (self.stopped.borrow_mut()).push(coming.arrival.key().clone());
+            }
             coming.arrival.come_as(coming.image);
         }
     }
@@ -328,6 +338,8 @@ impl World {
             opened: self.opened.take(),
             caught: self.caught.take(),
             fetched: self.fetched.take(),
+            requested: self.requested.take(),
+            stopped: self.stopped.take(),
             waits: self.waits.take(),
             elapsed: self.elapsed.get(),
             reloads,
@@ -375,6 +387,10 @@ impl Runner for SimRunner {
                 let image = queued.asked();
                 (self.world.coming.borrow_mut()).push(Coming { at, arrival, image });
                 continue;
+            }
+            if matches!(queued.key(), ImageKey::Page { .. }) {
+                let page = (queued.key().clone(), self.world.elapsed.get());
+                self.world.requested.borrow_mut().push(page);
             }
             if let Some((url, base)) = queued.fetches() {
                 let fetched = (url.to_owned(), base.to_path_buf());

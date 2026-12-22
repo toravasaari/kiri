@@ -6,12 +6,14 @@
 
 use std::time::Duration;
 
-use super::pdf::drawn_width;
+use super::pdf::{drawn_in, drawn_width, drawn_width_in};
+use super::pdf_resize::{REST, ROWS};
 use super::{on_kitty, paged};
 use crate::frontend::sim::{Sim, pages_answer};
 use crate::images::{ImageError, Source};
 use crate::session::settings::InitialLoad;
 use crate::testing::Scratch;
+use crate::typeset::images::ImageKey;
 
 const THREE_PAGES: &[u8] = include_bytes!("../../../tests/fixtures/pdf/three-pages.pdf");
 
@@ -128,4 +130,89 @@ fn a_pdf_from_standard_input_has_nothing_to_reload() {
         .map(|seen| seen.text())
         .unwrap_or_default();
     assert!(last.contains("nothing to reload"), "{last}");
+}
+
+#[test]
+fn a_pdf_read_again_while_the_pages_wait_for_the_window_to_rest_leaves_the_end_where_it_was() {
+    let dir = Scratch::new("pdf-reload-settling");
+    // The new version is the same three pages. The window narrows at 100 ms
+    // and the file is read again at 250 ms, before the pages were asked for.
+    // The reload neither lengthens nor shortens the hold, which ends `REST`
+    // after the resize: the pages are asked for then, or in the first turn
+    // after it that no other end of the layout takes.
+    let worker = reopening(&dir, &pages_answer(&FIRST));
+    let sim = drawn_in(shown_twice(&worker), 30, [Duration::ZERO; 3]);
+    let ran = sim
+        .resize(100, 30, ROWS)
+        .keys(250, "r")
+        .keys(2000, "q")
+        .kiri(&["three-pages.pdf"])
+        .quiet();
+    assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
+    // Not the three pages at the width they were first drawn at.
+    let first: Vec<u32> = FIRST.into_iter().map(drawn_width).collect();
+    let asked = (ran.requested.iter())
+        .filter(|(key, _)| matches!(key, ImageKey::Page { width, .. } if !first.contains(width)));
+    let times: Vec<_> = asked.map(|(_, at)| *at).collect();
+    assert!(!times.is_empty(), "{:?}", ran.requested);
+    let rest = Duration::from_millis(100) + REST;
+    let late = rest + Duration::from_millis(100);
+    assert!(
+        times.iter().all(|at| *at >= rest && *at < late),
+        "{times:?}, rest at {rest:?}"
+    );
+}
+
+#[test]
+fn a_pdf_read_again_while_the_reader_scrolls_in_the_hold_is_asked_for_at_its_end() {
+    let dir = Scratch::new("pdf-reload-scrolling");
+    // The window narrows at 100 ms, the reader scrolls a line every 100 ms
+    // for a second, and the file is read again at 250 ms: the pages are
+    // asked for `REST` after the resize, at the width of the window, and
+    // not when the scrolling stops.
+    let worker = reopening(&dir, &pages_answer(&FIRST));
+    let mut sim = drawn_in(shown_twice(&worker), 30, [Duration::ZERO; 3]);
+    for at in (150..=1150).step_by(100) {
+        sim = sim.keys(at, "j");
+    }
+    let ran = sim
+        .resize(100, 30, ROWS)
+        .keys(250, "r")
+        .keys(2000, "q")
+        .kiri(&["three-pages.pdf"])
+        .quiet();
+    assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
+    let width = drawn_width_in(FIRST[0], 30);
+    let asked = (ran.requested.iter())
+        .find(|(key, _)| matches!(key, ImageKey::Page { number: 1, width: w, .. } if *w == width));
+    let (_, at) = asked.unwrap_or_else(|| panic!("{:?}", ran.requested));
+    let rest = Duration::from_millis(100) + REST;
+    assert!(
+        *at >= rest && *at < rest + Duration::from_millis(100),
+        "{at:?}, rest at {rest:?}"
+    );
+}
+
+#[test]
+fn a_pdf_read_again_shows_no_picture_for_a_page_while_the_new_one_is_drawn() {
+    let dir = Scratch::new("pdf-reload-stand-in");
+    // The new version is the same three pages, which take 5 s to draw. A page
+    // of the old version is not kept in the new one's place, dimmed or
+    // plain: no picture is sent after the first two (the pages in view), so
+    // a reload has no stand-in picture, unlike a new width.
+    let worker = reopening(&dir, &pages_answer(&FIRST));
+    let sim = drawn_in(shown_twice(&worker), 40, [Duration::from_secs(5); 3]);
+    let ran = sim
+        .keys(100, "r")
+        .keys(2000, "q")
+        .kiri(&["three-pages.pdf"])
+        .quiet();
+    assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
+    let last = ran
+        .shown()
+        .last()
+        .map(|seen| seen.text())
+        .unwrap_or_default();
+    assert!(last.contains("reloaded"), "{last}");
+    assert_eq!(ran.out.matches("\x1b_Ga=T,").count(), 2, "{:?}", ran.out);
 }

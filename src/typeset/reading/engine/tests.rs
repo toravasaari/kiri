@@ -786,10 +786,9 @@ fn an_image_that_is_loading_has_no_band_where_the_terminal_places_none() {
 fn the_old_image_shows_dimmed_with_a_band_while_a_new_one_loads() {
     let mut inputs = inputs(kitty(80));
     let key = ImageKey::from("a.png");
-    inputs.images.wait(
-        key.clone(),
-        Placeholder::Dimmed(raster(100, 40, [255, 0, 0])),
-    );
+    inputs
+        .images
+        .wait(key.clone(), Placeholder::Old(raster(100, 40, [255, 0, 0])));
     let lines = driver::layout(&parse("![a](a.png)\n"), &inputs);
     let pixel = first_part(&lines).get_pixel(0, 0).0;
     assert_eq!(&pixel[..3], &[255, 0, 0]);

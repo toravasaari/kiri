@@ -507,6 +507,11 @@ impl Pager<'_, '_> {
             let left = rest.saturating_duration_since(self.now);
             wait = wait.min(left.max(Duration::from_millis(1)));
         }
+        // So does the end of the hold on the pages' new widths.
+        if let Some(end) = self.state.settling {
+            let left = end.saturating_duration_since(self.now);
+            wait = wait.min(left.max(Duration::from_millis(1)));
+        }
         // So does the cursor move that is due.
         if let Some(nudge) = self.state.nudge {
             let left = nudge.saturating_duration_since(self.now);
@@ -602,6 +607,15 @@ fn input(pager: &mut Pager, bytes: &[u8], now: Instant) -> Vec<Effect> {
     // and stops what plays first, as one that keeps its lines does.
     if pager.state.place {
         effects.extend(animate(pager, now));
+        return finish(pager, effects);
+    }
+    // The pages that wait for the window to rest are laid out anew at their
+    // widths and asked for when their time has come, whatever the reader
+    // did meanwhile; the top line is kept, where the reader is now.
+    if pager.state.settling.is_some_and(|end| now >= end) {
+        pager.state.settling = None;
+        pager.state.document_mut().next.keep_top = true;
+        effects.push(Effect::Relayout { reuse: false });
         return finish(pager, effects);
     }
     // Keys that moved the view start the rest again; with none, the check

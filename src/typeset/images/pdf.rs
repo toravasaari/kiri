@@ -19,6 +19,8 @@ use hayro::vello_cpu::{Pixmap, RasterizerSettings, RenderContext, Resources, Tar
 use hayro::{RenderCache, RenderSettings};
 use image::RgbaImage;
 
+use super::size::drawn_height;
+
 pub(crate) use super::size::LARGEST_PAGE as LARGEST_PIXELS;
 
 /// The longest side of a page in points that is taken as a page: about
@@ -72,7 +74,10 @@ impl Pdf {
     pub(crate) fn draw(&self, index: usize, width: u32) -> Result<RgbaImage, String> {
         let page = &self.pdf.pages()[index];
         let (points_wide, points_tall) = page_size(page, index)?;
-        let height = fitted_height(points_wide, points_tall, width);
+        // The size as the box that shows the page reads it, in hundredths of
+        // a point, so that the picture is as tall as the box. hayro's sides
+        // are at least a point, so none rounds to zero.
+        let height = drawn_height(points_wide, points_tall, width);
         if width > LARGEST_PIXELS || height > LARGEST_PIXELS {
             return Err(format!(
                 "page {} would be {width} × {height} pixels, more than {LARGEST_PIXELS} on a side",
@@ -82,8 +87,6 @@ impl Pdf {
         drawn(page, width, height)
     }
 }
-
-pub(crate) use super::size::fitted_height;
 
 /// The size of `page`, the page `index`, as [`Pdf::size`] says.
 fn page_size(page: &Page<'_>, index: usize) -> Result<(f32, f32), String> {

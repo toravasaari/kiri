@@ -1,4 +1,5 @@
 use super::*;
+use crate::typeset::images::size::fitted_height;
 
 const ONE_PAGE: &[u8] = include_bytes!("../../../../tests/fixtures/pdf/one-page.pdf");
 const ENCRYPTED: &[u8] = include_bytes!("../../../../tests/fixtures/pdf/encrypted.pdf");
@@ -135,6 +136,27 @@ fn a_page_too_tall_to_draw_is_an_error() {
 }
 
 #[test]
+fn a_page_of_a_ratio_of_ten_thousand_is_drawn_one_pixel_wide() {
+    use crate::typeset::images::size::{PageRoom, page_fit};
+    use crate::typeset::model::PdfPage;
+    // 1 by 10 000 points: not even a pixel of width fits the rows, so the box
+    // is one pixel wide and the worker draws that, 10 000 tall: under
+    // `LARGEST_PIXELS`, so drawn, and the encoder scales it to the box.
+    let pdf = opened(&one_page("0 0 1 10000", ""));
+    let (wide, tall) = pdf.size(0).unwrap();
+    // The room of 10 × 20 pixel cells, 80 columns and 297 rows.
+    let room = PageRoom {
+        cell: (10, 20),
+        columns: 80,
+        rows: 297,
+    };
+    let fit = page_fit(PdfPage::new(1, wide, tall).points(), room).unwrap();
+    assert_eq!(fit.size.width, 1);
+    let drawn = pdf.draw(0, fit.size.width).unwrap();
+    assert_eq!(drawn.dimensions(), (1, 10_000));
+}
+
+#[test]
 fn hayro_panics_on_a_page_too_tall_for_it() {
     let pdf = opened(TALL);
     let page = &pdf.pdf.pages()[0];
@@ -145,8 +167,41 @@ fn hayro_panics_on_a_page_too_tall_for_it() {
 
 #[test]
 fn the_fitted_height_is_rounded_and_at_least_one() {
-    assert_eq!(fitted_height(200.0, 100.0, 301), 151);
-    assert_eq!(fitted_height(612.0, 792.0, 1920), 2485);
-    assert_eq!(fitted_height(1000.0, 1.0, 10), 1);
-    assert_eq!(fitted_height(1.0, 1e30, 1000), u32::MAX);
+    assert_eq!(fitted_height((200.0, 100.0), 301), 151);
+    assert_eq!(fitted_height((612.0, 792.0), 1920), 2485);
+    assert_eq!(fitted_height((1000.0, 1.0), 10), 1);
+    assert_eq!(fitted_height((1.0, 1e30), 1000), u32::MAX);
+}
+
+#[test]
+fn a_page_is_drawn_as_big_as_its_box_whatever_hayros_size() {
+    use crate::typeset::images::size::{PageRoom, page_fit};
+    use crate::typeset::model::PdfPage;
+    // A4 as hayro reads it, 595.276 × 841.89, is not on the grid of hundredths
+    // the box is made from: at these widths the heights differed by a pixel.
+    let pdf = opened(&one_page("0 0 595.276 841.89", ""));
+    let (wide, tall) = pdf.size(0).unwrap();
+    let page = PdfPage::new(1, wide, tall);
+    for width in [1464, 1534] {
+        let room = PageRoom {
+            cell: (1, 1),
+            columns: width,
+            rows: u16::MAX,
+        };
+        let fit = page_fit(page.points(), room).unwrap();
+        let drawn = pdf.draw(0, fit.size.width).unwrap();
+        assert_eq!(
+            drawn.dimensions(),
+            (fit.size.width, fit.size.height),
+            "{width} columns"
+        );
+    }
+}
+
+#[test]
+fn a_page_with_a_tiny_box_is_a_point_wide_so_its_size_never_rounds_to_none() {
+    // hayro gives a side of at least a point, a hundred hundredths.
+    let pdf = opened(&one_page("0 0 0.001 100", ""));
+    assert_eq!(pdf.size(0), Ok((1.0, 100.0)));
+    assert_eq!(pdf.draw(0, 10).unwrap().dimensions(), (10, 1000));
 }

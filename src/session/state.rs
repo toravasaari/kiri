@@ -139,6 +139,12 @@ pub(crate) struct State {
     /// Whether the next layout shown is a new one, which starts the rest
     /// time, and not a piece of the same layout's idle work.
     pub(crate) anew: bool,
+    /// When the hold on the pages of a PDF ends, while the window's size has
+    /// given them new widths that are not asked for yet: the pages keep the
+    /// pictures they have, scaled, and the worker is asked at that time. It
+    /// is [`REST`] after the last change of the window's room, whatever the
+    /// reader does in between; another change of the room moves it.
+    pub(crate) settling: Option<Instant>,
     /// Which change following on auto moves the view to.
     pub(crate) jump: FollowJump,
     /// The page's background in use, and the one `B` turns to.
@@ -314,6 +320,7 @@ impl State {
             nudge: None,
             nudge_first: false,
             anew: true,
+            settling: None,
             jump: FollowJump::First,
             background: Backgrounds::default(),
             snap: false,

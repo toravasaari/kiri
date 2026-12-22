@@ -584,3 +584,15 @@ fn an_svg_counts_the_bytes_of_its_file() {
     assert!(matches!(source, Source::Svg(_)));
     assert_eq!(source.bytes(), bytes.len() as u64);
 }
+
+#[test]
+fn a_raster_of_exactly_the_size_asked_is_cloned_and_not_scaled() {
+    // The pixels of a page drawn at its box's size reach the encoder as they
+    // are: no two pixels alike, so a scale would change them.
+    let pixels = RgbaImage::from_fn(37, 53, |x, y| {
+        image::Rgba([x as u8 * 6, y as u8 * 4, 9, 255])
+    });
+    let page = Source::Raster(Arc::new(pixels.clone()));
+    assert_eq!(page.render(37, 53), pixels);
+    assert_ne!(page.render(38, 53), pixels);
+}

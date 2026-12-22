@@ -67,8 +67,9 @@ the PDF…` on the terminal, and Ctrl-C stops the wait.
   cannot be opened: `the PDF is encrypted`, `the PDF is damaged`, `the PDF has
   no pages`. More than 10 seconds to open is `the PDF is too slow to open`.
 - **A file that changes.** The pager reads a PDF again when its file changes,
-  as it does a Markdown file. The old pages stay, paler, until those of the
-  new version are drawn. A PDF from standard input has no file to read again.
+  as it does a Markdown file. The pages of the new version have no picture
+  standing in for them: each is an empty box until it is drawn. A PDF from
+  standard input has no file to read again.
 - **Standard input.** A PDF, or any text, from standard input or a pipe is
   read whole into memory, up to 1 GB (1 000 000 000 bytes); more is an error.
   A file on disk has no such limit.
@@ -428,10 +429,10 @@ a worker at no request ends when the next request comes, and keeps the old
 file mapped until then. The next worker's open is the new baseline. The pager
 goes on showing the pages it has while the open is waited for, and when it
 answers it shows the pages of the new version: the pictures of the old ones
-are set aside, standing in dimmed for the new page at the same width until it
-is drawn, and the loads of the old pages stop. If the open fails, the status
-line says why and the old pages stay. A PDF read from standard input cannot be
-read again.
+are set aside (nothing shows them in the place of the new pages, which are
+empty boxes until they are drawn), and the loads of the old pages stop. If the
+open fails, the status line says why and the old pages stay. A PDF read from
+standard input cannot be read again.
 
 ### What the pager tells
 
@@ -463,14 +464,24 @@ it out, as it does an image file.
   renderer draws at most limit it: a page taller than that is shrunk, wide
   and tall alike (`src/typeset/images/size.rs`).
 - **The key.** A page is keyed by the number of the document in the session,
-  its number and the width it is drawn at, which is the width of its box
-  rounded up to a multiple of 64 pixels, so that a small change in the
-  window does not draw every page again. The "document" of the key is the
-  session's number of it, as for any image; the handle is not part of it, as
-  one handle serves the one PDF the pager shows.
-- **A new width.** A window of another width gives each page a new key. The
-  pager plans again, and the picture of the width before, the nearest, stands
-  in for the page, dimmed, until the new one comes.
+  its number and the width it is drawn at, which is the width of its box,
+  so that the picture is as big as the box and nothing scales it. The
+  "document" of the key is the session's number of it, as for any image; the
+  handle is not part of it, as one handle serves the one PDF the pager shows.
+- **A new width.** A window of another width, by one column, gives each page
+  whose box changes a new key; a page capped by the rows keeps its box, and
+  so its key, while the window grows. The pager plans again, and the picture of
+  the width before, the nearest, stands in for the page, scaled to the new box
+  and plain (never dimmed), until the new one comes. While the window is being
+  resized nothing is asked of the worker: the pages keep the picture they have,
+  and the pager's rest time after the last change of the window's width the
+  pages are laid out anew, where the reader is by then, and each is drawn at
+  its new width. The time is the window's: keys, the wheel, the mouse and a
+  reload neither lengthen nor shorten it, and another change of the width
+  starts it again. When no page has a picture yet, as when the PDF is first
+  opened, the pages are asked for at once; a page that was never drawn waits
+  with the others. The loading band under a page that waits stays. Stand-ins
+  of widths that a drag passed are let go of when the pager plans again.
 - **The job.** A page is a job that the handle draws, `What::Page`, run
   through the handle in its context and not on a thread of the loads: it
   holds no place of a program, may be let go of and drawn again when the

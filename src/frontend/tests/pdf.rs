@@ -12,40 +12,68 @@ use crate::images::Source;
 use crate::session::settings::InitialLoad;
 use crate::typeset::caps::Capabilities;
 use crate::typeset::images::ImageKey;
-use crate::typeset::images::size::PageRoom;
+use crate::typeset::images::size::{PageRoom, page_fit};
 use crate::typeset::model::PdfPage;
 
 /// The fixture of three pages: A4 portrait, A4 landscape and a tall one.
-const THREE_PAGES: &[u8] = include_bytes!("../../../tests/fixtures/pdf/three-pages.pdf");
+pub(super) const THREE_PAGES: &[u8] = include_bytes!("../../../tests/fixtures/pdf/three-pages.pdf");
 
 /// The sizes of the fixture's pages, in points.
 pub(super) const SIZES: [(f32, f32); 3] = [(595.0, 842.0), (842.0, 595.0), (300.0, 1200.0)];
 
-/// A picture of a page of `points` as wide as it is drawn in a window of 40
-/// columns.
-pub(super) fn picture(points: (f32, f32)) -> Source {
+/// A picture of a page of `points` as the worker draws it for a window of
+/// `columns` columns of kitty: the size of the page's box, so that nothing
+/// scales it.
+pub(super) fn picture_in(points: (f32, f32), columns: u16) -> Source {
+    let page = PdfPage::new(1, points.0, points.1);
+    let size = page_fit(page.points(), PageRoom::of(&Capabilities::kitty(columns)))
+        .unwrap()
+        .size;
     let pixel = image::Rgba([0, 0, 255, 255]);
-    Source::Raster((image::RgbaImage::from_pixel(drawn_width(points), 8, pixel)).into())
+    Source::Raster((image::RgbaImage::from_pixel(size.width, size.height, pixel)).into())
 }
 
-/// The width a page of `points` is drawn at in a window of kitty 40 columns
-/// wide.
-pub(super) fn drawn_width(points: (f32, f32)) -> u32 {
+/// [`picture_in`] for a window of 40 columns.
+pub(super) fn picture(points: (f32, f32)) -> Source {
+    picture_in(points, 40)
+}
+
+/// The width a page of `points` is drawn at in a window of `columns` columns
+/// of kitty.
+pub(super) fn drawn_width_in(points: (f32, f32), columns: u16) -> u32 {
     let page = PdfPage::new(1, points.0, points.1);
-    match ImageKey::page(&page, PageRoom::of(&Capabilities::kitty(40))) {
+    match ImageKey::page(&page, PageRoom::of(&Capabilities::kitty(columns))) {
         ImageKey::Page { width, .. } => width,
         key => unreachable!("{key:?}"),
     }
 }
 
-/// A window of 40 columns of kitty on the PDF, whose three pages come as
-/// pictures as wide as they are asked at, after `after`.
-fn showing(after: Duration) -> crate::frontend::sim::Sim {
-    let mut sim = paged(on_kitty(40), InitialLoad::Wait).file_of("three-pages.pdf", THREE_PAGES);
+/// The width a page of `points` is drawn at in a window of kitty 40 columns
+/// wide.
+pub(super) fn drawn_width(points: (f32, f32)) -> u32 {
+    drawn_width_in(points, 40)
+}
+
+/// A window of 40 columns of kitty on the PDF, with no page drawn yet.
+pub(super) fn opened() -> Sim {
+    paged(on_kitty(40), InitialLoad::Wait).file_of("three-pages.pdf", THREE_PAGES)
+}
+
+/// `sim`, with each of the three pages coming as the picture of its box, when
+/// it is asked for at the width of a window of `columns`: page `n` after
+/// `after[n - 1]`. One more load of each, for a page asked for again.
+pub(super) fn drawn_in(mut sim: Sim, columns: u16, after: [Duration; 3]) -> Sim {
     for (at, size) in SIZES.into_iter().enumerate() {
-        sim = sim.loads_page(at + 1, drawn_width(size), after, Ok(picture(size)));
+        let width = drawn_width_in(size, columns);
+        sim = sim.loads_page(at + 1, width, after[at], Ok(picture_in(size, columns)));
     }
     sim
+}
+
+/// A window of 40 columns of kitty on the PDF, whose three pages come as
+/// pictures as wide as they are asked at, after `after`.
+pub(super) fn showing(after: Duration) -> Sim {
+    drawn_in(opened(), 40, [after; 3])
 }
 
 #[test]

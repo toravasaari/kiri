@@ -866,7 +866,7 @@ impl Layout<'_> {
         }
         let (natural, shows) = match rendition::picture_state(self.images, &key) {
             PictureState::Loaded(source) => (source.size(), Shows::Image),
-            PictureState::Dimmed(old) => (old.size(), Shows::Placeholder),
+            PictureState::Old(old) => (old.size(), Shows::Placeholder),
             PictureState::Evicted(natural) => (natural, Shows::Placeholder),
             PictureState::Rows(rows) => {
                 let (width, height) = size::cell_size(self.caps);

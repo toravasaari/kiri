@@ -472,12 +472,51 @@ fn a_delete_that_fails_halfway_after_a_page_is_laid_out_again_keeps_the_part_tha
 }
 
 #[test]
+fn the_stand_in_of_a_page_is_the_old_picture_scaled_and_plain() {
+    let mut images = Images::new();
+    let red = RgbaImage::from_pixel(20, 20, image::Rgba([255, 0, 0, 200]));
+    let stand = || Placeholder::Old(Source::Raster((red.clone()).into()));
+    let page = ImageKey::Page {
+        document: 0,
+        number: 1,
+        width: 200,
+    };
+    let size = Size {
+        width: 20,
+        height: 20,
+        columns: 2,
+        rows: 1,
+    };
+    images.wait(page.clone(), stand());
+    let held = |key: ImageKey, images: &Images| {
+        let placement = Placement::block(key, size, Shows::Placeholder);
+        let none = (&HashMap::new(), &HashMap::new());
+        let scaled = Scaled::new(
+            &placement,
+            images,
+            none,
+            (10, 20),
+            None,
+            None,
+            &HashMap::new(),
+        );
+        scaled.unwrap().pixels.get_pixel(5, 5).0
+    };
+    // The page's stand-in keeps its colours, as the drawing of the page will have.
+    assert_eq!(held(page, &images), [255, 0, 0, 200]);
+    // A diagram's old drawing is paler, as before.
+    let diagram = ImageKey::diagram("mermaid", "a", 9, 0);
+    images.wait(diagram.clone(), stand());
+    assert_eq!(held(diagram, &images), [255, 0, 0, 120]);
+}
+
+#[test]
 fn a_placeholder_is_the_old_image_dimmed() {
     let mut images = Images::new();
     let red = RgbaImage::from_pixel(20, 20, image::Rgba([255, 0, 0, 200]));
     images.wait(
         "a.png".into(),
-        Placeholder::Dimmed(Source::Raster((red).into())),
+        Placeholder::Old(Source::Raster((red).into())),
     );
     let dimmed = Scaled::new(
         &placed("a.png", 2, 1, Shows::Placeholder),
@@ -3483,4 +3522,39 @@ fn a_selected_picture_is_sent_and_sent_again_as_it_always_was() {
         picture: None,
     });
     insta::assert_snapshot!(a_still_as_sent_by_every_held_adapter(&images, &placement));
+}
+
+/// A page of the PDF as the worker draws it for the key of its box, laid on
+/// the canvas of the box, comes out as it is drawn: the encoder does not scale it.
+#[test]
+fn a_page_drawn_at_the_size_of_its_box_is_laid_on_its_canvas_unscaled() {
+    use crate::typeset::images::size::{PageRoom, page_fit};
+    use crate::typeset::model::PdfPage;
+    // A4 as hayro reads it: 595.276 × 841.89 points; at 1464 pixels the
+    // worker's height and a box made from hundredths of a point differed.
+    let (wide, tall) = (595.276f32, 841.89f32);
+    let page = PdfPage::new(1, wide, tall);
+    let room = PageRoom {
+        cell: (1, 1),
+        columns: 1464,
+        rows: u16::MAX,
+    };
+    let fit = page_fit(page.points(), room).unwrap();
+    let ImageKey::Page { width, .. } = ImageKey::page(&page, room) else {
+        unreachable!()
+    };
+    // The picture the worker draws: the key's width, and its height.
+    let height = crate::typeset::images::size::drawn_height(wide, tall, width);
+    let drawn = RgbaImage::from_fn(width, height, |x, y| {
+        image::Rgba([x as u8, y as u8, (x ^ y) as u8, 255])
+    });
+    let source = Source::Raster(Arc::new(drawn.clone()));
+    let laid = lay(&source, fit.size, (0, 0), room.cell);
+    // Compared as a truth: a failed `assert_eq!` would print the pixels.
+    assert!(
+        laid == drawn,
+        "{:?} against {:?}",
+        laid.dimensions(),
+        drawn.dimensions()
+    );
 }

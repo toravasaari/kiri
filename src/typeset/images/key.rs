@@ -236,8 +236,8 @@ pub enum ImageKey {
     /// loads use it to tell and to stop the work as they do an image's.
     Answer { document: usize, name: String },
     /// A page of a PDF, drawn by its document's worker: the page, the first
-    /// being 1, and the width in pixels it is drawn at, a multiple of 64 that
-    /// follows the window ([`ImageKey::page`]).
+    /// being 1, and the width in pixels it is drawn at, the width of its box,
+    /// which follows the window to the column ([`ImageKey::page`]).
     Page {
         document: usize,
         number: usize,
@@ -249,7 +249,7 @@ impl ImageKey {
     /// The key of `page` of a PDF in the first document, drawn for `room`:
     /// at the width [`page_fit`] says, or 0 when the room fits no page.
     pub fn page(page: &PdfPage, room: PageRoom) -> Self {
-        let width = page_fit(page.points(), room).map_or(0, |fit| fit.draw_width);
+        let width = page_fit(page.points(), room).map_or(0, |fit| fit.size.width);
         ImageKey::Page {
             document: 0,
             number: page.number,

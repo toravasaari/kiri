@@ -327,7 +327,7 @@ The state engine: the pager's state, its decisions, and the components and panel
 | [`history.rs`](../src/session/history.rs) | The places to go back to, as in a browser: where the reader was when they followed a link, so that Backspace brings them back. |
 | [`layers.rs`](../src/session/layers.rs) | The highlights over the document as one list of ranges. |
 | [`links.rs`](../src/session/links.rs) | What Tab stops at: the links of the document, and the pictures that play, as ranges of its text in the order of the document. Tests: `tests.rs`. |
-| [`loading.rs`](../src/session/loading.rs) | What stands in for the images of a reloaded document while they load in the background. |
+| [`loading.rs`](../src/session/loading.rs) | What stands in for the images of a reloaded document, or for the pages of a PDF at a new width, while they load in the background. |
 | [`look.rs`](../src/session/look.rs) | What tells one version of a document from another without reading it: its `Look`, and `Change`, how a new look differs from the one read. |
 | [`plan.rs`](../src/session/plan.rs) | The startup plan: the decisions a run makes before it shows anything, such as whether a document is paged, and when its images load. Tests: `tests.rs`. |
 | [`polls.rs`](../src/session/polls.rs) | What the looks at the session's watches have seen, so that a file caught half written is not read. |

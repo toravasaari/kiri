@@ -151,7 +151,7 @@ fn pixels(width: u32, height: u32) -> crate::typeset::images::Source {
 
 #[test]
 fn an_image_that_loads_shows_its_old_image_at_its_size_and_the_band_in_the_blank_line_below() {
-    let inputs = loading("a.png", Placeholder::Dimmed(pixels(40, 30)));
+    let inputs = loading("a.png", Placeholder::Old(pixels(40, 30)));
     assert_eq!(
         shown("Above\n\n![a](a.png)\n\nBelow\n", &inputs),
         [
@@ -187,7 +187,7 @@ fn a_terminal_that_places_no_band_gets_the_loading_data_and_no_band() {
         };
         let mut inputs = Inputs::new(caps);
         let key = inputs.drawn("a.png");
-        inputs.images.wait(key, Placeholder::Dimmed(pixels(40, 30)));
+        inputs.images.wait(key, Placeholder::Old(pixels(40, 30)));
         let lines = layout(&parse(source), &inputs);
         let loading: Vec<_> = lines
             .iter()
@@ -204,7 +204,7 @@ fn a_terminal_that_places_no_band_gets_the_loading_data_and_no_band() {
 
 #[test]
 fn without_a_blank_line_below_the_band_goes_over_the_bottom_of_the_last_row() {
-    let inputs = loading("a.png", Placeholder::Dimmed(pixels(40, 30)));
+    let inputs = loading("a.png", Placeholder::Old(pixels(40, 30)));
     // At the end, and in a tight list, after the bullet.
     assert_eq!(
         shown("Above\n\n![a](a.png)\n", &inputs),
@@ -222,7 +222,7 @@ fn without_a_blank_line_below_the_band_goes_over_the_bottom_of_the_last_row() {
 
 #[test]
 fn a_placeholder_takes_the_size_the_old_image_had_and_the_new_block_asks_for() {
-    let inputs = loading("a.png", Placeholder::Dimmed(pixels(40, 30)));
+    let inputs = loading("a.png", Placeholder::Old(pixels(40, 30)));
     assert_eq!(
         shown("<img src=\"a.png\" width=\"80\">\n", &inputs),
         [
@@ -268,7 +268,7 @@ fn band_of(lines: &[Line]) -> (usize, String, usize) {
 
 #[test]
 fn a_band_tells_which_image_loads_and_the_lines_above_it_that_show_it() {
-    let inputs = loading("a.png", Placeholder::Dimmed(pixels(40, 30)));
+    let inputs = loading("a.png", Placeholder::Old(pixels(40, 30)));
     // On the blank line below the two rows of the image.
     let below = layout(&parse("Above\n\n![a](a.png)\n\nBelow\n"), &inputs);
     assert_eq!(band_of(&below), (4, "a.png".to_owned(), 2));
@@ -314,8 +314,8 @@ fn an_image_that_failed_and_loads_again_shows_its_old_image_as_a_reload_does() {
     failed.images.insert("a.png", Err(ImageError::Remote));
     failed
         .images
-        .wait("a.png".into(), Placeholder::Dimmed(pixels(40, 30)));
-    let reloading = loading("a.png", Placeholder::Dimmed(pixels(40, 30)));
+        .wait("a.png".into(), Placeholder::Old(pixels(40, 30)));
+    let reloading = loading("a.png", Placeholder::Old(pixels(40, 30)));
     let lines = shown(source, &failed);
     assert_eq!(lines, shown(source, &reloading));
     assert!(lines[0].starts_with("Placeholder a.png 4×2"), "{lines:?}");
@@ -326,7 +326,7 @@ fn nothing_tells_of_a_load_where_the_terminal_draws_no_images() {
     let mut inputs = Inputs::new(Capabilities::ansi(60));
     inputs
         .images
-        .wait("a.png".into(), Placeholder::Dimmed(pixels(40, 30)));
+        .wait("a.png".into(), Placeholder::Old(pixels(40, 30)));
     let lines = shown("![a picture](a.png)\n", &inputs);
     assert_eq!(lines.len(), 1, "{lines:?}");
 }
@@ -410,7 +410,7 @@ fn a_formula_wider_than_the_room_fills_it() {
 #[test]
 fn a_formula_that_loads_is_centred_with_its_band() {
     let key = ImageKey::rendered("math", "x\n");
-    let inputs = loading(key, Placeholder::Dimmed(pixels(40, 20)));
+    let inputs = loading(key, Placeholder::Old(pixels(40, 20)));
     assert_eq!(
         shown("$$x$$\n\nBelow\n", &inputs),
         [
@@ -1361,33 +1361,42 @@ fn three_pdf_pages_are_three_blocks_as_wide_as_the_window_and_no_taller_than_an_
 }
 
 #[test]
-fn the_key_of_a_page_has_the_width_rounded_up_to_64_pixels() {
+fn the_key_of_a_page_has_the_width_of_its_box() {
     let lines = layout(&three_pages(), &page_inputs());
     let key = |lines: &[crate::typeset::style::Line], at: usize| {
         let images = lines.iter().filter_map(|line| line.image.as_ref());
         images.map(|row| row.placement.key.clone()).nth(at)
     };
-    // 60 columns of 10 pixels are 600, drawn 640 wide; the tall page's box
-    // is 594 wide, drawn 640 too.
-    let first = ImageKey::Page {
+    let at = |width| ImageKey::Page {
         document: 0,
         number: 1,
-        width: 640,
+        width,
     };
-    assert_eq!(key(&lines, 0), Some(first.clone().into()));
-    // A column more is 610 pixels: the same key.
+    // 60 columns of 10 pixels are 600; the tall page's box is 594 wide.
+    assert_eq!(key(&lines, 0), Some(at(600).into()));
+    let tall = ImageKey::Page {
+        document: 0,
+        number: 3,
+        width: 594,
+    };
+    let images = lines.iter().filter_map(|line| line.image.as_ref());
+    assert!(
+        images
+            .into_iter()
+            .any(|row| row.placement.key == tall.clone().into())
+    );
+    // A column more is 610 pixels, a key of its own, and so is each column.
     let mut wider = page_inputs();
     wider.caps.width = 61;
-    assert_eq!(key(&layout(&three_pages(), &wider), 0), Some(first.into()));
-    // Seven columns more are 670 pixels, drawn 704 wide.
+    assert_eq!(
+        key(&layout(&three_pages(), &wider), 0),
+        Some(at(610).into())
+    );
     wider.caps.width = 67;
-    let key = key(&layout(&three_pages(), &wider), 0);
-    let at_704 = ImageKey::Page {
-        document: 0,
-        number: 1,
-        width: 704,
-    };
-    assert_eq!(key, Some(at_704.into()));
+    assert_eq!(
+        key(&layout(&three_pages(), &wider), 0),
+        Some(at(670).into())
+    );
 }
 
 #[test]
@@ -1408,17 +1417,17 @@ fn a_page_shows_what_is_there_of_it_in_its_box() {
     // Nothing yet: the box, with no band, as nothing is loading.
     assert_eq!(shows(&inputs), Some((Shows::Placeholder, 43, false)));
     // Loading: the box and the band.
-    inputs.images.wait(key(640), Placeholder::Unsized);
+    inputs.images.wait(key(600), Placeholder::Unsized);
     assert_eq!(shows(&inputs), Some((Shows::Placeholder, 43, true)));
     // The picture of the width before, dimmed, in the box of the new width.
     let mut resized = page_inputs();
     resized
         .images
-        .wait(key(640), Placeholder::Dimmed(pixels(576, 800)));
+        .wait(key(600), Placeholder::Old(pixels(576, 800)));
     assert_eq!(shows(&resized), Some((Shows::Placeholder, 43, true)));
     // Drawn: the picture itself.
     let mut drawn = page_inputs();
-    drawn.images.insert(key(640), Ok(pixels(640, 905)));
+    drawn.images.insert(key(600), Ok(pixels(600, 849)));
     assert_eq!(shows(&drawn), Some((Shows::Image, 43, false)));
     let _ = document;
 }
@@ -1429,7 +1438,7 @@ fn a_page_that_failed_shows_why_in_its_place() {
     let key = ImageKey::Page {
         document: 0,
         number: 1,
-        width: 640,
+        width: 600,
     };
     let error = crate::typeset::images::ImageError::Corrupt("too slow".into());
     inputs.images.insert(key, Err(error));
@@ -1474,7 +1483,7 @@ fn the_planner_and_the_layout_make_the_same_key_for_a_page() {
         ImageKey::Page {
             document: 0,
             number: 1,
-            width: 640
+            width: 600
         }
     );
     assert_eq!(planned.len(), 3);
@@ -1534,7 +1543,7 @@ fn a_page_that_failed_keeps_its_error_lines_when_it_is_far() {
     let key = ImageKey::Page {
         document: 0,
         number: 1,
-        width: 640,
+        width: 600,
     };
     inputs
         .images
