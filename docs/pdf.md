@@ -451,7 +451,8 @@ changed too.
 
 The handle keeps the regions that the pages it has drawn lack, as their `NOTE`
 lines told. A new worker after a crash does not forget them; reading the file
-again does. Printing asks for them after the last page.
+again does. Printing asks for them after the last page, and the pager asks
+each time a page comes.
 
 ### Reading the file again
 
