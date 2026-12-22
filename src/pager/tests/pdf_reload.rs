@@ -96,16 +96,16 @@ fn a_pdf_whose_reread_fails_keeps_the_stand_ins_of_its_pages() {
     assert!(held.iter().all(|(_, old)| *old), "{held:?}");
 }
 
-/// The row at the top once `keys`, each followed by a rest, were typed on a
-/// PDF of 3 portrait pages that `r` reads again as one of `pages`.
-fn top_after_a_reread(keys: &[&[u8]], pages: usize) -> String {
+/// The row at the top once `keys`, each followed by a rest, were typed on the
+/// PDF `document`, which `r` reads again as `reread`.
+fn top_after_a_reread(keys: &[&[u8]], document: &Document, reread: Document) -> String {
     let mut reads = vec![b"x".as_slice()];
     for &key in keys {
         reads.push(key);
         reads.extend([b"".as_slice(); 8]);
     }
     reads.push(b"q");
-    let mut then = Then::new([Reloaded::Document(pages_of(pages, A4_HEIGHT))]);
+    let mut then = Then::new([Reloaded::Document(reread)]);
     let mut terminal = Fake::new(COLUMNS, ROWS, &reads);
     let runner = Expecting::default();
     arriving(&mut terminal, &runner);
@@ -117,9 +117,8 @@ fn top_after_a_reread(keys: &[&[u8]], pages: usize) -> String {
     };
     let mut loads = Loads::with(Box::new(runner));
     let session = session_for(&options);
-    let document = pages_of(3, A4_HEIGHT);
     let mut driver = Driver::new(
-        Content::Document(&document),
+        Content::Document(document),
         None,
         session,
         &mut inputs,
@@ -138,7 +137,8 @@ fn top_after_a_reread(keys: &[&[u8]], pages: usize) -> String {
 fn a_reader_at_the_end_is_at_the_new_end_after_a_reread_that_adds_pages() {
     // Row 36 of 57 is the end; the last page was the third and is the fifth.
     for keys in [[b"G".as_slice()].as_slice(), &[b"G", b"r"]] {
-        let top = top_after_a_reread(keys, 5);
+        let portrait = |count| pages_of(count, A4_HEIGHT);
+        let top = top_after_a_reread(keys, &portrait(3), portrait(5));
         let page = if keys.len() == 1 { "p3" } else { "p5" };
         assert!(top.contains(&format!("⟦{page} r36")), "{keys:?}: {top}");
     }
@@ -149,6 +149,19 @@ fn a_reread_is_no_move_for_a_reader_whom_a_zoom_left_at_the_end() {
     // Row 33 of 57 is below the end of three pages at 80 %, which holds the
     // view; the reader's place is still row 33, at 100 % too.
     let keys: [&[u8]; 9] = [b"G", b"k", b"k", b"k", b"Z", b"Z", b"r", b"z", b"z"];
-    let top = top_after_a_reread(&keys, 3);
+    let portrait = pages_of(3, A4_HEIGHT);
+    let top = top_after_a_reread(&keys, &portrait, portrait.clone());
     assert!(top.contains("⟦p3 r33"), "{top}");
+}
+
+#[test]
+fn a_reread_is_no_move_between_two_vs() {
+    // A second page of 4 rows, paged to in the fit: out of the fit the page
+    // below it has more rows in the window.
+    let tiny = (600.0, 60.0);
+    let portrait = (600.0, A4_HEIGHT);
+    let document = super::pdf_fit::pages_of(&[portrait, tiny, portrait, portrait]);
+    let keys: [&[u8]; 5] = [b"v", b" ", b"v", b"r", b"v"];
+    let top = top_after_a_reread(&keys, &document, document.clone());
+    assert!(top.contains("⟦p2 r0"), "{top}");
 }

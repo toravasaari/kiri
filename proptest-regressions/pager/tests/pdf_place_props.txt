@@ -5,3 +5,6 @@
 # It is recommended to check this file in to source control so that
 # everyone who runs the test benefits from these saved cases.
 cc 53c96909633d7d8f94fbcf90f28a0123e346e8d626680c6a64ac909c64b61faf # shrinks to pages = [(600.0, 849.0), (849.0, 600.0), (600.0, 849.0), (600.0, 849.0)], events = [Fit, Resize(43, 32), Fit, Fit, Down, Resize(30, 14), First, Fit]
+cc af2dcbebbf989fe02d1930d310cc14763c77d3c4d8dd504331a393eb9da978a0 # shrinks to pages = [(600.0, 60.0), (600.0, 849.0)], events = [Fit]
+cc 21d98b78cc746e5e55f4984f1f5a3ae9eda289f1d47125da3662a28b3b950ab1 # shrinks to pages = [(600.0, 60.0)], events = [Resize(30, 14), Down]
+cc e45ca83f0409c72a58cc0de182cc52b1423ed6024fe885eb3dcdffab10bc23a7 # shrinks to pages = [(600.0, 849.0), (600.0, 849.0), (600.0, 849.0)], events = [Fit, Fit, Last, Fit, Up]

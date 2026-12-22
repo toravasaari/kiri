@@ -13,7 +13,10 @@
 //!   they are what they were, with no move and no `v` in between, the reader
 //!   is on the row they were on;
 //! - in the fit `v` and the page moves land on the top of a page, and the
-//!   last page's top is the last stop.
+//!   last page's top is the last stop;
+//! - `v` takes the page with the most rows in the window, or the reader's own
+//!   where the view does not show their place, and the same page again until
+//!   the reader moves.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -21,13 +24,13 @@ use std::rc::Rc;
 use proptest::prelude::*;
 
 use super::pdf_ahead::drive_window;
+use super::pdf_fit::pages_of;
 use super::pdf_zoom::text;
 use super::*;
 use crate::images::Source;
 use crate::load::testing::Arrival;
 use crate::testing::props_config;
 use crate::typeset::images::size::{PageRoom, RunZoom, page_rows, page_zoom_step};
-use crate::typeset::model::{Block, PdfPage};
 
 /// The window at the start, in columns and rows.
 const START: (u16, u16) = (120, 24);
@@ -108,6 +111,8 @@ struct Model {
     place: Place,
     /// The top line of the view.
     top: usize,
+    /// The page of the last `v`, until the reader moves.
+    taken: Option<usize>,
 }
 
 impl Model {
@@ -119,6 +124,7 @@ impl Model {
             zoom: RunZoom::at(100),
             place: Place::Start,
             top: 0,
+            taken: None,
         }
     }
 
@@ -184,9 +190,9 @@ impl Model {
         }
     }
 
-    /// The top line that the place is shown at.
-    fn placed(&self) -> usize {
-        let line = match self.place {
+    /// The line that the place is at.
+    fn line(&self) -> usize {
+        match self.place {
             Place::Start => 0,
             Place::End => usize::MAX,
             Place::At { page, into, of } => {
@@ -194,8 +200,38 @@ impl Model {
                 self.start(page) + ((into * rows + of / 2) / of).min(rows - 1)
             }
             Place::Above(page) => self.start(page) - 1,
+        }
+    }
+
+    /// The top line that the place is shown at.
+    fn placed(&self) -> usize {
+        self.line().min(self.last_top())
+    }
+
+    /// The page that `v` takes: the reader's own where the end of the
+    /// document holds the view above their place, or where they are at a
+    /// page's top in the fit, and else the one with the most rows in the
+    /// window, the upper one on a tie.
+    fn choose(&self) -> usize {
+        let top_of_a_page = match self.place {
+            Place::Start => true,
+            Place::At { page, .. } => self.line() == self.start(page),
+            Place::End | Place::Above(_) => false,
         };
-        line.min(self.last_top())
+        if self.line() > self.top || (self.zoom.fit_page && top_of_a_page) {
+            return self.page();
+        }
+        let mut rows = vec![0; self.pages.len()];
+        for line in self.top..self.top + self.window() {
+            if let Some((page, _)) = self.shows(line) {
+                rows[page] += 1;
+            }
+        }
+        // The last of the greatest, from the end: the upper one.
+        (0..rows.len())
+            .rev()
+            .max_by_key(|&page| rows[page])
+            .unwrap_or(0)
     }
 
     /// The place of a view that the reader moved to `top`.
@@ -223,6 +259,7 @@ impl Model {
         if top != self.top {
             self.top = top;
             self.place = self.place_of(top);
+            self.taken = None;
         }
     }
 
@@ -261,22 +298,25 @@ impl Model {
             Event::First => {
                 self.place = Place::Start;
                 self.top = 0;
+                self.taken = None;
             }
             // To the end, also when the view does not move.
             Event::Last | Event::EndKey => {
                 self.place = Place::End;
                 self.top = self.last_top();
+                self.taken = None;
             }
-            // Into the fit at the top of the page, and at the end still.
-            Event::Fit if !fit => {
-                if self.place != Place::End {
-                    let page = self.page();
+            // Into the fit at the top of the page taken, and at the end
+            // still; out of it the place stays.
+            Event::Fit => {
+                let page = self.taken.unwrap_or_else(|| self.choose());
+                self.taken = Some(page);
+                self.zoom.fit_page = !fit;
+                if !fit && self.place != Place::End {
                     let of = self.heights()[page];
                     self.place = Place::At { page, into: 0, of };
                 }
-                self.zoom.fit_page = true;
             }
-            Event::Fit => self.zoom.fit_page = false,
             Event::Larger | Event::Smaller => {
                 let page = (self.top..)
                     .find_map(|line| self.shows(line))
@@ -300,16 +340,17 @@ impl Model {
         })
     }
 
-    /// The page and row on each of the top two rows of `seen`.
-    fn seen(seen: &Seen) -> [String; 2] {
+    /// The page and row on each of the top two rows of `seen`; `None` for a
+    /// row that the band of a page that waits is all there is on.
+    fn seen(seen: &Seen) -> [Option<String>; 2] {
         [1, 2].map(|at| {
             let row = seen.row(at);
             let Some(from) = row.find("⟦p") else {
-                return String::new();
+                return (!row.contains("⟦loading")).then(String::new);
             };
             let mut words = row[from + '⟦'.len_utf8()..].split([' ', '⟧']);
             let (page, row) = (words.next(), words.next());
-            format!("{} {}", page.unwrap_or(""), row.unwrap_or(""))
+            Some(format!("{} {}", page.unwrap_or(""), row.unwrap_or("")))
         })
     }
 }
@@ -343,7 +384,7 @@ fn run(pages: &[(f32, f32)], events: &[Event]) -> Vec<Seen> {
     let frames: Rc<RefCell<Vec<usize>>> = Rc::default();
     let noted = frames.clone();
     let (seen, _) = drive_window(
-        &pages_sized_of(pages),
+        &pages_of(pages),
         (text(START.0), START),
         &typed,
         None,
@@ -373,36 +414,31 @@ fn run(pages: &[(f32, f32)], events: &[Event]) -> Vec<Seen> {
     ends.into_iter().map(after).collect()
 }
 
-/// A PDF of a page of each of `pages`, their width and height in points.
-fn pages_sized_of(pages: &[(f32, f32)]) -> Document {
-    let page = |(at, &(wide, tall)): (usize, &(f32, f32))| {
-        Block::PdfPage(PdfPage::new(at + 1, wide, tall))
-    };
-    Document::new(pages.iter().enumerate().map(page).collect())
-}
-
 /// The screens of the run of `events` on `pages` against the model's: the
 /// first event after which they differ, with both.
-fn differs(pages: &[(f32, f32)], events: &[Event]) -> Option<(usize, [String; 2], [String; 2])> {
+fn differs(pages: &[(f32, f32)], events: &[Event]) -> Option<(usize, String, [String; 2])> {
     let mut model = Model::new(pages);
     (run(pages, events).iter().zip(events).enumerate()).find_map(|(at, (seen, &event))| {
         model.event(event);
         let (seen, rule) = (Model::seen(seen), model.screen());
-        (seen != rule).then_some((at, seen, rule))
+        let same = (seen.iter().zip(&rule))
+            .all(|(seen, rule)| seen.as_ref().is_none_or(|seen| seen == rule));
+        (!same).then(|| (at, format!("{seen:?}"), rule))
     })
 }
 
-/// A portrait page, a landscape one and one much wider than tall.
+/// A portrait page, a landscape one and two much wider than tall.
 const PORTRAIT: (f32, f32) = (600.0, 849.0);
 const LANDSCAPE: (f32, f32) = (849.0, 600.0);
 const SHORT: (f32, f32) = (600.0, 200.0);
+const TINY: (f32, f32) = (600.0, 60.0);
 
-/// One or two pages, which may all fit in the window; or more than any
-/// window here holds, the last one tall or short: four, or so many that the
-/// far ones are stand-in lines.
+/// Up to four pages of any shape, which may all fit in the window; or more
+/// than any window here holds, the last one tall or short: four, or so many
+/// that the far ones are stand-in lines.
 fn pages() -> impl Strategy<Value = Vec<(f32, f32)>> {
-    let shape = prop_oneof![Just(PORTRAIT), Just(LANDSCAPE), Just(SHORT)];
-    let few = prop::collection::vec(shape, 1..=2);
+    let shape = prop_oneof![Just(PORTRAIT), Just(LANDSCAPE), Just(SHORT), Just(TINY)];
+    let few = prop::collection::vec(shape, 1..=4);
     let last = prop_oneof![Just(PORTRAIT), Just(SHORT)];
     let times = prop_oneof![3 => Just(1usize), 1 => Just(5usize)];
     let many = (times, last).prop_map(|(times, last)| {

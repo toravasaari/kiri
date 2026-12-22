@@ -45,16 +45,18 @@ holds that page below the zoom, the percent has a star, as `zoom: 80 %*`, and
 `z` goes no further. `KIRI_ZOOM=1.5 kiri tests/fixtures/pdf/three-pages.pdf`
 starts at 150 %.
 
-Scroll halfway down the first page and press `v`: each page becomes as tall as
-the window, whatever the zoom, the status line says `zoom: fit page`, and the
-top of the page you were on is at the top of the window. Now Space and `b` go to
-the top of a page, so each press shows one whole page: the sheet lying down is
-wider than the one standing up and, in a window that is narrow for it, lower
-than the window. The third page, four times as tall as wide, is a thin strip.
-`G` puts the top of the last page at the top of the window, so that all of it
-is in view, and no key goes further down. Press `v` again for the zoom as it
-was: you stay at the page's top and do not go back to the row you were on
-before `v`. `z` and `Z` leave the fit too.
+Scroll down until only a few lines of the first page are left at the top of the
+window and press `v`: each page becomes as tall as the window, whatever the
+zoom, the status line says `zoom: fit page`, and the page that had the most
+rows in the window, the second unless your window is very tall, is now at its
+top. Press `v` a few more times: you stay on that page. Now, in the fit, Space
+and `b` go to the top of a page, so each press shows one whole page: the sheet
+lying down is wider than the one standing up and, in a window that is narrow
+for it, lower than the window. The third page, four times as tall as wide, is a
+thin strip. `G` puts the top of the last page at the top of the window, so that
+all of it is in view, and no key goes further down. Press `v` again for the
+zoom as it was: you stay at the page's top and do not go back to the row you
+were on before `v`. `z` and `Z` leave the fit too.
 
 A zoom pressed with a page's top scrolled past keeps you on that page, as far
 into it as you were. Press `G` and then `z`, `Z` or `v`: you stay at the end.

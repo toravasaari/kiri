@@ -6,6 +6,7 @@ use super::pdf_zoom::{said, text};
 use super::*;
 use crate::images::Source;
 use crate::load::testing::Expecting;
+use crate::typeset::model::{Block, PdfPage};
 
 /// The rows of the window, its status line among them.
 const ROWS: u16 = 24;
@@ -16,6 +17,10 @@ const PORTRAIT: (f32, f32) = (600.0, A4_HEIGHT);
 
 /// A landscape page.
 const LANDSCAPE: (f32, f32) = (A4_HEIGHT, 600.0);
+
+/// Pages much wider than tall: at 100 % of 15 rows and of 4.
+const SHORT: (f32, f32) = (600.0, 200.0);
+const TINY: (f32, f32) = (600.0, 60.0);
 
 /// The page and its row on the first row of the frame `seen`, as `p2 r0`.
 fn top(seen: &Seen) -> Option<String> {
@@ -122,6 +127,103 @@ fn v_puts_the_top_of_the_page_at_the_top_and_a_second_v_stays_there() {
     // From inside a later page it is that page's top.
     let ran = run(&pages_sized(6, PORTRAIT), 120, &[b" ", b" ", b" ", b"v"]);
     assert_eq!(ran.tops, [&DEEP[..], &["p2 r11", "p2 r0"]].concat());
+}
+
+/// A PDF of a page of each of `pages`, their width and height in points.
+pub(super) fn pages_of(pages: &[(f32, f32)]) -> Document {
+    let page = |(at, &(wide, tall)): (usize, &(f32, f32))| {
+        Block::PdfPage(PdfPage::new(at + 1, wide, tall))
+    };
+    Document::new(pages.iter().enumerate().map(page).collect())
+}
+
+/// The page and row at the top after each change, once `keys` are typed on
+/// `pages` in 120 columns.
+fn tops_after(pages: &[(f32, f32)], keys: &[&[u8]]) -> Vec<String> {
+    run(&pages_of(pages), 120, keys).tops
+}
+
+/// Two page downs and 22 lines: the last row of the second portrait page at
+/// the top, and below it the third page.
+fn one_row_of_page_two() -> Vec<&'static [u8]> {
+    let mut keys = vec![b" ".as_slice(); 4];
+    keys.extend([b"j".as_slice(); 22]);
+    keys
+}
+
+#[test]
+fn v_takes_the_page_with_the_most_rows_in_the_window() {
+    let mut keys = one_row_of_page_two();
+    let tops = tops_after(&[PORTRAIT; 6], &keys);
+    assert_eq!(tops.last().unwrap(), "p2 r56", "{tops:?}");
+    keys.push(b"v");
+    let tops = tops_after(&[PORTRAIT; 6], &keys);
+    assert_eq!(tops.last().unwrap(), "p3 r0", "{tops:?}");
+}
+
+#[test]
+fn on_a_tie_v_takes_the_upper_page() {
+    // After two page downs each of the first two pages has 11 rows in the
+    // window; a line down, the first has 10 and the second 12.
+    for (keys, top) in [
+        ([b" ".as_slice(), b" ", b"v"].as_slice(), "p1 r0"),
+        (&[b" ", b" ", b"j", b"v"], "p2 r0"),
+    ] {
+        let tops = tops_after(&[PORTRAIT; 6], keys);
+        assert_eq!(tops.last().unwrap(), top, "{tops:?}");
+    }
+}
+
+#[test]
+fn v_takes_a_page_taller_than_the_window_while_it_is_most_of_what_shows() {
+    // A first page of 200 rows: at row 184 it is most of the window, and at
+    // row 198 the page below it is.
+    let pages = [(600.0, 3000.0), PORTRAIT];
+    let mut keys = vec![b" ".as_slice(); 8];
+    keys.push(b"v");
+    let tops = tops_after(&pages, &keys);
+    assert_eq!(tops.last().unwrap(), "p1 r0", "{tops:?}");
+    let mut keys = vec![b" ".as_slice(); 8];
+    keys.extend([b"j".as_slice(); 14]);
+    keys.push(b"v");
+    let tops = tops_after(&pages, &keys);
+    assert_eq!(tops.last().unwrap(), "p2 r0", "{tops:?}");
+}
+
+#[test]
+fn v_again_and_again_stays_on_the_page_it_took() {
+    let mut keys = one_row_of_page_two();
+    keys.extend([b"v".as_slice(), b"v", b"v"]);
+    let tops = tops_after(&[PORTRAIT; 6], &keys);
+    assert_eq!(tops.last().unwrap(), "p3 r0", "{tops:?}");
+    // A short page paged to in the fit: out of the fit the page below it has
+    // more rows in the window, and `v` goes back to the short one.
+    let pages = [PORTRAIT, TINY, PORTRAIT, PORTRAIT];
+    let keys: [&[u8]; 4] = [b"v", b" ", b"v", b"v"];
+    let tops = tops_after(&pages, &keys);
+    assert_eq!(tops.last().unwrap(), "p2 r0", "{tops:?}");
+}
+
+#[test]
+fn v_keeps_the_readers_page_where_the_end_holds_the_view_above_it() {
+    // Out of the fit the pages end so soon after the second that the view
+    // stops in the first, which has the most rows there.
+    let keys: [&[u8]; 4] = [b"v", b" ", b"v", b"v"];
+    let tops = tops_after(&[PORTRAIT, TINY, TINY], &keys);
+    assert_eq!(tops.last().unwrap(), "p2 r0", "{tops:?}");
+    // The same after a zoom out, from the top of the second page to half its
+    // size: the third page has the most rows where the view stops.
+    let mut keys = vec![b" ".as_slice(); 2];
+    keys.extend([b"j".as_slice(); 12]);
+    let zoomed = [&keys[..], &[b"Z".as_slice(); 4]].concat();
+    let pages = [PORTRAIT, TINY, SHORT, TINY];
+    let tops = tops_after(&pages, &zoomed);
+    assert!(tops.last().unwrap().starts_with("p1 "), "{tops:?}");
+    for fits in [1, 3] {
+        let fitted = [&zoomed[..], &[b"v".as_slice(); 3][..fits]].concat();
+        let tops = tops_after(&pages, &fitted);
+        assert_eq!(tops.last().unwrap(), "p2 r0", "{fits}: {tops:?}");
+    }
 }
 
 /// `keys`, each followed by a rest: reads without a key for longer than the

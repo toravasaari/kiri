@@ -140,7 +140,8 @@ impl Next {
         if let Some(page) = &self.page
             && let Some(anchor) = &mut self.anchor
         {
-            page.value().scale(anchor.value_mut(), content, inputs);
+            page.value()
+                .scale(anchor.value_mut(), content, inputs.page_room());
         }
     }
 

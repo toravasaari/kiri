@@ -476,9 +476,15 @@ it out, as it does an image file.
   window whose height is known. The window's width and the limits above still
   cap it, so a landscape page or a narrow window can leave a page shorter
   than the window. The status line says `zoom: fit page`, and the top of the
-  page at the top of the window goes to the window's top. `v` again goes back
-  to the zoom as it was, on the page where the reader is in the fit, and does
-  not return to the row they were on before; `z` and `Z` leave the fit and
+  page with the most rows in the window goes to the window's top, the upper
+  page on a tie: with one row of page 2 above and the rest page 3, it is page
+  3. A reader at the end of the document stays there. Where the end holds the
+  view above the reader's place, `v` takes the page of the place. `v` again
+  goes back to the zoom as it was, where the reader is in the fit, and does
+  not return to the row they were on before. The first `v` after a move
+  settles the page, and until the next move every `v` takes it: going into the
+  fit as above, and leaving the fit, the page whose top the reader is at, or
+  from inside a page the one with the most rows. `z` and `Z` leave the fit and
   step from it (the run's zoom is one value with the fit, `RunZoom`). In the
   fit a page down goes to the top of the next page, and a page up to the top
   of this page, or of the one above from its top (`src/session/pages.rs`), so
@@ -520,7 +526,7 @@ it out, as it does an image file.
   at the end then, and is back on their row at the zoom before. A move starts
   anew, and `G`, `End`, `g` and Home go to the end or the start also from a
   view that is there. The one command that moves the place itself is `v` into
-  the fit, to the top of the page.
+  the fit, to the top of the page it takes.
 - **The job.** A page is a job that the handle draws, `What::Page`, run
   through the handle in its context and not on a thread of the loads: it
   holds no place of a program, may be let go of and drawn again when the
