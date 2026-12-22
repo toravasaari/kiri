@@ -188,7 +188,7 @@ impl Derived {
             centre: false,
             tables: tables.as_ref(),
             near_pages: near_pages.as_ref(),
-            zoom: zoom.percent,
+            zoom: *zoom,
         };
         let laid_out = lay_out(&layout, self.width, self.margin);
         *blocks = marks.into_inner().table;

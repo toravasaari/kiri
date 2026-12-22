@@ -48,7 +48,10 @@ pub(super) fn drawn_width_in(points: (f32, f32), columns: u16) -> u32 {
 /// [`drawn_width_in`] at `zoom` percent.
 pub(super) fn drawn_width_at(points: (f32, f32), columns: u16, zoom: u16) -> u32 {
     let page = PdfPage::new(1, points.0, points.1);
-    let room = PageRoom::of(&Capabilities::kitty(columns)).at_zoom(zoom);
+    let room = PageRoom {
+        zoom,
+        ..PageRoom::of(&Capabilities::kitty(columns))
+    };
     match ImageKey::page(&page, room) {
         ImageKey::Page { width, .. } => width,
         key => unreachable!("{key:?}"),

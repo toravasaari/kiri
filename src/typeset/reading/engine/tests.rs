@@ -4,7 +4,7 @@ use super::*;
 use crate::present::output;
 use crate::typeset::driver;
 use crate::typeset::images::ImageKey;
-use crate::typeset::images::size::{RunZoom, cell_size};
+use crate::typeset::images::size::cell_size;
 use crate::typeset::images::{ImageError, Images, PlacedKey, Placeholder, ReadingKey, Source};
 use crate::typeset::inputs::{Inputs, RenderErrors};
 use crate::typeset::layout::{CodeColors, PageInputs};
@@ -1064,7 +1064,7 @@ fn a_narrow_part_draws_what_the_page_draws_and_leaves_the_rest_empty() {
 /// The inputs of reading mode at `zoom` percent.
 fn zoomed(caps: Capabilities, zoom: u16) -> Inputs {
     let mut inputs = inputs(caps);
-    inputs.zoom = RunZoom::at(zoom);
+    inputs.zoom = zoom;
     inputs
 }
 

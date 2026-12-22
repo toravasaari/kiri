@@ -26,7 +26,7 @@ use crate::session::view::{Position, View};
 use crate::session::{status, warnings};
 use crate::typeset::color::{Color, Rgb};
 use crate::typeset::driver::Content;
-use crate::typeset::images::size::{PageRoom, fit_rows};
+use crate::typeset::images::size::PageRoom;
 use crate::typeset::inputs::Inputs;
 use crate::typeset::layout::layers::Marks;
 use crate::typeset::locate::Map;
@@ -319,8 +319,8 @@ pub(crate) struct Shown<'a> {
     /// The room the pages of a PDF are shown in, when the content is a PDF
     /// whose pages are drawn as pictures.
     pub(crate) pages: Option<PageRoom>,
-    /// Whether the window's height is known, so that `v` can fit a page to
-    /// it.
+    /// Whether the window's height is known, which `v` needs to fill the
+    /// window with a page.
     pub(crate) fits: bool,
 }
 
@@ -340,7 +340,7 @@ impl<'a> Shown<'a> {
     /// content is a PDF whose pages they draw.
     pub(crate) fn with_pages(self, inputs: &Inputs) -> Self {
         let pages = drawn_pdf(self.content, inputs).map(|_| inputs.page_room());
-        let fits = fit_rows(&inputs.caps).is_some();
+        let fits = inputs.caps.height.is_some();
         Self {
             pages,
             fits,

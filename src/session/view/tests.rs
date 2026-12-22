@@ -386,7 +386,7 @@ fn laid_at(
                 wide: crate::typeset::reading::page::Wide::Wrap,
                 snap: false,
             }),
-            zoom: crate::typeset::images::size::RunZoom::at(zoom),
+            zoom,
             ..Inputs::new(Capabilities {
                 cell_pixels: Some((10, 20)),
                 ..Capabilities::kitty(width)

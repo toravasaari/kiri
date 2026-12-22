@@ -14,7 +14,7 @@
 
 use crate::typeset::caps::Capabilities;
 use crate::typeset::color::Color;
-use crate::typeset::images::size::{self, RunZoom};
+use crate::typeset::images::size;
 use crate::typeset::images::{CodeLook, HeadingLook, Images, LevelLook};
 use crate::typeset::model::{Block, Document, FrontMatter, FrontMatterError};
 use crate::typeset::reading::{DEFAULT_ZOOM, engine};
@@ -43,10 +43,10 @@ pub struct Inputs {
     /// Reading mode, where the terminal draws images: the document's text
     /// in a proportional font. `None` for the text layout.
     pub reading: Option<engine::Reading>,
-    /// The run's zoom: the setting's step, until `z` and `Z` change it, and
-    /// whether `v` fits the pages of a PDF to the window. Reading mode sizes
-    /// its text and pictures by the step, and a PDF its pages by both.
-    pub zoom: RunZoom,
+    /// The run's zoom in whole percent: the setting's, until `z`, `Z`, `V`
+    /// and `v` change it. Reading mode sizes its text and pictures by it, and
+    /// a PDF its pages.
+    pub zoom: u16,
     /// Whether a diagram for the other page lies on a panel.
     pub diagram_panel: bool,
     /// How the cell layout lays out a long table: in stretches, in the
@@ -272,7 +272,7 @@ impl Inputs {
             table_rows: TableRows::default(),
             render_errors: RenderErrors::default(),
             reading: None,
-            zoom: RunZoom::at(DEFAULT_ZOOM),
+            zoom: DEFAULT_ZOOM,
             diagram_panel: true,
             tables: None,
             near_pages: None,
@@ -283,10 +283,8 @@ impl Inputs {
     /// The room a PDF page is shown in: what the layout, the pager's plan,
     /// the far pages and printing each size a page by.
     pub fn page_room(&self) -> size::PageRoom {
-        let fit_rows = self.zoom.fit_page.then(|| size::fit_rows(&self.caps));
         size::PageRoom {
-            zoom: self.zoom.percent,
-            fit_rows: fit_rows.flatten(),
+            zoom: self.zoom,
             ..size::PageRoom::of(&self.caps)
         }
     }

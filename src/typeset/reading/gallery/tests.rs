@@ -63,7 +63,7 @@ fn picture(inputs: &Inputs, url: &str, width: f32) -> Picture {
         diagrams: 0,
         cell: (10, 20),
         inline_errors: false,
-        zoom: inputs.zoom.percent,
+        zoom: inputs.zoom,
         reading: inputs.reading.as_ref().expect("reading mode"),
     };
     let image = model::Image {

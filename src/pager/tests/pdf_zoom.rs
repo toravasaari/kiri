@@ -11,13 +11,9 @@ use super::*;
 use crate::typeset::model::{Block, PdfPage};
 
 /// What the status line of the frame `text` says of the zoom, when it says
-/// something: the fit, or the percent with its star and its word on reading
-/// mode.
+/// something: the percent with its star and its word on reading mode.
 pub(super) fn said(text: &str) -> Option<String> {
     let rest = &text[text.find("zoom: ")?..];
-    if rest.starts_with("zoom: fit page") {
-        return Some("zoom: fit page".to_owned());
-    }
     let mut said = rest[..=rest.find('%')?].to_owned();
     for extra in ["*", " (reading mode)"] {
         if rest[said.len()..].starts_with(extra) {
@@ -245,4 +241,13 @@ fn capital_v_goes_back_to_100_percent_and_keeps_the_place() {
     let ran = paged(&pages_sized(3, PORTRAIT), 120, &[b"v", b" ", b"V"]);
     assert_eq!(ran.said, ["zoom: 40 %", "zoom: 100 %"]);
     assert_eq!(ran.tops, ["p1 r0", "p2 r0"]);
+}
+
+#[test]
+fn v_does_nothing_on_markdown_and_under_the_help() {
+    let markdown = crate::typeset::parse::parse("# Title\n\nWords.\n");
+    let ran = paged(&markdown, 80, &[b"v"]);
+    assert_eq!(ran.said, Vec::<String>::new());
+    let ran = paged(&pages_sized(3, PORTRAIT), 120, &[b"?", b"v", b"q"]);
+    assert_eq!(ran.said, Vec::<String>::new());
 }

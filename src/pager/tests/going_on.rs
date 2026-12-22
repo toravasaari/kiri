@@ -4,7 +4,7 @@
 use std::ops::Range;
 use std::time::Instant;
 
-use super::pdf_ahead::{A4_HEIGHT, pages_of};
+use super::pdf_ahead::pages;
 use super::reading::reading_on;
 use crate::pager::extend::{NEAR, first_frame, near, went_on};
 use crate::present::output;
@@ -13,7 +13,6 @@ use crate::session::view::{Anchor, Motion, Need, View};
 use crate::testing::long;
 use crate::typeset::caps::Capabilities;
 use crate::typeset::driver::{self, Content};
-use crate::typeset::images::size::RunZoom;
 use crate::typeset::inputs::{Inputs, NearPages};
 use crate::typeset::laid::Laid;
 use crate::typeset::model::Document;
@@ -212,8 +211,9 @@ fn a_page_down_at_the_frontier_lays_out_the_next_page_and_not_the_whole_layout()
 }
 
 #[test]
-fn a_page_turn_of_the_fit_waits_for_a_page_that_is_not_laid_out() {
-    let document = pages_of(500, A4_HEIGHT);
+fn a_page_turn_waits_for_a_page_that_is_not_laid_out() {
+    // Pages of 20 rows, which fit in the window.
+    let document = pages(500);
     // Every page laid as its rows, and the pages past the second as stand-ins.
     let near = NearPages {
         pages: 1..=2,
@@ -224,10 +224,6 @@ fn a_page_turn_of_the_fit_waits_for_a_page_that_is_not_laid_out() {
             height: Some(24),
             ..Capabilities::kitty_with_cells(80)
         });
-        inputs.zoom = RunZoom {
-            percent: 100,
-            fit_page: true,
-        };
         inputs.near_pages = near_pages;
         let (mut laid, _) = first_page(&document, &inputs);
         let mut shown = view(&laid, &inputs, 0, 23);

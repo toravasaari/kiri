@@ -1,7 +1,7 @@
-//! The pages of a PDF in the pager: the fit, the page turns, and the
-//! reader's place. `v` turns the fit on and off, going into it at the top of
-//! the page seen most, Space and `b` stop at the tops of the pages, and the
-//! reader's place, or the end of the document, stays until the reader moves.
+//! The pages of a PDF in the pager: the page turns, `v`'s zoom to a page and
+//! the reader's place. Space and `b` stop at the tops of the pages, `v` zooms
+//! once so that a page fills the window, and the reader's place, or the end of
+//! the document, stays until the reader moves.
 //!
 //! A page turn by the window's rows would skip into the page after wherever a
 //! page is not as tall as the window, so Space goes to the next page's top
@@ -15,7 +15,7 @@ use crate::session::edition::{Aligned, Held, Moves};
 use crate::session::far_pages::{self, page_on};
 use crate::session::frame::Layout;
 use crate::session::reveal::Show;
-use crate::session::state::{State, Told};
+use crate::session::state::State;
 use crate::session::step::Effect;
 use crate::session::view::{Anchor, Motion, View};
 use crate::typeset::driver::Content;
@@ -69,33 +69,10 @@ impl State {
         self.document_mut().go_to_page(number, layout);
         self.set_zoom(zoom, Some((page, room)), layout, now)
     }
-
-    /// Answers `v`: the pages of a PDF fitted to the window's height, or at
-    /// the zoom as it was, and a word on the status line for a while about
-    /// which. Nothing without a page at the top of the view, or in a window
-    /// whose height is not known.
-    #[expect(dead_code, reason = "the next commit removes the fit mode")]
-    pub(crate) fn flip_fit(&mut self, layout: &Layout, now: Instant) -> Vec<Effect> {
-        let Some((page, room)) = layout.top_page().filter(|_| layout.shown.fits) else {
-            return Vec::new();
-        };
-        self.zoom.fit_page = !self.zoom.fit_page;
-        let into = self.zoom.fit_page;
-        self.document_mut().keep_through_fit(layout, into);
-        let said = match self.zoom.fit_page {
-            true => "zoom: fit page".to_owned(),
-            false => zoom_said(page.points(), room.at_zoom(self.zoom.percent)),
-        };
-        self.told = Some(Told::fading(said, now));
-        vec![
-            Effect::SetZoom(self.zoom),
-            Effect::Relayout { reuse: false },
-        ]
-    }
 }
 
 /// Where the reader of a PDF is, as they came there, for as long as they do
-/// not move. A zoom, the fit, a window of another size, a rest or a picture
+/// not move. A zoom, a window of another size, a rest or a picture
 /// that comes makes a new layout, and the view of each is put here: at the
 /// end of the document, or as far into a page in proportion as the reader
 /// was. Read off the view of each layout instead, the end would be a row like
@@ -110,9 +87,6 @@ pub(crate) struct PagePlace {
     share: Option<(usize, usize)>,
     /// The top line of the view that was last put here.
     top: usize,
-    /// Where the page that `v` took starts: the next `v` takes it again, as
-    /// long as the reader does not move.
-    taken: Option<Pos>,
 }
 
 impl PagePlace {
@@ -139,7 +113,6 @@ impl PagePlace {
             anchor,
             share,
             top: layout.view.top(),
-            taken: None,
         })
     }
 
@@ -153,7 +126,6 @@ impl PagePlace {
             },
             share: None,
             top,
-            taken: None,
         }
     }
 
@@ -163,52 +135,6 @@ impl PagePlace {
             anchor: Anchor::End,
             share: None,
             top,
-            taken: None,
-        }
-    }
-
-    /// The page, counted from 0, that `v` takes at this place in the view of
-    /// `layout`, whose pages have `room`: the one with the most rows in the
-    /// window. Where the end of the document holds the view above this place,
-    /// and at a page's top in the fit, it is the page of the place, as the
-    /// reader has not moved from it.
-    fn choose(&self, layout: &Layout, room: PageRoom) -> Option<usize> {
-        let fit = room.fit_rows.is_some();
-        let mut anchor = self.anchor();
-        self.scale(&mut anchor, layout.shown.content, room);
-        let own = match anchor {
-            Anchor::Start => fit.then_some(0),
-            Anchor::At { pos, lines } => {
-                // A place that no line shows yet is below the view.
-                let held = (layout.map.line_of(&pos))
-                    .is_none_or(|line| line.saturating_add_signed(lines) > layout.view.top());
-                (held || fit && lines == 0)
-                    .then(|| pos.top_block())
-                    .flatten()
-            }
-            // The end stays the end, whatever page is taken.
-            Anchor::End => None,
-        };
-        own.or_else(|| most_seen(layout))
-    }
-
-    /// This place at the top of page `number`, where `v` goes into the fit.
-    /// The end of the document stays the end, and the start the start when
-    /// the page is the first.
-    fn at_top_of(self, number: usize, content: Content, room: PageRoom) -> Self {
-        let start = page_start(number);
-        let page = match (&self.anchor, page_of(content, &start)) {
-            (Anchor::End, _) | (_, None) => return self,
-            (Anchor::Start, _) if number == 0 => return self,
-            (_, Some(page)) => page,
-        };
-        Self {
-            share: Some((0, page_rows(page.points(), room))),
-            anchor: Anchor::At {
-                pos: start,
-                lines: 0,
-            },
-            ..self
         }
     }
 
@@ -250,7 +176,6 @@ impl Aligned for PagePlace {
     fn aligned(&self, moves: &Moves) -> Option<Self> {
         Some(Self {
             anchor: self.anchor.aligned(moves)?,
-            taken: self.taken.as_ref().and_then(|pos| moves.pos(pos)),
             ..self.clone()
         })
     }
@@ -296,26 +221,6 @@ impl DocumentState {
             let end = PagePlace::end(layout.view.top());
             self.next.page = Some(Held::new(edition, end));
         }
-    }
-
-    /// Takes the reader's place through `v`: the page it takes is kept until
-    /// the reader moves, and going `into` the fit the place is at its top.
-    fn keep_through_fit(&mut self, layout: &Layout, into: bool) {
-        let place = self.page_place(layout).zip(layout.shown.pages);
-        let Some(edition) = &self.edition else {
-            return;
-        };
-        self.next.page = place.and_then(|(held, room)| {
-            let mut place = held.get(edition)?.clone();
-            let kept = place.taken.as_ref().and_then(Pos::top_block);
-            if let Some(number) = kept.or_else(|| place.choose(layout, room)) {
-                place.taken = Some(page_start(number));
-                if into {
-                    place = place.at_top_of(number, layout.shown.content, room);
-                }
-            }
-            Some(Held::new(edition, place))
-        });
     }
 }
 

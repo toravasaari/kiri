@@ -43,7 +43,7 @@ use crate::typeset::align::Align;
 use crate::typeset::color::{Color, Rgb};
 use crate::typeset::diagnostic::{Code, Diagnostic};
 use crate::typeset::driver::Content;
-use crate::typeset::images::size::{PageRoom, RunZoom, page_zoom_step};
+use crate::typeset::images::size::{PageRoom, page_zoom_step};
 use crate::typeset::locate::{Hidden, Map};
 use crate::typeset::model::PdfPage;
 use crate::typeset::position::Pos;
@@ -157,10 +157,10 @@ pub(crate) struct State {
     /// Whether, with several files, the view has a sticky row over its top,
     /// as the `sticky_header` setting asks.
     pub(crate) sticky_header: bool,
-    /// How large reading mode shows text and pictures, and a PDF its pages:
-    /// the setting, until `z` and `Z` change its step for the run, or `v`
-    /// fits the pages of a PDF to the window.
-    pub(crate) zoom: RunZoom,
+    /// How large reading mode shows text and pictures, and a PDF its pages,
+    /// in whole percent: the setting, until `z`, `Z`, `V` and `v` change it
+    /// for the run.
+    pub(crate) zoom: u16,
     /// How the animations play, and whether a terminal that plays them
     /// by redrawing is on: what the animator of each document is made
     /// with.
@@ -329,7 +329,7 @@ impl State {
             background: Backgrounds::default(),
             snap: false,
             sticky_header: false,
-            zoom: RunZoom::at(DEFAULT_ZOOM),
+            zoom: DEFAULT_ZOOM,
             pacing,
         }
     }
@@ -1274,11 +1274,14 @@ impl State {
         let larger = to == ZoomTo::Larger;
         let zoom = match (to, layout.top_page()) {
             (ZoomTo::Normal, _) => DEFAULT_ZOOM,
-            // `z` leaves the fit and steps from the zoom as it was.
             (_, Some((page, room))) => {
-                page_zoom_step(page.points(), room.at_zoom(self.zoom.percent), larger)
+                let room = PageRoom {
+                    zoom: self.zoom,
+                    ..room
+                };
+                page_zoom_step(page.points(), room, larger)
             }
-            (_, None) => zoom_step(self.zoom.percent, larger),
+            (_, None) => zoom_step(self.zoom, larger),
         };
         self.set_zoom(zoom, layout.top_page(), layout, now)
     }
@@ -1305,9 +1308,9 @@ impl State {
         layout: &Layout,
         now: Instant,
     ) -> Vec<Effect> {
-        self.zoom = RunZoom::at(zoom);
+        self.zoom = zoom;
         let said = if let Some((page, room)) = said_of {
-            zoom_said(page.points(), room.at_zoom(zoom))
+            zoom_said(page.points(), PageRoom { zoom, ..room })
         } else {
             let later = match layout.status.reading || layout.shown.pages.is_some() {
                 true => "",

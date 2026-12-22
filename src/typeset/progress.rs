@@ -176,7 +176,7 @@ impl Progress {
             let (width, cell) = (inputs.caps.width, cell_size(&inputs.caps));
             let scale = Scale {
                 cell,
-                zoom: inputs.zoom.percent,
+                zoom: inputs.zoom,
                 width,
                 wide: reading.wide,
             };

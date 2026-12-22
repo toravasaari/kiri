@@ -70,7 +70,7 @@ use crate::session::step::{Effect, Msg, Pager, Resized, Run, step};
 use crate::session::{loading, look::Look, sources::Session};
 use crate::term::{Screen, WindowSize};
 use crate::typeset::caps::Capabilities;
-use crate::typeset::caps::{PaneView, rows_above_status};
+use crate::typeset::caps::PaneView;
 use crate::typeset::driver::Content;
 use crate::typeset::images::size::{PageRoom, cell_size};
 use crate::typeset::inputs::Inputs;
@@ -398,8 +398,9 @@ impl<T: Terminal> Driver<'_, '_, '_, T> {
 /// it has for the document: the bottom row is the status line's, unless
 /// the document would have no row left.
 pub(crate) fn rows_of(caps: &Capabilities) -> (bool, usize) {
-    let window = caps.height.unwrap_or(DEFAULT_ROWS);
-    (window > 1, usize::from(rows_above_status(window)))
+    let window = usize::from(caps.height.unwrap_or(DEFAULT_ROWS));
+    let bar = window > 1;
+    (bar, if bar { window - 1 } else { window })
 }
 
 /// The columns of a window of `size`, or without a size the window's columns

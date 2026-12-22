@@ -155,18 +155,6 @@ fn a_reread_is_no_move_for_a_reader_whom_a_zoom_left_at_the_end() {
 }
 
 #[test]
-fn a_reread_is_no_move_between_two_vs() {
-    // A second page of 4 rows, paged to in the fit: out of the fit the page
-    // below it has more rows in the window.
-    let tiny = (600.0, 60.0);
-    let portrait = (600.0, A4_HEIGHT);
-    let document = super::pdf_place::pages_of(&[portrait, tiny, portrait, portrait]);
-    let keys: [&[u8]; 5] = [b"v", b" ", b"v", b"r", b"v"];
-    let top = top_after_a_reread(&keys, &document, document.clone());
-    assert!(top.contains("⟦p2 r0"), "{top}");
-}
-
-#[test]
 fn a_reread_that_adds_pages_leaves_a_reader_at_a_pages_top_there() {
     // Space, Space end at the third page's top, the last stop: the place is
     // that page. `G` is going to the end.

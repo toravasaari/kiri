@@ -36,7 +36,6 @@ use crate::session::settings::{Follow, Paging};
 use crate::session::sources::{SettingsFile, SourceFile};
 use crate::typeset::caps::Capabilities;
 use crate::typeset::diagnostic::Diagnostic;
-use crate::typeset::images::size::RunZoom;
 use crate::typeset::input::Input;
 use crate::typeset::inputs::Inputs;
 use crate::typeset::model::Document;
@@ -365,7 +364,7 @@ pub(super) fn show_given(run: Run, mut given: Vec<Given>) -> Result<(), Failure>
         render_errors: settings.render_errors,
         diagram_panel: settings.diagram_background_panel,
         reading: plan::reading(context.reading, &caps).then(|| context.reading_mode()),
-        zoom: RunZoom::at(context.zoom),
+        zoom: context.zoom,
         fonts: Some(std::sync::Arc::clone(&context.fonts)),
         ..Inputs::new(caps)
     };

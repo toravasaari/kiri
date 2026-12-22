@@ -1,25 +1,21 @@
 //! A property of the reader's place in a PDF: the place, or the end of the
-//! document, stays until the reader moves. A zoom, the fit, a window of
-//! another size, a rest, a picture that comes and the end of the hold on new
-//! page widths are not moves.
+//! document, stays until the reader moves. A zoom, a window of another size,
+//! a rest, a picture that comes and the end of the hold on new page widths
+//! are not moves.
 //!
 //! The pager is run on the events, and after each one the top of the screen
 //! is compared with that of [`Model`], which keeps the reader's place as the
 //! rule has it. The model holds what the rule asks:
 //!
 //! - a reader who came to the end stays at the end through anything that is
-//!   no move, `v` and `v` back among them;
+//!   no move;
 //! - a place is a function of the zoom and the window's size, so that when
-//!   they are what they were, with no move and no `v` in between, the reader
-//!   is on the row they were on;
+//!   they are what they were, with no move in between, the reader is on the
+//!   row they were on;
 //! - Space and `b` stop at the tops of the pages, taking a window where the
 //!   rest of the page is taller than it, and PgDn and PgUp move a window;
 //! - the top of a last page that fits in the window is the last stop, and a
-//!   reader at a page's top is on that page, also there;
-//! - `v` lands on the top of a page;
-//! - `v` takes the page with the most rows in the window, or the reader's own
-//!   where the view does not show their place, and the same page again until
-//!   the reader moves.
+//!   reader at a page's top is on that page, also there.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -33,7 +29,7 @@ use super::*;
 use crate::images::Source;
 use crate::load::testing::Arrival;
 use crate::testing::props_config;
-use crate::typeset::images::size::{PageRoom, RunZoom, page_rows, page_zoom_step};
+use crate::typeset::images::size::{PageRoom, page_rows, page_zoom_step};
 
 /// The window at the start, in columns and rows.
 const START: (u16, u16) = (120, 24);
@@ -59,8 +55,7 @@ enum Event {
     /// `G` and `End`.
     Last,
     EndKey,
-    /// `v`, `z` and `Z`.
-    Fit,
+    /// `z` and `Z`.
     Larger,
     Smaller,
     /// The window takes another width and height.
@@ -88,7 +83,6 @@ impl Event {
             Self::First => b"g",
             Self::Last => b"G",
             Self::EndKey => b"\x1b[F",
-            Self::Fit => b"v",
             Self::Larger => b"z",
             Self::Smaller => b"Z",
             Self::Resize(..) | Self::Home | Self::Rest | Self::Arrive => return None,
@@ -114,12 +108,10 @@ struct Model {
     /// The points of each page.
     pages: Vec<(f64, f64)>,
     size: (u16, u16),
-    zoom: RunZoom,
+    zoom: u16,
     place: Place,
     /// The top line of the view.
     top: usize,
-    /// The page of the last `v`, until the reader moves.
-    taken: Option<usize>,
 }
 
 impl Model {
@@ -128,10 +120,9 @@ impl Model {
         Self {
             pages: pages.iter().map(points).collect(),
             size: START,
-            zoom: RunZoom::at(100),
+            zoom: 100,
             place: Place::Start,
             top: 0,
-            taken: None,
         }
     }
 
@@ -216,32 +207,6 @@ impl Model {
         self.line().min(self.last_top())
     }
 
-    /// The page that `v` takes: the reader's own where the end of the
-    /// document holds the view above their place, or where they are at a
-    /// page's top in the fit, and else the one with the most rows in the
-    /// window, the upper one on a tie.
-    fn choose(&self) -> usize {
-        let top_of_a_page = match self.place {
-            Place::Start => true,
-            Place::At { page, .. } => self.line() == self.start(page),
-            Place::End | Place::Above(_) => false,
-        };
-        if self.line() > self.top || (self.zoom.fit_page && top_of_a_page) {
-            return self.page();
-        }
-        let mut rows = vec![0; self.pages.len()];
-        for line in self.top..self.top + self.window() {
-            if let Some((page, _)) = self.shows(line) {
-                rows[page] += 1;
-            }
-        }
-        // The last of the greatest, from the end: the upper one.
-        (0..rows.len())
-            .rev()
-            .max_by_key(|&page| rows[page])
-            .unwrap_or(0)
-    }
-
     /// The place of a view that the reader moved to `top`.
     fn place_of(&self, top: usize) -> Place {
         if top == 0 {
@@ -269,17 +234,6 @@ impl Model {
         if top != self.top {
             self.top = top;
             self.place = self.place_of(top);
-            self.taken = None;
-        }
-    }
-
-    /// The page of the place, which is the one at the top of the window
-    /// unless the end of the document holds the view back from the place.
-    fn page(&self) -> usize {
-        match self.place {
-            Place::At { page, .. } | Place::Above(page) => page,
-            Place::Start => 0,
-            Place::End => self.pages.len() - 1,
         }
     }
 
@@ -309,7 +263,6 @@ impl Model {
     }
 
     fn event(&mut self, event: Event) {
-        let fit = self.zoom.fit_page;
         match event {
             Event::Down => self.go(self.top + 1),
             Event::Up => self.go(self.top.saturating_sub(1)),
@@ -323,32 +276,19 @@ impl Model {
             Event::First => {
                 self.place = Place::Start;
                 self.top = 0;
-                self.taken = None;
             }
             // To the end, also when the view does not move.
             Event::Last | Event::EndKey => {
                 self.place = Place::End;
                 self.top = self.last_top();
-                self.taken = None;
-            }
-            // Into the fit at the top of the page taken, and at the end
-            // still; out of it the place stays.
-            Event::Fit => {
-                let page = self.taken.unwrap_or_else(|| self.choose());
-                self.taken = Some(page);
-                self.zoom.fit_page = !fit;
-                if !fit && self.place != Place::End {
-                    let of = self.heights()[page];
-                    self.place = Place::At { page, into: 0, of };
-                }
             }
             Event::Larger | Event::Smaller => {
                 let page = (self.top..)
                     .find_map(|line| self.shows(line))
                     .map_or(0, |(page, _)| page);
-                let room = self.room().at_zoom(self.zoom.percent);
+                let room = self.room();
                 let larger = matches!(event, Event::Larger);
-                self.zoom = RunZoom::at(page_zoom_step(self.pages[page], room, larger));
+                self.zoom = page_zoom_step(self.pages[page], room, larger);
             }
             Event::Resize(columns, rows) => self.size = (columns, rows),
             Event::Home => self.size = START,
@@ -487,7 +427,6 @@ fn event() -> impl Strategy<Value = Event> {
         2 => Just(Event::First),
         1 => Just(Event::Last),
         1 => Just(Event::EndKey),
-        3 => Just(Event::Fit),
         2 => Just(Event::Larger),
         2 => Just(Event::Smaller),
         2 => (30u16..=130, 14u16..=40).prop_map(|(columns, rows)| Event::Resize(columns, rows)),
