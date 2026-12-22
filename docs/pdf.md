@@ -215,7 +215,8 @@ whether or not anything is then shown in it, so when a font was missed the
 page is read once more, without drawing it. A region counts only when a
 visible glyph of its font is not ASCII or white space, which the Latin font
 draws right. The invisible text of a scanned page does not count. A page that
-missed no font is read once.
+missed no font is read once. If hayro panics in the second reading, the page
+is shown with no note.
 
 ```text
 ERROR 19

@@ -401,6 +401,16 @@ fn the_regions_left_out_of_a_page_go_round_before_it() {
 }
 
 #[test]
+fn every_region_goes_round_in_a_note() {
+    for region in Region::ALL {
+        let answer = without(&[region]);
+        let bytes = written(&answer);
+        let back = read(&bytes, PAGE);
+        assert_eq!(back, Ok((Some(answer), bytes.len())), "{region:?}");
+    }
+}
+
+#[test]
 fn a_note_that_is_not_one_is_refused() {
     for note in [
         "NOTE 0\n",

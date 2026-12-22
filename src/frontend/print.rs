@@ -159,10 +159,11 @@ pub(super) fn print_files(
 /// asked, so that no more than one page's picture is held. A page the worker
 /// could not draw prints why in its place and on stderr, and the next page
 /// prints. After the pages, stderr tells each region whose text is left out
-/// of them for want of a font. `guard` catches Ctrl-C, SIGTERM, SIGHUP and Ctrl-\ from the first
-/// page on, so that none ends kiri in the middle of a terminal's sequence:
-/// one that comes stops the print in a page's wait or after the page being
-/// written, and is the failure. What writing came to is the inner result.
+/// of them for want of a font. `guard` catches Ctrl-C, SIGTERM, SIGHUP and
+/// Ctrl-\ from the first page on, so that none ends kiri in the middle of a
+/// terminal's sequence: one that comes stops the print in a page's wait or
+/// after the page being written, and is the failure. What writing came to is
+/// the inner result.
 pub(super) fn print_pdf_pages(
     show: &Show,
     (document, worker): (&Document, &Share),

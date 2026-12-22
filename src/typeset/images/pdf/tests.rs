@@ -64,7 +64,7 @@ fn a_page_is_drawn_as_wide_as_asked_in_its_proportions() {
     let pdf = opened(ONE_PAGE);
     let (points_wide, points_tall) = pdf.size(0).unwrap();
     for width in [300, 1001, 1920] {
-        let page = pdf.draw(0, width).unwrap().0;
+        let page = pdf.draw(0, width).unwrap();
         assert_eq!(page.width(), width);
         let pixels = page.width() as f32 / page.height() as f32;
         let points = points_wide / points_tall;
@@ -76,7 +76,7 @@ fn a_page_is_drawn_as_wide_as_asked_in_its_proportions() {
 
 #[test]
 fn a_page_is_its_text_on_white_paper() {
-    let page = opened(ONE_PAGE).draw(0, 400).unwrap().0;
+    let page = opened(ONE_PAGE).draw(0, 400).unwrap();
     assert_eq!(page.dimensions(), (400, 200));
     for (x, y) in [(0, 0), (399, 0), (0, 199), (399, 199)] {
         assert!(paper(page.get_pixel(x, y)), "({x}, {y})");
@@ -92,7 +92,7 @@ fn a_page_is_its_text_on_white_paper() {
 fn a_turned_page_has_its_sides_swapped() {
     let pdf = opened(&one_page("0 0 200 100", "/Rotate 90"));
     assert_eq!(pdf.size(0), Ok((100.0, 200.0)));
-    assert_eq!(pdf.draw(0, 50).unwrap().0.dimensions(), (50, 100));
+    assert_eq!(pdf.draw(0, 50).unwrap().dimensions(), (50, 100));
 }
 
 #[test]
@@ -137,7 +137,7 @@ fn a_page_too_tall_to_draw_is_an_error() {
     assert_eq!(drawn, Err(said.into()));
     assert!(pdf.draw(0, 65533).is_err());
     // Narrow enough, it is drawn.
-    assert_eq!(pdf.draw(0, 50).unwrap().0.dimensions(), (50, 1716));
+    assert_eq!(pdf.draw(0, 50).unwrap().dimensions(), (50, 1716));
 }
 
 #[test]
@@ -157,7 +157,7 @@ fn a_page_of_a_ratio_of_ten_thousand_is_drawn_one_pixel_wide() {
     };
     let fit = page_fit(PdfPage::new(1, wide, tall).points(), room).unwrap();
     assert_eq!(fit.size.width, 1);
-    let drawn = pdf.draw(0, fit.size.width).unwrap().0;
+    let drawn = pdf.draw(0, fit.size.width).unwrap();
     assert_eq!(drawn.dimensions(), (1, 10_000));
 }
 
@@ -201,7 +201,7 @@ fn a_page_is_drawn_as_big_as_its_box_whatever_hayros_size() {
             rows: u16::MAX,
         };
         let fit = page_fit(page.points(), room).unwrap();
-        let drawn = pdf.draw(0, fit.size.width).unwrap().0;
+        let drawn = pdf.draw(0, fit.size.width).unwrap();
         assert_eq!(
             drawn.dimensions(),
             (fit.size.width, fit.size.height),
@@ -215,7 +215,7 @@ fn a_page_with_a_tiny_box_is_a_point_wide_so_its_size_never_rounds_to_none() {
     // hayro gives a side of at least a point, a hundred hundredths.
     let pdf = opened(&one_page("0 0 0.001 100", ""));
     assert_eq!(pdf.size(0), Ok((1.0, 100.0)));
-    assert_eq!(pdf.draw(0, 10).unwrap().0.dimensions(), (10, 1000));
+    assert_eq!(pdf.draw(0, 10).unwrap().dimensions(), (10, 1000));
 }
 
 /// The objects of font `number` of a page: a Type0 font of the character
@@ -305,7 +305,7 @@ fn japanese(pages: usize) -> Vec<u8> {
 /// The first page of `bytes`, drawn with `fonts`.
 fn drawn_with(bytes: Vec<u8>, fonts: Fonts) -> RgbaImage {
     let pdf = Pdf::open(bytes, Arc::new(fonts)).unwrap();
-    pdf.draw(0, 200).unwrap().0
+    pdf.draw(0, 200).unwrap()
 }
 
 /// How many pixels of `page` are not paper.
@@ -417,7 +417,8 @@ fn a_pdf_without_such_a_font_never_loads_the_fonts() {
 /// is drawn with `fonts`.
 fn left_out(bytes: Vec<u8>, fonts: Fonts) -> Vec<Region> {
     let pdf = Pdf::open(bytes, Arc::new(fonts)).unwrap();
-    pdf.draw(0, 200).unwrap().1.into_iter().collect()
+    pdf.draw(0, 200).unwrap();
+    pdf.left_out(0).into_iter().collect()
 }
 
 #[test]
@@ -493,6 +494,7 @@ fn asked_for_fonts(bytes: Vec<u8>, fonts: Fonts) -> usize {
         resolver(query)
     });
     pdf.draw(0, 200).unwrap();
+    pdf.left_out(0);
     asked.load(std::sync::atomic::Ordering::SeqCst)
 }
 

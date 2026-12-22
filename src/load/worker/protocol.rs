@@ -77,14 +77,6 @@ const ERROR: &str = "ERROR";
 const FILE: &str = "FILE";
 const NOTE: &str = "NOTE";
 
-/// The word a note names each region with: its character collection.
-const REGIONS: [(Region, &str); 4] = [
-    (Region::Japan, "Japan1"),
-    (Region::SimplifiedChinese, "GB1"),
-    (Region::TraditionalChinese, "CNS1"),
-    (Region::Korea, "Korea1"),
-];
-
 /// What the pager asks the worker.
 #[derive(Debug, PartialEq)]
 pub enum Request {
@@ -300,11 +292,8 @@ pub fn write_answer(to: &mut dyn Write, answer: &Answer) -> io::Result<()> {
         Answer::Page(Drawn { image, missing }) => {
             if !missing.is_empty() {
                 write!(to, "{NOTE} 0")?;
-                let noted = REGIONS
-                    .iter()
-                    .filter(|(region, _)| missing.contains(region));
-                for (_, word) in noted {
-                    write!(to, " {word}")?;
+                for region in missing {
+                    write!(to, " {}", region.word())?;
                 }
                 writeln!(to)?;
             }
@@ -557,9 +546,8 @@ fn kind(header: &Header<'_>, expect: Expect) -> Result<Kind, String> {
             longest(0)?;
             let mut missing = BTreeSet::new();
             for word in words {
-                let region = REGIONS.iter().find(|(_, name)| name == word);
-                let (region, _) = region.ok_or_else(wrong)?;
-                if !missing.insert(*region) {
+                let region = (Region::ALL.into_iter()).find(|region| region.word() == *word);
+                if !missing.insert(region.ok_or_else(wrong)?) {
                     return Err(wrong());
                 }
             }

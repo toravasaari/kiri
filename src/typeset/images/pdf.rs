@@ -96,15 +96,10 @@ impl Pdf {
     }
 
     /// Page `index`, the first being 0, drawn `width` pixels wide on white
-    /// paper, as tall as its size gives, and the regions whose text is left
-    /// out of it; or why it cannot be drawn: its box
+    /// paper, as tall as its size gives; or why it cannot be drawn: its box
     /// ([`Pdf::size`]) or a side longer than [`LARGEST_PIXELS`]. hayro may
     /// panic. There must be such a page.
-    pub(crate) fn draw(
-        &self,
-        index: usize,
-        width: u32,
-    ) -> Result<(RgbaImage, BTreeSet<Region>), String> {
+    pub(crate) fn draw(&self, index: usize, width: u32) -> Result<RgbaImage, String> {
         let page = &self.pdf.pages()[index];
         let (points_wide, points_tall) = page_size(page, index)?;
         // The size as the box that shows the page reads it, in hundredths of
@@ -118,15 +113,19 @@ impl Pdf {
             ));
         }
         lock(&self.missed).clear();
-        let image = drawn(page, width, height, &self.settings)?;
+        drawn(page, width, height, &self.settings)
+    }
+
+    /// The regions whose text is left out of page `index`, which must be the
+    /// one [`Pdf::draw`] drew last. hayro may panic.
+    pub(crate) fn left_out(&self, index: usize) -> BTreeSet<Region> {
         // Few documents miss a font, so only their pages are read twice. The
         // lock is let go of first: the reading takes it again.
         let none_missed = lock(&self.missed).is_empty();
-        let missing = match none_missed {
+        match none_missed {
             true => BTreeSet::new(),
-            false => left_out(page, &self.settings, &self.missed),
-        };
-        Ok((image, missing))
+            false => shown_of_missed(&self.pdf.pages()[index], &self.settings, &self.missed),
+        }
     }
 }
 
@@ -162,7 +161,11 @@ fn settings(fonts: Arc<Fonts>, missed: Missed) -> InterpreterSettings {
 /// more without drawing it. A font is asked for where a page selects it, so
 /// one that was missed may show nothing, or only the invisible text of a
 /// scanned page.
-fn left_out(page: &Page<'_>, settings: &InterpreterSettings, missed: &Missed) -> BTreeSet<Region> {
+fn shown_of_missed(
+    page: &Page<'_>,
+    settings: &InterpreterSettings,
+    missed: &Missed,
+) -> BTreeSet<Region> {
     let (width, height) = page.render_dimensions();
     let cache = InterpreterCache::new();
     let mut context = Context::new(

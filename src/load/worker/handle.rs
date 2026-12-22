@@ -161,8 +161,8 @@ struct Shared {
     /// What only the handle's thread changes.
     state: Mutex<State>,
     /// The regions whose text the pages drawn since the document was last
-    /// read lack. Apart from `state`, which is held while a page is drawn,
-    /// so that asking never waits for one.
+    /// read lack. It has a lock of its own, not that of `state`, which is
+    /// held while a page is drawn, so that asking never waits for one.
     missing: Mutex<BTreeSet<Region>>,
 }
 

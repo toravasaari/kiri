@@ -6,12 +6,15 @@
 //! it refuses every open (`worker.rs`).
 
 use std::any::Any;
+use std::collections::BTreeSet;
 use std::fs::File;
 use std::sync::Arc;
 
+use image::RgbaImage;
+
 use super::protocol::{CEILING, Drawn, FILE_CHANGED, FileIdentity, Size, Source};
 use super::serve::{Opened, Work};
-use crate::typeset::fonts::Fonts;
+use crate::typeset::fonts::{Fonts, Region};
 use crate::typeset::images::pdf::{A4, Pdf};
 
 /// The work of a worker that draws PDF pages: the document open, if one is.
@@ -73,8 +76,7 @@ impl Work for Drawing {
 
     fn page(&mut self, index: usize, width: u32) -> Result<Drawn, String> {
         let pdf = self.pdf.as_ref().ok_or("no document is open")?;
-        let page = caught(|| pdf.draw(index, width)).and_then(|page| page);
-        let page = page.map(|(image, missing)| Drawn { image, missing });
+        let page = drawn(|| pdf.draw(index, width), || pdf.left_out(index));
         // A file written while it was drawn may have given hayro other
         // bytes, which are not the page of the document opened.
         if let Some((file, opened)) = &self.file
@@ -84,6 +86,18 @@ impl Work for Drawing {
         }
         page
     }
+}
+
+/// The page `draw` gives, with the regions `look` finds text left out of.
+/// Each is caught apart: a panic of hayro in the look, which reads the page
+/// again, loses no page that drew, and notes nothing.
+fn drawn(
+    draw: impl FnOnce() -> Result<RgbaImage, String>,
+    look: impl FnOnce() -> BTreeSet<Region>,
+) -> Result<Drawn, String> {
+    let image = caught(draw)??;
+    let missing = caught(look).unwrap_or_default();
+    Ok(Drawn { image, missing })
 }
 
 /// Whether a document of `count` pages is one kiri opens: the error says

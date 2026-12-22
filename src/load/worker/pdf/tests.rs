@@ -49,3 +49,10 @@ fn the_open_refuses_a_pdf_of_more_pages_than_the_ceiling() {
     let opened = drawing.open(Source::Bytes(of_pages(CEILING + 1)));
     assert_eq!(opened.map(|_| ()), Err(said.to_owned()));
 }
+
+#[test]
+fn a_look_that_panics_loses_no_page_that_drew() {
+    let image = RgbaImage::new(2, 1);
+    let page = drawn(|| Ok(image.clone()), || panic!("the second look"));
+    assert_eq!(page, Ok(Drawn::from(image.clone())));
+}

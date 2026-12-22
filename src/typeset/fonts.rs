@@ -160,6 +160,24 @@ pub enum Region {
 }
 
 impl Region {
+    /// Every region.
+    pub const ALL: [Region; 4] = [
+        Region::Japan,
+        Region::SimplifiedChinese,
+        Region::TraditionalChinese,
+        Region::Korea,
+    ];
+
+    /// The name of its character collection, as a worker's note names it.
+    pub fn word(self) -> &'static str {
+        match self {
+            Region::Japan => "Japan1",
+            Region::SimplifiedChinese => "GB1",
+            Region::TraditionalChinese => "CNS1",
+            Region::Korea => "Korea1",
+        }
+    }
+
     /// The name of its language, as kiri tells it.
     pub fn language(self) -> &'static str {
         match self {
@@ -211,7 +229,9 @@ impl Fonts {
             .iter()
             .find(|face| covers(&database, face.id, region))?
             .id;
-        // A clone, as the map is kept in the database it is made in.
+        // A clone, since mapping the file takes the database as `&mut`. The
+        // map is kept in the clone and in the bytes, so it lasts as long as
+        // they do.
         face_data(&mut (*database).clone(), id)
     }
 }
