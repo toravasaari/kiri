@@ -43,6 +43,7 @@ impl Work for Drawing {
         // held at once.
         self.pdf = None;
         self.file = None;
+        let fonts = Arc::clone(&self.fonts);
         let (pdf, file) = match from {
             Source::Path(path) => {
                 let file =
@@ -51,13 +52,9 @@ impl Work for Drawing {
                 // between.
                 let identity = identity(&file)?;
                 let map = Arc::new(map(&file)?);
-                let fonts = Arc::clone(&self.fonts);
                 (caught(|| Pdf::open(map, fonts))??, Some((file, identity)))
             }
-            Source::Bytes(bytes) => {
-                let fonts = Arc::clone(&self.fonts);
-                (caught(|| Pdf::open(bytes, fonts))??, None)
-            }
+            Source::Bytes(bytes) => (caught(|| Pdf::open(bytes, fonts))??, None),
         };
         let count = pdf.count();
         within(count)?;

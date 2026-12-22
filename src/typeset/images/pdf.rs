@@ -9,7 +9,8 @@
 //! file or a page it cannot take; the worker catches that (`src/load/worker/
 //! pdf.rs`), as this part is below the platform's `panics`.
 
-use std::sync::{Arc, OnceLock};
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
 
 use hayro::hayro_interpret::font::FontQuery;
 use hayro::hayro_interpret::hayro_cmap::CidFamily;
@@ -104,17 +105,18 @@ impl Pdf {
 /// document does not carry is taken from `fonts`. The face is chosen when a
 /// region is first asked for and kept, since hayro asks again on every page.
 /// When no face fits, hayro gets the Latin font it would get without this:
-/// given none, it draws a string of ASCII bytes in Helvetica, which makes
-/// wrong letters of a 7-bit Japanese encoding.
+/// when it is given no font, hayro draws a string of ASCII bytes in
+/// Helvetica, which makes wrong letters of a 7-bit Japanese encoding.
 fn settings(fonts: Arc<Fonts>) -> InterpreterSettings {
     let mut settings = InterpreterSettings::default();
     let latin = Arc::clone(&settings.font_resolver);
-    let chosen: [OnceLock<Option<FaceData>>; Region::COUNT] = Default::default();
+    let chosen: Mutex<HashMap<Region, Option<FaceData>>> = Mutex::default();
     settings.font_resolver = Arc::new(move |query| {
         region(query)
             .and_then(|region| {
-                let face = &chosen[region as usize];
-                face.get_or_init(|| fonts.covering(region)).clone()
+                let mut chosen = chosen.lock().unwrap_or_else(|held| held.into_inner());
+                let face = chosen.entry(region);
+                face.or_insert_with(|| fonts.covering(region)).clone()
             })
             .or_else(|| latin(query))
     });

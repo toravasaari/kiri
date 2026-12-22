@@ -141,8 +141,8 @@ impl Fonts {
 
 /// The bytes of the file that the face `id` of `database` is in, and the
 /// face's index there, or `None` when the file cannot be read. A file on
-/// disk is mapped into memory, not read, once for all its faces, and
-/// `database` keeps the map.
+/// disk is mapped into memory, not read, once for all its faces; `database`
+/// holds the map too, so it lasts as long as the database or the bytes do.
 pub(crate) fn face_data(database: &mut fontdb::Database, id: fontdb::ID) -> Option<FaceData> {
     // SAFETY: the file is mapped as resvg maps it for SVG text, which also
     // takes font files not to change while kiri runs.
@@ -152,7 +152,7 @@ pub(crate) fn face_data(database: &mut fontdb::Database, id: fontdb::ID) -> Opti
 /// The region a PDF's Chinese, Japanese or Korean font is made for, after
 /// its character collection.
 #[cfg(feature = "pdf")]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum Region {
     Japan,
     SimplifiedChinese,
@@ -162,9 +162,6 @@ pub(crate) enum Region {
 
 #[cfg(feature = "pdf")]
 impl Region {
-    /// How many there are.
-    pub(crate) const COUNT: usize = 4;
-
     /// How the name of a family made for the region ends.
     fn suffix(self) -> &'static str {
         match self {
