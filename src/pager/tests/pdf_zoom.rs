@@ -5,12 +5,11 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use super::pdf_ahead::{A4_HEIGHT, CELL, drive_window, pages_sized};
+use super::pdf_ahead::{A4_HEIGHT, CELL, ROWS, drive_window, pages_sized};
 use super::pdf_place::{
-    LANDSCAPE, PORTRAIT, ROWS, SHEET, TINY, arriving, driven_on, pages_of, run as paged,
+    LANDSCAPE, PORTRAIT, SHEET, TINY, arriving, driven_on, pages_of, run as paged,
 };
 use super::*;
-use crate::typeset::model::{Block, PdfPage};
 
 /// What the status line of the frame `text` says of the zoom, when it says
 /// something: the percent with its star and its word on reading mode.
@@ -33,12 +32,12 @@ struct Zoomed {
 }
 
 /// Runs the pager on the pages of `widths` points, each as tall as
-/// [`A4_HEIGHT`], on `inputs` in a window of `columns` columns and 24 rows,
+/// [`A4_HEIGHT`], on `inputs` in a window of `columns` columns and [`ROWS`]
+/// rows,
 /// typing `keys` after a frame each and then `q`, with no page ever drawn.
 fn run(inputs: Inputs, columns: u16, widths: &[f32], keys: &[&[u8]]) -> Zoomed {
-    let pages = (widths.iter().enumerate())
-        .map(|(at, &width)| Block::PdfPage(PdfPage::new(at + 1, width, A4_HEIGHT)));
-    let document = Document::new(pages.collect());
+    let pages: Vec<(f32, f32)> = widths.iter().map(|&width| (width, A4_HEIGHT)).collect();
+    let document = pages_of(&pages);
     let asked: Rc<RefCell<Vec<u32>>> = Rc::default();
     let record = asked.clone();
     let mut typed = vec![b"x".as_slice()];
@@ -46,7 +45,7 @@ fn run(inputs: Inputs, columns: u16, widths: &[f32], keys: &[&[u8]]) -> Zoomed {
     typed.push(b"q");
     let (seen, _) = drive_window(
         &document,
-        (inputs, (columns, 24)),
+        (inputs, (columns, ROWS)),
         &typed,
         None,
         |terminal, runner| {
@@ -144,9 +143,6 @@ fn z_zooms_the_pages_drawn_as_colour_cells() {
     let zoomed = run(inputs, 120, PAGE, &[b"z"]);
     assert_eq!(zoomed.said, ["zoom: 110 %"]);
 }
-
-/// A page down by a window.
-const PAGE_DOWN: &[u8] = b"\x1b[6~";
 
 #[test]
 fn v_zooms_once_so_that_a_page_fills_the_window_and_says_how_much() {

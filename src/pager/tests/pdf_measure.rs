@@ -22,7 +22,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use super::pdf_ahead::{A4_HEIGHT, COLUMNS, ROWS, drive, number, pages_of, picture};
+use super::pdf_ahead::{A4_HEIGHT, COLUMNS, ROWS, drive, number, pages_tall, picture};
 use super::*;
 use crate::load::testing::Arrival;
 use crate::typeset::driver::{layouts_begun, lines_last};
@@ -67,7 +67,7 @@ struct Run {
 }
 
 fn run(count: usize) -> Run {
-    let document = pages_of(count, A4_HEIGHT);
+    let document = pages_tall(count, A4_HEIGHT);
     let mut reads: Vec<Vec<u8>> = vec![Vec::new(); OPENING];
     let end_at = reads.len();
     reads.push(b"\x1b[F".to_vec());

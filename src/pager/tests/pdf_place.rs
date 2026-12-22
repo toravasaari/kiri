@@ -2,16 +2,13 @@
 //! another size, a reread and pages that come to the layout late are not
 //! moves. What the pager's other PDF tests drive the pager with is here too.
 
-use super::pdf_ahead::{A4_HEIGHT, drive_window, pages_sized};
+use super::pdf_ahead::{A4_HEIGHT, ROWS, drive_window, pages_sized};
 use super::pdf_zoom::{said, text};
 use super::*;
 use crate::images::{Loads, Source};
 use crate::load::testing::Expecting;
 use crate::present::seen::Seen;
 use crate::typeset::model::{Block, PdfPage};
-
-/// The rows of the window, its status line among them.
-pub(super) const ROWS: u16 = 24;
 
 /// The page and its row on the first row of the frame `seen`, as `p2 r0`.
 pub(super) fn top(seen: &Seen) -> Option<String> {

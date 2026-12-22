@@ -3,7 +3,7 @@
 //! answer or fails. The worker's handle is left out; a page's job is only
 //! noted when it starts, and page 1 comes at the width the window opens with.
 
-use super::pdf_ahead::{A4_HEIGHT, COLUMNS, ROWS, caps, pages, pages_of, planner};
+use super::pdf_ahead::{A4_HEIGHT, COLUMNS, ROWS, caps, pages, pages_tall, planner};
 use super::pdf_place::arriving;
 use super::pdf_resize::{first_page_comes_at, wide};
 use super::*;
@@ -137,7 +137,7 @@ fn top_after_a_reread(keys: &[&[u8]], document: &Document, reread: Document) -> 
 fn a_reader_at_the_end_is_at_the_new_end_after_a_reread_that_adds_pages() {
     // Row 36 of 57 is the end; the last page was the third and is the fifth.
     for keys in [[b"G".as_slice()].as_slice(), &[b"G", b"r"]] {
-        let portrait = |count| pages_of(count, A4_HEIGHT);
+        let portrait = |count| pages_tall(count, A4_HEIGHT);
         let top = top_after_a_reread(keys, &portrait(3), portrait(5));
         let page = if keys.len() == 1 { "p3" } else { "p5" };
         assert!(top.contains(&format!("⟦{page} r36")), "{keys:?}: {top}");
@@ -149,7 +149,7 @@ fn a_reread_is_no_move_for_a_reader_whom_a_zoom_left_at_the_end() {
     // Row 33 of 57 is below the end of three pages at 80 %, which holds the
     // view; the reader's place is still row 33, at 100 % too.
     let keys: [&[u8]; 9] = [b"G", b"k", b"k", b"k", b"Z", b"Z", b"r", b"z", b"z"];
-    let portrait = pages_of(3, A4_HEIGHT);
+    let portrait = pages_tall(3, A4_HEIGHT);
     let top = top_after_a_reread(&keys, &portrait, portrait.clone());
     assert!(top.contains("⟦p3 r33"), "{top}");
 }
@@ -158,7 +158,7 @@ fn a_reread_is_no_move_for_a_reader_whom_a_zoom_left_at_the_end() {
 fn a_reread_that_adds_pages_leaves_a_reader_at_a_pages_top_there() {
     // Space, Space end at the third page's top, the last stop: the place is
     // that page. `G` is going to the end.
-    let sheets = |count| pages_of(count, 345.0);
+    let sheets = |count| pages_tall(count, 345.0);
     for (keys, page) in [
         ([b" ".as_slice(), b" ", b"r"].as_slice(), "p3 r0"),
         (&[b"G", b"r"], "p5 r0"),

@@ -36,12 +36,12 @@ pub(super) fn caps() -> Capabilities {
 /// `count` pages of 600 by 300 points: in a window of 80 columns they are
 /// 800 by 400 pixels, as at their natural size, 20 rows of cells of 10 by 20, 1.28 MB each.
 pub(super) fn pages(count: usize) -> Document {
-    pages_of(count, 300.0)
+    pages_tall(count, 300.0)
 }
 
 /// `count` pages of 600 points wide, 800 pixels at their natural size in
 /// cells of [`CELL`], and `height` points high.
-pub(super) fn pages_of(count: usize, height: f32) -> Document {
+pub(super) fn pages_tall(count: usize, height: f32) -> Document {
     pages_sized(count, (600.0, height))
 }
 
@@ -244,7 +244,7 @@ fn a_page_that_ends_in_a_limit_turns_the_drawing_ahead_off() {
     // nothing gives the pager a round to take that in. Scrolled a page
     // down, pages 3 and 4 are in view: 4 is drawn as it is in view, and
     // 5, the page below, is no longer drawn ahead.
-    let run = run(10, &[b"x", b"\x1b[6~", b"q"], None, limit);
+    let run = run(10, &[b"x", PAGE_DOWN, b"q"], None, limit);
     let mut started = run.started.clone();
     started.sort_unstable();
     assert_eq!(started, [1, 2, 3, 4], "{:?}", run.started);
@@ -256,7 +256,7 @@ fn scrolling_through_pages_taller_than_the_window_draws_the_next_ones() {
     // the status line): a page takes more than two windows.
     let tall = |_| Ok(Source::Raster((image::RgbaImage::new(800, 1200)).into()));
     let keys: Vec<&[u8]> = vec![b" ", b" ", b" ", b" ", b" ", b" ", b"q"];
-    let run = run_of(pages_of(10, 900.0), &keys, None, tall);
+    let run = run_of(pages_tall(10, 900.0), &keys, None, tall);
     // Six page downs of 480 pixels end in page 3 (2400 to 3600 pixels), so
     // 4 is the one below; each starts once and none is drawn further ahead.
     let mut started = run.started.clone();

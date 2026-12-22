@@ -4,7 +4,7 @@
 use std::ops::Range;
 use std::time::Instant;
 
-use super::pdf_ahead::{A4_HEIGHT, pages, pages_of};
+use super::pdf_ahead::{A4_HEIGHT, pages, pages_tall};
 use super::reading::reading_on;
 use crate::pager::extend::{NEAR, first_frame, near, went_on};
 use crate::present::output;
@@ -214,7 +214,7 @@ fn a_page_down_at_the_frontier_lays_out_the_next_page_and_not_the_whole_layout()
 fn a_page_turn_inside_a_tall_page_waits_for_nothing() {
     // A page of 57 rows: the window after the first is still in it, so the
     // turn does not need to know where the next page is.
-    let document = pages_of(500, A4_HEIGHT);
+    let document = pages_tall(500, A4_HEIGHT);
     let inputs = Inputs::new(Capabilities {
         height: Some(24),
         ..Capabilities::kitty_with_cells(80)

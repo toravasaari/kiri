@@ -4,7 +4,7 @@
 //! stays where the move put it across the layouts the view's coming near one
 //! makes.
 
-use super::pdf_ahead::{A4_HEIGHT, COLUMNS, PAGE_LINES, ROWS, caps, drive, pages_of};
+use super::pdf_ahead::{A4_HEIGHT, COLUMNS, PAGE_LINES, ROWS, caps, drive, pages_tall};
 use super::*;
 use crate::present::seen::Seen;
 
@@ -16,7 +16,7 @@ fn screens(count: usize, keys: &[&[u8]]) -> Vec<Seen> {
 
 /// [`screens`], with the window one row taller at read `resize`.
 fn screens_resized(count: usize, keys: &[&[u8]], resize: Option<usize>) -> Vec<Seen> {
-    screens_of(pages_of(count, A4_HEIGHT), keys, resize)
+    screens_of(pages_tall(count, A4_HEIGHT), keys, resize)
 }
 
 /// [`screens_resized`] for `document`.
@@ -100,7 +100,7 @@ fn a_wheel_burst_up_from_the_end_never_shows_a_stand_in_and_moves_three_rows_a_n
 
 #[test]
 fn a_page_down_run_never_shows_a_stand_in_and_moves_alike_each_time() {
-    let mut keys: Vec<&[u8]> = vec![b"\x1b[6~"; 120];
+    let mut keys: Vec<&[u8]> = vec![PAGE_DOWN; 120];
     keys.push(b"q");
     let seen = screens(100, &keys);
     seen.iter()
@@ -197,7 +197,7 @@ fn a_layout_made_for_an_anchor_at_a_far_page_has_that_pages_rows_at_the_top() {
     // The anchor is the place the view was at, the 30th row of page 50, as
     // after a reread that made the layout again: the first layout the view
     // is put in has the page as its rows, before the check ever runs.
-    let document = pages_of(100, A4_HEIGHT);
+    let document = pages_tall(100, A4_HEIGHT);
     let mut inputs = Inputs::new(caps());
     let anchor = Anchor::At {
         pos: Pos::block(0, &[49]),
@@ -267,7 +267,7 @@ fn a_first_frame_at_a_far_page_builds_the_tails_of_the_map_a_few_times() {
     use crate::typeset::position::Pos;
     // Each page the layout adds empties the tails of the map, and asking
     // for the place after each page builds them again over the whole map.
-    let document = pages_of(2000, A4_HEIGHT);
+    let document = pages_tall(2000, A4_HEIGHT);
     let content = Content::Document(&document);
     let mut inputs = Inputs::new(caps());
     let anchor = Anchor::At {

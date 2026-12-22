@@ -166,6 +166,10 @@ fn session_for(options: &Options) -> Session {
     session
 }
 
+/// The keys `PgDn` and `PgUp`.
+pub(super) const PAGE_DOWN: &[u8] = b"\x1b[6~";
+pub(super) const PAGE_UP: &[u8] = b"\x1b[5~";
+
 /// A notch of the wheel down at `column` and `row`, from 1.
 pub(super) fn wheel_down(column: usize, row: usize) -> Vec<u8> {
     format!("\x1b[<65;{column};{row}M").into_bytes()

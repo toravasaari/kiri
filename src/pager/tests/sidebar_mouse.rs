@@ -458,8 +458,6 @@ fn a_drag_lays_the_document_out_again_in_what_is_left_and_keeps_the_place() {
     });
 }
 
-const PAGE_DOWN: &[u8] = b"\x1b[6~";
-const PAGE_UP: &[u8] = b"\x1b[5~";
 const HOME: &[u8] = b"\x1b[H";
 const END: &[u8] = b"\x1b[F";
 

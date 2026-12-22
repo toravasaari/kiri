@@ -4,9 +4,7 @@
 
 use super::pdf_ahead::pages_sized;
 use super::pdf_place::{PORTRAIT, SHEET, SHORT, TINY, pages_of, run};
-
-const PAGE_DOWN: &[u8] = b"\x1b[6~";
-const PAGE_UP: &[u8] = b"\x1b[5~";
+use super::{PAGE_DOWN, PAGE_UP};
 
 #[test]
 fn pages_that_fit_are_turned_one_at_a_time_both_ways() {
