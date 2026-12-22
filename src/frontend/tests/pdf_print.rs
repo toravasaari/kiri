@@ -260,8 +260,8 @@ fn printed_pages_are_their_size_at_the_zoom_in_the_middle_of_the_window() {
     );
 }
 
-/// Prints a PDF whose worker draws its pages, each `pages` of them after
-/// the line `notes` gives it.
+/// Prints a PDF whose worker draws its three pages, each after the line
+/// `notes` gives it.
 fn printed_by_the_worker(notes: [&str; 3]) -> Ran {
     let script = drawing(&SIZES, &by_page(notes));
     on_kitty(10)
