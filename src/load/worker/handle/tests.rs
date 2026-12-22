@@ -986,6 +986,8 @@ fn a_reload_forgets_the_regions() {
     let fake = lacking(":");
     assert_eq!(height(fake.page(1)), 1);
     assert!(fake.handle().reload());
+    // Not at once, but when the next request starts.
+    assert_eq!(missing(&fake), [Region::Japan]);
     assert_eq!(height(fake.page(2)), 2);
     assert_eq!(missing(&fake), [Region::Korea]);
 }

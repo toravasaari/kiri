@@ -282,6 +282,8 @@ fn a_region_with_no_font_is_told_once_after_the_last_page() {
         "Korean",
     ];
     assert_eq!(told, languages.map(said), "{:?}", ran.err);
+    // Nothing is written after them, so they follow the last page.
+    assert!(ran.stream().ends_with(&ran.err), "told before a page");
 }
 
 #[test]
