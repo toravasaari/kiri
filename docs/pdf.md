@@ -491,7 +491,8 @@ it out, as it does an image file.
   last row of the page above. `PgDn` and `PgUp` move a window. When the last
   page fits in the window, its top is the last stop of the view at any zoom,
   with empty rows below it where the page is short: no move goes below it,
-  and `G` and `End` put it at the top of the window.
+  and `G` and `End` put it at the top of the window. So also a document that
+  is wholly in the window scrolls down, until only its last page shows.
 - **The key.** A page is keyed by the number of the document in the session,
   its number and the width it is drawn at, which is the width of its box,
   so that the picture is as big as the box and nothing scales it. The
