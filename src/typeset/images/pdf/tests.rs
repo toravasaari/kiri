@@ -443,6 +443,19 @@ fn ascii_and_white_space_with_no_font_are_not_noted() {
 }
 
 #[test]
+fn a_character_the_latin_font_has_is_not_noted() {
+    let noted = |text: &str| {
+        let page = without_its_font("UniJIS-UTF16-H", "Japan1", &utf16(text), 1);
+        left_out(page, Fonts::none())
+    };
+    assert_eq!(noted("Café © “ ” — •"), []);
+    for more in ["日", "、", "。"] {
+        let text = format!("Café © “{more}");
+        assert_eq!(noted(&text), [Region::Japan], "{more}");
+    }
+}
+
+#[test]
 fn text_whose_font_was_found_is_not_noted() {
     assert_eq!(left_out(japanese(1), Fonts::japanese_fixture()), []);
 }

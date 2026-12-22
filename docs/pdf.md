@@ -215,8 +215,9 @@ protocol's number stays.
 The worker finds them so: hayro asks for a font where a page selects it,
 whether or not anything is then shown in it, so when a font was missed the
 page is read once more, without drawing it. A region counts only when its
-font shows a visible glyph that is not known to be ASCII or white space, which
-the Latin font draws right: a glyph whose character is not known counts too.
+font shows a visible glyph whose character the Latin font standing in lacks,
+by its charmap, and that is not white space: `é` or `©` does not count, `、`
+does. A glyph whose character is not known counts too.
 The invisible text of a scanned page does not count. A page that missed no
 font is read once. If hayro panics in the second reading, the page is shown
 with no note.
@@ -620,6 +621,8 @@ What stays wrong:
 
 - A font that lacks a single rare character draws some other character in
   its place, not a blank.
+- The Latin font standing in has `·` and `μ`, but hayro looks for them under
+  other names: `·` draws as `!` and `μ` not at all, with no warning.
 - Text can be very thin when a variable `Noto Sans CJK JP`, whose own weight
   is thin, covers the text: a family made for the region is taken before the
   others, whatever their weight.

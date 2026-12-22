@@ -26,6 +26,7 @@ use hayro::vello_cpu::peniko::ImageAlphaType;
 use hayro::vello_cpu::{Pixmap, RasterizerSettings, RenderContext, Resources, TargetInit};
 use hayro::{RenderCache, RenderSettings};
 use image::RgbaImage;
+use skrifa::Font;
 
 use super::size::drawn_height;
 use crate::typeset::fonts::{FaceData, Fonts, Region};
@@ -55,10 +56,18 @@ pub(crate) struct Pdf {
     missed: Missed,
 }
 
+/// A Latin font that stands in for one of `region`.
+struct StandIn {
+    data: FontData,
+    /// `data` read for its charmap; none when it does not read.
+    latin: Option<Font>,
+    region: Region,
+}
+
 /// The fonts of a region that no font of the system was found for, each as
 /// the bytes of the Latin font hayro got in its place, which tell its glyphs
 /// from those of any other font, one of the same name too.
-type Missed = Arc<Mutex<Vec<(FontData, Region)>>>;
+type Missed = Arc<Mutex<Vec<StandIn>>>;
 
 impl Pdf {
     /// The document in `data`, or why it cannot be opened: "the PDF is
@@ -150,7 +159,11 @@ fn settings(fonts: Arc<Fonts>, missed: Missed) -> InterpreterSettings {
             .clone();
         face.or_else(|| {
             let substitute = latin(query)?;
-            lock(&missed).push((Arc::clone(&substitute.0), region));
+            lock(&missed).push(StandIn {
+                data: Arc::clone(&substitute.0),
+                latin: Font::new(Arc::clone(&substitute.0), substitute.1),
+                region,
+            });
             Some(substitute)
         })
     });
@@ -199,17 +212,18 @@ impl<'a> Device<'a> for Look<'_> {
             let Glyph::Outline(glyph) = &**glyph else {
                 continue;
             };
-            if !needs_its_font(glyph.as_unicode()) {
-                continue;
-            }
             let Some(font) = glyph.font_data() else {
                 continue;
             };
             let missed = lock(self.missed);
             let of = missed
                 .iter()
-                .find(|(data, _)| Arc::ptr_eq(data, &font.data));
-            self.seen.extend(of.map(|&(_, region)| region));
+                .find(|stand_in| Arc::ptr_eq(&stand_in.data, &font.data));
+            if let Some(stand_in) = of
+                && needs_its_font(glyph.as_unicode(), stand_in.latin.as_ref())
+            {
+                self.seen.insert(stand_in.region);
+            }
         }
     }
 
@@ -229,11 +243,13 @@ impl<'a> Device<'a> for Look<'_> {
     fn pop_transparency_group(&mut self) {}
 }
 
-/// Whether the Latin font that stands in draws a wrong character, or none,
-/// for a glyph of the character `unicode`: it draws ASCII right, and white
-/// space has nothing to draw. A glyph whose character is not known counts.
-fn needs_its_font(unicode: Option<BfString>) -> bool {
-    let needs = |c: char| !c.is_ascii() && !c.is_whitespace();
+/// Whether text is left out for a glyph of the character `unicode` drawn in
+/// the stand-in `latin`: its charmap lacks the character. White space has
+/// nothing to draw. A glyph whose character is not known counts.
+fn needs_its_font(unicode: Option<BfString>, latin: Option<&Font>) -> bool {
+    let needs = |c: char| {
+        !c.is_whitespace() && latin.is_none_or(|font| font.charmap().map_unicode(c).is_none())
+    };
     match unicode {
         None => true,
         Some(BfString::Char(c)) => needs(c),
