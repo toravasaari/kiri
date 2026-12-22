@@ -478,11 +478,10 @@ it out, as it does an image file.
   pages are laid out anew, where the reader is by then, and each is drawn at
   its new width. The time is the window's: keys, the wheel, the mouse and a
   reload neither lengthen nor shorten it, and another change of the width
-  starts it again. When no
-  page has a picture yet, as when the PDF is first opened, the pages are asked
-  for at once; a page that was never drawn waits with the others. The
-  loading band under a page that waits stays. Stand-ins of widths that a drag
-  passed are let go of when the pager plans again.
+  starts it again. When no page has a picture yet, as when the PDF is first
+  opened, the pages are asked for at once; a page that was never drawn waits
+  with the others. The loading band under a page that waits stays. Stand-ins
+  of widths that a drag passed are let go of when the pager plans again.
 - **The job.** A page is a job that the handle draws, `What::Page`, run
   through the handle in its context and not on a thread of the loads: it
   holds no place of a program, may be let go of and drawn again when the

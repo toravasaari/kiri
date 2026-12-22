@@ -18,8 +18,25 @@ fn page_key(number: usize, width: u32) -> ImageKey {
 }
 
 /// The width of a page in a window of `columns` columns.
-const fn wide(columns: u16) -> u32 {
+pub(super) const fn wide(columns: u16) -> u32 {
     columns as u32 * CELL.0 as u32
+}
+
+/// The hook of a run's terminal that has page 1 come as a picture at `width`
+/// when it starts at that width, and no other page: `runner` notes the jobs.
+pub(super) fn first_page_comes_at(
+    width: u32,
+    runner: &crate::load::testing::Expecting,
+) -> Box<dyn FnMut(usize)> {
+    let noted = runner.clone();
+    Box::new(move |_| {
+        for (key, arrival) in noted.0.borrow_mut().drain(..) {
+            if number(&key) == 1 && matches!(key, ImageKey::Page { width: w, .. } if w == width) {
+                let picture = Source::Raster((image::RgbaImage::new(width, 400)).into());
+                arrival.come(Ok(picture));
+            }
+        }
+    })
 }
 
 #[test]
@@ -27,7 +44,6 @@ fn a_drag_leaves_no_stand_in_for_a_width_it_passed() {
     // Page 1 comes at the width the window opens with; no other page comes.
     // The window then narrows a column at a time, 30 times, and each width is
     // a new key whose load never comes.
-    let first = wide(COLUMNS);
     let keys: Vec<&[u8]> = vec![b"x"; 31];
     let columns = |read: usize| COLUMNS - read as u16;
     let (_, inputs) = drive_inputs(
@@ -38,18 +54,7 @@ fn a_drag_leaves_no_stand_in_for_a_width_it_passed() {
             terminal.sizes = (0..keys.len())
                 .map(|read| window(columns(read), ROWS))
                 .collect();
-            let noted = runner.clone();
-            terminal.hook = Some(Box::new(move |_| {
-                for (key, arrival) in noted.0.borrow_mut().drain(..) {
-                    let ImageKey::Page { width, .. } = key else {
-                        continue;
-                    };
-                    if number(&key) == 1 && width == first {
-                        let picture = Source::Raster((image::RgbaImage::new(width, 400)).into());
-                        arrival.come(Ok(picture));
-                    }
-                }
-            }));
+            terminal.hook = Some(first_page_comes_at(wide(COLUMNS), runner));
         },
         || {},
     );
@@ -71,7 +76,6 @@ fn a_change_of_the_room_that_gives_no_page_a_stand_in_moves_the_end_of_the_hold(
     // and widens to the first width again at the fourth, when page 1 has its
     // picture and pages 2 and 3 are loading at that width: no page starts
     // loading with something to stand in for it, but the room changed.
-    let first = wide(COLUMNS);
     let sizes = [
         COLUMNS,
         COLUMNS - 20,
@@ -84,18 +88,7 @@ fn a_change_of_the_room_that_gives_no_page_a_stand_in_moves_the_end_of_the_hold(
     let runner = crate::load::testing::Expecting::default();
     let mut terminal = Fake::new(COLUMNS, ROWS, &keys);
     terminal.sizes = sizes.iter().map(|columns| window(*columns, ROWS)).collect();
-    let noted = runner.clone();
-    terminal.hook = Some(Box::new(move |_| {
-        for (key, arrival) in noted.0.borrow_mut().drain(..) {
-            let ImageKey::Page { width, .. } = key else {
-                continue;
-            };
-            if number(&key) == 1 && width == first {
-                let picture = Source::Raster((image::RgbaImage::new(width, 400)).into());
-                arrival.come(Ok(picture));
-            }
-        }
-    }));
+    terminal.hook = Some(first_page_comes_at(wide(COLUMNS), &runner));
     let mut inputs = Inputs::new(super::pdf_ahead::caps());
     let options = Options {
         planner: Some(super::pdf_ahead::planner()),

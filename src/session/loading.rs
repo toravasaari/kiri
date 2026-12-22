@@ -219,7 +219,7 @@ pub fn old_before(key: &ImageKey, images: &Images) -> Option<Placeholder> {
 
 /// Lets go of the pictures of the pages `came`, at the widths other than
 /// theirs and not among the `planned` keys: a page at a new width has
-/// replaced them, and the dimmed picture that stood in for it is a copy.
+/// replaced them, and the old picture that stood in for it is a copy.
 pub fn drop_old_widths<'k>(
     images: &mut Images,
     came: &[ImageKey],
@@ -697,7 +697,7 @@ mod tests {
     }
 
     #[test]
-    fn a_page_at_a_new_width_has_the_nearest_picture_of_it_dimmed() {
+    fn a_page_at_a_new_width_has_the_nearest_picture_of_it_as_its_old_one() {
         let page = |number, width| ImageKey::Page {
             document: 0,
             number,

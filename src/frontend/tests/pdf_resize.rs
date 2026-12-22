@@ -195,6 +195,12 @@ fn a_page_never_drawn_that_is_scrolled_to_in_the_hold_is_asked_for_at_its_end() 
         .keys(3000, "q")
         .kiri(&["three-pages.pdf"])
         .quiet();
+    // Page 3 is among the pages asked for at the new width.
+    let width = drawn_width_in(SIZES[2], 30);
+    let third = (ran.requested.iter()).filter(
+        |(key, _)| matches!(key, ImageKey::Page { number: 3, width: w, .. } if *w == width),
+    );
+    assert!(third.count() > 0, "{:?}", ran.requested);
     asked_when_the_hold_ended(&ran, 30, Duration::from_millis(1000) + REST);
 }
 

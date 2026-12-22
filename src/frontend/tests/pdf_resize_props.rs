@@ -124,7 +124,12 @@ proptest! {
             let first = ran.requested.iter().filter(|(key, _)| {
                 matches!(key, ImageKey::Page { number: 1 | 2, width, .. } if widths.contains(width))
             });
-            if let Some((_, at)) = first.map(|(_, at)| (0, at)).min_by_key(|(_, at)| **at) {
+            let first = first.map(|(_, at)| at).min();
+            // A width the run had before may have its pictures already and
+            // ask for nothing; any other is asked for, or the hold never ended.
+            let had_before = *columns == 40 || resizes[..resizes.len() - 1].iter().any(|(_, c)| c == columns);
+            prop_assert!(first.is_some() || had_before, "nothing asked for at {} columns after the change at {:?}", columns, when);
+            if let Some(at) = first {
                 prop_assert!(*at <= *when + REST + SEEN_WITHIN + POLL, "{:?}, the window changed at {:?}", at, when);
             }
         }

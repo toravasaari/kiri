@@ -3,9 +3,10 @@
 //! answer or fails. The worker's handle is left out; a page's job is only
 //! noted when it starts, and page 1 comes at the width the window opens with.
 
-use super::pdf_ahead::{CELL, COLUMNS, ROWS, number, pages, planner};
+use super::pdf_ahead::{COLUMNS, ROWS, caps, pages, planner};
+use super::pdf_resize::{first_page_comes_at, wide};
 use super::*;
-use crate::images::{Loads, Source};
+use crate::images::Loads;
 use crate::load::testing::Expecting;
 use crate::typeset::images::Placeholder;
 
@@ -18,7 +19,6 @@ const READS: [&[u8]; 3] = [b"x", b"x", b"r"];
 /// by the width of the key, `true` when the picture of the old version
 /// stands in for it.
 fn old_pictures_after(then: &mut Then, empty: usize) -> Vec<(u32, bool)> {
-    let first = u32::from(COLUMNS) * u32::from(CELL.0);
     let mut reads = READS.to_vec();
     reads.extend(std::iter::repeat_n(b"".as_slice(), empty));
     let runner = Expecting::default();
@@ -26,19 +26,8 @@ fn old_pictures_after(then: &mut Then, empty: usize) -> Vec<(u32, bool)> {
     terminal.sizes = (0..reads.len())
         .map(|read| window(if read < 1 { COLUMNS } else { COLUMNS - 20 }, ROWS))
         .collect();
-    let noted = runner.clone();
-    terminal.hook = Some(Box::new(move |_| {
-        for (key, arrival) in noted.0.borrow_mut().drain(..) {
-            let ImageKey::Page { width, .. } = key else {
-                continue;
-            };
-            if number(&key) == 1 && width == first {
-                let picture = Source::Raster((image::RgbaImage::new(width, 400)).into());
-                arrival.come(Ok(picture));
-            }
-        }
-    }));
-    let mut inputs = Inputs::new(pdf_caps());
+    terminal.hook = Some(first_page_comes_at(wide(COLUMNS), &runner));
+    let mut inputs = Inputs::new(caps());
     let options = Options {
         planner: Some(planner()),
         files: Some(then),
@@ -72,10 +61,6 @@ fn old_pictures_after(then: &mut Then, empty: usize) -> Vec<(u32, bool)> {
         .collect();
     found.sort_unstable();
     found
-}
-
-fn pdf_caps() -> Capabilities {
-    super::pdf_ahead::caps()
 }
 
 #[test]

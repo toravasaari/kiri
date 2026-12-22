@@ -2086,15 +2086,12 @@ fn the_end_of_the_hold_comes_in_a_turn_that_has_keys_and_is_not_lost_when_anothe
         pager.state.lay_out(&*pager.layout);
         pager.state.settling = Some(now + REST);
         step(pager, Msg::Shown(now));
-        // A turn that ends the layout for another reason (`:` opens a
-        // prompt, which does not; `r` reads the file again, which does)
-        // keeps its own end; the hold is still on and ends in the next turn.
+        // A turn that ends the layout for another reason (`r` reads the
+        // file again) keeps its own end; the hold is still on and ends in
+        // the next turn.
         let reread = typed(pager, "r", now + REST + ms(10));
-        assert!(
-            pager.state.settling.is_some() || kinds(&reread).contains(&"relayout"),
-            "{:?}",
-            kinds(&reread)
-        );
+        assert!(kinds(&reread).contains(&"reload"), "{:?}", kinds(&reread));
+        assert!(pager.state.settling.is_some(), "{:?}", kinds(&reread));
         let next = quiet(pager, now + REST + ms(20));
         assert!(pager.state.settling.is_none(), "{:?}", kinds(&next));
     });
