@@ -244,7 +244,7 @@ fn a_page_that_ends_in_a_limit_turns_the_drawing_ahead_off() {
     // nothing gives the pager a round to take that in. Scrolled a page
     // down, pages 3 and 4 are in view: 4 is drawn as it is in view, and
     // 5, the page below, is no longer drawn ahead.
-    let run = run(10, &[b"x", b" ", b"q"], None, limit);
+    let run = run(10, &[b"x", b"\x1b[6~", b"q"], None, limit);
     let mut started = run.started.clone();
     started.sort_unstable();
     assert_eq!(started, [1, 2, 3, 4], "{:?}", run.started);

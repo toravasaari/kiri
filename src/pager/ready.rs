@@ -256,7 +256,7 @@ pub(crate) fn viewed(
     let files = Files::new(&sources, laid.map(), laid.len());
     let held = (
         state.covers(&files),
-        pages::last_stop(content, inputs, laid.map()),
+        pages::last_stop(content, inputs, laid.map(), rows),
     );
     let shown = state.view_for(place, sized, (tintable(inputs), now), held);
     if state

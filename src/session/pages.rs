@@ -1,13 +1,12 @@
-//! The pages of a PDF in the pager: the fit, the page turns in it, and the
+//! The pages of a PDF in the pager: the fit, the page turns, and the
 //! reader's place. `v` turns the fit on and off, going into it at the top of
-//! the page seen most, a page turn lands on the top of a page while it is on,
-//! and the reader's place, or the end of the document, stays until the reader
-//! moves.
+//! the page seen most, Space and `b` stop at the tops of the pages, and the
+//! reader's place, or the end of the document, stays until the reader moves.
 //!
-//! In the fit each page is at most as tall as the window, but the window's
-//! width can keep it shorter, so a page down by the window's rows would skip
-//! into the page after. A lone PDF's blocks are its pages, so the map says
-//! where each starts.
+//! A page turn by the window's rows would skip into the page after wherever a
+//! page is not as tall as the window, so Space goes to the next page's top
+//! when the rest of this one fits, and a window otherwise. A lone PDF's blocks
+//! are its pages, so the map says where each starts.
 
 use std::time::Instant;
 
@@ -97,10 +96,14 @@ impl PagePlace {
     /// Where the view of `layout` is, when it shows the pages of a PDF.
     fn of(layout: &Layout) -> Option<Self> {
         let room = layout.shown.pages?;
-        let anchor = match layout.view.at_end() {
+        // Exact: a blank top line between two pages stays.
+        let exact = far_pages::anchor_of(layout, true);
+        // At a page's top the place is that page, also where the view is at
+        // the end: only `G` and `End` mean the end there.
+        let at_a_top = matches!(exact, Anchor::At { lines: 0, .. });
+        let anchor = match layout.view.at_end() && !at_a_top {
             true => Anchor::End,
-            // Exact: a blank top line between two pages stays.
-            false => far_pages::anchor_of(layout, true),
+            false => exact,
         };
         let share = match &anchor {
             Anchor::At { pos, lines } => (usize::try_from(*lines).ok())
@@ -178,10 +181,11 @@ impl PagePlace {
         self.anchor.clone()
     }
 
-    /// Whether the view whose top line is `top` is still where this place put
-    /// it: the reader has not moved since.
-    pub(crate) fn put_at(&self, top: usize) -> bool {
-        self.top == top
+    /// Whether `view` is still where this place put it: the reader has not
+    /// moved since. The end stays put also where the view has followed it on
+    /// to lines that came later, as after a `G` that waited for them.
+    pub(crate) fn stays_in(&self, view: &View) -> bool {
+        self.top == view.top() || matches!(self.anchor, Anchor::End) && view.at_end()
     }
 
     /// Notes that a view with the top line `top` was put here.
@@ -230,9 +234,10 @@ impl DocumentState {
     /// Takes the place that [`DocumentState::keep_page`] keeps.
     fn page_place(&mut self, layout: &Layout) -> Option<Held<PagePlace>> {
         let edition = self.edition.as_ref()?;
-        let top = layout.view.top();
-        let kept = (self.next.page.take())
-            .filter(|held| held.get(edition).is_some_and(|page| page.put_at(top)));
+        let kept = (self.next.page.take()).filter(|held| {
+            held.get(edition)
+                .is_some_and(|page| page.stays_in(layout.view))
+        });
         kept.or_else(|| Some(Held::new(edition, PagePlace::of(layout)?)))
     }
 
@@ -268,13 +273,23 @@ impl DocumentState {
     }
 }
 
-/// The line the last page of a PDF starts on, in the fit, where its top is
-/// the last stop of the view; `None` elsewhere, and until the layout has
-/// come to that page.
-pub(crate) fn last_stop(content: Content, inputs: &Inputs, map: &Map) -> Option<usize> {
-    inputs.page_room().fit_rows?;
-    let pages = drawn_pdf(content, inputs)?.blocks.len();
-    map.line_of(&page_start(pages.checked_sub(1)?))
+/// The line the last page of a PDF starts on, when all of the page fits in a
+/// window of `rows` rows: its top is then the last stop of the view. `None`
+/// elsewhere, and until the layout has come to that page.
+pub(crate) fn last_stop(
+    content: Content,
+    inputs: &Inputs,
+    map: &Map,
+    rows: usize,
+) -> Option<usize> {
+    let blocks = &drawn_pdf(content, inputs)?.blocks;
+    let Some(Block::PdfPage(page)) = blocks.last() else {
+        return None;
+    };
+    if page_rows(page.points(), inputs.page_room()) > rows {
+        return None;
+    }
+    map.line_of(&page_start(blocks.len() - 1))
 }
 
 /// The document of `content` when it is a PDF whose pages are drawn as
@@ -318,39 +333,50 @@ fn page_of<'a>(content: Content<'a>, pos: &Pos) -> Option<&'a PdfPage> {
 }
 
 impl Layout<'_> {
-    /// Moves the view by `motion`. In the fit a page down goes to the top of
-    /// the next page, and a page up to the top of this page, or of the one
-    /// above from its top.
+    /// Moves the view by `motion`. A page turn in the drawn pages of a PDF
+    /// stops at their tops.
     pub(crate) fn scroll(&mut self, motion: Motion) {
-        let fit = self.shown.pages.is_some_and(|room| room.fit_rows.is_some());
         let Content::Document(document) = self.shown.content else {
             return self.view.scroll(motion);
         };
         match motion {
-            Motion::PageDown if fit => {
+            Motion::TurnDown if self.shown.pages.is_some() => {
                 let size = (self.lines.len(), document.blocks.len());
                 next_page(self.view, self.map, size);
             }
-            Motion::PageUp if fit => page_above(self.view, self.map),
+            Motion::TurnUp if self.shown.pages.is_some() => page_above(self.view, self.map),
             motion => self.view.scroll(motion),
         }
     }
 }
 
-/// The top of the next page becomes the top line of `view`, of a layout with
-/// the `map` and `laid` lines of a PDF of `pages` pages. On the last page the
-/// view stays, as all of it is in view from its top. A page the layout has
-/// not come to yet, with a window of lines past it, is waited for.
+/// A page turn down in `view`, of a layout with the `map` and `laid` lines of
+/// a PDF of `pages` pages: when the rest of the page fits in the window, the
+/// top of the next page becomes the top line, and otherwise the view moves a
+/// window, so that nothing of a tall page is skipped. On the last page, when
+/// the rest of it fits, the view stays. A page the layout has not come to yet
+/// is waited for when the window reaches past the laid lines.
 pub(crate) fn next_page(view: &mut View, map: &Map, (laid, pages): (usize, usize)) {
     // The page of the top line, or of the one above a blank line.
-    let Some(current) = page_at_or_above(map, view.top() + 1) else {
+    let Some((_, current)) = page_at_or_above(map, view.top() + 1) else {
         return;
     };
     let next = current + 1;
+    let line = (next < pages)
+        .then(|| map.line_of(&page_start(next)))
+        .flatten();
+    // Past the last row of the page: a blank line may lie between it and the
+    // next one.
+    let end = (view.top()..line.unwrap_or(laid))
+        .rev()
+        .find(|&line| page_on(map, line) == Some(current))
+        .map_or(view.top(), |last| last + 1);
+    if view.rows_in(view.top()..end) > view.rows() {
+        return view.scroll(Motion::PageDown);
+    }
     if next >= pages {
         return;
     }
-    let line = map.line_of(&page_start(next));
     if let Some(line) = line {
         view.go_to(line);
     }
@@ -360,19 +386,31 @@ pub(crate) fn next_page(view: &mut View, map: &Map, (laid, pages): (usize, usize
     }
 }
 
-/// The top of the page of the line above the top one becomes the top line
-/// of `view`: of this page from inside it, of the one above from its top.
+/// A page turn up in `view`: the page of the last row above the top one is
+/// this page from inside it, and the one above from its top. When all of it
+/// down to that row fits in the window, its top becomes the top line;
+/// otherwise the view shows the window that ends with that row.
 pub(crate) fn page_above(view: &mut View, map: &Map) {
-    let above = page_at_or_above(map, view.top());
-    if let Some(line) = above.and_then(|page| map.line_of(&page_start(page))) {
-        view.go_to(line);
+    let Some((last, page)) = page_at_or_above(map, view.top()) else {
+        return;
+    };
+    let Some(start) = map.line_of(&page_start(page)) else {
+        return;
+    };
+    if view.rows_in(start..last + 1) <= view.rows() {
+        view.go_to(start);
+    } else {
+        view.go_to(last + 1);
+        view.scroll(Motion::PageUp);
     }
 }
 
-/// The page, counted from 0, of the last of the lines before line `end`
-/// that shows one.
-fn page_at_or_above(map: &Map, end: usize) -> Option<usize> {
-    (0..end).rev().find_map(|line| page_on(map, line))
+/// The last of the lines before line `end` that shows a page, and that page,
+/// counted from 0.
+fn page_at_or_above(map: &Map, end: usize) -> Option<(usize, usize)> {
+    (0..end)
+        .rev()
+        .find_map(|line| Some((line, page_on(map, line)?)))
 }
 
 /// The place where page `page`, counted from 0, starts: the block of a lone

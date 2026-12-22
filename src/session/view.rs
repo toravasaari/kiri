@@ -24,8 +24,13 @@ pub enum Motion {
     Down(usize),
     /// Up by this many lines.
     Up(usize),
+    /// Down by a window of lines, as PgDn.
     PageDown,
     PageUp,
+    /// A page turn, as Space and `b`: of a PDF's drawn pages it stops at
+    /// their tops, and elsewhere it moves a window.
+    TurnDown,
+    TurnUp,
     HalfPageDown,
     HalfPageUp,
     Start,
@@ -125,7 +130,7 @@ pub struct View {
     /// for a lone document and where print mode has no view.
     covers: Vec<Range<usize>>,
     /// The line that is the last one the top can be, when not the last page's
-    /// top: the last page of a PDF in the fit.
+    /// top: the last page of a PDF that fits in the window.
     stop: Option<usize>,
 }
 
@@ -519,8 +524,8 @@ impl View {
         let top = match motion {
             Motion::Down(lines) => self.top.saturating_add(lines),
             Motion::Up(lines) => self.top.saturating_sub(lines),
-            Motion::PageDown => self.top_below(self.top, self.rows),
-            Motion::PageUp => self.top_above(self.top, self.rows),
+            Motion::PageDown | Motion::TurnDown => self.top_below(self.top, self.rows),
+            Motion::PageUp | Motion::TurnUp => self.top_above(self.top, self.rows),
             Motion::HalfPageDown => self.top_below(self.top, half),
             Motion::HalfPageUp => self.top_above(self.top, half),
             Motion::Start => 0,

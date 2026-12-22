@@ -157,7 +157,7 @@ pub(super) fn went_on(
         }
         _ => None,
     };
-    view.stop_at(pages::last_stop(content, inputs, laid.map()));
+    view.stop_at(pages::last_stop(content, inputs, laid.map(), rows));
     view.grown(heights, laid.is_whole());
     // The place the view waited for, which the lines may hold now, with a
     // window of lines past it: a piece of work may have laid out less.

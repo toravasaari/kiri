@@ -239,18 +239,26 @@ pub const COMMANDS: &[Command] = {
         ),
         Command::new(
             Moving,
-            &[Char(' '), Char('f'), Ctrl('f'), Ctrl('v'), Key::PageDown],
-            "Space f PgDn",
+            &[Char(' '), Char('f'), Ctrl('f'), Ctrl('v')],
+            "Space f",
             "down a page",
-            Move(PageDown),
+            Move(TurnDown),
         ),
         Command::new(
             Moving,
-            &[Char('b'), Ctrl('b'), Key::PageUp],
-            "b PgUp",
+            &[Char('b'), Ctrl('b')],
+            "b",
             "up a page",
-            Move(PageUp),
+            Move(TurnUp),
         ),
+        Command::new(
+            Moving,
+            &[Key::PageDown],
+            "PgDn",
+            "down a window",
+            Move(PageDown),
+        ),
+        Command::new(Moving, &[Key::PageUp], "PgUp", "up a window", Move(PageUp)),
         Command::new(
             Moving,
             &[Char('d'), Ctrl('d')],
@@ -619,18 +627,16 @@ mod tests {
             Key::Up,
         ];
         moves(&up, Motion::Up(1));
-        let page_down = [
+        let turn_down = [
             Key::Char(' '),
             Key::Char('f'),
             Key::Ctrl('f'),
             Key::Ctrl('v'),
-            Key::PageDown,
         ];
-        moves(&page_down, Motion::PageDown);
-        moves(
-            &[Key::Char('b'), Key::Ctrl('b'), Key::PageUp],
-            Motion::PageUp,
-        );
+        moves(&turn_down, Motion::TurnDown);
+        moves(&[Key::Char('b'), Key::Ctrl('b')], Motion::TurnUp);
+        moves(&[Key::PageDown], Motion::PageDown);
+        moves(&[Key::PageUp], Motion::PageUp);
         moves(&[Key::Char('d'), Key::Ctrl('d')], Motion::HalfPageDown);
         moves(&[Key::Char('u'), Key::Ctrl('u')], Motion::HalfPageUp);
         moves(&[Key::Char('g'), Key::Char('<'), Key::Home], Motion::Start);

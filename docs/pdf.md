@@ -485,13 +485,16 @@ it out, as it does an image file.
   settles the page, and until the next move every `v` takes it: going into the
   fit as above, and leaving the fit, the page whose top the reader is at, or
   from inside a page the one with the most rows. `z` and `Z` leave the fit and
-  step from it (the run's zoom is one value with the fit, `RunZoom`). In the
-  fit a page down goes to the top of the next page, and a page up to the top
-  of this page, or of the one above from its top (`src/session/pages.rs`), so
-  that a page turn is one page whatever its shape. The last page's top is the
-  last stop of the view: no move goes below it, and `G` and `End` put it at
-  the top of the window. A last page shorter than the window stands there with
-  nothing below it, also when the pages above would have room beside it.
+  step from it (the run's zoom is one value with the fit, `RunZoom`).
+- **Page turns.** Space and `b` stop at the tops of the pages
+  (`src/session/pages.rs`). When the rest of the page fits in the window,
+  Space goes to the next page's top, and otherwise a window down, so nothing
+  of a tall page is skipped: a page of 57 rows in a window of 23 is rows 0, 23
+  and 46, and then the next page. `b` goes the same way up, measured from the
+  last row of the page above. `PgDn` and `PgUp` move a window. When the last
+  page fits in the window, its top is the last stop of the view at any zoom,
+  with empty rows below it where the page is short: no move goes below it,
+  and `G` and `End` put it at the top of the window.
 - **The key.** A page is keyed by the number of the document in the session,
   its number and the width it is drawn at, which is the width of its box,
   so that the picture is as big as the box and nothing scales it. The
@@ -517,7 +520,9 @@ it out, as it does an image file.
   stays until the reader moves. A zoom, the fit, a window of another size, a
   rest, a picture that comes, the end of a hold and a reload are not moves. A
   reader who came to the end, by `G`, `End` or by scrolling there, stays at
-  the end of each new layout, also through `v` and back. A reader inside a
+  the end of each new layout, also through `v` and back. At a page's top the
+  place is that page, also at the end of the view, where only `G` and `End`
+  mean the end. A reader inside a
   page stays on it, as far into it in proportion as they were, to the nearest
   row; a blank line between two pages stays the top line. The place is kept as
   the reader came to it (`pages::PagePlace`) and not read off the view of each

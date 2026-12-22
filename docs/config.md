@@ -926,9 +926,12 @@ terminal passes Ctrl with the wheel on to kiri is the terminal's choice.
 On a PDF `v` fits each page to the window's height instead of the zoom, puts
 the page at the top of the window there, and the status line says `zoom: fit
 page`; `v` again goes back to the zoom, and `z` and `Z` leave the fit and step
-from it. In the fit Space, `PgDn`, `b` and `PgUp` go to the top of a page, and
-the top of the last page is as far as the view goes: `G` and `End` put it at
-the top of the window.
+from it.
+
+On a PDF Space and `b` stop at the tops of the pages, taking a window at a time
+through a page taller than the window, and `PgDn` and `PgUp` move a window.
+The top of a last page that fits in the window is as far as the view goes: `G`
+and `End` put it at the top of the window.
 
 Blocks that reading mode lays out as cells do not zoom: an image file shown
 alone, an error and the header of a file. They stay as the text layout draws

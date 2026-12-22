@@ -4,7 +4,7 @@
 //! noted when it starts, and page 1 comes at the width the window opens with.
 
 use super::pdf_ahead::{A4_HEIGHT, COLUMNS, ROWS, caps, pages, pages_of, planner};
-use super::pdf_fit::arriving;
+use super::pdf_place::arriving;
 use super::pdf_resize::{first_page_comes_at, wide};
 use super::*;
 use crate::images::Loads;
@@ -160,8 +160,22 @@ fn a_reread_is_no_move_between_two_vs() {
     // below it has more rows in the window.
     let tiny = (600.0, 60.0);
     let portrait = (600.0, A4_HEIGHT);
-    let document = super::pdf_fit::pages_of(&[portrait, tiny, portrait, portrait]);
+    let document = super::pdf_place::pages_of(&[portrait, tiny, portrait, portrait]);
     let keys: [&[u8]; 5] = [b"v", b" ", b"v", b"r", b"v"];
     let top = top_after_a_reread(&keys, &document, document.clone());
     assert!(top.contains("⟦p2 r0"), "{top}");
+}
+
+#[test]
+fn a_reread_that_adds_pages_leaves_a_reader_at_a_pages_top_there() {
+    // Space, Space end at the third page's top, the last stop: the place is
+    // that page. `G` is going to the end.
+    let sheets = |count| pages_of(count, 345.0);
+    for (keys, page) in [
+        ([b" ".as_slice(), b" ", b"r"].as_slice(), "p3 r0"),
+        (&[b"G", b"r"], "p5 r0"),
+    ] {
+        let top = top_after_a_reread(keys, &sheets(3), sheets(5));
+        assert!(top.contains(&format!("⟦{page}")), "{keys:?}: {top}");
+    }
 }

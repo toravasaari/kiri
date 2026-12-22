@@ -100,7 +100,7 @@ fn a_wheel_burst_up_from_the_end_never_shows_a_stand_in_and_moves_three_rows_a_n
 
 #[test]
 fn a_page_down_run_never_shows_a_stand_in_and_moves_alike_each_time() {
-    let mut keys: Vec<&[u8]> = vec![b" "; 120];
+    let mut keys: Vec<&[u8]> = vec![b"\x1b[6~"; 120];
     keys.push(b"q");
     let seen = screens(100, &keys);
     seen.iter()

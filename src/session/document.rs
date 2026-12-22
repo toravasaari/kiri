@@ -25,7 +25,7 @@ use crate::session::reveal::Seen;
 use crate::session::search::Search;
 use crate::session::settings_change;
 use crate::session::sources::ViewId;
-use crate::session::view::{Anchor, Need};
+use crate::session::view::{Anchor, Need, View};
 use crate::typeset::color::Rgb;
 use crate::typeset::compare::{self, Comparison};
 use crate::typeset::diagnostic::{Code, Diagnostic};
@@ -593,11 +593,12 @@ impl DocumentState {
     }
 
     /// Forgets the last move to a file, and lets go of the reader's place in
-    /// the pages of a PDF, once the view's top, now on the line `top`, has
-    /// moved from where each of them left it.
-    pub(crate) fn moved(&mut self, top: usize) {
+    /// the pages of a PDF, once `view` has moved from where each of them left
+    /// it.
+    pub(crate) fn moved(&mut self, view: &View) {
+        let top = view.top();
         self.went = self.went.filter(|went| went.top == top);
-        self.next.page = (self.next.page.take()).filter(|held| held.value().put_at(top));
+        self.next.page = (self.next.page.take()).filter(|held| held.value().stays_in(view));
         self.bar.moved(top);
     }
 

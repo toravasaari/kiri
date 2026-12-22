@@ -12,8 +12,11 @@
 //! - a place is a function of the zoom and the window's size, so that when
 //!   they are what they were, with no move and no `v` in between, the reader
 //!   is on the row they were on;
-//! - in the fit `v` and the page moves land on the top of a page, and the
-//!   last page's top is the last stop;
+//! - Space and `b` stop at the tops of the pages, taking a window where the
+//!   rest of the page is taller than it, and PgDn and PgUp move a window;
+//! - the top of a last page that fits in the window is the last stop, and a
+//!   reader at a page's top is on that page, also there;
+//! - `v` lands on the top of a page;
 //! - `v` takes the page with the most rows in the window, or the reader's own
 //!   where the view does not show their place, and the same page again until
 //!   the reader moves.
@@ -24,7 +27,7 @@ use std::rc::Rc;
 use proptest::prelude::*;
 
 use super::pdf_ahead::drive_window;
-use super::pdf_fit::pages_of;
+use super::pdf_place::pages_of;
 use super::pdf_zoom::text;
 use super::*;
 use crate::images::Source;
@@ -42,9 +45,11 @@ const REST_READS: usize = 8;
 /// What the reader or the window does.
 #[derive(Clone, Copy, Debug)]
 enum Event {
-    /// `j`, `k`, Space, `b`, `d` and `u`.
+    /// `j`, `k`, Space, `b`, PgDn, PgUp, `d` and `u`.
     Down,
     Up,
+    TurnDown,
+    TurnUp,
     PageDown,
     PageUp,
     HalfDown,
@@ -74,8 +79,10 @@ impl Event {
         Some(match self {
             Self::Down => b"j",
             Self::Up => b"k",
-            Self::PageDown => b" ",
-            Self::PageUp => b"b",
+            Self::TurnDown => b" ",
+            Self::TurnUp => b"b",
+            Self::PageDown => b"\x1b[6~",
+            Self::PageUp => b"\x1b[5~",
             Self::HalfDown => b"d",
             Self::HalfUp => b"u",
             Self::First => b"g",
@@ -176,11 +183,12 @@ impl Model {
         usize::from(self.size.1) - 1
     }
 
-    /// The last line the top of the view can be: in the fit the last page's
-    /// top, and otherwise the one that leaves two empty rows after the end.
+    /// The last line the top of the view can be: the top of the last page
+    /// when it fits in the window, and otherwise the one that leaves two
+    /// empty rows after the end.
     fn last_top(&self) -> usize {
         let pages = self.pages.len();
-        if self.zoom.fit_page {
+        if self.heights()[pages - 1] <= self.window() {
             return self.start(pages - 1);
         }
         let total = self.start(pages) - 1;
@@ -239,7 +247,9 @@ impl Model {
         if top == 0 {
             return Place::Start;
         }
-        if top == self.last_top() {
+        // At a page's top the place is that page, also at the last stop.
+        let at_a_top = matches!(self.shows(top), Some((_, 0)));
+        if top == self.last_top() && !at_a_top {
             return Place::End;
         }
         match self.shows(top) {
@@ -273,24 +283,39 @@ impl Model {
         }
     }
 
+    /// Space: the next page's top when the rest of this one fits in the
+    /// window, and a window otherwise.
+    fn turn_down(&mut self) {
+        let page = self.page_at_or_above(self.top);
+        let end = self.start(page) + self.heights()[page];
+        if end.saturating_sub(self.top) > self.window() {
+            self.go(self.top + self.window());
+        } else if page + 1 < self.pages.len() {
+            self.go(self.start(page + 1));
+        }
+    }
+
+    /// `b`: up from the last row above the top, to the top of its page when
+    /// all of the page down to it fits in the window, and a window otherwise.
+    fn turn_up(&mut self) {
+        let Some(last) = (0..self.top).rev().find(|&line| self.shows(line).is_some()) else {
+            return;
+        };
+        let start = self.start(self.page_at_or_above(last));
+        match last + 1 - start <= self.window() {
+            true => self.go(start),
+            false => self.go(last + 1 - self.window()),
+        }
+    }
+
     fn event(&mut self, event: Event) {
         let fit = self.zoom.fit_page;
         match event {
             Event::Down => self.go(self.top + 1),
             Event::Up => self.go(self.top.saturating_sub(1)),
-            Event::PageDown if fit => {
-                let next = self.page_at_or_above(self.top) + 1;
-                if next < self.pages.len() {
-                    self.go(self.start(next));
-                }
-            }
+            Event::TurnDown => self.turn_down(),
+            Event::TurnUp => self.turn_up(),
             Event::PageDown => self.go(self.top + self.window()),
-            Event::PageUp if fit => {
-                if self.top > 0 {
-                    let above = self.page_at_or_above(self.top - 1);
-                    self.go(self.start(above));
-                }
-            }
             Event::PageUp => self.go(self.top.saturating_sub(self.window())),
             Event::HalfDown => self.go(self.top + self.window() / 2),
             Event::HalfUp => self.go(self.top.saturating_sub(self.window() / 2)),
@@ -453,7 +478,9 @@ fn event() -> impl Strategy<Value = Event> {
     prop_oneof![
         2 => Just(Event::Down),
         2 => Just(Event::Up),
-        2 => Just(Event::PageDown),
+        2 => Just(Event::TurnDown),
+        1 => Just(Event::TurnUp),
+        1 => Just(Event::PageDown),
         1 => Just(Event::PageUp),
         1 => Just(Event::HalfDown),
         1 => Just(Event::HalfUp),
