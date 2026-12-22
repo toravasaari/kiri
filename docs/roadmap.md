@@ -870,6 +870,8 @@ Needs G6.12.2.
 ##### 4.12.2.7 A PDF in a document
 
 - `![](figure.pdf)` in a document shows its first page as a picture.
+- A document with several PDFs is held to one limit on new workers, not one
+  per PDF.
 
 ##### 4.12.2.8 A password for an encrypted PDF
 
@@ -883,13 +885,13 @@ Needs 4.12.2.1.
 - The links of a PDF's pages work: an address opens, and a link inside the
   PDF goes to its page.
 
-##### 4.12.2.10 A limit on new workers
+##### 4.12.2.10 A limit on new workers (done)
 
 Needs 4.12.2.1.
 
-- A document whose pages keep ending their worker gets no new worker after
-  a few in a row, and a test counts the workers started with no input, so
-  that a hostile PDF cannot keep kiri starting them.
+- A document whose pages keep ending their worker gets no new worker once
+  too many have ended, and a test counts the workers started with no input,
+  so that a hostile PDF cannot keep kiri starting them.
 
 #### 4.12.3 Several images
 
@@ -927,6 +929,8 @@ The counterpart of several files (4.9.2) for images.
   to be zoomed further than a PNG allows, may be drawn as SVG instead,
   behind an option of its own; PNG stays the normal path, as the more
   reliable one.
+- Zooming past the edges of the terminal, for images, SVG and PDF pages: the
+  picture scrolls sideways, and Ctrl+wheel zooms at the pointer's place.
 - Tab and Shift+Tab stop at every image, not only at animated ones (4.4),
   as a start for opening one.
 
