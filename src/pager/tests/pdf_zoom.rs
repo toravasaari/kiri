@@ -173,6 +173,9 @@ fn v_remembers_nothing() {
     let ran = paged(&pages_sized(3, PORTRAIT), 120, &[b"v", b"v"]);
     assert_eq!(ran.said, ["zoom: 40 %"]);
     assert_eq!(ran.tops, ["p1 r0"]);
+    // From inside the page it is the same page's top again.
+    let ran = paged(&pages_sized(3, PORTRAIT), 120, &[b"v", b"j", b"v"]);
+    assert_eq!(ran.tops, ["p1 r0", "p1 r1", "p1 r0"]);
     // A window that grows does not refit: the page stays 23 rows.
     let typed = [b"x".as_slice(), b"v", b"x", b"x", b"x", b"q"];
     let sizes = [[(120, ROWS); 2].as_slice(), &[(120, 40); 4]].concat();

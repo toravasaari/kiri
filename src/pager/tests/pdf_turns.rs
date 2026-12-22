@@ -111,6 +111,15 @@ fn the_top_of_a_last_page_that_fits_is_the_last_stop() {
 }
 
 #[test]
+fn the_last_stop_is_the_last_pages_top_at_any_zoom() {
+    // At 90 % a page is 21 rows and fits; at 110 % it is 26 and does not.
+    let ran = run(&pages_sized(3, SHEET), 120, &[b"Z", b"G"]);
+    assert_eq!(ran.tops.last().unwrap(), "p3 r0", "{:?}", ran.tops);
+    let ran = run(&pages_sized(3, SHEET), 120, &[b"z", b"G"]);
+    assert_eq!(ran.tops.last().unwrap(), "p3 r5", "{:?}", ran.tops);
+}
+
+#[test]
 fn a_last_page_taller_than_the_window_ends_as_before() {
     // Two empty rows under the end: row 36 of 57.
     let ran = run(&pages_sized(2, PORTRAIT), 120, &[b"G"]);
