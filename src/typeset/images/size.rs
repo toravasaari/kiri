@@ -251,6 +251,12 @@ fn natural_width(wide: f64, cell: (u16, u16)) -> f64 {
     wide * CSS_PIXELS_PER_POINT * css_pixel(cell)
 }
 
+/// The width in terminal pixels of a page `wide` points wide at the zoom of
+/// `room`, before the room holds it.
+fn zoomed_width(wide: f64, room: PageRoom) -> f64 {
+    natural_width(wide, room.cell) * f64::from(room.zoom) / 100.0
+}
+
 /// The room a PDF page is shown in: the window's width, the rows an image
 /// may cover, the size of a cell and the zoom. The keys of the pages follow
 /// it, as those of headings follow the cell.
@@ -346,7 +352,7 @@ pub fn page_fit(points: (f64, f64), room: PageRoom) -> Option<PageFit> {
     }
     let largest = f64::from(LARGEST_PAGE);
     let window = (f64::from(room.columns) * cell_width).min(largest);
-    let zoomed = natural_width(wide, room.cell) * f64::from(room.zoom) / 100.0;
+    let zoomed = zoomed_width(wide, room);
     // The widest the page is drawn, in whole pixels.
     let max_width = window.min(zoomed).round().max(1.0);
     let max_height = (f64::from(room.rows) * cell_height).min(largest);
@@ -410,7 +416,7 @@ pub struct PageZoom {
 /// How large a page of `points` is shown in `room`.
 pub fn page_zoom(points: (f64, f64), room: PageRoom) -> PageZoom {
     let natural = natural_width(points.0, room.cell);
-    let zoomed = (natural * f64::from(room.zoom) / 100.0).round();
+    let zoomed = zoomed_width(points.0, room).round();
     match page_fit(points, room) {
         Some(fit) if f64::from(fit.size.width) < zoomed => PageZoom {
             percent: (f64::from(fit.size.width) / natural * 100.0).round() as u16,

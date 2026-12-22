@@ -16,7 +16,7 @@ use crate::session::fade::{Fade, WARNING_STAY};
 use crate::session::far_pages::page_on;
 use crate::session::files::Files;
 use crate::session::links::Kind;
-use crate::session::pages::drawn_pdf;
+use crate::session::pages::{drawn_pdf, page_of, page_start};
 use crate::session::panels::{self, Panel, Placed, Shape};
 use crate::session::reveal::Seen;
 use crate::session::sidebar;
@@ -30,7 +30,7 @@ use crate::typeset::images::size::PageRoom;
 use crate::typeset::inputs::Inputs;
 use crate::typeset::layout::layers::Marks;
 use crate::typeset::locate::Map;
-use crate::typeset::model::{Block, PdfPage};
+use crate::typeset::model::PdfPage;
 use crate::typeset::style::{self, Line, Span, Style};
 use crate::typeset::wrap;
 
@@ -397,16 +397,15 @@ impl<'a> Layout<'a> {
     /// pages of a PDF are shown.
     pub(crate) fn top_page(&self) -> Option<(&'a PdfPage, PageRoom)> {
         let room = self.shown.pages?;
-        let Content::Document(document) = self.shown.content else {
-            return None;
-        };
         let page = (self.view.top()..self.lines.len())
             .filter_map(|line| page_on(self.map, line))
-            .find_map(|block| match document.blocks.get(block) {
-                Some(Block::PdfPage(page)) => Some(page),
-                _ => None,
-            })?;
+            .find_map(|number| page_of(self.shown.content, &page_start(number)))?;
         Some((page, room))
+    }
+
+    /// Whether a zoom is seen now: in reading mode, and on the pages of a PDF.
+    pub(crate) fn shows_zoom(&self) -> bool {
+        self.status.reading || self.shown.pages.is_some()
     }
 
     /// What the lines say of where a range is: the map and the lines.

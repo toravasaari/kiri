@@ -15,7 +15,7 @@ use crate::session::edition::{Aligned, Held, Moves};
 use crate::session::far_pages::{self, page_on};
 use crate::session::frame::Layout;
 use crate::session::reveal::Show;
-use crate::session::state::State;
+use crate::session::state::{State, zoom_words};
 use crate::session::step::Effect;
 use crate::session::view::{Anchor, Motion, View};
 use crate::typeset::driver::Content;
@@ -31,7 +31,7 @@ use crate::typeset::position::Pos;
 pub(crate) fn zoom_said(points: (f64, f64), room: PageRoom) -> String {
     let shown = page_zoom(points, room);
     let star = if shown.held { "*" } else { "" };
-    format!("zoom: {} %{star}", shown.percent)
+    zoom_words(shown.percent) + star
 }
 
 impl State {
@@ -286,7 +286,7 @@ fn most_seen(layout: &Layout) -> Option<usize> {
 }
 
 /// The page of a lone PDF that `pos` is in.
-fn page_of<'a>(content: Content<'a>, pos: &Pos) -> Option<&'a PdfPage> {
+pub(crate) fn page_of<'a>(content: Content<'a>, pos: &Pos) -> Option<&'a PdfPage> {
     let Content::Document(document) = content else {
         return None;
     };
@@ -379,6 +379,6 @@ fn page_at_or_above(map: &Map, end: usize) -> Option<(usize, usize)> {
 
 /// The place where page `page`, counted from 0, starts: the block of a lone
 /// PDF that it is.
-fn page_start(page: usize) -> Pos {
+pub(crate) fn page_start(page: usize) -> Pos {
     Pos::block(0, &[page])
 }

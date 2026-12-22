@@ -282,6 +282,11 @@ pub(super) enum Missing {
     Shown,
 }
 
+/// What the status line says of a zoom of `percent`.
+pub(crate) fn zoom_words(percent: u16) -> String {
+    format!("zoom: {percent} %")
+}
+
 impl State {
     /// Nothing done yet, with `settings` taken up.
     pub(crate) fn with(settings: &PagerSettings) -> Self {
@@ -1274,13 +1279,7 @@ impl State {
         let larger = to == ZoomTo::Larger;
         let zoom = match (to, layout.top_page()) {
             (ZoomTo::Normal, _) => DEFAULT_ZOOM,
-            (_, Some((page, room))) => {
-                let room = PageRoom {
-                    zoom: self.zoom,
-                    ..room
-                };
-                page_zoom_step(page.points(), room, larger)
-            }
+            (_, Some((page, room))) => page_zoom_step(page.points(), room, larger),
             (_, None) => zoom_step(self.zoom, larger),
         };
         self.set_zoom(zoom, layout.top_page(), layout, now)
@@ -1312,11 +1311,11 @@ impl State {
         let said = if let Some((page, room)) = said_of {
             zoom_said(page.points(), PageRoom { zoom, ..room })
         } else {
-            let later = match layout.status.reading || layout.shown.pages.is_some() {
+            let later = match layout.shows_zoom() {
                 true => "",
                 false => " (reading mode)",
             };
-            format!("zoom: {zoom} %{later}")
+            zoom_words(zoom) + later
         };
         self.told = Some(Told::fading(said, now));
         vec![
@@ -1633,7 +1632,7 @@ impl State {
     ) -> Result<Vec<Effect>, Action> {
         let in_bar = through && under.is_some_and(|under| under.role == Role::Contents);
         if !in_bar {
-            if ctrl && (layout.status.reading || layout.shown.pages.is_some()) {
+            if ctrl && layout.shows_zoom() {
                 return Err(Action::Zoom(match down {
                     true => ZoomTo::Smaller,
                     false => ZoomTo::Larger,
