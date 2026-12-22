@@ -58,9 +58,10 @@ it a window at a time; `b` comes back the same way. `PgDn` and `PgUp` move a
 window everywhere.
 
 Press `v` with the third page, four times as tall as wide, in most of the
-window: it is a thin strip as high as the window. Press `Z` and then `G`: the
-top of the last page stays at the top of the window, with empty rows below it,
-and no key goes further down.
+window: it is a thin strip as high as the window, and `G` and `j` go no further
+than its top. In a window of 42 rows or more, press `Z` too: the page gets
+lower than the window, its top stays at the window's, empty rows show below it,
+and `j` still goes no further.
 
 A zoom pressed with a page's top scrolled past keeps you on that page, as far
 into it as you were. Press `G` and then `z` or `Z`: you stay at the end.

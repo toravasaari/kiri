@@ -481,8 +481,8 @@ it out, as it does an image file.
   `z` and `Z` go on from it; past the ends of their steps the key that points
   inward goes to 50 % or 200 %, and the other keeps the value. Nothing is
   remembered: `v` again does not go back, and a window of another size does
-  not fit the page again. `V` sets 100 % again, keeping the place, wherever
-  `z` works. Nothing happens on a window whose height is not known.
+  not fit the page again. `v` does nothing in a window whose height is not
+  known. `V` sets 100 % again, keeping the place, wherever `z` works.
 - **Page turns.** Space and `b` stop at the tops of the pages
   (`src/session/pages.rs`). When the rest of the page fits in the window,
   Space goes to the next page's top, and otherwise a window down, so nothing
