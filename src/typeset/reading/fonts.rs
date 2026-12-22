@@ -4,9 +4,9 @@
 //!
 //! This `Fonts` lays text out with parley in the shared database
 //! (`src/typeset/fonts.rs`), and builds parley's contexts on the first layout.
-//! It memory-maps the font files of the database: `collection()` calls
-//! `make_shared_face_data` for each file, once for all its faces. That is I/O
-//! inside typesetting. The system's fonts are scanned by `src/load/fonts.rs`.
+//! It memory-maps the font files of the database: `collection()` asks
+//! `typeset::fonts::face_data` for each file, once for all its faces. That is
+//! I/O inside typesetting. The system's fonts are scanned by `src/load/fonts.rs`.
 
 use std::cell::RefCell;
 use std::collections::HashSet;
@@ -98,18 +98,12 @@ fn collection(database: &fontdb::Database) -> Collection {
         .map(|face| (face.id, face.source.clone()))
         .collect();
     for (id, source) in faces {
-        let data = match source {
-            fontdb::Source::File(path) | fontdb::Source::SharedFile(path, _) => {
-                if !files.insert(path) {
-                    continue;
-                }
-                // SAFETY: the file is mapped as resvg maps it for SVG text,
-                // which also takes font files not to change while kiri runs.
-                unsafe { database.make_shared_face_data(id) }.map(|(data, _)| data)
-            }
-            fontdb::Source::Binary(data) => Some(data),
-        };
-        if let Some(data) = data {
+        if let fontdb::Source::File(path) | fontdb::Source::SharedFile(path, _) = source
+            && !files.insert(path)
+        {
+            continue;
+        }
+        if let Some((data, _)) = fonts::face_data(&mut database, id) {
             collection.register_fonts(Blob::new(data), None);
         }
     }

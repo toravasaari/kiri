@@ -15,6 +15,9 @@ use std::sync::{Arc, OnceLock};
 
 use resvg::usvg::{self, fontdb};
 
+/// The bytes of a font file and the index of a face in it.
+pub(crate) type FaceData = (Arc<dyn AsRef<[u8]> + Send + Sync>, u32);
+
 /// The fonts that text is drawn with. They are loaded when the first text
 /// needs them, so a document without SVGs or reading mode never reads the
 /// system's fonts. One `Fonts` is shared by everything that draws text, by
@@ -118,6 +121,16 @@ impl Fonts {
             usvg::FontdbResolver::new(move || database)
         })
     }
+}
+
+/// The bytes of the file that the face `id` of `database` is in, and the
+/// face's index there, or `None` when the file cannot be read. A file on
+/// disk is mapped into memory, not read, once for all its faces, and
+/// `database` keeps the map.
+pub(crate) fn face_data(database: &mut fontdb::Database, id: fontdb::ID) -> Option<FaceData> {
+    // SAFETY: the file is mapped as resvg maps it for SVG text, which also
+    // takes font files not to change while kiri runs.
+    unsafe { database.make_shared_face_data(id) }
 }
 
 /// What tells a face from another, as text: its family names, weight, style
