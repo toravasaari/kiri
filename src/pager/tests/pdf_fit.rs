@@ -128,13 +128,13 @@ fn v_from_deep_in_a_page_stays_on_it_at_the_same_place_in_proportion() {
 
 #[test]
 fn a_second_v_goes_back_also_when_the_first_stopped_at_the_end() {
-    // From row 30 of the last page the fit's view cannot go below row 2.
+    // From row 30 of the last page the fit's view cannot go below its top.
     let mut keys = vec![b"G".as_slice()];
     keys.extend(vec![b"k".as_slice(); 6]);
     keys.extend([b"v".as_slice(), b"v"]);
     let ran = run(&pages_sized(6, PORTRAIT), 120, &keys);
     let tops = &ran.tops[ran.tops.len() - 3..];
-    assert_eq!(tops, ["p6 r30", "p6 r2", "p6 r30"]);
+    assert_eq!(tops, ["p6 r30", "p6 r0", "p6 r30"]);
 }
 
 /// `keys`, each followed by a rest: reads without a key for longer than the
@@ -144,6 +144,27 @@ fn rested<'a>(keys: &[&'a [u8]]) -> Vec<&'a [u8]> {
     (keys.iter())
         .flat_map(|&key| [key].into_iter().chain(rest))
         .collect()
+}
+
+#[test]
+fn in_the_fit_the_last_pages_top_is_the_last_stop() {
+    // A full page: `G` and `End` do not cut its top, and a page down and a
+    // line down end there.
+    for keys in [
+        [b"v".as_slice(), b"G"].as_slice(),
+        &[b"v", b"\x1b[F"],
+        &[b"G", b"v"],
+        &[b"v", b" ", b" ", b" ", b"j"],
+    ] {
+        let ran = run(&pages_sized(3, PORTRAIT), 120, keys);
+        assert_eq!(ran.tops.last().unwrap(), "p3 r0", "{keys:?}");
+    }
+    // A last page much shorter than the window stands at the top all the
+    // same, with nothing below it.
+    for keys in [[b"v".as_slice(), b"G"], [b"G", b"v"]] {
+        let ran = run(&pages_sized(3, LANDSCAPE), 40, &keys);
+        assert_eq!(ran.tops.last().unwrap(), "p3 r0", "{keys:?}");
+    }
 }
 
 #[test]

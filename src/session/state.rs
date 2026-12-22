@@ -426,7 +426,7 @@ impl State {
         view: Option<View>,
         (heights, (lines, map), (rows, whole)): Laid,
         (tintable, now): (bool, Instant),
-        covers: Vec<Range<usize>>,
+        (covers, stop): (Vec<Range<usize>>, Option<usize>),
     ) -> View {
         let doc = doc!(self);
         let need = (doc.edition.as_ref())
@@ -434,6 +434,7 @@ impl State {
             .and_then(|(edition, held)| held.get(edition).cloned());
         let Some(old) = view else {
             let mut view = View::new(heights, rows).covering(covers);
+            view.stop_at(stop);
             view.set_whole(whole);
             return view;
         };
@@ -447,6 +448,7 @@ impl State {
         // Without an anchor, as in a step test that did not lay the
         // document out through the pager, the top line stays the same line.
         let mut view = View::at(heights.clone(), rows, old.top()).covering(covers);
+        view.stop_at(stop);
         view.set_whole(whole);
         if let Some(anchor) = anchor {
             view.restore(&anchor, map, exact);

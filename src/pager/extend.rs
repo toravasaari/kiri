@@ -15,6 +15,7 @@ use std::time::Instant;
 
 use super::ready;
 use crate::present::output;
+use crate::session::pages;
 use crate::session::reveal;
 use crate::session::reveal::Show;
 use crate::session::view::{Anchor, Need, View};
@@ -156,6 +157,7 @@ pub(super) fn went_on(
         }
         _ => None,
     };
+    view.stop_at(pages::last_stop(content, inputs, laid.map()));
     view.grown(heights, laid.is_whole());
     // The place the view waited for, which the lines may hold now, with a
     // window of lines past it: a piece of work may have laid out less.

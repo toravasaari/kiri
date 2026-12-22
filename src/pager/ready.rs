@@ -26,6 +26,7 @@ use crate::session::follow::Left;
 use crate::session::frame::{Chrome, Layout, Shown, Status};
 use crate::session::history::Ahead;
 use crate::session::look::Look;
+use crate::session::pages;
 use crate::session::settings::{Follow, PagerSettings};
 use crate::session::sources::{Session, Source, SourceId, ViewId};
 use crate::session::state::{Backgrounds, NOTHING_TO_FOLLOW, State, Told};
@@ -253,8 +254,11 @@ pub(crate) fn viewed(
     let sized = (heights, (laid.lines(), laid.map()), (rows, laid.is_whole()));
     let (_, sources) = layouts::named(session, view, content);
     let files = Files::new(&sources, laid.map(), laid.len());
-    let covers = state.covers(&files);
-    let shown = state.view_for(place, sized, (tintable(inputs), now), covers);
+    let held = (
+        state.covers(&files),
+        pages::last_stop(content, inputs, laid.map()),
+    );
+    let shown = state.view_for(place, sized, (tintable(inputs), now), held);
     if state
         .document_mut()
         .refresh_bands(laid.map(), shown.uncovered())

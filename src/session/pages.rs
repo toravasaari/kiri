@@ -189,6 +189,15 @@ impl DocumentState {
     }
 }
 
+/// The line the last page of a PDF starts on, in the fit, where its top is
+/// the last stop of the view; `None` elsewhere, and until the layout has
+/// come to that page.
+pub(crate) fn last_stop(content: Content, inputs: &Inputs, map: &Map) -> Option<usize> {
+    inputs.page_room().fit_rows?;
+    let pages = drawn_pdf(content, inputs)?.blocks.len();
+    map.line_of(&page_start(pages.checked_sub(1)?))
+}
+
 /// The document of `content` when it is a PDF whose pages are drawn as
 /// pictures on a terminal of `inputs`.
 pub(crate) fn drawn_pdf<'a>(content: Content<'a>, inputs: &Inputs) -> Option<&'a Document> {

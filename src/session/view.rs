@@ -124,6 +124,9 @@ pub struct View {
     /// top line: what of the stream is past a file's first name row. Empty
     /// for a lone document and where print mode has no view.
     covers: Vec<Range<usize>>,
+    /// The line that is the last one the top can be, when not the last page's
+    /// top: the last page of a PDF in the fit.
+    stop: Option<usize>,
 }
 
 impl View {
@@ -157,10 +160,18 @@ impl View {
             whole: true,
             need: None,
             covers: Vec::new(),
+            stop: None,
         };
         view.extend(heights);
         view.top = top.min(view.last_top());
         view
+    }
+
+    /// Makes line `line`, when there is one, the last one the top can be, in
+    /// place of the top of the last page: further down than it or not.
+    pub(crate) fn stop_at(&mut self, line: Option<usize>) {
+        self.stop = line;
+        self.top = self.top.min(self.last_top());
     }
 
     /// Adds lines of `heights` rows each after the lines the view has.
@@ -447,8 +458,12 @@ impl View {
 
     /// The top of the last page: the first line from which the rest of
     /// the document fits in the window above [`BOTTOM_MARGIN`] empty rows.
-    /// A document that fits in the window has no other page.
+    /// A document that fits in the window has no other page. With a stop,
+    /// that line.
     fn last_top(&self) -> usize {
+        if let Some(stop) = self.stop {
+            return stop.min(self.heights.len().saturating_sub(1));
+        }
         if self.total <= self.rows {
             return 0;
         }
