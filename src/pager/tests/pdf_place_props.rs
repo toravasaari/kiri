@@ -436,6 +436,14 @@ fn event() -> impl Strategy<Value = Event> {
     ]
 }
 
+#[test]
+fn a_line_down_after_a_window_shrinks_around_one_small_page_keeps_the_rule() {
+    // A case the property once failed on: the page and its band are a few
+    // rows, and all of the document is in the window.
+    let events = [Event::Resize(30, 14), Event::Down];
+    assert_eq!(differs(&[TINY], &events), None);
+}
+
 proptest! {
     #![proptest_config(props_config())]
 
