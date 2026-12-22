@@ -102,6 +102,21 @@ pub(super) fn driven_on(
     (tops, seen.pop().unwrap())
 }
 
+// The shapes of pages the pager's PDF tests share, in points.
+
+/// A page as tall as an A4: at 100 % it is 800 pixels wide, 57 rows, and
+/// taller than a window of [`ROWS`].
+pub(super) const PORTRAIT: (f32, f32) = (600.0, A4_HEIGHT);
+
+/// An A4 lying down.
+pub(super) const LANDSCAPE: (f32, f32) = (A4_HEIGHT, 600.0);
+
+/// A page much wider than tall: 14 rows at 100 %.
+pub(super) const SHORT: (f32, f32) = (600.0, 200.0);
+
+/// A page of a few rows.
+pub(super) const TINY: (f32, f32) = (600.0, 60.0);
+
 /// A page of 23 rows at 100 %, as many as the window has for the document,
 /// and of 26 at 110 %.
 pub(super) const SHEET: (f32, f32) = (600.0, 345.0);
@@ -189,10 +204,6 @@ fn a_move_up_from_the_end_and_back_is_no_longer_going_to_the_end() {
     let ran = run(&pages_sized(3, SHEET), 120, &[b"G", b"k", b"j", b"z"]);
     assert_eq!(ran.tops.last().unwrap(), "p3 r0", "{:?}", ran.tops);
 }
-
-/// A portrait page: at its natural size 800 pixels wide and taller than the
-/// window; and a landscape one.
-const PORTRAIT: (f32, f32) = (600.0, A4_HEIGHT);
 
 /// Where two page turns leave a window at 100 %, whose pages are 57 rows.
 const DEEP: [&str; 3] = ["p1 r0", "p1 r23", "p1 r46"];

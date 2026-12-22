@@ -2,14 +2,8 @@
 //! and PgUp move a window, and a last page that fits in the window is the last
 //! stop.
 
-use super::pdf_ahead::{A4_HEIGHT, pages_sized};
-use super::pdf_place::{SHEET, pages_of, run};
-
-/// A page as tall as an A4: 57 rows at 100 %, in a window of 23.
-const PORTRAIT: (f32, f32) = (600.0, A4_HEIGHT);
-
-/// A page much wider than tall: 14 rows at 100 %.
-const SHORT: (f32, f32) = (600.0, 200.0);
+use super::pdf_ahead::pages_sized;
+use super::pdf_place::{PORTRAIT, SHEET, SHORT, TINY, pages_of, run};
 
 const PAGE_DOWN: &[u8] = b"\x1b[6~";
 const PAGE_UP: &[u8] = b"\x1b[5~";
@@ -105,8 +99,7 @@ fn the_top_of_a_last_page_that_fits_is_the_last_stop() {
     // the window at the start.
     let ran = run(&pages_of(&[PORTRAIT, SHORT]), 120, &[b"G"]);
     assert_eq!(ran.tops.last().unwrap(), "p2 r0");
-    let tiny = (600.0, 60.0);
-    let ran = run(&pages_of(&[tiny, tiny]), 120, &[b"G"]);
+    let ran = run(&pages_of(&[TINY, TINY]), 120, &[b"G"]);
     assert_eq!(ran.tops.last().unwrap(), "p2 r0");
 }
 

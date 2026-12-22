@@ -23,7 +23,7 @@ use std::rc::Rc;
 use proptest::prelude::*;
 
 use super::pdf_ahead::drive_window;
-use super::pdf_place::pages_of;
+use super::pdf_place::{LANDSCAPE, PORTRAIT, SHORT, TINY, pages_of};
 use super::pdf_zoom::text;
 use super::*;
 use crate::images::Source;
@@ -391,12 +391,6 @@ fn differs(pages: &[(f32, f32)], events: &[Event]) -> Option<(usize, String, [St
         (!same).then(|| (at, format!("{seen:?}"), rule))
     })
 }
-
-/// A portrait page, a landscape one and two much wider than tall.
-const PORTRAIT: (f32, f32) = (600.0, 849.0);
-const LANDSCAPE: (f32, f32) = (849.0, 600.0);
-const SHORT: (f32, f32) = (600.0, 200.0);
-const TINY: (f32, f32) = (600.0, 60.0);
 
 /// Up to four pages of any shape, which may all fit in the window; or more
 /// than any window here holds, the last one tall or short: four, or so many

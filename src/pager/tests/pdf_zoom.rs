@@ -6,7 +6,9 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use super::pdf_ahead::{A4_HEIGHT, CELL, drive_window, pages_sized};
-use super::pdf_place::{ROWS, SHEET, arriving, driven_on, pages_of, run as paged};
+use super::pdf_place::{
+    LANDSCAPE, PORTRAIT, ROWS, SHEET, TINY, arriving, driven_on, pages_of, run as paged,
+};
 use super::*;
 use crate::typeset::model::{Block, PdfPage};
 
@@ -142,12 +144,6 @@ fn z_zooms_the_pages_drawn_as_colour_cells() {
     let zoomed = run(inputs, 120, PAGE, &[b"z"]);
     assert_eq!(zoomed.said, ["zoom: 110 %"]);
 }
-
-/// A page as tall as an A4, 57 rows at 100 % and 23 at 40 %; one lying down;
-/// and one of 4 rows.
-const PORTRAIT: (f32, f32) = (600.0, A4_HEIGHT);
-const LANDSCAPE: (f32, f32) = (A4_HEIGHT, 600.0);
-const TINY: (f32, f32) = (600.0, 60.0);
 
 /// A page down by a window.
 const PAGE_DOWN: &[u8] = b"\x1b[6~";
