@@ -296,7 +296,7 @@ impl Threads {
 impl Threads {
     /// Has the worker of `queued`'s document draw its page, which then
     /// comes on `done`, unless it was stopped by then.
-    fn page(&mut self, queued: Queued, done: &Sender<Done>) {
+    pub(super) fn page(&mut self, queued: Queued, done: &Sender<Done>) {
         let Queued { job, id, stop } = queued;
         let What::Page(page) = job.compute else {
             unreachable!("only a page goes to a worker");

@@ -443,6 +443,12 @@ reload` at once. A worker that lives is still asked. A worker ended by
 `SIGBUS` for another reason than a changed file leaves the document as
 changed too.
 
+### Text left out for want of a font
+
+The handle keeps the regions that the pages it has drawn lack, as their `NOTE`
+lines told. A new worker after a crash does not forget them; reading the file
+again does. Printing asks for them after the last page.
+
 ### Reading the file again
 
 When the file changes and the pager reads it again (`r`, or following the
@@ -548,7 +554,9 @@ the system instead:
   SC, TC or KR), then the weight nearest to 400, then the families reading
   mode falls back to (`Noto Sans CJK JP`, say), then the name.
 - When no font fits, the Latin font is used as before, and the text is
-  missing. kiri does not say so.
+  missing. Printing without the pager says so on stderr, after the last page
+  and once for each region: `Japanese text is left out: no Japanese font is
+  installed`. The pager does not say it yet.
 
 The system's fonts are read only when a page asks for such a font, and the
 choice is kept while the document is open. The chosen file is mapped into

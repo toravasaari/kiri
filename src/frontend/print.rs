@@ -158,7 +158,8 @@ pub(super) fn print_files(
 /// pieces, checked as [`Held::check`] does, and let go before the next is
 /// asked, so that no more than one page's picture is held. A page the worker
 /// could not draw prints why in its place and on stderr, and the next page
-/// prints. `guard` catches Ctrl-C, SIGTERM, SIGHUP and Ctrl-\ from the first
+/// prints. After the pages, stderr tells each region whose text is left out
+/// of them for want of a font. `guard` catches Ctrl-C, SIGTERM, SIGHUP and Ctrl-\ from the first
 /// page on, so that none ends kiri in the middle of a terminal's sequence:
 /// one that comes stops the print in a page's wait or after the page being
 /// written, and is the failure. What writing came to is the inner result.
@@ -207,6 +208,12 @@ pub(super) fn print_pdf_pages(
             return Err(guard.stopped(signal));
         }
         apart = true;
+    }
+    // Once for the document, after its pages.
+    for region in worker.missing_fonts() {
+        let language = region.language();
+        let told = format!("{language} text is left out: no {language} font is installed");
+        tell(context.platform, told);
     }
     // Catches a signal that came after the last check.
     match guard.release() {

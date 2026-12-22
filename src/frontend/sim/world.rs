@@ -154,6 +154,8 @@ pub(super) struct World {
     /// The images that measure well and fail to decode, by their keys, with
     /// the failure.
     pub(super) breaking: RefCell<HashMap<ImageKey, ImageError>>,
+    /// Whether the pages of a PDF are asked of its worker.
+    pub(super) pages_by_worker: Cell<bool>,
     /// What was written to the terminal and to standard error, in order:
     /// the screen and standard output are one stream, as they are on a
     /// terminal.
@@ -224,6 +226,7 @@ impl World {
             loading: RefCell::new(Script::new()),
             measuring: RefCell::new(HashMap::new()),
             breaking: RefCell::new(HashMap::new()),
+            pages_by_worker: Cell::new(false),
             log: Arc::default(),
             seen: RefCell::new(Vec::new()),
             opened: RefCell::new(Vec::new()),
@@ -391,6 +394,12 @@ impl Runner for SimRunner {
             if matches!(queued.key(), ImageKey::Page { .. }) {
                 let page = (queued.key().clone(), self.world.elapsed.get());
                 self.world.requested.borrow_mut().push(page);
+                if self.world.pages_by_worker.get() {
+                    let (at, arrival) = (self.world.elapsed.get(), queued.arrival(done));
+                    let image = queued.drawn_by_the_worker();
+                    (self.world.coming.borrow_mut()).push(Coming { at, arrival, image });
+                    continue;
+                }
             }
             if let Some((url, base)) = queued.fetches() {
                 let fetched = (url.to_owned(), base.to_path_buf());

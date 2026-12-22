@@ -8,7 +8,7 @@ use std::time::Duration;
 use super::on_kitty;
 use super::pdf::{SIZES, drawn_width, picture};
 use crate::frontend::Failure;
-use crate::frontend::sim::{Ran, Sim, opening, plain};
+use crate::frontend::sim::{Ran, Sim, opening, pages_answer, plain};
 use crate::images::ImageError;
 use crate::session::settings::Paging;
 use crate::typeset::caps::Capabilities;
@@ -231,4 +231,61 @@ fn ctrl_c_while_the_last_page_is_written_is_not_lost() {
 #[test]
 fn ctrl_c_while_a_page_waits_ends_the_print() {
     super::wait::passes_alone_in("pdf_print", "sigint_while_the_second_page_waits");
+}
+
+/// Prints a PDF whose worker draws its pages, each `pages` of them after
+/// the line `notes` gives it.
+fn printed_by_the_worker(notes: [&str; 3]) -> Ran {
+    let [first, second, third] = notes;
+    let script = format!(
+        r#"{}
+           while read -r request number width; do
+             case $request in
+               open) dd bs=1 count=$width of=/dev/null 2>/dev/null ;;
+               page)
+                 case $number in
+                   1) printf '{first}' ;;
+                   2) printf '{second}' ;;
+                   3) printf '{third}' ;;
+                 esac
+                 bytes=$((4*width))
+                 printf 'RGBA %d %d 1\n' $bytes $width
+                 head -c $bytes /dev/zero ;;
+             esac
+           done"#,
+        pages_answer(&SIZES)
+    );
+    on_kitty(10)
+        .settings(|settings| settings.paging = Paging::Never)
+        .file_of("three-pages.pdf", THREE_PAGES)
+        .worker(&script)
+        .pages_from_the_worker()
+        .kiri(&["three-pages.pdf"])
+}
+
+#[test]
+fn a_region_with_no_font_is_told_once_after_the_last_page() {
+    let ran = printed_by_the_worker([
+        r"NOTE 0 Korea1\n",
+        r"NOTE 0 Japan1 Korea1\n",
+        r"NOTE 0 GB1 CNS1\n",
+    ]);
+    assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
+    let told: Vec<&str> = ran.err.lines().collect();
+    let said = |language: &str| {
+        format!("kiri: {language} text is left out: no {language} font is installed")
+    };
+    let languages = [
+        "Japanese",
+        "Simplified Chinese",
+        "Traditional Chinese",
+        "Korean",
+    ];
+    assert_eq!(told, languages.map(said), "{:?}", ran.err);
+}
+
+#[test]
+fn pages_that_lack_no_font_tell_nothing() {
+    let ran = printed_by_the_worker(["", "", ""]);
+    fine(&ran);
 }

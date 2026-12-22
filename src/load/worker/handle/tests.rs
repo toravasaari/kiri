@@ -940,3 +940,52 @@ fn a_changed_file_one_end_short_of_the_limit_is_told_and_a_reload_starts_a_worke
     assert_eq!(fake.pids().len(), MOST_ENDED + 1);
     fake.end();
 }
+
+/// A fake whose page 1 lacks a Japanese font and page 2 a Korean one, and
+/// which does `after` for page 3.
+fn lacking(after: &str) -> Fake {
+    Fake::new(&format!(
+        r#"case $a in
+             1) echo 'NOTE 0 Japan1' ;;
+             2) echo 'NOTE 0 Korea1' ;;
+             3) {after} ;;
+           esac
+           {DRAW}"#
+    ))
+}
+
+/// The regions `fake`'s handle tells that text is left out of.
+fn missing(fake: &Fake) -> Vec<Region> {
+    fake.handle().missing_fonts().into_iter().collect()
+}
+
+#[test]
+fn the_handle_keeps_the_regions_the_pages_of_the_document_lack() {
+    let fake = lacking(":");
+    assert_eq!(missing(&fake), []);
+    assert_eq!(height(fake.page(1)), 1);
+    assert_eq!(missing(&fake), [Region::Japan]);
+    assert_eq!(height(fake.page(2)), 2);
+    // A page that lacks none takes none away.
+    assert_eq!(height(fake.page(3)), 3);
+    assert_eq!(missing(&fake), [Region::Japan, Region::Korea]);
+}
+
+#[test]
+fn a_new_worker_after_a_crash_keeps_the_regions() {
+    let fake = lacking("kill -SEGV $$");
+    assert_eq!(height(fake.page(1)), 1);
+    assert!(fake.page(3).is_err());
+    assert_eq!(height(fake.page(2)), 2);
+    assert_eq!(fake.pids().len(), 2);
+    assert_eq!(missing(&fake), [Region::Japan, Region::Korea]);
+}
+
+#[test]
+fn a_reload_forgets_the_regions() {
+    let fake = lacking(":");
+    assert_eq!(height(fake.page(1)), 1);
+    assert!(fake.handle().reload());
+    assert_eq!(height(fake.page(2)), 2);
+    assert_eq!(missing(&fake), [Region::Korea]);
+}

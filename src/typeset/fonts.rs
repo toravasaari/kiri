@@ -159,6 +159,18 @@ pub enum Region {
     Korea,
 }
 
+impl Region {
+    /// The name of its language, as kiri tells it.
+    pub fn language(self) -> &'static str {
+        match self {
+            Region::Japan => "Japanese",
+            Region::SimplifiedChinese => "Simplified Chinese",
+            Region::TraditionalChinese => "Traditional Chinese",
+            Region::Korea => "Korean",
+        }
+    }
+}
+
 #[cfg(feature = "pdf")]
 impl Region {
     /// How the name of a family made for the region ends.
