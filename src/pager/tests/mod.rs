@@ -61,6 +61,7 @@ mod pdf_ahead;
 mod pdf_far;
 mod pdf_fit;
 mod pdf_measure;
+mod pdf_place_props;
 mod pdf_reload;
 mod pdf_resize;
 mod pdf_zoom;
@@ -205,6 +206,8 @@ struct Fake {
     hook: Option<Box<dyn FnMut(usize)>>,
     /// Called on each flush.
     flushed: Option<Box<dyn FnMut()>>,
+    /// Takes, for each frame, how many reads there had been before it.
+    reads: Option<std::rc::Rc<std::cell::RefCell<Vec<usize>>>>,
     /// What each frame showed, as the scene meant it.
     seen: Vec<Seen>,
     /// The bytes of decoded pictures the store held after each frame, with
@@ -232,6 +235,7 @@ impl Fake {
             typing: None,
             hook: None,
             flushed: None,
+            reads: None,
             seen: Vec::new(),
             held: Vec::new(),
             copied: Vec::new(),
@@ -410,6 +414,9 @@ impl Terminal for Fake {
 
     fn drew(&mut self, scene: &Scene<'_>, rows: &dyn Fn(&Line) -> u8) {
         self.seen.push(Seen::of(scene, rows));
+        if let Some(reads) = &self.reads {
+            reads.borrow_mut().push(self.waits.len());
+        }
     }
 
     fn holds(&mut self, images: &Images, copies: &dyn Fn() -> Copies) {

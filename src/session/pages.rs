@@ -53,6 +53,9 @@ impl State {
             return Vec::new();
         };
         self.zoom.fit_page = !self.zoom.fit_page;
+        if self.zoom.fit_page {
+            self.document_mut().snap_to_page_top(layout);
+        }
         let said = match self.zoom.fit_page {
             true => "zoom: fit page".to_owned(),
             false => zoom_said(page.points(), room.at_zoom(self.zoom.percent)),
@@ -111,6 +114,25 @@ impl PagePlace {
         Self {
             anchor: Anchor::End,
             share: None,
+            top,
+        }
+    }
+
+    /// This place, or the top of its page when it is in one: where `v` goes
+    /// into the fit, from a view with the top line `top`.
+    fn page_top(self, content: Content, room: PageRoom, top: usize) -> Self {
+        let Anchor::At { pos, .. } = &self.anchor else {
+            return Self { top, ..self };
+        };
+        let Some((number, page)) = (pos.top_block()).zip(page_of(content, pos)) else {
+            return Self { top, ..self };
+        };
+        Self {
+            anchor: Anchor::At {
+                pos: page_start(number),
+                lines: 0,
+            },
+            share: Some((0, page_rows(page.points(), room))),
             top,
         }
     }
@@ -186,6 +208,21 @@ impl DocumentState {
             let end = PagePlace::end(layout.view.top());
             self.next.page = Some(Held::new(edition, end));
         }
+    }
+
+    /// Takes the reader to the top of the page they are in, for the fit. A
+    /// reader at the start or the end of the document stays there.
+    fn snap_to_page_top(&mut self, layout: &Layout) {
+        let place = self.page_place(layout).zip(layout.shown.pages);
+        let Some(edition) = &self.edition else {
+            return;
+        };
+        let content = layout.shown.content;
+        self.next.page = place.and_then(|(held, room)| {
+            let fit = held.get(edition)?.clone();
+            let top = fit.page_top(content, room, layout.view.top());
+            Some(Held::new(edition, top))
+        });
     }
 }
 

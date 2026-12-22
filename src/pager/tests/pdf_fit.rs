@@ -116,25 +116,12 @@ fn v_does_nothing_on_markdown_and_under_the_help() {
 const DEEP: [&str; 3] = ["p1 r0", "p1 r23", "p1 r46"];
 
 #[test]
-fn v_from_deep_in_a_page_stays_on_it_at_the_same_place_in_proportion() {
-    // The fit's page is 23 rows: row 19 of them.
-    let ran = run(&pages_sized(6, PORTRAIT), 120, &[b" ", b" ", b"v"]);
-    assert_eq!(ran.tops, [&DEEP[..], &["p1 r19"]].concat());
-    // A second `v` goes back to where the reader was, not to row 47, the
-    // nearest to 19 of 23.
+fn v_puts_the_top_of_the_page_at_the_top_and_a_second_v_stays_there() {
     let ran = run(&pages_sized(6, PORTRAIT), 120, &[b" ", b" ", b"v", b"v"]);
-    assert_eq!(ran.tops, [&DEEP[..], &["p1 r19", "p1 r46"]].concat());
-}
-
-#[test]
-fn a_second_v_goes_back_also_when_the_first_stopped_at_the_end() {
-    // From row 30 of the last page the fit's view cannot go below its top.
-    let mut keys = vec![b"G".as_slice()];
-    keys.extend(vec![b"k".as_slice(); 6]);
-    keys.extend([b"v".as_slice(), b"v"]);
-    let ran = run(&pages_sized(6, PORTRAIT), 120, &keys);
-    let tops = &ran.tops[ran.tops.len() - 3..];
-    assert_eq!(tops, ["p6 r30", "p6 r0", "p6 r30"]);
+    assert_eq!(ran.tops, [&DEEP[..], &["p1 r0"]].concat());
+    // From inside a later page it is that page's top.
+    let ran = run(&pages_sized(6, PORTRAIT), 120, &[b" ", b" ", b" ", b"v"]);
+    assert_eq!(ran.tops, [&DEEP[..], &["p2 r11", "p2 r0"]].concat());
 }
 
 /// `keys`, each followed by a rest: reads without a key for longer than the
