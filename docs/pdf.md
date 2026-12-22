@@ -637,6 +637,11 @@ What stays wrong:
   four it is, and its text draws as wrong Latin letters.
 - In vertical text, a comma or a full stop sits where it would in a
   horizontal line: at the lower left of its place, not the upper right.
+- Text inside a tiling pattern or a soft mask is left out without a warning.
+- Text outside the visible part of a page is told as left out too, though
+  nobody would have seen it.
+- A page that misses a font is read a second time, under the same CPU limit:
+  one that takes nearly all of it to draw may be lost.
 
 This has not been tried on macOS.
 
