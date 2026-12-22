@@ -803,3 +803,31 @@ pub(crate) fn pages_answer(sizes: &[(f32, f32)]) -> String {
     let length = lines.replace("\\n", "\n").len();
     format!("printf 'PAGES {length} {}\\n{lines}'", sizes.len())
 }
+
+/// The script of a fake worker that opens pages of `sizes` in points and
+/// answers each page it is asked for with a black picture, after the shell
+/// commands `note`, which have the page's number in `$number`.
+pub(crate) fn drawing(sizes: &[(f32, f32)], note: &str) -> String {
+    format!(
+        r#"{}
+           while read -r request number width; do
+             case $request in
+               open) dd bs=1 count=$width of=/dev/null 2>/dev/null ;;
+               page)
+                 {note}
+                 bytes=$((4*width))
+                 printf 'RGBA %d %d 1\n' $bytes $width
+                 head -c $bytes /dev/zero ;;
+             esac
+           done"#,
+        pages_answer(sizes)
+    )
+}
+
+/// The shell command of [`drawing`] that writes, before page 1, 2 or 3, the
+/// line of `notes` for it; an empty one writes nothing.
+pub(crate) fn by_page([first, second, third]: [&str; 3]) -> String {
+    format!(
+        "case $number in 1) printf '{first}';; 2) printf '{second}';; 3) printf '{third}';; esac"
+    )
+}

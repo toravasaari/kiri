@@ -24,18 +24,25 @@ fn one_page(media_box: &str, more: &str) -> Vec<u8> {
         ),
         "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_owned(),
     ];
-    let mut out = String::from("%PDF-1.4\n");
+    pdf_of(&objects)
+}
+
+/// The bytes of a document of `objects`, numbered from 1, the first of them
+/// its catalog.
+fn pdf_of(objects: &[String]) -> Vec<u8> {
+    let mut out = String::from("%PDF-1.7\n");
     let mut offsets = Vec::new();
     for (number, body) in objects.iter().enumerate() {
         offsets.push(out.len());
         out += &format!("{} 0 obj\n{body}\nendobj\n", number + 1);
     }
     let xref = out.len();
-    out += "xref\n0 6\n0000000000 65535 f \n";
+    let size = objects.len() + 1;
+    out += &format!("xref\n0 {size}\n0000000000 65535 f \n");
     for offset in offsets {
         out += &format!("{offset:010} 00000 n \n");
     }
-    out += &format!("trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n");
+    out += &format!("trailer\n<< /Size {size} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n");
     out.into_bytes()
 }
 
@@ -268,20 +275,7 @@ fn document(content: &str, fonts: &[&dyn Fn(usize) -> Vec<String>], pages: usize
              /Resources << /Font << {names}>> >> >>"
         )
     }));
-    let mut out = String::from("%PDF-1.7\n");
-    let mut offsets = Vec::new();
-    for (number, body) in objects.iter().enumerate() {
-        offsets.push(out.len());
-        out += &format!("{} 0 obj\n{body}\nendobj\n", number + 1);
-    }
-    let xref = out.len();
-    let size = objects.len() + 1;
-    out += &format!("xref\n0 {size}\n0000000000 65535 f \n");
-    for offset in offsets {
-        out += &format!("{offset:010} 00000 n \n");
-    }
-    out += &format!("trailer\n<< /Size {size} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n");
-    out.into_bytes()
+    pdf_of(&objects)
 }
 
 /// A document of `pages` pages, each showing the string `hex` in a font of

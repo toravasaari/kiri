@@ -9,7 +9,7 @@ use super::on_kitty;
 use super::pdf::{SIZES, drawn_width, picture};
 use crate::config::Zoom;
 use crate::frontend::Failure;
-use crate::frontend::sim::{Ran, Sim, opening, pages_answer, plain};
+use crate::frontend::sim::{Ran, Sim, by_page, drawing, opening, plain};
 use crate::images::{ImageError, Source};
 use crate::session::settings::Paging;
 use crate::typeset::caps::Capabilities;
@@ -263,25 +263,7 @@ fn printed_pages_are_their_size_at_the_zoom_in_the_middle_of_the_window() {
 /// Prints a PDF whose worker draws its pages, each `pages` of them after
 /// the line `notes` gives it.
 fn printed_by_the_worker(notes: [&str; 3]) -> Ran {
-    let [first, second, third] = notes;
-    let script = format!(
-        r#"{}
-           while read -r request number width; do
-             case $request in
-               open) dd bs=1 count=$width of=/dev/null 2>/dev/null ;;
-               page)
-                 case $number in
-                   1) printf '{first}' ;;
-                   2) printf '{second}' ;;
-                   3) printf '{third}' ;;
-                 esac
-                 bytes=$((4*width))
-                 printf 'RGBA %d %d 1\n' $bytes $width
-                 head -c $bytes /dev/zero ;;
-             esac
-           done"#,
-        pages_answer(&SIZES)
-    );
+    let script = drawing(&SIZES, &by_page(notes));
     on_kitty(10)
         .settings(|settings| settings.paging = Paging::Never)
         .file_of("three-pages.pdf", THREE_PAGES)

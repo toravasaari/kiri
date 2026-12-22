@@ -7,7 +7,7 @@
 
 use std::path::PathBuf;
 
-use super::long;
+use super::{last_frame, long};
 use crate::config::{Environment, Options, Origin, Setting};
 use crate::frontend::sim::Sim;
 
@@ -211,23 +211,13 @@ fn an_editor_that_saves_in_two_parts_is_read_once_for_the_new_theme() {
     assert!(!has(&texts, "left as they are"), "{texts:?}");
 }
 
-/// The screen the last frame drawn showed, and whether any screen had a
-/// warning.
-fn last_frame(sim: Sim) -> (String, bool) {
-    let ran = sim.kiri(&["long.md"]).quiet();
-    assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
-    let texts: Vec<String> = ran.shown().iter().map(|seen| seen.text()).collect();
-    let ever = texts.iter().any(|text| text.contains('\u{26a0}'));
-    (texts.last().cloned().unwrap_or_default(), ever)
-}
-
 #[test]
 fn a_theme_changed_back_takes_the_warning_back() {
     let sim = paged()
         .file("/t.toml", "max_width = 60\n")
         .write(500, "/t.toml", "max_width = 70\n")
         .write(3500, "/t.toml", "# back\nmax_width = 60\n");
-    let (last, ever) = last_frame(sim);
+    let (last, ever) = last_frame(sim, "long.md");
     assert!(ever, "the change was never told");
     assert!(!last.contains('\u{26a0}'), "the warning stayed: {last}");
 }
@@ -240,7 +230,7 @@ fn a_theme_put_back_exactly_as_at_the_start_takes_the_warning_back() {
         .file("/t.toml", "max_width = 60\n")
         .write_keeping_time(500, "/t.toml", "max_width = 100\n")
         .write_keeping_time(3500, "/t.toml", "max_width = 60\n");
-    let (last, ever) = last_frame(sim);
+    let (last, ever) = last_frame(sim, "long.md");
     assert!(ever, "the change was never told");
     assert!(!last.contains('\u{26a0}'), "the warning stayed: {last}");
 }
@@ -251,7 +241,7 @@ fn a_theme_that_does_not_read_is_taken_back_when_it_is_mended() {
         .file("/t.toml", "max_width = 60\n")
         .write(500, "/t.toml", "max_width = \"wide\"\n")
         .write(3500, "/t.toml", "# mended\nmax_width = 60\n");
-    let (last, ever) = last_frame(sim);
+    let (last, ever) = last_frame(sim, "long.md");
     assert!(ever, "the error was never told");
     assert!(!last.contains('\u{26a0}'), "the warning stayed: {last}");
 }
