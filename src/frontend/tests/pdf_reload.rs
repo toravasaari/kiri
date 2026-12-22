@@ -6,7 +6,7 @@
 
 use std::time::Duration;
 
-use super::pdf::{drawn_in, drawn_width};
+use super::pdf::{drawn_in, drawn_width, drawn_width_in};
 use super::pdf_resize::{REST, ROWS};
 use super::{on_kitty, paged};
 use crate::frontend::sim::{Sim, pages_answer};
@@ -133,10 +133,13 @@ fn a_pdf_from_standard_input_has_nothing_to_reload() {
 }
 
 #[test]
-fn a_pdf_read_again_while_the_pages_wait_for_the_window_to_rest_is_asked_for_at_its_end() {
+fn a_pdf_read_again_while_the_pages_wait_for_the_window_to_rest_leaves_the_end_where_it_was() {
     let dir = Scratch::new("pdf-reload-settling");
     // The new version is the same three pages. The window narrows at 100 ms
     // and the file is read again at 250 ms, before the pages were asked for.
+    // The reload neither lengthens nor shortens the hold, which ends `REST`
+    // after the resize: the pages are asked for then, or in the first turn
+    // after it that no other end of the layout takes.
     let worker = reopening(&dir, &pages_answer(&FIRST));
     let sim = drawn_in(shown_twice(&worker), 30, [Duration::ZERO; 3]);
     let ran = sim
@@ -152,10 +155,41 @@ fn a_pdf_read_again_while_the_pages_wait_for_the_window_to_rest_is_asked_for_at_
         .filter(|(key, _)| matches!(key, ImageKey::Page { width, .. } if !first.contains(width)));
     let times: Vec<_> = asked.map(|(_, at)| *at).collect();
     assert!(!times.is_empty(), "{:?}", ran.requested);
-    let rest = Duration::from_millis(250) + REST;
+    let rest = Duration::from_millis(100) + REST;
+    let late = rest + Duration::from_millis(100);
     assert!(
-        times.iter().all(|at| *at >= rest),
+        times.iter().all(|at| *at >= rest && *at < late),
         "{times:?}, rest at {rest:?}"
+    );
+}
+
+#[test]
+fn a_pdf_read_again_while_the_reader_scrolls_in_the_hold_is_asked_for_at_its_end() {
+    let dir = Scratch::new("pdf-reload-scrolling");
+    // The window narrows at 100 ms, the reader scrolls a line every 100 ms
+    // for a second, and the file is read again at 250 ms: the pages are
+    // asked for `REST` after the resize, at the width of the window, and
+    // not when the scrolling stops.
+    let worker = reopening(&dir, &pages_answer(&FIRST));
+    let mut sim = drawn_in(shown_twice(&worker), 30, [Duration::ZERO; 3]);
+    for at in (150..=1150).step_by(100) {
+        sim = sim.keys(at, "j");
+    }
+    let ran = sim
+        .resize(100, 30, ROWS)
+        .keys(250, "r")
+        .keys(2000, "q")
+        .kiri(&["three-pages.pdf"])
+        .quiet();
+    assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
+    let width = drawn_width_in(FIRST[0], 30);
+    let asked = (ran.requested.iter())
+        .find(|(key, _)| matches!(key, ImageKey::Page { number: 1, width: w, .. } if *w == width));
+    let (_, at) = asked.unwrap_or_else(|| panic!("{:?}", ran.requested));
+    let rest = Duration::from_millis(100) + REST;
+    assert!(
+        *at >= rest && *at < rest + Duration::from_millis(100),
+        "{at:?}, rest at {rest:?}"
     );
 }
 

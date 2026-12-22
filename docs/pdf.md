@@ -495,12 +495,14 @@ it out, as it does an image file.
   the width before, the nearest, stands in for the page, scaled to the new box
   and plain (never dimmed), until the new one comes. While the window is being
   resized nothing is asked of the worker: the pages keep the picture they have,
-  and when the window has rested for the pager's rest time the pages are laid
-  out anew, the place kept, and each is drawn at its new width. When no
-  page has a picture yet, as when the PDF is first opened, the pages are asked
-  for at once; a page that was never drawn waits with the others. The
-  loading band under a page that waits stays. Stand-ins of widths that a drag
-  passed are let go of when the pager plans again.
+  and the pager's rest time after the last change of the room (the window's
+  width, the zoom, the fit) the pages are laid out anew, where the reader is by
+  then, and each is drawn at its new width. The time is that change's: keys that
+  move the view, the wheel, the mouse and a reload neither lengthen nor shorten
+  it, and another change of the room starts it again. When no page has a picture yet, as when the PDF is first
+  opened, the pages are asked for at once; a page that was never drawn waits
+  with the others. The loading band under a page that waits stays. Stand-ins
+  of widths that a drag passed are let go of when the pager plans again.
 - **The place in a page.** When a page changes its height, by a zoom, by `v`
   or by a window of another size, a top line inside it stays on that page, as
   far into it in proportion as it was, to the nearest row. The place is not

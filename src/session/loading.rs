@@ -219,7 +219,7 @@ pub fn old_before(key: &ImageKey, images: &Images) -> Option<Placeholder> {
 
 /// Lets go of the pictures of the pages `came`, at the widths other than
 /// theirs and not among the `planned` keys: a page at a new width has
-/// replaced them, and the dimmed picture that stood in for it is a copy.
+/// replaced them, and the old picture that stood in for it is a copy.
 pub fn drop_old_widths<'k>(
     images: &mut Images,
     came: &[ImageKey],
@@ -341,7 +341,8 @@ pub struct Reloaded<'a> {
     pub old: &'a Document,
     pub new: &'a Document,
     pub changes: &'a Comparison,
-    /// What stood in for the images that were loading before the reload.
+    /// What stood in for the images that were loading before the reload;
+    /// [`Self::placeholder`] leaves the pages of a PDF out of it.
     pub before: &'a HashMap<ImageKey, Placeholder>,
     /// The images the reload set aside: those the new document no longer
     /// shows, and those that load anew.
@@ -371,8 +372,13 @@ impl Reloaded<'_> {
     /// it changed from, dimmed; and otherwise nothing that tells a size,
     /// also for a block that stayed while its image's file changed, so
     /// that it shows its code or alt text as it would without the image.
+    /// A page of a PDF is the exception to the first: its stand-in is the
+    /// picture of the old version, and the new version's page has none, so
+    /// it is an empty box until its own picture comes.
     pub fn placeholder(&self, key: &ImageKey) -> Placeholder {
-        if let Some(before) = self.before.get(key) {
+        if !matches!(key, ImageKey::Page { .. })
+            && let Some(before) = self.before.get(key)
+        {
             return before.clone();
         }
         let new = compare::blocks(self.new);
@@ -691,7 +697,7 @@ mod tests {
     }
 
     #[test]
-    fn a_page_at_a_new_width_has_the_nearest_picture_of_it_dimmed() {
+    fn a_page_at_a_new_width_has_the_nearest_picture_of_it_as_its_old_one() {
         let page = |number, width| ImageKey::Page {
             document: 0,
             number,

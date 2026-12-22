@@ -61,11 +61,11 @@ wider than the window takes the new width, to the column, and the picture it
 had stays, scaled and plain, until the new one is drawn, which is sharp at the
 width the page is shown at and not scaled. A page narrower than the window
 keeps its size and stays in the middle. Dragging the edge shows the pages
-scaled while you move it, and they turn sharp a moment after you let go; a
-page is never paler for it. A zoom is drawn the same way: the pages are scaled
-for a moment and then sharp. Scroll halfway down a page, drag the edge in
-until the page shrinks, and drag it back: you are on the line you started
-from.
+scaled while you move it, and they turn sharp a moment after you let go, also
+if you scroll meanwhile; a page is never paler for it. A zoom is drawn the
+same way: the pages are scaled for a moment and then sharp. Scroll halfway
+down a page, drag the edge in until the page shrinks, and drag it back: you
+are on the line you started from.
 
 ## Printed without the pager
 
