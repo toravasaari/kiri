@@ -212,11 +212,12 @@ protocol's number stays.
 
 The worker finds them so: hayro asks for a font where a page selects it,
 whether or not anything is then shown in it, so when a font was missed the
-page is read once more, without drawing it. A region counts only when a
-visible glyph of its font is not ASCII or white space, which the Latin font
-draws right. The invisible text of a scanned page does not count. A page that
-missed no font is read once. If hayro panics in the second reading, the page
-is shown with no note.
+page is read once more, without drawing it. A region counts only when its
+font shows a visible glyph that is not known to be ASCII or white space, which
+the Latin font draws right: a glyph whose character is not known counts too.
+The invisible text of a scanned page does not count. A page that missed no
+font is read once. If hayro panics in the second reading, the page is shown
+with no note.
 
 ```text
 ERROR 19
@@ -569,9 +570,11 @@ What stays wrong:
 
 - A font that lacks a single rare character draws some other character in
   its place, not a blank.
-- Text can be very thin when the only font of the region is a variable one
-  whose own weight is thin, such as a variable `Noto Sans CJK JP`.
-- Bold and italic text is drawn upright and regular.
+- Text can be very thin when a variable `Noto Sans CJK JP`, whose own weight
+  is thin, covers the text: a family made for the region is taken before the
+  others, whatever their weight.
+- Bold and italic are not asked for: text of a missing font is drawn in the
+  same face as regular text.
 - With no fitting font, a few signs may draw as other characters: an
   ideographic comma of a Korean font, say.
 - A missing font with "Arial", "Helvetica", "Courier" or "Times" in its
