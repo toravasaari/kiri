@@ -577,15 +577,15 @@ mod region_tests {
             face("Abc Sans", 400),
             face("Droid Sans Fallback", 400),
             face("Noto Sans CJK SC", 400),
-            face("Noto Sans CJK JP", 100),
             face("Noto Sans CJK JP", 700),
+            face("Noto Sans CJK JP", 300),
             face("Noto Sans Mono CJK JP", 400),
         ];
         assert_eq!(
             order(faces.clone(), Region::Japan),
             [
                 "Noto Sans Mono CJK JP 400",
-                "Noto Sans CJK JP 100",
+                "Noto Sans CJK JP 300",
                 "Noto Sans CJK JP 700",
                 "Droid Sans Fallback 400",
                 "Noto Sans CJK SC 400",

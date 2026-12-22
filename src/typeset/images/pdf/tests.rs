@@ -291,7 +291,14 @@ fn ink(page: &RgbaImage) -> usize {
 #[test]
 fn a_japanese_font_the_pdf_does_not_carry_is_taken_from_the_fonts() {
     let page = drawn_with(japanese(1), Fonts::japanese_fixture());
-    assert!(ink(&page) > 100, "{} pixels of ink", ink(&page));
+    // Three characters of 24 points from 10 on, on a baseline 20 points from
+    // the bottom of a page 60 tall that is drawn at a pixel a point.
+    let text = |x, y| (8..86).contains(&x) && (14..46).contains(&y);
+    let inside = (page.enumerate_pixels())
+        .filter(|&(x, y, pixel)| text(x, y) && !paper(pixel))
+        .count();
+    assert!(inside > 100, "{inside} pixels of ink");
+    assert_eq!(ink(&page), inside, "ink outside the text");
 }
 
 #[test]
@@ -300,10 +307,36 @@ fn a_font_without_korean_draws_no_wrong_characters_in_korean_text() {
     assert_eq!(ink(&drawn_with(hangul, Fonts::japanese_fixture())), 0);
     // The comma and the full stop have small numbers in Korea1, which a
     // font without them takes as numbers of its own glyphs. The Latin font
-    // does so too, so the page is drawn as with no font at all.
+    // does so too, so the page is drawn as with no font at all: this half
+    // pins the stray signs kiri draws today, which are not wanted.
     let marks = without_its_font("UniKS-UTF16-H", "Korea1", &utf16("한글、。"), 1);
     let page = drawn_with(marks.clone(), Fonts::japanese_fixture());
     assert!(page == drawn_with(marks, Fonts::none()), "other characters");
+}
+
+/// Asserts that ASCII text in a font of `ordering`, encoded as `encoding`
+/// says, is not drawn with the Japanese face, which lacks the region's
+/// characters: it is drawn as with no font at all.
+#[track_caller]
+fn not_taken_from_the_japanese_face(encoding: &str, ordering: &str) {
+    let ascii = without_its_font(encoding, ordering, &utf16("ABC"), 1);
+    let page = drawn_with(ascii.clone(), Fonts::japanese_fixture());
+    assert!(page == drawn_with(ascii, Fonts::none()), "other characters");
+}
+
+#[test]
+fn a_simplified_chinese_font_is_not_taken_from_the_japanese_face() {
+    not_taken_from_the_japanese_face("UniGB-UTF16-H", "GB1");
+}
+
+#[test]
+fn a_traditional_chinese_font_is_not_taken_from_the_japanese_face() {
+    not_taken_from_the_japanese_face("UniCNS-UTF16-H", "CNS1");
+}
+
+#[test]
+fn a_korean_font_is_not_taken_from_the_japanese_face() {
+    not_taken_from_the_japanese_face("UniKS-UTF16-H", "Korea1");
 }
 
 #[test]
