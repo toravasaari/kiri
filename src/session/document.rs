@@ -591,8 +591,9 @@ impl DocumentState {
         self.went.map(|went| went.file).or_else(|| files.at(top))
     }
 
-    /// Forgets the last move to a file once the view's top, now on the
-    /// line `top`, has moved from where the move took it.
+    /// Forgets the last move to a file, and lets go of the reader's place in
+    /// the pages of a PDF, once the view's top, now on the line `top`, has
+    /// moved from where each of them left it.
     pub(crate) fn moved(&mut self, top: usize) {
         self.went = self.went.filter(|went| went.top == top);
         self.next.page = (self.next.page.take()).filter(|held| held.value().put_at(top));
