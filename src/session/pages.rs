@@ -258,11 +258,9 @@ pub(crate) fn drawn_pdf<'a>(content: Content<'a>, inputs: &Inputs) -> Option<&'a
 /// The page, counted from 0, that `v` zooms to in the view of `layout`.
 fn page_to_fill(layout: &Layout) -> Option<usize> {
     let top = layout.view.top();
-    let at_top = page_on(layout.map, top).filter(|&page| {
-        // From its top, and with none of its rows below the view.
-        layout.map.line_of(&page_start(page)) == Some(top)
-            && page_on(layout.map, layout.view.visible().end) != Some(page)
-    });
+    // From its top: whole, or else it fills the window and has the most rows.
+    let at_top =
+        page_on(layout.map, top).filter(|&page| layout.map.line_of(&page_start(page)) == Some(top));
     at_top.or_else(|| most_seen(layout))
 }
 
