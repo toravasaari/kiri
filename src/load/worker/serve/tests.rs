@@ -3,8 +3,10 @@ use std::io;
 use std::path::PathBuf;
 use std::rc::Rc;
 
+use image::RgbaImage;
+
 use super::*;
-use crate::load::worker::protocol::{Expect, complete, parse_answer};
+use crate::load::worker::protocol::{Drawn, Expect, complete, parse_answer};
 
 /// What happened, in order: the limits armed, the work's calls, the answers
 /// written.
@@ -46,17 +48,14 @@ impl Work for Fake {
         Ok(Opened { sizes, file: None })
     }
 
-    fn page(&mut self, index: usize, width: u32) -> Result<RgbaImage, String> {
+    fn page(&mut self, index: usize, width: u32) -> Result<Drawn, String> {
         self.log.borrow_mut().push(format!("page {index} {width}"));
         if width == 13 {
             return Err("cannot draw it".into());
         }
         let height = width / 2 + index as u32;
-        Ok(RgbaImage::from_pixel(
-            width,
-            height,
-            image::Rgba([index as u8, 0, 0, 255]),
-        ))
+        let pixel = image::Rgba([index as u8, 0, 0, 255]);
+        Ok(RgbaImage::from_pixel(width, height, pixel).into())
     }
 }
 
@@ -143,11 +142,8 @@ fn answers(mut bytes: &[u8]) -> Vec<Answer> {
 
 fn page(index: u8, width: u32) -> Answer {
     let height = width / 2 + u32::from(index);
-    Answer::Page(RgbaImage::from_pixel(
-        width,
-        height,
-        image::Rgba([index, 0, 0, 255]),
-    ))
+    let image = RgbaImage::from_pixel(width, height, image::Rgba([index, 0, 0, 255]));
+    Answer::Page(image.into())
 }
 
 fn open(path: &str) -> Vec<u8> {

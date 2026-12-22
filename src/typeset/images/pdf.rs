@@ -9,15 +9,18 @@
 //! file or a page it cannot take; the worker catches that (`src/load/worker/
 //! pdf.rs`), as this part is below the platform's `panics`.
 
-use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::collections::{BTreeSet, HashMap};
+use std::sync::{Arc, Mutex, MutexGuard};
 
-use hayro::hayro_interpret::font::FontQuery;
-use hayro::hayro_interpret::hayro_cmap::CidFamily;
-use hayro::hayro_interpret::{InterpreterSettings, TransformExt};
+use hayro::hayro_interpret::font::{FontData, FontQuery, Glyph, GlyphRun};
+use hayro::hayro_interpret::hayro_cmap::{BfString, CidFamily};
+use hayro::hayro_interpret::{
+    BlendMode, ClipPath, Context, Device, DrawMode, DrawProps, Image, ImageDrawProps,
+    InterpreterCache, InterpreterSettings, SoftMask, TransformExt, interpret_page,
+};
 use hayro::hayro_syntax::page::{A4 as A4_BOX, Page};
 use hayro::hayro_syntax::{LoadPdfError, PdfData};
-use hayro::kurbo::Affine;
+use hayro::kurbo::{Affine, BezPath, Rect};
 use hayro::vello_cpu::color::palette::css::WHITE;
 use hayro::vello_cpu::peniko::ImageAlphaType;
 use hayro::vello_cpu::{Pixmap, RasterizerSettings, RenderContext, Resources, TargetInit};
@@ -48,7 +51,14 @@ pub(crate) struct Pdf {
     /// What hayro reads a page with: where it gets the fonts the document
     /// does not carry.
     settings: InterpreterSettings,
+    /// What `settings` had no font for since a page was last drawn.
+    missed: Missed,
 }
+
+/// The fonts of a region that no font of the system was found for, each as
+/// the bytes of the Latin font hayro got in its place, which tell its glyphs
+/// from those of any other font, one of the same name too.
+type Missed = Arc<Mutex<Vec<(FontData, Region)>>>;
 
 impl Pdf {
     /// The document in `data`, or why it cannot be opened: "the PDF is
@@ -58,10 +68,15 @@ impl Pdf {
     pub(crate) fn open(data: impl Into<PdfData>, fonts: Arc<Fonts>) -> Result<Pdf, String> {
         let data = data.into();
         match hayro::hayro_syntax::Pdf::new(data) {
-            Ok(pdf) => Ok(Pdf {
-                pdf,
-                settings: settings(fonts),
-            }),
+            Ok(pdf) => {
+                let missed = Missed::default();
+                let settings = settings(fonts, Arc::clone(&missed));
+                Ok(Pdf {
+                    pdf,
+                    settings,
+                    missed,
+                })
+            }
             Err(LoadPdfError::Decryption(_)) => Err("the PDF is encrypted".into()),
             Err(LoadPdfError::Invalid) => Err("the PDF is damaged".into()),
         }
@@ -81,10 +96,15 @@ impl Pdf {
     }
 
     /// Page `index`, the first being 0, drawn `width` pixels wide on white
-    /// paper, as tall as its size gives, or why it cannot be drawn: its box
+    /// paper, as tall as its size gives, and the regions whose text is left
+    /// out of it; or why it cannot be drawn: its box
     /// ([`Pdf::size`]) or a side longer than [`LARGEST_PIXELS`]. hayro may
     /// panic. There must be such a page.
-    pub(crate) fn draw(&self, index: usize, width: u32) -> Result<RgbaImage, String> {
+    pub(crate) fn draw(
+        &self,
+        index: usize,
+        width: u32,
+    ) -> Result<(RgbaImage, BTreeSet<Region>), String> {
         let page = &self.pdf.pages()[index];
         let (points_wide, points_tall) = page_size(page, index)?;
         // The size as the box that shows the page reads it, in hundredths of
@@ -97,7 +117,16 @@ impl Pdf {
                 index + 1
             ));
         }
-        drawn(page, width, height, &self.settings)
+        lock(&self.missed).clear();
+        let image = drawn(page, width, height, &self.settings)?;
+        // Few documents miss a font, so only their pages are read twice. The
+        // lock is let go of first: the reading takes it again.
+        let none_missed = lock(&self.missed).is_empty();
+        let missing = match none_missed {
+            true => BTreeSet::new(),
+            false => left_out(page, &self.settings, &self.missed),
+        };
+        Ok((image, missing))
     }
 }
 
@@ -106,21 +135,112 @@ impl Pdf {
 /// region is first asked for and kept, since hayro asks again on every page.
 /// When no face fits, hayro gets the Latin font it would get without this:
 /// when it is given no font, hayro draws a string of ASCII bytes in
-/// Helvetica, which makes wrong letters of a 7-bit Japanese encoding.
-fn settings(fonts: Arc<Fonts>) -> InterpreterSettings {
+/// Helvetica, which makes wrong letters of a 7-bit Japanese encoding. That
+/// Latin font is noted in `missed`.
+fn settings(fonts: Arc<Fonts>, missed: Missed) -> InterpreterSettings {
     let mut settings = InterpreterSettings::default();
     let latin = Arc::clone(&settings.font_resolver);
     let chosen: Mutex<HashMap<Region, Option<FaceData>>> = Mutex::default();
     settings.font_resolver = Arc::new(move |query| {
-        region(query)
-            .and_then(|region| {
-                let mut chosen = chosen.lock().unwrap_or_else(|held| held.into_inner());
-                let face = chosen.entry(region);
-                face.or_insert_with(|| fonts.covering(region)).clone()
-            })
-            .or_else(|| latin(query))
+        let Some(region) = region(query) else {
+            return latin(query);
+        };
+        let face = lock(&chosen)
+            .entry(region)
+            .or_insert_with(|| fonts.covering(region))
+            .clone();
+        face.or_else(|| {
+            let substitute = latin(query)?;
+            lock(&missed).push((Arc::clone(&substitute.0), region));
+            Some(substitute)
+        })
     });
     settings
+}
+
+/// The regions whose text `page` shows in a font noted in `missed`, read once
+/// more without drawing it. A font is asked for where a page selects it, so
+/// one that was missed may show nothing, or only the invisible text of a
+/// scanned page.
+fn left_out(page: &Page<'_>, settings: &InterpreterSettings, missed: &Missed) -> BTreeSet<Region> {
+    let (width, height) = page.render_dimensions();
+    let cache = InterpreterCache::new();
+    let mut context = Context::new(
+        page.initial_transform(true).to_kurbo(),
+        Rect::new(0.0, 0.0, f64::from(width), f64::from(height)),
+        &cache,
+        page.xref(),
+        settings.clone(),
+    );
+    let mut look = Look {
+        missed,
+        seen: BTreeSet::new(),
+    };
+    interpret_page(page, &mut context, &mut look);
+    look.seen
+}
+
+/// A device that draws nothing and notes the regions of the glyphs that are
+/// left out.
+struct Look<'m> {
+    missed: &'m Missed,
+    seen: BTreeSet<Region>,
+}
+
+impl<'a> Device<'a> for Look<'_> {
+    fn draw_glyph_run(&mut self, run: &GlyphRun<'_, 'a>, _: DrawProps<'a>, mode: &DrawMode) {
+        if matches!(mode, DrawMode::Invisible) {
+            return;
+        }
+        for glyph in run.glyphs() {
+            let Glyph::Outline(glyph) = &**glyph else {
+                continue;
+            };
+            if !needs_its_font(glyph.as_unicode()) {
+                continue;
+            }
+            let Some(font) = glyph.font_data() else {
+                continue;
+            };
+            let missed = lock(self.missed);
+            let of = missed
+                .iter()
+                .find(|(data, _)| Arc::ptr_eq(data, &font.data));
+            self.seen.extend(of.map(|&(_, region)| region));
+        }
+    }
+
+    fn draw_path(&mut self, _: &BezPath, _: DrawProps<'a>, _: &DrawMode) {}
+    fn push_clip_path(&mut self, _: &ClipPath) {}
+    fn push_transparency_group(
+        &mut self,
+        _: f32,
+        _: Option<SoftMask<'a>>,
+        _: BlendMode,
+        _: bool,
+        _: bool,
+    ) {
+    }
+    fn draw_image(&mut self, _: Image<'a, '_>, _: ImageDrawProps<'a>) {}
+    fn pop_clip(&mut self) {}
+    fn pop_transparency_group(&mut self) {}
+}
+
+/// Whether the Latin font that stands in draws a wrong character, or none,
+/// for a glyph of the character `unicode`: it draws ASCII right, and white
+/// space has nothing to draw. A glyph whose character is not known counts.
+fn needs_its_font(unicode: Option<BfString>) -> bool {
+    let needs = |c: char| !c.is_ascii() && !c.is_whitespace();
+    match unicode {
+        None => true,
+        Some(BfString::Char(c)) => needs(c),
+        Some(BfString::String(text)) => text.chars().any(needs),
+    }
+}
+
+/// A lock of `mutex`, which a panic of hayro's does not poison.
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|held| held.into_inner())
 }
 
 /// The region of the font `query` asks for, if it is of one.

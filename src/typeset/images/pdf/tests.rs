@@ -1,4 +1,5 @@
 use super::*;
+use crate::typeset::fonts::Region;
 use crate::typeset::images::size::fitted_height;
 
 const ONE_PAGE: &[u8] = include_bytes!("../../../../tests/fixtures/pdf/one-page.pdf");
@@ -63,7 +64,7 @@ fn a_page_is_drawn_as_wide_as_asked_in_its_proportions() {
     let pdf = opened(ONE_PAGE);
     let (points_wide, points_tall) = pdf.size(0).unwrap();
     for width in [300, 1001, 1920] {
-        let page = pdf.draw(0, width).unwrap();
+        let page = pdf.draw(0, width).unwrap().0;
         assert_eq!(page.width(), width);
         let pixels = page.width() as f32 / page.height() as f32;
         let points = points_wide / points_tall;
@@ -75,7 +76,7 @@ fn a_page_is_drawn_as_wide_as_asked_in_its_proportions() {
 
 #[test]
 fn a_page_is_its_text_on_white_paper() {
-    let page = opened(ONE_PAGE).draw(0, 400).unwrap();
+    let page = opened(ONE_PAGE).draw(0, 400).unwrap().0;
     assert_eq!(page.dimensions(), (400, 200));
     for (x, y) in [(0, 0), (399, 0), (0, 199), (399, 199)] {
         assert!(paper(page.get_pixel(x, y)), "({x}, {y})");
@@ -91,7 +92,7 @@ fn a_page_is_its_text_on_white_paper() {
 fn a_turned_page_has_its_sides_swapped() {
     let pdf = opened(&one_page("0 0 200 100", "/Rotate 90"));
     assert_eq!(pdf.size(0), Ok((100.0, 200.0)));
-    assert_eq!(pdf.draw(0, 50).unwrap().dimensions(), (50, 100));
+    assert_eq!(pdf.draw(0, 50).unwrap().0.dimensions(), (50, 100));
 }
 
 #[test]
@@ -136,7 +137,7 @@ fn a_page_too_tall_to_draw_is_an_error() {
     assert_eq!(drawn, Err(said.into()));
     assert!(pdf.draw(0, 65533).is_err());
     // Narrow enough, it is drawn.
-    assert_eq!(pdf.draw(0, 50).unwrap().dimensions(), (50, 1716));
+    assert_eq!(pdf.draw(0, 50).unwrap().0.dimensions(), (50, 1716));
 }
 
 #[test]
@@ -156,7 +157,7 @@ fn a_page_of_a_ratio_of_ten_thousand_is_drawn_one_pixel_wide() {
     };
     let fit = page_fit(PdfPage::new(1, wide, tall).points(), room).unwrap();
     assert_eq!(fit.size.width, 1);
-    let drawn = pdf.draw(0, fit.size.width).unwrap();
+    let drawn = pdf.draw(0, fit.size.width).unwrap().0;
     assert_eq!(drawn.dimensions(), (1, 10_000));
 }
 
@@ -200,7 +201,7 @@ fn a_page_is_drawn_as_big_as_its_box_whatever_hayros_size() {
             rows: u16::MAX,
         };
         let fit = page_fit(page.points(), room).unwrap();
-        let drawn = pdf.draw(0, fit.size.width).unwrap();
+        let drawn = pdf.draw(0, fit.size.width).unwrap().0;
         assert_eq!(
             drawn.dimensions(),
             (fit.size.width, fit.size.height),
@@ -214,25 +215,18 @@ fn a_page_with_a_tiny_box_is_a_point_wide_so_its_size_never_rounds_to_none() {
     // hayro gives a side of at least a point, a hundred hundredths.
     let pdf = opened(&one_page("0 0 0.001 100", ""));
     assert_eq!(pdf.size(0), Ok((1.0, 100.0)));
-    assert_eq!(pdf.draw(0, 10).unwrap().dimensions(), (10, 1000));
+    assert_eq!(pdf.draw(0, 10).unwrap().0.dimensions(), (10, 1000));
 }
 
-/// A document of `pages` pages, each showing the string `hex` in a font of
-/// the character collection `ordering`, encoded as `encoding` says, that the
-/// document does not carry.
-fn without_its_font(encoding: &str, ordering: &str, hex: &str, pages: usize) -> Vec<u8> {
-    let content = format!("BT /F1 24 Tf 10 20 Td <{hex}> Tj ET");
-    let kids: String = (0..pages).map(|n| format!("{} 0 R ", n + 6)).collect();
-    let mut objects = vec![
-        "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
-        format!("<< /Type /Pages /Kids [{kids}] /Count {pages} >>"),
-        format!(
-            "<< /Length {} >>\nstream\n{content}\nendstream",
-            content.len()
-        ),
+/// The objects of font `number` of a page: a Type0 font of the character
+/// collection `ordering`, encoded as `encoding` says, that the document does
+/// not carry, and its descendant, the object after it.
+fn missing_font(number: usize, encoding: &str, ordering: &str) -> [String; 2] {
+    [
         format!(
             "<< /Type /Font /Subtype /Type0 /BaseFont /Missing-Regular /Encoding /{encoding} \
-             /DescendantFonts [5 0 R] >>"
+             /DescendantFonts [{} 0 R] >>",
+            number + 1
         ),
         format!(
             "<< /Type /Font /Subtype /CIDFontType0 /BaseFont /Missing-Regular \
@@ -241,11 +235,35 @@ fn without_its_font(encoding: &str, ordering: &str, hex: &str, pages: usize) -> 
              /FontBBox [0 -200 1000 900] /ItalicAngle 0 /Ascent 880 /Descent -120 \
              /CapHeight 700 /StemV 80 >> >>"
         ),
+    ]
+}
+
+/// A document of `pages` pages, each with the content `content` and the
+/// fonts `fonts`, F1 and on: each the objects of a font, the first of them
+/// the font, at the number the closure is given.
+fn document(content: &str, fonts: &[&dyn Fn(usize) -> Vec<String>], pages: usize) -> Vec<u8> {
+    let mut objects = vec![
+        "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
+        String::new(),
+        format!(
+            "<< /Length {} >>\nstream\n{content}\nendstream",
+            content.len()
+        ),
     ];
+    let mut names = String::new();
+    for (index, font) in fonts.iter().enumerate() {
+        let number = objects.len() + 1;
+        names += &format!("/F{} {number} 0 R ", index + 1);
+        objects.extend(font(number));
+    }
+    let first = objects.len() + 1;
+    let kids: String = (0..pages).map(|n| format!("{} 0 R ", first + n)).collect();
+    objects[1] = format!("<< /Type /Pages /Kids [{kids}] /Count {pages} >>");
     objects.extend((0..pages).map(|_| {
-        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 60] /Contents 3 0 R \
-         /Resources << /Font << /F1 4 0 R >> >> >>"
-            .to_owned()
+        format!(
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 60] /Contents 3 0 R \
+             /Resources << /Font << {names}>> >> >>"
+        )
     }));
     let mut out = String::from("%PDF-1.7\n");
     let mut offsets = Vec::new();
@@ -263,6 +281,15 @@ fn without_its_font(encoding: &str, ordering: &str, hex: &str, pages: usize) -> 
     out.into_bytes()
 }
 
+/// A document of `pages` pages, each showing the string `hex` in a font of
+/// the character collection `ordering`, encoded as `encoding` says, that the
+/// document does not carry.
+fn without_its_font(encoding: &str, ordering: &str, hex: &str, pages: usize) -> Vec<u8> {
+    let content = format!("BT /F1 24 Tf 10 20 Td <{hex}> Tj ET");
+    let font = |number| missing_font(number, encoding, ordering).into();
+    document(&content, &[&font], pages)
+}
+
 /// The UTF-16 codes of `text`, as a PDF writes a string in hexadecimal.
 fn utf16(text: &str) -> String {
     text.encode_utf16()
@@ -277,10 +304,8 @@ fn japanese(pages: usize) -> Vec<u8> {
 
 /// The first page of `bytes`, drawn with `fonts`.
 fn drawn_with(bytes: Vec<u8>, fonts: Fonts) -> RgbaImage {
-    Pdf::open(bytes, Arc::new(fonts))
-        .unwrap()
-        .draw(0, 200)
-        .unwrap()
+    let pdf = Pdf::open(bytes, Arc::new(fonts)).unwrap();
+    pdf.draw(0, 200).unwrap().0
 }
 
 /// How many pixels of `page` are not paper.
@@ -386,4 +411,95 @@ fn a_pdf_without_such_a_font_never_loads_the_fonts() {
         pdf.draw(0, 200).unwrap();
         assert!(!fonts.loaded());
     }
+}
+
+/// The regions whose text is left out of the first page of `bytes` when it
+/// is drawn with `fonts`.
+fn left_out(bytes: Vec<u8>, fonts: Fonts) -> Vec<Region> {
+    let pdf = Pdf::open(bytes, Arc::new(fonts)).unwrap();
+    pdf.draw(0, 200).unwrap().1.into_iter().collect()
+}
+
+#[test]
+fn visible_text_with_no_font_is_noted() {
+    assert_eq!(left_out(japanese(1), Fonts::none()), [Region::Japan]);
+    // A character that the collection gives no Unicode for.
+    let unnamed = without_its_font("Identity-H", "Japan1", "fde8", 1);
+    assert_eq!(left_out(unnamed, Fonts::none()), [Region::Japan]);
+}
+
+#[test]
+fn invisible_text_with_no_font_is_not_noted() {
+    // As the recognised text of a scanned page is.
+    let content = format!("BT 3 Tr /F1 24 Tf 10 20 Td <{}> Tj ET", utf16("日本語"));
+    let font = |number| missing_font(number, "UniJIS-UTF16-H", "Japan1").into();
+    let scan = document(&content, &[&font], 1);
+    assert_eq!(left_out(scan, Fonts::none()), []);
+}
+
+#[test]
+fn ascii_and_white_space_with_no_font_are_not_noted() {
+    // The Latin font draws them, the ideographic space U+3000 too.
+    let ascii = without_its_font("UniJIS-UTF16-H", "Japan1", &utf16("ABC\u{3000}123"), 1);
+    assert_eq!(left_out(ascii, Fonts::none()), []);
+}
+
+#[test]
+fn text_whose_font_was_found_is_not_noted() {
+    assert_eq!(left_out(japanese(1), Fonts::japanese_fixture()), []);
+}
+
+#[test]
+fn each_region_on_a_page_is_noted() {
+    let content = format!(
+        "BT /F1 24 Tf 10 30 Td <{}> Tj /F2 24 Tf 0 -20 Td <{}> Tj ET",
+        utf16("日本語"),
+        utf16("한글")
+    );
+    let japan = |number| missing_font(number, "UniJIS-UTF16-H", "Japan1").into();
+    let korea = |number| missing_font(number, "UniKS-UTF16-H", "Korea1").into();
+    let both = document(&content, &[&japan, &korea], 1);
+    assert_eq!(
+        left_out(both, Fonts::none()),
+        [Region::Japan, Region::Korea]
+    );
+}
+
+#[test]
+fn another_font_of_the_same_name_is_not_taken_for_the_missing_one() {
+    // ASCII in the missing Japanese font, and é in a Latin font that has its
+    // name.
+    let content = "BT /F1 24 Tf 10 30 Td <00410042> Tj /F2 24 Tf 0 -20 Td <e9> Tj ET";
+    let japan = |number| missing_font(number, "UniJIS-UTF16-H", "Japan1").into();
+    let latin = |_| {
+        vec![
+            "<< /Type /Font /Subtype /TrueType /BaseFont /Missing-Regular \
+             /Encoding /WinAnsiEncoding >>"
+                .to_owned(),
+        ]
+    };
+    let page = document(content, &[&japan, &latin], 1);
+    assert_eq!(left_out(page, Fonts::none()), []);
+}
+
+/// How many times hayro asks for a font while the first page of `bytes` is
+/// drawn with `fonts`.
+fn asked_for_fonts(bytes: Vec<u8>, fonts: Fonts) -> usize {
+    let mut pdf = Pdf::open(bytes, Arc::new(fonts)).unwrap();
+    let asked = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let (count, resolver) = (Arc::clone(&asked), pdf.settings.font_resolver.clone());
+    pdf.settings.font_resolver = Arc::new(move |query| {
+        count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        resolver(query)
+    });
+    pdf.draw(0, 200).unwrap();
+    asked.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+#[test]
+fn only_a_page_that_missed_a_font_is_looked_at_twice() {
+    // The second look reads the page's fonts anew, so it asks again.
+    assert_eq!(asked_for_fonts(japanese(1), Fonts::none()), 2);
+    assert_eq!(asked_for_fonts(japanese(1), Fonts::japanese_fixture()), 1);
+    assert_eq!(asked_for_fonts(ONE_PAGE.to_vec(), Fonts::none()), 1);
 }

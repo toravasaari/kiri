@@ -38,7 +38,7 @@ use rustix::process::Pid;
 use super::client::{hear, tell};
 use super::failure::{Failure, How, failure};
 use super::limits::Limits;
-use super::protocol::{Answer, Expect, FileIdentity, Request, Size, Source};
+use super::protocol::{Answer, Drawn, Expect, FileIdentity, Request, Size, Source};
 use super::spawn::{self, Spawn};
 use crate::child::{Asked, Living};
 use crate::load::lane::consumer::{Ender, Waits};
@@ -436,7 +436,7 @@ impl Shared {
             let running = self.worker(state)?;
             let drew = running.drew;
             match self.request(running, &bytes, expect, self.rules.page, Some(stop)) {
-                Ok((mut running, Answer::Page(image))) => {
+                Ok((mut running, Answer::Page(Drawn { image, .. }))) => {
                     running.drew = true;
                     running.drawn = running.drawn.saturating_add(image.as_raw().len());
                     // Past the mark, the next request starts a new worker.

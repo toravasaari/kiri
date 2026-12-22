@@ -14,7 +14,7 @@ use std::time::Duration;
 use kiri::child::{Asked, Living};
 use kiri::load::worker::client::ask;
 use kiri::load::worker::protocol::{
-    Answer, Expect, FileIdentity, Request, Size, Source, complete, parse_answer,
+    Answer, Drawn, Expect, FileIdentity, Request, Size, Source, complete, parse_answer,
 };
 
 use crate::cli_worker::{LONG, living, protocol_word, worker};
@@ -110,7 +110,9 @@ fn the_worker_opens_a_pdf_and_draws_its_page() {
     );
     // The pager's side keeps 1 MiB here: a page of 701 × 351 fits.
     for width in [300, 701] {
-        let Answer::Page(drawn) = ask(&mut worker, &page(1, width), 65532, LONG).unwrap() else {
+        let Answer::Page(Drawn { image: drawn, .. }) =
+            ask(&mut worker, &page(1, width), 65532, LONG).unwrap()
+        else {
             panic!("not a page");
         };
         assert_eq!(drawn.width(), width);
@@ -130,7 +132,7 @@ fn the_worker_opens_a_pdf_from_the_bytes_of_the_open() {
     let answer = ask(&mut worker, &request, 65532, LONG).unwrap();
     assert_eq!(answer, pages(&[(200.0, 100.0)], None));
     let drawn = ask(&mut worker, &page(1, 40), 65532, LONG).unwrap();
-    assert!(matches!(drawn, Answer::Page(page) if page.dimensions() == (40, 20)));
+    assert!(matches!(drawn, Answer::Page(page) if page.image.dimensions() == (40, 20)));
 }
 
 #[test]
@@ -207,7 +209,7 @@ fn a_page_too_tall_to_draw_is_an_error_answer_without_a_panic() {
     assert!(output.status.success(), "{output:?}");
     let heard = answers(&output.stdout);
     assert_eq!(heard[1], Answer::Error(why.into()));
-    assert!(matches!(&heard[2], Answer::Page(page) if page.dimensions() == (50, 1716)));
+    assert!(matches!(&heard[2], Answer::Page(page) if page.image.dimensions() == (50, 1716)));
     assert!(!said(&output).contains("panicked"), "{}", said(&output));
 }
 

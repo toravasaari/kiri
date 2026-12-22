@@ -151,9 +151,8 @@ pub(crate) fn face_data(database: &mut fontdb::Database, id: fontdb::ID) -> Opti
 
 /// The region a PDF's Chinese, Japanese or Korean font is made for, after
 /// its character collection.
-#[cfg(feature = "pdf")]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub(crate) enum Region {
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Region {
     Japan,
     SimplifiedChinese,
     TraditionalChinese,

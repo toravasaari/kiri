@@ -50,7 +50,7 @@ impl Work for Panicking {
         })
     }
 
-    fn page(&mut self, _: usize, _: u32) -> Result<image::RgbaImage, String> {
+    fn page(&mut self, _: usize, _: u32) -> Result<protocol::Drawn, String> {
         panic!("a work that panics")
     }
 }

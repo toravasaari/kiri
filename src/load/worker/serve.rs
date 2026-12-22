@@ -7,10 +7,8 @@
 
 use std::io::{BufRead, Write};
 
-use image::RgbaImage;
-
 use super::protocol::{
-    Answer, FileIdentity, Request, Size, Source, read_line, read_request, write_answer,
+    Answer, Drawn, FileIdentity, Request, Size, Source, read_line, read_request, write_answer,
 };
 
 /// What the worker does for its requests: opens a document and draws its
@@ -23,7 +21,7 @@ pub trait Work {
     /// Page `index` of the open document, the first being 0, drawn `width`
     /// pixels wide, or why it cannot be drawn. The loop asks only for pages
     /// the document has.
-    fn page(&mut self, index: usize, width: u32) -> Result<RgbaImage, String>;
+    fn page(&mut self, index: usize, width: u32) -> Result<Drawn, String>;
 }
 
 /// A document opened.

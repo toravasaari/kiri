@@ -9,9 +9,7 @@ use std::any::Any;
 use std::fs::File;
 use std::sync::Arc;
 
-use image::RgbaImage;
-
-use super::protocol::{CEILING, FILE_CHANGED, FileIdentity, Size, Source};
+use super::protocol::{CEILING, Drawn, FILE_CHANGED, FileIdentity, Size, Source};
 use super::serve::{Opened, Work};
 use crate::typeset::fonts::Fonts;
 use crate::typeset::images::pdf::{A4, Pdf};
@@ -73,9 +71,10 @@ impl Work for Drawing {
         })
     }
 
-    fn page(&mut self, index: usize, width: u32) -> Result<RgbaImage, String> {
+    fn page(&mut self, index: usize, width: u32) -> Result<Drawn, String> {
         let pdf = self.pdf.as_ref().ok_or("no document is open")?;
         let page = caught(|| pdf.draw(index, width)).and_then(|page| page);
+        let page = page.map(|(image, missing)| Drawn { image, missing });
         // A file written while it was drawn may have given hayro other
         // bytes, which are not the page of the document opened.
         if let Some((file, opened)) = &self.file

@@ -176,7 +176,7 @@ impl serve::Work for Unbuilt {
         Err("this kiri was built without PDF".into())
     }
 
-    fn page(&mut self, _: usize, _: u32) -> Result<image::RgbaImage, String> {
+    fn page(&mut self, _: usize, _: u32) -> Result<protocol::Drawn, String> {
         Err("no document is open".into())
     }
 }

@@ -195,6 +195,28 @@ answers a page: 1200 pixels wide and 2000 tall, four bytes a pixel (red,
 green, blue and alpha), row by row from the top. The length must be width ×
 height × 4.
 
+When text is left out of the page for want of a font ([Fonts a PDF does not
+carry](#fonts-a-pdf-does-not-carry)), a line before its `RGBA` names the
+regions, by their character collections:
+
+```text
+NOTE 0 Japan1 Korea1
+RGBA 9600000 1200 2000
+<9,600,000 bytes>
+```
+
+The words are `Japan1`, `GB1` (simplified Chinese), `CNS1` (traditional
+Chinese) and `Korea1`, each at most once. As with `FILE`, the pager reads the
+two as one answer, a pager that does not know `NOTE` skips it, and the
+protocol's number stays.
+
+The worker finds them so: hayro asks for a font where a page selects it,
+whether or not anything is then shown in it, so when a font was missed the
+page is read once more, without drawing it. A region counts only when a
+visible glyph of its font is not ASCII or white space, which the Latin font
+draws right. The invisible text of a scanned page does not count. A page that
+missed no font is read once.
+
 ```text
 ERROR 19
 no document is open
