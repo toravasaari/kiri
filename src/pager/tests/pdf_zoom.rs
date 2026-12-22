@@ -250,3 +250,13 @@ fn v_does_nothing_on_markdown_and_under_the_help() {
     let ran = paged(&pages_sized(3, PORTRAIT), 120, &[b"?", b"v", b"q"]);
     assert_eq!(ran.said, Vec::<String>::new());
 }
+
+#[test]
+fn v_does_nothing_in_a_window_whose_height_is_not_known() {
+    // A terminal that reports no rows: there is no window to fill.
+    let typed = [b"x".as_slice(), b"j", b"v", b"q"];
+    let document = pages_sized(3, PORTRAIT);
+    let (tops, last) = driven_on(&document, (120, 0), &typed, &[], arriving);
+    assert_eq!(said(&last.text()), None);
+    assert_eq!(tops, ["p1 r0", "p1 r1"]);
+}
