@@ -28,7 +28,7 @@ A PDF is shown on its own, in a terminal that draws pictures. In the pager:
 | `z`, `Z` | Zoom in and out. At 100 % a page is its natural size, and never wider than the window |
 | `v` | Zoom once so that one page fills the window |
 | `V` | Back to 100 % |
-| Space, `b` | To the top of the next or the previous page. A page taller than the window takes several presses, so nothing of it is skipped |
+| Space, `b` | From the top of a page to the top of the next or the previous one. A page taller than the window takes several presses, so nothing of it is skipped |
 | `PgDn`, `PgUp` | A window down or up |
 | `r` | Read the PDF again |
 
@@ -185,8 +185,8 @@ still halfway down page 3.
 
 ## The limits
 
-The worker sets most of the limits on itself, before it reads anything of the
-PDF. The pager keeps the last three.
+The worker sets the first three limits on itself, before it reads anything of
+the PDF. The pager keeps the other three.
 
 | What | Limit | What happens at the limit |
 |---|---|---|
