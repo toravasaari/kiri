@@ -9,10 +9,10 @@ use super::pdf_ahead::{A4_HEIGHT, CELL, ROWS, drive_window, pages_sized};
 use super::pdf_place::{
     LANDSCAPE, PORTRAIT, SHEET, TINY, arriving, driven_on, pages_of, run as paged,
 };
+use super::*;
 
 /// A page of 10 rows at 100 %: 198 pixels of picture and the strip under it.
 const TEN: (f32, f32) = (600.0, 148.5);
-use super::*;
 
 /// What the status line of the frame `text` says of the zoom, when it says
 /// something: the percent with its star and its word on reading mode.
