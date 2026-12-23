@@ -10,15 +10,15 @@
 //!
 //! The files may answer `Reloaded::Pending`: the reread waits, and the pager
 //! goes on with the document it has. `Waiting`, in the session's `State`
-//! (`session/state.rs`), says where that stands. At
-//! each poll of the loads `Origin::poll_answer` asks the files whether the
-//! answer came, and `show` then has the step end the layout on hand
-//! (`Msg::Answered`, which the step answers as it does any reload), and
-//! `Tools::reread` takes `Effect::Reload` for the answer and not for a new
-//! request: the second half of the reread runs in the layout that is on
-//! then, after a resize may have laid the old document out again. A reread
-//! asked for while one waits asks the files again, and the files answer the
-//! newer only; one that opens another view or quits is let go.
+//! (`session/state.rs`), says where that stands. At each poll of the loads
+//! `Origin::poll_answer` asks the files whether the answer came, and `show`
+//! then has the step end the layout on hand (`Msg::Answered`, which the step
+//! answers as it does any reload), and `Tools::reread` takes
+//! `Effect::Reload` for the answer and not for a new request: the second
+//! half of the reread runs in the layout that is on then, after a resize may
+//! have laid the old document out again. A reread asked for while one waits
+//! asks the files again, and the files answer the newer only; one that opens
+//! another view or quits is let go.
 
 use std::collections::HashMap;
 use std::io;
