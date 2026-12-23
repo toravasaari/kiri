@@ -115,6 +115,9 @@ NEXTEST = python3 scripts/slow-tests.py
 # container) in two runs in a row goes on this list by itself, first in it,
 # through $(NEXTEST); commit the change.
 SLOW_TESTS = \
+	pager::tests::image_budget::a_resize_with_a_photo_let_go_of_in_view_shows_its_box_reads_it_and_then_the_photo \
+	pager::tests::long_blocks::the_view_in_a_long_block_is_where_it_was_after_text_mode_and_back \
+	typeset::measured::past_the_time_a_stretch_is_coloured_by_guess_when_guesses_do_well_in_the_file \
 	typeset::near::tests::a_page_laid_let_go_and_laid_again_is_the_same_page_with_its_band_and_its_marks \
 	pager::tests::pdf_place_props::the_readers_place_or_the_end_stays_until_the_reader_moves \
 	frontend::tests::pdf_resize_props::a_page_is_asked_for_at_the_width_of_the_last_change_of_the_window_after_the_rest \

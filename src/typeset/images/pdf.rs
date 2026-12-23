@@ -198,7 +198,8 @@ fn shown_of_missed(
 }
 
 /// A device that draws nothing and notes the regions of the glyphs that are
-/// left out.
+/// left out. It misses the text inside a tiling pattern or a soft mask, and
+/// notes text outside the visible part of the page too.
 struct Look<'m> {
     missed: &'m Missed,
     seen: BTreeSet<Region>,
@@ -277,7 +278,11 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|held| held.into_inner())
 }
 
-/// The region of the font `query` asks for, if it is of one.
+/// The region of the font `query` asks for, if it is of one. A font whose
+/// collection is `Identity` does not tell its region, and hayro takes one with
+/// "Arial", "Helvetica", "Courier" or "Times" in its name, such as Arial
+/// Unicode MS, for that Latin font: the text of both is drawn wrong or left
+/// out, with no note.
 fn region(query: &FontQuery) -> Option<Region> {
     let FontQuery::Fallback(font) = query else {
         return None;
