@@ -9,6 +9,9 @@ use super::pdf_ahead::{A4_HEIGHT, CELL, ROWS, drive_window, pages_sized};
 use super::pdf_place::{
     LANDSCAPE, PORTRAIT, SHEET, TINY, arriving, driven_on, pages_of, run as paged,
 };
+
+/// A page of 10 rows at 100 %: 198 pixels of picture and the strip under it.
+const TEN: (f32, f32) = (600.0, 148.5);
 use super::*;
 
 /// What the status line of the frame `text` says of the zoom, when it says
@@ -203,6 +206,19 @@ fn otherwise_v_takes_the_page_with_the_most_rows() {
         keys.push(b"v");
         let ran = paged(&pages_sized(6, PORTRAIT), 120, &keys);
         assert_eq!(ran.tops.last().unwrap(), top, "{row}");
+    }
+}
+
+#[test]
+fn v_takes_the_upper_one_of_two_pages_that_show_the_same_most_rows() {
+    // Pages of 10 rows at 100 %. From row 7 of the first page the window shows
+    // 3 of its rows, then 10 of the second and 10 of the third: the second and
+    // the third tie for the most rows, and the upper one, the second, is taken.
+    for row in [7, 8] {
+        let mut keys = vec![b"j".as_slice(); row];
+        keys.push(b"v");
+        let ran = paged(&pages_sized(4, TEN), 120, &keys);
+        assert_eq!(ran.tops.last().unwrap(), "p2 r0", "{row}");
     }
 }
 
