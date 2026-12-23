@@ -1,9 +1,9 @@
 //! kiri's worker drawing PDF pages, run as the built binary: the fixture's
-//! page, and the hostile files of `tests/fixtures/pdf/` against the
-//! worker's limits. Each hostile file is opened twice: once by the pager's
-//! `ask`, which must get an answer or see the worker end rather than hang,
-//! and once with its raw bytes, to see how the worker ended and what it
-//! said on standard error.
+//! page, the hostile files of `tests/fixtures/pdf/` against the worker's
+//! limits, and the example PDFs of `examples/`. Each hostile file is opened
+//! twice: once by the pager's `ask`, which must get an answer or see the
+//! worker end rather than hang, and once with its raw bytes, to see how the
+//! worker ended and what it said on standard error.
 
 use std::os::unix::fs::MetadataExt;
 use std::os::unix::process::ExitStatusExt;
@@ -303,4 +303,213 @@ fn a_page_with_an_empty_box_is_listed_as_a4_and_cannot_be_drawn() {
     assert_eq!(opened(&mut pager, &path), pages(&[a4], identity(&path)));
     let answer = ask(&mut pager, &page(1, 100), 65532, LONG).unwrap();
     assert_eq!(answer, Answer::Error("page 1 has an empty box".into()));
+}
+
+/// A PDF of `examples/`, written by `tests/fixtures/pdf/examples.py`.
+fn example(name: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("examples")
+        .join(name)
+}
+
+/// Draws the page `number` of the document the worker has open.
+fn draw(worker: &mut Living, number: usize, width: u32) -> Drawn {
+    match ask(worker, &page(number, width), 65532, LONG).unwrap() {
+        Answer::Page(drawn) => drawn,
+        other => panic!("page {number}: {other:?}"),
+    }
+}
+
+/// Whether anything but white was drawn.
+fn has_ink(drawn: &Drawn) -> bool {
+    drawn
+        .image
+        .pixels()
+        .any(|pixel| pixel.0[..3].iter().any(|&channel| channel < 240))
+}
+
+#[test]
+fn every_page_of_the_example_pdf_draws_but_the_broken_one() {
+    let dir = Scratch::new("worker-pdf-examples");
+    let path = example("S11a-pdf.pdf");
+    let (_, mut worker) = living(&dir, &[&protocol_word()]);
+    let Answer::Pages { sizes, .. } = opened(&mut worker, &path) else {
+        panic!("not opened");
+    };
+    assert_eq!(sizes.len(), 12);
+    for number in 1..=12 {
+        if number == 11 {
+            let answer = ask(&mut worker, &page(number, 400), 65532, LONG).unwrap();
+            assert_eq!(answer, Answer::Error("page 11 has an empty box".into()));
+            continue;
+        }
+        // The receipt is 30 times as tall as wide, and the pager's side keeps
+        // 1 MiB here.
+        let width = if number == 12 { 90 } else { 400 };
+        assert!(
+            has_ink(&draw(&mut worker, number, width)),
+            "page {number} is blank"
+        );
+    }
+}
+
+/// The mean colour of the pixels within `half` of the place `(across, down)`,
+/// fractions of the cell `cell` of page 2, drawn 400 pixels wide.
+fn cell_colour(drawn: &Drawn, cell: u32, (across, down): (f64, f64), half: i64) -> [f64; 3] {
+    // The cells of examples.py, in points from the page's bottom left: three
+    // to a row, 160 by 120.
+    let left = 40.0 + f64::from(cell % 3) * 177.5;
+    let bottom = 560.0 - f64::from(cell / 3) * 155.0;
+    let scale = 400.0 / 595.0;
+    let x = ((left + across * 160.0) * scale).round() as i64;
+    let y = ((842.0 - bottom - 120.0 + down * 120.0) * scale).round() as i64;
+    let mut sum = [0.0; 3];
+    let mut count = 0.0;
+    for row in y - half..=y + half {
+        for column in x - half..=x + half {
+            let pixel = drawn.image.get_pixel(column as u32, row as u32);
+            for (sum, &channel) in sum.iter_mut().zip(&pixel.0) {
+                *sum += f64::from(channel);
+            }
+            count += 1.0;
+        }
+    }
+    sum.map(|sum| sum / count)
+}
+
+fn near(a: [f64; 3], b: [f64; 3], tolerance: f64) -> bool {
+    a.iter().zip(b).all(|(a, b)| (a - b).abs() <= tolerance)
+}
+
+#[test]
+fn the_cells_of_the_example_pictures_are_the_same_picture() {
+    let dir = Scratch::new("worker-pdf-cells");
+    let (_, mut worker) = living(&dir, &[&protocol_word()]);
+    opened(&mut worker, &example("S11a-pdf.pdf"));
+    let drawn = draw(&mut worker, 2, 400);
+    // The corner square, the disc, and three places of the gradient.
+    let places = [
+        (0.06, 0.08),
+        (0.5, 0.5),
+        (0.1, 0.7),
+        (0.9, 0.2),
+        (0.85, 0.9),
+    ];
+    // The raw cell is the picture itself.
+    let disc = cell_colour(&drawn, 0, places[1], 2);
+    assert!(near(disc, [250.0, 210.0, 40.0], 3.0), "{disc:?}");
+    // Raw, Flate, predicted, LZW, RunLength and ASCII85 lose nothing, so they
+    // differ only by where the gradient falls on the pixels of each cell (3 at
+    // most when measured, and a broken decoder by far more); the two JPEGs and
+    // JPEG 2000 do. The CMYK one (8) is drawn differently by
+    // hayro and is not compared.
+    for (cell, tolerance) in [
+        (1, 8.0),
+        (2, 8.0),
+        (3, 8.0),
+        (4, 8.0),
+        (5, 8.0),
+        (6, 12.0),
+        (7, 12.0),
+        (9, 12.0),
+    ] {
+        for place in places {
+            let raw = cell_colour(&drawn, 0, place, 2);
+            let other = cell_colour(&drawn, cell, place, 2);
+            assert!(
+                near(raw, other, tolerance),
+                "cell {cell} at {place:?}: {other:?}, raw {raw:?}"
+            );
+        }
+    }
+    // The black and white cells are dithered, so they are compared as means
+    // over areas, which the gradient and the disc tell apart.
+    for place in places {
+        let fax = cell_colour(&drawn, 10, place, 5);
+        let jbig2 = cell_colour(&drawn, 11, place, 5);
+        assert!(
+            near(fax, jbig2, 16.0),
+            "at {place:?}: {fax:?}, JBIG2 {jbig2:?}"
+        );
+    }
+    for cell in [10, 11] {
+        let square = cell_colour(&drawn, cell, places[0], 3)[0];
+        let disc = cell_colour(&drawn, cell, places[1], 5)[0];
+        assert!(
+            square < 130.0 && disc > 170.0,
+            "cell {cell}: {square} {disc}"
+        );
+    }
+}
+
+/// The pixels of the area `left..right`, `bottom..top`, in points from the
+/// bottom left of an A4 page drawn 400 pixels wide.
+fn area(drawn: &Drawn, (left, right): (f64, f64), (bottom, top): (f64, f64)) -> Vec<[u8; 4]> {
+    let scale = 400.0 / 595.0;
+    let pixel = |points: f64| (points * scale).round() as u32;
+    let mut pixels = Vec::new();
+    for y in pixel(842.0 - top)..pixel(842.0 - bottom) {
+        for x in pixel(left)..pixel(right) {
+            pixels.push(drawn.image.get_pixel(x, y).0);
+        }
+    }
+    pixels
+}
+
+fn red(pixel: &[u8; 4]) -> bool {
+    pixel[0] > 130 && pixel[1] < 120 && pixel[2] < 120
+}
+
+#[test]
+fn the_turned_page_of_the_example_is_lying_and_cut() {
+    let dir = Scratch::new("worker-pdf-turned");
+    let (_, mut worker) = living(&dir, &[&protocol_word()]);
+    opened(&mut worker, &example("S11a-pdf.pdf"));
+    let drawn = draw(&mut worker, 6, 400);
+    let (width, height) = drawn.image.dimensions();
+    assert!(width > height, "{width} × {height}");
+    // Red is only outside the cut.
+    assert!(!drawn.image.pixels().any(|pixel| red(&pixel.0)));
+}
+
+#[test]
+fn the_colours_page_of_the_example_hides_its_layer_and_shows_its_stamp() {
+    let dir = Scratch::new("worker-pdf-colours");
+    let (_, mut worker) = living(&dir, &[&protocol_word()]);
+    opened(&mut worker, &example("S11a-pdf.pdf"));
+    let drawn = draw(&mut worker, 3, 400);
+    // The frame of the hidden layer's red cross.
+    let frame = area(&drawn, (42.0, 553.0), (92.0, 148.0));
+    assert!(!frame.iter().any(red), "the hidden layer is drawn");
+    // Written as red, in an ICC space that swaps red and blue.
+    let square = area(&drawn, (455.0, 545.0), (500.0, 560.0));
+    assert!(
+        square.iter().all(|p| p[0] < 40 && p[2] > 200),
+        "the ICC square is not blue: {:?}",
+        square.first()
+    );
+    let stamp = area(&drawn, (445.0, 555.0), (360.0, 420.0));
+    assert!(stamp.iter().any(red), "no stamp");
+}
+
+#[test]
+fn the_font_the_example_pdf_carries_draws_its_text() {
+    let dir = Scratch::new("worker-pdf-font");
+    let (_, mut worker) = living(&dir, &[&protocol_word()]);
+    opened(&mut worker, &example("S11a-pdf.pdf"));
+    let drawn = draw(&mut worker, 4, 400);
+    // The three lines in DejaVu Sans, between their label and the next.
+    let lines = area(&drawn, (40.0, 300.0), (498.0, 568.0));
+    assert!(lines.iter().any(|p| p[0] < 128), "no text");
+}
+
+#[test]
+fn the_long_example_pdf_has_a_thousand_pages_and_its_last_draws() {
+    let dir = Scratch::new("worker-pdf-long");
+    let (_, mut worker) = living(&dir, &[&protocol_word()]);
+    let Answer::Pages { sizes, .. } = opened(&mut worker, &example("S11b-long.pdf")) else {
+        panic!("not opened");
+    };
+    assert_eq!(sizes.len(), 1000);
+    assert!(has_ink(&draw(&mut worker, 1000, 100)));
 }
