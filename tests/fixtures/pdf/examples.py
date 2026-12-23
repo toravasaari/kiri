@@ -937,6 +937,7 @@ def title_page(document, number, pages):
         ("", "than the window goes a window at a time."),
         ("PgDn, PgUp", "A window down or up."),
         ("G, End", "The end of the document."),
+        ("The status line", "Shows the page most in view, such as 1/12."),
         ("A narrower window", "Drag the edge in and back: no page turns paler, and each"),
         ("", "is sharp a moment after you let go."),
         ("Another file", "Copy another PDF over a copy of this one while it is open,"),
@@ -947,23 +948,23 @@ def title_page(document, number, pages):
         content += text(MARGIN, y, 11, what, b"B")
         content += text(175, y, 11, how)
     # Commands and paths are in Courier, whose letters are 6.6 points wide here.
-    content += text(MARGIN, 309, 11, "Printing", b"B")
-    content += text(175, 309, 11, "kiri --paging never examples/S11a-pdf.pdf", b"M")
+    content += text(MARGIN, 293, 11, "Printing", b"B")
+    content += text(175, 293, 11, "kiri --paging never examples/S11a-pdf.pdf", b"M")
 
-    content += text(MARGIN, 275, 11, "S11b-long.pdf beside this file has 1000 pages to scroll.")
+    content += text(MARGIN, 259, 11, "S11b-long.pdf beside this file has 1000 pages to scroll.")
     # How the files are made.
-    content += text(MARGIN, 251, 11, "Made by", b"B")
-    content += text(175, 251, 11, "tests/fixtures/pdf/examples.py", b"M")
-    content += text(379, 251, 11, "writes both PDFs.")
-    content += text(MARGIN, 235, 11, "To write them again", b"B")
-    content += text(175, 235, 11, "make example-pdfs", b"M")
-    content += text(293, 235, 11, "in a checkout, with Python and Pillow")
+    content += text(MARGIN, 235, 11, "Made by", b"B")
+    content += text(175, 235, 11, "tests/fixtures/pdf/examples.py", b"M")
+    content += text(379, 235, 11, "writes both PDFs.")
+    content += text(MARGIN, 219, 11, "To write them again", b"B")
+    content += text(175, 219, 11, "make example-pdfs", b"M")
+    content += text(293, 219, 11, "in a checkout, with Python and Pillow")
 
     link = "https://github.com/toravasaari/kiri"
-    content += text(MARGIN, 215, 11, "kiri's home: " + link)
+    content += text(MARGIN, 199, 11, "kiri's home: " + link)
     annotations.append(
         document.add(
-            b"<< /Type /Annot /Subtype /Link /Rect [40 212 330 226] /Border [0 0 0] "
+            b"<< /Type /Annot /Subtype /Link /Rect [40 196 330 210] /Border [0 0 0] "
             b"/A << /S /URI /URI (%s) >> >>" % link.encode()
         )
     )

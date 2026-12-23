@@ -12,7 +12,7 @@ use super::pdf_place::{
 use super::*;
 
 /// A page of 10 rows at 100 %: 198 pixels of picture and the strip under it.
-const TEN: (f32, f32) = (600.0, 148.5);
+pub(super) const TEN: (f32, f32) = (600.0, 148.5);
 
 /// What the status line of the frame `text` says of the zoom, when it says
 /// something: the percent with its star and its word on reading mode.
@@ -188,16 +188,16 @@ fn v_remembers_nothing() {
 }
 
 #[test]
-fn v_takes_the_page_at_the_top_when_it_is_there_whole() {
-    // The first page, 4 rows, is wholly in view from its top, though the
-    // second has more rows there.
+fn v_takes_a_whole_page_over_a_larger_one_partly_in_view() {
+    // All of the first page, 4 rows, is in view, and of the second only a
+    // part, though that part has more rows.
     let ran = paged(&pages_of(&[TINY, PORTRAIT]), 120, &[b"v"]);
     assert_eq!(ran.said, ["zoom: 150 %"]);
     assert_eq!(ran.tops, ["p1 r0"]);
 }
 
 #[test]
-fn otherwise_v_takes_the_page_with_the_most_rows() {
+fn between_pages_of_one_height_v_takes_the_one_with_more_rows_in_view() {
     // From row 40 of the first page 17 of its 57 rows are in view and 6 of
     // the next, of a window of 23; from row 45 there are 12 and 11, and from
     // row 46 11 and 12.
@@ -210,10 +210,10 @@ fn otherwise_v_takes_the_page_with_the_most_rows() {
 }
 
 #[test]
-fn v_takes_the_upper_one_of_two_pages_that_show_the_same_most_rows() {
+fn v_takes_the_upper_one_of_two_pages_with_the_same_share() {
     // Pages of 10 rows at 100 %. From row 7 of the first page the window shows
-    // 3 of its rows, then 10 of the second and 10 of the third: the second and
-    // the third tie for the most rows, and the upper one, the second, is taken.
+    // 3 of its rows, then all of the second and the third: they tie, and the
+    // upper one, the second, is taken.
     for row in [7, 8] {
         let mut keys = vec![b"j".as_slice(); row];
         keys.push(b"v");
@@ -224,8 +224,8 @@ fn v_takes_the_upper_one_of_two_pages_that_show_the_same_most_rows() {
 
 #[test]
 fn v_says_the_percent_of_the_page_it_takes() {
-    // The view's top is in the first page, and the second has the most rows:
-    // it fills the window at 100 %, the first at 40 %.
+    // The view's top is in the first page, and the second has the larger share
+    // in it: it fills the window at 100 %, the first at 40 %.
     let mut keys = vec![b"j".as_slice(); 50];
     keys.push(b"v");
     let ran = paged(&pages_of(&[PORTRAIT, SHEET]), 120, &keys);

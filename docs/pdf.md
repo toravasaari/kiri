@@ -40,15 +40,17 @@ shown](#when-a-pdf-is-not-shown)).
 
 `kiri file.pdf` shows the pages of the PDF in the pager, one under the other,
 each at its natural size at the zoom, in the middle of the window, and no
-wider than it; `v` zooms so that one page fills the window. Without the
-pager (`kiri --paging never file.pdf`,
-or when the pages fit the window) it prints every page into the terminal, one
-under the other, with a blank line before a page that could not be drawn, and
-Ctrl-C stops it. A PDF is shown on its own, on a
-terminal that draws pictures. It is not read at once: kiri asks the worker how
-many pages the PDF has and how large each is, and only then opens the pager or
-prints the pages. If that takes more than a moment, kiri says `kiri: opening
-the PDF…` on the terminal, and Ctrl-C stops the wait.
+wider than it; `v` zooms so that one page fills the window. The status line
+shows the page in view as `7/10` in place of the percent: the page with the
+largest share of its rows in view, so that a short page that is whole in view
+beats a tall one with more rows showing. On a tie the upper page is taken.
+Without the pager (`kiri --paging never file.pdf`, or when the pages fit the
+window) it prints every page into the terminal, one under the other, with a
+blank line before a page that could not be drawn, and Ctrl-C stops it. A PDF
+is shown on its own, on a terminal that draws pictures. It is not read at once:
+kiri asks the worker how many pages the PDF has and how large each is, and only
+then opens the pager or prints the pages. If that takes more than a moment,
+kiri says `kiri: opening the PDF…` on the terminal, and Ctrl-C stops the wait.
 
 - **The pages.** A page is a box of its size at first and the page when it
   is drawn. Pages are drawn as they come into view, and kiri draws ahead the
@@ -510,11 +512,9 @@ it out, as it does an image file.
   pages and printing).
 - **`v` and `V`.** In the pager `v` zooms once so that one page is as high as
   the window, less the status line, or as wide where the window's width stops
-  it first, and puts that page's top at the window's. The page is the one at
-  the top of the window when it is there from its top and whole, and otherwise
-  the one with the most rows in the window, the upper page on a tie: with one
-  row of page 2 above and the rest page 3, it is page 3. The percent is
-  rounded down, so that the page fits, and may be under 50 % or over 200 %.
+  it first, and puts that page's top at the window's. The page is the one the
+  status line numbers (see above). The percent is rounded down, so that the
+  page fits, and may be under 50 % or over 200 %.
   `z` and `Z` go on from it; past the ends of their steps the key that points
   inward goes to 50 % or 200 %, and the other keeps the value. Nothing is
   remembered: `v` again does not go back, and a window of another size does

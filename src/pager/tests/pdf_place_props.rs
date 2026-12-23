@@ -209,24 +209,34 @@ impl Model {
         }
     }
 
-    /// The page that `v` takes: the one at the top of the window when it is
-    /// there from its top and whole, and otherwise the one with the most
-    /// rows, the upper one on a tie.
-    fn page_to_fill(&self) -> usize {
+    /// The page the status line numbers, counted from 0: the one with the
+    /// largest share of its rows in the window, compared by cross-multiplying,
+    /// and the upper one on a tie. `v` takes it too.
+    fn shown_page(&self) -> usize {
         let heights = self.heights();
-        if let Some((page, 0)) = self.shows(self.top)
-            && heights[page] <= self.window()
-        {
-            return page;
-        }
         let mut rows = vec![0; self.pages.len()];
         for line in self.top..self.top + self.window() {
             if let Some((page, _)) = self.shows(line) {
                 rows[page] += 1;
             }
         }
-        let most = rows.iter().copied().max().unwrap_or(0);
-        rows.iter().position(|&seen| seen == most).unwrap_or(0)
+        let mut best: Option<usize> = None;
+        for page in 0..self.pages.len() {
+            let beats = match best {
+                _ if rows[page] == 0 => false,
+                None => true,
+                Some(best) => rows[page] * heights[best] > rows[best] * heights[page],
+            };
+            if beats {
+                best = Some(page);
+            }
+        }
+        best.unwrap_or(0)
+    }
+
+    /// The number the status line shows, `N/M`.
+    fn word(&self) -> String {
+        format!("{}/{}", self.shown_page() + 1, self.pages.len())
     }
 
     /// The top line that the place is shown at.
@@ -318,7 +328,7 @@ impl Model {
                 self.zoom = page_zoom_step(self.pages[page], room, larger);
             }
             Event::Fill => {
-                let page = self.page_to_fill();
+                let page = self.shown_page();
                 let filled = page_filling_zoom(self.pages[page], self.room(), self.window());
                 if let Some(zoom) = filled {
                     self.zoom = zoom;
@@ -420,12 +430,15 @@ fn run(pages: &[(f32, f32)], events: &[Event]) -> Vec<Seen> {
 /// first event after which they differ, with both.
 fn differs(pages: &[(f32, f32)], events: &[Event]) -> Option<(usize, String, [String; 2])> {
     let mut model = Model::new(pages);
-    (run(pages, events).iter().zip(events).enumerate()).find_map(|(at, (seen, &event))| {
+    (run(pages, events).iter().zip(events).enumerate()).find_map(|(at, (frame, &event))| {
         model.event(event);
-        let (seen, rule) = (Model::seen(seen), model.screen());
+        let (seen, rule) = (Model::seen(frame), model.screen());
         let same = (seen.iter().zip(&rule))
             .all(|(seen, rule)| seen.as_ref().is_none_or(|seen| seen == rule));
-        (!same).then(|| (at, format!("{seen:?}"), rule))
+        // The number of the page, which every frame shows.
+        let word = super::pdf_place::number(frame);
+        let numbered = word.as_ref() == Some(&model.word());
+        (!(same && numbered)).then(|| (at, format!("{seen:?} {word:?}"), rule))
     })
 }
 
