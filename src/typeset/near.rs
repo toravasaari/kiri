@@ -214,11 +214,11 @@ impl Parts<'_, '_> {
             (Basis::True, Some(truth)) => truth.clone(),
             _ => part.from.pen.clone(),
         };
-        let (range, start) = (part.lines.clone(), part.from.lines);
+        let (range, start, page) = (part.lines.clone(), part.from.lines, part.from.page);
         stretch_done();
         let laid = self.with_piece(index, &from, |pen, piece| {
             Pen::colour(pen, basis);
-            let mut stack = Stack::after(start, true);
+            let mut stack = Stack::after(start, true, page);
             Pen::piece(pen, piece, &mut stack);
             (stack.lines, Pen::save(pen))
         });
@@ -269,13 +269,13 @@ impl Parts<'_, '_> {
     fn relay(&mut self, index: usize) {
         let part = &self.progress.run.parts[index];
         let (range, start) = (part.lines.clone(), part.from.lines);
-        let (before, from) = (part.from.before, part.from.pen.clone());
+        let (before, page, from) = (part.from.before, part.from.page, part.from.pen.clone());
         let window = match part.kind {
             Kind::Page { window, .. } => window,
             Kind::Stretch(_) => 0,
         };
         let made = self.with_pen(index, &from, |pen, _| {
-            let mut stack = Stack::after(start, before);
+            let mut stack = Stack::after(start, before, page);
             pen.start_with(window);
             pen.cut(&mut stack, range.end);
             Some(stack.lines)
@@ -317,10 +317,15 @@ impl Parts<'_, '_> {
             return let_page_go(&mut self.progress.run.parts[index], self.lines).is_some();
         }
         let part = &self.progress.run.parts[index];
-        let (range, start, from) = (part.lines.clone(), part.from.lines, part.from.pen.clone());
+        let (range, start, page, from) = (
+            part.lines.clone(),
+            part.from.lines,
+            part.from.page,
+            part.from.pen.clone(),
+        );
         stretch_done();
         let measured = self.with_piece(index, &from, |pen, piece| {
-            let mut stack = Stack::after(start, true);
+            let mut stack = Stack::after(start, true, page);
             Pen::measure(pen, piece, &mut stack);
             stack.lines
         });

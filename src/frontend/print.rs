@@ -21,6 +21,7 @@ use crate::present::output::Page;
 use crate::session::plan;
 use crate::typeset::caps::Capabilities;
 use crate::typeset::diagnostic::Diagnostic;
+use crate::typeset::driver::joined;
 use crate::typeset::inputs::Inputs;
 use crate::typeset::model::Document;
 
@@ -176,6 +177,9 @@ pub(super) fn print_pdf_pages(
     guard.catch(context.platform.interrupt());
     let room = inputs.page_room();
     let (mut apart, mut written) = (false, Ok(()));
+    // Whether the page before was drawn: a drawn page after it has no blank
+    // line between them, as in the layout.
+    let mut before_drawn = false;
     for block in &document.blocks {
         // Each page alone, in the first document, as the layout keys it.
         let page = Document::new(vec![block.clone()]);
@@ -196,7 +200,11 @@ pub(super) fn print_pdf_pages(
         for warning in inputs.images.warnings_in(0, stderr) {
             tell(context.platform, warning);
         }
-        written = print_page(&page, apart, inputs, (held, next), out);
+        let drawn_now = keys
+            .iter()
+            .any(|key| matches!(inputs.images.get(key), Some(Ok(_))));
+        let apart_now = apart && !joined(before_drawn, drawn_now);
+        written = print_page(&page, apart_now, inputs, (held, next), out);
         for key in &keys {
             inputs.images.remove(key);
         }
@@ -209,6 +217,7 @@ pub(super) fn print_pdf_pages(
             return Err(guard.stopped(signal));
         }
         apart = true;
+        before_drawn = drawn_now;
     }
     // Once for the document, after its pages.
     for region in worker.missing_fonts() {

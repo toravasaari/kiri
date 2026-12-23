@@ -137,10 +137,11 @@ fn the_end_the_start_and_a_jump_to_a_far_page_show_the_pages_there() {
         .iter()
         .map(|seen| top_of(seen).expect("a page row"))
         .collect();
-    // 5800 rows less the window and its margin.
-    // The first frame is the document's start, before a key.
+    // 5700 rows (100 pages of 57, with no blank line between them) less the
+    // 21 rows the window shows at the end. The first frame is the document's
+    // start, before a key.
     let last = tops[1];
-    assert!(last > 5700, "{last}");
+    assert_eq!(last, 5700 - 21, "{last}");
     assert_eq!(tops[2], 0, "the start");
     assert!(tops[32] > 300, "a far page: {}", tops[32]);
     assert_eq!(tops[33], last, "the end again");

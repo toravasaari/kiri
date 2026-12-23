@@ -112,7 +112,8 @@ impl Pdf {
         let page = &self.pdf.pages()[index];
         let (points_wide, points_tall) = page_size(page, index)?;
         // The size as the box that shows the page reads it, in hundredths of
-        // a point, so that the picture is as tall as the box. hayro's sides
+        // a point, so that the picture is as tall as the box less the strip under
+        // it. hayro's sides
         // are at least a point, so none rounds to zero.
         let height = drawn_height(points_wide, points_tall, width);
         if width > LARGEST_PIXELS || height > LARGEST_PIXELS {

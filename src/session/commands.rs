@@ -550,6 +550,20 @@ mod tests {
     }
 
     #[test]
+    fn the_page_keys_say_that_pgdn_and_pgup_move_a_window_and_space_and_b_turn_a_page() {
+        let text = |names: &str| {
+            COMMANDS
+                .iter()
+                .find(|command| command.names == names)
+                .map(|command| command.what)
+        };
+        assert_eq!(text("PgDn"), Some("down a window"));
+        assert_eq!(text("PgUp"), Some("up a window"));
+        assert_eq!(text("Space f"), Some("down a page"));
+        assert_eq!(text("b"), Some("up a page"));
+    }
+
+    #[test]
     fn a_listed_command_has_its_text_and_an_unlisted_one_has_none() {
         for command in COMMANDS {
             assert_eq!(command.listed(), !command.what.is_empty(), "{command:?}");

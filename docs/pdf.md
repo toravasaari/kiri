@@ -42,8 +42,9 @@ shown](#when-a-pdf-is-not-shown)).
 each at its natural size at the zoom, in the middle of the window, and no
 wider than it; `v` zooms so that one page fills the window. Without the
 pager (`kiri --paging never file.pdf`,
-or when the pages fit the window) it prints every page into the terminal, a
-blank line apart, and Ctrl-C stops it. A PDF is shown on its own, on a
+or when the pages fit the window) it prints every page into the terminal, one
+under the other, with a blank line before a page that could not be drawn, and
+Ctrl-C stops it. A PDF is shown on its own, on a
 terminal that draws pictures. It is not read at once: kiri asks the worker how
 many pages the PDF has and how large each is, and only then opens the pager or
 prints the pages. If that takes more than a moment, kiri says `kiri: opening
@@ -530,15 +531,15 @@ it out, as it does an image file.
   and `G` and `End` put it at the top of the window. So also a document that
   is wholly in the window scrolls down, until only its last page shows.
 - **The key.** A page is keyed by the number of the document in the session,
-  its number and the width it is drawn at, which is the width of its box,
-  so that the picture is as big as the box and nothing scales it. The
+  its number and the width it is drawn at, which is the width of its picture,
+  so that the picture is drawn at its own size and nothing scales it. The
   "document" of the key is the session's number of it, as for any image; the
   handle is not part of it, as one handle serves the one PDF the pager shows.
 - **A new width.** A window of another width, by one column, or another zoom
   gives each page whose box changes a new key; a page that its natural size at
   the zoom or the rows hold back keeps its box, and so its key, while the
   window grows. The pager plans again, and the picture of
-  the width before, the nearest, stands in for the page, scaled to the new box
+  the width before, the nearest, stands in for the page, scaled to the new picture
   and plain (never dimmed), until the new one comes. While the window is being
   resized nothing is asked of the worker: the pages keep the picture they have,
   and the pager's rest time after the last change of the room (the window's
@@ -558,8 +559,8 @@ it out, as it does an image file.
   place is that page, also at the end of the view, where only `G` and `End`
   mean the end. A reader inside a
   page stays on it, as far into it in proportion as they were, to the nearest
-  row; a blank line between two pages stays the top line. The place is kept as
-  the reader came to it (`pages::PagePlace`) and not read off the view of each
+  row; a blank line before a page that failed stays the top line. The place
+  is kept as the reader came to it (`pages::PagePlace`) and not read off the view of each
   layout, so that a window dragged there and back leaves them where they were,
   and so does a zoom whose shorter pages end above their place: the view stops
   at the end then, and is back on their row at the zoom before. A move starts

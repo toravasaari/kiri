@@ -135,23 +135,33 @@ proptest! {
         let natural =
             page.points().0 * 96.0 / 72.0 * f64::from(cell.1) / 20.0 * f64::from(zoom) / 100.0;
         let max_width = window.min((natural.round() as u32).max(1));
-        prop_assert!(shown.height <= max_height, "{shown:?}");
+        // The cap is on the box: the picture and the strip under it together.
+        let strip = page_strip(u32::from(cell.1));
+        let picture_cap = max_height - strip;
+        prop_assert!(shown.height <= picture_cap, "{shown:?}");
         prop_assert!(shown.width <= max_width, "{shown:?}");
         prop_assert!(shown.rows <= rows && shown.columns <= columns, "{shown:?}");
-        // The worker's own call: the size rounded as the box reads it.
+        // The worker's own call gives the picture's height; the rows cover the
+        // strip too.
         let worker = |width| drawn_height(wide, tall, width);
-        if worker(1) <= max_height {
+        if worker(1) <= picture_cap {
             prop_assert_eq!(shown.height, worker(shown.width), "{:?}", shown);
+            prop_assert_eq!(
+                u32::from(shown.rows),
+                (shown.height + strip).div_ceil(u32::from(cell.1)),
+                "{:?}",
+                shown
+            );
             // As wide as the room allows, or the widest that the cap on the
             // height lets the worker's height be.
             prop_assert!(
-                shown.width == max_width || worker(shown.width + 1) > max_height,
+                shown.width == max_width || worker(shown.width + 1) > picture_cap,
                 "{:?}",
                 shown
             );
         } else {
             // Not even a pixel wide fits: the box keeps the capped height.
-            prop_assert_eq!((shown.width, shown.height), (1, max_height));
+            prop_assert_eq!((shown.width, shown.height), (1, picture_cap));
         }
     }
 }

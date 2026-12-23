@@ -19,11 +19,11 @@ pub(super) const ROWS: u16 = 24;
 pub(super) const CELL: (u16, u16) = (10, 20);
 
 /// The height in points of a page of 600 points wide, as A4's shape: in the
-/// window above it is [`PAGE_ROWS`] rows, and with the blank line between
-/// two pages [`PAGE_LINES`] lines.
+/// window above it is [`PAGE_ROWS`] rows, and a page takes as many lines of
+/// the layout, no blank line lying between two pages ([`PAGE_LINES`]).
 pub(super) const A4_HEIGHT: f32 = 849.0;
 pub(super) const PAGE_ROWS: usize = 57;
-pub(super) const PAGE_LINES: usize = PAGE_ROWS + 1;
+pub(super) const PAGE_LINES: usize = PAGE_ROWS;
 
 /// The capabilities of the window above: kitty, with cells of [`CELL`].
 pub(super) fn caps() -> Capabilities {
@@ -241,9 +241,9 @@ fn a_page_that_ends_in_a_limit_turns_the_drawing_ahead_off() {
         _ => picture(page),
     };
     // Page 2 fails with the first look at the window, and a key that does
-    // nothing gives the pager a round to take that in. Scrolled a page
-    // down, pages 3 and 4 are in view: 4 is drawn as it is in view, and
-    // 5, the page below, is no longer drawn ahead.
+    // nothing gives the pager a round to take that in. A page down, pages
+    // 3 and 4 are in view: 4 is drawn as it is in view, and 5, the page below,
+    // is no longer drawn ahead.
     let run = run(10, &[b"x", PAGE_DOWN, b"q"], None, limit);
     let mut started = run.started.clone();
     started.sort_unstable();

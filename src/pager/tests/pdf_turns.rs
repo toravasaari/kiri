@@ -55,10 +55,14 @@ fn a_turn_from_inside_a_page_takes_that_page_or_the_next() {
 #[test]
 fn page_down_and_page_up_move_a_window() {
     let keys: [&[u8]; 3] = [PAGE_DOWN, PAGE_DOWN, PAGE_UP];
+    // A tall page: the rest of it does not fit, so a window moves.
     let ran = run(&pages_sized(3, PORTRAIT), 120, &keys);
     assert_eq!(ran.tops, ["p1 r0", "p1 r23", "p1 r46", "p1 r23"]);
+    // Pages shorter than the window: a window moves too, from row 0 to row 23,
+    // which is row 9 of the second page (14 rows a page, no blank line), then
+    // to row 46, row 4 of the fourth page, and back to row 23.
     let ran = run(&pages_sized(6, SHORT), 120, &keys);
-    assert_eq!(ran.tops, ["p1 r0", "p2 r8", "p4 r1", "p2 r8"]);
+    assert_eq!(ran.tops, ["p1 r0", "p2 r9", "p4 r4", "p2 r9"]);
 }
 
 #[test]
@@ -115,4 +119,40 @@ fn a_last_page_taller_than_the_window_ends_as_before() {
     // Two empty rows under the end: row 36 of 57.
     let ran = run(&pages_sized(2, PORTRAIT), 120, &[b"G"]);
     assert_eq!(ran.tops.last().unwrap(), "p2 r36");
+}
+
+#[test]
+fn v_then_page_down_three_times_shows_each_page_from_its_top() {
+    // A4 pages: after `v` each page is as high as the window, and no blank line
+    // lies between it and the next, so a window of rows is a page, and each
+    // press lands on the next page's top.
+    let ran = run(
+        &pages_sized(5, PORTRAIT),
+        120,
+        &[b"v", PAGE_DOWN, PAGE_DOWN, PAGE_DOWN],
+    );
+    assert_eq!(
+        ran.tops,
+        ["p1 r0", "p2 r0", "p3 r0", "p4 r0"],
+        "{:?}",
+        ran.tops
+    );
+}
+
+#[test]
+fn a_document_that_is_no_pdf_moves_a_window_on_page_down_as_on_space() {
+    // Markdown paragraphs: PgDn moves a window, as Space does.
+    let words: Vec<String> = (0..40).map(|at| format!("Line {at}.")).collect();
+    let document = crate::typeset::parse::parse(&words.join("\n\n"));
+    let typed = [b"x".as_slice(), PAGE_DOWN, b"q"];
+    let (seen, _) = super::pdf_ahead::drive_window(
+        &document,
+        (super::pdf_zoom::text(120), (120, ROWS)),
+        &typed,
+        None,
+        |_, _| {},
+        || {},
+    );
+    let row = seen.last().expect("a frame").row(2);
+    assert!(row.contains("Line 12."), "{row}");
 }

@@ -116,7 +116,7 @@ pub(super) const TINY: (f32, f32) = (600.0, 60.0);
 
 /// A page of 23 rows at 100 %, as many as the window has for the document,
 /// and of 26 at 110 %.
-pub(super) const SHEET: (f32, f32) = (600.0, 345.0);
+pub(super) const SHEET: (f32, f32) = (600.0, 342.0);
 
 #[test]
 fn zooming_at_the_top_of_a_last_page_that_fits_stays_there() {
@@ -269,9 +269,10 @@ fn g_and_home_are_going_to_the_start_also_from_a_view_that_is_there() {
 
 #[test]
 fn z_from_deep_in_a_page_stays_on_it_at_the_same_place_in_proportion() {
-    // 90 % is 51 rows and 80 % is 46.
+    // 90 % is 52 rows, the picture's 51 and the strip's, and 80 % is 46. The
+    // place, row 46 of 57, is row 42 of 52 and then row 37 of 46.
     let ran = run(&pages_sized(6, PORTRAIT), 120, &[b" ", b" ", b"Z", b"Z"]);
-    assert_eq!(ran.tops, [&DEEP[..], &["p1 r41", "p1 r37"]].concat());
+    assert_eq!(ran.tops, [&DEEP[..], &["p1 r42", "p1 r37"]].concat());
 }
 
 /// [`driven_on`] six portrait pages, none of whose pictures ever comes.

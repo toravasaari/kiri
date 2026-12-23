@@ -150,9 +150,9 @@ impl Model {
             .collect()
     }
 
-    /// The first line of page `page`: a blank line lies between two pages.
+    /// The first line of page `page`: no blank line lies between two pages.
     fn start(&self, page: usize) -> usize {
-        self.heights()[..page].iter().map(|rows| rows + 1).sum()
+        self.heights()[..page].iter().sum()
     }
 
     /// The page and the row in it that line `line` shows; `None` for a blank
@@ -163,7 +163,7 @@ impl Model {
             if line < from + rows {
                 return (line >= from).then(|| (page, line - from));
             }
-            from += rows + 1;
+            from += rows;
         }
         None
     }
@@ -189,7 +189,7 @@ impl Model {
         if self.heights()[pages - 1] <= self.window() {
             return self.start(pages - 1);
         }
-        let total = self.start(pages) - 1;
+        let total = self.start(pages);
         match total <= self.window() {
             true => 0,
             false => total - (self.window() - 2),

@@ -1433,12 +1433,13 @@ fn the_key_of_a_page_has_the_width_of_its_box() {
         number: 1,
         width,
     };
-    // 60 columns of 10 pixels are 600; the tall page's box is 594 wide.
+    // 60 columns of 10 pixels are 600; the tall page's picture is 5930 pixels
+    // tall, 593 wide, and its strip makes the box 297 rows.
     assert_eq!(key(&lines, 0), Some(at(600).into()));
     let tall = ImageKey::Page {
         document: 0,
         number: 3,
-        width: 594,
+        width: 593,
     };
     let images = lines.iter().filter_map(|line| line.image.as_ref());
     assert!(
@@ -1621,4 +1622,92 @@ fn a_page_that_failed_keeps_its_error_lines_when_it_is_far() {
 fn without_a_near_pages_choice_every_page_is_its_rows() {
     let lines = layout(&three_pages(), &page_inputs());
     assert!(lines.iter().all(|line| line.stand_in == 0));
+}
+
+/// The kinds of the lines in runs: `P` a picture's row, `E` a line of text
+/// such as a failed page's, and `_` a blank line.
+fn runs_of_kinds(lines: &[crate::typeset::style::Line]) -> String {
+    let mut runs = String::new();
+    for line in lines {
+        let kind = match (line.is_blank(), line.image.is_some()) {
+            (true, _) => '_',
+            (false, true) => 'P',
+            (false, false) => 'E',
+        };
+        if !runs.ends_with(kind) {
+            runs.push(kind);
+        }
+    }
+    runs
+}
+
+#[test]
+fn drawn_pages_have_no_blank_line_between_them_and_a_failed_page_stands_apart() {
+    // Three pages, 600 pixels wide, 600, 600 and 593 wide as the window has
+    // them; a page that fails is its error, and the blank lines are those
+    // of the pages that stand apart.
+    let failed = |number: usize, width: u32| {
+        let mut inputs = page_inputs();
+        let key = ImageKey::Page {
+            document: 0,
+            number,
+            width,
+        };
+        inputs
+            .images
+            .insert(key, Err(ImageError::PageLimit("too slow".into())));
+        inputs
+    };
+    let runs = |inputs: &Inputs| runs_of_kinds(&layout(&three_pages(), inputs));
+    assert_eq!(runs(&page_inputs()), "P");
+    assert_eq!(runs(&failed(2, 600)), "P_E_P");
+    assert_eq!(runs(&failed(1, 600)), "E_P");
+    assert_eq!(runs(&failed(3, 593)), "P_E");
+    // Two in a row each stand apart, as does one after a drawn page.
+    let mut two = failed(1, 600);
+    two.images.insert(
+        ImageKey::Page {
+            document: 0,
+            number: 2,
+            width: 600,
+        },
+        Err(ImageError::PageLimit("too slow".into())),
+    );
+    assert_eq!(runs(&two), "E_E_P");
+}
+
+#[test]
+fn an_undrawn_page_is_an_empty_box_whose_rows_cover_the_strip_under_its_picture() {
+    use crate::typeset::images::size::{Shows, page_strip};
+    // No picture is loaded: the page is a placeholder box of rows, the picture's
+    // rows and the strip's under them, all of one placement. Its picture is 200
+    // pixels, a whole number of rows, so that the strip takes a row of its own.
+    use crate::typeset::model::PdfPage;
+    let page = Document::new(vec![Block::PdfPage(PdfPage::new(1, 600.0, 200.0))]);
+    let lines = layout(&page, &page_inputs());
+    let rows: Vec<_> = lines
+        .iter()
+        .filter_map(|line| line.image.as_ref())
+        .collect();
+    let first = rows[0].placement.clone();
+    assert_eq!(first.shows, Shows::Placeholder);
+    assert_eq!(first.size.height, 200);
+    let block: Vec<_> = rows
+        .iter()
+        .take_while(|row| Rc::ptr_eq(&row.placement, &first))
+        .collect();
+    let picture = first.size.height;
+    let strip = page_strip(20);
+    assert_eq!(
+        block.len(),
+        usize::from(first.size.rows),
+        "one line per row"
+    );
+    assert_eq!(
+        u32::from(first.size.rows),
+        (picture + strip).div_ceil(20),
+        "the rows take the picture and the strip under it"
+    );
+    assert_eq!(block.last().unwrap().row, first.size.rows - 1);
+    assert_eq!(block[0].row, 0);
 }
