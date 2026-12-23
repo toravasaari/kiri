@@ -399,8 +399,9 @@ fn the_cells_of_the_example_pictures_are_the_same_picture() {
     let disc = cell_colour(&drawn, 0, places[1], 2);
     assert!(near(disc, [250.0, 210.0, 40.0], 3.0), "{disc:?}");
     // Raw, Flate, predicted, LZW, RunLength and ASCII85 lose nothing, so they
-    // differ only by where the gradient falls on the pixels of each cell; the
-    // two JPEGs and JPEG 2000 do. The CMYK one (8) is drawn differently by
+    // differ only by where the gradient falls on the pixels of each cell (3 at
+    // most when measured, and a broken decoder by far more); the two JPEGs and
+    // JPEG 2000 do. The CMYK one (8) is drawn differently by
     // hayro and is not compared.
     for (cell, tolerance) in [
         (1, 8.0),
