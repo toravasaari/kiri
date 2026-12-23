@@ -937,7 +937,7 @@ def title_page(document, number, pages):
         ("", "than the window goes a window at a time."),
         ("PgDn, PgUp", "A window down or up."),
         ("G, End", "The end of the document."),
-        ("The status line", "Says the page most in view, such as 1/12."),
+        ("The status line", "Shows the page most in view, such as 1/12."),
         ("A narrower window", "Drag the edge in and back: no page turns paler, and each"),
         ("", "is sharp a moment after you let go."),
         ("Another file", "Copy another PDF over a copy of this one while it is open,"),

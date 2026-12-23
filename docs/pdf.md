@@ -41,7 +41,7 @@ shown](#when-a-pdf-is-not-shown)).
 `kiri file.pdf` shows the pages of the PDF in the pager, one under the other,
 each at its natural size at the zoom, in the middle of the window, and no
 wider than it; `v` zooms so that one page fills the window. The status line
-says the page in view as `7/10` in place of the percent: the page with the
+shows the page in view as `7/10` in place of the percent: the page with the
 largest share of its rows in view, so that a short page that is whole in view
 beats a tall one with more rows showing. On a tie the upper page is taken.
 Without the pager (`kiri --paging never file.pdf`, or when the pages fit the
