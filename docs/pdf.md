@@ -531,8 +531,8 @@ it out, as it does an image file.
   and `G` and `End` put it at the top of the window. So also a document that
   is wholly in the window scrolls down, until only its last page shows.
 - **The key.** A page is keyed by the number of the document in the session,
-  its number and the width it is drawn at, which is the width of its box,
-  so that the picture is as big as the box and nothing scales it. The
+  its number and the width it is drawn at, which is the width of its picture,
+  so that the picture is drawn at its own size and nothing scales it. The
   "document" of the key is the session's number of it, as for any image; the
   handle is not part of it, as one handle serves the one PDF the pager shows.
 - **A new width.** A window of another width, by one column, or another zoom

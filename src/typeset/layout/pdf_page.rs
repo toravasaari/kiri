@@ -2,11 +2,11 @@
 //!
 //! The page's size is known from the worker's open, so its box is sized by
 //! that, and the picture drawn by the worker stands in it when it comes, as
-//! big as the box: at another width than it is now shown at, the picture of
-//! the width before, scaled to the box, is shown meanwhile. A page narrower
-//! than the window stands in its middle. A page far from the
-//! view, where the pager says so, stands in as a few blank lines of its
-//! height.
+//! big as the picture, which is the box less the strip under it. At another
+//! width than it is now shown at, the picture of the width before, scaled to
+//! the picture, is shown meanwhile. A page narrower than the window stands in
+//! its middle. A page far from the view, where the pager says so, stands in
+//! as a few blank lines of its height.
 
 use super::centred::pad_picture;
 use super::{Layout, image_rows};
@@ -43,8 +43,9 @@ impl Layout<'_> {
         if self.caps.draws_images()
             && let Some(fit) = fit
         {
-            // The picture, drawn at the box's size, fills it; the one of the
-            // width before is scaled to it; what is not there yet is a box.
+            // The picture, drawn at its own size, fills the box but for its strip;
+            // the one of the width before is scaled to the picture; what is not
+            // there yet is a box.
             let shows = match rendition::picture_state(self.images, &key) {
                 PictureState::Loaded(_) => Shows::Image,
                 PictureState::Old(_)
