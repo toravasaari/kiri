@@ -137,7 +137,7 @@
   <rect class="line" x="47" y="451" width="18" height="3"/>
   <text class="dimtext" x="62" y="482" text-anchor="middle">file.pdf</text>
   <path class="flow" d="M90 442 L212 442" marker-end="url(#m-flow)"/>
-  <text class="flowlabel" x="98" y="434">read only here</text>
+  <text class="flowlabel" x="98" y="434">read here</text>
   <rect class="paper" x="216" y="400" width="84" height="114"/>
   <rect class="ink" x="222" y="407" width="42" height="4"/>
   <rect class="sky" x="222" y="416" width="72" height="18"/>
