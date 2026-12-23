@@ -46,7 +46,7 @@ fn a_page_is_read_as_the_answer_to_its_request() {
     let page = RgbaImage::from_raw(1, 2, pixels).unwrap();
     assert_eq!(
         ask(&mut worker, &PAGE, 10, LONG).unwrap(),
-        Answer::Page(page)
+        Answer::Page(page.into())
     );
 }
 

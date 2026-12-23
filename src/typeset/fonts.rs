@@ -6,7 +6,8 @@
 //!
 //! `Fonts` is the one database, loaded when text first needs it
 //! (`Fonts::lazy`), and has a `fingerprint`. The lists of families are `SERIF`,
-//! `SANS_SERIF`, `MONOSPACE`, `EMOJI` and `SCRIPTS`.
+//! `SANS_SERIF`, `MONOSPACE`, `EMOJI` and `SCRIPTS`. `Fonts::covering` chooses
+//! the face for a PDF's Chinese, Japanese or Korean text.
 
 use std::collections::HashSet;
 use std::fmt;
@@ -14,6 +15,11 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::{Arc, OnceLock};
 
 use resvg::usvg::{self, fontdb};
+#[cfg(feature = "pdf")]
+use skrifa::{FontRef, MetadataProvider};
+
+/// The bytes of a font file and the index of a face in it.
+pub(crate) type FaceData = (Arc<dyn AsRef<[u8]> + Send + Sync>, u32);
 
 /// The fonts that text is drawn with. They are loaded when the first text
 /// needs them, so a document without SVGs or reading mode never reads the
@@ -68,6 +74,19 @@ impl Fonts {
         })
     }
 
+    /// A subset of a Japanese font: printable ASCII and a few Japanese
+    /// characters, nothing else.
+    #[cfg(all(test, feature = "pdf"))]
+    pub(crate) fn japanese_fixture() -> Self {
+        Self::lazy(|| fixture_database(&["NotoSansMonoCJKjp-japan.otf"]))
+    }
+
+    /// The same without the ASCII.
+    #[cfg(all(test, feature = "pdf"))]
+    pub(crate) fn japanese_without_latin_fixture() -> Self {
+        Self::lazy(|| fixture_database(&["NotoSansMonoCJKjp-japan-no-latin.otf"]))
+    }
+
     /// Whether anything has needed the fonts yet.
     pub fn loaded(&self) -> bool {
         self.database.get().is_some()
@@ -118,6 +137,145 @@ impl Fonts {
             usvg::FontdbResolver::new(move || database)
         })
     }
+}
+
+/// The bytes of the file that the face `id` of `database` is in, and the
+/// face's index there, or `None` when the file cannot be read. A file on
+/// disk is mapped into memory, not read, once for all its faces; `database`
+/// holds the map too, so it lasts as long as the database or the bytes do.
+pub(crate) fn face_data(database: &mut fontdb::Database, id: fontdb::ID) -> Option<FaceData> {
+    // SAFETY: the file is mapped as resvg maps it for SVG text, which also
+    // takes font files not to change while kiri runs.
+    unsafe { database.make_shared_face_data(id) }
+}
+
+/// The region a PDF's Chinese, Japanese or Korean font is made for, after
+/// its character collection.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Region {
+    Japan,
+    SimplifiedChinese,
+    TraditionalChinese,
+    Korea,
+}
+
+impl Region {
+    /// Every region.
+    pub const ALL: [Region; 4] = [
+        Region::Japan,
+        Region::SimplifiedChinese,
+        Region::TraditionalChinese,
+        Region::Korea,
+    ];
+
+    /// The name of its character collection, as a worker's note names it.
+    pub fn word(self) -> &'static str {
+        match self {
+            Region::Japan => "Japan1",
+            Region::SimplifiedChinese => "GB1",
+            Region::TraditionalChinese => "CNS1",
+            Region::Korea => "Korea1",
+        }
+    }
+
+    /// The name of its language, as kiri tells it.
+    pub fn language(self) -> &'static str {
+        match self {
+            Region::Japan => "Japanese",
+            Region::SimplifiedChinese => "Simplified Chinese",
+            Region::TraditionalChinese => "Traditional Chinese",
+            Region::Korea => "Korean",
+        }
+    }
+}
+
+#[cfg(feature = "pdf")]
+impl Region {
+    /// How the name of a family made for the region ends.
+    fn suffix(self) -> &'static str {
+        match self {
+            Region::Japan => " JP",
+            Region::SimplifiedChinese => " SC",
+            Region::TraditionalChinese => " TC",
+            Region::Korea => " KR",
+        }
+    }
+
+    /// Characters of the region's own standard, rare ones among them: a
+    /// face that lacks one of them is not taken for the region.
+    fn probe(self) -> &'static str {
+        match self {
+            Region::Japan => "あんがアンヴ日本語東国竜辻峠畑働熙遙瑤凜龠堯",
+            Region::SimplifiedChinese => "简体中国这说听龙书习马鸟图门车东乐骨馨齄鼹黯",
+            Region::TraditionalChinese => "繁體中國這說聽龍書習馬鳥圖門車東樂臺灣鑿龘籲",
+            Region::Korea => "한글가국어서울대민는을의훤뷔쇼휠촐힝뺑쫓",
+        }
+    }
+}
+
+#[cfg(feature = "pdf")]
+impl Fonts {
+    /// The face that the text of `region` is drawn with, when the document
+    /// does not carry its font: its bytes and its index. It has all of
+    /// printable ASCII and the region's probe characters, since hayro draws
+    /// a wrong character, not a blank, for one that a font lacks. `None`
+    /// when no face does. Loads the fonts.
+    pub(crate) fn covering(&self, region: Region) -> Option<FaceData> {
+        let database = self.database();
+        let mut faces: Vec<&fontdb::FaceInfo> =
+            database.faces().filter(|face| !passed_over(face)).collect();
+        faces.sort_by(|a, b| preference(a, region).cmp(&preference(b, region)));
+        let id = faces
+            .iter()
+            .find(|face| covers(&database, face.id, region))?
+            .id;
+        // A clone, since mapping the file takes the database as `&mut`. The
+        // map is kept in the clone and in the bytes, so it lasts as long as
+        // they do.
+        face_data(&mut (*database).clone(), id)
+    }
+}
+
+/// Whether the face `id` of `database` has the characters a font for
+/// `region` needs.
+#[cfg(feature = "pdf")]
+fn covers(database: &fontdb::Database, id: fontdb::ID, region: Region) -> bool {
+    let has_all = database.with_face_data(id, |data, index| {
+        FontRef::from_index(data, index).is_ok_and(|font| {
+            let characters = font.charmap();
+            (' '..='~')
+                .chain(region.probe().chars())
+                .all(|c| characters.map(c).is_some_and(|glyph| glyph.to_u32() != 0))
+        })
+    });
+    has_all == Some(true)
+}
+
+/// Where `face` stands among the faces for `region`, the least first: a
+/// family of the region, then the weight nearest to 400, then a family
+/// reading mode falls back to for these scripts, then the name, upright
+/// before slanted.
+#[cfg(feature = "pdf")]
+fn preference(face: &fontdb::FaceInfo, region: Region) -> impl Ord + '_ {
+    let names = || face.families.iter().map(|(name, _)| name.as_str());
+    let own = names().any(|name| name.ends_with(region.suffix()));
+    let listed = names().any(|name| CJK.contains(&name) || KOREAN.contains(&name));
+    (
+        !own,
+        face.weight.0.abs_diff(fontdb::Weight::NORMAL.0),
+        !listed,
+        names().next(),
+        face.style != fontdb::Style::Normal,
+        face.post_script_name.as_str(),
+    )
+}
+
+/// Whether `face` is never taken for the text of a region: macOS's
+/// LastResort has a sign for every character, and its families whose name
+/// starts with a dot are for the system alone.
+#[cfg(feature = "pdf")]
+fn passed_over(face: &fontdb::FaceInfo) -> bool {
+    (face.families.iter()).any(|(name, _)| name == "LastResort" || name.starts_with('.'))
 }
 
 /// What tells a face from another, as text: its family names, weight, style
@@ -411,5 +569,83 @@ mod tests {
             ["Noto Sans CJK SC", "Droid Sans Fallback"]
         );
         assert_eq!(installed(EMOJI, &fonts), Vec::<&str>::new());
+    }
+}
+
+#[cfg(all(test, feature = "pdf"))]
+mod region_tests {
+    use super::*;
+
+    fn face(family: &str, weight: u16) -> fontdb::FaceInfo {
+        fontdb::FaceInfo {
+            id: fontdb::ID::dummy(),
+            source: fontdb::Source::Binary(Arc::new([])),
+            index: 0,
+            families: vec![(family.to_owned(), fontdb::Language::English_UnitedStates)],
+            post_script_name: family.replace(' ', ""),
+            style: fontdb::Style::Normal,
+            weight: fontdb::Weight(weight),
+            stretch: fontdb::Stretch::Normal,
+            monospaced: false,
+        }
+    }
+
+    /// The families and weights of `faces` in the order they are tried.
+    fn order(mut faces: Vec<fontdb::FaceInfo>, region: Region) -> Vec<String> {
+        faces.sort_by(|a, b| preference(a, region).cmp(&preference(b, region)));
+        (faces.iter())
+            .map(|face| format!("{} {}", face.families[0].0, face.weight.0))
+            .collect()
+    }
+
+    #[test]
+    fn the_faces_go_by_region_then_weight_then_list_then_name() {
+        let faces = vec![
+            face("Zed Sans", 400),
+            face("Abc Sans", 400),
+            face("Droid Sans Fallback", 400),
+            face("Noto Sans CJK SC", 400),
+            face("Noto Sans CJK JP", 700),
+            face("Noto Sans CJK JP", 300),
+            face("Noto Sans Mono CJK JP", 400),
+        ];
+        assert_eq!(
+            order(faces.clone(), Region::Japan),
+            [
+                "Noto Sans Mono CJK JP 400",
+                "Noto Sans CJK JP 300",
+                "Noto Sans CJK JP 700",
+                "Droid Sans Fallback 400",
+                "Noto Sans CJK SC 400",
+                "Abc Sans 400",
+                "Zed Sans 400",
+            ]
+        );
+        assert_eq!(
+            order(faces, Region::SimplifiedChinese)[0],
+            "Noto Sans CJK SC 400"
+        );
+    }
+
+    #[test]
+    fn each_region_takes_its_own_family_first() {
+        let faces: Vec<_> = ["JP", "SC", "TC", "KR"]
+            .map(|region| face(&format!("Sans {region}"), 400))
+            .into();
+        for (region, own) in [
+            (Region::Japan, "Sans JP 400"),
+            (Region::SimplifiedChinese, "Sans SC 400"),
+            (Region::TraditionalChinese, "Sans TC 400"),
+            (Region::Korea, "Sans KR 400"),
+        ] {
+            assert_eq!(order(faces.clone(), region)[0], own);
+        }
+    }
+
+    #[test]
+    fn a_last_resort_font_and_a_hidden_one_are_passed_over() {
+        assert!(passed_over(&face("LastResort", 400)));
+        assert!(passed_over(&face(".Hiragino Kaku Gothic Interface", 400)));
+        assert!(!passed_over(&face("Noto Sans CJK JP", 400)));
     }
 }

@@ -440,6 +440,17 @@ impl DocumentState {
         self.warned(before, now);
     }
 
+    /// Tells `warning` at `now` as [`DocumentState::warn_again`] does, but
+    /// only when none about its subject is told: then nothing changes, and
+    /// the warning line does not show anew.
+    pub(crate) fn warn_once(&mut self, warning: Diagnostic, now: Instant) {
+        let told = (self.warnings.iter())
+            .any(|other| other.code == warning.code && other.subject == warning.subject);
+        if !told {
+            self.warn_again(warning, now);
+        }
+    }
+
     /// Takes the warning about `subject` with `code` back, as one that is no
     /// longer true: a configuration file that was mended, or that was put back
     /// as it was, is not told as changed or broken any more. Nothing happens
@@ -646,6 +657,22 @@ mod tests {
 
     fn diagnostic(text: &str) -> Diagnostic {
         Diagnostic::new(Code::Image, text)
+    }
+
+    #[test]
+    fn a_warning_told_once_is_not_told_again() {
+        let (t0, t1) = (Instant::now(), Instant::now() + Duration::from_secs(5));
+        let mut state = State::new(SearchCase::Smart);
+        let document = state.document_mut();
+        let about = |subject: &str| diagnostic("lacking").about(subject);
+        document.warn_once(about("one"), t0);
+        document.warn_once(about("one"), t1);
+        assert_eq!(document.all_warnings(), [about("one")]);
+        // Neither the line nor the count starts again.
+        assert_eq!((document.noticed, document.counted), (Some(t0), Some(t0)));
+        document.warn_once(about("two"), t1);
+        assert_eq!(document.all_warnings(), [about("two"), about("one")]);
+        assert_eq!(document.counted, Some(t1));
     }
 
     #[test]

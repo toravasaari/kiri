@@ -9,7 +9,7 @@ use super::on_kitty;
 use super::pdf::{SIZES, drawn_width, picture};
 use crate::config::Zoom;
 use crate::frontend::Failure;
-use crate::frontend::sim::{Ran, Sim, opening, plain};
+use crate::frontend::sim::{Ran, Sim, by_page, drawing, opening, plain};
 use crate::images::{ImageError, Source};
 use crate::session::settings::Paging;
 use crate::typeset::caps::Capabilities;
@@ -258,4 +258,45 @@ fn printed_pages_are_their_size_at_the_zoom_in_the_middle_of_the_window() {
         text.lines().any(|line| line.starts_with("          ")),
         "{text:?}"
     );
+}
+
+/// Prints a PDF whose worker draws its three pages, each after the line
+/// `notes` gives it.
+fn printed_by_the_worker(notes: [&str; 3]) -> Ran {
+    let script = drawing(&SIZES, &by_page(notes));
+    on_kitty(10)
+        .settings(|settings| settings.paging = Paging::Never)
+        .file_of("three-pages.pdf", THREE_PAGES)
+        .worker(&script)
+        .pages_from_the_worker()
+        .kiri(&["three-pages.pdf"])
+}
+
+#[test]
+fn a_region_with_no_font_is_told_once_after_the_last_page() {
+    let ran = printed_by_the_worker([
+        r"NOTE 0 Korea1\n",
+        r"NOTE 0 Japan1 Korea1\n",
+        r"NOTE 0 GB1 CNS1\n",
+    ]);
+    assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
+    let told: Vec<&str> = ran.err.lines().collect();
+    let said = |language: &str| {
+        format!("kiri: {language} text is left out: no {language} font is installed")
+    };
+    let languages = [
+        "Japanese",
+        "Simplified Chinese",
+        "Traditional Chinese",
+        "Korean",
+    ];
+    assert_eq!(told, languages.map(said), "{:?}", ran.err);
+    // Nothing is written after them, so they follow the last page.
+    assert!(ran.stream().ends_with(&ran.err), "told before a page");
+}
+
+#[test]
+fn pages_that_lack_no_font_tell_nothing() {
+    let ran = printed_by_the_worker(["", "", ""]);
+    fine(&ran);
 }

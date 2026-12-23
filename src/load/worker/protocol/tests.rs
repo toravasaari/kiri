@@ -1,4 +1,5 @@
 use super::*;
+use crate::typeset::fonts::Region;
 
 /// `answer` as the worker writes it.
 fn written(answer: &Answer) -> Vec<u8> {
@@ -101,14 +102,14 @@ fn the_identity_of_a_file_comes_only_before_pages() {
         assert!(refused(&heard, Expect::Pages));
     }
     let mut heard = file.to_vec();
-    heard.extend_from_slice(&written(&Answer::Page(RgbaImage::new(3, 1))));
+    heard.extend_from_slice(&written(&Answer::Page(RgbaImage::new(3, 1).into())));
     assert!(refused(&heard, PAGE));
 }
 
 #[test]
 fn a_page_goes_round() {
     let image = RgbaImage::from_fn(3, 2, |x, y| image::Rgba([x as u8, y as u8, 7, 255]));
-    let answer = Answer::Page(image);
+    let answer = Answer::Page(image.into());
     let bytes = written(&answer);
     assert!(bytes.starts_with(b"RGBA 24 3 2\n\0\0\x07\xff\x01\0\x07\xff"));
     assert_eq!(bytes.len(), 12 + 24);
@@ -176,18 +177,18 @@ fn an_open_claiming_more_pages_than_the_ceiling_is_refused_from_its_header() {
 #[test]
 fn an_answer_of_an_unknown_kind_is_skipped_by_its_length() {
     let mut heard = b"LINKS 11 7 x\nhello\nworld".to_vec();
-    let page = written(&Answer::Page(RgbaImage::new(3, 1)));
+    let page = written(&Answer::Page(RgbaImage::new(3, 1).into()));
     heard.extend_from_slice(&page);
     assert_eq!(read(&heard, PAGE), Ok((None, 24)));
     assert_eq!(
         read(&heard[24..], PAGE),
-        Ok((Some(Answer::Page(RgbaImage::new(3, 1))), page.len()))
+        Ok((Some(Answer::Page(RgbaImage::new(3, 1).into())), page.len()))
     );
 }
 
 #[test]
 fn an_answer_is_whole_only_when_all_its_bytes_are_in() {
-    let bytes = written(&Answer::Page(RgbaImage::new(3, 2)));
+    let bytes = written(&Answer::Page(RgbaImage::new(3, 2).into()));
     for end in 0..bytes.len() {
         assert_eq!(complete(&bytes[..end], PAGE), Ok(None), "{end}");
     }
@@ -366,4 +367,87 @@ fn a_body_length_that_the_input_does_not_have_is_an_error_not_a_panic() {
     }
     let error = requests(b"open bytes 6\n%PDF-").unwrap_err();
     assert_eq!(error, "the input ends inside an open's body");
+}
+
+/// A page of 3 by 1 pixels with the text of `missing` left out of it.
+fn without(missing: &[Region]) -> Answer {
+    Answer::Page(Drawn {
+        image: RgbaImage::new(3, 1),
+        missing: missing.iter().copied().collect(),
+    })
+}
+
+#[test]
+fn the_regions_left_out_of_a_page_go_round_before_it() {
+    use Region::{Japan, Korea, SimplifiedChinese, TraditionalChinese};
+    let answer = without(&[Korea, Japan]);
+    let bytes = written(&answer);
+    let note = b"NOTE 0 Japan1 Korea1\n";
+    assert!(
+        bytes.starts_with(note),
+        "{}",
+        String::from_utf8_lossy(&bytes)
+    );
+    assert_eq!(&bytes[note.len()..], written(&without(&[])));
+    assert_eq!(read(&bytes, PAGE), Ok((Some(answer), bytes.len())));
+    // Whole only with its page.
+    for end in 0..bytes.len() {
+        assert_eq!(complete(&bytes[..end], PAGE), Ok(None), "{end}");
+    }
+    let all = without(&[Japan, SimplifiedChinese, TraditionalChinese, Korea]);
+    let bytes = written(&all);
+    assert!(bytes.starts_with(b"NOTE 0 Japan1 GB1 CNS1 Korea1\n"));
+    assert_eq!(read(&bytes, PAGE), Ok((Some(all), bytes.len())));
+}
+
+#[test]
+fn every_region_goes_round_in_a_note() {
+    for region in Region::ALL {
+        let answer = without(&[region]);
+        let bytes = written(&answer);
+        let back = read(&bytes, PAGE);
+        assert_eq!(back, Ok((Some(answer), bytes.len())), "{region:?}");
+    }
+}
+
+#[test]
+fn a_note_that_is_not_one_is_refused() {
+    for note in [
+        "NOTE 0\n",
+        "NOTE 0 \n",
+        "NOTE 0 Japan\n",
+        "NOTE 0 japan1\n",
+        "NOTE 0 Japan1 Japan1\n",
+        "NOTE 0 Japan1 Identity\n",
+        "NOTE 1 Japan1\nx",
+    ] {
+        let mut heard = note.as_bytes().to_vec();
+        heard.extend_from_slice(&written(&without(&[])));
+        assert!(refused(&heard, PAGE), "{note}");
+    }
+}
+
+#[test]
+fn a_note_comes_only_before_a_page() {
+    let note = b"NOTE 0 Japan1\n";
+    for after in [&b"ERROR 2\nno"[..], b"NOTE 0 Japan1\n", b"LINKS 0\n"] {
+        let mut heard = note.to_vec();
+        heard.extend_from_slice(after);
+        assert!(refused(&heard, PAGE));
+    }
+    let mut heard = note.to_vec();
+    heard.extend_from_slice(b"PAGES 0 0\n");
+    assert!(refused(&heard, Expect::Pages));
+}
+
+#[test]
+fn a_pager_that_does_not_know_a_note_skips_its_line() {
+    // What such a pager sees: a kind it does not know with no body, as this
+    // one sees a kind that is not out yet.
+    let note = written(&without(&[Region::Japan]));
+    let line = note.iter().position(|&b| b == b'\n').unwrap() + 1;
+    let mut heard = [b"MARKS", &note[b"NOTE".len()..]].concat();
+    assert_eq!(read(&heard, PAGE), Ok((None, line + 1)));
+    heard.drain(..line + 1);
+    assert_eq!(read(&heard, PAGE), Ok((Some(without(&[])), heard.len())));
 }

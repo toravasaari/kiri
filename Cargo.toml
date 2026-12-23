@@ -65,7 +65,7 @@ mermaid = ["dep:merman", "dep:merman-markup"]
 # PDF pages drawn by hayro, with its default features: the fonts and CMaps
 # it embeds, for PDFs that do not carry their own. kiri's worker maps the
 # PDF's file into memory with memmap2.
-pdf = ["dep:hayro", "dep:memmap2"]
+pdf = ["dep:hayro", "dep:memmap2", "skrifa/agl"]
 
 [dependencies]
 base64 = "0.23.1"

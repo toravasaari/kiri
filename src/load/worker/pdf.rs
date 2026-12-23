@@ -6,21 +6,36 @@
 //! it refuses every open (`worker.rs`).
 
 use std::any::Any;
+use std::collections::BTreeSet;
 use std::fs::File;
 use std::sync::Arc;
 
 use image::RgbaImage;
 
-use super::protocol::{CEILING, FILE_CHANGED, FileIdentity, Size, Source};
+use super::protocol::{CEILING, Drawn, FILE_CHANGED, FileIdentity, Size, Source};
 use super::serve::{Opened, Work};
+use crate::typeset::fonts::{Fonts, Region};
 use crate::typeset::images::pdf::{A4, Pdf};
 
 /// The work of a worker that draws PDF pages: the document open, if one is.
-#[derive(Default)]
 pub struct Drawing {
+    /// The fonts for what a document does not carry, scanned only when a
+    /// page asks for one.
+    fonts: Arc<Fonts>,
     pdf: Option<Pdf>,
     /// The file it was opened from, and its identity then, if it was.
     file: Option<(File, FileIdentity)>,
+}
+
+impl Drawing {
+    /// No document open yet, and `fonts` for those that are.
+    pub(super) fn new(fonts: Arc<Fonts>) -> Self {
+        Self {
+            fonts,
+            pdf: None,
+            file: None,
+        }
+    }
 }
 
 impl Work for Drawing {
@@ -29,6 +44,7 @@ impl Work for Drawing {
         // held at once.
         self.pdf = None;
         self.file = None;
+        let fonts = Arc::clone(&self.fonts);
         let (pdf, file) = match from {
             Source::Path(path) => {
                 let file =
@@ -37,9 +53,9 @@ impl Work for Drawing {
                 // between.
                 let identity = identity(&file)?;
                 let map = Arc::new(map(&file)?);
-                (caught(|| Pdf::open(map))??, Some((file, identity)))
+                (caught(|| Pdf::open(map, fonts))??, Some((file, identity)))
             }
-            Source::Bytes(bytes) => (caught(|| Pdf::open(bytes))??, None),
+            Source::Bytes(bytes) => (caught(|| Pdf::open(bytes, fonts))??, None),
         };
         let count = pdf.count();
         within(count)?;
@@ -58,9 +74,9 @@ impl Work for Drawing {
         })
     }
 
-    fn page(&mut self, index: usize, width: u32) -> Result<RgbaImage, String> {
+    fn page(&mut self, index: usize, width: u32) -> Result<Drawn, String> {
         let pdf = self.pdf.as_ref().ok_or("no document is open")?;
-        let page = caught(|| pdf.draw(index, width)).and_then(|page| page);
+        let page = drawn(|| pdf.draw(index, width), || pdf.left_out(index));
         // A file written while it was drawn may have given hayro other
         // bytes, which are not the page of the document opened.
         if let Some((file, opened)) = &self.file
@@ -70,6 +86,18 @@ impl Work for Drawing {
         }
         page
     }
+}
+
+/// The page `draw` gives, with the regions `look` finds text left out of.
+/// Each is caught apart: a panic of hayro in the look, which reads the page
+/// again, loses no page that drew, and notes nothing.
+fn drawn(
+    draw: impl FnOnce() -> Result<RgbaImage, String>,
+    look: impl FnOnce() -> BTreeSet<Region>,
+) -> Result<Drawn, String> {
+    let image = caught(draw)??;
+    let missing = caught(look).unwrap_or_default();
+    Ok(Drawn { image, missing })
 }
 
 /// Whether a document of `count` pages is one kiri opens: the error says

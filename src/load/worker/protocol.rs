@@ -20,12 +20,14 @@
 //! later kiri can send more without a new [`PROTOCOL`]. So `FILE`, the
 //! identity of the file an open mapped, comes on a line of its own just
 //! before `PAGES`: a pager that knows it reads the two as one answer, and
-//! one that does not skips it.
+//! one that does not skips it. `NOTE`, the regions whose text is left out of
+//! a page, comes before its `RGBA` in the same way.
 //!
 //! The pager checks each answer against what it asked ([`Expect`]) as soon
 //! as the header is in, before the body comes: a page of another width, one
 //! taller than it allows, or a length that is not the pixels' is refused.
 
+use std::collections::BTreeSet;
 use std::ffi::OsString;
 use std::fmt::Write as _;
 use std::io::{self, BufRead, Read, Write};
@@ -33,6 +35,8 @@ use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::PathBuf;
 
 use image::RgbaImage;
+
+use crate::typeset::fonts::Region;
 
 /// The number of this protocol, the worker's first argument: a worker that
 /// uses another number refuses to start. It changes when a request or an answer
@@ -71,6 +75,7 @@ const PAGES: &str = "PAGES";
 const RGBA: &str = "RGBA";
 const ERROR: &str = "ERROR";
 const FILE: &str = "FILE";
+const NOTE: &str = "NOTE";
 
 /// What the pager asks the worker.
 #[derive(Debug, PartialEq)]
@@ -102,9 +107,28 @@ pub enum Answer {
         file: Option<FileIdentity>,
     },
     /// A page, drawn.
-    Page(RgbaImage),
+    Page(Drawn),
     /// Why the request could not be done, as one line of text.
     Error(String),
+}
+
+/// A page as the worker drew it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Drawn {
+    pub image: RgbaImage,
+    /// The regions whose text is left out of it: it shows such text in a font
+    /// the document does not carry, and no font of the system fits.
+    pub missing: BTreeSet<Region>,
+}
+
+/// A page with no text left out.
+impl From<RgbaImage> for Drawn {
+    fn from(image: RgbaImage) -> Self {
+        Drawn {
+            image,
+            missing: BTreeSet::new(),
+        }
+    }
 }
 
 /// The size of a page in points, 72 to the inch.
@@ -265,7 +289,14 @@ pub fn write_answer(to: &mut dyn Write, answer: &Answer) -> io::Result<()> {
             writeln!(to, "{PAGES} {} {}", body.len(), sizes.len())?;
             to.write_all(body.as_bytes())?;
         }
-        Answer::Page(image) => {
+        Answer::Page(Drawn { image, missing }) => {
+            if !missing.is_empty() {
+                write!(to, "{NOTE} 0")?;
+                for region in missing {
+                    write!(to, " {}", region.word())?;
+                }
+                writeln!(to)?;
+            }
             let (width, height) = image.dimensions();
             writeln!(to, "{RGBA} {} {width} {height}", image.as_raw().len())?;
             to.write_all(image.as_raw())?;
@@ -286,11 +317,11 @@ pub fn complete(heard: &[u8], expect: Expect) -> Result<Option<usize>, String> {
     let Some(header) = header(heard)? else {
         return Ok(None);
     };
-    if let Kind::File(_) = kind(&header, expect)? {
-        // The pages that follow are the rest of the answer.
+    if let Some(follows) = kind(&header, expect)?.follows() {
+        // What follows is the rest of the answer.
         let rest = &heard[header.size..];
-        if header_kind(rest)?.is_some_and(|kind| kind != PAGES) {
-            return Err(format!("an answer {FILE} that {PAGES} does not follow"));
+        if header_kind(rest)?.is_some_and(|kind| kind != follows) {
+            return Err(unfollowed(header.kind, follows));
         }
         return Ok(complete(rest, expect)?.map(|length| header.size + length));
     }
@@ -310,12 +341,15 @@ pub fn parse_answer(whole: &[u8], expect: Expect) -> Result<Option<Answer>, Stri
     };
     Ok(Some(match kind(&header, expect)? {
         Kind::File(file) => return pages_of(&whole[header.size..], file, expect),
+        Kind::Note(missing) => return page_of(&whole[header.size..], missing, expect),
         Kind::Pages { count } => Answer::Pages {
             sizes: page_sizes(body()?, count)?,
             file: None,
         },
         Kind::Page { width, height } => Answer::Page(
-            RgbaImage::from_raw(width, height, body()?.to_vec()).ok_or("a page of no size")?,
+            RgbaImage::from_raw(width, height, body()?.to_vec())
+                .ok_or("a page of no size")?
+                .into(),
         ),
         Kind::Error => Answer::Error(one_line(&String::from_utf8_lossy(body()?))),
         Kind::Unknown => {
@@ -333,10 +367,33 @@ fn pages_of(rest: &[u8], file: FileIdentity, expect: Expect) -> Result<Option<An
         _ => None,
     };
     let Some(Answer::Pages { sizes, .. }) = pages else {
-        return Err(format!("an answer {FILE} that {PAGES} does not follow"));
+        return Err(unfollowed(FILE, PAGES));
     };
     let file = Some(file);
     Ok(Some(Answer::Pages { sizes, file }))
+}
+
+/// The page that `rest` must be, with the text of `missing` left out of it,
+/// read as [`parse_answer`] reads it.
+fn page_of(
+    rest: &[u8],
+    missing: BTreeSet<Region>,
+    expect: Expect,
+) -> Result<Option<Answer>, String> {
+    let page = match header_kind(rest)? {
+        Some(RGBA) => parse_answer(rest, expect)?,
+        _ => None,
+    };
+    let Some(Answer::Page(Drawn { image, .. })) = page else {
+        return Err(unfollowed(NOTE, RGBA));
+    };
+    Ok(Some(Answer::Page(Drawn { image, missing })))
+}
+
+/// Why an answer `kind`, which comes before one of `follows`, is refused
+/// when it does not.
+fn unfollowed(kind: &str, follows: &str) -> String {
+    format!("an answer {kind} that {follows} does not follow")
 }
 
 /// The header line of an answer.
@@ -392,7 +449,20 @@ enum Kind {
         height: u32,
     },
     Error,
+    /// The regions left out of a page, which follows.
+    Note(BTreeSet<Region>),
     Unknown,
+}
+
+impl Kind {
+    /// The kind that must come after it, if it is not a whole answer.
+    fn follows(&self) -> Option<&'static str> {
+        match self {
+            Kind::File(_) => Some(PAGES),
+            Kind::Note(_) => Some(RGBA),
+            _ => None,
+        }
+    }
 }
 
 /// What `header` says the answer is, if this protocol allows it when the
@@ -472,7 +542,21 @@ fn kind(header: &Header<'_>, expect: Expect) -> Result<Kind, String> {
             longest(0)?;
             file.map(Kind::File).ok_or_else(wrong)
         }
-        (PAGES | RGBA | FILE, _) => Err(format!(
+        (NOTE, Expect::Page { .. }) => {
+            longest(0)?;
+            let mut missing = BTreeSet::new();
+            for word in words {
+                let region = (Region::ALL.into_iter()).find(|region| region.word() == *word);
+                if !missing.insert(region.ok_or_else(wrong)?) {
+                    return Err(wrong());
+                }
+            }
+            match missing.is_empty() {
+                true => Err(wrong()),
+                false => Ok(Kind::Note(missing)),
+            }
+        }
+        (PAGES | RGBA | FILE | NOTE, _) => Err(format!(
             "an answer {} to {}",
             header.kind,
             match expect {

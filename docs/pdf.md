@@ -197,6 +197,31 @@ answers a page: 1200 pixels wide and 2000 tall, four bytes a pixel (red,
 green, blue and alpha), row by row from the top. The length must be width ×
 height × 4.
 
+When text is left out of the page for want of a font ([Fonts a PDF does not
+carry](#fonts-a-pdf-does-not-carry)), a line before its `RGBA` names the
+regions, by their character collections:
+
+```text
+NOTE 0 Japan1 Korea1
+RGBA 9600000 1200 2000
+<9,600,000 bytes>
+```
+
+The words are `Japan1`, `GB1` (simplified Chinese), `CNS1` (traditional
+Chinese) and `Korea1`, each at most once. As with `FILE`, the pager reads the
+two as one answer, a pager that does not know `NOTE` skips it, and the
+protocol's number stays.
+
+The worker finds them so: hayro asks for a font where a page selects it,
+whether or not anything is then shown in it, so when a font was missed the
+page is read once more, without drawing it. A region counts only when its
+font shows a visible glyph that the Latin font standing in does not draw as
+its own for that character, and that is not white space: `é` or `©` does not
+count, `、` and `μ` do. A glyph whose character is not known counts too.
+The invisible text of a scanned page does not count. A page that missed no
+font is read once. If hayro panics in the second reading, the page is shown
+with no note.
+
 ```text
 ERROR 19
 no document is open
@@ -423,6 +448,13 @@ reload` at once. A worker that lives is still asked. A worker ended by
 `SIGBUS` for another reason than a changed file leaves the document as
 changed too.
 
+### Text left out for want of a font
+
+The handle keeps the regions that the pages it has drawn lack, as their `NOTE`
+lines told. A new worker after a crash does not forget them; reading the file
+again does. Printing asks for them after the last page, and the pager asks
+each time a page comes.
+
 ### Reading the file again
 
 When the file changes and the pager reads it again (`r`, or following the
@@ -560,6 +592,59 @@ cannot show, and ends with a failure. The first of these that holds is told:
 | output that is not a terminal, such as `kiri a.pdf \| less` | `the terminal cannot show images` |
 | `images = off` | `PDF pages are pictures, and images are off` |
 | a terminal that draws no pictures | `the terminal cannot show images` |
+
+## Fonts a PDF does not carry
+
+A PDF may name a font without carrying it. hayro then draws with one of its
+own Latin fonts, which have no Chinese, Japanese or Korean characters. When
+the PDF says that such a font is of one of these, the worker takes a font of
+the system instead:
+
+- Only a font with all of printable ASCII and about 20 characters of the
+  region (Japan, simplified Chinese, traditional Chinese, Korea) is taken.
+- Of those, a family made for the region comes first (its name ends in JP,
+  SC, TC or KR), then the weight nearest to 400, then the families reading
+  mode falls back to (`Noto Sans CJK JP`, say), then the name.
+- When no font fits, the Latin font is used as before, and the text is
+  missing. kiri says so once for each region, `Japanese text is left out: no
+  Japanese font is installed`: printing on stderr after the last page, the
+  pager on its warning line when a page that lacks the font has come. After a
+  reload it says so again if the text is still left out.
+
+The system's fonts are read only when a page asks for such a font, and the
+choice is kept while the document is open. The chosen file is mapped into
+the worker's memory, so the heap limit does not count it; a font file that
+is shortened meanwhile ends the worker as a shortened PDF does, which kiri
+tells as `the file changed, reload`.
+
+What stays wrong:
+
+- A font that lacks a single rare character draws some other character in
+  its place, not a blank.
+- The Latin font standing in has `μ`, but hayro looks for it under another
+  name and does not draw it: "10 μm" loses its `μ`. In the sans stand-in `·`
+  draws as `!` the same way. Both are warned of.
+- Text can be very thin when a variable `Noto Sans CJK JP`, whose own weight
+  is thin, covers the text: a family made for the region is taken before the
+  others, whatever their weight.
+- Bold and italic are not asked for: text of a missing font is drawn in the
+  same face as regular text.
+- With no fitting font, a few signs may draw as other characters: an
+  ideographic comma of a Korean font, say.
+- A missing font with "Arial", "Helvetica", "Courier" or "Times" in its
+  name, such as Arial Unicode MS, is taken for that Latin font, and its
+  Chinese, Japanese or Korean text is missing.
+- A missing font whose collection is `Identity` does not say which of the
+  four it is, and its text draws as wrong Latin letters.
+- In vertical text, a comma or a full stop sits where it would in a
+  horizontal line: at the lower left of its place, not the upper right.
+- Text inside a tiling pattern or a soft mask is left out without a warning.
+- Text outside the visible part of a page is told as left out too, though
+  nobody would have seen it.
+- A page that misses a font is read a second time, under the same CPU limit:
+  one that takes nearly all of it to draw may be lost.
+
+This has not been tried on macOS.
 
 ## What the limits do not cover
 

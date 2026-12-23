@@ -8,6 +8,9 @@
 //! request's owner is told once what came of it, an answer or why not,
 //! even when the request was dropped or its work panicked.
 //!
+//! The handle keeps the regions whose text its pages lack for want of a font,
+//! for a warning about the document.
+//!
 //! A new worker opens the document before its first page, and the first
 //! open's answer is the baseline: a later worker that finds other pages
 //! tells that the file changed. The worker is ended, and the next request
@@ -26,7 +29,7 @@
 //! starts the counts again; a worker that lives still answers a change of
 //! the file itself.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::JoinHandle;
@@ -38,12 +41,13 @@ use rustix::process::Pid;
 use super::client::{hear, tell};
 use super::failure::{Failure, How, failure};
 use super::limits::Limits;
-use super::protocol::{Answer, Expect, FileIdentity, Request, Size, Source};
+use super::protocol::{Answer, Drawn, Expect, FileIdentity, Request, Size, Source};
 use super::spawn::{self, Spawn};
 use crate::child::{Asked, Living};
 use crate::load::lane::consumer::{Ender, Waits};
 use crate::load::lane::{Lane, Step, Task};
 use crate::load::order::Order;
+use crate::typeset::fonts::Region;
 use crate::typeset::images::ImageKey;
 
 /// How long a worker whose output has closed is given to end by itself, so
@@ -156,6 +160,10 @@ struct Shared {
     group: Arc<Mutex<Option<Pid>>>,
     /// What only the handle's thread changes.
     state: Mutex<State>,
+    /// The regions whose text the pages drawn since the document was last
+    /// read lack. It has a lock of its own, not that of `state`, which is
+    /// held while a page is drawn, so that asking never waits for one.
+    missing: Mutex<BTreeSet<Region>>,
 }
 
 /// The worker that lives, what the first open answered, and what came of
@@ -253,6 +261,7 @@ impl Handle {
             renew: AtomicBool::new(false),
             group: Arc::default(),
             state: Mutex::default(),
+            missing: Mutex::default(),
         });
         let ending = Arc::clone(&shared);
         let thread = std::thread::Builder::new()
@@ -347,6 +356,15 @@ impl Handle {
     }
 }
 
+impl Handle {
+    /// The regions whose text is left out of the pages drawn so far, for
+    /// want of a font. It does not wait for the page at work. A reload
+    /// forgets them when the next request starts.
+    pub(crate) fn missing_fonts(&self) -> BTreeSet<Region> {
+        lock(&self.shared.missing).clone()
+    }
+}
+
 #[cfg(test)]
 impl Handle {
     /// The order its requests go in.
@@ -436,7 +454,8 @@ impl Shared {
             let running = self.worker(state)?;
             let drew = running.drew;
             match self.request(running, &bytes, expect, self.rules.page, Some(stop)) {
-                Ok((mut running, Answer::Page(image))) => {
+                Ok((mut running, Answer::Page(Drawn { image, missing }))) => {
+                    lock(&self.missing).extend(missing);
                     running.drew = true;
                     running.drawn = running.drawn.saturating_add(image.as_raw().len());
                     // Past the mark, the next request starts a new worker.
@@ -470,6 +489,7 @@ impl Shared {
     fn worker(&self, state: &mut State) -> Result<Running, Failure> {
         if self.renew.swap(false, Ordering::SeqCst) {
             *state = State::default();
+            lock(&self.missing).clear();
         }
         // One that ended while idle, killed by the system, say, would
         // tell its end against the next request.

@@ -21,6 +21,7 @@ mod open;
 mod paging;
 mod paging_markdown;
 mod pdf;
+mod pdf_fonts;
 mod pdf_open;
 mod pdf_print;
 mod pdf_reload;
@@ -52,6 +53,16 @@ fn paged(sim: Sim, initial_load: InitialLoad) -> Sim {
         settings.paging = Paging::Always;
         settings.initial_load = initial_load;
     })
+}
+
+/// The text of the last frame drawn when `sim` has run kiri on `file`, and
+/// whether any frame had a warning.
+fn last_frame(sim: Sim, file: &str) -> (String, bool) {
+    let ran = sim.kiri(&[file]).quiet();
+    assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
+    let texts: Vec<String> = ran.shown().iter().map(|seen| seen.text()).collect();
+    let ever = texts.iter().any(|text| text.contains('\u{26a0}'));
+    (texts.last().cloned().expect("a frame"), ever)
 }
 
 /// A load that comes `after` milliseconds as a red square.

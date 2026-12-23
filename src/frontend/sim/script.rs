@@ -83,6 +83,8 @@ pub(crate) struct Sim {
     pub(super) worker: Option<String>,
     /// The open's time on the clock, when it is not the handle's own.
     pub(super) open_within: Option<Duration>,
+    /// Whether the pages of a PDF are asked of its worker.
+    pub(super) pages_by_worker: bool,
     /// What changes the settings that `kiri` runs with.
     pub(super) changes: Vec<ChangeSettings>,
     /// Why the settings file failed to load, when it did: kiri then runs
@@ -136,6 +138,7 @@ impl Sim {
             raising: None,
             worker: None,
             open_within: None,
+            pages_by_worker: false,
             changes: Vec::new(),
             settings_failure: None,
             reading_named: false,
@@ -318,6 +321,13 @@ impl Sim {
     /// open [`three_pages`].
     pub(crate) fn worker(mut self, script: &str) -> Self {
         self.worker = Some(script.to_owned());
+        self
+    }
+
+    /// The pages of a PDF are asked of its worker, the script of
+    /// [`Sim::worker`], rather than brought by [`Sim::loads_page`].
+    pub(crate) fn pages_from_the_worker(mut self) -> Self {
+        self.pages_by_worker = true;
         self
     }
 
@@ -544,6 +554,7 @@ impl Sim {
             raising,
             worker,
             open_within,
+            pages_by_worker,
             changes,
             settings_failure,
             reading_named,
@@ -557,6 +568,7 @@ impl Sim {
         script.sort_by_key(|(at, _)| *at);
         let world = Rc::new(World::new(disk, columns, rows));
         world.answer_as(answering, mangled);
+        world.pages_by_worker.set(pages_by_worker);
         for (key, after, image) in loads {
             world.will_load(key, after, image);
         }
@@ -790,4 +802,32 @@ pub(crate) fn pages_answer(sizes: &[(f32, f32)]) -> String {
     let lines: String = (sizes.iter()).map(|(w, h)| format!("{w} {h}\\n")).collect();
     let length = lines.replace("\\n", "\n").len();
     format!("printf 'PAGES {length} {}\\n{lines}'", sizes.len())
+}
+
+/// The script of a fake worker that opens pages of `sizes` in points and
+/// answers each page it is asked for with a black picture, after the shell
+/// commands `note`, which have the page's number in `$number`.
+pub(crate) fn drawing(sizes: &[(f32, f32)], note: &str) -> String {
+    format!(
+        r#"{}
+           while read -r request number width; do
+             case $request in
+               open) dd bs=1 count=$width of=/dev/null 2>/dev/null ;;
+               page)
+                 {note}
+                 bytes=$((4*width))
+                 printf 'RGBA %d %d 1\n' $bytes $width
+                 head -c $bytes /dev/zero ;;
+             esac
+           done"#,
+        pages_answer(sizes)
+    )
+}
+
+/// The shell command of [`drawing`] that writes, before page 1, 2 or 3, the
+/// line of `notes` for it; an empty one writes nothing.
+pub(crate) fn by_page([first, second, third]: [&str; 3]) -> String {
+    format!(
+        "case $number in 1) printf '{first}';; 2) printf '{second}';; 3) printf '{third}';; esac"
+    )
 }

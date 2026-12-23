@@ -262,6 +262,15 @@ impl Queued {
         )
     }
 
+    /// The page the job asks its document's worker for, waited for here and
+    /// now, as a thread of the loads would ask it.
+    pub(crate) fn drawn_by_the_worker(self) -> Result<Loaded, ImageError> {
+        let (sender, receiver) = std::sync::mpsc::channel();
+        Threads::default().page(self, &sender);
+        let done = receiver.recv_timeout(Duration::from_secs(10));
+        done.expect("the worker answers").image
+    }
+
     /// The load as a test's script brings it, to come on `done`.
     pub(crate) fn arrival(&self, done: &Sender<Done>) -> Arrival {
         Arrival {

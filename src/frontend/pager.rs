@@ -431,6 +431,9 @@ pub(super) fn page_files(
             SettingsCheck { check, themes }
         }),
         place: Some(Box::new(|| context.platform.pane_place())),
+        missing_fonts: pdf
+            .clone()
+            .map(|worker| Box::new(move || worker.missing_fonts()) as crate::pager::MissingFonts),
         ..crate::pager::Options::new(settings.search_case)
     };
     // The loads the reader skipped carry on in the pager; its loop loads

@@ -20,6 +20,7 @@ use crate::present::encoder::Encoder;
 use crate::present::output::Page;
 use crate::session::plan;
 use crate::typeset::caps::Capabilities;
+use crate::typeset::diagnostic::Diagnostic;
 use crate::typeset::inputs::Inputs;
 use crate::typeset::model::Document;
 
@@ -157,10 +158,12 @@ pub(super) fn print_files(
 /// pieces, checked as [`Held::check`] does, and let go before the next is
 /// asked, so that no more than one page's picture is held. A page the worker
 /// could not draw prints why in its place and on stderr, and the next page
-/// prints. `guard` catches Ctrl-C, SIGTERM, SIGHUP and Ctrl-\ from the first
-/// page on, so that none ends kiri in the middle of a terminal's sequence:
-/// one that comes stops the print in a page's wait or after the page being
-/// written, and is the failure. What writing came to is the inner result.
+/// prints. After the pages, stderr tells each region whose text is left out
+/// of them for want of a font. `guard` catches Ctrl-C, SIGTERM, SIGHUP and
+/// Ctrl-\ from the first page on, so that none ends kiri in the middle of a
+/// terminal's sequence: one that comes stops the print in a page's wait or
+/// after the page being written, and is the failure. What writing came to is
+/// the inner result.
 pub(super) fn print_pdf_pages(
     show: &Show,
     (document, worker): (&Document, &Share),
@@ -206,6 +209,10 @@ pub(super) fn print_pdf_pages(
             return Err(guard.stopped(signal));
         }
         apart = true;
+    }
+    // Once for the document, after its pages.
+    for region in worker.missing_fonts() {
+        tell(context.platform, Diagnostic::missing_font(region));
     }
     // Catches a signal that came after the last check.
     match guard.release() {
