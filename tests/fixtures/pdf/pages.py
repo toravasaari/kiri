@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Writes the PDF that the examples and the tests of PDF pages show.
+"""Writes the PDF that the tests of PDF pages show.
 
 usage: python3 -I tests/fixtures/pdf/pages.py [DIRECTORY]
 
