@@ -14,9 +14,9 @@ or zlib may give other bytes.
 - S11b-long.pdf: 1000 light A4 pages with a big page number, its objects in
   compressed object streams with a cross-reference stream (PDF 1.5).
 
-Each file carries the SHA-256 of this script and writer.py in a comment, so
-`--check` can tell, with nothing but Python, that the files are those of the
-scripts as they are. The embedded font is tests/fixtures/fonts/DejaVuSans.ttf
+Each file carries the SHA-256 of this script, writer.py and the embedded font
+in a comment, so `--check` can tell, with nothing but Python, that the files
+are those of them as they are. The embedded font is tests/fixtures/fonts/DejaVuSans.ttf
 (its licence is beside it and allows embedding). Nothing else comes from
 another document.
 """
@@ -28,6 +28,7 @@ import os
 import struct
 import sys
 import zlib
+from typing import Callable, NamedTuple
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 # python3 -I does not look in the script's folder for modules.
@@ -42,15 +43,17 @@ LARGEST = 2_000_000
 MARK = b"%kiri-examples-sha256 "
 
 A4 = (595, 842)
+TICKET = (150, 80)
+RECEIPT = (200, 6000)
 MARGIN = 40
 
 
 def digest():
-    """The SHA-256 of the scripts that make the files."""
+    """The SHA-256 of the scripts and the font that make the files."""
     sha = hashlib.sha256()
-    for name in ("examples.py", "writer.py"):
-        with open(os.path.join(HERE, name), "rb") as script:
-            sha.update(script.read())
+    for path in (os.path.join(HERE, "examples.py"), os.path.join(HERE, "writer.py"), FONT):
+        with open(path, "rb") as made_of:
+            sha.update(made_of.read())
     return sha.hexdigest().encode()
 
 
@@ -82,6 +85,28 @@ def flate(data, dictionary=b""):
     return stream(dictionary + b" /Filter /FlateDecode", zlib.compress(data, 9))
 
 
+# How a page's number is written, in grey.
+GREY = b"0.45 g"
+
+
+def folio(place, size):
+    """The number of the page at `place` in the file, in the outer bottom
+    corner of an open book: odd pages at the right, even ones at the left."""
+    wide, tall = size
+    words = str(place)
+    if size == TICKET:
+        # Inside the frame, which leaves no margin.
+        points, edge, bottom = 5, 10, 9
+    elif size == RECEIPT:
+        points, edge, bottom = 8, 12, 8
+    else:
+        points = round(9 * min(wide, tall) / A4[0])
+        edge, bottom = points * 40 / 9, points * 22 / 9
+    # Helvetica's digits are 556 thousandths wide.
+    x = wide - edge - len(words) * 0.556 * points if place % 2 else edge
+    return text(round(x, 1), round(bottom, 1), points, words, colour=GREY)
+
+
 class Document:
     """The objects of a document; object 1 is the catalog, object 2 the page
     tree."""
@@ -93,6 +118,16 @@ class Document:
             b"F1": self.add(font % b"Helvetica"),
             b"B": self.add(font % b"Helvetica-Bold"),
         }
+        # The hidden layer of the document, if a page has one.
+        self.layer = None
+        # The place in the file of each page that shows a number, by the
+        # page's object number.
+        self.places = {}
+
+    def hidden_layer(self, name):
+        """A layer that is off, listed in the catalog by the caller."""
+        self.layer = self.add(b"<< /Type /OCG /Name %s >>" % literal(name))
+        return self.layer
 
     def add(self, body):
         self.objects.append(body)
@@ -107,6 +142,8 @@ class Document:
 
     def page(self, number, size, content, fonts=None, resources=b"", extra=b""):
         """Writes the page `number`, `size` points, with `content`."""
+        if number in self.places:
+            content += folio(self.places[number], size)
         named = {**self.fonts, **(fonts or {})}
         font_map = b" ".join(b"/%s %d 0 R" % (name, at) for name, at in named.items())
         contents = self.add(flate(content))
@@ -294,7 +331,7 @@ def pictures_page(document, number):
         [
             "Each cell is the same picture, stored with another compression.",
             "The colour cells look alike, but for CMYK: its blue turns teal along a visible edge,",
-            "a flaw of kiri's PDF library; other readers draw it duller but smooth.",
+            "as in Ghostscript; poppler draws it duller but smooth.",
             "The two black and white cells, CCITT G4 and JBIG2, are the same.",
         ],
     )
@@ -363,7 +400,7 @@ def colours_page(document, number):
         "Colours and transparency",
         [
             "Three smooth gradients, a pattern, special colour spaces and blends.",
-            "Nothing shows a hard edge inside a gradient, and no label stands on a drawing.",
+            "Nothing shows a hard edge inside a gradient.",
         ],
     )
     fade = b"<< /FunctionType 2 /Domain [0 1] /C0 [%s] /C1 [%s] /N 1 >>"
@@ -445,13 +482,14 @@ def colours_page(document, number):
     modes = [b"Multiply", b"Screen", b"Overlay", b"Difference", b"Luminosity"]
     for at, mode in enumerate(modes):
         x = MARGIN + at * 105
-        content += b"0.9 0.6 0.1 rg %d 225 60 60 re f\n" % x
-        content += b"q /%s gs 0.2 0.5 0.9 rg %d 245 60 60 re f Q\n" % (mode, x + 25)
+        content += b"0.7 0.8 0.5 rg %d 225 60 60 re f\n" % x
+        content += b"q /%s gs 0.9 0.1 0.9 rg %d 245 60 60 re f Q\n" % (mode, x + 25)
         content += text(x, 210, 11, mode.decode())
     content += text(MARGIN, 185, 11, "Blend modes: each pair overlaps in another colour.")
 
     # A hidden layer: nothing is seen in the frame.
     content += b"0.6 G 1 w 40 90 515 60 re S\n"
+    layer = document.hidden_layer("A red cross")
     content += b"/OC /Hidden BDC 1 0 0 RG 6 w 40 90 m 555 150 l S 40 150 m 555 90 l S EMC\n"
     content += text(
         MARGIN, 72, 11, "A hidden layer draws a red cross in this frame: the frame stays empty."
@@ -471,7 +509,7 @@ def colours_page(document, number):
         + b"/ExtGState << /Half << /ca 0.5 >> /Mask << /SMask << /S /Luminosity /G %d 0 R >> >> "
         % mask
         + modes_states
-        + b" >> /Properties << /Hidden %d 0 R >>" % document.layer
+        + b" >> /Properties << /Hidden %d 0 R >>" % layer
     )
     document.page(
         number, A4, content, resources=resources, extra=b"/Annots [%d 0 R]" % annotation
@@ -582,7 +620,7 @@ def type3_font(document):
 
 def japanese_font(document):
     """A Japanese font that the PDF names and does not carry."""
-    descriptor = (
+    descriptor = document.add(
         b"<< /Type /FontDescriptor /FontName /KozMinPr6N-Regular /Flags 4 "
         b"/FontBBox [0 -200 1000 900] /ItalicAngle 0 /Ascent 880 /Descent -120 "
         b"/CapHeight 700 /StemV 80 >>"
@@ -590,7 +628,7 @@ def japanese_font(document):
     descendant = document.add(
         b"<< /Type /Font /Subtype /CIDFontType0 /BaseFont /KozMinPr6N-Regular "
         b"/CIDSystemInfo << /Registry (Adobe) /Ordering (Japan1) /Supplement 6 >> "
-        b"/FontDescriptor %s >>" % descriptor
+        b"/FontDescriptor %d 0 R >>" % descriptor
     )
     return document.add(
         b"<< /Type /Font /Subtype /Type0 /BaseFont /KozMinPr6N-Regular "
@@ -634,12 +672,14 @@ def fonts_page(document, number):
     fonts[b"JP"] = japanese_font(document)
     content += text(MARGIN, 414, 11, "Japanese in a font the PDF does not carry, drawn with one of")
     content += text(MARGIN, 399, 11, "the system's. With none, the line is empty and kiri says:")
-    content += text(MARGIN, 384, 11, "Japanese text is left out: no Japanese font is installed", b"N2")
+    warning = "Japanese text is left out: no Japanese font is installed"
+    content += text(MARGIN, 384, 11, warning, b"N2")
     content += b"BT /JP 26 Tf 0 g 40 350 Td <%s> Tj ET\n" % (
         "日本語の文字".encode("utf-16-be").hex().encode()
     )
 
-    content += text(MARGIN, 322, 11, "Text of 2 to 8 points; zoom in (z) to read the smallest:")
+    words = "Text of 2 to 8 points; zoom in (z) to read it from 3 points up:"
+    content += text(MARGIN, 322, 11, words)
     y = 308
     for size in (2, 3, 4, 6, 8):
         content += text(
@@ -677,7 +717,9 @@ def lying_page(document, number):
 def turned_page(document, number):
     """A page turned by /Rotate and cut by /CropBox; written upright here, it
     is seen turned a quarter clockwise."""
-    content = b"0.85 0.1 0.1 rg 0 0 595 40 re f 0 802 595 40 re f 0 0 40 842 re f 555 0 40 842 re f\n"
+    # Red outside the cut.
+    content = b"0.85 0.1 0.1 rg 0 0 595 40 re f 0 802 595 40 re f\n"
+    content += b"0 0 40 842 re f 555 0 40 842 re f\n"
     content += b"0 0 0 RG 2 w 50 50 495 742 re S\n"
     content += text(70, 750, 22, "Turned and cut", b"B")
     for at, line in enumerate(
@@ -689,6 +731,12 @@ def turned_page(document, number):
     ):
         content += text(70, 720 - 18 * at, 13, line)
     content += text(70, 62, 13, "The far end of the line of reading.")
+    # The number stands in the bottom left corner of the page as it is seen
+    # (the place is even), turned back so that it reads upright.
+    content += b"BT /F1 9 Tf %s 0 1 -1 0 536 60 Tm %s Tj ET\n" % (
+        GREY,
+        literal(str(place_of(turned_page))),
+    )
     document.page(number, A4, content, extra=b"/Rotate 90 /CropBox [40 40 555 802]")
 
 
@@ -698,7 +746,7 @@ def ticket_page(document, number):
     content += text(14, 38, 7, "150 x 80 points: a small page.")
     content += text(14, 26, 7, "Where the window is wider, it")
     content += text(14, 16, 7, "stands in the middle.")
-    document.page(number, (150, 80), content)
+    document.page(number, TICKET, content)
 
 
 def poster_page(document, number):
@@ -707,10 +755,11 @@ def poster_page(document, number):
     content += text(180, 3050, 220, "A0 poster", b"B")
     for at, line in enumerate(
         [
-            "This page is larger than the window:",
-            "it fills the window's width. With its",
-            "top in view, press z: the percent has",
-            "a star, and the page grows no more.",
+            "Where this page is wider than the",
+            "window, it fills the window's width.",
+            "With its top in view, press z: the",
+            "percent has a star, and the page",
+            "grows no more.",
         ]
     ):
         content += text(180, 2820 - 140 * at, 110, line)
@@ -743,7 +792,7 @@ def contours():
             points.append(
                 b"%.1f %.1f" % (radius * math.cos(turn), 1.35 * radius * math.sin(turn))
             )
-        out.append(points[0] + b" m " + b" l ".join(points[1:]) + b" h S")
+        out.append(points[0] + b" m " + b" l ".join(points[1:]) + b" l h S")
     return b"\n".join(out)
 
 
@@ -756,10 +805,11 @@ def map_page(document, number):
         "A heavy map",
         [
             "One map of faint lines, drawn %d times over itself." % LAYERS,
-            "It takes a moment longer than the other pages.",
+            "It takes longer to draw than the other pages. kiri draws the next page",
+            "ahead, so the wait is seen only when one jumps here.",
         ],
     )
-    content += b"q 40 40 515 690 re W n 0.96 0.94 0.86 rg 40 40 515 690 re f\n"
+    content += b"q 40 40 515 678 re W n 0.96 0.94 0.86 rg 40 40 515 678 re f\n"
     for layer in range(LAYERS):
         along = layer / (LAYERS - 1)
         angle = along * math.pi / 6
@@ -773,7 +823,7 @@ def map_page(document, number):
             round(282 + along * 30),
             round(370 + along * 30),
         )
-    content += b"Q 0.35 0.3 0.2 RG 1 w 40 40 515 690 re S\n"
+    content += b"Q 0.35 0.3 0.2 RG 1 w 40 40 515 678 re S\n"
     document.page(
         number,
         A4,
@@ -797,12 +847,13 @@ def scan():
 
     write(30, 22, "A scanned page")
     write(66, 11, "A black and white picture of 600 dots to the inch, CCITT G4.")
-    write(81, 11, "The next page, page 11, is broken on purpose.")
+    write(81, 11, "The next page, page %d, is broken on purpose." % place_of(broken_page))
     for line in range(48):
         write(
             112 + 14 * line,
             10,
-            "%02d  The quick brown fox jumps over the lazy dog, and the dog sleeps on." % (line + 1),
+            "%02d  The quick brown fox jumps over the lazy dog, and the dog sleeps on."
+            % (line + 1),
         )
     edge = round(MARGIN * dots)
     draw.rectangle((edge, round(800 * dots), wide - edge, round(802 * dots)), fill=0)
@@ -829,7 +880,7 @@ ROWS = 300
 
 
 def receipt_page(document, number):
-    size = (200, 6000)
+    size = RECEIPT
     content = text(12, 5970, 14, "Receipt", b"B")
     for at, line in enumerate(
         [
@@ -863,27 +914,13 @@ def title_page(document, number, pages):
         ],
     )
     content += text(MARGIN, 725, 14, "The pages", b"B")
-    entries = [
-        "One picture, twelve compressions",
-        "Colours and transparency",
-        "Fonts",
-        "A4 lying down",
-        "A page turned and cut",
-        "A small ticket",
-        "An A0 poster",
-        "A heavy map",
-        "A scan",
-        "A broken page: in its place kiri says why it cannot be drawn",
-        "A long receipt",
-    ]
     annotations = []
-    for at, entry in enumerate(entries):
-        page = at + 2
-        y = 705 - 16 * at
-        content += text(MARGIN, y, 11, "%2d" % page)
-        content += text(70, y, 11, entry)
+    for place, page in enumerate(PAGES[1:], 2):
+        y = 705 - 16 * (place - 2)
+        content += text(MARGIN, y, 11, "%2d" % place)
+        content += text(70, y, 11, page.entry)
         # The entry of the fonts goes by a named destination.
-        target = b"(fonts)" if page == 4 else b"[%d 0 R /Fit]" % pages[page - 1]
+        target = b"(fonts)" if page.draw is fonts_page else b"[%d 0 R /Fit]" % pages[place - 1]
         annotations.append(
             document.add(
                 b"<< /Type /Annot /Subtype /Link /Rect [40 %d 420 %d] /Border [0 0 0] "
@@ -896,13 +933,14 @@ def title_page(document, number, pages):
         ("z, Z, Ctrl and wheel", "Zoom in and out."),
         ("v", "Zoom once so that one page fills the window's height or width."),
         ("V", "Back to 100 %."),
-        ("Space, b", "Down and up, stopping at the tops of the pages."),
+        ("Space, b", "Down and up, stopping at the tops of the pages; a page taller"),
+        ("", "than the window goes a window at a time."),
         ("PgDn, PgUp", "A window down or up."),
         ("G, End", "The end of the document."),
         ("A narrower window", "Drag the edge in and back: no page turns paler, and each"),
         ("", "is sharp a moment after you let go."),
-        ("Another file", "Copy another PDF over a copy of this one while it is open:"),
-        ("", "the pager shows the new pages."),
+        ("Another file", "Copy another PDF over a copy of this one while it is open,"),
+        ("", "then press r: the pager shows the new pages."),
         ("Printing", "kiri --paging never examples/S11a-pdf.pdf"),
     ]
     for at, (what, how) in enumerate(tries):
@@ -910,12 +948,12 @@ def title_page(document, number, pages):
         content += text(MARGIN, y, 11, what, b"B")
         content += text(175, y, 11, how)
 
-    content += text(MARGIN, 290, 11, "S11b-long.pdf beside this file has 1000 pages to scroll.")
+    content += text(MARGIN, 275, 11, "S11b-long.pdf beside this file has 1000 pages to scroll.")
     link = "https://github.com/toravasaari/kiri"
-    content += text(MARGIN, 270, 11, "kiri's home: " + link)
+    content += text(MARGIN, 255, 11, "kiri's home: " + link)
     annotations.append(
         document.add(
-            b"<< /Type /Annot /Subtype /Link /Rect [40 267 330 281] /Border [0 0 0] "
+            b"<< /Type /Annot /Subtype /Link /Rect [40 252 330 266] /Border [0 0 0] "
             b"/A << /S /URI /URI (%s) >> >>" % link.encode()
         )
     )
@@ -923,24 +961,57 @@ def title_page(document, number, pages):
     document.page(number, A4, content, extra=b"/Annots [%s]" % refs)
 
 
-# The outline: each group is a title, whether it is open and its entries.
-OUTLINE = [
-    ("Drawing", True, [("Compressions", 2), ("Colours", 3), ("Fonts", 4)]),
-    (
-        "Page sizes",
-        False,
-        [("Lying", 5), ("Turned", 6), ("Ticket", 7), ("Poster", 8), ("Receipt", 12)],
+class Page(NamedTuple):
+    """A page of S11a-pdf.pdf: what draws it, its line in page 1's list, its
+    title in the outline and the group of the outline it is in."""
+
+    draw: Callable
+    entry: str = ""
+    title: str = ""
+    group: str = ""
+
+
+# The pages in their order in the file; page 1 is in neither list.
+PAGES = [
+    Page(title_page),
+    Page(pictures_page, "One picture, twelve compressions", "Compressions", "Drawing"),
+    Page(colours_page, "Colours and transparency", "Colours", "Drawing"),
+    Page(fonts_page, "Fonts", "Fonts", "Drawing"),
+    Page(lying_page, "A4 lying down", "Lying", "Page sizes"),
+    Page(turned_page, "A page turned and cut", "Turned", "Page sizes"),
+    Page(ticket_page, "A small ticket", "Ticket", "Page sizes"),
+    Page(poster_page, "An A0 poster", "Poster", "Page sizes"),
+    Page(map_page, "A heavy map", "Heavy map", "Limits"),
+    Page(scan_page, "A scan", "Scan", "Limits"),
+    Page(
+        broken_page,
+        "A broken page: in its place kiri says why it cannot be drawn",
+        "A broken page",
+        "Limits",
     ),
-    ("Limits", True, [("Heavy map", 9), ("Scan", 10), ("A broken page", 11)]),
+    Page(receipt_page, "A long receipt", "Receipt", "Page sizes"),
 ]
+
+# The groups of the outline in their order, and whether each is open.
+GROUPS = [("Drawing", True), ("Page sizes", False), ("Limits", True)]
+
+
+def place_of(draw):
+    """The place in the file, from 1, of the page that `draw` draws."""
+    return 1 + [page.draw for page in PAGES].index(draw)
 
 
 def outline(document, pages):
     """The outline of two levels, one group of it closed."""
     root = document.reserve(1)[0]
-    groups = document.reserve(len(OUTLINE))
+    groups = document.reserve(len(GROUPS))
     seen = 0
-    for at, (title, open_, entries) in enumerate(OUTLINE):
+    for at, (title, open_) in enumerate(GROUPS):
+        entries = [
+            (page.title, place)
+            for place, page in enumerate(PAGES, 1)
+            if page.group == title
+        ]
         items = document.reserve(len(entries))
         for index, (item, (name, page)) in enumerate(zip(items, entries)):
             document.set(
@@ -981,27 +1052,19 @@ def siblings(items, at):
 def limits_pdf():
     """S11a-pdf.pdf."""
     document = Document()
-    pages = document.reserve(12)
-    document.layer = document.add(b"<< /Type /OCG /Name (A red cross) >>")
+    pages = document.reserve(len(PAGES))
+    document.places = {number: place for place, number in enumerate(pages, 1)}
+    # The turned page places its own number, and the broken one has none.
+    for apart in (turned_page, broken_page):
+        del document.places[pages[place_of(apart) - 1]]
     title_page(document, pages[0], pages)
-    drawers = [
-        pictures_page,
-        colours_page,
-        fonts_page,
-        lying_page,
-        turned_page,
-        ticket_page,
-        poster_page,
-        map_page,
-        scan_page,
-        broken_page,
-        receipt_page,
-    ]
-    for number, draw in zip(pages[1:], drawers):
-        draw(document, number)
+    for number, page in zip(pages[1:], PAGES[1:]):
+        page.draw(document, number)
     document.tree(pages)
-    # Labels: page 1 is i, pages 2 to 11 are 1 to 10, the receipt is A-1.
-    labels = b"<< /Nums [0 << /S /r >> 1 << /S /D >> 11 << /S /D /P (A-) >>] >>"
+    # Labels: page 1 is i, the last is A-1, the ones between are numbered anew.
+    labels = b"<< /Nums [0 << /S /r >> 1 << /S /D >> %d << /S /D /P (A-) >>] >>" % (
+        len(pages) - 1
+    )
     document.set(
         1,
         b"<< /Type /Catalog /Pages 2 0 R /Outlines %d 0 R /PageLabels %s "
@@ -1010,7 +1073,7 @@ def limits_pdf():
         % (
             outline(document, pages),
             labels,
-            pages[3],
+            pages[place_of(fonts_page) - 1],
             document.layer,
             document.layer,
             document.layer,
@@ -1039,23 +1102,26 @@ FILES = {"S11a-pdf.pdf": limits_pdf, "S11b-long.pdf": long_pdf}
 
 
 def check(directory):
-    """Fails, naming the file, when one is not of the scripts as they are."""
+    """Fails, naming the file, when one is missing or is not of the scripts and
+    the font as they are."""
     wanted = MARK + digest() + b"\n"
-    stale = []
+    wrong = []
     for name in FILES:
+        path = os.path.join(directory, name)
         try:
-            with open(os.path.join(directory, name), "rb") as file:
+            with open(path, "rb") as file:
                 head = file.read(200)
         except FileNotFoundError:
-            head = b""
+            wrong.append((path, "is missing"))
+            continue
         if wanted not in head:
-            stale.append(os.path.join(directory, name))
-    for path in stale:
+            wrong.append((path, "is not of the scripts as they are"))
+    for path, why in wrong:
         print(
-            "%s is not of the script as it is: run `make example-pdfs`" % os.path.relpath(path),
+            "%s %s: run `make example-pdfs`" % (os.path.relpath(path), why),
             file=sys.stderr,
         )
-    return 1 if stale else 0
+    return 1 if wrong else 0
 
 
 def main():
@@ -1066,10 +1132,11 @@ def main():
     directory = arguments[0] if arguments else EXAMPLES
     if checking:
         sys.exit(check(directory))
-    write_files(FILES, directory)
-    total = sum(os.path.getsize(os.path.join(directory, name)) for name in FILES)
+    made = {name: make() for name, make in FILES.items()}
+    total = sum(len(data) for data in made.values())
     if total > LARGEST:
-        sys.exit("the files are %d bytes together, more than %d" % (total, LARGEST))
+        sys.exit("the files would be %d bytes together, more than %d" % (total, LARGEST))
+    write_files({name: lambda data=data: data for name, data in made.items()}, directory)
 
 
 if __name__ == "__main__":
