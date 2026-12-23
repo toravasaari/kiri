@@ -928,8 +928,8 @@ top, and the status line says the zoom it came to, which may be under 50 % or
 over 200 %. `z` and `Z` go on from there, and `V` goes back to 100 %, wherever
 `z` works.
 
-On a PDF Space and `b` stop at the tops of the pages, taking a window at a time
-through a page taller than the window, and `PgDn` and `PgUp` move a window.
+On a PDF Space, `b`, `PgDn` and `PgUp` stop at the tops of the pages, taking a
+window at a time through a page taller than the window.
 The top of a last page that fits in the window is as far as the view goes: `G`
 and `End` put it at the top of the window.
 
