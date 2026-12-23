@@ -3591,3 +3591,48 @@ fn a_page_is_laid_at_the_top_of_its_cells_with_the_strip_transparent() {
         );
     }
 }
+
+#[test]
+fn the_old_picture_of_a_page_at_a_new_width_keeps_the_strip_clear() {
+    use crate::typeset::images::size::{PageRoom, fitted_height, page_fit, page_strip};
+    use crate::typeset::model::PdfPage;
+    // A page of 600 by 300 points, drawn at a new width: its old picture is
+    // half as big and is scaled up to the page's new picture, which must stay
+    // above the strip under it.
+    let page = PdfPage::new(1, 600.0, 300.0);
+    let room = PageRoom {
+        cell: (10, 20),
+        columns: 80,
+        rows: 24,
+        zoom: 100,
+    };
+    let fit = page_fit(page.points(), room).unwrap();
+    let key = ImageKey::page(&page, room);
+    let ImageKey::Page { width, .. } = key.clone() else {
+        unreachable!()
+    };
+    let picture = fitted_height(page.points(), width);
+    let old = RgbaImage::from_pixel(width / 2, picture / 2, image::Rgba([9, 9, 9, 255]));
+    let mut images = Images::new();
+    images.wait(key.clone(), Placeholder::Old(Source::Raster(Arc::new(old))));
+    let placement = Placement::block(key, fit.size, Shows::Placeholder);
+    let scaled = Scaled::new(
+        &placement,
+        &images,
+        (&HashMap::new(), &HashMap::new()),
+        (10, 20),
+        None,
+        None,
+        &HashMap::new(),
+    )
+    .unwrap();
+    let pixels = scaled.pixels;
+    assert_eq!(
+        pixels.get_pixel(width / 2, picture - 1)[3],
+        255,
+        "the picture"
+    );
+    for y in picture..picture + page_strip(20) {
+        assert_eq!(pixels.get_pixel(width / 2, y)[3], 0, "row {y} of the strip");
+    }
+}
