@@ -347,11 +347,10 @@ pub(crate) fn drawn_height(wide: f32, tall: f32, width: u32) -> u32 {
 ///
 /// The picture's height is [`fitted_height`] of its width, which is the width
 /// the page is drawn at. The rows of the box cover the picture and the strip
-/// under it ([`page_strip`]). A page that the rows or the largest size cap has
-/// the widest width whose picture and strip fit, so that the box is the widest
-/// that fits.
-/// Only a page so tall that not even one pixel of width fits keeps the capped
-/// height, and is scaled.
+/// under it ([`page_strip`]). A page that the rows or the cap hold back has the
+/// widest width whose picture and strip fit, so that the box is the widest that
+/// fits. Only a page so tall that not even one pixel of width fits keeps the
+/// capped height, and is scaled.
 pub fn page_fit(points: (f64, f64), room: PageRoom) -> Option<PageFit> {
     let (cell_width, cell_height) = (f64::from(room.cell.0), f64::from(room.cell.1));
     let (wide, tall) = points;
