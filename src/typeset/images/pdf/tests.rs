@@ -652,14 +652,15 @@ fn a_character_is_told_unless_the_stand_in_draws_it() {
         .filter(|&c| c != '\u{3a2}')
         .collect();
     // hayro does not ask for a fixed-pitch stand-in for these fonts, so such
-    // a font gets the sans one.
+    // a font gets the sans one: a sample of the characters shows it.
+    let sample: Vec<char> = (' '..='~').chain("·μ、日".chars()).collect();
     let stand_ins = [
-        (SANS, "Helvetica"),
-        (SERIF, "Times-Roman"),
-        (FIXED_PITCH, "Helvetica"),
+        (SANS, "Helvetica", &characters),
+        (SERIF, "Times-Roman", &characters),
+        (FIXED_PITCH, "Helvetica", &sample),
     ];
     let cases: Vec<(u32, &str, char)> = (stand_ins.iter())
-        .flat_map(|&(flags, base)| characters.iter().map(move |&c| (flags, base, c)))
+        .flat_map(|&(flags, base, set)| set.iter().map(move |&c| (flags, base, c)))
         .collect();
     // A case is mostly the reading of the Japanese CMaps: the cores share
     // the cases.
