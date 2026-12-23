@@ -66,10 +66,10 @@ kiri --no-reading examples/*         # also themes/ and mermaid/
 ```
 
 `mermaid/` has no README, so kiri reports an error at its place and shows
-the rest; that is intended. So does it for the two PDFs of `S11`, which the
-last two of these also name: a PDF is shown on its own, not among other
-files, and kiri ends with an error. The topic documents start with front matter,
-drawn as a table; this one has none.
+the rest; that is intended. So does it for the two PDFs of `S11`, which
+`examples/S*` and `examples/*` also name: a PDF is shown on its own, not among
+other files, and kiri ends with an error. The topic documents start with front
+matter, drawn as a table; this one has none.
 
 Try a wide window and a narrow one (about 40 columns); no line reaches past
 the right edge. The width and margins can come from a flag, an environment

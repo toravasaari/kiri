@@ -92,8 +92,9 @@ Run everything through `make` so local runs match CI:
   commit the page with it.
 - `make example-pdfs` writes `examples/S11a-pdf.pdf` and
   `examples/S11b-long.pdf` from `tests/fixtures/pdf/examples.py` (it needs
-  Pillow); `make example-pdfs-check` fails when they are not of the script as
-  it is. After a change to `examples.py`, `writer.py` or either PDF, a comment
+  Pillow); `make example-pdfs-check` compares the digest each of them carries
+  of `examples.py`, `writer.py` and the embedded font with that of the files
+  as they are, so it does not see a PDF changed by hand. After a change to `examples.py`, `writer.py` or either PDF, a comment
   in a script included, run `make example-pdfs`, look at the changed pages,
   and run `make example-pdfs-check` before the commit: `check-fast` leaves it
   out.

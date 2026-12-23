@@ -52,9 +52,10 @@ module-map-check:
 	python3 scripts/module-map.py --check
 
 # examples/S11a-pdf.pdf and S11b-long.pdf are written by the script below, which
-# needs Pillow. `example-pdfs` writes them; `example-pdfs-check` fails when they
-# are not of the script as it is, by the digest they carry, and needs only
-# Python. `check-fast` leaves it out.
+# needs Pillow. `example-pdfs` writes them; `example-pdfs-check` compares the
+# digest they carry of the two scripts and the embedded font with the files as
+# they are, and needs only Python. It does not see a PDF changed by hand.
+# `check-fast` leaves it out.
 .PHONY: example-pdfs
 example-pdfs:
 	python3 -I tests/fixtures/pdf/examples.py

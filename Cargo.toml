@@ -183,10 +183,9 @@ regex-syntax.opt-level = 3
 fast_image_resize.opt-level = 3
 kiri-tr-image-utils.opt-level = 3
 # PDF pages. hayro reads and draws a page, and vello_cpu, vello_common and
-# fearless_simd fill its paths and images on the CPU. Measured on an A4 page
-# of 32 half-transparent contour maps, the CPU time of kiri's worker: 0.69 s
-# in release at 1920 px. In debug it reached the 10 s limit at 800 px before
-# these lines; with them it takes 0.42 s at 800 px and 0.92 s at 1920 px.
+# fearless_simd fill its paths and images on the CPU. Measured on page 9 of
+# examples/S11a-pdf.pdf, the CPU time of kiri's worker in a debug build at
+# 1920 px: 43 s without these lines, past the 10 s limit, and 0.6 s with them.
 hayro.opt-level = 3
 hayro-ccitt.opt-level = 3
 hayro-cmap.opt-level = 3
