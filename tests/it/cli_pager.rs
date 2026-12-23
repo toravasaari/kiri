@@ -1026,7 +1026,8 @@ fn follow_reads_the_file_again_when_it_changes_without_a_key() {
         let last = frames.last().unwrap();
         assert!(last.contains("Fresh 1"), "{args:?}: {frames:?}");
         assert!(last.contains("reloaded"), "{args:?}: {frames:?}");
-        // Without a key, the pager does not say it is reloading.
+        // A file read at once never waits, so without a key the pager does not
+        // say it is reloading.
         assert!(!frames.iter().any(|frame| frame.contains("reloading")));
     }
 }

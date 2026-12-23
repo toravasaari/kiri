@@ -76,6 +76,10 @@ pub const FRAME: Duration = Duration::from_millis(50);
 /// What the status line says when there is no file to follow.
 pub const NOTHING_TO_FOLLOW: &str = "nothing to follow";
 
+/// What the status line says while the files are read again, and an answer
+/// that waits has not come.
+pub const RELOADING: &str = "reloading…";
+
 /// Why `M` does not turn reading mode on.
 pub const NEEDS_IMAGES: &str = "reading mode needs pictures fine enough for text";
 
@@ -1092,7 +1096,7 @@ impl State {
             self.told = Some(Told::new("nothing to reload"));
             return Vec::new();
         }
-        self.told = Some(Told::new("reloading…"));
+        self.told = Some(Told::new(RELOADING));
         let frame = layout.frame(self, now);
         // The columns of a long table are fitted to all the rows read.
         vec![
@@ -1890,6 +1894,14 @@ impl State {
             return Some(status::Found::Told {
                 message: &told.message,
                 fading,
+            });
+        }
+        // A reread that waits says so until its answer is taken in, whatever
+        // the reader has done since.
+        if self.rereading != Waiting::No {
+            return Some(status::Found::Told {
+                message: RELOADING,
+                fading: None,
             });
         }
         let search = self.document().search.as_ref()?;

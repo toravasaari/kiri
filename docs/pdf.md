@@ -464,8 +464,12 @@ file mapped until then. The next worker's open is the new baseline. The pager
 goes on showing the pages it has while the open is waited for, and when it
 answers it shows the pages of the new version: the pictures of the old ones
 are set aside (nothing shows them in the place of the new pages, which are
-empty boxes until they are drawn), and the loads of the old pages stop. If the
-open fails, the status line says why and the old pages stay. A PDF read from
+empty boxes until they are drawn), and the loads of the old pages stop. While
+the open is waited for, the status line says `reloading…`, also when the file
+changed without a key while it is followed, and it goes on saying so through
+the keys the reader presses; a message told in between, such as `:w`, shows in
+its place until it goes. If the open fails, the status line says why and the
+old pages stay. A PDF read from
 standard input cannot be read again.
 
 ### What the pager tells
