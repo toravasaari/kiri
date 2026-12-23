@@ -256,7 +256,7 @@ drawn as their Markdown forms are:
 
 Each PDF is its own command, run from a checkout on a terminal that draws
 pictures, such as `kiri examples/S11a-pdf.pdf`; its first page says what to
-try. Two files that cannot be shown end with a line that says why:
+try. Two files that cannot be shown:
 
 ```sh
 kiri tests/fixtures/pdf/encrypted.pdf    # the PDF is encrypted
