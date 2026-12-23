@@ -1,5 +1,6 @@
-//! The page turns of a PDF: Space, `b`, PgDn and PgUp stop at the tops of the
-//! pages, and a last page that fits in the window is the last stop.
+//! The page turns of a PDF: Space and `b` stop at the tops of the pages, PgDn
+//! and PgUp move a window, and a last page that fits in the window is the last
+//! stop.
 
 use super::pdf_ahead::{ROWS, pages_sized};
 use super::pdf_place::{PORTRAIT, SHEET, SHORT, TINY, pages_of, run};
@@ -52,14 +53,16 @@ fn a_turn_from_inside_a_page_takes_that_page_or_the_next() {
 }
 
 #[test]
-fn page_down_and_page_up_turn_a_page_when_it_fits_and_a_window_when_not() {
+fn page_down_and_page_up_move_a_window() {
     let keys: [&[u8]; 3] = [PAGE_DOWN, PAGE_DOWN, PAGE_UP];
     // A tall page: the rest of it does not fit, so a window moves.
     let ran = run(&pages_sized(3, PORTRAIT), 120, &keys);
     assert_eq!(ran.tops, ["p1 r0", "p1 r23", "p1 r46", "p1 r23"]);
-    // Pages that fit: the same keys turn them as Space and `b` do.
+    // Pages shorter than the window: a window moves too, from row 0 to row 23,
+    // which is row 9 of the second page (14 rows a page, no blank line), then
+    // to row 46, row 4 of the fourth page, and back to row 23.
     let ran = run(&pages_sized(6, SHORT), 120, &keys);
-    assert_eq!(ran.tops, ["p1 r0", "p2 r0", "p3 r0", "p2 r0"]);
+    assert_eq!(ran.tops, ["p1 r0", "p2 r9", "p4 r4", "p2 r9"]);
 }
 
 #[test]
@@ -120,10 +123,11 @@ fn a_last_page_taller_than_the_window_ends_as_before() {
 
 #[test]
 fn v_then_page_down_three_times_shows_each_page_from_its_top() {
-    // Each page fills the window at the zoom `v` gives, and no blank line
-    // lies between it and the next, so each turn lands on the next page's top.
+    // A4 pages: after `v` each page is as high as the window, and no blank line
+    // lies between it and the next, so a window of rows is a page, and each
+    // press lands on the next page's top.
     let ran = run(
-        &pages_sized(5, SHEET),
+        &pages_sized(5, PORTRAIT),
         120,
         &[b"v", PAGE_DOWN, PAGE_DOWN, PAGE_DOWN],
     );
@@ -137,7 +141,7 @@ fn v_then_page_down_three_times_shows_each_page_from_its_top() {
 
 #[test]
 fn a_document_that_is_no_pdf_moves_a_window_on_page_down_as_on_space() {
-    // Markdown paragraphs: PgDn moves a window where Space moves one.
+    // Markdown paragraphs: PgDn moves a window, as Space does.
     let words: Vec<String> = (0..40).map(|at| format!("Line {at}.")).collect();
     let document = crate::typeset::parse::parse(&words.join("\n\n"));
     let typed = [b"x".as_slice(), PAGE_DOWN, b"q"];

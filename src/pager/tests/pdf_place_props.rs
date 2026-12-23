@@ -295,8 +295,8 @@ impl Model {
             Event::Up => self.go(self.top.saturating_sub(1)),
             Event::TurnDown => self.turn_down(),
             Event::TurnUp => self.turn_up(),
-            Event::PageDown => self.turn_down(),
-            Event::PageUp => self.turn_up(),
+            Event::PageDown => self.go(self.top + self.window()),
+            Event::PageUp => self.go(self.top.saturating_sub(self.window())),
             Event::HalfDown => self.go(self.top + self.window() / 2),
             Event::HalfUp => self.go(self.top.saturating_sub(self.window() / 2)),
             // To the start, also when the view does not move.

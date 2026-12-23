@@ -1,13 +1,12 @@
 //! The pages of a PDF in the pager: the page turns, `v`'s zoom to a page and
-//! the reader's place. Space, `b`, PgDn and PgUp stop at the tops of the
-//! pages, `v` zooms once so that a page fills the window, and the reader's
-//! place, or the end of the document, stays until the reader moves.
+//! the reader's place. Space and `b` stop at the tops of the pages, `v` zooms
+//! once so that a page fills the window, and the reader's place, or the end of
+//! the document, stays until the reader moves.
 //!
 //! A page turn by the window's rows would skip into the page after wherever a
-//! page is not as tall as the window, so Space and PgDn go to the next page's
-//! top when the rest of this one fits, and a window otherwise; `b` and PgUp
-//! do the same upward. A lone PDF's blocks are its pages, so the map says
-//! where each starts.
+//! page is not as tall as the window, so Space goes to the next page's top
+//! when the rest of this one fits, and a window otherwise. A lone PDF's blocks
+//! are its pages, so the map says where each starts.
 
 use std::time::Instant;
 
@@ -296,20 +295,18 @@ pub(crate) fn page_of<'a>(content: Content<'a>, pos: &Pos) -> Option<&'a PdfPage
 }
 
 impl Layout<'_> {
-    /// Moves the view by `motion`. A page turn, by Space, `b`, PgDn or PgUp, in
-    /// the drawn pages of a PDF stops at their tops.
+    /// Moves the view by `motion`. A page turn in the drawn pages of a PDF
+    /// stops at their tops.
     pub(crate) fn scroll(&mut self, motion: Motion) {
         let Content::Document(document) = self.shown.content else {
             return self.view.scroll(motion);
         };
         match motion {
-            Motion::TurnDown | Motion::PageDown if self.shown.pages.is_some() => {
+            Motion::TurnDown if self.shown.pages.is_some() => {
                 let size = (self.lines.len(), document.blocks.len());
                 next_page(self.view, self.map, size);
             }
-            Motion::TurnUp | Motion::PageUp if self.shown.pages.is_some() => {
-                page_above(self.view, self.map);
-            }
+            Motion::TurnUp if self.shown.pages.is_some() => page_above(self.view, self.map),
             motion => self.view.scroll(motion),
         }
     }
