@@ -15,10 +15,10 @@ or zlib may give other bytes.
   compressed object streams with a cross-reference stream (PDF 1.5).
 
 Each file carries the SHA-256 of this script, writer.py and the embedded font
-in a comment, so `--check` can tell, with nothing but Python, that the files
-are those of them as they are. The embedded font is tests/fixtures/fonts/DejaVuSans.ttf
-(its licence is beside it and allows embedding). Nothing else comes from
-another document.
+in a comment, so `--check` can tell, with nothing but Python, whether the files
+were made from these as they are now. The embedded font is
+tests/fixtures/fonts/DejaVuSans.ttf (its licence is beside it and allows
+embedding). Nothing else comes from another document.
 """
 import base64
 import hashlib
@@ -656,7 +656,7 @@ def fonts_page(document, number):
         content += text(170, y, 20, "abc ABC 123", b"N%d" % at)
 
     lines = [
-        "Finnish: Hyvää yötä, Äiti söi öljyä.",
+        "Finnish: Hyvää yötä! Älä herätä pöllöä.",
         "Greek: Αλφάβητο, αβγδε ΩΨΦ.",
         "Mathematics: ∑ ∫ √ ≤ ≠ ∞ ∂ π ≈ ∈.",
     ]
@@ -1001,6 +1001,8 @@ PAGES = [
 
 # The groups of the outline in their order, and whether each is open.
 GROUPS = [("Drawing", True), ("Page sizes", False), ("Limits", True)]
+# A page of a group not listed would be missing from the outline.
+assert {page.group for page in PAGES[1:]} == {title for title, _ in GROUPS}
 
 
 def place_of(draw):
