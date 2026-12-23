@@ -218,10 +218,11 @@ fn v_at_the_end_puts_the_top_of_its_page_at_the_top() {
 
 #[test]
 fn z_and_capital_z_go_on_from_a_zoom_past_the_ends_of_the_steps() {
-    // A page of 72 by 36 points fills the window at 958 %: `z` stays there and
-    // `Z` goes to 200 %.
+    // A page of 72 by 36 points fills the window at 954 %, its picture 916
+    // pixels wide and 458 tall with the strip's 2 under it: `z` stays there
+    // and `Z` goes to 200 %.
     let ran = paged(&pages_sized(3, (72.0, 36.0)), 120, &[b"v", b"z", b"Z"]);
-    assert_eq!(ran.said, ["zoom: 958 %", "zoom: 200 %"]);
+    assert_eq!(ran.said, ["zoom: 954 %", "zoom: 200 %"]);
     // At 40 % `Z` stays and `z` goes to 50 %.
     let ran = paged(&pages_sized(3, PORTRAIT), 120, &[b"v", b"Z", b"z"]);
     assert_eq!(ran.said, ["zoom: 40 %", "zoom: 50 %"]);

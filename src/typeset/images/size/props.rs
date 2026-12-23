@@ -138,14 +138,16 @@ proptest! {
         prop_assert!(shown.height <= max_height, "{shown:?}");
         prop_assert!(shown.width <= max_width, "{shown:?}");
         prop_assert!(shown.rows <= rows && shown.columns <= columns, "{shown:?}");
-        // The worker's own call: the size rounded as the box reads it.
+        // The worker's own call, the picture's height, and the strip under it.
+        let strip = page_strip(u32::from(cell.1));
+        let picture_cap = max_height - strip;
         let worker = |width| drawn_height(wide, tall, width);
-        if worker(1) <= max_height {
-            prop_assert_eq!(shown.height, worker(shown.width), "{:?}", shown);
+        if worker(1) <= picture_cap {
+            prop_assert_eq!(shown.height, worker(shown.width) + strip, "{:?}", shown);
             // As wide as the room allows, or the widest that the cap on the
             // height lets the worker's height be.
             prop_assert!(
-                shown.width == max_width || worker(shown.width + 1) > max_height,
+                shown.width == max_width || worker(shown.width + 1) > picture_cap,
                 "{:?}",
                 shown
             );

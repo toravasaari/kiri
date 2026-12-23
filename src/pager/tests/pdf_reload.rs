@@ -158,7 +158,7 @@ fn a_reread_is_no_move_for_a_reader_whom_a_zoom_left_at_the_end() {
 fn a_reread_that_adds_pages_leaves_a_reader_at_a_pages_top_there() {
     // Space, Space end at the third page's top, the last stop: the place is
     // that page. `G` is going to the end.
-    let sheets = |count| pages_tall(count, 345.0);
+    let sheets = |count| pages_tall(count, 342.0);
     for (keys, page) in [
         ([b" ".as_slice(), b" ", b"r"].as_slice(), "p3 r0"),
         (&[b"G", b"r"], "p5 r0"),

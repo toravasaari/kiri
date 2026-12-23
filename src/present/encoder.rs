@@ -32,7 +32,7 @@ use crate::typeset::color::Color;
 use crate::typeset::images::animation::{Animation, Plays};
 use crate::typeset::images::build::{Signature, StillJob, framed, on_canvas};
 use crate::typeset::images::marks::State;
-use crate::typeset::images::size::{Placement, Shows, Size, cell_size};
+use crate::typeset::images::size::{Placement, Shows, Size, cell_size, page_strip};
 use crate::typeset::images::{ImageKey, Images, PlacedKey, ReadingKey, Source};
 use crate::typeset::placements::walk;
 use crate::typeset::reading::animated::{Pic, Rect};
@@ -838,6 +838,19 @@ fn fit(source: &Source, size: Size, at: (i32, i32), cell: (u16, u16)) -> RgbaIma
 fn lay(source: &Source, size: Size, at: (i64, i64), cell: (u16, u16)) -> RgbaImage {
     let image = source.render(size.width, size.height);
     on_canvas(&image, canvas(size, cell), at)
+}
+
+/// [`fit`] of a page of a PDF, whose box has the strip under its picture: the
+/// picture is drawn as tall as the worker draws it, which is the box less the
+/// strip, and the strip stays transparent.
+pub(super) fn fit_page(source: &Source, size: Size, at: (i32, i32), cell: (u16, u16)) -> RgbaImage {
+    let picture = size.height.saturating_sub(page_strip(u32::from(cell.1)));
+    let image = source.render(size.width, picture);
+    on_canvas(
+        &image,
+        canvas(size, cell),
+        (i64::from(at.0), i64::from(at.1)),
+    )
 }
 
 /// What a still's pixels come to when they are done: the selection frame

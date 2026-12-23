@@ -335,9 +335,10 @@ pub(crate) fn drawn_height(wide: f32, tall: f32, width: u32) -> u32 {
 /// window's width, to the rows an image may cover and to [`LARGEST_PAGE`]
 /// pixels. `None` when there is no room at all or the page has no size.
 ///
-/// The box's height is [`fitted_height`] of its width, which is the width the
-/// page is drawn at: a page that the rows or the largest size cap has the
-/// widest width whose height fits, so that the box is the widest that fits.
+/// The picture's height is [`fitted_height`] of its width, which is the width
+/// the page is drawn at, and the box is that picture with the strip under it
+/// ([`page_strip`]) below. A page that the rows or the largest size cap has
+/// the widest width whose box fits, so that the box is the widest that fits.
 /// Only a page so tall that not even one pixel of width fits keeps the capped
 /// height, and is scaled.
 pub fn page_fit(points: (f64, f64), room: PageRoom) -> Option<PageFit> {
@@ -355,7 +356,10 @@ pub fn page_fit(points: (f64, f64), room: PageRoom) -> Option<PageFit> {
     let zoomed = zoomed_width(wide, room);
     // The widest the page is drawn, in whole pixels.
     let max_width = window.min(zoomed).round().max(1.0);
-    let max_height = (f64::from(room.rows) * cell_height).min(largest);
+    // The picture is capped to the rows less the strip under it, so that the box,
+    // picture and strip together, takes no more rows than the room.
+    let strip = page_strip(u32::from(room.cell.1));
+    let max_height = (f64::from(room.rows) * cell_height).min(largest) - f64::from(strip);
     let mut width = max_width as u32;
     let mut height = fitted_height(points, width);
     if f64::from(height) > max_height {
@@ -377,6 +381,7 @@ pub fn page_fit(points: (f64, f64), room: PageRoom) -> Option<PageFit> {
             height = max_height as u32;
         }
     }
+    let height = height + strip;
     let size = Size {
         width,
         height,
@@ -693,3 +698,13 @@ mod props;
 
 #[cfg(test)]
 mod tests;
+
+/// The height in pixels of the thin strip under a PDF page's picture, in
+/// cells `cell_height` pixels high: the picture's box keeps it transparent,
+/// so that two pages never touch. A twentieth of the cell height, at least
+/// one pixel and less than a cell.
+pub(crate) fn page_strip(cell_height: u32) -> u32 {
+    ((cell_height + 5) / 10)
+        .max(1)
+        .min(cell_height.saturating_sub(1))
+}

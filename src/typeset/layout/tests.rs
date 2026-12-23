@@ -1433,12 +1433,13 @@ fn the_key_of_a_page_has_the_width_of_its_box() {
         number: 1,
         width,
     };
-    // 60 columns of 10 pixels are 600; the tall page's box is 594 wide.
+    // 60 columns of 10 pixels are 600; the tall page's picture is 5930 pixels
+    // tall, 593 wide, and its strip makes the box 297 rows.
     assert_eq!(key(&lines, 0), Some(at(600).into()));
     let tall = ImageKey::Page {
         document: 0,
         number: 3,
-        width: 594,
+        width: 593,
     };
     let images = lines.iter().filter_map(|line| line.image.as_ref());
     assert!(

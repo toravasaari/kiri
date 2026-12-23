@@ -3554,3 +3554,35 @@ fn a_page_drawn_at_the_size_of_its_box_is_laid_on_its_canvas_unscaled() {
         drawn.dimensions()
     );
 }
+
+/// A page of a PDF on cells of 10 × 20 pixels is laid on its box with the
+/// picture at the top and the strip under it transparent, so that two pages
+/// never touch.
+#[test]
+fn a_page_is_laid_at_the_top_of_its_box_with_the_strip_transparent() {
+    use crate::typeset::images::size::{PageRoom, page_fit, page_strip};
+    use crate::typeset::model::PdfPage;
+    let page = PdfPage::new(1, 600.0, 300.0);
+    let room = PageRoom {
+        cell: (10, 20),
+        columns: 80,
+        rows: 24,
+        zoom: 100,
+    };
+    let fit = page_fit(page.points(), room).unwrap();
+    let ImageKey::Page { width, .. } = ImageKey::page(&page, room) else {
+        unreachable!()
+    };
+    let strip = page_strip(20);
+    let picture = fit.size.height - strip;
+    let drawn = RgbaImage::from_pixel(width, picture, image::Rgba([9, 9, 9, 255]));
+    let source = Source::Raster(Arc::new(drawn));
+    let laid = fit_page(&source, fit.size, (0, 0), room.cell);
+    // The canvas is the cells the box covers, whole rows of 20 pixels.
+    assert_eq!(laid.dimensions(), (width, u32::from(fit.size.rows) * 20));
+    assert_eq!(laid.get_pixel(0, 0), &image::Rgba([9, 9, 9, 255]));
+    assert_eq!(laid.get_pixel(width - 1, picture - 1)[3], 255);
+    for y in picture..fit.size.height {
+        assert_eq!(laid.get_pixel(width / 2, y)[3], 0, "row {y} of the strip");
+    }
+}
