@@ -648,17 +648,21 @@ fn a_request_whose_work_panics_is_told_and_the_next_is_done() {
 }
 
 #[test]
-fn a_document_from_standard_input_raises_the_worker_s_heap_limit_by_its_size() {
+fn a_document_from_standard_input_is_started_with_the_heap_limit_of_the_setting() {
     let limits = Limits { cpu: 3, heap: 1000 };
-    let path = limits_for(&Source::Path("a.pdf".into()), limits);
-    assert_eq!((path.cpu, path.heap), (3, 1000));
-    let bytes = limits_for(&Source::Bytes(vec![0; 24]), limits);
-    assert_eq!((bytes.cpu, bytes.heap), (3, 1024));
-    let full = Limits {
-        heap: usize::MAX,
-        ..limits
-    };
-    assert_eq!(limits_for(&Source::Bytes(vec![0]), full).heap, usize::MAX);
+    let mut seen = None;
+    let handle = Handle::start_spawning(
+        Source::Bytes(vec![0; 24]),
+        limits,
+        Order::default(),
+        |made| {
+            seen = Some(made);
+            Arc::new(|| Err(std::io::Error::other("no worker is started here")))
+        },
+    )
+    .unwrap();
+    drop(handle);
+    assert_eq!(seen, Some(Limits { cpu: 3, heap: 1000 }));
 }
 
 #[test]
