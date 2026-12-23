@@ -20,6 +20,13 @@ use crate::typeset::model::{Block, Document, Inline};
 use crate::typeset::placements;
 use crate::typeset::style::Line;
 
+#[cfg(test)]
+thread_local! {
+    /// How many times this thread gathered the blocks of a reloaded document
+    /// to find the one a key is of.
+    static SEARCHES: crate::testing::Counter = const { crate::testing::Counter::new() };
+}
+
 /// The key of the image `block` shows, when it may show one: the image of
 /// a paragraph of only an image, or the diagram a code block may be drawn
 /// as, drawn as `looks` say. Only a lone document is reloaded, so the key is
@@ -376,11 +383,16 @@ impl Reloaded<'_> {
     /// picture of the old version, and the new version's page has none, so
     /// it is an empty box until its own picture comes.
     pub fn placeholder(&self, key: &ImageKey) -> Placeholder {
-        if !matches!(key, ImageKey::Page { .. })
-            && let Some(before) = self.before.get(key)
-        {
+        // Before the search, which would not find a page: no block has its
+        // key, and a PDF asks for each of its pages.
+        if matches!(key, ImageKey::Page { .. }) {
+            return Placeholder::Unsized;
+        }
+        if let Some(before) = self.before.get(key) {
             return before.clone();
         }
+        #[cfg(test)]
+        SEARCHES.with(crate::testing::Counter::bump);
         let new = compare::blocks(self.new);
         let Some((path, _)) =
             (new.iter()).find(|(_, block)| key_of(block, self.looks).as_ref() == Some(key))
@@ -505,6 +517,35 @@ mod tests {
             looks: &Looks::default(),
         };
         reloaded.placeholder(&key.into())
+    }
+
+    /// Every page asks after a reload, so a search for each would take a
+    /// time that grows with the square of their count. No block has the key
+    /// of a page.
+    #[test]
+    fn a_page_of_a_pdf_is_an_empty_box_without_a_search_of_the_blocks() {
+        use crate::typeset::model::PdfPage;
+        let page = PdfPage::new(1, 595.0, 842.0);
+        let key = ImageKey::Page {
+            document: 0,
+            number: 1,
+            width: 800,
+        };
+        let mut pdf = parse("");
+        pdf.blocks = vec![Block::PdfPage(page)];
+        let changes = compare(&pdf, &pdf);
+        let reloaded = Reloaded {
+            old: &pdf,
+            new: &pdf,
+            changes: &changes,
+            before: &HashMap::new(),
+            replaced: &HashMap::new(),
+            images: &Images::new(),
+            looks: &Looks::default(),
+        };
+        SEARCHES.with(crate::testing::Counter::reset);
+        assert!(matches!(reloaded.placeholder(&key), Placeholder::Unsized));
+        assert_eq!(SEARCHES.with(crate::testing::Counter::get), 0);
     }
 
     /// A blank line with the band of the image `url`, shown by `above`
