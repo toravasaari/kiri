@@ -264,7 +264,7 @@ pub(crate) fn page_in_view(layout: &Layout) -> Option<(usize, usize)> {
     let Content::Document(document) = layout.shown.content else {
         return None;
     };
-    let room = layout.shown.pages?;
+    layout.shown.pages?;
     // The rows each page has in view, in the order of the lines: a page's
     // lines are one run, and so the upper of two pages comes first.
     let mut seen: Vec<(usize, usize, usize)> = Vec::new();
@@ -279,35 +279,24 @@ pub(crate) fn page_in_view(layout: &Layout) -> Option<(usize, usize)> {
         }
     }
     for (page, _, rows) in &mut seen {
-        *rows = rows_of_page(layout, *page, room);
+        *rows = rows_of_page(layout, *page);
     }
     let page = largest_share(seen)?;
     Some((page, document.blocks.len()))
 }
 
 /// The rows of page `page`, counted from 0, in the lines of `layout`: those
-/// laid for it, from its first line down to the first line that shows no
-/// page of its own. A blank line before a failed page is not its. While the
-/// layout is not whole, and the page runs to the last line laid, the page's
-/// rows are those it takes when drawn, for the rest of it is not laid yet.
-fn rows_of_page(layout: &Layout, page: usize, room: PageRoom) -> usize {
+/// laid for it, from its first line down to the first line that is not of it.
+/// A blank line before a failed page is not its.
+fn rows_of_page(layout: &Layout, page: usize) -> usize {
     let Some(first) = layout.map.line_of(&page_start(page)) else {
         return 0;
     };
-    let run: Vec<usize> = (first..layout.lines.len())
-        .take_while(|&line| page_on(layout.map, line) == Some(page))
-        .collect();
-    let laid: usize = run
-        .iter()
-        .map(|&line| layout.view.rows_in(line..line + 1))
-        .sum();
-    let reaches_end = run
-        .last()
-        .is_some_and(|&last| last + 1 == layout.lines.len());
-    match page_of(layout.shown.content, &page_start(page)) {
-        Some(drawn) if reaches_end && !layout.view.is_whole() => page_rows(drawn.points(), room),
-        _ => laid,
-    }
+    let laid = layout.lines.len();
+    let end = (first..laid)
+        .find(|&line| page_on(layout.map, line) != Some(page))
+        .unwrap_or(laid);
+    layout.view.rows_in(first..end)
 }
 
 /// The page with the largest share of its rows seen, of the pages given as

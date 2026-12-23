@@ -360,12 +360,6 @@ impl View {
         }
     }
 
-    /// Whether the view has every line of the document: `false` while the
-    /// layout is still growing.
-    pub(crate) fn is_whole(&self) -> bool {
-        self.whole
-    }
-
     /// Whether the view is scrolled to the end of a document that is longer
     /// than the window: the last page, which is no more than where it is
     /// when the document fits.
