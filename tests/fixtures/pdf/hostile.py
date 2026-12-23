@@ -8,7 +8,9 @@ files are committed and this script only remakes them. The same zlib gives the
 same bytes on every run; the compressed files (bomb.pdf, bombs.pdf) differ in
 their compressed bytes between zlib and zlib-ng, which inflate to the same 256
 MiB, so a rerun with another zlib may show a diff in them: commit it only on
-purpose. Every byte is written here; nothing comes from another document.
+purpose. The objects are written here, and the header, the object wrappers,
+the cross-reference table and the trailer in writer.py; nothing comes from
+another document.
 
 - fanout.pdf: a form that draws the next form twice, 21 levels deep, so a
   page draws a square 2^20 times: minutes of CPU time.

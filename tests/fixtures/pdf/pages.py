@@ -4,8 +4,10 @@
 usage: python3 -I tests/fixtures/pdf/pages.py [DIRECTORY]
 
 The file is about a kilobyte and the same bytes on every run (no clock, no
-randomness), so it is committed and this script only remakes it. Every byte
-is written here; nothing comes from another document.
+randomness), so it is committed and this script only remakes it. The pages
+and their objects are written here, and the header, the object wrappers, the
+cross-reference table and the trailer in writer.py; nothing comes from another
+document.
 
 - three-pages.pdf: three pages of different sizes, each with a coloured
   frame, a big number and a line that says its size: 1 is A4 portrait
