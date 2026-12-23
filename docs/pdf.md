@@ -36,7 +36,7 @@ A PDF is shown on its own, in a terminal that draws pictures. In the pager:
 
 The status line shows the page and the number of pages, such as `7/10`. With
 parts of two pages in view, it counts the one with the larger share of itself
-visible, the upper one on a tie. `v` takes that same page.
+visible, and the upper one when they are even. `v` zooms to that same page.
 
 A page that is not drawn yet is an empty box of the right size.
 
@@ -193,7 +193,6 @@ PDF. The pager keeps the last three.
 | CPU time | 10 seconds for each page, and for opening | The system ends the worker |
 | Memory | 2048 MB, or [`max_worker_heap`](config.md#worker-heap) | The worker ends before it gets the memory |
 | Stack | 64 MB, for deeply nested drawing commands | The worker ends |
-| Core dumps | None asked for | A system that hands core dumps to a program may still keep one; not measured |
 | Time on the clock | 10 seconds to open, 30 for a page | The pager ends the worker |
 | Pages | At most 100,000 | The PDF is not opened |
 | New workers | Five failures, and one more for every four pages drawn | The remaining pages are not tried |
@@ -209,9 +208,10 @@ most of them public documents of the US government, drawn 1920 pixels wide:
 | CPU time | 6 ms | at most 49 ms | 1.6 s |
 | Memory | 26 MB | at most 56 MB | 711 MB |
 
-Ordinary pages are nowhere near the limits, and even the heaviest, a large
-poster, used a sixth of the time and a third of the memory. The CPU limit has no
-setting, so on a much slower computer a page like that poster could meet it.
+An ordinary page takes 6 ms and 26 MB, against limits of 10 seconds and
+2048 MB. The heaviest page, a large poster, took 1.6 seconds and 711 MB. The
+CPU limit has no setting, so on a much slower computer a page like that poster
+could meet it.
 
 The memory limit counts what the worker allocates. The PDF file itself is not
 part of it, nor is a font of your system, so a file larger than the limit opens.
@@ -288,6 +288,9 @@ own and may change in any version.
 - **What the worker may do.** The limits hold back what a PDF costs, but the
   worker is not a sandbox. It runs with your rights, so a PDF that managed to
   take it over could do what you can: read, change and send your files.
+- **Core dumps.** The worker asks for none, so a crash should leave no copy of
+  its memory on the disk. A system that hands core dumps to a program of its
+  own may still keep one; this was not measured.
 - **macOS.** The limits have been tested only on Linux.
 - **A file cut short while a page is drawn.** The worker should end and the
   page show `the file changed, reload`. This has not been tested with a real
