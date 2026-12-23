@@ -41,17 +41,16 @@ shown](#when-a-pdf-is-not-shown)).
 `kiri file.pdf` shows the pages of the PDF in the pager, one under the other,
 each at its natural size at the zoom, in the middle of the window, and no
 wider than it; `v` zooms so that one page fills the window. The status line
-says the page in view as `7/10` in place of the percent: the page with the largest share
-of its rows in view, so that a short page that is whole in view beats a tall
-one with more rows showing. On a tie the upper page is taken. Without the
-pager (`kiri --paging never file.pdf`,
-or when the pages fit the window) it prints every page into the terminal, one
-under the other, with a blank line before a page that could not be drawn, and
-Ctrl-C stops it. A PDF is shown on its own, on a
-terminal that draws pictures. It is not read at once: kiri asks the worker how
-many pages the PDF has and how large each is, and only then opens the pager or
-prints the pages. If that takes more than a moment, kiri says `kiri: opening
-the PDF…` on the terminal, and Ctrl-C stops the wait.
+says the page in view as `7/10` in place of the percent: the page with the
+largest share of its rows in view, so that a short page that is whole in view
+beats a tall one with more rows showing. On a tie the upper page is taken.
+Without the pager (`kiri --paging never file.pdf`, or when the pages fit the
+window) it prints every page into the terminal, one under the other, with a
+blank line before a page that could not be drawn, and Ctrl-C stops it. A PDF
+is shown on its own, on a terminal that draws pictures. It is not read at once:
+kiri asks the worker how many pages the PDF has and how large each is, and only
+then opens the pager or prints the pages. If that takes more than a moment,
+kiri says `kiri: opening the PDF…` on the terminal, and Ctrl-C stops the wait.
 
 - **The pages.** A page is a box of its size at first and the page when it
   is drawn. Pages are drawn as they come into view, and kiri draws ahead the

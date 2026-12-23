@@ -50,10 +50,9 @@ impl State {
     }
 
     /// Answers `v`: the zoom at which a page of a PDF fills the window, once,
-    /// with its top at the window's: the page at the top of the view when it
-    /// is there from its top and whole, and otherwise the one with the most
-    /// rows. Nothing is remembered. Nothing happens without pages of a PDF, or
-    /// in a window whose height is not known.
+    /// with its top at the window's: the page [`page_in_view`] gives, the one
+    /// the status line numbers. Nothing is remembered. Nothing happens without
+    /// pages of a PDF, or in a window whose height is not known.
     pub(crate) fn zoom_to_page(&mut self, layout: &mut Layout, now: Instant) -> Vec<Effect> {
         let Some(room) = layout.shown.pages.filter(|_| layout.shown.fits) else {
             return Vec::new();
@@ -303,9 +302,7 @@ fn rows_of_page(layout: &Layout, page: usize) -> usize {
 /// `(page, rows seen, rows of the page)` in the order of the document: the
 /// share is compared by cross-multiplying, and on a tie the earlier page, the
 /// upper one, is kept. A page with no rows is left out.
-pub(crate) fn largest_share(
-    pages: impl IntoIterator<Item = (usize, usize, usize)>,
-) -> Option<usize> {
+fn largest_share(pages: impl IntoIterator<Item = (usize, usize, usize)>) -> Option<usize> {
     let mut best: Option<(usize, usize, usize)> = None;
     for (page, seen, rows) in pages {
         if rows == 0 {
