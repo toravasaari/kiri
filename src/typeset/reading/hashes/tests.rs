@@ -1,20 +1,16 @@
 use std::rc::Rc;
 use std::sync::Arc;
-use std::time::Duration;
-
-use image::RgbaImage;
 
 use super::{Named, Shared};
-use crate::typeset::caps::Capabilities;
 use crate::typeset::color::Color;
 use crate::typeset::driver;
-use crate::typeset::images::animation::{Animation, Frame, Plays};
 use crate::typeset::images::{ImageKey, Images, Placeholder, ReadingKey, Source};
 use crate::typeset::inputs::Inputs;
 use crate::typeset::parse::parse;
 use crate::typeset::reading::Fonts;
-use crate::typeset::reading::engine::{Parts, Reading};
+use crate::typeset::reading::engine::Parts;
 use crate::typeset::reading::page::Wide;
+use crate::typeset::reading::testing;
 use crate::typeset::style::Line;
 use crate::typeset::theme::SearchColor;
 
@@ -22,18 +18,8 @@ use crate::typeset::theme::SearchColor;
 /// with `images`.
 fn inputs(width: u16, images: Images) -> Inputs {
     Inputs {
-        reading: Some(Reading {
-            pictures: Default::default(),
-            glyphs: Default::default(),
-            fonts: Rc::new(Fonts::fixture()),
-            wide: Wide::Wrap,
-            snap: false,
-        }),
         images,
-        ..Inputs::new(Capabilities {
-            cell_pixels: Some((10, 20)),
-            ..Capabilities::kitty(width)
-        })
+        ..testing::inputs(testing::kitty(width))
     }
 }
 
@@ -69,10 +55,7 @@ fn parts_of(source: &str, inputs: &Inputs) -> (u64, Vec<u64>) {
 
 /// A picture of `size` pixels in `colour`.
 fn raster((width, height): (u32, u32), colour: [u8; 3]) -> Source {
-    let [red, green, blue] = colour;
-    Source::Raster(
-        (RgbaImage::from_pixel(width, height, image::Rgba([red, green, blue, 255]))).into(),
-    )
+    testing::raster(width, height, colour)
 }
 
 /// A first paragraph, then many paragraphs, so that `last` is in a part
@@ -243,15 +226,7 @@ fn a_part_drawn_at_other_columns_has_another_hash() {
 
 #[test]
 fn a_part_with_an_animation_in_it_has_another_hash_than_with_the_picture_still() {
-    let frame = Frame {
-        image: RgbaImage::from_pixel(20, 20, image::Rgba([255, 0, 0, 255])),
-        gap: Duration::from_millis(100),
-    };
-    let animation = Arc::new(Animation {
-        frames: vec![frame; 2],
-        plays: Plays::Forever,
-        over_budget: false,
-    });
+    let animation = Arc::new(testing::animation());
     let animated = || {
         let mut images = Images::new();
         images.insert("a.gif", Ok(Source::Animated(Arc::clone(&animation))));

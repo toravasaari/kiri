@@ -1,0 +1,71 @@
+//! Test helpers that the tests of reading mode's parts share: a terminal of
+//! cells of 10 by 20 pixels, the inputs of a layout, and the pictures and
+//! animation the tests show.
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use image::RgbaImage;
+
+use crate::typeset::caps::Capabilities;
+use crate::typeset::images::animation::{Animation, Frame, Plays};
+use crate::typeset::images::{PlacedKey, ReadingKey, Source};
+use crate::typeset::inputs::Inputs;
+use crate::typeset::reading::copies::PictureCache;
+use crate::typeset::reading::engine::Reading;
+use crate::typeset::style::Line;
+
+/// A kitty terminal of `width` cells, whose cells are 10 by 20 pixels.
+pub(super) fn kitty(width: u16) -> Capabilities {
+    Capabilities {
+        cell_pixels: Some((10, 20)),
+        ..Capabilities::kitty(width)
+    }
+}
+
+/// Inputs for a terminal of `caps` in reading mode, with the fixture fonts
+/// and no images.
+pub(super) fn inputs(caps: Capabilities) -> Inputs {
+    Inputs {
+        reading: Some(Reading::fixture()),
+        ..Inputs::new(caps)
+    }
+}
+
+/// A raster image of `width` × `height` pixels, all of `colour`.
+pub(super) fn raster(width: u32, height: u32, colour: [u8; 3]) -> Source {
+    Source::Raster(
+        (RgbaImage::from_pixel(
+            width,
+            height,
+            image::Rgba([colour[0], colour[1], colour[2], 255]),
+        ))
+        .into(),
+    )
+}
+
+/// An animation of two red frames of 20 × 20 pixels, which plays forever.
+pub(super) fn animation() -> Animation {
+    let frame = Frame {
+        image: RgbaImage::from_pixel(20, 20, image::Rgba([255, 0, 0, 255])),
+        gap: std::time::Duration::from_millis(100),
+    };
+    Animation {
+        frames: vec![frame; 2],
+        plays: Plays::Forever,
+        over_budget: false,
+    }
+}
+
+/// The id of the page that `lines` show, from the key of the first row.
+pub(super) fn page_id(lines: &[Line]) -> u64 {
+    match lines[0].image.as_ref().expect("a row").placement.key {
+        PlacedKey::Reading(ReadingKey::Page { page, .. }) => page,
+        ref key => panic!("a page's key: {key:?}"),
+    }
+}
+
+/// The picture cache of `inputs`' reading mode.
+pub(super) fn cache(inputs: &Inputs) -> Rc<RefCell<PictureCache>> {
+    Rc::clone(&inputs.reading.as_ref().expect("reading mode").pictures)
+}

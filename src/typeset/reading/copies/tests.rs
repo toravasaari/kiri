@@ -1,61 +1,11 @@
-use std::cell::RefCell;
-
 use image::RgbaImage;
 
 use super::*;
-use crate::typeset::caps::Capabilities;
 use crate::typeset::driver;
-use crate::typeset::images::{ImageKey, PlacedKey, ReadingKey, Source};
-use crate::typeset::inputs::Inputs;
+use crate::typeset::images::ImageKey;
 use crate::typeset::parse::parse;
-use crate::typeset::reading::Fonts;
-use crate::typeset::reading::engine::Reading;
 use crate::typeset::reading::page::Wide;
-use crate::typeset::style::Line;
-
-fn kitty(width: u16) -> Capabilities {
-    Capabilities {
-        cell_pixels: Some((10, 20)),
-        ..Capabilities::kitty(width)
-    }
-}
-
-fn inputs(caps: Capabilities) -> Inputs {
-    Inputs {
-        reading: Some(Reading {
-            pictures: Default::default(),
-            glyphs: Default::default(),
-            fonts: Rc::new(Fonts::fixture()),
-            wide: Wide::Wrap,
-            snap: false,
-        }),
-        ..Inputs::new(caps)
-    }
-}
-
-/// A raster image of `width` × `height` pixels, all of `colour`.
-fn raster(width: u32, height: u32, colour: [u8; 3]) -> Source {
-    Source::Raster(
-        (RgbaImage::from_pixel(
-            width,
-            height,
-            image::Rgba([colour[0], colour[1], colour[2], 255]),
-        ))
-        .into(),
-    )
-}
-
-fn page_id(lines: &[Line]) -> u64 {
-    match lines[0].image.as_ref().expect("a row").placement.key {
-        PlacedKey::Reading(ReadingKey::Page { page, .. }) => page,
-        ref key => panic!("a page's key: {key:?}"),
-    }
-}
-
-/// The cache of `inputs`.
-fn cache(inputs: &Inputs) -> Rc<RefCell<PictureCache>> {
-    Rc::clone(&inputs.reading.as_ref().expect("reading mode").pictures)
-}
+use crate::typeset::reading::testing::{cache, inputs, kitty, page_id, raster};
 
 #[test]
 fn a_picture_is_scaled_once_for_layouts_that_show_it_alike() {

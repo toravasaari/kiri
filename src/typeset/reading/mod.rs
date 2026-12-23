@@ -20,6 +20,8 @@ mod parts_draw;
 pub(crate) mod pen;
 pub mod pixels;
 pub(crate) mod places;
+#[cfg(test)]
+mod testing;
 pub mod text;
 
 pub use fonts::Fonts;
