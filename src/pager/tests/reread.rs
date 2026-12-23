@@ -108,6 +108,13 @@ fn a_reread_that_waits_leaves_the_document_shown_and_then_shows_the_new_one() {
     );
     let last = screens.last().unwrap();
     assert!(screen_row(last, 21).contains("reloaded"), "{screens:#?}");
+    // Once the answer is shown, nothing says reloading any more.
+    assert!(
+        screens[came..]
+            .iter()
+            .all(|screen| !screen_row(screen, 21).contains("reloading")),
+        "{screens:#?}"
+    );
 }
 
 #[test]
@@ -421,11 +428,138 @@ fn a_reread_that_waits_is_let_go_when_a_link_opens_another_view() {
     // The answer was not asked for, and does not show in the opened view.
     assert_eq!((then.asked, then.answers), (1, 0), "{screens:#?}");
     assert!(status_of(last, 8).contains(" other.md"), "{last:?}");
+    // From the view that is opened on, no frame says reloading.
+    let opened = screens
+        .iter()
+        .position(|screen| status_of(screen, 8).contains(" other.md"));
+    let opened = opened.unwrap_or_else(|| panic!("the view opens: {screens:#?}"));
+    assert!(
+        screens[opened..]
+            .iter()
+            .all(|screen| !status_of(screen, 8).contains("reloading")),
+        "{screens:#?}"
+    );
     assert!(screen_text(last).contains("Row 1"), "{last:?}");
     assert!(
         screens
             .iter()
             .all(|screen| !screen_text(screen).contains("Newer text")),
+        "{screens:#?}"
+    );
+}
+
+// The status line while a reread waits: it says "reloading…" for as long as
+// the answer is awaited, whatever the reader does and whoever asked.
+
+#[test]
+fn a_key_while_a_reread_waits_keeps_reloading_in_the_status_line() {
+    let mut then =
+        Then::new([Reloaded::Pending]).answering_later([(4, Reloaded::Document(numbers(40)))]);
+    let terminal = waiting_with(&mut then, &numbers(40), &[b"r", b"jjjj"], 8);
+    let screens = replay(&terminal.frames());
+    assert_eq!(then.answers, 1, "{screens:#?}");
+    let came = screens
+        .iter()
+        .position(|screen| screen_row(screen, 21).contains("reloaded"));
+    let came = came.unwrap_or_else(|| panic!("the answer is shown: {screens:#?}"));
+    // The frames the key drew, before the answer: at least one.
+    let scrolled = screens[..came]
+        .iter()
+        .position(|screen| at_top_of(screen, "Line 3"));
+    let scrolled = scrolled.unwrap_or_else(|| panic!("the key scrolls: {screens:#?}"));
+    assert!(scrolled < came, "{screens:#?}");
+    for screen in &screens[scrolled..came] {
+        assert!(
+            screen_row(screen, 21).contains("reloading…"),
+            "{screens:#?}"
+        );
+    }
+}
+
+#[test]
+fn a_change_seen_while_followed_says_reloading_without_a_key() {
+    use crate::session::look::{Change, Look};
+    let look = Change::Changed(Look {
+        modified: None,
+        length: 1,
+    });
+    let new = Reloaded::Document(rows(3));
+    let mut then = Then::changing([Reloaded::Pending], [Change::Unchanged, look.clone(), look])
+        .answering_later([(3, new)])
+        .answering_as(READ);
+    let reads: Vec<&[u8]> = std::iter::repeat_n(b"".as_slice(), 40).collect();
+    let mut terminal = Fake::new(60, 21, &reads);
+    let mut inputs = Inputs::new(Capabilities::ansi(80));
+    let options = Options {
+        pager: PagerSettings {
+            follow: settings::Follow::On,
+            ..PagerSettings::new(SearchCase::Smart)
+        },
+        files: Some(&mut then),
+        ..Options::new(SearchCase::Smart)
+    };
+    run_document(&numbers(10), &mut inputs, options, &mut terminal);
+    let screens = replay(&terminal.frames());
+    assert_eq!((then.asked, then.answers), (1, 1), "{screens:#?}");
+    let said = screens
+        .iter()
+        .position(|screen| screen_row(screen, 21).contains("reloading…"));
+    let said = said.unwrap_or_else(|| panic!("reloading is shown: {screens:#?}"));
+    let came = screens
+        .iter()
+        .position(|screen| screen_row(screen, 21).contains("reloaded"));
+    assert!(came.is_some_and(|came| said < came), "{screens:#?}");
+}
+
+#[test]
+fn a_message_told_while_a_reread_waits_fades_and_then_reloading_shows_again() {
+    let mut then =
+        Then::new([Reloaded::Pending]).answering_later([(1000, Reloaded::Document(rows(3)))]);
+    // `:w` tells that the columns are fitted, a fading message; the reads
+    // after it are empty, long enough for the message to fade out.
+    let mut reads: Vec<&[u8]> = vec![b"r", b":w"];
+    reads.extend(std::iter::repeat_n(b"".as_slice(), 300));
+    let mut terminal = Fake::new(60, 21, &reads);
+    let mut inputs = Inputs::new(Capabilities::ansi(80));
+    let options = Options {
+        files: Some(&mut then),
+        ..Options::new(SearchCase::Smart)
+    };
+    run_document(&numbers(10), &mut inputs, options, &mut terminal);
+    let screens = replay(&terminal.frames());
+    assert_eq!((then.asked, then.answers), (1, 0), "{screens:#?}");
+    let fitted = screens
+        .iter()
+        .position(|screen| screen_row(screen, 21).contains("fitting the columns"));
+    let fitted = fitted.unwrap_or_else(|| panic!("the message is shown: {screens:#?}"));
+    let faded = screens[fitted..]
+        .iter()
+        .position(|screen| !screen_row(screen, 21).contains("fitting the columns"));
+    let faded = faded.unwrap_or_else(|| panic!("the message fades: {screens:#?}"));
+    let back = screens[fitted + faded..]
+        .iter()
+        .position(|screen| screen_row(screen, 21).contains("reloading…"));
+    assert!(back.is_some(), "{screens:#?}");
+}
+
+#[test]
+fn a_failed_answer_is_told_and_reloading_does_not_come_back_when_a_key_clears_it() {
+    let why = Reloaded::Failed("notes.md: gone".to_owned());
+    let mut then = Then::new([Reloaded::Pending]).answering_later([(2, why)]);
+    let reads: [&[u8]; 7] = [b"r", b"", b"", b"", b"", b"", b"j"];
+    let terminal = waiting_with(&mut then, &numbers(10), &reads, 2);
+    let screens = replay(&terminal.frames());
+    assert_eq!(then.answers, 1, "{screens:#?}");
+    let told = screens
+        .iter()
+        .position(|screen| screen_row(screen, 21).contains("notes.md: gone"));
+    let told = told.unwrap_or_else(|| panic!("the reason is shown: {screens:#?}"));
+    // After the key that clears the reason, nothing says reloading.
+    let cleared = &screens[told + 1..];
+    assert!(
+        cleared
+            .iter()
+            .all(|screen| !screen_row(screen, 21).contains("reloading")),
         "{screens:#?}"
     );
 }

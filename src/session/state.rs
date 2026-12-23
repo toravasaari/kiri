@@ -76,11 +76,27 @@ pub const FRAME: Duration = Duration::from_millis(50);
 /// What the status line says when there is no file to follow.
 pub const NOTHING_TO_FOLLOW: &str = "nothing to follow";
 
+/// What the status line says of a reread: once `r` asks for it, and for as
+/// long as its answer is awaited or not yet taken in.
+pub const RELOADING: &str = "reloading…";
+
 /// Why `M` does not turn reading mode on.
 pub const NEEDS_IMAGES: &str = "reading mode needs pictures fine enough for text";
 
 /// Why `B` does nothing: neither the theme nor the terminal gave a colour.
 pub const NO_BACKGROUND: &str = "background colour not known";
+
+/// Where a reread that the files answer later stands.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum Waiting {
+    /// None waits.
+    #[default]
+    No,
+    /// The files were asked, and have not answered.
+    Asked,
+    /// The answer came, and the next layout that ends takes it in.
+    Came,
+}
 
 /// What the reader does in the pager besides scrolling, which stays when
 /// the window changes size.
@@ -105,6 +121,8 @@ pub(crate) struct State {
     /// What the status line tells about the last key until the next one,
     /// such as that there is no next file, or until it has faded out.
     pub(crate) told: Option<Told>,
+    /// Whether a reread waits for the files' answer (`pager/reread.rs`).
+    pub(crate) rereading: Waiting,
     /// Following the documents as they change.
     pub(crate) follow: Follow,
     /// What the looks at the session's watches have seen.
@@ -317,6 +335,7 @@ impl State {
             history: History::default(),
             ahead: Vec::new(),
             told: None,
+            rereading: Waiting::No,
             follow: Follow::default(),
             polls: Polls::default(),
             focus: Focus::Unknown,
@@ -1077,7 +1096,7 @@ impl State {
             self.told = Some(Told::new("nothing to reload"));
             return Vec::new();
         }
-        self.told = Some(Told::new("reloading…"));
+        self.told = Some(Told::new(RELOADING));
         let frame = layout.frame(self, now);
         // The columns of a long table are fitted to all the rows read.
         vec![
@@ -1877,6 +1896,14 @@ impl State {
                 fading,
             });
         }
+        // A reread that waits says so until its answer is taken in, whatever
+        // the reader has done since.
+        if self.rereading != Waiting::No {
+            return Some(status::Found::Told {
+                message: RELOADING,
+                fading: None,
+            });
+        }
         let search = self.document().search.as_ref()?;
         if self.nowhere {
             return Some(status::Found::Nowhere(search.term()));
@@ -1897,6 +1924,20 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_reread_whose_answer_came_and_is_not_taken_in_says_reloading() {
+        let mut state = State::new(SearchCase::Smart);
+        state.rereading = Waiting::Came;
+        let found = state.found(None, None);
+        assert!(
+            matches!(
+                found,
+                Some(status::Found::Told { message, fading: None }) if message == RELOADING
+            ),
+            "{found:?}"
+        );
+    }
 
     #[test]
     fn b_gives_the_terminal_s_background_one_shade_off_when_asked() {

@@ -569,8 +569,6 @@ struct Origin<'r, 'l> {
     /// Whether the round is to end, so that the next one lets go of the
     /// pictures over the budget, as it would when pictures came.
     lets_go: bool,
-    /// Whether a reread waits for the files' answer (`reread.rs`).
-    rereading: reread::Waiting,
 }
 
 impl Origin<'_, '_> {
@@ -838,7 +836,7 @@ fn carry(
         Effect::CheckSettings => return Ok(Some(watching::check_settings(source))),
         Effect::PollLoads => {
             // A reread that waits may have its answer.
-            source.poll_answer();
+            source.poll_answer(pager.state);
             // The order moves with the view, and what is let go of and read
             // again as well.
             if !source.loads.is_empty() {
