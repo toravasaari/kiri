@@ -152,8 +152,12 @@ fn v_zooms_once_so_that_a_page_fills_the_window_and_says_how_much() {
     let typed = [b"x".as_slice(), b"v", b"q"];
     let document = pages_sized(3, PORTRAIT);
     let (_, last) = driven_on(&document, (120, ROWS), &typed, &[], arriving);
+    // The page's last row is the one the loading mark lies over: no blank
+    // line lies below the page to take it.
     let row = last.row(23);
-    assert!(row.contains("⟦p1 r22"), "{row}");
+    assert!(row.contains("⟦loading⟧"), "{row}");
+    let above = last.row(22);
+    assert!(above.contains("⟦p1 r21"), "{above}");
     // A window of 40 columns stops a landscape page at its width first.
     let ran = paged(&pages_sized(3, LANDSCAPE), 40, &[b"v"]);
     assert_eq!(ran.said, ["zoom: 35 %"]);
@@ -173,8 +177,10 @@ fn v_remembers_nothing() {
     let sizes = [[(120, ROWS); 2].as_slice(), &[(120, 40); 4]].concat();
     let document = pages_sized(3, PORTRAIT);
     let (_, last) = driven_on(&document, (120, ROWS), &typed, &sizes, arriving);
-    let (page_end, next) = (last.row(23), last.row(25));
-    assert!(page_end.contains("⟦p1 r22"), "{page_end}");
+    // The page's last row, under the loading mark, and then the next page's
+    // top at once: no blank line lies between them.
+    let (page_end, next) = (last.row(23), last.row(24));
+    assert!(page_end.contains("⟦loading⟧"), "{page_end}");
     assert!(next.contains("⟦p2 r0"), "{next}");
 }
 
@@ -188,10 +194,11 @@ fn v_takes_the_page_at_the_top_when_it_is_there_whole() {
 }
 
 #[test]
-fn otherwise_v_takes_the_page_with_the_most_rows_the_upper_one_on_a_tie() {
-    // From row 40 of the first page 17 of its rows are in view and 5 of the
-    // next; from row 46 there are 11 of each, and from row 47 10 and 12.
-    for (row, top) in [(40, "p1 r0"), (46, "p1 r0"), (47, "p2 r0"), (50, "p2 r0")] {
+fn otherwise_v_takes_the_page_with_the_most_rows() {
+    // From row 40 of the first page 17 of its 57 rows are in view and 6 of
+    // the next, of a window of 23; from row 45 there are 12 and 11, and from
+    // row 46 11 and 12.
+    for (row, top) in [(40, "p1 r0"), (45, "p1 r0"), (46, "p2 r0"), (50, "p2 r0")] {
         let mut keys = vec![b"j".as_slice(); row];
         keys.push(b"v");
         let ran = paged(&pages_sized(6, PORTRAIT), 120, &keys);

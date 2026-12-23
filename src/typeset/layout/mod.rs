@@ -424,6 +424,10 @@ impl<'d> Pen<'d> for Cells<'_> {
                     _ => with_margin(layout.block(block, inner, Context::default()), lead),
                 };
                 stamp(&mut lines, id);
+                if let Block::PdfPage(page) = block {
+                    let drawn = layout.pdf_page_drawn(page);
+                    return stack.page(lines, drawn);
+                }
                 lines
             }
         };

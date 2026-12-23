@@ -129,8 +129,8 @@ pub(crate) fn reaches_stand_in(layout: &Layout) -> bool {
 }
 
 /// The page, as the index of its block, that line `line` shows a place of,
-/// from the map; `None` for a line that shows no place, as the blank line
-/// between two pages.
+/// from the map; `None` for a line that shows no place, as a blank line
+/// before a page that failed.
 pub(crate) fn page_on(map: &Map, line: usize) -> Option<usize> {
     map.first_on(line).and_then(Pos::top_block)
 }

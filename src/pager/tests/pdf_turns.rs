@@ -117,3 +117,20 @@ fn a_last_page_taller_than_the_window_ends_as_before() {
     let ran = run(&pages_sized(2, PORTRAIT), 120, &[b"G"]);
     assert_eq!(ran.tops.last().unwrap(), "p2 r36");
 }
+
+#[test]
+fn v_then_page_down_three_times_shows_each_page_from_its_top() {
+    // Each page fills the window at the zoom `v` gives, and no blank line
+    // lies between it and the next, so each turn lands on the next page's top.
+    let ran = run(
+        &pages_sized(5, SHEET),
+        120,
+        &[b"v", PAGE_DOWN, PAGE_DOWN, PAGE_DOWN],
+    );
+    assert_eq!(
+        ran.tops,
+        ["p1 r0", "p2 r0", "p3 r0", "p4 r0"],
+        "{:?}",
+        ran.tops
+    );
+}

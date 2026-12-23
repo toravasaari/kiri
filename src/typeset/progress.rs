@@ -59,6 +59,8 @@ pub(super) struct Checkpoint {
     pub(super) lines: usize,
     /// Whether the file's stack has something in it.
     pub(super) before: bool,
+    /// Whether the piece before is a drawn PDF page (see `Stack::page`).
+    pub(super) page: bool,
     /// How many of the lines have their bands settled: all but, perhaps, the
     /// last, which waits for the line that may come below it.
     pub(super) settled: usize,
@@ -77,6 +79,7 @@ impl Checkpoint {
             place: Place::start(false),
             lines,
             before: false,
+            page: false,
             settled: lines,
             tail: None,
             pen: Saved::default(),
@@ -437,6 +440,7 @@ fn checkpoint<'d>(
         place: at.clone(),
         lines: lines.len(),
         before: stack.before,
+        page: stack.page,
         settled,
         tail: lines.get(settled).and_then(|line| line.loading.clone()),
         pen: pen.save(),
@@ -457,7 +461,7 @@ fn step<'d>(
 ) -> bool {
     let from = run.now.clone();
     pen.restore(&from.pen, walk);
-    let mut stack = Stack::after(lines.len(), from.before);
+    let mut stack = Stack::after(lines.len(), from.before, from.page);
     let (mut at, mut settled) = (from.place, from.settled);
     let mut finished = false;
     let pages = measure && pages;
@@ -519,6 +523,7 @@ fn step<'d>(
                     place: at.clone(),
                     lines: lines.len(),
                     before: stack.before,
+                    page: stack.page,
                     settled,
                     tail: None,
                     pen: pen.save(),
@@ -545,6 +550,7 @@ fn step<'d>(
         place: at,
         lines: lines.len(),
         before: stack.before,
+        page: stack.page,
         settled,
         tail,
         pen: pen.save(),

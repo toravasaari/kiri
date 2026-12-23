@@ -106,17 +106,18 @@ fn the_pages_pieces_are_numbered_apart() {
 }
 
 #[test]
-fn printed_pages_are_a_blank_line_apart() {
+fn printed_pages_follow_one_another_with_no_blank_line() {
+    // Two drawn pages: the second starts on the row after the first ends,
+    // as in the pager, so the text is as many rows as the two pages take.
     let sizes = &SIZES[..2];
     let ran = printed(10, Paging::Never, sizes).kiri(&["three-pages.pdf"]);
     fine(&ran);
     let text = plain(&ran.out);
     let lines: Vec<&str> = text.lines().collect();
     let first = rows_of(sizes[0]);
-    assert_eq!(lines.len(), first + 1 + rows_of(sizes[1]), "{text:?}");
-    assert_eq!(lines[first].trim(), "", "{text:?}");
+    assert_eq!(lines.len(), first + rows_of(sizes[1]), "{text:?}");
     assert_ne!(lines[first - 1].trim(), "", "{text:?}");
-    assert_ne!(lines[first + 1].trim(), "", "{text:?}");
+    assert_ne!(lines[first].trim(), "", "{text:?}");
 }
 
 #[test]

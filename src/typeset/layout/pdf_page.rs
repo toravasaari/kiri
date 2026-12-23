@@ -17,6 +17,17 @@ use crate::typeset::rendition::{self, PictureState};
 use crate::typeset::style::{Line, Style};
 
 impl Layout<'_> {
+    /// Whether `page` is drawn: a picture, or the stand-in of one far from
+    /// the view, and not an error or the words of a page that cannot be
+    /// drawn. A drawn page joins the drawn page before it with no blank line.
+    pub(super) fn pdf_page_drawn(&self, page: &PdfPage) -> bool {
+        let room = self.looks.page;
+        let key = ImageKey::page(page, room).in_document(self.keys);
+        !matches!(self.images.get(&key), Some(Err(_)))
+            && self.caps.draws_images()
+            && page_fit(page.points(), room).is_some()
+    }
+
     /// The page `page` shown on its own, as [`page_fit`] sizes it, in the
     /// middle of the window; `width` cells is the room of its alt text,
     /// where the terminal cannot draw it. A page that failed to draw shows

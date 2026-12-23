@@ -1623,3 +1623,55 @@ fn without_a_near_pages_choice_every_page_is_its_rows() {
     let lines = layout(&three_pages(), &page_inputs());
     assert!(lines.iter().all(|line| line.stand_in == 0));
 }
+
+/// The kinds of the lines in runs: `P` a picture's row, `E` a line of text
+/// such as a failed page's, and `_` a blank line.
+fn runs_of_kinds(lines: &[crate::typeset::style::Line]) -> String {
+    let mut runs = String::new();
+    for line in lines {
+        let kind = match (line.is_blank(), line.image.is_some()) {
+            (true, _) => '_',
+            (false, true) => 'P',
+            (false, false) => 'E',
+        };
+        if !runs.ends_with(kind) {
+            runs.push(kind);
+        }
+    }
+    runs
+}
+
+#[test]
+fn drawn_pages_have_no_blank_line_between_them_and_a_failed_page_stands_apart() {
+    // Three pages, 600 pixels wide, 600, 600 and 593 wide as the window has
+    // them; a page that fails is its error, and the blank lines are those
+    // of the pages that stand apart.
+    let failed = |number: usize, width: u32| {
+        let mut inputs = page_inputs();
+        let key = ImageKey::Page {
+            document: 0,
+            number,
+            width,
+        };
+        inputs
+            .images
+            .insert(key, Err(ImageError::PageLimit("too slow".into())));
+        inputs
+    };
+    let runs = |inputs: &Inputs| runs_of_kinds(&layout(&three_pages(), inputs));
+    assert_eq!(runs(&page_inputs()), "P");
+    assert_eq!(runs(&failed(2, 600)), "P_E_P");
+    assert_eq!(runs(&failed(1, 600)), "E_P");
+    assert_eq!(runs(&failed(3, 593)), "P_E");
+    // Two in a row each stand apart, as does one after a drawn page.
+    let mut two = failed(1, 600);
+    two.images.insert(
+        ImageKey::Page {
+            document: 0,
+            number: 2,
+            width: 600,
+        },
+        Err(ImageError::PageLimit("too slow".into())),
+    );
+    assert_eq!(runs(&two), "E_E_P");
+}

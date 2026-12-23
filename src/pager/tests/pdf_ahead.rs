@@ -19,11 +19,11 @@ pub(super) const ROWS: u16 = 24;
 pub(super) const CELL: (u16, u16) = (10, 20);
 
 /// The height in points of a page of 600 points wide, as A4's shape: in the
-/// window above it is [`PAGE_ROWS`] rows, and with the blank line between
-/// two pages [`PAGE_LINES`] lines.
+/// window above it is [`PAGE_ROWS`] rows, and a page takes as many lines of
+/// the layout, no blank line lying between two pages ([`PAGE_LINES`]).
 pub(super) const A4_HEIGHT: f32 = 849.0;
 pub(super) const PAGE_ROWS: usize = 57;
-pub(super) const PAGE_LINES: usize = PAGE_ROWS + 1;
+pub(super) const PAGE_LINES: usize = PAGE_ROWS;
 
 /// The capabilities of the window above: kitty, with cells of [`CELL`].
 pub(super) fn caps() -> Capabilities {
