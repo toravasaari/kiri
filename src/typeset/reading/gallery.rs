@@ -78,9 +78,10 @@ impl Gallery<'_> {
                     return Picture::None;
                 };
                 let print = self.images.print(&key).unwrap_or(0);
-                let pkey: PictureKey = (key.clone(), print, size);
-                let (pixels, id) = (self.reading.pictures.borrow_mut())
-                    .get(pkey.clone(), || super::animated::render(source, &key, size));
+                let pkey: PictureKey = (key, print, size);
+                let (pixels, id) = (self.reading.pictures.borrow_mut()).get(pkey.clone(), || {
+                    super::animated::render(source, &pkey.0, size)
+                });
                 copy((pixels, id), pkey)
             }
             PictureState::Old(old) => match drawn(old, true) {
