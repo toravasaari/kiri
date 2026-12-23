@@ -52,11 +52,13 @@ window, or as wide, and its top is at the window's top. The status line says the
 zoom it came to. Nothing is remembered: `v` again changes nothing, `z` and `Z`
 go on from that zoom, and `V` is 100 % again, on the same page.
 
-`PgDn`, `PgUp`, Space and `b` all stop at the tops of the pages when the rest of
-the page fits in the window, and otherwise move a window at a time. After `v` on
-the second page, Space goes to the top of the third, which is taller than the
-window, and then through it a window at a time; `b` comes back the same way, and
-PgDn and PgUp do the same. Between two pages you see no empty row, only a thin
+Space and `b` stop at the tops of the pages. After `v` on the second page, Space
+goes to the top of the third, which is taller than the window, and then through
+it a window at a time; `b` comes back the same way. `PgDn` and `PgUp` move a
+window. After `v` a page is as tall as the window, so each press of PgDn turns
+whole pages; in a window whose width keeps a page shorter, as in
+`three-pages.pdf`, each press moves the pages a little against the window, which
+is expected. Between two pages you see no empty row, only a thin
 gap that differs from one page size to another: the rest of the last row, which
 the picture does not fill, and a thin strip under the picture.
 

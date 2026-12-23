@@ -520,12 +520,12 @@ it out, as it does an image file.
   remembered: `v` again does not go back, and a window of another size does
   not fit the page again. `v` does nothing in a window whose height is not
   known. `V` sets 100 % again, keeping the place, wherever `z` works.
-- **Page turns.** Space, `b`, `PgDn` and `PgUp` stop at the tops of the pages
+- **Page turns.** Space and `b` stop at the tops of the pages
   (`src/session/pages.rs`). When the rest of the page fits in the window,
-  Space and `PgDn` go to the next page's top, and otherwise a window down, so
-  nothing of a tall page is skipped: a page of 57 rows in a window of 23 is
-  rows 0, 23 and 46, and then the next page. `b` and `PgUp` go the same way
-  up, measured from the last row of the page above. When the last
+  Space goes to the next page's top, and otherwise a window down, so nothing
+  of a tall page is skipped: a page of 57 rows in a window of 23 is rows 0, 23
+  and 46, and then the next page. `b` goes the same way up, measured from the
+  last row of the page above. `PgDn` and `PgUp` move a window. When the last
   page fits in the window, its top is the last stop of the view at any zoom,
   with empty rows below it where the page is short: no move goes below it,
   and `G` and `End` put it at the top of the window. So also a document that
