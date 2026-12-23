@@ -12,6 +12,7 @@ use crate::typeset::images::size::{self as sizes, Wanted};
 use crate::typeset::images::{ImageError, ImageKey, Images, Source};
 use crate::typeset::loading;
 use crate::typeset::model;
+use crate::typeset::reading::copies::PictureKey;
 use crate::typeset::reading::engine::{MAX_ROWS, Reading};
 use crate::typeset::reading::page::{Picture, Pictures};
 use crate::typeset::reading::pixels::Pixels;
@@ -77,11 +78,11 @@ impl Gallery<'_> {
                     return Picture::None;
                 };
                 let print = self.images.print(&key).unwrap_or(0);
-                let (pixels, id) = (self.reading.pictures.borrow_mut())
-                    .get((key.clone(), print, size), || {
-                        super::animated::render(source, &key, size)
-                    });
-                copy((pixels, id), key, print, size)
+                let pkey: PictureKey = (key, print, size);
+                let (pixels, id) = (self.reading.pictures.borrow_mut()).get(pkey.clone(), || {
+                    super::animated::render(source, &pkey.0, size)
+                });
+                copy((pixels, id), pkey)
             }
             PictureState::Old(old) => match drawn(old, true) {
                 Some(pixels) => ready(pixels, key),
@@ -99,12 +100,12 @@ impl Gallery<'_> {
                 // cache notes a picture that has none at this size as missed,
                 // and never finds the hole of an animation.
                 let found = self.images.print(&key).and_then(|print| {
-                    let found =
-                        (self.reading.pictures.borrow_mut()).find(&(key.clone(), print, size))?;
-                    Some((found, print))
+                    let pkey: PictureKey = (key.clone(), print, size);
+                    let found = (self.reading.pictures.borrow_mut()).find(&pkey)?;
+                    Some((found, pkey))
                 });
                 match found {
-                    Some((found, print)) => copy(found, key, print, size),
+                    Some((found, pkey)) => copy(found, pkey),
                     None => Picture::Loading {
                         width: size.0,
                         height: size.1,
@@ -122,13 +123,14 @@ impl Gallery<'_> {
     }
 }
 
-/// The copy `(pixels, id)` of the picture `key` scaled from the pixels of
-/// the print `print` to `size`, named by what it is drawn from and at: a
-/// copy found for a picture let go of has the name the decoded picture's
+/// The copy `(pixels, id)` of the picture under `pkey`, scaled from the
+/// pixels of its print to its size, named by what it is drawn from and at:
+/// a copy found for a picture let go of has the name the decoded picture's
 /// has, so the page and its parts are named as they were.
-fn copy((pixels, id): (Rc<Pixels>, u64), key: ImageKey, print: u64, size: (u32, u32)) -> Picture {
+fn copy((pixels, id): (Rc<Pixels>, u64), pkey: PictureKey) -> Picture {
     let mut hasher = DefaultHasher::new();
-    (&key, print, size).hash(&mut hasher);
+    pkey.hash(&mut hasher);
+    let key = pkey.0;
     Picture::Ready {
         pixels,
         id,

@@ -458,13 +458,12 @@ pub fn evictions(
         for (at, key) in list {
             let tie = u32::try_from(at).unwrap_or(u32::MAX >> 10) << 10;
             if images.get(key).is_some_and(|image| image.is_ok()) {
-                candidates.push(Candidate {
-                    key: Gone::Pixels(key.clone()),
-                    bytes: images.bytes_of(key),
-                    used: images.used(key),
-                    near: false,
+                candidates.push(candidate(
+                    Gone::Pixels(key.clone()),
+                    images.bytes_of(key),
+                    images.used(key),
                     tie,
-                });
+                ));
             }
             let own = spares.of_image(key).enumerate();
             candidates.extend(own.map(|(n, spare)| spare.candidate(tie + 1 + n.min(1000) as u32)));
@@ -473,6 +472,20 @@ pub fn evictions(
     }
     order.take(spares.all.iter().map(|spare| spare.candidate(0)));
     order.gone
+}
+
+/// A candidate of [`evictions`], with `near` false: what must go later goes
+/// in a later call of [`Order::take`] (a covered view's pictures before the
+/// top's, the spare copies that are left last), and [`protected`] pictures are
+/// left out of the views' lists, so no call needs the flag.
+fn candidate(key: Gone, bytes: u64, used: u64, tie: u32) -> Candidate<Gone> {
+    Candidate {
+        key,
+        bytes,
+        used,
+        near: false,
+        tie,
+    }
 }
 
 /// The spare copies, in an order that does not depend on the cache's.
@@ -528,13 +541,12 @@ impl Spare<'_> {
     }
 
     fn candidate(&self, tie: u32) -> Candidate<Gone> {
-        Candidate {
-            key: Gone::Copy(self.weight.key.clone()),
-            bytes: self.weight.bytes,
-            used: self.used,
-            near: false,
+        candidate(
+            Gone::Copy(self.weight.key.clone()),
+            self.weight.bytes,
+            self.used,
             tie,
-        }
+        )
     }
 }
 

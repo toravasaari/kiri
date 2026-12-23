@@ -161,7 +161,7 @@ Markdown source to document model, through comrak's syntax tree. Tests: `inline_
 
 ### [`src/typeset/reading/`](../src/typeset/reading/mod.rs)
 
-Reading mode: the document's text laid out in a proportional font and drawn as pixels, as a browser shows it.
+Reading mode: the document's text laid out in a proportional font and drawn as pixels, as a browser shows it. Tests: `testing.rs`.
 
 | File | What it does |
 |---|---|
