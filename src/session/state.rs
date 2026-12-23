@@ -76,8 +76,8 @@ pub const FRAME: Duration = Duration::from_millis(50);
 /// What the status line says when there is no file to follow.
 pub const NOTHING_TO_FOLLOW: &str = "nothing to follow";
 
-/// What the status line says while the files are read again, and an answer
-/// that waits has not come.
+/// What the status line says of a reread: once `r` asks for it, and for as
+/// long as its answer is awaited or not yet taken in.
 pub const RELOADING: &str = "reloading…";
 
 /// Why `M` does not turn reading mode on.
@@ -1924,6 +1924,20 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_reread_whose_answer_came_and_is_not_taken_in_says_reloading() {
+        let mut state = State::new(SearchCase::Smart);
+        state.rereading = Waiting::Came;
+        let found = state.found(None, None);
+        assert!(
+            matches!(
+                found,
+                Some(status::Found::Told { message, fading: None }) if message == RELOADING
+            ),
+            "{found:?}"
+        );
+    }
 
     #[test]
     fn b_gives_the_terminal_s_background_one_shade_off_when_asked() {
