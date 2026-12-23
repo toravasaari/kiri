@@ -893,6 +893,12 @@ Needs 4.12.2.1.
   too many have ended, and a test counts the workers started with no input,
   so that a hostile PDF cannot keep kiri starting them.
 
+##### 4.12.2.11 The metadata of a PDF
+
+Needs 4.12.2.1.
+
+- The PDF's title, author, dates and other metadata are shown on request.
+
 #### 4.12.3 Several images
 
 The counterpart of several files (4.9.2) for images.
