@@ -941,20 +941,23 @@ def title_page(document, number, pages):
         ("", "is sharp a moment after you let go."),
         ("Another file", "Copy another PDF over a copy of this one while it is open,"),
         ("", "then press r: the pager shows the new pages."),
-        ("Printing", "kiri --paging never examples/S11a-pdf.pdf"),
     ]
     for at, (what, how) in enumerate(tries):
         y = 485 - 16 * at
         content += text(MARGIN, y, 11, what, b"B")
         content += text(175, y, 11, how)
+    # Commands and paths are in Courier, whose letters are 6.6 points wide here.
+    content += text(MARGIN, 309, 11, "Printing", b"B")
+    content += text(175, 309, 11, "kiri --paging never examples/S11a-pdf.pdf", b"M")
 
     content += text(MARGIN, 275, 11, "S11b-long.pdf beside this file has 1000 pages to scroll.")
     # How the files are made.
     content += text(MARGIN, 251, 11, "Made by", b"B")
-    content += text(175, 251, 11, "tests/fixtures/pdf/examples.py writes both PDFs.")
+    content += text(175, 251, 11, "tests/fixtures/pdf/examples.py", b"M")
+    content += text(379, 251, 11, "writes both PDFs.")
     content += text(MARGIN, 235, 11, "To write them again", b"B")
-    content += text(175, 235, 11, "make example-pdfs")
-    content += text(305, 235, 11, "in a checkout, with Python and Pillow")
+    content += text(175, 235, 11, "make example-pdfs", b"M")
+    content += text(293, 235, 11, "in a checkout, with Python and Pillow")
 
     link = "https://github.com/toravasaari/kiri"
     content += text(MARGIN, 215, 11, "kiri's home: " + link)
@@ -965,7 +968,8 @@ def title_page(document, number, pages):
         )
     )
     refs = b" ".join(b"%d 0 R" % at for at in annotations)
-    document.page(number, A4, content, extra=b"/Annots [%s]" % refs)
+    courier = document.add(b"<< /Type /Font /Subtype /Type1 /BaseFont /Courier >>")
+    document.page(number, A4, content, {b"M": courier}, extra=b"/Annots [%s]" % refs)
 
 
 class Page(NamedTuple):
