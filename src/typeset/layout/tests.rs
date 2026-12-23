@@ -1675,3 +1675,39 @@ fn drawn_pages_have_no_blank_line_between_them_and_a_failed_page_stands_apart() 
     );
     assert_eq!(runs(&two), "E_E_P");
 }
+
+#[test]
+fn an_undrawn_page_is_an_empty_box_whose_rows_cover_the_strip_under_its_picture() {
+    use crate::typeset::images::size::{Shows, page_strip};
+    // No picture is loaded: the page is a placeholder box of rows, the picture's
+    // rows and the strip's under them, all of one placement. Its picture is 200
+    // pixels, a whole number of rows, so that the strip takes a row of its own.
+    use crate::typeset::model::PdfPage;
+    let page = Document::new(vec![Block::PdfPage(PdfPage::new(1, 600.0, 200.0))]);
+    let lines = layout(&page, &page_inputs());
+    let rows: Vec<_> = lines
+        .iter()
+        .filter_map(|line| line.image.as_ref())
+        .collect();
+    let first = rows[0].placement.clone();
+    assert_eq!(first.shows, Shows::Placeholder);
+    assert_eq!(first.size.height, 200);
+    let block: Vec<_> = rows
+        .iter()
+        .take_while(|row| Rc::ptr_eq(&row.placement, &first))
+        .collect();
+    let picture = first.size.height;
+    let strip = page_strip(20);
+    assert_eq!(
+        block.len(),
+        usize::from(first.size.rows),
+        "one line per row"
+    );
+    assert_eq!(
+        u32::from(first.size.rows),
+        (picture + strip).div_ceil(20),
+        "the rows take the picture and the strip under it"
+    );
+    assert_eq!(block.last().unwrap().row, first.size.rows - 1);
+    assert_eq!(block[0].row, 0);
+}
