@@ -241,9 +241,9 @@ fn a_page_that_ends_in_a_limit_turns_the_drawing_ahead_off() {
         _ => picture(page),
     };
     // Page 2 fails with the first look at the window, and a key that does
-    // nothing gives the pager a round to take that in. A page down moves the
-    // window 23 rows, which is still in page 1 of 57 rows. Pages 1 to 4 are
-    // drawn, and 5 is not: page 2 fails, which turns the drawing ahead off.
+    // nothing gives the pager a round to take that in. A page down, pages
+    // 3 and 4 are in view: 4 is drawn as it is in view, and 5, the page below,
+    // is no longer drawn ahead.
     let run = run(10, &[b"x", PAGE_DOWN, b"q"], None, limit);
     let mut started = run.started.clone();
     started.sort_unstable();
