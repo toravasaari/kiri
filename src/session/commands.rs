@@ -263,16 +263,10 @@ pub const COMMANDS: &[Command] = {
             Moving,
             &[Key::PageDown],
             "PgDn",
-            "down a page or a window",
+            "down a window",
             Move(PageDown),
         ),
-        Command::new(
-            Moving,
-            &[Key::PageUp],
-            "PgUp",
-            "up a page or a window",
-            Move(PageUp),
-        ),
+        Command::new(Moving, &[Key::PageUp], "PgUp", "up a window", Move(PageUp)),
         Command::new(
             Moving,
             &[Char('d'), Ctrl('d')],
@@ -556,15 +550,15 @@ mod tests {
     }
 
     #[test]
-    fn the_page_keys_say_that_they_turn_a_page_or_move_a_window() {
+    fn the_page_keys_say_that_pgdn_and_pgup_move_a_window_and_space_and_b_turn_a_page() {
         let text = |names: &str| {
             COMMANDS
                 .iter()
                 .find(|command| command.names == names)
                 .map(|command| command.what)
         };
-        assert_eq!(text("PgDn"), Some("down a page or a window"));
-        assert_eq!(text("PgUp"), Some("up a page or a window"));
+        assert_eq!(text("PgDn"), Some("down a window"));
+        assert_eq!(text("PgUp"), Some("up a window"));
         assert_eq!(text("Space f"), Some("down a page"));
         assert_eq!(text("b"), Some("up a page"));
     }
