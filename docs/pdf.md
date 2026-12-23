@@ -539,7 +539,7 @@ it out, as it does an image file.
   gives each page whose box changes a new key; a page that its natural size at
   the zoom or the rows hold back keeps its box, and so its key, while the
   window grows. The pager plans again, and the picture of
-  the width before, the nearest, stands in for the page, scaled to the new box
+  the width before, the nearest, stands in for the page, scaled to the new picture
   and plain (never dimmed), until the new one comes. While the window is being
   resized nothing is asked of the worker: the pages keep the picture they have,
   and the pager's rest time after the last change of the room (the window's
