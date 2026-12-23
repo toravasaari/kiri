@@ -474,10 +474,10 @@ pub fn evictions(
     order.gone
 }
 
-/// A candidate of [`evictions`] with `near` false: [`protected`] keeps the
-/// pictures in view on top and its nearest ones that fit out of the
-/// candidates, and each view's list is taken in turn, so the order of the
-/// views needs no flag.
+/// A candidate of [`evictions`], with `near` false: what must go later goes
+/// in a later call of [`Order::take`] (a covered view's pictures before the
+/// top's, the spare copies that are left last), and [`protected`] pictures are
+/// left out of the views' lists, so no call needs the flag.
 fn candidate(key: Gone, bytes: u64, used: u64, tie: u32) -> Candidate<Gone> {
     Candidate {
         key,
