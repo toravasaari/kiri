@@ -949,11 +949,18 @@ def title_page(document, number, pages):
         content += text(175, y, 11, how)
 
     content += text(MARGIN, 275, 11, "S11b-long.pdf beside this file has 1000 pages to scroll.")
+    # How the files are made.
+    content += text(MARGIN, 251, 11, "Made by", b"B")
+    content += text(175, 251, 11, "tests/fixtures/pdf/examples.py writes both PDFs.")
+    content += text(MARGIN, 235, 11, "To write them again", b"B")
+    content += text(175, 235, 11, "make example-pdfs")
+    content += text(305, 235, 11, "in a checkout, with Python and Pillow")
+
     link = "https://github.com/toravasaari/kiri"
-    content += text(MARGIN, 255, 11, "kiri's home: " + link)
+    content += text(MARGIN, 215, 11, "kiri's home: " + link)
     annotations.append(
         document.add(
-            b"<< /Type /Annot /Subtype /Link /Rect [40 252 330 266] /Border [0 0 0] "
+            b"<< /Type /Annot /Subtype /Link /Rect [40 212 330 226] /Border [0 0 0] "
             b"/A << /S /URI /URI (%s) >> >>" % link.encode()
         )
     )
