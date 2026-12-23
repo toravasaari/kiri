@@ -96,7 +96,7 @@ impl PagePlace {
     /// Where the view of `layout` is, when it shows the pages of a PDF.
     fn of(layout: &Layout) -> Option<Self> {
         let room = layout.shown.pages?;
-        // Exact: a blank top line between two pages stays.
+        // Exact: the blank line that sets a failed page apart stays.
         let exact = far_pages::anchor_of(layout, true);
         // At a page's top the place is that page, also where the view is at
         // the end: only `G` and `End` mean the end there.
