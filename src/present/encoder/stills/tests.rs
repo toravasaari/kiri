@@ -697,3 +697,57 @@ fn a_still_made_with_the_stop_flag_set_gives_nothing() {
     let (_, job) = jobs.first().expect("a still to prepare");
     assert!(super::super::still(job, &AtomicBool::new(true)).is_none());
 }
+
+/// A page of a PDF as the worker draws it, a picture of its height, and the
+/// placement of its box (the picture and the strip under it) with the lines
+/// that place it near the view.
+fn page_shown() -> (Images, Placement, Vec<Line>, usize) {
+    use crate::typeset::images::size::{PageRoom, fitted_height, page_fit};
+    use crate::typeset::model::PdfPage;
+    let page = PdfPage::new(1, 600.0, 300.0);
+    let room = PageRoom {
+        cell: (10, 20),
+        columns: 80,
+        rows: 24,
+        zoom: 100,
+    };
+    let fit = page_fit(page.points(), room).unwrap();
+    let key = ImageKey::page(&page, room);
+    let ImageKey::Page { width, .. } = key else {
+        unreachable!()
+    };
+    let picture = fitted_height(page.points(), width) as usize;
+    let pixels = RgbaImage::from_pixel(width, picture as u32, image::Rgba([9, 9, 9, 255]));
+    let mut images = Images::new();
+    images.insert(key.clone(), Ok(Source::Raster(pixels.into())));
+    let placement = Placement::block(key, fit.size, Shows::Image);
+    let lines = lines_of(&placement);
+    (images, placement, lines, picture)
+}
+
+#[test]
+fn a_page_prepared_off_the_loop_has_a_clear_strip_and_the_loops_identity() {
+    use crate::typeset::images::size::page_strip;
+    let (images, placement, lines, picture) = page_shown();
+    let caps = caps();
+    let mut encoder = Encoder::with(Sending::default(), &caps);
+    let jobs = encoder.still_jobs(&lines, 0..1, &images, &caps);
+    assert_eq!(jobs.len(), 1, "the page near the view is listed");
+    let (_, job) = &jobs[0];
+    let (canvas, id) = super::super::still(job, &AtomicBool::new(false)).expect("no stop");
+    let x = canvas.width() / 2;
+    assert_eq!(
+        canvas.get_pixel(x, picture as u32 - 1)[3],
+        255,
+        "the picture"
+    );
+    let strip = page_strip(20) as usize;
+    for y in picture..picture + strip {
+        assert_eq!(canvas.get_pixel(x, y as u32)[3], 0, "row {y} of the strip");
+    }
+    let mut fresh = Encoder::with(Sending::default(), &caps);
+    let loop_id = fresh
+        .id(&placement, &images, &caps, &mut Vec::new())
+        .unwrap();
+    assert_eq!(id, loop_id, "the still is the one the loop draws");
+}

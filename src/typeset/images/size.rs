@@ -303,9 +303,9 @@ impl Default for PageRoom {
 /// How a PDF page is shown and drawn.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PageFit {
-    /// The box it is shown in. The worker draws the page at the box's width
-    /// and at its height (`drawn_height`), so that the terminal has
-    /// nothing to scale.
+    /// The picture's size, which the worker draws (`drawn_height`), so that
+    /// the terminal has nothing to scale. Its rows also cover the strip under
+    /// the picture, which stays clear.
     pub size: Size,
 }
 
@@ -317,6 +317,16 @@ pub(crate) fn fitted_height((wide, tall): (f64, f64), width: u32) -> u32 {
     let height = tall * f64::from(width) / wide;
     // `as` saturates a height past `u32::MAX`, which is refused all the same.
     (height.round() as u32).max(1)
+}
+
+/// The height in pixels of the thin strip under a PDF page's picture, in
+/// cells `cell_height` pixels high: the cells under the picture keep it
+/// transparent, so that two pages never touch. A tenth of the cell height,
+/// rounded, at least one pixel and less than a cell.
+pub(crate) fn page_strip(cell_height: u32) -> u32 {
+    ((cell_height + 5) / 10)
+        .max(1)
+        .min(cell_height.saturating_sub(1))
 }
 
 /// The height in pixels of a page of `wide` by `tall` points, hayro's sides as
@@ -336,9 +346,10 @@ pub(crate) fn drawn_height(wide: f32, tall: f32, width: u32) -> u32 {
 /// pixels. `None` when there is no room at all or the page has no size.
 ///
 /// The picture's height is [`fitted_height`] of its width, which is the width
-/// the page is drawn at, and the box is that picture with the strip under it
-/// ([`page_strip`]) below. A page that the rows or the largest size cap has
-/// the widest width whose box fits, so that the box is the widest that fits.
+/// the page is drawn at. The rows of the box cover the picture and the strip
+/// under it ([`page_strip`]). A page that the rows or the largest size cap has
+/// the widest width whose picture and strip fit, so that the box is the widest
+/// that fits.
 /// Only a page so tall that not even one pixel of width fits keeps the capped
 /// height, and is scaled.
 pub fn page_fit(points: (f64, f64), room: PageRoom) -> Option<PageFit> {
@@ -381,12 +392,13 @@ pub fn page_fit(points: (f64, f64), room: PageRoom) -> Option<PageFit> {
             height = max_height as u32;
         }
     }
-    let height = height + strip;
+    // The rows cover the picture and the strip under it; the picture is
+    // `height` pixels high, so the cells beyond it stay clear.
     let size = Size {
         width,
         height,
         columns: width.div_ceil(u32::from(room.cell.0)) as u16,
-        rows: height.div_ceil(u32::from(room.cell.1)) as u16,
+        rows: (height + strip).div_ceil(u32::from(room.cell.1)) as u16,
     };
     Some(PageFit { size })
 }
@@ -698,13 +710,3 @@ mod props;
 
 #[cfg(test)]
 mod tests;
-
-/// The height in pixels of the thin strip under a PDF page's picture, in
-/// cells `cell_height` pixels high: the picture's box keeps it transparent,
-/// so that two pages never touch. A twentieth of the cell height, at least
-/// one pixel and less than a cell.
-pub(crate) fn page_strip(cell_height: u32) -> u32 {
-    ((cell_height + 5) / 10)
-        .max(1)
-        .min(cell_height.saturating_sub(1))
-}

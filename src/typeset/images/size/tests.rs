@@ -398,11 +398,11 @@ fn a_page_is_its_natural_size_in_css_pixels_and_at_most_as_wide_as_the_window() 
     // A4 is 595.28 points, 794 CSS pixels at 96 dpi, and a CSS pixel is one
     // pixel in cells 20 high.
     let a4 = (595.28, 841.89);
-    assert_eq!(paged(a4, room(100, 297)), Some((794, 1125, 80, 57)));
+    assert_eq!(paged(a4, room(100, 297)), Some((794, 1123, 80, 57)));
     // A page of a hundred points is kept small, not enlarged to the room.
     let small = (100.0, 100.0);
     // The picture is 133 pixels, and its strip of 2 makes the box 135.
-    assert_eq!(paged(small, room(80, 297)), Some((133, 135, 14, 7)));
+    assert_eq!(paged(small, room(80, 297)), Some((133, 133, 14, 7)));
     // In a window narrower than the page the page is as wide as the window.
     assert_eq!(paged(a4, room(40, 297)).map(|box_| box_.0), Some(400));
 }
@@ -519,15 +519,15 @@ fn the_box_of_a_page_is_as_tall_as_the_worker_draws_it_for_tall_and_wide_shapes(
             let fit = page_fit(points, room).unwrap();
             let shown = fit.size;
             let at = format!("{points:?} in {columns} columns: {shown:?}");
-            // The picture is as tall as the worker draws it, and the strip of
-            // two pixels under it is the rest of the box.
+            // The picture is as tall as the worker draws it; the rows cover it and
+            // the strip of two pixels under it, so the box is two pixels taller.
             assert_eq!(
                 shown.height,
-                drawn_height(points.0 as f32, points.1 as f32, shown.width) + 2,
+                drawn_height(points.0 as f32, points.1 as f32, shown.width),
                 "{at}"
             );
-            assert!(shown.height <= 297 * 20, "{at}");
-            assert!(shown.height <= LARGEST_PAGE, "{at}");
+            assert!(shown.height + 2 <= 297 * 20, "{at}");
+            assert!(shown.height + 2 <= LARGEST_PAGE, "{at}");
             assert!(shown.rows <= 297, "{at}");
             assert!(shown.columns <= columns, "{at}");
         }
@@ -569,13 +569,13 @@ fn a_page_too_tall_even_one_pixel_wide_keeps_the_cap_and_the_rows_do_not_wrap() 
     let room = room(80, 297);
     let fit = page_fit((1.0, 10_000.0), room).unwrap();
     assert!(fit.size.rows <= 297, "{fit:?}");
-    assert!(fit.size.height <= 5940, "{fit:?}");
+    assert!(fit.size.height <= 5938, "{fit:?}");
     assert!(fit.size.width >= 1, "{fit:?}");
-    // At a ratio of a million not even one pixel wide fits the rows: the box
-    // is capped as it always was, and the rows do not wrap.
+    // At a ratio of a million not even one pixel wide fits the rows: the picture
+    // is capped as it always was, less the strip, and the rows do not wrap.
     let fit = page_fit((1.0, 1_000_000.0), room).unwrap();
     assert!(fit.size.rows <= 297, "{fit:?}");
-    assert_eq!(fit.size.height, 5940, "{fit:?}");
+    assert_eq!(fit.size.height, 5938, "{fit:?}");
     assert_eq!(fit.size.width, 1, "{fit:?}");
 }
 
@@ -591,8 +591,8 @@ fn a_page_that_rounds_to_no_size_has_no_box() {
 fn a_tall_page_is_shrunk_to_the_rows_an_image_may_cover() {
     // 100 × 10000 points at 800 pixels would be 80000 pixels tall.
     let tall = (100.0, 10_000.0);
-    // 59 wide is 5900 tall, and its strip makes 5902, which is 296 rows.
-    assert_eq!(paged(tall, room(80, 297)), Some((59, 5902, 6, 296)));
+    // 59 wide is 5900 tall; its strip makes the rows 296, as 5902 pixels do.
+    assert_eq!(paged(tall, room(80, 297)), Some((59, 5900, 6, 296)));
 }
 
 #[test]
@@ -600,10 +600,10 @@ fn a_page_is_never_drawn_more_than_65532_pixels_on_a_side() {
     let tall = (1000.0, 100_000.0);
     // With no row cap, as sixel has none, the hayro's cap is the one.
     let shown = paged(tall, room(80, u16::MAX)).unwrap();
-    // 1000 × 100 000 points at 655 wide are 65500 tall, and the strip under
-    // them makes the box 65502: the width steps down to the height that fits,
+    // 1000 × 100 000 points at 655 wide are 65500 tall, the picture; the strip
+    // under it is in the box, and the width steps down to the height that fits,
     // as the worker will draw it.
-    assert_eq!((shown.0, shown.1), (655, 65502));
+    assert_eq!((shown.0, shown.1), (655, 65500));
     assert!(drawn_height(1000.0, 100_000.0, shown.0) <= LARGEST_PAGE);
     let wide = (10_000.0, 100.0);
     let room = PageRoom {
@@ -676,16 +676,16 @@ fn the_zoom_that_fills_a_window_is_at_least_one_percent_and_needs_room() {
 
 #[test]
 fn a_page_box_keeps_a_strip_under_its_picture() {
-    // 600 by 300 points at 800 pixels wide is 400 pixels, 20 rows, and the
-    // strip of 2 pixels under it takes a 21st.
+    // 600 by 300 points at 800 pixels wide is 400 pixels tall, the picture. The
+    // strip of 2 pixels under it makes the rows 21, the box 402 pixels.
     assert_eq!(
         paged((600.0, 300.0), room(80, 24)),
-        Some((800, 402, 80, 21))
+        Some((800, 400, 80, 21))
     );
 }
 
 #[test]
-fn the_strip_is_a_twentieth_of_the_cell_height_at_least_a_pixel() {
+fn the_strip_is_a_tenth_of_the_cell_height_at_least_a_pixel() {
     assert_eq!(page_strip(20), 2);
     assert_eq!(page_strip(18), 2);
     assert_eq!(page_strip(24), 2);

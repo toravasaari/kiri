@@ -15,7 +15,7 @@ use std::time::Duration;
 use image::RgbaImage;
 
 use super::frames::{self, Frames};
-use super::{Overlays, Pages, fit, fit_frame, fit_page, line_of, seal, selected_number};
+use super::{Overlays, Pages, fit, fit_frame, line_of, seal, selected_number};
 use crate::present::adapter::{
     self, Body, Cells, Identity, Kind, Outgoing, PrepareStill, PreparedStill,
 };
@@ -99,15 +99,14 @@ impl Scaled {
         let image = key.image();
         let loaded = image.and_then(|key| images.get(key));
         let standing_in = image.and_then(|key| images.placeholder(key));
-        // A page of a PDF has a strip under its picture in its box.
-        let page = matches!(image, Some(ImageKey::Page { .. }));
-        let fit = if page { fit_page } else { fit };
         let pixels = match (placement.shows, loaded, standing_in) {
             _ if let Some(pixels) = drawn => pixels,
             (Shows::Image, Some(Ok(source)), _) => fit(source, size, placement.at, cell),
             // The old picture of a page at a new width is scaled and plain: it
             // shows the page as it was, and the drawing comes sharp.
-            (Shows::Placeholder, _, Some(Placeholder::Old(old))) if page => {
+            (Shows::Placeholder, _, Some(Placeholder::Old(old)))
+                if matches!(image, Some(ImageKey::Page { .. })) =>
+            {
                 fit(old, size, placement.at, cell)
             }
             (Shows::Placeholder, _, Some(Placeholder::Old(old))) => {
