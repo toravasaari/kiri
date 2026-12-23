@@ -1,6 +1,7 @@
-//! Test helpers that the tests of reading mode's parts share: a terminal of
-//! cells of 10 by 20 pixels, the inputs of a layout, and the pictures and
-//! animation the tests show.
+//! Test helpers that the tests of reading mode's parts share. They make a
+//! terminal of cells of 10 by 20 pixels and the inputs of a layout, the
+//! pictures and animation the tests show, the id of a page from its lines,
+//! and the picture cache of the inputs.
 
 use std::cell::RefCell;
 use std::rc::Rc;
