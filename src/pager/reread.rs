@@ -9,7 +9,8 @@
 //! file back in `Closed`, for the round to put in the session.
 //!
 //! The files may answer `Reloaded::Pending`: the reread waits, and the pager
-//! goes on with the document it has. `Waiting` says where that stands. At
+//! goes on with the document it has. `Waiting`, in the session's `State`
+//! (`session/state.rs`), says where that stands. At
 //! each poll of the loads `Origin::poll_answer` asks the files whether the
 //! answer came, and `show` then has the step end the layout on hand
 //! (`Msg::Answered`, which the step answers as it does any reload), and
@@ -28,40 +29,29 @@ use crate::load::watch::Reloaded;
 use crate::present::output::Writer;
 use crate::session::loading;
 use crate::session::sources::Reread;
+use crate::session::state::{State, Waiting};
 use crate::session::step::{Effect, Msg, Pager, Reply, step};
 use crate::typeset::driver::Content;
 use crate::typeset::images::{ImageKey, Placeholder};
 
-/// Where a reread that the files answer later stands.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub(super) enum Waiting {
-    /// None waits.
-    #[default]
-    No,
-    /// The files were asked, and have not answered.
-    Asked,
-    /// The answer came, and the next layout that ends takes it in.
-    Came,
-}
-
 impl Origin<'_, '_> {
     /// Asks the files whether the answer of the reread that waits came, if
     /// one waits: called at each poll of the loads.
-    pub(super) fn poll_answer(&mut self) {
-        if self.rereading != Waiting::Asked {
+    pub(super) fn poll_answer(&mut self, state: &mut State) {
+        if state.rereading != Waiting::Asked {
             return;
         }
         if let Some(files) = self.files.as_deref_mut()
             && files.answer_came(self.loads)
         {
-            self.rereading = Waiting::Came;
+            state.rereading = Waiting::Came;
         }
     }
+}
 
-    /// Whether the answer of a reread came and is not yet taken in.
-    pub(super) fn answer_came(&self) -> bool {
-        self.rereading == Waiting::Came
-    }
+/// Whether the answer of a reread came and is not yet taken in.
+pub(super) fn answer_came(state: &State) -> bool {
+    state.rereading == Waiting::Came
 }
 
 impl<T: Terminal> Tools<'_, '_, '_, T> {
@@ -82,7 +72,7 @@ impl<T: Terminal> Tools<'_, '_, '_, T> {
         // The step kept the place as it is now, when it ended the layout
         // for the answer: the view may have moved since the reread was
         // asked for.
-        let came = self.source.rereading == Waiting::Came;
+        let came = pager.state.rereading == Waiting::Came;
         let inputs = &mut *self.inputs;
         let files = (self.source.files.as_deref_mut()).expect("files to read the source from");
         let now = self.terminal.now();
@@ -97,11 +87,11 @@ impl<T: Terminal> Tools<'_, '_, '_, T> {
             false => files.reread(job, shown, images, loads, caps),
         };
         if let Reloaded::Pending = reloaded_now {
-            self.source.rereading = Waiting::Asked;
+            pager.state.rereading = Waiting::Asked;
             self.put_back(before);
             return None;
         }
-        self.source.rereading = Waiting::No;
+        pager.state.rereading = Waiting::No;
         closed.reread = Some((job.source, look));
         let replaced = inputs.images.take_replaced();
         let (document, warnings) = match reloaded_now {
@@ -196,7 +186,7 @@ pub(super) fn taken(
     (writer, source): (&mut Writer, &mut Origin),
     terminal: &mut impl Terminal,
 ) -> io::Result<Option<Ended>> {
-    if !may_end || !source.answer_came() {
+    if !may_end || !answer_came(pager.state) {
         return Ok(None);
     }
     for effect in stepped {

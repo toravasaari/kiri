@@ -26,7 +26,6 @@ use std::path::Path;
 
 use super::copies::Copied;
 use super::extend::{self, near};
-use super::reread::Waiting;
 use super::{Driver, Options, Origin, Planned, Terminal, Tools, cell_size, loading, ready};
 use crate::images::{Arrived, ImageKey, Loaded, Loads, Placeholder};
 use crate::load::watch::{Reloaded, Watcher};
@@ -37,7 +36,7 @@ use crate::session::eviction::{self, Gone, Note};
 use crate::session::follow::Turn;
 use crate::session::panels::{self, Panel};
 use crate::session::sources::{Session, Source, SourceFile, ViewId};
-use crate::session::state::{REST, State};
+use crate::session::state::{REST, State, Waiting};
 use crate::session::view::{Anchor, View};
 use crate::typeset::caps::Capabilities;
 use crate::typeset::compare;
@@ -545,7 +544,6 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
                     return_screen: Vec::new(),
                     seen: Default::default(),
                     lets_go: false,
-                    rereading: Waiting::default(),
                 },
                 // What the terminal holds of the images, kept from one layout
                 // to the next, within the budget.
@@ -725,7 +723,7 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
     pub(super) fn turn(&mut self, turn: Option<Turn>) {
         // A reread that waits was asked for the view that is left or covered.
         if turn.is_some() {
-            self.tools.source.rereading = Waiting::No;
+            self.state.rereading = Waiting::No;
         }
         match turn {
             None => {}

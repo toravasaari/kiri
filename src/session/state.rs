@@ -82,6 +82,18 @@ pub const NEEDS_IMAGES: &str = "reading mode needs pictures fine enough for text
 /// Why `B` does nothing: neither the theme nor the terminal gave a colour.
 pub const NO_BACKGROUND: &str = "background colour not known";
 
+/// Where a reread that the files answer later stands.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum Waiting {
+    /// None waits.
+    #[default]
+    No,
+    /// The files were asked, and have not answered.
+    Asked,
+    /// The answer came, and the next layout that ends takes it in.
+    Came,
+}
+
 /// What the reader does in the pager besides scrolling, which stays when
 /// the window changes size.
 #[derive(Debug)]
@@ -105,6 +117,8 @@ pub(crate) struct State {
     /// What the status line tells about the last key until the next one,
     /// such as that there is no next file, or until it has faded out.
     pub(crate) told: Option<Told>,
+    /// Whether a reread waits for the files' answer (`pager/reread.rs`).
+    pub(crate) rereading: Waiting,
     /// Following the documents as they change.
     pub(crate) follow: Follow,
     /// What the looks at the session's watches have seen.
@@ -317,6 +331,7 @@ impl State {
             history: History::default(),
             ahead: Vec::new(),
             told: None,
+            rereading: Waiting::No,
             follow: Follow::default(),
             polls: Polls::default(),
             focus: Focus::Unknown,
