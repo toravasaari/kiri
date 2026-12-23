@@ -4,6 +4,7 @@
 
 use super::pdf_ahead::{A4_HEIGHT, ROWS, drive_window, pages_sized};
 use super::pdf_zoom::{said, text};
+use super::sidebar::status_of;
 use super::*;
 use crate::images::{Loads, Source};
 use crate::load::testing::Expecting;
@@ -21,7 +22,7 @@ pub(super) fn top(seen: &Seen) -> Option<String> {
 /// The page number of the status line of `seen`, as `7/10`: the word with a
 /// slash between two numbers, the last one that the row has.
 pub(super) fn number(seen: &Seen) -> Option<String> {
-    let row = seen.rows.last()?.text();
+    let row = status_of(seen);
     row.split_whitespace()
         .rev()
         .find(|word| {

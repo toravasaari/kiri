@@ -4,7 +4,7 @@
 
 use super::pdf_ahead::{ROWS, drive_window, number as page_number_of};
 use super::pdf_place::{PORTRAIT, SHORT, TINY, number, pages_of, run};
-use super::pdf_zoom::text;
+use super::pdf_zoom::{TEN, text};
 use super::*;
 use crate::images::Source;
 
@@ -43,6 +43,23 @@ fn a_tall_page_keeps_its_number_while_the_window_moves_down_in_it() {
 fn g_gives_the_last_number_also_with_a_short_last_page() {
     let ran = run(&pages_of(&[SHORT, SHORT, TINY]), 120, &[b"G"]);
     assert_eq!(ran.numbers.last().map(String::as_str), Some("3/3"));
+}
+
+#[test]
+fn a_row_of_one_page_above_and_the_rest_the_next_gives_the_next_number() {
+    // Line 113 is the last row of page 2, and page 3 fills the rest.
+    let keys: Vec<&[u8]> = vec![b"j"; 113];
+    let ran = run(&pages_sized(3, PORTRAIT), 120, &keys);
+    assert_eq!(ran.tops.last().map(String::as_str), Some("p2 r56"));
+    assert_eq!(ran.numbers.last().map(String::as_str), Some("3/3"));
+}
+
+#[test]
+fn a_tie_between_two_whole_pages_gives_the_upper_number() {
+    // A part of page 1 is above pages 2 and 3, which are both whole.
+    let keys: Vec<&[u8]> = vec![b"j"; 7];
+    let ran = run(&pages_sized(4, TEN), 120, &keys);
+    assert_eq!(ran.numbers.last().map(String::as_str), Some("2/4"));
 }
 
 #[test]

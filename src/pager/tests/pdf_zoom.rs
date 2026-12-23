@@ -12,7 +12,7 @@ use super::pdf_place::{
 use super::*;
 
 /// A page of 10 rows at 100 %: 198 pixels of picture and the strip under it.
-const TEN: (f32, f32) = (600.0, 148.5);
+pub(super) const TEN: (f32, f32) = (600.0, 148.5);
 
 /// What the status line of the frame `text` says of the zoom, when it says
 /// something: the percent with its star and its word on reading mode.
