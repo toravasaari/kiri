@@ -301,3 +301,91 @@ fn pages_that_lack_no_font_tell_nothing() {
     let ran = printed_by_the_worker(["", "", ""]);
     fine(&ran);
 }
+
+/// The error of a page the worker cannot draw, as the worker reports it.
+fn undrawn() -> ImageError {
+    use crate::load::worker::failure::Failure as Why;
+    ImageError::Page(Why::Undrawn("no box".into()).to_string())
+}
+
+/// The three pages of [`SIZES`] on a kitty window, paged never: page `n` is
+/// drawn when `drawn[n - 1]` is set, and fails otherwise.
+fn printed_drawn(drawn: [bool; 3]) -> Ran {
+    let mut sim = on_kitty(10)
+        .settings(|settings| settings.paging = Paging::Never)
+        .file_of("three-pages.pdf", THREE_PAGES)
+        .worker(&opening(&SIZES));
+    for (at, &ok) in drawn.iter().enumerate() {
+        let width = drawn_width(SIZES[at]);
+        let result = if ok {
+            Ok(picture(SIZES[at]))
+        } else {
+            Err(undrawn())
+        };
+        sim = sim.loads_page(at + 1, width, Duration::ZERO, result);
+    }
+    sim.kiri(&["three-pages.pdf"])
+}
+
+/// Whether a line of `text` is the one that tells page `number` failed.
+fn told(lines: &[&str], number: usize) -> Option<usize> {
+    let told = format!("page {number}: could not be drawn");
+    lines.iter().position(|line| line.contains(&told))
+}
+
+#[test]
+fn a_failed_first_page_stands_apart_from_the_drawn_page_after_it() {
+    let ran = printed_drawn([false, true, true]);
+    ended_well(&ran);
+    let text = plain(&ran.out);
+    let lines: Vec<&str> = text.lines().collect();
+    let (second, third) = (rows_of(SIZES[1]), rows_of(SIZES[2]));
+    assert_eq!(told(&lines, 1), Some(0), "{text:?}");
+    assert_eq!(lines.len(), 2 + second + third, "{text:?}");
+    assert_eq!(
+        lines[1].trim(),
+        "",
+        "a blank line after the failed page: {text:?}"
+    );
+    assert_ne!(lines[2].trim(), "", "{text:?}");
+    assert_ne!(
+        lines[1 + second].trim(),
+        "",
+        "two drawn pages touch: {text:?}"
+    );
+    assert_ne!(lines[2 + second].trim(), "", "{text:?}");
+}
+
+#[test]
+fn a_failed_page_in_the_middle_stands_apart_on_both_sides() {
+    let ran = printed_drawn([true, false, true]);
+    ended_well(&ran);
+    let text = plain(&ran.out);
+    let lines: Vec<&str> = text.lines().collect();
+    let (first, third) = (rows_of(SIZES[0]), rows_of(SIZES[2]));
+    assert_eq!(told(&lines, 2), Some(first + 1), "{text:?}");
+    assert_eq!(lines.len(), first + 3 + third, "{text:?}");
+    assert_eq!(lines[first].trim(), "", "{text:?}");
+    assert_eq!(lines[first + 2].trim(), "", "{text:?}");
+    assert_ne!(lines[first - 1].trim(), "", "{text:?}");
+}
+
+#[test]
+fn two_failed_pages_in_a_row_each_stand_apart() {
+    let ran = printed_drawn([false, false, true]);
+    ended_well(&ran);
+    let text = plain(&ran.out);
+    let lines: Vec<&str> = text.lines().collect();
+    let third = rows_of(SIZES[2]);
+    assert_eq!(told(&lines, 1), Some(0), "{text:?}");
+    assert_eq!(told(&lines, 2), Some(2), "{text:?}");
+    assert_eq!(lines.len(), 4 + third, "{text:?}");
+    assert_eq!(lines[1].trim(), "", "{text:?}");
+    assert_eq!(lines[3].trim(), "", "{text:?}");
+}
+
+/// Asserts that the run ended well; what it told on stderr is not checked.
+#[track_caller]
+fn ended_well(ran: &Ran) {
+    assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
+}
