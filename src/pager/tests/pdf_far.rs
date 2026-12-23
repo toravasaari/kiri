@@ -115,10 +115,18 @@ fn a_page_down_run_never_shows_a_stand_in_and_moves_alike_each_time() {
         .map(|pair| pair[1] - pair[0])
         .filter(|&step| step > 0)
         .collect();
-    // 120 windows of 23 rows are 2760 rows, in 48 pages: a page down moves a
-    // window each, whatever layout it was made in.
+    // A page of 57 rows is turned in windows of 23 rows, and then to the next
+    // page's top when its last 11 rows fit: a page down takes 23, 23 and then
+    // the rest of the page, whatever layout it was made in.
     assert!(steps.len() >= 100, "{tops:?}");
-    assert!(steps.iter().all(|&step| step == steps[0]), "{steps:?}");
+    let steps_of_a_page = [23, 23, PAGE_LINES - 46];
+    assert!(
+        steps
+            .iter()
+            .enumerate()
+            .all(|(at, &step)| step == steps_of_a_page[at % 3]),
+        "{steps:?}"
+    );
 }
 
 #[test]

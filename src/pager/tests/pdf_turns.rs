@@ -1,6 +1,5 @@
-//! The page turns of a PDF: Space and `b` stop at the tops of the pages, PgDn
-//! and PgUp move a window, and a last page that fits in the window is the last
-//! stop.
+//! The page turns of a PDF: Space, `b`, PgDn and PgUp stop at the tops of the
+//! pages, and a last page that fits in the window is the last stop.
 
 use super::pdf_ahead::{ROWS, pages_sized};
 use super::pdf_place::{PORTRAIT, SHEET, SHORT, TINY, pages_of, run};
@@ -53,12 +52,14 @@ fn a_turn_from_inside_a_page_takes_that_page_or_the_next() {
 }
 
 #[test]
-fn page_down_and_page_up_move_a_window() {
+fn page_down_and_page_up_turn_a_page_when_it_fits_and_a_window_when_not() {
     let keys: [&[u8]; 3] = [PAGE_DOWN, PAGE_DOWN, PAGE_UP];
+    // A tall page: the rest of it does not fit, so a window moves.
     let ran = run(&pages_sized(3, PORTRAIT), 120, &keys);
     assert_eq!(ran.tops, ["p1 r0", "p1 r23", "p1 r46", "p1 r23"]);
+    // Pages that fit: the same keys turn them as Space and `b` do.
     let ran = run(&pages_sized(6, SHORT), 120, &keys);
-    assert_eq!(ran.tops, ["p1 r0", "p2 r8", "p4 r1", "p2 r8"]);
+    assert_eq!(ran.tops, ["p1 r0", "p2 r0", "p3 r0", "p2 r0"]);
 }
 
 #[test]
