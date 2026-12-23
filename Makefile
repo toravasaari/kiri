@@ -115,6 +115,7 @@ NEXTEST = python3 scripts/slow-tests.py
 # container) in two runs in a row goes on this list by itself, first in it,
 # through $(NEXTEST); commit the change.
 SLOW_TESTS = \
+	typeset::near::tests::a_page_laid_let_go_and_laid_again_is_the_same_page_with_its_band_and_its_marks \
 	pager::tests::pdf_place_props::the_readers_place_or_the_end_stays_until_the_reader_moves \
 	frontend::tests::pdf_resize_props::a_page_is_asked_for_at_the_width_of_the_last_change_of_the_window_after_the_rest \
 	cli_worker_pdf::a_page_past_the_cpu_limit_ends_the_worker_by_sigxcpu \
