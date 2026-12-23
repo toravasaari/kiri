@@ -251,9 +251,9 @@ impl<'a> Device<'a> for Look<'_> {
 /// hayro drew as glyph `drawn` of the stand-in `latin`. A visible glyph of a
 /// missing font is told unless what hayro drew is the stand-in's own glyph for
 /// that character. White space is not told, whatever was drawn for it; a glyph
-/// whose character is unknown is. That the stand-in has the character is not enough: hayro looks for a
-/// glyph by one name, and where the font has it under another, draws what the
-/// code happens to number, `!` for `·`.
+/// whose character is unknown is. That the stand-in has the character is not
+/// enough: hayro looks for a glyph by one name, and where the font has it under
+/// another, draws what the code happens to number, `!` for `·`.
 ///
 /// A `ToUnicode` string of several characters is told unless it is all white
 /// space. hayro does not draw it by its characters, so it is not known to be
