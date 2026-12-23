@@ -8,7 +8,9 @@ files are committed and this script only remakes them. The same zlib gives the
 same bytes on every run; the compressed files (bomb.pdf, bombs.pdf) differ in
 their compressed bytes between zlib and zlib-ng, which inflate to the same 256
 MiB, so a rerun with another zlib may show a diff in them: commit it only on
-purpose. Every byte is written here; nothing comes from another document.
+purpose. The objects are written here, and the header, the object wrappers,
+the cross-reference table and the trailer in writer.py; nothing comes from
+another document.
 
 - fanout.pdf: a form that draws the next form twice, 21 levels deep, so a
   page draws a square 2^20 times: minutes of CPU time.
@@ -28,30 +30,10 @@ import sys
 import zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+# python3 -I does not look in the script's folder for modules.
+sys.path.insert(0, HERE)
 
-
-def pdf(objects, trailer=b""):
-    """A PDF of `objects`, the bodies of objects 1, 2, ...; object 1 is the
-    catalog. `trailer` is added to the trailer's dictionary."""
-    out = bytearray(b"%PDF-1.7\n%\xe2\xe3\xcf\xd3\n")
-    offsets = []
-    for number, body in enumerate(objects, 1):
-        offsets.append(len(out))
-        out += b"%d 0 obj\n%s\nendobj\n" % (number, body)
-    xref = len(out)
-    out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objects) + 1)
-    for offset in offsets:
-        out += b"%010d 00000 n \n" % offset
-    out += b"trailer\n<< /Size %d /Root 1 0 R %s>>\nstartxref\n%d\n%%%%EOF\n" % (
-        len(objects) + 1,
-        trailer,
-        xref,
-    )
-    return bytes(out)
-
-
-def stream(dictionary, data):
-    return b"<< %s /Length %d >>\nstream\n%s\nendstream" % (dictionary, len(data), data)
+from writer import pdf, stream, write_files  # noqa: E402
 
 
 def page(content, box=b"0 0 612 792", resources=b""):
@@ -61,7 +43,7 @@ def page(content, box=b"0 0 612 792", resources=b""):
         b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
         b"<< /Type /Page /Parent 2 0 R /MediaBox [%s] /Contents 4 0 R "
         b"/Resources << %s >> >>" % (box, resources),
-        stream(b"", content),
+        stream(b" ", content),
     ]
 
 
@@ -73,7 +55,7 @@ def fanout(levels=21):
             resources = b"/Resources << /XObject << /F%d %d 0 R >> >>" % (level + 1, level + 6)
         else:
             body, resources = b"0 0 1 rg 0 0 10 10 re f\n", b""
-        objects.append(stream(b"/Type /XObject /Subtype /Form /BBox [0 0 612 792] " + resources, body))
+        objects.append(stream(b" /Type /XObject /Subtype /Form /BBox [0 0 612 792] " + resources, body))
     return pdf(objects)
 
 
@@ -83,7 +65,7 @@ def bomb(total=256 << 20):
     inner = b"".join(deflate.compress(chunk) for _ in range(total // len(chunk))) + deflate.flush()
     data = zlib.compress(inner, 9)
     objects = page(b"")
-    objects[3] = stream(b"/Filter [/FlateDecode /FlateDecode]", data)
+    objects[3] = stream(b" /Filter [/FlateDecode /FlateDecode]", data)
     return pdf(objects)
 
 
@@ -110,7 +92,7 @@ def lie(side=100000):
         side,
         side,
     )
-    objects.append(stream(image, b"\x00" * 64))
+    objects.append(stream(b" " + image, b"\x00" * 64))
     return pdf(objects)
 
 
@@ -173,9 +155,7 @@ FILES = {
 
 def main():
     directory = sys.argv[1] if len(sys.argv) > 1 else HERE
-    for name, make in FILES.items():
-        with open(os.path.join(directory, name), "wb") as out:
-            out.write(make())
+    write_files(FILES, directory)
 
 
 if __name__ == "__main__":

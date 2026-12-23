@@ -3,7 +3,7 @@
 # `check-it` and `check-<area>` run the tests of the kiri-the-reader
 # package only.
 .PHONY: check
-check: fmt-check module-map-check clippy test licences
+check: fmt-check module-map-check example-pdfs-check clippy test licences
 	@$(MAKE) --no-print-directory sweep
 
 # Deletes build artifacts in target/ that nothing has used for 7 days, then
@@ -50,6 +50,19 @@ module-map:
 .PHONY: module-map-check
 module-map-check:
 	python3 scripts/module-map.py --check
+
+# examples/S11a-pdf.pdf and S11b-long.pdf are written by the script below, which
+# needs Pillow. `example-pdfs` writes them; `example-pdfs-check` compares the
+# digest they carry of the two scripts and the embedded font with the files as
+# they are, and needs only Python. It does not see a PDF changed by hand.
+# `check-fast` leaves it out.
+.PHONY: example-pdfs
+example-pdfs:
+	python3 -I tests/fixtures/pdf/examples.py
+
+.PHONY: example-pdfs-check
+example-pdfs-check:
+	python3 -I tests/fixtures/pdf/examples.py --check
 
 # The parts of docs/roadmap.md that are not done, with their line numbers.
 # The script's own tests: `python3 scripts/test_roadmap.py`.
@@ -102,6 +115,7 @@ NEXTEST = python3 scripts/slow-tests.py
 # container) in two runs in a row goes on this list by itself, first in it,
 # through $(NEXTEST); commit the change.
 SLOW_TESTS = \
+	typeset::near::tests::a_page_laid_let_go_and_laid_again_is_the_same_page_with_its_band_and_its_marks \
 	pager::tests::pdf_place_props::the_readers_place_or_the_end_stays_until_the_reader_moves \
 	frontend::tests::pdf_resize_props::a_page_is_asked_for_at_the_width_of_the_last_change_of_the_window_after_the_rest \
 	cli_worker_pdf::a_page_past_the_cpu_limit_ends_the_worker_by_sigxcpu \
