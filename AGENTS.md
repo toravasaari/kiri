@@ -92,12 +92,12 @@ Run everything through `make` so local runs match CI:
   commit the page with it.
 - `make example-pdfs` writes `examples/S11a-pdf.pdf` and
   `examples/S11b-long.pdf` from `tests/fixtures/pdf/examples.py` (it needs
-  Pillow); `make example-pdfs-check` compares the digest each of them carries
-  of `examples.py`, `writer.py` and the embedded font with that of the files
-  as they are, so it does not see a PDF changed by hand. After a change to `examples.py`, `writer.py` or either PDF, a comment
-  in a script included, run `make example-pdfs`, look at the changed pages,
-  and run `make example-pdfs-check` before the commit: `check-fast` leaves it
-  out.
+  Pillow). Each PDF carries a digest of `examples.py`, `writer.py` and the
+  embedded font, and `make example-pdfs-check` compares it with the digest of
+  those files as they are now, so it does not see a PDF changed by hand.
+  After a change to `examples.py`, `writer.py` or either PDF, a comment in a
+  script included, run `make example-pdfs`, look at the changed pages, and run
+  `make example-pdfs-check` before the commit: `check-fast` leaves it out.
 - `make check-<area>` does the same for one part of kiri: `make
   check-typeset` runs the formatting check, clippy and the tests of
   `src/typeset`, and so on for each module at the top of `src/` that has
