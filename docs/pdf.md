@@ -130,36 +130,19 @@ kept the drawing busy for over a minute, and others asked for 4 to 13 GB of
 memory at once.
 
 kiri draws the pages with [hayro](https://crates.io/crates/hayro), a library
-written in Rust. Once hayro has started on a page, nothing in the same process
-can stop it, and running out of memory ends the whole process. If kiri drew
-the pages in the pager, one bad file could freeze or end it.
+written in Rust. If it did that in the pager, a bad PDF could harm the pager in
+two ways:
 
-So the pager never hands the PDF to hayro. It reads the first bytes, which tell
-that it is a PDF, and holds a PDF from a pipe whole without looking inside. Then
-it starts kiri a second time as a **worker**, a child process that opens the PDF
-and draws the pages, within limits. If the worker crashes or meets a limit, the
-pager lives on and can start another.
+- **A page that never finishes.** Once hayro has started on a page, nothing in
+  the same process can stop it. The pager would freeze.
+- **A page that asks for too much memory.** Running out of memory ends the
+  whole process. The pager would be gone.
 
-```mermaid
-flowchart TD
-    subgraph pager["The pager, the kiri you see"]
-        view["View: which pages are needed"]
-        handle["Handle: the queue, the checks and the worker's life"]
-    end
-    subgraph second["The worker, a second kiri"]
-        worker["hayro draws one page at a time, within limits"]
-    end
-    file[("file.pdf")]
-    view -- "pages wanted" --> handle
-    handle -- "checked picture" --> view
-    handle -- "page 3, 1200 pixels wide" --> worker
-    worker -- "the page's pixels" --> handle
-    file -- "read by the worker" --> worker
-```
-
-The **handle** is the pager's side of the arrangement. It starts the worker,
-gives it one task at a time, checks every answer, and decides what to do when a
-worker ends.
+So the pages are drawn in another process. The pager starts a second kiri, the
+**worker**, and only the worker opens the PDF and draws its pages, within
+limits of time and memory. When a page goes over a limit, the worker ends and
+the pager stays: it shows the reason in the page's place and starts a new
+worker for the next page.
 
 There is one worker for a document, not one for each page. With a new process
 for every page, going through a file took about twice as long. A worker is still
@@ -171,25 +154,7 @@ that is about 130 pages of 1200 × 1600 pixels.
 
 Follow page 3, not drawn yet, from a press of Space to the picture:
 
-```mermaid
-sequenceDiagram
-    actor You
-    participant Pager
-    participant Handle
-    participant Worker
-    participant Terminal
-    You->>Pager: Space
-    Pager->>Terminal: an empty box the size of page 3
-    Pager->>Handle: page 3 is in view, then pages 4 and 2
-    Handle->>Worker: page 3, 1200 pixels wide
-    Note over Worker: a fresh time limit,<br>hayro draws the page,<br>has the file changed?
-    Worker->>Handle: the size, then the pixels
-    Note over Handle: is it the size asked for?
-    Handle->>Pager: the picture
-    Note over Pager: compressed in<br>the background
-    Pager->>Terminal: the picture in place of the box
-    Handle->>Worker: page 4
-```
+![Page 3 on its way to the screen: an empty box in the pager, the order in which the pages in and near the window are drawn, the request to the worker, the drawing, the check of the size, and the picture in place of the box](assets/pdf-page-to-screen.svg)
 
 1. **The box.** When the PDF was opened, the worker listed the size of every
    page. The pager can therefore lay out the whole document, and scroll in it,
