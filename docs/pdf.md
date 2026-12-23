@@ -215,9 +215,9 @@ protocol's number stays.
 The worker finds them so: hayro asks for a font where a page selects it,
 whether or not anything is then shown in it, so when a font was missed the
 page is read once more, without drawing it. A region counts only when its
-font shows a visible glyph whose character the Latin font standing in lacks,
-by its charmap, and that is not white space: `é` or `©` does not count, `、`
-does. A glyph whose character is not known counts too.
+font shows a visible glyph that the Latin font standing in does not draw as
+its own for that character, and that is not white space: `é` or `©` does not
+count, `、` and `μ` do. A glyph whose character is not known counts too.
 The invisible text of a scanned page does not count. A page that missed no
 font is read once. If hayro panics in the second reading, the page is shown
 with no note.

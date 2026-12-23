@@ -454,7 +454,7 @@ fn ascii_and_white_space_with_no_font_are_not_noted() {
 }
 
 #[test]
-fn a_character_the_latin_font_has_is_not_noted() {
+fn a_character_the_latin_font_draws_as_its_own_is_not_noted() {
     let noted = |text: &str| {
         let page = without_its_font("UniJIS-UTF16-H", "Japan1", &utf16(text), 1);
         left_out(page, Fonts::none())
