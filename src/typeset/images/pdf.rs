@@ -220,7 +220,11 @@ impl<'a> Device<'a> for Look<'_> {
                 .iter()
                 .find(|stand_in| Arc::ptr_eq(&stand_in.data, &font.data));
             if let Some(stand_in) = of
-                && needs_its_font(glyph.as_unicode(), stand_in.latin.as_ref())
+                && needs_its_font(
+                    glyph.as_unicode(),
+                    glyph.glyph_id().to_u32(),
+                    stand_in.latin.as_ref(),
+                )
             {
                 self.seen.insert(stand_in.region);
             }
@@ -243,17 +247,27 @@ impl<'a> Device<'a> for Look<'_> {
     fn pop_transparency_group(&mut self) {}
 }
 
-/// Whether text is left out for a glyph of the character `unicode` drawn in
-/// the stand-in `latin`: its charmap lacks the character. White space has
-/// nothing to draw. A glyph whose character is not known counts.
-fn needs_its_font(unicode: Option<BfString>, latin: Option<&Font>) -> bool {
-    let needs = |c: char| {
-        !c.is_whitespace() && latin.is_none_or(|font| font.charmap().map_unicode(c).is_none())
-    };
+/// Whether text is left out for a glyph of the character `unicode`, which
+/// hayro drew as glyph `drawn` of the stand-in `latin`. A visible glyph of a
+/// missing font is told unless what hayro drew is the stand-in's own glyph for
+/// that character. White space is not told; a glyph whose character is unknown
+/// is. That the stand-in has the character is not enough: hayro looks for a
+/// glyph by one name, and where the font has it under another, draws what the
+/// code happens to number, `!` for `·`.
+///
+/// A `ToUnicode` string of several characters is told unless it is all white
+/// space. hayro does not draw it by its characters, so it is not known to be
+/// drawn right: a ligature such as "fi" is told whatever glyph was drawn.
+/// A stand-in whose charmap does not read has no glyph of its own for any
+/// character.
+fn needs_its_font(unicode: Option<BfString>, drawn: u32, latin: Option<&Font>) -> bool {
     match unicode {
         None => true,
-        Some(BfString::Char(c)) => needs(c),
-        Some(BfString::String(text)) => text.chars().any(needs),
+        Some(BfString::Char(c)) => {
+            let own = latin.and_then(|font| font.charmap().map_unicode(c));
+            !c.is_whitespace() && own.is_none_or(|own| own.to_u32() != drawn)
+        }
+        Some(BfString::String(text)) => !text.chars().all(char::is_whitespace),
     }
 }
 

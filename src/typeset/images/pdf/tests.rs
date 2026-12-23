@@ -232,6 +232,17 @@ fn a_page_with_a_tiny_box_is_a_point_wide_so_its_size_never_rounds_to_none() {
 /// collection `ordering`, encoded as `encoding` says, that the document does
 /// not carry, and its descendant, the object after it.
 fn missing_font(number: usize, encoding: &str, ordering: &str) -> [String; 2] {
+    flagged_font(number, encoding, ordering, SANS)
+}
+
+/// The `/Flags` of a font's descriptor: a font of fixed pitch, one with
+/// serifs, and neither.
+const FIXED_PITCH: u32 = 1;
+const SERIF: u32 = 6;
+const SANS: u32 = 4;
+
+/// [`missing_font`] with `flags` in its descriptor.
+fn flagged_font(number: usize, encoding: &str, ordering: &str, flags: u32) -> [String; 2] {
     [
         format!(
             "<< /Type /Font /Subtype /Type0 /BaseFont /Missing-Regular /Encoding /{encoding} \
@@ -241,7 +252,7 @@ fn missing_font(number: usize, encoding: &str, ordering: &str) -> [String; 2] {
         format!(
             "<< /Type /Font /Subtype /CIDFontType0 /BaseFont /Missing-Regular \
              /CIDSystemInfo << /Registry (Adobe) /Ordering ({ordering}) /Supplement 2 >> \
-             /FontDescriptor << /Type /FontDescriptor /FontName /Missing-Regular /Flags 4 \
+             /FontDescriptor << /Type /FontDescriptor /FontName /Missing-Regular /Flags {flags} \
              /FontBBox [0 -200 1000 900] /ItalicAngle 0 /Ascent 880 /Descent -120 \
              /CapHeight 700 /StemV 80 >> >>"
         ),
@@ -456,6 +467,35 @@ fn a_character_the_latin_font_has_is_not_noted() {
 }
 
 #[test]
+fn a_glyph_of_several_characters_is_noted() {
+    // A code that the document's `ToUnicode` gives the characters `to`.
+    let noted = |to: &str| {
+        let to_unicode = format!(
+            "1 begincodespacerange <0000> <ffff> endcodespacerange \
+             1 beginbfchar <0022> <{}> endbfchar",
+            utf16(to)
+        );
+        let font = |number: usize| {
+            let [font, descendant] = missing_font(number, "Identity-H", "Japan1");
+            let map = format!("/ToUnicode {} 0 R >>", number + 2);
+            vec![
+                format!("{}{map}", font.strip_suffix(">>").unwrap()),
+                descendant,
+                format!(
+                    "<< /Length {} >>\nstream\n{to_unicode}\nendstream",
+                    to_unicode.len()
+                ),
+            ]
+        };
+        let content = "BT /F1 24 Tf 10 20 Td <0022> Tj ET";
+        left_out(document(content, &[&font], 1), Fonts::none())
+    };
+    // The stand-in has both letters, but hayro does not draw by them.
+    assert_eq!(noted("fi"), [Region::Japan]);
+    assert_eq!(noted("  "), []);
+}
+
+#[test]
 fn text_whose_font_was_found_is_not_noted() {
     assert_eq!(left_out(japanese(1), Fonts::japanese_fixture()), []);
 }
@@ -514,4 +554,123 @@ fn only_a_page_that_missed_a_font_is_looked_at_twice() {
     assert_eq!(asked_for_fonts(japanese(1), Fonts::none()), 2);
     assert_eq!(asked_for_fonts(japanese(1), Fonts::japanese_fixture()), 1);
     assert_eq!(asked_for_fonts(ONE_PAGE.to_vec(), Fonts::none()), 1);
+}
+
+/// The byte of `c` in WinAnsiEncoding, or for `μ` that of the micro sign,
+/// which has its shape. None for a character the encoding lacks.
+fn win_ansi(c: char) -> Option<u8> {
+    let punctuation = [
+        ('–', 0x96),
+        ('—', 0x97),
+        ('‘', 0x91),
+        ('’', 0x92),
+        ('‚', 0x82),
+        ('“', 0x93),
+        ('”', 0x94),
+        ('„', 0x84),
+        ('†', 0x86),
+        ('‡', 0x87),
+        ('•', 0x95),
+        ('…', 0x85),
+        ('‰', 0x89),
+        ('‹', 0x8b),
+        ('›', 0x9b),
+        ('μ', 0xb5),
+    ];
+    match c {
+        ' '..='~' | '\u{a0}'..='\u{ff}' => u8::try_from(c).ok(),
+        _ => (punctuation.iter())
+            .find(|&&(of, _)| of == c)
+            .map(|&(_, byte)| byte),
+    }
+}
+
+/// The character that Japan1 has at the number `UniJIS-UTF16-H` gives `c`,
+/// which is the one a text of `c` shows in any font of the collection.
+fn in_japan1(c: char) -> char {
+    match c {
+        '\u{ad}' => '−',
+        '\u{2011}' => '-',
+        '\u{2012}' => '–',
+        _ => c,
+    }
+}
+
+/// `c` drawn in the standard font `base` as that font draws it itself, where
+/// a text of a missing font is drawn: by its byte in WinAnsiEncoding, or by
+/// its glyph's name. None for a character that neither gives.
+fn reference(base: &str, c: char) -> Option<RgbaImage> {
+    let name = match c {
+        'Δ' => Some("Delta"),
+        'Ω' => Some("Omega"),
+        '′' => Some("minute"),
+        '″' => Some("second"),
+        '⁄' => Some("fraction"),
+        '−' => Some("minus"),
+        _ => None,
+    };
+    let (encoding, byte) = match name {
+        Some(name) => (format!("<< /Differences [65 /{name}] >>"), 65),
+        None => ("/WinAnsiEncoding".to_owned(), win_ansi(c)?),
+    };
+    let content = format!("BT /F1 24 Tf 10 20 Td <{byte:02x}> Tj ET");
+    let font = |_| {
+        vec![format!(
+            "<< /Type /Font /Subtype /Type1 /BaseFont /{base} /Encoding {encoding} >>"
+        )]
+    };
+    Some(drawn_with(document(&content, &[&font], 1), Fonts::none()))
+}
+
+/// How `c` in a missing Japanese font of `flags`, whose stand-in is the
+/// standard font `base`, is told wrongly, if it is.
+fn told_wrongly(&(flags, base, c): &(u32, &str, char)) -> Option<String> {
+    let content = format!("BT /F1 24 Tf 10 20 Td <{}> Tj ET", utf16(&c.to_string()));
+    let font = |number| flagged_font(number, "UniJIS-UTF16-H", "Japan1", flags).into();
+    let pdf = Pdf::open(document(&content, &[&font], 1), no_fonts()).unwrap();
+    let page = pdf.draw(0, 200).unwrap();
+    let told = !pdf.left_out(0).is_empty();
+    let right = reference(base, in_japan1(c)).is_some_and(|reference| page == reference);
+    let expected = !c.is_whitespace() && (ink(&page) == 0 || !right);
+    let way = if expected { "untold" } else { "told" };
+    (told != expected).then(|| format!("{flags}:{c} U+{:04X} {way}", u32::from(c)))
+}
+
+/// A visible character of a missing font is told exactly when the stand-in
+/// does not draw it: its picture is not the one the stand-in's font gives the
+/// character, or is blank.
+#[test]
+fn a_character_is_told_unless_the_stand_in_draws_it() {
+    let characters: Vec<char> = (' '..='~')
+        .chain('\u{a0}'..='\u{ff}')
+        .chain('\u{2010}'..='\u{2027}')
+        .chain('\u{2030}'..='\u{203a}')
+        .chain(['⁄'])
+        .chain('Α'..='Ω')
+        .chain('α'..='ω')
+        .chain("、。日本あア".chars())
+        .filter(|&c| c != '\u{3a2}')
+        .collect();
+    // hayro does not ask for a fixed-pitch stand-in for these fonts, so such
+    // a font gets the sans one.
+    let stand_ins = [
+        (SANS, "Helvetica"),
+        (SERIF, "Times-Roman"),
+        (FIXED_PITCH, "Helvetica"),
+    ];
+    let cases: Vec<(u32, &str, char)> = (stand_ins.iter())
+        .flat_map(|&(flags, base)| characters.iter().map(move |&c| (flags, base, c)))
+        .collect();
+    // A case is mostly the reading of the Japanese CMaps: the cores share
+    // the cases.
+    let cores = std::thread::available_parallelism().map_or(1, usize::from);
+    let wrong: Vec<String> = std::thread::scope(|scope| {
+        let threads: Vec<_> = (cases.chunks(cases.len().div_ceil(cores)))
+            .map(|share| scope.spawn(move || share.iter().filter_map(told_wrongly).collect()))
+            .collect();
+        (threads.into_iter())
+            .flat_map(|thread| -> Vec<String> { thread.join().unwrap() })
+            .collect()
+    });
+    assert!(wrong.is_empty(), "{}: {}", wrong.len(), wrong.join(", "));
 }

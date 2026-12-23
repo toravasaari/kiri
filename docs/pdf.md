@@ -621,8 +621,9 @@ What stays wrong:
 
 - A font that lacks a single rare character draws some other character in
   its place, not a blank.
-- The Latin font standing in has `·` and `μ`, but hayro looks for them under
-  other names: `·` draws as `!` and `μ` not at all, with no warning.
+- The Latin font standing in has `μ`, but hayro looks for it under another
+  name and does not draw it: "10 μm" loses its `μ`. In the sans stand-in `·`
+  draws as `!` the same way. Both are warned of.
 - Text can be very thin when a variable `Noto Sans CJK JP`, whose own weight
   is thin, covers the text: a family made for the region is taken before the
   others, whatever their weight.
