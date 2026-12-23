@@ -47,10 +47,10 @@ and cannot read it again with `r`.
 
 ## When something is not shown
 
-When a page fails, kiri tells why in its place, and the other pages are still
-shown. When kiri cannot show the PDF at all, it tells why on the command line
-and ends with a failure. The worker in the messages is [the process that draws
-the pages](#why-the-pages-are-drawn-in-a-process-of-their-own).
+When a page fails, kiri tells why in its place, and the other pages are usually
+still shown. When kiri cannot show the PDF at all, it tells why on the command
+line and ends with a failure. The worker in the messages is [the process that
+draws the pages](#why-the-pages-are-drawn-in-a-process-of-their-own).
 
 | Message | What happened | What helps |
 |---|---|---|
@@ -69,7 +69,7 @@ the pages](#why-the-pages-are-drawn-in-a-process-of-their-own).
 | `the file changed, reload` | The file changed after kiri opened it | `r` |
 | `could not be drawn: …` | Something else, with the reason after the colon | |
 | `worker broke the protocol: …` | The worker answered something the pager did not ask for | |
-| `not tried: its worker ended too many times` | Too many pages before this one [ended their worker](#when-a-worker-ends) | `r` tries again |
+| `not tried: its worker ended too many times` | Too many pages before this one [ended their worker](#when-a-worker-ends) | `r` in the pager tries again |
 
 ## Fonts a PDF does not carry
 
@@ -93,8 +93,9 @@ These concern only text whose font the PDF does not carry:
   place.
 - Some fonts do not reveal which language they are for. Their text can show as
   wrong Latin letters, or be missing, without a warning.
-- Chinese, Japanese and Korean text drawn with a font of your system is never
-  bold or italic, and with some variable fonts it is very thin.
+- Chinese, Japanese and Korean text drawn with a font of your system is all in
+  one face, so bold and italic do not show, and with some variable fonts it is
+  very thin.
 - In vertical text, commas and full stops sit in the wrong corner of their
   place.
 - When no fitting font is found, kiri goes through the page a second time to see
@@ -116,11 +117,11 @@ written in Rust. Once hayro has started on a page, nothing in the same process
 can stop it, and running out of memory ends the whole process. If kiri drew
 the pages in the pager, one bad file could freeze or end it.
 
-So the pager leaves the PDF to someone else. It only looks at the first bytes,
-which tell that the file is a PDF. Then it starts kiri a second time as a
-**worker**, a child process that opens the file and draws the pages, within
-limits. If the worker crashes or meets a limit, the pager lives on and can start
-another.
+So the pager never hands the PDF to hayro. It reads the first bytes, which tell
+that it is a PDF, and holds a PDF from a pipe whole without looking inside. Then
+it starts kiri a second time as a **worker**, a child process that opens the PDF
+and draws the pages, within limits. If the worker crashes or meets a limit, the
+pager lives on and can start another.
 
 ```mermaid
 flowchart TD
@@ -166,7 +167,7 @@ sequenceDiagram
     Handle->>Worker: page 3, 1200 pixels wide
     Note over Worker: a fresh time limit,<br>hayro draws the page,<br>has the file changed?
     Worker->>Handle: the size, then the pixels
-    Note over Handle: is it the page asked for?
+    Note over Handle: is it the size asked for?
     Handle->>Pager: the picture
     Note over Pager: compressed in<br>the background
     Pager->>Terminal: the picture in place of the box
@@ -269,10 +270,10 @@ flowchart TD
   the worker lives on. The page shows the reason, and nothing is counted.
 
 Pages that are already drawn stay, since the pager holds their pictures. Once
-kiri has given up, or the file has changed, a page that is let go of for the
-image budget cannot be drawn again before `r`. When kiri itself ends, even by a
-kill, the worker does not stay behind: it ends when its connection to the pager
-closes, at the latest after the page it is drawing.
+kiri has given up, or has reported that the file changed, a page that is let go
+of for the image budget cannot be drawn again before `r`. When kiri itself ends,
+even by a kill, the worker does not stay behind: it ends when its connection to
+the pager closes, at the latest after the page it is drawing.
 
 ## Messages between the pager and the worker
 
@@ -292,9 +293,9 @@ RGBA 7680000 1200 1600
 
 There are two requests, one to open a document and one to draw a page, and the
 worker answers each with a result or with an error. It gets the next request
-only after its answer has been read. The pager refuses a page it did not ask for
-or one of the wrong size, and replaces control characters in error texts, so
-that a PDF cannot send commands to your terminal through them.
+only after its answer has been read. The pager refuses an answer of the wrong
+kind or a picture of the wrong size, and replaces control characters in error
+texts, so that a PDF cannot send commands to your terminal through them.
 
 The exact format, with all the kinds of answer, is described in
 [`src/load/worker/protocol.rs`](../src/load/worker/protocol.rs). It is kiri's
