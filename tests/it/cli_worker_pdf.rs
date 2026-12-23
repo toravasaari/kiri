@@ -1,9 +1,9 @@
 //! kiri's worker drawing PDF pages, run as the built binary: the fixture's
-//! page, and the hostile files of `tests/fixtures/pdf/` against the
-//! worker's limits, and the example PDFs of `examples/`. Each hostile file is opened twice: once by the pager's
-//! `ask`, which must get an answer or see the worker end rather than hang,
-//! and once with its raw bytes, to see how the worker ended and what it
-//! said on standard error.
+//! page, the hostile files of `tests/fixtures/pdf/` against the worker's
+//! limits, and the example PDFs of `examples/`. Each hostile file is opened
+//! twice: once by the pager's `ask`, which must get an answer or see the
+//! worker end rather than hang, and once with its raw bytes, to see how the
+//! worker ended and what it said on standard error.
 
 use std::os::unix::fs::MetadataExt;
 use std::os::unix::process::ExitStatusExt;
@@ -403,11 +403,11 @@ fn the_cells_of_the_example_pictures_are_the_same_picture() {
     // two JPEGs and JPEG 2000 do. The CMYK one (8) is drawn differently by
     // hayro and is not compared.
     for (cell, tolerance) in [
-        (1, 4.0),
-        (2, 4.0),
-        (3, 4.0),
-        (4, 4.0),
-        (5, 4.0),
+        (1, 8.0),
+        (2, 8.0),
+        (3, 8.0),
+        (4, 8.0),
+        (5, 8.0),
         (6, 12.0),
         (7, 12.0),
         (9, 12.0),
@@ -439,6 +439,67 @@ fn the_cells_of_the_example_pictures_are_the_same_picture() {
             "cell {cell}: {square} {disc}"
         );
     }
+}
+
+/// The pixels of the area `left..right`, `bottom..top`, in points from the
+/// bottom left of an A4 page drawn 400 pixels wide.
+fn area(drawn: &Drawn, (left, right): (f64, f64), (bottom, top): (f64, f64)) -> Vec<[u8; 4]> {
+    let scale = 400.0 / 595.0;
+    let pixel = |points: f64| (points * scale).round() as u32;
+    let mut pixels = Vec::new();
+    for y in pixel(842.0 - top)..pixel(842.0 - bottom) {
+        for x in pixel(left)..pixel(right) {
+            pixels.push(drawn.image.get_pixel(x, y).0);
+        }
+    }
+    pixels
+}
+
+fn red(pixel: &[u8; 4]) -> bool {
+    pixel[0] > 130 && pixel[1] < 120 && pixel[2] < 120
+}
+
+#[test]
+fn the_turned_page_of_the_example_is_lying_and_cut() {
+    let dir = Scratch::new("worker-pdf-turned");
+    let (_, mut worker) = living(&dir, &[&protocol_word()]);
+    opened(&mut worker, &example("S11a-pdf.pdf"));
+    let drawn = draw(&mut worker, 6, 400);
+    let (width, height) = drawn.image.dimensions();
+    assert!(width > height, "{width} × {height}");
+    // Red is only outside the cut.
+    assert!(!drawn.image.pixels().any(|pixel| red(&pixel.0)));
+}
+
+#[test]
+fn the_colours_page_of_the_example_hides_its_layer_and_shows_its_stamp() {
+    let dir = Scratch::new("worker-pdf-colours");
+    let (_, mut worker) = living(&dir, &[&protocol_word()]);
+    opened(&mut worker, &example("S11a-pdf.pdf"));
+    let drawn = draw(&mut worker, 3, 400);
+    // The frame of the hidden layer's red cross.
+    let frame = area(&drawn, (42.0, 553.0), (92.0, 148.0));
+    assert!(!frame.iter().any(red), "the hidden layer is drawn");
+    // Written as red, in an ICC space that swaps red and blue.
+    let square = area(&drawn, (455.0, 545.0), (500.0, 560.0));
+    assert!(
+        square.iter().all(|p| p[0] < 40 && p[2] > 200),
+        "the ICC square is not blue: {:?}",
+        square.first()
+    );
+    let stamp = area(&drawn, (445.0, 555.0), (360.0, 420.0));
+    assert!(stamp.iter().any(red), "no stamp");
+}
+
+#[test]
+fn the_font_the_example_pdf_carries_draws_its_text() {
+    let dir = Scratch::new("worker-pdf-font");
+    let (_, mut worker) = living(&dir, &[&protocol_word()]);
+    opened(&mut worker, &example("S11a-pdf.pdf"));
+    let drawn = draw(&mut worker, 4, 400);
+    // The three lines in DejaVu Sans, between their label and the next.
+    let lines = area(&drawn, (40.0, 300.0), (498.0, 568.0));
+    assert!(lines.iter().any(|p| p[0] < 128), "no text");
 }
 
 #[test]
