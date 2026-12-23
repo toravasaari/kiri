@@ -435,9 +435,9 @@ fn differs(pages: &[(f32, f32)], events: &[Event]) -> Option<(usize, String, [St
         let (seen, rule) = (Model::seen(frame), model.screen());
         let same = (seen.iter().zip(&rule))
             .all(|(seen, rule)| seen.as_ref().is_none_or(|seen| seen == rule));
-        // The number of the page, where the status line shows one.
+        // The number of the page, which every frame shows.
         let word = super::pdf_place::number(frame);
-        let numbered = word.as_ref().is_none_or(|word| *word == model.word());
+        let numbered = word.as_ref() == Some(&model.word());
         (!(same && numbered)).then(|| (at, format!("{seen:?} {word:?}"), rule))
     })
 }
