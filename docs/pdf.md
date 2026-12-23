@@ -6,7 +6,7 @@ opening a PDF reader, not a replacement for one: you cannot search the text,
 select it or follow a link.
 
 The first half of this page is for reading a PDF: the keys, the messages and
-the fonts. The second half opens up how it works: why kiri draws the pages in
+the fonts. The second half explains how it works: why kiri draws the pages in
 a process of its own, how a page gets from the file to the screen, and what
 stops a PDF that asks for too much.
 
@@ -33,8 +33,12 @@ A PDF is shown on its own, in a terminal that draws pictures. In the pager:
   old pages stay.
 
 `kiri --paging never file.pdf` prints the pages into the terminal instead of
-opening the pager, and so does a PDF short enough to fit in the window.
-Ctrl-C stops the printing.
+opening the pager, and by default so does a PDF short enough to fit in the
+window. Ctrl-C stops the printing. A page that cannot be drawn is reported on
+standard error as well as in its place.
+
+If opening takes more than a moment, kiri shows `kiri: opening the PDF…`, and
+Ctrl-C stops the wait.
 
 A PDF can also come through a pipe, as in `curl … | kiri`. It is printed, and
 opens in the pager with `--paging always`, as
@@ -43,21 +47,26 @@ and cannot read it again with `r`.
 
 ## When something is not shown
 
-kiri tells why in the page's place, or, when it cannot show the PDF at all, on
-the command line. One page that fails does not take the others with it.
+When a page fails, kiri tells why in its place, and the other pages are still
+shown. When kiri cannot show the PDF at all, it tells why on the command line
+and ends with a failure. The worker in the messages is [the process that draws
+the pages](#why-the-pages-are-drawn-in-a-process-of-their-own).
 
 | Message | What happened | What helps |
 |---|---|---|
-| `the terminal cannot show images` | The terminal draws no pictures, or the output is not a terminal, as in `kiri a.pdf \| less` | A terminal with colours: [block characters](block-images.md) need no more |
+| `the terminal cannot show images` | The terminal draws no pictures, or the output is not a terminal, as in `kiri a.pdf \| less` | A terminal with colours, where kiri can use [block characters](block-images.md); no pipe after kiri |
 | `PDF pages are pictures, and images are off` | Images are turned off | [`images`](config.md#images) |
 | `a PDF is shown on its own, not among other files` | Several files were given; the others are shown | `kiri` with the PDF alone |
 | `this kiri was built without PDF` | It is the minimal build | The default build |
 | `the PDF is encrypted` | It needs a password, which kiri cannot ask for yet | |
 | `the PDF is damaged`, `the PDF has no pages` | There is nothing to draw | |
-| `the PDF is too slow to open`, `the PDF is too big to open` | The opening met a [limit](#the-limits) | For the size, `max_worker_heap` |
+| `the PDF is too slow to open`, also with `(CPU limit)` | Opening took more than its [time](#the-limits) | |
+| `the PDF is too big to open (memory limit)` | Opening needs more memory than kiri gives it | [`max_worker_heap`](config.md#worker-heap) |
+| `the PDF has 250000 pages, more than the 100000 kiri opens` | It has too many pages | |
+| `the file changed while it was opened` | Another program was writing it | Opening it again |
 | `too slow (CPU limit)`, `too slow` | The page took more than its time | |
 | `too big (memory limit)` | The page needs more memory than kiri gives it | [`max_worker_heap`](config.md#worker-heap) |
-| `the file changed, reload` | The file was written while kiri was reading it | `r` |
+| `the file changed, reload` | The file changed after kiri opened it | `r` |
 | `could not be drawn: …` | Something else, with the reason after the colon | |
 | `worker broke the protocol: …` | The worker answered something the pager did not ask for | |
 | `not tried: its worker ended too many times` | Too many pages before this one [ended their worker](#when-a-worker-ends) | `r` tries again |
@@ -78,19 +87,19 @@ installed`. After you install such a font, `r` brings the text back.
 
 These concern only text whose font the PDF does not carry:
 
-- With no fitting font installed, a few Latin signs go too: "10 μm" loses its
+- With no fitting font installed, a few symbols go too: "10 μm" loses its
   `μ`, and `·` can show as `!`. kiri warns of these as of other missing text.
 - A font can lack a rare character, and then another character is drawn in its
   place.
 - Some fonts do not reveal which language they are for. Their text can show as
   wrong Latin letters, or be missing, without a warning.
-- Bold and italic text looks the same as regular text, and with some variable
-  fonts the text is very thin.
+- Chinese, Japanese and Korean text drawn with a font of your system is never
+  bold or italic, and with some variable fonts it is very thin.
 - In vertical text, commas and full stops sit in the wrong corner of their
   place.
-- To find out what is missing, kiri goes through such a page twice, within the
-  same time limit. A very heavy page may therefore fail although it could have
-  been drawn.
+- When no fitting font is found, kiri goes through the page a second time to see
+  what is missing, within the same time limit. A very heavy page may therefore
+  fail although it could have been drawn.
 
 None of this has been tried on macOS.
 
@@ -107,9 +116,10 @@ written in Rust. Once hayro has started on a page, nothing in the same process
 can stop it, and running out of memory ends the whole process. If kiri drew
 the pages in the pager, one bad file could freeze or end it.
 
-So the pager never opens the PDF itself. It starts kiri a second time as a
+So the pager leaves the PDF to someone else. It only looks at the first bytes,
+which tell that the file is a PDF. Then it starts kiri a second time as a
 **worker**, a child process that opens the file and draws the pages, within
-limits. Whatever the file does to the worker, the pager lives on and can start
+limits. If the worker crashes or meets a limit, the pager lives on and can start
 another.
 
 ```mermaid
@@ -126,23 +136,22 @@ flowchart TD
     handle -- "checked picture" --> view
     handle -- "page 3, 1200 pixels wide" --> worker
     worker -- "the page's pixels" --> handle
-    file -- "read only by the worker" --> worker
+    file -- "read by the worker" --> worker
 ```
 
 The **handle** is the pager's side of the arrangement. It starts the worker,
 gives it one task at a time, checks every answer, and decides what to do when a
 worker ends.
 
-There is one worker for a document, not one for each page. Starting a process
-and opening the file for every page took about twice as long: 17.8 ms against
-9.0 ms for a median page. A worker is still replaced now and then, once the
-pixels it has drawn add up to half its memory limit, in case hayro leaves
-something behind in memory. With the default limit that is about 130 pages of
-1200 × 1600 pixels.
+There is one worker for a document, not one for each page. With a new process
+for every page, going through a file took about twice as long. A worker is still
+replaced now and then, once the pixels it has drawn add up to half its memory
+limit, in case hayro leaves something behind in memory. With the default limit
+that is about 130 pages of 1200 × 1600 pixels.
 
 ## How a page gets to the screen
 
-Follow page 3 from a press of Space to the picture:
+Follow page 3, not drawn yet, from a press of Space to the picture:
 
 ```mermaid
 sequenceDiagram
@@ -185,8 +194,8 @@ sequenceDiagram
 Pages far from the view are let go of when the image budget is full, and drawn
 again when you come back.
 
-**When the window or the zoom changes**, every page needs a picture of another
-width. While you drag the edge of the window, the old pictures are only
+**When the window or the zoom changes**, the pages whose size changes need a new
+picture. While you drag the edge of the window, the old pictures are only
 stretched. The pages are drawn anew once the size has stayed the same for
 0.3 seconds. Your place in the document does not move: halfway down page 3 is
 still halfway down page 3.
@@ -201,12 +210,15 @@ PDF. The pager keeps the last three.
 | CPU time | 10 seconds for each page, and for opening | The system ends the worker |
 | Memory | 2048 MB, or [`max_worker_heap`](config.md#worker-heap) | The worker ends before it gets the memory |
 | Stack | 64 MB, for deeply nested drawing commands | The worker ends |
-| Core dumps | None written | |
+| Core dumps | None asked for | A system that hands core dumps to a program may still keep one; not measured |
 | Time on the clock | 10 seconds to open, 30 for a page | The pager ends the worker |
-| Pages | 100,000 | The PDF is not opened |
+| Pages | At most 100,000 | The PDF is not opened |
 | New workers | Five failures, and one more for every four pages drawn | The remaining pages are not tried |
 
-The time and memory limits come from measuring 502 files with 10,559 pages,
+There are two time limits because a worker that waits, for a slow disk for
+example, uses no CPU time.
+
+The CPU and memory limits come from measuring 502 files with 10,559 pages,
 most of them public documents of the US government, drawn 1920 pixels wide:
 
 | For one page | Median | 99 % of pages | Largest |
@@ -215,12 +227,13 @@ most of them public documents of the US government, drawn 1920 pixels wide:
 | Memory | 26 MB | at most 56 MB | 711 MB |
 
 Ordinary pages are nowhere near the limits, and even the heaviest, a large
-poster, used a sixth of the time and a third of the memory. The CPU limit has no setting, so
-on a much slower computer a page like that poster could meet it.
+poster, used a sixth of the time and a third of the memory. The CPU limit has no
+setting, so on a much slower computer a page like that poster could meet it.
 
 The memory limit counts what the worker allocates. The PDF file itself is not
-part of it, so a file larger than the limit opens. A PDF that came through a
-pipe has to be held in memory, and the limit is raised by its size.
+part of it, nor is a font of your system, so a file larger than the limit opens.
+A PDF that came through a pipe has to be held in memory, and the limit is raised
+by its size.
 
 A PDF with close to 100,000 pages opens but is slow to use.
 
@@ -236,6 +249,7 @@ flowchart TD
     changed -- no --> retry{"Out of memory or killed, after drawing other pages?"}
     retry -- "yes, the first time" --> again["A new worker tries the same page once more"]
     retry -- no --> failed["The page shows why it failed"]
+    again -- "fails too" --> failed
     failed --> many{"Too many failures?"}
     many -- no --> next["A new worker draws the next page"]
     many -- yes --> stop["The remaining pages show 'not tried'"]
@@ -248,21 +262,24 @@ flowchart TD
 - **Why kiri gives up.** Otherwise a PDF made of bad pages could keep kiri
   starting workers for as long as you scroll. A document whose first five pages
   all end their worker is given up at once, while a long document with a bad
-  page here and there is shown to the end. `r` starts the count from zero.
+  page here and there is shown to the end. `r` starts the count from zero. A
+  printed PDF and one that came through a pipe have no `r`: run kiri again, with
+  a higher `max_worker_heap` if the memory ran out.
 - **When hayro only reports an error**, or fails in a way the worker can catch,
   the worker lives on. The page shows the reason, and nothing is counted.
 
-Pages that are already drawn stay on the screen, since the pager holds their
-pictures. When kiri itself ends, even by a kill, the worker does not stay
-behind: it ends when its connection to the pager closes, at the latest after
-the page it is drawing.
+Pages that are already drawn stay, since the pager holds their pictures. Once
+kiri has given up, or the file has changed, a page that is let go of for the
+image budget cannot be drawn again before `r`. When kiri itself ends, even by a
+kill, the worker does not stay behind: it ends when its connection to the pager
+closes, at the latest after the page it is drawing.
 
 ## Messages between the pager and the worker
 
-The pager and the worker are connected by ordinary pipes. A request is a line
-of text, and an answer is a line of text followed by data. Here the pager asks
-for page 3 at a width of 1200 pixels, and the worker answers with a picture of
-1200 × 1600 pixels, four bytes for each:
+The pager and the worker are connected by ordinary pipes. A request and an
+answer both begin with a line of text, and data may follow it. Here the pager
+asks for page 3 at a width of 1200 pixels, and the worker answers with a picture
+of 1200 × 1600 pixels, four bytes for each:
 
 ```text
 page 3 1200
@@ -275,9 +292,9 @@ RGBA 7680000 1200 1600
 
 There are two requests, one to open a document and one to draw a page, and the
 worker answers each with a result or with an error. It gets the next request
-only after its answer has been read. The pager refuses anything it did not ask
-for, and replaces control characters in error texts, so that a PDF cannot send
-commands to your terminal through them.
+only after its answer has been read. The pager refuses a page it did not ask for
+or one of the wrong size, and replaces control characters in error texts, so
+that a PDF cannot send commands to your terminal through them.
 
 The exact format, with all the kinds of answer, is described in
 [`src/load/worker/protocol.rs`](../src/load/worker/protocol.rs). It is kiri's
@@ -285,12 +302,15 @@ own and may change in any version.
 
 ## What is not covered or not measured
 
-- **Files.** The limits hold back what a PDF costs, not what the worker may
-  reach: it can read every file that you can.
+- **What the worker may do.** The limits hold back what a PDF costs, but the
+  worker is not a sandbox. It runs with your rights, so a PDF that managed to
+  take it over could do what you can: read, change and send your files.
 - **macOS.** The limits have been tested only on Linux.
 - **A file cut short while a page is drawn.** The worker should end and the
   page show `the file changed, reload`. This has not been tested with a real
   file.
+- **Large real scans and maps.** The memory limit rests on one real poster and
+  on scans made for the measurement, the largest of which took 1.1 GB.
 - **Very tall pages.** A page is shrunk to the rows one picture can cover,
   297 in kitty. Whether real PDFs have pages that tall was not measured.
 - **Going back to a page that was let go of.** It is drawn again. Whether

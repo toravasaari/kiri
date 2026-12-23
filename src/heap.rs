@@ -17,7 +17,7 @@
 //! blocks allocated before the limit was set.
 //!
 //! Counting took no CPU time that could be measured: a text page drawn 40
-//! times took 0.56 s with the limit and 0.55 s without.
+//! times at 1920 pixels took 0.56 s of it with the limit and 0.55 s without.
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::ptr;

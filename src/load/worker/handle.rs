@@ -78,14 +78,16 @@ pub(crate) struct Rules {
     /// The most time on the clock a page may take.
     pub page: Duration,
     /// How long a page that is no longer wanted is waited for when a wanted
-    /// one waits behind it. Ending it early costs the next one a new worker
-    /// and its open, 0.15 ms in the median of 501 files and 16 ms at most,
-    /// while the unwanted page may take up to the CPU limit.
+    /// one waits behind it. Ending it early costs the next one a new worker,
+    /// about 3 ms to start, and its open, 0.15 ms in the median of 501
+    /// files and 16 ms at most, while the unwanted page may take up to the
+    /// CPU limit.
     pub unwanted: Duration,
     /// The bytes of pixels a worker may draw before a new one takes its
     /// place: an estimate of what drawing leaves in its heap, from the page
     /// sizes, since the worker does not report its heap. It is cautious: a
-    /// worker held 4 to 30 MB after 300 pages when that was measured.
+    /// worker held 4 to 30 MB after 300 pages, and 80 MB at most, when that
+    /// was measured.
     pub mark: usize,
 }
 
