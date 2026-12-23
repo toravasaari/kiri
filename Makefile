@@ -3,7 +3,7 @@
 # `check-it` and `check-<area>` run the tests of the kiri-the-reader
 # package only.
 .PHONY: check
-check: fmt-check module-map-check clippy test licences
+check: fmt-check module-map-check example-pdfs-check clippy test licences
 	@$(MAKE) --no-print-directory sweep
 
 # Deletes build artifacts in target/ that nothing has used for 7 days, then
@@ -50,6 +50,18 @@ module-map:
 .PHONY: module-map-check
 module-map-check:
 	python3 scripts/module-map.py --check
+
+# examples/S11a-pdf.pdf and S11b-long.pdf are written by the script below, which
+# needs Pillow. `example-pdfs` writes them; `example-pdfs-check` fails when they
+# are not of the script as it is, by the digest they carry, and needs only
+# Python. `check-fast` leaves it out.
+.PHONY: example-pdfs
+example-pdfs:
+	python3 -I tests/fixtures/pdf/examples.py
+
+.PHONY: example-pdfs-check
+example-pdfs-check:
+	python3 -I tests/fixtures/pdf/examples.py --check
 
 # The parts of docs/roadmap.md that are not done, with their line numbers.
 # The script's own tests: `python3 scripts/test_roadmap.py`.
