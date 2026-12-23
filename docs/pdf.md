@@ -1,36 +1,49 @@
 # PDF pages
 
 `kiri file.pdf` shows the pages of a PDF as pictures in the terminal, one
-under the other in a column that scrolls. It is a quick look that saves
-opening a PDF reader, not a replacement for one: you cannot search the text,
-select it or follow a link.
+under the other in a column that scrolls.
 
-The first half of this page is for reading a PDF: the keys, the messages and
-the fonts. The second half explains how it works: why kiri draws the pages in
-a process of its own, how a page gets from the file to the screen, and what
-stops a PDF that asks for too much.
+![The second page of kiri's example PDF in kitty](assets/pdf-example-page.png)
+
+It is a quick look that saves opening a PDF reader, not a replacement for
+one: you cannot search the text, select it or follow a link.
+
+To try it, open [the example PDF](../examples/S11a-pdf.pdf). Its first page
+lists what to try:
+
+```sh
+kiri examples/S11a-pdf.pdf
+```
+
+The first half of this page is for reading a PDF. The second half tells why
+kiri starts a second kiri to draw the pages: a PDF of a few kilobytes can keep
+the drawing busy for over a minute, and another can ask for 13 GB of memory.
 
 ## Reading a PDF
 
 A PDF is shown on its own, in a terminal that draws pictures. In the pager:
 
-- **Size.** At 100 % a page is its natural size, and it is never wider than the
-  window. `z` and `Z` zoom, `v` zooms once so that one page fills the window,
-  and `V` goes back to 100 %. [Zoom](config.md#zoom) tells the steps and the
-  setting.
-- **Moving.** Space and `b` go from the top of a page to the top of the next or
-  the previous one. A page taller than the window takes several presses, so
-  nothing of it is skipped. `PgDn` and `PgUp` move a window at a time.
-- **Where you are.** The status line shows the page and the number of pages,
-  such as `7/10`. With parts of two pages in view, it counts the one with the
-  larger share of itself visible, the upper one on a tie. `v` takes that same
-  page.
-- **Waiting.** A page that is not drawn yet is an empty box of the right size.
-- **A file that changes.** `r` reads the PDF again, and so does kiri by itself
-  with `--follow` ([Follow](config.md#follow)). The status line shows
-  `reloading…` until the new version is open, and the old pages stay until
-  then. If the new version cannot be opened, the status line shows why and the
-  old pages stay.
+| Key | What it does |
+|---|---|
+| `z`, `Z` | Zoom in and out. At 100 % a page is its natural size, and never wider than the window |
+| `v` | Zoom once so that one page fills the window |
+| `V` | Back to 100 % |
+| Space, `b` | To the top of the next or the previous page. A page taller than the window takes several presses, so nothing of it is skipped |
+| `PgDn`, `PgUp` | A window down or up |
+| `r` | Read the PDF again |
+
+[Zoom](config.md#zoom) tells the steps of the zoom and its setting.
+
+The status line shows the page and the number of pages, such as `7/10`. With
+parts of two pages in view, it counts the one with the larger share of itself
+visible, the upper one on a tie. `v` takes that same page.
+
+A page that is not drawn yet is an empty box of the right size.
+
+When the file changes, `r` reads it again, and so does kiri by itself with
+`--follow` ([Follow](config.md#follow)). The status line shows `reloading…`
+until the new version is open, and the old pages stay until then. If the new
+version cannot be opened, the status line shows why and the old pages stay.
 
 `kiri --paging never file.pdf` prints the pages into the terminal instead of
 opening the pager, and by default so does a PDF short enough to fit in the
@@ -48,9 +61,13 @@ and cannot read it again with `r`.
 ## When something is not shown
 
 When a page fails, kiri tells why in its place, and the other pages are usually
-still shown. When kiri cannot show the PDF at all, it tells why on the command
-line and ends with a failure. The worker in the messages is [the process that
-draws the pages](#why-the-pages-are-drawn-in-a-process-of-their-own).
+still shown. Here page 11 of the example PDF is broken on purpose:
+
+![Between pages 10 and 12 of the example PDF, a red line tells why page 11 could not be drawn](assets/pdf-failed-page.png)
+
+When kiri cannot show the PDF at all, it tells why on the command line and ends
+with a failure. The worker in the messages is [the process that draws the
+pages](#why-the-pages-are-drawn-in-a-process-of-their-own).
 
 | Message | What happened | What helps |
 |---|---|---|
