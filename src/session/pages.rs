@@ -263,6 +263,7 @@ pub(crate) fn page_in_view(layout: &Layout) -> Option<(usize, usize)> {
     let Content::Document(document) = layout.shown.content else {
         return None;
     };
+    // Nothing without the drawn pages of a PDF.
     layout.shown.pages?;
     // The rows each page has in view, in the order of the lines: a page's
     // lines are one run, and so the upper of two pages comes first.
@@ -291,10 +292,10 @@ fn rows_of_page(layout: &Layout, page: usize) -> usize {
     let Some(first) = layout.map.line_of(&page_start(page)) else {
         return 0;
     };
-    let laid = layout.lines.len();
-    let end = (first..laid)
+    let lines = layout.lines.len();
+    let end = (first..lines)
         .find(|&line| page_on(layout.map, line) != Some(page))
-        .unwrap_or(laid);
+        .unwrap_or(lines);
     layout.view.rows_in(first..end)
 }
 
