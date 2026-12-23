@@ -134,3 +134,21 @@ fn v_then_page_down_three_times_shows_each_page_from_its_top() {
         ran.tops
     );
 }
+
+#[test]
+fn a_document_that_is_no_pdf_moves_a_window_on_page_down_as_on_space() {
+    // The same paragraphs as the test above: PgDn goes where Space goes.
+    let words: Vec<String> = (0..40).map(|at| format!("Line {at}.")).collect();
+    let document = crate::typeset::parse::parse(&words.join("\n\n"));
+    let typed = [b"x".as_slice(), PAGE_DOWN, b"q"];
+    let (seen, _) = super::pdf_ahead::drive_window(
+        &document,
+        (super::pdf_zoom::text(120), (120, ROWS)),
+        &typed,
+        None,
+        |_, _| {},
+        || {},
+    );
+    let row = seen.last().expect("a frame").row(2);
+    assert!(row.contains("Line 12."), "{row}");
+}
