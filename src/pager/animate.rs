@@ -463,7 +463,6 @@ mod tests {
             return_screen: Vec::new(),
             seen: Default::default(),
             lets_go: false,
-            rereading: Default::default(),
         };
         poll(&mut source, &mut writer);
         assert_eq!(source.prepared, waiting);
