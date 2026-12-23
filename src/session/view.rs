@@ -42,6 +42,20 @@ pub enum Motion {
 pub struct Position {
     /// The document's rows down to the bottom of the view, in percent.
     pub percent: u8,
+    /// On the pages of a PDF: the page the view shows most of, counted from 1,
+    /// and the number of pages.
+    pub page: Option<(usize, usize)>,
+}
+
+impl Position {
+    /// What the status line says of the position: the page and the number of
+    /// pages, `7/10`, on the pages of a PDF, and the percent elsewhere.
+    pub fn word(&self) -> String {
+        match self.page {
+            Some((number, count)) => format!("{number}/{count}"),
+            None => format!("{}%", self.percent),
+        }
+    }
 }
 
 /// What a view that is not whole waits for: a motion or a jump past the
@@ -325,6 +339,7 @@ impl View {
         match (self.whole, share) {
             (false, Some(percent)) => Position {
                 percent: percent.min(99),
+                page: None,
             },
             _ => self.position(),
         }
@@ -341,7 +356,14 @@ impl View {
                 true => percent,
                 false => percent.min(99),
             },
+            page: None,
         }
+    }
+
+    /// Whether the view has every line of the document: `false` while the
+    /// layout is still growing.
+    pub(crate) fn is_whole(&self) -> bool {
+        self.whole
     }
 
     /// Whether the view is scrolled to the end of a document that is longer

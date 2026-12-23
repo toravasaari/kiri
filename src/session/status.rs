@@ -384,7 +384,7 @@ fn laid_whole(
 /// [`line`]: the badge, the name, the gap, and the pieces on the right, the
 /// position among them. A line of the badge and a pill has no gap.
 fn has_gap(spans: &[Span], position: Position) -> bool {
-    let percent = format!("{}%", position.percent);
+    let percent = position.word();
     spans.len() > 3
         && spans[2].text.chars().all(|c| c == ' ')
         && spans[3..].iter().any(|span| span.text == percent)
@@ -658,7 +658,7 @@ fn assemble(
 /// not the file's name: the search, the warnings, the words, the position.
 fn stays(tags: &Tags, position: Position, base: &[Span]) -> Vec<String> {
     let line = style::text(base);
-    let mut pieces = vec![format!("{}%", position.percent)];
+    let mut pieces = vec![position.word()];
     let words = follow_word(tags.follow)
         .into_iter()
         .chain(tags.reading.then_some((hint(Action::Reading), " reading")));
@@ -902,7 +902,7 @@ fn line(
             + &last;
     }
     let name = name.as_str();
-    let percent = format!("{}%", position.percent);
+    let percent = position.word();
     let keys = [(hint(Action::Help), " help"), (hint(Action::Quit), " quit")];
     let keys_width: usize = keys
         .iter()
@@ -1138,7 +1138,7 @@ pub fn contents(
         bold: true,
         ..bar.clone()
     };
-    let percent = format!("{}%", position.percent);
+    let percent = position.word();
     let badge = CONTENTS_BADGE.width();
     if badge > width {
         return badge_only(width, styles);

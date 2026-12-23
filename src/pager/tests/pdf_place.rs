@@ -18,6 +18,22 @@ pub(super) fn top(seen: &Seen) -> Option<String> {
     Some(format!("{} {}", words.next()?, words.next()?))
 }
 
+/// The page number of the status line of `seen`, as `7/10`: the word with a
+/// slash between two numbers, the last one that the row has.
+pub(super) fn number(seen: &Seen) -> Option<String> {
+    let row = seen.rows.last()?.text();
+    row.split_whitespace()
+        .rev()
+        .find(|word| {
+            word.split_once('/').is_some_and(|(page, count)| {
+                let digits =
+                    |part: &str| !part.is_empty() && part.chars().all(|c| c.is_ascii_digit());
+                digits(page) && digits(count)
+            })
+        })
+        .map(str::to_owned)
+}
+
 /// Has each picture that is asked for come at the next read: a page with a
 /// picture is what the hold on new page widths is for.
 pub(super) fn arriving(terminal: &mut Fake, asked: &Expecting) {
@@ -37,6 +53,7 @@ pub(super) fn arriving(terminal: &mut Fake, asked: &Expecting) {
 pub(super) struct Ran {
     pub(super) said: Vec<String>,
     pub(super) tops: Vec<String>,
+    pub(super) numbers: Vec<String>,
 }
 
 /// Runs the pager on `document` in a window of `columns` columns and
@@ -51,7 +68,13 @@ pub(super) fn run(document: &Document, columns: u16, keys: &[&[u8]]) -> Ran {
     said.dedup();
     let mut tops: Vec<String> = seen.iter().filter_map(top).collect();
     tops.dedup();
-    Ran { said, tops }
+    let mut numbers: Vec<String> = seen.iter().filter_map(number).collect();
+    numbers.dedup();
+    Ran {
+        said,
+        tops,
+        numbers,
+    }
 }
 
 /// A PDF of a page of each of `pages`, their width and height in points.

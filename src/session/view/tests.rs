@@ -162,7 +162,10 @@ fn an_empty_document_stays_at_the_start() {
 
 #[test]
 fn the_position_is_the_share_of_rows_down_to_the_bottom_of_the_view() {
-    let position = |percent| Position { percent };
+    let position = |percent| Position {
+        percent,
+        page: None,
+    };
     assert_eq!(plain(10, 4).position(), position(40));
     let view = scrolled(plain(10, 4), &[Motion::End]);
     assert_eq!(view.position(), position(100));

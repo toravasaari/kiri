@@ -1,7 +1,8 @@
-//! The pages of a PDF in the pager: the page turns, `v`'s zoom to a page and
-//! the reader's place. Space and `b` stop at the tops of the pages, `v` zooms
-//! once so that a page fills the window, and the reader's place, or the end of
-//! the document, stays until the reader moves.
+//! The pages of a PDF in the pager: the page turns, the number of the page in
+//! view, `v`'s zoom to a page and the reader's place. Space and `b` stop at
+//! the tops of the pages, `v` zooms once so that a page fills the window, and
+//! the reader's place, or the end of the document, stays until the reader
+//! moves.
 //!
 //! A page turn by the window's rows would skip into the page after wherever a
 //! page is not as tall as the window, so Space goes to the next page's top
@@ -57,7 +58,7 @@ impl State {
         let Some(room) = layout.shown.pages.filter(|_| layout.shown.fits) else {
             return Vec::new();
         };
-        let Some(number) = page_to_fill(layout) else {
+        let Some((number, _)) = page_in_view(layout) else {
             return Vec::new();
         };
         let Some(page) = page_of(layout.shown.content, &page_start(number)) else {
@@ -255,32 +256,79 @@ pub(crate) fn drawn_pdf<'a>(content: Content<'a>, inputs: &Inputs) -> Option<&'a
     (pdf && inputs.caps.draws_images()).then_some(document)
 }
 
-/// The page, counted from 0, that `v` zooms to in the view of `layout`.
-fn page_to_fill(layout: &Layout) -> Option<usize> {
-    let top = layout.view.top();
-    // From its top: whole, or else it fills the window and has the most rows.
-    let at_top =
-        page_on(layout.map, top).filter(|&page| layout.map.line_of(&page_start(page)) == Some(top));
-    at_top.or_else(|| most_seen(layout))
-}
-
-/// The page, counted from 0, with the most rows in the view of `layout`,
-/// the upper one on a tie.
-fn most_seen(layout: &Layout) -> Option<usize> {
-    let mut seen: Vec<(usize, usize)> = Vec::new();
+/// The page of the view of `layout` that the status line numbers and that
+/// `v` zooms to: the page with the largest share of its rows in view, as
+/// [`largest_share`] picks it. Gives its number from 0 and the number of
+/// pages; `None` without pages of a PDF, or with no line of a page in view.
+pub(crate) fn page_in_view(layout: &Layout) -> Option<(usize, usize)> {
+    let Content::Document(document) = layout.shown.content else {
+        return None;
+    };
+    let room = layout.shown.pages?;
+    // The rows each page has in view, in the order of the lines: a page's
+    // lines are one run, and so the upper of two pages comes first.
+    let mut seen: Vec<(usize, usize, usize)> = Vec::new();
     for line in layout.view.visible() {
         let Some(page) = page_on(layout.map, line) else {
             continue;
         };
         let rows = layout.view.rows_in(line..line + 1);
         match seen.last_mut() {
-            Some((last, sum)) if *last == page => *sum += rows,
-            _ => seen.push((page, rows)),
+            Some((last, shown, _)) if *last == page => *shown += rows,
+            _ => seen.push((page, rows, 0)),
         }
     }
-    // The greatest is the last of equals: from the end, the upper one.
-    let most = seen.into_iter().rev().max_by_key(|&(_, rows)| rows);
-    most.map(|(page, _)| page)
+    for (page, _, rows) in &mut seen {
+        *rows = rows_of_page(layout, *page, room);
+    }
+    let page = largest_share(seen)?;
+    Some((page, document.blocks.len()))
+}
+
+/// The rows of page `page`, counted from 0, in the lines of `layout`: those
+/// laid for it, from its first line down to the first line that shows no
+/// page of its own. A blank line before a failed page is not its. While the
+/// layout is not whole, and the page runs to the last line laid, the page's
+/// rows are those it takes when drawn, for the rest of it is not laid yet.
+fn rows_of_page(layout: &Layout, page: usize, room: PageRoom) -> usize {
+    let Some(first) = layout.map.line_of(&page_start(page)) else {
+        return 0;
+    };
+    let run: Vec<usize> = (first..layout.lines.len())
+        .take_while(|&line| page_on(layout.map, line) == Some(page))
+        .collect();
+    let laid: usize = run
+        .iter()
+        .map(|&line| layout.view.rows_in(line..line + 1))
+        .sum();
+    let reaches_end = run
+        .last()
+        .is_some_and(|&last| last + 1 == layout.lines.len());
+    match page_of(layout.shown.content, &page_start(page)) {
+        Some(drawn) if reaches_end && !layout.view.is_whole() => page_rows(drawn.points(), room),
+        _ => laid,
+    }
+}
+
+/// The page with the largest share of its rows seen, of the pages given as
+/// `(page, rows seen, rows of the page)` in the order of the document: the
+/// share is compared by cross-multiplying, and on a tie the earlier page, the
+/// upper one, is kept. A page with no rows is left out.
+pub(crate) fn largest_share(
+    pages: impl IntoIterator<Item = (usize, usize, usize)>,
+) -> Option<usize> {
+    let mut best: Option<(usize, usize, usize)> = None;
+    for (page, seen, rows) in pages {
+        if rows == 0 {
+            continue;
+        }
+        let beats =
+            best.is_none_or(|(_, best_seen, best_rows)| seen * best_rows > best_seen * rows);
+        if beats {
+            best = Some((page, seen, rows));
+        }
+    }
+    best.map(|(page, _, _)| page)
 }
 
 /// The page of a lone PDF that `pos` is in.
@@ -380,3 +428,6 @@ fn page_at_or_above(map: &Map, end: usize) -> Option<(usize, usize)> {
 pub(crate) fn page_start(page: usize) -> Pos {
     Pos::block(0, &[page])
 }
+
+#[cfg(test)]
+mod tests;
