@@ -55,10 +55,9 @@ go on from that zoom, and `V` is 100 % again, on the same page.
 Space and `b` stop at the tops of the pages. After `v` on the second page, Space
 goes to the top of the third, which is taller than the window, and then through
 it a window at a time; `b` comes back the same way. `PgDn` and `PgUp` move a
-window. After `v` a page is as tall as the window, so each press of PgDn turns
-whole pages; in a window whose width keeps a page shorter, as in
-`three-pages.pdf`, each press moves the pages a little against the window, which
-is expected. Between two pages you see no empty row, only a thin
+window. `PgDn` turns whole pages after `v` only when every page is as tall as the
+window. In `three-pages.pdf` the sheets differ in height, so the presses move
+the pages a little against the window, which is expected. Between two pages you see no empty row, only a thin
 gap that differs from one page size to another: the rest of the last row, which
 the picture does not fill, and a thin strip under the picture.
 
