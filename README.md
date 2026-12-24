@@ -104,7 +104,7 @@ Not every feature is supported by every terminal. See above table for limitation
 | Mermaid | .mmd, .mermaid | :white_check_mark: | |
 | Any other text file | .yaml, .json, .rs, .txt and others | :white_check_mark: | shown as it is, with syntax highlighting when kiri knows the language; `--format text` shows a Markdown file as its source |
 | Notebooks | .ipynb | :clipboard: | |
-| PDF | .pdf | :clipboard: | pages as images |
+| PDF | .pdf | :white_check_mark: | [pages as images](docs/pdf.md), cannot be opened with other files and default build only |
 | Video | .mp4, .webm and others | :clipboard: | through ffmpeg |
 
 
@@ -201,6 +201,7 @@ kiri is built upon these awesome tools and packages:
 * [merman](https://crates.io/crates/merman): [Mermaid](https://mermaid.js.org/) diagrams
 * [RaTeX](https://crates.io/crates/ratex-parser) and [KaTeX](https://katex.org/): LaTeX formulas
 * [Octicons](https://github.com/primer/octicons): icons for Markdown alerts
+* [hayro](https://crates.io/crates/hayro): PDF
 * [jailbee](https://jailbee.gisgro.io): AI tooling and environment isolation
 * last but not least, [kitty](https://sw.kovidgoyal.net/kitty/): terminal protocols that kickstarted kiri
 
