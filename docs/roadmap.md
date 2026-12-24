@@ -465,6 +465,10 @@ Its open items need G7.3.1.
   Search matches, headings and the changes that following finds could be
   marked on it too. Needs G1.11.2 and G7.8.3.
 
+#### 4.6.16 Remembering the place
+
+- A document opens where the reader left it.
+
 ### 4.7 Other input formats
 
 #### 4.7.1 Formats
