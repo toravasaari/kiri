@@ -3,8 +3,8 @@
 //!
 //! The requests wait in a lane's queue (`src/load/lane.rs`) that no thread
 //! of the lane takes from: the handle's own thread is its second consumer,
-//! which lives as long as the handle, takes the request the view wants
-//! first (`Order`), and drops one that was stopped before it starts. Each
+//! which lives as long as the handle, takes an open that waits before any
+//! page, then the page the view wants first (`Order`), and drops one that was stopped before it starts. Each
 //! request's owner is told once what came of it, an answer or why not,
 //! even when the request was dropped or its work panicked.
 //!
@@ -328,10 +328,11 @@ impl Handle {
     /// before it starts is dropped with the queue locked, and its reply
     /// told then, so a reply is a channel send.
     pub(crate) fn open(&self, reply: impl FnOnce(Result<Pages, Failure>) + Send + 'static) {
-        // An open has no picture of its own: it goes in the order it came,
-        // after the pictures the view wants.
+        // An open has no picture of its own. It goes first: after a reload
+        // the pages that wait are of the version before.
         let key = ImageKey::from(String::new());
-        self.ask(key, Arc::default(), reply, |shared, _| shared.opened());
+        let task = self.asking(key, Arc::default(), reply, |shared, _| shared.opened());
+        self.lane.add(task.ahead());
     }
 
     /// Asks for `page`, the picture `key`, unless `stop` is set before it
@@ -347,9 +348,10 @@ impl Handle {
         stop: Arc<AtomicBool>,
         reply: impl FnOnce(Result<RgbaImage, Failure>) + Send + 'static,
     ) {
-        self.ask(key, stop, reply, move |shared, stop| {
+        let task = self.asking(key, stop, reply, move |shared, stop| {
             shared.page(page, stop)
         });
+        self.lane.add(task);
     }
 
     /// Has the requests go in `first`, the order of the loads that ask for
@@ -363,7 +365,8 @@ impl Handle {
     /// at the next request, keeping the old file mapped until then. The next
     /// [`Handle::open`] that succeeds tells the pages of the new version;
     /// until then a page is one of the version before, or is told that the
-    /// file changed. The pages asked before are the owner's to stop. `false`,
+    /// file changed. The pages asked before are the owner's to stop, before
+    /// this, so that none of them starts ahead of that open. `false`,
     /// and nothing done, for a document from standard input, which cannot be
     /// read again.
     pub(crate) fn reload(&self) -> bool {
@@ -374,17 +377,17 @@ impl Handle {
         reloadable
     }
 
-    /// Puts the request `work` in the queue as the picture `key`, unless
+    /// The task that does the request `work` as the picture `key`, unless
     /// `stop` is set, and tells `reply` what came of it. What waits holds
     /// the handle weakly: the queue is the handle's, and would otherwise
     /// keep it, and itself, for ever.
-    fn ask<T: 'static>(
+    fn asking<T: 'static>(
         &self,
         key: ImageKey,
         stop: Arc<AtomicBool>,
         reply: impl FnOnce(Result<T, Failure>) + Send + 'static,
         work: impl FnOnce(&Shared, &AtomicBool) -> Result<T, Failure> + Send + 'static,
-    ) {
+    ) -> Task {
         let mut reply = Reply {
             reply: Some(Box::new(reply)),
             stop: Arc::clone(&stop),
@@ -392,13 +395,13 @@ impl Handle {
         };
         let shared = Arc::downgrade(&self.shared);
         let (flag, mut work) = (Arc::clone(&stop), Some(work));
-        self.lane.add(Task::new(key, stop, move || {
+        Task::new(key, stop, move || {
             if let (Some(work), Some(shared)) = (work.take(), shared.upgrade()) {
                 let done = work(&shared, &flag);
                 reply.send(done);
             }
             Step::Done
-        }));
+        })
     }
 }
 

@@ -998,4 +998,39 @@ fn a_reload_forgets_the_regions() {
     assert_eq!(missing(&fake), [Region::Korea]);
 }
 
+#[test]
+fn an_open_that_waits_goes_before_the_pages_that_came_first_and_are_wanted_first() {
+    let order = Order::default();
+    let fake = Fake::with(DRAW, rules(), order.clone());
+    order.set(HashMap::from([("p2".into(), 0), ("p3".into(), 1)]));
+    let (done, told) = mpsc::channel();
+    let gate = held(&fake, &done);
+    let ask = |number: usize| {
+        let (done, page) = (
+            done.clone(),
+            Page {
+                number,
+                width: 1,
+                tallest: 100,
+            },
+        );
+        let key = ImageKey::from(format!("p{number}"));
+        fake.handle().page(key, page, Arc::default(), move |_| {
+            let _ = done.send(number);
+        });
+    };
+    ask(3);
+    ask(4);
+    assert!(fake.handle().reload());
+    let opened = done.clone();
+    fake.handle().open(move |_| {
+        let _ = opened.send(0);
+    });
+    ask(2);
+    drop(gate);
+    let order: Vec<usize> = (0..5).map(|_| told.recv_timeout(WAIT).unwrap()).collect();
+    assert_eq!(order, [1, 0, 2, 3, 4], "0 is the open");
+    fake.end();
+}
+
 mod versions_props;
