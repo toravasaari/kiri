@@ -9,6 +9,7 @@ use super::pdf_resize::{first_page_comes_at, wide};
 use super::*;
 use crate::images::Loads;
 use crate::load::testing::Expecting;
+use crate::session::look::Look;
 use crate::typeset::images::Placeholder;
 
 /// The window narrows at the second read, to 60 columns; `r` is the third.
@@ -99,13 +100,24 @@ fn a_pdf_whose_reread_fails_keeps_the_stand_ins_of_its_pages() {
 /// The row at the top once `keys`, each followed by a rest, were typed on the
 /// PDF `document`, which `r` reads again as `reread`.
 fn top_after_a_reread(keys: &[&[u8]], document: &Document, reread: Document) -> String {
+    let then = Then::new([Reloaded::Document(reread)]);
+    top_after((settings::Follow::Off, then), keys, document)
+}
+
+/// [`top_after_a_reread`] while following as `follow` says, the file read
+/// again as `then` says.
+fn top_after(
+    (follow, mut then): (settings::Follow, Then),
+    keys: &[&[u8]],
+    document: &Document,
+) -> String {
     let mut reads = vec![b"x".as_slice()];
     for &key in keys {
         reads.push(key);
         reads.extend([b"".as_slice(); 8]);
     }
+    reads.extend([b"".as_slice(); 8]);
     reads.push(b"q");
-    let mut then = Then::new([Reloaded::Document(reread)]);
     let mut terminal = Fake::new(COLUMNS, ROWS, &reads);
     let runner = Expecting::default();
     arriving(&mut terminal, &runner);
@@ -113,6 +125,10 @@ fn top_after_a_reread(keys: &[&[u8]], document: &Document, reread: Document) -> 
     let options = Options {
         planner: Some(planner()),
         files: Some(&mut then),
+        pager: PagerSettings {
+            follow,
+            ..PagerSettings::new(SearchCase::Smart)
+        },
         ..Options::new(SearchCase::Smart)
     };
     let mut loads = Loads::with(Box::new(runner));
@@ -165,6 +181,30 @@ fn a_reread_that_adds_pages_leaves_a_reader_at_a_pages_top_there() {
     ] {
         let top = top_after_a_reread(keys, &sheets(3), sheets(5));
         assert!(top.contains(&format!("⟦{page}")), "{keys:?}: {top}");
+    }
+}
+
+#[test]
+fn a_pdf_that_grows_keeps_the_readers_place_while_following_on_auto() {
+    // The added page is what changed; the view is at the second page's top
+    // and stays there, when the change is seen and when `r` reads it.
+    let sheets = |count| pages_tall(count, 342.0);
+    let change = || {
+        Change::Changed(Look {
+            modified: None,
+            length: 1,
+        })
+    };
+    for follow in [settings::Follow::On, settings::Follow::Auto] {
+        let watched = Then::changing([Reloaded::Document(sheets(9))], [change(), change()]);
+        let read = Then::new([Reloaded::Document(sheets(9))]);
+        for (keys, then) in [
+            ([b" ".as_slice()].as_slice(), watched),
+            (&[b" ", b"r"], read),
+        ] {
+            let top = top_after((follow, then), keys, &sheets(3));
+            assert!(top.contains("⟦p2 r0"), "{follow:?} {keys:?}: {top}");
+        }
     }
 }
 
