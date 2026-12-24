@@ -106,8 +106,26 @@ impl Fake {
             .unwrap()
     }
 
-    /// The pages of the document, or why there are none.
+    /// The pages of the document, or why there are none; those that came are
+    /// shown from then on, as the pager shows them.
     fn open(&self) -> Result<Pages, Failure> {
+        let opened = self.open_unshown();
+        self.show(&opened);
+        opened
+    }
+
+    /// Takes in what an open came to, as the pager does: it shows pages that
+    /// came, and refuses a document of none.
+    fn show(&self, opened: &Result<Pages, Failure>) -> bool {
+        let listed = opened.as_ref().ok().filter(|pages| !pages.sizes.is_empty());
+        if let Some(pages) = listed {
+            self.handle().adopt(pages.clone());
+        }
+        listed.is_some()
+    }
+
+    /// What an open came to, which nobody shows yet.
+    fn open_unshown(&self) -> Result<Pages, Failure> {
         let (sender, receiver) = mpsc::channel();
         self.handle().open(move |result| {
             let _ = sender.send(result);
@@ -996,6 +1014,25 @@ fn a_reload_forgets_the_regions() {
     assert_eq!(missing(&fake), [Region::Japan]);
     assert_eq!(height(fake.page(2)), 2);
     assert_eq!(missing(&fake), [Region::Korea]);
+}
+
+#[test]
+fn pages_shown_are_noted_before_a_page_that_is_wanted_first() {
+    let order = Order::default();
+    let fake = Fake::with(DRAW, rules(), order.clone());
+    order.set(HashMap::from([("p2".into(), 0)]));
+    fake.open().unwrap();
+    std::fs::write(fake.dir.join("pages"), "3").unwrap();
+    assert!(fake.handle().reload());
+    let opened = fake.open_unshown();
+    // Held at page 1 of the version before, which finds the change.
+    let (done, _) = mpsc::channel();
+    let gate = held(&fake, &done);
+    assert!(fake.show(&opened));
+    let page = fake.ask(2, &Arc::default());
+    drop(gate);
+    assert_eq!(height(page.recv_timeout(WAIT).unwrap()), 2);
+    fake.end();
 }
 
 #[test]

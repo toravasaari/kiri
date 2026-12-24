@@ -1,6 +1,6 @@
 //! The versions of a file under one handle: every page drawn is of the
-//! version whose pages the last open that succeeded listed, whatever the
-//! file is meanwhile.
+//! version whose pages the owner shows, whatever the file is meanwhile, and
+//! whatever other versions a worker opened that the owner never showed.
 
 use proptest::prelude::*;
 
@@ -12,6 +12,8 @@ use crate::testing::props_config;
 enum File {
     /// A whole document, of this version.
     Version(u32),
+    /// A whole document of no pages, which the pager refuses.
+    Empty,
     /// Half written: the open answers with an error.
     Damaged,
     /// Not there.
@@ -24,6 +26,7 @@ impl File {
     fn word(self) -> String {
         match self {
             File::Version(version) => version.to_string(),
+            File::Empty => "empty".into(),
             File::Damaged => "damaged".into(),
             File::Gone => "gone".into(),
             File::Crashes => "crashes".into(),
@@ -59,6 +62,7 @@ fn on_file(file: File) -> Fake {
                 damaged) printf 'ERROR 18\nthe PDF is damaged' ;;
                 gone) printf 'ERROR 20\ncannot open the file' ;;
                 crashes) {CRASH} ;;
+                empty) printf 'FILE 0 1 0 100 1 0\nPAGES 0 0\n' ;;
                 *)
                   printf 'FILE 0 1 %s 100 1 0\n' "$now"
                   if [ $((now % 2)) = 1 ]; then
@@ -71,6 +75,8 @@ fn on_file(file: File) -> Fake {
               if [ $a = {FATAL} ]; then {CRASH}; fi
               if [ "$now" != "$opened" ]; then
                 printf 'ERROR 16\nthe file changed'
+              elif [ "$opened" = empty ]; then
+                printf 'ERROR 16\nthere is no page'
               else
                 a=$((10 * opened + a)); {DRAW}
               fi ;;
@@ -85,10 +91,17 @@ impl Fake {
         std::fs::write(self.dir.join("file"), file.word() + "\n").unwrap();
     }
 
-    /// Reads the document again, as `r` does.
+    /// Reads the document again, as `r` does, and shows the pages that came.
     fn reopen(&self) -> Result<Pages, Failure> {
+        let opened = self.reopen_unshown();
+        self.show(&opened);
+        opened
+    }
+
+    /// Reads the document again, what came of it not taken in yet.
+    fn reopen_unshown(&self) -> Result<Pages, Failure> {
         assert!(self.handle().reload());
-        self.open()
+        self.open_unshown()
     }
 
     fn drawn(&self, number: usize) -> Result<u32, Failure> {
@@ -102,7 +115,12 @@ fn a_page_after_a_reload_that_failed_is_not_of_a_newer_version() {
         let fake = on_file(File::Version(1));
         assert_eq!(fake.open().unwrap().sizes.len(), 3);
         fake.becomes(failing);
-        assert!(fake.reopen().is_err(), "{failing:?}");
+        // The reload says its own reason, not that it should be done.
+        let told = fake.reopen();
+        assert!(
+            matches!(told, Err(Failure::Undrawn(_))),
+            "{failing:?}: {told:?}"
+        );
         // The file is whole again, but the pages listed are the first's.
         fake.becomes(File::Version(2));
         assert_eq!(fake.drawn(2), Err(Failure::Changed), "{failing:?}");
@@ -178,13 +196,51 @@ fn an_open_after_a_reload_is_not_answered_by_a_worker_that_a_page_started_before
     fake.end();
 }
 
+#[test]
+fn a_page_after_a_reload_that_found_no_pages_is_told_that_the_file_changed() {
+    let fake = on_file(File::Version(1));
+    fake.open().unwrap();
+    fake.becomes(File::Empty);
+    // The open succeeds, and the pager refuses it and keeps its pages.
+    assert_eq!(fake.reopen().unwrap().sizes.len(), 0);
+    assert_eq!(fake.drawn(2), Err(Failure::Changed));
+    let workers = fake.pids().len();
+    assert_eq!(fake.drawn(3), Err(Failure::Changed));
+    assert_eq!(fake.pids().len(), workers);
+    // The file listed is back.
+    fake.becomes(File::Version(1));
+    fake.reopen().unwrap();
+    assert_eq!(fake.drawn(3), Ok(13));
+    fake.end();
+}
+
+#[test]
+fn a_page_after_an_answer_that_was_dropped_is_not_of_its_version() {
+    let fake = on_file(File::Version(1));
+    fake.open().unwrap();
+    fake.becomes(File::Version(2));
+    assert!(fake.reopen_unshown().is_ok());
+    // While the answer waits, and once a newer reload that fails dropped it.
+    assert_eq!(fake.drawn(2), Err(Failure::Changed));
+    fake.becomes(File::Crashes);
+    assert!(fake.reopen().is_err());
+    fake.becomes(File::Version(2));
+    assert_eq!(fake.drawn(2), Err(Failure::Changed));
+    fake.end();
+}
+
 /// What happens to a document, one after the other.
 #[derive(Clone, Copy, Debug)]
 enum Event {
     /// The file becomes this one.
     Becomes(File),
-    /// It is read again.
+    /// It is read again, and what came is shown at once.
     Reopen,
+    /// It is read again, and what came waits: the answer that waited before
+    /// is dropped.
+    Reread,
+    /// The answer that waits is taken in.
+    Show,
     /// This page is asked for.
     Page(usize),
     /// A page ends its worker.
@@ -194,6 +250,7 @@ enum Event {
 fn event() -> impl Strategy<Value = Event> {
     let file = prop_oneof![
         4 => (1u32..=4).prop_map(File::Version),
+        1 => Just(File::Empty),
         1 => Just(File::Damaged),
         1 => Just(File::Gone),
         1 => Just(File::Crashes),
@@ -201,6 +258,8 @@ fn event() -> impl Strategy<Value = Event> {
     prop_oneof![
         3 => file.prop_map(Event::Becomes),
         2 => Just(Event::Reopen),
+        2 => Just(Event::Reread),
+        1 => Just(Event::Show),
         4 => (1usize..=3).prop_map(Event::Page),
         2 => Just(Event::Fatal),
     ]
@@ -208,10 +267,20 @@ fn event() -> impl Strategy<Value = Event> {
 
 /// Does `events` to a document of version 1 and checks each answer.
 fn check(fake: &Fake, events: &[Event]) -> Result<(), TestCaseError> {
-    // The version listed, the file, the workers that ended since the last
-    // reload, and how many there were when a page was told of a change.
+    // The version shown, the file, the answer that waits with the version it
+    // is of, the workers that ended since the last reload, and how many there
+    // were when a page was told of a change.
     let (mut listed, mut file, mut ended) = (1, File::Version(1), 0);
+    let mut waiting = None;
     let mut told: Option<usize> = None;
+    // A version shown is one nothing was told of yet.
+    let show = |waiting: &mut Option<(_, File)>, listed: &mut u32, told: &mut Option<usize>| {
+        if let Some((opened, File::Version(version))) = waiting.take()
+            && fake.show(&opened)
+        {
+            (*listed, *told) = (version, None);
+        }
+    };
     prop_assert_eq!(fake.open().map(|pages| pages.sizes.len()), Ok(count(1)));
     for (at, event) in events.iter().enumerate() {
         match *event {
@@ -219,20 +288,26 @@ fn check(fake: &Fake, events: &[Event]) -> Result<(), TestCaseError> {
                 file = new;
                 fake.becomes(new);
             }
-            Event::Reopen => {
+            Event::Reopen | Event::Reread => {
                 (ended, told) = (0, None);
-                let opened = fake.reopen().map(|pages| pages.sizes.len());
+                let opened = fake.reopen_unshown();
+                let sizes = opened.as_ref().map(|pages| pages.sizes.len());
                 match file {
                     File::Version(version) => {
-                        listed = version;
-                        prop_assert_eq!(opened, Ok(count(version)), "event {}", at);
+                        prop_assert_eq!(sizes, Ok(count(version)), "event {}", at);
                     }
+                    File::Empty => prop_assert_eq!(sizes, Ok(0), "event {}", at),
                     _ => {
                         prop_assert!(opened.is_err(), "event {}", at);
                         ended += 1;
                     }
                 }
+                waiting = Some((opened, file));
+                if matches!(event, Event::Reopen) {
+                    show(&mut waiting, &mut listed, &mut told);
+                }
             }
+            Event::Show => show(&mut waiting, &mut listed, &mut told),
             Event::Page(number) if number > count(listed) => {}
             Event::Page(number) => {
                 let page = fake.drawn(number);
