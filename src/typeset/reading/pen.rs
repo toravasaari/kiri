@@ -89,7 +89,7 @@ impl Area {
         let area = ((AREA * text / cell_width).ceil() as u16).min(room);
         Self {
             size,
-            left: (window - area) / 2,
+            left: window.saturating_sub(area) / 2,
             area,
             text,
             column: ((text / cell_width) as u16).clamp(1, area),

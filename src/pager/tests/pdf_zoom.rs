@@ -280,3 +280,25 @@ fn v_does_nothing_in_a_window_whose_height_is_not_known() {
     assert_eq!(said(&last.text()), None);
     assert_eq!(tops, ["p1 r0", "p1 r1"]);
 }
+
+#[test]
+fn v_in_reading_mode_on_a_page_that_is_far_too_tall_for_the_window_draws_it() {
+    // `tests/fixtures/pdf/tall.pdf` in 24 rows, and an A4 page in 3.
+    for (page, rows) in [((100.0, 20000.0), 24), ((600.0, A4_HEIGHT), 3)] {
+        let mut inputs = text(80);
+        inputs.reading = Some(super::reading::reading());
+        let (seen, _) = drive_window(
+            &pages_of(&[page]),
+            (inputs, (80, rows)),
+            &[b"x", b"v", b"q"],
+            None,
+            arriving,
+            || {},
+        );
+        let zoom = seen
+            .iter()
+            .filter_map(|seen| said(&seen.text()))
+            .next_back();
+        assert!(zoom.is_some(), "{page:?} in {rows} rows");
+    }
+}
