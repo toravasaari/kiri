@@ -562,10 +562,12 @@ impl Shared {
 
     /// The worker to ask `what` of: the one that lives, or a new one that has
     /// opened the document when there is none or it has ended. A reload ends
-    /// the one that lives, and so does a version the owner does not show. The
-    /// new one must find what the owner shows, or the file changed, unless it
-    /// is for an open after a reload. No new one starts for a page of a file
-    /// found changed, nor for a document at its limit.
+    /// the one that lives, and a page ends one of a version the owner does not
+    /// show. An open may be answered by a worker of a version not shown: an
+    /// open before it may have used up its reload. The new one must find what
+    /// the owner shows, or the file changed, unless it is for an open after a
+    /// reload. No new one starts for a page of a file found changed, nor for a
+    /// document at its limit.
     fn worker(&self, state: &mut State, what: For) -> Result<Running, Failure> {
         if self.renew.swap(false, Ordering::SeqCst) {
             state.reload();
@@ -580,7 +582,7 @@ impl Shared {
         // tell its end against the next request.
         if let Some(running) = state.worker.take()
             && !running.ended()
-            && state.shows(&running.pages)
+            && (what == For::Open || state.shows(&running.pages))
         {
             return Ok(running);
         }

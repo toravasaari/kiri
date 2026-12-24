@@ -236,6 +236,28 @@ fn a_page_after_an_answer_that_was_dropped_is_not_of_its_version() {
     fake.end();
 }
 
+#[test]
+fn two_opens_after_two_reloads_close_together_both_list_the_new_pages() {
+    let fake = on_file(File::Version(1));
+    fake.open().unwrap();
+    let (done, _drawn) = mpsc::channel();
+    let gate = held(&fake, &done);
+    fake.becomes(File::Version(2));
+    // Both reloads come before the first open runs, which uses them up.
+    let (sender, opened) = mpsc::channel();
+    for _ in 0..2 {
+        assert!(fake.handle().reload());
+        let sender = sender.clone();
+        fake.handle().open(move |result| {
+            let _ = sender.send(result.map(|pages| pages.sizes.len()));
+        });
+    }
+    drop(gate);
+    let next = || opened.recv_timeout(WAIT).unwrap();
+    assert_eq!((next(), next()), (Ok(2), Ok(2)));
+    fake.end();
+}
+
 /// What happens to a document, one after the other.
 #[derive(Clone, Copy, Debug)]
 enum Event {
