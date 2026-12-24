@@ -673,8 +673,7 @@ impl Origin<'_, '_> {
             };
             let held = (images, &copies, self.prepared);
             let planned = self.planned.iter().map(|job| &job.key);
-            let unplanned = |top: &Note| eviction::unplanned_pages(images, planned, Some(top));
-            let kept = (self.return_screen.as_slice(), unplanned);
+            let kept = (self.return_screen.as_slice(), planned);
             self.lets_go = eviction::lets_go(held, self.budget, top, kept);
         }
     }

@@ -656,11 +656,11 @@ impl Order<'_> {
 /// as the first does when every picture was read before the pager opened;
 /// the pager ends such a round. `top` is called only when the store is
 /// over the budget, so that otherwise no line is walked.
-pub fn lets_go(
+pub fn lets_go<'k>(
     (images, copies, prepared): (&Images, &Copies, u64),
     budget: u64,
     top: impl FnOnce() -> Note,
-    (return_screen, unplanned): (&[ImageKey], impl FnOnce(&Note) -> Vec<ImageKey>),
+    (return_screen, planned): (&[ImageKey], impl IntoIterator<Item = &'k ImageKey>),
 ) -> bool {
     if total(images, copies, prepared) <= budget {
         return false;
@@ -674,7 +674,7 @@ pub fn lets_go(
         cut: false,
     };
     let top = top();
-    let unplanned = unplanned(&top);
+    let unplanned = unplanned_pages(images, planned, Some(&top));
     let deck = [Some(&under), Some(&top)];
     !evictions((images, copies, prepared), budget, (&deck, &unplanned)).is_empty()
 }

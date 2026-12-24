@@ -344,7 +344,7 @@ fn a_round_would_let_go_only_of_the_tops_pictures_past_the_budget() {
         (&images, &Copies::default(), 0),
         1200,
         unwalked,
-        (&keys(&["back"]), |_: &Note| Vec::new())
+        (&keys(&["back"]), [])
     ));
     // With 800, `near` fits beside `a`, unless the return screen is kept
     // first.
@@ -352,13 +352,13 @@ fn a_round_would_let_go_only_of_the_tops_pictures_past_the_budget() {
         (&images, &Copies::default(), 0),
         800,
         top,
-        (&[], |_: &Note| Vec::new())
+        (&[], [])
     ));
     assert!(lets_go(
         (&images, &Copies::default(), 0),
         800,
         top,
-        (&keys(&["back"]), |_: &Note| Vec::new())
+        (&keys(&["back"]), [])
     ));
     // Only what is in view: nothing would go.
     let alone = || note(&["a"], &["a"], &["a"]);
@@ -366,7 +366,7 @@ fn a_round_would_let_go_only_of_the_tops_pictures_past_the_budget() {
         (&images, &Copies::default(), 0),
         100,
         alone,
-        (&[], |_: &Note| Vec::new())
+        (&[], [])
     ));
 }
 
@@ -578,13 +578,13 @@ fn the_prepared_stills_count_toward_the_budget() {
         (&images, &Copies::default(), 0),
         800,
         walked,
-        (&[], |_: &Note| Vec::new())
+        (&[], [])
     ));
     assert!(lets_go(
         (&images, &Copies::default(), 300),
         800,
         walked,
-        (&[], |_: &Note| Vec::new())
+        (&[], [])
     ));
 }
 
@@ -605,14 +605,9 @@ fn the_copies_count_toward_the_budget() {
         (&images, &Copies::default(), 0),
         800,
         walked,
-        (&[], |_: &Note| Vec::new())
+        (&[], [])
     ));
-    assert!(lets_go(
-        (&images, &held, 0),
-        800,
-        walked,
-        (&[], |_: &Note| Vec::new())
-    ));
+    assert!(lets_go((&images, &held, 0), 800, walked, (&[], [])));
 }
 
 /// The copies of `gone`, in the order they go.
