@@ -382,3 +382,47 @@ fn an_old_width_that_the_budget_lets_go_of_is_held_by_no_stand_in() {
         uncounted.len()
     );
 }
+
+#[test]
+fn a_page_in_view_keeps_its_stand_in_over_the_budget() {
+    // The budget holds less than one page. After `Z`, page 2 comes at its new
+    // width, which starts a round that lets go of what it can, and page 1,
+    // in view above it, waits on: its old picture stays to stand in.
+    let mut keys: Vec<&[u8]> = vec![b"x", b"Z"];
+    keys.extend([b"".as_slice(); 12]);
+    keys.push(b"q");
+    let (_, inputs) = drive_inputs(
+        &pages(10),
+        &keys,
+        Some(1_000_000),
+        |terminal, runner| {
+            let noted = runner.clone();
+            terminal.hook = Some(Box::new(move |_| {
+                for (key, arrival) in noted.0.borrow_mut().drain(..) {
+                    let ImageKey::Page { number, width, .. } = key else {
+                        continue;
+                    };
+                    if !arrival.stopped() && (width == 800 || number == 2) {
+                        let picture = image::RgbaImage::new(width, width / 2);
+                        arrival.come(Ok(Source::Raster(picture.into())));
+                    }
+                }
+            }));
+        },
+        || {},
+    );
+    let first = ImageKey::Page {
+        document: 0,
+        number: 1,
+        width: 720,
+    };
+    let stand = inputs.images.placeholder(&first);
+    assert!(matches!(stand, Some(Placeholder::Old(_))), "{stand:?}");
+    let second = ImageKey::Page {
+        document: 0,
+        number: 2,
+        width: 720,
+    };
+    assert!(inputs.images.get(&second).is_some(), "page 2 came");
+    assert!(inputs.images.held_bytes() > 1_000_000, "over the budget");
+}
