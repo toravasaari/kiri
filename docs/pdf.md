@@ -296,7 +296,8 @@ own and may change in any version.
 - **Core dumps.** The worker asks for none, so a crash should leave no copy of
   its memory on the disk. A system that hands core dumps to a program of its
   own may still keep one; this was not measured.
-- **macOS.** The limits have been tested only on Linux.
+- **macOS.** The tests of the CPU and memory limits pass there too, but the
+  measurements on this page were made only on Linux.
 - **A file cut short while a page is drawn.** The worker should end and the
   page show `the file changed, reload`. This has not been tested with a real
   file.
