@@ -170,9 +170,9 @@ struct Shared {
     group: Arc<Mutex<Option<Pid>>>,
     /// What only the handle's thread changes.
     state: Mutex<State>,
-    /// The regions whose text the pages drawn since the document was last
-    /// read lack. It has a lock of its own, not that of `state`, which is
-    /// held while a page is drawn, so that asking never waits for one.
+    /// The regions whose text the pages drawn of the baseline lack. It has a
+    /// lock of its own, not that of `state`, which is held while a page is
+    /// drawn, so that asking never waits for one.
     missing: Mutex<BTreeSet<Region>>,
 }
 
@@ -389,8 +389,10 @@ impl Handle {
 
     /// Notes that the owner shows `pages` from now on, which an open answered:
     /// a page asked for after this is of their version, or is told that the
-    /// file changed. It does not wait for the request at work.
+    /// file changed. The regions that the pages shown before lacked are
+    /// forgotten. It does not wait for the request at work.
     pub(crate) fn adopt(&self, pages: Pages) {
+        lock(&self.shared.missing).clear();
         // Through the queue, since the state is locked while a request is at
         // work, and ahead, before the pages asked for after it.
         let key = ImageKey::from(String::new());
@@ -433,8 +435,8 @@ impl Handle {
 
 impl Handle {
     /// The regions whose text is left out of the pages drawn so far, for
-    /// want of a font. It does not wait for the page at work. A reload
-    /// forgets them when the next request starts.
+    /// want of a font. It does not wait for the page at work.
+    /// [`Handle::adopt`] forgets them; a reload that fails does not.
     pub(crate) fn missing_fonts(&self) -> BTreeSet<Region> {
         lock(&self.shared.missing).clone()
     }
@@ -567,7 +569,6 @@ impl Shared {
     fn worker(&self, state: &mut State, what: For) -> Result<Running, Failure> {
         if self.renew.swap(false, Ordering::SeqCst) {
             state.reload();
-            lock(&self.missing).clear();
         }
         // The first open after a reload has a worker of its own: one that a
         // page started since then may have opened the file before it changed.

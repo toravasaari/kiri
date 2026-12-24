@@ -1006,12 +1006,17 @@ fn a_new_worker_after_a_crash_keeps_the_regions() {
 }
 
 #[test]
-fn a_reload_forgets_the_regions() {
+fn a_reload_forgets_the_regions_once_the_new_pages_are_shown() {
     let fake = lacking(":");
+    assert_eq!(fake.open().unwrap().sizes.len(), 2);
     assert_eq!(height(fake.page(1)), 1);
-    assert!(fake.handle().reload());
-    // Not at once, but when the next request starts.
     assert_eq!(missing(&fake), [Region::Japan]);
+    assert!(fake.handle().reload());
+    let opened = fake.open_unshown();
+    assert_eq!(missing(&fake), [Region::Japan]);
+    assert!(fake.show(&opened));
+    // At once: the pages shown now lack nothing known yet.
+    assert_eq!(missing(&fake), []);
     assert_eq!(height(fake.page(2)), 2);
     assert_eq!(missing(&fake), [Region::Korea]);
 }
@@ -1033,6 +1038,20 @@ fn pages_shown_are_noted_before_a_page_that_is_wanted_first() {
     drop(gate);
     assert_eq!(height(page.recv_timeout(WAIT).unwrap()), 2);
     fake.end();
+}
+
+#[test]
+fn a_reload_that_fails_keeps_the_regions_of_the_pages_shown() {
+    let fake = lacking(":");
+    assert_eq!(fake.open().unwrap().sizes.len(), 2);
+    assert_eq!(height(fake.page(1)), 1);
+    std::fs::write(fake.dir.join("pages"), "huge").unwrap();
+    assert!(fake.handle().reload());
+    assert!(fake.open().is_err());
+    assert_eq!(missing(&fake), [Region::Japan]);
+    std::fs::write(fake.dir.join("pages"), "2").unwrap();
+    assert_eq!(height(fake.page(2)), 2);
+    assert_eq!(missing(&fake), [Region::Japan, Region::Korea]);
 }
 
 #[test]
