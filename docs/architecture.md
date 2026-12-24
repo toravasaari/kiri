@@ -439,19 +439,21 @@ pictures past it take more than the budget; at the start of the next round, when
 the store holds more than the budget, the pager lets go of the pixels of
 those the notes do not protect (`src/session/eviction.rs`): the pictures in
 view are always kept, then the screen the view under the top shows when one
-goes back to it, then the nearest while they fit. Those of covered views go
-first, then the top's, each shown longest ago first. When nothing arrives to
-end a round, as when every picture was read before the pager opened, the
-pager ends it once a frame finds the store over the budget with pictures to
-let go of. A picture let go of
-keeps its size, so it is laid out as a box of the same rows, and the
-layouts kept with its pixels are dropped; it is read again when it is
-protected again, also while the view scrolls. Only image files decoded go:
-not diagrams, headings, nor a picture
-shown in the middle of text. Such a picture that was never read is measured
-first, by a load that reads its size with no pixel decoded: it then lays
-out as one let go of, and is decoded only once it is protected. The status
-line's `[rendering: n/m]` counts the decodes, not the measures.
+goes back to it, then the nearest while they fit. Before any of those go the
+pages of a PDF at a width that nothing plans, as after a zoom, but for the one
+that stands in for a page in view; they are forgotten, and no stand-in keeps
+their pixels. Those of covered views go next, then the top's, each shown longest
+ago first. When nothing arrives to end a round, as when every picture was read
+before the pager opened, the pager ends it once a frame finds the store over the
+budget with pictures to let go of. Any other picture let go of keeps its size,
+so it is laid out as a box of the same rows, and the layouts kept with its
+pixels are dropped; it is read again when it is protected again, also while the
+view scrolls. Only image files decoded and the pages of a PDF go: not diagrams,
+headings, nor a picture shown in the middle of text. An image file that may go
+and was never read is measured first, by a load that reads its size with no
+pixel decoded: it then lays out as one let go of, and is decoded only once it is
+protected. The status line's `[rendering: n/m]` counts the decodes, not the
+measures.
 
 The presenter (`src/present/presenter.rs`) keeps what the screen shows, so
 a pager frame writes only the rows that changed since the last one, such as
