@@ -34,7 +34,8 @@ pub fn zoom_step(zoom: u16, larger: bool) -> u16 {
 pub fn font_size(one: &Look, cell_height: u16, zoom: u16) -> f32 {
     let size = one.pixels.font_size * f32::from(cell_height);
     // The factor is exactly 1 at 100 %, which leaves the size as it was.
-    (size * (f32::from(zoom) / 100.0)).round()
+    // At least one pixel, as `v` zooms a page of a PDF down to 1 %.
+    (size * (f32::from(zoom) / 100.0)).round().max(1.0)
 }
 
 /// How reading mode draws text in the look `one` on a terminal with `caps`: its

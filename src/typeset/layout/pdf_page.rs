@@ -10,11 +10,19 @@
 
 use super::centred::pad_picture;
 use super::{Layout, image_rows};
-use crate::typeset::images::ImageKey;
-use crate::typeset::images::size::{Placement, Shows, page_fit, page_rows};
+use crate::typeset::images::size::{PageRoom, Placement, Shows, page_fit, page_rows};
+use crate::typeset::images::{ImageKey, Images};
 use crate::typeset::model::{Inline, PdfPage};
 use crate::typeset::rendition::{self, PictureState};
 use crate::typeset::style::{Line, Style};
+
+/// Whether `page` failed to draw at the width it has in `room`, so that the
+/// lines of the reason stand in its place; `keys` is the number of its
+/// document, as its picture's key carries.
+pub(crate) fn page_failed(images: &Images, page: &PdfPage, room: PageRoom, keys: usize) -> bool {
+    let key = ImageKey::page(page, room).in_document(keys);
+    matches!(images.get(&key), Some(Err(_)))
+}
 
 impl Layout<'_> {
     /// Whether `page` is drawn: a picture, or the stand-in of one far from
@@ -22,8 +30,7 @@ impl Layout<'_> {
     /// drawn. A drawn page joins the drawn page before it with no blank line.
     pub(super) fn pdf_page_drawn(&self, page: &PdfPage) -> bool {
         let room = self.looks.page;
-        let key = ImageKey::page(page, room).in_document(self.keys);
-        !matches!(self.images.get(&key), Some(Err(_)))
+        !page_failed(self.images, page, room, self.keys)
             && self.caps.draws_images()
             && page_fit(page.points(), room).is_some()
     }

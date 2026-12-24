@@ -8,7 +8,9 @@
 //! the next, so that a build that the loads prefer does not wait behind a
 //! long one for more than a piece. What waits runs in the order the loads
 //! prefer ([`Order`], which the runner's `prefer` tells), and by when it came
-//! among the pictures of the same place in it.
+//! among the pictures of the same place in it. A task that is no picture's may
+//! go before them all (`Task::ahead`), as the open of a PDF does in the queue
+//! of its worker's handle.
 //!
 //! The pool has at most two threads. The work is done a piece of frames at
 //! a time (`typeset::images::build::Build`), each piece's frames prepared
@@ -82,6 +84,8 @@ pub(crate) enum Handed {
 pub(crate) struct Task {
     picture: ImageKey,
     stop: Arc<AtomicBool>,
+    /// Whether it goes before every picture, whatever the order says.
+    ahead: bool,
     piece: Box<dyn FnMut() -> Step + Send>,
 }
 
@@ -102,7 +106,16 @@ impl Task {
         Task {
             picture,
             stop,
+            ahead: false,
             piece: Box::new(piece),
+        }
+    }
+
+    /// This task, to go before every one that is not ahead too.
+    pub(crate) fn ahead(self) -> Self {
+        Task {
+            ahead: true,
+            ..self
         }
     }
 
@@ -307,10 +320,10 @@ fn work(shared: &Mutex<Waiting>, order: &Order) {
     thread.counted = false;
 }
 
-/// The work to do a piece of next: the first in the order `order` tells,
-/// of the same place the one that came first. The work that was stopped is
-/// dropped unstarted. `None` when none is left, which this thread is then no
-/// longer counted among the lane's.
+/// The work to do a piece of next: what goes ahead, and then the first in the
+/// order `order` tells, of the same place the one that came first. The work
+/// that was stopped is dropped unstarted. `None` when none is left, which this
+/// thread is then no longer counted among the lane's.
 fn next(shared: &Mutex<Waiting>, order: &Order) -> Option<(u64, Task)> {
     let first = order.get();
     let mut waiting = lock(shared);
@@ -325,7 +338,8 @@ fn next(shared: &Mutex<Waiting>, order: &Order) -> Option<(u64, Task)> {
 /// consumer that waits for work.
 fn take(tasks: &mut Vec<(u64, Task)>, first: &HashMap<ImageKey, usize>) -> Option<(u64, Task)> {
     let stopped = |(_, task): &(u64, Task)| task.stopped();
-    let place = |_, (number, task): &(u64, Task)| Some((rank(first, &task.picture), *number));
+    let place =
+        |_, (number, task): &(u64, Task)| Some((!task.ahead, rank(first, &task.picture), *number));
     take_first(tasks, stopped, place)
 }
 

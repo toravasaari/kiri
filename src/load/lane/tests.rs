@@ -49,6 +49,20 @@ fn work_that_waits_goes_in_the_order_the_loads_prefer_and_then_as_it_came() {
 }
 
 #[test]
+fn work_that_goes_ahead_is_done_before_what_the_loads_prefer_and_as_it_came() {
+    let (lane, noted) = (Lane::new(0, Order::default()), Log::default());
+    lane.order.set(first(&["near"]));
+    for name in ["far", "near"] {
+        lane.add(noting(name, 1, &noted).0);
+    }
+    for name in ["open", "again"] {
+        lane.add(noting(name, 1, &noted).0.ahead());
+    }
+    lane.work_here();
+    assert_eq!(log(&noted), ["open", "again", "near", "far"]);
+}
+
+#[test]
 fn a_long_build_does_not_hold_a_nearer_one_for_more_than_a_piece() {
     let (lane, noted) = (Arc::new(Lane::new(0, Order::default())), Log::default());
     lane.order.set(first(&["near", "long"]));

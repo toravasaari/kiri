@@ -643,11 +643,16 @@ impl SourceFiles for PlatformFiles<'_> {
         let Some((look, opened)) = self.opened.take() else {
             return (None, Reloaded::Failed("no reread is waiting".to_owned()));
         };
-        let document = opened.and_then(|pages| pdf::pages_document(&pages));
-        let document = match document {
-            Ok(document) => document,
+        let opened = opened.and_then(|pages| Ok((pdf::pages_document(&pages)?, pages)));
+        let (document, pages) = match opened {
+            Ok(opened) => opened,
             Err(why) => return (look, Reloaded::Failed(why)),
         };
+        // Only now: an open that failed, was dropped or has no pages leaves
+        // the pages shown, and the worker draws those or none.
+        if let Some(worker) = &self.pdf {
+            worker.adopt(pages);
+        }
         // Whatever the old version's pages were, the new version draws its own.
         crate::images::reload_pages(job.document, images, loads);
         (look, Reloaded::Document(document))
@@ -692,12 +697,13 @@ impl PlatformFiles<'_> {
                 Reloaded::Failed("no worker to open it again".to_owned()),
             );
         };
+        // The pages asked before are the owner's to stop, before the reload,
+        // so that the worker's handle starts none of them ahead of the open.
+        crate::images::stop_pages(job.document, loads);
         if !worker.reload() {
             let why = "a PDF from standard input cannot be read again";
             return (read, Reloaded::Failed(why.to_owned()));
         }
-        // The pages asked before are the owner's to stop (`Handle::reload`).
-        crate::images::stop_pages(job.document, loads);
         let loading = loading(self.context, self.settings, self.adjusted, caps);
         let job = crate::images::asking(
             pdf::open_key(job.document),

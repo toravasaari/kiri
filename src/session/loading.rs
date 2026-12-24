@@ -199,6 +199,16 @@ pub fn starting<'k>(
 /// `None` for any other key, or when `images` holds no picture of
 /// the page.
 pub fn old_before(key: &ImageKey, images: &Images) -> Option<Placeholder> {
+    let (_, image) = nearest_width(key, images)?;
+    Some(Placeholder::Old(image.clone()))
+}
+
+/// The picture loaded of the page `key` is of that is nearest its width, with
+/// its own key; `None` when `key` is no page's, or no width of it is loaded.
+pub(crate) fn nearest_width<'a>(
+    key: &ImageKey,
+    images: &'a Images,
+) -> Option<(&'a ImageKey, &'a Source)> {
     let ImageKey::Page {
         document,
         number,
@@ -217,11 +227,38 @@ pub fn old_before(key: &ImageKey, images: &Images) -> Option<Placeholder> {
                     width: w,
                 },
                 Ok(image),
-            ) if (d, n) == (document, number) => Some((w.abs_diff(*width), image)),
+            ) if (d, n) == (document, number) => Some((w.abs_diff(*width), other, image)),
             _ => None,
         });
-    let (_, nearest) = same.min_by_key(|(distance, _)| *distance)?;
-    Some(Placeholder::Old(nearest.clone()))
+    let (_, other, image) = same.min_by_key(|&(distance, ..)| distance)?;
+    Some((other, image))
+}
+
+/// Stands in anew for each page that `gone` names a picture of and that an
+/// old picture stands in for: from the pictures `images` holds now, the one
+/// nearest in width, and else as nothing. A stand-in shares the pixels of the
+/// picture it was made of, so one that outlived it would hold them outside
+/// the store, which is all that the budget counts.
+pub fn restand_pages(images: &mut Images, gone: &[ImageKey]) {
+    let page = |key: &ImageKey| match key {
+        ImageKey::Page {
+            document, number, ..
+        } => Some((*document, *number)),
+        _ => None,
+    };
+    let pages: HashSet<_> = gone.iter().filter_map(page).collect();
+    if pages.is_empty() {
+        return;
+    }
+    let stale: Vec<ImageKey> = (images.stand_ins())
+        .filter(|key| page(key).is_some_and(|page| pages.contains(&page)))
+        .filter(|key| matches!(images.placeholder(key), Some(Placeholder::Old(_))))
+        .cloned()
+        .collect();
+    for key in stale {
+        let stand = old_before(&key, images).unwrap_or(Placeholder::Unsized);
+        images.wait(key, stand);
+    }
 }
 
 /// Lets go of the pictures of the pages `came`, at the widths other than
@@ -255,9 +292,12 @@ pub fn drop_old_widths<'k>(
         .filter(|key| came.iter().any(|new| same_page(new, key)))
         .cloned()
         .collect();
-    for key in old {
-        images.remove(&key);
+    for key in &old {
+        images.remove(key);
     }
+    // A page at a width that was passed may have come: the newest width's
+    // stand-in was made of a picture that is now gone.
+    restand_pages(images, &old);
 }
 
 /// Lets go of what stands in for the pages of the documents `planned` names,

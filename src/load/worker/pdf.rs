@@ -113,18 +113,10 @@ fn within(count: usize) -> Result<(), String> {
 
 /// The identity of `file` now, from `fstat` of its descriptor.
 fn identity(file: &File) -> Result<FileIdentity, String> {
-    use std::os::unix::fs::MetadataExt;
-
     let stat = file
         .metadata()
         .map_err(|error| format!("cannot read what the file is: {error}"))?;
-    Ok(FileIdentity {
-        device: stat.dev(),
-        inode: stat.ino(),
-        size: stat.size(),
-        // Within a second, so it fits.
-        modified: (stat.mtime(), u32::try_from(stat.mtime_nsec()).unwrap_or(0)),
-    })
+    Ok(FileIdentity::of(&stat))
 }
 
 /// The file at `path`, opened to be read. A FIFO or a device is opened

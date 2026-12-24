@@ -106,8 +106,26 @@ impl Fake {
             .unwrap()
     }
 
-    /// The pages of the document, or why there are none.
+    /// The pages of the document, or why there are none; those that came are
+    /// shown from then on, as the pager shows them.
     fn open(&self) -> Result<Pages, Failure> {
+        let opened = self.open_unshown();
+        self.show(&opened);
+        opened
+    }
+
+    /// Takes in what an open came to, as the pager does: it shows pages that
+    /// came, and refuses a document of none.
+    fn show(&self, opened: &Result<Pages, Failure>) -> bool {
+        let listed = opened.as_ref().ok().filter(|pages| !pages.sizes.is_empty());
+        if let Some(pages) = listed {
+            self.handle().adopt(pages.clone());
+        }
+        listed.is_some()
+    }
+
+    /// What an open came to, which nobody shows yet.
+    fn open_unshown(&self) -> Result<Pages, Failure> {
         let (sender, receiver) = mpsc::channel();
         self.handle().open(move |result| {
             let _ = sender.send(result);
@@ -574,6 +592,7 @@ fn a_new_worker_that_finds_other_pages_tells_that_the_file_changed() {
     assert_eq!(fake.page(2), Err(Failure::Changed));
     assert_eq!(fake.pids().len(), 2);
     assert!(fake.handle().reload());
+    assert_eq!(fake.open().unwrap().sizes.len(), 3);
     assert_eq!(height(fake.page(2)), 2);
     assert_eq!(fake.pids().len(), 3);
     fake.end();
@@ -589,6 +608,53 @@ fn a_new_worker_that_finds_another_file_tells_that_the_file_changed() {
     assert!(fake.page(1).is_err());
     // The same pages in another file: the identity alone tells.
     std::fs::write(fake.dir.join("ident"), "8").unwrap();
+    assert_eq!(fake.page(2), Err(Failure::Changed));
+    fake.end();
+}
+
+#[test]
+fn a_file_that_cannot_be_opened_and_is_the_same_says_its_own_reason() {
+    // As after `chmod 000`: a real file, whose identity the open tells.
+    let dir = Scratch::new("worker-same-file");
+    let file = dir.join("a.pdf");
+    std::fs::write(&file, "%PDF-1.7").unwrap();
+    let FileIdentity {
+        device,
+        inode,
+        size,
+        modified: (seconds, nanoseconds),
+    } = FileIdentity::of(&std::fs::metadata(&file).unwrap());
+    let script = format!(
+        r#"echo $$ >> '{at}/pids'
+        while read -r w a b; do
+          if [ $w = page ]; then {CRASH}; fi
+          dd bs=1 count=$b of=/dev/null 2>/dev/null
+          if [ -e '{at}/denied' ]; then
+            printf 'ERROR 20\ncannot open the file'
+          else
+            printf 'FILE 0 {device} {inode} {size} {seconds} {nanoseconds}\n'
+            printf 'PAGES 8 2\n1 1\n1 1\n'
+          fi
+        done"#,
+        at = dir.display()
+    );
+    let (source, spawn) = (Source::Path(file.clone()), spawn::script(&script));
+    let handle = Handle::start_with(source, spawn, rules(), Order::default()).unwrap();
+    let fake = Fake {
+        handle: Some(handle),
+        dir,
+    };
+    fake.open().unwrap();
+    std::fs::write(fake.dir.join("denied"), "").unwrap();
+    assert_eq!(fake.page(1).map(|page| page.height()), crashed());
+    let denied = Err(Failure::Undrawn("cannot open the file".into()));
+    assert_eq!(fake.page(2), denied);
+    // Its reason, and not a change that would stop every page until `r`.
+    std::fs::remove_file(fake.dir.join("denied")).unwrap();
+    assert_eq!(fake.page(2).map(|page| page.height()), crashed());
+    // Another file at the path is a change.
+    std::fs::write(fake.dir.join("denied"), "").unwrap();
+    std::fs::write(&file, "%PDF-1.7 and more").unwrap();
     assert_eq!(fake.page(2), Err(Failure::Changed));
     fake.end();
 }
@@ -940,6 +1006,7 @@ fn a_changed_file_one_end_short_of_the_limit_is_told_and_a_reload_starts_a_worke
     assert_eq!(fake.page(1), Err(Failure::Changed));
     assert_eq!(fake.pids().len(), MOST_ENDED);
     assert!(fake.handle().reload());
+    assert_eq!(fake.open().unwrap().sizes.len(), 3);
     assert_eq!(height(fake.page(1)), 1);
     assert_eq!(fake.pids().len(), MOST_ENDED + 1);
     fake.end();
@@ -986,12 +1053,87 @@ fn a_new_worker_after_a_crash_keeps_the_regions() {
 }
 
 #[test]
-fn a_reload_forgets_the_regions() {
+fn a_reload_forgets_the_regions_once_the_new_pages_are_shown() {
     let fake = lacking(":");
+    assert_eq!(fake.open().unwrap().sizes.len(), 2);
     assert_eq!(height(fake.page(1)), 1);
-    assert!(fake.handle().reload());
-    // Not at once, but when the next request starts.
     assert_eq!(missing(&fake), [Region::Japan]);
+    assert!(fake.handle().reload());
+    let opened = fake.open_unshown();
+    assert_eq!(missing(&fake), [Region::Japan]);
+    assert!(fake.show(&opened));
+    // At once: the pages shown now lack nothing known yet.
+    assert_eq!(missing(&fake), []);
     assert_eq!(height(fake.page(2)), 2);
     assert_eq!(missing(&fake), [Region::Korea]);
 }
+
+#[test]
+fn pages_shown_are_noted_before_a_page_that_is_wanted_first() {
+    let order = Order::default();
+    let fake = Fake::with(DRAW, rules(), order.clone());
+    order.set(HashMap::from([("p2".into(), 0)]));
+    fake.open().unwrap();
+    std::fs::write(fake.dir.join("pages"), "3").unwrap();
+    assert!(fake.handle().reload());
+    let opened = fake.open_unshown();
+    // Held at page 1 of the version before, which finds the change.
+    let (done, _) = mpsc::channel();
+    let gate = held(&fake, &done);
+    assert!(fake.show(&opened));
+    let page = fake.ask(2, &Arc::default());
+    drop(gate);
+    assert_eq!(height(page.recv_timeout(WAIT).unwrap()), 2);
+    fake.end();
+}
+
+#[test]
+fn a_reload_that_fails_keeps_the_regions_of_the_pages_shown() {
+    let fake = lacking(":");
+    assert_eq!(fake.open().unwrap().sizes.len(), 2);
+    assert_eq!(height(fake.page(1)), 1);
+    std::fs::write(fake.dir.join("pages"), "huge").unwrap();
+    assert!(fake.handle().reload());
+    assert!(fake.open().is_err());
+    assert_eq!(missing(&fake), [Region::Japan]);
+    std::fs::write(fake.dir.join("pages"), "2").unwrap();
+    assert_eq!(height(fake.page(2)), 2);
+    assert_eq!(missing(&fake), [Region::Japan, Region::Korea]);
+}
+
+#[test]
+fn an_open_that_waits_goes_before_the_pages_that_came_first_and_are_wanted_first() {
+    let order = Order::default();
+    let fake = Fake::with(DRAW, rules(), order.clone());
+    order.set(HashMap::from([("p2".into(), 0), ("p3".into(), 1)]));
+    let (done, told) = mpsc::channel();
+    let gate = held(&fake, &done);
+    let ask = |number: usize| {
+        let (done, page) = (
+            done.clone(),
+            Page {
+                number,
+                width: 1,
+                tallest: 100,
+            },
+        );
+        let key = ImageKey::from(format!("p{number}"));
+        fake.handle().page(key, page, Arc::default(), move |_| {
+            let _ = done.send(number);
+        });
+    };
+    ask(3);
+    ask(4);
+    assert!(fake.handle().reload());
+    let opened = done.clone();
+    fake.handle().open(move |_| {
+        let _ = opened.send(0);
+    });
+    ask(2);
+    drop(gate);
+    let order: Vec<usize> = (0..5).map(|_| told.recv_timeout(WAIT).unwrap()).collect();
+    assert_eq!(order, [1, 0, 2, 3, 4], "0 is the open");
+    fake.end();
+}
+
+mod versions_props;

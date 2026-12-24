@@ -283,8 +283,11 @@ pub(crate) enum Effect {
     SetZoom(u16),
     /// Set the page's background colour, or none for the terminal's own.
     SetBackground(Option<Color>),
-    /// Read the document again; what it came to is [`Msg::Reloaded`].
-    Reload,
+    /// Read the document again, or, when `answer`, take in what a reread
+    /// that waited was answered; what it came to is [`Msg::Reloaded`]. Only
+    /// [`Msg::Answered`] takes the answer in: a reread asked for once it came
+    /// drops it, as the file may have changed since, and asks the files again.
+    Reload { answer: bool },
     /// Fit the columns of the long tables of the document, once it is read,
     /// to all their rows: the next layout's widths come from them.
     Widths,
@@ -310,7 +313,7 @@ impl Effect {
                 | Self::SetSnap(_)
                 | Self::SetZoom(_)
                 | Self::SetBackground(_)
-                | Self::Reload
+                | Self::Reload { .. }
                 | Self::Widths
                 | Self::Relayout { .. }
                 | Self::Turn(_)
@@ -318,7 +321,7 @@ impl Effect {
     }
 
     /// The kind of the effect, for the lists that tests compare and for
-    /// panics: `Relayout` and `Turn` are one kind each.
+    /// panics: `Reload`, `Relayout` and `Turn` are one kind each.
     #[cfg(test)]
     pub(crate) fn kind(&self) -> &'static str {
         match self {
@@ -346,7 +349,7 @@ impl Effect {
             Effect::SetSnap(_) => "set snap",
             Effect::SetZoom(_) => "set zoom",
             Effect::SetBackground(_) => "set background",
-            Effect::Reload => "reload",
+            Effect::Reload { .. } => "reload",
             Effect::Widths => "widths",
             Effect::Relayout { .. } => "relayout",
             Effect::Turn(_) => "turn",
@@ -396,7 +399,7 @@ pub(crate) fn step(pager: &mut Pager, msg: Msg) -> Vec<Effect> {
         Msg::Reloaded(reply, now) => reloaded(pager, reply, now),
         // What ends the layout for any reload: the tint of a change is
         // cleared, the place is kept, and the watches start afresh.
-        Msg::Answered => finish(pager, vec![Effect::Reload]),
+        Msg::Answered => finish(pager, vec![Effect::Reload { answer: true }]),
         Msg::Settings(checked) => settings_checked(pager, checked),
     }
 }
@@ -535,7 +538,7 @@ impl Pager<'_, '_> {
 fn finish(pager: &mut Pager, mut effects: Vec<Effect>) -> Vec<Effect> {
     let reload = effects
         .iter()
-        .any(|effect| matches!(effect, Effect::Reload));
+        .any(|effect| matches!(effect, Effect::Reload { .. }));
     if reload {
         pager.state.document_mut().changed = None;
         pager.state.polls.reread();
@@ -547,7 +550,7 @@ fn finish(pager: &mut Pager, mut effects: Vec<Effect>) -> Vec<Effect> {
         let closes = |effect: &Effect| {
             matches!(
                 effect,
-                Effect::Relayout { .. } | Effect::Turn(_) | Effect::Reload | Effect::Quit
+                Effect::Relayout { .. } | Effect::Turn(_) | Effect::Reload { .. } | Effect::Quit
             )
         };
         match effects.iter().position(Effect::ends) {
@@ -672,7 +675,7 @@ fn changed(pager: &mut Pager, looks: Vec<Looked>) -> Vec<Effect> {
             pager.state.polls.taken_in(&what, look);
         }
         // The file of the settings, if it is still as it is, calls again.
-        return finish(pager, vec![Effect::Reload]);
+        return finish(pager, vec![Effect::Reload { answer: false }]);
     }
     if let Some(why) = gone {
         pager.state.told = Some(Told::new(why));

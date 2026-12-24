@@ -1054,6 +1054,28 @@ fn the_font_size_is_a_fraction_of_the_cell_height_at_the_zoom_rounded_once() {
 }
 
 #[test]
+fn the_area_and_its_font_are_at_least_one_at_every_zoom_and_window() {
+    use crate::typeset::reading::pen::Area;
+    let one = Resolved::new(&Theme::default(), &kitty(80));
+    // `v` zooms a page of a PDF down to 1 %.
+    for cell_height in [1, 2, 6, 20, 80] {
+        let caps = Capabilities {
+            cell_pixels: Some((10, cell_height)),
+            ..kitty(80)
+        };
+        for width in [0, 1, 4, 5, 6, 80, 1000] {
+            for zoom in 1..=200 {
+                let area = Area::of(&one, &caps, width, zoom);
+                assert!(
+                    area.size >= 1.0 && area.area >= 1 && area.column >= 1,
+                    "{width} cells, {cell_height} px, {zoom} %: {area:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn at_150_percent_the_column_is_42_larger_font_sizes_or_the_window() {
     // 24 px text: 1008 px, in an area of 152 of 160 cells.
     let lines = driver::layout(&parse("Text.\n"), &zoomed(kitty(160), 150));

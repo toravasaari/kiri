@@ -537,7 +537,8 @@ change you scrolled into. Otherwise the start goes near the top, below
 three rows of what comes before it (fewer in a window of fewer than
 twelve rows), or the last page shows it. A change in a list, a quote or
 an alert moves the view to the start of that list, quote or alert. `r`
-moves to a change too while following is `auto`.
+moves to a change too while following is `auto`. A PDF is the exception:
+with `auto` it keeps your place, as with `on`, also when `r` is pressed.
 
 `F` in the pager goes from `off` to `on` to `auto` and back to `off`, and
 the status line says `F follow` after the position while following is on

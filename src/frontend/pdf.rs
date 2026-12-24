@@ -119,9 +119,12 @@ pub(super) fn open(
     };
     match opened
         .map_err(|why| open_failure(&why))
-        .and_then(|pages| pages_document(&pages))
+        .and_then(|pages| Ok((pages_document(&pages)?, pages)))
     {
-        Ok(document) => Ok(Ok(Pdf { document, worker })),
+        Ok((document, pages)) => {
+            worker.adopt(pages);
+            Ok(Ok(Pdf { document, worker }))
+        }
         Err(why) => {
             worker.end();
             Ok(Err(why))

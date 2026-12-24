@@ -468,9 +468,10 @@ impl<T: Terminal> Tools<'_, '_, '_, T> {
                         return Ok(closed);
                     }
                     Effect::Widths => closed.widths = true,
-                    Effect::Reload => {
+                    Effect::Reload { answer } => {
                         let job = job.expect("a source to read again");
-                        let Some((reply, now)) = self.reread(pager, job, &mut closed) else {
+                        let Some((reply, now)) = self.reread(pager, (job, answer), &mut closed)
+                        else {
                             return Ok(closed.waits());
                         };
                         onward = Some(step(pager, Msg::Reloaded(reply, now)));
@@ -671,7 +672,9 @@ impl Origin<'_, '_> {
                 note.get_or_insert_with(made).clone()
             };
             let held = (images, &copies, self.prepared);
-            self.lets_go = eviction::lets_go(held, self.budget, top, &self.return_screen);
+            let planned = self.planned.iter().map(|job| &job.key);
+            let kept = (self.return_screen.as_slice(), planned);
+            self.lets_go = eviction::lets_go(held, self.budget, top, kept);
         }
     }
 

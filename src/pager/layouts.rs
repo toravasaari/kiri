@@ -571,7 +571,8 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
             self.tell_missing_fonts();
         }
         // A page at its new width lets go of the pictures of its other
-        // widths, which nothing plans: the budget does not weigh them.
+        // widths, which nothing plans. Those of pages that have not come at it
+        // go when the budget is over, before any other ([`eviction`]).
         let planned = self.tools.source.planned.iter().map(|job| &job.key);
         loading::drop_old_widths(&mut self.tools.inputs.images, &pages, planned);
         self.evict();
@@ -587,8 +588,9 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
         );
         // The window is fitted, so the pages have their new size, and nothing
         // has read the kept place yet.
+        let first = (self.session.view(view)).map(|shown| shown.document(0));
         let next = &mut self.state.document_mut().next;
-        next.scale_place(content, self.tools.inputs);
+        next.scale_place(content, self.tools.inputs, first.unwrap_or(0));
         self.plan(sheet, view);
         (sheet, view, self.tools.inputs.caps.clone())
     }
@@ -632,13 +634,22 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
         let copies = self.tools.source.copied.weigh(reading);
         let (images, budget) = (&mut self.tools.inputs.images, self.tools.source.budget);
         let held = (&*images, &copies, self.tools.source.prepared);
-        let gone = eviction::evictions(held, budget, &notes);
+        let planned = self.tools.source.planned.iter().map(|job| &job.key);
+        let top = notes.last().copied().flatten();
+        let unplanned = eviction::unplanned_pages(images, planned, top);
+        let gone = eviction::evictions(held, budget, (&notes, &unplanned));
         if gone.is_empty() {
             return;
         }
         let mut pixels = HashSet::new();
         for key in gone {
             match key {
+                // A page at a width nothing plans is forgotten: a plan that
+                // comes back to it reads it as one never read.
+                Gone::Pixels(key) if unplanned.contains(&key) => {
+                    images.remove(&key);
+                    pixels.insert(key);
+                }
                 Gone::Pixels(key) => {
                     images.evict(&key);
                     pixels.insert(key);
@@ -646,6 +657,8 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
                 Gone::Copy(key) => self.tools.source.copied.let_go(&key),
             }
         }
+        let removed: Vec<ImageKey> = pixels.iter().cloned().collect();
+        loading::restand_pages(images, &removed);
         // What is left of the copies, those let go of gone. Defensive: a copy
         // is let go of only when no layout holds it, and a layout that shows
         // a picture from a copy holds that copy, so the weights from before
@@ -675,7 +688,8 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
     /// of another width to stand in, the new widths are held (`settling`):
     /// the loads are told, each round, to start and stop nothing until
     /// [`REST`] after the last change of the room, whatever the reader does
-    /// meanwhile. Another change of the room, with a page to stand in or not,
+    /// meanwhile. The loads are held in the same way while a reread waits for
+    /// its answer. Another change of the room, with a page to stand in or not,
     /// moves that time on.
     pub(super) fn plan(&mut self, sheet: Sheet, view: ViewId) {
         let inputs = &mut *self.tools.inputs;
@@ -714,7 +728,10 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
                 .wait(key, stand.unwrap_or(Placeholder::Unsized));
             self.layouts.drop_layout(sheet);
         }
-        source.loads.hold(self.state.settling.is_some());
+        // While a reread waits, a page asked for could be drawn of the version
+        // before or of the new one, whose pages are not shown yet.
+        let waits = self.state.rereading != Waiting::No;
+        source.loads.hold(self.state.settling.is_some() || waits);
     }
 
     /// Does the turn a layout ended with, between layouts: opens the file a

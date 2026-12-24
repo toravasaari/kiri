@@ -9,7 +9,7 @@ use std::time::Duration;
 use super::pdf::{drawn_in, drawn_width, drawn_width_in};
 use super::pdf_resize::{REST, ROWS};
 use super::{on_kitty, paged};
-use crate::frontend::sim::{Sim, pages_answer};
+use crate::frontend::sim::{Sim, drawing, pages_answer};
 use crate::images::{ImageError, Source};
 use crate::session::settings::InitialLoad;
 use crate::testing::Scratch;
@@ -215,4 +215,86 @@ fn a_pdf_read_again_shows_no_picture_for_a_page_while_the_new_one_is_drawn() {
         .unwrap_or_default();
     assert!(last.contains("reloaded"), "{last}");
     assert_eq!(ran.out.matches("\x1b_Ga=T,").count(), 2, "{:?}", ran.out);
+}
+
+#[test]
+fn a_page_that_loads_when_the_pdf_is_read_again_is_asked_for_once_after_it() {
+    let dir = Scratch::new("pdf-reload-asked-once");
+    // Page 2 is still loading at `r`, which stops it. Asked for again before
+    // the open has answered, it would be drawn for nothing: the answer asks
+    // for every page of the new version.
+    let worker = reopening(&dir, &pages_answer(&FIRST));
+    let after = [Duration::ZERO, Duration::from_secs(10), Duration::ZERO];
+    let ran = shown_twice_slowly(&worker, after)
+        .keys(100, "r")
+        .keys(1000, "q")
+        .kiri(&["three-pages.pdf"])
+        .quiet();
+    assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
+    let asked = |page: usize| {
+        let of_page = (ran.requested.iter()).filter(|(key, at)| {
+            matches!(key, ImageKey::Page { number, .. } if *number == page)
+                && *at >= Duration::from_millis(100)
+        });
+        of_page.count()
+    };
+    assert_eq!((asked(1), asked(2)), (1, 1), "{:?}", ran.requested);
+}
+
+/// The last screen of the PDF whose pages the workers draw, the first one
+/// started doing `first` and each later one `later`, once `keys` were typed,
+/// half a second apart.
+fn drawn_by(name: &str, [first, later]: &[String; 2], keys: &[&'static str]) -> String {
+    let dir = Scratch::new(name);
+    let counter = format!("{}/runs", dir.display());
+    let worker = format!(
+        "n=$(cat '{counter}' 2>/dev/null || echo 0); echo $((n + 1)) > '{counter}'\n\
+         if [ $n = 0 ]; then {first}\nelse {later}\nfi"
+    );
+    let mut sim = paged(Sim::new(100, 20), InitialLoad::Wait)
+        .caps(crate::typeset::caps::Capabilities::kitty(100))
+        .file_of("three-pages.pdf", THREE_PAGES)
+        .worker(&worker)
+        .pages_from_the_worker()
+        .write(50, "three-pages.pdf", "%PDF-1.4 written again");
+    let times = (1u64..).map(|at| 500 * at);
+    for (at, &key) in times.zip(keys.iter().chain(&["q"])) {
+        sim = sim.keys(at, key);
+    }
+    let ran = sim.kiri(&["three-pages.pdf"]);
+    assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
+    ran.shown().last().expect("a frame").text()
+}
+
+/// Three pages small enough that all are drawn at once.
+const SMALL: [(f32, f32); 3] = [(600.0, 60.0); 3];
+
+/// What a page says of a file that is not the one listed.
+const CHANGED: &str = "the file changed, reload";
+
+#[test]
+fn a_page_drawn_after_a_new_version_of_no_pages_was_refused_says_the_file_changed() {
+    // The zoom asks for the pages again, of a worker that has the new file.
+    let workers = [drawing(&SMALL, ""), drawing(&[], "")];
+    let screen = drawn_by("pdf-reload-empty", &workers, &["r"]);
+    assert!(screen.contains("the PDF has no pages"), "{screen}");
+    let screen = drawn_by("pdf-reload-empty-zoom", &workers, &["r", "z"]);
+    assert!(screen.contains(&format!("page 1: {CHANGED}")), "{screen}");
+}
+
+#[test]
+fn the_pages_of_a_new_version_that_is_shown_are_drawn() {
+    let workers = [drawing(&SMALL, ""), drawing(&SMALL[..2], "")];
+    let screen = drawn_by("pdf-reload-drawn", &workers, &["r", "z"]);
+    assert!(screen.contains("1/2"), "{screen}");
+    assert!(!screen.contains(CHANGED), "{screen}");
+}
+
+#[test]
+fn a_page_of_a_file_that_changed_since_it_was_opened_says_so() {
+    // Page 2 ends the first worker; the next one finds two pages.
+    let first = drawing(&SMALL, "if [ $number = 2 ]; then kill -SEGV $$; fi");
+    let workers = [first, drawing(&SMALL[..2], "")];
+    let screen = drawn_by("pdf-changed-since", &workers, &[]);
+    assert!(screen.contains(&format!("page 3: {CHANGED}")), "{screen}");
 }

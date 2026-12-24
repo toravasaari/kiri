@@ -94,7 +94,8 @@ pub(crate) enum Waiting {
     No,
     /// The files were asked, and have not answered.
     Asked,
-    /// The answer came, and the next layout that ends takes it in.
+    /// The answer came, and the next poll of the loads that does not end the
+    /// layout by itself takes it in, unless a newer reread is asked for first.
     Came,
 }
 
@@ -488,11 +489,13 @@ impl State {
         let Some(changes) = doc.next.changes.take() else {
             return view;
         };
-        // Following on auto moves on from the place kept to a change.
+        // Following on auto moves on from the place kept to a change, but not
+        // in a PDF, whose pages say nothing of what changed but their number
+        // and size: the reader's place in its pages is kept.
         let Some(edition) = &doc.edition else {
             return view;
         };
-        if self.follow.mode != settings::Follow::Auto {
+        if self.follow.mode != settings::Follow::Auto || doc.next.page.is_some() {
             return view;
         }
         let align = Align::new(0, &changes, &edition.text);
@@ -1102,7 +1105,7 @@ impl State {
         vec![
             Effect::Draw(Rc::new(frame), None),
             Effect::Widths,
-            Effect::Reload,
+            Effect::Reload { answer: false },
         ]
     }
 

@@ -45,6 +45,11 @@ When the file changes, `r` reads it again, and so does kiri by itself with
 until the new version is open, and the old pages stay until then. If the new
 version cannot be opened, the status line shows why and the old pages stay.
 
+While the status line shows `reloading…`, a page that is not drawn yet stays an
+empty box. After a reload that failed, such a page is still drawn if the file
+is still the one whose pages are shown; if it is another one, the page says
+`the file changed, reload`.
+
 `kiri --paging never file.pdf` prints the pages into the terminal instead of
 opening the pager, and by default so does a PDF short enough to fit in the
 window. Ctrl-C stops the printing. A page that cannot be drawn is reported on
@@ -291,7 +296,8 @@ own and may change in any version.
 - **Core dumps.** The worker asks for none, so a crash should leave no copy of
   its memory on the disk. A system that hands core dumps to a program of its
   own may still keep one; this was not measured.
-- **macOS.** The limits have been tested only on Linux.
+- **macOS.** The tests of the CPU and memory limits pass there too, but the
+  measurements on this page were made only on Linux.
 - **A file cut short while a page is drawn.** The worker should end and the
   page show `the file changed, reload`. This has not been tested with a real
   file.

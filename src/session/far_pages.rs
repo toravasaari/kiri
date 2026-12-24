@@ -19,8 +19,9 @@ use crate::session::frame::Layout;
 use crate::session::pages::drawn_pdf;
 use crate::session::view::{Anchor, Need, View};
 use crate::typeset::driver::Content;
-use crate::typeset::images::size::{PageRoom, page_rows};
+use crate::typeset::images::size::page_rows;
 use crate::typeset::inputs::{Inputs, NearPages};
+use crate::typeset::layout::page_failed;
 use crate::typeset::locate::Map;
 use crate::typeset::model::Block;
 use crate::typeset::position::Pos;
@@ -39,31 +40,37 @@ const PAGES_AWAY: usize = 2;
 /// a view that moves does not end the round for each page.
 const SPARE: usize = 2;
 
-/// The rows a page takes in `room`, one if it has no size.
-fn page_rows_of(block: &Block, room: PageRoom) -> usize {
+/// The rows a page takes as `inputs` show it, one if it has no size. A page
+/// that failed to draw is the lines of its reason, one or a few: it counts as
+/// one, so that the range is never short of the window.
+fn page_rows_of(block: &Block, inputs: &Inputs, first: usize) -> usize {
     let Block::PdfPage(page) = block else {
         return 1;
     };
-    page_rows(page.points(), room)
+    let room = inputs.page_room();
+    match page_failed(&inputs.images, page, room, first) {
+        true => 1,
+        false => page_rows(page.points(), room),
+    }
 }
 
 /// The pages of `content` laid out as their rows, and how tall a stand-in is,
 /// for a view of `rows` rows that the layout puts at `anchor`, or at `need`
 /// when it waits to go to a place: `None` when `content` is not a PDF, or
-/// the terminal draws no pictures, so that every page is its rows.
+/// the terminal draws no pictures, so that every page is its rows. `first` is
+/// the number the keys of the document's pictures carry.
 pub(crate) fn near_of(
     content: Content,
     (anchor, need): (Option<&Anchor>, Option<&Need>),
-    inputs: &Inputs,
+    (inputs, first): (&Inputs, usize),
     rows: usize,
 ) -> Option<NearPages> {
     let blocks = &drawn_pdf(content, inputs)?.blocks;
     let last = blocks.len() - 1;
-    let room = inputs.page_room();
     // The page the window starts at, how many rows into it, and whether the
     // window is at the end of the document, where it starts as far up as
     // its rows go.
-    let (first, offset, at_end) = match (need, anchor) {
+    let (top, offset, at_end) = match (need, anchor) {
         (Some(Need::End), _) | (None, Some(Anchor::End)) => (last, 0, true),
         (Some(Need::Place(pos)), _) => (block_of(pos, last), 0, false),
         (Some(Need::Reveal(range, _)), _) => (block_of(&range.start, last), 0, false),
@@ -74,19 +81,25 @@ pub(crate) fn near_of(
         ),
         _ => (0, 0, false),
     };
-    let (mut from, mut to) = (first, first);
+    let (mut from, mut to) = (top, top);
     if at_end {
         let mut seen = 0;
         while from > 0 && seen < rows {
-            seen += page_rows_of(&blocks[from], room);
+            seen += page_rows_of(&blocks[from], inputs, first);
             from -= 1;
         }
         to = last;
     } else {
-        let mut seen = page_rows_of(&blocks[to], room);
+        let mut seen = page_rows_of(&blocks[to], inputs, first);
         while to < last && seen < offset + rows {
             to += 1;
-            seen += page_rows_of(&blocks[to], room);
+            seen += page_rows_of(&blocks[to], inputs, first);
+        }
+        // The document ends before the window does, which holds the view
+        // back into the pages above the place.
+        while from > 0 && seen < offset + rows {
+            from -= 1;
+            seen += page_rows_of(&blocks[from], inputs, first);
         }
     }
     // One page up for a top found at the place below it, one that the check
@@ -256,7 +269,7 @@ mod tests {
         near_of(
             Content::Document(&document),
             (anchor, need),
-            &Inputs::new(caps()),
+            (&Inputs::new(caps()), 0),
             rows,
         )
     }
@@ -266,7 +279,7 @@ mod tests {
         let document = crate::typeset::parse::parse("# Title\n\nText.\n");
         let content = Content::Document(&document);
         assert_eq!(
-            near_of(content, (None, None), &Inputs::new(caps()), 23),
+            near_of(content, (None, None), (&Inputs::new(caps()), 0), 23),
             None
         );
     }
@@ -327,6 +340,30 @@ mod tests {
     }
 
     #[test]
+    fn a_place_near_a_short_end_has_the_pages_the_view_is_held_back_into_near() {
+        use crate::typeset::images::{ImageError, ImageKey};
+        // Pages 31 to 40 failed. From page 35 the document goes on for less
+        // than the window, so the view is held back into page 30.
+        let document = pages(40);
+        let mut inputs = Inputs::new(caps());
+        let room = inputs.page_room();
+        for block in &document.blocks[30..] {
+            let Block::PdfPage(page) = block else {
+                unreachable!("a page");
+            };
+            let failed = Err(ImageError::PageLimit("too slow".into()));
+            inputs.images.insert(ImageKey::page(page, room), failed);
+        }
+        let at = Anchor::At {
+            pos: Pos::block(0, &[34]),
+            lines: 0,
+        };
+        let content = Content::Document(&document);
+        let choice = near_of(content, (Some(&at), None), (&inputs, 0), 27).unwrap();
+        assert!(choice.pages.contains(&30), "{:?}", choice.pages);
+    }
+
+    #[test]
     fn a_window_taller_than_a_page_has_the_pages_it_covers_near() {
         // 200 rows are four pages of 57, beginning in the first.
         let choice = near(100, None, 200).unwrap();
@@ -343,7 +380,12 @@ mod tests {
         let document = pages(2000);
         let content = Content::Document(&document);
         let mut inputs = crate::typeset::inputs::Inputs::new(caps());
-        inputs.near_pages = near_of(content, (None, Some(&Need::End)), &Inputs::new(caps()), 23);
+        inputs.near_pages = near_of(
+            content,
+            (None, Some(&Need::End)),
+            (&Inputs::new(caps()), 0),
+            23,
+        );
         assert!(inputs.near_pages.is_some());
         let mut laid = Laid::begin(content, 0, &inputs);
         laid.map();
