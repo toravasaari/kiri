@@ -216,3 +216,27 @@ fn a_pdf_read_again_shows_no_picture_for_a_page_while_the_new_one_is_drawn() {
     assert!(last.contains("reloaded"), "{last}");
     assert_eq!(ran.out.matches("\x1b_Ga=T,").count(), 2, "{:?}", ran.out);
 }
+
+#[test]
+fn a_page_that_loads_when_the_pdf_is_read_again_is_asked_for_once_after_it() {
+    let dir = Scratch::new("pdf-reload-asked-once");
+    // Page 2 is still loading at `r`, which stops it. Asked for again before
+    // the open has answered, it would be drawn for nothing: the answer asks
+    // for every page of the new version.
+    let worker = reopening(&dir, &pages_answer(&FIRST));
+    let after = [Duration::ZERO, Duration::from_secs(10), Duration::ZERO];
+    let ran = shown_twice_slowly(&worker, after)
+        .keys(100, "r")
+        .keys(1000, "q")
+        .kiri(&["three-pages.pdf"])
+        .quiet();
+    assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
+    let asked = |page: usize| {
+        let of_page = (ran.requested.iter()).filter(|(key, at)| {
+            matches!(key, ImageKey::Page { number, .. } if *number == page)
+                && *at >= Duration::from_millis(100)
+        });
+        of_page.count()
+    };
+    assert_eq!((asked(1), asked(2)), (1, 1), "{:?}", ran.requested);
+}

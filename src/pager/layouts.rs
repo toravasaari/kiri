@@ -675,7 +675,8 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
     /// of another width to stand in, the new widths are held (`settling`):
     /// the loads are told, each round, to start and stop nothing until
     /// [`REST`] after the last change of the room, whatever the reader does
-    /// meanwhile. Another change of the room, with a page to stand in or not,
+    /// meanwhile. The loads are held in the same way while a reread waits for
+    /// its answer. Another change of the room, with a page to stand in or not,
     /// moves that time on.
     pub(super) fn plan(&mut self, sheet: Sheet, view: ViewId) {
         let inputs = &mut *self.tools.inputs;
@@ -714,7 +715,10 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
                 .wait(key, stand.unwrap_or(Placeholder::Unsized));
             self.layouts.drop_layout(sheet);
         }
-        source.loads.hold(self.state.settling.is_some());
+        // While a reread waits, a page asked for could be drawn of the version
+        // before or of the new one, whose pages are not shown yet.
+        let waits = self.state.rereading != Waiting::No;
+        source.loads.hold(self.state.settling.is_some() || waits);
     }
 
     /// Does the turn a layout ended with, between layouts: opens the file a

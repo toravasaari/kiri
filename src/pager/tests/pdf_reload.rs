@@ -167,3 +167,46 @@ fn a_reread_that_adds_pages_leaves_a_reader_at_a_pages_top_there() {
         assert!(top.contains(&format!("⟦{page}")), "{keys:?}: {top}");
     }
 }
+
+/// How many loads of pages had started at each read of a run in which the
+/// PDF is read again as `then` says, at the second read, and the reader then
+/// zooms in and goes to its end.
+fn started_at_each_read(then: &mut Then) -> Vec<usize> {
+    let mut reads: Vec<&[u8]> = vec![b"x", b"r", b"z", b"", b"G"];
+    reads.extend(std::iter::repeat_n(b"".as_slice(), 15));
+    let runner = Expecting::default();
+    let counts = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let mut terminal = Fake::new(COLUMNS, ROWS, &reads);
+    let (noted, counting) = (runner.clone(), std::rc::Rc::clone(&counts));
+    terminal.hook = Some(Box::new(move |_| {
+        counting.borrow_mut().push(noted.0.borrow().len());
+    }));
+    let mut inputs = Inputs::new(caps());
+    let options = Options {
+        planner: Some(planner()),
+        files: Some(then),
+        ..Options::new(SearchCase::Smart)
+    };
+    let mut loads = Loads::with(Box::new(runner));
+    run_document_in(&pages(8), &mut inputs, options, &mut loads, &mut terminal);
+    loads.halt();
+    counts.take()
+}
+
+#[test]
+fn no_page_is_asked_for_while_a_reread_waits_and_those_in_view_are_once_it_fails() {
+    // The worker opens the new version at some time before the pager takes the
+    // answer in: a page asked for meanwhile could be of either.
+    let mut never =
+        Then::new([Reloaded::Pending]).answering_later([(1000, Reloaded::Document(pages(8)))]);
+    let started = started_at_each_read(&mut never);
+    assert_eq!((never.asked, never.answers), (1, 0));
+    assert!(started[1] > 0, "{started:?}");
+    let since: Vec<usize> = started[1..].iter().map(|n| n - started[1]).collect();
+    assert!(since.iter().all(|n| *n == 0), "asked since `r`: {since:?}");
+    let failed = Reloaded::Failed("the PDF is damaged".to_owned());
+    let mut fails = Then::new([Reloaded::Pending]).answering_later([(8, failed)]);
+    let started = started_at_each_read(&mut fails);
+    assert_eq!((fails.asked, fails.answers), (1, 1));
+    assert!(started.last().unwrap() > &started[1], "{started:?}");
+}
