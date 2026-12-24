@@ -58,6 +58,7 @@ mod measure;
 mod opening;
 mod panel_grip;
 mod pdf_ahead;
+mod pdf_failed_place;
 mod pdf_far;
 mod pdf_fonts;
 mod pdf_measure;

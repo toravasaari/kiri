@@ -357,8 +357,10 @@ fn the_pages_after_a_run_of_failed_ones_at_the_start_are_drawn() {
 
 #[test]
 fn the_pages_after_a_run_of_failed_ones_in_the_middle_are_drawn() {
-    // 27 page downs are some ten pages of 57 rows, into the failed ones.
-    pages_after_failures_are_drawn(10..=30, &[PAGE_DOWN; 27], 31);
+    // 27 page downs are some ten pages of 57 rows, into the failed ones, and
+    // each of the 21 may take one more, as the view stays on the reason of a
+    // page that fails under it.
+    pages_after_failures_are_drawn(10..=30, &[PAGE_DOWN; 48], 31);
 }
 
 #[test]

@@ -133,15 +133,16 @@ impl Next {
         self.anchor.as_ref().map(Held::value)
     }
 
-    /// Makes the place fit a layout of `content` with `inputs`: inside a page
-    /// of a PDF it is as far into the page, in proportion, as it was. Called
+    /// Makes the place fit a layout of `content` with `inputs`, the document
+    /// numbered `first`: inside a page of a PDF it is as far into the page, in
+    /// proportion, as it was, and on the reason of one that failed. Called
     /// before anything reads [`Next::place`] for the new layout.
-    pub(crate) fn scale_place(&mut self, content: Content, inputs: &Inputs) {
-        if let Some(page) = &self.page
+    pub(crate) fn scale_place(&mut self, content: Content, inputs: &Inputs, first: usize) {
+        if let Some(page) = &mut self.page
             && let Some(anchor) = &mut self.anchor
         {
-            page.value()
-                .scale(anchor.value_mut(), content, inputs.page_room());
+            page.value_mut()
+                .scale(anchor.value_mut(), content, inputs, first);
         }
     }
 
