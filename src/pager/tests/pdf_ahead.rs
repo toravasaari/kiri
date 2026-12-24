@@ -11,6 +11,7 @@ use super::*;
 use crate::images::{Job, Loads, Source};
 use crate::load::testing::{Arrival, Expecting};
 use crate::present::seen::Seen;
+use crate::typeset::images::{Images, Placeholder};
 use crate::typeset::model::{Block, PdfPage};
 
 /// The window of the PDF tests, in columns and rows, and its cells in pixels.
@@ -320,4 +321,64 @@ fn the_budget_lets_go_of_old_widths_before_any_picture_of_the_new_one() {
         held(800)
     );
     assert!(inputs.images.held_bytes() <= 13_000_000);
+}
+
+/// The stand-ins of pages in `images` that hold pixels the store does not,
+/// which the budget does not count.
+pub(super) fn uncounted_stand_ins(images: &Images) -> Vec<ImageKey> {
+    let held: Vec<_> = (images.iter())
+        .filter_map(|(_, image)| match image {
+            Ok(Source::Raster(pixels)) => Some(pixels),
+            _ => None,
+        })
+        .collect();
+    (images.stand_ins())
+        .filter(|key| match images.placeholder(key) {
+            Some(Placeholder::Old(Source::Raster(old))) => !held
+                .iter()
+                .any(|pixels| std::sync::Arc::ptr_eq(pixels, old)),
+            _ => false,
+        })
+        .cloned()
+        .collect()
+}
+
+#[test]
+fn an_old_width_that_the_budget_lets_go_of_is_held_by_no_stand_in() {
+    // Twenty page downs draw pages at 800 pixels; `Z` gives each a stand-in
+    // at 720 that holds the picture, and `End` and the page ups then draw
+    // pages far from them until the budget lets the old ones go.
+    let mut keys: Vec<&[u8]> = vec![b"x"];
+    keys.extend([PAGE_DOWN; 20]);
+    keys.extend([b"Z".as_slice(), b"\x1b[F"]);
+    keys.extend([b"".as_slice(); 10]);
+    keys.extend([PAGE_UP; 20]);
+    keys.extend([b"".as_slice(); 10]);
+    keys.push(b"q");
+    let (_, inputs) = drive_inputs(
+        &pages(100),
+        &keys,
+        Some(13_000_000),
+        |terminal, runner| {
+            let noted = runner.clone();
+            terminal.hook = Some(Box::new(move |_| {
+                for (key, arrival) in noted.0.borrow_mut().drain(..) {
+                    let ImageKey::Page { width, .. } = key else {
+                        continue;
+                    };
+                    if !arrival.stopped() {
+                        let picture = image::RgbaImage::new(width, width / 2);
+                        arrival.come(Ok(Source::Raster(picture.into())));
+                    }
+                }
+            }));
+        },
+        || {},
+    );
+    let uncounted = uncounted_stand_ins(&inputs.images);
+    assert!(
+        uncounted.is_empty(),
+        "{} stand-ins hold pixels the store does not: {uncounted:?}",
+        uncounted.len()
+    );
 }

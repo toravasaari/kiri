@@ -234,6 +234,33 @@ pub(crate) fn nearest_width<'a>(
     Some((other, image))
 }
 
+/// Stands in anew for each page that `gone` names a picture of and that an
+/// old picture stands in for: from the pictures `images` holds now, the one
+/// nearest in width, and else as nothing. A stand-in shares the pixels of the
+/// picture it was made of, so one that outlived it would hold them outside
+/// the store, which is all that the budget counts.
+pub fn restand_pages(images: &mut Images, gone: &[ImageKey]) {
+    let page = |key: &ImageKey| match key {
+        ImageKey::Page {
+            document, number, ..
+        } => Some((*document, *number)),
+        _ => None,
+    };
+    let pages: HashSet<_> = gone.iter().filter_map(page).collect();
+    if pages.is_empty() {
+        return;
+    }
+    let stale: Vec<ImageKey> = (images.stand_ins())
+        .filter(|key| page(key).is_some_and(|page| pages.contains(&page)))
+        .filter(|key| matches!(images.placeholder(key), Some(Placeholder::Old(_))))
+        .cloned()
+        .collect();
+    for key in stale {
+        let stand = old_before(&key, images).unwrap_or(Placeholder::Unsized);
+        images.wait(key, stand);
+    }
+}
+
 /// Lets go of the pictures of the pages `came`, at the widths other than
 /// theirs and not among the `planned` keys: a page at a new width has
 /// replaced them, and the old picture that stood in for it is a copy.
@@ -265,9 +292,12 @@ pub fn drop_old_widths<'k>(
         .filter(|key| came.iter().any(|new| same_page(new, key)))
         .cloned()
         .collect();
-    for key in old {
-        images.remove(&key);
+    for key in &old {
+        images.remove(key);
     }
+    // A page at a width that was passed may have come: the newest width's
+    // stand-in was made of a picture that is now gone.
+    restand_pages(images, &old);
 }
 
 /// Lets go of what stands in for the pages of the documents `planned` names,

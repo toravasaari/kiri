@@ -656,6 +656,8 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
                 Gone::Copy(key) => self.tools.source.copied.let_go(&key),
             }
         }
+        let removed: Vec<ImageKey> = pixels.iter().cloned().collect();
+        loading::restand_pages(images, &removed);
         // What is left of the copies, those let go of gone. Defensive: a copy
         // is let go of only when no layout holds it, and a layout that shows
         // a picture from a copy holds that copy, so the weights from before

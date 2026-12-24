@@ -66,6 +66,7 @@ mod pdf_place;
 mod pdf_place_props;
 mod pdf_reload;
 mod pdf_resize;
+mod pdf_standins_props;
 mod pdf_turns;
 mod pdf_zoom;
 mod placed;
