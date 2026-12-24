@@ -4,7 +4,12 @@
 //! stays where the move put it across the layouts the view's coming near one
 //! makes.
 
-use super::pdf_ahead::{A4_HEIGHT, COLUMNS, PAGE_LINES, ROWS, caps, drive, pages_tall};
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use super::pdf_ahead::{
+    A4_HEIGHT, COLUMNS, PAGE_LINES, ROWS, caps, drive, number, pages_tall, picture,
+};
 use super::*;
 use crate::present::seen::Seen;
 
@@ -208,7 +213,7 @@ fn a_layout_made_for_an_anchor_at_a_far_page_has_that_pages_rows_at_the_top() {
     inputs.near_pages = near_of(
         Content::Document(&document),
         (Some(&anchor), None),
-        &inputs,
+        (&inputs, 0),
         rows,
     );
     assert!(inputs.near_pages.is_some(), "a PDF has a near range");
@@ -275,7 +280,7 @@ fn a_first_frame_at_a_far_page_builds_the_tails_of_the_map_a_few_times() {
         pos: Pos::block(0, &[1500]),
         lines: 0,
     };
-    inputs.near_pages = near_of(content, (Some(&anchor), None), &inputs, 23);
+    inputs.near_pages = near_of(content, (Some(&anchor), None), (&inputs, 0), 23);
     assert!(inputs.near_pages.is_some());
     let mut laid = Laid::begin(content, 0, &inputs);
     laid.map();
@@ -283,4 +288,82 @@ fn a_first_frame_at_a_far_page_builds_the_tails_of_the_map_a_few_times() {
     first_frame(&mut laid, (content, &inputs), (0, 23), Some(&anchor));
     let builds = tails_builds() - before;
     assert!(builds <= 5, "{builds} builds of the tails");
+}
+
+/// Runs the pager on 100 A4 pages of which `failed` cannot be drawn, typing
+/// `keys` and then staying idle for `idle` reads: the pages asked for, the
+/// layouts begun and the frames shown.
+fn with_failed(
+    failed: std::ops::RangeInclusive<usize>,
+    keys: &[&[u8]],
+    idle: usize,
+) -> (Vec<usize>, usize, Vec<Seen>) {
+    let asked: Rc<RefCell<Vec<usize>>> = Rc::default();
+    let record = asked.clone();
+    let mut typed = vec![b"x".as_slice()];
+    typed.extend_from_slice(keys);
+    typed.extend(std::iter::repeat_n(b"".as_slice(), idle));
+    typed.push(b"q");
+    let before = crate::typeset::driver::layouts_begun();
+    let seen = drive(
+        &pages_tall(100, A4_HEIGHT),
+        &typed,
+        None,
+        |terminal, runner| {
+            let runner = runner.clone();
+            terminal.hook = Some(Box::new(move |_| {
+                for (key, arrival) in runner.0.borrow_mut().drain(..) {
+                    let page = number(&key);
+                    record.borrow_mut().push(page);
+                    if arrival.stopped() {
+                        continue;
+                    }
+                    arrival.come(match failed.contains(&page) {
+                        true => Err(ImageError::PageLimit("too slow".into())),
+                        false => picture(page),
+                    });
+                }
+            }));
+        },
+        || {},
+    );
+    let layouts = crate::typeset::driver::layouts_begun() - before;
+    let asked = asked.borrow().clone();
+    (asked, layouts, seen)
+}
+
+/// Fails when page `wanted` was not asked for after `keys` on pages of which
+/// `failed` cannot be drawn, or when an idle pager makes layouts.
+fn pages_after_failures_are_drawn(
+    failed: std::ops::RangeInclusive<usize>,
+    keys: &[&[u8]],
+    wanted: usize,
+) {
+    let (asked, short, _) = with_failed(failed.clone(), keys, 20);
+    assert!(
+        asked.contains(&wanted),
+        "page {wanted} of {failed:?}: {asked:?}"
+    );
+    let (_, long, _) = with_failed(failed.clone(), keys, 80);
+    assert_eq!(long, short, "layouts while idle, {failed:?}");
+}
+
+#[test]
+fn the_pages_after_a_run_of_failed_ones_at_the_start_are_drawn() {
+    pages_after_failures_are_drawn(1..=4, &[], 5);
+    // A run that is longer than the window is tall.
+    pages_after_failures_are_drawn(1..=10, &[], 11);
+}
+
+#[test]
+fn the_pages_after_a_run_of_failed_ones_in_the_middle_are_drawn() {
+    // 27 page downs are some ten pages of 57 rows, into the failed ones.
+    pages_after_failures_are_drawn(10..=30, &[PAGE_DOWN; 27], 31);
+}
+
+#[test]
+fn the_pages_before_a_run_of_failed_ones_at_the_end_are_drawn() {
+    // Ten failed pages are less than the window, so the page before them is
+    // in view at the end.
+    pages_after_failures_are_drawn(91..=100, &[b"\x1b[F"], 90);
 }

@@ -190,7 +190,7 @@ pub(crate) fn laid_in<'v>(
     // keeps the choice it was made with.
     inputs.near_pages = layouts.near_kept(sheet, &inputs.caps).unwrap_or_else(|| {
         let need = state.document().next.need.as_ref().map(Held::value);
-        far_pages::near_of(content, (anchor, need), inputs, rows)
+        far_pages::near_of(content, (anchor, need), (inputs, first), rows)
     });
     let laid = layouts.laid(sheet, content, first, inputs, (rows, place, anchor));
     (content, laid)
