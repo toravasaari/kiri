@@ -7,6 +7,10 @@ kiri stays at 0.x until its command line settles.
 
 ## [Unreleased]
 
+### Added
+
+- kiri can read PDF files.
+
 ## [0.4.1] - 2026-12-17
 
 ### Added
