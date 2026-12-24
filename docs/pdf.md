@@ -45,6 +45,11 @@ When the file changes, `r` reads it again, and so does kiri by itself with
 until the new version is open, and the old pages stay until then. If the new
 version cannot be opened, the status line shows why and the old pages stay.
 
+While the status line shows `reloading…`, a page that is not drawn yet stays an
+empty box. After a reload that failed, such a page is still drawn if the file
+is the one kiri opened before; if it is another one, the page says `the file
+changed, reload`.
+
 `kiri --paging never file.pdf` prints the pages into the terminal instead of
 opening the pager, and by default so does a PDF short enough to fit in the
 window. Ctrl-C stops the printing. A page that cannot be drawn is reported on
