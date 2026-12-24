@@ -95,6 +95,12 @@ pub(crate) fn near_of(
             to += 1;
             seen += page_rows_of(&blocks[to], inputs, first);
         }
+        // The document ends before the window does, which holds the view
+        // back into the pages above the place.
+        while from > 0 && seen < offset + rows {
+            from -= 1;
+            seen += page_rows_of(&blocks[from], inputs, first);
+        }
     }
     // One page up for a top found at the place below it, one that the check
     // wants on each side, and the spare.
@@ -331,6 +337,30 @@ mod tests {
         };
         let choice = near_needing(100, Some(&old), Some(&Need::End), 23).unwrap();
         assert_eq!(choice.pages, 95..=100);
+    }
+
+    #[test]
+    fn a_place_near_a_short_end_has_the_pages_the_view_is_held_back_into_near() {
+        use crate::typeset::images::{ImageError, ImageKey};
+        // Pages 31 to 40 failed. From page 35 the document goes on for less
+        // than the window, so the view is held back into page 30.
+        let document = pages(40);
+        let mut inputs = Inputs::new(caps());
+        let room = inputs.page_room();
+        for block in &document.blocks[30..] {
+            let Block::PdfPage(page) = block else {
+                unreachable!("a page");
+            };
+            let failed = Err(ImageError::PageLimit("too slow".into()));
+            inputs.images.insert(ImageKey::page(page, room), failed);
+        }
+        let at = Anchor::At {
+            pos: Pos::block(0, &[34]),
+            lines: 0,
+        };
+        let content = Content::Document(&document);
+        let choice = near_of(content, (Some(&at), None), (&inputs, 0), 27).unwrap();
+        assert!(choice.pages.contains(&30), "{:?}", choice.pages);
     }
 
     #[test]
