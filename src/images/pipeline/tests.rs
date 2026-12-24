@@ -1454,7 +1454,7 @@ fn the_pages_of_a_pdf_are_jobs_of_its_worker_that_hold_no_place_of_a_program() {
     let pages: Vec<_> = (jobs.iter())
         .map(|job| {
             let page = match &job.compute {
-                What::Page(page) => Some((page.number, page.width)),
+                What::Page(page) => Some((page.number, page.width, page.tallest)),
                 _ => None,
             };
             (
@@ -1466,12 +1466,13 @@ fn the_pages_of_a_pdf_are_jobs_of_its_worker_that_hold_no_place_of_a_program() {
         })
         .collect();
     // 60 columns of 10 pixels are 600 wide when drawn; the second page, tall
-    // and narrow, is shrunk to the rows an image may cover.
+    // and narrow, is shrunk to the rows an image may cover. Each may be as
+    // tall as its shape makes it at that width, and no taller.
     assert_eq!(
         pages,
         [
-            ("page 1".to_owned(), Some((1, 600)), false, true),
-            ("page 2".to_owned(), Some((2, 59)), false, true),
+            ("page 1".to_owned(), Some((1, 600, 849)), false, true),
+            ("page 2".to_owned(), Some((2, 59, 5900)), false, true),
         ]
     );
     assert!(
@@ -1490,4 +1491,42 @@ fn the_pages_of_a_pdf_are_no_jobs_and_no_planned_keys_without_its_worker() {
     let parts = alone(&document, Path::new(""));
     assert!(jobs(&parts, &loading).is_empty());
     assert!(planned_keys(&parts, &loading).is_empty());
+}
+
+#[test]
+fn a_page_may_be_as_tall_as_its_shape_and_no_taller_than_a_picture_can_be() {
+    use crate::load::jobs::What;
+    use crate::load::worker::limits::Limits;
+    use crate::load::worker::protocol::Source as Pdf;
+    use crate::load::worker::share::Share;
+    use crate::typeset::images::size::{PageRoom, drawn_height};
+    use crate::typeset::model::{Block, PdfPage};
+
+    let (env, settings) = (Environment::default(), settings(&[]));
+    let worker = Share::start(Pdf::Path("a.pdf".into()), Limits { cpu: 1, heap: 1 }).unwrap();
+    let room = PageRoom {
+        cell: (10, 20),
+        columns: 60,
+        rows: 297,
+        zoom: 100,
+    };
+    let loading = bare_loading(&env, &settings).with_pdf(room, worker);
+    // `tests/fixtures/pdf/tall.pdf`, which the worker draws at the width asked,
+    // and a page too tall for any picture even one pixel wide.
+    let sizes = [(612.0, 21_000.0), (1.0, 100_000.0)];
+    let pages = (sizes.iter().enumerate())
+        .map(|(at, &(wide, tall))| Block::PdfPage(PdfPage::new(at + 1, wide, tall)));
+    let document = Document::new(pages.collect());
+    let jobs = jobs(&alone(&document, Path::new("")), &loading);
+    let asked: Vec<_> = (jobs.iter())
+        .filter_map(|job| match &job.compute {
+            What::Page(page) => Some((page.width, page.tallest)),
+            _ => None,
+        })
+        .collect();
+    let [(tall, tallest), (narrow, capped)] = asked[..] else {
+        panic!("{asked:?}");
+    };
+    assert_eq!(tallest, drawn_height(612.0, 21_000.0, tall));
+    assert_eq!((narrow, capped), (1, 65532));
 }

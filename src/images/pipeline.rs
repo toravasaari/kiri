@@ -35,7 +35,7 @@ use crate::load::worker::handle::Page;
 use crate::load::worker::share::Share;
 use crate::session::look::Look;
 use crate::typeset::fonts::Fonts;
-use crate::typeset::images::size::{LARGEST_PAGE, PageRoom};
+use crate::typeset::images::size::{LARGEST_PAGE, PageRoom, fitted_height};
 use crate::typeset::laid::Laid;
 use crate::typeset::theme::Paper;
 
@@ -355,7 +355,9 @@ fn job(
             let page = Page {
                 number: page.number,
                 width,
-                tallest: LARGEST_PAGE,
+                // As its box is made: a worker that a hostile file has taken
+                // over hands no larger picture to the pager.
+                tallest: fitted_height(page.points(), width).min(LARGEST_PAGE),
             };
             (None, What::Page(page))
         }
