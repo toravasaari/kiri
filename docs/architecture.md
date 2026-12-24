@@ -100,7 +100,7 @@ shown. In the document model they are `File`s, each a name and a document;
 an image file, or a diagram file that is drawn, is a document of one
 `Block::ImageFile`, whose pixels kiri reads itself and keys by the file's
 name. A PDF on its own is a document of one `Block::PdfPage` a page, which
-the worker draws (`docs/pdf.md`); it is not among several files. The
+the worker draws ([PDF pages](pdf.md)); it is not among several files. The
 layout gives each file its header, and marks each line with the
 block it comes from; the header has a block of its own. The documents'
 images load together, each document's relative to its own directory, under

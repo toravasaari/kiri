@@ -7,7 +7,7 @@
 //! one answer to each on its standard output (`protocol.rs`, `serve.rs`),
 //! within limits it sets on itself (`limits.rs`). Its arguments are the
 //! protocol it is to use, which it checks first, and then the limits.
-//! docs/pdf.md tells how it is started and what it says.
+//! `spawn.rs` tells how it is started, and docs/pdf.md why there is one.
 
 use std::io;
 use std::process::ExitCode;

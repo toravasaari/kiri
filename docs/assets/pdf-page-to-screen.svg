@@ -1,0 +1,211 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="680" height="538" viewBox="0 0 680 538">
+  <defs>
+    <marker id="m-flow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#0969da"/></marker>
+    <marker id="m-drive" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#57534e"/></marker>
+    <marker id="m-msg" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#8250df"/></marker>
+    <marker id="m-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#cf222e"/></marker>
+    <marker id="m-green" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#1a7f37"/></marker>
+    <marker id="m-grey" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#9a968d"/></marker>
+  </defs>
+  <style>
+    .card { fill: #fbfaf7; }
+    .tier { fill: #f0eee8; stroke: #d6d3cb; stroke-width: 1; }
+    .core { fill: #f3effc; stroke: #c8b8f0; stroke-width: 1; }
+    .reject { fill: #fbf0ef; stroke: #e7c3bf; stroke-width: 1; }
+    .render { fill: #eef5ff; stroke: #9cc3f5; stroke-width: 1; }
+    .tierlabel { font-family: sans-serif; font-size: 12px; fill: #6b6862; letter-spacing: 0.5px; }
+    .chip { fill: #ffffff; stroke: #b9b5ab; stroke-width: 1; }
+    .hub { fill: #ffffff; stroke: #0969da; stroke-width: 2; }
+    .knot { fill: #ffffff; stroke: #cf222e; stroke-width: 2; }
+    .ok { fill: #ffffff; stroke: #1a7f37; stroke-width: 2; }
+    .warm { fill: #ffffff; stroke: #d97706; stroke-width: 2; }
+    .device { fill: #fbfaf7; stroke: #b9b5ab; stroke-width: 1; stroke-dasharray: 5 4; }
+    .name { font-family: monospace; font-size: 13px; font-weight: bold; fill: #1f2328; }
+    .mod { font-family: monospace; font-size: 12px; fill: #1f2328; }
+    .text { font-family: sans-serif; font-size: 11px; fill: #3d3a35; }
+    .later { font-family: sans-serif; font-size: 11px; font-style: italic; fill: #8a857c; }
+    .gives { font-family: sans-serif; font-size: 11px; font-weight: bold; fill: #0969da; }
+    .bad { font-family: sans-serif; font-size: 11px; font-weight: bold; fill: #cf222e; }
+    .good { font-family: sans-serif; font-size: 11px; font-weight: bold; fill: #1a7f37; }
+    .now { font-family: sans-serif; font-size: 10.5px; fill: #8a857c; }
+    .title { font-family: sans-serif; font-size: 20px; font-weight: bold; fill: #1f2328; }
+    .sub { font-family: sans-serif; font-size: 13px; fill: #57534e; }
+    .note { font-family: sans-serif; font-size: 12px; fill: #57534e; }
+    .flowlabel { font-family: sans-serif; font-size: 11px; fill: #0969da; }
+    .msglabel { font-family: sans-serif; font-size: 11px; fill: #8250df; }
+    .drivelabel { font-family: sans-serif; font-size: 11px; fill: #57534e; }
+    .redlabel { font-family: sans-serif; font-size: 11px; fill: #cf222e; }
+    .badge { fill: #1f2328; }
+    .tag { font-family: sans-serif; font-size: 11px; font-weight: bold; fill: #8250df; }
+    .badgetext { font-family: sans-serif; font-size: 11px; font-weight: bold; fill: #ffffff; }
+    .flow { stroke: #0969da; stroke-width: 2; fill: none; }
+    .flowdash { stroke: #0969da; stroke-width: 2; fill: none; stroke-dasharray: 6 4; }
+    .drive { stroke: #57534e; stroke-width: 1.5; fill: none; }
+    .msg { stroke: #8250df; stroke-width: 2; fill: none; }
+    .msgdash { stroke: #8250df; stroke-width: 2; fill: none; stroke-dasharray: 6 4; }
+    .red { stroke: #cf222e; stroke-width: 2; fill: none; }
+    .green { stroke: #1a7f37; stroke-width: 2; fill: none; }
+    .grey { stroke: #9a968d; stroke-width: 1.5; fill: none; stroke-dasharray: 5 4; }
+  </style>
+
+  <rect class="card" x="0" y="0" width="680" height="538" rx="12"/>
+  <style>
+    .tierlabel { font-size: 12px; }
+    .flowlabel { font-size: 12.5px; }
+    .now { font-size: 11.5px; }
+    .fence { fill: #f3effc; stroke: #8250df; stroke-width: 1.5; stroke-dasharray: 6 4; }
+    .cap { font-family: sans-serif; font-size: 12.5px; fill: #3d3a35; }
+    .captitle { font-family: sans-serif; font-size: 13.5px; font-weight: bold; fill: #1f2328; }
+    .ticket { font-family: monospace; font-size: 12.5px; font-weight: bold; fill: #1f2328; }
+    .ticketbox { fill: #ffffff; stroke: #0969da; stroke-width: 1.5; }
+    .term { fill: #1f2328; }
+    .status { fill: #3a3f45; }
+    .statustext { font-family: monospace; font-size: 9px; fill: #d0d7de; }
+    .paper { fill: #ffffff; stroke: #b9b5ab; stroke-width: 1; }
+    .paperfirst { fill: #ffffff; stroke: #0969da; stroke-width: 2; }
+    .emptybox { fill: none; stroke: #8a857c; stroke-width: 1; stroke-dasharray: 4 3; }
+    .ink { fill: #57534e; }
+    .line { fill: #c9c5bb; }
+    .faint { fill: #e7e4dd; }
+    .sky { fill: #2f6fe0; }
+    .sun { fill: #f9d32a; }
+    .front { stroke: #0969da; stroke-width: 2; }
+    .dim { stroke: #57534e; stroke-width: 1; fill: none; }
+    .dimtext { font-family: monospace; font-size: 11px; fill: #3d3a35; }
+    .pagenum { font-family: sans-serif; font-size: 16px; font-weight: bold; fill: #1f2328; }
+    .order { font-family: sans-serif; font-size: 12.5px; font-weight: bold; fill: #0969da; }
+    .tick { fill: #1a7f37; }
+    .tickmark { stroke: #ffffff; stroke-width: 2.5; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+  </style>
+  <rect class="tier" x="12" y="12" width="656" height="312" rx="8"/>
+  <text class="tierlabel" x="26" y="31">THE PAGER, THE KIRI YOU SEE</text>
+  <rect class="fence" x="12" y="372" width="656" height="154" rx="8"/>
+  <text class="tierlabel" x="26" y="391">THE WORKER, A SECOND KIRI</text>
+  <clipPath id="clip24"><rect x="24" y="70" width="140" height="88"/></clipPath>
+  <rect class="term" x="24" y="70" width="140" height="100" rx="5"/>
+  <g clip-path="url(#clip24)">
+  <rect class="paper" x="62" y="40" width="64" height="52"/>
+  <rect class="line" x="68" y="75" width="52" height="3"/>
+  <rect class="line" x="68" y="81" width="52" height="3"/>
+  <rect class="line" x="68" y="87" width="30" height="3"/>
+  <rect class="emptybox" x="62" y="98" width="64" height="90"/>
+  </g>
+  <path class="status" d="M24 158 h140 v7 a5 5 0 0 1 -5 5 h-130 a5 5 0 0 1 -5 -5 z"/>
+  <text class="statustext" x="30" y="167">file.pdf</text>
+  <text class="statustext" x="158" y="167" text-anchor="end">3/12</text>
+  <circle class="badge" cx="33" cy="218" r="9"/>
+  <text class="badgetext" x="33" y="222" text-anchor="middle">1</text>
+  <text class="captitle" x="48" y="223">The box</text>
+  <text class="cap" x="24" y="243">Space brings page 3</text>
+  <text class="cap" x="24" y="259">into view. It is not</text>
+  <text class="cap" x="24" y="275">drawn yet, so an empty</text>
+  <text class="cap" x="24" y="291">box holds its place.</text>
+  <path class="flow" d="M168 120 L184 120" marker-end="url(#m-flow)"/>
+  <rect class="term" x="188" y="92" width="46" height="56" rx="4"/>
+  <rect class="paper" x="194" y="42" width="34" height="44"/>
+  <text class="pagenum" x="211" y="70" text-anchor="middle">2</text>
+  <text class="order" x="244" y="62">third</text>
+  <text class="now" x="244" y="77">ahead, above</text>
+  <rect class="paper" x="194" y="98" width="34" height="44"/>
+  <text class="pagenum" x="211" y="126" text-anchor="middle">3</text>
+  <text class="order" x="244" y="118">first</text>
+  <text class="now" x="244" y="133">in the window</text>
+  <rect class="paper" x="194" y="154" width="34" height="44"/>
+  <text class="pagenum" x="211" y="182" text-anchor="middle">4</text>
+  <text class="order" x="244" y="174">second</text>
+  <text class="now" x="244" y="189">ahead, below</text>
+  <circle class="badge" cx="197" cy="218" r="9"/>
+  <text class="badgetext" x="197" y="222" text-anchor="middle">2</text>
+  <text class="captitle" x="212" y="223">The order</text>
+  <text class="cap" x="188" y="243">The page in view goes</text>
+  <text class="cap" x="188" y="259">first. Then kiri draws</text>
+  <text class="cap" x="188" y="275">ahead, outside the</text>
+  <text class="cap" x="188" y="291">window, so the next</text>
+  <text class="cap" x="188" y="307">page is often ready.</text>
+  <path class="flow" d="M258 316 L258 398" marker-end="url(#m-flow)"/>
+  <rect class="ticketbox" x="207" y="335" width="102" height="26" rx="4"/>
+  <text class="ticket" x="258" y="352" text-anchor="middle">page 3 1200</text>
+  <path class="flow" d="M309 458 L422 458 L422 290" marker-end="url(#m-flow)"/>
+  <rect class="ticketbox" x="329" y="335" width="185" height="26" rx="4"/>
+  <text class="ticket" x="422" y="352" text-anchor="middle">RGBA 7680000 1200 1600</text>
+  <text class="flowlabel" x="316" y="451">the pixels</text>
+  <path class="paper" d="M40 406 h30 l14 14 v44 h-44 z"/>
+  <path class="dim" d="M70 406 v14 h14"/>
+  <rect class="line" x="47" y="430" width="30" height="3"/>
+  <rect class="line" x="47" y="437" width="30" height="3"/>
+  <rect class="line" x="47" y="444" width="30" height="3"/>
+  <rect class="line" x="47" y="451" width="18" height="3"/>
+  <text class="dimtext" x="62" y="482" text-anchor="middle">file.pdf</text>
+  <path class="flow" d="M90 442 L212 442" marker-end="url(#m-flow)"/>
+  <text class="flowlabel" x="98" y="434">read here</text>
+  <rect class="paper" x="216" y="400" width="84" height="114"/>
+  <rect class="ink" x="222" y="407" width="42" height="4"/>
+  <rect class="sky" x="222" y="416" width="72" height="18"/>
+  <circle class="sun" cx="258" cy="425" r="6"/>
+  <rect class="line" x="222" y="440" width="72" height="3"/>
+  <rect class="line" x="222" y="447" width="72" height="3"/>
+  <rect class="line" x="222" y="454" width="43" height="3"/>
+  <rect class="line" x="222" y="461" width="72" height="3"/>
+  <line class="front" x1="211" y1="472" x2="305" y2="472"/>
+  <rect class="faint" x="222" y="479" width="72" height="3"/>
+  <rect class="faint" x="222" y="486" width="72" height="3"/>
+  <rect class="faint" x="222" y="493" width="40" height="3"/>
+  <rect class="faint" x="222" y="500" width="72" height="3"/>
+  <rect class="faint" x="222" y="507" width="72" height="3"/>
+  <circle class="badge" cx="457" cy="406" r="9"/>
+  <text class="badgetext" x="457" y="410" text-anchor="middle">3</text>
+  <text class="captitle" x="472" y="411">The drawing</text>
+  <text class="cap" x="448" y="431">hayro draws the page exactly</text>
+  <text class="cap" x="448" y="447">as wide as it is shown. Past</text>
+  <text class="cap" x="448" y="463">10 seconds or 2048 MB the</text>
+  <text class="cap" x="448" y="479">worker ends, and the pager</text>
+  <text class="cap" x="448" y="495">lives on.</text>
+  <rect class="paper" x="366" y="96" width="54" height="68"/>
+  <rect class="ink" x="372" y="103" width="27" height="4"/>
+  <rect class="sky" x="372" y="112" width="42" height="18"/>
+  <circle class="sun" cx="393" cy="121" r="6"/>
+  <rect class="line" x="372" y="136" width="42" height="3"/>
+  <rect class="line" x="372" y="143" width="42" height="3"/>
+  <rect class="line" x="372" y="150" width="25" height="3"/>
+  <path class="dim" d="M366 85 v6 M366 88 h54 M420 85 v6"/>
+  <text class="dimtext" x="393" y="83" text-anchor="middle">1200</text>
+  <path class="dim" d="M425 96 h6 M428 96 v68 M425 164 h6"/>
+  <text class="dimtext" x="435" y="134">1600</text>
+  <circle class="tick" cx="476" cy="130" r="12"/>
+  <path class="tickmark" d="M470 130 l4 5 l8 -10"/>
+  <circle class="badge" cx="361" cy="218" r="9"/>
+  <text class="badgetext" x="361" y="222" text-anchor="middle">4</text>
+  <text class="captitle" x="376" y="223">The check</text>
+  <text class="cap" x="352" y="243">Is it the size that was</text>
+  <text class="cap" x="352" y="259">asked for? Only then</text>
+  <text class="cap" x="352" y="275">are the pixels taken in.</text>
+  <path class="flow" d="M496 120 L512 120" marker-end="url(#m-flow)"/>
+  <clipPath id="clip516"><rect x="516" y="70" width="140" height="88"/></clipPath>
+  <rect class="term" x="516" y="70" width="140" height="100" rx="5"/>
+  <g clip-path="url(#clip516)">
+  <rect class="paper" x="554" y="40" width="64" height="52"/>
+  <rect class="line" x="560" y="75" width="52" height="3"/>
+  <rect class="line" x="560" y="81" width="52" height="3"/>
+  <rect class="line" x="560" y="87" width="30" height="3"/>
+  <rect class="paper" x="554" y="98" width="64" height="90"/>
+  <rect class="ink" x="560" y="105" width="32" height="4"/>
+  <rect class="sky" x="560" y="114" width="52" height="18"/>
+  <circle class="sun" cx="586" cy="123" r="6"/>
+  <rect class="line" x="560" y="138" width="52" height="3"/>
+  <rect class="line" x="560" y="145" width="52" height="3"/>
+  <rect class="line" x="560" y="152" width="31" height="3"/>
+  <rect class="line" x="560" y="159" width="52" height="3"/>
+  <rect class="line" x="560" y="166" width="52" height="3"/>
+  <rect class="line" x="560" y="173" width="31" height="3"/>
+  </g>
+  <path class="status" d="M516 158 h140 v7 a5 5 0 0 1 -5 5 h-130 a5 5 0 0 1 -5 -5 z"/>
+  <text class="statustext" x="522" y="167">file.pdf</text>
+  <text class="statustext" x="650" y="167" text-anchor="end">3/12</text>
+  <circle class="badge" cx="525" cy="218" r="9"/>
+  <text class="badgetext" x="525" y="222" text-anchor="middle">5</text>
+  <text class="captitle" x="540" y="223">The picture</text>
+  <text class="cap" x="516" y="243">The picture takes the</text>
+  <text class="cap" x="516" y="259">place of the box. The</text>
+  <text class="cap" x="516" y="275">worker is already</text>
+  <text class="cap" x="516" y="291">drawing page 4.</text>
+</svg>

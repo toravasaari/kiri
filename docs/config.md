@@ -467,7 +467,8 @@ With images off, kiri reads no image files and shows every image as its
 alt text, without warnings about images that would not have loaded, and
 [diagrams](diagrams.md) in code blocks stay code. These settings are about
 images inside documents: an image or Mermaid file given on the command
-line, `kiri photo.jpg` or `kiri plan.mmd`, is shown whatever they say.
+line, `kiri photo.jpg` or `kiri plan.mmd`, is shown whatever they say. A PDF is
+the exception: with images off it is not shown.
 
 ## Paging
 
