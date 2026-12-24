@@ -937,6 +937,7 @@ The counterpart of several files (4.9.2) for images.
   reliable one.
 - Zooming past the edges of the terminal, for images, SVG and PDF pages: the
   picture scrolls sideways, and Ctrl+wheel zooms at the pointer's place.
+- Wider zoom limits than 50 to 200 %.
 - Tab and Shift+Tab stop at every image, not only at animated ones (4.4),
   as a start for opening one.
 
