@@ -47,8 +47,8 @@ version cannot be opened, the status line shows why and the old pages stay.
 
 While the status line shows `reloading…`, a page that is not drawn yet stays an
 empty box. After a reload that failed, such a page is still drawn if the file
-is the one kiri opened before; if it is another one, the page says `the file
-changed, reload`.
+is still the one whose pages are shown; if it is another one, the page says
+`the file changed, reload`.
 
 `kiri --paging never file.pdf` prints the pages into the terminal instead of
 opening the pager, and by default so does a PDF short enough to fit in the
