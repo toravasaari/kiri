@@ -12,8 +12,11 @@
 //! for a warning about the document.
 //!
 //! A new worker opens the document before its first page, and the first
-//! open's answer is the baseline: a later worker that finds other pages
-//! tells that the file changed. The worker is ended, and the next request
+//! open's answer is the baseline: a page whose new worker finds other pages,
+//! another file or none tells that the file changed, so that every page drawn
+//! is of the version whose pages the owner was told. Only an open asked for
+//! after a reload makes a new baseline, once it succeeds: a reload that fails
+//! leaves the one before. The worker is ended, and the next request
 //! starts a new one unless the limit below holds, when it ends by itself,
 //! passes the time a request may take, says what the protocol does not
 //! allow, or has drawn pages past the mark; and when the request at work is
@@ -30,6 +33,7 @@
 //! the file itself.
 
 use std::collections::{BTreeSet, HashMap};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::JoinHandle;
@@ -150,15 +154,15 @@ struct Shared {
     rules: Rules,
     /// The open request of the document, as each new worker is sent it.
     open: Vec<u8>,
-    /// Whether the document can be read again: a file can, what came on
-    /// standard input cannot.
-    reloadable: bool,
+    /// The file of the document, which can be read again; `None` for one
+    /// that came on standard input, which cannot.
+    path: Option<PathBuf>,
     /// What waits in the queue.
     waits: Waits,
     /// Set when the handle ends: the request at work is given up.
     closing: Arc<AtomicBool>,
     /// Set by a reload: the request at work is given up, the worker ended,
-    /// and the next worker's open is the baseline.
+    /// and the next open that succeeds is the baseline.
     renew: AtomicBool,
     /// The process group of the worker, from its start until it is reaped,
     /// so that the owner can kill it at once.
@@ -171,12 +175,17 @@ struct Shared {
     missing: Mutex<BTreeSet<Region>>,
 }
 
-/// The worker that lives, what the first open answered, and what came of
-/// the requests since: a reload starts them all again.
+/// The worker that lives, the pages the owner was told, and what came of
+/// the requests since: a reload starts them all again but the pages, which
+/// stay until an open succeeds.
 #[derive(Default)]
 struct State {
     worker: Option<Running>,
+    /// What the last open that succeeded answered.
     baseline: Option<Pages>,
+    /// Whether the document was reloaded and no open has succeeded since: the
+    /// next one that does makes the baseline.
+    reloaded: bool,
     /// The requests whose worker ended.
     ended_workers: usize,
     /// The pages drawn.
@@ -186,6 +195,15 @@ struct State {
 }
 
 impl State {
+    /// Starts again for a reload: the worker is ended.
+    fn reload(&mut self) {
+        *self = State {
+            baseline: self.baseline.take(),
+            reloaded: true,
+            ..State::default()
+        };
+    }
+
     /// Whether the document's workers have ended too many times for the
     /// pages it drew, so that no new worker starts.
     fn at_limit(&self) -> bool {
@@ -220,6 +238,15 @@ impl State {
             _ => {}
         }
     }
+}
+
+/// What a worker is wanted for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum For {
+    /// To tell the pages of the document.
+    Open,
+    /// To draw a page.
+    Page,
 }
 
 /// A worker that lives, and what it has drawn.
@@ -261,14 +288,17 @@ impl Handle {
         rules: Rules,
         order: Order,
     ) -> std::io::Result<Handle> {
-        let reloadable = matches!(source, Source::Path(_));
+        let path = match &source {
+            Source::Path(path) => Some(path.clone()),
+            Source::Bytes(_) => None,
+        };
         let lane = Lane::new(0, order);
         let (consumer, ender) = lane.consumer();
         let shared = Arc::new(Shared {
             spawn,
             rules,
             open: Request::Open(source).to_bytes(),
-            reloadable,
+            path,
             waits: lane.waits(),
             closing: Arc::default(),
             renew: AtomicBool::new(false),
@@ -330,15 +360,18 @@ impl Handle {
 
     /// Reads the document again, for a file that changed: the request at
     /// work is given up and its worker ended; a worker at no request ends
-    /// at the next request, keeping the old file mapped until then. The
-    /// open of the next worker is the new baseline, which [`Handle::open`] then answers. The pages
-    /// asked before are the owner's to stop. `false`, and nothing done, for
-    /// a document from standard input, which cannot be read again.
+    /// at the next request, keeping the old file mapped until then. The next
+    /// [`Handle::open`] that succeeds tells the pages of the new version;
+    /// until then a page is one of the version before, or is told that the
+    /// file changed. The pages asked before are the owner's to stop. `false`,
+    /// and nothing done, for a document from standard input, which cannot be
+    /// read again.
     pub(crate) fn reload(&self) -> bool {
-        if self.shared.reloadable {
+        let reloadable = self.shared.path.is_some();
+        if reloadable {
             self.shared.renew.store(true, Ordering::SeqCst);
         }
-        self.shared.reloadable
+        reloadable
     }
 
     /// Puts the request `work` in the queue as the picture `key`, unless
@@ -439,7 +472,7 @@ impl Shared {
     /// The pages of the document, as a worker opened it.
     fn opened(&self) -> Result<Pages, Failure> {
         let mut state = lock(&self.state);
-        let opened = self.worker(&mut state).and_then(|running| {
+        let opened = self.worker(&mut state, For::Open).and_then(|running| {
             state.worker = Some(running);
             (state.baseline.clone()).ok_or(Failure::Stopped)
         });
@@ -464,7 +497,7 @@ impl Shared {
         let (bytes, expect) = (request.to_bytes(), request.expect(page.tallest));
         let mut retried = false;
         loop {
-            let running = self.worker(state)?;
+            let running = self.worker(state, For::Page)?;
             let drew = running.drew;
             match self.request(running, &bytes, expect, self.rules.page, Some(stop)) {
                 Ok((mut running, Answer::Page(Drawn { image, missing }))) => {
@@ -495,14 +528,22 @@ impl Shared {
         }
     }
 
-    /// The worker to ask: the one that lives, or a new one that has opened
-    /// the document when there is none or it has ended. A reload ends the one that lives, and the new one's
-    /// open becomes the baseline. No new one starts for a file found
-    /// changed, nor for a document at its limit.
-    fn worker(&self, state: &mut State) -> Result<Running, Failure> {
+    /// The worker to ask `what` of: the one that lives, or a new one that has
+    /// opened the document when there is none or it has ended. A reload ends
+    /// the one that lives. The new one's open is the baseline when there is
+    /// none, and for an open after a reload; otherwise it must find what the
+    /// baseline tells, or the file changed. No new one starts for a page of a
+    /// file found changed, nor for a document at its limit.
+    fn worker(&self, state: &mut State, what: For) -> Result<Running, Failure> {
         if self.renew.swap(false, Ordering::SeqCst) {
-            *state = State::default();
+            state.reload();
             lock(&self.missing).clear();
+        }
+        // The first open after a reload has a worker of its own: one that a page
+        // started since then may have opened the file before it changed.
+        let anew = state.reloaded && what == For::Open;
+        if anew {
+            state.worker = None;
         }
         // One that ended while idle, killed by the system, say, would
         // tell its end against the next request.
@@ -514,12 +555,39 @@ impl Shared {
         if self.closing.load(Ordering::SeqCst) {
             return Err(Failure::Stopped);
         }
-        if state.changed {
+        if state.changed && !anew {
             return Err(Failure::Changed);
         }
         if state.at_limit() {
             return Err(Failure::NotTried);
         }
+        let opened = self.start();
+        let Some(baseline) = state.baseline.as_ref().filter(|_| !anew) else {
+            let (running, pages) = opened?;
+            (state.baseline, state.reloaded) = (Some(pages), false);
+            state.changed = false;
+            return Ok(running);
+        };
+        match opened {
+            Ok((running, pages)) if pages == *baseline => Ok(running),
+            Ok(_) => Err(Failure::Changed),
+            Err(Failure::Stopped) => Err(Failure::Stopped),
+            Err(_) if self.file_differs(baseline) => Err(Failure::Changed),
+            Err(why) => Err(why),
+        }
+    }
+
+    /// Whether the document's file is not the one `baseline` was read of, or
+    /// is not there: asked when a worker could not open it.
+    fn file_differs(&self, baseline: &Pages) -> bool {
+        let (Some(path), Some(file)) = (&self.path, baseline.file) else {
+            return false;
+        };
+        std::fs::metadata(path).map_or(true, |stat| FileIdentity::of(&stat) != file)
+    }
+
+    /// A new worker that has opened the document, and its pages.
+    fn start(&self) -> Result<(Running, Pages), Failure> {
         let living = (self.spawn)().map_err(|error| {
             let why = format!("the worker cannot start: {error}");
             failure(How::Failed(std::io::Error::new(error.kind(), why)))
@@ -527,19 +595,11 @@ impl Shared {
         let running = Running::new(living, &self.group);
         let (running, answer) =
             self.request(running, &self.open, Expect::Pages, self.rules.open, None)?;
-        let pages = match answer {
-            Answer::Pages { sizes, file } => Pages { sizes, file },
-            Answer::Error(line) => return Err(failure(How::Answered(line))),
-            Answer::Page(_) => {
-                return Err(failure(How::Refused("a page in answer to an open".into())));
-            }
-        };
-        match &state.baseline {
-            Some(baseline) if *baseline != pages => return Err(Failure::Changed),
-            Some(_) => {}
-            None => state.baseline = Some(pages),
+        match answer {
+            Answer::Pages { sizes, file } => Ok((running, Pages { sizes, file })),
+            Answer::Error(line) => Err(failure(How::Answered(line))),
+            Answer::Page(_) => Err(failure(How::Refused("a page in answer to an open".into()))),
         }
-        Ok(running)
     }
 
     /// Sends `request` to `running` and waits for its answer, as `expect`

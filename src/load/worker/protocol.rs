@@ -155,6 +155,21 @@ pub struct FileIdentity {
     pub modified: (i64, u32),
 }
 
+impl FileIdentity {
+    /// The identity of the file `stat` was read of.
+    pub fn of(stat: &std::fs::Metadata) -> FileIdentity {
+        use std::os::unix::fs::MetadataExt;
+
+        FileIdentity {
+            device: stat.dev(),
+            inode: stat.ino(),
+            size: stat.size(),
+            // Within a second, so it fits.
+            modified: (stat.mtime(), u32::try_from(stat.mtime_nsec()).unwrap_or(0)),
+        }
+    }
+}
+
 /// What the pager expects in answer to a request.
 #[derive(Clone, Copy, Debug)]
 pub enum Expect {

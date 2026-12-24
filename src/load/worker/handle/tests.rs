@@ -574,6 +574,7 @@ fn a_new_worker_that_finds_other_pages_tells_that_the_file_changed() {
     assert_eq!(fake.page(2), Err(Failure::Changed));
     assert_eq!(fake.pids().len(), 2);
     assert!(fake.handle().reload());
+    assert_eq!(fake.open().unwrap().sizes.len(), 3);
     assert_eq!(height(fake.page(2)), 2);
     assert_eq!(fake.pids().len(), 3);
     fake.end();
@@ -940,6 +941,7 @@ fn a_changed_file_one_end_short_of_the_limit_is_told_and_a_reload_starts_a_worke
     assert_eq!(fake.page(1), Err(Failure::Changed));
     assert_eq!(fake.pids().len(), MOST_ENDED);
     assert!(fake.handle().reload());
+    assert_eq!(fake.open().unwrap().sizes.len(), 3);
     assert_eq!(height(fake.page(1)), 1);
     assert_eq!(fake.pids().len(), MOST_ENDED + 1);
     fake.end();
@@ -995,3 +997,5 @@ fn a_reload_forgets_the_regions() {
     assert_eq!(height(fake.page(2)), 2);
     assert_eq!(missing(&fake), [Region::Korea]);
 }
+
+mod versions_props;
