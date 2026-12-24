@@ -94,7 +94,8 @@ pub(crate) enum Waiting {
     No,
     /// The files were asked, and have not answered.
     Asked,
-    /// The answer came, and the next layout that ends takes it in.
+    /// The answer came, and the next poll of the loads that does not end the
+    /// layout by itself takes it in, unless a newer reread is asked for first.
     Came,
 }
 
@@ -1102,7 +1103,7 @@ impl State {
         vec![
             Effect::Draw(Rc::new(frame), None),
             Effect::Widths,
-            Effect::Reload,
+            Effect::Reload { answer: false },
         ]
     }
 

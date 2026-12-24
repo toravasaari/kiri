@@ -13,12 +13,12 @@
 //! (`session/state.rs`), says where that stands. At each poll of the loads
 //! `Origin::poll_answer` asks the files whether the answer came, and `show`
 //! then has the step end the layout on hand (`Msg::Answered`, which the step
-//! answers as it does any reload), and `Tools::reread` takes
-//! `Effect::Reload` for the answer and not for a new request: the second
-//! half of the reread runs in the layout that is on then, after a resize may
-//! have laid the old document out again. A reread asked for while one waits
-//! asks the files again, and the files answer the newer only; one that opens
-//! another view or quits is let go.
+//! answers as it does any reload), whose
+//! `Effect::Reload` says that it takes the answer: the second half of the
+//! reread runs in the layout that is on then, after a resize may have laid the
+//! old document out again. A reread asked for while one waits, its answer come
+//! or not, asks the files again, and the files answer the newer only; one that
+//! opens another view or quits is let go.
 
 use std::collections::HashMap;
 use std::io;
@@ -59,20 +59,16 @@ impl<T: Terminal> Tools<'_, '_, '_, T> {
     /// to date for it: what came of it, and when; `None` when the files
     /// answer later. `closed` gets the document if it was read, and the
     /// look of its file; `pager` shows the document that is replaced.
-    /// When the answer of a reread that waited has come, this takes it in
+    /// With `answer`, this takes in what a reread that waited was answered,
     /// instead of asking again.
     pub(super) fn reread(
         &mut self,
         pager: &mut Pager,
-        job: &Reread,
+        (job, answer): (&Reread, bool),
         closed: &mut Closed,
     ) -> Option<(Reply, Instant)> {
         // The reread may change the pixels of the images.
         self.encoder.changed();
-        // The step kept the place as it is now, when it ended the layout
-        // for the answer: the view may have moved since the reread was
-        // asked for.
-        let came = pager.state.rereading == Waiting::Came;
         let inputs = &mut *self.inputs;
         let files = (self.source.files.as_deref_mut()).expect("files to read the source from");
         let now = self.terminal.now();
@@ -82,7 +78,10 @@ impl<T: Terminal> Tools<'_, '_, '_, T> {
             Content::Files(_) => None,
         };
         let (images, loads, caps) = (&mut inputs.images, &mut *self.source.loads, &inputs.caps);
-        let (look, reloaded_now) = match came {
+        // The step kept the place as it is now, when it ended the layout
+        // for the answer: the view may have moved since the reread was
+        // asked for.
+        let (look, reloaded_now) = match answer {
             true => files.answered(job, shown, images, loads, caps),
             false => files.reread(job, shown, images, loads, caps),
         };
@@ -174,10 +173,9 @@ impl Closed {
 
 /// When the layout of `pager` `may_end` for the answer of a reread that
 /// waited, because the loads were polled and it came: the effects that end
-/// the layout, which the step gives for `Msg::Answered` and which hold
-/// `Effect::Reload`, which `Tools::reread` then takes for the answer. A
-/// layout that ends already, with the effects `stepped`, leaves the answer
-/// to the next one, which comes at once. What the step asked of the
+/// the layout, which the step gives for `Msg::Answered` and whose
+/// `Effect::Reload` takes the answer. A layout that ends already, with the
+/// effects `stepped`, leaves the answer to the next one, which comes at once. What the step asked of the
 /// animations is still done.
 pub(super) fn taken(
     may_end: bool,

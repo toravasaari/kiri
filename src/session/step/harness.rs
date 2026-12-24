@@ -832,7 +832,7 @@ impl Tools<'_> {
                         return closed;
                     }
                     Effect::Widths => closed.widths = true,
-                    Effect::Reload => {
+                    Effect::Reload { .. } => {
                         onward = Some(self.reload(pager, &mut closed));
                         break;
                     }
