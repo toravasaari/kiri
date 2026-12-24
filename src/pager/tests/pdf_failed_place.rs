@@ -268,8 +268,9 @@ impl SourceFiles for Again {
 /// The rows at the top of the window after each of `keys`, each followed by
 /// all it asks for, in a window of `columns` on ten pages of which the third
 /// fails the first time it is drawn and after that comes; that first failure
-/// waits until `held` of the keys were typed. The file is read again for `r`. The last key of a read that is `None` makes the window a row
-/// taller instead, which lays the pages out again.
+/// waits until `held` of the keys were typed. The file is read again for `r`.
+/// The last key of a read that is `None` makes the window a row taller
+/// instead, which lays the pages out again.
 fn tops_of_a_page_that_fails_once(
     columns: u16,
     held: usize,
@@ -384,8 +385,8 @@ fn case(up: bool) -> impl Strategy<Value = Case> {
     let keys = prop::collection::vec(prop_oneof![1 => 1usize..=8, 2 => Just(SETTLE)], 1..=30);
     (1usize..=12, 1usize..=20, 8u16..=40, late, keys).prop_map(
         move |(from, long, window, late, gaps)| {
-            // Twenty pages, the failed ones at most 20 from page 1: paging
-            // up starts at the end, which they reach.
+            // Forty pages; the failed ones begin among the first twelve, or
+            // for paging up end among the last twelve.
             let pages = 40;
             let (from, to) = match up {
                 true => (pages + 1 - from - long, pages + 1 - from),
