@@ -838,7 +838,7 @@ pictures is there from the start.
 - PDF documents shown as images, as a quick look that saves opening a
   PDF reader rather than a replacement for one. Its parts are below.
 
-##### 4.12.2.1 PDF pages on the command line
+##### 4.12.2.1 PDF pages on the command line (done)
 
 Needs G6.12.1.
 
@@ -1892,8 +1892,8 @@ apart from it, so that scrolling does not wait for them.
 
 #### G6.12 The work runner for more than images
 
-- G6.12.1 kiri's own work in a process of its own, such as hayro drawing
-  a PDF page, with limits on its CPU time and memory, so that a hostile
+- G6.12.1 (done) kiri's own work in a process of its own, such as hayro
+  drawing a PDF page, with limits on its CPU time and memory, so that a hostile
   file stops without stopping the pager; with it, the supervision of a
   program apart from diagrams and a result that is not an image.
 - G6.12.2 Programs and the network: a limit for each kind of resource
