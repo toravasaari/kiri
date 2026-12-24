@@ -121,6 +121,8 @@ SLOW_TESTS = \
 	typeset::measured::past_the_time_a_stretch_is_coloured_by_guess_when_guesses_do_well_in_the_file \
 	typeset::near::tests::a_page_laid_let_go_and_laid_again_is_the_same_page_with_its_band_and_its_marks \
 	pager::tests::pdf_place_props::the_readers_place_or_the_end_stays_until_the_reader_moves \
+	pager::tests::pdf_failed_place::paging_down_through_failing_pages_skips_no_row_and_goes_no_way_back \
+	pager::tests::pdf_failed_place::paging_up_through_failing_pages_skips_no_row_and_goes_no_way_back \
 	frontend::tests::pdf_resize_props::a_page_is_asked_for_at_the_width_of_the_last_change_of_the_window_after_the_rest \
 	cli_worker_pdf::a_page_past_the_cpu_limit_ends_the_worker_by_sigxcpu \
 	guard_lines::only_the_listed_files_read_the_spans_of_a_line \
