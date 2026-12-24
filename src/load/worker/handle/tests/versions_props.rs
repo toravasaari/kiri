@@ -181,6 +181,13 @@ fn an_open_after_a_reload_lists_the_new_pages_also_when_a_page_found_the_change_
     assert_eq!(fake.drawn(1), Err(Failure::Changed));
     assert_eq!(fake.open().unwrap().sizes.len(), 2);
     assert_eq!(fake.drawn(1), Ok(21));
+    // The change is forgotten: a worker that ends has one after it.
+    assert_eq!(fake.drawn(FATAL), crashed());
+    assert_eq!(fake.drawn(1), Ok(21));
+    // And so is the reload: another open asks the worker that lives.
+    let workers = fake.pids().len();
+    assert_eq!(fake.open().unwrap().sizes.len(), 2);
+    assert_eq!(fake.pids().len(), workers);
     fake.end();
 }
 

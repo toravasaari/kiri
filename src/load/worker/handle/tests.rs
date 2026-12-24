@@ -613,6 +613,53 @@ fn a_new_worker_that_finds_another_file_tells_that_the_file_changed() {
 }
 
 #[test]
+fn a_file_that_cannot_be_opened_and_is_the_same_says_its_own_reason() {
+    // As after `chmod 000`: a real file, whose identity the open tells.
+    let dir = Scratch::new("worker-same-file");
+    let file = dir.join("a.pdf");
+    std::fs::write(&file, "%PDF-1.7").unwrap();
+    let FileIdentity {
+        device,
+        inode,
+        size,
+        modified: (seconds, nanoseconds),
+    } = FileIdentity::of(&std::fs::metadata(&file).unwrap());
+    let script = format!(
+        r#"echo $$ >> '{at}/pids'
+        while read -r w a b; do
+          if [ $w = page ]; then {CRASH}; fi
+          dd bs=1 count=$b of=/dev/null 2>/dev/null
+          if [ -e '{at}/denied' ]; then
+            printf 'ERROR 20\ncannot open the file'
+          else
+            printf 'FILE 0 {device} {inode} {size} {seconds} {nanoseconds}\n'
+            printf 'PAGES 8 2\n1 1\n1 1\n'
+          fi
+        done"#,
+        at = dir.display()
+    );
+    let (source, spawn) = (Source::Path(file.clone()), spawn::script(&script));
+    let handle = Handle::start_with(source, spawn, rules(), Order::default()).unwrap();
+    let fake = Fake {
+        handle: Some(handle),
+        dir,
+    };
+    fake.open().unwrap();
+    std::fs::write(fake.dir.join("denied"), "").unwrap();
+    assert_eq!(fake.page(1).map(|page| page.height()), crashed());
+    let denied = Err(Failure::Undrawn("cannot open the file".into()));
+    assert_eq!(fake.page(2), denied);
+    // Its reason, and not a change that would stop every page until `r`.
+    std::fs::remove_file(fake.dir.join("denied")).unwrap();
+    assert_eq!(fake.page(2).map(|page| page.height()), crashed());
+    // Another file at the path is a change.
+    std::fs::write(fake.dir.join("denied"), "").unwrap();
+    std::fs::write(&file, "%PDF-1.7 and more").unwrap();
+    assert_eq!(fake.page(2), Err(Failure::Changed));
+    fake.end();
+}
+
+#[test]
 fn a_document_from_standard_input_is_not_reloaded() {
     let dir = Scratch::new("worker-stdin");
     let spawn = spawn::script(&script(&dir, DRAW));
