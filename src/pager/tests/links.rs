@@ -198,7 +198,7 @@ fn a_linked_block_image_in_text_is_no_tab_stop() {
     let image = image::RgbaImage::from_pixel(40, 40, image::Rgba([9; 4]));
     inputs
         .images
-        .insert("img.png", Ok(crate::images::Source::Raster(image)));
+        .insert("img.png", Ok(crate::images::Source::Raster(image.into())));
     let mut terminal = Fake::new(40, 14, &[b"\t", b""]);
     run_document(
         &document,

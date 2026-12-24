@@ -25,6 +25,17 @@ pub enum Topic {
     Help,
 }
 
+/// Where a zoom key takes the zoom.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ZoomTo {
+    /// The next step larger.
+    Larger,
+    /// The next step smaller.
+    Smaller,
+    /// 100 %.
+    Normal,
+}
+
 /// What a key asks the pager to do.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Action {
@@ -85,10 +96,11 @@ pub(crate) enum Action {
     Widths,
     /// Starts headings on whole rows in reading mode, or stops.
     Snap,
-    /// Makes reading mode's text and pictures one step larger, or smaller.
-    Zoom {
-        larger: bool,
-    },
+    /// Zooms once so that a page of a PDF fills the window.
+    FitPage,
+    /// Makes reading mode's text and pictures, or the pages of a PDF, one step
+    /// larger, or smaller, or 100 % again.
+    Zoom(ZoomTo),
     /// Turns the page's background colour on or off.
     Background,
     Help,
@@ -203,8 +215,8 @@ pub const WHEEL: usize = 3;
 /// Every command the pager knows, in the order the help lists them.
 pub const COMMANDS: &[Command] = {
     use Action::{
-        Back, Background, Bar, Enter, FocusContents, FocusDocument, Follow, Forward, Help, Move,
-        Next, NextFile, Pause, Previous, PreviousFile, Quit, Reading, Redraw, Reload, Search,
+        Back, Background, Bar, Enter, FitPage, FocusContents, FocusDocument, Follow, Forward, Help,
+        Move, Next, NextFile, Pause, Previous, PreviousFile, Quit, Reading, Redraw, Reload, Search,
         SelectLink, Sideways, Snap, ToggleContents, Wide, Widths, Zoom,
     };
     use Key::{Char, Ctrl};
@@ -235,18 +247,26 @@ pub const COMMANDS: &[Command] = {
         ),
         Command::new(
             Moving,
-            &[Char(' '), Char('f'), Ctrl('f'), Ctrl('v'), Key::PageDown],
-            "Space f PgDn",
+            &[Char(' '), Char('f'), Ctrl('f'), Ctrl('v')],
+            "Space f",
             "down a page",
-            Move(PageDown),
+            Move(TurnDown),
         ),
         Command::new(
             Moving,
-            &[Char('b'), Ctrl('b'), Key::PageUp],
-            "b PgUp",
+            &[Char('b'), Ctrl('b')],
+            "b",
             "up a page",
-            Move(PageUp),
+            Move(TurnUp),
         ),
+        Command::new(
+            Moving,
+            &[Key::PageDown],
+            "PgDn",
+            "down a window",
+            Move(PageDown),
+        ),
+        Command::new(Moving, &[Key::PageUp], "PgUp", "up a window", Move(PageUp)),
         Command::new(
             Moving,
             &[Char('d'), Ctrl('d')],
@@ -388,20 +408,28 @@ pub const COMMANDS: &[Command] = {
             View,
             &[Char('z')],
             "z Z",
-            "reading mode: larger, smaller",
-            Zoom { larger: true },
+            "reading, PDF: larger, smaller",
+            Zoom(ZoomTo::Larger),
         )
         .setting(&["zoom"]),
-        Command::also(View, &[Char('Z')], Zoom { larger: false }),
+        Command::also(View, &[Char('Z')], Zoom(ZoomTo::Smaller)),
         // No key to look up: `z` stays the hint for the zoom.
         Command::new(
             View,
             &[],
             "Ctrl+wheel",
-            "reading mode: larger, smaller",
-            Zoom { larger: true },
+            "reading, PDF: larger, smaller",
+            Zoom(ZoomTo::Larger),
         )
         .setting(&["mouse"]),
+        Command::new(View, &[Char('v')], "v", "PDF: zoom to fit a page", FitPage),
+        Command::new(
+            View,
+            &[Char('V')],
+            "V",
+            "reading, PDF: 100 %",
+            Zoom(ZoomTo::Normal),
+        ),
         Command::new(
             View,
             &[Key::Command('s')],
@@ -495,7 +523,9 @@ mod tests {
         assert_eq!(hint(Action::Follow), "F");
         assert_eq!(hint(Action::Reading), "M");
         // The row of Ctrl with the wheel has the same action and no key.
-        assert_eq!(hint(Action::Zoom { larger: true }), "z");
+        assert_eq!(hint(Action::Zoom(ZoomTo::Larger)), "z");
+        assert_eq!(hint(Action::FitPage), "v");
+        assert_eq!(hint(Action::Zoom(ZoomTo::Normal)), "V");
     }
 
     #[test]
@@ -517,6 +547,20 @@ mod tests {
                 assert!(keys.contains(name), "{name} of {}", command.names);
             }
         }
+    }
+
+    #[test]
+    fn the_page_keys_say_that_pgdn_and_pgup_move_a_window_and_space_and_b_turn_a_page() {
+        let text = |names: &str| {
+            COMMANDS
+                .iter()
+                .find(|command| command.names == names)
+                .map(|command| command.what)
+        };
+        assert_eq!(text("PgDn"), Some("down a window"));
+        assert_eq!(text("PgUp"), Some("up a window"));
+        assert_eq!(text("Space f"), Some("down a page"));
+        assert_eq!(text("b"), Some("up a page"));
     }
 
     #[test]
@@ -607,18 +651,16 @@ mod tests {
             Key::Up,
         ];
         moves(&up, Motion::Up(1));
-        let page_down = [
+        let turn_down = [
             Key::Char(' '),
             Key::Char('f'),
             Key::Ctrl('f'),
             Key::Ctrl('v'),
-            Key::PageDown,
         ];
-        moves(&page_down, Motion::PageDown);
-        moves(
-            &[Key::Char('b'), Key::Ctrl('b'), Key::PageUp],
-            Motion::PageUp,
-        );
+        moves(&turn_down, Motion::TurnDown);
+        moves(&[Key::Char('b'), Key::Ctrl('b')], Motion::TurnUp);
+        moves(&[Key::PageDown], Motion::PageDown);
+        moves(&[Key::PageUp], Motion::PageUp);
         moves(&[Key::Char('d'), Key::Ctrl('d')], Motion::HalfPageDown);
         moves(&[Key::Char('u'), Key::Ctrl('u')], Motion::HalfPageUp);
         moves(&[Key::Char('g'), Key::Char('<'), Key::Home], Motion::Start);

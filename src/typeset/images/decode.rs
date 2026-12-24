@@ -60,7 +60,7 @@ pub const DEFAULT_MAX_FILE_SIZE: u64 = 10 * MB;
 #[derive(Debug, Clone, PartialEq)]
 pub enum Source {
     /// Pixels in 8-bit RGBA, already turned upright.
-    Raster(RgbaImage),
+    Raster(Arc<RgbaImage>),
     /// An animated GIF, WebP or APNG: every frame, in full. It is shown as
     /// its first frame unless the pager plays it.
     Animated(Arc<Animation>),
@@ -93,7 +93,8 @@ impl Source {
     /// pixels.
     pub fn size(&self) -> (u32, u32) {
         match self {
-            Source::Raster(image) | Source::Text { image, .. } => image.dimensions(),
+            Source::Raster(image) => image.dimensions(),
+            Source::Text { image, .. } => image.dimensions(),
             Source::Animated(animation) => animation.first().dimensions(),
             Source::Svg(svg) => svg.size,
             Source::Dense { css, .. } => *css,
@@ -107,7 +108,8 @@ impl Source {
     /// photo).
     pub fn bytes(&self) -> u64 {
         match self {
-            Source::Raster(image) | Source::Dense { image, .. } | Source::Text { image, .. } => {
+            Source::Raster(image) => pixel_bytes(image.dimensions()),
+            Source::Dense { image, .. } | Source::Text { image, .. } => {
                 pixel_bytes(image.dimensions())
             }
             Source::Animated(animation) => animation
@@ -162,14 +164,16 @@ impl Source {
     /// scaled, an SVG drawn at that size.
     pub fn render(&self, width: u32, height: u32) -> RgbaImage {
         match self {
-            Source::Raster(image) | Source::Dense { image, .. } | Source::Text { image, .. }
+            Source::Raster(image) if image.dimensions() == (width, height) => {
+                RgbaImage::clone(image)
+            }
+            Source::Dense { image, .. } | Source::Text { image, .. }
                 if image.dimensions() == (width, height) =>
             {
                 image.clone()
             }
-            Source::Raster(image) | Source::Dense { image, .. } | Source::Text { image, .. } => {
-                scale(image, width, height)
-            }
+            Source::Raster(image) => scale(image, width, height),
+            Source::Dense { image, .. } | Source::Text { image, .. } => scale(image, width, height),
             Source::Animated(animation) => match animation.first() {
                 image if image.dimensions() == (width, height) => image.clone(),
                 image => scale(image, width, height),
@@ -238,7 +242,7 @@ pub fn read_image_as(
         Format::Raster(format) => converted(kiri_tr_image_utils::decode_rgba8_as(
             &bytes, format, MAX_PIXELS, MAX_ALLOC,
         ))
-        .map(Source::Raster),
+        .map(|image| Source::Raster(Arc::new(image))),
     }
 }
 
@@ -402,7 +406,7 @@ pub(crate) fn decode_named_with(
         }
         _ => {}
     }
-    decode_raster(bytes, named).map(Source::Raster)
+    decode_raster(bytes, named).map(|image| Source::Raster(Arc::new(image)))
 }
 
 pub(super) fn decode_raster(

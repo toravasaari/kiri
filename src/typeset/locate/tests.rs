@@ -32,7 +32,6 @@ fn inputs(engine: Engine, front_matter: FrontMatterStyle) -> Inputs {
                 fonts: Rc::new(crate::typeset::reading::Fonts::fixture()),
                 wide,
                 snap: false,
-                zoom: 100,
             }),
             front_matter,
             ..Inputs::new(Capabilities {
@@ -355,9 +354,10 @@ fn an_image_file_is_a_block_without_text_whose_place_is_the_block() {
     let mut inputs = inputs(Engine::Text(60), FrontMatterStyle::Table);
     inputs.caps.cell_pixels = Some((10, 20));
     let key = inputs.drawn(ImageKey::from("a.png"));
-    inputs
-        .images
-        .insert(key, Ok(Source::Raster(::image::RgbaImage::new(40, 40))));
+    inputs.images.insert(
+        key,
+        Ok(Source::Raster((::image::RgbaImage::new(40, 40)).into())),
+    );
     let stream = content(Content::Document(&document), &inputs);
     let map = Map::new(&stream.lines, &stream.blocks);
     let rows: Vec<usize> = (0..stream.lines.len())
@@ -418,8 +418,10 @@ fn a_picture_hides_its_text_and_is_found_at_the_start_of_it() {
     for engine in [Engine::Text(60), Engine::Reading(60, Wide::Wrap)] {
         let mut with = inputs(engine, FrontMatterStyle::Table);
         let key = with.drawn(ImageKey::from("p.png"));
-        with.images
-            .insert(key, Ok(Source::Raster(::image::RgbaImage::new(20, 20))));
+        with.images.insert(
+            key,
+            Ok(Source::Raster((::image::RgbaImage::new(20, 20)).into())),
+        );
         let stream = content(Content::Document(&document), &with);
         let map = Map::new(&stream.lines, &stream.blocks);
         // The alt text of an image that is drawn is not found.
@@ -461,8 +463,10 @@ fn a_picture_hides_its_text_and_is_found_at_the_start_of_it() {
     // A picture is at the start of its text.
     let mut with = inputs(Engine::Text(60), FrontMatterStyle::Table);
     let key = with.drawn(ImageKey::from("p.png"));
-    with.images
-        .insert(key, Ok(Source::Raster(::image::RgbaImage::new(20, 20))));
+    with.images.insert(
+        key,
+        Ok(Source::Raster((::image::RgbaImage::new(20, 20)).into())),
+    );
     let stream = content(Content::Document(&document), &with);
     let map = Map::new(&stream.lines, &stream.blocks);
     let (line, span) = (stream.lines.iter().enumerate())
@@ -759,8 +763,10 @@ fn a_drawn_formula_and_diagram_are_found_at_the_start_of_their_source() {
             ImageKey::rendered("mermaid", code),
         ] {
             let key = with.drawn(key);
-            with.images
-                .insert(key, Ok(Source::Raster(::image::RgbaImage::new(40, 40))));
+            with.images.insert(
+                key,
+                Ok(Source::Raster((::image::RgbaImage::new(40, 40)).into())),
+            );
         }
         let stream = content(Content::Document(&document), &with);
         let map = Map::new(&stream.lines, &stream.blocks);
@@ -864,8 +870,10 @@ fn lines_of(map: &Map, parts: &[Part]) -> Vec<usize> {
 fn with_picture(with: &mut Inputs) {
     use crate::typeset::images::{ImageKey, Source};
     let key = with.drawn(ImageKey::from("p.png"));
-    with.images
-        .insert(key, Ok(Source::Raster(::image::RgbaImage::new(20, 20))));
+    with.images.insert(
+        key,
+        Ok(Source::Raster((::image::RgbaImage::new(20, 20)).into())),
+    );
 }
 
 #[test]
@@ -956,8 +964,10 @@ fn the_picture_in_the_place_of_a_text_is_the_key_of_what_is_drawn_there() {
         ImageKey::rendered("mermaid", code),
     ] {
         let key = with.drawn(key);
-        with.images
-            .insert(key, Ok(Source::Raster(::image::RgbaImage::new(40, 40))));
+        with.images.insert(
+            key,
+            Ok(Source::Raster((::image::RgbaImage::new(40, 40)).into())),
+        );
     }
     let stream = content(Content::Document(&document), &with);
     let map = Map::new(&stream.lines, &stream.blocks);
@@ -999,9 +1009,10 @@ fn the_picture_of_an_image_file_is_the_key_of_its_rows() {
     let mut inputs = inputs(Engine::Text(60), FrontMatterStyle::Table);
     inputs.caps.cell_pixels = Some((10, 20));
     let key = inputs.drawn(ImageKey::from("a.png"));
-    inputs
-        .images
-        .insert(key, Ok(Source::Raster(::image::RgbaImage::new(40, 40))));
+    inputs.images.insert(
+        key,
+        Ok(Source::Raster((::image::RgbaImage::new(40, 40)).into())),
+    );
     let stream = content(Content::Document(&document), &inputs);
     let map = Map::new(&stream.lines, &stream.blocks);
     let whole = Pos::block(0, &[0])..Pos::end(0, &[0]);
@@ -1420,4 +1431,64 @@ fn a_page_let_go_and_laid_out_again_gives_the_map_its_answers_and_band_numbers_b
         "the answers"
     );
     assert_eq!(band_ids(&map), ids, "the band numbers");
+}
+
+/// A map of no lines, with the points at `lines` of blocks `blocks`.
+fn map_of_points(old: &[usize], new: &[usize]) -> Map {
+    let mut map = Map::new(&[], &Blocks::default());
+    let point = |(line, block): (usize, &usize)| (Pos::block(0, &[*block]), line);
+    map.points = old.iter().enumerate().map(point).collect();
+    let at = map.points.len();
+    map.points.extend(
+        new.iter()
+            .enumerate()
+            .map(|(line, block)| point((line + at, block))),
+    );
+    map
+}
+
+fn blocks_of(map: &Map) -> Vec<usize> {
+    map.points.iter().map(|(pos, _)| pos.path[0]).collect()
+}
+
+#[test]
+fn new_points_that_start_in_order_and_hold_a_smaller_one_later_are_sorted() {
+    let mut map = map_of_points(&[1, 3, 5], &[6, 7, 2, 8]);
+    map.sort_points(3);
+    assert_eq!(blocks_of(&map), [1, 2, 3, 5, 6, 7, 8]);
+}
+
+#[test]
+fn new_points_below_the_last_old_one_are_sorted_with_it_and_equal_ones_keep_their_order() {
+    let mut map = map_of_points(&[1, 3, 5], &[3, 0, 5]);
+    map.sort_points(3);
+    assert_eq!(blocks_of(&map), [0, 1, 3, 3, 5, 5]);
+    // Equal places stay in the order they were added in: the old line first.
+    let lines: Vec<usize> = map.points.iter().map(|(_, line)| *line).collect();
+    assert_eq!(lines, [4, 0, 1, 3, 2, 5]);
+}
+
+#[test]
+fn new_points_in_order_after_the_old_ones_are_not_sorted_whole() {
+    let mut map = map_of_points(&[1, 3, 5], &[5, 6]);
+    let before = whole_point_sorts();
+    map.sort_points(3);
+    assert_eq!(whole_point_sorts(), before);
+    assert_eq!(blocks_of(&map), [1, 3, 5, 5, 6]);
+}
+
+#[test]
+fn a_place_is_past_what_is_laid_out_only_after_laid_to() {
+    let mut map = Map::new(&[], &Blocks::default());
+    let at = |offset| Pos::text(0, &[0], 0, offset);
+    assert!(
+        !map.past_laid(&at(5)),
+        "nothing is past a layout that is whole"
+    );
+    map.laid_to(Some(at(10)));
+    assert!(!map.past_laid(&at(9)), "before laid_to is laid out");
+    assert!(!map.past_laid(&at(10)), "laid_to itself is not past it");
+    assert!(map.past_laid(&at(11)), "after laid_to is past it");
+    assert!(!map.not_laid_out(&(at(0)..at(10))));
+    assert!(map.not_laid_out(&(at(0)..at(11))));
 }

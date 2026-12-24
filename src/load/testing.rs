@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 use crate::diagrams::{FormulaColors, Renderer, Request};
 use crate::images::{ImageError, ImageKey, Source};
 use crate::load::jobs::{Context, Fetch, Job, Loaded, What};
+use crate::load::lane::Task;
 use crate::load::loads::{Loads, STOPPING, Wanted};
 use crate::load::runner::{Done, Held, Queued, Runner, Threads};
 use crate::load::url::Fetched;
@@ -53,6 +54,35 @@ impl Job {
             program: false,
             in_text: false,
             context: Arc::new(context(crate::diagrams::NoRenderer)),
+        }
+    }
+
+    /// The job of page `number` of a PDF, drawn `width` pixels wide by the
+    /// worker of `worker`, keyed as the planner keys it.
+    pub(crate) fn page(
+        number: usize,
+        width: u32,
+        worker: Option<crate::load::worker::share::Share>,
+    ) -> Job {
+        let page = crate::load::worker::handle::Page {
+            number,
+            width,
+            tallest: 65532,
+        };
+        Job {
+            key: ImageKey::Page {
+                document: 0,
+                number,
+                width,
+            },
+            fetch: None,
+            compute: What::Page(page),
+            program: false,
+            in_text: false,
+            context: Arc::new(Context {
+                worker,
+                ..context(crate::diagrams::NoRenderer)
+            }),
         }
     }
 
@@ -172,6 +202,7 @@ pub(super) fn context(renderer: impl Renderer + Send + Sync + 'static) -> Contex
         max_file_size: crate::images::DEFAULT_MAX_FILE_SIZE,
         animated: false,
         fonts: Arc::new(Fonts::none()),
+        worker: None,
     }
 }
 
@@ -193,6 +224,17 @@ impl Queued {
     /// Whether the job measures its picture rather than decoding it.
     pub(crate) fn measures(&self) -> bool {
         self.job.measures()
+    }
+
+    /// Whether the job is work that is no image ([`What::Ask`]).
+    pub(crate) fn asks(&self) -> bool {
+        matches!(self.job.compute, What::Ask(_))
+    }
+
+    /// What work that is no image comes to, run here and now, as a thread
+    /// of the loads would run it.
+    pub(crate) fn asked(&self) -> Result<Loaded, ImageError> {
+        super::jobs::compute(&self.job.context, &self.job.compute, None, &self.stop)
     }
 
     /// Whether the job reads an image file by its path.
@@ -220,6 +262,15 @@ impl Queued {
         )
     }
 
+    /// The page the job asks its document's worker for, waited for here and
+    /// now, as a thread of the loads would ask it.
+    pub(crate) fn drawn_by_the_worker(self) -> Result<Loaded, ImageError> {
+        let (sender, receiver) = std::sync::mpsc::channel();
+        Threads::default().page(self, &sender);
+        let done = receiver.recv_timeout(Duration::from_secs(10));
+        done.expect("the worker answers").image
+    }
+
     /// The load as a test's script brings it, to come on `done`.
     pub(crate) fn arrival(&self, done: &Sender<Done>) -> Arrival {
         Arrival {
@@ -244,6 +295,11 @@ pub(crate) struct Arrival {
 }
 
 impl Arrival {
+    /// The key of the image the load is of.
+    pub(crate) fn key(&self) -> &ImageKey {
+        &self.key
+    }
+
     /// Whether the load was stopped.
     pub(crate) fn stopped(&self) -> bool {
         self.stop.load(Ordering::SeqCst)
@@ -293,11 +349,22 @@ pub(crate) fn measured(source: &Source) -> Measured {
 
 /// A runner that runs nothing and notes each job it is given, in the
 /// order it is given them, as an `Arrival` that a test brings to come when
-/// it says.
+/// it says. The lane's work is done at once, or held in the [`Held`] it
+/// has.
 #[derive(Debug, Default, Clone)]
-pub(crate) struct Expecting(pub(crate) std::rc::Rc<std::cell::RefCell<Vec<(ImageKey, Arrival)>>>);
+pub(crate) struct Expecting(
+    pub(crate) std::rc::Rc<std::cell::RefCell<Vec<(ImageKey, Arrival)>>>,
+    Option<Held>,
+);
 
 impl Expecting {
+    /// A runner that notes its jobs as [`Expecting`] does, and holds the
+    /// lane's work until the [`Held`] that comes with it releases it.
+    pub(crate) fn holding_lane() -> (Self, Held) {
+        let held = Held::default();
+        (Self(Default::default(), Some(held.clone())), held)
+    }
+
     /// The first load noted that has not been taken, with its key.
     pub(crate) fn take(&self) -> (ImageKey, Arrival) {
         self.0.borrow_mut().remove(0)
@@ -317,6 +384,13 @@ impl Runner for Expecting {
 
     fn wait(&self, _: Duration) -> bool {
         true
+    }
+
+    fn work(&mut self, task: Task) {
+        match &self.1 {
+            Some(held) => held.hold(task),
+            None => task.finish(),
+        }
     }
 }
 

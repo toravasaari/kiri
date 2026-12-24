@@ -44,6 +44,20 @@ pub enum ImageError {
     Corrupt(String),
     /// A diagram that could not be drawn: how warnings name it, and why.
     Diagram { name: String, reason: DiagramError },
+    /// A page of a PDF that its worker could not draw: why, as the pager
+    /// tells it.
+    Page(String),
+    /// A page of a PDF that ended its worker at a limit, of CPU time, of
+    /// memory or of the clock: why, as the pager tells it. The pager draws no
+    /// page ahead of the view in a document that has one.
+    PageLimit(String),
+}
+
+impl ImageError {
+    /// Whether it is a page that ended at a limit.
+    pub fn is_limit(&self) -> bool {
+        matches!(self, ImageError::PageLimit(_))
+    }
 }
 
 impl fmt::Display for ImageError {
@@ -81,6 +95,7 @@ impl fmt::Display for ImageError {
             }
             ImageError::Corrupt(reason) => write!(f, "broken image: {reason}"),
             ImageError::Diagram { name, reason } => write!(f, "{name}: {reason}"),
+            ImageError::Page(reason) | ImageError::PageLimit(reason) => f.write_str(reason),
         }
     }
 }

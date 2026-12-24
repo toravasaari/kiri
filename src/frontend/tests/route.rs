@@ -249,3 +249,69 @@ fn one_image_left_by_a_broken_configuration_is_paged_as_a_file_alone() {
     assert!(first.contains(" pic.png "), "{first:?}");
     assert!(!first.contains("1/1"), "{first:?}");
 }
+
+/// The hand-written PDF of `tests/fixtures/pdf`, one page of text.
+const ONE_PAGE_PDF: &[u8] = include_bytes!("../../../tests/fixtures/pdf/one-page.pdf");
+
+#[test]
+fn a_lone_pdf_that_is_piped_is_told_as_an_image_file_is() {
+    let ran = Sim::new(40, 5)
+        .file_of("one-page.pdf", ONE_PAGE_PDF)
+        .piped()
+        .kiri(&["one-page.pdf"]);
+    assert!(
+        matches!(ran.result, Some(Err(Failure::Told))),
+        "{:?}",
+        ran.result
+    );
+    assert_eq!(
+        ran.err,
+        "kiri: one-page.pdf: the terminal cannot show images\n"
+    );
+    assert_eq!(ran.out, "");
+}
+
+#[test]
+fn a_pdf_among_two_files_is_told_and_the_other_is_printed() {
+    let ran = Sim::new(40, 5)
+        .file("a.md", "# A\n\nalpha\n")
+        .file_of("one-page.pdf", ONE_PAGE_PDF)
+        .piped()
+        .kiri(&["one-page.pdf", "a.md"]);
+    assert!(
+        matches!(ran.result, Some(Err(Failure::Told))),
+        "{:?}",
+        ran.result
+    );
+    assert_eq!(
+        ran.err,
+        "kiri: one-page.pdf: a PDF is shown on its own, not among other files\n"
+    );
+    assert!(plain(&ran.out).contains("alpha"), "{:?}", ran.out);
+}
+
+#[test]
+fn standard_input_that_is_a_pdf_is_told_too() {
+    let ran = Sim::new(40, 5)
+        .stdin("%PDF-1.4\n%ascii header\n")
+        .piped()
+        .kiri(&["-"]);
+    assert!(
+        matches!(ran.result, Some(Err(Failure::Told))),
+        "{:?}",
+        ran.result
+    );
+    assert_eq!(ran.err, "kiri: <stdin>: the terminal cannot show images\n");
+}
+
+#[test]
+fn a_binary_pdf_on_standard_input_is_told_as_a_pdf() {
+    let pdf = b"%PDF-1.4\n\xe2\xe3\xcf\xd3\n1 0 obj\n<< >>\nendobj\n%%EOF\n";
+    let ran = Sim::new(40, 5).stdin_bytes(pdf).piped().kiri(&["-"]);
+    assert!(
+        matches!(ran.result, Some(Err(Failure::Told))),
+        "{:?}",
+        ran.result
+    );
+    assert_eq!(ran.err, "kiri: <stdin>: the terminal cannot show images\n");
+}

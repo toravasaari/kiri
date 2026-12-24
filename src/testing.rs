@@ -1,4 +1,6 @@
-//! Scratch directories for the tests.
+//! Helpers the tests share: scratch directories, counters of calls, the
+//! documents and processes they look at, timing, text to lay out, and a
+//! test run again in a process of its own.
 
 use std::path::{Path, PathBuf};
 
@@ -47,6 +49,43 @@ impl Drop for Scratch {
     }
 }
 
+/// A number that a test reads back, kept for one thread: a count of the
+/// calls that the test counts, or a value that the code noted. Declare one
+/// with `thread_local!` and `const { Counter::new() }`.
+pub(crate) struct Counter(std::cell::Cell<usize>);
+
+impl Counter {
+    /// A counter at zero.
+    pub(crate) const fn new() -> Self {
+        Self(std::cell::Cell::new(0))
+    }
+
+    /// Counts one more.
+    pub(crate) fn bump(&self) {
+        self.add(1);
+    }
+
+    /// Counts `n` more.
+    pub(crate) fn add(&self, n: usize) {
+        self.0.set(self.0.get() + n);
+    }
+
+    /// Sets the number to `n`.
+    pub(crate) fn set(&self, n: usize) {
+        self.0.set(n);
+    }
+
+    /// The number.
+    pub(crate) fn get(&self) -> usize {
+        self.0.get()
+    }
+
+    /// Sets the number back to zero.
+    pub(crate) fn reset(&self) {
+        self.0.set(0);
+    }
+}
+
 /// The Markdown documents the tests run on: the examples' (`S*.md`) and
 /// the fixtures', by path.
 pub(crate) fn documents() -> Vec<PathBuf> {
@@ -86,6 +125,36 @@ pub(crate) fn runs(pid: &str) -> bool {
         // ps fails, and prints nothing, when there is no such process.
         assert!(out.status.success() || state.is_empty(), "{out:?}");
         !state.is_empty() && !state.starts_with('Z')
+    }
+}
+
+/// Whether a process of the process group `group` runs, zombies left out,
+/// as [`runs`] tells.
+pub(crate) fn group_runs(group: &str) -> bool {
+    if cfg!(target_os = "linux") {
+        let Ok(entries) = std::fs::read_dir("/proc") else {
+            return false;
+        };
+        entries.flatten().any(|entry| {
+            let stat = std::fs::read_to_string(entry.path().join("stat"));
+            // `pid (name) state ppid pgrp ...`, the name in parentheses.
+            stat.is_ok_and(|stat| {
+                let Some((_, rest)) = stat.rsplit_once(") ") else {
+                    return false;
+                };
+                let fields: Vec<&str> = rest.split(' ').collect();
+                fields.first().is_some_and(|state| *state != "Z") && fields.get(2) == Some(&group)
+            })
+        })
+    } else {
+        let out = std::process::Command::new("ps")
+            .args(["-A", "-o", "pgid=,stat="])
+            .output()
+            .expect("ps runs");
+        String::from_utf8_lossy(&out.stdout).lines().any(|line| {
+            let mut words = line.split_whitespace();
+            words.next() == Some(group) && words.next().is_some_and(|state| !state.starts_with('Z'))
+        })
     }
 }
 
@@ -159,6 +228,32 @@ pub(crate) fn long(count: usize) -> String {
     (0..count)
         .map(|n| format!("Paragraph {n} of a long document, with words to wrap.\n\n"))
         .collect()
+}
+
+/// Runs the ignored test `test` (its full path, as `cargo test` names it)
+/// of `program` in a process of its own, so that it shares none with the
+/// other tests, and asserts that it ran and passed.
+#[track_caller]
+pub(crate) fn passes_alone(program: &Path, test: &str) {
+    use std::process::{Command, Stdio};
+
+    let output = Command::new(program)
+        .args(["--exact", test])
+        .args(["--ignored", "--test-threads", "1"])
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("running 1 test"), "{stdout}");
+    assert!(output.status.success(), "{:?}: {stdout}", output.status);
+}
+
+/// A process id that no process has now.
+pub(crate) fn ended_process() -> u32 {
+    let mut child = std::process::Command::new("true").spawn().unwrap();
+    let ended = child.id();
+    child.wait().unwrap();
+    ended
 }
 
 #[cfg(test)]

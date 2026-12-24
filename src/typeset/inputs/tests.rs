@@ -10,6 +10,7 @@ impl Inputs {
         let looks = crate::typeset::images::Looks {
             diagram_base: crate::typeset::images::diagram_look_for(theme, caps, self.diagram_panel),
             headings: heading_look(self.headings, false, theme, caps),
+            page: crate::typeset::images::size::PageRoom::of(caps),
             fonts: self.fonts.clone(),
         };
         match key.into() {
@@ -245,7 +246,7 @@ fn a_diagram_is_laid_out_as_the_picture_that_was_drawn_in_the_same_fonts() {
     let key = inputs_in_fixture.drawn(picture.clone());
     inputs_in_fixture.images.insert(
         key.clone(),
-        Ok(Source::Raster(image::RgbaImage::new(40, 40))),
+        Ok(Source::Raster((image::RgbaImage::new(40, 40)).into())),
     );
     let pictures = |inputs: &Inputs| {
         let lines = driver::layout(&document, inputs);
@@ -260,7 +261,7 @@ fn a_diagram_is_laid_out_as_the_picture_that_was_drawn_in_the_same_fonts() {
         assert_ne!(fonts.fingerprint(), 0);
         loaded.images.insert(
             key.clone(),
-            Ok(Source::Raster(image::RgbaImage::new(40, 40))),
+            Ok(Source::Raster((image::RgbaImage::new(40, 40)).into())),
         );
         loaded
     };
@@ -286,7 +287,7 @@ fn laying_out_a_document_with_pictures_and_code_does_not_load_the_fonts() {
     };
     inputs.images.insert(
         ImageKey::from("a.png"),
-        Ok(Source::Raster(image::RgbaImage::new(40, 40))),
+        Ok(Source::Raster((image::RgbaImage::new(40, 40)).into())),
     );
     let source = "![a](a.png)\n\n```rust\nfn main() {}\n```\n\n$x$ in text.\n";
     driver::layout(&crate::typeset::parse::parse(source), &inputs);

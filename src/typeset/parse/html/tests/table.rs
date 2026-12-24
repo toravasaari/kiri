@@ -443,7 +443,6 @@ fn a_document_nested_to_the_cap_lays_out_in_both_layouts() {
             fonts: Rc::new(crate::typeset::reading::Fonts::fixture()),
             wide: crate::typeset::reading::page::Wide::Wrap,
             snap: false,
-            zoom: 100,
         }),
         caps: Capabilities {
             cell_pixels: Some((10, 20)),

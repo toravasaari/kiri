@@ -20,7 +20,6 @@ fn reading() -> Inputs {
             fonts: Rc::new(crate::typeset::reading::Fonts::fixture()),
             wide: crate::typeset::reading::page::Wide::Wrap,
             snap: false,
-            zoom: 100,
         }),
         caps: Capabilities {
             cell_pixels: Some((10, 20)),
@@ -318,6 +317,7 @@ fn wanted(documents: &[&Document], inline_images: bool) -> Vec<String> {
     let looks = Looks {
         diagram_base: 0,
         headings: None,
+        page: Default::default(),
         fonts: None,
     };
     let keys = Laid::needs_keys(&parts, &NoRenderer, &looks);

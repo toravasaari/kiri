@@ -5,6 +5,8 @@ use std::fmt;
 
 use crate::typeset::diagrams::request::INLINE_FORMULA;
 use crate::typeset::images::heading::{HeadingWord, plain_words};
+use crate::typeset::images::size::{PageRoom, page_fit};
+use crate::typeset::model::PdfPage;
 
 /// What a placement shows: an image from `Images`, or a part of a page
 /// of reading mode.
@@ -229,9 +231,32 @@ pub enum ImageKey {
         cell: (u16, u16),
         look: u64,
     },
+    /// Work whose result is no picture, such as a PDF's open: the number of
+    /// the document it is for, and its name. No picture has this key; the
+    /// loads use it to tell and to stop the work as they do an image's.
+    Answer { document: usize, name: String },
+    /// A page of a PDF, drawn by its document's worker: the page, the first
+    /// being 1, and the width in pixels it is drawn at, the width of its box,
+    /// which follows the window to the column ([`ImageKey::page`]).
+    Page {
+        document: usize,
+        number: usize,
+        width: u32,
+    },
 }
 
 impl ImageKey {
+    /// The key of `page` of a PDF in the first document, drawn for `room`:
+    /// at the width [`page_fit`] says, or 0 when the room fits no page.
+    pub fn page(page: &PdfPage, room: PageRoom) -> Self {
+        let width = page_fit(page.points(), room).map_or(0, |fit| fit.size.width);
+        ImageKey::Page {
+            document: 0,
+            number: page.number,
+            width,
+        }
+    }
+
     /// The key of the code block `source` in `language`, drawn as an
     /// image, in the first document: the same for a language in any case.
     pub fn rendered(language: &str, source: &str) -> Self {
@@ -311,6 +336,12 @@ impl ImageKey {
     pub fn in_document(self, document: usize) -> Self {
         match self {
             ImageKey::Url { url, .. } => ImageKey::Url { document, url },
+            ImageKey::Answer { name, .. } => ImageKey::Answer { document, name },
+            ImageKey::Page { number, width, .. } => ImageKey::Page {
+                document,
+                number,
+                width,
+            },
             ImageKey::Rendered {
                 language,
                 source,
@@ -343,7 +374,9 @@ impl ImageKey {
         match *self {
             ImageKey::Url { document, .. }
             | ImageKey::Rendered { document, .. }
-            | ImageKey::Heading { document, .. } => document,
+            | ImageKey::Heading { document, .. }
+            | ImageKey::Answer { document, .. }
+            | ImageKey::Page { document, .. } => document,
         }
     }
 }
@@ -374,6 +407,8 @@ impl fmt::Display for ImageKey {
                 let text: Vec<&str> = words.iter().map(|word| word.text.as_str()).collect();
                 write!(f, "heading {:?}", text.join(" "))
             }
+            ImageKey::Answer { name, .. } => f.write_str(name),
+            ImageKey::Page { number, .. } => write!(f, "page {number}"),
         }
     }
 }
@@ -418,6 +453,17 @@ mod tests {
             overlay: 0,
         };
         assert_eq!(band.to_string(), "band 1 of a page of text");
+    }
+
+    #[test]
+    fn work_that_is_no_image_has_a_key_that_names_it_and_its_document() {
+        let key = ImageKey::Answer {
+            document: 2,
+            name: "open".to_owned(),
+        };
+        assert_eq!(key.to_string(), "open");
+        assert_eq!(key.document(), 2);
+        assert_eq!(key.in_document(5).document(), 5);
     }
 
     #[test]

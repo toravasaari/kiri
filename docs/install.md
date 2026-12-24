@@ -87,8 +87,8 @@ cargo install --path .
 
 Either puts `kiri` in `~/.cargo/bin`.
 
-A smaller build leaves out Mermaid diagrams and the rarer image formats (BMP,
-ICO, TIFF, QOI, PNM and TGA):
+A smaller build leaves out PDF pages, Mermaid diagrams and the rarer image
+formats (BMP, ICO, TIFF, QOI, PNM and TGA):
 
 ```sh
 cargo install --git https://github.com/toravasaari/kiri --no-default-features

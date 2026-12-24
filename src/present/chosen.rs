@@ -9,7 +9,7 @@ use std::io::{self, Write};
 use std::sync::Arc;
 
 use crate::present::adapter::{
-    Adapter, Facts, Held, Identity, Kept, Plan, Prepare, Row, Sending, Slices,
+    Adapter, Facts, Held, Identity, Kept, Plan, Prepare, PrepareStill, Row, Sending, Slices,
 };
 use crate::present::blocks::adapter::Blocks;
 use crate::present::kitty::adapter::Kitty;
@@ -119,6 +119,10 @@ impl Adapter for Chosen {
 
     fn preparing(&self, plan: Plan) -> Option<Arc<dyn Prepare>> {
         self.adapter().preparing(plan)
+    }
+
+    fn preparing_still(&self) -> Option<Arc<dyn PrepareStill>> {
+        self.adapter().preparing_still()
     }
 
     fn adopt(&mut self, slices: Vec<Slices>, pinned: bool) {

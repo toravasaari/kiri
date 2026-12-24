@@ -2,8 +2,9 @@
 //! printed under its header as it comes, an image file is read only then, and
 //! kitty is checked to hold the images that were sent.
 //!
-//! `print_files` prints the files, and `Held`, whose `check` makes sure that
-//! kitty holds the images that were sent, is used by the pager's print
+//! `print_files` prints the files, and `print_pdf_pages` the pages of a PDF,
+//! one at a time. `print_pdf_pages` and `Held`, whose `check` makes sure that
+//! kitty holds the images that were sent, are used by the pager's print
 //! fallback too.
 //!
 //! What does not belong here is the choice to print instead of paging
@@ -13,26 +14,37 @@ use std::cell::Cell;
 use std::io::{self, Write};
 
 use crate::images::{ImageKey, Images, Source};
+use crate::load::worker::share::Share;
 use crate::present::adapter::Sending;
 use crate::present::encoder::Encoder;
 use crate::present::output::Page;
 use crate::session::plan;
 use crate::typeset::caps::Capabilities;
+use crate::typeset::diagnostic::Diagnostic;
+use crate::typeset::driver::joined;
 use crate::typeset::inputs::Inputs;
 use crate::typeset::model::Document;
 
 use super::given::{Drawn, Given, Shown, image_file};
-use super::loads::read_image_file;
+use super::loads::{Guard, load_parts_of, part, read_image_file};
 use super::open::image_reader;
-use super::route::{Show, tell_drawn, told, told_line};
-use super::{Platform, tell};
+use super::route::{self, Show, tell_drawn, told, told_line};
+use super::{Failure, Platform, tell};
 
 /// Prints `given`, each file under its header, as it comes: an image file
 /// is read only then, so that no more than one is held at once. A file
 /// alone has no header. A warning about a file is told before it, and why
 /// the diagram of a diagram file was not drawn after it; a file that cannot
-/// be shown is told about at its place and noted in `failed`.
-pub(super) fn print_files(show: &Show, given: Vec<Given>, inputs: &mut Inputs) -> io::Result<()> {
+/// be shown is told about at its place and noted in `failed`. A PDF prints
+/// a page at a time ([`print_pdf_pages`]), and a signal that `guard`
+/// catches meanwhile stops it and is the failure. Writing stops at a closed
+/// pipe, which is no failure.
+pub(super) fn print_files(
+    show: &Show,
+    given: Vec<Given>,
+    inputs: &mut Inputs,
+    guard: &mut Guard,
+) -> Result<(), Failure> {
     let Show {
         context,
         sending,
@@ -81,6 +93,11 @@ pub(super) fn print_files(show: &Show, given: Vec<Given>, inputs: &mut Inputs) -
             }
             Shown::Read(read) => image(read, name, inputs, &mut out),
             Shown::Sized { .. } => unreachable!("files printed at once are not only measured"),
+            // A PDF, which is alone, its pages drawn by its worker.
+            Shown::Document { ref document, .. } if let Some(worker) = &given.pdf => {
+                let counter = (&held, &mut next);
+                print_pdf_pages(show, (document, worker), inputs, counter, guard, &mut out)?
+            }
             // The diagram that was drawn, on the page of the theme.
             Shown::Document { .. } if lone && matches!(drawn, Some(Drawn::Done)) => {
                 print_drawn(&name, number, inputs, &held, &mut out)
@@ -93,8 +110,7 @@ pub(super) fn print_files(show: &Show, given: Vec<Given>, inputs: &mut Inputs) -
                 let file = crate::typeset::model::File { name, document };
                 let printed = print_file(
                     &file,
-                    number,
-                    (apart, lone),
+                    (number, apart, lone),
                     inputs,
                     (&held, &mut next),
                     &mut out,
@@ -111,8 +127,7 @@ pub(super) fn print_files(show: &Show, given: Vec<Given>, inputs: &mut Inputs) -
                 let file = crate::typeset::model::File { name, document };
                 print_file(
                     &file,
-                    number,
-                    (apart, lone),
+                    (number, apart, lone),
                     inputs,
                     (&held, &mut next),
                     &mut out,
@@ -128,12 +143,106 @@ pub(super) fn print_files(show: &Show, given: Vec<Given>, inputs: &mut Inputs) -
             ),
         };
         apart = true;
-        shown.and_then(|()| out.flush())?;
+        if let Err(error) = shown.and_then(|()| out.flush()) {
+            return route::shown(Err(error));
+        }
         if let Some(drawn) = &drawn {
             tell_drawn(platform, drawn, failed);
         }
     }
     Ok(())
+}
+
+/// Prints the pages of `document`, a PDF's that `worker` draws, as `show`
+/// says, one at a time and a blank line apart, with no header: each page is
+/// asked of the worker and waited for, printed with `next` numbering its
+/// pieces, checked as [`Held::check`] does, and let go before the next is
+/// asked, so that no more than one page's picture is held. A page the worker
+/// could not draw prints why in its place and on stderr, and the next page
+/// prints. After the pages, stderr tells each region whose text is left out
+/// of them for want of a font. `guard` catches Ctrl-C, SIGTERM, SIGHUP and
+/// Ctrl-\ from the first page on, so that none ends kiri in the middle of a
+/// terminal's sequence: one that comes stops the print in a page's wait or
+/// after the page being written, and is the failure. What writing came to is
+/// the inner result.
+pub(super) fn print_pdf_pages(
+    show: &Show,
+    (document, worker): (&Document, &Share),
+    inputs: &mut Inputs,
+    (held, next): (&Held, &mut u32),
+    guard: &mut Guard,
+    out: &mut impl Write,
+) -> Result<io::Result<()>, Failure> {
+    let (context, settings, adjusted) = (show.context, show.settings, show.adjusted);
+    guard.catch(context.platform.interrupt());
+    let room = inputs.page_room();
+    let (mut apart, mut written) = (false, Ok(()));
+    // Whether the page before was drawn: a drawn page after it has no blank
+    // line between them, as in the layout.
+    let mut before_drawn = false;
+    for block in &document.blocks {
+        // Each page alone, in the first document, as the layout keys it.
+        let page = Document::new(vec![block.clone()]);
+        let parts = [part(&page, None, 0)];
+        let choices = (settings, adjusted, &inputs.caps);
+        let drawn = load_parts_of(
+            context,
+            &parts,
+            choices,
+            Some((room, worker.clone())),
+            guard,
+            |_| true,
+        )?;
+        let keys: Vec<ImageKey> = drawn.iter().map(|(key, _)| key.clone()).collect();
+        inputs.images.extend(drawn);
+        // A page that could not be drawn is told here as well as in its place.
+        let stderr = settings.render_errors.stderr();
+        for warning in inputs.images.warnings_in(0, stderr) {
+            tell(context.platform, warning);
+        }
+        let drawn_now = keys
+            .iter()
+            .any(|key| matches!(inputs.images.get(key), Some(Ok(_))));
+        let apart_now = apart && !joined(before_drawn, drawn_now);
+        written = print_page(&page, apart_now, inputs, (held, next), out);
+        for key in &keys {
+            inputs.images.remove(key);
+        }
+        if written.is_err() {
+            break;
+        }
+        // After every page, the last included, so that a signal that came as
+        // it was written stops the print.
+        if let Some(signal) = guard.signal() {
+            return Err(guard.stopped(signal));
+        }
+        apart = true;
+        before_drawn = drawn_now;
+    }
+    // Once for the document, after its pages.
+    for region in worker.missing_fonts() {
+        tell(context.platform, Diagnostic::missing_font(region));
+    }
+    // Catches a signal that came after the last check.
+    match guard.release() {
+        Some(signal) => Err(Failure::Signal(signal)),
+        None => Ok(written),
+    }
+}
+
+/// Prints `page`, a document of one page of a PDF, after a blank line when
+/// `apart`, with `next` numbering its pieces, and checks its picture as
+/// [`Held::check`] does.
+fn print_page(
+    page: &Document,
+    apart: bool,
+    inputs: &Inputs,
+    (held, next): (&Held, &mut u32),
+    out: &mut impl Write,
+) -> io::Result<()> {
+    let sent =
+        crate::present::render::render_apart(page, apart, inputs, (held.sending(), next), out)?;
+    held.check(sent, &inputs.images, &inputs.caps, out)
 }
 
 /// Prints the diagram of the file `name`, numbered `number`, that was drawn
@@ -179,18 +288,16 @@ fn print_as_is(
 /// header, or without one when it is `lone`, after the blank line that
 /// comes between two files when `apart`, and checks its images as
 /// [`Held::check`] does. `next` numbers the pieces it places, for all the
-/// files of the run; a file that is `lone` is the only one and starts the
-/// numbers itself.
+/// files of the run, `lone` or not.
 fn print_file(
     file: &crate::typeset::model::File,
-    number: usize,
-    (apart, lone): (bool, bool),
+    (number, apart, lone): (usize, bool, bool),
     inputs: &Inputs,
     (held, next): (&Held, &mut u32),
     out: &mut impl Write,
 ) -> io::Result<()> {
     let sent = match lone {
-        true => crate::present::render::render(&file.document, inputs, held.sending(), out),
+        true => crate::present::render::render(&file.document, inputs, (held.sending(), next), out),
         false => crate::present::render::render_file(
             file,
             number,

@@ -704,7 +704,7 @@ fn overlapping_reloads_run_no_more_programs_at_once_than_one_reload() {
     let parts = alone(&both, &scratch);
     reconciled(&parts, &loading, &mut images, &mut stamps, &mut loads);
     std::thread::sleep(std::time::Duration::from_millis(500));
-    assert_eq!(started(), crate::diagrams::external::AT_ONCE);
+    assert_eq!(started(), crate::load::runner::AT_ONCE);
     // One ends, and one more starts.
     std::fs::write(scratch.join("a1"), "").unwrap();
     wait_until(5);
@@ -778,6 +778,7 @@ fn plain_loading<'a>(env: &'a Environment, settings: &'a Settings) -> Loading<'a
         // Headings are drawn with a font, which the threads of the loads
         // take from here.
         fonts: Arc::new(Fonts::fixture()),
+        pdf: None,
         headings: None,
     }
 }
@@ -788,6 +789,7 @@ fn plain_loading<'a>(env: &'a Environment, settings: &'a Settings) -> Loading<'a
 fn bare_loading<'a>(env: &'a Environment, settings: &'a Settings) -> Loading<'a> {
     Loading {
         fonts: Arc::new(Fonts::none()),
+        pdf: None,
         ..plain_loading(env, settings)
     }
 }
@@ -812,7 +814,7 @@ fn heading_look() -> HeadingLook {
 }
 
 fn square() -> Result<Source, ImageError> {
-    Ok(Source::Raster(image::RgbaImage::new(2, 2)))
+    Ok(Source::Raster((image::RgbaImage::new(2, 2)).into()))
 }
 
 /// The key of the heading `# Kiri`, drawn as `heading_look` says.
@@ -869,7 +871,7 @@ fn loading_in_the_background_starts_an_image_under_way_anew_and_drops_the_old_re
     assert!(loads.loading(&"a.png".into()));
     assert_eq!(loads.progress(), Some((0, 1)));
     // What the stopped load brings is dropped; the new one's is not.
-    old.come(Ok(Source::Raster(image::RgbaImage::new(9, 9))));
+    old.come(Ok(Source::Raster((image::RgbaImage::new(9, 9)).into())));
     let came = until(&mut loads, &"a.png".into());
     assert!(
         matches!(&came[..], [Arrived { image: Ok(image), .. }] if image.size() == (4, 2)),
@@ -926,7 +928,7 @@ fn wanting_the_inline_pictures_carries_on_a_load_under_way_and_loads_one_that_is
     assert!(!under_way.stopped());
     assert_eq!(loads.progress(), Some((0, 1)));
     // The load under way is the one that comes.
-    under_way.come(Ok(Source::Raster(image::RgbaImage::new(5, 5))));
+    under_way.come(Ok(Source::Raster((image::RgbaImage::new(5, 5)).into())));
     let came = loads.poll();
     assert!(
         matches!(&came[..], [Arrived { image: Ok(image), .. }] if image.size() == (5, 5)),
@@ -957,7 +959,7 @@ fn a_reload_carries_on_a_load_under_way_of_an_image_still_shown_and_stops_the_re
     assert_eq!(loads.keys().collect::<Vec<_>>(), [&ImageKey::from("a.png")]);
     assert_eq!(loads.progress(), Some((0, 1)));
     // The load that was under way is the one that comes.
-    shown.come(Ok(Source::Raster(image::RgbaImage::new(7, 7))));
+    shown.come(Ok(Source::Raster((image::RgbaImage::new(7, 7)).into())));
     let came = loads.poll();
     assert!(
         matches!(&came[..], [Arrived { image: Ok(image), .. }] if image.size() == (7, 7)),
@@ -983,7 +985,7 @@ fn a_reload_starts_a_load_under_way_anew_when_its_file_changed_again() {
     reconciled(&parts, &loading, &mut images, &mut stamps, &mut loads);
     assert!(old.stopped());
     assert_eq!(loads.progress(), Some((0, 1)));
-    old.come(Ok(Source::Raster(image::RgbaImage::new(7, 7))));
+    old.come(Ok(Source::Raster((image::RgbaImage::new(7, 7)).into())));
     let came = until(&mut loads, &"a.png".into());
     assert!(
         matches!(&came[..], [Arrived { image: Ok(image), .. }] if image.size() == (6, 3)),
@@ -1424,4 +1426,107 @@ fn an_image_file_is_read_from_the_path_its_part_gives_when_it_has_one() {
         jobs[0].fetch
     );
     assert_eq!(jobs[0].key, ImageKey::from("shown-name.jpg").in_document(0));
+}
+
+#[test]
+fn the_pages_of_a_pdf_are_jobs_of_its_worker_that_hold_no_place_of_a_program() {
+    use crate::load::jobs::What;
+    use crate::load::worker::limits::Limits;
+    use crate::load::worker::protocol::Source as Pdf;
+    use crate::load::worker::share::Share;
+    use crate::typeset::images::size::PageRoom;
+    use crate::typeset::model::{Block, PdfPage};
+
+    let (env, settings) = (Environment::default(), settings(&[]));
+    let worker = Share::start(Pdf::Path("a.pdf".into()), Limits { cpu: 1, heap: 1 }).unwrap();
+    let room = PageRoom {
+        cell: (10, 20),
+        columns: 60,
+        rows: 297,
+        zoom: 100,
+    };
+    let loading = bare_loading(&env, &settings).with_pdf(room, worker);
+    let document = Document::new(vec![
+        Block::PdfPage(PdfPage::new(1, 595.0, 842.0)),
+        Block::PdfPage(PdfPage::new(2, 100.0, 10_000.0)),
+    ]);
+    let jobs = jobs(&alone(&document, Path::new("")), &loading);
+    let pages: Vec<_> = (jobs.iter())
+        .map(|job| {
+            let page = match &job.compute {
+                What::Page(page) => Some((page.number, page.width, page.tallest)),
+                _ => None,
+            };
+            (
+                job.key.to_string(),
+                page,
+                job.program,
+                job.context.worker.is_some(),
+            )
+        })
+        .collect();
+    // 60 columns of 10 pixels are 600 wide when drawn; the second page, tall
+    // and narrow, is shrunk to the rows an image may cover. Each may be as
+    // tall as its shape makes it at that width, and no taller.
+    assert_eq!(
+        pages,
+        [
+            ("page 1".to_owned(), Some((1, 600, 849)), false, true),
+            ("page 2".to_owned(), Some((2, 59, 5900)), false, true),
+        ]
+    );
+    assert!(
+        jobs.iter()
+            .all(|job| job.may_go() && job.measuring().is_none())
+    );
+}
+
+#[test]
+fn the_pages_of_a_pdf_are_no_jobs_and_no_planned_keys_without_its_worker() {
+    use crate::typeset::model::{Block, PdfPage};
+
+    let (env, settings) = (Environment::default(), settings(&[]));
+    let loading = bare_loading(&env, &settings);
+    let document = Document::new(vec![Block::PdfPage(PdfPage::new(1, 595.0, 842.0))]);
+    let parts = alone(&document, Path::new(""));
+    assert!(jobs(&parts, &loading).is_empty());
+    assert!(planned_keys(&parts, &loading).is_empty());
+}
+
+#[test]
+fn a_page_may_be_as_tall_as_its_shape_and_no_taller_than_a_picture_can_be() {
+    use crate::load::jobs::What;
+    use crate::load::worker::limits::Limits;
+    use crate::load::worker::protocol::Source as Pdf;
+    use crate::load::worker::share::Share;
+    use crate::typeset::images::size::{PageRoom, drawn_height};
+    use crate::typeset::model::{Block, PdfPage};
+
+    let (env, settings) = (Environment::default(), settings(&[]));
+    let worker = Share::start(Pdf::Path("a.pdf".into()), Limits { cpu: 1, heap: 1 }).unwrap();
+    let room = PageRoom {
+        cell: (10, 20),
+        columns: 60,
+        rows: 297,
+        zoom: 100,
+    };
+    let loading = bare_loading(&env, &settings).with_pdf(room, worker);
+    // `tests/fixtures/pdf/tall.pdf`, which the worker draws at the width asked,
+    // and a page too tall for any picture even one pixel wide.
+    let sizes = [(612.0, 21_000.0), (1.0, 100_000.0)];
+    let pages = (sizes.iter().enumerate())
+        .map(|(at, &(wide, tall))| Block::PdfPage(PdfPage::new(at + 1, wide, tall)));
+    let document = Document::new(pages.collect());
+    let jobs = jobs(&alone(&document, Path::new("")), &loading);
+    let asked: Vec<_> = (jobs.iter())
+        .filter_map(|job| match &job.compute {
+            What::Page(page) => Some((page.width, page.tallest)),
+            _ => None,
+        })
+        .collect();
+    let [(tall, tallest), (narrow, capped)] = asked[..] else {
+        panic!("{asked:?}");
+    };
+    assert_eq!(tallest, drawn_height(612.0, 21_000.0, tall));
+    assert_eq!((narrow, capped), (1, 65532));
 }

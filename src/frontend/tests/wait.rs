@@ -194,17 +194,17 @@ fn sighup(when: Raise) -> Ran {
 /// as the signals reach the whole test binary, and asserts that it passed.
 #[track_caller]
 fn passes_alone(name: &str) {
-    use std::process::{Command, Stdio};
+    passes_alone_in("wait", name);
+}
 
-    let output = Command::new(std::env::current_exe().unwrap())
-        .args(["--exact", &format!("frontend::tests::wait::{name}")])
-        .args(["--ignored", "--test-threads", "1"])
-        .stdin(Stdio::null())
-        .output()
-        .unwrap();
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    assert!(stdout.contains("running 1 test"), "{stdout}");
-    assert!(output.status.success(), "{:?}: {stdout}", output.status);
+/// [`passes_alone`] for the ignored test `name` of the module `module` of
+/// `frontend::tests`.
+#[track_caller]
+pub(super) fn passes_alone_in(module: &str, name: &str) {
+    crate::testing::passes_alone(
+        &std::env::current_exe().unwrap(),
+        &format!("frontend::tests::{module}::{name}"),
+    );
 }
 
 /// Run on its own by [`a_signal_in_the_read_that_skips_the_wait_is_the_failure`]:

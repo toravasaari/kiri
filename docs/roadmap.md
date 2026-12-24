@@ -465,6 +465,10 @@ Its open items need G7.3.1.
   Search matches, headings and the changes that following finds could be
   marked on it too. Needs G1.11.2 and G7.8.3.
 
+#### 4.6.16 Remembering the place
+
+- A document opens where the reader left it.
+
 ### 4.7 Other input formats
 
 #### 4.7.1 Formats
@@ -834,7 +838,7 @@ pictures is there from the start.
 - PDF documents shown as images, as a quick look that saves opening a
   PDF reader rather than a replacement for one. Its parts are below.
 
-##### 4.12.2.1 PDF pages on the command line
+##### 4.12.2.1 PDF pages on the command line (done)
 
 Needs G6.12.1.
 
@@ -870,6 +874,8 @@ Needs G6.12.2.
 ##### 4.12.2.7 A PDF in a document
 
 - `![](figure.pdf)` in a document shows its first page as a picture.
+- A document with several PDFs is held to one limit on new workers, not one
+  per PDF.
 
 ##### 4.12.2.8 A password for an encrypted PDF
 
@@ -882,6 +888,20 @@ Needs 4.12.2.1.
 
 - The links of a PDF's pages work: an address opens, and a link inside the
   PDF goes to its page.
+
+##### 4.12.2.10 A limit on new workers (done)
+
+Needs 4.12.2.1.
+
+- A document whose pages keep ending their worker gets no new worker once
+  too many have ended, and a test counts the workers started with no input,
+  so that a hostile PDF cannot keep kiri starting them.
+
+##### 4.12.2.11 The metadata of a PDF
+
+Needs 4.12.2.1.
+
+- The PDF's title, author, dates and other metadata are shown on request.
 
 #### 4.12.3 Several images
 
@@ -919,6 +939,9 @@ The counterpart of several files (4.9.2) for images.
   to be zoomed further than a PNG allows, may be drawn as SVG instead,
   behind an option of its own; PNG stays the normal path, as the more
   reliable one.
+- Zooming past the edges of the terminal, for images, SVG and PDF pages: the
+  picture scrolls sideways, and Ctrl+wheel zooms at the pointer's place.
+- Wider zoom limits than 50 to 200 %.
 - Tab and Shift+Tab stop at every image, not only at animated ones (4.4),
   as a start for opening one.
 
@@ -1869,8 +1892,8 @@ apart from it, so that scrolling does not wait for them.
 
 #### G6.12 The work runner for more than images
 
-- G6.12.1 kiri's own work in a process of its own, such as hayro drawing
-  a PDF page, with limits on its CPU time and memory, so that a hostile
+- G6.12.1 (done) kiri's own work in a process of its own, such as hayro
+  drawing a PDF page, with limits on its CPU time and memory, so that a hostile
   file stops without stopping the pager; with it, the supervision of a
   program apart from diagrams and a result that is not an image.
 - G6.12.2 Programs and the network: a limit for each kind of resource
@@ -2073,6 +2096,10 @@ go.
   again, which reading mode does not since G2.8. About a page of them past the view should stay. Seen in
   kitty and Ghostty; not known whether kiri reads them again or the
   terminal's own budget deletes them.
+- A picture near the view could be sent to the terminal ahead, while the
+  pager waits for keys, so that the frame that first shows it writes only
+  its cells; at the cost of the terminal's memory for pictures never
+  scrolled to. Only for terminals that keep their images.
 
 ## Bugs
 

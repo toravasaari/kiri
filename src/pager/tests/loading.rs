@@ -4,9 +4,9 @@ use super::*;
 /// document was read, what each comes as, and the loads the runner has
 /// started, which the test brings to come.
 #[derive(Clone, Default)]
-struct Coming {
-    planned: std::rc::Rc<std::cell::RefCell<Vec<ImageKey>>>,
-    outcomes: std::rc::Rc<
+pub(super) struct Coming {
+    pub(super) planned: std::rc::Rc<std::cell::RefCell<Vec<ImageKey>>>,
+    pub(super) outcomes: std::rc::Rc<
         std::cell::RefCell<
             std::collections::HashMap<ImageKey, Result<crate::images::Source, ImageError>>,
         >,
@@ -17,16 +17,16 @@ struct Coming {
 impl Coming {
     /// Brings the first load that has started: it comes as what its key
     /// was to come as.
-    fn bring(&self) {
+    pub(super) fn bring(&self) {
         let (key, arrival) = self.started.take();
         arrival.come(self.outcomes.borrow_mut().remove(&key).expect("an outcome"));
     }
 
     /// The pager's loads, which this runs, and its planner, which wants
     /// the keys planned.
-    fn options<'a>(&self, options: Options<'a>) -> (Options<'a>, Loads) {
+    pub(super) fn options<'a>(&self, options: Options<'a>) -> (Options<'a>, Loads) {
         let planned = std::rc::Rc::clone(&self.planned);
-        let planner: crate::pager::Planner = Box::new(move |_, _, _| {
+        let planner: crate::pager::Planner = Box::new(move |_, _, _, _| {
             (planned.borrow().iter())
                 .map(|key| crate::images::Job::named(key.clone()))
                 .collect()
@@ -40,7 +40,7 @@ impl Coming {
 }
 
 /// [`run_document`] with the loads of `coming`.
-fn run_coming(
+pub(super) fn run_coming(
     document: &Document,
     inputs: &mut Inputs,
     options: Options<'_>,
@@ -143,12 +143,10 @@ impl Background {
 }
 
 /// The pixels of an image `width` × `height` in `rgba`.
-fn filled(width: u32, height: u32, rgba: [u8; 4]) -> crate::images::Source {
-    crate::images::Source::Raster(image::RgbaImage::from_pixel(
-        width,
-        height,
-        image::Rgba(rgba),
-    ))
+pub(super) fn filled(width: u32, height: u32, rgba: [u8; 4]) -> crate::images::Source {
+    crate::images::Source::Raster(
+        (image::RgbaImage::from_pixel(width, height, image::Rgba(rgba))).into(),
+    )
 }
 
 /// A pager for kitty in a window of 60 × `rows` showing `before`,
@@ -220,7 +218,7 @@ pub(super) fn loading_for(
 
 /// A document with `above` lines above the image `url` and three
 /// below.
-fn around(above: usize, url: &str) -> Document {
+pub(super) fn around(above: usize, url: &str) -> Document {
     let mut source: String = (1..=above).map(|n| format!("Line {n}\n\n")).collect();
     source.push_str(&format!(
         "![an image]({url})\n\nAfter 1\n\nAfter 2\n\nAfter 3\n"
@@ -746,7 +744,7 @@ fn quitting_leaves_the_programs_ending_to_the_caller() {
     // The program is wanted, so that it runs until the reader quits.
     let key = ImageKey::rendered("mermaid", "slow\n");
     let options = Options {
-        planner: Some(Box::new(move |_, _, _| {
+        planner: Some(Box::new(move |_, _, _, _| {
             vec![crate::images::Job::named(key.clone())]
         })),
         ..Options::new(SearchCase::Smart)
@@ -909,7 +907,7 @@ fn started_with(caps: Capabilities, reads: &[&[u8]], first: usize, open: usize) 
     }));
     let mut inputs = Inputs::new(caps);
     let planning = gated.clone();
-    let planner: crate::pager::Planner = Box::new(move |_, caps, _| {
+    let planner: crate::pager::Planner = Box::new(move |_, caps, _, _| {
         let look = crate::typeset::images::diagram_look_for(
             &crate::typeset::theme::Theme::default(),
             caps,
@@ -1074,7 +1072,7 @@ fn a_changed_diagram_loads_with_its_old_drawing_dimmed_under_the_layouts_look() 
     run_coming(&before, &mut inputs, options, &coming, &mut terminal);
     let shown = inputs.images.placeholder(&new);
     assert!(
-        matches!(shown, Some(crate::images::Placeholder::Dimmed(_))),
+        matches!(shown, Some(crate::images::Placeholder::Old(_))),
         "{shown:?}"
     );
 }
@@ -1165,15 +1163,35 @@ fn a_diagram_that_failed_in_the_background_loads_again_only_when_the_document_is
 /// which is the one that quits; the images the pager says it shows.
 fn noted(
     document: &Document,
-    mut terminal: Fake,
+    terminal: Fake,
     mut inputs: Inputs,
     last: usize,
+    plan: impl Fn(&Capabilities, bool) -> Vec<crate::images::Job> + 'static,
+) -> (Vec<(ImageKey, bool)>, Vec<ImageKey>) {
+    noted_in(document, terminal, &mut inputs, last, None, plan)
+}
+
+/// [`noted`] on `inputs`, which the test then looks at.
+fn noted_in(
+    document: &Document,
+    mut terminal: Fake,
+    inputs: &mut Inputs,
+    last: usize,
+    bringing: Option<(usize, crate::images::Source)>,
     plan: impl Fn(&Capabilities, bool) -> Vec<crate::images::Job> + 'static,
 ) -> (Vec<(ImageKey, bool)>, Vec<ImageKey>) {
     let started = crate::load::testing::Expecting::default();
     let (watching, flags) = (started.clone(), Rc::new(RefCell::new(Vec::new())));
     let seen = Rc::clone(&flags);
+    let bringer = watching.clone();
     terminal.hook = Some(Box::new(move |read| {
+        // The first load that was not stopped comes, as `bringing` says.
+        if let Some((_, picture)) = bringing.as_ref().filter(|(at, _)| *at == read) {
+            let mut noted = bringer.0.borrow_mut();
+            if let Some(load) = noted.iter().position(|(_, arrival)| !arrival.stopped()) {
+                noted.remove(load).1.come(Ok(picture.clone()));
+            }
+        }
         if read == last {
             let noted = watching.0.borrow();
             *seen.borrow_mut() = (noted.iter())
@@ -1183,11 +1201,11 @@ fn noted(
     }));
     let options = Options {
         reading: Some(super::reading::reading()),
-        planner: Some(Box::new(move |_, caps, reading| plan(caps, reading))),
+        planner: Some(Box::new(move |_, caps, reading, _| plan(caps, reading))),
         ..Options::new(SearchCase::Smart)
     };
     let mut loads = Loads::with(Box::new(started));
-    run_document_in(document, &mut inputs, options, &mut loads, &mut terminal);
+    run_document_in(document, inputs, options, &mut loads, &mut terminal);
     loads.halt();
     (flags.take(), inputs.images.shown.clone())
 }
@@ -1338,6 +1356,7 @@ fn planned_and_drawn(
         largest: Some(crate::typeset::images::size::largest(&caps)),
         playback: crate::typeset::caps::Playback::Terminal,
         fonts: std::sync::Arc::clone(&fonts),
+        pdf: None,
         headings: crate::typeset::inputs::heading_look(
             settings.headings,
             !settings.images.shown(),
@@ -1392,4 +1411,143 @@ fn what_the_planner_wants_is_what_the_layout_draws_in_the_same_fonts() {
     if cfg!(feature = "mermaid") {
         assert_ne!(keys[2], bare[2], "the diagram");
     }
+}
+
+/// A document of one page of a PDF, and the key of the page for the room
+/// of `caps`, as the planner of a run keys it.
+fn a_page(caps: &Capabilities) -> (Document, ImageKey) {
+    use crate::typeset::images::size::PageRoom;
+    use crate::typeset::model::{Block, PdfPage};
+    let page = PdfPage::new(1, 595.0, 842.0);
+    let key = ImageKey::page(&page, PageRoom::of(caps));
+    (Document::new(vec![Block::PdfPage(page)]), key)
+}
+
+/// A pager on a window that is 60 columns wide and then 70, showing the
+/// page of [`a_page`], which `inputs` may hold a picture of for the 60. The
+/// load of the page at the new width, if `bringing` says so, comes at that
+/// read as that picture.
+fn page_resized(
+    mut inputs: Inputs,
+    bringing: Option<(usize, crate::images::Source)>,
+) -> (Vec<(ImageKey, bool)>, Inputs) {
+    let caps = Capabilities {
+        cell_pixels: Some((10, 20)),
+        ..screen_caps(60)
+    };
+    let pixels = |columns: u16| WindowSize {
+        columns,
+        rows: 6,
+        width: columns * 10,
+        height: 6 * 20,
+    };
+    // Reads enough to pass the rest time, which a picture in the store makes
+    // the page at its new width wait for.
+    let reads = bringing.as_ref().map_or(5, |(at, _)| at + 3);
+    let blank: Vec<&[u8]> = vec![b""; reads];
+    let mut terminal = Fake::new(60, 6, &blank);
+    terminal.size = pixels(60);
+    terminal.sizes = [pixels(60), pixels(70)].into();
+    inputs.caps = caps;
+    let (document, _) = a_page(&inputs.caps);
+    let plan = |caps: &Capabilities, _: bool| {
+        let (_, key) = a_page(caps);
+        let ImageKey::Page { width, .. } = key else {
+            unreachable!("a page has a page key")
+        };
+        vec![crate::images::Job::page(1, width, None)]
+    };
+    let last = bringing.as_ref().map_or(2, |(at, _)| at + 1);
+    let flags = noted_in(&document, terminal, &mut inputs, last, bringing, plan).0;
+    (flags, inputs)
+}
+
+#[test]
+fn a_new_width_makes_a_new_key_for_a_page_and_stops_the_load_of_the_old_one() {
+    let (flags, _) = page_resized(Inputs::new(screen_caps(60)), None);
+    let (_, wide) = a_page(&Capabilities {
+        cell_pixels: Some((10, 20)),
+        ..screen_caps(70)
+    });
+    let (_, narrow) = a_page(&Capabilities {
+        cell_pixels: Some((10, 20)),
+        ..screen_caps(60)
+    });
+    assert_ne!(narrow, wide, "the keys differ by the width of 64 px steps");
+    assert_eq!(flags, [(narrow, true), (wide, false)]);
+}
+
+#[test]
+fn the_old_picture_of_a_page_stands_in_for_the_new_width_until_that_comes() {
+    let caps = Capabilities {
+        cell_pixels: Some((10, 20)),
+        ..screen_caps(60)
+    };
+    let (_, narrow) = a_page(&caps);
+    let (_, wide) = a_page(&Capabilities {
+        cell_pixels: Some((10, 20)),
+        ..screen_caps(70)
+    });
+    let mut inputs = Inputs::new(caps);
+    inputs.images.came(narrow, Ok(square([1, 2, 3, 255])));
+    let (_, inputs) = page_resized(inputs, None);
+    let stand = inputs.images.placeholder(&wide);
+    assert!(
+        matches!(stand, Some(crate::typeset::images::Placeholder::Old(_))),
+        "the new width waits as {stand:?}"
+    );
+}
+
+#[test]
+fn a_page_that_has_not_come_is_a_blank_box_and_the_run_goes_on() {
+    let caps = screen_caps(60);
+    let (document, key) = a_page(&caps);
+    let plan = |caps: &Capabilities, _: bool| {
+        let ImageKey::Page { width, .. } = a_page(caps).1 else {
+            unreachable!("a page has a page key")
+        };
+        vec![crate::images::Job::page(1, width, None)]
+    };
+    let terminal = Fake::new(60, 6, &[b""]);
+    let (flags, shown) = noted(&document, terminal, Inputs::new(caps), 1, plan);
+    assert_eq!(flags, [(key.clone(), false)]);
+    assert_eq!(shown, [key]);
+}
+
+#[test]
+fn the_new_picture_of_a_page_lets_go_of_the_pictures_of_its_other_widths() {
+    let caps = Capabilities {
+        cell_pixels: Some((10, 20)),
+        ..screen_caps(60)
+    };
+    let (_, narrow) = a_page(&caps);
+    let (_, wide) = a_page(&Capabilities {
+        cell_pixels: Some((10, 20)),
+        ..screen_caps(70)
+    });
+    let mut inputs = Inputs::new(caps);
+    inputs
+        .images
+        .came(narrow.clone(), Ok(square([1, 2, 3, 255])));
+    let (_, inputs) = page_resized(inputs, Some((12, square([0, 255, 0, 255]))));
+    assert!(matches!(inputs.images.get(&wide), Some(Ok(_))), "it came");
+    assert!(
+        inputs.images.get(&narrow).is_none(),
+        "the picture of the old width is held still"
+    );
+}
+
+#[test]
+fn the_old_picture_of_a_page_is_held_until_the_new_one_comes() {
+    let caps = Capabilities {
+        cell_pixels: Some((10, 20)),
+        ..screen_caps(60)
+    };
+    let (_, narrow) = a_page(&caps);
+    let mut inputs = Inputs::new(caps);
+    inputs
+        .images
+        .came(narrow.clone(), Ok(square([1, 2, 3, 255])));
+    let (_, inputs) = page_resized(inputs, None);
+    assert!(matches!(inputs.images.get(&narrow), Some(Ok(_))));
 }

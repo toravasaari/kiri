@@ -30,6 +30,9 @@ use crate::typeset::stretch::Cut;
 use crate::typeset::theme::Look as Resolved;
 use crate::typeset::walk::{Place, Walk};
 
+#[cfg(test)]
+use crate::testing::Counter;
+
 /// The widest the text is, in font sizes.
 const TEXT_WIDTH: f32 = 42.0;
 /// How much wider than the text the area is that tables and code may
@@ -48,10 +51,10 @@ const PAGE_ROWS: u32 = 3000;
 /// the end of the block that passes its rows. A line is `CODE_SIZE` of the
 /// font, in lines of the theme's height, and a stretch is a line or two more
 /// than the page's rows, so that it passes them.
-pub(crate) fn stretch_lines(inputs: &Inputs, reading: &Reading) -> usize {
+pub(crate) fn stretch_lines(inputs: &Inputs) -> usize {
     let one = Resolved::new(&inputs.theme, &inputs.caps);
     let (_, cell_height) = cell_size(&inputs.caps);
-    let size = font_size(&one, cell_height, reading.zoom);
+    let size = font_size(&one, cell_height, inputs.zoom);
     let line = (size * CODE_SIZE * one.pixels.code_line_height).max(1.0);
     let rows = PAGE_ROWS as f32 * f32::from(cell_height);
     (rows / line * 1.01).ceil() as usize + 2
@@ -86,7 +89,7 @@ impl Area {
         let area = ((AREA * text / cell_width).ceil() as u16).min(room);
         Self {
             size,
-            left: (window - area) / 2,
+            left: window.saturating_sub(area) / 2,
             area,
             text,
             column: ((text / cell_width) as u16).clamp(1, area),
@@ -164,26 +167,26 @@ const WINDOW: usize = 64;
 thread_local! {
     /// How many blocks were handed to the layout of pages on this thread,
     /// which the tests of the cost of a run count.
-    static HANDED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static HANDED: Counter = const { Counter::new() };
 }
 
 /// How many blocks were handed to the layout of pages on this thread.
 #[cfg(test)]
 pub(crate) fn handed() -> usize {
-    HANDED.with(std::cell::Cell::get)
+    HANDED.with(Counter::get)
 }
 
 #[cfg(test)]
 thread_local! {
     /// How many times the layout of pages was called on this thread.
-    static CALLS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static CALLS: Counter = const { Counter::new() };
 }
 
 /// How many times the layout of pages was called on this thread, each time
 /// a window of blocks was handed to it.
 #[cfg(test)]
 pub(crate) fn calls() -> usize {
-    CALLS.with(std::cell::Cell::get)
+    CALLS.with(Counter::get)
 }
 
 /// The pen of reading mode, with the cell layout's pen for what it does not
@@ -253,7 +256,7 @@ impl<'a, 'd> Pixels<'a, 'd> {
         // a centred formula in the middle of the column and a wide image
         // shrunk to it.
         let inputs = cells.page_inputs();
-        let area = Area::of(inputs.look, inputs.caps, cells.window(), reading.zoom);
+        let area = Area::of(inputs.look, inputs.caps, cells.window(), inputs.zoom);
         cells.set_column(usize::from(area.left), usize::from(area.column));
         Self {
             cells,
@@ -375,8 +378,8 @@ impl<'a, 'd> Pixels<'a, 'd> {
                 setting.open = self.open.clone();
                 #[cfg(test)]
                 {
-                    HANDED.with(|handed| handed.set(handed.get() + blocks.len()));
-                    CALLS.with(|calls| calls.set(calls.get() + 1));
+                    HANDED.with(|counter| counter.add(blocks.len()));
+                    CALLS.with(Counter::bump);
                 }
                 engine::lines(&blocks, &ids, self.reading, &setting)
             };

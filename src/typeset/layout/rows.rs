@@ -32,6 +32,9 @@ use crate::typeset::stretch::Rows;
 use crate::typeset::style::{Line, Measured, Span, Style};
 use crate::typeset::text::Cursor;
 
+#[cfg(test)]
+use crate::testing::Counter;
+
 /// The fewest cells a column of a table laid out in stretches takes: a
 /// letter two cells wide, as a CJK letter or an emoji, fits it.
 const MIN_COLUMN: usize = 2;
@@ -52,14 +55,14 @@ fn fitted_at_first(table: &Table) -> bool {
 #[cfg(test)]
 thread_local! {
     /// How many times what a CSV's parse found was taken in on this thread.
-    static SCANS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static SCANS: Counter = const { Counter::new() };
 }
 
 /// How many times what a CSV's parse found of its columns was taken in on
 /// this thread.
 #[cfg(test)]
 pub(crate) fn scans() -> usize {
-    SCANS.with(std::cell::Cell::get)
+    SCANS.with(Counter::get)
 }
 
 /// The long table whose stretches the pen is laying out, between its first
@@ -305,7 +308,7 @@ impl Layout<'_> {
     /// of their fields, and the rows it left to measure read again.
     fn scanned_wants(&self, source: &SourceRows) -> Wants {
         #[cfg(test)]
-        SCANS.with(|scans| scans.set(scans.get() + 1));
+        SCANS.with(Counter::bump);
         let texts = source.column_texts();
         let mut wants = Wants::of_texts(&texts.widest, &texts.word, source.columns());
         // The rows to measure are read in one pass, from the first to the

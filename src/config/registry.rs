@@ -28,7 +28,7 @@ use super::file::Reader;
 use super::resolve::{resolve, theme_source, variable};
 use super::types::{
     Env, File, FrontMatter, ImageBudget, ImageMemory, Megabytes, Origin, Setting, ThemeSource,
-    Value, Zoom, file_value,
+    Value, WorkerHeap, Zoom, file_value,
 };
 use crate::present::ledger::{DEFAULT_IMAGE_BUDGET_MB, DEFAULT_IMAGE_MEMORY_MB};
 use crate::session::settings::{
@@ -518,9 +518,17 @@ settings! {
         screen are always kept, even when they alone take more. Past the budget the \
         pager lets go of the others, those shown longest ago first, and reads them \
         again when they come near. A picture counts once it is read; reading it \
-        takes more for a moment. It counts decoded pictures only, not the terminal's \
-        copies of them or reading mode's scaled ones. Printing has no budget. \
+        takes more for a moment. It counts decoded pictures, and the pictures made ready \
+        to be sent to the terminal that are waiting to be sent, up to 32 MB of them, \
+        and never more than an eighth of the budget. \
+        It does not count the terminal's copies of them. \
+        Printing has no budget. \
         KIRI_IMAGE_BUDGET and the configuration file set it too."), env Env::is("KIRI_IMAGE_BUDGET");
+
+        /// The heap limit of the worker that draws a PDF's pages, in MB.
+        max_worker_heap: WorkerHeap = WorkerHeap(2048);
+        key "max_worker_heap", effect Restart, medium Pixels, scope Pager,
+        flag None, help None, env Env::NONE;
 
         /// Whether the theme keeps its margins.
         margins: bool = true;
@@ -668,14 +676,16 @@ settings! {
         Printing always wraps. wrap unless set; KIRI_WIDE and the \
         configuration file set it too. The option's name may still change."), env Env::is("KIRI_WIDE");
 
-        /// How large reading mode shows its text and pictures, as a factor
-        /// from 0.5 to 2.
+        /// How large reading mode shows its text and pictures, and a PDF its
+        /// pages, as a factor from 0.5 to 2.
         zoom: Zoom = Zoom(DEFAULT_ZOOM);
         key "zoom", effect Layout, medium Pixels, scope General,
-        flag Some("--zoom"), help Some("Size of text and pictures in reading mode [default: 1]\n\n\
+        flag Some("--zoom"), help Some("Size of text, pictures and PDF pages \
+        [default: 1]\n\n\
         A factor from 0.5 to 2, such as 1.25. Reading mode's text and pictures grow or \
         shrink together, as a browser zooms a page; text mode follows the \
-        terminal's font and does not change. In the pager z and Z change \
+        terminal's font and does not change. At 1 a PDF page is its natural size, \
+        and no page is wider than the window. In the pager z and Z change \
         the zoom until kiri exits. KIRI_ZOOM and the configuration file set \
         it too."), env Env::is("KIRI_ZOOM");
 

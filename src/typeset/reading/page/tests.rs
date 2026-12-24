@@ -51,7 +51,12 @@ fn a_container_lays_out_when_every_block_inside_it_does() {
             }),
         ]
     };
-    for left_out in [Block::Error("e".into()), Block::ImageFile("i.png".into())] {
+    let page = Block::PdfPage(crate::typeset::model::PdfPage::new(1, 595.0, 842.0));
+    for left_out in [
+        Block::Error("e".into()),
+        Block::ImageFile("i.png".into()),
+        page,
+    ] {
         for container in wrapped(left_out) {
             assert!(!lays_out(&container), "{container:?}");
         }
@@ -1679,6 +1684,9 @@ fn every_block_of_a_document_is_laid_out() {
     // Only what is no part of a document is left to the text layout.
     assert!(!lays_out(&Block::Error("unreadable".into())));
     assert!(!lays_out(&Block::ImageFile("a.png".into())));
+    assert!(!lays_out(&Block::PdfPage(
+        crate::typeset::model::PdfPage::new(1, 595.0, 842.0)
+    )));
     assert!(lays_out(&Block::Note("3 rows".into())));
 }
 

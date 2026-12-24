@@ -115,7 +115,7 @@ pub fn sending() -> Sending {
 pub fn render(source: &str, inputs: &Inputs) -> String {
     let document = kiri::typeset::parse::parse(source);
     let mut out = Vec::new();
-    kiri::present::render::render(&document, inputs, &sending(), &mut out)
+    kiri::present::render::render(&document, inputs, (&sending(), &mut 0), &mut out)
         .expect("rendering to memory succeeds");
     String::from_utf8(out).expect("output is UTF-8")
 }
@@ -225,7 +225,7 @@ pub fn quadrants(width: u32, height: u32) -> RgbaImage {
 
 pub fn one_image(url: &str, image: RgbaImage) -> Images {
     let mut images = Images::new();
-    images.insert(url, Ok(Source::Raster(image)));
+    images.insert(url, Ok(Source::Raster(image.into())));
     images
 }
 
@@ -254,7 +254,7 @@ pub fn fixture_images_with(name: &str, options: &LoadOptions<'_>) -> Images {
         let image = match image {
             Ok(source) => {
                 let (width, height) = source.size();
-                Ok(Source::Raster(quadrants(width, height)))
+                Ok(Source::Raster((quadrants(width, height)).into()))
             }
             Err(error) => Err(error.clone()),
         };

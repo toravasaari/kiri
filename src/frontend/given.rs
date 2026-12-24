@@ -14,6 +14,7 @@ use std::path::PathBuf;
 
 use crate::config::Settings;
 use crate::images::{Format, ImageError, ImageKey, Images, Part, Source};
+use crate::load::worker::share::Share;
 use crate::session::look::Look;
 use crate::typeset::caps::Capabilities;
 use crate::typeset::diagnostic::{Code, Diagnostic};
@@ -24,12 +25,14 @@ use crate::typeset::model::{Block, Document};
 use super::adjusted::Adjusted;
 use super::loads::{Guard, load_parts, measure_image_file, part, read_image_file};
 use super::open::{Content, Opened, image_reader, parse_options};
+use super::pdf;
 use super::route::{Context, Run};
 use super::{Failure, tell};
 
 /// The file `opened`, ready to show; `None` for text that is not shown, as
-/// the configuration file could not be read.
-pub(super) fn given_from(run: &Run, opened: Opened) -> Option<Given> {
+/// the configuration file could not be read. A PDF that is shown waits for
+/// its open here, and a signal that comes meanwhile is the failure.
+pub(super) fn given_from(run: &Run, opened: Opened) -> Result<Option<Given>, Failure> {
     let (settings, caps, lone) = (&run.settings, &run.caps, run.lone);
     let reload =
         (lone && opened.reloadable(run.context.platform)).then_some((opened.input, opened.look));
@@ -47,10 +50,27 @@ pub(super) fn given_from(run: &Run, opened: Opened) -> Option<Given> {
         }
         warnings.push(warning);
     };
+    let mut worker = None;
     let shown = match opened.content {
         Content::Image { format, head, rest } => Shown::Image { format, head, rest },
         // The configuration file's error tells why.
-        Content::Text(_) if !run.documents => return None,
+        Content::Pdf(_) if !run.documents => return Ok(None),
+        // The worker's handle starts only for a PDF that is shown.
+        Content::Pdf(held) => match pdf::unshown(run) {
+            Some(why) => Shown::Failed(format!("{name}: {why}")),
+            None => match pdf::open(run, file.as_deref(), held, &mut run.guard.borrow_mut())? {
+                Ok(pdf) => {
+                    worker = Some(pdf.worker);
+                    Shown::Document {
+                        document: pdf.document,
+                        images: true,
+                    }
+                }
+                Err(why) => Shown::Failed(format!("{name}: {why}")),
+            },
+        },
+        // The configuration file's error tells why.
+        Content::Text(_) if !run.documents => return Ok(None),
         Content::Text(source) => match opened.input {
             // Plain output gets the source as it is, as from cat.
             Input::Diagram(_) | Input::Text if !caps.styling => Shown::AsIs(source),
@@ -73,7 +93,7 @@ pub(super) fn given_from(run: &Run, opened: Opened) -> Option<Given> {
             }
         },
     };
-    Some(Given {
+    Ok(Some(Given {
         name,
         path: opened.path,
         file,
@@ -81,7 +101,8 @@ pub(super) fn given_from(run: &Run, opened: Opened) -> Option<Given> {
         warnings,
         drawn: None,
         reload,
-    })
+        pdf: worker,
+    }))
 }
 
 /// `given`, an image file read whole into `Shown::Read`, or failed with why
@@ -155,6 +176,8 @@ pub(super) struct Given {
     /// For a document alone read from a regular file: how it was read, so
     /// that the pager can read it again.
     pub(super) reload: Option<(Input, Option<Look>)>,
+    /// The worker that draws the pages of the PDF it is, if it is one.
+    pub(super) pdf: Option<Share>,
 }
 
 /// What a file among several is shown as.
@@ -197,6 +220,7 @@ impl Given {
             warnings: Vec::new(),
             drawn: None,
             reload: None,
+            pdf: None,
         }
     }
 

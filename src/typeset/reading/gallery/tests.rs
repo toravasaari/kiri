@@ -1,62 +1,27 @@
-use std::cell::RefCell;
 use std::sync::Arc;
 
 use super::*;
-use crate::typeset::caps::Capabilities;
 use crate::typeset::driver;
 use crate::typeset::images::Measured;
-use crate::typeset::images::animation::{Animation, Frame, Plays};
 use crate::typeset::images::size::{Placement, Unit};
 use crate::typeset::inputs::Inputs;
 use crate::typeset::parse::parse;
-use crate::typeset::reading::Fonts;
-use crate::typeset::reading::copies::PictureCache;
-use crate::typeset::reading::page::Wide;
+use crate::typeset::reading::testing::{self, cache, kitty};
 use crate::typeset::style::Line;
 
 /// Reading mode in a window 80 cells of 10 × 20 pixels wide.
 fn inputs() -> Inputs {
-    Inputs {
-        reading: Some(Reading {
-            pictures: Default::default(),
-            glyphs: Default::default(),
-            fonts: Rc::new(Fonts::fixture()),
-            wide: Wide::Wrap,
-            snap: false,
-            zoom: 100,
-        }),
-        ..Inputs::new(Capabilities {
-            cell_pixels: Some((10, 20)),
-            ..Capabilities::kitty(80)
-        })
-    }
+    testing::inputs(kitty(80))
 }
 
 /// A raster image of 400 × 300 pixels, all of `colour`.
 fn raster(colour: [u8; 3]) -> Source {
-    let [red, green, blue] = colour;
-    Source::Raster(RgbaImage::from_pixel(
-        400,
-        300,
-        image::Rgba([red, green, blue, 255]),
-    ))
+    testing::raster(400, 300, colour)
 }
 
 /// An animation of two frames of 20 × 20 pixels.
 fn animation() -> Source {
-    let frame = Frame {
-        image: RgbaImage::from_pixel(20, 20, image::Rgba([255, 0, 0, 255])),
-        gap: std::time::Duration::from_millis(100),
-    };
-    Source::Animated(Arc::new(Animation {
-        frames: vec![frame; 2],
-        plays: Plays::Forever,
-        over_budget: false,
-    }))
-}
-
-fn cache(inputs: &Inputs) -> Rc<RefCell<PictureCache>> {
-    Rc::clone(&inputs.reading.as_ref().expect("reading mode").pictures)
+    Source::Animated(Arc::new(testing::animation()))
 }
 
 /// The picture the gallery of `inputs` gives for the image `url` of the
@@ -68,6 +33,7 @@ fn picture(inputs: &Inputs, url: &str, width: f32) -> Picture {
         diagrams: 0,
         cell: (10, 20),
         inline_errors: false,
+        zoom: inputs.zoom,
         reading: inputs.reading.as_ref().expect("reading mode"),
     };
     let image = model::Image {

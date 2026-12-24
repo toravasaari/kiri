@@ -28,15 +28,17 @@
 
 use std::io::{self, Write};
 use std::ops::Range;
+use std::sync::Arc;
 
 use crate::present::adapter::{
-    Adapter, Answer, Cells, Crop, Drawing, Facts, FrameSignal, Held, Identity, Kept, Kind, Model,
-    Outgoing, Placing, Play, Row, Sending,
+    Adapter, Answer, Body, Cells, Crop, Drawing, Facts, FrameSignal, Held, Identity, Kept, Kind,
+    Model, Outgoing, Placing, Play, PrepareStill, Row, Sending,
 };
 use crate::present::cells::clip;
 use crate::present::cells::{Link, step_past, write_blanks};
-use crate::present::kitty::adapter::{kept_bytes, pixels};
+use crate::present::kitty::adapter::{kept_bytes, not_a_still, pixels};
 use crate::present::kitty::graphics;
+use crate::present::kitty::still::Still;
 use crate::typeset::caps::Effort;
 use crate::typeset::reading::engine::RowLink;
 
@@ -172,6 +174,10 @@ impl Adapter for Placed {
     fn held(&mut self) -> Option<&mut dyn Held> {
         Some(self)
     }
+
+    fn preparing_still(&self) -> Option<Arc<dyn PrepareStill>> {
+        Some(Arc::new(Still))
+    }
 }
 
 impl Held for Placed {
@@ -182,7 +188,20 @@ impl Held for Placed {
     /// all; a frame is added to it.
     fn send(&mut self, image: &Outgoing<'_>, mut out: &mut dyn Write) -> io::Result<()> {
         let (id, effort) = (image.image, image.effort);
-        let sent = pixels(image.pixels);
+        let pixels = match image.body {
+            Body::Pixels(pixels) => pixels,
+            Body::Prepared(ready) => {
+                let Kind::Image(_) = image.kind else {
+                    return Err(not_a_still());
+                };
+                let size = (ready.width, ready.height);
+                let (opaque, payload) = (ready.opaque, ready.payload);
+                graphics::transmit_unplaced_prepared(&mut out, id, size, opaque, payload)?;
+                self.unplaced.push(id);
+                return Ok(());
+            }
+        };
+        let sent = self::pixels(pixels);
         match image.kind {
             Kind::Image(_) => graphics::transmit_unplaced(&mut out, id, &sent, effort)?,
             Kind::Animated { .. } | Kind::Bare => {

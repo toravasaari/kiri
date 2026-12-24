@@ -549,3 +549,18 @@ fn documents_loaded_together_keep_their_own_images() {
         ["mermaid diagram on line 5: parse error"]
     );
 }
+
+#[test]
+fn a_page_that_the_budget_let_go_is_drawn_again_whole_and_not_measured_first() {
+    use crate::load::jobs::Job;
+    use crate::load::loads::Loads;
+    use crate::load::testing::Expecting;
+    let runner = Expecting::default();
+    let mut loads = Loads::with(Box::new(runner.clone()));
+    let jobs = [Job::page(2, 640, None)];
+    // `eviction::wanted` asks to measure what may go and has no size for.
+    loads.want(&jobs, vec![(0, crate::session::loading::Need::Measure)]);
+    let (key, arrival) = runner.take();
+    assert_eq!(key.to_string(), "page 2");
+    assert!(!arrival.measures(), "a page has nothing to measure");
+}

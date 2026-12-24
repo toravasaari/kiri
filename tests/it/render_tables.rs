@@ -59,7 +59,7 @@ fn render_table_file(name: &str, separator: Separator, caps: Capabilities) -> St
     let document = kiri::typeset::parse::csv::parse(&fixture(name), separator).unwrap();
     let mut out = Vec::new();
     let inputs = fixed_inputs(caps);
-    kiri::present::render::render(&document, &inputs, &sending(), &mut out).unwrap();
+    kiri::present::render::render(&document, &inputs, (&sending(), &mut 0), &mut out).unwrap();
     String::from_utf8(out).unwrap()
 }
 
@@ -100,7 +100,7 @@ fn a_note_is_muted_text_below_the_table() {
     let render = |caps: Capabilities| {
         let mut out = Vec::new();
         let inputs = fixed_inputs(caps);
-        kiri::present::render::render(&document, &inputs, &sending(), &mut out).unwrap();
+        kiri::present::render::render(&document, &inputs, (&sending(), &mut 0), &mut out).unwrap();
         String::from_utf8(out).unwrap()
     };
     let plain = render(Capabilities::plain(WIDTH));

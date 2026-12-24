@@ -43,7 +43,7 @@ fn add(
     };
     let [r, g, b] = colour;
     let pixels = image::RgbaImage::from_pixel(width, height, image::Rgba([r, g, b, 255]));
-    images.insert(name, Ok(Source::Raster(pixels)));
+    images.insert(name, Ok(Source::Raster((pixels).into())));
     Rc::new(Placement::block(ImageKey::from(name), size, Shows::Image))
 }
 

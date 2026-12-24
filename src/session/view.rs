@@ -24,8 +24,13 @@ pub enum Motion {
     Down(usize),
     /// Up by this many lines.
     Up(usize),
+    /// Down by a window of lines, as PgDn.
     PageDown,
     PageUp,
+    /// A page turn, as Space and `b`: of a PDF's drawn pages it stops at
+    /// their tops, and elsewhere it moves a window.
+    TurnDown,
+    TurnUp,
     HalfPageDown,
     HalfPageUp,
     Start,
@@ -37,6 +42,20 @@ pub enum Motion {
 pub struct Position {
     /// The document's rows down to the bottom of the view, in percent.
     pub percent: u8,
+    /// On the pages of a PDF: the page the view shows most of, counted from 1,
+    /// and the number of pages.
+    pub page: Option<(usize, usize)>,
+}
+
+impl Position {
+    /// What the status line says of the position: the page and the number of
+    /// pages, `7/10`, on the pages of a PDF, and the percent elsewhere.
+    pub fn word(&self) -> String {
+        match self.page {
+            Some((number, count)) => format!("{number}/{count}"),
+            None => format!("{}%", self.percent),
+        }
+    }
 }
 
 /// What a view that is not whole waits for: a motion or a jump past the
@@ -124,9 +143,25 @@ pub struct View {
     /// top line: what of the stream is past a file's first name row. Empty
     /// for a lone document and where print mode has no view.
     covers: Vec<Range<usize>>,
+    /// The line that is the last one the top can be, when not the last page's
+    /// top: the last page of a PDF that fits in the window.
+    stop: Option<usize>,
 }
 
 impl View {
+    /// The rows the lines in `lines` take together; 0 for a range that is
+    /// not all of lines the view has, which no caller asks for.
+    pub(crate) fn rows_in(&self, lines: Range<usize>) -> usize {
+        debug_assert!(
+            lines.start <= lines.end && lines.end <= self.heights.len(),
+            "rows of lines {lines:?} of {}",
+            self.heights.len()
+        );
+        self.heights
+            .get(lines)
+            .map_or(0, |taken| taken.iter().sum())
+    }
+
     /// The start of a document whose lines are `heights` rows high, in a
     /// window of `rows` rows.
     pub fn new(heights: Vec<usize>, rows: usize) -> Self {
@@ -144,10 +179,18 @@ impl View {
             whole: true,
             need: None,
             covers: Vec::new(),
+            stop: None,
         };
         view.extend(heights);
         view.top = top.min(view.last_top());
         view
+    }
+
+    /// Makes line `line`, when there is one, the last one the top can be, in
+    /// place of the top of the last page: further down than it or not.
+    pub(crate) fn stop_at(&mut self, line: Option<usize>) {
+        self.stop = line;
+        self.top = self.top.min(self.last_top());
     }
 
     /// Adds lines of `heights` rows each after the lines the view has.
@@ -296,6 +339,7 @@ impl View {
         match (self.whole, share) {
             (false, Some(percent)) => Position {
                 percent: percent.min(99),
+                page: None,
             },
             _ => self.position(),
         }
@@ -303,7 +347,7 @@ impl View {
 
     /// How far down the document the view is.
     pub fn position(&self) -> Position {
-        let down: usize = self.heights[..self.visible().end].iter().sum();
+        let down = self.rows_in(0..self.visible().end);
         let percent = (down * 100).checked_div(self.total).unwrap_or(100);
         // The lines laid are not all of them: the rest is still to come.
         let percent = u8::try_from(percent).unwrap_or(100);
@@ -312,6 +356,7 @@ impl View {
                 true => percent,
                 false => percent.min(99),
             },
+            page: None,
         }
     }
 
@@ -351,7 +396,7 @@ impl View {
     /// a heading at the edge is one scroll away. Kept as it is.
     pub fn left_over(&self) -> Option<(usize, usize)> {
         let end = self.visible().end;
-        let used: usize = self.heights[self.top..end].iter().sum();
+        let used = self.rows_in(self.top..end);
         let left = self.rows.saturating_sub(used);
         (left > 0 && end < self.heights.len()).then_some((end, left))
     }
@@ -434,8 +479,12 @@ impl View {
 
     /// The top of the last page: the first line from which the rest of
     /// the document fits in the window above [`BOTTOM_MARGIN`] empty rows.
-    /// A document that fits in the window has no other page.
+    /// A document that fits in the window has no other page. With a stop,
+    /// that line.
     fn last_top(&self) -> usize {
+        if let Some(stop) = self.stop {
+            return stop.min(self.heights.len().saturating_sub(1));
+        }
         if self.total <= self.rows {
             return 0;
         }
@@ -491,8 +540,8 @@ impl View {
         let top = match motion {
             Motion::Down(lines) => self.top.saturating_add(lines),
             Motion::Up(lines) => self.top.saturating_sub(lines),
-            Motion::PageDown => self.top_below(self.top, self.rows),
-            Motion::PageUp => self.top_above(self.top, self.rows),
+            Motion::PageDown | Motion::TurnDown => self.top_below(self.top, self.rows),
+            Motion::PageUp | Motion::TurnUp => self.top_above(self.top, self.rows),
             Motion::HalfPageDown => self.top_below(self.top, half),
             Motion::HalfPageUp => self.top_above(self.top, half),
             Motion::Start => 0,
@@ -546,7 +595,7 @@ impl View {
             self.wish_line(lines.end - 1);
             return;
         }
-        let height: usize = self.heights[lines.clone()].iter().sum();
+        let height = self.rows_in(lines.clone());
         let visible = self.uncovered();
         let in_view = |line: usize| visible.contains(&line);
         // The rows below a sticky row, which is no room for a line.

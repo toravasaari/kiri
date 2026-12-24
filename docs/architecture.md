@@ -99,7 +99,9 @@ that cannot be read or shown is told about while the others are still
 shown. In the document model they are `File`s, each a name and a document;
 an image file, or a diagram file that is drawn, is a document of one
 `Block::ImageFile`, whose pixels kiri reads itself and keys by the file's
-name. The layout gives each file its header, and marks each line with the
+name. A PDF on its own is a document of one `Block::PdfPage` a page, which
+the worker draws ([PDF pages](pdf.md)); it is not among several files. The
+layout gives each file its header, and marks each line with the
 block it comes from; the header has a block of its own. The documents'
 images load together, each document's relative to its own directory, under
 keys that carry the document's number among the files. With paging
@@ -437,19 +439,21 @@ pictures past it take more than the budget; at the start of the next round, when
 the store holds more than the budget, the pager lets go of the pixels of
 those the notes do not protect (`src/session/eviction.rs`): the pictures in
 view are always kept, then the screen the view under the top shows when one
-goes back to it, then the nearest while they fit. Those of covered views go
-first, then the top's, each shown longest ago first. When nothing arrives to
-end a round, as when every picture was read before the pager opened, the
-pager ends it once a frame finds the store over the budget with pictures to
-let go of. A picture let go of
-keeps its size, so it is laid out as a box of the same rows, and the
-layouts kept with its pixels are dropped; it is read again when it is
-protected again, also while the view scrolls. Only image files decoded go:
-not diagrams, headings, nor a picture
-shown in the middle of text. Such a picture that was never read is measured
-first, by a load that reads its size with no pixel decoded: it then lays
-out as one let go of, and is decoded only once it is protected. The status
-line's `[rendering: n/m]` counts the decodes, not the measures.
+goes back to it, then the nearest while they fit. Before any of those go the
+pages of a PDF at a width that nothing plans, as after a zoom, but for the one
+that stands in for a page in view; they are forgotten, and no stand-in keeps
+their pixels. Those of covered views go next, then the top's, each shown longest
+ago first. When nothing arrives to end a round, as when every picture was read
+before the pager opened, the pager ends it once a frame finds the store over the
+budget with pictures to let go of. Any other picture let go of keeps its size,
+so it is laid out as a box of the same rows, and the layouts kept with its
+pixels are dropped; it is read again when it is protected again, also while the
+view scrolls. Only image files decoded and the pages of a PDF go: not diagrams,
+headings, nor a picture shown in the middle of text. An image file that may go
+and was never read is measured first, by a load that reads its size with no
+pixel decoded: it then lays out as one let go of, and is decoded only once it is
+protected. The status line's `[rendering: n/m]` counts the decodes, not the
+measures.
 
 The presenter (`src/present/presenter.rs`) keeps what the screen shows, so
 a pager frame writes only the rows that changed since the last one, such as
@@ -1025,6 +1029,12 @@ what it made (`Slices`) into its own cache, pinning the frames of the
 animation that plays. Sixel does this (`src/present/sixel/prepare.rs`), so
 that a frame is not encoded in the frame it is shown in; an adapter that
 prepares nothing leaves the methods as they are. Preparing is not sending.
+kitty prepares the still pictures near the view with a preparing part of
+its own (`PrepareStill`), on the lane of the loads (`src/load/stills.rs`),
+and the encoder keeps each prepared still until its placement is drawn. A
+picture the terminal holds nothing of waits for its still, as empty cells,
+and the frame is drawn again when it comes. A still that is not under way
+(the share is full, or it failed) is drawn on the loop.
 
 The **data plane** is the other one, while kiri sends. The encoder scales
 the images and talks to the adapter, which talks to the terminal, through the
@@ -1328,8 +1338,8 @@ the same holds.
 | modal, or anything else over the document that takes keys before it | a `Card` in the deck in `src/session/deck.rs`, with its answers to keys, the pointer and Escape; never a field of `State` |
 | setting | its entry in `src/config/registry.rs`, which names its key, its effect and its medium |
 | what the pager does when a setting changes while it runs | `src/session/settings_change.rs`, by the effect class of the setting |
-| use of a file, the network or a program | for an image or a drawn diagram, a `Job` (`src/load/jobs.rs`) that `Loads` starts through the `Runner` of `src/load/runner.rs`; no path yet for work whose result is not an image, nor for the trust policy, a `Policy`; until then `src/load/`, `src/frontend/loads.rs`, `src/images/pipeline.rs` or `src/diagrams/external.rs` |
-| block type or input format | the methods of `Block` in `src/typeset/model.rs` (`contents`, `own`, `is_of_document`), with one `match` for each layout, in `src/typeset/layout/mod.rs` and `src/typeset/reading/page.rs`; an input format: a row of `INPUT_NAMES` in `src/typeset/input.rs`, an arm in each method of `Input` and in `Input::parse`, and its parser, when it is new, in `src/typeset/parse/`; in reading mode a module per block type in `src/typeset/reading/page/`, made by reading mode's block modules; the blocks without one yet, such as paragraphs, stay in `page.rs` |
+| use of a file, the network or a program | for an image or a drawn diagram, a `Job` (`src/load/jobs.rs`) that `Loads` starts through the `Runner` of `src/load/runner.rs`; for work whose result is not an image, such as the reopen of a PDF when its file changes (its first open waits in `src/frontend/pdf.rs`, before the pages are shown), a `Job::asking` that `Loads::ask` starts under an `ImageKey::Answer`, which `Loads::poll_answers` gives back and `Loads::forget` and `Loads::halt` stop; no path yet for the trust policy, a `Policy`; until then `src/load/`, `src/frontend/loads.rs`, `src/images/pipeline.rs`, `src/diagrams/external.rs` or, for watching a program, `src/child.rs` |
+| block type or input format | the methods of `Block` in `src/typeset/model.rs` (`contents`, `own`, `is_of_document`, `kind`), with one `match` for each layout, in `src/typeset/layout/mod.rs` and `src/typeset/reading/page.rs`, and one in the image plan (`src/typeset/images/plan.rs`) when the block has an image to load, as `PdfPage` does, with a job kind in `src/load/jobs.rs`; an input format: a row of `INPUT_NAMES` in `src/typeset/input.rs`, an arm in each method of `Input` and in `Input::parse`, and its parser, when it is new, in `src/typeset/parse/`; in reading mode a module per block type in `src/typeset/reading/page/`, made by reading mode's block modules; the blocks without one yet, such as paragraphs, stay in `page.rs` |
 | diagram language | `src/typeset/diagrams/`: a file and one entry in `language.rs`; a program that draws it is run by the platform |
 | image format | the decoder in `src/typeset/images/decode.rs` |
 | theme or look setting | `src/typeset/theme/` |
@@ -1378,8 +1388,9 @@ input.
 The default build, `full`, has every Cargo feature; a build without
 default features (`--no-default-features`) is the minimal one. `full`
 adds the image formats the `image` crate decodes cheaply (BMP, ICO,
-TIFF, QOI, PNM and TGA) and the `mermaid` feature, which draws Mermaid
-diagrams with merman inside kiri. The minimal build shows PNG, JPEG,
+TIFF, QOI, PNM and TGA), the `mermaid` feature, which draws Mermaid
+diagrams with merman inside kiri, and the `pdf` feature, which brings in
+hayro to draw PDF pages. The minimal build shows PNG, JPEG,
 GIF, WebP and SVG, draws formulas, and draws Mermaid only through an
 external command: one the configuration file gives, or `mmdc` when kiri
 finds it. Both

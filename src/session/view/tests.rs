@@ -162,7 +162,10 @@ fn an_empty_document_stays_at_the_start() {
 
 #[test]
 fn the_position_is_the_share_of_rows_down_to_the_bottom_of_the_view() {
-    let position = |percent| Position { percent };
+    let position = |percent| Position {
+        percent,
+        page: None,
+    };
     assert_eq!(plain(10, 4).position(), position(40));
     let view = scrolled(plain(10, 4), &[Motion::End]);
     assert_eq!(view.position(), position(100));
@@ -385,8 +388,8 @@ fn laid_at(
                 fonts: std::rc::Rc::new(crate::typeset::reading::Fonts::fixture()),
                 wide: crate::typeset::reading::page::Wide::Wrap,
                 snap: false,
-                zoom,
             }),
+            zoom,
             ..Inputs::new(Capabilities {
                 cell_pixels: Some((10, 20)),
                 ..Capabilities::kitty(width)
@@ -1182,14 +1185,13 @@ fn laid_with_picture(
             fonts: std::rc::Rc::new(crate::typeset::reading::Fonts::fixture()),
             wide: crate::typeset::reading::page::Wide::Wrap,
             snap: false,
-            zoom: 100,
         });
     }
     let key = inputs.drawn("a.png");
     let pixels = ::image::RgbaImage::new(400, 300);
     inputs
         .images
-        .insert(key.clone(), Ok(Source::Raster(pixels)));
+        .insert(key.clone(), Ok(Source::Raster((pixels).into())));
     if evicted {
         assert!(inputs.images.evict(&key).is_some());
     }

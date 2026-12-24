@@ -20,6 +20,13 @@ mod loads;
 mod open;
 mod paging;
 mod paging_markdown;
+mod pdf;
+mod pdf_fonts;
+mod pdf_open;
+mod pdf_print;
+mod pdf_reload;
+mod pdf_resize;
+mod pdf_resize_props;
 mod reading;
 mod reload;
 mod route;
@@ -48,10 +55,20 @@ fn paged(sim: Sim, initial_load: InitialLoad) -> Sim {
     })
 }
 
+/// The text of the last frame drawn when `sim` has run kiri on `file`, and
+/// whether any frame had a warning.
+fn last_frame(sim: Sim, file: &str) -> (String, bool) {
+    let ran = sim.kiri(&[file]).quiet();
+    assert!(matches!(ran.result, Some(Ok(()))), "{:?}", ran.result);
+    let texts: Vec<String> = ran.shown().iter().map(|seen| seen.text()).collect();
+    let ever = texts.iter().any(|text| text.contains('\u{26a0}'));
+    (texts.last().cloned().expect("a frame"), ever)
+}
+
 /// A load that comes `after` milliseconds as a red square.
 fn red(sim: Sim, url: &str, after: u64) -> Sim {
     let pixel = image::Rgba([255, 0, 0, 255]);
-    let square = Source::Raster(image::RgbaImage::from_pixel(20, 20, pixel));
+    let square = Source::Raster((image::RgbaImage::from_pixel(20, 20, pixel)).into());
     sim.loads(url, Duration::from_millis(after), Ok(square))
 }
 

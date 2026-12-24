@@ -1,13 +1,16 @@
 //! The CPU lane: the work that takes the processor and waits for no file or
-//! program, which is the building of an animated picture's frames. It runs
-//! on a small pool of threads beside the loads' own, which wait for files
-//! and programs. The loads' threads are not held up by it, nor it by them.
+//! program, such as the frames of an animated picture and the stills prepared
+//! ahead. It runs on a small pool of threads beside the loads' own, which wait
+//! for files and programs. The loads' threads are not held up by it, nor it by
+//! them.
 //!
 //! The work is cut into pieces, and each piece goes back to the lane before
 //! the next, so that a build that the loads prefer does not wait behind a
 //! long one for more than a piece. What waits runs in the order the loads
 //! prefer ([`Order`], which the runner's `prefer` tells), and by when it came
-//! among the pictures of the same place in it.
+//! among the pictures of the same place in it. A task that is no picture's may
+//! go before them all (`Task::ahead`), as the open of a PDF does in the queue
+//! of its worker's handle.
 //!
 //! The pool has at most two threads. The work is done a piece of frames at
 //! a time (`typeset::images::build::Build`), each piece's frames prepared
@@ -16,11 +19,13 @@
 //! queue and the lane both read); a stopped task is dropped unstarted, as
 //! the queue drops a stopped job. The queue gives the lane its tasks
 //! through the `Runner`'s `work` (`Task::frames` is the building of a
-//! picture's frames).
+//! picture's frames; `src/load/stills.rs` makes a still's task with
+//! `Task::new`).
 
+use std::collections::HashMap;
 use std::io;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 
 use image::RgbaImage;
 
@@ -79,12 +84,14 @@ pub(crate) enum Handed {
 pub(crate) struct Task {
     picture: ImageKey,
     stop: Arc<AtomicBool>,
+    /// Whether it goes before every picture, whatever the order says.
+    ahead: bool,
     piece: Box<dyn FnMut() -> Step + Send>,
 }
 
 impl std::fmt::Debug for Task {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "a build of {:?}", self.picture)
+        write!(f, "work for {:?}", self.picture)
     }
 }
 
@@ -99,7 +106,16 @@ impl Task {
         Task {
             picture,
             stop,
+            ahead: false,
             piece: Box::new(piece),
+        }
+    }
+
+    /// This task, to go before every one that is not ahead too.
+    pub(crate) fn ahead(self) -> Self {
+        Task {
+            ahead: true,
+            ..self
         }
     }
 
@@ -208,6 +224,8 @@ struct Waiting {
     next: u64,
     /// The threads that have not found it empty.
     workers: usize,
+    /// Told when a task comes, for a consumer that waits for one.
+    arrived: Arc<Condvar>,
 }
 
 impl Lane {
@@ -237,6 +255,7 @@ impl Lane {
             waiting.tasks.push((number, task));
             let start = waiting.workers < self.threads;
             waiting.workers += usize::from(start);
+            waiting.arrived.notify_all();
             start
         };
         if start {
@@ -277,6 +296,14 @@ impl Drop for Counted<'_> {
     }
 }
 
+/// Puts `task`, which has more to do, back to wait with its `number`, and
+/// wakes a consumer that waits for work.
+fn put_back(shared: &Mutex<Waiting>, number: u64, task: Task) {
+    let mut waiting = lock(shared);
+    waiting.tasks.push((number, task));
+    waiting.arrived.notify_all();
+}
+
 /// Does the pieces of the work that waits, in the order `order` tells,
 /// until none is left that was not stopped.
 fn work(shared: &Mutex<Waiting>, order: &Order) {
@@ -286,29 +313,36 @@ fn work(shared: &Mutex<Waiting>, order: &Order) {
     };
     while let Some((number, mut task)) = next(shared, order) {
         if (task.piece)() == Step::More {
-            lock(shared).tasks.push((number, task));
+            put_back(shared, number, task);
         }
     }
     // `next` found it empty, and no longer counted this thread.
     thread.counted = false;
 }
 
-/// The work to do a piece of next: the first in the order `order` tells,
-/// of the same place the one that came first. The work that was stopped is
-/// dropped unstarted. `None` when none is left, which this thread is then no
-/// longer counted among the lane's.
+/// The work to do a piece of next: what goes ahead, and then the first in the
+/// order `order` tells, of the same place the one that came first. The work
+/// that was stopped is dropped unstarted. `None` when none is left, which this
+/// thread is then no longer counted among the lane's.
 fn next(shared: &Mutex<Waiting>, order: &Order) -> Option<(u64, Task)> {
     let first = order.get();
     let mut waiting = lock(shared);
-    let Waiting { tasks, workers, .. } = &mut *waiting;
-    let stopped = |(_, task): &(u64, Task)| task.stopped();
-    let place = |_, (number, task): &(u64, Task)| Some((rank(&first, &task.picture), *number));
-    let taken = take_first(tasks, stopped, place);
+    let taken = take(&mut waiting.tasks, &first);
     if taken.is_none() {
-        *workers -= 1;
+        waiting.workers -= 1;
     }
     taken
 }
 
+/// What [`next`] takes of `tasks`, by the order `first`: shared with the
+/// consumer that waits for work.
+fn take(tasks: &mut Vec<(u64, Task)>, first: &HashMap<ImageKey, usize>) -> Option<(u64, Task)> {
+    let stopped = |(_, task): &(u64, Task)| task.stopped();
+    let place =
+        |_, (number, task): &(u64, Task)| Some((!task.ahead, rank(first, &task.picture), *number));
+    take_first(tasks, stopped, place)
+}
+
+pub(crate) mod consumer;
 #[cfg(test)]
 mod tests;

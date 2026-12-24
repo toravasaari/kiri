@@ -35,6 +35,7 @@ kiri [version]: terminal features and settings.
 | `max_image_size` (MB) | 10 | default |
 | `image_memory` (MB) | 128 | default |
 | `image_budget` (MB) | 256 | default |
+| `max_worker_heap` (MB) | 2048 | default |
 | `margins` | on | default |
 | `images` | auto | default |
 | `paging` | auto | default |

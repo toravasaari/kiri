@@ -4,7 +4,8 @@
 //!
 //! It is the progress line of the one wait loop of `src/frontend/loads.rs`,
 //! `until_over`, with or without the hint that Space opens the pager, and
-//! the line of `while_waiting`. The line has no thread of its own.
+//! the line of `while_waiting`, which also tells that kiri waits for a PDF's
+//! open. The line has no thread of its own.
 
 use std::io::Write;
 use std::time::{Duration, Instant};

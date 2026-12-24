@@ -38,7 +38,7 @@ use super::loads::{
     Guard, PlatformFiles, ROWS_UNLOADED, close_programs, decode_noted, file_error, finish_loading,
     load_parts, loading, part, planned_parts, surely_paged, wait_or_skip, waiting, without_path,
 };
-use super::print::{Held, print_alone};
+use super::print::{Held, print_alone, print_pdf_pages};
 use super::resolve::{checked, theme_files};
 use super::route::{Resolver, Show, tell_drawn, told, told_line};
 use super::{Failure, Platform, shown, tell};
@@ -124,7 +124,9 @@ fn image_part<'a>(
     }
 }
 
-/// Whether `document` is an image file named on the command line.
+/// Whether `document` is an image file named on the command line. A PDF is
+/// not: it is a document of one block a page, which its worker draws, and
+/// among several files it is not shown at all (`pdf::shows`).
 fn is_image_file(document: &Document) -> bool {
     matches!(document.blocks.as_slice(), [Block::ImageFile(_)])
 }
@@ -185,6 +187,8 @@ pub(super) fn page_files(
         mut guard,
         resolver,
     } = opening;
+    // The worker that draws the pages of a PDF, which is shown alone.
+    let pdf = given.first().and_then(|given| given.pdf.clone());
     let mut files = Vec::new();
     // What is told about each file before it is shown.
     let mut errors = Vec::new();
@@ -287,6 +291,9 @@ pub(super) fn page_files(
         settings,
         adjusted,
         stamps,
+        pdf: pdf.clone(),
+        opening: None,
+        opened: None,
     });
     let content = match one {
         true => Content::Document(&files[0].document),
@@ -388,7 +395,7 @@ pub(super) fn page_files(
         // The images the documents want: those that load when the pager
         // opens, when `M` turns reading mode on, and for the document as
         // the last reload read it.
-        planner: Some(Box::new(|planned, caps, _reading| {
+        planner: Some(Box::new(|planned, caps, _reading, room| {
             // The base view's files are known better here than to the
             // session: an image file or standard input has no source file.
             let mut parts = planned_parts(planned, |content| match content {
@@ -403,11 +410,17 @@ pub(super) fn page_files(
             });
             // `images = off` and a terminal that draws no pictures are about
             // the pictures of documents: an image file named on the command
-            // line is still read, as it is when it is printed.
+            // line is still read, as it is when it is printed. A PDF is not
+            // shown then, so its pages are not among the parts.
             if !images_wanted(settings.images, caps) {
                 parts.retain(|part| is_image_file(part.document));
             }
-            crate::images::jobs(&parts, &loading(context, settings, adjusted, caps))
+            let loading = loading(context, settings, adjusted, caps);
+            let loading = match &pdf {
+                Some(worker) => loading.with_pdf(room, worker.clone()),
+                None => loading,
+            };
+            crate::images::jobs(&parts, &loading)
         })),
         settings: resolve.map(|resolve| {
             let platform = context.platform;
@@ -418,6 +431,9 @@ pub(super) fn page_files(
             SettingsCheck { check, themes }
         }),
         place: Some(Box::new(|| context.platform.pane_place())),
+        missing_fonts: pdf
+            .clone()
+            .map(|worker| Box::new(move || worker.missing_fonts()) as crate::pager::MissingFonts),
         ..crate::pager::Options::new(settings.search_case)
     };
     // The loads the reader skipped carry on in the pager; its loop loads
@@ -519,11 +535,19 @@ pub(super) fn page_files(
         // page of the theme.
         let image = alone.as_ref().and_then(|key| inputs.images.remove(key));
         let printed = match (one, image) {
-            (true, Some(Ok(image))) => print_alone(image, Page::default(), inputs, &held, &mut out),
-            (true, _) => {
-                crate::present::render::render(&file.document, inputs, held.sending(), &mut out)
-                    .and_then(|sent| held.check(sent, &inputs.images, &inputs.caps, &mut out))
+            // A PDF, which is alone, its pages drawn by its worker.
+            (true, _) if let Some(worker) = &pdf => {
+                let (pages, counter) = ((&file.document, worker), (&held, &mut next));
+                print_pdf_pages(show, pages, inputs, counter, &mut guard, &mut out)?
             }
+            (true, Some(Ok(image))) => print_alone(image, Page::default(), inputs, &held, &mut out),
+            (true, _) => crate::present::render::render(
+                &file.document,
+                inputs,
+                (held.sending(), &mut next),
+                &mut out,
+            )
+            .and_then(|sent| held.check(sent, &inputs.images, &inputs.caps, &mut out)),
             (false, _) => crate::present::render::render_file(
                 file,
                 number,
@@ -657,7 +681,9 @@ fn page(
     // with a failure, and a document's picture as a warning.
     let mut told_late: Vec<(usize, Result<Diagnostic, String>)> = Vec::new();
     if let Content::Files(files) = content {
-        // Its failure is told here, not as a warning of the images.
+        // Its failure is told here, not as a warning of the images. A page of
+        // a PDF that failed is a warning of the document's images: the
+        // PDF is alone, so it is not among these files.
         let named = |key: &ImageKey| {
             (files.get(key.document())).is_some_and(|file| is_image_file(&file.document))
         };

@@ -33,13 +33,16 @@ pub(crate) mod loads;
 mod order;
 mod renderers;
 pub(crate) mod runner;
+mod stills;
 pub mod theme;
 mod threads;
 pub(crate) mod url;
 pub mod watch;
+pub mod worker;
 
 pub use builds::{Delivery, Fresh};
 pub use renderers::Renderers;
+pub use stills::Still;
 
 #[cfg(test)]
 pub(crate) mod testing;
@@ -92,9 +95,11 @@ pub fn load_parts(
                 let request = Request::new(language, source, options.theme);
                 Some(request.in_colors(options.formula))
             }
-            Wanted::Diagram { .. } | Wanted::Url(_) | Wanted::File(_) | Wanted::Heading { .. } => {
-                None
-            }
+            Wanted::Diagram { .. }
+            | Wanted::Url(_)
+            | Wanted::File(_)
+            | Wanted::Heading { .. }
+            | Wanted::Page(_) => None,
         })
         .collect();
     let total = requests.len();
@@ -127,6 +132,8 @@ pub fn load_parts(
                 Some(look) => draw_heading(words, look.level(level), look.cell, fonts),
                 None => unreachable!("headings are wanted only with a look"),
             },
+            // A page is drawn by the pager's worker, not loaded here.
+            Wanted::Page(_) => continue,
             Wanted::Diagram {
                 language,
                 source,

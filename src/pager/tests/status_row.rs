@@ -4,7 +4,7 @@
 //! sideways wheel. The window is 120 × 12: the bar is 30 columns wide, the
 //! document's rows are 1 to 11 and the status line is row 12.
 
-use super::sidebar::{many, wheel_down};
+use super::sidebar::many;
 use super::*;
 use crate::session::areas::Role;
 use crate::session::sidebar::Visibility;

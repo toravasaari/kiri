@@ -117,7 +117,8 @@ fn follow_reads_the_file_again_when_it_changes_without_a_key() {
     let last = texts.last().unwrap();
     assert!(last.contains("Fresh 1"), "{texts:?}");
     assert!(last.contains("reloaded"), "{texts:?}");
-    // Without a key, the pager does not say it is reloading.
+    // A file read at once never waits, so without a key the pager does not
+    // say it is reloading.
     assert!(
         !texts.iter().any(|frame| frame.contains("reloading")),
         "{texts:?}"
@@ -183,11 +184,9 @@ fn a_window_resized_while_the_pager_runs_shows_the_document_in_its_rows() {
 fn an_image_a_reload_brings_comes_when_the_script_says() {
     // The wait is also the clock: the image comes 300 ms after the
     // reload, and the pager draws a frame of its band each 50 ms until.
-    let red = crate::images::Source::Raster(image::RgbaImage::from_pixel(
-        20,
-        20,
-        image::Rgba([255, 0, 0, 255]),
-    ));
+    let red = crate::images::Source::Raster(
+        (image::RgbaImage::from_pixel(20, 20, image::Rgba([255, 0, 0, 255]))).into(),
+    );
     let text = "Above\n\n![a square](square.png)\n\nBelow\n";
     let ran = Sim::new(60, 12)
         .caps(Capabilities::kitty(60))
@@ -241,7 +240,7 @@ fn badge() -> Sim {
         .inline_brings(
             "p.png",
             Duration::from_millis(50),
-            crate::images::Source::Raster(quadrants),
+            crate::images::Source::Raster((quadrants).into()),
         )
 }
 

@@ -44,6 +44,9 @@ use crate::typeset::stretch::{self, Stretch};
 use crate::typeset::style::Line;
 use crate::typeset::walk::{Place, Walk};
 
+#[cfg(test)]
+use crate::testing::Counter;
+
 /// `document` laid out, without the table of its blocks, as [`file`] has
 /// it.
 pub fn layout(document: &Document, inputs: &Inputs) -> Vec<Line> {
@@ -76,6 +79,8 @@ pub(crate) fn begin(
     inputs: &Inputs,
     size: usize,
 ) -> Laid {
+    #[cfg(test)]
+    LAYOUTS.with(Counter::bump);
     let files = match content {
         Content::Document(_) => 1,
         Content::Files(files) => files.len(),
@@ -385,6 +390,14 @@ pub(crate) trait Pen<'d> {
     fn restore(&mut self, saved: &Saved, walk: &Walk<'d>);
 }
 
+/// Whether a drawn PDF page lies on the page before it with no blank line
+/// between them: when the piece before it is a drawn page too. A page that is
+/// not drawn, such as one that failed, stands apart, and so does a drawn page
+/// after anything else. The layout and the printed pages both follow it.
+pub(crate) fn joined(before_drawn: bool, drawn: bool) -> bool {
+    before_drawn && drawn
+}
+
 /// The lines of the pieces of a file, a blank line between the pieces.
 #[derive(Default)]
 pub(crate) struct Stack {
@@ -393,6 +406,9 @@ pub(crate) struct Stack {
     /// Whether something came before, as a piece's lines are set off by a
     /// blank line from it.
     pub(super) before: bool,
+    /// Whether the piece before is a drawn PDF page, which a drawn page joins
+    /// with no blank line between them (see [`joined`]).
+    pub(super) page: bool,
     /// The lines of the layout before these.
     pub(super) base: usize,
     /// The pages of reading mode a cut that measures stacked, by their rows
@@ -406,10 +422,11 @@ pub(crate) struct Stack {
 impl Stack {
     /// A stack on `base` lines of the layout, with something before it if
     /// `before`.
-    pub(super) fn after(base: usize, before: bool) -> Self {
+    pub(super) fn after(base: usize, before: bool, page: bool) -> Self {
         Self {
             lines: Vec::new(),
             before,
+            page,
             base,
             pages: Vec::new(),
             windows: Vec::new(),
@@ -435,7 +452,17 @@ impl Stack {
         self.add(lines, false);
     }
 
+    /// Adds the lines of a PDF page, drawn or not. A drawn page joins the
+    /// drawn page before it, as [`joined`] says; otherwise it is set off by a
+    /// blank line, as any piece is.
+    pub(crate) fn page(&mut self, lines: Vec<Line>, drawn: bool) {
+        let joined = joined(self.page, drawn);
+        self.add(lines, !joined);
+        self.page = drawn;
+    }
+
     fn add(&mut self, lines: Vec<Line>, blank: bool) {
+        self.page = false;
         if lines.is_empty() {
             return;
         }
@@ -489,20 +516,43 @@ pub struct Colouring<'a> {
 thread_local! {
     /// How many stretches of large blocks the layouts on this thread laid
     /// out or measured.
-    static STRETCHES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static STRETCHES: Counter = const { Counter::new() };
+    /// How many layouts the pager made on this thread: [`begin`] is called
+    /// once for each.
+    static LAYOUTS: Counter = const { Counter::new() };
+    /// How many lines the layout of the round that ended last had.
+    static LINES: Counter = const { Counter::new() };
+}
+
+/// Notes that a round ended with a layout of `lines` lines, in the tests.
+#[cfg(test)]
+pub(crate) fn lines_noted(lines: usize) {
+    LINES.with(|noted| noted.set(lines));
+}
+
+/// How many lines the layout of the round that ended last had, in the tests.
+#[cfg(test)]
+pub(crate) fn lines_last() -> usize {
+    LINES.with(Counter::get)
+}
+
+/// How many layouts were begun on this thread, in the tests.
+#[cfg(test)]
+pub(crate) fn layouts_begun() -> usize {
+    LAYOUTS.with(Counter::get)
 }
 
 /// How many stretches of large blocks the layouts on this thread laid out
 /// or measured, each time one was.
 #[cfg(test)]
 pub(crate) fn stretches_done() -> usize {
-    STRETCHES.with(std::cell::Cell::get)
+    STRETCHES.with(Counter::get)
 }
 
 /// Counts a stretch laid out or measured, in the tests.
 pub(super) fn stretch_done() {
     #[cfg(test)]
-    STRETCHES.with(|done| done.set(done.get() + 1));
+    STRETCHES.with(Counter::bump);
 }
 
 /// What is laid out: one document, or several files one after another.

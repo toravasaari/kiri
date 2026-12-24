@@ -1,5 +1,6 @@
 //! The entry points that lay a document out and write it, one for each kind of
-//! thing shown. `render` is for a document, `render_files` and `render_file`
+//! thing shown. `render` is for a document, `render_apart` for a document that
+//! may follow another after a blank line, `render_files` and `render_file`
 //! for the files shown together, and `render_image` and `render_image_on` for
 //! an image on its own.
 //!
@@ -21,17 +22,45 @@ use crate::typeset::model::{Document, File};
 use crate::typeset::{driver, layout, style};
 
 /// Renders `document` with `inputs`, sending images as `sending` says, the
-/// half of the profile that goes with `inputs.caps`. Returns what the
-/// terminal holds of its images, to check that they came.
+/// half of the profile that goes with `inputs.caps`, with no header. The
+/// pieces it places are numbered from `next`, the number last used, one
+/// counter for all the documents of a run, so that two documents printed
+/// one after the other never share a number. The caller starts the counter
+/// at `sending.print_start`. Returns what the terminal holds of its images,
+/// to check that they came.
 pub fn render(
     document: &Document,
     inputs: &Inputs,
-    sending: &Sending,
+    (sending, next): (&Sending, &mut u32),
     out: &mut impl Write,
 ) -> io::Result<Encoder> {
-    let lines = driver::layout(document, inputs);
+    render_apart(document, false, inputs, (sending, next), out)
+}
+
+/// `render`, after a blank line when `apart`: the blank line that comes
+/// between two documents printed one after the other.
+pub fn render_apart(
+    document: &Document,
+    apart: bool,
+    inputs: &Inputs,
+    (sending, next): (&Sending, &mut u32),
+    out: &mut impl Write,
+) -> io::Result<Encoder> {
+    let mut lines = Vec::new();
+    if apart {
+        lines.push(style::Line::blank());
+    }
+    lines.extend(driver::layout(document, inputs));
     let page = output::Page::of(&inputs.theme);
-    output::write(&lines, &inputs.images, &inputs.caps, sending, page, out)
+    output::write_numbering(
+        &lines,
+        &inputs.images,
+        &inputs.caps,
+        sending,
+        next,
+        page,
+        out,
+    )
 }
 
 /// Renders `files` with `inputs`, one after another, each under a header

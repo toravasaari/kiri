@@ -15,19 +15,23 @@ use crate::session::animation::Animator;
 use crate::session::bands;
 use crate::session::edition::{self, Edition, Held, Moves};
 use crate::session::fade::{Fade, HIGHLIGHT_FADE, HIGHLIGHT_SHARE, HIGHLIGHT_STAY};
+use crate::session::far_pages;
 use crate::session::files::Files;
 use crate::session::frame::{Layout, Shown};
 use crate::session::layers::{self, Highlights};
 use crate::session::links::{self, Links, Placed};
+use crate::session::pages::PagePlace;
 use crate::session::reveal::Seen;
 use crate::session::search::Search;
 use crate::session::settings_change;
 use crate::session::sources::ViewId;
-use crate::session::view::{Anchor, Need};
+use crate::session::view::{Anchor, Need, View};
 use crate::typeset::color::Rgb;
 use crate::typeset::compare::{self, Comparison};
 use crate::typeset::diagnostic::{Code, Diagnostic};
+use crate::typeset::driver::Content;
 use crate::typeset::images::ImageKey;
+use crate::typeset::inputs::Inputs;
 use crate::typeset::locate::{Map, Part};
 use crate::typeset::model::{Document, Hashes};
 use crate::typeset::position::Pos;
@@ -110,6 +114,9 @@ pub(crate) struct Next {
     /// Where the view was when the document was read again, until the view
     /// of the new layout is put there.
     pub(crate) anchor: Option<Held<Anchor>>,
+    /// The reader's place in the pages of a PDF, which `anchor` was made
+    /// from. It stays from layout to layout while the reader does not move.
+    pub(crate) page: Option<Held<PagePlace>>,
     /// The range of the search's current match then, until the search is
     /// made again.
     pub(crate) current: Option<Held<Range<Pos>>>,
@@ -124,6 +131,27 @@ impl Next {
     /// again.
     pub(crate) fn place(&self) -> Option<&Anchor> {
         self.anchor.as_ref().map(Held::value)
+    }
+
+    /// Makes the place fit a layout of `content` with `inputs`, the document
+    /// numbered `first`: inside a page of a PDF it is as far into the page, in
+    /// proportion, as it was, and on the reason of one that failed. Called
+    /// before anything reads [`Next::place`] for the new layout.
+    pub(crate) fn scale_place(&mut self, content: Content, inputs: &Inputs, first: usize) {
+        if let Some(page) = &mut self.page
+            && let Some(anchor) = &mut self.anchor
+        {
+            page.value_mut()
+                .scale(anchor.value_mut(), content, inputs, first);
+        }
+    }
+
+    /// Notes that the view of the new layout, put at the place, has the top
+    /// line `top`.
+    pub(crate) fn put_at(&mut self, top: usize) {
+        if let Some(page) = &mut self.page {
+            page.value_mut().put(top);
+        }
     }
 }
 
@@ -366,13 +394,12 @@ impl DocumentState {
     /// as places in the version shown, to be put in the layout of the next
     /// version of the document.
     pub(crate) fn keep_place(&mut self, layout: &Layout, reload: bool) {
+        let anchor = (self.keep_page(layout))
+            .unwrap_or_else(|| far_pages::anchor_of(layout, self.next.keep_top));
         let Some(edition) = &self.edition else {
             return;
         };
-        self.next.anchor = Some(Held::new(
-            edition,
-            layout.view.anchor(layout.map, self.next.keep_top),
-        ));
+        self.next.anchor = Some(Held::new(edition, anchor));
         // A line of the old layout names no place in the new one: the anchor
         // keeps the top, and the other needs name places.
         self.next.need = (layout.view.need().cloned())
@@ -412,6 +439,17 @@ impl DocumentState {
         self.warnings.retain(|other| !same(other));
         self.warnings.insert(0, warning);
         self.warned(before, now);
+    }
+
+    /// Tells `warning` at `now` as [`DocumentState::warn_again`] does, but
+    /// only when none about its subject is told: then nothing changes, and
+    /// the warning line does not show anew.
+    pub(crate) fn warn_once(&mut self, warning: Diagnostic, now: Instant) {
+        let told = (self.warnings.iter())
+            .any(|other| other.code == warning.code && other.subject == warning.subject);
+        if !told {
+            self.warn_again(warning, now);
+        }
     }
 
     /// Takes the warning about `subject` with `code` back, as one that is no
@@ -566,10 +604,13 @@ impl DocumentState {
         self.went.map(|went| went.file).or_else(|| files.at(top))
     }
 
-    /// Forgets the last move to a file once the view's top, now on the
-    /// line `top`, has moved from where the move took it.
-    pub(crate) fn moved(&mut self, top: usize) {
+    /// Forgets the last move to a file, and lets go of the reader's place in
+    /// the pages of a PDF, once `view` has moved from where each of them left
+    /// it.
+    pub(crate) fn moved(&mut self, view: &View) {
+        let top = view.top();
         self.went = self.went.filter(|went| went.top == top);
+        self.next.page = (self.next.page.take()).filter(|held| held.value().stays_in(view));
         self.bar.moved(top);
     }
 
@@ -617,6 +658,22 @@ mod tests {
 
     fn diagnostic(text: &str) -> Diagnostic {
         Diagnostic::new(Code::Image, text)
+    }
+
+    #[test]
+    fn a_warning_told_once_is_not_told_again() {
+        let (t0, t1) = (Instant::now(), Instant::now() + Duration::from_secs(5));
+        let mut state = State::new(SearchCase::Smart);
+        let document = state.document_mut();
+        let about = |subject: &str| diagnostic("lacking").about(subject);
+        document.warn_once(about("one"), t0);
+        document.warn_once(about("one"), t1);
+        assert_eq!(document.all_warnings(), [about("one")]);
+        // Neither the line nor the count starts again.
+        assert_eq!((document.noticed, document.counted), (Some(t0), Some(t0)));
+        document.warn_once(about("two"), t1);
+        assert_eq!(document.all_warnings(), [about("two"), about("one")]);
+        assert_eq!(document.counted, Some(t1));
     }
 
     #[test]

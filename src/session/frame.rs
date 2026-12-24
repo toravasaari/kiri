@@ -13,8 +13,10 @@ use crate::session::animation;
 use crate::session::areas::{Areas, Docks, Role};
 use crate::session::deck::StatusLine;
 use crate::session::fade::{Fade, WARNING_STAY};
+use crate::session::far_pages::page_on;
 use crate::session::files::Files;
 use crate::session::links::Kind;
+use crate::session::pages::{drawn_pdf, page_in_view, page_of, page_start};
 use crate::session::panels::{self, Panel, Placed, Shape};
 use crate::session::reveal::Seen;
 use crate::session::sidebar;
@@ -24,9 +26,11 @@ use crate::session::view::{Position, View};
 use crate::session::{status, warnings};
 use crate::typeset::color::{Color, Rgb};
 use crate::typeset::driver::Content;
+use crate::typeset::images::size::PageRoom;
 use crate::typeset::inputs::Inputs;
 use crate::typeset::layout::layers::Marks;
 use crate::typeset::locate::Map;
+use crate::typeset::model::PdfPage;
 use crate::typeset::style::{self, Line, Span, Style};
 use crate::typeset::wrap;
 
@@ -312,12 +316,36 @@ pub(crate) struct Shown<'a> {
     /// the text shows the address after the link, and there is nothing to
     /// select.
     pub(crate) links: bool,
+    /// The room the pages of a PDF are shown in, when the content is a PDF
+    /// whose pages are drawn as pictures.
+    pub(crate) pages: Option<PageRoom>,
+    /// Whether the window's height is known, which `v` needs to fill the
+    /// window with a page.
+    pub(crate) fits: bool,
 }
 
 impl<'a> Shown<'a> {
-    /// `content` laid out, with links to select or not.
+    /// `content` laid out, with links to select or not, and no pages of a
+    /// PDF.
     pub(crate) fn new(content: Content<'a>, links: bool) -> Self {
-        Self { content, links }
+        Self {
+            content,
+            links,
+            pages: None,
+            fits: false,
+        }
+    }
+
+    /// As `self`, with the room that `inputs` give the pages, when the
+    /// content is a PDF whose pages they draw.
+    pub(crate) fn with_pages(self, inputs: &Inputs) -> Self {
+        let pages = drawn_pdf(self.content, inputs).map(|_| inputs.page_room());
+        let fits = inputs.caps.height.is_some();
+        Self {
+            pages,
+            fits,
+            ..self
+        }
     }
 }
 
@@ -362,6 +390,22 @@ impl<'a> Layout<'a> {
             map,
             panel: None,
         }
+    }
+
+    /// The page of a PDF at the top of the view, and the room it is shown
+    /// in: the first page that a line from the top on is of. `None` when no
+    /// pages of a PDF are shown.
+    pub(crate) fn top_page(&self) -> Option<(&'a PdfPage, PageRoom)> {
+        let room = self.shown.pages?;
+        let page = (self.view.top()..self.lines.len())
+            .filter_map(|line| page_on(self.map, line))
+            .find_map(|number| page_of(self.shown.content, &page_start(number)))?;
+        Some((page, room))
+    }
+
+    /// Whether a zoom is seen now: in reading mode, and on the pages of a PDF.
+    pub(crate) fn shows_zoom(&self) -> bool {
+        self.status.reading || self.shown.pages.is_some()
     }
 
     /// What the lines say of where a range is: the map and the lines.
@@ -580,13 +624,18 @@ impl Layout<'_> {
 
     /// How far down the document the view is: by the rows laid, as long as
     /// that is the document, and by the bytes of its source while the layout
-    /// is only laid so far.
+    /// is only laid so far. On the pages of a PDF, the page the view shows
+    /// most of, and the number of pages, in its place.
     fn position(&self) -> Position {
         let at = self.view.bottom();
         let share = (at..self.lines.len().min(at + self.view.rows()))
             .find_map(|line| self.map.first_on(line))
             .and_then(|pos| self.shown.content.share_at(pos));
-        self.view.position_by(share)
+        let page = page_in_view(self).map(|(page, count)| (page + 1, count));
+        Position {
+            page,
+            ..self.view.position_by(share)
+        }
     }
 
     /// What the screen shows in `state` at `now`.

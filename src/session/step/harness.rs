@@ -642,7 +642,7 @@ impl World {
                     (true, true) => return Ended::Idle,
                     // The probe of a read that does not wait: it gave keys.
                     (true, false) => {}
-                    (false, _) => *clock += pager.wait(false),
+                    (false, _) => *clock += pager.wait(false, false),
                 }
                 if let Some(size) = self.pending_window.take() {
                     *window = size;
@@ -749,6 +749,7 @@ impl Answers<'_> {
                 came: false,
                 built: Vec::new(),
                 there: Vec::new(),
+                stills: false,
             }),
             Effect::PollWindow => {
                 let window = *self.window;
@@ -831,7 +832,7 @@ impl Tools<'_> {
                         return closed;
                     }
                     Effect::Widths => closed.widths = true,
-                    Effect::Reload => {
+                    Effect::Reload { .. } => {
                         onward = Some(self.reload(pager, &mut closed));
                         break;
                     }

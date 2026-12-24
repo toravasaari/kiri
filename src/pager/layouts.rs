@@ -27,7 +27,7 @@ use std::path::Path;
 use super::copies::Copied;
 use super::extend::{self, near};
 use super::{Driver, Options, Origin, Planned, Terminal, Tools, cell_size, loading, ready};
-use crate::images::{Arrived, Loaded, Loads, Placeholder};
+use crate::images::{Arrived, ImageKey, Loaded, Loads, Placeholder};
 use crate::load::watch::{Reloaded, Watcher};
 use crate::present::encoder::{Command, Encoder};
 use crate::present::presenter::Presenter;
@@ -36,13 +36,14 @@ use crate::session::eviction::{self, Gone, Note};
 use crate::session::follow::Turn;
 use crate::session::panels::{self, Panel};
 use crate::session::sources::{Session, Source, SourceFile, ViewId};
-use crate::session::state::State;
+use crate::session::state::{REST, State, Waiting};
 use crate::session::view::{Anchor, View};
 use crate::typeset::caps::Capabilities;
 use crate::typeset::compare;
+use crate::typeset::diagnostic::Diagnostic;
 use crate::typeset::driver::{self, Content};
 use crate::typeset::input::Input;
-use crate::typeset::inputs::Inputs;
+use crate::typeset::inputs::{Inputs, NearPages};
 use crate::typeset::laid::Laid;
 use crate::typeset::model::Document;
 use crate::typeset::stretch::Tables;
@@ -54,6 +55,9 @@ struct Kept {
     caps: Capabilities,
     laid: Laid,
     keeps: Keeps,
+    /// The pages of a PDF it has as their rows, which the lines it goes on
+    /// with are laid out by as well.
+    near: Option<NearPages>,
 }
 
 /// What a kept layout is for at the next round.
@@ -115,7 +119,7 @@ impl Layouts {
     pub(super) fn starting(laid_out: Option<Laid>, caps: &Capabilities) -> Self {
         let mut layouts = Self::default();
         if let Some(laid) = laid_out {
-            layouts.keep(Sheet::Base, caps.clone(), laid);
+            layouts.keep(Sheet::Base, (caps.clone(), None), laid);
         }
         layouts
     }
@@ -164,9 +168,31 @@ impl Layouts {
 
     /// Keeps the layout of the document of `sheet`, with its map, for the
     /// next round.
-    pub(super) fn keep(&mut self, sheet: Sheet, caps: Capabilities, laid: Laid) {
+    pub(super) fn keep(
+        &mut self,
+        sheet: Sheet,
+        (caps, near): (Capabilities, Option<NearPages>),
+        laid: Laid,
+    ) {
         let keeps = Keeps::Same;
-        self.kept.insert(sheet, Kept { caps, laid, keeps });
+        self.kept.insert(
+            sheet,
+            Kept {
+                caps,
+                laid,
+                keeps,
+                near,
+            },
+        );
+    }
+
+    /// The pages of a PDF that the layout kept for `sheet` has as their
+    /// rows, when it is the one the next round goes on with: its lines are
+    /// laid out by them as long as it goes on.
+    pub(super) fn near_kept(&self, sheet: Sheet, caps: &Capabilities) -> Option<Option<NearPages>> {
+        let kept = self.kept.get(&sheet)?;
+        let same = matches!(kept.keeps, Keeps::Same) && lays_out_alike(&kept.caps, caps);
+        same.then(|| kept.near.clone())
     }
 
     /// What the layout of the document of `sheet`, made for `caps` with
@@ -189,12 +215,23 @@ impl Layouts {
             grown,
             modes,
         } = end;
+        #[cfg(test)]
+        driver::lines_noted(laid.len());
+        let near = inputs.near_pages.clone();
         if reuse {
-            return self.keep(sheet, caps, laid);
+            return self.keep(sheet, (caps, near), laid);
         }
         if grown {
             let keeps = Keeps::Grown(inputs.tables.clone());
-            self.kept.insert(sheet, Kept { caps, laid, keeps });
+            self.kept.insert(
+                sheet,
+                Kept {
+                    caps,
+                    laid,
+                    keeps,
+                    near,
+                },
+            );
         }
         self.drop_stale(modes);
     }
@@ -457,6 +494,7 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
             sending,
             settings,
             place,
+            missing_fonts,
         } = options;
         assert!(
             session.reread(base).is_none() || files.is_some(),
@@ -469,6 +507,7 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
         let size = terminal.size();
         let mut encoder = Encoder::with(sending, &inputs.caps);
         encoder.set_budget(Some(image_memory));
+        encoder.size_still_share(image_budget as u64);
         Driver {
             views: Views::starting_with(content, inputs.tables.clone().unwrap_or_default()),
             layouts: Layouts::starting(laid_out, &inputs.caps),
@@ -494,14 +533,16 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
                     planner,
                     settings,
                     place,
+                    missing_fonts,
                     hidden: false,
                     planned: Vec::new(),
                     planned_for: None,
+                    planned_room: None,
                     copied,
                     budget: image_budget as u64,
+                    prepared: 0,
                     return_screen: Vec::new(),
-                    wanted_at: None,
-                    weighed_at: None,
+                    seen: Default::default(),
                     lets_go: false,
                 },
                 // What the terminal holds of the images, kept from one layout
@@ -519,9 +560,21 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
     /// is made for.
     pub(super) fn begin(&mut self) -> (Sheet, ViewId, Capabilities) {
         // Nothing uses the images yet, so the ones that came go in now.
+        let mut pages = Vec::new();
         for Arrived { key, image, .. } in self.tools.source.arrived.drain(..) {
+            if matches!(key, ImageKey::Page { .. }) && image.is_ok() {
+                pages.push(key.clone());
+            }
             Loaded::record(&mut self.tools.inputs.images, key, image, true);
         }
+        if !pages.is_empty() {
+            self.tell_missing_fonts();
+        }
+        // A page at its new width lets go of the pictures of its other
+        // widths, which nothing plans. Those of pages that have not come at it
+        // go when the budget is over, before any other ([`eviction`]).
+        let planned = self.tools.source.planned.iter().map(|job| &job.key);
+        loading::drop_old_widths(&mut self.tools.inputs.images, &pages, planned);
         self.evict();
         let (sheet, view) = self.top();
         let content = self.views.content(sheet);
@@ -533,8 +586,28 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
             (size, width),
             caps,
         );
+        // The window is fitted, so the pages have their new size, and nothing
+        // has read the kept place yet.
+        let first = (self.session.view(view)).map(|shown| shown.document(0));
+        let next = &mut self.state.document_mut().next;
+        next.scale_place(content, self.tools.inputs, first.unwrap_or(0));
         self.plan(sheet, view);
         (sheet, view, self.tools.inputs.caps.clone())
+    }
+
+    /// Tells the PDF's document, the base whatever view is on top of it, each
+    /// region whose text is left out of its pages and that it does not warn
+    /// of yet. A reread takes the document's warnings, so they are told again
+    /// if the new pages still lack the font.
+    fn tell_missing_fonts(&mut self) {
+        let Some(missing) = &self.tools.source.missing_fonts else {
+            return;
+        };
+        let now = self.tools.terminal.now();
+        for region in missing() {
+            let warning = Diagnostic::missing_font(region);
+            self.state.base.warn_once(warning, now);
+        }
     }
 
     /// Lets go of the pictures past the budget, as the views noted them at
@@ -560,13 +633,23 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
         let reading = self.tools.inputs.reading.is_some();
         let copies = self.tools.source.copied.weigh(reading);
         let (images, budget) = (&mut self.tools.inputs.images, self.tools.source.budget);
-        let gone = eviction::evictions(images, &copies, budget, &notes);
+        let held = (&*images, &copies, self.tools.source.prepared);
+        let planned = self.tools.source.planned.iter().map(|job| &job.key);
+        let top = notes.last().copied().flatten();
+        let unplanned = eviction::unplanned_pages(images, planned, top);
+        let gone = eviction::evictions(held, budget, (&notes, &unplanned));
         if gone.is_empty() {
             return;
         }
         let mut pixels = HashSet::new();
         for key in gone {
             match key {
+                // A page at a width nothing plans is forgotten: a plan that
+                // comes back to it reads it as one never read.
+                Gone::Pixels(key) if unplanned.contains(&key) => {
+                    images.remove(&key);
+                    pixels.insert(key);
+                }
                 Gone::Pixels(key) => {
                     images.evict(&key);
                     pixels.insert(key);
@@ -574,6 +657,8 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
                 Gone::Copy(key) => self.tools.source.copied.let_go(&key),
             }
         }
+        let removed: Vec<ImageKey> = pixels.iter().cloned().collect();
+        loading::restand_pages(images, &removed);
         // What is left of the copies, those let go of gone. Defensive: a copy
         // is let go of only when no layout holds it, and a layout that shows
         // a picture from a copy holds that copy, so the weights from before
@@ -598,12 +683,26 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
     /// Plans the images the document on top shows, when the mode or the
     /// cells are not those it was planned for, or another view was
     /// planned last, and gives those that start loading something to
-    /// stand in for them.
+    /// stand in for them. A new plan lets go of the stand-ins of the pages at
+    /// widths it does not name. When the room changed and a page has a picture
+    /// of another width to stand in, the new widths are held (`settling`):
+    /// the loads are told, each round, to start and stop nothing until
+    /// [`REST`] after the last change of the room, whatever the reader does
+    /// meanwhile. The loads are held in the same way while a reread waits for
+    /// its answer. Another change of the room, with a page to stand in or not,
+    /// moves that time on.
     pub(super) fn plan(&mut self, sheet: Sheet, view: ViewId) {
         let inputs = &mut *self.tools.inputs;
         let source = &mut self.tools.source;
         let now = (view, inputs.reading.is_some(), cell_size(&inputs.caps));
-        if source.planned_for != Some(now) {
+        // Before the plan, which notes the room it is for.
+        let room_changed = source.room_changed(inputs.page_room());
+        // A hold that is on ends [`REST`] after this change of the room too.
+        let ends = self.tools.terminal.now() + REST;
+        if room_changed && self.state.settling.is_some() {
+            self.state.settling = Some(ends);
+        }
+        if source.planned_for != Some(now) || room_changed {
             let shown = self.session.view(view).expect("the view on top is open");
             let sources = self.session.sources_of(view);
             let planned = Planned {
@@ -612,18 +711,37 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
                 paths: sources.iter().map(|source| source.path()).collect(),
             };
             source.plan(planned, view, inputs);
+            // The widths of a drag that are passed have no use for theirs.
+            let planned = source.planned.iter().map(|job| &job.key);
+            loading::drop_unplanned_stand_ins(&mut inputs.images, planned);
         }
         let keys = source.planned.iter().map(|job| &job.key);
         for key in loading::starting(keys, &inputs.images) {
-            inputs.images.wait(key, Placeholder::Unsized);
+            let stand = loading::old_before(&key, &inputs.images);
+            // A page of the same document has a picture to stand in for the
+            // new width: the new widths wait for the reader to rest.
+            if room_changed && stand.is_some() {
+                self.state.settling = Some(ends);
+            }
+            inputs
+                .images
+                .wait(key, stand.unwrap_or(Placeholder::Unsized));
             self.layouts.drop_layout(sheet);
         }
+        // While a reread waits, a page asked for could be drawn of the version
+        // before or of the new one, whose pages are not shown yet.
+        let waits = self.state.rereading != Waiting::No;
+        source.loads.hold(self.state.settling.is_some() || waits);
     }
 
     /// Does the turn a layout ended with, between layouts: opens the file a
     /// link names over the view on top, or goes back to a view below, and
     /// tells the state how it went.
     pub(super) fn turn(&mut self, turn: Option<Turn>) {
+        // A reread that waits was asked for the view that is left or covered.
+        if turn.is_some() {
+            self.state.rereading = Waiting::No;
+        }
         match turn {
             None => {}
             Some(Turn::Open(opening)) => {
@@ -673,6 +791,11 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
             Reloaded::Failed(why) => {
                 self.session.close(view);
                 return Err(why);
+            }
+            // A view that waits for its document is for a later step: PDF-5.5.
+            Reloaded::Pending => {
+                self.session.close(view);
+                return Err("cannot be opened here".to_owned());
             }
         };
         let sources = self.session.sources_of(view);

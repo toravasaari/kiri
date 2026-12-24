@@ -17,7 +17,7 @@ use crate::typeset::color::Color;
 use crate::typeset::images::size;
 use crate::typeset::images::{CodeLook, HeadingLook, Images, LevelLook};
 use crate::typeset::model::{Block, Document, FrontMatter, FrontMatterError};
-use crate::typeset::reading::engine;
+use crate::typeset::reading::{DEFAULT_ZOOM, engine};
 use crate::typeset::theme::{Look, Theme};
 
 /// Everything rendering takes besides the document. A new input gets a
@@ -43,6 +43,10 @@ pub struct Inputs {
     /// Reading mode, where the terminal draws images: the document's text
     /// in a proportional font. `None` for the text layout.
     pub reading: Option<engine::Reading>,
+    /// The run's zoom in whole percent: the setting's, until `z`, `Z`, `V`
+    /// and `v` change it. Reading mode sizes its text and pictures by it, and
+    /// a PDF its pages.
+    pub zoom: u16,
     /// Whether a diagram for the other page lies on a panel.
     pub diagram_panel: bool,
     /// How the cell layout lays out a long table: in stretches, in the
@@ -50,6 +54,22 @@ pub struct Inputs {
     pub tables: Option<crate::typeset::stretch::Tables>,
     /// The fonts the loader drew the images' text with, named in their keys.
     pub fonts: Option<std::sync::Arc<crate::typeset::fonts::Fonts>>,
+    /// The pages of a PDF that are laid out as their rows, the pager's
+    /// choice; `None` lays every page out as its rows.
+    pub near_pages: Option<NearPages>,
+}
+
+/// Which pages of a PDF the pager lays out as the rows of their pictures: the
+/// others, which are far from the view, stand in as a few blank lines each, so
+/// that a large document has few lines. The page's height is the same either
+/// way.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NearPages {
+    /// The numbers of the pages laid out as their rows.
+    pub pages: std::ops::RangeInclusive<usize>,
+    /// The most rows a stand-in line takes: the window's, as the view takes
+    /// no line taller than that.
+    pub rows: u8,
 }
 
 /// Where kiri tells why something it draws from source, such as a
@@ -252,9 +272,20 @@ impl Inputs {
             table_rows: TableRows::default(),
             render_errors: RenderErrors::default(),
             reading: None,
+            zoom: DEFAULT_ZOOM,
             diagram_panel: true,
             tables: None,
+            near_pages: None,
             fonts: None,
+        }
+    }
+
+    /// The room a PDF page is shown in: what the layout, the pager's plan,
+    /// the far pages and printing each size a page by.
+    pub fn page_room(&self) -> size::PageRoom {
+        size::PageRoom {
+            zoom: self.zoom,
+            ..size::PageRoom::of(&self.caps)
         }
     }
 }

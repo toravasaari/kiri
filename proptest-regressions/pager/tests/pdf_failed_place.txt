@@ -1,0 +1,8 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 86a67aba1c1ac42c90da68c521c4b278071363aff6b175554fc0454f55b3c38c # shrinks to case = Case { pages: 40, failed: 1..=5, window: 12, late: [10], keys: [([27, 91, 54, 126], 1), ([], 40)] }
+cc 17e9ac7205469fd7e06255a320a6b611291aa803728888fa362df518ad5a6a83 # shrinks to case = Case { pages: 40, failed: 38..=39, window: 8, late: [0], keys: [([27, 91, 70], 40), ([27, 91, 53, 126], 1), ([27, 91, 53, 126], 1), ([27, 91, 53, 126], 1), ([27, 91, 53, 126], 1), ([27, 91, 53, 126], 1), ([27, 91, 53, 126], 1), ([27, 91, 53, 126], 1), ([27, 91, 53, 126], 1), ([], 40)] }

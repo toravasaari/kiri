@@ -128,11 +128,9 @@ fn reading_inputs(wide: Wide) -> Inputs {
 
 /// A raster image of `width` × `height` pixels.
 fn raster(width: u32, height: u32) -> Source {
-    Source::Raster(image::RgbaImage::from_pixel(
-        width,
-        height,
-        image::Rgba([200, 30, 30, 255]),
-    ))
+    Source::Raster(
+        (image::RgbaImage::from_pixel(width, height, image::Rgba([200, 30, 30, 255]))).into(),
+    )
 }
 
 /// The key of a diagram of `kind` with `source`, as the layout asks for it

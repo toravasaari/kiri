@@ -239,7 +239,7 @@ fn window(rows: u16) -> Capabilities {
 fn kitty_image_files() {
     let mut images = Images::new();
     for (number, name) in ["a.png", "b.png"].into_iter().enumerate() {
-        let image = Source::Raster(quadrants(50, 30));
+        let image = Source::Raster((quadrants(50, 30)).into());
         images.insert(ImageKey::from(name).in_document(number), Ok(image));
     }
     let files = [image_file("a.png"), image_file("b.png")];
@@ -251,7 +251,7 @@ fn an_image_file_fits_the_window_with_its_header() {
     // 480 × 240 pixels of window between the header and the last row:
     // the height decides.
     let mut images = Images::new();
-    let image = Source::Raster(quadrants(1000, 2000));
+    let image = Source::Raster((quadrants(1000, 2000)).into());
     images.insert(ImageKey::from("tall.png"), Ok(image));
     let out = render(&[image_file("tall.png")], &with_images(&window(11), images));
     let keys = &sent(&out)[0].keys;
@@ -265,7 +265,7 @@ fn an_image_file_fits_the_window_with_a_header_of_a_long_name() {
     // The name takes two rows of the band, so 200 pixels are left.
     let name = "a/very/long/directory/name/with/an/image/in/it/tall.png";
     let mut images = Images::new();
-    let image = Source::Raster(quadrants(1000, 2000));
+    let image = Source::Raster((quadrants(1000, 2000)).into());
     images.insert(ImageKey::from(name), Ok(image));
     let out = render(&[image_file(name)], &with_images(&window(11), images));
     let keys = &sent(&out)[0].keys;
@@ -286,7 +286,7 @@ fn an_image_file_that_cannot_be_drawn_shows_its_name() {
 fn files_with_the_same_image_url_show_their_own_images() {
     let mut images = Images::new();
     for (number, width) in [(0, 30), (1, 50)] {
-        let image = Source::Raster(RgbaImage::new(width, 40));
+        let image = Source::Raster((RgbaImage::new(width, 40)).into());
         images.insert(ImageKey::from("fig.png").in_document(number), Ok(image));
     }
     let files = [
@@ -314,7 +314,7 @@ fn files_printed_one_by_one_place_the_same_image_under_different_numbers() {
     };
     let mut images = Images::new();
     for number in 0..2 {
-        let image = Source::Raster(quadrants(40, 20));
+        let image = Source::Raster((quadrants(40, 20)).into());
         images.insert(ImageKey::from("fig.png").in_document(number), Ok(image));
     }
     let inputs = with_images(&caps, images);

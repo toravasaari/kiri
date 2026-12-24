@@ -24,6 +24,9 @@ use unicode_width::UnicodeWidthStr;
 
 use crate::typeset::model::Inline;
 
+#[cfg(test)]
+use crate::testing::Counter;
+
 /// What separates the fields of a row.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Separator {
@@ -34,7 +37,7 @@ pub enum Separator {
 /// A reader of the CSV in `bytes`, its fields split at `separator`.
 pub(crate) fn reader(bytes: &[u8], separator: Separator) -> Reader<&[u8]> {
     #[cfg(test)]
-    READERS_MADE.with(|made| made.set(made.get() + 1));
+    READERS_MADE.with(Counter::bump);
     let delimiter = match separator {
         Separator::Comma => b',',
         Separator::Tab => b'\t',
@@ -182,26 +185,26 @@ fn spaced_breaks(field: &[u8]) -> Vec<u8> {
 thread_local! {
     /// How many cells were made of the rows of a source on this thread,
     /// which the tests of who asks for them count.
-    static CELLS_MADE: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static CELLS_MADE: Counter = const { Counter::new() };
 }
 
 #[cfg(test)]
 thread_local! {
     /// How many readers of a source were made on this thread.
-    static READERS_MADE: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static READERS_MADE: Counter = const { Counter::new() };
 }
 
 /// How many readers of a source were made on this thread, each of which
 /// costs a buffer and some microseconds.
 #[cfg(test)]
 pub(crate) fn readers_made() -> usize {
-    READERS_MADE.with(std::cell::Cell::get)
+    READERS_MADE.with(Counter::get)
 }
 
 /// How many cells were made of the rows of a source on this thread.
 #[cfg(test)]
 pub(crate) fn cells_made() -> usize {
-    CELLS_MADE.with(std::cell::Cell::get)
+    CELLS_MADE.with(Counter::get)
 }
 
 impl SourceRows {
@@ -334,7 +337,7 @@ impl SourceRows {
     pub fn cells(&self, rows: Range<usize>) -> Vec<Vec<Vec<Inline>>> {
         let rows = self.cut(rows);
         #[cfg(test)]
-        CELLS_MADE.with(|made| made.set(made.get() + rows.len() * self.columns));
+        CELLS_MADE.with(|counter| counter.add(rows.len() * self.columns));
         let mut made: Vec<Vec<Vec<Inline>>> = Vec::with_capacity(rows.len());
         self.texts(rows, |_, column, text| {
             if column == 0 {

@@ -9,23 +9,24 @@
 
 use std::collections::HashMap;
 use std::io::{self, Write};
+use std::ops::Range;
 use std::sync::Arc;
 use std::time::Duration;
 
 use image::RgbaImage;
 
 use crate::present::adapter::{
-    Crop, Drawing, Facts, FrameSignal, Held, Identity, Inset, Kept, Placing, Prepare, Row, Sending,
-    Slices, Traffic,
+    Crop, Drawing, Facts, FrameSignal, Held, Identity, Inset, Kept, Placing, Prepare, PrepareStill,
+    Row, Sending, Slices, Traffic,
 };
 use crate::present::answers::CURSOR_POSITION;
 use crate::present::cells::{Rgb, close_link, open_link};
-use crate::present::encoder::{Encoder, Near};
+use crate::present::encoder::{Encoder, Near, ReadyStill};
 use crate::present::kitty;
 use crate::present::sgr;
 use crate::typeset::caps::{Capabilities, Carrier, Effort};
 use crate::typeset::color::{Color, Underline};
-use crate::typeset::images::build::{FramesJob, Signature};
+use crate::typeset::images::build::{FramesJob, Signature, StillJob};
 use crate::typeset::images::marks::State;
 use crate::typeset::images::size::{Placement, Shows, cell_size};
 use crate::typeset::images::{ImageKey, Images, Placeholder};
@@ -450,6 +451,44 @@ impl<'a> Writer<'a> {
         self.encoder.preparing(jobs, self.caps)
     }
 
+    /// The stills to prepare off the loop for the placements of `lines`
+    /// near the view, of which `visible` are in view, as the encoder lists
+    /// them ([`Encoder::still_jobs`]); none where the terminal holds no
+    /// images.
+    pub fn still_jobs(
+        &mut self,
+        lines: &[Line],
+        visible: Range<usize>,
+    ) -> Vec<(Placement, StillJob)> {
+        if !self.holds_images() {
+            return Vec::new();
+        }
+        self.encoder
+            .still_jobs(lines, visible, self.images, self.caps)
+    }
+
+    /// What prepares those stills off the loop, for an adapter that has it.
+    pub fn preparing_still(&self) -> Option<Arc<dyn PrepareStill>> {
+        self.encoder.preparing_still()
+    }
+
+    /// The bytes of the stills prepared off the loop that wait for a draw.
+    pub fn prepared_bytes(&self) -> u64 {
+        self.encoder.ready_bytes()
+    }
+
+    /// Takes a still prepared off the loop, to send when its placement is
+    /// drawn, unless it is no longer what the placement shows.
+    pub fn take_ready(&mut self, ready: ReadyStill) {
+        self.encoder.take_ready(ready, self.images, self.caps);
+    }
+
+    /// Tells that the still of `place` failed off the loop: the placement is
+    /// drawn on the loop.
+    pub fn still_failed(&mut self, place: Placement) {
+        self.encoder.still_failed(place);
+    }
+
     /// Tells where each animation is in its life, which decides what is
     /// drawn in its picture.
     pub fn show_marks(&mut self, marks: HashMap<ImageKey, State>) {
@@ -634,7 +673,7 @@ impl<'a> Writer<'a> {
             self.write_band(band, out)?;
         }
         let image = match &line.image {
-            Some(image) if !self.is_evicted_box(&image.placement) => {
+            Some(image) if !self.is_blank_box(&image.placement) && !self.waits(image) => {
                 Some((image, self.draw_image(image)?))
             }
             _ => None,
@@ -759,20 +798,29 @@ impl Writer<'_> {
 }
 
 impl Writer<'_> {
-    /// Whether `placement` is the box of a picture whose pixels were let go
-    /// of and that nothing stands in for, so there is nothing to draw: a
-    /// terminal that holds no copy is not sent one, and the row is blank.
-    fn is_evicted_box(&self, placement: &Placement) -> bool {
+    /// Whether `placement` is the box of a picture that has no pixels now
+    /// and that nothing dimmed stands in for, so there is nothing to draw: a
+    /// picture let go of, which a terminal that holds no copy is not sent,
+    /// or one that is yet to come, as a page of a PDF is. The row is blank.
+    fn is_blank_box(&self, placement: &Placement) -> bool {
         let Some(key) = placement.key.image() else {
             return false;
         };
         let images = self.images;
         placement.shows == Shows::Placeholder
-            && images.evicted_size(key).is_some()
-            && !matches!(images.placeholder(key), Some(Placeholder::Dimmed(_)))
+            && !matches!(images.placeholder(key), Some(Placeholder::Old(_)))
     }
 
-    /// Writes the cells of `image`, a row of an evicted picture's box, blank
+    /// Whether the picture `image` shows waits for its still prepared off
+    /// the loop at its first showing, so that its row is blank for now and
+    /// nothing is built on the loop ([`Encoder::waits_for_still`]). The
+    /// layout knows nothing of it: the picture has come, and no band is
+    /// drawn.
+    fn waits(&mut self, image: &ImageRow) -> bool {
+        self.encoder.waits_for_still(&image.placement)
+    }
+
+    /// Writes the cells of `image`, a row of a blank box, blank
     /// in the row's background.
     fn write_blank_box(
         &self,
@@ -1219,6 +1267,12 @@ impl Writer<'_> {
     /// Whether a band below an image that is loading is on the screen.
     pub fn has_bands(&self) -> bool {
         self.encoder.has_bands()
+    }
+
+    /// Whether a placement in view waited for its still in the frame drawn
+    /// last: the loop then looks for it within a frame, as it moves bands.
+    pub fn waiting(&self) -> bool {
+        self.encoder.waited()
     }
 
     /// Whether the rows written since this was last asked wrote image data

@@ -209,6 +209,7 @@ fn no_loads() -> Msg {
         came: false,
         built: Vec::new(),
         there: Vec::new(),
+        stills: false,
     }
 }
 
@@ -221,23 +222,25 @@ fn same_window() -> Msg {
 }
 
 #[test]
-fn the_pager_waits_a_poll_when_idle_and_a_frame_while_something_fades() {
+fn the_pager_waits_a_poll_when_idle_and_a_frame_while_something_fades_or_a_picture_waits() {
     let now = Instant::now();
     let mut state = State::new(SearchCase::Smart);
     let source: String = (0..30).map(|n| format!("Line {n}\n\n")).collect();
     let document = crate::typeset::parse::parse(&source);
     with_document(&document, 5, (&mut state, run(now), now), |pager| {
         step(pager, Msg::Shown(now));
-        assert_eq!(pager.wait(false), POLL);
+        assert_eq!(pager.wait(false, false), POLL);
         // The bands of an image that loads move with each frame.
-        assert_eq!(pager.wait(true), FRAME);
+        assert_eq!(pager.wait(true, false), FRAME);
+        // A picture in view that waits for its still is drawn when it comes.
+        assert_eq!(pager.wait(false, true), FRAME);
         // The match of a search fades after the jump to it.
         typed(pager, "/Line 12\r", now);
-        assert_eq!(pager.wait(false), FRAME);
+        assert_eq!(pager.wait(false, false), FRAME);
         // And not any more once it has faded.
         let later = now + Duration::from_secs(10);
         step(pager, Msg::Input(Vec::new(), later));
-        assert_eq!(pager.wait(false), POLL);
+        assert_eq!(pager.wait(false, false), POLL);
     });
 }
 
@@ -694,6 +697,7 @@ fn loads_that_came_lay_out_again_and_keep_the_top_line() {
                 came: true,
                 built: Vec::new(),
                 there: Vec::new(),
+                stills: false,
             },
         );
         assert_eq!(kinds(&effects), ["relayout"]);
@@ -893,6 +897,33 @@ fn the_zoom_steps_from_a_setting_between_two_steps_and_stays_at_the_ends() {
 }
 
 #[test]
+fn capital_v_sets_100_percent_wherever_z_works_and_says_why_where_it_does_not() {
+    let now = Instant::now();
+    for fine_images in [true, false] {
+        let mut state = State::new(SearchCase::Smart);
+        state.zoom = 150;
+        let run = Run {
+            fine_images,
+            ..run(now)
+        };
+        with_pager(30, 5, &mut state, run, now, |pager| {
+            step(pager, Msg::Shown(now));
+            let effects = typed(pager, "V", now);
+            let set = effects.iter().find_map(|effect| match effect {
+                Effect::SetZoom(zoom) => Some(*zoom),
+                _ => None,
+            });
+            assert_eq!(set, fine_images.then_some(100), "{fine_images}");
+            let said = match fine_images {
+                true => "zoom: 100 % (reading mode)",
+                false => crate::session::state::NEEDS_IMAGES,
+            };
+            assert_eq!(told_of(pager).as_deref(), Some(said));
+        });
+    }
+}
+
+#[test]
 fn without_images_z_says_that_reading_mode_needs_them_and_changes_nothing() {
     let now = Instant::now();
     let mut state = State::new(SearchCase::Smart);
@@ -990,7 +1021,6 @@ fn two_bands() -> (Stream, Document) {
             fonts: Rc::new(Fonts::fixture()),
             wide: Wide::Scroll,
             snap: false,
-            zoom: 100,
         }),
         ..Inputs::new(Capabilities {
             cell_pixels: Some((10, 20)),
@@ -1392,7 +1422,6 @@ fn reading_lines(
             fonts: Rc::new(Fonts::fixture()),
             wide: Wide::Scroll,
             snap: false,
-            zoom: 100,
         }),
         ..Inputs::new(Capabilities {
             cell_pixels: Some(cell),
@@ -2031,14 +2060,91 @@ fn the_view_is_checked_once_the_reader_has_stopped_for_the_rest_time() {
 }
 
 #[test]
+fn pages_that_wait_for_a_rest_are_laid_out_anew_when_it_comes_and_not_checked() {
+    let now = Instant::now();
+    let mut state = State::new(SearchCase::Smart);
+    with_pager(30, 5, &mut state, run(now), now, |pager| {
+        pager.state.lay_out(&*pager.layout);
+        pager.state.settling = Some(now + REST);
+        step(pager, Msg::Shown(now));
+        let early = quiet(pager, now + REST - ms(1));
+        assert!(!kinds(&early).contains(&"relayout"), "{:?}", kinds(&early));
+        assert!(pager.state.settling.is_some());
+        let due = quiet(pager, now + REST);
+        assert_eq!(kinds(&due).last(), Some(&"relayout"), "{:?}", kinds(&due));
+        assert!(!kinds(&due).contains(&"check view"), "{:?}", kinds(&due));
+        assert!(pager.state.settling.is_none());
+        assert!(pager.state.document().next.keep_top, "the top line is kept");
+    });
+}
+
+#[test]
+fn a_key_that_moves_the_view_while_pages_wait_does_not_move_the_end() {
+    let now = Instant::now();
+    let mut state = State::new(SearchCase::Smart);
+    with_pager(30, 5, &mut state, run(now), now, |pager| {
+        pager.state.lay_out(&*pager.layout);
+        pager.state.settling = Some(now + REST);
+        step(pager, Msg::Shown(now));
+        // The reader scrolls every 100 ms for well over the rest time: the
+        // pages are laid out anew at the end of the hold, in the turn of the
+        // key that comes then, and the place is where the reader is.
+        for at in [100, 200] {
+            let early = typed(pager, "j", now + ms(at));
+            assert!(!kinds(&early).contains(&"relayout"), "{:?}", kinds(&early));
+        }
+        let top = pager.layout.view.top();
+        let due = typed(pager, "j", now + REST);
+        assert_eq!(kinds(&due).last(), Some(&"relayout"), "{:?}", kinds(&due));
+        assert!(pager.state.settling.is_none());
+        assert!(pager.state.document().next.keep_top, "the top line is kept");
+        assert!(pager.layout.view.top() > top, "the key moved the view");
+    });
+}
+
+#[test]
+fn the_end_of_the_hold_comes_in_a_turn_that_has_keys_and_is_not_lost_when_another_ends_the_layout()
+{
+    let now = Instant::now();
+    let mut state = State::new(SearchCase::Smart);
+    with_pager(30, 5, &mut state, run(now), now, |pager| {
+        pager.state.lay_out(&*pager.layout);
+        pager.state.settling = Some(now + REST);
+        step(pager, Msg::Shown(now));
+        // A turn that ends the layout for another reason (`r` reads the
+        // file again) keeps its own end; the hold is still on and ends in
+        // the next turn.
+        let reread = typed(pager, "r", now + REST + ms(10));
+        assert!(kinds(&reread).contains(&"reload"), "{:?}", kinds(&reread));
+        assert!(pager.state.settling.is_some(), "{:?}", kinds(&reread));
+        let next = quiet(pager, now + REST + ms(20));
+        assert!(pager.state.settling.is_none(), "{:?}", kinds(&next));
+    });
+}
+
+#[test]
+fn the_wait_for_keys_ends_when_the_hold_does() {
+    let now = Instant::now();
+    let mut state = State::new(SearchCase::Smart);
+    with_pager(30, 5, &mut state, run(now), now, |pager| {
+        pager.state.lay_out(&*pager.layout);
+        pager.state.settling = Some(now + ms(60));
+        step(pager, Msg::Shown(now));
+        // The rest time of the view and the poll are further away than the
+        // hold's end.
+        assert_eq!(pager.wait(false, false), ms(60));
+    });
+}
+
+#[test]
 fn the_wait_for_keys_ends_when_the_rest_time_does() {
     let now = Instant::now();
     let mut state = State::new(SearchCase::Smart);
     with_pager(30, 5, &mut state, run(now), now, |pager| {
         step(pager, Msg::Shown(now));
-        assert_eq!(pager.wait(false), POLL);
+        assert_eq!(pager.wait(false, false), POLL);
         quiet(pager, now + ms(250));
-        assert_eq!(pager.wait(false), ms(50));
+        assert_eq!(pager.wait(false, false), ms(50));
     });
 }
 
@@ -2158,6 +2264,7 @@ fn under_tmux_the_focus_coming_back_asks_by_what_is_known_of_when_it_went() {
                     came: false,
                     built,
                     there,
+                    stills: false,
                 },
             );
             let window = same_window();
@@ -2206,7 +2313,11 @@ fn the_wait_after_a_resend_is_not_shorter_than_kitty_needs_to_draw() {
         let sent = kinds(&typed(pager, std::str::from_utf8(lost).unwrap(), now));
         assert!(sent.contains(&"resend"), "{sent:?}");
         // The nudge may not follow the resend at once: kitty ignores it.
-        assert!(pager.wait(false) >= ms(20), "{:?}", pager.wait(false));
+        assert!(
+            pager.wait(false, false) >= ms(20),
+            "{:?}",
+            pager.wait(false, false)
+        );
         let soon = quiet(pager, now + ms(10));
         assert!(!kinds(&soon).contains(&"nudge"), "{:?}", kinds(&soon));
     });
@@ -2266,10 +2377,10 @@ fn the_wait_ends_when_the_nudge_is_due() {
     with_pager(30, 5, &mut state, run_placing(now), now, |pager| {
         step(pager, Msg::Shown(now));
         quiet(pager, now + ms(60));
-        assert_eq!(pager.wait(false), NUDGE - ms(60));
+        assert_eq!(pager.wait(false, false), NUDGE - ms(60));
         // A nudge that is overdue does not make the wait zero.
         quiet(pager, now + ms(99));
-        assert_eq!(pager.wait(false), ms(1));
+        assert_eq!(pager.wait(false, false), ms(1));
     });
 }
 
@@ -2723,4 +2834,31 @@ fn sixel_behind_tmux_at_the_pane_s_place_asks_for_it_again() {
     )
     .facts();
     assert!(!run.wants_place());
+}
+
+#[test]
+fn a_still_that_came_while_a_picture_waits_for_it_draws_the_frame_again() {
+    let now = Instant::now();
+    let mut state = State::new(SearchCase::Smart);
+    with_pager(30, 5, &mut state, run(now), now, |pager| {
+        step(pager, Msg::Shown(now));
+        let polled = |stills| Msg::Loads {
+            came: false,
+            built: Vec::new(),
+            there: Vec::new(),
+            stills,
+        };
+        // The frame drawn after a poll and the look at the window that
+        // follows it.
+        let mut drawn_after = |stills| {
+            step(pager, polled(stills));
+            let effects = step(pager, same_window());
+            effects
+                .iter()
+                .any(|effect| matches!(effect, Effect::Draw(..)))
+        };
+        // Nothing came: the frame, which has not changed, is not drawn.
+        assert!(!drawn_after(false));
+        assert!(drawn_after(true));
+    });
 }

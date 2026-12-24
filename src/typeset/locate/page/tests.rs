@@ -22,7 +22,6 @@ fn inputs() -> Inputs {
             fonts: Rc::new(Fonts::fixture()),
             wide: Wide::Scroll,
             snap: false,
-            zoom: 100,
         }),
         ..Inputs::new(Capabilities {
             cell_pixels: Some((10, 20)),
@@ -30,9 +29,10 @@ fn inputs() -> Inputs {
         })
     };
     let key = inputs.drawn(ImageKey::from("p.png"));
-    inputs
-        .images
-        .insert(key, Ok(Source::Raster(::image::RgbaImage::new(20, 20))));
+    inputs.images.insert(
+        key,
+        Ok(Source::Raster((::image::RgbaImage::new(20, 20)).into())),
+    );
     inputs
 }
 

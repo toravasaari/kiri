@@ -129,7 +129,6 @@ fn a_details_in_reading_mode_keeps_a_place_for_its_summary_and_each_block_in_it(
             fonts: Rc::new(crate::typeset::reading::Fonts::fixture()),
             wide: crate::typeset::reading::page::Wide::Wrap,
             snap: false,
-            zoom: 100,
         }),
         caps: Capabilities {
             cell_pixels: Some((10, 20)),
@@ -263,7 +262,6 @@ fn the_paths_of_the_blocks_table_are_paths_of_the_documents_blocks() {
             fonts: Rc::new(crate::typeset::reading::Fonts::fixture()),
             wide: crate::typeset::reading::page::Wide::Wrap,
             snap: false,
-            zoom: 100,
         }),
         caps: Capabilities {
             cell_pixels: Some((10, 20)),
@@ -370,7 +368,6 @@ fn reading() -> Inputs {
             fonts: Rc::new(crate::typeset::reading::Fonts::fixture()),
             wide: crate::typeset::reading::page::Wide::Wrap,
             snap: false,
-            zoom: 100,
         }),
         caps: Capabilities {
             cell_pixels: Some((10, 20)),
@@ -442,8 +439,8 @@ fn a_band_settles_on_the_last_line_of_its_file_and_not_on_the_blank_line_between
         ..Capabilities::kitty(60)
     });
     let key = inputs.drawn("a.png");
-    let pixels = crate::typeset::images::Source::Raster(::image::RgbaImage::new(40, 30));
-    inputs.images.wait(key, Placeholder::Dimmed(pixels));
+    let pixels = crate::typeset::images::Source::Raster((::image::RgbaImage::new(40, 30)).into());
+    inputs.images.wait(key, Placeholder::Old(pixels));
     let shown = [file_of("a.md", "![a](a.png)\n"), file_of("b.md", "Two\n")];
     let stream = files(&shown, &inputs);
     let at = stream
@@ -539,8 +536,9 @@ fn loading_in(numbers: &[usize]) -> Inputs {
     for &number in numbers {
         let pixels = image::RgbaImage::from_pixel(40, 30, image::Rgba([9, 9, 9, 255]));
         let key = ImageKey::from("a.png").in_document(number);
-        let placeholder =
-            Placeholder::Dimmed(crate::typeset::images::decode::Source::Raster(pixels));
+        let placeholder = Placeholder::Old(crate::typeset::images::decode::Source::Raster(
+            pixels.into(),
+        ));
         inputs.images.wait(key, placeholder);
     }
     inputs
@@ -773,7 +771,6 @@ fn a_centred_wrapper_has_a_place_for_each_block_in_it_in_both_engines() {
             fonts: Rc::new(crate::typeset::reading::Fonts::fixture()),
             wide: crate::typeset::reading::page::Wide::Wrap,
             snap: false,
-            zoom: 100,
         }),
         caps: Capabilities {
             cell_pixels: Some((10, 20)),
@@ -945,8 +942,8 @@ fn a_loading_band_goes_on_the_last_stretch_and_covers_the_lines_above_it_in_the_
     let mut inputs = inputs();
     let key = inputs.drawn(ImageKey::rendered("mermaid", &code));
     // An image without size is not placed, so the code is shown.
-    let empty = Source::Raster(image::RgbaImage::new(0, 0));
-    inputs.images.wait(key, Placeholder::Dimmed(empty));
+    let empty = Source::Raster((image::RgbaImage::new(0, 0)).into());
+    inputs.images.wait(key, Placeholder::Old(empty));
     let whole = cut(&document, &inputs, usize::MAX);
     let loading: Vec<usize> = (0..whole.lines.len())
         .filter(|&at| whole.lines[at].loading.is_some())
@@ -1279,9 +1276,10 @@ fn the_rows_a_header_leaves_to_others_are_kept_between_the_steps() {
         ..Capabilities::kitty(60)
     });
     let key = ImageKey::from("a.png").in_document(0);
-    inputs
-        .images
-        .insert(key, Ok(Source::Raster(image::RgbaImage::new(100, 3000))));
+    inputs.images.insert(
+        key,
+        Ok(Source::Raster((image::RgbaImage::new(100, 3000)).into())),
+    );
     let image = File {
         name: "a.png".to_owned(),
         document: Document::new(vec![Block::ImageFile("a.png".to_owned())]),
@@ -1372,8 +1370,8 @@ fn the_rows_of_the_stretches_before_a_loading_band_are_kept_between_the_steps() 
     let mut inputs = inputs();
     let key = inputs.drawn(ImageKey::rendered("mermaid", &code));
     // An image without size is not placed, so the code is shown.
-    let empty = Source::Raster(image::RgbaImage::new(0, 0));
-    inputs.images.wait(key, Placeholder::Dimmed(empty));
+    let empty = Source::Raster((image::RgbaImage::new(0, 0)).into());
+    inputs.images.wait(key, Placeholder::Old(empty));
     let content = Content::Document(&document);
     let laid = whole(content, &inputs, 512);
     let above = laid.lines().iter().filter_map(|line| line.loading.as_ref());

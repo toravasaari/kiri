@@ -11,7 +11,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use super::{BAND, Encoder, held_of};
-use crate::present::adapter::{Cells, Identity, Kind, Outgoing};
+use crate::present::adapter::{Body, Cells, Identity, Kind, Outgoing};
 use crate::typeset::caps::Effort;
 use crate::typeset::images::{PlacedKey, ReadingKey};
 use crate::typeset::loading::{self, Ink};
@@ -80,7 +80,7 @@ impl Encoder {
         let id = Identity::of(BAND, band.width(), band.height(), cells, None);
         let bare = Outgoing {
             image: id,
-            pixels: &band,
+            body: Body::Pixels(&band),
             kind: Kind::Bare,
             effort,
         };

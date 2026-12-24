@@ -43,6 +43,9 @@ use reports::{doctor, list_emojis};
 
 fn main() -> ExitCode {
     kiri::term::ignore_usr1();
+    if let Some(arguments) = cli::worker(std::env::args_os()) {
+        return kiri::load::worker::main(&arguments);
+    }
     let real = Real {
         env: Environment::from_process(),
         fonts: kiri::load::fonts::system(),

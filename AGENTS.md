@@ -39,7 +39,12 @@ clickable links. It is written in Rust and ships as a single binary, `kiri`.
 - Rendering writes to a `std::io::Write` and takes terminal capabilities as
   input. Capability detection and other terminal I/O happen in one place
   (`src/term/`), so renderers stay pure and testable.
-- No global mutable state.
+- No global mutable state. The one written exception is the heap counter of
+  the global allocator (`src/heap.rs`): it counts the live heap only once
+  kiri's worker sets a heap limit, and in the pager it passes every
+  allocation through. It does not cover the stack or memory mapped
+  directly with `mmap`. `tests/it/guard_global_state.rs` keeps it to that
+  one allocator.
 
 ## Placement
 
@@ -73,9 +78,10 @@ down and go on. Do not stop to ask, and do not work round the rule.
 
 Run everything through `make` so local runs match CI:
 
-- `make check` runs formatting check, the module map check, clippy with
-  warnings as errors, the test suite, and the licence check of `make
-  licences` when `cargo-deny` is installed. This is the definition of done.
+- `make check` runs formatting check, the module map check, the check of the
+  example PDFs, clippy with warnings as errors, the test suite, and the
+  licence check of `make licences` when `cargo-deny` is installed. This is
+  the definition of done.
 - `make check-fast` runs the formatting check, the module map check, clippy
   of both builds and the tests of the default build, without the slow tests
   that the Makefile lists in `SLOW_TESTS`.
@@ -84,6 +90,14 @@ Run everything through `make` so local runs match CI:
   `make module-map-check` fails when the page is out of date. Run `make
   module-map` after changing the first sentence of a `//!` document, and
   commit the page with it.
+- `make example-pdfs` writes `examples/S11a-pdf.pdf` and
+  `examples/S11b-long.pdf` from `tests/fixtures/pdf/examples.py` (it needs
+  Pillow). Each PDF carries a digest of `examples.py`, `writer.py` and the
+  embedded font, and `make example-pdfs-check` compares it with the digest of
+  those files as they are now, so it does not see a PDF changed by hand.
+  After a change to `examples.py`, `writer.py` or either PDF, a comment in a
+  script included, run `make example-pdfs`, look at the changed pages, and run
+  `make example-pdfs-check` before the commit: `check-fast` leaves it out.
 - `make check-<area>` does the same for one part of kiri: `make
   check-typeset` runs the formatting check, clippy and the tests of
   `src/typeset`, and so on for each module at the top of `src/` that has

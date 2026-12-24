@@ -154,6 +154,8 @@ pub(super) struct World {
     /// The images that measure well and fail to decode, by their keys, with
     /// the failure.
     pub(super) breaking: RefCell<HashMap<ImageKey, ImageError>>,
+    /// Whether the pages of a PDF are asked of its worker.
+    pub(super) pages_by_worker: Cell<bool>,
     /// What was written to the terminal and to standard error, in order:
     /// the screen and standard output are one stream, as they are on a
     /// terminal.
@@ -167,6 +169,11 @@ pub(super) struct World {
     /// Each image file that a load started to read, with the directory its
     /// relative path is read from.
     pub(super) fetched: RefCell<Vec<(String, PathBuf)>>,
+    /// Each page of a PDF the worker was asked to draw, as the key the
+    /// planner gave it, with the time on the virtual clock then.
+    pub(super) requested: RefCell<Vec<(ImageKey, Duration)>>,
+    /// The key of each load that was stopped before its time came.
+    pub(super) stopped: RefCell<Vec<ImageKey>>,
     /// What each frame showed, as the scene meant it.
     pub(super) seen: RefCell<Vec<Seen>>,
     /// The window's size now.
@@ -219,11 +226,14 @@ impl World {
             loading: RefCell::new(Script::new()),
             measuring: RefCell::new(HashMap::new()),
             breaking: RefCell::new(HashMap::new()),
+            pages_by_worker: Cell::new(false),
             log: Arc::default(),
             seen: RefCell::new(Vec::new()),
             opened: RefCell::new(Vec::new()),
             caught: RefCell::new(Vec::new()),
             fetched: RefCell::new(Vec::new()),
+            requested: RefCell::new(Vec::new()),
+            stopped: RefCell::new(Vec::new()),
             size: Cell::new(WindowSize {
                 columns,
                 rows,
@@ -243,9 +253,13 @@ impl World {
         }
     }
 
-    /// The next load of the image `url` comes after `after`, as `image`.
-    pub(super) fn will_load(&self, url: &str, after: Duration, image: Result<Source, ImageError>) {
-        let key = ImageKey::from(url);
+    /// The next load of the image `key` comes after `after`, as `image`.
+    pub(super) fn will_load(
+        &self,
+        key: ImageKey,
+        after: Duration,
+        image: Result<Source, ImageError>,
+    ) {
         (self.loading.borrow_mut().entry(key).or_default()).push_back((after, image));
     }
 
@@ -292,6 +306,9 @@ impl World {
             due
         };
         for coming in due {
+            if coming.arrival.stopped() {
+                (self.stopped.borrow_mut()).push(coming.arrival.key().clone());
+            }
             coming.arrival.come_as(coming.image);
         }
     }
@@ -324,6 +341,8 @@ impl World {
             opened: self.opened.take(),
             caught: self.caught.take(),
             fetched: self.fetched.take(),
+            requested: self.requested.take(),
+            stopped: self.stopped.take(),
             waits: self.waits.take(),
             elapsed: self.elapsed.get(),
             reloads,
@@ -364,6 +383,24 @@ impl std::fmt::Debug for SimRunner {
 impl Runner for SimRunner {
     fn run(&mut self, jobs: Vec<Queued>, done: &std::sync::mpsc::Sender<Done>) {
         for queued in jobs {
+            // Work that is no image runs here and now, on the real clock, as
+            // the fake worker of a PDF answers it; its answer comes at once.
+            if queued.asks() {
+                let (at, arrival) = (self.world.elapsed.get(), queued.arrival(done));
+                let image = queued.asked();
+                (self.world.coming.borrow_mut()).push(Coming { at, arrival, image });
+                continue;
+            }
+            if matches!(queued.key(), ImageKey::Page { .. }) {
+                let page = (queued.key().clone(), self.world.elapsed.get());
+                self.world.requested.borrow_mut().push(page);
+                if self.world.pages_by_worker.get() {
+                    let (at, arrival) = (self.world.elapsed.get(), queued.arrival(done));
+                    let image = queued.drawn_by_the_worker();
+                    (self.world.coming.borrow_mut()).push(Coming { at, arrival, image });
+                    continue;
+                }
+            }
             if let Some((url, base)) = queued.fetches() {
                 let fetched = (url.to_owned(), base.to_path_buf());
                 self.world.fetched.borrow_mut().push(fetched);

@@ -37,6 +37,8 @@ use crate::images::{
     Source, Stamps, reload_in_background,
 };
 use crate::load::watch::{Reloaded, SourceFiles};
+use crate::load::worker::handle::Pages;
+use crate::load::worker::share::Share;
 use crate::session::loading::Need;
 use crate::session::look::Look;
 use crate::session::plan;
@@ -47,12 +49,14 @@ use crate::term::{Interrupt, WaitKeys};
 use crate::typeset::caps::Capabilities;
 use crate::typeset::driver::Content;
 use crate::typeset::images::Measured as MeasuredImage;
+use crate::typeset::images::size::PageRoom;
 use crate::typeset::input::Input;
 use crate::typeset::inputs::Inputs;
 use crate::typeset::model::Document;
 
 use super::adjusted::Adjusted;
-use super::open::parse_options;
+use super::open::{finish_text, parse_options};
+use super::pdf;
 use super::route::Context;
 use super::{Failure, Platform};
 
@@ -126,20 +130,20 @@ impl Guard {
     /// guard released by an earlier load catches them again. The new
     /// handlers are set before the old ones go, so that no signal falls
     /// between; with none given, the old ones stay.
-    fn catch(&mut self, new: Option<Interrupt>) {
+    pub(super) fn catch(&mut self, new: Option<Interrupt>) {
         if new.is_some() {
             self.0 = new;
         }
     }
 
     /// The signal that came, if one did.
-    fn signal(&self) -> Option<i32> {
+    pub(super) fn signal(&self) -> Option<i32> {
         self.0.as_ref().and_then(Interrupt::signal)
     }
 
     /// Makes the signals end kiri at once again, keeping the handlers; the
     /// signal that came before, if one did.
-    fn release(&self) -> Option<i32> {
+    pub(super) fn release(&self) -> Option<i32> {
         self.0.as_ref().and_then(Interrupt::release)
     }
 
@@ -148,6 +152,12 @@ impl Guard {
     fn stop(&self, loads: &mut Loads, signal: i32) -> Failure {
         loads.halt();
         loads.wait(crate::images::STOPPING);
+        Failure::Signal(self.release().unwrap_or(signal))
+    }
+
+    /// The failure of `signal`, which came while a wait went on that has
+    /// nothing of its own to stop: the signals end kiri again.
+    pub(super) fn stopped(&self, signal: i32) -> Failure {
         Failure::Signal(self.release().unwrap_or(signal))
     }
 
@@ -380,7 +390,8 @@ pub(crate) fn load_parts(
     caps: &Capabilities,
     guard: &mut Guard,
 ) -> Result<Images, Failure> {
-    load_parts_of(context, parts, (settings, adjusted, caps), guard, |_| true)
+    let choices = (settings, adjusted, caps);
+    load_parts_of(context, parts, choices, None, guard, |_| true)
 }
 
 /// [`load_parts`] for the pictures of `parts` that `noted` has only the
@@ -394,18 +405,38 @@ pub(crate) fn decode_noted(
     noted: &Images,
 ) -> Result<Images, Failure> {
     let only = |key: &ImageKey| noted.is_evicted(key);
-    load_parts_of(context, parts, (settings, adjusted, caps), guard, only)
+    load_parts_of(
+        context,
+        parts,
+        (settings, adjusted, caps),
+        None,
+        guard,
+        only,
+    )
 }
 
-/// [`load_parts`] for the images of `parts` whose keys are `wanted`.
-fn load_parts_of(
+/// [`load_parts`] for the images of `parts` whose keys are `wanted`, and
+/// the pages of a PDF among them when `pdf` gives the room they are shown
+/// in and the worker that draws them, as the pager's planner does. A
+/// signal that `guard` catches stops the wait, and is the failure, also
+/// when the caller caught the signals itself, as the page loop of a printed
+/// PDF does. The guard is left held, for the caller to release, unless a
+/// job runs a program: the call then catches the signals itself and releases
+/// the guard at its end, whether the caller had caught them or not. Page
+/// jobs run no program, so the page loop's guard stays held.
+pub(super) fn load_parts_of(
     context: &Context,
     parts: &[Part],
     (settings, adjusted, caps): (&Settings, Adjusted, &Capabilities),
+    pdf: Option<(PageRoom, Share)>,
     guard: &mut Guard,
     wanted: impl Fn(&ImageKey) -> bool,
 ) -> Result<Images, Failure> {
     let loading = loading(context, settings, adjusted, caps);
+    let loading = match pdf {
+        Some((room, worker)) => loading.with_pdf(room, worker),
+        None => loading,
+    };
     let mut jobs = crate::images::jobs(parts, &loading);
     jobs.retain(|job| wanted(&job.key));
     if jobs.is_empty() {
@@ -414,7 +445,8 @@ fn load_parts_of(
     // Only while a program draws one of the documents' diagrams: they
     // otherwise end kiri at once, as without diagrams.
     let platform = context.platform;
-    if jobs.iter().any(|job| job.program) {
+    let programs = jobs.iter().any(|job| job.program);
+    if programs {
         guard.catch(platform.interrupt());
     }
     let mut loads = platform.loads();
@@ -444,7 +476,7 @@ fn load_parts_of(
     if let Over::Signal(signal) = over {
         return Err(guard.stop(&mut loads, signal));
     }
-    if let Some(signal) = guard.release() {
+    if programs && let Some(signal) = guard.release() {
         return Err(Failure::Signal(signal));
     }
     // In the order of the documents, as they were planned and not as they
@@ -481,6 +513,7 @@ pub(crate) fn loading<'a>(
             &settings.theme,
             caps,
         ),
+        pdf: None,
     }
 }
 
@@ -554,6 +587,14 @@ pub(crate) struct PlatformFiles<'a> {
     pub(crate) adjusted: Adjusted,
     /// When the files behind the images were last changed.
     pub(crate) stamps: Stamps,
+    /// The worker of the PDF that is shown, which a reread opens again.
+    pub(crate) pdf: Option<Share>,
+    /// How the file of a PDF looked when its reread began, while the open
+    /// of the reread waits.
+    pub(crate) opening: Option<Option<Look>>,
+    /// The open of a PDF read again that has come, and how its file looked
+    /// when the reread began, until [`SourceFiles::answered`] takes it.
+    pub(crate) opened: Option<(Option<Look>, Result<Pages, String>)>,
 }
 
 impl SourceFiles for PlatformFiles<'_> {
@@ -570,7 +611,51 @@ impl SourceFiles for PlatformFiles<'_> {
         caps: &Capabilities,
     ) -> (Option<Look>, Reloaded) {
         let (path, input) = (job.path.as_path(), job.input);
+        if input == Input::Pdf {
+            return self.reread_pdf(job, loads, caps);
+        }
         self.read((path, input, job.document), shown, images, loads, caps)
+    }
+
+    fn answer_came(&mut self, loads: &mut Loads) -> bool {
+        for answered in loads.poll_answers() {
+            if !pdf::is_open(&answered.key) {
+                continue;
+            }
+            let opened = match answered.answer {
+                Ok(answer) => (answer.get::<Result<Pages, String>>().cloned())
+                    .unwrap_or_else(|| Err("the worker gave no open".to_owned())),
+                Err(error) => Err(error.to_string()),
+            };
+            self.opened = Some((self.opening.take().flatten(), opened));
+        }
+        self.opened.is_some()
+    }
+
+    fn answered(
+        &mut self,
+        job: &Reread,
+        _: Option<&Document>,
+        images: &mut Images,
+        loads: &mut Loads,
+        _: &Capabilities,
+    ) -> (Option<Look>, Reloaded) {
+        let Some((look, opened)) = self.opened.take() else {
+            return (None, Reloaded::Failed("no reread is waiting".to_owned()));
+        };
+        let opened = opened.and_then(|pages| Ok((pdf::pages_document(&pages)?, pages)));
+        let (document, pages) = match opened {
+            Ok(opened) => opened,
+            Err(why) => return (look, Reloaded::Failed(why)),
+        };
+        // Only now: an open that failed, was dropped or has no pages leaves
+        // the pages shown, and the worker draws those or none.
+        if let Some(worker) = &self.pdf {
+            worker.adopt(pages);
+        }
+        // Whatever the old version's pages were, the new version draws its own.
+        crate::images::reload_pages(job.document, images, loads);
+        (look, Reloaded::Document(document))
     }
 
     fn open(
@@ -595,6 +680,42 @@ impl SourceFiles for PlatformFiles<'_> {
 }
 
 impl PlatformFiles<'_> {
+    /// Reads the PDF of `job` again: its worker is ended and opens the file
+    /// anew through the handle, which the loads ask for and answer later
+    /// ([`Reloaded::Pending`]); the pages shown stay until it does.
+    fn reread_pdf(
+        &mut self,
+        job: &Reread,
+        loads: &mut Loads,
+        caps: &Capabilities,
+    ) -> (Option<Look>, Reloaded) {
+        // Before the file is read, so that a change meanwhile counts.
+        let read = self.look(&job.path).ok();
+        let Some(worker) = self.pdf.clone() else {
+            return (
+                read,
+                Reloaded::Failed("no worker to open it again".to_owned()),
+            );
+        };
+        // The pages asked before are the owner's to stop, before the reload,
+        // so that the worker's handle starts none of them ahead of the open.
+        crate::images::stop_pages(job.document, loads);
+        if !worker.reload() {
+            let why = "a PDF from standard input cannot be read again";
+            return (read, Reloaded::Failed(why.to_owned()));
+        }
+        let loading = loading(self.context, self.settings, self.adjusted, caps);
+        let job = crate::images::asking(
+            pdf::open_key(job.document),
+            pdf::reopening(worker),
+            &loading,
+        );
+        loads.ask(job);
+        self.opened = None;
+        self.opening = Some(read);
+        (read, Reloaded::Pending)
+    }
+
     /// Reads the file at `path` as `input`, the document numbered
     /// `number`, which was read as `shown` before, if it was:
     /// [`SourceFiles::reread`] and [`SourceFiles::open`] do this.
@@ -608,6 +729,11 @@ impl PlatformFiles<'_> {
     ) -> (Option<Look>, Reloaded) {
         // Before the file is read, so that a change meanwhile counts.
         let read = self.look(path).ok();
+        // A PDF is not read as text, and is opened from the command line.
+        if input == Input::Pdf {
+            let why = "a PDF is opened only from the command line";
+            return (read, Reloaded::Failed(why.to_owned()));
+        }
         // The status line names the file already, so the reasons do not.
         let source = match read_text(self.context.platform, path) {
             Ok(source) => source,
@@ -643,11 +769,10 @@ impl PlatformFiles<'_> {
 /// The text of the file at `path`, read whole; why it cannot be read
 /// otherwise.
 fn read_text(platform: &dyn Platform, path: &Path) -> Result<String, String> {
-    let mut bytes = Vec::new();
-    (platform.open(path))
-        .and_then(|mut file| file.read_to_end(&mut bytes))
-        .map_err(|error| error.to_string())?;
-    String::from_utf8(bytes).map_err(|_| "not UTF-8 text".to_owned())
+    let mut file = platform.open(path).map_err(|error| error.to_string())?;
+    finish_text(Vec::new(), &mut file)
+        .map_err(|error| error.to_string())?
+        .ok_or_else(|| "not UTF-8 text".to_owned())
 }
 
 /// `error` without the `path: ` it starts with, if it does.
@@ -659,6 +784,10 @@ pub(crate) fn without_path(error: String, path: &Path) -> String {
     }
 }
 
+/// Why an image file, or the pages of a PDF, cannot be shown where the
+/// output draws no pictures: a pipe, or a terminal that draws none.
+pub(crate) const CANNOT_SHOW_IMAGES: &str = "the terminal cannot show images";
+
 /// The image file `path`, in `format`, read from `reader` up to the size
 /// limit, for a terminal with `caps`, which must draw images.
 pub(crate) fn read_image_file(
@@ -669,10 +798,7 @@ pub(crate) fn read_image_file(
     reader: impl Read,
 ) -> Result<Source, String> {
     if !caps.draws_images() {
-        return Err(format!(
-            "{}: the terminal cannot show images",
-            path.display()
-        ));
+        return Err(format!("{}: {CANNOT_SHOW_IMAGES}", path.display()));
     }
     let max_file_size = context.max_file_size;
     let animated = context.animated && caps.playback != crate::typeset::caps::Playback::None;

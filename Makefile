@@ -3,7 +3,7 @@
 # `check-it` and `check-<area>` run the tests of the kiri-the-reader
 # package only.
 .PHONY: check
-check: fmt-check module-map-check clippy test licences
+check: fmt-check module-map-check example-pdfs-check clippy test licences
 	@$(MAKE) --no-print-directory sweep
 
 # Deletes build artifacts in target/ that nothing has used for 7 days, then
@@ -50,6 +50,19 @@ module-map:
 .PHONY: module-map-check
 module-map-check:
 	python3 scripts/module-map.py --check
+
+# examples/S11a-pdf.pdf and S11b-long.pdf are written by the script below, which
+# needs Pillow. `example-pdfs` writes them; `example-pdfs-check` compares the
+# digest they carry of the two scripts and the embedded font with the files as
+# they are, and needs only Python. It does not see a PDF changed by hand.
+# `check-fast` leaves it out.
+.PHONY: example-pdfs
+example-pdfs:
+	python3 -I tests/fixtures/pdf/examples.py
+
+.PHONY: example-pdfs-check
+example-pdfs-check:
+	python3 -I tests/fixtures/pdf/examples.py --check
 
 # The parts of docs/roadmap.md that are not done, with their line numbers.
 # The script's own tests: `python3 scripts/test_roadmap.py`.
@@ -102,6 +115,19 @@ NEXTEST = python3 scripts/slow-tests.py
 # container) in two runs in a row goes on this list by itself, first in it,
 # through $(NEXTEST); commit the change.
 SLOW_TESTS = \
+	load::worker::handle::tests::versions_props::every_page_drawn_is_of_the_version_listed \
+	pager::tests::image_budget::a_resize_with_a_photo_let_go_of_in_view_shows_its_box_reads_it_and_then_the_photo \
+	pager::tests::long_blocks::the_view_in_a_long_block_is_where_it_was_after_text_mode_and_back \
+	typeset::measured::past_the_time_a_stretch_is_coloured_by_guess_when_guesses_do_well_in_the_file \
+	typeset::near::tests::a_page_laid_let_go_and_laid_again_is_the_same_page_with_its_band_and_its_marks \
+	pager::tests::pdf_place_props::the_readers_place_or_the_end_stays_until_the_reader_moves \
+	pager::tests::pdf_standins_props::every_page_picture_a_stand_in_holds_is_one_the_store_holds \
+	pager::tests::pdf_failed_place::paging_down_through_failing_pages_skips_no_row_and_goes_no_way_back \
+	pager::tests::pdf_failed_place::paging_up_through_failing_pages_skips_no_row_and_goes_no_way_back \
+	frontend::tests::pdf_resize_props::a_page_is_asked_for_at_the_width_of_the_last_change_of_the_window_after_the_rest \
+	cli_worker_pdf::a_page_past_the_cpu_limit_ends_the_worker_by_sigxcpu \
+	guard_lines::only_the_listed_files_read_the_spans_of_a_line \
+	pager::tests::long_blocks::the_view_in_a_long_block_stays_at_its_line_when_the_window_changes \
 	pager::tests::image_budget::going_back_to_a_view_whose_photos_were_let_go_of_draws_them_from_its_kept_layout \
 	pager::tests::image_budget::with_a_small_budget_no_photo_loads_twice_while_the_view_stays_still \
 	typeset::parse::html::tests::table::a_document_nested_to_the_cap_lays_out_in_both_layouts \
@@ -278,13 +304,14 @@ cargo clippy --workspace --all-targets -- -D warnings
 $(call test_area,$(1))
 endef
 
-.PHONY: test-config test-diagrams test-doctor test-frontend test-images \
+.PHONY: test-config test-diagrams test-doctor test-frontend test-heap test-images \
 	test-list test-load test-pager test-panics test-present \
 	test-session test-term test-testing test-typeset
 test-config: ; $(call test_area,config)
 test-diagrams: ; $(call test_area,diagrams)
 test-doctor: ; $(call test_area,doctor)
 test-frontend: ; $(call test_area,frontend)
+test-heap: ; $(call test_area,heap)
 test-images: ; $(call test_area,images)
 test-list: ; $(call test_area,list)
 test-load: ; $(call test_area,load)
@@ -296,13 +323,14 @@ test-term: ; $(call test_area,term)
 test-testing: ; $(call test_area,testing)
 test-typeset: ; $(call test_area,typeset)
 
-.PHONY: check-config check-diagrams check-doctor check-frontend check-images \
+.PHONY: check-config check-diagrams check-doctor check-frontend check-heap check-images \
 	check-list check-load check-pager check-panics check-present \
 	check-session check-term check-testing check-typeset
 check-config: fmt-check ; $(call check_area,config)
 check-diagrams: fmt-check ; $(call check_area,diagrams)
 check-doctor: fmt-check ; $(call check_area,doctor)
 check-frontend: fmt-check ; $(call check_area,frontend)
+check-heap: fmt-check ; $(call check_area,heap)
 check-images: fmt-check ; $(call check_area,images)
 check-list: fmt-check ; $(call check_area,list)
 check-load: fmt-check ; $(call check_area,load)

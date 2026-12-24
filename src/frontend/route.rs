@@ -23,7 +23,7 @@
 //! of one file (`open.rs`), the printing (`print.rs`) or the pager's loop
 //! (`pager.rs`).
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -205,13 +205,15 @@ pub(super) fn show_resolved(
         reading: true,
         failed: &failed,
         resolver,
+        guard: RefCell::default(),
     };
-    let given = (opened.into_iter())
-        .filter_map(|opened| match opened {
-            Ok(opened) => given_from(&run, opened),
-            Err((path, error)) => Some(Given::failed(path, error)),
-        })
-        .collect();
+    let mut given = Vec::new();
+    for opened in opened {
+        match opened {
+            Ok(opened) => given.extend(given_from(&run, opened)?),
+            Err((path, error)) => given.push(Given::failed(path, error)),
+        }
+    }
     show_given(run, given)
 }
 
@@ -238,6 +240,10 @@ pub(super) struct Run<'a> {
     /// Resolves the settings again; `None` for a report, which does not
     /// watch them.
     pub(super) resolver: Option<Resolver<'a>>,
+    /// Who catches the signals that would end kiri, from the first wait of
+    /// the run: the one guard of it, which the opening of a PDF may take
+    /// first.
+    pub(super) guard: RefCell<Guard>,
 }
 
 /// How the files are shown, once their paging is set.
@@ -314,7 +320,7 @@ pub(super) fn show_given(run: Run, mut given: Vec<Given>) -> Result<(), Failure>
     let later = paged && plan::may_load_later(adjusted.paging, settings.images, terminal, &caps);
     // Who catches the signals until the pager's screen does: the one guard
     // of the run, which lives on to the end when the files are printed.
-    let mut guard = Guard::default();
+    let mut guard = run.guard.into_inner();
     // Printed, an animation shows its first frame.
     let load_caps = match paged {
         true => caps.clone(),
@@ -358,6 +364,7 @@ pub(super) fn show_given(run: Run, mut given: Vec<Given>) -> Result<(), Failure>
         render_errors: settings.render_errors,
         diagram_panel: settings.diagram_background_panel,
         reading: plan::reading(context.reading, &caps).then(|| context.reading_mode()),
+        zoom: context.zoom,
         fonts: Some(std::sync::Arc::clone(&context.fonts)),
         ..Inputs::new(caps)
     };
@@ -379,7 +386,7 @@ pub(super) fn show_given(run: Run, mut given: Vec<Given>) -> Result<(), Failure>
         };
         page_files(&show, given, &mut inputs, opening)?;
     } else {
-        shown(print_files(&show, given, &mut inputs))?;
+        print_files(&show, given, &mut inputs, &mut guard)?;
     }
     match failed.get() {
         true => Err(Failure::Told),
@@ -469,8 +476,7 @@ pub(super) struct Context<'a> {
     /// Whether reading mode starts headings on whole rows, as
     /// `snap_to_rows` says.
     pub(super) snap: bool,
-    /// How large reading mode shows text and pictures, in whole percent, as
-    /// `--zoom` says.
+    /// The zoom the run starts with, in whole percent, as `--zoom` says.
     pub(super) zoom: u16,
     /// Whether animated image files are read with all their frames.
     pub(super) animated: bool,
@@ -515,7 +521,6 @@ impl<'a> Context<'a> {
             ))),
             wide: self.wide,
             snap: self.snap,
-            zoom: self.zoom,
         }
     }
 }
@@ -555,6 +560,7 @@ pub fn show_document(
         reading: false,
         failed: &failed,
         resolver: None,
+        guard: RefCell::default(),
     };
     show_given(run, vec![given])
 }

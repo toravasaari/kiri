@@ -20,7 +20,6 @@ fn inputs(reading: bool) -> Inputs {
             fonts: Rc::new(Fonts::fixture()),
             wide: Wide::Wrap,
             snap: false,
-            zoom: 100,
         });
     }
     inputs
@@ -419,11 +418,11 @@ fn sections() -> (crate::typeset::model::Document, Inputs) {
     if let Some(reading) = &mut inputs.reading {
         reading.wide = Wide::Scroll;
     }
-    let pixels = || Source::Raster(::image::RgbaImage::new(20, 20));
+    let pixels = || Source::Raster((::image::RgbaImage::new(20, 20)).into());
     let key = inputs.drawn(ImageKey::from("p.png"));
     inputs.images.insert(key, Ok(pixels()));
     let key = inputs.drawn(ImageKey::from("q.png"));
-    inputs.images.wait(key, Placeholder::Dimmed(pixels()));
+    inputs.images.wait(key, Placeholder::Old(pixels()));
     (parse(&source), inputs)
 }
 
@@ -583,11 +582,9 @@ fn a_page_let_go_leaves_its_pictures_in_the_cache_as_spares_and_laid_again_finds
     let mut inputs = inputs(true);
     inputs.images.insert(
         "a.png",
-        Ok(crate::images::Source::Raster(image::RgbaImage::from_pixel(
-            40,
-            20,
-            image::Rgba([255, 0, 0, 255]),
-        ))),
+        Ok(crate::images::Source::Raster(
+            (image::RgbaImage::from_pixel(40, 20, image::Rgba([255, 0, 0, 255]))).into(),
+        )),
     );
     let content = Content::Document(&document);
     let cache = Rc::clone(&inputs.reading.as_ref().unwrap().pictures);

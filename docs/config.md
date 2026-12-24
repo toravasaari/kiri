@@ -49,6 +49,10 @@ image_memory = 128
 # megabytes, from 16 to 4000; see Image budget below.
 image_budget = 256
 
+# The most heap the worker that draws a PDF's pages may take, in whole
+# MB of 1 000 000 bytes, from 64 to 65536; see Worker heap below.
+max_worker_heap = 2048
+
 # false shows every image as its alt text, without reading it; true shows
 # them wherever the terminal draws them; "auto", the default, is true except
 # where kiri has no keys to read behind tmux with sixel (see Images below).
@@ -106,8 +110,8 @@ animation_plays = 3
 # Wide below.
 wide = "wrap"
 
-# How large reading mode shows text and pictures, from 0.5 to 2; see Zoom
-# below.
+# How large reading mode shows text and pictures, and a PDF its pages, from
+# 0.5 to 2; see Zoom below.
 zoom = 1
 
 # Experimental: whether reading mode starts headings on whole terminal
@@ -343,6 +347,10 @@ What it counts and what it does not:
 - It counts decoded pictures: image files, those given as arguments among
   several too, and `data:` URLs read for the pager. Diagrams, headings and
   pictures in the middle of a line of text are small and stay.
+- It counts the pictures made ready to be sent to the terminal that are
+  waiting to be sent, up to 32 MB of them together, and never more than an
+  eighth of the budget. They are let go of when sent, the farthest from the
+  view first when they are over that.
 - It counts the scaled copies reading mode draws its pages with, in both
   modes, so a little less room is left for decoded pictures: a copy is the
   size a picture is shown at, often a fifth of a photo's decoded size or
@@ -385,6 +393,15 @@ with a good header and a cut-short body then fails kiri once the pager has
 shown its error; with a tight budget, one the view never reached does not.
 
 Printing has no budget.
+
+## Worker heap
+
+kiri draws the pages of a PDF in a worker, a process of its own (see
+[the PDF page](pdf.md)), which stops when its heap would pass a limit:
+2048 MB, or `max_worker_heap` in the configuration file, in whole MB of
+1 000 000 bytes from 64 to 65536, such as `max_worker_heap = 4096`. A page
+that needs more is told too big. A PDF from standard input counts in it as
+well, so its size is added to the limit.
 
 ## Theme
 
@@ -450,7 +467,8 @@ With images off, kiri reads no image files and shows every image as its
 alt text, without warnings about images that would not have loaded, and
 [diagrams](diagrams.md) in code blocks stay code. These settings are about
 images inside documents: an image or Mermaid file given on the command
-line, `kiri photo.jpg` or `kiri plan.mmd`, is shown whatever they say.
+line, `kiri photo.jpg` or `kiri plan.mmd`, is shown whatever they say. A PDF is
+the exception: with images off it is not shown.
 
 ## Paging
 
@@ -519,7 +537,8 @@ change you scrolled into. Otherwise the start goes near the top, below
 three rows of what comes before it (fewer in a window of fewer than
 twelve rows), or the last page shows it. A change in a list, a quote or
 an alert moves the view to the start of that list, quote or alert. `r`
-moves to a change too while following is `auto`.
+moves to a change too while following is `auto`. A PDF is the exception:
+with `auto` it keeps your place, as with `on`, also when `r` is pressed.
 
 `F` in the pager goes from `off` to `on` to `auto` and back to `off`, and
 the status line says `F follow` after the position while following is on
@@ -885,17 +904,36 @@ zoom until the window is full, and then wide content scrolls or wraps as
 [Wide](#wide) says. Printing zooms too. The text layout does not zoom: it
 follows the terminal's font, which is changed in the terminal.
 
+A PDF is zoomed too, in reading mode and without it, in the pager and when
+printing. At `1` a page is its natural size at 96 dpi in CSS pixels, so an A4
+page is 794 of them wide and its text the size of reading mode's. A page is
+never wider than the window: in a narrower window it is as wide as the window,
+and a page narrower than the window stands in its middle.
+
 In the pager, `z` makes the text and the pictures one step larger and `Z`
 one step smaller: 50, 67, 80, 90, 100, 110, 125, 150, 175 and 200 %. A zoom
 between two steps moves to the next step in the direction pressed. The
 change lasts until kiri exits and is not saved; to keep a zoom, set
 `zoom`. The key works in text mode too, and the zoom is there when `M`
-turns reading mode on.
+turns reading mode on. On a PDF the status line says how large the page at the
+top of the view is shown, with a star when the window holds it below the zoom,
+as `zoom: 80 %*`. `z` goes no further once the page is held, and `Z` goes to
+the first step that makes it smaller.
 
-In reading mode Ctrl with the mouse wheel zooms the same way: a notch up
+In reading mode and on a PDF Ctrl with the mouse wheel zooms the same way: a notch up
 is `z`, a notch down is `Z`. In the text layout Ctrl with the wheel only
-scrolls, as the wheel does, and the zoom stays as it is. Whether the
+scrolls a Markdown document, as the wheel does, and the zoom stays as it is. Whether the
 terminal passes Ctrl with the wheel on to kiri is the terminal's choice.
+
+On a PDF `v` zooms once so that one page fills the window and puts it at the
+top, and the status line says the zoom it came to, which may be under 50 % or
+over 200 %. `z` and `Z` go on from there, and `V` goes back to 100 %, wherever
+`z` works.
+
+On a PDF Space and `b` stop at the tops of the pages, taking a window at a time
+through a page taller than the window, and `PgDn` and `PgUp` move a window.
+The top of a last page that fits in the window is as far as the view goes: `G`
+and `End` put it at the top of the window.
 
 Blocks that reading mode lays out as cells do not zoom: an image file shown
 alone, an error and the header of a file. They stay as the text layout draws
@@ -1152,7 +1190,7 @@ html_tags = "hide"
 | `KIRI_MOUSE` | Whether the pager takes the mouse; see [Mouse](#mouse) |
 | `KIRI_READING` | Whether reading mode is on; see [Reading](#reading) |
 | `KIRI_WIDE` | How wide code and tables show in reading mode: `wrap` or `scroll`; see [Wide](#wide) |
-| `KIRI_ZOOM` | How large reading mode shows text and pictures, from 0.5 to 2; see [Zoom](#zoom) |
+| `KIRI_ZOOM` | How large reading mode shows text and pictures, and a PDF its pages, from 0.5 to 2; see [Zoom](#zoom) |
 | `KIRI_SNAP_TO_ROWS` | Whether reading mode starts headings on whole rows; see [Snap to rows](#snap-to-rows) |
 | `KIRI_STICKY_HEADER` | Whether, with several files, the file's name stays on the top row of the pager; see [Sticky header](#sticky-header) |
 | `KIRI_MODE` | Which terminal features to use; see [Mode](#mode) |

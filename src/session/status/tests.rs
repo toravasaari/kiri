@@ -7,7 +7,10 @@ use crate::typeset::theme::{BarColor, Paper, StatusLineTheme};
 use crate::typeset::wrap::width;
 
 fn at(percent: u8) -> Position {
-    Position { percent }
+    Position {
+        percent,
+        page: None,
+    }
 }
 
 fn styles() -> Styles {

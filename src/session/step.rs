@@ -24,6 +24,7 @@ use crate::present::adapter::{Facts, Identity};
 use crate::present::encoder::Command;
 use crate::present::keys::Key;
 use crate::session::animation;
+use crate::session::far_pages;
 use crate::session::follow::Turn;
 use crate::session::frame::{Frame, Layout};
 use crate::session::look::Change;
@@ -140,11 +141,14 @@ pub(crate) enum Msg {
     /// Whether loads came, and which pictures had their frames built, with
     /// whether they could be, which [`Effect::PollLoads`] asked for; and
     /// the pictures whose frames come a piece at a time, with how many
-    /// frames there are for all their places now.
+    /// frames there are for all their places now; and whether a still
+    /// prepared off the loop came while a placement in view waits for its
+    /// still.
     Loads {
         came: bool,
         built: Vec<(ImageKey, bool)>,
         there: Vec<(ImageKey, usize)>,
+        stills: bool,
     },
     /// Whether the window changed size, which [`Effect::PollWindow`] asked
     /// for, and whether the frame has bands, which move with each draw.
@@ -159,6 +163,10 @@ pub(crate) enum Msg {
     /// What reading the document again came to, which [`Effect::Reload`]
     /// asked for, at `now`.
     Reloaded(Reply, Instant),
+    /// The answer of a reread that the files gave later came, and the
+    /// layout that is on takes it in: the reread goes on as one that is
+    /// asked for does.
+    Answered,
     /// What resolving the settings again found, which
     /// [`Effect::CheckSettings`] asked for.
     Settings(Checked),
@@ -270,12 +278,16 @@ pub(crate) enum Effect {
     /// and as `M` would turn it on.
     SetSnap(bool),
     /// Set how large reading mode shows text and pictures, in whole percent,
-    /// in reading mode as it is and as `M` would turn it on.
+    /// in reading mode as it is and as `M` would turn it on, and the pages of
+    /// a PDF.
     SetZoom(u16),
     /// Set the page's background colour, or none for the terminal's own.
     SetBackground(Option<Color>),
-    /// Read the document again; what it came to is [`Msg::Reloaded`].
-    Reload,
+    /// Read the document again, or, when `answer`, take in what a reread
+    /// that waited was answered; what it came to is [`Msg::Reloaded`]. Only
+    /// [`Msg::Answered`] takes the answer in: a reread asked for once it came
+    /// drops it, as the file may have changed since, and asks the files again.
+    Reload { answer: bool },
     /// Fit the columns of the long tables of the document, once it is read,
     /// to all their rows: the next layout's widths come from them.
     Widths,
@@ -301,7 +313,7 @@ impl Effect {
                 | Self::SetSnap(_)
                 | Self::SetZoom(_)
                 | Self::SetBackground(_)
-                | Self::Reload
+                | Self::Reload { .. }
                 | Self::Widths
                 | Self::Relayout { .. }
                 | Self::Turn(_)
@@ -309,7 +321,7 @@ impl Effect {
     }
 
     /// The kind of the effect, for the lists that tests compare and for
-    /// panics: `Relayout` and `Turn` are one kind each.
+    /// panics: `Reload`, `Relayout` and `Turn` are one kind each.
     #[cfg(test)]
     pub(crate) fn kind(&self) -> &'static str {
         match self {
@@ -337,7 +349,7 @@ impl Effect {
             Effect::SetSnap(_) => "set snap",
             Effect::SetZoom(_) => "set zoom",
             Effect::SetBackground(_) => "set background",
-            Effect::Reload => "reload",
+            Effect::Reload { .. } => "reload",
             Effect::Widths => "widths",
             Effect::Relayout { .. } => "relayout",
             Effect::Turn(_) => "turn",
@@ -351,7 +363,12 @@ pub(crate) fn step(pager: &mut Pager, msg: Msg) -> Vec<Effect> {
         Msg::Shown(now) => shown(pager, now),
         Msg::Input(bytes, now) => input(pager, &bytes, now),
         Msg::Changed(looks) => changed(pager, looks),
-        Msg::Loads { came, built, there } => {
+        Msg::Loads {
+            came,
+            built,
+            there,
+            stills,
+        } => {
             // Frames that are ready start their play, from now: the first
             // frame is enough for what kiri plays itself.
             let mut effects = Vec::new();
@@ -363,8 +380,9 @@ pub(crate) fn step(pager: &mut Pager, msg: Msg) -> Vec<Effect> {
             commands.extend(
                 (built.iter()).flat_map(|(picture, ok)| animation.built(picture, *ok, now)),
             );
-            // A frame that was due and came is drawn.
-            if !built.is_empty() || !there.is_empty() {
+            // A frame that was due and came is drawn, and so is a picture
+            // that waited for its still.
+            if !built.is_empty() || !there.is_empty() || stills {
                 pager.pending.again = true;
             }
             if !commands.is_empty() {
@@ -379,6 +397,9 @@ pub(crate) fn step(pager: &mut Pager, msg: Msg) -> Vec<Effect> {
         Msg::Window { resized, bands } => window(pager, resized, bands),
         Msg::Moved => moved(pager),
         Msg::Reloaded(reply, now) => reloaded(pager, reply, now),
+        // What ends the layout for any reload: the tint of a change is
+        // cleared, the place is kept, and the watches start afresh.
+        Msg::Answered => finish(pager, vec![Effect::Reload { answer: true }]),
         Msg::Settings(checked) => settings_checked(pager, checked),
     }
 }
@@ -475,17 +496,24 @@ impl Pager<'_, '_> {
 
     /// How long the pager waits for keys from now, which is when it next
     /// has something to do without any: a [`FRAME`] while something fades
-    /// or `bands` move, as each frame draws a step of it, and otherwise a
-    /// [`POLL`]. The loop waits this long, and a simulated one moves its
-    /// clock on by it.
-    pub(crate) fn wait(&self, bands: bool) -> Duration {
-        let mut wait = match bands || self.layout.fades(self.state, self.now) {
+    /// or `bands` move, as each frame draws a step of it, or while a picture
+    /// in view is `waiting` for its still, which is drawn as soon as it comes;
+    /// otherwise a [`POLL`]. The loop waits this long, and a simulated one
+    /// moves its clock on by it.
+    pub(crate) fn wait(&self, bands: bool, waiting: bool) -> Duration {
+        let moving = bands || waiting || self.layout.fades(self.state, self.now);
+        let mut wait = match moving {
             true => FRAME,
             false => POLL,
         };
         // The wait ends when the reader has rested long enough to check.
         if let Some(rest) = self.state.rest {
             let left = rest.saturating_duration_since(self.now);
+            wait = wait.min(left.max(Duration::from_millis(1)));
+        }
+        // So does the end of the hold on the pages' new widths.
+        if let Some(end) = self.state.settling {
+            let left = end.saturating_duration_since(self.now);
             wait = wait.min(left.max(Duration::from_millis(1)));
         }
         // So does the cursor move that is due.
@@ -510,7 +538,7 @@ impl Pager<'_, '_> {
 fn finish(pager: &mut Pager, mut effects: Vec<Effect>) -> Vec<Effect> {
     let reload = effects
         .iter()
-        .any(|effect| matches!(effect, Effect::Reload));
+        .any(|effect| matches!(effect, Effect::Reload { .. }));
     if reload {
         pager.state.document_mut().changed = None;
         pager.state.polls.reread();
@@ -522,7 +550,7 @@ fn finish(pager: &mut Pager, mut effects: Vec<Effect>) -> Vec<Effect> {
         let closes = |effect: &Effect| {
             matches!(
                 effect,
-                Effect::Relayout { .. } | Effect::Turn(_) | Effect::Reload | Effect::Quit
+                Effect::Relayout { .. } | Effect::Turn(_) | Effect::Reload { .. } | Effect::Quit
             )
         };
         match effects.iter().position(Effect::ends) {
@@ -585,6 +613,15 @@ fn input(pager: &mut Pager, bytes: &[u8], now: Instant) -> Vec<Effect> {
         effects.extend(animate(pager, now));
         return finish(pager, effects);
     }
+    // The pages that wait for the window to rest are laid out anew at their
+    // widths and asked for when their time has come, whatever the reader
+    // did meanwhile; the top line is kept, where the reader is now.
+    if pager.state.settling.is_some_and(|end| now >= end) {
+        pager.state.settling = None;
+        pager.state.document_mut().next.keep_top = true;
+        effects.push(Effect::Relayout { reuse: false });
+        return finish(pager, effects);
+    }
     // Keys that moved the view start the rest again; with none, the check
     // is due when the time has come.
     if view_stamp(pager) != stamp {
@@ -638,7 +675,7 @@ fn changed(pager: &mut Pager, looks: Vec<Looked>) -> Vec<Effect> {
             pager.state.polls.taken_in(&what, look);
         }
         // The file of the settings, if it is still as it is, calls again.
-        return finish(pager, vec![Effect::Reload]);
+        return finish(pager, vec![Effect::Reload { answer: false }]);
     }
     if let Some(why) = gone {
         pager.state.told = Some(Told::new(why));
@@ -726,6 +763,11 @@ fn window(pager: &mut Pager, resized: Option<Resized>, bands: bool) -> Vec<Effec
         }
         effects.push(Effect::Relayout { reuse: false });
         return finish(pager, effects);
+    }
+    // The view came near a far page of a PDF, which is only stand-in lines:
+    // a layout that has the pages near it as their rows, as at an arrival.
+    if far_pages::reaches_stand_in(pager.layout) {
+        return loaded(pager);
     }
     let now = pager.now;
     pager.state.settle_bar(pager.layout);
@@ -819,7 +861,7 @@ fn keys_in(pager: &mut Pager, keys: Vec<Key>, now: Instant) -> Vec<Effect> {
             };
         }
         if !reported {
-            pager.state.document_mut().moved(pager.layout.view.top());
+            pager.state.document_mut().moved(pager.layout.view);
             pager.state.settle_bar(pager.layout);
         }
     }

@@ -66,8 +66,10 @@ kiri --no-reading examples/*         # also themes/ and mermaid/
 ```
 
 `mermaid/` has no README, so kiri reports an error at its place and shows
-the rest; that is intended. The topic documents start with front matter,
-drawn as a table; this one has none.
+the rest; that is intended. So does it for the two PDFs of `S11`, which
+`examples/S*` and `examples/*` also name: a PDF is shown on its own, not among
+other files, and kiri ends with an error. The topic documents start with front
+matter, drawn as a table; this one has none.
 
 Try a wide window and a narrow one (about 40 columns); no line reaches past
 the right edge. The width and margins can come from a flag, an environment
@@ -248,3 +250,15 @@ drawn as their Markdown forms are:
   browser shows it; experimental
 - [Contents](S10-contents.md): the bar of headings beside the document, in a
   window of 110 columns or more
+- PDF pages, experimental: [S11a-pdf.pdf](S11a-pdf.pdf) tries compressions,
+  colours, fonts, page sizes, a heavy page and a broken one, and
+  [S11b-long.pdf](S11b-long.pdf) has 1000 pages
+
+Each PDF is its own command, run from a checkout on a terminal that draws
+pictures, such as `kiri examples/S11a-pdf.pdf`; its first page says what to
+try. Two files that cannot be shown:
+
+```sh
+kiri tests/fixtures/pdf/encrypted.pdf    # the PDF is encrypted
+kiri tests/fixtures/pdf/truncated.pdf    # the PDF is damaged
+```

@@ -248,9 +248,9 @@ fn a_reload_while_the_bar_previews_leaves_esc_putting_the_place_back() {
 /// A picture of one colour, 1000 × 1000 pixels, as a load brings it.
 fn picture(pixel: [u8; 4]) -> Result<Source, ImageError> {
     let pixel = image::Rgba(pixel);
-    Ok(Source::Raster(image::RgbaImage::from_pixel(
-        1000, 1000, pixel,
-    )))
+    Ok(Source::Raster(
+        (image::RgbaImage::from_pixel(1000, 1000, pixel)).into(),
+    ))
 }
 
 #[test]

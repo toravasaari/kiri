@@ -15,10 +15,17 @@
 //! load has a stop flag and a number, so that the result of a load that was
 //! stopped or replaced is dropped.
 //!
+//! Work whose result is no image, such as a PDF's open, goes apart from the
+//! images: `ask` starts it under an `ImageKey::Answer`, `poll_answers` gives
+//! what it answered, and `forget` and `halt` stop it. Wanting images starts
+//! and stops none of it.
+//!
 //! The loads start through the `Runner` of `runner.rs`. The builds of an
 //! animated picture's frames are kept in a `Builds` of `builds.rs`, which
 //! `build`, `poll_builds` and `cancel_build` pass on to; the loop takes the
-//! result as part of `Msg::Loads`.
+//! result as part of `Msg::Loads`. The stills prepared ahead of their showing
+//! are kept apart, in a `Stills` of `stills.rs`, which `want_stills` and
+//! `poll_stills` pass on to.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -32,15 +39,19 @@ use std::time::{Duration, Instant};
 use crate::diagrams::{Renderer, Request};
 use crate::images::{ImageError, ImageKey};
 use crate::load::builds::{Builds, Delivery, Finished, Fresh};
+use crate::load::jobs::Answer;
+#[cfg(test)]
+use crate::load::jobs::Ask;
 pub use crate::load::jobs::Job;
 pub use crate::load::jobs::Loaded;
 use crate::load::runner::{Done, Queued, Runner, Threads};
+use crate::load::stills::{Still, Stills};
 #[cfg(test)]
 use crate::load::testing::Arrival;
-use crate::present::adapter::Prepare;
+use crate::present::adapter::{Prepare, PrepareStill};
 use crate::session::loading::Need;
 use crate::session::look::Look;
-use crate::typeset::images::build::FramesJob;
+use crate::typeset::images::build::{FramesJob, StillJob};
 use crate::typeset::images::size::Placement;
 
 /// The images loading in the background, and what has come of them.
@@ -67,6 +78,24 @@ pub struct Loads {
     pending: Vec<Done>,
     /// The builds of the frames of animated pictures.
     pub(super) builds: Builds,
+    /// The stills prepared ahead of their showing.
+    stills: Stills,
+    /// The work that is no image under way, by its key: apart from
+    /// `running`, which reconciling the images starts and stops.
+    asked: HashMap<ImageKey, Asked>,
+    /// The answers that came, for [`Loads::poll_answers`].
+    answered: Vec<Answered>,
+    /// Whether [`Loads::want`] leaves the loads as they are: the window is
+    /// being resized, and the pages of a PDF wait for it to rest.
+    held: bool,
+}
+
+/// Work that is no image, under way.
+#[derive(Debug)]
+struct Asked {
+    /// Its number, which tells it from earlier work under the same key.
+    id: u64,
+    stop: Arc<AtomicBool>,
 }
 
 /// A load under way.
@@ -123,6 +152,13 @@ pub struct Arrived {
         expect(dead_code, reason = "written by the loader, read only by tests")
     )]
     pub look: Option<Look>,
+}
+
+/// What work that is no image came to, as [`Loads::poll_answers`] gives it.
+#[derive(Debug)]
+pub struct Answered {
+    pub key: ImageKey,
+    pub answer: Result<Answer, ImageError>,
 }
 
 /// An image wanted, as [`Loads::reconcile`] takes it.
@@ -189,7 +225,17 @@ impl Loads {
             overall: Tally::default(),
             pending: Vec::new(),
             builds: Builds::default(),
+            stills: Stills::default(),
+            asked: HashMap::new(),
+            answered: Vec::new(),
+            held: false,
         }
+    }
+
+    /// Has [`Loads::want`] leave the loads as they are while `held`: those
+    /// under way go on, and none starts or stops.
+    pub fn hold(&mut self, held: bool) {
+        self.held = held;
     }
 
     /// Starts building the frames of `picture`: `jobs` are each the frames
@@ -238,6 +284,29 @@ impl Loads {
     /// places.
     pub fn poll_frames(&mut self) -> (Vec<Fresh>, Vec<(ImageKey, usize)>) {
         self.builds.frames()
+    }
+
+    /// Has the stills `jobs` prepared ahead of their showing by `maker`, on
+    /// the CPU lane: one under way of the same job carries on, and those
+    /// under way that `jobs` does not name stop, as do all without a maker.
+    pub fn want_stills(
+        &mut self,
+        jobs: Vec<(Placement, StillJob)>,
+        maker: Option<Arc<dyn PrepareStill>>,
+    ) {
+        self.stills.want(jobs, maker, self.runner.as_mut());
+    }
+
+    /// What came of the stills since the last call, each once: prepared,
+    /// or failed. Those that were stopped or replaced are left out.
+    pub fn poll_stills(&mut self) -> Vec<Still> {
+        self.stills.poll()
+    }
+
+    /// How many stills are being prepared.
+    #[cfg(test)]
+    pub fn preparing_stills(&self) -> usize {
+        self.stills.running()
     }
 
     /// Whether the image `key` is loading.
@@ -366,6 +435,9 @@ impl Loads {
     /// does not name stop. The images of `jobs` that `wanted` leaves out
     /// are not wanted.
     pub fn want(&mut self, jobs: &[Job], wanted: Vec<(usize, Need)>) {
+        if self.held {
+            return;
+        }
         let entries = (wanted.into_iter())
             .map(|(at, need)| {
                 let job = &jobs[at];
@@ -398,9 +470,8 @@ impl Loads {
     /// whose loads were stopped, or replaced by a newer one, are left out.
     pub fn poll(&mut self) -> Vec<Arrived> {
         let mut came = Vec::new();
-        let mut dones = std::mem::take(&mut self.pending);
-        dones.extend(self.receiver.try_iter());
-        for done in dones {
+        self.sort();
+        for done in std::mem::take(&mut self.pending) {
             if self
                 .running
                 .get(&done.key)
@@ -456,6 +527,13 @@ impl Loads {
     /// left its screen.
     pub fn halt(&mut self) {
         self.reconcile(Vec::new());
+        self.stills.stop_all();
+        let work: Vec<Arc<AtomicBool>> =
+            (self.asked.drain()).map(|(_, asked)| asked.stop).collect();
+        if !work.is_empty() {
+            self.runner.stop(&work);
+        }
+        self.answered.clear();
     }
 
     /// Waits for the programs outside kiri that draw to end, for at most
@@ -486,6 +564,80 @@ impl Loads {
             queued.push(Queued { job, id, stop });
         }
         self.runner.run(queued, &self.sender);
+    }
+
+    /// Starts `job`, work whose result is no image ([`Job::asking`]), which
+    /// the images that are wanted neither start nor stop: it answers until
+    /// [`Loads::forget`] or [`Loads::halt`] stops it, or until work asked
+    /// again under the same key gives way to it. What the work that gave
+    /// way brings is dropped.
+    pub(crate) fn ask(&mut self, job: Job) {
+        let key = job.key.clone();
+        self.forget(&key);
+        let stop = Arc::new(AtomicBool::new(false));
+        let id = self.next;
+        self.next += 1;
+        let asked = Asked {
+            id,
+            stop: Arc::clone(&stop),
+        };
+        self.asked.insert(key, asked);
+        self.runner
+            .run(vec![Queued { job, id, stop }], &self.sender);
+    }
+
+    /// The answers that came since the last call, each once; those of work
+    /// that was stopped, or replaced by newer work, are left out.
+    pub fn poll_answers(&mut self) -> Vec<Answered> {
+        self.sort();
+        std::mem::take(&mut self.answered)
+    }
+
+    /// Whether the work `key` is under way: asked, and not yet answered.
+    #[cfg(test)]
+    pub fn asking(&self, key: &ImageKey) -> bool {
+        self.asked.contains_key(key)
+    }
+
+    /// Stops the work `key`, which is no longer wanted, if it is under way:
+    /// what it brings is dropped, and so is an answer that came and is not
+    /// taken yet.
+    pub fn forget(&mut self, key: &ImageKey) {
+        self.answered.retain(|answered| answered.key != *key);
+        if let Some(asked) = self.asked.remove(key) {
+            self.runner.stop(&[asked.stop]);
+        }
+    }
+
+    /// Takes what came from the channel: the answers of work that is under
+    /// way go to `answered`, those of work that was stopped or replaced are
+    /// dropped, and the loads of images wait in `pending` for
+    /// [`Loads::poll`], in the order they came.
+    fn sort(&mut self) {
+        let mut dones = std::mem::take(&mut self.pending);
+        dones.extend(self.receiver.try_iter());
+        for done in dones {
+            if !matches!(done.key, ImageKey::Answer { .. }) {
+                self.pending.push(done);
+                continue;
+            }
+            if self
+                .asked
+                .get(&done.key)
+                .is_some_and(|asked| asked.id == done.id)
+            {
+                self.asked.remove(&done.key);
+                let answer = match done.image {
+                    Ok(Loaded::Answer(answer)) => Ok(answer),
+                    Ok(_) => Err(ImageError::Corrupt("the work gave a picture".to_owned())),
+                    Err(error) => Err(error),
+                };
+                self.answered.push(Answered {
+                    key: done.key,
+                    answer,
+                });
+            }
+        }
     }
 
     /// Takes the image `key` as loading, to come when the test says.

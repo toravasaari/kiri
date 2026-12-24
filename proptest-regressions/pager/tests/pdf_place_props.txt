@@ -1,0 +1,8 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 0c95979096cbc21e5296992e39bb42454f9acfb0e23019d214220977f9cf7c6a # shrinks to pages = [(600.0, 849.0), (849.0, 600.0), (600.0, 849.0), (600.0, 849.0)], events = [PageDown, PageDown, Fill]
+cc 982845b193a9b1045a5863ec3ebea1ef7d5880fa3cb1bf0ca73dcbd6695dcf5a # shrinks to pages = [(600.0, 849.0), (849.0, 600.0), (600.0, 849.0), (600.0, 849.0)], events = [Last]

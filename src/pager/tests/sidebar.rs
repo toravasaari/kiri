@@ -61,16 +61,6 @@ pub(super) fn column_of(seen: &Seen, needle: &str) -> Option<usize> {
     seen.rows.iter().find_map(|row| row.find(needle))
 }
 
-/// A notch of the wheel down at `column` and `row`, from 1.
-pub(super) fn wheel_down(column: usize, row: usize) -> Vec<u8> {
-    format!("\x1b[<65;{column};{row}M").into_bytes()
-}
-
-/// A notch of the wheel up at `column` and `row`, from 1.
-pub(super) fn wheel_up(column: usize, row: usize) -> Vec<u8> {
-    format!("\x1b[<64;{column};{row}M").into_bytes()
-}
-
 /// The first entry of the bar on `seen`, as the number in its `H` name.
 pub(super) fn first_entry(seen: &Seen) -> usize {
     let bar = bar_of(seen);

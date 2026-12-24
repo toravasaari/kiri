@@ -17,7 +17,10 @@ fn red(name: &str) -> (Images, Placement) {
     };
     let mut images = Images::new();
     let pixels = RgbaImage::from_pixel(20, 60, image::Rgba([200, 0, 0, 255]));
-    images.insert(name, Ok(crate::typeset::images::Source::Raster(pixels)));
+    images.insert(
+        name,
+        Ok(crate::typeset::images::Source::Raster((pixels).into())),
+    );
     (
         images,
         Placement::block(ImageKey::from(name), size, Shows::Image),
@@ -95,7 +98,7 @@ fn pixels_that_change_are_sliced_again_and_those_that_do_not_are_not() {
     assert_eq!(kept(&encoder), 1);
     let mut blue = Images::new();
     let pixels = RgbaImage::from_pixel(20, 60, image::Rgba([0, 0, 200, 255]));
-    blue.insert("r.png", Ok(Source::Raster(pixels)));
+    blue.insert("r.png", Ok(Source::Raster((pixels).into())));
     encoder.changed();
     let (other, after) = written(&mut encoder, &placement, &blue, &caps);
     assert_ne!(other, id);

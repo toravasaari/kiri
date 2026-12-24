@@ -5,8 +5,9 @@
 //! then the top's other pictures, nearest the view first, while their bytes
 //! fit the budget ([`protected`]). A protected picture is never let go of,
 //! and is read again when it was. When the store holds more than the budget,
-//! the others go ([`evictions`]): those of the views that are covered first,
-//! the deepest first, then the top's own, each view's shown longest ago
+//! the others go ([`evictions`]): first the pictures of PDF pages at widths
+//! that nothing plans ([`unplanned_pages`]), then those of the views that are
+//! covered, the deepest first, then the top's own, each view's shown longest ago
 //! first, by the rule the terminal's ledger keeps to as well
 //! (`src/base/budget.rs`). The pager asks the loads for what it wants with
 //! the same set ([`wanted`]), so that a picture is not let go of and asked
@@ -35,7 +36,7 @@ use std::ops::Range;
 
 use crate::base::budget::{self, Candidate};
 use crate::session::loading::{self, Need};
-use crate::typeset::images::{ImageKey, Images, PlacedKey};
+use crate::typeset::images::{ImageError, ImageKey, Images, PlacedKey};
 use crate::typeset::placements::{self, Placed};
 use crate::typeset::reading::engine::{PictureKey, Weight};
 use crate::typeset::style::Line;
@@ -132,11 +133,13 @@ fn bytes_of(held: (&Images, &Copies), key: &ImageKey) -> u64 {
     by_copy(held, key).unwrap_or_else(|| held.0.bytes_of(key))
 }
 
-/// Every byte the budget weighs: the decoded pictures `images` holds and
-/// every copy of `copies`, those a layout holds included.
-pub fn total(images: &Images, copies: &Copies) -> u64 {
+/// Every byte the budget weighs: the decoded pictures `images` holds, every
+/// copy of `copies`, those a layout holds included, and the `prepared` bytes
+/// of the stills prepared off the loop that the encoder holds
+/// (`src/present/encoder/stills.rs`), which are a sum of their own.
+pub fn total(images: &Images, copies: &Copies, prepared: u64) -> u64 {
     let copied = copies.weights.iter().map(|weight| weight.bytes);
-    images.held_bytes().saturating_add(copied.sum())
+    (images.held_bytes().saturating_add(copied.sum())).saturating_add(prepared)
 }
 
 /// What a view noted of its pictures at the end of the last round it was
@@ -366,6 +369,75 @@ pub enum Gone {
     Copy(PictureKey),
 }
 
+/// The pages of a PDF to draw of `wanted`, the images of `planned` to load, as
+/// `ahead` says where the view is: those in view, and then the one below
+/// and the one above, as many as `budget` bytes hold beside the pages in
+/// view, each reckoned as large as the largest of those. None is drawn ahead once
+/// a page of the document has ended at a limit. The pictures `wanted` holds that are not pages, and the
+/// pages held, are as they were. `ahead` is `None` for a document that has no
+/// pages.
+pub fn drawn_ahead(
+    mut wanted: Vec<(usize, Need)>,
+    planned: &[&ImageKey],
+    ahead: Option<loading::Pages>,
+    (images, budget): (&Images, u64),
+) -> Vec<(usize, Need)> {
+    let Some(pages) = ahead else {
+        return wanted;
+    };
+    let is_page = |key: &ImageKey| matches!(key, ImageKey::Page { .. });
+    let limit = (images.iter())
+        .any(|(key, image)| is_page(key) && image.as_ref().is_err_and(ImageError::is_limit));
+    let mut allowed: HashSet<&ImageKey> = pages.in_view.iter().collect();
+    if !limit {
+        let mut bytes = pages.each.saturating_mul(pages.in_view.len() as u64);
+        for key in &pages.ahead {
+            bytes = bytes.saturating_add(pages.each);
+            if bytes > budget {
+                break;
+            }
+            allowed.insert(key);
+        }
+    }
+    wanted.retain(|&(at, need)| {
+        need == Need::Kept || !is_page(planned[at]) || allowed.contains(planned[at])
+    });
+    wanted
+}
+
+/// The pictures of PDF pages that nothing plans, those of the widths a page
+/// had before: they are in no view's note, so [`evictions`] has to be told of
+/// them, and lets them go before any other picture. A page is one that
+/// `planned`, the keys of the plan, names a page of the document of. The one
+/// that stands in for a page in view is left out: for each page in the view of
+/// `top` that has not come, the loaded picture of it nearest in width, which
+/// [`loading::old_before`] shows meanwhile.
+pub fn unplanned_pages<'k>(
+    images: &Images,
+    planned: impl IntoIterator<Item = &'k ImageKey>,
+    top: Option<&Note>,
+) -> Vec<ImageKey> {
+    let planned: HashSet<&ImageKey> = planned.into_iter().collect();
+    let documents: HashSet<usize> = (planned.iter())
+        .filter(|key| matches!(key, ImageKey::Page { .. }))
+        .map(|key| key.document())
+        .collect();
+    let loaded: Vec<&ImageKey> = (images.iter())
+        .filter(|(key, image)| matches!(key, ImageKey::Page { .. }) && image.is_ok())
+        .map(|(key, _)| key)
+        .collect();
+    let stands_in: HashSet<&ImageKey> = (top.into_iter())
+        .flat_map(Note::in_view)
+        .filter(|key| images.get(key).is_none())
+        .filter_map(|key| Some(loading::nearest_width(key, images)?.0))
+        .collect();
+    (loaded.into_iter())
+        .filter(|key| documents.contains(&key.document()))
+        .filter(|key| !planned.contains(key) && !stands_in.contains(key))
+        .cloned()
+        .collect()
+}
+
 /// What goes so that `images` and the copies hold no more than `budget`
 /// bytes together ([`total`]), or as near to it as the protected pictures
 /// and the copies a layout holds let it; nothing when they hold no more.
@@ -373,7 +445,8 @@ pub enum Gone {
 /// last, `None` for a view that has not had a round on top. The copies that
 /// go first are the spare ones of the scale before, those of no view's note
 /// and, when reading mode is off, all of them: nothing draws them. Then
-/// what is not [`protected`] goes, one list for the decoded pictures and
+/// the `unplanned` pictures ([`unplanned_pages`]), shown longest ago first.
+/// Then what is not [`protected`] goes, one list for the decoded pictures and
 /// their spare copies: the pictures of the covered views first, the deepest
 /// view's first, then the top's own, unless it has no note yet; each view's
 /// shown longest ago first, and among those never shown, the ones its lines
@@ -382,12 +455,11 @@ pub enum Gone {
 /// copies that are left go last. A copy a layout holds is counted and never
 /// goes.
 pub fn evictions(
-    images: &Images,
-    copies: &Copies,
+    (images, copies, prepared): (&Images, &Copies, u64),
     budget: u64,
-    deck: &[Option<&Note>],
+    (deck, unplanned): (&[Option<&Note>], &[ImageKey]),
 ) -> Vec<Gone> {
-    let mut total = total(images, copies);
+    let mut total = total(images, copies, prepared);
     let Some((top, below)) = deck.split_last() else {
         return Vec::new();
     };
@@ -396,7 +468,10 @@ pub fn evictions(
     }
     let under = below.last().copied().flatten();
     let return_screen: Vec<ImageKey> = under.into_iter().flat_map(Note::in_view).cloned().collect();
-    let protected = protected((images, copies), budget, *top, &return_screen);
+    // The prepared stills are not let go of here, so the pictures have what
+    // they leave of the budget.
+    let room = budget.saturating_sub(prepared);
+    let protected = protected((images, copies), room, *top, &return_screen);
     let spares = Spares::of(images, copies, deck);
     let mut order = Order {
         total: &mut total,
@@ -411,6 +486,14 @@ pub fn evictions(
             || noted.is_some_and(|noted| !noted.contains(spare.image()))
     };
     order.take((spares.all.iter().filter(early)).map(|spare| spare.candidate(0)));
+    order.take((unplanned.iter().enumerate()).map(|(at, key)| {
+        candidate(
+            Gone::Pixels(key.clone()),
+            images.bytes_of(key),
+            images.used(key),
+            u32::try_from(at).unwrap_or(u32::MAX),
+        )
+    }));
     for note in below.iter().chain([top]).flatten() {
         let list = (note.last_first().into_iter().enumerate())
             .filter(|(_, key)| !protected.contains(*key));
@@ -418,13 +501,12 @@ pub fn evictions(
         for (at, key) in list {
             let tie = u32::try_from(at).unwrap_or(u32::MAX >> 10) << 10;
             if images.get(key).is_some_and(|image| image.is_ok()) {
-                candidates.push(Candidate {
-                    key: Gone::Pixels(key.clone()),
-                    bytes: images.bytes_of(key),
-                    used: images.used(key),
-                    near: false,
+                candidates.push(candidate(
+                    Gone::Pixels(key.clone()),
+                    images.bytes_of(key),
+                    images.used(key),
                     tie,
-                });
+                ));
             }
             let own = spares.of_image(key).enumerate();
             candidates.extend(own.map(|(n, spare)| spare.candidate(tie + 1 + n.min(1000) as u32)));
@@ -433,6 +515,20 @@ pub fn evictions(
     }
     order.take(spares.all.iter().map(|spare| spare.candidate(0)));
     order.gone
+}
+
+/// A candidate of [`evictions`], with `near` false: what must go later goes
+/// in a later call of [`Order::take`] (a covered view's pictures before the
+/// top's, the spare copies that are left last), and [`protected`] pictures are
+/// left out of the views' lists, so no call needs the flag.
+fn candidate(key: Gone, bytes: u64, used: u64, tie: u32) -> Candidate<Gone> {
+    Candidate {
+        key,
+        bytes,
+        used,
+        near: false,
+        tie,
+    }
 }
 
 /// The spare copies, in an order that does not depend on the cache's.
@@ -488,13 +584,12 @@ impl Spare<'_> {
     }
 
     fn candidate(&self, tie: u32) -> Candidate<Gone> {
-        Candidate {
-            key: Gone::Copy(self.weight.key.clone()),
-            bytes: self.weight.bytes,
-            used: self.used,
-            near: false,
+        candidate(
+            Gone::Copy(self.weight.key.clone()),
+            self.weight.bytes,
+            self.used,
             tie,
-        }
+        )
     }
 }
 
@@ -530,22 +625,22 @@ impl Order<'_> {
 }
 
 /// Whether a round that ends now would let something go: when `images` and
-/// the copies of reading mode, those a layout holds included (as [`total`]
-/// counts them), together hold more than `budget` bytes,
-/// and either a spare copy would go or the note `top` makes of the view on
+/// the copies of reading mode, those a layout holds included, and the stills
+/// prepared off the loop (as [`total`] counts them), together hold more than
+/// `budget` bytes, and either a spare copy would go or the note `top` makes of the view on
 /// top has pictures that are not [`protected`], with the return screen
 /// `return_screen` kept. As eviction runs when a round starts, a
 /// round in which nothing arrives would hold them all as long as it lasts,
 /// as the first does when every picture was read before the pager opened;
 /// the pager ends such a round. `top` is called only when the store is
 /// over the budget, so that otherwise no line is walked.
-pub fn lets_go(
-    (images, copies): (&Images, &Copies),
+pub fn lets_go<'k>(
+    (images, copies, prepared): (&Images, &Copies, u64),
     budget: u64,
     top: impl FnOnce() -> Note,
-    return_screen: &[ImageKey],
+    (return_screen, planned): (&[ImageKey], impl IntoIterator<Item = &'k ImageKey>),
 ) -> bool {
-    if total(images, copies) <= budget {
+    if total(images, copies, prepared) <= budget {
         return false;
     }
     let under = Note {
@@ -556,7 +651,10 @@ pub fn lets_go(
         may_go: Vec::new(),
         cut: false,
     };
-    !evictions(images, copies, budget, &[Some(&under), Some(&top())]).is_empty()
+    let top = top();
+    let unplanned = unplanned_pages(images, planned, Some(&top));
+    let deck = [Some(&under), Some(&top)];
+    !evictions((images, copies, prepared), budget, (&deck, &unplanned)).is_empty()
 }
 
 #[cfg(test)]

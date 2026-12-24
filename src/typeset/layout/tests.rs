@@ -2,7 +2,7 @@ use super::*;
 use crate::typeset::driver::{Content, content, layout};
 use crate::typeset::images::Placeholder;
 use crate::typeset::locate::Map;
-use crate::typeset::model::Document;
+use crate::typeset::model::{Block, Document};
 use crate::typeset::parse::parse;
 use crate::typeset::style::text;
 use crate::typeset::theme::BarColor;
@@ -29,7 +29,7 @@ fn plain_headings_have_no_text_sizing() {
     assert!(lines.iter().all(|line| line.rows() == 1), "{lines:?}");
     let mut out = Vec::new();
     let sending = crate::present::adapter::Sending::default();
-    crate::present::render::render(&document, &inputs, &sending, &mut out).unwrap();
+    crate::present::render::render(&document, &inputs, (&sending, &mut 0), &mut out).unwrap();
     let out = String::from_utf8(out).unwrap();
     assert!(!out.contains("\x1b]66;"), "{out:?}");
 }
@@ -146,12 +146,12 @@ fn loading(key: impl Into<ImageKey>, placeholder: Placeholder) -> Inputs {
 
 /// The pixels of an image of `width` × `height`.
 fn pixels(width: u32, height: u32) -> crate::typeset::images::Source {
-    crate::typeset::images::Source::Raster(::image::RgbaImage::new(width, height))
+    crate::typeset::images::Source::Raster((::image::RgbaImage::new(width, height)).into())
 }
 
 #[test]
 fn an_image_that_loads_shows_its_old_image_at_its_size_and_the_band_in_the_blank_line_below() {
-    let inputs = loading("a.png", Placeholder::Dimmed(pixels(40, 30)));
+    let inputs = loading("a.png", Placeholder::Old(pixels(40, 30)));
     assert_eq!(
         shown("Above\n\n![a](a.png)\n\nBelow\n", &inputs),
         [
@@ -187,7 +187,7 @@ fn a_terminal_that_places_no_band_gets_the_loading_data_and_no_band() {
         };
         let mut inputs = Inputs::new(caps);
         let key = inputs.drawn("a.png");
-        inputs.images.wait(key, Placeholder::Dimmed(pixels(40, 30)));
+        inputs.images.wait(key, Placeholder::Old(pixels(40, 30)));
         let lines = layout(&parse(source), &inputs);
         let loading: Vec<_> = lines
             .iter()
@@ -204,7 +204,7 @@ fn a_terminal_that_places_no_band_gets_the_loading_data_and_no_band() {
 
 #[test]
 fn without_a_blank_line_below_the_band_goes_over_the_bottom_of_the_last_row() {
-    let inputs = loading("a.png", Placeholder::Dimmed(pixels(40, 30)));
+    let inputs = loading("a.png", Placeholder::Old(pixels(40, 30)));
     // At the end, and in a tight list, after the bullet.
     assert_eq!(
         shown("Above\n\n![a](a.png)\n", &inputs),
@@ -222,7 +222,7 @@ fn without_a_blank_line_below_the_band_goes_over_the_bottom_of_the_last_row() {
 
 #[test]
 fn a_placeholder_takes_the_size_the_old_image_had_and_the_new_block_asks_for() {
-    let inputs = loading("a.png", Placeholder::Dimmed(pixels(40, 30)));
+    let inputs = loading("a.png", Placeholder::Old(pixels(40, 30)));
     assert_eq!(
         shown("<img src=\"a.png\" width=\"80\">\n", &inputs),
         [
@@ -268,7 +268,7 @@ fn band_of(lines: &[Line]) -> (usize, String, usize) {
 
 #[test]
 fn a_band_tells_which_image_loads_and_the_lines_above_it_that_show_it() {
-    let inputs = loading("a.png", Placeholder::Dimmed(pixels(40, 30)));
+    let inputs = loading("a.png", Placeholder::Old(pixels(40, 30)));
     // On the blank line below the two rows of the image.
     let below = layout(&parse("Above\n\n![a](a.png)\n\nBelow\n"), &inputs);
     assert_eq!(band_of(&below), (4, "a.png".to_owned(), 2));
@@ -314,8 +314,8 @@ fn an_image_that_failed_and_loads_again_shows_its_old_image_as_a_reload_does() {
     failed.images.insert("a.png", Err(ImageError::Remote));
     failed
         .images
-        .wait("a.png".into(), Placeholder::Dimmed(pixels(40, 30)));
-    let reloading = loading("a.png", Placeholder::Dimmed(pixels(40, 30)));
+        .wait("a.png".into(), Placeholder::Old(pixels(40, 30)));
+    let reloading = loading("a.png", Placeholder::Old(pixels(40, 30)));
     let lines = shown(source, &failed);
     assert_eq!(lines, shown(source, &reloading));
     assert!(lines[0].starts_with("Placeholder a.png 4×2"), "{lines:?}");
@@ -326,7 +326,7 @@ fn nothing_tells_of_a_load_where_the_terminal_draws_no_images() {
     let mut inputs = Inputs::new(Capabilities::ansi(60));
     inputs
         .images
-        .wait("a.png".into(), Placeholder::Dimmed(pixels(40, 30)));
+        .wait("a.png".into(), Placeholder::Old(pixels(40, 30)));
     let lines = shown("![a picture](a.png)\n", &inputs);
     assert_eq!(lines.len(), 1, "{lines:?}");
 }
@@ -410,7 +410,7 @@ fn a_formula_wider_than_the_room_fills_it() {
 #[test]
 fn a_formula_that_loads_is_centred_with_its_band() {
     let key = ImageKey::rendered("math", "x\n");
-    let inputs = loading(key, Placeholder::Dimmed(pixels(40, 20)));
+    let inputs = loading(key, Placeholder::Old(pixels(40, 20)));
     assert_eq!(
         shown("$$x$$\n\nBelow\n", &inputs),
         [
@@ -1283,7 +1283,8 @@ fn a_frame_with_an_evicted_picture_in_view_and_none_in_the_terminal_draws() {
             let draw = |inputs: &Inputs| {
                 let sending = crate::present::adapter::Sending::default();
                 let mut out = Vec::new();
-                let drawn = crate::present::render::render(&document, inputs, &sending, &mut out);
+                let drawn =
+                    crate::present::render::render(&document, inputs, (&sending, &mut 0), &mut out);
                 (
                     drawn.map(|_| ()),
                     String::from_utf8_lossy(&out).into_owned(),
@@ -1309,4 +1310,404 @@ fn a_frame_with_an_evicted_picture_in_view_and_none_in_the_terminal_draws() {
             }
         }
     }
+}
+
+/// Three pages of different sizes, the last a tall one, as blocks.
+fn three_pages() -> Document {
+    use crate::typeset::model::PdfPage;
+    let pages = [(595.0, 842.0), (842.0, 595.0), (600.0, 6000.0)];
+    let blocks = (pages.iter().enumerate())
+        .map(|(at, &(width, height))| Block::PdfPage(PdfPage::new(at + 1, width, height)))
+        .collect();
+    Document::new(blocks)
+}
+
+/// Kitty, 60 columns of cells of 10 × 20 pixels.
+fn page_inputs() -> Inputs {
+    Inputs::new(Capabilities {
+        cell_pixels: Some((10, 20)),
+        ..Capabilities::kitty(60)
+    })
+}
+
+/// The pictures the lines show, each once, in order: its key, what it
+/// shows, its columns and rows, and how many of its rows the lines have.
+fn pictures(lines: &[crate::typeset::style::Line]) -> Vec<(String, u16, u16, usize)> {
+    let mut found: Vec<(String, u16, u16, usize)> = Vec::new();
+    for row in lines.iter().filter_map(|line| line.image.as_ref()) {
+        let (key, size) = (row.placement.key.to_string(), row.placement.size);
+        match found.last_mut() {
+            Some(last) if last.0 == key => last.3 += 1,
+            _ => found.push((key, size.columns, size.rows, 1)),
+        }
+    }
+    found
+}
+
+#[test]
+fn three_pdf_pages_are_three_blocks_no_wider_than_the_window_and_no_taller_than_an_image() {
+    let (document, inputs) = (three_pages(), page_inputs());
+    let lines = layout(&document, &inputs);
+    // 600 pixels wide: A4 is 849 tall, 43 rows; landscape 425 tall, 22 rows;
+    // the tall one would be 6000 pixels, 300 rows, and is shrunk to 297.
+    assert_eq!(
+        pictures(&lines),
+        [
+            ("page 1".to_owned(), 60, 43, 43),
+            ("page 2".to_owned(), 60, 22, 22),
+            ("page 3".to_owned(), 60, 297, 297),
+        ]
+    );
+}
+
+/// The cells of spaces before the picture on each line that shows one.
+fn pads(lines: &[crate::typeset::style::Line]) -> Vec<usize> {
+    let pad = |line: &crate::typeset::style::Line| {
+        let spaces = line
+            .spans
+            .iter()
+            .take_while(|span| span.text.trim().is_empty());
+        spaces.map(|span| span.text.len()).sum()
+    };
+    let shown = lines.iter().filter(|line| line.image.is_some());
+    shown.map(pad).collect()
+}
+
+/// The one-page PDF of an A4 page on kitty, `columns` columns of 10 x 20
+/// pixel cells.
+fn a4_on(columns: u16) -> (Document, Inputs) {
+    use crate::typeset::model::PdfPage;
+    let page = Block::PdfPage(PdfPage::new(1, 595.28, 841.89));
+    let caps = Capabilities {
+        cell_pixels: Some((10, 20)),
+        ..Capabilities::kitty(columns)
+    };
+    (Document::new(vec![page]), Inputs::new(caps))
+}
+
+#[test]
+fn a_page_narrower_than_the_window_stands_in_the_middle_of_it() {
+    // A4 is 794 pixels wide, 80 cells. The text column is at most 100 wide,
+    // but a page is centred in the window.
+    // Past the 297 cells an image may cover, the middle is still the window's.
+    for (columns, pad) in [(100, 10), (200, 60), (400, 160)] {
+        let (document, inputs) = a4_on(columns);
+        let lines = layout(&document, &inputs);
+        let found = pads(&lines);
+        assert_eq!(found, vec![pad; 57], "{columns} columns");
+    }
+    // In a window narrower than the page there is nothing to pad.
+    let (document, inputs) = a4_on(40);
+    assert!(
+        pads(&layout(&document, &inputs))
+            .iter()
+            .all(|&pad| pad == 0)
+    );
+}
+
+#[test]
+fn a_page_that_loads_is_centred_with_its_band() {
+    use crate::typeset::images::{ImageKey, Placeholder};
+    let (document, mut inputs) = a4_on(100);
+    let page = match &document.blocks[0] {
+        Block::PdfPage(page) => *page,
+        other => panic!("{other:?}"),
+    };
+    let key = ImageKey::page(&page, inputs.page_room());
+    inputs.images.wait(key, Placeholder::Unsized);
+    let lines = layout(&document, &inputs);
+    let loading = lines.iter().find_map(|line| line.loading.as_deref());
+    let band = loading.and_then(|loading| loading.band.as_ref());
+    assert_eq!(band.map(|band| band.indent), Some(10));
+}
+
+#[test]
+fn the_key_of_a_page_has_the_width_of_its_box() {
+    let lines = layout(&three_pages(), &page_inputs());
+    let key = |lines: &[crate::typeset::style::Line], at: usize| {
+        let images = lines.iter().filter_map(|line| line.image.as_ref());
+        images.map(|row| row.placement.key.clone()).nth(at)
+    };
+    let at = |width| ImageKey::Page {
+        document: 0,
+        number: 1,
+        width,
+    };
+    // 60 columns of 10 pixels are 600; the tall page's picture is 5930 pixels
+    // tall, 593 wide, and its strip makes the box 297 rows.
+    assert_eq!(key(&lines, 0), Some(at(600).into()));
+    let tall = ImageKey::Page {
+        document: 0,
+        number: 3,
+        width: 593,
+    };
+    let images = lines.iter().filter_map(|line| line.image.as_ref());
+    assert!(
+        images
+            .into_iter()
+            .any(|row| row.placement.key == tall.clone().into())
+    );
+    // A column more is 610 pixels, a key of its own, and so is each column.
+    let mut wider = page_inputs();
+    wider.caps.width = 61;
+    assert_eq!(
+        key(&layout(&three_pages(), &wider), 0),
+        Some(at(610).into())
+    );
+    wider.caps.width = 67;
+    assert_eq!(
+        key(&layout(&three_pages(), &wider), 0),
+        Some(at(670).into())
+    );
+}
+
+#[test]
+fn a_page_shows_what_is_there_of_it_in_its_box() {
+    let (document, mut inputs) = (three_pages(), page_inputs());
+    let key = |width| ImageKey::Page {
+        document: 0,
+        number: 1,
+        width,
+    };
+    let shows = |inputs: &Inputs| {
+        let lines = layout(&three_pages(), inputs);
+        let row = lines.iter().find_map(|line| line.image.as_ref())?;
+        let band = lines.iter().any(|line| line.loading.is_some());
+        Some((row.placement.shows, row.placement.size.rows, band))
+    };
+    use crate::typeset::images::size::Shows;
+    // Nothing yet: the box, with no band, as nothing is loading.
+    assert_eq!(shows(&inputs), Some((Shows::Placeholder, 43, false)));
+    // Loading: the box and the band.
+    inputs.images.wait(key(600), Placeholder::Unsized);
+    assert_eq!(shows(&inputs), Some((Shows::Placeholder, 43, true)));
+    // The picture of the width before, dimmed, in the box of the new width.
+    let mut resized = page_inputs();
+    resized
+        .images
+        .wait(key(600), Placeholder::Old(pixels(576, 800)));
+    assert_eq!(shows(&resized), Some((Shows::Placeholder, 43, true)));
+    // Drawn: the picture itself.
+    let mut drawn = page_inputs();
+    drawn.images.insert(key(600), Ok(pixels(600, 849)));
+    assert_eq!(shows(&drawn), Some((Shows::Image, 43, false)));
+    let _ = document;
+}
+
+#[test]
+fn a_page_that_failed_shows_why_in_its_place() {
+    let mut inputs = page_inputs();
+    let key = ImageKey::Page {
+        document: 0,
+        number: 1,
+        width: 600,
+    };
+    let error = crate::typeset::images::ImageError::Corrupt("too slow".into());
+    inputs.images.insert(key, Err(error));
+    let lines = layout(&three_pages(), &inputs);
+    let texts: Vec<String> = lines.iter().map(|line| text(&line.spans)).collect();
+    assert!(
+        texts.iter().any(|line| line.contains("too slow")),
+        "{texts:?}"
+    );
+    assert_eq!(pictures(&lines).len(), 2, "the other pages are drawn");
+}
+
+#[test]
+fn the_planner_and_the_layout_make_the_same_key_for_a_page() {
+    use crate::typeset::images::plan::keys;
+    use crate::typeset::images::{Looks, Part, size::PageRoom};
+    let (document, inputs) = (three_pages(), page_inputs());
+    let looks = Looks {
+        page: PageRoom::of(&inputs.caps),
+        ..Looks::default()
+    };
+    let part = Part {
+        document: &document,
+        number: 0,
+        base: std::path::Path::new(""),
+        by_line: false,
+        inline_images: false,
+    };
+    let planned = keys(
+        &[part],
+        &crate::typeset::diagrams::renderer::NoRenderer,
+        &looks,
+    );
+    let laid: Vec<String> = pictures(&layout(&document, &inputs))
+        .into_iter()
+        .map(|picture| picture.0)
+        .collect();
+    let named: Vec<String> = planned.iter().map(ToString::to_string).collect();
+    assert_eq!(named, laid);
+    assert_eq!(
+        planned[0],
+        ImageKey::Page {
+            document: 0,
+            number: 1,
+            width: 600
+        }
+    );
+    assert_eq!(planned.len(), 3);
+}
+
+/// The rows the lines of `lines` take together, as the view adds them up.
+fn rows_taken(lines: &[crate::typeset::style::Line]) -> usize {
+    lines.iter().map(|line| usize::from(line.rows())).sum()
+}
+
+#[test]
+fn a_far_page_is_a_few_stand_in_lines_as_tall_as_its_rows_and_never_taller_than_the_window() {
+    use crate::typeset::inputs::NearPages;
+    let document = three_pages();
+    let base = layout(&document, &page_inputs());
+    let mut inputs = page_inputs();
+    // The window has 20 rows, and page 2 is the near one.
+    inputs.near_pages = Some(NearPages {
+        pages: 2..=2,
+        rows: 20,
+    });
+    let lines = layout(&document, &inputs);
+    // The same height, with far fewer lines: page 1 of 43 rows is 20, 20 and
+    // 3, page 3 of 297 rows is fourteen of 20 and one of 17.
+    assert_eq!(rows_taken(&lines), rows_taken(&base));
+    let stand_ins: Vec<u8> = (lines.iter())
+        .filter(|line| line.stand_in > 0)
+        .map(|line| line.stand_in)
+        .collect();
+    let mut want = vec![20, 20, 3];
+    want.extend([20; 14]);
+    want.push(17);
+    assert_eq!(stand_ins, want);
+    // Only the near page keeps its picture's rows, and a stand-in shows
+    // nothing.
+    assert_eq!(
+        pictures(&lines),
+        [("page 2".to_owned(), 60, 22, 22)],
+        "the near page is its rows"
+    );
+    assert!(
+        (lines.iter().filter(|line| line.stand_in > 0)).all(|line| line.is_blank()),
+        "a stand-in is blank"
+    );
+}
+
+#[test]
+fn a_page_that_failed_keeps_its_error_lines_when_it_is_far() {
+    use crate::typeset::images::ImageError;
+    use crate::typeset::inputs::NearPages;
+    let document = three_pages();
+    let mut inputs = page_inputs();
+    inputs.near_pages = Some(NearPages {
+        pages: 2..=2,
+        rows: 20,
+    });
+    let key = ImageKey::Page {
+        document: 0,
+        number: 1,
+        width: 600,
+    };
+    inputs
+        .images
+        .insert(key, Err(ImageError::PageLimit("too slow".into())));
+    let lines = layout(&document, &inputs);
+    // Its error lines, as when it is near, and no stand-in among them.
+    let first = lines.iter().find(|line| !line.is_blank()).unwrap();
+    let text: String = first.spans.iter().map(|span| span.text.as_str()).collect();
+    assert!(text.contains("page 1"), "{text}");
+    assert_eq!(lines.iter().filter(|line| line.stand_in > 0).count(), 15);
+}
+
+#[test]
+fn without_a_near_pages_choice_every_page_is_its_rows() {
+    let lines = layout(&three_pages(), &page_inputs());
+    assert!(lines.iter().all(|line| line.stand_in == 0));
+}
+
+/// The kinds of the lines in runs: `P` a picture's row, `E` a line of text
+/// such as a failed page's, and `_` a blank line.
+fn runs_of_kinds(lines: &[crate::typeset::style::Line]) -> String {
+    let mut runs = String::new();
+    for line in lines {
+        let kind = match (line.is_blank(), line.image.is_some()) {
+            (true, _) => '_',
+            (false, true) => 'P',
+            (false, false) => 'E',
+        };
+        if !runs.ends_with(kind) {
+            runs.push(kind);
+        }
+    }
+    runs
+}
+
+#[test]
+fn drawn_pages_have_no_blank_line_between_them_and_a_failed_page_stands_apart() {
+    // Three pages, 600 pixels wide, 600, 600 and 593 wide as the window has
+    // them; a page that fails is its error, and the blank lines are those
+    // of the pages that stand apart.
+    let failed = |number: usize, width: u32| {
+        let mut inputs = page_inputs();
+        let key = ImageKey::Page {
+            document: 0,
+            number,
+            width,
+        };
+        inputs
+            .images
+            .insert(key, Err(ImageError::PageLimit("too slow".into())));
+        inputs
+    };
+    let runs = |inputs: &Inputs| runs_of_kinds(&layout(&three_pages(), inputs));
+    assert_eq!(runs(&page_inputs()), "P");
+    assert_eq!(runs(&failed(2, 600)), "P_E_P");
+    assert_eq!(runs(&failed(1, 600)), "E_P");
+    assert_eq!(runs(&failed(3, 593)), "P_E");
+    // Two in a row each stand apart, as does one after a drawn page.
+    let mut two = failed(1, 600);
+    two.images.insert(
+        ImageKey::Page {
+            document: 0,
+            number: 2,
+            width: 600,
+        },
+        Err(ImageError::PageLimit("too slow".into())),
+    );
+    assert_eq!(runs(&two), "E_E_P");
+}
+
+#[test]
+fn an_undrawn_page_is_an_empty_box_whose_rows_cover_the_strip_under_its_picture() {
+    use crate::typeset::images::size::{Shows, page_strip};
+    // No picture is loaded: the page is a placeholder box of rows, the picture's
+    // rows and the strip's under them, all of one placement. Its picture is 200
+    // pixels, a whole number of rows, so that the strip takes a row of its own.
+    use crate::typeset::model::PdfPage;
+    let page = Document::new(vec![Block::PdfPage(PdfPage::new(1, 600.0, 200.0))]);
+    let lines = layout(&page, &page_inputs());
+    let rows: Vec<_> = lines
+        .iter()
+        .filter_map(|line| line.image.as_ref())
+        .collect();
+    let first = rows[0].placement.clone();
+    assert_eq!(first.shows, Shows::Placeholder);
+    assert_eq!(first.size.height, 200);
+    let block: Vec<_> = rows
+        .iter()
+        .take_while(|row| Rc::ptr_eq(&row.placement, &first))
+        .collect();
+    let picture = first.size.height;
+    let strip = page_strip(20);
+    assert_eq!(
+        block.len(),
+        usize::from(first.size.rows),
+        "one line per row"
+    );
+    assert_eq!(
+        u32::from(first.size.rows),
+        (picture + strip).div_ceil(20),
+        "the rows take the picture and the strip under it"
+    );
+    assert_eq!(block.last().unwrap().row, first.size.rows - 1);
+    assert_eq!(block[0].row, 0);
 }

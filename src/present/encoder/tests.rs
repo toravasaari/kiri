@@ -18,7 +18,7 @@ const INK: Ink = Ink {
 
 /// `key` placed over `columns` × `rows` cells of 10 × 20 pixels,
 /// showing `shows`.
-fn placed(key: &str, columns: u16, rows: u16, shows: Shows) -> Placement {
+pub(super) fn placed(key: &str, columns: u16, rows: u16, shows: Shows) -> Placement {
     Placement::block(
         ImageKey::from(key),
         Size {
@@ -37,7 +37,7 @@ fn playing(playback: Playback) -> Capabilities {
 }
 
 /// A kitty terminal where no one plays an animation.
-fn caps() -> Capabilities {
+pub(crate) fn caps() -> Capabilities {
     Capabilities {
         cell_pixels: Some((10, 20)),
         playback: Playback::None,
@@ -66,7 +66,6 @@ fn the_overlays_of_frames_gone_by_are_dropped() {
             fonts: Rc::new(crate::typeset::reading::Fonts::fixture()),
             wide: crate::typeset::reading::page::Wide::Wrap,
             snap: false,
-            zoom: 100,
         }),
         ..Inputs::new(Capabilities {
             cell_pixels: Some((10, 20)),
@@ -127,7 +126,6 @@ fn two_pages_with_the_same_hash_have_their_own_overlays() {
             fonts: Rc::new(crate::typeset::reading::Fonts::fixture()),
             wide: crate::typeset::reading::page::Wide::Wrap,
             snap: false,
-            zoom: 100,
         }),
         ..Inputs::new(Capabilities {
             cell_pixels: Some((10, 20)),
@@ -198,7 +196,6 @@ fn a_page_let_go_far_from_the_view_is_not_held_by_the_encoder() {
             fonts: Rc::new(crate::typeset::reading::Fonts::fixture()),
             wide: crate::typeset::reading::page::Wide::Wrap,
             snap: false,
-            zoom: 100,
         }),
         ..Inputs::new(Capabilities {
             cell_pixels: Some((10, 20)),
@@ -237,7 +234,6 @@ fn reading_lines(source: &str, images: Images) -> Vec<Line> {
             fonts: Rc::new(crate::typeset::reading::Fonts::fixture()),
             wide: crate::typeset::reading::page::Wide::Wrap,
             snap: false,
-            zoom: 100,
         }),
         images,
         ..Inputs::new(caps())
@@ -260,7 +256,7 @@ fn a_page_whose_picture_far_below_comes() -> (Vec<Line>, Vec<Line>, Images) {
     let come = || {
         let mut images = Images::new();
         let pixels = RgbaImage::from_pixel(40, 40, image::Rgba([0, 0, 255, 255]));
-        images.insert("far.png", Ok(Source::Raster(pixels)));
+        images.insert("far.png", Ok(Source::Raster((pixels).into())));
         images
     };
     let before = reading_lines(&source, loading);
@@ -414,7 +410,7 @@ fn a_delete_that_fails_halfway_after_a_page_is_laid_out_again_keeps_the_part_tha
     );
     for (name, rgba) in [("a.png", RED), ("b.png", BLUE)] {
         let pixels = RgbaImage::from_pixel(20, 20, image::Rgba(rgba));
-        images.insert(name, Ok(Source::Raster(pixels)));
+        images.insert(name, Ok(Source::Raster((pixels).into())));
     }
     let caps = caps();
     let mut encoder = Encoder::new();
@@ -472,10 +468,52 @@ fn a_delete_that_fails_halfway_after_a_page_is_laid_out_again_keeps_the_part_tha
 }
 
 #[test]
+fn the_stand_in_of_a_page_is_the_old_picture_scaled_and_plain() {
+    let mut images = Images::new();
+    let red = RgbaImage::from_pixel(20, 20, image::Rgba([255, 0, 0, 200]));
+    let stand = || Placeholder::Old(Source::Raster((red.clone()).into()));
+    let page = ImageKey::Page {
+        document: 0,
+        number: 1,
+        width: 200,
+    };
+    let size = Size {
+        width: 20,
+        height: 20,
+        columns: 2,
+        rows: 1,
+    };
+    images.wait(page.clone(), stand());
+    let held = |key: ImageKey, images: &Images| {
+        let placement = Placement::block(key, size, Shows::Placeholder);
+        let none = (&HashMap::new(), &HashMap::new());
+        let scaled = Scaled::new(
+            &placement,
+            images,
+            none,
+            (10, 20),
+            None,
+            None,
+            &HashMap::new(),
+        );
+        scaled.unwrap().pixels.get_pixel(5, 5).0
+    };
+    // The page's stand-in keeps its colours, as the drawing of the page will have.
+    assert_eq!(held(page, &images), [255, 0, 0, 200]);
+    // A diagram's old drawing is paler, as before.
+    let diagram = ImageKey::diagram("mermaid", "a", 9, 0);
+    images.wait(diagram.clone(), stand());
+    assert_eq!(held(diagram, &images), [255, 0, 0, 120]);
+}
+
+#[test]
 fn a_placeholder_is_the_old_image_dimmed() {
     let mut images = Images::new();
     let red = RgbaImage::from_pixel(20, 20, image::Rgba([255, 0, 0, 200]));
-    images.wait("a.png".into(), Placeholder::Dimmed(Source::Raster(red)));
+    images.wait(
+        "a.png".into(),
+        Placeholder::Old(Source::Raster((red).into())),
+    );
     let dimmed = Scaled::new(
         &placed("a.png", 2, 1, Shows::Placeholder),
         &images,
@@ -521,7 +559,7 @@ fn animated(gaps: [u64; 3], plays: Plays) -> Source {
 }
 
 /// The graphics sequences in `out`, one string each.
-fn sequences(out: &[u8]) -> Vec<String> {
+pub(super) fn sequences(out: &[u8]) -> Vec<String> {
     let out = String::from_utf8_lossy(out);
     out.split("\x1b_G")
         .skip(1)
@@ -530,7 +568,7 @@ fn sequences(out: &[u8]) -> Vec<String> {
 }
 
 /// The part of a sequence before its data.
-fn keys(sequence: &str) -> &str {
+pub(super) fn keys(sequence: &str) -> &str {
     sequence.split(';').next().unwrap()
 }
 
@@ -615,7 +653,7 @@ fn a_frame_sent_has_the_still_with_its_pixels_sent_too() {
     let mut images = Images::new();
     images.insert("a.gif", Ok(animated([100, 200, 300], Plays::Forever)));
     let red = RgbaImage::from_pixel(20, 20, image::Rgba([255, 0, 0, 255]));
-    images.insert("b.png", Ok(Source::Raster(red)));
+    images.insert("b.png", Ok(Source::Raster((red).into())));
     let frame = placed("a.gif", 2, 1, Shows::Image);
     let still = placed("b.png", 2, 1, Shows::Image);
     let mut encoder = Encoder::with(Sending::default(), &caps);
@@ -862,7 +900,7 @@ fn embedding(placement: &Placement) -> Line {
 fn an_embed_lies_on_its_canvas_where_its_placement_says_and_is_cut_there() {
     let mut images = Images::new();
     let red = RgbaImage::from_pixel(4, 6, image::Rgba([255, 0, 0, 255]));
-    images.insert("e.png", Ok(Source::Raster(red)));
+    images.insert("e.png", Ok(Source::Raster((red).into())));
     let mut placement = placed("e.png", 2, 1, Shows::Image);
     placement.size.width = 4;
     placement.size.height = 6;
@@ -894,7 +932,7 @@ fn an_embed_lies_on_its_canvas_where_its_placement_says_and_is_cut_there() {
 fn canvas_of(placement: &Placement, cell: (u16, u16)) -> RgbaImage {
     let mut images = Images::new();
     let red = RgbaImage::from_pixel(10, 10, image::Rgba([255, 0, 0, 255]));
-    images.insert("e.png", Ok(Source::Raster(red)));
+    images.insert("e.png", Ok(Source::Raster((red).into())));
     let frame = frame_of(placement, &caps());
     let pages = (&Pages::new(), &Overlays::new());
     Scaled::new(
@@ -978,7 +1016,7 @@ fn a_frame_is_drawn_over_an_image_that_reaches_the_edge_of_its_cells() {
     placement.at = (0, 0);
     let mut images = Images::new();
     let red = RgbaImage::from_pixel(10, 20, image::Rgba([255, 0, 0, 255]));
-    images.insert("e.png", Ok(Source::Raster(red)));
+    images.insert("e.png", Ok(Source::Raster((red).into())));
     let pages = (&Pages::new(), &Overlays::new());
     let at = |placement: &Placement| {
         let frame = frame_of(placement, &caps());
@@ -1008,8 +1046,11 @@ fn a_frame_is_drawn_over_an_image_that_reaches_the_edge_of_its_cells() {
 fn the_images_of_embeds_are_kept_and_those_of_embeds_gone_are_deleted() {
     let mut images = Images::new();
     let red = RgbaImage::from_pixel(20, 20, image::Rgba([255, 0, 0, 255]));
-    images.insert("old.png", Ok(Source::Raster(red.clone())));
-    images.insert("new.png", Ok(Source::Raster(RgbaImage::new(20, 20))));
+    images.insert("old.png", Ok(Source::Raster((red.clone()).into())));
+    images.insert(
+        "new.png",
+        Ok(Source::Raster((RgbaImage::new(20, 20)).into())),
+    );
     let old = embedding(&placed("old.png", 2, 1, Shows::Image));
     let mut encoder = Encoder::new();
     let mut out = Vec::new();
@@ -1044,8 +1085,11 @@ fn built_frames() -> Rc<Vec<RgbaImage>> {
 fn keep_views_holds_the_ids_of_the_lines_below() {
     let mut images = Images::new();
     let red = RgbaImage::from_pixel(20, 20, image::Rgba([255, 0, 0, 255]));
-    images.insert("below.png", Ok(Source::Raster(red.clone())));
-    images.insert("top.png", Ok(Source::Raster(RgbaImage::new(20, 20))));
+    images.insert("below.png", Ok(Source::Raster((red.clone()).into())));
+    images.insert(
+        "top.png",
+        Ok(Source::Raster((RgbaImage::new(20, 20)).into())),
+    );
     let below = embedding(&placed("below.png", 2, 1, Shows::Image));
     let top = embedding(&placed("top.png", 2, 1, Shows::Image));
     let (mut encoder, mut out) = (Encoder::new(), Vec::new());
@@ -1072,7 +1116,10 @@ fn keep_views_holds_the_ids_of_the_lines_below() {
 #[test]
 fn keep_views_drops_the_built_frames_and_pages_of_the_lines_below() {
     let mut images = Images::new();
-    images.insert("below.png", Ok(Source::Raster(RgbaImage::new(20, 20))));
+    images.insert(
+        "below.png",
+        Ok(Source::Raster((RgbaImage::new(20, 20)).into())),
+    );
     let placement = placed("below.png", 2, 1, Shows::Image);
     let below = embedding(&placement);
     let (mut encoder, mut out) = (Encoder::new(), Vec::new());
@@ -1107,7 +1154,7 @@ impl Write for Refuses {
 fn images_whose_deletion_failed_are_deleted_by_the_next_try() {
     let mut images = Images::new();
     let red = RgbaImage::from_pixel(20, 20, image::Rgba([255, 0, 0, 255]));
-    images.insert("old.png", Ok(Source::Raster(red)));
+    images.insert("old.png", Ok(Source::Raster((red).into())));
     let old = embedding(&placed("old.png", 2, 1, Shows::Image));
     let Some(embed) = &old.spans[0].embed else {
         panic!("an embed")
@@ -1152,11 +1199,9 @@ fn a_delete_that_fails_halfway_forgets_the_first_and_keeps_the_second() {
     let (mut images, first) = red();
     images.insert(
         "b.png",
-        Ok(Source::Raster(RgbaImage::from_pixel(
-            20,
-            20,
-            image::Rgba(BLUE),
-        ))),
+        Ok(Source::Raster(
+            (RgbaImage::from_pixel(20, 20, image::Rgba(BLUE))).into(),
+        )),
     );
     let second = placed("b.png", 2, 1, Shows::Image);
     let mut encoder = Encoder::new();
@@ -1188,7 +1233,7 @@ fn a_delete_that_fails_halfway_forgets_the_first_and_keeps_the_second() {
 fn an_image_held_for_other_cells_is_sent_again() {
     let mut images = Images::new();
     let red = RgbaImage::from_pixel(20, 20, image::Rgba([255, 0, 0, 255]));
-    images.insert("square.png", Ok(Source::Raster(red)));
+    images.insert("square.png", Ok(Source::Raster((red).into())));
     let placement = Placement::block(
         ImageKey::from("square.png"),
         Size {
@@ -1227,8 +1272,8 @@ fn an_image_held_for_other_cells_is_sent_again() {
 fn a_lost_image_is_sent_again_once_for_all_its_placements() {
     let mut images = Images::new();
     let red = RgbaImage::from_pixel(20, 20, image::Rgba([255, 0, 0, 255]));
-    images.insert("a.png", Ok(Source::Raster(red.clone())));
-    images.insert("b.png", Ok(Source::Raster(red)));
+    images.insert("a.png", Ok(Source::Raster((red.clone()).into())));
+    images.insert("b.png", Ok(Source::Raster((red).into())));
     let (a, b) = (
         placed("a.png", 2, 1, Shows::Image),
         placed("b.png", 2, 1, Shows::Image),
@@ -1264,7 +1309,7 @@ fn a_still_with_one_translucent_pixel_goes_as_four_bytes_a_pixel() {
     let mut images = Images::new();
     let mut pixels = RgbaImage::from_pixel(20, 20, image::Rgba([255, 0, 0, 255]));
     pixels.put_pixel(7, 3, image::Rgba([255, 0, 0, 254]));
-    images.insert("a.png", Ok(Source::Raster(pixels)));
+    images.insert("a.png", Ok(Source::Raster((pixels).into())));
     let placement = placed("a.png", 2, 1, Shows::Image);
     let mut encoder = Encoder::new();
     let mut out = Vec::new();
@@ -1330,7 +1375,7 @@ fn the_id_does_not_depend_on_the_format() {
 }
 
 /// `caps()` with graphics wrapped for tmux.
-fn through_tmux() -> Capabilities {
+pub(super) fn through_tmux() -> Capabilities {
     Capabilities {
         carrier: crate::typeset::caps::Carrier::tmux(),
         ..caps()
@@ -1349,7 +1394,7 @@ fn what_is_sent_is_compressed_at_the_level_the_sending_half_says() {
             255,
         ])
     });
-    images.insert("g.png", Ok(Source::Raster(picture)));
+    images.insert("g.png", Ok(Source::Raster((picture).into())));
     let placement = placed("g.png", 20, 2, Shows::Image);
     let sent = |sending: Sending| {
         let mut out = Vec::new();
@@ -1373,7 +1418,7 @@ fn what_is_sent_is_compressed_at_the_level_the_sending_half_says() {
 fn red() -> (Images, Placement) {
     let mut images = Images::new();
     let red = RgbaImage::from_pixel(20, 20, image::Rgba([255, 0, 0, 255]));
-    images.insert("a.png", Ok(Source::Raster(red)));
+    images.insert("a.png", Ok(Source::Raster((red).into())));
     (images, placed("a.png", 2, 1, Shows::Image))
 }
 
@@ -1392,7 +1437,10 @@ fn images_of(parts: u16) -> Images {
     let mut images = Images::new();
     for part in 0..parts {
         let pixels = RgbaImage::from_pixel(20, 600, image::Rgba([part as u8, 0, 0, 255]));
-        images.insert(format!("part{part}.png"), Ok(Source::Raster(pixels)));
+        images.insert(
+            format!("part{part}.png"),
+            Ok(Source::Raster((pixels).into())),
+        );
     }
     images
 }
@@ -1947,7 +1995,7 @@ fn a_lost_image_is_sent_again_a_few_times_at_most() {
 /// encoder scales it again when it is next shown.
 fn repaint(encoder: &mut Encoder, images: &mut Images, rgba: [u8; 4]) {
     let pixels = RgbaImage::from_pixel(20, 20, image::Rgba(rgba));
-    images.insert("a.png", Ok(Source::Raster(pixels)));
+    images.insert("a.png", Ok(Source::Raster((pixels).into())));
     encoder.changed();
 }
 
@@ -2244,7 +2292,7 @@ fn outside_tmux_a_replaced_still_goes_at_once() {
 fn a_run_of_its_own_sends_the_image_under_an_id_of_its_own() {
     let mut images = Images::new();
     let red = RgbaImage::from_pixel(20, 20, image::Rgba([255, 0, 0, 255]));
-    images.insert("a.png", Ok(Source::Raster(red)));
+    images.insert("a.png", Ok(Source::Raster((red).into())));
     let placement = placed("a.png", 2, 1, Shows::Image);
     let id = |run| {
         let sending = Sending {
@@ -2352,7 +2400,6 @@ mod parts_on_screen {
                     fonts: Rc::new(crate::typeset::reading::Fonts::fixture()),
                     wide: crate::typeset::reading::page::Wide::Wrap,
                     snap: false,
-                    zoom: 100,
                 }),
                 ..Inputs::new(caps.clone())
             };
@@ -3351,7 +3398,7 @@ fn no_signal_on_sixel_or_for_a_frame_without_an_animation() {
     let caps = playing(Playback::Redraw);
     let red = RgbaImage::from_pixel(20, 20, image::Rgba([255, 0, 0, 255]));
     let mut images = Images::new();
-    images.insert("b.png", Ok(Source::Raster(red)));
+    images.insert("b.png", Ok(Source::Raster((red).into())));
     let mut encoder = Encoder::with(Sending::default(), &caps);
     let mut out = Vec::new();
     let placement = placed("b.png", 2, 1, Shows::Image);
@@ -3407,5 +3454,185 @@ fn a_key_with_no_pixels_is_an_error_that_says_so() {
         .expect("a key with no pixels");
         assert_eq!(err.kind(), io::ErrorKind::InvalidInput);
         assert_eq!(err.to_string(), format!("no pixels for image {key}"));
+    }
+}
+
+/// The bytes of `out` with the escape written out, to be read in a snapshot.
+fn escaped(out: &[u8]) -> String {
+    String::from_utf8_lossy(out).replace('\x1b', "<ESC>")
+}
+
+/// What kitty's two held adapters are sent for the still `placement` shows
+/// from `images`, with and without tmux: the sending, and the sending again
+/// of the image after tmux lost it. Both are pinned byte for byte.
+fn a_still_as_sent_by_every_held_adapter(images: &Images, placement: &Placement) -> String {
+    let mut written = String::new();
+    for (name, placed_adapter) in [("Kitty", false), ("Placed", true)] {
+        for (carrier, caps) in [("plain", caps()), ("tmux", through_tmux())] {
+            let mut encoder = match placed_adapter {
+                true => Encoder::with_adapter(
+                    zellij_placed(),
+                    Chosen::Placed(Placed::new(zellij_placed())),
+                ),
+                false => Encoder::with(Sending::default(), &caps),
+            };
+            let mut out = Vec::new();
+            let id = encoder.id(placement, images, &caps, &mut out).unwrap();
+            written += &format!("== {name}, {carrier}: sent\n{}\n", escaped(&out));
+            // The bytes the terminal keeps are what the budget weighs.
+            written += &format!("kept {}\n", encoder.image_bytes());
+            out.clear();
+            encoder.lost();
+            encoder.send_again(id, images, &caps, &mut out).unwrap();
+            written += &format!("== {name}, {carrier}: sent again\n{}\n", escaped(&out));
+        }
+    }
+    written
+}
+
+#[test]
+fn an_opaque_page_is_sent_and_sent_again_as_it_always_was() {
+    let (images, placement) = red();
+    insta::assert_snapshot!(a_still_as_sent_by_every_held_adapter(&images, &placement));
+}
+
+#[test]
+fn a_picture_with_transparency_is_sent_and_sent_again_as_it_always_was() {
+    let mut images = Images::new();
+    let small = RgbaImage::from_pixel(10, 10, image::Rgba([255, 0, 0, 128]));
+    images.insert("e.png", Ok(Source::Raster((small).into())));
+    let mut placement = placed("e.png", 2, 1, Shows::Image);
+    placement.size.width = 10;
+    placement.size.height = 10;
+    placement.at = (5, 5);
+    insta::assert_snapshot!(a_still_as_sent_by_every_held_adapter(&images, &placement));
+}
+
+#[test]
+fn a_selected_picture_is_sent_and_sent_again_as_it_always_was() {
+    let (images, mut placement) = red();
+    placement.frame = Some(Frame {
+        color: crate::typeset::color::Color::Rgb(1, 2, 3),
+        rows: 0..1,
+        picture: None,
+    });
+    insta::assert_snapshot!(a_still_as_sent_by_every_held_adapter(&images, &placement));
+}
+
+/// A page of the PDF as the worker draws it for the key of its box, laid on
+/// the canvas of the box, comes out as it is drawn: the encoder does not scale it.
+#[test]
+fn a_page_drawn_at_the_size_of_its_box_is_laid_on_its_canvas_unscaled() {
+    use crate::typeset::images::size::{PageRoom, page_fit};
+    use crate::typeset::model::PdfPage;
+    // A4 as hayro reads it: 595.276 × 841.89 points; at 1464 pixels the
+    // worker's height and a box made from hundredths of a point differed.
+    let (wide, tall) = (595.276f32, 841.89f32);
+    let page = PdfPage::new(1, wide, tall);
+    let room = PageRoom {
+        cell: (1, 1),
+        columns: 1464,
+        rows: u16::MAX,
+        zoom: 100,
+    };
+    let fit = page_fit(page.points(), room).unwrap();
+    let ImageKey::Page { width, .. } = ImageKey::page(&page, room) else {
+        unreachable!()
+    };
+    // The picture the worker draws: the key's width, and its height.
+    let height = crate::typeset::images::size::drawn_height(wide, tall, width);
+    let drawn = RgbaImage::from_fn(width, height, |x, y| {
+        image::Rgba([x as u8, y as u8, (x ^ y) as u8, 255])
+    });
+    let source = Source::Raster(Arc::new(drawn.clone()));
+    let laid = lay(&source, fit.size, (0, 0), room.cell);
+    // Compared as a truth: a failed `assert_eq!` would print the pixels.
+    assert!(
+        laid == drawn,
+        "{:?} against {:?}",
+        laid.dimensions(),
+        drawn.dimensions()
+    );
+}
+
+/// A page of a PDF on cells of 10 × 20 pixels is drawn as tall as its picture,
+/// and the cells under the picture, the strip included, stay transparent, so
+/// that two pages never touch.
+#[test]
+fn a_page_is_laid_at_the_top_of_its_cells_with_the_strip_transparent() {
+    use crate::typeset::images::size::{PageRoom, page_fit, page_strip};
+    use crate::typeset::model::PdfPage;
+    let page = PdfPage::new(1, 600.0, 300.0);
+    let room = PageRoom {
+        cell: (10, 20),
+        columns: 80,
+        rows: 24,
+        zoom: 100,
+    };
+    let pf = page_fit(page.points(), room).unwrap();
+    let ImageKey::Page { width, .. } = ImageKey::page(&page, room) else {
+        unreachable!()
+    };
+    let picture = pf.size.height;
+    let drawn = RgbaImage::from_pixel(width, picture, image::Rgba([9, 9, 9, 255]));
+    let source = Source::Raster(Arc::new(drawn));
+    let laid = fit(&source, pf.size, (0, 0), room.cell);
+    // The canvas is the cells the box covers, whole rows of 20 pixels.
+    assert_eq!(laid.dimensions(), (width, u32::from(pf.size.rows) * 20));
+    assert_eq!(laid.get_pixel(0, 0), &image::Rgba([9, 9, 9, 255]));
+    assert_eq!(laid.get_pixel(width - 1, picture - 1)[3], 255);
+    // The strip is below the picture, inside the last row of the cells.
+    assert!(page_strip(20) >= 1 && picture + page_strip(20) <= laid.height());
+    for y in picture..laid.height() {
+        assert_eq!(
+            laid.get_pixel(width / 2, y)[3],
+            0,
+            "row {y} below the picture"
+        );
+    }
+}
+
+#[test]
+fn the_old_picture_of_a_page_at_a_new_width_keeps_the_strip_clear() {
+    use crate::typeset::images::size::{PageRoom, fitted_height, page_fit, page_strip};
+    use crate::typeset::model::PdfPage;
+    // A page of 600 by 300 points, drawn at a new width: its old picture is
+    // half as big and is scaled up to the page's new picture, which must stay
+    // above the strip under it.
+    let page = PdfPage::new(1, 600.0, 300.0);
+    let room = PageRoom {
+        cell: (10, 20),
+        columns: 80,
+        rows: 24,
+        zoom: 100,
+    };
+    let fit = page_fit(page.points(), room).unwrap();
+    let key = ImageKey::page(&page, room);
+    let ImageKey::Page { width, .. } = key.clone() else {
+        unreachable!()
+    };
+    let picture = fitted_height(page.points(), width);
+    let old = RgbaImage::from_pixel(width / 2, picture / 2, image::Rgba([9, 9, 9, 255]));
+    let mut images = Images::new();
+    images.wait(key.clone(), Placeholder::Old(Source::Raster(Arc::new(old))));
+    let placement = Placement::block(key, fit.size, Shows::Placeholder);
+    let scaled = Scaled::new(
+        &placement,
+        &images,
+        (&HashMap::new(), &HashMap::new()),
+        (10, 20),
+        None,
+        None,
+        &HashMap::new(),
+    )
+    .unwrap();
+    let pixels = scaled.pixels;
+    assert_eq!(
+        pixels.get_pixel(width / 2, picture - 1)[3],
+        255,
+        "the picture"
+    );
+    for y in picture..picture + page_strip(20) {
+        assert_eq!(pixels.get_pixel(width / 2, y)[3], 0, "row {y} of the strip");
     }
 }

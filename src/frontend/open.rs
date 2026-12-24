@@ -14,6 +14,7 @@ use std::path::{Path, PathBuf};
 use crate::config::Settings;
 use crate::images::Format;
 use crate::session::look::Look;
+use crate::typeset::images::url::read_at_most;
 use crate::typeset::input::Input;
 use crate::typeset::inputs::FrontMatterStyle;
 use crate::typeset::parse::ParseOptions;
@@ -39,7 +40,8 @@ pub(super) struct Opened {
 
 impl Opened {
     /// Whether it is a document read from a regular file, which can be read
-    /// again: not an image or a diagram, nor a pipe given by its path.
+    /// again: not an image or a diagram, nor a pipe given by its path. A PDF
+    /// reloads, though it is shown alone.
     pub(super) fn reloadable(&self, platform: &dyn Platform) -> bool {
         self.input.reloads() && (self.file.as_deref()).is_some_and(|file| platform.is_file(file))
     }
@@ -56,11 +58,20 @@ pub(super) enum Content {
     },
     /// Text, read whole.
     Text(String),
+    /// A PDF. From standard input or a pipe its bytes are held, whole, as
+    /// `Some`; a file is `None`, as it is opened again by its path.
+    Pdf(Option<Vec<u8>>),
 }
+
+/// The most bytes of standard input or a pipe, text or a PDF, that are held
+/// in memory: 1 GB of 1 000 000 000 bytes, with no setting. A file read from
+/// disk has no limit.
+pub(super) const STREAM_LIMIT: u64 = 1_000_000_000;
 
 /// Opens the file at `path`, the README of a directory there, or standard
 /// input without one, and tells what it is: an image is read only as far
-/// as that takes, and any other file whole, as text.
+/// as that takes, a PDF from a file only as far as its head and one from a
+/// stream whole, and any other file whole, as text.
 pub(super) fn open(
     platform: &dyn Platform,
     format: Option<Input>,
@@ -108,11 +119,25 @@ pub(super) fn open(
             content,
         });
     }
-    let mut bytes = head;
-    reader.read_to_end(&mut bytes).map_err(failed)?;
+    if input == Input::Pdf {
+        let held = if stream {
+            let named = file.is_some();
+            Some(held_stream(head, &mut reader, STREAM_LIMIT, &path, named)?)
+        } else {
+            None
+        };
+        return Ok(Opened {
+            path,
+            file,
+            look,
+            input,
+            content: Content::Pdf(held),
+        });
+    }
     // Text named by `--format` or by its extension is not an image either.
     let named = format.is_some() || !matches!(input, Input::Markdown);
-    let source = String::from_utf8(bytes).map_err(|_| {
+    let limit = stream.then_some(STREAM_LIMIT);
+    let source = read_text(head, &mut reader, limit, &path, file.is_some())?.ok_or_else(|| {
         if named {
             format!("{}: not UTF-8 text", path.display())
         } else {
@@ -137,6 +162,51 @@ pub(super) fn open(
         input,
         content: Content::Text(source),
     })
+}
+
+/// The bytes that start with `head` and go on in `reader`, whole, held in
+/// memory. It is an error when it is more than `limit` bytes, which says so
+/// as standard input, or as `path` when `named`, a pipe given by its path.
+pub(super) fn held_stream(
+    head: Vec<u8>,
+    reader: &mut dyn Read,
+    limit: u64,
+    path: &Path,
+    named: bool,
+) -> Result<Vec<u8>, String> {
+    let whole = read_at_most(Cursor::new(head).chain(reader), limit)
+        .map_err(|error| format!("{}: {error}", path.display()))?;
+    whole.ok_or_else(|| match named {
+        true => format!("{}: larger than 1 GB", path.display()),
+        false => "standard input is larger than 1 GB".to_owned(),
+    })
+}
+
+/// The text of a stream, or of a file when `limit` is `None`: as
+/// [`finish_text`], but a stream of more than `limit` bytes is an error
+/// worded as [`held_stream`]'s. `None` inside is text that is not UTF-8.
+pub(super) fn read_text(
+    head: Vec<u8>,
+    reader: &mut dyn Read,
+    limit: Option<u64>,
+    path: &Path,
+    named: bool,
+) -> Result<Option<String>, String> {
+    match limit {
+        Some(limit) => {
+            let bytes = held_stream(head, reader, limit, path, named)?;
+            Ok(String::from_utf8(bytes).ok())
+        }
+        None => finish_text(head, reader).map_err(|error| format!("{}: {error}", path.display())),
+    }
+}
+
+/// The text that starts with `head` and goes on in `reader`, read to its
+/// end, or `None` when it is not UTF-8. The open and the reload both
+/// finish a text read this way; each keeps its own words for the failure.
+pub(super) fn finish_text(mut head: Vec<u8>, reader: &mut dyn Read) -> io::Result<Option<String>> {
+    reader.read_to_end(&mut head)?;
+    Ok(String::from_utf8(head).ok())
 }
 
 /// The image that starts with `head` and goes on in `rest`, or, once

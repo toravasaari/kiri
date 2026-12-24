@@ -451,9 +451,28 @@ fn an_image_file_on_its_own_is_scaled_to_the_window_and_paged_only_with_p() {
     assert!(status.success());
     assert!(!seen.contains(ENTER), "{seen:?}");
     assert_eq!(seen.matches("\x1b_Ga=T,").count(), 1, "{seen:?}");
+    // `r` once the picture is shown, as its first showing waits for its
+    // still, and `q` once the reload is told.
+    let prepare = |dir: &std::path::Path| {
+        let icon = crate::common::fixtures().join("images/icon.png");
+        std::fs::copy(icon, dir.join("a.png")).unwrap();
+    };
+    let told = |frames: &[String], _: &std::path::Path| {
+        (frames.iter()).any(|frame| text_of(frame).contains("nothing to reload"))
+    };
+    let stages = [
+        Stage {
+            when: &image_sent,
+            then: &|_| b"r",
+        },
+        Stage {
+            when: &told,
+            then: &|_| b"q",
+        },
+    ];
     let args = ["--mode", "kitty", "-p", "a.png"];
-    let (status, seen) = with_images("pager-image-p", &args, &[b"r", b"q"]);
-    assert!(status.success());
+    let (seen, stderr) = in_stages("pager-image-p", prepare, &args, false, &stages);
+    assert_eq!(stderr, "");
     assert!(seen.starts_with(ENTER), "{seen:?}");
     assert!(seen.ends_with(LEAVE), "{seen:?}");
     assert_eq!(seen.matches("\x1b_Ga=T,").count(), 1, "{seen:?}");
@@ -1007,7 +1026,8 @@ fn follow_reads_the_file_again_when_it_changes_without_a_key() {
         let last = frames.last().unwrap();
         assert!(last.contains("Fresh 1"), "{args:?}: {frames:?}");
         assert!(last.contains("reloaded"), "{args:?}: {frames:?}");
-        // Without a key, the pager does not say it is reloading.
+        // A file read at once never waits, so without a key the pager does not
+        // say it is reloading.
         assert!(!frames.iter().any(|frame| frame.contains("reloading")));
     }
 }
@@ -1054,6 +1074,14 @@ fn png(path: &std::path::Path, width: u32, color: [u8; 4], time: std::time::Syst
 
 const RED: [u8; 4] = [255, 0, 0, 255];
 
+/// How many images `frames` sent to the terminal.
+fn sends(frames: &[String]) -> usize {
+    frames
+        .iter()
+        .map(|frame| frame.matches("\x1b_Ga=T,").count())
+        .sum()
+}
+
 // Stays on a pseudo-terminal although `src/frontend/tests/reload.rs` has a
 // twin: it is the only test that reaches the real platform's `look`, so it
 // is the one that fails if image files lose their modification time.
@@ -1085,19 +1113,26 @@ fn a_reload_shows_images_whose_files_changed_in_time_or_in_length() {
         assert_eq!(before, after, "b.png must keep its length");
         b"r" as &'static [u8]
     };
-    let steps = [
-        Step {
-            frames: 1,
-            keys: &change,
+    // The files change once both images are shown, and kiri quits once
+    // the reload has sent both again. A count of frames would not do: a
+    // picture the reload deleted waits empty for its still, which comes
+    // off the loop at a moment of its own.
+    let shown = |frames: &[String], _: &std::path::Path| sends(frames) >= 2;
+    let sent_again =
+        |frames: &[String], dir: &std::path::Path| reloaded(frames, dir) && sends(frames) >= 2;
+    let stages = [
+        Stage {
+            when: &shown,
+            then: &change,
         },
-        // The frame that says it is reloading, the reload's, the one where
-        // the sizes of the images came, as they are measured first, and the
-        // one where the images came.
-        quit_after(5),
+        Stage {
+            when: &sent_again,
+            then: &|_| b"q",
+        },
     ];
     let args = ["--mode", "kitty", "images.md"];
-    let (status, seen) = in_steps_with("pager-reload-images", prepare, &args, &steps);
-    assert!(status.success());
+    let (seen, stderr) = in_stages("pager-reload-images", prepare, &args, false, &stages);
+    assert_eq!(stderr, "");
     // `a.png` and `b.png` are sent again, once they have loaded. Meanwhile
     // they show their alt text, with the band, sent apart and placed over
     // the screen, below it.
@@ -1491,4 +1526,214 @@ fn the_diagram_program_is_wired_in_for_real() {
     the_program_is_called_only_where_diagrams_are_drawn();
     a_failed_diagram_is_told_after_the_pager();
     a_failed_diagram_is_told_with_its_name_after_a_skipped_wait();
+}
+
+/// A page of a PDF is drawn by kiri's worker, the built program, and sent to
+/// the terminal when it comes. The open is the worker's too: the three pages
+/// are those the worker says the file has.
+#[cfg(feature = "pdf")]
+#[test]
+fn the_pages_of_a_pdf_are_drawn_by_the_worker_and_sent_to_the_terminal() {
+    let prepare = |dir: &std::path::Path| {
+        std::fs::copy(
+            fixtures().join("pdf/three-pages.pdf"),
+            dir.join("three-pages.pdf"),
+        )
+        .unwrap();
+    };
+    let mut typed = false;
+    let act = |seen: &[u8], terminal: &mut std::fs::File, _: &std::process::Child| {
+        if !typed && text(seen).contains("\x1b_Ga=T,") {
+            press(terminal, b"q");
+            typed = true;
+        }
+    };
+    let args = ["--mode", "kitty", "-p", "three-pages.pdf"];
+    let (status, seen, stderr) = in_terminal_seeing(
+        "pager-pdf-pages",
+        prepare,
+        &args,
+        40,
+        None,
+        Setup::default(),
+        act,
+    );
+    assert!(status.success(), "{seen:?}");
+    assert_eq!(stderr, "");
+    assert!(seen.contains("\x1b_Ga=T,"), "{seen:?}");
+}
+
+/// Runs `kiri --mode kitty -p name` on a copy of the PDF `name` of the
+/// fixtures, calling `act` at the first quiet moment after a picture is sent
+/// and then pressing `keys` and `q` at each quiet moment, and returns what it came to.
+#[cfg(feature = "pdf")]
+fn pdf_in_terminal(
+    test: &str,
+    name: &str,
+    keys: &[&[u8]],
+    mut act: impl FnMut(&std::process::Child, &mut std::fs::File, usize),
+) -> (ExitStatus, String, String) {
+    let prepare = |dir: &std::path::Path| {
+        std::fs::copy(fixtures().join("pdf").join(name), dir.join(name)).unwrap();
+    };
+    let (mut started, mut acted, mut pressed, mut length) = (false, false, 0, 0);
+    let act = |seen: &[u8], terminal: &mut std::fs::File, kiri: &std::process::Child| {
+        let quiet = seen.len() == length;
+        length = seen.len();
+        started = started || text(seen).contains("\x1b_Ga=T,");
+        // Once the pages are drawn and nothing more comes, `act` is done,
+        // and then a key at each quiet moment, so that what a key started
+        // is drawn before the next one comes.
+        if !(started && quiet) {
+            return;
+        }
+        if !std::mem::replace(&mut acted, true) {
+            act(kiri, terminal, text(seen).len());
+            return;
+        }
+        match keys.get(pressed) {
+            Some(key) => press(terminal, key),
+            None => press(terminal, b"q"),
+        }
+        pressed += 1;
+    };
+    let args = ["--mode", "kitty", "-p", name];
+    let setup = Setup {
+        quiet: Some(Duration::from_millis(500)),
+        ..Setup::default()
+    };
+    in_terminal_seeing(test, prepare, &args, 40, None, setup, act)
+}
+
+/// A printed PDF whose every page ends its worker gets no new worker once
+/// too many have ended: of the eight inflate bombs of `bombs.pdf`, past a
+/// heap limit of 64 MB, five are told as failed and three as not tried.
+#[cfg(feature = "pdf")]
+#[test]
+fn a_printed_pdf_whose_pages_end_their_workers_is_given_up_after_five() {
+    let prepare = |dir: &std::path::Path| {
+        std::fs::copy(fixtures().join("pdf/bombs.pdf"), dir.join("bombs.pdf")).unwrap();
+        std::fs::create_dir_all(dir.join("config/kiri")).unwrap();
+        std::fs::write(
+            dir.join("config/kiri/config.toml"),
+            "max_worker_heap = 64\n",
+        )
+        .unwrap();
+    };
+    let args = ["--mode", "kitty", "--paging", "never", "bombs.pdf"];
+    let (status, seen, stderr) = in_terminal_seeing(
+        "print-pdf-bombs",
+        prepare,
+        &args,
+        40,
+        None,
+        Setup::default(),
+        |_, _, _| {},
+    );
+    assert!(status.success(), "{seen:?} {stderr}");
+    let told = |words: &str| stderr.lines().filter(|line| line.contains(words)).count();
+    assert_eq!(told("too big (memory limit)"), 5, "{stderr}");
+    assert_eq!(
+        told("not tried: its worker ended too many times"),
+        3,
+        "{stderr}"
+    );
+}
+
+/// The pages of a PDF come through the worker's open: scrolled down, all
+/// three of the fixture are drawn.
+#[cfg(feature = "pdf")]
+#[test]
+fn a_pdf_opens_with_the_pages_its_worker_found_and_draws_them_all() {
+    let (status, seen, stderr) = pdf_in_terminal(
+        "pager-pdf-three",
+        "three-pages.pdf",
+        &[b" ", b" ", b" "],
+        |_, _, _| {},
+    );
+    assert!(status.success(), "{seen:?} {stderr}");
+    assert_eq!(stderr, "");
+    let pages: std::collections::HashSet<&str> = seen
+        .match_indices("\x1b_Ga=T,")
+        .map(|(at, _)| &seen[at..][..seen[at..].find(';').unwrap_or(0)])
+        .collect();
+    assert!(pages.len() >= 3, "{pages:?}");
+}
+
+/// An encrypted PDF and a damaged one are told as any file that cannot be
+/// opened is, and kiri fails without a crash.
+#[cfg(feature = "pdf")]
+#[test]
+fn an_encrypted_pdf_and_a_damaged_one_are_told_and_not_drawn() {
+    for (name, told) in [
+        ("encrypted.pdf", "the PDF is encrypted"),
+        ("truncated.pdf", "the PDF is damaged"),
+    ] {
+        let (status, seen, stderr) =
+            pdf_in_terminal(&format!("pager-{name}"), name, &[], |_, _, _| {});
+        assert!(!status.success(), "{name}: {seen:?}");
+        assert!(stderr.contains(told), "{name}: {stderr:?}");
+        assert!(!stderr.contains("panicked"), "{name}: {stderr:?}");
+        assert!(!seen.contains("\x1b_Ga=T,"), "{name}: {seen:?}");
+    }
+}
+
+/// A worker that is killed under the pager is replaced: once the pages are
+/// drawn, the worker is killed and the window made narrower, which asks for
+/// every page again, and the first page is drawn at the new width.
+#[cfg(feature = "pdf")]
+#[test]
+fn a_killed_worker_is_replaced_for_the_next_page() {
+    let killed_at = std::cell::Cell::new(None);
+    let kill = |kiri: &std::process::Child, terminal: &mut std::fs::File, seen: usize| {
+        killed_at.set(Some(seen));
+        // `pgrep -P` lists the children of a process on Linux and on macOS,
+        // where there is no `/proc`.
+        let listed = std::process::Command::new("pgrep")
+            .args(["-P", &kiri.id().to_string()])
+            .output()
+            .unwrap();
+        let children = String::from_utf8(listed.stdout).unwrap();
+        assert!(!children.trim().is_empty(), "kiri has no worker to kill");
+        for pid in children.split_whitespace() {
+            let pid: i32 = pid.parse().unwrap();
+            // SAFETY: kill is async-signal-safe and touches no memory.
+            unsafe { libc::kill(pid, libc::SIGKILL) };
+        }
+        let window = rustix::termios::Winsize {
+            ws_col: 30,
+            ws_row: 40,
+            ws_xpixel: 0,
+            ws_ypixel: 0,
+        };
+        rustix::termios::tcsetwinsize(&*terminal, window).unwrap();
+    };
+    let (status, seen, stderr) = pdf_in_terminal("pager-pdf-killed", "three-pages.pdf", &[], kill);
+    assert!(status.success(), "{seen:?} {stderr}");
+    // A page that the new worker could not draw is told after the pager
+    // closes; so is one that no worker was there to draw.
+    assert_eq!(stderr, "", "a page was not drawn after the kill");
+    // The first page was asked for again at the new width, and sent: the
+    // first picture after the kill is that page's picture of the width
+    // before, shown dimmed in its new box, and a page drawn at the new width
+    // is a second picture of the same size with another id. One picture
+    // alone, the dimmed one, is what a page lost to the kill leaves.
+    let killed_at = killed_at.get().expect("the worker was killed");
+    // Each picture sent after the kill as its id and its size in pixels.
+    let sent: Vec<[&str; 3]> = seen[killed_at..]
+        .split("\x1b_Ga=T,")
+        .skip(1)
+        .map(|header| {
+            let header = header.split(';').next().unwrap_or_default();
+            ["i=", "s=", "v="].map(|name| {
+                (header.split(',').find(|part| part.starts_with(name))).unwrap_or_default()
+            })
+        })
+        .collect();
+    let [dimmed, width, height] = *sent.first().expect("a picture after the kill");
+    assert!(
+        sent.iter()
+            .any(|&[id, w, h]| [w, h] == [width, height] && id != dimmed),
+        "no page drawn at the new width: {sent:?}"
+    );
 }

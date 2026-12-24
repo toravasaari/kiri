@@ -57,7 +57,6 @@ fn inputs(engine: Engine) -> Inputs {
                 fonts: Rc::new(crate::typeset::reading::Fonts::fixture()),
                 wide,
                 snap: false,
-                zoom: 100,
             }),
             ..Inputs::new(Capabilities {
                 cell_pixels: Some((10, 20)),
@@ -484,7 +483,12 @@ fn followed((old, new): (&Document, &Document), laid: &Laid, jump: FollowJump) -
     let heights = vec![1; laid.len()];
     let view = View::new(heights.clone(), 5);
     let shown = (heights, (laid.lines(), laid.map()), (5, true));
-    let view = state.view_for(Some(view), shown, (true, Instant::now()), Vec::new());
+    let view = state.view_for(
+        Some(view),
+        shown,
+        (true, Instant::now()),
+        (Vec::new(), None),
+    );
     (state, view)
 }
 

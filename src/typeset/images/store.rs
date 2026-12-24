@@ -77,8 +77,10 @@ fn fractions(image: &image::RgbaImage) -> Range<f64> {
 /// What a block shows in place of its image while the image loads.
 #[derive(Debug, Clone)]
 pub enum Placeholder {
-    /// The image the block showed before, dimmed.
-    Dimmed(Source),
+    /// The image the block showed before, which stands in for it: dimmed
+    /// when it is an image or a diagram that changed, and plain, scaled to the
+    /// new box, for a page of a PDF at a new width ([`ImageKey::Page`]).
+    Old(Source),
     /// Nothing that tells a size: the block shows as it does without its
     /// image.
     Unsized,
@@ -372,9 +374,8 @@ impl Images {
             return Some(rows.clone());
         }
         let rows = match self.by_key.get(key)?.as_ref().ok()? {
-            Source::Raster(image) | Source::Dense { image, .. } | Source::Text { image, .. } => {
-                fractions(image)
-            }
+            Source::Raster(image) => fractions(image),
+            Source::Dense { image, .. } | Source::Text { image, .. } => fractions(image),
             Source::Animated(animation) => fractions(animation.first()),
             Source::Svg(svg) => {
                 let (width, height) = svg.size;
@@ -533,6 +534,17 @@ impl Images {
     /// comes.
     pub fn wait(&mut self, key: ImageKey, placeholder: Placeholder) {
         self.loading.insert(key, placeholder);
+    }
+
+    /// The keys of the images loading.
+    pub fn stand_ins(&self) -> impl Iterator<Item = &ImageKey> {
+        self.loading.keys()
+    }
+
+    /// Lets go of what stands in for `key`, which is then not loading as far
+    /// as `self` tells: the load of `key` is not wanted any more.
+    pub fn forget_waiting(&mut self, key: &ImageKey) {
+        self.loading.remove(key);
     }
 
     /// What stands in for `key` while it loads; `None` when it is not

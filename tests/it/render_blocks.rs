@@ -1,5 +1,6 @@
 //! Paragraphs, lists, quotes, code and the space between blocks.
 
+use kiri::present::render::render_apart;
 use kiri::typeset::caps::Capabilities;
 use kiri::typeset::theme::Theme;
 
@@ -364,7 +365,7 @@ fn file_as_text(source: &str, language: Option<&str>, caps: Capabilities) -> Str
     let document = kiri::typeset::parse::file(source, language);
     let mut out = Vec::new();
     let inputs = fixed_inputs(caps);
-    kiri::present::render::render(&document, &inputs, &sending(), &mut out).unwrap();
+    kiri::present::render::render(&document, &inputs, (&sending(), &mut 0), &mut out).unwrap();
     String::from_utf8(out).unwrap()
 }
 
@@ -416,4 +417,17 @@ fn a_whole_file_shown_as_text_wraps_at_the_edge() {
             .all(|line| line.chars().count() <= usize::from(WIDTH)),
         "{lines:#?}"
     );
+}
+
+#[test]
+fn a_document_printed_apart_starts_with_a_blank_row() {
+    let inputs = fixed_inputs(Capabilities::plain(WIDTH));
+    let document = kiri::typeset::parse::parse("First.\n");
+    for (apart, first) in [(true, ""), (false, "First.")] {
+        let mut out = Vec::new();
+        render_apart(&document, apart, &inputs, (&sending(), &mut 0), &mut out).unwrap();
+        let text = String::from_utf8(out).unwrap();
+        let row = text.lines().next().unwrap_or_default();
+        assert_eq!(row.trim(), first, "apart={apart}: {text:?}");
+    }
 }

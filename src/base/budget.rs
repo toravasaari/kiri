@@ -1,10 +1,11 @@
 //! The rule that picks what to let go of when a budget of bytes is over: the least recently used first.
 //!
-//! Its two users are the terminal layer's ledger of what the terminal holds
-//! and the state engine's choice of the decoded pictures the pager lets go
-//! of (`src/session/eviction.rs`). Each keeps its own budget and its own
-//! filters (what is in view, what nothing holds), and passes in the
-//! candidates that are left; the rule only sorts and counts.
+//! Its three users are the terminal layer's ledger of what the terminal holds,
+//! the state engine's choice of the decoded pictures the pager lets go of
+//! (`src/session/eviction.rs`), and the encoder's share of the stills
+//! prepared off the loop (`src/present/encoder/stills.rs`). Each keeps its own
+//! budget and its own filters (what is in view, what nothing holds), and passes
+//! in the candidates that are left; the rule only sorts and counts.
 
 /// An entry that may be let go of.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

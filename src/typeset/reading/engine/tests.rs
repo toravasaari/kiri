@@ -5,12 +5,13 @@ use crate::present::output;
 use crate::typeset::driver;
 use crate::typeset::images::ImageKey;
 use crate::typeset::images::size::cell_size;
-use crate::typeset::images::{ImageError, Images, PlacedKey, Placeholder, ReadingKey, Source};
+use crate::typeset::images::{ImageError, Images, PlacedKey, Placeholder, ReadingKey};
 use crate::typeset::inputs::{Inputs, RenderErrors};
 use crate::typeset::layout::{CodeColors, PageInputs};
 use crate::typeset::model::{AlertKind, Block};
 use crate::typeset::parse::parse;
 use crate::typeset::reading::page::Look;
+use crate::typeset::reading::testing::{inputs, kitty, page_id, raster};
 use crate::typeset::reading::{font_size, page_look};
 use crate::typeset::theme::Look as Resolved;
 use crate::typeset::theme::{TableStyle, Theme};
@@ -27,28 +28,6 @@ fn look(theme: &Theme, code: &CodeColors, stripes: bool, caps: &Capabilities) ->
 fn setting<'a>(inputs: &'a PageInputs<'a>, zoom: u16) -> Setting<'a> {
     let area = crate::typeset::reading::pen::Area::of(inputs.look, inputs.caps, 80, zoom);
     Setting::new(inputs, area)
-}
-
-/// A terminal with cells of 10 by 20 pixels, as the tests assume.
-fn kitty(width: u16) -> Capabilities {
-    Capabilities {
-        cell_pixels: Some((10, 20)),
-        ..Capabilities::kitty(width)
-    }
-}
-
-fn inputs(caps: Capabilities) -> Inputs {
-    Inputs {
-        reading: Some(Reading {
-            pictures: Default::default(),
-            glyphs: Default::default(),
-            fonts: Rc::new(Fonts::fixture()),
-            wide: Wide::Wrap,
-            snap: false,
-            zoom: 100,
-        }),
-        ..Inputs::new(caps)
-    }
 }
 
 const DOCUMENT: &str =
@@ -239,15 +218,6 @@ fn a_band_taller_than_the_placeholder_limit_is_cut_into_slices_of_30_rows() {
     );
 }
 
-/// A raster image of `width` × `height` pixels, all of `colour`.
-fn raster(width: u32, height: u32, colour: [u8; 3]) -> Source {
-    Source::Raster(RgbaImage::from_pixel(
-        width,
-        height,
-        image::Rgba([colour[0], colour[1], colour[2], 255]),
-    ))
-}
-
 /// The first part's pixels of the page that `lines` show.
 fn first_part(lines: &[Line]) -> RgbaImage {
     let row = lines[0].image.as_ref().expect("a page's row");
@@ -270,13 +240,6 @@ fn every_layout_of_a_reading_draws_its_parts_through_the_same_glyphs() {
     assert_eq!(glyphs.borrow().counts().1, made);
     assert_eq!(again, first);
     assert_eq!(third, first);
-}
-
-fn page_id(lines: &[Line]) -> u64 {
-    match lines[0].image.as_ref().expect("a row").placement.key {
-        PlacedKey::Reading(ReadingKey::Page { page, .. }) => page,
-        ref key => panic!("a page's key: {key:?}"),
-    }
 }
 
 #[test]
@@ -783,10 +746,9 @@ fn an_image_that_is_loading_has_no_band_where_the_terminal_places_none() {
 fn the_old_image_shows_dimmed_with_a_band_while_a_new_one_loads() {
     let mut inputs = inputs(kitty(80));
     let key = ImageKey::from("a.png");
-    inputs.images.wait(
-        key.clone(),
-        Placeholder::Dimmed(raster(100, 40, [255, 0, 0])),
-    );
+    inputs
+        .images
+        .wait(key.clone(), Placeholder::Old(raster(100, 40, [255, 0, 0])));
     let lines = driver::layout(&parse("![a](a.png)\n"), &inputs);
     let pixel = first_part(&lines).get_pixel(0, 0).0;
     assert_eq!(&pixel[..3], &[255, 0, 0]);
@@ -1063,7 +1025,7 @@ fn a_narrow_part_draws_what_the_page_draws_and_leaves_the_rest_empty() {
 /// The inputs of reading mode at `zoom` percent.
 fn zoomed(caps: Capabilities, zoom: u16) -> Inputs {
     let mut inputs = inputs(caps);
-    inputs.reading.as_mut().expect("reading mode").zoom = zoom;
+    inputs.zoom = zoom;
     inputs
 }
 
@@ -1089,6 +1051,28 @@ fn the_font_size_is_a_fraction_of_the_cell_height_at_the_zoom_rounded_once() {
     };
     assert_eq!(look(100), 32.0);
     assert_eq!(look(150), 16.0 + 24.0);
+}
+
+#[test]
+fn the_area_and_its_font_are_at_least_one_at_every_zoom_and_window() {
+    use crate::typeset::reading::pen::Area;
+    let one = Resolved::new(&Theme::default(), &kitty(80));
+    // `v` zooms a page of a PDF down to 1 %.
+    for cell_height in [1, 2, 6, 20, 80] {
+        let caps = Capabilities {
+            cell_pixels: Some((10, cell_height)),
+            ..kitty(80)
+        };
+        for width in [0, 1, 4, 5, 6, 80, 1000] {
+            for zoom in 1..=200 {
+                let area = Area::of(&one, &caps, width, zoom);
+                assert!(
+                    area.size >= 1.0 && area.area >= 1 && area.column >= 1,
+                    "{width} cells, {cell_height} px, {zoom} %: {area:?}"
+                );
+            }
+        }
+    }
 }
 
 #[test]
@@ -1253,8 +1237,9 @@ fn code_lines_in(theme: Option<&str>, wide: Wide) -> Vec<Line> {
         inline_errors: true,
         shown: (0, 0),
         caps: &caps,
+        zoom: 100,
     };
-    lines(&blocks, &[], &reading, &setting(&inputs, reading.zoom)).lines
+    lines(&blocks, &[], &reading, &setting(&inputs, inputs.zoom)).lines
 }
 
 #[test]
@@ -1599,6 +1584,7 @@ fn rows_of_one_page_with(text: &str, snap: bool) -> usize {
         inline_errors: true,
         shown: (0, 0),
         caps: &caps,
+        zoom: 100,
     };
     let mut setting = setting(&inputs, 100);
     setting.budget = None;
