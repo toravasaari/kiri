@@ -263,3 +263,61 @@ fn scrolling_through_pages_taller_than_the_window_draws_the_next_ones() {
     started.sort_unstable();
     assert_eq!(started, [1, 2, 3, 4], "{:?}", run.started);
 }
+
+#[test]
+fn the_budget_lets_go_of_old_widths_before_any_picture_of_the_new_one() {
+    // Ten pages at 800 pixels fill most of 13 MB; `Z` and `End` then draw
+    // the pages near the view at 720, far from the old ones, which no load
+    // of the new width replaces.
+    let mut keys: Vec<&[u8]> = vec![b"x"];
+    for _ in 0..3 {
+        keys.extend([PAGE_DOWN; 12]);
+        keys.extend([PAGE_UP; 12]);
+    }
+    for key in [b"Z".as_slice(), b"\x1b[F", b"\x1b[H", b"\x1b[F"] {
+        keys.push(key);
+        keys.extend([b"".as_slice(); 10]);
+    }
+    keys.push(b"q");
+    let (_, inputs) = drive_inputs(
+        &pages(20),
+        &keys,
+        Some(13_000_000),
+        |terminal, runner| {
+            let noted = runner.clone();
+            terminal.hook = Some(Box::new(move |_| {
+                for (key, arrival) in noted.0.borrow_mut().drain(..) {
+                    let ImageKey::Page { width, .. } = key else {
+                        continue;
+                    };
+                    if !arrival.stopped() {
+                        let picture = image::RgbaImage::new(width, width / 2);
+                        arrival.come(Ok(Source::Raster(picture.into())));
+                    }
+                }
+            }));
+        },
+        || {},
+    );
+    let held = |wanted: u32| {
+        (inputs.images.iter())
+            .filter(|(key, image)| {
+                matches!(key, ImageKey::Page { width, .. } if *width == wanted) && image.is_ok()
+            })
+            .count()
+    };
+    let let_go = (1..=20)
+        .map(|number| ImageKey::Page {
+            document: 0,
+            number,
+            width: 720,
+        })
+        .filter(|key| inputs.images.is_evicted(key))
+        .count();
+    assert!(
+        let_go == 0 || held(800) == 0,
+        "{let_go} pictures at 720 pixels were let go of with {} at 800 held",
+        held(800)
+    );
+    assert!(inputs.images.held_bytes() <= 13_000_000);
+}

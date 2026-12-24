@@ -571,7 +571,8 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
             self.tell_missing_fonts();
         }
         // A page at its new width lets go of the pictures of its other
-        // widths, which nothing plans: the budget does not weigh them.
+        // widths, which nothing plans. Those of pages that have not come at it
+        // go when the budget is over, before any other ([`eviction`]).
         let planned = self.tools.source.planned.iter().map(|job| &job.key);
         loading::drop_old_widths(&mut self.tools.inputs.images, &pages, planned);
         self.evict();
@@ -632,13 +633,22 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
         let copies = self.tools.source.copied.weigh(reading);
         let (images, budget) = (&mut self.tools.inputs.images, self.tools.source.budget);
         let held = (&*images, &copies, self.tools.source.prepared);
-        let gone = eviction::evictions(held, budget, &notes);
+        let planned = self.tools.source.planned.iter().map(|job| &job.key);
+        let top = notes.last().copied().flatten();
+        let unplanned = eviction::unplanned_pages(images, planned, top);
+        let gone = eviction::evictions(held, budget, (&notes, &unplanned));
         if gone.is_empty() {
             return;
         }
         let mut pixels = HashSet::new();
         for key in gone {
             match key {
+                // A page at a width nothing plans is forgotten: a plan that
+                // comes back to it reads it as one never read.
+                Gone::Pixels(key) if unplanned.contains(&key) => {
+                    images.remove(&key);
+                    pixels.insert(key);
+                }
                 Gone::Pixels(key) => {
                     images.evict(&key);
                     pixels.insert(key);

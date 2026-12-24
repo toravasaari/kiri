@@ -404,6 +404,62 @@ pub fn drawn_ahead(
     wanted
 }
 
+/// The pictures of PDF pages that nothing plans, those of the widths a page
+/// had before: they are in no view's note, so [`evictions`] has to be told of
+/// them, and lets them go before any other picture. A page is one that
+/// `planned`, the keys of the plan, names a page of the document of. The one
+/// that stands in for a page in view is left out: for each page in the view of
+/// `top` that has not come, the loaded picture of it nearest in width, which
+/// [`loading::old_before`] shows meanwhile.
+pub fn unplanned_pages<'k>(
+    images: &Images,
+    planned: impl IntoIterator<Item = &'k ImageKey>,
+    top: Option<&Note>,
+) -> Vec<ImageKey> {
+    let planned: HashSet<&ImageKey> = planned.into_iter().collect();
+    let documents: HashSet<usize> = (planned.iter())
+        .filter(|key| matches!(key, ImageKey::Page { .. }))
+        .map(|key| key.document())
+        .collect();
+    let loaded: Vec<&ImageKey> = (images.iter())
+        .filter(|(key, image)| matches!(key, ImageKey::Page { .. }) && image.is_ok())
+        .map(|(key, _)| key)
+        .collect();
+    let stands_in: HashSet<&ImageKey> = (top.into_iter())
+        .flat_map(Note::in_view)
+        .filter(|key| images.get(key).is_none())
+        .filter_map(|key| nearest_width(key, &loaded))
+        .collect();
+    (loaded.into_iter())
+        .filter(|key| documents.contains(&key.document()))
+        .filter(|key| !planned.contains(key) && !stands_in.contains(key))
+        .cloned()
+        .collect()
+}
+
+/// The one of `loaded` that is the page of `key` nearest its width.
+fn nearest_width<'k>(key: &ImageKey, loaded: &[&'k ImageKey]) -> Option<&'k ImageKey> {
+    let ImageKey::Page {
+        document,
+        number,
+        width,
+    } = key
+    else {
+        return None;
+    };
+    (loaded.iter())
+        .filter_map(|&other| match other {
+            ImageKey::Page {
+                document: d,
+                number: n,
+                width: w,
+            } if (d, n) == (document, number) => Some((w.abs_diff(*width), other)),
+            _ => None,
+        })
+        .min_by_key(|&(distance, _)| distance)
+        .map(|(_, other)| other)
+}
+
 /// What goes so that `images` and the copies hold no more than `budget`
 /// bytes together ([`total`]), or as near to it as the protected pictures
 /// and the copies a layout holds let it; nothing when they hold no more.
@@ -411,7 +467,8 @@ pub fn drawn_ahead(
 /// last, `None` for a view that has not had a round on top. The copies that
 /// go first are the spare ones of the scale before, those of no view's note
 /// and, when reading mode is off, all of them: nothing draws them. Then
-/// what is not [`protected`] goes, one list for the decoded pictures and
+/// the `unplanned` pictures ([`unplanned_pages`]), shown longest ago first.
+/// Then what is not [`protected`] goes, one list for the decoded pictures and
 /// their spare copies: the pictures of the covered views first, the deepest
 /// view's first, then the top's own, unless it has no note yet; each view's
 /// shown longest ago first, and among those never shown, the ones its lines
@@ -422,7 +479,7 @@ pub fn drawn_ahead(
 pub fn evictions(
     (images, copies, prepared): (&Images, &Copies, u64),
     budget: u64,
-    deck: &[Option<&Note>],
+    (deck, unplanned): (&[Option<&Note>], &[ImageKey]),
 ) -> Vec<Gone> {
     let mut total = total(images, copies, prepared);
     let Some((top, below)) = deck.split_last() else {
@@ -451,6 +508,14 @@ pub fn evictions(
             || noted.is_some_and(|noted| !noted.contains(spare.image()))
     };
     order.take((spares.all.iter().filter(early)).map(|spare| spare.candidate(0)));
+    order.take((unplanned.iter().enumerate()).map(|(at, key)| {
+        candidate(
+            Gone::Pixels(key.clone()),
+            images.bytes_of(key),
+            images.used(key),
+            u32::try_from(at).unwrap_or(u32::MAX),
+        )
+    }));
     for note in below.iter().chain([top]).flatten() {
         let list = (note.last_first().into_iter().enumerate())
             .filter(|(_, key)| !protected.contains(*key));
@@ -595,7 +660,7 @@ pub fn lets_go(
     (images, copies, prepared): (&Images, &Copies, u64),
     budget: u64,
     top: impl FnOnce() -> Note,
-    return_screen: &[ImageKey],
+    (return_screen, unplanned): (&[ImageKey], impl FnOnce(&Note) -> Vec<ImageKey>),
 ) -> bool {
     if total(images, copies, prepared) <= budget {
         return false;
@@ -608,8 +673,10 @@ pub fn lets_go(
         may_go: Vec::new(),
         cut: false,
     };
-    let deck = [Some(&under), Some(&top())];
-    !evictions((images, copies, prepared), budget, &deck).is_empty()
+    let top = top();
+    let unplanned = unplanned(&top);
+    let deck = [Some(&under), Some(&top)];
+    !evictions((images, copies, prepared), budget, (&deck, &unplanned)).is_empty()
 }
 
 #[cfg(test)]

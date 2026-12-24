@@ -672,7 +672,10 @@ impl Origin<'_, '_> {
                 note.get_or_insert_with(made).clone()
             };
             let held = (images, &copies, self.prepared);
-            self.lets_go = eviction::lets_go(held, self.budget, top, &self.return_screen);
+            let planned = self.planned.iter().map(|job| &job.key);
+            let unplanned = |top: &Note| eviction::unplanned_pages(images, planned, Some(top));
+            let kept = (self.return_screen.as_slice(), unplanned);
+            self.lets_go = eviction::lets_go(held, self.budget, top, kept);
         }
     }
 
