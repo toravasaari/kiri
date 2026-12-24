@@ -934,3 +934,18 @@ fn the_old_width_that_stands_in_for_a_page_in_view_is_not_unplanned() {
     let unplanned = unplanned_pages(&images, &planned, Some(&top));
     assert_eq!(unplanned, [page(0, 1, 1000), page(0, 2, 800)]);
 }
+
+#[test]
+fn a_round_would_let_go_of_a_page_that_nothing_plans() {
+    // Page 1 is in view. Only what nothing plans can go beside it, which no
+    // view's note names.
+    let (shown, old) = (page(0, 1, 720), page(0, 2, 800));
+    let images = pages_held(&[shown.clone(), old.clone()]);
+    let top = || Note {
+        placed: vec![(shown.clone(), true)],
+        ..Note::default()
+    };
+    let held = (&images, &Copies::default(), 0);
+    assert!(lets_go(held, 400, top, (&[], [&shown])));
+    assert!(!lets_go(held, 400, top, (&[], [&shown, &old])));
+}
