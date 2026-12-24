@@ -199,6 +199,16 @@ pub fn starting<'k>(
 /// `None` for any other key, or when `images` holds no picture of
 /// the page.
 pub fn old_before(key: &ImageKey, images: &Images) -> Option<Placeholder> {
+    let (_, image) = nearest_width(key, images)?;
+    Some(Placeholder::Old(image.clone()))
+}
+
+/// The picture loaded of the page `key` is of that is nearest its width, with
+/// its own key; `None` when `key` is no page's, or no width of it is loaded.
+pub(crate) fn nearest_width<'a>(
+    key: &ImageKey,
+    images: &'a Images,
+) -> Option<(&'a ImageKey, &'a Source)> {
     let ImageKey::Page {
         document,
         number,
@@ -217,11 +227,11 @@ pub fn old_before(key: &ImageKey, images: &Images) -> Option<Placeholder> {
                     width: w,
                 },
                 Ok(image),
-            ) if (d, n) == (document, number) => Some((w.abs_diff(*width), image)),
+            ) if (d, n) == (document, number) => Some((w.abs_diff(*width), other, image)),
             _ => None,
         });
-    let (_, nearest) = same.min_by_key(|(distance, _)| *distance)?;
-    Some(Placeholder::Old(nearest.clone()))
+    let (_, other, image) = same.min_by_key(|&(distance, ..)| distance)?;
+    Some((other, image))
 }
 
 /// Lets go of the pictures of the pages `came`, at the widths other than

@@ -5,8 +5,9 @@
 //! then the top's other pictures, nearest the view first, while their bytes
 //! fit the budget ([`protected`]). A protected picture is never let go of,
 //! and is read again when it was. When the store holds more than the budget,
-//! the others go ([`evictions`]): those of the views that are covered first,
-//! the deepest first, then the top's own, each view's shown longest ago
+//! the others go ([`evictions`]): first the pictures of PDF pages at widths
+//! that nothing plans ([`unplanned_pages`]), then those of the views that are
+//! covered, the deepest first, then the top's own, each view's shown longest ago
 //! first, by the rule the terminal's ledger keeps to as well
 //! (`src/base/budget.rs`). The pager asks the loads for what it wants with
 //! the same set ([`wanted`]), so that a picture is not let go of and asked
@@ -428,36 +429,13 @@ pub fn unplanned_pages<'k>(
     let stands_in: HashSet<&ImageKey> = (top.into_iter())
         .flat_map(Note::in_view)
         .filter(|key| images.get(key).is_none())
-        .filter_map(|key| nearest_width(key, &loaded))
+        .filter_map(|key| Some(loading::nearest_width(key, images)?.0))
         .collect();
     (loaded.into_iter())
         .filter(|key| documents.contains(&key.document()))
         .filter(|key| !planned.contains(key) && !stands_in.contains(key))
         .cloned()
         .collect()
-}
-
-/// The one of `loaded` that is the page of `key` nearest its width.
-fn nearest_width<'k>(key: &ImageKey, loaded: &[&'k ImageKey]) -> Option<&'k ImageKey> {
-    let ImageKey::Page {
-        document,
-        number,
-        width,
-    } = key
-    else {
-        return None;
-    };
-    (loaded.iter())
-        .filter_map(|&other| match other {
-            ImageKey::Page {
-                document: d,
-                number: n,
-                width: w,
-            } if (d, n) == (document, number) => Some((w.abs_diff(*width), other)),
-            _ => None,
-        })
-        .min_by_key(|&(distance, _)| distance)
-        .map(|(_, other)| other)
 }
 
 /// What goes so that `images` and the copies hold no more than `budget`
