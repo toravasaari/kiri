@@ -175,8 +175,8 @@ impl Closed {
 /// waited, because the loads were polled and it came: the effects that end
 /// the layout, which the step gives for `Msg::Answered` and whose
 /// `Effect::Reload` takes the answer. A layout that ends already, with the
-/// effects `stepped`, leaves the answer to the next one, which comes at once. What the step asked of the
-/// animations is still done.
+/// effects `stepped`, leaves the answer to the next one, which comes at once.
+/// What the step asked of the animations is still done.
 pub(super) fn taken(
     may_end: bool,
     stepped: &[Effect],

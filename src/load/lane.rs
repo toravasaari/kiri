@@ -321,9 +321,9 @@ fn work(shared: &Mutex<Waiting>, order: &Order) {
 }
 
 /// The work to do a piece of next: what goes ahead, and then the first in the
-/// order `order` tells, of the same place the one that came first. The work that was stopped is
-/// dropped unstarted. `None` when none is left, which this thread is then no
-/// longer counted among the lane's.
+/// order `order` tells, of the same place the one that came first. The work
+/// that was stopped is dropped unstarted. `None` when none is left, which this
+/// thread is then no longer counted among the lane's.
 fn next(shared: &Mutex<Waiting>, order: &Order) -> Option<(u64, Task)> {
     let first = order.get();
     let mut waiting = lock(shared);
