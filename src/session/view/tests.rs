@@ -425,6 +425,31 @@ fn a_view_is_put_back_where_its_anchor_was_taken_in_the_same_lines() {
 }
 
 #[test]
+fn an_empty_line_of_code_at_the_top_stays_there_in_lines_made_again() {
+    let long = format!("```\n{}```\n", "word\n\n".repeat(300));
+    let short = "```\none\n\ntwo\n\n\nthree\n```\n\nafter\n";
+    for source in [short, long.as_str()] {
+        for reading in [false, true] {
+            // Nothing wraps at either width, so the lines are the same.
+            let (stream, map) = laid(source, reading, 40);
+            let (other, narrower) = laid(source, reading, 30);
+            assert_eq!(stream.lines.len(), other.lines.len());
+            let heights = vec![1; stream.lines.len()];
+            for top in 0..heights.len().min(40) {
+                let mut view = View::new(heights.clone(), 5);
+                view.go_to(top);
+                let anchor = view.anchor(&map, false);
+                for map in [&map, &narrower] {
+                    let mut again = View::new(heights.clone(), 5);
+                    again.restore(&anchor, map, true);
+                    assert_eq!(again.top(), view.top(), "{reading} top {top}: {anchor:?}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn the_start_and_the_end_stay_where_they_are_and_a_blank_top_line_may_move_to_the_next_block() {
     let (stream, map) = laid(SOURCE, false, 40);
     let heights = vec![1; stream.lines.len()];
