@@ -434,14 +434,16 @@ view are always kept, then the screen the view under the top shows when one
 goes back to it, then the nearest while they fit. Before any of those go the
 pages of a PDF at a width that nothing plans, as after a zoom, but for the one
 that stands in for a page in view; they are forgotten, and no stand-in keeps
-their pixels. Those of covered views go next, then the top's, each shown longest
-ago first. When nothing arrives to end a round, as when every picture was read
+their pixels. The headings drawn as pictures at a font size that nothing plans,
+as after a font-size change, go the same way, with no stand-in. Those of covered
+views go next, then the top's, each shown longest ago first. When nothing arrives to end a round, as when every picture was read
 before the pager opened, the pager ends it once a frame finds the store over the
 budget with pictures to let go of. Any other picture let go of keeps its size,
 so it is laid out as a box of the same rows, and the layouts kept with its
 pixels are dropped; it is read again when it is protected again, also while the
-view scrolls. Only image files decoded and the pages of a PDF go: not diagrams,
-headings, nor a picture shown in the middle of text. An image file that may go
+view scrolls. Only image files decoded, the pages of a PDF, and headings at an
+old font size go: not diagrams, headings at the font size the plan shows, nor a
+picture shown in the middle of text. An image file that may go
 and was never read is measured first, by a load that reads its size with no
 pixel decoded: it then lays out as one let go of, and is decoded only once it is
 protected. The status line's `[rendering: n/m]` counts the decodes, not the
