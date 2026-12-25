@@ -685,10 +685,9 @@ impl Origin<'_, '_> {
     }
 
     /// The copies reading mode holds, as the budget weighs them, in the mode
-    /// the images were last planned for.
+    /// the round started with.
     fn copies(&self) -> Copies {
-        let reading = self.planned_for.is_some_and(|(_, reading, _)| reading);
-        self.copied.weigh(reading)
+        self.copied.weigh()
     }
 
     /// The planned pictures that may be let go of, in the order of the

@@ -575,6 +575,8 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
         // go when the budget is over, before any other ([`eviction`]).
         let planned = self.tools.source.planned.iter().map(|job| &job.key);
         loading::drop_old_widths(&mut self.tools.inputs.images, &pages, planned);
+        let reading = self.tools.inputs.reading.is_some();
+        self.tools.source.copied.begin_round(reading);
         self.evict();
         let (sheet, view) = self.top();
         let content = self.views.content(sheet);
@@ -630,8 +632,7 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
         self.tools.source.return_screen =
             under.map_or(Vec::new(), |note| note.in_view().cloned().collect());
         self.tools.source.copied.forget_closed();
-        let reading = self.tools.inputs.reading.is_some();
-        let copies = self.tools.source.copied.weigh(reading);
+        let copies = self.tools.source.copied.weigh();
         let (images, budget) = (&mut self.tools.inputs.images, self.tools.source.budget);
         let held = (&*images, &copies, self.tools.source.prepared);
         let planned = self.tools.source.planned.iter().map(|job| &job.key);
@@ -664,7 +665,7 @@ impl<'a, 'r, 'l, T: Terminal> Driver<'a, 'r, 'l, T> {
         // a picture from a copy holds that copy, so the weights from before
         // the loop would give the same answer in every case a layout can
         // reach; no test tells the two apart.
-        let copies = self.tools.source.copied.weigh(reading);
+        let copies = self.tools.source.copied.weigh();
         let held = (&*images, &copies);
         pixels.retain(|key| eviction::by_copy(held, key).is_none());
         let gone = pixels;
