@@ -216,8 +216,8 @@ fn a_number_that_goes_to_a_failed_page_shows_its_reason_and_the_number() {
         || {},
     );
     // The frame after the jump shows the reason on the top row, and the status
-    // line the page. The last frame is the repaint at quitting, which is at
-    // page 1 again, so it is not the one looked at.
+    // line the page. Later all five pages have failed and the whole document
+    // fits in the window, so the last frame is at page 1.
     let jumped = seen.iter().any(|frame| {
         frame.row(1).contains("✗ page 3: too slow") && number(frame).as_deref() == Some("3/5")
     });
