@@ -152,7 +152,7 @@ impl Parts {
         let mut claims: Vec<(u16, bool, usize)> = Vec::new();
         for &(number, at) in self.link_candidates(shown.map(|(band, ..)| band), row) {
             let piece = &self.page.links()[number].pieces[at];
-            if !piece_on_row(piece.y, piece.height, row, cell_height) {
+            if !piece_on_row(piece.y, piece.height, row, cell_height, false) {
                 continue;
             }
             // Where it is in the page's pixels, cut to what the band

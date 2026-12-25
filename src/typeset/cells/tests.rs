@@ -25,12 +25,21 @@ fn an_empty_or_backwards_piece_claims_no_column() {
 #[test]
 fn a_piece_is_on_the_row_whose_middle_is_in_it_and_on_no_other() {
     // Rows 20 pixels high: the middles are at 10, 30 and 50.
-    assert!(piece_on_row(5.0, 10.0, 0, 20.0));
-    assert!(!piece_on_row(5.0, 10.0, 1, 20.0));
+    assert!(piece_on_row(5.0, 10.0, 0, 20.0, false));
+    assert!(!piece_on_row(5.0, 10.0, 1, 20.0, false));
 }
 
 #[test]
 fn a_piece_between_two_row_middles_is_on_no_row() {
     // From 12 to 27 holds neither 10 nor 30.
-    assert!(!(0..3).any(|row| piece_on_row(12.0, 15.0, row, 20.0)));
+    assert!(!(0..3).any(|row| piece_on_row(12.0, 15.0, row, 20.0, false)));
+}
+
+#[test]
+fn a_piece_over_no_row_middle_is_on_the_row_of_its_middle_only_when_asked() {
+    // Rows 20 pixels high: the piece from 12 to 27 holds no middle, and its
+    // own middle, 19.5, is in row 0.
+    assert!(!piece_on_row(12.0, 15.0, 0, 20.0, false));
+    assert!(piece_on_row(12.0, 15.0, 0, 20.0, true));
+    assert!(!piece_on_row(12.0, 15.0, 1, 20.0, true));
 }
