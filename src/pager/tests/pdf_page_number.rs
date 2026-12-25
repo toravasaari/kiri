@@ -8,10 +8,28 @@ use super::pdf_zoom::{TEN, text};
 use super::reading::reading_on;
 use super::*;
 use crate::images::Source;
+use crate::load::testing::Expecting;
 
 /// A document of `count` pages of `points`, their width and height.
 fn pages_sized(count: usize, points: (f32, f32)) -> Document {
     pages_of(&vec![points; count])
+}
+
+/// Makes page 2 of the document fail when it comes, and every other page load.
+fn fail_page_two(terminal: &mut Fake, asked: &Expecting) {
+    let asked = asked.clone();
+    terminal.hook = Some(Box::new(move |_| {
+        for (key, arrival) in asked.0.borrow_mut().drain(..) {
+            if arrival.stopped() {
+                continue;
+            }
+            if page_number_of(&key) == 2 {
+                arrival.come(Err(ImageError::PageLimit("failed".into())));
+            } else {
+                arrival.come(Ok(Source::Raster(image::RgbaImage::new(8, 8).into())));
+            }
+        }
+    }));
 }
 
 #[test]
@@ -79,21 +97,7 @@ fn space_onto_a_failed_page_gives_its_number() {
         window,
         &[b"x", b" ", b" ", b"q"],
         None,
-        |terminal, asked| {
-            let asked = asked.clone();
-            terminal.hook = Some(Box::new(move |_| {
-                for (key, arrival) in asked.0.borrow_mut().drain(..) {
-                    if arrival.stopped() {
-                        continue;
-                    }
-                    if page_number_of(&key) == 2 {
-                        arrival.come(Err(ImageError::PageLimit("failed".into())));
-                    } else {
-                        arrival.come(Ok(Source::Raster(image::RgbaImage::new(8, 8).into())));
-                    }
-                }
-            }));
-        },
+        fail_page_two,
         || {},
     );
     let mut numbers: Vec<String> = seen.iter().filter_map(number).collect();
@@ -116,21 +120,7 @@ fn a_failed_page_at_the_edge_of_a_growing_layout_gives_its_number() {
         (reading_on(caps), (80, ROWS)),
         &[b"x", b"G", b"q"],
         None,
-        |terminal, asked| {
-            let asked = asked.clone();
-            terminal.hook = Some(Box::new(move |_| {
-                for (key, arrival) in asked.0.borrow_mut().drain(..) {
-                    if arrival.stopped() {
-                        continue;
-                    }
-                    if page_number_of(&key) == 2 {
-                        arrival.come(Err(ImageError::PageLimit("failed".into())));
-                    } else {
-                        arrival.come(Ok(Source::Raster(image::RgbaImage::new(8, 8).into())));
-                    }
-                }
-            }));
-        },
+        fail_page_two,
         || {},
     );
     // `G` shows the end of what is laid out, before the rest of the layout:
