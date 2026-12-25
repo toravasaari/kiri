@@ -1269,6 +1269,24 @@ fn an_image_held_for_other_cells_is_sent_again() {
 }
 
 #[test]
+fn two_placements_of_equal_pixels_in_one_frame_send_the_image_once() {
+    let mut images = Images::new();
+    let red = RgbaImage::from_pixel(20, 20, image::Rgba([255, 0, 0, 255]));
+    images.insert("a.png", Ok(Source::Raster((red.clone()).into())));
+    images.insert("b.png", Ok(Source::Raster((red).into())));
+    let (a, b) = (
+        placed("a.png", 2, 1, Shows::Image),
+        placed("b.png", 2, 1, Shows::Image),
+    );
+    let mut encoder = Encoder::new();
+    let mut out = Vec::new();
+    let id = encoder.id(&a, &images, &caps(), &mut out).unwrap();
+    assert_eq!(encoder.id(&b, &images, &caps(), &mut out).unwrap(), id);
+    let out = String::from_utf8(out).unwrap();
+    assert_eq!(out.matches("\x1b_Ga=T,").count(), 1, "{out:?}");
+}
+
+#[test]
 fn a_lost_image_is_sent_again_once_for_all_its_placements() {
     let mut images = Images::new();
     let red = RgbaImage::from_pixel(20, 20, image::Rgba([255, 0, 0, 255]));
