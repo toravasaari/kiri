@@ -133,8 +133,6 @@ pub fn end_by(signal: i32) {
 
 #[cfg(test)]
 mod tests {
-    use std::process::{Command, Stdio};
-
     use super::*;
 
     /// Run on its own by [`a_signal_looked_at_with_signal_stays_caught`]:
@@ -154,16 +152,10 @@ mod tests {
     #[test]
     fn a_signal_looked_at_with_signal_stays_caught() {
         // A process of its own, as the signals reach the whole test binary.
-        let output = Command::new(std::env::current_exe().unwrap())
-            .args([
-                "--exact",
-                "term::interrupt::tests::sighup_looked_at_with_signal",
-            ])
-            .args(["--ignored", "--test-threads", "1"])
-            .stdin(Stdio::null())
-            .stderr(Stdio::null())
-            .output()
-            .unwrap();
+        let output = crate::testing::run_alone(
+            &std::env::current_exe().unwrap(),
+            "term::interrupt::tests::sighup_looked_at_with_signal",
+        );
         assert!(output.status.success(), "{:?}", output.status);
         // A name that finds no test passes too, with none run.
         let stdout = String::from_utf8_lossy(&output.stdout);

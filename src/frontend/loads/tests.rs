@@ -167,18 +167,12 @@ fn sighup_after_finish_loading() {
 #[test]
 fn a_signal_after_a_finished_wait_ends_kiri() {
     use std::os::unix::process::ExitStatusExt;
-    use std::process::{Command, Stdio};
 
     // A process of its own, as the signals reach the whole test binary.
-    let output = Command::new(std::env::current_exe().unwrap())
-        .args([
-            "--exact",
-            "frontend::loads::tests::sighup_after_finish_loading",
-        ])
-        .args(["--ignored", "--test-threads", "1"])
-        .stdin(Stdio::null())
-        .output()
-        .unwrap();
+    let output = crate::testing::run_alone(
+        &std::env::current_exe().unwrap(),
+        "frontend::loads::tests::sighup_after_finish_loading",
+    );
     // A name that finds no test runs nothing, and is not killed by anything.
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(stdout.contains("running 1 test"), "{stdout}");
@@ -205,17 +199,11 @@ fn sighup_before_finish_loading() {
 #[test]
 fn a_signal_before_the_wait_is_the_failure_and_the_next_ends_kiri() {
     use std::os::unix::process::ExitStatusExt;
-    use std::process::{Command, Stdio};
 
-    let output = Command::new(std::env::current_exe().unwrap())
-        .args([
-            "--exact",
-            "frontend::loads::tests::sighup_before_finish_loading",
-        ])
-        .args(["--ignored", "--test-threads", "1"])
-        .stdin(Stdio::null())
-        .output()
-        .unwrap();
+    let output = crate::testing::run_alone(
+        &std::env::current_exe().unwrap(),
+        "frontend::loads::tests::sighup_before_finish_loading",
+    );
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(stdout.contains("running 1 test"), "{stdout}");
     assert_eq!(output.status.signal(), Some(libc::SIGHUP), "{output:?}");

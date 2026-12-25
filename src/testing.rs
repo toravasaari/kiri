@@ -232,17 +232,22 @@ pub(crate) fn long(count: usize) -> String {
 
 /// Runs the ignored test `test` (its full path, as `cargo test` names it)
 /// of `program` in a process of its own, so that it shares none with the
-/// other tests, and asserts that it ran and passed.
-#[track_caller]
-pub(crate) fn passes_alone(program: &Path, test: &str) {
+/// other tests, and returns what the process wrote and how it ended.
+pub(crate) fn run_alone(program: &Path, test: &str) -> std::process::Output {
     use std::process::{Command, Stdio};
 
-    let output = Command::new(program)
+    Command::new(program)
         .args(["--exact", test])
         .args(["--ignored", "--test-threads", "1"])
         .stdin(Stdio::null())
         .output()
-        .unwrap();
+        .unwrap()
+}
+
+/// [`run_alone`], asserting that the test ran and passed.
+#[track_caller]
+pub(crate) fn passes_alone(program: &Path, test: &str) {
+    let output = run_alone(program, test);
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(stdout.contains("running 1 test"), "{stdout}");
     assert!(output.status.success(), "{:?}: {stdout}", output.status);
