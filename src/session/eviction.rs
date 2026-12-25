@@ -143,6 +143,12 @@ pub fn total(images: &Images, copies: &Copies, prepared: u64) -> u64 {
     (images.held_bytes().saturating_add(copied.sum())).saturating_add(prepared)
 }
 
+/// What the `budget` leaves the pictures and the copies: the `prepared`
+/// bytes of the stills prepared off the loop come out of it first.
+pub fn room(budget: u64, prepared: u64) -> u64 {
+    budget.saturating_sub(prepared)
+}
+
 /// What a view noted of its pictures at the end of the last round it was
 /// on top.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -476,8 +482,12 @@ pub fn evictions(
     let return_screen: Vec<ImageKey> = under.into_iter().flat_map(Note::in_view).cloned().collect();
     // The prepared stills are not let go of here, so the pictures have what
     // they leave of the budget.
-    let room = budget.saturating_sub(prepared);
-    let protected = protected((images, copies), room, *top, &return_screen);
+    let protected = protected(
+        (images, copies),
+        room(budget, prepared),
+        *top,
+        &return_screen,
+    );
     let spares = Spares::of(images, copies, deck);
     let mut order = Order {
         total: &mut total,
