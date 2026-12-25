@@ -7,6 +7,10 @@ kiri stays at 0.x until its command line settles.
 
 ## [Unreleased]
 
+### Added
+
+- Go to a line by its number, or to a page of a PDF: `:12` and Enter.
+
 ### Changed
 
 - `pdf` is in the list of formats of `--format`.
