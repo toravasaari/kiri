@@ -23,6 +23,7 @@ use std::fmt;
 use std::rc::Rc;
 
 use crate::typeset::caps::Capabilities;
+use crate::typeset::cells::{columns_of_piece, piece_on_row};
 use crate::typeset::color::Color;
 use crate::typeset::images::size::{Placement, Shows, Size};
 use crate::typeset::images::{PlacedKey, ReadingKey};
@@ -137,7 +138,6 @@ impl Parts {
     /// earlier one.
     pub fn row_links(&self, address: usize, band: Option<(u32, u32)>, row: u16) -> Vec<RowLink> {
         let (cell_width, cell_height) = (f32::from(self.cell.0), f32::from(self.cell.1));
-        let middle = (f32::from(row) + 0.5) * cell_height;
         let shown = band.and_then(|(number, offset)| {
             let band = self.page.bands.get(number as usize)?;
             Some((number as usize, band.x, band.visible, offset as f32))
@@ -152,7 +152,7 @@ impl Parts {
         let mut claims: Vec<(u16, bool, usize)> = Vec::new();
         for &(number, at) in self.link_candidates(shown.map(|(band, ..)| band), row) {
             let piece = &self.page.links()[number].pieces[at];
-            if !(piece.y..piece.y + piece.height).contains(&middle) {
+            if !piece_on_row(piece.y, piece.height, row, cell_height) {
                 continue;
             }
             // Where it is in the page's pixels, cut to what the band
@@ -162,17 +162,11 @@ impl Parts {
                 left = (x + left - offset).max(x);
                 right = (x + right - offset).min(x + visible);
             }
-            if right <= left {
-                continue;
-            }
-            let first = (left / cell_width - 0.5).ceil().max(0.0) as u16;
-            let last = (right / cell_width - 0.5).ceil().max(0.0) as u16;
-            let over: Vec<u16> = (first..last).collect();
-            if over.is_empty() {
-                let at = ((left + right) / 2.0 / cell_width).floor() as u16;
-                claims.push((at, false, number));
-            }
-            claims.extend(over.into_iter().map(|at| (at, true, number)));
+            claims.extend(
+                columns_of_piece(left, right, cell_width)
+                    .into_iter()
+                    .map(|(at, over)| (at, over, number)),
+            );
         }
         // A cell goes to the link over its centre, and then to the earlier.
         let mut owners: Vec<(u16, usize)> = Vec::new();
