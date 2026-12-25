@@ -267,6 +267,36 @@ fn the_links_in_a_scrolling_band_are_the_ones_a_scan_finds() {
     assert!(with_links > 0, "no row with links");
 }
 
+const PINNED_LINKS: usize = 2770;
+const PINNED_CELLS: usize = 24368;
+
+/// The links and cells `Parts::row_links` gives for the test documents'
+/// pages, row by row, the page and each band: pinned so that a change to
+/// the rule from pixels to cells shows, and reading mode's result stays the
+/// same.
+#[test]
+fn the_cells_of_reading_mode_links_stay_the_pinned_ones() {
+    let (mut links, mut cells) = (0, 0);
+    each_page(|_, _, stream, _| {
+        for parts in pages(stream) {
+            let address = Rc::as_ptr(&parts) as usize;
+            let bands = parts.page.bands.len() as u32;
+            for row in 0..parts.rows.min(400) {
+                let asked = [(None, row)]
+                    .into_iter()
+                    .chain((0..=bands).map(|band| (Some((band, 7)), row)));
+                for (band, row) in asked {
+                    for found in parts.row_links(address, band, row) {
+                        links += 1;
+                        cells += found.columns.len();
+                    }
+                }
+            }
+        }
+    });
+    assert_eq!((links, cells), (PINNED_LINKS, PINNED_CELLS));
+}
+
 #[test]
 fn a_row_has_few_candidate_pieces_however_many_links_the_page_has() {
     let source: String = (0..2000)
