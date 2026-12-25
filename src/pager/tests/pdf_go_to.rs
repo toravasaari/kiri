@@ -139,6 +139,17 @@ fn an_enter_on_an_emptied_number_moves_nothing() {
 }
 
 #[test]
+fn a_zero_typed_after_the_digit_is_taken_off_goes_nowhere() {
+    // `:1`, Backspace, `0` and Enter: there is no page 0.
+    let ran = run(
+        &pages_of(&[PORTRAIT, PORTRAIT, PORTRAIT]),
+        120,
+        &[b":1", b"\x7f", b"0", b"\r"],
+    );
+    assert_eq!(ran.tops, ["p1 r0"], "{ran:?}");
+}
+
+#[test]
 fn a_colon_and_a_digit_open_the_number_with_several_files_too() {
     let mut terminal = Fake::new(40, 6, &[b":1"]);
     show_files(&two_files(), &mut terminal);

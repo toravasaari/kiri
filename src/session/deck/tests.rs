@@ -447,6 +447,15 @@ fn backspace_takes_a_digit_off_and_cancels_when_none_is_left() {
 }
 
 #[test]
+fn a_number_does_not_start_with_zero_after_a_backspace() {
+    let mut deck = deck_of([Card::Colon]);
+    typed_on(&mut deck, &[Key::Char('1'), Key::Backspace, Key::Char('0')]);
+    assert_eq!(deck.status_line(), StatusLine::Colon(""));
+    assert_eq!(deck.press(Key::Enter), Routed::Taken);
+    assert!(deck.top().is_none());
+}
+
+#[test]
 fn escape_and_ctrl_c_cancel_a_number() {
     for key in [Key::Escape, Key::Ctrl('c')] {
         let mut deck = deck_of([Card::Colon]);

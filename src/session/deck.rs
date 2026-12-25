@@ -365,14 +365,17 @@ fn answer(card: &mut Card, key: Key) -> (Routed, bool) {
     }
 }
 
-/// The number after a colon: digits add to it, Backspace takes one off and
-/// cancels when none is left, and Escape and Ctrl+C cancel. Enter goes to the
-/// number, or cancels when it was emptied again, and searches nothing. Other
-/// keys do nothing while it is open.
+/// The number after a colon: digits add to it, but not a 0 first, Backspace
+/// takes one off and cancels when none is left, and Escape and Ctrl+C cancel.
+/// Enter goes to the number, or cancels when it was emptied again, and searches
+/// nothing. Other keys do nothing while it is open.
 fn number_answer(prompt: &mut Prompt, key: Key) -> (Routed, bool) {
     match key {
         Key::Char(digit) if digit.is_ascii_digit() => {
-            prompt.edit(key);
+            // A number does not start with 0.
+            if digit != '0' || !prompt.term().is_empty() {
+                prompt.edit(key);
+            }
             (Routed::Taken, true)
         }
         Key::Backspace => match prompt.edit(key) {
