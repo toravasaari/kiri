@@ -48,7 +48,7 @@ use unicode_width::UnicodeWidthStr;
 use crate::typeset::block::{BlockInfo, Blocks, Header};
 use crate::typeset::images::{ImageKey, PlacedKey, ReadingKey};
 use crate::typeset::locate::page::{BandRecord, PageRecord};
-use crate::typeset::position::Pos;
+use crate::typeset::position::{Pos, Within};
 use crate::typeset::reading::animated;
 use crate::typeset::reading::engine::{self, Parts};
 use crate::typeset::reading::page::ItemRef;
@@ -70,8 +70,9 @@ pub struct Map {
     /// `partition_point` on `hi`, which is right only so; an origin that broke
     /// it would drop matches without a word, so `new` checks it.
     texts: Vec<Shown>,
-    /// The lines that show no text, each at the place of its block, in the
-    /// order of the document.
+    /// The lines that show no text, each at the place of its block, and the
+    /// empty lines of code once more at their line breaks, in the order of
+    /// the document.
     points: Vec<(Pos, usize)>,
     /// The first line of each piece.
     starts: BTreeMap<BlockInfo, usize>,
@@ -174,7 +175,9 @@ fn line_places(
         }
     }
     for (at, line) in points {
-        if rows.contains(line) {
+        // The line break of an empty line is not a place the line shows
+        // first or last: the line stays at its block's.
+        if rows.contains(line) && !matches!(at.within, Within::Text { .. }) {
             note(*line, at, at);
         }
     }
@@ -656,6 +659,11 @@ impl Map {
             if !shows {
                 self.points
                     .push((Pos::block(info.file(), info.path()), index));
+            }
+            if let Some(origin) = &line.line_break {
+                let (text, byte) = (origin.text as usize, origin.doc.start as usize);
+                let at = Pos::text(info.file(), info.path(), text, byte);
+                self.points.push((at, index));
             }
         }
         // What the new lines show comes first, for the smallest and the

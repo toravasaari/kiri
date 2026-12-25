@@ -3,6 +3,7 @@ use crate::typeset::caps::Capabilities;
 use crate::typeset::driver::{Content, Stream, content};
 use crate::typeset::inputs::{FrontMatterStyle, Inputs};
 use crate::typeset::locate::page::PageRecord;
+use crate::typeset::model::Block;
 use crate::typeset::model::Document;
 use crate::typeset::parse::parse;
 use crate::typeset::position::Within;
@@ -1535,6 +1536,44 @@ fn what_search_finds_and_a_copy_gives_around_empty_lines_of_code() {
                 _ => "two\n\n\nthree",
             };
             assert_eq!(copy, want, "{what} {engine:?}");
+        }
+    }
+}
+
+#[test]
+fn an_empty_line_of_code_has_rows_of_its_own() {
+    use crate::typeset::parse::file;
+    let mut cases = with_empty_lines();
+    cases.push(("an empty last line", file("one\ntwo\n\n", None)));
+    cases.push(("an empty last line with returns", file("one\r\n\r\n", None)));
+    cases.push(("only an empty line", file("\n", None)));
+    for (what, document) in cases {
+        let Block::CodeBlock { code, .. } = &document.blocks[0] else {
+            panic!("{what}: code");
+        };
+        for engine in [Engine::Text(40), Engine::Reading(60, Wide::Wrap)] {
+            let stream = content(
+                Content::Document(&document),
+                &inputs(engine, FrontMatterStyle::Hide),
+            );
+            let map = Map::new(&stream.lines, &stream.blocks);
+            let (mut at, mut before) = (0, None);
+            for (number, raw) in code.split_inclusive('\n').enumerate() {
+                let range = Pos::text(0, &[0], 0, at)..Pos::text(0, &[0], 0, at + raw.len());
+                at += raw.len();
+                let (_, rows) = map.drawn_rows(&stream.lines, &range).expect("shown");
+                let line = number + 1;
+                assert!(
+                    !rows.is_empty(),
+                    "{what} {engine:?}: line {line} at {rows:?}"
+                );
+                // A row of reading mode can hold parts of two lines.
+                match engine {
+                    Engine::Text(_) => assert!(Some(rows.start) > before, "{what}: {line}"),
+                    Engine::Reading(..) => assert!(Some(rows.start) >= before, "{what}: {line}"),
+                }
+                before = Some(rows.start);
+            }
         }
     }
 }

@@ -108,6 +108,9 @@ fn upper_columns(line: &str) -> usize {
     columns(&runs.join("\t"))
 }
 
+/// A space, which draws nothing.
+const BLANK: &str = " ";
+
 impl Flow<'_> {
     /// How a code block at `x`, at least `width` pixels wide, is set.
     fn code_set(&self, x: f32, width: f32) -> CodeSet {
@@ -338,19 +341,9 @@ impl Flow<'_> {
             if index > 0 {
                 // The line break between two lines is the document's: the
                 // line ending, which is one byte as it is, or two, as a whole.
-                let from = (rows.get(index - 1)).and_then(|row| {
-                    let (text, _) = row.doc.as_ref()?;
-                    let ending = row.ending.clone();
-                    let origin = match ending.len() {
-                        1 => Origin::exact(*text, ending),
-                        _ => Origin::whole(*text, ending),
-                    };
-                    Some(Origins::from_origins([Origin {
-                        shown: 0..1,
-                        ..origin
-                    }]))
-                });
-                push_with(&mut runs, "\n", &Run::default(), from.unwrap_or_default());
+                let from = rows.get(index - 1).and_then(|row| row.line_break());
+                let from = Origins::from_origins(from);
+                push_with(&mut runs, "\n", &Run::default(), from);
             }
             let lengths: Vec<usize> = line.iter().map(|run| run.text.len()).collect();
             let mut from = (rows
@@ -366,6 +359,15 @@ impl Flow<'_> {
                     from.next().unwrap_or_default(),
                 );
             }
+        }
+        // No line break follows the last line in the runs, so an empty one
+        // has a place only in a space of its own.
+        if let Some(from) = rows.last().and_then(|row| row.empty_line_break()) {
+            let from = Origins::from_origins([Origin {
+                shown: 0..BLANK.len() as u32,
+                ..from
+            }]);
+            push_with(&mut runs, BLANK, &Run::default(), from);
         }
         (runs, after)
     }

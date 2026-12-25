@@ -520,6 +520,10 @@ pub struct Line {
     /// that are not laid out, as a far page of a PDF does: blank, never
     /// drawn, and at most as tall as the window. Zero for any other line.
     pub stand_in: u8,
+    /// For a line of code that is empty, the line break that follows it, so
+    /// that a range of that break is shown on the line. It shows no bytes of
+    /// the spans.
+    pub line_break: Option<Box<Origin>>,
 }
 
 /// A stretch of a large block whose lines are only measured: what of the
@@ -628,6 +632,7 @@ impl Line {
             band: None,
             measured: None,
             stand_in: 0,
+            line_break: None,
         }
     }
 

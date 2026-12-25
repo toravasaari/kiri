@@ -153,11 +153,11 @@ impl Layout<'_> {
                 .iter()
                 .flat_map(|row| {
                     let max = width.saturating_sub(indent.len()).max(1);
-                    wrap::split(&[row.span(Style::default())], max)
-                })
-                .map(|mut spans| {
-                    spans.insert(0, Span::new(&indent, Style::default()));
-                    Line::new(spans)
+                    let chunks = wrap::split(&[row.span(Style::default())], max);
+                    chunks.into_iter().map(|mut spans| {
+                        spans.insert(0, Span::new(&indent, Style::default()));
+                        with_line_break(Line::new(spans), row)
+                    })
                 })
                 .collect();
         };
@@ -207,7 +207,7 @@ impl Layout<'_> {
             let source_line = row.give(source_line);
             let with_background = on_background(source_line, background);
             for chunk in wrap::split(&with_background, inner.max(1)) {
-                lines.push(padded(chunk));
+                lines.push(with_line_break(padded(chunk), row));
             }
         }
         if padding && ends.last {
@@ -552,6 +552,15 @@ pub(super) fn on_background(line: Vec<Span>, background: Option<Color>) -> Vec<S
         .collect()
 }
 
+/// `line`, which shows `row` or a part of it, with the place of the row
+/// when it is empty.
+fn with_line_break(line: Line, row: &Row) -> Line {
+    Line {
+        line_break: row.empty_line_break().map(Box::new),
+        ..line
+    }
+}
+
 /// The first column of the next tab stop after `column`: stops are four
 /// columns apart.
 fn tab_stop(column: usize) -> usize {
@@ -632,6 +641,28 @@ pub(crate) struct Row {
 }
 
 impl Row {
+    /// The line ending that follows the row, as what one byte of a text
+    /// that stands for it shows; none when the code is not the document's.
+    pub(crate) fn line_break(&self) -> Option<Origin> {
+        let (text, _) = self.doc.as_ref()?;
+        let ending = self.ending.clone();
+        let origin = match ending.len() {
+            0 => return None,
+            1 => Origin::exact(*text, ending),
+            _ => Origin::whole(*text, ending),
+        };
+        Some(Origin {
+            shown: 0..1,
+            ..origin
+        })
+    }
+
+    /// The line break of the row when the row is empty, which is then the
+    /// one place it has.
+    pub(crate) fn empty_line_break(&self) -> Option<Origin> {
+        self.text.is_empty().then(|| self.line_break()).flatten()
+    }
+
     /// The row as a span in `style`.
     pub(super) fn span(&self, style: Style) -> Span {
         Span::new(&self.text, style).with_origins(self.origins.clone())
