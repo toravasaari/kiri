@@ -387,12 +387,6 @@ impl Handle {
         reloadable
     }
 
-    /// Whether a reload is asked and the handle's thread has not yet taken it.
-    #[cfg(test)]
-    pub(crate) fn reload_asked(&self) -> bool {
-        self.shared.renew.load(Ordering::SeqCst)
-    }
-
     /// Notes that the owner shows `pages` from now on, which an open answered:
     /// a page asked for after this is of their version, or is told that the
     /// file changed. The regions that the pages shown before lacked are
@@ -453,6 +447,11 @@ impl Handle {
     /// The order its requests go in.
     pub(crate) fn order(&self) -> Order {
         self.lane.order.clone()
+    }
+
+    /// Whether a reload is asked and the handle's thread has not yet taken it.
+    pub(crate) fn reload_asked(&self) -> bool {
+        self.shared.renew.load(Ordering::SeqCst)
     }
 }
 
