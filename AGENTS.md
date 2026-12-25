@@ -16,6 +16,14 @@ clickable links. It is written in Rust and ships as a single binary, `kiri`.
 ## Language
 
 - Everything committed is in English: code, comments, docs, commit messages.
+- Write what the code or the program does, in words a reader understands
+  without knowing the code. Code and programs do not say, tell, speak or
+  know things: they define, show, report, log or record them. For example,
+  "defined in one place", not "said once"; "the status line shows the
+  address", not "the status line tells where it goes". "Asks" and "answers"
+  are right when a query is really sent, such as to the terminal.
+- A heading names its subject plainly: "Splitting large files", not "Splits
+  along seams".
 
 ## Source of truth
 
@@ -28,7 +36,7 @@ clickable links. It is written in Rust and ships as a single binary, `kiri`.
 
 - The pipeline is parse -> document model -> backend. Parsing knows nothing
   about terminals; backends know nothing about Markdown syntax.
-- Every escape sequence of a terminal protocol that kiri speaks lives in
+- Every escape sequence of a terminal protocol that kiri uses lives in
   that protocol's place: kitty's under `src/present/kitty/`, sixel's under
   `src/present/sixel/`, and tmux's passthrough in `src/present/tmux.rs`.
   docs/module-map.md and "Where a new thing goes" in docs/architecture.md
