@@ -17,6 +17,8 @@ use std::sync::mpsc::Sender;
 use std::sync::{Arc, Condvar, Mutex, Weak};
 use std::time::{Duration, Instant};
 
+#[cfg(test)]
+use crate::base::lock::lock;
 use crate::images::{ImageError, ImageKey, Source};
 use crate::load::jobs::{Job, Loaded, What, crashed, load};
 use crate::load::lane::{Lane, THREADS, Task};
@@ -110,7 +112,7 @@ impl Held {
     /// Runs the builds held, in the order they came, each piece after piece
     /// to its end.
     pub(crate) fn release(&self) {
-        let tasks = std::mem::take(&mut *self.0.lock().unwrap_or_else(|e| e.into_inner()));
+        let tasks = std::mem::take(&mut *lock(&self.0));
         for task in tasks {
             task.finish();
         }
@@ -119,35 +121,30 @@ impl Held {
     /// Runs one piece of each build held, in the order they came; those
     /// that have more to do stay held.
     pub(crate) fn step(&self) {
-        let tasks = std::mem::take(&mut *self.0.lock().unwrap_or_else(|e| e.into_inner()));
+        let tasks = std::mem::take(&mut *lock(&self.0));
         let mut left = Vec::new();
         for mut task in tasks {
             if task.step() == crate::load::lane::Step::More {
                 left.push(task);
             }
         }
-        self.0
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .extend(left);
+        lock(&self.0).extend(left);
     }
 
     /// Holds `task` until it is released.
     pub(crate) fn hold(&self, task: Task) {
-        self.0.lock().unwrap_or_else(|e| e.into_inner()).push(task);
+        lock(&self.0).push(task);
     }
 
     /// Drops the builds held without running them, as a lane that loses
     /// them would.
     pub(crate) fn drop_all(&self) {
-        drop(std::mem::take(
-            &mut *self.0.lock().unwrap_or_else(|e| e.into_inner()),
-        ));
+        drop(std::mem::take(&mut *lock(&self.0)));
     }
 
     /// How many builds are held.
     pub(crate) fn len(&self) -> usize {
-        self.0.lock().unwrap_or_else(|e| e.into_inner()).len()
+        lock(&self.0).len()
     }
 }
 

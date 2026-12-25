@@ -25,10 +25,11 @@
 use std::collections::HashMap;
 use std::io;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::sync::{Arc, Condvar, Mutex};
 
 use image::RgbaImage;
 
+use crate::base::lock::lock;
 use crate::load::order::{Order, rank, take_first};
 use crate::load::threads::{spawn_thread, start_threads};
 use crate::present::adapter::{Prepare, Slices};
@@ -271,11 +272,6 @@ impl Lane {
         lock(&self.shared).workers += 1;
         work(&self.shared, &self.order);
     }
-}
-
-/// A lock of `waiting`, which a panic elsewhere does not poison.
-fn lock(waiting: &Mutex<Waiting>) -> MutexGuard<'_, Waiting> {
-    waiting.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 /// A thread of the lane that is counted among those at work: when it ends
