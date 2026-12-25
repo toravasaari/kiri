@@ -107,6 +107,29 @@ fn a_row_of_empty_cells_is_gone_to() {
 }
 
 #[test]
+fn a_row_of_empty_cells_in_a_run_of_them_is_gone_to_also_far_down() {
+    // Lines 20 to 22 of a short file, and 30000 to 30002 of a long one, whose
+    // layout has not reached them.
+    for (rows, first) in [(60, 20), (40_000, 30_000)] {
+        let mut source = table_of(rows);
+        for line in first..first + 3 {
+            source = source.replace(&format!("row{line:03},x\n"), ",\n");
+        }
+        let document = comma(&source);
+        for line in first..first + 3 {
+            let asked = format!(":{line}\r");
+            let screen = last_screen(&document, &[asked.as_bytes(), b"", b""]);
+            let after = first + 3 - line;
+            assert!(
+                unstyled(&screen[after]).contains(&format!("row{:03}", first + 3)),
+                "{line} {screen:#?}"
+            );
+            assert!(!unstyled(&screen[0]).contains("row"), "{line} {screen:#?}");
+        }
+    }
+}
+
+#[test]
 fn a_row_that_reading_mode_leaves_out_of_a_long_csv_is_not_shown_and_the_view_stays() {
     let document = csv::parse_at_most(&table_of(40), Separator::Comma, 20).expect("narrow");
     let inputs = || Inputs {
@@ -204,6 +227,47 @@ fn a_rule_in_a_quote_of_reading_mode_goes_to_what_comes_after_it() {
 }
 
 #[test]
+fn a_line_jump_wins_over_a_g_that_still_waits_for_the_layout() {
+    // `G` and the number in one read, in a long document of reading mode
+    // whose layout has not reached the end.
+    let source: String = (1..=3000)
+        .map(|n| format!("## Heading {n}\n\ntext\n\n"))
+        .collect();
+    let mut harness = Harness::new(&source, WINDOW)
+        .caps(Capabilities::kitty_with_cells(WINDOW.0))
+        .reading(reading());
+    harness.seen();
+    assert!(!harness.laid().is_whole());
+    harness.keys(b"G:41\r").idle().idle();
+    let top = harness.view().top();
+    let heading = harness.laid().map().line_of(&Pos::block(0, &[20]));
+    assert_eq!(Some(top), heading);
+}
+
+#[test]
+fn a_line_jump_brings_the_scrolled_contents_bar_back_to_its_entry() {
+    let source: String = (1..=40)
+        .map(|n| format!("# Head {n}\n\ntext\n\n"))
+        .collect();
+    // The wheel scrolls the bar away from the current entry, and the jump to
+    // the line on the top row, which moves nothing, brings the bar back.
+    let wheel = wheel_down(5, 5);
+    let bar = |keys: &[&[u8]]| -> String {
+        let pager = PagerSettings::new(SearchCase::Smart);
+        let screens = run_on_harness(&source, 120, pager, keys, &[]);
+        let rows = &screens.0.last().unwrap().rows;
+        rows[..rows.len() - 1]
+            .iter()
+            .map(|row| row.cells.iter().take(30).map(|c| c.text.as_str()).collect())
+            .collect::<Vec<String>>()
+            .join("\n")
+    };
+    let first = bar(&[b""]);
+    assert_ne!(bar(&[&wheel, &wheel]), first, "scrolled");
+    assert_eq!(bar(&[&wheel, &wheel, b":1\r"]), first);
+}
+
+#[test]
 fn a_number_past_the_last_line_says_so_and_the_view_stays() {
     let inputs = Inputs::new(Capabilities::ansi(80));
     let screen = last_with(&text_of(50), inputs, &[b"j", b":900\r"]);
@@ -242,6 +306,13 @@ fn a_line_of_hidden_front_matter_is_not_shown_and_as_code_it_is_the_start() {
         "{hidden:#?}"
     );
     assert_eq!(top_row_of(&hidden), "p3", "{hidden:#?}");
+    let read = Inputs {
+        reading: Some(reading()),
+        front_matter: FrontMatterStyle::Code,
+        ..Inputs::new(Capabilities::kitty_with_cells(80))
+    };
+    let read = last_with(&document, read, &[b"G", b":2\r"]);
+    assert!(!screen_text(&read).contains("not shown"), "{read:#?}");
     let code = last_with(&document, inputs(FrontMatterStyle::Code), &[b"G", b":2\r"]);
     assert!(!screen_text(&code).contains("not shown"), "{code:#?}");
     assert!(unstyled(&code[1]).contains("title: Secret"), "{code:#?}");

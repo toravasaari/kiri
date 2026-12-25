@@ -281,6 +281,19 @@ impl Sim {
         self
     }
 
+    /// [`Sim::loads`] for the image with the key `key`, as a diagram, which
+    /// has no address, is loaded by.
+    #[cfg(feature = "mermaid")]
+    pub(crate) fn loads_key(
+        mut self,
+        key: ImageKey,
+        after: Duration,
+        image: Result<Source, ImageError>,
+    ) -> Self {
+        self.loads.push((key, after, image));
+        self
+    }
+
     /// Has the next load of page `number` of the PDF at `width` pixels,
     /// the key the planner gives it, come `after` it started, as `image`.
     pub(crate) fn loads_page(

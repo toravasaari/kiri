@@ -42,28 +42,11 @@ fn target(found: LineAt, seen: Seen) -> Target {
             true => Target::Range(range),
             false => Target::Hidden,
         },
-        // A row of empty cells has no text for a line to show: it follows the
-        // last row before it that has one.
-        LineAt::Blank { before, after } => {
-            if after.is_some_and(|after| !seen.shows(&after)) {
-                return Target::Hidden;
-            }
-            let Some(before) = before else {
-                return Target::Start;
-            };
-            match seen.shown(&before) {
-                Ok((_, lines)) if !lines.is_empty() => Target::Line(lines.end),
-                Err(Hidden::NotLaidOut) => Target::Range(before),
-                _ => Target::Hidden,
-            }
-        }
         LineAt::Block(range) => {
             let start = || seen.map.block_line(range.start.file, &range.start.path);
             match seen.shown(&range) {
                 Ok((_, lines)) if !lines.is_empty() => Target::Range(range),
                 Err(Hidden::NotLaidOut) => Target::Range(range),
-                // Front matter shown as code has its lines, but no texts.
-                Err(Hidden::FrontMatter) if start().is_some() => Target::Start,
                 // A block without texts, such as a rule, has its lines too. In
                 // a quote or a list of reading mode it has none of its own:
                 // the view goes to what comes after it.
@@ -141,8 +124,6 @@ impl State {
             self.key_area = Role::Document;
             self.restore_place(layout);
         }
-        // A move: a `G` that still waits for the layout is done waiting.
-        layout.view.settled();
         let from = self
             .document()
             .file(&layout.status.files, layout.view.top())
@@ -185,8 +166,63 @@ mod tests {
     use crate::typeset::driver::content;
     use crate::typeset::inputs::Inputs;
     use crate::typeset::locate::Map;
-    use crate::typeset::parse::parse;
+    use crate::typeset::parse::{csv, parse};
     use crate::typeset::reading::engine::Reading;
+    use crate::typeset::source_rows::Separator;
+
+    /// The layout's line that the view goes to the top of for line `line` of
+    /// the CSV `source`.
+    fn top_for(source: &str, line: usize, reading: Option<Reading>) -> usize {
+        let document = csv::parse(source, Separator::Comma).expect("narrow");
+        let inputs = Inputs {
+            reading,
+            ..Inputs::new(Capabilities::kitty_with_cells(80))
+        };
+        let stream = content(Content::Document(&document), &inputs);
+        let map = Map::new(&stream.lines, &stream.blocks);
+        let seen = Seen {
+            map: &map,
+            lines: &stream.lines,
+        };
+        match target(source_lines::find(&document, 0, line), seen) {
+            Target::Range(range) => seen.shown(&range).expect("shown").1.start,
+            Target::Line(line) => line,
+            other => panic!("{source:?}:{line}: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn every_data_line_of_a_csv_goes_to_the_row_that_holds_it() {
+        // Each row as written, with `-` for a row of empty cells, which in the
+        // table to compare with is a row of `x`, of the same height.
+        let long = "word ".repeat(40);
+        let wrapped = format!("\"{long}\",1");
+        let tables: [&[&str]; 5] = [
+            &["h,i", "-", "-", "-", "a,b", "c,d"],
+            &["h,i", "a,b", "-", "-", "c,d", "-", "e,f"],
+            &["h,i", "a,b", "c,d", "-", "-", "-"],
+            &["-", "a,b", "-", "c,d"],
+            &["h,i", "\"a\nb\",c", "-", "", "-", &wrapped, "-", "", "d,e"],
+        ];
+        for rows in tables {
+            let written = |empty: &str| -> String {
+                rows.iter()
+                    .map(|row| format!("{}\n", if *row == "-" { empty } else { row }))
+                    .collect()
+            };
+            let (bare, filled) = (written(","), written("x,x"));
+            for reading in [None, Some(Reading::fixture())] {
+                for line in 1..=bare.lines().count() {
+                    assert_eq!(
+                        top_for(&bare, line, reading.clone()),
+                        top_for(&filled, line, reading.clone()),
+                        "{bare:?}:{line}, reading {}",
+                        reading.is_some()
+                    );
+                }
+            }
+        }
+    }
 
     #[test]
     fn every_line_of_every_fixture_is_gone_to_in_both_modes() {

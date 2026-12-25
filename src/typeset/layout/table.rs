@@ -8,7 +8,7 @@ use crate::typeset::color::{Color, Underline};
 use crate::typeset::grid::{Cell, Grid};
 use crate::typeset::model::Alignment;
 use crate::typeset::size::TextSize;
-use crate::typeset::style::{self, Line, Spaces, Span, Style, push};
+use crate::typeset::style::{self, Line, Origin, Origins, Spaces, Span, Style, push};
 use crate::typeset::wrap::{keeps_together, plain_rows, split, width, words, wrap};
 
 /// The leaf of a text layout cell: what a cell holds when it is not a
@@ -294,6 +294,7 @@ pub fn drawn_part(
             Rows::Underline { color } if index + 1 < part.body => {
                 let (wrapped, ends) = wrap_row(row, widths, styles);
                 let mut row_lines = join_row(&wrapped, widths, &cells.alignments, styles, base);
+                mark_blank(row, &mut row_lines);
                 if let Some(last) = row_lines.last_mut() {
                     underline(last, color, &boxed_spans(&wrapped, &ends));
                 }
@@ -587,6 +588,7 @@ fn stacked(
     let mut lines = Vec::new();
     let mut ends_in_box = false;
     for (at, row) in entries.into_iter().enumerate() {
+        let written = rows[at].as_slice();
         if part.from + at > 0 && !cells.header_column {
             lines.push(Line::new(vec![Span::new(
                 &"─".repeat(max),
@@ -594,6 +596,7 @@ fn stacked(
             )]));
             ends_in_box = false;
         }
+        let first = lines.len();
         for (label, value) in row {
             let (entry_lines, ends) = entry(label, value, tight, max, styles);
             if let Some(ends) = ends {
@@ -601,6 +604,7 @@ fn stacked(
             }
             lines.extend(entry_lines.into_iter().map(Line::new));
         }
+        mark_blank(written, &mut lines[first..]);
     }
     (lines, ends_in_box)
 }
@@ -992,7 +996,39 @@ fn row_lines(
     background: Option<Color>,
 ) -> Vec<Line> {
     let (wrapped, _) = wrap_row(row, widths, styles);
-    join_row(&wrapped, widths, alignments, styles, background)
+    let mut lines = join_row(&wrapped, widths, alignments, styles, background);
+    mark_blank(row, &mut lines);
+    lines
+}
+
+/// The span of an empty cell that is the text `number` of its table: it shows
+/// nothing, and has a byte of that text as its place.
+pub(super) fn place_of_nothing(number: usize) -> Span {
+    let mut span = Span::new("", Style::default());
+    let text = u32::try_from(number).unwrap_or(u32::MAX);
+    span.origins = Origins::from_origins([Origin::exact(text, 0..1)]);
+    span
+}
+
+/// Gives the first of `lines`, those of `row`, the place of its first cell
+/// when no cell of the row has any text: nothing else on them has one.
+fn mark_blank(row: &[Cell<Content>], lines: &mut [Line]) {
+    let blank = |cell: &Cell<Content>| match cell {
+        Cell::Leaf(Content::Text(spans)) => spans.iter().all(|span| span.text.is_empty()),
+        _ => false,
+    };
+    if !row.iter().all(blank) {
+        return;
+    }
+    let origin = match row.first() {
+        Some(Cell::Leaf(Content::Text(spans))) => {
+            spans.iter().find_map(|span| span.origins.iter().next())
+        }
+        _ => None,
+    };
+    if let (Some(line), Some(origin)) = (lines.first_mut(), origin) {
+        line.line_break = Some(Box::new(origin.clone()));
+    }
 }
 
 /// The lines of each cell of `row` in its column's width, and for each

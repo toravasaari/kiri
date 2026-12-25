@@ -400,73 +400,54 @@ fn hint_for_a_diagram_nobody_drew(caps: &Capabilities) -> Option<String> {
     }
 }
 
+// The diagram is drawn before the pager opens, and the file is then shown as
+// its picture alone.
+#[cfg(feature = "mermaid")]
 #[test]
 fn a_drawn_diagram_file_keeps_the_lines_of_its_source_to_go_to() {
-    use crate::config::{Config, Environment, Options, choose};
-    use crate::frontend::adjusted::Adjusted;
-    use crate::frontend::given::{Drawn, Given, Shown, drawn};
     use crate::typeset::images::ImageKey;
-    use crate::typeset::model::Document;
-    use crate::typeset::source_lines::{LineAt, find};
-    use crate::typeset::theme::Theme;
-    let settings = choose(
-        &Options::default(),
-        &Environment::default(),
-        &Config::default(),
-    )
-    .with_theme(Theme::default());
     let source = "flowchart TD\n  a --> b\n";
-    let mut given = Given {
-        name: "flow.mmd".into(),
-        path: "flow.mmd".into(),
-        file: None,
-        shown: Shown::Diagram {
-            language: "mermaid",
-            source: source.into(),
-            document: Document::new(Vec::new()),
-        },
-        warnings: Vec::new(),
-        drawn: None,
-        reload: None,
-        pdf: None,
-    };
-    let adjusted = Adjusted {
-        paging: Paging::Never,
-        diagrams: true,
-        reading: false,
-    };
-    let fonts = std::sync::Arc::new(crate::typeset::fonts::Fonts::none());
-    let caps = Capabilities::kitty(40);
+    let settings = crate::config::choose(
+        &Default::default(),
+        &crate::config::Environment::default(),
+        &crate::config::Config::default(),
+    )
+    .with_theme(crate::frontend::sim::fixed_theme());
     let looks = crate::typeset::images::Looks {
         diagram_base: crate::typeset::images::diagram_look_for(
             &settings.theme,
-            &caps,
+            &Capabilities::kitty(40),
             settings.diagram_background_panel,
         ),
-        fonts: Some(std::sync::Arc::clone(&fonts)),
+        // The fonts of the sim's platform, which the look holds.
+        fonts: Some(std::sync::Arc::new(
+            crate::typeset::fonts::Fonts::reading_fixture(),
+        )),
         ..Default::default()
     };
-    let key = ImageKey::rendered("mermaid", source)
-        .with_look(looks.diagram_look())
-        .in_document(0);
+    let key = ImageKey::rendered("mermaid", source).with_look(looks.diagram_look_loading());
     let picture = image::RgbaImage::from_pixel(20, 20, image::Rgba([0, 0, 0, 255]));
-    let mut images = crate::images::Images::new();
-    images.insert(key, Ok(Source::Raster(picture.into())));
-    let drawn = drawn(
-        0,
-        &mut given,
-        &mut images,
-        &settings,
-        adjusted,
-        &caps,
-        &fonts,
+    let ran = on_kitty(10)
+        .file("flow.mmd", source)
+        .settings(|settings| settings.paging = Paging::Always)
+        .loads_key(key, Duration::ZERO, Ok(Source::Raster(picture.into())))
+        .keys(1000, ":2\r")
+        .keys(2000, ":9\r")
+        .keys(3000, "q")
+        .kiri(&["flow.mmd"]);
+    ok(&ran);
+    let texts = ran.texts();
+    assert!(
+        texts.iter().all(|text| !text.contains("no lines to go to")),
+        "{texts:?}"
     );
-    assert!(matches!(drawn, Some(Drawn::Done)));
-    let Shown::Document { document, .. } = &given.shown else {
-        panic!("a document");
-    };
-    assert!(matches!(find(document, 0, 2), LineAt::Block(_)));
-    assert_eq!(find(document, 0, 3), LineAt::Past(2));
+    // The message fades, so it is not on the last frame.
+    assert!(
+        texts
+            .iter()
+            .any(|text| text.contains("no line 9, the last is 2")),
+        "{texts:?}"
+    );
 }
 
 // The gate of `given::drawn` (`draws_fine_images`): where the pictures are

@@ -15,12 +15,6 @@ pub(crate) enum LineAt {
     Block(Range<Pos>),
     /// The text of the line itself, or of the CSV row it is in.
     Text(Range<Pos>),
-    /// A CSV row whose cells are all empty, which has no text: the texts of
-    /// the nearest rows before and after it that have some.
-    Blank {
-        before: Option<Range<Pos>>,
-        after: Option<Range<Pos>>,
-    },
     /// There are fewer lines: the number of the last.
     Past(usize),
     /// The document has no lines, as an image has none.
@@ -57,22 +51,16 @@ pub(crate) fn find(document: &Document, file: usize, line: usize) -> LineAt {
                 .nth(before)
                 .unwrap_or(source.len());
             let row = rows.row_at(byte);
-            let at = |row| {
-                let start = |row| Pos::text(file, &[0], rows.first_text(row), 0);
-                start(row)..start(row + 1)
+            let start = |row| Pos::text(file, &[0], rows.first_text(row), 0);
+            let mut empty = true;
+            rows.texts(row..row + 1, |_, _, text| empty &= text.is_empty());
+            // A row of empty cells has no text: the layouts give its line the
+            // place of a byte of its first cell.
+            let end = match empty {
+                true => Pos::text(file, &[0], rows.first_text(row), 1),
+                false => start(row + 1),
             };
-            let empty = |row| {
-                let mut empty = true;
-                rows.texts(row..row + 1, |_, _, text| empty &= text.is_empty());
-                empty
-            };
-            match empty(row) {
-                false => LineAt::Text(at(row)),
-                true => LineAt::Blank {
-                    before: (0..row).rev().find(|&row| !empty(row)).map(at),
-                    after: (row + 1..rows.len()).find(|&row| !empty(row)).map(at),
-                },
-            }
+            LineAt::Text(start(row)..end)
         }
         _ => {
             // Of those that start last, the deepest, and of those the first:
@@ -157,15 +145,6 @@ mod tests {
         assert_eq!(find(&document, 0, 6), row(2), "a blank line at the end");
         assert_eq!(find(&document, 0, 7), row(2));
         assert_eq!(find(&document, 0, 8), LineAt::Past(7));
-    }
-
-    #[test]
-    fn a_row_of_empty_cells_is_told_apart_with_the_rows_around_it() {
-        let document = csv::parse("h,i\n1,2\n,\n3,4\n,\n", Separator::Comma).expect("narrow");
-        let row = |n: usize| Some(Pos::text(0, &[0], 2 * n, 0)..Pos::text(0, &[0], 2 * (n + 1), 0));
-        let blank = |before, after| LineAt::Blank { before, after };
-        assert_eq!(find(&document, 0, 3), blank(row(1), row(3)));
-        assert_eq!(find(&document, 0, 5), blank(row(3), None));
     }
 
     #[test]
