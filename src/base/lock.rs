@@ -1,12 +1,12 @@
-//! The lock of a mutex that a panic of another thread does not poison.
+//! The lock of a mutex, taken also after a thread panicked while it held it.
 //!
-//! A thread that panicked while it held the lock leaves the data as it was,
-//! and the other threads go on with it.
+//! Such a panic leaves the data as it was and marks the mutex poisoned; the
+//! other threads ignore the mark and go on with the data.
 
 use std::sync::{Mutex, MutexGuard};
 
-/// The lock of `mutex`, which a panic elsewhere does not poison: the data
-/// is given as the thread that panicked left it.
+/// The lock of `mutex`, poisoned or not: the data is as the thread that
+/// panicked left it.
 pub fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex
         .lock()

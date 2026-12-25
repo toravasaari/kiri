@@ -17,7 +17,6 @@ use std::sync::mpsc::Sender;
 use std::sync::{Arc, Condvar, Mutex, Weak};
 use std::time::{Duration, Instant};
 
-#[cfg(test)]
 use crate::base::lock::lock;
 use crate::images::{ImageError, ImageKey, Source};
 use crate::load::jobs::{Job, Loaded, What, crashed, load};
@@ -197,7 +196,7 @@ impl Programs {
     /// does.
     fn wait_for_none(&self, limit: Duration) -> bool {
         let start = Instant::now();
-        let mut running = self.running.lock().unwrap_or_else(|e| e.into_inner());
+        let mut running = lock(&self.running);
         while *running > 0 {
             let Some(left) = limit.checked_sub(start.elapsed()) else {
                 return false;
@@ -214,7 +213,7 @@ struct Place<'a>(&'a Programs);
 
 impl Drop for Place<'_> {
     fn drop(&mut self) {
-        *self.0.running.lock().unwrap_or_else(|e| e.into_inner()) -= 1;
+        *lock(&self.0.running) -= 1;
         self.0.changed.notify_all();
     }
 }
@@ -233,7 +232,7 @@ impl Runner for Threads {
         // the jobs that need none while they do.
         let programs = jobs.iter().filter(|queued| queued.job.program).count();
         let threads = programs.min(AT_ONCE) + usize::from(programs < jobs.len());
-        let mut waiting = self.queue.waiting.lock().unwrap_or_else(|e| e.into_inner());
+        let mut waiting = lock(&self.queue.waiting);
         waiting.jobs.extend(jobs);
         drop(waiting);
         self.spawn(threads, done);
@@ -261,7 +260,7 @@ impl Runner for Threads {
 
     fn work(&mut self, task: Task) {
         if let Some(held) = &self.held {
-            held.0.lock().unwrap_or_else(|e| e.into_inner()).push(task);
+            lock(&held.0).push(task);
         } else if self.inline {
             task.finish();
         } else {
@@ -361,7 +360,7 @@ impl Queue {
     /// that was stopped with the rest could be taken between two flags and
     /// start.
     fn stop(&self, flags: &[Arc<AtomicBool>], mut between: impl FnMut()) {
-        let _waiting = self.waiting.lock().unwrap_or_else(|e| e.into_inner());
+        let _waiting = lock(&self.waiting);
         for flag in flags {
             flag.store(true, Ordering::SeqCst);
             between();
@@ -402,11 +401,11 @@ impl Queue {
     /// stopped waits.
     fn take(&self) -> Option<(Queued, Option<Place<'_>>)> {
         loop {
-            let mut waiting = self.waiting.lock().unwrap_or_else(|e| e.into_inner());
+            let mut waiting = lock(&self.waiting);
             // Counted before the program can start, and so before it looks
             // at its stop flag: stopping sets the flag before it counts
             // the programs, and a flag set before this lock is seen here.
-            let mut running = (self.programs.running.lock()).unwrap_or_else(|e| e.into_inner());
+            let mut running = lock(&self.programs.running);
             let first = self.order.get();
             let jobs = &mut waiting.jobs;
             let room = *running < AT_ONCE;

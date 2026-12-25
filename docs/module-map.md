@@ -11,7 +11,7 @@ Pieces of code about nothing of kiri's own, which every part may use: they use n
 | File | What it does |
 |---|---|
 | [`budget.rs`](../src/base/budget.rs) | The rule that picks what to let go of when a budget of bytes is over: the least recently used first. Tests: `tests.rs`. |
-| [`lock.rs`](../src/base/lock.rs) | The lock of a mutex that a panic of another thread does not poison. |
+| [`lock.rs`](../src/base/lock.rs) | The lock of a mutex, taken also after a thread panicked while it held it. |
 
 ## The typesetting engine
 
