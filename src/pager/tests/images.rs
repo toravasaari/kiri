@@ -376,7 +376,8 @@ fn a_new_cell_size_loads_the_heading_images_for_it() {
 #[test]
 fn a_heading_picture_of_an_old_cell_size_is_removed_for_room_and_loads_again() {
     // Two heading pictures of 100 × 40 pixels, 16 000 bytes each, and a
-    // budget of 20 000: one fits. After the zoom to the cells of 8 × 16 the
+    // budget of 10 000: not even one fits, and the one in view stays only
+    // because it is protected. After the zoom to the cells of 8 × 16 the
     // picture of 10 × 20 is in no view's note, so it is removed (not let go
     // of, which keeps it as a placeholder) and read again for the old cells.
     let key = |cell| kiri_heading(cell, crate::typeset::inputs::Headings::Auto);
@@ -402,7 +403,20 @@ fn a_heading_picture_of_an_old_cell_size_is_removed_for_room_and_loads_again() {
     });
     inputs.images.insert(key(old), Ok(picture()));
     inputs.headings = crate::typeset::inputs::Headings::Auto;
-    let mut loads = Loads::inline_builds();
+    let asked = crate::load::testing::Expecting::default();
+    let came = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let deliver = || {
+        let (asked, came) = (asked.clone(), came.clone());
+        Some(Box::new(move |_| {
+            for (key, arrival) in asked.0.borrow_mut().drain(..) {
+                if !arrival.stopped() {
+                    came.borrow_mut().push(key);
+                    arrival.come(Ok(picture()));
+                }
+            }
+        }) as Box<dyn FnMut(usize)>)
+    };
+    let mut loads = Loads::with(Box::new(asked.clone()));
     let (settings, env) = (plain_settings(), crate::config::Environment::default());
     let theme = inputs.theme.clone();
     let options = || Options {
@@ -416,6 +430,7 @@ fn a_heading_picture_of_an_old_cell_size_is_removed_for_room_and_loads_again() {
         ..Options::new(SearchCase::Smart)
     };
     let mut terminal = Fake::new(60, 6, &[b"", b"", b"", b"", b"q"]);
+    terminal.hook = deliver();
     terminal.size = pixels(60, old);
     terminal.sizes = [pixels(60, old), pixels(70, new)].into();
     run_document_in(
@@ -433,6 +448,8 @@ fn a_heading_picture_of_an_old_cell_size_is_removed_for_room_and_loads_again() {
     );
     // Back to the old cells, the heading is read again.
     let mut back = Fake::new(70, 6, &[b"", b"", b"", b"", b"q"]);
+    back.hook = deliver();
+    came.borrow_mut().clear();
     back.size = pixels(70, new);
     back.sizes = [pixels(70, new), pixels(60, old)].into();
     run_document_in(
@@ -442,15 +459,12 @@ fn a_heading_picture_of_an_old_cell_size_is_removed_for_room_and_loads_again() {
         &mut loads,
         &mut back,
     );
+    let came = came.borrow();
     assert!(
-        inputs.images.get(&old_key).is_some()
-            || loads.loading(&old_key)
-            || inputs.images.placeholder(&old_key).is_some(),
-        "the old heading was not read again: {:?}",
-        inputs.images.iter().map(|(key, _)| key).collect::<Vec<_>>(),
+        came.contains(&old_key) && inputs.images.get(&old_key).is_some(),
+        "the old heading was not read again: {came:?}"
     );
     loads.halt();
-    loads.wait(crate::images::STOPPING);
 }
 
 #[test]
