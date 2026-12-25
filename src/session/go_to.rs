@@ -344,8 +344,8 @@ mod tests {
                 for reading in [None, Some(Reading::fixture())] {
                     let mode = if reading.is_some() { "reading" } else { "text" };
                     // A table too narrow for columns draws its header only as
-                    // the labels of its rows: with no labels, or no rows,
-                    // the header and blank rows may be on no line.
+                    // the labels of its rows: with no labels, the header and blank
+                    // rows may be on no line.
                     if width == 5 && unlabelled(&document) {
                         continue;
                     }
