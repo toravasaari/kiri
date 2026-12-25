@@ -3,7 +3,7 @@
 //! so and leaves the view where it was.
 
 use super::files::{show_files, two_files};
-use super::pdf_ahead::{ROWS, caps, drive_window, pages_sized};
+use super::pdf_ahead::{ROWS, caps, drive_window, pages, pages_sized, planner};
 use super::pdf_far::no_stand_in;
 use super::pdf_place::{
     PORTRAIT, SHEET, SHORT, TINY, arriving, driven_on, number, pages_of, rested, run, top,
@@ -11,7 +11,9 @@ use super::pdf_place::{
 };
 use super::pdf_zoom::text;
 use super::*;
+use crate::images::Loads;
 use crate::load::testing::Expecting;
+use crate::load::watch::Reloaded;
 use crate::typeset::inputs::Inputs;
 
 #[test]
@@ -244,4 +246,134 @@ fn pictures() -> Inputs {
     let mut inputs = Inputs::new(caps());
     inputs.caps.height = Some(ROWS);
     inputs
+}
+
+/// The pages at the top of the window of a run of `typed` on `document`, as
+/// the pager's reload tests drive it: `then` answers the `r` among them.
+fn tops_reloaded(document: &Document, then: &mut Then, typed: &[&[u8]]) -> Vec<String> {
+    let runner = Expecting::default();
+    let mut terminal = Fake::new(120, ROWS, typed);
+    arriving(&mut terminal, &runner);
+    let mut inputs = text(120);
+    let options = Options {
+        planner: Some(planner()),
+        files: Some(then),
+        ..Options::new(SearchCase::Smart)
+    };
+    let mut loads = Loads::with(Box::new(runner));
+    let session = session_for(&options);
+    let mut driver = Driver::new(
+        Content::Document(document),
+        None,
+        session,
+        &mut inputs,
+        options,
+        &mut loads,
+        &mut terminal,
+    );
+    while driver.round().unwrap() {}
+    drop(driver);
+    loads.halt();
+    let mut tops: Vec<String> = terminal.seen().iter().filter_map(top).collect();
+    tops.dedup();
+    tops
+}
+
+#[test]
+fn backspace_after_a_far_jump_goes_back_to_the_same_page_and_row() {
+    // Five rows into page 2, then page 500; Backspace is back in page 2.
+    let keys = rested(&[b":2\r", b"j", b"j", b"j", b"j", b"j", b":500\r", b"\x7f"]);
+    let ran = run(&pages_sized(1000, SHEET), 120, &keys);
+    assert_eq!(
+        ran.tops.last().map(String::as_str),
+        Some("p2 r5"),
+        "{ran:?}"
+    );
+}
+
+#[test]
+fn backspace_after_a_zoom_in_between_comes_back_to_the_same_place_in_proportion() {
+    // Row 5 of 23 rows at 100 % is row 6 of 26 at 110 %, rounded: the place
+    // is kept as a share of the page, not as a row.
+    let keys = rested(&[
+        b":2\r", b"j", b"j", b"j", b"j", b"j", b":500\r", b"z", b"\x7f",
+    ]);
+    let ran = run(&pages_sized(1000, SHEET), 120, &keys);
+    assert_eq!(
+        ran.tops.last().map(String::as_str),
+        Some("p2 r6"),
+        "{ran:?}"
+    );
+}
+
+#[test]
+fn two_numbers_and_two_backspaces_come_back_in_order() {
+    let keys = rested(&[b":5\r", b":9\r", b"\x7f", b"\x7f"]);
+    let ran = run(&pages_sized(10, SHEET), 120, &keys);
+    assert_eq!(
+        ran.tops,
+        ["p1 r0", "p5 r0", "p9 r0", "p5 r0", "p1 r0"],
+        "{ran:?}"
+    );
+}
+
+#[test]
+fn backspace_after_a_number_while_a_g_still_waits_goes_back_and_ends_the_wait() {
+    // `G` waits for pages the layout has not reached; Backspace goes to page
+    // 1, where the reader was before `:5`, and the wait does not take the
+    // view to the end.
+    let tall = (600.0, 1700.0);
+    let mut typed = vec![b"x".as_slice(), b":5\r"];
+    typed.extend([b"".as_slice(); 8]);
+    typed.push(b"G");
+    typed.extend([b"".as_slice(); 8]);
+    typed.push(b"\x7f");
+    typed.extend([b"".as_slice(); 40]);
+    typed.push(b"q");
+    let seen = unplanned(&pages_of(&[tall; 100]), &typed);
+    let mut tops: Vec<String> = seen.iter().filter_map(top).collect();
+    tops.dedup();
+    assert_eq!(tops.last().map(String::as_str), Some("p1 r0"), "{tops:?}");
+}
+
+#[test]
+fn backspace_after_a_number_from_a_view_held_at_the_end_goes_back_to_the_end() {
+    // The top the reader has at the end, zoomed once, before the number.
+    let before = rested(&[b"G", b"z"]);
+    let held = run(&pages_sized(2, PORTRAIT), 120, &before);
+    let held = held.tops.last().unwrap().clone();
+    let keys = rested(&[b"G", b"z", b":1\r", b"\x7f"]);
+    let ran = run(&pages_sized(2, PORTRAIT), 120, &keys);
+    assert_eq!(ran.tops.last(), Some(&held), "{ran:?}");
+}
+
+#[test]
+fn backspace_after_a_number_goes_back_to_the_place_of_a_pdf_read_again_in_between() {
+    // Page 2, five rows down, then page 3; the PDF is read again with `r`,
+    // and Backspace is back in page 2.
+    let mut then = Then::new([Reloaded::Document(pages(5))]);
+    let typed: Vec<&[u8]> = [
+        b"x".as_slice(),
+        b":2\r",
+        b"j",
+        b"j",
+        b"j",
+        b"j",
+        b"j",
+        b":3\r",
+        b"r",
+        b"",
+        b"",
+        b"",
+        b"",
+        b"\x7f",
+        b"",
+        b"",
+        b"",
+        b"",
+        b"q",
+    ]
+    .to_vec();
+    let tops = tops_reloaded(&pages(5), &mut then, &typed);
+    assert_eq!(tops.last().map(String::as_str), Some("p2 r5"), "{tops:?}");
 }

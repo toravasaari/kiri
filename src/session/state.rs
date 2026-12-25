@@ -24,7 +24,7 @@ use crate::session::fade::{
 };
 use crate::session::follow::{self, Left, Opening, Return, Turn};
 use crate::session::frame::Layout;
-use crate::session::history::{Ahead, Back, History};
+use crate::session::history::{Ahead, Back, History, Spot};
 use crate::session::links::{Kind, Links};
 use crate::session::pages::zoom_said;
 use crate::session::panels::Pressed;
@@ -780,7 +780,7 @@ impl State {
         let back = Back {
             view: doc.view,
             file: from,
-            place: Held::new(edition, layout.view.anchor(layout.map, false)),
+            place: Spot::Anchor(Held::new(edition, layout.view.anchor(layout.map, false))),
         };
         match self.move_to((file, id), layout) {
             // A jump ends the reader's own scroll of the bar, also when the
@@ -923,7 +923,7 @@ impl State {
         Some(Back {
             view: doc.view,
             file: from,
-            place: Held::new(edition, layout.view.anchor(layout.map, false)),
+            place: Spot::Anchor(Held::new(edition, layout.view.anchor(layout.map, false))),
         })
     }
 
@@ -1003,7 +1003,7 @@ impl State {
             }
             if back.view == self.base.view || self.deck.holds(back.view) {
                 let left = self.leaving(back.view, &passed, layout);
-                let place = Some(back.place);
+                let place = Some(back.place.anchor());
                 let view = back.view;
                 return vec![Effect::Turn(Turn::Back(Return { view, place, left }))];
             }
@@ -1046,7 +1046,7 @@ impl State {
                     false => passed
                         .iter()
                         .find(|back| back.view == view)
-                        .map(|back| back.place.value().clone()),
+                        .map(|back| back.place.anchor().value().clone()),
                 };
                 Left { view, place }
             })
@@ -1060,18 +1060,46 @@ impl State {
         self.ahead.extend(left);
     }
 
-    /// Goes back to `place` in the view on top.
-    fn back_here(&mut self, place: Held<Anchor>, layout: &mut Layout) -> Vec<Effect> {
+    /// Goes back to `place` in the view on top. An anchor is restored in the
+    /// layout on the screen. The reader's place in a PDF is put to the next
+    /// layout, which shows the page at the place as `v` does, and the view
+    /// is settled first, so a `G` that waits does not win over it.
+    fn back_here(&mut self, place: Spot, layout: &mut Layout) -> Vec<Effect> {
         let doc = doc!(self);
-        match doc.edition.as_ref().and_then(|edition| place.get(edition)) {
-            Some(anchor) => {
-                layout.view.restore(anchor, layout.map, false);
+        let effects = match place {
+            Spot::Anchor(held) => {
+                let anchor = doc.edition.as_ref().and_then(|edition| held.get(edition));
+                anchor.map(|anchor| {
+                    layout.view.restore(anchor, layout.map, false);
+                    Vec::new()
+                })
+            }
+            Spot::Page(held) => {
+                let page = doc
+                    .edition
+                    .as_ref()
+                    .and_then(|edition| held.get(edition))
+                    .cloned();
+                page.map(|mut page| {
+                    // A move: a `G` that still waits for pages is done waiting.
+                    layout.view.settled();
+                    page.put(layout.view.top());
+                    doc.next.page = Some(held.map(|_| page));
+                    vec![Effect::Relayout { reuse: false }]
+                })
+            }
+        };
+        match effects {
+            Some(effects) => {
                 doc.went = None;
                 doc.bar.clear_free_scroll();
+                effects
             }
-            None => self.told = Some(Told::new("nothing to go back to")),
+            None => {
+                self.told = Some(Told::new("nothing to go back to"));
+                Vec::new()
+            }
         }
-        Vec::new()
     }
 
     /// Answers Tab, or Shift+Tab when `back`: selects the next stop, shows
@@ -1201,7 +1229,7 @@ impl State {
         let mut passed = Vec::new();
         while let Some(back) = self.history.pop() {
             if back.view == target {
-                place = Some(back.place);
+                place = Some(back.place.anchor());
                 break;
             }
             passed.push(back);
@@ -2056,7 +2084,7 @@ mod tests {
         let back = Back {
             view: ViewId::BASE,
             file: 0,
-            place: Held::new(&edition, anchor),
+            place: Spot::Anchor(Held::new(&edition, anchor)),
         };
         state.history.push(back.clone());
         let before = format!(

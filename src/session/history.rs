@@ -3,8 +3,10 @@
 //!
 //! A place is the view's own [`Anchor`], the one that keeps the view where
 //! it was over a reload, so that going back after a reload comes to the same
-//! block as `r` would leave the view at. It names the view it is a place
-//! of, which is the one the edition is of until a link opens another.
+//! block as `r` would leave the view at; in a PDF it is the reader's
+//! [`PagePlace`], which keeps the page and the place in it over a zoom. It
+//! names the view it is a place of, which is the one the edition is of until
+//! a link opens another.
 //!
 //! `History` holds the places Backspace goes back to, at most a hundred. Each
 //! is a `Back` of a view, which may be one below the one on top, and its
@@ -15,6 +17,7 @@
 use std::path::PathBuf;
 
 use crate::session::edition::{Edition, Held, Moves};
+use crate::session::pages::PagePlace;
 use crate::session::sources::ViewId;
 use crate::session::view::Anchor;
 
@@ -24,8 +27,36 @@ use crate::session::view::Anchor;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Back {
     pub(crate) view: ViewId,
-    pub(crate) place: Held<Anchor>,
+    pub(crate) place: Spot,
     pub(crate) file: usize,
+}
+
+/// Where the reader was in the view of a [`Back`]: an anchor of the view, or
+/// the reader's place in the pages of a PDF, which a layout of another zoom
+/// puts back on its page.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Spot {
+    Anchor(Held<Anchor>),
+    Page(Held<PagePlace>),
+}
+
+impl Spot {
+    /// The anchor of this place, for what needs only an anchor: a place
+    /// that goes to another view, which a layout of that view puts back.
+    pub(crate) fn anchor(&self) -> Held<Anchor> {
+        match self {
+            Spot::Anchor(anchor) => anchor.clone(),
+            Spot::Page(page) => page.map(PagePlace::anchor),
+        }
+    }
+
+    /// This place in the versions `moves` leads to; `None` when it is gone.
+    fn align(&self, moves: &Moves, edition: &Edition) -> Option<Self> {
+        Some(match self {
+            Spot::Anchor(anchor) => Spot::Anchor(anchor.align(moves, edition)?),
+            Spot::Page(page) => Spot::Page(page.align(moves, edition)?),
+        })
+    }
 }
 
 /// A file that going back left, to go forward to: its path and where the
@@ -104,13 +135,13 @@ mod tests {
         Back {
             view: edition.view(),
             file: 0,
-            place: Held::new(
+            place: Spot::Anchor(Held::new(
                 edition,
                 Anchor::At {
                     pos: Pos::block(0, &[block]),
                     lines: 0,
                 },
-            ),
+            )),
         }
     }
 
@@ -159,8 +190,9 @@ mod tests {
         );
         let back = history.pop().expect("the place moved");
         assert_eq!(back.view, after.view());
+        let anchor = back.place.anchor();
         assert_eq!(
-            back.place.get(&after),
+            anchor.get(&after),
             Some(&Anchor::At {
                 pos: Pos::block(0, &[1]),
                 lines: 0
