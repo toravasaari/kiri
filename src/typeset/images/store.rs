@@ -460,15 +460,13 @@ impl Images {
     /// marks, extents, alt texts and shown keys, and what was set aside of it.
     pub fn forget(&mut self, document: usize) {
         let there = |key: &ImageKey| key.document() == document;
-        let keys: Vec<ImageKey> = self
+        let keys = self
             .order
             .iter()
             .filter(|key| there(key))
             .cloned()
             .collect();
-        for key in keys {
-            self.remove(&key);
-        }
+        self.remove_all(&keys);
         self.replaced.retain(|key, _| !there(key));
         self.loading.retain(|key, _| !there(key));
         self.late.retain(|key| !there(key));
