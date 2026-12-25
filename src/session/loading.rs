@@ -309,17 +309,16 @@ pub fn drop_old_widths<'k>(
     let mut kept: HashSet<&ImageKey> = planned.into_iter().collect();
     kept.extend(came);
     let pages: HashSet<_> = came.iter().filter_map(page_of).collect();
-    let old: Vec<ImageKey> = (images.iter())
+    let old: HashSet<ImageKey> = (images.iter())
         .map(|(key, _)| key)
         .filter(|key| !kept.contains(key))
         .filter(|key| page_of(key).is_some_and(|page| pages.contains(&page)))
         .cloned()
         .collect();
-    for key in &old {
-        images.remove(key);
-    }
+    images.remove_all(&old);
     // A page at a width that was passed may have come: the newest width's
     // stand-in was made of a picture that is now gone.
+    let old: Vec<ImageKey> = old.into_iter().collect();
     restand_pages(images, &old);
 }
 

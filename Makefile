@@ -112,6 +112,7 @@ NEXTEST = python3 scripts/slow-tests.py
 # container) in two runs in a row goes on this list by itself, first in it,
 # through $(NEXTEST); commit the change.
 SLOW_TESTS = \
+	load::worker::handle::tests::versions_props::a_page_whose_file_is_gone_or_damaged_says_it_changed_and_starts_no_more_workers \
 	load::worker::handle::tests::a_reload_after_the_limit_starts_workers_again_from_none_ended \
 	load::worker::handle::tests::versions_props::every_page_drawn_is_of_the_version_listed \
 	pager::tests::image_budget::a_resize_with_a_photo_let_go_of_in_view_shows_its_box_reads_it_and_then_the_photo \

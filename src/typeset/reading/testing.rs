@@ -14,6 +14,7 @@ use crate::typeset::images::{PlacedKey, ReadingKey, Source};
 use crate::typeset::inputs::Inputs;
 use crate::typeset::reading::copies::PictureCache;
 use crate::typeset::reading::engine::Reading;
+use crate::typeset::reading::page::Wide;
 use crate::typeset::style::Line;
 
 /// A kitty terminal of `width` cells, whose cells are 10 by 20 pixels.
@@ -30,6 +31,15 @@ pub(super) fn inputs(caps: Capabilities) -> Inputs {
     Inputs {
         reading: Some(Reading::fixture()),
         ..Inputs::new(caps)
+    }
+}
+
+/// Reading mode of the tests, with code blocks and tables wider than the area
+/// as `wide` says; the fixture fonts, and nothing kept between layouts.
+pub(super) fn reading(wide: Wide) -> Reading {
+    Reading {
+        wide,
+        ..Reading::fixture()
     }
 }
 

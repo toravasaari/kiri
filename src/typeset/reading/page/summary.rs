@@ -9,10 +9,10 @@ use crate::typeset::inputs::Inputs;
 use crate::typeset::model::{Block, Document};
 use crate::typeset::parity::{self, Fact, Field, Setup};
 use crate::typeset::reading::DEFAULT_ZOOM;
-use crate::typeset::reading::engine::{Parts, Reading};
-use crate::typeset::reading::fonts::Fonts;
+use crate::typeset::reading::engine::Parts;
 use crate::typeset::reading::page::{self, Ink, Look, Page, Plain, Shape, TableStyle, Wide, runs};
 use crate::typeset::reading::pen::Area;
+use crate::typeset::reading::testing::reading;
 use crate::typeset::text::plain;
 use crate::typeset::theme::Look as Resolved;
 
@@ -21,13 +21,7 @@ use crate::typeset::theme::Look as Resolved;
 /// page for it.
 fn driven(block: &Block, setup: &Setup) -> Option<Rc<Parts>> {
     let inputs = Inputs {
-        reading: Some(Reading {
-            fonts: Rc::new(Fonts::fixture()),
-            wide: Wide::Wrap,
-            snap: false,
-            pictures: Rc::default(),
-            glyphs: Rc::default(),
-        }),
+        reading: Some(reading(Wide::Wrap)),
         ..setup.inputs()
     };
     let lines = driver::layout(&Document::new(vec![block.clone()]), &inputs);

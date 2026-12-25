@@ -681,7 +681,7 @@ impl Origin<'_, '_> {
     /// What the budget leaves the pictures and the copies: the stills
     /// prepared off the loop hold their bytes of it.
     fn room(&self) -> u64 {
-        self.budget.saturating_sub(self.prepared)
+        eviction::room(self.budget, self.prepared)
     }
 
     /// The copies reading mode holds, as the budget weighs them, in the mode

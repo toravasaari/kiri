@@ -442,6 +442,8 @@ Its open items need G7.3.1.
 
 - The target of the link under the mouse or the one chosen with Tab is
   shown, for example on the status line.
+- The link under the mouse is highlighted, in the pages of a PDF too. The
+  pager follows the mouse as it moves.
 
 #### 4.6.12 Source beside the document
 
@@ -901,6 +903,12 @@ Needs 4.12.2.1.
 Needs 4.12.2.1.
 
 - The PDF's title, author, dates and other metadata are shown on request.
+
+##### 4.12.2.12 A PDF among several files
+
+Needs 4.12.2.1 and 4.9.2.
+
+- A PDF opens with other files, where its place now has a message.
 
 #### 4.12.3 Several images
 

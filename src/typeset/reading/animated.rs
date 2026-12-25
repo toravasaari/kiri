@@ -345,6 +345,7 @@ mod tests {
     use crate::typeset::images::animation::{Frame, Plays};
     use crate::typeset::inputs::Inputs;
     use crate::typeset::reading::page::Wide;
+    use crate::typeset::reading::testing::reading;
 
     /// The page of a paragraph with the animation `a.gif` of `frames` frames,
     /// in a window of `width` columns of 10 × 20 pixels.
@@ -364,13 +365,7 @@ mod tests {
             cell_pixels: Some((10, 20)),
             ..Capabilities::kitty(width)
         });
-        inputs.reading = Some(crate::typeset::reading::engine::Reading {
-            pictures: Default::default(),
-            glyphs: Default::default(),
-            fonts: Rc::new(crate::typeset::reading::Fonts::fixture()),
-            wide: crate::typeset::reading::page::Wide::Wrap,
-            snap: false,
-        });
+        inputs.reading = Some(reading(Wide::Wrap));
         inputs.images = images;
         let document = crate::typeset::parse::parse("![a](a.gif)\n");
         let lines = crate::typeset::driver::layout(&document, &inputs);
@@ -449,13 +444,7 @@ mod tests {
             cell_pixels: Some((10, 20)),
             ..Capabilities::kitty(80)
         });
-        inputs.reading = Some(crate::typeset::reading::engine::Reading {
-            pictures: Default::default(),
-            glyphs: Default::default(),
-            fonts: Rc::new(crate::typeset::reading::Fonts::fixture()),
-            wide,
-            snap: false,
-        });
+        inputs.reading = Some(reading(wide));
         inputs.images = images;
         let document = crate::typeset::parse::parse(markdown);
         let lines = crate::typeset::driver::layout(&document, &inputs);
