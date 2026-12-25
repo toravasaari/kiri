@@ -4,7 +4,7 @@ These are the options kiri takes on the command line.
 
 | Option | Meaning |
 |---|---|
-| `--format FORMAT` | What the file is: `markdown`, `csv`, `tsv`, `mermaid`, `text` (shown as it is), `image`, or an image format such as `png` |
+| `--format FORMAT` | What the file is: `markdown`, `csv`, `tsv`, `mermaid`, `text` (shown as it is), `math`, `image`, `pdf`, or an image format such as `png` |
 | `--mode auto\|plain\|ansi\|kitty\|sixel\|blocks` | Override what kiri detects; `auto` unless set; see [Mode](config.md#mode) |
 | `--colors 16\|256\|gray\|mono\|truecolor` | The number of colours the terminal shows, or, for pictures in block characters, grey or black and white; unset, the terminal's own answers decide; see [Colours](config.md#colours) |
 | `--width N` | Render for `N` cells instead of the terminal width; 0 is the terminal's width; see [Width](config.md#width) |
