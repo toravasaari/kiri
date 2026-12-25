@@ -5,8 +5,9 @@
 //! then the top's other pictures, nearest the view first, while their bytes
 //! fit the budget ([`protected`]). A protected picture is never let go of,
 //! and is read again when it was. When the store holds more than the budget,
-//! the others go ([`evictions`]): first the pictures of PDF pages at widths
-//! that nothing plans ([`unplanned_pictures`]), then those of the views that are
+//! the others go ([`evictions`]): first the pictures that nothing plans
+//! ([`unplanned_pictures`]), the pages at widths no plan names and the headings
+//! at font sizes no plan names, then those of the views that are
 //! covered, the deepest first, then the top's own, each view's shown longest ago
 //! first, by the rule the terminal's ledger keeps to as well
 //! (`src/base/budget.rs`). The pager asks the loads for what it wants with

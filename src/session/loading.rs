@@ -25,8 +25,8 @@ thread_local! {
     /// How many times this thread gathered the blocks of a reloaded document
     /// to find the one a key is of.
     static SEARCHES: crate::testing::Counter = const { crate::testing::Counter::new() };
-    /// How many times this thread read the page of a key, by which a test
-    /// tells how often keys were compared by their pages.
+    /// How many calls of [`page_of`] this thread made, by which a test tells
+    /// how often keys were read for their page.
     static PAGES_READ: crate::testing::Counter = const { crate::testing::Counter::new() };
 }
 
@@ -259,8 +259,9 @@ pub fn old_before(key: &ImageKey, pictures: &PagePictures) -> Option<Placeholder
 }
 
 /// Each of `keys` with what [`old_before`] gives it, all found in one index
-/// of `images`, which is not built for no key. The index borrows the store,
-/// so every stand-in is found before the caller puts any in.
+/// of `images`. The index is built once, and not at all when `keys` is empty.
+/// The index borrows the store, so every stand-in is found before the caller
+/// puts any in.
 pub fn old_stand_ins(keys: Vec<ImageKey>, images: &Images) -> Vec<(ImageKey, Option<Placeholder>)> {
     if keys.is_empty() {
         return Vec::new();
@@ -956,13 +957,22 @@ mod tests {
         assert!(stands.iter().all(|(_, stand)| stand.is_some()));
     }
 
+    /// Dropping the old widths of many pages that came, half of them standing
+    /// in anew for a third width, so that `restand_pages` runs inside the
+    /// count. `Images::remove` still walks the order once for each key it
+    /// removes, and that walk is not counted: the test bounds the walks of
+    /// `Images::iter` and the page reads only.
     #[test]
-    fn many_pages_that_came_let_go_of_their_old_widths_without_a_walk_each() {
+    fn dropping_old_widths_of_many_pages_iterates_the_store_a_few_times() {
         const PAGES: usize = 200;
         let mut images = pages_at_800(PAGES);
         let came: Vec<ImageKey> = (1..=PAGES).map(|number| page(0, number, 700)).collect();
         for key in &came {
             images.insert(key.clone(), Ok(square(2)));
+        }
+        let anew: Vec<ImageKey> = (1..=PAGES / 2).map(|number| page(0, number, 650)).collect();
+        for key in &anew {
+            images.wait(key.clone(), Placeholder::Old(square(4)));
         }
         LOOKED.with(crate::testing::Counter::reset);
         PAGES_READ.with(crate::testing::Counter::reset);
@@ -972,6 +982,13 @@ mod tests {
         assert!(looked <= 4 * PAGES, "{looked} pictures looked at");
         assert!(read <= 8 * PAGES, "the page of a key read {read} times");
         assert_eq!(images.len(), PAGES);
+        for key in &anew {
+            let stand = images.placeholder(key);
+            assert!(
+                matches!(stand, Some(Placeholder::Old(old)) if old.size() == (2, 2)),
+                "{key:?}: {stand:?}"
+            );
+        }
     }
 
     #[test]

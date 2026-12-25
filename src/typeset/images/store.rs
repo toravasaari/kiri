@@ -19,8 +19,8 @@ use crate::typeset::images::warnings;
 
 #[cfg(test)]
 thread_local! {
-    /// How many pictures [`Images::iter`] gave on this thread, by which a
-    /// test tells how often the store was walked.
+    /// How many entries [`Images::iter`] yielded on this thread, by which a
+    /// test tells how many pictures the walks of the store looked at.
     pub(crate) static LOOKED: crate::testing::Counter = const { crate::testing::Counter::new() };
 }
 

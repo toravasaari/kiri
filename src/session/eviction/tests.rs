@@ -1027,8 +1027,21 @@ fn old_headings_go_first_and_planned_ones_and_other_documents_stay() {
     // 1600 bytes held and 1200 allowed: the old heading alone brings them in.
     let held = (&images, &Copies::default(), 0);
     let gone = evictions(held, 1200, (&[Some(&top())], &unplanned));
-    assert_eq!(gone, [Gone::Pixels(old)]);
-    assert!(lets_go(held, 1200, top, (&[], [&shown, &planned])));
+    assert_eq!(gone, [Gone::Pixels(old.clone())]);
+    // With no note naming pictures, the unplanned old heading alone ends the
+    // round; once the plan names it too, nothing goes and the round goes on.
+    assert!(lets_go(
+        held,
+        1200,
+        Note::default,
+        (&[], [&shown, &planned])
+    ));
+    assert!(!lets_go(
+        held,
+        1200,
+        Note::default,
+        (&[], [&shown, &planned, &old])
+    ));
 }
 
 #[test]
