@@ -960,9 +960,9 @@ the top row of the pager once its header has scrolled past, in text and in
 reading mode. The row looks as the header's name row does, with a long path
 cut from the left by `…`, and the next file's header replaces it one row
 before the header reaches the top, so that the blank line between the files
-shows as it is. A heading, a search match or a Tab stop that a jump shows
-near the top lands on the row below it, and a click on the row does
-nothing. `:n` and `:p` still go to the header's top row. One file, a lone
+shows as it is. A heading, a line gone to by its number, a search match or a
+Tab stop that a jump shows near the top lands on the row below it, and a click
+on the row does nothing. `:n` and `:p` still go to the header's top row. One file, a lone
 document and printing have no such row. It is off unless set, and then the
 pager acts as it did without the setting.
 
