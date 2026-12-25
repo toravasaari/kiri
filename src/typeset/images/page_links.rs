@@ -3,7 +3,18 @@
 //!
 //! The types are apart from `pdf.rs`, which reads them from a file and is
 //! built only with the feature `pdf`: the worker's protocol carries them in
-//! both builds.
+//! both builds. The limits of a page's links are here too, for both sides of
+//! that protocol.
+
+/// The most links of a page.
+pub const MOST_LINKS: usize = 2_000;
+
+/// The most pieces of a link.
+pub const MOST_PIECES: usize = 100;
+
+/// The longest address of a link in bytes. A link to a longer one is left
+/// out: cut, it would go elsewhere.
+pub const LONGEST_ADDRESS: usize = 2048;
 
 /// A link on a page of a PDF.
 #[derive(Clone, Debug, PartialEq)]

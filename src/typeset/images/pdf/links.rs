@@ -17,21 +17,13 @@ use hayro::hayro_syntax::page::Page;
 use hayro::kurbo::{Affine, Rect};
 
 use super::destinations::{Action, Destinations, NAMES_TIME, action, resolved};
-use crate::typeset::images::page_links::{LinkFrame, LinkTarget, PageLink, Piece};
+use crate::typeset::images::page_links::{
+    LONGEST_ADDRESS, LinkFrame, LinkTarget, MOST_LINKS, MOST_PIECES, PageLink, Piece,
+};
 use crate::typeset::images::url::scheme;
 
 /// The most annotations of a page that are looked at, links or not.
 const MOST_ANNOTATIONS: usize = 20_000;
-
-/// The most links of a page.
-const MOST_LINKS: usize = 2_000;
-
-/// The most pieces of a link.
-const MOST_PIECES: usize = 100;
-
-/// The longest address in bytes. A link to a longer one is left out: cut,
-/// it would go elsewhere.
-const LONGEST_ADDRESS: usize = 2048;
 
 /// How long the links of a page are read at most: the names of the
 /// document's destinations, which the first link by a name reads, and a
