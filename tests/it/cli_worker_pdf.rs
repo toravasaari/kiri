@@ -271,6 +271,37 @@ fn an_image_whose_header_lies_ends_the_worker_by_sigabrt() {
     );
 }
 
+/// The lines of the links that the worker writes of page 1 of the fixture
+/// `name`, and whether the page came after them.
+fn links_written(name: &str) -> (Vec<String>, bool) {
+    let dir = Scratch::new(&format!("worker-pdf-{name}"));
+    let input = requests(&[open(&pdf(name)), page(1, 20)]);
+    let output = worker(&dir, &[&protocol_word()], &input);
+    assert!(output.status.success(), "{output:?}");
+    let page = answers(&output.stdout).pop();
+    let heard = String::from_utf8_lossy(&output.stdout).into_owned();
+    let links = heard.lines().skip_while(|line| !line.starts_with("LINKS "));
+    let links = links.take_while(|line| !line.starts_with("RGBA "));
+    let links = links.skip(1).map(str::to_owned).collect();
+    (links, matches!(page, Some(Answer::Page(_))))
+}
+
+#[test]
+fn the_worker_writes_the_good_links_of_a_hostile_page_and_the_page() {
+    let good = [
+        "1:000000 1 10 80 60 90 page 1",
+        "1:000000 1 10 80 60 90 address https://good.example/",
+    ];
+    let good = good.map(str::to_owned).to_vec();
+    assert_eq!(links_written("bad-links.pdf"), (good, true));
+}
+
+#[test]
+fn a_page_of_a_million_links_is_drawn_with_the_first_of_them() {
+    let (links, drawn) = links_written("many-links.pdf");
+    assert_eq!((links.len(), drawn), (2000, true));
+}
+
 /// A document of one page whose media box is `media_box`.
 fn one_page(media_box: &str) -> Vec<u8> {
     let objects = [

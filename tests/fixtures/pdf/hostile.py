@@ -5,9 +5,9 @@ usage: python3 -I tests/fixtures/pdf/hostile.py [DIRECTORY]
 
 Each file is a few KB at most and uses no clock and no randomness, so the
 files are committed and this script only remakes them. The same zlib gives the
-same bytes on every run; the compressed files (bomb.pdf, bombs.pdf) differ in
-their compressed bytes between zlib and zlib-ng, which inflate to the same 256
-MiB, so a rerun with another zlib may show a diff in them: commit it only on
+same bytes on every run; the compressed files (bomb.pdf, bombs.pdf, many-links.pdf) differ in
+their compressed bytes between zlib and zlib-ng, which inflate to the same
+bytes, so a rerun with another zlib may show a diff in them: commit it only on
 purpose. The objects are written here, and the header, the object wrappers,
 the cross-reference table and the trailer in writer.py; nothing comes from
 another document.
@@ -23,6 +23,11 @@ another document.
 - encrypted.pdf: a page encrypted with the user password "kiri" (RC4,
   40 bits, revision 2 of the standard security handler).
 - truncated.pdf: one-page.pdf cut inside its first object.
+- many-links.pdf: a page whose list of annotations names one link a million
+  times, in a compressed object stream.
+- bad-links.pdf: links that are none, such as one with an escape character
+  in its address and one with NaN in its rectangle, a tree of names that
+  loops, and two good links among them.
 """
 import hashlib
 import os
@@ -33,7 +38,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 # python3 -I does not look in the script's folder for modules.
 sys.path.insert(0, HERE)
 
-from writer import pdf, stream, write_files  # noqa: E402
+from writer import pdf, pdf_packed, stream, write_files  # noqa: E402
 
 
 def page(content, box=b"0 0 612 792", resources=b""):
@@ -142,6 +147,50 @@ def truncated():
         return whole.read()[:40]
 
 
+def link(rest, rect=b"10 10 60 20"):
+    """A link's annotation at `rect`."""
+    return b"<< /Type /Annot /Subtype /Link /Rect [%s] %s >>" % (rect, rest)
+
+
+def with_links(annotations, catalog=b""):
+    """The objects of a page 200 x 100 points: `annotations` is what its list
+    of them holds, and `catalog` goes in the catalog."""
+    objects = page(b"0 0 1 rg 10 10 50 10 re f\n", box=b"0 0 200 100")
+    objects[0] = b"<< /Type /Catalog /Pages 2 0 R %s >>" % catalog
+    objects[2] = objects[2][:-2] + b"/Annots 5 0 R >>"
+    return objects + [b"[%s]" % annotations]
+
+
+def many_links(count=1000000):
+    objects = with_links(b"6 0 R " * count)
+    objects.append(link(b"/Dest [3 0 R /Fit]"))
+    return pdf_packed(objects)
+
+
+def bad_links():
+    address = b"/A << /S /URI /URI (%s) >>"
+    links = [
+        link(address % b"https://a.example/\\033]8;;evil"),
+        link(address % b"https://nan.example/", b"NaN 10 60 20"),
+        link(address % b"https://huge.example/", b"1%s 10 60 20" % (b"0" * 60)),
+        link(address % b"javascript:alert\\(1\\)"),
+        link(address % b"file:///etc/passwd"),
+        link(b"/A << /S /JavaScript /JS (app.alert\\(1\\)) >>"),
+        link(b"/A << /S /Launch /F (/bin/sh) >> /Dest [3 0 R /Fit]"),
+        link(b"/Dest [99 0 R /Fit]"),
+        link(b"/Dest (nowhere)"),
+        link(b"/Dest (here)"),
+        link(address % b"https://good.example/"),
+    ]
+    names = b"/Names << /Dests 6 0 R >>"
+    # Both nodes of the tree are among their own kids.
+    tree = [
+        b"<< /Kids [6 0 R 7 0 R] >>",
+        b"<< /Kids [7 0 R 6 0 R 7 0 R] /Names [(here) [3 0 R /Fit] (loop) (loop)] >>",
+    ]
+    return pdf(with_links(b"\n".join(links), names) + tree)
+
+
 FILES = {
     "fanout.pdf": fanout,
     "bomb.pdf": bomb,
@@ -150,6 +199,8 @@ FILES = {
     "tall.pdf": tall,
     "encrypted.pdf": encrypted,
     "truncated.pdf": truncated,
+    "many-links.pdf": many_links,
+    "bad-links.pdf": bad_links,
 }
 
 

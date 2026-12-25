@@ -3,7 +3,9 @@
 //!
 //! `Pdf` is a document opened from its bytes, which may be a file mapped into
 //! memory, and `Pdf::size` and `Pdf::draw` give a page's size in points and
-//! its pixels, as `svg.rs` does for an SVG. hayro cannot be stopped once it
+//! its pixels, as `svg.rs` does for an SVG. `Pdf::links` gives the links of a
+//! page (`pdf/links.rs`), with the pages they go to (`pdf/destinations.rs`).
+//! hayro cannot be stopped once it
 //! has started, so kiri calls this only in its worker (`src/load/worker/`),
 //! where the worker's limits bound what a page costs. hayro may panic on a
 //! file or a page it cannot take; the worker catches that (`src/load/worker/
@@ -28,9 +30,15 @@ use hayro::{RenderCache, RenderSettings};
 use image::RgbaImage;
 use skrifa::Font;
 
+use super::page_links::PageLink;
 use super::size::drawn_height;
 use crate::base::lock::lock;
 use crate::typeset::fonts::{FaceData, Fonts, Region};
+
+mod destinations;
+mod links;
+
+use destinations::Destinations;
 
 pub(crate) use super::size::LARGEST_PAGE as LARGEST_PIXELS;
 
@@ -55,6 +63,8 @@ pub(crate) struct Pdf {
     settings: InterpreterSettings,
     /// What `settings` had no font for since a page was last drawn.
     missed: Missed,
+    /// Where its links go, read once for the document.
+    destinations: Destinations,
 }
 
 /// A Latin font that stands in for one of `region`.
@@ -85,6 +95,7 @@ impl Pdf {
                     pdf,
                     settings,
                     missed,
+                    destinations: Destinations::default(),
                 })
             }
             Err(LoadPdfError::Decryption(_)) => Err("the PDF is encrypted".into()),
@@ -137,6 +148,14 @@ impl Pdf {
             true => BTreeSet::new(),
             false => shown_of_missed(&self.pdf.pages()[index], &self.settings, &self.missed),
         }
+    }
+
+    /// The links of page `index`, the first being 0: where each is on the
+    /// page as [`Pdf::draw`] draws it, and where it goes. There may be
+    /// fewer than the page has, when it has more than kiri reads. hayro may
+    /// panic. There must be such a page.
+    pub(crate) fn links(&self, index: usize) -> Vec<PageLink> {
+        links::links(&self.pdf, &self.pdf.pages()[index], &self.destinations)
     }
 }
 

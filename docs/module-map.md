@@ -102,6 +102,13 @@ The pure parts of loading images, with the store of what was loaded.
 | [`url.rs`](../src/typeset/images/url.rs) | What an image URL means: the bytes in a `data:` URL, the local file that a `file:` URL or a path names, and its scheme. |
 | [`warnings.rs`](../src/typeset/images/warnings.rs) | The warnings about images and diagrams that did not load: the `Diagnostic`s made from an `ImageKey` and an `ImageError`. |
 
+### `src/typeset/images/pdf/`
+
+| File | What it does |
+|---|---|
+| [`destinations.rs`](../src/typeset/images/pdf/destinations.rs) | Where a link or a bookmark of a PDF goes: a page of the document, found from a destination or its name, or an address. Tests: `tests.rs`. |
+| [`links.rs`](../src/typeset/images/pdf/links.rs) | The links of a PDF's page, read from its annotations: the parts of the page as drawn that each covers, where it goes, and the frame it asks for. Tests: `tests.rs`. |
+
 ### [`src/typeset/layout/`](../src/typeset/layout/mod.rs)
 
 Document model to styled lines of a fixed width. Tests: `summary.rs`, `tests.rs`.
@@ -467,7 +474,7 @@ Loading: the platform's work of reading files and running the programs that draw
 | [`failure.rs`](../src/load/worker/failure.rs) | Why a request to kiri's worker came to nothing, as the pager shows it: one function turns how the worker ended or what it answered into a reason. Tests: `tests.rs`. |
 | [`handle.rs`](../src/load/worker/handle.rs) | The pager's handle of the worker of one document: its queue of requests, asked one at a time, and a new worker when one ends, up to a limit. Tests: `tests.rs`. |
 | [`limits.rs`](../src/load/worker/limits.rs) | The limits kiri's worker sets on itself: no core file, a CPU time limit armed again before each request, and the heap limit of `src/heap.rs`. Tests: `tests.rs`. |
-| [`pdf.rs`](../src/load/worker/pdf.rs) | The worker's work on a PDF: the document opened from its file, mapped into memory, or from the bytes of an open, and its pages drawn. Tests: `tests.rs`. |
+| [`pdf.rs`](../src/load/worker/pdf.rs) | The worker's work on a PDF: the document opened from its file, mapped into memory, or from the bytes of an open, and its pages drawn, with their links. Tests: `tests.rs`. |
 | [`protocol.rs`](../src/load/worker/protocol.rs) | The worker's protocol: the requests the pager writes to the worker and the answers it writes back, written and read on both sides. Tests: `tests.rs`. |
 | [`serve.rs`](../src/load/worker/serve.rs) | The worker's loop: one request at a time read, done by the work and answered, until the input ends or a request breaks the protocol. Tests: `tests.rs`. |
 | [`share.rs`](../src/load/worker/share.rs) | A share of the handle of a document's worker, which the jobs of its pages hold: the last share dropped ends the handle on a thread of its own. |

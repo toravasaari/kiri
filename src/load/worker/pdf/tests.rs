@@ -51,8 +51,32 @@ fn the_open_refuses_a_pdf_of_more_pages_than_the_ceiling() {
 }
 
 #[test]
-fn a_look_that_panics_loses_no_page_that_drew() {
+fn a_look_or_links_that_panic_lose_no_page_that_drew() {
+    use crate::typeset::images::page_links::{LinkTarget, Piece};
+
     let image = RgbaImage::new(2, 1);
-    let page = drawn(|| Ok(image.clone()), || panic!("the second look"));
-    assert_eq!(page, Ok(Drawn::from(image.clone())));
+    let missing = BTreeSet::from([Region::Japan]);
+    let link = PageLink {
+        pieces: vec![Piece {
+            left: 0.0,
+            top: 0.0,
+            right: 1.0,
+            bottom: 1.0,
+        }],
+        target: LinkTarget::Page(1),
+        frame: None,
+    };
+    let draw = || Ok(image.clone());
+    let page = drawn(draw, || panic!("the second look"), || vec![link.clone()]);
+    let with_links = Drawn {
+        links: vec![link.clone()],
+        ..Drawn::from(image.clone())
+    };
+    assert_eq!(page, Ok(with_links));
+    let page = drawn(draw, || missing.clone(), || panic!("the links"));
+    let with_note = Drawn {
+        missing: missing.clone(),
+        ..Drawn::from(image.clone())
+    };
+    assert_eq!(page, Ok(with_note));
 }
